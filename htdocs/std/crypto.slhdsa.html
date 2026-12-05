@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>crypto/slhdsa · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package slhdsa</h1>
+<p><code>import &quot;crypto/slhdsa&quot;</code></p>
+<p>SLH-DSA (FIPS 205): the stateless hash-based signature NIST
+standardised from SPHINCS+, at its twelve parameter sets, SHA2 and
+SHAKE at 128, 192 and 256 bits, each small (s) or fast (f). Its
+security rests on the hash function alone, which is why it is the
+conservative choice beside ML-DSA: a signature is large and slow to
+make, and nothing about it depends on a lattice.</p>
+<pre><code>let sk = slhdsa.generate(slhdsa.Set.Shake128f)
+let pk = sk.public_key()
+send(pk.bytes())                                  // 32 bytes
+let sig = sk.sign(msg, &#34;&#34;)?                       // 17088 bytes
+
+assert(slhdsa.verify(slhdsa.Set.Shake128f, received, msg, sig, &#34;&#34;))</code></pre>
+<p>The s sets make signatures about half the size and take ten to
+twenty times longer to make; the f sets the reverse. This is pure
+SLH-DSA, FIPS 205 Algorithms 22 and 24: the message is signed as it
+is, bound to a context string of up to 255 bytes, &#34;&#34; for none.
+HashSLH-DSA, which signs a digest, is not offered. The internal
+functions, Algorithms 18, 19 and 20, which NIST&#39;s tests call, are
+<code>keygen_internal</code>, <code>sign_internal</code> and <code>verify_internal</code>.</p>
+<p>A private key is 4n bytes, SK.seed || SK.prf || PK.seed || PK.root,
+and a public key 2n, PK.seed || PK.root, n being 16, 24 or 32.
+Signing is hedged by default, with n fresh bytes of <code>rand</code> (FIPS 205
+§9.2); <code>sign_deterministic</code> uses PK.seed instead, so the same key
+and message give the same signature.</p>
+<p>What is promised about time: key generation and signing take the
+same time whatever SK.seed and SK.prf hold. Everything computed from
+them is <code>Secret[u8]</code> (docs/secrets.md) until it leaves: the hashes
+of the SHA2 sets are this package&#39;s own SHA-256 and SHA-512 over
+secret words (sha2.dx), those of the SHAKE sets sha3&#39;s over secret
+lanes. What a signature&#39;s work branches on is public by the
+algorithm: the tree indices and the digits of the message digest,
+which come from R and the message, both public once the signature
+is. A secret is made public in four functions, the package&#39;s only
+<code>declassify</code> calls: in <code>reveal</code>, the bytes of a signature and of a
+key as they leave; in <code>digits</code> and <code>public_digest</code>, a message digest
+that a WOTS+ or FORS signature or the hypertree walks by, which is a
+hash of public values; and in <code>verify_internal</code>, verification&#39;s
+answer. Verification works on public values through the same code.</p>
+<p>This is portable code with no SIMD, and no hash is shared between
+two calls of F but the state of SHA-256 after PK.seed&#39;s block
+(FIPS 205 §11.2). Signing with an s set computes about two million
+hashes.</p>
+<p>SHA-256 and SHA-512 over secret words, for the SHA2 parameter sets:
+their PRF and PRF_msg hash SK.seed and SK.prf, and F, H and T hash
+values that are secret until a signature reveals them. std&#39;s sha256
+and sha512 hash public bytes; these are portable and branch on
+nothing but lengths. A hasher can start from the state left after a
+first block, which is how FIPS 205 §11.2 lets PK.seed&#39;s block be
+compressed once per key.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#keygen_internal"><code>pub fn keygen_internal(set: Set, sk_seed: string, sk_prf: string, pk_seed: string) -&gt; Result[PrivateKey, Error]</code></a></li>
+<li><a href="#private_key"><code>pub fn private_key(set: Set, b: string) -&gt; Result[PrivateKey, Error]</code></a></li>
+<li><a href="#public_key"><code>pub fn public_key(set: Set, b: string) -&gt; Result[PublicKey, Error]</code></a></li>
+<li><a href="#verify"><code>pub fn verify(set: Set, public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
+<li><a href="#generate"><code>pub fn generate(set: Set) -&gt; PrivateKey</code></a></li>
+<li><a href="#Set"><code>pub enum Set { ... }</code></a>
+<ul>
+<li><a href="#Set.name"><code>pub fn (s: Set) name() -&gt; string</code></a></li>
+<li><a href="#Set.public_key_size"><code>pub fn (s: Set) public_key_size() -&gt; size</code></a></li>
+<li><a href="#Set.private_key_size"><code>pub fn (s: Set) private_key_size() -&gt; size</code></a></li>
+<li><a href="#Set.seed_size"><code>pub fn (s: Set) seed_size() -&gt; size</code></a></li>
+<li><a href="#Set.signature_size"><code>pub fn (s: Set) signature_size() -&gt; size</code></a></li>
+</ul>
+</li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#PrivateKey"><code>pub struct PrivateKey { ... }</code></a>
+<ul>
+<li><a href="#PrivateKey.set"><code>pub fn (sk: PrivateKey) set() -&gt; Set</code></a></li>
+<li><a href="#PrivateKey.public_key"><code>pub fn (sk: PrivateKey) public_key() -&gt; PublicKey</code></a></li>
+<li><a href="#PrivateKey.bytes"><code>pub fn (sk: PrivateKey) bytes() -&gt; string</code></a></li>
+<li><a href="#PrivateKey.sign_internal"><code>pub fn (sk: PrivateKey) sign_internal(m: string, addrnd: Option[string]) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey.sign_deterministic"><code>pub fn (sk: PrivateKey) sign_deterministic(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey.sign"><code>pub fn (sk: PrivateKey) sign(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+</ul>
+</li>
+<li><a href="#PublicKey"><code>pub struct PublicKey { ... }</code></a>
+<ul>
+<li><a href="#PublicKey.set"><code>pub fn (pk: PublicKey) set() -&gt; Set</code></a></li>
+<li><a href="#PublicKey.bytes"><code>pub fn (pk: PublicKey) bytes() -&gt; string</code></a></li>
+<li><a href="#PublicKey.verify_internal"><code>pub fn (pk: PublicKey) verify_internal(m: string, sig: string) -&gt; bool</code></a></li>
+<li><a href="#PublicKey.verify"><code>pub fn (pk: PublicKey) verify(msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="keygen_internal"><a href="#keygen_internal">fn keygen_internal</a></h3>
+<pre>pub fn keygen_internal(set: <a href="#Set">Set</a>, sk_seed: string, sk_prf: string, pk_seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="#Error">Error</a>]</pre>
+<p>slh_keygen_internal (Algorithm 18): the key of three n-byte seeds,
+SK.seed, SK.prf and PK.seed, as NIST&#39;s tests give them.</p>
+<h3 id="private_key"><a href="#private_key">fn private_key</a></h3>
+<pre>pub fn private_key(set: <a href="#Set">Set</a>, b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="#Error">Error</a>]</pre>
+<p>The private key of its 4n bytes, SK.seed || SK.prf || PK.seed ||
+PK.root. <code>Inconsistent</code> when PK.root is not the root the seeds
+make, which takes as long as key generation.</p>
+<h3 id="public_key"><a href="#public_key">fn public_key</a></h3>
+<pre>pub fn public_key(set: <a href="#Set">Set</a>, b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="#Error">Error</a>]</pre>
+<p>The public key of its 2n bytes, PK.seed || PK.root.</p>
+<h3 id="verify"><a href="#verify">fn verify</a></h3>
+<pre>pub fn verify(set: <a href="#Set">Set</a>, public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
+<p>Whether sig is a signature of msg in the context ctx under the
+public key of the set whose bytes are public.</p>
+<h3 id="generate"><a href="#generate">fn generate</a></h3>
+<pre>pub fn generate(set: <a href="#Set">Set</a>) -&gt; <a href="#PrivateKey">PrivateKey</a></pre>
+<p>A fresh private key of the set from 3n bytes of <code>rand</code>: SK.seed,
+SK.prf and PK.seed.</p>
+<h2>Types</h2>
+<h3 id="Set"><a href="#Set">enum Set</a></h3>
+<pre>pub enum Set {
+    /// SLH-DSA-SHA2-128s: category 1, 7856-byte signatures.
+    Sha2_128s
+    /// SLH-DSA-SHA2-128f: category 1, 17088-byte signatures.
+    Sha2_128f
+    /// SLH-DSA-SHA2-192s: category 3, 16224-byte signatures.
+    Sha2_192s
+    /// SLH-DSA-SHA2-192f: category 3, 35664-byte signatures.
+    Sha2_192f
+    /// SLH-DSA-SHA2-256s: category 5, 29792-byte signatures.
+    Sha2_256s
+    /// SLH-DSA-SHA2-256f: category 5, 49856-byte signatures.
+    Sha2_256f
+    /// SLH-DSA-SHAKE-128s: category 1, 7856-byte signatures.
+    Shake128s
+    /// SLH-DSA-SHAKE-128f: category 1, 17088-byte signatures.
+    Shake128f
+    /// SLH-DSA-SHAKE-192s: category 3, 16224-byte signatures.
+    Shake192s
+    /// SLH-DSA-SHAKE-192f: category 3, 35664-byte signatures.
+    Shake192f
+    /// SLH-DSA-SHAKE-256s: category 5, 29792-byte signatures.
+    Shake256s
+    /// SLH-DSA-SHAKE-256f: category 5, 49856-byte signatures.
+    Shake256f
+}</pre>
+<p>A parameter set of FIPS 205 §11, Table 2.</p>
+<h4 id="Set.name"><a href="#Set.name">fn (Set) name</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Set">Set</a>) name() -&gt; string</pre>
+<p>The set&#39;s name as FIPS 205 writes it, &#34;SLH-DSA-SHAKE-128f&#34;.</p>
+</div>
+<h4 id="Set.public_key_size"><a href="#Set.public_key_size">fn (Set) public_key_size</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Set">Set</a>) public_key_size() -&gt; size</pre>
+<p>The size in bytes of a public key of the set, 2n.</p>
+</div>
+<h4 id="Set.private_key_size"><a href="#Set.private_key_size">fn (Set) private_key_size</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Set">Set</a>) private_key_size() -&gt; size</pre>
+<p>The size in bytes of a private key of the set, 4n.</p>
+</div>
+<h4 id="Set.seed_size"><a href="#Set.seed_size">fn (Set) seed_size</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Set">Set</a>) seed_size() -&gt; size</pre>
+<p>The size in bytes of a seed, n: each of SK.seed, SK.prf and PK.seed.</p>
+</div>
+<h4 id="Set.signature_size"><a href="#Set.signature_size">fn (Set) signature_size</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Set">Set</a>) signature_size() -&gt; size</pre>
+<p>The size in bytes of a signature of the set.</p>
+</div>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// A key or a seed is not the length its set wants; `want` is that
+    /// length and `got` the one given.
+    KeyLength(want: size, got: size)
+    /// A context string of more than 255 bytes.
+    ContextLength(got: size)
+    /// A private key whose PK.root is not the root its seeds make.
+    Inconsistent
+}</pre>
+<p>What can be wrong with a key or a context.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>A sentence that says what went wrong.</p>
+</div>
+<h3 id="PrivateKey"><a href="#PrivateKey">struct PrivateKey</a></h3>
+<pre>pub struct PrivateKey {
+    // private fields omitted
+}</pre>
+<p>An SLH-DSA private key: SK.seed, SK.prf, PK.seed and PK.root.</p>
+<h4 id="PrivateKey.set"><a href="#PrivateKey.set">fn (PrivateKey) set</a></h4>
+<div class="method">
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) set() -&gt; <a href="#Set">Set</a></pre>
+<p>The key&#39;s set.</p>
+</div>
+<h4 id="PrivateKey.public_key"><a href="#PrivateKey.public_key">fn (PrivateKey) public_key</a></h4>
+<div class="method">
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) public_key() -&gt; <a href="#PublicKey">PublicKey</a></pre>
+<p>The public half.</p>
+</div>
+<h4 id="PrivateKey.bytes"><a href="#PrivateKey.bytes">fn (PrivateKey) bytes</a></h4>
+<div class="method">
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) bytes() -&gt; string</pre>
+<p>The 4n bytes of the key, SK.seed || SK.prf || PK.seed || PK.root.</p>
+</div>
+<h4 id="PrivateKey.sign_internal"><a href="#PrivateKey.sign_internal">fn (PrivateKey) sign_internal</a></h4>
+<div class="method">
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign_internal(m: string, addrnd: <a href="prelude.html#Option">Option</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>slh_sign_internal (Algorithm 19): the signature of m as it is, with
+addrnd, n bytes, for the hedged form, or None for the deterministic
+one, which uses PK.seed. NIST&#39;s tests call it; a program signs with
+<code>sign</code> or <code>sign_deterministic</code>.</p>
+</div>
+<h4 id="PrivateKey.sign_deterministic"><a href="#PrivateKey.sign_deterministic">fn (PrivateKey) sign_deterministic</a></h4>
+<div class="method">
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign_deterministic(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The signature of msg in the context ctx with no randomness: PK.seed
+takes the place of addrnd (FIPS 205 §9.2), so a key and a message
+give one signature. <code>ContextLength</code> for a context of more than 255
+bytes.</p>
+</div>
+<h4 id="PrivateKey.sign"><a href="#PrivateKey.sign">fn (PrivateKey) sign</a></h4>
+<div class="method">
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<p>The signature of msg in the context ctx, hedged with n fresh bytes
+of <code>rand</code> (FIPS 205 §9.2), so that two signatures of one message
+differ. <code>ContextLength</code> for a context of more than 255 bytes.</p>
+</div>
+<h3 id="PublicKey"><a href="#PublicKey">struct PublicKey</a></h3>
+<pre>pub struct PublicKey {
+    // private fields omitted
+}</pre>
+<p>An SLH-DSA public key: PK.seed and PK.root.</p>
+<h4 id="PublicKey.set"><a href="#PublicKey.set">fn (PublicKey) set</a></h4>
+<div class="method">
+<pre>pub fn (pk: <a href="#PublicKey">PublicKey</a>) set() -&gt; <a href="#Set">Set</a></pre>
+<p>The key&#39;s set.</p>
+</div>
+<h4 id="PublicKey.bytes"><a href="#PublicKey.bytes">fn (PublicKey) bytes</a></h4>
+<div class="method">
+<pre>pub fn (pk: <a href="#PublicKey">PublicKey</a>) bytes() -&gt; string</pre>
+<p>The 2n bytes of the key, PK.seed || PK.root.</p>
+</div>
+<h4 id="PublicKey.verify_internal"><a href="#PublicKey.verify_internal">fn (PublicKey) verify_internal</a></h4>
+<div class="method">
+<pre>pub fn (pk: <a href="#PublicKey">PublicKey</a>) verify_internal(m: string, sig: string) -&gt; bool</pre>
+<p>slh_verify_internal (Algorithm 20): whether sig is a signature of m
+as it is under pk.</p>
+</div>
+<h4 id="PublicKey.verify"><a href="#PublicKey.verify">fn (PublicKey) verify</a></h4>
+<div class="method">
+<pre>pub fn (pk: <a href="#PublicKey">PublicKey</a>) verify(msg: string, sig: string, ctx: string) -&gt; bool</pre>
+<p>Whether sig is a signature of msg in the context ctx under pk.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

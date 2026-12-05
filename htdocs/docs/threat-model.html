@@ -145,8 +145,9 @@ comparison that stops at the first difference shows. The ciphers whose
 time is a property of the whole package rather than of one function
 have timing tests too: <code>aes</code> (the key schedule, a block either way,
 CTR and CBC), <code>chacha20</code> (by key and by data), <code>poly1305.sum</code>,
-<code>mlkem</code>'s decapsulation, <code>mldsa</code>'s signing attempt and <code>hpke</code>'s
-recipient over X25519.</p>
+<code>mlkem</code>'s decapsulation, <code>mldsa</code>'s signing attempt, <code>hpke</code>'s
+recipient over X25519, and <code>slhdsa</code>'s key generation and FORS
+signature, whatever SK.seed holds.</p>
 <p>What is verified and what is refused is each function's doc comment.
 The AEADs and <code>hmac</code> refuse a tag of the wrong length at once, since
 the length is public. <code>ed25519.verify</code> follows RFC 8032 without the
@@ -190,7 +191,7 @@ hold the digests, HMAC, HKDF, PBKDF2, the AEADs, X25519 and Ed25519
 to libcrypto's answers byte for byte.</li>
 <li><strong>Where review starts.</strong> The <code>declassify</code> calls, where a secret
 becomes public by design: ten in <code>curve25519</code>, eight in <code>mldsa</code>,
-five in <code>aes</code> and in <code>chacha20</code>, three in <code>mlkem</code>, two in
+six in <code>slhdsa</code>, five in <code>aes</code> and in <code>chacha20</code>, three in <code>mlkem</code>, two in
 <code>poly1305</code> and in <code>x25519</code>, and one in <code>ed25519</code> and in <code>sha3</code>. Each
 is a claim that what it releases is public by the protocol, and is
 the first thing to read in its package.</li>
