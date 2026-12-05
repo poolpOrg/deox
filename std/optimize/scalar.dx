@@ -1,0 +1,273 @@
+// One variable: Brent's root on a bracket, SciPy's brentq, and Brent's
+// minimum on a bounded interval, SciPy's fminbound (minimize_scalar's
+// bounded method).
+
+import "math"
+
+/// How `root_scalar` stops: when the bracket is within `xtol + rtol |x|`,
+/// or after `max_iter` iterations.
+pub struct RootScalarOptions {
+    /// The absolute tolerance, 2e-12 by default, as SciPy's brentq.
+    pub xtol: f64
+    /// The relative tolerance, 4 ε by default, and at least that.
+    pub rtol: f64
+    /// The most iterations, 100 by default.
+    pub max_iter: size
+}
+
+/// SciPy's brentq defaults.
+pub fn root_scalar_options() -> RootScalarOptions {
+    return RootScalarOptions{ xtol: 2e-12, rtol: 4.0 * f64.epsilon, max_iter: 100 }
+}
+
+/// The options with these tolerances.
+pub fn (o: own RootScalarOptions) with_tol(xtol: f64, rtol: f64) -> RootScalarOptions {
+    let mut p = o
+    p.xtol = xtol
+    p.rtol = rtol
+    return p
+}
+
+/// The options with this many iterations at most.
+pub fn (o: own RootScalarOptions) with_max_iter(n: size) -> RootScalarOptions {
+    let mut p = o
+    p.max_iter = n
+    return p
+}
+
+/// A root of f in [a, b], where f(a) and f(b) have opposite signs, by
+/// Brent's method, as SciPy's brentq: inverse quadratic interpolation
+/// or the secant where it is safe, bisection where not. Panics on an
+/// `xtol` at most 0 or an `rtol` below 4 ε.
+pub fn root_scalar(f: fn(f64) -> f64, a: f64, b: f64, opts: RootScalarOptions = root_scalar_options()) -> Result[Scalar, Error] {
+    if !(opts.xtol > 0.0) {
+        panic(f"optimize: an xtol of {opts.xtol}: it is above 0")
+    }
+    if !(opts.rtol >= 4.0 * f64.epsilon) {
+        panic(f"optimize: an rtol of {opts.rtol}: it is at least 4 ε")
+    }
+    let xtol = opts.xtol
+    let rtol = opts.rtol
+    let mut xpre = a
+    let mut xcur = b
+    let mut xblk = 0.0
+    let mut fblk = 0.0
+    let mut spre = 0.0
+    let mut scur = 0.0
+    let mut fpre = f(xpre)
+    let mut fcur = f(xcur)
+    let mut calls: size = 2
+    if !finite(fpre) { return Err(Error.NotFinite(one(xpre))) }
+    if !finite(fcur) { return Err(Error.NotFinite(one(xcur))) }
+    if fpre == 0.0 { return Ok(Scalar{ x: xpre, f: fpre, iterations: 0, f_evals: calls }) }
+    if fcur == 0.0 { return Ok(Scalar{ x: xcur, f: fcur, iterations: 0, f_evals: calls }) }
+    if signbit(fpre) == signbit(fcur) {
+        return Err(Error.NoBracket(fpre, fcur))
+    }
+    let mut iterations: size = 0
+    for _ in 0..opts.max_iter {
+        iterations += 1
+        if fpre != 0.0 && fcur != 0.0 && signbit(fpre) != signbit(fcur) {
+            xblk = xpre
+            fblk = fpre
+            spre = xcur - xpre
+            scur = spre
+        }
+        if math.abs(fblk) < math.abs(fcur) {
+            xpre = xcur
+            xcur = xblk
+            xblk = xpre
+            fpre = fcur
+            fcur = fblk
+            fblk = fpre
+        }
+        let delta = (xtol + rtol * math.abs(xcur)) / 2.0
+        let sbis = (xblk - xcur) / 2.0
+        if fcur == 0.0 || math.abs(sbis) < delta {
+            return Ok(Scalar{ x: xcur, f: fcur, iterations: iterations, f_evals: calls })
+        }
+        if math.abs(spre) > delta && math.abs(fcur) < math.abs(fpre) {
+            let mut stry = 0.0
+            if xpre == xblk {
+                // Interpolate.
+                stry = -fcur * (xcur - xpre) / (fcur - fpre)
+            } else {
+                // Extrapolate.
+                let dpre = (fpre - fcur) / (xpre - xcur)
+                let dblk = (fblk - fcur) / (xblk - xcur)
+                stry = -fcur * (fblk * dblk - fpre * dpre) / (dblk * dpre * (fblk - fpre))
+            }
+            if 2.0 * math.abs(stry) < math.fmin(math.abs(spre), 3.0 * math.abs(sbis) - delta) {
+                // A good short step.
+                spre = scur
+                scur = stry
+            } else {
+                spre = sbis
+                scur = sbis
+            }
+        } else {
+            spre = sbis
+            scur = sbis
+        }
+        xpre = xcur
+        fpre = fcur
+        if math.abs(scur) > delta {
+            xcur += scur
+        } else {
+            xcur += if sbis > 0.0 { delta } else { -delta }
+        }
+        fcur = f(xcur)
+        calls += 1
+        if !finite(fcur) { return Err(Error.NotFinite(one(xcur))) }
+    }
+    return Err(Error.NotConverged(calls, one(xcur)))
+}
+
+// C's signbit: true for -0.0 and the negative.
+fn signbit(x: f64) -> bool {
+    return (f64.to_bits(x) >> 63) == 1
+}
+
+fn finite(x: f64) -> bool {
+    return !math.is_nan(x) && !math.is_inf(x)
+}
+
+/// How `minimize_scalar` stops: when the bracket of the minimum is
+/// within about `xatol`, or after `max_evals` evaluations.
+pub struct MinScalarOptions {
+    /// The absolute tolerance on x, 1e-5 by default, as SciPy's.
+    pub xatol: f64
+    /// The most evaluations of f, 500 by default.
+    pub max_evals: size
+}
+
+/// SciPy's bounded defaults.
+pub fn minimize_scalar_options() -> MinScalarOptions {
+    return MinScalarOptions{ xatol: 1e-5, max_evals: 500 }
+}
+
+/// The options with this tolerance.
+pub fn (o: own MinScalarOptions) with_xatol(xatol: f64) -> MinScalarOptions {
+    let mut p = o
+    p.xatol = xatol
+    return p
+}
+
+/// The options with this many evaluations at most.
+pub fn (o: own MinScalarOptions) with_max_evals(n: size) -> MinScalarOptions {
+    let mut p = o
+    p.max_evals = n
+    return p
+}
+
+/// A local minimum of f on [a, b] by Brent's method, golden sections
+/// with parabolic steps, as SciPy's minimize_scalar with the bounded
+/// method (fminbound). Its iterations are its evaluations, as SciPy
+/// counts them. Panics on bounds not finite or a > b.
+pub fn minimize_scalar(f: fn(f64) -> f64, x1: f64, x2: f64, opts: MinScalarOptions = minimize_scalar_options()) -> Result[Scalar, Error] {
+    if !finite(x1) || !finite(x2) {
+        panic(f"optimize: bounds of {x1} and {x2}: they are finite")
+    }
+    if x1 > x2 {
+        panic(f"optimize: bounds of {x1} and {x2}: the lower exceeds the upper")
+    }
+    let xatol = opts.xatol
+    let maxfun = opts.max_evals
+    let sqrt_eps = math.sqrt(2.2e-16)
+    let golden_mean = 0.5 * (3.0 - math.sqrt(5.0))
+    let mut a = x1
+    let mut b = x2
+    let mut fulc = a + golden_mean * (b - a)
+    let mut nfc = fulc
+    let mut xf = fulc
+    let mut rat = 0.0
+    let mut e = 0.0
+    let mut x = xf
+    let mut fx = f(x)
+    let mut num: size = 1
+    let mut fu = math.inf()
+    let mut ffulc = fx
+    let mut fnfc = fx
+    let mut xm = 0.5 * (a + b)
+    let mut tol1 = sqrt_eps * math.abs(xf) + xatol / 3.0
+    let mut tol2 = 2.0 * tol1
+    let mut flag = 0
+    while math.abs(xf - xm) > tol2 - 0.5 * (b - a) {
+        let mut golden = true
+        // A parabolic fit?
+        if math.abs(e) > tol1 {
+            golden = false
+            let mut r = (xf - nfc) * (fx - ffulc)
+            let mut q = (xf - fulc) * (fx - fnfc)
+            let mut p = (xf - fulc) * q - (xf - nfc) * r
+            q = 2.0 * (q - r)
+            if q > 0.0 { p = -p }
+            q = math.abs(q)
+            r = e
+            e = rat
+            // Is the parabola acceptable?
+            if math.abs(p) < math.abs(0.5 * q * r) && p > q * (a - xf) && p < q * (b - xf) {
+                rat = (p + 0.0) / q
+                x = xf + rat
+                if x - a < tol2 || b - x < tol2 {
+                    rat = tol1 * sign1(xm - xf)
+                }
+            } else {
+                golden = true
+            }
+        }
+        if golden {
+            if xf >= xm {
+                e = a - xf
+            } else {
+                e = b - xf
+            }
+            rat = golden_mean * e
+        }
+        x = xf + sign1(rat) * math.fmax(math.abs(rat), tol1)
+        fu = f(x)
+        num += 1
+        if fu <= fx {
+            if x >= xf { a = xf } else { b = xf }
+            fulc = nfc
+            ffulc = fnfc
+            nfc = xf
+            fnfc = fx
+            xf = x
+            fx = fu
+        } else {
+            if x < xf { a = x } else { b = x }
+            if fu <= fnfc || nfc == xf {
+                fulc = nfc
+                ffulc = fnfc
+                nfc = x
+                fnfc = fu
+            } else if fu <= ffulc || fulc == xf || fulc == nfc {
+                fulc = x
+                ffulc = fu
+            }
+        }
+        xm = 0.5 * (a + b)
+        tol1 = sqrt_eps * math.abs(xf) + xatol / 3.0
+        tol2 = 2.0 * tol1
+        if num >= maxfun {
+            flag = 1
+            break
+        }
+    }
+    if math.is_nan(xf) || math.is_nan(fx) || math.is_nan(fu) {
+        return Err(Error.NotFinite(one(xf)))
+    }
+    if flag == 1 {
+        return Err(Error.NotConverged(num, one(xf)))
+    }
+    return Ok(Scalar{ x: xf, f: fx, iterations: num, f_evals: num })
+}
+
+// NumPy's sign(v) + (v == 0): the sign, and 1 for 0.
+fn sign1(v: f64) -> f64 {
+    if v > 0.0 { return 1.0 }
+    if v < 0.0 { return -1.0 }
+    if v == 0.0 { return 1.0 }
+    return v
+}
