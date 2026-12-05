@@ -1,6 +1,7 @@
 // Mod[M]: the ring and field laws over small and word-sized moduli,
 // prime and composite, inverses, literals, and generic code over it.
 
+import "hash"
 import "math/random"
 
 fn draw[M: u64](r: mut random.Rng) -> Mod[M] {
@@ -79,7 +80,7 @@ fn laws[M: u64](prime: bool) {
     assert(from_bigint[9223372036854775783](bigint.from_int(1).shl(100)) == of[9223372036854775783](0) ** 0 * of[9223372036854775783](powmod(2, 100, 9223372036854775783)), "from_bigint of 2^100")
     assert(of[7](3).modulus() == 7 && f"{of[7](10)}" == "3", "modulus and text")
     let m = Map[Mod[7], string]()
-    assert(m.len() == 0 && of[7](3).hash() == of[7](10).hash(), "a Map key")
+    assert(m.len() == 0 && hash.of(of[7](3)) == hash.of(of[7](10)), "a Map key")
 }
 
 @test fn literals() {
