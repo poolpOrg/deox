@@ -475,7 +475,12 @@ in a headless Chromium (<code>--headless --dump-dom
 expected. The test takes the browser from <code>DEOX_BROWSER</code> or finds
 one by its usual names, and skips without one; ci.yml's driver job
 sets <code>DEOX_BROWSER</code> to the runner image's Google Chrome, which it
-has preinstalled, so the job requires it. <code>deox audit</code> lists an
+has preinstalled, so the job requires it. Since #467 it loads the
+page in WebKitGTK too, through WebKitWebDriver and a WebDriver
+client of its own (cmd/deox/webdriver_test.go), on an Xvfb display
+it starts where there is none: the driver job installs Ubuntu's
+<code>webkit2gtk-driver</code> and <code>xvfb</code> and sets <code>DEOX_WEBKIT_DRIVER</code>, so
+it requires that half as well. <code>deox audit</code> lists an
 <code>extern "js"</code> declaration with the file the page loads it from
 (caps.go), for the targets that build it; <code>TestAuditJS</code> checks a
 page program's audit against testdata/audit/page.golden.</p>

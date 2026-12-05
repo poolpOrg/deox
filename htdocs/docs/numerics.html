@@ -1337,9 +1337,79 @@ paragraph of that step says so.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Quadrature:</strong> <code>std/quad</code> with <code>quad</code> (QUADPACK's QAGS and QAGI)
+<li>
+<p><strong>Quadrature:</strong> <code>std/quad</code> with <code>quad</code> (QUADPACK's QAGS and QAGI)
 and <code>gauss_legendre</code>, and <code>quad_in</code> over units. Tested against
-SciPy's <code>quad</code>, its values and evaluations, and <code>roots_legendre</code>.</li>
+SciPy's <code>quad</code>, its values and evaluations, and <code>roots_legendre</code>.</p>
+<p><em>Done.</em> <code>quad(f, a, b, opts)</code> with <code>options()</code>, <code>with_tol</code> and
+<code>with_limit</code>, a <code>Quad</code> of <code>value</code>, <code>error</code>, <code>evals</code> and
+<code>intervals</code>, and an <code>Error</code> whose <code>message</code> says why;
+<code>gauss_legendre(n)</code>, a <code>Rule</code> with <code>nodes</code>, <code>weights</code>, <code>integrate</code>
+and <code>integrate_in</code>; and <code>quad_in</code> with <code>options_in</code> and <code>QuadIn</code>.
+std/quad/quad.dx is QUADPACK's <code>dqagse</code>, <code>dqagie</code>, <code>dqk21</code>,
+<code>dqk15i</code>, <code>dqpsrt</code> and <code>dqelg</code>, written from the published
+routines, which are in the public domain, as SciPy's wheel carries
+no source; its constants were checked first to integrate
+polynomials to their degrees within 6e-17. Where it differs from
+the sketch:</p>
+<ul>
+<li>**A sixth error, <code>NoConvergence(value, error)</code>**, QUADPACK's ier
+4, rounding in the extrapolation's table, which the sketch left
+out.</li>
+<li>**The rules are tested against mpmath, not <code>roots_legendre</code>.**
+SciPy's weights are 1e-12 off at 50 nodes and 1e-11 at 100;
+<code>gauss_legendre</code>'s nodes and weights, by Newton's method on the
+recurrence, are within 4 ε of mpmath's to 40 digits for every
+<code>n</code> tested, and <code>integrate</code> agrees with SciPy's <code>fixed_quad</code>
+within what SciPy's weights allow.</li>
+<li>**<code>quad_in</code> takes its options**, as <code>solve_in</code> does: a default
+parameter cannot depend on a unit parameter. <code>quad.options_in()</code>
+takes its unit from the call.</li>
+<li><strong>An interval from ∞ to ∞, or -∞ to -∞, is 0</strong>, with no
+evaluation.</li>
+</ul>
+<p>Tested by <code>scipy_test.dx</code>, which reads <code>testdata/scipy/quad.txt</code>,
+written by <code>testdata/scipy/quad.py</code> with SciPy 1.16.3, NumPy 2.3.5
+and mpmath 1.3.0, from SciPy's <code>_qagse</code> and <code>_qagie</code>, the wrappers
+<code>quad</code> calls, which return QUADPACK's ier: 26 integrals, smooth,
+oscillatory, peaked, singular at an end, on half and whole infinite
+lines and reversed, with each of ier 0 to 5; and a sweep of 194
+over nine families of integrands, their parameters, three
+tolerances and two limits. In all of them the ier, the evaluations
+and the pieces are SciPy's exactly, the value within <code>1e-13</code> of
+SciPy's and the error estimate within <code>1e-9</code>, and where mpmath
+gives the integral, the value is within the estimate of it, or of
+rounding. That holds where the integrand's values are SciPy's bit
+for bit, which the test checks by a hash of all of them that the
+script also writes. On another libm, as Android's, <code>cos</code> or <code>pow</code>
+rounds apart in the last bit, and QUADPACK's error estimate, a
+difference of two sums to the power 1.5, and the extrapolation's,
+a difference of its last results, carry that into their second
+digit, and at tight tolerances into another count. There, the test
+holds the outcome, or two that rounding alone decides, and the two
+values within their estimates of each other; it passes so under
+five perturbations of every value by an ulp, where the exact
+comparison does not. A
+wider sweep of 2,976, not checked in, agreed as fully. Changing
+the estimate's exponent of 1.5, the first <code>small</code> of 0.375, the
+count of failed extrapolations before ier 5, the test for
+divergence, the epsilon algorithm's test for an irregular table or
+the count of rounding steps before ier 2 makes the test fail; for
+the last two the wider sweep found the integrals they decide, five
+and two, and one of each is in the checked-in sweep. Three changes make
+no difference to any of the 2,976 and are not tested: the order of
+pieces of exactly equal error, in <code>dqpsrt</code> and in the bisection,
+and the table's cap at 50 sums. <code>quad_test.dx</code> holds the rest: a
+closure reading its parameter, an empty interval, a reversed one
+negating in the same evaluations, a pole at the rule's centre as
+<code>NotFinite</code>, one piece too few for a peak, each error's message,
+watts over seconds integrating to joules by <code>quad_in</code> and
+<code>integrate_in</code> with <code>quad</code>'s evaluations, and rules of 1 to 29
+nodes exact to degree <code>2n - 1</code> and not <code>2n</code>. internal/checker's
+<code>quadunits.dx</code> holds the compile errors: an integral of watts over
+seconds taken for watts, and bounds in hours. All of it under both
+backends and <code>-effects</code>.</p>
+</li>
 </ol>
 <ol>
 <li><strong>Roots and minimization:</strong> <code>std/optimize</code> with <code>root_scalar</code>

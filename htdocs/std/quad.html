@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quad · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../for-you.html">Your job</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package quad</h1>
+<p><code>import &quot;quad&quot;</code></p>
+<p>Numerical integration of a function of one variable: adaptive
+Gauss–Kronrod on a finite or an infinite interval, as QUADPACK&#39;s QAGS
+and QAGI, which SciPy&#39;s quad calls, and fixed Gauss–Legendre rules,
+over f64 or over numbers with units (docs/numerics.md).</p>
+<pre><code>let r = quad.quad(fn(x: f64) =&gt; math.exp(-x * x), 0.0, math.inf())?
+print(f&#34;{r.value} ± {r.error}&#34;)            // √π / 2</code></pre>
+<p>quad is QUADPACK&#39;s code line for line, so it takes the evaluations
+SciPy&#39;s quad takes, and returns the same estimates to rounding: the
+21-point Kronrod rule and its 10-point Gauss rule on each piece of a
+finite interval, the piece of largest error bisected, and Wynn&#39;s
+epsilon algorithm extrapolating the sums, which is what integrates
+an endpoint singularity such as 1/√x; on an infinite interval, the
+map x = a + (1 - t) / t onto (0, 1] and the 15-point pair.</p>
+<p>Fixed Gauss–Legendre rules: n nodes and weights on [-1, 1], exact
+for polynomials of degree 2n - 1, as SciPy&#39;s roots_legendre gives
+them and fixed_quad applies them.</p>
+<p>quad over numbers with units: an integrand of unit Y over a variable
+of unit X integrates to Y * X. Units are erased, so these are quad
+itself, one instance whatever the units.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
+<li><a href="#quad"><code>pub fn quad(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: Options = options()) -&gt; Result[Quad, Error]</code></a></li>
+<li><a href="#gauss_legendre"><code>pub fn gauss_legendre(n: size) -&gt; Rule</code></a></li>
+<li><a href="#options_in"><code>pub fn options_in[V: unit]() -&gt; OptionsIn[V]</code></a></li>
+<li><a href="#quad_in"><code>pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -&gt; Result[QuadIn[Y * X], Error]</code></a></li>
+<li><a href="#Options"><code>pub struct Options { ... }</code></a>
+<ul>
+<li><a href="#Options.with_tol"><code>pub fn (o: own Options) with_tol(epsabs: f64, epsrel: f64) -&gt; Options</code></a></li>
+<li><a href="#Options.with_limit"><code>pub fn (o: own Options) with_limit(limit: size) -&gt; Options</code></a></li>
+</ul>
+</li>
+<li><a href="#Quad"><code>pub struct Quad { ... }</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Rule"><code>pub struct Rule { ... }</code></a>
+<ul>
+<li><a href="#Rule.nodes"><code>pub fn (r: Rule) nodes() -&gt; borrow []f64</code></a></li>
+<li><a href="#Rule.weights"><code>pub fn (r: Rule) weights() -&gt; borrow []f64</code></a></li>
+<li><a href="#Rule.integrate"><code>pub fn (r: Rule) integrate(f: fn(f64) -&gt; f64, a: f64, b: f64) -&gt; f64</code></a></li>
+<li><a href="#Rule.integrate_in"><code>pub fn (r: Rule) integrate_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X]) -&gt; f64[Y * X]</code></a></li>
+</ul>
+</li>
+<li><a href="#OptionsIn"><code>pub struct OptionsIn[V: unit] { ... }</code></a>
+<ul>
+<li><a href="#OptionsIn.with_tol"><code>pub fn (o: own OptionsIn[V]) with_tol(epsabs: f64[V], epsrel: f64) -&gt; OptionsIn[V]</code></a></li>
+<li><a href="#OptionsIn.with_limit"><code>pub fn (o: own OptionsIn[V]) with_limit(limit: size) -&gt; OptionsIn[V]</code></a></li>
+</ul>
+</li>
+<li><a href="#QuadIn"><code>pub struct QuadIn[V: unit] { ... }</code></a></li>
+</ul>
+<h2>Functions</h2>
+<h3 id="options"><a href="#options">fn options</a></h3>
+<pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
+<p>SciPy&#39;s defaults: <code>epsabs</code> and <code>epsrel</code> of 1.49e-8, 50 pieces.</p>
+<h3 id="quad"><a href="#quad">fn quad</a></h3>
+<pre>pub fn quad(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Quad">Quad</a>, <a href="#Error">Error</a>]</pre>
+<p>The integral of f from a to b, either or both infinite, by
+QUADPACK&#39;s QAGS on a finite interval and QAGI on an infinite one.
+An interval from b to a, b &lt; a, is the integral from a to b
+negated, as SciPy&#39;s. Panics on a NaN bound, on tolerances that are
+both at most 0 or a relative one below 50 ε, and on a limit of 0.</p>
+<h3 id="gauss_legendre"><a href="#gauss_legendre">fn gauss_legendre</a></h3>
+<pre>pub fn gauss_legendre(n: size) -&gt; <a href="#Rule">Rule</a></pre>
+<p>The Gauss–Legendre rule of n nodes, by Newton&#39;s method on the
+three-term recurrence of the Legendre polynomials from the
+asymptotic guesses cos(π (i + 3/4) / (n + 1/2)). Panics on n of 0.</p>
+<h3 id="options_in"><a href="#options_in">fn options_in</a></h3>
+<pre>pub fn options_in[V: unit]() -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
+<p>SciPy&#39;s defaults, the absolute tolerance in V; V is written,
+<code>quad.options_in[si.J]()</code>, or taken from where the options go.</p>
+<h3 id="quad_in"><a href="#quad_in">fn quad_in</a></h3>
+<pre>pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], opts: <a href="#OptionsIn">OptionsIn</a>[Y * X]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#QuadIn">QuadIn</a>[Y * X], <a href="#Error">Error</a>]</pre>
+<p><code>quad</code> over units, with <code>options_in()</code> for SciPy&#39;s defaults: f of unit Y on a variable of unit X, from a to
+b, its integral in Y * X. An <code>Error</code>&#39;s numbers are the integral&#39;s,
+in Y * X, as plain numbers, as std/ode&#39;s errors carry times.</p>
+<h2>Types</h2>
+<h3 id="Options"><a href="#Options">struct Options</a></h3>
+<pre>pub struct Options {
+    /// The absolute tolerance, 1.49e-8 by default, as SciPy&#39;s.
+    pub epsabs: f64
+    /// The relative tolerance, 1.49e-8 by default.
+    pub epsrel: f64
+    /// The most pieces the interval is cut into, 50 by default.
+    pub limit: size
+}</pre>
+<p>How <code>quad</code> stops: when its error estimate is at most <code>epsabs</code> or
+<code>epsrel</code> times the integral, or when it has made <code>limit</code> pieces.</p>
+<h4 id="Options.with_tol"><a href="#Options.with_tol">fn (Options) with_tol</a></h4>
+<div class="method">
+<pre>pub fn (o: own <a href="#Options">Options</a>) with_tol(epsabs: f64, epsrel: f64) -&gt; <a href="#Options">Options</a></pre>
+<p>The options with these tolerances.</p>
+</div>
+<h4 id="Options.with_limit"><a href="#Options.with_limit">fn (Options) with_limit</a></h4>
+<div class="method">
+<pre>pub fn (o: own <a href="#Options">Options</a>) with_limit(limit: size) -&gt; <a href="#Options">Options</a></pre>
+<p>The options with this many pieces at most.</p>
+</div>
+<h3 id="Quad"><a href="#Quad">struct Quad</a></h3>
+<pre>pub struct Quad {
+    /// The integral.
+    pub value: f64
+    /// QUADPACK&#39;s estimate of the absolute error of `value`.
+    pub error: f64
+    /// The evaluations of the integrand.
+    pub evals: size
+    /// The pieces the interval was cut into.
+    pub intervals: size
+}</pre>
+<p>An integral.</p>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// `limit` pieces were not enough (QUADPACK&#39;s ier 1): a singularity
+    /// or a discontinuity inside the interval, or a tolerance too
+    /// tight; more pieces, or splitting the interval there, may help.
+    Subdivisions(value: f64, error: f64)
+    /// Rounding stopped the error from falling to the tolerance (ier
+    /// 2): it is as small as it gets.
+    RoundOff(value: f64, error: f64)
+    /// The integrand behaves too badly at some point to resolve (ier
+    /// 3).
+    BadIntegrand(value: f64, error: f64)
+    /// The extrapolation does not converge (ier 4): rounding in its
+    /// table.
+    NoConvergence(value: f64, error: f64)
+    /// The integral diverges, or converges too slowly to tell (ier 5).
+    Divergent(value: f64, error: f64)
+    /// The integrand is NaN or infinite at this point.
+    NotFinite(x: f64)
+}</pre>
+<p>Why <code>quad</code> has no integral within the tolerances. All but <code>NotFinite</code>
+carry the best estimate and its error, as QUADPACK returns them with
+its <code>ier</code>, for a program content with less than it asked.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as a sentence.</p>
+</div>
+<h3 id="Rule"><a href="#Rule">struct Rule</a></h3>
+<pre>pub struct Rule {
+    // private fields omitted
+}</pre>
+<p>A Gauss–Legendre rule of n nodes on [-1, 1], ascending, and their
+weights.</p>
+<h4 id="Rule.nodes"><a href="#Rule.nodes">fn (Rule) nodes</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Rule">Rule</a>) nodes() -&gt; borrow []f64</pre>
+<p>The rule&#39;s nodes on [-1, 1], ascending.</p>
+</div>
+<h4 id="Rule.weights"><a href="#Rule.weights">fn (Rule) weights</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Rule">Rule</a>) weights() -&gt; borrow []f64</pre>
+<p>The rule&#39;s weights, which sum to 2.</p>
+</div>
+<h4 id="Rule.integrate"><a href="#Rule.integrate">fn (Rule) integrate</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Rule">Rule</a>) integrate(f: fn(f64) -&gt; f64, a: f64, b: f64) -&gt; f64</pre>
+<p>The rule applied to f on [a, b], as SciPy&#39;s fixed_quad: the nodes
+mapped to (b - a)(x + 1)/2 + a, and the weighted sum times
+(b - a)/2. No estimate of the error; allocates nothing.</p>
+</div>
+<h4 id="Rule.integrate_in"><a href="#Rule.integrate_in">fn (Rule) integrate_in</a></h4>
+<div class="method">
+<pre>pub fn (r: <a href="#Rule">Rule</a>) integrate_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X]) -&gt; f64[Y * X]</pre>
+<p><code>integrate</code> over units: the integrand&#39;s unit times the variable&#39;s.</p>
+</div>
+<h3 id="OptionsIn"><a href="#OptionsIn">struct OptionsIn</a></h3>
+<pre>pub struct OptionsIn[V: unit] {
+    /// The absolute tolerance, 1.49e-8 of V by default.
+    pub epsabs: f64[V]
+    /// The relative tolerance, a plain number, 1.49e-8 by default.
+    pub epsrel: f64
+    /// The most pieces the interval is cut into, 50 by default.
+    pub limit: size
+}</pre>
+<p>How to integrate with units: as <code>Options</code>, the absolute tolerance
+in the integral&#39;s unit V.</p>
+<h4 id="OptionsIn.with_tol"><a href="#OptionsIn.with_tol">fn (OptionsIn) with_tol</a></h4>
+<div class="method">
+<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[V]) with_tol(epsabs: f64[V], epsrel: f64) -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
+<p>The options with these tolerances.</p>
+</div>
+<h4 id="OptionsIn.with_limit"><a href="#OptionsIn.with_limit">fn (OptionsIn) with_limit</a></h4>
+<div class="method">
+<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[V]) with_limit(limit: size) -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
+<p>The options with this many pieces at most.</p>
+</div>
+<h3 id="QuadIn"><a href="#QuadIn">struct QuadIn</a></h3>
+<pre>pub struct QuadIn[V: unit] {
+    /// The integral.
+    pub value: f64[V]
+    /// QUADPACK&#39;s estimate of the absolute error of `value`.
+    pub error: f64[V]
+    /// The evaluations of the integrand.
+    pub evals: size
+    /// The pieces the interval was cut into.
+    pub intervals: size
+}</pre>
+<p>An integral with units.</p>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
