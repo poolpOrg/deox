@@ -1,0 +1,90 @@
+// Over the integers, beside the drawn cases of agrees_test.dx: SymPy's
+// own examples, a unimodular matrix, a Hilbert-like one with large
+// entries, and a determinant large enough for many primes.
+
+import "math/bigint"
+import "math/rational"
+
+fn zm(rows: size, cols: size, es: []int) -> Matrix[bigint.Int] {
+    let mut v = List[bigint.Int]()
+    for e in es { v.push(bigint.from_int(e)) }
+    return from_list(rows, cols, v)
+}
+
+fn factors(a: Matrix[bigint.Int]) -> string {
+    let mut out = strbuf()
+    for d in snf(a) {
+        if out.len() > 0 { out.push(" ") }
+        out.push(f"{d}")
+    }
+    return out.into_string()
+}
+
+@test fn sympy_examples() {
+    // The docstrings' examples of smith_normal_form,
+    // hermite_normal_form and lll.
+    assert(factors(zm(3, 3, [12, 6, 4, 3, 9, 6, 2, 16, 14])) == "1 10 30", "snf")
+    let b = zm(3, 5, [2, 7, 17, 29, 41, 3, 11, 19, 31, 43, 5, 13, 23, 37, 47])
+    assert(f"{hnf(b)}" == "[[1, 0, 0], [0, 2, 1], [0, 0, 1]]", f"hnf: {hnf(b)}")
+    let c = zm(4, 5, [1, 0, 0, 0, -20160, 0, 1, 0, 0, 33768, 0, 0, 1, 0, 39578, 0, 0, 0, 1, 47757])
+    let delta = rational.from_ratio(bigint.from_int(3), bigint.from_int(4)) or panic("3/4")
+    let reduced = lll(c, delta) or panic("independent rows")
+    assert(f"{reduced}" == "[[10, -3, -2, 8, -4], [3, -9, 8, 1, -11], [-3, 13, -9, -3, -9], [-12, -7, -11, 9, -1]]", f"lll: {reduced}")
+}
+
+@test fn a_unimodular_matrix() {
+    // A product of elementary matrices: determinant 1, every invariant
+    // factor 1, and the identity for its Hermite form.
+    let upper = zm(4, 4, [1, 2, 3, 4, 0, 1, 5, 6, 0, 0, 1, 7, 0, 0, 0, 1])
+    let lower = zm(4, 4, [1, 0, 0, 0, -3, 1, 0, 0, 2, 9, 1, 0, -1, 4, -8, 1])
+    let a = upper * lower
+    assert(det_int(a) == bigint.one(), f"det {det_int(a)}")
+    assert(factors(a) == "1 1 1 1", factors(a))
+    assert(hnf(a) == identity[bigint.Int](4), f"hnf {hnf(a)}")
+}
+
+@test fn a_hilbert_like_matrix() {
+    // L/(i + j + 1), L = lcm(1..15), the Hilbert matrix of order 8
+    // scaled to integers: SymPy's determinant, factors and Hermite form.
+    let n: size = 8
+    let mut es = List[bigint.Int]()
+    for i in 0..n {
+        for j in 0..n { es.push(bigint.from_int(360360 / (i + j + 1) as int)) }
+    }
+    let h = from_list(n, n, es)
+    assert(det_int(h) == bigint.from_int(778350798225) && det_multimodular(h) == det_bareiss(h), f"det {det_int(h)}")
+    assert(factors(h) == "1 1 1 13 13 143 715 45045", factors(h))
+    assert(f"{hnf(h)}" == "[[45045, 0, 0, 30030, 0, 27027, 15015, 6435], [0, 715, 0, 0, 0, 0, 572, 0], [0, 0, 143, 0, 0, 0, 0, 0], [0, 0, 0, 13, 0, 0, 0, 0], [0, 0, 0, 0, 13, 0, 0, 0], [0, 0, 0, 0, 0, 1, 0, 0], [0, 0, 0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 0, 0, 0, 1]]", f"hnf {hnf(h)}")
+    // The plain algorithm and the one modulo the determinant agree.
+    let (plain, u) = hnf_with_transform(h)
+    assert(plain == hnf(h) && det_bareiss(u).abs() == bigint.one(), "hnf_with_transform")
+}
+
+@test fn a_large_determinant() {
+    // 40 rows of 32-bit entries: det_int works modulo some twenty
+    // primes, and agrees with Bareiss.
+    let n: size = 40
+    let mut s: u64 = 2463534242
+    let mut es = List[bigint.Int]()
+    for _ in 0..n * n {
+        s = s ^ (s << 13)
+        s = s ^ (s >> 7)
+        s = s ^ (s << 17)
+        es.push(bigint.from_i64((s >> 32) as i64 - 2147483648))
+    }
+    let a = from_list(n, n, es)
+    assert(det_int(a) == det_bareiss(a), "the multimodular determinant")
+    // A singular one: its last row the sum of two others.
+    let mut b = a
+    for j in 0..n { b.set(n - 1, j, b.at(0, j).add(b.at(1, j))) }
+    assert(det_int(b).is_zero() && det_multimodular(b).is_zero(), "a singular matrix")
+}
+
+@test fn empty_and_degenerate_shapes() {
+    let e = zeros[bigint.Int](0, 0)
+    assert(det_int(e) == bigint.one(), "the 0 x 0 determinant")
+    let z = zeros[bigint.Int](2, 3)
+    assert(hnf(z).cols() == 0 && factors(z) == "0 0", "a zero matrix")
+    let delta = rational.from_ratio(bigint.from_int(3), bigint.from_int(4)) or panic("3/4")
+    assert(lll(zm(2, 2, [1, 2, 2, 4]), delta) == None, "dependent rows")
+}

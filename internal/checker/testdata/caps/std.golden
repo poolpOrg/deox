@@ -17,6 +17,9 @@ context.with_timeout clock
 crypto/bcrypt.hash random
 crypto/bcrypt.hash_truncated random
 crypto/ed25519.generate random
+crypto/hpke.generate random
+crypto/hpke.seal random
+crypto/hpke.sender random
 crypto/mldsa.PrivateKey44.sign random
 crypto/mldsa.PrivateKey65.sign random
 crypto/mldsa.PrivateKey87.sign random
@@ -38,6 +41,8 @@ crypto/rand.fill random
 crypto/rand.hex random
 crypto/rand.uint32 random
 crypto/rand.uint64 random
+crypto/slhdsa.PrivateKey.sign random
+crypto/slhdsa.generate random
 crypto/tls.client fs
 crypto/tls.client_context fs
 crypto/tls.dial fs net
