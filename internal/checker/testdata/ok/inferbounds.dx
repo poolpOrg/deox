@@ -1,0 +1,95 @@
+// A function or a method that is not pub writes its type parameters
+// bare, and their marker bounds are inferred from the body (SPEC §3.1,
+// #608 step 14).
+import "task"
+
+struct Box[T] {
+    items: List[T]
+}
+
+// Its body compares and copies: T is equatable and copyable here, for
+// this method alone.
+fn (b: Box[T]) count(x: T) -> int {
+    let mut n = 0
+    for y in b.items {
+        if y == x { n += 1 }
+    }
+    return n
+}
+
+// A Set's element is hashable and equatable; the result type asks it
+// too.
+fn dedup[T](xs: []T) -> List[T] {
+    let mut seen = Set[T]()
+    let mut out = List[T]()
+    for x in xs {
+        if !seen.contains(x) {
+            seen.insert(x.copy())
+            out.push(x.copy())
+        }
+    }
+    return out
+}
+
+fn keys[T](xs: []T) -> Set[T] {
+    let mut s = Set[T]()
+    for x in xs { s.insert(x.copy()) }
+    return s
+}
+
+// What dedup asks, uniq asks, through its call.
+fn uniq[T](xs: []T) -> int { return dedup(xs).len() as int }
+
+// + asks ring, T() numeric.
+fn total[T](xs: []T) -> T {
+    let mut s = T()
+    for x in xs { s = s + x }
+    return s
+}
+
+fn largest[T](xs: []T) -> T {
+    let mut m = xs[0].copy()
+    for x in xs {
+        if x > m { m = x.copy() }
+    }
+    return m
+}
+
+fn show[T](x: T) -> string { return f"<{x}>" }
+
+// A task's capture is shareable.
+fn send[T](x: own T) -> int {
+    let g = task.group()
+    g.start(fn() { print(f"sent {x}") })
+    return 1
+}
+
+// Recursion, and calls of each other, find the same bounds.
+fn depth[T](xs: []T, x: T) -> int {
+    if xs.len() == 0 { return 0 }
+    if xs[0] == x { return 1 }
+    return 1 + depth(xs[1..], x)
+}
+
+fn ping[T](n: int, x: T) -> bool {
+    if n == 0 { return x == x }
+    return pong(n - 1, x)
+}
+
+fn pong[T](n: int, x: T) -> bool { return ping(n, x) }
+
+// A pub function states its bounds, and passes them on.
+pub fn distinct[T: hashable + equatable + copyable](xs: []T) -> int {
+    return uniq(xs)
+}
+
+fn main() {
+    let a = [3, 1, 3, 2]
+    let mut items = List[int]()
+    for v in [1, 2, 1] { items.push(v) }
+    let b = Box[int]{ items: items }
+    print(f"{dedup(a[..]).len()} {keys(a[..]).len()} {uniq(a[..])} {total(a[..])} {largest(a[..])}")
+    print(f"{b.count(1)} {show(4)} {send(5)} {depth(a[..], 2)} {ping(3, 7)} {distinct(a[..])}")
+    let words = ["b", "a", "b"]
+    print(f"{uniq(words[..])} {largest(words[..])}")
+}

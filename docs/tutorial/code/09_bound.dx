@@ -1,4 +1,4 @@
-fn is_sorted[T](xs: []T) -> bool {
+pub fn is_sorted[T](xs: []T) -> bool {
     for i in 1..xs.len() {
         if xs[i - 1] > xs[i] { return false }
     }

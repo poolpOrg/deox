@@ -8,7 +8,7 @@ struct Pair[T] { a: T, b: T }
 struct Num[T: numeric] { v: T }
 
 fn least[T: ordered](a: T, b: T) -> bool { return a < b }
-fn wider[T: numeric](a: Num[T], b: Num[T]) -> bool { return a < b }        // ERROR "its field v: T may be a float"
+pub fn wider[T: numeric](a: Num[T], b: Num[T]) -> bool { return a < b }        // ERROR "its field v: T may be a float"
 
 fn main() {
     let r = Reading{at: 1, value: 1.0}

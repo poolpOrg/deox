@@ -12,7 +12,7 @@ fn quo[T: ring](a: T) -> T { return a / a }  // ERROR "T is a ring, which has no
 
 fn rem[T: field](a: T) -> T { return a % a }  // ERROR "T is a field, which has + - * and unary -, and no %"
 
-fn any[T](a: T) -> T { return h(a, a) }  // ERROR "T may be any type here, and this needs it to be ring; bound it: [T: ring]"
+pub fn any[T](a: T) -> T { return h(a, a) }  // ERROR "T may be any type here, and this needs it to be ring; bound it: [T: ring]"
 
 struct P { x: int }
 
