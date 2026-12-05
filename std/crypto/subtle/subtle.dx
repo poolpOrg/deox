@@ -145,6 +145,7 @@ pub fn xor(a: string, b: string) -> Option[string] {
 /// a where the mask m is all ones and b where it is zero, without a
 /// branch: (m & a) | (~m & b), with m through a barrier. A bit of m
 /// that is set takes a's bit, one that is clear b's.
+@inline
 pub fn choose_secret[T](m: Secret[T], a: Secret[T], b: Secret[T]) -> Secret[T] {
     let k = barrier(m)
     return (k & a) | (~k & b)

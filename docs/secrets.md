@@ -80,7 +80,9 @@ The rules, in one place:
 
 - **Bitwise operators** `& | ^ ~` on secrets give secrets.
 - **The wrapping forms** of §4.3, `u64.wrapping_add(a, b)` and its
-  kin, take secrets and give secrets. They are straight-line code.
+  kin, take secrets and give secrets. They are straight-line code. So
+  are `u64.add_carry(a, b, c)` and `u64.sub_borrow(a, b, c)`, whose
+  result and carry are a pair of secrets when an operand is one.
 - **The trapping operators** `+ - *` on a secret are errors: the
   overflow check is a branch on the operands. The error carries the
   wrapping form as its fix.

@@ -547,3 +547,46 @@ fn fill(xs: mut List[int], n: int) -> int {
         Err(s) => assert(s == "b", "the string comes back")
     }
 }
+
+// A sum and a difference of 256-bit numbers as chains of u64.add_carry
+// and u64.sub_borrow, against the true result in u128 halves.
+@test fn carry_chains() {
+    let a: [4]u64 = [0xffffffffffffffff, 1, 0xffffffffffffffff, 3]
+    let b: [4]u64 = [1, 0xffffffffffffffff, 0, 0xfffffffffffffffd]
+    let mut s: [4]u64 = [0, 0, 0, 0]
+    let mut c: u64 = 0
+    for i in 0..4 as size {
+        let (r, o) = u64.add_carry(a[i], b[i], c)
+        s[i] = r
+        c = o
+    }
+    assert(s[0] == 0 && s[1] == 1 && s[2] == 0 && s[3] == 1 && c == 1, "a + b")
+    let mut d: [4]u64 = [0, 0, 0, 0]
+    c = 0
+    for i in 0..4 as size {
+        let (r, o) = u64.sub_borrow(s[i], b[i], c)
+        d[i] = r
+        c = o
+    }
+    // (a + b) mod 2^256 − b is a again, borrowing the carry dropped.
+    assert(d[0] == a[0] && d[1] == a[1] && d[2] == a[2] && d[3] == a[3] && c == 1, "(a + b) − b")
+    let (x, y) = u32.add_carry(0xffffffff, 0, 1)
+    assert(x == 0 && y == 1, "u32")
+}
+
+// A carry chain over secret words takes the same time whatever they are
+// (deox test -ct): the chain is straight-line, ADC and SBB.
+@ct_test(64)
+fn carry_chains_take_the_same_time(x: string) {
+    let mut c: Secret[u64] = 0
+    let mut acc: Secret[u64] = 0
+    for i in 0..32 as size {
+        let w: Secret[u64] = x[i] as u64
+        let v: Secret[u64] = x[i + 32] as u64
+        let (s, o) = u64.add_carry(u64.wrapping_mul(w, 0x0101010101010101), ~v, c)
+        let (t, p) = u64.sub_borrow(s, v, o)
+        acc = acc ^ t
+        c = p
+    }
+    discard declassify(acc ^ c)
+}

@@ -1,0 +1,237 @@
+// Numeric evaluation: in f64, in Complex[f64], and through lambdify a
+// tree flattened once into a stack program for a hot loop.
+
+import "math"
+import "math/complex"
+
+fn func_f64(f: Func, z: f64) -> f64 {
+    return match f {
+        Exp   => math.exp(z)
+        Log   => math.log(z)
+        Sin   => math.sin(z)
+        Cos   => math.cos(z)
+        Tan   => math.tan(z)
+        Asin  => math.asin(z)
+        Acos  => math.acos(z)
+        Atan  => math.atan(z)
+        Sinh  => math.sinh(z)
+        Cosh  => math.cosh(z)
+        Tanh  => math.tanh(z)
+        Asinh => math.asinh(z)
+        Acosh => math.acosh(z)
+        Atanh => math.atanh(z)
+    }
+}
+
+/// b**x in f64: a square root by sqrt, an integer power by pow.
+fn pow_f64(b: f64, x: f64) -> f64 {
+    if x == 0.5 { return math.sqrt(b) }
+    if x == -0.5 { return 1.0 / math.sqrt(b) }
+    return math.pow(b, x)
+}
+
+/// The value of e in f64, each symbol's value from env: the terms of a
+/// sum added and the factors of a product multiplied in order, the
+/// functions by std/math. A symbol env has no value for, and i, which
+/// needs eval_c64, are errors; a real power or function of a value
+/// outside its domain is NaN.
+pub fn eval_f64(e: Expr, env: Map[string, f64]) -> Result[f64, Error] {
+    match e.node {
+        Num(r)   => return Ok(r.to_f64())
+        Sym(n)   => {
+            return match env.get(n) {
+                Some(v) => Ok(v)
+                None    => Err(Unbound("eval_f64", n.copy()))
+            }
+        }
+        Const(c) => {
+            return match c {
+                Pi => Ok(math.pi)
+                E  => Ok(math.e)
+                I  => Err(NotReal)
+            }
+        }
+        Add(ts)  => {
+            let mut s = 0.0
+            for t in ts { s += eval_f64(t, env)? }
+            return Ok(s)
+        }
+        Mul(fs)  => {
+            let mut s = 1.0
+            for f in fs { s *= eval_f64(f, env)? }
+            return Ok(s)
+        }
+        Pow(ps)  => return Ok(pow_f64(eval_f64(ps[0], env)?, eval_f64(ps[1], env)?))
+        Fn(f, a) => return Ok(func_f64(f, eval_f64(a[0], env)?))
+    }
+}
+
+fn func_c64(f: Func, z: complex.Complex[f64]) -> complex.Complex[f64] {
+    return match f {
+        Exp   => complex.exp(z)
+        Log   => complex.log(z)
+        Sin   => complex.sin(z)
+        Cos   => complex.cos(z)
+        Tan   => complex.tan(z)
+        Asin  => complex.asin(z)
+        Acos  => complex.acos(z)
+        Atan  => complex.atan(z)
+        Sinh  => complex.sinh(z)
+        Cosh  => complex.cosh(z)
+        Tanh  => complex.tanh(z)
+        Asinh => complex.asinh(z)
+        Acosh => complex.acosh(z)
+        Atanh => complex.atanh(z)
+    }
+}
+
+/// The value of e in Complex[f64], each symbol's value from env, the
+/// functions on their principal branches by std/math/complex, and on a
+/// cut along the real axis on the side SymPy takes. A symbol env has no
+/// value for is an error.
+pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -> Result[complex.Complex[f64], Error] {
+    match e.node {
+        Num(r)   => return Ok(complex.of(r.to_f64(), 0.0))
+        Sym(n)   => {
+            return match env.get(n) {
+                Some(v) => Ok(v)
+                None    => Err(Unbound("eval_c64", n.copy()))
+            }
+        }
+        Const(c) => {
+            return match c {
+                Pi => Ok(complex.of(math.pi, 0.0))
+                E  => Ok(complex.of(math.e, 0.0))
+                I  => Ok(complex.of(0.0, 1.0))
+            }
+        }
+        Add(ts)  => {
+            let mut s = complex.of(0.0, 0.0)
+            for t in ts { s = s + eval_c64(t, env)? }
+            return Ok(s)
+        }
+        Mul(fs)  => {
+            let mut s = complex.of(1.0, 0.0)
+            for f in fs { s = s * eval_c64(f, env)? }
+            return Ok(s)
+        }
+        Pow(ps)  => {
+            let b = eval_c64(ps[0], env)?
+            if is_int(ps[1]) {
+                let n = (num_of(ps[1]) or panic("unreachable")).num().to_i64() or return Err(Unbound("eval_c64", "an exponent beyond i64"))
+                let m = if n < 0 { -n } else { n }
+                let pw = b.pow(m as u64)
+                return Ok(if n < 0 { complex.of(1.0, 0.0) / pw } else { pw })
+            }
+            if ps[1] == half() { return Ok(complex.sqrt(b)) }
+            return Ok(complex.pow(b, eval_c64(ps[1], env)?))
+        }
+        Fn(f, a) => {
+            let z = eval_c64(a[0], env)?
+            // On a branch cut along the real axis beyond 1, asin, acos
+            // and atanh take the side below it, as SymPy's mpmath does.
+            let below = z.im == 0.0 && z.re > 1.0 && (func_index(f) == func_index(Asin) || func_index(f) == func_index(Acos) || func_index(f) == func_index(Atanh))
+            return Ok(func_c64(f, if below { complex.of(z.re, -0.0) } else { z }))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// lambdify
+
+enum Op {
+    Push(f64)
+    Var(size)
+    Sum(size)
+    Prod(size)
+    Power
+    Call(Func)
+}
+
+fn compile(e: Expr, vars: []string, out: mut List[Op]) {
+    match e.node {
+        Num(r)   => out.push(Push(r.to_f64()))
+        Sym(n)   => {
+            for i in 0..vars.len() {
+                if vars[i] == n {
+                    out.push(Var(i))
+                    return
+                }
+            }
+            panic(f"sym: lambdify needs a variable for {n}")
+        }
+        Const(c) => {
+            match c {
+                Pi => out.push(Push(math.pi))
+                E  => out.push(Push(math.e))
+                I  => panic("sym: lambdify evaluates in f64, and i is not real")
+            }
+        }
+        Add(ts)  => {
+            for t in ts { compile(t, vars, &out) }
+            out.push(Sum(ts.len()))
+        }
+        Mul(fs)  => {
+            for f in fs { compile(f, vars, &out) }
+            out.push(Prod(fs.len()))
+        }
+        Pow(ps)  => {
+            compile(ps[0], vars, &out)
+            compile(ps[1], vars, &out)
+            out.push(Power)
+        }
+        Fn(f, a) => {
+            compile(a[0], vars, &out)
+            out.push(Call(f))
+        }
+    }
+}
+
+fn run(ops: []Op, xs: []f64) -> f64 {
+    let mut st = List[f64]()
+    for op in ops {
+        match op {
+            Push(v) => st.push(v)
+            Var(i)  => st.push(xs[i])
+            Sum(n)  => {
+                // In order, as eval_f64 adds: the same value, bit for bit.
+                let base = st.len() - n
+                let mut s = 0.0
+                for k in 0..n { s += st[base + k] }
+                st.truncate(base)
+                st.push(s)
+            }
+            Prod(n) => {
+                let base = st.len() - n
+                let mut s = 1.0
+                for k in 0..n { s *= st[base + k] }
+                st.truncate(base)
+                st.push(s)
+            }
+            Power   => {
+                let x = st.pop() or panic("unreachable")
+                let b = st.pop() or panic("unreachable")
+                st.push(pow_f64(b, x))
+            }
+            Call(f) => {
+                let z = st.pop() or panic("unreachable")
+                st.push(func_f64(f, z))
+            }
+        }
+    }
+    return st.pop() or panic("unreachable")
+}
+
+/// e as a function of the variables named, in that order: the tree
+/// flattened once into a stack program, which evaluates as eval_f64
+/// does, to the same bits, without walking the tree. Panics on a
+/// symbol not among vars, and on i.
+pub fn lambdify(e: Expr, vars: []string) -> fn([]f64) -> f64 {
+    let mut ops = List[Op]()
+    compile(e, vars, &ops)
+    let n = vars.len()
+    return fn(xs: []f64) -> f64 {
+        if xs.len() != n { panic(f"sym: a function of {n} variables called with {xs.len()}") }
+        return run(ops[..], xs)
+    }
+}

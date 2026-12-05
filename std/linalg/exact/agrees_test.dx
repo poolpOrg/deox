@@ -156,3 +156,105 @@ fn agree(name: string, seed: u64, count: size, sums: []u64, draw_case: fn(mut Xo
 @test fn gf_large_agrees_with_sympy() { agree("gfbig", 0x5564, gfbig_count, gfbig_sums[..], gfbig_case) }
 
 @test fn gf61_agrees_with_sympy() { agree("gf61", 0x5565, gf61_count, gf61_sums[..], gf61_case) }
+
+// Over the integers: SymPy's det, hermite_normal_form, invariant_factors
+// and lll (with its floor made exact, scripts/exact_vectors.py), and
+// beside each case what holds whatever SymPy says: the determinants
+// agree, a * u is [0 | h] with u unimodular, s * a * t is the diagonal
+// of the invariant factors, each dividing the next, with s and t
+// unimodular, and an LLL basis is t * a for a unimodular t, spanning
+// the same lattice, its Hermite form unchanged.
+
+let zz_bits: [6]size = [1, 2, 4, 8, 16, 64]
+
+fn zz_entry(r: mut Xor) -> bigint.Int { return r.int(zz_bits[r.below(6) as size]) }
+
+fn unimodular(u: Matrix[bigint.Int]) -> bool {
+    return det_bareiss(u).abs() == bigint.one()
+}
+
+fn ints_text(xs: List[bigint.Int]) -> string {
+    let mut out = List[string]()
+    for x in xs { out.push(f"{x}") }
+    return strings.join(out, " ")
+}
+
+fn zz_case(r: mut Xor) -> string {
+    let a = draw(&r, 5, zz_entry)
+    let mut p = List[string]()
+    p.push(f"{a}")
+    if a.is_square() {
+        let d = det_int(a)
+        assert(d == det_bareiss(a) && d == det_multimodular(a) && d == det_ring(a), f"{a}: the determinants differ")
+        p.push(f"{d}")
+    }
+    // The Hermite form, and its transform.
+    let h = hnf(a)
+    let (h2, u) = hnf_with_transform(a)
+    assert(h == h2, f"{a}: hnf {h} and with its transform {h2}")
+    assert(unimodular(u), f"{a}: u is not unimodular")
+    let k = a.cols() - h.cols()
+    let au = a * u
+    for i in 0..a.rows() {
+        for j in 0..a.cols() {
+            let want = if j < k { bigint.zero() } else { h.at(i, j - k) }
+            assert(au.at(i, j) == want, f"{a}: a * u is not [0 | h]")
+        }
+    }
+    if h.cols() == a.rows() && a.rows() <= a.cols() {
+        // Full row rank: modulo the lattice's determinant, the product
+        // of the pivots, too.
+        let mut d = bigint.one()
+        for i in 0..h.rows() { d = d.mul(h.at(i, i)) }
+        assert(hnf_modulo(a, d) == h, f"{a}: hnf_modulo by {d}")
+    }
+    p.push(if h.cols() == 0 { "[]" } else { f"{h}" })
+    // The Smith form, and its transforms.
+    let ds = snf(a)
+    let (ds2, s, t) = snf_with_transforms(a)
+    assert(ints_text(ds) == ints_text(ds2), f"{a}: snf and with its transforms")
+    assert(unimodular(s) && unimodular(t), f"{a}: s or t is not unimodular")
+    let sat = s * a * t
+    for i in 0..a.rows() {
+        for j in 0..a.cols() {
+            let want = if i == j { ds[i].copy() } else { bigint.zero() }
+            assert(sat.at(i, j) == want, f"{a}: s * a * t is not diagonal")
+        }
+    }
+    for i in 0..ds.len() {
+        assert(!ds[i].is_negative(), f"{a}: a negative factor")
+        if i + 1 < ds.len() && !ds[i].is_zero() { assert(ds[i + 1].mod_floor(ds[i]).is_zero(), f"{a}: {ds[i]} does not divide {ds[i + 1]}") }
+    }
+    p.push(ints_text(ds))
+    // LLL, where the rows can be a basis.
+    if a.rows() <= a.cols() {
+        let delta = rational.from_ratio(bigint.from_int(3), bigint.from_int(4)) or panic("3/4")
+        match lll_with_transform(a, delta) {
+            Some((b, tr)) => {
+                assert(tr * a == b && unimodular(tr), f"{a}: the LLL transform")
+                assert(hnf(b.transpose()) == hnf(a.transpose()), f"{a}: LLL changed the lattice")
+                p.push(f"{b}")
+            }
+            None          => {
+                assert(rank(a.map(fn(x: bigint.Int) -> rational.Rational { return rational.from_bigint(x) })) < a.rows(), f"{a}: LLL refused independent rows")
+                p.push("None")
+            }
+        }
+    }
+    return strings.join(p, " | ")
+}
+
+fn zzdet_case(r: mut Xor) -> string {
+    let n = (12 + r.below(5)) as size
+    let bits = zz_bits[r.below(6) as size]
+    let mut es = List[bigint.Int]()
+    for _ in 0..n * n { es.push(r.int(bits)) }
+    let a = from_list(n, n, es)
+    let d = det_int(a)
+    assert(d == det_bareiss(a), f"{a}: the multimodular determinant {d} is not Bareiss's")
+    return f"{a} | {d}"
+}
+
+@test fn integers_agree_with_sympy() { agree("zz", 0x5566, zz_count, zz_sums[..], zz_case) }
+
+@test fn large_determinants_agree_with_sympy() { agree("zzdet", 0x5567, zzdet_count, zzdet_sums[..], zzdet_case) }

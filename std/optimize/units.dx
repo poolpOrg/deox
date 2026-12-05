@@ -1,0 +1,33 @@
+// One variable over numbers with units: a root or a minimum has the
+// variable's unit X, f's value has its own, Y, and only f's sign or
+// order is used. Units are erased, so these are root_scalar and
+// minimize_scalar themselves, one instance whatever the units.
+
+/// A root or a minimum with units.
+pub struct ScalarIn[X: unit, Y: unit] {
+    /// The point.
+    pub x: f64[X]
+    /// f at it.
+    pub f: f64[Y]
+    /// The iterations taken.
+    pub iterations: size
+    /// The evaluations of f.
+    pub f_evals: size
+}
+
+/// `root_scalar` over units: a root of f in [a, b], the tolerance
+/// `xtol` in x's unit and `rtol` a plain number. An `Error`'s numbers
+/// are plain, as std/ode's errors carry times.
+pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -> Result[ScalarIn[X, Y], Error] {
+    let o = root_scalar_options().with_tol(xtol as f64, rtol)
+    let r = root_scalar(fn(x: f64) -> f64 { return f(x as f64[X]) as f64 }, a as f64, b as f64, o)?
+    return Ok(ScalarIn[X, Y]{ x: r.x as f64[X], f: r.f as f64[Y], iterations: r.iterations, f_evals: r.f_evals })
+}
+
+/// `minimize_scalar` over units: a minimum of f on [a, b], the
+/// tolerance `xatol` in x's unit.
+pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -> Result[ScalarIn[X, Y], Error] {
+    let o = minimize_scalar_options().with_xatol(xatol as f64)
+    let r = minimize_scalar(fn(x: f64) -> f64 { return f(x as f64[X]) as f64 }, a as f64, b as f64, o)?
+    return Ok(ScalarIn[X, Y]{ x: r.x as f64[X], f: r.f as f64[Y], iterations: r.iterations, f_evals: r.f_evals })
+}

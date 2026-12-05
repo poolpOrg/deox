@@ -68,11 +68,14 @@
 /// The product of the low 32 bits of each lane of a and of b, each
 /// lane's 64 bits whole (VPMULUDQ on a ymm register): the high halves
 /// are not read. The multiply of Poly1305's vector kernels, whose limbs
-/// are 26 bits.
-@cpu("avx2") @noalloc @nopanic @noblock @builtin pub fn mul32_256(a: Simd[u64, 4], b: Simd[u64, 4]) -> Simd[u64, 4]
+/// are 26 bits, and of ML-DSA's NTT. @ct: an integer multiply of
+/// vector lanes takes the same time whatever the operands, on every
+/// core that has it, as the constant-time code of OpenSSL and of the
+/// reference ML-DSA and ML-KEM on AVX2 takes it to.
+@cpu("avx2") @ct @noalloc @nopanic @noblock @builtin pub fn mul32_256(a: Simd[u64, 4], b: Simd[u64, 4]) -> Simd[u64, 4]
 
 /// mul32_256 on eight lanes (VPMULUDQ on a zmm register).
-@cpu("avx512") @noalloc @nopanic @noblock @builtin pub fn mul32_512(a: Simd[u64, 8], b: Simd[u64, 8]) -> Simd[u64, 8]
+@cpu("avx512") @ct @noalloc @nopanic @noblock @builtin pub fn mul32_512(a: Simd[u64, 8], b: Simd[u64, 8]) -> Simd[u64, 8]
 
 /// Two rounds of SHA-256 on the state in abef and cdgh, with the
 /// message words and constants in lanes 0 and 1 of wk; the new abef
@@ -86,6 +89,23 @@
 /// The second half of SHA-256's message schedule for four words
 /// (SHA256MSG2).
 @cpu("sha2") @noalloc @nopanic @noblock @builtin pub fn sha256msg2(a: Simd[u32, 4], b: Simd[u32, 4]) -> Simd[u32, 4]
+
+/// Two rounds of SHA-512 (VSHA512RNDS2): cdgh holds c, d, g and h in
+/// lanes 3 to 0, abef a, b, e and f, and lanes 0 and 1 of wk the next
+/// two message words with their round constants added. The new abef;
+/// the old abef is the new cdgh. As sha256rnds2, on 64-bit words.
+@cpu("sha512") @noalloc @nopanic @noblock @builtin pub fn sha512rnds2(cdgh: Simd[u64, 4], abef: Simd[u64, 4], wk: Simd[u64, 2]) -> Simd[u64, 4]
+
+/// The first half of SHA-512's message schedule for four words
+/// (VSHA512MSG1): w[i] + σ0(w[i + 1]) for the words w[i] of a, lanes 0 to
+/// 3, the last one's w[i + 1] lane 0 of b.
+@cpu("sha512") @noalloc @nopanic @noblock @builtin pub fn sha512msg1(a: Simd[u64, 4], b: Simd[u64, 2]) -> Simd[u64, 4]
+
+/// The second half of SHA-512's message schedule for four words
+/// (VSHA512MSG2): a's lanes plus σ1 of the word two before each, lanes
+/// 2 and 3 of b for the first two and the first two results for the
+/// others.
+@cpu("sha512") @noalloc @nopanic @noblock @builtin pub fn sha512msg2(a: Simd[u64, 4], b: Simd[u64, 4]) -> Simd[u64, 4]
 
 /// Four rounds of SHA-1 on abcd, with e added to the first word of the
 /// message: f, a literal from 0 to 3, picks the rounds' function and

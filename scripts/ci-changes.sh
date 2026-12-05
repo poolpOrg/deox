@@ -14,6 +14,8 @@
 #   scripts/ci-changes.sh --paths          the list, one pattern a line
 #   scripts/ci-changes.sh --frontend BEFORE AFTER | -
 #                                          whether the frontend job runs
+#   scripts/ci-changes.sh --jobs BEFORE AFTER | -
+#                                          which of the heavy jobs run
 #
 # It prints `heavy=true` (a path outside the list changed), `heavy=false`
 # (none did) or `heavy=unknown`, and the reason on stderr.
@@ -24,6 +26,14 @@
 # `frontend=false` or `frontend=unknown` as above; ci.yml also runs
 # that job on every push to main, where a change to the compiler that
 # breaks dxfront is seen.
+#
+# With --jobs it prints, for a pull request, one line for each job that
+# tests what differs from one platform or architecture to another:
+# `android=`, `arm64=`, `windows_cross=`, `blas=` and `ct_msan=`, each
+# `true` when a path it tests changed and `false` when none did, and all
+# `true` when what changed is not known. ci.yml runs every job on a push
+# to main and in the merge queue, where a change that breaks one is
+# seen at its merge.
 set -uo pipefail
 
 # What no test outside the short jobs reads, as the patterns of a
@@ -58,9 +68,62 @@ scripts/test.sh
 scripts/ci-changes.sh
 .github/workflows/ci.yml'
 
+# What the heavy jobs test (--jobs). Each holds the shared list: the
+# backends and their runtime, the targets, the test runner, the driver,
+# the modules and the jobs' own scripts and workflow. The front end
+# (checker, parser, types) gives every target the same program, which
+# the Linux x86-64 jobs test on every pull request.
+shared_patterns='internal/cgen/**
+internal/target/**
+internal/testrun/**
+cmd/deox/**
+go.mod
+go.sum
+scripts/test.sh
+scripts/ci-changes.sh
+scripts/ci-apt.sh
+.github/workflows/ci.yml
+.github/actions/**'
+
+# The std files that are a system's (`_linux.dx`, `_windows_test.dx`)
+# or an architecture's, by the suffixes of SPEC section 8.5.
+system_suffix='linux|android|windows|posix|other|darwin|wasi|openbsd|netbsd|freebsd|none'
+arch_suffix='amd64|arm64'
+
+# job_runs JOB PATH: whether JOB tests PATH.
+job_runs() {
+	local path=$2
+	matches "$path" "$shared_patterns" && return 0
+	case "$1" in
+	android | windows_cross)
+		[[ $path =~ ^std/.*_($system_suffix)(_test)?\.dx$ ]] && return 0
+		[[ $path == examples/* ]] && return 0
+		;;
+	arm64)
+		# std's tests on arm64: its kernels of an architecture, and the
+		# packages with SIMD and assembly paths.
+		[[ $path =~ ^std/.*_($arch_suffix)(_test)?\.dx$ ]] && return 0
+		[[ $path == std/crypto/* || $path == std/tensor/* || $path == std/simd/* ]] && return 0
+		;;
+	blas)
+		[[ $path == std/linalg/* || $path == std/tensor/* || $path == std/ode/* ]] && return 0
+		;;
+	ct_msan)
+		[[ $path == std/crypto/* || $path == std/internal/ct/* ]] && return 0
+		;;
+	esac
+	return 1
+}
+
+heavy_jobs='android arm64 windows_cross blas ct_msan'
+
 frontend=0
+jobs=0
 if [ "${1:-}" = "--frontend" ]; then
 	frontend=1
+	shift
+elif [ "${1:-}" = "--jobs" ]; then
+	jobs=1
 	shift
 fi
 
@@ -99,6 +162,8 @@ unknown() {
 	echo "what changed is not known: $1" >&2
 	if [ "$frontend" -eq 1 ]; then
 		echo "frontend=unknown"
+	elif [ "$jobs" -eq 1 ]; then
+		for job in $heavy_jobs; do echo "$job=true"; done
 	else
 		echo "heavy=unknown"
 	fi
@@ -126,6 +191,21 @@ fi
 
 if [ -z "$paths" ]; then
 	unknown "no path was listed"
+fi
+if [ "$jobs" -eq 1 ]; then
+	for job in $heavy_jobs; do
+		runs=false
+		while IFS= read -r path; do
+			if job_runs "$job" "$path"; then
+				echo "the $job job runs: $path changed" >&2
+				runs=true
+				break
+			fi
+		done <<< "$paths"
+		[ "$runs" = false ] && echo "nothing the $job job tests changed" >&2
+		echo "$job=$runs"
+	done
+	exit 0
 fi
 if [ "$frontend" -eq 1 ]; then
 	while IFS= read -r path; do

@@ -1,0 +1,49 @@
+// T.add_carry and T.sub_borrow (#584): 256-bit sums and differences as
+// chains of u64 words, the u32 forms, a carry whose low bit is the one
+// that counts, secrets, and two values the evaluator folds at build
+// time. The answers are Python's.
+// Built at build time by the evaluator.
+let folded: (u64, u64) = u64.add_carry(18446744073709551615, 1, 1)
+let folded32: (u32, u32) = u32.sub_borrow(0, 0, 3)
+
+fn add256(a: [4]u64, b: [4]u64) -> ([4]u64, u64) {
+    let mut r = [4]u64{}
+    let mut c: u64 = 0
+    for i in 0..4 as size {
+        let (s, o) = u64.add_carry(a[i], b[i], c)
+        r[i] = s
+        c = o
+    }
+    return (r, c)
+}
+
+fn sub256(a: [4]u64, b: [4]u64) -> ([4]u64, u64) {
+    let mut r = [4]u64{}
+    let mut c: u64 = 0
+    for i in 0..4 as size {
+        let (s, o) = u64.sub_borrow(a[i], b[i], c)
+        r[i] = s
+        c = o
+    }
+    return (r, c)
+}
+
+fn secret_add(a: Secret[u64], b: Secret[u64], c: Secret[u64]) -> (Secret[u64], Secret[u64]) {
+    return u64.add_carry(a, b, c)
+}
+
+fn main() {
+    let a: [4]u64 = [0xffffffffffffffff, 0x0123456789abcdef, 0xffffffffffffffff, 0x7fffffffffffffff]
+    let b: [4]u64 = [1, 0xfedcba9876543210, 0, 0x8000000000000001]
+    let (s, c) = add256(a, b)
+    print(f"{s[0]} {s[1]} {s[2]} {s[3]} {c}")
+    let (d, e) = sub256(b, a)
+    print(f"{d[0]} {d[1]} {d[2]} {d[3]} {e}")
+    let (x, y) = u32.add_carry(0xffffffff, 0xffffffff, 1)
+    let (z, w) = u32.sub_borrow(5, 5, 1)
+    print(f"{x} {y} {z} {w}")
+    let (p, q) = u64.add_carry(1, 2, 2)
+    print(f"{p} {q} {folded.0} {folded.1} {folded32.0} {folded32.1}")
+    let (sx, sc) = secret_add(18446744073709551615, 18446744073709551615, 1)
+    print(f"{declassify(sx)} {declassify(sc)}")
+}

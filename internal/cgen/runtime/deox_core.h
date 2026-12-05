@@ -46,6 +46,17 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #if DX_SIMD_VECTORS && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wpsabi"
 #endif
+/* A Simd's shuffle (cgen's simdShuffle): the vector the compiler's
+ * __builtin_shufflevector makes, where it has one, gcc 12's and every
+ * clang's, which it turns into the target's permutes; elsewhere, and
+ * without vectors, the vector built lane by lane, which gcc took apart
+ * into general registers and the stack for some patterns. Each argument
+ * is parenthesized; the one not chosen is never compiled. */
+#if DX_SIMD_VECTORS && (defined(__clang__) || __GNUC__ >= 12)
+#define DX_SHUF(lanes, vec) vec
+#else
+#define DX_SHUF(lanes, vec) lanes
+#endif
 /* @cpu functions (docs/hwcrypto.md) are compiled for their features
  * where the compiler has vectors and the target attribute, on amd64
  * and arm64; elsewhere, under tcc and in the portable form, each is
@@ -56,6 +67,25 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #else
 #define DX_CPU_KERNELS 0
 #define DX_CPU_TARGET(t)
+#endif
+/* Intel's SHA-512 instructions (cpu.sha512rnds2, sha512msg1,
+ * sha512msg2) are gcc 14's and clang 18's, Apple's clang 17's: with an
+ * older compiler a @cpu function that needs sha512 on amd64 is its
+ * panic, and cpu.sha512() answers false there (dx_cpu_x86), so that
+ * nothing calls it. Its target attribute names sha512 through
+ * DX_T_SHA512, which such a compiler does not see. */
+#if DX_CPU_KERNELS && defined(__x86_64__) && \
+	((defined(__apple_build_version__) && __clang_major__ >= 17) || \
+	 (defined(__clang__) && !defined(__apple_build_version__) && __clang_major__ >= 18) || \
+	 (!defined(__clang__) && __GNUC__ >= 14))
+#define DX_CPU_SHA512_X86 1
+#define DX_T_SHA512 ",sha512"
+#define DX_VSHA512RNDS2(a, b, c) __builtin_ia32_vsha512rnds2((dx_v4di)(a), (dx_v4di)(b), (dx_v2di)(c))
+#define DX_VSHA512MSG1(a, b) __builtin_ia32_vsha512msg1((dx_v4di)(a), (dx_v2di)(b))
+#define DX_VSHA512MSG2(a, b) __builtin_ia32_vsha512msg2((dx_v4di)(a), (dx_v4di)(b))
+#else
+#define DX_CPU_SHA512_X86 0
+#define DX_T_SHA512 ""
 #endif
 #if DX_CPU_KERNELS && defined(__x86_64__)
 /* AESKEYGENASSIST (cpu.aeskeygenassist). MemorySanitizer checks its
@@ -194,6 +224,7 @@ enum {
 	DX_CPU_AVX512 = 256u,
 	DX_CPU_AVX2 = 512u,
 	DX_CPU_BMI2 = 1024u,
+	DX_CPU_ADX = 2048u,
 };
 uint64_t dx_cpu_probe(void);
 uint64_t dx_cpu_word(void);
