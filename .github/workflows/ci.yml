@@ -65,11 +65,14 @@ permissions:
 # GitHub's ubuntu-24.04 otherwise, and always for a fork's pull request.
 # Unsetting LOCAL_RUNNER sends everything back to GitHub. The jobs install
 # what they use through ./.github/actions/apt and setup-node, so neither
-# image's own tools matter. The driver's job stays on GitHub: its browser
-# test needs the hosted image's Google Chrome, which the container has
-# not (Ubuntu's chromium is a snap), and its debugger tests ptrace and
-# core files. Android needs KVM, and arm64, macOS, iOS and Windows are
-# other machines.
+# image's own tools matter, but for the driver's browser: the runners'
+# image has Chrome for Testing as google-chrome (Ubuntu's chromium is a
+# snap), which TestWebBrowser runs headless with --no-sandbox, as a
+# container without user namespaces needs. The runners have SYS_PTRACE
+# for the debuggers' tests; their core_pattern pipes cores to the host,
+# so TestGDBCore skips there, saying so, as it does wherever the kernel
+# writes no core file in the working directory. Android needs KVM, and
+# arm64, macOS, iOS and Windows are other machines.
 
 env:
   # The suite compares the library against tools and skips, saying why,
@@ -210,7 +213,7 @@ jobs:
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     # The tests took twelve minutes here in one job, four in each of
     # three. The job once took 38: not the tests but `apt-get`, silent
     # on a stalled mirror for half an hour, which is why the packages
@@ -312,7 +315,8 @@ jobs:
           clang-20 --version
           ls "$WASI_SYSROOT/lib"
       # TestWebBrowser drives examples/web in a headless Chromium, the
-      # runner image's Google Chrome, and in WebKitGTK's MiniBrowser
+      # runner image's Google Chrome (Chrome for Testing on the
+      # self-hosted runners), and in WebKitGTK's MiniBrowser
       # through WebKitWebDriver, on an Xvfb display the test starts:
       # both of which the test then requires rather than skips without.
       - name: The browsers
