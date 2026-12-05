@@ -43,7 +43,7 @@ let (n, ok) = (3, true)
 		{"a later input hides a name", `let x = 1
 let x = "one"
 x.len()
-`, "x: int\nx: string\nsize\n", ""},
+`, "x: int\nx: string\nint\n", ""},
 		{"one input cannot declare a name twice", `let y = 1; let y = 2
 `, "", "[1]:1:16: y is already declared at [1]:1:5; rename one of them\n"},
 		{"an expression is shown by borrow", `let xs = List[int]()
@@ -63,7 +63,7 @@ for i in 0..5 {
     xs.push(i * i)
 }
 xs.len()
-`, "xs: List[int]\nsize\n", ""},
+`, "xs: List[int]\nint\n", ""},
 		{"an empty line ends an unfinished input", `let z = (1,
 
 z
@@ -94,7 +94,7 @@ Shape.Disc(p.x)
 :type nope
 :type print(s)
 s
-`, "s: string\nsize\n()\nstring\n", "[2]:1:1: undefined: nope\n"},
+`, "s: string\nint\n()\nstring\n", "[2]:1:1: undefined: nope\n"},
 		{"commands", `:frob
 :save
 `, "", ":frob is not a command; :help lists them\n:save takes the name of the file to write, such as :save session.dx\n"},

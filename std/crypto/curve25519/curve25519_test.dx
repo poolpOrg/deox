@@ -22,9 +22,9 @@ fn arr64(h: string) -> [64]u8 {
 
 // Public bytes are taken as secrets here, and let out to be shown.
 fn hex32(b: [32]Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
-    return hex.encode(sb.into_string())
+    return hex.encode(sb)
 }
 
 fn fe_hex(f: Fe) -> string {

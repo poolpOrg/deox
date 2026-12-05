@@ -628,14 +628,14 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     let mut c = net.dial(addr) or return "dial failed"
     c.set_stop(time.after(wait))
     if text.len() > 0 { c.write(text) or return "write failed" }
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         match c.read(4096) {
             Ok(chunk) => {
-                if chunk.len() == 0 { return sb.into_string() }
+                if chunk.len() == 0 { return sb }
                 sb.push(chunk)
             }
-            Err(_)    => return sb.into_string() + " (still open)"
+            Err(_)    => return sb + " (still open)"
         }
     }
 }

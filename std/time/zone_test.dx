@@ -2,7 +2,7 @@
 // database when it is there, and the two ways a wall clock can fail to
 // name one instant. Nothing here looks at the machine's own zone.
 
-fn put32(sb: mut strbuf, v: int) {
+fn put32(sb: mut string, v: int) {
     sb.push_byte(u8.truncate(v >> 24))
     sb.push_byte(u8.truncate(v >> 16))
     sb.push_byte(u8.truncate(v >> 8))
@@ -13,12 +13,12 @@ fn put32(sb: mut strbuf, v: int) {
 /// with the type each begins, types as (offset, dst, abbreviation
 /// index), and the abbreviations, each ended by a zero byte.
 fn tzif_block(version: u8, width: size, times: []int, kinds: []u8, types: [](int, u8, u8), names: []string) -> string {
-    let mut chars = strbuf()
+    let mut chars = ""
     for name in names {
         chars.push(name)
         chars.push_byte(0)
     }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("TZif")
     sb.push_byte(version)
     for _ in 0..15 { sb.push_byte(0) }
@@ -38,8 +38,8 @@ fn tzif_block(version: u8, width: size, times: []int, kinds: []u8, types: [](int
         sb.push_byte(dst)
         sb.push_byte(name)
     }
-    sb.push(chars.into_string())
-    return sb.into_string()
+    sb.push(chars)
+    return sb
 }
 
 // The sample zone: local mean time until 1906-08-16T01:46:40Z, then
@@ -71,22 +71,22 @@ fn sample_v2(version: u8, footer: string) -> string {
     let no_kinds: [1]u8 = [0]
     let one_type: [1](int, u8, u8) = [(0, 0, 0)]
     let one_name = [""]
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(tzif_block(version, 4, none[..0], no_kinds[..0], one_type[..], one_name[..]))
     sb.push(sample_block(version, 8))
     sb.push("\n")
     sb.push(footer)
     sb.push("\n")
-    return sb.into_string()
+    return sb
 }
 
 /// data with the byte at `at` replaced.
 fn patched(data: string, at: size, b: u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(data[..at])
     sb.push_byte(b)
     sb.push(data[at + 1..])
-    return sb.into_string()
+    return sb
 }
 
 fn expect(z: Zone, secs: int, offset: int, abbrev: string, dst: bool) {
@@ -146,11 +146,11 @@ fn system_zone(name: string) -> Option[Zone] {
     let kinds: [2]u8 = [1, 0]
     let types: [2](int, u8, u8) = [(561, 0, 0), (3600, 0, 4)]
     let names = ["LMT", "CET"]
-    let mut wide = strbuf()
+    let mut wide = ""
     wide.push(tzif_block('2', 4, early[..0], kinds[..0], types[..], names[..]))
     wide.push(tzif_block('2', 8, early[..], kinds[..], types[..], names[..]))
     wide.push("\n\n")
-    let w = match parse_tzif("Test/Wide", wide.into_string()) {
+    let w = match parse_tzif("Test/Wide", wide) {
         Ok(w)  => w
         Err(e) => panic(e.message())
     }
@@ -571,9 +571,9 @@ fn system_zone(name: string) -> Option[Zone] {
 }
 
 @test fn bad_names() {
-    let mut long = strbuf()
+    let mut long = ""
     for _ in 0..300 { long.push("a") }
-    let mut nul = strbuf()
+    let mut nul = ""
     nul.push("Europe/Paris")
     nul.push_byte(0)
     nul.push("x")
@@ -590,8 +590,8 @@ fn system_zone(name: string) -> Option[Zone] {
         "Europe/Paris\n",
         "Europe Paris",
         "~/zone",
-        long.into_string(),
-        nul.into_string(),
+        long,
+        nul,
     ] {
         match load_zone(name) {
             Err(BadName(n)) => assert(n == name, "the name is reported")

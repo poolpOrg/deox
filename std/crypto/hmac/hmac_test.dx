@@ -65,13 +65,13 @@ fn unhex(s: string) -> string {
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
 fn input(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 // The SHA-256 of the tags for keys and messages of the six lengths
@@ -164,11 +164,11 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
     // Every single bit flipped is refused.
     for i in 0..tag.len() {
         for bit in 0..8 {
-            let mut forged = strbuf()
+            let mut forged = ""
             for j in 0..tag.len() {
                 forged.push_byte(if j == i { tag[j] ^ (1 as u8 << bit as u8) } else { tag[j] })
             }
-            assert(!m.verify(forged.into_string()), f"{name}: a tag with bit {bit} of byte {i} flipped is refused")
+            assert(!m.verify(forged), f"{name}: a tag with bit {bit} of byte {i} flipped is refused")
         }
     }
     assert(!verify(h, key + "x", data, tag) && !verify(h, key, data + "x", tag), f"{name}: the key and the message count")

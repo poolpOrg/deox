@@ -375,12 +375,12 @@ fn is_hex_color(s: string) -> bool {
 }
 
 fn strings_lower(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let b = s[i]
         if b >= 'A' && b <= 'Z' { sb.push_byte(b + 32) } else { sb.push_byte(b) }
     }
-    return sb.into_string()
+    return sb
 }
 
 // The palette of Okabe and Ito, readable by the common forms of color

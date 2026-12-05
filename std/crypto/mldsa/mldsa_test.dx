@@ -29,9 +29,9 @@ fn num(s: string) -> size {
 }
 
 fn zeros(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_repeat(0, n)
-    return sb.into_string()
+    return sb
 }
 
 fn ok[T](r: T!) -> bool {
@@ -58,9 +58,9 @@ fn changed(b: string, edits: string) -> string {
         let iv = strings.split(e, "=")
         xs[num(iv[0])] = raw(iv[1])[0]
     }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_bytes(xs[..])
-    return sb.into_string()
+    return sb
 }
 
 // The private key of an sk' field: ρ || K || s1 || s2, with tr and t0
@@ -424,9 +424,9 @@ fn rounding_at(r: u32, g2: u32) {
         let tau = taus[t]
         let n = 32 + 16 * t
         for round in 0..200 as size {
-            let mut sb = strbuf()
+            let mut sb = ""
             for k in 0..n { sb.push_byte(u8.truncate(round * 131 + k * 7 + t)) }
-            let ct = sb.into_string()
+            let ct = sb
             let a = sample_in_ball(secret_bytes(ct, 0, n)[..], tau)
             let b = sample_in_ball_public(ct, tau)
             for i in 0..256 as size { assert(open(a.c[i]) == open(b.c[i]), f"round {round} of τ {tau}: coefficient {i}") }
@@ -492,11 +492,11 @@ fn rounding_at(r: u32, g2: u32) {
     let b = sk.bytes()
     let places: [3]size = [70, 200, b.len() - 1]
     for i in places {
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push(b[..i])
         sb.push_byte(b[i] ^ 0xff)
         sb.push(b[i + 1..])
-        match private_key65_expanded(sb.into_string()) {
+        match private_key65_expanded(sb) {
             Err(e) => assert(e.message() == "mldsa: the expanded private key is not one key generation makes", e.message())
             Ok(_)  => panic(f"a key with byte {i} changed")
         }

@@ -166,14 +166,14 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
         let (r, w) = (near.copy(), wg.copy())
         g.start(fn() { send_many(r.copy(), word.copy(), w.copy()) })
     }
-    let mut seen = strbuf()
+    let mut seen = ""
     while seen.len() < 80000 {
         let piece = peer.read(65536)?
         assert(piece.len() > 0, "the stream ended early")
         seen.push(piece)
     }
     wg.wait()
-    let all = seen.into_string()
+    let all = seen
     for k in 0..80 {
         let piece = all[k * 1000..(k + 1) * 1000]
         assert(piece == strings.repeat(piece[..1], 1000), "a piece cut by another")
