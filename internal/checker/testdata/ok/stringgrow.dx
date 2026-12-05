@@ -1,0 +1,49 @@
+// A mut string grows (#608 step 6): s += t is s.push(t), and a push
+// leaves the strings that share the buffer as they were.
+
+struct Log {
+    lines: string
+}
+
+fn note(out: mut string, s: string) {
+    out += s
+    out.push_byte(u8.truncate(59))
+}
+
+@noalloc
+fn fits(out: mut string, b: u8) {
+    out.truncate(0)
+    discard b
+}
+
+fn main() {
+    let lit = "ab"
+    let mut s = lit.copy()
+    s += "cd"
+    let keep = s.copy()
+    s.push(f"[{s.len()}]")
+    s.push(f"{1 + 1}")
+    print(f"{lit} {keep} {s}")
+    let mut l = Log{ lines: "".copy() }
+    note(&l.lines, "one")
+    note(&l.lines, "two")
+    l.lines += "!"
+    print(l.lines)
+    let mut w = string.with_capacity(2)
+    for i in 0..30 as size { w.push_byte(u8.truncate(97 + i % 26)) }
+    let piece = w[25..].copy()
+    w.remove_front(20)
+    w.truncate(3)
+    w += piece
+    fits(&w, 0)
+    print(f"{w.len()} {piece}")
+    // The strings of an empty array literal are empty, and grow.
+    let mut a = [3]string{}
+    a[1] += "x"
+    a[2].push_byte(u8.truncate(121))
+    let mut grid = [2][2]string{}
+    grid[1][0] += "g"
+    let mut pairs = [2](string, int){}
+    pairs[0].0 += "p"
+    print(f"[{a[0]}][{a[1]}][{a[2]}] [{grid[0][1]}][{grid[1][0]}] [{pairs[0].0}{pairs[1].0}{pairs[1].1}]")
+}

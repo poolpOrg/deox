@@ -366,6 +366,9 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			if repl := c.info.OpAssigns[x]; repl != nil {
 				e.opCall(ef, repl.RHS)
 			}
+			if call := c.info.StrAppends[x]; call != nil {
+				e.call(ef, call)
+			}
 			t := c.info.Types[x.LHS]
 			ix, isIndex := unparenExpr(x.LHS).(*ast.IndexExpr)
 			switch {
@@ -373,7 +376,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 				ef.add(x.At, NoAlloc, "inserts into a map, which may grow its table", "insert outside the function")
 			case t == nil:
 			case x.Op == token.ADD_ASSIGN && isStringType(t):
-				ef.add(x.At, NoAlloc, "concatenates strings with +=, which allocates the result", "write into a buffer the caller gives")
+				ef.add(x.At, NoAlloc, "appends to a string with +=, which may grow it", "reserve the room first, or write into a buffer the caller gives")
 			case x.Op == token.ASSIGN && mayFree(t):
 				ef.release(x.At, fmt.Sprintf("replaces a %s, and releasing the old one may free it", t), "change it in place, or swap it out to the caller")
 			}

@@ -73,8 +73,8 @@ fn open(n: int, s: string) -> int {
 // A constant is compared, and its value is not looked at.
 fn constant(b: bool) -> int {
     return match b {                                // ERROR "true not covered"
-        yes   => 1
-        false => 2
+        Self.yes => 1
+        false    => 2
     }
 }
 

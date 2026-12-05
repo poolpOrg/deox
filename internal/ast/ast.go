@@ -408,6 +408,20 @@ type FuncType struct {
 	Result    Type
 }
 
+// OptionalType is `T?`, Option[T]. The suffix applies to the whole
+// type to its left: `chan T?` is an optional channel (SPEC §1).
+type OptionalType struct {
+	Elem Type
+	End  token.Pos // the ?
+}
+
+// FallibleType is `T!`, Result[T, Error] with Error as it is named
+// where the type is written: the package's own, else the prelude's.
+type FallibleType struct {
+	Elem Type
+	End  token.Pos // the !
+}
+
 // PtrType is `*T` or `*mut T`, unsafe only.
 type PtrType struct {
 	At   token.Pos
@@ -415,34 +429,38 @@ type PtrType struct {
 	Elem Type
 }
 
-func (t *NamedType) Pos() token.Pos   { return t.At }
-func (t *ConstType) Pos() token.Pos   { return t.At }
-func (t *UnitArgType) Pos() token.Pos { return t.At }
-func (t *ArrayType) Pos() token.Pos   { return t.At }
-func (t *KnownType) Pos() token.Pos   { return t.At }
-func (t *SliceType) Pos() token.Pos   { return t.At }
-func (t *TupleType) Pos() token.Pos   { return t.At }
-func (t *RefType) Pos() token.Pos     { return t.At }
-func (t *WeakType) Pos() token.Pos    { return t.At }
-func (t *ChanType) Pos() token.Pos    { return t.At }
-func (t *FuncType) Pos() token.Pos    { return t.At }
-func (t *PtrType) Pos() token.Pos     { return t.At }
+func (t *NamedType) Pos() token.Pos    { return t.At }
+func (t *ConstType) Pos() token.Pos    { return t.At }
+func (t *UnitArgType) Pos() token.Pos  { return t.At }
+func (t *ArrayType) Pos() token.Pos    { return t.At }
+func (t *KnownType) Pos() token.Pos    { return t.At }
+func (t *SliceType) Pos() token.Pos    { return t.At }
+func (t *TupleType) Pos() token.Pos    { return t.At }
+func (t *RefType) Pos() token.Pos      { return t.At }
+func (t *WeakType) Pos() token.Pos     { return t.At }
+func (t *ChanType) Pos() token.Pos     { return t.At }
+func (t *FuncType) Pos() token.Pos     { return t.At }
+func (t *PtrType) Pos() token.Pos      { return t.At }
+func (t *OptionalType) Pos() token.Pos { return t.Elem.Pos() }
+func (t *FallibleType) Pos() token.Pos { return t.Elem.Pos() }
 
-func (*NamedType) typeNode()   {}
-func (*ConstType) typeNode()   {}
-func (*UnitArgType) typeNode() {}
-func (*BoundSet) typeNode()    {}
-func (*BoundParam) typeNode()  {}
-func (*BorrowType) typeNode()  {}
-func (*ArrayType) typeNode()   {}
-func (*KnownType) typeNode()   {}
-func (*SliceType) typeNode()   {}
-func (*TupleType) typeNode()   {}
-func (*RefType) typeNode()     {}
-func (*WeakType) typeNode()    {}
-func (*ChanType) typeNode()    {}
-func (*FuncType) typeNode()    {}
-func (*PtrType) typeNode()     {}
+func (*NamedType) typeNode()    {}
+func (*ConstType) typeNode()    {}
+func (*UnitArgType) typeNode()  {}
+func (*BoundSet) typeNode()     {}
+func (*BoundParam) typeNode()   {}
+func (*BorrowType) typeNode()   {}
+func (*ArrayType) typeNode()    {}
+func (*KnownType) typeNode()    {}
+func (*SliceType) typeNode()    {}
+func (*TupleType) typeNode()    {}
+func (*RefType) typeNode()      {}
+func (*WeakType) typeNode()     {}
+func (*ChanType) typeNode()     {}
+func (*FuncType) typeNode()     {}
+func (*PtrType) typeNode()      {}
+func (*OptionalType) typeNode() {}
+func (*FallibleType) typeNode() {}
 
 // ---------------------------------------------------------------------------
 // Statements
