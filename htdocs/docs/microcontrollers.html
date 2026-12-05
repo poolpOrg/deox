@@ -401,6 +401,44 @@ a board (step 5).</p>
 <p>The C6 and H2 have chip targets (part 2) but no board yet: their
 memory maps and UARTs wait for their technical reference manuals to
 be read, so <code>-buildmode=firmware</code> refuses them until then.</p>
+<p>Part 4 is built for the ESP32-C3. internal/espimage writes the app
+image that the second-stage bootloader loads from flash, as
+esptool's <code>elf2image</code> writes it with its defaults, and reads one
+back. <code>-buildmode=firmware</code> writes it beside the ELF, as NAME.bin.
+The format and its figures are esptool 5.7.0's (bin_image.py,
+cmds.py, loader.py and targets/esp32c3.py):</p>
+<table>
+<thead>
+<tr><th>What</th><th>The image</th></tr>
+</thead>
+<tbody>
+<tr><td>The header</td><td>the magic <code>0xE9</code>, the number of segments, flash mode QIO, a 1 MB flash at the default frequency, the entry</td></tr>
+<tr><td>The extended header</td><td>WP pin <code>0xEE</code> (unused), the chip's id (5 for the C3), any revision of the chip (0 to <code>0xFFFF</code>), a SHA-256 to follow</td></tr>
+<tr><td>The segments</td><td>each section with contents, padded to 4 bytes, merged with the one before it where they touch in the same memory; a flash segment's data at a file offset equal to its address modulo 64 KB, the gap filled with pieces of the RAM segments, or zeros</td></tr>
+<tr><td>The end</td><td>zeros to the last byte of a 16-byte block, the XOR of the segments' data seeded with <code>0xEF</code>, then the SHA-256 of all of it</td></tr>
+</tbody>
+</table>
+<p>To match it, the board's script starts irom and drom 0x20 into
+their first 64 KB block, after the image's 24-byte header and the
+first segment's 8, as ESP-IDF's do. The board host puts the app
+descriptor (<code>esp_app_desc_t</code>, magic <code>0xABCD5432</code>, 256 bytes) first
+in drom, with no time or date so that a build is the same each
+time. The image writer puts the ELF's SHA-256 into its
+<code>app_elf_sha256</code>, at the image's offset <code>0xB0</code>, as esptool does.</p>
+<p>Tested by <code>TestEsptool</code>, which holds the image to esptool's byte for
+byte: for atomics.dx's firmware under each backend, and for an ELF
+(testdata/synth.S) that takes the paths a firmware does not, with no
+descriptor and a RAM segment split around a flash one.
+testdata/esptool.txt holds the SHA-256 and length of esptool's
+images. testdata/gen.sh writes it and refuses an esptool other than
+5.7.0, which is installed with pip into a scratch environment and
+never committed. Removing the merge, the RAM pieces, the ELF's hash
+or the split's new address each fails the test. <code>TestRoundTrip</code>
+reads each image back and holds every byte of its segments to the
+ELF, <code>TestParseRefuses</code> changes a byte of a segment, of the hash
+and of the magic, and <code>TestESP32Link</code> reads the image of each build.
+That the bootloader accepts the image, and that the app it loads
+runs, waits for a board (step 5).</p>
 </li>
 <li><strong>A real board.</strong> One cheap board (an RP2040, or an STM32 Nucleo),
 with the steps to flash it, run and written down by hand. CI keeps
@@ -416,6 +454,13 @@ is open until a board (step 5) shows it.</li>
 <li><strong>Watchdogs.</strong> Whether the bootloader leaves a watchdog running that
 the program must feed or turn off, which the manual's watchdog
 chapters would say, is open until a board shows a reset.</li>
+<li><strong>What the bootloader reads of the app descriptor.</strong> The board's
+descriptor gives version "1", project "deox", eFuse block revisions
+0 to <code>0xFFFF</code> and a 64 KB MMU page. Which of these the bootloader
+checks, and against what, is open until a board loads one.</li>
+<li><strong>The flash header.</strong> The image says QIO, 1 MB, at the default
+frequency, esptool's defaults. Whether a bootloader set for another
+flash minds is open until a board.</li>
 </ul>
 <ul>
 <li>
