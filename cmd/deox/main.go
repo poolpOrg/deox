@@ -1420,7 +1420,7 @@ func main() {
 	}
 	if flags.buildmode == "firmware" {
 		if !tgt.IsFreestanding() || tgt.Board == "" {
-			fmt.Fprintf(os.Stderr, "-buildmode=firmware links a chip's program, and the target is %s; build for a chip, as -target none-esp32c3/riscv32 (docs/targets.md, \"Chips\")\n", tgt)
+			fmt.Fprintf(os.Stderr, "-buildmode=firmware links a chip's program, and the target is %s; build for a chip or a core, as -target none-esp32c3/riscv32 or none-cortexm33/arm (docs/targets.md, \"Chips\")\n", tgt)
 			os.Exit(2)
 		}
 		firmware = true

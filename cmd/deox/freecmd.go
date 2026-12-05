@@ -188,16 +188,22 @@ func linkFirmware(obj, out, tmp, level string) {
 	if o, err := exec.Command(link[0], link[1:]...).CombinedOutput(); err != nil {
 		fmt.Fprintf(os.Stderr, "linking the firmware for %s failed: %v\n%s", tgt, err, o)
 		if libgcc == "" && strings.Contains(string(o), "undefined symbol: __") {
-			fmt.Fprintf(os.Stderr, "the program calls the compiler's helpers, which libgcc has: install the bare-metal gcc for %s (riscv64-unknown-elf-gcc)\n", tgt.Arch)
+			fmt.Fprintf(os.Stderr, "the program calls the compiler's helpers, which libgcc has: install the bare-metal gcc for %s (%s)\n", tgt.Arch, freestandingGCC(tgt))
 		}
 		os.Exit(1)
 	}
 }
 
+// freestandingGCC is the bare-metal gcc of a freestanding target's
+// architecture, whose libgcc has the compiler's helpers, or "".
+func freestandingGCC(t target.Target) string {
+	return map[string]string{"riscv32": "riscv64-unknown-elf-gcc", "riscv64": "riscv64-unknown-elf-gcc", "arm": "arm-none-eabi-gcc"}[t.Resolve().Arch]
+}
+
 // freestandingLibgcc is the bare-metal gcc's libgcc for a freestanding
 // target's ISA and ABI, or "" when there is none.
 func freestandingLibgcc(t target.Target) string {
-	gcc := map[string]string{"riscv32": "riscv64-unknown-elf-gcc", "riscv64": "riscv64-unknown-elf-gcc", "arm": "arm-none-eabi-gcc"}[t.Resolve().Arch]
+	gcc := freestandingGCC(t)
 	if gcc == "" {
 		return ""
 	}
