@@ -4310,7 +4310,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
 				c.consume(op, "pass "+p.Name+" by own")
 				if c.spawning && !types.IsShareable(op.typ) {
-					c.errorf(op.pos, "cannot pass a value of type %s to a spawned task; it is not shareable (SPEC §6.3)", op.typ)
+					c.errorf(op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "%s starts a task on %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: %s(fn() { ... })", name, exprString(bound[i]), op.typ, exprString(e.Fun))
 				}
@@ -4326,7 +4326,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			}
 			if c.spawning && (!types.IsTrivial(p.Type) || isView(p.Type)) {
 				// A slice copies freely and is a borrow all the same.
-				c.errorf(op.pos, "spawn passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
+				c.errorf(op.pos, "a task started in a scope or group passes %s to %s by borrow, but the task may outlive it; declare the parameter 'own %s' and pass an owned value", exprString(op.expr), name, p.Name)
 			}
 			continue
 		}
@@ -5493,7 +5493,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 		c.checkNotMoved(v, pos)
 		if spawning && !types.IsShareable(v.Type) {
-			c.errorf(pos, "spawned task captures %s of type %s, which is not shareable (SPEC §6.3)", v.Name(), v.Type)
+			c.errorf(pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
 		}
 		c.markMoved(v, pos)
 	}

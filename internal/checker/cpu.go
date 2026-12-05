@@ -179,9 +179,6 @@ func (c *Checker) checkCpuAttr(f *ast.File, d *ast.FuncDecl, fo *types.Func) {
 	}
 	for _, x := range d.Attrs {
 		switch x.Name {
-		case "inline":
-			c.errorf(x.At, "@inline and @cpu: a @cpu function is compiled with features its callers may lack, and cannot be inlined into them; remove @inline")
-			ok = false
 		case "test", "bench", "fuzz", "ct_test", "export":
 			c.errorf(x.At, "@%s and @cpu: a @%s function is called through a pointer, which would not test the CPU; call a @cpu function from it", x.Name, x.Name)
 			ok = false
@@ -258,6 +255,30 @@ func (c *Checker) checkCpuCall(e *ast.CallExpr) {
 		return
 	}
 	own := c.cpuOwn()
+	// A @cpu function that is @inline becomes part of each caller, which
+	// must be compiled with its features as for an intrinsic: there is
+	// no call to test the CPU before.
+	inline := !ci.Fn.Builtin && ci.Fn.Decl != nil && hasAttr(ci.Fn.Decl.Attrs, "inline")
+	if inline {
+		if missing := need &^ own; missing != 0 {
+			var quoted []string
+			for _, n := range CpuNames(missing) {
+				quoted = append(quoted, fmt.Sprintf("%q", n))
+			}
+			name, closure := c.cpuWhere()
+			switch {
+			case closure:
+				c.errorf(e.At, "%s is @inline and @cpu(%s), and a closure is compiled without its function's features: call %s in a @cpu function, and call that", ci.Fn.Name(), strings.Join(quoted, ", "), ci.Fn.Name())
+			case name == "":
+				c.errorf(e.At, "%s is @inline and @cpu(%s), and is called outside a function: call it in a @cpu function", ci.Fn.Name(), strings.Join(quoted, ", "))
+			case own != 0:
+				c.errorf(e.At, "%s is @inline and @cpu(%s): it becomes part of %s, which is not compiled with it; add %s to its @cpu, or remove @inline", ci.Fn.Name(), strings.Join(quoted, ", "), name, strings.Join(quoted, ", "))
+			default:
+				c.errorf(e.At, "%s is @inline and @cpu(%s): it becomes part of %s, which is not compiled with it; add @cpu(%s) before fn %s, or remove @inline", ci.Fn.Name(), strings.Join(quoted, ", "), name, strings.Join(quoted, ", "), name)
+			}
+		}
+		return
+	}
 	if ci.Fn.Builtin {
 		if missing := need &^ own; missing != 0 {
 			names := CpuNames(missing)

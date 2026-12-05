@@ -2991,6 +2991,7 @@ with the first sentence of its documentation:
 - `crypto/sha256`: SHA-256 and SHA-224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer, so a Reader can be copied into it.
 - `crypto/sha3`: SHA-3 (FIPS 202): the four fixed-length hashes SHA3-224, SHA3-256, SHA3-384 and SHA3-512, the two extendable-output functions SHAKE128 and SHAKE256, and from SP 800-185 their customisable form cSHAKE and the MAC built on it, KMAC.
 - `crypto/sha512`: SHA-512 and the three hashes cut from it, SHA-384, SHA-512/256 and SHA-512/224 (FIPS 180-4): a one-shot sum and a streaming Hasher that is also an io.Writer.
+- `crypto/slhdsa`: SLH-DSA (FIPS 205): the stateless hash-based signature NIST standardised from SPHINCS+, at its twelve parameter sets, SHA2 and SHAKE at 128, 192 and 256 bits, each small (s) or fast (f).
 - `crypto/subtle`: Operations on secrets that take the same time whatever the secrets are: comparison, selection and xor of byte strings; and the erasing of a secret from memory.
 - `crypto/tls`: TLS over a net.Conn, as a binding to the system's OpenSSL: the protocol is the library's, this package is the ownership, the scheduling and the errors around it.
 - `crypto/x25519`: X25519 (RFC 7748): Diffie-Hellman key agreement on curve25519.
@@ -3046,6 +3047,7 @@ with the first sentence of its documentation:
 - `net/websocket`: WebSocket (RFC 6455): messages in both directions over one connection that starts as an HTTP request.
 - `net/wss`: WebSocket over TLS: a client for wss:// URLs, which is `websocket` with `tls` underneath, in a package of its own so that a program that serves WebSocket or dials ws:// imports `websocket` and links no TLS library.
 - `ode`: Ordinary differential equations: dy/dt = f(t, y) from an initial value, by the classical RK4 with a fixed step, Dormand–Prince 5(4) with an adaptive one, Radau IIA of order 5 for stiff systems, and BDF for large stiff ones, with a dense or a sparse Jacobian, over f64 slices or over numbers with units (docs/numerics.md).
+- `optimize`: Roots and minima: Brent's method for a root and a bounded minimum of a function of one variable, Newton's method and Powell's hybrid method for a root of a system, and Nelder–Mead and BFGS for a minimum of a function of several, as SciPy's optimize, over f64 or, in one variable, over numbers with units (docs/numerics.md).
 - `os`: The operating system: files and directories, the arguments and the environment, the standard streams, signals, and ending the process.
 - `os/process`: Child processes: run one to completion with its output captured, spawn one and talk to it through its standard streams, or run a pipeline of them, wired as a shell wires `a | b > f`, where a failure in any stage is an Error.
 - `os/pty`: Pseudo-terminals: a pair of ends, a master a program holds and a slave that is a terminal to whatever runs on it.

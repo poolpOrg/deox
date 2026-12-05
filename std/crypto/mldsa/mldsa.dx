@@ -199,8 +199,9 @@ let zetas: [256]u32 = [
     7826001, 3919660, 8332111, 7018208, 3937738, 1400424, 7534263, 1976782,
 ]
 
-// Algorithm 41, NTT, in place.
-fn ntt(f: mut Poly) {
+// Algorithm 41, NTT, in place, a coefficient at a time: the reference
+// lanes.dx's ntt is held to (lanes_test.dx).
+fn ntt_scalar(f: mut Poly) {
     let mut m: size = 0
     let mut len: size = 128
     while len >= 1 {
@@ -222,8 +223,9 @@ fn ntt(f: mut Poly) {
 // 256^-1 mod q in Montgomery form.
 let inverse_degree: u32 = 16382
 
-// Algorithm 42, NTT^-1, in place.
-fn inverse_ntt(f: mut Poly) {
+// Algorithm 42, NTT^-1, in place, a coefficient at a time: the
+// reference for lanes.dx's inverse_ntt.
+fn inverse_ntt_scalar(f: mut Poly) {
     let mut m: size = 256
     let mut len: size = 1
     while len < 256 {
@@ -248,16 +250,18 @@ fn to_montgomery(f: mut Poly) {
     for i in 0..256 as size { f.c[i] = field_mul(f.c[i], r2) }
 }
 
-// acc + a ∘ b in the NTT form, where a is public and b in Montgomery form.
-fn mul_acc_public(acc: mut Poly, a: [256]u32, b: Poly) {
+// acc + a ∘ b in the NTT form, where a is public and b in Montgomery form,
+// a coefficient at a time: the reference for lanes.dx's.
+fn mul_acc_public_scalar(acc: mut Poly, a: [256]u32, b: Poly) {
     for i in 0..256 as size { acc.c[i] = field_add(acc.c[i], field_mul(a[i], b.c[i])) }
 }
 
-// a ∘ b, where b is in Montgomery form, back from the NTT form.
-fn product(a: Poly, b: Poly) -> Poly {
+// a ∘ b, where b is in Montgomery form, back from the NTT form, a
+// coefficient at a time: the reference for lanes.dx's.
+fn product_scalar(a: Poly, b: Poly) -> Poly {
     let mut f = zero()
     for i in 0..256 as size { f.c[i] = field_mul(a.c[i], b.c[i]) }
-    inverse_ntt(&f)
+    inverse_ntt_scalar(&f)
     return f
 }
 
