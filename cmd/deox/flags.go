@@ -147,9 +147,9 @@ func parseBuildFlags(cmd string, rest []string, f *buildFlags) ([]string, error)
 			rest = rest[n:]
 		} else if v, n, ok := flagValue(rest, "-buildmode"); build && ok {
 			switch v {
-			case "exe", "c-archive", "c-shared":
+			case "exe", "c-archive", "c-shared", "firmware":
 			default:
-				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program), c-archive (a static library C calls) or c-shared (a shared one)", v)
+				return rest, fmt.Errorf("unknown -buildmode %q; use exe (a program), c-archive (a static library C calls), c-shared (a shared one) or firmware (a chip's ELF)", v)
 			}
 			f.buildmode = v
 			rest = rest[n:]

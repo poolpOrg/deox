@@ -173,6 +173,11 @@ var gui bool
 // the runtime checks the CPU for it before main (docs/simd.md).
 var cpuLevel string
 
+// firmware is -buildmode=firmware: a chip's program linked with its
+// board host and linker script into an ELF (cmd/deox/freecmd.go,
+// linkFirmware; docs/microcontrollers.md, step 4).
+var firmware bool
+
 // libMode is -buildmode when it is c-archive or c-shared: build writes
 // a static or shared library and its header instead of a program
 // (docs/mobile.md). library is whether it is either, shared whether
@@ -1412,6 +1417,13 @@ func main() {
 			fmt.Fprintf(os.Stderr, "-cpu=%s names an x86-64 level, and the target is %s; build for linux/amd64, darwin/amd64 or windows/amd64, or leave -cpu out\n", cpuLevel, tgt)
 			os.Exit(2)
 		}
+	}
+	if flags.buildmode == "firmware" {
+		if !tgt.IsFreestanding() || tgt.Board == "" {
+			fmt.Fprintf(os.Stderr, "-buildmode=firmware links a chip's program, and the target is %s; build for a chip, as -target none-esp32c3/riscv32 (docs/targets.md, \"Chips\")\n", tgt)
+			os.Exit(2)
+		}
+		firmware = true
 	}
 	if flags.buildmode == "c-archive" || flags.buildmode == "c-shared" {
 		libMode, library, shared = flags.buildmode, true, flags.buildmode == "c-shared"

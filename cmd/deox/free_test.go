@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"debug/elf"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -360,6 +361,102 @@ func TestRV32Atomics(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestESP32Link links atomics.dx as firmware for each ESP32 chip that
+// has a board (internal/board), under both backends, and holds the ELF
+// to the chip's memory as its reference manual gives it, not as the
+// board's script chose to use it: every allocated section inside one
+// region of the manual, the entry in SRAM on the instruction bus, and
+// the SRAM that iram takes through the instruction bus apart from what
+// dram takes through the data bus. Nothing here runs the firmware:
+// upstream qemu has no ESP32 machine, and that waits for a board
+// (docs/microcontrollers.md, step 4).
+func TestESP32Link(t *testing.T) {
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	type span struct{ lo, hi uint64 } // hi excluded
+	// ESP32-C3 Technical Reference Manual, version 1.4: Internal SRAM 1
+	// on each bus (Table 3.3-1), and flash through the cache on each
+	// bus (Table 3.3-2).
+	manual := map[string]struct {
+		iram, dram, irom, drom span
+	}{
+		"esp32c3": {span{0x4038_0000, 0x403E_0000}, span{0x3FC8_0000, 0x3FCE_0000}, span{0x4200_0000, 0x4280_0000}, span{0x3C00_0000, 0x3C80_0000}},
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src, _ := filepath.Abs("testdata/freestanding/atomics.dx")
+	for chip, m := range manual {
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(chip+"/"+backend, func(t *testing.T) {
+				bin := filepath.Join(dir, chip+"-"+backend+".elf")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-backend="+backend, "-target", "none-"+chip+"/riscv32", "-o", bin, src); code != 0 {
+					t.Fatalf("deox build -buildmode=firmware: exit %d\n%s%s", code, out, errs)
+				}
+				f, err := elf.Open(bin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if f.Machine != elf.EM_RISCV || f.Class != elf.ELFCLASS32 || f.Type != elf.ET_EXEC {
+					t.Errorf("not a 32-bit RISC-V executable: %v %v %v", f.Machine, f.Class, f.Type)
+				}
+				in := func(lo, hi uint64, s span) bool { return lo >= s.lo && hi <= s.hi }
+				// The SRAM iram uses, as data-bus addresses, against dram's.
+				var iramLo, iramHi, dramLo, dramHi uint64 = ^uint64(0), 0, ^uint64(0), 0
+				for _, sec := range f.Sections {
+					if sec.Flags&elf.SHF_ALLOC == 0 || sec.Size == 0 {
+						continue
+					}
+					lo, hi := sec.Addr, sec.Addr+sec.Size
+					switch {
+					case in(lo, hi, m.iram):
+						iramLo, iramHi = min(iramLo, lo), max(iramHi, hi)
+					case in(lo, hi, m.dram):
+						dramLo, dramHi = min(dramLo, lo), max(dramHi, hi)
+					case in(lo, hi, m.irom) && sec.Flags&elf.SHF_WRITE == 0:
+					case in(lo, hi, m.drom) && sec.Flags&(elf.SHF_WRITE|elf.SHF_EXECINSTR) == 0:
+					default:
+						t.Errorf("%s at %#x to %#x is in no region of the manual where it may be", sec.Name, lo, hi)
+					}
+				}
+				if !in(f.Entry, f.Entry+4, m.iram) {
+					t.Errorf("the entry %#x is not in SRAM on the instruction bus", f.Entry)
+				}
+				syms, err := f.Symbols()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, sym := range syms {
+					if sym.Name == "_stack_top" {
+						dramHi = max(dramHi, sym.Value)
+						if !in(sym.Value-1, sym.Value, m.dram) {
+							t.Errorf("the stack's top %#x is not in SRAM on the data bus", sym.Value)
+						}
+					}
+				}
+				alias := iramLo - m.iram.lo + m.dram.lo
+				if iramHi > iramLo && dramHi > dramLo && alias < dramHi && alias+(iramHi-iramLo) > dramLo {
+					t.Errorf("iram (%#x to %#x) and dram (%#x to %#x) use the same SRAM", iramLo, iramHi, dramLo, dramHi)
+				}
+			})
+		}
+	}
+	t.Run("refused", func(t *testing.T) {
+		if _, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-target", "none/riscv32", "-o", filepath.Join(dir, "x.elf"), src); code != 2 || !strings.Contains(errs, "build for a chip") {
+			t.Errorf("-buildmode=firmware for none/riscv32: exit %d\n%s", code, errs)
+		}
+		// The C6 and H2 have targets but no board until their manuals
+		// are read (docs/microcontrollers.md, step 4).
+		for _, chip := range []string{"esp32c6", "esp32h2"} {
+			if _, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-target", "none-"+chip+"/riscv32", "-o", filepath.Join(dir, "x.elf"), src); code == 0 || !strings.Contains(errs, "no firmware for") {
+				t.Errorf("-buildmode=firmware for %s: exit %d\n%s", chip, code, errs)
+			}
+		}
+	})
 }
 
 // wasmBackends are the backends that build for wasi/wasm32: the LLVM

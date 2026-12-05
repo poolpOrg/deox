@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/poolpOrg/deox/internal/board"
 	"github.com/poolpOrg/deox/internal/cgen"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
@@ -46,7 +47,11 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	}
 	if out == "" {
 		abs, _ := filepath.Abs(name)
-		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".o"
+		ext := ".o"
+		if firmware {
+			ext = ".elf"
+		}
+		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ext
 	}
 	cc := freestandingCC(tgt)
 	tmp, err := os.MkdirTemp("", "deox-free-")
@@ -54,6 +59,11 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		fatal(err)
 	}
 	defer os.RemoveAll(tmp)
+	// Firmware: the object is an intermediate, linked below into out.
+	elfOut := ""
+	if firmware {
+		elfOut, out = out, filepath.Join(tmp, "prog.o")
+	}
 	h, rt := cgen.FreestandingRuntime()
 	files := map[string]string{"deox.h": h, "deox_rt.c": rt, "prog.c": c}
 	for fname, content := range files {
@@ -76,6 +86,11 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		flags = append(flags, "-g")
 	}
 	flags = append(flags, tgt.CFlags()...)
+	if firmware {
+		// A section for each function and datum, so that the link
+		// keeps only what the program reaches.
+		flags = append(flags, "-ffunction-sections", "-fdata-sections")
+	}
 	flags = append(flags, strings.Fields(os.Getenv("DEOX_CFLAGS"))...)
 	var objs []string
 	for _, unit := range []string{"prog", "deox_rt"} {
@@ -108,6 +123,64 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		fmt.Fprintf(os.Stderr, "joining the objects for %s failed: %v\n%s", tgt, err, o)
 		os.Exit(1)
 	}
+	if firmware {
+		linkFirmware(out, elfOut, tmp, level)
+	}
+}
+
+// linkFirmware links obj, a chip's program object, with the chip's board
+// host and linker script (internal/board) into the ELF out: firmware
+// whose entry the second-stage bootloader jumps to (docs/microcontrollers.md,
+// step 4). The compiler's helpers (64-bit division, soft floats) come
+// from the bare-metal gcc's libgcc when it is installed; a program that
+// needs none links without it.
+func linkFirmware(obj, out, tmp, level string) {
+	chip, err := board.Lookup(tgt.Board)
+	if err != nil {
+		fatal(err)
+	}
+	script, hostC, hostO := filepath.Join(tmp, chip.Name+".ld"), filepath.Join(tmp, "board.c"), filepath.Join(tmp, "board.o")
+	if err := os.WriteFile(script, []byte(chip.Script()), 0o644); err != nil {
+		fatal(err)
+	}
+	if err := os.WriteFile(hostC, []byte(chip.Host()), 0o644); err != nil {
+		fatal(err)
+	}
+	cc := freestandingCC(tgt)
+	args := append(append(append([]string{}, cc[1:]...), "-std=gnu11", level, "-ffunction-sections", "-fdata-sections"), target.FreestandingFlags(tgt)...)
+	args = append(args, "-c", hostC, "-o", hostO)
+	if o, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "compiling the board host of %s failed:\n%s", chip.Name, o)
+		os.Exit(1)
+	}
+	link := []string{"ld.lld", "-static", "--gc-sections", "-T", script, "-o", out, hostO, obj}
+	libgcc := freestandingLibgcc(tgt)
+	if libgcc != "" {
+		link = append(link, libgcc)
+	}
+	if o, err := exec.Command(link[0], link[1:]...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "linking the firmware for %s failed: %v\n%s", tgt, err, o)
+		if libgcc == "" && strings.Contains(string(o), "undefined symbol: __") {
+			fmt.Fprintf(os.Stderr, "the program calls the compiler's helpers, which libgcc has: install the bare-metal gcc for %s (riscv64-unknown-elf-gcc)\n", tgt.Arch)
+		}
+		os.Exit(1)
+	}
+}
+
+// freestandingLibgcc is the bare-metal gcc's libgcc for a freestanding
+// target's ISA and ABI, or "" when there is none.
+func freestandingLibgcc(t target.Target) string {
+	gcc := map[string]string{"riscv32": "riscv64-unknown-elf-gcc", "riscv64": "riscv64-unknown-elf-gcc", "arm": "arm-none-eabi-gcc"}[t.Resolve().Arch]
+	if gcc == "" {
+		return ""
+	}
+	o, err := exec.Command(gcc, append(target.FreeArchFlags(t), "-print-libgcc-file-name")...).Output()
+	if p := strings.TrimSpace(string(o)); err == nil && filepath.IsAbs(p) {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
 }
 
 // freestandingIR compiles the LLVM backend's IR unit of a freestanding
@@ -129,6 +202,9 @@ func freestandingIR(ll, tmp, level string, debug bool) string {
 	}
 	if debug {
 		args = append(args, "-g")
+	}
+	if firmware {
+		args = append(args, "-ffunction-sections", "-fdata-sections")
 	}
 	src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog_ll.o")
 	// nounwind, as the C units' functions are without exceptions: a
