@@ -112,14 +112,14 @@ fn events(m: mut Machine) -> List[ConnEvent] {
 
 // A pattern for stream id, n bytes of it.
 fn pattern(id: u64, n: size, from_server: bool) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let salt: u64 = if from_server { 0x5a } else { 0x33 }
     for i in 0..n { sb.push_byte(u8.truncate((i as u64 * 7 + id * 13 + salt) % 251)) }
-    return sb.into_string()
+    return sb
 }
 
 // Everything readable on a stream, and whether it ended.
-fn read_all(m: mut Machine, id: u64, into: mut strbuf) -> bool {
+fn read_all(m: mut Machine, id: u64, into: mut string) -> bool {
     loop {
         match m.read(id, 4096) {
             Ok(r)  => match r {
@@ -144,8 +144,8 @@ fn transfer(p: mut Pair, n: size, size: size) {
         p.c.close_write(id) or panic("closed")
         ids.push(id)
     }
-    let mut at_server = Map[u64, strbuf]()
-    let mut at_client = Map[u64, strbuf]()
+    let mut at_server = Map[u64, string]()
+    let mut at_client = Map[u64, string]()
     let mut server_done = Set[u64]()
     let mut client_done = Set[u64]()
     let mut answered = Set[u64]()
@@ -155,16 +155,16 @@ fn transfer(p: mut Pair, n: size, size: size) {
         let moved = p.exchange()
         for e in events(&p.s) {
             match e {
-                Opened(id) => at_server.insert(id, strbuf())
+                Opened(id) => at_server.insert(id, "")
                 _          => { }
             }
         }
         for id in at_server.keys() {
             if server_done.contains(id) { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             let ended = read_all(&p.s, id, &sb)
-            let mut acc = at_server.remove(id) or strbuf()
-            acc.push(sb.into_string())
+            let mut acc = at_server.remove(id) or ""
+            acc.push(sb)
             at_server.insert(id, acc)
             if ended { discard server_done.insert(id) }
             if !answered.contains(id) {
@@ -176,10 +176,10 @@ fn transfer(p: mut Pair, n: size, size: size) {
         discard events(&p.c)
         for id in ids {
             if client_done.contains(id) { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             let ended = read_all(&p.c, id, &sb)
-            let mut acc = at_client.remove(id) or strbuf()
-            acc.push(sb.into_string())
+            let mut acc = at_client.remove(id) or ""
+            acc.push(sb)
             at_client.insert(id, acc)
             if ended { discard client_done.insert(id) }
         }
@@ -187,8 +187,8 @@ fn transfer(p: mut Pair, n: size, size: size) {
     }
     assert(client_done.len() == n && server_done.len() == n, f"every stream ended: {client_done.len()} and {server_done.len()} of {n}")
     for id in ids {
-        let got_s = (at_server.remove(id) or strbuf()).into_string()
-        let got_c = (at_client.remove(id) or strbuf()).into_string()
+        let got_s = (at_server.remove(id) or "")
+        let got_c = (at_client.remove(id) or "")
         assert(got_s == pattern(id, size, false), f"stream {id} at the server: {got_s.len()} bytes")
         assert(got_c == pattern(id, size, true), f"stream {id} at the client: {got_c.len()} bytes")
     }
@@ -252,8 +252,8 @@ fn (p: mut Pair) settle() {
         Ok(r)  => assert(r == Some(""), "the end")
         Err(_) => assert(false, "the end: an error, where the stream was forgotten")
     }
-    let mut at_client = strbuf()
-    assert(read_all(&p.c, id, &at_client) && at_client.into_string() == msg, "the client has the answer")
+    let mut at_client = ""
+    assert(read_all(&p.c, id, &at_client) && at_client == msg, "the client has the answer")
     p.settle()
     assert(p.c.streams.len() == 0 && p.s.streams.len() == 0, f"streams left: {p.c.streams.len()} and {p.s.streams.len()}")
 }
@@ -332,8 +332,8 @@ fn (p: mut Pair) settle() {
     p.s.write(u, "one way") or panic("written")
     p.s.close_write(u) or panic("closed")
     p.exchange()
-    let mut sb = strbuf()
-    assert(read_all(&p.c, u, &sb) && sb.into_string() == "one way", "read to its end")
+    let mut sb = ""
+    assert(read_all(&p.c, u, &sb) && sb == "one way", "read to its end")
     match p.c.write(u, "back") {
         Ok(_)  => assert(false, "a peer's uni stream written")
         Err(e) => assert(e == StreamError.NoStream, "NoStream")
@@ -500,11 +500,11 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     let mut p = connected_with(limits(), sl)
     let cid = p.s.local_cids[0].cid.copy()
     for _ in 0..(3 as size) {
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push_byte(0x40)
         sb.push(cid)
         sb.push(system_random(40))
-        p.s.feed(sb.into_string(), "client:5000", p.now)
+        p.s.feed(sb, "client:5000", p.now)
     }
     match p.s.closure() {
         Some(c) => match c {
@@ -521,10 +521,10 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     let pn = p.c.spaces[2].next_pn
     p.c.spaces[2].next_pn += 1
     let header = short_header(p.c.dcid, false, p.c.phase, pn, 4)
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(header[0] | 0x08)
     sb.push(header[1..])
-    p.s.feed(protect(keys, sb.into_string(), pn, encode_frames(many(Frame.Ping, 8))), "client:5000", p.now)
+    p.s.feed(protect(keys, sb, pn, encode_frames(many(Frame.Ping, 8))), "client:5000", p.now)
     match p.s.closure() {
         Some(c) => match c {
             Local(code, _, _, _) => assert(code == protocol_violation, code_name(code))

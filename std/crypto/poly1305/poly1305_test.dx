@@ -11,13 +11,13 @@ fn unhex(s: string) -> string {
 // n bytes that depend on the seed, the same on every run.
 fn noise(seed: u64, n: size) -> string {
     let mut x = seed * 2 + 1
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         x = u64.wrapping_mul(x, 6364136223846793005)
         x = u64.wrapping_add(x, 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn tag_of(key: string, msg: string) -> string {
@@ -149,9 +149,9 @@ fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
     let tag = tag_of(key, msg)
     assert(verify(key, msg, tag) or false, "the tag verifies")
     for i in 0..8 * tag_size {
-        let mut t = strbuf()
+        let mut t = ""
         for j in 0..tag_size { t.push_byte(if j == i / 8 { tag[j] ^ (1 as u8 << (i % 8) as u8) } else { tag[j] }) }
-        assert(!(verify(key, msg, t.into_string()) or true), f"bit {i} of the tag flipped")
+        assert(!(verify(key, msg, t) or true), f"bit {i} of the tag flipped")
     }
     assert(!(verify(key, msg, tag[..15]) or true), "a tag cut short")
     assert(!(verify(key, msg, tag + "\x00") or true), "a tag with a byte added")

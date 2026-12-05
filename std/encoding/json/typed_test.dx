@@ -3,7 +3,7 @@ struct Point {
     y: int
 }
 
-fn (p: Point) encode_json(out: mut strbuf) { encode_to(p, &out) }
+fn (p: Point) encode_json(out: mut string) { encode_to(p, &out) }
 fn Point.decode_json(v: Value) -> Result[Point, Error] { return from_value(v) }
 
 struct Shape {

@@ -85,20 +85,20 @@ pub fn params() -> Params {
     }
 }
 
-fn put_param(sb: mut strbuf, id: u64, value: string) {
+fn put_param(sb: mut string, id: u64, value: string) {
     put_varint(&sb, id)
     put_varint(&sb, value.len() as u64)
     sb.push(value)
 }
 
-fn put_int_param(sb: mut strbuf, id: u64, v: u64, default: u64) {
+fn put_int_param(sb: mut string, id: u64, v: u64, default: u64) {
     if v == default { return }
-    let mut b = strbuf()
+    let mut b = ""
     put_varint(&b, v)
-    put_param(&sb, id, b.into_string())
+    put_param(&sb, id, b)
 }
 
-fn put_cid_param(sb: mut strbuf, id: u64, cid: Option[string]) {
+fn put_cid_param(sb: mut string, id: u64, cid: Option[string]) {
     match cid {
         Some(c) => {
             if c.len() > max_cid_len { panic(f"quic: a connection ID of {c.len()} bytes, past 20") }
@@ -113,7 +113,7 @@ fn put_cid_param(sb: mut strbuf, id: u64, cid: Option[string]) {
 /// wire cannot carry: a connection ID past 20 bytes, a token that is
 /// not 16, an address of the wrong size.
 pub fn encode_params(p: Params) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     put_cid_param(&sb, 0x00, p.original_dcid)
     put_int_param(&sb, 0x01, p.max_idle_timeout, 0)
     match p.stateless_reset_token {
@@ -138,7 +138,7 @@ pub fn encode_params(p: Params) -> string {
             if a.ipv4.len() != 4 || a.ipv6.len() != 16 { panic("quic: a preferred address of the wrong size: 4 bytes of IPv4, 16 of IPv6") }
             if a.cid.len() < 1 || a.cid.len() > max_cid_len { panic(f"quic: a preferred address's connection ID of {a.cid.len()} bytes, not 1 to 20") }
             if a.reset_token.len() != 16 { panic(f"quic: a stateless reset token of {a.reset_token.len()} bytes, not 16") }
-            let mut b = strbuf()
+            let mut b = ""
             b.push(a.ipv4)
             binary.push_u16_be(&b, a.ipv4_port)
             b.push(a.ipv6)
@@ -146,14 +146,14 @@ pub fn encode_params(p: Params) -> string {
             b.push_byte(a.cid.len() as u8)
             b.push(a.cid)
             b.push(a.reset_token)
-            put_param(&sb, 0x0d, b.into_string())
+            put_param(&sb, 0x0d, b)
         }
         None    => { }
     }
     put_int_param(&sb, 0x0e, p.active_connection_id_limit, 2)
     put_cid_param(&sb, 0x0f, p.initial_scid)
     put_cid_param(&sb, 0x10, p.retry_scid)
-    return sb.into_string()
+    return sb
 }
 
 // The one integer a parameter's value holds, filling it.

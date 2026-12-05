@@ -439,10 +439,27 @@ job_ios_simulator() {
 # tools, and the app's tests run on the device or emulator adb reaches,
 # or in the booted simulator.
 job_android_app() {
-	local driver
+	local driver attempt log
 	driver=$(build_driver)
 	"$driver" test examples/mobile/greet
-	examples/mobile/android/build.sh "$driver" test
+	# Maven Central answers 429 Too Many Requests to the runners' shared
+	# addresses at times, while Gradle resolves the build's plugins and
+	# dependencies. Gradle keeps what it did fetch, so a build that failed
+	# for that is tried again after a pause, three times in all; any
+	# other failure is the job's.
+	log=$(mktemp)
+	for attempt in 1 2 3; do
+		if examples/mobile/android/build.sh "$driver" test 2>&1 | tee "$log"; then
+			rm -f "$log"
+			return 0
+		fi
+		if [ "$attempt" = 3 ] || ! grep -q 'Received status code 429' "$log"; then
+			rm -f "$log"
+			return 1
+		fi
+		echo "Maven Central answered 429 Too Many Requests: trying again in $((attempt * 60)) s" >&2
+		sleep $((attempt * 60))
+	done
 }
 
 job_ios_app() {

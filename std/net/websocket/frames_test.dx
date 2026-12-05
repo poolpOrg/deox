@@ -107,9 +107,9 @@ fn served(input: string, step: size, opts: Options, agreed: Option[Agreed]) -> (
     })
     let raw = http.take(Wire{ input: input.copy(), pos: 0, step: step, out: out.copy() }, "")
     let end = echo_all(connect(raw, true, opts, "", agreed))
-    let mut wire = strbuf()
+    let mut wire = ""
     while let Some(piece) = <-out { wire.push(piece) }
-    return (summary_with(wire.into_string(), false, &u), end)
+    return (summary_with(wire, false, &u), end)
 }
 
 let key: [4]u8 = [0x37, 0xfa, 0x21, 0x3d]
@@ -122,19 +122,19 @@ fn cf(opcode: u8, fin: bool, payload: string) -> string {
 // A close frame with any code, the ones that may not be sent among
 // them.
 fn close_frame(code: int, reason: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     binary.push_u16_be(&sb, code as u16)
     sb.push(reason)
-    return cf(op_close, true, sb.into_string())
+    return cf(op_close, true, sb)
 }
 
 // A frame with its first byte as given: reserved bits and opcodes.
 fn odd(b0: u8, payload: string) -> string {
     let f = cf(op_text, true, payload)
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(b0)
     sb.push(f[1..])
-    return sb.into_string()
+    return sb
 }
 
 fn expect(name: string, input: string, want: string) {
@@ -367,9 +367,9 @@ fn expect(name: string, input: string, want: string) {
         Err(e) => assert(e.message() == "websocket: protocol error: a masked frame from a server", e.message())
     }
     // What the client wrote is masked, each frame with a key of its own.
-    let mut wire = strbuf()
+    let mut wire = ""
     while let Some(piece) = <-out { wire.push(piece) }
-    assert(summary(wire.into_string(), true) == "C:1002", "the client's close frame, masked")
+    assert(summary(wire, true) == "C:1002", "the client's close frame, masked")
     let mut keys = List[string]()
     for _ in 0..16 {
         let f = encode(op_text, true, false, "x", (Sender{ raw: http.take(Wire{ input: "", pos: 0, step: 1, out: chan string(1) }, ""), box: no_box(), closing: no_flag(), client: true, frame_size: 0, compress_min: 0, never: chan ()() }).key())
@@ -463,7 +463,7 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
 
 // A stream of valid client frames to mutate.
 fn sample(r: mut random.Rng, p: mut Packer) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..r.between(1, 6) {
         let n = r.below(300) as size
         let body = strings.repeat("ab\xce\xba", n / 4)
@@ -482,7 +482,7 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         }
     }
     sb.push(close_frame(1000, "bye"))
-    return sb.into_string()
+    return sb
 }
 
 @test fn mutated_streams_end_cleanly_and_stay_bounded() {
@@ -496,7 +496,7 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
     for round in 0..1500 {
         let mut p = packer(1, true)
         let clean = sample(&r, &p)
-        let mut sb = strbuf()
+        let mut sb = ""
         let kind = r.below(6)
         let at = r.below(clean.len() as int) as size
         if kind == 0 {
@@ -525,13 +525,13 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         } else {
             sb.push(clean)
         }
-        let input = sb.into_string()
+        let input = sb
         let step = r.between(1, 5000) as size
         let out = chan string(4096)
         let raw = http.take(Wire{ input: input.copy(), pos: 0, step: step, out: out.copy() }, "")
         let end = echo_all(connect(raw, true, o, "", Some(Agreed{ server_no_takeover: false, client_no_takeover: false })))
         let mut wrote: size = 0
-        let mut wire = strbuf()
+        let mut wire = ""
         while let Some(piece) = <-out {
             wrote += piece.len()
             wire.push(piece)
@@ -539,7 +539,7 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         // An echo never writes more than it read, a header per frame
         // and a few bytes of deflate's framing aside.
         assert(wrote <= input.len() + 40 * 16 + 4096, f"round {round}: {input.len()} bytes in, {wrote} out")
-        let said = summary(wire.into_string(), false)
+        let said = summary(wire, false)
         assert(!strings.starts_with(said, "unreadable") && !strings.ends_with(said, "(cut)"), f"round {round}: wrote what is no frame: {said}")
         assert(strings.starts_with(end, "websocket: "), f"round {round}: {end}")
         if kind == 5 { assert(end == "websocket: closed (1000: bye)", f"round {round}: an untouched stream ended with {end}") }

@@ -1043,7 +1043,7 @@ struct Point {
     pub y: int
 }
 
-fn (p: Point) encode_json(out: mut strbuf) { json.encode_to(p, &out) }
+fn (p: Point) encode_json(out: mut string) { json.encode_to(p, &out) }
 fn Point.decode_json(v: json.Value) -> Result[Point, json.Error] { return json.from_value(v) }
 
 struct Place {

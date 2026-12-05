@@ -3,9 +3,9 @@ import "strings"
 // A value on one line, as the encoder writes it inline: integers,
 // floats, strings and dates each spelled their own way.
 fn show(v: Value) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     write_inline(v, &sb)
-    return sb.into_string()
+    return sb
 }
 
 // The value at a dotted path of keys, which must be there.
@@ -195,19 +195,19 @@ role = 'backend'
 }
 
 @test fn nesting_is_limited() {
-    let mut deep = strbuf()
+    let mut deep = ""
     deep.push("a = ")
     for _ in 0..200 { deep.push("[") }
     for _ in 0..200 { deep.push("]") }
-    match parse(deep.into_string()) {
+    match parse(deep) {
         Err(TooDeep(line, column, _, limit)) => assert(line == 1 && column > 4 && limit == max_depth, f"{line}:{column}")
         _ => panic("not refused")
     }
-    let mut keys = strbuf()
+    let mut keys = ""
     keys.push("[k")
     for _ in 0..200 { keys.push(".k") }
     keys.push("]")
-    match parse(keys.into_string()) {
+    match parse(keys) {
         Err(TooDeep(_, _, _, _)) => { }
         _                        => panic("a deep header was not refused")
     }

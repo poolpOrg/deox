@@ -1,14 +1,14 @@
 import "encoding/hex"
 
 @test fn little_and_big_endian() {
-    let mut sb = strbuf()
+    let mut sb = ""
     push_u16_le(&sb, 0x0102)
     push_u16_be(&sb, 0x0102)
     push_u32_le(&sb, 0x01020304)
     push_u32_be(&sb, 0x01020304)
     push_u64_le(&sb, 0x0102030405060708)
     push_u64_be(&sb, 0x0102030405060708)
-    let s = sb.into_string()
+    let s = sb
     assert(hex.encode(s) == "0201010204030201010203040807060504030201" + "0102030405060708", hex.encode(s))
     assert(u16_le(s, 0) == 0x0102 && u16_be(s, 2) == 0x0102, "u16 back")
     assert(u32_le(s, 4) == 0x01020304 && u32_be(s, 8) == 0x01020304, "u32 back")
@@ -19,9 +19,9 @@ import "encoding/hex"
 @test fn every_offset_of_a_string_and_a_slice() {
     // Unaligned on purpose: a word is read and written at every
     // offset, against the bytes one by one.
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..40 as size { sb.push_byte(u8.truncate(i * 37 + 11)) }
-    let s = sb.into_string()
+    let s = sb
     let mut xs: [40]u8 = [40]u8{}
     for i in 0..40 as size { xs[i] = s[i] }
     for at in 0..33 as size {
