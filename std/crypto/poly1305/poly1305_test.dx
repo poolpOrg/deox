@@ -194,14 +194,14 @@ fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
 
 // The time of a tag does not depend on the key (deox test -ct).
 @ct_test(32)
-fn sum_takes_the_same_time(key: string) -> Result[(), Error] {
+fn sum_takes_the_same_time(key: string) -> ()! {
     discard sum(key, "a message of public bytes, longer than a block")?
     return Ok
 }
 
 // Nor does that of a check, which a forged tag fails.
 @ct_test(32)
-fn verify_takes_the_same_time(key: string) -> Result[(), Error] {
+fn verify_takes_the_same_time(key: string) -> ()! {
     discard verify(key, "a message of public bytes, longer than a block", "sixteen bytes!!!")?
     return Ok
 }
@@ -209,7 +209,7 @@ fn verify_takes_the_same_time(key: string) -> Result[(), Error] {
 // Nor that of a tag long enough for the vector kernel, whose lanes hold
 // the accumulator and the powers of r.
 @ct_test(32)
-fn a_long_sum_takes_the_same_time(key: string) -> Result[(), Error] {
+fn a_long_sum_takes_the_same_time(key: string) -> ()! {
     discard sum(key, strings.repeat("a message of public bytes. ", 40))?
     return Ok
 }

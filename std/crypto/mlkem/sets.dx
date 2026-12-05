@@ -22,7 +22,7 @@ pub let ciphertext_size512: size = 768
 
 /// The ML-KEM-512 decapsulation key of a 64-byte seed, `d || z`, as
 /// `seed()` gives it.
-pub fn decapsulation_key512(seed: string) -> Result[DecapsulationKey512, Error] {
+pub fn decapsulation_key512(seed: string) -> DecapsulationKey512! {
     return Ok(DecapsulationKey512{ k: from_seed[2](seed)? })
 }
 
@@ -30,13 +30,13 @@ pub fn decapsulation_key512(seed: string) -> Result[DecapsulationKey512, Error] 
 /// checked as FIPS 203 §7.3 says: the hash it holds must be that of
 /// the encapsulation key it holds, which must itself be one. The key
 /// has no seed.
-pub fn decapsulation_key512_expanded(b: string) -> Result[DecapsulationKey512, Error] {
+pub fn decapsulation_key512_expanded(b: string) -> DecapsulationKey512! {
     return Ok(DecapsulationKey512{ k: from_expanded[2](b)? })
 }
 
 /// The ML-KEM-512 encapsulation key of 800 bytes, checked as FIPS 203
 /// §7.2 says: `Modulus` when a coefficient is not reduced.
-pub fn encapsulation_key512(b: string) -> Result[EncapsulationKey512, Error] {
+pub fn encapsulation_key512(b: string) -> EncapsulationKey512! {
     return Ok(EncapsulationKey512{ k: parse_ek_whole[2](b)? })
 }
 
@@ -47,7 +47,7 @@ pub fn (dk: DecapsulationKey512) encapsulation_key() -> EncapsulationKey512 {
 
 /// The 64-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (dk: DecapsulationKey512) seed() -> Option[string] {
+pub fn (dk: DecapsulationKey512) seed() -> string? {
     return dk.k.seed()
 }
 
@@ -61,7 +61,7 @@ pub fn (dk: DecapsulationKey512) bytes() -> string {
 /// length always gives 32 bytes: one that was tampered with gives the
 /// implicit rejection secret, which nobody without this key can
 /// compute. `CiphertextLength` for one of another length.
-pub fn (dk: DecapsulationKey512) decapsulate(ct: string) -> Result[string, Error] {
+pub fn (dk: DecapsulationKey512) decapsulate(ct: string) -> string! {
     return dk.k.decapsulate(ct)
 }
 
@@ -76,7 +76,7 @@ pub fn (ek: EncapsulationKey512) bytes() -> string {
 /// encapsulation call. A program encapsulates with `encapsulate`; m
 /// must be secret and never used twice. `KeyLength` when m is not 32
 /// bytes.
-pub fn (ek: EncapsulationKey512) encapsulate_derand(m: string) -> Result[(string, string), Error] {
+pub fn (ek: EncapsulationKey512) encapsulate_derand(m: string) -> (string, string)! {
     return encapsulate_with(ek.k, m)
 }
 
@@ -101,7 +101,7 @@ pub let ciphertext_size768: size = 1088
 
 /// The ML-KEM-768 decapsulation key of a 64-byte seed, `d || z`, as
 /// `seed()` gives it.
-pub fn decapsulation_key768(seed: string) -> Result[DecapsulationKey768, Error] {
+pub fn decapsulation_key768(seed: string) -> DecapsulationKey768! {
     return Ok(DecapsulationKey768{ k: from_seed[3](seed)? })
 }
 
@@ -109,13 +109,13 @@ pub fn decapsulation_key768(seed: string) -> Result[DecapsulationKey768, Error] 
 /// checked as FIPS 203 §7.3 says: the hash it holds must be that of
 /// the encapsulation key it holds, which must itself be one. The key
 /// has no seed.
-pub fn decapsulation_key768_expanded(b: string) -> Result[DecapsulationKey768, Error] {
+pub fn decapsulation_key768_expanded(b: string) -> DecapsulationKey768! {
     return Ok(DecapsulationKey768{ k: from_expanded[3](b)? })
 }
 
 /// The ML-KEM-768 encapsulation key of 1184 bytes, checked as FIPS 203
 /// §7.2 says: `Modulus` when a coefficient is not reduced.
-pub fn encapsulation_key768(b: string) -> Result[EncapsulationKey768, Error] {
+pub fn encapsulation_key768(b: string) -> EncapsulationKey768! {
     return Ok(EncapsulationKey768{ k: parse_ek_whole[3](b)? })
 }
 
@@ -126,7 +126,7 @@ pub fn (dk: DecapsulationKey768) encapsulation_key() -> EncapsulationKey768 {
 
 /// The 64-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (dk: DecapsulationKey768) seed() -> Option[string] {
+pub fn (dk: DecapsulationKey768) seed() -> string? {
     return dk.k.seed()
 }
 
@@ -140,7 +140,7 @@ pub fn (dk: DecapsulationKey768) bytes() -> string {
 /// length always gives 32 bytes: one that was tampered with gives the
 /// implicit rejection secret, which nobody without this key can
 /// compute. `CiphertextLength` for one of another length.
-pub fn (dk: DecapsulationKey768) decapsulate(ct: string) -> Result[string, Error] {
+pub fn (dk: DecapsulationKey768) decapsulate(ct: string) -> string! {
     return dk.k.decapsulate(ct)
 }
 
@@ -155,7 +155,7 @@ pub fn (ek: EncapsulationKey768) bytes() -> string {
 /// encapsulation call. A program encapsulates with `encapsulate`; m
 /// must be secret and never used twice. `KeyLength` when m is not 32
 /// bytes.
-pub fn (ek: EncapsulationKey768) encapsulate_derand(m: string) -> Result[(string, string), Error] {
+pub fn (ek: EncapsulationKey768) encapsulate_derand(m: string) -> (string, string)! {
     return encapsulate_with(ek.k, m)
 }
 
@@ -180,7 +180,7 @@ pub let ciphertext_size1024: size = 1568
 
 /// The ML-KEM-1024 decapsulation key of a 64-byte seed, `d || z`, as
 /// `seed()` gives it.
-pub fn decapsulation_key1024(seed: string) -> Result[DecapsulationKey1024, Error] {
+pub fn decapsulation_key1024(seed: string) -> DecapsulationKey1024! {
     return Ok(DecapsulationKey1024{ k: from_seed[4](seed)? })
 }
 
@@ -188,13 +188,13 @@ pub fn decapsulation_key1024(seed: string) -> Result[DecapsulationKey1024, Error
 /// checked as FIPS 203 §7.3 says: the hash it holds must be that of
 /// the encapsulation key it holds, which must itself be one. The key
 /// has no seed.
-pub fn decapsulation_key1024_expanded(b: string) -> Result[DecapsulationKey1024, Error] {
+pub fn decapsulation_key1024_expanded(b: string) -> DecapsulationKey1024! {
     return Ok(DecapsulationKey1024{ k: from_expanded[4](b)? })
 }
 
 /// The ML-KEM-1024 encapsulation key of 1568 bytes, checked as FIPS 203
 /// §7.2 says: `Modulus` when a coefficient is not reduced.
-pub fn encapsulation_key1024(b: string) -> Result[EncapsulationKey1024, Error] {
+pub fn encapsulation_key1024(b: string) -> EncapsulationKey1024! {
     return Ok(EncapsulationKey1024{ k: parse_ek_whole[4](b)? })
 }
 
@@ -205,7 +205,7 @@ pub fn (dk: DecapsulationKey1024) encapsulation_key() -> EncapsulationKey1024 {
 
 /// The 64-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (dk: DecapsulationKey1024) seed() -> Option[string] {
+pub fn (dk: DecapsulationKey1024) seed() -> string? {
     return dk.k.seed()
 }
 
@@ -219,7 +219,7 @@ pub fn (dk: DecapsulationKey1024) bytes() -> string {
 /// length always gives 32 bytes: one that was tampered with gives the
 /// implicit rejection secret, which nobody without this key can
 /// compute. `CiphertextLength` for one of another length.
-pub fn (dk: DecapsulationKey1024) decapsulate(ct: string) -> Result[string, Error] {
+pub fn (dk: DecapsulationKey1024) decapsulate(ct: string) -> string! {
     return dk.k.decapsulate(ct)
 }
 
@@ -234,6 +234,6 @@ pub fn (ek: EncapsulationKey1024) bytes() -> string {
 /// encapsulation call. A program encapsulates with `encapsulate`; m
 /// must be secret and never used twice. `KeyLength` when m is not 32
 /// bytes.
-pub fn (ek: EncapsulationKey1024) encapsulate_derand(m: string) -> Result[(string, string), Error] {
+pub fn (ek: EncapsulationKey1024) encapsulate_derand(m: string) -> (string, string)! {
     return encapsulate_with(ek.k, m)
 }

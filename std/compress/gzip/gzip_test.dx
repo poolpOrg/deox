@@ -44,7 +44,7 @@ fn refused(data: string) -> string {
     }
 }
 
-@test fn reads_files_from_other_tools() -> Result[(), Error] {
+@test fn reads_files_from_other_tools() -> ()! {
     assert(decompress(unhex(by_python))? == "hello", "Python's hello")
     assert(decompress(unhex(by_python_empty))? == "", "Python's empty file")
     let file = unhex(every_field)
@@ -57,7 +57,7 @@ fn refused(data: string) -> string {
     return Ok
 }
 
-@test fn writes_the_format() -> Result[(), Error] {
+@test fn writes_the_format() -> ()! {
     // Byte for byte what Python writes for the same input and level.
     assert(compress("hello", 9) == unhex(by_python), hex.encode(compress("hello", 9)))
     assert(compress("", 9) == unhex(by_python_empty), hex.encode(compress("", 9)))
@@ -68,7 +68,7 @@ fn refused(data: string) -> string {
     return Ok
 }
 
-@test fn round_trips() -> Result[(), Error] {
+@test fn round_trips() -> ()! {
     let mut every = ""
     for b in 0..256 { every.push_byte(b as u8) }
     let mut inputs = List[string]()
@@ -87,7 +87,7 @@ fn refused(data: string) -> string {
     return Ok
 }
 
-@test fn headers_round_trip() -> Result[(), Error] {
+@test fn headers_round_trip() -> ()! {
     let mut h = header()
     h.name = "notes.txt"
     h.comment = "written by a test"
@@ -113,7 +113,7 @@ fn refused(data: string) -> string {
     return Ok
 }
 
-@test fn several_members_read_as_one() -> Result[(), Error] {
+@test fn several_members_read_as_one() -> ()! {
     let a = prose(3, 50000)
     let b = prose(4, 70000)
     let file = compress(a, 6) + compress("", 9) + compress(b, 1) + unhex(every_field)
@@ -191,7 +191,7 @@ fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] {
+fn through_reader(file: string, step: size, ask: size) -> string! {
     let mut r = reader(Trickle{ data: file.copy(), pos: 0, step: step })
     let mut sb = ""
     loop {
@@ -203,7 +203,7 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     return Ok(sb)
 }
 
-@test fn reader_streams() -> Result[(), Error] {
+@test fn reader_streams() -> ()! {
     let text = prose(6, 300000)
     let file = compress(text, 6)
     assert(through_reader(file, 1, 1000)? == text, "a byte at a time")
@@ -268,7 +268,7 @@ fn through_reader(file: string, step: size, ask: size) -> Result[string, Error] 
     }
 }
 
-@test fn writer_streams() -> Result[(), Error] {
+@test fn writer_streams() -> ()! {
     let path = os.temp_dir() + f"/deox_gzip_w_{os.pid()}.gz"
     let text = prose(9, 700000)
     {

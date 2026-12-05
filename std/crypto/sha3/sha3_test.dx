@@ -213,7 +213,7 @@ fn (c: mut Chunks) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-@test fn a_reader_copied_into_the_hasher() -> Result[(), Error] {
+@test fn a_reader_copied_into_the_hasher() -> ()! {
     let text = strings.repeat("The quick brown fox jumps over the lazy dog. ", 50)
     let mut src = Chunks{ data: text.copy(), pos: 0 }
     let mut w = new()
@@ -263,7 +263,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
     }
 }
 
-@test fn output_read_in_pieces_of_every_size() -> Result[(), Error] {
+@test fn output_read_in_pieces_of_every_size() -> ()! {
     let data = input(100)
     let all_bits = [128, 256]
     for bits in all_bits {

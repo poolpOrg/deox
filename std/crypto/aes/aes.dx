@@ -513,11 +513,11 @@ pub struct Cipher {
     // them (aes_amd64.dx, aes_arm64.dx), and None where it has not. They
     // are on the heap: a Cipher is often held in a task's frame, and
     // in the frames of what holds it, which they would grow by a third.
-    hw: Option[ref Keys]
+    hw: ref Keys?
     // The round keys of the 256- and 512-bit instructions, where the
     // CPU has them (std/crypto/internal/aesgcm_hw, #456), and None where
     // it has not.
-    wide: Option[ref aesgcm_hw.Keys]
+    wide: ref aesgcm_hw.Keys?
 }
 
 // The round keys as blocks, and those of the equivalent inverse
@@ -529,7 +529,7 @@ struct Keys {
 
 /// The cipher under a key of 16, 24 or 32 bytes, for AES-128, AES-192
 /// or AES-256.
-pub fn new(key: string) -> Result[Cipher, Error] {
+pub fn new(key: string) -> Cipher! {
     let nk = key.len() / 4
     let rounds: size = match key.len() {
         16 => 10
@@ -636,7 +636,7 @@ fn (c: Cipher) decrypt_words(w: mut [16]Secret[u32]) {
 /// One block of 16 bytes, encrypted. This is the bare cipher, for
 /// constructions built from it; it is not a way to encrypt data, for
 /// which see the overview.
-pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
+pub fn (c: Cipher) encrypt_block(block: string) -> string! {
     if block.len() != block_size { return Err(BlockLength(got: block.len())) }
     if hw() {
         let mut b = [8]Simd[Secret[u8], 16]{}
@@ -655,7 +655,7 @@ pub fn (c: Cipher) encrypt_block(block: string) -> Result[string, Error] {
 }
 
 /// One block of 16 bytes, decrypted: the inverse of `encrypt_block`.
-pub fn (c: Cipher) decrypt_block(block: string) -> Result[string, Error] {
+pub fn (c: Cipher) decrypt_block(block: string) -> string! {
     if block.len() != block_size { return Err(BlockLength(got: block.len())) }
     if hw() {
         let mut b = [8]Simd[Secret[u8], 16]{}
@@ -681,7 +681,7 @@ pub fn (c: Cipher) decrypt_block(block: string) -> Result[string, Error] {
 /// Unauthenticated: use `aesgcm` unless a format asks for this. No
 /// counter block may be used twice under one key, so a message of n
 /// blocks uses up the n values from `iv` on.
-pub fn (c: Cipher) ctr(iv: string, data: string) -> Result[string, Error] {
+pub fn (c: Cipher) ctr(iv: string, data: string) -> string! {
     if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     let hi = binary.u64_be(iv, 0)
     let lo = binary.u64_be(iv, 8)
@@ -772,7 +772,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
 }
 
 /// `ctr` under a key of 16, 24 or 32 bytes, for a single call.
-pub fn ctr(key: string, iv: string, data: string) -> Result[string, Error] {
+pub fn ctr(key: string, iv: string, data: string) -> string! {
     let c = new(key)?
     return c.ctr(iv, data)
 }
@@ -785,7 +785,7 @@ pub fn ctr(key: string, iv: string, data: string) -> Result[string, Error] {
 /// For existing formats only: CBC is unauthenticated and prone to the
 /// padding oracle that the overview describes. The IV must be
 /// unpredictable and used once.
-pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, Error] {
+pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> string! {
     if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     let n = plaintext.len()
     let pad = block_size - n % block_size
@@ -836,7 +836,7 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> Result[string, 
 ///
 /// Do not let whoever supplied the ciphertext learn whether the result
 /// was `Padding`: see the overview.
-pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -> Result[string, Error] {
+pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -> string! {
     if iv.len() != block_size { return Err(IvLength(got: iv.len())) }
     let n = ciphertext.len()
     if n == 0 || n % block_size != 0 { return Err(BlockLength(got: n)) }
@@ -898,7 +898,7 @@ fn (c: Cipher) cbc_decrypt_portable(iv: string, ciphertext: string) -> string {
 
 // The plaintext of a padded CBC decryption without its PKCS#7 padding,
 // or Padding.
-fn unpad(padded: string) -> Result[string, Error] {
+fn unpad(padded: string) -> string! {
     let n = padded.len()
     // The padding: the last byte is its length p, 1 to 16, and the
     // last p bytes all hold p. All sixteen last bytes are looked at,
@@ -924,13 +924,13 @@ fn unpad(padded: string) -> Result[string, Error] {
 }
 
 /// `cbc_encrypt` under a key of 16, 24 or 32 bytes, for a single call.
-pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -> Result[string, Error] {
+pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -> string! {
     let c = new(key)?
     return c.cbc_encrypt(iv, plaintext)
 }
 
 /// `cbc_decrypt` under a key of 16, 24 or 32 bytes, for a single call.
-pub fn cbc_decrypt(key: string, iv: string, ciphertext: string) -> Result[string, Error] {
+pub fn cbc_decrypt(key: string, iv: string, ciphertext: string) -> string! {
     let c = new(key)?
     return c.cbc_decrypt(iv, ciphertext)
 }

@@ -8,7 +8,7 @@ import "encoding/binary"
 
 // The state after the whole blocks of data from at, both ways, or None
 // where the CPU has no instructions.
-fn both_ways(data: string, at: size) -> Option[([8]u64, [8]u64)] {
+fn both_ways(data: string, at: size) -> ([8]u64, [8]u64)? {
     let n = (data.len() - at) / 128
     let mut fast = new().h
     if !blocks_fast(&fast, data, at, n) { return None }

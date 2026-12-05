@@ -304,7 +304,7 @@ fn selftest() {
     print(f"  the caller's context is untouched: {!root.is_done()}")
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     if args.len() == 2 && (args.get(1) or "") == "selftest" {
         selftest()

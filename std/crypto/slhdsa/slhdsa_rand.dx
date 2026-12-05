@@ -17,7 +17,7 @@ pub fn generate(set: Set) -> PrivateKey {
 /// The signature of msg in the context ctx, hedged with n fresh bytes
 /// of `rand` (FIPS 205 §9.2), so that two signatures of one message
 /// differ. `ContextLength` for a context of more than 255 bytes.
-pub fn (sk: PrivateKey) sign(msg: string, ctx: string) -> Result[string, Error] {
+pub fn (sk: PrivateKey) sign(msg: string, ctx: string) -> string! {
     let m = framed(msg, ctx)?
     let n = sk.c.p.n
     let r = rand.bytes(n)

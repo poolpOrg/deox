@@ -43,7 +43,7 @@ fn noise(seed: u64, n: size) -> string {
     return sb.into_string()
 }
 
-fn outcome(r: Result[string, Error]) -> string {
+fn outcome(r: string!) -> string {
     return match r {
         Ok(s)  => f"accepted, {s.len()} bytes"
         Err(e) => e.message()
@@ -60,7 +60,7 @@ fn every_byte() -> string {
     return sb.into_string()
 }
 
-@test fn reads_frames_from_lz4() -> Result[(), Error] {
+@test fn reads_frames_from_lz4() -> ()! {
     assert(decompress(unhex(by_lz4_1))? == prose(1, 1500), "level 1")
     assert(decompress(unhex(by_lz4_9))? == prose(1, 1500), "level 9 with block checksums and a content size")
     assert(decompress(unhex(by_lz4_linked))? == strings.repeat(prose(3, 500), 300), "blocks of 64 KiB that depend on each other")
@@ -73,7 +73,7 @@ fn every_byte() -> string {
     return Ok
 }
 
-@test fn blocks_round_trip() -> Result[(), Error] {
+@test fn blocks_round_trip() -> ()! {
     // The block of the format's own description: literals, then a
     // match that overlaps what it writes.
     assert(decompress_block("\x11a\x01\x00\x50bcdef", 100)? == "aaaaaabcdef", "a hand-made block")
@@ -114,7 +114,7 @@ fn inputs() -> List[string] {
     return out
 }
 
-@test fn frames_round_trip_with_every_option() -> Result[(), Error] {
+@test fn frames_round_trip_with_every_option() -> ()! {
     for data in inputs() {
         for block_size in 4..8 {
             for flags in 0..8 {
@@ -161,7 +161,7 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     return Ok
 }
 
-fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
+fn read_all(r: mut Reader[Src]) -> string! {
     let mut sb = strbuf()
     loop {
         let piece = r.read_some(5000)?
@@ -171,7 +171,7 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
     return Ok(sb.into_string())
 }
 
-@test fn a_reader_decodes_what_trickles_in() -> Result[(), Error] {
+@test fn a_reader_decodes_what_trickles_in() -> ()! {
     let text = strings.repeat(prose(8, 40000) + noise(4, 3000), 5)
     let mut small = options()
     small.block_size = 4
@@ -205,7 +205,7 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
     return Ok
 }
 
-@test fn a_writer_makes_one_frame() -> Result[(), Error] {
+@test fn a_writer_makes_one_frame() -> ()! {
     let text = prose(13, 3000000)
     let mut o = options()
     o.block_size = 5
@@ -245,7 +245,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     return sb.into_string()
 }
 
-@test fn bad_frames_are_errors() -> Result[(), Error] {
+@test fn bad_frames_are_errors() -> ()! {
     let good = unhex(by_lz4_9)
     same(outcome(decompress("")), "lz4: the data ends early, at byte 0, inside frame 1")
     same(outcome(decompress("this is not a frame")), "lz4: not an lz4 frame (at byte 0)")

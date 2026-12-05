@@ -71,7 +71,7 @@ pub fn (c: Context) is_done() -> bool {
 }
 
 /// Why the context is done, or None while it is not.
-pub fn (c: Context) err() -> Option[Error] {
+pub fn (c: Context) err() -> Error? {
     return match c.node.reason() {
         1 => Some(Cancelled)
         2 => Some(DeadlineExceeded)
@@ -80,13 +80,13 @@ pub fn (c: Context) err() -> Option[Error] {
 }
 
 /// The deadline as Unix nanoseconds, if one is set.
-pub fn (c: Context) deadline() -> Option[int] {
+pub fn (c: Context) deadline() -> int? {
     if c.deadline_ns == 0 { return None }
     return Some(c.deadline_ns)
 }
 
 /// How long until the deadline; None without one, zero once past.
-pub fn (c: Context) remaining() -> Option[time.Duration] {
+pub fn (c: Context) remaining() -> time.Duration? {
     if c.deadline_ns == 0 { return None }
     let left = c.deadline_ns - time.unix_nanos()
     return Some(time.nanoseconds(if left < 0 { 0 } else { left }))

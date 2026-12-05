@@ -5,7 +5,7 @@
 
 import "os"
 
-@test fn owners_and_atomic_writes_when_asked() -> Result[(), Error] {
+@test fn owners_and_atomic_writes_when_asked() -> ()! {
     // Info-ZIP records the owner (0:0 for these, made by root);
     // Python's zipfile records none.
     let a = read(unhex(by_zip))?
