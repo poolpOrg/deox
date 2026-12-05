@@ -1082,8 +1082,8 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 			c.errorf(part.X.Pos(), "%s is a %s, and formatting it writes the secret out; declassify(%s) first, where it is meant to be seen", secretText(part.X), t, secretText(part.X))
 		} else if _, ok := c.cmdArgs[part.X]; ok && !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot pass a value of type %s as an argument; an argument is a number, a string, or a value with a format() -> string method", t)
-		} else if !c.formattable(t) {
-			c.needf(t, "formattable", part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
+		} else if why := c.whyNotFormattable(t); why != "" {
+			c.needf(t, "formattable", part.X.Pos(), "cannot format a value of type %s in an f-string%s; %s", t, fmtReason(t, why), fmtHint(t))
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
 			// The runtime formats 64 bits under a spec: a wider value
 			// would lose its top half without a word.
@@ -1105,36 +1105,131 @@ func (c *Checker) isCollection(t types.Type) bool {
 	return c.isList(t)
 }
 
-func (c *Checker) formattable(t types.Type) bool {
+func (c *Checker) formattable(t types.Type) bool { return c.whyNotFormattable(t) == "" }
+
+// whyNotFormattable says why a value of type t does not format in an
+// f-string, naming the field in the way when t would derive its format,
+// or "" when it formats. A number, a bool, a rune, a string and bytes
+// format; so does a type with a format() or message() method, and a
+// struct, an enum, a tuple, an array, a slice, a List, a Set or a Map
+// whose parts all format, which derives its format (SPEC §3, #608 step
+// 13): Point{x: 1, y: 2}, Circle(1), (1, "a"), [1, 2], {1, 2} and
+// {"a": 1}, a string or a rune inside quoted and bytes in hex.
+func (c *Checker) whyNotFormattable(t types.Type) string {
+	return c.whyNotFmt(t, map[*types.Named]bool{})
+}
+
+func (c *Checker) whyNotFmt(t types.Type, seen map[*types.Named]bool) string {
 	if tp, ok := t.(*types.TypeParam); ok && (hasMarkerBound(tp, "formattable") || hasMarkerBound(tp, "numeric")) {
 		// Every type that is numeric is a number, which formats.
-		return true
+		return ""
+	}
+	parts := func(what string, ts []types.Type, names []string) string {
+		for i, pt := range ts {
+			if why := c.whyNotFmt(pt, seen); why != "" {
+				name := fmt.Sprint(i)
+				if names != nil && i < len(names) && names[i] != "" {
+					name = names[i]
+				}
+				return fmt.Sprintf("%s %s: %s", what, name, why)
+			}
+		}
+		return ""
 	}
 	switch x := t.(type) {
 	case *types.Basic:
-		return x.Kind != types.Never && x.Kind != types.Bytes
+		if x.Kind != types.Never {
+			return ""
+		}
 	case *types.Ref:
-		return c.formattable(x.Elem)
+		return c.whyNotFmt(x.Elem, seen)
+	case *types.Tuple:
+		return parts("element", x.Elems, nil)
+	case *types.Array:
+		return parts("element", []types.Type{x.Elem}, []string{"type"})
+	case *types.Slice:
+		return parts("element", []types.Type{x.Elem}, []string{"type"})
 	case *types.Named:
 		if types.IsSecret(x) || types.SecretLanes(x) {
 			// Formatting writes the bits out.
-			return false
+			return fmt.Sprintf("%s is secret", x)
 		}
-		if b, ok := x.Underlying().(*types.Basic); ok && x.Method("format") == nil {
-			return c.formattable(b)
+		if x.Method("format") != nil || x.Method("message") != nil || seen[x] {
+			return ""
+		}
+		switch u := x.Underlying().(type) {
+		case *types.Basic:
+			return c.whyNotFmt(u, seen)
+		case *types.Struct:
+			if c.isPreludeSet(x) {
+				return parts("element", x.Args, []string{"type"})
+			}
+			seen[x] = true
+			var ts []types.Type
+			var names []string
+			for _, f := range u.Fields {
+				ts, names = append(ts, f.Type), append(names, f.Name)
+			}
+			return parts("its field", ts, names)
+		case *types.Enum:
+			seen[x] = true
+			for _, v := range u.Variants {
+				for i, f := range v.Fields {
+					if why := c.whyNotFmt(f.Type, seen); why != "" {
+						name := f.Name
+						if name == "" {
+							name = fmt.Sprint(i)
+						}
+						return fmt.Sprintf("its variant %s's field %s: %s", v.Name, name, why)
+					}
+				}
+			}
+			return ""
+		case *types.Tuple, *types.Array:
+			return c.whyNotFmt(u, seen)
+		case *types.Opaque:
+			if (u.Name == "List" && len(x.Args) == 1) || (u.Name == "Map" && len(x.Args) == 2) {
+				return parts("element", x.Args, []string{"type", "type"})
+			}
 		}
 	}
 	if c.formattableType != nil {
 		if _, ok := c.implements(t, c.formattableType); ok {
-			return true
+			return ""
 		}
 	}
 	if c.errorType != nil {
 		if _, ok := c.implements(t, c.errorType); ok {
-			return true
+			return ""
 		}
 	}
-	return false
+	return fmt.Sprintf("%s does not format", t)
+}
+
+// isPreludeSet reports whether n is the prelude's Set[T], which formats
+// as its members, {1, 2}, rather than as the map it keeps them in.
+func (c *Checker) isPreludeSet(n *types.Named) bool {
+	return n.Obj != nil && n.Obj.Name() == "Set" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1
+}
+
+// fmtReason is why a type that would derive its format does not, as a
+// clause after the error: the part in the way (#608 step 13).
+func fmtReason(t types.Type, why string) string {
+	switch types.Underlying(t).(type) {
+	case *types.Struct, *types.Enum, *types.Tuple, *types.Array, *types.Slice, *types.Opaque:
+		return ": " + why
+	}
+	return ""
+}
+
+// fmtHint says what would make a value of type t format: a format()
+// method, which a tuple, an array or a slice cannot have.
+func fmtHint(t types.Type) string {
+	switch t.(type) {
+	case *types.Tuple, *types.Array, *types.Slice:
+		return "format its elements one by one"
+	}
+	return fmt.Sprintf("give %s a format() -> string method", t)
 }
 
 func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
@@ -1389,8 +1484,8 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 				c.needf(t, "equatable", e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
 			}
 		default:
-			if !types.IsOrdered(t) {
-				c.needf(t, "ordered", e.At, "cannot order values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "ordered", "a compare(other) -> int"))
+			if why := types.WhyNotOrdered(t); why != "" {
+				c.needf(t, "ordered", e.At, "cannot order values of type %s with %s%s; %s", t, e.Op, orderReason(t, why), c.howToCompare(t, "ordered", "a compare(other) -> int"))
 			}
 		}
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
@@ -1740,12 +1835,26 @@ func (c *Checker) howToCompare(t types.Type, marker, method string) string {
 	if tp, ok := t.(*types.TypeParam); ok {
 		return fmt.Sprintf("bound it: [%s: %s]", tp, marker)
 	}
+	if _, ok := t.(*types.Tuple); ok {
+		// A tuple has no methods: its elements are compared one by one.
+		return "compare its elements one by one"
+	}
 	if n, ok := t.(*types.Named); ok && marker == "equatable" && (n.Origin() == c.optionType || n.Origin() == c.resultType) {
 		// No method can be added to the prelude's types: say what can
 		// be asked of one whose payload has no ==.
 		return fmt.Sprintf("%s is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None, is_none() and is_some() on an Option", t)
 	}
 	return fmt.Sprintf("give %s %s method", t, method)
+}
+
+// orderReason is why a struct, an enum or a tuple derives no order, as
+// a clause after the error: the field in the way (#608 step 13).
+func orderReason(t types.Type, why string) string {
+	switch types.Underlying(t).(type) {
+	case *types.Struct, *types.Enum, *types.Tuple:
+		return ": " + why
+	}
+	return ""
 }
 
 // mixedIntegers reports whether a and b are two different predeclared
@@ -1925,6 +2034,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		n, ok := x.typ.(*types.Named)
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
+		}
+		if b, isBasic := x.typ.(*types.Basic); isBasic && c.basicAssoc[b.Kind][e.Sel] != nil {
+			fn := c.basicAssoc[b.Kind][e.Sel]
+			if fn.Sig == nil {
+				return c.invalidOp(e.At)
+			}
+			c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: fn}
+			return &operand{mode: funcref, fn: fn, sig: fn.Sig, typ: fn.Sig, pos: e.At}
 		}
 		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
 			// The float lanes whose encodings a Simd of integers holds.
@@ -2772,6 +2889,9 @@ func (c *Checker) typeArg(ix ast.Expr) types.Type {
 		return types.Typ[types.Invalid]
 	case *ast.ParenExpr:
 		return c.typeArg(a.X)
+	case *ast.TryExpr:
+		// f[int?](x): T? where a type is parsed as an expression.
+		return c.preludeInst(c.optionType, []types.Type{c.typeArg(a.X)}, []token.Pos{a.X.Pos()})
 	case *ast.TupleLit:
 		t := &types.Tuple{}
 		for _, el := range a.Elems {
@@ -3632,7 +3752,7 @@ func (c *Checker) variantValueWant(callee *operand, e *ast.CallExpr, inst *types
 			continue
 		}
 		c.fixOpen(op, f.Type)
-		c.assignTo(op, f.Type, inst.String()+"."+v.Name, op.pos)
+		c.assignTo(op, f.Type, types.LongString(inst)+"."+v.Name, op.pos)
 		c.consume(op, "construct "+v.Name)
 		payload = op
 	}
@@ -4093,6 +4213,17 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			argWant := pt
 			if generic && containsParam(pt) && !isClosure {
 				argWant = nil
+				if wantsArray(pt) {
+					// [a, b] for a [N]T or a []T parameter is the array
+					// its elements make, which the inference reads N and
+					// T from, not a List.
+					if lit, ok := unparenExpr(bound[i]).(*ast.ArrayLit); ok {
+						if c.arrayArgs == nil {
+							c.arrayArgs = map[*ast.ArrayLit]bool{}
+						}
+						c.arrayArgs[lit] = true
+					}
+				}
 			}
 			if tp, ok := pt.(*types.TypeParam); ok && isClosure {
 				// A closure for a parameter bounded by a fn type takes
@@ -5232,6 +5363,22 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			return op
 		}
 		return &operand{mode: value, typ: want, pos: e.At}
+	}
+	if e.Type == nil && len(e.Elems) > 0 && !wantsArray(want) && !c.arrayArgs[e] {
+		// [a, b] where no array or slice is wanted is a List (SPEC
+		// §4.2), compiled as [T][a, b] with T from the elements or
+		// from the List wanted.
+		lit, ok := c.info.Erased[e].(*ast.CollectionLit)
+		if !ok {
+			lit = &ast.CollectionLit{At: e.At, Kind: ast.ListColl, Elems: e.Elems, Open: e.At, End: e.End}
+			c.info.Erased[e] = lit
+		}
+		return c.collectionLit(lit, want)
+	}
+	if _, ok := c.info.Erased[e].(*ast.CollectionLit); ok && (len(e.Elems) > 0 || e.Type != nil || !c.isList(want)) {
+		// A List made of it by a check that was undone, a probe for a
+		// vector: it is an array where it is wanted as one.
+		delete(c.info.Erased, e)
 	}
 	var elem types.Type
 	var length int64 = -1
@@ -6629,7 +6776,7 @@ func (c *Checker) floatBits(callee *operand, e *ast.CallExpr) *operand {
 	if x.mode == invalid {
 		return x
 	}
-	c.assignTo(x, from, t.String()+"."+name, x.pos)
+	c.assignTo(x, from, types.LongString(t)+"."+name, x.pos)
 	c.info.Calls[e] = &CallInfo{Kind: CallConversion, ConvType: to, Args: []ast.Expr{e.Args[0].Value}, Conv: callee.conv}
 	return &operand{mode: value, typ: to, pos: e.At}
 }

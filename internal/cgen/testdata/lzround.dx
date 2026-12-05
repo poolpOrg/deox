@@ -36,7 +36,7 @@ fn (d: mut Drip) read(max: size) -> Result[string, io.Error] {
 }
 
 fn sample(seed: u64, len: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     while sb.len() < len {
         x = x ^ (x << 13)
@@ -56,7 +56,7 @@ fn sample(seed: u64, len: size) -> string {
         }
     }
     sb.truncate(len)
-    return sb.into_string()
+    return sb
 }
 
 fn archives(dir: string) -> Result[int, Error] {
@@ -66,10 +66,10 @@ fn archives(dir: string) -> Result[int, Error] {
     for round in 0..4 as size {
         let data = sample(round as u64 + 99, 5000 + round * 30000)
         d.reset()
-        let mut out = strbuf()
+        let mut out = ""
         d.add(&out, data[..data.len() / 2], false)
         d.add(&out, data[data.len() / 2..], true)
-        let packed = out.into_string()
+        let packed = out
         if packed != flate.deflate(data, 6) && (flate.inflate(packed) or "") != data { wrong += 1 }
         if (flate.inflate(packed) or "") != data { wrong += 1 }
     }

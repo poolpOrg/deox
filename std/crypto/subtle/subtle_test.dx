@@ -158,6 +158,25 @@ struct State {
     assert(empty.len() == 0, "an empty strbuf")
 }
 
+@test fn wipe_string_keeps_the_length() {
+    // A string that owns its buffer: zeroed where it lies.
+    let mut s = ""
+    s.push("a secret of some length")
+    wipe_string(&s)
+    assert(s.len() == 23, "the length is unchanged")
+    for i in 0..s.len() { assert(s[i] == 0, "a byte of a wiped string") }
+    s.push_byte('x')
+    assert(s.len() == 24 && s[23] == 'x', "a wiped string still grows")
+    // One that shares its buffer: its copy keeps its bytes.
+    let mut t = "a literal".copy()
+    let keep = t.copy()
+    wipe_string(&t)
+    assert(t.len() == 9 && t[0] == 0 && t[8] == 0 && keep == "a literal", "a shared buffer is left to the others")
+    let mut empty = ""
+    wipe_string(&empty)
+    assert(empty.len() == 0, "an empty string")
+}
+
 @test fn wipe_bytes_zeros_the_view_and_no_more() {
     let mut key = [8]u8{ 1, 2, 3, 4, 5, 6, 7, 8 }
     wipe_bytes(&key[2..6])

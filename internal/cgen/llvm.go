@@ -532,12 +532,12 @@ func (l *llGen) i128ByAddr(v string) string {
 	return p
 }
 
-// strDataOff is offsetof(dx_strbuf, data): the header, the length (a
-// size, aligned as the target aligns it in a struct), then the bytes.
-// 24 on the 64-bit targets, arm and wasm32, 20 on i386; the C unit
-// checks it once.
+// strDataOff is offsetof(dx_strbuf, data): the header, the length and
+// the capacity (sizes, aligned as the target aligns them in a struct),
+// then the bytes. 32 on the 64-bit targets, arm and wasm32, 28 on
+// i386; the C unit checks it once.
 func (l *llGen) strDataOff() int64 {
-	off := roundUp(l.hdrSize(), l.sizeAlign()) + 8
+	off := roundUp(l.hdrSize(), l.sizeAlign()) + 16
 	if _, ok := l.bridges["strdata"]; !ok {
 		l.bridges["strdata"] = ""
 		fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(dx_strbuf, data) == %d, \"llvm layout: dx_strbuf.data\");\n", off)
@@ -868,6 +868,22 @@ func (l *llGen) dropBridge(t types.Type) string {
 	fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { %s(p); }\n", name, l.g.cType(t), fn)
 	l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
 	return name
+}
+
+// zeroInit stores t's default value at p: zero bits, or, where t holds a
+// string, the C backend's value through a bridge (zeroNeedsInit).
+func (l *llGen) zeroInit(p string, t types.Type) {
+	if !zeroNeedsInit(t) {
+		l.memzero(p, t)
+		return
+	}
+	name := "dxb_zero_" + l.g.mangle(t)
+	if _, ok := l.bridges["zero:"+name]; !ok {
+		l.bridges["zero:"+name] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(%s *p) { *p = %s; }\n", name, l.g.cType(t), l.g.zeroValue(t))
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr)", name))
+	}
+	l.emit("call void @%s(ptr %s)", name, p)
 }
 
 // copyBridge returns the bridge copying a value of t: out, in.
@@ -1919,6 +1935,10 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 }
 
 func (l *llGen) assign(s *ast.AssignStmt) {
+	if call := l.g.info.StrAppends[s]; call != nil {
+		l.stmt(&ast.ExprStmt{X: call}) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := l.g.info.OpAssigns[s]; plain != nil {
 		l.assign(plain) // a += b on a type with its own add(): a = a + b
 		return
@@ -3098,7 +3118,7 @@ func (l *llGen) arrayLit(x *ast.ArrayLit, want types.Type) llVal {
 	}
 	p := l.allocaFor(t, "arr")
 	if len(x.Elems) == 0 {
-		l.memzero(p, t)
+		l.zeroInit(p, t)
 	}
 	el := l.layoutOf(arr.Elem)
 	if l.g.info.Borrowed[x] {
@@ -3167,6 +3187,26 @@ func (l *llGen) fstringInto(x *ast.FString, sb string) {
 				break
 			}
 			t := v.t
+			if l.g.derivesFormat(t) {
+				// A struct, an enum, a collection or bytes: the C helper
+				// of its derived format (derivefmt.go), handed its address.
+				ptr := v.v
+				if l.isScalar(t) {
+					ptr = l.allocaFor(t, "fv")
+					l.store(t, ptr, v.v)
+				}
+				name := l.fmtBridge(t)
+				if part.Spec != "" {
+					tmp := l.allocaFor(sbT, "sbpad")
+					l.memzero(tmp, sbT)
+					l.emit("call void @%s(ptr %s, ptr %s)", name, tmp, ptr)
+					l.rtBridge("dxb_rt_push_fmt_sb", "void dxb_rt_push_fmt_sb(dx_sb *sb, dx_sb *tmp, const char *spec, int64_t n) { dx_string s = dx_sb_into_string(tmp); dx_sb_push_fmt_str(sb, s, spec, (dx_size)n); dx_str_drop(s); }", "declare void @dxb_rt_push_fmt_sb(ptr, ptr, ptr, i64)")
+					l.emit("call void @dxb_rt_push_fmt_sb(ptr %s, ptr %s, ptr %s, i64 %d)", sb, tmp, l.cstr(part.Spec), len(part.Spec))
+					return
+				}
+				l.emit("call void @%s(ptr %s, ptr %s)", name, sb, ptr)
+				return
+			}
 			if _, named := t.(*types.Named); named && part.Spec != "" {
 				// The spec applies to the text the value formats to.
 				tmp := l.allocaFor(sbT, "sbpad")
@@ -3439,7 +3479,11 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.pushScope()
 		subj, owned, st := l.subject(tt.Value, false)
 		is := l.variantTagCond(tt.Variant, st, subj)
-		l.dropUnbound(st, subj, owned)
+		if owned && !isTrivial(st) {
+			// A temporary looked at is dropped with the statement, as
+			// the C backend drops it, not as soon as its tag is read.
+			l.newTemp(st, subj)
+		}
 		l.popScope()
 		if x.Op == token.NEQ {
 			not := l.tmp()
@@ -3746,6 +3790,19 @@ func (l *llGen) ctBarrier(kt, v string) string {
 	l.emit("%s = shl i128 %s, 64", s, wh)
 	l.emit("%s = or i128 %s, %s", r, s, wl)
 	return r
+}
+
+// fmtBridge returns the IR-callable form of the derived format helper of
+// t (fmtFn): void f(dx_sb *sb, T const *v).
+func (l *llGen) fmtBridge(t types.Type) string {
+	fn := l.g.fmtFn(t)
+	name := "dxb_fmt_" + fn
+	if _, ok := l.bridges["fmt:"+fn]; !ok {
+		l.bridges["fmt:"+fn] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(dx_sb *sb, %s const *v) { %s(sb, v); }\n", name, l.g.cType(t), fn)
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+	}
+	return name
 }
 
 // cmpBridge returns the IR-callable form of the compare() helper of t,
@@ -4292,7 +4349,7 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 			return llVal{t: t, v: map[bool]string{true: "0x0000000000000000", false: "0"}[isFloatKind(basicOf(t))]}
 		}
 		p := l.allocaFor(t, "zero")
-		l.memzero(p, t)
+		l.zeroInit(p, t)
 		return llVal{t: t, v: p, tmp: l.newTemp(t, p)}
 	case checker.CallBuiltin:
 		return l.builtinCall(x, ci)
@@ -4434,6 +4491,20 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			l.fstringInto(fs, l.place(stripAnd(ci.Recv)))
 			return llVal{t: types.Unit, v: "undef"}
 		}
+	}
+	// s.push(f"...") on a string formats into s's buffer, as the C
+	// backend's does (stringPushFString).
+	if xlField == nil && l.g.stringPushFString(ci) != nil {
+		fs := ci.Args[0].(*ast.FString)
+		place := l.place(stripAnd(ci.Recv))
+		l.declare("dx_str_take_sb", "declare void @dx_str_take_sb(ptr, ptr)")
+		l.declare("dx_str_put_sb", "declare void @dx_str_put_sb(ptr, ptr)")
+		sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
+		sb := l.allocaFor(sbT, "sb")
+		l.emit("call void @dx_str_take_sb(ptr %s, ptr %s)", place, sb)
+		l.fstringInto(fs, sb)
+		l.emit("call void @dx_str_put_sb(ptr %s, ptr %s)", place, sb)
+		return llVal{t: types.Unit, v: "undef"}
 	}
 	if op := checker.MemOp(fn); op != "" && ci.Kind == checker.CallFunc {
 		return l.memOp(op, ci)

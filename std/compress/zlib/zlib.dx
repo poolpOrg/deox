@@ -42,12 +42,12 @@ pub fn compress(data: string, level: int) -> string {
     let effort: u16 = if lv < 2 { 0 } else if lv < 6 { 1 } else if lv == 6 { 2 } else { 3 }
     let mut head: u16 = 0x7800 | effort << 6
     head += 31 - head % 31
-    let mut out = strbuf()
+    let mut out = ""
     binary.push_u16_be(&out, head)
     let mut d = flate.deflater(lv)
     d.add(&out, data, true)
     binary.push_u32_be(&out, hash.adler32(data))
-    return out.into_string()
+    return out
 }
 
 /// Decompresses a zlib stream, which must be all of data, and checks
@@ -58,9 +58,9 @@ pub fn decompress(data: string, max: size = flate.default_max_output) -> Result[
     if data[0] >> 4 > 7 { return Err(Header(why: "a window larger than 32 KiB")) }
     if binary.u16_be(data, 0) % 31 != 0 { return Err(Header(why: "the header's check bits do not match")) }
     if data[1] & 0x20 != 0 { return Err(Header(why: "a preset dictionary is needed")) }
-    let mut out = strbuf()
+    let mut out = ""
     let used = flate.inflate_into(&out, data[2..], max)?
-    let body = out.into_string()
+    let body = out
     let at = 2 + used
     if at + 4 > data.len() { return Err(Truncated) }
     if hash.adler32(body) != binary.u32_be(data, at) { return Err(Checksum) }

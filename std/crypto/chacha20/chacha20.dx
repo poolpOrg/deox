@@ -88,7 +88,7 @@ pub fn (e: Error) message() -> string {
 // The number of blocks one key and nonce give.
 let blocks: u64 = 1 << 32
 
-fn push_word(out: mut strbuf, w: Secret[u32]) {
+fn push_word(out: mut string, w: Secret[u32]) {
     // The subkey leaves as a string, as the key came in.
     binary.push_u32_le(&out, declassify(w))
 }
@@ -169,10 +169,10 @@ pub fn hchacha20(key: string, nonce: string) -> Result[string, Error] {
     let mut s = chacha.state(key, binary.u32_le(nonce, 0), nonce, 4)
     chacha.rounds(&s)
     // The first and the last row, without the addition of the state.
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..4 as size { push_word(&out, s[i]) }
     for i in 12..16 as size { push_word(&out, s[i]) }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // The number of bytes of keystream left before the last block ends.
@@ -205,7 +205,7 @@ pub fn (c: mut Cipher) xor(data: string) -> Result[string, Error] {
 fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error] {
     let n = data.len()
     if n as u64 > c.left() { return Err(CounterOverflow) }
-    let mut out = strbuf()
+    let mut out = ""
     let mut at: size = 0
     // What is left of the block in hand.
     while c.used < block_size && at < n {
@@ -234,7 +234,7 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> Result[string, Error]
             at += 1
         }
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// The next n bytes of the keystream themselves, which is `xor` of n

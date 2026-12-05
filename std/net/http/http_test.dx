@@ -643,7 +643,10 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
 @test fn the_server_does_not_wait_for_ever() -> Result[(), Error] {
     let mut cfg = server()
     assert(cfg.header_timeout == 10 * time.second && cfg.body_timeout == 60 * time.second && cfg.write_timeout == 60 * time.second, "the defaults")
-    cfg.header_timeout = 150 * time.millisecond
+    // The head's time is also how long a kept connection may stay idle,
+    // which the second request below waits 50 ms of: at 150 ms, a busy
+    // macOS runner took the rest, and the second request got 408.
+    cfg.header_timeout = 500 * time.millisecond
     cfg.body_timeout = 150 * time.millisecond
     cfg.write_timeout = 150 * time.millisecond
     let (addr, hits, server_tasks) = probe_server(cfg)?
@@ -653,7 +656,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     let before = time.now()
     assert(answer(addr, "GET / HT", wait) == late, "half a request line")
     let took = time.since(before)
-    assert(took >= 150 * time.millisecond && took < 2 * time.second, f"closed after {took.millis()} ms")
+    assert(took >= 500 * time.millisecond && took < 2 * time.second, f"closed after {took.millis()} ms")
     assert(answer(addr, "GET / HTTP/1.1\r\nHost: h\r\nX-Slow: ", wait) == late, "half a header")
     assert(answer(addr, "GET / HTTP/1.1\r\nHost: h\r\n", wait) == late, "headers without their end")
     assert(answer(addr, "", wait) == late, "a connection that says nothing")
@@ -673,7 +676,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
         sent += 1
         time.sleep(10 * time.millisecond)
     }
-    assert(sent < request.len() || (drip.read(4096) or "") == late, "a request dripped over 800 ms does not get 150 ms a byte")
+    assert(sent < request.len() || (drip.read(4096) or "") == late, "a request dripped over 800 ms does not get 500 ms a byte")
     assert(drain(hits) == 0, "nor did that one")
     // A request in time is served, and the connection kept: two with a
     // pause between them that is shorter than the timeout.

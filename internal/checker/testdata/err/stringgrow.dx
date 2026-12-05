@@ -1,0 +1,15 @@
+// s += t on a string is a push: it needs a mut string, and a string
+// that nothing borrows.
+fn main() {
+    let s = "a"
+    s += "b" // ERROR "cannot assign to s: it was declared with let; declare it with let mut"
+    let mut t = "a"
+    let v = t[0..1]
+    t += "b" // ERROR "cannot assign to t while v borrows from it"
+    print(v)
+    let mut u = "a"
+    u += u // ERROR "u is borrowed mutably and used again in the same call"
+    u -= "a" // ERROR "-= needs a numeric target, not string"
+    let mut n = 1
+    n += "a" // ERROR "cannot use"
+}

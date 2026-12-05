@@ -248,8 +248,9 @@ enum {
 	DX_DEAD = 8u,     /* strong count hit zero; memory kept for weak handles */
 	DX_GRAY = 16u,    /* trial deletion colours */
 	DX_WHITE = 32u,
-	DX_LENT = 64u     /* the box of an interface value that borrows a plain value: in
+	DX_LENT = 64u,    /* the box of an interface value that borrows a plain value: in
 	                   * the lender's frame, never counted, never dropped (SPEC 3.1) */
+	DX_GROW = 128u    /* a string's buffer made to grow: its cap is the room it has */
 };
 
 /* A box's count of handles is a pointer's width: no more handles than
@@ -1015,6 +1016,9 @@ static inline dx_int dx_neg_int(dx_int a) {
 typedef struct dx_strbuf {
 	dx_hdr hdr;
 	dx_size len;
+	/* The bytes there is room for, the NUL apart; meant only under
+	 * DX_GROW, which every other buffer is made without. */
+	dx_size cap;
 	char data[];
 } dx_strbuf;
 
@@ -1254,6 +1258,13 @@ void dx_sb_push_uint(dx_sb *sb, dx_uint v);
 void dx_sb_push_f64(dx_sb *sb, dx_f64 v);
 void dx_sb_push_bool(dx_sb *sb, dx_bool v);
 void dx_sb_push_rune(dx_sb *sb, dx_rune r);
+/* What a derived format writes of a field (SPEC §3): a string or a rune
+ * as its literal is written, in quotes with \", \\, \n, \r, \t and
+ * \xHH for the other control characters; bytes in lowercase hex. The
+ * session's display of a string (deox_repl.c) is the same. */
+void dx_sb_push_quoted(dx_sb *sb, dx_string s);
+void dx_sb_push_quoted_rune(dx_sb *sb, dx_rune r);
+void dx_sb_push_hex(dx_sb *sb, dx_string b);
 /* Formatted pushes for f-string specs: [0|-][width][.prec][d|x|X|o|b|f|e|g].
  * The spec is passed without its leading colon. */
 void dx_sb_push_fmt_int(dx_sb *sb, dx_int v, const char *spec, dx_size speclen);
@@ -1375,6 +1386,117 @@ static inline void dx_sb_copy_within(dx_sb *sb, dx_size from, dx_size n) {
 		return;
 	}
 	dx_sb_copy_within_slow(sb, from, n);
+}
+
+/* ------------------------------------------------------------------ */
+/* A mut string grows (#608 step 6). Its buffer is written in place when
+ * the string is its only holder, starts at its first byte and the
+ * buffer was made to grow (DX_GROW): a literal, a copy that shares the
+ * buffer or a substring is first copied into a buffer of its own, so
+ * that no other handle sees its bytes change. A borrowed view shares
+ * the buffer uncounted, and the string cannot be pushed to while it
+ * lives (SPEC §2.9). The count is read, not the flag cleared on a copy:
+ * a string that several tasks read through a shared value is copied by
+ * them at once, and only the count is atomic then. A string pushed to is a builder's
+ * block: the pushes that are a builder's borrow it as one (dx_str_take,
+ * dx_str_put), and a builder's string is made to grow too. */
+static inline bool dx_str_owns(dx_string s) {
+	/* Acquire: another task's copy dropped just before is done with
+	 * the bytes before they are written. */
+	return s.off == 0 && (s.buf->hdr.flags & (DX_GROW | DX_IMMORTAL)) == DX_GROW && __atomic_load_n(&s.buf->hdr.count, __ATOMIC_ACQUIRE) == 1;
+}
+/* Makes *s the owner of a growable buffer with room for extra more
+ * bytes: a copy, or the buffer grown. */
+void dx_str_reserve(dx_string *s, dx_size extra);
+/* Where the next n bytes go. */
+static inline char *dx_str_room(dx_string *s, dx_size n) {
+	if (__builtin_expect(!dx_str_owns(*s) || s->buf->cap - s->len < n, 0)) dx_str_reserve(s, n);
+	return s->buf->data + s->len;
+}
+/* n bytes were written at dx_str_room's address. A growable buffer's
+ * len is only a bound on the bytes that were written, which a wide load
+ * stays below (dx_sb_push_str), and it is not ended by a NUL, as no
+ * string is: what C is given is a copy (ffi.to_cstring). */
+static inline void dx_str_grew(dx_string *s, dx_size n) { s->len += n; }
+static inline void dx_str_push_byte(dx_string *s, char c) {
+	*dx_str_room(s, 1) = c;
+	dx_str_grew(s, 1);
+}
+static inline void dx_str_push_bytes(dx_string *s, const void *p, dx_size n) {
+	if (n == 0) return;
+	__builtin_memcpy(dx_str_room(s, n), p, n);
+	dx_str_grew(s, n);
+}
+/* t is not in s's buffer when s owns it: a handle that shares the
+ * buffer counts, and a borrow of s is refused while s is pushed to. */
+static inline void dx_str_push_str(dx_string *s, dx_string t) {
+	dx_str_push_bytes(s, dx_str_data(t), t.len);
+}
+static inline void dx_str_push_repeat(dx_string *s, dx_u8 x, dx_size n) {
+	if (n == 0) return;
+	__builtin_memset(dx_str_room(s, n), x, n);
+	dx_str_grew(s, n);
+}
+/* The string's bytes as a builder that owns its block; *s is not to be
+ * read until dx_str_put hands the block back. */
+static inline dx_sb dx_str_take(dx_string *s) {
+	dx_str_room(s, 0);
+	return (dx_sb){ s->buf->data, s->len, s->buf->cap };
+}
+static inline void dx_str_put(dx_string *s, dx_sb *sb) {
+	dx_strbuf *b = (dx_strbuf *)(sb->data - DX_SB_HDR);
+	b->len = sb->len;
+	b->cap = sb->cap;
+	b->data[sb->len] = 0;
+	*s = (dx_string){ b, 0, sb->len };
+}
+void dx_str_wipe(dx_string *s);
+void dx_str_take_sb(dx_string *s, dx_sb *sb);
+void dx_str_put_sb(dx_string *s, dx_sb *sb);
+static inline void dx_str_push_rune(dx_string *s, dx_rune r) {
+	dx_sb sb = dx_str_take(s);
+	dx_sb_push_rune(&sb, r);
+	dx_str_put(s, &sb);
+}
+/* dx_sb_copy_within's fast path on the owner's buffer; the rest as a
+ * builder's. */
+static inline void dx_str_copy_within(dx_string *s, dx_size from, dx_size n) {
+	dx_size len = s->len;
+	if (__builtin_expect(dx_str_owns(*s), 1)) {
+		dx_size room = s->buf->cap - len;
+		if (__builtin_expect(from < len && len - from >= 8 && room >= 16 && room - 16 >= n, 1)) {
+			char *d = s->buf->data + len, *e = d + n;
+			const char *p = s->buf->data + from;
+			if (len - from >= 16) {
+				do { __builtin_memcpy(d, p, 16); d += 16; p += 16; } while (d < e);
+			} else {
+				do { __builtin_memcpy(d, p, 8); d += 8; p += 8; } while (d < e);
+			}
+			s->len = len + n;
+			return;
+		}
+	}
+	dx_sb sb = dx_str_take(s);
+	dx_sb_copy_within(&sb, from, n);
+	dx_str_put(s, &sb);
+}
+/* Shorter: an owner's next push writes from there; a shared buffer is
+ * left as it is. */
+static inline void dx_str_truncate(dx_string *s, dx_size n) {
+	if (n < s->len) s->len = n;
+}
+/* The first n bytes gone: the owner's moved down, as a builder's are,
+ * so that it stays the owner; a shared buffer is only seen from later. */
+static inline void dx_str_remove_front(dx_string *s, dx_size n) {
+	dx_span_bounds(0, n, s->len);
+	if (n == 0) return;
+	if (dx_str_owns(*s)) {
+		__builtin_memmove(s->buf->data, s->buf->data + n, s->len - n);
+		s->len -= n;
+		return;
+	}
+	s->off += n;
+	s->len -= n;
 }
 
 /* ------------------------------------------------------------------ */

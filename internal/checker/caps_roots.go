@@ -68,7 +68,7 @@ var stdRoots = map[string]map[Cap]string{
 		CapRandom: `bytes`,
 	},
 	"crypto/subtle": {
-		0: `barrier mask_of wipe wipe_bytes wipe_list wipe_strbuf`,
+		0: `barrier mask_of wipe wipe_bytes wipe_list wipe_strbuf wipe_string`,
 	},
 	"crypto/tls": {
 		CapFS: `SSL_CTX_load_verify_locations SSL_CTX_use_certificate_chain_file
@@ -296,7 +296,10 @@ var stdRoots = map[string]map[Cap]string{
 			strbuf.get strbuf.into_string strbuf.len strbuf.push
 			strbuf.push_byte strbuf.push_bytes strbuf.push_repeat
 			strbuf.push_rune strbuf.remove_front strbuf.reserve
-			strbuf.substring strbuf.truncate swap`,
+			strbuf.substring strbuf.truncate string.as_bytes
+			string.copy_within string.get string.push string.push_byte
+			string.push_bytes string.push_repeat string.push_rune
+			string.remove_front string.reserve string.truncate swap`,
 	},
 	"runtime": {
 		CapFS: `start_cpu_profile write_heap_profile`,

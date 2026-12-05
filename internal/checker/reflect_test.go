@@ -50,10 +50,11 @@ fn handle[T: fields[formattable]](v: T) {
 }
 fn concrete() { for f in fields[shape.Shape] { } }
 fn unbounded[T](v: T) { for f in fields[T] { } }
-struct Inner { x: int }
+fn one() -> int { return 1 }
+struct Inner { f: fn() -> int }
 struct Outer { inner: Inner }
 fn main() {
-    discard names(Outer{ inner: Inner{ x: 1 } })
+    discard names(Outer{ inner: Inner{ f: one } })
     discard names(3)
     discard names(shape.square())
     discard shape.count[shape.Shape]()
@@ -78,8 +79,8 @@ fn main() {
 		14: "f is a field of T, and this is",
 		17: "walks the fields of a type parameter, and shape.Shape is not one",
 		18: "T has no fields[...] bound",
-		22: "Outer does not satisfy fields[formattable], which T asks of it: its field inner is Inner",
-		23: "int is not a struct",
+		23: "Outer does not satisfy fields[formattable], which T asks of it: its field inner is Inner",
+		24: "int is not a struct",
 	}
 	for _, e := range errs {
 		if w, ok := want[e.Pos.Line]; !ok || !strings.Contains(e.Msg, w) {

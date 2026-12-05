@@ -151,7 +151,7 @@ pub fn plain_string(body: string) -> bool {
 
 fn (l: Lexer) needs_newline() -> bool {
     return match l.last {
-        Ident | Int | Float | String | Rawstring | Fstring | Cmdstring | Rune | Return | Break | Continue | Nil | True | False | Rparen | Rbrack | Rbrace | Question => true
+        Ident | Int | Float | String | Rawstring | Fstring | Cmdstring | Rune | Return | Break | Continue | Nil | True | False | Rparen | Rbrack | Rbrace | Question | Not => true
         _ => false
     }
 }

@@ -89,13 +89,13 @@ func typeName(t types.Type) string {
 		if len(n.Args) > 0 {
 			var args []string
 			for _, a := range n.Args {
-				args = append(args, a.String())
+				args = append(args, types.LongString(a))
 			}
 			name += "[" + strings.Join(args, ", ") + "]"
 		}
 		return name
 	}
-	return t.String()
+	return types.LongString(t)
 }
 
 // writeList writes the elements of an array or a tuple, eight a line

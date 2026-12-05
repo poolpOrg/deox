@@ -123,7 +123,7 @@ pub fn (f: Frame) is_ack_eliciting() -> bool {
     }
 }
 
-fn put_bytes8(sb: mut strbuf, data: string, what: string) {
+fn put_bytes8(sb: mut string, data: string, what: string) {
     if data.len() != 8 { panic(f"quic: {what} is {data.len()} bytes, not 8") }
     sb.push(data)
 }
@@ -132,7 +132,7 @@ fn put_bytes8(sb: mut strbuf, data: string, what: string) {
 /// that another frame may follow it. Panics on what the wire cannot
 /// carry: a number past max_varint, a token or connection ID of the
 /// wrong size, an empty NEW_TOKEN.
-pub fn (f: Frame) encode(sb: mut strbuf) {
+pub fn (f: Frame) encode(sb: mut string) {
     let t = f.kind()
     match f {
         Padding(n) => {
@@ -229,9 +229,9 @@ pub fn (f: Frame) encode(sb: mut strbuf) {
 
 /// The frames, one after the other, as a payload.
 pub fn encode_frames(frames: List[Frame]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for f in frames { f.encode(&sb) }
-    return sb.into_string()
+    return sb
 }
 
 /// The frames of a payload, in order, with a run of PADDING as one

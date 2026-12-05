@@ -23,9 +23,9 @@ struct Known {
 }
 
 fn input(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate(i % 251)) }
-    return sb.into_string()
+    return sb
 }
 
 // The index in digests of the vector for an input of n bytes.
@@ -204,14 +204,14 @@ fn keyed_hasher() -> Hasher {
     assert(hex.encode(whole[..131]) == extended[4].keyed, "the keyed output of 1025 bytes")
     for piece in 1..200 as size {
         let mut out = h.xof()
-        let mut got = strbuf()
+        let mut got = ""
         while got.len() < 1000 {
             let want = if 1000 - got.len() < piece { 1000 - got.len() } else { piece }
             let part = out.take(want)
             assert(part.len() == want, "a piece of the size asked for")
             got.push(part)
         }
-        assert(got.into_string() == whole, f"pieces of {piece}")
+        assert(got == whole, f"pieces of {piece}")
         assert(out.position() == 1000, "the position follows")
     }
     let mut out = h.xof()

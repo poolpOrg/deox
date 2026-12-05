@@ -575,10 +575,12 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   function that succeeds with nothing or fails returns `()!`; a bare
   `-> !` is refused, since `never` is the type of a function that does
   not return. `Result[T, E]` with an
-  error type of its own is written in full. The suffixes bind tighter
-  than anything else in a type: `List[int]?` is an optional list,
-  `List[int?]` a list of optional ints, and `T?!` a `Result` of an
-  `Option`.
+  error type of its own is written in full. A suffix applies to the
+  whole type to its left, prefixes included: `List[int]?` is an
+  optional list and `List[int?]` a list of optional ints, `chan T?` an
+  optional channel and `chan Option[T]` a channel of optional values;
+  a function type's result takes it, `fn() -> int?`; and `T?!` is a
+  `Result` of an `Option`.
 - **Interfaces are structural**, as in Go: a type satisfies an interface by
   having the methods. A type may also declare that it implements an interface
   explicitly, so the compiler checks the intent and reports the mismatch at
@@ -589,12 +591,21 @@ subject of an `if let` or a `while let` live for the whole `if`, its
 - **Equality, hashing, ordering and formatting are derived.** A struct,
   an enum or a tuple whose fields all compare has `==`; one whose fields
   all hash is `hashable`; one whose fields are all ordered is ordered,
-  field by field in declaration order (an enum by variant first, then
-  payload); and one whose fields all format formats as
-  `Point{x: 1, y: 2}`. A type that declares `equals`, `hash`, `compare`
+  field by field in declaration order (an enum by variant first, in
+  declaration order, then payload; an `Option` with `None` first, as in
+  Rust), where a float field orders nothing, since a derived
+  comparison has no answer for NaN; and one whose fields all format formats as
+  `Point{x: 1, y: 2}`, an enum's variant as `Circle(1)`, a tuple as
+  `(1, "a")` and a `List`, a `Set` and a `Map` as `[1, 2]`, `{1, 2}` and
+  `{"a": 1}`, a string or a rune inside quoted and `bytes` in hex
+  (SYNTAX §19). The derived format belongs to the type, so it shows
+  every field, private ones too; a type that hides something declares
+  its own, and a `Secret`, or what holds one, does not format at all
+  (docs/secrets.md). A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would
-  make ambiguous. Nothing is written to get the derived behaviour.
+  make ambiguous, nor so hashing, which goes with equality: a resource
+  that is a key declares `equals` and `hash`. Nothing is written to get the derived behaviour.
 
 ### 3.1 Generics
 
@@ -1424,9 +1435,9 @@ with its type, `[3]int{1, 2, 3}`, and `[4]u8{}` is zeroed.
 `Map[K, V].with_capacity(n)` and `string.with_capacity(n)` make room
 for n elements or bytes without growing.
 
-Implementation status: #608 step 8. The forms with their types,
-`[]{...}`, and `[]` where a `List` is wanted are in; `[1, 2, 3]` where
-nothing is wanted is still an array until step 8b.
+Implementation status: #608 step 8. Every form above is in; the
+constructor calls `List[T]()`, `Set[T]()` and `Map[K, V]()` still
+work until step 8c removes them.
 
 **A type of the program's own takes literals through one function on
 the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).
@@ -3011,7 +3022,7 @@ with the first sentence of its documentation:
 - `database/sqlite`: SQLite, as a driver for `sql`: a binding to the system's libsqlite3 through the FFI.
 - `dom`: The page's document, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md): elements found, made, changed and listened to, the page's address, its localStorage and its animation frames, so that a page program needs no JavaScript of its own.
 - `encoding/base64`: Base64 text for bytes, the standard alphabet with padding (RFC 4648).
-- `encoding/binary`: Fixed-width integers as bytes, little- and big-endian: appended to a strbuf, read from a string at an offset, read from and written to a slice of bytes.
+- `encoding/binary`: Fixed-width integers as bytes, little- and big-endian: appended to a string, read from a string at an offset, read from and written to a slice of bytes.
 - `encoding/csv`: CSV, comma-separated values as RFC 4180 writes them: records of fields, one record a line, read from an io.Reader and written to an io.Writer, and records as structs through the fields of a type.
 - `encoding/hex`: Hexadecimal text for bytes.
 - `encoding/json`: JSON: a Value tree, a parser that accepts exactly RFC 8259, and an encoder that writes object keys in sorted order so output is stable.
@@ -3100,14 +3111,15 @@ binary_search, insert_sorted and dedup, first, last, index_of, reverse,
 extend and truncate, Map with keys, values, clear, and update and
 upsert, which change a stored value in place, Set, Deque, Heap,
 OrderedMap (an AVL tree over index-linked nodes: insert, get, remove,
-update, upsert, first, last, each and each_range in key order), strbuf,
-which #608 step 6 merges into a `string` that grows when it is `mut`
-(push, push_byte, push_rune and push_bytes; copy_within, which appends
-bytes read from the builder itself and repeats them when the range
-passes the end, the match copy of an LZ77 decoder; push_repeat,
-truncate, reserve, remove_front, substring, as_bytes, a borrowed view
-that keeps the builder from growing while it lives; into_string hands
-the builder's memory to the string and copies nothing),
+update, upsert, first, last, each and each_range in key order), the
+pushes of a `mut` string (push, which `s += t` is, push_byte, push_rune
+and push_bytes; copy_within, which appends bytes read from the string
+itself and repeats them when the range passes the end, the match copy
+of an LZ77 decoder; push_repeat, truncate, reserve and
+`string.with_capacity`, remove_front, get, and as_bytes, a borrowed view
+that keeps the string from growing while it lives), and strbuf, the
+builder they replace, which #608 step 6 removes once std pushes to
+strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's
@@ -5941,6 +5953,10 @@ literal outside its package needs every field visible.
 
 A method with one of these names and another signature is not an
 operator method, and using the operator says which signature it needs.
+A type needs none of `equals`, `compare`, `hash` or `format` for its
+operator when its fields have them: it derives them (§3), and declares
+one only to mean something else, as a number type whose
+representation is not its value does.
 
 Implementation status: in, except that the checker only tests that
 `equals` and `compare` exist; another signature reaches the C compiler.

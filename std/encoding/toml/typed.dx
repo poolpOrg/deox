@@ -49,7 +49,7 @@ import "time"
 /// What encode writes into: the text, and the path of the table it is
 /// in, which a nested table's header is written from.
 pub struct Writer {
-    out: strbuf
+    out: string
     path: List[string]
 }
 
@@ -70,10 +70,10 @@ pub interface Decode {
 /// The TOML document for v: its fields as keys, each named by its toml
 /// tag or its own name, a tag of "-" leaving it out.
 pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string {
-    let mut w = Writer{ out: strbuf(), path: List[string]() }
+    let mut w = Writer{ out: "", path: List[string]() }
     encode_to(v, &w)
     let Writer{ out, path: _ } = w
-    return out.into_string()
+    return out
 }
 
 fn plain(out: mut Writer, key: string, text: string) {
@@ -84,9 +84,9 @@ fn plain(out: mut Writer, key: string, text: string) {
 }
 
 fn string_text(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     write_string(s, &sb)
-    return sb.into_string()
+    return sb
 }
 
 fn date_text(d: time.Date) -> string {
@@ -94,14 +94,14 @@ fn date_text(d: time.Date) -> string {
 }
 
 fn array_text(texts: List[string]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("[")
     for i in 0..texts.len() {
         if i > 0 { sb.push(", ") }
         sb.push(texts.get(i) or "")
     }
     sb.push("]")
-    return sb.into_string()
+    return sb
 }
 
 // The header of the table key in the table out is in, which the lines
@@ -127,9 +127,9 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Datetime | 
                 string            => plain(&out, key, string_text(f.get(v)))
                 Value             => {
                     if !is_section(f.get(v)) {
-                        let mut sb = strbuf()
+                        let mut sb = ""
                         write_inline(f.get(v), &sb)
-                        plain(&out, key, sb.into_string())
+                        plain(&out, key, sb)
                     }
                 }
                 Datetime          => plain(&out, key, f.get(v).format())

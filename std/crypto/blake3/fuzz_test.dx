@@ -27,8 +27,8 @@ fn pieces_of(data: string) -> List[string] {
     let whole = h.sum_len(n)
     assert(whole[..32] == h.sum(), "the first 32 bytes of the output are the hash")
     let mut out = h.xof()
-    let mut read = strbuf()
+    let mut read = ""
     for p in ps { read.push(out.take(p.len())) }
     read.push(out.take(100))
-    assert(read.into_string() == whole, "BLAKE3's output taken in pieces is its output in one")
+    assert(read == whole, "BLAKE3's output taken in pieces is its output in one")
 }

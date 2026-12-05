@@ -526,6 +526,7 @@ func clonePlace(e ast.Expr) ast.Expr {
 
 func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	before := c.snapshot()
+	nerr := len(c.errors)
 	// The target: a mutable variable, or a field or element path rooted at
 	// one, or a path through ref mut.
 	var lhs *operand
@@ -639,6 +640,22 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		return
 	}
 	if s.Op != token.ASSIGN {
+		if b, ok := lhs.typ.(*types.Basic); ok && b.Kind == types.String && s.Op == token.ADD_ASSIGN {
+			// s += t on a string appends: the call s.push(t), checked
+			// as that call from the start (#608 step 6).
+			c.restore(before)
+			call := &ast.CallExpr{At: s.At, Fun: &ast.SelectorExpr{At: s.At, X: s.LHS, Sel: "push"},
+				Args: []*ast.Arg{{At: s.RHS.Pos(), Value: s.RHS}}, End: s.RHS.Pos()}
+			c.info.StrAppends[s] = call
+			said := len(c.errors)
+			c.exprStmt(&ast.ExprStmt{X: call})
+			if said > nerr {
+				// The target's errors are said already, as an
+				// assignment's: the call's would say them again.
+				c.errors = c.errors[:said]
+			}
+			return
+		}
 		if simdCompound(lhs.typ, s.Op) || c.bitsSelection(s.LHS) != nil {
 			// v += w on a vector: v = v + w, whose operator is checked
 			// as a vector's (simd.go).
@@ -1063,6 +1080,14 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 		return
 	}
 	c.openXl(s)
+	if lit, ok := unparenExpr(s.Iter).(*ast.ArrayLit); ok && lit.Type == nil {
+		// for x in [a, b, c]: the literal is only walked, and an array
+		// walks as a List does without allocating one.
+		if c.arrayArgs == nil {
+			c.arrayArgs = map[*ast.ArrayLit]bool{}
+		}
+		c.arrayArgs[lit] = true
+	}
 	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
 	if text, ok := c.cmdSpreads[s.Iter]; ok && iter.mode != invalid && !c.isCollection(iter.typ) {

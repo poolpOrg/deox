@@ -8,15 +8,15 @@ fn hx(s: string) -> string {
 }
 
 fn varint_bytes(v: u64) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     put_varint(&sb, v)
-    return sb.into_string()
+    return sb
 }
 
 fn zeros(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n { sb.push_byte(0) }
-    return sb.into_string()
+    return sb
 }
 
 @test fn varints_are_rfc_9000s_examples() {
@@ -100,13 +100,13 @@ fn zeros(n: size) -> string {
     }
     // A version this package does not speak: IDs up to 255 bytes, read
     // so that a server can answer with the versions it has.
-    let mut other = strbuf()
+    let mut other = ""
     other.push(hx("c01a2a3a4a"))
     other.push_byte(30)
     other.push(zeros(30))
     other.push_byte(0)
     other.push("whatever follows")
-    match parse_header(other.into_string(), 0, 8) {
+    match parse_header(other, 0, 8) {
         Ok(h)  => assert(h.kind == PacketType.Unsupported && h.version == 0x1a2a3a4a && h.dcid.len() == 30, "an unsupported version")
         Err(e) => assert(false, e.message())
     }
@@ -197,9 +197,9 @@ fn every_frame() -> List[Frame] {
     }
     // Each alone, so that one frame's length cannot hide in another's.
     for f in fs {
-        let mut sb = strbuf()
+        let mut sb = ""
         f.encode(&sb)
-        let one = sb.into_string()
+        let one = sb
         match parse_frames(one) {
             Ok(back) => assert(back.len() == 1 && back[0] == f, f"type 0x{f.kind():x} alone")
             Err(e)   => assert(false, f"type 0x{f.kind():x} alone: {e.message()}")

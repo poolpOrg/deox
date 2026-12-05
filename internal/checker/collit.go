@@ -105,10 +105,22 @@ func deferred(x ast.Expr) bool {
 		return (x.Op == token.SUB || x.Op == token.ADD) && deferred(x.X)
 	case *ast.BasicLit:
 		return x.Kind == token.INT || x.Kind == token.FLOAT
+	case *ast.BinaryExpr:
+		// 1 + 1 and 0.5 * 3: a constant of numbers alone.
+		switch x.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM:
+			return deferredNumber(x.X) && deferredNumber(x.Y)
+		}
 	case *ast.Ident:
 		return x.Name == "None"
 	}
 	return false
+}
+
+// deferredNumber reports whether x is a deferred element that is a
+// number, not a None.
+func deferredNumber(x ast.Expr) bool {
+	return deferred(x) && !deferredNone(x)
 }
 
 // isFloatLit reports whether a deferred element is a float constant.
@@ -118,6 +130,8 @@ func isFloatLit(x ast.Expr) bool {
 		return isFloatLit(x.X)
 	case *ast.UnaryExpr:
 		return isFloatLit(x.X)
+	case *ast.BinaryExpr:
+		return isFloatLit(x.X) || isFloatLit(x.Y)
 	case *ast.BasicLit:
 		return x.Kind == token.FLOAT
 	}
@@ -175,12 +189,17 @@ func (c *Checker) lowerCollection(e *ast.CollectionLit, want types.Type) *ast.Bl
 					args[k] = append(args[k], hole(x))
 					continue
 				}
-				if firsts[k] == nil {
-					firsts[k] = x
-				}
 				name := fmt.Sprintf("coll__v%d_%d", k, i)
 				bound["coll·"+strings.TrimPrefix(name, "coll__")] = x
-				fmt.Fprintf(&src, "let %s = %s\n", name, hole(x))
+				if firsts[k] == nil {
+					firsts[k] = x
+					fmt.Fprintf(&src, "let %s = %s\n", name, hole(x))
+				} else {
+					// The others are wanted as the first's type, as an
+					// array literal's elements are: a variant's bare
+					// name and an expression of numbers adapt to it.
+					fmt.Fprintf(&src, "let %s: coll__E%d = %s\n", name, k, hole(x))
+				}
 				args[k] = append(args[k], name)
 			}
 		}
@@ -206,7 +225,7 @@ func (c *Checker) lowerCollection(e *ast.CollectionLit, want types.Type) *ast.Bl
 					if k == 1 {
 						what = "values"
 					}
-					c.errorf(e.At, "this %s's %s do not say what it holds; write its types, as in %s", collKindName(e.Kind), what, [...]string{ast.SetColl: "[T]{...}", ast.MapColl: "[K, V]{...}"}[e.Kind])
+					c.errorf(e.At, "this %s's %s do not say what it holds; write its types, as in %s", collKindName(e.Kind), what, [...]string{ast.ListColl: "[T][...]", ast.SetColl: "[T]{...}", ast.MapColl: "[K, V]{...}"}[e.Kind])
 				}
 				ts = append(ts, t)
 			}
@@ -250,6 +269,24 @@ func (c *Checker) lowerCollection(e *ast.CollectionLit, want types.Type) *ast.Bl
 	}
 	c.knownTypes[kt] = typ
 	holes := map[string]ast.Expr{"coll__T": &ast.TypeExpr{T: kt}}
+	// coll__Ek is the type of the first element bound in column k.
+	typeHoles := map[string]ast.Type{}
+	for k := range cols {
+		first := firstOf(cols[k])
+		et := &ast.KnownType{At: e.At}
+		c.knownTypes[et] = func() types.Type {
+			t := c.info.Types[first]
+			if b, ok := t.(*types.Basic); ok && b.IsUntyped() {
+				t = types.Default(b)
+			}
+			if t == nil {
+				t = types.Typ[types.Invalid]
+			}
+			return t
+		}
+		typeHoles[fmt.Sprintf("coll__E%d", k)] = et
+	}
+	substTypeHoles(reflect.ValueOf(block), typeHoles)
 	for i, x := range repl {
 		holes[fmt.Sprintf("coll__x%d", i)] = x
 	}
@@ -281,6 +318,23 @@ func (c *Checker) ownContext(x ast.Expr, param string) string {
 		return "build a " + strings.Fields(s)[0]
 	}
 	return "pass " + param + " by own"
+}
+
+// wantsArray reports whether an untyped array literal is an array
+// where want is wanted: an array, a slice it is viewed as, or the lanes
+// of a vector; with anything else wanted, or nothing, it is a List.
+func wantsArray(want types.Type) bool {
+	if want == nil {
+		return false
+	}
+	if _, ok := simdArrayWant(want); ok {
+		return true
+	}
+	switch types.Underlying(want).(type) {
+	case *types.Array, *types.Slice:
+		return true
+	}
+	return false
 }
 
 // deferredNone reports whether x is a None, which says nothing of the
@@ -389,7 +443,7 @@ func fixLowered(v reflect.Value, pos token.Pos, prefix, keep string) {
 		}
 		for i := 0; i < v.NumField(); i++ {
 			f := v.Field(i)
-			if v.Type().Field(i).Name == "Name" && f.Kind() == reflect.String && strings.HasPrefix(f.String(), prefix+"__") && !strings.HasPrefix(f.String(), keep) && f.String() != "coll__T" {
+			if v.Type().Field(i).Name == "Name" && f.Kind() == reflect.String && strings.HasPrefix(f.String(), prefix+"__") && !strings.HasPrefix(f.String(), keep) && f.String() != "coll__T" && !strings.HasPrefix(f.String(), "coll__E") {
 				f.SetString(prefix + "·" + strings.TrimPrefix(f.String(), prefix+"__"))
 				continue
 			}
@@ -428,6 +482,46 @@ func substHoles(v reflect.Value, holes map[string]ast.Expr) {
 	case reflect.Slice:
 		for i := 0; i < v.Len(); i++ {
 			substHoles(v.Index(i), holes)
+		}
+	}
+}
+
+// firstOf is the first element of a column that is bound rather than
+// deferred, or nil.
+func firstOf(col []ast.Expr) ast.Expr {
+	for _, x := range col {
+		if !deferred(x) {
+			return x
+		}
+	}
+	return nil
+}
+
+// substTypeHoles replaces each type of a lowered block named in holes.
+func substTypeHoles(v reflect.Value, holes map[string]ast.Type) {
+	switch v.Kind() {
+	case reflect.Interface:
+		if v.IsNil() {
+			return
+		}
+		if nt, ok := v.Interface().(*ast.NamedType); ok && len(nt.Path) == 1 && len(nt.Args) == 0 {
+			if t, ok := holes[nt.Path[0]]; ok {
+				v.Set(reflect.ValueOf(t))
+				return
+			}
+		}
+		substTypeHoles(v.Elem(), holes)
+	case reflect.Ptr:
+		if !v.IsNil() {
+			substTypeHoles(v.Elem(), holes)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			substTypeHoles(v.Field(i), holes)
+		}
+	case reflect.Slice:
+		for i := 0; i < v.Len(); i++ {
+			substTypeHoles(v.Index(i), holes)
 		}
 	}
 }

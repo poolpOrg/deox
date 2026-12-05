@@ -1032,7 +1032,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/unwrap.dx:3:24: Option[int] has no method unwrap
+reference/code/mistakes/unwrap.dx:3:24: int? has no method unwrap
 1 error(s)
 ```
 
@@ -1047,7 +1047,7 @@ fn main() {
 
 ```text error
 reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; use Option for an absent value
-reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as Option[int] in let
+reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? in let
 2 error(s)
 ```
 
@@ -1159,7 +1159,7 @@ fn main() {
 ```
 
 ```text error
-reference/code/mistakes/isresult.dx:4:15: Result[int, Error] has no method is_err
+reference/code/mistakes/isresult.dx:4:15: int! has no method is_err
 1 error(s)
 ```
 
@@ -1180,21 +1180,6 @@ fn main() {
 reference/code/mistakes/genericnew.dx:3:4: Stack has 1 type parameter(s): name each of them, as in fn Stack[T].new(...)
 reference/code/mistakes/genericnew.dx:6:18: Stack has no function new; one is declared as fn Stack.new(...) in the package of Stack
 2 error(s)
-```
-
-An array literal is not a `List`: `List[int]()`, then `push`.
-
-```dx fails=reference/code/mistakes/arraylist.dx
-fn main() {
-    let mut xs: List[int] = [1, 2, 3]
-    xs.push(4)
-    print(f"{xs.len()}")
-}
-```
-
-```text error
-reference/code/mistakes/arraylist.dx:2:29: cannot use a value of type [3]int as List[int] in let
-1 error(s)
 ```
 
 A map keeps its key: `m[w.copy()] = ...` with a borrowed `w`.

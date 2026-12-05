@@ -57,12 +57,12 @@ fn field(n: string, v: string) -> Field {
 
 @test fn huffman_round_trips_every_byte() {
     let h = huffman()
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..(256 as size) { sb.push_byte(i as u8) }
-    let all = sb.into_string()
-    let mut enc = strbuf()
+    let all = sb
+    let mut enc = ""
     huffman_encode(&enc, all)
-    let coded = enc.into_string()
+    let coded = enc
     assert(coded.len() == huffman_len(all), "huffman_len")
     assert((h.decode(coded) or "") == all, "every byte back")
 }
@@ -95,27 +95,27 @@ fn refused(block: string, max: size, what: string) {
     assert(kind == frame_settings && len as size == f.len() - b, "a SETTINGS frame")
     let ps = read_settings(f[b..]) or panic("this side's SETTINGS")
     assert(ps.max_field_section == Some(65536) && ps.qpack_capacity == 4096 && ps.qpack_blocked == 16, "the field section limit and the dynamic table")
-    let mut twice = strbuf()
+    let mut twice = ""
     quic.put_varint(&twice, 6)
     quic.put_varint(&twice, 1)
     quic.put_varint(&twice, 6)
     quic.put_varint(&twice, 2)
-    match read_settings(twice.into_string()) {
+    match read_settings(twice) {
         Ok(_)          => assert(false, "a setting twice")
         Err((code, _)) => assert(code == h3_settings_error, code_name(code))
     }
-    let mut h2 = strbuf()
+    let mut h2 = ""
     quic.put_varint(&h2, 0x04)
     quic.put_varint(&h2, 65535)
-    match read_settings(h2.into_string()) {
+    match read_settings(h2) {
         Ok(_)          => assert(false, "HTTP/2's SETTINGS_INITIAL_WINDOW_SIZE")
         Err((code, _)) => assert(code == h3_settings_error, code_name(code))
     }
     // Unknown settings are passed over, as are reserved ones.
-    let mut other = strbuf()
+    let mut other = ""
     quic.put_varint(&other, 0x21)
     quic.put_varint(&other, 7)
-    let o = read_settings(other.into_string()) or panic("an unknown setting")
+    let o = read_settings(other) or panic("an unknown setting")
     assert(o.max_field_section == None && o.qpack_capacity == 0, "an unknown setting passed over")
     assert(reserved(0x21) && reserved(0x21 + 0x1f * 3) && !reserved(0x22), "reserved frame types")
 }
@@ -164,9 +164,9 @@ fn (e: Echo) handle(req: http.Request) -> http.Response {
     discard e.seen.add(1)
     if req.url.path == "/missing" { return http.response(404, "not here\n") }
     if req.url.path == "/big" {
-        let mut sb = strbuf()
+        let mut sb = ""
         for i in 0..(500000 as size) { sb.push_byte(u8.truncate(i * 31)) }
-        return http.typed(200, "application/octet-stream", sb.into_string())
+        return http.typed(200, "application/octet-stream", sb)
     }
     let mut resp = http.typed(200, "text/plain", f"{req.method} {req.url.request_uri()} {req.proto} host={req.headers.get("host") or ""} x={req.headers.get("x-test") or ""} body={req.body}")
     if req.url.path == "/trailed" { resp.trailers.add("x-checksum", "1234") }
@@ -264,10 +264,10 @@ fn closed_with(c: quic.Conn, code: u64, what: string) {
 
 fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     let mut s = c.open_uni() or panic("a uni stream")
-    let mut sb = strbuf()
+    let mut sb = ""
     quic.put_varint(&sb, stream_control)
     sb.push(rest)
-    s.write(sb.into_string()) or panic("written")
+    s.write(sb) or panic("written")
     return s
 }
 
@@ -371,11 +371,11 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     time.sleep(50 * time.millisecond)
     assert(h.seen.load() == 0, "a blocked request is not handled")
     let mut enc = c.open_uni() or panic("the encoder stream")
-    let mut ins = strbuf()
+    let mut ins = ""
     ins.push_byte(0x02)
     ins.push(hx("3fbd01c010"))
     ins.push("www.example.test")
-    enc.write(ins.into_string()) or panic("written")
+    enc.write(ins) or panic("written")
     let got = r.read(65536) or panic("the response")
     assert(got.len() > 0, "a response once the insertion came")
     assert(h.seen.load() == 1, "handled")
