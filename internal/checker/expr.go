@@ -1923,6 +1923,14 @@ func (c *Checker) selector(e *ast.SelectorExpr) *operand {
 		if ok && n.AssocFunc(e.Sel) != nil {
 			return c.assocRef(n, n.AssocFunc(e.Sel), e)
 		}
+		if b, isBasic := x.typ.(*types.Basic); isBasic && c.basicAssoc[b.Kind][e.Sel] != nil {
+			fn := c.basicAssoc[b.Kind][e.Sel]
+			if fn.Sig == nil {
+				return c.invalidOp(e.At)
+			}
+			c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: fn}
+			return &operand{mode: funcref, fn: fn, sig: fn.Sig, typ: fn.Sig, pos: e.At}
+		}
 		if ok && e.Sel == "from_bits" && types.IsSimd(n) {
 			// The float lanes whose encodings a Simd of integers holds.
 			return &operand{mode: convfn, typ: n, conv: "simd_from_bits", pos: e.At}

@@ -794,6 +794,10 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 }
 
 func (g *Gen) genAssign(s *ast.AssignStmt) {
+	if call := g.info.StrAppends[s]; call != nil {
+		g.genExprStmt(call) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := g.info.OpAssigns[s]; plain != nil {
 		g.genAssign(plain) // a += b on a type with its own add(): a = a + b
 		return
@@ -2717,7 +2721,7 @@ func (g *Gen) litObject(s string) int {
 		if g.bridge {
 			linkage = "" // the IR refers to literals by name
 		}
-		fmt.Fprintf(&g.lits, "%sstruct { dx_hdr hdr; dx_size len; char data[%d]; } dxl_%d = { {0, DX_IMMORTAL, 0}, %d, \"%s\" };\n", linkage, len(s)+1, idx, len(s), esc.String())
+		fmt.Fprintf(&g.lits, "%sstruct { dx_hdr hdr; dx_size len; dx_size cap; char data[%d]; } dxl_%d = { {0, DX_IMMORTAL, 0}, %d, %d, \"%s\" };\n", linkage, len(s)+1, idx, len(s), len(s), esc.String())
 	}
 	return idx
 }
@@ -3681,6 +3685,18 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 			g.genFStringInto(fs, g.genPlace(ci.Recv)+".sb")
 			return ""
 		}
+	}
+	// s.push(f"...") on a string formats straight into s's buffer, as a
+	// builder's, unless the f-string reads s, whose buffer the pushes
+	// may move.
+	if g.stringPushFString(ci) != nil {
+		fs := ci.Args[0].(*ast.FString)
+		place := g.genPlace(ci.Recv)
+		sb := g.tmp("sb")
+		g.w("dx_sb %s = dx_str_take(&%s);", sb, place)
+		g.genFStringInto(fs, sb)
+		g.w("dx_str_put(&%s, &%s);", place, sb)
+		return ""
 	}
 	// xs.sort(fn(a, b) => ...) with a closure literal: a sort specialised
 	// to this call site, whose comparison is a direct call the C
@@ -4872,6 +4888,53 @@ func (g *Gen) deferVars(body *ast.Block) map[*types.Var]bool {
 		})
 	})
 	return vars
+}
+
+// stringPushFString is the f-string of s.push(f"...") on a string that
+// can be formatted into s's buffer: one that does not read the variable
+// s is rooted at. Nil for any other call.
+func (g *Gen) stringPushFString(ci *checker.CallInfo) *ast.FString {
+	if ci.Kind != checker.CallMethod || ci.Fn == nil || !ci.Fn.Builtin || ci.Fn.Recv != nil || ci.Fn.Pkg == nil ||
+		ci.Fn.Pkg.Name != "prelude" || ci.Fn.Name() != "push" || ci.Derefs != 0 || ci.Sig == nil || ci.Sig.Recv == nil {
+		return nil
+	}
+	if b, ok := ci.Sig.Recv.Type.(*types.Basic); !ok || b.Kind != types.String {
+		return nil
+	}
+	fs, ok := ci.Args[0].(*ast.FString)
+	if !ok {
+		return nil
+	}
+	root := ci.Recv
+	for {
+		switch r := root.(type) {
+		case *ast.ParenExpr:
+			root = r.X
+			continue
+		case *ast.SelectorExpr:
+			root = r.X
+			continue
+		case *ast.UnaryExpr:
+			root = r.X
+			continue
+		}
+		break
+	}
+	id, ok := root.(*ast.Ident)
+	if !ok || g.info.Uses[id] == nil {
+		return nil
+	}
+	v := g.info.Uses[id]
+	reads := false
+	walkNodes(fs, func(n any) {
+		if i, ok := n.(*ast.Ident); ok && g.info.Uses[i] == v {
+			reads = true
+		}
+	})
+	if reads {
+		return nil
+	}
+	return fs
 }
 
 // walkNodes visits every struct pointer reachable from n through fields,

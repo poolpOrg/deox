@@ -532,12 +532,12 @@ func (l *llGen) i128ByAddr(v string) string {
 	return p
 }
 
-// strDataOff is offsetof(dx_strbuf, data): the header, the length (a
-// size, aligned as the target aligns it in a struct), then the bytes.
-// 24 on the 64-bit targets, arm and wasm32, 20 on i386; the C unit
-// checks it once.
+// strDataOff is offsetof(dx_strbuf, data): the header, the length and
+// the capacity (sizes, aligned as the target aligns them in a struct),
+// then the bytes. 32 on the 64-bit targets, arm and wasm32, 28 on
+// i386; the C unit checks it once.
 func (l *llGen) strDataOff() int64 {
-	off := roundUp(l.hdrSize(), l.sizeAlign()) + 8
+	off := roundUp(l.hdrSize(), l.sizeAlign()) + 16
 	if _, ok := l.bridges["strdata"]; !ok {
 		l.bridges["strdata"] = ""
 		fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(dx_strbuf, data) == %d, \"llvm layout: dx_strbuf.data\");\n", off)
@@ -1919,6 +1919,10 @@ func (l *llGen) bindLet(v *types.Var, want types.Type, val llVal, value ast.Expr
 }
 
 func (l *llGen) assign(s *ast.AssignStmt) {
+	if call := l.g.info.StrAppends[s]; call != nil {
+		l.stmt(&ast.ExprStmt{X: call}) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := l.g.info.OpAssigns[s]; plain != nil {
 		l.assign(plain) // a += b on a type with its own add(): a = a + b
 		return
@@ -4429,6 +4433,20 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			l.fstringInto(fs, l.place(stripAnd(ci.Recv)))
 			return llVal{t: types.Unit, v: "undef"}
 		}
+	}
+	// s.push(f"...") on a string formats into s's buffer, as the C
+	// backend's does (stringPushFString).
+	if xlField == nil && l.g.stringPushFString(ci) != nil {
+		fs := ci.Args[0].(*ast.FString)
+		place := l.place(stripAnd(ci.Recv))
+		l.declare("dx_str_take_sb", "declare void @dx_str_take_sb(ptr, ptr)")
+		l.declare("dx_str_put_sb", "declare void @dx_str_put_sb(ptr, ptr)")
+		sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
+		sb := l.allocaFor(sbT, "sb")
+		l.emit("call void @dx_str_take_sb(ptr %s, ptr %s)", place, sb)
+		l.fstringInto(fs, sb)
+		l.emit("call void @dx_str_put_sb(ptr %s, ptr %s)", place, sb)
+		return llVal{t: types.Unit, v: "undef"}
 	}
 	if op := checker.MemOp(fn); op != "" && ci.Kind == checker.CallFunc {
 		return l.memOp(op, ci)

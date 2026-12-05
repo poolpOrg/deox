@@ -214,6 +214,9 @@ type Checker struct {
 	// It belongs to the check, not the package: the functions are this
 	// check's objects, and two checks may run at once.
 	basicMethods map[types.BasicKind]map[string]*types.Func
+	// basicAssoc holds the prelude-declared functions on basic types:
+	// string.with_capacity.
+	basicAssoc map[types.BasicKind]map[string]*types.Func
 	// unitDecls maps each unit to its declaration, and unitResolving
 	// marks the aliases being resolved, to refuse a cycle (units.go).
 	unitDecls     map[*types.UnitSym]*ast.UnitDecl
@@ -329,6 +332,7 @@ func newChecker(cfg Config) *Checker {
 	cfg.Target = cfg.Target.Resolve()
 	c := &Checker{cfg: cfg, pkgs: map[string]*pkg{}, escaping: true, info: newInfo(),
 		basicMethods: map[types.BasicKind]map[string]*types.Func{},
+		basicAssoc:   map[types.BasicKind]map[string]*types.Func{},
 		srcs:         map[string][]byte{}, tightConv: map[*ast.CallExpr]bool{}}
 	c.info.Target = cfg.Target
 	c.universe = types.NewScope(nil)
@@ -2056,6 +2060,15 @@ func (c *Checker) resolveAssoc(p *pkg, fd *funcDecl) {
 	d := fd.decl
 	own := d.Owner
 	tn, ok := p.Scope.LookupLocal(own.Path[0]).(*types.TypeName)
+	if !ok && p.Name == "prelude" && len(own.Args) == 0 {
+		// Functions on basic types live in the prelude.
+		if u, isType := c.universe.LookupLocal(own.Path[0]).(*types.TypeName); isType {
+			if b, isBasic := u.Type.(*types.Basic); isBasic {
+				c.resolveBasicAssoc(p, fd, b)
+				return
+			}
+		}
+	}
 	if !ok {
 		c.errorf(own.At, "%s is not a type declared in this package; a function is declared on a type, fn %s.%s(...), in the package that declares the type (SPEC §3.1)", own.Path[0], own.Path[0], d.Name)
 		return
@@ -2174,6 +2187,26 @@ func builtinAssoc(n *types.Named, name string) bool {
 		return true
 	}
 	return false
+}
+
+// resolveBasicAssoc attaches a prelude function to a basic type, as
+// string.with_capacity.
+func (c *Checker) resolveBasicAssoc(p *pkg, fd *funcDecl, b *types.Basic) {
+	d := fd.decl
+	var tps []*types.TypeParam
+	for i, tp := range d.TypeParams {
+		tps = append(tps, &types.TypeParam{Name: tp.Name, Index: i})
+	}
+	scope := c.typeParamScope(p.Scope, d.TypeParams, tps)
+	sig := c.signatureOf(d, scope, tps)
+	c.paramForms(p, fd, d, sig, "")
+	c.checkBorrowResult(d, sig)
+	fd.obj.Sig = sig
+	fd.scope = scope
+	if c.basicAssoc[b.Kind] == nil {
+		c.basicAssoc[b.Kind] = map[string]*types.Func{}
+	}
+	c.basicAssoc[b.Kind][d.Name] = fd.obj
 }
 
 // resolveBasicMethod attaches a prelude method to a basic type.

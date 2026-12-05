@@ -215,3 +215,13 @@ pub fn lookup[T](table: []Secret[T], width: size, i: Secret[size], out: mut []Se
 /// `into_string` copies: wipe before, and nothing of the string that
 /// was taken is erased.
 @builtin pub fn wipe_strbuf(buf: mut strbuf)
+
+/// Overwrites the bytes of buf with zeros, as wipe does; its length is
+/// unchanged. The bytes are zeroed where they lie, and the room past
+/// them, when buf is the only string that has its buffer. A buffer it
+/// shares with a copy, a piece or a literal holds what those see:
+/// buf is then given zeros of its own and the shared bytes stay. A
+/// string that grew has left smaller buffers behind: wipe before what
+/// was pushed could be copied, and push into a string reserved for
+/// the whole secret.
+@builtin pub fn wipe_string(buf: mut string)

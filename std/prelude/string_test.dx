@@ -1,0 +1,182 @@
+// A mut string grows (#608 step 6): the pushes, and what a push must
+// leave alone in the strings that share the buffer.
+
+fn grow_model(seed: string, from: size, n: size) -> string {
+    let mut s = seed.copy()
+    let mut at = from
+    for _ in 0..n {
+        s.push_byte(s.get(at) or 0)
+        at += 1
+    }
+    return s
+}
+
+fn bytes_of(len: size, salt: u64) -> string {
+    let mut s = ""
+    let mut x = salt
+    for _ in 0..len {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        s.push_byte(u8.truncate(x >> 33))
+    }
+    return s
+}
+
+@test fn a_string_grows_by_its_pushes() {
+    let mut s = ""
+    s.push("ab")
+    s += "cd"
+    s.push_byte(101)
+    s.push_rune('é')
+    s.push_repeat('-', 2)
+    let block: [3]u8 = [120, 121, 122]
+    s.push_bytes(block)
+    s.push_bytes(block[1..])
+    s.push(f"{1 + 2}{s.len()}")
+    assert(s == "abcdeé--xyzyz314", s)
+    assert(s.len() == 17 && (s.get(0) or 0) == 97 && s.get(17).is_none(), "len and get")
+    // Long, a byte at a time, through every size it grows by.
+    let want = bytes_of(5000, 3)
+    let mut t = ""
+    for i in 0..want.len() { t.push_byte(want[i]) }
+    assert(t == want, "5000 bytes pushed one at a time")
+}
+
+@test fn a_push_leaves_the_strings_that_share_the_buffer() {
+    // A literal.
+    let lit = "abc"
+    let mut a = lit.copy()
+    a += "d"
+    assert(lit == "abc" && a == "abcd", "a literal")
+    // A copy, before and after the string owns a buffer that grows.
+    let mut b = ""
+    for _ in 0..100 { b.push_byte(120) }
+    let before = b.copy()
+    b.push("!")
+    assert(before.len() == 100 && b.len() == 101 && before == b[..100], "a copy taken before")
+    let mut c = b.copy()
+    c.push("?")
+    b.push(".")
+    assert(b[100..] == "!." && c[100..] == "!?", "two copies pushed apart")
+    // A piece of another string, and the string it is a piece of.
+    let whole = bytes_of(64, 5)
+    let mut piece = whole[8..16].copy()
+    piece.push("tail")
+    assert(whole == bytes_of(64, 5) && piece[8..] == "tail" && piece[..8] == whole[8..16], "a piece")
+    let mut head = whole[..8].copy()
+    head.push_byte(0)
+    assert(whole[8] != 0 || whole == bytes_of(64, 5), "the bytes after a piece")
+    assert(whole == bytes_of(64, 5), "the whole after its head grew")
+    // In a list and a map, where the elements are copied out.
+    let mut xs = List[string]()
+    xs.push(b.copy())
+    let mut y = xs[0].copy()
+    y += "y"
+    assert(xs[0] == b && y.len() == b.len() + 1, "an element copied out")
+    let mut m = Map[string, string]()
+    m.insert("k", c.copy())
+    let mut z = (m.get("k") or "").copy()
+    z.truncate(3)
+    z += "z"
+    assert((m.get("k") or "") == c && z == "xxxz", "a map's value copied out")
+}
+
+struct Doc {
+    title: string
+    body: string
+}
+
+fn append_line(out: mut string, line: string) {
+    out += line
+    out.push_byte(10)
+}
+
+@test fn plus_equals_on_places() {
+    let mut d = Doc{ title: "t".copy(), body: "".copy() }
+    d.title += "itle"
+    append_line(&d.body, "one")
+    append_line(&d.body, "two")
+    assert(d.title == "title" && d.body == "one\ntwo\n", "fields and a mut parameter")
+    let mut xs = List[string]()
+    xs.push("a".copy())
+    xs[0] += "b"
+    xs[0].push("c")
+    assert(xs[0] == "abc", "a list's element")
+    let mut s = "x"
+    s += s.copy()
+    s += f"{s}"
+    assert(s == "xxxx", "the string's own bytes, copied first")
+}
+
+@test fn truncate_and_remove_front() {
+    let mut s = "0123456789".copy()
+    s.truncate(100)
+    assert(s.len() == 10, "past the end: nothing")
+    s.truncate(6)
+    s.push("x")
+    assert(s == "012345x", "a push after a truncate")
+    s.remove_front(2)
+    s.remove_front(0)
+    s.push("y")
+    assert(s == "2345xy", "a push after remove_front")
+    // On a buffer shared with a copy, which keeps its bytes.
+    let keep = s.copy()
+    s.remove_front(3)
+    s.truncate(2)
+    assert(keep == "2345xy" && s == "5x", "the copy keeps its bytes")
+    s.push("!")
+    assert(keep == "2345xy" && s == "5x!", "and after a push")
+    let mut e = ""
+    e.truncate(0)
+    e.remove_front(0)
+    e.push("")
+    e.push_bytes(keep.as_bytes()[2..2])
+    e.push_repeat(0, 0)
+    assert(e == "" && e.as_bytes().len() == 0, "an empty string")
+}
+
+@test fn copy_within_matches_a_byte_at_a_time() {
+    for len in 1..33 as size {
+        let seed = bytes_of(len, len as u64)
+        for from in 0..len {
+            for n in 0..41 as size {
+                let mut a = seed.copy()
+                a.copy_within(from, n)
+                let mut b = string.with_capacity(4096)
+                b.push(seed)
+                b.copy_within(from, n)
+                let want = grow_model(seed, from, n)
+                assert(a == want, f"copy_within({from}, {n}) on {len} bytes")
+                assert(b == want, f"copy_within({from}, {n}) on {len} bytes, with room")
+            }
+        }
+    }
+}
+
+@test fn with_capacity_is_empty_and_grows() {
+    let mut s = string.with_capacity(16)
+    assert(s.len() == 0 && s == "", "empty")
+    for i in 0..40 { s.push_byte((65 + i % 26) as u8) }
+    assert(s.len() == 40 && (s.get(0) or 0) == 65 && (s.get(39) or 0) == 78, "grows past its capacity")
+    let mut wide = string.with_capacity(1 << 16)
+    wide += "x"
+    assert(wide == "x", "room is not content")
+    let mut r = "abc".copy()
+    r.reserve(1000)
+    assert(r == "abc", "reserve keeps the bytes")
+}
+
+fn built() -> string {
+    let mut s = ""
+    s += "ab"
+    s.push_byte(67)
+    s.push(f"{1 + 1}")
+    s.push_rune('x')
+    s.truncate(4)
+    return s
+}
+
+const BUILT: string = built()
+
+@test fn pushes_at_build_time() {
+    assert(BUILT == "abC2" && built() == BUILT, BUILT)
+}
