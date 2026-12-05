@@ -126,6 +126,31 @@ What is left looks like the overlap of one turn's last rounds and
 stores with the next one's first rounds, which OpenSSL's code arranges
 by hand: a schedule to write, not a count to cut.
 
+## 2026-12-04, crypto: ML-KEM's NTT on AVX2 under the LLVM backend
+
+A follow-up to #535 step 6. Under the LLVM backend a `@cpu` function
+is compiled by the C compiler, for its features, and the `@inline`
+functions it called were compiled into the IR: ML-KEM's `ntt_avx2`
+called `ntt_groups`, `inverse_ntt_groups` and `mul_acc_groups` across
+the two units, compiled without AVX2, and decapsulation took 22.8 µs
+where gcc's took 17.0. What a `@cpu` function reaches through `@inline`
+calls now stays in the C unit (`inlinedByCpu`, internal/cgen/placement.go),
+where it inlines into the kernel as under the C backend; a caller in IR
+calls the C copy. Before (mldsa-ntt at e0284caa) and after were each a
+run of `bench/crypto/run.py --runs 5 --ms 300`, one after the other,
+AMD Ryzen AI Max+ 395, Linux 7.2; both agreed on all 45 outputs, and
+the load average went from 15.4 to 6.0 over the first and to 2.5 over
+the second:
+
+| operation | OpenSSL (µs) | LLVM before | LLVM after | C before | C after |
+|---|---:|---:|---:|---:|---:|
+| ML-KEM-768 key generation | 27.7 | 21.3 | 16.9 | 19.8 | 19.3 |
+| ML-KEM-768 encapsulation | 17.7 | 14.3 | 8.8 | 10.7 | 10.5 |
+| ML-KEM-768 decapsulation | 27.3 | 22.8 | 15.0 | 17.0 | 16.6 |
+
+The other rows of both runs are within 5% of each other, under both
+backends.
+
 ## 2026-12-04, crypto: ML-DSA and ML-KEM: the NTTs on lanes
 
 #535 step 6, its second part (docs/hwcrypto.md, step 15). Before
