@@ -1412,11 +1412,96 @@ backends and <code>-effects</code>.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Roots and minimization:</strong> <code>std/optimize</code> with <code>root_scalar</code>
+<li>
+<p><strong>Roots and minimization:</strong> <code>std/optimize</code> with <code>root_scalar</code>
 (Brent), <code>minimize_scalar</code> (bounded Brent), <code>root</code> (Newton and
 MINPACK's hybrid Powell) and <code>minimize</code> (Nelder–Mead and BFGS),
 and the <code>_in</code> forms of the first two. Tested against SciPy's
-<code>optimize</code>, iterations and evaluations exactly.</li>
+<code>optimize</code>, iterations and evaluations exactly.</p>
+<p><em>Done.</em> <code>root_scalar</code> and <code>minimize_scalar</code> with their options and a
+<code>Scalar</code>; <code>root</code> and <code>root_jac</code> with <code>hybr()</code> or <code>newton()</code> and a
+<code>Root</code>; <code>minimize</code> and <code>minimize_grad</code> with <code>nelder_mead()</code> or
+<code>bfgs()</code> and a <code>Minimum</code>; <code>root_scalar_in</code> and <code>minimize_scalar_in</code>
+with a <code>ScalarIn</code>; and an <code>Error</code> of <code>NoBracket</code>, <code>NotConverged</code>,
+<code>NoProgress</code>, <code>Singular</code> and <code>NotFinite</code>, with its <code>message</code>.
+std/optimize is SciPy's code line for line: <code>brentq</code>, the C of
+<code>Zeros/brentq.c</code>, and MINPACK's <code>hybrd</code>, <code>hybrj</code>, <code>fdjac1</code>, <code>qrfac</code>,
+<code>qform</code>, <code>dogleg</code>, <code>r1updt</code>, <code>r1mpyq</code> and <code>enorm</code>, written from the
+published routines, as SciPy's wheel carries neither; the bounded
+Brent, Nelder–Mead, BFGS, Moré and Thuente's <code>dcsrch</code> and <code>dcstep</code>,
+and <code>line_search_wolfe2</code> with <code>_zoom</code>, from SciPy's Python. Where
+it differs from the sketch:</p>
+<ul>
+<li><strong>The gradient and the Jacobian are arguments</strong>, of
+<code>minimize_grad</code> and <code>root_jac</code>, not of the options, as std/ode's
+<code>solve_jac</code> takes its Jacobian: an option holding a closure would
+have to own it.</li>
+<li>**<code>NotConverged</code> and <code>NoProgress</code> carry the evaluations** and the
+last point; <code>NoProgress</code> is the hybrid method's statuses 3 to 5
+and BFGS's lost precision, and Newton's step that 30 halvings
+cannot make decrease.</li>
+<li>**SciPy's <code>nfev</code> for the hybrid method is MINPACK's plus two**,
+the calls its wrapper makes at <code>x0</code> before MINPACK starts; std's
+<code>f_evals</code> is MINPACK's own count.</li>
+<li>**BFGS by differences takes SciPy's iterations, and its
+evaluations within one gradient's.** With the program's gradient
+the counts are SciPy's exactly. By differences, a step of √ε
+turns the last bit of an iterate into the gradient's eighth digit,
+and NumPy's matrix products, which OpenBLAS rounds with fused
+multiply-adds, put the second iterate of Rosenbrock two ulps from
+std's: 111 evaluations and 37 gradients to SciPy's 114 and 38,
+the same 31 iterations and a minimum within 1e-4. The other four
+problems match exactly.</li>
+<li><strong>Newton's method has no SciPy counterpart</strong> for systems, so the
+script carries the same method in NumPy and the test holds std's
+to its iterations and evaluations exactly.</li>
+<li>**The <code>_in</code> forms take their tolerance as an argument**, in the
+variable's unit, rather than in options.</li>
+</ul>
+<p>Tested by <code>scipy_test.dx</code>, which reads
+<code>testdata/scipy/optimize.txt</code>, written by
+<code>testdata/scipy/optimize.py</code> with SciPy 1.16.3 and NumPy 2.3.5,
+each function written in both operation for operation: <code>brentq</code> on
+eleven functions at two tolerances, with no bracket and with the
+iteration limit reached; the bounded method on six at two
+tolerances and with its evaluations run out; Nelder–Mead, plain and
+adaptive, and BFGS with and without the gradient on Rosenbrock in
+2 and 5 variables, Beale, Himmelblau and a bowl from 0; the hybrid
+method with and without the Jacobian on Rosenbrock, Powell's
+singular function (status 5), the helical valley, Broyden's
+tridiagonal system and the trigonometric one of 5, and with its
+evaluations run out; Newton on four of them. The outcome, the
+iterations and the evaluations are SciPy's exactly, as above, and
+the points within <code>1e-15</code> of SciPy's, relative, BFGS's with the
+gradient within <code>1e-10</code> and Newton's within <code>1e-12</code>. That holds
+where the functions give the bits they gave SciPy, which the test
+checks by a hash of their values that the script also writes: all
+of them for Brent, Nelder–Mead and the hybrid method, and those at
+x0 for Newton, whose later iterates LAPACK rounds apart. On another
+libm, as Android's, <code>cos</code>, <code>exp</code> or <code>pow</code> rounds apart in the last
+bit and the paths part from SciPy's; there the test holds the
+outcome and the point or the minimum to the method's tolerance,
+and passes so under five perturbations of every value by an ulp.
+BFGS's functions call no libm function and are held everywhere.
+Changing
+Brent's test for a short step or its tolerance, the golden section
+or the bounded tolerance, Nelder–Mead's step for a zero component,
+<code>wolfe1</code>'s first step, <code>dcsrch</code>'s extrapolation bound, the BFGS
+update, the step of the differences, the hybrid method's halving
+of its bound, its Broyden update, its dogleg, its first bound or
+its count of slow steps, or Newton's test for a decrease each
+makes the test fail. Three changes do not and are not tested:
+Nelder–Mead's contraction test and its order of equal values,
+which only exact ties of f decide, and the hybrid method's status
+4, which none of the problems reaches. <code>optimize_test.dx</code> holds the
+rest: a root at an end in no iteration, closures reading their
+parameters, no bracket, NaN from each kind of method, a singular
+Newton system, each error's message, and a ball's landing time and
+highest point with units in <code>root_scalar</code>'s steps. internal/checker's
+<code>optimizeunits.dx</code> holds the compile errors: a root in seconds
+taken for metres, and a tolerance in metres. All of it under both
+backends and <code>-effects</code>.</p>
+</li>
 </ol>
 <ol>
 <li><strong>Interpolation:</strong> <code>std/interp</code> with <code>linear</code>, <code>cubic</code> (natural,
