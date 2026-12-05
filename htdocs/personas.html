@@ -238,7 +238,7 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
   <span class="tag strong">Strong fit today</span>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim" id="crypto-written-deox-branch-free"><h4>Written in deox, branch-free on secrets.</h4><p>SHA-2, SHA-3, BLAKE2, BLAKE3, HMAC, HKDF, PBKDF2, Argon2, scrypt, bcrypt, ChaCha20-Poly1305, AES-GCM, X25519, Ed25519, X448, Ed448, ML-KEM, ML-DSA, SLH-DSA and HPKE are written in the language, with no C, and without a branch or a table index that depends on a secret. Against OpenSSL on a Ryzen AI Max+ 395, AES-GCM takes 1.3 to 1.6 times its time, ChaCha20-Poly1305 1.2 to 1.7, SHA-512 and X25519 1.2, and Ed25519 0.8 to sign and 0.9 to verify (<a href="performance.html#loses">performance.html</a>).</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">fn verify(key: string, msg: string, tag: string) -&gt; bool {
+<li class="claim" id="crypto-written-deox-branch-free"><h4>Written in deox, branch-free on secrets.</h4><p>SHA-2, SHA-3, BLAKE2, BLAKE3, HMAC, HKDF, PBKDF2, Argon2, scrypt, bcrypt, ChaCha20-Poly1305, AES-GCM, X25519, Ed25519, X448, Ed448, ML-KEM, ML-DSA, SLH-DSA and HPKE are written in the language, with no C, and without a branch or a table index that depends on a secret. Against OpenSSL on a Ryzen AI Max+ 395, AES-GCM takes 1.5 to 1.6 times its time, ChaCha20-Poly1305 1.06 to 1.4, SHA-512 and X25519 1.2, Ed25519 0.8 to sign and 0.9 to verify, and ML-KEM and ML-DSA 0.5 to 0.8 (<a href="performance.html#loses">performance.html</a>).</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">fn verify(key: string, msg: string, tag: string) -&gt; bool {
     let expected = hmac.sum(sha256.hash, key, msg)
     return subtle.equal(tag, expected)  // reads every byte, whatever it finds
 }</pre><p class="src">Source: <a href="docs/implementation.html#the-repository">implementation notes, cryptography</a> · <a href="std/index.html">std/crypto</a></p></li>
@@ -265,11 +265,10 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
   </ul>
   <h3 class="ph">On the roadmap</h3>
   <ul class="road">
-<li><a href="https://github.com/poolpOrg/deox/issues/456">#456</a> SHA-512 on Intel's instructions; AES and GHASH run on 512-bit registers today, in one loop, SHA-1 and SHA-256 on the CPU's instructions, SHA-512 and SHA-3 on ARMv8.2's, and <code>DEOX_CPU</code> turns them off.</li>
 <li><a href="docs/threat-model.html#the-audit">docs/threat-model.md</a> An audit, which has not been done; the threat model it would start from is written.</li>
   </ul>
   
-  <p class="notfit" id="crypto-not-yet"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 16.7 GB/s, and OpenSSL is still 1.3 to 1.6 times ahead (<a href="bench/RESULTS.html#2026-11-30-crypto-aes-gcm-in-registers">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
+  <p class="notfit" id="crypto-not-yet"><b>Not yet a fit if</b> you need audited implementations: none is, though <a href="docs/threat-model.html">the threat model</a> says what an auditor would check and std/crypto is fuzzed every week. Or AES-GCM at OpenSSL's speed: on VAES and VPCLMULQDQ, its two passes in one loop, a seal of 16 KiB is 17.4 GB/s, and OpenSSL is still 1.5 to 1.6 times ahead (<a href="bench/RESULTS.html#2026-12-05-crypto-aes-gcms-512-bit-kernels-on-32-blocks-a-turn">bench/RESULTS.md</a>). <code>mlkem</code> and <code>mldsa</code>, at their three parameter sets each, are held to constant time by the checker and timed by <code>@ct_test</code>, and <code>tls</code> asks for X25519MLKEM768 by name and says which group it used.</p>
   <p class="starthere"><b>Start here:</b> <a href="examples/sum.dx.html">examples/sum.dx: SHA-256 or BLAKE3 over a tree of files, hashed by a pool of tasks</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
