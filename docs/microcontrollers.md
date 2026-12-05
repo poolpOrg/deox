@@ -348,6 +348,33 @@ them stays as it is. Only what is a pointer's width changes.
    The C6 and H2 have chip targets (part 2) but no board yet: their
    memory maps and UARTs wait for their technical reference manuals to
    be read, so `-buildmode=firmware` refuses them until then.
+
+   Part 5 is built. `none-cortexm0p/arm` is the Cortex-M0+: ARMv6-M
+   (`thumbv6m-unknown-none-eabi`, `-mcpu=cortex-m0plus`), with no
+   floating-point unit, so soft floats, and no exclusive access.
+   `none-cortexm33/arm` is the Cortex-M33: ARMv8-M Mainline
+   (`thumbv8m.main-unknown-none-eabihf`, `-mcpu=cortex-m33`) with
+   single-precision FPv5. `none/arm` stays the Cortex-M4. The runtime's
+   atomics of part 1 now cover the Cortex-Ms too: the 8-byte ones on
+   every core, which has no `ldrexd`, and every size on ARMv6-M, which
+   has no `ldrex`. Their weak critical section saves PRIMASK and masks
+   interrupts with `cpsid i`, then puts PRIMASK back. A program's 8-byte
+   atomics on `none/arm` no longer leave `__atomic_*_8` undefined.
+
+   Tested by `TestArmAtomics`: atomics.dx, built by both backends for
+   the M4, the M33 and the M0+, prints what a hosted build prints under
+   `qemu-arm -cpu cortex-m4`, `cortex-m33` and `cortex-m0`, through the
+   runtime's own PRIMASK section, which qemu's Linux emulation lets a
+   program run. The M0+'s object must hold no exclusive access, and
+   qemu's Cortex-M0 ends a program that has one with SIGILL. The M4's
+   and M33's runs need no bare-metal libgcc and run on a developer's
+   machine; the M0+, which has no divide instruction, calls libgcc's,
+   so its run is CI's. `TestFreestanding` adds the `cortexm0p` and
+   `cortexm33` cases, prog.dx and atomics.dx on each core's qemu CPU,
+   and runs the M4's case on `-cpu cortex-m4`, in CI. Nothing here is
+   a board's: no vector table, no linker script, no image. A Cortex-M
+   chip's firmware, as part 3 is the C3's, would come with the chip,
+   under an issue of its own.
 5. **A real board.** One cheap board (an RP2040, or an STM32 Nucleo),
    with the steps to flash it, run and written down by hand. CI keeps
    qemu.

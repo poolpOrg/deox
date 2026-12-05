@@ -25,12 +25,13 @@ void *dx_host_realloc(void *p, size_t old, size_t size, size_t align);
 __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len);
 void dx_host_write(int fd, const char *p, size_t len);
 
-#if defined(__riscv) && __riscv_xlen == 32
-/* A critical section, which the runtime's atomics on rv32 run in
- * (deox_free.c): enter returns what exit restores. The runtime's are
- * weak, for a single core in machine mode: they clear and restore
- * mstatus.MIE. A host that runs elsewhere (in user mode, or on more
- * than one core) defines its own. */
+#if (defined(__riscv) && __riscv_xlen == 32) || defined(__arm__)
+/* A critical section, which the runtime's atomics on rv32 and the
+ * Cortex-Ms run in (deox_free.c): enter returns what exit restores. The
+ * runtime's are weak, for a single core: on rv32 in machine mode they
+ * clear and restore mstatus.MIE, on a Cortex-M they set and restore
+ * PRIMASK. A host that runs elsewhere (in user mode, or on more than
+ * one core) defines its own. */
 uintptr_t dx_host_critical_enter(void);
 void dx_host_critical_exit(uintptr_t saved);
 #endif

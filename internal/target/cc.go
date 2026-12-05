@@ -109,6 +109,16 @@ func FreeArchFlags(t Target) []string {
 		// rv32imac, as the ESP32-C6's and H2's are.
 		return []string{"-march=rv32imac", "-mabi=ilp32", "-mcmodel=medany"}
 	case "arm":
+		switch t.Board {
+		case "cortexm0p":
+			// ARMv6-M: no floating-point unit, no LDREX or STREX. Its
+			// atomics are the runtime's, in a critical section
+			// (deox_free.c).
+			return []string{"-mthumb", "-mcpu=cortex-m0plus", "-mfloat-abi=soft"}
+		case "cortexm33":
+			// ARMv8-M Mainline, with the single-precision unit of FPv5.
+			return []string{"-mthumb", "-mcpu=cortex-m33", "-mfloat-abi=hard", "-mfpu=fpv5-sp-d16"}
+		}
 		return []string{"-mthumb", "-mcpu=cortex-m4", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16"}
 	}
 	return nil

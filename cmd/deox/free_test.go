@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -75,12 +76,18 @@ func TestFreestanding(t *testing.T) {
 		// The microcontrollers, 32-bit, under qemu's Linux emulation,
 		// which runs a Cortex-M4's Thumb and rv32imac (docs/targets.md,
 		// step 7).
-		{"arm", "arm", "", freeWant, ""},
+		{"arm", "arm", "", freeWant, "cortex-m4"},
 		{"riscv32", "riscv32", "", freeWant, ""},
 		// The ESP32-C3, none-esp32c3/riscv32: rv32imc, without the A
 		// extension, under a qemu CPU without it, where every atomic is
 		// the runtime's __atomic_*_N (docs/microcontrollers.md, step 4).
 		{"esp32c3", "riscv32", "", freeWant, "rv32,a=false,zawrs=false"},
+		// The Cortex-M0+, none-cortexm0p/arm: ARMv6-M, without LDREX
+		// or a floating-point unit, on qemu's Cortex-M0, which traps an
+		// exclusive load; and the Cortex-M33, none-cortexm33/arm,
+		// ARMv8-M Mainline (docs/microcontrollers.md, step 4).
+		{"cortexm0p", "arm", "", freeWant, "cortex-m0"},
+		{"cortexm33", "arm", "", freeWant, "cortex-m33"},
 		// A host that would have the panic leave every frame as it is.
 		{"no-cleanup", runtime.GOARCH, "-DDX_PANIC_NO_CLEANUP", strings.Replace(freeWant, "cleanup: the guard\n", "", 1), ""},
 		// More room below a checked frame is the host's to give, less is
@@ -114,6 +121,10 @@ func TestFreestanding(t *testing.T) {
 						t.Skip("this test runs the other architectures under qemu, and not amd64")
 					}
 					free := target.Target{OS: "none", Arch: arch}
+					if slices.Contains(target.Boards[arch], c.name) {
+						// The host is built for the chip's or the core's ISA.
+						free.Board = c.name
+					}
 					// qemu-ARCH, or Debian's qemu-ARCH-static.
 					emu := qemuUser(map[string]string{"arm64": "aarch64", "riscv64": "riscv64", "arm": "arm", "riscv32": "riscv32"}[arch])
 					if emu == "" {
@@ -155,7 +166,7 @@ func TestFreestanding(t *testing.T) {
 				build := func(src, name, undefined string) (string, error) {
 					obj := filepath.Join(dir, backend+"-"+name+".o")
 					tgt := "none/" + arch
-					if strings.HasPrefix(c.name, "esp32") {
+					if slices.Contains(target.Boards[arch], c.name) {
 						tgt = "none-" + c.name + "/" + arch
 					}
 					bout, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", tgt, "-o", obj, src)
@@ -163,8 +174,8 @@ func TestFreestanding(t *testing.T) {
 						t.Fatalf("deox build -target %s %s: exit %d\n%s%s", tgt, filepath.Base(src), code, bout, errs)
 					}
 					buildErrs = errs
-					if c.name == "esp32c3" {
-						// Nothing of the A extension: no AMO, no LR or SC.
+					if re := noAtomicInsns[c.name]; re != nil {
+						// No instruction of the atomics the core lacks.
 						objdump := "riscv64-unknown-elf-objdump"
 						if p, err := exec.LookPath("llvm-objdump"); err == nil {
 							objdump = p
@@ -173,8 +184,8 @@ func TestFreestanding(t *testing.T) {
 						if err != nil {
 							t.Fatalf("%s: %v", objdump, err)
 						}
-						if m := regexp.MustCompile(`(?m)\t(amo[a-z]+\.[wd]|lr\.[wd]|sc\.[wd])\b`).Find(dis); m != nil {
-							t.Errorf("the object of %s for the ESP32-C3 has an A instruction: %s", filepath.Base(src), m)
+						if m := re.Find(dis); m != nil {
+							t.Errorf("the object of %s for %s has an atomic instruction it lacks: %s", filepath.Base(src), c.name, m)
 						}
 					}
 					nm := "nm"
@@ -250,9 +261,10 @@ func TestFreestanding(t *testing.T) {
 				if out != c.want {
 					t.Errorf("the program printed:\n%s\nwant:\n%s", out, c.want)
 				}
-				if arch == "riscv32" {
-					// Every width of std/atomic, which rv32 does through
-					// the runtime where it has no instruction.
+				if arch == "riscv32" || arch == "arm" {
+					// Every width of std/atomic, which rv32 and the
+					// Cortex-Ms do through the runtime where they have no
+					// instruction.
 					out, err := build(atomics, c.name+"-atomics", hooks)
 					if err != nil || out != atomicsWant {
 						t.Errorf("atomics.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, atomicsWant)
@@ -292,6 +304,14 @@ func wasmReady(t *testing.T) {
 	if probe.Run() != nil {
 		t.Skip("no clang for wasm32")
 	}
+}
+
+// noAtomicInsns are the atomic instructions a chip or core lacks, which
+// its objects must not hold: the ESP32-C3's rv32imc has no A extension
+// (AMO, LR, SC), the Cortex-M0+'s ARMv6-M no exclusive access.
+var noAtomicInsns = map[string]*regexp.Regexp{
+	"esp32c3":   regexp.MustCompile(`(?m)\t(amo[a-z]+\.[wd]|lr\.[wd]|sc\.[wd])\b`),
+	"cortexm0p": regexp.MustCompile(`(?m)\t(ldrex|strex|ldaex|stlex|clrex)[bhd]?\b`),
 }
 
 // TestRV32Atomics runs atomics.dx under qemu-riscv32, built by both
@@ -357,6 +377,87 @@ func TestRV32Atomics(t *testing.T) {
 				out, err := cmd.CombinedOutput()
 				if err != nil || string(out) != atomicsWant {
 					t.Errorf("under %s -cpu %s: %v\n%s\nwant:\n%s", filepath.Base(emu), isa.cpu, err, out, atomicsWant)
+				}
+			})
+		}
+	}
+}
+
+// TestArmAtomics runs atomics.dx under qemu-arm, built by both backends
+// for the Cortex-M4 (none/arm), the M33 and the M0+
+// (docs/microcontrollers.md, step 4), on qemu's CPU of each, with the
+// runtime's own critical section: PRIMASK, which qemu's Linux emulation
+// lets a program set. The M0+'s object must hold no exclusive access,
+// and its CPU would trap one. The M4's and M33's need no bare-metal
+// libgcc; the M0+, with no divide instruction, calls libgcc's, and its
+// run waits for arm-none-eabi-gcc where it is missing.
+func TestArmAtomics(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the host is written for Linux's system calls")
+	}
+	for _, tool := range []string{"clang", "ld.lld"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	emu := qemuUser("arm")
+	if emu == "" {
+		t.Skip("no qemu-arm")
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	src, _ := filepath.Abs("testdata/freestanding/atomics.dx")
+	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
+	for _, core := range []struct{ name, target, cpu string }{
+		{"cortexm4", "none/arm", "cortex-m4"},
+		{"cortexm33", "none-cortexm33/arm", "cortex-m33"},
+		{"cortexm0p", "none-cortexm0p/arm", "cortex-m0"},
+	} {
+		tg, err := target.Parse(core.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		host := filepath.Join(dir, core.name+"-host.o")
+		args := append(append([]string{"--target=" + tg.Triple()}, target.FreeArchFlags(tg)...),
+			"-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-ffunction-sections", "-c", hostC, "-o", host)
+		if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
+			t.Skipf("this clang does not build for %s: %v\n%s", core.target, err, out)
+		}
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(core.name+"/"+backend, func(t *testing.T) {
+				t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
+				obj, bin := filepath.Join(dir, core.name+"-"+backend+".o"), filepath.Join(dir, core.name+"-"+backend+".elf")
+				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", core.target, "-o", obj, src); code != 0 {
+					t.Fatalf("deox build -target %s: exit %d\n%s%s", core.target, code, out, errs)
+				}
+				if re := noAtomicInsns[core.name]; re != nil {
+					p, err := exec.LookPath("llvm-objdump")
+					if err != nil {
+						t.Skip("no llvm-objdump")
+					}
+					dis, err := exec.Command(p, "-d", obj).Output()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if m := re.Find(dis); m != nil {
+						t.Errorf("the object for %s has an exclusive access: %s", core.name, m)
+					}
+				}
+				link := []string{"-static", "--gc-sections", "-e", "_start", "-o", bin, host, obj}
+				if core.name == "cortexm0p" {
+					lib := freestandingLibgcc(tg)
+					if lib == "" {
+						t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, to link its run")
+					}
+					link = append(link, lib)
+				}
+				if out, err := exec.Command("ld.lld", link...).CombinedOutput(); err != nil {
+					t.Fatalf("linking: %v\n%s", err, out)
+				}
+				cmd := exec.Command(emu, "-cpu", core.cpu, bin)
+				cmd.Dir = dir
+				out, err := cmd.CombinedOutput()
+				if err != nil || string(out) != atomicsWant {
+					t.Errorf("under %s -cpu %s: %v\n%s\nwant:\n%s", filepath.Base(emu), core.cpu, err, out, atomicsWant)
 				}
 			})
 		}
