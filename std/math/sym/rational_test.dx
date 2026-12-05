@@ -1,0 +1,137 @@
+// expand against SymPy (scripts/sym_rational_vectors.py).
+
+import "math/complex"
+import "math/poly"
+import "math/rational"
+import "strings"
+
+@test fn expand_agrees_with_sympy() {
+    let mut bad: size = 0
+    for line in rational_cases {
+        let fs = strings.split(line, "\t")
+        let e = parse(fs[0]) or panic(f"{fs[0]}: does not parse")
+        let got = expand(e)
+        let want = parse(fs[1]) or panic(f"{fs[1]}: does not parse")
+        if got != want || got.format() != fs[1] {
+            bad += 1
+            if bad <= 15 { print(f"expand {fs[0]}: {got.format()}, SymPy's {fs[1]}") }
+        }
+    }
+    assert(bad == 0, f"{bad} of {rational_cases.len()} expansions differ from SymPy's")
+}
+
+fn rp(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
+
+@test fn rational_functions() {
+    // SymPy's text where the conventions meet.
+    let cases: [9](string, string, string) = [
+        ("cancel", "(2*x+2)/(4*x)", "(x + 1)/(2*x)"),
+        ("cancel", "(x**2-1)/(x-1)", "x + 1"),
+        ("cancel", "(x**2-1)/(1-x)", "-x - 1"),
+        ("cancel", "1/x + 1/y", "(x + y)/(x*y)"),
+        ("cancel", "exp(x)/(exp(2*x)+exp(x))", "1/(exp(x) + 1)"),
+        ("cancel", "(pi*x + pi)/(x**2 + 2*x + 1)", "pi/(x + 1)"),
+        ("factor", "x**2/2 - 1/2", "(x - 1)*(x + 1)/2"),
+        ("factor", "2*x + 2", "2*(x + 1)"),
+        ("collect", "a*x**2 + b*x**2 + a*x - b*x + c", "c + x**2*(a + b) + x*(a - b)"),
+    ]
+    for (op, s, want) in cases {
+        let e = rp(s)
+        let got = if op == "cancel" { cancel(e) } else if op == "factor" { factor(e) } else { collect(e, symbol("x")) }
+        assert(got.format() == want, f"{op}({s}): {got.format()}, not {want}")
+    }
+}
+
+fn zpoint() -> Map[string, complex.Complex[f64]] {
+    let mut m = Map[string, complex.Complex[f64]]()
+    m["x"] = complex.of(0.3, 0.7)
+    m["y"] = complex.of(-1.1, 0.4)
+    m["z"] = complex.of(0.6, -1.3)
+    return m
+}
+
+fn cval(s: string) -> complex.Complex[f64] {
+    let w = strings.split(s, " ")
+    return complex.of((rational.parse(w[0]) or panic("re")).to_f64(), (rational.parse(w[1]) or panic("im")).to_f64())
+}
+
+/// Whether a and b are rational functions of the same generators, the
+/// pairs the page's promise is about: SymPy's results sometimes rewrite
+/// an atom, exp(y - z) as exp(y)*exp(-z) or 3**z*3**(x - z) as 3**x.
+fn same_gens(a: Expr, b: Expr) -> bool {
+    let (ga, _, _) = rat_of(a)
+    let (gb, _, _) = rat_of(b)
+    for g in ga {
+        if find(gb[..], g).is_none() { return false }
+    }
+    for g in gb {
+        if find(ga[..], g).is_none() { return false }
+    }
+    return true
+}
+
+/// cancel, together, factor, collect and simplify on 800 drawn
+/// expressions: each keeps the value, cancel's p/q are coprime, cancel
+/// and together are idempotent, and each of SymPy's four results b in the
+/// same generators makes cancel(expand(e - b)) zero, the page's
+/// promise. The share of texts that are SymPy's is printed.
+@test fn rational_functions_agree_with_sympy() {
+    let mut bad: size = 0
+    let names: [4]string = ["cancel", "together", "factor", "collect"]
+    let mut same = List[size].filled(4, 0)
+    let mut other_atoms: size = 0
+    for line in ratfunc_cases {
+        let f = strings.split(line, "\t")
+        let e = rp(f[0])
+        let want = cval(f[1])
+        let mut outs = List[Expr]()
+        outs.push(cancel(e))
+        outs.push(together(e))
+        outs.push(factor(e))
+        outs.push(collect(e, symbol("x")))
+        outs.push(simplify(e))
+        let mut why = ""
+        for k in 0..outs.len() {
+            let v = eval_c64(outs[k], zpoint()) or panic("eval_c64")
+            if !(complex.abs(v - want) <= 1e-8 * (1.0 + complex.abs(want))) {
+                why = f"{if k < 4 { names[k] } else { "simplify" }} {outs[k].format()} has the value {v.re} {v.im}, not {f[1]}"
+            }
+            if k < 4 {
+                if outs[k].format() == f[2 + k] { same[k] += 1 }
+                let b = rp(f[2 + k])
+                if same_gens(e, b) {
+                    let z = cancel(expand(e - b))
+                    if why == "" && !is_numi(z, 0) { why = f"cancel(expand(e - SymPy's {names[k]})) is {z.format()}" }
+                } else {
+                    other_atoms += 1
+                }
+            }
+        }
+        let (gens, p, d) = rat_of(outs[0])
+        discard gens
+        let g = poly.mgcd(p, d)
+        if why == "" && (g.len() != 1 || g.degree(0) > 0) { why = "cancel left a common factor" }
+        if why == "" && cancel(outs[0]) != outs[0] { why = "cancel is not idempotent" }
+        if why == "" && together(outs[1]) != outs[1] { why = "together is not idempotent" }
+        if why != "" {
+            bad += 1
+            if bad <= 15 { print(f"{f[0]}: {why}") }
+        }
+    }
+    print(f"of {ratfunc_cases.len()}, SymPy's text: cancel {same[0]}, together {same[1]}, factor {same[2]}, collect {same[3]}; {other_atoms} of SymPy's results in other atoms")
+    assert(bad == 0, f"{bad} of {ratfunc_cases.len()} cases fail")
+}
+
+/// factor of a rational function in x alone is SymPy's, text and form.
+@test fn factor_in_one_symbol_agrees_with_sympy() {
+    let mut bad: size = 0
+    for line in factor1_cases {
+        let f = strings.split(line, "\t")
+        let got = factor(rp(f[0]))
+        if got.format() != f[1] {
+            bad += 1
+            if bad <= 15 { print(f"factor {f[0]}: {got.format()}, SymPy's {f[1]}") }
+        }
+    }
+    assert(bad == 0, f"{bad} of {factor1_cases.len()} factorizations differ from SymPy's")
+}

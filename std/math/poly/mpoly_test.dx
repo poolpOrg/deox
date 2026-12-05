@@ -1,0 +1,71 @@
+import "strings"
+import "math/rational"
+
+fn mq(n: int) -> rational.Rational { return rational.from_int(n) }
+
+fn xyz() -> (MPoly, MPoly, MPoly) { return (mvar(3, 0), mvar(3, 1), mvar(3, 2)) }
+
+@test fn mpoly_arithmetic() {
+    let (x, y, z) = xyz()
+    let names = ["x", "y", "z"]
+    let p = (x + y) * (x - y)
+    assert(p.format_in(names) == "x**2 - y**2", p.format_in(names))
+    let q = (x + y + mconst(3, mq(1))).pow(2)
+    assert(q.format_in(names) == "x**2 + 2*x*y + y**2 + 2*x + 2*y + 1", q.format_in(names))
+    assert(p.divide(x - y) == Some(x + y), "exact division")
+    assert(p.divide(x + z).is_none(), "not a divisor")
+    let half = p.scale(rational.one() / mq(2))
+    assert(half.content() == rational.one() / mq(2) && half.primitive() == p, "content")
+}
+
+@test fn mpoly_gcd() {
+    let (x, y, z) = xyz()
+    let names = ["x", "y", "z"]
+    let g = x * y + z - mconst(3, mq(2))
+    let a = g * (x + mconst(3, mq(1))) * (y - z)
+    let b = g * (x - z) * g
+    let h = mgcd(a, b)
+    assert(h == g, h.format_in(names))
+    assert(mgcd(x * y, x * z) == x, "a common variable")
+    assert(mgcd(x + y, x - y) == mconst(3, mq(1)), "coprime")
+    assert(mgcd(mzero(3), y.scale(mq(-6))) == y, "with zero, primitive")
+}
+
+fn read(s: string) -> MPoly {
+    let mut p = mzero(3)
+    for t in strings.split(s, " ") {
+        let ce = strings.split(t, ":")
+        let es = strings.split(ce[1], ",")
+        let mut e = List[u32]()
+        for x in es { e.push((strings.parse_int(x) or panic("exponent")) as u32) }
+        p = p + mterm(rational.parse(ce[0]) or panic("coefficient"), e[..])
+    }
+    return p
+}
+
+/// mgcd agrees with SymPy's gcd, on 300 pairs with a common factor, up
+/// to a rational factor: SymPy's, over the integers, keeps the gcd of
+/// the contents, and its sign is by lexicographic order; mgcd's is
+/// primitive, over the rationals, and positive in graded reverse
+/// lexicographic order. And it divides both exactly.
+@test fn mpoly_gcd_agrees_with_sympy() {
+    let mut bad: size = 0
+    for line in mpoly_cases {
+        let f = strings.split(line, "\t")
+        let a = read(f[0])
+        let b = read(f[1])
+        let want = read(f[2])
+        let g = mgcd(a, b)
+        if g != want.primitive() || a.divide(g).is_none() || b.divide(g).is_none() {
+            bad += 1
+            if bad <= 10 {
+                print(f"gcd: {g.format_in([
+                    "x",
+                    "y",
+                    "z",
+                ])}, SymPy's {want.format_in(["x", "y", "z"])}")
+            }
+        }
+    }
+    assert(bad == 0, f"{bad} of {mpoly_cases.len()} gcds differ from SymPy's")
+}

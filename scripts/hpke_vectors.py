@@ -1,7 +1,7 @@
 """The HPKE half of scripts/crypto_vectors.py: the known-answer tables of
 std/crypto/hpke/vectors_test.dx.
 
-    python3 -I scripts/crypto_vectors.py hpke VECTORS COMMIT PQVECTORS PQCOMMIT
+    python3 -I scripts/crypto_vectors.py hpke VECTORS COMMIT PQVECTORS PQCOMMIT WYCHEPROOF WYCOMMIT
 
     VECTORS     test-vectors.json of github.com/cfrg/draft-irtf-cfrg-hpke,
                 RFC 9180's test vectors
@@ -10,6 +10,9 @@ std/crypto/hpke/vectors_test.dx.
                 of draft-ietf-hpke-pq (the commit of its tag
                 draft-ietf-hpke-pq-05 for the package as it is)
     PQCOMMIT    the commit it is from
+    WYCHEPROOF  testvectors_v1/ of github.com/C2SP/wycheproof (its twelve
+                hpke_*_test.json files)
+    WYCOMMIT    the commit of Wycheproof they are from
 
 Every vector of the KEMs the package has, DHKEM(P-256) and
 DHKEM(X25519), is a line, with each value the RFC's appendix gives:
@@ -26,9 +29,20 @@ package has is a line, whose public key and enc, 1216 and 1120 bytes
 for MLKEM768-X25519, are kept as their SHA3-256: the test derives the
 one and encapsulates the other. Its messages carry no sequence number;
 the script finds each from its nonce. The others are counted.
+
+Of Wycheproof, every case of the twelve hpke_ files is a line: of the
+decrypt files, the recipient's seed, the H(pkRm) the test derives
+again, info, aad, enc, the sealed message and the plaintext; of the
+encap files, the recipient's public key in full (the cases are bad
+keys), the encapsulation's randomness, and what sealing gives; of the
+sequence files, a context and then each message in the order it is
+opened, with its result. An acceptable case must carry a flag in
+ACCEPTABLE, which the test decides for, and the files and suites must
+be the package's: the script stops at anything else.
 """
 import hashlib
 import json
+import os
 import sys
 
 
@@ -36,16 +50,87 @@ def H(b):
     return hashlib.sha3_256(b).hexdigest()
 
 KEMS = {0x0010: "P256", 0x0020: "X25519"}
-KDFS = {0x0001: "Sha256", 0x0003: "Sha512", 0x0010: "Shake128", 0x0011: "Shake256"}
-PQ_KEMS = {0x0010: "P256", 0x0020: "X25519", 0x647a: "MlKem768X25519"}
+KDFS = {0x0001: "Sha256", 0x0002: "Sha384", 0x0003: "Sha512", 0x0010: "Shake128", 0x0011: "Shake256"}
+PQ_KEMS = {0x0010: "P256", 0x0020: "X25519", 0x0040: "MlKem512", 0x0041: "MlKem768", 0x0042: "MlKem1024",
+           0x647a: "MlKem768X25519"}
 AEADS = {0x0001: "Aes128Gcm", 0x0002: "Aes256Gcm", 0x0003: "ChaCha20Poly1305", 0xFFFF: "ExportOnly"}
 NAMES = {0x0012: "DHKEM(P-521)", 0x0021: "DHKEM(X448)"}
 
 
+# The flags of Wycheproof's acceptable cases, which the package opens
+# (hpke_test.dx says why); a new one stops the script.
+ACCEPTABLE = {"LongInfo", "NonCanonicalEncLargeOrder", "Twist", "NonCanonicalPkRmLargeOrder"}
+WY_KEMS = ("x25519", "mlkem512", "mlkem768", "mlkem1024")
+
+
+def wycheproof(wy, wycommit, lib):
+    h = lib.h
+    """The three tables of Wycheproof's HPKE files, and their counts."""
+    decrypt, encap, seq, opens, counts = [], [], [], [], {}
+
+    def suite(g):
+        return [PQ_KEMS[g["kemId"]], KDFS[g["kdfId"]], AEADS[g["aeadId"]]]
+
+    def check(t):
+        counts[t["result"]] = counts.get(t["result"], 0) + 1
+        if t["result"] == "acceptable":
+            assert set(t["flags"]) <= ACCEPTABLE, (t["tcId"], t["flags"])
+        return ",".join(t["flags"]) or "-"
+
+    for kem in WY_KEMS:
+        for kind in ("decrypt", "encap", "sequence"):
+            name = f"hpke_{kem}_{kind}_test.json"
+            j = json.load(open(os.path.join(wy, name), encoding="utf-8"))
+            n = 0
+            for g in j["testGroups"]:
+                for t in g["tests"]:
+                    n += 1
+                    flags = check(t)
+                    head = [kem, str(t["tcId"]), t["result"]] + suite(g)
+                    if kind == "decrypt":
+                        decrypt.append(" ".join(head + [h(t["skRm"]), H(bytes.fromhex(t["pkRm"]))] +
+                                                [h(t[k]) for k in ("info", "aad", "enc", "ct", "pt")] + [flags]))
+                    elif kind == "encap":
+                        encap.append(" ".join(head + [h(t[k]) for k in ("pkRm", "ikmE", "info", "aad", "pt", "enc", "ct")] + [flags]))
+                    else:
+                        assert t["result"] == "valid", t["tcId"]
+                        at = len(seq)
+                        seq.append(" ".join(head + [h(t["skRm"]), H(bytes.fromhex(t["pkRm"]))] +
+                                            [h(t[k]) for k in ("info", "enc")] + [flags]))
+                        for d in t["decryptions"]:
+                            assert d["result"] in ("valid", "invalid"), d
+                            opens.append(f"{at} {d['sequenceNumber']} {d['result']} {h(d['aad'])} {h(d['ct'])} {h(d['pt'])}")
+            assert n == j["numberOfTests"], (name, n)
+    files = 3 * len(WY_KEMS)
+    summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items(), reverse=True))
+    at = f"(github.com/C2SP/wycheproof at {wycommit[:12]})"
+    return [
+        lib.table("wycheproof_decrypt", [
+            "File, case, result, KEM, KDF, AEAD, skRm, H(pkRm), info, aad, enc, the",
+            "sealed message, the plaintext, flags: every case of the hpke_*_decrypt",
+            f"files of Project Wycheproof {at}, opened in the base mode.",
+        ], decrypt),
+        lib.table("wycheproof_encap", [
+            "File, case, result, KEM, KDF, AEAD, pkRm, ikmE, info, aad, plaintext,",
+            "enc, the sealed message, flags: every case of the hpke_*_encap files,",
+            "sealed in the base mode from the encapsulation's randomness ikmE.",
+        ], encap),
+        lib.table("wycheproof_sequence", [
+            "File, case, result, KEM, KDF, AEAD, skRm, H(pkRm), info, enc, flags:",
+            "every case of the hpke_*_sequence files, a recipient's context.",
+        ], seq),
+        lib.table("wycheproof_sequence_open", [
+            "Context (its line above, from 0), the context's sequence number when",
+            "it opens the message, result, aad, the sealed message, the plaintext:",
+            "each message, in the order the context opens it.",
+        ], opens),
+    ], f"{files} files, {sum(counts.values())} cases: {summary}"
+
+
 def main(args, lib):
-    if len(args) != 4:
+    if len(args) != 6:
         sys.exit(__doc__)
-    path, commit, pqpath, pqcommit = args
+    path, commit, pqpath, pqcommit, wy, wycommit = args
     h = lib.h
     vectors = json.load(open(path, encoding="utf-8"))
     lines, seals, exports, left = [], [], [], {}
@@ -73,6 +158,7 @@ def main(args, lib):
         for x in v["exports"]:
             exports.append(f"{n} {h(x['exporter_context'])} {x['L']} {h(x['exported_value'])}")
     notrun = ", ".join(f"{v} of {k}" for k, v in sorted(left.items()))
+    wy_tables, wy_summary = wycheproof(wy, wycommit, lib)
 
     # --- draft-ietf-hpke-pq ---------------------------------------------
     pq, pq_seal, pq_export, pq_left = [], [], [], 0
@@ -131,6 +217,7 @@ def main(args, lib):
         lib.table("hpke_pq_export", [
             "Vector, exporter_context, L, the exported value: every export.",
         ], pq_export),
-    ])
+    ] + wy_tables)
     print(f"vectors {len(lines)}, seals {len(seals)}, exports {len(exports)}; not run: {notrun}")
     print(f"draft vectors {len(pq)}, seals {len(pq_seal)}, exports {len(pq_export)}; not run: {pq_left}")
+    print(f"wycheproof: {wy_summary}")
