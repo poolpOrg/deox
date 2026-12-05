@@ -21,6 +21,10 @@ on:
       - '.github/workflows/platforms.yml'
       - '.github/workflows/release.yml'
   pull_request:
+    # A draft runs nothing: it is not for review yet, and a run of every
+    # job for each of its pushes kept the queue full. Marking it ready
+    # (ready_for_review) runs all of it, and every push after.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'docs/**/*.md'
       - 'editors/**'
@@ -51,6 +55,7 @@ env:
 jobs:
   prose:
     name: prose and editor support
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
     outputs:
@@ -124,7 +129,7 @@ jobs:
   # ci.yml's tests still run, merging the change before they finish.
   all:
     name: ${{ needs.prose.outputs.heavy == 'true' && 'prose gate (ci.yml decides)' || 'all checks' }}
-    if: ${{ always() }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
     needs: [prose]
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
