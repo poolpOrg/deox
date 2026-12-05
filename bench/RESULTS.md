@@ -13,6 +13,37 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-05, cgen: a Simd's shuffle through __builtin_shufflevector
+
+The C backend wrote a shuffle as a vector built lane by lane, and left
+the C compiler to see the permute in it; gcc did not, for some of the
+patterns of ChaCha20's 16x16 transpose on AVX-512, which it built
+through general registers and the stack (`vpinsrd`, `vpextrd`), a fifth
+of the kernel's time. A shuffle to as many lanes as its operands is now
+`__builtin_shufflevector` where the compiler has it, gcc 12's and every
+clang's (`DX_SHUF` in deox_core.h): the transpose is 42 `vpermt2d`. A
+shuffle to another number of lanes stays lane by lane, as do half-float
+lanes and masks: gcc built a 512-bit vector from a 128-bit one through
+the stack under the builtin, a 16-byte store into a 64-byte one that the
+load after waited on, and AES-GCM's 512-bit seal, which widens its state
+that way once a group, went from 18.2 to 12.3 GB/s until it was left out.
+
+`bench/crypto/run.py --runs 5 --ms 300`, main (468b0326) and this,
+AMD Ryzen AI Max+ 395, Linux 7.2, load average 3.8 to 1.2; both agreed on
+all 45 outputs. ChaCha20-Poly1305's rows, MB/s:
+
+| size | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| 1 KiB | 2,687 | 1,744 | 1,818 | 1,916 | 1,919 |
+| 16 KiB | 5,749 | 3,831 | 4,115 | 4,056 | 4,041 |
+| 1 MiB | 6,178 | 4,126 | 4,567 | 4,337 | 4,331 |
+
+The LLVM backend writes shufflevector already. Every other row of the
+two runs is within 4%; on 1 MiB alone, ChaCha20 went from 153 to 128
+µs and Poly1305's vector kernel 147 to 137. With #663's AES-GCM kernels,
+whose state stays in a 512-bit register, the change costs their seal
+2.5% under gcc on 1 MiB (52.2 to 53.7 µs) and nothing under LLVM.
+
 ## 2026-11-30, crypto: ML-DSA and ML-KEM: four Keccaks and a cheaper SampleInBall
 
 #535 step 6 (docs/hwcrypto.md, step 14). Before (curve25519-inline at
