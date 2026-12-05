@@ -1,0 +1,58 @@
+# The playground's compile service, cmd/deox-play, behind nginx's /api/.
+# It compiles what anyone sends it: it runs as its own unprivileged
+# user, may reach nothing but the loopback, reads the system and writes
+# nothing but its private /tmp, and runs each compile through
+# deox-sandbox (bubblewrap: no network, nothing of the system but /usr
+# and /opt/deox). The limits below are for the whole service, the
+# compiles included.
+[Unit]
+Description=deox playground compile service (cmd/deox-play)
+After=network.target
+
+[Service]
+User=deox-play
+Group=deox-play
+ExecStart=/opt/deox/bin/deox-play -addr 127.0.0.1:8484 -deox /opt/deox/bin/deox-sandbox -timeout 20s -max-source 65536 -jobs 1 -cache 256
+Restart=on-failure
+RestartSec=2s
+
+# Limits: memory, processes, CPU, files.
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=64
+CPUQuota=90%
+LimitNOFILE=1024
+LimitCORE=0
+
+# The filesystem: read-only but for a private /tmp; no home, no keys.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/etc/letsencrypt -/srv -/root -/var/lib -/var/log
+UMask=0077
+
+# The network: the loopback alone, which nginx comes in by. AF_NETLINK
+# is bubblewrap's, to bring up the loopback of a request's namespace.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+# No privileges to gain. User namespaces stay allowed: bubblewrap
+# needs them, and they hold no privilege outside themselves.
+# ProtectKernelTunables, ProtectKernelLogs and ProtectHostname are off:
+# each mounts over part of /proc, and the kernel then refuses the fresh
+# /proc bubblewrap mounts in a request's namespace, where the compile
+# sees only its own processes.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target
