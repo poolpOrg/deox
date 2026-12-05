@@ -1508,6 +1508,64 @@ a shape mismatch is in std/tensor.
     `deriv`, `integral` and `roots`, and `cubic_in` and its kin.
     Tested against SciPy's `CubicSpline` and `PchipInterpolator`.
 
+    *Done.* `linear`, `pchip` and `cubic` with `Bc.NotAKnot`,
+    `Bc.Natural` and `Bc.Clamped(d0, dn)`, each a `Piecewise` with
+    `at`, `deriv`, `deriv2`, `at_all`, `integral`, `roots`,
+    `breakpoints`, `degree` and `coefficients`; `linear_in`, `pchip_in`,
+    `cubic_in`, `natural_in` and `clamped_in`, a `PiecewiseIn[X, Y]`;
+    and an `Error` of `Lengths`, `TooFew`, `Unsorted` and `NotFinite`.
+    The construction is SciPy's `CubicHermiteSpline`, `CubicSpline` and
+    `PchipInterpolator`, from SciPy's Python, and the evaluation
+    `PPoly`'s, from `_ppoly.pyx`'s `find_interval`, `evaluate_poly1` and
+    `integrate`. Where it differs from the sketch:
+    - **The splines are SciPy's bit for bit, not within ulps.** SciPy's
+      `solve_banded` calls LAPACK's `dgtsv`, not `gbsv`, for a
+      tridiagonal system, and std/interp is `dgtsv`'s elimination with
+      its row interchanges. Only three points with not-a-knot ends,
+      the one parabola, which SciPy solves by `dgesv` and OpenBLAS's
+      own LU, are within `7.5e-15` instead.
+    - **The integral sums in SciPy's order**, from the start's
+      antiderivative negated, through the whole pieces, to the end's:
+      the difference of the ends first was 8 ulps from SciPy's over an
+      extrapolated range.
+    - **The roots are found by bisection** between each piece's
+      turning points, to the last bit, where SciPy takes a companion
+      matrix's eigenvalues: they agree within `1e-9`. A root at a
+      breakpoint is given once, where SciPy finds it from both pieces
+      a few ulps apart, and a piece that is 0 throughout gives none,
+      where SciPy gives NaN.
+    - **The units forms are one function a boundary condition**,
+      `cubic_in`, `natural_in` and `clamped_in` with the end slopes in
+      `Y / X`, rather than a `BcIn[Y / X]`.
+    - **`NotFinite(i)`** joins the sketch's three errors, for a NaN or
+      an infinity among the points.
+
+    Tested by `scipy_test.dx`, which reads `testdata/scipy/interp.txt`,
+    written by `testdata/scipy/interp.py` with SciPy 1.16.3 and NumPy
+    2.3.5: eight datasets (`sin` on an irregular grid, Runge's
+    function, steps with flat runs, two that reach each of PCHIP's
+    edge cases, and 2, 3 and 4 points), each by linear, PCHIP, and the
+    spline with not-a-knot, natural, clamped and given-slope ends, 48
+    interpolants: the values and both derivatives at 29 points across
+    and a unit beyond the data and at every breakpoint, the integrals
+    over five ranges, one reversed and one beyond the ends, all bit for
+    bit, and the roots. The interpolants call no libm function, so the
+    bits hold on every platform. Changing PCHIP's end slope of three
+    secants, its sign test at the ends or its weights, `dgtsv`'s pivot
+    test, the not-a-knot or natural end equations, the Hermite
+    coefficients, the integral's order or the roots' merging makes the
+    test fail; changing the zero-secant test, the last power of the
+    evaluation or the last breakpoint's interval does not, as each is
+    equivalent in IEEE arithmetic. `interp_test.dx` holds the rest: each
+    error's message, a cubic reproduced with its derivatives, the
+    natural and clamped ends, PCHIP monotone on steps where the spline
+    turns back, linear extension and `at_all`, integrals adding and
+    reversing, roots at 0, and heights in metres over seconds giving a
+    velocity in m/s, an acceleration in m/s², an area in m·s and a
+    root in seconds. internal/checker's `interpunits.dx` holds the
+    compile errors: a slope and an integral taken for metres. All of it
+    under both backends and `-effects`.
+
 15. **The site:** the physics sections of htdocs/for-you.html and
     htdocs/personas.html name quadrature, roots, minimization and
     splines.
