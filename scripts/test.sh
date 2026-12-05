@@ -407,10 +407,11 @@ job_ios() {
 }
 
 # The std packages whose tests do not run in the simulator, and why:
-# iOS has no OpenSSL to link; the simulator's processes find no sh,
+# iOS has no OpenSSL to link (crypto/hpke reaches it through
+# crypto/ecdh, for P-256); the simulator's processes find no sh,
 # echo or sleep to start (os/process, os/pty) and get no SIGWINCH
 # (os/term); and iOS has no Vulkan to link (gpu, tensor/device).
-ios_simulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|net/(http3|https|quic|wss)|os/(process|pty|term)|gpu|tensor/device'
+ios_simulator_skip='crypto/(ecdh|ecdsa|hpke|pkey|rsa|tls|x509)|net/(http3|https|quic|wss)|os/(process|pty|term)|gpu|tensor/device'
 
 # std's tests and the examples' selftests for iossimulator/arm64, run in
 # the booted simulator.
