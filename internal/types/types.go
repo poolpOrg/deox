@@ -1562,6 +1562,12 @@ func isEquatable(t Type, seen map[*Named]bool) bool {
 		if x.Method("equals") != nil {
 			return true
 		}
+		if x.Method("drop") != nil {
+			// A resource is compared by what it is, not by its fields:
+			// two files with the same descriptor number are not the same
+			// file. It derives no equality (SPEC §3).
+			return false
+		}
 		if op, ok := x.Underlying().(*Opaque); ok && op.Name == "List" && len(x.Args) == 1 {
 			// Two lists are equal when their elements are, in order.
 			return isEquatable(x.Args[0], seen)
@@ -1622,7 +1628,9 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 		if x.Method("hash") != nil {
 			return true
 		}
-		if x.Method("equals") != nil {
+		if x.Method("equals") != nil || x.Method("drop") != nil {
+			// Its own equality need not agree with a hash of its fields,
+			// and a resource has no equality derived to agree with.
 			return false
 		}
 		switch u := x.Underlying().(type) {
@@ -1689,6 +1697,9 @@ func whyNotOrdered(t Type, seen map[*Named]bool) string {
 		}
 		if x.Method("compare") != nil || seen[x] {
 			return ""
+		}
+		if x.Method("drop") != nil {
+			return fmt.Sprintf("%s is a resource, which derives no order", x)
 		}
 		switch u := x.Underlying().(type) {
 		case *Basic:

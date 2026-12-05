@@ -1833,7 +1833,10 @@ func (c *Checker) whyNotHashable(t types.Type) string {
 	if n, ok := t.(*types.Named); ok && n.Method("equals") != nil && n.Method("hash") == nil {
 		return fmt.Sprintf("%s cannot be hashed: it has an equals() method and no hash(), and values that are equal must hash alike; give it a hash() -> u64 method that agrees with equals", t)
 	}
-	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel or a handle); give it a hash() -> u64 method and an equals(), or key by something else", t)
+	if n, ok := t.(*types.Named); ok && n.Method("drop") != nil && n.Method("hash") == nil {
+		return fmt.Sprintf("%s cannot be hashed: it is a resource, which derives neither equality nor a hash, since two that own different things are not the same for having the same fields; give it equals() and a hash() -> u64 that agrees, or key by something else", t)
+	}
+	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel, a handle or a resource); give it a hash() -> u64 method and an equals(), or key by something else", t)
 }
 
 // checkIndexMutMethod checks an index_mut method where it is declared:
