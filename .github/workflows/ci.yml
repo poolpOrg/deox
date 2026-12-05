@@ -672,6 +672,11 @@ jobs:
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
     runs-on: macos-15
     timeout-minutes: 30
+    env:
+      # MoltenVK's Metal without fast math (docs/gpu.md, step 8): the
+      # kernels' SignedZeroInfNanPreserve alone left -0 * 0.37 at 0 on
+      # this runner, and std/tensor/device holds -0 to the processor's.
+      MVK_CONFIG_FAST_MATH_ENABLED: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -734,7 +739,9 @@ jobs:
           # Valgrind does not run on macOS (TestCtValgrind), and no
           # runner has Intel SDE (TestSha512UnderSDE).
           ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE'
-        run: scripts/ci-test.sh ./internal/testrun -timeout 20m
+        # TestCtMsan runs in the ct-msan job and nowhere else, as in
+        # scripts/test.sh's Linux jobs.
+        run: scripts/ci-test.sh ./internal/testrun -timeout 20m -skip '^TestCtMsan$'
       - name: Kernels on MoltenVK
         # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
         # dispatch on gpu.open() and compare with gpu.cpu(), and the

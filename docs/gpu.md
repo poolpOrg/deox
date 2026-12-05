@@ -642,7 +642,10 @@ Each step stands alone, with its own test:
    default honours), and `open` enables `VK_KHR_shader_float_controls`
    where the device offers it, as Vulkan 1.1 needs.
    `TestFloatsKeepSignedZeros` (internal/gpugen) holds the modules to
-   it.
+   it. That was not enough on the macOS runner, where the same test
+   still got 0, so the macOS job turns MoltenVK's fast math off,
+   `MVK_CONFIG_FAST_MATH_ENABLED=0`, as a program that needs -0 kept
+   on MoltenVK must.
 
    Metal has no f64, so a kernel on f64s is the `Error` it is on any
    device without `shaderFloat64`. The fast forms' test leaves its f64

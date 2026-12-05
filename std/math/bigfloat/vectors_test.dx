@@ -325,6 +325,12 @@ fn index_of(names: []string, s: string) -> int {
 // The blocks of testdata/mpfr.txt for the operations named, each
 // against its checksum; at least one block for each name. One test per
 // group of operations, so each stays well inside its time limit.
+//
+// At 4096 bits and more, an operation's blocks are checked in one mode,
+// which goes round the six with the operation: each mode is still
+// held to MPFR at those widths, by some of the operations. All six for
+// every one took this package past twelve minutes on the macOS runner,
+// and the job past its twenty (two thirds of the time was those blocks).
 fn agrees_with_mpfr(names: []string) {
     let mut blocks = 0
     let mut bad = 0
@@ -336,6 +342,7 @@ fn agrees_with_mpfr(names: []string) {
         let prec = strings.parse_int(f[1]) or panic(line)
         let mode = index_of(mode_names[..], f[2])
         assert(op >= 0 && mode >= 0, f"a line of testdata/mpfr.txt: {line}")
+        if prec >= 4096 && mode != op % 6 { continue }
         let (s, sum) = block_at(op, prec as size, mode)
         blocks += 1
         if f"{sum:016x}" != f[4] {
