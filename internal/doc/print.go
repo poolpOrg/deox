@@ -327,7 +327,8 @@ func (p *printer) typ(t ast.Type) {
 		}
 	default:
 		p.problem("%s: a type of a kind this generator does not know (%T)", p.where, t)
-		p.text("?")
+		// Not a bare ?, which is T?'s suffix.
+		p.text("<?>")
 	}
 }
 
