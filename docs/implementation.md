@@ -276,7 +276,8 @@ platform, as Go's `GOOS`/`GOARCH` do, with `DEOX_OS` and `DEOX_ARCH`
 as the defaults; `check` and `emit` take the flag too, and `test` does
 not, since it runs what it builds. The targets are `linux`, `darwin`,
 `openbsd`, `freebsd`, `netbsd` and `windows` on `amd64` and `arm64`, and
-`linux-musl` for Linux with musl. The target picks the platform files
+`linux-musl` for Linux with musl, and a chip as a qualifier of `none`
+(`none-esp32c6/riscv32`, docs/targets.md, "Chips"). The target picks the platform files
 (`_linux.dx`, `_arm64.dx`, `@build(os == "openbsd")`, SPEC §8.5); the
 rest is a C compiler that can build for it: `$CC` if set, else `zig cc`
 if zig is installed, else `clang --target=TRIPLE`, with `-sysroot DIR`

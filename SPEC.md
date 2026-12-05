@@ -5458,7 +5458,12 @@ later steps.
   objects: a musl object and a glibc object of the same unit must not
   meet in one link, so they must not share a cache key, and a spelling
   such as a separate flag would let them. It is not in file selection,
-  where nothing depends on it. Before compiling for another target the
+  where nothing depends on it. A freestanding target names a chip the
+  same way, as a qualifier of `none`: `none-esp32c3/riscv32`,
+  `none-esp32c6/riscv32` and `none-esp32h2/riscv32` are `none/riscv32`
+  for file selection and `@build`, with the chip's ISA, `rv32imc` on
+  the C3 and `rv32imac` on the C6 and the H2, and their own cache keys
+  (docs/microcontrollers.md, step 4). Before compiling for another target the
   driver compiles a three-line probe that includes the headers the
   runtime needs and checks that they are the target's own (a clang with
   no sysroot reads this machine's `/usr/include` for any target, which

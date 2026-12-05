@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,11 +67,16 @@ func TestTriples(t *testing.T) {
 		"none/riscv64":       {"riscv64-unknown-none", "riscv64-freestanding-none"},
 		"none/arm":           {"thumbv7em-unknown-none-eabihf", "thumb-freestanding-eabihf"},
 		"none/riscv32":       {"riscv32-unknown-none", "riscv32-freestanding-none"},
-		"wasi/wasm32":        {"wasm32-wasip1", "wasm32-wasi"},
-		"android/amd64":      {"x86_64-linux-android29", ""},
-		"android/arm64":      {"aarch64-linux-android29", ""},
-		"ios/arm64":          {"arm64-apple-ios15.0", ""},
-		"iossimulator/arm64": {"arm64-apple-ios15.0-simulator", ""},
+		// The chips of docs/microcontrollers.md, step 4: none/riscv32's
+		// triples, their own ISA (TestChipFlags).
+		"none-esp32c3/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
+		"none-esp32c6/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
+		"none-esp32h2/riscv32": {"riscv32-unknown-none", "riscv32-freestanding-none"},
+		"wasi/wasm32":          {"wasm32-wasip1", "wasm32-wasi"},
+		"android/amd64":        {"x86_64-linux-android29", ""},
+		"android/arm64":        {"aarch64-linux-android29", ""},
+		"ios/arm64":            {"arm64-apple-ios15.0", ""},
+		"iossimulator/arm64":   {"arm64-apple-ios15.0-simulator", ""},
 	}
 	for s, w := range want {
 		tg, err := target.Parse(s)
@@ -88,15 +94,37 @@ func TestTriples(t *testing.T) {
 			t.Errorf("%s: %d-bit pointers and a %d-bit size", s, tg.PointerBits(), tg.SizeBits())
 		}
 	}
-	if len(want) != len(target.All())+4 {
-		t.Errorf("the table has %d targets, the compiler knows %d and four musl variants", len(want), len(target.All()))
+	if len(want) != len(target.All())+4+len(target.Boards["riscv32"]) {
+		t.Errorf("the table has %d targets, the compiler knows %d, four musl variants and %d chips", len(want), len(target.All()), len(target.Boards["riscv32"]))
 	}
 	if tg, err := target.Parse("linux-gnu/arm64"); err != nil || tg.String() != "linux/arm64" {
 		t.Errorf("linux-gnu/arm64: %v %v", tg, err)
 	}
-	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "windows/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64"} {
+	for _, bad := range []string{"", "linux", "linux/", "/arm64", "linux/arm64/v8", "plan9/amd64", "windows-msvc/amd64", "windows/386", "darwin-musl/arm64", "linux-/amd64", "linux-uclibc/amd64", "darwin/riscv64", "windows/riscv64", "wasi/riscv64", "linux/riscv32", "android/riscv64", "android/wasm32", "android-musl/arm64", "ios/amd64", "iossimulator/amd64", "ios-musl/arm64", "none-esp32s3/riscv32", "none-esp32c3/arm", "none-esp32c3/riscv64", "linux-esp32c3/riscv32", "none-musl/riscv32", "none-/riscv32"} {
 		if tg, err := target.Parse(bad); err == nil {
 			t.Errorf("%q was accepted as %s", bad, tg)
+		}
+	}
+}
+
+// TestChipFlags checks that a chip of none/riscv32 builds for its own
+// ISA: the ESP32-C3 without the A extension, the C6 and H2 with it
+// (docs/microcontrollers.md, step 4), and that the chip keeps its own
+// objects in the cache while its files are none/riscv32's.
+func TestChipFlags(t *testing.T) {
+	for chip, march := range map[string]string{"esp32c3": "-march=rv32imc", "esp32c6": "-march=rv32imac", "esp32h2": "-march=rv32imac"} {
+		tg, err := target.Parse("none-" + chip + "/riscv32")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(target.FreeArchFlags(tg), march) || !slices.Contains(tg.ArchFlags(), march) {
+			t.Errorf("%s: %v and %v, want %s in both", tg, target.FreeArchFlags(tg), tg.ArchFlags(), march)
+		}
+		if !tg.IsFreestanding() || tg.OS != "none" || tg.Arch != "riscv32" {
+			t.Errorf("%s is not none/riscv32 for its files: %+v", tg, tg)
+		}
+		if objectKey(tg, "clang", nil, "", "x") == objectKey(target.Target{OS: "none", Arch: "riscv32"}, "clang", nil, "", "x") {
+			t.Errorf("%s shares none/riscv32's objects", tg)
 		}
 	}
 }

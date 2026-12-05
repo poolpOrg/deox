@@ -274,9 +274,29 @@ them stays as it is. Only what is a pointer's width changes.
    a CPU without A (`-cpu rv32,a=false,zawrs=false`), where an AMO
    would end it with SIGILL, and its object must hold no AMO, LR or SC.
    The test needs no bare-metal libgcc, so it runs on a developer's
-   machine. `TestFreestanding` adds the `riscv32-c3` case, prog.dx and
-   atomics.dx for rv32imc on that CPU, and atomics.dx on every rv32
-   case, in CI.
+   machine. `TestFreestanding` adds a case for the C3's rv32imc, prog.dx and
+   atomics.dx on that CPU, and atomics.dx on every rv32 case, in CI.
+
+   Part 2 is built. `target.Target` has a `Board`, a chip of
+   `target.Boards`. `Parse` reads `none-esp32c3/riscv32` as it reads
+   `linux-musl/arm64`, and `String` writes it back, and an unknown chip
+   or one on another architecture is refused with the known ones.
+   `FreeArchFlags` gives the C3 `-march=rv32imc` and the C6 and H2
+   `rv32imac`, which the C units and, through `ArchFlags`, the IR are
+   compiled with. File selection and `@build` see `none/riscv32`, and
+   the cache key holds the chip. SPEC §10, docs/targets.md ("Chips")
+   and `deox help` say how a chip qualifies `none`.
+
+   Tested by `TestTriples`, whose table holds the three chips with
+   `none/riscv32`'s triples and whose list of refusals holds a chip
+   on another architecture and on another system. `TestChipFlags`
+   checks each chip's ISA, in the C units' flags and in the IR's, and
+   checks that its objects do not share none/riscv32's cache key.
+   `TestRV32Atomics` now builds for each chip, under both backends:
+   the C3's object holds no AMO, LR or SC and runs on a CPU without A,
+   and the C6's and H2's run on one with it. `TestFreestanding`'s C3
+   case builds for `none-esp32c3/riscv32`, prog.dx and pte.dx included,
+   in CI.
 5. **A real board.** One cheap board (an RP2040, or an STM32 Nucleo),
    with the steps to flash it, run and written down by hand. CI keeps
    qemu.

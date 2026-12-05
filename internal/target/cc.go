@@ -101,6 +101,12 @@ func FreeArchFlags(t Target) []string {
 	case "riscv64":
 		return []string{"-march=rv64gc", "-mabi=lp64d", "-mcmodel=medany"}
 	case "riscv32":
+		if t.Board == "esp32c3" {
+			// rv32imc: no A extension. Its atomics are the runtime's,
+			// in a critical section (deox_free.c).
+			return []string{"-march=rv32imc", "-mabi=ilp32", "-mcmodel=medany"}
+		}
+		// rv32imac, as the ESP32-C6's and H2's are.
 		return []string{"-march=rv32imac", "-mabi=ilp32", "-mcmodel=medany"}
 	case "arm":
 		return []string{"-mthumb", "-mcpu=cortex-m4", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16"}

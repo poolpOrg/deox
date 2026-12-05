@@ -76,10 +76,10 @@ func TestFreestanding(t *testing.T) {
 		// step 7).
 		{"arm", "arm", "", freeWant, ""},
 		{"riscv32", "riscv32", "", freeWant, ""},
-		// The ESP32-C3's rv32imc, without the A extension, under a qemu
-		// CPU without it: every atomic is the runtime's __atomic_*_N
-		// (docs/microcontrollers.md, step 4).
-		{"riscv32-c3", "riscv32", "-march=rv32imc", freeWant, "rv32,a=false,zawrs=false"},
+		// The ESP32-C3, none-esp32c3/riscv32: rv32imc, without the A
+		// extension, under a qemu CPU without it, where every atomic is
+		// the runtime's __atomic_*_N (docs/microcontrollers.md, step 4).
+		{"esp32c3", "riscv32", "", freeWant, "rv32,a=false,zawrs=false"},
 		// A host that would have the panic leave every frame as it is.
 		{"no-cleanup", runtime.GOARCH, "-DDX_PANIC_NO_CLEANUP", strings.Replace(freeWant, "cleanup: the guard\n", "", 1), ""},
 		// More room below a checked frame is the host's to give, less is
@@ -153,12 +153,16 @@ func TestFreestanding(t *testing.T) {
 				buildErrs := ""
 				build := func(src, name, undefined string) (string, error) {
 					obj := filepath.Join(dir, backend+"-"+name+".o")
-					bout, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "none/"+arch, "-o", obj, src)
+					tgt := "none/" + arch
+					if strings.HasPrefix(c.name, "esp32") {
+						tgt = "none-" + c.name + "/" + arch
+					}
+					bout, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", tgt, "-o", obj, src)
 					if code != 0 {
-						t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, bout, errs)
+						t.Fatalf("deox build -target %s %s: exit %d\n%s%s", tgt, filepath.Base(src), code, bout, errs)
 					}
 					buildErrs = errs
-					if strings.Contains(c.cflags, "rv32imc") {
+					if c.name == "esp32c3" {
 						// Nothing of the A extension: no AMO, no LR or SC.
 						objdump := "riscv64-unknown-elf-objdump"
 						if p, err := exec.LookPath("llvm-objdump"); err == nil {
@@ -169,7 +173,7 @@ func TestFreestanding(t *testing.T) {
 							t.Fatalf("%s: %v", objdump, err)
 						}
 						if m := regexp.MustCompile(`(?m)\t(amo[a-z]+\.[wd]|lr\.[wd]|sc\.[wd])\b`).Find(dis); m != nil {
-							t.Errorf("the object of %s for rv32imc has an A instruction: %s", filepath.Base(src), m)
+							t.Errorf("the object of %s for the ESP32-C3 has an A instruction: %s", filepath.Base(src), m)
 						}
 					}
 					nm := "nm"
@@ -289,10 +293,11 @@ func wasmReady(t *testing.T) {
 	}
 }
 
-// TestRV32Atomics runs atomics.dx for none/riscv32 under qemu-riscv32,
-// built by both backends for rv32imac and for the ESP32-C3's rv32imc
-// (docs/microcontrollers.md, step 4). The latter runs on a CPU without
-// the A extension, so an AMO would end it with SIGILL. It needs no
+// TestRV32Atomics runs atomics.dx under qemu-riscv32, built by both
+// backends for none/riscv32 and for the ESP32 chips of
+// docs/microcontrollers.md, step 4. The C3's build, rv32imc, runs on a
+// CPU without the A extension, where an AMO would end it with SIGILL,
+// and its object must hold none. It needs no
 // bare-metal libgcc, as TestFreestanding's riscv32 cases do: the
 // program uses no floats, and the link drops the sections that would
 // call libgcc.
@@ -319,25 +324,27 @@ func TestRV32Atomics(t *testing.T) {
 	if out, err := exec.Command("clang", args...).CombinedOutput(); err != nil {
 		t.Skipf("this clang does not build for riscv32: %v\n%s", err, out)
 	}
-	for _, isa := range []struct{ name, march, cpu string }{
-		{"rv32imac", "", "rv32"},
-		{"rv32imc", "-march=rv32imc", "rv32,a=false,zawrs=false"},
+	for _, isa := range []struct{ name, target, cpu string }{
+		{"rv32imac", "none/riscv32", "rv32"},
+		{"esp32c3", "none-esp32c3/riscv32", "rv32,a=false,zawrs=false"},
+		{"esp32c6", "none-esp32c6/riscv32", "rv32"},
+		{"esp32h2", "none-esp32h2/riscv32", "rv32"},
 	} {
 		for _, backend := range []string{"c", "llvm"} {
 			t.Run(isa.name+"/"+backend, func(t *testing.T) {
-				t.Setenv("DEOX_CFLAGS", strings.TrimSpace(isa.march+" -ffunction-sections -fdata-sections"))
+				t.Setenv("DEOX_CFLAGS", "-ffunction-sections -fdata-sections")
 				obj, bin := filepath.Join(dir, isa.name+"-"+backend+".o"), filepath.Join(dir, isa.name+"-"+backend+".elf")
-				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "none/riscv32", "-o", obj, src); code != 0 {
-					t.Fatalf("deox build: exit %d\n%s%s", code, out, errs)
+				if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", isa.target, "-o", obj, src); code != 0 {
+					t.Fatalf("deox build -target %s: exit %d\n%s%s", isa.target, code, out, errs)
 				}
-				if isa.march != "" {
+				if isa.name == "esp32c3" {
 					if p, err := exec.LookPath("llvm-objdump"); err == nil {
 						dis, err := exec.Command(p, "-d", obj).Output()
 						if err != nil {
 							t.Fatal(err)
 						}
 						if m := regexp.MustCompile(`(?m)\t(amo[a-z]+\.[wd]|lr\.[wd]|sc\.[wd])\b`).Find(dis); m != nil {
-							t.Errorf("the object for rv32imc has an A instruction: %s", m)
+							t.Errorf("the object for the ESP32-C3 has an A instruction: %s", m)
 						}
 					}
 				}
