@@ -73,10 +73,23 @@ sums and products are formed in, is SymPy&#39;s.</p>
 make_pow or make_fn, which apply SymPy&#39;s automatic evaluation.</p>
 <p>Numeric evaluation: in f64, in Complex[f64], and through lambdify a
 tree flattened once into a stack program for a hot loop.</p>
+<p>expand: products and integer powers of sums multiplied out, as SymPy
+1.14&#39;s expand with its mul and multinomial hints, deep, forms them:
+exp(a + b), (x*y)**z and log(x*y) are left alone.</p>
 <p>The two orders of SymPy that the canonical form and the text keep:
 the sort key, which orders the factors of a product, and the
 printing order of a sum&#39;s terms, by their monomials in lexicographic
 order and then by their numeric coefficients.</p>
+<p>Rational functions: an expression as a quotient of two polynomials,
+poly.MPoly, in its generators, the symbols and the other atoms it is
+rational in (sin(x), exp(x), sqrt(2), pi, i), each power split as
+SymPy&#39;s decompose_power splits it, so exp(2*x) is exp(x)**2. A
+generator is independent of the others: sqrt(2)**2 == 2 and
+i**2 == -1 are known to the canonical form, not to the polynomials.</p>
+<p>cancel, together, factor, collect and simplify are this package&#39;s
+own normal forms (docs/symbolic.md, &#34;What simplification promises&#34;),
+with SymPy&#39;s conventions where they cost nothing; the tests compare
+them with SymPy&#39;s by value.</p>
 <p>Series: the Taylor or Laurent expansion of an expression about a
 point, by arithmetic on truncated power series whose coefficients
 are expressions, composing each function&#39;s own Taylor series rather
@@ -117,6 +130,12 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#eval_f64"><code>pub fn eval_f64(e: Expr, env: Map[string, f64]) -&gt; Result[f64, Error]</code></a></li>
 <li><a href="#eval_c64"><code>pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -&gt; Result[complex.Complex[f64], Error]</code></a></li>
 <li><a href="#lambdify"><code>pub fn lambdify(e: Expr, vars: []string) -&gt; fn([]f64) -&gt; f64</code></a></li>
+<li><a href="#expand"><code>pub fn expand(e: Expr) -&gt; Expr</code></a></li>
+<li><a href="#cancel"><code>pub fn cancel(e: Expr) -&gt; Expr</code></a></li>
+<li><a href="#together"><code>pub fn together(e: Expr) -&gt; Expr</code></a></li>
+<li><a href="#collect"><code>pub fn collect(e: Expr, x: Expr) -&gt; Expr</code></a></li>
+<li><a href="#simplify"><code>pub fn simplify(e: Expr) -&gt; Expr</code></a></li>
+<li><a href="#factor"><code>pub fn factor(e: Expr) -&gt; Expr</code></a></li>
 <li><a href="#series"><code>pub fn series(e: Expr, x: Expr, at: Expr, n: int) -&gt; Result[Series, Error]</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Expr, Error]</code></a></li>
 <li><a href="#Constant"><code>pub enum Constant { ... }</code></a></li>
@@ -156,6 +175,8 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#Series.low"><code>pub fn (s: Series) low() -&gt; int</code></a></li>
 <li><a href="#Series.polynomial"><code>pub fn (s: Series) polynomial() -&gt; Expr</code></a></li>
 <li><a href="#Series.format"><code>pub fn (s: Series) format() -&gt; string</code></a></li>
+<li><a href="#Series.latex"><code>pub fn (s: Series) latex() -&gt; string</code></a></li>
+<li><a href="#Series.mime_bundle"><code>pub fn (s: Series) mime_bundle() -&gt; Map[string, string]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -278,6 +299,44 @@ value for is an error.</p>
 flattened once into a stack program, which evaluates as eval_f64
 does, to the same bits, without walking the tree. Panics on a
 symbol not among vars, and on i.</p>
+<h3 id="expand"><a href="#expand">fn expand</a></h3>
+<pre>pub fn expand(e: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>e with products and positive integer powers of sums multiplied out,
+everywhere in it, function arguments included, a sum over a product
+of sums distributed: (x + 1)**2 is x**2 + 2*x + 1, (x + 1)*(x - 1)
+is x**2 - 1, and 1/(x*(x + 1)) is 1/(x**2 + x). A negative integer
+power below -1 of a sum is expanded under 1/: (x + 1)**-2 is
+1/(x**2 + 2*x + 1). A number to a sum is split, 2**(x + 1) being
+2*2**x; exp(x + 1) is left as it is, as are (x*y)**z and log(x*y).</p>
+<h3 id="cancel"><a href="#cancel">fn cancel</a></h3>
+<pre>pub fn cancel(e: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>e as one fraction p/q, p and q expanded polynomials in e&#39;s generators
+with their gcd divided out, integer coefficients with no common
+factor, and q&#39;s leading coefficient positive: (x**2 - 1)/(x - 1) is
+x + 1, 1/x + 1/y is (x + y)/(x*y). A function&#39;s argument is left
+as it is.</p>
+<h3 id="together"><a href="#together">fn together</a></h3>
+<pre>pub fn together(e: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>e as one fraction over the lcm of its denominators, not cancelled:
+x/(x + 1) + 1/x is (x**2 + x + 1)/(x**2 + x).</p>
+<h3 id="collect"><a href="#collect">fn collect</a></h3>
+<pre>pub fn collect(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>e&#39;s terms grouped by their power of x: a x**2 + b x**2 + c is
+x**2*(a + b) + c. e is not expanded first.</p>
+<h3 id="simplify"><a href="#simplify">fn simplify</a></h3>
+<pre>pub fn simplify(e: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>cancel(e), or its factor when that has fewer nodes. No
+trigonometric, power or logarithm identity is applied, so it promises
+what cancel does and no more.</p>
+<h3 id="factor"><a href="#factor">fn factor</a></h3>
+<pre>pub fn factor(e: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
+<p>e factored: a rational function in one symbol into irreducible
+factors over the rationals, as SymPy&#39;s factor writes it, 2*(x - 1)*(x
++ 1) and (x - 1)*(x + 1)/2; in several generators, its numerator&#39;s
+and denominator&#39;s contents and square-free parts taken out, but not
+fully factored. A rational coefficient beside a single sum keeps the
+sum, 2*(x + 1), as SymPy&#39;s does, a form the canonical constructors
+would distribute.</p>
 <h3 id="series"><a href="#series">fn series</a></h3>
 <pre>pub fn series(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>, at: <a href="#Expr">Expr</a>, n: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Series">Series</a>, <a href="#Error">Error</a>]</pre>
 <p>The series of e in the symbol x about at, to order n: the terms of
@@ -479,6 +538,18 @@ there is none.</p>
 <pre>pub fn (s: <a href="#Series">Series</a>) format() -&gt; string</pre>
 <p>The terms from the lowest power up, then the O term as SymPy writes
 it: 1 + x + x**2/2 + O(x**3), or O((x - 1)**3, (x, 1)) about 1.</p>
+</div>
+<h4 id="Series.latex"><a href="#Series.latex">fn (Series) latex</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Series">Series</a>) latex() -&gt; string</pre>
+<p>The series in SymPy&#39;s LaTeX: 1 + x + \frac{x^{2}}{2} +
+O\left(x^{3}\right), and about 1 O\left(\left(x - 1\right)^{3}; x\rightarrow 1\right).</p>
+</div>
+<h4 id="Series.mime_bundle"><a href="#Series.mime_bundle">fn (Series) mime_bundle</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Series">Series</a>) mime_bundle() -&gt; <a href="prelude.html#Map">Map</a>[string, string]</pre>
+<p>What a notebook shows the series as: its LaTeX between $$, as
+text/latex, as an Expr&#39;s mime_bundle does.</p>
 </div>
 </main>
 

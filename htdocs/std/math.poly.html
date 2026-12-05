@@ -78,6 +78,13 @@ Zassenhaus&#39; algorithm with Hensel lifting.</p>
 <p>Polynomials over the integers, whose coefficients have no <code>/</code>:
 content, primitive part, the gcd by subresultants, and the resultant
 and discriminant through the rationals.</p>
+<p>MPoly: sparse polynomials in several variables over the rationals,
+for std/math/sym&#39;s rational functions (docs/symbolic.md), whose
+number of variables is known only when the program runs. A term is
+an exponent vector and a coefficient; the terms are kept in graded
+reverse lexicographic order, the highest first, none with a zero
+coefficient, so each polynomial has one representation and <code>==</code>
+compares them.</p>
 <p>Roots: the rational roots, and the real roots isolated exactly and
 refined to any width, by Descartes&#39; rule of signs with bisection.</p>
 <p>Polynomials over GF(p) with p a value, below 2^63: what factor_mod
@@ -112,6 +119,11 @@ trailing zero.</p>
 <li><a href="#gcd_int"><code>pub fn gcd_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -&gt; Poly[bigint.Int]</code></a></li>
 <li><a href="#resultant_int"><code>pub fn resultant_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
 <li><a href="#discriminant_int"><code>pub fn discriminant_int(p: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
+<li><a href="#mzero"><code>pub fn mzero(n: size) -&gt; MPoly</code></a></li>
+<li><a href="#mconst"><code>pub fn mconst(n: size, c: rational.Rational) -&gt; MPoly</code></a></li>
+<li><a href="#mvar"><code>pub fn mvar(n: size, i: size) -&gt; MPoly</code></a></li>
+<li><a href="#mterm"><code>pub fn mterm(c: rational.Rational, e: []u32) -&gt; MPoly</code></a></li>
+<li><a href="#mgcd"><code>pub fn mgcd(a: MPoly, b: MPoly) -&gt; MPoly</code></a></li>
 <li><a href="#rational_roots"><code>pub fn rational_roots(f: Poly[rational.Rational]) -&gt; List[rational.Rational]</code></a></li>
 <li><a href="#real_roots"><code>pub fn real_roots(f: Poly[rational.Rational]) -&gt; List[(rational.Rational, rational.Rational)]</code></a></li>
 <li><a href="#refine"><code>pub fn refine(f: Poly[rational.Rational], iv: (rational.Rational, rational.Rational), eps: rational.Rational) -&gt; (rational.Rational, rational.Rational)</code></a></li>
@@ -137,6 +149,29 @@ trailing zero.</p>
 <li><a href="#Poly.map"><code>pub fn (p: Poly[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -&gt; U) -&gt; Poly[U]</code></a></li>
 <li><a href="#Poly.format"><code>pub fn (p: Poly[T]) format() -&gt; string</code></a></li>
 <li><a href="#Poly.format_in"><code>pub fn (p: Poly[T]) format_in(v: string) -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#MPoly"><code>pub struct MPoly { ... }</code></a>
+<ul>
+<li><a href="#MPoly.nvars"><code>pub fn (p: MPoly) nvars() -&gt; size</code></a></li>
+<li><a href="#MPoly.is_zero"><code>pub fn (p: MPoly) is_zero() -&gt; bool</code></a></li>
+<li><a href="#MPoly.len"><code>pub fn (p: MPoly) len() -&gt; size</code></a></li>
+<li><a href="#MPoly.term"><code>pub fn (p: MPoly) term(i: size) -&gt; (List[u32], rational.Rational)</code></a></li>
+<li><a href="#MPoly.constant"><code>pub fn (p: MPoly) constant() -&gt; rational.Rational</code></a></li>
+<li><a href="#MPoly.lead"><code>pub fn (p: MPoly) lead() -&gt; rational.Rational</code></a></li>
+<li><a href="#MPoly.degree"><code>pub fn (p: MPoly) degree(i: size) -&gt; int</code></a></li>
+<li><a href="#MPoly.add"><code>pub fn (p: MPoly) add(q: MPoly) -&gt; MPoly</code></a></li>
+<li><a href="#MPoly.neg"><code>pub fn (p: MPoly) neg() -&gt; MPoly</code></a></li>
+<li><a href="#MPoly.sub"><code>pub fn (p: MPoly) sub(q: MPoly) -&gt; MPoly</code></a></li>
+<li><a href="#MPoly.scale"><code>pub fn (p: MPoly) scale(k: rational.Rational) -&gt; MPoly</code></a></li>
+<li><a href="#MPoly.mul"><code>pub fn (p: MPoly) mul(q: MPoly) -&gt; MPoly</code></a></li>
+<li><a href="#MPoly.pow"><code>pub fn (p: MPoly) pow(k: u64) -&gt; MPoly</code></a></li>
+<li><a href="#MPoly.div_rem"><code>pub fn (p: MPoly) div_rem(d: MPoly) -&gt; (MPoly, MPoly)</code></a></li>
+<li><a href="#MPoly.divide"><code>pub fn (p: MPoly) divide(d: MPoly) -&gt; Option[MPoly]</code></a></li>
+<li><a href="#MPoly.content"><code>pub fn (p: MPoly) content() -&gt; rational.Rational</code></a></li>
+<li><a href="#MPoly.primitive"><code>pub fn (p: MPoly) primitive() -&gt; MPoly</code></a></li>
+<li><a href="#MPoly.format_in"><code>pub fn (p: MPoly) format_in(names: []string) -&gt; string</code></a></li>
+<li><a href="#MPoly.derivative"><code>pub fn (p: MPoly) derivative(v: size) -&gt; MPoly</code></a></li>
 </ul>
 </li>
 </ul>
@@ -262,6 +297,23 @@ over the rationals, where every quotient is exact.</p>
 <h3 id="discriminant_int"><a href="#discriminant_int">fn discriminant_int</a></h3>
 <pre>pub fn discriminant_int(p: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
 <p>The discriminant of p over the integers, an integer.</p>
+<h3 id="mzero"><a href="#mzero">fn mzero</a></h3>
+<pre>pub fn mzero(n: size) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>The zero polynomial in n variables.</p>
+<h3 id="mconst"><a href="#mconst">fn mconst</a></h3>
+<pre>pub fn mconst(n: size, c: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>The constant c in n variables.</p>
+<h3 id="mvar"><a href="#mvar">fn mvar</a></h3>
+<pre>pub fn mvar(n: size, i: size) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>The variable i of n.</p>
+<h3 id="mterm"><a href="#mterm">fn mterm</a></h3>
+<pre>pub fn mterm(c: <a href="math.rational.html#Rational">rational.Rational</a>, e: []u32) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>The monomial c x^e.</p>
+<h3 id="mgcd"><a href="#mgcd">fn mgcd</a></h3>
+<pre>pub fn mgcd(a: <a href="#MPoly">MPoly</a>, b: <a href="#MPoly">MPoly</a>) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>The greatest common divisor, primitive: coprime integer coefficients
+and a positive leading one, by recursion on the variables with
+contents and primitive remainder sequences. gcd(0, 0) is 0.</p>
 <h3 id="rational_roots"><a href="#rational_roots">fn rational_roots</a></h3>
 <pre>pub fn rational_roots(f: <a href="#Poly">Poly</a>[<a href="math.rational.html#Rational">rational.Rational</a>]) -&gt; <a href="prelude.html#List">List</a>[<a href="math.rational.html#Rational">rational.Rational</a>]</pre>
 <p>The distinct rational roots of f, in increasing order: the roots of
@@ -390,6 +442,113 @@ highest degree first: each coefficient as its own format writes it,
 a one left out and a leading minus written as subtraction, so no
 order on T is needed; a coefficient whose text has a sign past its
 first character, a complex number or a polynomial, in parentheses.</p>
+</div>
+<h3 id="MPoly"><a href="#MPoly">struct MPoly</a></h3>
+<pre>pub struct MPoly {
+    // private fields omitted
+}</pre>
+<p>A polynomial in n variables with rational coefficients.</p>
+<h4 id="MPoly.nvars"><a href="#MPoly.nvars">fn (MPoly) nvars</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) nvars() -&gt; size</pre>
+<p>The number of variables.</p>
+</div>
+<h4 id="MPoly.is_zero"><a href="#MPoly.is_zero">fn (MPoly) is_zero</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) is_zero() -&gt; bool</pre>
+<p>Whether p is zero.</p>
+</div>
+<h4 id="MPoly.len"><a href="#MPoly.len">fn (MPoly) len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) len() -&gt; size</pre>
+<p>The number of terms.</p>
+</div>
+<h4 id="MPoly.term"><a href="#MPoly.term">fn (MPoly) term</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) term(i: size) -&gt; (<a href="prelude.html#List">List</a>[u32], <a href="math.rational.html#Rational">rational.Rational</a>)</pre>
+<p>Term i, the highest first: its exponents and coefficient.</p>
+</div>
+<h4 id="MPoly.constant"><a href="#MPoly.constant">fn (MPoly) constant</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) constant() -&gt; <a href="math.rational.html#Rational">rational.Rational</a></pre>
+<p>The constant term.</p>
+</div>
+<h4 id="MPoly.lead"><a href="#MPoly.lead">fn (MPoly) lead</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) lead() -&gt; <a href="math.rational.html#Rational">rational.Rational</a></pre>
+<p>The leading coefficient, in graded reverse lexicographic order; zero
+for zero.</p>
+</div>
+<h4 id="MPoly.degree"><a href="#MPoly.degree">fn (MPoly) degree</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) degree(i: size) -&gt; int</pre>
+<p>The degree in variable i, -1 for zero.</p>
+</div>
+<h4 id="MPoly.add"><a href="#MPoly.add">fn (MPoly) add</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) add(q: <a href="#MPoly">MPoly</a>) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>p + q.</p>
+</div>
+<h4 id="MPoly.neg"><a href="#MPoly.neg">fn (MPoly) neg</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) neg() -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>-p.</p>
+</div>
+<h4 id="MPoly.sub"><a href="#MPoly.sub">fn (MPoly) sub</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) sub(q: <a href="#MPoly">MPoly</a>) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>p - q.</p>
+</div>
+<h4 id="MPoly.scale"><a href="#MPoly.scale">fn (MPoly) scale</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) scale(k: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>p times the rational k.</p>
+</div>
+<h4 id="MPoly.mul"><a href="#MPoly.mul">fn (MPoly) mul</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) mul(q: <a href="#MPoly">MPoly</a>) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>p q.</p>
+</div>
+<h4 id="MPoly.pow"><a href="#MPoly.pow">fn (MPoly) pow</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) pow(k: u64) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>p to the n, <code>p ** n</code>.</p>
+</div>
+<h4 id="MPoly.div_rem"><a href="#MPoly.div_rem">fn (MPoly) div_rem</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) div_rem(d: <a href="#MPoly">MPoly</a>) -&gt; (<a href="#MPoly">MPoly</a>, <a href="#MPoly">MPoly</a>)</pre>
+<p>(q, r) with p = q d + r, by repeated division by d&#39;s leading term;
+r has no term its leading monomial divides. d is not zero.</p>
+</div>
+<h4 id="MPoly.divide"><a href="#MPoly.divide">fn (MPoly) divide</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) divide(d: <a href="#MPoly">MPoly</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#MPoly">MPoly</a>]</pre>
+<p>p / d when d divides p exactly, else None.</p>
+</div>
+<h4 id="MPoly.content"><a href="#MPoly.content">fn (MPoly) content</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) content() -&gt; <a href="math.rational.html#Rational">rational.Rational</a></pre>
+<p>The gcd of the numerators over the lcm of the denominators of p&#39;s
+coefficients, signed as p&#39;s leading coefficient: p is its content
+times a polynomial with coprime integer coefficients and a positive
+leading one.</p>
+</div>
+<h4 id="MPoly.primitive"><a href="#MPoly.primitive">fn (MPoly) primitive</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) primitive() -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>p over its content: coprime integer coefficients, the leading one
+positive.</p>
+</div>
+<h4 id="MPoly.format_in"><a href="#MPoly.format_in">fn (MPoly) format_in</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) format_in(names: []string) -&gt; string</pre>
+<p>The polynomial in variables named by names, the highest term first:
+3*x**2*y - x + 1/2.</p>
+</div>
+<h4 id="MPoly.derivative"><a href="#MPoly.derivative">fn (MPoly) derivative</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) derivative(v: size) -&gt; <a href="#MPoly">MPoly</a></pre>
+<p>The partial derivative by variable v.</p>
 </div>
 </main>
 

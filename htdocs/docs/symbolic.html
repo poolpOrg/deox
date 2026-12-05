@@ -35,8 +35,9 @@
 <main>
 <h1 id="symbolic-maths-a-design-sketch"><a href="#symbolic-maths-a-design-sketch">Symbolic maths: a design sketch</a></h1>
 <p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, this page and std/math/sym's expressions, and
-step 3's calculus, substitution, evaluation and series. It is written to find
+would be built" are done, and step 3: this page, std/math/sym's
+expressions, and calculus, substitution, evaluation, series and the
+rational-function operations, with std/math/poly's MPoly. It is written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -402,10 +403,10 @@ compared as in step 2; <code>eval_f64</code> within 4 ulps of SymPy's <code>eval
 at drawn points; and the promise of "What simplification promises",
 checked by <code>cancel(expand(a - b))</code> being zero over pairs that SymPy
 says are equal as rational functions.</p>
-<p><em>In part:</em> <code>diff</code>, <code>diff_n</code>, <code>subs</code>, <code>subs1</code>, <code>has</code>,
-<code>eval_exact</code>, <code>eval_f64</code>, <code>eval_c64</code> and <code>lambdify</code>, and in a second
-part <code>series</code>. The rational-function operations are the part still
-to come.
+<p><em>Done,</em> in three parts. The first: <code>diff</code>, <code>diff_n</code>, <code>subs</code>,
+<code>subs1</code>, <code>has</code>, <code>eval_exact</code>, <code>eval_f64</code>, <code>eval_c64</code> and
+<code>lambdify</code>. The second: <code>series</code>. The third: <code>expand</code>, <code>cancel</code>,
+<code>together</code>, <code>factor</code>, <code>collect</code> and <code>simplify</code>, with <code>poly.MPoly</code>.
 <code>scripts/sym_calculus_vectors.py</code> draws 2,000 expressions from step
 2's grammar, and on every one:</p>
 <ul>
@@ -490,6 +491,77 @@ is <code>1 - (x - 1) + (x - 1)**2 + O((x - 1)**3, (x, 1))</code>, where
 SymPy writes <code>2 + (x - 1)**2 - x</code>. About 0, and where SymPy
 writes its terms by powers too, the texts are the same.</li>
 </ul>
+<p>The third part, the rational-function operations:</p>
+<ul>
+<li>**<code>expand</code> is SymPy's exactly.** It follows <code>_expand_hint</code>,
+<code>Pow._eval_expand_multinomial</code> and <code>Mul._eval_expand_mul</code>, so on
+2,000 drawn expressions the form and the text are SymPy's
+<code>expand</code> with its <code>mul</code> and <code>multinomial</code> hints. <code>exp(a + b)</code>,
+<code>(x*y)**z</code> and <code>log(x*y)</code> are left alone, as this page chose.</li>
+<li>**The other operations go through <code>poly.MPoly</code>:** sparse
+polynomials in several variables over the rationals, in graded
+reverse lexicographic order. They are std/math/poly's, and settle
+docs/polynomials.md's question about a multivariate type. The gcd
+works by recursion on the variables, with contents and primitive
+remainder sequences. On 300 drawn pairs with a common factor it is
+SymPy's gcd, up to a rational factor.</li>
+<li><strong>An expression becomes a quotient of two MPolys</strong> in its
+generators: its symbols and the other atoms it is rational in,
+each power split as SymPy's <code>decompose_power</code> splits it, so
+<code>exp(2*x)</code> is <code>exp(x)**2</code>. The generators are sorted by the sort
+key, as SymPy sorts them. They are independent of one another:
+<code>sqrt(2)**2 == 2</code> and <code>i**2 == -1</code> are known to the canonical form,
+not to the polynomials.</li>
+<li>
+<p><strong>The normal forms are this package's own,</strong> as this page
+describes them. They take SymPy's conventions where those cost
+nothing.</p>
+<ul>
+<li><code>cancel</code> gives p/q with their gcd divided out, integer
+coefficients with no common factor, and q's leading coefficient
+positive. That is SymPy's (2*x + 2)/(4*x) = (x + 1)/(2*x), not
+the monic q this page first said.</li>
+<li><code>together</code> uses the lcm of the denominators.</li>
+<li><code>factor</code> in one symbol is poly's factoring, written as SymPy's
+factor writes it: a rational coefficient beside a single sum
+keeps the sum, <code>2*(x + 1)</code>, as SymPy's <code>_keep_coeff</code> does, a
+form the canonical constructors would distribute. In several
+generators, <code>factor</code> takes out the content and the square-free
+part.</li>
+<li><code>collect</code> groups the terms by their powers of x without
+expanding first, and <code>simplify</code> is <code>cancel</code>, or its <code>factor</code>
+when that has fewer nodes.</li>
+</ul>
+</li>
+</ul>
+<p><code>scripts/sym_rational_vectors.py</code> draws 800 expressions. On every
+one:</p>
+<ul>
+<li>each of the five operations keeps the value at a complex point;</li>
+<li><code>cancel</code>'s p and q have no common factor;</li>
+<li><code>cancel</code> and <code>together</code> are idempotent;</li>
+<li>this page's promise holds: <code>cancel(expand(e - b))</code> is zero for
+each of SymPy's <code>cancel</code>, <code>together</code>, <code>factor</code> and <code>collect</code>
+results b in the same generators. 28 of SymPy's 3,200 results
+rewrite an atom instead (<code>exp(y - z)</code> as <code>exp(y)*exp(-z)</code>,
+<code>log(-2*x)</code> as <code>log(-x) + log(2)</code>), and fall outside it.</li>
+</ul>
+<p>The texts that are SymPy's, of the 800:</p>
+<table>
+<thead>
+<tr><th>Operation</th><th>SymPy's text</th></tr>
+</thead>
+<tbody>
+<tr><td><code>cancel</code></td><td>785</td></tr>
+<tr><td><code>together</code></td><td>605, since sym's denominators are expanded and SymPy's often factored</td></tr>
+<tr><td><code>factor</code></td><td>681</td></tr>
+<tr><td><code>collect</code></td><td>797</td></tr>
+</tbody>
+</table>
+<p>On 300 drawn rational functions in x alone, <code>factor</code> is SymPy's in
+form and text.</p>
+<p><code>Series</code> also has <code>latex</code>, SymPy's, and step 4's <code>mime_bundle</code> over
+it, so a series shows in a notebook as an expression does.</p>
 </li>
 </ol>
 <ol>

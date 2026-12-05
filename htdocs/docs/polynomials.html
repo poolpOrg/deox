@@ -335,8 +335,9 @@ results would not be the same bits under both backends and on every
 target. std's other numbers are deoxlang; these are too.</li>
 <li><strong>A sparse univariate type.</strong> It wins for <code>x^1000000 + 1</code>, which is
 rare outside cryptography, whose rings Z_q[x]/(x^n + 1) are dense
-anyway. Several variables are <code>Poly[Poly[T]]</code>; whether #469 wants a
-sparse multivariate type is its sketch's question.</li>
+anyway. Several variables are <code>Poly[Poly[T]]</code>, or <code>MPoly</code>, the
+sparse multivariate type #469's step 3 added for symbolic rational
+functions.</li>
 <li>**<code>/</code> and <code>%</code> on <code>Poly</code>.** See the end of "Polynomials".</li>
 <li><strong>A quadratic sieve in step 2.</strong> ECM first; see the open questions.</li>
 </ul>
