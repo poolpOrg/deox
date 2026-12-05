@@ -378,7 +378,7 @@ the conversion checks written in 64-bit arithmetic where both sides
 fit it (a sign test and an unsigned compare), and <code>i128</code>/<code>u128</code> as
 two words with the runtime's helpers where the C compiler has no
 <code>__int128</code> (<code>DX_NO_INT128</code>). The hash's product becomes two 64-bit
-halves. Test: mixedints.dx, offsettrap.dx and the 128-bit programs
+halves. Test: mixedints.dx, negindex.dx and the 128-bit programs
 of <code>TestPrograms</code> built on the host with <code>-DDX_NO_INT128</code>, the same
 output and the same traps.</p>
 <p><em>Done.</em> Without <code>__int128</code>, a compiler that has none or
@@ -404,7 +404,7 @@ things still need <code>__int128</code>: secrets of 128 bits (the barrier and
 the constant-time comparisons) and the LLVM backend's C side, which
 no 32-bit target uses before step 6.
 Tested by <code>TestProgramsWithoutInt128</code>: wide128.dx, mixedints.dx,
-offsettrap.dx, powers.dx, convert.dx, limits.dx, intops.dx,
+negindex.dx, powers.dx, convert.dx, limits.dx, intops.dx,
 corners.dx, exactconst.dx, bits.dx, boolint.dx, ordinals.dx,
 backendsagree.dx, clayout.dx, bignum.dx and ciphers.dx, built with
 <code>DX_NO_INT128</code> and <code>__int128</code> defined to a name nothing declares,

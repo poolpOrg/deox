@@ -228,8 +228,6 @@ joining them, closures there included (docs/hwcrypto.md);</li>
 <li>a constant index below the length of a fixed array, or one masked or
 reduced by a constant that keeps it below, <code>a[i &amp; 15]</code> or <code>a[i % 16]</code>
 on a <code>[16]T</code>;</li>
-<li><code>xs[xs.len() - k]</code> for a constant <code>k</code> of at least 1, since the
-subtraction traps below zero;</li>
 <li>an index variable <code>v</code>, or <code>v + j</code> for a constant <code>j</code>, that something
 known bounds where the index is evaluated: <code>v + k &lt; c</code> with <code>c</code> no
 greater than the length of the fixed array, or <code>v + k &lt; xs.len()</code> of
@@ -239,11 +237,23 @@ says so in its body, as do the tests that guard code: the body of
 <code>if v &lt; xs.len()</code> and of <code>while v + 1 &lt; xs.len()</code>, the right of
 <code>v &lt; xs.len() &amp;&amp; ..</code>, the code after <code>if v &gt;= xs.len() { return }</code>.
 <code>v &lt; xs.len() - k</code> says <code>v + k &lt; xs.len()</code>, as
-<code>for v in 0..xs.len() - k</code> does, since the subtraction traps when
-<code>xs</code> is shorter than <code>k</code>; <code>v &lt;= xs.len() - k</code> and <code>..=</code> say one
+<code>for v in 0..xs.len() - k</code> does, whose range is empty when <code>xs</code> is
+shorter than <code>k</code>; <code>v &lt;= xs.len() - k</code> and <code>..=</code> say one
 less, and <code>v + k &lt;= xs.len()</code> for <code>k</code> of at least 1 says
 <code>v + k - 1 &lt; xs.len()</code>. <code>let w = v</code> and <code>w = v</code> give <code>w</code> what is
 known of <code>v</code> there.</li>
+<li>**An index is an <code>int</code>** (§4.1), and one below zero is out of range,
+so each proof of an index variable also needs <code>v</code> at least zero
+where the index is evaluated: <code>v</code> of an unsigned type, a test that
+says so (<code>if v &lt; 0 || v &gt;= xs.len() { return }</code>, the right of
+<code>v &gt;= 0 &amp;&amp; ..</code>), or a local that is never negative. A local is
+never negative when every value it is given is at least zero, a
+constant that is, a length, the values of a <code>for v in lo..hi</code> loop
+from an <code>lo</code> that is, a sum, a product or a quotient of such values,
+a remainder, a right shift or a <code>&amp;</code> of one, a conversion of one, or
+<code>v -= k</code> as the first change of <code>v</code> under an <code>if</code> or a <code>while</code> that
+says <code>v &gt;= k</code>, and nothing takes <code>&amp;v</code> or changes <code>v</code> in a closure.
+<code>xs[xs.len() - 1]</code> keeps its check, as <code>xs</code> may be empty.</li>
 <li>**A load or a store of <code>N</code> lanes** (<code>Simd[T, N].load(xs, v)</code>,
 <code>x.store(&amp;xs, v)</code>, below) is the <code>N</code> indices <code>v</code> to <code>v + N - 1</code> at
 once, under the same facts: proven by <code>v + k &lt; xs.len()</code> with <code>k</code> of
@@ -263,10 +273,12 @@ slice parameter's length, which nothing but the function's own
 assignment of the whole slice or <code>&amp;xs</code> can change. The same tests
 prove what <code>@nopanic</code> asks of a divisor, not zero after
 <code>if d == 0 { return }</code> and at least 1 after <code>if d &lt; 1 { return }</code>,
-and of a shift count below the width (§6.1); the checks of a division
-and a shift stay. An index computed
-from the variable otherwise (<code>a[i - 1]</code>, <code>a[2 * i]</code>), a bound that is
-another variable, a test on another collection: each keeps its check.</p>
+and of a shift count below the width (§6.1), and that a conversion
+of an <code>int</code> at least zero to an unsigned type as wide,
+<code>xs.len() as u64</code>, fits; the checks of a division, a shift and a
+conversion stay. An index computed from the variable otherwise
+(<code>a[i - 1]</code>, <code>a[2 * i]</code>), a bound that is another variable, a test on
+another collection: each keeps its check.</p>
 <p>An index the source proves out of range is an error, not a check that
 will trap: a constant index or slice past the end of a fixed array; an
 index under a test that puts it past the end, <code>xs[i]</code> under
@@ -1262,6 +1274,12 @@ and wasm32. A binding is written against them, and an <code>int</code> passed to
 C is converted with <code>as</code>, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
 a count or fails returns a <code>Result</code>, not minus one.</li>
 </ul>
+<p>Implementation status: #608 step 5. Lengths, capacities and indices
+are <code>int</code> in the checker, both backends and the runtime: an index
+below zero traps, <code>get</code> gives <code>None</code> for one, and a length, a capacity
+or a count below zero traps. Until step 5c renames them out of std and
+refuses them, <code>size</code> and <code>offset</code> are other names of <code>int</code>, and <code>uint</code>
+is still a type.</p>
 <h3 id="42-literals"><a href="#42-literals">4.2 Literals</a></h3>
 <p>Literals are <strong>untyped</strong> until context gives them a type, Go style. <code>x + 1</code>
 works for any integer type without a conversion; <code>1 &lt;&lt; 70</code> is a valid

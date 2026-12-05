@@ -140,21 +140,18 @@ itself included, which is how <code>nan != nan</code> tests for one. There is no
 <code>%</code> on floats; <code>math.fmod</code> is the remainder. <code>math</code> has the rest:
 <code>sqrt</code>, <code>floor</code>, <code>round</code>, <code>sin</code>, <code>pow</code>, and so on.</p>
 <h2 id="conversions"><a href="#conversions">Conversions</a></h2>
-<p>Nothing converts by itself, not even a <code>size</code> to an <code>int</code>:</p>
+<p>Nothing converts by itself, not even a <code>u32</code> to an <code>int</code>:</p>
 <pre class="code" data-lang="dx">fn main() {
-    let count: size = 3
+    let count: u32 = 3
     let total: int = 10
     print(f"{total / count}")
 }</pre>
-<pre class="code">code/04_convert.dx:4:20: mismatched types int and size; there are no implicit conversions, convert one side explicitly
+<pre class="code">code/04_convert.dx:4:20: mismatched types int and u32; there are no implicit conversions, convert one side explicitly
 1 error(s)</pre>
-<p>Two exceptions need no conversion, because nothing is converted in
-them. A comparison takes any two integer types and compares the
-numbers: <code>i &lt; xs.len()</code> works for an <code>int</code> or an <code>offset</code> <code>i</code>, and is
-true when <code>i</code> is negative. And <code>offset</code>, the signed partner of <code>size</code>,
-indexes and slices as a <code>size</code> does (a negative one is out of range)
-and moves one: <code>pos + delta</code> is a <code>size</code>, and traps if it would go
-below zero.</p>
+<p>One exception needs no conversion, because nothing is converted in
+it. A comparison takes any two integer types and compares the
+numbers: <code>i &lt; n</code> works for an <code>int</code> <code>i</code> and a <code>u32</code> <code>n</code>, and is true
+when <code>i</code> is negative.</p>
 <p>A conversion names the type you want after <code>as</code>. It binds tighter than
 arithmetic, so <code>xs.len() as int - 1</code> converts the length and then
 subtracts, and looser than a sign, so <code>-n as u8</code> converts <code>-n</code>:</p>

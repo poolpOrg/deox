@@ -889,13 +889,13 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 <pre class="code">reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; use Option for an absent value
 reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? in let
 2 error(s)</pre>
-<p>An index is a <code>size</code>: <code>xs[i as size]</code>, or declare <code>i: size</code>.</p>
+<p>An index is an <code>int</code>: <code>xs[i as int]</code>, or declare <code>i: int</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let xs = [1, 2, 3]
-    let i: int = 1
+    let i: u32 = 1
     print(f"{xs[i]}")
 }</pre>
-<pre class="code">reference/code/mistakes/intsize.dx:4:17: cannot use a value of type int as size in index
+<pre class="code">reference/code/mistakes/intsize.dx:4:17: cannot use a value of type u32 as int in index
 1 error(s)</pre>
 <p>A moved value is gone: copy it first, <code>keep(s.copy())</code>.</p>
 <pre class="code" data-lang="dx">fn keep(s: own string) -&gt; size { return s.len() }
