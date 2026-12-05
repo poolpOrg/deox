@@ -504,3 +504,78 @@ __attribute__((weak)) double fmod(double a, double b) {
 }
 #endif /* DX_GENERAL_REGS_ONLY */
 
+#if defined(__riscv) && __riscv_xlen == 32
+/* Atomics on rv32 (docs/microcontrollers.md, step 4). A C compiler, and
+ * LLVM for the IR, call __atomic_*_N where the machine has no
+ * instruction for the operation: an 8-byte one on every rv32, which has
+ * no 64-bit AMO, and every size on one without the A extension, such as
+ * the ESP32-C3's rv32imc. Each is a plain load and store in a critical
+ * section, which is atomic on a single core. They are defined under
+ * their libatomic names through asm labels, since C may not define a
+ * builtin's name, and their order arguments are ignored: the section
+ * orders everything. */
+__attribute__((weak)) uintptr_t dx_host_critical_enter(void) {
+	uintptr_t saved;
+	__asm__ volatile("csrrci %0, mstatus, 8" : "=r"(saved) : : "memory");
+	return saved;
+}
+
+__attribute__((weak)) void dx_host_critical_exit(uintptr_t saved) {
+	if (saved & 8) __asm__ volatile("csrsi mstatus, 8" : : : "memory");
+}
+
+#define DX_ATOMIC_RMW(N, T, NAME, EXPR) \
+	T dx_atomic_##NAME##_##N(volatile void *p, T v, int order) __asm__("__atomic_" #NAME "_" #N); \
+	T dx_atomic_##NAME##_##N(volatile void *p, T v, int order) { \
+		(void)order; \
+		uintptr_t s = dx_host_critical_enter(); \
+		T old = *(volatile T *)p; \
+		*(volatile T *)p = (T)(EXPR); \
+		dx_host_critical_exit(s); \
+		return old; \
+	}
+
+#define DX_ATOMIC_N(N, T) \
+	T dx_atomic_load_##N(const volatile void *p, int order) __asm__("__atomic_load_" #N); \
+	T dx_atomic_load_##N(const volatile void *p, int order) { \
+		(void)order; \
+		uintptr_t s = dx_host_critical_enter(); \
+		T v = *(const volatile T *)p; \
+		dx_host_critical_exit(s); \
+		return v; \
+	} \
+	void dx_atomic_store_##N(volatile void *p, T v, int order) __asm__("__atomic_store_" #N); \
+	void dx_atomic_store_##N(volatile void *p, T v, int order) { \
+		(void)order; \
+		uintptr_t s = dx_host_critical_enter(); \
+		*(volatile T *)p = v; \
+		dx_host_critical_exit(s); \
+	} \
+	bool dx_atomic_cas_##N(volatile void *p, void *expected, T desired, int ok, int fail) __asm__("__atomic_compare_exchange_" #N); \
+	bool dx_atomic_cas_##N(volatile void *p, void *expected, T desired, int ok, int fail) { \
+		(void)ok, (void)fail; \
+		uintptr_t s = dx_host_critical_enter(); \
+		T cur = *(volatile T *)p; \
+		bool same = cur == *(T *)expected; \
+		if (same) \
+			*(volatile T *)p = desired; \
+		else \
+			*(T *)expected = cur; \
+		dx_host_critical_exit(s); \
+		return same; \
+	} \
+	DX_ATOMIC_RMW(N, T, exchange, v) \
+	DX_ATOMIC_RMW(N, T, fetch_add, old + v) \
+	DX_ATOMIC_RMW(N, T, fetch_sub, old - v) \
+	DX_ATOMIC_RMW(N, T, fetch_and, old & v) \
+	DX_ATOMIC_RMW(N, T, fetch_or, old | v) \
+	DX_ATOMIC_RMW(N, T, fetch_xor, old ^ v) \
+	DX_ATOMIC_RMW(N, T, fetch_nand, ~(old & v))
+
+DX_ATOMIC_N(8, uint64_t)
+#ifndef __riscv_atomic
+DX_ATOMIC_N(1, uint8_t)
+DX_ATOMIC_N(2, uint16_t)
+DX_ATOMIC_N(4, uint32_t)
+#endif
+#endif
