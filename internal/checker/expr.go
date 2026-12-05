@@ -1079,8 +1079,8 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 			c.errorf(part.X.Pos(), "%s is a %s, and formatting it writes the secret out; declassify(%s) first, where it is meant to be seen", secretText(part.X), t, secretText(part.X))
 		} else if _, ok := c.cmdArgs[part.X]; ok && !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot pass a value of type %s as an argument; an argument is a number, a string, or a value with a format() -> string method", t)
-		} else if !c.formattable(t) {
-			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string; give %s a format() -> string method", t, t)
+		} else if why := c.whyNotFormattable(t); why != "" {
+			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string%s; %s", t, fmtReason(t, why), fmtHint(t))
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
 			// The runtime formats 64 bits under a spec: a wider value
 			// would lose its top half without a word.
@@ -1102,36 +1102,131 @@ func (c *Checker) isCollection(t types.Type) bool {
 	return c.isList(t)
 }
 
-func (c *Checker) formattable(t types.Type) bool {
+func (c *Checker) formattable(t types.Type) bool { return c.whyNotFormattable(t) == "" }
+
+// whyNotFormattable says why a value of type t does not format in an
+// f-string, naming the field in the way when t would derive its format,
+// or "" when it formats. A number, a bool, a rune, a string and bytes
+// format; so does a type with a format() or message() method, and a
+// struct, an enum, a tuple, an array, a slice, a List, a Set or a Map
+// whose parts all format, which derives its format (SPEC §3, #608 step
+// 13): Point{x: 1, y: 2}, Circle(1), (1, "a"), [1, 2], {1, 2} and
+// {"a": 1}, a string or a rune inside quoted and bytes in hex.
+func (c *Checker) whyNotFormattable(t types.Type) string {
+	return c.whyNotFmt(t, map[*types.Named]bool{})
+}
+
+func (c *Checker) whyNotFmt(t types.Type, seen map[*types.Named]bool) string {
 	if tp, ok := t.(*types.TypeParam); ok && (hasMarkerBound(tp, "formattable") || hasMarkerBound(tp, "numeric")) {
 		// Every type that is numeric is a number, which formats.
-		return true
+		return ""
+	}
+	parts := func(what string, ts []types.Type, names []string) string {
+		for i, pt := range ts {
+			if why := c.whyNotFmt(pt, seen); why != "" {
+				name := fmt.Sprint(i)
+				if names != nil && i < len(names) && names[i] != "" {
+					name = names[i]
+				}
+				return fmt.Sprintf("%s %s: %s", what, name, why)
+			}
+		}
+		return ""
 	}
 	switch x := t.(type) {
 	case *types.Basic:
-		return x.Kind != types.Never && x.Kind != types.Bytes
+		if x.Kind != types.Never {
+			return ""
+		}
 	case *types.Ref:
-		return c.formattable(x.Elem)
+		return c.whyNotFmt(x.Elem, seen)
+	case *types.Tuple:
+		return parts("element", x.Elems, nil)
+	case *types.Array:
+		return parts("element", []types.Type{x.Elem}, []string{"type"})
+	case *types.Slice:
+		return parts("element", []types.Type{x.Elem}, []string{"type"})
 	case *types.Named:
 		if types.IsSecret(x) || types.SecretLanes(x) {
 			// Formatting writes the bits out.
-			return false
+			return fmt.Sprintf("%s is secret", x)
 		}
-		if b, ok := x.Underlying().(*types.Basic); ok && x.Method("format") == nil {
-			return c.formattable(b)
+		if x.Method("format") != nil || x.Method("message") != nil || seen[x] {
+			return ""
+		}
+		switch u := x.Underlying().(type) {
+		case *types.Basic:
+			return c.whyNotFmt(u, seen)
+		case *types.Struct:
+			if c.isPreludeSet(x) {
+				return parts("element", x.Args, []string{"type"})
+			}
+			seen[x] = true
+			var ts []types.Type
+			var names []string
+			for _, f := range u.Fields {
+				ts, names = append(ts, f.Type), append(names, f.Name)
+			}
+			return parts("its field", ts, names)
+		case *types.Enum:
+			seen[x] = true
+			for _, v := range u.Variants {
+				for i, f := range v.Fields {
+					if why := c.whyNotFmt(f.Type, seen); why != "" {
+						name := f.Name
+						if name == "" {
+							name = fmt.Sprint(i)
+						}
+						return fmt.Sprintf("its variant %s's field %s: %s", v.Name, name, why)
+					}
+				}
+			}
+			return ""
+		case *types.Tuple, *types.Array:
+			return c.whyNotFmt(u, seen)
+		case *types.Opaque:
+			if (u.Name == "List" && len(x.Args) == 1) || (u.Name == "Map" && len(x.Args) == 2) {
+				return parts("element", x.Args, []string{"type", "type"})
+			}
 		}
 	}
 	if c.formattableType != nil {
 		if _, ok := c.implements(t, c.formattableType); ok {
-			return true
+			return ""
 		}
 	}
 	if c.errorType != nil {
 		if _, ok := c.implements(t, c.errorType); ok {
-			return true
+			return ""
 		}
 	}
-	return false
+	return fmt.Sprintf("%s does not format", t)
+}
+
+// isPreludeSet reports whether n is the prelude's Set[T], which formats
+// as its members, {1, 2}, rather than as the map it keeps them in.
+func (c *Checker) isPreludeSet(n *types.Named) bool {
+	return n.Obj != nil && n.Obj.Name() == "Set" && n.Obj.Pkg != nil && n.Obj.Pkg.Name == "prelude" && len(n.Args) == 1
+}
+
+// fmtReason is why a type that would derive its format does not, as a
+// clause after the error: the part in the way (#608 step 13).
+func fmtReason(t types.Type, why string) string {
+	switch types.Underlying(t).(type) {
+	case *types.Struct, *types.Enum, *types.Tuple, *types.Array, *types.Slice, *types.Opaque:
+		return ": " + why
+	}
+	return ""
+}
+
+// fmtHint says what would make a value of type t format: a format()
+// method, which a tuple, an array or a slice cannot have.
+func fmtHint(t types.Type) string {
+	switch t.(type) {
+	case *types.Tuple, *types.Array, *types.Slice:
+		return "format its elements one by one"
+	}
+	return fmt.Sprintf("give %s a format() -> string method", t)
 }
 
 func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {

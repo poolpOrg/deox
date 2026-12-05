@@ -3162,6 +3162,26 @@ func (l *llGen) fstringInto(x *ast.FString, sb string) {
 				break
 			}
 			t := v.t
+			if l.g.derivesFormat(t) {
+				// A struct, an enum, a collection or bytes: the C helper
+				// of its derived format (derivefmt.go), handed its address.
+				ptr := v.v
+				if l.isScalar(t) {
+					ptr = l.allocaFor(t, "fv")
+					l.store(t, ptr, v.v)
+				}
+				name := l.fmtBridge(t)
+				if part.Spec != "" {
+					tmp := l.allocaFor(sbT, "sbpad")
+					l.memzero(tmp, sbT)
+					l.emit("call void @%s(ptr %s, ptr %s)", name, tmp, ptr)
+					l.rtBridge("dxb_rt_push_fmt_sb", "void dxb_rt_push_fmt_sb(dx_sb *sb, dx_sb *tmp, const char *spec, int64_t n) { dx_string s = dx_sb_into_string(tmp); dx_sb_push_fmt_str(sb, s, spec, (dx_size)n); dx_str_drop(s); }", "declare void @dxb_rt_push_fmt_sb(ptr, ptr, ptr, i64)")
+					l.emit("call void @dxb_rt_push_fmt_sb(ptr %s, ptr %s, ptr %s, i64 %d)", sb, tmp, l.cstr(part.Spec), len(part.Spec))
+					return
+				}
+				l.emit("call void @%s(ptr %s, ptr %s)", name, sb, ptr)
+				return
+			}
 			if _, named := t.(*types.Named); named && part.Spec != "" {
 				// The spec applies to the text the value formats to.
 				tmp := l.allocaFor(sbT, "sbpad")
@@ -3741,6 +3761,19 @@ func (l *llGen) ctBarrier(kt, v string) string {
 	l.emit("%s = shl i128 %s, 64", s, wh)
 	l.emit("%s = or i128 %s, %s", r, s, wl)
 	return r
+}
+
+// fmtBridge returns the IR-callable form of the derived format helper of
+// t (fmtFn): void f(dx_sb *sb, T const *v).
+func (l *llGen) fmtBridge(t types.Type) string {
+	fn := l.g.fmtFn(t)
+	name := "dxb_fmt_" + fn
+	if _, ok := l.bridges["fmt:"+fn]; !ok {
+		l.bridges["fmt:"+fn] = name
+		fmt.Fprintf(&l.g.funcs, "void %s(dx_sb *sb, %s const *v) { %s(sb, v); }\n", name, l.g.cType(t), fn)
+		l.declare(name, fmt.Sprintf("declare void @%s(ptr, ptr)", name))
+	}
+	return name
 }
 
 // cmpBridge returns the IR-callable form of the compare() helper of t,

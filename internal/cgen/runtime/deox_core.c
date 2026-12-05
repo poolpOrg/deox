@@ -406,6 +406,51 @@ void dx_sb_push_rune(dx_sb *sb, dx_rune r) {
 	dx_sb_push_bytes(sb, tmp, (dx_size)n);
 }
 
+/* One character of a quoted literal, escaped as the lexer reads it back. */
+static void dx_sb_push_escaped(dx_sb *sb, unsigned char c, char quote) {
+	static const char hex[] = "0123456789abcdef";
+	switch (c) {
+	case '\\': dx_sb_push_bytes(sb, "\\\\", 2); return;
+	case '\n': dx_sb_push_bytes(sb, "\\n", 2); return;
+	case '\r': dx_sb_push_bytes(sb, "\\r", 2); return;
+	case '\t': dx_sb_push_bytes(sb, "\\t", 2); return;
+	}
+	if (c == (unsigned char)quote) {
+		char e[2] = {'\\', quote};
+		dx_sb_push_bytes(sb, e, 2);
+		return;
+	}
+	if (c < 0x20 || c == 0x7f) {
+		char e[4] = {'\\', 'x', hex[c >> 4], hex[c & 15]};
+		dx_sb_push_bytes(sb, e, 4);
+		return;
+	}
+	dx_sb_push_bytes(sb, (const char *)&c, 1);
+}
+
+void dx_sb_push_quoted(dx_sb *sb, dx_string s) {
+	const unsigned char *p = (const unsigned char *)dx_str_data(s);
+	dx_sb_push_bytes(sb, "\"", 1);
+	for (dx_size i = 0; i < s.len; i++) dx_sb_push_escaped(sb, p[i], '"');
+	dx_sb_push_bytes(sb, "\"", 1);
+}
+
+void dx_sb_push_quoted_rune(dx_sb *sb, dx_rune r) {
+	dx_sb_push_bytes(sb, "'", 1);
+	if (r < 0x80) dx_sb_push_escaped(sb, (unsigned char)r, '\'');
+	else dx_sb_push_rune(sb, r);
+	dx_sb_push_bytes(sb, "'", 1);
+}
+
+void dx_sb_push_hex(dx_sb *sb, dx_string b) {
+	static const char hex[] = "0123456789abcdef";
+	const unsigned char *p = (const unsigned char *)dx_str_data(b);
+	for (dx_size i = 0; i < b.len; i++) {
+		char d[2] = {hex[p[i] >> 4], hex[p[i] & 15]};
+		dx_sb_push_bytes(sb, d, 2);
+	}
+}
+
 /* The builder's block becomes the string's buffer: no byte is copied.
  * What the builder had in reserve is given back first, so a string
  * holds at most 63 bytes more than its bytes: less than that is not
