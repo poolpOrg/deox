@@ -1,0 +1,1048 @@
+// Minima of a function of several variables: SciPy's Nelder–Mead and
+// BFGS, the latter with Moré and Thuente's line search (MINPACK-2's
+// dcsrch, SciPy's line_search_wolfe1) and SciPy's line_search_wolfe2
+// when that fails.
+
+import "math"
+
+/// The method of `minimize`.
+pub enum Method {
+    /// Nelder–Mead's simplex: no derivatives, for a noisy or non-smooth
+    /// f. The default.
+    NelderMead
+    /// BFGS: a quasi-Newton method on the gradient, the program's or
+    /// by forward differences.
+    Bfgs
+}
+
+/// How `minimize` stops.
+pub struct MinOptions {
+    /// The method.
+    pub method: Method
+    /// Nelder–Mead: the simplex's spread in x, 1e-4 by default.
+    pub xatol: f64
+    /// Nelder–Mead: its spread in f, 1e-4 by default.
+    pub fatol: f64
+    /// Nelder–Mead: coefficients adapted to the dimension, Gao and
+    /// Han's, for many variables. Off by default.
+    pub adaptive: bool
+    /// BFGS: the gradient's largest component to stop at, 1e-5.
+    pub gtol: f64
+    /// The most iterations; 0, the default, is 200 n.
+    pub max_iter: size
+    /// Nelder–Mead: the most evaluations; 0, the default, is 200 n.
+    pub max_evals: size
+}
+
+/// Nelder–Mead with SciPy's defaults.
+pub fn nelder_mead() -> MinOptions {
+    return MinOptions{ method: Method.NelderMead, xatol: 1e-4, fatol: 1e-4, adaptive: false, gtol: 1e-5, max_iter: 0, max_evals: 0 }
+}
+
+/// BFGS with SciPy's defaults.
+pub fn bfgs() -> MinOptions {
+    let mut o = nelder_mead()
+    o.method = Method.Bfgs
+    return o
+}
+
+/// The options with these tolerances on the simplex.
+pub fn (o: own MinOptions) with_tol(xatol: f64, fatol: f64) -> MinOptions {
+    let mut p = o
+    p.xatol = xatol
+    p.fatol = fatol
+    return p
+}
+
+/// The options with this tolerance on the gradient.
+pub fn (o: own MinOptions) with_gtol(gtol: f64) -> MinOptions {
+    let mut p = o
+    p.gtol = gtol
+    return p
+}
+
+/// The options with Nelder–Mead's adaptive coefficients.
+pub fn (o: own MinOptions) with_adaptive() -> MinOptions {
+    let mut p = o
+    p.adaptive = true
+    return p
+}
+
+/// The options with this many iterations at most.
+pub fn (o: own MinOptions) with_max_iter(n: size) -> MinOptions {
+    let mut p = o
+    p.max_iter = n
+    return p
+}
+
+/// The options with this many evaluations at most.
+pub fn (o: own MinOptions) with_max_evals(n: size) -> MinOptions {
+    let mut p = o
+    p.max_evals = n
+    return p
+}
+
+/// A minimum of a function of several variables.
+pub struct Minimum {
+    /// The point.
+    pub x: List[f64]
+    /// f at it.
+    pub f: f64
+    /// The iterations taken.
+    pub iterations: size
+    /// The evaluations of f, those of the differences included.
+    pub f_evals: size
+    /// The evaluations of the gradient, by the program or by
+    /// differences; 0 for Nelder–Mead.
+    pub grad_evals: size
+}
+
+/// A local minimum of f from x0, by Nelder–Mead or, with `bfgs()`,
+/// BFGS on a gradient by forward differences.
+pub fn minimize(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions = nelder_mead()) -> Result[Minimum, Error] {
+    match opts.method {
+        Method.NelderMead => return nm(f, x0, opts)
+        Method.Bfgs       => {
+            let mut s = Memo{ x: List[f64](), f: 0.0, g: List[f64](), f_ok: false, g_ok: false, has_grad: false, nfev: 0, ngev: 0 }
+            return bfgs_run(f, fn(x: []f64, g: mut []f64) { }, &s, x0, opts)
+        }
+    }
+}
+
+/// A local minimum of f from x0 by BFGS, with the gradient of f that
+/// grad writes into its second argument. Panics on Nelder–Mead options,
+/// as it takes no gradient.
+pub fn minimize_grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x0: []f64, opts: MinOptions = bfgs()) -> Result[Minimum, Error] {
+    match opts.method {
+        Method.NelderMead => panic("optimize: minimize_grad with Nelder–Mead, which takes no gradient; use bfgs()")
+        Method.Bfgs       => {
+            let mut s = Memo{ x: List[f64](), f: 0.0, g: List[f64](), f_ok: false, g_ok: false, has_grad: true, nfev: 0, ngev: 0 }
+            return bfgs_run(f, grad, &s, x0, opts)
+        }
+    }
+}
+
+// --- Nelder–Mead ----------------------------------------------------
+
+// f with SciPy's count and its limit: None once maxfun evaluations
+// are made, where SciPy's wrapper raises _MaxFuncCallError.
+struct Counted {
+    calls: size
+    maxfun: size
+    nan: bool
+    at: List[f64]
+}
+
+fn (c: mut Counted) eval(f: fn([]f64) -> f64, x: []f64) -> Option[f64] {
+    if c.calls >= c.maxfun { return None }
+    c.calls += 1
+    let y = f(x)
+    if math.is_nan(y) && !c.nan {
+        c.nan = true
+        c.at = List[f64]()
+        for v in x { c.at.push(v) }
+    }
+    return Some(y)
+}
+
+// SciPy's _minimize_neldermead. The simplex is n + 1 rows of n,
+// sorted by f as numpy.argsort sorts n + 1 values of up to 16, by a
+// stable insertion sort.
+fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Result[Minimum, Error] {
+    let n = x0.len()
+    if n == 0 { panic("optimize: minimize of 0 variables") }
+    let mut rho = 1.0
+    let mut chi = 2.0
+    let mut psi = 0.5
+    let mut sigma = 0.5
+    if opts.adaptive {
+        let dim = n as f64
+        rho = 1.0
+        chi = 1.0 + 2.0 / dim
+        psi = 0.75 - 1.0 / (2.0 * dim)
+        sigma = 1.0 - 1.0 / dim
+    }
+    let nonzdelt = 0.05
+    let zdelt = 0.00025
+    let mut sim = List[List[f64]]()
+    sim.push(copy_of(x0))
+    for k in 0..n {
+        let mut y = copy_of(x0)
+        if y[k] != 0.0 {
+            y[k] = (1.0 + nonzdelt) * y[k]
+        } else {
+            y[k] = zdelt
+        }
+        sim.push(y)
+    }
+    let mut maxiter = opts.max_iter
+    let mut maxfun = opts.max_evals
+    if maxiter == 0 && maxfun == 0 {
+        maxiter = n * 200
+        maxfun = n * 200
+    } else if maxiter == 0 {
+        maxiter = size.max
+    } else if maxfun == 0 {
+        maxfun = size.max
+    }
+    let mut c = Counted{ calls: 0, maxfun: maxfun, nan: false, at: List[f64]() }
+    let mut fsim = List[f64]()
+    for _ in 0..(n + 1) { fsim.push(math.inf()) }
+    for k in 0..(n + 1) {
+        match c.eval(f, sim[k][..]) {
+            Some(v) => fsim[k] = v
+            None    => break
+        }
+    }
+    sort_simplex(&sim, &fsim)
+    let mut iterations: size = 1
+    let mut xbar = List[f64].filled(n, 0.0)
+    while c.calls < maxfun && iterations < maxiter {
+        if converged(sim, fsim[..], opts.xatol, opts.fatol) { break }
+        // One iteration, abandoned where the evaluations run out.
+        let mut out = false
+        for j in 0..n {
+            let mut s = sim[0][j]
+            for i in 1..n { s = s + sim[i][j] }
+            xbar[j] = s / (n as f64)
+        }
+        let xr = combine(1.0 + rho, xbar[..], rho, sim[n][..])
+        let fxr = match c.eval(f, xr[..]) {
+            Some(v) => v
+            None    => {
+                out = true
+                0.0
+            }
+        }
+        if !out {
+            let mut doshrink = false
+            if fxr < fsim[0] {
+                let xe = combine(1.0 + rho * chi, xbar[..], rho * chi, sim[n][..])
+                match c.eval(f, xe[..]) {
+                    Some(fxe) => {
+                        if fxe < fxr {
+                            sim[n] = xe
+                            fsim[n] = fxe
+                        } else {
+                            sim[n] = xr
+                            fsim[n] = fxr
+                        }
+                    }
+                    None      => out = true
+                }
+            } else if fxr < fsim[n - 1] {
+                sim[n] = xr
+                fsim[n] = fxr
+            } else {
+                if fxr < fsim[n] {
+                    let xc = combine(1.0 + psi * rho, xbar[..], psi * rho, sim[n][..])
+                    match c.eval(f, xc[..]) {
+                        Some(fxc) => {
+                            if fxc <= fxr {
+                                sim[n] = xc
+                                fsim[n] = fxc
+                            } else {
+                                doshrink = true
+                            }
+                        }
+                        None      => out = true
+                    }
+                } else {
+                    let mut xcc = List[f64].filled(n, 0.0)
+                    for j in 0..n { xcc[j] = (1.0 - psi) * xbar[j] + psi * sim[n][j] }
+                    match c.eval(f, xcc[..]) {
+                        Some(fxcc) => {
+                            if fxcc < fsim[n] {
+                                sim[n] = xcc
+                                fsim[n] = fxcc
+                            } else {
+                                doshrink = true
+                            }
+                        }
+                        None       => out = true
+                    }
+                }
+                if doshrink && !out {
+                    for j in 1..(n + 1) {
+                        for k in 0..n { sim[j][k] = sim[0][k] + sigma * (sim[j][k] - sim[0][k]) }
+                        match c.eval(f, sim[j][..]) {
+                            Some(v) => fsim[j] = v
+                            None    => {
+                                out = true
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            if !out { iterations += 1 }
+        }
+        sort_simplex(&sim, &fsim)
+    }
+    if c.nan { return Err(Error.NotFinite(c.at.copy())) }
+    let x = copy_of(sim[0][..])
+    let mut fval = fsim[0]
+    for v in fsim { if v < fval { fval = v } }
+    if c.calls >= maxfun || iterations >= maxiter {
+        return Err(Error.NotConverged(c.calls, x))
+    }
+    return Ok(Minimum{ x: x, f: fval, iterations: iterations, f_evals: c.calls, grad_evals: 0 })
+}
+
+fn copy_of(x: []f64) -> List[f64] {
+    let mut l = List[f64].with_capacity(x.len())
+    for v in x { l.push(v) }
+    return l
+}
+
+// a xbar - b y, elementwise, as numpy evaluates (1 + rho) * xbar -
+// rho * sim[-1].
+fn combine(a: f64, xbar: []f64, b: f64, y: []f64) -> List[f64] {
+    let mut out = List[f64].with_capacity(xbar.len())
+    for j in 0..xbar.len() { out.push(a * xbar[j] - b * y[j]) }
+    return out
+}
+
+fn converged(sim: List[List[f64]], fsim: []f64, xatol: f64, fatol: f64) -> bool {
+    let n = fsim.len() - 1
+    let mut dx = 0.0
+    let mut df = 0.0
+    for i in 1..(n + 1) {
+        for j in 0..n {
+            let d = math.abs(sim[i][j] - sim[0][j])
+            if d > dx || math.is_nan(d) { dx = d }
+        }
+        let e = math.abs(fsim[0] - fsim[i])
+        if e > df || math.is_nan(e) { df = e }
+    }
+    return dx <= xatol && df <= fatol
+}
+
+// The rows by ascending f, equal ones in their order, NaN last, as
+// numpy.argsort on so few.
+fn sort_simplex(sim: mut List[List[f64]], fsim: mut List[f64]) {
+    for i in 1..fsim.len() {
+        let mut j = i
+        while j > 0 && before(fsim[j], fsim[j - 1]) {
+            let t = fsim[j]
+            fsim[j] = fsim[j - 1]
+            fsim[j - 1] = t
+            sim.swap(j, j - 1)
+            j -= 1
+        }
+    }
+}
+
+fn before(a: f64, b: f64) -> bool {
+    if math.is_nan(a) { return false }
+    if math.is_nan(b) { return true }
+    return a < b
+}
+
+// --- BFGS -----------------------------------------------------------
+
+// SciPy's ScalarFunction: f and its gradient at the last x, computed
+// once each, the gradient by forward differences of absolute step
+// √ε where the program gives none. nfev counts both kinds of f's
+// evaluations, ngev the gradients.
+struct Memo {
+    x: List[f64]
+    f: f64
+    g: List[f64]
+    f_ok: bool
+    g_ok: bool
+    has_grad: bool
+    nfev: size
+    ngev: size
+}
+
+fn (m: mut Memo) at(x: []f64) {
+    let mut same = m.x.len() == x.len()
+    if same {
+        for i in 0..x.len() {
+            if !(m.x[i] == x[i]) {
+                same = false
+                break
+            }
+        }
+    }
+    if !same {
+        m.x = copy_of(x)
+        m.f_ok = false
+        m.g_ok = false
+    }
+}
+
+fn (m: mut Memo) fun(f: fn([]f64) -> f64, x: []f64) -> f64 {
+    m.at(x)
+    if !m.f_ok {
+        m.f = f(m.x[..])
+        m.nfev += 1
+        m.f_ok = true
+    }
+    return m.f
+}
+
+fn (m: mut Memo) grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x: []f64) -> List[f64] {
+    m.at(x)
+    if !m.g_ok {
+        let n = m.x.len()
+        let mut g = List[f64].filled(n, 0.0)
+        if m.has_grad {
+            let xc = copy_of(m.x[..])
+            grad(xc[..], &g[..])
+        } else {
+            let f0 = m.fun(f, x)
+            let x0 = copy_of(m.x[..])
+            let eps = math.sqrt(f64.epsilon)
+            for i in 0..n {
+                let mut h = eps
+                if x0[i] + h - x0[i] == 0.0 {
+                    let sgn = if x0[i] >= 0.0 { 1.0 } else { -1.0 }
+                    h = eps * sgn * math.fmax(1.0, math.abs(x0[i]))
+                }
+                let mut x1 = copy_of(x0[..])
+                x1[i] = x0[i] + h
+                let fi = f(x1[..])
+                m.nfev += 1
+                let dx = x0[i] + h - x0[i]
+                g[i] = (fi - f0) / dx
+            }
+        }
+        m.g = g
+        m.ngev += 1
+        m.g_ok = true
+    }
+    return m.g.copy()
+}
+
+fn dot(a: []f64, b: []f64) -> f64 {
+    let mut s = 0.0
+    for i in 0..a.len() { s = s + a[i] * b[i] }
+    return s
+}
+
+fn norm2(a: []f64) -> f64 {
+    return math.sqrt(dot(a, a))
+}
+
+fn norm_inf(a: []f64) -> f64 {
+    let mut m = 0.0
+    for v in a {
+        let x = math.abs(v)
+        if x > m || math.is_nan(x) { m = x }
+    }
+    return m
+}
+
+// What a line search gives back, SciPy's tuple: the step or none, the
+// new f and the old, and the gradient at the step when it has it.
+struct Step {
+    ok: bool
+    alpha: f64
+    fval: f64
+    old_fval: f64
+    g: Option[List[f64]]
+}
+
+// SciPy's _minimize_bfgs.
+fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []f64, opts: MinOptions) -> Result[Minimum, Error] {
+    let n = x0.len()
+    if n == 0 { panic("optimize: minimize of 0 variables") }
+    let maxiter = if opts.max_iter == 0 { n * 200 } else { opts.max_iter }
+    let gtol = opts.gtol
+    let mut old_fval = m.fun(f, x0)
+    let mut gfk = m.grad(f, grad, x0)
+    let mut k: size = 0
+    let mut hk = List[f64].filled(n * n, 0.0)
+    for i in 0..n { hk[i * n + i] = 1.0 }
+    let mut old_old_fval = old_fval + norm2(gfk[..]) / 2.0
+    let mut xk = copy_of(x0)
+    let mut warn = 0
+    let mut gnorm = norm_inf(gfk[..])
+    while gnorm > gtol && k < maxiter {
+        let mut pk = List[f64].filled(n, 0.0)
+        for i in 0..n {
+            let mut s = 0.0
+            for j in 0..n { s = s + hk[i * n + j] * gfk[j] }
+            pk[i] = -s
+        }
+        let mut st = wolfe1(f, grad, &m, xk[..], pk[..], gfk[..], old_fval, old_old_fval)
+        if !st.ok {
+            st = wolfe2(f, grad, &m, xk[..], pk[..], gfk[..], old_fval, old_old_fval)
+        }
+        if !st.ok {
+            warn = 2
+            break
+        }
+        let alpha = st.alpha
+        old_fval = st.fval
+        old_old_fval = st.old_fval
+        let mut sk = List[f64].filled(n, 0.0)
+        for i in 0..n {
+            sk[i] = alpha * pk[i]
+            xk[i] = xk[i] + sk[i]
+        }
+        let gfkp1 = match st.g {
+            Some(g) => g.copy()
+            None    => m.grad(f, grad, xk[..])
+        }
+        let mut yk = List[f64].filled(n, 0.0)
+        for i in 0..n { yk[i] = gfkp1[i] - gfk[i] }
+        gfk = gfkp1
+        k += 1
+        gnorm = norm_inf(gfk[..])
+        if gnorm <= gtol { break }
+        if alpha * norm2(pk[..]) <= 0.0 { break }
+        if math.is_nan(old_fval) || math.is_inf(old_fval) {
+            warn = 2
+            break
+        }
+        let rhok_inv = dot(yk[..], sk[..])
+        let rhok = if rhok_inv == 0.0 { 1000.0 } else { 1.0 / rhok_inv }
+        // Hk = A1 (Hk A2) + rhok sk skᵀ, A1 = I - rhok sk ykᵀ, A2 = I -
+        // rhok yk skᵀ.
+        let mut a1 = List[f64].filled(n * n, 0.0)
+        let mut a2 = List[f64].filled(n * n, 0.0)
+        for i in 0..n {
+            for j in 0..n {
+                let id = if i == j { 1.0 } else { 0.0 }
+                a1[i * n + j] = id - sk[i] * yk[j] * rhok
+                a2[i * n + j] = id - yk[i] * sk[j] * rhok
+            }
+        }
+        let t = matmul(hk[..], a2[..], n)
+        let u = matmul(a1[..], t[..], n)
+        for i in 0..n {
+            for j in 0..n { hk[i * n + j] = u[i * n + j] + rhok * sk[i] * sk[j] }
+        }
+    }
+    if warn == 2 { return Err(Error.NoProgress(m.nfev, xk)) }
+    if k >= maxiter { return Err(Error.NotConverged(m.nfev, xk)) }
+    if math.is_nan(gnorm) || math.is_nan(old_fval) {
+        return Err(Error.NotFinite(xk))
+    }
+    let mut nan = false
+    for v in xk { if math.is_nan(v) { nan = true } }
+    if nan { return Err(Error.NotFinite(xk)) }
+    return Ok(Minimum{ x: xk, f: old_fval, iterations: k, f_evals: m.nfev, grad_evals: m.ngev })
+}
+
+fn matmul(a: []f64, b: []f64, n: size) -> List[f64] {
+    let mut c = List[f64].filled(n * n, 0.0)
+    for i in 0..n {
+        for j in 0..n {
+            let mut s = 0.0
+            for k in 0..n { s = s + a[i * n + k] * b[k * n + j] }
+            c[i * n + j] = s
+        }
+    }
+    return c
+}
+
+fn along(x: []f64, s: f64, p: []f64) -> List[f64] {
+    let mut out = List[f64].with_capacity(x.len())
+    for i in 0..x.len() { out.push(x[i] + s * p[i]) }
+    return out
+}
+
+// SciPy's line_search_wolfe1 and scalar_search_wolfe1, with BFGS's
+// c1 1e-4, c2 0.9, amin 1e-100, amax 1e100 and xtol 1e-14.
+fn wolfe1(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f64, pk: []f64, gfk: []f64, phi0: f64, old_phi0: f64) -> Step {
+    let derphi0 = dot(gfk, pk)
+    let mut alpha1 = 1.0
+    if derphi0 != 0.0 {
+        let a = 1.01 * 2.0 * (phi0 - old_phi0) / derphi0
+        alpha1 = if a < 1.0 { a } else { 1.0 }
+        if alpha1 < 0.0 { alpha1 = 1.0 }
+    }
+    let mut s = Dcsrch{
+        ftol: 1e-4, gtol: 0.9, xtol: 1e-14, stpmin: 1e-100, stpmax: 1e100,
+        brackt: false, stage: 1, ginit: 0.0, gtest: 0.0, gx: 0.0, gy: 0.0, finit: 0.0, fx: 0.0, fy: 0.0,
+        stx: 0.0, sty: 0.0, stmin: 0.0, stmax: 0.0, width: 0.0, width1: 0.0,
+    }
+    let mut gval = copy_of(gfk)
+    let mut phi1 = phi0
+    let mut derphi1 = derphi0
+    let mut task = Task.Start
+    let mut stp = alpha1
+    for _ in 0..100 {
+        let r = s.iterate(stp, phi1, derphi1, task)
+        stp = r.0
+        task = r.1
+        if math.is_nan(stp) || math.is_inf(stp) {
+            return Step{ ok: false, alpha: 0.0, fval: 0.0, old_fval: phi0, g: None }
+        }
+        match task {
+            Task.Fg        => {
+                let x = along(xk, stp, pk)
+                phi1 = m.fun(f, x[..])
+                gval = m.grad(f, grad, x[..])
+                derphi1 = dot(gval[..], pk)
+            }
+            Task.Converged => return Step{ ok: true, alpha: stp, fval: phi1, old_fval: phi0, g: Some(gval) }
+            _              => return Step{ ok: false, alpha: 0.0, fval: 0.0, old_fval: phi0, g: None }
+        }
+    }
+    return Step{ ok: false, alpha: 0.0, fval: 0.0, old_fval: phi0, g: None }
+}
+
+enum Task {
+    Start
+    Fg
+    Converged
+    Warning
+    Failed
+}
+
+// MINPACK-2's dcsrch, as SciPy's DCSRCH ports it.
+struct Dcsrch {
+    ftol: f64
+    gtol: f64
+    xtol: f64
+    stpmin: f64
+    stpmax: f64
+    brackt: bool
+    stage: int
+    ginit: f64
+    gtest: f64
+    gx: f64
+    gy: f64
+    finit: f64
+    fx: f64
+    fy: f64
+    stx: f64
+    sty: f64
+    stmin: f64
+    stmax: f64
+    width: f64
+    width1: f64
+}
+
+fn (d: mut Dcsrch) iterate(stp0: f64, f: f64, g: f64, task: Task) -> (f64, Task) {
+    let p5 = 0.5
+    let p66 = 0.66
+    let xtrapl = 1.1
+    let xtrapu = 4.0
+    let mut stp = stp0
+    match task {
+        Task.Start => {
+            if stp < d.stpmin || stp > d.stpmax || g >= 0.0 || d.ftol < 0.0 || d.gtol < 0.0 || d.xtol < 0.0 || d.stpmin < 0.0 || d.stpmax < d.stpmin {
+                return (stp, Task.Failed)
+            }
+            d.brackt = false
+            d.stage = 1
+            d.finit = f
+            d.ginit = g
+            d.gtest = d.ftol * d.ginit
+            d.width = d.stpmax - d.stpmin
+            d.width1 = d.width / p5
+            d.stx = 0.0
+            d.fx = d.finit
+            d.gx = d.ginit
+            d.sty = 0.0
+            d.fy = d.finit
+            d.gy = d.ginit
+            d.stmin = 0.0
+            d.stmax = stp + xtrapu * stp
+            return (stp, Task.Fg)
+        }
+        _          => { }
+    }
+    let ftest = d.finit + stp * d.gtest
+    if d.stage == 1 && f <= ftest && g >= 0.0 { d.stage = 2 }
+    let mut out = Task.Fg
+    let mut stop = false
+    if d.brackt && (stp <= d.stmin || stp >= d.stmax) { stop = true }
+    if d.brackt && d.stmax - d.stmin <= d.xtol * d.stmax { stop = true }
+    if stp == d.stpmax && f <= ftest && g <= d.gtest { stop = true }
+    if stp == d.stpmin && (f > ftest || g >= d.gtest) { stop = true }
+    if stop { out = Task.Warning }
+    if f <= ftest && math.abs(g) <= d.gtol * -d.ginit { out = Task.Converged }
+    match out {
+        Task.Warning   => return (stp, out)
+        Task.Converged => return (stp, out)
+        _              => { }
+    }
+    if d.stage == 1 && f <= d.fx && f > ftest {
+        let fm = f - stp * d.gtest
+        let mut fxm = d.fx - d.stx * d.gtest
+        let mut fym = d.fy - d.sty * d.gtest
+        let gm = g - d.gtest
+        let mut gxm = d.gx - d.gtest
+        let mut gym = d.gy - d.gtest
+        let t = dcstep(d.stx, fxm, gxm, d.sty, fym, gym, stp, fm, gm, d.brackt, d.stmin, d.stmax)
+        d.stx = t.stx
+        fxm = t.fx
+        gxm = t.dx
+        d.sty = t.sty
+        fym = t.fy
+        gym = t.dy
+        stp = t.stp
+        d.brackt = t.brackt
+        d.fx = fxm + d.stx * d.gtest
+        d.fy = fym + d.sty * d.gtest
+        d.gx = gxm + d.gtest
+        d.gy = gym + d.gtest
+    } else {
+        let t = dcstep(d.stx, d.fx, d.gx, d.sty, d.fy, d.gy, stp, f, g, d.brackt, d.stmin, d.stmax)
+        d.stx = t.stx
+        d.fx = t.fx
+        d.gx = t.dx
+        d.sty = t.sty
+        d.fy = t.fy
+        d.gy = t.dy
+        stp = t.stp
+        d.brackt = t.brackt
+    }
+    if d.brackt {
+        if math.abs(d.sty - d.stx) >= p66 * d.width1 { stp = d.stx + p5 * (d.sty - d.stx) }
+        d.width1 = d.width
+        d.width = math.abs(d.sty - d.stx)
+    }
+    if d.brackt {
+        d.stmin = math.fmin(d.stx, d.sty)
+        d.stmax = math.fmax(d.stx, d.sty)
+    } else {
+        d.stmin = stp + xtrapl * (stp - d.stx)
+        d.stmax = stp + xtrapu * (stp - d.stx)
+    }
+    stp = clip(stp, d.stpmin, d.stpmax)
+    if d.brackt && (stp <= d.stmin || stp >= d.stmax) || d.brackt && d.stmax - d.stmin <= d.xtol * d.stmax {
+        stp = d.stx
+    }
+    return (stp, Task.Fg)
+}
+
+// numpy.clip of a number: NaN stays NaN.
+fn clip(x: f64, lo: f64, hi: f64) -> f64 {
+    if x < lo { return lo }
+    if x > hi { return hi }
+    return x
+}
+
+// Python's min and max of two: the first unless the second compares
+// smaller, or larger.
+fn pymin(a: f64, b: f64) -> f64 {
+    return if b < a { b } else { a }
+}
+
+fn pymax(a: f64, b: f64) -> f64 {
+    return if b > a { b } else { a }
+}
+
+fn npsign(x: f64) -> f64 {
+    if x > 0.0 { return 1.0 }
+    if x < 0.0 { return -1.0 }
+    return x
+}
+
+struct StepState {
+    stx: f64
+    fx: f64
+    dx: f64
+    sty: f64
+    fy: f64
+    dy: f64
+    stp: f64
+    brackt: bool
+}
+
+// MINPACK-2's dcstep, as SciPy ports it.
+fn dcstep(stx0: f64, fx0: f64, dx0: f64, sty0: f64, fy0: f64, dy0: f64, stp: f64, fp: f64, dp: f64, brackt0: bool, stpmin: f64, stpmax: f64) -> StepState {
+    let mut stx = stx0
+    let mut fx = fx0
+    let mut dx = dx0
+    let mut sty = sty0
+    let mut fy = fy0
+    let mut dy = dy0
+    let mut brackt = brackt0
+    let sgnd = npsign(dp) * npsign(dx)
+    let mut stpf = 0.0
+    if fp > fx {
+        let theta = 3.0 * (fx - fp) / (stp - stx) + dx + dp
+        let s = pymax(pymax(math.abs(theta), math.abs(dx)), math.abs(dp))
+        let mut gamma = s * math.sqrt((theta / s) * (theta / s) - dx / s * (dp / s))
+        if stp < stx { gamma = gamma * -1.0 }
+        let p = gamma - dx + theta
+        let q = gamma - dx + gamma + dp
+        let r = p / q
+        let stpc = stx + r * (stp - stx)
+        let stpq = stx + dx / ((fx - fp) / (stp - stx) + dx) / 2.0 * (stp - stx)
+        if math.abs(stpc - stx) <= math.abs(stpq - stx) {
+            stpf = stpc
+        } else {
+            stpf = stpc + (stpq - stpc) / 2.0
+        }
+        brackt = true
+    } else if sgnd < 0.0 {
+        let theta = 3.0 * (fx - fp) / (stp - stx) + dx + dp
+        let s = pymax(pymax(math.abs(theta), math.abs(dx)), math.abs(dp))
+        let mut gamma = s * math.sqrt((theta / s) * (theta / s) - dx / s * (dp / s))
+        if stp > stx { gamma = gamma * -1.0 }
+        let p = gamma - dp + theta
+        let q = gamma - dp + gamma + dx
+        let r = p / q
+        let stpc = stp + r * (stx - stp)
+        let stpq = stp + dp / (dp - dx) * (stx - stp)
+        if math.abs(stpc - stp) > math.abs(stpq - stp) {
+            stpf = stpc
+        } else {
+            stpf = stpq
+        }
+        brackt = true
+    } else if math.abs(dp) < math.abs(dx) {
+        let theta = 3.0 * (fx - fp) / (stp - stx) + dx + dp
+        let s = pymax(pymax(math.abs(theta), math.abs(dx)), math.abs(dp))
+        let mut gamma = s * math.sqrt(pymax(0.0, (theta / s) * (theta / s) - dx / s * (dp / s)))
+        if stp > stx { gamma = -gamma }
+        let p = gamma - dp + theta
+        let q = gamma + (dx - dp) + gamma
+        let r = p / q
+        let mut stpc = 0.0
+        if r < 0.0 && gamma != 0.0 {
+            stpc = stp + r * (stx - stp)
+        } else if stp > stx {
+            stpc = stpmax
+        } else {
+            stpc = stpmin
+        }
+        let stpq = stp + dp / (dp - dx) * (stx - stp)
+        if brackt {
+            if math.abs(stpc - stp) < math.abs(stpq - stp) {
+                stpf = stpc
+            } else {
+                stpf = stpq
+            }
+            if stp > stx {
+                stpf = pymin(stp + 0.66 * (sty - stp), stpf)
+            } else {
+                stpf = pymax(stp + 0.66 * (sty - stp), stpf)
+            }
+        } else {
+            if math.abs(stpc - stp) > math.abs(stpq - stp) {
+                stpf = stpc
+            } else {
+                stpf = stpq
+            }
+            stpf = clip(stpf, stpmin, stpmax)
+        }
+    } else if brackt {
+        let theta = 3.0 * (fp - fy) / (sty - stp) + dy + dp
+        let s = pymax(pymax(math.abs(theta), math.abs(dy)), math.abs(dp))
+        let mut gamma = s * math.sqrt((theta / s) * (theta / s) - dy / s * (dp / s))
+        if stp > sty { gamma = -gamma }
+        let p = gamma - dp + theta
+        let q = gamma - dp + gamma + dy
+        let r = p / q
+        let stpc = stp + r * (sty - stp)
+        stpf = stpc
+    } else if stp > stx {
+        stpf = stpmax
+    } else {
+        stpf = stpmin
+    }
+    if fp > fx {
+        sty = stp
+        fy = fp
+        dy = dp
+    } else {
+        if sgnd < 0.0 {
+            sty = stx
+            fy = fx
+            dy = dx
+        }
+        stx = stp
+        fx = fp
+        dx = dp
+    }
+    return StepState{ stx: stx, fx: fx, dx: dx, sty: sty, fy: fy, dy: dy, stp: stpf, brackt: brackt }
+}
+
+// SciPy's line_search_wolfe2 and scalar_search_wolfe2, with c1 1e-4,
+// c2 0.9 and amax 1e100, the fallback when wolfe1 finds no step.
+fn wolfe2(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f64, pk: []f64, gfk: []f64, phi0: f64, old_phi0: f64) -> Step {
+    let c1 = 1e-4
+    let c2 = 0.9
+    let amax = 1e100
+    let derphi0 = dot(gfk, pk)
+    let mut ls = Ls{ gval: None, gval_alpha: math.nan() }
+    let mut alpha0 = 0.0
+    let mut alpha1 = 1.0
+    if derphi0 != 0.0 {
+        alpha1 = pymin(1.0, 1.01 * 2.0 * (phi0 - old_phi0) / derphi0)
+    }
+    if alpha1 < 0.0 { alpha1 = 1.0 }
+    alpha1 = pymin(alpha1, amax)
+    let mut phi_a1 = ls.phi(f, &m, xk, pk, alpha1)
+    let mut phi_a0 = phi0
+    let mut derphi_a0 = derphi0
+    for i in 0..(10 as size) {
+        if alpha1 == 0.0 || alpha0 > amax {
+            return Step{ ok: false, alpha: 0.0, fval: phi0, old_fval: old_phi0, g: None }
+        }
+        if phi_a1 > phi0 + c1 * alpha1 * derphi0 || (phi_a1 >= phi_a0 && i > 0) {
+            return ls.zoom(f, grad, &m, xk, pk, alpha0, alpha1, phi_a0, phi_a1, derphi_a0, phi0, derphi0)
+        }
+        let derphi_a1 = ls.derphi(f, grad, &m, xk, pk, alpha1)
+        if math.abs(derphi_a1) <= -c2 * derphi0 {
+            return ls.done(alpha1, phi_a1, phi0)
+        }
+        if derphi_a1 >= 0.0 {
+            return ls.zoom(f, grad, &m, xk, pk, alpha1, alpha0, phi_a1, phi_a0, derphi_a1, phi0, derphi0)
+        }
+        let alpha2 = pymin(2.0 * alpha1, amax)
+        alpha0 = alpha1
+        alpha1 = alpha2
+        phi_a0 = phi_a1
+        phi_a1 = ls.phi(f, &m, xk, pk, alpha1)
+        derphi_a0 = derphi_a1
+    }
+    // Out of iterations: SciPy takes alpha1 without a gradient.
+    return Step{ ok: true, alpha: alpha1, fval: phi_a1, old_fval: phi0, g: None }
+}
+
+// The gradient wolfe2 last computed, and where.
+struct Ls {
+    gval: Option[List[f64]]
+    gval_alpha: f64
+}
+
+fn (l: mut Ls) phi(f: fn([]f64) -> f64, m: mut Memo, xk: []f64, pk: []f64, alpha: f64) -> f64 {
+    let x = along(xk, alpha, pk)
+    return m.fun(f, x[..])
+}
+
+fn (l: mut Ls) derphi(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f64, pk: []f64, alpha: f64) -> f64 {
+    let x = along(xk, alpha, pk)
+    let g = m.grad(f, grad, x[..])
+    let d = dot(g[..], pk)
+    l.gval = Some(g)
+    l.gval_alpha = alpha
+    return d
+}
+
+fn (l: mut Ls) done(alpha: f64, phi: f64, phi0: f64) -> Step {
+    return Step{ ok: true, alpha: alpha, fval: phi, old_fval: phi0, g: l.gval.copy() }
+}
+
+// SciPy's _zoom.
+fn (l: mut Ls) zoom(
+    f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f64, pk: []f64,
+    a_lo0: f64, a_hi0: f64, phi_lo0: f64, phi_hi0: f64, derphi_lo0: f64, phi0: f64, derphi0: f64,
+) -> Step {
+    let c1 = 1e-4
+    let c2 = 0.9
+    let mut a_lo = a_lo0
+    let mut a_hi = a_hi0
+    let mut phi_lo = phi_lo0
+    let mut phi_hi = phi_hi0
+    let mut derphi_lo = derphi_lo0
+    let delta1 = 0.2
+    let delta2 = 0.1
+    let mut phi_rec = phi0
+    let mut a_rec = 0.0
+    let mut i: size = 0
+    while true {
+        let dalpha = a_hi - a_lo
+        let mut a = a_lo
+        let mut b = a_hi
+        if dalpha < 0.0 {
+            a = a_hi
+            b = a_lo
+        }
+        let mut a_j = math.nan()
+        let mut have = false
+        let mut cchk = 0.0
+        if i > 0 {
+            cchk = delta1 * dalpha
+            match cubicmin(a_lo, phi_lo, derphi_lo, a_hi, phi_hi, a_rec, phi_rec) {
+                Some(v) => {
+                    a_j = v
+                    have = true
+                }
+                None    => { }
+            }
+        }
+        if i == 0 || !have || a_j > b - cchk || a_j < a + cchk {
+            let qchk = delta2 * dalpha
+            match quadmin(a_lo, phi_lo, derphi_lo, a_hi, phi_hi) {
+                Some(v) => {
+                    a_j = v
+                    if a_j > b - qchk || a_j < a + qchk { a_j = a_lo + 0.5 * dalpha }
+                }
+                None    => a_j = a_lo + 0.5 * dalpha
+            }
+        }
+        let phi_aj = l.phi(f, &m, xk, pk, a_j)
+        if phi_aj > phi0 + c1 * a_j * derphi0 || phi_aj >= phi_lo {
+            phi_rec = phi_hi
+            a_rec = a_hi
+            a_hi = a_j
+            phi_hi = phi_aj
+        } else {
+            let derphi_aj = l.derphi(f, grad, &m, xk, pk, a_j)
+            if math.abs(derphi_aj) <= -c2 * derphi0 {
+                return l.done(a_j, phi_aj, phi0)
+            }
+            if derphi_aj * (a_hi - a_lo) >= 0.0 {
+                phi_rec = phi_hi
+                a_rec = a_hi
+                a_hi = a_lo
+                phi_hi = phi_lo
+            } else {
+                phi_rec = phi_lo
+                a_rec = a_lo
+            }
+            a_lo = a_j
+            phi_lo = phi_aj
+            derphi_lo = derphi_aj
+        }
+        i += 1
+        if i > 10 {
+            return Step{ ok: false, alpha: 0.0, fval: 0.0, old_fval: phi0, g: None }
+        }
+    }
+    return Step{ ok: false, alpha: 0.0, fval: 0.0, old_fval: phi0, g: None }
+}
+
+fn bad(x: f64) -> bool {
+    return math.is_nan(x) || math.is_inf(x)
+}
+
+// SciPy's _cubicmin: the minimum of the cubic through (a, fa) with
+// slope fpa and through (b, fb) and (c, fc), or none where numpy
+// would raise on a division by 0, an overflow or an invalid result.
+fn cubicmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64, c: f64, fc: f64) -> Option[f64] {
+    let cc = fpa
+    let db = b - a
+    let dc = c - a
+    let denom = (db * dc) * (db * dc) * (db - dc)
+    if bad(denom) || denom == 0.0 { return None }
+    let r0 = fb - fa - cc * db
+    let r1 = fc - fa - cc * dc
+    let mut aa = dc * dc * r0 + -(db * db) * r1
+    let mut bb = -(dc * dc * dc) * r0 + db * db * db * r1
+    if bad(aa) || bad(bb) { return None }
+    aa = aa / denom
+    bb = bb / denom
+    let radical = bb * bb - 3.0 * aa * cc
+    if bad(radical) || radical < 0.0 || aa == 0.0 { return None }
+    let xmin = a + (-bb + math.sqrt(radical)) / (3.0 * aa)
+    if bad(xmin) { return None }
+    return Some(xmin)
+}
+
+// SciPy's _quadmin: the minimum of the parabola through (a, fa) with
+// slope fpa and through (b, fb), or none.
+fn quadmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64) -> Option[f64] {
+    let d = fa
+    let cc = fpa
+    let db = b - a * 1.0
+    if db == 0.0 { return None }
+    let bb = (fb - d - cc * db) / (db * db)
+    if bad(bb) || bb == 0.0 { return None }
+    let xmin = a - cc / (2.0 * bb)
+    if bad(xmin) { return None }
+    return Some(xmin)
+}
