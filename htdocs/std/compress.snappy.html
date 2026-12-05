@@ -52,9 +52,9 @@ the reference&#39;s: a hash table of four-byte sequences over blocks of
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#default_max_output"><code>pub let default_max_output: size = 1073741824</code></a></li>
-<li><a href="#decoded_len"><code>pub fn decoded_len(data: string) -&gt; Result[size, Error]</code></a></li>
-<li><a href="#decode"><code>pub fn decode(data: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#decode_max"><code>pub fn decode_max(data: string, max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#decoded_len"><code>pub fn decoded_len(data: string) -&gt; size!</code></a></li>
+<li><a href="#decode"><code>pub fn decode(data: string) -&gt; string!</code></a></li>
+<li><a href="#decode_max"><code>pub fn decode_max(data: string, max: size) -&gt; string!</code></a></li>
 <li><a href="#encode"><code>pub fn encode(data: string) -&gt; string</code></a></li>
 <li><a href="#max_encoded_len"><code>pub fn max_encoded_len(n: size) -&gt; size</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -70,14 +70,14 @@ the reference&#39;s: a hash table of four-byte sequences over blocks of
 1 GiB.</p>
 <h2>Functions</h2>
 <h3 id="decoded_len"><a href="#decoded_len">fn decoded_len</a></h3>
-<pre>pub fn decoded_len(data: string) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decoded_len(data: string) -&gt; size!</pre>
 <p>The length of what a block holds, as it states it, without decoding
 it.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
-<pre>pub fn decode(data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decode(data: string) -&gt; string!</pre>
 <p>The data a block holds, at most default_max_output bytes of it.</p>
 <h3 id="decode_max"><a href="#decode_max">fn decode_max</a></h3>
-<pre>pub fn decode_max(data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decode_max(data: string, max: size) -&gt; string!</pre>
 <p>The data a block holds; TooLarge, before anything is allocated,
 when the block states more than max bytes.</p>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>

@@ -47,13 +47,13 @@ let mut r = gzip.reader(file)</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#header"><code>pub fn header() -&gt; Header</code></a></li>
-<li><a href="#read_header"><code>pub fn read_header(data: string) -&gt; Result[Header, Error]</code></a></li>
+<li><a href="#read_header"><code>pub fn read_header(data: string) -&gt; Header!</code></a></li>
 <li><a href="#compress"><code>pub fn compress(data: string, level: int) -&gt; string</code></a></li>
-<li><a href="#compress_with"><code>pub fn compress_with(data: string, level: int, h: Header) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#decompress"><code>pub fn decompress(data: string, max: size = flate.default_max_output) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#compress_with"><code>pub fn compress_with(data: string, level: int, h: Header) -&gt; string!</code></a></li>
+<li><a href="#decompress"><code>pub fn decompress(data: string, max: size = flate.default_max_output) -&gt; string!</code></a></li>
 <li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
 <li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W, level: int) -&gt; Writer[W]</code></a></li>
-<li><a href="#writer_with"><code>pub fn writer_with[W: io.Writer](w: own W, level: int, h: Header) -&gt; Result[Writer[W], Error]</code></a></li>
+<li><a href="#writer_with"><code>pub fn writer_with[W: io.Writer](w: own W, level: int, h: Header) -&gt; Writer[W]!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -62,7 +62,7 @@ let mut r = gzip.reader(file)</code></pre>
 <li><a href="#Header"><code>pub struct Header { ... }</code></a></li>
 <li><a href="#Reader"><code>pub struct Reader[R: io.Reader] { ... }</code></a>
 <ul>
-<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: size) -&gt; string!</code></a></li>
 <li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Reader.failure"><code>pub fn (r: Reader[R]) failure() -&gt; string</code></a></li>
 <li><a href="#Reader.header"><code>pub fn (r: Reader[R]) header() -&gt; Header</code></a></li>
@@ -84,7 +84,7 @@ let mut r = gzip.reader(file)</code></pre>
 name, no time, an unknown system, so the same input always gives
 the same file.</p>
 <h3 id="read_header"><a href="#read_header">fn read_header</a></h3>
-<pre>pub fn read_header(data: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Header">Header</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn read_header(data: string) -&gt; <a href="#Header">Header</a>!</pre>
 <p>The header of the first member of a gzip file.</p>
 <h3 id="compress"><a href="#compress">fn compress</a></h3>
 <pre>pub fn compress(data: string, level: int) -&gt; string</pre>
@@ -92,11 +92,11 @@ the same file.</p>
 header. Levels are flate.deflate&#39;s: 0 stores, 9 is smallest, 6 is
 what gzip itself does.</p>
 <h3 id="compress_with"><a href="#compress_with">fn compress_with</a></h3>
-<pre>pub fn compress_with(data: string, level: int, h: <a href="#Header">Header</a>) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn compress_with(data: string, level: int, h: <a href="#Header">Header</a>) -&gt; string!</pre>
 <p>compress with a header to record: a file name, a time, a comment.
 Fails only when the header cannot be written.</p>
 <h3 id="decompress"><a href="#decompress">fn decompress</a></h3>
-<pre>pub fn decompress(data: string, max: size = flate.default_max_output) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decompress(data: string, max: size = flate.default_max_output) -&gt; string!</pre>
 <p>Decompresses a gzip file, every member of it, checking each
 member&#39;s CRC-32 and length. Anything after the last member is an
 error. The output is limited to max bytes in all.</p>
@@ -107,7 +107,7 @@ error. The output is limited to max bytes in all.</p>
 <pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](w: own W, level: int) -&gt; <a href="#Writer">Writer</a>[W]</pre>
 <p>Writes a gzip file to w at the given level, with an empty header.</p>
 <h3 id="writer_with"><a href="#writer_with">fn writer_with</a></h3>
-<pre>pub fn writer_with[W: <a href="io.html#Writer">io.Writer</a>](w: own W, level: int, h: <a href="#Header">Header</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Writer">Writer</a>[W], <a href="#Error">Error</a>]</pre>
+<pre>pub fn writer_with[W: <a href="io.html#Writer">io.Writer</a>](w: own W, level: int, h: <a href="#Header">Header</a>) -&gt; <a href="#Writer">Writer</a>[W]!</pre>
 <p>writer with a header to record. Fails only when the header cannot
 be written.</p>
 <h2>Types</h2>
@@ -157,7 +157,7 @@ memory stays bounded whatever the size of the file. It is an
 io.Reader itself.</p>
 <h4 id="Reader.read_some"><a href="#Reader.read_some">fn (Reader) read_some</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: size) -&gt; string!</pre>
 <p>Up to max decompressed bytes, and an empty string at the end of
 the file, with the reason when the file is bad. The last bytes of
 a member are returned before its checksum has been read, so a file

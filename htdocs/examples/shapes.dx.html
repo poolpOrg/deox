@@ -114,8 +114,8 @@ fn total[T: Shape](xs: []T) -&gt; f64 {
 }
 
 // Keeping one of the elements copies it, so the bound says copyable.
-fn largest[T: Shape + copyable](xs: []T) -&gt; Option[T] {
-    let mut best: Option[T] = None
+fn largest[T: Shape + copyable](xs: []T) -&gt; T? {
+    let mut best: T? = None
     for x in xs {
         let better = match best {
             Some(b) =&gt; x.area() &gt; b.area()

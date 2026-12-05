@@ -73,7 +73,7 @@ fn escape(s: string) -&gt; string {
 }
 
 // find returns the offset of `mark` in s at or after `from`.
-fn find(s: string, mark: string, from: size) -&gt; Option[size] {
+fn find(s: string, mark: string, from: size) -&gt; size? {
     if from &gt; s.len() { return None }
     let at = strings.index(s[from..], mark) or return None
     return Some(from + at)
@@ -130,7 +130,7 @@ fn inline(s: string) -&gt; string {
 
 // item returns what follows a list marker, and whether the list is
 // numbered.
-fn item(line: string) -&gt; Option[(bool, string)] {
+fn item(line: string) -&gt; (bool, string)? {
     if strings.starts_with(line, "- ") || strings.starts_with(line, "* ") {
         return Some((false, strings.trim_space(line[2..])))
     }
@@ -142,7 +142,7 @@ fn item(line: string) -&gt; Option[(bool, string)] {
     return None
 }
 
-fn heading(line: string) -&gt; Option[Block] {
+fn heading(line: string) -&gt; Block? {
     let mut level: size = 0
     while level &lt; line.len() &amp;&amp; line[level] == '#' { level += 1 }
     if level == 0 || level &gt; 6 || level &gt;= line.len() || line[level] != ' ' { return None }
@@ -259,7 +259,7 @@ fn selftest() {
     print(render(parse(doc)))
 }
 
-fn main() -&gt; Result[(), Error] {
+fn main() -&gt; ()! {
     let args = os.args()
     if args.len() == 2 &amp;&amp; (args.get(1) or "") == "selftest" {
         selftest()

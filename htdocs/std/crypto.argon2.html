@@ -93,11 +93,11 @@ which are copies on the stack.</p>
 <ul class="index">
 <li><a href="#version"><code>pub let version: size = 0x13</code></a></li>
 <li><a href="#params"><code>pub fn params(kind: Kind, time: size, memory_kib: size, parallelism: size) -&gt; Params</code></a></li>
-<li><a href="#id"><code>pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#i"><code>pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#d"><code>pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#check"><code>pub fn check(p: Params, n: size) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#derive"><code>pub fn derive(p: Params, password: string, salt: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#id"><code>pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</code></a></li>
+<li><a href="#i"><code>pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</code></a></li>
+<li><a href="#d"><code>pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</code></a></li>
+<li><a href="#check"><code>pub fn check(p: Params, n: size) -&gt; ()!</code></a></li>
+<li><a href="#derive"><code>pub fn derive(p: Params, password: string, salt: string, n: size) -&gt; string!</code></a></li>
 <li><a href="#Kind"><code>pub enum Kind { ... }</code></a>
 <ul>
 <li><a href="#Kind.name"><code>pub fn (k: Kind) name() -&gt; string</code></a></li>
@@ -120,24 +120,24 @@ which are copies on the stack.</p>
 <p>Parameters with no secret and no associated data, and the lanes
 computed by tasks.</p>
 <h3 id="id"><a href="#id">fn id</a></h3>
-<pre>pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</pre>
 <p>n bytes of Argon2id from password and salt, by <code>time</code> passes over
 <code>memory_kib</code> KiB in <code>parallelism</code> lanes: <code>argon2.id(password, salt,
 3, 65536, 4, 32)</code>. A parameter out of range is an error.</p>
 <h3 id="i"><a href="#i">fn i</a></h3>
-<pre>pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</pre>
 <p>n bytes of Argon2i, whose memory accesses never depend on the
 password. Use <code>id</code> unless something names this one.</p>
 <h3 id="d"><a href="#d">fn d</a></h3>
-<pre>pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</pre>
 <p>n bytes of Argon2d, whose memory accesses depend on the password
 throughout. Use <code>id</code> unless something names this one.</p>
 <h3 id="check"><a href="#check">fn check</a></h3>
-<pre>pub fn check(p: <a href="#Params">Params</a>, n: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn check(p: <a href="#Params">Params</a>, n: size) -&gt; ()!</pre>
 <p>Whether p and a tag of n bytes are within the ranges of the RFC,
 without computing anything: what <code>derive</code> checks first.</p>
 <h3 id="derive"><a href="#derive">fn derive</a></h3>
-<pre>pub fn derive(p: <a href="#Params">Params</a>, password: string, salt: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn derive(p: <a href="#Params">Params</a>, password: string, salt: string, n: size) -&gt; string!</pre>
 <p>n bytes of Argon2 from password and salt under the parameters p:
 the tag, as raw bytes. A parameter out of the ranges of the RFC is
 an error, and nothing is computed. The call fills <code>p.memory_kib</code>

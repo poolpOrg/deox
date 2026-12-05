@@ -141,17 +141,17 @@ dimensions K and L of mldsa.dx.</p>
 <li><a href="#generate44"><code>pub fn generate44() -&gt; PrivateKey44</code></a></li>
 <li><a href="#generate65"><code>pub fn generate65() -&gt; PrivateKey65</code></a></li>
 <li><a href="#generate87"><code>pub fn generate87() -&gt; PrivateKey87</code></a></li>
-<li><a href="#private_key44"><code>pub fn private_key44(seed: string) -&gt; Result[PrivateKey44, Error]</code></a></li>
-<li><a href="#private_key44_expanded"><code>pub fn private_key44_expanded(b: string) -&gt; Result[PrivateKey44, Error]</code></a></li>
-<li><a href="#public_key44"><code>pub fn public_key44(b: string) -&gt; Result[PublicKey44, Error]</code></a></li>
+<li><a href="#private_key44"><code>pub fn private_key44(seed: string) -&gt; PrivateKey44!</code></a></li>
+<li><a href="#private_key44_expanded"><code>pub fn private_key44_expanded(b: string) -&gt; PrivateKey44!</code></a></li>
+<li><a href="#public_key44"><code>pub fn public_key44(b: string) -&gt; PublicKey44!</code></a></li>
 <li><a href="#verify44"><code>pub fn verify44(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
-<li><a href="#private_key65"><code>pub fn private_key65(seed: string) -&gt; Result[PrivateKey65, Error]</code></a></li>
-<li><a href="#private_key65_expanded"><code>pub fn private_key65_expanded(b: string) -&gt; Result[PrivateKey65, Error]</code></a></li>
-<li><a href="#public_key65"><code>pub fn public_key65(b: string) -&gt; Result[PublicKey65, Error]</code></a></li>
+<li><a href="#private_key65"><code>pub fn private_key65(seed: string) -&gt; PrivateKey65!</code></a></li>
+<li><a href="#private_key65_expanded"><code>pub fn private_key65_expanded(b: string) -&gt; PrivateKey65!</code></a></li>
+<li><a href="#public_key65"><code>pub fn public_key65(b: string) -&gt; PublicKey65!</code></a></li>
 <li><a href="#verify65"><code>pub fn verify65(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
-<li><a href="#private_key87"><code>pub fn private_key87(seed: string) -&gt; Result[PrivateKey87, Error]</code></a></li>
-<li><a href="#private_key87_expanded"><code>pub fn private_key87_expanded(b: string) -&gt; Result[PrivateKey87, Error]</code></a></li>
-<li><a href="#public_key87"><code>pub fn public_key87(b: string) -&gt; Result[PublicKey87, Error]</code></a></li>
+<li><a href="#private_key87"><code>pub fn private_key87(seed: string) -&gt; PrivateKey87!</code></a></li>
+<li><a href="#private_key87_expanded"><code>pub fn private_key87_expanded(b: string) -&gt; PrivateKey87!</code></a></li>
+<li><a href="#public_key87"><code>pub fn public_key87(b: string) -&gt; PublicKey87!</code></a></li>
 <li><a href="#verify87"><code>pub fn verify87(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -160,11 +160,11 @@ dimensions K and L of mldsa.dx.</p>
 </li>
 <li><a href="#PrivateKey44"><code>pub struct PrivateKey44 { ... }</code></a>
 <ul>
-<li><a href="#PrivateKey44.sign"><code>pub fn (sk: PrivateKey44) sign(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey44.sign"><code>pub fn (sk: PrivateKey44) sign(msg: string, ctx: string) -&gt; string!</code></a></li>
 <li><a href="#PrivateKey44.public_key"><code>pub fn (sk: PrivateKey44) public_key() -&gt; PublicKey44</code></a></li>
-<li><a href="#PrivateKey44.seed"><code>pub fn (sk: PrivateKey44) seed() -&gt; Option[string]</code></a></li>
+<li><a href="#PrivateKey44.seed"><code>pub fn (sk: PrivateKey44) seed() -&gt; string?</code></a></li>
 <li><a href="#PrivateKey44.bytes"><code>pub fn (sk: PrivateKey44) bytes() -&gt; string</code></a></li>
-<li><a href="#PrivateKey44.sign_deterministic"><code>pub fn (sk: PrivateKey44) sign_deterministic(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey44.sign_deterministic"><code>pub fn (sk: PrivateKey44) sign_deterministic(msg: string, ctx: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#PublicKey44"><code>pub struct PublicKey44 { ... }</code></a>
@@ -175,11 +175,11 @@ dimensions K and L of mldsa.dx.</p>
 </li>
 <li><a href="#PrivateKey65"><code>pub struct PrivateKey65 { ... }</code></a>
 <ul>
-<li><a href="#PrivateKey65.sign"><code>pub fn (sk: PrivateKey65) sign(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey65.sign"><code>pub fn (sk: PrivateKey65) sign(msg: string, ctx: string) -&gt; string!</code></a></li>
 <li><a href="#PrivateKey65.public_key"><code>pub fn (sk: PrivateKey65) public_key() -&gt; PublicKey65</code></a></li>
-<li><a href="#PrivateKey65.seed"><code>pub fn (sk: PrivateKey65) seed() -&gt; Option[string]</code></a></li>
+<li><a href="#PrivateKey65.seed"><code>pub fn (sk: PrivateKey65) seed() -&gt; string?</code></a></li>
 <li><a href="#PrivateKey65.bytes"><code>pub fn (sk: PrivateKey65) bytes() -&gt; string</code></a></li>
-<li><a href="#PrivateKey65.sign_deterministic"><code>pub fn (sk: PrivateKey65) sign_deterministic(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey65.sign_deterministic"><code>pub fn (sk: PrivateKey65) sign_deterministic(msg: string, ctx: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#PublicKey65"><code>pub struct PublicKey65 { ... }</code></a>
@@ -190,11 +190,11 @@ dimensions K and L of mldsa.dx.</p>
 </li>
 <li><a href="#PrivateKey87"><code>pub struct PrivateKey87 { ... }</code></a>
 <ul>
-<li><a href="#PrivateKey87.sign"><code>pub fn (sk: PrivateKey87) sign(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey87.sign"><code>pub fn (sk: PrivateKey87) sign(msg: string, ctx: string) -&gt; string!</code></a></li>
 <li><a href="#PrivateKey87.public_key"><code>pub fn (sk: PrivateKey87) public_key() -&gt; PublicKey87</code></a></li>
-<li><a href="#PrivateKey87.seed"><code>pub fn (sk: PrivateKey87) seed() -&gt; Option[string]</code></a></li>
+<li><a href="#PrivateKey87.seed"><code>pub fn (sk: PrivateKey87) seed() -&gt; string?</code></a></li>
 <li><a href="#PrivateKey87.bytes"><code>pub fn (sk: PrivateKey87) bytes() -&gt; string</code></a></li>
-<li><a href="#PrivateKey87.sign_deterministic"><code>pub fn (sk: PrivateKey87) sign_deterministic(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey87.sign_deterministic"><code>pub fn (sk: PrivateKey87) sign_deterministic(msg: string, ctx: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#PublicKey87"><code>pub struct PublicKey87 { ... }</code></a>
@@ -246,15 +246,15 @@ dimensions K and L of mldsa.dx.</p>
 <pre>pub fn generate87() -&gt; <a href="#PrivateKey87">PrivateKey87</a></pre>
 <p>A fresh ML-DSA-87 private key from 32 bytes of <code>rand</code>.</p>
 <h3 id="private_key44"><a href="#private_key44">fn private_key44</a></h3>
-<pre>pub fn private_key44(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey44">PrivateKey44</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_key44(seed: string) -&gt; <a href="#PrivateKey44">PrivateKey44</a>!</pre>
 <p>The ML-DSA-44 private key of a 32-byte seed ξ, as <code>seed()</code> gives it.</p>
 <h3 id="private_key44_expanded"><a href="#private_key44_expanded">fn private_key44_expanded</a></h3>
-<pre>pub fn private_key44_expanded(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey44">PrivateKey44</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_key44_expanded(b: string) -&gt; <a href="#PrivateKey44">PrivateKey44</a>!</pre>
 <p>The ML-DSA-44 private key of its expanded form, 2560 bytes, checked:
 <code>PrivateKey</code> when s1 or s2 is out of range, or t0 or tr is not what
 the rest of the key gives. The key has no seed.</p>
 <h3 id="public_key44"><a href="#public_key44">fn public_key44</a></h3>
-<pre>pub fn public_key44(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey44">PublicKey44</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_key44(b: string) -&gt; <a href="#PublicKey44">PublicKey44</a>!</pre>
 <p>The ML-DSA-44 public key of 1312 bytes. Any bytes of that length are one.</p>
 <h3 id="verify44"><a href="#verify44">fn verify44</a></h3>
 <pre>pub fn verify44(public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
@@ -262,15 +262,15 @@ the rest of the key gives. The key has no seed.</p>
 ML-DSA-44 public key of 1312 bytes. A key of another length is not
 one, and gives false.</p>
 <h3 id="private_key65"><a href="#private_key65">fn private_key65</a></h3>
-<pre>pub fn private_key65(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey65">PrivateKey65</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_key65(seed: string) -&gt; <a href="#PrivateKey65">PrivateKey65</a>!</pre>
 <p>The ML-DSA-65 private key of a 32-byte seed ξ, as <code>seed()</code> gives it.</p>
 <h3 id="private_key65_expanded"><a href="#private_key65_expanded">fn private_key65_expanded</a></h3>
-<pre>pub fn private_key65_expanded(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey65">PrivateKey65</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_key65_expanded(b: string) -&gt; <a href="#PrivateKey65">PrivateKey65</a>!</pre>
 <p>The ML-DSA-65 private key of its expanded form, 4032 bytes, checked:
 <code>PrivateKey</code> when s1 or s2 is out of range, or t0 or tr is not what
 the rest of the key gives. The key has no seed.</p>
 <h3 id="public_key65"><a href="#public_key65">fn public_key65</a></h3>
-<pre>pub fn public_key65(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey65">PublicKey65</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_key65(b: string) -&gt; <a href="#PublicKey65">PublicKey65</a>!</pre>
 <p>The ML-DSA-65 public key of 1952 bytes. Any bytes of that length are one.</p>
 <h3 id="verify65"><a href="#verify65">fn verify65</a></h3>
 <pre>pub fn verify65(public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
@@ -278,15 +278,15 @@ the rest of the key gives. The key has no seed.</p>
 ML-DSA-65 public key of 1952 bytes. A key of another length is not
 one, and gives false.</p>
 <h3 id="private_key87"><a href="#private_key87">fn private_key87</a></h3>
-<pre>pub fn private_key87(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey87">PrivateKey87</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_key87(seed: string) -&gt; <a href="#PrivateKey87">PrivateKey87</a>!</pre>
 <p>The ML-DSA-87 private key of a 32-byte seed ξ, as <code>seed()</code> gives it.</p>
 <h3 id="private_key87_expanded"><a href="#private_key87_expanded">fn private_key87_expanded</a></h3>
-<pre>pub fn private_key87_expanded(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey87">PrivateKey87</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_key87_expanded(b: string) -&gt; <a href="#PrivateKey87">PrivateKey87</a>!</pre>
 <p>The ML-DSA-87 private key of its expanded form, 4896 bytes, checked:
 <code>PrivateKey</code> when s1 or s2 is out of range, or t0 or tr is not what
 the rest of the key gives. The key has no seed.</p>
 <h3 id="public_key87"><a href="#public_key87">fn public_key87</a></h3>
-<pre>pub fn public_key87(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey87">PublicKey87</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_key87(b: string) -&gt; <a href="#PublicKey87">PublicKey87</a>!</pre>
 <p>The ML-DSA-87 public key of 2592 bytes. Any bytes of that length are one.</p>
 <h3 id="verify87"><a href="#verify87">fn verify87</a></h3>
 <pre>pub fn verify87(public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
@@ -318,7 +318,7 @@ one, and gives false.</p>
 <p>An ML-DSA-44 private key: the signer&#39;s half, secret.</p>
 <h4 id="PrivateKey44.sign"><a href="#PrivateKey44.sign">fn (PrivateKey44) sign</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey44">PrivateKey44</a>) sign(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey44">PrivateKey44</a>) sign(msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx, 2420 bytes, hedged with
 32 fresh bytes of <code>rand</code> (FIPS 204 §3.4), so that two signatures of
 one message differ. <code>ContextLength</code> for a context of more than 255
@@ -331,7 +331,7 @@ bytes.</p>
 </div>
 <h4 id="PrivateKey44.seed"><a href="#PrivateKey44.seed">fn (PrivateKey44) seed</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey44">PrivateKey44</a>) seed() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey44">PrivateKey44</a>) seed() -&gt; string?</pre>
 <p>The 32-byte seed the key was made from, None for a key read from
 its expanded form.</p>
 </div>
@@ -342,7 +342,7 @@ its expanded form.</p>
 </div>
 <h4 id="PrivateKey44.sign_deterministic"><a href="#PrivateKey44.sign_deterministic">fn (PrivateKey44) sign_deterministic</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey44">PrivateKey44</a>) sign_deterministic(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey44">PrivateKey44</a>) sign_deterministic(msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx, 2420 bytes, with no
 randomness: the same key, message and context give the same
 signature. <code>ContextLength</code> for a context of more than 255 bytes.</p>
@@ -371,7 +371,7 @@ simply not a signature: false.</p>
 <p>An ML-DSA-65 private key: the signer&#39;s half, secret.</p>
 <h4 id="PrivateKey65.sign"><a href="#PrivateKey65.sign">fn (PrivateKey65) sign</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey65">PrivateKey65</a>) sign(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey65">PrivateKey65</a>) sign(msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx, 3309 bytes, hedged with
 32 fresh bytes of <code>rand</code> (FIPS 204 §3.4), so that two signatures of
 one message differ. <code>ContextLength</code> for a context of more than 255
@@ -384,7 +384,7 @@ bytes.</p>
 </div>
 <h4 id="PrivateKey65.seed"><a href="#PrivateKey65.seed">fn (PrivateKey65) seed</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey65">PrivateKey65</a>) seed() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey65">PrivateKey65</a>) seed() -&gt; string?</pre>
 <p>The 32-byte seed the key was made from, None for a key read from
 its expanded form.</p>
 </div>
@@ -395,7 +395,7 @@ its expanded form.</p>
 </div>
 <h4 id="PrivateKey65.sign_deterministic"><a href="#PrivateKey65.sign_deterministic">fn (PrivateKey65) sign_deterministic</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey65">PrivateKey65</a>) sign_deterministic(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey65">PrivateKey65</a>) sign_deterministic(msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx, 3309 bytes, with no
 randomness: the same key, message and context give the same
 signature. <code>ContextLength</code> for a context of more than 255 bytes.</p>
@@ -424,7 +424,7 @@ simply not a signature: false.</p>
 <p>An ML-DSA-87 private key: the signer&#39;s half, secret.</p>
 <h4 id="PrivateKey87.sign"><a href="#PrivateKey87.sign">fn (PrivateKey87) sign</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey87">PrivateKey87</a>) sign(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey87">PrivateKey87</a>) sign(msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx, 4627 bytes, hedged with
 32 fresh bytes of <code>rand</code> (FIPS 204 §3.4), so that two signatures of
 one message differ. <code>ContextLength</code> for a context of more than 255
@@ -437,7 +437,7 @@ bytes.</p>
 </div>
 <h4 id="PrivateKey87.seed"><a href="#PrivateKey87.seed">fn (PrivateKey87) seed</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey87">PrivateKey87</a>) seed() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey87">PrivateKey87</a>) seed() -&gt; string?</pre>
 <p>The 32-byte seed the key was made from, None for a key read from
 its expanded form.</p>
 </div>
@@ -448,7 +448,7 @@ its expanded form.</p>
 </div>
 <h4 id="PrivateKey87.sign_deterministic"><a href="#PrivateKey87.sign_deterministic">fn (PrivateKey87) sign_deterministic</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey87">PrivateKey87</a>) sign_deterministic(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey87">PrivateKey87</a>) sign_deterministic(msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx, 4627 bytes, with no
 randomness: the same key, message and context give the same
 signature. <code>ContextLength</code> for a context of more than 255 bytes.</p>

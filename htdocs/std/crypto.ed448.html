@@ -79,21 +79,21 @@ SubjectPublicKeyInfo (RFC 8410), which is what <code>openssl genpkey
 <li><a href="#seed_size"><code>pub let seed_size: size = 57</code></a></li>
 <li><a href="#public_key_size"><code>pub let public_key_size: size = 57</code></a></li>
 <li><a href="#signature_size"><code>pub let signature_size: size = 114</code></a></li>
-<li><a href="#public_key"><code>pub fn public_key(seed: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#sign"><code>pub fn sign(seed: string, msg: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#public_key"><code>pub fn public_key(seed: string) -&gt; string!</code></a></li>
+<li><a href="#sign"><code>pub fn sign(seed: string, msg: string) -&gt; string!</code></a></li>
 <li><a href="#verify"><code>pub fn verify(public: string, msg: string, sig: string) -&gt; bool</code></a></li>
-<li><a href="#sign_ctx"><code>pub fn sign_ctx(seed: string, msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#sign_ctx"><code>pub fn sign_ctx(seed: string, msg: string, ctx: string) -&gt; string!</code></a></li>
 <li><a href="#verify_ctx"><code>pub fn verify_ctx(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
-<li><a href="#sign_ph"><code>pub fn sign_ph(seed: string, msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#sign_ph"><code>pub fn sign_ph(seed: string, msg: string, ctx: string) -&gt; string!</code></a></li>
 <li><a href="#verify_ph"><code>pub fn verify_ph(public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
-<li><a href="#private_der"><code>pub fn private_der(seed: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#public_der"><code>pub fn public_der(public: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#private_pem"><code>pub fn private_pem(seed: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#public_pem"><code>pub fn public_pem(public: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#private_der"><code>pub fn private_der(seed: string) -&gt; string!</code></a></li>
+<li><a href="#public_der"><code>pub fn public_der(public: string) -&gt; string!</code></a></li>
+<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; string!</code></a></li>
+<li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; string!</code></a></li>
+<li><a href="#private_pem"><code>pub fn private_pem(seed: string) -&gt; string!</code></a></li>
+<li><a href="#public_pem"><code>pub fn public_pem(public: string) -&gt; string!</code></a></li>
+<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string) -&gt; string!</code></a></li>
+<li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; string!</code></a></li>
 <li><a href="#generate"><code>pub fn generate() -&gt; (string, string)</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -113,10 +113,10 @@ SubjectPublicKeyInfo (RFC 8410), which is what <code>openssl genpkey
 <p>The size in bytes of a signature.</p>
 <h2>Functions</h2>
 <h3 id="public_key"><a href="#public_key">fn public_key</a></h3>
-<pre>pub fn public_key(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_key(seed: string) -&gt; string!</pre>
 <p>The public key of a 57-byte seed. Constant time.</p>
 <h3 id="sign"><a href="#sign">fn sign</a></h3>
-<pre>pub fn sign(seed: string, msg: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn sign(seed: string, msg: string) -&gt; string!</pre>
 <p>The signature of msg, 114 bytes, under the 57-byte seed: Ed448 with
 the empty context. Constant time in the seed and the message.</p>
 <h3 id="verify"><a href="#verify">fn verify</a></h3>
@@ -124,42 +124,42 @@ the empty context. Constant time in the seed and the message.</p>
 <p>Whether sig is a signature of msg under public, with the empty
 context.</p>
 <h3 id="sign_ctx"><a href="#sign_ctx">fn sign_ctx</a></h3>
-<pre>pub fn sign_ctx(seed: string, msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn sign_ctx(seed: string, msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx, of 255 bytes at most.</p>
 <h3 id="verify_ctx"><a href="#verify_ctx">fn verify_ctx</a></h3>
 <pre>pub fn verify_ctx(public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
 <p>Whether sig is a signature of msg in the context ctx under public.</p>
 <h3 id="sign_ph"><a href="#sign_ph">fn sign_ph</a></h3>
-<pre>pub fn sign_ph(seed: string, msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn sign_ph(seed: string, msg: string, ctx: string) -&gt; string!</pre>
 <p>The Ed448ph signature of msg in the context ctx: of SHAKE256(msg, 64).</p>
 <h3 id="verify_ph"><a href="#verify_ph">fn verify_ph</a></h3>
 <pre>pub fn verify_ph(public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
 <p>Whether sig is an Ed448ph signature of msg in the context ctx under
 public.</p>
 <h3 id="private_der"><a href="#private_der">fn private_der</a></h3>
-<pre>pub fn private_der(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_der(seed: string) -&gt; string!</pre>
 <p>The seed as DER: PKCS #8, as RFC 8410 writes an Ed448 key.</p>
 <h3 id="public_der"><a href="#public_der">fn public_der</a></h3>
-<pre>pub fn public_der(public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_der(public: string) -&gt; string!</pre>
 <p>The public key as DER: SubjectPublicKeyInfo.</p>
 <h3 id="private_from_der"><a href="#private_from_der">fn private_from_der</a></h3>
-<pre>pub fn private_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_from_der(der: string) -&gt; string!</pre>
 <p>The seed of a PKCS #8 encoding. Only the plain form is read:
 version 0, no attributes and no public key attached.</p>
 <h3 id="public_from_der"><a href="#public_from_der">fn public_from_der</a></h3>
-<pre>pub fn public_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_from_der(der: string) -&gt; string!</pre>
 <p>The public key of a SubjectPublicKeyInfo encoding.</p>
 <h3 id="private_pem"><a href="#private_pem">fn private_pem</a></h3>
-<pre>pub fn private_pem(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_pem(seed: string) -&gt; string!</pre>
 <p>The seed as PEM: a &#34;PRIVATE KEY&#34; block of <code>private_der</code>.</p>
 <h3 id="public_pem"><a href="#public_pem">fn public_pem</a></h3>
-<pre>pub fn public_pem(public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_pem(public: string) -&gt; string!</pre>
 <p>The public key as PEM: a &#34;PUBLIC KEY&#34; block of <code>public_der</code>.</p>
 <h3 id="private_from_pem"><a href="#private_from_pem">fn private_from_pem</a></h3>
-<pre>pub fn private_from_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_from_pem(text: string) -&gt; string!</pre>
 <p>The seed of the first &#34;PRIVATE KEY&#34; block of a PEM text.</p>
 <h3 id="public_from_pem"><a href="#public_from_pem">fn public_from_pem</a></h3>
-<pre>pub fn public_from_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_from_pem(text: string) -&gt; string!</pre>
 <p>The public key of the first &#34;PUBLIC KEY&#34; block of a PEM text.</p>
 <h3 id="generate"><a href="#generate">fn generate</a></h3>
 <pre>pub fn generate() -&gt; (string, string)</pre>

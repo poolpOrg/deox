@@ -50,9 +50,9 @@ let data = flate.inflate(packed)?</code></pre>
 <li><a href="#default_max_output"><code>pub let default_max_output: size = 1073741824</code></a></li>
 <li><a href="#default_level"><code>pub let default_level: int = 6</code></a></li>
 <li><a href="#inflater"><code>pub fn inflater() -&gt; Inflater</code></a></li>
-<li><a href="#inflate"><code>pub fn inflate(data: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#inflate_max"><code>pub fn inflate_max(data: string, max: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#inflate_into"><code>pub fn inflate_into(out: mut string, data: string, max: size) -&gt; Result[size, Error]</code></a></li>
+<li><a href="#inflate"><code>pub fn inflate(data: string) -&gt; string!</code></a></li>
+<li><a href="#inflate_max"><code>pub fn inflate_max(data: string, max: size) -&gt; string!</code></a></li>
+<li><a href="#inflate_into"><code>pub fn inflate_into(out: mut string, data: string, max: size) -&gt; size!</code></a></li>
 <li><a href="#deflater"><code>pub fn deflater(level: int) -&gt; Deflater</code></a></li>
 <li><a href="#deflate"><code>pub fn deflate(data: string, level: int) -&gt; string</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -68,7 +68,7 @@ let data = flate.inflate(packed)?</code></pre>
 <li><a href="#Inflater.done"><code>pub fn (z: Inflater) done() -&gt; bool</code></a></li>
 <li><a href="#Inflater.consumed"><code>pub fn (z: Inflater) consumed() -&gt; size</code></a></li>
 <li><a href="#Inflater.unread"><code>pub fn (z: Inflater) unread() -&gt; string</code></a></li>
-<li><a href="#Inflater.run"><code>pub fn (z: mut Inflater) run(out: mut string, limit: size) -&gt; Result[Progress, Error]</code></a></li>
+<li><a href="#Inflater.run"><code>pub fn (z: mut Inflater) run(out: mut string, limit: size) -&gt; Progress!</code></a></li>
 </ul>
 </li>
 <li><a href="#Deflater"><code>pub struct Deflater { ... }</code></a>
@@ -94,15 +94,15 @@ another limit.</p>
 <pre>pub fn inflater() -&gt; <a href="#Inflater">Inflater</a></pre>
 <p>A decoder at the start of a stream.</p>
 <h3 id="inflate"><a href="#inflate">fn inflate</a></h3>
-<pre>pub fn inflate(data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn inflate(data: string) -&gt; string!</pre>
 <p>Decodes one DEFLATE stream, which must be all of data. The output
 is limited to default_max_output bytes.</p>
 <h3 id="inflate_max"><a href="#inflate_max">fn inflate_max</a></h3>
-<pre>pub fn inflate_max(data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn inflate_max(data: string, max: size) -&gt; string!</pre>
 <p>inflate with a limit of max bytes of output, past which the result
 is TooLarge.</p>
 <h3 id="inflate_into"><a href="#inflate_into">fn inflate_into</a></h3>
-<pre>pub fn inflate_into(out: mut string, data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<pre>pub fn inflate_into(out: mut string, data: string, max: size) -&gt; size!</pre>
 <p>Decodes the DEFLATE stream at the start of data, appending at most
 max bytes to out, and returns how many bytes of data the stream
 took: what a container format needs to find its trailer.</p>
@@ -180,7 +180,7 @@ length: it ends on a byte boundary and what follows is not touched.</p>
 </div>
 <h4 id="Inflater.run"><a href="#Inflater.run">fn (Inflater) run</a></h4>
 <div class="method">
-<pre>pub fn (z: mut <a href="#Inflater">Inflater</a>) run(out: mut string, limit: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Progress">Progress</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (z: mut <a href="#Inflater">Inflater</a>) run(out: mut string, limit: size) -&gt; <a href="#Progress">Progress</a>!</pre>
 <p>Decodes into out until the stream ends, the input runs out, or out
 holds limit bytes or a few more. out must keep the last 32 KiB this
 decoder has produced, at its end; what lies before them may be

@@ -132,15 +132,15 @@ K of mlkem.dx.</p>
 <li><a href="#generate512"><code>pub fn generate512() -&gt; DecapsulationKey512</code></a></li>
 <li><a href="#generate768"><code>pub fn generate768() -&gt; DecapsulationKey768</code></a></li>
 <li><a href="#generate1024"><code>pub fn generate1024() -&gt; DecapsulationKey1024</code></a></li>
-<li><a href="#decapsulation_key512"><code>pub fn decapsulation_key512(seed: string) -&gt; Result[DecapsulationKey512, Error]</code></a></li>
-<li><a href="#decapsulation_key512_expanded"><code>pub fn decapsulation_key512_expanded(b: string) -&gt; Result[DecapsulationKey512, Error]</code></a></li>
-<li><a href="#encapsulation_key512"><code>pub fn encapsulation_key512(b: string) -&gt; Result[EncapsulationKey512, Error]</code></a></li>
-<li><a href="#decapsulation_key768"><code>pub fn decapsulation_key768(seed: string) -&gt; Result[DecapsulationKey768, Error]</code></a></li>
-<li><a href="#decapsulation_key768_expanded"><code>pub fn decapsulation_key768_expanded(b: string) -&gt; Result[DecapsulationKey768, Error]</code></a></li>
-<li><a href="#encapsulation_key768"><code>pub fn encapsulation_key768(b: string) -&gt; Result[EncapsulationKey768, Error]</code></a></li>
-<li><a href="#decapsulation_key1024"><code>pub fn decapsulation_key1024(seed: string) -&gt; Result[DecapsulationKey1024, Error]</code></a></li>
-<li><a href="#decapsulation_key1024_expanded"><code>pub fn decapsulation_key1024_expanded(b: string) -&gt; Result[DecapsulationKey1024, Error]</code></a></li>
-<li><a href="#encapsulation_key1024"><code>pub fn encapsulation_key1024(b: string) -&gt; Result[EncapsulationKey1024, Error]</code></a></li>
+<li><a href="#decapsulation_key512"><code>pub fn decapsulation_key512(seed: string) -&gt; DecapsulationKey512!</code></a></li>
+<li><a href="#decapsulation_key512_expanded"><code>pub fn decapsulation_key512_expanded(b: string) -&gt; DecapsulationKey512!</code></a></li>
+<li><a href="#encapsulation_key512"><code>pub fn encapsulation_key512(b: string) -&gt; EncapsulationKey512!</code></a></li>
+<li><a href="#decapsulation_key768"><code>pub fn decapsulation_key768(seed: string) -&gt; DecapsulationKey768!</code></a></li>
+<li><a href="#decapsulation_key768_expanded"><code>pub fn decapsulation_key768_expanded(b: string) -&gt; DecapsulationKey768!</code></a></li>
+<li><a href="#encapsulation_key768"><code>pub fn encapsulation_key768(b: string) -&gt; EncapsulationKey768!</code></a></li>
+<li><a href="#decapsulation_key1024"><code>pub fn decapsulation_key1024(seed: string) -&gt; DecapsulationKey1024!</code></a></li>
+<li><a href="#decapsulation_key1024_expanded"><code>pub fn decapsulation_key1024_expanded(b: string) -&gt; DecapsulationKey1024!</code></a></li>
+<li><a href="#encapsulation_key1024"><code>pub fn encapsulation_key1024(b: string) -&gt; EncapsulationKey1024!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -149,46 +149,46 @@ K of mlkem.dx.</p>
 <li><a href="#DecapsulationKey512"><code>pub struct DecapsulationKey512 { ... }</code></a>
 <ul>
 <li><a href="#DecapsulationKey512.encapsulation_key"><code>pub fn (dk: DecapsulationKey512) encapsulation_key() -&gt; EncapsulationKey512</code></a></li>
-<li><a href="#DecapsulationKey512.seed"><code>pub fn (dk: DecapsulationKey512) seed() -&gt; Option[string]</code></a></li>
+<li><a href="#DecapsulationKey512.seed"><code>pub fn (dk: DecapsulationKey512) seed() -&gt; string?</code></a></li>
 <li><a href="#DecapsulationKey512.bytes"><code>pub fn (dk: DecapsulationKey512) bytes() -&gt; string</code></a></li>
-<li><a href="#DecapsulationKey512.decapsulate"><code>pub fn (dk: DecapsulationKey512) decapsulate(ct: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#DecapsulationKey512.decapsulate"><code>pub fn (dk: DecapsulationKey512) decapsulate(ct: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#EncapsulationKey512"><code>pub struct EncapsulationKey512 { ... }</code></a>
 <ul>
 <li><a href="#EncapsulationKey512.encapsulate"><code>pub fn (ek: EncapsulationKey512) encapsulate() -&gt; (string, string)</code></a></li>
 <li><a href="#EncapsulationKey512.bytes"><code>pub fn (ek: EncapsulationKey512) bytes() -&gt; string</code></a></li>
-<li><a href="#EncapsulationKey512.encapsulate_derand"><code>pub fn (ek: EncapsulationKey512) encapsulate_derand(m: string) -&gt; Result[(string, string), Error]</code></a></li>
+<li><a href="#EncapsulationKey512.encapsulate_derand"><code>pub fn (ek: EncapsulationKey512) encapsulate_derand(m: string) -&gt; (string, string)!</code></a></li>
 </ul>
 </li>
 <li><a href="#DecapsulationKey768"><code>pub struct DecapsulationKey768 { ... }</code></a>
 <ul>
 <li><a href="#DecapsulationKey768.encapsulation_key"><code>pub fn (dk: DecapsulationKey768) encapsulation_key() -&gt; EncapsulationKey768</code></a></li>
-<li><a href="#DecapsulationKey768.seed"><code>pub fn (dk: DecapsulationKey768) seed() -&gt; Option[string]</code></a></li>
+<li><a href="#DecapsulationKey768.seed"><code>pub fn (dk: DecapsulationKey768) seed() -&gt; string?</code></a></li>
 <li><a href="#DecapsulationKey768.bytes"><code>pub fn (dk: DecapsulationKey768) bytes() -&gt; string</code></a></li>
-<li><a href="#DecapsulationKey768.decapsulate"><code>pub fn (dk: DecapsulationKey768) decapsulate(ct: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#DecapsulationKey768.decapsulate"><code>pub fn (dk: DecapsulationKey768) decapsulate(ct: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#EncapsulationKey768"><code>pub struct EncapsulationKey768 { ... }</code></a>
 <ul>
 <li><a href="#EncapsulationKey768.encapsulate"><code>pub fn (ek: EncapsulationKey768) encapsulate() -&gt; (string, string)</code></a></li>
 <li><a href="#EncapsulationKey768.bytes"><code>pub fn (ek: EncapsulationKey768) bytes() -&gt; string</code></a></li>
-<li><a href="#EncapsulationKey768.encapsulate_derand"><code>pub fn (ek: EncapsulationKey768) encapsulate_derand(m: string) -&gt; Result[(string, string), Error]</code></a></li>
+<li><a href="#EncapsulationKey768.encapsulate_derand"><code>pub fn (ek: EncapsulationKey768) encapsulate_derand(m: string) -&gt; (string, string)!</code></a></li>
 </ul>
 </li>
 <li><a href="#DecapsulationKey1024"><code>pub struct DecapsulationKey1024 { ... }</code></a>
 <ul>
 <li><a href="#DecapsulationKey1024.encapsulation_key"><code>pub fn (dk: DecapsulationKey1024) encapsulation_key() -&gt; EncapsulationKey1024</code></a></li>
-<li><a href="#DecapsulationKey1024.seed"><code>pub fn (dk: DecapsulationKey1024) seed() -&gt; Option[string]</code></a></li>
+<li><a href="#DecapsulationKey1024.seed"><code>pub fn (dk: DecapsulationKey1024) seed() -&gt; string?</code></a></li>
 <li><a href="#DecapsulationKey1024.bytes"><code>pub fn (dk: DecapsulationKey1024) bytes() -&gt; string</code></a></li>
-<li><a href="#DecapsulationKey1024.decapsulate"><code>pub fn (dk: DecapsulationKey1024) decapsulate(ct: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#DecapsulationKey1024.decapsulate"><code>pub fn (dk: DecapsulationKey1024) decapsulate(ct: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#EncapsulationKey1024"><code>pub struct EncapsulationKey1024 { ... }</code></a>
 <ul>
 <li><a href="#EncapsulationKey1024.encapsulate"><code>pub fn (ek: EncapsulationKey1024) encapsulate() -&gt; (string, string)</code></a></li>
 <li><a href="#EncapsulationKey1024.bytes"><code>pub fn (ek: EncapsulationKey1024) bytes() -&gt; string</code></a></li>
-<li><a href="#EncapsulationKey1024.encapsulate_derand"><code>pub fn (ek: EncapsulationKey1024) encapsulate_derand(m: string) -&gt; Result[(string, string), Error]</code></a></li>
+<li><a href="#EncapsulationKey1024.encapsulate_derand"><code>pub fn (ek: EncapsulationKey1024) encapsulate_derand(m: string) -&gt; (string, string)!</code></a></li>
 </ul>
 </li>
 </ul>
@@ -237,45 +237,45 @@ K of mlkem.dx.</p>
 <pre>pub fn generate1024() -&gt; <a href="#DecapsulationKey1024">DecapsulationKey1024</a></pre>
 <p>A fresh ML-KEM-1024 decapsulation key from 64 bytes of <code>rand</code>.</p>
 <h3 id="decapsulation_key512"><a href="#decapsulation_key512">fn decapsulation_key512</a></h3>
-<pre>pub fn decapsulation_key512(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#DecapsulationKey512">DecapsulationKey512</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decapsulation_key512(seed: string) -&gt; <a href="#DecapsulationKey512">DecapsulationKey512</a>!</pre>
 <p>The ML-KEM-512 decapsulation key of a 64-byte seed, <code>d || z</code>, as
 <code>seed()</code> gives it.</p>
 <h3 id="decapsulation_key512_expanded"><a href="#decapsulation_key512_expanded">fn decapsulation_key512_expanded</a></h3>
-<pre>pub fn decapsulation_key512_expanded(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#DecapsulationKey512">DecapsulationKey512</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decapsulation_key512_expanded(b: string) -&gt; <a href="#DecapsulationKey512">DecapsulationKey512</a>!</pre>
 <p>The ML-KEM-512 decapsulation key of its expanded form, 1632 bytes,
 checked as FIPS 203 §7.3 says: the hash it holds must be that of
 the encapsulation key it holds, which must itself be one. The key
 has no seed.</p>
 <h3 id="encapsulation_key512"><a href="#encapsulation_key512">fn encapsulation_key512</a></h3>
-<pre>pub fn encapsulation_key512(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#EncapsulationKey512">EncapsulationKey512</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn encapsulation_key512(b: string) -&gt; <a href="#EncapsulationKey512">EncapsulationKey512</a>!</pre>
 <p>The ML-KEM-512 encapsulation key of 800 bytes, checked as FIPS 203
 §7.2 says: <code>Modulus</code> when a coefficient is not reduced.</p>
 <h3 id="decapsulation_key768"><a href="#decapsulation_key768">fn decapsulation_key768</a></h3>
-<pre>pub fn decapsulation_key768(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#DecapsulationKey768">DecapsulationKey768</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decapsulation_key768(seed: string) -&gt; <a href="#DecapsulationKey768">DecapsulationKey768</a>!</pre>
 <p>The ML-KEM-768 decapsulation key of a 64-byte seed, <code>d || z</code>, as
 <code>seed()</code> gives it.</p>
 <h3 id="decapsulation_key768_expanded"><a href="#decapsulation_key768_expanded">fn decapsulation_key768_expanded</a></h3>
-<pre>pub fn decapsulation_key768_expanded(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#DecapsulationKey768">DecapsulationKey768</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decapsulation_key768_expanded(b: string) -&gt; <a href="#DecapsulationKey768">DecapsulationKey768</a>!</pre>
 <p>The ML-KEM-768 decapsulation key of its expanded form, 2400 bytes,
 checked as FIPS 203 §7.3 says: the hash it holds must be that of
 the encapsulation key it holds, which must itself be one. The key
 has no seed.</p>
 <h3 id="encapsulation_key768"><a href="#encapsulation_key768">fn encapsulation_key768</a></h3>
-<pre>pub fn encapsulation_key768(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#EncapsulationKey768">EncapsulationKey768</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn encapsulation_key768(b: string) -&gt; <a href="#EncapsulationKey768">EncapsulationKey768</a>!</pre>
 <p>The ML-KEM-768 encapsulation key of 1184 bytes, checked as FIPS 203
 §7.2 says: <code>Modulus</code> when a coefficient is not reduced.</p>
 <h3 id="decapsulation_key1024"><a href="#decapsulation_key1024">fn decapsulation_key1024</a></h3>
-<pre>pub fn decapsulation_key1024(seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#DecapsulationKey1024">DecapsulationKey1024</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decapsulation_key1024(seed: string) -&gt; <a href="#DecapsulationKey1024">DecapsulationKey1024</a>!</pre>
 <p>The ML-KEM-1024 decapsulation key of a 64-byte seed, <code>d || z</code>, as
 <code>seed()</code> gives it.</p>
 <h3 id="decapsulation_key1024_expanded"><a href="#decapsulation_key1024_expanded">fn decapsulation_key1024_expanded</a></h3>
-<pre>pub fn decapsulation_key1024_expanded(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#DecapsulationKey1024">DecapsulationKey1024</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decapsulation_key1024_expanded(b: string) -&gt; <a href="#DecapsulationKey1024">DecapsulationKey1024</a>!</pre>
 <p>The ML-KEM-1024 decapsulation key of its expanded form, 3168 bytes,
 checked as FIPS 203 §7.3 says: the hash it holds must be that of
 the encapsulation key it holds, which must itself be one. The key
 has no seed.</p>
 <h3 id="encapsulation_key1024"><a href="#encapsulation_key1024">fn encapsulation_key1024</a></h3>
-<pre>pub fn encapsulation_key1024(b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#EncapsulationKey1024">EncapsulationKey1024</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn encapsulation_key1024(b: string) -&gt; <a href="#EncapsulationKey1024">EncapsulationKey1024</a>!</pre>
 <p>The ML-KEM-1024 encapsulation key of 1568 bytes, checked as FIPS 203
 §7.2 says: <code>Modulus</code> when a coefficient is not reduced.</p>
 <h2>Types</h2>
@@ -311,7 +311,7 @@ has no seed.</p>
 </div>
 <h4 id="DecapsulationKey512.seed"><a href="#DecapsulationKey512.seed">fn (DecapsulationKey512) seed</a></h4>
 <div class="method">
-<pre>pub fn (dk: <a href="#DecapsulationKey512">DecapsulationKey512</a>) seed() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (dk: <a href="#DecapsulationKey512">DecapsulationKey512</a>) seed() -&gt; string?</pre>
 <p>The 64-byte seed the key was made from, None for a key read from
 its expanded form.</p>
 </div>
@@ -322,7 +322,7 @@ its expanded form.</p>
 </div>
 <h4 id="DecapsulationKey512.decapsulate"><a href="#DecapsulationKey512.decapsulate">fn (DecapsulationKey512) decapsulate</a></h4>
 <div class="method">
-<pre>pub fn (dk: <a href="#DecapsulationKey512">DecapsulationKey512</a>) decapsulate(ct: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (dk: <a href="#DecapsulationKey512">DecapsulationKey512</a>) decapsulate(ct: string) -&gt; string!</pre>
 <p>The 32-byte secret shared with whoever made the ciphertext ct
 against this key&#39;s encapsulation key. A ciphertext of the right
 length always gives 32 bytes: one that was tampered with gives the
@@ -347,7 +347,7 @@ holder of the decapsulation key, in that order: 32 bytes and 768.</p>
 </div>
 <h4 id="EncapsulationKey512.encapsulate_derand"><a href="#EncapsulationKey512.encapsulate_derand">fn (EncapsulationKey512) encapsulate_derand</a></h4>
 <div class="method">
-<pre>pub fn (ek: <a href="#EncapsulationKey512">EncapsulationKey512</a>) encapsulate_derand(m: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (ek: <a href="#EncapsulationKey512">EncapsulationKey512</a>) encapsulate_derand(m: string) -&gt; (string, string)!</pre>
 <p>The shared secret and the ciphertext for the 32 bytes m in place of
 fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
 Algorithm 17), which NIST&#39;s tests and a hybrid KEM&#39;s derandomized
@@ -367,7 +367,7 @@ bytes.</p>
 </div>
 <h4 id="DecapsulationKey768.seed"><a href="#DecapsulationKey768.seed">fn (DecapsulationKey768) seed</a></h4>
 <div class="method">
-<pre>pub fn (dk: <a href="#DecapsulationKey768">DecapsulationKey768</a>) seed() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (dk: <a href="#DecapsulationKey768">DecapsulationKey768</a>) seed() -&gt; string?</pre>
 <p>The 64-byte seed the key was made from, None for a key read from
 its expanded form.</p>
 </div>
@@ -378,7 +378,7 @@ its expanded form.</p>
 </div>
 <h4 id="DecapsulationKey768.decapsulate"><a href="#DecapsulationKey768.decapsulate">fn (DecapsulationKey768) decapsulate</a></h4>
 <div class="method">
-<pre>pub fn (dk: <a href="#DecapsulationKey768">DecapsulationKey768</a>) decapsulate(ct: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (dk: <a href="#DecapsulationKey768">DecapsulationKey768</a>) decapsulate(ct: string) -&gt; string!</pre>
 <p>The 32-byte secret shared with whoever made the ciphertext ct
 against this key&#39;s encapsulation key. A ciphertext of the right
 length always gives 32 bytes: one that was tampered with gives the
@@ -403,7 +403,7 @@ holder of the decapsulation key, in that order: 32 bytes and 1088.</p>
 </div>
 <h4 id="EncapsulationKey768.encapsulate_derand"><a href="#EncapsulationKey768.encapsulate_derand">fn (EncapsulationKey768) encapsulate_derand</a></h4>
 <div class="method">
-<pre>pub fn (ek: <a href="#EncapsulationKey768">EncapsulationKey768</a>) encapsulate_derand(m: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (ek: <a href="#EncapsulationKey768">EncapsulationKey768</a>) encapsulate_derand(m: string) -&gt; (string, string)!</pre>
 <p>The shared secret and the ciphertext for the 32 bytes m in place of
 fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
 Algorithm 17), which NIST&#39;s tests and a hybrid KEM&#39;s derandomized
@@ -423,7 +423,7 @@ bytes.</p>
 </div>
 <h4 id="DecapsulationKey1024.seed"><a href="#DecapsulationKey1024.seed">fn (DecapsulationKey1024) seed</a></h4>
 <div class="method">
-<pre>pub fn (dk: <a href="#DecapsulationKey1024">DecapsulationKey1024</a>) seed() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (dk: <a href="#DecapsulationKey1024">DecapsulationKey1024</a>) seed() -&gt; string?</pre>
 <p>The 64-byte seed the key was made from, None for a key read from
 its expanded form.</p>
 </div>
@@ -434,7 +434,7 @@ its expanded form.</p>
 </div>
 <h4 id="DecapsulationKey1024.decapsulate"><a href="#DecapsulationKey1024.decapsulate">fn (DecapsulationKey1024) decapsulate</a></h4>
 <div class="method">
-<pre>pub fn (dk: <a href="#DecapsulationKey1024">DecapsulationKey1024</a>) decapsulate(ct: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (dk: <a href="#DecapsulationKey1024">DecapsulationKey1024</a>) decapsulate(ct: string) -&gt; string!</pre>
 <p>The 32-byte secret shared with whoever made the ciphertext ct
 against this key&#39;s encapsulation key. A ciphertext of the right
 length always gives 32 bytes: one that was tampered with gives the
@@ -459,7 +459,7 @@ holder of the decapsulation key, in that order: 32 bytes and 1568.</p>
 </div>
 <h4 id="EncapsulationKey1024.encapsulate_derand"><a href="#EncapsulationKey1024.encapsulate_derand">fn (EncapsulationKey1024) encapsulate_derand</a></h4>
 <div class="method">
-<pre>pub fn (ek: <a href="#EncapsulationKey1024">EncapsulationKey1024</a>) encapsulate_derand(m: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (ek: <a href="#EncapsulationKey1024">EncapsulationKey1024</a>) encapsulate_derand(m: string) -&gt; (string, string)!</pre>
 <p>The shared secret and the ciphertext for the 32 bytes m in place of
 fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
 Algorithm 17), which NIST&#39;s tests and a hybrid KEM&#39;s derandomized

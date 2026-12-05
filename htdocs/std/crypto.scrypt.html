@@ -72,9 +72,9 @@ which is a string too.</p>
 <ul class="index">
 <li><a href="#default_max_memory"><code>pub let default_max_memory: size = 1025 &lt;&lt; 20</code></a></li>
 <li><a href="#memory"><code>pub fn memory(n: size, r: size, p: size) -&gt; size</code></a></li>
-<li><a href="#check"><code>pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#derive"><code>pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#derive_within"><code>pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#check"><code>pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -&gt; ()!</code></a></li>
+<li><a href="#derive"><code>pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -&gt; string!</code></a></li>
+<li><a href="#derive_within"><code>pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -95,18 +95,18 @@ use, and nothing beyond. <code>derive_within</code> takes another cap.</p>
 and the p blocks before and after mixing; saturating at the largest
 size.</p>
 <h3 id="check"><a href="#check">fn check</a></h3>
-<pre>pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -&gt; ()!</pre>
 <p>Whether the parameters and an output of <code>len</code> bytes are in range
 and need no more than max_memory bytes, without computing anything:
 what <code>derive_within</code> checks first.</p>
 <h3 id="derive"><a href="#derive">fn derive</a></h3>
-<pre>pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -&gt; string!</pre>
 <p>len bytes of key from password and salt by scrypt with the cost N,
 the block size r and the parallelism p: <code>scrypt.derive(password,
 salt, 32768, 8, 1, 32)</code>. A parameter out of range, or one that
 needs more than <code>default_max_memory</code> bytes, is an error.</p>
 <h3 id="derive_within"><a href="#derive_within">fn derive_within</a></h3>
-<pre>pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -&gt; string!</pre>
 <p>derive with the cap on memory given, in bytes: more than the
 default for parameters known to be wanted, less for parameters read
 from somewhere that is not trusted. The call allocates

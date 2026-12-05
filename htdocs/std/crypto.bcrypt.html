@@ -86,12 +86,12 @@ strings and immutable.</p>
 <li><a href="#default_cost"><code>pub let default_cost: size = 12</code></a></li>
 <li><a href="#max_password"><code>pub let max_password: size = 72</code></a></li>
 <li><a href="#salt_size"><code>pub let salt_size: size = 16</code></a></li>
-<li><a href="#hash_with_salt"><code>pub fn hash_with_salt(password: string, cost: size, salt: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#verify"><code>pub fn verify(password: string, encoded: string) -&gt; Result[bool, Error]</code></a></li>
-<li><a href="#verify_truncated"><code>pub fn verify_truncated(password: string, encoded: string) -&gt; Result[bool, Error]</code></a></li>
-<li><a href="#cost_of"><code>pub fn cost_of(encoded: string) -&gt; Result[size, Error]</code></a></li>
-<li><a href="#hash"><code>pub fn hash(password: string, cost: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#hash_truncated"><code>pub fn hash_truncated(password: string, cost: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#hash_with_salt"><code>pub fn hash_with_salt(password: string, cost: size, salt: string) -&gt; string!</code></a></li>
+<li><a href="#verify"><code>pub fn verify(password: string, encoded: string) -&gt; bool!</code></a></li>
+<li><a href="#verify_truncated"><code>pub fn verify_truncated(password: string, encoded: string) -&gt; bool!</code></a></li>
+<li><a href="#cost_of"><code>pub fn cost_of(encoded: string) -&gt; size!</code></a></li>
+<li><a href="#hash"><code>pub fn hash(password: string, cost: size) -&gt; string!</code></a></li>
+<li><a href="#hash_truncated"><code>pub fn hash_truncated(password: string, cost: size) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -117,12 +117,12 @@ compares against.</p>
 <p>The size of a salt in bytes.</p>
 <h2>Functions</h2>
 <h3 id="hash_with_salt"><a href="#hash_with_salt">fn hash_with_salt</a></h3>
-<pre>pub fn hash_with_salt(password: string, cost: size, salt: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn hash_with_salt(password: string, cost: size, salt: string) -&gt; string!</pre>
 <p>hash under a salt that is given, 16 bytes: for tests and for
 reproducing a stored hash. A salt must never serve twice
 otherwise.</p>
 <h3 id="verify"><a href="#verify">fn verify</a></h3>
-<pre>pub fn verify(password: string, encoded: string) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#Error">Error</a>]</pre>
+<pre>pub fn verify(password: string, encoded: string) -&gt; bool!</pre>
 <p>Whether password is the one encoded was made from: a <code>$2b$</code>, <code>$2a$</code>
 or <code>$2y$</code> hash of 60 characters. The comparison takes the same time
 wherever the hashes differ. A password longer than 72 bytes is an
@@ -130,21 +130,21 @@ error, as is an encoded string that is not a bcrypt hash; the work
 done is the cost the string names, up to 2^31 key setups, so check
 <code>cost_of</code> first when the string is not the application&#39;s own.</p>
 <h3 id="verify_truncated"><a href="#verify_truncated">fn verify_truncated</a></h3>
-<pre>pub fn verify_truncated(password: string, encoded: string) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#Error">Error</a>]</pre>
+<pre>pub fn verify_truncated(password: string, encoded: string) -&gt; bool!</pre>
 <p>verify, with a password longer than 72 bytes cut to its first 72:
 what the library that made a stored hash most likely did.</p>
 <h3 id="cost_of"><a href="#cost_of">fn cost_of</a></h3>
-<pre>pub fn cost_of(encoded: string) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<pre>pub fn cost_of(encoded: string) -&gt; size!</pre>
 <p>The cost an encoded hash was made at, 4 to 31, or the error that
 <code>verify</code> would report for the string: for deciding whether a hash
 is worth verifying and whether it should be replaced.</p>
 <h3 id="hash"><a href="#hash">fn hash</a></h3>
-<pre>pub fn hash(password: string, cost: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn hash(password: string, cost: size) -&gt; string!</pre>
 <p>The bcrypt hash of password at the given cost, 4 to 31, under a
 fresh random salt, as the 60 characters to store: <code>$2b$12$...</code>. A
 password longer than 72 bytes is an error and not cut.</p>
 <h3 id="hash_truncated"><a href="#hash_truncated">fn hash_truncated</a></h3>
-<pre>pub fn hash_truncated(password: string, cost: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn hash_truncated(password: string, cost: size) -&gt; string!</pre>
 <p>hash, with a password longer than 72 bytes cut to its first 72 as
 bcrypt libraries have always done: every password with those 72
 bytes in front then has the same hash. For a system that must keep

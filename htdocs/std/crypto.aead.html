@@ -57,7 +57,7 @@ nonce must never be used twice under one key, and XChaCha20-Poly1305
 is the one whose nonces are long enough to be drawn at random.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#new"><code>pub fn new(name: string, key_size: size, nonce_size: size, overhead: size, seal: own fn(string, string, string, string) -&gt; Result[string, Error], open: own fn(string, string, string, string) -&gt; Result[string, Error]) -&gt; Aead</code></a></li>
+<li><a href="#new"><code>pub fn new(name: string, key_size: size, nonce_size: size, overhead: size, seal: own fn(string, string, string, string) -&gt; string!, open: own fn(string, string, string, string) -&gt; string!) -&gt; Aead</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -65,14 +65,14 @@ is the one whose nonces are long enough to be drawn at random.</p>
 </li>
 <li><a href="#Aead"><code>pub struct Aead { ... }</code></a>
 <ul>
-<li><a href="#Aead.seal"><code>pub fn (a: Aead) seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Aead.open"><code>pub fn (a: Aead) open(key: string, nonce: string, sealed: string, aad: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Aead.seal"><code>pub fn (a: Aead) seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; string!</code></a></li>
+<li><a href="#Aead.open"><code>pub fn (a: Aead) open(key: string, nonce: string, sealed: string, aad: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
-<pre>pub fn new(name: string, key_size: size, nonce_size: size, overhead: size, seal: own fn(string, string, string, string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>], open: own fn(string, string, string, string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]) -&gt; <a href="#Aead">Aead</a></pre>
+<pre>pub fn new(name: string, key_size: size, nonce_size: size, overhead: size, seal: own fn(string, string, string, string) -&gt; string!, open: own fn(string, string, string, string) -&gt; string!) -&gt; <a href="#Aead">Aead</a></pre>
 <p>An Aead from its parts, for the package that implements one: <code>seal</code>
 and <code>open</code> take the key, the nonce, the text and the associated
 data, in that order.</p>
@@ -118,14 +118,14 @@ data, in that order.</p>
 <p>One AEAD algorithm: its sizes and its two operations.</p>
 <h4 id="Aead.seal"><a href="#Aead.seal">fn (Aead) seal</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Aead">Aead</a>) seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (a: <a href="#Aead">Aead</a>) seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; string!</pre>
 <p>The ciphertext of plaintext followed by the tag, which authenticates
 both the plaintext and aad. The nonce must never be used for
 another message under the same key.</p>
 </div>
 <h4 id="Aead.open"><a href="#Aead.open">fn (Aead) open</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Aead">Aead</a>) open(key: string, nonce: string, sealed: string, aad: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (a: <a href="#Aead">Aead</a>) open(key: string, nonce: string, sealed: string, aad: string) -&gt; string!</pre>
 <p>The plaintext of what <code>seal</code> returned, given the same key, nonce
 and aad; <code>Authentication</code> when anything is not as it was.</p>
 </div>

@@ -87,12 +87,12 @@ string, is not.</p>
 <li><a href="#nonce_size"><code>pub let nonce_size: size = 12</code></a></li>
 <li><a href="#nonce_size_x"><code>pub let nonce_size_x: size = 24</code></a></li>
 <li><a href="#block_size"><code>pub let block_size: size = 64</code></a></li>
-<li><a href="#new"><code>pub fn new(key: string, nonce: string, counter: u32) -&gt; Result[Cipher, Error]</code></a></li>
-<li><a href="#new_x"><code>pub fn new_x(key: string, nonce: string, counter: u32) -&gt; Result[Cipher, Error]</code></a></li>
-<li><a href="#xor"><code>pub fn xor(key: string, nonce: string, counter: u32, data: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#xor_x"><code>pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#block"><code>pub fn block(key: string, nonce: string, counter: u32) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#hchacha20"><code>pub fn hchacha20(key: string, nonce: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#new"><code>pub fn new(key: string, nonce: string, counter: u32) -&gt; Cipher!</code></a></li>
+<li><a href="#new_x"><code>pub fn new_x(key: string, nonce: string, counter: u32) -&gt; Cipher!</code></a></li>
+<li><a href="#xor"><code>pub fn xor(key: string, nonce: string, counter: u32, data: string) -&gt; string!</code></a></li>
+<li><a href="#xor_x"><code>pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -&gt; string!</code></a></li>
+<li><a href="#block"><code>pub fn block(key: string, nonce: string, counter: u32) -&gt; string!</code></a></li>
+<li><a href="#hchacha20"><code>pub fn hchacha20(key: string, nonce: string) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -100,8 +100,8 @@ string, is not.</p>
 </li>
 <li><a href="#Cipher"><code>pub struct Cipher { ... }</code></a>
 <ul>
-<li><a href="#Cipher.xor"><code>pub fn (c: mut Cipher) xor(data: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Cipher.keystream"><code>pub fn (c: mut Cipher) keystream(n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Cipher.xor"><code>pub fn (c: mut Cipher) xor(data: string) -&gt; string!</code></a></li>
+<li><a href="#Cipher.keystream"><code>pub fn (c: mut Cipher) keystream(n: size) -&gt; string!</code></a></li>
 <li><a href="#Cipher.seek"><code>pub fn (c: mut Cipher) seek(counter: u32)</code></a></li>
 </ul>
 </li>
@@ -123,7 +123,7 @@ string, is not.</p>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
 <pre>@noalloc @noblock
-pub fn new(key: string, nonce: string, counter: u32) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Cipher">Cipher</a>, <a href="#Error">Error</a>]</pre>
+pub fn new(key: string, nonce: string, counter: u32) -&gt; <a href="#Cipher">Cipher</a>!</pre>
 <p>A cipher under a 32-byte key and a 12-byte nonce, whose keystream
 starts at the block <code>counter</code>. The nonce must be used once under
 the key. RFC 8439&#39;s AEAD starts at block 1 and keeps block 0 for
@@ -131,29 +131,29 @@ the authenticator&#39;s key; a format that has only ChaCha20 usually
 starts at 0.</p>
 <h3 id="new_x"><a href="#new_x">fn new_x</a></h3>
 <pre>@noblock
-pub fn new_x(key: string, nonce: string, counter: u32) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Cipher">Cipher</a>, <a href="#Error">Error</a>]</pre>
+pub fn new_x(key: string, nonce: string, counter: u32) -&gt; <a href="#Cipher">Cipher</a>!</pre>
 <p>A cipher for XChaCha20: a 32-byte key and a 24-byte nonce, which is
 long enough to be drawn at random for every message. The first 16
 bytes of the nonce and the key give a subkey through HChaCha20, and
 the rest is ChaCha20 under that subkey.</p>
 <h3 id="xor"><a href="#xor">fn xor</a></h3>
 <pre>@noblock
-pub fn xor(key: string, nonce: string, counter: u32, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+pub fn xor(key: string, nonce: string, counter: u32, data: string) -&gt; string!</pre>
 <p>data XORed with the keystream from the block <code>counter</code> on, under a
 32-byte key and a 12-byte nonce: the ciphertext of a plaintext, and
 the plaintext of a ciphertext. The result is as long as data.</p>
 <h3 id="xor_x"><a href="#xor_x">fn xor_x</a></h3>
 <pre>@noblock
-pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+pub fn xor_x(key: string, nonce: string, counter: u32, data: string) -&gt; string!</pre>
 <p><code>xor</code> for XChaCha20, with a 24-byte nonce.</p>
 <h3 id="block"><a href="#block">fn block</a></h3>
 <pre>@noblock
-pub fn block(key: string, nonce: string, counter: u32) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+pub fn block(key: string, nonce: string, counter: u32) -&gt; string!</pre>
 <p>One 64-byte block of the keystream: the ChaCha20 block function of
 RFC 8439 §2.3.</p>
 <h3 id="hchacha20"><a href="#hchacha20">fn hchacha20</a></h3>
 <pre>@noblock
-pub fn hchacha20(key: string, nonce: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+pub fn hchacha20(key: string, nonce: string) -&gt; string!</pre>
 <p>HChaCha20: a 32-byte subkey from a 32-byte key and a 16-byte nonce.
 It is the step that turns the 24-byte nonce of XChaCha20 into a key
 and a 12-byte nonce; <code>new_x</code> applies it.</p>
@@ -185,7 +185,7 @@ data that arrives in pieces, or from a block in the middle.</p>
 <h4 id="Cipher.xor"><a href="#Cipher.xor">fn (Cipher) xor</a></h4>
 <div class="method">
 <pre>@noblock
-pub fn (c: mut <a href="#Cipher">Cipher</a>) xor(data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+pub fn (c: mut <a href="#Cipher">Cipher</a>) xor(data: string) -&gt; string!</pre>
 <p>data XORed with the next bytes of the keystream. Pieces may be of
 any length: the result for a message is the same however it is cut
 up. When data would pass the last block the result is
@@ -194,7 +194,7 @@ up. When data would pass the last block the result is
 <h4 id="Cipher.keystream"><a href="#Cipher.keystream">fn (Cipher) keystream</a></h4>
 <div class="method">
 <pre>@noblock
-pub fn (c: mut <a href="#Cipher">Cipher</a>) keystream(n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+pub fn (c: mut <a href="#Cipher">Cipher</a>) keystream(n: size) -&gt; string!</pre>
 <p>The next n bytes of the keystream themselves, which is <code>xor</code> of n
 zero bytes.</p>
 </div>

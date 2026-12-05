@@ -106,10 +106,10 @@ the instructions of different blocks overlap.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#block_size"><code>pub let block_size: size = 16</code></a></li>
-<li><a href="#new"><code>pub fn new(key: string) -&gt; Result[Cipher, Error]</code></a></li>
-<li><a href="#ctr"><code>pub fn ctr(key: string, iv: string, data: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#cbc_encrypt"><code>pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#cbc_decrypt"><code>pub fn cbc_decrypt(key: string, iv: string, ciphertext: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#new"><code>pub fn new(key: string) -&gt; Cipher!</code></a></li>
+<li><a href="#ctr"><code>pub fn ctr(key: string, iv: string, data: string) -&gt; string!</code></a></li>
+<li><a href="#cbc_encrypt"><code>pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -&gt; string!</code></a></li>
+<li><a href="#cbc_decrypt"><code>pub fn cbc_decrypt(key: string, iv: string, ciphertext: string) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -117,11 +117,11 @@ the instructions of different blocks overlap.</p>
 </li>
 <li><a href="#Cipher"><code>pub struct Cipher { ... }</code></a>
 <ul>
-<li><a href="#Cipher.encrypt_block"><code>pub fn (c: Cipher) encrypt_block(block: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Cipher.decrypt_block"><code>pub fn (c: Cipher) decrypt_block(block: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Cipher.ctr"><code>pub fn (c: Cipher) ctr(iv: string, data: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Cipher.cbc_encrypt"><code>pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Cipher.cbc_decrypt"><code>pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Cipher.encrypt_block"><code>pub fn (c: Cipher) encrypt_block(block: string) -&gt; string!</code></a></li>
+<li><a href="#Cipher.decrypt_block"><code>pub fn (c: Cipher) decrypt_block(block: string) -&gt; string!</code></a></li>
+<li><a href="#Cipher.ctr"><code>pub fn (c: Cipher) ctr(iv: string, data: string) -&gt; string!</code></a></li>
+<li><a href="#Cipher.cbc_encrypt"><code>pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -&gt; string!</code></a></li>
+<li><a href="#Cipher.cbc_decrypt"><code>pub fn (c: Cipher) cbc_decrypt(iv: string, ciphertext: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 </ul>
@@ -131,17 +131,17 @@ the instructions of different blocks overlap.</p>
 <p>The size of a block in bytes, which is also the size of an IV.</p>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
-<pre>pub fn new(key: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Cipher">Cipher</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn new(key: string) -&gt; <a href="#Cipher">Cipher</a>!</pre>
 <p>The cipher under a key of 16, 24 or 32 bytes, for AES-128, AES-192
 or AES-256.</p>
 <h3 id="ctr"><a href="#ctr">fn ctr</a></h3>
-<pre>pub fn ctr(key: string, iv: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn ctr(key: string, iv: string, data: string) -&gt; string!</pre>
 <p><code>ctr</code> under a key of 16, 24 or 32 bytes, for a single call.</p>
 <h3 id="cbc_encrypt"><a href="#cbc_encrypt">fn cbc_encrypt</a></h3>
-<pre>pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -&gt; string!</pre>
 <p><code>cbc_encrypt</code> under a key of 16, 24 or 32 bytes, for a single call.</p>
 <h3 id="cbc_decrypt"><a href="#cbc_decrypt">fn cbc_decrypt</a></h3>
-<pre>pub fn cbc_decrypt(key: string, iv: string, ciphertext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn cbc_decrypt(key: string, iv: string, ciphertext: string) -&gt; string!</pre>
 <p><code>cbc_decrypt</code> under a key of 16, 24 or 32 bytes, for a single call.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
@@ -174,19 +174,19 @@ returns. Making one runs the key schedule, so a program that
 handles many messages under a key keeps it.</p>
 <h4 id="Cipher.encrypt_block"><a href="#Cipher.encrypt_block">fn (Cipher) encrypt_block</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Cipher">Cipher</a>) encrypt_block(block: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) encrypt_block(block: string) -&gt; string!</pre>
 <p>One block of 16 bytes, encrypted. This is the bare cipher, for
 constructions built from it; it is not a way to encrypt data, for
 which see the overview.</p>
 </div>
 <h4 id="Cipher.decrypt_block"><a href="#Cipher.decrypt_block">fn (Cipher) decrypt_block</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Cipher">Cipher</a>) decrypt_block(block: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) decrypt_block(block: string) -&gt; string!</pre>
 <p>One block of 16 bytes, decrypted: the inverse of <code>encrypt_block</code>.</p>
 </div>
 <h4 id="Cipher.ctr"><a href="#Cipher.ctr">fn (Cipher) ctr</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Cipher">Cipher</a>) ctr(iv: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) ctr(iv: string, data: string) -&gt; string!</pre>
 <p>CTR mode: data XORed with the keystream that starts at the counter
 block <code>iv</code>, 16 bytes read as a big-endian number that goes up by
 one for each block and wraps to zero after the last value. The
@@ -197,7 +197,7 @@ blocks uses up the n values from <code>iv</code> on.</p>
 </div>
 <h4 id="Cipher.cbc_encrypt"><a href="#Cipher.cbc_encrypt">fn (Cipher) cbc_encrypt</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Cipher">Cipher</a>) cbc_encrypt(iv: string, plaintext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) cbc_encrypt(iv: string, plaintext: string) -&gt; string!</pre>
 <p>CBC mode: plaintext padded as PKCS#7 has it, to a whole number of
 blocks with one to sixteen bytes that each hold their count, and
 encrypted under a 16-byte IV. The result is longer than the
@@ -208,7 +208,7 @@ unpredictable and used once.</p>
 </div>
 <h4 id="Cipher.cbc_decrypt"><a href="#Cipher.cbc_decrypt">fn (Cipher) cbc_decrypt</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Cipher">Cipher</a>) cbc_decrypt(iv: string, ciphertext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Cipher">Cipher</a>) cbc_decrypt(iv: string, ciphertext: string) -&gt; string!</pre>
 <p>The inverse of <code>cbc_encrypt</code>: the plaintext of a ciphertext under a
 16-byte IV, with its padding removed. A ciphertext that is empty or
 not a whole number of blocks is <code>BlockLength</code>; any padding that is

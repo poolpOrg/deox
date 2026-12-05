@@ -99,7 +99,7 @@ fn is_blank(c: u8) -&gt; bool {
 
 // alone says the tag at src[open..close] has its line to itself, and
 // returns where that line starts and where the next one does.
-fn alone(src: string, open: size, close: size) -&gt; Option[(size, size)] {
+fn alone(src: string, open: size, close: size) -&gt; (size, size)? {
     let mut a = open
     while a &gt; 0 &amp;&amp; is_blank(src[a - 1]) { a -= 1 }
     if a &gt; 0 &amp;&amp; src[a - 1] != '\n' { return None }
@@ -232,7 +232,7 @@ struct Scope {
 
 // named finds what a name stands for: a loop variable before a member
 // of the document.
-fn (s: Scope) named(name: string) -&gt; Option[json.Value] {
+fn (s: Scope) named(name: string) -&gt; json.Value? {
     let mut i = s.names.len()
     while i &gt; 0 {
         i -= 1
@@ -242,7 +242,7 @@ fn (s: Scope) named(name: string) -&gt; Option[json.Value] {
 }
 
 // member steps into a value by a key, or by an index when it is a number.
-fn member(v: json.Value, key: string) -&gt; Option[json.Value] {
+fn member(v: json.Value, key: string) -&gt; json.Value? {
     if let Some(n) = strings.parse_int(key) {
         if n &lt; 0 { return None }
         return Some((v.at(n as size) or return None).copy())
@@ -250,7 +250,7 @@ fn member(v: json.Value, key: string) -&gt; Option[json.Value] {
     return Some((v.get(key) or return None).copy())
 }
 
-fn (s: Scope) lookup(path: List[string]) -&gt; Option[json.Value] {
+fn (s: Scope) lookup(path: List[string]) -&gt; json.Value? {
     let mut v = s.named(path.get(0) or "") or return None
     for i in 1..path.len() { v = member(v, path.get(i) or "") or return None }
     return Some(v)

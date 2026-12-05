@@ -57,9 +57,9 @@ ctx.cancel()</code></pre>
 <ul>
 <li><a href="#Context.done"><code>pub fn (c: Context) done() -&gt; chan ()</code></a></li>
 <li><a href="#Context.is_done"><code>pub fn (c: Context) is_done() -&gt; bool</code></a></li>
-<li><a href="#Context.err"><code>pub fn (c: Context) err() -&gt; Option[Error]</code></a></li>
-<li><a href="#Context.deadline"><code>pub fn (c: Context) deadline() -&gt; Option[int]</code></a></li>
-<li><a href="#Context.remaining"><code>pub fn (c: Context) remaining() -&gt; Option[time.Duration]</code></a></li>
+<li><a href="#Context.err"><code>pub fn (c: Context) err() -&gt; Error?</code></a></li>
+<li><a href="#Context.deadline"><code>pub fn (c: Context) deadline() -&gt; int?</code></a></li>
+<li><a href="#Context.remaining"><code>pub fn (c: Context) remaining() -&gt; time.Duration?</code></a></li>
 <li><a href="#Context.cancel"><code>pub fn (c: Context) cancel()</code></a></li>
 </ul>
 </li>
@@ -113,17 +113,17 @@ children with with_cancel, with_deadline and with_timeout.</p>
 </div>
 <h4 id="Context.err"><a href="#Context.err">fn (Context) err</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Context">Context</a>) err() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Context">Context</a>) err() -&gt; <a href="#Error">Error</a>?</pre>
 <p>Why the context is done, or None while it is not.</p>
 </div>
 <h4 id="Context.deadline"><a href="#Context.deadline">fn (Context) deadline</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Context">Context</a>) deadline() -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+<pre>pub fn (c: <a href="#Context">Context</a>) deadline() -&gt; int?</pre>
 <p>The deadline as Unix nanoseconds, if one is set.</p>
 </div>
 <h4 id="Context.remaining"><a href="#Context.remaining">fn (Context) remaining</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Context">Context</a>) remaining() -&gt; <a href="prelude.html#Option">Option</a>[<a href="time.html#Duration">time.Duration</a>]</pre>
+<pre>pub fn (c: <a href="#Context">Context</a>) remaining() -&gt; <a href="time.html#Duration">time.Duration</a>?</pre>
 <p>How long until the deadline; None without one, zero once past.</p>
 </div>
 <h4 id="Context.cancel"><a href="#Context.cancel">fn (Context) cancel</a></h4>

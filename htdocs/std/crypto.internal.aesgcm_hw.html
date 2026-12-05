@@ -56,9 +56,9 @@ hw.dx for what the package is and holds.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#reduce"><code>pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64)</code></a></li>
-<li><a href="#keys"><code>pub fn keys(key: string) -&gt; Option[ref Keys]</code></a></li>
+<li><a href="#keys"><code>pub fn keys(key: string) -&gt; ref Keys?</code></a></li>
 <li><a href="#ctr"><code>pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -&gt; size</code></a></li>
-<li><a href="#powers"><code>pub fn powers(h1: u64, h0: u64) -&gt; Option[ref Powers]</code></a></li>
+<li><a href="#powers"><code>pub fn powers(h1: u64, h0: u64) -&gt; ref Powers?</code></a></li>
 <li><a href="#ghash"><code>pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: size, n: size) -&gt; size</code></a></li>
 <li><a href="#seal"><code>pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; size</code></a></li>
 <li><a href="#open"><code>pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; size</code></a></li>
@@ -76,7 +76,7 @@ how every GHASH of std ends, the portable mix of std/crypto/aesgcm,
 its 128-bit kernels and this package&#39;s, so that they agree to the
 bit.</p>
 <h3 id="keys"><a href="#keys">fn keys</a></h3>
-<pre>pub fn keys(key: string) -&gt; <a href="prelude.html#Option">Option</a>[ref <a href="#Keys">Keys</a>]</pre>
+<pre>pub fn keys(key: string) -&gt; ref <a href="#Keys">Keys</a>?</pre>
 <p>The round keys of key for the kernels, where the CPU has AES&#39;s
 instructions: the FIPS 197 key expansion, its S-box
 AESKEYGENASSIST&#39;s, which takes the same time whatever the key, each
@@ -88,7 +88,7 @@ key of another length.</p>
 instructions the CPU has, as many groups as data holds: the bytes it
 did, which the caller goes on from.</p>
 <h3 id="powers"><a href="#powers">fn powers</a></h3>
-<pre>pub fn powers(h1: u64, h0: u64) -&gt; <a href="prelude.html#Option">Option</a>[ref <a href="#Powers">Powers</a>]</pre>
+<pre>pub fn powers(h1: u64, h0: u64) -&gt; ref <a href="#Powers">Powers</a>?</pre>
 <p>H^1 to H^32 in Powers&#39; order, where the CPU has the wide instructions.</p>
 <h3 id="ghash"><a href="#ghash">fn ghash</a></h3>
 <pre>pub fn ghash(p: ref <a href="#Powers">Powers</a>, y: mut [2]u64, data: string, at: size, n: size) -&gt; size</pre>

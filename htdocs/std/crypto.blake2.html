@@ -95,22 +95,22 @@ itself is never wiped.</p>
 <li><a href="#hash_s256"><code>pub let hash_s256: Blake2s = start_s(32, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
 <li><a href="#hash_s224"><code>pub let hash_s224: Blake2s = start_s(28, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
 <li><a href="#params"><code>pub fn params(n: size) -&gt; Params</code></a></li>
-<li><a href="#new_b"><code>pub fn new_b(n: size) -&gt; Result[Blake2b, Error]</code></a></li>
-<li><a href="#new_b_keyed"><code>pub fn new_b_keyed(key: string, n: size) -&gt; Result[Blake2b, Error]</code></a></li>
-<li><a href="#new_b_with"><code>pub fn new_b_with(p: Params) -&gt; Result[Blake2b, Error]</code></a></li>
+<li><a href="#new_b"><code>pub fn new_b(n: size) -&gt; Blake2b!</code></a></li>
+<li><a href="#new_b_keyed"><code>pub fn new_b_keyed(key: string, n: size) -&gt; Blake2b!</code></a></li>
+<li><a href="#new_b_with"><code>pub fn new_b_with(p: Params) -&gt; Blake2b!</code></a></li>
 <li><a href="#sum_b"><code>pub fn sum_b(data: string) -&gt; string</code></a></li>
 <li><a href="#hex_sum_b"><code>pub fn hex_sum_b(data: string) -&gt; string</code></a></li>
 <li><a href="#sum_b256"><code>pub fn sum_b256(data: string) -&gt; string</code></a></li>
 <li><a href="#hex_sum_b256"><code>pub fn hex_sum_b256(data: string) -&gt; string</code></a></li>
-<li><a href="#sum_b_len"><code>pub fn sum_b_len(data: string, n: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#keyed_b"><code>pub fn keyed_b(key: string, data: string, n: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#new_s"><code>pub fn new_s(n: size) -&gt; Result[Blake2s, Error]</code></a></li>
-<li><a href="#new_s_keyed"><code>pub fn new_s_keyed(key: string, n: size) -&gt; Result[Blake2s, Error]</code></a></li>
-<li><a href="#new_s_with"><code>pub fn new_s_with(p: Params) -&gt; Result[Blake2s, Error]</code></a></li>
+<li><a href="#sum_b_len"><code>pub fn sum_b_len(data: string, n: size) -&gt; string!</code></a></li>
+<li><a href="#keyed_b"><code>pub fn keyed_b(key: string, data: string, n: size) -&gt; string!</code></a></li>
+<li><a href="#new_s"><code>pub fn new_s(n: size) -&gt; Blake2s!</code></a></li>
+<li><a href="#new_s_keyed"><code>pub fn new_s_keyed(key: string, n: size) -&gt; Blake2s!</code></a></li>
+<li><a href="#new_s_with"><code>pub fn new_s_with(p: Params) -&gt; Blake2s!</code></a></li>
 <li><a href="#sum_s"><code>pub fn sum_s(data: string) -&gt; string</code></a></li>
 <li><a href="#hex_sum_s"><code>pub fn hex_sum_s(data: string) -&gt; string</code></a></li>
-<li><a href="#sum_s_len"><code>pub fn sum_s_len(data: string, n: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#keyed_s"><code>pub fn keyed_s(key: string, data: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#sum_s_len"><code>pub fn sum_s_len(data: string, n: size) -&gt; string!</code></a></li>
+<li><a href="#keyed_s"><code>pub fn keyed_s(key: string, data: string, n: size) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -193,15 +193,15 @@ that take any hash.</p>
 <p>The parameters of a plain hash with a digest of n bytes: no key, no
 salt and no personalisation.</p>
 <h3 id="new_b"><a href="#new_b">fn new_b</a></h3>
-<pre>pub fn new_b(n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2b">Blake2b</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn new_b(n: size) -&gt; <a href="#Blake2b">Blake2b</a>!</pre>
 <p>A fresh BLAKE2b hasher with a digest of n bytes, 1 to 64.</p>
 <h3 id="new_b_keyed"><a href="#new_b_keyed">fn new_b_keyed</a></h3>
-<pre>pub fn new_b_keyed(key: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2b">Blake2b</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn new_b_keyed(key: string, n: size) -&gt; <a href="#Blake2b">Blake2b</a>!</pre>
 <p>A fresh BLAKE2b hasher in the keyed mode, a MAC with a tag of n
 bytes under a key of 1 to 64 bytes. An empty key gives the plain
 hash.</p>
 <h3 id="new_b_with"><a href="#new_b_with">fn new_b_with</a></h3>
-<pre>pub fn new_b_with(p: <a href="#Params">Params</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2b">Blake2b</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn new_b_with(p: <a href="#Params">Params</a>) -&gt; <a href="#Blake2b">Blake2b</a>!</pre>
 <p>A fresh BLAKE2b hasher from all of its parameters; one out of
 range is an error.</p>
 <h3 id="sum_b"><a href="#sum_b">fn sum_b</a></h3>
@@ -218,24 +218,24 @@ which is not the first half of <code>sum_b</code>.</p>
 <pre>pub fn hex_sum_b256(data: string) -&gt; string</pre>
 <p>sum_b256 in lowercase hex.</p>
 <h3 id="sum_b_len"><a href="#sum_b_len">fn sum_b_len</a></h3>
-<pre>pub fn sum_b_len(data: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn sum_b_len(data: string, n: size) -&gt; string!</pre>
 <p>The BLAKE2b digest of data with a length of n bytes, 1 to 64.</p>
 <h3 id="keyed_b"><a href="#keyed_b">fn keyed_b</a></h3>
-<pre>pub fn keyed_b(key: string, data: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn keyed_b(key: string, data: string, n: size) -&gt; string!</pre>
 <p>The keyed BLAKE2b hash of data under key, as n raw bytes: a MAC.
 The key is 1 to 64 bytes, n is 1 to 64. Compare tags with
 <code>subtle.equal</code>. The hasher, which holds the key, is wiped before
 the function returns.</p>
 <h3 id="new_s"><a href="#new_s">fn new_s</a></h3>
-<pre>pub fn new_s(n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2s">Blake2s</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn new_s(n: size) -&gt; <a href="#Blake2s">Blake2s</a>!</pre>
 <p>A fresh BLAKE2s hasher with a digest of n bytes, 1 to 32.</p>
 <h3 id="new_s_keyed"><a href="#new_s_keyed">fn new_s_keyed</a></h3>
-<pre>pub fn new_s_keyed(key: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2s">Blake2s</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn new_s_keyed(key: string, n: size) -&gt; <a href="#Blake2s">Blake2s</a>!</pre>
 <p>A fresh BLAKE2s hasher in the keyed mode, a MAC with a tag of n
 bytes under a key of 1 to 32 bytes. An empty key gives the plain
 hash.</p>
 <h3 id="new_s_with"><a href="#new_s_with">fn new_s_with</a></h3>
-<pre>pub fn new_s_with(p: <a href="#Params">Params</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Blake2s">Blake2s</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn new_s_with(p: <a href="#Params">Params</a>) -&gt; <a href="#Blake2s">Blake2s</a>!</pre>
 <p>A fresh BLAKE2s hasher from all of its parameters; one out of
 range is an error.</p>
 <h3 id="sum_s"><a href="#sum_s">fn sum_s</a></h3>
@@ -245,10 +245,10 @@ range is an error.</p>
 <pre>pub fn hex_sum_s(data: string) -&gt; string</pre>
 <p>The BLAKE2s-256 digest of data in lowercase hex.</p>
 <h3 id="sum_s_len"><a href="#sum_s_len">fn sum_s_len</a></h3>
-<pre>pub fn sum_s_len(data: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn sum_s_len(data: string, n: size) -&gt; string!</pre>
 <p>The BLAKE2s digest of data with a length of n bytes, 1 to 32.</p>
 <h3 id="keyed_s"><a href="#keyed_s">fn keyed_s</a></h3>
-<pre>pub fn keyed_s(key: string, data: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn keyed_s(key: string, data: string, n: size) -&gt; string!</pre>
 <p>The keyed BLAKE2s hash of data under key, as n raw bytes: a MAC.
 The key is 1 to 32 bytes, n is 1 to 32. The hasher, which holds the
 key, is wiped before the function returns.</p>

@@ -89,9 +89,9 @@ ALSA backend (alsa_linux.dx).</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#config"><code>pub fn config(rate: u32, channels: u32) -&gt; Config</code></a></li>
-<li><a href="#render_offline"><code>pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -&gt; Result[List[f32], Error]</code></a></li>
-<li><a href="#output"><code>pub fn output[R: Render + shareable](cfg: Config, r: own R) -&gt; Result[Stream[R], Error]</code></a></li>
-<li><a href="#input"><code>pub fn input[R: Capture + shareable](cfg: Config, r: own R) -&gt; Result[Stream[R], Error]</code></a></li>
+<li><a href="#render_offline"><code>pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -&gt; List[f32]!</code></a></li>
+<li><a href="#output"><code>pub fn output[R: Render + shareable](cfg: Config, r: own R) -&gt; Stream[R]!</code></a></li>
+<li><a href="#input"><code>pub fn input[R: Capture + shareable](cfg: Config, r: own R) -&gt; Stream[R]!</code></a></li>
 <li><a href="#param"><code>pub fn param(v: f32) -&gt; Param</code></a></li>
 <li><a href="#ring"><code>pub fn ring[T: trivial](capacity: size) -&gt; (Producer[T], Consumer[T])</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -122,7 +122,7 @@ ALSA backend (alsa_linux.dx).</p>
 </li>
 <li><a href="#Consumer"><code>pub struct Consumer[T: trivial] { ... }</code></a>
 <ul>
-<li><a href="#Consumer.pop"><code>pub fn (c: Consumer[T]) pop() -&gt; Option[T]</code></a></li>
+<li><a href="#Consumer.pop"><code>pub fn (c: Consumer[T]) pop() -&gt; T?</code></a></li>
 </ul>
 </li>
 </ul>
@@ -132,16 +132,16 @@ ALSA backend (alsa_linux.dx).</p>
 <p>A Config of rate and channels, with 256 frames a block on the
 default device.</p>
 <h3 id="render_offline"><a href="#render_offline">fn render_offline</a></h3>
-<pre>pub fn render_offline[R: <a href="#Render">Render</a>](r: mut R, cfg: <a href="#Config">Config</a>, frames: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[f32], <a href="#Error">Error</a>]</pre>
+<pre>pub fn render_offline[R: <a href="#Render">Render</a>](r: mut R, cfg: <a href="#Config">Config</a>, frames: size) -&gt; <a href="prelude.html#List">List</a>[f32]!</pre>
 <p>Runs r on the calling task for frames frames of cfg&#39;s channels,
 a block of cfg.frames at a time, as a device would, and returns the
 samples, interleaved. The last block is cut to what was asked.</p>
 <h3 id="output"><a href="#output">fn output</a></h3>
-<pre>pub fn output[R: <a href="#Render">Render</a> + shareable](cfg: <a href="#Config">Config</a>, r: own R) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>[R], <a href="#Error">Error</a>]</pre>
+<pre>pub fn output[R: <a href="#Render">Render</a> + shareable](cfg: <a href="#Config">Config</a>, r: own R) -&gt; <a href="#Stream">Stream</a>[R]!</pre>
 <p>Opens an output stream of cfg on its device and starts it: r&#39;s
 render fills every block from now until stop.</p>
 <h3 id="input"><a href="#input">fn input</a></h3>
-<pre>pub fn input[R: <a href="#Capture">Capture</a> + shareable](cfg: <a href="#Config">Config</a>, r: own R) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>[R], <a href="#Error">Error</a>]</pre>
+<pre>pub fn input[R: <a href="#Capture">Capture</a> + shareable](cfg: <a href="#Config">Config</a>, r: own R) -&gt; <a href="#Stream">Stream</a>[R]!</pre>
 <p>Opens an input stream of cfg on its device and starts it: r&#39;s
 capture takes every block from now until stop.</p>
 <h3 id="param"><a href="#param">fn param</a></h3>
@@ -256,7 +256,7 @@ there is one.</p>
 <h4 id="Consumer.pop"><a href="#Consumer.pop">fn (Consumer) pop</a></h4>
 <div class="method">
 <pre>@realtime
-pub fn (c: <a href="#Consumer">Consumer</a>[T]) pop() -&gt; <a href="prelude.html#Option">Option</a>[T]</pre>
+pub fn (c: <a href="#Consumer">Consumer</a>[T]) pop() -&gt; T?</pre>
 <p>Pops the oldest value; None when the ring is empty.</p>
 </div>
 </main>

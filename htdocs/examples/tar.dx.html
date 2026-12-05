@@ -346,7 +346,7 @@ fn selftest() -&gt; Result[(), TarError] {
     return Ok
 }
 
-fn main() -&gt; Result[(), Error] {
+fn main() -&gt; ()! {
     let args = os.args()
     let cmd = (args.get(1) or "").copy()
     if cmd == "selftest" &amp;&amp; args.len() == 2 {

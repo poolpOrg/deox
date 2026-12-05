@@ -79,13 +79,13 @@ size to its compressed size.</p>
 <li><a href="#default_max"><code>pub let default_max: size = 1073741824</code></a></li>
 <li><a href="#stored"><code>pub let stored: int = 0</code></a></li>
 <li><a href="#deflated"><code>pub let deflated: int = 8</code></a></li>
-<li><a href="#read"><code>pub fn read(data: string) -&gt; Result[Archive, Error]</code></a></li>
-<li><a href="#read_from"><code>pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -&gt; Result[Archive, Error]</code></a></li>
+<li><a href="#read"><code>pub fn read(data: string) -&gt; Archive!</code></a></li>
+<li><a href="#read_from"><code>pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -&gt; Archive!</code></a></li>
 <li><a href="#member"><code>pub fn member(name: string) -&gt; Member</code></a></li>
 <li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W) -&gt; Writer[W]</code></a></li>
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
-<li><a href="#open"><code>pub fn open(path: string) -&gt; Result[Archive, Error]</code></a></li>
-<li><a href="#extract"><code>pub fn extract(a: Archive, dest: string, o: Options) -&gt; Result[Report, Error]</code></a></li>
+<li><a href="#open"><code>pub fn open(path: string) -&gt; Archive!</code></a></li>
+<li><a href="#extract"><code>pub fn extract(a: Archive, dest: string, o: Options) -&gt; Report!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -94,24 +94,24 @@ size to its compressed size.</p>
 <li><a href="#Entry"><code>pub struct Entry { ... }</code></a></li>
 <li><a href="#Archive"><code>pub struct Archive { ... }</code></a>
 <ul>
-<li><a href="#Archive.find"><code>pub fn (a: Archive) find(name: string) -&gt; Option[size]</code></a></li>
-<li><a href="#Archive.read_entry"><code>pub fn (a: Archive) read_entry(i: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Archive.read_entry_max"><code>pub fn (a: Archive) read_entry_max(i: size, max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Archive.find"><code>pub fn (a: Archive) find(name: string) -&gt; size?</code></a></li>
+<li><a href="#Archive.read_entry"><code>pub fn (a: Archive) read_entry(i: size) -&gt; string!</code></a></li>
+<li><a href="#Archive.read_entry_max"><code>pub fn (a: Archive) read_entry_max(i: size, max: size) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#Member"><code>pub struct Member { ... }</code></a></li>
 <li><a href="#Writer"><code>pub struct Writer[W: io.Writer] { ... }</code></a>
 <ul>
-<li><a href="#Writer.add"><code>pub fn (w: mut Writer[W]) add(m: Member, data: string) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Writer.add_dir"><code>pub fn (w: mut Writer[W]) add_dir(m: Member) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Writer.add_symlink"><code>pub fn (w: mut Writer[W]) add_symlink(m: Member, target: string) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Writer.begin"><code>pub fn (w: mut Writer[W]) begin(m: Member) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Writer.write_some"><code>pub fn (w: mut Writer[W]) write_some(data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.add"><code>pub fn (w: mut Writer[W]) add(m: Member, data: string) -&gt; ()!</code></a></li>
+<li><a href="#Writer.add_dir"><code>pub fn (w: mut Writer[W]) add_dir(m: Member) -&gt; ()!</code></a></li>
+<li><a href="#Writer.add_symlink"><code>pub fn (w: mut Writer[W]) add_symlink(m: Member, target: string) -&gt; ()!</code></a></li>
+<li><a href="#Writer.begin"><code>pub fn (w: mut Writer[W]) begin(m: Member) -&gt; ()!</code></a></li>
+<li><a href="#Writer.write_some"><code>pub fn (w: mut Writer[W]) write_some(data: string) -&gt; ()!</code></a></li>
 <li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Writer.failure"><code>pub fn (w: Writer[W]) failure() -&gt; string</code></a></li>
-<li><a href="#Writer.end"><code>pub fn (w: mut Writer[W]) end() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.end"><code>pub fn (w: mut Writer[W]) end() -&gt; ()!</code></a></li>
 <li><a href="#Writer.sink"><code>pub fn (w: Writer[W]) sink() -&gt; borrow W</code></a></li>
-<li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; ()!</code></a></li>
 <li><a href="#Writer.drop"><code>pub fn (w: own Writer[W]) drop()</code></a></li>
 </ul>
 </li>
@@ -131,12 +131,12 @@ size to its compressed size.</p>
 <p>The compression method DEFLATE.</p>
 <h2>Functions</h2>
 <h3 id="read"><a href="#read">fn read</a></h3>
-<pre>pub fn read(data: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Archive">Archive</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn read(data: string) -&gt; <a href="#Archive">Archive</a>!</pre>
 <p>Reads the archive that data holds: finds and checks the central
 directory and every member&#39;s local header, and decompresses
 nothing yet.</p>
 <h3 id="read_from"><a href="#read_from">fn read_from</a></h3>
-<pre>pub fn read_from[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](r: own R, n: u64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Archive">Archive</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn read_from[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](r: own R, n: u64) -&gt; <a href="#Archive">Archive</a>!</pre>
 <p>Reads the archive in the first n bytes of src, which it keeps to
 read the members from: a file, a string, a section of either. The
 directory is read and checked now, with every member&#39;s local
@@ -153,11 +153,11 @@ header; nothing is decompressed yet.</p>
 ratio, a umask of 022, no setuid, setgid or sticky bits, times
 restored, owners left alone, files written in place.</p>
 <h3 id="open"><a href="#open">fn open</a></h3>
-<pre>pub fn open(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Archive">Archive</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn open(path: string) -&gt; <a href="#Archive">Archive</a>!</pre>
 <p>Opens the archive in the file at path: reads and checks its
 directory, and leaves the members in the file until they are read.</p>
 <h3 id="extract"><a href="#extract">fn extract</a></h3>
-<pre>pub fn extract(a: <a href="#Archive">Archive</a>, dest: string, o: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Report">Report</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn extract(a: <a href="#Archive">Archive</a>, dest: string, o: <a href="#Options">Options</a>) -&gt; <a href="#Report">Report</a>!</pre>
 <p>Extracts every member below dest, which is made if it is missing.
 Files, directories and symbolic links are written; a link is
 stored as written and never followed. A later member replaces an
@@ -254,20 +254,20 @@ from when they are asked for. An archive opened from a path keeps
 the file open until it is dropped.</p>
 <h4 id="Archive.find"><a href="#Archive.find">fn (Archive) find</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Archive">Archive</a>) find(name: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<pre>pub fn (a: <a href="#Archive">Archive</a>) find(name: string) -&gt; size?</pre>
 <p>The index in entries of the member called name: the last one, when
 several share it, as that is the one an extraction leaves. None
 when there is none.</p>
 </div>
 <h4 id="Archive.read_entry"><a href="#Archive.read_entry">fn (Archive) read_entry</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry(i: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry(i: size) -&gt; string!</pre>
 <p>The content of the member at index i of entries, decompressed and
 checked against its CRC-32 and length; at most default_max bytes.</p>
 </div>
 <h4 id="Archive.read_entry_max"><a href="#Archive.read_entry_max">fn (Archive) read_entry_max</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry_max(i: size, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry_max(i: size, max: size) -&gt; string!</pre>
 <p>read_entry with a cap of max bytes, past which the result is
 Limit. Nothing is decompressed for a member whose directory entry
 announces more, and a member that inflates past what its entry
@@ -304,32 +304,32 @@ not known until its end; close() writes the central directory.
 Dropping the Writer closes it too, though a failure then is lost.</p>
 <h4 id="Writer.add"><a href="#Writer.add">fn (Writer) add</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add(m: <a href="#Member">Member</a>, data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add(m: <a href="#Member">Member</a>, data: string) -&gt; ()!</pre>
 <p>Writes one member whose content is data.</p>
 </div>
 <h4 id="Writer.add_dir"><a href="#Writer.add_dir">fn (Writer) add_dir</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_dir(m: <a href="#Member">Member</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_dir(m: <a href="#Member">Member</a>) -&gt; ()!</pre>
 <p>Writes a directory member; a slash is added to the name when it
 has none. m.mode of 0644, the default of member, is written as
 0755.</p>
 </div>
 <h4 id="Writer.add_symlink"><a href="#Writer.add_symlink">fn (Writer) add_symlink</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_symlink(m: <a href="#Member">Member</a>, target: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_symlink(m: <a href="#Member">Member</a>, target: string) -&gt; ()!</pre>
 <p>Writes a symbolic link holding target, the way Unix zip tools
 store one: a member whose content is the target.</p>
 </div>
 <h4 id="Writer.begin"><a href="#Writer.begin">fn (Writer) begin</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) begin(m: <a href="#Member">Member</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) begin(m: <a href="#Member">Member</a>) -&gt; ()!</pre>
 <p>Starts a member whose content follows through write, in any number
 of pieces, until end(). Its sizes and CRC-32 are written after its
 data, in a data descriptor.</p>
 </div>
 <h4 id="Writer.write_some"><a href="#Writer.write_some">fn (Writer) write_some</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_some(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_some(data: string) -&gt; ()!</pre>
 <p>Adds data to the member begin started.</p>
 </div>
 <h4 id="Writer.write"><a href="#Writer.write">fn (Writer) write</a></h4>
@@ -345,7 +345,7 @@ back as io.Error.Data with the reason, which failure() has as well.</p>
 </div>
 <h4 id="Writer.end"><a href="#Writer.end">fn (Writer) end</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) end() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) end() -&gt; ()!</pre>
 <p>Ends the member begin started: the rest of its data, then the data
 descriptor.</p>
 </div>
@@ -357,7 +357,7 @@ archive in memory reads it back.</p>
 </div>
 <h4 id="Writer.close"><a href="#Writer.close">fn (Writer) close</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) close() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) close() -&gt; ()!</pre>
 <p>Ends the archive: a member still open is ended, then the central
 directory is written, with the ZIP64 records when a size, an offset
 or the number of members needs them. Writes after it are refused.</p>

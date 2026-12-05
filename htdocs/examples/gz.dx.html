@@ -101,7 +101,7 @@ fn prose(seed: u64, n: size) -&gt; string {
 }
 
 // row compresses data at four levels and checks that each comes back.
-fn row(name: string, data: string) -&gt; Result[(), Error] {
+fn row(name: string, data: string) -&gt; ()! {
     let mut sizes = strbuf()
     let mut exact = true
     for level in [0, 1, 6, 9] {
@@ -122,7 +122,7 @@ fn verdict(file: string) -&gt; string {
     }
 }
 
-fn selftest() -&gt; Result[(), Error] {
+fn selftest() -&gt; ()! {
     print(f"crc32 and adler32 of 123456789: {hash.crc32("123456789"):08x} {hash.adler32("123456789"):08x}")
     print(f"gzip of hello: {hex.encode(gzip.compress("hello", 9))}")
     print(f"zlib of hello: {hex.encode(zlib.compress("hello", 6))}")
@@ -188,7 +188,7 @@ fn selftest() -&gt; Result[(), Error] {
     return Ok
 }
 
-fn main() -&gt; Result[(), Error] {
+fn main() -&gt; ()! {
     let args = os.args()
     let cmd = (args.get(1) or "").copy()
     if cmd == "selftest" &amp;&amp; args.len() == 2 {

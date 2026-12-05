@@ -65,8 +65,8 @@ and not on their bytes. The secrets are not wiped from memory.</p>
 <ul class="index">
 <li><a href="#max_output"><code>pub fn max_output[H: hash.Hash + copyable](h: H) -&gt; size</code></a></li>
 <li><a href="#extract"><code>pub fn extract[H: hash.Hash + copyable](h: H, salt: string, ikm: string) -&gt; string</code></a></li>
-<li><a href="#expand"><code>pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#derive"><code>pub fn derive[H: hash.Hash + copyable](h: H, ikm: string, salt: string, info: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#expand"><code>pub fn expand[H: hash.Hash + copyable](h: H, prk: string, info: string, n: size) -&gt; string!</code></a></li>
+<li><a href="#derive"><code>pub fn derive[H: hash.Hash + copyable](h: H, ikm: string, salt: string, info: string, n: size) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -83,7 +83,7 @@ and not on their bytes. The secrets are not wiped from memory.</p>
 from input keying material and an optional salt. An empty salt
 stands for a digest&#39;s worth of zero bytes, as the RFC defines.</p>
 <h3 id="expand"><a href="#expand">fn expand</a></h3>
-<pre>pub fn expand[H: <a href="hash.html#Hash">hash.Hash</a> + copyable](h: H, prk: string, info: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn expand[H: <a href="hash.html#Hash">hash.Hash</a> + copyable](h: H, prk: string, info: string, n: size) -&gt; string!</pre>
 <p>The second step: n bytes of output keying material from a
 pseudorandom key, bound to info. prk is the result of <code>extract</code>, or
 a uniformly random key at least as long as the digest. Different
@@ -91,7 +91,7 @@ info strings give unrelated outputs; a shorter output is the start
 of a longer one under the same info. More than 255 digests is an
 error.</p>
 <h3 id="derive"><a href="#derive">fn derive</a></h3>
-<pre>pub fn derive[H: <a href="hash.html#Hash">hash.Hash</a> + copyable](h: H, ikm: string, salt: string, info: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn derive[H: <a href="hash.html#Hash">hash.Hash</a> + copyable](h: H, ikm: string, salt: string, info: string, n: size) -&gt; string!</pre>
 <p>n bytes of key from input keying material: <code>extract</code> with salt,
 then <code>expand</code> with info. The material must already be secret and
 high in entropy; this is not a password hash. More than 255

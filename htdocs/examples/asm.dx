@@ -158,7 +158,7 @@ fn assemble(source: string) -> Result[string, AsmError] {
     let mut code = strbuf()
     for line in lines {
         let name = line.words.get(0) or ""
-        let mut found: Option[(u8, Shape)] = None
+        let mut found: (u8, Shape)? = None
         for i in 0..Op.count() {
             let op = Op.from_ordinal(i) or break
             let (mnemonic, shape) = spec(op)
@@ -406,7 +406,7 @@ fn selftest() {
     }
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     let cmd = (args.get(1) or "").copy()
     if cmd == "selftest" && args.len() == 2 { selftest(); return Ok }

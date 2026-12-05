@@ -72,23 +72,23 @@ not wiped.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#drain_errors"><code>pub fn drain_errors() -&gt; string</code></a></li>
-<li><a href="#tlv"><code>pub fn tlv(s: string, at: size) -&gt; Option[Tlv]</code></a></li>
+<li><a href="#tlv"><code>pub fn tlv(s: string, at: size) -&gt; Tlv?</code></a></li>
 <li><a href="#der"><code>pub fn der(tag: u8, contents: string) -&gt; string</code></a></li>
-<li><a href="#spki"><code>pub fn spki(der: string) -&gt; Option[Spki]</code></a></li>
-<li><a href="#adopt"><code>pub fn adopt(handle: *ffi.c_void, private: bool) -&gt; Option[Key]</code></a></li>
-<li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#private_from_encrypted_der"><code>pub fn private_from_encrypted_der(der: string, passphrase: string) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string, passphrase: string) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#generate_rsa"><code>pub fn generate_rsa(bits: int) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#generate_ec"><code>pub fn generate_ec(nid: int) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#generate_on"><code>pub fn generate_on(curve: Curve) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#public_from_point"><code>pub fn public_from_point(curve: Curve, point: string) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#compress"><code>pub fn compress(point: string) -&gt; Option[string]</code></a></li>
-<li><a href="#private_from_scalar"><code>pub fn private_from_scalar(curve: Curve, scalar: string) -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#signature_to_raw"><code>pub fn signature_to_raw(curve: Curve, sig: string) -&gt; Option[string]</code></a></li>
-<li><a href="#signature_to_der"><code>pub fn signature_to_der(curve: Curve, sig: string) -&gt; Option[string]</code></a></li>
+<li><a href="#spki"><code>pub fn spki(der: string) -&gt; Spki?</code></a></li>
+<li><a href="#adopt"><code>pub fn adopt(handle: *ffi.c_void, private: bool) -&gt; Key?</code></a></li>
+<li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; Key!</code></a></li>
+<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; Key!</code></a></li>
+<li><a href="#private_from_encrypted_der"><code>pub fn private_from_encrypted_der(der: string, passphrase: string) -&gt; Key!</code></a></li>
+<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string, passphrase: string) -&gt; Key!</code></a></li>
+<li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; Key!</code></a></li>
+<li><a href="#generate_rsa"><code>pub fn generate_rsa(bits: int) -&gt; Key!</code></a></li>
+<li><a href="#generate_ec"><code>pub fn generate_ec(nid: int) -&gt; Key!</code></a></li>
+<li><a href="#generate_on"><code>pub fn generate_on(curve: Curve) -&gt; Key!</code></a></li>
+<li><a href="#public_from_point"><code>pub fn public_from_point(curve: Curve, point: string) -&gt; Key!</code></a></li>
+<li><a href="#compress"><code>pub fn compress(point: string) -&gt; string?</code></a></li>
+<li><a href="#private_from_scalar"><code>pub fn private_from_scalar(curve: Curve, scalar: string) -&gt; Key!</code></a></li>
+<li><a href="#signature_to_raw"><code>pub fn signature_to_raw(curve: Curve, sig: string) -&gt; string?</code></a></li>
+<li><a href="#signature_to_der"><code>pub fn signature_to_der(curve: Curve, sig: string) -&gt; string?</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -99,23 +99,23 @@ not wiped.</p>
 <li><a href="#Key.handle"><code>pub fn (k: Key) handle() -&gt; *ffi.c_void</code></a></li>
 <li><a href="#Key.is_private"><code>pub fn (k: Key) is_private() -&gt; bool</code></a></li>
 <li><a href="#Key.clone"><code>pub fn (k: Key) clone() -&gt; Key</code></a></li>
-<li><a href="#Key.public_der"><code>pub fn (k: Key) public_der() -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.spki"><code>pub fn (k: Key) spki() -&gt; Result[Spki, Error]</code></a></li>
-<li><a href="#Key.kind"><code>pub fn (k: Key) kind() -&gt; Result[Kind, Error]</code></a></li>
-<li><a href="#Key.public_key"><code>pub fn (k: Key) public_key() -&gt; Result[Key, Error]</code></a></li>
-<li><a href="#Key.private_der"><code>pub fn (k: Key) private_der() -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.private_encrypted_der"><code>pub fn (k: Key) private_encrypted_der(passphrase: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.private_pem"><code>pub fn (k: Key) private_pem(passphrase: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.public_pem"><code>pub fn (k: Key) public_pem() -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.sign"><code>pub fn (k: Key) sign(hash: string, msg: string, pss: Option[Pss]) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.verify"><code>pub fn (k: Key) verify(hash: string, msg: string, sig: string, pss: Option[Pss]) -&gt; Result[bool, Error]</code></a></li>
-<li><a href="#Key.oaep_encrypt"><code>pub fn (k: Key) oaep_encrypt(hash: string, mgf1_hash: string, label: string, msg: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.oaep_decrypt"><code>pub fn (k: Key) oaep_decrypt(hash: string, mgf1_hash: string, label: string, ciphertext: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.derive"><code>pub fn (k: Key) derive(peer: Key) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Key.curve"><code>pub fn (k: Key) curve() -&gt; Result[Curve, Error]</code></a></li>
-<li><a href="#Key.point"><code>pub fn (k: Key) point() -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Key.public_der"><code>pub fn (k: Key) public_der() -&gt; string!</code></a></li>
+<li><a href="#Key.spki"><code>pub fn (k: Key) spki() -&gt; Spki!</code></a></li>
+<li><a href="#Key.kind"><code>pub fn (k: Key) kind() -&gt; Kind!</code></a></li>
+<li><a href="#Key.public_key"><code>pub fn (k: Key) public_key() -&gt; Key!</code></a></li>
+<li><a href="#Key.private_der"><code>pub fn (k: Key) private_der() -&gt; string!</code></a></li>
+<li><a href="#Key.private_encrypted_der"><code>pub fn (k: Key) private_encrypted_der(passphrase: string) -&gt; string!</code></a></li>
+<li><a href="#Key.private_pem"><code>pub fn (k: Key) private_pem(passphrase: string) -&gt; string!</code></a></li>
+<li><a href="#Key.public_pem"><code>pub fn (k: Key) public_pem() -&gt; string!</code></a></li>
+<li><a href="#Key.sign"><code>pub fn (k: Key) sign(hash: string, msg: string, pss: Pss?) -&gt; string!</code></a></li>
+<li><a href="#Key.verify"><code>pub fn (k: Key) verify(hash: string, msg: string, sig: string, pss: Pss?) -&gt; bool!</code></a></li>
+<li><a href="#Key.oaep_encrypt"><code>pub fn (k: Key) oaep_encrypt(hash: string, mgf1_hash: string, label: string, msg: string) -&gt; string!</code></a></li>
+<li><a href="#Key.oaep_decrypt"><code>pub fn (k: Key) oaep_decrypt(hash: string, mgf1_hash: string, label: string, ciphertext: string) -&gt; string!</code></a></li>
+<li><a href="#Key.derive"><code>pub fn (k: Key) derive(peer: Key) -&gt; string!</code></a></li>
+<li><a href="#Key.curve"><code>pub fn (k: Key) curve() -&gt; Curve!</code></a></li>
+<li><a href="#Key.point"><code>pub fn (k: Key) point() -&gt; string!</code></a></li>
 <li><a href="#Key.check"><code>pub fn (k: Key) check() -&gt; bool</code></a></li>
-<li><a href="#Key.scalar"><code>pub fn (k: Key) scalar() -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Key.scalar"><code>pub fn (k: Key) scalar() -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#Tlv"><code>pub struct Tlv { ... }</code></a></li>
@@ -144,7 +144,7 @@ not wiped.</p>
 The queue belongs to the thread, so this runs right after the call
 that failed. For the packages built on this one.</p>
 <h3 id="tlv"><a href="#tlv">fn tlv</a></h3>
-<pre>pub fn tlv(s: string, at: size) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Tlv">Tlv</a>]</pre>
+<pre>pub fn tlv(s: string, at: size) -&gt; <a href="#Tlv">Tlv</a>?</pre>
 <p>The element of s that starts at <code>at</code>, under DER&#39;s rules for the
 length (definite, and in the fewest bytes), or None when there is
 none or it runs past the end of s. Tags above 30 are not read.</p>
@@ -153,74 +153,74 @@ none or it runs past the end of s. Tags above 30 are not read.</p>
 <p>The DER of an element: the tag, the length in the fewest bytes and
 the contents.</p>
 <h3 id="spki"><a href="#spki">fn spki</a></h3>
-<pre>pub fn spki(der: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Spki">Spki</a>]</pre>
+<pre>pub fn spki(der: string) -&gt; <a href="#Spki">Spki</a>?</pre>
 <p>The parts of a SubjectPublicKeyInfo, or None when the bytes are not
 one.</p>
 <h3 id="adopt"><a href="#adopt">fn adopt</a></h3>
-<pre>pub fn adopt(handle: *<a href="ffi.html#c_void">ffi.c_void</a>, private: bool) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Key">Key</a>]</pre>
+<pre>pub fn adopt(handle: *<a href="ffi.html#c_void">ffi.c_void</a>, private: bool) -&gt; <a href="#Key">Key</a>?</pre>
 <p>The Key that owns an EVP_PKEY the caller got from the library
 itself, as <code>x509</code> does from a certificate. None for a null pointer.</p>
 <h3 id="public_from_der"><a href="#public_from_der">fn public_from_der</a></h3>
-<pre>pub fn public_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_from_der(der: string) -&gt; <a href="#Key">Key</a>!</pre>
 <p>The public key of a SubjectPublicKeyInfo in DER. The bytes must be
 exactly one such structure, and its one encoding: the library reads
 some of what DER forbids, a length in a longer form or of
 indefinite extent, and a key that does not come back as the bytes
 it was read from is refused.</p>
 <h3 id="private_from_der"><a href="#private_from_der">fn private_from_der</a></h3>
-<pre>pub fn private_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_from_der(der: string) -&gt; <a href="#Key">Key</a>!</pre>
 <p>The private key of DER that is not encrypted: PKCS #8, or the older
 encoding of its algorithm, PKCS #1 for RSA (&#34;RSA PRIVATE KEY&#34;) and
 SEC 1 for an EC key (&#34;EC PRIVATE KEY&#34;). The bytes must be exactly
 one such structure.</p>
 <h3 id="private_from_encrypted_der"><a href="#private_from_encrypted_der">fn private_from_encrypted_der</a></h3>
-<pre>pub fn private_from_encrypted_der(der: string, passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_from_encrypted_der(der: string, passphrase: string) -&gt; <a href="#Key">Key</a>!</pre>
 <p>The private key of an encrypted PKCS #8 structure in DER
 (EncryptedPrivateKeyInfo), opened with the passphrase.</p>
 <h3 id="private_from_pem"><a href="#private_from_pem">fn private_from_pem</a></h3>
-<pre>pub fn private_from_pem(text: string, passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_from_pem(text: string, passphrase: string) -&gt; <a href="#Key">Key</a>!</pre>
 <p>The private key of a PEM text: its first block labelled &#34;PRIVATE
 KEY&#34; (PKCS #8), &#34;ENCRYPTED PRIVATE KEY&#34;, which the passphrase
 opens, &#34;RSA PRIVATE KEY&#34; or &#34;EC PRIVATE KEY&#34;. The passphrase is
 not looked at for a key that is not encrypted.</p>
 <h3 id="public_from_pem"><a href="#public_from_pem">fn public_from_pem</a></h3>
-<pre>pub fn public_from_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_from_pem(text: string) -&gt; <a href="#Key">Key</a>!</pre>
 <p>The public key of a PEM text: its first &#34;PUBLIC KEY&#34; block.</p>
 <h3 id="generate_rsa"><a href="#generate_rsa">fn generate_rsa</a></h3>
-<pre>pub fn generate_rsa(bits: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn generate_rsa(bits: int) -&gt; <a href="#Key">Key</a>!</pre>
 <p>A fresh RSA key of the given size, with the public exponent 65537.
 <code>KeySize</code> below 2048 bits and above 16384.</p>
 <h3 id="generate_ec"><a href="#generate_ec">fn generate_ec</a></h3>
-<pre>pub fn generate_ec(nid: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn generate_ec(nid: int) -&gt; <a href="#Key">Key</a>!</pre>
 <p>A fresh key on the curve the library numbers <code>nid</code>: 415 for P-256,
 715 for P-384, 716 for P-521.</p>
 <h3 id="generate_on"><a href="#generate_on">fn generate_on</a></h3>
-<pre>pub fn generate_on(curve: <a href="#Curve">Curve</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn generate_on(curve: <a href="#Curve">Curve</a>) -&gt; <a href="#Key">Key</a>!</pre>
 <p>A fresh private key on the curve.</p>
 <h3 id="public_from_point"><a href="#public_from_point">fn public_from_point</a></h3>
-<pre>pub fn public_from_point(curve: <a href="#Curve">Curve</a>, point: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_from_point(curve: <a href="#Curve">Curve</a>, point: string) -&gt; <a href="#Key">Key</a>!</pre>
 <p>The public key of a point of the curve in the form of SEC 1,
 uncompressed (0x04, x, y) or compressed (0x02 or 0x03, x). The
 library checks that the point is on the curve.</p>
 <h3 id="compress"><a href="#compress">fn compress</a></h3>
-<pre>pub fn compress(point: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn compress(point: string) -&gt; string?</pre>
 <p>The compressed form of an uncompressed point: 0x02 or 0x03 by the
 parity of y, then x. None when the point is not uncompressed.</p>
 <h3 id="private_from_scalar"><a href="#private_from_scalar">fn private_from_scalar</a></h3>
-<pre>pub fn private_from_scalar(curve: <a href="#Curve">Curve</a>, scalar: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_from_scalar(curve: <a href="#Curve">Curve</a>, scalar: string) -&gt; <a href="#Key">Key</a>!</pre>
 <p>The private key of a scalar of the curve, as big-endian bytes of
 the curve&#39;s size: what JOSE calls &#34;d&#34;. The public key is computed.
 A scalar that is zero or not below the order of the curve is
 refused.</p>
 <h3 id="signature_to_raw"><a href="#signature_to_raw">fn signature_to_raw</a></h3>
-<pre>pub fn signature_to_raw(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn signature_to_raw(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; string?</pre>
 <p>The fixed-width form of an ECDSA signature, r then s, each the
 size of the curve, as JOSE and WebCrypto carry one, from its DER
 form, which X.509 and TLS carry. None when the bytes are not the
 DER of two positive integers that fit the curve, written the one
 way DER allows.</p>
 <h3 id="signature_to_der"><a href="#signature_to_der">fn signature_to_der</a></h3>
-<pre>pub fn signature_to_der(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn signature_to_der(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; string?</pre>
 <p>The DER form of an ECDSA signature from its fixed-width form. None
 when the bytes are not two numbers of the curve&#39;s size.</p>
 <h2>Types</h2>
@@ -288,32 +288,32 @@ It is the Key&#39;s: valid while the Key lives, and not to be freed.</p>
 </div>
 <h4 id="Key.public_der"><a href="#Key.public_der">fn (Key) public_der</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) public_der() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) public_der() -&gt; string!</pre>
 <p>The public key as DER: a SubjectPublicKeyInfo.</p>
 </div>
 <h4 id="Key.spki"><a href="#Key.spki">fn (Key) spki</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) spki() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Spki">Spki</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) spki() -&gt; <a href="#Spki">Spki</a>!</pre>
 <p>What the key&#39;s SubjectPublicKeyInfo says.</p>
 </div>
 <h4 id="Key.kind"><a href="#Key.kind">fn (Key) kind</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) kind() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Kind">Kind</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) kind() -&gt; <a href="#Kind">Kind</a>!</pre>
 <p>The kind of key.</p>
 </div>
 <h4 id="Key.public_key"><a href="#Key.public_key">fn (Key) public_key</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) public_key() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Key">Key</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) public_key() -&gt; <a href="#Key">Key</a>!</pre>
 <p>A Key that holds the public half only.</p>
 </div>
 <h4 id="Key.private_der"><a href="#Key.private_der">fn (Key) private_der</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) private_der() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) private_der() -&gt; string!</pre>
 <p>The private key as DER: PKCS #8, not encrypted.</p>
 </div>
 <h4 id="Key.private_encrypted_der"><a href="#Key.private_encrypted_der">fn (Key) private_encrypted_der</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) private_encrypted_der(passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) private_encrypted_der(passphrase: string) -&gt; string!</pre>
 <p>The private key as DER, encrypted under a passphrase: PKCS #8
 EncryptedPrivateKeyInfo with PBES2, PBKDF2 and AES-256-CBC, the
 library&#39;s defaults for <code>openssl pkcs8 -topk8</code>. The passphrase is at
@@ -321,18 +321,18 @@ least one byte and holds no zero byte.</p>
 </div>
 <h4 id="Key.private_pem"><a href="#Key.private_pem">fn (Key) private_pem</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) private_pem(passphrase: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) private_pem(passphrase: string) -&gt; string!</pre>
 <p>The private key as PEM: a &#34;PRIVATE KEY&#34; block, or an &#34;ENCRYPTED
 PRIVATE KEY&#34; block under the passphrase when it is not empty.</p>
 </div>
 <h4 id="Key.public_pem"><a href="#Key.public_pem">fn (Key) public_pem</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) public_pem() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) public_pem() -&gt; string!</pre>
 <p>The public key as PEM: a &#34;PUBLIC KEY&#34; block.</p>
 </div>
 <h4 id="Key.sign"><a href="#Key.sign">fn (Key) sign</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) sign(hash: string, msg: string, pss: <a href="prelude.html#Option">Option</a>[<a href="#Pss">Pss</a>]) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) sign(hash: string, msg: string, pss: <a href="#Pss">Pss</a>?) -&gt; string!</pre>
 <p>The signature of msg under a private key, hashed with the hash the
 library knows by <code>hash</code> (&#34;sha256&#34;, &#34;sha384&#34;, &#34;sha512&#34;, &#34;sha3-256&#34;):
 for an RSA key PKCS #1 v1.5, or PSS when <code>pss</code> is given; for an EC
@@ -340,7 +340,7 @@ key ECDSA, as the DER of its two numbers.</p>
 </div>
 <h4 id="Key.verify"><a href="#Key.verify">fn (Key) verify</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) verify(hash: string, msg: string, sig: string, pss: <a href="prelude.html#Option">Option</a>[<a href="#Pss">Pss</a>]) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) verify(hash: string, msg: string, sig: string, pss: <a href="#Pss">Pss</a>?) -&gt; bool!</pre>
 <p>Whether sig is the signature of msg under the key, with the same
 choices as <code>sign</code>. A signature that does not verify, malformed or
 not, is Ok(false); an Err is a hash the library does not know or a
@@ -349,7 +349,7 @@ given: the library&#39;s own default would take any.</p>
 </div>
 <h4 id="Key.oaep_encrypt"><a href="#Key.oaep_encrypt">fn (Key) oaep_encrypt</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) oaep_encrypt(hash: string, mgf1_hash: string, label: string, msg: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) oaep_encrypt(hash: string, mgf1_hash: string, label: string, msg: string) -&gt; string!</pre>
 <p>msg encrypted to an RSA key with OAEP (RFC 8017 §7.1) under the
 named hash, an MGF1 hash (&#34;&#34; for the same) and a label, usually
 empty. The message can be at most the size of the key less twice
@@ -357,27 +357,27 @@ the digest less two bytes.</p>
 </div>
 <h4 id="Key.oaep_decrypt"><a href="#Key.oaep_decrypt">fn (Key) oaep_decrypt</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) oaep_decrypt(hash: string, mgf1_hash: string, label: string, ciphertext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) oaep_decrypt(hash: string, mgf1_hash: string, label: string, ciphertext: string) -&gt; string!</pre>
 <p>The message of an OAEP ciphertext, with the hash, MGF1 hash and
 label it was encrypted under. <code>Decryption</code>, and nothing more, when
 it does not decrypt.</p>
 </div>
 <h4 id="Key.derive"><a href="#Key.derive">fn (Key) derive</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) derive(peer: <a href="#Key">Key</a>) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) derive(peer: <a href="#Key">Key</a>) -&gt; string!</pre>
 <p>What a private key and a peer&#39;s public key of the same kind and
 curve share: for EC keys, the x coordinate of the shared point. The
 library checks that the peer&#39;s key is a point of the curve.</p>
 </div>
 <h4 id="Key.curve"><a href="#Key.curve">fn (Key) curve</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) curve() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Curve">Curve</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) curve() -&gt; <a href="#Curve">Curve</a>!</pre>
 <p>The curve of an EC key; <code>WrongKey</code> for a key that is not one, is on
 another curve, or spells its curve out instead of naming it.</p>
 </div>
 <h4 id="Key.point"><a href="#Key.point">fn (Key) point</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) point() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) point() -&gt; string!</pre>
 <p>The public point of an EC key in the uncompressed form of SEC 1:
 0x04, then x and y, each the size of the curve. A key that was read
 in the compressed form is expanded by the library.</p>
@@ -390,7 +390,7 @@ scalar in range whose public point is the one the key carries.</p>
 </div>
 <h4 id="Key.scalar"><a href="#Key.scalar">fn (Key) scalar</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Key">Key</a>) scalar() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (k: <a href="#Key">Key</a>) scalar() -&gt; string!</pre>
 <p>The scalar of a private EC key, as big-endian bytes of the curve&#39;s
 size.</p>
 </div>

@@ -260,7 +260,7 @@ struct BitReader {
     at: size
 }
 
-fn (r: mut BitReader) bit() -&gt; Option[u64] {
+fn (r: mut BitReader) bit() -&gt; u64? {
     if r.at &gt;= r.data.len() * 8 { return None }
     let b = r.data[r.at / 8] &gt;&gt; (7 - r.at % 8) as u8 &amp; 1
     r.at += 1
@@ -363,7 +363,7 @@ fn selftest() -&gt; Result[(), PackError] {
     return Ok
 }
 
-fn main() -&gt; Result[(), Error] {
+fn main() -&gt; ()! {
     let args = os.args()
     let cmd = (args.get(1) or "").copy()
     if cmd == "selftest" &amp;&amp; args.len() == 2 {

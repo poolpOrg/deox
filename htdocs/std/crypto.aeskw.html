@@ -64,10 +64,10 @@ public. The keys and what is wrapped are strings and are not wiped
 from memory.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#wrap"><code>pub fn wrap(kek: string, key: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#unwrap"><code>pub fn unwrap(kek: string, wrapped: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#wrap_pad"><code>pub fn wrap_pad(kek: string, secret: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#unwrap_pad"><code>pub fn unwrap_pad(kek: string, wrapped: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#wrap"><code>pub fn wrap(kek: string, key: string) -&gt; string!</code></a></li>
+<li><a href="#unwrap"><code>pub fn unwrap(kek: string, wrapped: string) -&gt; string!</code></a></li>
+<li><a href="#wrap_pad"><code>pub fn wrap_pad(kek: string, secret: string) -&gt; string!</code></a></li>
+<li><a href="#unwrap_pad"><code>pub fn unwrap_pad(kek: string, wrapped: string) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -76,21 +76,21 @@ from memory.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="wrap"><a href="#wrap">fn wrap</a></h3>
-<pre>pub fn wrap(kek: string, key: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn wrap(kek: string, key: string) -&gt; string!</pre>
 <p>The key wrapped under kek (RFC 3394): key is 16 bytes or more and a
 multiple of 8, and the result is 8 bytes longer, in time that depends
 on the length of the key alone.</p>
 <h3 id="unwrap"><a href="#unwrap">fn unwrap</a></h3>
-<pre>pub fn unwrap(kek: string, wrapped: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn unwrap(kek: string, wrapped: string) -&gt; string!</pre>
 <p>The key that wrap wrapped under kek, or Integrity, in time that does
 not depend on what the wrapped value decrypts to.</p>
 <h3 id="wrap_pad"><a href="#wrap_pad">fn wrap_pad</a></h3>
-<pre>pub fn wrap_pad(kek: string, secret: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn wrap_pad(kek: string, secret: string) -&gt; string!</pre>
 <p>secret wrapped under kek with padding (RFC 5649): secret is 1 byte
 or more, and the result is its length rounded up to a multiple of 8,
 plus 8, in time that depends on the length of the secret alone.</p>
 <h3 id="unwrap_pad"><a href="#unwrap_pad">fn unwrap_pad</a></h3>
-<pre>pub fn unwrap_pad(kek: string, wrapped: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn unwrap_pad(kek: string, wrapped: string) -&gt; string!</pre>
 <p>The secret that wrap_pad wrapped under kek, or Integrity, in time
 that does not depend on what the wrapped value decrypts to nor on
 which of its checks failed.</p>

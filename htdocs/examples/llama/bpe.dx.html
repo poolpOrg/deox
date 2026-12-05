@@ -50,8 +50,8 @@ struct Tokenizer {
     bytes: List[size]
     // Tokens that stand for no text, as control tokens do.
     control: List[bool]
-    bos: Option[size]
-    eos: Option[size]
+    bos: size?
+    eos: size?
 }
 
 // GPT-2 writes a byte as a rune, so that a token is printable: a byte
@@ -199,7 +199,7 @@ fn words(s: string) -&gt; List[string] {
     return out
 }
 
-fn (t: Tokenizer) rank(a: size, b: size) -&gt; Option[size] {
+fn (t: Tokenizer) rank(a: size, b: size) -&gt; size? {
     return t.ranks.get((a as u64) * (t.pieces.len() as u64) + (b as u64)).copy()
 }
 
@@ -213,7 +213,7 @@ fn (t: Tokenizer) encode(s: string) -&gt; List[size] {
         let mut syms = List[size]()
         for i in 0..w.len() { syms.push(t.bytes[w[i] as size]) }
         loop {
-            let mut best: Option[(size, size)] = None
+            let mut best: (size, size)? = None
             for i in 0..syms.len() - 1 {
                 match t.rank(syms[i], syms[i + 1]) {
                     Some(r) =&gt; {

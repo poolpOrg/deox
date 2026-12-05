@@ -93,7 +93,7 @@ struct Maze {
     open: List[u8]
 }
 
-fn (m: Maze) step(cell: size, d: Dir) -&gt; Option[size] {
+fn (m: Maze) step(cell: size, d: Dir) -&gt; size? {
     let x = cell % m.w
     let y = cell / m.w
     return match d {
@@ -162,7 +162,7 @@ fn (m: Maze) ahead(cell: size, goal: size) -&gt; size {
 }
 
 // trace walks the came-from links back from the goal.
-fn trace(from: List[Option[size]], goal: size) -&gt; List[size] {
+fn trace(from: List[size?], goal: size) -&gt; List[size] {
     let mut path = List[size]()
     let mut at = goal
     loop {
@@ -184,7 +184,7 @@ fn trace(from: List[Option[size]], goal: size) -&gt; List[size] {
 
 // astar returns the cells of a shortest path and how many cells it
 // took off the heap to find it.
-fn astar(m: Maze, start: size, goal: size) -&gt; Option[(List[size], size)] {
+fn astar(m: Maze, start: size, goal: size) -&gt; (List[size], size)? {
     let unreached = m.w * m.h + 1
     let mut best = List[size]()
     let mut from = List[Option[size]]()
@@ -216,7 +216,7 @@ fn astar(m: Maze, start: size, goal: size) -&gt; Option[(List[size], size)] {
 }
 
 // bfs returns the number of steps on a shortest path.
-fn bfs(m: Maze, start: size, goal: size) -&gt; Option[size] {
+fn bfs(m: Maze, start: size, goal: size) -&gt; size? {
     let mut dist = List[Option[size]]()
     for _ in 0..m.w * m.h { dist.push(None) }
     let mut queue = Deque[size]()

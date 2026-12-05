@@ -299,7 +299,7 @@ fn apply(op: Op, a: f64, b: f64, pos: size) -&gt; Result[f64, CalcError] {
     }
 }
 
-fn builtin(name: string, args: List[f64], pos: size) -&gt; Option[Result[f64, CalcError]] {
+fn builtin(name: string, args: List[f64], pos: size) -&gt; Result[f64, CalcError]? {
     let want: size = match name {
         "sqrt" | "abs" =&gt; 1
         "min" | "max"  =&gt; 2
@@ -414,7 +414,7 @@ fn selftest() {
     for line in strings.lines(script) { report(&amp;s, line, true) }
 }
 
-fn main() -&gt; Result[(), Error] {
+fn main() -&gt; ()! {
     let args = os.args()
     if args.len() == 2 &amp;&amp; (args.get(1) or "") == "selftest" {
         selftest()

@@ -120,7 +120,7 @@ fn (a: Big) add(b: Big) -&gt; Big {
 }
 
 // sub is a - b, or None when b is the larger: there are no negatives.
-fn (a: Big) sub(b: Big) -&gt; Option[Big] {
+fn (a: Big) sub(b: Big) -&gt; Big? {
     if a.cmp(b) &lt; 0 { return None }
     let mut out = List[u32]()
     let mut owed: u32 = 0
@@ -218,7 +218,7 @@ fn (a: Big) format() -&gt; string {
     return out.into_string()
 }
 
-fn parse(s: string) -&gt; Option[Big] {
+fn parse(s: string) -&gt; Big? {
     if s.len() == 0 { return None }
     let mut out = big(0)
     for i in 0..s.len() {

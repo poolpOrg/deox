@@ -59,7 +59,7 @@ interface Cache {
     type Key
     type Value
 
-    fn get(mut, k: Key) -&gt; Option[Value]
+    fn get(mut, k: Key) -&gt; Value?
     fn put(mut, k: own Key, v: own Value)
     fn len() -&gt; size
     fn evictions() -&gt; size
@@ -68,15 +68,15 @@ interface Cache {
 struct Node[K, V] {
     key: K
     value: V
-    next: Option[ref mut Node[K, V]]   // the next older entry
-    prev: Option[weak mut Node[K, V]]  // the next newer one
+    next: ref mut Node[K, V]?   // the next older entry
+    prev: weak mut Node[K, V]?  // the next newer one
 }
 
 struct Lru[K: hashable + equatable + copyable, V: copyable] : Cache {
     cap: size
     index: Map[K, ref mut Node[K, V]]
-    newest: Option[ref mut Node[K, V]]
-    oldest: Option[weak mut Node[K, V]]
+    newest: ref mut Node[K, V]?
+    oldest: weak mut Node[K, V]?
     evicted: size
 }
 
@@ -84,7 +84,7 @@ fn lru[K: hashable + equatable + copyable, V: copyable](cap: size) -&gt; Lru[K, 
     return Lru[K, V]{ cap: cap, index: Map[K, ref mut Node[K, V]](), newest: None, oldest: None, evicted: 0 }
 }
 
-fn weaken[K, V](node: Option[ref mut Node[K, V]]) -&gt; Option[weak mut Node[K, V]] {
+fn weaken[K, V](node: ref mut Node[K, V]?) -&gt; weak mut Node[K, V]? {
     return match node {
         Some(n) =&gt; Some(weak n)
         None    =&gt; None
@@ -121,11 +121,11 @@ fn (l: mut Lru[K, V]) push_front(node: own ref mut Node[K, V]) {
 }
 
 // find is a handle of its own on the node holding k.
-fn (l: Lru[K, V]) find(k: K) -&gt; Option[ref mut Node[K, V]] {
+fn (l: Lru[K, V]) find(k: K) -&gt; ref mut Node[K, V]? {
     return Some((l.index.get(k) or return None).copy())
 }
 
-fn (l: mut Lru[K, V]) get(k: K) -&gt; Option[V] {
+fn (l: mut Lru[K, V]) get(k: K) -&gt; V? {
     let node = l.find(k) or return None
     l.unlink(node)
     let value = node.value.copy()
@@ -181,7 +181,7 @@ struct Unbounded[K: hashable + equatable + copyable, V: copyable] : Cache {
     entries: Map[K, V]
 }
 
-fn (u: mut Unbounded[K, V]) get(k: K) -&gt; Option[V] {
+fn (u: mut Unbounded[K, V]) get(k: K) -&gt; V? {
     return Some((u.entries.get(k) or return None).copy())
 }
 
@@ -245,7 +245,7 @@ struct Trie[V] {
 
 struct TrieNode[V] {
     kids: OrderedMap[u8, size]
-    value: Option[V]
+    value: V?
 }
 
 fn trie[V]() -&gt; Trie[V] {
@@ -255,7 +255,7 @@ fn trie[V]() -&gt; Trie[V] {
 }
 
 // walk follows key down from the root as far as it goes.
-fn (t: Trie[V]) walk(key: string) -&gt; Option[size] {
+fn (t: Trie[V]) walk(key: string) -&gt; size? {
     let mut at: size = 0
     for i in 0..key.len() {
         at = t.nodes[at].kids.get(key[i]) or return None
@@ -276,7 +276,7 @@ fn (t: mut Trie[V]) insert(key: string, value: own V) {
     t.nodes[at].value = Some(value)
 }
 
-fn (t: Trie[V]) get(key: string) -&gt; borrow Option[V] {
+fn (t: Trie[V]) get(key: string) -&gt; borrow V? {
     let at = t.walk(key) or return None
     return t.nodes[at].value
 }
@@ -392,7 +392,7 @@ fn selftest() -&gt; Result[(), string] {
     return Ok
 }
 
-fn main() -&gt; Result[(), Error] {
+fn main() -&gt; ()! {
     let args = os.args()
     if args.len() == 2 &amp;&amp; (args.get(1) or "") == "selftest" {
         match selftest() {

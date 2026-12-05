@@ -107,10 +107,10 @@ and a check that fails is an error of the build.</p>
 <li><a href="#x25519"><code>pub fn x25519(scalar: [32]Secret[u8], u: [32]Secret[u8]) -&gt; [32]Secret[u8]</code></a></li>
 <li><a href="#x25519_base"><code>pub fn x25519_base(scalar: [32]Secret[u8]) -&gt; [32]u8</code></a></li>
 <li><a href="#scalar_reduce"><code>pub fn scalar_reduce(wide: [64]Secret[u8]) -&gt; Scalar</code></a></li>
-<li><a href="#scalar_canonical"><code>pub fn scalar_canonical(b: [32]u8) -&gt; Option[Scalar]</code></a></li>
+<li><a href="#scalar_canonical"><code>pub fn scalar_canonical(b: [32]u8) -&gt; Scalar?</code></a></li>
 <li><a href="#scalar_mul_add"><code>pub fn scalar_mul_add(a: Scalar, b: Scalar, c: Scalar) -&gt; Scalar</code></a></li>
 <li><a href="#identity"><code>pub fn identity() -&gt; Point</code></a></li>
-<li><a href="#decode"><code>pub fn decode(b: [32]u8) -&gt; Option[Point]</code></a></li>
+<li><a href="#decode"><code>pub fn decode(b: [32]u8) -&gt; Point?</code></a></li>
 <li><a href="#base_mul"><code>pub fn base_mul(s: Scalar) -&gt; Point</code></a></li>
 <li><a href="#double_base_mul"><code>pub fn double_base_mul(a: Scalar, p: Point, b: Scalar) -&gt; Point</code></a></li>
 <li><a href="#Scalar"><code>pub struct Scalar { ... }</code></a>
@@ -149,7 +149,7 @@ public, a public key.</p>
 SHA-512 digest becomes in Ed25519. Constant time, over secrets.</p>
 <h3 id="scalar_canonical"><a href="#scalar_canonical">fn scalar_canonical</a></h3>
 <pre>@noalloc @noblock
-pub fn scalar_canonical(b: [32]u8) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Scalar">Scalar</a>]</pre>
+pub fn scalar_canonical(b: [32]u8) -&gt; <a href="#Scalar">Scalar</a>?</pre>
 <p>The scalar of 32 little-endian bytes when they are its one
 encoding, a number below L, and None when they are L or more: the
 check RFC 8032 makes on the S of a signature. For public values;
@@ -163,7 +163,7 @@ challenge and the secret scalar. Constant time.</p>
 pub fn identity() -&gt; <a href="#Point">Point</a></pre>
 <p>The neutral element: (0, 1).</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
-<pre>pub fn decode(b: [32]u8) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Point">Point</a>]</pre>
+<pre>pub fn decode(b: [32]u8) -&gt; <a href="#Point">Point</a>?</pre>
 <p>The point of an encoding, under the strict rules of RFC 8032
 §5.1.3: None when y is not below p (a non-canonical encoding), when
 no x goes with y (the bytes are not a point of the curve), and when

@@ -89,8 +89,8 @@ its memory are OpenSSL&#39;s.</p>
 <li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; Result[PublicKey, pkey.Error]</code></a></li>
 <li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; Result[PublicKey, pkey.Error]</code></a></li>
 <li><a href="#public_from_point"><code>pub fn public_from_point(curve: Curve, point: string) -&gt; Result[PublicKey, pkey.Error]</code></a></li>
-<li><a href="#signature_to_raw"><code>pub fn signature_to_raw(curve: Curve, sig: string) -&gt; Option[string]</code></a></li>
-<li><a href="#signature_to_der"><code>pub fn signature_to_der(curve: Curve, sig: string) -&gt; Option[string]</code></a></li>
+<li><a href="#signature_to_raw"><code>pub fn signature_to_raw(curve: Curve, sig: string) -&gt; string?</code></a></li>
+<li><a href="#signature_to_der"><code>pub fn signature_to_der(curve: Curve, sig: string) -&gt; string?</code></a></li>
 <li><a href="#Curve"><code>pub enum Curve { ... }</code></a>
 <ul>
 <li><a href="#Curve.name"><code>pub fn (c: Curve) name() -&gt; string</code></a></li>
@@ -166,12 +166,12 @@ order of the curve are refused.</p>
 uncompressed (0x04, x, y) or compressed (0x02 or 0x03, x). A point
 that is not on the curve is refused.</p>
 <h3 id="signature_to_raw"><a href="#signature_to_raw">fn signature_to_raw</a></h3>
-<pre>pub fn signature_to_raw(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn signature_to_raw(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; string?</pre>
 <p>The fixed-width form of a signature in DER, or None when the bytes
 are not the one DER encoding of two positive numbers that fit the
 curve.</p>
 <h3 id="signature_to_der"><a href="#signature_to_der">fn signature_to_der</a></h3>
-<pre>pub fn signature_to_der(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn signature_to_der(curve: <a href="#Curve">Curve</a>, sig: string) -&gt; string?</pre>
 <p>The DER form of a fixed-width signature, or None when it is not
 twice the size of the curve.</p>
 <h2>Types</h2>

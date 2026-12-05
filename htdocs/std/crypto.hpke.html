@@ -95,14 +95,14 @@ then X25519&#39;s ephemeral public key, 32.</p>
 has not.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#derive_key_pair"><code>pub fn derive_key_pair(kem: Kem, ikm: string) -&gt; Result[(string, string), Error]</code></a></li>
-<li><a href="#public_of"><code>pub fn public_of(kem: Kem, sk: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#recipient"><code>pub fn recipient(s: Suite, enc: string, sk_r: string, info: string, opts: Options) -&gt; Result[Context, Error]</code></a></li>
+<li><a href="#derive_key_pair"><code>pub fn derive_key_pair(kem: Kem, ikm: string) -&gt; (string, string)!</code></a></li>
+<li><a href="#public_of"><code>pub fn public_of(kem: Kem, sk: string) -&gt; string!</code></a></li>
+<li><a href="#recipient"><code>pub fn recipient(s: Suite, enc: string, sk_r: string, info: string, opts: Options) -&gt; Context!</code></a></li>
 <li><a href="#base"><code>pub fn base() -&gt; Options</code></a></li>
-<li><a href="#open"><code>pub fn open(s: Suite, enc: string, sk_r: string, info: string, aad: string, sealed: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#generate"><code>pub fn generate(kem: Kem) -&gt; Result[(string, string), Error]</code></a></li>
-<li><a href="#sender"><code>pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -&gt; Result[(string, Context), Error]</code></a></li>
-<li><a href="#seal"><code>pub fn seal(s: Suite, pk_r: string, info: string, aad: string, plaintext: string) -&gt; Result[(string, string), Error]</code></a></li>
+<li><a href="#open"><code>pub fn open(s: Suite, enc: string, sk_r: string, info: string, aad: string, sealed: string) -&gt; string!</code></a></li>
+<li><a href="#generate"><code>pub fn generate(kem: Kem) -&gt; (string, string)!</code></a></li>
+<li><a href="#sender"><code>pub fn sender(s: Suite, pk_r: string, info: string, opts: Options) -&gt; (string, Context)!</code></a></li>
+<li><a href="#seal"><code>pub fn seal(s: Suite, pk_r: string, info: string, aad: string, plaintext: string) -&gt; (string, string)!</code></a></li>
 <li><a href="#Kem"><code>pub enum Kem { ... }</code></a>
 <ul>
 <li><a href="#Kem.id"><code>pub fn (k: Kem) id() -&gt; u16</code></a></li>
@@ -131,25 +131,25 @@ has not.</p>
 </li>
 <li><a href="#Context"><code>pub struct Context { ... }</code></a>
 <ul>
-<li><a href="#Context.seal"><code>pub fn (c: mut Context) seal(aad: string, plaintext: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Context.open"><code>pub fn (c: mut Context) open(aad: string, sealed: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Context.export"><code>pub fn (c: Context) export(exporter_context: string, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Context.seal"><code>pub fn (c: mut Context) seal(aad: string, plaintext: string) -&gt; string!</code></a></li>
+<li><a href="#Context.open"><code>pub fn (c: mut Context) open(aad: string, sealed: string) -&gt; string!</code></a></li>
+<li><a href="#Context.export"><code>pub fn (c: Context) export(exporter_context: string, n: size) -&gt; string!</code></a></li>
 <li><a href="#Context.sequence"><code>pub fn (c: Context) sequence() -&gt; u64</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Functions</h2>
 <h3 id="derive_key_pair"><a href="#derive_key_pair">fn derive_key_pair</a></h3>
-<pre>pub fn derive_key_pair(kem: <a href="#Kem">Kem</a>, ikm: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<pre>pub fn derive_key_pair(kem: <a href="#Kem">Kem</a>, ikm: string) -&gt; (string, string)!</pre>
 <p>The key pair of 32 bytes or more of input keying material
 (DeriveKeyPair): the same ikm gives the same pair. A key from
 <code>generate</code> is drawn so; this is for keys derived from a secret the
 caller holds, and for tests.</p>
 <h3 id="public_of"><a href="#public_of">fn public_of</a></h3>
-<pre>pub fn public_of(kem: <a href="#Kem">Kem</a>, sk: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_of(kem: <a href="#Kem">Kem</a>, sk: string) -&gt; string!</pre>
 <p>The public key of a private key of the KEM.</p>
 <h3 id="recipient"><a href="#recipient">fn recipient</a></h3>
-<pre>pub fn recipient(s: <a href="#Suite">Suite</a>, enc: string, sk_r: string, info: string, opts: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Context">Context</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn recipient(s: <a href="#Suite">Suite</a>, enc: string, sk_r: string, info: string, opts: <a href="#Options">Options</a>) -&gt; <a href="#Context">Context</a>!</pre>
 <p>The recipient&#39;s side of an exchange: the context that opens what
 the sender of enc seals, under the recipient&#39;s private key sk_r,
 in the mode <code>opts</code> names.</p>
@@ -157,20 +157,20 @@ in the mode <code>opts</code> names.</p>
 <pre>pub fn base() -&gt; <a href="#Options">Options</a></pre>
 <p>The base mode&#39;s options: no pre-shared key, no sender&#39;s key.</p>
 <h3 id="open"><a href="#open">fn open</a></h3>
-<pre>pub fn open(s: <a href="#Suite">Suite</a>, enc: string, sk_r: string, info: string, aad: string, sealed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn open(s: <a href="#Suite">Suite</a>, enc: string, sk_r: string, info: string, aad: string, sealed: string) -&gt; string!</pre>
 <p>One message opened, under the recipient&#39;s private key: the base
 mode&#39;s single shot.</p>
 <h3 id="generate"><a href="#generate">fn generate</a></h3>
-<pre>pub fn generate(kem: <a href="#Kem">Kem</a>) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<pre>pub fn generate(kem: <a href="#Kem">Kem</a>) -&gt; (string, string)!</pre>
 <p>A new key pair of the KEM: the private key and the public key.</p>
 <h3 id="sender"><a href="#sender">fn sender</a></h3>
-<pre>pub fn sender(s: <a href="#Suite">Suite</a>, pk_r: string, info: string, opts: <a href="#Options">Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[(string, <a href="#Context">Context</a>), <a href="#Error">Error</a>]</pre>
+<pre>pub fn sender(s: <a href="#Suite">Suite</a>, pk_r: string, info: string, opts: <a href="#Options">Options</a>) -&gt; (string, <a href="#Context">Context</a>)!</pre>
 <p>The sender&#39;s side of an exchange with the holder of pk_r: enc, the
 encapsulated key the recipient needs, and the context that seals
 for it, in the mode <code>opts</code> names. The ephemeral key is new each
 time.</p>
 <h3 id="seal"><a href="#seal">fn seal</a></h3>
-<pre>pub fn seal(s: <a href="#Suite">Suite</a>, pk_r: string, info: string, aad: string, plaintext: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<pre>pub fn seal(s: <a href="#Suite">Suite</a>, pk_r: string, info: string, aad: string, plaintext: string) -&gt; (string, string)!</pre>
 <p>One message sealed for the holder of pk_r, in the base mode: enc
 and the sealed message, which <code>open</code> takes.</p>
 <h2>Types</h2>
@@ -328,21 +328,21 @@ key pair authenticates it (<code>sender_private</code> for the sender,
 recipient&#39;s, and the sequence number of its next message.</p>
 <h4 id="Context.seal"><a href="#Context.seal">fn (Context) seal</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Context">Context</a>) seal(aad: string, plaintext: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: mut <a href="#Context">Context</a>) seal(aad: string, plaintext: string) -&gt; string!</pre>
 <p>The next message sealed with aad, which is authenticated and not
 encrypted. The recipient opens messages in the order they were
 sealed.</p>
 </div>
 <h4 id="Context.open"><a href="#Context.open">fn (Context) open</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Context">Context</a>) open(aad: string, sealed: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: mut <a href="#Context">Context</a>) open(aad: string, sealed: string) -&gt; string!</pre>
 <p>The next message opened, with the aad it was sealed with. A
 message that is not authentic, or not the next, is <code>Open</code>, and the
 sequence number does not move.</p>
 </div>
 <h4 id="Context.export"><a href="#Context.export">fn (Context) export</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Context">Context</a>) export(exporter_context: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Context">Context</a>) export(exporter_context: string, n: size) -&gt; string!</pre>
 <p>A secret of n bytes bound to the exchange and to exporter_context:
 both sides export the same. At most 255 digests of the KDF, or 65535
 bytes of a one-stage one.</p>

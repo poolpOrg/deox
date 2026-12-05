@@ -234,7 +234,7 @@ fn (s: Site) handle(req: http.Request) -&gt; http.Response {
     return http.response(404, "not found")
 }
 
-fn selftest() -&gt; Result[(), Error] {
+fn selftest() -&gt; ()! {
     let ctx = context.with_cancel(context.background())
     let site = Site{ flaky: sync.atomic(0) }
     let l = net.listen("127.0.0.1:0")?
@@ -284,7 +284,7 @@ fn selftest() -&gt; Result[(), Error] {
     return Ok
 }
 
-fn main() -&gt; Result[(), Error] {
+fn main() -&gt; ()! {
     let args = os.args()
     if args.len() == 2 &amp;&amp; (args.get(1) or "") == "selftest" { return selftest() }
     let mut flags = flag.set("fetch", "check URLs over HTTP, several at a time")

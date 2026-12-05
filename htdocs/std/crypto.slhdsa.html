@@ -86,9 +86,9 @@ first block, which is how FIPS 205 §11.2 lets PK.seed&#39;s block be
 compressed once per key.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#keygen_internal"><code>pub fn keygen_internal(set: Set, sk_seed: string, sk_prf: string, pk_seed: string) -&gt; Result[PrivateKey, Error]</code></a></li>
-<li><a href="#private_key"><code>pub fn private_key(set: Set, b: string) -&gt; Result[PrivateKey, Error]</code></a></li>
-<li><a href="#public_key"><code>pub fn public_key(set: Set, b: string) -&gt; Result[PublicKey, Error]</code></a></li>
+<li><a href="#keygen_internal"><code>pub fn keygen_internal(set: Set, sk_seed: string, sk_prf: string, pk_seed: string) -&gt; PrivateKey!</code></a></li>
+<li><a href="#private_key"><code>pub fn private_key(set: Set, b: string) -&gt; PrivateKey!</code></a></li>
+<li><a href="#public_key"><code>pub fn public_key(set: Set, b: string) -&gt; PublicKey!</code></a></li>
 <li><a href="#verify"><code>pub fn verify(set: Set, public: string, msg: string, sig: string, ctx: string) -&gt; bool</code></a></li>
 <li><a href="#generate"><code>pub fn generate(set: Set) -&gt; PrivateKey</code></a></li>
 <li><a href="#Set"><code>pub enum Set { ... }</code></a>
@@ -110,9 +110,9 @@ compressed once per key.</p>
 <li><a href="#PrivateKey.set"><code>pub fn (sk: PrivateKey) set() -&gt; Set</code></a></li>
 <li><a href="#PrivateKey.public_key"><code>pub fn (sk: PrivateKey) public_key() -&gt; PublicKey</code></a></li>
 <li><a href="#PrivateKey.bytes"><code>pub fn (sk: PrivateKey) bytes() -&gt; string</code></a></li>
-<li><a href="#PrivateKey.sign_internal"><code>pub fn (sk: PrivateKey) sign_internal(m: string, addrnd: Option[string]) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#PrivateKey.sign_deterministic"><code>pub fn (sk: PrivateKey) sign_deterministic(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#PrivateKey.sign"><code>pub fn (sk: PrivateKey) sign(msg: string, ctx: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#PrivateKey.sign_internal"><code>pub fn (sk: PrivateKey) sign_internal(m: string, addrnd: string?) -&gt; string!</code></a></li>
+<li><a href="#PrivateKey.sign_deterministic"><code>pub fn (sk: PrivateKey) sign_deterministic(msg: string, ctx: string) -&gt; string!</code></a></li>
+<li><a href="#PrivateKey.sign"><code>pub fn (sk: PrivateKey) sign(msg: string, ctx: string) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#PublicKey"><code>pub struct PublicKey { ... }</code></a>
@@ -126,16 +126,16 @@ compressed once per key.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="keygen_internal"><a href="#keygen_internal">fn keygen_internal</a></h3>
-<pre>pub fn keygen_internal(set: <a href="#Set">Set</a>, sk_seed: string, sk_prf: string, pk_seed: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn keygen_internal(set: <a href="#Set">Set</a>, sk_seed: string, sk_prf: string, pk_seed: string) -&gt; <a href="#PrivateKey">PrivateKey</a>!</pre>
 <p>slh_keygen_internal (Algorithm 18): the key of three n-byte seeds,
 SK.seed, SK.prf and PK.seed, as NIST&#39;s tests give them.</p>
 <h3 id="private_key"><a href="#private_key">fn private_key</a></h3>
-<pre>pub fn private_key(set: <a href="#Set">Set</a>, b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PrivateKey">PrivateKey</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_key(set: <a href="#Set">Set</a>, b: string) -&gt; <a href="#PrivateKey">PrivateKey</a>!</pre>
 <p>The private key of its 4n bytes, SK.seed || SK.prf || PK.seed ||
 PK.root. <code>Inconsistent</code> when PK.root is not the root the seeds
 make, which takes as long as key generation.</p>
 <h3 id="public_key"><a href="#public_key">fn public_key</a></h3>
-<pre>pub fn public_key(set: <a href="#Set">Set</a>, b: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PublicKey">PublicKey</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_key(set: <a href="#Set">Set</a>, b: string) -&gt; <a href="#PublicKey">PublicKey</a>!</pre>
 <p>The public key of its 2n bytes, PK.seed || PK.root.</p>
 <h3 id="verify"><a href="#verify">fn verify</a></h3>
 <pre>pub fn verify(set: <a href="#Set">Set</a>, public: string, msg: string, sig: string, ctx: string) -&gt; bool</pre>
@@ -237,7 +237,7 @@ SK.prf and PK.seed.</p>
 </div>
 <h4 id="PrivateKey.sign_internal"><a href="#PrivateKey.sign_internal">fn (PrivateKey) sign_internal</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign_internal(m: string, addrnd: <a href="prelude.html#Option">Option</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign_internal(m: string, addrnd: string?) -&gt; string!</pre>
 <p>slh_sign_internal (Algorithm 19): the signature of m as it is, with
 addrnd, n bytes, for the hedged form, or None for the deterministic
 one, which uses PK.seed. NIST&#39;s tests call it; a program signs with
@@ -245,7 +245,7 @@ one, which uses PK.seed. NIST&#39;s tests call it; a program signs with
 </div>
 <h4 id="PrivateKey.sign_deterministic"><a href="#PrivateKey.sign_deterministic">fn (PrivateKey) sign_deterministic</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign_deterministic(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign_deterministic(msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx with no randomness: PK.seed
 takes the place of addrnd (FIPS 205 §9.2), so a key and a message
 give one signature. <code>ContextLength</code> for a context of more than 255
@@ -253,7 +253,7 @@ bytes.</p>
 </div>
 <h4 id="PrivateKey.sign"><a href="#PrivateKey.sign">fn (PrivateKey) sign</a></h4>
 <div class="method">
-<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign(msg: string, ctx: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (sk: <a href="#PrivateKey">PrivateKey</a>) sign(msg: string, ctx: string) -&gt; string!</pre>
 <p>The signature of msg in the context ctx, hedged with n fresh bytes
 of <code>rand</code> (FIPS 205 §9.2), so that two signatures of one message
 differ. <code>ContextLength</code> for a context of more than 255 bytes.</p>

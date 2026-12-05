@@ -76,7 +76,7 @@ the password and the key derived are strings, which cannot be, and
 the keyed states of the hash are not wiped either.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#derive"><code>pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, iterations: size, n: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#derive"><code>pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, iterations: size, n: size) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -85,7 +85,7 @@ the keyed states of the hash are not wiped either.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="derive"><a href="#derive">fn derive</a></h3>
-<pre>pub fn derive[H: <a href="hash.html#Hash">hash.Hash</a> + copyable](h: H, password: string, salt: string, iterations: size, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn derive[H: <a href="hash.html#Hash">hash.Hash</a> + copyable](h: H, password: string, salt: string, iterations: size, n: size) -&gt; string!</pre>
 <p>n bytes of key from password and salt, by <code>iterations</code> rounds of
 HMAC over the hash h: PBKDF2-HMAC, as <code>pbkdf2.derive(sha256.hash,
 password, salt, 600000, 32)</code>. The cost is in proportion to

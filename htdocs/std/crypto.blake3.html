@@ -73,11 +73,11 @@ memory.</p>
 <li><a href="#chunk_size"><code>pub let chunk_size: size = 1024</code></a></li>
 <li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
 <li><a href="#new"><code>pub fn new() -&gt; Hasher</code></a></li>
-<li><a href="#new_keyed"><code>pub fn new_keyed(key: string) -&gt; Result[Hasher, Error]</code></a></li>
+<li><a href="#new_keyed"><code>pub fn new_keyed(key: string) -&gt; Hasher!</code></a></li>
 <li><a href="#new_derive_key"><code>pub fn new_derive_key(context: string) -&gt; Hasher</code></a></li>
 <li><a href="#sum"><code>pub fn sum(data: string) -&gt; string</code></a></li>
 <li><a href="#hex_sum"><code>pub fn hex_sum(data: string) -&gt; string</code></a></li>
-<li><a href="#keyed"><code>pub fn keyed(key: string, data: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#keyed"><code>pub fn keyed(key: string, data: string) -&gt; string!</code></a></li>
 <li><a href="#derive_key"><code>pub fn derive_key(context: string, material: string) -&gt; string</code></a></li>
 <li><a href="#derive_key_len"><code>pub fn derive_key_len(context: string, material: string, n: size) -&gt; string</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -132,7 +132,7 @@ the better MAC and derive_key the better key derivation.</p>
 <pre>pub fn new() -&gt; <a href="#Hasher">Hasher</a></pre>
 <p>A fresh hasher for the plain hash.</p>
 <h3 id="new_keyed"><a href="#new_keyed">fn new_keyed</a></h3>
-<pre>pub fn new_keyed(key: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Hasher">Hasher</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn new_keyed(key: string) -&gt; <a href="#Hasher">Hasher</a>!</pre>
 <p>A fresh hasher for the keyed hash, a MAC under key, which must be
 exactly 32 bytes: any other length is an error.</p>
 <h3 id="new_derive_key"><a href="#new_derive_key">fn new_derive_key</a></h3>
@@ -148,7 +148,7 @@ and the use, and not chosen by a user.</p>
 <pre>pub fn hex_sum(data: string) -&gt; string</pre>
 <p>The digest of data in lowercase hex.</p>
 <h3 id="keyed"><a href="#keyed">fn keyed</a></h3>
-<pre>pub fn keyed(key: string, data: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn keyed(key: string, data: string) -&gt; string!</pre>
 <p>The keyed hash of data under key, as 32 raw bytes: a MAC. The key
 must be exactly 32 bytes. Compare tags with <code>hmac.equal</code>.</p>
 <h3 id="derive_key"><a href="#derive_key">fn derive_key</a></h3>
