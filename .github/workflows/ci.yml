@@ -27,6 +27,10 @@ on:
       - '.github/workflows/platforms.yml'
       - '.github/workflows/release.yml'
   pull_request:
+    # A draft runs nothing: it is not for review yet, and a run of every
+    # job for each of its pushes kept the queue full. Marking it ready
+    # (ready_for_review) runs all of it, and every push after.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
       - 'docs/**/*.md'
       - 'editors/**'
@@ -63,6 +67,7 @@ env:
 jobs:
   lint:
     name: gofmt, vet, shellcheck
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -78,7 +83,7 @@ jobs:
 
   fast:
     name: test (all but the driver and the backends, ${{ matrix.shard }}/3)
-    if: ${{ github.ref_name != 'platforms' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Three shards, run at once (SHARD in scripts/test.sh): together
@@ -144,7 +149,7 @@ jobs:
   # scripts/ci-changes.sh --frontend says a path it compares changed.
   frontend:
     name: the front end in deox
-    if: ${{ github.ref_name != 'platforms' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -186,7 +191,7 @@ jobs:
 
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
-    if: ${{ github.ref_name != 'platforms' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
     # The tests took twelve minutes here in one job, four in each of
     # three. The job once took 38: not the tests but `apt-get`, silent
@@ -336,7 +341,7 @@ jobs:
 
   backends:
     name: test ./internal/cgen (${{ matrix.half }})
-    if: ${{ github.ref_name != 'platforms' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -460,7 +465,7 @@ jobs:
   # and clang build and link it.
   blas:
     name: -with blas (std/linalg, std/tensor, std/ode on OpenBLAS)
-    if: ${{ github.ref_name != 'platforms' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -484,7 +489,7 @@ jobs:
 
   ct-msan:
     name: constant time on the real CPU (MemorySanitizer)
-    if: ${{ github.ref_name != 'platforms' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # TestCtMsan: std/crypto's memcheck_ tests under MemorySanitizer
@@ -517,7 +522,7 @@ jobs:
 
   sdl:
     name: SDL3 (the main thread, the game)
-    if: ${{ github.ref_name == 'ci' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name == 'ci') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -559,7 +564,7 @@ jobs:
     # Billed at a multiple of a Linux minute: runs for a push to the
     # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
-    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -661,6 +666,7 @@ jobs:
 
   windows-cross:
     name: Windows, cross-built on Linux
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     # How a program is shipped to Windows from Linux: `deox build
@@ -707,7 +713,7 @@ jobs:
     # Billed at a multiple of a Linux minute: runs for a push to the
     # `platforms` branch or main, or on every push once the repository variable
     # CI_PLATFORMS is set to `on`.
-    if: ${{ !cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on') }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!cancelled() && (github.ref_name == 'platforms' || vars.CI_PLATFORMS == 'on')) }}
     timeout-minutes: 45
     # The Windows port was written on Linux, where its programs compile
     # and link and cannot be run; this job is where they run. Every step
@@ -887,6 +893,7 @@ jobs:
 
   android:
     name: Android (builds, and the tests in an emulator)
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     # docs/mobile.md, step 4: every example built for android/arm64 and
     # android/amd64 with the NDK the runner's image carries
     # ($ANDROID_NDK_HOME), then std's tests and the examples' selftests
@@ -964,7 +971,7 @@ jobs:
     # repository has only a few: on every pull request it held the
     # required check for an hour in the queue. It runs for a push to main
     # or `platforms`, or everywhere once CI_PLATFORMS is `on`.
-    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
     runs-on: macos-15
     timeout-minutes: 90
     continue-on-error: true
@@ -1007,7 +1014,7 @@ jobs:
     # this one private the job would be skipped, and linux/arm64 covered
     # by the driver job, which cross-builds for it and runs the result
     # under qemu. A failure here fails "all checks".
-    if: ${{ github.event.repository.private == false }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event.repository.private == false) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     # Three shards, run at once (SHARD in scripts/test.sh): together
@@ -1045,7 +1052,7 @@ jobs:
   # does not run for.
   all:
     name: all checks
-    if: ${{ always() }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
     needs: [lint, fast, frontend, driver, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
