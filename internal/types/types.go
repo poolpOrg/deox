@@ -1652,25 +1652,93 @@ func isHashable(t Type, seen map[*Named]bool) bool {
 	return false
 }
 
-// IsOrdered reports whether < is defined on t.
-func IsOrdered(t Type) bool {
+// IsOrdered reports whether < is defined on t: a number, a string or a
+// rune, a type with a compare() method, or a struct, an enum or a tuple
+// whose fields are all ordered, which is ordered field by field in
+// declaration order, an enum by variant first and then by payload
+// (SPEC §3). A float orders with <, but does not make the type holding
+// it ordered: a derived compare has no answer for NaN (#608 step 13).
+func IsOrdered(t Type) bool { return WhyNotOrdered(t) == "" }
+
+// WhyNotOrdered says why t is not ordered, naming the field that is not
+// when t would derive its order, or "" when t is ordered.
+func WhyNotOrdered(t Type) string { return whyNotOrdered(t, map[*Named]bool{}) }
+
+func whyNotOrdered(t Type, seen map[*Named]bool) string {
 	switch x := t.(type) {
 	case *Basic:
-		return x.IsOrdered()
+		if x.IsOrdered() {
+			return ""
+		}
+		return fmt.Sprintf("%s is not ordered", x)
 	case *TypeParam:
-		return hasMarker(x, "ordered") || hasMarker(x, "numeric")
+		if hasMarker(x, "ordered") || hasMarker(x, "numeric") {
+			return ""
+		}
+		return fmt.Sprintf("%s is not bounded ordered", x)
+	case *Tuple:
+		for i, e := range x.Elems {
+			if why := derivedFieldOrder(e, seen); why != "" {
+				return fmt.Sprintf("element %d: %s", i, why)
+			}
+		}
+		return ""
 	case *Named:
 		if IsSecret(x) {
-			return false
+			return fmt.Sprintf("%s is secret", x)
 		}
-		if x.Method("compare") != nil {
-			return true
+		if x.Method("compare") != nil || seen[x] {
+			return ""
 		}
-		if b, ok := x.Underlying().(*Basic); ok {
-			return b.IsOrdered()
+		switch u := x.Underlying().(type) {
+		case *Basic:
+			if u.IsOrdered() {
+				return ""
+			}
+			return fmt.Sprintf("%s is not ordered", x)
+		case *Struct:
+			seen[x] = true
+			for _, f := range u.Fields {
+				if why := derivedFieldOrder(f.Type, seen); why != "" {
+					return fmt.Sprintf("its field %s: %s", f.Name, why)
+				}
+			}
+			return ""
+		case *Enum:
+			seen[x] = true
+			for _, v := range u.Variants {
+				for i, f := range v.Fields {
+					if why := derivedFieldOrder(f.Type, seen); why != "" {
+						name := f.Name
+						if name == "" {
+							name = fmt.Sprint(i)
+						}
+						return fmt.Sprintf("its variant %s's field %s: %s", v.Name, name, why)
+					}
+				}
+			}
+			return ""
+		case *Tuple:
+			return whyNotOrdered(u, seen)
+		}
+		return fmt.Sprintf("%s is not ordered", x)
+	}
+	return fmt.Sprintf("%s is not ordered", t)
+}
+
+// derivedFieldOrder is whyNotOrdered for a field of a type that derives
+// its order: a float, or a type parameter that only says numeric and so
+// may be one, does not order its holder.
+func derivedFieldOrder(t Type, seen map[*Named]bool) string {
+	if b, ok := Underlying(t).(*Basic); ok && b.IsFloat() {
+		if n, ok := t.(*Named); !ok || n.Method("compare") == nil {
+			return fmt.Sprintf("%s is a float, whose NaN has no order", t)
 		}
 	}
-	return false
+	if tp, ok := t.(*TypeParam); ok && !hasMarker(tp, "ordered") && hasMarker(tp, "numeric") {
+		return fmt.Sprintf("%s may be a float, whose NaN has no order", tp)
+	}
+	return whyNotOrdered(t, seen)
 }
 
 // SecretElem returns T when t is the prelude's Secret[T], and nil for

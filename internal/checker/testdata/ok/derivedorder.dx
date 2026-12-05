@@ -1,0 +1,52 @@
+// Ordering derived for a struct, an enum and a tuple whose fields are
+// ordered (SPEC §3, #608 step 13): field by field in declaration order,
+// an enum by variant first and then by payload. A declared compare()
+// still decides. Run under both backends (cgen's TestLLVMBackend); each
+// check panics with what it expected.
+struct Point { x: int, y: int }
+struct Named { name: string, age: u8, big: i128 }
+enum Shape { Circle(int), Rect(int, int), Dot }
+struct Nested { p: Point, s: Shape, t: (int, string) }
+struct Pair[T] { a: T, b: T }
+type Meters = int
+struct Run { far: Meters, lap: u16 }
+struct Rev { x: int }
+
+// Rev orders backwards: its own compare() wins over the derived one.
+fn (r: Rev) compare(o: Rev) -> int { return o.x - r.x }
+
+fn check(ok: bool, what: string) {
+    if !ok { panic(what) }
+}
+
+// index_of_least orders through a bound, as sorting does.
+fn index_of_least[T: ordered](xs: []T) -> size {
+    let mut m: size = 0
+    for i in 0..xs.len() {
+        if xs[i] < xs[m] { m = i }
+    }
+    return m
+}
+
+fn main() {
+    let a = Point{ x: 1, y: 2 }
+    let b = Point{ x: 1, y: 3 }
+    check(a < b && a <= b && b > a && b >= a && !(a < a) && a <= a, "a struct, field by field")
+    check(Point{ x: 0, y: 9 } < Point{ x: 1, y: 0 }, "the first field first")
+    check(Named{ name: "ann", age: 3, big: 1 } < Named{ name: "bob", age: 1, big: 0 }, "a string field")
+    check(Named{ name: "ann", age: 3, big: 2 } > Named{ name: "ann", age: 3, big: 1 }, "an i128 field")
+    check(Shape.Circle(9) < Shape.Rect(0, 0) && Shape.Rect(5, 5) < Shape.Dot, "an enum by variant first")
+    check(Shape.Rect(1, 2) < Shape.Rect(1, 3) && !(Shape.Circle(2) < Shape.Circle(1)), "then by payload")
+    check((1, "b") < (1, "c") && !((2, "a") < (1, "z")), "a tuple")
+    let o: Option[int] = Some(3)
+    check(o < Some(4) && !(Some(9) < o), "an Option, by its payload")
+    check(Nested{ p: a, s: Shape.Dot, t: (1, "x") } < Nested{ p: a, s: Shape.Dot, t: (1, "y") }, "nested")
+    check(Pair[int]{ a: 1, b: 2 } < Pair[int]{ a: 1, b: 3 }, "a generic struct")
+    check(Run{ far: 2 as Meters, lap: 9 } < Run{ far: 3 as Meters, lap: 1 }, "a named int field")
+    check(Rev{ x: 2 } < Rev{ x: 1 }, "a declared compare() wins")
+    let pts = [Point{ x: 3, y: 1 }, Point{ x: 1, y: 9 }, Point{ x: 1, y: 2 }]
+    check(index_of_least(pts[..]) == 2, "through T: ordered")
+    let shapes = [Shape.Dot, Shape.Rect(2, 1), Shape.Rect(1, 7)]
+    check(index_of_least(shapes[..]) == 2, "an enum through T: ordered")
+    print("derived order: ok")
+}

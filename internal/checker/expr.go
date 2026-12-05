@@ -1386,8 +1386,8 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 				c.errorf(e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
 			}
 		default:
-			if !types.IsOrdered(t) {
-				c.errorf(e.At, "cannot order values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "ordered", "a compare(other) -> int"))
+			if why := types.WhyNotOrdered(t); why != "" {
+				c.errorf(e.At, "cannot order values of type %s with %s%s; %s", t, e.Op, orderReason(t, why), c.howToCompare(t, "ordered", "a compare(other) -> int"))
 			}
 		}
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
@@ -1737,12 +1737,26 @@ func (c *Checker) howToCompare(t types.Type, marker, method string) string {
 	if tp, ok := t.(*types.TypeParam); ok {
 		return fmt.Sprintf("bound it: [%s: %s]", tp, marker)
 	}
+	if _, ok := t.(*types.Tuple); ok {
+		// A tuple has no methods: its elements are compared one by one.
+		return "compare its elements one by one"
+	}
 	if n, ok := t.(*types.Named); ok && marker == "equatable" && (n.Origin() == c.optionType || n.Origin() == c.resultType) {
 		// No method can be added to the prelude's types: say what can
 		// be asked of one whose payload has no ==.
 		return fmt.Sprintf("%s is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None, is_none() and is_some() on an Option", t)
 	}
 	return fmt.Sprintf("give %s %s method", t, method)
+}
+
+// orderReason is why a struct, an enum or a tuple derives no order, as
+// a clause after the error: the field in the way (#608 step 13).
+func orderReason(t types.Type, why string) string {
+	switch types.Underlying(t).(type) {
+	case *types.Struct, *types.Enum, *types.Tuple:
+		return ": " + why
+	}
+	return ""
 }
 
 // mixedIntegers reports whether a and b are two different predeclared
