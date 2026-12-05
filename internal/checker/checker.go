@@ -127,6 +127,11 @@ type Checker struct {
 	// from_literal, converted after the check (evallit.go).
 	literals []*Literal
 
+	// catchAlls are the bindings that are a whole match arm's pattern
+	// while their arms are checked, each true once it is read
+	// (unused.go).
+	catchAlls map[*types.Var]bool
+
 	fn *funcState // current function, nil at package level
 
 	// scriptFn is the main written for a script, scriptReturn the

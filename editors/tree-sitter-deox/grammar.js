@@ -919,8 +919,9 @@ module.exports = grammar({
 
     _pattern: $ => choice(
       $.wildcard_pattern,
-      // A bare name binds, unless it names a constant or a variant
-      // that carries nothing: only the checker can tell.
+      // A bare name binds, unless it names a variant that carries
+      // nothing: only the checker can tell. A constant is qualified,
+      // Self.LIMIT or config.LIMIT, a variant_pattern here.
       alias($.identifier, $.binding_pattern),
       $.variant_pattern,
       $.struct_pattern,

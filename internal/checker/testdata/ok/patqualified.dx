@@ -1,0 +1,15 @@
+// A constant of another package is compared in a pattern by its
+// qualified name, package.name.
+import "compress/flate"
+
+fn level(n: int) -> string {
+    return match n {
+        flate.default_level => "the default"
+        0                   => "stored"
+        _                   => "chosen"
+    }
+}
+
+fn main() {
+    print(level(6))
+}
