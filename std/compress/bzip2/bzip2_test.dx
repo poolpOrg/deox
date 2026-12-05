@@ -53,7 +53,7 @@ fn runs() -> string {
     return sb
 }
 
-fn outcome(r: Result[string, Error]) -> string {
+fn outcome(r: string!) -> string {
     return match r {
         Ok(s)  => f"accepted, {s.len()} bytes"
         Err(e) => e.message()
@@ -64,7 +64,7 @@ fn same(got: string, want: string) {
     assert(got == want, got)
 }
 
-@test fn reads_files_from_bzip2() -> Result[(), Error] {
+@test fn reads_files_from_bzip2() -> ()! {
     let text = prose(1, 1500)
     assert(decompress(unhex(by_bzip2_9))? == text, "level 9")
     assert(decompress(unhex(by_bzip2_1))? == text, "level 1")
@@ -94,7 +94,7 @@ fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn read_all(r: mut Reader[Src], piece: size) -> Result[string, Error] {
+fn read_all(r: mut Reader[Src], piece: size) -> string! {
     let mut sb = ""
     loop {
         let got = r.read_some(piece)?
@@ -105,7 +105,7 @@ fn read_all(r: mut Reader[Src], piece: size) -> Result[string, Error] {
     return Ok(sb)
 }
 
-@test fn a_reader_decodes_what_trickles_in() -> Result[(), Error] {
+@test fn a_reader_decodes_what_trickles_in() -> ()! {
     let text = prose(1, 1500)
     let packed = unhex(by_bzip2_blocks) + unhex(by_bzip2_runs) + unhex(by_bzip2_9)
     let want = strings.repeat(prose(3, 500), 500) + runs() + text
@@ -132,7 +132,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     return sb
 }
 
-@test fn bad_files_are_errors() -> Result[(), Error] {
+@test fn bad_files_are_errors() -> ()! {
     let good = unhex(by_bzip2_9)
     let n = good.len()
     same(outcome(decompress("")), "bzip2: the file ends early, at byte 0, in stream 1 after 0 whole block(s)")

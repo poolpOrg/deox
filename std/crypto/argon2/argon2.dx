@@ -144,19 +144,19 @@ pub fn params(kind: Kind, time: size, memory_kib: size, parallelism: size) -> Pa
 /// n bytes of Argon2id from password and salt, by `time` passes over
 /// `memory_kib` KiB in `parallelism` lanes: `argon2.id(password, salt,
 /// 3, 65536, 4, 32)`. A parameter out of range is an error.
-pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> Result[string, Error] {
+pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> string! {
     return derive(params(Id, time, memory_kib, parallelism), password, salt, n)
 }
 
 /// n bytes of Argon2i, whose memory accesses never depend on the
 /// password. Use `id` unless something names this one.
-pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> Result[string, Error] {
+pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> string! {
     return derive(params(I, time, memory_kib, parallelism), password, salt, n)
 }
 
 /// n bytes of Argon2d, whose memory accesses depend on the password
 /// throughout. Use `id` unless something names this one.
-pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> Result[string, Error] {
+pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> string! {
     return derive(params(D, time, memory_kib, parallelism), password, salt, n)
 }
 
@@ -165,7 +165,7 @@ let max32: size = 0xFFFF_FFFF
 
 /// Whether p and a tag of n bytes are within the ranges of the RFC,
 /// without computing anything: what `derive` checks first.
-pub fn check(p: Params, n: size) -> Result[(), Error] {
+pub fn check(p: Params, n: size) -> ()! {
     if p.time < 1 || p.time > max32 { return Err(Time(got: p.time)) }
     if p.parallelism < 1 || p.parallelism > 0xFF_FFFF { return Err(Parallelism(got: p.parallelism)) }
     if p.memory_kib < 8 * p.parallelism || p.memory_kib > max32 {
@@ -2231,7 +2231,7 @@ fn run_flat(s: Shape, h0: mut [72]u8, n: size) -> string {
 /// the tag, as raw bytes. A parameter out of the ranges of the RFC is
 /// an error, and nothing is computed. The call fills `p.memory_kib`
 /// KiB of memory and wipes it before it returns.
-pub fn derive(p: Params, password: string, salt: string, n: size) -> Result[string, Error] {
+pub fn derive(p: Params, password: string, salt: string, n: size) -> string! {
     check(p, n)?
     if password.len() > max32 { return Err(InputTooLong(what: "password", got: password.len())) }
     if salt.len() > max32 { return Err(InputTooLong(what: "salt", got: salt.len())) }

@@ -696,7 +696,7 @@ func TestStd(t *testing.T) {
 			if line == "" || !strings.Contains(summary, line+"\n") {
 				t.Errorf("%s: exported %s is not in the text output (as %q)", name, want, line)
 			}
-			if strings.Contains(line, "?") {
+			if strings.Contains(line, "<?>") {
 				t.Errorf("%s: %s is printed with a placeholder: %s", name, want, line)
 			}
 		}

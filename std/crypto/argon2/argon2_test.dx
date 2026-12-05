@@ -145,7 +145,7 @@ fn grid(kind: Kind, tasks: bool, data: string) -> string {
     }
 }
 
-fn refused(r: Result[string, Error], want: string) -> bool {
+fn refused(r: string!, want: string) -> bool {
     return match r {
         Ok(_)  => false
         Err(e) => strings.contains(e.message(), want)

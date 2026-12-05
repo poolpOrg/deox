@@ -155,14 +155,14 @@ fn round_trip(set: Set) {
 // it signs, which are public; FORS's does not, and is timed over a
 // fixed digest.
 @ct_test(16)
-fn keygen_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+fn keygen_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     discard keygen_internal(Set.Shake128f, seed, "sixteen bytes...", "public seed.....")?
     discard keygen_internal(Set.Sha2_128f, seed, "sixteen bytes...", "public seed.....")?
     return Ok
 }
 
 @ct_test(16)
-fn fors_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+fn fors_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     let md = noise(11, 25)
     for set in [Set.Shake128f, Set.Sha2_128f] {
         let p = params(set)
@@ -213,13 +213,13 @@ fn set_of(name: string) -> Set {
     panic(f"no set {name}")
 }
 
-fn addrnd(f: string) -> Option[string] {
+fn addrnd(f: string) -> string? {
     if f == "-" { return None }
     return Some(raw(f))
 }
 
 // M' of a case: the message, framed with the context for ext.
-fn message_of(f: List[string], kind: size, ctx: size, msg: size) -> Result[string, Error] {
+fn message_of(f: List[string], kind: size, ctx: size, msg: size) -> string! {
     if f[kind] == "ext" { return framed(b64(f[msg]), b64(f[ctx])) }
     return Ok(b64(f[msg]))
 }
@@ -245,7 +245,7 @@ fn changed(base: string, changes: string) -> string {
     return bytes_of(b)
 }
 
-@test fn acvp_key_generation() -> Result[(), Error] {
+@test fn acvp_key_generation() -> ()! {
     for line in acvp_keygen {
         let f = strings.split(line, " ")
         let set = set_of(f[0])
@@ -259,7 +259,7 @@ fn changed(base: string, changes: string) -> string {
     return Ok
 }
 
-@test fn acvp_signing() -> Result[(), Error] {
+@test fn acvp_signing() -> ()! {
     for line in acvp_sign {
         let f = strings.split(line, " ")
         let set = set_of(f[0])
@@ -275,7 +275,7 @@ fn changed(base: string, changes: string) -> string {
     return Ok
 }
 
-@test fn acvp_verification() -> Result[(), Error] {
+@test fn acvp_verification() -> ()! {
     for line in acvp_verify {
         let f = strings.split(line, " ")
         let set = set_of(f[0])

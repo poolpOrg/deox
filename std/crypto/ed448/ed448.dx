@@ -97,7 +97,7 @@ fn public57(b: [57]u8) -> string {
 // The secret scalar, the prefix of the nonces and the public key of a
 // seed (RFC 8032, 5.2.5): SHAKE256 of the seed to 114 bytes, the first
 // half clamped.
-fn expand(seed: string) -> Result[(curve448.Scalar, string, string), Error] {
+fn expand(seed: string) -> (curve448.Scalar, string, string)! {
     if seed.len() != seed_size { return Err(KeyLength(got: seed.len())) }
     let h = sha3.shake256(seed, 114)
     let mut s = [57]Secret[u8]{}
@@ -120,13 +120,13 @@ fn dom4(phflag: u8, context: string) -> string {
 }
 
 /// The public key of a 57-byte seed. Constant time.
-pub fn public_key(seed: string) -> Result[string, Error] {
+pub fn public_key(seed: string) -> string! {
     let (_, _, a) = expand(seed)?
     return Ok(a)
 }
 
 // Signing, RFC 8032, 5.2.6, of m as the variant gives it.
-fn sign_variant(seed: string, phflag: u8, context: string, m: string) -> Result[string, Error] {
+fn sign_variant(seed: string, phflag: u8, context: string, m: string) -> string! {
     if context.len() > 255 { return Err(ContextLength(got: context.len())) }
     let (a, prefix, public) = expand(seed)?
     let d = dom4(phflag, context)
@@ -162,7 +162,7 @@ fn verify_variant(public: string, phflag: u8, context: string, m: string, sig: s
 
 /// The signature of msg, 114 bytes, under the 57-byte seed: Ed448 with
 /// the empty context. Constant time in the seed and the message.
-pub fn sign(seed: string, msg: string) -> Result[string, Error] {
+pub fn sign(seed: string, msg: string) -> string! {
     return sign_variant(seed, 0, "", msg)
 }
 
@@ -173,7 +173,7 @@ pub fn verify(public: string, msg: string, sig: string) -> bool {
 }
 
 /// The signature of msg in the context ctx, of 255 bytes at most.
-pub fn sign_ctx(seed: string, msg: string, ctx: string) -> Result[string, Error] {
+pub fn sign_ctx(seed: string, msg: string, ctx: string) -> string! {
     return sign_variant(seed, 0, ctx, msg)
 }
 
@@ -183,7 +183,7 @@ pub fn verify_ctx(public: string, msg: string, sig: string, ctx: string) -> bool
 }
 
 /// The Ed448ph signature of msg in the context ctx: of SHAKE256(msg, 64).
-pub fn sign_ph(seed: string, msg: string, ctx: string) -> Result[string, Error] {
+pub fn sign_ph(seed: string, msg: string, ctx: string) -> string! {
     return sign_variant(seed, 1, ctx, sha3.shake256(msg, 64))
 }
 
@@ -201,20 +201,20 @@ let pkcs8_prefix = "\x30\x47\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x71\x04\x3b\x04
 let spki_prefix = "\x30\x43\x30\x05\x06\x03\x2b\x65\x71\x03\x3a\x00"
 
 /// The seed as DER: PKCS #8, as RFC 8410 writes an Ed448 key.
-pub fn private_der(seed: string) -> Result[string, Error] {
+pub fn private_der(seed: string) -> string! {
     if seed.len() != seed_size { return Err(KeyLength(got: seed.len())) }
     return Ok(pkcs8_prefix + seed)
 }
 
 /// The public key as DER: SubjectPublicKeyInfo.
-pub fn public_der(public: string) -> Result[string, Error] {
+pub fn public_der(public: string) -> string! {
     if public.len() != public_key_size { return Err(KeyLength(got: public.len())) }
     return Ok(spki_prefix + public)
 }
 
 /// The seed of a PKCS #8 encoding. Only the plain form is read:
 /// version 0, no attributes and no public key attached.
-pub fn private_from_der(der: string) -> Result[string, Error] {
+pub fn private_from_der(der: string) -> string! {
     if der.len() != pkcs8_prefix.len() + seed_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
         return Err(Encoding)
     }
@@ -222,7 +222,7 @@ pub fn private_from_der(der: string) -> Result[string, Error] {
 }
 
 /// The public key of a SubjectPublicKeyInfo encoding.
-pub fn public_from_der(der: string) -> Result[string, Error] {
+pub fn public_from_der(der: string) -> string! {
     if der.len() != spki_prefix.len() + seed_size || der[0..spki_prefix.len()] != spki_prefix {
         return Err(Encoding)
     }
@@ -230,23 +230,23 @@ pub fn public_from_der(der: string) -> Result[string, Error] {
 }
 
 /// The seed as PEM: a "PRIVATE KEY" block of `private_der`.
-pub fn private_pem(seed: string) -> Result[string, Error] {
+pub fn private_pem(seed: string) -> string! {
     return Ok(pem.encode("PRIVATE KEY", private_der(seed)?)?)
 }
 
 /// The public key as PEM: a "PUBLIC KEY" block of `public_der`.
-pub fn public_pem(public: string) -> Result[string, Error] {
+pub fn public_pem(public: string) -> string! {
     return Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
 }
 
 /// The seed of the first "PRIVATE KEY" block of a PEM text.
-pub fn private_from_pem(text: string) -> Result[string, Error] {
+pub fn private_from_pem(text: string) -> string! {
     let der = pem.find(text, "PRIVATE KEY")? or return Err(Encoding)
     return private_from_der(der)
 }
 
 /// The public key of the first "PUBLIC KEY" block of a PEM text.
-pub fn public_from_pem(text: string) -> Result[string, Error] {
+pub fn public_from_pem(text: string) -> string! {
     let der = pem.find(text, "PUBLIC KEY")? or return Err(Encoding)
     return public_from_der(der)
 }

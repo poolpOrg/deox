@@ -51,7 +51,7 @@ fn mixed() -> string {
     return noise(2, 400) + strings.repeat("\xe8\x10\x00\x00\x00\xe9\xf0\xff\xff\xff", 8) + prose(1, 1500)[..300]
 }
 
-fn outcome(r: Result[string, Error]) -> string {
+fn outcome(r: string!) -> string {
     return match r {
         Ok(s)  => f"accepted, {s.len()} bytes"
         Err(e) => e.message()
@@ -62,7 +62,7 @@ fn same(got: string, want: string) {
     assert(got == want, got)
 }
 
-@test fn reads_files_from_xz() -> Result[(), Error] {
+@test fn reads_files_from_xz() -> ()! {
     let text = prose(1, 1500)
     assert(decompress(unhex(by_xz_6))? == text, "the default: CRC64")
     assert(decompress(unhex(by_xz_sha256))? == text, "SHA-256")
@@ -78,7 +78,7 @@ fn same(got: string, want: string) {
     return Ok
 }
 
-@test fn reads_lzma_files() -> Result[(), Error] {
+@test fn reads_lzma_files() -> ()! {
     let text = prose(1, 1500)
     let file = unhex(by_xz_lzma)
     assert(decompress_lzma(file)? == text, "an .lzma file with an end marker")
@@ -112,7 +112,7 @@ fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
+fn read_all(r: mut Reader[Src]) -> string! {
     let mut sb = ""
     loop {
         let piece = r.read_some(700)?
@@ -122,7 +122,7 @@ fn read_all(r: mut Reader[Src]) -> Result[string, Error] {
     return Ok(sb)
 }
 
-@test fn a_reader_decodes_what_trickles_in() -> Result[(), Error] {
+@test fn a_reader_decodes_what_trickles_in() -> ()! {
     let text = prose(1, 1500)
     let packed = unhex(by_xz_blocks) + unhex(by_xz_x86_delta) + "\0\0\0\0" + unhex(by_xz_sha256)
     for step in [1, 7, 4096, 1 << 30] {
@@ -166,7 +166,7 @@ fn patched(data: string, at: size, flip: u8) -> string {
     return sb
 }
 
-@test fn bad_files_are_errors() -> Result[(), Error] {
+@test fn bad_files_are_errors() -> ()! {
     let good = unhex(by_xz_6)
     let n = good.len()
     same(outcome(decompress("")), "xz: the file ends early, at byte 0, in stream 1 after 0 whole block(s)")

@@ -28,7 +28,7 @@ let cell: size = 8
 let tick: u32 = 120
 
 fn main() {
-    let mut script: Option[List[game.Input]] = None
+    let mut script: List[game.Input]? = None
     let args = os.args()
     for i in 1..args.len() {
         let arg = args[i]
@@ -83,7 +83,7 @@ fn open(scripted: bool) -> (*mut SDL.SDL_Window, *mut SDL.SDL_Renderer) {
     }
 }
 
-fn play(script: Option[List[game.Input]]) {
+fn play(script: List[game.Input]?) {
     let scripted = script.is_some()
     let (window, r) = open(scripted)
     let mut s = game.start(1)

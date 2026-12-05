@@ -28,7 +28,7 @@ fn bad(name: string, stream: string) {
 // in_pieces inflates data fed `step` bytes at a time, taking the
 // output about `room` bytes at a time. Data after the stream is an
 // error here as it is for inflate.
-fn in_pieces(data: string, step: size, room: size) -> Result[string, Error] {
+fn in_pieces(data: string, step: size, room: size) -> string! {
     let mut z = inflater()
     let mut out = ""
     let mut at: size = 0
@@ -233,7 +233,7 @@ fn round_trip(name: string, data: string) -> size {
     }
 }
 
-@test fn inflate_into_finds_the_end() -> Result[(), Error] {
+@test fn inflate_into_finds_the_end() -> ()! {
     let packed = deflate("the stream", 6)
     let mut out = ""
     out.push("before: ")
@@ -272,7 +272,7 @@ fn round_trip(name: string, data: string) -> size {
     }
 }
 
-@test fn a_deflater_takes_any_pieces() -> Result[(), Error] {
+@test fn a_deflater_takes_any_pieces() -> ()! {
     let text = prose(22, 200000)
     for level in [0, 1, 6] {
         let mut d = deflater(level)

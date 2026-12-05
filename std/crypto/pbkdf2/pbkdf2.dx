@@ -72,7 +72,7 @@ pub fn (e: Error) message() -> string {
 /// password, salt, 600000, 32)`. The cost is in proportion to
 /// iterations, and to the number of digests n spans. Zero iterations,
 /// zero bytes, or more than 2^32 - 1 digests of output is an error.
-pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, iterations: size, n: size) -> Result[string, Error] {
+pub fn derive[H: hash.Hash + copyable](h: H, password: string, salt: string, iterations: size, n: size) -> string! {
     let hlen = h.digest_size()
     if iterations == 0 { return Err(NoIterations) }
     if n == 0 { return Err(NoOutput) }

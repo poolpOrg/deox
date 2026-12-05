@@ -64,7 +64,7 @@ fn key_of(password: string, salt: string, n: size, r: size, p: size, len: size) 
     }
 }
 
-fn refused(r: Result[string, Error], want: string) -> bool {
+fn refused(r: string!, want: string) -> bool {
     return match r {
         Ok(_)  => false
         Err(e) => strings.contains(e.message(), want)

@@ -773,7 +773,7 @@ fn shake256_64(data: string) -> [64]u8 {
     return out
 }
 
-fn parse_pk[K: size, L: size](b: string) -> Result[Pk[K, L], Error] {
+fn parse_pk[K: size, L: size](b: string) -> Pk[K, L]! {
     if b.len() != pk_size(K) { return Err(KeyLength(want: pk_size(K), got: b.len())) }
     let mut rho = [32]u8{}
     for i in 0..32 as size { rho[i] = b[i] }
@@ -888,7 +888,7 @@ fn consistent(m: Secret[u32]) -> bool {
 
 // The expanded form of §7.2, checked: s1 and s2 in range, and t0 and
 // tr those that ρ, s1 and s2 give.
-fn from_expanded[K: size, L: size](b: string) -> Result[Sk[K, L], Error] {
+fn from_expanded[K: size, L: size](b: string) -> Sk[K, L]! {
     if b.len() != sk_size(K, L) { return Err(KeyLength(want: sk_size(K, L), got: b.len())) }
     let all = secret_bytes(b, 0, b.len())
     let mut rho = [32]u8{}
@@ -925,14 +925,14 @@ fn from_expanded[K: size, L: size](b: string) -> Result[Sk[K, L], Error] {
     return Ok(sk)
 }
 
-fn from_seed[K: size, L: size](seed: string) -> Result[Sk[K, L], Error] {
+fn from_seed[K: size, L: size](seed: string) -> Sk[K, L]! {
     if seed.len() != seed_size { return Err(KeyLength(want: seed_size, got: seed.len())) }
     let mut xi = [32]Secret[u8]{}
     for i in 0..32 as size { xi[i] = seed[i] }
     return Ok(keygen[K, L](xi))
 }
 
-fn (sk: Sk[K, L]) seed() -> Option[string] {
+fn (sk: Sk[K, L]) seed() -> string? {
     if sk.xi.len() == 0 { return None }
     return Some(reveal(sk.xi[..]))
 }
@@ -949,7 +949,7 @@ fn (sk: Sk[K, L]) public_key() -> Pk[K, L] {
 
 // M' of Algorithms 2 and 3: the domain byte 0, the context and its
 // length, and the message.
-fn formatted(msg: string, ctx: string) -> Result[string, Error] {
+fn formatted(msg: string, ctx: string) -> string! {
     if ctx.len() > 255 { return Err(ContextLength(got: ctx.len())) }
     let mut sb = ""
     sb.push_byte(0)
@@ -1101,7 +1101,7 @@ fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: m
 // HintBitUnpack (Algorithm 21) of the public bytes of b from at: the
 // hint as K × 256 bools, or None where the encoding is not the one
 // HintBitPack writes.
-fn unpack_hint(b: string, at: size, k: size, omega: size) -> Option[List[bool]] {
+fn unpack_hint(b: string, at: size, k: size, omega: size) -> List[bool]? {
     let mut h = List[bool]()
     for _ in 0..256 * k { h.push(false) }
     let mut index: size = 0
@@ -1173,7 +1173,7 @@ fn (pk: Pk[K, L]) verify_mu(mu: [64]u8, sig: string) -> bool {
     return declassify(subtle.equal_secrets(ct[..], again[0..cs])) != 0
 }
 
-fn (sk: Sk[K, L]) sign_with(msg: string, ctx: string, rnd: [32]Secret[u8]) -> Result[string, Error] {
+fn (sk: Sk[K, L]) sign_with(msg: string, ctx: string, rnd: [32]Secret[u8]) -> string! {
     return Ok(sk.sign_internal(formatted(msg, ctx)?, rnd))
 }
 

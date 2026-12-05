@@ -407,7 +407,7 @@ fn encode64(data: []u8, out: mut string) {
 }
 
 // The value of a character of the alphabet.
-fn value(c: u8) -> Option[u32] {
+fn value(c: u8) -> u32? {
     return match c {
         '.'       => Some(0)
         '/'       => Some(1)
@@ -446,11 +446,11 @@ struct Parsed {
     hash: [23]u8
 }
 
-fn malformed[T](why: string) -> Result[T, Error] {
+fn malformed[T](why: string) -> T! {
     return Err(Malformed(why: why.copy()))
 }
 
-fn parse(encoded: string) -> Result[Parsed, Error] {
+fn parse(encoded: string) -> Parsed! {
     if encoded.len() < 4 || encoded[0] != '$' { return malformed("it does not begin with $2b$") }
     // The scheme: what stands between the first two $.
     let mut close: size = 1
@@ -487,12 +487,12 @@ fn encode(salt: [16]u8, cost: size, digest: [23]u8) -> string {
 /// hash under a salt that is given, 16 bytes: for tests and for
 /// reproducing a stored hash. A salt must never serve twice
 /// otherwise.
-pub fn hash_with_salt(password: string, cost: size, salt: string) -> Result[string, Error] {
+pub fn hash_with_salt(password: string, cost: size, salt: string) -> string! {
     if password.len() > max_password { return Err(PasswordTooLong(got: password.len())) }
     return hash_cut(password, cost, salt)
 }
 
-fn hash_cut(password: string, cost: size, salt: string) -> Result[string, Error] {
+fn hash_cut(password: string, cost: size, salt: string) -> string! {
     if cost < min_cost || cost > max_cost { return Err(Cost(got: cost)) }
     if salt.len() != salt_size { return Err(SaltLength(got: salt.len())) }
     let mut s = [16]u8{}
@@ -509,14 +509,14 @@ fn hash_cut(password: string, cost: size, salt: string) -> Result[string, Error]
 /// error, as is an encoded string that is not a bcrypt hash; the work
 /// done is the cost the string names, up to 2^31 key setups, so check
 /// `cost_of` first when the string is not the application's own.
-pub fn verify(password: string, encoded: string) -> Result[bool, Error] {
+pub fn verify(password: string, encoded: string) -> bool! {
     if password.len() > max_password { return Err(PasswordTooLong(got: password.len())) }
     return verify_truncated(password, encoded)
 }
 
 /// verify, with a password longer than 72 bytes cut to its first 72:
 /// what the library that made a stored hash most likely did.
-pub fn verify_truncated(password: string, encoded: string) -> Result[bool, Error] {
+pub fn verify_truncated(password: string, encoded: string) -> bool! {
     let p = parse(encoded)?
     let mut digest = raw(password, p.salt, p.cost)
     let same = subtle.equal_bytes(digest, p.hash)
@@ -527,6 +527,6 @@ pub fn verify_truncated(password: string, encoded: string) -> Result[bool, Error
 /// The cost an encoded hash was made at, 4 to 31, or the error that
 /// `verify` would report for the string: for deciding whether a hash
 /// is worth verifying and whether it should be replaced.
-pub fn cost_of(encoded: string) -> Result[size, Error] {
+pub fn cost_of(encoded: string) -> size! {
     return Ok(parse(encoded)?.cost)
 }

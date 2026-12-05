@@ -115,7 +115,7 @@ pub fn params(n: size) -> Params {
     return Params{ size: n, key: "", salt: "", person: "" }
 }
 
-fn check(p: Params, digest: size, key: size, salt: size) -> Result[(), Error] {
+fn check(p: Params, digest: size, key: size, salt: size) -> ()! {
     if p.size == 0 || p.size > digest { return Err(DigestSize(got: p.size, max: digest)) }
     if p.key.len() > key { return Err(KeyLength(got: p.key.len(), max: key)) }
     if p.salt.len() > salt { return Err(SaltLength(got: p.salt.len(), max: salt)) }
@@ -1405,20 +1405,20 @@ fn start_b(n: size, key: string, salt: string, person: string) -> Blake2b {
 }
 
 /// A fresh BLAKE2b hasher with a digest of n bytes, 1 to 64.
-pub fn new_b(n: size) -> Result[Blake2b, Error] {
+pub fn new_b(n: size) -> Blake2b! {
     return new_b_with(params(n))
 }
 
 /// A fresh BLAKE2b hasher in the keyed mode, a MAC with a tag of n
 /// bytes under a key of 1 to 64 bytes. An empty key gives the plain
 /// hash.
-pub fn new_b_keyed(key: string, n: size) -> Result[Blake2b, Error] {
+pub fn new_b_keyed(key: string, n: size) -> Blake2b! {
     return new_b_with(Params{ size: n, key: key.copy(), salt: "", person: "" })
 }
 
 /// A fresh BLAKE2b hasher from all of its parameters; one out of
 /// range is an error.
-pub fn new_b_with(p: Params) -> Result[Blake2b, Error] {
+pub fn new_b_with(p: Params) -> Blake2b! {
     check(p, digest_size_b, key_size_b, salt_size_b)?
     return Ok(start_b(p.size, p.key, p.salt, p.person))
 }
@@ -1462,7 +1462,7 @@ pub fn hex_sum_b256(data: string) -> string {
 }
 
 /// The BLAKE2b digest of data with a length of n bytes, 1 to 64.
-pub fn sum_b_len(data: string, n: size) -> Result[string, Error] {
+pub fn sum_b_len(data: string, n: size) -> string! {
     let mut h = new_b(n)?
     h.update(data)
     return Ok(h.sum())
@@ -1472,7 +1472,7 @@ pub fn sum_b_len(data: string, n: size) -> Result[string, Error] {
 /// The key is 1 to 64 bytes, n is 1 to 64. Compare tags with
 /// `subtle.equal`. The hasher, which holds the key, is wiped before
 /// the function returns.
-pub fn keyed_b(key: string, data: string, n: size) -> Result[string, Error] {
+pub fn keyed_b(key: string, data: string, n: size) -> string! {
     let mut h = new_b_keyed(key, n)?
     h.update(data)
     let tag = h.sum()
@@ -2668,20 +2668,20 @@ fn start_s(n: size, key: string, salt: string, person: string) -> Blake2s {
 }
 
 /// A fresh BLAKE2s hasher with a digest of n bytes, 1 to 32.
-pub fn new_s(n: size) -> Result[Blake2s, Error] {
+pub fn new_s(n: size) -> Blake2s! {
     return new_s_with(params(n))
 }
 
 /// A fresh BLAKE2s hasher in the keyed mode, a MAC with a tag of n
 /// bytes under a key of 1 to 32 bytes. An empty key gives the plain
 /// hash.
-pub fn new_s_keyed(key: string, n: size) -> Result[Blake2s, Error] {
+pub fn new_s_keyed(key: string, n: size) -> Blake2s! {
     return new_s_with(Params{ size: n, key: key.copy(), salt: "", person: "" })
 }
 
 /// A fresh BLAKE2s hasher from all of its parameters; one out of
 /// range is an error.
-pub fn new_s_with(p: Params) -> Result[Blake2s, Error] {
+pub fn new_s_with(p: Params) -> Blake2s! {
     check(p, digest_size_s, key_size_s, salt_size_s)?
     return Ok(start_s(p.size, p.key, p.salt, p.person))
 }
@@ -2706,7 +2706,7 @@ pub fn hex_sum_s(data: string) -> string {
 }
 
 /// The BLAKE2s digest of data with a length of n bytes, 1 to 32.
-pub fn sum_s_len(data: string, n: size) -> Result[string, Error] {
+pub fn sum_s_len(data: string, n: size) -> string! {
     let mut h = new_s(n)?
     h.update(data)
     return Ok(h.sum())
@@ -2715,7 +2715,7 @@ pub fn sum_s_len(data: string, n: size) -> Result[string, Error] {
 /// The keyed BLAKE2s hash of data under key, as n raw bytes: a MAC.
 /// The key is 1 to 32 bytes, n is 1 to 32. The hasher, which holds the
 /// key, is wiped before the function returns.
-pub fn keyed_s(key: string, data: string, n: size) -> Result[string, Error] {
+pub fn keyed_s(key: string, data: string, n: size) -> string! {
     let mut h = new_s_keyed(key, n)?
     h.update(data)
     let tag = h.sum()

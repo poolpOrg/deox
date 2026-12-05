@@ -15,7 +15,7 @@ fn flipped(s: string, at: size) -> string {
 // Every vector of RFC 8032 7.4 and 7.5: the public key of the seed,
 // the signature, which verifies, and which does not once a bit of it or
 // of the message is flipped.
-@test fn rfc8032_vectors() -> Result[(), Error] {
+@test fn rfc8032_vectors() -> ()! {
     for line in rfc_vectors {
         let f = strings.split(line, " ")
         let (seed, public, msg, ctx, want) = (raw(f[1]), raw(f[2]), raw(f[3]), raw(f[4]), raw(f[5]))
@@ -50,7 +50,7 @@ fn flipped(s: string, at: size) -> string {
     assert(valid == 17, f"{valid} valid")
 }
 
-@test fn what_is_wrong_is_refused() -> Result[(), Error] {
+@test fn what_is_wrong_is_refused() -> ()! {
     match sign("short", "m") {
         Err(KeyLength(got)) => assert(got == 5, "the length")
         _                   => panic("a short seed")
@@ -89,20 +89,20 @@ fn flipped(s: string, at: size) -> string {
 // Making a key and signing take the same time whatever the seed holds,
 // and signing whatever the message holds (deox test -ct).
 @ct_test(57)
-fn public_key_takes_the_same_time(seed: string) -> Result[(), Error] {
+fn public_key_takes_the_same_time(seed: string) -> ()! {
     discard public_key(seed)?
     return Ok
 }
 
 @ct_test(57)
-fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> Result[(), Error] {
+fn sign_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
     discard sign(seed, "a fixed message")?
     return Ok
 }
 
 // RFC 8410's PKCS #8 and SubjectPublicKeyInfo, and their PEM: there and
 // back, and what is not one refused.
-@test fn keys_in_der_and_pem() -> Result[(), Error] {
+@test fn keys_in_der_and_pem() -> ()! {
     let (seed, _) = generate()
     let public = public_key(seed)?
     assert(private_from_der(private_der(seed)?)? == seed, "PKCS #8 and back")

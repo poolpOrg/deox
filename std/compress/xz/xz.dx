@@ -75,7 +75,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: size, why: string) -> Result[T, Error] {
+fn corrupt[T](at: size, why: string) -> T! {
     return Err(Corrupt(at: at, why: why.copy()))
 }
 
@@ -113,7 +113,7 @@ fn u32_at(s: string, at: size) -> u32 {
 // vli reads a number of up to nine bytes, seven bits each, at
 // data[at..end]: the value and its length. None when data ends inside
 // it, and (0, 0) when it is malformed.
-fn vli(data: string, at: size, end: size) -> Option[(u64, size)] {
+fn vli(data: string, at: size, end: size) -> (u64, size)? {
     let mut v: u64 = 0
     for i in 0..9 as size {
         if at + i >= end { return None }
@@ -449,7 +449,7 @@ fn (r: Reader[R]) truncated() -> Error {
 }
 
 // more reads from the source behind what is unread; false at its end.
-fn (r: mut Reader[R]) more() -> Result[bool, Error] {
+fn (r: mut Reader[R]) more() -> bool! {
     if r.src_ended { return Ok(false) }
     let piece = r.src.read(65536)?
     if piece.len() == 0 {
@@ -535,7 +535,7 @@ fn (r: Reader[R]) oldest() -> size {
 
 // block_header reads the header at buf[pos..pos + len], which is all
 // there, and sets the block up.
-fn (r: mut Reader[R]) block_header(len: size, here: size) -> Result[(), Error] {
+fn (r: mut Reader[R]) block_header(len: size, here: size) -> ()! {
     let h = r.buf[r.pos..r.pos + len]
     if hash.crc32(h[..len - 4]) != u32_at(h, len - 4) { return Err(Checksum(of: "CRC32 of a block header")) }
     let flags = h[1]
@@ -628,7 +628,7 @@ fn check_len(check: int) -> size {
 
 // chunk decodes the LZMA2 chunk at buf[pos..]; false when the input
 // read so far does not hold it whole.
-fn (r: mut Reader[R]) chunk(here: size) -> Result[bool, Error] {
+fn (r: mut Reader[R]) chunk(here: size) -> bool! {
     let have = r.buf.len() - r.pos
     if have < 1 { return Ok(false) }
     let control = r.buf[r.pos] as size
@@ -706,7 +706,7 @@ fn (r: mut Reader[R]) chunk(here: size) -> Result[bool, Error] {
 // step decodes the next thing in the input, or, when the input read
 // so far does not hold it whole, hands out what is decoded and then
 // reads more.
-fn (r: mut Reader[R]) step() -> Result[(), Error] {
+fn (r: mut Reader[R]) step() -> ()! {
     let have = r.buf.len() - r.pos
     let here = r.taken + r.pos
     if r.state == s_header {
@@ -932,7 +932,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
 }
 
 // at_source_end reads on to see that nothing follows.
-fn (r: mut Reader[R]) at_source_end() -> Result[bool, Error] {
+fn (r: mut Reader[R]) at_source_end() -> bool! {
     if r.src_ended { return Ok(true) }
     return Ok(!r.more()?)
 }
@@ -942,7 +942,7 @@ fn (r: mut Reader[R]) at_source_end() -> Result[bool, Error] {
 /// a block may be returned before its check has been read, so the
 /// data is known to be good only once the end has been reached. A max
 /// of 0 reads nothing and returns "" at once (io.Reader).
-pub fn (r: mut Reader[R]) read_some(max: size) -> Result[string, Error] {
+pub fn (r: mut Reader[R]) read_some(max: size) -> string! {
     if max == 0 { return Ok("") }
     loop {
         if r.ready_at < r.ready.len() {
@@ -1002,7 +1002,7 @@ fn (w: mut Whole) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn drain(r: mut Reader[Whole], max: size) -> Result[string, Error] {
+fn drain(r: mut Reader[Whole], max: size) -> string! {
     let mut parts = List[string]()
     let mut total: size = 0
     loop {
@@ -1019,30 +1019,30 @@ fn drain(r: mut Reader[Whole], max: size) -> Result[string, Error] {
 /// Decompresses an .xz file: every stream in it, every check
 /// verified. The output is limited to default_max_output bytes and
 /// the dictionary to default_dict_max.
-pub fn decompress(data: string) -> Result[string, Error] {
+pub fn decompress(data: string) -> string! {
     return decompress_with(data, default_max_output, default_dict_max)
 }
 
 /// decompress with a limit of max bytes of output in all.
-pub fn decompress_max(data: string, max: size) -> Result[string, Error] {
+pub fn decompress_max(data: string, max: size) -> string! {
     return decompress_with(data, max, default_dict_max)
 }
 
 /// decompress with both limits: at most max bytes of output, and a
 /// file refused when it asks for a dictionary over dict_max.
-pub fn decompress_with(data: string, max: size, dict_max: size) -> Result[string, Error] {
+pub fn decompress_with(data: string, max: size, dict_max: size) -> string! {
     let mut r = reader_with(Whole{ data: data.copy(), pos: 0 }, dict_max)
     return drain(&r, max)
 }
 
 /// Decompresses an .lzma file. The output is limited to
 /// default_max_output bytes and the dictionary to default_dict_max.
-pub fn decompress_lzma(data: string) -> Result[string, Error] {
+pub fn decompress_lzma(data: string) -> string! {
     return decompress_lzma_with(data, default_max_output, default_dict_max)
 }
 
 /// decompress_lzma with both limits.
-pub fn decompress_lzma_with(data: string, max: size, dict_max: size) -> Result[string, Error] {
+pub fn decompress_lzma_with(data: string, max: size, dict_max: size) -> string! {
     let mut r = lzma_reader_with(Whole{ data: data.copy(), pos: 0 }, dict_max)
     return drain(&r, max)
 }

@@ -34,7 +34,7 @@ fn zeros(n: size) -> string {
     return sb
 }
 
-fn ok[T](r: Result[T, Error]) -> bool {
+fn ok[T](r: T!) -> bool {
     return match r {
         Ok(_)  => true
         Err(_) => false
@@ -114,7 +114,7 @@ fn acvp_keygen_case[K: size, L: size](f: List[string]) {
     }
 }
 
-fn acvp_sign_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
+fn acvp_sign_case[K: size, L: size](f: List[string]) -> ()! {
     let sk = short_key[K, L](b64(f[3]))
     assert(hashed(sk.expanded()) == f[4], f"ACVP sigGen {f[1]}: the key")
     let rnd = if f[5] == "-" { no_rnd } else { secret32(raw(f[5])) }
@@ -130,7 +130,7 @@ fn acvp_sign_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn acvp_signing() -> Result[(), Error] {
+@test fn acvp_signing() -> ()! {
     for line in acvp_sign {
         let f = fields(line)
         match f[0] {
@@ -142,7 +142,7 @@ fn acvp_sign_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-fn acvp_verify_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
+fn acvp_verify_case[K: size, L: size](f: List[string]) -> ()! {
     let sk = short_key[K, L](b64(f[4]))
     assert(hashed(sk.expanded()) == f[5] && hashed(sk.pk.enc) == f[6], f"ACVP sigVer {f[1]}: the keys")
     let ext = f[2] == "ext"
@@ -163,7 +163,7 @@ fn acvp_verify_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn acvp_verification() -> Result[(), Error] {
+@test fn acvp_verification() -> ()! {
     for line in acvp_verify {
         let f = fields(line)
         match f[0] {
@@ -179,13 +179,13 @@ fn acvp_verify_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
 
 // The signature a Wycheproof signing case asks for: of the context,
 // rnd and message fields, or from μ where the message is mu:μ.
-fn wy_sign[K: size, L: size](sk: Sk[K, L], ctx: string, rnd: string, msg: string) -> Result[string, Error] {
+fn wy_sign[K: size, L: size](sk: Sk[K, L], ctx: string, rnd: string, msg: string) -> string! {
     let r = if rnd == "-" { no_rnd } else { secret32(raw(rnd)) }
     if strings.starts_with(msg, "mu:") { return Ok(sk.sign_mu(mu_of(raw(msg[3..])), r)) }
     return sk.sign_with(b64(msg), b64(ctx), r)
 }
 
-fn wy_sign_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
+fn wy_sign_case[K: size, L: size](f: List[string]) -> ()! {
     if f[4] == "-" {
         assert(f[2] == "invalid" && !ok(from_seed[K, L](raw(f[3]))), f"Wycheproof sign {f[1]}: a seed of the wrong length accepted")
         return Ok
@@ -201,7 +201,7 @@ fn wy_sign_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn wycheproof_signing() -> Result[(), Error] {
+@test fn wycheproof_signing() -> ()! {
     for line in wycheproof_sign {
         let f = fields(line)
         match f[0] {
@@ -214,7 +214,7 @@ fn wy_sign_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
 }
 
 // The expanded private key a wycheproof_noseed line names.
-fn wy_expanded[K: size, L: size](form: string) -> Result[string, Error] {
+fn wy_expanded[K: size, L: size](form: string) -> string! {
     if strings.starts_with(form, "seed:") {
         let parts = strings.split(form, ":")
         let b = from_seed[K, L](raw(parts[1]))?.expanded()
@@ -225,7 +225,7 @@ fn wy_expanded[K: size, L: size](form: string) -> Result[string, Error] {
     return Ok(b64(form))
 }
 
-fn wy_noseed_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
+fn wy_noseed_case[K: size, L: size](f: List[string]) -> ()! {
     let parsed = from_expanded[K, L](wy_expanded[K, L](f[3])?)
     if f[2] == "invalid" {
         match parsed {
@@ -239,7 +239,7 @@ fn wy_noseed_case[K: size, L: size](f: List[string]) -> Result[(), Error] {
     return Ok
 }
 
-@test fn wycheproof_signing_expanded() -> Result[(), Error] {
+@test fn wycheproof_signing_expanded() -> ()! {
     for line in wycheproof_noseed {
         let f = fields(line)
         match f[0] {
@@ -436,7 +436,7 @@ fn rounding_at(r: u32, g2: u32) {
 
 // --- The public API ------------------------------------------------------
 
-@test fn round_trips() -> Result[(), Error] {
+@test fn round_trips() -> ()! {
     let sk = generate65()
     let pk = public_key65(sk.public_key().bytes())?
     assert(pk.bytes().len() == public_key_size65 && sk.bytes().len() == private_key_size65, "the sizes of the keys")
@@ -543,7 +543,7 @@ fn sign_in_a_task(sk: PrivateKey87, out: own chan string) {
 // of ML-DSA-65, of which the low three bits are η minus the
 // coefficient, so that zeros and random bytes are both keys.
 @ct_test(2848)
-fn an_attempt_takes_the_same_time(b: string) -> Result[(), Error] {
+fn an_attempt_takes_the_same_time(b: string) -> ()! {
     let all = secret_bytes(b, 0, b.len())
     let mut s1 = [5]Poly{}
     for j in 0..5 as size {

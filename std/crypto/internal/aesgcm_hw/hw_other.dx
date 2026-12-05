@@ -3,12 +3,12 @@
 @build(arch != "amd64" && arch != "arm64")
 
 /// None: no wide instructions here.
-pub fn keys(key: string) -> Option[ref Keys] {
+pub fn keys(key: string) -> ref Keys? {
     return None
 }
 
 /// None: no wide instructions here.
-pub fn powers(h1: u64, h0: u64) -> Option[ref Powers] {
+pub fn powers(h1: u64, h0: u64) -> ref Powers? {
     return None
 }
 

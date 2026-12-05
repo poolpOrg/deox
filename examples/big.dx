@@ -84,7 +84,7 @@ fn (a: Big) add(b: Big) -> Big {
 }
 
 // sub is a - b, or None when b is the larger: there are no negatives.
-fn (a: Big) sub(b: Big) -> Option[Big] {
+fn (a: Big) sub(b: Big) -> Big? {
     if a.cmp(b) < 0 { return None }
     let mut out = List[u32]()
     let mut owed: u32 = 0
@@ -182,7 +182,7 @@ fn (a: Big) format() -> string {
     return out.into_string()
 }
 
-fn parse(s: string) -> Option[Big] {
+fn parse(s: string) -> Big? {
     if s.len() == 0 { return None }
     let mut out = big(0)
     for i in 0..s.len() {

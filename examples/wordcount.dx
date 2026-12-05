@@ -27,7 +27,7 @@ fn count_words(path: string) -> Result[size, CountError] {
     return Ok(n)
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let args = os.args()
     let mut counts = List[task.Handle[(string, Result[size, CountError])]]()
     with s = task.scope() {

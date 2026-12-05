@@ -70,7 +70,7 @@ fn done(r: Result[(), string]) -> string {
     assert(why("a\0b") == "a NUL byte in the name", "NUL")
 }
 
-@test fn prepares_and_settles() -> Result[(), Error] {
+@test fn prepares_and_settles() -> ()! {
     let dir = f"{os.temp_dir()}/deox-archive-test-{os.pid()}"
     os.remove_all(dir)?
     os.mkdir_all(dir + "/dest")?

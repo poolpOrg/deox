@@ -19,7 +19,7 @@ fn noise(seed: u64, n: size) -> string {
     return sb
 }
 
-fn must(r: Result[string, Error]) -> string {
+fn must(r: string!) -> string {
     return match r {
         Ok(s)  => s.copy()
         Err(e) => panic(e.message())
@@ -349,14 +349,14 @@ fn mask31(n: int) -> Simd[u32, 4] {
 // The time of a keystream does not depend on the key, through the
 // four-block rounds and the scalar ones (deox test -ct).
 @ct_test(32)
-fn xor_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
+fn xor_takes_the_same_time_whatever_the_key(key: string) -> ()! {
     discard xor(key, "twelve bytes", 1, strings.repeat("p", 4 * block_size + 70))?
     return Ok
 }
 
 // Nor on the data.
 @ct_test(330)
-fn xor_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] {
+fn xor_takes_the_same_time_whatever_the_data(data: string) -> ()! {
     discard xor("a key of thirty-two bytes, fixed", "twelve bytes", 1, data)?
     return Ok
 }
@@ -365,13 +365,13 @@ fn xor_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] 
 // AVX-512 and eight on AVX2: neither the key nor the data changes the
 // time of a long keystream.
 @ct_test(32)
-fn a_long_xor_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
+fn a_long_xor_takes_the_same_time_whatever_the_key(key: string) -> ()! {
     discard xor(key, "twelve bytes", 1, strings.repeat("p", 17 * block_size + 70))?
     return Ok
 }
 
 @ct_test(1100)
-fn a_long_xor_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] {
+fn a_long_xor_takes_the_same_time_whatever_the_data(data: string) -> ()! {
     discard xor("a key of thirty-two bytes, fixed", "twelve bytes", 1, data)?
     return Ok
 }
