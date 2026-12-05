@@ -7,6 +7,7 @@ package target
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,7 +23,17 @@ type Target struct {
 	// source file differs by C library: the runtime asks the C
 	// preprocessor, which knows.
 	Libc string
+	// Board is "" or, for none/riscv32, a chip whose ISA, and later
+	// memory map and image, the build follows: "esp32c3", "esp32c6" or
+	// "esp32h2" (docs/microcontrollers.md, step 4). Like Libc it is a
+	// qualifier of the OS, written none-esp32c6/riscv32, and file
+	// selection and @build do not see it: a chip's program is
+	// none/riscv32's.
+	Board string
 }
+
+// Boards are the chips a freestanding target may name, by architecture.
+var Boards = map[string][]string{"riscv32": {"esp32c3", "esp32c6", "esp32h2"}}
 
 var knownOS = map[string]bool{"darwin": true, "linux": true, "android": true, "ios": true, "iossimulator": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
 var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true, "arm": true, "riscv32": true, "386": true}
@@ -191,17 +202,21 @@ func (t Target) IsHost() bool {
 	return t.Resolve() == Host()
 }
 
-// String is the form Parse reads: OS/ARCH, or OS-LIBC/ARCH.
+// String is the form Parse reads: OS/ARCH, OS-LIBC/ARCH, or
+// none-BOARD/ARCH.
 func (t Target) String() string {
 	t = t.Resolve()
 	if t.Libc != "" {
 		return t.OS + "-" + t.Libc + "/" + t.Arch
 	}
+	if t.Board != "" {
+		return t.OS + "-" + t.Board + "/" + t.Arch
+	}
 	return t.OS + "/" + t.Arch
 }
 
 // Parse reads OS/ARCH, where OS may carry a C library as in
-// linux-musl. linux-gnu is linux.
+// linux-musl, or a chip as in none-esp32c6. linux-gnu is linux.
 func Parse(s string) (Target, error) {
 	osPart, arch, ok := strings.Cut(s, "/")
 	if !ok || osPart == "" || arch == "" || strings.Contains(arch, "/") {
@@ -229,15 +244,33 @@ func Parse(s string) (Target, error) {
 		}
 		return Target{}, fmt.Errorf("target %q: %s does not run on %s (WebAssembly is wasi/wasm32)", s, osName, arch)
 	}
+	board := ""
 	switch {
 	case !hasLibc:
 	case osName == "linux" && libc == "gnu":
 		libc = ""
 	case osName == "linux" && libc == "musl":
+	case osName == "none":
+		if !slices.Contains(Boards[arch], libc) {
+			if len(Boards[arch]) == 0 {
+				return Target{}, fmt.Errorf("target %q: no chip is known for none/%s; build for none/%s", s, arch, arch)
+			}
+			return Target{}, fmt.Errorf("target %q: unknown chip %q for none/%s (known: %s)", s, libc, arch, boardList(arch))
+		}
+		board, libc = libc, ""
 	default:
 		return Target{}, fmt.Errorf("target %q: unknown C library %q for %s (only linux has a choice: linux/%s or linux-musl/%s)", s, libc, osName, arch, arch)
 	}
-	return Target{OS: osName, Arch: arch, Libc: libc}, nil
+	return Target{OS: osName, Arch: arch, Libc: libc, Board: board}, nil
+}
+
+// boardList names arch's chips as targets.
+func boardList(arch string) string {
+	var out []string
+	for _, b := range Boards[arch] {
+		out = append(out, "none-"+b+"/"+arch)
+	}
+	return strings.Join(out, ", ")
 }
 
 func knownList() string {
@@ -245,7 +278,7 @@ func knownList() string {
 	for _, t := range All() {
 		names = append(names, t.String())
 	}
-	return strings.Join(names, ", ") + ", and linux-musl/ARCH"
+	return strings.Join(names, ", ") + ", linux-musl/ARCH, and the chips " + boardList("riscv32")
 }
 
 // MaxScalarAlign is the most a scalar is aligned to inside a struct, or
