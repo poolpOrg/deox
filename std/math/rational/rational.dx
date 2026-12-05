@@ -32,7 +32,6 @@
 // fractions with unrelated denominators has a denominator as long as
 // all of theirs together.
 
-import "hash"
 import "literal"
 import "math"
 import "math/bigint"
@@ -272,11 +271,6 @@ pub fn (r: Rational) is_integer() -> bool {
 pub fn (r: Rational) compare(s: Rational) -> int {
     if r.den == s.den { return r.num.compare(s.num) }
     return r.num.mul(s.den).compare(s.num.mul(r.den))
-}
-
-/// A hash of r, equal for equal numbers: what a Map uses for a key.
-pub fn (r: Rational) hash() -> u64 {
-    return hash.of((r.num.hash(), r.den.hash()))
 }
 
 // ---------------------------------------------------------------------

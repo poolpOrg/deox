@@ -229,6 +229,13 @@ of the type, borrowed, and a new value of it returned. `-tip` is
 `neg`, and `total += price` is `total = total + price`. Arithmetic
 that can fail, a method that returns a `Result`, stays a method call.
 
+Equality, ordering, hashing and formatting need no method: a struct or
+an enum whose fields have them has them too. Without its `format()`,
+`f"{total}"` would print `Money{cents: 400}`, and `Order` values
+compare with `==` and `<`, variant by variant and then field by field.
+`Money` declares `format()` because a price reads better as `4.00`;
+a declared method replaces the derived one.
+
 Every numeric type has its limits as constants: `i8.min`, `u32.max`,
 `f64.epsilon`.
 
