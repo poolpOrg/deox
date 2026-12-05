@@ -13,6 +13,119 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-05, crypto: ChaCha20-Poly1305's MAC in 64 KiB pieces, Poly1305 on sixteen lanes
+
+#535, ChaCha20-Poly1305, on top of the shuffle change below. Sealing fed
+Poly1305 a group of sixteen blocks at a time, 1 KiB, and each call of
+its vector kernel takes the powers of r into lanes and sums the lanes at
+the end, a fifth of sealing's time: it now feeds the MAC from what it
+appended to its output, every 64 KiB, while that is in the cache.
+Poly1305's AVX-512 kernel has a second form from 128 blocks on, poly16:
+two sets of eight lanes, whose chains of products and carries hide each
+other's latency, each multiplied by r^16; r^9 to r^16 are made in each
+call from r^8, rather than kept in the Mac every message makes and
+wipes, which cost a tenth at 1 KiB under the LLVM backend. A real stitch,
+ChaCha20's rounds and Poly1305's products in one loop, does not fit the
+registers on AVX-512, where ChaCha20 on sixteen blocks holds sixteen of
+them and Poly1305 on two sets of lanes twenty more.
+
+`bench/crypto/run.py --runs 5 --ms 300`, main (468b0326) and this, one
+run each, AMD Ryzen AI Max+ 395, Linux 7.2, load average below 4; both
+agreed on all 45 outputs. ChaCha20-Poly1305's rows, MB/s:
+
+| size | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| 64 B | 211 | 171 | 171 | 186 | 184 |
+| 1 KiB | 2,687 | 1,744 | 1,881 | 1,916 | 1,914 |
+| 16 KiB | 5,749 | 3,831 | 5,179 | 4,056 | 4,626 |
+| 1 MiB | 6,178 | 4,126 | 5,800 | 4,337 | 5,100 |
+
+OpenSSL is 1.06 times ahead at 1 MiB under gcc, where it was 1.5. The
+other rows of the two runs are within 3%, but for two of main's that
+were high against every other run (BLAKE2s at 64 bytes, Ed25519's
+verification). On 1 MiB alone, ChaCha20 takes 127 µs and Poly1305 in
+the cache about 53 of sealing's 180.
+
+## 2026-12-05, cgen: a Simd's shuffle through __builtin_shufflevector
+
+The C backend wrote a shuffle as a vector built lane by lane, and left
+the C compiler to see the permute in it; gcc did not, for some of the
+patterns of ChaCha20's 16x16 transpose on AVX-512, which it built
+through general registers and the stack (`vpinsrd`, `vpextrd`), a fifth
+of the kernel's time. A shuffle to as many lanes as its operands is now
+`__builtin_shufflevector` where the compiler has it, gcc 12's and every
+clang's (`DX_SHUF` in deox_core.h): the transpose is 42 `vpermt2d`. A
+shuffle to another number of lanes stays lane by lane, as do half-float
+lanes and masks: gcc built a 512-bit vector from a 128-bit one through
+the stack under the builtin, a 16-byte store into a 64-byte one that the
+load after waited on, and AES-GCM's 512-bit seal, which widens its state
+that way once a group, went from 18.2 to 12.3 GB/s until it was left out.
+
+`bench/crypto/run.py --runs 5 --ms 300`, main (468b0326) and this,
+AMD Ryzen AI Max+ 395, Linux 7.2, load average 3.8 to 1.2; both agreed on
+all 45 outputs. ChaCha20-Poly1305's rows, MB/s:
+
+| size | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| 1 KiB | 2,687 | 1,744 | 1,818 | 1,916 | 1,919 |
+| 16 KiB | 5,749 | 3,831 | 4,115 | 4,056 | 4,041 |
+| 1 MiB | 6,178 | 4,126 | 4,567 | 4,337 | 4,331 |
+
+The LLVM backend writes shufflevector already. Every other row of the
+two runs is within 4%; on 1 MiB alone, ChaCha20 went from 153 to 128
+µs and Poly1305's vector kernel 147 to 137. With #663's AES-GCM kernels,
+whose state stays in a 512-bit register, the change costs their seal
+2.5% under gcc on 1 MiB (52.2 to 53.7 µs) and nothing under LLVM.
+
+## 2026-12-05, crypto: AES-GCM's 512-bit kernels on 32 blocks a turn
+
+#535, AES-GCM's schedule. The stitched kernels on 512-bit registers,
+`seal512` and `open512`, now run eight vectors of four blocks a turn
+where they ran four, with Karatsuba's three carry-less products a block
+where the schoolbook takes four, and the GHASH state in a 512-bit
+register; std/crypto/internal/aesgcm_hw's comment says why each. On the
+kernels alone (hw_amd64_test.dx's benchmarks, best of five, one core,
+1 MiB, the output buffer reused), sealing went from 61.7 to 50.8 µs and
+opening from 61.8 to 52.9, CTR alone being 41 and GHASH alone 51.
+
+Through `aesgcm.Cipher.seal` on 1 MiB, best of three runs of 3,000 seals
+on one core, each seal allocating its output as the API does:
+
+| build | main (µs) | this (µs) |
+|---|---:|---:|
+| C backend | 56.2 | 52.2 |
+| LLVM backend | 64.5 | 48.0 |
+
+`bench/crypto/run.py --runs 5 --ms 300`, before (main at a8cb81d6) and
+after, one run each, AMD Ryzen AI Max+ 395, Linux 7.2, load average 2.7
+to 1.2; both agreed on all 45 outputs. Its AES-GCM rows, GB/s:
+
+| operation | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| AES-128-GCM seal 16 KiB | 26.9 | 16.8 | 17.4 | 15.7 | 17.5 |
+| AES-128-GCM seal 1 MiB | 30.2 | 18.1 | 18.5 | 17.4 | 20.1 |
+| AES-256-GCM seal 16 KiB | 23.6 | 14.6 | 15.9 | 14.3 | 16.0 |
+| AES-256-GCM seal 1 MiB | 26.7 | 16.0 | 16.7 | 15.6 | 18.2 |
+
+The C backend's gain is smaller in run.py's rows than through the API
+alone, 2 to 9% against 7%, within what one run of each varies by; the
+LLVM backend's is 13 to 16%. The other rows of the two runs are within
+3% of each other.
+
+What was measured on the way, for the next step. On this core VAESENC on
+zmm issues two a cycle with a latency of five, and VPCLMULQDQ on zmm one
+every two cycles with a latency of six; the two overlap. CTR alone on
+eight vectors a turn runs at 28.7 GB/s, a little under OpenSSL's whole
+GCM, and the stitched kernel takes about 125 cycles a turn of 32 blocks
+where the instructions it issues need about 50: neither the products'
+count (Karatsuba alone gained 8%), nor the chain from one turn's state to
+the next (cut, the time did not move), nor memory (64 KiB runs at the
+same rate) is what is left. Sixteen vectors a turn made the AES part 13%
+faster and the whole slower, the ciphertext going through the stack.
+What is left looks like the overlap of one turn's last rounds and
+stores with the next one's first rounds, which OpenSSL's code arranges
+by hand: a schedule to write, not a count to cut.
+
 ## 2026-12-04, crypto: X25519 in radix 2^64 on MULX and ADX
 
 #584 step 2: X25519's ladder in radix 2^64 where the CPU has ADX and
@@ -54,6 +167,112 @@ What it took, in the order it was measured:
   does not wait for and the two late squarings together, as OpenSSL
   orders them: 96,800 cycles an operation against OpenSSL's 99,200,
   and the table above.
+
+## 2026-12-04, crypto: ML-DSA and ML-KEM: the NTTs on lanes
+
+#535 step 6, its second part (docs/hwcrypto.md, step 15). Before
+(mldsa-keccak4 at 687d2f10) and after were each a run of
+`bench/crypto/run.py --runs 5 --ms 300`, one after the other, AMD Ryzen
+AI Max+ 395, Linux 7.2; both agreed on all 45 outputs. The load average
+was 5.4 at the start, 7.0 between the runs and 29.9 at the end, from
+other work on the machine, so the second run's figures are if anything
+high:
+
+| operation | OpenSSL (µs) | C before | C after | LLVM before | LLVM after | C after / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| ML-DSA-65 key generation | 115.0 | 117.4 | 84.7 | 109.8 | 84.7 | 0.7× |
+| ML-DSA-65 sign | 565.9 | 660.9 | 450.7 | 663.1 | 452.9 | 0.8× |
+| ML-DSA-65 verify | 106.4 | 86.6 | 60.1 | 80.2 | 61.9 | 0.6× |
+| ML-KEM-768 key generation | 28.0 | 27.7 | 20.0 | 23.8 | 22.1 | 0.7× |
+| ML-KEM-768 encapsulation | 17.9 | 20.4 | 10.8 | 18.2 | 14.5 | 0.6× |
+| ML-KEM-768 decapsulation | 27.7 | 31.4 | 17.5 | 28.4 | 22.9 | 0.6× |
+
+OpenSSL's column is the second run's; the first's was within 4% of it.
+Every operation of both is now faster than OpenSSL's under gcc.
+
+What each change is, and why:
+
+- **The NTTs on lanes.** ML-KEM's NTT, inverse NTT and products on
+  eight lanes of 32 bits, with Montgomery's reduction on 16 bits;
+  ML-DSA's on four lanes of 64 bits, each product of two 32-bit halves
+  one VPMULUDQ on AVX2 (cpu.mul32_256, now `@ct`) and one UMULL on
+  arm64. Alone, on this core under gcc: ML-KEM's NTT 1,500 to 510 ns,
+  its inverse 1,290 to 400, a product 456 to 168; ML-DSA's NTT 1,880 to
+  560, its inverse 2,050 to 450.
+- **No mark in each inlined helper.** The first version took 1,050 ns
+  for ML-KEM's NTT, and the LLVM backend's was slower than the scalar
+  code: every inlined helper that held a secret lowered the stack
+  scrub's mark, a load and a store of one thread-local, a hundred times
+  an NTT in one chain through memory. The helpers are `@nopanic` now,
+  whose small stacks need no mark, which needed `Simd`'s wrapping,
+  bitwise and splat builtins declared `@nopanic` and a lane shift the
+  bounds pass proves counted as one that cannot trap. A tuple of
+  secrets is a local that is wiped, in memory: the butterflies return
+  no tuples.
+- **`@inline` on a `@cpu` function.** gcc does not inline a helper of
+  another target, and ML-DSA's AVX2 helpers, which must be `@cpu` for
+  VPMULUDQ, were calls: 1,230 ns for the NTT. A `@cpu` function may now
+  be `@inline`, called only from functions with its features; 560.
+- **The products with the inverse NTT.** ML-DSA's `product` multiplies
+  and runs the inverse NTT on the same vectors, and its
+  `mul_acc_public`, 9% of signing after the NTTs, is on lanes too.
+
+What is left: signing is SampleInBall (22%) and the four Keccaks (20%)
+now. ML-KEM under the LLVM backend gains less than under gcc (22.9
+against 17.5 µs to decapsulate), which a later look at its code for the
+shuffles may find.
+
+## 2026-11-30, crypto: ML-DSA and ML-KEM: four Keccaks and a cheaper SampleInBall
+
+#535 step 6 (docs/hwcrypto.md, step 14). Before (curve25519-inline at
+4a173c1b) and after were timed in the same run, best of 5 at 300 ms
+each, AMD Ryzen AI Max+ 395, Linux 7.2, gcc 16.2, OpenSSL 3.6.5; the
+load average was 11.9 at the start and 7.4 at the end, from other work
+on the machine:
+
+| operation | OpenSSL (µs) | C before | C after | LLVM before | LLVM after | C after / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| ML-DSA-65 key generation | 114.4 | 165.3 | 117.3 | 129.1 | 109.0 | 1.0× |
+| ML-DSA-65 sign | 556.5 | 1,488.1 | 654.0 | 1,140.3 | 673.4 | 1.2× |
+| ML-DSA-65 verify | 106.1 | 128.5 | 85.6 | 97.5 | 80.2 | 0.8× |
+| ML-KEM-768 key generation | 27.9 | 41.3 | 29.5 | 32.3 | 23.8 | 1.1× |
+| ML-KEM-768 encapsulation | 17.9 | 25.2 | 20.6 | 22.8 | 18.1 | 1.2× |
+| ML-KEM-768 decapsulation | 27.9 | 37.4 | 31.1 | 32.9 | 28.3 | 1.1× |
+
+`bench/crypto/run.py --runs 5 --ms 300` then agreed on all 45 outputs
+and gave the same figures within the noise of that load (ML-DSA-65
+signing 554.6, 696.4 and 636.1 µs for OpenSSL, C and LLVM).
+
+What each change is, and why:
+
+- **SampleInBall by the places of the signs.** Signing's SampleInBall
+  is constant time in c̃, which is secret until the signature is kept:
+  for each of the 264 bytes of its two blocks it read c_j by masks over
+  the 256 coefficients and wrote all 256 under masks, half of signing's
+  time (27% in it and 22% in an uninlined `subtle.choose_secret` under
+  gcc). It now keeps where the t-th sign stands: a byte that is taken
+  moves the sign at j, if any, to i and puts the new one at j, 64 places
+  under masks, and c is written from the places once. It is 11% of
+  signing now. `challenges_agree` holds it to verification's
+  SampleInBall over 600 challenges.
+- **sha3's rounds a loop.** A loop of 24 literal turns is unrolled in
+  full (DX_UNROLL_FULL), and gcc made of `keccak_portable` 6,716
+  instructions with 1,939 stack accesses, where clang kept the loop in
+  373. With a bound that is not a literal it is a loop under gcc too, of
+  421: ML-DSA key generation 172 to 145 µs, signing 1,014 to 842.
+- **Four Keccaks at once.** ML-KEM's matrix and noise and ML-DSA's
+  matrix rows, bounded secrets and ExpandMask's vectors are SHAKE
+  streams of one seed and an index; crypto/internal/keccak4 runs four,
+  a lane each of `Simd[Secret[u64], 4]`, on AVX2. Four permutations
+  take 320 ns, where four one-block SHAKE calls take 1.4 µs; ML-DSA
+  signing remakes its rows of Â in each attempt, some 150 permutations,
+  and went 842 to 695 µs, key generation 145 to 119.
+- **CBD by words.** ML-KEM's centred binomial sampling summed its bits
+  one at a time, 15% of encapsulation; it sums a word's bits in pairs
+  or threes by masks, as the reference implementation does.
+
+What is left: ML-DSA signing's inverse NTT (27% of it) and ML-KEM's
+NTTs and products, on AVX2 and NEON, the rest of this step.
 
 ## 2026-11-30, crypto: Curve25519's field operations inlined
 

@@ -50,7 +50,10 @@ func hostCPU(t *testing.T) (have map[string]bool, ok bool) {
 			have["clmul"] = flags["pclmulqdq"]
 			have["sha1"] = flags["sha_ni"] && shuffles
 			have["sha2"] = flags["sha_ni"] && shuffles
-			have["sha512"] = flags["sha512"] && flags["avx"]
+			// The build's compiler must know SHA512 as well, which
+			// gcc 13 does not (deox_core.h); a machine with it is
+			// tested with a newer one.
+			have["sha512"] = flags["sha512"] && flags["avx2"]
 		case "arm64":
 			for _, n := range []string{"aes", "sha1", "sha2", "sha512", "sha3"} {
 				have[n] = flags[n]
@@ -163,6 +166,9 @@ var cpuKernels = []struct {
 	{"crypto/chacha20poly1305", []string{"", "-avx512", "-avx512,-avx2"}},
 	{"crypto/curve25519", []string{"", "-adx", "-bmi2", "none"}},
 	{"crypto/x25519", []string{"", "-adx", "none"}},
+	{"crypto/internal/keccak4", []string{"", "-avx2", "none"}},
+	{"crypto/mlkem", []string{"", "-avx2"}},
+	{"crypto/mldsa", []string{"", "-avx2"}},
 }
 
 // TestCpuKernels runs each package of cpuKernels under each of its

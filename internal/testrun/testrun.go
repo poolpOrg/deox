@@ -102,6 +102,9 @@ type Options struct {
 	// (TestCtValgrind). Only the tests: not the fuzz functions' corpora,
 	// the simulated runs, the benchmarks or the @ct_test timings.
 	Exec []string
+	// ExecFuzz runs the fuzz functions' corpora under Exec as well: for an
+	// emulator of instructions the machine lacks (TestSha512UnderSDE).
+	ExecFuzz bool
 	// Run, when not empty, runs only the tests whose name it matches.
 	Run *regexp.Regexp
 	// Lines generates the C with #line directives, so that what names
@@ -404,7 +407,12 @@ func Run(opts Options, dir string, out io.Writer) (*Result, error) {
 		res.Names = append(res.Names, name)
 		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		cmd := exec.CommandContext(ctx, bin, append([]string{"--run-fuzz", name}, files...)...)
+		var fargv []string
+		if opts.ExecFuzz {
+			fargv = append(fargv, opts.Exec...)
+		}
+		fargv = append(append(fargv, bin, "--run-fuzz", name), files...)
+		cmd := exec.CommandContext(ctx, fargv[0], fargv[1:]...)
 		cmd.Dir = dir
 		if opts.Cover {
 			cmd.Env = append(os.Environ(), "DEOX_COVERDIR="+coverDir)
@@ -895,8 +903,8 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 		fmt.Fprintf(out, "no tests in %s\n", dir)
 		return &Result{}, nil
 	}
-	if opts.Backend == "llvm" || opts.Cover || opts.Bench {
-		return nil, fmt.Errorf("tests for %s are built by the C backend, without -cover or -bench", opts.Target)
+	if opts.Cover || opts.Bench {
+		return nil, fmt.Errorf("tests for %s are built without -cover or -bench", opts.Target)
 	}
 	wasmtime := os.Getenv("DEOX_WASMTIME")
 	if wasmtime == "" {
@@ -905,7 +913,13 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	if _, err := exec.LookPath(wasmtime); err != nil {
 		return nil, fmt.Errorf("the tests for %s run under wasmtime, and there is none: %v", opts.Target, err)
 	}
-	c, err := cgen.GenerateTests(info)
+	var c, ll string
+	var err error
+	if opts.Backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVMTests(info)
+	} else {
+		c, err = cgen.GenerateTests(info)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -915,7 +929,7 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	}
 	defer os.RemoveAll(tmp)
 	bin := filepath.Join(tmp, "test.wasm")
-	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: bin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: opts.CFlags}); err != nil {
+	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: bin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: opts.CFlags}); err != nil {
 		return nil, err
 	}
 	list, err := exec.Command(wasmtime, "run", bin, "--list").Output()
@@ -935,7 +949,7 @@ func runWasm(opts Options, dir string, info *checker.Info, out io.Writer) (*Resu
 	if opts.simulated() || len(info.TestSeeds) > 0 {
 		simBin = filepath.Join(tmp, "test-sim.wasm")
 		cflags := append(append([]string{}, opts.CFlags...), "-DDX_SIM")
-		if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: simBin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: cflags}); err != nil {
+		if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: simBin, Clang: opts.Clang, Sysroot: opts.Sysroot, CFlags: cflags}); err != nil {
 			return nil, err
 		}
 		listed, err := exec.Command(wasmtime, "run", simBin, "--list-seeds").Output()

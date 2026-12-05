@@ -396,6 +396,10 @@ pub enum Kind {
     Ed25519
     /// X25519.
     X25519
+    /// Ed448.
+    Ed448
+    /// X448.
+    X448
     /// Anything else.
     Other
 }
@@ -408,6 +412,8 @@ pub fn (k: Kind) name() -> string {
         Ec      => "an elliptic-curve key"
         Ed25519 => "an Ed25519 key"
         X25519  => "an X25519 key"
+        Ed448   => "an Ed448 key"
+        X448    => "an X448 key"
         Other   => "a key of another algorithm"
     }
 }
@@ -419,6 +425,8 @@ pub fn (s: Spki) kind() -> Kind {
     if s.algorithm == "\x2a\x86\x48\xce\x3d\x02\x01" { return Ec }
     if s.algorithm == "\x2b\x65\x70" { return Ed25519 }
     if s.algorithm == "\x2b\x65\x6e" { return X25519 }
+    if s.algorithm == "\x2b\x65\x71" { return Ed448 }
+    if s.algorithm == "\x2b\x65\x6f" { return X448 }
     return Other
 }
 

@@ -134,8 +134,10 @@ func asmLabel(asm, name string) string {
 // says a Simd[u8, 32] or a Simd[u8, 64] is one register in a @cpu
 // function compiled for vaes, vclmul and avx512; and gcm128, @cpu("aes",
 // "clmul"), shuffles its bytes with pshufb, which `aes` brings SSSE3 for;
-// and SHA-512's compress_avx2 rotates with BMI2's rorx; X25519's
-// ladder in radix 2^64 has ADX's two carry chains.
+// SHA-512's compress_avx2 rotates with BMI2's rorx, and its rounds_ni
+// runs Intel's SHA512 instructions on ymm; ML-DSA's and ML-KEM's
+// NTTs multiply on ymm, VPMULUDQ and VPMULLD; and X25519's ladder in
+// radix 2^64 has ADX's two carry chains.
 func TestWideKernelsRegisters(t *testing.T) {
 	clang, err := exec.LookPath(clangPath())
 	if err != nil {
@@ -161,17 +163,48 @@ func TestWideKernelsRegisters(t *testing.T) {
 			{"ctrle512", "vaesenc", "%zmm"}, {"ctrle256", "vaesenc", "%ymm"},
 		},
 		"crypto/internal/polyval": {{"blocks512", "vpclmulqdq", "%zmm"}, {"blocks256", "vpclmulqdq", "%ymm"}},
-		"crypto/sha512":           {{"compress_avx2", "rorx", "%r"}},
+		"crypto/sha512":           {{"compress_avx2", "rorx", "%r"}, {"rounds_ni", "vsha512rnds2", "%ymm"}, {"rounds_ni", "vsha512msg2", "%ymm"}},
+		"crypto/internal/keccak4": {{"permute_avx2", "vpxor", "%ymm"}},
+		"crypto/mldsa":            {{"ntt_avx2", "vpmuludq", "%ymm"}, {"inverse_ntt_avx2", "vpmuludq", "%ymm"}},
+		"crypto/mlkem":            {{"ntt_avx2", "vpmulld", "%ymm"}, {"inverse_ntt_avx2", "vpmulld", "%ymm"}, {"mul_acc_public_avx2", "vpmulld", "%ymm"}},
 		// The ladder in radix 2^64, its asm blocks inlined: both carry
 		// chains of the products.
 		"crypto/curve25519": {{"x25519_adx", "adcx", "r"}, {"x25519_adx", "adox", "r"}, {"x25519_adx", "mulx", "r"}},
 	}
+	// ML-DSA's and ML-KEM's tests import task, which a freestanding
+	// build has not: their kernels are reached from a program instead.
+	mains := map[string]string{
+		"crypto/mldsa": `import "crypto/mldsa"
+fn main() {
+    let sk = mldsa.private_key65("0123456789abcdef0123456789abcdef") or panic("seed")
+    let sig = sk.sign_deterministic("message", "") or panic("sign")
+    if !sk.public_key().verify("message", sig, "") { panic("verify") }
+}
+`,
+		"crypto/mlkem": `import "crypto/mlkem"
+fn main() {
+    let dk = mlkem.decapsulation_key768("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") or panic("seed")
+    let mut ct = strbuf()
+    for i in 0..1088 as size { ct.push_byte(u8.truncate(i)) }
+    discard dk.decapsulate(ct.into_string()) or panic("decapsulate")
+}
+`,
+	}
 	for pkg, ks := range kernels {
-		info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))
-		if len(errs) > 0 {
-			t.Fatalf("check %s: %v", pkg, errs[0])
+		var c string
+		if src, ok := mains[pkg]; ok {
+			info, errs := checker.Check(checker.Config{StdRoot: std, Target: tg}, "main.dx", []byte(src))
+			if len(errs) > 0 {
+				t.Fatalf("check %s: %v", pkg, errs[0])
+			}
+			c, err = Generate(info)
+		} else {
+			info, errs := checker.CheckDir(checker.Config{StdRoot: std, Target: tg, Test: true}, filepath.Join(std, pkg))
+			if len(errs) > 0 {
+				t.Fatalf("check %s: %v", pkg, errs[0])
+			}
+			c, err = GenerateTests(info)
 		}
-		c, err := GenerateTests(info)
 		if err != nil {
 			t.Fatal(err)
 		}

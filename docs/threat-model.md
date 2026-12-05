@@ -101,9 +101,19 @@ fail it.
 | `crypto/curve25519` | `Scalar.bytes` | `base_mul_takes_the_same_time` |
 | `crypto/curve25519` | `Point.plus` | `plus_takes_the_same_time` |
 | `crypto/curve25519` | `Point.encode` | `base_mul_takes_the_same_time` |
+| `crypto/curve448` | `x448` | `x448_takes_the_same_time_whatever_the_scalar`, `x448_takes_the_same_time_whatever_the_point` |
+| `crypto/curve448` | `x448_base` | `x448_base_takes_the_same_time` |
+| `crypto/curve448` | `scalar_reduce` | `base_mul_takes_the_same_time`, `scalar_mul_add_takes_the_same_time` |
+| `crypto/curve448` | `scalar_reduce57` | `scalar_reduce57_takes_the_same_time` |
+| `crypto/curve448` | `scalar_mul_add` | `scalar_mul_add_takes_the_same_time` |
+| `crypto/curve448` | `base_mul` | `base_mul_takes_the_same_time` |
+| `crypto/curve448` | `Scalar.bytes` | `base_mul_takes_the_same_time` |
+| `crypto/curve448` | `Point.encode` | `base_mul_takes_the_same_time` |
 | `crypto/ed25519` | `public_key` | `public_key_takes_the_same_time` |
 | `crypto/ed25519` | `sign` | `sign_takes_the_same_time_whatever_the_seed`, `sign_takes_the_same_time_whatever_the_message` |
 | `crypto/ed25519` | `Signer.sign` | `a_signer_signs_in_the_same_time_whatever_the_message` |
+| `crypto/ed448` | `public_key` | `public_key_takes_the_same_time` |
+| `crypto/ed448` | `sign` | `sign_takes_the_same_time_whatever_the_seed` |
 | `crypto/hmac` | `verify` | `verify_takes_the_same_time_wherever_the_tag_differs` |
 | `crypto/hmac` | `Mac.verify` | `a_mac_verifies_in_the_same_time_wherever_the_tag_differs` |
 | `crypto/hmac` | `equal` | `equal_takes_the_same_time_wherever_the_tags_differ` |
@@ -112,6 +122,8 @@ fail it.
 | `crypto/subtle` | `equal` | `equal_takes_the_same_time_wherever_they_differ` |
 | `crypto/x25519` | `public_key` | `public_key_takes_the_same_time` |
 | `crypto/x25519` | `shared` | `shared_takes_the_same_time_whatever_the_secret`, `shared_takes_the_same_time_whatever_the_peer` |
+| `crypto/x448` | `public_key` | `public_key_takes_the_same_time` |
+| `crypto/x448` | `shared` | `shared_takes_the_same_time_whatever_the_secret` |
 
 The tests of a comparison take their input through `ct.forged`
 (std/internal/ct): zero bytes give a forgery that is right except in
@@ -120,7 +132,10 @@ comparison that stops at the first difference shows. The ciphers whose
 time is a property of the whole package rather than of one function
 have timing tests too: `aes` (the key schedule, a block either way,
 CTR and CBC), `chacha20` (by key and by data), `poly1305.sum`,
-`mlkem`'s decapsulation and `mldsa`'s signing attempt.
+`mlkem`'s decapsulation, `mldsa`'s signing attempt, `hpke`'s
+recipient over X25519 and, by the enc it is given, over
+MLKEM768-X25519, and `slhdsa`'s key generation and FORS signature,
+whatever SK.seed holds.
 
 What is verified and what is refused is each function's doc comment.
 The AEADs and `hmac` refuse a tag of the wrong length at once, since
@@ -167,8 +182,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   to libcrypto's answers byte for byte.
 - **Where review starts.** The `declassify` calls, where a secret
   becomes public by design: ten in `curve25519`, eight in `mldsa`,
-  five in `aes` and in `chacha20`, three in `mlkem`, two in
-  `poly1305` and in `x25519`, and one in `ed25519` and in `sha3`. Each
+  seven in `curve448`, six in `slhdsa`, five in `aes` and in
+  `chacha20`, three in `mlkem`, two in `poly1305`, in `x25519` and in
+  `x448`, and one in `ed25519`, in `ed448` and in `sha3`. Each
   is a claim that what it releases is public by the protocol, and is
   the first thing to read in its package.
 
@@ -200,7 +216,9 @@ By promise, the timing tests in the table. Beyond them, by kind:
   holds secrets. A function that holds none, called from one that
   does, and deeper than that, keeps in its frame what it saved of its
   caller's registers. A task that parks inside such a function and
-  wakes on another thread is scrubbed by a fixed 16 KiB.
+  wakes on another thread is scrubbed by a fixed 16 KiB. The scrub is
+  checked on Linux only: `TestStackScrub`'s scan does not see the
+  stack on macOS, where it skips.
 - **The 512-bit kernels in CI.** CI's runners have no AVX-512, so
   the 512-bit kernels of AES-GCM (`ctr512`, `seal512`, `ghash512`,
   `ctrle512`), ChaCha20 (`blocks16`) and Poly1305 (`poly8`) do not run

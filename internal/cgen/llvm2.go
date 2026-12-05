@@ -73,8 +73,9 @@ func (l *llGen) runCleanup(c llCleanup) {
 		}
 		l.block(done)
 	case c.free != "":
-		l.declare("dx_free_ext", "declare void @dx_free_ext(ptr)")
-		l.emit("call void @dx_free_ext(ptr %s)", c.free)
+		free := l.allocFn("dx_free")
+		l.declare(free, fmt.Sprintf("declare void @%s(ptr)", free))
+		l.emit("call void @%s(ptr %s)", free, c.free)
 	case c.xl != "":
 		l.releaseXl(c)
 	}
@@ -873,11 +874,11 @@ func (l *llGen) lendTo(v llVal, want types.Type) llVal {
 	// The box as C lays it out: the header, the descriptor of a cycle
 	// candidate, the value. The bridge asserts the size.
 	lo := l.layoutOf(v.t)
-	off := int64(16)
+	off := l.hdrSize()
 	if types.CanCycle(v.t) {
-		off += 8
+		off += l.ptrBytes()
 	}
-	align := max(lo.align, 8)
+	align := max(l.memberAlign(v.t), l.ptrBytes())
 	size := roundUp(roundUp(off, align)+lo.size, align)
 	box := l.allocaPlain(fmt.Sprintf("[%d x i8]", size), align, "lent")
 	out := l.allocaPlain(fmt.Sprintf("[%d x i8]", l.layoutOf(tn).size), l.layoutOf(tn).align, "lentv")
@@ -1109,11 +1110,12 @@ func (l *llGen) envLayout(name string, typs []types.Type) *llLayout {
 	fmt.Fprintf(&def, "struct %s {", name)
 	for _, f := range fs {
 		fl := l.layoutOf(f.t)
-		off = roundUp(off, fl.align)
+		fa := l.memberAlign(f.t)
+		off = roundUp(off, fa)
 		lo.fields = append(lo.fields, llField{name: f.name, off: off, typ: f.t})
 		off += fl.size
-		if fl.align > align {
-			align = fl.align
+		if fa > align {
+			align = fa
 		}
 		fmt.Fprintf(&def, " %s %s;", l.g.cType(f.t), f.name)
 	}
@@ -1214,9 +1216,10 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 		// copied as a struct and shared between tasks.
 		env = "null"
 	case ci.Escapes:
-		l.declare("dx_malloc_ext", "declare noalias ptr @dx_malloc_ext(i64)")
+		malloc := l.allocFn("dx_malloc")
+		l.declare(malloc, fmt.Sprintf("declare noalias ptr @%s(%s)", malloc, l.intptr()))
 		env = l.tmp()
-		l.emit("%s = call ptr @dx_malloc_ext(i64 %d)", env, lo.size)
+		l.emit("%s = call ptr @%s(%s %d)", env, malloc, l.intptr(), lo.size)
 	default:
 		env = l.alloca(fmt.Sprintf("[%d x i8]", lo.size), lo.align, "env")
 	}
@@ -1266,8 +1269,8 @@ func (l *llGen) closureValue(lit *ast.FuncLit) llVal {
 	l.declare(cThunk, fmt.Sprintf("declare void @%s()", cThunk))
 	p := l.allocaFor(sig, "closure")
 	l.emit("store ptr %s, ptr %s", env, p)
-	l.emit("store ptr @%s, ptr %s", cThunk, l.gep(p, 8))
-	l.emit("store ptr %s, ptr %s", dropName, l.gep(p, 16))
+	l.emit("store ptr @%s, ptr %s", cThunk, l.gep(p, l.ptrBytes()))
+	l.emit("store ptr %s, ptr %s", dropName, l.gep(p, 2*l.ptrBytes()))
 	return llVal{t: sig, v: p, tmp: l.newTemp(sig, p)}
 }
 
@@ -1347,26 +1350,7 @@ func (l *llGen) emitClosureBody(name string, sig *types.Signature, lit *ast.Func
 	params = append(params, "ptr %env")
 	// Prologue: the stack check.
 	probe := l.alloca("i8", 1, "probe")
-	p := l.tmp()
-	l.emit("%s = ptrtoint ptr %s to i64", p, probe)
-	m := l.tmp()
-	l.emit("%s = load i64, ptr @dx_stack_mask", m)
-	a := l.tmp()
-	l.emit("%s = and i64 %s, %s", a, p, m)
-	c := l.tmp()
-	l.emit("%s = icmp ult i64 %s, 65536", c, a)
-	l.emit("br i1 %s, label %%stack.fail, label %%start", c)
-	l.block("stack.fail")
-	// Zero when the stack pointer is only at a stride boundary of a
-	// larger stack; every general register is kept across it (deox.h).
-	strip := l.tmp()
-	l.emit("%s = call preserve_mostcc i32 @dx_stack_strip()", strip)
-	over := l.tmp()
-	l.emit("%s = icmp ne i32 %s, 0", over, strip)
-	l.emit("br i1 %s, label %%stack.over, label %%start", over)
-	l.block("stack.over")
-	l.emit("call void @dx_stack_overflow()")
-	l.emit("unreachable")
+	l.stackCheck(probe, "start", l.emit, l.block)
 	l.block("start")
 	l.emit("@PUSH@")
 	l.savePtr("%env")
@@ -1749,16 +1733,20 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 		}
 		cases = append(cases, cs)
 	}
-	l.rtBridge("dxb_rt_select", "_Static_assert(sizeof(dx_sel_case) == 32 && offsetof(dx_sel_case, dir) == 8 && offsetof(dx_sel_case, elem) == 16 && offsetof(dx_sel_case, ok) == 24, \"llvm layout: dx_sel_case\");\nint64_t dxb_rt_select(void *cases, int64_t n, int64_t has_default) { return dx_select(cases, (int)n, has_default != 0); }", "declare i64 @dxb_rt_select(ptr, i64, i64)")
+	// dx_sel_case: c, dir, elem and ok, each in a word of a pointer's
+	// width.
+	pw := l.ptrBytes()
+	sc := 4 * pw
+	l.rtBridge("dxb_rt_select", fmt.Sprintf("_Static_assert(sizeof(dx_sel_case) == %d && offsetof(dx_sel_case, dir) == %d && offsetof(dx_sel_case, elem) == %d && offsetof(dx_sel_case, ok) == %d, \"llvm layout: dx_sel_case\");\nint64_t dxb_rt_select(void *cases, int64_t n, int64_t has_default) { return dx_select(cases, (int)n, has_default != 0); }", sc, pw, 2*pw, 3*pw), "declare i64 @dxb_rt_select(ptr, i64, i64)")
 	n := len(cases)
 	if n == 0 {
 		n = 1
 	}
-	tbl := l.alloca(fmt.Sprintf("[%d x i8]", 32*n), 8, "sel")
-	l.memzero2(tbl, int64(32*n))
+	tbl := l.alloca(fmt.Sprintf("[%d x i8]", sc*int64(n)), 8, "sel")
+	l.memzero2(tbl, sc*int64(n))
 	slots := make([]string, len(cases))
 	for i, cs := range cases {
-		entry := l.gep(tbl, int64(32*i))
+		entry := l.gep(tbl, sc*int64(i))
 		if cs.Send != nil {
 			ch := l.expr(cs.Send.Chan, nil)
 			ct := types.Underlying(l.typeOf(cs.Send.Chan)).(*types.Chan)
@@ -1770,8 +1758,8 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 				l.emit("call void @%s(ptr %s)", l.shareBridge(et, fn), slot)
 			}
 			l.emit("store ptr %s, ptr %s", ch.v, entry)
-			l.emit("store i32 1, ptr %s", l.gep(entry, 8))
-			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 16))
+			l.emit("store i32 1, ptr %s", l.gep(entry, l.ptrBytes()))
+			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 2*l.ptrBytes()))
 			slots[i] = slot
 		} else {
 			ch := l.expr(cs.Recv, nil)
@@ -1779,8 +1767,8 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			et := l.g.subst(ct.Elem)
 			slot := l.allocaFor(et, "rv")
 			l.emit("store ptr %s, ptr %s", ch.v, entry)
-			l.emit("store i32 0, ptr %s", l.gep(entry, 8))
-			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 16))
+			l.emit("store i32 0, ptr %s", l.gep(entry, l.ptrBytes()))
+			l.emit("store ptr %s, ptr %s", slot, l.gep(entry, 2*l.ptrBytes()))
 			slots[i] = slot
 		}
 	}
@@ -1833,7 +1821,7 @@ func (l *llGen) selectStmt(s *ast.SelectStmt) {
 			ct := types.Underlying(l.typeOf(cs.Recv)).(*types.Chan)
 			et := l.g.subst(ct.Elem)
 			okB := l.tmp()
-			l.emit("%s = load i8, ptr %s", okB, l.gep(tbl, int64(32*i+24)))
+			l.emit("%s = load i8, ptr %s", okB, l.gep(tbl, sc*int64(i)+3*l.ptrBytes()))
 			isOk := l.tmp()
 			l.emit("%s = icmp ne i8 %s, 0", isOk, okB)
 			if cs.Bind != nil {
@@ -1943,12 +1931,12 @@ func (l *llGen) forIter0(s *ast.ForStmt, ii *checker.IterInfo) {
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s", items, base)
 			length = l.tmp()
-			l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()))
 		case checker.IterList:
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s", items, base)
 			length = l.tmp()
-			l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()))
 		}
 		el := l.layoutOf(elem)
 		iv := l.allocaPlain("i64", 8, "i")
@@ -2134,18 +2122,18 @@ func (l *llGen) sliceExpr(x *ast.IndexExpr, r *ast.RangeExpr) llVal {
 		items = l.tmp()
 		l.emit("%s = load ptr, ptr %s", items, base)
 		length = l.tmp()
-		l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
+		l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()))
 		elem = u.Elem
 	case *types.Basic:
 		isString = true
 		length = l.tmp()
-		l.emit("%s = load i64, ptr %s", length, l.gep(base, 16))
+		l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()+8))
 	case *types.Opaque:
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s", items, base)
 			length = l.tmp()
-			l.emit("%s = load i64, ptr %s", length, l.gep(base, 8))
+			l.emit("%s = load i64, ptr %s", length, l.gep(base, l.lenOff()))
 			elem = l.g.subst(n.Args[0])
 		}
 	}
@@ -2183,19 +2171,19 @@ func (l *llGen) sliceExpr(x *ast.IndexExpr, r *ast.RangeExpr) llVal {
 		buf := l.tmp()
 		l.emit("%s = load ptr, ptr %s", buf, base)
 		off := l.tmp()
-		l.emit("%s = load i64, ptr %s", off, l.gep(base, 8))
+		l.emit("%s = load i64, ptr %s", off, l.gep(base, l.lenOff()))
 		noff := l.tmp()
 		l.emit("%s = add i64 %s, %s", noff, off, lo)
 		l.emit("store ptr %s, ptr %s", buf, p)
-		l.emit("store i64 %s, ptr %s", noff, l.gep(p, 8))
-		l.emit("store i64 %s, ptr %s", n, l.gep(p, 16))
+		l.emit("store i64 %s, ptr %s", noff, l.gep(p, l.lenOff()))
+		l.emit("store i64 %s, ptr %s", n, l.gep(p, l.lenOff()+8))
 		return llVal{t: rt, v: p, place: true}
 	}
 	el := l.layoutOf(elem)
 	start := l.tmp()
 	l.emit("%s = getelementptr inbounds [%d x i8], ptr %s, i64 %s", start, el.size, items, lo)
 	l.emit("store ptr %s, ptr %s", start, p)
-	l.emit("store i64 %s, ptr %s", n, l.gep(p, 8))
+	l.emit("store i64 %s, ptr %s", n, l.gep(p, l.lenOff()))
 	return llVal{t: rt, v: p, place: true}
 }
 

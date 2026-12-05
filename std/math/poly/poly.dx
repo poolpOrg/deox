@@ -30,6 +30,15 @@
 //
 // format writes deoxlang's syntax, x**3 - 2*x + 1, which is SymPy's
 // str for integer coefficients.
+//
+// Factoring: square_free (Yun's, over the rationals or the floats),
+// square_free_mod and factor_mod over GF(p) (Musser's, then
+// distinct-degree factorization and Cantor and Zassenhaus' splitting),
+// square_free_int, factor and factor_q over the integers and the
+// rationals (Zassenhaus' algorithm with Hensel lifting). Roots:
+// rational_roots, and real_roots, which isolates each real root in an
+// interval with rational ends by Descartes' rule of signs, and refine,
+// which narrows one to any width, exactly.
 
 /// A polynomial in one variable with coefficients in T.
 pub struct Poly[T: ring + equatable + copyable + formattable] {

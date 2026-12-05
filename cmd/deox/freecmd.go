@@ -20,16 +20,21 @@ import (
 // only the hooks: dx_host_alloc, dx_host_free, dx_host_realloc,
 // dx_host_panic and dx_host_write.
 func buildFreestanding(name, out string, src []byte, debug bool) {
-	if backend == "llvm" {
-		fmt.Fprintf(os.Stderr, "deox build -target %s: the LLVM backend does not build freestanding yet; build with the C backend (drop -backend=llvm)\n", tgt)
-		os.Exit(2)
-	}
 	info := check(name, src)
 	if libs := cgen.Links(info); len(libs) > 0 {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, and a freestanding build has no libraries but what its host links in\n", tgt, strings.Join(libs, ", "))
 		os.Exit(1)
 	}
-	c, err := cgen.Generate(info)
+	var c, ll string
+	var err error
+	switch {
+	case backend == "llvm" && debug:
+		c, ll, _, err = cgen.GenerateLLVMDebug(info)
+	case backend == "llvm":
+		c, ll, err = cgen.GenerateLLVM(info)
+	default:
+		c, err = cgen.Generate(info)
+	}
 	if err != nil {
 		fatal(err)
 	}
@@ -87,6 +92,9 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		}
 		objs = append(objs, obj)
 	}
+	if ll != "" {
+		objs = append(objs, freestandingIR(ll, tmp, level, debug))
+	}
 	joiner := append(append([]string{cc[0]}, cc[1:]...), "-r", "-nostdlib", "-o", out)
 	if len(cc) > 1 && strings.HasPrefix(cc[1], "--target=") {
 		// clang for another architecture, which hands the link of an
@@ -100,6 +108,42 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 		fmt.Fprintf(os.Stderr, "joining the objects for %s failed: %v\n%s", tgt, err, o)
 		os.Exit(1)
 	}
+}
+
+// freestandingIR compiles the LLVM backend's IR unit of a freestanding
+// build into tmp and returns its object: by clang for the target's
+// triple ($DEOX_CLANG, else clang), whatever compiles the C units, with
+// the machine's flags the C units have (target.ArchFlags) and those of
+// $DEOX_CFLAGS (a kernel's -mgeneral-regs-only), and a frame pointer in
+// every function, as -fno-omit-frame-pointer gives the C units.
+func freestandingIR(ll, tmp, level string, debug bool) string {
+	clang := os.Getenv("DEOX_CLANG")
+	if clang == "" {
+		clang = "clang"
+	}
+	args := append([]string{"--target=" + tgt.Triple(), level, "-Wno-override-module"}, tgt.ArchFlags()...)
+	for _, f := range strings.Fields(os.Getenv("DEOX_CFLAGS")) {
+		if strings.HasPrefix(f, "-m") {
+			args = append(args, f)
+		}
+	}
+	if debug {
+		args = append(args, "-g")
+	}
+	src, obj := filepath.Join(tmp, "prog.ll"), filepath.Join(tmp, "prog_ll.o")
+	// nounwind, as the C units' functions are without exceptions: a
+	// panic unwinds by the pad stack, never by tables, and arm's EHABI
+	// would otherwise name a personality routine no host links.
+	text := cgen.FunctionAttrs(cgen.FramePointers(ll), []string{"nounwind"})
+	if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
+		fatal(err)
+	}
+	args = append(args, "-c", src, "-o", obj)
+	if o, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "compiling the IR unit for %s failed:\n%s", tgt, o)
+		os.Exit(1)
+	}
+	return obj
 }
 
 // freestandingCC is the compiler of a freestanding build: $CC when it is
@@ -123,16 +167,21 @@ func freestandingCC(t target.Target) []string {
 // buildWasm is `deox build -target wasi/wasm32`: a WebAssembly module
 // a WASI runtime runs (internal/wasmbuild).
 func buildWasm(name, out string, src []byte, debug, page bool) map[string]string {
-	if backend == "llvm" {
-		fmt.Fprintf(os.Stderr, "deox build -target %s: the LLVM backend assumes 64-bit pointers; build with the C backend (drop -backend=llvm)\n", tgt)
-		os.Exit(2)
-	}
 	info := check(name, src)
 	if libs := cgen.Links(info); len(libs) > 0 {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: the program links %s, which WebAssembly does not have\n", tgt, strings.Join(libs, ", "))
 		os.Exit(1)
 	}
-	c, err := cgen.Generate(info)
+	var c, ll string
+	var err error
+	if backend == "llvm" && debug {
+		// The IR carries its own debug metadata (llvmdebug.go).
+		c, ll, _, err = cgen.GenerateLLVMDebug(info)
+	} else if backend == "llvm" {
+		c, ll, err = cgen.GenerateLLVM(info)
+	} else {
+		c, err = cgen.Generate(info)
+	}
 	if err != nil {
 		fatal(err)
 	}
@@ -146,7 +195,7 @@ func buildWasm(name, out string, src []byte, debug, page bool) map[string]string
 		abs, _ := filepath.Abs(name)
 		out = strings.TrimSuffix(filepath.Base(abs), ".dx") + ".wasm"
 	}
-	if err := wasmbuild.Build(wasmbuild.Options{C: c, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
+	if err := wasmbuild.Build(wasmbuild.Options{C: c, LL: ll, Out: out, Clang: os.Getenv("DEOX_CLANG"), Sysroot: sysroot,
 		CFlags: strings.Fields(os.Getenv("DEOX_CFLAGS")), Debug: debug, Page: page}); err != nil {
 		fmt.Fprintf(os.Stderr, "deox build -target %s: %v\n", tgt, err)
 		os.Exit(1)

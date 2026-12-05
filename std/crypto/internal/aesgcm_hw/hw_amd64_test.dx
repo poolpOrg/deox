@@ -38,24 +38,26 @@ fn noise(seed: u64, n: size) -> string {
 
 // The stitched seal against its two halves: the same ciphertext as ctr
 // and the same GHASH state as ghash over it, at every whole number of
-// groups to eight and a remainder, under each key size.
+// groups of sixteen blocks to twelve and a remainder, under each key
+// size.
 @test fn seal_is_ctr_then_ghash() {
     let sizes: [3]size = [16, 24, 32]
     for kl in sizes {
         let key = noise(kl as u64, kl)
         let k = keys(key) or return
         let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
-        for groups in 0..9 as size {
+        for groups in 0..13 as size {
             let data = noise(groups as u64 + 50, 256 * groups + 37)
             let hi = 0x0102_0304_0506_0708 as u64
             let lo = 0x0000_0000_0000_0002 as u64
             let mut y: [2]u64 = [0x1234, 0x5678]
             let mut sealed = strbuf()
             let done = seal(k, p, hi, lo, &y, data, &sealed)
-            if done == 0 && groups > 0 { return }
-            assert(done == 256 * groups, f"{done} bytes sealed of {256 * groups}")
+            if done == 0 && groups > 1 { return }
+            // Whole turns of the kernel: 32 blocks on AVX-512, 16 on AVX2.
+            assert(done % 256 == 0 && done <= 256 * groups && done + 512 > 256 * groups, f"{done} bytes sealed of {256 * groups}")
             let mut plain = strbuf()
-            assert(ctr(k, hi, lo, data, &plain) == done, "ctr does the same groups")
+            assert(ctr(k, hi, lo, data[..done], &plain) == done, "ctr does the same groups")
             let ct = plain.into_string()
             assert(sealed.into_string() == ct, f"the ciphertext of {groups} groups under a key of {kl}")
             let mut y2: [2]u64 = [0x1234, 0x5678]
@@ -73,17 +75,17 @@ fn noise(seed: u64, n: size) -> string {
         let key = noise(kl as u64 + 7, kl)
         let k = keys(key) or return
         let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
-        for groups in 0..9 as size {
+        for groups in 0..13 as size {
             let data = noise(groups as u64 + 90, 256 * groups + 21)
             let hi = 0x0102_0304_0506_0708 as u64
             let lo = 0x0000_0000_0000_0002 as u64
             let mut y: [2]u64 = [0x1234, 0x5678]
             let mut opened = strbuf()
             let done = open(k, p, hi, lo, &y, data, &opened)
-            if done == 0 && groups > 0 { return }
-            assert(done == 256 * groups, f"{done} bytes opened of {256 * groups}")
+            if done == 0 && groups > 1 { return }
+            assert(done % 256 == 0 && done <= 256 * groups && done + 512 > 256 * groups, f"{done} bytes opened of {256 * groups}")
             let mut plain = strbuf()
-            assert(ctr(k, hi, lo, data, &plain) == done, "ctr does the same groups")
+            assert(ctr(k, hi, lo, data[..done], &plain) == done, "ctr does the same groups")
             assert(opened.into_string() == plain.into_string(), f"the plaintext of {groups} groups under a key of {kl}")
             let mut y2: [2]u64 = [0x1234, 0x5678]
             assert(ghash(p, &y2, data, 0, done / 16) == done / 16, "ghash does the same blocks")
@@ -97,8 +99,8 @@ fn noise(seed: u64, n: size) -> string {
 @test fn gcm_opens_what_it_seals() {
     let k = keys(noise(3, 16)) or return
     if !cpu.clmul() { return }
-    let mut p = [16]Simd[u64, 2]{}
-    powers16(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e, &p)
+    let mut p = [32]Simd[u64, 2]{}
+    powers32(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e, &p)
     let h: [4]Simd[u64, 2] = [p[0], p[1], p[2], p[3]]
     for n in 0..100 as size {
         let at = if n >= 40 { 32 as size } else { 0 as size }
@@ -114,5 +116,62 @@ fn noise(seed: u64, n: size) -> string {
         assert(gcm(k, h, 0x0102_0304_0506_0708, 0x0000_0001_FFFF_FFFE, &y2, ct, at, &opened, false, 40, n as u64 << 3), "and opens")
         assert(opened.into_string() == data[at..], f"the plaintext of {n} bytes from {at}")
         assert(y[0] == y2[0] && y[1] == y2[1], f"the tag of {n} bytes")
+    }
+}
+
+// The kernels on 1 MiB, and CTR and GHASH apart, under an AES-128 key:
+// how much of the stitched loop each half is.
+@bench fn seal_1mib(n: int) {
+    let k = keys(noise(1, 16)) or return
+    let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
+    let data = noise(2, 1 << 20)
+    let mut out = strbuf.with_capacity(1 << 20)
+    for _ in 0..n {
+        let mut y: [2]u64 = [0, 0]
+        out.truncate(0)
+        discard seal(k, p, 1, 2, &y, data, &out)
+    }
+}
+
+@bench fn open_1mib(n: int) {
+    let k = keys(noise(1, 16)) or return
+    let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
+    let data = noise(2, 1 << 20)
+    let mut out = strbuf.with_capacity(1 << 20)
+    for _ in 0..n {
+        let mut y: [2]u64 = [0, 0]
+        out.truncate(0)
+        discard open(k, p, 1, 2, &y, data, &out)
+    }
+}
+
+@bench fn ctr_1mib(n: int) {
+    let k = keys(noise(1, 16)) or return
+    let data = noise(2, 1 << 20)
+    let mut out = strbuf.with_capacity(1 << 20)
+    for _ in 0..n {
+        out.truncate(0)
+        discard ctr(k, 1, 2, data, &out)
+    }
+}
+
+@bench fn ghash_1mib(n: int) {
+    let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
+    let data = noise(2, 1 << 20)
+    for _ in 0..n {
+        let mut y: [2]u64 = [0, 0]
+        discard ghash(p, &y, data, 0, 1 << 16)
+    }
+}
+
+@bench fn seal_64kib(n: int) {
+    let k = keys(noise(1, 16)) or return
+    let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
+    let data = noise(2, 1 << 16)
+    let mut out = strbuf.with_capacity(1 << 16)
+    for _ in 0..n {
+        let mut y: [2]u64 = [0, 0]
+        out.truncate(0)
+        discard seal(k, p, 1, 2, &y, data, &out)
     }
 }

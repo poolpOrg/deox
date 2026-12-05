@@ -42,6 +42,8 @@ extern uintptr_t dx_stack_limit;
  * runs on the stack it interrupts), through $DEOX_CFLAGS; never less
  * than a leaf, which is not checked, may use (SPEC §6.1). */
 _Static_assert(DX_STACK_MARGIN >= 8 * 1024, "DX_STACK_MARGIN is below the 8 KiB an unchecked leaf may use");
+/* The margin, for the LLVM backend's IR (llvm.go, stackCheck). */
+extern const uintptr_t dx_stack_margin;
 __attribute__((noreturn)) void dx_stack_overflow(void);
 #define DX_STACK_CHECK() do { if (__builtin_expect((uintptr_t)__builtin_frame_address(0) < dx_stack_limit + DX_STACK_MARGIN, 0)) dx_stack_overflow(); } while (0)
 /* The check before entering what a @nopanic function reaches, which

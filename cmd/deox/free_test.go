@@ -53,7 +53,8 @@ const lanesWant = "[11, 12, 13, 14] [10, 20, 30, 40] [3, 6, 9, 12] 4\n[49, 49, 4
 // same host, pte.dx, whose object leaves host_pte undefined as well,
 // must read an entry as host_pte's C shifts read it (docs/layout.md).
 // Under -mgeneral-regs-only, lanes.dx's integer vectors must build and
-// print what they print anywhere.
+// print what they print anywhere. Each case is built by both backends
+// (docs/microcontrollers.md, step 3).
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -84,146 +85,148 @@ func TestFreestanding(t *testing.T) {
 		{"general-regs", runtime.GOARCH, "-mgeneral-regs-only", lanesWant},
 	}
 	for _, c := range cases {
-		arch := c.arch
-		t.Run(c.name, func(t *testing.T) {
-			if c.cflags != "" {
-				t.Setenv("DEOX_CFLAGS", c.cflags)
-			}
-			native := arch == runtime.GOARCH
-			var cc, ld, run []string
-			libgcc := ""
-			if native {
-				cc = []string{"cc"}
-			} else {
-				for _, tool := range []string{"clang", "ld.lld"} {
-					if _, err := exec.LookPath(tool); err != nil {
-						t.Skipf("no %s to build and run for %s", tool, arch)
-					}
+		for _, backend := range []string{"c", "llvm"} {
+			arch := c.arch
+			t.Run(c.name+"/"+backend, func(t *testing.T) {
+				if c.cflags != "" {
+					t.Setenv("DEOX_CFLAGS", c.cflags)
 				}
-				if arch == "amd64" {
-					t.Skip("this test runs the other architectures under qemu, and not amd64")
-				}
-				free := target.Target{OS: "none", Arch: arch}
-				// qemu-ARCH, or Debian's qemu-ARCH-static.
-				emu := qemuUser(map[string]string{"arm64": "aarch64", "riscv64": "riscv64", "arm": "arm", "riscv32": "riscv32"}[arch])
-				if emu == "" {
-					t.Skipf("no qemu user emulator to build and run for %s", arch)
-				}
-				probe := exec.Command("clang", append([]string{"--target=" + free.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-"}, target.FreeArchFlags(free)...)...)
-				probe.Stdin = strings.NewReader("int x;\n")
-				if probe.Run() != nil {
-					t.Skipf("this clang has no backend for %s", arch)
-				}
-				if free.PointerBits() == 32 {
-					// Built for no system, as the object is; the 64-bit
-					// floats and divisions are libgcc's, from the
-					// bare-metal gcc of the architecture.
-					gcc := map[string]string{"arm": "arm-none-eabi-gcc", "riscv32": "riscv64-unknown-elf-gcc"}[arch]
-					lib, err := exec.Command(gcc, append(target.FreeArchFlags(free), "-print-libgcc-file-name")...).Output()
-					if err != nil || !filepath.IsAbs(strings.TrimSpace(string(lib))) {
-						t.Skipf("no %s for the libgcc of %s", gcc, arch)
-					}
-					libgcc = strings.TrimSpace(string(lib))
-					cc = append([]string{"clang", "--target=" + free.Triple()}, target.FreeArchFlags(free)...)
+				native := arch == runtime.GOARCH
+				var cc, ld, run []string
+				libgcc := ""
+				if native {
+					cc = []string{"cc"}
 				} else {
-					cc = append([]string{"clang", "--target=" + target.Target{OS: "linux", Arch: arch}.Triple()}, target.FreeArchFlags(free)...)
-				}
-				ld = []string{"ld.lld", "-static"}
-				run = []string{emu}
-			}
-			hostObj := filepath.Join(dir, c.name+"-host.o")
-			args := append(append([]string{}, cc[1:]...), "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c", hostC, "-o", hostObj)
-			if out, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
-				t.Fatalf("compiling the host: %v\n%s", err, out)
-			}
-			// build builds src for none/ARCH, checks what its object
-			// leaves undefined, links it with the host and runs it.
-			buildErrs := ""
-			build := func(src, name, undefined string) (string, error) {
-				obj := filepath.Join(dir, name+".o")
-				bout, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+arch, "-o", obj, src)
-				if code != 0 {
-					t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, bout, errs)
-				}
-				buildErrs = errs
-				nm := "nm"
-				if p, err := exec.LookPath("llvm-nm"); err == nil {
-					nm = p
-				}
-				undef, err := exec.Command(nm, "-u", obj).Output()
-				if err != nil {
-					t.Fatal(err)
-				}
-				var names []string
-				for _, line := range strings.Split(strings.TrimSpace(string(undef)), "\n") {
-					if f := strings.Fields(line); len(f) > 0 {
-						names = append(names, f[len(f)-1])
-					}
-				}
-				if libgcc != "" {
-					// What the compiler calls on its own, which the link
-					// with libgcc must resolve.
-					var own []string
-					for _, n := range names {
-						if !strings.HasPrefix(n, "__") {
-							own = append(own, n)
+					for _, tool := range []string{"clang", "ld.lld"} {
+						if _, err := exec.LookPath(tool); err != nil {
+							t.Skipf("no %s to build and run for %s", tool, arch)
 						}
 					}
-					names = own
-				}
-				if got := strings.Join(names, " "); got != undefined {
-					t.Errorf("the object of %s leaves undefined %s, and should leave only %s", filepath.Base(src), got, undefined)
-				}
-				bin := filepath.Join(dir, name+".elf")
-				var link *exec.Cmd
-				if native {
-					link = exec.Command("cc", "-nostdlib", "-static", "-no-pie", "-o", bin, hostObj, obj, "-lgcc")
-				} else {
-					args := append(ld[1:], "-o", bin, hostObj, obj)
-					if libgcc != "" {
-						args = append(args, libgcc)
+					if arch == "amd64" {
+						t.Skip("this test runs the other architectures under qemu, and not amd64")
 					}
-					link = exec.Command(ld[0], args...)
+					free := target.Target{OS: "none", Arch: arch}
+					// qemu-ARCH, or Debian's qemu-ARCH-static.
+					emu := qemuUser(map[string]string{"arm64": "aarch64", "riscv64": "riscv64", "arm": "arm", "riscv32": "riscv32"}[arch])
+					if emu == "" {
+						t.Skipf("no qemu user emulator to build and run for %s", arch)
+					}
+					probe := exec.Command("clang", append([]string{"--target=" + free.Triple(), "-ffreestanding", "-c", "-o", os.DevNull, "-x", "c", "-"}, target.FreeArchFlags(free)...)...)
+					probe.Stdin = strings.NewReader("int x;\n")
+					if probe.Run() != nil {
+						t.Skipf("this clang has no backend for %s", arch)
+					}
+					if free.PointerBits() == 32 {
+						// Built for no system, as the object is; the 64-bit
+						// floats and divisions are libgcc's, from the
+						// bare-metal gcc of the architecture.
+						gcc := map[string]string{"arm": "arm-none-eabi-gcc", "riscv32": "riscv64-unknown-elf-gcc"}[arch]
+						lib, err := exec.Command(gcc, append(target.FreeArchFlags(free), "-print-libgcc-file-name")...).Output()
+						if err != nil || !filepath.IsAbs(strings.TrimSpace(string(lib))) {
+							t.Skipf("no %s for the libgcc of %s", gcc, arch)
+						}
+						libgcc = strings.TrimSpace(string(lib))
+						cc = append([]string{"clang", "--target=" + free.Triple()}, target.FreeArchFlags(free)...)
+					} else {
+						cc = append([]string{"clang", "--target=" + target.Target{OS: "linux", Arch: arch}.Triple()}, target.FreeArchFlags(free)...)
+					}
+					ld = []string{"ld.lld", "-static"}
+					run = []string{emu}
 				}
-				if out, err := link.CombinedOutput(); err != nil {
-					t.Fatalf("linking: %v\n%s", err, out)
+				hostObj := filepath.Join(dir, c.name+"-host.o")
+				args := append(append([]string{}, cc[1:]...), "-std=gnu11", "-O1", "-ffreestanding", "-nostdlib", "-fno-stack-protector", "-c", hostC, "-o", hostObj)
+				if out, err := exec.Command(cc[0], args...).CombinedOutput(); err != nil {
+					t.Fatalf("compiling the host: %v\n%s", err, out)
 				}
-				var out bytes.Buffer
-				cmd := exec.Command(bin)
-				if run != nil {
-					cmd = exec.Command(run[0], bin)
+				// build builds src for none/ARCH, checks what its object
+				// leaves undefined, links it with the host and runs it.
+				buildErrs := ""
+				build := func(src, name, undefined string) (string, error) {
+					obj := filepath.Join(dir, backend+"-"+name+".o")
+					bout, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "none/"+arch, "-o", obj, src)
+					if code != 0 {
+						t.Fatalf("deox build -target none/%s %s: exit %d\n%s%s", arch, filepath.Base(src), code, bout, errs)
+					}
+					buildErrs = errs
+					nm := "nm"
+					if p, err := exec.LookPath("llvm-nm"); err == nil {
+						nm = p
+					}
+					undef, err := exec.Command(nm, "-u", obj).Output()
+					if err != nil {
+						t.Fatal(err)
+					}
+					var names []string
+					for _, line := range strings.Split(strings.TrimSpace(string(undef)), "\n") {
+						if f := strings.Fields(line); len(f) > 0 {
+							names = append(names, f[len(f)-1])
+						}
+					}
+					if libgcc != "" {
+						// What the compiler calls on its own, which the link
+						// with libgcc must resolve.
+						var own []string
+						for _, n := range names {
+							if !strings.HasPrefix(n, "__") {
+								own = append(own, n)
+							}
+						}
+						names = own
+					}
+					if got := strings.Join(names, " "); got != undefined {
+						t.Errorf("the object of %s leaves undefined %s, and should leave only %s", filepath.Base(src), got, undefined)
+					}
+					bin := filepath.Join(dir, backend+"-"+name+".elf")
+					var link *exec.Cmd
+					if native {
+						link = exec.Command("cc", "-nostdlib", "-static", "-no-pie", "-o", bin, hostObj, obj, "-lgcc")
+					} else {
+						args := append(ld[1:], "-o", bin, hostObj, obj)
+						if libgcc != "" {
+							args = append(args, libgcc)
+						}
+						link = exec.Command(ld[0], args...)
+					}
+					if out, err := link.CombinedOutput(); err != nil {
+						t.Fatalf("linking: %v\n%s", err, out)
+					}
+					var out bytes.Buffer
+					cmd := exec.Command(bin)
+					if run != nil {
+						cmd = exec.Command(run[0], bin)
+					}
+					cmd.Stdout, cmd.Stderr = &out, &out
+					err = cmd.Run()
+					return out.String(), err
 				}
-				cmd.Stdout, cmd.Stderr = &out, &out
-				err = cmd.Run()
-				return out.String(), err
-			}
-			hooks := "dx_host_alloc dx_host_free dx_host_panic dx_host_realloc dx_host_write"
-			if c.name == "general-regs" {
-				out, err := build(lanes, c.name, hooks)
-				if err != nil || out != c.want {
-					t.Errorf("lanes.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, c.want)
+				hooks := "dx_host_alloc dx_host_free dx_host_panic dx_host_realloc dx_host_write"
+				if c.name == "general-regs" {
+					out, err := build(lanes, c.name, hooks)
+					if err != nil || out != c.want {
+						t.Errorf("lanes.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, c.want)
+					}
+					return
 				}
-				return
-			}
-			out, err := build(prog, c.name, hooks)
-			if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
-				t.Errorf("the program ended with %v, want the host's exit 3 for a panic", err)
-			}
-			// The handler's bound, which the host's stack must have.
-			if !regexp.MustCompile(`deox: on_tick is @nopanic and checks no stack: it and its calls use at most [1-9][0-9]* bytes below its caller\n`).MatchString(buildErrs) {
-				t.Errorf("the build does not report on_tick's stack:\n%s", buildErrs)
-			}
-			if out != c.want {
-				t.Errorf("the program printed:\n%s\nwant:\n%s", out, c.want)
-			}
-			if c.cflags != "" {
-				return
-			}
-			out, err = build(pte, c.name+"-pte", hooks+" host_pte")
-			if err != nil || out != pteWant {
-				t.Errorf("pte.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, pteWant)
-			}
-		})
+				out, err := build(prog, c.name, hooks)
+				if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
+					t.Errorf("the program ended with %v, want the host's exit 3 for a panic", err)
+				}
+				// The handler's bound, which the host's stack must have.
+				if !regexp.MustCompile(`deox: on_tick is @nopanic and checks no stack: it and its calls use at most [1-9][0-9]* bytes below its caller\n`).MatchString(buildErrs) {
+					t.Errorf("the build does not report on_tick's stack:\n%s", buildErrs)
+				}
+				if out != c.want {
+					t.Errorf("the program printed:\n%s\nwant:\n%s", out, c.want)
+				}
+				if c.cflags != "" {
+					return
+				}
+				out, err = build(pte, c.name+"-pte", hooks+" host_pte")
+				if err != nil || out != pteWant {
+					t.Errorf("pte.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, pteWant)
+				}
+			})
+		}
 	}
 	t.Run("small-margin", func(t *testing.T) {
 		t.Setenv("DEOX_CFLAGS", "-DDX_STACK_MARGIN=4096")
@@ -251,15 +254,37 @@ func wasmReady(t *testing.T) {
 	}
 }
 
+// wasmBackends are the backends that build for wasi/wasm32: the LLVM
+// backend's IR takes the target's pointer width (docs/targets.md,
+// #462 step 1).
+var wasmBackends = []string{"c", "llvm"}
+
 // TestWasm builds the freestanding program for wasi/wasm32 and runs it
 // under wasmtime: it prints what it prints everywhere, and its panic
 // says the same and ends in a trap, as a hosted panic ends in an abort.
 func TestWasm(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasm(t, backend) })
+	}
+}
+
+func testWasm(t *testing.T, backend string) {
+	for _, debug := range []bool{false, true} {
+		t.Run(map[bool]string{false: "release", true: "debug"}[debug], func(t *testing.T) { testWasmProg(t, backend, debug) })
+	}
+}
+
+// testWasmProg is TestWasm for one backend, built with -g or without.
+func testWasmProg(t *testing.T, backend string, debug bool) {
 	cache, dir := t.TempDir(), t.TempDir()
 	prog, _ := filepath.Abs("testdata/freestanding/prog.dx")
 	mod := filepath.Join(dir, "prog.wasm")
-	if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, prog); code != 0 {
+	args := []string{"build", "-backend=" + backend, "-target", "wasi/wasm32", "-o", mod}
+	if debug {
+		args = append(args, "-g")
+	}
+	if out, errs, code := cli(t, cache, dir, "", append(args, prog)...); code != 0 {
 		t.Fatalf("deox build -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
 	}
 	var stdout, stderr bytes.Buffer
@@ -281,9 +306,16 @@ func TestWasm(t *testing.T) {
 }
 
 // TestWasmTests runs a package's tests under wasmtime: one that passes,
-// one that fails, each reported as the hosted tests are.
+// one that fails, each reported as the hosted tests are; and two of the
+// standard library's packages, which pass.
 func TestWasmTests(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasmTests(t, backend) })
+	}
+}
+
+func testWasmTests(t *testing.T, backend string) {
 	cache, dir := t.TempDir(), t.TempDir()
 	pkg := filepath.Join(dir, "p")
 	if err := os.Mkdir(pkg, 0o755); err != nil {
@@ -297,10 +329,18 @@ func TestWasmTests(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	out, errs, code := cli(t, cache, dir, "", "test", "-target", "wasi/wasm32", "p")
+	out, errs, code := cli(t, cache, dir, "", "test", "-backend="+backend, "-target", "wasi/wasm32", "p")
 	if code != 1 || !strings.Contains(out, "ok   doubles") || !strings.Contains(out, "FAIL fails") ||
 		!strings.Contains(out, "twice one is not three") || !strings.Contains(out, "FAIL: 1 passed, 1 failed") {
 		t.Errorf("deox test -target wasi/wasm32: exit %d\n%s%s", code, out, errs)
+	}
+	// Two packages of the standard library: stats calls through
+	// interfaces' tables, json through maps and closures.
+	for _, p := range []string{"stats", "encoding/json"} {
+		std, _ := filepath.Abs(filepath.Join("..", "..", "std", p))
+		if out, errs, code := cli(t, cache, dir, "", "test", "-backend="+backend, "-target", "wasi/wasm32", std); code != 0 || !strings.Contains(out, "ok: ") {
+			t.Errorf("deox test -target wasi/wasm32 std/%s: exit %d\n%s%s", p, code, out, errs)
+		}
 	}
 }
 
@@ -340,6 +380,12 @@ func TestWasmSim(t *testing.T) {
 // neither of.)
 func TestWasmExamples(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasmExamples(t, backend) })
+	}
+}
+
+func testWasmExamples(t *testing.T, backend string) {
 	if testing.Short() {
 		t.Skip("builds five examples twice")
 	}
@@ -352,7 +398,7 @@ func TestWasmExamples(t *testing.T) {
 		t.Helper()
 		src, _ := filepath.Abs(filepath.Join("..", "..", "examples", name+".dx"))
 		mod := filepath.Join(dir, name+".wasm")
-		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+		if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
 			t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", name, code, out, errs)
 		}
 		return mod
@@ -421,6 +467,12 @@ func TestWasmExamples(t *testing.T) {
 // exit status, and an error of a file that is not there.
 func TestWasmSystem(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasmSystem(t, backend) })
+	}
+}
+
+func testWasmSystem(t *testing.T, backend string) {
 	cache, dir := t.TempDir(), t.TempDir()
 	src := filepath.Join(dir, "sys.dx")
 	text := `import "os"
@@ -468,6 +520,12 @@ fn main() {
 // one thread; a deadlock is said to be one.
 func TestWasmTasks(t *testing.T) {
 	wasmReady(t)
+	for _, backend := range wasmBackends {
+		t.Run(backend, func(t *testing.T) { testWasmTasks(t, backend) })
+	}
+}
+
+func testWasmTasks(t *testing.T, backend string) {
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
 	}
@@ -475,7 +533,7 @@ func TestWasmTasks(t *testing.T) {
 	build := func(src, name string) string {
 		t.Helper()
 		mod := filepath.Join(dir, name+".wasm")
-		if out, errs, code := cli(t, cache, dir, "", "build", "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
+		if out, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", "wasi/wasm32", "-o", mod, src); code != 0 {
 			t.Fatalf("deox build -target wasi/wasm32 %s: exit %d\n%s%s", name, code, out, errs)
 		}
 		return mod

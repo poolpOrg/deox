@@ -33,22 +33,22 @@ func (l *llGen) boxValOff(elem types.Type) int64 {
 		n, _ := strconv.ParseInt(s, 10, 64)
 		return n
 	}
-	hdr := int64(16)
+	// dx_hdr: a count of a pointer's width, two u16 and a u32, then
+	// the descriptor's pointer of a cycle candidate (dx_box_desc).
+	hdr := l.hdrSize()
 	if types.CanCycle(elem) {
-		hdr += 8
+		hdr += l.ptrBytes()
 	}
-	var align int64
-	if l.isScalar(elem) {
-		_, align = l.scalarLayout(elem)
-	} else {
-		align = l.layoutOf(elem).align
-	}
-	off := roundUp(hdr, align)
+	off := roundUp(hdr, l.memberAlign(elem))
 	box := l.g.boxName(elem)
 	l.bridges[key] = strconv.FormatInt(off, 10)
 	fmt.Fprintf(&l.g.funcs, "_Static_assert(offsetof(%s, val) == %d, \"llvm layout: %s.val\");\n", box, off, box)
 	return off
 }
+
+// hdrSize is sizeof(dx_hdr): a dx_count, a pointer's width, then 8
+// bytes, aligned as the count.
+func (l *llGen) hdrSize() int64 { return roundUp(l.ptrBytes()+8, l.ptrBytes()) }
 
 // derefPtr returns the address of the value behind a handle or raw
 // pointer value h of type t, and the value's type.
@@ -181,8 +181,9 @@ func (l *llGen) xlBridge(op string) string {
 // to a bridge would cost more than the count. A box held exclusively,
 // or one whose count is full, traps.
 func (l *llGen) xlCount(h string, up bool) {
-	l.rtBridge("dx_xl_panic", "_Static_assert(offsetof(dx_hdr, xl) == 10 && sizeof(((dx_hdr *)0)->xl) == 2 && DX_XL_EXCL == 0x8000u, \"llvm layout: dx_hdr.xl\");", "declare void @dx_xl_panic() noreturn")
-	p := l.gep(h, 10)
+	xl := l.ptrBytes() + 2
+	l.rtBridge("dx_xl_panic", fmt.Sprintf("_Static_assert(offsetof(dx_hdr, xl) == %d && sizeof(((dx_hdr *)0)->xl) == 2 && DX_XL_EXCL == 0x8000u, \"llvm layout: dx_hdr.xl\");", xl), "declare void @dx_xl_panic() noreturn")
+	p := l.gep(h, xl)
 	x, y := l.tmp(), l.tmp()
 	l.emit("%s = load i16, ptr %s, align 2", x, p)
 	if !up {
@@ -625,8 +626,8 @@ func (l *llGen) funcRefValue(x ast.Expr, f *types.Func) llVal {
 		l.declare(thunk, fmt.Sprintf("declare void @%s()", thunk))
 		p := l.allocaFor(sig, "closure")
 		l.emit("store ptr null, ptr %s", p)
-		l.emit("store ptr @%s, ptr %s", thunk, l.gep(p, 8))
-		l.emit("store ptr null, ptr %s", l.gep(p, 16))
+		l.emit("store ptr @%s, ptr %s", thunk, l.gep(p, l.ptrBytes()))
+		l.emit("store ptr null, ptr %s", l.gep(p, 2*l.ptrBytes()))
 		return llVal{t: sig, v: p, tmp: l.newTemp(sig, p)}
 	}
 	// The value is the C pointer, whatever signature the name has.
@@ -853,7 +854,9 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 	if hasPad {
 		l.declare("dx_pad_push", "declare void @dx_pad_push(ptr)")
 		l.declare("dx_pad_pop", "declare void @dx_pad_pop()")
-		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 8\n\tstore ptr %%frame, ptr %%pad.frame\n\tcall void @dx_pad_push(ptr %%frame)\n", name)
+		// dx_pad: fn, frame and prev, three pointers at the frame's
+		// start (llPadSize holds them at any width).
+		push := fmt.Sprintf("\tstore ptr @llu_%s, ptr %%frame\n\t%%pad.frame = getelementptr inbounds i8, ptr %%frame, i64 %d\n\tstore ptr %%frame, ptr %%pad.frame\n\tcall void @dx_pad_push(ptr %%frame)\n", name, l.ptrBytes())
 		// The handler reads every flag of the frame, set or not: a
 		// panic before a local is initialised must find its flag clear.
 		var clear strings.Builder
@@ -881,13 +884,12 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		// than the rule asks, never less.
 		check := "\tbr label %start\n"
 		if 2*int(size) > fn.leafNeed || hasPad {
-			l.declare("dx_stack_mask", "@dx_stack_mask = external global i64")
-			l.declare("dx_stack_strip", "declare preserve_mostcc i32 @dx_stack_strip() cold nounwind readonly")
-			l.declare("dx_stack_overflow", "declare void @dx_stack_overflow()")
-			check = "\t%leaf.probe = alloca i8, align 1\n\t%leaf.p = ptrtoint ptr %leaf.probe to i64\n\t%leaf.m = load i64, ptr @dx_stack_mask\n" +
-				"\t%leaf.a = and i64 %leaf.p, %leaf.m\n\t%leaf.c = icmp ult i64 %leaf.a, 65536\n\tbr i1 %leaf.c, label %leaf.fail, label %start\n" +
-				"leaf.fail:\n\t%leaf.s = call preserve_mostcc i32 @dx_stack_strip()\n\t%leaf.o = icmp ne i32 %leaf.s, 0\n\tbr i1 %leaf.o, label %leaf.over, label %start\n" +
-				"leaf.over:\n\tcall void @dx_stack_overflow()\n\tunreachable\n"
+			var sb strings.Builder
+			sb.WriteString("\t%leaf.probe = alloca i8, align 1\n")
+			emit := func(format string, args ...any) { fmt.Fprintf(&sb, "\t"+format+"\n", args...) }
+			block := func(name string) { fmt.Fprintf(&sb, "%s:\n", name) }
+			l.stackCheck("%leaf.probe", "start", emit, block)
+			check = sb.String()
 		}
 		body = strings.Replace(body, "\t@LEAF@\n", check, 1)
 	}
@@ -901,6 +903,16 @@ func (l *llGen) assemble(ret, name string, params []string, linkage string) {
 		// clang 18 zeroed and clang 23 does not: every function here
 		// may be called from the C unit.
 		ret = "zeroext i1"
+	}
+	if (ret == "i8" || ret == "i16") && fn.retT != nil {
+		// The same for a byte or a half word, which C's callers on x86
+		// read extended to the register (clang relies on it), and for a
+		// 16-bit float's bits, which a thunk returns as a uint16_t.
+		if b := basicOf(fn.retT); b != nil && isSignedKind(b) && !b.IsHalf() {
+			ret = "signext " + ret
+		} else {
+			ret = "zeroext " + ret
+		}
 	}
 	fmt.Fprintf(&l.funcs, "define %s%s @%s(%s)%s {\nentry:\n\t%%frame = alloca [%d x i8], align 16\n%s%s}\n\n", linkage, ret, name, strings.Join(params, ", "), fn.attrs+l.dbgDefine(name), size, fn.entry.String(), body)
 	if hasPad {
@@ -1063,9 +1075,9 @@ func (l *llGen) dynDirect(x *ast.CallExpr, ci *checker.CallInfo, iface *types.Na
 	box := l.tmp()
 	l.emit("%s = load ptr, ptr %s", box, base)
 	vt := l.tmp()
-	l.emit("%s = load ptr, ptr %s", vt, l.gep(base, 8))
+	l.emit("%s = load ptr, ptr %s", vt, l.gep(base, l.ptrBytes()))
 	fnp := l.tmp()
-	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, int64(8*(slot+1))))
+	l.emit("%s = load ptr, ptr %s", fnp, l.gep(vt, l.ptrBytes()*int64(slot+1)))
 	args := make([]string, 1+len(sig.Params))
 	args[0] = "ptr " + box
 	for _, i := range writtenOrder(ci.Args[:len(sig.Params)]) {
@@ -1152,9 +1164,9 @@ func (l *llGen) forTable(s *ast.ForStmt, ii *checker.IterInfo, elem types.Type) 
 	ents := l.tmp()
 	l.emit("%s = load ptr, ptr %s", ents, base)
 	used := l.tmp()
-	l.emit("%s = load ptr, ptr %s", used, l.gep(base, 8))
+	l.emit("%s = load ptr, ptr %s", used, l.gep(base, l.ptrBytes()))
 	capv := l.tmp()
-	l.emit("%s = load i64, ptr %s", capv, l.gep(base, 24))
+	l.emit("%s = load i64, ptr %s", capv, l.gep(base, roundUp(2*l.ptrBytes(), l.sizeAlign())+8))
 	iv := l.allocaPlain("i64", 8, "i")
 	l.emit("store i64 0, ptr %s", iv)
 	head, test, body, next, done := l.label("fortab"), l.label("tabused"), l.label("tabbody"), l.label("tabnext"), l.label("endfortab")

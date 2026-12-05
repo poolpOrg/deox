@@ -1,0 +1,389 @@
+// ML-KEM's NTT, its inverse and its products in the NTT form on eight
+// lanes of 32 bits (#535, step 6): AVX2's ymm registers where the CPU
+// has them (mlkem_amd64.dx), and elsewhere what the C compiler makes of
+// a Simd[u32, 8], NEON's two q registers on arm64.
+//
+// A coefficient is below 2^12, a product of two below 2^24, and the
+// reduction is Montgomery's on 16 bits, whose every step fits a lane
+// of 32: x 2^-16 mod q for x below q 2^16, as (x + t q) / 2^16 with t
+// the low sixteen bits of x (-q^-1). The twiddle factors are taken in
+// that form, z 2^16 mod q, so that the reduction of z b is z b mod q,
+// which the scalar code gets by Barrett's; each result is brought below
+// q as the scalar code's are, and the two agree coefficient for
+// coefficient (lanes_test.dx).
+//
+// Sixteen coefficients are two vectors, the even ones in one and the
+// odd ones in the other, which is how a load of sixteen 16-bit
+// coefficients reads as eight 32-bit lanes: the low halves are the
+// even coefficients. The butterflies at a distance of 16 or more pair
+// whole vectors. Those at 8, 4 and 2 pair coefficients of one group of
+// sixteen, which two shuffles of its two vectors line up lane for lane
+// before each; after the last the group is even and odd again, and
+// the products of the NTT form, which pair coefficient 2i with 2i + 1,
+// take the two vectors as they are.
+
+// -q^-1 mod 2^16.
+let q_neg_inv16: u32 = 3327
+
+// 2^32 mod q, which a Montgomery reduction takes to 2^16: the factor
+// that puts a coefficient in Montgomery form.
+let r2_16: u32 = 1353
+
+// 128^-1 2^16 mod q, the inverse NTT's last factor.
+let inverse_degree16: u32 = 512
+
+@inline @nopanic
+fn vadd(a: Simd[Secret[u32], 8], b: Simd[Secret[u32], 8]) -> Simd[Secret[u32], 8] {
+    return Simd[Secret[u32], 8].wrapping_add(a, b)
+}
+
+@inline @nopanic
+fn vsub(a: Simd[Secret[u32], 8], b: Simd[Secret[u32], 8]) -> Simd[Secret[u32], 8] {
+    return Simd[Secret[u32], 8].wrapping_sub(a, b)
+}
+
+@inline @nopanic
+fn vmul(a: Simd[Secret[u32], 8], b: Simd[Secret[u32], 8]) -> Simd[Secret[u32], 8] {
+    return Simd[Secret[u32], 8].wrapping_mul(a, b)
+}
+
+// x - q in each lane where x is q or more, for x below 2q: below q the
+// subtraction wraps, its top sixteen bits are all ones, and q goes
+// back.
+@inline @nopanic
+fn lanes_reduce_once(x: Simd[Secret[u32], 8]) -> Simd[Secret[u32], 8] {
+    let y = vsub(x, Simd[u32, 8].splat(3329))
+    return vadd(y, (y >> 16) & Simd[u32, 8].splat(3329))
+}
+
+@inline @nopanic
+fn lanes_add(a: Simd[Secret[u32], 8], b: Simd[Secret[u32], 8]) -> Simd[Secret[u32], 8] {
+    return lanes_reduce_once(vadd(a, b))
+}
+
+@inline @nopanic
+fn lanes_sub(a: Simd[Secret[u32], 8], b: Simd[Secret[u32], 8]) -> Simd[Secret[u32], 8] {
+    return lanes_reduce_once(vsub(vadd(a, Simd[u32, 8].splat(3329)), b))
+}
+
+// x 2^-16 mod q in each lane, below q, for x below q 2^16.
+@inline @nopanic
+fn lanes_mont(x: Simd[Secret[u32], 8]) -> Simd[Secret[u32], 8] {
+    let t = vmul(x, Simd[u32, 8].splat(q_neg_inv16)) & Simd[u32, 8].splat(0xFFFF)
+    return lanes_reduce_once(vadd(x, vmul(t, Simd[u32, 8].splat(3329))) >> 16)
+}
+
+// The sixteen groups of f, the even coefficients of each and the odd.
+@inline
+fn lanes_load(f: Poly, e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8]) {
+    for g in 0..16 as size {
+        let w = Simd[Secret[u32], 8].from_bits(Simd[Secret[u16], 16].load(f.c[..], 16 * g))
+        e[g] = w & Simd[u32, 8].splat(0xFFFF)
+        o[g] = w >> 16
+    }
+}
+
+@inline
+fn lanes_store(f: mut Poly, e: [16]Simd[Secret[u32], 8], o: [16]Simd[Secret[u32], 8]) {
+    for g in 0..16 as size {
+        Simd[Secret[u16], 16].from_bits(e[g] | (o[g] << 16)).store(&f.c[..], 16 * g)
+    }
+}
+
+// The NTT's butterflies of groups i and j, a + z b and a - z b with z
+// in Montgomery form, on the even vectors and on the odd.
+@inline @nopanic
+fn ct_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], i: size, j: size, z: Simd[u32, 8]) {
+    if i >= 16 || j >= 16 { return }
+    let te = lanes_mont(vmul(e[j], z))
+    let ae = e[i]
+    e[i] = lanes_add(ae, te)
+    e[j] = lanes_sub(ae, te)
+    let to = lanes_mont(vmul(o[j], z))
+    let ao = o[i]
+    o[i] = lanes_add(ao, to)
+    o[j] = lanes_sub(ao, to)
+}
+
+// The inverse NTT's: a + b and z (b - a).
+@inline @nopanic
+fn gs_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], i: size, j: size, z: Simd[u32, 8]) {
+    if i >= 16 || j >= 16 { return }
+    let ae = e[i]
+    let be = e[j]
+    e[i] = lanes_add(ae, be)
+    e[j] = lanes_mont(vmul(vsub(vadd(be, Simd[u32, 8].splat(3329)), ae), z))
+    let ao = o[i]
+    let bo = o[j]
+    o[i] = lanes_add(ao, bo)
+    o[j] = lanes_mont(vmul(vsub(vadd(bo, Simd[u32, 8].splat(3329)), ao), z))
+}
+
+// Algorithm 9, NTT, on the groups. The butterflies at lengths 128 to
+// 16 pair groups d apart, d from 8 down to 1, a twiddle factor a block
+// of 2d groups; those at 8, 4 and 2 pair the lanes of one group.
+@inline @nopanic
+fn ntt_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8]) {
+    for level in 0..4 as size {
+        let d = (8 as size) >> level
+        let blocks = (1 as size) << level
+        for b in 0..blocks {
+            let z = Simd[u32, 8].splat(zetas_mont[size.wrapping_add(blocks, b) & 127])
+            let start = size.wrapping_mul(b, d << 1)
+            for i in 0..d {
+                let g = size.wrapping_add(start, i)
+                ct_groups(&e, &o, g, size.wrapping_add(g, d), z)
+            }
+        }
+    }
+    for g in 0..16 as size {
+        let x = e[g].shuffle_with(o[g], [0, 1, 2, 3, 8, 9, 10, 11])
+        let y = e[g].shuffle_with(o[g], [4, 5, 6, 7, 12, 13, 14, 15])
+        let ty = lanes_mont(vmul(y, Simd[u32, 8].splat(zetas_mont[size.wrapping_add(16, g) & 127])))
+        let x1 = lanes_add(x, ty)
+        let y1 = lanes_sub(x, ty)
+        let u = x1.shuffle_with(y1, [0, 1, 4, 5, 8, 9, 12, 13])
+        let v = x1.shuffle_with(y1, [2, 3, 6, 7, 10, 11, 14, 15])
+        let tv = lanes_mont(vmul(v, zetas_fwd4[g]))
+        let u1 = lanes_add(u, tv)
+        let v1 = lanes_sub(u, tv)
+        let s = u1.shuffle_with(v1, [0, 2, 8, 10, 4, 6, 12, 14])
+        let t = u1.shuffle_with(v1, [1, 3, 9, 11, 5, 7, 13, 15])
+        let tt = lanes_mont(vmul(t, zetas_fwd2[g]))
+        let s1 = lanes_add(s, tt)
+        let t1 = lanes_sub(s, tt)
+        e[g] = s1.shuffle_with(t1, [0, 8, 2, 10, 4, 12, 6, 14])
+        o[g] = s1.shuffle_with(t1, [1, 9, 3, 11, 5, 13, 7, 15])
+    }
+}
+
+// Algorithm 10, NTT^-1, on the groups: the same steps the other way,
+// and each coefficient times 128^-1.
+@inline @nopanic
+fn inverse_ntt_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8]) {
+    for g in 0..16 as size {
+        let s = e[g].shuffle_with(o[g], [0, 8, 2, 10, 4, 12, 6, 14])
+        let t = e[g].shuffle_with(o[g], [1, 9, 3, 11, 5, 13, 7, 15])
+        let s1 = lanes_add(s, t)
+        let t1 = lanes_mont(vmul(vsub(vadd(t, Simd[u32, 8].splat(3329)), s), zetas_inv2[g]))
+        let u = s1.shuffle_with(t1, [0, 8, 1, 9, 4, 12, 5, 13])
+        let v = s1.shuffle_with(t1, [2, 10, 3, 11, 6, 14, 7, 15])
+        let u1 = lanes_add(u, v)
+        let v1 = lanes_mont(vmul(vsub(vadd(v, Simd[u32, 8].splat(3329)), u), zetas_inv4[g]))
+        let x = u1.shuffle_with(v1, [0, 1, 8, 9, 2, 3, 10, 11])
+        let y = u1.shuffle_with(v1, [4, 5, 12, 13, 6, 7, 14, 15])
+        let x1 = lanes_add(x, y)
+        let y1 = lanes_mont(vmul(vsub(vadd(y, Simd[u32, 8].splat(3329)), x), Simd[u32, 8].splat(zetas_mont[size.wrapping_sub(31, g) & 127])))
+        e[g] = x1.shuffle_with(y1, [0, 1, 2, 3, 8, 9, 10, 11])
+        o[g] = x1.shuffle_with(y1, [4, 5, 6, 7, 12, 13, 14, 15])
+    }
+    for level in 0..4 as size {
+        let d = (1 as size) << level
+        let blocks = (8 as size) >> level
+        for b in 0..blocks {
+            // The factors run down from 15 at length 16 to 1 at 128.
+            let z = Simd[u32, 8].splat(zetas_mont[size.wrapping_sub(size.wrapping_sub(blocks << 1, 1), b) & 127])
+            let start = size.wrapping_mul(b, d << 1)
+            for i in 0..d {
+                let g = size.wrapping_add(start, i)
+                gs_groups(&e, &o, g, size.wrapping_add(g, d), z)
+            }
+        }
+    }
+    for g in 0..16 as size {
+        e[g] = lanes_mont(vmul(e[g], Simd[u32, 8].splat(inverse_degree16)))
+        o[g] = lanes_mont(vmul(o[g], Simd[u32, 8].splat(inverse_degree16)))
+    }
+}
+
+// Algorithm 9, NTT, in place, on lanes.
+@inline
+fn ntt_lanes(f: mut Poly) {
+    let mut e = [16]Simd[Secret[u32], 8]{}
+    let mut o = [16]Simd[Secret[u32], 8]{}
+    lanes_load(f, &e, &o)
+    ntt_groups(&e, &o)
+    lanes_store(&f, e, o)
+}
+
+// Algorithm 10, NTT^-1, in place, on lanes.
+@inline
+fn inverse_ntt_lanes(f: mut Poly) {
+    let mut e = [16]Simd[Secret[u32], 8]{}
+    let mut o = [16]Simd[Secret[u32], 8]{}
+    lanes_load(f, &e, &o)
+    inverse_ntt_groups(&e, &o)
+    lanes_store(&f, e, o)
+}
+
+// acc + a × b on the groups, in the NTT form, which pairs coefficient
+// 2i with 2i + 1: the even vector of a group with its odd one. a is
+// brought to Montgomery form, so that a product of a coefficient of a
+// by one of b, reduced, is their product mod q; each sum of two such
+// products is below 2 q^2, which a lane holds.
+@inline @nopanic
+fn mul_acc_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], ae: [16]Simd[Secret[u32], 8], ao: [16]Simd[Secret[u32], 8], be: [16]Simd[Secret[u32], 8], bo: [16]Simd[Secret[u32], 8]) {
+    let r2 = Simd[u32, 8].splat(r2_16)
+    for g in 0..16 as size {
+        let a0 = lanes_mont(vmul(ae[g], r2))
+        let a1 = lanes_mont(vmul(ao[g], r2))
+        let b0 = be[g]
+        let b1 = bo[g]
+        // a0 b0 + a1 b1 γ, with γ in Montgomery form, and a0 b1 + a1 b0.
+        let t = lanes_mont(vmul(a1, b1))
+        let c0 = lanes_mont(vadd(vmul(a0, b0), vmul(t, gammas_mont[g])))
+        let c1 = lanes_mont(vadd(vmul(a0, b1), vmul(a1, b0)))
+        e[g] = lanes_add(e[g], c0)
+        o[g] = lanes_add(o[g], c1)
+    }
+}
+
+// acc + a × b in the NTT form, where a is public.
+@inline
+fn mul_acc_public_lanes(acc: mut Poly, a: [256]u16, b: Poly) {
+    let mut e = [16]Simd[Secret[u32], 8]{}
+    let mut o = [16]Simd[Secret[u32], 8]{}
+    let mut ae = [16]Simd[Secret[u32], 8]{}
+    let mut ao = [16]Simd[Secret[u32], 8]{}
+    let mut be = [16]Simd[Secret[u32], 8]{}
+    let mut bo = [16]Simd[Secret[u32], 8]{}
+    lanes_load(acc, &e, &o)
+    for g in 0..16 as size {
+        let w = Simd[u32, 8].from_bits(Simd[u16, 16].load(a[..], 16 * g))
+        ae[g] = w & Simd[u32, 8].splat(0xFFFF)
+        ao[g] = w >> 16
+    }
+    lanes_load(b, &be, &bo)
+    mul_acc_groups(&e, &o, ae, ao, be, bo)
+    lanes_store(&acc, e, o)
+}
+
+// acc + a × b in the NTT form, both secret.
+@inline
+fn mul_acc_lanes(acc: mut Poly, a: Poly, b: Poly) {
+    let mut e = [16]Simd[Secret[u32], 8]{}
+    let mut o = [16]Simd[Secret[u32], 8]{}
+    let mut ae = [16]Simd[Secret[u32], 8]{}
+    let mut ao = [16]Simd[Secret[u32], 8]{}
+    let mut be = [16]Simd[Secret[u32], 8]{}
+    let mut bo = [16]Simd[Secret[u32], 8]{}
+    lanes_load(acc, &e, &o)
+    lanes_load(a, &ae, &ao)
+    lanes_load(b, &be, &bo)
+    mul_acc_groups(&e, &o, ae, ao, be, bo)
+    lanes_store(&acc, e, o)
+}
+
+// The zetas of mlkem.dx times 2^16 mod q, in Montgomery form.
+let zetas_mont: [128]u32 = [
+    2285, 2571, 2970, 1812, 1493, 1422, 287,  202,  3158, 622,  1577, 182,  962,  2127, 1855, 1468,
+    573,  2004, 264,  383,  2500, 1458, 1727, 3199, 2648, 1017, 732,  608,  1787, 411,  3124, 1758,
+    1223, 652,  2777, 1015, 2036, 1491, 3047, 1785, 516,  3321, 3009, 2663, 1711, 2167, 126,  1469,
+    2476, 3239, 3058, 830,  107,  1908, 3082, 2378, 2931, 961,  1821, 2604, 448,  2264, 677,  2054,
+    2226, 430,  555,  843,  2078, 871,  1550, 105,  422,  587,  177,  3094, 3038, 2869, 1574, 1653,
+    3083, 778,  1159, 3182, 2552, 1483, 2727, 1119, 1739, 644,  2457, 349,  418,  329,  3173, 3254,
+    817,  1097, 603,  610,  1322, 2044, 1864, 384,  2114, 3193, 1218, 1994, 2455, 220,  2142, 1670,
+    2144, 1799, 2051, 794,  1819, 2475, 2459, 478,  3221, 3021, 996,  991,  958,  1869, 1522, 1628,
+]
+
+// The gammas of mlkem.dx in Montgomery form, eight to a group.
+let gammas_mont: [16]Simd[u32, 8] = [
+    [2226, 1103, 430, 2899, 555, 2774, 843, 2486],
+    [2078, 1251, 871, 2458, 1550, 1779, 105, 3224],
+    [422, 2907, 587, 2742, 177, 3152, 3094, 235],
+    [3038, 291, 2869, 460, 1574, 1755, 1653, 1676],
+    [3083, 246, 778, 2551, 1159, 2170, 3182, 147],
+    [2552, 777, 1483, 1846, 2727, 602, 1119, 2210],
+    [1739, 1590, 644, 2685, 2457, 872, 349, 2980],
+    [418, 2911, 329, 3000, 3173, 156, 3254, 75],
+    [817, 2512, 1097, 2232, 603, 2726, 610, 2719],
+    [1322, 2007, 2044, 1285, 1864, 1465, 384, 2945],
+    [2114, 1215, 3193, 136, 1218, 2111, 1994, 1335],
+    [2455, 874, 220, 3109, 2142, 1187, 1670, 1659],
+    [2144, 1185, 1799, 1530, 2051, 1278, 794, 2535],
+    [1819, 1510, 2475, 854, 2459, 870, 478, 2851],
+    [3221, 108, 3021, 308, 996, 2333, 991, 2338],
+    [958, 2371, 1869, 1460, 1522, 1807, 1628, 1701],
+]
+
+// The NTT's zetas at length 4 in each group, as its lanes take them:
+// the first block of eight coefficients' for four lanes and the
+// second's for the other four.
+let zetas_fwd4: [16]Simd[u32, 8] = [
+    [1223, 1223, 1223, 1223, 652, 652, 652, 652],
+    [2777, 2777, 2777, 2777, 1015, 1015, 1015, 1015],
+    [2036, 2036, 2036, 2036, 1491, 1491, 1491, 1491],
+    [3047, 3047, 3047, 3047, 1785, 1785, 1785, 1785],
+    [516, 516, 516, 516, 3321, 3321, 3321, 3321],
+    [3009, 3009, 3009, 3009, 2663, 2663, 2663, 2663],
+    [1711, 1711, 1711, 1711, 2167, 2167, 2167, 2167],
+    [126, 126, 126, 126, 1469, 1469, 1469, 1469],
+    [2476, 2476, 2476, 2476, 3239, 3239, 3239, 3239],
+    [3058, 3058, 3058, 3058, 830, 830, 830, 830],
+    [107, 107, 107, 107, 1908, 1908, 1908, 1908],
+    [3082, 3082, 3082, 3082, 2378, 2378, 2378, 2378],
+    [2931, 2931, 2931, 2931, 961, 961, 961, 961],
+    [1821, 1821, 1821, 1821, 2604, 2604, 2604, 2604],
+    [448, 448, 448, 448, 2264, 2264, 2264, 2264],
+    [677, 677, 677, 677, 2054, 2054, 2054, 2054],
+]
+
+// At length 2: a block of four coefficients' for two lanes each.
+let zetas_fwd2: [16]Simd[u32, 8] = [
+    [2226, 2226, 430, 430, 555, 555, 843, 843],
+    [2078, 2078, 871, 871, 1550, 1550, 105, 105],
+    [422, 422, 587, 587, 177, 177, 3094, 3094],
+    [3038, 3038, 2869, 2869, 1574, 1574, 1653, 1653],
+    [3083, 3083, 778, 778, 1159, 1159, 3182, 3182],
+    [2552, 2552, 1483, 1483, 2727, 2727, 1119, 1119],
+    [1739, 1739, 644, 644, 2457, 2457, 349, 349],
+    [418, 418, 329, 329, 3173, 3173, 3254, 3254],
+    [817, 817, 1097, 1097, 603, 603, 610, 610],
+    [1322, 1322, 2044, 2044, 1864, 1864, 384, 384],
+    [2114, 2114, 3193, 3193, 1218, 1218, 1994, 1994],
+    [2455, 2455, 220, 220, 2142, 2142, 1670, 1670],
+    [2144, 2144, 1799, 1799, 2051, 2051, 794, 794],
+    [1819, 1819, 2475, 2475, 2459, 2459, 478, 478],
+    [3221, 3221, 3021, 3021, 996, 996, 991, 991],
+    [958, 958, 1869, 1869, 1522, 1522, 1628, 1628],
+]
+
+// The inverse NTT's at length 4,
+let zetas_inv4: [16]Simd[u32, 8] = [
+    [2054, 2054, 2054, 2054, 677, 677, 677, 677],
+    [2264, 2264, 2264, 2264, 448, 448, 448, 448],
+    [2604, 2604, 2604, 2604, 1821, 1821, 1821, 1821],
+    [961, 961, 961, 961, 2931, 2931, 2931, 2931],
+    [2378, 2378, 2378, 2378, 3082, 3082, 3082, 3082],
+    [1908, 1908, 1908, 1908, 107, 107, 107, 107],
+    [830, 830, 830, 830, 3058, 3058, 3058, 3058],
+    [3239, 3239, 3239, 3239, 2476, 2476, 2476, 2476],
+    [1469, 1469, 1469, 1469, 126, 126, 126, 126],
+    [2167, 2167, 2167, 2167, 1711, 1711, 1711, 1711],
+    [2663, 2663, 2663, 2663, 3009, 3009, 3009, 3009],
+    [3321, 3321, 3321, 3321, 516, 516, 516, 516],
+    [1785, 1785, 1785, 1785, 3047, 3047, 3047, 3047],
+    [1491, 1491, 1491, 1491, 2036, 2036, 2036, 2036],
+    [1015, 1015, 1015, 1015, 2777, 2777, 2777, 2777],
+    [652, 652, 652, 652, 1223, 1223, 1223, 1223],
+]
+
+// and at length 2.
+let zetas_inv2: [16]Simd[u32, 8] = [
+    [1628, 1628, 1522, 1522, 1869, 1869, 958, 958],
+    [991, 991, 996, 996, 3021, 3021, 3221, 3221],
+    [478, 478, 2459, 2459, 2475, 2475, 1819, 1819],
+    [794, 794, 2051, 2051, 1799, 1799, 2144, 2144],
+    [1670, 1670, 2142, 2142, 220, 220, 2455, 2455],
+    [1994, 1994, 1218, 1218, 3193, 3193, 2114, 2114],
+    [384, 384, 1864, 1864, 2044, 2044, 1322, 1322],
+    [610, 610, 603, 603, 1097, 1097, 817, 817],
+    [3254, 3254, 3173, 3173, 329, 329, 418, 418],
+    [349, 349, 2457, 2457, 644, 644, 1739, 1739],
+    [1119, 1119, 2727, 2727, 1483, 1483, 2552, 2552],
+    [3182, 3182, 1159, 1159, 778, 778, 3083, 3083],
+    [1653, 1653, 1574, 1574, 2869, 2869, 3038, 3038],
+    [3094, 3094, 177, 177, 587, 587, 422, 422],
+    [105, 105, 1550, 1550, 871, 871, 2078, 2078],
+    [843, 843, 555, 555, 430, 430, 2226, 2226],
+]
