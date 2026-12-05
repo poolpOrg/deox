@@ -1,0 +1,16 @@
+// The refused half of the "Integrals, roots and splines" claim in
+// personas.html: an integral of watts over seconds taken for watts.
+// htdocs/check.py expects `deox check` to fail with the page's message.
+import "math"
+import "quad"
+import si "units/si"
+
+fn power(t: f64[si.s]) -> f64[si.W] {
+    return 100.0 * si.W * math.exp(-(t / si.s))
+}
+
+fn main() {
+    let e = quad.quad_in(power, 0.0 * si.s, 1.0 * si.s, quad.options_in()) or panic("quad")
+    let w: f64[si.W] = e.value
+    print(f"{w / si.W}")
+}
