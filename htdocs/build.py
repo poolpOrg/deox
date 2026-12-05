@@ -15,7 +15,9 @@ link leaves for GitHub for what the repository holds:
       listing.
   std/            the standard library's reference, `deox doc -html`,
                   dressed as the site.
-  examples/       each example's page, and its source as it is.
+  examples/       each example's page, its source as it is (so the
+                  playground can load it), and index.json, the list the
+                  playground offers.
   install.sh      a copy of the installer.
 
 Every output is rewritten on each run, and none is committed:
@@ -31,6 +33,7 @@ GitHub's anchors, paragraphs, fenced and indented code, lists, tables,
 block quotes, and the inline forms.
 """
 import html
+import json
 import os
 import re
 import shutil
@@ -45,6 +48,7 @@ GITHUB = "https://github.com/poolpOrg/deox"
 SOURCES = {"README.md", "build.py", "check.py", "index.html", "personas.html",
            "security.html", "performance.html", "targets.html",
            "compare.html", "for-you.html",
+           "playground.html", "playground.js", "presets.json", "data.json",
            "main.js", "style.css", "404.html", "CNAME", "assets", "snippets",
            ".gitignore"}
 
@@ -54,7 +58,7 @@ SEEDS = ["README.md", "SPEC.md", "SYNTAX.md", "CONTRIBUTING.md", "LICENSE", "doc
          "bench/RESULTS.md", "editors"]
 
 NAV = [("index.html#features", "Features"), ("personas.html", "Who for"),
-       ("for-you.html", "Your job"),
+       ("for-you.html", "Your job"), ("playground.html", "Playground"),
        ("security.html", "Security"), ("performance.html", "Performance"),
        ("targets.html", "Targets"), ("compare.html", "Compare"),
        ("docs/README.html", "Docs"), ("std/index.html", "Std")]
@@ -447,7 +451,7 @@ class Site:
             return
         # Any other file the pages link to: shown as text when it is text,
         # copied as it is otherwise. A .dx file is also copied, so that
-        # curl can take the source itself.
+        # the playground and curl can take the source itself.
         size = os.path.getsize(full)
         text = None
         if size <= MAX_TEXT:
@@ -464,8 +468,10 @@ class Site:
             self.copy(path, path)
         attr = ' data-lang="dx"' if path.endswith(".dx") else ""
         actions = ""
-        if path.endswith(".dx"):
-            actions = f'<p class="actions"><a class="btn" href="{esc(os.path.basename(path))}" download>Download</a></p>\n'
+        if path.endswith(".dx") and path.startswith("examples/"):
+            rel = "../" * depth
+            actions = (f'<p class="actions"><a class="btn btn-primary" href="{rel}playground.html?example={esc(path)}">Run in the playground</a> '
+                       f'<a class="btn" href="{esc(os.path.basename(path))}" download>Download</a></p>\n')
         content = (crumbs(path, depth) + "\n<main>\n" + actions + f'<pre class="code source"{attr}>'
                    + html.escape(text, quote=False) + "</pre>\n</main>")
         self.write(out, page(f"{path} · deox", content, depth, current=self.section(path)))
@@ -539,6 +545,67 @@ def build_std(deox):
     return n
 
 
+def presets():
+    """presets.json: what the playground runs each example with, its
+    shared files folded in."""
+    with open(os.path.join(HTDOCS, "presets.json"), encoding="utf-8") as f:
+        data = json.load(f)
+    shared = data.get("shared", {})
+    out = {}
+    for path, p in data.items():
+        if path in ("_", "shared"):
+            continue
+        files = {name: shared[name] for name in p.get("use", [])}
+        files.update(p.get("files", {}))
+        preset = {"args": p.get("args", ""), "files": files}
+        if "stdin" in p:
+            preset["stdin"] = p["stdin"]
+        if p.get("browser") is False:
+            preset["browser"] = False
+            preset["why"] = p.get("why", "")
+        out[path] = preset
+    return out
+
+
+def build_examples(site):
+    """examples/index.json: what the playground offers, whether each
+    program builds for the browser (wasi/wasm32), and its preset."""
+    given = presets()
+    files = sorted(os.listdir(os.path.join(ROOT, "examples")))
+    programs = []
+    for name in files:
+        if name.endswith(".dx"):
+            programs.append(os.path.join("examples", name))
+        elif os.path.isdir(os.path.join(ROOT, "examples", name)):
+            for sub in sorted(os.listdir(os.path.join(ROOT, "examples", name))):
+                if sub.endswith(".dx"):
+                    programs.append(os.path.join("examples", name, sub))
+    programs += [os.path.join("htdocs/snippets", n) for n in sorted(os.listdir(os.path.join(HTDOCS, "snippets")))
+                 if n.endswith(".dx") and not n.endswith("_refused.dx")]
+    index = []
+    for path in programs:
+        r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", path], cwd=ROOT, capture_output=True, text=True)
+        name = os.path.basename(path)[:-3]
+        file = path[len("htdocs/"):] if path.startswith("htdocs/") else path
+        entry = {"name": name, "file": file, "title": first_comment(os.path.join(ROOT, path)),
+                 "wasm": r.returncode == 0, "kind": "snippet" if path.startswith("htdocs/") else "example"}
+        if path in given:
+            entry["preset"] = given.pop(path)
+            if entry["preset"].get("browser") is False:
+                # `deox check` passes, and `deox web` would not: what the
+                # program links, or asks of the system, the browser has not.
+                entry["wasm"] = False
+                entry["why"] = entry["preset"].pop("why")
+                del entry["preset"]["browser"]
+        index.append(entry)
+        if not path.startswith("htdocs/"):
+            site.add(path)
+    for path in given:
+        site.warnings.append(f"presets.json names {path}, which is not an example")
+    site.write("examples/index.json", json.dumps(index, indent=1) + "\n")
+    return index
+
+
 def remove_generated():
     for name in os.listdir(HTDOCS):
         if name in SOURCES:
@@ -568,6 +635,7 @@ def main():
                         site.add(os.path.relpath(os.path.join(dirpath, f), ROOT))
         else:
             site.add(seed)
+    examples = build_examples(site)
     site.render_all()
     shutil.copyfile(os.path.join(ROOT, "install.sh"), os.path.join(HTDOCS, "install.sh"))
 
@@ -583,7 +651,7 @@ def main():
         print("WARN", w)
     for l in sorted(set(left)):
         print("LEFT", l)
-    print(f"{packages} packages under std/, {len(site.done)} pages, "
+    print(f"{packages} packages under std/, {len(site.done)} pages, {sum(e['wasm'] for e in examples)}/{len(examples)} programs build for the browser, "
           f"{len(set(site.warnings))} warnings, {len(set(left))} links left to GitHub")
 
 
