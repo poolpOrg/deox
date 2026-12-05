@@ -1856,6 +1856,11 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 				return ev.preludeMethod(x, ci, fn)
 			}
 		}
+		if fn.Builtin && fn.Recv == nil && fn.Sig != nil && fn.Sig.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
+			if b, ok := fn.Sig.Recv.Type.(*types.Basic); ok && b.Kind == types.String && fn.Name() != "as_bytes" {
+				return ev.preludeMethod(x, ci, fn)
+			}
+		}
 		// What the arguments call runs first, as in the program, so
 		// that os.args().len() is refused for os.args.
 		if ci.Recv != nil && ev.callsAny(ci.Recv) && ev.expr(ci.Recv, nil) == nil {
@@ -2169,6 +2174,10 @@ func (ev *evaluator) bind(p ast.Pattern, v *Value, t types.Type, own bool) bool 
 }
 
 func (ev *evaluator) assign(s *ast.AssignStmt) {
+	if call := ev.info.StrAppends[s]; call != nil {
+		ev.expr(call, nil) // s += t on a string: s.push(t)
+		return
+	}
 	if plain := ev.info.OpAssigns[s]; plain != nil {
 		ev.assign(plain)
 		return

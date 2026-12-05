@@ -1247,7 +1247,8 @@ fallback  or
   and work through a handle and on a named tuple type.
 - No `++` or `--`. Assignment and compound assignment (`+= -= *= /= %=
   <<= >>= &= |= ^=`) are statements, not expressions. A match arm may be
-  one (§8); nothing else that takes an expression does.
+  one (§8); nothing else that takes an expression does. On a string,
+  `s += t` is `s.push(t)`: it appends to a `mut` string (SPEC §5.3).
 - `..` is exclusive, `..=` inclusive. A range binds looser than arithmetic,
   so `0..n+1` is `0..(n+1)`.
 - `or` is lowest and right-associative, so `a or b or c` tries each in

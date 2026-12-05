@@ -326,6 +326,11 @@ func (ev *evaluator) preludeMethod(x *ast.CallExpr, ci *CallInfo, fn *types.Func
 	kind := ""
 	if fn.Recv != nil {
 		kind = opaqueName(fn.Recv)
+	} else if fn.Sig != nil && fn.Sig.Recv != nil {
+		// A string's pushes, which a strbuf's are, on the same bytes.
+		if b, ok := fn.Sig.Recv.Type.(*types.Basic); ok && b.Kind == types.String && fn.Name() != "as_bytes" {
+			kind = "string"
+		}
 	}
 	name := fn.Name()
 	static := fn.Sig == nil || fn.Sig.Recv == nil
@@ -334,7 +339,7 @@ func (ev *evaluator) preludeMethod(x *ast.CallExpr, ci *CallInfo, fn *types.Func
 		rt = ev.typeOf(ci.Recv, nil)
 	}
 	elem := ev.typeArg(rt, 0)
-	if kind == "" || (kind != "List" && kind != "Map" && kind != "strbuf") {
+	if kind == "" || (kind != "List" && kind != "Map" && kind != "strbuf" && kind != "string") {
 		return ev.fail(x, "%s is a builtin, which is not evaluated at build time yet", evalFuncName(fn))
 	}
 	arg := func(i int, t types.Type) *Value {

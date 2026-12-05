@@ -26,6 +26,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	recv := ""
 	if fn.Recv != nil {
 		recv = fn.Recv.Obj.Name()
+	} else if sig.Recv != nil {
+		// A prelude method on a basic type: prelude.string.push.
+		if b, ok := sig.Recv.Type.(*types.Basic); ok {
+			recv = b.Name
+		}
 	}
 	key := pkg + "." + recv + "." + fn.Name()
 	if r, op, ok := isSimdKey(key); ok {
@@ -128,6 +133,28 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = g.mapGetBody(inst)
 	case "prelude.Result.wrap":
 		body = g.wrapBody(inst)
+	case "prelude.string.push":
+		body = "dx_str_push_str(self, p_s);"
+	case "prelude.string.push_byte":
+		body = "dx_str_push_byte(self, (char)p_x);"
+	case "prelude.string.push_rune":
+		body = "dx_str_push_rune(self, p_r);"
+	case "prelude.string.get":
+		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)dx_str_data(self)[p_i]"))
+	case "prelude.string.push_bytes":
+		body = "dx_str_push_bytes(self, p_xs.ptr, p_xs.len);"
+	case "prelude.string.copy_within":
+		body = "dx_str_copy_within(self, p_from, p_n);"
+	case "prelude.string.push_repeat":
+		body = "dx_str_push_repeat(self, p_x, p_n);"
+	case "prelude.string.truncate":
+		body = "dx_str_truncate(self, p_n);"
+	case "prelude.string.reserve":
+		body = "dx_str_room(self, p_extra);"
+	case "prelude.string.remove_front":
+		body = "dx_str_remove_front(self, p_n);"
+	case "prelude.string.as_bytes":
+		body = fmt.Sprintf("return (%s){ (dx_u8 *)dx_str_data(self), self.len };", g.cType(sig.Result))
 	case "prelude.strbuf.push":
 		body = "dx_sb_push_str(&self->sb, p_s);"
 	case "prelude.strbuf.push_byte":
@@ -163,7 +190,12 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "binary..put_u16_le", "binary..put_u32_le", "binary..put_u64_le", "binary..put_u16_be", "binary..put_u32_be", "binary..put_u64_be":
 		body = fmt.Sprintf("dx_span_bounds(p_at, sizeof p_v, p_xs->len);\n\tdx_store_%s(p_xs->ptr + p_at, p_v);", strings.TrimPrefix(fn.Name(), "put_"))
 	case "binary..push_u16_le", "binary..push_u32_le", "binary..push_u64_le", "binary..push_u16_be", "binary..push_u32_be", "binary..push_u64_be":
-		body = fmt.Sprintf("dx_sb_%s(&p_sb->sb, p_v);", fn.Name())
+		if isStringParam(sig.Params[0]) {
+			// Into a mut string (#608 step 6).
+			body = fmt.Sprintf("dx_store_%s(dx_str_room(p_sb, sizeof p_v), p_v);\n\tdx_str_grew(p_sb, sizeof p_v);", strings.TrimPrefix(fn.Name(), "push_"))
+		} else {
+			body = fmt.Sprintf("dx_sb_%s(&p_sb->sb, p_v);", fn.Name())
+		}
 	case "bytes..to_string":
 		body = "return dx_str_from(p_xs.len ? (const char *)p_xs.ptr : \"\", p_xs.len);"
 	case "bytes..from_string":
@@ -371,6 +403,8 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "subtle..wipe_bytes":
 		// What the view covers, in the caller's storage.
 		body = "dx_rt_wipe(p_buf->ptr, p_buf->len);"
+	case "subtle..wipe_string":
+		body = "dx_str_wipe(p_buf);"
 	case "subtle..wipe_strbuf":
 		body = "dx_rt_wipe(p_buf->sb.data, p_buf->sb.cap);"
 	case "random..seed":
@@ -1162,6 +1196,13 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 	ct := g.cType(n)
 	return fmt.Sprintf("(%s == ENOENT ? (%s){ .tag = %d } : (%s == EACCES || %s == EPERM) ? (%s){ .tag = %d } : %s == ECANCELED ? (%s){ .tag = %d } : (%s){ .tag = %d, .u.v_Other = { .m_code = (dx_int)%s } })",
 		errnoVar, ct, notFound, errnoVar, errnoVar, ct, perm, errnoVar, ct, cancelled, ct, other, errnoVar)
+}
+
+// isStringParam reports whether p is a string, as a pushed-to buffer is
+// once it is no longer a strbuf (#608 step 6).
+func isStringParam(p *types.Param) bool {
+	b, ok := p.Type.(*types.Basic)
+	return ok && b.Kind == types.String
 }
 
 // listGrowFn is the runtime's growth of a List of elem: one that wipes
