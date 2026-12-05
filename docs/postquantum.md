@@ -610,18 +610,21 @@ Each step is one pull request, and stands alone with its own tests.
 ## HPKE's post-quantum suites
 
 `std/crypto/hpke` (#562) has RFC 9180's suites and, besides, the
-KEM MLKEM768-X25519 (0x647a) and the one-stage KDFs SHAKE128 (0x0010)
+KEMs ML-KEM-512, ML-KEM-768 and ML-KEM-1024 (0x0040 to 0x0042) and
+MLKEM768-X25519 (0x647a) and the one-stage KDFs SHAKE128 (0x0010)
 and SHAKE256 (0x0011) of draft-ietf-hpke-pq-05. These are drafts, not
 RFCs, and may change before they are: a key or a message of these
 suites is what the revisions below make, and a later version of the
 package that follows a later revision may not read it. What it follows:
 
-- draft-ietf-hpke-pq-05, for the KEM's place in HPKE: its
+- draft-ietf-hpke-pq-05, for the KEMs' place in HPKE: the hybrid's
   DeriveKeyPair, a 32-byte seed from SHAKE256's LabeledDerive whatever
-  the suite's KDF, and the encapsulation's 64 bytes of randomness; and
-  for the KDFs' identifiers. It gives the hybrid KEMs no auth modes
-  (its 7.2), so with MLKEM768-X25519 a sender's key is `NoAuth`: the
-  base and psk modes only.
+  the suite's KDF, and the encapsulation's 64 bytes of randomness;
+  ML-KEM's (its 3), the 64-byte decapsulation key in the seed format,
+  d and z, from the same LabeledDerive, and its encapsulation, FIPS
+  203's Encaps_internal of 32 bytes of randomness as m; and the KDFs'
+  identifiers. It gives these KEMs no auth modes (its 7.2), so with
+  them a sender's key is `NoAuth`: the base and psk modes only.
 - draft-ietf-hpke-hpke-03, the revision of HPKE that draft builds on,
   for LabeledDerive, lengthPrefixed and the one-stage key schedule and
   export (CombineSecrets_OneStage, Export_OneStage). Its two-stage key
@@ -640,11 +643,23 @@ m, which the hybrid's encapsulation calls and which every ACVP
 encapsulation case of `mlkem`'s tables now also goes through.
 `scripts/crypto_vectors.py hpke` reads the draft's test-vectors.json
 (github.com/hpkewg/hpke-pq at its tag draft-ietf-hpke-pq-05,
-6433c8fce0b8) beside RFC 9180's: the three vectors of what the package
-has, MLKEM768-X25519 under HKDF-SHA256 and under SHAKE256 and
+6433c8fce0b8) beside RFC 9180's: the six vectors of what the package
+has, ML-KEM-512 and ML-KEM-768 under HKDF-SHA256, ML-KEM-1024 under
+HKDF-SHA384, MLKEM768-X25519 under HKDF-SHA256 and under SHAKE256 and
 DHKEM(P-256) under SHAKE128, each derived, encapsulated, scheduled,
 sealed and opened at its ten sequence numbers and exported five
-times; the draft's ten others (ML-KEM alone, the P-256 and P-384
-hybrids, TurboSHAKE) are counted as not run. The hybrid's recipient is
+times; the draft's seven others (the P-256 and P-384 hybrids,
+TurboSHAKE) are counted as not run. It also reads Wycheproof's twelve
+hpke_ files (at the commit the CI pins, 65ca494727a5), every case:
+DHKEM(X25519) and the three ML-KEMs, under HKDF-SHA256, HKDF-SHA384
+(which the package gained for them), HKDF-SHA512, AES-GCM and
+ChaCha20-Poly1305; decryption, with tampered encs, tags and
+ciphertexts and ML-KEM's implicit rejection; encapsulation to bad
+keys (small order, FIPS 203's modulus check, wrong lengths); and
+sequences of messages opened out of order, replayed, retried after a
+failure, and 257 long. 367 cases: 153 valid, 200 invalid and 14
+acceptable, which the package takes, as RFC 9180 read to the letter
+does (info of 1024 bytes, an X25519 key with bit 255 set, a point on
+the twist); hpke's wycheproof_test.dx says so case by case. The hybrid's recipient is
 a `@ct_test` over the enc it is given, as `mlkem`'s decapsulation is:
 |t| of 0.5 in fifteen seconds.

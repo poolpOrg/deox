@@ -16,7 +16,8 @@
 //
 // The suite names the three parts, as the RFC's registries number
 // them: a KEM, DHKEM(X25519, HKDF-SHA256) or DHKEM(P-256,
-// HKDF-SHA256), or MLKEM768-X25519; a KDF, HKDF-SHA256, HKDF-SHA512,
+// HKDF-SHA256), ML-KEM-512, ML-KEM-768 or ML-KEM-1024, or
+// MLKEM768-X25519; a KDF, HKDF-SHA256, HKDF-SHA384, HKDF-SHA512,
 // SHAKE128 or SHAKE256; and an AEAD,
 // AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 or none, for a context
 // that only exports. A P-256 key goes through the system's libcrypto
@@ -29,17 +30,19 @@
 // `sender_public` on the recipient's side) as the holder of that key
 // pair. With neither, the base mode, anyone may have sent the message.
 //
-// Post-quantum: the KEM MLKEM768-X25519 and the one-stage KDFs SHAKE128
+// Post-quantum: the KEMs ML-KEM-512, ML-KEM-768, ML-KEM-1024 and
+// MLKEM768-X25519 and the one-stage KDFs SHAKE128
 // and SHAKE256 are draft-ietf-hpke-pq-05's, over the key schedule of
 // draft-ietf-hpke-hpke-03, and the KEM is X-Wing, the CG construction of
 // draft-irtf-cfrg-concrete-hybrid-kems-03 and draft-irtf-cfrg-hybrid-kems-12.
 // They are drafts and may change before they are RFCs: a key or a message
 // of these suites may not be read by a later version of this package.
-// MLKEM768-X25519 has no auth modes (draft-ietf-hpke-pq-05, 7.2): a
-// sender's key with it is `NoAuth`.
+// These KEMs have no auth modes (draft-ietf-hpke-pq-05, 7.2): a
+// sender's key with one is `NoAuth`.
 //
 // Keys are strings of their encoded bytes: 32 for X25519, a scalar of
-// 32 bytes and an uncompressed point of 65 for P-256, and for
+// 32 bytes and an uncompressed point of 65 for P-256, for ML-KEM the
+// seed of 64 bytes (d and z) and the encapsulation key, and for
 // MLKEM768-X25519 a seed of 32 and a public key of 1216. A context's
 // sequence number is its own; a message opened out of order fails.
 // Nothing here is wiped from memory.
@@ -59,6 +62,12 @@ pub enum Kem {
     P256
     /// DHKEM(X25519, HKDF-SHA256), 0x0020.
     X25519
+    /// ML-KEM-512, 0x0040 (draft-ietf-hpke-pq-05, a draft).
+    MlKem512
+    /// ML-KEM-768, 0x0041 (draft-ietf-hpke-pq-05, a draft).
+    MlKem768
+    /// ML-KEM-1024, 0x0042 (draft-ietf-hpke-pq-05, a draft).
+    MlKem1024
     /// MLKEM768-X25519, 0x647a: ML-KEM-768 and X25519, which is X-Wing
     /// (draft-ietf-hpke-pq-05, a draft).
     MlKem768X25519
@@ -68,6 +77,8 @@ pub enum Kem {
 pub enum Kdf {
     /// HKDF-SHA256, 0x0001.
     Sha256
+    /// HKDF-SHA384, 0x0002.
+    Sha384
     /// HKDF-SHA512, 0x0003.
     Sha512
     /// SHAKE128, 0x0010: one-stage (draft-ietf-hpke-hpke-03, a draft).
@@ -174,6 +185,9 @@ pub fn (k: Kem) id() -> u16 {
     return match k {
         P256           => 0x0010
         X25519         => 0x0020
+        MlKem512       => 0x0040
+        MlKem768       => 0x0041
+        MlKem1024      => 0x0042
         MlKem768X25519 => 0x647a
     }
 }
@@ -183,6 +197,9 @@ pub fn (k: Kem) name() -> string {
     return match k {
         P256           => "DHKEM(P-256, HKDF-SHA256)"
         X25519         => "DHKEM(X25519, HKDF-SHA256)"
+        MlKem512       => "ML-KEM-512"
+        MlKem768       => "ML-KEM-768"
+        MlKem1024      => "ML-KEM-1024"
         MlKem768X25519 => "MLKEM768-X25519"
     }
 }
@@ -192,6 +209,9 @@ pub fn (k: Kem) public_size() -> size {
     return match k {
         P256           => 65
         X25519         => 32
+        MlKem512       => 800
+        MlKem768       => 1184
+        MlKem1024      => 1568
         MlKem768X25519 => 1216
     }
 }
@@ -199,13 +219,16 @@ pub fn (k: Kem) public_size() -> size {
 /// The length of an encapsulated key: Nenc.
 pub fn (k: Kem) enc_size() -> size {
     return match k {
+        MlKem512       => 768
+        MlKem768       => 1088
+        MlKem1024      => 1568
         MlKem768X25519 => 1120
         _              => k.public_size()
     }
 }
 
 // The randomness an encapsulation takes: the ikm of the ephemeral key
-// pair of a DHKEM, and EncapsDerand's of the hybrid.
+// pair of a DHKEM, ML-KEM's m, and EncapsDerand's of the hybrid.
 fn (k: Kem) nrandom() -> size {
     return match k {
         MlKem768X25519 => 64
@@ -215,13 +238,30 @@ fn (k: Kem) nrandom() -> size {
 
 /// The length of a private key: Nsk.
 pub fn (k: Kem) private_size() -> size {
-    return 32
+    return if k.is_mlkem() { 64 } else { 32 }
+}
+
+// Whether the KEM is ML-KEM alone.
+fn (k: Kem) is_mlkem() -> bool {
+    return match k {
+        MlKem512  => true
+        MlKem768  => true
+        MlKem1024 => true
+        _         => false
+    }
+}
+
+// Whether the KEM has the auth modes: the DHKEMs do, the KEMs of
+// draft-ietf-hpke-pq-05 do not.
+fn (k: Kem) has_auth() -> bool {
+    return k == Kem.P256 || k == Kem.X25519
 }
 
 /// The KDF's identifier in the registry.
 pub fn (k: Kdf) id() -> u16 {
     return match k {
         Sha256   => 0x0001
+        Sha384   => 0x0002
         Sha512   => 0x0003
         Shake128 => 0x0010
         Shake256 => 0x0011
@@ -242,6 +282,7 @@ pub fn (a: Aead) id() -> u16 {
 fn (k: Kdf) nh() -> size {
     return match k {
         Sha256   => 32
+        Sha384   => 48
         Sha512   => 64
         Shake128 => 32
         Shake256 => 64
@@ -298,6 +339,7 @@ fn hpke_suite(s: Suite) -> string {
 // Extract and Expand of a two-stage KDF; Derive of a one-stage one.
 fn extract(k: Kdf, salt: string, ikm: string) -> string {
     return match k {
+        Sha384 => hkdf.extract(sha512.hash384, salt, ikm)
         Sha512 => hkdf.extract(sha512.hash, salt, ikm)
         _      => hkdf.extract(sha256.hash, salt, ikm)
     }
@@ -305,6 +347,7 @@ fn extract(k: Kdf, salt: string, ikm: string) -> string {
 
 fn expand(k: Kdf, prk: string, info: string, n: size) -> Result[string, Error] {
     let r = match k {
+        Sha384 => hkdf.expand(sha512.hash384, prk, info, n)
         Sha512 => hkdf.expand(sha512.hash, prk, info, n)
         _      => hkdf.expand(sha256.hash, prk, info, n)
     }
@@ -365,13 +408,19 @@ pub fn derive_key_pair(kem: Kem, ikm: string) -> Result[(string, string), Error]
         let seed = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 32)?
         return Ok((seed.copy(), hybrid_public(seed)?))
     }
+    if kem.is_mlkem() {
+        // draft-ietf-hpke-pq-05, 3: the decapsulation key in the seed
+        // format, d and z, by SHAKE256's LabeledDerive.
+        let dk = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 64)?
+        return Ok((dk.copy(), mlkem_public(kem, dk)?))
+    }
     let prk = labeled_extract(kem_kdf, suite, "", "dkp_prk", ikm)
     match kem {
-        X25519         => {
+        X25519 => {
             let sk = labeled_expand(kem_kdf, suite, prk, "sk", "", 32)?
             return Ok((sk.copy(), public_of(kem, sk)?))
         }
-        P256           => {
+        P256   => {
             for counter in 0..256 {
                 let sk = labeled_expand(kem_kdf, suite, prk, "candidate", one(counter as size), 32)?
                 // The bitmask of P-256 is 0xff: the candidate is whole.
@@ -381,7 +430,7 @@ pub fn derive_key_pair(kem: Kem, ikm: string) -> Result[(string, string), Error]
             }
             return Err(DeriveKeyPair)
         }
-        MlKem768X25519 => return Err(DeriveKeyPair)
+        _      => return Err(DeriveKeyPair)
     }
 }
 
@@ -413,6 +462,7 @@ pub fn public_of(kem: Kem, sk: string) -> Result[string, Error] {
         X25519         => Ok(x25519.public_key(sk) or return Err(InvalidKey(detail: "an X25519 key is 32 bytes")))
         P256           => p256_public(sk)
         MlKem768X25519 => hybrid_public(sk)
+        _              => mlkem_public(kem, sk)
     }
 }
 
@@ -420,7 +470,7 @@ pub fn public_of(kem: Kem, sk: string) -> Result[string, Error] {
 fn dh(kem: Kem, sk: string, pk: string) -> Result[string, Error] {
     check_length("the public key", pk, kem.public_size())?
     return match kem {
-        X25519         => {
+        X25519 => {
             match x25519.shared(sk, pk) {
                 Ok(s)  => Ok(s)
                 Err(e) => match e {
@@ -429,8 +479,8 @@ fn dh(kem: Kem, sk: string, pk: string) -> Result[string, Error] {
                 }
             }
         }
-        P256           => p256_dh(sk, pk)
-        MlKem768X25519 => Err(InvalidKey(detail: "MLKEM768-X25519 is not a Diffie-Hellman KEM"))
+        P256   => p256_dh(sk, pk)
+        _      => Err(InvalidKey(detail: f"{kem.name()} is not a Diffie-Hellman KEM"))
     }
 }
 
@@ -442,13 +492,13 @@ fn extract_and_expand(kem: Kem, dh: string, kem_context: string) -> Result[strin
 
 // Encap and AuthEncap from the randomness ikm_e, the KEM's Nrandom
 // bytes: a DHKEM's ephemeral key pair is DeriveKeyPair(ikm_e), as RFC
-// 9180's test vectors make it, and the hybrid's EncapsDerand takes it as
-// it is. The shared secret and enc. sk_s is empty for Encap.
+// 9180's test vectors make it, and ML-KEM's and the hybrid's
+// EncapsDerand take it as it is. The shared secret and enc. sk_s is
+// empty for Encap.
 fn encap(kem: Kem, pk_r: string, ikm_e: string, sk_s: string) -> Result[(string, string), Error] {
-    if kem == Kem.MlKem768X25519 {
-        if sk_s.len() > 0 { return Err(NoAuth(kem: kem.name())) }
-        return hybrid_encap(pk_r, ikm_e)
-    }
+    if !kem.has_auth() && sk_s.len() > 0 { return Err(NoAuth(kem: kem.name())) }
+    if kem == Kem.MlKem768X25519 { return hybrid_encap(pk_r, ikm_e) }
+    if kem.is_mlkem() { return mlkem_encap(kem, pk_r, ikm_e) }
     let (sk_e, pk_e) = derive_key_pair(kem, ikm_e)?
     let mut d = dh(kem, sk_e, pk_r)?
     let mut context = pk_e + pk_r
@@ -461,10 +511,9 @@ fn encap(kem: Kem, pk_r: string, ikm_e: string, sk_s: string) -> Result[(string,
 
 // Decap and AuthDecap: the shared secret. pk_s is empty for Decap.
 fn decap(kem: Kem, enc: string, sk_r: string, pk_s: string) -> Result[string, Error] {
-    if kem == Kem.MlKem768X25519 {
-        if pk_s.len() > 0 { return Err(NoAuth(kem: kem.name())) }
-        return hybrid_decap(enc, sk_r)
-    }
+    if !kem.has_auth() && pk_s.len() > 0 { return Err(NoAuth(kem: kem.name())) }
+    if kem == Kem.MlKem768X25519 { return hybrid_decap(enc, sk_r) }
+    if kem.is_mlkem() { return mlkem_decap(kem, enc, sk_r) }
     check_length("the encapsulated key", enc, kem.enc_size())?
     let mut d = dh(kem, sk_r, enc)?
     let mut context = enc + public_of(kem, sk_r)?
@@ -523,7 +572,7 @@ fn key_schedule(s: Suite, m: size, shared: string, info: string, psk: string, ps
 fn sender_with(s: Suite, pk_r: string, info: string, opts: Options, ikm_e: string) -> Result[(string, Context), Error] {
     check_length("the recipient's public key", pk_r, s.kem.public_size())?
     let auth = opts.sender_private.len() > 0
-    if auth && s.kem == Kem.MlKem768X25519 { return Err(NoAuth(kem: s.kem.name())) }
+    if auth && !s.kem.has_auth() { return Err(NoAuth(kem: s.kem.name())) }
     if auth { check_length("the sender's private key", opts.sender_private, s.kem.private_size())? }
     let (shared, enc) = encap(s.kem, pk_r, ikm_e, opts.sender_private)?
     let c = key_schedule(s, mode(opts.psk.len() > 0, auth), shared, info, opts.psk, opts.psk_id)?
@@ -536,7 +585,7 @@ fn sender_with(s: Suite, pk_r: string, info: string, opts: Options, ikm_e: strin
 pub fn recipient(s: Suite, enc: string, sk_r: string, info: string, opts: Options) -> Result[Context, Error] {
     check_length("the recipient's private key", sk_r, s.kem.private_size())?
     let auth = opts.sender_public.len() > 0
-    if auth && s.kem == Kem.MlKem768X25519 { return Err(NoAuth(kem: s.kem.name())) }
+    if auth && !s.kem.has_auth() { return Err(NoAuth(kem: s.kem.name())) }
     if auth { check_length("the sender's public key", opts.sender_public, s.kem.public_size())? }
     let shared = decap(s.kem, enc, sk_r, opts.sender_public)?
     return key_schedule(s, mode(opts.psk.len() > 0, auth), shared, info, opts.psk, opts.psk_id)

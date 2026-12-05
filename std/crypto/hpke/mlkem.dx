@@ -1,0 +1,48 @@
+// ML-KEM-512, ML-KEM-768 and ML-KEM-1024 as HPKE KEMs
+// (draft-ietf-hpke-pq-05, section 3): the private key is the
+// decapsulation key in its seed format, d and z, 64 bytes; the public
+// key is the encapsulation key and enc the ciphertext, as FIPS 203
+// encodes them. Encap is ML-KEM's Encaps_internal with the 32 bytes of
+// randomness as m. A tampered enc gives ML-KEM's implicit rejection
+// secret, which opens nothing: Decap refuses only a wrong length.
+
+import "crypto/mlkem"
+
+fn mlkem_public(kem: Kem, seed: string) -> Result[string, Error] {
+    check_length("the private key", seed, 64)?
+    return match kem {
+        MlKem512  => Ok((mlkem.decapsulation_key512(seed) or return Err(InvalidKey(detail: "ML-KEM-512 refused the seed"))).encapsulation_key().bytes())
+        MlKem768  => Ok((mlkem.decapsulation_key768(seed) or return Err(InvalidKey(detail: "ML-KEM-768 refused the seed"))).encapsulation_key().bytes())
+        MlKem1024 => Ok((mlkem.decapsulation_key1024(seed) or return Err(InvalidKey(detail: "ML-KEM-1024 refused the seed"))).encapsulation_key().bytes())
+        _         => Err(InvalidKey(detail: f"{kem.name()} is not ML-KEM"))
+    }
+}
+
+// EncapsDerand: the shared secret and enc. An encapsulation key that
+// fails FIPS 203's modulus check is refused.
+fn mlkem_encap(kem: Kem, pk: string, m: string) -> Result[(string, string), Error] {
+    check_length("the recipient's public key", pk, kem.public_size())?
+    check_length("the encapsulation randomness", m, 32)?
+    let bad = Error.InvalidKey(detail: f"not an {kem.name()} encapsulation key")
+    let r = match kem {
+        MlKem512  => (mlkem.encapsulation_key512(pk) or return Err(bad)).encapsulate_derand(m)
+        MlKem768  => (mlkem.encapsulation_key768(pk) or return Err(bad)).encapsulate_derand(m)
+        MlKem1024 => (mlkem.encapsulation_key1024(pk) or return Err(bad)).encapsulate_derand(m)
+        _         => return Err(bad)
+    }
+    return Ok(r or return Err(InvalidKey(detail: f"{kem.name()} refused the randomness")))
+}
+
+// Decaps: the shared secret of enc under the seed.
+fn mlkem_decap(kem: Kem, enc: string, seed: string) -> Result[string, Error] {
+    check_length("the encapsulated key", enc, kem.enc_size())?
+    check_length("the private key", seed, 64)?
+    let bad = Error.InvalidKey(detail: f"{kem.name()} refused the seed")
+    let r = match kem {
+        MlKem512  => (mlkem.decapsulation_key512(seed) or return Err(bad)).decapsulate(enc)
+        MlKem768  => (mlkem.decapsulation_key768(seed) or return Err(bad)).decapsulate(enc)
+        MlKem1024 => (mlkem.decapsulation_key1024(seed) or return Err(bad)).decapsulate(enc)
+        _         => return Err(bad)
+    }
+    return Ok(r or return Err(InvalidKey(detail: f"not an {kem.name()} ciphertext")))
+}
