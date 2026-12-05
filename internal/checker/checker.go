@@ -2165,7 +2165,7 @@ func builtinAssoc(n *types.Named, name string) bool {
 		return true
 	}
 	switch name {
-	case "truncate", "saturate", "rescale", "min", "max", "epsilon":
+	case "truncate", "saturate", "rescale", "min", "max", "epsilon", "add_carry", "sub_borrow":
 		return true
 	}
 	return false

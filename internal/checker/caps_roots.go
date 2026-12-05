@@ -195,7 +195,7 @@ var stdRoots = map[string]map[Cap]string{
 	"internal/cpu": {
 		// The queries, and the intrinsics of both architectures
 		// (docs/hwcrypto.md).
-		0: `aes clmul sha1 sha2 sha3 sha512 vaes vclmul avx512 avx2 bmi2
+		0: `aes clmul sha1 sha2 sha3 sha512 vaes vclmul avx512 avx2 bmi2 adx
 			aesenc256 aesenclast256 aesenc512 aesenclast512 clmul256 clmul512 mul32_256 mul32_512
 			aesd aesdec aesdeclast aese aesenc aesenclast aesimc
 			aeskeygenassist aesmc bcax clmul64 eor3 rax1 sha1c sha1h sha1m

@@ -53,7 +53,8 @@ static void dx_cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
  * to 7). avx2 is AVX2
  * itself with the ymm state saved, for the kernels on 256-bit integer
  * lanes; every CPU with avx512, vaes or vclmul has it. bmi2 is BMI2's
- * scalar instructions (rorx, shlx, mulx), which need no saved state. */
+ * scalar instructions (rorx, shlx, mulx), and adx ADX's (adcx, adox,
+ * the two carry chains), which need no saved state. */
 uint64_t dx_cpu_x86(void) {
 	uint64_t w = 0;
 #if defined(__x86_64__)
@@ -80,6 +81,7 @@ uint64_t dx_cpu_x86(void) {
 		bool avx2 = ymm && (r[1] & (1u << 5));
 		if (avx2) w |= DX_CPU_AVX2;
 		if (r[1] & (1u << 8)) w |= DX_CPU_BMI2;
+		if (r[1] & (1u << 19)) w |= DX_CPU_ADX;
 		if (avx2 && (r[2] & (1u << 9))) w |= DX_CPU_VAES;
 		if (avx2 && (r[2] & (1u << 10))) w |= DX_CPU_VCLMUL;
 		uint32_t fbwvl = (1u << 16) | (1u << 30) | (1u << 31);

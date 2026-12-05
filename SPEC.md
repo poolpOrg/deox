@@ -1496,6 +1496,13 @@ language pleasant to write.
   `u8.saturating_add(a, b)` clamps to the type's range, and
   `i32.checked_sub(a, b)` is an `Option[i32]`, `None` where the others
   would differ from the true result. Both operands have the type named.
+- **Multi-word arithmetic** has the carry: `u64.add_carry(a, b, c)` is
+  the pair `(s, o)` of `a + b + c` modulo 2^64 and its carry out, 0 or
+  1, and `u64.sub_borrow(a, b, c)` the pair of `a − b − c` and its
+  borrow out, so that a chain over the words of two numbers adds or
+  subtracts them, as Go's `bits.Add64` does. Only `c`'s low bit counts.
+  `u32` has them too, and no other type. The three operands have the
+  type named, and the compilers make a chain of them ADC or SBB.
 - An integer power is named on the type too: `i64.pow(x, n)` is `x`
   multiplied by itself `n` times, `1` for `n == 0`, and traps on
   overflow as `*` does; `wrapping_pow`, `saturating_pow` and
@@ -1686,7 +1693,8 @@ output, except through `declassify(s)`, the prelude function that
 gives the `T` inside. Code that handles keys is held by the checker to
 the rules constant-time code is written by (docs/secrets.md):
 
-- `& | ^ ~` on secrets, the wrapping forms of §4.3 but the power, and
+- `& | ^ ~` on secrets, the wrapping forms of §4.3 but the power,
+  `add_carry` and `sub_borrow` (a pair of secrets), and
   shifts by a public count give secrets. A shift by a secret count is an error.
 - `+ - *` and unary `-` on a secret are errors, whose message gives the
   wrapping form: the trap is a branch on the operands. So are the
