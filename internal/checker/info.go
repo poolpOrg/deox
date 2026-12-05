@@ -248,6 +248,10 @@ type Info struct {
 	// is wanted, with the interface: the conversion names the methods
 	// of the type that the interface has.
 	Boxes map[ast.Expr]*types.Named
+	// TypeUses maps a type written as a name alone to what the name
+	// resolves to where it is written: for the tools, which cannot
+	// otherwise find a name bound in a match type's arm.
+	TypeUses map[*ast.NamedType]types.Object
 	// Erased maps x * m and x / s, a number and a unit's name, to the
 	// number: the unit is attached or stripped by the checker, and the
 	// backends compile the operand alone (docs/units.md). It maps
@@ -528,6 +532,7 @@ func newInfo() *Info {
 		JSExports:     map[*types.Func]string{},
 		Caps:          &Caps{Funcs: map[*types.Func]*FuncCaps{}, Packages: map[*types.Package]*FuncCaps{}},
 		Erased:        map[ast.Expr]ast.Expr{},
+		TypeUses:      map[*ast.NamedType]types.Object{},
 		Units:         map[*types.UnitSym]*DeclInfo{},
 		RingCalls:     map[ast.Expr]*ast.CallExpr{},
 	}

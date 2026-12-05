@@ -1665,6 +1665,7 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 			}
 			return types.Typ[types.Invalid]
 		}
+		c.info.TypeUses[t] = obj
 	case 2:
 		first := scope.Lookup(t.Path[0])
 		switch f := first.(type) {

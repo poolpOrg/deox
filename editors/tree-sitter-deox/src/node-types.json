@@ -1172,6 +1172,10 @@
           "named": true
         },
         {
+          "type": "pointer_type",
+          "named": true
+        },
+        {
           "type": "ref_type",
           "named": true
         },
