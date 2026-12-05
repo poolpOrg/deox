@@ -10,6 +10,8 @@
   --accent: #2f4fd8;
   --soft: #e6e1d5;
   --code-bg: #fffdf8;
+  --best: #17732f;
+  --worst: #b3001b;
   --px: 2px;
   --pixel: "Pixelify Sans", ui-monospace, monospace;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -22,13 +24,13 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --paper: #121212; --card: #1b1b1b; --ink: #e8e4da; --dim: #bab5aa;
-    --rule: #e8e4da; --accent: #8fa6ff; --soft: #262626; --code-bg: #171717;
+    --rule: #e8e4da; --accent: #8fa6ff; --soft: #262626; --code-bg: #171717; --best: #5fd47e; --worst: #ff6b6b;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --paper: #121212; --card: #1b1b1b; --ink: #e8e4da; --dim: #bab5aa;
-  --rule: #e8e4da; --accent: #8fa6ff; --soft: #262626; --code-bg: #171717;
+  --rule: #e8e4da; --accent: #8fa6ff; --soft: #262626; --code-bg: #171717; --best: #5fd47e; --worst: #ff6b6b;
   color-scheme: dark;
 }
 
@@ -377,6 +379,10 @@ main.wide { max-width: 1480px; }
 .tbl th { font-weight: 600; background: var(--soft); }
 .tbl th:first-child, .tbl td:first-child { text-align: left; }
 .tbl td.dx { font-weight: 600; }
+/* the fastest and the slowest figure of a row, in a table of timings */
+.tbl td.best, .tbl td.worst { font-weight: 700; }
+.tbl td.best { color: var(--best); }
+.tbl td.worst { color: var(--worst); }
 .tbl.text td, .tbl.text th { text-align: left; white-space: normal; min-width: 9em; }
 .tbl.text td:first-child { white-space: nowrap; min-width: 0; }
 
