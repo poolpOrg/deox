@@ -1,7 +1,8 @@
 # Polynomials and number theory: a design sketch
 
-Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done: this page, std/math/ntheory and std/math/poly. It is written to find
+Status: built. Steps 1 to 5 of "How it would be built" are done:
+this page, std/math/ntheory, std/math/poly with its factoring and
+roots, and the site's lines on them. It is written to find
 out what a mathematician needs beyond the exact numbers std already
 has, `bigint.Int`, `rational.Rational` and `complex.Complex[T]`, to do
 algebra and number theory: integers modulo n as a ring that generic
@@ -358,12 +359,12 @@ cleared before it is made. Every test runs under both backends.
 
    *Done.* std/math/ntheory holds `Mod[M]` and every function above,
    with three differences from this page:
-   - **The modulus is below 2^63, not 2^64.** The compiler holds a
-     constant argument in an `int64` whatever the parameter's type, so
-     `Mod[18446744073709551557]` is refused. It now gets a message
-     saying so, where it got "is not a size". `Mod[2^63 - 25]`, the
-     largest prime below 2^63, stands in for `Mod[2^64 - 59]` in the
-     tests. Holding a `u64` constant is a compiler change of its own.
+   - **The modulus was below 2^63 at first, not 2^64.** The compiler
+     held a constant argument in an `int64` whatever the parameter's
+     type, so `Mod[18446744073709551557]` was refused, and
+     `Mod[2^63 - 25]` stood in for it in the tests. #594 made a
+     constant argument take its type's whole range, and the tests now
+     have `Mod[2^64 - 59]` and `Mod[2^64 - 1]` beside it.
    - **`crt`'s second value is the lcm of the moduli,** as SymPy's
      `solve_congruence` gives it. SymPy's `crt` gives their product
      where they are not coprime, so the vectors come from
@@ -403,8 +404,8 @@ cleared before it is made. Every test runs under both backends.
 
    The tests:
    - std/math/ntheory/mod_test.dx holds the laws over `Mod[2]`,
-     `Mod[7]`, `Mod[2^61 - 1]`, `Mod[2^63 - 25]`, `Mod[9]`,
-     `Mod[10^6]` and `Mod[2^63 - 1]`, Fermat's little theorem for the
+     `Mod[7]`, `Mod[2^61 - 1]`, `Mod[2^63 - 25]`, `Mod[2^64 - 59]`,
+     `Mod[9]`, `Mod[10^6]`, `Mod[2^63 - 1]` and `Mod[2^64 - 1]`, Fermat's little theorem for the
      primes, the non-units of a composite refused, the literals, and
      the generic elimination over `Mod[10^9 + 7]`.
    - ntheory_test.dx holds known answers: pseudoprimes to the
@@ -486,9 +487,65 @@ cleared before it is made. Every test runs under both backends.
    the real roots, each interval holding exactly one root by SymPy's
    `count_roots`, and refined intervals that hold SymPy's `nroots` to
    the asked width.
+
+   *Done.* std/math/poly gains `square_free`, `square_free_mod`,
+   `factor_mod`, `square_free_int`, `factor`, `factor_q`,
+   `rational_roots`, `real_roots` and `refine`. How they work:
+   - **GF(p).** Factoring modulo a prime runs on a small internal
+     arithmetic over GF(p) with p a value below 2^63 (zp.dx). Zassenhaus
+     needs a prime it picks while it runs, which `Mod[M]` cannot be, so
+     `factor_mod[M]` converts its polynomial to that form and back.
+     The equal-degree splitting draws from a generator seeded from the
+     polynomial, so a run repeats. Over GF(2) it splits by the trace
+     map.
+   - **The integers.** Zassenhaus' algorithm tries the first five of
+     the primes below 100 that keep the square-free part square-free,
+     and keeps the one with the fewest factors. It lifts them by
+     quadratic Hensel steps along a binary tree (von zur Gathen and
+     Gerhard, 15.10 and 15.17) past twice a Mignotte-style bound times
+     the leading coefficient. It then tries products in increasing
+     size, a candidate dividing when it does over the rationals, since
+     it is primitive. A factor x is taken out first.
+   - **The factors' order.** Factors come by degree, then by their
+     coefficients from the highest down, an order of this package's.
+     The tests sort SymPy's lists the same way.
+   - **Real roots.** One Descartes test, on any rational interval
+     through the Möbius map, serves both isolation (bisection from
+     Cauchy's bound) and refinement. So an endpoint that is another
+     root, a midpoint met earlier, needs no care. `real_roots` gives
+     the distinct roots, without multiplicities.
+
+   The tests:
+   - std/math/poly/factor_test.dx holds known answers: the
+     Swinnerton-Dyer polynomials of 2, 3, 5 and of 2, 3, 5, 7 (8
+     factors modulo every prime) irreducible, and beside a factor;
+     multiplicities; factors whose leading coefficient is not one;
+     x^7 + 1 = (x + 1)^7 over GF(7) and the p-th roots of Musser's
+     algorithm; x^16 - x over GF(2) and x^9 - x over GF(3); and roots,
+     √2 to 30 digits among them.
+   - agrees_test.dx compares with SymPy's `factor_list` over 200 drawn
+     products of factors with multiplicities and a signed content, and
+     200 polynomials each over GF(2), GF(3) and GF(7), 100 over
+     GF(10^9 + 7). It also compares `roots(f, filter='Q')` and the
+     number of real roots over 200 more.
+   - `hard_real_roots` isolates the real roots of six polynomials:
+     Wilkinson's of degree 10, Mignotte's x^7 - 2(50x - 1)^2 (two roots
+     3·10^-8 apart), Chebyshev's T8, x^5 - x - 1, (x^2 - 2)(x^2 - 3),
+     and a double root beside a simple one 10^-4 away. It refines each
+     interval to 10^-25 and checks that it holds SymPy's root to 30
+     digits.
+
+   All 24 tests pass under both backends.
 5. **The site.** The maths sections of htdocs/for-you.html and
    htdocs/personas.html: what is in, with its sources, and what still
    is not.
+
+   *Done.* personas.html's mathematicians have a claim for
+   std/math/ntheory and one for std/math/poly, the complex numbers'
+   `/` only over a field, and a "Not yet a fit" that names what is
+   still out: symbolic expressions (#469), exact matrices and lattice
+   reduction (#556), and polynomials in several variables factored.
+   for-you.html's mathematician links to the two claims.
 
 ## Open questions
 

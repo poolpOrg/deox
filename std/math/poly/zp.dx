@@ -1,0 +1,341 @@
+// Polynomials over GF(p) with p a value, below 2^63: what factor_mod
+// works in, and what factoring over the integers needs for a prime it
+// picks while it runs, which Mod[M] cannot be. A polynomial is its
+// coefficients from the constant term up, each from 0 up to p, with no
+// trailing zero.
+
+import "math/bigint"
+
+fn zmul(a: u64, b: u64, p: u64) -> u64 { return ((a as u128 * b as u128) % p as u128) as u64 }
+
+fn zinv(a: u64, p: u64) -> u64 {
+    let mut r0 = p as i128
+    let mut r1 = (a % p) as i128
+    let mut t0: i128 = 0
+    let mut t1: i128 = 1
+    while r1 != 0 {
+        let q = r0 / r1
+        let r2 = r0 - q * r1
+        r0 = r1
+        r1 = r2
+        let t2 = t0 - q * t1
+        t0 = t1
+        t1 = t2
+    }
+    if r0 != 1 { panic(f"poly: {a} has no inverse modulo {p}") }
+    if t0 < 0 { t0 += p as i128 }
+    return t0 as u64
+}
+
+fn zlist(a: []u64) -> List[u64] {
+    let mut v = List[u64]()
+    for x in a { v.push(x) }
+    return v
+}
+
+fn ztrim(v: own List[u64]) -> List[u64] {
+    let mut w = v
+    while w.len() > 0 && w[w.len() - 1] == 0 { discard w.pop() }
+    return w
+}
+
+fn zdeg(a: []u64) -> int { return (a.len() as int) - 1 }
+
+fn zone() -> List[u64] {
+    let mut v = List[u64]()
+    v.push(1)
+    return v
+}
+
+fn zx() -> List[u64] {
+    let mut v = List[u64]()
+    v.push(0)
+    v.push(1)
+    return v
+}
+
+fn zadd(a: []u64, b: []u64, p: u64) -> List[u64] {
+    let n = if a.len() > b.len() { a.len() } else { b.len() }
+    let mut v = List[u64]()
+    for i in 0..n {
+        let x = if i < a.len() { a[i] } else { 0 }
+        let y = if i < b.len() { b[i] } else { 0 }
+        let s = x as u128 + y as u128
+        v.push((if s >= p as u128 { s - p as u128 } else { s }) as u64)
+    }
+    return ztrim(v)
+}
+
+fn zsub(a: []u64, b: []u64, p: u64) -> List[u64] {
+    let n = if a.len() > b.len() { a.len() } else { b.len() }
+    let mut v = List[u64]()
+    for i in 0..n {
+        let x = if i < a.len() { a[i] } else { 0 }
+        let y = if i < b.len() { b[i] } else { 0 }
+        v.push(if x >= y { x - y } else { p - (y - x) })
+    }
+    return ztrim(v)
+}
+
+fn zscale(a: []u64, c: u64, p: u64) -> List[u64] {
+    let mut v = List[u64]()
+    for x in a { v.push(zmul(x, c, p)) }
+    return ztrim(v)
+}
+
+fn zmulp(a: []u64, b: []u64, p: u64) -> List[u64] {
+    let mut v = List[u64]()
+    if a.len() == 0 || b.len() == 0 { return v }
+    for _ in 0..(a.len() + b.len() - 1) { v.push(0) }
+    for i in 0..a.len() {
+        if a[i] == 0 { continue }
+        for j in 0..b.len() {
+            let s = v[i + j] as u128 + zmul(a[i], b[j], p) as u128
+            v[i + j] = (if s >= p as u128 { s - p as u128 } else { s }) as u64
+        }
+    }
+    return ztrim(v)
+}
+
+/// (q, r) with a == q b + r; b is not zero.
+fn zdivrem(a: []u64, b: []u64, p: u64) -> (List[u64], List[u64]) {
+    let mut r = List[u64]()
+    for x in a { r.push(x) }
+    let db = b.len()
+    if r.len() < db { return (List[u64](), r) }
+    let inv = zinv(b[db - 1], p)
+    let mut q = List[u64].filled(r.len() - db + 1, 0)
+    let mut k = r.len() - db + 1
+    while k > 0 {
+        k -= 1
+        let c = zmul(r[k + db - 1], inv, p)
+        if c == 0 { continue }
+        q[k] = c
+        for j in 0..db {
+            let t = zmul(c, b[j], p)
+            let x = r[k + j]
+            r[k + j] = if x >= t { x - t } else { p - (t - x) }
+        }
+    }
+    r.truncate(db - 1)
+    return (ztrim(q), ztrim(r))
+}
+
+fn zrem(a: []u64, b: []u64, p: u64) -> List[u64] {
+    let (_, r) = zdivrem(a, b, p)
+    return r
+}
+
+fn zquo(a: []u64, b: []u64, p: u64) -> List[u64] {
+    let (q, _) = zdivrem(a, b, p)
+    return q
+}
+
+fn zmonic(a: []u64, p: u64) -> List[u64] {
+    if a.len() == 0 { return List[u64]() }
+    return zscale(a, zinv(a[a.len() - 1], p), p)
+}
+
+fn zgcd(a: []u64, b: []u64, p: u64) -> List[u64] {
+    let mut x = ztrim(zlist(a))
+    let mut y = ztrim(zlist(b))
+    while y.len() > 0 {
+        let r = zrem(x[..], y[..], p)
+        x = y
+        y = r
+    }
+    return zmonic(x[..], p)
+}
+
+/// (s, t) with s a + t b == 1, for a and b coprime.
+fn zbezout(a: []u64, b: []u64, p: u64) -> (List[u64], List[u64]) {
+    let mut r0 = ztrim(zlist(a))
+    let mut r1 = ztrim(zlist(b))
+    let mut s0 = zone()
+    let mut s1 = List[u64]()
+    let mut t0 = List[u64]()
+    let mut t1 = zone()
+    while r1.len() > 0 {
+        let (q, r) = zdivrem(r0[..], r1[..], p)
+        r0 = r1
+        r1 = r
+        let s2 = zsub(s0[..], zmulp(q[..], s1[..], p)[..], p)
+        s0 = s1
+        s1 = s2
+        let t2 = zsub(t0[..], zmulp(q[..], t1[..], p)[..], p)
+        t0 = t1
+        t1 = t2
+    }
+    if r0.len() != 1 { panic("poly: Bézout of polynomials that share a factor") }
+    let k = zinv(r0[0], p)
+    return (zscale(s0[..], k, p), zscale(t0[..], k, p))
+}
+
+fn zderiv(a: []u64, p: u64) -> List[u64] {
+    let mut v = List[u64]()
+    for i in 1..a.len() { v.push(zmul(a[i], (i as u64) % p, p)) }
+    return ztrim(v)
+}
+
+/// base^e mod f.
+fn zpowmod(base: []u64, e: bigint.Int, f: []u64, p: u64) -> List[u64] {
+    let mut r = zone()
+    let b = zrem(base, f, p)
+    let bits = e.bit_len()
+    let mut i = bits
+    while i > 0 {
+        i -= 1
+        r = zrem(zmulp(r[..], r[..], p)[..], f, p)
+        if e.bit(i) { r = zrem(zmulp(r[..], b[..], p)[..], f, p) }
+    }
+    return zrem(r[..], f, p)
+}
+
+// ---------------------------------------------------------------------
+// Square-free and irreducible factors over GF(p)
+
+/// The square-free decomposition of a monic f: (g, k) with f the
+/// product of the g^k, each g square-free and the g coprime. Musser's
+/// algorithm, with the p-th root a zero derivative calls for.
+fn zsqf(f: []u64, p: u64) -> List[(List[u64], u32)] {
+    let mut out = List[(List[u64], u32)]()
+    if f.len() <= 1 { return out }
+    let d = zderiv(f, p)
+    if d.len() == 0 {
+        // f is g(x^p) = g(x)^p over GF(p).
+        for (g, k) in zsqf(proot(f, p)[..], p) { out.push((g.copy(), k * p as u32)) }
+        return out
+    }
+    let mut c = zgcd(f, d[..], p)
+    let mut w = zquo(f, c[..], p)
+    let mut i: u32 = 1
+    while w.len() > 1 {
+        let y = zgcd(w[..], c[..], p)
+        let fac = zquo(w[..], y[..], p)
+        if fac.len() > 1 { out.push((fac, i)) }
+        w = y
+        c = zquo(c[..], w[..], p)
+        i += 1
+    }
+    if c.len() > 1 {
+        for (g, k) in zsqf(proot(c[..], p)[..], p) { out.push((g.copy(), k * p as u32)) }
+    }
+    return out
+}
+
+/// g with g^p == f, for f whose terms are all of degrees p divides.
+fn proot(f: []u64, p: u64) -> List[u64] {
+    let mut v = List[u64]()
+    let mut i: size = 0
+    while i < f.len() {
+        v.push(f[i])
+        i += p as size
+    }
+    return ztrim(v)
+}
+
+/// The distinct-degree factorization of a monic square-free f: (g, d)
+/// with g the product of f's irreducible factors of degree d.
+fn zddf(f: []u64, p: u64) -> List[(List[u64], u32)] {
+    let mut out = List[(List[u64], u32)]()
+    let mut rest = zlist(f)
+    let mut h = zx()
+    let bp = bigint.from_u64(p)
+    let mut d: u32 = 1
+    while zdeg(rest[..]) >= 2 * d as int {
+        h = zpowmod(h[..], bp.copy(), rest[..], p)
+        let g = zgcd(rest[..], zsub(h[..], zx()[..], p)[..], p)
+        if g.len() > 1 {
+            out.push((g.copy(), d))
+            rest = zquo(rest[..], g[..], p)
+            h = zrem(h[..], rest[..], p)
+        }
+        d += 1
+    }
+    if rest.len() > 1 { out.push((rest.copy(), zdeg(rest[..]) as u32)) }
+    return out
+}
+
+struct Draw {
+    s: u64
+}
+
+fn (r: mut Draw) next() -> u64 {
+    let mut s = r.s
+    s = s ^ (s << 13)
+    s = s ^ (s >> 7)
+    s = s ^ (s << 17)
+    r.s = s
+    return s
+}
+
+/// The irreducible factors of degree d of g, a monic product of such
+/// factors, by Cantor and Zassenhaus' equal-degree splitting; over
+/// GF(2) by the trace map.
+fn zedf(g: []u64, d: u32, p: u64, r: mut Draw) -> List[List[u64]] {
+    let mut out = List[List[u64]]()
+    let mut work = List[List[u64]]()
+    work.push(zlist(g))
+    // (p^d - 1) / 2, for p odd.
+    let e = bigint.from_u64(p).pow(d as u64).sub(bigint.one()).shr(1)
+    while work.len() > 0 {
+        let h = work.pop() or panic("unreachable")
+        if zdeg(h[..]) == d as int {
+            out.push(h)
+            continue
+        }
+        while true {
+            let mut a = List[u64]()
+            for _ in 0..h.len() - 1 { a.push(r.next() % p) }
+            a = ztrim(a)
+            if a.len() <= 1 { continue }
+            let b = if p == 2 {
+                // The trace a + a^2 + ... + a^(2^(d-1)) mod h.
+                let mut t = a.copy()
+                let mut s = a.copy()
+                for _ in 1..d {
+                    s = zrem(zmulp(s[..], s[..], p)[..], h[..], p)
+                    t = zadd(t[..], s[..], p)
+                }
+                t
+            } else {
+                zsub(zpowmod(a[..], e.copy(), h[..], p)[..], zone()[..], p)
+            }
+            let c = zgcd(h[..], b[..], p)
+            if c.len() > 1 && c.len() < h.len() {
+                work.push(zquo(h[..], c[..], p))
+                work.push(c)
+                break
+            }
+        }
+    }
+    return out
+}
+
+/// Whether a comes before b: by degree, then by the coefficients from
+/// the highest down.
+fn zbefore(a: []u64, b: []u64) -> bool {
+    if a.len() != b.len() { return a.len() < b.len() }
+    let mut i = a.len()
+    while i > 0 {
+        i -= 1
+        if a[i] != b[i] { return a[i] < b[i] }
+    }
+    return false
+}
+
+/// The monic irreducible factors of a monic f over GF(p), each with its
+/// multiplicity, in zbefore's order.
+fn zfactor(f: []u64, p: u64) -> List[(List[u64], u32)] {
+    let mut seed: u64 = 0x9E3779B97F4A7C15 ^ p
+    for c in f { seed = u64.wrapping_mul(seed ^ c, 0x100000001b3) | 1 }
+    let mut r = Draw{ s: seed }
+    let mut out = List[(List[u64], u32)]()
+    for (s, k) in zsqf(f, p) {
+        for (g, d) in zddf(s[..], p) {
+            for h in zedf(g[..], d, p, &r) { out.push((h.copy(), k)) }
+        }
+    }
+    out.sort(fn(a, b) { return zbefore(a.0[..], b.0[..]) })
+    return out
+}

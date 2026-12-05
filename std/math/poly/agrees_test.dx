@@ -172,3 +172,97 @@ fn agree(name: string, seed: u64, count: size, sums: []u64, draw: fn(mut Xor) ->
 @test fn gf7_agrees_with_sympy() { agree("gf7", 0x5544, gf7_count, gf7_sums[..], gf7_case) }
 
 @test fn gf_large_agrees_with_sympy() { agree("gfbig", 0x5545, gfbig_count, gfbig_sums[..], gfbig_case) }
+
+// Factoring and roots.
+
+fn small_poly(r: mut Xor, maxdeg: u64) -> Poly[bigint.Int] {
+    let n = 1 + r.below(maxdeg)
+    let mut v = List[bigint.Int]()
+    for _ in 0..n { v.push(bigint.from_int((r.below(19) as int) - 9)) }
+    v.push(bigint.from_u64(1 + r.below(5)))
+    return from_list(v)
+}
+
+fn factors_text[T: ring + equatable + copyable + formattable](fs: List[(Poly[T], u32)]) -> string {
+    let mut parts = List[string]()
+    for (g, k) in fs { parts.push(f"({g})^{k}") }
+    return strings.join(parts, " ")
+}
+
+fn fzz_case(r: mut Xor) -> string {
+    let mut f = Poly[bigint.Int].one()
+    for _ in 0..(1 + r.below(3)) {
+        let g = small_poly(&r, 4)
+        f = f * g.pow(1 + r.below(2))
+    }
+    let mut c = (r.below(7) as int) - 3
+    if c == 0 { c = 1 }
+    f = f.scale(bigint.from_int(c))
+    let (cont, fs) = factor(f)
+    let mut sum = Poly[bigint.Int].one()
+    for (g, k) in fs { sum = sum * g.pow(k as u64) }
+    assert(sum.scale(cont.copy()) == f, f"the factors of {f} multiply back to it")
+    return f"{f} | {cont} | {factors_text(fs)}"
+}
+
+fn fgf_case[M: u64](r: mut Xor) -> string {
+    let f = gf_poly[M](&r, 10)
+    let (lc, fs) = factor_mod(f)
+    if f.degree() < 1 { return f"{f} | {lc} |" }
+    return f"{f} | {lc} | {factors_text(fs)}"
+}
+
+fn fgf2_case(r: mut Xor) -> string { return fgf_case[2](&r) }
+
+fn fgf3_case(r: mut Xor) -> string { return fgf_case[3](&r) }
+
+fn fgf7_case(r: mut Xor) -> string { return fgf_case[7](&r) }
+
+fn fgfbig_case(r: mut Xor) -> string { return fgf_case[1000000007](&r) }
+
+fn roots_case(r: mut Xor) -> string {
+    let mut f = Poly[bigint.Int].one()
+    for _ in 0..(1 + r.below(3)) {
+        let g = small_poly(&r, 3)
+        f = f * g.pow(1 + r.below(2))
+    }
+    let fq = f.map(fn(c: bigint.Int) -> rational.Rational { return rational.from_bigint(c) })
+    let mut rs = List[string]()
+    for x in rational_roots(fq) { rs.push(f"{x}") }
+    return f"{f} | {strings.join(rs, " ")} | {real_roots(fq).len()}"
+}
+
+@test fn factors_agree_with_sympy() { agree("fzz", 0x5546, fzz_count, fzz_sums[..], fzz_case) }
+
+@test fn gf2_factors_agree_with_sympy() { agree("fgf2", 0x5547, fgf2_count, fgf2_sums[..], fgf2_case) }
+
+@test fn gf3_factors_agree_with_sympy() { agree("fgf3", 0x5548, fgf3_count, fgf3_sums[..], fgf3_case) }
+
+@test fn gf7_factors_agree_with_sympy() { agree("fgf7", 0x5549, fgf7_count, fgf7_sums[..], fgf7_case) }
+
+@test fn gf_large_factors_agree_with_sympy() { agree("fgfbig", 0x554a, fgfbig_count, fgfbig_sums[..], fgfbig_case) }
+
+@test fn roots_agree_with_sympy() { agree("roots", 0x554b, roots_count, roots_sums[..], roots_case) }
+
+/// Each polynomial of hard_roots has as many isolating intervals as
+/// SymPy has real roots, and each, refined to 1e-25, holds SymPy's root
+/// to 30 digits.
+@test fn hard_real_roots() {
+    let width = rational.parse("1e-25") or panic("width")
+    let slack = rational.parse("1e-27") or panic("slack")
+    for line in hard_roots {
+        let parts = strings.split(line, " | ")
+        let mut cs = List[rational.Rational]()
+        for t in strings.split(parts[1], " ") { cs.push(rational.parse(t) or panic(f"not a rational: {t}")) }
+        let f = from_list(cs)
+        let mut want = List[rational.Rational]()
+        for t in strings.split(parts[2], " ") { want.push(rational.parse(t) or panic(f"not a number: {t}")) }
+        let ivs = real_roots(f)
+        assert(ivs.len() == want.len(), f"{parts[0]}: {ivs.len()} real roots, not {want.len()}")
+        for i in 0..ivs.len() {
+            let (lo, hi) = refine(f, ivs[i], width)
+            assert(hi - lo <= width, f"{parts[0]}: refined")
+            assert(lo - slack <= want[i] && want[i] <= hi + slack, f"{parts[0]}: root {i} in ({lo.to_f64()}, {hi.to_f64()}), SymPy's {want[i].to_f64()}")
+        }
+    }
+}

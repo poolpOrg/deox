@@ -1009,7 +1009,9 @@ Each step stands alone, with its own test:
    in a probe that scans the 16 KiB below its caller's frame for any
    of them after the call. None is found; with the scrub taken out of
    the entries, the control, 41 are under the C backend and 34 under
-   LLVM. It also holds that `derive` calls `chain`'s `NAME_sb` and
+   LLVM. That is on Linux: on the macOS runner the control finds none
+   either, so the scan does not see the stack there, and the test
+   skips. The scrub is checked on Linux only. It also holds that `derive` calls `chain`'s `NAME_sb` and
    `main` derive's entry. `TestSecretWipe`, `TestSecretHasher` and
    `TestSecretNoBranch` read the bodies. The constant-time packages'
    `@ct_test`s pass under `-ct` in both backends.

@@ -1,0 +1,152 @@
+import "math/ntheory"
+import "math/poly"
+import "math/rational"
+import "tensor"
+
+fn q(n: int) -> rational.Rational { return rational.from_int(n) }
+
+fn qm(rows: size, cols: size, es: []int) -> Matrix[rational.Rational] {
+    let mut v = List[rational.Rational]()
+    for e in es { v.push(q(e)) }
+    return from_list(rows, cols, v)
+}
+
+fn gf7(rows: size, cols: size, es: []u64) -> Matrix[ntheory.Mod[7]] {
+    let mut v = List[ntheory.Mod[7]]()
+    for e in es { v.push(ntheory.of[7](e)) }
+    return from_list(rows, cols, v)
+}
+
+@test fn construction_and_text() {
+    let a = from[int](2, 3, [1, 2, 3, 4, 5, 6])
+    assert(f"{a}" == "[[1, 2, 3], [4, 5, 6]]", f"{a}")
+    assert(a.rows() == 2 && a.cols() == 3 && a.at(1, 0) == 4, "shape and entries")
+    assert(f"{a.transpose()}" == "[[1, 4], [2, 5], [3, 6]]", "transpose")
+    assert(f"{a.row(1)}" == "[[4, 5, 6]]" && f"{a.col(2)}" == "[[3], [6]]", "row and column")
+    assert(f"{a.submatrix([1, 0], [2])}" == "[[6], [3]]", "submatrix")
+    assert(f"{identity[int](2)}" == "[[1, 0], [0, 1]]", "identity")
+    assert(f"{diagonal[int]([2, 3])}" == "[[2, 0], [0, 3]]", "diagonal")
+    assert(f"{zeros[int](0, 0)}" == "[]" && f"{zeros[int](2, 0)}" == "[[], []]", "empty")
+    let mut rs = List[List[int]]()
+    let mut r0 = List[int]()
+    r0.push(1)
+    r0.push(2)
+    let mut r1 = List[int]()
+    r1.push(3)
+    r1.push(4)
+    rs.push(r0)
+    rs.push(r1)
+    assert(from_rows(rs) == from[int](2, 2, [1, 2, 3, 4]), "from_rows")
+    let mut b = a.copy()
+    b.set(0, 0, 9)
+    assert(b.at(0, 0) == 9 && a.at(0, 0) == 1, "set changes the copy only")
+    let half = a.map[rational.Rational](fn(x: int) -> rational.Rational { return q(x) / q(2) })
+    assert(f"{half}" == "[[1/2, 1, 3/2], [2, 5/2, 3]]", f"map: {half}")
+}
+
+@test fn arithmetic() {
+    let a = from[int](2, 2, [1, 2, 3, 4])
+    let b = from[int](2, 2, [0, 1, 1, 0])
+    assert(f"{a + b}" == "[[1, 3], [4, 4]]", "add")
+    assert(f"{a - b}" == "[[1, 1], [2, 4]]", "sub")
+    assert(f"{-a}" == "[[-1, -2], [-3, -4]]", "neg")
+    assert(f"{a * b}" == "[[2, 1], [4, 3]]", "mul")
+    assert(f"{a.scale(3)}" == "[[3, 6], [9, 12]]", "scale")
+    assert(f"{a ** 3}" == "[[37, 54], [81, 118]]", "pow")
+    assert(a ** 0 == identity[int](2), "pow 0")
+    let r = from[int](2, 3, [1, 0, 2, 0, 1, 1])
+    assert(f"{a * r}" == "[[1, 2, 4], [3, 4, 10]]", "rectangular")
+    assert(r.checked_mul(a).is_none(), "2x3 times 2x2")
+}
+
+@test fn tensors() {
+    let t = tensor.from[f64]([1.5, 2, 3, 4], [2, 2])
+    let m = from_tensor(t)
+    assert(m.at(0, 0) == 1.5 && m.at(1, 1) == 4.0, "from_tensor")
+    assert(to_tensor(m).at([1, 0]) == 3.0, "to_tensor")
+}
+
+@test fn determinants() {
+    let a = qm(2, 2, [1, 2, 3, 4])
+    assert(det(a) == q(-2) && det_ring(a) == q(-2), "2x2")
+    assert(det(qm(0, 0, [])) == q(1) && det_ring(qm(0, 0, [])) == q(1), "0x0")
+    assert(det(qm(3, 3, [0, 1, 2, 1, 0, 3, 4, -3, 8])) == q(-2), "a zero first pivot")
+    assert(det(qm(3, 3, [1, 2, 3, 4, 5, 6, 7, 8, 9])) == q(0), "singular")
+    let b = qm(4, 4, [2, -1, 0, 3, 1, 4, -2, 0, 0, 5, 1, -1, 3, 0, 2, 2])
+    assert(det(b) == det_ring(b), f"Bareiss {det(b)}, Berkowitz {det_ring(b)}")
+    assert(f"{charpoly(a)}" == "x**2 - 5*x - 2", f"{charpoly(a)}")
+    // Over a composite modulus, which has no division.
+    let c = from[ntheory.Mod[6]](2, 2, [
+        ntheory.of[6](2),
+        ntheory.of[6](3),
+        ntheory.of[6](3),
+        ntheory.of[6](2),
+    ])
+    assert(det_ring(c) == ntheory.of[6](1), "4 - 9 is 1 modulo 6")
+}
+
+/// The Hilbert matrix of order n, 1 / (i + j + 1).
+fn hilbert(n: size) -> Matrix[rational.Rational] {
+    let mut v = List[rational.Rational]()
+    for i in 0..n {
+        for j in 0..n { v.push(q(1) / q((i + j + 1) as int)) }
+    }
+    return from_list(n, n, v)
+}
+
+@test fn hilbert_matrices() {
+    let h = hilbert(6)
+    let want = rational.parse("1/186313420339200000") or panic("parse")
+    assert(det(h) == want, f"det H6 is {det(h)}")
+    assert(det_ring(h) == want, "Berkowitz agrees")
+    let inv = inverse(h) or panic("H6 is invertible")
+    assert(h * inv == identity[rational.Rational](6) && inv * h == identity[rational.Rational](6), "H6 times its inverse")
+    for e in inv.entries() { assert(e.is_integer(), f"H6's inverse has integer entries, not {e}") }
+}
+
+@test fn rref_and_nullspace() {
+    let a = qm(2, 3, [1, 2, 3, 2, 4, 6])
+    let (r, pivots) = rref(a)
+    assert(f"{r}" == "[[1, 2, 3], [0, 0, 0]]" && pivots.len() == 1 && pivots[0] == 0, f"{r}")
+    assert(rank(a) == 1, "rank")
+    let ns = nullspace(a)
+    assert(ns.len() == 2 && f"{ns[0]}" == "[[-2], [1], [0]]" && f"{ns[1]}" == "[[-3], [0], [1]]", "nullspace")
+    for v in ns { assert((a * v).is_zero(), "a v is zero") }
+    let b = qm(3, 4, [0, 2, 4, 2, 0, 1, 2, 1, 1, 0, 1, 1])
+    let (rb, pb) = rref(b)
+    assert(f"{rb}" == "[[1, 0, 1, 1], [0, 1, 2, 1], [0, 0, 0, 0]]", f"{rb}")
+    assert(pb.len() == 2 && pb[1] == 1, "pivots")
+    assert(nullspace(identity[rational.Rational](3)).len() == 0, "full rank")
+}
+
+@test fn inverses_and_solutions() {
+    let a = qm(2, 2, [1, 2, 3, 4])
+    let inv = inverse(a) or panic("invertible")
+    assert(f"{inv}" == "[[-2, 1], [3/2, -1/2]]", f"{inv}")
+    assert(inverse(qm(2, 2, [1, 2, 2, 4])).is_none(), "singular")
+    let b = qm(2, 1, [5, 6])
+    let x = solve(a, b) or panic("solvable")
+    assert(a * x == b, "a x = b")
+    let s = qm(2, 2, [1, 2, 2, 4])
+    assert(solve(s, qm(2, 1, [1, 3])).is_none(), "inconsistent")
+    let y = solve(s, qm(2, 1, [1, 2])) or panic("consistent")
+    assert(f"{y}" == "[[1], [0]]", "free variables zero")
+}
+
+@test fn over_gf7() {
+    let a = gf7(2, 2, [1, 2, 3, 5])
+    assert(det(a) == ntheory.of[7](6), "1*5 - 2*3 = -1 = 6")
+    let inv = inverse(a) or panic("invertible")
+    assert(f"{inv}" == "[[2, 2], [3, 6]]", f"SymPy's, not {inv}")
+    assert(det_ring(a) == det(a), "Berkowitz")
+    assert(f"{charpoly(a)}" == "x**2 + x + 6", f"{charpoly(a)}")
+}
+
+@test fn charpoly_is_det_of_x_minus_a() {
+    let a = qm(3, 3, [2, -1, 0, 1, 3, 4, -2, 0, 5])
+    let x = poly.x[rational.Rational]()
+    let xi = diagonal([x.copy(), x.copy(), x])
+    let lifted = a.map(fn(c: rational.Rational) -> poly.Poly[rational.Rational] { return poly.constant(c) })
+    assert(det_ring(xi - lifted) == charpoly(a), "det(x I - a) over Q[x]")
+    assert(charpoly(a).coeff(0) == -det(a), "the constant term is (-1)^3 det")
+}

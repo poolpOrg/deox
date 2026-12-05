@@ -19,6 +19,7 @@ import (
 // Options says what to build.
 type Options struct {
 	C       string   // the program's unit, from cgen
+	LL      string   // the LLVM backend's IR unit beside C, or empty
 	Out     string   // the module to write
 	Clang   string   // the compiler, after $DEOX_WASM_CLANG; clang when both are empty
 	Sysroot string   // wasi-libc's; Sysroot() when empty
@@ -101,6 +102,22 @@ func Build(o Options) error {
 			return err
 		}
 	}
+	objs := []string{filepath.Join(tmp, "prog.o"), filepath.Join(tmp, "deox_rt.o")}
+	if o.LL != "" {
+		// The IR unit, which names no target: clang's is wasm32's.
+		if err := os.WriteFile(filepath.Join(tmp, "prog.ll"), []byte(o.LL), 0o644); err != nil {
+			return err
+		}
+		args := []string{"--target=" + t.Triple(), level, "-Wno-override-module"}
+		if o.Debug {
+			args = append(args, "-g")
+		}
+		args = append(args, "-c", filepath.Join(tmp, "prog.ll"), "-o", filepath.Join(tmp, "prog_ll.o"))
+		if out, err := exec.Command(clang, args...).CombinedOutput(); err != nil {
+			return fmt.Errorf("compiling the IR unit for %s failed:\n%s", t, out)
+		}
+		objs = append(objs, filepath.Join(tmp, "prog_ll.o"))
+	}
 	// The host twice: without tasks, for a program that has none, which
 	// then needs no Asyncify and no binaryen; and with them, for one
 	// that has tasks or fetches (a fetch parks its task, and only the
@@ -123,8 +140,8 @@ func Build(o Options) error {
 		if takesNoWasmOpt(clang) {
 			args = append(args, "--no-wasm-opt")
 		}
-		args = append(args, "-o", out,
-			filepath.Join(tmp, "prog.o"), filepath.Join(tmp, "deox_rt.o"), filepath.Join(tmp, host),
+		args = append(args, "-o", out)
+		args = append(append(args, objs...), filepath.Join(tmp, host),
 			"-Wl,-z,stack-size=8388608", "-Wl,--stack-first", "-lwasi-emulated-getpid")
 		return exec.Command(clang, args...).CombinedOutput()
 	}
