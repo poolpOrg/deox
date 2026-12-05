@@ -29,7 +29,7 @@ func TestProgramsWithoutInt128(t *testing.T) {
 	cases := map[string][][]string{
 		"wide128.dx":       {nil, {"umul"}, {"iadd"}, {"iminus"}, {"ineg"}, {"idiv"}, {"udiv0"}, {"ushl"}, {"uconv"}, {"iconv"}},
 		"mixedints.dx":     {nil},
-		"offsettrap.dx":    {nil, {"sub"}, {"add"}, {"addneg"}},
+		"negindex.dx":      {nil, {"sub"}, {"add"}},
 		"powers.dx":        {nil, {"i128"}, {"u64"}},
 		"convert.dx":       {nil},
 		"limits.dx":        {nil},

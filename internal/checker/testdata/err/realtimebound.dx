@@ -1,6 +1,6 @@
 // Bounded time under @realtime (docs/effects.md, SPEC §6.1): a loop that
 // nothing bounds and a recursion are refused in what a @realtime
-// function reaches; @bound(n) is the way out, n a constant size above 0.
+// function reaches; @bound(n) is the way out, n a constant int above 0.
 struct Countdown { left: u8 }
 
 @realtime
@@ -82,12 +82,12 @@ const neg: int = -1
 
 fn bounds(n: size) {
     let mut i: size = 0
-    @bound(0) while i < n { i += 1 }               // ERROR "@bound(0) bounds nothing: the most rounds the loop runs is a size above 0"
+    @bound(0) while i < n { i += 1 }               // ERROR "@bound(0) bounds nothing: the most rounds the loop runs is an int above 0"
     @bound(n) while i < n { i += 1 }               // ERROR "@bound takes the most rounds the loop runs as a constant, known when the program is built"
     @bound(changing) while i < n { i += 1 }        // ERROR "@bound takes the most rounds the loop runs as a constant"
-    @bound(neg) while i < n { i += 1 }             // ERROR "@bound takes a size, and this has type int"
-    @bound(1.5) while i < n { i += 1 }             // ERROR "@bound takes a size, and this has type untyped float"
-    @bound while i < n { i += 1 }                  // ERROR "@bound takes one argument, the most rounds the loop runs, a constant size above 0: @bound(64)"
+    @bound(neg) while i < n { i += 1 }             // ERROR "@bound(-1) bounds nothing: the most rounds the loop runs is an int above 0"
+    @bound(1.5) while i < n { i += 1 }             // ERROR "@bound takes an int, and this has type untyped float"
+    @bound while i < n { i += 1 }                  // ERROR "@bound takes one argument, the most rounds the loop runs, a constant int above 0: @bound(64)"
     @bound(4) @bound(4) while i < n { i += 1 }     // ERROR "@bound is written twice; remove one"
     @inline while i < n { i += 1 }                 // ERROR "@inline does not go before a loop; @bound(n) is the attribute a loop takes"
     @soon while i < n { i += 1 }                   // ERROR "unknown attribute @soon; a loop takes @bound(n), the most rounds it runs"

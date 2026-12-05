@@ -378,7 +378,7 @@ fn counter(mem: *mut ffi.c_void, at: size) -> *mut u64 {
 fn slot[T: trivial](mem: *mut ffi.c_void, stride: size, i: u64) -> *mut Option[T] {
     unsafe {
         let base = size.wrapping_add(ffi.address[ffi.c_void](mem), slots_at)
-        return ffi.ptr_at[Option[T]](size.wrapping_add(base, size.wrapping_mul(i as size, stride)))
+        return ffi.ptr_at[Option[T]](size.wrapping_add(base, size.wrapping_mul(int.truncate(i), stride)))
     }
 }
 

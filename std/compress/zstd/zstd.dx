@@ -1040,6 +1040,7 @@ fn frame_header(data: string, at: size) -> Frame?! {
     let mut content: u64 = 0
     for i in 0..size_len { content |= data[q + i] as u64 << (8 * i as u64) }
     if size_len == 2 { content += 256 }
+    if content > int.max as u64 { return corrupt(q, "a content size past what a length holds") }
     if single { window = content as size }
     return Ok(Some(Frame{ len: len, window: window, has_size: size_len > 0, content: content as size, checksum: d & 4 != 0, dict_id: id }))
 }
