@@ -1,6 +1,6 @@
 # Crypto at hardware speed: a design sketch
 
-Status: built. Steps 1 to 15 of "How it would be built" are done,
+Status: built. Steps 1 to 16 of "How it would be built" are done,
 and their *Done* paragraphs say what was built and how it is tested;
 #456 and #535 are closed. It is
 written to find out whether the standard library's hashes and ciphers
@@ -886,7 +886,6 @@ After #72, #456 carries three more steps:
    SHA-512 hashes 16 KiB at 1.20 GB/s under gcc and 1.17 under the LLVM
    backend, from 0.63 and 0.98, with OpenSSL 1.2 times ahead where it
    was 2.3 (bench/RESULTS.md, "SHA-512 on AVX2 and BMI2").
-
 14. **Four Keccaks on AVX2.** (#535, step 6.) ML-KEM's and ML-DSA's
    samplers squeeze many SHAKE streams of one seed, each told apart by
    an index or two; four of them run at once, a stream a lane.
@@ -952,6 +951,32 @@ After #72, #456 carries three more steps:
    ML-KEM-768 decapsulates in 17.5 µs, from 31.4, every operation of
    both now ahead of OpenSSL's (bench/RESULTS.md, "ML-DSA and ML-KEM:
    the NTTs on lanes").
+16. **X25519 in radix 2^64 on MULX and ADX.** (#584.) Curve25519's
+   field as four 64-bit limbs, its product with ADX's two carry chains
+   as OpenSSL's x25519-x86_64 has it, and add-with-carry builtins for
+   multi-word arithmetic in deoxlang itself.
+
+   *Done.* Step 1 is `u64.add_carry` and `u64.sub_borrow`, with
+   `u32` forms (SPEC §4.3), and a feature of its own, `adx`
+   (`CPUID.7.0:EBX[19]`). Neither gcc nor clang emits ADCX or ADOX from
+   C, not even from `_addcarryx_u64`, so step 2 writes the field in
+   inline assembly (docs/asm.md): std/crypto/curve25519/fe64_amd64.dx
+   has the product, the square, the sum, the difference, the product by
+   121665 and the swap as blocks over raw pointers to the limbs, and
+   `x25519_adx`, `@cpu("adx", "bmi2")`, the ladder over them, which
+   `x25519` runs where the CPU has both. An element is below 2^256 and
+   reduced modulo p only when it is encoded. The swap takes its mask
+   through a pointer: MemorySanitizer reports a secret passed to a
+   block in a register. Tested against Python's integers on the field
+   vectors and on elements up to 2^256 − 1, which only this field
+   holds; the ladder against the radix 2^51 one on the edges of u and
+   on seeded inputs, and by a fuzz target; by `TestCpuKernels` under
+   `-adx`, `-bmi2` and `none`; by the `@ct_test`s of curve25519 and
+   x25519, by TestCtMsan, and by the memcheck test under Valgrind,
+   which has ADX; and by `TestWideKernelsRegisters`, which finds ADCX,
+   ADOX and MULX in `x25519_adx`. X25519 takes 19.3 µs under gcc and
+   19.8 under LLVM, from 22.8 and 25.7, against OpenSSL's 19.8
+   (bench/RESULTS.md, "X25519 in radix 2^64 on MULX and ADX").
 
 ## Open questions
 

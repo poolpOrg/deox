@@ -1,0 +1,615 @@
+// X25519's field in radix 2^64 on MULX and ADX (#584 step 2), as
+// OpenSSL's x25519-x86_64 has it: an element is four 64-bit limbs, a
+// number below 2^256 that is p = 2^255 − 19 times something plus the
+// element, and 2^256 is 38 modulo p, so a carry out of the top limb is
+// folded back in as 38. A product is a 4 by 4 schoolbook in one asm
+// block: each row of it is two carry chains run together, ADCX adding
+// the low halves of MULX's products on the carry flag and ADOX the high
+// halves on the overflow flag, which C cannot write (neither gcc nor
+// clang emits ADCX or ADOX, even from _addcarryx_u64). The square, the
+// sum, the difference, the product by 121665 and the swap are blocks
+// too, each reading and writing its operands where the ladder keeps
+// them, through raw pointers: the C compilers made the limbs' copies
+// sixteen-byte vector loads, which do not forward from the blocks'
+// eight-byte stores, and the step took 15% longer.
+//
+// What is promised about time is the radix 2^51 code's: no branch on
+// and no address made of a secret. The blocks' instructions are MULX,
+// ADCX, ADOX, ADD, ADC, SUB, SBB, AND, IMUL, XOR and MOV, each of which
+// takes the same time whatever its operands on the CPUs that have ADX,
+// and their addresses are those of the operands' arrays; the swap is a
+// mask.
+import "internal/cpu"
+
+struct Fe64 {
+    v: [4]Secret[u64]
+}
+
+// x25519_fast is the ladder in radix 2^64 where the CPU has ADX and
+// BMI2, and says whether it ran.
+fn x25519_fast(k: [32]Secret[u8], u: [32]Secret[u8], out: mut [32]Secret[u8]) -> bool {
+    if cpu.adx() && cpu.bmi2() {
+        x25519_adx(k, u, &out)
+        return true
+    }
+    return false
+}
+
+// r = a times b modulo p, below 2^256, through raw pointers to the
+// limbs where they are (rsi for r, rdi for a, rcx for b): rows of MULX
+// with the ADCX and ADOX chains into the eight words of the product,
+// the first three stored to r as rows complete them and the five words
+// in reach rotating through r8 to r12; then the high half times 38,
+// MULX again, added to the low half on the two chains, and the carry
+// out of that times 38 once more. A carry out of the last addition
+// leaves the low limb below 38·2, so the 38 it adds carries no further.
+// r is not a or b, which the rows read after r's first words are
+// written.
+@inline
+fn mul_at(rv: *mut [4]Secret[u64], av: *mut [4]Secret[u64], bv: *mut [4]Secret[u64]) {
+    unsafe {
+        asm {
+            amd64 {
+                "mov rdx, [rcx]"
+                "mulx r9, r8, [rdi]"
+                "mulx r10, rax, [rdi + 8]"
+                "add r9, rax"
+                "mulx r11, rax, [rdi + 16]"
+                "adc r10, rax"
+                "mulx r12, rax, [rdi + 24]"
+                "adc r11, rax"
+                "adc r12, 0"
+                "mov [rsi], r8"
+                "mov rdx, [rcx + 8]"
+                "xor eax, eax"
+                "mulx r14, r13, [rdi]"
+                "adcx r9, r13"
+                "adox r10, r14"
+                "mulx r14, r13, [rdi + 8]"
+                "adcx r10, r13"
+                "adox r11, r14"
+                "mulx r14, r13, [rdi + 16]"
+                "adcx r11, r13"
+                "adox r12, r14"
+                "mulx r8, r13, [rdi + 24]"
+                "adcx r12, r13"
+                "adox r8, rax"
+                "adcx r8, rax"
+                "mov [rsi + 8], r9"
+                "mov rdx, [rcx + 16]"
+                "xor eax, eax"
+                "mulx r14, r13, [rdi]"
+                "adcx r10, r13"
+                "adox r11, r14"
+                "mulx r14, r13, [rdi + 8]"
+                "adcx r11, r13"
+                "adox r12, r14"
+                "mulx r14, r13, [rdi + 16]"
+                "adcx r12, r13"
+                "adox r8, r14"
+                "mulx r9, r13, [rdi + 24]"
+                "adcx r8, r13"
+                "adox r9, rax"
+                "adcx r9, rax"
+                "mov [rsi + 16], r10"
+                "mov rdx, [rcx + 24]"
+                "xor eax, eax"
+                "mulx r14, r13, [rdi]"
+                "adcx r11, r13"
+                "adox r12, r14"
+                "mulx r14, r13, [rdi + 8]"
+                "adcx r12, r13"
+                "adox r8, r14"
+                "mulx r14, r13, [rdi + 16]"
+                "adcx r8, r13"
+                "adox r9, r14"
+                "mulx r10, r13, [rdi + 24]"
+                "adcx r9, r13"
+                "adox r10, rax"
+                "adcx r10, rax"
+                "mov r13, [rsi]"
+                "mov r14, [rsi + 8]"
+                "mov r15, [rsi + 16]"
+                "mov edx, 38"
+                "xor eax, eax"
+                "mulx r12, rdi, r12"
+                "adcx r13, rdi"
+                "adox r14, r12"
+                "mulx r8, rdi, r8"
+                "adcx r14, rdi"
+                "adox r15, r8"
+                "mulx r9, rdi, r9"
+                "adcx r15, rdi"
+                "adox r11, r9"
+                "mulx r10, rdi, r10"
+                "adcx r11, rdi"
+                "adox r10, rax"
+                "adcx r10, rax"
+                "imul r10, r10, 38"
+                "add r13, r10"
+                "adc r14, rax"
+                "adc r15, rax"
+                "adc r11, rax"
+                "sbb rax, rax"
+                "and rax, 38"
+                "add r13, rax"
+                "mov [rsi], r13"
+                "mov [rsi + 8], r14"
+                "mov [rsi + 16], r15"
+                "mov [rsi + 24], r11"
+                in("rsi") rv
+                inout("rdi") av => _
+                in("rcx") bv
+                clobber("rax", "rdx", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15")
+                options(nostack)
+            }
+        }
+    }
+}
+
+// r = a² modulo p, below 2^256: the six cross products a_i·a_j, i < j,
+// on the two chains, doubled, the four squares added along, and the
+// reduction of mul_at; ten MULX where a product takes sixteen. The
+// words of the square are r8 to r15, and r is not a.
+@inline
+fn sq_at(rv: *mut [4]Secret[u64], av: *mut [4]Secret[u64]) {
+    unsafe {
+        asm {
+            amd64 {
+                "mov rdx, [rdi]"
+                "mulx r10, r9, [rdi + 8]"
+                "mulx r11, rcx, [rdi + 16]"
+                "add r10, rcx"
+                "mulx r12, rcx, [rdi + 24]"
+                "adc r11, rcx"
+                "adc r12, 0"
+                "mov rdx, [rdi + 8]"
+                "xor eax, eax"
+                "mulx r8, rcx, [rdi + 16]"
+                "adcx r11, rcx"
+                "adox r12, r8"
+                "mulx r13, rcx, [rdi + 24]"
+                "adcx r12, rcx"
+                "adox r13, rax"
+                "mov rdx, [rdi + 16]"
+                "mulx r14, rcx, [rdi + 24]"
+                "adcx r13, rcx"
+                "adox r14, rax"
+                "adcx r14, rax"
+                "xor r15d, r15d"
+                "add r9, r9"
+                "adc r10, r10"
+                "adc r11, r11"
+                "adc r12, r12"
+                "adc r13, r13"
+                "adc r14, r14"
+                "adc r15, r15"
+                "mov rdx, [rdi]"
+                "mulx rax, r8, rdx"
+                "add r9, rax"
+                "mov rdx, [rdi + 8]"
+                "mulx rax, rcx, rdx"
+                "adc r10, rcx"
+                "adc r11, rax"
+                "mov rdx, [rdi + 16]"
+                "mulx rax, rcx, rdx"
+                "adc r12, rcx"
+                "adc r13, rax"
+                "mov rdx, [rdi + 24]"
+                "mulx rax, rcx, rdx"
+                "adc r14, rcx"
+                "adc r15, rax"
+                "mov edx, 38"
+                "xor eax, eax"
+                "mulx r12, rcx, r12"
+                "adcx r8, rcx"
+                "adox r9, r12"
+                "mulx r13, rcx, r13"
+                "adcx r9, rcx"
+                "adox r10, r13"
+                "mulx r14, rcx, r14"
+                "adcx r10, rcx"
+                "adox r11, r14"
+                "mulx r15, rcx, r15"
+                "adcx r11, rcx"
+                "adox r15, rax"
+                "adcx r15, rax"
+                "imul r15, r15, 38"
+                "add r8, r15"
+                "adc r9, rax"
+                "adc r10, rax"
+                "adc r11, rax"
+                "sbb rax, rax"
+                "and rax, 38"
+                "add r8, rax"
+                "mov [rsi], r8"
+                "mov [rsi + 8], r9"
+                "mov [rsi + 16], r10"
+                "mov [rsi + 24], r11"
+                in("rsi") rv
+                in("rdi") av
+                clobber("rax", "rcx", "rdx", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15")
+                options(nostack)
+            }
+        }
+    }
+}
+
+// r = a·b, in place: the operands are the caller's, and nothing is
+// copied, since a copy of a secret is a local wiped where it ends.
+@inline
+fn fe64_mul_to(r: mut Fe64, a: mut Fe64, b: mut Fe64) {
+    unsafe { mul_at(&r.v, &a.v, &b.v) }
+}
+
+// r = a², in place.
+@inline
+fn fe64_sq_to(r: mut Fe64, a: mut Fe64) {
+    unsafe { sq_at(&r.v, &a.v) }
+}
+
+// a·b and a² as values, for the inversion and the tests.
+fn fe64_mul(a: Fe64, b: Fe64) -> Fe64 {
+    let mut r = Fe64{ v: [0, 0, 0, 0] }
+    let mut x = a
+    let mut y = b
+    fe64_mul_to(&r, &x, &y)
+    return r
+}
+
+fn fe64_sq(a: Fe64) -> Fe64 {
+    let mut r = Fe64{ v: [0, 0, 0, 0] }
+    let mut x = a
+    fe64_sq_to(&r, &x)
+    return r
+}
+
+// r = a + b: the sum on one carry chain, a carry out of the top folded
+// back in as 38 (SBB makes it a mask, AND the 38), and once more, since
+// the first fold may carry and the second cannot. r may be a or b: both
+// are read before r is written.
+@inline
+fn add_at(rv: *mut [4]Secret[u64], av: *mut [4]Secret[u64], bv: *mut [4]Secret[u64]) {
+    unsafe {
+        asm {
+            amd64 {
+                "mov r8, [rdi]"
+                "mov r9, [rdi + 8]"
+                "mov r10, [rdi + 16]"
+                "mov r11, [rdi + 24]"
+                "add r8, [rdx]"
+                "adc r9, [rdx + 8]"
+                "adc r10, [rdx + 16]"
+                "adc r11, [rdx + 24]"
+                "sbb rax, rax"
+                "and rax, 38"
+                "add r8, rax"
+                "adc r9, 0"
+                "adc r10, 0"
+                "adc r11, 0"
+                "sbb rax, rax"
+                "and rax, 38"
+                "add r8, rax"
+                "mov [rsi], r8"
+                "mov [rsi + 8], r9"
+                "mov [rsi + 16], r10"
+                "mov [rsi + 24], r11"
+                in("rsi") rv
+                in("rdi") av
+                in("rdx") bv
+                clobber("rax", "r8", "r9", "r10", "r11")
+                options(nostack)
+            }
+        }
+    }
+}
+
+// r = a − b: a borrow out of the top is 2^256 taken, 38 too few modulo
+// p, so 38 is taken from the result, and again if that borrows. r may
+// be a or b.
+@inline
+fn sub_at(rv: *mut [4]Secret[u64], av: *mut [4]Secret[u64], bv: *mut [4]Secret[u64]) {
+    unsafe {
+        asm {
+            amd64 {
+                "mov r8, [rdi]"
+                "mov r9, [rdi + 8]"
+                "mov r10, [rdi + 16]"
+                "mov r11, [rdi + 24]"
+                "sub r8, [rdx]"
+                "sbb r9, [rdx + 8]"
+                "sbb r10, [rdx + 16]"
+                "sbb r11, [rdx + 24]"
+                "sbb rax, rax"
+                "and rax, 38"
+                "sub r8, rax"
+                "sbb r9, 0"
+                "sbb r10, 0"
+                "sbb r11, 0"
+                "sbb rax, rax"
+                "and rax, 38"
+                "sub r8, rax"
+                "mov [rsi], r8"
+                "mov [rsi + 8], r9"
+                "mov [rsi + 16], r10"
+                "mov [rsi + 24], r11"
+                in("rsi") rv
+                in("rdi") av
+                in("rdx") bv
+                clobber("rax", "r8", "r9", "r10", "r11")
+                options(nostack)
+            }
+        }
+    }
+}
+
+// r = 121665·a: four MULX by the constant, their halves added along,
+// the fifth word, below 2^17, folded in as 38 times itself, and the
+// carry of that as 38 once more. r may be a.
+@inline
+fn mul121665_at(rv: *mut [4]Secret[u64], av: *mut [4]Secret[u64]) {
+    unsafe {
+        asm {
+            amd64 {
+                "mov edx, 121665"
+                "mulx r9, r8, [rdi]"
+                "mulx r10, rax, [rdi + 8]"
+                "add r9, rax"
+                "mulx r11, rax, [rdi + 16]"
+                "adc r10, rax"
+                "mulx rcx, rax, [rdi + 24]"
+                "adc r11, rax"
+                "adc rcx, 0"
+                "imul rcx, rcx, 38"
+                "add r8, rcx"
+                "adc r9, 0"
+                "adc r10, 0"
+                "adc r11, 0"
+                "sbb rax, rax"
+                "and rax, 38"
+                "add r8, rax"
+                "mov [rsi], r8"
+                "mov [rsi + 8], r9"
+                "mov [rsi + 16], r10"
+                "mov [rsi + 24], r11"
+                in("rsi") rv
+                in("rdi") av
+                clobber("rax", "rcx", "rdx", "r8", "r9", "r10", "r11")
+                options(nostack)
+            }
+        }
+    }
+}
+
+// The operations as values, for the inversion and the tests: each
+// copies its operands, which the ladder does not.
+fn fe64_add(a: Fe64, b: Fe64) -> Fe64 {
+    let mut r = a
+    let mut x = a
+    let mut y = b
+    unsafe { add_at(&r.v, &x.v, &y.v) }
+    return r
+}
+
+fn fe64_sub(a: Fe64, b: Fe64) -> Fe64 {
+    let mut r = a
+    let mut x = a
+    let mut y = b
+    unsafe { sub_at(&r.v, &x.v, &y.v) }
+    return r
+}
+
+fn fe64_mul121665(a: Fe64) -> Fe64 {
+    let mut r = a
+    let mut x = a
+    unsafe { mul121665_at(&r.v, &x.v) }
+    return r
+}
+
+// Swaps the limbs at fv and gv where the mask at mv is all ones, and
+// leaves them where it is zero: eight-byte loads and stores, which
+// forward from the products' eight-byte stores where a sixteen-byte
+// vector load, as the C compilers make of a loop over the limbs, does
+// not. The mask is read through a pointer, as the limbs are: a secret
+// passed in a register is one MemorySanitizer reports at the block.
+@inline
+fn cswap_at(fv: *mut [4]Secret[u64], gv: *mut [4]Secret[u64], mv: *mut Secret[u64]) {
+    unsafe {
+        asm {
+            amd64 {
+                "mov rdx, [rcx]"
+                "mov r8, [rsi]"
+                "mov r9, [rdi]"
+                "mov r10, [rsi + 8]"
+                "mov r11, [rdi + 8]"
+                "mov rax, r8"
+                "xor rax, r9"
+                "and rax, rdx"
+                "xor r8, rax"
+                "xor r9, rax"
+                "mov rax, r10"
+                "xor rax, r11"
+                "and rax, rdx"
+                "xor r10, rax"
+                "xor r11, rax"
+                "mov [rsi], r8"
+                "mov [rdi], r9"
+                "mov [rsi + 8], r10"
+                "mov [rdi + 8], r11"
+                "mov r8, [rsi + 16]"
+                "mov r9, [rdi + 16]"
+                "mov r10, [rsi + 24]"
+                "mov r11, [rdi + 24]"
+                "mov rax, r8"
+                "xor rax, r9"
+                "and rax, rdx"
+                "xor r8, rax"
+                "xor r9, rax"
+                "mov rax, r10"
+                "xor rax, r11"
+                "and rax, rdx"
+                "xor r10, rax"
+                "xor r11, rax"
+                "mov [rsi + 16], r8"
+                "mov [rdi + 16], r9"
+                "mov [rsi + 24], r10"
+                "mov [rdi + 24], r11"
+                in("rsi") fv
+                in("rdi") gv
+                in("rcx") mv
+                clobber("rax", "rdx", "r8", "r9", "r10", "r11")
+                options(nostack)
+            }
+        }
+    }
+}
+
+// Swaps f and g where swap is 1, with the mask of cswap_at.
+@inline
+fn fe64_cswap(f: mut Fe64, g: mut Fe64, swap: Secret[u64]) {
+    let mut mask = subtle.barrier(u64.wrapping_sub(0, swap))
+    unsafe { cswap_at(&f.v, &g.v, &mask) }
+}
+
+fn fe64_from_bytes(b: [32]Secret[u8]) -> Fe64 {
+    let mut f = Fe64{ v: [load8(b, 0), load8(b, 8), load8(b, 16), load8(b, 24)] }
+    // The top bit of u is ignored (RFC 7748 §5).
+    f.v[3] = f.v[3] & 0x7fffffffffffffff
+    return f
+}
+
+// The canonical bytes: the bit 255 folded in as 19, which leaves a
+// number below 2^255 + 19·2, then p taken once where the number plus 19
+// reaches 2^255.
+fn fe64_to_bytes(f: Fe64) -> [32]Secret[u8] {
+    let top = f.v[3] >> 63
+    let (a0, c0) = u64.add_carry(f.v[0], u64.wrapping_mul(top, 19), 0)
+    let (a1, c1) = u64.add_carry(f.v[1], 0, c0)
+    let (a2, c2) = u64.add_carry(f.v[2], 0, c1)
+    let a3 = u64.wrapping_add(f.v[3] & 0x7fffffffffffffff, c2)
+    let (b0, d0) = u64.add_carry(a0, 19, 0)
+    let (b1, d1) = u64.add_carry(a1, 0, d0)
+    let (b2, d2) = u64.add_carry(a2, 0, d1)
+    let b3 = u64.wrapping_add(a3, d2)
+    // b = a + 19 reaches 2^255 exactly when a ≥ p, and then a − p is b
+    // without its bit 255.
+    let ge = subtle.barrier(u64.wrapping_sub(0, b3 >> 63))
+    let mut out = [32]Secret[u8]{}
+    store8(&out, 0, (b0 & ge) | (a0 & ~ge))
+    store8(&out, 8, (b1 & ge) | (a1 & ~ge))
+    store8(&out, 16, (b2 & ge) | (a2 & ~ge))
+    store8(&out, 24, ((b3 & 0x7fffffffffffffff) & ge) | (a3 & ~ge))
+    return out
+}
+
+// r = x^(2^n), n ≥ 1, in place, with t to square into.
+fn fe64_sqn_to(r: mut Fe64, x: mut Fe64, t: mut Fe64, n: int) {
+    fe64_sq_to(&r, &x)
+    for _ in 1..n {
+        fe64_sq_to(&t, &r)
+        r = t
+    }
+}
+
+// z^(p − 2), the inverse, by the addition chain of fe_invert, every
+// step in place: a value of a secret is a local, wiped where it ends.
+fn fe64_invert(z: Fe64) -> Fe64 {
+    let mut x = z
+    let mut t = z
+    let mut z2 = z
+    let mut z9 = z
+    let mut z11 = z
+    let mut y = z
+    let mut a = z
+    let mut b = z
+    let mut c = z
+    fe64_sq_to(&z2, &x)
+    fe64_sqn_to(&y, &z2, &t, 2)
+    fe64_mul_to(&z9, &y, &x)
+    fe64_mul_to(&z11, &z9, &z2)
+    fe64_sq_to(&y, &z11)
+    fe64_mul_to(&a, &y, &z9)
+    fe64_sqn_to(&y, &a, &t, 5)
+    fe64_mul_to(&b, &y, &a)
+    fe64_sqn_to(&y, &b, &t, 10)
+    fe64_mul_to(&c, &y, &b)
+    fe64_sqn_to(&y, &c, &t, 20)
+    fe64_mul_to(&x, &y, &c)
+    fe64_sqn_to(&y, &x, &t, 10)
+    fe64_mul_to(&c, &y, &b)
+    fe64_sqn_to(&y, &c, &t, 50)
+    fe64_mul_to(&a, &y, &c)
+    fe64_sqn_to(&y, &a, &t, 100)
+    fe64_mul_to(&b, &y, &a)
+    fe64_sqn_to(&y, &b, &t, 50)
+    fe64_mul_to(&a, &y, &c)
+    fe64_sqn_to(&y, &a, &t, 5)
+    fe64_mul_to(&x, &y, &z11)
+    return x
+}
+
+// The ladder of montgomery_ladder, in radix 2^64, and the result
+// encoded.
+@cpu("adx", "bmi2")
+fn x25519_adx(scalar: [32]Secret[u8], u: [32]Secret[u8], out: mut [32]Secret[u8]) {
+    let mut k = scalar
+    k[0] = k[0] & 248
+    k[31] = (k[31] & 127) | 64
+    let mut x1 = fe64_from_bytes(u)
+    let mut x2 = Fe64{ v: [1, 0, 0, 0] }
+    let mut z2 = Fe64{ v: [0, 0, 0, 0] }
+    let mut x3 = x1
+    let mut z3 = Fe64{ v: [1, 0, 0, 0] }
+    // The step's intermediates, declared once: each is written in place
+    // by the products, and wiped where the ladder ends, not at each step.
+    let mut a = z2
+    let mut b = z2
+    let mut c = z2
+    let mut d = z2
+    let mut aa = z2
+    let mut bb = z2
+    let mut da = z2
+    let mut cb = z2
+    let mut e = z2
+    let mut t = z2
+    let mut w = z2
+    let mut v = z2
+    let mut m = z2
+    let mut swap: Secret[u64] = 0
+    for i in 0..255 as size {
+        let n = size.wrapping_sub(254, i)
+        let bit = (k[(n >> 3) & 31] >> (u8.truncate(n) & 7)) as u64 & 1
+        swap = swap ^ bit
+        let mut mask = subtle.barrier(u64.wrapping_sub(0, swap))
+        unsafe {
+            cswap_at(&x2.v, &x3.v, &mask)
+            cswap_at(&z2.v, &z3.v, &mask)
+        }
+        swap = bit
+        unsafe {
+            add_at(&a.v, &x2.v, &z2.v)
+            sub_at(&b.v, &x2.v, &z2.v)
+            add_at(&c.v, &x3.v, &z3.v)
+            sub_at(&d.v, &x3.v, &z3.v)
+            // Each product next to one it does not wait for, so that
+            // the processor runs them together.
+            sq_at(&aa.v, &a.v)
+            mul_at(&da.v, &d.v, &a.v)
+            sq_at(&bb.v, &b.v)
+            mul_at(&cb.v, &c.v, &b.v)
+            add_at(&t.v, &da.v, &cb.v)
+            sub_at(&w.v, &da.v, &cb.v)
+            sub_at(&e.v, &aa.v, &bb.v)
+            mul_at(&x2.v, &aa.v, &bb.v)
+            sq_at(&x3.v, &t.v)
+            sq_at(&v.v, &w.v)
+            mul121665_at(&m.v, &e.v)
+            add_at(&t.v, &aa.v, &m.v)
+            mul_at(&z3.v, &x1.v, &v.v)
+            mul_at(&z2.v, &e.v, &t.v)
+        }
+    }
+    fe64_cswap(&x2, &x3, swap)
+    fe64_cswap(&z2, &z3, swap)
+    out = fe64_to_bytes(fe64_mul(x2, fe64_invert(z2)))
+}

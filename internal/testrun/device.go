@@ -76,7 +76,20 @@ func runOnDevice(opts Options, dir string, info *checker.Info, out io.Writer) (*
 	args := append(append([]string{}, opts.CFlags...), "-std=gnu11", "-O1", "-fno-omit-frame-pointer", "-DDX_FRAME_POINTERS")
 	args = append(args, opts.Target.ThreadFlags()...)
 	args = append(args, opts.Target.CFlags()...)
-	args = append(args, "-Wno-unused", "-Wno-parentheses-equality", "-o", bin, filepath.Join(tmp, "prog.c"), filepath.Join(tmp, "deox.c"), "-I", tmp, "-lm")
+	args = append(args, "-Wno-unused", "-Wno-parentheses-equality")
+	// A program with inline assembly is compiled on its own, with the
+	// dialect of its templates, which the runtime is not in
+	// (cgen.AsmFlags).
+	prog := filepath.Join(tmp, "prog.c")
+	if flags := cgen.AsmFlags(opts.Target, c); len(flags) > 0 {
+		obj := filepath.Join(tmp, "prog.o")
+		cargs := append(append(append([]string{}, args...), flags...), "-c", "-I", tmp, "-o", obj, prog)
+		if ccOut, err := exec.Command(opts.CC, cargs...).CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("C compilation failed:\n%s", ccOut)
+		}
+		prog = obj
+	}
+	args = append(args, "-o", bin, prog, filepath.Join(tmp, "deox.c"), "-I", tmp, "-lm")
 	// The link lines as a build links them: a framework: line is
 	// -framework, not a library of that name.
 	var libs []string

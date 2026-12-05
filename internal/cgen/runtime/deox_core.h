@@ -2017,6 +2017,70 @@ static inline void dx_ct_wipe(void *p, dx_size n) {
  * holds no thread-local: the core reaches it through dx_scrub_slot, a
  * hook, which the hosted runtime and the freestanding one define. */
 uintptr_t *dx_scrub_slot(void);
+
+/* T.add_carry and T.sub_borrow (SPEC §4.3): the sum or difference and
+ * the carry out, c's low bit the carry in. gcc 14 and clang have the
+ * add-with-carry builtins, whose chains are ADC and SBB; elsewhere two
+ * overflow builtins, which gcc sometimes leaves as SETB and a
+ * subtraction. */
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_addcll) && __has_builtin(__builtin_subcll) && __has_builtin(__builtin_addc) && __has_builtin(__builtin_subc)
+#define DX_HAVE_ADDC 1
+#endif
+#endif
+static inline dx_u64 dx_addc_u64(dx_u64 a, dx_u64 b, dx_u64 c, dx_u64 *co) {
+#ifdef DX_HAVE_ADDC
+	unsigned long long o;
+	dx_u64 r = __builtin_addcll(a, b, c & 1, &o);
+	*co = o;
+	return r;
+#else
+	dx_u64 s, r;
+	bool o1 = __builtin_add_overflow(a, b, &s), o2 = __builtin_add_overflow(s, c & 1, &r);
+	*co = o1 | o2;
+	return r;
+#endif
+}
+static inline dx_u64 dx_subb_u64(dx_u64 a, dx_u64 b, dx_u64 c, dx_u64 *co) {
+#ifdef DX_HAVE_ADDC
+	unsigned long long o;
+	dx_u64 r = __builtin_subcll(a, b, c & 1, &o);
+	*co = o;
+	return r;
+#else
+	dx_u64 s, r;
+	bool o1 = __builtin_sub_overflow(a, b, &s), o2 = __builtin_sub_overflow(s, c & 1, &r);
+	*co = o1 | o2;
+	return r;
+#endif
+}
+static inline dx_u32 dx_addc_u32(dx_u32 a, dx_u32 b, dx_u32 c, dx_u32 *co) {
+#ifdef DX_HAVE_ADDC
+	unsigned int o;
+	dx_u32 r = __builtin_addc(a, b, c & 1, &o);
+	*co = o;
+	return r;
+#else
+	dx_u32 s, r;
+	bool o1 = __builtin_add_overflow(a, b, &s), o2 = __builtin_add_overflow(s, c & 1, &r);
+	*co = o1 | o2;
+	return r;
+#endif
+}
+static inline dx_u32 dx_subb_u32(dx_u32 a, dx_u32 b, dx_u32 c, dx_u32 *co) {
+#ifdef DX_HAVE_ADDC
+	unsigned int o;
+	dx_u32 r = __builtin_subc(a, b, c & 1, &o);
+	*co = o;
+	return r;
+#else
+	dx_u32 s, r;
+	bool o1 = __builtin_sub_overflow(a, b, &s), o2 = __builtin_sub_overflow(s, c & 1, &r);
+	*co = o1 | o2;
+	return r;
+#endif
+}
+
 #if defined(__has_builtin)
 #if __has_builtin(__builtin_stack_address)
 #define DX_SP() ((uintptr_t)__builtin_stack_address())

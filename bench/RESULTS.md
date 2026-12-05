@@ -126,6 +126,48 @@ What is left looks like the overlap of one turn's last rounds and
 stores with the next one's first rounds, which OpenSSL's code arranges
 by hand: a schedule to write, not a count to cut.
 
+## 2026-12-04, crypto: X25519 in radix 2^64 on MULX and ADX
+
+#584 step 2: X25519's ladder in radix 2^64 where the CPU has ADX and
+BMI2, its field operations in inline assembly with ADX's two carry
+chains, against the ladder in radix 2^51 of the section below, which
+runs under `DEOX_CPU=-adx`. Both were timed on the same build,
+`bench/crypto/run.py --runs 5 --ms 300`, AMD Ryzen AI Max+ 395, Linux
+7.2, gcc 16.2, OpenSSL 3.6.5; the load average was 13.4 at the start,
+6.4 between the runs and 3.6 at the end, from other work on the
+machine. Every run agreed on all 45 outputs.
+
+| operation | OpenSSL (µs) | C, radix 2^51 | C, radix 2^64 | LLVM, radix 2^51 | LLVM, radix 2^64 | C / OpenSSL |
+|---|---:|---:|---:|---:|---:|---:|
+| X25519 shared secret | 19.8 | 22.8 | 19.3 | 25.7 | 19.8 | 1.0× |
+
+Ed25519 is unchanged (its points use the radix 2^51 field): signing at
+17.8, 14.5 and 13.8 µs and verification at 50.2, 48.5 and 47.3
+(OpenSSL, C, LLVM).
+
+What it took, in the order it was measured:
+
+- **The product alone in assembly** (MULX with ADCX and ADOX), the
+  operands copied into locals for the block to take their addresses,
+  and the sums in `u64.add_carry` chains: 28.6 µs under gcc, slower
+  than radix 2^51. The copies were secret locals, wiped at the end of
+  each call, and the inversion squared through them.
+- **The operands where the ladder keeps them**, through raw pointers,
+  the ladder's intermediates declared once outside its loop, the
+  inversion in place, and a squaring of its own, ten MULX where a
+  product has sixteen: LLVM 20.3 µs, gcc still 24.
+- **The sum, the difference, the product by 121665 and the swap in
+  assembly too.** gcc made the limbs' copies sixteen-byte vector loads
+  from the blocks' eight-byte stores, which do not forward, and broke
+  some carry chains into SETB and a subtraction: perf gave 2.65
+  instructions a cycle against OpenSSL's 3.4, on fewer instructions.
+  The reduction folded on the two chains, as OpenSSL's does, changed
+  nothing measurable.
+- **The step's products interleaved**, each square beside a product it
+  does not wait for and the two late squarings together, as OpenSSL
+  orders them: 96,800 cycles an operation against OpenSSL's 99,200,
+  and the table above.
+
 ## 2026-12-04, crypto: ML-KEM's NTT on AVX2 under the LLVM backend
 
 A follow-up to #535 step 6. Under the LLVM backend a `@cpu` function
