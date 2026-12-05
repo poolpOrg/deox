@@ -28,7 +28,7 @@ func (g *Gen) emitWire(inst *fnInst, wl *types.WireLayout) {
 		if inst.fn.Name() == "read" {
 			data, length = "(const uint8_t *)dx_str_data(p_s)", "p_s.len"
 		}
-		w("if (p_at > %s || %s - p_at < %d) return %s;", length, length, n, g.optNone(sig.Result))
+		w("if ((uint64_t)p_at > (uint64_t)%s || (uint64_t)(%s - p_at) < %d) return %s;", length, length, n, g.optNone(sig.Result))
 		w("const uint8_t *b_ = %s + p_at;", data)
 		w("%s v_;", g.cType(t))
 		g.wireFields(&sb, wl, "b_", "", "v_", true, 0)

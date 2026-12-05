@@ -37,7 +37,7 @@ import (
 // `match mut` binding has no facts: something else could change it.
 // A `mut` slice parameter's length is the exception: only the
 // function's own assignment of the whole slice, or &xs, changes it.
-// Indices are unsigned, so v >= 0 needs no proof.
+// An index is an int, and is proven at least zero as nonneg.go says.
 //
 // The same tests say what @nopanic asks of a divisor and a shift count
 // (Info.SafeOps): d != 0, from `if d == 0 { return }` and its kin, or
@@ -99,6 +99,8 @@ type boundsPass struct {
 	// storeArgs are the &ys a Simd's store writes through: they change
 	// ys's elements and never its length.
 	storeArgs map[ast.Expr]bool
+	// nonneg are the locals that are never negative (nonneg.go).
+	nonneg map[*types.Var]bool
 }
 
 // checkBounds runs over a function body once it has been checked.
@@ -121,6 +123,7 @@ func (c *Checker) checkBounds(body *ast.Block) {
 			}
 		}
 	})
+	p.nonneg = p.nonNegLocals(body)
 	p.stmts(body.Stmts, facts{})
 }
 
@@ -208,7 +211,7 @@ func (p *boundsPass) after(s ast.Stmt, f facts) facts {
 // copyOf gives w, just set to e, the facts of the index variable e
 // names: they are about the value, which w now holds.
 func (p *boundsPass) copyOf(w *types.Var, e ast.Expr, f facts) facts {
-	if w == nil || !p.stable(w) || !isUnsigned(w.Type) {
+	if w == nil || !p.stable(w) || !types.IsInteger(w.Type) {
 		return f
 	}
 	v := p.indexVar(e)
@@ -311,6 +314,7 @@ func (p *boundsPass) expr(e ast.Expr, f facts) {
 		}
 	case *ast.CallExpr:
 		p.lanes(x, f)
+		p.safeConv(x, f)
 		p.children(x, f)
 	case *ast.IfExpr:
 		p.ifStmt(x.If, f)
@@ -546,7 +550,7 @@ func (p *boundsPass) rangeFacts(s *ast.ForStmt, f facts) facts {
 		return f
 	}
 	v := p.c.info.Defs[bp]
-	if v == nil || v.Mutable || !isUnsigned(v.Type) {
+	if v == nil || v.Mutable || !types.IsInteger(v.Type) {
 		return f
 	}
 	if c, isConst := p.constInt(r.Hi); isConst {
@@ -584,7 +588,7 @@ func (p *boundsPass) loopPast(s *ast.ForStmt, f facts) {
 		return
 	}
 	v := p.c.info.Defs[bp]
-	if v == nil || v.Mutable || !isUnsigned(v.Type) || leavesEarly(s.Body) {
+	if v == nil || v.Mutable || !types.IsInteger(v.Type) || leavesEarly(s.Body) {
 		return
 	}
 	lo := int64(0)
@@ -772,8 +776,8 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 		return
 	}
 	idx := unparenExpr(x.Index[0])
-	if !isUnsigned(p.c.info.Types[idx]) {
-		return
+	if intBasic(p.c.info.Types[idx]) == nil {
+		return // not an integer, or an untyped one another check covers
 	}
 	n, isArray := p.arrayLen(x)
 	if c, isConst := p.constInt(idx); isConst {
@@ -798,7 +802,8 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 					}
 				}
 			case token.REM:
-				if c, isConst := p.constInt(b.Y); isConst && c > 0 && c <= n {
+				// i % c is above -c, and at least zero where i is.
+				if c, isConst := p.constInt(b.Y); isConst && c > 0 && c <= n && p.nonNegExpr(b.X, f, p.nonneg) {
 					p.prove(x)
 					return
 				}
@@ -806,7 +811,9 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 		}
 	}
 	base := p.baseVar(x)
-	if xs, k := p.lenMinus(idx); xs != nil && k >= 1 && base == xs && !p.touches(idx, xs) {
+	// xs[xs.len() - k] for an unsigned index, whose subtraction traps
+	// below zero; an int one may be negative, and keeps its check.
+	if xs, k := p.lenMinus(idx); xs != nil && k >= 1 && base == xs && !p.touches(idx, xs) && isUnsigned(p.c.info.Types[idx]) {
 		p.prove(x)
 		return
 	}
@@ -835,6 +842,9 @@ func (p *boundsPass) index(x *ast.IndexExpr, f facts) {
 				base.Name(), v.Name(), v.Name(), base.Name(), b.at.Line)
 			return
 		}
+	}
+	if !p.nonNegVar(v, f, p.nonneg) {
+		return // it may be below zero
 	}
 	for _, b := range f[v] {
 		if b.kind != below || j > b.off {
@@ -892,7 +902,7 @@ func (p *boundsPass) safeOp(n ast.Node, op token.Kind, x, y ast.Expr, f facts) {
 			}
 			break
 		}
-		if v := p.indexVar(y); v != nil {
+		if v := p.indexVar(y); v != nil && p.nonNegVar(v, f, p.nonneg) {
 			for _, fb := range f[v] {
 				if fb.kind == below && fb.of == nil && fb.off == 0 && fb.c <= width {
 					safe = true
@@ -1024,7 +1034,7 @@ func (p *boundsPass) lanes(x *ast.CallExpr, f facts) {
 		return
 	}
 	v, j := p.indexVarOff(at)
-	if v == nil || j > math.MaxInt64-(n-1) {
+	if v == nil || j > math.MaxInt64-(n-1) || !p.nonNegVar(v, f, p.nonneg) {
 		return
 	}
 	last := j + n - 1 // the offset from v of the last lane
@@ -1079,11 +1089,6 @@ func (p *boundsPass) slice(x *ast.IndexExpr, r *ast.RangeExpr) {
 }
 
 func (p *boundsPass) prove(x *ast.IndexExpr) {
-	if b, ok := p.c.info.Types[x.Index[0]].(*types.Basic); ok && !b.IsUnsigned() && !b.IsUntyped() {
-		// The facts are upper bounds: a signed index below them may
-		// still be negative, and keeps its check.
-		return
-	}
 	if p.c.info.InBounds == nil {
 		p.c.info.InBounds = map[*ast.IndexExpr]bool{}
 	}
@@ -1135,14 +1140,14 @@ func (p *boundsPass) baseName(x *ast.IndexExpr) string {
 }
 
 // indexVar is the variable e names, when facts may be about it: a
-// local of an unsigned type that only this function's code changes.
+// local of an integer type that only this function's code changes.
 func (p *boundsPass) indexVar(e ast.Expr) *types.Var {
 	id, ok := unparenExpr(e).(*ast.Ident)
 	if !ok {
 		return nil
 	}
 	v, _ := p.c.info.Uses[id].(*types.Var)
-	if v == nil || !p.stable(v) || !isUnsigned(v.Type) {
+	if v == nil || !p.stable(v) || !types.IsInteger(v.Type) {
 		return nil
 	}
 	return v

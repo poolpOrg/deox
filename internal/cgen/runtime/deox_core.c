@@ -244,7 +244,7 @@ void dx_sb_reserve(dx_sb *sb, dx_size extra) {
 
 void dx_sb_copy_within_slow(dx_sb *sb, dx_size from, dx_size n) {
 	dx_size len = sb->len;
-	if (from >= len) {
+	if ((uint64_t)from >= (uint64_t)len) {
 		if (n == 0 && from == len) return;
 		dx_panic_cstr("index out of range");
 	}

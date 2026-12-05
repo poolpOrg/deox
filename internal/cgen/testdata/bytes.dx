@@ -74,7 +74,7 @@ fn must_panic(which: string) {
         "8"  => binary.put_u32_le(&block[..], 5, 1)
         "9"  => bytes.from_string(&block[1..], s)
         "10" => slices.copy(&block[0..3], block2())
-        "11" => { discard binary.u16_le(s, 0xFFFF_FFFF_FFFF_FFFF) }
+        "11" => { discard binary.u16_le(s, 9223372036854775807) }
         _    => { }
     }
     print("no panic")

@@ -1,0 +1,14 @@
+// An index below zero is out of range as one past the end is, and an
+// int that leaves int's range traps (SPEC §4.1).
+import "os"
+
+fn main() {
+    let xs = List.filled(3, 0)
+    let args = os.args()
+    let what = if args.len() > 1 { args[1].copy() } else { "" }
+    let one = 1
+    if what == "add" { print(f"{int.max + one}") }
+    if what == "sub" { print(f"{int.min - one}") }
+    let back = -2
+    print(f"{xs[back]}")
+}

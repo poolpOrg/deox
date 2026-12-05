@@ -50,7 +50,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("if (self->len == self->cap) return (%s){ .tag = 1, .u.v_Err = { ._0 = p_x } };\n\tself->items[self->len++] = p_x;\n\treturn (%s){ .tag = 0 };", rt, rt)
 	case "prelude.List.get":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
+		body = fmt.Sprintf("if ((uint64_t)p_i >= (uint64_t)self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
 		_ = rt
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
@@ -137,7 +137,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.strbuf.len":
 		body = "return self.sb.len;"
 	case "prelude.strbuf.get":
-		body = fmt.Sprintf("if (p_i >= self.sb.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)self.sb.data[p_i]"))
+		body = fmt.Sprintf("if ((uint64_t)p_i >= (uint64_t)self.sb.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)self.sb.data[p_i]"))
 	case "prelude.strbuf.into_string":
 		body = "return dx_sb_into_string(&self.sb);"
 	case "prelude.strbuf.push_bytes":
@@ -322,7 +322,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The table at the size it would have grown to: a power of two
 		// that n entries fill to three quarters at most (mapGrow).
 		mt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif (p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = malloc(cap * sizeof(%s_ent)); m.used = calloc(cap, 1);\n\tif (m.ents == NULL || m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
+		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif ((size_t)p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = malloc(cap * sizeof(%s_ent)); m.used = calloc(cap, 1);\n\tif (m.ents == NULL || m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
 	case "prelude.List.with_capacity", "prelude.List.filled":
 		// One allocation of exactly n elements. A fill with a value
 		// that is all zero bytes asks for zeroed memory instead of
@@ -331,7 +331,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		lt := sig.Result.(*types.Named)
 		et := g.cType(lt.Args[0])
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif (p_n > SIZE_MAX / sizeof(%s)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
+		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif ((size_t)p_n > SIZE_MAX / sizeof(%s)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
 		if fn.Name() == "with_capacity" {
 			fmt.Fprintf(&sb, "\tl.items = malloc(p_n * sizeof(%s));\n\tif (l.items == NULL) dx_panic_cstr(\"out of memory\");\n\tl.cap = p_n;\n\treturn l;", et)
 		} else {
@@ -965,7 +965,40 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
 	}
+	if ps := lengthParams[key]; len(ps) > 0 {
+		var pre strings.Builder
+		for _, p := range ps {
+			fmt.Fprintf(&pre, "dx_len_check(p_%s);\n\t", p)
+		}
+		body = pre.String() + body
+	}
 	g.writeBuiltin(inst, body)
+}
+
+// lengthParams are the parameters of the builtins that are a length, a
+// capacity or a count: an int, which traps below zero (SPEC §4.1)
+// before the body takes it as a size.
+var lengthParams = map[string][]string{
+	"prelude.List.with_capacity":  {"n"},
+	"prelude.List.filled":         {"n"},
+	"prelude.Map.with_capacity":   {"n"},
+	"prelude.strbuf.copy_within":  {"n"},
+	"prelude.strbuf.push_repeat":  {"n"},
+	"prelude.strbuf.truncate":     {"n"},
+	"prelude.strbuf.reserve":      {"extra"},
+	"prelude.strbuf.remove_front": {"n"},
+	"strings..repeat":             {"n"},
+	"rand..bytes":                 {"n"},
+	"os.File.read":                {"max"},
+	"os.File.read_at":             {"max"},
+	"os..truncate":                {"size"},
+	"net.Conn.read":               {"max"},
+	"net.Udp.recv_from":           {"max"},
+	"pty..rt_read":                {"max"},
+	"runtime..with_stack":         {"bytes"},
+	"runtime..with_stack_get":     {"bytes"},
+	"ffi..string_from":            {"n"},
+	"arena..raw_with_capacity":    {"n"},
 }
 
 // dropLocal returns the statement dropping an own parameter at the end of

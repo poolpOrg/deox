@@ -91,13 +91,31 @@ fn floors(x: f64) -> int {
 
 @nopanic
 fn picks(xs: []u8, i: size) -> u8 {
-    return xs[i]                                    // ERROR "picks is @nopanic, but it indexes xs with i, which the checker cannot prove in range; loop over 0..xs.len(), or write if i >= xs.len() { return } before it"
+    return xs[i]                                    // ERROR "picks is @nopanic, but it indexes xs with i, which the checker cannot prove in range; loop over 0..xs.len(), or write if i < 0 || i >= xs.len() { return } before it"
 }
 
 @nopanic
 fn guarded(xs: []u8, i: size) -> u8 {
-    if i >= xs.len() { return 0 }
+    if i < 0 || i >= xs.len() { return 0 }
     return xs[i]
+}
+
+@nopanic
+fn above(xs: []u8, i: size) -> u8 {
+    if i >= xs.len() { return 0 }
+    return xs[i]                                    // ERROR "above is @nopanic, but it indexes xs with i, which the checker cannot prove in range"
+}
+
+@nopanic
+fn widened(xs: []u8, i: size) -> (u64, u64) {
+    let n = xs.len() as u64
+    if i < 0 { return (n, 0) }
+    return (n, i as u64)
+}
+
+@nopanic
+fn widened_below(i: size) -> u64 {
+    return i as u64                                 // ERROR "widened_below is @nopanic, but it converts i to u64, which traps when it does not fit"
 }
 
 @nopanic

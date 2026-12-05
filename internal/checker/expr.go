@@ -1351,20 +1351,6 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		}, false, true)
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
 	}
-	if (e.Op == token.ADD || e.Op == token.SUB) && sizeAndOffset(x.typ, y.typ) {
-		// A size moved by a signed amount is a size, and traps where it
-		// would leave size's range.
-		c.info.SizeOffsets[e] = true
-		c.holdOps(XlOp{Expr: e}, []xlItem{
-			{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
-			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
-		}, false, true)
-		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
-	}
-	if e.Op == token.ADD && sizeAndOffset(y.typ, x.typ) {
-		c.errorf(e.At, "offset + size is written size + offset: the size is what moves, and the sum is a size")
-		return c.invalidOp(e.At)
-	}
 	t, ok := c.sameType(x, y, e)
 	if !ok {
 		return c.invalidOp(e.At)
@@ -1752,11 +1738,6 @@ func mixedIntegers(a, b types.Type) bool {
 	x, ok1 := a.(*types.Basic)
 	y, ok2 := b.(*types.Basic)
 	return ok1 && ok2 && x.IsInteger() && y.IsInteger() && !x.IsUntyped() && !y.IsUntyped() && x.Kind != y.Kind
-}
-
-// sizeAndOffset reports whether a is size and b is offset.
-func sizeAndOffset(a, b types.Type) bool {
-	return types.Identical(a, types.Typ[types.Size]) && types.Identical(b, types.Typ[types.Offset])
 }
 
 // sameType unifies the operand types of a binary expression.

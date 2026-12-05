@@ -54,10 +54,6 @@ type Info struct {
 	// types: they compare the values, as if both were widened to a type
 	// that holds every value of each (SPEC §4.3).
 	MixedCompares map[*ast.BinaryExpr]bool
-	// SizeOffsets are the expressions size + offset and size - offset,
-	// and the assignments += and -= of an offset to a size: a size
-	// moved by a signed amount, which traps outside size's range.
-	SizeOffsets map[ast.Node]bool
 	// RingCalls are the operators of a body generic over a ring or a
 	// field T (docs/operators.md): the call of the method an instance
 	// with a type of the program's own compiles, x.add(y) for x + y,
@@ -143,7 +139,9 @@ type Info struct {
 	// SafeOps marks the divisions, remainders and shifts, a
 	// *ast.BinaryExpr or the *ast.AssignStmt of /=, %=, <<= or >>=,
 	// that the source proves cannot trap: by a constant, or by a
-	// variable a test bounds (bounds.go). The backends keep their
+	// variable a test bounds (bounds.go); and the conversions, a
+	// *ast.CallExpr, of a signed value proven at least zero to an
+	// unsigned type as wide (nonneg.go). The backends keep their
 	// checks; @nopanic reads them (docs/effects.md).
 	SafeOps map[ast.Node]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
@@ -476,7 +474,6 @@ func newInfo() *Info {
 		PatConsts:     map[*ast.BindPat]*ast.Ident{},
 		TagTests:      map[*ast.BinaryExpr]*TagTest{},
 		MixedCompares: map[*ast.BinaryExpr]bool{},
-		SizeOffsets:   map[ast.Node]bool{},
 		OpCalls:       map[ast.Expr]*ast.CallExpr{},
 		OpAssigns:     map[*ast.AssignStmt]*ast.AssignStmt{},
 		IndexMuts:     map[*ast.IndexExpr]*ast.CallExpr{},

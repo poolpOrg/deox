@@ -704,7 +704,7 @@ pub struct TreeNode[K: ordered, V] {
 }
 
 /// The index of no node.
-let tree_nil: size = 18446744073709551615
+let tree_nil: size = -1
 
 /// An empty OrderedMap.
 pub fn ordered_map[K: ordered, V]() -> OrderedMap[K, V] {

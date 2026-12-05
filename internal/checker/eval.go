@@ -1233,17 +1233,6 @@ func (ev *evaluator) binary(x *ast.BinaryExpr, want types.Type) *Value {
 	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 		return ev.compare(x)
 	}
-	if ev.info.SizeOffsets[x] {
-		a, b := ev.expr(x.X, nil), ev.expr(x.Y, nil)
-		if a == nil || b == nil {
-			return nil
-		}
-		r, trap := sizeOffset(x.Op, a.Bits, b.Bits)
-		if trap != "" {
-			return ev.failAs(EvalTrap, x, "%s", trap)
-		}
-		return &Value{Bits: r}
-	}
 	if evalBool(t) && (x.Op == token.AND || x.Op == token.OR || x.Op == token.XOR) {
 		a, b := ev.expr(x.X, t), ev.expr(x.Y, t)
 		if a == nil || b == nil {
@@ -1329,27 +1318,6 @@ func (k intKind) shift(op token.Kind, a, c uint64, csigned bool) (uint64, string
 		return uint64(int64(a) >> c), ""
 	}
 	return a >> c, ""
-}
-
-// sizeOffset is s + o or s - o, a size moved by an offset (SPEC §4.3).
-func sizeOffset(op token.Kind, s, o uint64) (uint64, string) {
-	neg := int64(o) < 0
-	mag := o
-	if neg {
-		mag = -o
-	}
-	if (op == token.ADD) == !neg {
-		r, carry := bits.Add64(s, mag, 0)
-		if carry != 0 {
-			return 0, "a size moved past size.max"
-		}
-		return r, ""
-	}
-	r, borrow := bits.Sub64(s, mag, 0)
-	if borrow != 0 {
-		return 0, "a size moved below zero"
-	}
-	return r, ""
 }
 
 func (ev *evaluator) compare(x *ast.BinaryExpr) *Value {
@@ -2192,19 +2160,6 @@ func (ev *evaluator) assign(s *ast.AssignStmt) {
 		token.SHR_ASSIGN: token.SHR, token.AND_ASSIGN: token.AND, token.OR_ASSIGN: token.OR,
 		token.XOR_ASSIGN: token.XOR,
 	}[s.Op]
-	if ev.info.SizeOffsets[s] {
-		o := ev.expr(s.RHS, nil)
-		if o == nil {
-			return
-		}
-		r, trap := sizeOffset(op, dst.Bits, o.Bits)
-		if trap != "" {
-			ev.failAs(EvalTrap, s, "%s", trap)
-			return
-		}
-		dst.Bits = r
-		return
-	}
 	if evalBool(t) && (op == token.AND || op == token.OR || op == token.XOR) {
 		v := ev.expr(s.RHS, t)
 		if v != nil {

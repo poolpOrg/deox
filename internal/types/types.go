@@ -95,6 +95,11 @@ func init() {
 	for _, bn := range basicNames {
 		Typ[bn.k] = &Basic{Kind: bn.k, Name: bn.n}
 	}
+	// Lengths, capacities, indices and offsets are int (#608 step 5).
+	// Until std, the examples and the tests are renamed, size and
+	// offset are other names of int itself.
+	Typ[Size] = Typ[Int]
+	Typ[Offset] = Typ[Int]
 }
 
 func (b *Basic) IsUntyped() bool { return b.Kind >= UntypedInt }
