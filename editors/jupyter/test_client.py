@@ -134,6 +134,13 @@ class KernelTest(unittest.TestCase):
             self.assertEqual(len(data), 1)
             self.assertTrue(data[0]["image/svg+xml"].startswith("<svg "), data[0])
             self.assertEqual(data[0]["text/plain"], "plot.Chart = Chart(bar, 1 series, 640x480)")
+            # A symbolic expression shows as its LaTeX (docs/symbolic.md,
+            # step 4), which a notebook renders with MathJax.
+            outputs.clear()
+            reply = kc.execute_interactive("import \"math/sym\"\nsym.symbol(\"x\") * sym.symbol(\"x\") + sym.sin(sym.symbol(\"x\"))\n", output_hook=outputs.append, timeout=120)
+            self.assertEqual(reply["content"]["status"], "ok")
+            data = [m["content"]["data"] for m in outputs if m["msg_type"] == "execute_result"]
+            self.assertEqual(data, [{"text/latex": "$$x^{2} + \\sin{\\left(x \\right)}$$", "text/plain": "sym.Expr = x**2 + sin(x)"}])
             reply = kc.execute_interactive("a +\n", output_hook=lambda m: None, timeout=120)
             self.assertEqual(reply["content"]["status"], "error")
         finally:
