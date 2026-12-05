@@ -23,17 +23,22 @@ type Target struct {
 	// source file differs by C library: the runtime asks the C
 	// preprocessor, which knows.
 	Libc string
-	// Board is "" or, for none/riscv32, a chip whose ISA, and later
-	// memory map and image, the build follows: "esp32c3", "esp32c6" or
-	// "esp32h2" (docs/microcontrollers.md, step 4). Like Libc it is a
-	// qualifier of the OS, written none-esp32c6/riscv32, and file
-	// selection and @build do not see it: a chip's program is
-	// none/riscv32's.
+	// Board is "" or a chip or core of a freestanding target whose ISA,
+	// and for a chip its memory map and image, the build follows: for
+	// none/riscv32 "esp32c3", "esp32c6" or "esp32h2", for none/arm the
+	// cores "cortexm0p" and "cortexm33" (docs/microcontrollers.md, step
+	// 4). Like Libc it is a qualifier of the OS, written
+	// none-esp32c6/riscv32, and file selection and @build do not see it:
+	// a chip's program is none/riscv32's.
 	Board string
 }
 
-// Boards are the chips a freestanding target may name, by architecture.
-var Boards = map[string][]string{"riscv32": {"esp32c3", "esp32c6", "esp32h2"}}
+// Boards are the chips and cores a freestanding target may name, by
+// architecture. none/arm alone is the Cortex-M4.
+var Boards = map[string][]string{
+	"riscv32": {"esp32c3", "esp32c6", "esp32h2"},
+	"arm":     {"cortexm0p", "cortexm33"},
+}
 
 var knownOS = map[string]bool{"darwin": true, "linux": true, "android": true, "ios": true, "iossimulator": true, "openbsd": true, "freebsd": true, "netbsd": true, "windows": true, "none": true, "wasi": true}
 var knownArch = map[string]bool{"amd64": true, "arm64": true, "riscv64": true, "wasm32": true, "arm": true, "riscv32": true, "386": true}
@@ -278,7 +283,7 @@ func knownList() string {
 	for _, t := range All() {
 		names = append(names, t.String())
 	}
-	return strings.Join(names, ", ") + ", linux-musl/ARCH, and the chips " + boardList("riscv32")
+	return strings.Join(names, ", ") + ", linux-musl/ARCH, the chips " + boardList("riscv32") + ", and the cores " + boardList("arm")
 }
 
 // MaxScalarAlign is the most a scalar is aligned to inside a struct, or
@@ -327,7 +332,14 @@ func (t Target) cArch() string {
 		return t.Arch
 	}
 	if t.Arch == "arm" && t.OS == "none" {
-		// A Cortex-M runs Thumb alone.
+		// A Cortex-M runs Thumb alone: the M4's ARMv7E-M, the M0+'s
+		// ARMv6-M and the M33's ARMv8-M Mainline.
+		switch t.Board {
+		case "cortexm0p":
+			return "thumbv6m"
+		case "cortexm33":
+			return "thumbv8m.main"
+		}
 		return "thumbv7em"
 	}
 	if t.Arch == "arm" {
@@ -373,7 +385,11 @@ func (t Target) Triple() string {
 		return t.cArch() + "-w64-mingw32"
 	case "none":
 		if t.Arch == "arm" {
-			return "thumbv7em-unknown-none-eabihf"
+			if t.Board == "cortexm0p" {
+				// No floating-point unit: the soft-float EABI.
+				return t.cArch() + "-unknown-none-eabi"
+			}
+			return t.cArch() + "-unknown-none-eabihf"
 		}
 		return t.cArch() + "-unknown-none"
 	case "wasi":
@@ -423,6 +439,9 @@ func (t Target) ZigTriple() string {
 		return t.cArch() + "-windows-gnu"
 	case "none":
 		if t.Arch == "arm" {
+			if t.Board == "cortexm0p" {
+				return "thumb-freestanding-eabi"
+			}
 			return "thumb-freestanding-eabihf"
 		}
 		return t.cArch() + "-freestanding-none"
