@@ -657,7 +657,7 @@ fn (sc: mut Scanner) anchor(c: u8) {
     sc.json_like = false
 }
 
-let core_tags = ["str", "int", "float", "bool", "null", "seq", "map"]
+let core_tags: [7]string = ["str", "int", "float", "bool", "null", "seq", "map"]
 
 fn (sc: mut Scanner) tag() {
     sc.save_key()

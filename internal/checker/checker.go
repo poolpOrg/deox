@@ -219,9 +219,10 @@ type Checker struct {
 	// knownTypes resolve the types a collection literal's lowering
 	// stands in for its collection (collit.go).
 	knownTypes map[*ast.KnownType]func() types.Type
-	// arrayArgs are the array literals passed for a generic parameter
-	// that is an array or a slice: arrays, not Lists, though nothing is
-	// wanted while the call's type arguments are inferred.
+	// arrayArgs are the array literals that stay arrays though nothing
+	// wants one: passed for a generic parameter that is an array or a
+	// slice, while the call's type arguments are inferred, or walked by
+	// a for loop, where nothing tells the two apart.
 	arrayArgs       map[*ast.ArrayLit]bool
 	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface

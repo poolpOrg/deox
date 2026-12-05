@@ -215,8 +215,8 @@ fn find_factor(m: bigint.Int) -> bigint.Int {
     let mut sigma: u64 = 6 + (small(m.rem(big(1000003))) or 0)
     // GMP-ECM's bounds for factors of 15, 20, 25, 30, 35, 40 and 45
     // digits, and the curves each is expected to take.
-    let b1s = [2000 as u64, 11000, 50000, 250000, 1000000, 3000000, 11000000]
-    let curves = [25, 90, 300, 700, 1800, 5100, 10600]
+    let b1s: [7]u64 = [2000 as u64, 11000, 50000, 250000, 1000000, 3000000, 11000000]
+    let curves: [7]int = [25, 90, 300, 700, 1800, 5100, 10600]
     for level in 0..7 {
         for _ in 0..curves[level as size] {
             sigma += 1

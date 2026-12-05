@@ -131,7 +131,7 @@ fn base_point() -> Point {
 fn put_niels(t: mut [3840]u64, at: size, p: Point, zinv: Fe) {
     let x = fe_mul(p.x, zinv)
     let y = fe_mul(p.y, zinv)
-    let rows = [
+    let rows: [3]Fe = [
         fe_canonical(fe_add(y, x)),
         fe_canonical(fe_sub(y, x)),
         fe_canonical(fe_mul(fe_mul(x, y), Fe{ v: const_2d })),

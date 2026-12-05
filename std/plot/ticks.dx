@@ -77,7 +77,7 @@ pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
         lo -= d
         hi += d
     }
-    let w = [0.25, 0.2, 0.5, 0.05]
+    let w: [4]f64 = [0.25, 0.2, 0.5, 0.05]
     let mf = m as f64
     let mut best = -2.0
     let mut bmin = lo
