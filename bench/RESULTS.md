@@ -13,6 +13,39 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-05, crypto: ChaCha20-Poly1305's MAC in 64 KiB pieces, Poly1305 on sixteen lanes
+
+#535, ChaCha20-Poly1305, on top of the shuffle change below. Sealing fed
+Poly1305 a group of sixteen blocks at a time, 1 KiB, and each call of
+its vector kernel takes the powers of r into lanes and sums the lanes at
+the end, a fifth of sealing's time: it now feeds the MAC from what it
+appended to its output, every 64 KiB, while that is in the cache.
+Poly1305's AVX-512 kernel has a second form from 128 blocks on, poly16:
+two sets of eight lanes, whose chains of products and carries hide each
+other's latency, each multiplied by r^16; r^9 to r^16 are made in each
+call from r^8, rather than kept in the Mac every message makes and
+wipes, which cost a tenth at 1 KiB under the LLVM backend. A real stitch,
+ChaCha20's rounds and Poly1305's products in one loop, does not fit the
+registers on AVX-512, where ChaCha20 on sixteen blocks holds sixteen of
+them and Poly1305 on two sets of lanes twenty more.
+
+`bench/crypto/run.py --runs 5 --ms 300`, main (468b0326) and this, one
+run each, AMD Ryzen AI Max+ 395, Linux 7.2, load average below 4; both
+agreed on all 45 outputs. ChaCha20-Poly1305's rows, MB/s:
+
+| size | OpenSSL | C before | C after | LLVM before | LLVM after |
+|---|---:|---:|---:|---:|---:|
+| 64 B | 211 | 171 | 171 | 186 | 184 |
+| 1 KiB | 2,687 | 1,744 | 1,881 | 1,916 | 1,914 |
+| 16 KiB | 5,749 | 3,831 | 5,179 | 4,056 | 4,626 |
+| 1 MiB | 6,178 | 4,126 | 5,800 | 4,337 | 5,100 |
+
+OpenSSL is 1.06 times ahead at 1 MiB under gcc, where it was 1.5. The
+other rows of the two runs are within 3%, but for two of main's that
+were high against every other run (BLAKE2s at 64 bytes, Ed25519's
+verification). On 1 MiB alone, ChaCha20 takes 127 µs and Poly1305 in
+the cache about 53 of sealing's 180.
+
 ## 2026-12-05, cgen: a Simd's shuffle through __builtin_shufflevector
 
 The C backend wrote a shuffle as a vector built lane by lane, and left
