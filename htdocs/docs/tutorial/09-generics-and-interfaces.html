@@ -127,8 +127,10 @@ use.</p>
 function may do with a <code>T</code>. A generic function is compiled once for
 each type it is used with, so there is no run-time cost, and the type
 arguments are inferred at the call: <code>best(players)</code>.</p>
-<p>A bare <code>T</code> can only be moved. Anything more is asked for in the bound.</p>
-<pre class="code" data-lang="dx">fn is_sorted[T](xs: []T) -&gt; bool {
+<p>In a <code>pub</code> function, a bare <code>T</code> can only be moved, and anything more is
+asked for in the bound. A private function leaves the built-in bounds
+below unwritten: the compiler reads them from its body.</p>
+<pre class="code" data-lang="dx">pub fn is_sorted[T](xs: []T) -&gt; bool {
     for i in 1..xs.len() {
         if xs[i - 1] &gt; xs[i] { return false }
     }

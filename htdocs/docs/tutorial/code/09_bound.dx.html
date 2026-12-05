@@ -34,7 +34,7 @@
 <div class="doc">
 <nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>09_bound.dx</b></nav>
 <main>
-<pre class="code source" data-lang="dx">fn is_sorted[T](xs: []T) -&gt; bool {
+<pre class="code source" data-lang="dx">pub fn is_sorted[T](xs: []T) -&gt; bool {
     for i in 1..xs.len() {
         if xs[i - 1] &gt; xs[i] { return false }
     }
