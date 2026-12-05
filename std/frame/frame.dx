@@ -425,13 +425,13 @@ struct Builder {
     buf: Buf
     n: size
     nulls: size
-    text: strbuf
+    text: string
 }
 
 fn builder() -> Builder {
     let mut buf = empty_buf()
     buf.offsets.push(0)
-    return Builder{ buf: buf, n: 0, nulls: 0, text: strbuf() }
+    return Builder{ buf: buf, n: 0, nulls: 0, text: "" }
 }
 
 fn (b: mut Builder) mark(ok: bool) {
@@ -490,7 +490,7 @@ fn (b: mut Builder) push_row(c: Column, i: size) {
 fn (b: own Builder) finish(name: string, kind: Type) -> Column {
     let Builder{ buf, n, nulls, text } = b
     let mut out = buf
-    out.text = text.into_string()
+    out.text = text
     if nulls == 0 { out.valid = List[u64]() }
     return Column{ name: name.copy(), kind: kind, buf: ref out, start: 0, len: n, nulls: nulls }
 }
@@ -524,7 +524,7 @@ pub fn (f: Frame) format() -> string {
         cells.push(col)
         widths.push(w)
     }
-    let mut out = strbuf()
+    let mut out = ""
     out.push(f"shape: ({f.height}, {f.cols.len()})\n")
     out.push(rule("┌", "┬", "┐", "─", widths))
     let mut names = List[string]()
@@ -546,13 +546,13 @@ pub fn (f: Frame) format() -> string {
         out.push(line(row, widths))
     }
     out.push(rule("└", "┴", "┘", "─", widths))
-    let s = out.into_string()
+    let s = out
     // No newline after the last line, as Polars prints it.
     return s[0..s.len() - 1].copy()
 }
 
 fn rule(left: string, mid: string, right: string, fill: string, widths: []size) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     out.push(left)
     for i in 0..widths.len() {
         if i > 0 { out.push(mid) }
@@ -560,11 +560,11 @@ fn rule(left: string, mid: string, right: string, fill: string, widths: []size) 
     }
     out.push(right)
     out.push("\n")
-    return out.into_string()
+    return out
 }
 
 fn line(texts: []string, widths: []size) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     out.push("│")
     for i in 0..widths.len() {
         if i > 0 { out.push("┆") }
@@ -573,7 +573,7 @@ fn line(texts: []string, widths: []size) -> string {
         for _ in strings.rune_count(texts[i])..widths[i] + 1 { out.push(" ") }
     }
     out.push("│\n")
-    return out.into_string()
+    return out
 }
 
 // The value at i as format shows it.

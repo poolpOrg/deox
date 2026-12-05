@@ -112,9 +112,9 @@ pub fn (m: mut Mac[H]) write(data: string) -> Result[(), io.Error] {
 pub fn (m: Mac[H]) sum() -> string {
     let mut d = [64]u8{}
     m.sum_into(&d)
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..m.outer.digest_size() { out.push_byte(d[i]) }
-    return out.into_string()
+    return out
 }
 
 /// Writes the tag of everything fed so far to the front of out and

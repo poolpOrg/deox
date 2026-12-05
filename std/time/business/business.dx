@@ -145,14 +145,14 @@ pub fn weekends(weekend: []int) -> Calendar {
 
 // The days of a weekend, Monday first: "sat sun".
 fn mask_names(mask: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 1..8 {
         let w = i % 7
         if mask & (1 << w) == 0 { continue }
         if sb.len() > 0 { sb.push(" ") }
         sb.push(day_name(w))
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The calendar that text describes, in the form the package comment

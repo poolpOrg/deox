@@ -88,7 +88,7 @@ fn run_message(code: int) -> string {
 // run decodes the block blk onto out: at most `most` bytes, with
 // matches reaching back to offset floor of out at the oldest. It
 // returns one of the codes above.
-fn run(out: mut strbuf, floor: size, blk: string, most: size) -> int {
+fn run(out: mut string, floor: size, blk: string, most: size) -> int {
     let n = blk.len()
     let mut p: size = 0
     let mut made: size = 0
@@ -144,11 +144,11 @@ fn run(out: mut strbuf, floor: size, blk: string, most: size) -> int {
 /// at most max bytes. A block does not say how long its content is:
 /// the caller knows, or sets a cap.
 pub fn decompress_block(data: string, max: size) -> string! {
-    let mut out = strbuf()
+    let mut out = ""
     let code = run(&out, 0, data, max)
     if code == run_large { return Err(TooLarge(limit: max)) }
     if code != run_ok { return corrupt(0, run_message(code)) }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // A hash table of positions for the matcher, and the data behind the
@@ -169,7 +169,7 @@ fn matcher() -> Matcher {
 
 // push_length writes what is left of a length after the 15 the token
 // holds: bytes of 255 and one below 255.
-fn push_length(out: mut strbuf, n: size) {
+fn push_length(out: mut string, n: size) {
     let mut rest = n
     while rest >= 255 {
         out.push_byte(255)
@@ -180,7 +180,7 @@ fn push_length(out: mut strbuf, n: size) {
 
 // pack compresses buf[from..to) as one block, with matches reaching
 // back to `low` at most.
-fn (m: mut Matcher) pack(out: mut strbuf, buf: string, low: size, from: size, to: size) {
+fn (m: mut Matcher) pack(out: mut string, buf: string, low: size, from: size, to: size) {
     let mut anchor = from
     let org = m.origin
     // The format keeps the last five bytes as literals and starts no
@@ -247,9 +247,9 @@ fn (m: mut Matcher) forget() {
 /// no length, no checksum. data must be shorter than 2 GiB.
 pub fn compress_block(data: string) -> string {
     let mut m = matcher()
-    let mut out = strbuf()
+    let mut out = ""
     m.pack(&out, data, 0, 0, data.len())
-    return out.into_string()
+    return out
 }
 
 /// How a frame is written.
@@ -282,7 +282,7 @@ fn block_bytes(code: int) -> size {
     }
 }
 
-fn push_u32(out: mut strbuf, v: u32) {
+fn push_u32(out: mut string, v: u32) {
     out.push_byte(u8.truncate(v))
     out.push_byte(u8.truncate(v >> 8))
     out.push_byte(u8.truncate(v >> 16))
@@ -309,10 +309,10 @@ fn framer(o: Options) -> Framer {
 
 // header writes the frame header; known is the content size when it
 // is known.
-fn (f: mut Framer) header(out: mut strbuf, known: size?) {
+fn (f: mut Framer) header(out: mut string, known: size?) {
     f.started = true
     out.push("\x04\x22\x4d\x18")
-    let mut desc = strbuf()
+    let mut desc = ""
     let mut flags: u8 = 0x40
     if f.o.independent { flags |= 0x20 }
     if f.o.block_checksum { flags |= 0x10 }
@@ -326,13 +326,13 @@ fn (f: mut Framer) header(out: mut strbuf, known: size?) {
         desc.push_byte(flags)
         desc.push_byte((f.o.block_size << 4) as u8)
     }
-    let d = desc.into_string()
+    let d = desc
     out.push(d)
     out.push_byte(u8.truncate(xxhash.sum32(d, 0) >> 8))
 }
 
 // add writes data as blocks; last ends the frame.
-fn (f: mut Framer) add(out: mut strbuf, data: string, last: bool) {
+fn (f: mut Framer) add(out: mut string, data: string, last: bool) {
     if !f.started { f.header(&out, None) }
     if f.o.content_checksum { f.sum.update(data) }
     if f.m.origin + f.m.hist.len() + data.len() > 0xF0000000 { f.m.forget() }
@@ -349,9 +349,9 @@ fn (f: mut Framer) add(out: mut strbuf, data: string, last: bool) {
             for i in 0..f.m.head.len() { f.m.head[i] = 0 }
             low = from
         }
-        let mut packed = strbuf()
+        let mut packed = ""
         f.m.pack(&packed, buf, low, from, to)
-        let mut body = packed.into_string()
+        let mut body = packed
         if body.len() >= to - from {
             body = buf[from..to].copy()
             push_u32(&out, body.len() as u32 | 0x80000000)
@@ -381,7 +381,7 @@ pub fn compress(data: string) -> string {
 /// checksums chosen.
 pub fn compress_with(data: string, o: Options) -> string {
     let mut f = framer(o)
-    let mut out = strbuf()
+    let mut out = ""
     f.header(&out, Some(data.len()))
     // In pieces, so that positions fit the 32 bits the table keeps.
     let piece: size = 1 << 30
@@ -392,7 +392,7 @@ pub fn compress_with(data: string, o: Options) -> string {
         at = end
         if at == data.len() { break }
     }
-    return out.into_string()
+    return out
 }
 
 // What a frame header says.
@@ -462,7 +462,7 @@ pub fn decompress_max(data: string, max: size) -> string! {
         r.step()?
         if r.win.len() > max { return Err(TooLarge(limit: max)) }
     }
-    let out = replace(&r.win, strbuf()).into_string()
+    let out = replace(&r.win, "")
     for f in r.sums {
         if xxhash.sum32(out[f.from..f.to], 0) != f.sum { return Err(Checksum(of: "content")) }
     }
@@ -513,7 +513,7 @@ pub struct Reader[R: io.Reader] {
     frame: Frame
     /// The decoded bytes matches may still reach, and `base`, how
     /// many bytes of output came before them and have been let go.
-    win: strbuf
+    win: string
     base: size
     /// Set by decompress: the window is the whole output, kept and
     /// never copied to ready, and `sums` the content checksums still
@@ -535,7 +535,7 @@ pub struct Reader[R: io.Reader] {
 
 /// Reads LZ4 frames from r.
 pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: legacy_frame(), win: strbuf(), base: 0, whole: false, sums: List[Span](), floor: 0, given: 0, produced: 0, sum: xxhash.new32(0), ready: List[string](), ready_at: 0, frames: 0, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: legacy_frame(), win: "", base: 0, whole: false, sums: List[Span](), floor: 0, given: 0, produced: 0, sum: xxhash.new32(0), ready: List[string](), ready_at: 0, frames: 0, why: "" }
 }
 
 // more reads from the source behind what is unread, `want` bytes when
@@ -574,7 +574,7 @@ fn (r: mut Reader[R]) collect() {
             r.given = total
             return
         }
-        let piece = r.win.substring(r.given - r.base, r.win.len())
+        let piece = r.win[r.given - r.base..r.win.len()].copy()
         r.given = total
         if r.frame.content_checksum { r.sum.update(piece) }
         r.ready.push(piece)
@@ -792,13 +792,13 @@ pub fn writer_with[W: io.Writer](w: own W, o: Options) -> Writer[W] {
 }
 
 fn (w: mut Writer[W]) emit(last: bool) -> Result[(), io.Error] {
-    let mut out = strbuf()
+    let mut out = ""
     let data = strings.join(w.pending, "")
     w.pending.clear()
     w.held = 0
     if data.len() > 0 || last { w.f.add(&out, data, last) }
     if out.len() == 0 { return Ok }
-    return w.dst.write(out.into_string())
+    return w.dst.write(out)
 }
 
 /// Compresses data onto the frame. It reaches the sink when a block

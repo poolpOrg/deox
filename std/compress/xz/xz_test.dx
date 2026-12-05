@@ -26,23 +26,23 @@ fn unhex(s: string) -> string {
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
-    return sb.into_string()
+    return sb
 }
 
 fn noise(seed: u64, n: size) -> string {
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 // mixed is what the filter fixtures hold: noise, x86 calls and jumps,
@@ -83,11 +83,11 @@ fn same(got: string, want: string) {
     let file = unhex(by_xz_lzma)
     assert(decompress_lzma(file)? == text, "an .lzma file with an end marker")
     // The same data with its size in the header.
-    let mut sized = strbuf()
+    let mut sized = ""
     sized.push(file[..5])
     for k in 0..8 as size { sized.push_byte(u8.truncate(text.len() >> (8 * k))) }
     sized.push(file[13..])
-    assert(decompress_lzma(sized.into_string())? == text, "with the size known")
+    assert(decompress_lzma(sized)? == text, "with the size known")
     same(outcome(decompress_lzma(file + "x")), f"xz: bytes after the end of the data (at byte {file.len()})")
     same(outcome(decompress_lzma(file[..file.len() - 3])), f"xz: the file ends early, at byte {file.len() - 3}, in stream 1 after 0 whole block(s)")
     same(outcome(decompress_lzma("\xe1" + file[1..])), "xz: not an lzma file (at byte 0)")
@@ -113,13 +113,13 @@ fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
 }
 
 fn read_all(r: mut Reader[Src]) -> string! {
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = r.read_some(700)?
         if piece.len() == 0 { break }
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 @test fn a_reader_decodes_what_trickles_in() -> ()! {
@@ -139,7 +139,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
     // first blocks of a file cut in its last one are still given.
     let blocks = unhex(by_xz_blocks)
     let mut cut = reader(Src{ data: blocks[..blocks.len() * 2 / 3].copy(), pos: 0, step: 1 << 30 })
-    let mut got = strbuf()
+    let mut got = ""
     let mut failed = false
     loop {
         match cut.read_some(1 << 20) {
@@ -153,17 +153,17 @@ fn read_all(r: mut Reader[Src]) -> string! {
             }
         }
     }
-    assert(got.len() >= 400 && failed && strings.starts_with(text, got.into_string()), "the blocks before the cut")
+    assert(got.len() >= 400 && failed && strings.starts_with(text, got), "the blocks before the cut")
     return Ok
 }
 
 // patched is data with the byte at `at` changed.
 fn patched(data: string, at: size, flip: u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
     sb.push(data[at + 1..])
-    return sb.into_string()
+    return sb
 }
 
 @test fn bad_files_are_errors() -> ()! {
@@ -269,7 +269,7 @@ fn (g: mut Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    let mut sb = strbuf()
+    let mut sb = ""
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -299,7 +299,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             for i in 0..n { sb.push_byte(bytes[i]) }
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn random_mutations_are_survived() {

@@ -11,7 +11,9 @@ import (
 // ---------------------------------------------------------------------------
 // Bodies
 
-func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
+// checkBodyOnce checks fd's body once, with its type parameters'
+// bounds as they are; checkBody learns them (infer.go).
+func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	d := fd.decl
 	if fd.obj.Sig == nil {
 		return

@@ -323,8 +323,9 @@ fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
 	for _, tc := range cases {
 		checkScopeCase(t, tc.name, head+fn+"    "+tc.body+"\n    return Ok\n}\nfn main() {}\n", tc.want)
 	}
+	// A pub function states its bounds; a private one's are inferred.
 	const generic = `import "task"
-fn count[T](xs: List[T]) -> Result[size, Error] {
+pub fn count[T](xs: List[T]) -> Result[size, Error] {
     with s = task.scope() {
         let h = s.start(fn() { return Ok(xs.len()) })
         s.wait()?

@@ -149,26 +149,26 @@ fn matches(g: Grammar, text: string) -> bool {
 }
 
 @test fn deep_grammars_and_inputs_are_errors_not_crashes() {
-    let mut deep = strbuf()
+    let mut deep = ""
     deep.push("S <- ")
     for _ in 0..100 { deep.push("(") }
     deep.push("'a'")
     for _ in 0..100 { deep.push(")") }
-    assert(compiles(deep.into_string()) == "peg: the grammar nests deeper than 64 at 1:70; move the inner part into a rule of its own", "nesting")
+    assert(compiles(deep) == "peg: the grammar nests deeper than 64 at 1:70; move the inner part into a rule of its own", "nesting")
     let nest = must("S <- '(' S ')' / 'x'")
-    let mut text = strbuf()
+    let mut text = ""
     for _ in 0..50 { text.push("(") }
     text.push("x")
     for _ in 0..50 { text.push(")") }
-    let ok = text.into_string()
+    let ok = text
     assert(matches(nest, ok), "fifty deep")
     match nest.parse(ok, max_depth: 20) {
         Ok(_)  => panic("accepted")
         Err(e) => assert(e.message() == "peg: rules nested deeper than 20 at byte 20", e.message())
     }
-    let mut long = strbuf()
+    let mut long = ""
     for _ in 0..200000 { long.push("(") }
-    match nest.parse(long.into_string()) {
+    match nest.parse(long) {
         Ok(_)  => panic("accepted")
         Err(e) => assert(e.message() == "peg: rules nested deeper than 10000 at byte 10000", e.message())
     }
@@ -178,10 +178,10 @@ fn matches(g: Grammar, text: string) -> bool {
     // Each A tries both alternatives and each calls A again: 2^n work
     // on n a's, which the step budget stops.
     let g = must("S <- A !.\nA <- 'a' A 'b' / 'a' A 'c' / 'a'")
-    let mut text = strbuf()
+    let mut text = ""
     for _ in 0..40 { text.push("a") }
     text.push("d")
-    let t = text.into_string()
+    let t = text
     match g.parse(t) {
         Ok(_)  => panic("accepted")
         Err(e) => match e {
@@ -304,14 +304,14 @@ fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) {
 // std/encoding/json on one document, 20 000 objects in 1.6 MB, with
 // `deox test -bench std/peg`.
 fn bench_doc(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("[")
     for i in 0..n {
         if i > 0 { sb.push(",\n") }
         sb.push(f"{{\"id\": {i}, \"name\": \"item {i}\", \"tags\": [\"a\", \"b\"], \"ok\": true, \"w\": {i}.5}}")
     }
     sb.push("]")
-    return sb.into_string()
+    return sb
 }
 
 // The fewest steps a parse of text takes: the budget it needs.
@@ -334,8 +334,8 @@ fn least_steps(g: Grammar, text: string) -> size {
     let (s, b) = (least_steps(g, small) / small.len(), least_steps(g, big) / big.len())
     assert(s <= 8 && b <= 8, f"json: {s} and {b} steps a byte")
     let e = must("E <- %prec(_O; '+' '-'; '*' '/')\n_O <- _ ([0-9]+ / '(' E ')') _\n_ <- ' '*")
-    let mut flat = strbuf()
-    let mut deep = strbuf()
+    let mut flat = ""
+    let mut deep = ""
     for i in 0..1000 {
         if i > 0 { flat.push(" + ") }
         flat.push(f"{i} * 3 - 1")
@@ -343,7 +343,7 @@ fn least_steps(g: Grammar, text: string) -> size {
     }
     deep.push("1")
     for _ in 0..1000 { deep.push(")") }
-    let (f, d) = (flat.into_string(), deep.into_string())
+    let (f, d) = (flat, deep)
     let fs = least_steps(e, f) / f.len()
     let ds = least_steps(e, d) / d.len()
     assert(fs <= 12 && ds <= 30, f"expressions: {fs} steps a byte flat, {ds} nested")

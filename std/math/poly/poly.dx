@@ -329,7 +329,7 @@ pub fn (p: Poly[T]) format() -> string {
 /// first character, a complex number or a polynomial, in parentheses.
 pub fn (p: Poly[T]) format_in(v: string) -> string {
     if p.cs.len() == 0 { return "0" }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut first = true
     let mut i = p.cs.len()
     while i > 0 {
@@ -361,7 +361,7 @@ pub fn (p: Poly[T]) format_in(v: string) -> string {
         sb.push(v)
         if i > 1 { sb.push(f"**{i}") }
     }
-    return sb.into_string()
+    return sb
 }
 
 /// Whether a coefficient's text is a sum or a difference, which needs

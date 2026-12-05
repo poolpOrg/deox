@@ -20,17 +20,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 say() { printf '== %s\n' "$*"; }
 
-# points_here NAME: whether every address NAME has, v4 and v6, is one of
-# this server's, so that Let's Encrypt's check reaches it.
-points_here() {
-	mine=$(ip -o addr show scope global | awk '{sub("/.*", "", $4); print $4}')
-	theirs=$(getent ahosts "$1" | awk '{print $1}' | sort -u)
-	[ -n "$theirs" ] || return 1
-	for a in $theirs; do
-		echo "$mine" | grep -qxF "$a" || return 1
-	done
-}
-
 [ "$(id -u)" = 0 ] || { echo "setup.sh: run it as root" >&2; exit 1; }
 
 say "packages"
@@ -119,21 +108,22 @@ systemctl reload nginx
 
 say "certificate"
 # Let's Encrypt, by certbot's webroot; certbot.timer renews it, and the
-# deploy hook reloads nginx when it has. Asked for only once the names
-# point here, which `dig` tells.
+# deploy hook reloads nginx when it has. Let's Encrypt resolves the names
+# itself, so certbot is asked whatever this server's resolver still has
+# cached; when the names do not point here yet it fails, and the site
+# stays on HTTP until setup.sh runs again.
 install -d /etc/letsencrypt/renewal-hooks/deploy
 printf '#!/bin/sh\nsystemctl reload nginx\n' >/etc/letsencrypt/renewal-hooks/deploy/reload-nginx
 chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
 if [ ! -e "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
-	if points_here "$DOMAIN" && points_here "www.$DOMAIN"; then
-		certbot certonly -n --agree-tos --register-unsafely-without-email \
-			--webroot -w /var/www/acme -d "$DOMAIN" -d "www.$DOMAIN"
+	if certbot certonly -n --agree-tos --register-unsafely-without-email \
+		--webroot -w /var/www/acme -d "$DOMAIN" -d "www.$DOMAIN"; then
 		install -m 0644 "$here/nginx/deox.cc.conf" /etc/nginx/sites-available/$DOMAIN
 		nginx -t -q
 		systemctl reload nginx
 	else
-		echo "setup.sh: $DOMAIN or www.$DOMAIN does not point here yet (A and AAAA): no"
-		echo "          certificate; run setup.sh again once they do."
+		echo "setup.sh: no certificate for $DOMAIN and www.$DOMAIN: do they point here"
+		echo "          (A and AAAA)? The site stays on HTTP; run setup.sh again."
 	fi
 fi
 systemctl enable --now certbot.timer >/dev/null 2>&1

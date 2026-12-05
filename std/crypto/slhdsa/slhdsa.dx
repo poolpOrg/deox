@@ -806,9 +806,9 @@ pub fn (sk: PrivateKey) bytes() -> string {
 pub fn (pk: PublicKey) bytes() -> string { return pk.b.copy() }
 
 fn bytes_of(b: List[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..b.len() { sb.push_byte(b[i]) }
-    return sb.into_string()
+    return sb
 }
 
 /// slh_sign_internal (Algorithm 19): the signature of m as it is, with
@@ -880,12 +880,12 @@ pub fn (pk: PublicKey) verify_internal(m: string, sig: string) -> bool {
 // context before the message.
 fn framed(msg: string, ctx: string) -> string! {
     if ctx.len() > 255 { return Err(ContextLength(got: ctx.len())) }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte(0)
     sb.push_byte(ctx.len() as u8)
     sb.push(ctx)
     sb.push(msg)
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// The signature of msg in the context ctx with no randomness: PK.seed

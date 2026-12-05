@@ -59,7 +59,7 @@ fn (x: mut Xor) below(n: u64) -> u64 { return x.next() % n }
 
 // Text that mixes scripts, marks, Hangul, emoji and broken bytes.
 fn random_text(x: mut Xor) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..x.below(24) {
         let kind = x.below(10)
         if kind == 0 {
@@ -85,7 +85,7 @@ fn random_text(x: mut Xor) -> string {
             sb.push_byte((32 + x.below(95)) as u8)
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn properties_of_random_text() {
@@ -101,20 +101,20 @@ fn random_text(x: mut Xor) -> string {
             // Cut anywhere, a Normalizer gives the same.
             let cut = x.below(s.len() as u64 + 1) as size
             let mut z = normalizer(f)
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.push(z.write(s[..cut]))
             sb.push(z.write(s[cut..]))
             sb.push(z.finish())
-            assert(sb.into_string() == n, f"round {round}: a Normalizer cut at {cut} disagrees")
+            assert(sb == n, f"round {round}: a Normalizer cut at {cut} disagrees")
         }
         assert(nfd(nfc(s)) == nfd(s) && nfkd(nfkc(s)) == nfkd(s), f"round {round}: composing loses something")
         let parts = graphemes(s)
-        let mut joined = strbuf()
+        let mut joined = ""
         for p in parts {
             assert(p.len() > 0, f"round {round}: an empty cluster")
             joined.push(p)
         }
-        assert(joined.into_string() == s, f"round {round}: the clusters do not join back")
+        assert(joined == s, f"round {round}: the clusters do not join back")
         assert(grapheme_count(s) == parts.len(), f"round {round}: grapheme_count disagrees with graphemes")
         assert(width(s) <= 2 * s.len(), f"round {round}: an impossible width")
         let folded = fold_string(s)
@@ -125,13 +125,13 @@ fn random_text(x: mut Xor) -> string {
 @test fn a_long_run_of_marks_is_linear() {
     // 200 000 marks in descending class order would cost 2e10 steps by
     // insertion.
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("a")
     for i in 0..100000 {
         sb.push_rune(0x301 as u32 as rune)
         sb.push_rune(0x323 as u32 as rune)
     }
-    let n = nfd(sb.into_string())
+    let n = nfd(sb)
     assert(n.len() == 1 + 400000, "nothing is lost")
     assert(n[1] == 0xCC && n[2] == 0xA3 && n[n.len() - 1] == 0x81, "the dots below come first, the acutes after")
 }

@@ -114,12 +114,12 @@ fn word(e: Error) -> string {
     ]
     for m in 0..Rounding.count() {
         let mode = Rounding.from_ordinal(m) or panic("mode")
-        let mut sb = strbuf()
+        let mut sb = ""
         for i in 0..xs.len() {
             if i > 0 { sb.push(" ") }
             sb.push(f"{d(xs[i]).round(0, mode)}")
         }
-        assert(sb.into_string() == want[m as size], f"mode {m}")
+        assert(sb == want[m as size], f"mode {m}")
     }
     assert(f"{d("2.675").round(2, HalfEven)}" == "2.68" && f"{d("2.665").round(2, HalfEven)}" == "2.66", "the tie a float cannot hold")
     assert(f"{d("9.995").round(2, HalfUp)}" == "10.00" && f"{d("1.5").round(5, Up)}" == "1.5", "a carry; and nothing to round")
@@ -219,7 +219,7 @@ fn pair(r: Result[(Decimal, Decimal), Error]) -> string {
 }
 
 fn case_text(a: Decimal, b: Decimal, mode: Rounding, scale: u32) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"{show(a.add(b))} {show(a.sub(b))} {show(a.mul(b))} {show(a.mul_round(b, scale, mode))} {show(a.div(b, scale, mode))}")
     sb.push(f" {pair(a.div_rem(b))} {a.compare(b)} {a.round(scale, mode)} {show(a.quantize(scale, mode))} {a.normalize()}")
     sb.push(f" {a.to_scientific()} {a.to_f64():.16e}")
@@ -238,7 +238,7 @@ fn case_text(a: Decimal, b: Decimal, mode: Rounding, scale: u32) -> string {
     same(a.mul(b), fn() -> Decimal { return a * b }, "*")
     assert(-a == a.neg() && (-a).scale() == a.scale(), "-a is a.neg()")
     assert((a < b) == (a.compare(b) < 0) && (a >= b) == (a.compare(b) >= 0), "the comparisons are compare")
-    return sb.into_string()
+    return sb
 }
 
 // Where the method has a value, the operator has the same one, digit
@@ -286,7 +286,7 @@ fn mix(x: u64, s: string) -> u64 {
     let alphabet = "0123456789..eE+-_ ,xnaif\x00\xff"
     let mut accepted: size = 0
     for round in 0..40000 {
-        let mut sb = strbuf()
+        let mut sb = ""
         let len = (r.next() % 60) as size
         for _ in 0..len {
             if r.next() % 6 == 0 {
@@ -295,7 +295,7 @@ fn mix(x: u64, s: string) -> u64 {
                 sb.push_byte('0' as u8 + (r.next() % 10) as u8)
             }
         }
-        let s = sb.into_string()
+        let s = sb
         match parse(s) {
             Ok(v)  => {
                 accepted += 1
@@ -307,17 +307,17 @@ fn mix(x: u64, s: string) -> u64 {
     }
     assert(accepted > 2000, "some of them are numbers")
     // Long texts cost their length and allocate nothing that grows.
-    let mut zeros = strbuf()
+    let mut zeros = ""
     zeros.push("0.")
     for _ in 0..2000000 { zeros.push_byte('0') }
-    assert(show(parse(zeros.into_string())) == "0.00000000000000000000000000000000000000", "two million zeros are zero")
-    let mut nines = strbuf()
+    assert(show(parse(zeros)) == "0.00000000000000000000000000000000000000", "two million zeros are zero")
+    let mut nines = ""
     for _ in 0..2000000 { nines.push_byte('9') }
-    assert(show(parse(nines.into_string())) == "error: overflow", "two million nines do not fit")
-    let mut far = strbuf()
+    assert(show(parse(nines)) == "error: overflow", "two million nines do not fit")
+    let mut far = ""
     far.push("1e")
     for _ in 0..100000 { far.push_byte('9') }
-    assert(show(parse(far.into_string())) == "error: overflow", "an exponent of 100 000 digits")
+    assert(show(parse(far)) == "error: overflow", "an exponent of 100 000 digits")
 }
 
 @bench fn add_money(n: int) {

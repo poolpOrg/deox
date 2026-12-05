@@ -2,9 +2,9 @@ import "strings"
 
 // A value on one line, in flow style.
 fn show(v: Value) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     write_flow(v, &sb)
-    return sb.into_string()
+    return sb
 }
 
 // The text parses, and shows as want.
@@ -126,7 +126,7 @@ spec:
 
 @test fn aliases_of_aliases_are_bounded() {
     // The billion laughs: each level holds nine of the one before.
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("a: &a [x, x, x, x, x, x, x, x, x]\n")
     let names = ["b", "c", "d", "e", "f", "g", "h", "i"]
     let mut prev = "a".copy()
@@ -134,7 +134,7 @@ spec:
         sb.push(f"{n}: &{n} [*{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}]\n")
         prev = n.copy()
     }
-    refuses(sb.into_string(), "the aliases expand to more than")
+    refuses(sb, "the aliases expand to more than")
 }
 
 @test fn documents_of_a_stream() -> Result[(), Error] {
@@ -184,19 +184,19 @@ spec:
 }
 
 @test fn nesting_is_limited() {
-    let mut flow = strbuf()
+    let mut flow = ""
     for _ in 0..200 { flow.push("[") }
     for _ in 0..200 { flow.push("]") }
-    match parse(flow.into_string()) {
+    match parse(flow) {
         Err(TooDeep(_, _, _, limit)) => assert(limit == max_depth, "the limit")
         _ => panic("deep flow nesting was not refused")
     }
-    let mut block = strbuf()
+    let mut block = ""
     for i in 0..200 {
         for _ in 0..i { block.push(" ") }
         block.push("- \n")
     }
-    match parse(block.into_string()) {
+    match parse(block) {
         Err(_) => { }
         Ok(_)  => panic("deep block nesting was not refused")
     }

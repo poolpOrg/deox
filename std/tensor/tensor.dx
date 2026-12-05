@@ -982,14 +982,14 @@ pub fn (t: Tensor[T]) format() -> string {
     if t.dims.len() == 0 {
         return texts[0].copy()
     }
-    let mut out = strbuf()
+    let mut out = ""
     let mut k: size = 0
     write_axis(&out, t.dims[..], 0, texts[..], width, &k)
-    return out.into_string()
+    return out
 }
 
 // Writes the elements under axis a, from texts[k] on, to out.
-fn write_axis(out: mut strbuf, dims: []size, a: size, texts: []string, width: size, k: mut size) {
+fn write_axis(out: mut string, dims: []size, a: size, texts: []string, width: size, k: mut size) {
     out.push("[")
     for i in 0..dims[a] {
         if a + 1 == dims.len() {
@@ -1074,14 +1074,14 @@ fn same_except(a: []size, b: []size, axis: size) -> bool {
 
 // The shape as text, "[2, 3]".
 fn shape_string(shape: []size) -> string {
-    let mut s = strbuf()
+    let mut s = ""
     s.push("[")
     for i in 0..shape.len() {
         if i > 0 { s.push(", ") }
         s.push(f"{shape[i]}")
     }
     s.push("]")
-    return s.into_string()
+    return s
 }
 
 // The offset of an element in a tensor's elements, for the method op.
