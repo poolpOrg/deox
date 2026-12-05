@@ -336,7 +336,7 @@ func (cp *capsPass) walk(fc *FuncCaps, file string, n any) {
 			}
 			if t := info.Types[e]; t != nil {
 				switch n.(type) {
-				case *ast.CallExpr, *ast.StructLit, *ast.ArrayLit, *ast.TupleLit:
+				case *ast.CallExpr, *ast.StructLit, *ast.ArrayLit, *ast.CollectionLit, *ast.TupleLit:
 					cp.dropsOf(fc, file, e.Pos(), t)
 				}
 			}

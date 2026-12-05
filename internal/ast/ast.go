@@ -348,6 +348,13 @@ type NamedType struct {
 	End  token.Pos // the closing bracket, when there are arguments
 }
 
+// KnownType is a type the checker resolves itself, standing in the
+// code it builds for a literal (a CollectionLit's lowering), which no
+// source spells.
+type KnownType struct {
+	At token.Pos
+}
+
 // ArrayType is `[N]T`.
 type ArrayType struct {
 	At   token.Pos
@@ -412,6 +419,7 @@ func (t *NamedType) Pos() token.Pos   { return t.At }
 func (t *ConstType) Pos() token.Pos   { return t.At }
 func (t *UnitArgType) Pos() token.Pos { return t.At }
 func (t *ArrayType) Pos() token.Pos   { return t.At }
+func (t *KnownType) Pos() token.Pos   { return t.At }
 func (t *SliceType) Pos() token.Pos   { return t.At }
 func (t *TupleType) Pos() token.Pos   { return t.At }
 func (t *RefType) Pos() token.Pos     { return t.At }
@@ -427,6 +435,7 @@ func (*BoundSet) typeNode()    {}
 func (*BoundParam) typeNode()  {}
 func (*BorrowType) typeNode()  {}
 func (*ArrayType) typeNode()   {}
+func (*KnownType) typeNode()   {}
 func (*SliceType) typeNode()   {}
 func (*TupleType) typeNode()   {}
 func (*RefType) typeNode()     {}
@@ -845,13 +854,36 @@ type TupleLit struct {
 	End   token.Pos // the closing parenthesis
 }
 
-// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` / `[]T{a, b}` with an explicit
-// type; `[N]T{}` is a zeroed array.
+// ArrayLit is `[a, b, c]`, or `[N]T{a, b}` with an explicit type;
+// `[N]T{}` is a zeroed array.
 type ArrayLit struct {
 	At    token.Pos
 	Type  Type // nil for the untyped form
 	Elems []Expr
 	End   token.Pos // the closing bracket or brace
+}
+
+// CollKind says what a CollectionLit makes.
+type CollKind int
+
+const (
+	ListColl CollKind = iota // [T][a, b]
+	SetColl                  // [T]{a, b}
+	MapColl                  // [K, V]{k: v}
+)
+
+// CollectionLit is a list, set or map literal (SPEC §4.2): `[T][a, b]`,
+// `[T]{a, b}` and `[K, V]{k: v}`, or `[]{a, b}` and `[]{k: v}` with the
+// types left out, when Types is nil. Elems are a list's or a set's
+// elements and a map's keys; Values are a map's values.
+type CollectionLit struct {
+	At     token.Pos
+	Kind   CollKind
+	Types  []Type
+	Elems  []Expr
+	Values []Expr
+	Open   token.Pos // the bracket or brace that opens the elements
+	End    token.Pos // the closing bracket or brace
 }
 
 // ParenExpr is `(x)`.
@@ -957,53 +989,55 @@ type ChanExpr struct {
 // allowed, such as a generic argument or a conversion target.
 type TypeExpr struct{ T Type }
 
-func (e *Ident) Pos() token.Pos        { return e.At }
-func (e *BasicLit) Pos() token.Pos     { return e.At }
-func (e *FString) Pos() token.Pos      { return e.At }
-func (e *CmdLit) Pos() token.Pos       { return e.At }
-func (e *UnaryExpr) Pos() token.Pos    { return e.At }
-func (e *BinaryExpr) Pos() token.Pos   { return e.At }
-func (e *RangeExpr) Pos() token.Pos    { return e.At }
-func (e *CallExpr) Pos() token.Pos     { return e.At }
-func (e *IndexExpr) Pos() token.Pos    { return e.At }
-func (e *SelectorExpr) Pos() token.Pos { return e.At }
-func (e *StructLit) Pos() token.Pos    { return e.At }
-func (e *TupleLit) Pos() token.Pos     { return e.At }
-func (e *ArrayLit) Pos() token.Pos     { return e.At }
-func (e *ParenExpr) Pos() token.Pos    { return e.At }
-func (e *FuncLit) Pos() token.Pos      { return e.At }
-func (e *IfExpr) Pos() token.Pos       { return e.If.At }
-func (e *MatchExpr) Pos() token.Pos    { return e.At }
-func (e *BlockExpr) Pos() token.Pos    { return e.Block.At }
-func (e *TryExpr) Pos() token.Pos      { return e.At }
-func (e *OrExpr) Pos() token.Pos       { return e.At }
-func (e *ControlExpr) Pos() token.Pos  { return e.At }
-func (e *ChanExpr) Pos() token.Pos     { return e.At }
-func (e *TypeExpr) Pos() token.Pos     { return e.T.Pos() }
+func (e *Ident) Pos() token.Pos         { return e.At }
+func (e *BasicLit) Pos() token.Pos      { return e.At }
+func (e *FString) Pos() token.Pos       { return e.At }
+func (e *CmdLit) Pos() token.Pos        { return e.At }
+func (e *UnaryExpr) Pos() token.Pos     { return e.At }
+func (e *BinaryExpr) Pos() token.Pos    { return e.At }
+func (e *RangeExpr) Pos() token.Pos     { return e.At }
+func (e *CallExpr) Pos() token.Pos      { return e.At }
+func (e *IndexExpr) Pos() token.Pos     { return e.At }
+func (e *SelectorExpr) Pos() token.Pos  { return e.At }
+func (e *StructLit) Pos() token.Pos     { return e.At }
+func (e *TupleLit) Pos() token.Pos      { return e.At }
+func (e *ArrayLit) Pos() token.Pos      { return e.At }
+func (e *CollectionLit) Pos() token.Pos { return e.At }
+func (e *ParenExpr) Pos() token.Pos     { return e.At }
+func (e *FuncLit) Pos() token.Pos       { return e.At }
+func (e *IfExpr) Pos() token.Pos        { return e.If.At }
+func (e *MatchExpr) Pos() token.Pos     { return e.At }
+func (e *BlockExpr) Pos() token.Pos     { return e.Block.At }
+func (e *TryExpr) Pos() token.Pos       { return e.At }
+func (e *OrExpr) Pos() token.Pos        { return e.At }
+func (e *ControlExpr) Pos() token.Pos   { return e.At }
+func (e *ChanExpr) Pos() token.Pos      { return e.At }
+func (e *TypeExpr) Pos() token.Pos      { return e.T.Pos() }
 
-func (*Ident) exprNode()        {}
-func (*BasicLit) exprNode()     {}
-func (*FString) exprNode()      {}
-func (*CmdLit) exprNode()       {}
-func (*UnaryExpr) exprNode()    {}
-func (*BinaryExpr) exprNode()   {}
-func (*RangeExpr) exprNode()    {}
-func (*CallExpr) exprNode()     {}
-func (*IndexExpr) exprNode()    {}
-func (*SelectorExpr) exprNode() {}
-func (*StructLit) exprNode()    {}
-func (*TupleLit) exprNode()     {}
-func (*ArrayLit) exprNode()     {}
-func (*ParenExpr) exprNode()    {}
-func (*FuncLit) exprNode()      {}
-func (*IfExpr) exprNode()       {}
-func (*MatchExpr) exprNode()    {}
-func (*BlockExpr) exprNode()    {}
-func (*TryExpr) exprNode()      {}
-func (*OrExpr) exprNode()       {}
-func (*ControlExpr) exprNode()  {}
-func (*ChanExpr) exprNode()     {}
-func (*TypeExpr) exprNode()     {}
+func (*Ident) exprNode()         {}
+func (*BasicLit) exprNode()      {}
+func (*FString) exprNode()       {}
+func (*CmdLit) exprNode()        {}
+func (*UnaryExpr) exprNode()     {}
+func (*BinaryExpr) exprNode()    {}
+func (*RangeExpr) exprNode()     {}
+func (*CallExpr) exprNode()      {}
+func (*IndexExpr) exprNode()     {}
+func (*SelectorExpr) exprNode()  {}
+func (*StructLit) exprNode()     {}
+func (*TupleLit) exprNode()      {}
+func (*ArrayLit) exprNode()      {}
+func (*CollectionLit) exprNode() {}
+func (*ParenExpr) exprNode()     {}
+func (*FuncLit) exprNode()       {}
+func (*IfExpr) exprNode()        {}
+func (*MatchExpr) exprNode()     {}
+func (*BlockExpr) exprNode()     {}
+func (*TryExpr) exprNode()       {}
+func (*OrExpr) exprNode()        {}
+func (*ControlExpr) exprNode()   {}
+func (*ChanExpr) exprNode()      {}
+func (*TypeExpr) exprNode()      {}
 
 // ---------------------------------------------------------------------------
 // Patterns

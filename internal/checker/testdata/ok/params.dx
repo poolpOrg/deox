@@ -177,7 +177,7 @@ fn main() {
     let f = connect
     print(f("e", 1, 2))
     let g = sum
-    print(f"{g([4, 5][..])}")
+    print(f"{g([4, 5])}")
 
     let a = f"a{1}"
     let b = f"bb{2}"

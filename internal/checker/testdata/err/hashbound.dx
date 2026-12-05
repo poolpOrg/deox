@@ -59,7 +59,7 @@ fn main() {
     let folded = Map[Folded, int]()                 // ERROR "Folded cannot be hashed: it has an equals() method and no hash()"
     let lists = Set[List[int]]()                    // ERROR "List[int] cannot be hashed"
     let j = Job{ name: "a", run: fn() => 1 }
-    let n = count([Job{ name: "b", run: fn() => 2 }][..]) // ERROR "Job cannot be hashed"
+    let n = count([Job{ name: "b", run: fn() => 2 }]) // ERROR "Job cannot be hashed"
     let h = hash.of(j)                              // ERROR "Job cannot be hashed"
     print(f"{jobs.len()} {folded.len()} {lists.len()} {n} {h}")
 }

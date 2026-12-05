@@ -120,13 +120,13 @@ fn same_f32(got: f32, want: f32, what: string) {
 fn in_order_f32(a: Tensor[f32], b: Tensor[f32]) -> Tensor[f32] {
     if !blas.linked() { return a.matmul(b) }
     let (m, k, n) = (a.dims[0], a.dims[1], b.dims[1])
-    return from_list(matmul_f32(a.elems[..], b.elems[..], m, k, n, false), [m, n][..])
+    return from_list(matmul_f32(a.elems[..], b.elems[..], m, k, n, false), [m, n])
 }
 
 fn in_order_f64(a: Tensor[f64], b: Tensor[f64]) -> Tensor[f64] {
     if !blas.linked() { return a.matmul(b) }
     let (m, k, n) = (a.dims[0], a.dims[1], b.dims[1])
-    return from_list(matmul_f64(a.elems[..], b.elems[..], m, k, n, false), [m, n][..])
+    return from_list(matmul_f64(a.elems[..], b.elems[..], m, k, n, false), [m, n])
 }
 
 // Every element of the product is dot_ref of a row of a by a column of

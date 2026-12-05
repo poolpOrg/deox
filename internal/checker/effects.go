@@ -417,6 +417,8 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		case *ast.CmdLit:
 			ef.add(x.At, NoAlloc, "builds a cmd literal's Pipeline, which allocates its lists", "build it outside the function")
+		case *ast.CollectionLit:
+			ef.add(x.At, NoAlloc, "builds a collection literal, which allocates", "build it outside the function")
 		case *ast.TryExpr:
 			if cv := c.info.Conversions[x]; cv != nil && cv.Kind == ConvBox {
 				ef.add(x.At, NoAlloc, fmt.Sprintf("boxes the %s into an Error on ?, which allocates the box", cv.From), "return an error enum, which ? lifts without a box")
@@ -453,7 +455,7 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		var owned types.Type
 		var at token.Pos
 		switch x := n.(type) {
-		case *ast.CallExpr, *ast.StructLit, *ast.ArrayLit, *ast.TupleLit:
+		case *ast.CallExpr, *ast.StructLit, *ast.ArrayLit, *ast.CollectionLit, *ast.TupleLit:
 			if t := c.info.Types[x.(ast.Expr)]; t != nil {
 				owned, at = t, x.(ast.Expr).Pos()
 			}

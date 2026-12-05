@@ -583,6 +583,7 @@ fn (p: mut Printer) typ(t: Type) -> string {
         ChanType(x)    => "chan " + p.opt_type(x.elem)
         PtrType(x)     => (if x.mut_ { "*mut " } else { "*" }) + p.opt_type(x.elem)
         FuncType(x)    => p.func_type(x)
+        KnownType(_)   => ""  // no source spells it
     }
 }
 
@@ -992,9 +993,9 @@ fn opt_start(e: Option[ref Expr]) -> int {
 
 fn (p: mut Printer) expr(e: Expr) -> string {
     return match e {
-        Ident(x)        => x.name.copy()
-        BasicLit(x)     => lit_text(x)
-        FString(x)      => {
+        Ident(x)         => x.name.copy()
+        BasicLit(x)      => lit_text(x)
+        FString(x)       => {
             let mut sb = strbuf()
             sb.push("f\"")
             for part in x.parts {
@@ -1009,7 +1010,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             sb.push("\"")
             sb.into_string()
         }
-        CmdLit(x)       => {
+        CmdLit(x)        => {
             // The text is kept as written: its quotes and spaces are the
             // command's.
             let mut sb = strbuf()
@@ -1028,8 +1029,8 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             sb.push("\"")
             sb.into_string()
         }
-        UnaryExpr(x)    => x.op.name() + p.opt_expr(x.x)
-        BinaryExpr(x)   => {
+        UnaryExpr(x)     => x.op.name() + p.opt_expr(x.x)
+        BinaryExpr(x)    => {
             // A break after the operator is kept, the rest indented once.
             let xs = p.opt_expr(x.x)
             if opt_start(x.y) > opt_end(x.x) {
@@ -1041,11 +1042,11 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 xs + " " + x.op.name() + " " + p.opt_expr(x.y)
             }
         }
-        RangeExpr(x)    => {
+        RangeExpr(x)     => {
             let op = if x.inclusive { "..=" } else { ".." }
             p.opt_expr(x.lo) + op + p.opt_expr(x.hi)
         }
-        CallExpr(x)     => {
+        CallExpr(x)      => {
             if x.as {
                 let v = if x.args.len() > 0 { p.opt_expr(x.args[0].value) } else { "" }
                 v + " as " + p.opt_expr(x.fun)
@@ -1054,8 +1055,8 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 f + p.args(x)
             }
         }
-        IndexExpr(x)    => p.opt_expr(x.x) + "[" + p.expr_list(x.index) + "]"
-        SelectorExpr(x) => {
+        IndexExpr(x)     => p.opt_expr(x.x) + "[" + p.expr_list(x.index) + "]"
+        SelectorExpr(x)  => {
             // A break before the dot is kept, the dot indented once.
             if x.at.line > opt_end(x.x) {
                 p.indent += 1
@@ -1066,11 +1067,11 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 p.opt_expr(x.x) + "." + x.sel
             }
         }
-        StructLit(x)    => {
+        StructLit(x)     => {
             let t = p.opt_expr(x.type)
             t + p.struct_fields(x)
         }
-        TupleLit(x)     => {
+        TupleLit(x)      => {
             let mut elems = List[Elem]()
             for v in x.elems {
                 let sp = v.lines()
@@ -1084,7 +1085,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 s
             }
         }
-        ArrayLit(x)     => {
+        ArrayLit(x)      => {
             let mut elems = List[Elem]()
             for v in x.elems {
                 let sp = v.lines()
@@ -1101,8 +1102,31 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 p.list("[", "]", false, x.at.line, x.end, x.at.offset, elems)
             }
         }
-        ParenExpr(x)    => "(" + p.opt_expr(x.x) + ")"
-        FuncLit(x)      => {
+        CollectionLit(x) => {
+            let mut elems = List[Elem]()
+            let mut i: size = 0
+            while i < x.elems.len() {
+                let v = x.elems[i]
+                let sp = v.lines()
+                if x.kind == 2 && i < x.values.len() {
+                    let w = x.values[i]
+                    elems.push(Elem{ first: sp.first, last: w.lines().last, what: Render.Entry(v.copy(), w.copy()) })
+                } else {
+                    elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v.copy()) })
+                }
+                i += 1
+            }
+            let mut ts = List[string]()
+            for t in x.types { ts.push(t.show(&p)) }
+            let head = "[" + strings.join(ts, ", ") + "]"
+            if x.kind == 0 {
+                head + p.list("[", "]", false, x.open.line, x.end, x.at.offset, elems)
+            } else {
+                head + p.list("{", "}", false, x.open.line, x.end, x.at.offset, elems)
+            }
+        }
+        ParenExpr(x)     => "(" + p.opt_expr(x.x) + ")"
+        FuncLit(x)       => {
             let mut params = List[string]()
             for prm in x.params { params.push(p.param(prm)) }
             let mut s = "fn(" + strings.join(params, ", ") + ")"
@@ -1113,21 +1137,21 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 s + " " + p.opt_block(x.body)
             }
         }
-        IfExpr(x)       => if let Some(i) = x.if_ { i.show(&p) } else { "" }
-        MatchExpr(x)    => p.match_expr(x)
-        BlockExpr(x)    => p.opt_block(x.block)
-        TryExpr(x)      => p.opt_expr(x.x) + "?"
-        OrExpr(x)       => p.opt_expr(x.x) + " or " + p.opt_expr(x.fallback)
-        ControlExpr(x)  => {
+        IfExpr(x)        => if let Some(i) = x.if_ { i.show(&p) } else { "" }
+        MatchExpr(x)     => p.match_expr(x)
+        BlockExpr(x)     => p.opt_block(x.block)
+        TryExpr(x)       => p.opt_expr(x.x) + "?"
+        OrExpr(x)        => p.opt_expr(x.x) + " or " + p.opt_expr(x.fallback)
+        ControlExpr(x)   => {
             let mut s = x.kind.name()
             if let Some(v) = x.value { s = s + " " + v.show(&p) }
             if x.label.len() > 0 { s = s + " " + x.label }
             s
         }
-        RefExpr(x)      => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_expr(x.x)
-        WeakExpr(x)     => "weak " + p.opt_expr(x.x)
-        ChanExpr(x)     => "chan " + p.opt_type(x.elem) + "(" + p.opt_expr(x.cap) + ")"
-        TypeExpr(x)     => p.opt_type(x.t)
+        RefExpr(x)       => (if x.mut_ { "ref mut " } else { "ref " }) + p.opt_expr(x.x)
+        WeakExpr(x)      => "weak " + p.opt_expr(x.x)
+        ChanExpr(x)      => "chan " + p.opt_type(x.elem) + "(" + p.opt_expr(x.cap) + ")"
+        TypeExpr(x)      => p.opt_type(x.t)
     }
 }
 
@@ -1171,6 +1195,7 @@ enum Render {
     Expr(Expr)
     Arg(Arg)
     FieldInit(FieldInit)
+    Entry(Expr, Expr)
 }
 
 // An element of a list: the source lines it spans and what it is.
@@ -1190,6 +1215,7 @@ fn (p: mut Printer) render(r: Render) -> string {
             if a.name.len() > 0 { a.name + ": " + spread + p.opt_expr(a.value) } else { spread + p.opt_expr(a.value) }
         }
         FieldInit(f) => f.name + ": " + p.opt_expr(f.value)
+        Entry(k, v)  => p.expr(k) + ": " + p.expr(v)
     }
 }
 

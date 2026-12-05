@@ -5,7 +5,7 @@
 // slices or over numbers with units (docs/numerics.md).
 //
 //   let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = -2.0 * y[0] }
-//   let sol = ode.solve(f, 0.0, 1.0, [1.0][..])?
+//   let sol = ode.solve(f, 0.0, 1.0, [1.0])?
 //   print(f"{sol.last()[0]}")                  // about exp(-2)
 //
 // The right-hand side writes its derivative into `dy` rather than
@@ -560,7 +560,7 @@ fn no_jac(t: f64, y: []f64, j: mut []f64) {
 ///
 /// Example:
 ///     let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = y[1]; dy[1] = 0.0 - y[0] }
-///     let sol = ode.solve(f, 0.0, math.pi, [0.0, 1.0][..], ode.options().tol(1e-9, 1e-12)) or panic("solve")
+///     let sol = ode.solve(f, 0.0, math.pi, [0.0, 1.0], ode.options().tol(1e-9, 1e-12)) or panic("solve")
 ///     assert(math.abs(sol.last()[0]) < 1e-8, "sin(pi) is 0")
 pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Result[Solution, Error] {
     return run(f, no_jac, false, t0, t1, y0, opts)

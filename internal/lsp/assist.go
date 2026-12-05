@@ -439,6 +439,8 @@ func spellsType(x ast.Expr) bool {
 		return true
 	case *ast.ArrayLit:
 		return x.Type != nil
+	case *ast.CollectionLit:
+		return len(x.Types) > 0
 	case *ast.CallExpr:
 		return x.As // x as T
 	}

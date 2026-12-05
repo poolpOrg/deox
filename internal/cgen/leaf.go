@@ -129,7 +129,7 @@ func (g *Gen) leafScan(fn *types.Func) (int, bool) {
 		}
 		switch x := n.(type) {
 		case *ast.FuncLit, *ast.ExitStmt, *ast.SelectStmt, *ast.SendStmt,
-			*ast.WithStmt, *ast.UnsafeStmt, *ast.FString, *ast.CmdLit, *ast.ChanExpr, *ast.TryExpr, *ast.OrExpr:
+			*ast.WithStmt, *ast.UnsafeStmt, *ast.FString, *ast.CmdLit, *ast.CollectionLit, *ast.ChanExpr, *ast.TryExpr, *ast.OrExpr:
 			ok = false
 		case *ast.BindPat:
 			if v := g.info.Defs[x]; v != nil {
@@ -181,7 +181,7 @@ func (g *Gen) leafScan(fn *types.Func) (int, bool) {
 		if e, isExpr := n.(ast.Expr); isExpr {
 			own += leafPerNode
 			switch e.(type) {
-			case *ast.CallExpr, *ast.StructLit, *ast.TupleLit, *ast.ArrayLit, *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr, *ast.IndexExpr:
+			case *ast.CallExpr, *ast.StructLit, *ast.TupleLit, *ast.ArrayLit, *ast.CollectionLit, *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr, *ast.IndexExpr:
 				// An aggregate made by an expression: at -O0 it sits in
 				// a temporary and is copied to where it goes, so it is
 				// counted twice over.

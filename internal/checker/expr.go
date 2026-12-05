@@ -860,6 +860,8 @@ func (c *Checker) expr0(e ast.Expr, want types.Type) *operand {
 		return c.fstring(e)
 	case *ast.CmdLit:
 		return c.cmdLit(e, want)
+	case *ast.CollectionLit:
+		return c.collectionLit(e, want)
 	case *ast.ParenExpr:
 		return c.expr(e.X, want)
 	case *ast.UnaryExpr:
@@ -4307,8 +4309,8 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				continue
 			}
 			if p.Mode == ast.Own {
-				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
-				c.consume(op, "pass "+p.Name+" by own")
+				c.assignTo(op, p.Type, c.argContext(bound[i], p.Name, name), op.pos)
+				c.consume(op, c.ownContext(bound[i], p.Name))
 				if c.spawning && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
@@ -5255,10 +5257,15 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			// An array literal where a slice is borrowed (sliceArg).
 			elem = u.Elem
 		}
-		if len(e.Elems) == 0 && c.isList(want) {
-			// No literal becomes a List, so the empty one does not either.
-			c.fixf(e.At, c.emptyFix(e, fmt.Sprintf("%s()", want)), "[] is the empty array, and an array literal does not become a List; write %s() for an empty list", want)
-			return c.invalidOp(e.At)
+		if len(e.Elems) == 0 && e.Type == nil && c.isList(want) {
+			// [] where a List is wanted is the empty list, [T][] (SPEC
+			// §4.2), and is compiled as that literal.
+			lit, ok := c.info.Erased[e].(*ast.CollectionLit)
+			if !ok {
+				lit = &ast.CollectionLit{At: e.At, Kind: ast.ListColl, Open: e.At, End: e.End}
+				c.info.Erased[e] = lit
+			}
+			return c.collectionLit(lit, want)
 		}
 	}
 	if length >= 0 && int64(len(e.Elems)) > length && len(e.Elems) != 0 {
@@ -5313,7 +5320,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		c.consume(op, "build an array")
 	}
 	if elem == nil {
-		c.errorf(e.At, "[] has no element type here: nothing says what it holds; write [0]T{}, or use it where an array or a slice of a known type is wanted")
+		c.fixf(e.At, c.emptyFix(e, "[T][]"), "[] has no element type here: nothing says what it holds; write [T][] for an empty List[T], or use it where a list, an array or a slice of a known type is wanted")
 		return c.invalidOp(e.At)
 	}
 	if lenParam != nil {

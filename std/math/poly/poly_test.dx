@@ -81,7 +81,7 @@ fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], 
     assert(p.eval(2) == 5 && p.eval(0) == 1 && p.eval(-1) == 2, "p(2), p(0), p(-1)")
     assert(p.derivative() == x.pow(2).scale(3) - constant(2), "p'")
     assert(p.compose(x + constant(1)).eval(1) == p.eval(2), "p(x + 1) at 1")
-    assert(from_roots([1, 2, 3][..]) == of([-6, 11, -6, 1][..]), "from the roots")
+    assert(from_roots([1, 2, 3]) == of([-6, 11, -6, 1]), "from the roots")
     assert(Poly[int].zero().degree() == -1 && p.degree() == 3 && p.lead() == 1 && p.coeff(9) == 0, "degree and coefficients")
     let m = x.map(fn(c: int) -> f64 { return c as f64 })
     assert(m.eval(0.5) == 0.5, "mapped to f64")
