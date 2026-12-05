@@ -13,11 +13,11 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
 
 struct Ledger {
     pub account: string
-    pub qty: Option[i64]
+    pub qty: i64?
     pub price: decimal.Decimal
-    pub rate: Option[f64]
-    pub ok: Option[bool]
-    pub at: Option[time.Date]
+    pub rate: f64?
+    pub ok: bool?
+    pub at: time.Date?
 }
 
 fn ledger() -> List[Ledger] {
@@ -29,7 +29,7 @@ fn ledger() -> List[Ledger] {
     return out
 }
 
-@test fn round_trips_through_csv() -> Result[(), Error] {
+@test fn round_trips_through_csv() -> ()! {
     let rows = ledger()
     let f = from_rows[Ledger](rows)?
     let text = f.to_csv()
@@ -68,7 +68,7 @@ fn ledger() -> List[Ledger] {
     return Ok(())
 }
 
-@test fn inference_on_each_kind() -> Result[(), Error] {
+@test fn inference_on_each_kind() -> ()! {
     let text = "i,d,m,f,e,b,s,n,bi,z\n1,19.99,1,1e3,inf,true,EUR,,true,0.10\n-2,0.5,2.250,2.5,nan,FALSE,,,1,1.5\n3,,7,,-1E-2,,x,,,\n"
     let f = read_csv_infer(io.string_reader(text))?
     let want: [10]string = [
@@ -144,7 +144,7 @@ fn ledger() -> List[Ledger] {
 }
 
 // A file of many rows, read in chunks; every value lands in its column.
-@test fn many_rows() -> Result[(), Error] {
+@test fn many_rows() -> ()! {
     let mut sb = strbuf()
     sb.push("id,name,amount\n")
     let n: size = 100000

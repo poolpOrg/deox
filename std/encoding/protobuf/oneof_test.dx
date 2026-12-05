@@ -12,14 +12,14 @@ enum Body {
 }
 
 fn (b: Body) encode_oneof(w: mut Writer) -> u32 { return encode_oneof(b, &w) }
-fn Body.decode_oneof(data: string, depth: int) -> Result[Option[Body], Error] { return decode_oneof(data, depth) }
+fn Body.decode_oneof(data: string, depth: int) -> Body?! { return decode_oneof(data, depth) }
 fn Body.oneof_numbers() -> List[u32] { return oneof_numbers[Body]() }
 
 struct Picked {
     @tag("proto", "1")
     id: i32
     @tag("proto", "oneof")
-    body: Option[Body]
+    body: Body?
     @tag("proto", "6")
     tail: i32
 }
@@ -30,12 +30,12 @@ struct Late {
     @tag("proto", "6")
     tail: i32
     @tag("proto", "oneof")
-    body: Option[Body]
+    body: Body?
     @tag("proto", "1")
     id: i32
 }
 
-fn shown(b: Option[Body]) -> string {
+fn shown(b: Body?) -> string {
     return match b {
         Some(Text(s))  => f"text {s}"
         Some(Part(p))  => f"part {p.a}"
@@ -58,7 +58,7 @@ fn shown(b: Option[Body]) -> string {
     }
 }
 
-@test fn each_member_decodes_to_itself() -> Result[(), Error] {
+@test fn each_member_decodes_to_itself() -> ()! {
     for b in [
         Some(Body.Text("hé")),
         Some(Body.Part(Test1{ a: 7 })),
@@ -73,7 +73,7 @@ fn shown(b: Option[Body]) -> string {
     return Ok(())
 }
 
-@test fn a_oneof_goes_in_number_order_whatever_the_declaration() -> Result[(), Error] {
+@test fn a_oneof_goes_in_number_order_whatever_the_declaration() -> ()! {
     let a = encode(Late{ tail: 9, body: Some(Body.Delta(-3)), id: 1 })
     let b = encode(Picked{ id: 1, body: Some(Body.Delta(-3)), tail: 9 })
     assert(a == b, f"{hex.encode(a)} != {hex.encode(b)}")
@@ -82,7 +82,7 @@ fn shown(b: Option[Body]) -> string {
     return Ok(())
 }
 
-@test fn the_member_read_last_wins() -> Result[(), Error] {
+@test fn the_member_read_last_wins() -> ()! {
     let mut w = writer()
     w.tag(2, Wire.Len)
     w.bytes("first")
@@ -95,7 +95,7 @@ fn shown(b: Option[Body]) -> string {
     return Ok(())
 }
 
-@test fn a_message_member_merges_only_since_another_was_set() -> Result[(), Error] {
+@test fn a_message_member_merges_only_since_another_was_set() -> ()! {
     // part { a: 1 }, part { }: one member twice, merged, a stays 1.
     let mut w = writer()
     w.tag(3, Wire.Len)
@@ -117,7 +117,7 @@ fn shown(b: Option[Body]) -> string {
     return Ok(())
 }
 
-@test fn unknown_members_and_wrong_wire_types_are_skipped() -> Result[(), Error] {
+@test fn unknown_members_and_wrong_wire_types_are_skipped() -> ()! {
     // field 7, which no member has, and field 4 as a string, which a
     // sint64 is not.
     let mut w = writer()

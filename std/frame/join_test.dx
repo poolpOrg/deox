@@ -1,15 +1,15 @@
 import "math/decimal"
 
 struct L {
-    pub k: Option[i64]
+    pub k: i64?
     pub s: string
     pub v: i64
 }
 
 struct R {
-    pub k: Option[i64]
+    pub k: i64?
     pub s: string
-    pub w: Option[f64]
+    pub w: f64?
 }
 
 fn lefts() -> List[L] {
@@ -30,7 +30,7 @@ fn rights() -> List[R] {
     return out
 }
 
-fn same_key(a: Option[i64], b: Option[i64]) -> bool {
+fn same_key(a: i64?, b: i64?) -> bool {
     return match (a, b) {
         (Some(x), Some(y)) => x == y
         _                  => false
@@ -38,14 +38,14 @@ fn same_key(a: Option[i64], b: Option[i64]) -> bool {
 }
 
 struct Joined {
-    pub k: Option[i64]
+    pub k: i64?
     pub s: string
     pub v: i64
-    pub s_right: Option[string]
-    pub w: Option[f64]
+    pub s_right: string?
+    pub w: f64?
 }
 
-@test fn each_how_against_nested_loops() -> Result[(), Error] {
+@test fn each_how_against_nested_loops() -> ()! {
     let ls = lefts()
     let rs = rights()
     let f = from_rows[L](ls)?
@@ -95,13 +95,13 @@ struct Joined {
 }
 
 struct Both {
-    pub k: Option[i64]
+    pub k: i64?
     pub s: string
     pub v: i64
-    pub w: Option[f64]
+    pub w: f64?
 }
 
-@test fn two_keys() -> Result[(), Error] {
+@test fn two_keys() -> ()! {
     let ls = lefts()
     let rs = rights()
     let j = from_rows[L](ls)?.join(from_rows[R](rs)?, ["k", "s"])?.rows[Both]()?
@@ -118,7 +118,7 @@ struct Both {
     return Ok(())
 }
 
-@test fn join_errors() -> Result[(), Error] {
+@test fn join_errors() -> ()! {
     let f = from_rows[L](lefts())?
     let g = from_rows[R](rights())?
     let cases = [

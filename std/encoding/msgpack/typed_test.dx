@@ -29,7 +29,7 @@ struct FileInfo {
 }
 
 fn (f: FileInfo) encode_msgpack(out: mut Writer) { encode_to(f, &out) }
-fn FileInfo.decode_msgpack(v: Value) -> Result[FileInfo, Error] { return from_value(v) }
+fn FileInfo.decode_msgpack(v: Value) -> FileInfo! { return from_value(v) }
 
 struct Entry {
     version: u32
@@ -60,7 +60,7 @@ struct Identity {
 }
 
 fn (i: Identity) encode_msgpack(out: mut Writer) { encode_to(i, &out) }
-fn Identity.decode_msgpack(v: Value) -> Result[Identity, Error] { return from_value(v) }
+fn Identity.decode_msgpack(v: Value) -> Identity! { return from_value(v) }
 
 struct Header {
     version: u32
@@ -83,7 +83,7 @@ struct Chunk {
 }
 
 fn (c: Chunk) encode_msgpack(out: mut Writer) { encode_to(c, &out) }
-fn Chunk.decode_msgpack(v: Value) -> Result[Chunk, Error] { return from_value(v) }
+fn Chunk.decode_msgpack(v: Value) -> Chunk! { return from_value(v) }
 
 struct Object {
     version: u32
@@ -103,9 +103,9 @@ struct Node {
     pointers: List[bytes]
     values: List[u64]
     @tag("msgpack", "prev,omitempty")
-    prev: Option[bytes]
+    prev: bytes?
     @tag("msgpack", "next,omitempty")
-    next: Option[bytes]
+    next: bytes?
 }
 
 struct Widths {
@@ -162,7 +162,7 @@ fn when() -> time.Date {
     return d
 }
 
-@test fn a_vfs_entry_with_its_omitempty_fields_left_out() -> Result[(), Error] {
+@test fn a_vfs_entry_with_its_omitempty_fields_left_out() -> ()! {
     let e = decode_struct[Entry](strings.to_bytes(entry_bare))?
     assert(e.version == 0x10000 as u32 && e.parent == "/home/ann", "the version and the parent")
     assert(e.info.name == "notes.txt" && e.info.size == 4096 as i64 && e.info.mode == 0o100644 as u32 && e.info.nlink == 1 as u16, "a nested struct")
@@ -172,7 +172,7 @@ fn when() -> time.Date {
     return Ok
 }
 
-@test fn a_vfs_entry_with_every_field() -> Result[(), Error] {
+@test fn a_vfs_entry_with_every_field() -> ()! {
     let e = decode_struct[Entry](strings.to_bytes(entry_full))?
     assert(e.target == "../x" && hex(e.object) == hex(mac(0x10)) && e.content_type == "text/plain", "the omitempty fields that are there")
     assert(e.entropy == 4.25 && e.chunks == 3 as u64 && strings.join(e.tags, ",") == "a,b" && e.hidden == "", "and a field tagged - is left out")
@@ -180,7 +180,7 @@ fn when() -> time.Date {
     return Ok
 }
 
-@test fn a_snapshot_header() -> Result[(), Error] {
+@test fn a_snapshot_header() -> ()! {
     let h = decode_struct[Header](strings.to_bytes(header_bytes))?
     assert(h.version == 0x10200 as u32 && hex(h.identifier) == hex(mac(0x20)) && h.duration == 1500000000 as i64, "a byte array as bin, a Duration as an int64")
     assert(h.identity.identifier.len() == 16 && hex(h.identity.key) == "dead" && h.name == "nightly" && strings.join(h.tags, ",") == "prod", "a nested struct with byte strings")
@@ -188,7 +188,7 @@ fn when() -> time.Date {
     return Ok
 }
 
-@test fn an_object_and_its_chunks() -> Result[(), Error] {
+@test fn an_object_and_its_chunks() -> ()! {
     let o = decode_struct[Object](strings.to_bytes(object_bytes))?
     let second = o.chunks.get(1) or panic("no second chunk")
     assert(o.chunks.len() == 2 && second.length == 300 as u32 && second.flags == 2 as u32 && hex(second.mac) == hex(mac(0x32)), "a List of structs")
@@ -196,7 +196,7 @@ fn when() -> time.Date {
     return Ok
 }
 
-@test fn a_btree_node() -> Result[(), Error] {
+@test fn a_btree_node() -> ()! {
     let n = decode_struct[Node](strings.to_bytes(node_bytes))?
     assert(strings.join(n.keys, ",") == "a,b" && n.pointers.len() == 1 && (n.values.get(1) or 0 as u64) == (1 as u64) << 40, "Lists of bytes and of u64")
     assert(n.prev.is_none() && hex(n.next.copy() or strings.to_bytes("")) == hex(mac(0x40)), "a nil pointer left out, and one that is there")
@@ -204,7 +204,7 @@ fn when() -> time.Date {
     return Ok
 }
 
-@test fn each_integer_at_its_types_width() -> Result[(), Error] {
+@test fn each_integer_at_its_types_width() -> ()! {
     let w = decode_struct[Widths](strings.to_bytes(widths_bytes))?
     assert(w.i8 == 7 as i8 && w.u64 == 7 as u64 && w.n8 == -7 as i8 && w.n64 == -7 as i64 && w.b32 == 4000000000 as u32 && w.b64 == 1099511627776 as i64, "the values")
     assert(w.f32 == 1.5 as f32 && w.f64 == 1.5, "the floats")
@@ -223,7 +223,7 @@ struct Pair {
 }
 
 fn (p: Pair) encode_msgpack(out: mut Writer) { encode_array_to(p, &out) }
-fn Pair.decode_msgpack(v: Value) -> Result[Pair, Error] { return from_array(v) }
+fn Pair.decode_msgpack(v: Value) -> Pair! { return from_array(v) }
 
 struct Holder {
     pair: Pair
@@ -250,7 +250,7 @@ struct Holder {
     }
 }
 
-@test fn a_struct_written_as_an_array() -> Result[(), Error] {
+@test fn a_struct_written_as_an_array() -> ()! {
     let mut pairs = List[Pair]()
     pairs.push(Pair{ a: 2, b: "y" })
     let h = Holder{ pair: Pair{ a: 1, b: "x" }, pairs: pairs }
@@ -265,7 +265,7 @@ struct Holder {
     return Ok
 }
 
-@test fn go_times_as_timestamps() -> Result[(), Error] {
+@test fn go_times_as_timestamps() -> ()! {
     // The Unix epoch in the 4-byte form, and a second before it, with 5
     // nanoseconds, in the 12-byte one: each written back the same.
     match decode(strings.to_bytes(epoch_bytes))? {

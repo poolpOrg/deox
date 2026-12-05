@@ -62,7 +62,7 @@ fn (c: Column) floats_view() -> borrow []f64 {
 }
 
 // x op y on one row, None on overflow.
-fn int_lane(op: Op, x: i64, y: i64) -> Option[i64] {
+fn int_lane(op: Op, x: i64, y: i64) -> i64? {
     return match op {
         Add => i64.checked_add(x, y)
         Sub => i64.checked_sub(x, y)
@@ -72,7 +72,7 @@ fn int_lane(op: Op, x: i64, y: i64) -> Option[i64] {
 
 // a op b into out for + - *, where valid says which rows are not
 // null. The first row that overflows, if one does.
-fn ints_kernel(op: Op, a: []i64, b: []i64, valid: []u64, out: mut []i64) -> Option[size] {
+fn ints_kernel(op: Op, a: []i64, b: []i64, valid: []u64, out: mut []i64) -> size? {
     let n = out.len()
     let mut i: size = 0
     while i + 4 <= n && i + 4 <= a.len() && i + 4 <= b.len() {
@@ -209,7 +209,7 @@ fn sum_f64(xs: []f64) -> f64 {
 }
 
 // The sum of xs, None when it does not fit an i64.
-fn sum_i64(xs: []i64) -> Option[i64] {
+fn sum_i64(xs: []i64) -> i64? {
     let mut acc = Simd[i64, 4].splat(0)
     let mut i: size = 0
     while i + 4 <= xs.len() {
@@ -227,7 +227,7 @@ fn sum_i64(xs: []i64) -> Option[i64] {
 }
 
 // A sum whose partial sums overflow may still fit: added in 128 bits.
-fn sum_i64_slow(xs: []i64) -> Option[i64] {
+fn sum_i64_slow(xs: []i64) -> i64? {
     let mut t: i128 = 0
     for x in xs { t += x as i128 }
     if t < -9223372036854775808 || t > 9223372036854775807 { return None }
@@ -256,7 +256,7 @@ let dec_limit: i128 = 99999999999999999999999999999999999999
 
 // The coefficients of an I64 or Dec column at the given scale, at
 // most the column's own: None when one does not fit.
-fn (c: Column) coeffs_at(scale: u32) -> Option[List[i128]] {
+fn (c: Column) coeffs_at(scale: u32) -> List[i128]? {
     let mut out = List[i128].with_capacity(c.len)
     match c.kind {
         Dec(s) => {
@@ -276,7 +276,7 @@ fn (c: Column) coeffs_at(scale: u32) -> Option[List[i128]] {
 
 // a op b for + - * on decimals, as coefficients at the result's scale.
 // The first row that does not fit 38 digits, if one does.
-fn decs_kernel(op: Op, a: Column, b: Column, scale: u32, valid: []u64, out: mut List[i128]) -> Option[size] {
+fn decs_kernel(op: Op, a: Column, b: Column, scale: u32, valid: []u64, out: mut List[i128]) -> size? {
     let n = a.len
     let (xs, ys) = match op {
         Mul => (a.coeffs_at(dec_scale(a.kind)), b.coeffs_at(dec_scale(b.kind)))
@@ -303,7 +303,7 @@ fn decs_kernel(op: Op, a: Column, b: Column, scale: u32, valid: []u64, out: mut 
     return None
 }
 
-fn first_unfit(a: Column, b: Column, scale: u32, valid: []u64) -> Option[size] {
+fn first_unfit(a: Column, b: Column, scale: u32, valid: []u64) -> size? {
     for i in 0..a.len {
         if valid_at(valid, i) {
             for c in [a.copy(), b.copy()] {

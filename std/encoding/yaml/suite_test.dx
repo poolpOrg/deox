@@ -87,7 +87,7 @@ fn json_stream(text: string) -> Result[List[json.Value], json.Error] {
 }
 
 // Why v is not the value j describes, at path, or None when it is.
-fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
+fn differ(v: Value, j: json.Value, path: string) -> string? {
     let mut sb = strbuf()
     write_flow(v, &sb)
     let shown = sb.into_string()
@@ -137,7 +137,7 @@ fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
     return Some(f"{path}: {shown} where the JSON has {j.encode()}")
 }
 
-fn differ_docs(docs: List[Value], want: List[json.Value]) -> Option[string] {
+fn differ_docs(docs: List[Value], want: List[json.Value]) -> string? {
     if docs.len() != want.len() { return Some(f"{docs.len()} documents where the JSON has {want.len()}") }
     for i in 0..docs.len() {
         let d = docs.get(i) or return Some("lost")

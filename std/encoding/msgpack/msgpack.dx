@@ -78,7 +78,7 @@ pub fn (e: Error) message() -> string {
 
 /// The value of the first pair of a Map whose key is the Str key, or
 /// None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Option[Value] {
+pub fn (v: Value) get(key: string) -> borrow Value? {
     match v {
         Map(keys, vals) => {
             for i in 0..keys.len() {
@@ -96,7 +96,7 @@ pub fn (v: Value) get(key: string) -> borrow Option[Value] {
 }
 
 /// The element of an Array, or None for anything else.
-pub fn (v: Value) at(i: size) -> borrow Option[Value] {
+pub fn (v: Value) at(i: size) -> borrow Value? {
     return match v {
         Array(xs) => xs.get(i)
         _         => None
@@ -113,7 +113,7 @@ pub fn (v: Value) len() -> size {
 }
 
 /// The value of an Int; None for anything else, a Uint included.
-pub fn (v: Value) as_int() -> Option[i64] {
+pub fn (v: Value) as_int() -> i64? {
     return match v {
         Int(n) => Some(n)
         _      => None
@@ -122,7 +122,7 @@ pub fn (v: Value) as_int() -> Option[i64] {
 
 /// The value of an Int that is not negative, or of a Uint; None for
 /// anything else.
-pub fn (v: Value) as_uint() -> Option[u64] {
+pub fn (v: Value) as_uint() -> u64? {
     return match v {
         Int(n)  => if n >= 0 as i64 { Some(n as u64) } else { None }
         Uint(n) => Some(n)
@@ -132,7 +132,7 @@ pub fn (v: Value) as_uint() -> Option[u64] {
 
 /// The value of a float of either width, or of an Int an f64 holds
 /// exactly; None for anything else.
-pub fn (v: Value) as_float() -> Option[f64] {
+pub fn (v: Value) as_float() -> f64? {
     return match v {
         Float32(x) => Some(x as f64)
         Float64(x) => Some(x)
@@ -142,7 +142,7 @@ pub fn (v: Value) as_float() -> Option[f64] {
 }
 
 /// A copy of the bytes of a Str; None for anything else.
-pub fn (v: Value) as_str() -> Option[string] {
+pub fn (v: Value) as_str() -> string? {
     return match v {
         Str(s) => Some(s.copy())
         _      => None
@@ -150,7 +150,7 @@ pub fn (v: Value) as_str() -> Option[string] {
 }
 
 /// A copy of the bytes of a Bin; None for anything else.
-pub fn (v: Value) as_bin() -> Option[bytes] {
+pub fn (v: Value) as_bin() -> bytes? {
     return match v {
         Bin(b) => Some(b.copy())
         _      => None
@@ -158,7 +158,7 @@ pub fn (v: Value) as_bin() -> Option[bytes] {
 }
 
 /// The value of a Bool; None for anything else.
-pub fn (v: Value) as_bool() -> Option[bool] {
+pub fn (v: Value) as_bool() -> bool? {
     return match v {
         Bool(b) => Some(b)
         _       => None
@@ -181,13 +181,13 @@ pub let max_depth: size = 128
 // ---------------------------------------------------------------------
 // Decoding
 
-fn fail[T](at: size, msg: string) -> Result[T, Error] {
+fn fail[T](at: size, msg: string) -> T! {
     return Err(Malformed(at: at, msg: msg.copy()))
 }
 
 // The n bytes at pos, big-endian, as a u64, after checking they are
 // there.
-fn be(data: bytes, pos: size, n: size, what: string) -> Result[u64, Error] {
+fn be(data: bytes, pos: size, n: size, what: string) -> u64! {
     if data.len() - pos < n { return fail(pos, f"{what} needs {n} bytes, and {data.len() - pos} are left") }
     let mut v: u64 = 0
     for i in 0..n { v = (v << 8) | data[pos + i] as u64 }
@@ -205,13 +205,13 @@ struct Open {
 
 // A length the header at `at` claims, of things that take each at least
 // `each` bytes, against what is left after pos.
-fn check_len(data: bytes, at: size, pos: size, n: u64, each: size, what: string) -> Result[size, Error] {
+fn check_len(data: bytes, at: size, pos: size, n: u64, each: size, what: string) -> size! {
     let left = (data.len() - pos) as u64
     if n > left / each as u64 { return fail(at, f"{what} {n}, and {left} bytes are left") }
     return Ok(n as size)
 }
 
-fn ext_value(at: size, kind: i8, data: bytes) -> Result[Value, Error] {
+fn ext_value(at: size, kind: i8, data: bytes) -> Value! {
     if kind != -1 as i8 { return Ok(Ext(kind: kind, data: data.copy())) }
     if data.len() == 4 {
         let s = (data[0] as u64 << 24) | (data[1] as u64 << 16) | (data[2] as u64 << 8) | data[3] as u64
@@ -238,7 +238,7 @@ fn ext_value(at: size, kind: i8, data: bytes) -> Result[Value, Error] {
 // The value at pos when it is not an array or a map with items, or the
 // header of one that has items, which the caller opens: the Value, or
 // the container's kind and count.
-fn item(data: bytes, pos: mut size) -> Result[(Option[Value], bool, size), Error] {
+fn item(data: bytes, pos: mut size) -> (Value?, bool, size)! {
     let at = pos
     let c = data[pos]
     pos += 1
@@ -318,7 +318,7 @@ fn item(data: bytes, pos: mut size) -> Result[(Option[Value], bool, size), Error
 }
 
 // A str or a bin of n bytes at pos.
-fn chunk(data: bytes, at: size, pos: mut size, n: u64, str: bool) -> Result[(Option[Value], bool, size), Error] {
+fn chunk(data: bytes, at: size, pos: mut size, n: u64, str: bool) -> (Value?, bool, size)! {
     let len = check_len(data, at, pos, n, 1, if str { "a str of length" } else { "a bin of length" })?
     let b = data[pos..pos + len].copy()
     pos += len
@@ -328,7 +328,7 @@ fn chunk(data: bytes, at: size, pos: mut size, n: u64, str: bool) -> Result[(Opt
 
 // The header of an array or a map of n items: an empty one is a value,
 // and one with items is opened.
-fn container(data: bytes, at: size, pos: size, map: bool, n: u64) -> Result[(Option[Value], bool, size), Error] {
+fn container(data: bytes, at: size, pos: size, map: bool, n: u64) -> (Value?, bool, size)! {
     let len = check_len(data, at, pos, n, if map { 2 } else { 1 }, if map { "a map of length" } else { "an array of length" })?
     if len == 0 { return Ok((Some(if map { Value.Map(keys: List[Value](), vals: List[Value]()) } else { Value.Array(List[Value]()) }), false, 0)) }
     return Ok((None, map, len))
@@ -336,7 +336,7 @@ fn container(data: bytes, at: size, pos: size, map: bool, n: u64) -> Result[(Opt
 
 /// The value at the start of data and the offset just past it: what a
 /// stream of values, one after another, is read with. Never panics.
-pub fn decode_prefix(data: bytes, from: size) -> Result[(Value, size), Error] {
+pub fn decode_prefix(data: bytes, from: size) -> (Value, size)! {
     let mut pos = from
     let mut open = Open{ maps: List[bool](), left: List[size](), items: List[List[Value]](), keys_of: List[List[Value]]() }
     loop {
@@ -382,7 +382,7 @@ pub fn decode_prefix(data: bytes, from: size) -> Result[(Value, size), Error] {
 
 /// The value data holds: exactly one, with nothing after it. Never
 /// panics, whatever the bytes.
-pub fn decode(data: bytes) -> Result[Value, Error] {
+pub fn decode(data: bytes) -> Value! {
     let (v, end) = decode_prefix(data, 0)?
     if end != data.len() { return fail(end, f"{data.len() - end} bytes follow the value") }
     return Ok(v)

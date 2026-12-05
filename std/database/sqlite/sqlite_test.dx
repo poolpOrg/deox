@@ -322,10 +322,10 @@ struct Account {
     @tag("sql", "account_id")
     pub id: int
     pub name: string
-    pub email: Option[string]
+    pub email: string?
     pub balance: f64
     pub open: bool
-    pub visits: Option[i64]
+    pub visits: i64?
 }
 
 @test fn rows_scan_into_structs_by_column_name() -> Result[(), sql.Error] {
@@ -369,10 +369,10 @@ struct NewAccount {
     @tag("sql", "account_id")
     pub id: int
     pub name: string
-    pub email: Option[string]
+    pub email: string?
     pub balance: f64
     pub open: bool
-    pub visits: Option[i64]
+    pub visits: i64?
 }
 
 @test fn structs_bind_named_parameters() -> Result[(), sql.Error] {
@@ -535,14 +535,14 @@ struct User {
     @tag("sql", "user_id")
     pub id: int
     pub name: string
-    pub email: Option[string]
+    pub email: string?
 }
 
 struct ByEmail { pub email: string }
 struct ByName { pub name: string }
 struct NewUser {
     pub name: string
-    pub email: Option[string]
+    pub email: string?
 }
 
 let users_schema: string = "create table users (user_id integer primary key, name text not null, email text)"

@@ -31,7 +31,7 @@ fn ramp(n: size) -> List[f64] {
     return b
 }
 
-@test fn a_laplacian_solves_and_the_ordering_saves_fill() -> Result[(), Error] {
+@test fn a_laplacian_solves_and_the_ordering_saves_fill() -> ()! {
     let a = laplacian(30)
     let b = ramp(900)
     let f = lu(a.to_csc())?
@@ -46,7 +46,7 @@ fn ramp(n: size) -> List[f64] {
     return Ok(())
 }
 
-@test fn pivoting_off_the_diagonal() -> Result[(), Error] {
+@test fn pivoting_off_the_diagonal() -> ()! {
     // [[0, 2], [3, 1]]: the first column's diagonal is zero.
     let mut b = builder[f64](2, 2)
     b.push(0, 1, 2.0)
@@ -59,7 +59,7 @@ fn ramp(n: size) -> List[f64] {
     return Ok(())
 }
 
-@test fn a_threshold_keeps_or_leaves_the_diagonal() -> Result[(), Error] {
+@test fn a_threshold_keeps_or_leaves_the_diagonal() -> ()! {
     // [[1, 2], [4, 1]]: the diagonal 1 is a quarter of the column's 4.
     let mut b = builder[f64](2, 2)
     b.push(0, 0, 1.0)
@@ -75,7 +75,7 @@ fn ramp(n: size) -> List[f64] {
     return Ok(())
 }
 
-@test fn refactor_with_new_values() -> Result[(), Error] {
+@test fn refactor_with_new_values() -> ()! {
     let a = laplacian(10)
     let mut f = lu(a.to_csc())?
     let order = f.ordering()[0]
@@ -119,7 +119,7 @@ fn ramp(n: size) -> List[f64] {
 
 // ILU(0) of a tridiagonal matrix is its LU, which has no fill: GMRES
 // preconditioned by it is done in one iteration.
-@test fn ilu0_of_a_tridiagonal_matrix_is_exact() -> Result[(), Error] {
+@test fn ilu0_of_a_tridiagonal_matrix_is_exact() -> ()! {
     let mut b = builder[f64](50, 50)
     for i in 0..(50 as size) {
         b.push(i, i, 3.0)
@@ -169,7 +169,7 @@ fn (r: Rod) apply(x: []f64, y: mut []f64) {
     }
 }
 
-@test fn a_matrix_free_operator() -> Result[(), Error] {
+@test fn a_matrix_free_operator() -> ()! {
     let rod = Rod{ len: 64 }
     let rhs = ramp(64)
     let r = cg(rod, rhs[..], none(), tol(1e-12, 0.0))?
@@ -218,7 +218,7 @@ fn is_permutation(p: []size, n: size) -> bool {
 
 // Rows of no neighbours, a dense row and column, and two components:
 // the order is a permutation, the dense node last, and the LU solves.
-@test fn amd_on_empty_dense_and_split_graphs() -> Result[(), Error] {
+@test fn amd_on_empty_dense_and_split_graphs() -> ()! {
     let n: size = 400
     let mut b = builder[f64](n, n)
     for i in 0..n {

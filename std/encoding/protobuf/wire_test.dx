@@ -45,7 +45,7 @@ fn malformed(data: string) -> string {
     assert(hex.encode(l.into_string()) == "3206038e029ea705", "a packed list")
 }
 
-@test fn varints_both_ways() -> Result[(), Error] {
+@test fn varints_both_ways() -> ()! {
     let cases = [
         (0 as u64, "00"), (1, "01"), (127, "7f"), (128, "8001"), (300, "ac02"), (16384, "808001"),
         (0xFFFFFFFF, "ffffffff0f"), (0xFFFFFFFFFFFFFFFF, "ffffffffffffffffff01"),
@@ -73,7 +73,7 @@ fn malformed(data: string) -> string {
     }
 }
 
-@test fn fixed_values_are_little_endian() -> Result[(), Error] {
+@test fn fixed_values_are_little_endian() -> ()! {
     let mut w = writer()
     w.fixed32(0x01020304)
     w.fixed64(0x0102030405060708)
@@ -84,7 +84,7 @@ fn malformed(data: string) -> string {
     return Ok(())
 }
 
-@test fn a_tag_is_number_and_wire_type() -> Result[(), Error] {
+@test fn a_tag_is_number_and_wire_type() -> ()! {
     let mut w = writer()
     w.tag(max_field, Wire.Fixed32)
     w.tag(16, Wire.Len)
@@ -96,7 +96,7 @@ fn malformed(data: string) -> string {
     return Ok(())
 }
 
-@test fn skip_passes_every_wire_type_and_groups() -> Result[(), Error] {
+@test fn skip_passes_every_wire_type_and_groups() -> ()! {
     // field 1 varint, 2 fixed64, 3 a group holding a group holding a
     // varint, 4 a string, 5 fixed32, then 6.
     let mut w = writer()

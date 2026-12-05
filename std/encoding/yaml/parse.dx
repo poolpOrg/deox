@@ -6,7 +6,7 @@ struct Anchor {
     name: string
     value: Value
     // The text of a scalar, which an alias to it as a key needs.
-    text: Option[string]
+    text: string?
     nodes: size
 }
 
@@ -42,12 +42,12 @@ fn (p: mut Parser) next() {
     if p.pos < p.toks.len() { p.pos += 1 }
 }
 
-fn (p: Parser) err[T](msg: string) -> Result[T, Error] {
+fn (p: Parser) err[T](msg: string) -> T! {
     let t = p.tok()
     return Err(Syntax(line: t.line, column: t.column, at: t.at, msg: msg.copy()))
 }
 
-fn (p: Parser) err_at[T](t: Tok, msg: string) -> Result[T, Error] {
+fn (p: Parser) err_at[T](t: Tok, msg: string) -> T! {
     return Err(Syntax(line: t.line, column: t.column, at: t.at, msg: msg.copy()))
 }
 
@@ -96,13 +96,13 @@ fn count(v: Value) -> size {
     }
 }
 
-fn (p: mut Parser) made(n: size) -> Result[(), Error] {
+fn (p: mut Parser) made(n: size) -> ()! {
     p.nodes += n
     if p.nodes > p.budget { return p.err(f"the aliases expand to more than {p.budget} nodes, which a text of {p.s.len()} bytes may hold") }
     return Ok
 }
 
-fn (p: Parser) find_anchor(name: string) -> Option[size] {
+fn (p: Parser) find_anchor(name: string) -> size? {
     let mut i = p.anchors.len()
     while i > 0 {
         i -= 1
@@ -132,7 +132,7 @@ fn is_null_word(s: string) -> bool {
     return s == "" || s == "~" || s == "null" || s == "Null" || s == "NULL"
 }
 
-fn bool_word(s: string) -> Option[bool] {
+fn bool_word(s: string) -> bool? {
     if s == "true" || s == "True" || s == "TRUE" { return Some(true) }
     if s == "false" || s == "False" || s == "FALSE" { return Some(false) }
     return None
@@ -140,7 +140,7 @@ fn bool_word(s: string) -> Option[bool] {
 
 // An integer by the core schema: decimal with an optional sign, 0o
 // octal, 0x hex. None when s is not one, or is beyond an i64.
-fn int_word(s: string) -> Option[Option[i64]] {
+fn int_word(s: string) -> i64?? {
     if strings.starts_with(s, "0o") && all_digits(s, 2, 8) { return Some(match strings.parse_int_base(s[2..], 8) { Some(n) => Some(n as i64), None => None }) }
     if strings.starts_with(s, "0x") && all_digits(s, 2, 16) { return Some(match strings.parse_int_base(s[2..], 16) { Some(n) => Some(n as i64), None => None }) }
     let from: size = if s.len() > 0 && (s[0] == '-' || s[0] == '+') { 1 } else { 0 }
@@ -151,7 +151,7 @@ fn int_word(s: string) -> Option[Option[i64]] {
 
 // A float by the core schema: [-+]?(.d+|d+(.d*)?)([eE][-+]?d+)?, and
 // .inf, -.inf and .nan in their three spellings.
-fn float_word(s: string) -> Option[f64] {
+fn float_word(s: string) -> f64? {
     let mut i: size = 0
     let neg = s.len() > 0 && s[0] == '-'
     if s.len() > 0 && (s[0] == '-' || s[0] == '+') { i = 1 }
@@ -201,7 +201,7 @@ fn resolve(s: string) -> Value {
 }
 
 // The Value of a scalar token under its tag, which is "" for none.
-fn (p: Parser) scalar_value(t: Tok, tag: string) -> Result[Value, Error] {
+fn (p: Parser) scalar_value(t: Tok, tag: string) -> Value! {
     let plain = t.style == 0
     if tag == "" { return Ok(if plain { resolve(t.text) } else { String(t.text.copy()) }) }
     if tag == "str" { return Ok(String(t.text.copy())) }
@@ -231,8 +231,8 @@ fn (p: Parser) scalar_value(t: Tok, tag: string) -> Result[Value, Error] {
 // Nodes
 
 // A node's properties: its anchor and its tag, in either order.
-fn (p: mut Parser) properties() -> Result[(Option[Tok], string), Error] {
-    let mut anchor: Option[Tok] = None
+fn (p: mut Parser) properties() -> (Tok?, string)! {
+    let mut anchor: Tok? = None
     let mut tag = ""
     for _ in 0..2 {
         if p.is(t_anchor) && anchor.is_none() {
@@ -249,13 +249,13 @@ fn (p: mut Parser) properties() -> Result[(Option[Tok], string), Error] {
 
 // A node, or an empty one where none is: after a key with no value,
 // or a - with nothing after it.
-fn (p: mut Parser) node(block: bool, indentless: bool, depth: size) -> Result[Value, Error] {
+fn (p: mut Parser) node(block: bool, indentless: bool, depth: size) -> Value! {
     let (v, _) = p.node_text(block, indentless, depth)?
     return Ok(v)
 }
 
 // A node, and its text when it is a scalar.
-fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: size) -> Result[(Value, Option[string]), Error] {
+fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: size) -> (Value, string?)! {
     let start = p.tok()
     if depth > max_depth { return Err(TooDeep(line: start.line, column: start.column, at: start.at, limit: max_depth)) }
     if p.is(t_alias) {
@@ -271,7 +271,7 @@ fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: size) -> Resu
         return Ok((value, text))
     }
     let (anchor, tag) = p.properties()?
-    let mut text: Option[string] = None
+    let mut text: string? = None
     let v = if indentless && p.is(t_block_entry) {
         Value.Seq(p.indentless_seq(depth)?)
     } else if p.is(t_scalar) {
@@ -311,7 +311,7 @@ fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: size) -> Resu
 }
 
 // A key: a scalar, or an alias to one, as its text.
-fn (p: mut Parser) key(depth: size) -> Result[(string, size), Error] {
+fn (p: mut Parser) key(depth: size) -> (string, size)! {
     let start = p.tok()
     if p.is(t_fseq_start) || p.is(t_fmap_start) || p.is(t_bseq_start) || p.is(t_bmap_start) || p.is(t_block_entry) {
         return p.err("a key is a scalar: a sequence or a mapping cannot be one")
@@ -332,7 +332,7 @@ fn (p: mut Parser) key(depth: size) -> Result[(string, size), Error] {
     }
 }
 
-fn (p: Parser) insert_key(m: mut Mapping, key: string, line: size, v: own Value, at: Tok) -> Result[(), Error] {
+fn (p: Parser) insert_key(m: mut Mapping, key: string, line: size, v: own Value, at: Tok) -> ()! {
     if let Some(i) = m.index.get(key) {
         return p.err_at(at, f"the key {quote(key)} is given twice in a mapping, first on line {m.lines.get(i) or 0}")
     }
@@ -343,7 +343,7 @@ fn (p: Parser) insert_key(m: mut Mapping, key: string, line: size, v: own Value,
     return Ok
 }
 
-fn (p: mut Parser) block_seq(depth: size) -> Result[List[Value], Error] {
+fn (p: mut Parser) block_seq(depth: size) -> List[Value]! {
     p.next()
     let mut xs = List[Value]()
     loop {
@@ -365,7 +365,7 @@ fn (p: mut Parser) block_seq(depth: size) -> Result[List[Value], Error] {
     }
 }
 
-fn (p: mut Parser) indentless_seq(depth: size) -> Result[List[Value], Error] {
+fn (p: mut Parser) indentless_seq(depth: size) -> List[Value]! {
     let mut xs = List[Value]()
     while p.is(t_block_entry) {
         p.next()
@@ -379,7 +379,7 @@ fn (p: mut Parser) indentless_seq(depth: size) -> Result[List[Value], Error] {
     return Ok(xs)
 }
 
-fn (p: mut Parser) block_map(depth: size) -> Result[Mapping, Error] {
+fn (p: mut Parser) block_map(depth: size) -> Mapping! {
     p.next()
     let mut m = mapping()
     loop {
@@ -411,7 +411,7 @@ fn (p: mut Parser) block_map(depth: size) -> Result[Mapping, Error] {
     }
 }
 
-fn (p: mut Parser) flow_seq(depth: size) -> Result[List[Value], Error] {
+fn (p: mut Parser) flow_seq(depth: size) -> List[Value]! {
     let open = p.tok()
     p.next()
     let mut xs = List[Value]()
@@ -458,7 +458,7 @@ fn (p: mut Parser) flow_seq(depth: size) -> Result[List[Value], Error] {
     }
 }
 
-fn (p: mut Parser) flow_map(depth: size) -> Result[Mapping, Error] {
+fn (p: mut Parser) flow_map(depth: size) -> Mapping! {
     let open = p.tok()
     p.next()
     let mut m = mapping()
@@ -497,7 +497,7 @@ fn (p: mut Parser) flow_map(depth: size) -> Result[Mapping, Error] {
 }
 
 // The documents of the stream.
-fn (p: mut Parser) documents() -> Result[List[Value], Error] {
+fn (p: mut Parser) documents() -> List[Value]! {
     let mut docs = List[Value]()
     // Whether the last document was ended by ..., which a directive
     // needs before it.
@@ -537,7 +537,7 @@ fn (p: mut Parser) documents() -> Result[List[Value], Error] {
     }
 }
 
-fn bad_utf8(s: string) -> Option[size] {
+fn bad_utf8(s: string) -> size? {
     let mut i: size = 0
     while i < s.len() {
         if s[i] < 0x80 {
@@ -553,7 +553,7 @@ fn bad_utf8(s: string) -> Option[size] {
 
 /// Parses each document of a YAML stream. Never panics, whatever the
 /// text.
-pub fn parse_all(s: string) -> Result[List[Value], Error] {
+pub fn parse_all(s: string) -> List[Value]! {
     if let Some(at) = bad_utf8(s) { return Err(syntax(s, at, "the text is not UTF-8")) }
     for i in 0..s.len() {
         let b = s[i]
@@ -566,7 +566,7 @@ pub fn parse_all(s: string) -> Result[List[Value], Error] {
 
 /// Parses a YAML text of one document: null for a text with none, and
 /// an error for one with more, which parse_all reads.
-pub fn parse(s: string) -> Result[Value, Error] {
+pub fn parse(s: string) -> Value! {
     let docs = parse_all(s)?
     if docs.len() > 1 { return Err(syntax(s, s.len(), f"the text has {docs.len()} documents: read them with parse_all")) }
     return match docs.get(0) {

@@ -25,7 +25,7 @@ pub fn digit(b: u8) -> int {
 }
 
 /// The bytes of a hex string; None on an odd length or a bad digit.
-pub fn decode(s: string) -> Option[string] {
+pub fn decode(s: string) -> string? {
     if s.len() % 2 != 0 { return None }
     let mut sb = strbuf()
     let mut i: size = 0

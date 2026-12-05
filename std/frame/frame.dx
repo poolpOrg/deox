@@ -321,7 +321,7 @@ pub fn (f: Frame) schema() -> List[Field] {
     return out
 }
 
-fn (f: Frame) index_of(name: string) -> Option[size] {
+fn (f: Frame) index_of(name: string) -> size? {
     for i in 0..f.cols.len() {
         if f.cols[i].name == name { return Some(i) }
     }
@@ -333,13 +333,13 @@ fn (f: Frame) no_column(name: string) -> Error {
 }
 
 /// The column named name, sharing its buffers with the frame.
-pub fn (f: Frame) column(name: string) -> Result[Column, Error] {
+pub fn (f: Frame) column(name: string) -> Column! {
     let i = f.index_of(name) or return Err(f.no_column(name))
     return Ok(f.cols[i].copy())
 }
 
 /// The columns named, in the order named.
-pub fn (f: Frame) pick(names: []string) -> Result[Frame, Error] {
+pub fn (f: Frame) pick(names: []string) -> Frame! {
     let mut cols = List[Column]()
     for n in names {
         let i = f.index_of(n) or return Err(f.no_column(n))
@@ -352,7 +352,7 @@ pub fn (f: Frame) pick(names: []string) -> Result[Frame, Error] {
 }
 
 /// The frame without the columns named.
-pub fn (f: Frame) without(names: []string) -> Result[Frame, Error] {
+pub fn (f: Frame) without(names: []string) -> Frame! {
     for n in names {
         if f.index_of(n).is_none() { return Err(f.no_column(n)) }
     }
@@ -368,7 +368,7 @@ pub fn (f: Frame) without(names: []string) -> Result[Frame, Error] {
 }
 
 /// The frame with the column from named to.
-pub fn (f: Frame) rename(from: string, to: string) -> Result[Frame, Error] {
+pub fn (f: Frame) rename(from: string, to: string) -> Frame! {
     let at = f.index_of(from) or return Err(f.no_column(from))
     if from != to && f.index_of(to).is_some() { return Err(Duplicate(name: to.copy())) }
     let mut cols = List[Column]()
@@ -395,7 +395,7 @@ pub fn (f: Frame) slice(start: size, n: size) -> Frame {
 
 /// The rows of frames one after another. Every frame has the same
 /// column names and types, in the same order.
-pub fn concat(frames: []Frame) -> Result[Frame, Error] {
+pub fn concat(frames: []Frame) -> Frame! {
     if frames.len() == 0 { return Ok(empty()) }
     let first = frames[0]
     for k in 1..frames.len() {

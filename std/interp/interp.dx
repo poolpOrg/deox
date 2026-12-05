@@ -87,7 +87,7 @@ pub fn (p: Piecewise) at_all(xs: []f64, out: mut []f64) {
 
 // SciPy's find_interval: i with x[i] <= v < x[i + 1], the last piece at
 // x[n - 1], and beyond the ends the end pieces; none for NaN.
-fn (p: Piecewise) interval(v: f64) -> Option[size] {
+fn (p: Piecewise) interval(v: f64) -> size? {
     let n = p.x.len()
     let a = p.x[0]
     let b = p.x[n - 1]

@@ -9,16 +9,16 @@ import "time"
 
 struct PqRow {
     pub id: i64
-    pub qty: Option[i64]
-    pub price: Option[decimal.Decimal]
-    pub rate: Option[f64]
-    pub name: Option[string]
-    pub ok: Option[bool]
-    pub day: Option[time.Date]
-    pub at: Option[time.Date]
+    pub qty: i64?
+    pub price: decimal.Decimal?
+    pub rate: f64?
+    pub name: string?
+    pub ok: bool?
+    pub day: time.Date?
+    pub at: time.Date?
 }
 
-@test fn reads_what_pyarrow_wrote() -> Result[(), Error] {
+@test fn reads_what_pyarrow_wrote() -> ()! {
     let f = read_parquet(io.string_reader(pq_trades), pq_trades.len() as u64)?
     let mut types = List[string]()
     for s in f.schema() { types.push(f"{s.name}:{s.kind.name()}") }
@@ -84,7 +84,7 @@ fn strings_join(xs: []string) -> string {
     }
 }
 
-@test fn round_trips_through_parquet() -> Result[(), Error] {
+@test fn round_trips_through_parquet() -> ()! {
     let codecs: [3]parquet.Codec = [parquet.Codec.Plain, parquet.Codec.Snappy, parquet.Codec.Zstd]
     let mut rows = List[Maybe]()
     rows.push(Maybe{ a: Some(1), b: None, c: Some(5), d: None, e: Some(-3), x: None, y: Some(0.5), ok: Some(false), name: None, price: Some(dec("2.50")), at: None, skipped: None })

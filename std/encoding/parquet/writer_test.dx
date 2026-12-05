@@ -8,7 +8,7 @@ fn texts(c: Chunk) -> List[string] {
 
 // Every column of every file pyarrow wrote, read, written again under
 // each codec with small row groups, and read back as it was.
-@test fn rewrites_what_pyarrow_wrote() -> Result[(), Error] {
+@test fn rewrites_what_pyarrow_wrote() -> ()! {
     let codecs: [3]Codec = [Codec.Plain, Codec.Snappy, Codec.Zstd]
     for (name, data) in files() {
         let f = must_open(data)
@@ -32,7 +32,7 @@ fn texts(c: Chunk) -> List[string] {
     return Ok(())
 }
 
-@test fn every_kind_round_trips() -> Result[(), Error] {
+@test fn every_kind_round_trips() -> ()! {
     // Typed, not `as i128` on an element: the LLVM backend cuts such a
     // literal to 64 bits.
     let extremes: [4]i128 = [

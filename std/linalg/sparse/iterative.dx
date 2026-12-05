@@ -89,7 +89,7 @@ pub struct Jacobi {
 
 /// The diagonal of a, square. ZeroDiagonal names the first row whose
 /// diagonal is zero or not stored.
-pub fn Jacobi.of(a: Csr[f64]) -> Result[Jacobi, Error] {
+pub fn Jacobi.of(a: Csr[f64]) -> Jacobi! {
     let n = square(a, "Jacobi.of")
     let mut d = List[f64].with_capacity(n)
     for i in 0..n {
@@ -119,7 +119,7 @@ pub struct Ilu0 {
 /// The ILU(0) of a, square, by rows (the IKJ order). ZeroDiagonal
 /// names the first row whose pivot is zero or whose diagonal is not
 /// stored.
-pub fn Ilu0.of(a: Csr[f64]) -> Result[Ilu0, Error] {
+pub fn Ilu0.of(a: Csr[f64]) -> Ilu0! {
     let n = square(a, "Ilu0.of")
     let ptr = a.indptr()
     let idx = a.indices()
@@ -195,7 +195,7 @@ fn square(a: Csr[f64], what: string) -> size {
 /// x with A x = b by preconditioned conjugate gradients, from x = 0,
 /// for A symmetric positive definite and M too: SciPy's cg.
 /// NotConverged after max_iter iterations.
-pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Result[Solved, Error] {
+pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Solved! {
     let n = a.n()
     want_len(n, b.len(), "cg")
     let bnrm2 = norm(b)
@@ -239,7 +239,7 @@ pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Resul
 /// = 0, preconditioned on the left by M: SciPy's gmres, its Givens
 /// rotations and its tolerance for the inner iterations. NotConverged
 /// after max_iter restarts.
-pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Result[Solved, Error] {
+pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Solved! {
     let n = a.n()
     want_len(n, b.len(), "gmres")
     let bnrm2 = norm(b)

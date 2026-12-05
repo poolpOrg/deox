@@ -102,7 +102,7 @@ pub fn (f: mut Flags) duration(name: string, short: string, default_: time.Durat
     f.declare(name, short, Span, default_.format(), help)
 }
 
-fn (f: Flags) find(name: string) -> Option[size] {
+fn (f: Flags) find(name: string) -> size? {
     for i in 0..f.specs.len() {
         let s = f.specs.get(i) or panic("flag: index")
         if s.name == name || (s.short.len() > 0 && s.short == name) { return Some(i) }
@@ -131,7 +131,7 @@ fn (f: Flags) check(spec: Spec, value: string) -> bool {
 
 /// Parses the arguments, the program's name first as os.args() gives
 /// them. Flags may come in any order among the positional arguments.
-pub fn (f: mut Flags) parse(args: List[string]) -> Result[(), Error] {
+pub fn (f: mut Flags) parse(args: List[string]) -> ()! {
     f.positional.clear()
     let mut i: size = 1
     let mut only_positional = false
@@ -148,7 +148,7 @@ pub fn (f: mut Flags) parse(args: List[string]) -> Result[(), Error] {
         }
         if arg == "--help" || arg == "-h" { return Err(Help) }
         let mut name = if strings.starts_with(arg, "--") { arg[2..].copy() } else { arg[1..].copy() }
-        let mut value: Option[string] = None
+        let mut value: string? = None
         match strings.index(name, "=") {
             Some(eq) => {
                 value = Some(name[eq + 1..].copy())

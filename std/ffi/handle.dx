@@ -60,7 +60,7 @@ pub fn (h: Handle[T]) ptr() -> *c_void {
 pub fn Handle[T].get(p: *c_void) -> ref mut T {
     let id = address[c_void](p) as u64
     let key = type_key[T]()
-    let found = handles.get(fn(t) -> Option[(u64, size)] {
+    let found = handles.get(fn(t) -> (u64, size)? {
         match t.get(id) {
             Some(e) => { return Some(e) }
             None    => { return None }
@@ -93,7 +93,7 @@ pub fn Handle[T].from_ptr(p: *c_void) -> Handle[T] {
 /// this. A binding releases it in the toolkit's destroy notify.
 pub fn (h: Handle[T]) release() {
     let id = h.id
-    let found = handles.get(fn(t) -> Option[(u64, size)] { return t.remove(id) })
+    let found = handles.get(fn(t) -> (u64, size)? { return t.remove(id) })
     match found {
         Some(e) => {
             let (k, raw) = e

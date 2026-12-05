@@ -1,11 +1,11 @@
 import "math/decimal"
 
 struct Wide {
-    pub i: Option[i64]
+    pub i: i64?
     pub j: i64
-    pub x: Option[f64]
+    pub x: f64?
     pub y: f64
-    pub d: Option[decimal.Decimal]
+    pub d: decimal.Decimal?
 }
 
 // A generator that is the same on every run.
@@ -49,7 +49,7 @@ fn wide_frame(n: size) -> Frame {
 
 // Each operation over a frame of 203 rows, and over views of it that
 // start off a word and off a lane, against the loop over its rows.
-@test fn kernels_match_the_loop() -> Result[(), Error] {
+@test fn kernels_match_the_loop() -> ()! {
     let whole = wide_frame(203)
     let starts: [3]size = [0, 1, 67]
     for s in starts {
@@ -124,13 +124,13 @@ fn wide_frame(n: size) -> Frame {
 }
 
 struct Pair {
-    pub a: Option[i64]
+    pub a: i64?
     pub b: i64
 }
 
 // A null's slot holds zero, and 0 - i64.min overflows: the chunk is
 // done again row by row, and only a row that is not null is an error.
-@test fn a_null_never_overflows() -> Result[(), Error] {
+@test fn a_null_never_overflows() -> ()! {
     let mut rows = List[Pair]()
     for k in 0..9 as size {
         rows.push(Pair{ a: if k == 2 { None } else { Some(1) }, b: if k == 2 { i64.min } else { k as i64 } })
@@ -201,14 +201,14 @@ fn sum_by_hand(xs: []f64) -> f64 {
     assert(sum_i64(over[..]).is_none(), "a sum past i64.max")
 }
 
-fn must(r: own Result[Frame, Error]) -> Frame {
+fn must(r: own Frame!) -> Frame {
     return match r {
         Ok(f)  => f.copy()
         Err(e) => panic(e.message())
     }
 }
 
-fn must_col(r: own Result[Column, Error]) -> Column {
+fn must_col(r: own Column!) -> Column {
     return match r {
         Ok(c)  => c.copy()
         Err(e) => panic(e.message())

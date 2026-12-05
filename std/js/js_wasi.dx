@@ -48,8 +48,8 @@ pub struct Value {
 @noblock extern "js" fn js_get(v: Value, name: string) -> Value
 @noblock extern "js" fn js_set(v: Value, name: string, x: Value)
 @noblock extern "js" fn js_index(v: Value, i: f64) -> Value
-@noblock extern "js" fn js_call(v: Value, name: string, args: Value) -> Result[Value, Error]
-@noblock extern "js" fn js_new(v: Value, args: Value) -> Result[Value, Error]
+@noblock extern "js" fn js_call(v: Value, name: string, args: Value) -> Value!
+@noblock extern "js" fn js_new(v: Value, args: Value) -> Value!
 @noblock extern "js" fn js_kind(v: Value) -> string
 @noblock extern "js" fn js_f64(v: Value) -> f64
 @noblock extern "js" fn js_text(v: Value) -> string
@@ -120,14 +120,14 @@ pub struct Value {
 
 /// Calls the value's method name with args: v[name](...args). What it
 /// throws is the error.
-@noblock pub fn (v: Value) call(name: string, args: []Value) -> Result[Value, Error] {
+@noblock pub fn (v: Value) call(name: string, args: []Value) -> Value! {
     let a = arguments(args)
     unsafe { return js_call(v, name, a) }
 }
 
 /// Constructs a new object of the value, a constructor, with args: new
 /// v(...args). What it throws is the error.
-@noblock pub fn (v: Value) new(args: []Value) -> Result[Value, Error] {
+@noblock pub fn (v: Value) new(args: []Value) -> Value! {
     let a = arguments(args)
     unsafe { return js_new(v, a) }
 }
@@ -148,7 +148,7 @@ pub struct Value {
 }
 
 /// The number, or None when the value is not one.
-@noblock pub fn (v: Value) as_f64() -> Option[f64] {
+@noblock pub fn (v: Value) as_f64() -> f64? {
     if v.kind() != "number" {
         return None
     }
@@ -156,7 +156,7 @@ pub struct Value {
 }
 
 /// The string, encoded as UTF-8, or None when the value is not one.
-@noblock pub fn (v: Value) as_string() -> Option[string] {
+@noblock pub fn (v: Value) as_string() -> string? {
     if v.kind() != "string" {
         return None
     }
@@ -164,7 +164,7 @@ pub struct Value {
 }
 
 /// The boolean, or None when the value is not one.
-@noblock pub fn (v: Value) as_bool() -> Option[bool] {
+@noblock pub fn (v: Value) as_bool() -> bool? {
     if v.kind() != "boolean" {
         return None
     }
@@ -173,7 +173,7 @@ pub struct Value {
 
 /// A copy of the bytes of a Uint8Array, an ArrayBuffer or another typed
 /// array or view, or None when the value is none of them.
-@noblock pub fn (v: Value) bytes() -> Option[List[u8]] {
+@noblock pub fn (v: Value) bytes() -> List[u8]? {
     let mut n: i32 = 0
     unsafe { n = js_byte_len(v) }
     if n < 0 {
@@ -199,7 +199,7 @@ pub struct Promise[T] {
     id: i32
 }
 
-@builtin fn take[T](id: i32) -> Result[T, Error]
+@builtin fn take[T](id: i32) -> T!
 @noblock @builtin fn forget(id: i32)
 
 /// Lets the promise go: what it settles with is not kept.
@@ -212,7 +212,7 @@ pub struct Promise[T] {
 /// value it resolves with, held to T as an extern "js" function's result
 /// is, or the error it rejects with, by String(e). Outside a page,
 /// where there is no event loop to settle it, it is an error.
-pub fn (p: own Promise[T]) wait() -> Result[T, Error] {
+pub fn (p: own Promise[T]) wait() -> T! {
     return take(p.id)
 }
 
@@ -292,7 +292,7 @@ pub struct Events {
 }
 
 /// The next event, waited for; None only if the listener is gone.
-pub fn (e: mut Events) next() -> Option[Value] {
+pub fn (e: mut Events) next() -> Value? {
     let mut p = Promise[Value]{ id: 0 }
     unsafe { p = js_next(e.q) }
     match p.wait() {

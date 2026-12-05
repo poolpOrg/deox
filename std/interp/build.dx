@@ -15,7 +15,7 @@ pub enum Bc {
     Clamped(d0: f64, dn: f64)
 }
 
-fn checked(xs: []f64, ys: []f64) -> Result[(), Error] {
+fn checked(xs: []f64, ys: []f64) -> ()! {
     if xs.len() != ys.len() { return Err(Error.Lengths(xs.len(), ys.len())) }
     if xs.len() < 2 { return Err(Error.TooFew(xs.len())) }
     for i in 0..xs.len() {
@@ -35,7 +35,7 @@ fn copy_of(x: []f64) -> List[f64] {
 
 /// The broken line through the points, each piece y[i] + slope (x -
 /// x[i]), extended past the ends.
-pub fn linear(xs: []f64, ys: []f64) -> Result[Piecewise, Error] {
+pub fn linear(xs: []f64, ys: []f64) -> Piecewise! {
     checked(xs, ys)?
     let n = xs.len()
     let mut c = List[f64].with_capacity(2 * (n - 1))
@@ -67,7 +67,7 @@ fn hermite(xs: []f64, ys: []f64, d: []f64) -> Piecewise {
 /// weighted harmonic mean of the secants around it, 0 where they
 /// change sign or one is 0, and SciPy's one-sided slopes at the ends,
 /// so that monotone data give a monotone curve with no overshoot.
-pub fn pchip(xs: []f64, ys: []f64) -> Result[Piecewise, Error] {
+pub fn pchip(xs: []f64, ys: []f64) -> Piecewise! {
     checked(xs, ys)?
     let n = xs.len()
     let mut hk = List[f64].with_capacity(n - 1)
@@ -120,7 +120,7 @@ fn edge(h0: f64, h1: f64, m0: f64, m1: f64) -> f64 {
 /// slopes from a tridiagonal system solved as LAPACK's dgtsv does, with
 /// partial pivoting, and for three points with not-a-knot ends, the
 /// one parabola through them.
-pub fn cubic(xs: []f64, ys: []f64, bc: Bc = Bc.NotAKnot) -> Result[Piecewise, Error] {
+pub fn cubic(xs: []f64, ys: []f64, bc: Bc = Bc.NotAKnot) -> Piecewise! {
     checked(xs, ys)?
     let n = xs.len()
     let mut dx = List[f64].with_capacity(n - 1)

@@ -108,7 +108,7 @@ fn expected() -> Map[string, List[string]] {
     return out
 }
 
-@test fn every_file_holds_the_values() -> Result[(), Error] {
+@test fn every_file_holds_the_values() -> ()! {
     let want = expected()
     for (name, data) in files() {
         let f = must_open(data)
@@ -148,7 +148,7 @@ fn expected() -> Map[string, List[string]] {
     assert(got == "id:int64: b:bool:? i8:int32:? i16:int32: i32:int32:? i64:int64:? f32:float:? f64:double:? s:text:? bin:bytes:? fixed:bytes:? d32:decimal(9,2):? d64:decimal(18,4):? d128:decimal(30,3):? day:date:? ms:timestamp(1000000,true):? us:timestamp(1000,true):? ns:timestamp(1,true):?", got)
 }
 
-@test fn int96_instants() -> Result[(), Error] {
+@test fn int96_instants() -> ()! {
     let f = must_open(f_int96)
     let c = f.read_column("at")?
     let want: [5]string = ["0", "1", "-1", "1700000000123456789", "null"]
@@ -158,7 +158,7 @@ fn expected() -> Map[string, List[string]] {
     return Ok(())
 }
 
-@test fn a_nested_column_is_refused_by_name() -> Result[(), Error] {
+@test fn a_nested_column_is_refused_by_name() -> ()! {
     let f = must_open(f_nested)
     assert(f.columns().len() == 2 && f.columns()[1].nested, "two columns, the second nested")
     let id = f.read_column("id")?

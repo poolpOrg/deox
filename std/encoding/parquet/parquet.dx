@@ -50,7 +50,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: size, why: string) -> Result[T, Error] {
+fn corrupt[T](at: size, why: string) -> T! {
     return Err(Corrupt(at: at, why: why.copy()))
 }
 
@@ -145,7 +145,7 @@ pub struct File[R: io.ReaderAt] {
 }
 
 /// The bytes of src from offset, exactly n of them.
-fn read_exactly[R: io.ReaderAt](src: R, offset: u64, n: size) -> Result[string, Error] {
+fn read_exactly[R: io.ReaderAt](src: R, offset: u64, n: size) -> string! {
     let mut out = strbuf.with_capacity(n)
     while out.len() < n {
         let s = match src.read_at(n - out.len(), offset + out.len() as u64) {
@@ -164,7 +164,7 @@ fn u32_at(s: string, at: size) -> u32 {
 
 /// The file of size bytes that src reads: its footer is read and
 /// checked, and nothing else yet.
-pub fn open[R: io.ReaderAt](src: own R, size: u64) -> Result[File[R], Error] {
+pub fn open[R: io.ReaderAt](src: own R, size: u64) -> File[R]! {
     if size < 12 { return corrupt(0, "a file shorter than 12 bytes is not Parquet") }
     let head = read_exactly(src, 0, 4)?
     if head != "PAR1" { return corrupt(0, "the file does not start with PAR1") }
@@ -215,7 +215,7 @@ pub fn open[R: io.ReaderAt](src: own R, size: u64) -> Result[File[R], Error] {
 
 // The columns of a schema: the root, then its children in order. A
 // group under the root is one nested column, its leaves skipped.
-fn schema_of(elems: []Tv, at: size) -> Result[(List[Column], size), Error] {
+fn schema_of(elems: []Tv, at: size) -> (List[Column], size)! {
     let mut recs = List[Rec]()
     for e in elems {
         match e {
@@ -277,7 +277,7 @@ fn fits(k: Kind, physical: i64) -> bool {
     }
 }
 
-fn kind_of(r: Rec, physical: i64, name: string) -> Result[Kind, Error] {
+fn kind_of(r: Rec, physical: i64, name: string) -> Kind! {
     let converted = r.int(6) or -1
     let scale = (r.int(7) or 0) as u32
     let precision = (r.int(8) or 0) as u32
@@ -340,8 +340,8 @@ fn (f: File[R]) names() -> string {
 }
 
 /// The column named name, every row group of it.
-pub fn (f: File[R]) read_column(name: string) -> Result[Chunk, Error] {
-    let mut found: Option[Column] = None
+pub fn (f: File[R]) read_column(name: string) -> Chunk! {
+    let mut found: Column? = None
     for c in f.cols {
         if c.name == name && found.is_none() { found = Some(c.copy()) }
     }

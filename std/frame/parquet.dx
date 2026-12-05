@@ -8,7 +8,7 @@ fn unreadable(e: parquet.Error) -> Error {
 }
 
 // The column of a chunk read from a file.
-fn column_of_chunk(ch: parquet.Chunk) -> Result[Column, Error] {
+fn column_of_chunk(ch: parquet.Chunk) -> Column! {
     let c = ch.column
     let name = c.name
     let n = match ch.values {
@@ -79,7 +79,7 @@ fn column_of_chunk(ch: parquet.Chunk) -> Result[Column, Error] {
 /// TIMESTAMP and INT96 to Time, a timestamp not adjusted to UTC read
 /// as if it were. A nested column is Unreadable, naming it; pick the
 /// others with read_parquet_columns.
-pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -> Result[Frame, Error] {
+pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -> Frame! {
     let f = match parquet.open(src, size) {
         Ok(f)  => f
         Err(e) => return Err(unreadable(e))
@@ -91,7 +91,7 @@ pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -> Result[Frame, Erro
 
 /// The frame of the columns named, in that order, of a Parquet file:
 /// only their chunks are read.
-pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -> Result[Frame, Error] {
+pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -> Frame! {
     let f = match parquet.open(src, size) {
         Ok(f)  => f
         Err(e) => return Err(unreadable(e))
@@ -101,7 +101,7 @@ pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []st
     return frame_of_file(f, names)
 }
 
-fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Result[Frame, Error] {
+fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Frame! {
     let mut cols = List[Column]()
     for n in names {
         for c in cols {
@@ -168,7 +168,7 @@ fn (c: Column) chunk() -> parquet.Chunk {
 /// STRING in a dictionary, Dec as a DECIMAL(38, scale) in 16 bytes,
 /// Time as a TIMESTAMP of nanoseconds in UTC; a row group per million
 /// rows. What read_parquet reads back as this frame.
-pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -> Result[string, Error] {
+pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -> string! {
     let mut chunks = List[parquet.Chunk]()
     for c in f.cols { chunks.push(c.chunk()) }
     return match parquet.encode(chunks, codec) {
@@ -178,7 +178,7 @@ pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -> Res
 }
 
 /// Writes the frame to dst as to_parquet makes it.
-pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -> Result[(), Error] {
+pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -> ()! {
     let data = f.to_parquet(codec)?
     return match dst.write(data) {
         Ok(_)  => Ok(())

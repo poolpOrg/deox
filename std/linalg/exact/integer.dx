@@ -559,13 +559,13 @@ pub fn snf_with_transforms(a: Matrix[bigint.Int]) -> (List[bigint.Int], Matrix[b
 /// 2.6.3), so the basis is SymPy's to the entry. None when the rows are
 /// linearly dependent. Panics when a has more rows than columns or
 /// delta is out of range.
-pub fn lll(a: Matrix[bigint.Int], delta: rational.Rational) -> Option[Matrix[bigint.Int]] {
+pub fn lll(a: Matrix[bigint.Int], delta: rational.Rational) -> Matrix[bigint.Int]? {
     let (b, _) = lll_with_transform(a, delta)?
     return Some(b)
 }
 
 /// The reduced basis b and the unimodular t with t * a = b.
-pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> Option[(Matrix[bigint.Int], Matrix[bigint.Int])] {
+pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> (Matrix[bigint.Int], Matrix[bigint.Int])? {
     let quarter = rational.from_ratio(bigint.one(), bigint.from_int(4)) or panic("4")
     let half = rational.from_ratio(bigint.one(), bigint.from_int(2)) or panic("2")
     if delta.compare(quarter) <= 0 || delta.compare(rational.one()) >= 0 { panic(f"exact: lll with delta {delta}; delta lies in (1/4, 1)") }
