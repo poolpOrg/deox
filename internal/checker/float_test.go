@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestFloatMarker holds the checker to the float marker
+// TestFloatMarker holds the checker to the floating marker
 // (docs/rational-complex.md, step 3): the float types and the types
 // declared over them meet it, a float parameter has what numeric gives,
 // and anything else is refused with what to write instead.
@@ -13,7 +13,7 @@ func TestFloatMarker(t *testing.T) {
 	const head = `type Ratio = f64
 type Count = int
 unit m
-fn half[T: float](x: T) -> T {
+fn half[T: floating](x: T) -> T {
     let h: T = 0.5
     let mut acc = T()
     acc += x * h
@@ -22,7 +22,7 @@ fn half[T: float](x: T) -> T {
     return acc
 }
 fn sum[T: numeric](a: T, b: T) -> T { return a + b }
-fn via[T: float](x: T) -> T { return sum(x, x) }
+fn via[T: floating](x: T) -> T { return sum(x, x) }
 fn widen[T: numeric](x: T) -> T { return half(x) }
 fn f(a: f32, b: f64, c: f16, d: bf16, r: Ratio, n: int, k: Count, m: f64[m]) {
 `
@@ -33,10 +33,10 @@ fn f(a: f32, b: f64, c: f16, d: bf16, r: Ratio, n: int, k: Count, m: f64[m]) {
 		{"a type declared over one", `let w = half(r)`, ""},
 		{"a float constant", `let w = half(1.5)`, ""},
 		{"float implies numeric", `let w = via(b)`, ""},
-		{"an integer", `let w = half(n)`, "int does not satisfy float: float is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
-		{"a type declared over an integer", `let w = half(k)`, "Count does not satisfy float: float is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
-		{"an integer constant", `let w = half(3)`, "int does not satisfy float: float is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
-		{"a unit", `let w = half(m)`, "f64[m] does not satisfy float: a number with a unit is not float, as it is not numeric; strip the unit, x as f64 (docs/units.md)"},
+		{"an integer", `let w = half(n)`, "int does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
+		{"a type declared over an integer", `let w = half(k)`, "Count does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
+		{"an integer constant", `let w = half(3)`, "int does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
+		{"a unit", `let w = half(m)`, "f64[m] does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as f64 (docs/units.md)"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,7 +48,7 @@ fn f(a: f32, b: f64, c: f16, d: bf16, r: Ratio, n: int, k: Count, m: f64[m]) {
 			}
 			// widen passes a numeric T where float is asked: the one
 			// error every case shares, said once.
-			want := []string{"T may be any type here, and this needs it to be float; bound it: [T: float]"}
+			want := []string{"T may be any type here, and this needs it to be floating; bound it: [T: floating]"}
 			if tc.want != "" {
 				want = append(want, tc.want)
 			}

@@ -840,11 +840,11 @@ pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32
 /// a / b as the device divides: on a Vulkan device within the 2.5 ULP
 /// Vulkan allows, faster than a kernel's /, which is correctly rounded
 /// there; on the processor, a / b. T is f32 or f64.
-@noalloc @nopanic @noblock @builtin pub fn fast_div[T: float](a: T, b: T) -> T
+@noalloc @nopanic @noblock @builtin pub fn fast_div[T: floating](a: T, b: T) -> T
 /// The square root of x as the device takes it: on a Vulkan device
 /// what its driver makes it, faster than math.sqrt, which is correctly
 /// rounded there; on the processor, math.sqrt(x). T is f32 or f64.
-@noalloc @nopanic @noblock @builtin pub fn fast_sqrt[T: float](x: T) -> T
+@noalloc @nopanic @noblock @builtin pub fn fast_sqrt[T: floating](x: T) -> T
 
 /// Adds v to xs[k]; what xs[k] was.
 @noalloc @noblock @builtin pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -> T
