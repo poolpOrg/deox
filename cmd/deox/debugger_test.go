@@ -74,6 +74,17 @@ func stopLine(t *testing.T, name string) string {
 	return ""
 }
 
+// The debuggers start the program with its address space randomized, as
+// it runs anywhere else. Both turn randomization off by default, through
+// personality(ADDR_NO_RANDOMIZE), which a container's seccomp profile
+// refuses (Docker's default does: "Error disabling address space
+// randomization: Operation not permitted"), and nothing the tests read
+// is an address.
+const (
+	gdbKeepASLR  = "set disable-randomization off"
+	lldbKeepASLR = "settings set target.disable-aslr false"
+)
+
 // gdbBatch runs gdb on the program with the commands, each a -ex, and
 // returns what it printed. gdb loads the script the program carries: the
 // program's directory is on its auto-load safe-path. extra goes before
@@ -85,7 +96,7 @@ func gdbBatch(t *testing.T, bin string, extra []string, commands ...string) stri
 		t.Skip("no gdb")
 	}
 	// With slashes: gdb reads a backslash in a command as an escape.
-	args := []string{"-batch", "-nx", "-iex", "add-auto-load-safe-path " + filepath.ToSlash(filepath.Dir(bin))}
+	args := []string{"-batch", "-nx", "-iex", gdbKeepASLR, "-iex", "add-auto-load-safe-path " + filepath.ToSlash(filepath.Dir(bin))}
 	for _, c := range commands {
 		args = append(args, "-ex", c)
 	}
@@ -360,7 +371,7 @@ func TestGDBScriptFile(t *testing.T) {
 	if code != 0 || err != nil || text != string(onDisk) {
 		t.Fatalf("deox gdb-script -print differs from the file it installs (exit %d, %v)", code, err)
 	}
-	cmd := exec.Command(gdb, "-batch", "-nx", "-iex", "set auto-load python-scripts off", "-x", path,
+	cmd := exec.Command(gdb, "-batch", "-nx", "-iex", gdbKeepASLR, "-iex", "set auto-load python-scripts off", "-x", path,
 		"-ex", "break dbgtypes.dx:"+stopLine(t, "shadow"), "-ex", "run", "-ex", "bt 1", bin)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	raw, _ := cmd.CombinedOutput()
@@ -593,7 +604,7 @@ func lldbBatch(t *testing.T, bin string, commands ...string) string {
 	if code != 0 {
 		t.Fatalf("deox lldb-script: exit %d: %s", code, errs)
 	}
-	args := []string{"-b", "-x", "-o", "command script import " + strings.TrimSpace(path)}
+	args := []string{"-b", "-x", "-o", lldbKeepASLR, "-o", "command script import " + strings.TrimSpace(path)}
 	for _, c := range commands {
 		args = append(args, "-o", c)
 	}
