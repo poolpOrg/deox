@@ -795,7 +795,7 @@ fn port_of(cfg: Config) -> int? {                   // Option[int]
     return cfg.port
 }
 
-fn main() -> ! {                                    // Result[(), Error]
+fn main() -> ()! {                                  // Result[(), Error]
     let cfg = load("app.conf").wrap("loading config")?   // boxed, with context
     let port = port_of(cfg) or 8080                      // default
     let db = connect(cfg.db) or panic("db is required")  // failure is a bug
@@ -806,8 +806,10 @@ fn main() -> ! {                                    // Result[(), Error]
 
 `T?` is `Option[T]` and `T!` is `Result[T, Error]`, with `Error` as it is
 named where the type is written: the prelude's boxed error, or the
-package's own `Error` type where it declares one. A result type `!`
-alone is `()!`, a function that succeeds with nothing or fails.
+package's own `Error` type where it declares one. A function that
+succeeds with nothing or fails returns `()!`. There is no bare `!`:
+`-> !` is refused, since in Rust it says the function never returns,
+which deox writes `-> never`.
 `Result[T, E]` with any other error type is written in full.
 
 `or` accepts a value, `return ...`, `break`, `continue`, or `panic(...)`.
@@ -1176,7 +1178,7 @@ fn count_words(path: string) -> Result[int, CountError] {
     return Ok(n)
 }
 
-fn main() -> ! {
+fn main() -> ()! {
     let args = os.args()
     let mut counts = [task.Handle[(string, Result[int, CountError])]][]
     with s = task.scope() {
