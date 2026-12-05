@@ -153,6 +153,8 @@ pub enum Type {
     WeakType(WeakType)
     ChanType(ChanType)
     FuncType(FuncType)
+    OptionalType(OptionalType)
+    FallibleType(FallibleType)
     PtrType(PtrType)
     BorrowType(BorrowType)
     BoundSet(BoundSet)
@@ -161,39 +163,43 @@ pub enum Type {
 
 fn (e: Type) dump(depth: int, sb: mut strbuf) {
     match e {
-        ConstType(n)   => n.dump(depth, &sb)
-        UnitArgType(n) => n.dump(depth, &sb)
-        NamedType(n)   => n.dump(depth, &sb)
-        ArrayType(n)   => n.dump(depth, &sb)
-        SliceType(n)   => n.dump(depth, &sb)
-        TupleType(n)   => n.dump(depth, &sb)
-        RefType(n)     => n.dump(depth, &sb)
-        WeakType(n)    => n.dump(depth, &sb)
-        ChanType(n)    => n.dump(depth, &sb)
-        FuncType(n)    => n.dump(depth, &sb)
-        PtrType(n)     => n.dump(depth, &sb)
-        BorrowType(n)  => n.dump(depth, &sb)
-        BoundSet(n)    => n.dump(depth, &sb)
-        BoundParam(n)  => n.dump(depth, &sb)
+        ConstType(n)    => n.dump(depth, &sb)
+        UnitArgType(n)  => n.dump(depth, &sb)
+        NamedType(n)    => n.dump(depth, &sb)
+        ArrayType(n)    => n.dump(depth, &sb)
+        SliceType(n)    => n.dump(depth, &sb)
+        TupleType(n)    => n.dump(depth, &sb)
+        RefType(n)      => n.dump(depth, &sb)
+        WeakType(n)     => n.dump(depth, &sb)
+        ChanType(n)     => n.dump(depth, &sb)
+        FuncType(n)     => n.dump(depth, &sb)
+        OptionalType(n) => n.dump(depth, &sb)
+        FallibleType(n) => n.dump(depth, &sb)
+        PtrType(n)      => n.dump(depth, &sb)
+        BorrowType(n)   => n.dump(depth, &sb)
+        BoundSet(n)     => n.dump(depth, &sb)
+        BoundParam(n)   => n.dump(depth, &sb)
     }
 }
 
 fn (e: Type) walk_lines(s: mut Span) {
     match e {
-        ConstType(n)   => n.walk_lines(&s)
-        UnitArgType(n) => n.walk_lines(&s)
-        NamedType(n)   => n.walk_lines(&s)
-        ArrayType(n)   => n.walk_lines(&s)
-        SliceType(n)   => n.walk_lines(&s)
-        TupleType(n)   => n.walk_lines(&s)
-        RefType(n)     => n.walk_lines(&s)
-        WeakType(n)    => n.walk_lines(&s)
-        ChanType(n)    => n.walk_lines(&s)
-        FuncType(n)    => n.walk_lines(&s)
-        PtrType(n)     => n.walk_lines(&s)
-        BorrowType(n)  => n.walk_lines(&s)
-        BoundSet(n)    => n.walk_lines(&s)
-        BoundParam(n)  => n.walk_lines(&s)
+        ConstType(n)    => n.walk_lines(&s)
+        UnitArgType(n)  => n.walk_lines(&s)
+        NamedType(n)    => n.walk_lines(&s)
+        ArrayType(n)    => n.walk_lines(&s)
+        SliceType(n)    => n.walk_lines(&s)
+        TupleType(n)    => n.walk_lines(&s)
+        RefType(n)      => n.walk_lines(&s)
+        WeakType(n)     => n.walk_lines(&s)
+        ChanType(n)     => n.walk_lines(&s)
+        FuncType(n)     => n.walk_lines(&s)
+        OptionalType(n) => n.walk_lines(&s)
+        FallibleType(n) => n.walk_lines(&s)
+        PtrType(n)      => n.walk_lines(&s)
+        BorrowType(n)   => n.walk_lines(&s)
+        BoundSet(n)     => n.walk_lines(&s)
+        BoundParam(n)   => n.walk_lines(&s)
     }
 }
 
@@ -207,20 +213,22 @@ pub fn (e: Type) lines() -> Span {
 /// Where the node begins, as its Pos() says.
 pub fn (e: Type) pos() -> Pos {
     return match e {
-        ConstType(n)   => n.pos()
-        UnitArgType(n) => n.pos()
-        NamedType(n)   => n.pos()
-        ArrayType(n)   => n.pos()
-        SliceType(n)   => n.pos()
-        TupleType(n)   => n.pos()
-        RefType(n)     => n.pos()
-        WeakType(n)    => n.pos()
-        ChanType(n)    => n.pos()
-        FuncType(n)    => n.pos()
-        PtrType(n)     => n.pos()
-        BorrowType(n)  => n.pos()
-        BoundSet(n)    => n.pos()
-        BoundParam(n)  => n.pos()
+        ConstType(n)    => n.pos()
+        UnitArgType(n)  => n.pos()
+        NamedType(n)    => n.pos()
+        ArrayType(n)    => n.pos()
+        SliceType(n)    => n.pos()
+        TupleType(n)    => n.pos()
+        RefType(n)      => n.pos()
+        WeakType(n)     => n.pos()
+        ChanType(n)     => n.pos()
+        FuncType(n)     => n.pos()
+        OptionalType(n) => n.pos()
+        FallibleType(n) => n.pos()
+        PtrType(n)      => n.pos()
+        BorrowType(n)   => n.pos()
+        BoundSet(n)     => n.pos()
+        BoundParam(n)   => n.pos()
     }
 }
 
@@ -2485,6 +2493,94 @@ fn (n: FuncType) dump(depth: int, sb: mut strbuf) {
     if let Some(x) = n.result {
         line(&sb, depth + 1)
         sb.push("Result: ")
+        x.dump(depth + 1, &sb)
+    }
+    sb.push(")")
+}
+
+/// OptionalType is `T?`, Option[T]. The suffix applies to the whole
+/// type to its left: `chan T?` is an optional channel (SPEC §1).
+pub struct OptionalType {
+    pub elem: Option[ref Type]
+    pub end: Pos
+}
+
+/// A OptionalType whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn OptionalType.empty() -> OptionalType {
+    return OptionalType{
+        elem: None,
+        end: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the OptionalType begins, as its Pos() says.
+pub fn (n: OptionalType) pos() -> Pos {
+    if let Some(c) = n.elem { return c.pos() }
+    return Pos{ line: 0, col: 0, offset: 0 }
+}
+
+fn (n: OptionalType) walk_lines(s: mut Span) {
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the OptionalType spans.
+pub fn (n: OptionalType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: OptionalType) dump(depth: int, sb: mut strbuf) {
+    sb.push("(OptionalType")
+    if let Some(x) = n.elem {
+        line(&sb, depth + 1)
+        sb.push("Elem: ")
+        x.dump(depth + 1, &sb)
+    }
+    sb.push(")")
+}
+
+/// FallibleType is `T!`, Result[T, Error] with Error as it is named
+/// where the type is written: the package's own, else the prelude's.
+pub struct FallibleType {
+    pub elem: Option[ref Type]
+    pub end: Pos
+}
+
+/// A FallibleType whose fields are all zero, nil or empty, for the parser to
+/// fill in.
+pub fn FallibleType.empty() -> FallibleType {
+    return FallibleType{
+        elem: None,
+        end: Pos{ line: 0, col: 0, offset: 0 },
+    }
+}
+
+/// Where the FallibleType begins, as its Pos() says.
+pub fn (n: FallibleType) pos() -> Pos {
+    if let Some(c) = n.elem { return c.pos() }
+    return Pos{ line: 0, col: 0, offset: 0 }
+}
+
+fn (n: FallibleType) walk_lines(s: mut Span) {
+    if let Some(c) = n.elem { c.walk_lines(&s) }
+    s.see(n.end.line)
+}
+
+/// The first and last source lines the FallibleType spans.
+pub fn (n: FallibleType) lines() -> Span {
+    let mut s = Span{ first: 0, last: 0 }
+    n.walk_lines(&s)
+    return s
+}
+
+fn (n: FallibleType) dump(depth: int, sb: mut strbuf) {
+    sb.push("(FallibleType")
+    if let Some(x) = n.elem {
+        line(&sb, depth + 1)
+        sb.push("Elem: ")
         x.dump(depth + 1, &sb)
     }
     sb.push(")")

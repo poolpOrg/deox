@@ -746,6 +746,10 @@ func (p *printer) typ(t ast.Type) string {
 		return "weak " + p.typ(t.Elem)
 	case *ast.ChanType:
 		return "chan " + p.typ(t.Elem)
+	case *ast.OptionalType:
+		return p.typ(t.Elem) + "?"
+	case *ast.FallibleType:
+		return p.typ(t.Elem) + "!"
 	case *ast.PtrType:
 		if t.Mut {
 			return "*mut " + p.typ(t.Elem)

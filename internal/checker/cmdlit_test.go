@@ -127,7 +127,7 @@ func TestCmdLiterals(t *testing.T) {
 		{`cmd"tar {..files}x"`, "8:30: {..files} must be a word of its own; to prefix each element, build the list first"},
 		{`cmd"echo {..n}"`, "8:25: {..n} spreads a list, an array or a slice into arguments, and n is a int; write {n} for one argument"},
 		{`cmd"{..files} x"`, "8:17: {..files} cannot be the program: the program is one word; write it on its own before the arguments"},
-		{`cmd"echo {main}"`, "8:23: cannot pass a value of type fn() -> Result[(), Error] as an argument; an argument is a number, a string, or a value with a format() -> string method"},
+		{`cmd"echo {main}"`, "8:23: cannot pass a value of type fn() -> ()! as an argument; an argument is a number, a string, or a value with a format() -> string method"},
 		{`cmd"make 2>&1 > {log}"`, "8:22: `2>&1` before `> {log}` means one thing in sh and another nowhere else; write `> {log} 2>&1` for both streams in the file"},
 		{`cmd"make 2>&1 2>&1"`, "8:27: standard error is redirected twice in this command; keep one of 2>&1 and 2>&1"},
 		{`cmd"make > a > b"`, "8:26: standard output is redirected twice in this command; keep one of > and >"},

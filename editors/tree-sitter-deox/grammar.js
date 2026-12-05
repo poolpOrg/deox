@@ -426,6 +426,8 @@ module.exports = grammar({
       $.pointer_type,
       $.borrow_type,
       $.function_type,
+      $.optional_type,
+      $.fallible_type,
     ),
 
     _type_name: $ => choice(alias($.identifier, $.type_identifier), $.qualified_type),
@@ -466,6 +468,14 @@ module.exports = grammar({
     // The argument of a fields[...] bound: int | string | equatable + Encode.
     bound_set: $ => prec.left(seq($._type, repeat1(seq(choice('|', '+'), $._type)))),
 
+    // T? is Option[T] and T! is Result[T, Error]. A suffix applies to
+    // the whole type to its left, so the prefix types below bind
+    // tighter than it (chan T? is an optional channel), and a function
+    // type's result takes it (fn() -> int? returns an int?).
+    optional_type: $ => prec.left(-1, seq(field('element', $._type), '?')),
+
+    fallible_type: $ => prec.left(-1, seq(field('element', $._type), '!')),
+
     slice_type: $ => seq('[', ']', field('element', $._type)),
 
     array_type: $ => seq('[', field('length', $._expression), ']', field('element', $._type)),
@@ -485,7 +495,7 @@ module.exports = grammar({
 
     // A C function pointer type may carry the effects a call of it
     // keeps: @noblock extern "c" fn(...).
-    function_type: $ => prec.right(1, seq(
+    function_type: $ => prec.right(-2, seq(
       optional(seq(repeat(field('effect', $.attribute)), 'extern', field('abi', $.string_literal))),
       'fn',
       '(',
@@ -910,7 +920,12 @@ module.exports = grammar({
       $.pointer_type,
       $.function_type,
       $.chan_type,
+      alias($.fallible_argument, $.fallible_type),
     ),
+
+    // f[int!](x): T! where a type is parsed as an expression, and ! after
+    // one is no operator. (T? there is a try_expression.)
+    fallible_argument: $ => prec(PREC.postfix, seq(field('element', $._expression), '!')),
 
     try_expression: $ => prec(PREC.postfix, seq($._expression, '?')),
 

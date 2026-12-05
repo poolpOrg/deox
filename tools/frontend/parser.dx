@@ -984,7 +984,37 @@ fn (p: mut Parser) parse_interface(pos: Pos, attrs: List[Attr], pub_: bool) -> R
 // ---------------------------------------------------------------------
 // Types
 
+// A type and its suffixes, T? and T!, which apply to the whole type to
+// their left: chan T? is an optional channel.
 fn (p: mut Parser) parse_type() -> Result[Type, Bail] {
+    if p.is(Kind.Not) {
+        let at = p.tok.pos
+        p.error(at, "there is no bare ! type: a function that succeeds with nothing or fails returns ()!, as in -> ()!, and one that never returns is -> never")
+        return bail()
+    }
+    let t = p.parse_type_operand()?
+    return Ok(p.type_suffixes(t))
+}
+
+// The ? and ! after a type.
+fn (p: mut Parser) type_suffixes(t: own Type) -> Type {
+    let mut out = t
+    loop {
+        if p.is(Kind.Question) {
+            out = Type.OptionalType(OptionalType{ elem: some_type(out), end: p.tok.pos })
+            p.next()
+        } else if p.is(Kind.Not) {
+            out = Type.FallibleType(FallibleType{ elem: some_type(out), end: p.tok.pos })
+            p.next()
+        } else {
+            return out
+        }
+    }
+}
+
+// A type without its suffixes; the elements of prefix types are such
+// operands, so that a suffix after them applies to the whole.
+fn (p: mut Parser) parse_type_operand() -> Result[Type, Bail] {
     let pos = p.tok.pos
     p.split_pow()
     let k = p.tok.kind
@@ -992,7 +1022,7 @@ fn (p: mut Parser) parse_type() -> Result[Type, Bail] {
         if p.tok.lit == "borrow" && starts_type(p.peek(1).kind) {
             // borrow T: what an arena made; borrow alone is a name.
             p.next()
-            return Ok(Type.BorrowType(BorrowType{ at: pos, elem: some_type(p.parse_type()?) }))
+            return Ok(Type.BorrowType(BorrowType{ at: pos, elem: some_type(p.parse_type_operand()?) }))
         }
         let mut t = named(pos, p.tok.lit)
         p.next()
@@ -1019,10 +1049,10 @@ fn (p: mut Parser) parse_type() -> Result[Type, Bail] {
     }
     if k == Kind.Lbrack {
         p.next()
-        if p.got(Kind.Rbrack) { return Ok(Type.SliceType(SliceType{ at: pos, elem: some_type(p.parse_type()?) })) }
+        if p.got(Kind.Rbrack) { return Ok(Type.SliceType(SliceType{ at: pos, elem: some_type(p.parse_type_operand()?) })) }
         let n = p.parse_expr()?
         discard p.expect(Kind.Rbrack)?
-        return Ok(Type.ArrayType(ArrayType{ at: pos, len: some_expr(n), elem: some_type(p.parse_type()?) }))
+        return Ok(Type.ArrayType(ArrayType{ at: pos, len: some_expr(n), elem: some_type(p.parse_type_operand()?) }))
     }
     if k == Kind.Lparen {
         p.next()
@@ -1038,7 +1068,7 @@ fn (p: mut Parser) parse_type() -> Result[Type, Bail] {
     if k == Kind.Ref || k == Kind.Weak || k == Kind.Mul {
         p.next()
         let mut_ = p.got(Kind.Mut)
-        let elem = some_type(p.parse_type()?)
+        let elem = some_type(p.parse_type_operand()?)
         return Ok(match k {
             Ref  => Type.RefType(RefType{ at: pos, mut_: mut_, elem: elem })
             Weak => Type.WeakType(WeakType{ at: pos, mut_: mut_, elem: elem })
@@ -1047,7 +1077,7 @@ fn (p: mut Parser) parse_type() -> Result[Type, Bail] {
     }
     if k == Kind.Chan {
         p.next()
-        return Ok(Type.ChanType(ChanType{ at: pos, elem: some_type(p.parse_type()?) }))
+        return Ok(Type.ChanType(ChanType{ at: pos, elem: some_type(p.parse_type_operand()?) }))
     }
     if k == Kind.At {
         // The effects of a C function pointer type, before extern.
@@ -1640,7 +1670,8 @@ fn (p: mut Parser) parse_postfix(start: own Expr) -> Result[Expr, Bail] {
                 if p.starts_type_only() {
                     ix.index.push(Expr.TypeExpr(TypeExpr{ t: some_type(p.parse_type()?) }))
                 } else {
-                    ix.index.push(p.parse_expr_allow_lit()?)
+                    let a = p.parse_expr_allow_lit()?
+                    ix.index.push(p.fallible_arg(a)?)
                 }
                 if !p.more() { break }
             }
@@ -1703,6 +1734,97 @@ fn (p: mut Parser) parse_expr_allow_lit() -> Result[Expr, Bail] {
     let x = p.parse_expr()?
     p.expr_level = old
     return Ok(x)
+}
+
+// T! among the arguments in brackets after an expression, f[int!](x),
+// where a type is parsed as an expression: ! after one is no operator.
+fn (p: mut Parser) fallible_arg(x: own Expr) -> Result[Expr, Bail] {
+    if !p.is(Kind.Not) { return Ok(x) }
+    let t = x.as_type() or {
+        let at = p.tok.pos
+        p.error(at, "! after an expression: T! is a type, Result[T, Error], and what is before it is not one")
+        return bail()
+    }
+    return Ok(Expr.TypeExpr(TypeExpr{ t: some_type(p.type_suffixes(t)) }))
+}
+
+// The type an expression spells: a name, pkg.Name, Name[Args], a tuple
+// of types, and T? as Option.
+fn (e: Expr) as_type() -> Option[Type] {
+    match e {
+        TypeExpr(te)     => {
+            if let Some(t) = te.t { return Some(t.cloned()) }
+        }
+        Ident(id)        => return Some(Type.NamedType(named(id.at, id.name)))
+        SelectorExpr(se) => {
+            if let Some(inner) = se.x {
+                if let Some(name) = inner.ident_name() {
+                    let mut t = named(se.at, name)
+                    t.path.push(se.sel.copy())
+                    return Some(Type.NamedType(t))
+                }
+            }
+        }
+        IndexExpr(ix)    => {
+            let inner = ix.x or return None
+            let base = inner.as_type() or return None
+            let mut n = match base {
+                NamedType(b) => b.copy()
+                _            => return None
+            }
+            if n.args.len() > 0 || n.unit.is_some() { return None }
+            n.end = ix.end
+            for a in ix.index {
+                if let Some(lit) = a.int_lit() {
+                    n.args.push(lit)
+                    continue
+                }
+                n.args.push(a.as_type() or return None)
+            }
+            return Some(Type.NamedType(n))
+        }
+        TryExpr(te)      => {
+            let inner = te.x or return None
+            let t = inner.as_type() or return None
+            return Some(Type.OptionalType(OptionalType{ elem: some_type(t), end: te.at }))
+        }
+        ParenExpr(pe)    => {
+            let inner = pe.x or return None
+            return inner.as_type()
+        }
+        TupleLit(tl)     => {
+            let mut tt = TupleType.empty()
+            tt.at = tl.at
+            tt.end = tl.end
+            for el in tl.elems {
+                tt.elems.push(el.as_type() or return None)
+            }
+            return Some(Type.TupleType(tt))
+        }
+        _                => { }
+    }
+    return None
+}
+
+// The name an identifier holds.
+fn (e: Expr) ident_name() -> Option[string] {
+    return match e {
+        Ident(id) => Some(id.name.copy())
+        _         => None
+    }
+}
+
+// An integer literal as a constant type argument, Simd[f32, 4].
+fn (e: Expr) int_lit() -> Option[Type] {
+    return match e {
+        BasicLit(lit) => if lit.kind == Kind.Int { Some(Type.ConstType(ConstType{ at: lit.at, lit: lit.lit.copy() })) } else { None }
+        _             => None
+    }
+}
+
+// The type behind a ref, as a value of its own.
+fn (t: Type) cloned() -> Type {
+    return t.copy()
 }
 
 fn is_type_like(x: Expr) -> bool {
