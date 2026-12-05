@@ -54,8 +54,8 @@ pub enum Stream {
 
 /// s quoted for a POSIX shell: one word that the shell reads back as s,
 /// whatever it holds. It is for what a shell within splits, the script
-/// of sh -c and the command ssh runs on the remote host; a cmd literal's
-/// own interpolations need no quoting.
+/// of sh -c and the command ssh runs on the remote host; a command
+/// literal's own interpolations need no quoting.
 ///
 /// Example:
 ///     assert(quote("it's") == "'it'\\''s'", "quote")
@@ -87,7 +87,10 @@ pub struct Command {
 
 /// A Command for cmd with args, in the current directory and
 /// environment, with a pipe on each standard stream; set the fields of
-/// the result to change them.
+/// the result to change them. With one argument, a string literal
+/// written in place, process.command("...") is a command literal
+/// instead: a Pipeline whose text is split into words when the program
+/// is compiled (docs/commands.md).
 pub fn command(cmd: string, args: own List[string]) -> Command {
     return Command{ cmd: cmd.copy(), args: args, dir: "", env: List[string](), stdin: Pipe, stdout: Pipe, stderr: Pipe }
 }

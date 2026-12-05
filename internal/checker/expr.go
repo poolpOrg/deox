@@ -2985,6 +2985,9 @@ func (c *Checker) call0(e *ast.CallExpr, want types.Type) *operand {
 	if op, ok := c.variantIs(e); ok {
 		return op
 	}
+	if op, ok := c.commandArg(e); ok {
+		return op
+	}
 	if op, ok := c.fieldGet(e); ok {
 		return op
 	}

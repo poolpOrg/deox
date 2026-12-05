@@ -4119,7 +4119,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "cmd_literal"
+          "name": "command_literal"
         },
         {
           "type": "SYMBOL",
@@ -7177,12 +7177,57 @@
         "value": "[^{}\"\\n]+"
       }
     },
-    "cmd_literal": {
+    "command_literal": {
+      "type": "PREC_DYNAMIC",
+      "value": 1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "package",
+            "content": {
+              "type": "SYMBOL",
+              "name": "identifier"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "."
+          },
+          {
+            "type": "ALIAS",
+            "content": {
+              "type": "STRING",
+              "value": "command"
+            },
+            "named": true,
+            "value": "field_identifier"
+          },
+          {
+            "type": "STRING",
+            "value": "("
+          },
+          {
+            "type": "SYMBOL",
+            "name": "command_string"
+          },
+          {
+            "type": "IMMEDIATE_TOKEN",
+            "content": {
+              "type": "STRING",
+              "value": ")"
+            }
+          }
+        ]
+      }
+    },
+    "command_string": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
-          "value": "cmd\""
+          "value": "\""
         },
         {
           "type": "REPEAT",
@@ -7434,6 +7479,10 @@
       "while_statement",
       "loop_statement",
       "labeled_statement"
+    ],
+    [
+      "_expression",
+      "command_literal"
     ]
   ],
   "precedences": [],
