@@ -1,0 +1,7 @@
+// Off amd64, X25519 has the radix 2^51 ladder alone; the one in radix
+// 2^64 needs ADX (fe64_amd64.dx).
+@build(arch != "amd64")
+
+fn x25519_fast(k: [32]Secret[u8], u: [32]Secret[u8], out: mut [32]Secret[u8]) -> bool {
+    return false
+}

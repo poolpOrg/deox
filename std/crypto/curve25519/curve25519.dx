@@ -15,7 +15,10 @@
 //   let bytes = point.encode()
 //
 // A field element is five limbs of 51 bits with 128-bit products, and
-// a scalar five limbs of 52 bits in Montgomery form. What is promised
+// a scalar five limbs of 52 bits in Montgomery form. On amd64 CPUs with
+// ADX and BMI2, `x25519` runs its ladder over four limbs of 64 bits
+// instead, multiplied in assembly with MULX and ADX's two carry chains
+// (fe64_amd64.dx), and its tests hold it to the ladder in radix 2^51. What is promised
 // about time: `x25519`, `x25519_base`, `base_mul`, `scalar_reduce`,
 // `scalar_mul_add`, `Scalar.bytes` and `Point.encode` take the same
 // time whatever their inputs hold. They have no branch on and no table
@@ -434,6 +437,15 @@ fn ladder_e(aa: Fe, bb: Fe, e: Fe, x3: Fe, z3: Fe) -> (Fe, Fe, Fe, Fe) {
 /// the caller must refuse. Constant time in both arguments, and the
 /// scalar and the result are secrets.
 pub fn x25519(scalar: [32]Secret[u8], u: [32]Secret[u8]) -> [32]Secret[u8] {
+    // In radix 2^64 where the CPU has ADX and BMI2 (fe64_amd64.dx).
+    let mut fast = [32]Secret[u8]{}
+    if x25519_fast(scalar, u, &fast) { return fast }
+    return x25519_51(scalar, u)
+}
+
+// X25519 in radix 2^51, on every CPU: the reference the radix 2^64
+// ladder is tested against.
+fn x25519_51(scalar: [32]Secret[u8], u: [32]Secret[u8]) -> [32]Secret[u8] {
     let mut k = scalar
     k[0] = k[0] & 248
     k[31] = (k[31] & 127) | 64

@@ -1,0 +1,179 @@
+// The field in radix 2^64 (fe64_amd64.dx) against Python's integers,
+// on field_vectors as the radix 2^51 field is, and on unreduced
+// elements up to 2^256 − 1, which only it holds; and its ladder against
+// the radix 2^51 one. Where the CPU has no ADX or BMI2, or under
+// DEOX_CPU=-adx, there is nothing to run.
+import "internal/cpu"
+import "strings"
+
+fn has_adx() -> bool {
+    return cpu.adx() && cpu.bmi2()
+}
+
+fn fe64_of(b: [32]u8) -> Fe64 {
+    let mut s = [32]Secret[u8]{}
+    for i in 0..32 as size { s[i] = b[i] }
+    return fe64_from_bytes(s)
+}
+
+fn fe64_hex(f: Fe64) -> string {
+    return hex32(fe64_to_bytes(f))
+}
+
+// An element from four words, below 2^256: the form a sum leaves.
+fn fe64_words(w: [4]u64) -> Fe64 {
+    return Fe64{ v: [w[0], w[1], w[2], w[3]] }
+}
+
+// The 32 bytes of u as four words, the top bit kept: a point is carried
+// in a Fe64 only for a List to hold it.
+fn raw64(u: [32]u8) -> Fe64 {
+    let mut s = [32]Secret[u8]{}
+    for i in 0..32 as size { s[i] = u[i] }
+    return Fe64{ v: [load8(s, 0), load8(s, 8), load8(s, 16), load8(s, 24)] }
+}
+
+// The same element in radix 2^51, from its canonical bytes.
+fn fe_of64(f: Fe64) -> Fe {
+    return fe_from_bytes(fe64_to_bytes(f))
+}
+
+@test fn fe64_against_python() {
+    if !has_adx() { return }
+    for line in field_vectors {
+        let f = strings.split(line, " ")
+        let a = fe64_of(arr32(f[0]))
+        let b = fe64_of(arr32(f[1]))
+        assert(fe64_hex(fe64_add(a, b)) == f[2], f"{f[0]} + {f[1]}")
+        assert(fe64_hex(fe64_sub(a, b)) == f[3], f"{f[0]} - {f[1]}")
+        assert(fe64_hex(fe64_mul(a, b)) == f[4], f"{f[0]} * {f[1]}")
+        assert(fe64_hex(fe64_mul(b, a)) == f[4], f"{f[1]} * {f[0]}")
+        assert(fe64_hex(fe64_sq(a)) == f[5], f"{f[0]} squared")
+        assert(fe64_hex(fe64_invert(a)) == f[6], f"1/{f[0]}")
+        let s = fe64_add(fe64_add(a, b), fe64_add(a, b))
+        let chain = fe64_sub(fe64_sq(s), fe64_mul(fe64_sub(a, b), fe64_add(fe64_add(a, a), b)))
+        assert(fe64_hex(chain) == f[7], f"the chain of {f[0]} and {f[1]}")
+        assert(fe64_hex(fe64_mul121665(a)) == f[8], f"121665 * {f[0]}")
+        let mut x = a
+        let mut y = b
+        fe64_cswap(&x, &y, 0)
+        assert(fe64_hex(x) == fe64_hex(a) && fe64_hex(y) == fe64_hex(b), "no swap")
+        fe64_cswap(&x, &y, 1)
+        assert(fe64_hex(x) == fe64_hex(b) && fe64_hex(y) == fe64_hex(a), "a swap")
+    }
+}
+
+// Elements past p and up to 2^256 − 1, where every carry of the
+// multiplication's reduction and of the encoding is taken: each
+// operation against the radix 2^51 field on the same numbers.
+@test fn fe64_unreduced_against_fe() {
+    if !has_adx() { return }
+    let m: u64 = 0xffffffffffffffff
+    let words: [10][4]u64 = [
+        [m, m, m, m],
+        [m - 37, m, m, m],
+        [m - 18, m, m, 0x7fffffffffffffff],
+        [m - 19, m, m, 0x7fffffffffffffff],
+        [m - 17, m, m, 0x7fffffffffffffff],
+        [0, 0, 0, 0x8000000000000000],
+        [37, 0, 0, 0],
+        [38, 0, 0, 0],
+        [0, 0, 0, 0],
+        [1, 0, 0, 0],
+    ]
+    // Their canonical values, w mod p as Python computes it: 2^256 − 1
+    // is 37, 2^256 − 38 is 0, p is 0, p − 1 is itself, p + 1 is 1 and
+    // 2^255 is 19.
+    let want: [10]string = [
+        "2500000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "1300000000000000000000000000000000000000000000000000000000000000",
+        "2500000000000000000000000000000000000000000000000000000000000000",
+        "2600000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+    ]
+    for i in 0..10 as size { assert(fe64_hex(fe64_words(words[i])) == want[i], f"the encoding of edge {i}") }
+    let mut x: u64 = 88172645463325252
+    let mut elems = List[Fe64]()
+    for w in words { elems.push(fe64_words(w)) }
+    for _ in 0..40 {
+        let mut w = [4]u64{}
+        for i in 0..4 as size {
+            x = x ^ (x << 13)
+            x = x ^ (x >> 7)
+            x = x ^ (x << 17)
+            w[i] = x
+        }
+        elems.push(fe64_words(w))
+    }
+    for a in elems {
+        for b in elems {
+            let (fa, fb) = (fe_of64(a), fe_of64(b))
+            assert(fe64_hex(fe64_mul(a, b)) == fe_hex(fe_mul(fa, fb)), "a product")
+            assert(fe64_hex(fe64_add(a, b)) == fe_hex(fe_add(fa, fb)), "a sum")
+            assert(fe64_hex(fe64_sub(a, b)) == fe_hex(fe_sub(fa, fb)), "a difference")
+        }
+        assert(fe64_hex(fe64_sq(a)) == fe_hex(fe_sq(fe_of64(a))), "a square")
+        assert(fe64_hex(fe64_mul121665(a)) == fe_hex(fe_mul_small(fe_of64(a), 121665)), "a small product")
+    }
+}
+
+// Both ladders on the same scalar and point: the edges of u (0, 1,
+// p − 1, p, p + 1, 2^255 − 1, the top bit set) and seeded random ones.
+fn ladders_agree(k: [32]Secret[u8], u: [32]Secret[u8], what: string) {
+    let mut fast = [32]Secret[u8]{}
+    assert(x25519_fast(k, u, &fast), "the radix 2^64 ladder ran")
+    assert(hex32(fast) == hex32(x25519_51(k, u)), f"the ladders agree on {what}")
+}
+
+@test fn x25519_paths_agree() {
+    if !has_adx() { return }
+    let mut x: u64 = 2463534242
+    let mut next = fn() -> u8 {
+        x = x ^ (x << 13)
+        x = x ^ (x >> 7)
+        x = x ^ (x << 17)
+        return u8.truncate(x >> 32)
+    }
+    let mut us = List[Fe64]()
+    let edges: [9]string = [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "0900000000000000000000000000000000000000000000000000000000000000",
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+    ]
+    for e in edges { us.push(raw64(arr32(e))) }
+    for _ in 0..40 {
+        let mut u = [32]u8{}
+        for i in 0..32 as size { u[i] = next() }
+        us.push(raw64(u))
+    }
+    for u in us {
+        let mut k = [32]Secret[u8]{}
+        let mut su = [32]Secret[u8]{}
+        for i in 0..32 as size { k[i] = next() }
+        for j in 0..4 as size { store8(&su, 8 * j, u.v[j]) }
+        ladders_agree(k, su, hex32(su))
+    }
+}
+
+// Any 64 bytes as a scalar and a point: the two ladders agree.
+@fuzz fn x25519_paths_agree_fuzz(data: string) {
+    if !has_adx() || data.len() < 64 { return }
+    let mut k = [32]Secret[u8]{}
+    let mut u = [32]Secret[u8]{}
+    for i in 0..32 as size {
+        k[i] = data[i]
+        u[i] = data[i + 32]
+    }
+    ladders_agree(k, u, "the fuzzer's input")
+}

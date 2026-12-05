@@ -135,8 +135,9 @@ func asmLabel(asm, name string) string {
 // function compiled for vaes, vclmul and avx512; and gcm128, @cpu("aes",
 // "clmul"), shuffles its bytes with pshufb, which `aes` brings SSSE3 for;
 // SHA-512's compress_avx2 rotates with BMI2's rorx, and its rounds_ni
-// runs Intel's SHA512 instructions on ymm; and ML-DSA's and ML-KEM's
-// NTTs multiply on ymm, VPMULUDQ and VPMULLD.
+// runs Intel's SHA512 instructions on ymm; ML-DSA's and ML-KEM's
+// NTTs multiply on ymm, VPMULUDQ and VPMULLD; and X25519's ladder in
+// radix 2^64 has ADX's two carry chains.
 func TestWideKernelsRegisters(t *testing.T) {
 	clang, err := exec.LookPath(clangPath())
 	if err != nil {
@@ -166,6 +167,9 @@ func TestWideKernelsRegisters(t *testing.T) {
 		"crypto/internal/keccak4": {{"permute_avx2", "vpxor", "%ymm"}},
 		"crypto/mldsa":            {{"ntt_avx2", "vpmuludq", "%ymm"}, {"inverse_ntt_avx2", "vpmuludq", "%ymm"}},
 		"crypto/mlkem":            {{"ntt_avx2", "vpmulld", "%ymm"}, {"inverse_ntt_avx2", "vpmulld", "%ymm"}, {"mul_acc_public_avx2", "vpmulld", "%ymm"}},
+		// The ladder in radix 2^64, its asm blocks inlined: both carry
+		// chains of the products.
+		"crypto/curve25519": {{"x25519_adx", "adcx", "r"}, {"x25519_adx", "adox", "r"}, {"x25519_adx", "mulx", "r"}},
 	}
 	// ML-DSA's and ML-KEM's tests import task, which a freestanding
 	// build has not: their kernels are reached from a program instead.
@@ -214,6 +218,10 @@ fn main() {
 			t.Fatal(err)
 		}
 		args := append([]string{"--target=x86_64-linux-gnu", "-std=gnu11", "-O2", "-S", "-o", "-", "-I" + dir}, target.FreestandingFlags(tg)...)
+		// curve25519's asm blocks are in Intel's syntax, which makes
+		// the listing Intel's too; the others' registers are read in
+		// AT&T's.
+		args = append(args, AsmFlags(tg, c)...)
 		out, err := exec.Command(clang, append(args, in)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("clang %s: %v\n%s", pkg, err, out)
