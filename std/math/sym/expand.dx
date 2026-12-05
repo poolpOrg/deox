@@ -1,0 +1,368 @@
+// expand: products and integer powers of sums multiplied out, as SymPy
+// 1.14's expand with its mul and multinomial hints, deep, forms them:
+// exp(a + b), (x*y)**z and log(x*y) are left alone.
+
+import "math/bigint"
+import "math/rational"
+
+/// e with products and positive integer powers of sums multiplied out,
+/// everywhere in it, function arguments included, a sum over a product
+/// of sums distributed: (x + 1)**2 is x**2 + 2*x + 1, (x + 1)*(x - 1)
+/// is x**2 - 1, and 1/(x*(x + 1)) is 1/(x**2 + x). A negative integer
+/// power below -1 of a sum is expanded under 1/: (x + 1)**-2 is
+/// 1/(x**2 + 2*x + 1). A number to a sum is split, 2**(x + 1) being
+/// 2*2**x; exp(x + 1) is left as it is, as are (x*y)**z and log(x*y).
+pub fn expand(e: Expr) -> Expr {
+    let mut expr = hint(e, true)
+    expr = hint(expr, false)
+    while true {
+        let was = expr.copy()
+        expr = hint(expr, true)
+        expr = hint(expr, false)
+        if expr == was { break }
+    }
+    return expr
+}
+
+/// SymPy's _expand_hint, deep: the arguments first, the node formed
+/// again if any changed, then the node's own rule, multinomial for a
+/// power, mul for a product.
+fn hint(e: Expr, multinomial: bool) -> Expr {
+    let mut expr = e.copy()
+    let ps = parts(e)
+    if ps.len() > 0 {
+        let mut v = List[Expr]()
+        let mut hit = false
+        for p in ps {
+            let r = hint(p, multinomial)
+            if r != p { hit = true }
+            v.push(r)
+        }
+        if hit { expr = rebuild(e, v[..]) }
+    }
+    if multinomial && is_pow(expr) { return expand_multinomial(expr) }
+    if !multinomial && is_mul(expr) { return expand_mul(expr, true) }
+    return expr
+}
+
+/// The node of e's kind with these arguments, formed as SymPy's
+/// func(*args) forms it.
+fn rebuild(e: Expr, v: []Expr) -> Expr {
+    return match e.node {
+        Add(_)   => make_add(v)
+        Mul(_)   => make_mul(v)
+        Pow(_)   => make_pow(v[0], v[1])
+        Fn(f, _) => make_fn(f, v[0])
+        _        => e.copy()
+    }
+}
+
+// ---------------------------------------------------------------------
+// multinomial
+
+/// The real and imaginary parts of a sum of rationals and rational
+/// multiples of i, or None for any other number.
+fn gaussian(e: Expr) -> Option[(rational.Rational, rational.Rational)] {
+    let mut a = q(0)
+    let mut b = q(0)
+    for t in parts(e) {
+        match t.node {
+            Num(r) => {
+                a = a + r
+                continue
+            }
+            _      => { }
+        }
+        if is_const(t, I) {
+            b = b + q(1)
+            continue
+        }
+        let fs = parts(t)
+        if is_mul(t) && fs.len() == 2 && is_num(fs[0]) && is_const(fs[1], I) {
+            b = b + (num_of(fs[0]) or panic("unreachable"))
+            continue
+        }
+        return None
+    }
+    return Some((a, b))
+}
+
+/// SymPy's Pow._eval_expand_multinomial.
+fn expand_multinomial(e: Expr) -> Expr {
+    let ps = parts(e)
+    let base = ps[0].copy()
+    let ex = ps[1].copy()
+    match ex.node {
+        Num(r)  => {
+            if r.sign() > 0 && is_add(base) {
+                if !r.is_integer() {
+                    let n = r.floor()
+                    if n.is_zero() { return e.copy() }
+                    let radical = make_pow(base, num(r - rational.from_bigint(n.copy())))
+                    let mut nth = make_pow(base, num(rational.from_bigint(n)))
+                    if is_pow(nth) { nth = expand_multinomial(nth) }
+                    let mut v = List[Expr]()
+                    for t in add_args(nth) { v.push(mul2(t, radical)) }
+                    return make_add(v[..])
+                }
+                let n = r.num().to_int() or panic(f"sym: expand of a power too large: {e.format()}")
+                match gaussian(base) {
+                    Some((a, b)) => return gaussian_pow(a, b, n)
+                    None         => { }
+                }
+                return multinomial_sum(parts(base), n)
+            }
+            if r.sign() < 0 && is_add(base) && r.num().abs().compare(r.den()) > 0 {
+                return make_pow(expand_multinomial(make_pow(base, num(-r.copy()))), numi(-1))
+            }
+            return e.copy()
+        }
+        Add(ts) => {
+            // A number to a sum: its numbers' powers apart.
+            match base.node {
+                Num(rb) => {
+                    if rb.is_zero() { return e.copy() }
+                    let mut v = List[Expr]()
+                    let mut tail = List[Expr]()
+                    for t in ts {
+                        if is_num(t) { v.push(make_pow(base, t)) } else { tail.push(t.copy()) }
+                    }
+                    let rest = if tail.len() == 1 { tail[0].copy() } else { raw_add(tail) }
+                    v.push(make_pow(base, rest))
+                    return make_mul(v[..])
+                }
+                _       => return e.copy()
+            }
+        }
+        _       => return e.copy()
+    }
+}
+
+fn add_args(e: Expr) -> List[Expr] {
+    if is_add(e) { return parts(e) }
+    let mut v = List[Expr]()
+    v.push(e.copy())
+    return v
+}
+
+/// (a + b i)**n, a and b rational, n a positive integer, by squaring in
+/// the integers as SymPy does.
+fn gaussian_pow(ar: rational.Rational, br: rational.Rational, n: int) -> Expr {
+    // Scale to integers: k is the denominator to the n.
+    let mut k = bigint.one()
+    let mut a = bigint.zero()
+    let mut b = bigint.zero()
+    if !ar.is_integer() {
+        if !br.is_integer() {
+            k = ar.den().mul(br.den().copy())
+            a = ar.num().mul(br.den().copy())
+            b = ar.den().mul(br.num().copy())
+        } else {
+            k = ar.den().copy()
+            a = ar.num().copy()
+            b = ar.den().mul(br.num().copy())
+        }
+    } else if !br.is_integer() {
+        k = br.den().copy()
+        a = ar.num().mul(br.den().copy())
+        b = br.num().copy()
+    } else {
+        a = ar.num().copy()
+        b = br.num().copy()
+    }
+    let mut c = bigint.one()
+    let mut d = bigint.zero()
+    let mut m = n
+    while m > 0 {
+        if m & 1 == 1 {
+            let c2 = a.mul(c.copy()).sub(b.mul(d.copy()))
+            let d2 = b.mul(c.copy()).add(a.mul(d.copy()))
+            c = c2
+            d = d2
+            m -= 1
+        }
+        let a2 = a.mul(a.copy()).sub(b.mul(b.copy()))
+        let b2 = bigint.from_int(2).mul(a.mul(b.copy()))
+        a = a2
+        b = b2
+        m = m / 2
+    }
+    let kn = rational.from_bigint(k.pow(n as u64))
+    let re = rational.from_bigint(c) / kn
+    let im = rational.from_bigint(d) / kn
+    return make_add(pair(num(re), make_mul(pair(cst(I), num(im))[..]))[..])
+}
+
+/// (p_1 + ... + p_m)**n as SymPy's basic_from_dict of its multinomial
+/// coefficients forms it: each term one product of the coefficient and
+/// the powers.
+fn multinomial_sum(ps: List[Expr], n: int) -> Expr {
+    let m = ps.len()
+    let mut ks = List[int].filled(m, 0)
+    ks[m - 1] = n
+    let mut terms = List[Expr]()
+    while true {
+        let mut v = List[Expr]()
+        v.push(num(rational.from_bigint(multinomial_big(n, ks[..]))))
+        for i in 0..m {
+            if ks[i] > 0 { v.push(make_pow(ps[i], integer(ks[i]))) }
+        }
+        terms.push(make_mul(v[..]))
+        // The next composition of n into m parts.
+        let mut i = m - 1
+        while i > 0 && ks[i] == 0 { i -= 1 }
+        if i == 0 { break }
+        let moved = ks[i]
+        ks[i] = 0
+        ks[i - 1] += 1
+        ks[m - 1] = moved - 1
+    }
+    return make_add(terms[..])
+}
+
+fn multinomial_big(n: int, ks: []int) -> bigint.Int {
+    let mut c = bigint.one()
+    let mut left = n
+    for k in ks {
+        // binomial(left, k)
+        let mut b = bigint.one()
+        for j in 0..k { b = b.mul(bigint.from_int(left - j)).div_trunc(bigint.from_int(j + 1)) }
+        c = c.mul(b)
+        left -= k
+    }
+    return c
+}
+
+// ---------------------------------------------------------------------
+// mul
+
+/// Whether a numeric exponent is negative: a number below zero, such as
+/// -2 or -pi.
+fn negative_number(x: Expr) -> bool {
+    if !is_number(x) { return false }
+    match x.node {
+        Num(r) => return r.sign() < 0
+        _      => { }
+    }
+    let z = eval_c(x)
+    return z.im == 0.0 && z.re < 0.0
+}
+
+fn positive_number_exp(x: Expr) -> bool {
+    if !is_number(x) { return false }
+    match x.node {
+        Num(r) => return r.sign() > 0
+        _      => { }
+    }
+    let z = eval_c(x)
+    return z.im == 0.0 && z.re > 0.0
+}
+
+/// SymPy's fraction(e, exact=False): the numerator and the denominator
+/// of a product, each formed as one product.
+fn fraction_of(e: Expr) -> (Expr, Expr) {
+    let mut top = List[Expr]()
+    let mut bottom = List[Expr]()
+    for t in factors_with_coeff(e) {
+        if is_pow(t) || is_func(t, Exp) {
+            let (b, x) = base_exp(t)
+            if negative_number(x) {
+                if is_numi(x, -1) { bottom.push(b) } else { bottom.push(make_pow(b, neg(x))) }
+                continue
+            }
+            if positive_number_exp(x) {
+                top.push(t.copy())
+                continue
+            }
+            if is_mul(x) {
+                let (n, d) = numer_denom_power(t)
+                if !is_numi(n, 1) { top.push(n) }
+                bottom.push(d)
+                continue
+            }
+            top.push(t.copy())
+            continue
+        }
+        match t.node {
+            Num(r) => {
+                if !r.is_integer() {
+                    if r.num() != bigint.one() { top.push(num(rational.from_bigint(r.num().copy()))) }
+                    bottom.push(num(rational.from_bigint(r.den().copy())))
+                    continue
+                }
+            }
+            _      => { }
+        }
+        top.push(t.copy())
+    }
+    let n = if top.len() == 0 { numi(1) } else { make_mul(top[..]) }
+    let d = if bottom.len() == 0 { numi(1) } else { make_mul(bottom[..]) }
+    return (n, d)
+}
+
+/// The factors of a product, its coefficient among them; e itself for
+/// anything else.
+fn factors_with_coeff(e: Expr) -> List[Expr] {
+    if is_mul(e) { return parts(e) }
+    let mut v = List[Expr]()
+    v.push(e.copy())
+    return v
+}
+
+/// as_numer_denom of a power whose exponent is a product: b**(-y) is
+/// 1 over b**y, exp(-x) 1 over exp(x), and one whose exponent has no
+/// minus to take out is its own numerator.
+fn numer_denom_power(t: Expr) -> (Expr, Expr) {
+    let (b, x) = base_exp(t)
+    if !minus_first(x) { return (t.copy(), numi(1)) }
+    if is_func(t, Exp) { return (numi(1), make_fn(Exp, neg(x))) }
+    return (numi(1), make_pow(b, neg(x)))
+}
+
+/// SymPy's Mul._eval_expand_mul: a product's sums multiplied out,
+/// after its denominator's product, if it has one, is expanded. A term
+/// that is again a product with a sum is multiplied out once more when
+/// deep, and that call is not deep, as SymPy's passes no hints to it.
+fn expand_mul(e: Expr, deep: bool) -> Expr {
+    let (n0, d0) = fraction_of(e)
+    let mut n = n0
+    let mut d = d0
+    if is_mul(d) {
+        if is_mul(n) { n = expand_mul(n, deep) }
+        d = expand_mul(d, deep)
+    }
+    let expr = mul2(n, make_pow(d, numi(-1)))
+    if !is_mul(expr) { return expr }
+    let mut plain = List[Expr]()
+    let mut sums = List[Expr]()
+    for f in parts(expr) {
+        if is_add(f) { sums.push(f.copy()) } else { plain.push(f.copy()) }
+    }
+    if sums.len() == 0 { return expr }
+    let p = if plain.len() == 0 { numi(1) } else { make_mul(plain[..]) }
+    let mut args = List[Expr]()
+    for term in expand_sums(sums[..]) {
+        let mut t = mul2(p, term)
+        if deep && is_mul(t) {
+            let mut has_sum = false
+            for a in parts(t) { if is_add(a) { has_sum = true } }
+            if has_sum { t = expand_mul(t, false) }
+        }
+        args.push(t)
+    }
+    return make_add(args[..])
+}
+
+/// SymPy's Mul._expandsums: the terms of the product of the sums, the
+/// two halves multiplied out and their products added.
+fn expand_sums(sums: []Expr) -> List[Expr] {
+    let l = sums.len()
+    if l == 1 { return parts(sums[0]) }
+    let left = expand_sums(sums[..l / 2])
+    let right = expand_sums(sums[l / 2..])
+    let mut terms = List[Expr]()
+    for a in left {
+        for b in right { terms.push(mul2(a, b)) }
+    }
+    return add_args(make_add(terms[..]))
+}

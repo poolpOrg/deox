@@ -1,8 +1,9 @@
 # Symbolic maths: a design sketch
 
 Status: a sketch, being built step by step. Steps 1 and 2 of "How it
-would be built" are done, this page and std/math/sym's expressions, and
-step 3's calculus, substitution, evaluation and series. It is written to find
+would be built" are done, and step 3: this page, std/math/sym's
+expressions, and calculus, substitution, evaluation, series and the
+rational-function operations, with std/math/poly's MPoly. It is written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -382,10 +383,10 @@ prints its version, in a scratchpad venv.
    checked by `cancel(expand(a - b))` being zero over pairs that SymPy
    says are equal as rational functions.
 
-   *In part:* `diff`, `diff_n`, `subs`, `subs1`, `has`,
-   `eval_exact`, `eval_f64`, `eval_c64` and `lambdify`, and in a second
-   part `series`. The rational-function operations are the part still
-   to come.
+   *Done,* in three parts. The first: `diff`, `diff_n`, `subs`,
+   `subs1`, `has`, `eval_exact`, `eval_f64`, `eval_c64` and
+   `lambdify`. The second: `series`. The third: `expand`, `cancel`,
+   `together`, `factor`, `collect` and `simplify`, with `poly.MPoly`.
    `scripts/sym_calculus_vectors.py` draws 2,000 expressions from step
    2's grammar, and on every one:
    - `diff` by x is SymPy's, form and text;
@@ -465,6 +466,70 @@ prints its version, in a scratchpad venv.
      is `1 - (x - 1) + (x - 1)**2 + O((x - 1)**3, (x, 1))`, where
      SymPy writes `2 + (x - 1)**2 - x`. About 0, and where SymPy
      writes its terms by powers too, the texts are the same.
+
+   The third part, the rational-function operations:
+   - **`expand` is SymPy's exactly.** It follows `_expand_hint`,
+     `Pow._eval_expand_multinomial` and `Mul._eval_expand_mul`, so on
+     2,000 drawn expressions the form and the text are SymPy's
+     `expand` with its `mul` and `multinomial` hints. `exp(a + b)`,
+     `(x*y)**z` and `log(x*y)` are left alone, as this page chose.
+   - **The other operations go through `poly.MPoly`:** sparse
+     polynomials in several variables over the rationals, in graded
+     reverse lexicographic order. They are std/math/poly's, and settle
+     docs/polynomials.md's question about a multivariate type. The gcd
+     works by recursion on the variables, with contents and primitive
+     remainder sequences. On 300 drawn pairs with a common factor it is
+     SymPy's gcd, up to a rational factor.
+   - **An expression becomes a quotient of two MPolys** in its
+     generators: its symbols and the other atoms it is rational in,
+     each power split as SymPy's `decompose_power` splits it, so
+     `exp(2*x)` is `exp(x)**2`. The generators are sorted by the sort
+     key, as SymPy sorts them. They are independent of one another:
+     `sqrt(2)**2 == 2` and `i**2 == -1` are known to the canonical form,
+     not to the polynomials.
+   - **The normal forms are this package's own,** as this page
+     describes them. They take SymPy's conventions where those cost
+     nothing.
+     - `cancel` gives p/q with their gcd divided out, integer
+       coefficients with no common factor, and q's leading coefficient
+       positive. That is SymPy's (2*x + 2)/(4*x) = (x + 1)/(2*x), not
+       the monic q this page first said.
+     - `together` uses the lcm of the denominators.
+     - `factor` in one symbol is poly's factoring, written as SymPy's
+       factor writes it: a rational coefficient beside a single sum
+       keeps the sum, `2*(x + 1)`, as SymPy's `_keep_coeff` does, a
+       form the canonical constructors would distribute. In several
+       generators, `factor` takes out the content and the square-free
+       part.
+     - `collect` groups the terms by their powers of x without
+       expanding first, and `simplify` is `cancel`, or its `factor`
+       when that has fewer nodes.
+
+   `scripts/sym_rational_vectors.py` draws 800 expressions. On every
+   one:
+   - each of the five operations keeps the value at a complex point;
+   - `cancel`'s p and q have no common factor;
+   - `cancel` and `together` are idempotent;
+   - this page's promise holds: `cancel(expand(e - b))` is zero for
+     each of SymPy's `cancel`, `together`, `factor` and `collect`
+     results b in the same generators. 28 of SymPy's 3,200 results
+     rewrite an atom instead (`exp(y - z)` as `exp(y)*exp(-z)`,
+     `log(-2*x)` as `log(-x) + log(2)`), and fall outside it.
+
+   The texts that are SymPy's, of the 800:
+
+   | Operation | SymPy's text |
+   |---|---|
+   | `cancel` | 785 |
+   | `together` | 605, since sym's denominators are expanded and SymPy's often factored |
+   | `factor` | 681 |
+   | `collect` | 797 |
+
+   On 300 drawn rational functions in x alone, `factor` is SymPy's in
+   form and text.
+
+   `Series` also has `latex`, SymPy's, and step 4's `mime_bundle` over
+   it, so a series shows in a notebook as an expression does.
 
 4. **Notebook.** `mime_bundle` on `Expr` and `Series`, with `text/latex`.
    Test: `TestJupyter`'s client runs a cell that differentiates, and

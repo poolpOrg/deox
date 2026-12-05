@@ -89,3 +89,19 @@ fn ser_at(s: string, at: int, n: int) -> string {
     assert(s.low() == -3 && s.coeff(-3) == integer(1) && s.coeff(-1) == pp("1/6") && s.order() == 2, s.format())
     assert(s.polynomial() == pp("x**(-3) + 1/(6*x) + 7*x/360"), f"{s.polynomial()}")
 }
+
+@test fn series_latex() {
+    // SymPy 1.14's latex of the same series.
+    let cases: [5](string, int, int, string) = [
+        ("exp(x)", 0, 3, "1 + x + \\frac{x^{2}}{2} + O\\left(x^{3}\\right)"),
+        ("sin(x)", 0, 4, "x - \\frac{x^{3}}{6} + O\\left(x^{4}\\right)"),
+        ("exp(x)", 1, 3, "e + e \\left(x - 1\\right) + \\frac{e \\left(x - 1\\right)^{2}}{2} + O\\left(\\left(x - 1\\right)^{3}; x\\rightarrow 1\\right)"),
+        ("1/sinh(x)", 0, 2, "\\frac{1}{x} - \\frac{x}{6} + O\\left(x^{2}\\right)"),
+        ("cos(x)", 0, 1, "1 + O\\left(x\\right)"),
+    ]
+    for (e, at, n, want) in cases {
+        let s = series(pp(e), sx(), integer(at), n) or panic("series")
+        assert(s.latex() == want, f"{e}: {s.latex()}")
+        assert((s.mime_bundle().get("text/latex") or "") == "$$" + want + "$$", "mime_bundle")
+    }
+}

@@ -328,8 +328,9 @@ poly: factor_mod needs a prime modulus, and 15 is not one
   target. std's other numbers are deoxlang; these are too.
 - **A sparse univariate type.** It wins for `x^1000000 + 1`, which is
   rare outside cryptography, whose rings Z_q[x]/(x^n + 1) are dense
-  anyway. Several variables are `Poly[Poly[T]]`; whether #469 wants a
-  sparse multivariate type is its sketch's question.
+  anyway. Several variables are `Poly[Poly[T]]`, or `MPoly`, the
+  sparse multivariate type #469's step 3 added for symbolic rational
+  functions.
 - **`/` and `%` on `Poly`.** See the end of "Polynomials".
 - **A quadratic sieve in step 2.** ECM first; see the open questions.
 

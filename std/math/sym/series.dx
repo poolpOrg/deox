@@ -283,18 +283,26 @@ pub fn (s: Series) polynomial() -> Expr {
     return make_add(ts[..])
 }
 
-/// c (x - at)**k as text, the product kept whole so -1*(x - 1) is
-/// -(x - 1), not 1 - x: a term of the series, not a canonical form.
-fn term_text(c: Expr, t: Expr, k: int) -> string {
-    if k == 0 { return c.format() }
+/// c (x - at)**k as a term of the series: the product kept whole, so
+/// -1*(x - 1) is -(x - 1), not 1 - x, which the canonical form would
+/// make of it.
+fn term_expr(c: Expr, t: Expr, k: int) -> Expr {
+    if k == 0 { return c.copy() }
     let pw = if k == 1 { t.copy() } else { raw_pow(t, integer(k)) }
-    if is_numi(c, 1) { return if is_add(pw) { "(" + pw.format() + ")" } else { pw.format() } }
+    if is_numi(c, 1) { return pw }
     let (n, rest) = split_coeff(c)
     let mut v = List[Expr]()
     if n != q(1) { v.push(num(n)) }
     for f in factors(rest) { v.push(f.copy()) }
     v.push(pw)
-    return raw_mul(v).format()
+    return raw_mul(v)
+}
+
+fn term_text(c: Expr, t: Expr, k: int) -> string {
+    let e = term_expr(c, t, k)
+    // A lone x - at in parentheses, as the term it is.
+    if is_add(e) { return "(" + e.format() + ")" }
+    return e.format()
 }
 
 /// The terms from the lowest power up, then the O term as SymPy writes
@@ -328,4 +336,34 @@ fn has_name(e: Expr, s: string) -> bool {
         if has_name(p, s) { return true }
     }
     return false
+}
+
+/// The series in SymPy's LaTeX: 1 + x + \frac{x^{2}}{2} +
+/// O\left(x^{3}\right), and about 1 O\left(\left(x - 1\right)^{3}; x\rightarrow 1\right).
+pub fn (s: Series) latex() -> string {
+    let mut out = ""
+    for i in 0..s.cs.len() {
+        if is_numi(s.cs[i], 0) { continue }
+        let e = term_expr(s.cs[i], shift(s), s.low + i as int)
+        let t = if is_add(e) { "\\left(" + e.latex() + "\\right)" } else { e.latex() }
+        if out == "" {
+            out = t
+        } else if strings.starts_with(t, "- ") {
+            out = out + " - " + t[2..]
+        } else {
+            out = out + " + " + t
+        }
+    }
+    let o = make_pow(shift(s), integer(s.order)).latex()
+    let big = if is_numi(s.at, 0) { "O\\left(" + o + "\\right)" } else { "O\\left(" + o + "; " + s.x.latex() + "\\rightarrow " + s.at.latex() + "\\right)" }
+    if out == "" { return big }
+    return out + " + " + big
+}
+
+/// What a notebook shows the series as: its LaTeX between $$, as
+/// text/latex, as an Expr's mime_bundle does.
+pub fn (s: Series) mime_bundle() -> Map[string, string] {
+    let mut m = Map[string, string]()
+    m.insert("text/latex", "$$" + s.latex() + "$$")
+    return m
 }

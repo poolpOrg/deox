@@ -1,0 +1,387 @@
+// Rational functions: an expression as a quotient of two polynomials,
+// poly.MPoly, in its generators, the symbols and the other atoms it is
+// rational in (sin(x), exp(x), sqrt(2), pi, i), each power split as
+// SymPy's decompose_power splits it, so exp(2*x) is exp(x)**2. A
+// generator is independent of the others: sqrt(2)**2 == 2 and
+// i**2 == -1 are known to the canonical form, not to the polynomials.
+//
+// cancel, together, factor, collect and simplify are this package's
+// own normal forms (docs/symbolic.md, "What simplification promises"),
+// with SymPy's conventions where they cost nothing; the tests compare
+// them with SymPy's by value.
+
+import "math/bigint"
+import "math/poly"
+import "math/rational"
+
+fn index_of(gens: []Expr, g: Expr) -> Option[size] { return find(gens, g) }
+
+/// The generators of e, in the order they are met.
+fn collect_gens(e: Expr, gens: mut List[Expr]) {
+    match e.node {
+        Num(_)  => return
+        Add(ts) => {
+            for t in ts { collect_gens(t, &gens) }
+            return
+        }
+        Mul(fs) => {
+            for f in fs { collect_gens(f, &gens) }
+            return
+        }
+        _       => { }
+    }
+    let (b, _) = decompose(e)
+    if is_add(b) || is_mul(b) {
+        collect_gens(b, &gens)
+        return
+    }
+    if index_of(gens[..], b).is_none() { gens.push(b) }
+}
+
+fn one(n: size) -> poly.MPoly { return poly.mconst(n, q(1)) }
+
+/// e as P/Q in the generators.
+fn to_rat(e: Expr, gens: []Expr) -> (poly.MPoly, poly.MPoly) {
+    let n = gens.len()
+    match e.node {
+        Num(r)  => return (poly.mconst(n, r), one(n))
+        Add(ts) => {
+            let (p0, d0) = to_rat(ts[0], gens)
+            let mut p = p0
+            let mut d = d0
+            for i in 1..ts.len() {
+                let (p2, d2) = to_rat(ts[i], gens)
+                // Over the lcm of the denominators.
+                let g = poly.mgcd(d, d2)
+                let l = d.mul(d2.divide(g) or panic("unreachable"))
+                let a = l.divide(d) or panic("unreachable")
+                let b = l.divide(d2) or panic("unreachable")
+                p = p.mul(a).add(p2.mul(b))
+                d = l
+            }
+            return (p, d)
+        }
+        Mul(fs) => {
+            let (p0, d0) = to_rat(fs[0], gens)
+            let mut p = p0
+            let mut d = d0
+            for i in 1..fs.len() {
+                let (p2, d2) = to_rat(fs[i], gens)
+                p = p.mul(p2)
+                d = d.mul(d2)
+            }
+            return (p, d)
+        }
+        _       => { }
+    }
+    let (b, k) = decompose(e)
+    let m = if k < 0 { -k } else { k }
+    if is_add(b) || is_mul(b) {
+        let (p, d) = to_rat(b, gens)
+        if k < 0 { return (d.pow(m as u64), p.pow(m as u64)) }
+        return (p.pow(m as u64), d.pow(m as u64))
+    }
+    let i = index_of(gens, b) or panic("unreachable")
+    let v = poly.mvar(n, i).pow(m as u64)
+    if k < 0 { return (one(n), v) }
+    return (v, one(n))
+}
+
+/// The expression of a polynomial in the generators: a sum of products,
+/// each formed at once.
+fn from_poly(p: poly.MPoly, gens: []Expr) -> Expr {
+    let mut ts = List[Expr]()
+    for i in 0..p.len() {
+        let (e, c) = p.term(i)
+        let mut v = List[Expr]()
+        v.push(num(c))
+        for j in 0..gens.len() {
+            if e[j] > 0 { v.push(make_pow(gens[j], integer(e[j] as int))) }
+        }
+        ts.push(make_mul(v[..]))
+    }
+    if ts.len() == 0 { return numi(0) }
+    return make_add(ts[..])
+}
+
+/// P and Q with integer coefficients and no common integer factor, Q's
+/// leading coefficient positive: SymPy's convention, (2*x + 2)/(4*x)
+/// being (x + 1)/(2*x).
+fn normalize(p: poly.MPoly, d: poly.MPoly) -> (poly.MPoly, poly.MPoly) {
+    let cp = p.content()
+    let cd = d.content()
+    let pp = p.primitive()
+    let dp = d.primitive()
+    // p/d = (cp/cd) pp/dp, and cp/cd = a/b in lowest terms.
+    let r = cp / cd
+    let a = rational.from_bigint(r.num().copy())
+    let b = rational.from_bigint(r.den().copy())
+    let mut np = pp.scale(a)
+    let mut nd = dp.scale(b)
+    if nd.lead().sign() < 0 {
+        np = np.neg()
+        nd = nd.neg()
+    }
+    return (np, nd)
+}
+
+fn quotient(p: poly.MPoly, d: poly.MPoly, gens: []Expr) -> Expr {
+    return mul2(from_poly(p, gens), make_pow(from_poly(d, gens), numi(-1)))
+}
+
+fn rat_of(e: Expr) -> (List[Expr], poly.MPoly, poly.MPoly) {
+    let mut found = List[Expr]()
+    collect_gens(e, &found)
+    // In the sort key's order, as SymPy sorts its generators, so the
+    // normal form does not depend on where a generator is met first.
+    let gens = sort_factors(found[..])
+    let (p, d) = to_rat(e, gens[..])
+    return (gens, p, d)
+}
+
+/// e as one fraction p/q, p and q expanded polynomials in e's generators
+/// with their gcd divided out, integer coefficients with no common
+/// factor, and q's leading coefficient positive: (x**2 - 1)/(x - 1) is
+/// x + 1, 1/x + 1/y is (x + y)/(x*y). A function's argument is left
+/// as it is.
+pub fn cancel(e: Expr) -> Expr {
+    if is_num(e) { return e.copy() }
+    let (gens, p, d) = rat_of(e)
+    let g = poly.mgcd(p, d)
+    let (np, nd) = normalize(p.divide(g) or panic("unreachable"), d.divide(g) or panic("unreachable"))
+    return quotient(np, nd, gens[..])
+}
+
+/// e as one fraction over the lcm of its denominators, not cancelled:
+/// x/(x + 1) + 1/x is (x**2 + x + 1)/(x**2 + x).
+pub fn together(e: Expr) -> Expr {
+    if is_num(e) { return e.copy() }
+    let (gens, p, d) = rat_of(e)
+    let (np, nd) = normalize(p, d)
+    return quotient(np, nd, gens[..])
+}
+
+/// The power of x in a factor: k for x**k with k a number, and the
+/// factor's other part.
+fn x_power(t: Expr, x: Expr) -> (Expr, Expr) {
+    let mut k = numi(0)
+    let mut rest = List[Expr]()
+    for f in factors_with_coeff(t) {
+        if f == x {
+            k = add2(k, numi(1))
+        } else if is_pow(f) && parts(f)[0] == x && is_number(parts(f)[1]) {
+            k = add2(k, parts(f)[1])
+        } else {
+            rest.push(f.copy())
+        }
+    }
+    let r = if rest.len() == 0 { numi(1) } else { make_mul(rest[..]) }
+    return (k, r)
+}
+
+/// e's terms grouped by their power of x: a x**2 + b x**2 + c is
+/// x**2*(a + b) + c. e is not expanded first.
+pub fn collect(e: Expr, x: Expr) -> Expr {
+    let mut ts = List[Expr]()
+    if is_add(e) { ts = parts(e) } else { ts.push(e.copy()) }
+    let mut ks = List[Expr]()
+    let mut cs = List[List[Expr]]()
+    for t in ts {
+        let (k, r) = x_power(t, x)
+        match find(ks[..], k) {
+            Some(i) => cs[i].push(r)
+            None    => {
+                ks.push(k)
+                let mut v = List[Expr]()
+                v.push(r)
+                cs.push(v)
+            }
+        }
+    }
+    let mut out = List[Expr]()
+    for i in 0..ks.len() {
+        let c = make_add(cs[i][..])
+        if is_numi(ks[i], 0) {
+            out.push(c)
+        } else {
+            out.push(mul2(c, make_pow(x, ks[i])))
+        }
+    }
+    return make_add(out[..])
+}
+
+fn node_count(e: Expr) -> size {
+    let mut n: size = 1
+    for p in parts(e) { n += node_count(p) }
+    return n
+}
+
+/// cancel(e), or its factor when that has fewer nodes. No
+/// trigonometric, power or logarithm identity is applied, so it promises
+/// what cancel does and no more.
+pub fn simplify(e: Expr) -> Expr {
+    let c = cancel(e)
+    let f = factor(c)
+    return if node_count(f) < node_count(c) { f } else { c }
+}
+
+// ---------------------------------------------------------------------
+// factor
+
+/// SymPy's _keep_coeff(c, f): c times f, a rational kept apart from a sum
+/// it multiplies, 2*(x + 1), where the canonical form would distribute
+/// it; -1 still distributes.
+fn keep_coeff(c: rational.Rational, f: Expr) -> Expr {
+    if c == q(1) { return f.copy() }
+    if is_numi(f, 1) { return num(c) }
+    if c == q(-1) { return neg(f) }
+    if is_add(f) { return raw_mul(pair(num(c), f)) }
+    return mul2(num(c), f)
+}
+
+/// The factors of a polynomial in one variable with rational
+/// coefficients, as SymPy's factor_list gives them: a rational
+/// coefficient, and primitive integer factors with a positive leading
+/// coefficient, each with its multiplicity.
+fn factor_one(p: poly.MPoly) -> (rational.Rational, List[(poly.Poly[bigint.Int], u32)]) {
+    // p = (1/l) F, F with integer coefficients.
+    let mut l = bigint.one()
+    for i in 0..p.len() {
+        let (_, c) = p.term(i)
+        let d = c.den().copy()
+        l = l.mul(d.copy()).div_trunc(l.gcd(d))
+    }
+    let deg = p.degree(0)
+    let mut cs = List[bigint.Int].filled((if deg < 0 { 0 } else { deg + 1 }) as size, bigint.zero())
+    for i in 0..p.len() {
+        let (e, c) = p.term(i)
+        let v = c * rational.from_bigint(l.copy())
+        cs[e[0] as size] = v.num().copy()
+    }
+    let f = poly.from_list(cs)
+    if f.degree() < 1 { return (rational.from_bigint(f.lead()) / rational.from_bigint(l), List[(poly.Poly[bigint.Int], u32)]()) }
+    let (c, fs) = poly.factor(f)
+    return (rational.from_bigint(c) / rational.from_bigint(l), fs)
+}
+
+fn poly1_expr(f: poly.Poly[bigint.Int], x: Expr) -> Expr {
+    let mut ts = List[Expr]()
+    for i in 0..f.coeffs().len() {
+        let c = f.coeff(i)
+        if c.is_zero() { continue }
+        ts.push(mul2(num(rational.from_bigint(c)), make_pow(x, integer(i as int))))
+    }
+    return make_add(ts[..])
+}
+
+/// The square-free decomposition of a polynomial in several variables:
+/// its content, and primitive parts with multiplicities, by Yun's
+/// algorithm in the first variable it uses and the same, recursively,
+/// for its content in the others.
+fn sqf_multi(p: poly.MPoly) -> (rational.Rational, List[(poly.MPoly, u32)]) {
+    let mut out = List[(poly.MPoly, u32)]()
+    let c = p.content()
+    let f = p.primitive()
+    sqf_into(f, &out)
+    // The constant: f is the product of the parts to their powers, up to
+    // its sign.
+    let mut prod = poly.mconst(p.nvars(), q(1))
+    for (g, k) in out { prod = prod.mul(g.pow(k as u64)) }
+    let sign = if prod.lead().sign() == f.lead().sign() { q(1) } else { q(-1) }
+    return (c * sign, out)
+}
+
+fn sqf_into(f: poly.MPoly, out: mut List[(poly.MPoly, u32)]) {
+    let n = f.nvars()
+    let mut v: size = 0
+    while v < n && f.degree(v) <= 0 { v += 1 }
+    if v == n { return }
+    // The content in the variables other than v, recursively.
+    let mut rest = f.copy()
+    let cont = content_other(f, v)
+    if cont.len() > 1 || cont.degree(v) > 0 || cont.constant() != q(1) {
+        rest = f.divide(cont) or panic("unreachable")
+        sqf_into(cont, &out)
+    }
+    // Yun's algorithm in v.
+    let b = rest.derivative(v)
+    let a0 = poly.mgcd(rest, b)
+    let mut c = rest.divide(a0) or panic("unreachable")
+    let mut d = (b.divide(a0) or panic("unreachable")).sub(c.derivative(v))
+    let mut i: u32 = 1
+    while c.degree(v) > 0 {
+        let a = poly.mgcd(c, d)
+        if a.degree(v) > 0 || a.len() > 1 { merge(&out, a.primitive(), i) }
+        c = c.divide(a) or panic("unreachable")
+        d = (d.divide(a) or panic("unreachable")).sub(c.derivative(v))
+        i += 1
+    }
+}
+
+/// The gcd of f's coefficients as a polynomial in v.
+fn content_other(f: poly.MPoly, v: size) -> poly.MPoly {
+    let n = f.nvars()
+    let mut g = poly.mzero(n)
+    let d = f.degree(v)
+    for k in 0..(d + 1) {
+        let mut ck = poly.mzero(n)
+        for i in 0..f.len() {
+            let (e, c) = f.term(i)
+            if e[v] as int != k { continue }
+            let mut e2 = e.copy()
+            e2[v] = 0
+            ck = ck.add(poly.mterm(c, e2[..]))
+        }
+        if !ck.is_zero() { g = poly.mgcd(g, ck) }
+    }
+    return g
+}
+
+fn merge(out: mut List[(poly.MPoly, u32)], g: poly.MPoly, k: u32) {
+    for j in 0..out.len() {
+        if out[j].1 == k {
+            let m = out[j].0.mul(g)
+            out[j] = (m, k)
+            return
+        }
+    }
+    out.push((g.copy(), k))
+}
+
+/// e factored: a rational function in one symbol into irreducible
+/// factors over the rationals, as SymPy's factor writes it, 2*(x - 1)*(x
+/// + 1) and (x - 1)*(x + 1)/2; in several generators, its numerator's
+/// and denominator's contents and square-free parts taken out, but not
+/// fully factored. A rational coefficient beside a single sum keeps the
+/// sum, 2*(x + 1), as SymPy's does, a form the canonical constructors
+/// would distribute.
+pub fn factor(e: Expr) -> Expr {
+    if is_num(e) { return e.copy() }
+    let (gens, p0, d0) = rat_of(e)
+    let g = poly.mgcd(p0, d0)
+    let (p, d) = normalize(p0.divide(g) or panic("unreachable"), d0.divide(g) or panic("unreachable"))
+    let mut fs = List[Expr]()
+    let mut coeff = q(1)
+    if gens.len() == 1 && is_sym(gens[0]) {
+        let (cp, ps) = factor_one(p)
+        let (cd, ds) = factor_one(d)
+        coeff = cp / cd
+        for (f, k) in ps { fs.push(make_pow(poly1_expr(f, gens[0]), integer(k as int))) }
+        for (f, k) in ds { fs.push(make_pow(poly1_expr(f, gens[0]), integer(-(k as int)))) }
+    } else {
+        let (cp, ps) = sqf_multi(p)
+        let (cd, ds) = sqf_multi(d)
+        coeff = cp / cd
+        for (f, k) in ps { fs.push(make_pow(from_poly(f, gens[..]), integer(k as int))) }
+        for (f, k) in ds { fs.push(make_pow(from_poly(f, gens[..]), integer(-(k as int)))) }
+    }
+    let prod = if fs.len() == 0 { numi(1) } else { make_mul(fs[..]) }
+    return keep_coeff(coeff, prod)
+}
+
+fn is_sym(e: Expr) -> bool {
+    return match e.node {
+        Sym(_) => true
+        _      => false
+    }
+}
