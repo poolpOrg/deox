@@ -50,7 +50,8 @@ binds the keys to the application, as hkdf&#39;s does: two applications
 that use different ones never share a key.</p>
 <p>The suite names the three parts, as the RFC&#39;s registries number
 them: a KEM, DHKEM(X25519, HKDF-SHA256) or DHKEM(P-256,
-HKDF-SHA256), or MLKEM768-X25519; a KDF, HKDF-SHA256, HKDF-SHA512,
+HKDF-SHA256), ML-KEM-512, ML-KEM-768 or ML-KEM-1024, or
+MLKEM768-X25519; a KDF, HKDF-SHA256, HKDF-SHA384, HKDF-SHA512,
 SHAKE128 or SHAKE256; and an AEAD,
 AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 or none, for a context
 that only exports. A P-256 key goes through the system&#39;s libcrypto
@@ -61,19 +62,28 @@ its id (<code>psk</code>, <code>psk_id</code>) authenticates the sender as one w
 it, and the sender&#39;s private key (<code>sender_private</code>, with
 <code>sender_public</code> on the recipient&#39;s side) as the holder of that key
 pair. With neither, the base mode, anyone may have sent the message.</p>
-<p>Post-quantum: the KEM MLKEM768-X25519 and the one-stage KDFs SHAKE128
+<p>Post-quantum: the KEMs ML-KEM-512, ML-KEM-768, ML-KEM-1024 and
+MLKEM768-X25519 and the one-stage KDFs SHAKE128
 and SHAKE256 are draft-ietf-hpke-pq-05&#39;s, over the key schedule of
 draft-ietf-hpke-hpke-03, and the KEM is X-Wing, the CG construction of
 draft-irtf-cfrg-concrete-hybrid-kems-03 and draft-irtf-cfrg-hybrid-kems-12.
 They are drafts and may change before they are RFCs: a key or a message
 of these suites may not be read by a later version of this package.
-MLKEM768-X25519 has no auth modes (draft-ietf-hpke-pq-05, 7.2): a
-sender&#39;s key with it is <code>NoAuth</code>.</p>
+These KEMs have no auth modes (draft-ietf-hpke-pq-05, 7.2): a
+sender&#39;s key with one is <code>NoAuth</code>.</p>
 <p>Keys are strings of their encoded bytes: 32 for X25519, a scalar of
-32 bytes and an uncompressed point of 65 for P-256, and for
+32 bytes and an uncompressed point of 65 for P-256, for ML-KEM the
+seed of 64 bytes (d and z) and the encapsulation key, and for
 MLKEM768-X25519 a seed of 32 and a public key of 1216. A context&#39;s
 sequence number is its own; a message opened out of order fails.
 Nothing here is wiped from memory.</p>
+<p>ML-KEM-512, ML-KEM-768 and ML-KEM-1024 as HPKE KEMs
+(draft-ietf-hpke-pq-05, section 3): the private key is the
+decapsulation key in its seed format, d and z, 64 bytes; the public
+key is the encapsulation key and enc the ciphertext, as FIPS 203
+encodes them. Encap is ML-KEM&#39;s Encaps_internal with the 32 bytes of
+randomness as m. A tampered enc gives ML-KEM&#39;s implicit rejection
+secret, which opens nothing: Decap refuses only a wrong length.</p>
 <p>MLKEM768-X25519 (draft-irtf-cfrg-concrete-hybrid-kems-03, section
 4.2): ML-KEM-768 and X25519 in the CG framework of
 draft-irtf-cfrg-hybrid-kems-12 (section 5.5), with SHAKE256 to expand
@@ -170,6 +180,12 @@ and the sealed message, which <code>open</code> takes.</p>
     P256
     /// DHKEM(X25519, HKDF-SHA256), 0x0020.
     X25519
+    /// ML-KEM-512, 0x0040 (draft-ietf-hpke-pq-05, a draft).
+    MlKem512
+    /// ML-KEM-768, 0x0041 (draft-ietf-hpke-pq-05, a draft).
+    MlKem768
+    /// ML-KEM-1024, 0x0042 (draft-ietf-hpke-pq-05, a draft).
+    MlKem1024
     /// MLKEM768-X25519, 0x647a: ML-KEM-768 and X25519, which is X-Wing
     /// (draft-ietf-hpke-pq-05, a draft).
     MlKem768X25519
@@ -204,6 +220,8 @@ and the sealed message, which <code>open</code> takes.</p>
 <pre>pub enum Kdf {
     /// HKDF-SHA256, 0x0001.
     Sha256
+    /// HKDF-SHA384, 0x0002.
+    Sha384
     /// HKDF-SHA512, 0x0003.
     Sha512
     /// SHAKE128, 0x0010: one-stage (draft-ietf-hpke-hpke-03, a draft).
