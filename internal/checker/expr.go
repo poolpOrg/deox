@@ -5373,9 +5373,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			lit = &ast.CollectionLit{At: e.At, Kind: ast.ListColl, Elems: e.Elems, Open: e.At, End: e.End}
 			c.info.Erased[e] = lit
 		}
-		op := c.collectionLit(lit, want)
-		flipLog(c, e, op)
-		return op
+		return c.collectionLit(lit, want)
 	}
 	if _, ok := c.info.Erased[e].(*ast.CollectionLit); ok && (len(e.Elems) > 0 || e.Type != nil || !c.isList(want)) {
 		// A List made of it by a check that was undone, a probe for a
