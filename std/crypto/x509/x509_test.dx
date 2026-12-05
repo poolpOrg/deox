@@ -213,10 +213,10 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(outcome(deep.verify(long)) == "wrong usage", outcome(deep.verify(long)))
     // The signature: one bit of it flipped.
     let der = a.leaf.der()
-    let mut forged = strbuf()
+    let mut forged = ""
     forged.push(der[0..der.len() - 1])
     forged.push_byte(der[der.len() - 1] ^ 1)
-    let bad = parse(forged.into_string())?
+    let bad = parse(forged)?
     assert(outcome(bad.verify(options(a, "www.example.test"))) == "bad signature", outcome(bad.verify(options(a, "www.example.test"))))
     // And the messages carry the library's words.
     match a.leaf.verify(late) {
@@ -254,10 +254,10 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     assert(outcome(cert.verify(o)) == "ok", outcome(cert.verify(o)))
     // A request whose signature does not hold is refused when read.
     let der = req.der()
-    let mut forged = strbuf()
+    let mut forged = ""
     forged.push(der[0..der.len() - 1])
     forged.push_byte(der[der.len() - 1] ^ 1)
-    match parse_request(forged.into_string()) {
+    match parse_request(forged) {
         Ok(_)  => panic("a forged request was read")
         Err(e) => assert(kind(e) == "bad signature", kind(e))
     }

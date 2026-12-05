@@ -430,7 +430,7 @@ fn encode(f: Poly, d: size, out: mut List[Secret[u8]]) {
 }
 
 // ByteEncode_12 of a public polynomial, appended to sb.
-fn encode_public(f: [256]u16, sb: mut strbuf) {
+fn encode_public(f: [256]u16, sb: mut string) {
     for i in 0..128 as size {
         let a = f[2 * i]
         let b = f[2 * i + 1]
@@ -501,10 +501,10 @@ fn public_poly(f: Poly) -> [256]u16 {
 // Secret bytes as a string, where they leave the package: the
 // ciphertext, the shared secret, a key's bytes.
 fn reveal(b: []Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.reserve(b.len())
     for i in 0..b.len() { sb.push_byte(declassify(b[i])) }
-    return sb.into_string()
+    return sb
 }
 
 fn secret_bytes(s: string, at: size, n: size) -> List[Secret[u8]] {
@@ -594,11 +594,11 @@ fn expand[K: size](rho: [32]u8) -> [K][K][256]u16 {
 }
 
 fn (ek: Ek[K]) bytes() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.reserve(ek_size(K))
     for i in 0..K { encode_public(ek.t[i], &sb) }
     sb.push_bytes(ek.rho[..])
-    return sb.into_string()
+    return sb
 }
 
 fn hash_of(ek: string) -> [32]u8 {
@@ -792,12 +792,12 @@ fn (dk: Dk[K]) seed() -> Option[string] {
 fn (dk: Dk[K]) expanded() -> string {
     let mut b = List[Secret[u8]]()
     for i in 0..K { encode(dk.s[i], 12, &b) }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(reveal(b[..]))
     sb.push(dk.ek.bytes())
     sb.push_bytes(dk.ek.h[..])
     sb.push(reveal(dk.z[..]))
-    return sb.into_string()
+    return sb
 }
 
 fn (dk: Dk[K]) decapsulate(c: string) -> Result[string, Error] {

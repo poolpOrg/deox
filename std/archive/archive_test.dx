@@ -41,12 +41,12 @@ fn done(r: Result[(), string]) -> string {
 
 @test fn detects_tar_by_checksum() {
     // A v7 header: a name, a size of zero, and the checksum.
-    let mut block = strbuf()
+    let mut block = ""
     block.push("hello.txt")
     block.push(strings.repeat("\0", 139))
     block.push("        ")
     block.push(strings.repeat("\0", 356))
-    let blank = block.into_string()
+    let blank = block
     let mut sum: u32 = 0
     for i in 0..blank.len() { sum += blank[i] as u32 }
     let good = blank[..148] + f"{sum:06o}\0 " + blank[156..]

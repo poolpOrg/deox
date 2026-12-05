@@ -22,35 +22,35 @@ fn unhex(s: string) -> string {
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
-    return sb.into_string()
+    return sb
 }
 
 fn noise(seed: u64, n: size) -> string {
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 // runs is what by_bzip2_runs holds: runs of one to eleven letters,
 // five thousand of one byte, three hundred of zero.
 fn runs() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 1..12 {
         for _ in 0..i { sb.push_byte((65 + i % 26) as u8) }
     }
     sb.push(strings.repeat("z", 5000))
     sb.push(strings.repeat("\0", 300))
-    return sb.into_string()
+    return sb
 }
 
 fn outcome(r: Result[string, Error]) -> string {
@@ -95,14 +95,14 @@ fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
 }
 
 fn read_all(r: mut Reader[Src], piece: size) -> Result[string, Error] {
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let got = r.read_some(piece)?
         if got.len() == 0 { break }
         assert(got.len() <= piece, f"a read of {piece} bytes gave {got.len()}")
         sb.push(got)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 @test fn a_reader_decodes_what_trickles_in() -> Result[(), Error] {
@@ -125,11 +125,11 @@ fn read_all(r: mut Reader[Src], piece: size) -> Result[string, Error] {
 
 // patched is data with the byte at `at` changed.
 fn patched(data: string, at: size, flip: u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
     sb.push(data[at + 1..])
-    return sb.into_string()
+    return sb
 }
 
 @test fn bad_files_are_errors() -> Result[(), Error] {
@@ -229,7 +229,7 @@ fn (g: mut Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    let mut sb = strbuf()
+    let mut sb = ""
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -260,7 +260,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             for i in 0..n { sb.push_byte(bytes[i]) }
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn random_mutations_are_survived() {

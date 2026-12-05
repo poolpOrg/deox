@@ -190,10 +190,10 @@ fn hash_for(c: Curve) -> string {
         let expanded = public_from_point(c, short)?
         assert(expanded.point()? == point && expanded.verify(hash, "m", sig)?, f"{c.name()}: from the compressed point")
         // The other y is another key.
-        let mut flipped = strbuf()
+        let mut flipped = ""
         flipped.push_byte(short[0] ^ 1)
         flipped.push(short[1..])
-        assert(!public_from_point(c, flipped.into_string())?.verify(hash, "m", sig)?, f"{c.name()}: the other root")
+        assert(!public_from_point(c, flipped)?.verify(hash, "m", sig)?, f"{c.name()}: the other root")
     }
     return Ok
 }
@@ -203,11 +203,11 @@ fn hash_for(c: Curve) -> string {
     let public = key.public_key()?
     let point = public.point()?
     // Not on the curve: y plus one.
-    let mut off = strbuf()
+    let mut off = ""
     off.push(point[0..64])
     off.push_byte(point[64] ^ 1)
     for bad in [
-        off.into_string(),
+        off,
         point[0..64].copy(),
         "",
         "\x04",

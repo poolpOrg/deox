@@ -80,7 +80,7 @@ fn corrupt[T](at: size, why: string) -> Result[T, Error] {
 }
 
 // Decoded bytes are kept in pieces of 16 KiB: the ones that are full,
-// as strings, and the one being filled, as a strbuf. A match that
+// as strings, and the one being filled, as a string. A match that
 // reaches into a full piece is copied from it in one move; only one
 // that reaches into the piece being filled, which may overlap what it
 // writes, goes byte by byte. A Reader hands the full pieces on as they
@@ -90,7 +90,7 @@ fn corrupt[T](at: size, why: string) -> Result[T, Error] {
 // (p >> 14) - dropped.
 //
 // emit appends data to the pieces.
-fn emit(cur0: own strbuf, chunks: mut List[string], data: string) -> strbuf {
+fn emit(cur0: own string, chunks: mut List[string], data: string) -> string {
     let mut cur = cur0
     let mut at: size = 0
     while at < data.len() {
@@ -99,8 +99,8 @@ fn emit(cur0: own strbuf, chunks: mut List[string], data: string) -> strbuf {
         cur.push(data[at..at + n])
         at += n
         if cur.len() == 16384 {
-            chunks.push(cur.into_string())
-            cur = strbuf()
+            chunks.push(cur)
+            cur = ""
         }
     }
     return cur
@@ -159,7 +159,7 @@ fn msb(b: u8) -> bool {
 // x86 undoes the conversion of call and jump targets on data and
 // returns how many bytes it settled; the last four at most stay
 // unsettled until more follows.
-fn (f: mut Filter) x86(out: mut strbuf, data: string) -> size {
+fn (f: mut Filter) x86(out: mut string, data: string) -> size {
     let n = data.len()
     if n < 5 { return 0 }
     let mut mask = f.mask
@@ -218,7 +218,7 @@ fn (f: mut Filter) x86(out: mut strbuf, data: string) -> size {
 
 // words undoes a converter that works on aligned instructions of four
 // bytes (two for ARM Thumb) and returns how many bytes it settled.
-fn (f: mut Filter) words(out: mut strbuf, data: string) -> size {
+fn (f: mut Filter) words(out: mut string, data: string) -> size {
     let n = data.len()
     let mut at: size = 0
     let mut from: size = 0
@@ -306,7 +306,7 @@ fn (f: mut Filter) words(out: mut strbuf, data: string) -> size {
 // apply passes data through the filter; with last, what it kept back
 // comes out as it is.
 fn (f: mut Filter) apply(data: string, last: bool) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     if f.id == f_delta {
         let mut at = f.pos as size
         for i in 0..data.len() {
@@ -316,7 +316,7 @@ fn (f: mut Filter) apply(data: string, last: bool) -> string {
             at += 1
         }
         f.pos = u32.truncate(at)
-        return out.into_string()
+        return out
     }
     let all = if f.held.len() == 0 { data.copy() } else { f.held + data }
     let done = if f.id == f_x86 { f.x86(&out, all) } else { f.words(&out, all) }
@@ -327,7 +327,7 @@ fn (f: mut Filter) apply(data: string, last: bool) -> string {
     } else {
         f.held = all[done..].copy()
     }
-    return out.into_string()
+    return out
 }
 
 let s_header: int = 0
@@ -365,7 +365,7 @@ pub struct Reader[R: io.Reader] {
     chunks: List[string]
     dropped: size
     dead: size
-    cur: List[strbuf]
+    cur: List[string]
     /// The position of the first byte since the dictionary was reset,
     /// and of the first byte not yet passed on.
     floor: size
@@ -422,8 +422,8 @@ pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
 
 /// reader with a limit on the dictionary a file may ask for.
 pub fn reader_with[R: io.Reader](r: own R, dict_max: size) -> Reader[R] {
-    let mut cur = List[strbuf]()
-    cur.push(strbuf())
+    let mut cur = List[string]()
+    cur.push("")
     return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, state: s_header, alone: false, dict_max: dict_max, z: lzma(), dict: 0, chunks: List[string](), dropped: 0, dead: 0, cur: cur, floor: 0, given: 0, filters: List[Filter](), check: 0, crc32: 0, crc64: 0, sha: sha256.new(), flags: "", block_at: 0, data_at: 0, head_len: 0, want_packed: 0, want_size: 0, block_size: 0, first: true, has_props: false, blocks: List[(u64, u64)](), index_at: 0, index_left: 0, index_seen: 0, index_crc: 0, index_size: 0, left: 0, tail: false, ready: List[string](), ready_at: 0, streams: 0, why: "" }
 }
 
@@ -497,14 +497,14 @@ fn (r: mut Reader[R]) collect(all: bool, last: bool) {
         r.pass(piece, false)
     }
     if all {
-        let mut cur = r.cur.pop() or strbuf()
+        let mut cur = r.cur.pop() or ""
         if r.given < cbase + cur.len() {
             // The piece goes on being filled: what it holds is copied
             // back, 16 KiB at most.
-            let s = cur.into_string()
+            let s = cur
             let piece = s[r.given - cbase..].copy()
             r.given = cbase + s.len()
-            cur = strbuf()
+            cur = ""
             cur.push(s)
             r.cur.push(cur)
             r.pass(piece, false)
@@ -654,7 +654,7 @@ fn (r: mut Reader[R]) chunk(here: size) -> Result[bool, Error] {
         }
         r.first = false
         let data = r.buf[r.pos + 3..r.pos + 3 + len].copy()
-        let cur = r.cur.pop() or strbuf()
+        let cur = r.cur.pop() or ""
         r.cur.push(emit(cur, &r.chunks, data))
         r.z.c.prev = data[len - 1]
         r.pos += 3 + len
@@ -685,7 +685,7 @@ fn (r: mut Reader[R]) chunk(here: size) -> Result[bool, Error] {
     if packed < 5 { return corrupt(here, "an LZMA2 chunk too short for its range coder") }
     let data = r.buf[r.pos + head..r.pos + head + packed].copy()
     if !r.z.start(data, 0) { return corrupt(here, "a range coder that does not start with zero") }
-    let cur = r.cur.pop() or strbuf()
+    let cur = r.cur.pop() or ""
     let (left, code, ip, made) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, data, 5, true, unpacked, unpacked)
     r.cur.push(left)
     if code == lz_end { return corrupt(here, "an end marker inside an LZMA2 chunk") }
@@ -890,7 +890,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
                     r.tail = true
                     return Ok
                 }
-                let cur = r.cur.pop() or strbuf()
+                let cur = r.cur.pop() or ""
                 let (left, code, ip, _) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, r.buf, r.pos, r.src_ended, 1, 1)
                 r.cur.push(left)
                 if code == lz_short { return Err(r.truncated()) }
@@ -901,7 +901,7 @@ fn (r: mut Reader[R]) step() -> Result[(), Error] {
             }
             // Sixty-four kilobytes at a time.
             let hard: size = if !known { 1 << 62 } else if r.left > 1 << 62 { 1 << 62 } else { r.left as size }
-            let cur = r.cur.pop() or strbuf()
+            let cur = r.cur.pop() or ""
             let (left, code, ip, made) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, r.buf, r.pos, r.src_ended, 65536, hard)
             r.cur.push(left)
             if code == lz_short { return Err(r.truncated()) }

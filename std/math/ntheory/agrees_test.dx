@@ -35,13 +35,13 @@ fn (r: mut Xor) signed(x: own bigint.Int) -> bigint.Int {
 fn flag(b: bool) -> string { return if b { "true" } else { "false" } }
 
 fn factor_text(n: bigint.Int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let fs = factor(n)
     for k in 0..fs.len() {
         if k > 0 { sb.push(" ") }
         sb.push(f"{fs[k].0}^{fs[k].1}")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn opt(x: Option[bigint.Int]) -> string {
@@ -124,7 +124,7 @@ fn crt_case(r: mut Xor) -> string {
         rs = List[bigint.Int]()
         for m in ms { rs.push(x.rem_euclid(m)) }
     }
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..k {
         if i > 0 { sb.push(" ") }
         sb.push(f"{rs[i]}")
@@ -135,7 +135,7 @@ fn crt_case(r: mut Xor) -> string {
         Some((x, l)) => sb.push(f" {x} {l}")
         None         => sb.push(" none")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn factor_case(r: mut Xor) -> string {

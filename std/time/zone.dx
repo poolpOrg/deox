@@ -657,7 +657,7 @@ pub fn (d: Date) format_zone(zone: Zone) -> string {
     let off = zone.offset_at(secs)
     let mut shown = at(secs + off, 0)
     shown.nanos = d.nanos
-    let mut sb = strbuf()
+    let mut sb = ""
     let text = shown.format()
     sb.push(text[..text.len() - 1])
     let abs = if off < 0 { 0 - off } else { off }
@@ -666,5 +666,5 @@ pub fn (d: Date) format_zone(zone: Zone) -> string {
     if abs % 60 != 0 { sb.push(f":{pad2(abs % 60)}") }
     sb.push(" ")
     sb.push(zone.abbrev_at(secs))
-    return sb.into_string()
+    return sb
 }

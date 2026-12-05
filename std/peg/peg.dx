@@ -96,14 +96,14 @@ pub fn (e: ParseError) message() -> string {
 
 fn one_of(xs: List[string]) -> string {
     if xs.len() == 0 { return "nothing" }
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..xs.len() {
         if i > 0 {
             if i + 1 == xs.len() { sb.push(" or ") } else { sb.push(", ") }
         }
         sb.push(xs.get(i) or "")
     }
-    return sb.into_string()
+    return sb
 }
 
 /// How deep parentheses and stacked repetitions may nest in a grammar.
@@ -269,7 +269,7 @@ fn (p: mut Parser) literal() -> Result[ref Expr, Error] {
     let open = p.pos
     let quote = p.peek()
     p.pos += 1
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         if p.at_end() || p.peek() == '\n' {
             return fail(p.src, open, f"the literal at {pos_text(p.src, open)} has no closing {p.src[open..open + 1]}; close it on the same line")
@@ -280,7 +280,7 @@ fn (p: mut Parser) literal() -> Result[ref Expr, Error] {
         if c == '\\' { sb.push_byte(p.escape(false)?) } else { sb.push_byte(c) }
     }
     let desc = p.src[open..p.pos].copy()
-    return Ok(ref Lit(text: sb.into_string(), desc: desc))
+    return Ok(ref Lit(text: sb, desc: desc))
 }
 
 fn (p: mut Parser) class() -> Result[ref Expr, Error] {
@@ -757,13 +757,13 @@ fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> Resu
             }
             path.reverse()
             let r = rules.get(start) or panic("rule")
-            let mut how = strbuf()
+            let mut how = ""
             how.push(r.name)
             for k2 in path {
                 how.push(f" calls {(rules.get(k2) or panic("rule")).name}, which")
             }
             how.push(f" calls {r.name}")
-            return fail(src, r.at, f"{r.name} at {pos_text(src, r.at)} is left-recursive: {how.into_string()} before it consumes anything, so it would never end; write the repetition with *, as Sum <- Num ('+' Num)* in place of Sum <- Sum '+' Num / Num")
+            return fail(src, r.at, f"{r.name} at {pos_text(src, r.at)} is left-recursive: {how} before it consumes anything, so it would never end; write the repetition with *, as Sum <- Num ('+' Num)* in place of Sum <- Sum '+' Num / Num")
         }
     }
     return Ok
@@ -1516,7 +1516,7 @@ pub fn (t: Tree) children_labelled(n: size, label: string) -> List[size] {
 /// a colon if it has one, the rule, and the text it spans, quoted. For
 /// tests and for reading a grammar's output.
 pub fn (t: Tree) dump(input: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut work = List[(size, size)]()
     work.push((0, 0))
     while let Some((n, depth)) = work.pop() {
@@ -1533,13 +1533,13 @@ pub fn (t: Tree) dump(input: string) -> string {
             work.push((kids.get(i) or 0, depth + 1))
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 // s in double quotes, with \n \t \r \\ \" and \xHH for other control bytes.
 fn quote(s: string) -> string {
     let digits = "0123456789abcdef"
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_byte('"')
     for i in 0..s.len() {
         let c = s[i]
@@ -1561,5 +1561,5 @@ fn quote(s: string) -> string {
         }
     }
     sb.push_byte('"')
-    return sb.into_string()
+    return sb
 }

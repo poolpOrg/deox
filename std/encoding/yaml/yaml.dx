@@ -709,8 +709,8 @@ fn (sc: mut Scanner) block_scalar(c: u8) {
     }
     if !sc.line_break() && sc.pos < sc.s.len() { return sc.fail(sc.pos, "expected the end of the block scalar's line") }
     let base = if sc.indent < 0 { 0 } else { sc.indent + 1 }
-    let mut sb = strbuf()
-    let mut breaks = strbuf()
+    let mut sb = ""
+    let mut breaks = ""
     let mut indent: int = 0
     if increment > 0 {
         indent = (if sc.indent < 0 { 0 } else { sc.indent }) + increment
@@ -747,8 +747,8 @@ fn (sc: mut Scanner) block_scalar(c: u8) {
     let mut last_break = false
     let mut content = false
     while sc.column as int == indent && sc.pos < sc.s.len() && !(sc.column == 0 && (sc.document_marker('-') || sc.document_marker('.'))) {
-        sb.push(breaks.into_string())
-        breaks = strbuf()
+        sb.push(breaks)
+        breaks = ""
         let leading = sc.peek(0) != ' ' && sc.peek(0) != '\t'
         let from = sc.pos
         while sc.pos < sc.s.len() && !is_break(sc.peek(0)) { sc.forward(1) }
@@ -771,13 +771,13 @@ fn (sc: mut Scanner) block_scalar(c: u8) {
     // The last line's break is kept, and taken to be there at the end
     // of the text.
     if chomp >= 0 && (last_break || content) { sb.push("\n") }
-    if chomp > 0 { sb.push(breaks.into_string()) }
-    sc.add(t_scalar, sb.into_string(), c, at, line, column)
+    if chomp > 0 { sb.push(breaks) }
+    sc.add(t_scalar, sb, c, at, line, column)
 }
 
 // The empty lines in a block scalar, as line breaks, and the
 // indentation before its next line.
-fn (sc: mut Scanner) block_breaks(indent: int, out: mut strbuf) {
+fn (sc: mut Scanner) block_breaks(indent: int, out: mut string) {
     loop {
         while (sc.column as int) < indent && sc.peek(0) == ' ' { sc.forward(1) }
         if !is_break(sc.peek(0)) { return }
@@ -793,7 +793,7 @@ fn hex(b: u8) -> int {
     return -1
 }
 
-fn push_utf8(sb: mut strbuf, code: int) {
+fn push_utf8(sb: mut string, code: int) {
     if code < 0x80 {
         sb.push_byte(code as u8)
     } else if code < 0x800 {
@@ -813,7 +813,7 @@ fn push_utf8(sb: mut strbuf, code: int) {
 
 // Line breaks inside a quoted scalar: one folds to a space, and each
 // more is a newline.
-fn (sc: mut Scanner) folding(out: mut strbuf) -> bool {
+fn (sc: mut Scanner) folding(out: mut string) -> bool {
     let mut n = 0
     loop {
         while sc.peek(0) == ' ' { sc.forward(1) }
@@ -840,7 +840,7 @@ fn (sc: mut Scanner) quoted(q: u8) {
     let (line, column) = (sc.line, sc.column)
     let double = q == '"'
     sc.forward(1)
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         if sc.pos >= sc.s.len() { return sc.fail(at, "a quoted scalar is not closed") }
         let c = sc.peek(0)
@@ -916,7 +916,7 @@ fn (sc: mut Scanner) quoted(q: u8) {
         sb.push_byte(c)
         sc.forward(1)
     }
-    sc.add(t_scalar, sb.into_string(), q, at, line, column)
+    sc.add(t_scalar, sb, q, at, line, column)
 }
 
 // Whether a plain scalar starts here: not an indicator, or one of - ? :
@@ -936,8 +936,8 @@ fn (sc: mut Scanner) plain() {
     let at = sc.pos
     let (line, column) = (sc.line, sc.column)
     let indent = sc.indent + 1
-    let mut sb = strbuf()
-    let mut spaces = strbuf()
+    let mut sb = ""
+    let mut spaces = ""
     loop {
         if sc.peek(0) == '#' { break }
         let from = sc.pos
@@ -952,8 +952,8 @@ fn (sc: mut Scanner) plain() {
             sc.forward(1)
         }
         if sc.pos == from { break }
-        sb.push(spaces.into_string())
-        spaces = strbuf()
+        sb.push(spaces)
+        spaces = ""
         sb.push(sc.s[from..sc.pos])
         // The white space and line breaks after it, which belong to the
         // scalar only if more of it follows.
@@ -980,7 +980,7 @@ fn (sc: mut Scanner) plain() {
         if sc.flow == 0 && (sc.column as int) < indent { break }
         if n == 0 { spaces.push(" ") } else { for _ in 0..n { spaces.push("\n") } }
     }
-    sc.add(t_scalar, sb.into_string(), 0, at, line, column)
+    sc.add(t_scalar, sb, 0, at, line, column)
 }
 
 // The whole text as tokens, or the first error.

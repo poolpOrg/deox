@@ -215,17 +215,17 @@ pub fn (w: mut Writer[W]) encode[T: fields[int | i64 | f64 | bool | string | dec
 /// The text of rows with a header, as write_header and encode write
 /// them with the default options.
 pub fn encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -> string {
-    let mut w = writer(StringSink{ sb: strbuf() })
-    // Writing to a strbuf does not fail, and the default delimiter is
+    let mut w = writer(StringSink{ sb: "" })
+    // Writing to a string does not fail, and the default delimiter is
     // valid.
     discard w.write_header[T]()
     for v in rows { discard w.encode(v) }
-    return w.into_sink().sb.into_string()
+    return w.into_sink().sb
 }
 
 // A Writer into memory.
 struct StringSink {
-    sb: strbuf
+    sb: string
 }
 
 fn (s: mut StringSink) write(data: string) -> Result[(), io.Error] {

@@ -7,19 +7,19 @@ import "encoding/hex"
 import "strings"
 
 fn noise(seed: u64, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn public_of(b: []Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..b.len() { sb.push_byte(declassify(b[i])) }
-    return sb.into_string()
+    return sb
 }
 
 let all_sets: [12]Set = [
@@ -126,9 +126,9 @@ fn round_trip(set: Set) {
         _                         => panic("a short seed is refused")
     }
     let sk = keygen_internal(set, noise(1, 16), noise(2, 16), noise(3, 16)) or panic("keygen")
-    let mut long = strbuf()
+    let mut long = ""
     long.push_repeat(0, 256)
-    match sk.sign_deterministic("msg", long.into_string()) {
+    match sk.sign_deterministic("msg", long) {
         Err(ContextLength(got)) => assert(got == 256, "the context's length")
         _                       => panic("a long context is refused")
     }

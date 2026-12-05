@@ -70,9 +70,9 @@ fn kind(e: Error) -> string {
         // A flipped bit anywhere is refused.
         assert(!verify(public, msg + "x", sig), "another message")
         for at in [0 as size, 31, 32, 63] {
-            let mut changed = strbuf()
+            let mut changed = ""
             for i in 0..sig.len() { changed.push_byte(if i == at { sig[i] ^ 1 } else { sig[i] }) }
-            assert(!verify(public, msg, changed.into_string()), f"bit flipped in byte {at}")
+            assert(!verify(public, msg, changed), f"bit flipped in byte {at}")
         }
     }
     return Ok
@@ -132,12 +132,12 @@ fn kind(e: Error) -> string {
 // 10  non-canonical A, reduced for the hash   refused: A is not canonical
 // 11  non-canonical A, hashed as given        refused: A is not canonical
 @test fn speccheck_verdicts() {
-    let mut got = strbuf()
+    let mut got = ""
     for line in speccheck {
         let f = strings.split(line, " ")
         got.push_byte(if verify(raw(f[1]), raw(f[0]), raw(f[2])) { 'V' } else { 'X' })
     }
-    let verdicts = got.into_string()
+    let verdicts = got
     assert(verdicts == "XXXVXXXXXXXX", verdicts)
 }
 

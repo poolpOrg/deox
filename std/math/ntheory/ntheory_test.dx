@@ -8,12 +8,12 @@ fn b(s: string) -> bigint.Int { return bigint.parse(s) or panic(f"not an integer
 fn i(x: int) -> bigint.Int { return bigint.from_int(x) }
 
 fn text(fs: List[(bigint.Int, u32)]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for k in 0..fs.len() {
         if k > 0 { sb.push(" ") }
         sb.push(f"{fs[k].0}^{fs[k].1}")
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn primes_u64() {

@@ -49,12 +49,12 @@ fn openssl_cnf() -> string {
         "commonName = supplied",
         "organizationName = optional",
     ]
-    let mut sb = strbuf()
+    let mut sb = ""
     for line in lines {
         sb.push(line)
         sb.push("\n")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn openssl(dir: string, line: string) {
@@ -147,23 +147,23 @@ fn kind(e: Error) -> string {
 }
 
 fn recv_exactly(c: mut Conn, n: size) -> Result[string, Error] {
-    let mut sb = strbuf()
+    let mut sb = ""
     while sb.len() < n {
         let chunk = c.recv(n - sb.len())?
         if chunk.len() == 0 { break }
         sb.push(chunk)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 fn recv_line(c: mut Conn) -> Result[string, Error] {
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let b = c.recv(1)?
         if b.len() == 0 || b == "\n" { break }
         sb.push(b)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // ---------------------------------------------------------------------------
@@ -575,11 +575,11 @@ fn alpn_seen(l: Listener, n: int, out: own chan string) {
 
 // n bytes that depend on seed and do not repeat on any power of two.
 fn pattern(seed: int, n: size) -> string {
-    let mut unit = strbuf()
+    let mut unit = ""
     for i in 0..251 {
         unit.push_byte(u8.truncate(i * 7 + seed * 13 + 1))
     }
-    let block = unit.into_string()
+    let block = unit
     return strings.repeat(block, n / 251 + 1)[..n].copy()
 }
 
@@ -643,9 +643,9 @@ fn big_accept(l: Listener, n: int, out: own chan string) {
 
 fn big_client(ctx: own Context, addr: own string, seed: int) -> Result[string, Error] {
     let mut c = ctx.client(net.dial(addr)?, "localhost")?
-    let mut id = strbuf()
+    let mut id = ""
     id.push_byte(seed as u8)
-    c.send(id.into_string())?
+    c.send(id)?
     send_in_pieces(&c, pattern(seed, transfer))?
     let got = recv_exactly(&c, transfer)?
     if got != pattern(seed + 100, transfer) { return Ok(f"connection {seed}: the client read something else") }
@@ -739,11 +739,11 @@ fn s_server_once(dir: string, options: string, body: fn(string) -> Result[(), Er
             c.send("stressed\n")?
             assert(recv_line(&c)? == "desserts", "the line reversed")
             // Many lines in one write, as many records in one read.
-            let mut lines = strbuf()
+            let mut lines = ""
             for i in 0..2000 {
                 lines.push(f"line {i} of a longer conversation\n")
             }
-            c.send(lines.into_string())?
+            c.send(lines)?
             for i in 0..2000 {
                 let back = recv_line(&c)?
                 assert(back == strings.reverse(f"line {i} of a longer conversation"), f"line {i} came back as {back}")

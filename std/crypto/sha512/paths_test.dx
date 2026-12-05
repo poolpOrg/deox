@@ -27,13 +27,13 @@ fn both_ways(data: string, at: size) -> Option[([8]u64, [8]u64)] {
 }
 
 @test fn paths_agree_on_lengths_and_offsets() {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x: u32 = 12345
     for i in 0..1100 as size {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    let data = sb.into_string()
+    let data = sb
     let lens: [9]size = [0, 63, 64, 65, 127, 128, 200, 1024, 1100]
     for len in lens {
         let s = data[0..len].copy()

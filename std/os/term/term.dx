@@ -153,13 +153,13 @@ pub fn read_password(prompt: string) -> Result[string, io.Error] {
 
 // One line from f, a byte at a time so that nothing past it is taken.
 fn read_line(f: os.File) -> Result[string, io.Error] {
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let b = f.read(1)?
         if b.len() == 0 || b[0] == '\n' { break }
         sb.push_byte(b[0])
     }
-    let mut line = sb.into_string()
+    let mut line = sb
     if strings.ends_with(line, "\r") { line = line[..line.len() - 1].copy() }
     return Ok(line)
 }

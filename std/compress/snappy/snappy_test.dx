@@ -27,13 +27,13 @@ import "strings"
     }
     // 261 bytes of text, then a copy of 5 from 261 back.
     let text = strings.repeat("0123456789", 26) + "!"
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("\x8a\x02")
     sb.push("\xf4\x04\x01")
     sb.push(text)
     sb.push_byte(((1 << 5) | (1 << 2) | 1) as u8)
     sb.push_byte(5)
-    let got = decode(sb.into_string())?
+    let got = decode(sb)?
     assert(got == text + "01234", f"{got.len()} bytes")
     // A copy of 64, the longest a 2-byte copy holds.
     let long = decode("\x41\x00z\xfe\x01\x00")?
@@ -85,15 +85,15 @@ fn inputs() -> List[string] {
     out.push(strings.repeat("a", 100000))
     out.push(strings.repeat("abcdefghijklmnopq", 5000))
     let mut g = Lcg{ s: 8 }
-    let mut noise = strbuf()
+    let mut noise = ""
     for _ in 0..70000 as size { noise.push_byte(u8.truncate(g.next())) }
-    out.push(noise.into_string())
+    out.push(noise)
     // Words from a small alphabet: matches of every length and offset,
     // across the 64 KiB blocks.
     let words: [6]string = ["the ", "frame ", "column ", "decimal ", "of ", "parquet\n"]
-    let mut text = strbuf()
+    let mut text = ""
     for _ in 0..40000 as size { text.push(words[(g.next() % 6) as size]) }
-    out.push(text.into_string())
+    out.push(text)
     for n in 1..40 as size { out.push(strings.repeat("xy", n) + strings.repeat("z", n)) }
     return out
 }

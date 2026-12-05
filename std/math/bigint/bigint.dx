@@ -270,7 +270,7 @@ pub fn (x: Int) to_string_base(base: int) -> string {
     let b = base as u64
     let (chunk, per) = chunk_of(b)
     // The digits come out last first.
-    let mut rev = strbuf()
+    let mut rev = ""
     let mut m = x.mag.copy()
     while m.len() > 0 {
         let (q, r) = divrem_small(m, chunk)
@@ -283,13 +283,13 @@ pub fn (x: Int) to_string_base(base: int) -> string {
         }
     }
     if x.neg { rev.push_byte('-') }
-    let mut out = strbuf()
+    let mut out = ""
     let mut i = rev.len()
     while i > 0 {
         i -= 1
         out.push_byte(rev.get(i) or 0)
     }
-    return out.into_string()
+    return out
 }
 
 /// x in decimal: what an f-string prints for `{x}`.
@@ -329,21 +329,21 @@ pub fn from_bytes_le(b: string) -> Int {
 /// zero. The sign is not written.
 pub fn (x: Int) to_bytes_be() -> string {
     let n = (x.bit_len() + 7) / 8
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i = n
     while i > 0 {
         i -= 1
         sb.push_byte(u8.truncate(x.mag[i / 8] >> (8 * (i % 8)) as u64))
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The magnitude of x in little-endian bytes, as few as hold it.
 pub fn (x: Int) to_bytes_le() -> string {
     let n = (x.bit_len() + 7) / 8
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate(x.mag[i / 8] >> (8 * (i % 8)) as u64)) }
-    return sb.into_string()
+    return sb
 }
 
 /// The magnitude of x in exactly n big-endian bytes, zeros in front;
@@ -351,10 +351,10 @@ pub fn (x: Int) to_bytes_le() -> string {
 pub fn (x: Int) to_bytes_be_padded(n: size) -> Result[string, Error] {
     let raw = x.to_bytes_be()
     if raw.len() > n { return Err(Range) }
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in raw.len()..n { sb.push_byte(0) }
     sb.push(raw)
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // ---------------------------------------------------------------------

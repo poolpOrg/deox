@@ -392,7 +392,7 @@ fn raw(password: string, salt: [16]u8, cost: size) -> [23]u8 {
 // first, in the alphabet ./A-Za-z0-9 and with no padding.
 let alphabet = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
-fn encode64(data: []u8, out: mut strbuf) {
+fn encode64(data: []u8, out: mut string) {
     let mut bits: u32 = 0
     let mut held: u32 = 0
     for b in data {
@@ -477,11 +477,11 @@ fn parse(encoded: string) -> Result[Parsed, Error] {
 }
 
 fn encode(salt: [16]u8, cost: size, digest: [23]u8) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     out.push(f"$2b${cost:02}$")
     encode64(salt, &out)
     encode64(digest, &out)
-    return out.into_string()
+    return out
 }
 
 /// hash under a salt that is given, 16 bytes: for tests and for

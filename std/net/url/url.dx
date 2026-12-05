@@ -174,7 +174,7 @@ fn parse_port(s: string) -> Result[int, Error] {
 /// and the fragment what could not stand in a URL: spaces, control
 /// characters and bytes past ASCII.
 pub fn (u: Url) to_string() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if u.scheme.len() > 0 {
         sb.push(u.scheme)
         sb.push(":")
@@ -197,7 +197,7 @@ pub fn (u: Url) to_string() -> string {
         sb.push("#")
         sb.push(as_written(u.fragment))
     }
-    return sb.into_string()
+    return sb
 }
 
 // A query or a fragment for output: as it was written, its escapes
@@ -210,7 +210,7 @@ fn as_written(s: string) -> string {
         if s[i] <= 0x20 || s[i] >= 0x7f { clean = false; break }
     }
     if clean { return s.copy() }
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let b = s[i]
         if b <= 0x20 || b >= 0x7f {
@@ -221,7 +221,7 @@ fn as_written(s: string) -> string {
             sb.push_byte(b)
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The port named, else the scheme's: 80 for http, 443 for https, 21
@@ -283,14 +283,14 @@ pub fn parse_query(q: string) -> List[(string, string)] {
 
 /// Pairs joined as a query string, with every key and value escaped.
 pub fn encode_query(pairs: List[(string, string)]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for (k, v) in pairs {
         if sb.len() > 0 { sb.push("&") }
         sb.push(query_escape(k))
         sb.push("=")
         sb.push(query_escape(v))
     }
-    return sb.into_string()
+    return sb
 }
 
 /// A reference resolved against this URL, as a browser follows a link
@@ -357,7 +357,7 @@ fn hexval(r: rune) -> Option[int] {
 }
 
 fn escape_with(s: string, keep: string, plus: bool) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let b = s[i]
         let r = b as rune
@@ -371,7 +371,7 @@ fn escape_with(s: string, keep: string, plus: bool) -> string {
             sb.push_byte(hexdigit(b as int % 16))
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 /// Percent-encodes everything but the unreserved characters.
@@ -396,7 +396,7 @@ pub fn query_escape(s: string) -> string {
 
 fn unescape_with(s: string, plus: bool) -> Result[string, Error] {
     if !strings.contains(s, "%") && !(plus && strings.contains(s, "+")) { return Ok(s.copy()) }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         let b = s[i]
@@ -411,7 +411,7 @@ fn unescape_with(s: string, plus: bool) -> Result[string, Error] {
         if plus && b == 43 { sb.push_byte(32) } else { sb.push_byte(b) }
         i += 1
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// Decodes %XX escapes.
