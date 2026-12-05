@@ -435,7 +435,7 @@ fn (b: own MemBio) drop() {
 }
 
 fn (b: MemBio) take() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     unsafe {
         let mut buf = [256]u8{}
         loop {
@@ -445,7 +445,7 @@ fn (b: MemBio) take() -> string {
         }
         ERR_clear_error()
     }
-    return out.into_string()
+    return out
 }
 
 struct Buf {
@@ -574,20 +574,20 @@ fn build_name(attributes: List[Attribute]) -> NameHandle! {
 
 fn ip_text(raw: string) -> string {
     if raw.len() == 4 { return f"{raw[0]}.{raw[1]}.{raw[2]}.{raw[3]}" }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i + 1 < raw.len() {
         if i > 0 { sb.push(":") }
         sb.push(f"{raw[i] as int << 8 | raw[i + 1] as int:x}")
         i += 2
     }
-    return sb.into_string()
+    return sb
 }
 
 fn ipv4_bytes(text: string) -> string? {
     let parts = strings.split(text, ".")
     if parts.len() != 4 { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     for p in parts {
         if p.len() == 0 || p.len() > 3 || (p.len() > 1 && p[0] == '0') { return None }
         for i in 0..p.len() {
@@ -597,7 +597,7 @@ fn ipv4_bytes(text: string) -> string? {
         if v > 255 { return None }
         sb.push_byte(u8.truncate(v))
     }
-    return Some(sb.into_string())
+    return Some(sb)
 }
 
 // The groups of one side of a "::", or of a whole address.
@@ -633,12 +633,12 @@ pub fn ip_bytes(text: string) -> string? {
         None     => groups = ipv6_groups(text)?
     }
     if groups.len() != 8 { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     for g in groups {
         sb.push_byte(u8.truncate(g >> 8))
         sb.push_byte(u8.truncate(g))
     }
-    return Some(sb.into_string())
+    return Some(sb)
 }
 
 // ---------------------------------------------------------------------------
@@ -1187,7 +1187,7 @@ fn ia5(s: string) -> bool {
 
 // The subjectAltName of a template, or None when it names nothing.
 fn alt_names_extension(t: Template) -> Extension?! {
-    let mut body = strbuf()
+    let mut body = ""
     for e in t.email_addresses {
         if !ia5(e) { return Err(Input(what: f"{e} cannot be an e-mail address in a certificate")) }
         body.push(pkey.der(0x81, e))
@@ -1206,7 +1206,7 @@ fn alt_names_extension(t: Template) -> Extension?! {
     }
     if body.len() == 0 { return Ok(None) }
     // Critical when the subject is empty, as RFC 5280 §4.2.1.6 asks.
-    return Ok(Some(Extension{ nid: nid_subject_alt_name, critical: t.subject.len() == 0, value: pkey.der(0x30, body.into_string()) }))
+    return Ok(Some(Extension{ nid: nid_subject_alt_name, critical: t.subject.len() == 0, value: pkey.der(0x30, body) }))
 }
 
 // The extensions of a template that do not depend on keys.
@@ -1217,9 +1217,9 @@ fn usage_extensions(t: Template) -> List[Extension]! {
         constraints = "\x01\x01\xff"
         if t.path_length >= 0 {
             if t.path_length > 127 { return Err(Input(what: "a path length above 127")) }
-            let mut n = strbuf()
+            let mut n = ""
             n.push_byte(u8.truncate(t.path_length))
-            constraints = constraints + pkey.der(0x02, n.into_string())
+            constraints = constraints + pkey.der(0x02, n)
         }
     }
     out.push(Extension{ nid: nid_basic_constraints, critical: true, value: pkey.der(0x30, constraints) })
@@ -1236,7 +1236,7 @@ fn usage_extensions(t: Template) -> List[Extension]! {
             if !known { return Err(Input(what: f"{name} is not a key usage")) }
         }
         let first = u8.truncate(bits)
-        let mut value = strbuf()
+        let mut value = ""
         if bits & 0x8000 != 0 {
             value.push_byte(7)
             value.push_byte(first)
@@ -1247,10 +1247,10 @@ fn usage_extensions(t: Template) -> List[Extension]! {
             value.push_byte(unused)
             value.push_byte(first)
         }
-        out.push(Extension{ nid: nid_key_usage, critical: true, value: pkey.der(0x03, value.into_string()) })
+        out.push(Extension{ nid: nid_key_usage, critical: true, value: pkey.der(0x03, value) })
     }
     if t.ext_key_usage.len() > 0 {
-        let mut body = strbuf()
+        let mut body = ""
         for name in t.ext_key_usage {
             // id-kp, 1.3.6.1.5.5.7.3, and the number of the purpose.
             let last = match name {
@@ -1264,7 +1264,7 @@ fn usage_extensions(t: Template) -> List[Extension]! {
             }
             body.push(pkey.der(0x06, "\x2b\x06\x01\x05\x05\x07\x03" + last))
         }
-        out.push(Extension{ nid: nid_ext_key_usage, critical: false, value: pkey.der(0x30, body.into_string()) })
+        out.push(Extension{ nid: nid_ext_key_usage, critical: false, value: pkey.der(0x30, body) })
     }
     return Ok(out)
 }
@@ -1341,10 +1341,10 @@ fn issue(t: Template, subject: List[Attribute], alt: Extension?, public: pkey.Ke
     if serial.len() == 0 {
         // Positive and of full length: the top bit clear, the next set.
         let r = serial_bytes()?
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push_byte((r[0] & 0x7F) | 0x40)
         sb.push(r[1..])
-        serial = sb.into_string()
+        serial = sb
     }
     let mut from: size = 0
     while from + 1 < serial.len() && serial[from] == 0 { from += 1 }

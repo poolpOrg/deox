@@ -53,9 +53,9 @@ fn (p: Parser) err_at[T](t: Tok, msg: string) -> T! {
 
 // s in double quotes, as a message shows a key or a scalar.
 fn quote(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     write_quoted(s, &sb)
-    return sb.into_string()
+    return sb
 }
 
 // What the token is, for a message.

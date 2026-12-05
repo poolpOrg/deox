@@ -21,6 +21,7 @@
     <a href="index.html#features">Features</a>
     <a href="personas.html">Who for</a>
     <a href="for-you.html">Your job</a>
+    <a href="playground.html">Playground</a>
     <a href="security.html">Security</a>
     <a href="performance.html" aria-current="page">Performance</a>
     <a href="targets.html">Targets</a>
@@ -59,23 +60,23 @@
 <div class="tbl"><table>
 <thead><tr><th>benchmark</th><th>C</th><th>Rust</th><th>Go</th><th>Zig</th><th>V</th><th>deox · C</th><th>deox · LLVM</th></tr></thead>
 <tbody>
-<tr><td>wordcount</td><td>60.5</td><td>49.4</td><td>95.5</td><td>46.8</td><td>2452.7</td><td class="dx">36.9</td><td class="dx">49.3</td></tr>
-<tr><td>binarytrees</td><td>684.3</td><td>1083.8</td><td>652.4</td><td>900.1</td><td>1093.1</td><td class="dx">382.6</td><td class="dx">436.7</td></tr>
-<tr><td>nbody</td><td>197.2</td><td>140.8</td><td>271.5</td><td>128.1</td><td>205.6</td><td class="dx">196.0</td><td class="dx">151.9</td></tr>
-<tr><td>mandelbrot</td><td>164.5</td><td>162.3</td><td>159.0</td><td>159.5</td><td>162.4</td><td class="dx">163.1</td><td class="dx">161.5</td></tr>
-<tr><td>sieve</td><td>111.1</td><td>132.9</td><td>139.8</td><td>120.4</td><td>278.1</td><td class="dx">128.4</td><td class="dx">148.5</td></tr>
-<tr><td>hashmap</td><td>177.6</td><td>313.0</td><td>316.4</td><td>162.8</td><td>227.3</td><td class="dx">196.5</td><td class="dx">238.3</td></tr>
-<tr><td>strings</td><td>230.2</td><td>82.7</td><td>226.0</td><td>523.0</td><td>&gt;120 s</td><td class="dx">251.0</td><td class="dx">326.6</td></tr>
-<tr><td>dispatch</td><td>149.4</td><td>66.0</td><td>155.8</td><td>83.4</td><td>165.2</td><td class="dx">134.5</td><td class="dx">195.1</td></tr>
-<tr><td>tasks</td><td>1667.4</td><td>1340.7</td><td>96.3</td><td>517.6</td><td>&gt;120 s</td><td class="dx">309.9</td><td class="dx">280.5</td></tr>
+<tr><td>wordcount</td><td>60.5</td><td>49.4</td><td>95.5</td><td>46.8</td><td class="worst">2452.7</td><td class="dx best">36.9</td><td class="dx">49.3</td></tr>
+<tr><td>binarytrees</td><td>684.3</td><td>1083.8</td><td>652.4</td><td>900.1</td><td class="worst">1093.1</td><td class="dx best">382.6</td><td class="dx">436.7</td></tr>
+<tr><td>nbody</td><td>197.2</td><td>140.8</td><td class="worst">271.5</td><td class="best">128.1</td><td>205.6</td><td class="dx">196.0</td><td class="dx">151.9</td></tr>
+<tr><td>mandelbrot</td><td class="worst">164.5</td><td>162.3</td><td class="best">159.0</td><td>159.5</td><td>162.4</td><td class="dx">163.1</td><td class="dx">161.5</td></tr>
+<tr><td>sieve</td><td class="best">111.1</td><td>132.9</td><td>139.8</td><td>120.4</td><td class="worst">278.1</td><td class="dx">128.4</td><td class="dx">148.5</td></tr>
+<tr><td>hashmap</td><td>177.6</td><td>313.0</td><td class="worst">316.4</td><td class="best">162.8</td><td>227.3</td><td class="dx">196.5</td><td class="dx">238.3</td></tr>
+<tr><td>strings</td><td>230.2</td><td class="best">82.7</td><td>226.0</td><td>523.0</td><td class="worst">&gt;120 s</td><td class="dx">251.0</td><td class="dx">326.6</td></tr>
+<tr><td>dispatch</td><td>149.4</td><td class="best">66.0</td><td>155.8</td><td>83.4</td><td>165.2</td><td class="dx">134.5</td><td class="dx worst">195.1</td></tr>
+<tr><td>tasks</td><td>1667.4</td><td>1340.7</td><td class="best">96.3</td><td>517.6</td><td class="worst">&gt;120 s</td><td class="dx">309.9</td><td class="dx">280.5</td></tr>
 </tbody></table></div>
 <p><code>tasks</code> compares different models, not equal terms: C and Rust start an OS thread per task, Go its goroutines, Zig <code>std.Io</code>'s tasks, V OS threads, deox its own scheduler; V's run took 8.8 to 10.0 s when run again on its own. deox's 195.1 ms for <code>dispatch</code> under LLVM was noise: a later run of the LLVM backend alone gave 123 ms, against the C backend's 135 (<a href="bench/RESULTS.html#2026-11-28-the-llvm-backend-level-with-the-c-backend">the LLVM backend level with the C backend</a>).</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-a-cache-of-boxes-for-each-thread">bench/RESULTS.md, a cache of boxes for each thread</a> · <a href="bench/RESULTS.html#2026-11-28-seven-compilers-c-rust-go-zig-v-and-both-deoxlang-backends">seven compilers, the method</a></p></li>
 <li class="claim"><h4>Two later runs, same machine and method.</h4><p><code>wordcount</code> now counts with <code>strings.Fields.count()</code>, a loop the C compiler vectorises, as Rust's counts <code>split_whitespace()</code>. <code>binarytrees</code> has a version over <a href="#arenas">arenas</a>.</p>
 <div class="tbl"><table>
 <thead><tr><th>benchmark</th><th>C</th><th>Rust</th><th>Go</th><th>Zig</th><th>deox · C</th><th>deox · LLVM</th></tr></thead>
 <tbody>
-<tr><td>wordcount, ms</td><td>60.7</td><td>51.8</td><td>90.7</td><td>45.7</td><td class="dx">16.1</td><td class="dx">16.8</td></tr>
-<tr><td>binarytrees, ms</td><td>701.2</td><td>1102.4</td><td>712.1</td><td>904.8</td><td class="dx">395.0</td><td class="dx">442.1</td></tr>
+<tr><td>wordcount, ms</td><td>60.7</td><td>51.8</td><td class="worst">90.7</td><td>45.7</td><td class="dx best">16.1</td><td class="dx">16.8</td></tr>
+<tr><td>binarytrees, ms</td><td>701.2</td><td class="worst">1102.4</td><td>712.1</td><td>904.8</td><td class="dx best">395.0</td><td class="dx">442.1</td></tr>
 <tr><td>binarytrees, peak RSS</td><td>34 MiB</td><td>33 MiB</td><td>47 MiB</td><td>16 MiB</td><td class="dx">66 MiB</td><td class="dx">66 MiB</td></tr>
 </tbody></table></div>
 <p class="figure"><b>binarytrees over arenas</b>, deox C backend: 172.8 ms and 20 MiB.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-the-llvm-backend-links-its-c-unit-in-and-a-bulk-count-of-fields">bench/RESULTS.md, a bulk count of fields</a> · <a href="bench/RESULTS.html#2026-11-28-binarytrees-over-arenas">binarytrees over arenas</a></p></li>
@@ -92,9 +93,9 @@
 <div class="tbl"><table>
 <thead><tr><th>ML-KEM-768, µs per operation</th><th>deox · C</th><th>deox · LLVM</th><th>OpenSSL 3.6.5</th></tr></thead>
 <tbody>
-<tr><td>key generation</td><td class="dx">19.3</td><td class="dx">16.9</td><td>27.7</td></tr>
-<tr><td>encapsulation</td><td class="dx">10.5</td><td class="dx">8.8</td><td>17.7</td></tr>
-<tr><td>decapsulation</td><td class="dx">16.6</td><td class="dx">15.0</td><td>27.3</td></tr>
+<tr><td>key generation</td><td class="dx">19.3</td><td class="dx best">16.9</td><td class="worst">27.7</td></tr>
+<tr><td>encapsulation</td><td class="dx">10.5</td><td class="dx best">8.8</td><td class="worst">17.7</td></tr>
+<tr><td>decapsulation</td><td class="dx">16.6</td><td class="dx best">15.0</td><td class="worst">27.3</td></tr>
 </tbody></table></div>
 <p>Against Go there is only an older run of the portable code, on an M4 Pro under a load of 90 to 140 on 2026-11-28, where deox was faster than Go 1.26's portable code at encapsulation and decapsulation.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-28-crypto-the-portable-code-against-openssl">bench/RESULTS.md, the portable code against OpenSSL</a> · <a href="bench/RESULTS.html#2026-11-29-crypto-aes-gcm-on-the-cpus-instructions">AES-GCM on the CPU's instructions</a> · <a href="bench/RESULTS.html#2026-11-29-crypto-aes-gcm-on-512-bit-registers">on 512-bit registers</a> · <a href="bench/RESULTS.html#2026-11-29-aes-curve25519-x25519-and-ed25519-over-secrets">over secrets</a> · <a href="bench/RESULTS.html#2026-11-28-ml-kem-768-against-openssl-and-go">ML-KEM-768 against OpenSSL and Go</a> · <a href="bench/RESULTS.html#2026-11-30-crypto-everything-openssl-also-has">everything OpenSSL also has</a> · <a href="docs/hwcrypto.html#how-it-would-be-built">docs/hwcrypto.md</a></p></li>
   </ul>

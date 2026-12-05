@@ -21,6 +21,7 @@
     <a href="index.html#features">Features</a>
     <a href="personas.html" aria-current="page">Who for</a>
     <a href="for-you.html">Your job</a>
+    <a href="playground.html">Playground</a>
     <a href="security.html">Security</a>
     <a href="performance.html">Performance</a>
     <a href="targets.html">Targets</a>
@@ -60,7 +61,7 @@
   <span class="tag strong">Strong fit today</span>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim" id="system-cleanup-you-can-see"><h4>Cleanup you can see.</h4><p>A value is destroyed when its scope ends, and <code>onexit</code> and <code>onerror</code> run on the way out. No collector decides when.</p><pre class="code" data-lang="dx" data-from="examples/errors.dx">fn report(name: string, text: string) -&gt; Result[string, Error] {
+<li class="claim" id="system-cleanup-you-can-see"><h4>Cleanup you can see.</h4><p>A value is destroyed when its scope ends, and <code>onexit</code> and <code>onerror</code> run on the way out. No collector decides when.</p><pre class="code" data-lang="dx" data-from="examples/errors.dx">fn report(name: string, text: string) -&gt; string! {
     onexit print(f&quot;  {name}: done&quot;)
     onerror print(f&quot;  {name}: giving up&quot;)
     let cfg = load(text).wrap(f&quot;loading {name}&quot;)?

@@ -27,7 +27,7 @@ struct Vals {
     bools: List[bool]
     ints: List[i64]
     floats: List[f64]
-    text: strbuf
+    text: string
     offsets: List[u32]
     wide: List[i128]
     n: size
@@ -36,7 +36,7 @@ struct Vals {
 fn vals() -> Vals {
     let mut offsets = List[u32]()
     offsets.push(0)
-    return Vals{ bools: List[bool](), ints: List[i64](), floats: List[f64](), text: strbuf(), offsets: offsets, wide: List[i128](), n: 0 }
+    return Vals{ bools: List[bool](), ints: List[i64](), floats: List[f64](), text: "", offsets: offsets, wide: List[i128](), n: 0 }
 }
 
 fn (v: mut Vals) push_bytes(s: string, at: size) -> ()! {
@@ -58,7 +58,7 @@ fn (v: mut Vals) push_from(src: Vals, j: size, rep: int) {
     } else if rep == rep_wide {
         v.wide.push(src.wide[j])
     } else {
-        v.text.push(src.text.substring(src.offsets[j] as size, src.offsets[j + 1] as size))
+        v.text.push(src.text[src.offsets[j] as size..src.offsets[j + 1] as size].copy())
         v.offsets.push(v.text.len() as u32)
     }
     v.n += 1
@@ -255,7 +255,7 @@ fn inflate(codec: i64, body: string, n: i64, at: size) -> string! {
 // The old LZ4 codec: Hadoop's frames of a big-endian decompressed and
 // compressed size, or a bare block as some writers made it.
 fn hadoop_lz4(body: string, want: size, at: size) -> string! {
-    let mut out = strbuf()
+    let mut out = ""
     let mut p: size = 0
     let mut framed = true
     while p < body.len() && framed {
@@ -277,7 +277,7 @@ fn hadoop_lz4(body: string, want: size, at: size) -> string! {
             }
         }
     }
-    if framed && out.len() == want { return Ok(out.into_string()) }
+    if framed && out.len() == want { return Ok(out) }
     return match lz4.decompress_block(body, want) {
         Ok(s)  => Ok(s)
         Err(e) => corrupt(at, e.message())
@@ -465,7 +465,7 @@ fn (s: own Sink) finish() -> Chunk {
     } else if rep == rep_wide {
         Values.Wide(xs: wide)
     } else {
-        Values.Text(text: text.into_string(), offsets: offsets)
+        Values.Text(text: text, offsets: offsets)
     }
     return Chunk{ column: col, valid: if nulls == 0 { List[bool]() } else { valid }, nulls: nulls, values: values }
 }

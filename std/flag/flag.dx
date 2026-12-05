@@ -252,7 +252,7 @@ pub fn (f: Flags) rest() -> List[string] {
 /// The usage text: the program, its line, and every flag with its
 /// default.
 pub fn (f: Flags) usage() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(f"usage: {f.program} [flags] [arguments]\n")
     if f.about.len() > 0 { sb.push(f"{f.about}\n") }
     if f.specs.len() > 0 { sb.push("flags:\n") }
@@ -278,5 +278,5 @@ pub fn (f: Flags) usage() -> string {
     }
     sb.push(strings.pad_right("  --help, -h", 28, " "))
     sb.push("this text\n")
-    return sb.into_string()
+    return sb
 }

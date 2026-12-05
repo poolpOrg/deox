@@ -78,9 +78,9 @@ fn cleanup(path: string) {
     assert(!b.is_null(2) && !b.is_null(3) && b.int_by("ID")? == 2, "by name")
     assert(outcome(rows.next()) == "ok" && outcome(a.text(0)) == "column", "the end; and a column of another type")
     // A megabyte of bytes with every value in it.
-    let mut big = strbuf()
+    let mut big = ""
     for i in 0..1048576 { big.push_byte(u8.truncate(i * 7)) }
-    let data = big.into_string()
+    let data = big
     discard db.exec("insert into t (b) values (?)", [sql.blob(data)])?
     let back = db.query_row("select b, length(b) from t where id = 3", [])?
     assert(back.blob(0)? == data && back.int(1)? == 1048576, "a megabyte of blob")

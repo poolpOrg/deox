@@ -85,9 +85,9 @@ fn array(s: string) -> [32]Secret[u8]! {
 // The bytes as a string, which is how a key leaves: the shared secret
 // is the caller's to keep.
 fn text(b: [32]Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
-    return sb.into_string()
+    return sb
 }
 
 /// The public key of a 32-byte secret. Constant time.

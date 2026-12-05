@@ -139,7 +139,7 @@ fn texts(c: Chunk) -> List[string] {
             Err(e) => assert(e.message() == want, e.message())
         }
     }
-    let mut sink = Out{ sb: strbuf() }
+    let mut sink = Out{ sb: "" }
     match write(&sink, [
         chunk(column("x", Kind.Bool, true), Values.Bools(xs: lb([true])), List[bool]()),
     ], Codec.Snappy) {
@@ -149,7 +149,7 @@ fn texts(c: Chunk) -> List[string] {
 }
 
 struct Out {
-    sb: strbuf
+    sb: string
 }
 
 fn (s: mut Out) write(data: string) -> Result[(), io.Error] {

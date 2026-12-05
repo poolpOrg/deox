@@ -94,13 +94,13 @@ pub interface Writer {
 
 /// Reads a Reader to its end.
 pub fn read_all[R: Reader](r: mut R) -> string! {
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let chunk = r.read(65536)?
         if chunk.len() == 0 { break }
         sb.push(chunk)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// Copies src to dst until src ends; returns the byte count.
@@ -408,7 +408,7 @@ fn (b: mut BufReader[R]) fill() -> bool! {
 /// without a newline is returned as it is. A line is read whole
 /// however long it is: read_until bounds it.
 pub fn (b: mut BufReader[R]) read_line() -> string?! {
-    let mut line = strbuf()
+    let mut line = ""
     let mut any = false
     loop {
         if b.pos < b.buf.len() {
@@ -416,7 +416,7 @@ pub fn (b: mut BufReader[R]) read_line() -> string?! {
                 Some(i) => {
                     line.push(b.buf[b.pos..b.pos + i])
                     b.pos += i + 1
-                    return Ok(Some(line.into_string()))
+                    return Ok(Some(line))
                 }
                 None    => {
                     line.push(b.buf[b.pos..])
@@ -426,7 +426,7 @@ pub fn (b: mut BufReader[R]) read_line() -> string?! {
             }
         }
         if !b.fill()? {
-            if any { return Ok(Some(line.into_string())) }
+            if any { return Ok(Some(line)) }
             return Ok(None)
         }
     }
@@ -439,11 +439,11 @@ pub fn (b: mut BufReader[R]) read_line() -> string?! {
 /// max bytes of a line, so it is the one to use on input that someone
 /// else chose the length of.
 pub fn (b: mut BufReader[R]) read_until(delim: u8, max: size) -> (string, bool)! {
-    let mut out = strbuf()
+    let mut out = ""
     loop {
-        if out.len() >= max { return Ok((out.into_string(), false)) }
+        if out.len() >= max { return Ok((out, false)) }
         if b.pos >= b.buf.len() {
-            if !b.fill()? { return Ok((out.into_string(), false)) }
+            if !b.fill()? { return Ok((out, false)) }
         }
         let mut end = b.buf.len()
         if end - b.pos > max - out.len() { end = b.pos + (max - out.len()) }
@@ -452,7 +452,7 @@ pub fn (b: mut BufReader[R]) read_until(delim: u8, max: size) -> (string, bool)!
         out.push(b.buf[b.pos..i])
         if i < end {
             b.pos = i + 1
-            return Ok((out.into_string(), true))
+            return Ok((out, true))
         }
         b.pos = i
     }

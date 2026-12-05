@@ -47,12 +47,12 @@ fn must_open(data: string) -> File[io.StringReader] {
 
 fn hex(s: string) -> string {
     let digits = "0123456789abcdef"
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         sb.push(digits[(s[i] >> 4) as size..(s[i] >> 4) as size + 1])
         sb.push(digits[(s[i] & 15) as size..(s[i] & 15) as size + 1])
     }
-    return sb.into_string()
+    return sb
 }
 
 // Row i of a chunk as values.txt writes it.
@@ -201,19 +201,19 @@ fn reads_without_panic(data: string) {
     let footer = n - 8 - (base[n - 8] as size | (base[n - 7] as size) << 8)
     let mut g = footer
     while g < n {
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push(base[0..g])
         sb.push_byte(base[g] ^ 0x5a)
         sb.push(base[g + 1..])
-        reads_without_panic(sb.into_string())
+        reads_without_panic(sb)
         g += 1
     }
     for k in 4..600 as size {
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push(base[0..k])
         sb.push_byte(base[k] ^ 0xff)
         sb.push(base[k + 1..])
-        reads_without_panic(sb.into_string())
+        reads_without_panic(sb)
     }
     // Cut short anywhere.
     for k in 0..200 as size { reads_without_panic(base[0..n - 1 - k * 7]) }
@@ -221,7 +221,7 @@ fn reads_without_panic(data: string) {
 
 @fuzz fn footer_never_panics(data: string) {
     // A file whose footer is the input.
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("PAR1")
     sb.push(data)
     let n = data.len()
@@ -230,7 +230,7 @@ fn reads_without_panic(data: string) {
     sb.push_byte(u8.truncate(n >> 16))
     sb.push_byte(u8.truncate(n >> 24))
     sb.push("PAR1")
-    reads_without_panic(sb.into_string())
+    reads_without_panic(sb)
 }
 
 @fuzz fn file_never_panics(data: string) {

@@ -77,6 +77,9 @@ type fnState struct {
 	// mutSlice is set while a slice is taken to be written through,
 	// &xs[a..b]: what it views is located as a place.
 	mutSlice int
+	// uniq counts the lists and maps, by hoistKey, whose buffer the
+	// loops being generated made their own before them (hoist.go).
+	uniq map[string]int
 
 	// The frame: owned locals, drop flags, defer flags, and any local a
 	// deferred statement mentions live in a struct whose address the
@@ -614,11 +617,11 @@ func (g *Gen) genStmt0(s ast.Stmt) {
 	case *ast.IfStmt:
 		g.genIf(s, "")
 	case *ast.ForStmt:
-		g.genFor(s)
+		g.hoistC(s, func() { g.genFor(s) })
 	case *ast.WhileStmt:
-		g.genWhile(s)
+		g.hoistC(s, func() { g.genWhile(s) })
 	case *ast.LoopStmt:
-		g.genLoop(s)
+		g.hoistC(s, func() { g.genLoop(s) })
 	case *ast.Block:
 		g.w("{")
 		g.fn.indent++
@@ -774,7 +777,7 @@ func (g *Gen) bindPattern(p ast.Pattern, t types.Type, path string, owned bool) 
 		}
 		en := g.subst(vi.Enum).(*types.Named)
 		if pt, ok := g.optNiche(en); ok {
-			if vi.Variant.Index == 0 && len(p.Args) == 1 {
+			if vi.Variant.Name == "Some" && len(p.Args) == 1 {
 				g.bindPattern(p.Args[0], pt, path, owned)
 			}
 			return
@@ -1760,7 +1763,15 @@ func (g *Gen) genPlace(e ast.Expr) string {
 			}
 		}
 		idx := g.indexValue(x.Index[0])
-		return g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x))
+		at := g.elementAt(g.typeOf(x.X), base, idx, g.indexProven(x))
+		if g.fn.reading == 0 && (g.isPlace(x.X) || g.throughHandle(x.X)) && g.changeable(x.X) && !g.hoistedKey(g.fn.uniq, x.X) {
+			// An element to change, or to lend to a change: the list's
+			// buffer is made its own first (listMut).
+			if m := g.listMut(g.typeOf(x.X), base); m != "" {
+				return fmt.Sprintf("(*({ %s &%s; }))", m, at)
+			}
+		}
+		return at
 	case *ast.UnaryExpr:
 		if x.Op == token.MUL {
 			return "(*" + g.genExpr(x.X, false) + ")"
@@ -2329,6 +2340,9 @@ func (g *Gen) genSortInline(ci *checker.CallInfo, lit *ast.FuncLit) {
 	fmt.Fprintf(&g.protos, "static void %s(%s *a, dx_size n, void *ctx);\n", name, ct)
 	less := g.tmp("less")
 	g.w("%s %s = %s;", fnT, less, fv)
+	if m := g.listMut(recvT, place); m != "" {
+		g.w("%s", m)
+	}
 	g.w("%s(%s.items, %s.len, &%s);", name, place, place, less)
 	if d := g.dropStmt(fnType, less); d != "" {
 		g.w("%s", d)
@@ -2885,7 +2899,7 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 		if _, ok := g.optNiche(optT); ok {
 			g.w("if (!dx_chan_recv(%s, &%s)) %s = NULL;", ch, o, o)
 		} else {
-			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = 0; else %s.tag = 1;", ch, o, o, o)
+			g.w("if (dx_chan_recv(%s, &%s.u.v_Some._0)) %s.tag = DX_OPT_SOME; else %s.tag = DX_OPT_NONE;", ch, o, o, o)
 		}
 		_ = ct
 		return g.resultTemp(o, optT, consume)
@@ -3114,7 +3128,7 @@ func (g *Gen) genBinary(x *ast.BinaryExpr, consume bool) string {
 		is := fmt.Sprintf("(%s.tag == %d)", v, tt.Variant.Variant.Index)
 		if isNicheOption(g, en) {
 			is = g.optIsNone(en, v)
-			if tt.Variant.Variant.Index == 0 {
+			if tt.Variant.Variant.Name == "Some" {
 				is = g.optIsSome(en, v)
 			}
 		}
@@ -3338,6 +3352,9 @@ func (g *Gen) genIndex(x *ast.IndexExpr, consume bool) string {
 		bt = g.tmp("b")
 		g.w("%s *%s = &%s;", g.cType(xt), bt, g.genPlace(x.X))
 		bt = "(*" + bt + ")"
+		if m := g.listMut(xt, bt); m != "" && !g.hoistedKey(g.fn.uniq, x.X) {
+			g.w("%s", m) // written through: a buffer of its own
+		}
 		g.fn.mutSlice++
 	} else if g.isPlace(x.X) {
 		// Index the storage itself: no copy of the aggregate, and an
@@ -3823,7 +3840,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		args[0] = rp
 	}
 	callee := inst.name
-	if g.noPanicDirect(inst) {
+	if ci.Kind == checker.CallMethod && ci.Derefs == 0 && xlField == nil && g.uncheckedBuiltin(inst) && g.hoistedKey(g.fn.uniq, stripAnd(ci.Recv)) {
+		callee += "_u" // a list made its own before the loop (hoist.go)
+	} else if g.noPanicDirect(inst) {
 		callee += "_np" // its bound is in this function's (nopanic.go)
 	} else if g.scrubBody(inst) {
 		callee += "_sb" // scrubbed where this function is entered (scrub.go)
@@ -4387,7 +4406,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 	case *ast.BindPat:
 		if vi := g.info.Patterns[p]; vi != nil {
 			if en := g.subst(vi.Enum); isNicheOption(g, en) {
-				if vi.Variant.Index == 0 {
+				if vi.Variant.Name == "Some" {
 					return g.optIsSome(en, path)
 				}
 				return g.optIsNone(en, path)
@@ -4470,7 +4489,7 @@ func (g *Gen) patternCond(p ast.Pattern, t types.Type, path string) string {
 		}
 		en := g.subst(vi.Enum).(*types.Named)
 		if pt, ok := g.optNiche(en); ok {
-			if vi.Variant.Index != 0 {
+			if vi.Variant.Name != "Some" {
 				return g.optIsNone(en, path)
 			}
 			conds := []string{g.optIsSome(en, path)}

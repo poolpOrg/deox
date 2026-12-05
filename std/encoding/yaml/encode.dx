@@ -9,12 +9,12 @@ import "strings"
 let hex_digits = "0123456789ABCDEF"
 
 fn lower(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let b = s[i]
         sb.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
     }
-    return sb.into_string()
+    return sb
 }
 
 // A word that YAML 1.1 reads as a boolean or a null.
@@ -58,7 +58,7 @@ fn plain_ok(s: string) -> bool {
 
 // A string in double quotes, with escapes. Whole UTF-8 sequences go
 // out as they are, and a byte that is part of none as U+FFFD.
-fn write_quoted(s: string, sb: mut strbuf) {
+fn write_quoted(s: string, sb: mut string) {
     sb.push_byte('"')
     let mut i: size = 0
     while i < s.len() {
@@ -91,7 +91,7 @@ fn write_quoted(s: string, sb: mut strbuf) {
     sb.push_byte('"')
 }
 
-fn write_text(s: string, sb: mut strbuf) {
+fn write_text(s: string, sb: mut string) {
     if plain_ok(s) { sb.push(s) } else { write_quoted(s, &sb) }
 }
 
@@ -113,7 +113,7 @@ fn float_text(x: f64) -> string {
 }
 
 // A scalar, or an empty collection, on one line.
-fn write_scalar(v: Value, sb: mut strbuf) {
+fn write_scalar(v: Value, sb: mut string) {
     match v {
         Null      => sb.push("null")
         Bool(b)   => sb.push(if b { "true" } else { "false" })
@@ -126,7 +126,7 @@ fn write_scalar(v: Value, sb: mut strbuf) {
 }
 
 /// A value on one line, in flow style: [a, b] and {k: v}.
-fn write_flow(v: Value, sb: mut strbuf) {
+fn write_flow(v: Value, sb: mut string) {
     match v {
         Seq(xs)   => {
             sb.push("[")
@@ -157,7 +157,7 @@ fn write_flow(v: Value, sb: mut strbuf) {
     }
 }
 
-fn pad(n: size, sb: mut strbuf) {
+fn pad(n: size, sb: mut string) {
     for _ in 0..n { sb.push_byte(' ') }
 }
 
@@ -188,7 +188,7 @@ fn plain_safe_lines(s: string) -> bool {
 }
 
 // A literal block of s, its lines at indent.
-fn write_literal(s: string, indent: size, sb: mut strbuf) {
+fn write_literal(s: string, indent: size, sb: mut string) {
     let mut end = s.len()
     while end > 0 && s[end - 1] == '\n' { end -= 1 }
     let trailing = s.len() - end
@@ -207,7 +207,7 @@ fn write_literal(s: string, indent: size, sb: mut strbuf) {
 // What follows a key's colon or a sequence's dash: a value on the same
 // line, or a collection on the lines after it at indent. After a dash a
 // collection starts on the dash's line.
-fn write_item(v: Value, indent: size, dash: bool, sb: mut strbuf) {
+fn write_item(v: Value, indent: size, dash: bool, sb: mut string) {
     match v {
         Seq(xs)   => {
             if xs.len() > 0 {
@@ -247,7 +247,7 @@ fn write_item(v: Value, indent: size, dash: bool, sb: mut strbuf) {
     sb.push("\n")
 }
 
-fn write_seq(xs: List[Value], indent: size, inline_first: bool, sb: mut strbuf) {
+fn write_seq(xs: List[Value], indent: size, inline_first: bool, sb: mut string) {
     for i in 0..xs.len() {
         if i > 0 || !inline_first { pad(indent, &sb) }
         sb.push("-")
@@ -258,7 +258,7 @@ fn write_seq(xs: List[Value], indent: size, inline_first: bool, sb: mut strbuf) 
     }
 }
 
-fn write_map(m: Mapping, indent: size, inline_first: bool, sb: mut strbuf) {
+fn write_map(m: Mapping, indent: size, inline_first: bool, sb: mut string) {
     for i in 0..m.len() {
         if i > 0 || !inline_first { pad(indent, &sb) }
         write_text(m.names.get(i) or "", &sb)
@@ -273,7 +273,7 @@ fn write_map(m: Mapping, indent: size, inline_first: bool, sb: mut strbuf) {
 /// The YAML document for v, in block style. Parsing it gives v back:
 /// keys in the same order, values of the same types.
 pub fn (v: Value) encode() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     match v {
         Seq(xs)   => {
             if xs.len() == 0 { sb.push("[]\n") } else { write_seq(xs, 0, false, &sb) }
@@ -294,15 +294,15 @@ pub fn (v: Value) encode() -> string {
             sb.push("\n")
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The YAML stream for docs: each document after ---.
 pub fn encode_all(docs: List[Value]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for d in docs {
         sb.push("---\n")
         sb.push(d.encode())
     }
-    return sb.into_string()
+    return sb
 }

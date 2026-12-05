@@ -54,7 +54,7 @@ fn full_fold(c: u32) -> u64 {
 /// capital I folds to i and a dotless i stays what it is. Bytes that
 /// are not UTF-8 pass through.
 pub fn fold_string(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         let b = s[i]
@@ -78,7 +78,7 @@ pub fn fold_string(s: string) -> string {
         sb.push_rune(((e >> 16) & 0xFFFF) as u32 as rune)
         if e & 0xFFFF != 0 { sb.push_rune((e & 0xFFFF) as u32 as rune) }
     }
-    return sb.into_string()
+    return sb
 }
 
 /// Whether a and b are the same text when case is ignored, by full

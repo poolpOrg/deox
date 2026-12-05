@@ -126,9 +126,9 @@ pub fn (e: Error) message() -> string {
 }
 
 fn text32(b: [32]u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..32 as size { sb.push_byte(b[i]) }
-    return sb.into_string()
+    return sb
 }
 
 fn array32(s: string) -> [32]u8 {
@@ -208,10 +208,10 @@ pub fn seed(private: string) -> string! {
 fn dom2(h: mut sha512.Hasher, variant: int, context: string) {
     if variant < 0 { return }
     h.update("SigEd25519 no Ed25519 collisions")
-    let mut tag = strbuf()
+    let mut tag = ""
     tag.push_byte(u8.truncate(variant))
     tag.push_byte(u8.truncate(context.len()))
-    h.update(tag.into_string())
+    h.update(tag)
     h.update(context)
 }
 

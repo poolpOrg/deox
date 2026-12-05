@@ -76,17 +76,17 @@ fn array(s: string) -> [56]Secret[u8]! {
 
 // The bytes as a string, which is how a key leaves.
 fn text(b: [56]Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..56 as size { sb.push_byte(declassify(b[i])) }
-    return sb.into_string()
+    return sb
 }
 
 /// The public key of a 56-byte secret. Constant time.
 pub fn public_key(secret: string) -> string! {
     let pk = curve448.x448_base(array(secret)?)
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..56 as size { sb.push_byte(pk[i]) }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 /// The secret shared with the holder of peer_public: 56 bytes, the

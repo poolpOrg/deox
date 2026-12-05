@@ -39,7 +39,7 @@ fn secret() -> string {
 @test fn leaks_by_branch() {
     let s = secret()
     poison(s)
-    let mut sb = strbuf()
+    let mut sb = ""
     if s[3] > 100 { sb.push("big") }
     unpoison(s)
     assert(sb.len() == 0 || sb.len() == 3, "either way")

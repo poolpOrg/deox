@@ -3,7 +3,7 @@ import "math/decimal"
 import "time"
 
 struct Sink {
-    sb: strbuf
+    sb: string
 }
 
 fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
@@ -33,9 +33,9 @@ fn ledger() -> List[Ledger] {
     let rows = ledger()
     let f = from_rows[Ledger](rows)?
     let text = f.to_csv()
-    let mut sink = Sink{ sb: strbuf() }
+    let mut sink = Sink{ sb: "" }
     f.write_csv(&sink)?
-    assert(sink.sb.copy().into_string() == text, "write_csv writes to_csv")
+    assert(sink.sb.copy() == text, "write_csv writes to_csv")
     let g = read_csv(io.string_reader(text), schema[Ledger]())?
     let back = g.rows[Ledger]()?
     assert(back.len() == rows.len(), f"{back.len()} rows")
@@ -145,11 +145,11 @@ fn ledger() -> List[Ledger] {
 
 // A file of many rows, read in chunks; every value lands in its column.
 @test fn many_rows() -> ()! {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("id,name,amount\n")
     let n: size = 100000
     for i in 0..n { sb.push(f"{i},n{i % 97},{i % 1000}.{i % 100:02}\n") }
-    let f = read_csv_infer(io.string_reader(sb.into_string()))?
+    let f = read_csv_infer(io.string_reader(sb))?
     assert(f.height() == n, f"{f.height()} rows")
     let name = f.column("name")?
     assert(name.str_at(n - 1) == f"n{(n - 1) % 97}" && name.kind().name() == "str", "the last name")

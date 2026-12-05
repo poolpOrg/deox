@@ -759,11 +759,11 @@ fn zero_at(scale: int) -> Decimal {
 pub fn (d: Decimal) format() -> string {
     let digits = f"{d.coeff}"
     let s = d.scale as size
-    let mut sb = strbuf()
+    let mut sb = ""
     if d.neg { sb.push_byte('-') }
     if s == 0 {
         sb.push(digits)
-        return sb.into_string()
+        return sb
     }
     if digits.len() <= s {
         sb.push("0.")
@@ -774,7 +774,7 @@ pub fn (d: Decimal) format() -> string {
         sb.push_byte('.')
         sb.push(digits[digits.len() - s..])
     }
-    return sb.into_string()
+    return sb
 }
 
 /// d in scientific notation: one digit, the point, the rest of the
@@ -784,7 +784,7 @@ pub fn (d: Decimal) format() -> string {
 /// is "0E-2" at scale 2.
 pub fn (d: Decimal) to_scientific() -> string {
     let digits = f"{d.coeff}"
-    let mut sb = strbuf()
+    let mut sb = ""
     if d.neg { sb.push_byte('-') }
     sb.push(digits[..1])
     if digits.len() > 1 {
@@ -797,5 +797,5 @@ pub fn (d: Decimal) to_scientific() -> string {
     } else {
         sb.push(f"E+{exp}")
     }
-    return sb.into_string()
+    return sb
 }

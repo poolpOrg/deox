@@ -103,10 +103,10 @@ fn (s: mut FakeStmt) step(ctx: context.Context?) -> bool! {
     }
     if !s.started {
         s.started = true
-        let mut line = strbuf()
+        let mut line = ""
         line.push(s.query)
         for i in 0..s.bound.len() { line.push(f" {shown(s.bound[i])}") }
-        s.log.lines.push(line.into_string())
+        s.log.lines.push(line)
         if strings.starts_with(s.query, "fail") { return Err(Error{ kind: Constraint, code: 19, state: "23505", text: "duplicate key" }) }
     }
     if s.at < s.total {

@@ -24,23 +24,23 @@ fn unhex(s: string) -> string {
 fn prose(seed: u64, n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
-    return sb.into_string()
+    return sb
 }
 
 fn noise(seed: u64, n: size) -> string {
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn outcome(r: string!) -> string {
@@ -55,9 +55,9 @@ fn same(got: string, want: string) {
 }
 
 fn every_byte() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..256 { sb.push_byte(u8.truncate(i)) }
-    return sb.into_string()
+    return sb
 }
 
 @test fn reads_frames_from_lz4() -> ()! {
@@ -153,7 +153,7 @@ fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
 
 // Mem gathers what is written to it.
 struct Mem {
-    sb: strbuf
+    sb: string
 }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
@@ -162,13 +162,13 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
 }
 
 fn read_all(r: mut Reader[Src]) -> string! {
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = r.read_some(5000)?
         if piece.len() == 0 { break }
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 @test fn a_reader_decodes_what_trickles_in() -> ()! {
@@ -209,7 +209,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
     let text = prose(13, 3000000)
     let mut o = options()
     o.block_size = 5
-    let mut w = writer_with(Mem{ sb: strbuf() }, o)
+    let mut w = writer_with(Mem{ sb: "" }, o)
     let mut at: size = 0
     let mut step: size = 1
     while at < text.len() {
@@ -222,27 +222,27 @@ fn read_all(r: mut Reader[Src]) -> string! {
     w.flush()?
     w.close()?
     w.write("ignored")?
-    let packed = w.sink().sb.copy().into_string()
+    let packed = w.sink().sb.copy()
     assert(decompress(packed)? == text, "what a Writer wrote")
     assert(packed.len() < text.len() * 2 / 3, "and it shrank")
-    let mut f = writer(Mem{ sb: strbuf() })
+    let mut f = writer(Mem{ sb: "" })
     f.write("first")?
     f.flush()?
-    let mut r = reader(Src{ data: f.sink().sb.copy().into_string(), pos: 0, step: 1 << 30 })
+    let mut r = reader(Src{ data: f.sink().sb.copy(), pos: 0, step: 1 << 30 })
     assert(r.read_some(100)? == "first", "after a flush")
-    let mut e = writer(Mem{ sb: strbuf() })
+    let mut e = writer(Mem{ sb: "" })
     e.close()?
-    assert(decompress(e.sink().sb.copy().into_string())? == "", "nothing written")
+    assert(decompress(e.sink().sb.copy())? == "", "nothing written")
     return Ok
 }
 
 // patched is data with the byte at `at` changed.
 fn patched(data: string, at: size, flip: u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
     sb.push(data[at + 1..])
-    return sb.into_string()
+    return sb
 }
 
 @test fn bad_frames_are_errors() -> ()! {
@@ -266,11 +266,11 @@ fn patched(data: string, at: size, flip: u8) -> string {
     // The size the header announces is checked.
     let sized = compress("hello")
     let wrong = sized[..6] + "\x06" + sized[7..14]
-    let mut fixed = strbuf()
+    let mut fixed = ""
     fixed.push(wrong)
     fixed.push_byte(u8.truncate(xxhash.sum32(wrong[4..], 0) >> 8))
     fixed.push(sized[15..])
-    same(outcome(decompress(fixed.into_string())), "lz4: the frame holds 5 bytes and announces 6 (at byte 24)")
+    same(outcome(decompress(fixed)), "lz4: the frame holds 5 bytes and announces 6 (at byte 24)")
     same(outcome(decompress_max(good, 1499)), "lz4: the output passes the limit of 1499 bytes")
     let mut bad = reader(Src{ data: patched(good, good.len() - 1, 1), pos: 0, step: 1 << 30 })
     assert(match io.read_all(&bad) {
@@ -336,7 +336,7 @@ fn (g: mut Rng) next(n: size) -> size {
 // mutate changes a few bytes of good, or cuts or repeats a piece.
 fn mutate(g: mut Rng, good: string) -> string {
     let n = good.len()
-    let mut sb = strbuf()
+    let mut sb = ""
     match g.next(8) {
         0 => {
             let a = g.next(n)
@@ -366,7 +366,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             for i in 0..n { sb.push_byte(bytes[i]) }
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn random_mutations_are_survived() {

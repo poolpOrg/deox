@@ -1,0 +1,84 @@
+// Lists: pushes, stores by index, a list of strings copied and changed,
+// lists handed down calls and kept, sorting, and lists inside a list.
+// #608 step 9 measures copy-on-write against it.
+import "os"
+import "strings"
+
+struct Holder {
+    names: List[string]
+}
+
+fn keep(h: mut Holder, xs: own List[string], depth: int) {
+    if depth == 0 {
+        h.names = xs
+        return
+    }
+    keep(&h, xs, depth - 1)
+}
+
+fn main() {
+    let args = os.args()
+    let n = strings.parse_int(args.get(1) or "1000000") or 1000000
+
+    // Pushes, then stores and updates in place by index.
+    let mut xs = List[int]()
+    for i in 0..n { xs.push(i) }
+    for i in 0..xs.len() { xs[i] = xs[i] * 3 }
+    for round in 0..8 {
+        for i in 0..xs.len() { xs[i] += round }
+    }
+    let mut sum = 0
+    for x in xs { sum += x }
+    print(f"ints: {xs.len()} sum {sum}")
+
+    // A list of strings, copied and the copy changed, many times.
+    let m = n / 100
+    let mut names = List[string]()
+    for i in 0..m { names.push(f"name-{i}") }
+    let mut total = 0
+    for round in 0..200 {
+        let mut c = names.copy()
+        c[c.len() - 1] = "changed"
+        c.push("one more")
+        if c.len() > names.len() { total += 1 }
+    }
+    print(f"copies: {total}")
+
+    // A list handed down ten calls and kept in a struct.
+    let mut h = Holder{ names: List[string]() }
+    for round in 0..2000 {
+        keep(&h, names.copy(), 10)
+    }
+    print(f"kept: {h.names.len()}")
+
+    // Pops and pushes on a stack.
+    let mut stack = List[int]()
+    let mut popped = 0
+    for i in 0..n {
+        stack.push(i)
+        if i % 3 == 0 { popped += stack.pop() or 0 }
+    }
+    print(f"stack: {stack.len()} popped {popped}")
+
+    // Sorting.
+    let mut ys = List[int]()
+    let mut v = 12345
+    for i in 0..(n / 4) {
+        v = (v * 1103515245 + 12345) % 2147483648
+        ys.push(v)
+    }
+    ys.sort(fn(a, b) { return a < b })
+    print(f"sorted: {ys[0]} {ys[ys.len() - 1]}")
+
+    // Lists of lists, grown in place.
+    let mut grid = List[List[int]]()
+    for r in 0..1000 { grid.push(List[int]()) }
+    for k in 0..(n / 1000) {
+        for r in 0..grid.len() { grid[r].push(k) }
+    }
+    let mut cells = 0
+    for row in grid {
+        for x in row { cells += x }
+    }
+    print(f"grid: {cells}")
+}

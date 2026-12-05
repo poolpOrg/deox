@@ -7,13 +7,13 @@ let digits = "0123456789abcdef"
 
 /// Two lowercase hex digits per byte.
 pub fn encode(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let b = s[i]
         sb.push_byte(digits[(b >> 4) as size])
         sb.push_byte(digits[(b & 15) as size])
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The value of a hex digit in either case, or -1.
@@ -27,7 +27,7 @@ pub fn digit(b: u8) -> int {
 /// The bytes of a hex string; None on an odd length or a bad digit.
 pub fn decode(s: string) -> string? {
     if s.len() % 2 != 0 { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         let hi = digit(s[i])
@@ -36,5 +36,5 @@ pub fn decode(s: string) -> string? {
         sb.push_byte((hi * 16 + lo) as u8)
         i += 2
     }
-    return Some(sb.into_string())
+    return Some(sb)
 }

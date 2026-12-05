@@ -148,9 +148,9 @@ pub fn rune_len(r: rune) -> size {
 
 /// The runes joined into a string.
 pub fn from_runes(rs: List[rune]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for r in rs { sb.push_rune(r) }
-    return sb.into_string()
+    return sb
 }
 
 /// s in upper case. ASCII text takes a fast path; anything else goes
@@ -369,28 +369,28 @@ pub fn split_n(s: string, sep: string, n: size) -> List[string] {
 pub fn pad_left(s: string, width: size, pad: string) -> string {
     let have = rune_count(s)
     if have >= width || pad.len() == 0 { return s.copy() }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut n = have
     while n < width {
         sb.push(pad)
         n += rune_count(pad)
     }
     sb.push(s)
-    return sb.into_string()
+    return sb
 }
 
 /// s padded on the right with pad to width runes.
 pub fn pad_right(s: string, width: size, pad: string) -> string {
     let have = rune_count(s)
     if have >= width || pad.len() == 0 { return s.copy() }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(s)
     let mut n = have
     while n < width {
         sb.push(pad)
         n += rune_count(pad)
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The runes of s in reverse order.
@@ -398,11 +398,11 @@ pub fn reverse(s: string) -> string {
     let mut rs = List[rune]()
     let mut it = runes(s)
     while let Some(r) = it.next() { rs.push(r) }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i = rs.len()
     while i > 0 {
         i -= 1
         sb.push_rune(rs.get(i) or panic("reverse: index"))
     }
-    return sb.into_string()
+    return sb
 }

@@ -23,13 +23,13 @@ fn refused(text: string, want: string) {
 }
 
 fn noise(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x: u32 = 7
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 // An Ed25519 public key as Project Wycheproof's ed25519_test.json

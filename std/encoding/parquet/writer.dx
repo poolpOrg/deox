@@ -34,19 +34,19 @@ pub fn column(name: string, kind: Kind, optional: bool) -> Column {
 
 // Thrift's compact protocol, written.
 struct Tw {
-    out: strbuf
+    out: string
     last: List[i64]
 }
 
 fn (w: own Tw) text() -> string {
     let Tw{ out, last: _ } = w
-    return out.into_string()
+    return out
 }
 
 fn tw() -> Tw {
     let mut last = List[i64]()
     last.push(0)
-    return Tw{ out: strbuf(), last: last }
+    return Tw{ out: "", last: last }
 }
 
 fn (w: mut Tw) varint(x: u64) {
@@ -121,7 +121,7 @@ fn (w: mut Tw) list(id: i64, kind: u8, n: size) {
 }
 
 // xs as one bit-packed run of the hybrid, of width bits each.
-fn packed(xs: []u32, width: u32, out: mut strbuf) {
+fn packed(xs: []u32, width: u32, out: mut string) {
     let groups = (xs.len() + 7) / 8
     let mut h = ((groups as u64) << 1) | 1
     while h >= 128 {
@@ -144,7 +144,7 @@ fn packed(xs: []u32, width: u32, out: mut strbuf) {
     if bits > 0 { out.push_byte(u8.truncate(acc)) }
 }
 
-fn push_le(out: mut strbuf, x: u64, k: size) {
+fn push_le(out: mut string, x: u64, k: size) {
     for i in 0..k { out.push_byte(u8.truncate(x >> (8 * i))) }
 }
 
@@ -180,7 +180,7 @@ fn (c: Chunk) rows() -> size {
 
 // The PLAIN bytes of the values of rows from..to that are not null.
 fn (c: Chunk) plain_values(from: size, to: size) -> string! {
-    let mut out = strbuf()
+    let mut out = ""
     match c.values {
         Bools(xs)        => {
             let mut acc: u8 = 0
@@ -243,11 +243,11 @@ fn (c: Chunk) plain_values(from: size, to: size) -> string! {
             }
         }
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // A page: its header, then its body compressed.
-fn page(out: mut strbuf, kind: i64, body: string, codec: Codec, n: size, encoding: i64) -> size {
+fn page(out: mut string, kind: i64, body: string, codec: Codec, n: size, encoding: i64) -> size {
     let data = squeeze(codec, body)
     let mut w = tw()
     w.int32(1, kind)
@@ -283,18 +283,18 @@ struct Written {
 }
 
 // Rows from..to of c as a column chunk at the end of out.
-fn (c: Chunk) write_chunk(out: mut strbuf, from: size, to: size, codec: Codec) -> Written! {
+fn (c: Chunk) write_chunk(out: mut string, from: size, to: size, codec: Codec) -> Written! {
     let start = out.len()
     let mut uncompressed: size = 0
     let n = to - from
-    let mut body = strbuf()
+    let mut body = ""
     if c.column.optional {
         let mut defs = List[u32].with_capacity(n)
         for i in from..to { defs.push(if c.is_valid(i) { 1 } else { 0 }) }
-        let mut levels = strbuf()
+        let mut levels = ""
         packed(defs, 1, &levels)
         push_le(&body, levels.len() as u64, 4)
-        body.push(levels.into_string())
+        body.push(levels)
     }
     let mut dict: size? = None
     let mut encoding: i64 = 0
@@ -307,7 +307,7 @@ fn (c: Chunk) write_chunk(out: mut strbuf, from: size, to: size, codec: Codec) -
         Text(text, offs) if keyed => {
             // A dictionary of the distinct values, in order of first use.
             let mut seen = Map[string, u32]()
-            let mut entries = strbuf()
+            let mut entries = ""
             let mut idx = List[u32]()
             for i in from..to {
                 if c.is_valid(i) {
@@ -326,7 +326,7 @@ fn (c: Chunk) write_chunk(out: mut strbuf, from: size, to: size, codec: Codec) -
                 }
             }
             dict = Some(out.len())
-            uncompressed += page(&out, 2, entries.into_string(), codec, seen.len(), 0)
+            uncompressed += page(&out, 2, entries, codec, seen.len(), 0)
             let mut width: u32 = 1
             while ((1 as u64) << width) < seen.len() as u64 { width += 1 }
             body.push_byte(width as u8)
@@ -336,7 +336,7 @@ fn (c: Chunk) write_chunk(out: mut strbuf, from: size, to: size, codec: Codec) -
         _                         => body.push(c.plain_values(from, to)?)
     }
     let data = out.len()
-    uncompressed += page(&out, 0, body.into_string(), codec, n, encoding)
+    uncompressed += page(&out, 0, body, codec, n, encoding)
     return Ok(Written{ start: start, dict: dict, data: data, compressed: out.len() - start, uncompressed: uncompressed, dictionary: dict.is_some() })
 }
 
@@ -434,7 +434,7 @@ pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> 
         if !rep_ok { return Err(Unsupported(why: f"column \"{c.column.name}\" holds values its kind does not take")) }
     }
     let per = if rows_per_group == 0 { 1048576 } else { rows_per_group }
-    let mut out = strbuf()
+    let mut out = ""
     out.push("PAR1")
     let mut groups = List[(size, List[Written])]()
     let mut from: size = 0
@@ -500,7 +500,7 @@ pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> 
     out.push(footer)
     push_le(&out, footer.len() as u64, 4)
     out.push("PAR1")
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 /// Writes the file of the chunks to dst, as encode makes it.

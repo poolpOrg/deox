@@ -138,7 +138,7 @@ fn at_text[P: size](x: Float[P], i: u64, mode: Rounding) -> string {
 
 // The text a number of chars drawn as the C draws them.
 fn drawn_text(r: mut Rng, hex: bool, prec: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if r.next() & 1 == 1 { sb.push("-") }
     if hex { sb.push("0x") }
     let mut most: u64 = if hex { ((prec + 30) / 4 + 2) as u64 } else { 40 }
@@ -159,7 +159,7 @@ fn drawn_text(r: mut Rng, hex: bool, prec: size) -> string {
         if r.next() & 1 == 1 { sb.push("-") }
         sb.push(f"{e}")
     }
-    return sb.into_string()
+    return sb
 }
 
 // One case of op at P in mode.
@@ -287,12 +287,12 @@ fn one[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
 // their checksum.
 fn block[P: size](op: int, mode_i: int) -> (string, u64) {
     let mut r = seeded(op, P, mode_i)
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..cases(op, P) {
         if i > 0 { sb.push("\n") }
         sb.push(one[P](op, modes[mode_i as size], &r))
     }
-    let s = sb.into_string()
+    let s = sb
     return (s, hash.fnv64(s))
 }
 

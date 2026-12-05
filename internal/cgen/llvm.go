@@ -977,6 +977,7 @@ type llFn struct {
 	xlTemps     map[checker.XlOp][]llXlTemp // the borrows counted for each operation until it is evaluated
 	placing     int                         // inside place(): the address of something that may be changed
 	reading     int                         // inside exprBase() on its own: the address of something only read
+	uniq        map[string]int              // lists made their own before the loops being emitted (hoist.go)
 	loops       []llLoop
 	term        bool
 	retT        types.Type
@@ -1814,11 +1815,11 @@ func (l *llGen) stmt0(s ast.Stmt) {
 	case *ast.IfStmt:
 		l.ifStmt(s)
 	case *ast.WhileStmt:
-		l.whileStmt(s)
+		l.hoistLL(s, func() { l.whileStmt(s) })
 	case *ast.LoopStmt:
-		l.loopStmt(s)
+		l.hoistLL(s, func() { l.loopStmt(s) })
 	case *ast.ForStmt:
-		l.forStmt(s)
+		l.hoistLL(s, func() { l.forStmt(s) })
 	case *ast.BreakStmt:
 		l.jump(s.Label, true)
 	case *ast.ContinueStmt:
@@ -2869,6 +2870,9 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 	xt := l.typeOf(x.X)
 	base := l.exprBase(x.X)
 	if n, ok := xt.(*types.Named); ok && isMapType(xt) {
+		if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) && !l.g.hoistedKey(l.fn.uniq, x.X) {
+			l.listMut(xt, base) // a value to change, in a table of its own
+		}
 		// One probe in the C helper; the key goes by address.
 		kt := l.g.subst(n.Args[0])
 		k := l.lendTo(l.expr(x.Index[0], kt), kt)
@@ -2914,6 +2918,11 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			items, lenV, elem = base, strconv.FormatInt(n, 10), lane
 		}
 		if n, ok := xt.(*types.Named); ok && n.Obj.Name() == "List" {
+			if l.fn.placing > 0 && l.fn.reading == 0 && l.storagePath(x.X) && l.g.changeable(x.X) && !l.g.hoistedKey(l.fn.uniq, x.X) {
+				// An element to change: the buffer is made the
+				// list's own first.
+				l.listMut(xt, base)
+			}
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 			lenV = l.tmp()
@@ -3321,8 +3330,13 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 	payload := l.gep(xv.v, lo.unionOff+fields[0].off)
 	tag := l.tmp()
 	l.emit("%s = load i32, ptr %s", tag, xv.v)
+	// The tag of what goes on: Some's as the prelude declares it, or Ok's.
+	good := 0
+	if vname == "Some" {
+		good = l.g.optTag("Some")
+	}
 	isSome := l.tmp()
-	l.emit("%s = icmp eq i32 %s, 0", isSome, tag)
+	l.emit("%s = icmp eq i32 %s, %d", isSome, tag, good)
 	some, els, done := l.label("some"), l.label("none"), l.label("endor")
 	owned := !l.g.info.Borrowed[x.X] && !isTrivial(xv.t)
 	if owned {
@@ -4069,7 +4083,7 @@ func (l *llGen) intOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		p := l.allocaFor(optT, "checked")
 		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 		tag := l.tmp()
-		l.emit("%s = select i1 %s, i32 1, i32 0", tag, ov)
+		l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, ov, l.g.optTag("None"), l.g.optTag("Some"))
 		l.emit("store i32 %s, ptr %s", tag, p)
 		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 	}
@@ -4178,7 +4192,7 @@ func (l *llGen) pow(x *ast.CallExpr, ci *checker.CallInfo, mode string) llVal {
 		p := l.allocaFor(optT, "checked")
 		l.emit("store %s %s, ptr %s", ty, r, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 		tag := l.tmp()
-		l.emit("%s = select i1 %s, i32 1, i32 0", tag, ov)
+		l.emit("%s = select i1 %s, i32 %d, i32 %d", tag, ov, l.g.optTag("None"), l.g.optTag("Some"))
 		l.emit("store i32 %s, ptr %s", tag, p)
 		return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 	}
@@ -4250,7 +4264,7 @@ func (l *llGen) enumOp(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	p := l.allocaFor(optT, "ordinal")
 	l.emit("store i32 %s, ptr %s", tagv, l.gep(p, lo.unionOff+lo.variants["Some"][0].off))
 	otag := l.tmp()
-	l.emit("%s = select i1 %s, i32 0, i32 1", otag, ok)
+	l.emit("%s = select i1 %s, i32 %d, i32 %d", otag, ok, l.g.optTag("Some"), l.g.optTag("None"))
 	l.emit("store i32 %s, ptr %s", otag, p)
 	return llVal{t: optT, v: p, tmp: l.newTemp(optT, p)}
 }
@@ -4727,6 +4741,9 @@ func (l *llGen) listPush(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 		}
 	}
 	el := l.layoutOf(et)
+	if !l.g.hoistedKey(l.fn.uniq, stripAnd(ci.Recv)) {
+		l.listMut(recvT, self)
+	}
 	lenP, capP := l.gep(self, l.lenOff()), l.gep(self, l.lenOff()+8)
 	hdr := l.tbaa("header")
 	n1 := l.tmp()
@@ -4787,6 +4804,9 @@ func (l *llGen) listPop(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 	et := l.g.subst(n.Args[0])
 	rt := l.g.subst(l.typeOf(x))
 	self := l.place(stripAnd(ci.Recv))
+	if !l.g.hoistedKey(l.fn.uniq, stripAnd(ci.Recv)) {
+		l.listMut(l.typeOf(ci.Recv), self)
+	}
 	lenP := l.gep(self, l.lenOff())
 	n1 := l.tmp()
 	l.emit("%s = load i64, ptr %s", n1, lenP)
@@ -4820,7 +4840,7 @@ func (l *llGen) listOption(self, cond string, et, rt types.Type, borrowed bool, 
 		l.store(et, out, l.load(et, slot))
 	} else {
 		lo := l.layoutOf(rt)
-		l.emit("store i32 0, ptr %s", out)
+		l.emit("store i32 %d, ptr %s", l.g.optTag("Some"), out)
 		l.store(et, l.gep(out, lo.unionOff+lo.variants["Some"][0].off), l.load(et, slot))
 	}
 	l.emit("br label %%%s", done)
@@ -4828,7 +4848,7 @@ func (l *llGen) listOption(self, cond string, et, rt types.Type, borrowed bool, 
 	if niche {
 		l.emit("store ptr null, ptr %s", out)
 	} else {
-		l.emit("store i32 1, ptr %s", out)
+		l.emit("store i32 %d, ptr %s", l.g.optTag("None"), out)
 	}
 	l.emit("br label %%%s", done)
 	l.block(done)
