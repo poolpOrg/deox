@@ -65,9 +65,9 @@ their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
 taken, a last use moves, a `let` of an element or a field no longer
 freezes its source, and a closure keeps a copy of the values it
-captures (step 9c). What remains: a `for` still borrows the collection
-it walks, and `.copy()` and `own` are still written, until steps 9d
-and 9e remove them.
+captures, and a `for` walks its collection as it was when it began
+(step 9c). What remains: `.copy()` and `own` are still written, until
+steps 9d and 9e remove them.
 
 ### 2.1 Values, resources and shared objects
 

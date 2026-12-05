@@ -92,10 +92,43 @@ fn captured() -> Result[(), Error] {
     return Ok
 }
 
+// A for loop walks its collection as it was when it began: a copy, once
+// the body changes the collection.
+fn find(xs: mut List[int], n: int) -> int {
+    for x in xs {
+        if x == n { return x }
+        xs.push(x * 10)
+    }
+    return -1
+}
+
+fn walked() {
+    let mut xs = [int][1, 2]
+    for x in xs { xs.push(x) }
+    print(f"{xs.len()}")
+    let mut names = [string]["a", "b"]
+    for n in names {
+        names.push(f"{n}{n}")
+        if names.len() > 3 { break }
+    }
+    print(f"{names.len()} {names[3]}")
+    let mut m = Map[string, int]()
+    m.insert("a", 1)
+    m.insert("b", 2)
+    for (k, v) in m { m.insert(f"{k}2", v + 10) }
+    print(f"{m.len()}")
+    let mut ys = [int][1, 2, 3]
+    print(f"{find(&ys, 2)} {ys.len()}")
+    let mut sum = 0
+    for x in xs { sum += x }
+    print(f"{sum}")
+}
+
 fn main() -> Result[(), Error] {
     taken()
     unfrozen()
     captured()?
+    walked()
     let mut me = f"self{1}"
     me = me
     print(me)

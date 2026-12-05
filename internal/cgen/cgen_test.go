@@ -1521,7 +1521,7 @@ func TestPrograms(t *testing.T) {
 		{
 			// #608 step 9c: values copied where they are taken.
 			file:    "values.dx",
-			wantOut: "2 2 3\nn n 2\n2 n n n\nhello 4 3\n3 2\n2\na changed 3\n3 4 n m\n1 0\nhello\npre-x 2 2\n3 2 a\n2 2\nself1\n",
+			wantOut: "2 2 3\nn n 2\n2 n n n\nhello 4 3\n3 2\n2\na changed 3\n3 4 n m\n1 0\nhello\npre-x 2 2\n3 2 a\n2 2\n4\n4 bb\n4\n2 4\n6\nself1\n",
 		},
 		{
 			// #608 step 9a: lists and maps share their buffers by count.

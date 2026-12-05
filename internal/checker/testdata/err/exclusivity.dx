@@ -21,7 +21,7 @@ fn main() {
     let mut items = List[string]()
     items.push("q")
     for item in items {
-        items.push(item.copy())                     // ERROR "while item borrows"
+        items.push(item.copy())
     }
 
     let mut opt = Some("v")

@@ -1140,6 +1140,7 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 				c.holdXl(s, iter, "", s.Iter.Pos())
 				c.patDerefs = iter.derefs
 			}
+			n0 := len(c.fn.borrows)
 			if borrowed && len(from) > 0 && ii.Kind != IterNext && ii.Kind != IterArray {
 				// The loop reads the collection's storage on every
 				// round, whether or not it binds an element that
@@ -1150,6 +1151,13 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 			}
 			c.pattern(s.Pattern, elem, borrowed, from)
 			c.patDerefs = nil
+			if (ii.Kind == IterList || ii.Kind == IterMap || ii.Kind == IterSet) && types.IsValue(iter.typ) && len(iter.derefs) == 0 {
+				// A value: the loop walks it as it was when the loop
+				// began (SPEC §2.9), a copy once the body changes it.
+				for i := n0; i < len(c.fn.borrows); i++ {
+					c.fn.borrows[i].loop = s
+				}
+			}
 		} else {
 			c.declarePatternInvalid(s.Pattern)
 		}
