@@ -439,6 +439,28 @@ ELF, <code>TestParseRefuses</code> changes a byte of a segment, of the hash
 and of the magic, and <code>TestESP32Link</code> reads the image of each build.
 That the bootloader accepts the image, and that the app it loads
 runs, waits for a board (step 5).</p>
+<p>The C3's firmware path on an emulated machine. Upstream qemu has no
+ESP32, but its riscv32 <code>virt</code> machine runs the same ISA, so
+<code>board.Virt</code> puts virt's figures under the C3's own script and host:
+the script's four regions carved out of virt's RAM in the C3's
+order, a 16550 for the UART (<code>UART_16550</code>), and SiFive's test device
+to end the machine (<code>EXIT_BASE</code>), which the host writes the program's
+status to where a chip would wait for an interrupt. The figures are
+virt's own device tree (<code>-M virt,dumpdtb=</code>, qemu 11.1.1): RAM at
+<code>0x8000_0000</code>, the ns16550a at <code>0x1000_0000</code>, the test device at
+<code>0x10_0000</code>. No target names virt: it is the C3's board with
+another machine's addresses, for the test.</p>
+<p>Tested by <code>TestRV32VirtBlink</code>: blink.dx and atomics.dx, built by both
+backends for <code>none-esp32c3/riscv32</code>, linked with that board and run
+by <code>qemu-system-riscv32 -M virt -bios none</code> on a CPU without the A
+extension. The C3's entry sets the stack in machine mode and its
+host zeroes <code>.bss</code> and calls <code>dx_start</code>. atomics.dx takes the
+runtime's own critical section, <code>mstatus.MIE</code>, which the user-mode
+tests replace, and must end the machine with status 0. blink.dx's
+panic must reach the UART and end it with 1. Making every exit a
+pass fails it, and so does leaving the stack unset, by the test's
+timeout. What virt cannot show is the ESP32's own memory map and
+UART, and its bootloader: those wait for a board.</p>
 <p>Part 5 is built. <code>none-cortexm0p/arm</code> is the Cortex-M0+: ARMv6-M
 (<code>thumbv6m-unknown-none-eabi</code>, <code>-mcpu=cortex-m0plus</code>), with no
 floating-point unit, so soft floats, and no exclusive access.
