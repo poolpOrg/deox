@@ -9,6 +9,7 @@ import (
 
 	"github.com/poolpOrg/deox/internal/board"
 	"github.com/poolpOrg/deox/internal/cgen"
+	"github.com/poolpOrg/deox/internal/espimage"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
@@ -125,6 +126,32 @@ func buildFreestanding(name, out string, src []byte, debug bool) {
 	}
 	if firmware {
 		linkFirmware(out, elfOut, tmp, level)
+		writeImage(elfOut)
+	}
+}
+
+// writeImage writes the app image of the firmware ELF elfOut beside it,
+// as NAME.bin: what the chip's second-stage bootloader loads from flash
+// (internal/espimage), as esptool's elf2image writes it.
+func writeImage(elfOut string) {
+	chip, ok := espimage.Lookup(tgt.Board)
+	if !ok {
+		return
+	}
+	img := strings.TrimSuffix(elfOut, filepath.Ext(elfOut)) + ".bin"
+	if img == elfOut {
+		fatal(fmt.Errorf("-o %s names the image: name the ELF, and the image is written beside it", elfOut))
+	}
+	data, err := os.ReadFile(elfOut)
+	if err != nil {
+		fatal(err)
+	}
+	b, err := espimage.Write(chip, data)
+	if err != nil {
+		fatal(fmt.Errorf("the app image of %s: %v", elfOut, err))
+	}
+	if err := os.WriteFile(img, b, 0o644); err != nil {
+		fatal(err)
 	}
 }
 

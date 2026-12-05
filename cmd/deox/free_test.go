@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"debug/elf"
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/poolpOrg/deox/internal/espimage"
 	"github.com/poolpOrg/deox/internal/target"
 	"github.com/poolpOrg/deox/internal/wasmbuild"
 )
@@ -543,12 +545,33 @@ func TestESP32Link(t *testing.T) {
 				if iramHi > iramLo && dramHi > dramLo && alias < dramHi && alias+(iramHi-iramLo) > dramLo {
 					t.Errorf("iram (%#x to %#x) and dram (%#x to %#x) use the same SRAM", iramLo, iramHi, dramLo, dramHi)
 				}
+				// The app image beside it, for the chip (esptool's
+				// IMAGE_CHIP_ID: 5 for the C3), entering where the ELF
+				// does, its app descriptor first in its first segment.
+				// internal/espimage holds its bytes to esptool's.
+				img, err := os.ReadFile(strings.TrimSuffix(bin, ".elf") + ".bin")
+				if err != nil {
+					t.Fatal(err)
+				}
+				im, err := espimage.Parse(img)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if im.ChipID != 5 || im.Entry != uint32(f.Entry) || !im.Digest {
+					t.Errorf("the image's header: chip %d, entry %#x, hash %v", im.ChipID, im.Entry, im.Digest)
+				}
+				if s := im.Segments[0]; !in(uint64(s.Addr), uint64(s.Addr)+4, m.drom) || len(s.Data) < 4 || binary.LittleEndian.Uint32(s.Data) != 0xABCD5432 {
+					t.Errorf("the image's first segment, at %#x, does not start with the app descriptor", s.Addr)
+				}
 			})
 		}
 	}
 	t.Run("refused", func(t *testing.T) {
 		if _, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-target", "none/riscv32", "-o", filepath.Join(dir, "x.elf"), src); code != 2 || !strings.Contains(errs, "build for a chip") {
 			t.Errorf("-buildmode=firmware for none/riscv32: exit %d\n%s", code, errs)
+		}
+		if _, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-target", "none-esp32c3/riscv32", "-o", filepath.Join(dir, "x.bin"), src); code == 0 || !strings.Contains(errs, "names the image") {
+			t.Errorf("-buildmode=firmware -o x.bin: exit %d\n%s", code, errs)
 		}
 		// The C6 and H2 have targets but no board until their manuals
 		// are read (docs/microcontrollers.md, step 4).
