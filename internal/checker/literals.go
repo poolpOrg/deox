@@ -103,6 +103,12 @@ func (c *Checker) retypeLiteral(e ast.Expr, to types.Type, apply bool) bool {
 				return false
 			}
 		}
+		if apply {
+			// [1, 2] beside a [2]u32 is that array, not the List it
+			// was with nothing else known: the backends compile the
+			// literal itself again.
+			delete(c.info.Erased, x)
+		}
 	case *ast.TupleLit:
 		tt, ok := types.Underlying(to).(*types.Tuple)
 		if !ok || len(x.Elems) == 0 || len(tt.Elems) != len(x.Elems) {

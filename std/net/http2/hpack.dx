@@ -109,7 +109,7 @@ fn huffman() -> Huffman {
 // it: the end-of-string symbol inside the string, padding of more
 // than seven bits, or padding that is not ones (RFC 7541 §5.2).
 fn (h: Huffman) decode(data: string) -> Result[string, string] {
-    let mut out = strbuf()
+    let mut out = ""
     let mut acc: u64 = 0
     let mut have: u64 = 0
     let mut node: size = 0
@@ -158,7 +158,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
     if node != 0 {
         if !ones || depth > 7 { return Err("huffman: a string that ends inside a code") }
         if have > 0 { return Err("huffman: padding longer than seven bits") }
-        return Ok(out.into_string())
+        return Ok(out)
     }
     // Fewer than eight bits may still hold a last symbol: they are
     // looked up as if ones followed, which is what padding is.
@@ -170,7 +170,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
         acc &= (1 as u64 << have) - 1
     }
     if have > 0 && acc != (1 as u64 << have) - 1 { return Err("huffman: padding that is not ones") }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 // How many bytes the Huffman code of s takes.
@@ -181,7 +181,7 @@ fn huffman_len(s: string) -> size {
 }
 
 // Appends the Huffman code of s, padded with ones.
-fn huffman_encode(sb: mut strbuf, s: string) {
+fn huffman_encode(sb: mut string, s: string) {
     let mut acc: u64 = 0
     let mut have: u64 = 0
     for i in 0..s.len() {
@@ -351,7 +351,7 @@ fn (e: mut Encoder) resize(max: size) {
     e.table.resize(max)
 }
 
-fn write_int(sb: mut strbuf, first: u8, n: u8, value: size) {
+fn write_int(sb: mut string, first: u8, n: u8, value: size) {
     let full = (1 as size << n as size) - 1
     if value < full {
         sb.push_byte(first | value as u8)
@@ -366,7 +366,7 @@ fn write_int(sb: mut strbuf, first: u8, n: u8, value: size) {
     sb.push_byte(rest as u8)
 }
 
-fn (e: Encoder) write_string(sb: mut strbuf, s: string) {
+fn (e: Encoder) write_string(sb: mut string, s: string) {
     if e.huffman {
         let n = huffman_len(s)
         if n <= s.len() {
@@ -402,7 +402,7 @@ fn (e: Encoder) find(name: string, value: string) -> (size, size) {
 // sensitive, which is sent as never to be indexed, or larger than the
 // table.
 fn (e: mut Encoder) encode(fields: []Field) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     if e.resized {
         if e.lowest < e.table.max { write_int(&sb, 0x20, 5, e.lowest) }
         write_int(&sb, 0x20, 5, e.table.max)
@@ -427,5 +427,5 @@ fn (e: mut Encoder) encode(fields: []Field) -> string {
         e.write_string(&sb, f.value)
         if indexing { e.table.add(f.name, f.value) }
     }
-    return sb.into_string()
+    return sb
 }

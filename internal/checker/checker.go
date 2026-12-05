@@ -218,7 +218,12 @@ type Checker struct {
 	collArgs map[ast.Expr]string
 	// knownTypes resolve the types a collection literal's lowering
 	// stands in for its collection (collit.go).
-	knownTypes      map[*ast.KnownType]func() types.Type
+	knownTypes map[*ast.KnownType]func() types.Type
+	// arrayArgs are the array literals that stay arrays though nothing
+	// wants one: passed for a generic parameter that is an array or a
+	// slice, while the call's type arguments are inferred, or walked by
+	// a for loop, where nothing tells the two apart.
+	arrayArgs       map[*ast.ArrayLit]bool
 	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface
 
@@ -1908,7 +1913,10 @@ func (c *Checker) whyNotHashable(t types.Type) string {
 	if n, ok := t.(*types.Named); ok && n.Method("equals") != nil && n.Method("hash") == nil {
 		return fmt.Sprintf("%s cannot be hashed: it has an equals() method and no hash(), and values that are equal must hash alike; give it a hash() -> u64 method that agrees with equals", t)
 	}
-	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel or a handle); give it a hash() -> u64 method and an equals(), or key by something else", t)
+	if n, ok := t.(*types.Named); ok && n.Method("drop") != nil && n.Method("hash") == nil {
+		return fmt.Sprintf("%s cannot be hashed: it is a resource, which derives neither equality nor a hash, since two that own different things are not the same for having the same fields; give it equals() and a hash() -> u64 that agrees, or key by something else", t)
+	}
+	return fmt.Sprintf("%s cannot be hashed, so it cannot be a key of a Map or a member of a Set: it holds something that has no hash (a function, a list, a channel, a handle or a resource); give it a hash() -> u64 method and an equals(), or key by something else", t)
 }
 
 // checkIndexMutMethod checks an index_mut method where it is declared:

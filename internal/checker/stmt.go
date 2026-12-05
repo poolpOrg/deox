@@ -1076,6 +1076,14 @@ func (c *Checker) forStmt(s *ast.ForStmt) {
 		return
 	}
 	c.openXl(s)
+	if lit, ok := unparenExpr(s.Iter).(*ast.ArrayLit); ok && lit.Type == nil {
+		// for x in [a, b, c]: the literal is only walked, and an array
+		// walks as a List does without allocating one.
+		if c.arrayArgs == nil {
+			c.arrayArgs = map[*ast.ArrayLit]bool{}
+		}
+		c.arrayArgs[lit] = true
+	}
 	iter := c.valueExpr(s.Iter, nil, "for")
 	c.closeXl()
 	if text, ok := c.cmdSpreads[s.Iter]; ok && iter.mode != invalid && !c.isCollection(iter.typ) {

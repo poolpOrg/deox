@@ -43,8 +43,8 @@ fn pieces_of(data: string) -> List[string] {
     assert(s128.sum_len(n) == whole, "SHAKE128 in pieces is SHAKE128 in one")
     assert(s256.sum_len(n) == shake256(data, n), "SHAKE256 in pieces is SHAKE256 in one")
     let mut out = s128.xof()
-    let mut read = strbuf()
+    let mut read = ""
     for p in ps { read.push(out.take(p.len())) }
     read.push(out.take(200))
-    assert(read.into_string() == whole, "SHAKE128's output taken in pieces is its output in one")
+    assert(read == whole, "SHAKE128's output taken in pieces is its output in one")
 }

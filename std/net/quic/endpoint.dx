@@ -969,13 +969,13 @@ struct Minter {
 // destination ID and the ID of the Retry, under a MAC that also covers
 // the client's address.
 fn (t: Minter) mint(addr: string, odcid: string, rscid: string, now: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     binary.push_u64_be(&sb, now as u64)
     sb.push_byte(u8.truncate(odcid.len()))
     sb.push(odcid)
     sb.push_byte(u8.truncate(rscid.len()))
     sb.push(rscid)
-    let body = sb.into_string()
+    let body = sb
     let tag = hmac.sum(sha256.hash, t.key, addr + body)
     return body + tag[..16]
 }

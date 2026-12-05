@@ -1182,21 +1182,6 @@ reference/code/mistakes/genericnew.dx:6:18: Stack has no function new; one is de
 2 error(s)
 ```
 
-An array literal is not a `List`: `List[int]()`, then `push`.
-
-```dx fails=reference/code/mistakes/arraylist.dx
-fn main() {
-    let mut xs: List[int] = [1, 2, 3]
-    xs.push(4)
-    print(f"{xs.len()}")
-}
-```
-
-```text error
-reference/code/mistakes/arraylist.dx:2:29: cannot use a value of type [3]int as List[int] in let
-1 error(s)
-```
-
 A map keeps its key: `m[w.copy()] = ...` with a borrowed `w`.
 
 ```dx fails=reference/code/mistakes/mapkey.dx

@@ -4,13 +4,13 @@
 // DEOX_CPU=-aes, hw() says so and there is nothing to compare.
 
 fn bytes_of(seed: u32, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 // The bitsliced cipher on the four blocks at the start of data.
@@ -18,18 +18,18 @@ fn portable_blocks(c: Cipher, data: string, decrypt: bool) -> string {
     let mut w = [16]Secret[u32]{}
     for i in 0..16 as size { w[i] = word(data, 4 * i) }
     if decrypt { c.decrypt_words(&w) } else { c.encrypt_words(&w) }
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..16 as size { push_word(&out, w[i]) }
-    return out.into_string()
+    return out
 }
 
 fn hw_blocks(c: Cipher, data: string, decrypt: bool) -> string {
     let mut b = [8]Simd[Secret[u8], 16]{}
     for i in 0..4 as size { b[i] = load16(data, 16 * i) }
     if decrypt { hw_dec(c, &b, 4) } else { hw_enc(c, &b, 4) }
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..4 as size { push16(&out, b[i]) }
-    return out.into_string()
+    return out
 }
 
 // The two paths on a key and data, each mode at once.

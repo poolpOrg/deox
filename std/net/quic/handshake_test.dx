@@ -344,7 +344,7 @@ fn messages(flight: string) -> List[string] {
 // The server's flight with one byte of the message of a kind flipped,
 // at an offset from its end.
 fn flip(data: string, kind: u8, from_end: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for m in messages(data) {
         if m[0] == kind {
             let i = m.len() - from_end
@@ -355,7 +355,7 @@ fn flip(data: string, kind: u8, from_end: size) -> string {
             sb.push(m)
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 fn bad_finished(level: Level, data: string) -> string {

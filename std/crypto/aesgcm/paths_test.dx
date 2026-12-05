@@ -7,13 +7,13 @@ import "crypto/internal/aesgcm_hw"
 // compare.
 
 fn noise_bytes(seed: u32, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 // GHASH of the whole blocks of data from at on, one mix at a time.
@@ -164,12 +164,12 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
             let high = 0x0102_0304_0506_0708 as u64
             let low = 0x1111_1111_FFFF_FFE0 as u64
             let mut y: [2]u64 = [0, 0]
-            let mut out = strbuf()
+            let mut out = ""
             let done = aesgcm_hw.seal(k, p, high, low, &y, data, &out)
             assert(done == 0 || done == 512, f"{done} bytes before the wrap of 32 blocks")
             if done > 0 {
                 let want = c.ctr32(high, low, data[..done]) or panic("ctr32")
-                assert(out.into_string() == want, "the ciphertext before the wrap")
+                assert(out == want, "the ciphertext before the wrap")
                 let mut y2: [2]u64 = [0, 0]
                 c.absorb(&y2, want)
                 assert(y[0] == y2[0] && y[1] == y2[1], "and its GHASH")
@@ -197,19 +197,19 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
                     let ct = c.ctr32(high, next_block(low), data) or panic("ctr32")
                     let want = ct + c.tag(c.ctr32(high, low, zero_block) or panic("ctr32"), ct, "")
                     let mut y: [2]u64 = [0, 0]
-                    let mut out = strbuf()
+                    let mut out = ""
                     let mut done: size = 0
                     if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, data, &out) }
                     // Where there is no four-block kernel (arm64 for now, and
                     // the other architectures) gcm does nothing and says so.
                     if !aesgcm_hw.gcm(k, c.hp, high, low, &y, data, done, &out, true, 0, len as u64 << 3) { return }
-                    assert(out.into_string() == want, f"seal of {len} bytes from {low} under a key of {kl}")
+                    assert(out == want, f"seal of {len} bytes from {low} under a key of {kl}")
                     let mut y2: [2]u64 = [0, 0]
-                    let mut plain = strbuf()
+                    let mut plain = ""
                     done = 0
                     if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y2, ct, &plain) }
                     assert(aesgcm_hw.gcm(k, c.hp, high, low, &y2, ct, done, &plain, false, 0, len as u64 << 3), "and opens")
-                    assert(plain.into_string() == data, f"open of {len} bytes from {low}")
+                    assert(plain == data, f"open of {len} bytes from {low}")
                     assert(y2[1] == word(want, len) && y2[0] == word(want, len + 8), "and its tag")
                 }
             }
@@ -232,11 +232,11 @@ fn two_passes(c: Cipher, nonce: string, plaintext: string, aad: string) -> strin
             let at: [5]size = [0, len / 2, len - (if len > 0 { 1 } else { 0 }), len, n - 1]
             for i in 0..5 as size {
                 if at[i] >= n { continue }
-                let mut sb = strbuf()
+                let mut sb = ""
                 sb.push(sealed[..at[i]])
                 sb.push_byte(sealed[at[i]] ^ 0x80)
                 sb.push(sealed[at[i] + 1..])
-                let refused = match c.open(nonce, sb.into_string(), aad) {
+                let refused = match c.open(nonce, sb, aad) {
                     Err(Authentication) => true
                     _                   => false
                 }

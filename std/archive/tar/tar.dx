@@ -401,7 +401,7 @@ fn (r: mut Reader[R]) take(n: size) -> Result[string, Error] {
     let first = r.src.read(n)?
     r.at += first.len()
     if first.len() == n || first.len() == 0 { return Ok(first) }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(first)
     while sb.len() < n {
         let more = r.src.read(n - sb.len())?
@@ -409,7 +409,7 @@ fn (r: mut Reader[R]) take(n: size) -> Result[string, Error] {
         r.at += more.len()
         sb.push(more)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // skip reads past n bytes.
@@ -498,7 +498,7 @@ fn (r: mut Reader[R]) map_1_0(start: size) -> Result[(), Error] {
     let mut want: size = 1
     let mut have: size = 0
     let mut counted = false
-    let mut num = strbuf()
+    let mut num = ""
     let mut off: size = 0
     let mut used: size = 0
     while have < want {
@@ -515,8 +515,8 @@ fn (r: mut Reader[R]) map_1_0(start: size) -> Result[(), Error] {
                 num.push_byte(blk[i])
                 continue
             }
-            let v = decimal(num.into_string()) or return Err(Header(at: start, why: "the sparse map is not decimal numbers"))
-            num = strbuf()
+            let v = decimal(num) or return Err(Header(at: start, why: "the sparse map is not decimal numbers"))
+            num = ""
             if !counted {
                 counted = true
                 // Each piece takes at least four bytes of the map.
@@ -884,9 +884,9 @@ fn raw_block(h: Header, flag: u8, prefix: string, name: string, link: string, st
     for i in 0..block { sum += b[i] as int }
     put_octal(&u.chksum[..7], sum)
     u.chksum[7] = ' '
-    let mut sb = strbuf()
+    let mut sb = ""
     u.push(&sb)
-    return sb.into_string()
+    return sb
 }
 
 // pax_record is "LEN KEY=VALUE\n", LEN counting itself.
@@ -946,7 +946,7 @@ pub fn (w: mut Writer[W]) write_header(h: Header) -> Result[(), Error] {
     if h.gname.len() > 32 || !ascii(h.gname) { records.push(("gname", h.gname.copy())) }
     let mut mtime = h.mtime
     if h.mtime < 0 || h.mtime > 0o77777777777 || h.mtime_nanos != 0 {
-        let mut value = strbuf()
+        let mut value = ""
         // Seconds and nanoseconds past them, so -1.5 is -2 and a half.
         if h.mtime < 0 && h.mtime_nanos != 0 {
             value.push(f"-{-(h.mtime + 1)}.{1000000000 - h.mtime_nanos:09}")
@@ -955,15 +955,15 @@ pub fn (w: mut Writer[W]) write_header(h: Header) -> Result[(), Error] {
         } else {
             value.push(f"{h.mtime}")
         }
-        let mut s = value.into_string()
+        let mut s = value
         if h.mtime_nanos != 0 { s = strings.trim_right(s, "0") }
         records.push(("mtime", s))
         if h.mtime < 0 || h.mtime > 0o77777777777 { mtime = 0 }
     }
-    let mut out = strbuf()
+    let mut out = ""
     if records.len() > 0 {
         records.sort(fn(a, b) { return a.0 < b.0 })
-        let mut body = strbuf()
+        let mut body = ""
         for (k, v) in records { body.push(pax_record(k, v)) }
         if body.len() > meta_max { return Err(Entry(why: f"{h.name}: the PAX header passes {meta_max} bytes")) }
         let mut base = strings.trim_right(name, "/")
@@ -974,12 +974,12 @@ pub fn (w: mut Writer[W]) write_header(h: Header) -> Result[(), Error] {
         x.typeflag = 'x'
         out.push(raw_block(x, 'x', "", x.name, "", body.len(), 0))
         let n = body.len()
-        out.push(body.into_string())
+        out.push(body)
         out.push(strings.repeat("\0", pad_to_block(n)))
     }
     let link = h.link[..if h.link.len() < 100 { h.link.len() } else { 100 }]
     out.push(raw_block(h, flag, prefix, short, link, stored, mtime))
-    w.dst.write(out.into_string())?
+    w.dst.write(out)?
     w.left = stored
     w.pad = pad_to_block(stored)
     return Ok

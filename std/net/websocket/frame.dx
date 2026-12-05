@@ -86,19 +86,19 @@ fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
 // data with the mask applied, as if it started offset bytes into the
 // payload: masking and unmasking are the same.
 fn mask(data: string, key: [4]u8, offset: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut k = offset & 3
     for i in 0..data.len() {
         sb.push_byte(data[i] ^ key[k])
         k = (k + 1) & 3
     }
-    return sb.into_string()
+    return sb
 }
 
 // One frame on the wire. key is the mask of a client's frame, which
 // must be fresh from rand for each; None for a server's.
 fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: Option[[4]u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut b0 = opcode
     if fin { b0 |= 0x80 }
     if rsv1 { b0 |= 0x40 }
@@ -124,7 +124,7 @@ fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: Option[[4]u8]
         }
         None    => sb.push(payload)
     }
-    return sb.into_string()
+    return sb
 }
 
 // Where a UTF-8 text stands between two pieces of it: how many bytes
@@ -201,10 +201,10 @@ fn receivable(code: int) -> bool {
 // empty one.
 fn close_payload(code: int, reason: string) -> string {
     if code == no_status { return "" }
-    let mut sb = strbuf()
+    let mut sb = ""
     binary.push_u16_be(&sb, code as u16)
     sb.push(reason)
-    return sb.into_string()
+    return sb
 }
 
 // The code and the reason of a close frame's payload, or the error the

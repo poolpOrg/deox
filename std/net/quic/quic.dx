@@ -132,13 +132,13 @@ pub fn varint_len(v: u64) -> size {
 
 /// Appends v as a variable-length integer (RFC 9000 §16) in the fewest
 /// bytes. Panics past max_varint.
-pub fn put_varint(sb: mut strbuf, v: u64) {
+pub fn put_varint(sb: mut string, v: u64) {
     put_varint_in(&sb, v, varint_len(v))
 }
 
 // v in n bytes, 1, 2, 4 or 8, which may be more than it needs: a
 // packet's Length is written in two so that it can be known late.
-fn put_varint_in(sb: mut strbuf, v: u64, n: size) {
+fn put_varint_in(sb: mut string, v: u64, n: size) {
     if v > max_varint { panic(f"quic: {v} is past the largest variable-length integer, 2^62 - 1") }
     if n < varint_len(v) { panic(f"quic: {v} does not fit a variable-length integer of {n} bytes") }
     if n == 1 {

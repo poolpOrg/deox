@@ -17,14 +17,14 @@ fn ric_of(d: Decoded) -> u64 {
 }
 
 fn names(fs: List[Field]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for f in fs {
         sb.push(f.name)
         sb.push("=")
         sb.push(f.value)
         sb.push(";")
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn rfc_9204s_appendix_b_decodes() {
@@ -116,12 +116,12 @@ fn names(fs: List[Field]) -> string {
     let mut d2 = qdecoder(220, 16)
     d2.on_encoder(hx("3f45")) or panic("a capacity of 100")
     // An entry of 150 bytes in a table of 100.
-    let mut big = strbuf()
+    let mut big = ""
     big.push(hx("4a637573746f6d2d6b6579"))
     big.push_byte(0x7f)
     big.push_byte(0x29)
     for _ in 0..(0x7f + 0x29) { big.push_byte('v') }
-    match d2.on_encoder(big.into_string()) {
+    match d2.on_encoder(big) {
         Ok(_)  => assert(false, "an entry larger than the table")
         Err(_) => { }
     }

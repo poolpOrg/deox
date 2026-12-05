@@ -616,7 +616,8 @@ subject of an `if let` or a `while let` live for the whole `if`, its
   (docs/secrets.md). A type that declares `equals`, `hash`, `compare`
   or `format` uses its own; a resource and a `shared T` derive
   formatting but neither equality nor ordering, which identity would
-  make ambiguous. Nothing is written to get the derived behaviour.
+  make ambiguous, nor so hashing, which goes with equality: a resource
+  that is a key declares `equals` and `hash`. Nothing is written to get the derived behaviour.
 
 ### 3.1 Generics
 
@@ -1453,9 +1454,9 @@ with its type, `[3]int{1, 2, 3}`, and `[4]u8{}` is zeroed.
 `Map[K, V].with_capacity(n)` and `string.with_capacity(n)` make room
 for n elements or bytes without growing.
 
-Implementation status: #608 step 8. The forms with their types,
-`[]{...}`, and `[]` where a `List` is wanted are in; `[1, 2, 3]` where
-nothing is wanted is still an array until step 8b.
+Implementation status: #608 step 8. Every form above is in; the
+constructor calls `List[T]()`, `Set[T]()` and `Map[K, V]()` still
+work until step 8c removes them.
 
 **A type of the program's own takes literals through one function on
 the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).
@@ -3040,7 +3041,7 @@ with the first sentence of its documentation:
 - `database/sqlite`: SQLite, as a driver for `sql`: a binding to the system's libsqlite3 through the FFI.
 - `dom`: The page's document, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md): elements found, made, changed and listened to, the page's address, its localStorage and its animation frames, so that a page program needs no JavaScript of its own.
 - `encoding/base64`: Base64 text for bytes, the standard alphabet with padding (RFC 4648).
-- `encoding/binary`: Fixed-width integers as bytes, little- and big-endian: appended to a strbuf, read from a string at an offset, read from and written to a slice of bytes.
+- `encoding/binary`: Fixed-width integers as bytes, little- and big-endian: appended to a string, read from a string at an offset, read from and written to a slice of bytes.
 - `encoding/csv`: CSV, comma-separated values as RFC 4180 writes them: records of fields, one record a line, read from an io.Reader and written to an io.Writer, and records as structs through the fields of a type.
 - `encoding/hex`: Hexadecimal text for bytes.
 - `encoding/json`: JSON: a Value tree, a parser that accepts exactly RFC 8259, and an encoder that writes object keys in sorted order so output is stable.

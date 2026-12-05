@@ -145,20 +145,20 @@ pub fn (p: mut Polyval) absorb(data: string) {
     }
     let at = 16 * whole
     if at < n {
-        let mut b = strbuf()
+        let mut b = ""
         b.push(data[at..])
         while b.len() < 16 { b.push_byte(0) }
-        let last = b.into_string()
+        let last = b
         p.absorb_block(binary.u64_le(last, 0), binary.u64_le(last, 8))
     }
 }
 
 /// The state, as 16 bytes.
 pub fn (p: Polyval) sum() -> string {
-    let mut out = strbuf()
+    let mut out = ""
     binary.push_u64_le(&out, p.s0)
     binary.push_u64_le(&out, p.s1)
-    return out.into_string()
+    return out
 }
 
 /// POLYVAL of the whole blocks of data under the 16-byte key: data's

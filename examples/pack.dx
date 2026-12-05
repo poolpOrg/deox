@@ -50,7 +50,7 @@ fn crc32(data: string) -> u32 {
 }
 
 // literals writes a stretch of bytes as runs of at most 128.
-fn literals(out: mut strbuf, run: string) {
+fn literals(out: mut string, run: string) {
     let mut at: size = 0
     while at < run.len() {
         let n = if run.len() - at > 128 { 128 } else { run.len() - at }
@@ -64,7 +64,7 @@ fn literals(out: mut strbuf, run: string) {
 // began; the match found there is taken when it is long enough.
 fn lz_pack(data: string) -> string {
     let n = data.len()
-    let mut out = strbuf()
+    let mut out = ""
     let mut seen = Map[u32, size]()
     // Where the literals not yet written begin.
     let mut pending: size = 0
@@ -93,7 +93,7 @@ fn lz_pack(data: string) -> string {
         pending = i
     }
     literals(&out, data[pending..])
-    return out.into_string()
+    return out
 }
 
 fn lz_unpack(packed: string) -> Result[string, PackError] {
@@ -113,9 +113,9 @@ fn lz_unpack(packed: string) -> Result[string, PackError] {
         for _ in 0..control - 125 { out.push(out[out.len() - dist]) }
         i += 3
     }
-    let mut sb = strbuf()
+    let mut sb = ""
     for b in out { sb.push_byte(b) }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 // A subtree waiting in the heap: ids below 256 are byte values, the
@@ -202,7 +202,7 @@ struct BitWriter {
     used: u8
 }
 
-fn (w: mut BitWriter) write(out: mut strbuf, code: u64, len: u8) {
+fn (w: mut BitWriter) write(out: mut string, code: u64, len: u8) {
     for k in 0..len {
         w.acc = w.acc << 1 | u8.truncate(code >> (len - 1 - k) as u64) & 1
         w.used += 1
@@ -214,7 +214,7 @@ fn (w: mut BitWriter) write(out: mut strbuf, code: u64, len: u8) {
     }
 }
 
-fn (w: BitWriter) finish(out: mut strbuf) {
+fn (w: BitWriter) finish(out: mut string) {
     if w.used > 0 { out.push_byte(w.acc << (8 - w.used)) }
 }
 
@@ -248,7 +248,7 @@ fn compress(data: string) -> Result[string, PackError] {
     let staged = lz_pack(data)
     if data.len() > 0xFFFF_FFFF || staged.len() > 0xFFFF_FFFF { return bad("input too large") }
     let code = canonical(code_lengths(staged))?
-    let mut out = strbuf()
+    let mut out = ""
     out.push("DXPK")
     binary.push_u32_le(&out, data.len() as u32)
     binary.push_u32_le(&out, crc32(data))
@@ -257,7 +257,7 @@ fn compress(data: string) -> Result[string, PackError] {
     let mut bits = BitWriter{ acc: 0, used: 0 }
     for i in 0..staged.len() { bits.write(&out, code.codes[staged[i] as size], code.lengths[staged[i] as size]) }
     bits.finish(&out)
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 fn decompress(file: string) -> Result[string, PackError] {
@@ -270,9 +270,9 @@ fn decompress(file: string) -> Result[string, PackError] {
     // Every code is at least a bit long, which bounds what a header may claim.
     if staged_length > (file.len() - 272) * 8 { return bad("the bit stream ends early") }
     let mut bits = BitReader{ data: file[272..].copy(), at: 0 }
-    let mut staged = strbuf()
+    let mut staged = ""
     for _ in 0..staged_length { staged.push_byte(bits.symbol(code)?) }
-    let data = lz_unpack(staged.into_string())?
+    let data = lz_unpack(staged)?
     if data.len() != length { return bad("the length does not match") }
     if crc32(data) != binary.u32_le(file, 8) { return bad("the checksum does not match") }
     return Ok(data)
@@ -281,12 +281,12 @@ fn decompress(file: string) -> Result[string, PackError] {
 // noise is n bytes from a linear congruential generator.
 fn noise(seed: u64, n: size) -> string {
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn round_trip(name: string, data: string) -> Result[string, PackError] {
@@ -306,13 +306,13 @@ fn verdict(file: string) -> string {
 fn selftest() -> Result[(), PackError] {
     print(f"crc32 of 123456789: {crc32("123456789"):08x}")
     let text = strings.repeat("It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness.\n", 20)
-    let mut every = strbuf()
+    let mut every = ""
     for b in 0..256 { every.push_byte(b as u8) }
     discard round_trip("empty", "")?
     discard round_trip("one byte", "A")?
     discard round_trip("same byte", strings.repeat("a", 10000))?
     let packed = round_trip("text", text)?
-    discard round_trip("every byte", every.into_string())?
+    discard round_trip("every byte", every)?
     discard round_trip("noise", noise(2026, 4096))?
     discard round_trip("text and noise", text + noise(7, 3000) + text)?
 
