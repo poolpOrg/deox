@@ -592,6 +592,11 @@ func (c *Checker) declareUniverse() {
 		_ = k
 		c.universe.Insert(b.Name, tn)
 	}
+	for _, name := range []string{"size", "offset"} {
+		tn := types.NewTypeName(name, token.Pos{}, nil)
+		tn.Type = types.Typ[types.Int]
+		c.universe.Insert(name, tn)
+	}
 	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)

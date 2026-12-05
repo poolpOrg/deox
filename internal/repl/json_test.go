@@ -63,7 +63,7 @@ func TestJSON(t *testing.T) {
 		{"error": "json: cannot unmarshal array into Go value of type repl.jsonRequest; a request is {\"input\": TEXT}, {\"command\": TEXT} or {\"interrupt\": true}"},
 		{"done": true, "input": 6.0},
 		{"shown": "s: string = \"x\""},
-		{"shown": "size = 1"},
+		{"shown": "int = 1"},
 		{"done": true, "input": 8.0},
 		{"stream": "stdout", "text": "drop 7\n"},
 		{"done": true, "quit": true},

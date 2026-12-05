@@ -54,10 +54,6 @@ type Info struct {
 	// types: they compare the values, as if both were widened to a type
 	// that holds every value of each (SPEC §4.3).
 	MixedCompares map[*ast.BinaryExpr]bool
-	// SizeOffsets are the expressions size + offset and size - offset,
-	// and the assignments += and -= of an offset to a size: a size
-	// moved by a signed amount, which traps outside size's range.
-	SizeOffsets map[ast.Node]bool
 	// RingCalls are the operators of a body generic over a ring or a
 	// field T (docs/operators.md): the call of the method an instance
 	// with a type of the program's own compiles, x.add(y) for x + y,
@@ -145,9 +141,17 @@ type Info struct {
 	// SafeOps marks the divisions, remainders and shifts, a
 	// *ast.BinaryExpr or the *ast.AssignStmt of /=, %=, <<= or >>=,
 	// that the source proves cannot trap: by a constant, or by a
-	// variable a test bounds (bounds.go). The backends keep their
+	// variable a test bounds (bounds.go); and the conversions, a
+	// *ast.CallExpr, of a signed value proven at least zero to an
+	// unsigned type as wide (nonneg.go). The backends keep their
 	// checks; @nopanic reads them (docs/effects.md).
 	SafeOps map[ast.Node]bool
+	// IndexAdds marks the a + b, of a 64-bit signed integer, that is
+	// the index of a checked collection index with a or b at least
+	// zero (nonneg.go). It overflows only up, to below zero, which the
+	// bounds check refuses as it refuses a length's worth past the end:
+	// a backend may add without its own check.
+	IndexAdds map[*ast.BinaryExpr]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
@@ -481,7 +485,6 @@ func newInfo() *Info {
 		PatConsts:     map[*ast.VariantPat]ast.Expr{},
 		TagTests:      map[*ast.BinaryExpr]*TagTest{},
 		MixedCompares: map[*ast.BinaryExpr]bool{},
-		SizeOffsets:   map[ast.Node]bool{},
 		OpCalls:       map[ast.Expr]*ast.CallExpr{},
 		OpAssigns:     map[*ast.AssignStmt]*ast.AssignStmt{},
 		StrAppends:    map[*ast.AssignStmt]*ast.CallExpr{},
@@ -522,6 +525,7 @@ func newInfo() *Info {
 		EffectSteps:   map[*types.Func][]EffectStep{},
 		FuncFiles:     map[*types.Func]string{},
 		SafeOps:       map[ast.Node]bool{},
+		IndexAdds:     map[*ast.BinaryExpr]bool{},
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
 		JS:            map[*types.Func]JSImport{},

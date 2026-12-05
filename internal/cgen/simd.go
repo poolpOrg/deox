@@ -408,9 +408,11 @@ func (g *Gen) simdShuffle(t types.Type, ci *checker.CallInfo) string {
 
 // lanesCheck is the bounds check of a load or a store of n lanes at
 // p_i in a slice of length len, i + n <= len, written so that i + n
-// cannot wrap, and failing with an index's message (SPEC §2.6).
+// cannot wrap, and failing with an index's message (SPEC §2.6). It
+// compares as unsigned, so that an i below zero fails as one past the
+// end does.
 func lanesCheck(length, n string) string {
-	return fmt.Sprintf("if (__builtin_expect(p_i > %s || %s - p_i < %s, 0)) dx_panic_cstr(\"index out of range\");\n\t", length, length, n)
+	return fmt.Sprintf("if (__builtin_expect((uint64_t)p_i > (uint64_t)%s || (uint64_t)(%s - p_i) < (uint64_t)%s, 0)) dx_panic_cstr(\"index out of range\");\n\t", length, length, n)
 }
 
 // simdLanesProven is the C of a call of a Simd's load or store that

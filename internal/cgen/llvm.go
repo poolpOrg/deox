@@ -1750,6 +1750,16 @@ func (l *llGen) panic_(msg string) {
 }
 
 // check branches to a panic when cond holds.
+// lenRange is the !range of a length loaded for an index check: at
+// most 2^62 elements, as no address space has room for more
+// (DX_LEN_MAX in deox_core.h). An index past the check is below it, so
+// two such indices add without overflowing an int, which LLVM proves
+// by itself only of unsigned values. Metadata, not an llvm.assume,
+// which costs optimizations elsewhere in the function.
+func (l *llGen) lenRange() string {
+	return fmt.Sprintf(", !range !%d", l.metaNode(`!{i64 0, i64 4611686018427387905}`))
+}
+
 func (l *llGen) check(cond, msg string) {
 	bad, ok := l.label("bad"), l.label("ok")
 	l.emit("br i1 %s, label %%%s, label %%%s", cond, bad, ok)
@@ -1990,13 +2000,6 @@ func (l *llGen) assign(s *ast.AssignStmt) {
 		return
 	}
 	// A compound assignment: read, operate, write.
-	if l.g.info.SizeOffsets[s] {
-		rhs := l.expr(s.RHS, nil)
-		ptr := l.place(target)
-		cur := llVal{t: t, v: l.load(t, ptr)}
-		l.store(t, ptr, l.sizeOffset(s.Op, cur, rhs).v)
-		return
-	}
 	rhs := l.expr(s.RHS, t)
 	ptr := l.place(target)
 	cur := llVal{t: t, v: l.load(t, ptr)}
@@ -2307,8 +2310,18 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 		l.emit("br i1 %s, label %%%s, label %%%s", last, done, step)
 		l.block(step)
 	}
+	// The step is taken only below hi, so it cannot overflow: nsw for a
+	// signed counter, nuw for an unsigned one or one from a constant lo
+	// of at least zero, which LLVM needs to see past a second test of
+	// the bound and to know the counter is never negative.
+	wrap := "nsw"
+	if b := basicOf(et); b != nil && !isSignedKind(b) {
+		wrap = "nuw"
+	} else if lo != "" && lo[0] >= '0' && lo[0] <= '9' {
+		wrap = "nuw nsw"
+	}
 	inc := l.tmp()
-	l.emit("%s = add %s %s, 1", inc, ty, again)
+	l.emit("%s = add %s %s %s, 1", inc, wrap, ty, again)
 	l.emit("store %s %s, ptr %s", ty, inc, iv)
 	l.backEdge(s, head)
 	l.block(done)
@@ -2892,7 +2905,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 		items = l.tmp()
 		l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 		lenV = l.tmp()
-		l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
+		l.emit("%s = load i64, ptr %s%s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"), l.lenRange())
 		elem = l.g.subst(u.Elem)
 	case *types.Basic:
 		if u.Kind == types.String || u.Kind == types.Bytes {
@@ -2901,7 +2914,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			off := l.tmp()
 			l.emit("%s = load i64, ptr %s", off, l.gep(base, l.lenOff()))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s", lenV, l.gep(base, l.lenOff()+8))
+			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()+8), l.lenRange())
 			data := l.tmp()
 			l.emit("%s = getelementptr inbounds i8, ptr %s, i64 %d", data, buf, l.strDataOff())
 			items = l.tmp()
@@ -2917,7 +2930,7 @@ func (l *llGen) indexPtr(x *ast.IndexExpr) string {
 			items = l.tmp()
 			l.emit("%s = load ptr, ptr %s%s", items, base, l.tbaa("header"))
 			lenV = l.tmp()
-			l.emit("%s = load i64, ptr %s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"))
+			l.emit("%s = load i64, ptr %s%s%s", lenV, l.gep(base, l.lenOff()), l.tbaa("header"), l.lenRange())
 			elem = l.g.subst(n.Args[0])
 		}
 		_ = u
@@ -3495,10 +3508,6 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 	if l.g.info.MixedCompares[x] {
 		return l.mixedCompare(x)
 	}
-	if l.g.info.SizeOffsets[x] {
-		a := l.expr(x.X, nil)
-		return l.sizeOffset(x.Op, a, l.expr(x.Y, nil))
-	}
 	// The operand type: the typed side, else the context, else int.
 	rt := l.typeOf(x)
 	lt, rtt := l.rawType(x.X), l.rawType(x.Y)
@@ -3595,6 +3604,13 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 		return llVal{t: types.Typ[types.Bool], v: c}
 	}
+	if l.g.info.IndexAdds[x] {
+		// An index the bounds check that follows refuses if this
+		// overflows (Info.IndexAdds): a plain add, which wraps.
+		r := l.tmp()
+		l.emit("%s = add %s %s, %s", r, l.scalar(opT), a.v, b.v)
+		return llVal{t: opT, v: r}
+	}
 	return l.binary(x.Op, a, b, opT, x.At)
 }
 
@@ -3651,32 +3667,6 @@ func (l *llGen) mixedCompare(x *ast.BinaryExpr) llVal {
 	out := l.tmp()
 	l.emit("%s = select i1 %s, i1 %t, i1 %s", out, isNeg, k, r)
 	return llVal{t: types.Typ[types.Bool], v: out}
-}
-
-// sizeOffset is size + offset or size - offset, an operator or its
-// compound assignment: the wrapped result, and a trap when the true
-// one is not a size. Moving by a non-negative amount, it wraps
-// forward past a and below it; moving by a negative amount, backward
-// above it.
-func (l *llGen) sizeOffset(op token.Kind, a, b llVal) llVal {
-	sub := op == token.SUB || op == token.SUB_ASSIGN
-	r := l.tmp()
-	name, sym := "add", "+"
-	if sub {
-		name, sym = "sub", "-"
-	}
-	l.emit("%s = %s i64 %s, %s", r, name, a.v, b.v)
-	neg, lt, gt, ov := l.tmp(), l.tmp(), l.tmp(), l.tmp()
-	l.emit("%s = icmp slt i64 %s, 0", neg, b.v)
-	l.emit("%s = icmp ult i64 %s, %s", lt, r, a.v)
-	l.emit("%s = icmp ugt i64 %s, %s", gt, r, a.v)
-	if sub {
-		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, lt, gt)
-	} else {
-		l.emit("%s = select i1 %s, i1 %s, i1 %s", ov, neg, gt, lt)
-	}
-	l.check(ov, "integer overflow in "+sym)
-	return llVal{t: types.Typ[types.Size], v: r}
 }
 
 // secretCmp is a comparison of secrets of the integer type elem, a mask

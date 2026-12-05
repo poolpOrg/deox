@@ -142,13 +142,12 @@ typedef int dx_v16si __attribute__((vector_size(64)));
 
 typedef int64_t dx_int;
 typedef uint64_t dx_uint;
-/* size is 64 bits on every target: on wasm32, whose size_t is 32, it is
- * wider than C's, so that a program means the same there. */
-#if UINTPTR_MAX == UINT64_MAX
-typedef size_t dx_size;
-#else
-typedef uint64_t dx_size;
-#endif
+/* A length, a capacity, an index: an int (SPEC §4.1), signed and 64
+ * bits on every target, so that a length compares with an index as two
+ * ints do. A length is never negative; an index may be, and the checks
+ * below take it as unsigned, so that one comparison finds it below zero
+ * or past the end. */
+typedef int64_t dx_size;
 typedef int64_t dx_offset;
 typedef float dx_f32;
 typedef double dx_f64;
@@ -470,12 +469,25 @@ __attribute__((noreturn)) void dx_panic(struct dx_string msg);
 #define DX_CHECK_FN static inline
 #endif
 
+/* The most elements a collection holds: no address space has room for
+ * more, so every length is at most this, and an index past a check is
+ * below it. Telling the C compiler so lets it see that two indices add
+ * without overflowing an int (j += i in a sieve), as two of the
+ * unsigned sizes of before did. */
+#define DX_LEN_MAX ((uint64_t)1 << 62)
+
 DX_CHECK_FN void dx_bounds(dx_size i, dx_size len) {
-	if (__builtin_expect(i >= len, 0)) dx_panic_cstr("index out of range");
+	if (__builtin_expect((uint64_t)i >= (uint64_t)len, 0)) dx_panic_cstr("index out of range");
+	if ((uint64_t)len > DX_LEN_MAX) __builtin_unreachable();
+}
+
+/* A length, a capacity or a count is an int, and below zero is none. */
+DX_CHECK_FN void dx_len_check(dx_size n) {
+	if (__builtin_expect(n < 0, 0)) dx_panic_cstr("length below zero");
 }
 
 DX_CHECK_FN void dx_slice_bounds(dx_size lo, dx_size hi, dx_size len) {
-	if (__builtin_expect(lo > hi || hi > len, 0)) dx_panic_cstr("slice bounds out of range");
+	if (__builtin_expect((uint64_t)lo > (uint64_t)hi || (uint64_t)hi > (uint64_t)len, 0)) dx_panic_cstr("slice bounds out of range");
 }
 
 #define DX_ARITH(T, NAME, OP, BUILTIN)                                              \
@@ -528,20 +540,6 @@ DX_INT(dx_u64, u64, dx_u64)
 DX_INT(dx_u128, u128, dx_u128)
 DX_INT_OPS(dx_i128, i128, dx_u128)
 #endif
-
-/* A size moved by an offset. The builtins compute in unbounded
- * precision whatever their operands' types, and say whether the result
- * fits the size it is stored in. */
-DX_CHECK_FN dx_size dx_add_size_offset(dx_size a, dx_offset b) {
-	dx_size r;
-	if (__builtin_expect(__builtin_add_overflow(a, b, &r), 0)) dx_panic_cstr("integer overflow in +");
-	return r;
-}
-DX_CHECK_FN dx_size dx_sub_size_offset(dx_size a, dx_offset b) {
-	dx_size r;
-	if (__builtin_expect(__builtin_sub_overflow(a, b, &r), 0)) dx_panic_cstr("integer overflow in -");
-	return r;
-}
 
 #if defined(DX_HAS_INT128)
 /* The product of two i128 and whether it left the type's range. Not
@@ -1284,7 +1282,7 @@ dx_sb dx_sb_copy(const dx_sb *sb);
 
 /* n bytes at `at` of something len long, checked once. */
 static inline void dx_span_bounds(dx_size at, dx_size n, dx_size len) {
-	if (__builtin_expect(at > len || n > len - at, 0)) dx_panic_cstr("index out of range");
+	if (__builtin_expect((uint64_t)at > (uint64_t)len || (uint64_t)n > (uint64_t)(len - at), 0)) dx_panic_cstr("index out of range");
 }
 
 /* Fixed-width integers at any address, in either byte order: one
@@ -1351,9 +1349,9 @@ static inline void dx_sb_push_repeat(dx_sb *sb, dx_u8 x, dx_size n) {
 }
 #define DX_SB_WORD(NAME, T)                                                                 \
 	static inline void dx_sb_push_##NAME(dx_sb *sb, T v) {                                  \
-		if (__builtin_expect(sb->cap - sb->len < sizeof v, 0)) dx_sb_reserve(sb, sizeof v); \
+		if (__builtin_expect(sb->cap - sb->len < (dx_size)sizeof v, 0)) dx_sb_reserve(sb, sizeof v); \
 		dx_store_##NAME(sb->data + sb->len, v);                                             \
-		sb->len += sizeof v;                                                                \
+		sb->len += (dx_size)sizeof v;                                                       \
 	}
 DX_SB_WORD(u16_le, uint16_t)
 DX_SB_WORD(u32_le, uint32_t)
@@ -1374,7 +1372,7 @@ DX_SB_WORD(u64_be, uint64_t)
 void dx_sb_copy_within_slow(dx_sb *sb, dx_size from, dx_size n);
 static inline void dx_sb_copy_within(dx_sb *sb, dx_size from, dx_size n) {
 	dx_size len = sb->len, room = sb->cap - len;
-	if (__builtin_expect(from < len && len - from >= 8 && room >= 16 && room - 16 >= n, 1)) {
+	if (__builtin_expect((uint64_t)from < (uint64_t)len && len - from >= 8 && room >= 16 && room - 16 >= n, 1)) {
 		char *d = sb->data + len, *e = d + n;
 		const char *s = sb->data + from;
 		if (len - from >= 16) {

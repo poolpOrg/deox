@@ -122,28 +122,25 @@ itself included, which is how `nan != nan` tests for one. There is no
 
 ## Conversions
 
-Nothing converts by itself, not even a `size` to an `int`:
+Nothing converts by itself, not even a `u32` to an `int`:
 
 ```dx fails=code/04_convert.dx
 fn main() {
-    let count: size = 3
+    let count: u32 = 3
     let total: int = 10
     print(f"{total / count}")
 }
 ```
 
 ```text error
-code/04_convert.dx:4:20: mismatched types int and size; there are no implicit conversions, convert one side explicitly
+code/04_convert.dx:4:20: mismatched types int and u32; there are no implicit conversions, convert one side explicitly
 1 error(s)
 ```
 
-Two exceptions need no conversion, because nothing is converted in
-them. A comparison takes any two integer types and compares the
-numbers: `i < xs.len()` works for an `int` or an `offset` `i`, and is
-true when `i` is negative. And `offset`, the signed partner of `size`,
-indexes and slices as a `size` does (a negative one is out of range)
-and moves one: `pos + delta` is a `size`, and traps if it would go
-below zero.
+One exception needs no conversion, because nothing is converted in
+it. A comparison takes any two integer types and compares the
+numbers: `i < n` works for an `int` `i` and a `u32` `n`, and is true
+when `i` is negative.
 
 A conversion names the type you want after `as`. It binds tighter than
 arithmetic, so `xs.len() as int - 1` converts the length and then

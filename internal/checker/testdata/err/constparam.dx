@@ -3,8 +3,8 @@
 fn bad[N: size, T](buf: [N]u8, x: own T) {
     N = 3               // ERROR "cannot assign to N"
     let t = T           // ERROR "T is a type, not a value"
-    let s: string = N   // ERROR "cannot use a value of type size as string"
-    let n: int = N + 1  // ERROR "cannot use a value of type size as int"
+    let s: string = N   // ERROR "cannot use a value of type int as string"
+    let n: int = N + 1
     discard x
 }
 

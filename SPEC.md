@@ -225,8 +225,6 @@ fail, which changes nothing a program can observe. The proofs are:
 - a constant index below the length of a fixed array, or one masked or
   reduced by a constant that keeps it below, `a[i & 15]` or `a[i % 16]`
   on a `[16]T`;
-- `xs[xs.len() - k]` for a constant `k` of at least 1, since the
-  subtraction traps below zero;
 - an index variable `v`, or `v + j` for a constant `j`, that something
   known bounds where the index is evaluated: `v + k < c` with `c` no
   greater than the length of the fixed array, or `v + k < xs.len()` of
@@ -236,11 +234,27 @@ fail, which changes nothing a program can observe. The proofs are:
   `if v < xs.len()` and of `while v + 1 < xs.len()`, the right of
   `v < xs.len() && ..`, the code after `if v >= xs.len() { return }`.
   `v < xs.len() - k` says `v + k < xs.len()`, as
-  `for v in 0..xs.len() - k` does, since the subtraction traps when
-  `xs` is shorter than `k`; `v <= xs.len() - k` and `..=` say one
+  `for v in 0..xs.len() - k` does, whose range is empty when `xs` is
+  shorter than `k`; `v <= xs.len() - k` and `..=` say one
   less, and `v + k <= xs.len()` for `k` of at least 1 says
   `v + k - 1 < xs.len()`. `let w = v` and `w = v` give `w` what is
   known of `v` there.
+- **An index is an `int`** (§4.1), and one below zero is out of range,
+  so each proof of an index variable also needs `v` at least zero
+  where the index is evaluated: `v` of an unsigned type, a test that
+  says so (`if v < 0 || v >= xs.len() { return }`, the right of
+  `v >= 0 && ..`), or a local that is never negative. A local is
+  never negative when every value it is given is at least zero, a
+  constant that is, a length, the values of a `for v in lo..hi` loop
+  from an `lo` that is, a sum, a product or a quotient of such values,
+  a remainder, a right shift or a `&` of one, a conversion of one, or
+  `v -= k` as the first change of `v` under an `if` or a `while` that
+  says `v >= k`, and nothing takes `&v` or changes `v` in a closure.
+  `xs[xs.len() - 1]` keeps its check, as `xs` may be empty. An index
+  `a + b` that keeps its check, with `a` or `b` at least zero in that
+  sense, can overflow only past `int.max`, to below zero, which the
+  check refuses: its trap says the index is out of range, and the sum
+  has no check of its own.
 - **A load or a store of `N` lanes** (`Simd[T, N].load(xs, v)`,
   `x.store(&xs, v)`, below) is the `N` indices `v` to `v + N - 1` at
   once, under the same facts: proven by `v + k < xs.len()` with `k` of
@@ -260,10 +274,12 @@ slice parameter's length, which nothing but the function's own
 assignment of the whole slice or `&xs` can change. The same tests
 prove what `@nopanic` asks of a divisor, not zero after
 `if d == 0 { return }` and at least 1 after `if d < 1 { return }`,
-and of a shift count below the width (§6.1); the checks of a division
-and a shift stay. An index computed
-from the variable otherwise (`a[i - 1]`, `a[2 * i]`), a bound that is
-another variable, a test on another collection: each keeps its check.
+and of a shift count below the width (§6.1), and that a conversion
+of an `int` at least zero to an unsigned type as wide,
+`xs.len() as u64`, fits; the checks of a division, a shift and a
+conversion stay. An index computed from the variable otherwise
+(`a[i - 1]`, `a[2 * i]`), a bound that is another variable, a test on
+another collection: each keeps its check.
 
 An index the source proves out of range is an error, not a check that
 will trap: a constant index or slice past the end of a fixed array; an
@@ -1360,6 +1376,13 @@ operators, conversions and constants in full.
   and wasm32. A binding is written against them, and an `int` passed to
   C is converted with `as`, which traps where it does not fit. There is no signed-size type in safe code: a call that returns
   a count or fails returns a `Result`, not minus one.
+
+Implementation status: #608 step 5. Lengths, capacities and indices
+are `int` in the checker, both backends and the runtime: an index
+below zero traps, `get` gives `None` for one, and a length, a capacity
+or a count below zero traps. Until step 5c renames them out of std and
+refuses them, `size` and `offset` are other names of `int`, and `uint`
+is still a type.
 
 ### 4.2 Literals
 
