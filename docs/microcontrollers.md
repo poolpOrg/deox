@@ -1,8 +1,8 @@
 # 32-bit targets under LLVM, and more microcontrollers: a design sketch
 
-Status: being built. Steps 1 and 2 of "How it would be built" are
-done: the LLVM backend builds for `wasi/wasm32`, `linux/386` and
-`linux/arm`. Each step's *Done* paragraph
+Status: being built. Steps 1 to 3 of "How it would be built" are
+done: the LLVM backend builds for every 32-bit target the C backend
+builds for, and for every `none/ARCH`. Each step's *Done* paragraph
 says what was built and how it is tested. It is written to find out
 what deoxlang needs to be a fit for more microcontrollers than the
 Cortex-M4 and the `rv32imac` it builds for today, and for the LLVM
@@ -94,8 +94,9 @@ them stays as it is. Only what is a pointer's width changes.
    - **The stack check.** `stackCheck` writes the prologue's check for
      a function, a closure and a leaf.
      - **Freestanding runtime** (`deox_free.h`, `target.FreeRuntime`):
-       the check is `dx_stack_limit` plus its 8 KiB margin, and
-       `noPanicCall` uses the same check with the bound added.
+       the check is `dx_stack_limit` plus its margin, 8 KiB until
+       step 3 read the runtime's own, and `noPanicCall` uses the same
+       check with the bound added.
      - **Hosted:** the check is the mask and the strip, in a pointer's
        integer type.
    - **The allocator.** A closure's environment comes from `dx_malloc`
@@ -197,6 +198,36 @@ them stays as it is. Only what is a pointer's width changes.
    with the C units.
    - **The test:** `TestFreestanding/arm` and `/riscv32` under both
      backends, in CI, which has the bare-metal gcc's libgcc.
+
+   *Done.* `buildFreestanding` generates the IR unit beside the C one
+   (with its debug metadata for `-g`). `freestandingIR` compiles it
+   for every `none/ARCH`, the 64-bit ones too, and the joined object
+   holds it:
+   - clang compiles it for the target's triple, with the machine's
+     flags (`target.ArchFlags`: the Cortex-M4's FPU and hard floats,
+     `rv32imac` and `ilp32`) and the `-m` flags of `$DEOX_CFLAGS`, so
+     that a kernel's `-mgeneral-regs-only` holds for the IR too;
+   - every function keeps a frame pointer, as the C units do with
+     `-fno-omit-frame-pointer`;
+   - every function is `nounwind`. A panic unwinds by the pad stack,
+     and arm's EHABI would otherwise make the object name
+     `__aeabi_unwind_cpp_pr1`, which no host links.
+
+   The freestanding runtime exports its margin as `dx_stack_margin`,
+   and the IR's checks, the prologue's and a `@nopanic` call's, load
+   it. A host that raises `DX_STACK_MARGIN` through `$DEOX_CFLAGS`
+   raises it for the IR as well, which settles the open question of
+   step 1.
+
+   Tested by `TestFreestanding`, whose every case now runs under both
+   backends: the program, its panic through `dx_host_panic`, pte.dx
+   and the object's undefined symbols. Locally that is amd64, arm64
+   and riscv64, the two last under qemu, plus `no-cleanup`, `margin`
+   and `general-regs`. CI, which has the bare-metal gcc's libgcc, also
+   runs `arm` and `riscv32` under qemu-arm and qemu-riscv32.
+
+   By hand: the `-g` build's object for amd64, arm and riscv32 leaves
+   undefined only the hooks and the compiler's helpers.
 4. **More microcontrollers, the RISC-V ESP32s first.**
    - **The ESP32s:**
      - The ESP32-C6 and H2 are `rv32imac`, as `none/riscv32` is. They
@@ -227,11 +258,5 @@ them stays as it is. Only what is a pointer's width changes.
   - Whether to do that, or to give the 32-bit C units a `__int128` of
     their own, is open until a program asks.
 
-- **The margin of a freestanding stack.** The IR's check is 8 KiB above
-  `dx_stack_limit`, which is `deox_free.h`'s default `DX_STACK_MARGIN`.
-  - A host may raise the margin through `$DEOX_CFLAGS`, which the C
-    unit sees and the IR does not.
-  - Whether the IR should read the margin from the C unit, as a
-    constant it exports, is open until a host asks.
 - **The site.** htdocs/targets.html lists what each target is built
   with. It says nothing of the backends yet.

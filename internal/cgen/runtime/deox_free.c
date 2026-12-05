@@ -7,6 +7,9 @@
 #include "deox_core.c"
 
 uintptr_t dx_stack_limit;
+/* DX_STACK_MARGIN as the LLVM backend's IR reads it: the IR is not
+ * compiled with the host's $DEOX_CFLAGS, the runtime is. */
+const uintptr_t dx_stack_margin = DX_STACK_MARGIN;
 
 /* The stack scrub's floor (deox_core.h): above the limit by room for
  * the scrub's own frames, or 0 when the host set no limit. */
