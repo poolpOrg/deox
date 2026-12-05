@@ -46,6 +46,17 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deoxlang needs a litt
 #if DX_SIMD_VECTORS && !defined(__clang__)
 #pragma GCC diagnostic ignored "-Wpsabi"
 #endif
+/* A Simd's shuffle (cgen's simdShuffle): the vector the compiler's
+ * __builtin_shufflevector makes, where it has one, gcc 12's and every
+ * clang's, which it turns into the target's permutes; elsewhere, and
+ * without vectors, the vector built lane by lane, which gcc took apart
+ * into general registers and the stack for some patterns. Each argument
+ * is parenthesized; the one not chosen is never compiled. */
+#if DX_SIMD_VECTORS && (defined(__clang__) || __GNUC__ >= 12)
+#define DX_SHUF(lanes, vec) vec
+#else
+#define DX_SHUF(lanes, vec) lanes
+#endif
 /* @cpu functions (docs/hwcrypto.md) are compiled for their features
  * where the compiler has vectors and the target attribute, on amd64
  * and arm64; elsewhere, under tcc and in the portable form, each is
