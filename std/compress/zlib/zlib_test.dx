@@ -7,12 +7,12 @@ fn unhex(s: string) -> string {
 
 fn noise(seed: u64, n: size) -> string {
     let mut state = seed
-    let mut sb = strbuf()
+    let mut sb = ""
     for _ in 0..n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(state >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn refused(data: string) -> string {
@@ -39,13 +39,13 @@ fn refused(data: string) -> string {
 }
 
 @test fn round_trips() -> Result[(), Error] {
-    let mut every = strbuf()
+    let mut every = ""
     for b in 0..256 { every.push_byte(b as u8) }
     let mut inputs = List[string]()
     inputs.push("")
     inputs.push("x")
     inputs.push(strings.repeat("zlib ", 40000))
-    inputs.push(every.into_string())
+    inputs.push(every)
     inputs.push(noise(1, 100000))
     inputs.push(strings.repeat(noise(2, 5000), 20))
     for data in inputs {
@@ -72,11 +72,11 @@ fn refused(data: string) -> string {
     }
     let mut at: size = 2
     while at < n {
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push(good[..at])
         sb.push_byte(good[at] ^ 0x04)
         sb.push(good[at + 1..])
-        if let Ok(_) = decompress(sb.into_string()) { assert(false, f"a flipped bit in byte {at} went unnoticed") }
+        if let Ok(_) = decompress(sb) { assert(false, f"a flipped bit in byte {at} went unnoticed") }
         at += 1
     }
     match decompress(compress(strings.repeat("\0", 1000000), 9), 1000) {

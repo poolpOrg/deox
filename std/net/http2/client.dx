@@ -220,9 +220,9 @@ pub fn (cc: ClientConn) close() {
 pub fn (cc: ClientConn) ping(stop: chan ()) -> Result[time.Duration, Error] {
     if cc.spent.load() == 2 { return Err(Unprocessed) }
     let n = cc.ping_seq.add(1)
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..8 { sb.push_byte(u8.truncate(n >> (56 - 8 * i))) }
-    let p = Ping{ data: sb.into_string(), reply: chan ()(1) }
+    let p = Ping{ data: sb, reply: chan ()(1) }
     let reply = p.reply.copy()
     let began = time.now()
     select {

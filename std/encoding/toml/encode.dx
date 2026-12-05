@@ -17,14 +17,14 @@ fn bare(k: string) -> bool {
 }
 
 // A key: bare when it can be, else a basic string.
-fn write_key(k: string, sb: mut strbuf) {
+fn write_key(k: string, sb: mut string) {
     if bare(k) { sb.push(k) } else { write_basic(k, &sb) }
 }
 
 // A string as a basic string, with escapes. Whole UTF-8 sequences go out
 // as they are, and a byte that is part of none as U+FFFD, so the output
 // is TOML whatever the string held.
-fn write_basic(s: string, sb: mut strbuf) {
+fn write_basic(s: string, sb: mut string) {
     sb.push_byte('"')
     let mut i: size = 0
     while i < s.len() {
@@ -56,7 +56,7 @@ fn write_basic(s: string, sb: mut strbuf) {
 // A string as a literal string when it has a quote or a backslash that
 // a basic string would escape and nothing a literal string cannot hold
 // or would hide (a tab), else as a basic string.
-fn write_string(s: string, sb: mut strbuf) {
+fn write_string(s: string, sb: mut string) {
     let mut wants = false
     let mut can = true
     for i in 0..s.len() {
@@ -88,7 +88,7 @@ fn float_text(x: f64) -> string {
     return t + ".0"
 }
 
-fn write_time(d: time.Date, sb: mut strbuf) {
+fn write_time(d: time.Date, sb: mut string) {
     sb.push(f"{d.hour:02}:{d.minute:02}:{d.second:02}")
     if d.nanos > 0 {
         let mut frac = f"{d.nanos:09}"
@@ -101,7 +101,7 @@ fn write_time(d: time.Date, sb: mut strbuf) {
 /// The Datetime as TOML writes it, in its own kind: a LocalDate stays a
 /// date, 1979-05-27.
 pub fn (d: Datetime) format() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let x = d.date
     match d.kind {
         LocalTime => write_time(x, &sb)
@@ -128,12 +128,12 @@ pub fn (d: Datetime) format() -> string {
             }
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 // A value on one line: a scalar, an array in brackets, a table in
 // braces.
-fn write_inline(v: Value, sb: mut strbuf) {
+fn write_inline(v: Value, sb: mut string) {
     match v {
         String(s)   => write_string(s, &sb)
         Integer(n)  => sb.push(f"{n}")
@@ -194,7 +194,7 @@ fn has_plain(t: Table) -> bool {
     return first_section(t) > 0
 }
 
-fn write_header(path: List[string], aot: bool, sb: mut strbuf) {
+fn write_header(path: List[string], aot: bool, sb: mut string) {
     if sb.len() > 0 { sb.push("\n") }
     sb.push(if aot { "[[" } else { "[" })
     for i in 0..path.len() {
@@ -220,7 +220,7 @@ fn first_section(t: Table) -> size {
 // The body of the table t, whose header is path: its keys in order, on
 // lines of their own, then the tables and arrays of tables that end it
 // under their headers.
-fn write_body(t: Table, path: mut List[string], sb: mut strbuf) {
+fn write_body(t: Table, path: mut List[string], sb: mut string) {
     let from = first_section(t)
     for i in 0..from {
         let v = t.vals.get(i) or continue
@@ -260,7 +260,7 @@ fn write_body(t: Table, path: mut List[string], sb: mut strbuf) {
 /// on one line. Parsing the document gives the Table back: keys in the
 /// same order, values of the same types.
 pub fn (v: Value) encode() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     match v {
         Table(t) => {
             let mut path = List[string]()
@@ -268,13 +268,13 @@ pub fn (v: Value) encode() -> string {
         }
         _        => write_inline(v, &sb)
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The TOML document for t.
 pub fn (t: Table) encode() -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut path = List[string]()
     write_body(t, &path, &sb)
-    return sb.into_string()
+    return sb
 }

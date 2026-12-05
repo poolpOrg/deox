@@ -199,7 +199,7 @@ fn request_task[H: http.Handler](slot: mut Option[quic.Stream], h: H, lim: Limit
         return
     }
     // DATA, then the trailers' HEADERS and the end (§4.1).
-    let mut body = strbuf()
+    let mut body = ""
     let mut trailed = false
     loop {
         match f.next(largest + 16) {
@@ -253,7 +253,7 @@ fn request_task[H: http.Handler](slot: mut Option[quic.Stream], h: H, lim: Limit
         abandon(&f, h3_message_error)
         return
     }
-    let mut req = http.request_to(method, target, body.into_string())
+    let mut req = http.request_to(method, target, body)
     req.proto = "HTTP/3"
     req.headers = head.headers.copy()
     req.headers.set("Host", authority)
@@ -270,10 +270,10 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
     let mut has_length = false
     for fl in fields { if fl.name == "content-length" { has_length = true } }
     if !has_length && !resp.is_streaming() && !head_only && !bodiless { fields.push(Field{ name: "content-length", value: f"{resp.body.len()}" }) }
-    let mut out = strbuf()
+    let mut out = ""
     put_frame(&out, frame_headers, p.q.encode(fields))
     if !bodiless && resp.body.len() > 0 { put_data(&out, resp.body) }
-    match f.s.write(out.into_string()) {
+    match f.s.write(out) {
         Ok(_)  => { }
         Err(e) => return Err(read_failure(e))
     }
@@ -283,9 +283,9 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
             match resp.produce(never()) {
                 Ok(piece) => match piece {
                     Some(d) => {
-                        let mut sb = strbuf()
+                        let mut sb = ""
                         put_data(&sb, d)
-                        match f.s.write(sb.into_string()) {
+                        match f.s.write(sb) {
                             Ok(_)  => { }
                             Err(e) => return Err(read_failure(e))
                         }
@@ -314,7 +314,7 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
 }
 
 // A body as DATA frames of at most 16 KB each.
-fn put_data(sb: mut strbuf, body: string) {
+fn put_data(sb: mut string, body: string) {
     let mut at: size = 0
     while at < body.len() {
         let n = if body.len() - at > 16384 { 16384 } else { body.len() - at }

@@ -46,13 +46,13 @@ let rfc5649: [2]string = [
 }
 
 fn noise(seed: u64, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 56))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn integrity(r: Result[string, Error]) -> bool {
@@ -63,12 +63,12 @@ fn integrity(r: Result[string, Error]) -> bool {
 }
 
 fn flip(s: string, bit: size) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..s.len() {
         let x = if i == bit / 8 { s[i] ^ u8.truncate(1 << (bit % 8)) } else { s[i] }
         b.push_byte(x)
     }
-    return b.into_string()
+    return b
 }
 
 @test fn round_trips_and_refusals() {
@@ -123,15 +123,15 @@ fn input_length(r: Result[string, Error]) -> bool {
     // alternative initial value with a length of 9 over one block.
     let c = cipher(kek) or panic("key")
     let (hi, lo) = block(c, (aiv << 32) | 9, 0, false)
-    let mut forged = strbuf()
+    let mut forged = ""
     for i in 0..8 as u64 { forged.push_byte(u8.truncate(hi >> (56 - 8 * i))) }
     for i in 0..8 as u64 { forged.push_byte(u8.truncate(lo >> (56 - 8 * i))) }
-    assert(integrity(unwrap_pad(kek, forged.into_string())), "a length past the block is refused")
+    assert(integrity(unwrap_pad(kek, forged)), "a length past the block is refused")
     let (hi2, lo2) = block(c, (aiv << 32) | 3, 0x6162_6300_0000_0001, false)
-    let mut padded = strbuf()
+    let mut padded = ""
     for i in 0..8 as u64 { padded.push_byte(u8.truncate(hi2 >> (56 - 8 * i))) }
     for i in 0..8 as u64 { padded.push_byte(u8.truncate(lo2 >> (56 - 8 * i))) }
-    assert(integrity(unwrap_pad(kek, padded.into_string())), "padding that is not zeros is refused")
+    assert(integrity(unwrap_pad(kek, padded)), "padding that is not zeros is refused")
 }
 
 // The time of an unwrap does not depend on the wrapped value, which is
