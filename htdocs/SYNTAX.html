@@ -1372,10 +1372,20 @@ left, and the type is <code>x</code>, <code>X</code>, <code>o</code>, or <code>b
 <code>f</code>, <code>e</code>, or <code>g</code> for floats; <code>.prec</code> is digits for floats and a maximum
 length for strings. <code>{255:08x}</code> is <code>000000ff</code>, <code>{3.14159:.2f}</code> is <code>3.14</code>,
 <code>{"ab":-4}</code> is <code>ab  </code>. An interpolated value must be a number, a string,
-or satisfy <code>Formattable</code>; the compiler reports the type that does not.</p>
+bytes, or satisfy <code>Formattable</code>, which a struct, an enum, a tuple, an
+array, a slice and a collection do when their parts do; the compiler
+reports the type that does not, and the part in the way.</p>
 <p>Without a spec: an integer is decimal; a <code>bool</code> is <code>true</code> or <code>false</code>; a
-<code>rune</code> is its character in UTF-8; a string is its bytes; a type with
-<code>format()</code> is what it returns. A float is the shortest decimal that
+<code>rune</code> is its character in UTF-8; a string is its bytes; <code>bytes</code> are
+lowercase hex; a type with <code>format()</code> is what it returns. A type without
+one derives its format from its parts (SPEC §3): <code>Point{x: 1, y: -2}</code>
+for a struct, its name without its type arguments and every field,
+private ones too; <code>Circle(1)</code> or <code>Dot</code> for an enum's variant, <code>Some(3)</code>
+and <code>None</code> for an <code>Option</code>; <code>(1, "a")</code> for a tuple; <code>[1, 2]</code> for a
+<code>List</code>, an array or a slice; <code>{1, 2}</code> for a <code>Set</code> and <code>{"a": 1}</code> for a
+<code>Map</code>, in the order they iterate. Inside one, a string or a rune is
+written as its literal is, quoted and escaped, <code>Person{name: "Ann",
+initial: 'A'}</code>, and a part with its own <code>format()</code> is that text. A float is the shortest decimal that
 reads back as the same value, as Go's <code>strconv</code> and Rust's <code>Display</code>
 print it, in plain notation when its exponent is between -4 and 20 and
 with <code>e</code> otherwise; <code>NaN</code>, <code>+Inf</code> and <code>-Inf</code> are spelled so. With

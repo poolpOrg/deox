@@ -547,7 +547,13 @@ field by field in declaration order (an enum by variant first, in
 declaration order, then payload; an <code>Option</code> with <code>None</code> first, as in
 Rust), where a float field orders nothing, since a derived
 comparison has no answer for NaN; and one whose fields all format formats as
-<code>Point{x: 1, y: 2}</code>. A type that declares <code>equals</code>, <code>hash</code>, <code>compare</code>
+<code>Point{x: 1, y: 2}</code>, an enum's variant as <code>Circle(1)</code>, a tuple as
+<code>(1, "a")</code> and a <code>List</code>, a <code>Set</code> and a <code>Map</code> as <code>[1, 2]</code>, <code>{1, 2}</code> and
+<code>{"a": 1}</code>, a string or a rune inside quoted and <code>bytes</code> in hex
+(SYNTAX §19). The derived format belongs to the type, so it shows
+every field, private ones too; a type that hides something declares
+its own, and a <code>Secret</code>, or what holds one, does not format at all
+(docs/secrets.md). A type that declares <code>equals</code>, <code>hash</code>, <code>compare</code>
 or <code>format</code> uses its own; a resource and a <code>shared T</code> derive
 formatting but neither equality nor ordering, which identity would
 make ambiguous. Nothing is written to get the derived behaviour.</li>
