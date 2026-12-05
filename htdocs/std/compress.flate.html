@@ -52,7 +52,7 @@ let data = flate.inflate(packed)?</code></pre>
 <li><a href="#inflater"><code>pub fn inflater() -&gt; Inflater</code></a></li>
 <li><a href="#inflate"><code>pub fn inflate(data: string) -&gt; Result[string, Error]</code></a></li>
 <li><a href="#inflate_max"><code>pub fn inflate_max(data: string, max: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#inflate_into"><code>pub fn inflate_into(out: mut strbuf, data: string, max: size) -&gt; Result[size, Error]</code></a></li>
+<li><a href="#inflate_into"><code>pub fn inflate_into(out: mut string, data: string, max: size) -&gt; Result[size, Error]</code></a></li>
 <li><a href="#deflater"><code>pub fn deflater(level: int) -&gt; Deflater</code></a></li>
 <li><a href="#deflate"><code>pub fn deflate(data: string, level: int) -&gt; string</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -68,15 +68,15 @@ let data = flate.inflate(packed)?</code></pre>
 <li><a href="#Inflater.done"><code>pub fn (z: Inflater) done() -&gt; bool</code></a></li>
 <li><a href="#Inflater.consumed"><code>pub fn (z: Inflater) consumed() -&gt; size</code></a></li>
 <li><a href="#Inflater.unread"><code>pub fn (z: Inflater) unread() -&gt; string</code></a></li>
-<li><a href="#Inflater.run"><code>pub fn (z: mut Inflater) run(out: mut strbuf, limit: size) -&gt; Result[Progress, Error]</code></a></li>
+<li><a href="#Inflater.run"><code>pub fn (z: mut Inflater) run(out: mut string, limit: size) -&gt; Result[Progress, Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#Deflater"><code>pub struct Deflater { ... }</code></a>
 <ul>
 <li><a href="#Deflater.reset"><code>pub fn (d: mut Deflater) reset()</code></a></li>
 <li><a href="#Deflater.level"><code>pub fn (d: Deflater) level() -&gt; int</code></a></li>
-<li><a href="#Deflater.add"><code>pub fn (d: mut Deflater) add(out: mut strbuf, data: string, last: bool)</code></a></li>
-<li><a href="#Deflater.sync"><code>pub fn (d: mut Deflater) sync(out: mut strbuf)</code></a></li>
+<li><a href="#Deflater.add"><code>pub fn (d: mut Deflater) add(out: mut string, data: string, last: bool)</code></a></li>
+<li><a href="#Deflater.sync"><code>pub fn (d: mut Deflater) sync(out: mut string)</code></a></li>
 </ul>
 </li>
 </ul>
@@ -102,7 +102,7 @@ is limited to default_max_output bytes.</p>
 <p>inflate with a limit of max bytes of output, past which the result
 is TooLarge.</p>
 <h3 id="inflate_into"><a href="#inflate_into">fn inflate_into</a></h3>
-<pre>pub fn inflate_into(out: mut <a href="prelude.html#strbuf">strbuf</a>, data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<pre>pub fn inflate_into(out: mut string, data: string, max: size) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
 <p>Decodes the DEFLATE stream at the start of data, appending at most
 max bytes to out, and returns how many bytes of data the stream
 took: what a container format needs to find its trailer.</p>
@@ -149,7 +149,7 @@ stream, for TooLarge it names the limit.</p>
     // private fields omitted
 }</pre>
 <p>A decoder fed its input a piece at a time. The output is appended
-to a strbuf the caller holds, whose last 32 KiB the decoder reads
+to a string the caller holds, whose last 32 KiB the decoder reads
 back as the window.</p>
 <h4 id="Inflater.feed"><a href="#Inflater.feed">fn (Inflater) feed</a></h4>
 <div class="method">
@@ -180,7 +180,7 @@ length: it ends on a byte boundary and what follows is not touched.</p>
 </div>
 <h4 id="Inflater.run"><a href="#Inflater.run">fn (Inflater) run</a></h4>
 <div class="method">
-<pre>pub fn (z: mut <a href="#Inflater">Inflater</a>) run(out: mut <a href="prelude.html#strbuf">strbuf</a>, limit: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Progress">Progress</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (z: mut <a href="#Inflater">Inflater</a>) run(out: mut string, limit: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Progress">Progress</a>, <a href="#Error">Error</a>]</pre>
 <p>Decodes into out until the stream ends, the input runs out, or out
 holds limit bytes or a few more. out must keep the last 32 KiB this
 decoder has produced, at its end; what lies before them may be
@@ -191,7 +191,7 @@ anything, or dropped between calls.</p>
     // private fields omitted
 }</pre>
 <p>A compressor fed its input a piece at a time. The output is
-appended to a strbuf the caller holds.</p>
+appended to a string the caller holds.</p>
 <h4 id="Deflater.reset"><a href="#Deflater.reset">fn (Deflater) reset</a></h4>
 <div class="method">
 <pre>pub fn (d: mut <a href="#Deflater">Deflater</a>) reset()</pre>
@@ -208,7 +208,7 @@ finished or not.</p>
 </div>
 <h4 id="Deflater.add"><a href="#Deflater.add">fn (Deflater) add</a></h4>
 <div class="method">
-<pre>pub fn (d: mut <a href="#Deflater">Deflater</a>) add(out: mut <a href="prelude.html#strbuf">strbuf</a>, data: string, last: bool)</pre>
+<pre>pub fn (d: mut <a href="#Deflater">Deflater</a>) add(out: mut string, data: string, last: bool)</pre>
 <p>Compresses data onto the stream, appending to out the whole bytes
 that are ready. last ends the stream; anything added after that is
 ignored. Matches reach back into earlier calls&#39; data, so cutting
@@ -216,7 +216,7 @@ the input in pieces costs only a block boundary at each cut.</p>
 </div>
 <h4 id="Deflater.sync"><a href="#Deflater.sync">fn (Deflater) sync</a></h4>
 <div class="method">
-<pre>pub fn (d: mut <a href="#Deflater">Deflater</a>) sync(out: mut <a href="prelude.html#strbuf">strbuf</a>)</pre>
+<pre>pub fn (d: mut <a href="#Deflater">Deflater</a>) sync(out: mut string)</pre>
 <p>Ends the current block and pads to a byte boundary with an empty
 stored block, so that everything added so far can be decoded from
 the bytes in out. A no-op once the stream has ended.</p>

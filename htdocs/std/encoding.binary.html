@@ -36,7 +36,7 @@
 <h1>package binary</h1>
 <p><code>import &quot;encoding/binary&quot;</code></p>
 <p>Fixed-width integers as bytes, little- and big-endian: appended to
-a strbuf, read from a string at an offset, read from and written to
+a string, read from a string at an offset, read from and written to
 a slice of bytes. Each is one unaligned load or store, with one
 bounds check.</p>
 <pre><code>binary.push_u32_be(&amp;sb, 0xCAFEBABE)
@@ -44,12 +44,12 @@ let n = binary.u32_be(header, 4)
 binary.put_u64_le(&amp;block[8..16], 0, counter)</code></pre>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#push_u16_le"><code>pub fn push_u16_le(sb: mut strbuf, v: u16)</code></a></li>
-<li><a href="#push_u16_be"><code>pub fn push_u16_be(sb: mut strbuf, v: u16)</code></a></li>
-<li><a href="#push_u32_le"><code>pub fn push_u32_le(sb: mut strbuf, v: u32)</code></a></li>
-<li><a href="#push_u32_be"><code>pub fn push_u32_be(sb: mut strbuf, v: u32)</code></a></li>
-<li><a href="#push_u64_le"><code>pub fn push_u64_le(sb: mut strbuf, v: u64)</code></a></li>
-<li><a href="#push_u64_be"><code>pub fn push_u64_be(sb: mut strbuf, v: u64)</code></a></li>
+<li><a href="#push_u16_le"><code>pub fn push_u16_le(sb: mut string, v: u16)</code></a></li>
+<li><a href="#push_u16_be"><code>pub fn push_u16_be(sb: mut string, v: u16)</code></a></li>
+<li><a href="#push_u32_le"><code>pub fn push_u32_le(sb: mut string, v: u32)</code></a></li>
+<li><a href="#push_u32_be"><code>pub fn push_u32_be(sb: mut string, v: u32)</code></a></li>
+<li><a href="#push_u64_le"><code>pub fn push_u64_le(sb: mut string, v: u64)</code></a></li>
+<li><a href="#push_u64_be"><code>pub fn push_u64_be(sb: mut string, v: u64)</code></a></li>
 <li><a href="#u16_le"><code>pub fn u16_le(s: string, at: size) -&gt; u16</code></a></li>
 <li><a href="#u16_be"><code>pub fn u16_be(s: string, at: size) -&gt; u16</code></a></li>
 <li><a href="#u32_le"><code>pub fn u32_le(s: string, at: size) -&gt; u32</code></a></li>
@@ -72,27 +72,27 @@ binary.put_u64_le(&amp;block[8..16], 0, counter)</code></pre>
 <h2>Functions</h2>
 <h3 id="push_u16_le"><a href="#push_u16_le">fn push_u16_le</a></h3>
 <pre>@noblock
-pub fn push_u16_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u16)</pre>
+pub fn push_u16_le(sb: mut string, v: u16)</pre>
 <p>Appends v to sb as two bytes, least significant first.</p>
 <h3 id="push_u16_be"><a href="#push_u16_be">fn push_u16_be</a></h3>
 <pre>@noblock
-pub fn push_u16_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u16)</pre>
+pub fn push_u16_be(sb: mut string, v: u16)</pre>
 <p>Appends v to sb as two bytes, most significant first.</p>
 <h3 id="push_u32_le"><a href="#push_u32_le">fn push_u32_le</a></h3>
 <pre>@noblock
-pub fn push_u32_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u32)</pre>
+pub fn push_u32_le(sb: mut string, v: u32)</pre>
 <p>Appends v to sb as four bytes, least significant first.</p>
 <h3 id="push_u32_be"><a href="#push_u32_be">fn push_u32_be</a></h3>
 <pre>@noblock
-pub fn push_u32_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u32)</pre>
+pub fn push_u32_be(sb: mut string, v: u32)</pre>
 <p>Appends v to sb as four bytes, most significant first.</p>
 <h3 id="push_u64_le"><a href="#push_u64_le">fn push_u64_le</a></h3>
 <pre>@noblock
-pub fn push_u64_le(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u64)</pre>
+pub fn push_u64_le(sb: mut string, v: u64)</pre>
 <p>Appends v to sb as eight bytes, least significant first.</p>
 <h3 id="push_u64_be"><a href="#push_u64_be">fn push_u64_be</a></h3>
 <pre>@noblock
-pub fn push_u64_be(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u64)</pre>
+pub fn push_u64_be(sb: mut string, v: u64)</pre>
 <p>Appends v to sb as eight bytes, most significant first.</p>
 <h3 id="u16_le"><a href="#u16_le">fn u16_le</a></h3>
 <pre>@noalloc @noblock

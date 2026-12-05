@@ -148,7 +148,7 @@ are nanoseconds, as there.</p>
 <li><a href="#no_viable_path"><code>pub let no_viable_path: u64 = 0x10</code></a></li>
 <li><a href="#code_name"><code>pub fn code_name(code: u64) -&gt; string</code></a></li>
 <li><a href="#varint_len"><code>pub fn varint_len(v: u64) -&gt; size</code></a></li>
-<li><a href="#put_varint"><code>pub fn put_varint(sb: mut strbuf, v: u64)</code></a></li>
+<li><a href="#put_varint"><code>pub fn put_varint(sb: mut string, v: u64)</code></a></li>
 <li><a href="#read_varint"><code>pub fn read_varint(s: string, at: size) -&gt; Option[(u64, size)]</code></a></li>
 <li><a href="#reset_code"><code>pub fn reset_code(e: io.Error) -&gt; Option[u64]</code></a></li>
 <li><a href="#config"><code>pub fn config(alpn: List[string]) -&gt; ClientConfig</code></a></li>
@@ -246,7 +246,7 @@ are nanoseconds, as there.</p>
 <ul>
 <li><a href="#Frame.kind"><code>pub fn (f: Frame) kind() -&gt; u64</code></a></li>
 <li><a href="#Frame.is_ack_eliciting"><code>pub fn (f: Frame) is_ack_eliciting() -&gt; bool</code></a></li>
-<li><a href="#Frame.encode"><code>pub fn (f: Frame) encode(sb: mut strbuf)</code></a></li>
+<li><a href="#Frame.encode"><code>pub fn (f: Frame) encode(sb: mut string)</code></a></li>
 </ul>
 </li>
 <li><a href="#Level"><code>pub enum Level { ... }</code></a></li>
@@ -360,7 +360,7 @@ CRYPTO_ERROR(n) for TLS&#39;s alert n, or the number in hex.</p>
 <pre>pub fn varint_len(v: u64) -&gt; size</pre>
 <p>How many bytes put_varint writes for v: 1, 2, 4 or 8.</p>
 <h3 id="put_varint"><a href="#put_varint">fn put_varint</a></h3>
-<pre>pub fn put_varint(sb: mut <a href="prelude.html#strbuf">strbuf</a>, v: u64)</pre>
+<pre>pub fn put_varint(sb: mut string, v: u64)</pre>
 <p>Appends v as a variable-length integer (RFC 9000 §16) in the fewest
 bytes. Panics past max_varint.</p>
 <h3 id="read_varint"><a href="#read_varint">fn read_varint</a></h3>
@@ -835,7 +835,7 @@ packet (§13.2): every frame but ACK, PADDING and CONNECTION_CLOSE.</p>
 </div>
 <h4 id="Frame.encode"><a href="#Frame.encode">fn (Frame) encode</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) encode(sb: mut <a href="prelude.html#strbuf">strbuf</a>)</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) encode(sb: mut string)</pre>
 <p>Appends the frame. A STREAM frame is written with its length, so
 that another frame may follow it. Panics on what the wire cannot
 carry: a number past max_varint, a token or connection ID of the

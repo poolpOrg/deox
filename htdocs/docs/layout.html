@@ -207,7 +207,7 @@ trivially copyable.</li>
 <li><code>T.read(s: string, at: size) -&gt; Option[T]</code> and <code>T.get(xs: []u8, at:
 size) -&gt; Option[T]</code>, <code>None</code> when fewer than <code>T.wire_size</code> bytes follow
 <code>at</code>;</li>
-<li><code>v.push(sb: mut strbuf)</code>, which appends the byte form, and <code>v.put(xs:
+<li><code>v.push(sb: mut string)</code>, which appends the byte form, and <code>v.put(xs:
 mut []u8, at: size)</code>, which writes it and, out of range, panics and
 writes nothing, as <code>binary.put_u16_be</code> does.</li>
 </ul>
