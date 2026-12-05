@@ -231,7 +231,7 @@ the built-in numbers, and `Complex` is a struct. The n-dimensional
 transforms work on a pair of real tensors instead:
 
 ```
-pub struct ComplexTensor[T: float] {
+pub struct ComplexTensor[T: floating] {
     pub re: tensor.Tensor[T]
     pub im: tensor.Tensor[T]
 }

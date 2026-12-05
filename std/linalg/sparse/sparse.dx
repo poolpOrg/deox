@@ -22,7 +22,7 @@ let max_dim: size = 4294967295
 
 /// A matrix being built: triplets (i, j, v), in any order and with
 /// repeats, which to_csr and to_csc add.
-pub struct Coo[T: float] {
+pub struct Coo[T: floating] {
     rows: size
     cols: size
     is: List[u32]
@@ -33,7 +33,7 @@ pub struct Coo[T: float] {
 /// A matrix of rows by cols stored by rows: row i's column indices,
 /// sorted, are indices()[indptr()[i]..indptr()[i + 1]], and its
 /// elements are values() at the same places.
-pub struct Csr[T: float] {
+pub struct Csr[T: floating] {
     rows: size
     cols: size
     ptr: List[size]
@@ -43,7 +43,7 @@ pub struct Csr[T: float] {
 
 /// A matrix of rows by cols stored by columns: column j's row indices,
 /// sorted, are indices()[indptr()[j]..indptr()[j + 1]].
-pub struct Csc[T: float] {
+pub struct Csc[T: floating] {
     rows: size
     cols: size
     ptr: List[size]
@@ -53,7 +53,7 @@ pub struct Csc[T: float] {
 
 /// An empty matrix of rows by cols to push triplets into. Panics on a
 /// dimension past 4294967295, which a u32 index cannot reach.
-pub fn builder[T: float](rows: size, cols: size) -> Coo[T] {
+pub fn builder[T: floating](rows: size, cols: size) -> Coo[T] {
     if rows > max_dim || cols > max_dim {
         panic(f"sparse: a matrix of {rows} by {cols}: a dimension is at most 4294967295, as the indices are u32")
     }
@@ -62,7 +62,7 @@ pub fn builder[T: float](rows: size, cols: size) -> Coo[T] {
 
 /// The matrix of t, a tensor of rank 2, keeping each element whose
 /// magnitude is above drop: every one but the zeros for a drop of 0.
-pub fn from_dense[T: float](t: tensor.Tensor[T], drop: T) -> Csr[T] {
+pub fn from_dense[T: floating](t: tensor.Tensor[T], drop: T) -> Csr[T] {
     if t.rank() != 2 {
         panic(f"sparse: from_dense of a tensor of shape {t.shape_text()}: it takes a matrix, of rank 2")
     }
@@ -361,7 +361,7 @@ pub fn (a: Csc[T]) to_dense() -> tensor.Tensor[T] {
 
 // The element at minor index m of the major line from lo to hi, by
 // binary search, or zero.
-fn find[T: float](idx: []u32, val: []T, lo: size, hi: size, m: size) -> T {
+fn find[T: floating](idx: []u32, val: []T, lo: size, hi: size, m: size) -> T {
     let mut l = lo
     let mut h = hi
     while l < h {
@@ -377,7 +377,7 @@ fn find[T: float](idx: []u32, val: []T, lo: size, hi: size, m: size) -> T {
 // counted by minor index, then by major, both stable, so that each line
 // is sorted and its repeats are next to each other in the order they
 // were pushed, and added.
-fn compress[T: float](nmaj: size, nmin: size, maj: []u32, min: []u32, vs: []T) -> (List[size], List[u32], List[T]) {
+fn compress[T: floating](nmaj: size, nmin: size, maj: []u32, min: []u32, vs: []T) -> (List[size], List[u32], List[T]) {
     let n = vs.len()
     // By minor index first.
     let mut order = List[size].with_capacity(n)
@@ -431,7 +431,7 @@ fn compress[T: float](nmaj: size, nmin: size, maj: []u32, min: []u32, vs: []T) -
 
 // A compressed matrix of nmaj lines of nmin indices, compressed the
 // other way: nmin lines of nmaj, each sorted, as SciPy's csr_tocsc.
-fn flip[T: float](nmaj: size, nmin: size, ptr: []size, idx: []u32, val: []T) -> (List[size], List[u32], List[T]) {
+fn flip[T: floating](nmaj: size, nmin: size, ptr: []size, idx: []u32, val: []T) -> (List[size], List[u32], List[T]) {
     let n = val.len()
     let mut out_ptr = List[size].with_capacity(nmin + 1)
     for _ in 0..nmin + 1 { out_ptr.push(0) }

@@ -9,13 +9,13 @@
 import "task"
 
 // What the tasks of a split share: the plan and the parts transformed.
-struct Shared[T: float] {
+struct Shared[T: floating] {
     plan: Plan[T]
     re: List[T]
     im: List[T]
 }
 
-fn copied[T: float](xs: []T) -> List[T] {
+fn copied[T: floating](xs: []T) -> List[T] {
     let mut out = List[T].with_capacity(xs.len())
     for i in 0..xs.len() { out.push(xs[i]) }
     return out
@@ -23,7 +23,7 @@ fn copied[T: float](xs: []T) -> List[T] {
 
 // The groups 0 to groups of g, in parts transform_groups computes one
 // task each: part i is groups·i/parts to groups·(i + 1)/parts.
-fn split_groups[T: float](p: Plan[T], re: []T, im: []T, g: Lines, groups: size, parts: size, inverse: bool) -> List[List[T]] {
+fn split_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, groups: size, parts: size, inverse: bool) -> List[List[T]] {
     let sh = ref Shared[T]{ plan: p.copy(), re: copied(re), im: copied(im) }
     let mut hs = List[task.Handle[List[T]]]()
     with s = task.scope() {
@@ -44,7 +44,7 @@ fn split_groups[T: float](p: Plan[T], re: []T, im: []T, g: Lines, groups: size, 
 }
 
 // What the tasks of a split of real transforms share.
-struct SharedReal[T: float] {
+struct SharedReal[T: floating] {
     plan: RealPlan[T]
     re: List[T]
     im: List[T]
@@ -53,7 +53,7 @@ struct SharedReal[T: float] {
 // The real transforms of the lines of g in data, in parts real_lines
 // computes one task each: part i is lines count·i/parts to
 // count·(i + 1)/parts.
-fn split_real[T: float](p: RealPlan[T], data: []T, g: Lines, parts: size) -> List[List[T]] {
+fn split_real[T: floating](p: RealPlan[T], data: []T, g: Lines, parts: size) -> List[List[T]] {
     let sh = ref SharedReal[T]{ plan: p.copy(), re: copied(data), im: List[T]() }
     let mut hs = List[task.Handle[List[T]]]()
     with s = task.scope() {
@@ -75,7 +75,7 @@ fn split_real[T: float](p: RealPlan[T], data: []T, g: Lines, parts: size) -> Lis
 
 // The real inverse transforms of the lines of g, in parts
 // real_inverse_lines computes one task each.
-fn split_real_inverse[T: float](p: RealPlan[T], re: []T, im: []T, g: Lines, parts: size) -> List[List[T]] {
+fn split_real_inverse[T: floating](p: RealPlan[T], re: []T, im: []T, g: Lines, parts: size) -> List[List[T]] {
     let sh = ref SharedReal[T]{ plan: p.copy(), re: copied(re), im: copied(im) }
     let mut hs = List[task.Handle[List[T]]]()
     with s = task.scope() {

@@ -179,7 +179,7 @@ side. `format()` writes `1+2i`, and `-0` and `nan` as Python does.
 How "over the floats" is expressed was the first open question, and
 is settled (on issue #81): `Complex` is bounded by `numeric`, so
 Gaussian integers and `Complex[Rational]` stay in; the elementary
-functions are package functions over `Complex[T: float]`, a new
+functions are package functions over `Complex[T: floating]`, a new
 marker beside `numeric` (§11.1), `complex.exp(z)` as Go's
 `cmplx.Exp(z)`; and `/`, a method, is on `Complex[T]` for every `T`,
 by the textbook `a * conj(b) / norm(b)`: exact for rationals,
@@ -282,8 +282,8 @@ Each step stands alone, with its own test:
    enough that every float result is exact; `z * 2.0`, `2.0 * z`, `z /
    2.0` and the compound assignments; and the text.
 3. **The float functions and division.** `/`, `abs`, `arg`, `polar`,
-   `rect`, and the elementary functions over `Complex[T: float]`, which
-   adds the `float` marker to internal/types and the checker, with a
+   `rect`, and the elementary functions over `Complex[T: floating]`, which
+   adds the `floating` marker to internal/types and the checker, with a
    test of its own. Test:
    `scripts/cmath_vectors.py` writes the values `cmath` gives over a
    grid of finite points, the axes, the branch cuts with both signs of

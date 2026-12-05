@@ -111,7 +111,7 @@ func (c *Checker) notRing(t types.Type, field bool) string {
 			return ""
 		}
 		if _, isParam := t.(*types.TypeParam); isParam && field && !types.IsFloatMarker(t) {
-			return "it may be an integer, whose / truncates, which is not the inverse of *; bound it by float"
+			return "it may be an integer, whose / truncates, which is not the inverse of *; bound it by floating"
 		}
 		if field && !types.IsFloatMarker(t) {
 			return "an integer is no field: its / truncates, which is not the inverse of *; bound the parameter by ring, or convert to a float"
