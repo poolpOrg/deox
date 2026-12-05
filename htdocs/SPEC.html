@@ -541,8 +541,10 @@ shareable across tasks (§6.3).</li>
 <li><strong>Equality, hashing, ordering and formatting are derived.</strong> A struct,
 an enum or a tuple whose fields all compare has <code>==</code>; one whose fields
 all hash is <code>hashable</code>; one whose fields are all ordered is ordered,
-field by field in declaration order (an enum by variant first, then
-payload); and one whose fields all format formats as
+field by field in declaration order (an enum by variant first, in
+declaration order, then payload; an <code>Option</code> with <code>None</code> first, as in
+Rust), where a float field orders nothing, since a derived
+comparison has no answer for NaN; and one whose fields all format formats as
 <code>Point{x: 1, y: 2}</code>. A type that declares <code>equals</code>, <code>hash</code>, <code>compare</code>
 or <code>format</code> uses its own; a resource and a <code>shared T</code> derive
 formatting but neither equality nor ordering, which identity would
