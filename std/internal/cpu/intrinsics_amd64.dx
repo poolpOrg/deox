@@ -68,11 +68,14 @@
 /// The product of the low 32 bits of each lane of a and of b, each
 /// lane's 64 bits whole (VPMULUDQ on a ymm register): the high halves
 /// are not read. The multiply of Poly1305's vector kernels, whose limbs
-/// are 26 bits.
-@cpu("avx2") @noalloc @nopanic @noblock @builtin pub fn mul32_256(a: Simd[u64, 4], b: Simd[u64, 4]) -> Simd[u64, 4]
+/// are 26 bits, and of ML-DSA's NTT. @ct: an integer multiply of
+/// vector lanes takes the same time whatever the operands, on every
+/// core that has it, as the constant-time code of OpenSSL and of the
+/// reference ML-DSA and ML-KEM on AVX2 takes it to.
+@cpu("avx2") @ct @noalloc @nopanic @noblock @builtin pub fn mul32_256(a: Simd[u64, 4], b: Simd[u64, 4]) -> Simd[u64, 4]
 
 /// mul32_256 on eight lanes (VPMULUDQ on a zmm register).
-@cpu("avx512") @noalloc @nopanic @noblock @builtin pub fn mul32_512(a: Simd[u64, 8], b: Simd[u64, 8]) -> Simd[u64, 8]
+@cpu("avx512") @ct @noalloc @nopanic @noblock @builtin pub fn mul32_512(a: Simd[u64, 8], b: Simd[u64, 8]) -> Simd[u64, 8]
 
 /// Two rounds of SHA-256 on the state in abef and cdgh, with the
 /// message words and constants in lanes 0 and 1 of wk; the new abef

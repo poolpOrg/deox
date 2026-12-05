@@ -1,0 +1,82 @@
+// lanes.dx's NTT, inverse NTT and products against the scalar code,
+// coefficient for coefficient, on polynomials of every coefficient
+// below q, the edges among them, from a counter through a mixer.
+
+fn mix(i: u64) -> u64 {
+    let mut z = u64.wrapping_add(u64.wrapping_mul(i, 0x9e3779b97f4a7c15), 0x9e3779b97f4a7c15)
+    z = u64.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9)
+    z = u64.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111eb)
+    return z ^ (z >> 31)
+}
+
+// Polynomial n: uniform below q, or all at one of the edges.
+fn poly_n(n: u64) -> Poly {
+    let mut a = zero()
+    for c in 0..256 as size {
+        a.c[c] = match n % 8 {
+            0 => 0
+            1 => q - 1
+            2 => if c % 2 == 0 { q - 1 } else { 0 }
+            _ => u32.truncate(mix(n * 256 + c as u64) % q as u64)
+        }
+    }
+    return a
+}
+
+fn same(a: Poly, b: Poly, what: string) {
+    for c in 0..256 as size { assert(declassify(a.c[c]) == declassify(b.c[c]), f"{what}: coefficient {c}") }
+}
+
+@test fn lanes_are_the_scalar_code() {
+    for n in 0..64 as u64 {
+        let mut f = poly_n(n)
+        let mut g = f
+        ntt(&f)
+        ntt_scalar(&g)
+        same(f, g, f"ntt {n}")
+        let mut h = poly_n(n)
+        let mut k = h
+        inverse_ntt(&h)
+        inverse_ntt_scalar(&k)
+        same(h, k, f"inverse_ntt {n}")
+        // The inverse undoes the NTT, up to the Montgomery factor the
+        // scalar code leaves as well.
+        let mut w = poly_n(n)
+        let mut v = w
+        ntt(&w)
+        inverse_ntt(&w)
+        ntt_scalar(&v)
+        inverse_ntt_scalar(&v)
+        same(w, v, f"inverse of ntt {n}")
+        let a = poly_n(n + 101)
+        let b = poly_n(n + 7)
+        let mut pub_a = [256]u32{}
+        for c in 0..256 as size { pub_a[c] = declassify(a.c[c]) }
+        let mut x = poly_n(n + 13)
+        let mut y = x
+        mul_acc_public(&x, pub_a, b)
+        mul_acc_public_scalar(&y, pub_a, b)
+        same(x, y, f"mul_acc_public {n}")
+        same(product(a, b), product_scalar(a, b), f"product {n}")
+    }
+}
+
+@bench fn ntt_on_lanes(n: int) {
+    let mut f = poly_n(5)
+    for _ in 0..n { ntt(&f) }
+}
+
+@bench fn ntt_scalar_code(n: int) {
+    let mut f = poly_n(5)
+    for _ in 0..n { ntt_scalar(&f) }
+}
+
+@bench fn inverse_ntt_on_lanes(n: int) {
+    let mut f = poly_n(5)
+    for _ in 0..n { inverse_ntt(&f) }
+}
+
+@bench fn inverse_ntt_scalar_code(n: int) {
+    let mut f = poly_n(5)
+    for _ in 0..n { inverse_ntt_scalar(&f) }
+}
