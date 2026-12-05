@@ -1,0 +1,45 @@
+#!/bin/sh
+# deox-sandbox: the compiler as deox-play runs it, inside bubblewrap.
+#
+# deox-play runs `deox web` and `deox fmt` on whatever the page sends,
+# in a fresh directory it makes, and is started with -deox naming this
+# script. The compiler and the clang, wasm-ld and binaryen it runs see:
+#
+#   - /usr and /opt/deox, read-only, and nothing else of the system
+#     (no /etc, no /home, no /srv, no /var);
+#   - a /tmp of their own, empty, and the request's directory, the only
+#     places they can write;
+#   - no network, no other process, no host name: every namespace is
+#     unshared, and they all die with deox-play's request.
+#
+# The limits on memory, processes and CPU are the service's
+# (deox-play.service); the time limit is deox-play's -timeout, which
+# kills this script's process group. The file-size limit is here.
+set -eu
+
+ulimit -f 65536 # 64 MiB, in 1 KiB blocks: no file larger than that
+ulimit -c 0
+
+here=$(pwd)
+exec /usr/bin/bwrap \
+	--unshare-all \
+	--die-with-parent \
+	--ro-bind /usr /usr \
+	--symlink usr/bin /bin \
+	--symlink usr/lib /lib \
+	--symlink usr/lib64 /lib64 \
+	--symlink usr/sbin /sbin \
+	--ro-bind /opt/deox /opt/deox \
+	--proc /proc \
+	--dev /dev \
+	--tmpfs /tmp \
+	--bind "$here" "$here" \
+	--chdir "$here" \
+	--clearenv \
+	--setenv PATH /opt/deox/bin:/opt/deox/toolchain/binaryen/bin:/usr/bin \
+	--setenv HOME /tmp \
+	--setenv TMPDIR /tmp \
+	--setenv LANG C.UTF-8 \
+	--setenv WASI_SYSROOT /opt/deox/toolchain/wasi-sysroot \
+	--setenv DEOX_WASM_CLANG clang-20 \
+	/opt/deox/bin/deox "$@"

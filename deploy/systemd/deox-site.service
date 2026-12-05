@@ -1,0 +1,21 @@
+# Publishes the site: .github/workflows/site.yml commits the built site
+# to the branch `site`, and this takes its last commit. nginx serves
+# /srv/deox/site/htdocs as it is.
+[Unit]
+Description=Pull the deox website from the branch site
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=deox-site
+Group=deox-site
+WorkingDirectory=/srv/deox/site
+ExecStart=/usr/bin/git fetch -q --depth 1 origin site
+ExecStart=/usr/bin/git reset -q --hard FETCH_HEAD
+ExecStart=/usr/bin/git gc -q --auto
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/deox/site
+NoNewPrivileges=yes
