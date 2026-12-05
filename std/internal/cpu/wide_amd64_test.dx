@@ -143,7 +143,11 @@ fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
     for t in 0 as u64..16 {
         let a = noise64(2 * t)
         let b = noise64(2 * t + 1)
-        let r = mul32_256([a[0], a[1], a[2], a[3]], [b[0], b[1], b[2], b[3]])
+        // Typed: an untyped literal given to a @ct intrinsic is taken as
+        // secret lanes.
+        let av: Simd[u64, 4] = [a[0], a[1], a[2], a[3]]
+        let bv: Simd[u64, 4] = [b[0], b[1], b[2], b[3]]
+        let r = mul32_256(av, bv)
         for i in 0..4 as size {
             assert(r[i] == u64.wrapping_mul(a[i] & 0xFFFF_FFFF, b[i] & 0xFFFF_FFFF), "mul32_256 multiplies the low halves")
         }

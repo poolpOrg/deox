@@ -1,0 +1,37 @@
+// The NTT and the products in its form on AVX2's 256-bit registers
+// where the CPU has them (std/internal/cpu.avx2(), DEOX_CPU=-avx2 to
+// leave them), and on SSE2's two halves where it has not: lanes.dx's
+// code, compiled for each.
+import "internal/cpu"
+
+fn ntt(f: mut Poly) {
+    if cpu.avx2() { ntt_avx2(&f) } else { ntt_lanes(&f) }
+}
+
+fn inverse_ntt(f: mut Poly) {
+    if cpu.avx2() { inverse_ntt_avx2(&f) } else { inverse_ntt_lanes(&f) }
+}
+
+fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
+    if cpu.avx2() { mul_acc_public_avx2(&acc, a, b) } else { mul_acc_public_lanes(&acc, a, b) }
+}
+
+fn mul_acc(acc: mut Poly, a: Poly, b: Poly) {
+    if cpu.avx2() { mul_acc_avx2(&acc, a, b) } else { mul_acc_lanes(&acc, a, b) }
+}
+
+@cpu("avx2") fn ntt_avx2(f: mut Poly) {
+    ntt_lanes(&f)
+}
+
+@cpu("avx2") fn inverse_ntt_avx2(f: mut Poly) {
+    inverse_ntt_lanes(&f)
+}
+
+@cpu("avx2") fn mul_acc_public_avx2(acc: mut Poly, a: [256]u16, b: Poly) {
+    mul_acc_public_lanes(&acc, a, b)
+}
+
+@cpu("avx2") fn mul_acc_avx2(acc: mut Poly, a: Poly, b: Poly) {
+    mul_acc_lanes(&acc, a, b)
+}
