@@ -15,6 +15,11 @@ Hand-written, and committed:
 - `compare.html`: deox next to C, C++, Rust, Go, Zig, V, Nim, Python
   and Swift.
 - `for-you.html`: what deox gives each job, one job at a time.
+- `playground.html`, `playground.js`: write a program, run it in the
+  page (see The playground, below). `presets.json`: what each example
+  runs with there, its arguments, files and standard input; an example
+  not in it runs with `selftest` when it has one. `data.json` is what
+  the web snippet fetches from the page.
 - `style.css`: the look (frames with a hard shadow, dithering, the pixel
   face for headings), in light and dark.
 - `main.js`: the highlighter for the samples, the tabs, the copy buttons.
@@ -37,7 +42,9 @@ fails when it errors or touches a hand-written file.
   or as a listing. A page's address is its repository path with `.html`
   for `.md`, or appended (`examples/maze.dx.html`); its anchors are
   GitHub's, so a link written for GitHub lands on the same heading.
-- `examples/`: each example's page, and its source as it is.
+- `examples/`: each example's page and its source as it is, and
+  `index.json`, the list the playground offers with whether each
+  program builds for the browser.
 - `install.sh`: a copy of the installer.
 
 Nothing on the site links to GitHub for what the repository holds;
@@ -59,27 +66,37 @@ Build again whenever the repository changes: the pages under `std/`,
 `docs/` and `examples/` are only as current as the last run. There is
 nothing to commit from a build.
 
-## The playground, for later
+## The playground
 
-The site had a page that compiled a program through
-[`cmd/deox-play`](../cmd/deox-play/main.go), a small Go service that
-runs `deox web` on what it is sent and answers with the WebAssembly
-module or the compiler's errors, and ran the module in the page. The
-page is gone until the server has what `deox web` needs: clang with
-the wasm32 target and `wasm-ld`, a wasi-libc sysroot (`$WASI_SYSROOT`),
-and binaryen for programs with tasks. The service stays, tested; the
-page, its script and the examples' presets are in the history (the
-commit "htdocs: a playground, the standard library and the docs on the
-site"), to bring back with a `location /api/` proxied to the service.
+`playground.html` sends the program to `api/compile`, served by
+[`cmd/deox-play`](../cmd/deox-play/main.go): a small Go service that
+runs `deox web` on it and answers with the WebAssembly module, or with
+the compiler's errors; `api/fmt` runs `deox fmt`, `api/host.js` is the
+host that runs a module in the page. The module then runs in the
+browser, with files in memory and no network, as `deox web` describes.
+Without the service the pages work and the playground says it cannot
+compile.
+
+To try it locally, with a `deox` on `PATH` that can build for
+wasi/wasm32 (clang with the wasm32 target and `wasm-ld`, a wasi-libc
+sysroot in `$WASI_SYSROOT`, binaryen for programs with tasks):
+
+    go run ./cmd/deox-play -htdocs htdocs
+
+and open http://localhost:8484. On the server, nginx proxies `/api/`
+to the service, which runs in a sandbox:
+[`deploy/README.md`](../deploy/README.md).
 
 ## Publishing
 
 [`.github/workflows/site.yml`](../.github/workflows/site.yml) builds
 the site from `main` on every push to it and every quarter of an hour,
 and commits the whole of `htdocs/` to the branch `site`. The server
-pulls that branch on a timer and serves its `htdocs/` as it is. GitHub
-Pages is off for the repository; `CNAME` names deox.cc. `build.py`,
-`check.py` and this file are in the directory but are not pages.
+pulls that branch on a timer and serves its `htdocs/` as it is, and
+runs the playground's service
+([`deploy/README.md`](../deploy/README.md)). GitHub Pages is off for
+the repository; `CNAME` names deox.cc. `build.py`, `check.py`,
+`presets.json` and this file are in the directory but are not pages.
 
 ## Keeping the code honest
 
