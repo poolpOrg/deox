@@ -94,7 +94,7 @@ pub struct Mac {
 /// A fresh authenticator under a 32-byte key. The key must be used for
 /// one message only.
 @noalloc @noblock
-pub fn new(key: string) -> Result[Mac, Error] {
+pub fn new(key: string) -> Mac! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     // The clamp of RFC 8439 §2.5.1.
     let r0 = word(key, 0) & 0x0FFF_FFFC_0FFF_FFFF
@@ -297,7 +297,7 @@ fn (m: Mac) tag() -> [2]Secret[u64] {
 
 /// The tag of msg under a 32-byte key, as 16 raw bytes. The key must
 /// be used for this one message only.
-pub fn sum(key: string, msg: string) -> Result[string, Error] {
+pub fn sum(key: string, msg: string) -> string! {
     let mut m = new(key)?
     m.update(msg)
     return Ok(m.sum())
@@ -306,7 +306,7 @@ pub fn sum(key: string, msg: string) -> Result[string, Error] {
 /// Whether tag is the tag of msg under key. The comparison takes the
 /// same time wherever the tags differ; a tag of the wrong length is
 /// not the tag.
-pub fn verify(key: string, msg: string, tag: string) -> Result[bool, Error] {
+pub fn verify(key: string, msg: string, tag: string) -> bool! {
     let mut m = new(key)?
     m.update(msg)
     if tag.len() != tag_size { return Ok(false) }

@@ -617,7 +617,7 @@ pub fn scalar_reduce(wide: [64]Secret[u8]) -> Scalar {
 /// check RFC 8032 makes on the S of a signature. For public values;
 /// not constant time.
 @noalloc @noblock
-pub fn scalar_canonical(b: [32]u8) -> Option[Scalar] {
+pub fn scalar_canonical(b: [32]u8) -> Scalar? {
     let mask: u64 = 0xF_FFFF_FFFF_FFFF
     let w0 = load8_public(b, 0)
     let w1 = load8_public(b, 8)
@@ -808,7 +808,7 @@ pub fn (p: Point) encode() -> [32]u8 {
 /// no x goes with y (the bytes are not a point of the curve), and when
 /// x is zero and the sign bit is set. For public values; not constant
 /// time.
-pub fn decode(b: [32]u8) -> Option[Point] {
+pub fn decode(b: [32]u8) -> Point? {
     let y = fe_from_bytes(b)
     let sign = (b[31] >> 7) as u64
     // Canonical: encoding y again gives the bytes back.

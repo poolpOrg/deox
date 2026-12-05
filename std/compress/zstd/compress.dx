@@ -65,7 +65,7 @@ struct CTable {
 // spread assigns each of the 1 << log states its symbol, as the
 // format lays a distribution out; None when the counts do not fill
 // the table.
-fn spread(norm: []int, log: u64) -> Option[List[u32]] {
+fn spread(norm: []int, log: u64) -> List[u32]? {
     let n = 1 as size << log
     let mut cells = List[u32]()
     for _ in 0..n { cells.push(0) }
@@ -355,7 +355,7 @@ fn huf_encode(out: mut strbuf, s: string, from: size, to: size, code: [256]u16, 
 // huf_weights describes a Huffman code: the weights of all bytes but
 // the last that occurs, FSE-coded when that is smaller and four bits
 // each otherwise. None when the code cannot be described.
-fn huf_weights(weights: List[u8]) -> Option[string] {
+fn huf_weights(weights: List[u8]) -> string? {
     let n = weights.len()
     let mut packed = ""
     if n >= 2 {
@@ -555,7 +555,7 @@ fn ml_code(v: u64) -> size {
 // cost is the bits, times 256, that coding the counted symbols takes
 // under a distribution of accuracy log; None when a symbol that occurs
 // has no share of it.
-fn cost(count: []u32, norm: []int, log: u64) -> Option[u64] {
+fn cost(count: []u32, norm: []int, log: u64) -> u64? {
     let mut total: u64 = 0
     for s in 0..count.len() {
         if count[s] == 0 { continue }
@@ -1026,7 +1026,7 @@ fn (c: mut Comp) push_block(out: mut strbuf, buf: string, low: size, from: size,
 
 // start writes the frame header. A frame whose whole content is known
 // and fits the window says so and needs no window of its own.
-fn (c: mut Comp) start(out: mut strbuf, known: Option[size]) {
+fn (c: mut Comp) start(out: mut strbuf, known: size?) {
     c.started = true
     out.push("\x28\xb5\x2f\xfd")
     let n = known or 0

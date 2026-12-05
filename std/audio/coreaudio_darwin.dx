@@ -90,7 +90,7 @@ fn ca_error(call: string, status: i32) -> Error {
 }
 
 // Opens the default output as cfg asks and starts it.
-fn start(d: *mut Driver, cfg: Config) -> Result[(), Error] {
+fn start(d: *mut Driver, cfg: Config) -> ()! {
     unsafe {
         if !d.output {
             return Err(Error.Unsupported(why: "input on macOS is not written yet (docs/audio.md, step 2)"))

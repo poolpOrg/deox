@@ -64,8 +64,8 @@ pub struct Aead {
     /// How many bytes longer than the plaintext a sealed message is:
     /// the size of the tag.
     pub overhead: size
-    sealer: fn(string, string, string, string) -> Result[string, Error]
-    opener: fn(string, string, string, string) -> Result[string, Error]
+    sealer: fn(string, string, string, string) -> string!
+    opener: fn(string, string, string, string) -> string!
 }
 
 /// An Aead from its parts, for the package that implements one: `seal`
@@ -76,8 +76,8 @@ pub fn new(
     key_size: size,
     nonce_size: size,
     overhead: size,
-    seal: own fn(string, string, string, string) -> Result[string, Error],
-    open: own fn(string, string, string, string) -> Result[string, Error],
+    seal: own fn(string, string, string, string) -> string!,
+    open: own fn(string, string, string, string) -> string!,
 ) -> Aead {
     return Aead{
         name: name.copy(),
@@ -92,12 +92,12 @@ pub fn new(
 /// The ciphertext of plaintext followed by the tag, which authenticates
 /// both the plaintext and aad. The nonce must never be used for
 /// another message under the same key.
-pub fn (a: Aead) seal(key: string, nonce: string, plaintext: string, aad: string) -> Result[string, Error] {
+pub fn (a: Aead) seal(key: string, nonce: string, plaintext: string, aad: string) -> string! {
     return a.sealer(key, nonce, plaintext, aad)
 }
 
 /// The plaintext of what `seal` returned, given the same key, nonce
 /// and aad; `Authentication` when anything is not as it was.
-pub fn (a: Aead) open(key: string, nonce: string, sealed: string, aad: string) -> Result[string, Error] {
+pub fn (a: Aead) open(key: string, nonce: string, sealed: string, aad: string) -> string! {
     return a.opener(key, nonce, sealed, aad)
 }

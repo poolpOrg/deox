@@ -56,7 +56,7 @@ fn alsa_error(call: string, err: ffi.c_int) -> Error {
 }
 
 // Opens d's device as cfg asks and starts the thread that runs it.
-fn start(d: *mut Driver, cfg: Config) -> Result[(), Error] {
+fn start(d: *mut Driver, cfg: Config) -> ()! {
     let name = if cfg.device == "" { "default" } else { cfg.device }
     unsafe {
         let mut pcm: *mut snd_pcm_t = nil

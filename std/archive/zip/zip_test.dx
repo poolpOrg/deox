@@ -88,7 +88,7 @@ fn listing(data: string) -> string {
     same(listing(unhex(by_python)), "-0600 0 10/10 1700000000 café/naïve.txt utf8 sum 10:4259\nd0755 0 0/0 1700000000 dir/\n-0600 8 114/100000 315532800 big sum 100000:0\ncomment: by python")
 }
 
-fn sample() -> Result[string, Error] {
+fn sample() -> string! {
     let mut w = writer(Mem{ sb: "" })
     let mut dated = member("top/hello.txt")
     dated.modified = 1700000000
@@ -117,7 +117,7 @@ fn sample() -> Result[string, Error] {
 
 let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment) sum 220:2105250\nd0755 0 0/0 315532800 top/sub/\n-0644 0 0/0 315532800 top/sub/empty\n-0644 0 3/3 315532800 top/noise sum 3:14\nl0777 0 9/9 315532800 top/link -> hello.txt\n-0644 0 5/5 315532800 top/naïve utf8 sum 5:929\n-0644 0 100/100 315532800 top/stored sum 100:580750\n-0644 8 30/1000 315532800 top/streamed sum 1000:42909400\n-0644 0 13/13 315532800 top/streamed-stored sum 13:8124\ncomment: the archive's comment"
 
-@test fn writes_what_it_reads() -> Result[(), Error] {
+@test fn writes_what_it_reads() -> ()! {
     let archive = sample()?
     same(listing(archive), sample_listing)
     assert(sample()? == archive, "the same members give the same bytes")
@@ -127,7 +127,7 @@ let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment
     return Ok
 }
 
-@test fn writes_zip64_for_many_members() -> Result[(), Error] {
+@test fn writes_zip64_for_many_members() -> ()! {
     let mut w = writer(Mem{ sb: "" })
     for i in 0..70000 { w.add(member(f"m{i}"), "")? }
     w.close()?
@@ -138,14 +138,14 @@ let sample_listing: string = "-0640 8 15/220 1700000000 top/hello.txt (a comment
     return Ok
 }
 
-fn refusal(r: Result[(), Error]) -> string {
+fn refusal(r: ()!) -> string {
     return match r {
         Ok(_)  => "accepted"
         Err(e) => e.message()
     }
 }
 
-@test fn a_writer_refuses_misuse() -> Result[(), Error] {
+@test fn a_writer_refuses_misuse() -> ()! {
     let mut w = writer(Mem{ sb: "" })
     same(refusal(w.add(member(""), "x")), "zip: a member without a name")
     let mut odd = member("o")
@@ -166,7 +166,7 @@ fn patched(data: string, at: size, with: string) -> string {
     return data[..at] + with + data[at + with.len()..]
 }
 
-@test fn a_reader_refuses_bad_archives() -> Result[(), Error] {
+@test fn a_reader_refuses_bad_archives() -> ()! {
     let good = unhex(by_zip_stored)
     same(listing(""), "zip: too short to be a zip file (at byte 0)\n")
     same(listing(strings.repeat("not a zip file, only text. ", 20)), "zip: not a zip file: no end of central directory (at byte 0)\n")
@@ -244,7 +244,7 @@ fn tree(root: string) -> Result[string, io.Error] {
 
 // hostile is an archive of the given members: ('f' file, 'd'
 // directory, 'l' link; name; link target).
-fn hostile(members: [](u8, string, string)) -> Result[string, Error] {
+fn hostile(members: [](u8, string, string)) -> string! {
     let mut w = writer(Mem{ sb: "" })
     for (kind, name, link) in members {
         if kind == 'd' {
@@ -261,7 +261,7 @@ fn hostile(members: [](u8, string, string)) -> Result[string, Error] {
     return Ok(built(w))
 }
 
-fn attempt(base: string, members: [](u8, string, string)) -> Result[string, Error] {
+fn attempt(base: string, members: [](u8, string, string)) -> string! {
     os.remove_all(base + "/jail")?
     let rep = extract(read(hostile(members)?)?, base + "/jail", options())?
     let mut names = os.list_dir(base)?
@@ -269,14 +269,14 @@ fn attempt(base: string, members: [](u8, string, string)) -> Result[string, Erro
     return Ok(f"{rep.entries} written; {failures(rep)}beside: {strings.join(names, " ")}")
 }
 
-fn refusal_of(r: Result[Report, Error]) -> string {
+fn refusal_of(r: Report!) -> string {
     return match r {
         Ok(rep) => f"accepted, {rep.entries} members; {failures(rep)}"
         Err(e)  => e.message()
     }
 }
 
-@test fn extraction_is_capped() -> Result[(), Error] {
+@test fn extraction_is_capped() -> ()! {
     let base = scratch("caps")?
     let mut w = writer(Mem{ sb: "" })
     for i in 0..5 { w.add(member(f"f{i}"), strings.repeat("z", 1000))? }
@@ -316,7 +316,7 @@ fn survive(data: string) -> size {
     return n
 }
 
-fn fuzz_inputs() -> Result[List[string], Error] {
+fn fuzz_inputs() -> List[string]! {
     let mut out = List[string]()
     out.push(sample()?)
     out.push(unhex(by_zip))
@@ -327,7 +327,7 @@ fn fuzz_inputs() -> Result[List[string], Error] {
     return Ok(out)
 }
 
-@test fn every_smashed_byte_and_every_truncation_is_survived() -> Result[(), Error] {
+@test fn every_smashed_byte_and_every_truncation_is_survived() -> ()! {
     let mut runs: size = 0
     for good in fuzz_inputs()? {
         assert(survive(good) > 0, "the input itself reads")
@@ -399,7 +399,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     return sb
 }
 
-@test fn random_mutations_are_survived() -> Result[(), Error] {
+@test fn random_mutations_are_survived() -> ()! {
     let mut g = Rng{ state: 2026 }
     let inputs = fuzz_inputs()?
     for _ in 0..4000 {
@@ -408,7 +408,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     return Ok
 }
 
-@test fn mutated_archives_extract_inside() -> Result[(), Error] {
+@test fn mutated_archives_extract_inside() -> ()! {
     let base = scratch("fuzz")?
     let mut g = Rng{ state: 7 }
     let good = hostile([
@@ -444,7 +444,7 @@ fn summary(a: Archive) -> string {
     return sb
 }
 
-@test fn a_file_is_read_where_it_lies() -> Result[(), Error] {
+@test fn a_file_is_read_where_it_lies() -> ()! {
     // Every archive of the tests above, from a file through open and
     // from memory through read: the same members with the same bytes.
     let dir = os.mkdir_temp("", "deox-zip-*")?

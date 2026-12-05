@@ -13,7 +13,7 @@ fn unhex(s: string) -> string {
     return hex.decode(s) or panic("the vector is hex")
 }
 
-fn must(r: Result[string, Error]) -> string {
+fn must(r: string!) -> string {
     return match r {
         Ok(s)  => s.copy()
         Err(e) => panic(e.message())
@@ -93,7 +93,7 @@ fn check[H: hash.Hash + copyable](h: H, name: string) {
 @test fn awkward_lengths_sha3_256() { check(sha3.hash, "sha3_256") }
 @test fn awkward_lengths_sha3_512() { check(sha3.hash512, "sha3_512") }
 
-fn is_error(r: Result[string, Error], want: string) -> bool {
+fn is_error(r: string!, want: string) -> bool {
     return match r {
         Ok(_)  => false
         Err(e) => strings.contains(e.message(), want)

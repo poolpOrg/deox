@@ -439,7 +439,7 @@ pub fn scalar_reduce57(b: [57]Secret[u8]) -> Scalar {
 /// an Ed448 signature must be, and None otherwise: so that a signature
 /// cannot be altered into another valid one. For a public value: its
 /// answer is let out.
-pub fn scalar_canonical(b: [57]u8) -> Option[Scalar] {
+pub fn scalar_canonical(b: [57]u8) -> Scalar? {
     if b[56] != 0 { return None }
     let mut v = [8]Secret[u64]{}
     for i in 0..8 as size {
@@ -625,7 +625,7 @@ pub fn (p: Point) encode() -> [57]u8 {
 /// are not one: a y of p or more, bits other than the sign in the last
 /// byte, a y with no x on the curve, or x = 0 with the sign set. For a
 /// public value: its answers are let out.
-pub fn decode(b: [57]u8) -> Option[Point] {
+pub fn decode(b: [57]u8) -> Point? {
     if (b[56] & 0x7F) != 0 { return None }
     let x0 = (b[56] >> 7) as u64
     let mut yb = [56]Secret[u8]{}

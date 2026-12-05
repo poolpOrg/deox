@@ -19,7 +19,7 @@ fn noise(seed: u64, n: size) -> string {
     return sb
 }
 
-fn must(r: Result[string, Error]) -> string {
+fn must(r: string!) -> string {
     return match r {
         Ok(s)  => s.copy()
         Err(e) => panic(e.message())
@@ -401,34 +401,34 @@ fn check_cbc(name: string, lines: []string) {
 // The time of a block does not depend on the key, of any length, nor
 // on the block (deox test -ct).
 @ct_test(32)
-fn encrypt_takes_the_same_time_whatever_the_key(key: string) -> Result[(), Error] {
+fn encrypt_takes_the_same_time_whatever_the_key(key: string) -> ()! {
     let c = new(key)?
     discard c.encrypt_block("sixteen bytes!!!")?
     return Ok
 }
 
 @ct_test(16)
-fn new_takes_the_same_time_whatever_the_key_128(key: string) -> Result[(), Error] {
+fn new_takes_the_same_time_whatever_the_key_128(key: string) -> ()! {
     discard new(key)?
     return Ok
 }
 
 @ct_test(16)
-fn encrypt_takes_the_same_time_whatever_the_block(block: string) -> Result[(), Error] {
+fn encrypt_takes_the_same_time_whatever_the_block(block: string) -> ()! {
     let c = new("a key of thirty-two bytes, fixed")?
     discard c.encrypt_block(block)?
     return Ok
 }
 
 @ct_test(16)
-fn decrypt_takes_the_same_time_whatever_the_block(block: string) -> Result[(), Error] {
+fn decrypt_takes_the_same_time_whatever_the_block(block: string) -> ()! {
     let c = new("a key of thirty-two bytes, fixed")?
     discard c.decrypt_block(block)?
     return Ok
 }
 
 @ct_test(100)
-fn ctr_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] {
+fn ctr_takes_the_same_time_whatever_the_data(data: string) -> ()! {
     discard ctr("a key of thirty-two bytes, fixed", "sixteen bytes!!!", data)?
     return Ok
 }
@@ -438,7 +438,7 @@ fn ctr_takes_the_same_time_whatever_the_data(data: string) -> Result[(), Error] 
 // time in 256, an outcome that is visible and not promised to be
 // hidden, and the test would measure that.
 @ct_test(63)
-fn cbc_decrypt_takes_the_same_time_whatever_the_plaintext(plaintext: string) -> Result[(), Error] {
+fn cbc_decrypt_takes_the_same_time_whatever_the_plaintext(plaintext: string) -> ()! {
     let c = new("a key of thirty-two bytes, fixed")?
     let ct = c.cbc_encrypt("sixteen bytes!!!", plaintext)?
     discard c.cbc_decrypt("sixteen bytes!!!", ct)?

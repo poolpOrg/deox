@@ -10,7 +10,7 @@ import "internal/cpu"
 /// instructions: the FIPS 197 key expansion, its S-box AESE's, which
 /// takes the same time whatever the key. None for a key of another
 /// length.
-pub fn keys(key: string) -> Option[ref Keys] {
+pub fn keys(key: string) -> ref Keys? {
     if !cpu.aes() { return None }
     let rounds: size = match key.len() {
         16 => 10
@@ -61,7 +61,7 @@ let rcon: [10]u32 = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
 }
 
 /// None: no wide instructions here.
-pub fn powers(h1: u64, h0: u64) -> Option[ref Powers] {
+pub fn powers(h1: u64, h0: u64) -> ref Powers? {
     return None
 }
 

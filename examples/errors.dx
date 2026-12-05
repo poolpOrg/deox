@@ -41,7 +41,7 @@ fn (e: LoadError) message() -> string {
 struct Config {
     host: string
     port: int
-    retries: Option[int]
+    retries: int?
 }
 
 fn number(s: string) -> Result[int, NumError] {
@@ -56,9 +56,9 @@ fn number(s: string) -> Result[int, NumError] {
 }
 
 fn load(text: string) -> Result[Config, LoadError] {
-    let mut host: Option[string] = None
-    let mut port: Option[int] = None
-    let mut retries: Option[int] = None
+    let mut host: string? = None
+    let mut port: int? = None
+    let mut retries: int? = None
     let mut n = 0
     for line in strings.split(text, "\n") {
         n += 1
@@ -84,7 +84,7 @@ fn load(text: string) -> Result[Config, LoadError] {
 
 // The caller that does not care which error it was returns the boxed
 // Error: wrap attaches a sentence and boxes, ? propagates.
-fn report(name: string, text: string) -> Result[string, Error] {
+fn report(name: string, text: string) -> string! {
     onexit print(f"  {name}: done")
     onerror print(f"  {name}: giving up")
     let cfg = load(text).wrap(f"loading {name}")?
@@ -93,7 +93,7 @@ fn report(name: string, text: string) -> Result[string, Error] {
     return Ok(f"{cfg.host}:{cfg.port}, {retries} retries")
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let names = ["good", "defaults", "bad port", "big port", "no port", "typo", "junk"]
     let texts = [
         "host=example.org\nport=8080\nretries=5",

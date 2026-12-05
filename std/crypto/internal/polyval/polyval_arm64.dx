@@ -24,7 +24,7 @@ fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
 }
 
 // arm64 has no wider carry-less multiplication.
-fn powers_wide(h0: u64, h1: u64) -> Option[ref Wide] {
+fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
     return None
 }
 

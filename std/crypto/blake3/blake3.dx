@@ -332,7 +332,7 @@ pub fn new() -> Hasher {
 
 /// A fresh hasher for the keyed hash, a MAC under key, which must be
 /// exactly 32 bytes: any other length is an error.
-pub fn new_keyed(key: string) -> Result[Hasher, Error] {
+pub fn new_keyed(key: string) -> Hasher! {
     if key.len() != key_size { return Err(KeyLength(got: key.len())) }
     return Ok(start(key_words(key), keyed_hash))
 }
@@ -367,7 +367,7 @@ pub fn hex_sum(data: string) -> string {
 
 /// The keyed hash of data under key, as 32 raw bytes: a MAC. The key
 /// must be exactly 32 bytes. Compare tags with `hmac.equal`.
-pub fn keyed(key: string, data: string) -> Result[string, Error] {
+pub fn keyed(key: string, data: string) -> string! {
     let mut h = new_keyed(key)?
     h.update(data)
     return Ok(h.sum())
