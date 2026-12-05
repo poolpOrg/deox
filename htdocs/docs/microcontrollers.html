@@ -285,28 +285,54 @@ runs <code>arm</code> and <code>riscv32</code> under qemu-arm and qemu-riscv32.<
 undefined only the hooks and the compiler's helpers.</p>
 </li>
 <li>
-<p><strong>More microcontrollers, the RISC-V ESP32s first.</strong></p>
-<ul>
-<li>
-<p><strong>The ESP32s:</strong></p>
-<ul>
-<li>The ESP32-C6 and H2 are <code>rv32imac</code>, as <code>none/riscv32</code> is. They
-need a target each, a linker script for the memory map, and the
-ESP-IDF second-stage bootloader's image format.</li>
-<li>The C3 is <code>rv32imc</code>, without the A extension: its atomics are
-interrupts off on its single core.</li>
-</ul>
-</li>
-<li><strong>The Cortex-Ms:</strong> the Cortex-M0+ (<code>thumbv6m</code>) and the M33
-(<code>thumbv8m.main</code>).</li>
-<li><strong>The test:</strong> a blink under qemu's riscv32 <code>virt</code> machine, and the
-C3's atomics under <code>qemu-riscv32 -cpu rv32,a=false</code>. Upstream qemu
-has no ESP32 machine. Espressif's fork does, and using it would be
-a download to decide on.</li>
-<li><strong>Left out:</strong> the Xtensa ESP32s (the original, the S2 and the S3)
-wait for LLVM's Xtensa backend, under an issue of their own if
-wanted.</li>
-</ul>
+<p><strong>More microcontrollers, the RISC-V ESP32s first.</strong> In five parts,
+one pull request each:</p>
+<ol>
+<li><strong>Atomics without the instructions.</strong> The runtime defines
+<code>__atomic_*_N</code> on rv32, in a critical section of the host's.</li>
+<li><strong>The chips as targets.</strong> <code>none-esp32c3/riscv32</code>,
+<code>none-esp32c6/riscv32</code> and <code>none-esp32h2/riscv32</code>: a chip is a
+qualifier of <code>none</code>, as <code>musl</code> is of <code>linux</code>, which SPEC's list of
+targets and docs/targets.md will say. The C6 and H2 are
+<code>rv32imac</code>, as <code>none/riscv32</code> is. The C3 is <code>rv32imc</code>, without
+the A extension.</li>
+<li><strong>A linker script per chip,</strong> for its memory map, and a board
+host, behind <code>deox build -image</code>. A test holds the linked ELF's
+sections to the chip's regions.</li>
+<li><strong>The ESP-IDF app image</strong> that the second-stage bootloader loads,
+written by internal/espimage and held byte for byte to esptool's
+<code>elf2image</code> on the same ELF. esptool runs from a pinned version in
+a scratch environment, to make the known answer.</li>
+<li>**The Cortex-M0+ (<code>thumbv6m</code>) and the M33 (<code>thumbv8m.main</code>),**
+under <code>qemu-arm -cpu</code>.</li>
+</ol>
+<p>Upstream qemu has no ESP32 machine, so nothing here shows that the
+bootloader accepts an image or that a chip runs it: that waits for
+a board (step 5). Espressif's qemu fork would show it, and is not
+used. The memory maps, the chip ids and the image's fields will
+name the Espressif document and version they come from. The Xtensa
+ESP32s (the original, the S2 and the S3) wait for LLVM's Xtensa
+backend, under an issue of their own if wanted.</p>
+<p>Part 1 is built. On rv32 the runtime (deox_free.c) defines what a
+C compiler and LLVM call where the machine has no instruction:
+<code>__atomic_load</code>, <code>store</code>, <code>exchange</code>, <code>compare_exchange</code> and the
+six <code>fetch_</code> operations, at 8 bytes everywhere, since rv32 has no
+64-bit AMO, and at 1, 2 and 4 bytes too without the A extension.
+Each is a plain load and store between <code>dx_host_critical_enter()</code>
+and <code>dx_host_critical_exit()</code>. The runtime's own are weak, and
+clear and restore <code>mstatus.MIE</code>, which is right on a single core in
+machine mode; a host elsewhere defines its own. A program's 8-byte
+atomics on <code>none/riscv32</code> no longer leave <code>__atomic_*_8</code> undefined
+for a libatomic that the host would have had to find.</p>
+<p>Tested by <code>TestRV32Atomics</code>: atomics.dx, every width of std/atomic,
+built by both backends for rv32imac and for rv32imc, prints what a
+hosted build prints under <code>qemu-riscv32</code>. The rv32imc build runs on
+a CPU without A (<code>-cpu rv32,a=false,zawrs=false</code>), where an AMO
+would end it with SIGILL, and its object must hold no AMO, LR or SC.
+The test needs no bare-metal libgcc, so it runs on a developer's
+machine. <code>TestFreestanding</code> adds the <code>riscv32-c3</code> case, prog.dx and
+atomics.dx for rv32imc on that CPU, and atomics.dx on every rv32
+case, in CI.</p>
 </li>
 <li><strong>A real board.</strong> One cheap board (an RP2040, or an STM32 Nucleo),
 with the steps to flash it, run and written down by hand. CI keeps

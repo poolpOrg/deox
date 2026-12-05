@@ -125,7 +125,12 @@ void  dx_host_write(int fd, const char *p, size_t len); /* 1 for print, 2 for ep
 extern uintptr_t dx_stack_limit;                  /* the current stack's limit, set by the host */</pre>
 <p>As built (<code>runtime/deox_free.h</code>), the stack's limit is a variable the
 host sets rather than a function it defines, and the write takes the
-stream, 1 or 2, so a host can tell print from eprint. The host calls
+stream, 1 or 2, so a host can tell print from eprint. On rv32 the
+runtime's atomics also run in a critical section,
+<code>uintptr_t dx_host_critical_enter(void)</code> and
+<code>void dx_host_critical_exit(uintptr_t)</code>, which the runtime defines
+weakly for one core in machine mode, and a host may define otherwise
+(docs/microcontrollers.md, step 4). The host calls
 <code>void dx_start(void)</code>, which runs the packages' initialisers and main.</p>
 <p><code>free</code> and <code>realloc</code> take the size because a kernel allocator usually
 wants it and the runtime always knows it. <code>memcpy</code>, <code>memmove</code>, <code>memset</code>

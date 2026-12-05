@@ -34,9 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>exactlinalg.md</b></nav>
 <main>
 <h1 id="exact-linear-algebra-a-design-sketch"><a href="#exact-linear-algebra-a-design-sketch">Exact linear algebra: a design sketch</a></h1>
-<p>Status: a sketch, being built step by step. Steps 1 to 3 of "How it
-would be built" are done: this page, std/linalg/exact over fields, and
-over the integers. It is written to find
+<p>Status: built. Steps 1 to 4 of "How it would be built" are done:
+this page, std/linalg/exact over fields and over the integers, and
+the site's lines on them. It is written to find
 out where exact linear algebra lives beside std/linalg's floating-point
 routines, what a matrix over a ring looks like when <code>Tensor</code> is for
 numbers only, and which algorithms keep exact arithmetic fast enough:
@@ -368,8 +368,16 @@ against Bareiss, and the same matrix made singular;</li>
 </ul>
 <p>All of it runs under both backends and with -O.</p>
 </li>
-<li><strong>The site.</strong> The maths sections of htdocs/for-you.html and
-htdocs/personas.html.</li>
+<li>
+<p><strong>The site.</strong> The maths sections of htdocs/for-you.html and
+htdocs/personas.html.</p>
+<p><em>Done.</em> personas.html's "Exact linear algebra" claim has steps 2
+and 3: the field routines against SymPy on 1,400 matrices, and
+<code>det_int</code>, <code>hnf</code>, <code>snf</code> and <code>lll</code> on 440 integer matrices, with
+SymPy's LLL past 2^53. Lattice reduction and normal forms are off
+its "Not yet a fit" and the mathematician's "Not yet" on
+for-you.html.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
