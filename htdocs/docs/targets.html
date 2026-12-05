@@ -223,6 +223,17 @@ questions).</p>
 <p>Whatever the answer, a 32-bit target needs 128-bit integers without
 <code>__int128</code>, a layout that knows a pointer is four bytes, and counts
 it can increment atomically. The first is step 5 and does not wait.</p>
+<h2 id="chips"><a href="#chips">Chips</a></h2>
+<p>A chip is a qualifier of <code>none</code>, written as a C library is a
+qualifier of <code>linux</code>: <code>none-esp32c3/riscv32</code>, <code>none-esp32c6/riscv32</code>
+and <code>none-esp32h2/riscv32</code> (<code>target.Boards</code>). The program and its
+files are <code>none/riscv32</code>'s, <code>@build</code> and file selection included; the
+chip picks the ISA (<code>rv32imc</code> for the C3, which has no A extension,
+<code>rv32imac</code> for the C6 and the H2) and keeps its objects apart in the
+cache. A chip is known only on the architecture it is built on, so
+<code>none-esp32c3/arm</code> is refused, as <code>linux-musl</code> is on systems other
+than Linux. docs/microcontrollers.md, step 4, adds what each chip's
+memory map and boot image need.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>The checker gains nothing under A: no type changes width. Under B, a
 constant that does not fit <code>size</code> on one target of the build is an

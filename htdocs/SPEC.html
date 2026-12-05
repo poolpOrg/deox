@@ -5195,7 +5195,12 @@ target's name because it is in the triple, the sysroot and the
 objects: a musl object and a glibc object of the same unit must not
 meet in one link, so they must not share a cache key, and a spelling
 such as a separate flag would let them. It is not in file selection,
-where nothing depends on it. Before compiling for another target the
+where nothing depends on it. A freestanding target names a chip the
+same way, as a qualifier of <code>none</code>: <code>none-esp32c3/riscv32</code>,
+<code>none-esp32c6/riscv32</code> and <code>none-esp32h2/riscv32</code> are <code>none/riscv32</code>
+for file selection and <code>@build</code>, with the chip's ISA, <code>rv32imc</code> on
+the C3 and <code>rv32imac</code> on the C6 and the H2, and their own cache keys
+(docs/microcontrollers.md, step 4). Before compiling for another target the
 driver compiles a three-line probe that includes the headers the
 runtime needs and checks that they are the target's own (a clang with
 no sysroot reads this machine's <code>/usr/include</code> for any target, which
