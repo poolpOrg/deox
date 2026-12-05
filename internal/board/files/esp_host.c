@@ -1,7 +1,10 @@
 /* A board host for an ESP32 RISC-V chip: the program's entry after the
  * second-stage bootloader, and the hooks of deox_free.h over the chip's
  * RAM and UART0. Freestanding: no C library. The UART's figures are
- * defined above this text, from the chip's reference manual. */
+ * defined above this text, from the chip's reference manual. The same
+ * host runs on qemu's riscv32 virt machine (board.Virt), with a 16550
+ * for the UART (UART_16550) and a device whose write ends the machine
+ * (EXIT_BASE), so that the chip's path runs on an emulated one. */
 typedef __SIZE_TYPE__ size_t;
 typedef __UINTPTR_TYPE__ uintptr_t;
 typedef __UINT32_TYPE__ uint32_t;
@@ -10,6 +13,20 @@ extern char _bss_start[], _bss_end[], _heap_start[], _heap_end[], _stack_top[], 
 extern uintptr_t dx_stack_limit;
 void dx_start(void);
 
+#if defined(UART_16550)
+/* A 16550: the transmit holding register at 0, the line status register
+ * at 5, whose bit 5 says the holding register is empty. */
+#define REG8(off) (*(volatile unsigned char *)(UART_BASE + (off)))
+
+void dx_host_write(int fd, const char *p, size_t len) {
+	(void)fd;
+	for (size_t i = 0; i < len; i++) {
+		while ((REG8(5) & 0x20) == 0) {
+		}
+		REG8(0) = (unsigned char)p[i];
+	}
+}
+#else
 #define REG(off) (*(volatile uint32_t *)(UART_BASE + (off)))
 
 void dx_host_write(int fd, const char *p, size_t len) {
@@ -20,6 +37,19 @@ void dx_host_write(int fd, const char *p, size_t len) {
 		}
 		REG(UART_FIFO_OFF) = (unsigned char)p[i];
 	}
+}
+#endif
+
+/* The program's end: on a chip, waiting for an interrupt that resets
+ * it; where there is a device to end the machine, its pass for 0 and
+ * its fail with the status otherwise (SiFive's test device, as qemu's
+ * virt has it: 0x5555, and 0x3333 under the status). */
+__attribute__((noreturn)) static void board_exit(int status) {
+#if defined(EXIT_BASE)
+	*(volatile uint32_t *)EXIT_BASE = status == 0 ? 0x5555u : ((uint32_t)status << 16) | 0x3333u;
+#endif
+	(void)status;
+	for (;;) __asm__ volatile("wfi");
 }
 
 /* A bump allocator over what dram leaves between the program's data and
@@ -48,7 +78,7 @@ __attribute__((noreturn)) void dx_host_panic(const char *msg, size_t len) {
 	dx_host_write(2, "panic: ", 7);
 	dx_host_write(2, msg, len);
 	dx_host_write(2, "\n", 1);
-	for (;;) __asm__ volatile("wfi");
+	board_exit(1);
 }
 
 /* After the entry has set the stack: .bss zeroed (the bootloader loads
@@ -58,7 +88,7 @@ __attribute__((noreturn, used)) void board_main(void) {
 	for (char *p = _bss_start; p < _bss_end; p++) *(volatile char *)p = 0;
 	dx_stack_limit = (uintptr_t)_stack_bottom;
 	dx_start();
-	for (;;) __asm__ volatile("wfi");
+	board_exit(0);
 }
 
 /* The app descriptor, esp_app_desc_t, that the second-stage bootloader
