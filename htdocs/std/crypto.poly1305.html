@@ -66,7 +66,8 @@ is the high word of a 128-bit sum, and the last reduction picks its
 result by <code>subtle.choose_secret</code>. That holds as far as the processor
 multiplies in constant time, which the common 64-bit ones do.</p>
 <p>On amd64, sixteen blocks and more go through a vector kernel, four
-blocks at once on AVX2 and eight on AVX-512 (poly1305_amd64.dx). A
+blocks at once on AVX2 and eight on AVX-512, sixteen in two sets of
+eight from 128 blocks on (poly1305_amd64.dx). A
 vector holds no secrets (docs/secrets.md, &#34;Secrets in vectors&#34;): the
 accumulator and the powers of r enter its lanes through <code>declassify</code>
 calls there, and it keeps the promise by discipline and by the
@@ -79,7 +80,8 @@ as OpenSSL&#39;s poly1305-x86_64 has it: the accumulator in four lanes,
 block 4i + j added to lane j, each lane multiplied by r^4 after each
 group of four, and at the end lane j by r^(4 - j) and the lanes
 summed, which is the same polynomial as the scalar code&#39;s; on eight
-lanes the same with r^8. The numbers are in five
+lanes the same with r^8, and on two sets of eight with r^16 (poly16).
+The numbers are in five
 limbs of 26 bits, so that each product of two limbs is one VPMULUDQ
 (cpu.mul32_256) and five of them add up without passing 64 bits.</p>
 <p>A vector holds no secrets (docs/secrets.md, &#34;Secrets in vectors&#34;):

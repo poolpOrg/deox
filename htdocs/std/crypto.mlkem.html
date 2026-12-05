@@ -158,6 +158,7 @@ K of mlkem.dx.</p>
 <ul>
 <li><a href="#EncapsulationKey512.encapsulate"><code>pub fn (ek: EncapsulationKey512) encapsulate() -&gt; (string, string)</code></a></li>
 <li><a href="#EncapsulationKey512.bytes"><code>pub fn (ek: EncapsulationKey512) bytes() -&gt; string</code></a></li>
+<li><a href="#EncapsulationKey512.encapsulate_derand"><code>pub fn (ek: EncapsulationKey512) encapsulate_derand(m: string) -&gt; Result[(string, string), Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#DecapsulationKey768"><code>pub struct DecapsulationKey768 { ... }</code></a>
@@ -172,6 +173,7 @@ K of mlkem.dx.</p>
 <ul>
 <li><a href="#EncapsulationKey768.encapsulate"><code>pub fn (ek: EncapsulationKey768) encapsulate() -&gt; (string, string)</code></a></li>
 <li><a href="#EncapsulationKey768.bytes"><code>pub fn (ek: EncapsulationKey768) bytes() -&gt; string</code></a></li>
+<li><a href="#EncapsulationKey768.encapsulate_derand"><code>pub fn (ek: EncapsulationKey768) encapsulate_derand(m: string) -&gt; Result[(string, string), Error]</code></a></li>
 </ul>
 </li>
 <li><a href="#DecapsulationKey1024"><code>pub struct DecapsulationKey1024 { ... }</code></a>
@@ -186,6 +188,7 @@ K of mlkem.dx.</p>
 <ul>
 <li><a href="#EncapsulationKey1024.encapsulate"><code>pub fn (ek: EncapsulationKey1024) encapsulate() -&gt; (string, string)</code></a></li>
 <li><a href="#EncapsulationKey1024.bytes"><code>pub fn (ek: EncapsulationKey1024) bytes() -&gt; string</code></a></li>
+<li><a href="#EncapsulationKey1024.encapsulate_derand"><code>pub fn (ek: EncapsulationKey1024) encapsulate_derand(m: string) -&gt; Result[(string, string), Error]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -342,6 +345,16 @@ holder of the decapsulation key, in that order: 32 bytes and 768.</p>
 <pre>pub fn (ek: <a href="#EncapsulationKey512">EncapsulationKey512</a>) bytes() -&gt; string</pre>
 <p>The key as 800 bytes, to send.</p>
 </div>
+<h4 id="EncapsulationKey512.encapsulate_derand"><a href="#EncapsulationKey512.encapsulate_derand">fn (EncapsulationKey512) encapsulate_derand</a></h4>
+<div class="method">
+<pre>pub fn (ek: <a href="#EncapsulationKey512">EncapsulationKey512</a>) encapsulate_derand(m: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<p>The shared secret and the ciphertext for the 32 bytes m in place of
+fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
+Algorithm 17), which NIST&#39;s tests and a hybrid KEM&#39;s derandomized
+encapsulation call. A program encapsulates with <code>encapsulate</code>; m
+must be secret and never used twice. <code>KeyLength</code> when m is not 32
+bytes.</p>
+</div>
 <h3 id="DecapsulationKey768"><a href="#DecapsulationKey768">struct DecapsulationKey768</a></h3>
 <pre>pub struct DecapsulationKey768 {
     // private fields omitted
@@ -388,6 +401,16 @@ holder of the decapsulation key, in that order: 32 bytes and 1088.</p>
 <pre>pub fn (ek: <a href="#EncapsulationKey768">EncapsulationKey768</a>) bytes() -&gt; string</pre>
 <p>The key as 1184 bytes, to send.</p>
 </div>
+<h4 id="EncapsulationKey768.encapsulate_derand"><a href="#EncapsulationKey768.encapsulate_derand">fn (EncapsulationKey768) encapsulate_derand</a></h4>
+<div class="method">
+<pre>pub fn (ek: <a href="#EncapsulationKey768">EncapsulationKey768</a>) encapsulate_derand(m: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<p>The shared secret and the ciphertext for the 32 bytes m in place of
+fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
+Algorithm 17), which NIST&#39;s tests and a hybrid KEM&#39;s derandomized
+encapsulation call. A program encapsulates with <code>encapsulate</code>; m
+must be secret and never used twice. <code>KeyLength</code> when m is not 32
+bytes.</p>
+</div>
 <h3 id="DecapsulationKey1024"><a href="#DecapsulationKey1024">struct DecapsulationKey1024</a></h3>
 <pre>pub struct DecapsulationKey1024 {
     // private fields omitted
@@ -433,6 +456,16 @@ holder of the decapsulation key, in that order: 32 bytes and 1568.</p>
 <div class="method">
 <pre>pub fn (ek: <a href="#EncapsulationKey1024">EncapsulationKey1024</a>) bytes() -&gt; string</pre>
 <p>The key as 1568 bytes, to send.</p>
+</div>
+<h4 id="EncapsulationKey1024.encapsulate_derand"><a href="#EncapsulationKey1024.encapsulate_derand">fn (EncapsulationKey1024) encapsulate_derand</a></h4>
+<div class="method">
+<pre>pub fn (ek: <a href="#EncapsulationKey1024">EncapsulationKey1024</a>) encapsulate_derand(m: string) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="#Error">Error</a>]</pre>
+<p>The shared secret and the ciphertext for the 32 bytes m in place of
+fresh randomness, in that order: ML-KEM.Encaps_internal (FIPS 203,
+Algorithm 17), which NIST&#39;s tests and a hybrid KEM&#39;s derandomized
+encapsulation call. A program encapsulates with <code>encapsulate</code>; m
+must be secret and never used twice. <code>KeyLength</code> when m is not 32
+bytes.</p>
 </div>
 </main>
 

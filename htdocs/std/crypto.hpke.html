@@ -50,7 +50,8 @@ binds the keys to the application, as hkdf&#39;s does: two applications
 that use different ones never share a key.</p>
 <p>The suite names the three parts, as the RFC&#39;s registries number
 them: a KEM, DHKEM(X25519, HKDF-SHA256) or DHKEM(P-256,
-HKDF-SHA256); a KDF, HKDF-SHA256 or HKDF-SHA512; and an AEAD,
+HKDF-SHA256), or MLKEM768-X25519; a KDF, HKDF-SHA256, HKDF-SHA512,
+SHAKE128 or SHAKE256; and an AEAD,
 AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305 or none, for a context
 that only exports. A P-256 key goes through the system&#39;s libcrypto
 (<code>ecdh</code>) and is <code>Unsupported</code> where there is none; X25519 is std&#39;s
@@ -60,10 +61,26 @@ its id (<code>psk</code>, <code>psk_id</code>) authenticates the sender as one w
 it, and the sender&#39;s private key (<code>sender_private</code>, with
 <code>sender_public</code> on the recipient&#39;s side) as the holder of that key
 pair. With neither, the base mode, anyone may have sent the message.</p>
+<p>Post-quantum: the KEM MLKEM768-X25519 and the one-stage KDFs SHAKE128
+and SHAKE256 are draft-ietf-hpke-pq-05&#39;s, over the key schedule of
+draft-ietf-hpke-hpke-03, and the KEM is X-Wing, the CG construction of
+draft-irtf-cfrg-concrete-hybrid-kems-03 and draft-irtf-cfrg-hybrid-kems-12.
+They are drafts and may change before they are RFCs: a key or a message
+of these suites may not be read by a later version of this package.
+MLKEM768-X25519 has no auth modes (draft-ietf-hpke-pq-05, 7.2): a
+sender&#39;s key with it is <code>NoAuth</code>.</p>
 <p>Keys are strings of their encoded bytes: 32 for X25519, a scalar of
-32 bytes and an uncompressed point of 65 for P-256. A context&#39;s
+32 bytes and an uncompressed point of 65 for P-256, and for
+MLKEM768-X25519 a seed of 32 and a public key of 1216. A context&#39;s
 sequence number is its own; a message opened out of order fails.
 Nothing here is wiped from memory.</p>
+<p>MLKEM768-X25519 (draft-irtf-cfrg-concrete-hybrid-kems-03, section
+4.2): ML-KEM-768 and X25519 in the CG framework of
+draft-irtf-cfrg-hybrid-kems-12 (section 5.5), with SHAKE256 to expand
+the seed and SHA3-256 to combine, which is X-Wing. The private key is
+the 32-byte seed; the public key is ML-KEM&#39;s encapsulation key, 1184
+bytes, then X25519&#39;s, 32; enc is ML-KEM&#39;s ciphertext, 1088 bytes,
+then X25519&#39;s ephemeral public key, 32.</p>
 <p>DHKEM(P-256) through ecdh, the system&#39;s libcrypto, which Android&#39;s NDK
 has not.</p>
 <h2>Index</h2>
@@ -81,6 +98,7 @@ has not.</p>
 <li><a href="#Kem.id"><code>pub fn (k: Kem) id() -&gt; u16</code></a></li>
 <li><a href="#Kem.name"><code>pub fn (k: Kem) name() -&gt; string</code></a></li>
 <li><a href="#Kem.public_size"><code>pub fn (k: Kem) public_size() -&gt; size</code></a></li>
+<li><a href="#Kem.enc_size"><code>pub fn (k: Kem) enc_size() -&gt; size</code></a></li>
 <li><a href="#Kem.private_size"><code>pub fn (k: Kem) private_size() -&gt; size</code></a></li>
 </ul>
 </li>
@@ -152,8 +170,11 @@ and the sealed message, which <code>open</code> takes.</p>
     P256
     /// DHKEM(X25519, HKDF-SHA256), 0x0020.
     X25519
+    /// MLKEM768-X25519, 0x647a: ML-KEM-768 and X25519, which is X-Wing
+    /// (draft-ietf-hpke-pq-05, a draft).
+    MlKem768X25519
 }</pre>
-<p>A KEM of RFC 9180&#39;s registry.</p>
+<p>A KEM of RFC 9180&#39;s registry, or of draft-ietf-hpke-pq-05&#39;s.</p>
 <h4 id="Kem.id"><a href="#Kem.id">fn (Kem) id</a></h4>
 <div class="method">
 <pre>pub fn (k: <a href="#Kem">Kem</a>) id() -&gt; u16</pre>
@@ -167,7 +188,12 @@ and the sealed message, which <code>open</code> takes.</p>
 <h4 id="Kem.public_size"><a href="#Kem.public_size">fn (Kem) public_size</a></h4>
 <div class="method">
 <pre>pub fn (k: <a href="#Kem">Kem</a>) public_size() -&gt; size</pre>
-<p>The length of an encapsulated key and of a public key: Nenc, Npk.</p>
+<p>The length of a public key: Npk.</p>
+</div>
+<h4 id="Kem.enc_size"><a href="#Kem.enc_size">fn (Kem) enc_size</a></h4>
+<div class="method">
+<pre>pub fn (k: <a href="#Kem">Kem</a>) enc_size() -&gt; size</pre>
+<p>The length of an encapsulated key: Nenc.</p>
 </div>
 <h4 id="Kem.private_size"><a href="#Kem.private_size">fn (Kem) private_size</a></h4>
 <div class="method">
@@ -180,8 +206,12 @@ and the sealed message, which <code>open</code> takes.</p>
     Sha256
     /// HKDF-SHA512, 0x0003.
     Sha512
+    /// SHAKE128, 0x0010: one-stage (draft-ietf-hpke-hpke-03, a draft).
+    Shake128
+    /// SHAKE256, 0x0011: one-stage (draft-ietf-hpke-hpke-03, a draft).
+    Shake256
 }</pre>
-<p>A KDF of RFC 9180&#39;s registry.</p>
+<p>A KDF of RFC 9180&#39;s registry, or of draft-ietf-hpke-pq-05&#39;s.</p>
 <h4 id="Kdf.id"><a href="#Kdf.id">fn (Kdf) id</a></h4>
 <div class="method">
 <pre>pub fn (k: <a href="#Kdf">Kdf</a>) id() -&gt; u16</pre>
@@ -263,6 +293,8 @@ key pair authenticates it (<code>sender_private</code> for the sender,
     /// No key in the 256 candidates of DeriveKeyPair: it does not
     /// happen but with a broken KDF.
     DeriveKeyPair
+    /// The KEM has no auth modes: no sender&#39;s key goes with it.
+    NoAuth(kem: string)
 }</pre>
 <p>Why a key could not be made or used, or a message sealed or opened.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -294,7 +326,8 @@ sequence number does not move.</p>
 <div class="method">
 <pre>pub fn (c: <a href="#Context">Context</a>) export(exporter_context: string, n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
 <p>A secret of n bytes bound to the exchange and to exporter_context:
-both sides export the same. At most 255 digests of the KDF.</p>
+both sides export the same. At most 255 digests of the KDF, or 65535
+bytes of a one-stage one.</p>
 </div>
 <h4 id="Context.sequence"><a href="#Context.sequence">fn (Context) sequence</a></h4>
 <div class="method">

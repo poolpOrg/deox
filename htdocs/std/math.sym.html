@@ -77,6 +77,10 @@ tree flattened once into a stack program for a hot loop.</p>
 the sort key, which orders the factors of a product, and the
 printing order of a sum&#39;s terms, by their monomials in lexicographic
 order and then by their numeric coefficients.</p>
+<p>Series: the Taylor or Laurent expansion of an expression about a
+point, by arithmetic on truncated power series whose coefficients
+are expressions, composing each function&#39;s own Taylor series rather
+than differentiating the whole expression n times.</p>
 <p>Text: format writes SymPy&#39;s str, which parse reads back, and latex
 SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <h2>Index</h2>
@@ -113,6 +117,7 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#eval_f64"><code>pub fn eval_f64(e: Expr, env: Map[string, f64]) -&gt; Result[f64, Error]</code></a></li>
 <li><a href="#eval_c64"><code>pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -&gt; Result[complex.Complex[f64], Error]</code></a></li>
 <li><a href="#lambdify"><code>pub fn lambdify(e: Expr, vars: []string) -&gt; fn([]f64) -&gt; f64</code></a></li>
+<li><a href="#series"><code>pub fn series(e: Expr, x: Expr, at: Expr, n: int) -&gt; Result[Series, Error]</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Expr, Error]</code></a></li>
 <li><a href="#Constant"><code>pub enum Constant { ... }</code></a></li>
 <li><a href="#Func"><code>pub enum Func { ... }</code></a>
@@ -142,6 +147,15 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Series"><code>pub struct Series { ... }</code></a>
+<ul>
+<li><a href="#Series.coeff"><code>pub fn (s: Series) coeff(k: int) -&gt; Expr</code></a></li>
+<li><a href="#Series.order"><code>pub fn (s: Series) order() -&gt; int</code></a></li>
+<li><a href="#Series.low"><code>pub fn (s: Series) low() -&gt; int</code></a></li>
+<li><a href="#Series.polynomial"><code>pub fn (s: Series) polynomial() -&gt; Expr</code></a></li>
+<li><a href="#Series.format"><code>pub fn (s: Series) format() -&gt; string</code></a></li>
 </ul>
 </li>
 </ul>
@@ -264,6 +278,13 @@ value for is an error.</p>
 flattened once into a stack program, which evaluates as eval_f64
 does, to the same bits, without walking the tree. Panics on a
 symbol not among vars, and on i.</p>
+<h3 id="series"><a href="#series">fn series</a></h3>
+<pre>pub fn series(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>, at: <a href="#Expr">Expr</a>, n: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Series">Series</a>, <a href="#Error">Error</a>]</pre>
+<p>The series of e in the symbol x about at, to order n: the terms of
+(x - at) to the powers below n, and O((x - at)**n). Laurent series
+are in, so a pole of e at at gives terms of negative powers; a
+logarithm of x or a fractional power of it at the point, which needs
+a Puiseux series, is an error, and so is an essential singularity.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
 <pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Expr">Expr</a>, <a href="#Error">Error</a>]</pre>
 <p>The expression the text writes, in deoxlang&#39;s syntax, which is
@@ -416,12 +437,48 @@ Jupyter kernel call it for a shown value, as they call a chart&#39;s
     Unbound(by: string, name: string)
     /// eval_f64 met i, whose value is no f64.
     NotReal
+    /// series has no series to give: what of.
+    NoSeries(what: string)
 }</pre>
 <p>Why parse or a literal gave no expression.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
 <div class="method">
 <pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
 <p>The error as a sentence.</p>
+</div>
+<h3 id="Series"><a href="#Series">struct Series</a></h3>
+<pre>pub struct Series {
+    // private fields omitted
+}</pre>
+<p>A Taylor or Laurent series: its coefficients from the lowest power
+of (x - at) up, and its order, the power of its O term.</p>
+<h4 id="Series.coeff"><a href="#Series.coeff">fn (Series) coeff</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Series">Series</a>) coeff(k: int) -&gt; <a href="#Expr">Expr</a></pre>
+<p>The coefficient of (x - at)**k, zero below the lowest power. Panics
+at or beyond the order, where nothing is known.</p>
+</div>
+<h4 id="Series.order"><a href="#Series.order">fn (Series) order</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Series">Series</a>) order() -&gt; int</pre>
+<p>The power of the O term.</p>
+</div>
+<h4 id="Series.low"><a href="#Series.low">fn (Series) low</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Series">Series</a>) low() -&gt; int</pre>
+<p>The lowest power with a coefficient that is not zero, the order when
+there is none.</p>
+</div>
+<h4 id="Series.polynomial"><a href="#Series.polynomial">fn (Series) polynomial</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Series">Series</a>) polynomial() -&gt; <a href="#Expr">Expr</a></pre>
+<p>The series without its O term, as an expression.</p>
+</div>
+<h4 id="Series.format"><a href="#Series.format">fn (Series) format</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#Series">Series</a>) format() -&gt; string</pre>
+<p>The terms from the lowest power up, then the O term as SymPy writes
+it: 1 + x + x**2/2 + O(x**3), or O((x - 1)**3, (x, 1)) about 1.</p>
 </div>
 </main>
 

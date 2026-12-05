@@ -158,8 +158,9 @@ time is a property of the whole package rather than of one function
 have timing tests too: <code>aes</code> (the key schedule, a block either way,
 CTR and CBC), <code>chacha20</code> (by key and by data), <code>poly1305.sum</code>,
 <code>mlkem</code>'s decapsulation, <code>mldsa</code>'s signing attempt, <code>hpke</code>'s
-recipient over X25519, and <code>slhdsa</code>'s key generation and FORS
-signature, whatever SK.seed holds.</p>
+recipient over X25519 and, by the enc it is given, over
+MLKEM768-X25519, and <code>slhdsa</code>'s key generation and FORS signature,
+whatever SK.seed holds.</p>
 <p>What is verified and what is refused is each function's doc comment.
 The AEADs and <code>hmac</code> refuse a tag of the wrong length at once, since
 the length is public. <code>ed25519.verify</code> follows RFC 8032 without the

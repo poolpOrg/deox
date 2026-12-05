@@ -36,7 +36,7 @@
 <h1 id="symbolic-maths-a-design-sketch"><a href="#symbolic-maths-a-design-sketch">Symbolic maths: a design sketch</a></h1>
 <p>Status: a sketch, being built step by step. Steps 1 and 2 of "How it
 would be built" are done, this page and std/math/sym's expressions, and
-step 3's calculus, substitution and evaluation. It is written to find
+step 3's calculus, substitution, evaluation and series. It is written to find
 out how small a symbolic core can be and still be useful to a
 mathematician at the REPL or in a notebook. Its pieces are expressions
 over exact numbers, a canonical form, differentiation, substitution,
@@ -403,8 +403,9 @@ at drawn points; and the promise of "What simplification promises",
 checked by <code>cancel(expand(a - b))</code> being zero over pairs that SymPy
 says are equal as rational functions.</p>
 <p><em>In part:</em> <code>diff</code>, <code>diff_n</code>, <code>subs</code>, <code>subs1</code>, <code>has</code>,
-<code>eval_exact</code>, <code>eval_f64</code>, <code>eval_c64</code> and <code>lambdify</code>. <code>series</code> and
-the rational-function operations are the parts still to come.
+<code>eval_exact</code>, <code>eval_f64</code>, <code>eval_c64</code> and <code>lambdify</code>, and in a second
+part <code>series</code>. The rational-function operations are the part still
+to come.
 <code>scripts/sym_calculus_vectors.py</code> draws 2,000 expressions from step
 2's grammar, and on every one:</p>
 <ul>
@@ -452,6 +453,42 @@ functions take it from above.</li>
 at once, and each node with a replaced part formed again. Its
 <code>subs</code>, which also matches subexpressions algebraically, is out,
 as this page says.</li>
+</ul>
+<p><code>series(e, x, at, n)</code> is the second part. It computes by truncated
+power series whose coefficients are expressions:</p>
+<ul>
+<li>a sum, a product, a quotient (by the reciprocal's recurrence) and
+an integer power by their arithmetic;</li>
+<li>a function, or a constant power, of a series by that function's
+Taylor coefficients at the series' constant term, computed with
+<code>diff</code>, composed with the rest;</li>
+<li>a power with x in its exponent as <code>exp(e*log(b))</code>.</li>
+</ul>
+<p>Divisions by series that vanish at the point lose precision. The
+computation then runs again with as many more terms as were lost,
+so the result always reaches order n.
+<code>scripts/sym_series_vectors.py</code> draws 600 series to order 4 from
+step 2's grammar: 421 about 0 and 179 about 1, 43 of them Laurent
+series with negative powers. Each has SymPy's order and, at each
+power below it, a coefficient whose value at y = -5/4, z = 5/2 is
+SymPy's to 1e-9. The values are compared, not the texts, because
+two systems write a coefficient in y and z differently.</p>
+<p>It differs from this page in four places:</p>
+<ul>
+<li>**<code>n</code> is an <code>int</code> and <code>Series</code> keeps its parts:** <code>coeff(k)</code>,
+<code>low()</code>, <code>order()</code> and <code>polynomial()</code>.</li>
+<li><strong>A fractional power of a series that vanishes</strong> is the zero
+series to order floor(v*e) when that reaches n, as SymPy's
+<code>O(x**4)</code> for <code>x**(9/2)</code>. Below n it is the Puiseux series this
+page leaves out, and an error. A power of x to a symbolic
+exponent, <code>x**y</code> at 0, is one too. SymPy expands it under
+assumptions on y that an unassumed complex y does not meet.</li>
+<li><strong>A function of a series with a pole,</strong> <code>exp(1/x)</code> at 0, is an
+error: it has no Laurent expansion.</li>
+<li>**The text keeps each term a power of <code>x - at</code>:** <code>1/x</code> about 1
+is <code>1 - (x - 1) + (x - 1)**2 + O((x - 1)**3, (x, 1))</code>, where
+SymPy writes <code>2 + (x - 1)**2 - x</code>. About 0, and where SymPy
+writes its terms by powers too, the texts are the same.</li>
 </ul>
 </li>
 </ol>
