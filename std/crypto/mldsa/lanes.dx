@@ -71,7 +71,7 @@ fn lanes_mul(a: Simd[Secret[u64], 4], b: Simd[Secret[u64], 4]) -> Simd[Secret[u6
 // in Montgomery form, on the even vectors and on the odd.
 @inline @nopanic
 fn ct_groups(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], i: size, j: size, z: Simd[u64, 4]) {
-    if i >= 32 || j >= 32 { return }
+    if i < 0 || i >= 32 || j < 0 || j >= 32 { return }
     let te = lanes_mul(e[j], z)
     let ae = e[i]
     e[i] = lanes_add(ae, te)
@@ -85,7 +85,7 @@ fn ct_groups(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], i
 // The inverse NTT's: a + b and z (b - a).
 @inline @nopanic
 fn gs_groups(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], i: size, j: size, z: Simd[u64, 4]) {
-    if i >= 32 || j >= 32 { return }
+    if i < 0 || i >= 32 || j < 0 || j >= 32 { return }
     let ae = e[i]
     let be = e[j]
     e[i] = lanes_add(ae, be)

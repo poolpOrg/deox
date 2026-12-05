@@ -262,9 +262,9 @@ fn special_text(n: Num) -> Option[string] {
 }
 
 fn zeros(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_repeat('0', n)
-    return sb.into_string()
+    return sb
 }
 
 // The scientific text of n with digits after the point, as C's

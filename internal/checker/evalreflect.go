@@ -97,9 +97,9 @@ func (ev *evaluator) fieldOp(e ast.Expr, op *FieldOp) *Value {
 		return &Value{Bits: uint64(r.index)}
 	case "tag":
 		if t, ok := r.field.Tag(op.Key); ok {
-			return &Value{Tag: 0, Elems: []*Value{{S: t}}}
+			return ev.optValue(e, &Value{S: t})
 		}
-		return &Value{Tag: 1}
+		return ev.optValue(e, nil)
 	case "get":
 		v := ev.expr(op.Arg, nil)
 		if v == nil {
@@ -111,6 +111,28 @@ func (ev *evaluator) fieldOp(e ast.Expr, op *FieldOp) *Value {
 		return v.Elems[r.index]
 	}
 	return ev.fail(e, "f.%s is not evaluated at build time yet", op.Op)
+}
+
+// optValue is the Option that e is, Some(payload), or None when payload
+// is nil, with the tag the prelude declares for that variant: no order
+// of Option's variants is assumed.
+func (ev *evaluator) optValue(e ast.Expr, payload *Value) *Value {
+	name := "None"
+	if payload != nil {
+		name = "Some"
+	}
+	tag := map[string]int{"Some": 0, "None": 1}[name]
+	if en, ok := types.Underlying(ev.typeOf(e, nil)).(*types.Enum); ok {
+		for _, v := range en.Variants {
+			if v.Name == name {
+				tag = v.Index
+			}
+		}
+	}
+	if payload == nil {
+		return &Value{Tag: tag}
+	}
+	return &Value{Tag: tag, Elems: []*Value{payload}}
 }
 
 // variantOp is v.name, v.index or v.tag(KEY).
@@ -126,9 +148,9 @@ func (ev *evaluator) variantOp(e ast.Expr, op *VariantOp) *Value {
 		return &Value{Bits: uint64(r.index)}
 	case "tag":
 		if t, ok := r.variant.Tag(op.Key); ok {
-			return &Value{Tag: 0, Elems: []*Value{{S: t}}}
+			return ev.optValue(e, &Value{S: t})
 		}
-		return &Value{Tag: 1}
+		return ev.optValue(e, nil)
 	}
 	return ev.fail(e, "v.%s is not evaluated at build time yet", op.Op)
 }

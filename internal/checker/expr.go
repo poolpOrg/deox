@@ -1102,7 +1102,7 @@ func (c *Checker) fstring(e *ast.FString) *operand {
 		} else if _, ok := c.cmdArgs[part.X]; ok && !c.formattable(t) {
 			c.errorf(part.X.Pos(), "cannot pass a value of type %s as an argument; an argument is a number, a string, or a value with a format() -> string method", t)
 		} else if why := c.whyNotFormattable(t); why != "" {
-			c.errorf(part.X.Pos(), "cannot format a value of type %s in an f-string%s; %s", t, fmtReason(t, why), fmtHint(t))
+			c.needf(t, "formattable", part.X.Pos(), "cannot format a value of type %s in an f-string%s; %s", t, fmtReason(t, why), fmtHint(t))
 		} else if b, ok := types.Underlying(t).(*types.Basic); ok && part.Spec != "" && (b.Kind == types.I128 || b.Kind == types.U128) {
 			// The runtime formats 64 bits under a spec: a wider value
 			// would lose its top half without a word.
@@ -1468,20 +1468,6 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		}, false, true)
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
 	}
-	if (e.Op == token.ADD || e.Op == token.SUB) && sizeAndOffset(x.typ, y.typ) {
-		// A size moved by a signed amount is a size, and traps where it
-		// would leave size's range.
-		c.info.SizeOffsets[e] = true
-		c.holdOps(XlOp{Expr: e}, []xlItem{
-			{op: x, expr: e.X, typ: x.typ, chg: [2]int{m0, m1}},
-			{op: y, expr: e.Y, typ: y.typ, chg: [2]int{m1, m2}},
-		}, false, true)
-		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
-	}
-	if e.Op == token.ADD && sizeAndOffset(y.typ, x.typ) {
-		c.errorf(e.At, "offset + size is written size + offset: the size is what moves, and the sum is a size")
-		return c.invalidOp(e.At)
-	}
 	t, ok := c.sameType(x, y, e)
 	if !ok {
 		return c.invalidOp(e.At)
@@ -1500,11 +1486,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 		switch e.Op {
 		case token.EQL, token.NEQ:
 			if !types.IsEquatable(t) && !c.tagTest(e, t) {
-				c.errorf(e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
+				c.needf(t, "equatable", e.At, "cannot compare values of type %s with %s; %s", t, e.Op, c.howToCompare(t, "equatable", "an equals(other) -> bool"))
 			}
 		default:
 			if why := types.WhyNotOrdered(t); why != "" {
-				c.errorf(e.At, "cannot order values of type %s with %s%s; %s", t, e.Op, orderReason(t, why), c.howToCompare(t, "ordered", "a compare(other) -> int"))
+				c.needf(t, "ordered", e.At, "cannot order values of type %s with %s%s; %s", t, e.Op, orderReason(t, why), c.howToCompare(t, "ordered", "a compare(other) -> int"))
 			}
 		}
 		return &operand{mode: value, typ: types.Typ[types.Bool], pos: e.At}
@@ -1515,11 +1501,11 @@ func (c *Checker) binary(e *ast.BinaryExpr, want types.Type) *operand {
 			break
 		}
 		if !types.IsNumeric(t) {
-			c.errorf(e.At, "cannot add values of type %s%s", t, c.operatorHint(t, "add", "+"))
+			c.needf(t, "ring", e.At, "cannot add values of type %s%s", t, c.operatorHint(t, "add", "+"))
 		}
 	case token.SUB, token.MUL, token.QUO, token.REM:
 		if !types.IsNumeric(t) {
-			c.errorf(e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
+			c.needf(t, arithMarker(e.Op), e.At, "cannot apply %s to values of type %s%s", e.Op, t, c.operatorHint(t, OperatorMethod(e.Op), e.Op.String()))
 		} else if e.Op == token.REM && !types.IsInteger(t) {
 			c.errorf(e.At, "%% needs integers, not %s%s", t, fmodHint(t))
 		}
@@ -1883,11 +1869,6 @@ func mixedIntegers(a, b types.Type) bool {
 	x, ok1 := a.(*types.Basic)
 	y, ok2 := b.(*types.Basic)
 	return ok1 && ok2 && x.IsInteger() && y.IsInteger() && !x.IsUntyped() && !y.IsUntyped() && x.Kind != y.Kind
-}
-
-// sizeAndOffset reports whether a is size and b is offset.
-func sizeAndOffset(a, b types.Type) bool {
-	return types.Identical(a, types.Typ[types.Size]) && types.Identical(b, types.Typ[types.Offset])
 }
 
 // sameType unifies the operand types of a binary expression.
@@ -3393,7 +3374,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			}
 		}
 		if tp, ok := t.(*types.TypeParam); ok && !c.hasDefault(t) {
-			c.errorf(e.At, "%s has no default value: only a numeric type parameter has one, its zero; bound it, %s: numeric, or take the value as an argument", tp, tp)
+			c.needf(tp, "numeric", e.At, "%s has no default value: only a numeric type parameter has one, its zero; bound it, %s: numeric, or take the value as an argument", tp, tp)
 			return c.invalidOp(e.At)
 		}
 		if !c.hasDefault(t) {
@@ -4028,7 +4009,7 @@ func (c *Checker) builtinCall(callee *operand, e *ast.CallExpr) *operand {
 		return &operand{mode: value, typ: types.Typ[types.Size], pos: e.At}
 	case "copy":
 		if !types.IsCopyable(recv.typ) {
-			c.errorf(e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
+			c.needf(recv.typ, "copyable", e.At, "%s cannot be copied; it owns a unique resource", recv.typ)
 		}
 		if recv.v != nil {
 			c.checkNotMoved(recv.v, recv.pos)
@@ -4466,7 +4447,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				c.assignTo(op, p.Type, c.argContext(bound[i], p.Name, name), op.pos)
 				c.consume(op, c.ownContext(bound[i], p.Name))
 				if c.spawning && !types.IsShareable(op.typ) {
-					c.errorf(op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
+					c.needf(op.typ, "shareable", op.pos, "cannot pass a value of type %s to a task started in a scope or group; it is not shareable (SPEC §6.3): tasks run on other threads at once", op.typ)
 				} else if _, lit := unparenExpr(bound[i]).(*ast.FuncLit); taskSpawn && !lit && !types.IsShareable(op.typ) {
 					c.errorf(op.pos, "%s starts a task on %s, a function value of type %s that is not shareable: it may carry an environment that belongs to this task (SPEC §6.3). Pass the closure itself: %s(fn() { ... })", name, exprString(bound[i]), op.typ, exprString(e.Fun))
 				}
@@ -5530,7 +5511,7 @@ func (c *Checker) chanExpr(e *ast.ChanExpr) *operand {
 		return c.invalidOp(e.At)
 	}
 	if !types.IsShareable(elem) {
-		c.errorf(e.Elem.Pos(), "chan %s: values of type %s are not shareable and cannot be sent between tasks (SPEC §6.3)", elem, elem)
+		c.needf(elem, "shareable", e.Elem.Pos(), "chan %s: values of type %s are not shareable and cannot be sent between tasks (SPEC §6.3)", elem, elem)
 	}
 	if e.Cap != nil {
 		cp := c.valueExpr(e.Cap, types.Typ[types.Size], "channel capacity")
@@ -5683,7 +5664,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 		c.checkNotMoved(v, pos)
 		if spawning && !types.IsShareable(v.Type) {
-			c.errorf(pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
+			c.needf(v.Type, "shareable", pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
 		}
 		c.markMoved(v, pos)
 	}

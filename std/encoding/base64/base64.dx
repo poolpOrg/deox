@@ -8,7 +8,7 @@ let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 /// The base64 text of the bytes of s, padded with `=` to a multiple of
 /// four characters, without line breaks. An empty s gives "".
 pub fn encode(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i + 3 <= s.len() {
         let n = (s[i] as u32 << 16) | (s[i + 1] as u32 << 8) | s[i + 2] as u32
@@ -31,7 +31,7 @@ pub fn encode(s: string) -> string {
         sb.push_byte(alphabet[((n >> 6) & 63) as size])
         sb.push("=")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn value(b: u8) -> int {
@@ -47,7 +47,7 @@ fn value(b: u8) -> int {
 /// including a length that is not a multiple of four.
 pub fn decode(s: string) -> Option[string] {
     if s.len() % 4 != 0 { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         let mut n: u32 = 0
@@ -70,5 +70,5 @@ pub fn decode(s: string) -> Option[string] {
         if pad < 1 { sb.push_byte(u8.truncate(n)) }
         i += 4
     }
-    return Some(sb.into_string())
+    return Some(sb)
 }

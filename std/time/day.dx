@@ -94,11 +94,11 @@ pub fn (d: Day) add_years(n: int) -> Day {
 pub fn (d: Day) format() -> string {
     let (y, m, dd) = civil_from_days(d.n)
     let a = if y < 0 { 0 - y } else { y }
-    let mut sb = strbuf()
+    let mut sb = ""
     if y < 0 { sb.push("-") }
     if a < 1000 { sb.push(if a < 10 { "000" } else if a < 100 { "00" } else { "0" }) }
     sb.push(f"{a}-{pad2(m)}-{pad2(dd)}")
-    return sb.into_string()
+    return sb
 }
 
 /// The day that format() writes: an optional minus sign, a year of at

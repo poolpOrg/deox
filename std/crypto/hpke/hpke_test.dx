@@ -135,7 +135,7 @@ fn has(kem: Kem) -> bool {
         let mut r = r0
         let pt = raw(f[1])
         assert(s.nonce() == raw(f[2]), f"RFC 9180 vector {n}: the first nonce")
-        let mut all = strbuf()
+        let mut all = ""
         for i in 0..257 {
             let aad = f"Count-{i}"
             let ct = s.seal(aad, pt)?
@@ -143,7 +143,7 @@ fn has(kem: Kem) -> bool {
             assert(r.open(aad, ct)? == pt, f"RFC 9180 vector {n}: message {i} opened")
             all.push(ct)
         }
-        assert(hex.encode(sha3.sum(all.into_string())) == f[4], f"RFC 9180 vector {n}: the 257 ciphertexts")
+        assert(hex.encode(sha3.sum(all)) == f[4], f"RFC 9180 vector {n}: the 257 ciphertexts")
         assert(s.sequence() == 257 && r.sequence() == 257, f"RFC 9180 vector {n}: the sequence numbers")
     }
     return Ok
@@ -259,10 +259,10 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     let p = Suite{ kem: Kem.P256, kdf: Kdf.Sha256, aead: Aead.Aes128Gcm }
     if has(p.kem) {
         let (_, ppk) = generate(p.kem)?
-        let mut bad = strbuf()
+        let mut bad = ""
         bad.push(ppk[0..64])
         bad.push_byte(ppk[64] ^ 1)
-        match seal(p, bad.into_string(), "", "", "m") {
+        match seal(p, bad, "", "", "m") {
             Err(InvalidKey(_)) => { }
             _                  => panic("a point that is not on P-256")
         }
@@ -457,8 +457,8 @@ fn the_hybrid_recipient_takes_the_same_time_whatever_the_enc(b: string) -> ()! {
     let suite = Suite{ kem: Kem.MlKem768X25519, kdf: Kdf.Shake256, aead: Aead.ChaCha20Poly1305 }
     let (sk, pk) = derive_key_pair(suite.kem, "thirty-two bytes of ikm for one key")?
     let (_, enc) = encap(suite.kem, pk, "sixty-four bytes of randomness, ML-KEM's m and then X25519's....", "")?
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..enc.len() { sb.push_byte(enc[i] ^ b[i]) }
-    discard recipient(suite, sb.into_string(), sk, "info", base())?
+    discard recipient(suite, sb, sk, "info", base())?
     return Ok
 }

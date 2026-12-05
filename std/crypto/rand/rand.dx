@@ -75,12 +75,12 @@ pub fn below(n: u64) -> u64 {
 pub fn hex(n: size) -> string {
     let digits = "0123456789abcdef"
     let b = bytes(n)
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n {
         sb.push_byte(digits[(b[i] >> 4) as size])
         sb.push_byte(digits[(b[i] & 15) as size])
     }
-    return sb.into_string()
+    return sb
 }
 
 /// The generator as an io.Reader, for code that takes its randomness

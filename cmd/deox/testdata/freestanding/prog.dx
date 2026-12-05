@@ -15,7 +15,7 @@ import "strings"
 @export("on_tick") @nopanic @noblock
 fn on_tick(n: u64) -> u64 {
     let h = sha256.new()
-    return u64.wrapping_add(n, h.block_size() as u64)
+    return u64.wrapping_add(n, u64.truncate(h.block_size()))
 }
 
 struct Guard {

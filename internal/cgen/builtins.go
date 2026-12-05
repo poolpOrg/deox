@@ -55,7 +55,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("if (self->len == self->cap) return (%s){ .tag = 1, .u.v_Err = { ._0 = p_x } };\n\tself->items[self->len++] = p_x;\n\treturn (%s){ .tag = 0 };", rt, rt)
 	case "prelude.List.get":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
+		body = fmt.Sprintf("if ((uint64_t)p_i >= (uint64_t)self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "self.items[p_i]"))
 		_ = rt
 	case "prelude.List.len", "prelude.Map.len":
 		body = "return self.len;"
@@ -170,7 +170,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.strbuf.len":
 		body = "return self.sb.len;"
 	case "prelude.strbuf.get":
-		body = fmt.Sprintf("if (p_i >= self.sb.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)self.sb.data[p_i]"))
+		body = fmt.Sprintf("if ((uint64_t)p_i >= (uint64_t)self.sb.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)self.sb.data[p_i]"))
 	case "prelude.strbuf.into_string":
 		body = "return dx_sb_into_string(&self.sb);"
 	case "prelude.strbuf.push_bytes":
@@ -210,7 +210,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return p_a.len == p_b.len && (p_a.len == 0 || memcmp(p_a.ptr, p_b.ptr, p_a.len) == 0);"
 	case "bytes..index_of":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_offset i = dx_bytes_index(p_hay.ptr, p_hay.len, p_needle.ptr, p_needle.len);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
+		body = fmt.Sprintf("dx_offset i = dx_bytes_index(p_hay.ptr, p_hay.len, p_needle.ptr, p_needle.len);\n\tif (i < 0) return (%s){ .tag = DX_OPT_NONE };\n\treturn (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
 	case "bytes..common_prefix":
 		body = "return dx_common_prefix(p_a.ptr, p_b.ptr, p_a.len < p_b.len ? p_a.len : p_b.len);"
 	case "strings..common_prefix":
@@ -360,7 +360,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		// The table at the size it would have grown to: a power of two
 		// that n entries fill to three quarters at most (mapGrow).
 		mt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif (p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = dx_list_alloc(cap, sizeof(%s_ent), false); m.used = calloc(cap, 1);\n\tif (m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
+		body = fmt.Sprintf("%s m; memset(&m, 0, sizeof m);\n\tif (p_n == 0) return m;\n\tif ((size_t)p_n > SIZE_MAX / 8 / sizeof(%s_ent)) dx_panic_cstr(\"a map of more entries than memory can hold\");\n\tdx_size cap = 8;\n\twhile (cap * 3 < (p_n + 1) * 4) cap *= 2;\n\tm.ents = dx_list_alloc(cap, sizeof(%s_ent), false); m.used = calloc(cap, 1);\n\tif (m.used == NULL) dx_panic_cstr(\"out of memory\");\n\tm.cap = cap;\n\treturn m;", mt, mt, mt)
 	case "prelude.List.with_capacity", "prelude.List.filled":
 		// One allocation of exactly n elements. A fill with a value
 		// that is all zero bytes asks for zeroed memory instead of
@@ -369,7 +369,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		lt := sig.Result.(*types.Named)
 		et := g.cType(lt.Args[0])
 		var sb strings.Builder
-		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif (p_n > SIZE_MAX / sizeof(%s)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
+		fmt.Fprintf(&sb, "%s l = { NULL, 0, 0 };\n\tif (p_n == 0) return l;\n\tif ((size_t)p_n > SIZE_MAX / sizeof(%s)) dx_panic_cstr(\"a list of more elements than memory can hold\");\n", g.cType(lt), et)
 		if fn.Name() == "with_capacity" {
 			fmt.Fprintf(&sb, "\tl.items = dx_list_alloc(p_n, sizeof(%s), false);\n\tl.cap = p_n;\n\treturn l;", et)
 		} else {
@@ -556,11 +556,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_cwd();"
 	case "strings..last_index":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf(`if (p_sub.len > p_s.len) return (%s){ .tag = 1 };
+		body = fmt.Sprintf(`if (p_sub.len > p_s.len) return (%s){ .tag = DX_OPT_NONE };
 	for (dx_size i = p_s.len - p_sub.len + 1; i > 0; i--) {
-		if (memcmp(dx_str_data(p_s) + i - 1, dx_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = 0, .u.v_Some = { ._0 = i - 1 } };
+		if (memcmp(dx_str_data(p_s) + i - 1, dx_str_data(p_sub), p_sub.len) == 0) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = i - 1 } };
 	}
-	return (%s){ .tag = 1 };`, rt, rt, rt)
+	return (%s){ .tag = DX_OPT_NONE };`, rt, rt, rt)
 	case "net..listen", "net..dial", "net..dial_until":
 		rt := sig.Result.(*types.Named)
 		call, stop, keep := "dx_rt_listen(p_addr, &fd)", "", "NULL"
@@ -815,7 +815,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("return (%s)self.p;", g.cType(sig.Result))
 	case "strings..index":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_offset i = dx_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = 1 };\n\treturn (%s){ .tag = 0, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
+		body = fmt.Sprintf("dx_offset i = dx_str_index(p_s, p_sub);\n\tif (i < 0) return (%s){ .tag = DX_OPT_NONE };\n\treturn (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = (dx_size)i } };", rt, rt)
 	case "strings..contains":
 		body = "return dx_str_index(p_s, p_sub) >= 0;"
 	case "strings..starts_with":
@@ -883,26 +883,26 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_str_copy(p_b);"
 	case "strings..ascii_upper", "strings..ascii_lower":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("%s r;\n\tr.tag = !dx_str_case_ascii(p_s, %v, &r.u.v_Some._0);\n\treturn r;", rt, fn.Name() == "ascii_upper")
+		body = fmt.Sprintf("%s r;\n\tr.tag = dx_str_case_ascii(p_s, %v, &r.u.v_Some._0) ? DX_OPT_SOME : DX_OPT_NONE;\n\treturn r;", rt, fn.Name() == "ascii_upper")
 	case "strings..repeat":
 		body = `dx_sb sb = dx_sb_new();
 	for (dx_size i = 0; i < p_n; i++) dx_sb_push_str(&sb, p_s);
 	return dx_sb_into_string(&sb);`
 	case "strings..parse_int_base":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int_base(p_s, p_base, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "strings..parse_float":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_float(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "strings..parse_f16", "strings..parse_bf16", "strings..parse_f32":
 		// Read exactly and rounded to odd at 53 bits, from which the
 		// narrow format rounds once (deox_parse.c).
 		rt := g.cType(sig.Result)
 		round := map[string]string{"parse_f16": "dx_f16_from_f64(v)", "parse_bf16": "dx_bf16_from_f64(v)", "parse_f32": "(dx_f32)v"}[fn.Name()]
-		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = 1 };", rt, round, rt)
+		body = fmt.Sprintf("dx_f64 v;\n\tif (dx_rt_parse_odd(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = %s } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, round, rt)
 	case "strings..parse_int":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_int v;\n\tif (dx_rt_parse_int(p_s, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "os..create":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_create(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
@@ -924,7 +924,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = fmt.Sprintf("int e = dx_rt_remove(p_path);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0 };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt))
 	case "os..env":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_string v;\n\tif (dx_rt_getenv(p_name, &v)) return (%s){ .tag = 0, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_string v;\n\tif (dx_rt_getenv(p_name, &v)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = v } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 	case "os..exit":
 		body = "dx_exit((int)p_code);"
 	case "math..sqrt", "math..floor", "math..ceil", "math..round", "math..sin", "math..cos", "math..tan", "math..exp", "math..log", "math..log2",
@@ -990,7 +990,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "return dx_rt_count_fields(self->s, &self->pos);"
 	case "strings.Fields.next":
 		rt := g.cType(sig.Result)
-		body = fmt.Sprintf("dx_string out;\n\tif (dx_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = 0, .u.v_Some = { ._0 = dx_str_copy(out) } };\n\treturn (%s){ .tag = 1 };", rt, rt)
+		body = fmt.Sprintf("dx_string out;\n\tif (dx_rt_next_field(self->s, &self->pos, &out)) return (%s){ .tag = DX_OPT_SOME, .u.v_Some = { ._0 = dx_str_copy(out) } };\n\treturn (%s){ .tag = DX_OPT_NONE };", rt, rt)
 		// A loop that discards the element (for _ in fields) advances
 		// without the copy and the drop of each field (skipsElements).
 		fmt.Fprintf(&g.protos, "static bool %s_skip(%s *self);\n", inst.name, g.cType(sig.Recv.Type))
@@ -1004,6 +1004,13 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		}
 		g.unsupported("the builtin " + strings.TrimPrefix(key, "."))
 		body = "abort();"
+	}
+	if ps := lengthParams[key]; len(ps) > 0 {
+		var pre strings.Builder
+		for _, p := range ps {
+			fmt.Fprintf(&pre, "dx_len_check(p_%s);\n\t", p)
+		}
+		body = pre.String() + body
 	}
 	if (recv == "List" || recv == "Map") && pkg == "prelude" && sig.Recv != nil && sig.Recv.Mode == ast.Mut {
 		// A change: made on a buffer the list alone holds (listMut).
@@ -1025,6 +1032,32 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	g.writeBuiltin(inst, body)
 	g.fxPre = ""
+}
+
+// lengthParams are the parameters of the builtins that are a length, a
+// capacity or a count: an int, which traps below zero (SPEC §4.1)
+// before the body takes it as a size.
+var lengthParams = map[string][]string{
+	"prelude.List.with_capacity":  {"n"},
+	"prelude.List.filled":         {"n"},
+	"prelude.Map.with_capacity":   {"n"},
+	"prelude.strbuf.copy_within":  {"n"},
+	"prelude.strbuf.push_repeat":  {"n"},
+	"prelude.strbuf.truncate":     {"n"},
+	"prelude.strbuf.reserve":      {"extra"},
+	"prelude.strbuf.remove_front": {"n"},
+	"strings..repeat":             {"n"},
+	"rand..bytes":                 {"n"},
+	"os.File.read":                {"max"},
+	"os.File.read_at":             {"max"},
+	"os..truncate":                {"size"},
+	"net.Conn.read":               {"max"},
+	"net.Udp.recv_from":           {"max"},
+	"pty..rt_read":                {"max"},
+	"runtime..with_stack":         {"bytes"},
+	"runtime..with_stack_get":     {"bytes"},
+	"ffi..string_from":            {"n"},
+	"arena..raw_with_capacity":    {"n"},
 }
 
 // dropLocal returns the statement dropping an own parameter at the end of

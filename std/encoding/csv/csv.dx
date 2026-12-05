@@ -219,11 +219,11 @@ fn (r: mut Reader[R]) skip_bom() -> Result[(), Error] {
 pub fn (r: mut Reader[R]) read() -> Result[Option[List[string]], Error] {
     if !r.begin()? { return Ok(None) }
     let mut rec = List[string]()
-    let mut field = strbuf()
+    let mut field = ""
     loop {
         let ended = r.read_field(&field)?
-        rec.push(field.into_string())
-        field = strbuf()
+        rec.push(field)
+        field = ""
         if ended { break }
     }
     r.count(rec.len())?
@@ -261,13 +261,13 @@ pub fn (r: mut Reader[R]) read_record(rec: mut Record) -> Result[bool, Error] {
         rec.text = ""
         return Ok(false)
     }
-    let mut text = strbuf()
+    let mut text = ""
     loop {
         let ended = r.read_field(&text)?
         rec.ends.push(text.len())
         if ended { break }
     }
-    rec.text = text.into_string()
+    rec.text = text
     r.count(rec.ends.len())?
     return Ok(true)
 }
@@ -330,7 +330,7 @@ fn (r: Reader[R]) is_comment(b: u8) -> bool {
 
 // Reads one field into out, consuming the delimiter or the line end
 // after it; true when the record ends with it.
-fn (r: mut Reader[R]) read_field(out: mut strbuf) -> Result[bool, Error] {
+fn (r: mut Reader[R]) read_field(out: mut string) -> Result[bool, Error] {
     if r.trim_leading_space {
         while r.more()? && (r.buf[r.pos] == ' ' || r.buf[r.pos] == '\t') && r.buf[r.pos] != r.delimiter { r.bump() }
     }
@@ -377,7 +377,7 @@ fn (r: mut Reader[R]) read_field(out: mut strbuf) -> Result[bool, Error] {
 }
 
 // Reads a quoted field, at its opening quote.
-fn (r: mut Reader[R]) read_quoted(out: mut strbuf) -> Result[bool, Error] {
+fn (r: mut Reader[R]) read_quoted(out: mut string) -> Result[bool, Error] {
     let open_line = r.line
     let open_column = r.column
     r.bump()
@@ -478,10 +478,10 @@ pub fn (w: mut Writer[W]) write(rec: []string) -> Result[(), Error] {
     let d = w.delimiter
     if d == '"' || d == '\r' || d == '\n' { return Err(Options(why: "the delimiter cannot be a quote or a line end")) }
     if rec.len() == 0 { return Err(Options(why: "a record has at least one field; an empty line is no record")) }
-    let mut sb = strbuf()
+    let mut sb = ""
     write_record(rec, d, &sb)
     sb.push(if w.crlf { "\r\n" } else { "\n" })
-    w.dst.write(sb.into_string())?
+    w.dst.write(sb)?
     return Ok(())
 }
 
@@ -494,19 +494,19 @@ pub fn (w: mut Writer[W]) write_all(recs: []List[string]) -> Result[(), Error] {
 /// The text of records as a writer with the default options writes
 /// them; an empty record is left out.
 pub fn format(recs: []List[string]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for rec in recs {
         if rec.len() > 0 {
             write_record(rec, ',', &sb)
             sb.push_byte('\n')
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 // The fields of rec between delimiters. A record of one empty field is
 // written as "", since an empty line would be skipped.
-fn write_record(rec: []string, d: u8, sb: mut strbuf) {
+fn write_record(rec: []string, d: u8, sb: mut string) {
     if rec.len() == 1 && rec[0].len() == 0 {
         sb.push("\"\"")
         return
@@ -532,7 +532,7 @@ fn needs_quotes(s: string, d: u8) -> bool {
     return false
 }
 
-fn write_field(s: string, d: u8, sb: mut strbuf) {
+fn write_field(s: string, d: u8, sb: mut string) {
     if !needs_quotes(s, d) {
         sb.push(s)
         return

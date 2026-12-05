@@ -9,9 +9,9 @@ fn arr(h: string) -> [56]Secret[u8] {
 }
 
 fn text(b: [56]Secret[u8]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..56 as size { sb.push_byte(declassify(b[i])) }
-    return hex.encode(sb.into_string())
+    return hex.encode(sb)
 }
 
 @test fn rfc7748() {

@@ -206,9 +206,9 @@ fn (a: Ast) show() -> string {
 }
 
 fn show_all(xs: List[Ast]) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for x in xs { sb.push(x.show()) }
-    return sb.into_string()
+    return sb
 }
 
 @test fn an_ast_from_the_operator_nodes() {

@@ -3,9 +3,9 @@
 // bit of it, of the message or of the context is changed.
 
 fn flip_bit(s: string, bit: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
-    return sb.into_string()
+    return sb
 }
 
 @fuzz fn sign_then_verify(data: string) {

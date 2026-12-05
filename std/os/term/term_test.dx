@@ -43,11 +43,11 @@ import "time"
 // of a test that fails on a system this was not written on.
 fn differ(a: string, b: string) -> string {
     if a.len() != b.len() { return f"{a.len()} bytes and {b.len()}" }
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..a.len() {
         if a[i] != b[i] { out.push(f" byte {i}: {a[i]:02x} became {b[i]:02x};") }
     }
-    return out.into_string()
+    return out
 }
 
 @test fn raw_mode_is_given_back() -> Result[(), io.Error] {

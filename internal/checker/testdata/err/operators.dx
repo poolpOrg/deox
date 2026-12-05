@@ -187,7 +187,7 @@ struct NoIndex {
     data: List[f64]
 }
 
-fn (n: mut NoIndex) index_mut(i: size) -> borrow mut f64 { // ERROR "NoIndex has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: NoIndex) index(i: size) -> borrow f64 beside it"
+fn (n: mut NoIndex) index_mut(i: size) -> borrow mut f64 { // ERROR "NoIndex has index_mut but no index, and every m[i, j] that only reads calls index; declare fn (m: NoIndex) index(i: int) -> borrow f64 beside it"
     return n.data[i]
 }
 
@@ -232,11 +232,11 @@ fn indexing() {
     take(names)
     print(who)
     let again = Names{ items: List[string]() }
-    again[0] = "x"                                  // ERROR "Names has index but no index_mut, so again[0] is read and not assigned; declare fn (m: mut Names) index_mut(i: size) -> borrow mut string"
-    discard again[0, 1]                             // ERROR "again[0, 1]: Names's index takes 1 index, (i: size), not 2"
+    again[0] = "x"                                  // ERROR "Names has index but no index_mut, so again[0] is read and not assigned; declare fn (m: mut Names) index_mut(i: int) -> borrow mut string"
+    discard again[0, 1]                             // ERROR "again[0, 1]: Names's index takes 1 index, (i: int), not 2"
     discard again[0..1]                             // ERROR "a range slices an array, a slice, a string or a List"
     let p = Plain{ n: 1 }
-    discard p[0]                                    // ERROR "cannot index Plain; a method fn (m: Plain) index(i: size) -> borrow E defines m[i] on it"
+    discard p[0]                                    // ERROR "cannot index Plain; a method fn (m: Plain) index(i: int) -> borrow E defines m[i] on it"
     let o = Owned{ items: List[string]() }
     discard o[0]                                    // ERROR "Owned has a method index, declared at"
 }

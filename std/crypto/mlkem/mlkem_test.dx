@@ -151,9 +151,9 @@ fn wy_seed(set: string, s: string) -> string {
 }
 
 fn zeros(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_repeat(0, n)
-    return sb.into_string()
+    return sb
 }
 
 fn wy_keygen_case[K: size](f: List[string]) -> ()! {
@@ -244,11 +244,11 @@ fn wy_decaps_case[K: size](f: List[string]) -> ()! {
         let (_, ct) = dk.ek.encaps(secrets(raw(parts[1])))
         let at = num(parts[2])
         let x = raw(parts[3])[0]
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push(ct[..at])
         sb.push_byte(ct[at] ^ x)
         sb.push(ct[at + 1..])
-        c = sb.into_string()
+        c = sb
     } else if strings.starts_with(form, "len:") {
         c = zeros(num(form[4..]))
     } else {
@@ -338,9 +338,9 @@ fn with_coefficient(b: string, i: size, v: u16) -> string {
         xs[at + 1] = (xs[at + 1] & 0x0f) | u8.truncate(v << 4)
         xs[at + 2] = u8.truncate(v >> 4)
     }
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push_bytes(xs[..])
-    return sb.into_string()
+    return sb
 }
 
 fn modulus_case[K: size](f: List[string]) -> ()! {
@@ -540,11 +540,11 @@ fn accumulated[K: size](n: size) -> string {
         Ok(_)  => panic("a coefficient of q")
     }
     let b = dk.bytes()
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(b[..b.len() - 33])
     sb.push_byte(b[b.len() - 33] ^ 1)
     sb.push(b[b.len() - 32..])
-    match decapsulation_key768_expanded(sb.into_string()) {
+    match decapsulation_key768_expanded(sb) {
         Err(e) => assert(e.message() == "mlkem: the decapsulation key holds a hash that is not its encapsulation key's", e.message())
         Ok(_)  => panic("a wrong hash")
     }
@@ -573,9 +573,9 @@ fn accumulated[K: size](n: size) -> string {
 fn decapsulation_takes_the_same_time(b: string) -> ()! {
     let dk = keygen[3](secrets(strings.repeat("d", 32)), secrets(strings.repeat("z", 32)))
     let (_, c) = dk.ek.encaps(secrets(strings.repeat("m", 32)))
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..c.len() { sb.push_byte(c[i] ^ b[i]) }
-    discard dk.decapsulate(sb.into_string())?
+    discard dk.decapsulate(sb)?
     return Ok
 }
 

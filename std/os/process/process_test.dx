@@ -86,13 +86,13 @@ fn cancel_soon(ctx: own context.Context) {
 // Text that does not repeat with the period of a pipe's buffer, so a
 // lost or doubled piece changes it.
 fn pattern(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i = 0
     while sb.len() < n {
         sb.push(f"line {i} of the pattern\n")
         i += 1
     }
-    return sb.into_string()
+    return sb
 }
 
 @test fn a_large_write_waits_for_a_slow_child() -> Result[(), prelude.Error] {
