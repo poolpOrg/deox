@@ -3047,6 +3047,7 @@ with the first sentence of its documentation:
 - `peg`: Parsing expression grammars: a grammar in a string is parsed, checked, compiled to a small instruction set in the style of LPeg's parsing machine, and run over an input with an explicit stack, so neither a deep grammar nor a deep input can overflow the task's stack (docs/parsers.md).
 - `plot`: Package plot draws line, scatter, bar and histogram charts and writes them as SVG (docs/plotting.md).
 - `prelude`: The prelude is imported into every package without a name.
+- `quad`: Numerical integration of a function of one variable: adaptive Gauss–Kronrod on a finite or an infinite interval, as QUADPACK's QAGS and QAGI, which SciPy's quad calls, and fixed Gauss–Legendre rules, over f64 or over numbers with units (docs/numerics.md).
 - `regex`: Regular expressions: a pattern is parsed into a tree, compiled to a small instruction set, and run by a Pike VM, so every thread of the non-deterministic machine advances in lock step over the input and the time is linear in the text times the pattern, with leftmost-first matching and capture groups as in Perl (SPEC §8).
 - `runtime`: A window on the runtime: its memory management, for tests and for programs that want reference cycles collected at a moment they choose, and its profiler and task dump, for a program that wants to look at itself while it runs (SPEC §10).
 - `runtime/sim`: What a test sees of the simulator (docs/simulation.md): the network that deox test -sched runs it against, its hosts and its faults.

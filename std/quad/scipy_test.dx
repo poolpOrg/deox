@@ -1,0 +1,227 @@
+// std/quad against SciPy's quad: the integrals that
+// testdata/scipy/quad.py wrote into quad.txt, each with QUADPACK's
+// value, error estimate, evaluations, pieces and ier, as SciPy's
+// _qagse and _qagie return them, and mpmath's exact value. quad is
+// QUADPACK line for line, so where the integrand gives the bits it gave
+// SciPy, the counts and the ier are SciPy's exactly and the numbers
+// SciPy's to rounding. A libm other than the one the script ran on,
+// bionic's, rounds cos or pow apart in the last bit, and QUADPACK's
+// error estimate, a difference of two sums raised to the power 1.5,
+// and the extrapolation's, a difference of its last results, turn that
+// into the second digit, and at tight tolerances into another count.
+// So each integral's values are hashed as the script hashed SciPy's:
+// where the hashes agree the comparison is exact, and where they do not
+// it holds the outcome and the value to what rounding cannot move. The rules' nodes and weights
+// are mpmath's, within a few ulps, and fixed_quad's sums SciPy's within
+// what its own weights' error allows.
+import "math"
+import "strings"
+
+@embed("testdata/scipy/quad.txt") let quad_txt: string
+
+// The integrands of quad.py's F, the same way.
+fn integrand(name: string) -> fn(f64) -> f64 {
+    if name == "poly" { return fn(x: f64) => x * x * x * x - 2.0 * x }
+    if name == "exp" { return fn(x: f64) => math.exp(x) }
+    if name == "osc" { return fn(x: f64) => math.cos(30.0 * x) }
+    if name == "peak" { return fn(x: f64) => 1.0 / ((x - 0.3) * (x - 0.3) + 1e-4) }
+    if name == "invsqrt" { return fn(x: f64) => 1.0 / math.sqrt(x) }
+    if name == "log" { return fn(x: f64) => math.log(x) }
+    if name == "pow09" { return fn(x: f64) => math.pow(x, -0.9) }
+    if name == "pow099" { return fn(x: f64) => math.pow(x, -0.99) }
+    if name == "pow15" { return fn(x: f64) => math.pow(x, -1.5) }
+    if name == "gauss" { return fn(x: f64) => math.exp(-x * x) }
+    if name == "lorentz" { return fn(x: f64) => 1.0 / (1.0 + x * x) }
+    if name == "decay" { return fn(x: f64) => math.exp(-x) }
+    if name == "square" { return fn(x: f64) => x * x }
+    if name == "inv" { return fn(x: f64) => 1.0 / x }
+    if name == "heavy" { return fn(x: f64) => 1.0 / math.abs(x - 1.0 / 3.0) }
+    panic(f"quad.txt: no integrand {name}")
+}
+
+// The sweep's families of quad.py's family(), the same way.
+fn family(name: string, p: f64) -> fn(f64) -> f64 {
+    if name == "pow" { return fn(x: f64) => math.pow(x, p) }
+    if name == "logpow" { return fn(x: f64) => math.pow(x, p) * math.log(x) }
+    if name == "osc" { return fn(x: f64) => math.cos(p * x) }
+    if name == "sym" { return fn(x: f64) => math.cos(p * (x - 0.5)) }
+    if name == "peak" { return fn(x: f64) => 1.0 / ((x - p) * (x - p) + 1e-4) }
+    if name == "invabs" { return fn(x: f64) => 1.0 / math.sqrt(math.abs(x - p)) }
+    if name == "decay" { return fn(x: f64) => math.exp(-p * x) / math.sqrt(x) }
+    if name == "lorentz" { return fn(x: f64) => 1.0 / (1.0 + (p * x) * (p * x)) }
+    if name == "sinc" { return fn(x: f64) => math.sin(p * x) / x }
+    panic(f"quad.txt: no family {name}")
+}
+
+fn num(s: string) -> f64 {
+    if s == "inf" { return math.inf() }
+    if s == "-inf" { return -math.inf() }
+    return strings.parse_float(s) or panic(f"quad.txt: not a number: {s}")
+}
+
+fn hash_of(s: string) -> u64 {
+    // quad.py writes the u64 as its signed two's complement.
+    let i = strings.parse_int(s) or panic(f"quad.txt: not a hash: {s}")
+    if i >= 0 { return i as u64 }
+    return ((i + int.max + 1) as u64) + (1 as u64 << 63)
+}
+
+fn count(s: string) -> size {
+    return (strings.parse_int(s) or panic(f"quad.txt: not a count: {s}")) as size
+}
+
+// Within rel of the larger, or abs.
+fn near(got: f64, want: f64, rel: f64, abs: f64) -> bool {
+    return math.abs(got - want) <= math.fmax(abs, rel * math.fmax(math.abs(got), math.abs(want)))
+}
+
+// splitmix64's finalizer of an f64's bits, as quad.py's mix.
+fn mix(v: f64) -> u64 {
+    let mut z = u64.wrapping_add(f64.to_bits(v), 0x9E3779B97F4A7C15)
+    z = u64.wrapping_mul(z ^ (z >> 30), 0xBF58476D1CE4E5B9)
+    z = u64.wrapping_mul(z ^ (z >> 27), 0x94D049BB133111EB)
+    return z ^ (z >> 31)
+}
+
+// quad of f, and the sum mod 2^64 of mix() of every value f gave.
+fn hashed(f: fn(f64) -> f64, a: f64, b: f64, opts: Options) -> ((f64, f64, int, size, size), u64) {
+    let mut h: u64 = 0
+    let r = quad(fn(x: f64) -> f64 {
+        let y = f(x)
+        h = u64.wrapping_add(h, mix(y))
+        return y
+    }, a, b, opts)
+    return (outcome(r), h)
+}
+
+// Whether rounding alone can turn QUADPACK's outcome a into b: success
+// into roundoff or the extrapolation's failure, and among roundoff,
+// the extrapolation's failure and divergence, each of which compares
+// errors at the edge of what f64 resolves.
+fn rounding(a: int, b: int) -> bool {
+    let near0 = fn(i: int) => i == 0 || i == 2 || i == 4
+    let failing = fn(i: int) => i == 2 || i == 4 || i == 5
+    return (near0(a) && near0(b)) || (failing(a) && failing(b))
+}
+
+// got against SciPy's: exactly where the integrand's values were
+// SciPy's bit for bit (same), and otherwise the outcome, or two that
+// rounding decides, and both values within their estimates.
+fn against(what: string, got: (f64, f64, int, size, size), same: bool, v: f64, e: f64, evals: size, pieces: size, ier: int) {
+    if same {
+        assert(got.2 == ier, f"{what}: ier {got.2}, and SciPy's {ier}")
+        assert(near(got.0, v, 1e-13, 1e-15), f"{what}: {got.0}, and SciPy's {v}")
+        assert(near(got.1, e, 1e-9, 1e-300), f"{what}: an error of {got.1}, and SciPy's {e}")
+        if ier == 0 {
+            assert(got.3 == evals && got.4 == pieces, f"{what}: {got.3} evaluations in {got.4} pieces, and SciPy's {evals} in {pieces}")
+        }
+        return
+    }
+    assert(got.2 == ier || rounding(got.2, ier), f"{what}: ier {got.2}, and SciPy's {ier}, with this platform's libm")
+    if got.2 == 0 && ier == 0 {
+        assert(math.abs(got.0 - v) <= 2.0 * math.fmax(got.1, e) + 1e-13 * math.abs(v), f"{what}: {got.0} ± {got.1}, and SciPy's {v} ± {e}, with this platform's libm")
+    }
+}
+
+// The estimate and QUADPACK's ier of a result, 0 for Ok.
+fn outcome(r: Result[Quad, Error]) -> (f64, f64, int, size, size) {
+    match r {
+        Ok(q)                         => return (q.value, q.error, 0, q.evals, q.intervals)
+        Err(Error.Subdivisions(v, e)) => return (v, e, 1, 0, 0)
+        Err(Error.RoundOff(v, e))     => return (v, e, 2, 0, 0)
+        Err(Error.BadIntegrand(v, e)) => return (v, e, 3, 0, 0)
+        Err(Error.NoConvergence(v, e)) => return (v, e, 4, 0, 0)
+        Err(Error.Divergent(v, e))    => return (v, e, 5, 0, 0)
+        Err(Error.NotFinite(x))       => panic(f"not finite at {x}")
+    }
+}
+
+@test fn as_scipy_integrates() {
+    let mut cases: size = 0
+    let mut iers = List[int]()
+    let mut name = ""
+    let mut fname = ""
+    let mut a = 0.0
+    let mut b = 0.0
+    let mut opts = options()
+    let mut got = (0.0, 0.0, 0, 0 as size, 0 as size)
+    let mut hash: u64 = 0
+    for line in strings.lines(quad_txt) {
+        if line.len() == 0 || strings.starts_with(line, "#") { continue }
+        let w = strings.split(line, " ")
+        if w[0] == "case" {
+            name = w[1].copy()
+            fname = w[2].copy()
+            a = num(w[3])
+            b = num(w[4])
+            opts = options().with_tol(num(w[5]), num(w[6])).with_limit(count(w[7]))
+            let hg = hashed(integrand(fname), a, b, opts)
+            got = hg.0
+            hash = hg.1
+        } else if w[0] == "scipy" {
+            let ier = (strings.parse_int(w[5]) or panic("ier")) as int
+            against(name, got, hash == hash_of(w[6]), num(w[1]), num(w[2]), count(w[3]), count(w[4]), ier)
+            iers.push(ier)
+            cases += 1
+        } else if w[0] == "exact" {
+            let x = num(w[1])
+            // The error estimate bounds the error, or rounding does.
+            assert(math.abs(got.0 - x) <= math.fmax(got.1, 4.0 * f64.epsilon * math.abs(x)), f"{name}: {got.0}, {math.abs(got.0 - x)} from {x}, over the estimate {got.1}")
+        }
+    }
+    assert(cases == 26, f"{cases} cases in quad.txt")
+    for ier in 0..6 {
+        assert(iers.contains(ier), f"no case of ier {ier}")
+    }
+}
+
+// Families of integrands over parameters, tolerances and limits: the
+// ier, the counts and the numbers, as above, on 194 integrals.
+@test fn as_scipy_sweeps() {
+    let mut n: size = 0
+    for line in strings.lines(quad_txt) {
+        let w = strings.split(line, " ")
+        if w[0] != "sweep" { continue }
+        let what = f"{w[1]} {w[2]} at {w[5]}, {w[6]} pieces"
+        let eps = num(w[5])
+        let opts = options().with_tol(eps, eps).with_limit(count(w[6]))
+        let hg = hashed(family(w[1], num(w[2])), num(w[3]), num(w[4]), opts)
+        let ier = (strings.parse_int(w[11]) or panic("ier")) as int
+        against(what, hg.0, hg.1 == hash_of(w[12]), num(w[7]), num(w[8]), count(w[9]), count(w[10]), ier)
+        n += 1
+    }
+    assert(n == 194, f"{n} integrals in the sweep")
+}
+
+@test fn as_scipy_rules() {
+    let mut n: size = 0
+    let mut rule = gauss_legendre(1)
+    let mut rules: size = 0
+    let mut fixed: size = 0
+    for line in strings.lines(quad_txt) {
+        let w = strings.split(line, " ")
+        if w[0] == "rule" {
+            n = count(w[1])
+            rule = gauss_legendre(n)
+            rules += 1
+        } else if w[0] == "x" || w[0] == "w" {
+            let got = if w[0] == "x" { rule.nodes() } else { rule.weights() }
+            assert(w.len() == n + 1, f"rule {n}: {w.len() - 1} numbers")
+            for i in 0..n {
+                let want = num(w[i + 1])
+                assert(near(got[i], want, 4.0 * f64.epsilon, 2.0 * f64.epsilon), f"rule {n}: {w[0]}[{i}] is {got[i]}, and SciPy's {want}")
+            }
+        } else if w[0] == "fixed" {
+            let f = integrand(w[1])
+            let ns: [5]size = [1, 5, 10, 20, 50]
+            for k in 0..(5 as size) {
+                let want = num(w[4 + k])
+                let got = gauss_legendre(ns[k]).integrate(f, num(w[2]), num(w[3]))
+                // SciPy's weights are 1e-12 off at n = 50 (quad.py).
+                assert(near(got, want, 1e-11, 1e-11), f"fixed_quad {w[1]}, n {ns[k]}: {got}, and SciPy's {want}")
+            }
+            fixed += 1
+        }
+    }
+    assert(rules == 24 && fixed == 4, f"{rules} rules and {fixed} sums in quad.txt")
+}
