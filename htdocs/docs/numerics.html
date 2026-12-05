@@ -34,11 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>numerics.md</b></nav>
 <main>
 <h1 id="numerics-a-design-sketch"><a href="#numerics-a-design-sketch">Numerics: a design sketch</a></h1>
-<p>Status: being extended. Each step of "How it would be built" that is
+<p>Status: built. Each step of "How it would be built" that is
 done has a <em>Done</em> paragraph saying what was built and how it is
 tested; steps 5 to 10 added sparse matrices, their solvers and BDF
 for large stiff systems (<a href="https://github.com/poolpOrg/deox/issues/557">#557</a>),
-in "Large and sparse systems" below, and steps 11 to 15 add
+in "Large and sparse systems" below, and steps 11 to 15 added
 quadrature, roots, minimization and interpolation
 (<a href="https://github.com/poolpOrg/deox/issues/560">#560</a>), in
 "Integrals, roots, minima and interpolants". It says which ODE
@@ -1570,9 +1570,16 @@ under both backends and <code>-effects</code>.</p>
 </li>
 </ol>
 <ol>
-<li><strong>The site:</strong> the physics sections of htdocs/for-you.html and
+<li>
+<p><strong>The site:</strong> the physics sections of htdocs/for-you.html and
 htdocs/personas.html name quadrature, roots, minimization and
-splines.</li>
+splines.</p>
+<p><em>Done.</em> personas.html's game, physics and HPC section has
+"Integrals, roots and splines", with SciPy's counts and the
+figures of steps 12 to 14, and an integral of watts over seconds
+refused as watts (htdocs/snippets/numerics.dx and
+numerics_refused.dx); for-you.html's physicist links it.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
