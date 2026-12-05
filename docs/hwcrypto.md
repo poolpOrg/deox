@@ -195,8 +195,11 @@ is the architecture's:
   has no test (`Info.CpuProven`, as `Info.LanesInBounds`).
 - **Not** a closure, a method value or a function pointer: a `@cpu`
   function is called by name, so that every way in passes the test.
-  `@inline` is refused on one, since inlining it into a caller without
-  the features is what the C compilers refuse.
+  One that is `@inline` becomes part of its caller, and is called, as
+  an intrinsic is, only from a `@cpu` function with its features:
+  inlining it into a caller without them is what the C compilers
+  refuse, and between two functions of the same features what they do
+  (ML-DSA's NTT on AVX2, step 15).
 - **Effects.** A `@cpu` function may be `@noalloc` and `@nopanic`
   (docs/effects.md) like any other; the test on entry is a panic, so
   a `@nopanic` caller must call it under the proving `if`.
@@ -312,8 +315,9 @@ error: sha3 is not a feature of amd64; on amd64 the features are aes,
 error: blocks_ni is @cpu("sha2") and cannot be a value: a call by name
        tests the CPU, a pointer would not; wrap it in a function that
        calls it
-error: @inline and @cpu: a @cpu function is compiled with features its
-       callers may lack, and cannot be inlined into them; remove @inline
+error: mul32_avx2 is @inline and @cpu("avx2"): it becomes part of
+       ntt, which is not compiled with it; add @cpu("avx2") before fn
+       ntt, or remove @inline
 error: the third argument of cpu.clmul is a literal, 0x00, 0x01, 0x10
        or 0x11: it is encoded in the instruction
 ```
@@ -751,6 +755,31 @@ After #72, #456 carries three more steps:
    1 MiB (bench/RESULTS.md, "AES-GCM stitched").
 10. **SHA-512 on Intel.** VSHA512RNDS2, once an intrinsic or the inline
    assembly of #64 can reach it, tested as step 7.
+
+   *Done.* (#456, step 3.) std/internal/cpu has `sha512rnds2`,
+   `sha512msg1` and `sha512msg2` on amd64, the C compilers' builtins of
+   VSHA512RNDS2, VSHA512MSG1 and VSHA512MSG2, and std/crypto/sha512 a
+   kernel on them in sha512_amd64.dx, `blocks_ni` and `compress_ni`, as
+   SHA-256's on SHA-NI: the state as abef and cdgh across the blocks,
+   two rounds an instruction, the schedule four words to a ymm register.
+   It is chosen before the AVX2 and BMI2 kernel of step 13 where the CPU
+   reports SHA512. Only gcc 14 and clang 18 (Apple's 17) know the
+   instructions: with an older compiler a `@cpu("sha512")` function on
+   amd64 is its panic (`DX_CPU_SHA512_X86` in deox_core.h), its target
+   attribute leaves the word out (`DX_T_SHA512`), and the runtime does
+   not report sha512, so that nothing calls it. No machine this was
+   written on has the instructions, so it was tested under Intel's
+   Software Development Emulator, version 10.13.1 (2026-07-28), as an
+   Arrow Lake (`sde64 -arl`): `TestSha512UnderSDE`, which runs when
+   `DEOX_SDE` names sde64, runs std/internal/cpu's tests, which hold the
+   three intrinsics to their models from the SHA-512 standard and find
+   sha512 reported, and std/crypto/sha512's vectors, its paths tests
+   against the portable code at every length and offset tried, and its
+   fuzz corpus (`Options.ExecFuzz`), all under the emulator; with the
+   kernel's round words swapped, five of them fail there and none
+   natively. `TestWideKernelsRegisters` finds VSHA512RNDS2 and
+   VSHA512MSG2 on ymm in `rounds_ni`. Not in this step: figures, which
+   an emulator's mean nothing of.
 11. **ChaCha20-Poly1305 on SIMD.** (#535, step 2.) ChaCha20 on sixteen
    blocks at once in 512-bit registers and eight in 256-bit ones,
    Poly1305 on four and eight blocks at once in 26-bit limbs, and the
@@ -798,8 +827,9 @@ After #72, #456 carries three more steps:
    time. They now fold the lanes with shuffles and reduce on 64-bit
    lanes of a `Simd[u64, 2]`, the state staying in a vector from one
    group to the next; the steps are `reduce`'s, a word at a time, and
-   are written in each kernel, since a `@cpu` function cannot be
-   `@inline` and gcc does not inline a helper of another target. The
+   are written in each kernel, since a `@cpu` function could not be
+   `@inline` then (step 15 allows it) and gcc does not inline a helper
+   of another target. The
    stitched kernel itself is generated in one shape four times, `seal`
    and `open` on 512- and 256-bit registers: the blocks and ciphertext
    are locals and the rounds that carry a GHASH product are written
@@ -856,6 +886,72 @@ After #72, #456 carries three more steps:
    backend, from 0.63 and 0.98, with OpenSSL 1.2 times ahead where it
    was 2.3 (bench/RESULTS.md, "SHA-512 on AVX2 and BMI2").
 
+14. **Four Keccaks on AVX2.** (#535, step 6.) ML-KEM's and ML-DSA's
+   samplers squeeze many SHAKE streams of one seed, each told apart by
+   an index or two; four of them run at once, a stream a lane.
+
+   *Done.* crypto/internal/keccak4 absorbs four streams of one seed and
+   a suffix each, in one block, and squeezes them a block at a time,
+   secret or, from a public seed, public. Its permutation is sha3's
+   `keccak_portable` on `Simd[Secret[u64], 4]`, compiled for `avx2`
+   (`permute_avx2`) and without it (`permute_portable`, on what the C
+   compiler has: two xmm halves on amd64 without AVX2, NEON elsewhere),
+   chosen at run time. ML-KEM makes the matrix and the noise four
+   streams at a time (`sample_ntt4`, `sample_cbds`), and ML-DSA the
+   rows of the matrix, the bounded secrets and ExpandMask's vectors
+   (`row`, `sample_boundeds`, `expand_mask`); the one-stream samplers
+   stay as the references the tests hold them to. Tested by
+   `streams_are_shake` against sha3 at both rates, for seeds of 0 to
+   133 bytes and suffixes of 0 to 2, secret and public, by
+   `permutations_agree` and a fuzz target, by
+   `batched_samplers_are_the_references` in both packages, by
+   `TestCpuKernels` under `-avx2` and `none`, by
+   `TestWideKernelsRegisters`, which finds `vpxor` on ymm in
+   `permute_avx2`, and by new memcheck tests in mlkem and mldsa, which
+   bring keccak4 under TestCtValgrind. Four permutations take 320 ns on
+   AVX2 and 760 without it, where four one-block SHAKE calls of sha3
+   take 1.4 µs. The same step made SampleInBall cheaper and sha3's
+   rounds a loop (bench/RESULTS.md, "ML-DSA and ML-KEM: four Keccaks
+   and a cheaper SampleInBall").
+15. **The NTTs on AVX2 and NEON.** (#535, step 6.) ML-KEM's and
+   ML-DSA's NTT, its inverse and the products in its form, on lanes.
+
+   *Done.* Each package has a lanes.dx: ML-KEM's on `Simd[Secret[u32],
+   8]`, with Montgomery's reduction on 16 bits, whose steps fit a lane
+   of 32, and twiddle factors in that form; ML-DSA's on
+   `Simd[Secret[u64], 4]`, the scalar code's reduction on 32 bits, each
+   product of two 32-bit halves one instruction: `cpu.mul32_256`
+   (VPMULUDQ), now `@ct`, in the AVX2 copy, and a product of masked
+   halves elsewhere, which clang makes UMULL on arm64 and gcc does not
+   make VPMULUDQ. A group of sixteen (eight) coefficients is two
+   vectors, the even ones and the odd ones, as a load of the
+   coefficients reads as lanes of twice their width; the butterflies
+   that pair whole groups take the vectors as they are, and the last
+   three pair lanes of one group through shuffles of its two vectors,
+   ending even and odd again, which is what ML-KEM's products pair. The
+   AVX2 copies are the same code compiled for `avx2` (mlkem_amd64.dx,
+   mldsa_amd64.dx, the latter generated with `_avx2` on the names that
+   reach a product); elsewhere the C compiler's vectors, NEON on arm64.
+   Two changes of the language made the helpers cheap: a `@cpu`
+   function may be `@inline`, called only from functions with its
+   features, so that gcc inlines a kernel's helpers; and `Simd`'s
+   splat, bitwise, wrapping, saturating and truncating builtins are
+   `@nopanic`, as is a lane shift the bounds pass proves, so that the
+   helpers are `@nopanic` and an inlined copy does not lower the stack
+   scrub's mark, a load and a store of a thread-local each, which had
+   cost half the time. The scalar code stays, as the reference
+   `lanes_are_the_scalar_code` holds the lanes to in both packages,
+   coefficient for coefficient on 64 polynomials each with the edges,
+   under gcc and the LLVM backend, with and without AVX2 (`TestCpuKernels`'
+   masks); `TestWideKernelsRegisters` finds VPMULUDQ and VPMULLD on ymm
+   in the AVX2 kernels; and the signatures and shared secrets of eight
+   seeds hash alike on amd64 and on arm64 under qemu's user emulation
+   (`-cpu max` and `cortex-a57`), whose object multiplies with UMULL
+   and `mul .4s`. ML-DSA-65 signs in 451 µs under gcc, from 661, and
+   ML-KEM-768 decapsulates in 17.5 µs, from 31.4, every operation of
+   both now ahead of OpenSSL's (bench/RESULTS.md, "ML-DSA and ML-KEM:
+   the NTTs on lanes").
+
 ## Open questions
 
 - **The wide instructions.** *Settled by #456, step 8:* VAES and
@@ -866,10 +962,12 @@ After #72, #456 carries three more steps:
   the C compiler's target, which makes a 64-byte vector one register.
   The frequency story is the CPU's: no core this was measured on slows
   for them, and a program that wants none of it says `DEOX_CPU=-avx512`.
-- **Stitching.** AES-GCM interleaves the AES rounds of one group of
-  blocks with the GHASH of the previous one, which is where OpenSSL's
-  last factor of two lies. It is a kernel to write, not a language
-  question, once step 6 has numbers.
+- **Stitching.** *Settled by steps 9 and 12:* AES-GCM's CTR and GHASH
+  run in one loop over the wide registers, and GHASH is reduced in
+  vector registers with the blocks kept in locals. It was a kernel to
+  write, not a language question: OpenSSL is 1.3 to 1.6 times ahead
+  after it, from 3.3 (bench/RESULTS.md, "AES-GCM stitched" and
+  "AES-GCM in registers").
 - **`Secret` lanes.** *Settled by docs/secrets.md, steps 9 and 10:*
   `Simd[Secret[T], N]`, which a `@ct` intrinsic takes. The SHA-3
   instructions of arm64 (`eor3`, `rax1`, `xar`, `bcax`) are bitwise

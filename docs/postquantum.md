@@ -1,8 +1,8 @@
 # Post-quantum cryptography: a design sketch
 
-Status: built but for step 6. Steps 1 to 5 of "How it would be built"
-are done, and their *Done* paragraphs say what was built; step 6, the
-optional SLH-DSA, is deferred until someone needs it (#71). It is
+Status: built. Steps 1 to 6 of "How it would be built" are done, and
+their *Done* paragraphs say what was built; step 6, the optional
+SLH-DSA, was built for #562. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
 can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
 the checker holds them to constant time, and checked against NIST's
@@ -61,7 +61,7 @@ with.
 So: `std/crypto/mlkem` and `std/crypto/mldsa`, in deoxlang, beside
 `x25519` and `ed25519`. The hybrid in TLS is OpenSSL's, since `tls`
 is OpenSSL's; what `tls` needs is a way to name groups and to say
-which one was used. SLH-DSA is a later, optional step.
+which one was used. SLH-DSA came later, as step 6.
 
 ## The idea
 
@@ -549,7 +549,35 @@ Each step is one pull request, and stands alone with its own tests.
    someone who needs a signature whose security does not rest on
    lattices.
 
-   *Deferred* until someone needs it (#71).
+   *Done* (#562). `std/crypto/slhdsa` has the twelve sets: the
+   keys, `slh_sign` with a context, hedged (`sign`) or deterministic
+   (`sign_deterministic`), `slh_verify`, and the internal functions
+   NIST's tests call. Everything from SK.seed and SK.prf is
+   `Secret[u8]` until it leaves as a signature's or a key's bytes. The
+   SHAKE sets use `sha3`'s secret sponge; the SHA2 sets, the package's
+   own SHA-256 and SHA-512 over secret words (sha2.dx), checked against
+   std's, with HMAC for PRF_msg. A WOTS+ chain's length is the digit it
+   signs, which is public, as the tree indices are. The package
+   declassifies in six places: the bytes that leave, the digest whose
+   indices pick the trees, and the verify answer. `keygen` and FORS's
+   signing are `@ct_test`s. `scripts/crypto_vectors.py slhdsa`
+   (scripts/slhdsa_vectors.py) writes the tables from ACVP's keyGen,
+   sigGen and sigVer, 260 KB of 69 MB, as a sample: a test build takes
+   most of a second to sign with a fast set and seconds with a small
+   one, and a sample of 2.1 MB took thirteen minutes, twice in CI. It
+   keeps every key generation of the fast sets and one of each 128s
+   set; of each fast set, the sigGen case with the shortest message of
+   each interface and form of signing, and the first valid and one
+   changed sigVer case of each interface, the change differing from
+   one to the next. HashSLH-DSA is not implemented. A signature made is
+   kept as its SHA3-256. A signature to verify is made again by the
+   test, from its key, its message and its randomness, and kept as the
+   bytes that differ, with its hash; the script finds those bytes with
+   a plain FIPS 205 of its own, which reproduces ACVP's signature of
+   one sigGen case of every set. Where sigVer changes the message, the
+   signature is that of a message the file does not give, kept in full
+   for the 128f sets. The small sets sign in the package's own round
+   trips. The package's tests take about 50 seconds in a test build.
 
 ## Open questions
 

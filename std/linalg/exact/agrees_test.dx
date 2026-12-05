@@ -1,0 +1,260 @@
+// The comparison with SymPy: vectors_test.dx holds a checksum for each
+// block of the cases this file draws again, as scripts/exact_vectors.py
+// draws them, over matrices of rationals and of residues modulo small
+// and large primes. Beside each, the identities that hold whatever
+// SymPy says: det is det_ring, a times its inverse is the identity, a
+// times each nullspace vector is zero, and the rank and the nullity
+// add up to the columns.
+
+import "math/bigint"
+import "math/ntheory"
+import "math/rational"
+import "strings"
+
+struct Xor {
+    s: u64
+}
+
+fn (r: mut Xor) next() -> u64 {
+    let mut s = r.s
+    s = s ^ (s << 13)
+    s = s ^ (s >> 7)
+    s = s ^ (s << 17)
+    r.s = s
+    return s
+}
+
+fn (r: mut Xor) below(n: u64) -> u64 { return r.next() % n }
+
+/// A signed integer of up to bits bits, zero one time in four.
+fn (r: mut Xor) int(bits: size) -> bigint.Int {
+    if r.below(4) == 0 { return bigint.zero() }
+    let mut x = bigint.zero()
+    for _ in 0..(bits + 63) / 64 { x = x.shl(64).add(bigint.from_u64(r.next())) }
+    x = x.bit_and(bigint.one().shl(bits).sub(bigint.one()))
+    return if r.next() & 1 == 1 { x.neg() } else { x }
+}
+
+let qq_bits: [4]size = [1, 2, 4, 8]
+
+fn qq_entry(r: mut Xor) -> rational.Rational {
+    let num = r.int(qq_bits[r.below(4) as size])
+    let den = bigint.from_u64(1 + r.below(12))
+    return rational.from_ratio(num, den) or panic("a zero denominator")
+}
+
+fn gf_entry[M: u64](r: mut Xor) -> ntheory.Mod[M] { return ntheory.of[M](r.next() % M) }
+
+/// A matrix of 1 to maxn rows, square one time in two, else of 1 to
+/// maxn columns; one time in three with two rows or more, its last row
+/// a combination of two others, so the rank falls short.
+fn draw[T: ring + equatable + copyable + formattable](r: mut Xor, maxn: u64, entry: fn(mut Xor) -> T) -> Matrix[T] {
+    let nr = (1 + r.below(maxn)) as size
+    let nc = if r.below(2) == 0 { nr } else { (1 + r.below(maxn)) as size }
+    let mut es = List[T]()
+    for _ in 0..nr * nc { es.push(entry(&r)) }
+    if nr >= 2 && r.below(3) == 0 {
+        let a = entry(&r)
+        let b = entry(&r)
+        let i = r.below((nr - 1) as u64) as size
+        let j = r.below((nr - 1) as u64) as size
+        for k in 0..nc {
+            let v = a * es[i * nc + k] + b * es[j * nc + k]
+            es[(nr - 1) * nc + k] = v
+        }
+    }
+    return from_list(nr, nc, es)
+}
+
+fn case[T: field + equatable + copyable + formattable](a: Matrix[T]) -> string {
+    let mut p = List[string]()
+    p.push(f"{a}")
+    if a.is_square() {
+        let d = det(a)
+        assert(d == det_ring(a), f"{a}: Bareiss {d}, Berkowitz {det_ring(a)}")
+        p.push(f"{d}")
+        p.push(f"{charpoly(a)}")
+    }
+    let (r, pivots) = rref(a)
+    p.push(f"{pivots.len()}")
+    p.push(f"{r}")
+    let mut ps = List[string]()
+    for c in pivots { ps.push(f"{c}") }
+    p.push(strings.join(ps, " "))
+    let ns = nullspace(a)
+    assert(pivots.len() + ns.len() == a.cols(), f"{a}: rank and nullity")
+    let mut vs = List[string]()
+    for v in ns {
+        assert((a * v).is_zero(), f"{a}: times {v} is not zero")
+        vs.push(f"{v}")
+    }
+    p.push(strings.join(vs, " "))
+    if a.is_square() {
+        match inverse(a) {
+            Some(inv) => {
+                let id = identity[T](a.rows())
+                assert(a * inv == id && inv * a == id, f"{a}: times its inverse")
+                p.push(f"{inv}")
+            }
+            None      => {
+                assert(det(a) == T.zero(), f"{a}: no inverse, and det not zero")
+                p.push("None")
+            }
+        }
+    }
+    return strings.join(p, " | ")
+}
+
+fn qq_case(r: mut Xor) -> string { return case(draw(&r, 5, qq_entry)) }
+
+fn gf_case[M: u64](r: mut Xor) -> string {
+    return case(draw(&r, 6, fn(x: mut Xor) -> ntheory.Mod[M] { return gf_entry[M](&x) }))
+}
+
+fn gf2_case(r: mut Xor) -> string { return gf_case[2](&r) }
+
+fn gf7_case(r: mut Xor) -> string { return gf_case[7](&r) }
+
+fn gfbig_case(r: mut Xor) -> string { return gf_case[1000000007](&r) }
+
+fn gf61_case(r: mut Xor) -> string { return gf_case[2305843009213693951](&r) }
+
+fn mix(h: u64, s: string) -> u64 {
+    let mut v = h
+    for i in 0..s.len() { v = u64.wrapping_mul(v ^ s[i] as u64, 0x100000001b3) }
+    return v
+}
+
+/// Draws count cases of one kind from seed and compares the checksum of
+/// each block of 50 with SymPy's.
+fn agree(name: string, seed: u64, count: size, sums: []u64, draw_case: fn(mut Xor) -> string) {
+    let mut r = Xor{ s: seed }
+    let mut h: u64 = 0xcbf29ce484222325
+    let mut block: size = 0
+    let mut bad: size = 0
+    for i in 0..count {
+        h = mix(h, draw_case(&r) + "\n")
+        if (i + 1) % 50 == 0 || i + 1 == count {
+            if h != sums[block] {
+                print(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
+                bad += 1
+            }
+            block += 1
+            h = 0xcbf29ce484222325
+        }
+    }
+    assert(block == sums.len(), f"{name}: every block was compared")
+    assert(bad == 0, f"{name}: {bad} blocks differ from SymPy's")
+}
+
+@test fn rationals_agree_with_sympy() { agree("qq", 0x5561, qq_count, qq_sums[..], qq_case) }
+
+@test fn gf2_agrees_with_sympy() { agree("gf2", 0x5562, gf2_count, gf2_sums[..], gf2_case) }
+
+@test fn gf7_agrees_with_sympy() { agree("gf7", 0x5563, gf7_count, gf7_sums[..], gf7_case) }
+
+@test fn gf_large_agrees_with_sympy() { agree("gfbig", 0x5564, gfbig_count, gfbig_sums[..], gfbig_case) }
+
+@test fn gf61_agrees_with_sympy() { agree("gf61", 0x5565, gf61_count, gf61_sums[..], gf61_case) }
+
+// Over the integers: SymPy's det, hermite_normal_form, invariant_factors
+// and lll (with its floor made exact, scripts/exact_vectors.py), and
+// beside each case what holds whatever SymPy says: the determinants
+// agree, a * u is [0 | h] with u unimodular, s * a * t is the diagonal
+// of the invariant factors, each dividing the next, with s and t
+// unimodular, and an LLL basis is t * a for a unimodular t, spanning
+// the same lattice, its Hermite form unchanged.
+
+let zz_bits: [6]size = [1, 2, 4, 8, 16, 64]
+
+fn zz_entry(r: mut Xor) -> bigint.Int { return r.int(zz_bits[r.below(6) as size]) }
+
+fn unimodular(u: Matrix[bigint.Int]) -> bool {
+    return det_bareiss(u).abs() == bigint.one()
+}
+
+fn ints_text(xs: List[bigint.Int]) -> string {
+    let mut out = List[string]()
+    for x in xs { out.push(f"{x}") }
+    return strings.join(out, " ")
+}
+
+fn zz_case(r: mut Xor) -> string {
+    let a = draw(&r, 5, zz_entry)
+    let mut p = List[string]()
+    p.push(f"{a}")
+    if a.is_square() {
+        let d = det_int(a)
+        assert(d == det_bareiss(a) && d == det_multimodular(a) && d == det_ring(a), f"{a}: the determinants differ")
+        p.push(f"{d}")
+    }
+    // The Hermite form, and its transform.
+    let h = hnf(a)
+    let (h2, u) = hnf_with_transform(a)
+    assert(h == h2, f"{a}: hnf {h} and with its transform {h2}")
+    assert(unimodular(u), f"{a}: u is not unimodular")
+    let k = a.cols() - h.cols()
+    let au = a * u
+    for i in 0..a.rows() {
+        for j in 0..a.cols() {
+            let want = if j < k { bigint.zero() } else { h.at(i, j - k) }
+            assert(au.at(i, j) == want, f"{a}: a * u is not [0 | h]")
+        }
+    }
+    if h.cols() == a.rows() && a.rows() <= a.cols() {
+        // Full row rank: modulo the lattice's determinant, the product
+        // of the pivots, too.
+        let mut d = bigint.one()
+        for i in 0..h.rows() { d = d.mul(h.at(i, i)) }
+        assert(hnf_modulo(a, d) == h, f"{a}: hnf_modulo by {d}")
+    }
+    p.push(if h.cols() == 0 { "[]" } else { f"{h}" })
+    // The Smith form, and its transforms.
+    let ds = snf(a)
+    let (ds2, s, t) = snf_with_transforms(a)
+    assert(ints_text(ds) == ints_text(ds2), f"{a}: snf and with its transforms")
+    assert(unimodular(s) && unimodular(t), f"{a}: s or t is not unimodular")
+    let sat = s * a * t
+    for i in 0..a.rows() {
+        for j in 0..a.cols() {
+            let want = if i == j { ds[i].copy() } else { bigint.zero() }
+            assert(sat.at(i, j) == want, f"{a}: s * a * t is not diagonal")
+        }
+    }
+    for i in 0..ds.len() {
+        assert(!ds[i].is_negative(), f"{a}: a negative factor")
+        if i + 1 < ds.len() && !ds[i].is_zero() { assert(ds[i + 1].mod_floor(ds[i]).is_zero(), f"{a}: {ds[i]} does not divide {ds[i + 1]}") }
+    }
+    p.push(ints_text(ds))
+    // LLL, where the rows can be a basis.
+    if a.rows() <= a.cols() {
+        let delta = rational.from_ratio(bigint.from_int(3), bigint.from_int(4)) or panic("3/4")
+        match lll_with_transform(a, delta) {
+            Some((b, tr)) => {
+                assert(tr * a == b && unimodular(tr), f"{a}: the LLL transform")
+                assert(hnf(b.transpose()) == hnf(a.transpose()), f"{a}: LLL changed the lattice")
+                p.push(f"{b}")
+            }
+            None          => {
+                assert(rank(a.map(fn(x: bigint.Int) -> rational.Rational { return rational.from_bigint(x) })) < a.rows(), f"{a}: LLL refused independent rows")
+                p.push("None")
+            }
+        }
+    }
+    return strings.join(p, " | ")
+}
+
+fn zzdet_case(r: mut Xor) -> string {
+    let n = (12 + r.below(5)) as size
+    let bits = zz_bits[r.below(6) as size]
+    let mut es = List[bigint.Int]()
+    for _ in 0..n * n { es.push(r.int(bits)) }
+    let a = from_list(n, n, es)
+    let d = det_int(a)
+    assert(d == det_bareiss(a), f"{a}: the multimodular determinant {d} is not Bareiss's")
+    return f"{a} | {d}"
+}
+
+@test fn integers_agree_with_sympy() { agree("zz", 0x5566, zz_count, zz_sums[..], zz_case) }
+
+@test fn large_determinants_agree_with_sympy() { agree("zzdet", 0x5567, zzdet_count, zzdet_sums[..], zzdet_case) }

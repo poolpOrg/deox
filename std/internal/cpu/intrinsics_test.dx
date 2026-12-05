@@ -21,6 +21,10 @@ fn dwords(i: u64) -> Simd[u64, 2] {
     return [mix(2 * i), mix(2 * i + 1)]
 }
 
+fn qwords(i: u64) -> Simd[u64, 4] {
+    return [mix(4 * i), mix(4 * i + 1), mix(4 * i + 2), mix(4 * i + 3)]
+}
+
 fn w4(a: u32, b: u32, c: u32, d: u32) -> Simd[u32, 4] { return [a, b, c, d] }
 fn q2(a: u64, b: u64) -> Simd[u64, 2] { return [a, b] }
 
@@ -38,6 +42,10 @@ fn small0(x: u32) -> u32 { return rotr(x, 7) ^ rotr(x, 18) ^ (x >> 3) }
 fn small1(x: u32) -> u32 { return rotr(x, 17) ^ rotr(x, 19) ^ (x >> 10) }
 fn ch(x: u32, y: u32, z: u32) -> u32 { return (x & y) ^ (~x & z) }
 fn maj(x: u32, y: u32, z: u32) -> u32 { return (x & y) ^ (x & z) ^ (y & z) }
+fn big0_64(x: u64) -> u64 { return rotr64(x, 28) ^ rotr64(x, 34) ^ rotr64(x, 39) }
+fn big1_64(x: u64) -> u64 { return rotr64(x, 14) ^ rotr64(x, 18) ^ rotr64(x, 41) }
+fn small0_64(x: u64) -> u64 { return rotr64(x, 1) ^ rotr64(x, 8) ^ (x >> 7) }
+fn small1_64(x: u64) -> u64 { return rotr64(x, 19) ^ rotr64(x, 61) ^ (x >> 6) }
 fn parity(x: u32, y: u32, z: u32) -> u32 { return x ^ y ^ z }
 
 // SHA-1's function and constant of a group of rounds, 0 to 3.

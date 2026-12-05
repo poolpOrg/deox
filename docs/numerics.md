@@ -1281,6 +1281,51 @@ a shape mismatch is in std/tensor.
    graph"). Tested against SciPy's fill and timed against `splu` as
    step 7 was.
 
+   *Done.* std/linalg/sparse/amd.dx is SuiteSparse's `amd_2` and its
+   postorder, from the published algorithm, with AMD's defaults:
+   approximate external degrees bounded by what is left, supervariables
+   found by a hash, mass elimination, aggressive absorption, garbage
+   collection of the quotient graph's lists, and the rows of more than
+   10 √n neighbours, 16 at least, ordered last. `Ordering.MinDegree`
+   is now `Ordering.Amd`, still the default. Where it differs from the
+   sketch:
+   - **Its fill is SuperLU's MMD's, not below it.** On step 7's
+     matrices it is 7,404 to `MMD_AT_PLUS_A`'s 7,344 on the 20 by 20
+     Laplacian and the convection-diffusion matrix (exact minimum
+     degree gave 7,458), and 9,715 to 10,615 on the circuit-like one.
+     On the 100 by 100 and 200 by 200 grids, numbered row by row, it is
+     11% over (412,664 to 371,346, and 2,163,822 to 1,952,434), where
+     exact minimum degree was 20% to 25% over. That gap is MMD's luck
+     with the row-by-row numbering: on the 100 by 100 grid numbered
+     at random, by four seeds, MMD fills 416,198 to 433,220 and AMD
+     413,058 to 422,682, below MMD in three and 0.1% over in the
+     fourth; on 20 by 20 and 30 by 30
+     grids numbered at random, AMD is below MMD in 8 of 12 and within
+     3% in the others. The test holds AMD to within 1% of MMD on step
+     7's three matrices.
+   - **The ordering is no longer the time.** On the 200 by 200 grid,
+     40,000 unknowns, `lu` takes 163 to 175 ms, of which the ordering
+     takes 12 to 20, where it took 760 with 556 in the exact minimum
+     degree; SciPy's `splu` takes 55 to 65 ms on the same machine. What
+     is left is the factorization, left-looking and column by column,
+     about two and a half times SuperLU's supernodal one (Open
+     questions, "SuiteSparse or SuperLU under `-with`").
+
+   Tested by `scipy_solve_test.dx`, its bound on the fill tightened
+   from a quarter over SuperLU's to 1%, and by `lu_test.dx`: the 30 by
+   30 Laplacian's fill held at 20,462 (MMD's is 20,196); the order
+   with the least room AMD runs in, where garbage collection compacts
+   the lists twice, the same as with room to spare, on that grid and
+   on an unsymmetric matrix; and a matrix of 400 with a row and column
+   joined to all, rows joined to none and two components, whose order
+   is a permutation with the dense node last and whose LU solves.
+   Turning off supervariables makes both tests fail, at 20,870. Mass
+   elimination and aggressive absorption save work, not fill, and on
+   a grid run 3 times and once in 7,509 pivots; turning either off
+   leaves the order's fill as it is on every matrix above, so the
+   tests see them only through the permutations and solves being
+   right. Under both backends and `-effects`.
+
 10. **The site:** the physics sections of htdocs/for-you.html and
     htdocs/personas.html lose "sparse matrices, and BDF".
 
@@ -1301,16 +1346,225 @@ a shape mismatch is in std/tensor.
     and `gauss_legendre`, and `quad_in` over units. Tested against
     SciPy's `quad`, its values and evaluations, and `roots_legendre`.
 
+    *Done.* `quad(f, a, b, opts)` with `options()`, `with_tol` and
+    `with_limit`, a `Quad` of `value`, `error`, `evals` and
+    `intervals`, and an `Error` whose `message` says why;
+    `gauss_legendre(n)`, a `Rule` with `nodes`, `weights`, `integrate`
+    and `integrate_in`; and `quad_in` with `options_in` and `QuadIn`.
+    std/quad/quad.dx is QUADPACK's `dqagse`, `dqagie`, `dqk21`,
+    `dqk15i`, `dqpsrt` and `dqelg`, written from the published
+    routines, which are in the public domain, as SciPy's wheel carries
+    no source; its constants were checked first to integrate
+    polynomials to their degrees within 6e-17. Where it differs from
+    the sketch:
+    - **A sixth error, `NoConvergence(value, error)`**, QUADPACK's ier
+      4, rounding in the extrapolation's table, which the sketch left
+      out.
+    - **The rules are tested against mpmath, not `roots_legendre`.**
+      SciPy's weights are 1e-12 off at 50 nodes and 1e-11 at 100;
+      `gauss_legendre`'s nodes and weights, by Newton's method on the
+      recurrence, are within 4 ε of mpmath's to 40 digits for every
+      `n` tested, and `integrate` agrees with SciPy's `fixed_quad`
+      within what SciPy's weights allow.
+    - **`quad_in` takes its options**, as `solve_in` does: a default
+      parameter cannot depend on a unit parameter. `quad.options_in()`
+      takes its unit from the call.
+    - **An interval from ∞ to ∞, or -∞ to -∞, is 0**, with no
+      evaluation.
+
+    Tested by `scipy_test.dx`, which reads `testdata/scipy/quad.txt`,
+    written by `testdata/scipy/quad.py` with SciPy 1.16.3, NumPy 2.3.5
+    and mpmath 1.3.0, from SciPy's `_qagse` and `_qagie`, the wrappers
+    `quad` calls, which return QUADPACK's ier: 26 integrals, smooth,
+    oscillatory, peaked, singular at an end, on half and whole infinite
+    lines and reversed, with each of ier 0 to 5; and a sweep of 194
+    over nine families of integrands, their parameters, three
+    tolerances and two limits. In all of them the ier, the evaluations
+    and the pieces are SciPy's exactly, the value within `1e-13` of
+    SciPy's and the error estimate within `1e-9`, and where mpmath
+    gives the integral, the value is within the estimate of it, or of
+    rounding. That holds where the integrand's values are SciPy's bit
+    for bit, which the test checks by a hash of all of them that the
+    script also writes. On another libm, as Android's, `cos` or `pow`
+    rounds apart in the last bit, and QUADPACK's error estimate, a
+    difference of two sums to the power 1.5, and the extrapolation's,
+    a difference of its last results, carry that into their second
+    digit, and at tight tolerances into another count. There, the test
+    holds the outcome, or two that rounding alone decides, and the two
+    values within their estimates of each other; it passes so under
+    five perturbations of every value by an ulp, where the exact
+    comparison does not. A
+    wider sweep of 2,976, not checked in, agreed as fully. Changing
+    the estimate's exponent of 1.5, the first `small` of 0.375, the
+    count of failed extrapolations before ier 5, the test for
+    divergence, the epsilon algorithm's test for an irregular table or
+    the count of rounding steps before ier 2 makes the test fail; for
+    the last two the wider sweep found the integrals they decide, five
+    and two, and one of each is in the checked-in sweep. Three changes make
+    no difference to any of the 2,976 and are not tested: the order of
+    pieces of exactly equal error, in `dqpsrt` and in the bisection,
+    and the table's cap at 50 sums. `quad_test.dx` holds the rest: a
+    closure reading its parameter, an empty interval, a reversed one
+    negating in the same evaluations, a pole at the rule's centre as
+    `NotFinite`, one piece too few for a peak, each error's message,
+    watts over seconds integrating to joules by `quad_in` and
+    `integrate_in` with `quad`'s evaluations, and rules of 1 to 29
+    nodes exact to degree `2n - 1` and not `2n`. internal/checker's
+    `quadunits.dx` holds the compile errors: an integral of watts over
+    seconds taken for watts, and bounds in hours. All of it under both
+    backends and `-effects`.
+
 13. **Roots and minimization:** `std/optimize` with `root_scalar`
     (Brent), `minimize_scalar` (bounded Brent), `root` (Newton and
     MINPACK's hybrid Powell) and `minimize` (Nelder–Mead and BFGS),
     and the `_in` forms of the first two. Tested against SciPy's
     `optimize`, iterations and evaluations exactly.
 
+    *Done.* `root_scalar` and `minimize_scalar` with their options and a
+    `Scalar`; `root` and `root_jac` with `hybr()` or `newton()` and a
+    `Root`; `minimize` and `minimize_grad` with `nelder_mead()` or
+    `bfgs()` and a `Minimum`; `root_scalar_in` and `minimize_scalar_in`
+    with a `ScalarIn`; and an `Error` of `NoBracket`, `NotConverged`,
+    `NoProgress`, `Singular` and `NotFinite`, with its `message`.
+    std/optimize is SciPy's code line for line: `brentq`, the C of
+    `Zeros/brentq.c`, and MINPACK's `hybrd`, `hybrj`, `fdjac1`, `qrfac`,
+    `qform`, `dogleg`, `r1updt`, `r1mpyq` and `enorm`, written from the
+    published routines, as SciPy's wheel carries neither; the bounded
+    Brent, Nelder–Mead, BFGS, Moré and Thuente's `dcsrch` and `dcstep`,
+    and `line_search_wolfe2` with `_zoom`, from SciPy's Python. Where
+    it differs from the sketch:
+    - **The gradient and the Jacobian are arguments**, of
+      `minimize_grad` and `root_jac`, not of the options, as std/ode's
+      `solve_jac` takes its Jacobian: an option holding a closure would
+      have to own it.
+    - **`NotConverged` and `NoProgress` carry the evaluations** and the
+      last point; `NoProgress` is the hybrid method's statuses 3 to 5
+      and BFGS's lost precision, and Newton's step that 30 halvings
+      cannot make decrease.
+    - **SciPy's `nfev` for the hybrid method is MINPACK's plus two**,
+      the calls its wrapper makes at `x0` before MINPACK starts; std's
+      `f_evals` is MINPACK's own count.
+    - **BFGS by differences takes SciPy's iterations, and its
+      evaluations within one gradient's.** With the program's gradient
+      the counts are SciPy's exactly. By differences, a step of √ε
+      turns the last bit of an iterate into the gradient's eighth digit,
+      and NumPy's matrix products, which OpenBLAS rounds with fused
+      multiply-adds, put the second iterate of Rosenbrock two ulps from
+      std's: 111 evaluations and 37 gradients to SciPy's 114 and 38,
+      the same 31 iterations and a minimum within 1e-4. The other four
+      problems match exactly.
+    - **Newton's method has no SciPy counterpart** for systems, so the
+      script carries the same method in NumPy and the test holds std's
+      to its iterations and evaluations exactly.
+    - **The `_in` forms take their tolerance as an argument**, in the
+      variable's unit, rather than in options.
+
+    Tested by `scipy_test.dx`, which reads
+    `testdata/scipy/optimize.txt`, written by
+    `testdata/scipy/optimize.py` with SciPy 1.16.3 and NumPy 2.3.5,
+    each function written in both operation for operation: `brentq` on
+    eleven functions at two tolerances, with no bracket and with the
+    iteration limit reached; the bounded method on six at two
+    tolerances and with its evaluations run out; Nelder–Mead, plain and
+    adaptive, and BFGS with and without the gradient on Rosenbrock in
+    2 and 5 variables, Beale, Himmelblau and a bowl from 0; the hybrid
+    method with and without the Jacobian on Rosenbrock, Powell's
+    singular function (status 5), the helical valley, Broyden's
+    tridiagonal system and the trigonometric one of 5, and with its
+    evaluations run out; Newton on four of them. The outcome, the
+    iterations and the evaluations are SciPy's exactly, as above, and
+    the points within `1e-15` of SciPy's, relative, BFGS's with the
+    gradient within `1e-10` and Newton's within `1e-12`. That holds
+    where the functions give the bits they gave SciPy, which the test
+    checks by a hash of their values that the script also writes: all
+    of them for Brent, Nelder–Mead and the hybrid method, and those at
+    x0 for Newton, whose later iterates LAPACK rounds apart. On another
+    libm, as Android's, `cos`, `exp` or `pow` rounds apart in the last
+    bit and the paths part from SciPy's; there the test holds the
+    outcome and the point or the minimum to the method's tolerance,
+    and passes so under five perturbations of every value by an ulp.
+    BFGS's functions call no libm function and are held everywhere.
+    Changing
+    Brent's test for a short step or its tolerance, the golden section
+    or the bounded tolerance, Nelder–Mead's step for a zero component,
+    `wolfe1`'s first step, `dcsrch`'s extrapolation bound, the BFGS
+    update, the step of the differences, the hybrid method's halving
+    of its bound, its Broyden update, its dogleg, its first bound or
+    its count of slow steps, or Newton's test for a decrease each
+    makes the test fail. Three changes do not and are not tested:
+    Nelder–Mead's contraction test and its order of equal values,
+    which only exact ties of f decide, and the hybrid method's status
+    4, which none of the problems reaches. `optimize_test.dx` holds the
+    rest: a root at an end in no iteration, closures reading their
+    parameters, no bracket, NaN from each kind of method, a singular
+    Newton system, each error's message, and a ball's landing time and
+    highest point with units in `root_scalar`'s steps. internal/checker's
+    `optimizeunits.dx` holds the compile errors: a root in seconds
+    taken for metres, and a tolerance in metres. All of it under both
+    backends and `-effects`.
+
 14. **Interpolation:** `std/interp` with `linear`, `cubic` (natural,
     clamped and not-a-knot) and `pchip`, one `Piecewise` with `at`,
     `deriv`, `integral` and `roots`, and `cubic_in` and its kin.
     Tested against SciPy's `CubicSpline` and `PchipInterpolator`.
+
+    *Done.* `linear`, `pchip` and `cubic` with `Bc.NotAKnot`,
+    `Bc.Natural` and `Bc.Clamped(d0, dn)`, each a `Piecewise` with
+    `at`, `deriv`, `deriv2`, `at_all`, `integral`, `roots`,
+    `breakpoints`, `degree` and `coefficients`; `linear_in`, `pchip_in`,
+    `cubic_in`, `natural_in` and `clamped_in`, a `PiecewiseIn[X, Y]`;
+    and an `Error` of `Lengths`, `TooFew`, `Unsorted` and `NotFinite`.
+    The construction is SciPy's `CubicHermiteSpline`, `CubicSpline` and
+    `PchipInterpolator`, from SciPy's Python, and the evaluation
+    `PPoly`'s, from `_ppoly.pyx`'s `find_interval`, `evaluate_poly1` and
+    `integrate`. Where it differs from the sketch:
+    - **The splines are SciPy's bit for bit, not within ulps.** SciPy's
+      `solve_banded` calls LAPACK's `dgtsv`, not `gbsv`, for a
+      tridiagonal system, and std/interp is `dgtsv`'s elimination with
+      its row interchanges. Only three points with not-a-knot ends,
+      the one parabola, which SciPy solves by `dgesv` and OpenBLAS's
+      own LU, are within `7.5e-15` instead.
+    - **The integral sums in SciPy's order**, from the start's
+      antiderivative negated, through the whole pieces, to the end's:
+      the difference of the ends first was 8 ulps from SciPy's over an
+      extrapolated range.
+    - **The roots are found by bisection** between each piece's
+      turning points, to the last bit, where SciPy takes a companion
+      matrix's eigenvalues: they agree within `1e-9`. A root at a
+      breakpoint is given once, where SciPy finds it from both pieces
+      a few ulps apart, and a piece that is 0 throughout gives none,
+      where SciPy gives NaN.
+    - **The units forms are one function a boundary condition**,
+      `cubic_in`, `natural_in` and `clamped_in` with the end slopes in
+      `Y / X`, rather than a `BcIn[Y / X]`.
+    - **`NotFinite(i)`** joins the sketch's three errors, for a NaN or
+      an infinity among the points.
+
+    Tested by `scipy_test.dx`, which reads `testdata/scipy/interp.txt`,
+    written by `testdata/scipy/interp.py` with SciPy 1.16.3 and NumPy
+    2.3.5: eight datasets (`sin` on an irregular grid, Runge's
+    function, steps with flat runs, two that reach each of PCHIP's
+    edge cases, and 2, 3 and 4 points), each by linear, PCHIP, and the
+    spline with not-a-knot, natural, clamped and given-slope ends, 48
+    interpolants: the values and both derivatives at 29 points across
+    and a unit beyond the data and at every breakpoint, the integrals
+    over five ranges, one reversed and one beyond the ends, all bit for
+    bit, and the roots. The interpolants call no libm function, so the
+    bits hold on every platform. Changing PCHIP's end slope of three
+    secants, its sign test at the ends or its weights, `dgtsv`'s pivot
+    test, the not-a-knot or natural end equations, the Hermite
+    coefficients, the integral's order or the roots' merging makes the
+    test fail; changing the zero-secant test, the last power of the
+    evaluation or the last breakpoint's interval does not, as each is
+    equivalent in IEEE arithmetic. `interp_test.dx` holds the rest: each
+    error's message, a cubic reproduced with its derivatives, the
+    natural and clamped ends, PCHIP monotone on steps where the spline
+    turns back, linear extension and `at_all`, integrals adding and
+    reversing, roots at 0, and heights in metres over seconds giving a
+    velocity in m/s, an acceleration in m/s², an area in m·s and a
+    root in seconds. internal/checker's `interpunits.dx` holds the
+    compile errors: a slope and an integral taken for metres. All of it
+    under both backends and `-effects`.
 
 15. **The site:** the physics sections of htdocs/for-you.html and
     htdocs/personas.html name quadrature, roots, minimization and
@@ -1329,17 +1583,14 @@ a shape mismatch is in std/tensor.
   the ground. The stepper lets a program do this itself; is it
   common enough for `Options`?
 - **Large and sparse systems.** Designed in "Large and sparse
-  systems", as steps 5 to 8; the questions they leave follow.
+  systems", as steps 5 to 10; the questions they leave follow.
 - **SuiteSparse or SuperLU under `-with`.** UMFPACK or SuperLU in a
   build that asks, as BLAS is for std/linalg: faster, supernodal and
-  threaded, and with the bits of a library. Worth it once step 7's
-  LU has been timed against SciPy's.
-- **AMD's quotient graph.** Step 7's exact minimum degree takes most
-  of `lu`'s time on a large grid and fills a quarter more than
-  SuperLU's multiple minimum degree there. Amestoy, Davis and Duff's
-  AMD, on a quotient graph with approximate degrees, element
-  absorption and mass elimination, is the known answer, and a longer
-  piece of code.
+  threaded, and with the bits of a library. Since step 9 the
+  ordering is quick and the left-looking factorization is what is
+  left: two and a half times `splu` on a 200 by 200 grid.
+- **AMD's quotient graph.** Settled by step 9: AMD orders a 200 by
+  200 grid in under 20 ms, with fill on par with SuperLU's MMD.
 - **AMD or COLAMD on matrices far from symmetric.** On step 7's
   circuit-like matrix the symmetric ordering fills less than COLAMD
   and than SuperLU's MMD; a matrix much further from symmetric may

@@ -28,7 +28,7 @@ pub struct Simd[T, N: size] { }
 pub struct Mask[T, N: size] { }
 
 /// A vector with every lane x.
-@noalloc @noblock @builtin pub fn Simd[T, N].splat(x: T) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn Simd[T, N].splat(x: T) -> Simd[T, N]
 
 /// The N elements of xs from i, xs[i..i + N], as a vector: one bounds
 /// check for all of them, `i + N <= xs.len()`, which goes where the
@@ -53,13 +53,13 @@ pub struct Mask[T, N: size] { }
 /// traps.
 @noalloc @noblock @builtin pub fn (a: Simd[T, N]) neg() -> Simd[T, N]
 /// Lane by lane a & b, on integer lanes: what `a & b` calls.
-@noalloc @noblock @builtin pub fn (a: Simd[T, N]) bitand(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn (a: Simd[T, N]) bitand(b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a | b: what `a | b` calls.
-@noalloc @noblock @builtin pub fn (a: Simd[T, N]) bitor(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn (a: Simd[T, N]) bitor(b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a ^ b: what `a ^ b` calls.
-@noalloc @noblock @builtin pub fn (a: Simd[T, N]) bitxor(b: Simd[T, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn (a: Simd[T, N]) bitxor(b: Simd[T, N]) -> Simd[T, N]
 /// Every lane's bits flipped: what `~a` calls.
-@noalloc @noblock @builtin pub fn (a: Simd[T, N]) bitnot() -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn (a: Simd[T, N]) bitnot() -> Simd[T, N]
 /// Every lane shifted left by n, the same for each: what `a << n`
 /// calls. A count at or past the lane's width traps.
 @noalloc @noblock @builtin pub fn (a: Simd[T, N]) shl[K](n: K) -> Simd[T, N]
@@ -84,7 +84,7 @@ pub struct Mask[T, N: size] { }
 @noalloc @noblock @builtin pub fn (a: Simd[T, N]) ge(b: Simd[T, N]) -> Mask[T, N]
 
 /// The lanes in the other order, the last first.
-@noalloc @noblock @builtin pub fn (v: Simd[T, N]) reverse() -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn (v: Simd[T, N]) reverse() -> Simd[T, N]
 
 /// The sum of the lanes. A float sum is added as a tree of adjacent
 /// pairs, (v0 + v1) + (v2 + v3) for four lanes, on every target; an
@@ -122,15 +122,15 @@ pub struct Mask[T, N: size] { }
 @builtin pub fn (a: Simd[T, N]) format() -> string
 
 /// Lane by lane a + b modulo 2^n, on integer lanes: never traps.
-@noalloc @noblock @builtin pub fn Simd[T, N].wrapping_add(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn Simd[T, N].wrapping_add(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a - b modulo 2^n, on integer lanes.
-@noalloc @noblock @builtin pub fn Simd[T, N].wrapping_sub(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn Simd[T, N].wrapping_sub(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a * b modulo 2^n, on integer lanes.
-@noalloc @noblock @builtin pub fn Simd[T, N].wrapping_mul(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn Simd[T, N].wrapping_mul(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a + b clamped to the lane's range, on integer lanes.
-@noalloc @noblock @builtin pub fn Simd[T, N].saturating_add(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn Simd[T, N].saturating_add(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a - b clamped to the lane's range, on integer lanes.
-@noalloc @noblock @builtin pub fn Simd[T, N].saturating_sub(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn Simd[T, N].saturating_sub(a: Simd[T, N], b: Simd[T, N]) -> Simd[T, N]
 /// Lane by lane a + b, or None when any lane overflows, on integer
 /// lanes.
 @noalloc @noblock @builtin pub fn Simd[T, N].checked_add(a: Simd[T, N], b: Simd[T, N]) -> Option[Simd[T, N]]
@@ -140,7 +140,7 @@ pub struct Mask[T, N: size] { }
 @noalloc @noblock @builtin pub fn Simd[T, N].checked_mul(a: Simd[T, N], b: Simd[T, N]) -> Option[Simd[T, N]]
 /// Each lane of x converted to T keeping its low bits, on integer
 /// lanes, as T.truncate(x) does for one number.
-@noalloc @noblock @builtin pub fn Simd[T, N].truncate[U](x: Simd[U, N]) -> Simd[T, N]
+@noalloc @nopanic @noblock @builtin pub fn Simd[T, N].truncate[U](x: Simd[U, N]) -> Simd[T, N]
 /// Each lane of x converted to T clamped to its range, as
 /// T.saturate(x) does for one number: T is an integer, x's lanes any
 /// number, and a NaN lane is zero.
