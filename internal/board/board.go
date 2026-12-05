@@ -1,11 +1,18 @@
-// Package board holds what a chip of a freestanding target needs to
-// become firmware (docs/microcontrollers.md, step 4): its memory map, a
-// linker script written from it, and a board host in C that starts the
-// program and gives it the hooks (deox_free.h) over the chip's
-// peripherals. `deox build -buildmode=firmware` links the program's
-// object with both into an ELF.
+// Package board holds what a chip or core of a freestanding target
+// needs to become firmware (docs/microcontrollers.md, step 4): its
+// memory map, a linker script written from it, and a board host in C
+// that starts the program and gives it the hooks (deox_free.h) over the
+// chip's peripherals. `deox build -buildmode=firmware` links the
+// program's object with both into an ELF.
 //
-// Every figure names the Espressif document it comes from.
+// There are two kinds. An ESP32's board is the chip's, from its
+// reference manual: the second-stage bootloader loads it, and it writes
+// to UART0. A Cortex-M core's is the qemu machine its tests run on, from
+// qemu's model of it: the core's vector table at the address it resets
+// to, code and data in that machine's memory, and Arm semihosting for
+// output and exit, which qemu gives every Cortex-M.
+//
+// Every figure names the document it comes from.
 package board
 
 import (
@@ -16,7 +23,7 @@ import (
 
 // Region is a range of addresses as a linker script's MEMORY has it.
 type Region struct {
-	Name   string // the script's name: iram, dram, irom or drom
+	Name   string // the script's name: iram, dram, irom, drom, flash or ram
 	Attrs  string // rx, rw or r
 	Origin uint64
 	Length uint64
@@ -25,13 +32,17 @@ type Region struct {
 // End is the first address past r.
 func (r Region) End() uint64 { return r.Origin + r.Length }
 
-// Chip is what the script and the host need of a chip.
+// Chip is what the script and the host need of a chip or core.
 type Chip struct {
 	Name    string
+	Kind    string // "esp" or "cortexm": which script and host
+	Machine string // the qemu machine (-M) a board is, or "": a core's, and virt
 	Regions []Region
 	// The stack, at the top of dram, and the UART the host writes to:
 	// its base, the offsets of its FIFO and status registers, where the
 	// status register holds the TX FIFO's count, and the FIFO's size.
+	// Every board's stack is at the top of its RAM; a Cortex-M's host
+	// writes through semihosting, with no UART.
 	Stack                     uint64
 	UART, FIFO, Status        uint64
 	TxCountShift, TxCountMask uint64
@@ -40,7 +51,6 @@ type Chip struct {
 	// whose write ends the machine, or 0: qemu's virt has both.
 	UART16550 bool
 	Exit      uint64
-	Machine   string // the qemu machine (-M) a board is, or ""
 	Source    string // the document and its tables
 }
 
@@ -70,6 +80,7 @@ type Chip struct {
 //     bytes by default (UART_TX_SIZE, Register 26.2).
 var esp32c3 = Chip{
 	Name: "esp32c3",
+	Kind: "esp",
 	Regions: []Region{
 		{"iram", "rx", 0x4038_0000, 64 << 10},
 		{"dram", "rw", 0x3FC9_0000, 256 << 10},
@@ -86,7 +97,43 @@ var esp32c3 = Chip{
 	Source:       "ESP32-C3 Technical Reference Manual, version 1.4: Tables 3.3-1, 3.3-2 and 3.3-3, section 26.6, Registers 26.2, 26.19 and 26.20",
 }
 
-var chips = map[string]Chip{"esp32c3": esp32c3}
+// The Cortex-M33, on qemu's mps2-an505: Arm's MPS2 board with the AN505
+// FPGA image, an SSE-200 subsystem. The core resets in the secure state
+// with its vector table at 0x1000_0000 (INITSVTOR0_RST, info qtree);
+// code goes to the 4 MB of SSRAM there, the secure alias of ssram-0,
+// and data, the heap and the stack to the 2 MB of ssram-1 at its secure
+// alias 0x3800_0000 (info mtree, cpu-secure-memory-0). Both are RAM to
+// the machine, which -kernel loads the ELF into.
+var cortexm33 = Chip{
+	Name:    "cortexm33",
+	Kind:    "cortexm",
+	Machine: "mps2-an505",
+	Regions: []Region{
+		{"flash", "rx", 0x1000_0000, 4 << 20},
+		{"ram", "rwx", 0x3800_0000, 2 << 20},
+	},
+	Stack:  64 << 10,
+	Source: "qemu 11.1.1's mps2-an505, info mtree and info qtree",
+}
+
+// The Cortex-M0+, on qemu's microbit: the BBC micro:bit's nRF51822, a
+// Cortex-M0, which runs the M0+'s ARMv6-M. Its 256 KB of flash at 0,
+// where the core finds its vector table, and 16 KB of SRAM at
+// 0x2000_0000 (info mtree, cpu-memory-0). The stack takes 12 KB, so
+// that a frame finds the 8 KB margin under it (deox_free.h).
+var cortexm0p = Chip{
+	Name:    "cortexm0p",
+	Kind:    "cortexm",
+	Machine: "microbit",
+	Regions: []Region{
+		{"flash", "rx", 0x0000_0000, 256 << 10},
+		{"ram", "rwx", 0x2000_0000, 16 << 10},
+	},
+	Stack:  12 << 10,
+	Source: "qemu 11.1.1's microbit, info mtree",
+}
+
+var chips = map[string]Chip{"esp32c3": esp32c3, "cortexm33": cortexm33, "cortexm0p": cortexm0p}
 
 // qemuVirt is qemu's riscv32 virt machine under the ESP32-C3's script and
 // host, which no target names: what TestRV32VirtBlink runs the C3's
@@ -99,6 +146,7 @@ var chips = map[string]Chip{"esp32c3": esp32c3}
 // qemu's -kernel loads each where it links, as the bootloader would.
 var qemuVirt = Chip{
 	Name: "qemuvirt",
+	Kind: "esp",
 	Regions: []Region{
 		{"iram", "rx", 0x8000_0000, 64 << 10},
 		{"dram", "rw", 0x8021_0000, 1 << 20},
@@ -124,8 +172,8 @@ func Lookup(name string) (Chip, error) {
 		return c, nil
 	}
 	var known []string
-	for n := range chips {
-		known = append(known, "none-"+n+"/riscv32")
+	for _, n := range []string{"esp32c3/riscv32", "cortexm0p/arm", "cortexm33/arm"} {
+		known = append(known, "none-"+n)
 	}
 	return Chip{}, fmt.Errorf("no firmware for %q yet: -buildmode=firmware builds for %s (docs/microcontrollers.md, step 4)", name, strings.Join(known, ", "))
 }
@@ -141,12 +189,18 @@ func (c Chip) Region(name string) Region {
 }
 
 //go:embed files/esp.ld
-var script string
+var espScript string
 
 //go:embed files/esp_host.c
-var host string
+var espHost string
 
-// Script is the chip's linker script: esp.ld under its MEMORY.
+//go:embed files/cortexm.ld
+var cortexmScript string
+
+//go:embed files/cortexm_host.c
+var cortexmHost string
+
+// Script is the chip's linker script: its kind's under its MEMORY.
 func (c Chip) Script() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "/* %s, written by deox from internal/board. Figures: %s. */\n", c.Name, c.Source)
@@ -156,7 +210,7 @@ func (c Chip) Script() string {
 	}
 	sb.WriteString("}\n")
 	fmt.Fprintf(&sb, "_stack_size = 0x%X;\n", c.Stack)
-	sb.WriteString(script)
+	sb.WriteString(map[string]string{"esp": espScript, "cortexm": cortexmScript}[c.Kind])
 	return sb.String()
 }
 
@@ -164,6 +218,10 @@ func (c Chip) Script() string {
 func (c Chip) Host() string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "/* The board host of %s, from internal/board. Figures: %s. */\n", c.Name, c.Source)
+	if c.Kind == "cortexm" {
+		sb.WriteString(cortexmHost)
+		return sb.String()
+	}
 	fmt.Fprintf(&sb, "#define UART_BASE 0x%Xu\n#define UART_FIFO_OFF 0x%Xu\n#define UART_STATUS_OFF 0x%Xu\n", c.UART, c.FIFO, c.Status)
 	if c.UART16550 {
 		sb.WriteString("#define UART_16550 1\n")
@@ -172,6 +230,6 @@ func (c Chip) Host() string {
 		fmt.Fprintf(&sb, "#define EXIT_BASE 0x%Xu\n", c.Exit)
 	}
 	fmt.Fprintf(&sb, "#define UART_TXCNT_SHIFT %d\n#define UART_TXCNT_MASK 0x%Xu\n#define UART_TXFIFO %d\n", c.TxCountShift, c.TxCountMask, c.TxFIFO)
-	sb.WriteString(host)
+	sb.WriteString(espHost)
 	return sb.String()
 }

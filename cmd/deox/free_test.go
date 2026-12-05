@@ -481,6 +481,100 @@ func TestArmAtomics(t *testing.T) {
 // message, which the board host writes to the console too.
 const blinkWant = "blink true\nblink false\nblink true\npanic: integer overflow in +\n"
 
+// TestCortexMBlink builds blink.dx as firmware for each Cortex-M core
+// that has a board (internal/board), under both backends, and runs it
+// on the core's qemu machine in system mode: the M33 on mps2-an505, the
+// M0+ on microbit. The core resets through the board's vector table,
+// which must sit where the machine finds it, and the program prints
+// through semihosting; its panic must reach the console and end qemu
+// with the status of a run-time error. atomics.dx then runs through the
+// runtime's PRIMASK section, and fpu.dx on the M33's floating-point
+// unit, which the board turns on at reset, where they link without
+// libgcc, or with the bare-metal gcc's (docs/microcontrollers.md,
+// step 4).
+func TestCortexMBlink(t *testing.T) {
+	for _, tool := range []string{"clang", "ld.lld", "qemu-system-arm"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	cache, dir := t.TempDir(), t.TempDir()
+	blink, _ := filepath.Abs("testdata/freestanding/blink.dx")
+	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
+	fpu, _ := filepath.Abs("testdata/freestanding/fpu.dx")
+	// Where each machine's core finds its vector table at reset (qemu's
+	// model: INITSVTOR0 on the AN505, address 0 on the micro:bit).
+	for core, vtor := range map[string]uint32{"cortexm33": 0x1000_0000, "cortexm0p": 0} {
+		chip, err := board.Lookup(core)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tg, err := target.Parse("none-" + core + "/arm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, backend := range []string{"c", "llvm"} {
+			t.Run(core+"/"+backend, func(t *testing.T) {
+				run := func(src, name string) (string, int) {
+					t.Helper()
+					bin := filepath.Join(dir, core+"-"+backend+"-"+name+".elf")
+					if out, errs, code := cli(t, cache, dir, "", "build", "-buildmode=firmware", "-backend="+backend, "-target", "none-"+core+"/arm", "-o", bin, src); code != 0 {
+						t.Fatalf("deox build -buildmode=firmware %s: exit %d\n%s%s", name, code, out, errs)
+					}
+					f, err := elf.Open(bin)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer f.Close()
+					// The vector table: the initial stack pointer, at the
+					// top of the board's RAM, then the reset handler, a
+					// Thumb address, which is the ELF's entry.
+					vec := f.Section(".vectors")
+					if vec == nil || vec.Addr != uint64(vtor) {
+						t.Fatalf("no vector table at %#x: %v", vtor, vec)
+					}
+					words, err := vec.Data()
+					if err != nil || len(words) < 8 {
+						t.Fatalf("the vector table: %v", err)
+					}
+					sp, reset := binary.LittleEndian.Uint32(words), binary.LittleEndian.Uint32(words[4:])
+					if ram := chip.Region("ram"); uint64(sp) != ram.End() {
+						t.Errorf("the initial stack pointer is %#x, and ram ends at %#x", sp, ram.End())
+					}
+					if reset&1 == 0 || uint64(reset&^1) != f.Entry&^1 {
+						t.Errorf("the reset vector is %#x, the entry %#x", reset, f.Entry)
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+					defer cancel()
+					cmd := exec.CommandContext(ctx, "qemu-system-arm", "-M", chip.Machine, "-display", "none", "-serial", "none", "-monitor", "none",
+						"-semihosting-config", "enable=on,target=native", "-kernel", bin)
+					cmd.Dir = dir
+					out, err := cmd.CombinedOutput()
+					code := 0
+					if ee, ok := err.(*exec.ExitError); ok {
+						code = ee.ExitCode()
+					} else if err != nil {
+						t.Fatalf("qemu-system-arm -M %s: %v\n%s", chip.Machine, err, out)
+					}
+					return string(out), code
+				}
+				if out, code := run(blink, "blink"); out != blinkWant || code != 1 {
+					t.Errorf("blink.dx on %s: exit %d\n%s\nwant exit 1 and\n%s", chip.Machine, code, out, blinkWant)
+				}
+				if core == "cortexm0p" && freestandingLibgcc(tg) == "" {
+					t.Skip("no arm-none-eabi-gcc for the M0+'s libgcc, which atomics.dx's digits and fpu.dx's soft floats need")
+				}
+				if out, code := run(atomics, "atomics"); out != atomicsWant || code != 0 {
+					t.Errorf("atomics.dx on %s: exit %d\n%s\nwant exit 0 and\n%s", chip.Machine, code, out, atomicsWant)
+				}
+				if out, code := run(fpu, "fpu"); out != "fpu true true\n" || code != 0 {
+					t.Errorf("fpu.dx on %s: exit %d\n%s\nwant exit 0 and fpu true true", chip.Machine, code, out)
+				}
+			})
+		}
+	}
+}
+
 // TestRV32VirtBlink runs the ESP32-C3's firmware path on an emulated
 // machine: blink.dx and atomics.dx, built by both backends for
 // none-esp32c3/riscv32, linked under the C3's script with the C3's board
