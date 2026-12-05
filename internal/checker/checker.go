@@ -213,7 +213,11 @@ type Checker struct {
 	collArgs map[ast.Expr]string
 	// knownTypes resolve the types a collection literal's lowering
 	// stands in for its collection (collit.go).
-	knownTypes      map[*ast.KnownType]func() types.Type
+	knownTypes map[*ast.KnownType]func() types.Type
+	// arrayArgs are the array literals passed for a generic parameter
+	// that is an array or a slice: arrays, not Lists, though nothing is
+	// wanted while the call's type arguments are inferred.
+	arrayArgs       map[*ast.ArrayLit]bool
 	errorType       *types.Named // prelude Error interface
 	formattableType *types.Named // prelude Formattable interface
 

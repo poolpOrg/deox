@@ -140,7 +140,7 @@ print(f"two {x}")
 		{"a value moved in its own input is not passed on", `let xs = [1, 2]
 let ys = List[int](); let zs = ys
 zs
-`, "xs: [2]int = [1, 2]\nys: List[int]\nzs: List[int] = []\nList[int] = []\n", ""},
+`, "xs: List[int] = [1, 2]\nys: List[int]\nzs: List[int] = []\nList[int] = []\n", ""},
 		{"a let mut changed through a function", `fn bump(n: mut int) { n += 1 }
 let mut n = 1
 bump(&n)
@@ -216,7 +216,7 @@ i64.min
 [1, 2, 3]
 P{x: 1, y: 0.5}
 [[[[[[1]]]]]]
-`, 4},
+`, 2},
 		{"a long array", `fn squares() -> [25]int {
     let mut a = [25]int{}
     for i in 0..25 { a[i as size] = i * i }
@@ -490,8 +490,8 @@ f64 = 3.5
 bool = true
 rune = é
 string = "a \"quoted\"\n\tline"
-(int, string, [2]f64) = (1, "two", [3, 4])
-[3]int = [1, 2, 3]
+(int, string, List[f64]) = (1, "two", [3, 4])
+List[int] = [1, 2, 3]
 List[string] = []
 Point = Point{x: 1, y: 2.5}
 Shape = Shape.Dot
@@ -503,7 +503,7 @@ Result[int, string] = Err("no")
 Temp = 21.5 °C
 long: List[int] = []
 List[int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, ...]
-[1][1][1][1][1][1]int = [[[[[...]]]]]
+List[List[List[List[List[List[int]]]]]] = [[[[[...]]]]]
 fn(int) -> int = <fn(int) -> int>
 `
 	if out != want {

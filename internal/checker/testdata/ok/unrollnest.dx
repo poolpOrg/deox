@@ -16,10 +16,10 @@ fn mix[T: copyable](seed: T, rounds: size, f: fn(T, size) -> T) -> T {
 
 // grid walks four small arrays around a generic call.
 fn grid() -> u64 {
-    let ps = [0, 1, 63, 64, 65, 131]
+    let ps: [6]int = [0, 1, 63, 64, 65, 131]
     let ss: [3]size = [0, 8, 100]
     let cs: [4]size = [1, 2, 3, 10]
-    let ns = [1, 31, 32, 33, 69]
+    let ns: [5]int = [1, 31, 32, 33, 69]
     let mut total: u64 = 0
     for p in ps {
         for s in ss {

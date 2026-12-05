@@ -123,3 +123,37 @@ fn counter() -> fn() -> int {
     if [int][1].len() == 1 { t += 1 }
     assert(t == 7, "a list in a condition")
 }
+
+fn sum_view(xs: []int) -> int {
+    let mut t = 0
+    for x in xs { t += x }
+    return t
+}
+
+fn first_of[N: size](a: [N]u16) -> u16 { return a[0] }
+
+enum Tone { Low, Mid, High }
+
+@test fn a_bare_literal_is_a_list() {
+    let mut xs = [1, 2, 3]
+    xs.push(4)
+    assert(xs.len() == 4 && xs[3] == 4, "a List[int] that grows")
+    let fs = [1, 2.5]
+    assert(fs[0] == 1.0 && fs[1] == 2.5, "a List[f64]: a float when one is")
+    let k: u8 = 7
+    let bs = [k, 200]
+    assert(bs[1] == 200, "the numbers take the type of the others")
+    let tones = [Tone.Low, High]
+    assert(tones.len() == 2, "a bare variant takes the first's enum")
+    let grid = [[1, 2], [3]]
+    assert(grid[0][1] == 2 && grid[1].len() == 1, "a list of lists")
+}
+
+@test fn an_array_where_one_is_wanted() {
+    let a: [3]u8 = [1, 2, 3]
+    assert(a.len() == 3 && a[2] == 3, "a typed let")
+    assert(sum_view([1, 2, 3]) == 6, "a []T parameter's view of a temporary")
+    assert(first_of([9 as u16, 8]) == 9, "a generic [N]T parameter")
+    let w: [2]u32 = [1, 2]
+    assert(w == [1, 2] && [1, 2] == w, "beside an array in a comparison")
+}

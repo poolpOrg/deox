@@ -4092,6 +4092,17 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 			argWant := pt
 			if generic && containsParam(pt) && !isClosure {
 				argWant = nil
+				if wantsArray(pt) {
+					// [a, b] for a [N]T or a []T parameter is the array
+					// its elements make, which the inference reads N and
+					// T from, not a List.
+					if lit, ok := unparenExpr(bound[i]).(*ast.ArrayLit); ok {
+						if c.arrayArgs == nil {
+							c.arrayArgs = map[*ast.ArrayLit]bool{}
+						}
+						c.arrayArgs[lit] = true
+					}
+				}
 			}
 			if tp, ok := pt.(*types.TypeParam); ok && isClosure {
 				// A closure for a parameter bounded by a fn type takes
@@ -5231,6 +5242,24 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 			return op
 		}
 		return &operand{mode: value, typ: want, pos: e.At}
+	}
+	if e.Type == nil && len(e.Elems) > 0 && !wantsArray(want) && !c.arrayArgs[e] {
+		// [a, b] where no array or slice is wanted is a List (SPEC
+		// §4.2), compiled as [T][a, b] with T from the elements or
+		// from the List wanted.
+		lit, ok := c.info.Erased[e].(*ast.CollectionLit)
+		if !ok {
+			lit = &ast.CollectionLit{At: e.At, Kind: ast.ListColl, Elems: e.Elems, Open: e.At, End: e.End}
+			c.info.Erased[e] = lit
+		}
+		op := c.collectionLit(lit, want)
+		flipLog(c, e, op)
+		return op
+	}
+	if _, ok := c.info.Erased[e].(*ast.CollectionLit); ok && (len(e.Elems) > 0 || e.Type != nil || !c.isList(want)) {
+		// A List made of it by a check that was undone, a probe for a
+		// vector: it is an array where it is wanted as one.
+		delete(c.info.Erased, e)
 	}
 	var elem types.Type
 	var length int64 = -1
