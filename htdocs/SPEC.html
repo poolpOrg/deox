@@ -524,7 +524,9 @@ ordinary sum types from the standard prelude, and the two most written
 types have a short form: <code>T?</code> is <code>Option[T]</code> and <code>T!</code> is
 <code>Result[T, Error]</code>, with <code>Error</code> as it is named where the type is
 written: the boxed error of §7.1, or a package's own <code>Error</code>. A
-result type <code>!</code> alone is <code>()!</code>. <code>Result[T, E]</code> with an
+function that succeeds with nothing or fails returns <code>()!</code>; a bare
+<code>-&gt; !</code> is refused, since <code>never</code> is the type of a function that does
+not return. <code>Result[T, E]</code> with an
 error type of its own is written in full. The suffixes bind tighter
 than anything else in a type: <code>List[int]?</code> is an optional list,
 <code>List[int?]</code> a list of optional ints, and <code>T?!</code> a <code>Result</code> of an
