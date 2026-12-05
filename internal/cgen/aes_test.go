@@ -100,6 +100,17 @@ func asmOf(asm, name string) string {
 	return asmLabel(asm, name)
 }
 
+// asmFuncs are the functions of an assembly listing, by their labels.
+func asmFuncs(asm string) []string {
+	var out []string
+	for _, line := range strings.Split(asm, "\n") {
+		if f := strings.Fields(line); len(f) == 1 && strings.HasSuffix(f[0], ":") && !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") && !strings.HasPrefix(f[0], ".L") && !strings.HasPrefix(f[0], "L") {
+			out = append(out, strings.TrimSuffix(f[0], ":"))
+		}
+	}
+	return out
+}
+
 // asmLabel is asmOf for the one label that ends in _name.
 func asmLabel(asm, name string) string {
 	var sb strings.Builder
@@ -163,7 +174,8 @@ func TestWideKernelsRegisters(t *testing.T) {
 			{"ctrle512", "vaesenc", "%zmm"}, {"ctrle256", "vaesenc", "%ymm"},
 		},
 		"crypto/internal/polyval": {{"blocks512", "vpclmulqdq", "%zmm"}, {"blocks256", "vpclmulqdq", "%ymm"}},
-		"crypto/sha512":           {{"compress_avx2", "rorx", "%r"}, {"rounds_ni", "vsha512rnds2", "%ymm"}, {"rounds_ni", "vsha512msg2", "%ymm"}},
+		// rounds_ni, or the caller Apple's clang 17 inlines it into.
+		"crypto/sha512":           {{"compress_avx2", "rorx", "%r"}, {"rounds_ni|compress_ni|blocks_ni", "vsha512rnds2", "%ymm"}, {"rounds_ni|compress_ni|blocks_ni", "vsha512msg2", "%ymm"}},
 		"crypto/internal/keccak4": {{"permute_avx2", "vpxor", "%ymm"}},
 		"crypto/mldsa":            {{"ntt_avx2", "vpmuludq", "%ymm"}, {"inverse_ntt_avx2", "vpmuludq", "%ymm"}},
 		"crypto/mlkem":            {{"ntt_avx2", "vpmulld", "%ymm"}, {"inverse_ntt_avx2", "vpmulld", "%ymm"}, {"mul_acc_public_avx2", "vpmulld", "%ymm"}},
@@ -227,9 +239,16 @@ fn main() {
 			t.Fatalf("clang %s: %v\n%s", pkg, err, out)
 		}
 		for _, k := range ks {
-			body := asmOf(string(out), k[0])
+			// k[0] names the kernel, then the functions it may be
+			// inlined into, which hold its instructions instead.
+			var body string
+			for _, name := range strings.Split(k[0], "|") {
+				if body = asmOf(string(out), name); body != "" {
+					break
+				}
+			}
 			if body == "" {
-				t.Errorf("no %s in the code made for %s", k[0], pkg)
+				t.Errorf("no %s in the code made for %s; its functions are %s", k[0], pkg, strings.Join(asmFuncs(string(out)), " "))
 				continue
 			}
 			found := false

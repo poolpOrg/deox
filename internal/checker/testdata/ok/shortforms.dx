@@ -44,6 +44,13 @@ struct Config {
     names: List[string?]
 }
 
+// A line may end on a T!: the line break ends the field.
+struct Steps {
+    first: fn(string) -> int!
+    second: fn(int) -> int?!
+    count: int
+}
+
 fn main() -> ()! {
     let a: Option[int] = half(4)
     let b: int? = a
@@ -56,10 +63,12 @@ fn main() -> ()! {
     ys.push(None)
     let cfg = Config{ port: None, names: List[string?]() }
     let f: fn(int) -> int? = half
+    let steps = Steps{ first: parse, second: nested, count: 2 }
+    let fallible: int! = steps.first("5")
     let wrapped = some_of[int!](Ok(3))
     let pair = some_of[(int, string?)]((1, None))
     print(f"{show(b)} {back?} {show(nested(3)?)} {ys.len()} {show(some_of[int](7))} {show(cfg.port)} {show(f(6))}")
-    print(f"{wrapped.is_some()} {pair.is_some()} {c.is_none()}")
+    print(f"{wrapped.is_some()} {pair.is_some()} {c.is_none()} {fallible?} {steps.count}")
     match parse("x") {
         Ok(_)  => print("ok")
         Err(e) => print(f"err: {e.message()}")

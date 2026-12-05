@@ -165,7 +165,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "shortforms.dx",
-			wantOut: "2 12 none 2 7 none 3\ntrue true true\nerr: not a number\n",
+			wantOut: "2 12 none 2 7 none 3\ntrue true true 5 2\nerr: not a number\n",
 		},
 		{
 			file:    "errclosure.dx",
