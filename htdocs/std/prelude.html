@@ -297,6 +297,22 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Mask.format"><code>pub fn (m: Mask[T, N]) format() -&gt; string</code></a></li>
 </ul>
 </li>
+<li><a href="#string"><code>methods on string</code></a>
+<ul>
+<li><a href="#string.push"><code>pub fn (b: mut string) push(s: string)</code></a></li>
+<li><a href="#string.push_byte"><code>pub fn (b: mut string) push_byte(x: u8)</code></a></li>
+<li><a href="#string.push_rune"><code>pub fn (b: mut string) push_rune(r: rune)</code></a></li>
+<li><a href="#string.get"><code>pub fn (b: string) get(i: size) -&gt; Option[u8]</code></a></li>
+<li><a href="#string.push_bytes"><code>pub fn (b: mut string) push_bytes(xs: []u8)</code></a></li>
+<li><a href="#string.copy_within"><code>pub fn (b: mut string) copy_within(from: size, n: size)</code></a></li>
+<li><a href="#string.push_repeat"><code>pub fn (b: mut string) push_repeat(x: u8, n: size)</code></a></li>
+<li><a href="#string.truncate"><code>pub fn (b: mut string) truncate(n: size)</code></a></li>
+<li><a href="#string.reserve"><code>pub fn (b: mut string) reserve(extra: size)</code></a></li>
+<li><a href="#string.with_capacity"><code>pub fn string.with_capacity(n: size) -&gt; string</code></a></li>
+<li><a href="#string.remove_front"><code>pub fn (b: mut string) remove_front(n: size)</code></a></li>
+<li><a href="#string.as_bytes"><code>pub fn (b: string) as_bytes() -&gt; borrow []u8</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Functions</h2>
 <h3 id="print"><a href="#print">fn print</a></h3>
@@ -1461,6 +1477,89 @@ pub fn (m: <a href="#Mask">Mask</a>[T, N]) equals(n: <a href="#Mask">Mask</a>[T,
 <div class="method">
 <pre>pub fn (m: <a href="#Mask">Mask</a>[T, N]) format() -&gt; string</pre>
 <p>The lanes in brackets, as bools: <code>[true, false, true, true]</code>.</p>
+</div>
+<h3 id="string"><a href="#string">methods on string</a></h3>
+<h4 id="string.push"><a href="#string.push">fn (string) push</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (b: mut string) push(s: string)</pre>
+<p>Appends the bytes of s.</p>
+</div>
+<h4 id="string.push_byte"><a href="#string.push_byte">fn (string) push_byte</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (b: mut string) push_byte(x: u8)</pre>
+<p>Appends one byte.</p>
+</div>
+<h4 id="string.push_rune"><a href="#string.push_rune">fn (string) push_rune</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (b: mut string) push_rune(r: rune)</pre>
+<p>Appends a rune as UTF-8.</p>
+</div>
+<h4 id="string.get"><a href="#string.get">fn (string) get</a></h4>
+<div class="method">
+<pre>@noalloc @nopanic @noblock @realtime
+pub fn (b: string) get(i: size) -&gt; <a href="#Option">Option</a>[u8]</pre>
+<p>The byte at i, or None past the end.</p>
+</div>
+<h4 id="string.push_bytes"><a href="#string.push_bytes">fn (string) push_bytes</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (b: mut string) push_bytes(xs: []u8)</pre>
+<p>Appends the bytes of xs, an array, a List or a slice of bytes, in
+one copy.</p>
+</div>
+<h4 id="string.copy_within"><a href="#string.copy_within">fn (string) copy_within</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (b: mut string) copy_within(from: size, n: size)</pre>
+<p>Appends n bytes read from the string itself, starting at offset
+<code>from</code>, as if one byte at a time: when from + n passes the end, the
+bytes just appended are read in turn, so the last len() - from
+bytes repeat. This is the match copy of an LZ77 decoder, at the
+cost of a memory copy. <code>from</code> must be below len(), or equal to it
+when n is 0; anything else panics as an index out of range does.</p>
+</div>
+<h4 id="string.push_repeat"><a href="#string.push_repeat">fn (string) push_repeat</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (b: mut string) push_repeat(x: u8, n: size)</pre>
+<p>Appends the byte x, n times.</p>
+</div>
+<h4 id="string.truncate"><a href="#string.truncate">fn (string) truncate</a></h4>
+<div class="method">
+<pre>@noalloc @noblock
+pub fn (b: mut string) truncate(n: size)</pre>
+<p>Drops the bytes from offset n on; a string of n bytes or fewer is
+left alone. The memory is kept for what is pushed next.</p>
+</div>
+<h4 id="string.reserve"><a href="#string.reserve">fn (string) reserve</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (b: mut string) reserve(extra: size)</pre>
+<p>Makes room for <code>extra</code> more bytes now, so that pushing them does
+not allocate.</p>
+</div>
+<h4 id="string.with_capacity"><a href="#string.with_capacity">fn string.with_capacity</a></h4>
+<div class="method">
+<pre>pub fn string.with_capacity(n: size) -&gt; string</pre>
+<p>An empty string with room for n bytes: the pushes that fit in them
+allocate nothing, and it grows as any other past them.</p>
+<pre><code>let mut out = string.with_capacity(input.len())</code></pre>
+</div>
+<h4 id="string.remove_front"><a href="#string.remove_front">fn (string) remove_front</a></h4>
+<div class="method">
+<pre>@noblock
+pub fn (b: mut string) remove_front(n: size)</pre>
+<p>Removes the first n bytes; n above len() panics.</p>
+</div>
+<h4 id="string.as_bytes"><a href="#string.as_bytes">fn (string) as_bytes</a></h4>
+<div class="method">
+<pre>@noalloc @nopanic @noblock @realtime
+pub fn (b: string) as_bytes() -&gt; borrow []u8</pre>
+<p>The bytes as a slice, without a copy. The slice borrows the string:
+nothing can be pushed while it is in use.</p>
 </div>
 </main>
 

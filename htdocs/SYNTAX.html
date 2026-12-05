@@ -1049,7 +1049,8 @@ and to borrow, each on its own (<code>f(&amp;t.0, &amp;t.1)</code>). They nest, 
 and work through a handle and on a named tuple type.</li>
 <li>No <code>++</code> or <code>--</code>. Assignment and compound assignment (<code>+= -= *= /= %=
 &lt;&lt;= &gt;&gt;= &amp;= |= ^=</code>) are statements, not expressions. A match arm may be
-one (§8); nothing else that takes an expression does.</li>
+one (§8); nothing else that takes an expression does. On a string,
+<code>s += t</code> is <code>s.push(t)</code>: it appends to a <code>mut</code> string (SPEC §5.3).</li>
 <li><code>..</code> is exclusive, <code>..=</code> inclusive. A range binds looser than arithmetic,
 so <code>0..n+1</code> is <code>0..(n+1)</code>.</li>
 <li><code>or</code> is lowest and right-associative, so <code>a or b or c</code> tries each in

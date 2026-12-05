@@ -106,6 +106,7 @@ the slot of a channel of secrets once its value is received.</p>
 <li><a href="#wipe_list"><code>pub fn wipe_list[T: trivial](xs: mut List[T])</code></a></li>
 <li><a href="#wipe_bytes"><code>pub fn wipe_bytes(buf: mut []u8)</code></a></li>
 <li><a href="#wipe_strbuf"><code>pub fn wipe_strbuf(buf: mut strbuf)</code></a></li>
+<li><a href="#wipe_string"><code>pub fn wipe_string(buf: mut string)</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="equal"><a href="#equal">fn equal</a></h3>
@@ -203,6 +204,16 @@ What lies outside the view is untouched.</p>
 unchanged. A strbuf that grew has left smaller buffers behind, and
 <code>into_string</code> copies: wipe before, and nothing of the string that
 was taken is erased.</p>
+<h3 id="wipe_string"><a href="#wipe_string">fn wipe_string</a></h3>
+<pre>pub fn wipe_string(buf: mut string)</pre>
+<p>Overwrites the bytes of buf with zeros, as wipe does; its length is
+unchanged. The bytes are zeroed where they lie, and the room past
+them, when buf is the only string that has its buffer. A buffer it
+shares with a copy, a piece or a literal holds what those see:
+buf is then given zeros of its own and the shared bytes stay. A
+string that grew has left smaller buffers behind: wipe before what
+was pushed could be copied, and push into a string reserved for
+the whole secret.</p>
 </main>
 
 </div>
