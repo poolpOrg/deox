@@ -1,0 +1,86 @@
+name: lists
+
+# The generated lists (CONTRIBUTING.md, "The generated lists"): the
+# table of sketches in docs/README.md and SPEC.md's list of standard
+# packages, which `go run ./internal/lists` writes. A pull request does
+# not touch them, so that two that each add a package do not conflict
+# on the same lines, and TestListsAreCurrent skips there. After a push
+# to main this workflow writes them again and, when they changed, opens
+# or updates the one pull request of branch lists/refresh, which is
+# merged like any other once "all checks" passes.
+#
+# It pushes and opens the pull request with AUTOMERGE_TOKEN: main's
+# ruleset takes no push that has not passed "all checks", and a push or
+# a pull request made with github.token starts no workflow, so that
+# pull request's checks would never run. Until the secret is set, the
+# workflow says so and does nothing.
+on:
+  push:
+    branches: [main]
+    # What the lists are made from, and what makes them.
+    paths:
+      - 'std/**'
+      - 'docs/**'
+      - 'SPEC.md'
+      - 'internal/lists/**'
+      - '.github/workflows/lists.yml'
+  workflow_dispatch:
+
+# A newer push to main makes the older refresh pointless.
+concurrency:
+  group: lists
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  refresh:
+    name: the generated lists
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: token
+        name: Whether AUTOMERGE_TOKEN is set
+        env:
+          TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::AUTOMERGE_TOKEN is not set: the generated lists are not refreshed (lists.yml)"
+            echo "set=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ steps.token.outputs.set == 'true' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.AUTOMERGE_TOKEN }}
+      - if: ${{ steps.token.outputs.set == 'true' }}
+        uses: ./.github/actions/go
+        with:
+          name: lists
+      - if: ${{ steps.token.outputs.set == 'true' }}
+        name: Write the lists, and propose them when they changed
+        env:
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          go run ./internal/lists
+          if git diff --quiet; then
+            echo "the generated lists are current"
+            exit 0
+          fi
+          git diff --stat
+          git config user.name "deox lists"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C lists/refresh
+          git commit -qam "lists: the generated lists, after ${SHA:0:8}" -m "Written by go run ./internal/lists (.github/workflows/lists.yml)."
+          git push --force origin lists/refresh
+          if [ -z "$(gh pr list --head lists/refresh --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base main --head lists/refresh \
+              --title "lists: the generated lists" \
+              --body "docs/README.md's table of sketches and SPEC.md's list of standard packages, as \`go run ./internal/lists\` writes them after main's merges (.github/workflows/lists.yml). Pull requests do not touch them; this one is updated after each push to main until it merges."
+          fi

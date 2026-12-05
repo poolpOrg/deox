@@ -52,8 +52,9 @@ driver_ios='^TestIOSExamples$'
 skips_android='^TestAndroidExamples/android/(amd64|arm64)/(grid|llamacpp): imports a C header there is none of here|^TestAndroidExamples/android/(amd64|arm64)/gtk: a GTK 4 window, which android/(amd64|arm64) has no GTK for'
 
 # The unicode tables are checked against Go's own only when both are
-# the same Unicode version.
-skips_fast=': the tables are Unicode '
+# the same Unicode version. The generated lists are checked on main, not
+# on a pull request (internal/lists, TestListsAreCurrent).
+skips_fast=': the tables are Unicode |^TestListsAreCurrent: on a pull request'
 # Intel's SHA512 kernel is tested under Intel's Software Development
 # Emulator, which no runner has: TestSha512UnderSDE runs where DEOX_SDE
 # names sde64, on a desk (docs/hwcrypto.md, step 10).
