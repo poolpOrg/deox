@@ -118,10 +118,10 @@ fn sparse_setup(c: mut Core, p: sparse.Csr[f64]) {
     let mut count = List[int].filled(n + 1, 0)
     for q in 0..nnz { count[c.jidx[q] + 1] += 1 }
     for j in 0..n { count[j + 1] += count[j] }
-    c.cptr = count.copy()
+    c.cptr = count
     c.crow = List[int].filled(nnz, 0)
     c.cpos = List[int].filled(nnz, 0)
-    let mut at = count.copy()
+    let mut at = count
     for i in 0..n {
         for q in c.jptr[i]..c.jptr[i + 1] {
             let j = c.jidx[q]

@@ -123,7 +123,7 @@ pub fn graphemes(s: string) -> List[string] {
     let mut i: int = 0
     while i < s.len() {
         let j = next_grapheme(s, i)
-        out.push(s[i..j].copy())
+        out.push(s[i..j])
         i = j
     }
     return out

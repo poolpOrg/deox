@@ -8,14 +8,14 @@ import "os"
 fn read_bounded(path: string) -> Result[string, ZoneError] {
     let f = match os.open(path) {
         Ok(f)  => f
-        Err(e) => return Err(Io(path.copy(), e))
+        Err(e) => return Err(Io(path, e))
     }
     onexit f.close()
     let mut sb = ""
     loop {
         let chunk = match f.read(65536) {
             Ok(c)  => c
-            Err(e) => return Err(Io(path.copy(), e))
+            Err(e) => return Err(Io(path, e))
         }
         if chunk.len() == 0 { break }
         sb.push(chunk)
@@ -35,14 +35,14 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
 /// is looked for, and a file that is found and is not a valid TZif
 /// file is an error, not a reason to look further.
 pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
-    if !zone_name_ok(name) { return Err(BadName(name.copy())) }
+    if !zone_name_ok(name) { return Err(BadName(name)) }
     if name == "UTC" { return Ok(utc_zone()) }
     let mut dirs = [string][]
     if let Some(dir) = os.env("DEOX_ZONEINFO") {
-        if dir.len() > 0 { dirs.push(dir.copy()) }
+        if dir.len() > 0 { dirs.push(dir) }
     }
     if let Some(dir) = os.env("ZONEINFO") {
-        if dir.len() > 0 { dirs.push(dir.copy()) }
+        if dir.len() > 0 { dirs.push(dir) }
     }
     dirs.push("/usr/share/zoneinfo")
     dirs.push("/usr/lib/zoneinfo")
@@ -54,5 +54,5 @@ pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
         let data = read_bounded(path)?
         return parse_tzif(name, data)
     }
-    return Err(NotFound(name.copy()))
+    return Err(NotFound(name))
 }
