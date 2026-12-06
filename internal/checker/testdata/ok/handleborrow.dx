@@ -16,7 +16,7 @@ fn (n: Noisy) label() -> borrow string { return n.name }
 fn (n: mut Noisy) hit() { n.hits += 1 }
 
 fn mk(n: int) -> ref mut Noisy {
-    let mut items = List[string]()
+    let mut items = [string][]
     items.push(f"item-{n}")
     return ref mut Noisy{ name: f"noisy-{n}", items: items, hits: 0 }
 }
@@ -90,7 +90,7 @@ fn main() {
     print(last(head))
     if let Some(n) = head.next { print(n.name) }
 
-    let mut all = List[ref mut Noisy]()
+    let mut all = [ref mut Noisy][]
     all.push(mk(8))
     all.push(mk(9))
     for x in all {

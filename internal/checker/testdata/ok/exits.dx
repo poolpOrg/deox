@@ -46,14 +46,14 @@ fn parse_all(xs: List[string]) -> Option[int] {
 }
 
 fn main() {
-    let mut xs = List[string]()
+    let mut xs = [string][]
     for w in ["ab", "cd", "stop", "longer", "x"] { xs.push(w.copy()) }
     print(first_long(xs))
-    let mut ys = List[string]()
+    let mut ys = [string][]
     for w in ["ab", "STOP", "longer"] { ys.push(w.copy()) }
     print(first_long(ys))
     print(f"{find(xs, "item-2") or 99} {find(xs, "stop?") or 99} {find(xs, "zzz") or 99}")
-    let mut ns = List[string]()
+    let mut ns = [string][]
     for w in ["1", "2", "", "39"] { ns.push(w.copy()) }
     print(f"{parse_all(ns) or -1}")
     ns.push("x")
