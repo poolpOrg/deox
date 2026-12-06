@@ -150,7 +150,8 @@ func TestCpuWord(t *testing.T) {
 // that on a machine with the instructions both paths run on the same
 // vectors (docs/hwcrypto.md, "Testing both paths"). short is one quick
 // test of the package that runs through its kernels: what is run of it
-// in a build that is not optimised.
+// in a build that is not optimised. Where that test is in a file of
+// one architecture, a second name after a | is the one the others run.
 var cpuKernels = []struct {
 	pkg   string
 	masks []string
@@ -164,12 +165,12 @@ var cpuKernels = []struct {
 	{"crypto/internal/polyval", []string{"", "-avx512", "-vclmul", "-clmul", "none"}, "paths_agree_at_every_length"},
 	{"crypto/aesgcmsiv", []string{"", "-avx512", "-vaes,-vclmul", "-clmul", "-aes", "none"}, "ctr_paths_agree_at_every_length"},
 	{"crypto/aesgcm", []string{"", "-avx512", "-vaes,-vclmul", "-aes", "-clmul", "-aes,-clmul"}, "seal_agrees_with_two_passes"},
-	{"crypto/internal/aesgcm_hw", []string{"", "-avx512", "none"}, "gcm_opens_what_it_seals"},
+	{"crypto/internal/aesgcm_hw", []string{"", "-avx512", "none"}, "gcm_opens_what_it_seals|the_key_expansion_is_fips_197_s_everywhere"},
 	{"crypto/internal/chacha", []string{"", "-avx512", "-avx512,-avx2", "none"}, "paths_agree_on_every_group"},
 	{"crypto/chacha20", []string{"", "-avx512", "-avx512,-avx2"}, "four_blocks_at_once_are_four_blocks"},
 	{"crypto/poly1305", []string{"", "-avx2"}, "paths_agree_at_every_length"},
 	{"crypto/chacha20poly1305", []string{"", "-avx512", "-avx512,-avx2"}, "block_boundaries_round_trip"},
-	{"crypto/curve25519", []string{"", "-adx", "-bmi2", "none"}, "x25519_paths_agree"},
+	{"crypto/curve25519", []string{"", "-adx", "-bmi2", "none"}, "x25519_paths_agree|x25519_base_is_the_ladder"},
 	{"crypto/x25519", []string{"", "-adx", "none"}, "both_ends_agree"},
 	{"crypto/internal/keccak4", []string{"", "-avx2", "none"}, "permutations_agree_on_any_state"},
 	{"crypto/mlkem", []string{"", "-avx2"}, "round_trips"},
@@ -201,7 +202,7 @@ func TestCpuKernels(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range cpuKernels {
-		short := regexp.MustCompile("^" + regexp.QuoteMeta(k.short) + "$")
+		short := regexp.MustCompile("^(" + k.short + ")$")
 		for _, mask := range k.masks {
 			t.Run(k.pkg+"/DEOX_CPU="+mask, func(t *testing.T) {
 				t.Setenv("DEOX_CPU", mask)
@@ -223,7 +224,7 @@ func TestCpuKernels(t *testing.T) {
 				}
 				// The package's fuzz functions run their corpora as well,
 				// whatever the test asked for.
-				if res.Failed != 0 || !slices.Contains(res.Names, k.short) {
+				if res.Failed != 0 || !slices.ContainsFunc(res.Names, short.MatchString) {
 					t.Errorf("%s: %d passed, %d failed, of %v:\n%s", k.short, res.Passed, res.Failed, res.Names, out.String())
 				}
 			})
