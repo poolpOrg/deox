@@ -87,9 +87,7 @@ struct AsmError {
 
 fn (e: AsmError) message() -> string => f"line {e.line}: {e.msg}"
 
-fn fail[T](line: int, msg: own string) -> Result[T, AsmError] {
-    return Err(AsmError{ line: line, msg: msg })
-}
+fn fail[T](line: int, msg: string) -> Result[T, AsmError] => Err(AsmError{ line: line, msg: msg })
 
 // A source line that holds an instruction, split into words.
 struct Line {
@@ -104,13 +102,13 @@ fn first_pass(source: string, labels: mut Map[string, int]) -> Result[List[Line]
     let mut number = 0
     for raw in strings.split(source, "\n") {
         number += 1
-        let mut text = raw.copy()
-        if let Some(at) = strings.index(text, ";") { text = text[..at].copy() }
+        let mut text = raw
+        if let Some(at) = strings.index(text, ";") { text = text[..at] }
         let mut words = [string][]
         let spaced = strings.replace(text, ",", " ")
         for w in strings.fields(spaced) {
             if words.len() == 0 && strings.ends_with(w, ":") {
-                let name = w[..w.len() - 1].copy()
+                let name = w[..w.len() - 1]
                 if name.len() == 0 { return fail(number, "empty label") }
                 if labels.contains(name) { return fail(number, f"label {name} defined twice") }
                 labels.insert(name, lines.len())
@@ -220,7 +218,7 @@ fn disassemble(code: string) -> string {
     for pc in 0..code.len() / 4 {
         let at = pc * 4
         let text = match decode(code, pc) {
-            Ok(ins)  => ins.text.copy()
+            Ok(ins)  => ins.text
             Err(why) => f"?? {why}"
         }
         out.push(f"{pc:04}  {code[at]:02x} {code[at + 1]:02x} {code[at + 2]:02x} {code[at + 3]:02x}  {text}\n")
@@ -242,7 +240,7 @@ struct Machine {
 }
 
 fn machine(code: string) -> Machine {
-    return Machine{ code: code.copy(), reg: [8]u32{}, mem: [1024]u32{}, stack: [64]u32{}, sp: 0, pc: 0, equal: false, below: false, halted: false, printed: [string][] }
+    return Machine{ code: code, reg: [8]u32{}, mem: [1024]u32{}, stack: [64]u32{}, sp: 0, pc: 0, equal: false, below: false, halted: false, printed: [string][] }
 }
 
 fn (m: mut Machine) push(v: u32) -> Result[(), string] {
@@ -406,7 +404,7 @@ fn selftest() {
 
 fn main() -> ()! {
     let args = os.args()
-    let cmd = (args.get(1) or "").copy()
+    let cmd = (args.get(1) or "")
     if cmd == "selftest" && args.len() == 2 { selftest(); return Ok }
     if (cmd != "run" && cmd != "dis") || args.len() != 3 {
         eprint("usage: asm run FILE.s | asm dis FILE.s | asm selftest")

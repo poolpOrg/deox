@@ -1478,6 +1478,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "Some(5)\n3\n",
 		},
 		{
+			// What an or's fallback built for a parameter that only
+			// reads it is dropped on the fallback's path alone.
+			file:    "orfallback.dx",
+			wantOut: "1879\n3 11 4 13\nn7 nobody -7\n4 12\n3 9\n",
+		},
+		{
 			file:    "letown.dx",
 			wantOut: "5 0\ndrop unmatched\n0\ndrop held\nheld\nnone\ndrop else\nnot text\nafter if\nrun job 2\ndrop job\nrun job' 1\ndrop job'\nrun job'' 0\ndrop job''\nran\n3\ndrop loop\ndrop again\nend\n",
 		},
@@ -1982,6 +1988,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/ownership.dx", files: map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"}, must: true},
 		{file: "../checker/testdata/ok/matchown.dx", must: true},
 		{file: "../checker/testdata/ok/armcall.dx", must: true},
+		{file: "../checker/testdata/ok/orfallback.dx", must: true},
 		{file: "../checker/testdata/ok/letown.dx", must: true},
 		{file: "../checker/testdata/ok/unmatched.dx", must: true},
 		{file: "../checker/testdata/ok/xlok.dx", must: true},

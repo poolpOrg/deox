@@ -59,7 +59,8 @@ it answers with runs in the visitor's browser, not here. On the server:
 
 - `deox-play.service` runs it as `deox-play`, listening on
   127.0.0.1:8484 alone, with nginx proxying `/api/` to it and limiting
-  `/api/compile` and `/api/fmt` to 30 a minute per address. The unit
+  `/api/compile`, `/api/fmt` and `/api/test` to 30 a minute per
+  address. The unit
   allows the loopback and no other address, a read-only system with a
   private `/tmp`, no home, no capabilities, 1 GiB of memory, 64
   processes and 90% of a CPU, for the service and its compiles

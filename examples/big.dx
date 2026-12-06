@@ -33,7 +33,7 @@ fn big(n: u64) -> Big {
 }
 
 // normal drops the zero limbs at the top.
-fn normal(limbs: own List[u32]) -> Big {
+fn normal(limbs: List[u32]) -> Big {
     let mut out = limbs
     while out.len() > 0 && out[out.len() - 1] == 0 { discard out.pop() }
     return Big{ limbs: out }
@@ -147,7 +147,7 @@ fn (a: Big) div_small(d: u32) -> Big {
 // pow is a to the nth by squaring.
 fn (a: Big) pow(n: int) -> Big {
     let mut result = big(1)
-    let mut square = a.copy()
+    let mut square = a
     let mut left = n
     while left > 0 {
         if left & 1 == 1 { result = result.mul(square) }
@@ -161,7 +161,7 @@ fn (a: Big) pow(n: int) -> Big {
 fn (a: Big) format() -> string {
     if a.is_zero() { return "0" }
     let mut chunks = [u32][]
-    let mut rest = a.copy()
+    let mut rest = a
     while !rest.is_zero() {
         let (q, r) = rest.divmod_small(1000000000)
         chunks.push(r)
@@ -218,7 +218,7 @@ fn fixed(scaled: Big, places: int) -> string {
 // e is the sum of 1/k!: each term is the one before divided by k.
 fn e_digits(places: int) -> string {
     let one = big(10).pow(places + guard)
-    let mut sum = one.copy()
+    let mut sum = one
     let mut term = one
     let mut k: u32 = 1
     while !term.is_zero() {

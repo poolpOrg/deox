@@ -63,7 +63,7 @@ func (c *Checker) checkGPUFast(fn *types.Func, binds map[*types.TypeParam]types.
 		return
 	}
 	if t != nil {
-		c.errorf(at, "gpu.%s works on an f32 or an f64, and %s is neither: convert it, x as f32", fn.Name(), t)
+		c.chapterf(chapterKernels, at, "gpu.%s works on an f32 or an f64, and %s is neither: convert it, x as f32", fn.Name(), t)
 	}
 }
 
@@ -84,7 +84,7 @@ func (c *Checker) checkGPUAtomic(fn *types.Func, binds map[*types.TypeParam]type
 	if b, ok := t.(*types.Basic); ok && (b.Kind == types.U32 || b.Kind == types.I32) && len(b.Unit) == 0 {
 		return
 	}
-	c.errorf(at, "gpu.%s works on a u32 or an i32, the atomics every device has, and %s is neither: count in a Buffer[u32]", fn.Name(), t)
+	c.chapterf(chapterKernels, at, "gpu.%s works on a u32 or an i32, the atomics every device has, and %s is neither: count in a Buffer[u32]", fn.Name(), t)
 }
 
 // kernelRun checks dev.run(kernel, n, args...) against the kernel's
@@ -104,7 +104,7 @@ func (c *Checker) kernelRun(callee *operand, e *ast.CallExpr, want types.Type) *
 		return c.invalidOp(e.At)
 	}
 	if len(e.Args) == 0 || e.Args[0].Name != "" || e.Args[0].Spread {
-		c.errorf(e.At, "run takes a @kernel function first, then the number of invocations, then the kernel's arguments after its index: dev.run(saxpy, n, a, xs, &ys)")
+		c.chapterf(chapterKernels, e.At, "run takes a @kernel function first, then the number of invocations, then the kernel's arguments after its index: dev.run(saxpy, n, a, xs, &ys)")
 		return bail(0)
 	}
 	var kernel *types.Func
@@ -121,11 +121,11 @@ func (c *Checker) kernelRun(callee *operand, e *ast.CallExpr, want types.Type) *
 		}
 	}
 	if kernel == nil || kernel.Decl == nil {
-		c.errorf(e.Args[0].Value.Pos(), "run takes the name of a @kernel function first, not %s: dev.run(saxpy, n, ...)", exprString(e.Args[0].Value))
+		c.chapterf(chapterKernels, e.Args[0].Value.Pos(), "run takes the name of a @kernel function first, not %s: dev.run(saxpy, n, ...)", exprString(e.Args[0].Value))
 		return bail(0)
 	}
 	if !hasAttr(kernel.Decl.Attrs, "kernel") {
-		c.errorf(e.Args[0].Value.Pos(), "%s is not a kernel: write @kernel before fn %s, which holds it to what a device runs (docs/gpu.md)", kernel.Name(), kernel.Name())
+		c.chapterf(chapterKernels, e.Args[0].Value.Pos(), "%s is not a kernel: write @kernel before fn %s, which holds it to what a device runs", kernel.Name(), kernel.Name())
 		return bail(0)
 	}
 	ks := kernel.Sig
@@ -135,7 +135,7 @@ func (c *Checker) kernelRun(callee *operand, e *ast.CallExpr, want types.Type) *
 	buffer := gpuType(run, "Buffer")
 	binding := gpuType(run, "Binding")
 	if buffer == nil || binding == nil || gpuMethod(run, "kernel_dispatch") == nil {
-		c.errorf(e.At, "internal: std/gpu declares no Buffer, Binding or kernel_dispatch")
+		c.chapterf(chapterKernels, e.At, "internal: std/gpu declares no Buffer, Binding or kernel_dispatch")
 		return bail(0)
 	}
 	params := []*types.Param{
@@ -205,7 +205,7 @@ func (c *Checker) bufferArg(a ast.Expr, kernel *types.Func, p *types.Param, bt *
 		return true
 	}
 	if !types.Identical(v.Type, bt) {
-		c.errorf(a.Pos(), "%s: %s, not %s, a %s", what, pass, name, v.Type)
+		c.chapterf(chapterKernels, a.Pos(), "%s: %s, not %s, a %s", what, pass, name, v.Type)
 		return false
 	}
 	return true
@@ -293,24 +293,24 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 	c, d, fn := k.c, fd.decl, fd.obj
 	switch {
 	case d.Receiver != nil || d.Owner != nil:
-		c.errorf(d.At, "a kernel is a top-level function, and %s is a method: write it as fn %s(i: int, ...), its receiver a parameter", d.Name, d.Name)
+		c.chapterf(chapterKernels, d.At, "a kernel is a top-level function, and %s is a method: write it as fn %s(i: int, ...), its receiver a parameter", d.Name, d.Name)
 		return false
 	case d.Extern != "" || d.Body == nil:
-		c.errorf(d.At, "a kernel has a body: @kernel goes before a function written in deox")
+		c.chapterf(chapterKernels, d.At, "a kernel has a body: @kernel goes before a function written in deox")
 		return false
 	case len(d.TypeParams) > 0:
-		c.errorf(d.At, "a kernel is not generic: the device runs one instance of it; write a kernel for each type %s is run with", d.Name)
+		c.chapterf(chapterKernels, d.At, "a kernel is not generic: the device runs one instance of it; write a kernel for each type %s is run with", d.Name)
 		return false
 	case fn.Sig == nil:
 		return false
 	}
 	ok := true
 	if len(fn.Sig.Params) == 0 || fn.Sig.Params[0].Mode != ast.Borrow || !types.Identical(fn.Sig.Params[0].Type, types.Typ[types.Size]) {
-		c.errorf(d.At, "a kernel's first parameter is its invocation's index: write @kernel fn %s(i: int, ...)", d.Name)
+		c.chapterf(chapterKernels, d.At, "a kernel's first parameter is its invocation's index: write @kernel fn %s(i: int, ...)", d.Name)
 		ok = false
 	}
 	if fn.Sig.Result != nil && !types.Identical(fn.Sig.Result, types.Unit) {
-		c.errorf(d.At, "a kernel returns nothing, and %s returns a value of type %s: write what it computes into a mut []%s parameter, at its own index", d.Name, fn.Sig.Result, fn.Sig.Result)
+		c.chapterf(chapterKernels, d.At, "a kernel returns nothing, and %s returns a value of type %s: write what it computes into a mut []%s parameter, at its own index", d.Name, fn.Sig.Result, fn.Sig.Result)
 		ok = false
 	}
 	for i, p := range fn.Sig.Params {
@@ -328,17 +328,17 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 				ok = false
 			}
 		case p.Mode == ast.Own:
-			c.errorf(at, "a kernel's parameters are borrowed: write %s: %s, without own", p.Name, p.Type)
+			c.chapterf(chapterKernels, at, "a kernel's parameters are borrowed: write %s: %s, without own", p.Name, p.Type)
 			ok = false
 		case isSlice && !kernelScalar(st.Elem):
-			c.errorf(at, "%s is a %s%s, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: %s", p.Name, modeText(p.Mode), p.Type, kernelTypeWhy(st.Elem))
+			c.chapterf(chapterKernels, at, "%s is a %s%s, and a kernel's buffer holds numbers, bools, Simd values or @c structs of those: %s", p.Name, modeText(p.Mode), p.Type, kernelTypeWhy(st.Elem))
 			ok = false
 		case isSlice:
 		case p.Mode == ast.Mut:
-			c.errorf(at, "a kernel's mut parameter is a buffer, a mut []T, which it writes at its own index: write %s: %s, and the result into a mut []%s", p.Name, p.Type, p.Type)
+			c.chapterf(chapterKernels, at, "a kernel's mut parameter is a buffer, a mut []T, which it writes at its own index: write %s: %s, and the result into a mut []%s", p.Name, p.Type, p.Type)
 			ok = false
 		case !kernelScalar(p.Type):
-			c.errorf(at, "%s is a %s, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: %s", p.Name, p.Type, kernelTypeWhy(p.Type))
+			c.chapterf(chapterKernels, at, "%s is a %s, and a kernel's parameters are numbers, bools, Simd values, @c structs of those, and slices of them: %s", p.Name, p.Type, kernelTypeWhy(p.Type))
 			ok = false
 		}
 	}
@@ -557,14 +557,14 @@ func (k *kernelPass) races(fd *funcDecl) {
 	for _, x := range stray {
 		v := bufOf(x.X)
 		if a := atomic[v]; a != "" {
-			c.errorf(x.At, "%s is used through gpu.%s and indexed: use one or the other; write gpu.atomic_load(&%s, %s) to read it", v.Name(), a, v.Name(), exprString(x.Index[0]))
+			c.chapterf(chapterKernels, x.At, "%s is used through gpu.%s and indexed: use one or the other; write gpu.atomic_load(&%s, %s) to read it", v.Name(), a, v.Name(), exprString(x.Index[0]))
 			continue
 		}
-		c.errorf(x.At, "%s is a mut %s of a kernel, indexed at its own invocation only: write %s[%s], or make %s a %s and write the result elsewhere", v.Name(), bufs[v].Type, v.Name(), index.Name(), v.Name(), bufs[v].Type)
+		c.chapterf(chapterKernels, x.At, "%s is a mut %s of a kernel, indexed at its own invocation only: write %s[%s], or make %s a %s and write the result elsewhere", v.Name(), bufs[v].Type, v.Name(), index.Name(), v.Name(), bufs[v].Type)
 	}
 	for v, x := range own {
 		if a := atomic[v]; a != "" {
-			c.errorf(x.At, "%s is used through gpu.%s and indexed: use one or the other; write gpu.atomic_load(&%s, %s) to read it", v.Name(), a, v.Name(), index.Name())
+			c.chapterf(chapterKernels, x.At, "%s is used through gpu.%s and indexed: use one or the other; write gpu.atomic_load(&%s, %s) to read it", v.Name(), a, v.Name(), index.Name())
 		}
 	}
 	walkChildren(fd.decl.Body, func(n any) bool {
@@ -573,7 +573,7 @@ func (k *kernelPass) races(fd *funcDecl) {
 			return true
 		}
 		if v, ok := c.info.Uses[id].(*types.Var); ok && bufs[v] != nil {
-			c.errorf(id.At, "%s is a mut %s of a kernel, indexed at its own invocation only: write %s[%s], %s.len() or gpu.atomic_add(&%s, k, v) and its kin; another function cannot be given it", v.Name(), bufs[v].Type, v.Name(), index.Name(), v.Name(), v.Name())
+			c.chapterf(chapterKernels, id.At, "%s is a mut %s of a kernel, indexed at its own invocation only: write %s[%s], %s.len() or gpu.atomic_add(&%s, k, v) and its kin; another function cannot be given it", v.Name(), bufs[v].Type, v.Name(), index.Name(), v.Name(), v.Name())
 		}
 		return true
 	})
@@ -606,7 +606,7 @@ func (k *kernelPass) walk(fn *types.Func) {
 		in = fmt.Sprintf(" (%s is reached from the kernel %s)", fn.Name(), k.kernel.Name())
 	}
 	refuse := func(pos token.Pos, format string, args ...any) {
-		c.errorf(pos, "%s%s", fmt.Sprintf(format, args...), in)
+		c.chapterf(chapterKernels, pos, "%s%s", fmt.Sprintf(format, args...), in)
 	}
 	walkChildren(fd.decl.Body, func(n any) bool {
 		switch x := n.(type) {

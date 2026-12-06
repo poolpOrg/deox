@@ -21,6 +21,9 @@ var chapteredFiles = map[string]string{
 	"secret.go":  chapterSecrets,
 	"ctinstr.go": chapterSecrets,
 	"simd.go":    chapterSimd,
+	"kernel.go":  chapterKernels,
+	"effects.go": chapterEffects,
+	"nopanic.go": chapterEffects,
 }
 
 // TestErrorChapter checks that an error about a chaptered feature names
@@ -64,6 +67,8 @@ func TestChapteredSources(t *testing.T) {
 		chapterLayout:  "docs/layout.md",
 		chapterSecrets: "docs/secrets.md",
 		chapterSimd:    "docs/simd.md",
+		chapterKernels: "docs/gpu.md",
+		chapterEffects: "docs/effects.md",
 	}
 	for file, chapter := range chapteredFiles {
 		data, err := os.ReadFile(file)

@@ -52,22 +52,37 @@ func TestAsmTrap(t *testing.T) {
 // step 7) under both backends, and runs it as TestCrossBuildRuns runs
 // what it builds for 386: ud2 must end it by a signal.
 func TestAsmTrap386(t *testing.T) {
-	slow(t, "cross-builds for linux/386 and runs the result")
+	asmTrapCross(t, target.Target{OS: "linux", Arch: "386"})
+}
+
+// TestAsmTrapArm: the same for linux/arm (step 8), whose block is
+// udf #0, under qemu-arm.
+func TestAsmTrapArm(t *testing.T) {
+	asmTrapCross(t, target.Target{OS: "linux", Arch: "arm"})
+}
+
+// asmCrossBuild builds src for tg with a backend, and skips where this
+// machine has no toolchain for tg.
+func asmCrossBuild(t *testing.T, cache string, tg target.Target, backend, bin, src string) {
+	out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", bin, src)
+	if err != nil {
+		if strings.Contains(out, "cannot build for") || strings.Contains(out, "cannot link for") {
+			t.Skipf("no cross toolchain for %s on this machine:\n%s", tg, firstLines(out, 2))
+		}
+		t.Fatalf("build for %s (%s backend): %v\n%s", tg, backend, err, out)
+	}
+}
+
+func asmTrapCross(t *testing.T, tg target.Target) {
+	slow(t, "cross-builds for "+tg.String()+" and runs the result")
 	if target.Host().OS != "linux" {
 		t.Skip("cross-running is tested from Linux")
 	}
-	tg := target.Target{OS: "linux", Arch: "386"}
 	cache, dir := sharedCache(t), t.TempDir()
 	runner, runArgs := crossRunArgs(tg)
 	for _, backend := range []string{"c", "llvm"} {
 		bin := filepath.Join(dir, "trap-"+backend)
-		out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", bin, "testdata/asmtrap.dx")
-		if err != nil {
-			if strings.Contains(out, "cannot build for") || strings.Contains(out, "cannot link for") {
-				t.Skipf("no cross toolchain for %s on this machine:\n%s", tg, firstLines(out, 2))
-			}
-			t.Fatalf("build for %s (%s backend): %v\n%s", tg, backend, err, out)
-		}
+		asmCrossBuild(t, cache, tg, backend, bin, "testdata/asmtrap.dx")
 		if runner == "" {
 			t.Skipf("built for %s, but nothing is installed to run it", tg)
 		}
@@ -81,6 +96,31 @@ func TestAsmTrap386(t *testing.T) {
 		}
 		if string(got) != "before the trap\n" {
 			t.Errorf("%s backend: stdout: %q", backend, got)
+		}
+	}
+}
+
+// TestAsmArmThumb: both backends compile linux/arm's functions in
+// Thumb state, so that an arm block means the same under either
+// (docs/asm.md, step 8). testdata/asmthumb.dx has a cbz, which Arm
+// state has not: it builds under each backend, and runs under qemu-arm.
+func TestAsmArmThumb(t *testing.T) {
+	tg := target.Target{OS: "linux", Arch: "arm"}
+	slow(t, "cross-builds for "+tg.String()+" and runs the result")
+	if target.Host().OS != "linux" {
+		t.Skip("cross-running is tested from Linux")
+	}
+	cache, dir := sharedCache(t), t.TempDir()
+	runner, runArgs := crossRunArgs(tg)
+	for _, backend := range []string{"c", "llvm"} {
+		bin := filepath.Join(dir, "thumb-"+backend)
+		asmCrossBuild(t, cache, tg, backend, bin, "testdata/asmthumb.dx")
+		if runner == "" {
+			t.Skipf("built for %s, but nothing is installed to run it", tg)
+		}
+		got, err := exec.Command(runner, runArgs(bin)...).CombinedOutput()
+		if err != nil || string(got) != "thumb 1 0\n" {
+			t.Errorf("%s backend: %v\n%s", backend, err, got)
 		}
 	}
 }

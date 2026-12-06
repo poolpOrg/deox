@@ -113,23 +113,58 @@ struct Core {
     // is dropped (docs/tensors.md, step 18); and how many it built.
     pipes: Map[u64, Pipe]
     built: int
+    // The key in pipes of each kernel's module, by the address of its
+    // words, which the compiler wrote and nothing changes: a kernel run
+    // again is found without its words being hashed or compared.
+    kernels: Map[int, u64]
     // Buffers dropped and kept to be handed out again, at most
-    // spare_limit of each size class (docs/tensors.md, step 19), and
+    // spare_cap of each size class (docs/tensors.md, step 19), and
     // the bytes they hold, which allocated does not count.
     spares: List[Spare]
     pooled: u64
     // What every dispatch records into and waits on, made at the first
     // and kept (docs/tensors.md, step 21): a command pool and its one
-    // buffer, a fence, and a descriptor pool of one set of at most
-    // sets_cap buffers, made again larger for a module of more. made
-    // counts the times any of them was made.
+    // buffer, a fence, and a descriptor pool of batch_sets sets and
+    // batch_buffers buffers. made counts the times any of them was
+    // made.
     cmd_pool: *mut VkCommandPool_T
     cmd: *mut VkCommandBuffer_T
     fence: *mut VkFence_T
     sets: *mut VkDescriptorPool_T
-    sets_cap: u32
     made: int
+    // The dispatches recorded into the command buffer and not yet
+    // submitted: whether it is begun, how many it holds and how many
+    // buffers they bind, each one's status to read once it has run,
+    // and the buffers to give back then, the statuses, the arguments
+    // and those the program dropped meanwhile, which a recorded
+    // dispatch may still read or write. flushes counts the
+    // submissions.
+    open: bool
+    recorded: u32
+    bound: u32
+    pending: List[Pending]
+    held: List[Spare]
+    held_bytes: u64
+    flushes: int
 }
+
+// A recorded kernel dispatch: where its status is mapped, and the
+// message of each of its checks.
+struct Pending {
+    status: int
+    sites: List[string]
+}
+
+// The most dispatches of one submission, and the most buffers they
+// bind together: a dispatch past either submits what is recorded
+// first.
+let batch_sets: u32 = 64
+let batch_buffers: u32 = 512
+
+// The most bytes of buffers held for the dispatches recorded: past it
+// they are submitted, so that a chain of operations on large tensors
+// does not keep every intermediate result until a read.
+let batch_bytes: u64 = 16 << 20
 
 // A buffer kept by its device: its handle, its memory, mapped, and the
 // size class it was made for, the VkBuffer's size.
@@ -143,6 +178,18 @@ struct Spare {
 
 // The most buffers a device keeps of one size class.
 let spare_limit: int = 8
+
+// The most buffers a device keeps of a size class: as many as one
+// submission may hold of it (batch_bytes), at least eight and at most
+// 256, since the dispatches of a submission each hold a status, their
+// arguments and what the program dropped until they have run, and
+// those buffers are then the next submission's.
+fn spare_cap(class: int) -> int {
+    let by_bytes = (batch_bytes as int) / class
+    if by_bytes < spare_limit { return spare_limit }
+    if by_bytes > 256 { return 256 }
+    return by_bytes
+}
 
 // The size a buffer of used bytes is made at, a power of two from 256,
 // so that a buffer dropped serves the next of its class.
@@ -175,6 +222,12 @@ fn (c: own Core) drop() {
             vkFreeMemory(c.device, sp.mem, nil)
             vkDestroyBuffer(c.device, sp.raw, nil)
         }
+        // What was recorded and never submitted goes with the device.
+        for sp in c.held {
+            if sp.data != 0 { vkUnmapMemory(c.device, sp.mem) }
+            vkFreeMemory(c.device, sp.mem, nil)
+            vkDestroyBuffer(c.device, sp.raw, nil)
+        }
         if c.device != nil { vkDestroyDevice(c.device, nil) }
         if c.instance != nil { vkDestroyInstance(c.instance, nil) }
     }
@@ -183,6 +236,9 @@ fn (c: own Core) drop() {
 /// A Vulkan device and one of its compute queues, or gpu.cpu().
 pub struct Device {
     core: ref mut Core
+    // Whether a run through this handle is recorded and submitted
+    // later (later()), or submitted and waited for at once.
+    later: bool
 }
 
 // A physical device, as enumerate sees it.
@@ -196,7 +252,7 @@ struct Candidate {
 // A Core of an instance and nothing else yet.
 fn core_of(inst: *mut VkInstance_T) -> Core {
     unsafe {
-        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false, float64: false, flushing: false, pipes: [u64, Pipe]{}, built: 0, spares: [Spare][], pooled: 0, cmd_pool: nil, cmd: nil, fence: nil, sets: nil, sets_cap: 0, made: 0 }
+        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false, float64: false, flushing: false, pipes: [u64, Pipe]{}, built: 0, kernels: [int, u64]{}, spares: [Spare][], pooled: 0, cmd_pool: nil, cmd: nil, fence: nil, sets: nil, made: 0, open: false, recorded: 0, bound: 0, pending: [Pending][], held: [Spare][], held_bytes: 0, flushes: 0 }
     }
 }
 
@@ -434,7 +490,7 @@ fn open_device(name: string?) -> Device! {
         vkGetPhysicalDeviceMemoryProperties(core.phys, &core.memory)
         keep_driver(core.device)
     }
-    return Ok(Device{ core: ref mut core })
+    return Ok(Device{ core: ref mut core, later: false })
 }
 
 /// The processor as a device: a kernel runs as a loop over its
@@ -445,7 +501,7 @@ pub fn cpu() -> Device {
     unsafe {
         let mut core = core_of(nil)
         core.name = "cpu"
-        return Device{ core: ref mut core }
+        return Device{ core: ref mut core, later: false }
     }
 }
 
@@ -479,23 +535,43 @@ fn (d: Device) kernel_dispatch(code: *u32, words: int, args: *u8, nargs: int, n:
     if groups > 65535 {
         return Err(Error.Unsupported(why: f"{n} invocations are more than the 65535 workgroups of {group} a device is sure to run: split the dispatch"))
     }
-    let status = d.zeroed[u32](4)?
-    let argbuf = d.zeroed[u8](nargs)?
+    // The status and the arguments are the dispatch's own, held until
+    // it has run.
+    let st = d.take(16)?
+    let ar = match d.take(if nargs > 0 { nargs as u64 } else { 1 }) {
+        Ok(sp) => sp
+        Err(e) => {
+            release(d.core.copy(), st)
+            return Err(e)
+        }
+    }
     unsafe {
-        discard memcpy(ffi.ptr_at[ffi.c_void](argbuf.data), ffi.as_void[u8](args), nargs as ffi.c_size_t)
+        discard memset(ffi.ptr_at[ffi.c_void](st.data), 0, 16)
+        if nargs > 0 { discard memcpy(ffi.ptr_at[ffi.c_void](ar.data), ffi.as_void[u8](args), nargs as ffi.c_size_t) }
     }
     let mut all = [Binding][]
-    all.push(status.binding())
-    all.push(argbuf.binding())
+    all.push(Binding{ raw: st.raw, bytes: 16 })
+    all.push(Binding{ raw: ar.raw, bytes: if nargs > 0 { nargs as u64 } else { 1 } })
     for b in buffers { all.push(Binding{ raw: b.raw, bytes: b.bytes }) }
+    let mut recorded: ()! = Ok(())
     unsafe {
-        d.run_spirv(code, words, "main", groups as u32, ..all)?
+        recorded = d.record(code, words, "main", groups as u32, all[..], true)
     }
-    let st = status.read()?
-    if st[0] != 0 {
-        let inv = ((st[3] as u64) << 32) | (st[2] as u64)
-        panic(f"{sites[st[1] as int - 1]}{inv}")
+    match recorded {
+        Ok(_)  => { }
+        Err(e) => {
+            release(d.core.copy(), st)
+            release(d.core.copy(), ar)
+            return Err(e)
+        }
     }
+    let mut messages = [string][]
+    for site in sites { messages.push(site) }
+    d.core.pending.push(Pending{ status: st.data, sites: messages })
+    d.core.held_bytes = d.core.held_bytes + st.bytes + ar.bytes
+    d.core.held.push(st)
+    d.core.held.push(ar)
+    if !d.later { return d.flush() }
     return Ok(())
 }
 
@@ -510,7 +586,8 @@ fn (d: Device) kernel_uneven(n: int, local: int) -> ()! {
 fn (d: Device) kernel_unsupported(why: string) -> ()! => Err(Error.Unsupported(why: why.copy()))
 
 /// Runs kernel, a function marked `@kernel`, n times, each invocation
-/// with its index first, and waits for the last. The arguments after n
+/// with its index first, and waits for the last; through a handle that
+/// later() gave, the run is recorded and waited for at the next read. The arguments after n
 /// are the kernel's after the index: a number, a bool or a @c struct
 /// as itself, a []T parameter a Buffer[T], a mut []T one &b of a
 /// Buffer[T]. The checker types the call against the kernel's
@@ -519,6 +596,70 @@ fn (d: Device) kernel_unsupported(why: string) -> ()! => Err(Error.Unsupported(w
 
 /// The device's name, as the driver gives it.
 pub fn (d: Device) name() -> string => d.core.name.copy()
+
+/// The same device, through a handle whose runs are recorded and not
+/// waited for: they are submitted together, in order, when a buffer of
+/// the device is read or written, when flush is called, or when 64 are
+/// recorded. An error of one of them, and the panic of a kernel's
+/// check, are then reported by that read, write or flush, not by the
+/// run. std/tensor/device computes through such a handle
+/// (docs/tensors.md, step 21). On gpu.cpu() a run is the loop itself,
+/// and later() changes nothing.
+pub fn (d: Device) later() -> Device => Device{ core: d.core.copy(), later: true }
+
+/// The number of submissions the device has made and waited for: one a
+/// run, or one for all the runs recorded through later() since the
+/// last.
+pub fn (d: Device) submissions() -> int => d.core.flushes
+
+/// Submits the runs recorded through later() and waits for the last: an
+/// error of one of them is returned here, and a kernel's failed check
+/// panics here. With nothing recorded it does nothing. A program calls
+/// it to have the error, or the time, at a point it chose.
+pub fn (d: Device) flush() -> ()! {
+    if d.is_cpu() || !d.core.open { return Ok(()) }
+    let mut failure: Error? = None
+    match d.submit() {
+        Ok(_)  => { }
+        Err(e) => failure = Some(e)
+    }
+    d.core.open = false
+    d.core.recorded = 0
+    d.core.bound = 0
+    // The first check that failed, in the order the kernels ran.
+    let mut trap = ""
+    let mut trapped = false
+    match failure {
+        Some(_) => { }
+        None    => {
+            for p in d.core.pending {
+                if trapped { continue }
+                unsafe {
+                    let failed = *ffi.ptr_at[u32](p.status)
+                    if failed != 0 {
+                        let site = *ffi.ptr_at[u32](p.status + 4)
+                        let lo = *ffi.ptr_at[u32](p.status + 8)
+                        let hi = *ffi.ptr_at[u32](p.status + 12)
+                        let inv = ((hi as u64) << 32) | (lo as u64)
+                        trap = f"{p.sites[site as int - 1]}{inv}"
+                        trapped = true
+                    }
+                }
+            }
+        }
+    }
+    let held = d.core.held.copy()
+    d.core.held = [Spare][]
+    d.core.held_bytes = 0
+    d.core.pending = [Pending][]
+    for sp in held { release(d.core.copy(), sp) }
+    match failure {
+        Some(e) => return Err(e)
+        None    => { }
+    }
+    if trapped { panic(trap) }
+    return Ok(())
+}
 
 /// Whether a kernel on f64s runs on the device: gpu.cpu() always, a
 /// Vulkan device when it has shaderFloat64, which Metal under MoltenVK
@@ -567,19 +708,16 @@ fn (b: own Buffer[T]) drop() {
             return
         }
         if b.raw != nil && b.mem != nil && b.data != 0 {
-            // Kept for the next buffer of its class, unless the device
-            // has enough of them.
-            let class = size_class(b.used)
-            let mut have: int = 0
-            for sp in b.core.spares {
-                if sp.class == class { have += 1 }
-            }
-            if have < spare_limit {
-                b.core.spares.push(Spare{ raw: b.raw, mem: b.mem, data: b.data, bytes: b.bytes, class: class })
-                b.core.allocated = b.core.allocated - b.bytes
-                b.core.pooled = b.core.pooled + b.bytes
+            let sp = Spare{ raw: b.raw, mem: b.mem, data: b.data, bytes: b.bytes, class: size_class(b.used) }
+            // A recorded dispatch may still read or write it: it is
+            // given back once they have run.
+            if b.core.open {
+                b.core.held_bytes = b.core.held_bytes + sp.bytes
+                b.core.held.push(sp)
                 return
             }
+            release(b.core.copy(), sp)
+            return
         }
         if b.data != 0 { vkUnmapMemory(b.core.device, b.mem) }
         if b.mem != nil {
@@ -611,27 +749,39 @@ fn (d: Device) alloc[T: trivial](n: int) -> Buffer[T]! {
             b.core.allocated = b.core.allocated + used
             return Ok(b)
         }
-        // A buffer of its class that was dropped, if the device kept one.
-        let class = size_class(used)
-        let spares = b.core.spares.len()
-        for k in 0..spares {
-            if b.core.spares[k].class == class {
-                let last = b.core.spares.len() - 1
-                if k != last { b.core.spares.swap(k, last) }
-                match b.core.spares.pop() {
-                    Some(sp) => {
-                        b.raw = sp.raw
-                        b.mem = sp.mem
-                        b.data = sp.data
-                        b.bytes = sp.bytes
-                        b.core.pooled = b.core.pooled - sp.bytes
-                        b.core.allocated = b.core.allocated + sp.bytes
-                        return Ok(b)
-                    }
-                    None     => { }
+        let sp = d.take(used)?
+        b.raw = sp.raw
+        b.mem = sp.mem
+        b.data = sp.data
+        b.bytes = sp.bytes
+        return Ok(b)
+    }
+}
+
+// Device memory for used bytes, mapped, its contents undefined: a
+// buffer of its size class that was dropped, if the device kept one,
+// else a new one.
+fn (d: Device) take(used: u64) -> Spare! {
+    let class = size_class(used)
+    let spares = d.core.spares.len()
+    for k in 0..spares {
+        if d.core.spares[k].class == class {
+            let last = d.core.spares.len() - 1
+            if k != last { d.core.spares.swap(k, last) }
+            match d.core.spares.pop() {
+                Some(sp) => {
+                    d.core.pooled = d.core.pooled - sp.bytes
+                    d.core.allocated = d.core.allocated + sp.bytes
+                    return Ok(sp)
                 }
+                None     => { }
             }
         }
+    }
+    unsafe {
+        let device = d.core.device
+        let mut raw: *mut VkBuffer_T = nil
+        let mut mem: *mut VkDeviceMemory_T = nil
         let mut bci = VkBufferCreateInfo{
             sType: VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
             pNext: nil,
@@ -642,10 +792,10 @@ fn (d: Device) alloc[T: trivial](n: int) -> Buffer[T]! {
             queueFamilyIndexCount: 0,
             pQueueFamilyIndices: nil,
         }
-        let r = vkCreateBuffer(d.core.device, &bci, nil, &b.raw)
+        let r = vkCreateBuffer(device, &bci, nil, &raw)
         if r != VK_SUCCESS { return Err(failed("vkCreateBuffer", r)) }
         let mut req = VkMemoryRequirements()
-        vkGetBufferMemoryRequirements(d.core.device, b.raw, &req)
+        vkGetBufferMemoryRequirements(device, raw, &req)
         // Memory the host sees, coherent so that no flush is needed
         // either way.
         let want = (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) as u32
@@ -657,32 +807,59 @@ fn (d: Device) alloc[T: trivial](n: int) -> Buffer[T]! {
                 index = t
             }
         }
-        if index == types { return Err(Error.OutOfMemory(bytes: req.size)) }
+        if index == types {
+            vkDestroyBuffer(device, raw, nil)
+            return Err(Error.OutOfMemory(bytes: req.size))
+        }
         let mut mai = VkMemoryAllocateInfo{
             sType: VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
             pNext: nil,
             allocationSize: req.size,
             memoryTypeIndex: index,
         }
-        let ra = vkAllocateMemory(d.core.device, &mai, nil, &b.mem)
-        if ra == VK_ERROR_OUT_OF_HOST_MEMORY || ra == VK_ERROR_OUT_OF_DEVICE_MEMORY { return Err(Error.OutOfMemory(bytes: req.size)) }
-        if ra != VK_SUCCESS { return Err(failed("vkAllocateMemory", ra)) }
-        b.bytes = req.size
-        b.core.allocated = b.core.allocated + req.size
-        let rb = vkBindBufferMemory(d.core.device, b.raw, b.mem, 0)
-        if rb != VK_SUCCESS { return Err(failed("vkBindBufferMemory", rb)) }
+        let ra = vkAllocateMemory(device, &mai, nil, &mem)
+        if ra != VK_SUCCESS {
+            vkDestroyBuffer(device, raw, nil)
+            if ra == VK_ERROR_OUT_OF_HOST_MEMORY || ra == VK_ERROR_OUT_OF_DEVICE_MEMORY { return Err(Error.OutOfMemory(bytes: req.size)) }
+            return Err(failed("vkAllocateMemory", ra))
+        }
         let mut p: *mut ffi.c_void = nil
-        let rm = vkMapMemory(d.core.device, b.mem, 0, req.size, 0, &p)
-        if rm != VK_SUCCESS { return Err(failed("vkMapMemory", rm)) }
-        b.data = ffi.address(p)
-        return Ok(b)
+        let mut rb = vkBindBufferMemory(device, raw, mem, 0)
+        if rb == VK_SUCCESS { rb = vkMapMemory(device, mem, 0, req.size, 0, &p) }
+        if rb != VK_SUCCESS {
+            vkFreeMemory(device, mem, nil)
+            vkDestroyBuffer(device, raw, nil)
+            return Err(failed("vkBindBufferMemory or vkMapMemory", rb))
+        }
+        d.core.allocated = d.core.allocated + req.size
+        return Ok(Spare{ raw: raw, mem: mem, data: ffi.address(p), bytes: req.size, class: class })
+    }
+}
+
+// Gives sp back to its device: kept for the next buffer of its class,
+// unless the device has enough of them, and then freed.
+fn release(core: ref mut Core, sp: Spare) {
+    core.allocated = core.allocated - sp.bytes
+    let mut have: int = 0
+    for other in core.spares {
+        if other.class == sp.class { have += 1 }
+    }
+    if have < spare_cap(sp.class) {
+        core.spares.push(sp)
+        core.pooled = core.pooled + sp.bytes
+        return
+    }
+    unsafe {
+        if sp.data != 0 { vkUnmapMemory(core.device, sp.mem) }
+        vkFreeMemory(core.device, sp.mem, nil)
+        vkDestroyBuffer(core.device, sp.raw, nil)
     }
 }
 
 /// A buffer holding a copy of xs.
 pub fn (d: Device) upload[T: trivial](xs: []T) -> Buffer[T]! {
     let mut b = d.alloc[T](xs.len())?
-    b.write(xs)?
+    b.fill(xs)
     return Ok(b)
 }
 
@@ -698,8 +875,11 @@ pub fn (d: Device) zeroed[T: trivial](n: int) -> Buffer[T]! {
 /// The number of elements.
 pub fn (b: Buffer[T]) len() -> int => b.n
 
-/// A copy of the elements.
+/// A copy of the elements, once the runs recorded on the device
+/// (later()) have been submitted and waited for: an error of one of
+/// them is returned here.
 pub fn (b: Buffer[T]) read() -> List[T]! {
+    Device{ core: b.core.copy(), later: false }.flush()?
     let mut out = [T][]
     unsafe {
         let step = size_of[T](ffi.ptr_at[T](0))
@@ -710,15 +890,23 @@ pub fn (b: Buffer[T]) read() -> List[T]! {
     return Ok(out)
 }
 
-/// Copies xs over the elements; xs is as long as the buffer.
+/// Copies xs over the elements; xs is as long as the buffer. The runs
+/// recorded on the device (later()) are submitted and waited for
+/// first, since one of them may read the buffer.
 pub fn (b: mut Buffer[T]) write(xs: []T) -> ()! {
     if xs.len() != b.n { return Err(Error.Length(want: b.n, got: xs.len())) }
+    Device{ core: b.core.copy(), later: false }.flush()?
+    b.fill(xs)
+    return Ok(())
+}
+
+// Copies xs, as long as the buffer, over its elements.
+fn (b: mut Buffer[T]) fill(xs: []T) {
     let mut v = xs
     unsafe {
         let step = size_of[T](ffi.ptr_at[T](0))
         discard memcpy(ffi.ptr_at[ffi.c_void](b.data), ffi.as_void[T](&v[0]), (b.n * step) as ffi.c_size_t)
     }
-    return Ok(())
 }
 
 /// The buffer as run_spirv binds it.
@@ -733,22 +921,55 @@ fn check(call: string, r: ffi.c_int) -> ()! {
 }
 
 /// Runs the SPIR-V module of the given words at code, entry point
-/// entry, over groups workgroups along x, and waits for it to end.
-/// Buffer k is binding k of descriptor set 0, a storage buffer. Nothing
-/// checks what the module does with them; code is a raw pointer, so
-/// the call is made in unsafe code, whose author vouches for it.
+/// entry, over groups workgroups along x, and waits for it to end;
+/// through a handle that later() gave, it is recorded and waited for
+/// at the next read. Buffer k is binding k of descriptor set 0, a
+/// storage buffer. Nothing checks what the module does with them; code
+/// is a raw pointer, so the call is made in unsafe code, whose author
+/// vouches for it.
 pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32, buffers: ..Binding) -> ()! {
+    unsafe {
+        d.record(code, words, entry, groups, buffers, false)?
+    }
+    if !d.later { return d.flush() }
+    return Ok(())
+}
+
+// Records a dispatch of the module into the device's command buffer,
+// begun if it is not, after the dispatches already there, with a
+// barrier that shows what it writes to the next and to the host. What
+// is recorded is submitted first when it is batch_sets dispatches or
+// would bind more than batch_buffers buffers.
+fn (d: Device) record(code: *u32, words: int, entry: string, groups: u32, buffers: []Binding, kernel: bool) -> ()! {
     if d.is_cpu() { return Err(Error.Unsupported(why: "gpu.cpu() runs kernels, not SPIR-V modules: open a Vulkan device, gpu.open()")) }
     let device = d.core.device
     let count = buffers.len() as u32
+    if count > batch_buffers {
+        return Err(Error.Unsupported(why: f"a dispatch binds at most {batch_buffers} buffers, and this one binds {count}"))
+    }
+    if d.core.open && (d.core.recorded == batch_sets || d.core.bound + count > batch_buffers || d.core.held_bytes > batch_bytes) { d.flush()? }
     unsafe {
-        let mut pipe = d.pipe(code, words, entry, count)?
-        d.scaffold(count)?
+        let mut pipe = d.pipe(code, words, entry, count, kernel)?
+        d.scaffold()?
+        let mut cmd = d.core.cmd
+        if !d.core.open {
+            // The last submission's sets go: it was waited for.
+            // Beginning the command buffer resets it: its pool lets it.
+            check("vkResetDescriptorPool", vkResetDescriptorPool(device, d.core.sets, 0))?
+            let mut cbbi = VkCommandBufferBeginInfo{
+                sType: VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                pNext: nil,
+                flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT as u32,
+                pInheritanceInfo: nil,
+            }
+            check("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &cbbi))?
+            d.core.open = true
+            d.core.recorded = 0
+            d.core.bound = 0
+        }
         let storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
         let mut set: *mut VkDescriptorSet_T = nil
         if count > 0 {
-            // The last dispatch's set goes: it was waited for.
-            check("vkResetDescriptorPool", vkResetDescriptorPool(device, d.core.sets, 0))?
             let mut dsai = VkDescriptorSetAllocateInfo{
                 sType: VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                 pNext: nil,
@@ -774,33 +995,33 @@ pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32,
                 vkUpdateDescriptorSets(device, 1, &write, 0, nil)
             }
         }
-
-        // Beginning the command buffer resets it: its pool lets it.
-        let mut cmd = d.core.cmd
-        let mut cbbi = VkCommandBufferBeginInfo{
-            sType: VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            pNext: nil,
-            flags: VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT as u32,
-            pInheritanceInfo: nil,
-        }
-        check("vkBeginCommandBuffer", vkBeginCommandBuffer(cmd, &cbbi))?
+        d.core.recorded = d.core.recorded + 1
+        d.core.bound = d.core.bound + count
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe.pipeline)
         if count > 0 {
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe.layout, 0, 1, &set, 0, nil)
         }
         vkCmdDispatch(cmd, groups, 1, 1)
-        // What the shader wrote, made visible to the host's reads. The
-        // host's writes before the submission need nothing: the submit
-        // makes them visible.
+        // What the shader wrote, made visible to the dispatches after
+        // it and to the host's reads. The host's writes before the
+        // submission need nothing: the submit makes them visible.
         let mut barrier = VkMemoryBarrier{
             sType: VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             pNext: nil,
             srcAccessMask: VK_ACCESS_SHADER_WRITE_BIT as u32,
-            dstAccessMask: VK_ACCESS_HOST_READ_BIT as u32,
+            dstAccessMask: (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT) as u32,
         }
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT as u32, VK_PIPELINE_STAGE_HOST_BIT as u32, 0, 1, &barrier, 0, nil, 0, nil)
-        check("vkEndCommandBuffer", vkEndCommandBuffer(cmd))?
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT as u32, (VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_HOST_BIT) as u32, 0, 1, &barrier, 0, nil, 0, nil)
+    }
+    return Ok(())
+}
 
+// Ends the command buffer, submits it and waits for it.
+fn (d: Device) submit() -> ()! {
+    let device = d.core.device
+    unsafe {
+        let mut cmd = d.core.cmd
+        check("vkEndCommandBuffer", vkEndCommandBuffer(cmd))?
         let mut fence = d.core.fence
         check("vkResetFences", vkResetFences(device, 1, &fence))?
         let mut si = VkSubmitInfo{
@@ -814,18 +1035,19 @@ pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32,
             signalSemaphoreCount: 0,
             pSignalSemaphores: nil,
         }
+        d.core.flushes = d.core.flushes + 1
         check("vkQueueSubmit", vkQueueSubmit(d.core.queue, 1, &si, fence))?
         check("vkWaitForFences", vkWaitForFences(device, 1, &fence, 1, 0xFFFF_FFFF_FFFF_FFFF))?
     }
     return Ok(())
 }
 
-// Makes what a dispatch of count buffers records into and waits on and
-// the device does not have yet: the command pool, whose buffer a
-// begin resets, the buffer, the fence, and a descriptor pool of one
-// set of at least count buffers, a power of two from 4. The device
-// keeps them and destroys them when it is dropped.
-fn (d: Device) scaffold(count: u32) -> ()! {
+// Makes what a dispatch records into and waits on and the device does
+// not have yet: the command pool, whose buffer a begin resets, the
+// buffer, the fence, and a descriptor pool of batch_sets sets and
+// batch_buffers buffers. The device keeps them and destroys them when
+// it is dropped.
+fn (d: Device) scaffold() -> ()! {
     let device = d.core.device
     unsafe {
         if d.core.cmd_pool == nil {
@@ -859,27 +1081,19 @@ fn (d: Device) scaffold(count: u32) -> ()! {
             d.core.fence = fence
             d.core.made = d.core.made + 1
         }
-        if count > d.core.sets_cap {
-            if d.core.sets != nil {
-                vkDestroyDescriptorPool(device, d.core.sets, nil)
-                d.core.sets = nil
-                d.core.sets_cap = 0
-            }
-            let mut cap: u32 = 4
-            while cap < count { cap = cap * 2 }
-            let mut pool_size = VkDescriptorPoolSize{ type: VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount: cap }
+        if d.core.sets == nil {
+            let mut pool_size = VkDescriptorPoolSize{ type: VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount: batch_buffers }
             let mut dpci = VkDescriptorPoolCreateInfo{
                 sType: VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                 pNext: nil,
                 flags: 0,
-                maxSets: 1,
+                maxSets: batch_sets,
                 poolSizeCount: 1,
                 pPoolSizes: &pool_size,
             }
             let mut pool: *mut VkDescriptorPool_T = nil
             check("vkCreateDescriptorPool", vkCreateDescriptorPool(device, &dpci, nil, &pool))?
             d.core.sets = pool
-            d.core.sets_cap = cap
             d.core.made = d.core.made + 1
         }
     }
@@ -890,11 +1104,28 @@ fn (d: Device) scaffold(count: u32) -> ()! {
 // entry and count storage buffers: the device's, built on its first
 // run and kept. The key is a hash of all three, and a hit is checked
 // against them, so that two modules never share one.
-fn (d: Device) pipe(code: *u32, words: int, entry: string, count: u32) -> Pipe! {
+// A kernel's module, which the compiler wrote and nothing changes, is
+// found again by the address of its words alone.
+fn (d: Device) pipe(code: *u32, words: int, entry: string, count: u32, kernel: bool) -> Pipe! {
     let mut h: u64 = 14695981039346656037
     let mut base: int = 0
     unsafe {
         base = ffi.address[u32](code)
+    }
+    if kernel {
+        match d.core.kernels.get(base) {
+            Some(key) => {
+                match d.core.pipes.get(key) {
+                    Some(p) => {
+                        if p.count == count { return Ok(p.copy()) }
+                    }
+                    None    => { }
+                }
+            }
+            None      => { }
+        }
+    }
+    unsafe {
         for k in 0..words {
             h = u64.wrapping_mul(h ^ (*ffi.ptr_at[u32](base + 4 * k) as u64), 1099511628211)
         }
@@ -903,7 +1134,10 @@ fn (d: Device) pipe(code: *u32, words: int, entry: string, count: u32) -> Pipe! 
     h = u64.wrapping_mul(h ^ (count as u64), 1099511628211)
     match d.core.pipes.get(h) {
         Some(p) => {
-            if p.count == count && p.entry == entry && same_words(p.words[..], base) { return Ok(p.copy()) }
+            if p.count == count && p.entry == entry && same_words(p.words[..], base) {
+                if kernel { d.core.kernels.insert(base, h) }
+                return Ok(p.copy())
+            }
         }
         None    => { }
     }
@@ -922,7 +1156,10 @@ fn (d: Device) pipe(code: *u32, words: int, entry: string, count: u32) -> Pipe! 
     d.core.built = d.core.built + 1
     // A pipeline whose hash another's has is built and used, not kept:
     // the first stays.
-    if !d.core.pipes.contains(h) { d.core.pipes.insert(h, p.copy()) }
+    if !d.core.pipes.contains(h) {
+        d.core.pipes.insert(h, p.copy())
+        if kernel { d.core.kernels.insert(base, h) }
+    }
     return Ok(p)
 }
 

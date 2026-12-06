@@ -51,7 +51,7 @@ fn third_field(n: int) -> string {
         let mut left = 0
         for _ in fields(t) { left += 1 }
         loop {
-            let c = it.copy().count()
+            let c = it.count()
             assert(c == left as int, f"{c} fields counted in {t.len()} bytes, {left} left")
             if it.next().is_none() { break }
             left -= 1
