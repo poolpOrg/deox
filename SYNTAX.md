@@ -101,15 +101,20 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   directly by its `)`, is a command (§19b).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue select chan onexit onerror unsafe asm extern
-  own shared discard or true false nil`. Using one
+  own shared discard or in as with where true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
   `var x = ...` is told it is written `let mut x = ...`.
-- Contextual keywords: `with in link where`, and
+  `in`, `as`, `with` and `where` each stand in one place of the grammar
+  and are reserved all the same: a word that reads as part of a
+  statement is not also a name in it, so `for in in xs` is an error and
+  not a loop over a variable `in`. Two forms keep their word: an `asm`
+  operand's direction, `in(reg) x` (§12), and a build condition's
+  `with("name")` (§16).
+- Contextual keywords: `link`, and
   the words that open a declaration, `type struct enum interface
   import unit const`. Each is a keyword in the one place the grammar expects it,
-  where no name can stand, and an ordinary name everywhere else: `with
-  x = ...` opening a statement, `where T: ...` after a result type,
-  `for x in xs`, `link "lib"` opening a declaration. A declaration stands at package level, where nothing
+  where no name can stand, and an ordinary name everywhere else:
+  `link "lib"` opening a declaration. A declaration stands at package level, where nothing
   begins with a name, so `type Port = u16` and `struct Token {` are
   declarations there (as `type Item` is in an interface) and `type` is
   a name in a struct's fields, a parameter list and a function body. So

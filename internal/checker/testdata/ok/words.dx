@@ -1,4 +1,5 @@
-// with, from and in are contextual keywords: names elsewhere.
+// from is a contextual keyword: a name elsewhere. with and in are
+// reserved, and stand only in a with statement and a for loop.
 import "arena"
 
 struct Span {
@@ -7,8 +8,8 @@ struct Span {
 }
 
 fn width(from: int, to: int) -> int {
-    let in = to - from
-    return in
+    let n = to - from
+    return n
 }
 
 fn (s: Span) start() -> borrow int from s => s.from
@@ -17,11 +18,11 @@ fn make_span(from: int, to: int) -> Span => Span{ from: from, to: to }
 
 fn main() {
     let mut xs = [int][]
-    for in in 0..3 { xs.push(in) }
+    for i in 0..3 { xs.push(i) }
     let span = Span{ from: 2, to: 9 }
-    let with = width(span.from, span.to)
+    let wide = width(span.from, span.to)
     with a = arena.new() {
         let w = make_span(1, 4)
-        print(f"{with} {w.to - w.from} {xs.len()} {span.start()}")
+        print(f"{wide} {w.to - w.from} {xs.len()} {span.start()}")
     }
 }
