@@ -1,4 +1,4 @@
-fn report(n: int) => print(f"{n}")
+fn report(n: int) => println(f"{n}")
 
 @noblock
 fn tick(n: int) => report(n)

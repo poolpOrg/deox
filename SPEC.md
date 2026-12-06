@@ -6275,7 +6275,7 @@ waits for its tasks. Written before it, it runs after that wait.
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is
-reached, so `let mut x = 1; onexit print(f"{x}"); x = 2` prints 2. This is
+reached, so `let mut x = 1; onexit println(f"{x}"); x = 2` prints 2. This is
 where deox departs from Go. What a pending `onexit` names is borrowed by
 it until it runs: such a variable may be assigned but not moved from.
 
