@@ -1,7 +1,7 @@
 # WebAssembly without JSPI: a design sketch
 
-Status: built (issue #83): steps 1 to 4 are done; the page in Safari
-is left to check by hand. It finds out whether a deoxlang program can
+Status: built (issue #83): steps 1 to 4 are done; since #467 CI loads
+the page in WebKitGTK and Safari too (docs/js.md). It finds out whether a deoxlang program can
 run in a page that has no JavaScript Promise Integration (JSPI),
 sleeping and fetching without freezing it, and what that costs.
 
