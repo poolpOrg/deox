@@ -560,6 +560,21 @@
   "kind": "doc"
  },
  {
+  "name": "01_hello_name",
+  "file": "docs/course/code/01_hello_name.dx",
+  "title": "1. Values, functions and printing",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "01_returns_nothing",
+  "file": "docs/course/code/01_returns_nothing.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
   "name": "01_hello",
   "file": "docs/tutorial/code/01_hello.dx",
   "title": "1. Install and hello",

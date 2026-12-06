@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A course with graded exercises · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › course › <b>README.md</b></nav>
+<main>
+<h1 id="a-course-with-graded-exercises"><a href="#a-course-with-graded-exercises">A course with graded exercises</a></h1>
+<p>A first course in programming, written in deox, for students who have
+written a little code or none. Each chapter is a short lesson and a
+few exercises. Each exercise comes with tests the student runs with
+<code>deox test</code>, and the grade is the tests that pass, one point each.
+The plan is <a href="../course.html">docs/course.md</a>; its "Open questions"
+lists the choices this course makes.</p>
+<p>The test suite keeps the course working, as it keeps the tutorial
+working (internal/tutorial). Every program a page shows compiles, and
+every output it shows is what the program prints. For each exercise,
+under both backends:</p>
+<ul>
+<li>the solution passes every test;</li>
+<li>the starter checks, and every one of its tests fails, so no test
+passes on an answer that does nothing;</li>
+<li>a page shows it.</li>
+</ul>
+<h2 id="how-an-exercise-is-laid-out"><a href="#how-an-exercise-is-laid-out">How an exercise is laid out</a></h2>
+<pre class="code">code/01_greet/
+  greet.dx            the starter: what the student edits
+  greet_test.dx       the tests, which grade the answer
+  solution/greet.dx   an answer that passes them</pre>
+<p>A page shows the starter with an <code>exercise=</code> block and the tests with
+a <code>file=</code> block. The solution is for the teacher, and no page shows
+it.</p>
+<p>To grade an answer, put the student's files in place of the starter
+and run <code>deox test</code> in that directory: the last line gives the tests
+that passed and the tests there are.</p>
+<h2 id="the-chapters"><a href="#the-chapters">The chapters</a></h2>
+<ol>
+<li><a href="01-values-and-functions.html">Values, functions and printing</a></li>
+</ol>
+<p>The plan has twelve chapters, ending with an expression calculator;
+the rest come in later steps of docs/course.md.</p>
+<h2 id="teachers-notes"><a href="#teachers-notes">Teacher's notes</a></h2>
+<h3 id="chapter-1-values-functions-and-printing"><a href="#chapter-1-values-functions-and-printing">Chapter 1: values, functions and printing</a></h3>
+<p><strong>What it is for.</strong> A function as a value in and a value out, and the
+tests as the statement of a problem. One session of about an hour,
+with the first half on the worked example.</p>
+<p><strong>What students meet.</strong> An expression on the last line of a function
+does not return it. The compiler says what to add:</p>
+<pre class="code" data-lang="dx">fn double(n: int) -&gt; int {
+    n * 2
+}
+
+fn main() {
+    print(f"{double(21)}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/01_returns_nothing.dx">See the error in the playground</a></p>
+<pre class="code">code/01_returns_nothing.dx:2:7: this value of type int is computed and never used
+code/01_returns_nothing.dx:3:1: double must return a int on every path; add a return at the end
+2 error(s)</pre>
+<p><strong>For discussion.</strong> Why do the exercises return a string instead of
+printing it?</p>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

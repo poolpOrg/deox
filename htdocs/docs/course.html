@@ -34,8 +34,9 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>course.md</b></nav>
 <main>
 <h1 id="a-course-with-graded-exercises-a-design-sketch"><a href="#a-course-with-graded-exercises-a-design-sketch">A course with graded exercises: a design sketch</a></h1>
-<p>Status: sketched. Step 1, this page, is done; nothing past it exists
-yet. The page finds out what a teacher needs in order to hand
+<p>Status: being built. Steps 1 and 2 are done: docs/course/ holds the
+course's README and chapter 1 with two exercises, which
+internal/tutorial checks. The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with <code>deox test</code>, each opening in the playground, all of it kept
 working by the same checks that keep the tutorial working.</p>
@@ -195,13 +196,26 @@ table of sketches in docs/README.md.</p>
 </li>
 </ol>
 <ol>
-<li><strong>The layout and its check.</strong> docs/course/ with its README and
+<li>
+<p><strong>The layout and its check.</strong> docs/course/ with its README and
 chapter 1 with two exercises, and the <code>exercise=</code> fence word in
 internal/tutorial. Test: internal/tutorial's tests, extended to
 check what "Keeping it working" says under both backends. A broken
 starter, a test that passes on the starter, a solution that fails
 and an exercise no page shows each fail it, each on a copy under
-testdata.</li>
+testdata.</p>
+<p><em>Done.</em> <a href="course/README.html">docs/course/</a> holds the README, with the
+teacher's note for chapter 1, and chapter 1, whose exercises are
+<code>01_greet</code> and <code>01_clock</code>. An exercise has one starter file; a
+chapter of several files can widen that when the project needs it.
+The pages show each exercise's tests with <code>file=</code> beside its
+starter. TestExercises runs every exercise under the C and LLVM
+backends; TestExerciseChecks runs the same check on a course under
+internal/tutorial/testdata/course, where a starter that does not
+check, a test that passes on the starter, a solution that fails, a
+solution under another file name and an exercise no page shows are
+each reported, and the correct exercise is not.</p>
+</li>
 </ol>
 <ol>
 <li><strong>Tests in a page.</strong> <code>deox web -test DIR</code> builds a package's tests
