@@ -29,7 +29,7 @@ fn main() {
         n += keep(shared)
         shared[i] = n
     }
-    print(f"{fill.len()} {n}")
+    println(f"{fill.len()} {n}")
 }
 `)
 	c := generateFile(t, "hoist.dx", "", src)

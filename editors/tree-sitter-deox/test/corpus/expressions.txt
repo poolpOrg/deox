@@ -357,8 +357,8 @@ fn f() {
     let a = ref mut Node{ value: 1, next: None }
     let b = ref x
     match (weak a).upgrade() {
-        Some(n) => print(f"{n.value}")
-        None    => print("gone")
+        Some(n) => println(f"{n.value}")
+        None    => println("gone")
     }
 }
 
