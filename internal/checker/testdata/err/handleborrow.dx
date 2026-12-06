@@ -12,12 +12,12 @@ fn (n: Noisy) label() -> borrow string { return n.name }
 fn (n: mut Noisy) rename(s: own string) { n.name = s }
 
 fn mk(n: int) -> ref mut Noisy {
-    let mut items = List[string]()
+    let mut items = [string][]
     items.push(f"item-{n}")
     return ref mut Noisy{ name: f"noisy-{n}", items: items }
 }
 
-fn imk(n: int) -> ref Noisy { return ref Noisy{ name: f"noisy-{n}", items: List[string]() } }
+fn imk(n: int) -> ref Noisy { return ref Noisy{ name: f"noisy-{n}", items: [string][] } }
 
 struct Node {
     name: string
@@ -129,11 +129,11 @@ fn stored_in_a_struct() {
 }
 
 fn stored_in_a_collection() {
-    let mut xs = List[ref mut Noisy]()
+    let mut xs = [ref mut Noisy][]
     xs.push(mk(1))
     let a = xs[0].name
     xs.clear()
-    let mut m = Map[string, ref mut Noisy]()
+    let mut m = [string, ref mut Noisy]{}
     m.insert("k", mk(2))
     let b = m["k"].name
     discard m.remove("k")
