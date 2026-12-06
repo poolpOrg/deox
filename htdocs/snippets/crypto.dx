@@ -26,7 +26,7 @@ fn forged(tag: []Secret[u8], want: []Secret[u8]) -> bool {
     return declassify(subtle.equal_secrets(tag, want)) == 0
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let sk = ed25519.private_key("0123456789abcdef0123456789abcdef")?
     let sig = ed25519.sign(sk, "hello")?
     print(f"{sig.len()} {verify("k", "m", "tag")} {mix(1, 2)}")
