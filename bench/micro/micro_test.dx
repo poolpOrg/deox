@@ -138,7 +138,7 @@ fn words(n: int) -> List[string] {
     let ws = words(1000)
     for _ in 0..n {
         let mut m = [string, int]{}
-        for i in 0..ws.len() { m.insert((ws.get(i) or "").copy(), i as int) }
+        for i in 0..ws.len() { m.insert((ws.get(i) or ""), i as int) }
         let mut hits = 0
         for i in 0..ws.len() { if m.contains(ws.get(i) or "") { hits += 1 } }
         if hits as int != ws.len() { panic("map") }
@@ -304,7 +304,7 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
         let mut w = tar.writer(Mem{ sb: "" })
         for i in 0..1000 { w.add(tar.file(f"dir/file-{i}", 0), body) or panic("tar") }
         w.close() or panic("tar")
-        let mut r = tar.reader(Mem2{ data: w.sink().sb.copy(), pos: 0 })
+        let mut r = tar.reader(Mem2{ data: w.sink().sb, pos: 0 })
         let mut count = 0
         while let Some(_) = r.next() or panic("tar") { count += 1 }
         if count != 1000 { panic("tar: members lost") }
@@ -319,7 +319,7 @@ struct Mem2 {
 fn (m: mut Mem2) read(max: int) -> Result[string, io.Error] {
     let mut k = m.data.len() - m.pos
     if k > max { k = max }
-    let out = m.data[m.pos..m.pos + k].copy()
+    let out = m.data[m.pos..m.pos + k]
     m.pos += k
     return Ok(out)
 }
@@ -330,7 +330,7 @@ fn (m: mut Mem2) read(max: int) -> Result[string, io.Error] {
         let mut w = zip.writer(Mem{ sb: "" })
         for i in 0..1000 { w.add(zip.member(f"dir/file-{i}"), body) or panic("zip") }
         w.close() or panic("zip")
-        let a = zip.read(w.sink().sb.copy()) or panic("zip")
+        let a = zip.read(w.sink().sb) or panic("zip")
         for i in 0..a.entries.len() { discard a.read_entry(i) or panic("zip") }
     }
 }

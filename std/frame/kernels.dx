@@ -45,10 +45,10 @@ fn both_valid(a: Column, b: Column, n: int) -> (List[u64], int) {
 fn valid_at(valid: []u64, i: int) -> bool => valid.len() == 0 || bit(valid, i)
 
 // A new column of n values over buf, whose validity is valid.
-fn column_of(name: string, kind: Type, buf: own Buf, valid: own List[u64], n: int, nulls: int) -> Column {
+fn column_of(name: string, kind: Type, buf: Buf, valid: List[u64], n: int, nulls: int) -> Column {
     let mut b = buf
     b.valid = valid
-    return Column{ name: name.copy(), kind: kind, buf: ref b, start: 0, len: n, nulls: nulls }
+    return Column{ name: name, kind: kind, buf: ref b, start: 0, len: n, nulls: nulls }
 }
 
 fn (c: Column) ints_view() -> borrow []i64 => c.buf.ints[c.start..c.start + c.len]

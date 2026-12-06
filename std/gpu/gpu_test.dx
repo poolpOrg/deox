@@ -207,7 +207,7 @@ fn message[T](r: T!) -> string {
 // there.
 @test fn without_a_driver_open_says_so() -> Result[(), io.Error] {
     let nowhere = "/nonexistent/deox-no-driver.json"
-    if os.env("VK_DRIVER_FILES") == Some(nowhere.copy()) {
+    if os.env("VK_DRIVER_FILES") == Some(nowhere) {
         let got = message(open())
         assert(strings.starts_with(got, "gpu: the Vulkan loader found no driver"), got)
         let listed = message(devices())

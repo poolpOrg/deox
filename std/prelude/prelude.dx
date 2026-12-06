@@ -199,7 +199,7 @@ pub fn (l: List[T]) last() -> borrow Option[T] {
 }
 
 /// Reverses the order of the elements, in place.
-pub fn (l: mut List[T]) reverse() {
+@noblock pub fn (l: mut List[T]) reverse() {
     let n = l.len()
     let mut i: int = 0
     while i + 1 < n - i {

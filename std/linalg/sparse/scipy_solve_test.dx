@@ -21,15 +21,15 @@ fn systems() -> List[System] {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            c = System{ name: w[1].copy(), n: (strings.parse_int(w[2]) or 0) as int, lines: [string, List[f64]]{} }
+            c = System{ name: w[1], n: (strings.parse_int(w[2]) or 0) as int, lines: [string, List[f64]]{} }
         } else if w[0] == "end" {
-            out.push(c.copy())
+            out.push(c)
         } else {
             let mut xs = [f64][]
             for s in w[1..] {
                 xs.push(strings.parse_float(s) or panic(f"solve.txt: not a number: {s}"))
             }
-            c.lines.insert(w[0].copy(), xs)
+            c.lines.insert(w[0], xs)
         }
     }
     return out

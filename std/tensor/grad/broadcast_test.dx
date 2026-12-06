@@ -56,7 +56,7 @@ fn cases() -> List[Case] {
                 None    => panic(f"numpy.txt: a value of {f[i]}")
             }
         }
-        out[last].arrays.push(Named{ name: f[0].copy(), shape: shape_of(f[1]), vals: vals })
+        out[last].arrays.push(Named{ name: f[0], shape: shape_of(f[1]), vals: vals })
     }
     return out
 }
@@ -72,17 +72,17 @@ fn (c: Case) get(name: string) -> tensor.Tensor[f64] {
 // result times d, so that the result's gradient is d.
 fn grads(op: string, a: tensor.Tensor[f64], b: tensor.Tensor[f64], d: tensor.Tensor[f64]) -> (tensor.Tensor[f64], tensor.Tensor[f64]) {
     let mut g = host[f64]()
-    let va = g.param(a.copy())
-    let vb = g.param(b.copy())
+    let va = g.param(a)
+    let vb = g.param(b)
     let y = match op {
         "add" => g.add(va, vb)
         "sub" => g.sub(va, vb)
         "mul" => g.mul(va, vb)
         _     => g.div(va, vb)
     }
-    let loss = g.sum(g.mul(y, g.input(d.copy())))
+    let loss = g.sum(g.mul(y, g.input(d)))
     must(g.backward(loss))
-    return (g.grad(va).copy(), g.grad(vb).copy())
+    return (g.grad(va), g.grad(vb))
 }
 
 // got against NumPy's want: bit for bit when exact, else to a relative
@@ -122,7 +122,7 @@ fn close(what: string, got: tensor.Tensor[f64], want: tensor.Tensor[f64], exact:
 @test fn broadcast_gradients_are_central_differences() {
     let ops = ["add", "sub", "mul", "div"]
     for name in ops {
-        let op = name.copy()
+        let op = name
         let build = fn(g: mut Tape[Host[f64]], vs: []Var) -> Var {
             match op {
                 "add" => return g.add(vs[0], vs[1])

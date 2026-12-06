@@ -1,0 +1,144 @@
+// A component without a page: its update and its view are functions,
+// tested as any are, and the messages an event sends are found in the
+// tree as the page's loop finds them.
+
+struct Counter {
+    n: int
+    name: string
+    log: List[string]
+}
+
+enum Act {
+    More
+    Less
+    Rename(text: string)
+    Reset
+    Outer
+    Quit
+}
+
+fn renamed(text: string) -> Act => Rename(text: text)
+
+fn reset() -> Act => Reset
+
+@noblock
+fn (c: mut Counter) update(m: Act) -> Cmd[Act] {
+    match m {
+        More         => c.n += 1
+        Less         => c.n -= 1
+        Rename(text) => c.name = text
+        Reset        => c.n = 0
+        Outer        => c.log.push("outer")
+        Quit         => return stop()
+    }
+    if c.n == 3 { return batch([task(reset), task_for("three", renamed), after(10, Outer)]) }
+    return none()
+}
+
+fn (c: Counter) view() -> Node[Act] {
+    return div([id("counter"), on_click(Outer)], [
+        h1([], [text(c.name)]),
+        input([
+            value(c.name),
+            on_input(fn(s) => Rename(text: s)),
+            on_enter(Reset),
+            on_key("Escape", Quit),
+        ]),
+        p([], [
+            button([on_click(Less)], [text("-")]),
+            text(f"{c.n}"),
+            button([on_click(More), disabled(c.n >= 3)], [text("+")]),
+        ]),
+    ])
+}
+
+// A component is an App: what run takes.
+fn shown[A: App](a: A) -> string => html(a.view())
+
+fn counter() -> Counter => Counter{ n: 0, name: "clicks", log: [] }
+
+// What kind of command c is, and what it holds.
+fn kind[M](c: Cmd[M]) -> string {
+    match c.op {
+        Nothing         => return "none"
+        Task(_)         => return "task"
+        TaskFor(arg, _) => return f"task for {arg}"
+        After(ms, _)    => return f"after {ms}"
+        Batch(cmds)     => {
+            let mut parts = [string][]
+            for i in 0..cmds.len() { parts.push(kind(cmds[i])) }
+            let mut out = "batch of"
+            for part in parts { out.push(f" [{part}]") }
+            return out
+        }
+        Stop            => return "stop"
+    }
+}
+
+@test fn a_component_is_tested_without_a_page() {
+    let mut c = counter()
+    same(shown(c), "<div id=\"counter\"><h1>clicks</h1><input value=\"clicks\"><p><button>-</button>0<button>+</button></p></div>")
+    assert(kind(c.update(More)) == "none", "a click asks for nothing more")
+    discard c.update(More)
+    discard c.update(Rename(text: "taps"))
+    same(shown(c), "<div id=\"counter\"><h1>taps</h1><input value=\"taps\"><p><button>-</button>2<button>+</button></p></div>")
+    // The third click asks for three things, and the view disables the
+    // button.
+    assert(kind(c.update(More)) == "batch of [task] [task for three] [after 10]", kind(c.update(Less)))
+    assert(kind(c.update(Quit)) == "stop", "Quit stops the component")
+}
+
+@test fn commands_hold_what_they_were_given() {
+    let nothing: Cmd[Act] = none()
+    assert(kind(nothing) == "none", kind(nothing))
+    assert(kind(task(reset)) == "task", "a task")
+    assert(kind(task_for("a.txt", renamed)) == "task for a.txt", "a task for an argument")
+    let later: Cmd[Act] = after(250, More)
+    assert(kind(later) == "after 250", kind(later))
+    let quit: Cmd[Act] = stop()
+    assert(kind(quit) == "stop", kind(quit))
+    let both: Cmd[Act] = batch([none(), batch([stop()])])
+    assert(kind(both) == "batch of [none] [batch of [stop]]", kind(both))
+    // What a task sends is what its function returns.
+    match task_for("x", renamed).op {
+        TaskFor(arg, f) => assert(f(arg) == Act.Rename(text: "x"), "the function, on its argument")
+        _               => panic("not a task for an argument")
+    }
+}
+
+fn sent_by(c: Counter, path: List[int], event: string, text: string, key: string) -> List[Act] {
+    let mut out = [Act][]
+    sends(c.view(), path, 0, event, text, key, &out)
+    return out
+}
+
+@test fn an_event_sends_its_handlers_messages_as_it_rises() {
+    let c = counter()
+    // The + button is the third child of the paragraph, the third
+    // child of the div: its click, then the div's.
+    assert(sent_by(c, [2, 2], "click", "", "") == [Act.More, Act.Outer], f"{sent_by(c, [2, 2], "click", "", "")}")
+    // A click on the text inside the button is the button's too.
+    assert(sent_by(c, [2, 2, 0], "click", "", "") == [Act.More, Act.Outer], "a click on the button's text")
+    assert(sent_by(c, [2, 0], "click", "", "") == [Act.Less, Act.Outer], "the - button")
+    // On the heading, which handles nothing: the div's alone.
+    assert(sent_by(c, [0], "click", "", "") == [Act.Outer], "a click on the heading")
+    assert(sent_by(c, [], "click", "", "") == [Act.Outer], "a click on the div itself")
+    // Nothing handles a double click.
+    assert(sent_by(c, [2, 2], "dblclick", "", "").len() == 0, "an event nothing handles")
+}
+
+@test fn an_input_sends_its_text_and_a_key_only_its_own() {
+    let c = counter()
+    assert(sent_by(c, [1], "input", "typed", "") == [Act.Rename(text: "typed")], "the input's text")
+    assert(sent_by(c, [1], "keydown", "", "Enter") == [Act.Reset], "Enter")
+    assert(sent_by(c, [1], "keydown", "", "Escape") == [Act.Quit], "Escape")
+    assert(sent_by(c, [1], "keydown", "", "a").len() == 0, "another key")
+}
+
+@test fn a_path_that_leaves_the_tree_sends_what_it_passed() {
+    let c = counter()
+    // The document had a node the tree has not: the event is still the
+    // div's.
+    assert(sent_by(c, [9, 9], "click", "", "") == [Act.Outer], "a child that is not there")
+    assert(sent_by(c, [2, 2, 0, 5], "click", "", "") == [Act.More, Act.Outer], "below a text")
+}
