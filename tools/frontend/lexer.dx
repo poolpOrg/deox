@@ -45,7 +45,7 @@ pub struct Lexer {
 
 /// A lexer over src.
 pub fn lexer(src: string) -> Lexer {
-    return Lexer{ src: src.copy(), off: 0, line: 1, col: 1, last: Kind.Newline, k0: Kind.Newline, k1: Kind.Newline, k2: Kind.Newline, k3: Kind.Newline, named2: false, named3: false, errors: [LexError][], comments: [Comment][], base: 0 }
+    return Lexer{ src: src, off: 0, line: 1, col: 1, last: Kind.Newline, k0: Kind.Newline, k1: Kind.Newline, k2: Kind.Newline, k3: Kind.Newline, named2: false, named3: false, errors: [LexError][], comments: [Comment][], base: 0 }
 }
 
 /// A lexer over src, part of a larger file, whose positions start at
@@ -67,9 +67,7 @@ pub fn (l: Lexer) text(from: int, to: int) -> string {
     return strings.trim_space(l.src[a as int..b as int])
 }
 
-fn (l: mut Lexer) error(pos: Pos, msg: string) {
-    l.errors.push(LexError{ pos: pos, msg: msg.copy() })
-}
+fn (l: mut Lexer) error(pos: Pos, msg: string) => l.errors.push(LexError{ pos: pos, msg: msg })
 
 fn (l: Lexer) pos() -> Pos => Pos{ line: l.line, col: l.col, offset: l.off as int + l.base }
 
@@ -100,7 +98,7 @@ fn (l: mut Lexer) emit(kind: Kind, lit: string, pos: Pos) -> Token {
     l.k3 = kind
     l.named2 = l.named3
     l.named3 = kind == Kind.Ident && lit == "command"
-    return Token{ kind: kind, lit: lit.copy(), pos: pos }
+    return Token{ kind: kind, lit: lit, pos: pos }
 }
 
 // Whether the tokens before a string are X.command(, where a string
@@ -116,7 +114,7 @@ fn (l: mut Lexer) try_cmd_string(pos: Pos) -> Option[Token] {
     let off = l.off
     let line = l.line
     let col = l.col
-    let src = l.src.copy()
+    let src = l.src
     let nerr = l.errors.len()
     let (last, k0, k1, k2, k3, named2, named3) = (l.last, l.k0, l.k1, l.k2, l.k3, l.named2, l.named3)
     let t = l.scan_interpolated(pos, Kind.Cmdstring)
@@ -219,7 +217,7 @@ pub fn (l: mut Lexer) next() -> Token {
                 if l.src[l.off] == 0x0a { saw_newline = true }
                 l.advance(1)
             }
-            l.comments.push(Comment{ pos: pos, text: l.src[start..l.off].copy(), block: true })
+            l.comments.push(Comment{ pos: pos, text: l.src[start..l.off], block: true })
             if saw_newline && l.needs_newline() && !l.continues_with_dot() { return l.emit(Kind.Newline, "", pos) }
             continue
         }
@@ -289,7 +287,7 @@ fn (l: mut Lexer) scan_ident(pos: Pos) -> Token {
         }
         break
     }
-    let lit = l.src[start..l.off].copy()
+    let lit = l.src[start..l.off]
     let kind = lookup(lit)
     if kind != Kind.Ident { return l.emit(kind, "", pos) }
     return l.emit(Kind.Ident, lit, pos)
@@ -323,7 +321,7 @@ fn (l: mut Lexer) scan_number(pos: Pos) -> Token {
         if base != 0 {
             l.advance(2)
             l.digits(base)
-            let lit = l.src[start..l.off].copy()
+            let lit = l.src[start..l.off]
             return l.emit(Kind.Int, lit, pos)
         }
     }
@@ -343,7 +341,7 @@ fn (l: mut Lexer) scan_number(pos: Pos) -> Token {
             l.digits(10)
         }
     }
-    let lit = l.src[start..l.off].copy()
+    let lit = l.src[start..l.off]
     return l.emit(if is_float { Kind.Float } else { Kind.Int }, lit, pos)
 }
 
@@ -402,12 +400,12 @@ fn (l: mut Lexer) scan_string(pos: Pos) -> Token {
     loop {
         if l.off >= l.src.len() || l.src[l.off] == 0x0a {
             l.error(pos, "unterminated string literal")
-            let lit = l.src[start..l.off].copy()
+            let lit = l.src[start..l.off]
             return l.emit(Kind.String, lit, pos)
         }
         let c = l.src[l.off]
         if c == 0x22 {
-            let lit = l.src[start..l.off].copy()
+            let lit = l.src[start..l.off]
             l.advance(1)
             return l.emit(Kind.String, lit, pos)
         }
@@ -425,11 +423,11 @@ fn (l: mut Lexer) scan_raw_string(pos: Pos) -> Token {
     loop {
         if l.off >= l.src.len() {
             l.error(pos, "unterminated raw string literal")
-            let lit = l.src[start..l.off].copy()
+            let lit = l.src[start..l.off]
             return l.emit(Kind.Rawstring, lit, pos)
         }
         if l.src[l.off] == 0x22 {
-            let lit = l.src[start..l.off].copy()
+            let lit = l.src[start..l.off]
             l.advance(1)
             return l.emit(Kind.Rawstring, lit, pos)
         }
@@ -454,7 +452,7 @@ fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
     loop {
         if l.off >= l.src.len() || (depth == 0 && l.src[l.off] == 0x0a) {
             l.error(pos, if cmd { "unterminated command literal" } else { "unterminated f-string literal" })
-            let lit = l.src[start..l.off].copy()
+            let lit = l.src[start..l.off]
             return l.emit(kind, lit, pos)
         }
         let c = l.src[l.off]
@@ -471,7 +469,7 @@ fn (l: mut Lexer) scan_interpolated(pos: Pos, kind: Kind) -> Token {
         } else if cmd && depth == 0 && c == 0x5c && l.peek(1) == 0x27 {
             l.advance(2)
         } else if depth == 0 && c == 0x22 {
-            let lit = l.src[start..l.off].copy()
+            let lit = l.src[start..l.off]
             l.advance(1)
             return l.emit(kind, lit, pos)
         } else if depth == 0 && c == 0x5c {
@@ -534,7 +532,7 @@ fn (l: mut Lexer) scan_rune(pos: Pos) -> Token {
         let (_, n) = strings.decode_rune(l.src, l.off)
         l.advance(n)
     }
-    let lit = l.src[start..l.off].copy()
+    let lit = l.src[start..l.off]
     if l.peek(0) != 0x27 {
         l.error(pos, "unterminated rune literal")
         return l.emit(Kind.Rune, lit, pos)
@@ -586,7 +584,7 @@ fn (l: mut Lexer) scan_operator(pos: Pos) -> Token {
 fn (l: mut Lexer) illegal(pos: Pos) -> Token {
     let (r, n) = strings.decode_rune(l.src, l.off)
     l.error(pos, f"unexpected character {go_quote_rune(r)}")
-    let text = l.src[l.off..l.off + n].copy()
+    let text = l.src[l.off..l.off + n]
     l.advance(n)
     return l.emit(Kind.Illegal, text, pos)
 }
@@ -601,5 +599,5 @@ pub fn tokens(src: string) -> (List[Token], List[LexError]) {
         toks.push(t)
         if end { break }
     }
-    return (toks, l.errors.copy())
+    return (toks, l.errors)
 }

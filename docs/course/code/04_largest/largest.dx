@@ -1,0 +1,4 @@
+/// largest returns the largest number of xs, and None when xs is empty.
+fn largest(xs: []int) -> int? {
+    panic("todo: largest")
+}

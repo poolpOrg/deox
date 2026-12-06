@@ -11,7 +11,7 @@
 // server.
 //
 //   let resp = http.get("http://example.com/")?
-//   if resp.ok() { print(resp.body) }
+//   if resp.ok() { println(resp.body) }
 //   http.listen_and_serve_fn("127.0.0.1:8080", hello)?
 //
 // Both ends are written for a peer that means harm. What a peer may

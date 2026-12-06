@@ -1,0 +1,11 @@
+/// steps counts the steps from n down to 1, where a step halves an even
+/// number and turns an odd number n into 3 * n + 1.
+fn steps(n: int) -> int {
+    let mut left = n
+    let mut count = 0
+    while left != 1 {
+        left = if left % 2 == 0 { left / 2 } else { 3 * left + 1 }
+        count += 1
+    }
+    return count
+}

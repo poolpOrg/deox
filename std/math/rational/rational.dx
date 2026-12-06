@@ -4,7 +4,7 @@
 //   let third: rational.Rational = 1/3
 //   let sixth = third / 2
 //   assert(third + sixth == 1/2, "exactly a half")
-//   print(f"{third * third}")                          // 1/9
+//   println(f"{third * third}")                          // 1/9
 //   let tenth: rational.Rational = 0.1                 // a tenth, exactly
 //   tenth.to_f64()                                     // the double nearest it
 //

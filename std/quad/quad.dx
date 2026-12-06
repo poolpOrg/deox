@@ -4,7 +4,7 @@
 // over f64 or over numbers with units (docs/numerics.md).
 //
 //   let r = quad.quad(fn(x: f64) => math.exp(-x * x), 0.0, math.inf())?
-//   print(f"{r.value} ± {r.error}")            // √π / 2
+//   println(f"{r.value} ± {r.error}")            // √π / 2
 //
 // quad is QUADPACK's code line for line, so it takes the evaluations
 // SciPy's quad takes, and returns the same estimates to rounding: the

@@ -195,7 +195,7 @@ pub fn (f: mut Flags) parse_or_exit(args: List[string]) {
         Ok(_)  => { }
         Err(e) => match e {
             Help => {
-                print(f.usage())
+                println(f.usage())
                 os.exit(0)
             }
             _    => {

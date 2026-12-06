@@ -206,7 +206,7 @@ fn main() {
             let r = once(name, n, inputs(name, n))
             let mut line = f"{name} {n}"
             for v in r.out { line = line + f" {v:.17g}" }
-            print(line + f" {r.steps} {r.evals}")
+            println(line + f" {r.steps} {r.evals}")
             continue
         }
         let mut iters = 0
@@ -221,6 +221,6 @@ fn main() {
             if dt < best { best = dt }
             iters += 1
         }
-        print(f"{name} {n} {best:.6g} {r.steps} {r.evals}")
+        println(f"{name} {n} {best:.6g} {r.steps} {r.evals}")
     }
 }
