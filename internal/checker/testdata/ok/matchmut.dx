@@ -22,7 +22,7 @@ struct Machine {
     regs: (int, string)
 }
 
-fn buf(name: string) -> Buf { return Buf{ items: List(), name: name.copy() } }
+fn buf(name: string) -> Buf { return Buf{ items: [], name: name.copy() } }
 
 fn bump(n: mut int) { n += 100 }
 
@@ -107,7 +107,7 @@ fn main() {
     }
     print(f"{count or 9} after {rounds}")
 
-    let mut slots = List[Slot]()
+    let mut slots = [Slot][]
     slots.push(Slot.Text("a"))
     slots.push(Slot.One(buf("in-list")))
     for i in 0..slots.len() {

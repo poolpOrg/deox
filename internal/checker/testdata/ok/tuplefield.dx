@@ -47,7 +47,7 @@ fn main() {
     let p: Pair = (7, "seven")
     print(f"{p.0} {second(p)} {p.1.len()}")
 
-    let mut b = Box{ pair: (1, ("x", List[int]())), at: (2, "y") }
+    let mut b = Box{ pair: (1, ("x", [int][])), at: (2, "y") }
     b.pair.1.1.push(3)
     b.pair.0 = b.at.0 + b.pair.1.1.len() as int
     b.at.1 = b.pair.1.0 + "z"

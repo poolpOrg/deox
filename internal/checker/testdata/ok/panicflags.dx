@@ -17,7 +17,7 @@ fn dirty(n: u8) -> int {
 fn build(w: size) -> Grid {
     let mut x: u64 = 1 << 62
     x = x * w as u64
-    return Grid{ w: x as size, cells: List[u8]() }
+    return Grid{ w: x as size, cells: [u8][] }
 }
 
 fn find(g: Grid) -> Option[(List[size], size)] {
@@ -30,7 +30,7 @@ fn solve(w: size) {
         Some((path, taken)) => print(f"{path.len()} {taken}")
         None                => print("no way")
     }
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("never reached")
 }
 

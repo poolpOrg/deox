@@ -13,7 +13,7 @@ fn (b: mut Bag) next() -> int {
 }
 
 fn main() {
-    let h = ref mut Bag{ xs: List[int](), n: 10 }
+    let h = ref mut Bag{ xs: [int][], n: 10 }
     h.xs.push(3)
     h.xs.push(1)
     // An argument is evaluated before the hold, so it may use the handle.

@@ -58,7 +58,7 @@ fn (b: own Big) drop() {
 }
 
 fn Big.of(n: u64, tag: string) -> Big {
-    let mut digits = List[u8]()
+    let mut digits = [u8][]
     let mut rest = n
     while rest > 0 {
         digits.push((rest % 10) as u8)
@@ -68,7 +68,7 @@ fn Big.of(n: u64, tag: string) -> Big {
 }
 
 fn (a: Big) add(b: Big) -> Big {
-    let mut out = List[u8]()
+    let mut out = [u8][]
     let mut carry: u8 = 0
     let mut i: size = 0
     while i < a.digits.len() || i < b.digits.len() || carry > 0 {
@@ -136,7 +136,7 @@ struct Matrix {
 }
 
 fn Matrix.of(rows: size, cols: size, data: []f64) -> Matrix {
-    let mut d = List[f64]()
+    let mut d = [f64][]
     for x in data {
         d.push(x)
     }
@@ -268,7 +268,7 @@ fn main() {
     let g = Grid{ cols: 2, data: m.data.copy() }
     let row = g[1]
     print(f"{row.len()} {row[0]} {g[2][1]} {g[at("r", 0)][1]}")
-    let mut ns = List[string]()
+    let mut ns = [string][]
     ns.push("ada")
     ns.push("grace")
     let names = Names{ items: ns }
@@ -280,13 +280,13 @@ fn main() {
     bump(&w[1, 0])
     w[0, 0] = w.rows as f64
     print(f"{w[0, 0]} {w[0, 1]} {w[1, 0]} {w[1, 1]} {trace(w)}")
-    let mut bl = List[List[int]]()
-    bl.push(List[int]())
-    bl.push(List[int]())
+    let mut bl = [List[int]][]
+    bl.push([int][])
+    bl.push([int][])
     let mut bins = Bins{ bins: bl }
     bins[1].push(7)
     bins[1].push(8)
-    bins[0] = List[int]()
+    bins[0] = [int][]
     bins[0].push(1)
     print(f"{bins[1].len()} {bins[1][1]} {bins[0][0]}")
     let h = ref mut Matrix.of(1, 2, [0.5, 0.25])
