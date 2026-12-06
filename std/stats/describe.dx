@@ -585,7 +585,7 @@ fn along(t: tensor.Tensor[f64], axis: int, r: Reduce) -> tensor.Tensor[f64] {
     let n = dims[axis]
     let mut inner: int = 1
     for k in axis + 1..dims.len() { inner *= dims[k] }
-    let mut shape = List[int]()
+    let mut shape = [int][]
     for k in 0..dims.len() {
         if k != axis { shape.push(dims[k]) }
     }

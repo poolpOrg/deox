@@ -41,7 +41,7 @@ fn (s: own FakeStmt) drop() {
 fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
     if strings.starts_with(query, "syntax") { return Err(Error{ kind: Database, code: 1, state: "42601", text: "syntax error" }) }
     c.log.prepared += 1
-    let mut names = List[string]()
+    let mut names = [string][]
     let mut i: int = 0
     while i < query.len() {
         if query[i] == '?' {
@@ -56,13 +56,13 @@ fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
     let mut total = 0
     if strings.starts_with(query, "echo") { total = 1 }
     if strings.starts_with(query, "count ") { total = strings.parse_int(query[6..]) or 0 }
-    let mut bound = List[Value]()
+    let mut bound = [Value][]
     for _ in 0..names.len() { bound.push(Null) }
     return Ok(FakeStmt{ log: c.log.copy(), query: query.copy(), names: names, bound: bound, at: 0, total: total, started: false })
 }
 
 fn (c: FakeConn) split(text: string) -> List[string]! {
-    let mut out = List[string]()
+    let mut out = [string][]
     for piece in strings.split(text, ";") {
         let t = strings.trim(piece, " \t\n")
         if t.len() > 0 { out.push(t.copy()) }
@@ -143,7 +143,7 @@ fn (s: FakeStmt) result() -> ExecResult {
 }
 
 fn fake() -> (Conn, ref mut Log) {
-    let log = ref mut Log{ lines: List[string](), prepared: 0, freed: 0 }
+    let log = ref mut Log{ lines: [string][], prepared: 0, freed: 0 }
     return (connect(FakeConn{ log: log.copy() }), log)
 }
 
@@ -192,7 +192,7 @@ fn joined(log: ref mut Log) -> string {
     let (db, _) = fake()
     let mut rows = db.query("count 3", [])?
     assert(rows.columns().len() == 1 && rows.columns()[0] == "C0", "the names of the columns")
-    let mut seen = List[i64]()
+    let mut seen = [i64][]
     while let Some(row) = rows.next()? { seen.push(row.int(0)?) }
     assert(seen.len() == 3 && seen[0] == 1 && seen[2] == 3, "one row at a time")
     assert(outcome(rows.next()) == "ok", "and None for good after the last")

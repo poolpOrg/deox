@@ -246,7 +246,7 @@ pub struct Conn {
 
 /// The Conn over a driver's connection: what a driver's `open` calls.
 pub fn connect(driver: own DriverConn) -> Conn {
-    return Conn{ state: ref mut State{ driver: driver, cache: Map[string, ref mut Cached](), cache_limit: 64, depth: 0, closed: false } }
+    return Conn{ state: ref mut State{ driver: driver, cache: [string, ref mut Cached]{}, cache_limit: 64, depth: 0, closed: false } }
 }
 
 fn closed_error() -> Error {
@@ -320,7 +320,7 @@ struct Names {
 
 fn rows_of(c: own ref mut Cached, ctx: own context.Context?) -> Rows {
     c.busy = true
-    let mut names = List[string]()
+    let mut names = [string][]
     for i in 0..c.stmt.column_count() { names.push(c.stmt.column_name(i)) }
     return Rows{ stmt: c, names: ref Names{ list: names }, ctx: ctx, done: false }
 }
@@ -472,21 +472,21 @@ pub fn (r: mut Rows) next() -> Row?! {
         r.done = true
         return Ok(None)
     }
-    let mut values = List[Value]()
+    let mut values = [Value][]
     for i in 0..r.names.list.len() { values.push(r.stmt.stmt.column(i)) }
     return Ok(Some(Row{ values: values, names: r.names.copy() }))
 }
 
 /// The names of the columns, in order.
 pub fn (r: Rows) columns() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for i in 0..r.names.list.len() { out.push(r.names.list[i].copy()) }
     return out
 }
 
 /// Every row that is left.
 pub fn (r: mut Rows) collect() -> List[Row]! {
-    let mut out = List[Row]()
+    let mut out = [Row][]
     while let Some(row) = r.next()? { out.push(row) }
     return Ok(out)
 }
