@@ -755,6 +755,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		} else {
 			body = "return __builtin_sqrt(p_x);"
 		}
+	case "gpu..fast_exp":
+		body = "return __builtin_expf(p_x);"
+	case "gpu..fast_log":
+		body = "return __builtin_logf(p_x);"
 	case "gpu..local_index", "gpu..group_index":
 		// Written where they are called, from the kernel's index
 		// (kernel.go); the functions themselves are never called.

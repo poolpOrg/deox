@@ -169,7 +169,7 @@ var stdRoots = map[string]map[Cap]string{
 		// dladdr and dlopen only keep the driver the loader opened
 		// loaded (keep_linux.dx): its path is dladdr's, and
 		// RTLD_NOLOAD opens nothing that is not loaded already.
-		0: `Device.run barrier fast_div fast_sqrt group_index local_index atomic_add atomic_and atomic_exchange atomic_load
+		0: `Device.run barrier fast_div fast_exp fast_log fast_sqrt group_index local_index atomic_add atomic_and atomic_exchange atomic_load
 			atomic_max atomic_min atomic_or atomic_store atomic_sub atomic_xor
 			calloc dladdr dlopen free memcpy memset size_of vkAllocateCommandBuffers
 			vkAllocateDescriptorSets vkAllocateMemory vkBeginCommandBuffer

@@ -113,6 +113,8 @@ const (
 	// infinity or a NaN, which a driver's fast math must keep.
 	capSignedZeroInfNanPreserve = 4466
 
+	glslExp  = 27
+	glslLog  = 28
 	glslSqrt = 31
 
 	storageInput         = 1
