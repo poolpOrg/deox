@@ -231,7 +231,7 @@ pub fn from_value[T: fields[int | i64 | float | bool | string | Value | Decode |
 // The member key of the object v, or Null when it has none.
 fn member(v: Value, key: string) -> Value {
     return match v.get(key) {
-        Some(x) => x.copy()
+        Some(x) => x
         None    => Value.Null
     }
 }
@@ -262,7 +262,7 @@ fn wrong(path: string, v: Value, want: string) -> Error {
 // The error e, met at path inside a member.
 fn within(path: string, e: Error) -> Error {
     return match own e {
-        Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, msg: msg)
+        Mismatch(inner, msg) => Mismatch(path: if inner == "" { path } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, msg: msg)
         other                => other
     }
 }

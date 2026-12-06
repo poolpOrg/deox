@@ -639,7 +639,8 @@ fn (sc: mut Scanner) anchor(c: u8) {
     let from = sc.pos
     while !is_blank(sc.peek(0)) && !is_flow_indicator(sc.peek(0)) { sc.forward(1) }
     if sc.pos == from { return sc.fail(at, f"{c as rune} needs a name after it") }
-    sc.add(if c == '*' { t_alias } else { t_anchor }, sc.s[from..sc.pos].copy(), 0, at, line, column)
+    let name = sc.s[from..sc.pos]
+    sc.add(if c == '*' { t_alias } else { t_anchor }, name, 0, at, line, column)
     sc.json_like = false
 }
 
