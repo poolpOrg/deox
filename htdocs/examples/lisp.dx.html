@@ -99,7 +99,7 @@ fn tokenize(src: string) -&gt; List[string] {
 
 fn parse(a: arena.Arena, tokens: List[string], pos: mut int) -&gt; borrow Value {
     let tok = match tokens.get(pos) {
-        Some(t) =&gt; t.copy()
+        Some(t) =&gt; t
         None    =&gt; return a.make(Fail("unexpected end of input"))
     }
     pos += 1
@@ -141,7 +141,7 @@ fn lookup(env: borrow Env, name: string) -&gt; Option[borrow Value] {
 }
 
 fn define(a: arena.Arena, env: borrow Env, name: string, v: borrow Value) {
-    env.vars = Some(a.make(Binding{ name: name.copy(), value: v, next: env.vars }))
+    env.vars = Some(a.make(Binding{ name: name, value: v, next: env.vars }))
 }
 
 fn child_env(a: arena.Arena, parent: borrow Env) -&gt; borrow Env {
@@ -150,7 +150,7 @@ fn child_env(a: arena.Arena, parent: borrow Env) -&gt; borrow Env {
 
 // ---- evaluation
 
-fn fail(a: arena.Arena, msg: own string) -&gt; borrow Value =&gt; a.make(Fail(msg))
+fn fail(a: arena.Arena, msg: string) -&gt; borrow Value =&gt; a.make(Fail(msg))
 
 fn nth(v: borrow Value, n: int) -&gt; Option[borrow Value] {
     let mut at = v
@@ -339,7 +339,7 @@ fn eval(a: arena.Arena, expr: borrow Value, env: borrow Env) -&gt; borrow Value 
 fn global_env(a: arena.Arena) -&gt; borrow Env {
     let env = a.make(Env{ vars: None, parent: None })
     for name in ["+", "-", "*", "&lt;", "=", "car", "cdr", "cons", "list", "null?"] {
-        define(a, env, name, a.make(Builtin(name.copy())))
+        define(a, env, name, a.make(Builtin(name)))
     }
     return env
 }
