@@ -85,7 +85,7 @@ changes the order of an element&#39;s sum, only where it is computed.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#from"><code>pub fn from[T: numeric](data: []T, shape: []int) -&gt; Tensor[T]</code></a></li>
-<li><a href="#from_list"><code>pub fn from_list[T: numeric](elems: own List[T], shape: []int) -&gt; Tensor[T]</code></a></li>
+<li><a href="#from_list"><code>pub fn from_list[T: numeric](elems: List[T], shape: []int) -&gt; Tensor[T]</code></a></li>
 <li><a href="#full"><code>pub fn full[T: numeric](shape: []int, x: T) -&gt; Tensor[T]</code></a></li>
 <li><a href="#zeros"><code>pub fn zeros[T: numeric](shape: []int) -&gt; Tensor[T]</code></a></li>
 <li><a href="#ones"><code>pub fn ones[T: numeric](shape: []int) -&gt; Tensor[T]</code></a></li>
@@ -155,7 +155,7 @@ order. Panics when data does not have as many elements as the shape.</p>
 let m = tensor.from[int]([1, 2, 3, 4, 5, 6], [2, 3])
 assert(m.at([1, 0]) == 4, &#34;row 1, column 0&#34;)</p>
 <h3 id="from_list"><a href="#from_list">fn from_list</a></h3>
-<pre>pub fn from_list[T: numeric](elems: own <a href="prelude.html#List">List</a>[T], shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<pre>pub fn from_list[T: numeric](elems: <a href="prelude.html#List">List</a>[T], shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>A tensor of the given shape over the list, which it takes without
 copying. Panics when the list does not have as many elements as the
 shape.</p>

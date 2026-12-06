@@ -85,7 +85,7 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#from"><code>pub fn from[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: []T) -&gt; Matrix[T]</code></a></li>
-<li><a href="#from_list"><code>pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: own List[T]) -&gt; Matrix[T]</code></a></li>
+<li><a href="#from_list"><code>pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: List[T]) -&gt; Matrix[T]</code></a></li>
 <li><a href="#from_rows"><code>pub fn from_rows[T: ring + equatable + copyable + formattable](rs: List[List[T]]) -&gt; Matrix[T]</code></a></li>
 <li><a href="#zeros"><code>pub fn zeros[T: ring + equatable + copyable + formattable](rows: int, cols: int) -&gt; Matrix[T]</code></a></li>
 <li><a href="#identity"><code>pub fn identity[T: ring + equatable + copyable + formattable](n: int) -&gt; Matrix[T]</code></a></li>
@@ -142,7 +142,7 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <p>The rows x cols matrix with these entries, row by row. Panics when
 there are not rows * cols of them.</p>
 <h3 id="from_list"><a href="#from_list">fn from_list</a></h3>
-<pre>pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: own <a href="prelude.html#List">List</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<pre>pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: <a href="prelude.html#List">List</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>The rows x cols matrix over these entries, row by row, taken. Panics
 when there are not rows * cols of them.</p>
 <h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>
