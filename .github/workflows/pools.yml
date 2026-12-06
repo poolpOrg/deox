@@ -1,0 +1,37 @@
+name: pools
+
+# What differs between ci.yml's two pools of runners, GitHub's
+# ubuntu-24.04 and the local ones (scripts/ci-pools.sh): the tests a job
+# skips on one pool only, the Python modules' versions, and the tools
+# each had (scripts/ci-inventory.sh, the last step of each Linux job).
+# It compares the newest run of main, on GitHub's runners, with the
+# newest pull request's run on the local ones, from their logs, and
+# fails when a test runs on one pool only or a module differs. Three
+# breaks of 2026-12-06 were of this kind: they passed on the pull
+# request and failed on main.
+on:
+  workflow_dispatch:
+  schedule:
+    # Every day, 05:43 UTC.
+    - cron: '43 5 * * *'
+
+concurrency:
+  group: pools
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    name: GitHub's runners against the local ones
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-pools.sh
