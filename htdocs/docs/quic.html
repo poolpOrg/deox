@@ -872,7 +872,8 @@ waits for the handshake to complete (RFC 8470). Test: RFC 8448's
 simulator's clock; the same ticket's early data offered twice and
 refused the second time; a POST sent early held until the
 handshake ends; aioquic both ways, with its 0-RTT on.</li>
-<li><strong>Datagrams</strong> (RFC 9221). The max_datagram_frame_size transport
+<li>
+<p><strong>Datagrams</strong> (RFC 9221). The max_datagram_frame_size transport
 parameter, set from <code>Config.max_datagram</code>, off unless it is, and
 the DATAGRAM frame. <code>Conn.send_datagram(s)</code> sends one, refused
 when it is longer than the peer allows or the peer did not offer
@@ -881,7 +882,33 @@ them, never retransmitted, counted by congestion control;
 most 64, and a full queue drops its oldest. Test: datagrams
 between this library's two ends, the refusals, and under the
 simulator with loss, where some are lost and none is sent twice;
-aioquic both ways.</li>
+aioquic both ways.</p>
+<p><em>Done.</em> The max_datagram_frame_size parameter (0x20) and the
+DATAGRAM frame, written with its length (0x31) and read either
+way. A connection's Limits carry the largest DATAGRAM frame it
+takes, 0 for none, and it announces that; a ClientConfig's or a
+ServerConfig's <code>params.max_datagram_frame_size</code> sets it, the one
+parameter of a config's a connection reads, where the plan said a
+<code>Config.max_datagram</code>. <code>Conn.send_datagram(data)</code> queues one and
+returns: <code>Unsupported</code> when the peer takes none, <code>TooLong(max)</code>
+past what the peer takes or one packet of 1200 bytes holds;
+<code>Conn.recv_datagram()</code> waits for one. A DATAGRAM to an end that
+takes none, or past its size, closes with PROTOCOL_VIOLATION.
+Datagrams go in 1-RTT packets after the control frames and before
+the streams, so they are counted by congestion control and paced,
+and a lost one is not sent again. Each way at most 64 wait, the
+oldest dropped past them. Tested by <code>std/net/quic/datagram_test.dx</code>:
+the parameter and both frame types; two machines that send each
+way, the longest that goes, the refusals of a peer that takes none
+or a smaller size and the PROTOCOL_VIOLATION of one sent anyway,
+three lost and not sent again, the queues' 64 each way; two ends
+over the loopback; and under the simulator, twenty seeds of a
+network that loses a fifth, where some of a hundred arrive and
+none twice. <code>TestQuicInterop</code>'s program and aioquic's client and
+server each echo a datagram the other sends.</p>
+</li>
+</ol>
+<ol>
 <li><strong>Connection migration</strong> (RFC 9000 §9). A server accepts a known
 connection ID from a new address: it validates the path with
 PATH_CHALLENGE, sends at most three times what it received there

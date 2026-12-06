@@ -200,11 +200,18 @@ are nanoseconds, as there.</p>
 <li><a href="#Conn.alpn"><code>pub fn (c: Conn) alpn() -&gt; string</code></a></li>
 <li><a href="#Conn.remote_addr"><code>pub fn (c: Conn) remote_addr() -&gt; string</code></a></li>
 <li><a href="#Conn.closure"><code>pub fn (c: Conn) closure() -&gt; ConnError?</code></a></li>
+<li><a href="#Conn.send_datagram"><code>pub fn (c: Conn) send_datagram(data: string) -&gt; Result[(), DatagramError]</code></a></li>
+<li><a href="#Conn.recv_datagram"><code>pub fn (c: Conn) recv_datagram() -&gt; Result[string, ConnError]</code></a></li>
 <li><a href="#Conn.open_stream"><code>pub fn (c: Conn) open_stream() -&gt; Result[Stream, ConnError]</code></a></li>
 <li><a href="#Conn.open_uni"><code>pub fn (c: Conn) open_uni() -&gt; Result[SendStream, ConnError]</code></a></li>
 <li><a href="#Conn.accept_stream"><code>pub fn (c: Conn) accept_stream() -&gt; Result[Stream, ConnError]</code></a></li>
 <li><a href="#Conn.accept_uni"><code>pub fn (c: Conn) accept_uni() -&gt; Result[RecvStream, ConnError]</code></a></li>
 <li><a href="#Conn.close"><code>pub fn (c: Conn) close(code: u64, reason: string)</code></a></li>
+</ul>
+</li>
+<li><a href="#DatagramError"><code>pub enum DatagramError { ... }</code></a>
+<ul>
+<li><a href="#DatagramError.message"><code>pub fn (e: DatagramError) message() -&gt; string</code></a></li>
 </ul>
 </li>
 <li><a href="#Stream"><code>pub struct Stream { ... }</code></a>
@@ -616,6 +623,23 @@ when stop receives or closes, as net.Conn.set_stop does a read.</p>
 <pre>pub fn (c: <a href="#Conn">Conn</a>) closure() -&gt; <a href="#ConnError">ConnError</a>?</pre>
 <p>Why the connection ended, or None while it has not.</p>
 </div>
+<h4 id="Conn.send_datagram"><a href="#Conn.send_datagram">fn (Conn) send_datagram</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) send_datagram(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#DatagramError">DatagramError</a>]</pre>
+<p>Sends a datagram (RFC 9221): unreliable, unordered, and not sent
+again if it is lost, but counted by congestion control like what
+else is sent. It is queued and the call returns: at most 64 wait,
+and a full queue drops its oldest. Refused when the peer did not
+offer datagrams, or offered none this long.</p>
+</div>
+<h4 id="Conn.recv_datagram"><a href="#Conn.recv_datagram">fn (Conn) recv_datagram</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) recv_datagram() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#ConnError">ConnError</a>]</pre>
+<p>Waits for a datagram from the peer. Those that came and were not
+taken wait, at most 64, a full queue dropping its oldest; this side
+takes them only when its config&#39;s params.max_datagram_frame_size
+is set.</p>
+</div>
 <h4 id="Conn.open_stream"><a href="#Conn.open_stream">fn (Conn) open_stream</a></h4>
 <div class="method">
 <pre>pub fn (c: <a href="#Conn">Conn</a>) open_stream() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stream">Stream</a>, <a href="#ConnError">ConnError</a>]</pre>
@@ -642,6 +666,22 @@ connection is over.</p>
 <pre>pub fn (c: <a href="#Conn">Conn</a>) close(code: u64, reason: string)</pre>
 <p>Closes the connection with the application&#39;s code and a reason
 (§10.2), and waits until the task is gone.</p>
+</div>
+<h3 id="DatagramError"><a href="#DatagramError">enum DatagramError</a></h3>
+<pre>pub enum DatagramError {
+    /// The peer takes no datagrams: its max_datagram_frame_size is 0.
+    Unsupported
+    /// Longer than the peer takes, or than one packet holds: max is
+    /// the longest send_datagram takes.
+    TooLong(max: int)
+    /// The connection is over.
+    Closed(err: <a href="#ConnError">ConnError</a>)
+}</pre>
+<p>Why a datagram was not sent.</p>
+<h4 id="DatagramError.message"><a href="#DatagramError.message">fn (DatagramError) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#DatagramError">DatagramError</a>) message() -&gt; string</pre>
+<p>The error as one line starting with &#34;quic: &#34;.</p>
 </div>
 <h3 id="Stream"><a href="#Stream">struct Stream</a></h3>
 <pre>pub struct Stream {
@@ -871,6 +911,10 @@ than the one the range starts at, so len + 1 in all.</p>
     ApplicationClose(code: u64, reason: string)
     /// HANDSHAKE_DONE: a server&#39;s word that the handshake is confirmed.
     HandshakeDone
+    /// DATAGRAM (RFC 9221): an application&#39;s datagram, never sent
+    /// again. Written with its length (type 0x31); one of type 0x30
+    /// takes the rest of its packet.
+    Datagram(data: string)
 }</pre>
 <p>One frame. Numbers are as the wire carries them: an ACK&#39;s delay is
 not yet scaled by the peer&#39;s ack_delay_exponent, and a STREAM
@@ -1112,6 +1156,11 @@ stateless reset token to use there.</p>
     pub initial_scid: string?
     /// The source ID of the server&#39;s Retry; a server&#39;s only, after one.
     pub retry_scid: string?
+    /// max_datagram_frame_size (RFC 9221): the largest DATAGRAM frame
+    /// this end takes, 0 for none, which turns datagrams off. Of a
+    /// ClientConfig&#39;s or a ServerConfig&#39;s params, this is the one a
+    /// connection reads: set it to take datagrams (Conn.send_datagram).
+    pub max_datagram_frame_size: u64
 }</pre>
 <p>The transport parameters of one end, as params() makes them with
 the defaults of §18.2. Times are in milliseconds, sizes in bytes.</p>
