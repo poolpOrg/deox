@@ -1070,7 +1070,7 @@ fn (c: mut Comp) add(out: mut string, data: string, last: bool) {
         for i in 0..c.prev.len() { c.prev[i] = 0 }
         for i in 0..c.long.len() { c.long[i] = 0 }
     }
-    let buf = if c.hist.len() == 0 { data.copy() } else { c.hist + data }
+    let buf = if c.hist.len() == 0 { data } else { c.hist + data }
     let low: int = 0
     let mut from = c.hist.len()
     let n = buf.len()

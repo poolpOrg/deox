@@ -68,7 +68,7 @@ pub fn (e: ConnError) message() -> string {
 pub fn (e: ConnError) as_io() -> io.Error {
     return match e {
         Cancelled => io.Error.Cancelled
-        Io(err)   => err.copy()
+        Io(err)   => err
         _         => io.Error.data(e.message())
     }
 }

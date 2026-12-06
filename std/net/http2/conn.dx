@@ -722,13 +722,13 @@ fn (c: mut Core) message_end(st: own Stream) {
         c.stream_error(id, protocol_error)
         return
     }
-    let body = if s.streamed { "" } else if s.body.len() == 1 { (s.body.get(0) or "").copy() } else { strings.join(s.body, "") }
+    let body = if s.streamed { "" } else if s.body.len() == 1 { (s.body.get(0) or "") } else { strings.join(s.body, "") }
     s.body.clear()
     if c.server && s.streamed {
         // The handler has had the request since its head: what ends
         // now is its body.
         let mut end = http.response(200, "")
-        end.trailers = s.trailers.copy()
+        end.trailers = s.trailers
         c.done.push_back((s.id, Ok(end)))
         if s.send_closed { c.retire(s, false) } else { c.streams.insert(s.id, s) }
         return
@@ -740,8 +740,8 @@ fn (c: mut Core) message_end(st: own Stream) {
         return
     }
     let mut resp = http.response(s.status, body)
-    resp.headers = s.headers.copy()
-    resp.trailers = s.trailers.copy()
+    resp.headers = s.headers
+    resp.trailers = s.trailers
     c.done.push_back((s.id, Ok(resp)))
     if s.send_closed {
         c.retire(s, false)
@@ -1496,13 +1496,13 @@ fn (c: mut Core) open_stream(req: http.Request, streamed: bool) -> u32! {
     if c.dead || c.goaway_recv || c.goaway_sent || c.next_id > 0x7fffffff { return Err(Unprocessed) }
     let id = c.next_id
     c.next_id += 2
-    let mut authority = (req.headers.get("Host") or "").copy()
+    let mut authority = (req.headers.get("Host") or "")
     if authority.len() == 0 {
         let standard = (req.url.scheme == "http" && req.url.port == 80) || (req.url.scheme == "https" && req.url.port == 443)
-        authority = if req.url.port != 0 && !standard { f"{req.url.host}:{req.url.port}" } else { req.url.host.copy() }
+        authority = if req.url.port != 0 && !standard { f"{req.url.host}:{req.url.port}" } else { req.url.host }
     }
     let mut fields = [Field][]
-    fields.push(Field{ name: ":method", value: req.method.copy(), sensitive: false })
+    fields.push(Field{ name: ":method", value: req.method, sensitive: false })
     fields.push(Field{ name: ":scheme", value: if req.url.scheme == "http" { "http" } else { "https" }, sensitive: false })
     fields.push(Field{ name: ":authority", value: authority, sensitive: false })
     fields.push(Field{ name: ":path", value: req.url.request_uri(), sensitive: false })
@@ -1533,7 +1533,7 @@ fn (c: mut Core) open_stream(req: http.Request, streamed: bool) -> u32! {
         c.streams.insert(id, st)
         return Ok(id)
     }
-    st.out = req.body.copy()
+    st.out = req.body
     c.sendq.push(id)
     c.streams.insert(id, st)
     c.pump()
