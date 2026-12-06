@@ -189,7 +189,7 @@ fn count(s: string) -> int {
 }
 
 fn nums(w: List[string], from: int, n: int) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     for i in 0..n { out.push(num(w[from + i])) }
     return out
 }
@@ -276,12 +276,12 @@ fn last_x(e: Error) -> List[f64] {
     match e {
         Error.NotConverged(_, x) => return x.copy()
         Error.NoProgress(_, x)   => return x.copy()
-        _                        => return List[f64]()
+        _                        => return [f64][]
     }
 }
 
 @test fn as_scipy_finds_roots_and_minima() {
-    let mut seen = Map[string, int]()
+    let mut seen = [string, int]{}
     for line in strings.lines(optimize_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")

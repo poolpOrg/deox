@@ -105,12 +105,12 @@ pub fn options() -> Options {
         method: Method.Dopri5,
         rtol: 1e-3,
         atol: 1e-6,
-        atol_each: List[f64](),
+        atol_each: [f64][],
         max_step: math.inf(),
         max_steps: 100000,
         first_step: 0.0,
         dense: false,
-        t_eval: List[f64](),
+        t_eval: [f64][],
         jac_pattern: None,
     }
 }
@@ -339,10 +339,10 @@ fn core_new(method: Method, n: int) -> Core {
         z: List[f64].filled(3 * r, 0.0), w: List[f64].filled(3 * r, 0.0),
         dw: List[f64].filled(3 * r, 0.0), ff: List[f64].filled(3 * r, 0.0),
         vre: List[f64].filled(r, 0.0), vim: List[f64].filled(r, 0.0), sc: List[f64].filled(r, 0.0),
-        dd: List[f64](), order: 0, n_eq: 0, q0: List[f64](), yp: List[f64](), psi: List[f64](),
-        dvec: List[f64](), dy: List[f64](), fb: List[f64](), lu_bad: false, sparse: false,
-        jptr: List[int](), jidx: List[int](), jval: List[f64](), mptr: List[int](), midx: List[int](),
-        mmap: List[int](), cptr: List[int](), crow: List[int](), cpos: List[int](), group: List[int](),
+        dd: [f64][], order: 0, n_eq: 0, q0: [f64][], yp: [f64][], psi: [f64][],
+        dvec: [f64][], dy: [f64][], fb: [f64][], lu_bad: false, sparse: false,
+        jptr: [int][], jidx: [int][], jval: [f64][], mptr: [int][], midx: [int][],
+        mmap: [int][], cptr: [int][], crow: [int][], cpos: [int][], group: [int][],
         ngroups: 0, slu: None,
     }
 }
@@ -512,9 +512,9 @@ fn run(
     core_start(&c, f, jac, has_jac, t0, t1, y0, opts)?
     let order = piece_order(opts.method)
     let keep = opts.dense || opts.t_eval.len() > 0
-    let mut pieces = List[f64]()
-    let mut ts = List[f64]()
-    let mut ys = List[f64]()
+    let mut pieces = [f64][]
+    let mut ts = [f64][]
+    let mut ys = [f64][]
     let mut next: int = 0
     let mut out = List[f64].filled(n, 0.0)
     if opts.t_eval.len() == 0 {
@@ -672,7 +672,7 @@ pub fn (s: mut Stepper) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f6
 /// step's interpolant.
 pub fn (s: Stepper) at(t: f64, out: mut []f64) {
     assert(s.c.stepped, "ode: Stepper.at before a step")
-    let mut piece = List[f64]()
+    let mut piece = [f64][]
     keep_piece(s.c, &piece)
     piece_eval(piece[..], s.c.n, piece_order(s.c.method), t, &out)
 }

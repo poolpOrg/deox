@@ -103,7 +103,7 @@ pub fn minimize(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions = nelder_mead()
     match opts.method {
         Method.NelderMead => return nm(f, x0, opts)
         Method.Bfgs       => {
-            let mut s = Memo{ x: List[f64](), f: 0.0, g: List[f64](), f_ok: false, g_ok: false, has_grad: false, nfev: 0, ngev: 0 }
+            let mut s = Memo{ x: [f64][], f: 0.0, g: [f64][], f_ok: false, g_ok: false, has_grad: false, nfev: 0, ngev: 0 }
             return bfgs_run(f, fn(x: []f64, g: mut []f64) { }, &s, x0, opts)
         }
     }
@@ -116,7 +116,7 @@ pub fn minimize_grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x0: []f64,
     match opts.method {
         Method.NelderMead => panic("optimize: minimize_grad with Nelder–Mead, which takes no gradient; use bfgs()")
         Method.Bfgs       => {
-            let mut s = Memo{ x: List[f64](), f: 0.0, g: List[f64](), f_ok: false, g_ok: false, has_grad: true, nfev: 0, ngev: 0 }
+            let mut s = Memo{ x: [f64][], f: 0.0, g: [f64][], f_ok: false, g_ok: false, has_grad: true, nfev: 0, ngev: 0 }
             return bfgs_run(f, grad, &s, x0, opts)
         }
     }
@@ -139,7 +139,7 @@ fn (c: mut Counted) eval(f: fn([]f64) -> f64, x: []f64) -> f64? {
     let y = f(x)
     if math.is_nan(y) && !c.nan {
         c.nan = true
-        c.at = List[f64]()
+        c.at = [f64][]
         for v in x { c.at.push(v) }
     }
     return Some(y)
@@ -164,7 +164,7 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
     }
     let nonzdelt = 0.05
     let zdelt = 0.00025
-    let mut sim = List[List[f64]]()
+    let mut sim = [List[f64]][]
     sim.push(copy_of(x0))
     for k in 0..n {
         let mut y = copy_of(x0)
@@ -185,8 +185,8 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
     } else if maxfun == 0 {
         maxfun = int.max
     }
-    let mut c = Counted{ calls: 0, maxfun: maxfun, nan: false, at: List[f64]() }
-    let mut fsim = List[f64]()
+    let mut c = Counted{ calls: 0, maxfun: maxfun, nan: false, at: [f64][] }
+    let mut fsim = [f64][]
     for _ in 0..(n + 1) { fsim.push(math.inf()) }
     for k in 0..(n + 1) {
         match c.eval(f, sim[k][..]) {

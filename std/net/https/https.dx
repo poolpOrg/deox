@@ -32,8 +32,8 @@
 //
 // HTTP/3 (h3.dx): serve_all answers over QUIC too, on the same port,
 // and says so in Alt-Svc; the client sends to an origin that said so
-// over HTTP/3, and over TCP when the QUIC handshake does not finish in
-// time.
+// over HTTP/3, send and open alike, and over TCP when the QUIC
+// handshake does not finish in time.
 //
 // Everything http bounds is bounded here by the same code: the
 // client's limits and timeout, the server's limits and its header,
@@ -86,10 +86,13 @@ pub fn (e: Error) message() -> string {
 /// client's own timeout.
 pub fn (e: Error) is_cancelled() -> bool {
     return match e {
-        Http(err) => http.is_cancelled(err)
-        Tls(err)  => err.is_cancelled()
-        Http2(_)  => false
-        Http3(_)  => false
+        Http(err)  => http.is_cancelled(err)
+        Tls(err)   => err.is_cancelled()
+        Http2(_)   => false
+        Http3(err) => match err {
+            Http(e) => http.is_cancelled(e)
+            _       => false
+        }
     }
 }
 
@@ -367,6 +370,7 @@ enum Source {
     Tls(body: http.Body[tls.Conn])
     Plain(body: http.Body[net.Conn])
     Two(body: http2.Body)
+    Three(body: http3.Body)
 }
 
 // Finishes the deadline of the call that opened a body, with it.
@@ -379,10 +383,10 @@ fn (e: own Ender) drop() {
 }
 
 /// The body of a response that open returned, read as it arrives:
-/// over HTTP/1.1, framed as http frames it, or over HTTP/2, one
-/// stream's DATA, whose window comes back as it is read. It is an
+/// over HTTP/1.1, framed as http frames it, or over HTTP/2 or HTTP/3,
+/// one stream's DATA, whose window comes back as it is read. It is an
 /// io.Reader. Dropping it closes its connection, or resets its HTTP/2
-/// stream.
+/// stream, or stops its HTTP/3 one.
 pub struct Body {
     src: Source
     end: Ender?
@@ -390,7 +394,7 @@ pub struct Body {
 
 /// Up to max bytes of the body, waiting for at least one; "" at its
 /// end. The errors are those of its protocol: http's for a body cut
-/// short or framed wrong, http2's for a stream reset.
+/// short or framed wrong, http2's or http3's for a stream reset.
 pub fn (b: mut Body) next(max: int) -> string! {
     return match mut b.src {
         Tls(body)   => Ok(body.next(max)?)
@@ -398,6 +402,10 @@ pub fn (b: mut Body) next(max: int) -> string! {
         Two(body)   => match own body.next(max) {
             Ok(piece) => Ok(piece)
             Err(e)    => Err(from_h2(e))
+        }
+        Three(body) => match own body.next(max) {
+            Ok(piece) => Ok(piece)
+            Err(e)    => Err(Http3(err: e))
         }
     }
 }
@@ -409,6 +417,7 @@ pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
         Tls(body)   => body.read(max)
         Plain(body) => body.read(max)
         Two(body)   => body.read(max)
+        Three(body) => body.read(max)
     }
 }
 
@@ -418,6 +427,7 @@ pub fn (b: Body) finished() -> bool {
         Tls(body)   => body.finished()
         Plain(body) => body.finished()
         Two(body)   => body.finished()
+        Three(body) => body.finished()
     }
 }
 
@@ -427,12 +437,13 @@ pub fn (b: Body) trailers() -> http.Headers {
         Tls(body)   => body.trailers()
         Plain(body) => body.trailers()
         Two(body)   => body.trailers()
+        Three(body) => body.trailers()
     }
 }
 
 /// A response whose body is read as it arrives: what open returns once
-/// the head is in, over HTTP/1.1 or HTTP/2, which http's Incoming
-/// cannot both be.
+/// the head is in, over HTTP/1.1, HTTP/2 or HTTP/3, which http's
+/// Incoming cannot all be.
 pub struct Incoming {
     /// The status code: 200, 404.
     pub status: int
@@ -477,7 +488,7 @@ pub fn (r: own Incoming) text() -> string! {
     return Ok(sb)
 }
 
-// The digits of s as a number; size.max for what is not digits, which
+// The digits of s as a number; int.max for what is not digits, which
 // the response's head was already refused for.
 fn parse_size(s: string) -> int {
     let mut n: int = 0
@@ -505,6 +516,8 @@ fn (c: Client) exchange_head(req: http.Request, stop: chan ()) -> (http.Response
         let (resp, body) = http.read_response_head(io.buffered(tcp), head_only, c.http.limits)?
         return Ok((resp, Body{ src: Plain(body: body), end: None }))
     }
+    // Over HTTP/3 where the origin said so, unless that failed.
+    if let Some(result) = c.open_h3(origin, req.url.host, out, stop) { return result }
     if let Some(cc) = c.pooled(origin) {
         match own cc.open(out, stop) {
             Ok(pair) => {
@@ -555,6 +568,7 @@ fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> (http.Respon
     let mut hops = 0
     loop {
         let (resp, body) = c.exchange_head(current, stop)?
+        if current.url.scheme == "https" { c.note_alt(current.url.host_port(), current.url.host, resp) }
         let next = http.redirected(current, resp)? or return Ok((resp, body))
         if hops >= c.http.max_redirects { return Err(Http(err: http.Error.TooManyRedirects)) }
         hops += 1
@@ -563,8 +577,8 @@ fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> (http.Respon
 }
 
 /// send that returns once the head of the last response is in, with
-/// the body to read as it arrives (Body), over HTTP/1.1 or HTTP/2 as
-/// send would speak it. Redirects are followed as send follows them.
+/// the body to read as it arrives (Body), over HTTP/1.1, HTTP/2 or
+/// HTTP/3 as send would speak it. Redirects are followed as send follows them.
 /// The client's timeout covers the connections, the redirects and the
 /// head, and not the body, which ends with the server or when it is
 /// dropped. Inside a task scope the call and a read of the body that

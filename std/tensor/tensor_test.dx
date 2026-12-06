@@ -28,7 +28,7 @@ fn same(a: Tensor[int], b: Tensor[int]) -> bool {
     assert(o.sum() == 3.0, "ones")
     let f = full[u8]([2, 2, 2], 7)
     assert(f.len() == 8 && f.sum() == 56, "full")
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for v in [9, 8, 7] { xs.push(v) }
     let l = from_list(xs, [3])
     assert(l.at([2]) == 7, "from_list")
