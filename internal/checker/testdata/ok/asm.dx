@@ -152,7 +152,7 @@ fn widths(a: u8, b: u16, c: u32, d: u64) -> u64 {
                 "mov {lo}, {c:e}"
                 a = in(reg) a as u32
                 c = in(reg) c
-                dl = in(reg) d as u32
+                dl = in(reg) u32.truncate(d)
                 dh = in(reg) (d >> 32) as u32
                 s = lateout(reg) low
                 h = lateout(reg) high
@@ -167,7 +167,7 @@ fn widths(a: u8, b: u16, c: u32, d: u64) -> u64 {
                 "mov {lo}, {c}"
                 a = in(reg) a as u32
                 c = in(reg) c
-                dl = in(reg) d as u32
+                dl = in(reg) u32.truncate(d)
                 dh = in(reg) (d >> 32) as u32
                 s = out(reg) low
                 h = out(reg) high
@@ -183,7 +183,7 @@ fn widths(a: u8, b: u16, c: u32, d: u64) -> u64 {
                 "mv {lo}, {c}"
                 a = in(reg) a as u32
                 c = in(reg) c
-                dl = in(reg) d as u32
+                dl = in(reg) u32.truncate(d)
                 dh = in(reg) (d >> 32) as u32
                 s = out(reg) low
                 h = out(reg) high
@@ -201,7 +201,7 @@ fn widths(a: u8, b: u16, c: u32, d: u64) -> u64 {
 fn root(x: f64) -> f64 {
     let mut y: f64 = x
     let bits = f64.to_bits(x)
-    let mut lo: u32 = bits as u32
+    let mut lo: u32 = u32.truncate(bits)
     let mut hi: u32 = (bits >> 32) as u32
     unsafe {
         asm {
@@ -283,7 +283,7 @@ fn store(p: *mut u64, v: u64, f: Flags, n: ffi.c_int) {
                 "mov dword ptr [{p} + 4], {vh}"
                 "# {n} {{braces}}"
                 p = in(reg) p
-                vl = in(reg) v as u32
+                vl = in(reg) u32.truncate(v)
                 vh = in(reg) (v >> 32) as u32
                 n = in(reg) n
                 options(nostack, preserves_flags)
@@ -293,7 +293,7 @@ fn store(p: *mut u64, v: u64, f: Flags, n: ffi.c_int) {
                 "str {vh}, [{p}, #4]"
                 "@ {n}"
                 p = in(reg) p
-                vl = in(reg) v as u32
+                vl = in(reg) u32.truncate(v)
                 vh = in(reg) (v >> 32) as u32
                 n = in(reg) n
                 options(nostack, preserves_flags)
@@ -303,7 +303,7 @@ fn store(p: *mut u64, v: u64, f: Flags, n: ffi.c_int) {
                 "sw {vh}, 4({p})"
                 "# {n}"
                 p = in(reg) p
-                vl = in(reg) v as u32
+                vl = in(reg) u32.truncate(v)
                 vh = in(reg) (v >> 32) as u32
                 n = in(reg) n
                 options(nostack, preserves_flags)
@@ -315,7 +315,7 @@ fn store(p: *mut u64, v: u64, f: Flags, n: ffi.c_int) {
 /// A numeric label, and a loop around it.
 fn spin(n: u64) {
     let mut count = n
-    let mut count32 = n as u32
+    let mut count32 = u32.truncate(n)
     unsafe {
         asm {
             amd64 {

@@ -297,7 +297,7 @@ error: "rbx" is the base pointer that LLVM keeps in a function that
        "mov {tmp}, rbx", "cpuid", "xchg {tmp}, rbx"
 error: a u128 is two registers: pass x as u64 and (x >> 64) as u64
 error: an int is 64 bits, and a register of 386 is 32: pass it as two
-       u32 halves, x as u32 and (x >> 32) as u32, and join an output's
+       u32 halves, u32.truncate(x) and (x >> 32) as u32, and join an output's
        after the block; int is 64 bits on every target, so a block
        written for amd64 passes it in one register where a 386 block
        needs two
