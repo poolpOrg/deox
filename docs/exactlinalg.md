@@ -110,7 +110,7 @@ matches the length.
   `[[1, 2], [3, 4]]`, each entry by its own `format`; LaTeX is #469's.
 
 `Matrix[T]` is no `ring` to the bound. `Matrix[T].zero()` has no shape
-to give, and a square size in the type, `Matrix[T, N: size]`, would
+to give, and a square size in the type, `Matrix[T, N: int]`, would
 make every rank, nullspace and submatrix change type with its size. A
 block matrix is written out as a matrix.
 

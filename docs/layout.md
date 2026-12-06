@@ -186,11 +186,11 @@ fn parse(packet: []u8) -> Option[Ipv4Header] {
 The compiler derives, for a `@wire` struct `T`:
 
 - `T.wire_size`, an `int` constant;
-- `T.read(s: string, at: size) -> Option[T]` and `T.get(xs: []u8, at:
-  size) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
+- `T.read(s: string, at: int) -> Option[T]` and `T.get(xs: []u8, at:
+  int) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
   `at`;
 - `v.push(sb: mut string)`, which appends the byte form, and `v.put(xs:
-  mut []u8, at: size)`, which writes it and, out of range, panics and
+  mut []u8, at: int)`, which writes it and, out of range, panics and
   writes nothing, as `binary.put_u16_be` does.
 
 The names are `std/encoding/binary`'s. One difference is deliberate: a

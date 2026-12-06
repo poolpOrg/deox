@@ -121,7 +121,7 @@ pub fn from_i64(x: i64) -> Int => from_i128(x as i128)
 /// The Int of an int.
 pub fn from_int(x: int) -> Int => from_i128(x as i128)
 
-/// The Int of a size.
+/// The Int of a length or a count, an int that is not negative.
 pub fn from_size(x: int) -> Int => from_u64(x as u64)
 
 /// The Int of an i32.
@@ -395,7 +395,8 @@ pub fn (x: Int) to_u64() -> u64! {
     return Ok(x.mag[0])
 }
 
-/// x as a size, or an error when it is negative or too large.
+/// x as a length or a count, or an error when it is negative or too
+/// large for an int.
 pub fn (x: Int) to_size() -> int! {
     let v = x.to_u64()?
     if v > int.max as u64 { return Err(Range) }
