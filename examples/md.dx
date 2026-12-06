@@ -12,7 +12,7 @@ import "os"
 import "strings"
 
 enum Block {
-    Heading(level: size, text: string)
+    Heading(level: int, text: string)
     Para(string)
     Code(lang: string, body: string)
     Items(ordered: bool, items: List[string])
@@ -37,7 +37,7 @@ fn escape(s: string) -> string {
 }
 
 // find returns the offset of `mark` in s at or after `from`.
-fn find(s: string, mark: string, from: size) -> size? {
+fn find(s: string, mark: string, from: int) -> int? {
     if from > s.len() { return None }
     let at = strings.index(s[from..], mark) or return None
     return Some(from + at)
@@ -46,7 +46,7 @@ fn find(s: string, mark: string, from: size) -> size? {
 // inline renders the markup inside a line of text.
 fn inline(s: string) -> string {
     let mut out = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let c = s[i]
         if c == '\\' && i + 1 < s.len() {
@@ -98,7 +98,7 @@ fn item(line: string) -> (bool, string)? {
     if strings.starts_with(line, "- ") || strings.starts_with(line, "* ") {
         return Some((false, strings.trim_space(line[2..])))
     }
-    let mut i: size = 0
+    let mut i: int = 0
     while i < line.len() && line[i] >= '0' && line[i] <= '9' { i += 1 }
     if i > 0 && i + 1 < line.len() && line[i] == '.' && line[i + 1] == ' ' {
         return Some((true, strings.trim_space(line[i + 2..])))
@@ -107,7 +107,7 @@ fn item(line: string) -> (bool, string)? {
 }
 
 fn heading(line: string) -> Block? {
-    let mut level: size = 0
+    let mut level: int = 0
     while level < line.len() && line[level] == '#' { level += 1 }
     if level == 0 || level > 6 || level >= line.len() || line[level] != ' ' { return None }
     return Some(Heading(level: level, text: strings.trim_space(line[level..])))
@@ -126,7 +126,7 @@ fn starts_block(line: string) -> bool {
 fn parse(text: string) -> List[Block] {
     let lines = strings.lines(text)
     let mut out = [Block][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < lines.len() {
         let raw = lines.get(i) or break
         let line = strings.trim_right(raw, " \t\r")

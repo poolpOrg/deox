@@ -313,9 +313,9 @@ fn main() { discard f(1, 2) }
 	}
 }
 
-// TestAsm32Refused: until docs/asm.md steps 7 to 9, both backends refuse
-// a 32-bit CPU's block, which the checker accepts, naming the step that
-// compiles it.
+// TestAsm32Refused: until docs/asm.md steps 8 and 9, both backends
+// refuse an arm or riscv32 block, which the checker accepts, naming the
+// step that compiles it. 386's is compiled since step 7.
 func TestAsm32Refused(t *testing.T) {
 	src := `fn pause() {
     unsafe {
@@ -333,7 +333,6 @@ fn main() { pause() }
 		tg   target.Target
 		want string
 	}{
-		{target.Target{OS: "linux", Arch: "386"}, "asm is not compiled for linux/386 yet: its 386 block is checked, and docs/asm.md step 7 compiles it (#736)"},
 		{target.Target{OS: "linux", Arch: "arm"}, "asm is not compiled for linux/arm yet: its arm block is checked, and docs/asm.md step 8 compiles it (#736)"},
 		{target.Target{OS: "none", Arch: "arm", Board: "cortexm0p"}, "asm is not compiled for none-cortexm0p/arm yet: its arm block is checked, and docs/asm.md step 9 compiles it (#736)"},
 		{target.Target{OS: "none", Arch: "riscv32"}, "asm is not compiled for none/riscv32 yet: its riscv32 block is checked, and docs/asm.md step 9 compiles it (#736)"},
@@ -347,6 +346,128 @@ fn main() { pause() }
 		}
 		if _, _, err := GenerateLLVM(info); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s, the LLVM backend: %v, want %q", c.tg, err, c.want)
+		}
+	}
+}
+
+// TestAsmCompilers386: the C of testdata/inlineasm.dx for linux/386
+// (docs/asm.md, step 7), compiled to an object by each C compiler for
+// i686 that is installed with the target's C library: Intel syntax
+// under -masm=intel, the 32-bit registers' modifiers, and the blocks'
+// constraints within what i686 has. TestCrossBuildRuns runs the
+// program under both backends.
+func TestAsmCompilers386(t *testing.T) {
+	src, err := os.ReadFile("testdata/inlineasm.dx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := target.Target{OS: "linux", Arch: "386"}
+	info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: tg}, "inlineasm.dx", src)
+	if len(errs) > 0 {
+		t.Fatalf("check: %v", errs[0])
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := AsmFlags(tg, c); len(got) != 1 || got[0] != "-masm=intel" {
+		t.Errorf("AsmFlags for linux/386: %v", got)
+	}
+	dir := t.TempDir()
+	h, _ := Runtime()
+	if err := os.WriteFile(filepath.Join(dir, "deox.h"), []byte(h), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prog := filepath.Join(dir, "prog.c")
+	if err := os.WriteFile(prog, []byte(c), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	flags := append([]string{"-std=gnu11", "-O1", "-c", "-Wno-unused", "-Wno-parentheses-equality"}, tg.CFlags()...)
+	flags = append(flags, AsmFlags(tg, c)...)
+	ran := 0
+	for _, cc := range [][]string{{"i686-linux-gnu-gcc"}, {"clang", "--target=i686-linux-gnu"}} {
+		if _, err := exec.LookPath(cc[0]); err != nil {
+			continue
+		}
+		args := append(append(append([]string{}, cc[1:]...), flags...), "-I", dir, "-o", filepath.Join(dir, "prog.o"), prog)
+		out, err := exec.Command(cc[0], args...).CombinedOutput()
+		if err != nil {
+			if strings.Contains(string(out), ".h' file not found") || strings.Contains(string(out), ".h: No such file") {
+				t.Logf("%s: no C library for i686 here", strings.Join(cc, " "))
+				continue
+			}
+			t.Errorf("%s: %v\n%s", strings.Join(cc, " "), err, out)
+		}
+		ran++
+	}
+	if ran == 0 {
+		t.Skip("no C compiler for i686 with its C library is installed")
+	}
+}
+
+// TestAsm386Lowering: a 386 block as both backends lower it (docs/asm.md,
+// step 7): Intel syntax, a placeholder printed in 32 bits by default and
+// in 16 with x, an xmm register for a float, an explicit register, _ in
+// a register of 32 bits, the flags clobbered, and no step over a red
+// zone, which the i386 psABI has not.
+func TestAsm386Lowering(t *testing.T) {
+	src := `fn f(a: u32, b: u16, p: *mut u32, x: f64) -> u32 {
+    let mut s: u32 = 0
+    let mut y: f64 = 0.0
+    unsafe {
+        asm {
+            386 {
+                "op {s} {b} {s:x} {p} {y} {t} {{}}"
+                s = inout(reg) a => s
+                b = in(reg) b
+                p = in(reg) p
+                y = out(xmm_reg) y
+                in("xmm1") x
+                inout("eax") 1 as u32 => _
+                t = out(reg) _
+            }
+        }
+    }
+    return s + y as u32
+}
+
+fn main() {
+    let mut cell: u32 = 0
+    unsafe { discard f(1, 2, &cell, 1.0) }
+}
+`
+	cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: "386"}}
+	info, errs := checker.Check(cfg, "f.dx", []byte(src))
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`"op %k[o_s] %w[o_b] %w[o_s] %k[o_p] %[o_y] %k[o_t] %{%}"`,
+		`[o_y] "=&x"(`, `__asm__("xmm1")`, `register dx_u32`, `__asm__("eax")`, `[o_t] "=&r"(`,
+		`: "memory", "cc");`,
+	} {
+		if !strings.Contains(c, w) {
+			t.Errorf("the C has no %s", w)
+		}
+	}
+	if strings.Contains(c, "rsp - 128") || strings.Contains(c, "esp - 128") {
+		t.Errorf("the C steps over a red zone on 386")
+	}
+	_, ll, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`asm sideeffect inteldialect "op ${0:k} ${4:w} ${0:w} ${5:k} ${1} ${3:k} {}"`,
+		`=r,=&x,={eax},=&r,r,r,{xmm1},0,2,~{memory},~{dirflag},~{fpsr},~{flags}`,
+		`{ i32, double, i32, i32 }`,
+	} {
+		if !strings.Contains(ll, w) {
+			t.Errorf("the IR has no %s", w)
 		}
 	}
 }

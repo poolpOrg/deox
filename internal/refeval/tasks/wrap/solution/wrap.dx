@@ -1,9 +1,9 @@
 import "strings"
 
-pub fn wrap(text: string, width: size) -> List[string] {
+pub fn wrap(text: string, width: int) -> List[string] {
     let mut lines = [string][]
     let mut cur = ""
-    let mut runes: size = 0
+    let mut runes: int = 0
     for w in strings.fields(text) {
         let n = strings.rune_count(w)
         if runes > 0 && runes + 1 + n > width {

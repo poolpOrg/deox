@@ -1,0 +1,219 @@
+// Connection migration (RFC 9000 §9, docs/quic.md step 15): a client
+// that moves to a new address halfway through, with a new connection
+// ID and its path validated; a server that keeps to three times what a
+// path it has not validated sent; a path that never answers, given up
+// for the old one; and the refusals. Then two ends over the loopback,
+// and under the simulator.
+
+import "crypto/pkey"
+import "crypto/x509"
+import "io"
+import "runtime/sim"
+import "strings"
+import "task"
+import "time"
+
+@test fn active_migration_is_no_longer_disabled() {
+    let p = local_params(limits(), "0123456789abcdef")
+    assert(!p.disable_active_migration, "disable_active_migration is not sent")
+}
+
+@test fn a_client_moves_halfway_through_a_transfer() {
+    let mut p = connected()
+    transfer(&p, 4, 20000)
+    let before = p.c.dcid.copy()
+    // The client moves: a new connection ID of the server's, and a
+    // PATH_CHALLENGE, from a new address.
+    p.c.migrate() or panic("migrated")
+    assert(p.c.dcid != before, "a new connection ID")
+    p.from = "client:6000"
+    transfer(&p, 4, 20000)
+    assert(p.s.peer == "client:6000", f"the server sends to {p.s.peer}")
+    assert(p.s.validated && p.s.path_deadline == 0, "the new path is validated")
+    assert(p.c.is_established() && p.s.is_established(), "still established")
+}
+
+@test fn a_nat_rebinding_is_followed() {
+    let mut p = connected()
+    transfer(&p, 2, 10000)
+    // The client's port changes under it, the client none the wiser.
+    p.from = "client:5999"
+    transfer(&p, 2, 10000)
+    assert(p.s.peer == "client:5999" && p.s.validated, f"the server follows to {p.s.peer}")
+}
+
+@test fn a_path_that_never_answers_is_given_up() {
+    let mut p = connected()
+    transfer(&p, 1, 1000)
+    // A packet of the client's comes from an address the server's
+    // answers never reach, as a forged or broken path does.
+    p.from = "elsewhere:7000"
+    p.lost_to = "elsewhere:7000"
+    p.c.send_datagram_ping()
+    p.exchange()
+    assert(p.s.peer == "elsewhere:7000" && !p.s.validated, "the server tries the new path")
+    // Until it is validated, it sends there at most three times what it
+    // received from there.
+    assert(p.s.bytes_sent <= 3 * p.s.bytes_recv, f"{p.s.bytes_sent} sent for {p.s.bytes_recv} received")
+    // Nothing more comes from there: the challenge goes unanswered, and
+    // the server goes back.
+    p.from = "client:5000"
+    let mut n = 0
+    while p.s.path_deadline != 0 && n < 50 {
+        p.tick()
+        n += 1
+    }
+    assert(p.s.peer == "client:5000" && p.s.validated, f"back on the old path: {p.s.peer}")
+    transfer(&p, 1, 1000)
+}
+
+@test fn a_migration_is_refused_where_it_cannot_be_made() {
+    let mut p = connected()
+    match p.s.migrate() {
+        Ok(_)  => assert(false, "a server migrated")
+        Err(e) => assert(e == "a server does not migrate on its own", e)
+    }
+    // A client whose server issued no spare connection ID.
+    let mut lim = limits()
+    lim.active_cid_limit = 2
+    let mut q = connected_with(limits(), lim)
+    q.c.peer_cids.truncate(1)
+    q.c.dcid = q.c.peer_cids[0].cid.copy()
+    match q.c.migrate() {
+        Ok(_)  => assert(false, "migrated without a spare ID")
+        Err(e) => assert(e == "the server issued no spare connection ID", e)
+    }
+}
+
+// A PING in a packet of its own, which is not only probing.
+fn (m: mut Machine) send_datagram_ping() {
+    m.spaces[2].ping = true
+}
+
+// ---------------------------------------------------------------------------
+// Two ends over the loopback
+
+fn echo_conn(c: own Conn) {
+    let streams = task.group()
+    loop {
+        match c.accept_stream() {
+            Ok(s)  => {
+                let mut st = s
+                streams.start(fn() {
+                    match io.read_all(&st) {
+                        Ok(data) => {
+                            discard st.write(data)
+                            st.close_write()
+                        }
+                        Err(_)   => { }
+                    }
+                })
+            }
+            Err(_) => return
+        }
+    }
+}
+
+@test fn a_client_migrates_over_the_loopback() {
+    let p = pki(p256_key(), "www.example.test", 30)
+    let l = listen("127.0.0.1:0", server_cfg(p)) or panic("listen")
+    let c = dial(l.addr(), client_cfg(p)) or panic("dial")
+    let srv = l.accept() or panic("accept")
+    let g = task.group()
+    let sc = srv.copy()
+    g.start(fn() { echo_conn(sc.copy()) })
+    // Half of a stream's bytes from the first socket, half from the
+    // second.
+    let mut s = c.open_stream() or panic("a stream")
+    let half = strings.repeat("m", 100000)
+    s.write(half) or panic("written")
+    // The server issues its spare IDs once the handshake is confirmed.
+    time.sleep(50 * time.millisecond)
+    c.migrate() or panic("migrated")
+    s.write(half) or panic("written after the move")
+    s.close_write()
+    let back = io.read_all(&s) or panic("read")
+    assert(back.len() == 200000, f"{back.len()} bytes echoed")
+    // A server's connection does not migrate.
+    match srv.migrate() {
+        Ok(_)  => assert(false, "a server's connection migrated")
+        Err(e) => assert(e.message() == "quic: a server does not migrate on its own", e.message())
+    }
+    c.close(0, "")
+    l.close()
+}
+
+// ---------------------------------------------------------------------------
+// Under the simulator
+
+fn mig_sim_server(leaf: own string, key: own string, ready: own chan string) {
+    let mut chain = [x509.Certificate][]
+    chain.push(x509.parse(leaf) or panic("the server's certificate"))
+    let k = pkey.private_from_der(key) or panic("the server's key")
+    let cfg = ServerConfig{ chain: chain, key: k, alpn: h3(), params: params() }
+    let l = listen("0.0.0.0:4433", cfg) or panic("listen")
+    ready <- l.addr()
+    let c = l.accept() or panic("accept")
+    echo_conn(c)
+}
+
+fn mig_sim_client(addr: own string, root: own string, out: own chan Result[int, string]) {
+    let mut roots = x509.pool()
+    roots.add(x509.parse(root) or panic("the root"))
+    let mut cfg = config(h3())
+    cfg.name = "www.example.test"
+    cfg.roots = roots
+    cfg.verify_at = time.unix()
+    let c = match dial(addr, cfg) {
+        Ok(c)  => c
+        Err(e) => {
+            out <- Err(e.message())
+            return
+        }
+    }
+    let mut s = c.open_stream() or panic("a stream")
+    let half = strings.repeat("s", 30000)
+    s.write(half) or panic("written")
+    time.sleep(200 * time.millisecond)
+    match c.migrate() {
+        Ok(_)  => { }
+        Err(e) => {
+            out <- Err(f"migrate: {e.message()}")
+            return
+        }
+    }
+    s.write(half) or panic("written after the move")
+    s.close_write()
+    match io.read_all(&s) {
+        Ok(back) => out <- Ok(back.len() as int)
+        Err(e)   => out <- Err(e.message())
+    }
+    c.close(0, "done")
+}
+
+@test(seeds: 20)
+fn a_client_migrates_under_the_simulator() {
+    let nw = sim.network()
+    nw.latency(2 * time.millisecond, 20 * time.millisecond)
+    nw.faults(sim.NetFaults{ reset: 0.0, partial_read: 0.0, loss: 0.02 })
+    let p = ed25519_pki()
+    let leaf = p.leaf.der()
+    let key = p.key.private_der() or panic("the key's DER")
+    let root = p.root.der()
+    let ready = chan string(1)
+    let out = chan Result[int, string](1)
+    let g = task.group()
+    sim.host("server", fn() {
+        let (lf, k, r) = (leaf.copy(), key.copy(), ready.copy())
+        g.start(fn() { mig_sim_server(lf.copy(), k.copy(), r.copy()) })
+    })
+    let addr = (<-ready) or panic("the server's address")
+    sim.host("client", fn() {
+        let (a, r, o) = (addr.copy(), root.copy(), out.copy())
+        g.start(fn() { mig_sim_client(a.copy(), r.copy(), o.copy()) })
+    })
+    match (<-out) or Err("no outcome") {
+        Ok(n)  => assert(n == 60000, f"{n} bytes echoed")
+        Err(e) => assert(false, e)
+    }
+}

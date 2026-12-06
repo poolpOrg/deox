@@ -83,7 +83,7 @@ of arguments.
 ```dx file=code/07_defaults.dx
 import "path"
 
-fn banner(text: string, width: size = 20, fill: string = "-") -> string {
+fn banner(text: string, width: int = 20, fill: string = "-") -> string {
     let mut sb = ""
     sb.push(text)
     sb.push(" ")
@@ -91,7 +91,7 @@ fn banner(text: string, width: size = 20, fill: string = "-") -> string {
     return sb
 }
 
-fn longest(first: string, rest: ..string) -> size {
+fn longest(first: string, rest: ..string) -> int {
     let mut best = first.len()
     for s in rest {
         if s.len() > best { best = s.len() }
@@ -294,7 +294,7 @@ fn finish(c: own Conn) {
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -> borrow string {
-    let mut best: size = 0
+    let mut best: int = 0
     for i in 0..words.len() {
         if words[i].len() > words[best].len() { best = i }
     }

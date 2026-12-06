@@ -1,10 +1,10 @@
 pub struct Cache {
-    capacity: size
+    capacity: int
     values: Map[string, int]
     order: List[string]  // most recently used last
 }
 
-pub fn Cache.new(capacity: size) -> Cache {
+pub fn Cache.new(capacity: int) -> Cache {
     return Cache{ capacity: capacity, values: [string, int]{}, order: [string][] }
 }
 
@@ -29,7 +29,7 @@ pub fn (c: mut Cache) put(key: string, value: int) {
     c.touch(key)
 }
 
-pub fn (c: Cache) len() -> size { return c.values.len() }
+pub fn (c: Cache) len() -> int { return c.values.len() }
 
 pub fn (c: Cache) keys() -> List[string] {
     let mut out = c.order.copy()

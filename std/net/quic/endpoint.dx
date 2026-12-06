@@ -46,6 +46,8 @@ pub enum ConnError {
     Cancelled
     /// The socket failed.
     Io(err: io.Error)
+    /// What was asked cannot be done on this connection, and why.
+    Refused(what: string)
 }
 
 /// The error as one line starting with "quic: ".
@@ -57,6 +59,7 @@ pub fn (e: ConnError) message() -> string {
         StatelessReset                 => "quic: reset by the peer"
         Cancelled                      => "quic: cancelled"
         Io(err)                        => f"quic: {err.message()}"
+        Refused(what)                  => f"quic: {what}"
     }
 }
 
@@ -160,6 +163,7 @@ enum Req {
     Watch(id: u64, reply: chan ())
     SendDatagram(data: string, reply: chan Result[(), DatagramError])
     RecvDatagram(reply: chan Result[string, ConnError])
+    Migrate(sock: net.Udp, reply: chan Result[(), string])
     Close(code: u64, reason: string)
 }
 
@@ -317,6 +321,36 @@ pub fn (c: Conn) recv_datagram() -> Result[string, ConnError] {
                     return Err(c.ended())
                 }
             }
+        }
+    }
+}
+
+/// Moves a client's connection to a new socket, and so a new local
+/// address (§9): what is sent from now goes from the new socket, to
+/// another of the server's connection IDs, with a PATH_CHALLENGE, and
+/// congestion control starts again; the old socket is closed. The
+/// streams and their data go on. Refused, the connection staying where
+/// it is, on a server's connection, before the handshake is confirmed,
+/// when the server disabled active migration or issued no spare
+/// connection ID.
+pub fn (c: Conn) migrate() -> Result[(), ConnError] {
+    let remote = c.info.get(fn(i) -> string { return i.remote.copy() })
+    let local = if strings.contains(host_of(remote), ":") { "[::]:0" } else { "0.0.0.0:0" }
+    let sock = match net.bind_udp(local) {
+        Ok(s)  => s
+        Err(e) => return Err(ConnError.Io(err: e))
+    }
+    let reply = chan Result[(), string](1)
+    if !c.post(Req.Migrate(sock: sock, reply: reply.copy())) { return Err(c.ended()) }
+    select {
+        got = <-reply => {
+            return match got or Err("the connection ended") {
+                Ok(_)    => Ok(())
+                Err(why) => Err(ConnError.Refused(what: why))
+            }
+        }
+        <-c.gone => {
+            return Err(c.ended())
         }
     }
 }
@@ -594,10 +628,24 @@ fn (o: Outlet) poke() {
 }
 
 // The task that owns a socket: it sends what comes on the outlet and
-// hands each datagram that arrives to deliver, until quit closes.
-fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan ()) {
+// hands each datagram that arrives to deliver, until quit closes. A
+// socket that comes on rebind takes the place of the one it has, which
+// is closed (Conn.migrate).
+fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), rebind: chan net.Udp) {
     s.set_stop(o.nudge.copy())
     loop {
+        select {
+            n = <-rebind => {
+                match own n {
+                    Some(fresh) => {
+                        s = fresh
+                        s.set_stop(o.nudge.copy())
+                    }
+                    None        => { }
+                }
+            }
+            _ => {}
+        }
         loop {
             select {
                 d = <-o.out => {
@@ -671,6 +719,8 @@ struct Waits {
     stops: Map[u64, chan ()]
     // The waits for a datagram, the oldest first.
     datagrams: List[chan Result[string, ConnError]]
+    // A client's: where a new socket goes to its socket task.
+    rebind: chan net.Udp?
 }
 
 fn waits() -> Waits {
@@ -683,6 +733,7 @@ fn waits() -> Waits {
         opened_uni: [u64][],
         stops: [u64, chan ()]{},
         datagrams: [chan Result[string, ConnError]][],
+        rebind: None,
     }
 }
 
@@ -708,7 +759,7 @@ fn machine_of(setup: own Setup) -> Machine! {
     }
 }
 
-fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own chan Req, gone: own chan (), ready: own chan (), info: own sync.Mutex[Info], reg: own Registry?, quit: own chan ()?) {
+fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own chan Req, gone: own chan (), ready: own chan (), info: own sync.Mutex[Info], reg: own Registry?, quit: own chan ()?, rebind: own chan net.Udp?) {
     let mut m = match machine_of(setup) {
         Ok(m)  => m
         Err(e) => {
@@ -723,6 +774,7 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
         }
     }
     let mut w = waits()
+    w.rebind = rebind
     let mut registered = [string][]
     let mut was_ready = false
     let mut counted = reg != None
@@ -895,6 +947,22 @@ fn take_req(m: mut Machine, w: mut Waits, r: own Req) {
             }
         }
         RecvDatagram(reply)       => w.datagrams.push(reply)
+        Migrate(sock, reply)      => {
+            match m.migrate() {
+                Ok(_)    => {
+                    // The socket task takes the new socket before it
+                    // sends what the move queued.
+                    match w.rebind {
+                        Some(rb) => {
+                            rb <- sock
+                            reply <- Ok(())
+                        }
+                        None     => reply <- Err("a server's connection shares its listener's socket")
+                    }
+                }
+                Err(why) => reply <- Err(why)
+            }
+        }
         Close(code, reason)       => m.close(code, reason)
     }
 }
@@ -1053,13 +1121,15 @@ fn dial_with(addr: string, cfg: own ClientConfig, lim: Limits, stop: chan ()) ->
     let deliver = inbox.copy()
     let outlet = o.copy()
     let stopped = quit.copy()
-    conn.tasks.start(fn() { socket_task(&udp, deliver, outlet, stopped) })
+    let rebind = chan net.Udp(1)
+    let rb = rebind.copy()
+    conn.tasks.start(fn() { socket_task(&udp, deliver, outlet, stopped, rb) })
     let mut setup = Some(Setup.Client(cfg: c, addr: addr.copy(), lim: lim.copy()))
     let to_gone = gone.copy()
     let to_ready = ready.copy()
     let to_info = info.copy()
     conn.tasks.start(fn() {
-        if let Some(st) = setup.take() { conn_task(st, o.copy(), inbox.copy(), reqs.copy(), to_gone.copy(), to_ready.copy(), to_info.copy(), None, Some(quit.copy())) }
+        if let Some(st) = setup.take() { conn_task(st, o.copy(), inbox.copy(), reqs.copy(), to_gone.copy(), to_ready.copy(), to_info.copy(), None, Some(quit.copy()), Some(rebind.copy())) }
     })
     select {
         <-ready => {}
@@ -1200,7 +1270,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
     let deliver = inbox.copy()
     let outlet = o.copy()
     let stopped = quit.copy()
-    kids.start(fn() { socket_task(&udp, deliver, outlet, stopped) })
+    kids.start(fn() { socket_task(&udp, deliver, outlet, stopped, chan net.Udp(1)) })
     let minter = Minter{ key: rand.bytes(32) }
     loop {
         let dg = match recv_or_quit(inbox, quit) {
@@ -1269,7 +1339,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
         let to_ready = ready.copy()
         let to_reg = reg.copy()
         kids.start(fn() {
-            if let Some(st) = setup.take() { conn_task(st, to_o.copy(), to_inbox.copy(), reqs.copy(), to_gone.copy(), to_ready.copy(), info.copy(), Some(to_reg.copy()), None) }
+            if let Some(st) = setup.take() { conn_task(st, to_o.copy(), to_inbox.copy(), reqs.copy(), to_gone.copy(), to_ready.copy(), info.copy(), Some(to_reg.copy()), None, None) }
         })
         let to_accepted = accepted.copy()
         let to_quit = quit.copy()

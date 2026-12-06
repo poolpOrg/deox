@@ -5,7 +5,7 @@ fn (b: Bad) message() -> string { return b.why.copy() }
 pub fn parse_line(line: string) -> Result[List[string], Error] {
     let mut fields = [string][]
     let mut cur = ""
-    let mut i: size = 0
+    let mut i: int = 0
     let n = line.len()
     loop {
         if i < n && line[i] == '"' {

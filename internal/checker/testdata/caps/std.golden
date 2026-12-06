@@ -149,6 +149,7 @@ net/https.serve clock
 net/https.serve_all clock
 net/https.serve_ctx clock
 net/https.serve_fn clock
+net/quic.Conn.migrate net
 net/quic.Handshake.feed random
 net/quic.client_handshake random
 net/quic.dial net random

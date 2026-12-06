@@ -18,7 +18,7 @@ pub fn to_roman(n: int) -> Option[string] {
 
 pub fn from_roman(s: string) -> Option[int] {
     let mut total = 0
-    let mut at: size = 0
+    let mut at: int = 0
     for i in 0..values.len() {
         while strings.starts_with(s[at..], symbols[i]) {
             total += values[i]

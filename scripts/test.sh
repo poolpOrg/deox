@@ -187,20 +187,24 @@ job_lint() {
 
 # The pushes ci.yml ignores are the pushes prose.yml runs for, and the
 # list is the one scripts/ci-changes.sh decides by: a path in one and
-# not in another is a push that nothing tests.
+# not in another is a push that nothing tests. apple.yml, which runs
+# main's macOS and iOS jobs, ignores the same pushes as ci.yml.
 check_paths() {
-	local want got f
+	local want got f n
 	want=$(scripts/ci-changes.sh --paths | LC_ALL=C sort)
-	for f in .github/workflows/ci.yml .github/workflows/prose.yml; do
+	for f in .github/workflows/ci.yml:2 .github/workflows/prose.yml:2 .github/workflows/apple.yml:1; do
 		# The items of every `paths:` and `paths-ignore:` list of the
-		# file: on push and on pull_request, so each twice.
+		# file: on push and on pull_request, so each twice, but in
+		# apple.yml, which has a push only.
+		n=${f##*:}
+		f=${f%:*}
 		got=$(awk -v quote="'" '
 			/^    paths(-ignore)?:/ { inlist = 1; next }
 			inlist && /^      - / { line = $0; sub(/^      - /, "", line); gsub(quote, "", line); print line; next }
 			inlist && !/^ *#/ { inlist = 0 }
 		' "$f" | LC_ALL=C sort)
-		if [ "$got" != "$(printf '%s\n%s\n' "$want" "$want" | LC_ALL=C sort)" ]; then
-			echo "$f: its paths are not, on push and on pull_request, those of scripts/ci-changes.sh --paths:" >&2
+		if [ "$got" != "$(for _ in $(seq "$n"); do printf '%s\n' "$want"; done | LC_ALL=C sort)" ]; then
+			echo "$f: its paths are not, on each of its events, those of scripts/ci-changes.sh --paths:" >&2
 			diff <(printf '%s\n' "$want") <(printf '%s\n' "$got" | uniq) >&2 || true
 			return 1
 		fi

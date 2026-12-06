@@ -192,7 +192,7 @@ pub fn size_of(n: int) -> string {
 
 /// A default is evaluated by the calls that leave the argument out:
 /// the first ran, the second was always passed.
-pub fn padded(text: string, width: size = 4, fill: string = unused_fill()) -> size {  // cov: +1 -1
+pub fn padded(text: string, width: int = 4, fill: string = unused_fill()) -> int {  // cov: +1 -1
     return text.len() + width + fill.len()  // cov: +1
 }
 
@@ -201,6 +201,6 @@ fn unused_fill() -> string {
 }
 
 /// The elements of a variadic part are arguments like any others.
-pub fn count_of(parts: ..string) -> size {
+pub fn count_of(parts: ..string) -> int {
     return parts.len()  // cov: +1
 }
