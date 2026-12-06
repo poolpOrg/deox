@@ -182,7 +182,7 @@ fn main() -> ()! {
         return Ok
     }
     if args.len() != 3 {
-        eprint("usage: diff OLD NEW | diff selftest")
+        eprintln("usage: diff OLD NEW | diff selftest")
         os.exit(2)
     }
     let old = os.read_file(args.get(1) or "").wrap("reading the old file")?
