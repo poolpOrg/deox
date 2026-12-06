@@ -1223,7 +1223,8 @@ there too, so both backends emit the same text and no module-level
 assembly was needed. Callers reach it by the prototype an
 <code>extern "c"</code> declaration gives. An interrupt entry, and a <code>"c"</code>
 function built for another architecture, are still refused by
-name.</p>
+name. (riscv64 and the interrupt entry were added in step 4's
+first part.)</p>
 <p>**The finding: a context switch belongs to a freestanding
 program.** Under the hosted runtime deox code runs on tasks'
 stacks that the scheduler manages, and a call of any <code>extern "c"</code>
@@ -1345,7 +1346,8 @@ from main, and from a comparison function that <code>qsort</code> calls, which
 checks its own locals after each call; the array is sorted and the
 handler ran once a comparison.</p>
 </li>
-<li>**<code>"interrupt"</code>, and the boot test without its <code>.S</code> files.** The
+<li>
+<p>**<code>"interrupt"</code>, and the boot test without its <code>.S</code> files.** The
 boot test's entry and its early stack are written in deox; the
 three <code>.S</code> files go. It gains a timer and an entry for it, which no
 test has today (the firmware tests only mask interrupts): the
@@ -1354,7 +1356,32 @@ nothing sets them up yet, so this step writes that too. Test: the
 kernel boots under QEMU on amd64, arm64 and riscv64 as it does
 today, takes timer interrupts through an entry written in deox, and
 counts them. No download is needed for any of it, to verify for the
-timers.</li>
+timers.</p>
+<p><em>In parts. The first is done:</em> what the boot test needs of the
+compiler before its files can go.</p>
+<ul>
+<li><strong>riscv64</strong>, brought forward from step 5 since the third <code>.S</code>
+file is its: a function written in assembly is emitted there as
+on the other two. The step-2 and step-3 programs have riscv64
+blocks and run under user-mode QEMU in <code>TestFreestanding</code>, under
+both backends: the switch saves <code>ra</code>, <code>sp</code>, <code>s0</code> to <code>s11</code> and
+<code>fs0</code> to <code>fs11</code>.</li>
+<li><strong>An interrupt entry is emitted</strong>, as a function under C's
+convention is: both are the symbol and the text that was written,
+and what differs is what the checker holds each to (no
+parameters, no clobbers, never called). Nothing runs one yet;
+the boot test's timer will.</li>
+<li>**<code>@section</code> on a function written in assembly** places it:
+<code>.pushsection NAME, "ax"</code> in place of <code>.text</code>. A kernel's entry
+goes where its linker script wants it.</li>
+</ul>
+<p>Tested by <code>TestAsmFuncEmitted</code> in internal/cgen, which holds the
+emitted text on the three architectures (the section, the label, a
+<code>sym</code>, a <code>const</code>), and by the two programs above. 32-bit targets
+are still refused by name. Left for the next parts: the entries of
+the boot test in deox with its three <code>.S</code> files removed, then its
+timers.</p>
+</li>
 <li>**riscv64, <code>386</code>, <code>arm</code> and <code>riscv32</code>**, and the Cortex-Ms'
 switch. The step-2 program on each: <code>linux/386</code> and <code>linux/arm</code>
 under the user-mode QEMU the 32-bit steps use. A PendSV switch,
