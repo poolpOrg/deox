@@ -94,6 +94,7 @@ ALSA backend (alsa_linux.dx).</p>
 <li><a href="#input"><code>pub fn input[R: Capture + shareable](cfg: Config, r: own R) -&gt; Stream[R]!</code></a></li>
 <li><a href="#param"><code>pub fn param(v: f32) -&gt; Param</code></a></li>
 <li><a href="#ring"><code>pub fn ring[T: trivial](capacity: int) -&gt; (Producer[T], Consumer[T])</code></a></li>
+<li><a href="#backend"><code>pub fn backend() -&gt; string</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -152,6 +153,10 @@ capture takes every block from now until stop.</p>
 <p>A ring of at least capacity values of T, rounded up to a power of
 two, made now so that pushing and popping allocate nothing: its two
 ends, each for one side. The memory goes with the last end dropped.</p>
+<h3 id="backend"><a href="#backend">fn backend</a></h3>
+<pre>pub fn backend() -&gt; string</pre>
+<p>The backend streams run on here: &#34;alsa&#34;, ALSA&#39;s libasound. A program asks
+to know which devices it may name: &#34;null&#34; is ALSA&#39;s.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
@@ -172,7 +177,17 @@ ends, each for one side. The memory goes with the last end dropped.</p>
 </div>
 <h3 id="Config"><a href="#Config">struct Config</a></h3>
 <pre>pub struct Config {
-    // private fields omitted
+    /// Frames a second: 48000, 44100.
+    pub rate: u32
+    /// Samples a frame, interleaved: 1 for mono, 2 for stereo.
+    pub channels: u32
+    /// Frames a block: how many render fills each time, and so the
+    /// latency the stream adds, frames / rate seconds. 256 at 48 kHz
+    /// is 5.3 ms.
+    pub frames: u32
+    /// The device by the system&#39;s name for it (&#34;hw:0&#34;, &#34;null&#34; for
+    /// ALSA&#39;s device that takes every frame), or &#34;&#34; for the default.
+    pub device: string
 }</pre>
 <p>How a stream runs.</p>
 <h3 id="Render"><a href="#Render">interface Render</a></h3>

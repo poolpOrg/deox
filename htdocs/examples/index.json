@@ -364,6 +364,13 @@
   "kind": "example"
  },
  {
+  "name": "tone",
+  "file": "examples/tone.dx",
+  "title": "A sine on the default audio output, at a frequency the main task sets while the audio thread plays it.",
+  "wasm": false,
+  "kind": "example"
+ },
+ {
   "name": "tpl",
   "file": "examples/tpl.dx",
   "title": "Fill a text template from a JSON document.",

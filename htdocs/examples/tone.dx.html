@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/tone.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>tone.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/tone.dx">Run in the playground</a> <a class="btn" href="tone.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// tone: a sine on the default audio output, at a frequency the main
+// task sets while the audio thread plays it.
+//
+//   tone HZ...       play each frequency for half a second, in turn
+//   tone selftest    check the samples, then play a second where a
+//                    device is sure to be there
+//
+// The audio thread calls render for every block, and render is
+// @realtime: the checker refuses anything it reaches that allocates,
+// locks, waits or makes a system call (docs/audio.md). The frequency is
+// an audio.Param, an f32 the main task sets and the callback reads,
+// neither waiting. The phase carries from one block to the next and
+// across a change of frequency, so a new note starts where the last
+// one stopped and nothing clicks.
+//
+// It plays through ALSA on Linux, CoreAudio on macOS and AAudio on
+// Android. The selftest plays on ALSA's "null" device, which needs no
+// sound card, and on Android's default output; elsewhere it checks the
+// samples only, since a machine that builds may have no output.
+import "audio"
+import "math"
+import "os"
+import "strings"
+import "time"
+
+const rate: u32 = 48000
+const gain: f64 = 0.2
+
+struct Sine : audio.Render {
+    phase: f64
+    // Radians a frame for each hertz: 2π over the rate.
+    turn: f64
+    // The peak, of 1. It and turn are fields because render cannot
+    // read a package constant yet (#854).
+    gain: f64
+    freq: audio.Param
+    frames: u64
+}
+
+@realtime
+fn (s: mut Sine) render(out: mut []f32, channels: int) {
+    let step = s.turn * s.freq.get() as f64
+    let mut c = 0
+    let mut sample: f32 = 0.0
+    for i in 0..out.len() {
+        // One sample a frame, written to each of its channels.
+        if c == 0 {
+            sample = (s.gain * math.sin(s.phase)) as f32
+            s.phase += step
+            if s.phase &gt;= 2.0 * math.pi { s.phase -= 2.0 * math.pi }
+            s.frames = u64.wrapping_add(s.frames, 1)
+        }
+        out[i] = sample
+        c = int.wrapping_add(c, 1)
+        if c &gt;= channels { c = 0 }
+    }
+}
+
+fn sine(freq: audio.Param) -&gt; Sine {
+    return Sine{ phase: 0.0, turn: 2.0 * math.pi / rate as f64, gain: gain, freq: freq.copy(), frames: 0 }
+}
+
+// A frequency a stream of this rate can play: above 0 and below half
+// the rate.
+fn hz(arg: string) -&gt; f32 {
+    let f = strings.parse_float(arg) or 0.0
+    if !(f &gt; 0.0 &amp;&amp; f &lt; rate as f64 / 2.0) {
+        eprint(f"tone: {arg} is not a frequency between 0 and {rate / 2} Hz")
+        os.exit(2)
+    }
+    return f as f32
+}
+
+fn play(notes: []string) -&gt; ()! {
+    let mut freqs = [f32][]
+    for n in notes { freqs.push(hz(n)) }
+    let freq = audio.param(freqs[0])
+    let stream = audio.output(audio.config(rate, 2), sine(freq.copy()))?
+    for f in freqs {
+        freq.set(f)
+        time.sleep(500 * time.millisecond)
+    }
+    discard stream.stop()
+    return Ok
+}
+
+// How many times samples goes from below zero to zero or above: the
+// frequency, over a second.
+fn rises(samples: []f32) -&gt; int {
+    let mut n = 0
+    for i in 1..samples.len() {
+        if samples[i - 1] &lt; 0.0 &amp;&amp; samples[i] &gt;= 0.0 { n += 1 }
+    }
+    return n
+}
+
+// The largest step between two samples, and the largest sample.
+fn extremes(samples: []f32) -&gt; (f64, f64) {
+    let mut jump = 0.0
+    let mut peak = 0.0
+    for i in 0..samples.len() {
+        let x = math.abs(samples[i] as f64)
+        if x &gt; peak { peak = x }
+        if i &gt; 0 {
+            let d = math.abs(samples[i] as f64 - samples[i - 1] as f64)
+            if d &gt; jump { jump = d }
+        }
+    }
+    return (jump, peak)
+}
+
+fn check(ok: bool, what: string) {
+    if !ok {
+        eprint(f"tone: selftest: {what}")
+        os.exit(1)
+    }
+}
+
+// The samples, with no device: a second at 440 Hz, then a second at
+// 880 Hz from the same state.
+fn offline() -&gt; ()! {
+    let freq = audio.param(440.0)
+    let mut s = sine(freq.copy())
+    // Blocks of 480 frames, so that a second is a whole number of them
+    // and the second second starts where the first ended.
+    let cfg = audio.Config{ rate: rate, channels: 1, frames: 480, device: "" }
+    let low = audio.render_offline(&amp;s, cfg, rate as int)?
+    freq.set(880.0)
+    let high = audio.render_offline(&amp;s, cfg, rate as int)?
+    check(low.len() == rate as int &amp;&amp; high.len() == rate as int, "a second is not 48000 samples")
+    let a = rises(low[..])
+    let b = rises(high[..])
+    check(a &gt;= 439 &amp;&amp; a &lt;= 441, f"a second at 440 Hz rises {a} times")
+    check(b &gt;= 879 &amp;&amp; b &lt;= 881, f"a second at 880 Hz rises {b} times")
+    let mut both = [f32][]
+    for x in low { both.push(x) }
+    for x in high { both.push(x) }
+    let (jump, peak) = extremes(both[..])
+    check(peak &gt; 0.199 &amp;&amp; peak &lt;= 0.2001, f"the peak is {peak}, not 0.2")
+    // No step larger than the faster sine's own, where the note changes
+    // or anywhere else.
+    let most = gain * 2.0 * math.pi * 880.0 / rate as f64
+    check(jump &lt;= most * 1.001, f"a step of {jump} between two samples, above {most}: a click")
+    print("440 Hz, then 880 Hz from the same phase: the samples are a sine's")
+    // Two channels hold the same sample.
+    let mut t = sine(audio.param(440.0))
+    let stereo = audio.render_offline(&amp;t, audio.config(rate, 2), 512)?
+    for i in 0..512 {
+        check(stereo[2 * i] == stereo[2 * i + 1], f"frame {i}'s two channels differ")
+        check(stereo[2 * i] == low[i], f"frame {i} in stereo is not the mono sample")
+    }
+    print("stereo: both channels carry it")
+    return Ok
+}
+
+// A second of the tone on device: the stream must render a second's
+// blocks before five have passed.
+fn on_device(device: string, name: string) -&gt; ()! {
+    let cfg = audio.Config{ rate: rate, channels: 2, frames: 256, device: device.copy() }
+    let stream = audio.output(cfg, sine(audio.param(440.0)))?
+    let want = (rate / cfg.frames) as u64
+    let mut waited = 0
+    while stream.blocks() &lt; want &amp;&amp; waited &lt; 5000 {
+        time.sleep(time.millisecond)
+        waited += 1
+    }
+    let s = stream.stop()
+    check(s.frames &gt;= rate as u64, f"{name} took {s.frames} frames in five seconds, not a second's {rate}")
+    print(f"{name}: a second played")
+    return Ok
+}
+
+fn selftest() -&gt; ()! {
+    offline()?
+    let backend = audio.backend()
+    if backend == "alsa" {
+        on_device("null", "ALSA's null device")?
+    } else if backend == "aaudio" {
+        on_device("", "AAudio's default output")?
+    } else if backend == "" {
+        print("no audio backend on this system: not played")
+    } else {
+        print(f"{backend}: not played, a machine that builds may have no output")
+    }
+    return Ok
+}
+
+fn main() {
+    let args = os.args()
+    let cmd = (args.get(1) or "").copy()
+    let done = if cmd == "selftest" &amp;&amp; args.len() == 2 {
+        selftest()
+    } else if args.len() &gt;= 2 &amp;&amp; cmd != "selftest" {
+        play(args[1..])
+    } else {
+        eprint("usage: tone HZ... | tone selftest")
+        os.exit(2)
+    }
+    if let Err(e) = done {
+        eprint(f"tone: {e.message()}")
+        os.exit(1)
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

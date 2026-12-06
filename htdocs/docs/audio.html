@@ -34,9 +34,10 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>audio.md</b></nav>
 <main>
 <h1 id="audio-a-design-sketch"><a href="#audio-a-design-sketch">Audio: a design sketch</a></h1>
-<p>Status: built, in four steps: this page, <code>std/audio</code> on ALSA and
-CoreAudio, bounded time under <code>@realtime</code> (#539), and a CLAP plug-in
-in examples/clap. Each <em>Done</em> paragraph says what was built and how it
+<p>Status: built, in seven steps: this page, <code>std/audio</code> on ALSA and
+CoreAudio, bounded time under <code>@realtime</code> (#539), a CLAP plug-in in
+examples/clap, output and input on Android through AAudio (#742), and
+examples/tone.dx, which plays on all three. Each <em>Done</em> paragraph says what was built and how it
 is tested. It was written to find out whether a deoxlang program can
 make and take sound through the system's own API, with the audio
 callback checked by <code>@realtime</code> from its first line to the last, and
@@ -553,14 +554,38 @@ front and asserts that four blocks are captured.</p>
 </li>
 </ol>
 <ol>
-<li><strong>A tone everywhere, and the persona's line:</strong> the example that
+<li>
+<p><strong>A tone everywhere, and the persona's line:</strong> the example that
 plays a tone, step 2's "not done", as <code>examples/tone</code>: a sine at a
 <code>Param</code>'s frequency on the default output of Linux, macOS and
 Android. Tested by its selftest, which plays a second of it on
 ALSA's <code>null</code> device, and on Android by a run of it in CI's
 emulator, whose exit code says whether the stream rendered its
 blocks. This step updates <code>htdocs/personas.html</code>'s line on audio
-for the games persona.</li>
+for the games persona.</p>
+<p><em>Done.</em> <code>examples/tone.dx</code> plays each frequency it is given for
+half a second on the default output, in stereo: its <code>Render</code> reads
+the frequency from a <code>Param</code> the main task sets, and keeps its phase
+from one block to the next and across a change of frequency, so a
+new note starts where the last one stopped. Its selftest renders a
+second at 440 Hz and a second at 880 Hz offline and checks that the
+samples rise through zero 440 and 880 times, peak at 0.2, and never
+step further than the faster sine does, at the change or anywhere;
+it then plays a second where a device is sure to be there: ALSA's
+<code>null</code> device on Linux, and AAudio's default output on Android,
+where it fails unless a second's blocks are rendered within five
+seconds. <code>scripts/selftests.sh</code> runs it on every system CI has,
+Android's emulator among them (<code>scripts/test.sh ci-job
+android-emulator</code>); on macOS, and on Windows and iOS, which have no
+backend, it checks the samples only, since CI's machines there have
+no output to count on. Two things in <code>std/audio</code> came with it.
+<code>backend()</code> names the backend streams run on, <code>"alsa"</code>,
+<code>"coreaudio"</code>, <code>"aaudio"</code> or <code>""</code>, which is how the selftest knows
+that <code>null</code> is a device here. And <code>Config</code>'s fields are <code>pub</code>: until
+now a program outside the package could build a <code>Config</code> only
+through <code>config</code>, so it could choose neither the frames of a block
+nor a device.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
