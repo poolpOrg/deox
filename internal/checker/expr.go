@@ -321,6 +321,20 @@ func takeApart(v *types.Var) string {
 // field of one cannot be: the variable is dropped whole when its scope
 // ends, the field with it. What remains is a value with no place.
 func (c *Checker) yieldOwned(op *operand) {
+	if op != nil && op.mode == value && op.borrowed && (op.mixed || op.tempRef) && op.typ != nil && types.IsValue(op.typ) && !isView(op.typ) {
+		// A value that borrows from something this branch made and
+		// drops where it ends: a temporary it reads into (f()[0]), or
+		// the result of an if or a match inside it one branch of which
+		// borrows and another makes. The branch yields a copy, not a
+		// borrow of what is about to be dropped.
+		c.consume(op, "be the value of this branch")
+		return
+	}
+	c.yieldVar(op)
+}
+
+// yieldVar is yieldOwned for a branch that yields a variable it owns.
+func (c *Checker) yieldVar(op *operand) {
 	if op == nil || op.mode != value || op.borrowed || op.v == nil || op.typ == nil || types.IsTrivial(op.typ) {
 		return
 	}
@@ -5830,7 +5844,13 @@ func (c *Checker) ifExpr(e *ast.IfExpr, want types.Type) *operand {
 		case *ast.IfStmt:
 			elseOp = c.ifExpr(&ast.IfExpr{If: el}, want)
 		}
-		c.yieldOwned(elseOp)
+		if _, chain := s.Else.(*ast.IfStmt); chain {
+			// else if: the backends give its branches this if's own
+			// result, so nothing is yielded from one to the other.
+			c.yieldVar(elseOp)
+		} else {
+			c.yieldOwned(elseOp)
+		}
 	}
 	c.mergeMoves(m1, t1)
 	if thenOp.mode == invalid || elseOp == nil || elseOp.mode == invalid {
