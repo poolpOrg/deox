@@ -12,7 +12,7 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
     square(a, "det", "a determinant")
     let n = a.nr
     if n == 0 { return T.one() }
-    let mut m = a.es.copy()
+    let mut m = a.es
     let mut negate = false
     let mut prev = T.one()
     for k in 0..n - 1 {
@@ -23,9 +23,9 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
             swap_rows(&m, n, p, k)
             negate = !negate
         }
-        let pivot = m[k * n + k].copy()
+        let pivot = m[k * n + k]
         for i in k + 1..n {
-            let f = m[i * n + k].copy()
+            let f = m[i * n + k]
             for j in k + 1..n {
                 let v = (m[i * n + j] * pivot - f * m[k * n + j]) / prev
                 m[i * n + j] = v
@@ -33,7 +33,7 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
         }
         prev = pivot
     }
-    let d = m[n * n - 1].copy()
+    let d = m[n * n - 1]
     return if negate { -d } else { d }
 }
 

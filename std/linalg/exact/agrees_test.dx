@@ -215,7 +215,7 @@ fn zz_case(r: mut Xor) -> string {
     let sat = s * a * t
     for i in 0..a.rows() {
         for j in 0..a.cols() {
-            let want = if i == j { ds[i].copy() } else { bigint.zero() }
+            let want = if i == j { ds[i] } else { bigint.zero() }
             assert(sat.at(i, j) == want, f"{a}: s * a * t is not diagonal")
         }
     }
