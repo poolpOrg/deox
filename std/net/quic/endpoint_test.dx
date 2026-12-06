@@ -187,9 +187,9 @@ fn close_after(stop: own chan (), ms: int) {
     // A short idle timeout: the client's CONNECTION_CLOSE is one
     // datagram, which may be lost, and then the server's wait ends
     // with its idle timeout rather than the peer's code.
-    let mut cfg = server_cfg(p)
-    cfg.params.max_idle_timeout = 2000
-    let l = listen("127.0.0.1:0", cfg) or panic("listen")
+    let mut lim = limits()
+    lim.idle_timeout = 2000
+    let l = listen_with("127.0.0.1:0", server_cfg(p), lim, 64) or panic("listen")
     let c = dial(l.addr(), client_cfg(p)) or panic("dial")
     let srv = l.accept() or panic("accept")
     // A wait for a stream the server never opens, ended by stop.
