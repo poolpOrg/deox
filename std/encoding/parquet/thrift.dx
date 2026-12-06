@@ -10,7 +10,7 @@ enum Tv {
     Int(x: i64)
     Bin(x: string)
     Flag(x: bool)
-    Dbl(x: f64)
+    Dbl(x: float)
     Seq(xs: List[Tv])
     Rec(r: Rec)
 }
@@ -112,7 +112,7 @@ fn (t: mut Thrift) value(kind: u8) -> Tv! {
             let mut bits: u64 = 0
             for k in 0..8 as int { bits = bits | ((t.data[t.pos + k] as u64) << (8 * k)) }
             t.pos += 8
-            Ok(Dbl(x: f64.from_bits(bits)))
+            Ok(Dbl(x: float.from_bits(bits)))
         }
         8         => {
             let n = t.varint()?

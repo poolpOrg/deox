@@ -8,7 +8,7 @@ fn str_at(v: Value, key: string) -> string {
     }
 }
 
-fn num_at(v: Value, key: string) -> f64 {
+fn num_at(v: Value, key: string) -> float {
     return match v.get(key) {
         Some(x) => x.as_number() or 0.0
         None    => 0.0
@@ -115,7 +115,7 @@ fn accepted(text: string) -> bool {
 }
 
 // The first element of a parsed array, as a number.
-fn first_number(text: string) -> f64 {
+fn first_number(text: string) -> float {
     let v = parse(text) or return -12345.0
     return match v.at(0) {
         Some(x) => x.as_number() or -12345.0

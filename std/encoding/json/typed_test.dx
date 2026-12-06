@@ -12,7 +12,7 @@ struct Shape {
     corners: List[Point]
     centre: Point?
     sides: i64
-    area: f64
+    area: float
     filled: bool
     tags: List[string]
     note: string?

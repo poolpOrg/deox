@@ -82,7 +82,7 @@ jobs:
 }
 
 struct Limits {
-    cpu: f64
+    cpu: float
     replicas: i64
     names: List[string]
     enabled: bool
@@ -94,7 +94,7 @@ struct Hidden {
 }
 
 // decode[T](text) is refused with exactly want.
-fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string, want: string) {
+fn mismatch[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string, want: string) {
     match decode[T](text) {
         Ok(_)  => panic(f"{text} was decoded; want {want}")
         Err(e) => assert(e.message() == want, f"{text}: {e.message()}, not {want}")

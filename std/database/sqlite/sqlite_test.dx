@@ -328,7 +328,7 @@ struct Account {
     pub id: int
     pub name: string
     pub email: string?
-    pub balance: f64
+    pub balance: float
     pub open: bool
     pub visits: i64?
 }
@@ -375,7 +375,7 @@ struct NewAccount {
     pub id: int
     pub name: string
     pub email: string?
-    pub balance: f64
+    pub balance: float
     pub open: bool
     pub visits: i64?
 }
