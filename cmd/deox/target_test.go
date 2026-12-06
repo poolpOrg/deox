@@ -837,9 +837,6 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 	// out at the target's pointer width (docs/microcontrollers.md, step 2).
 	backends := []string{"c", "llvm"}
 	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs", "tensorkernels", "simd"} {
-		if ex == "inlineasm" && tg.Arch == "arm" {
-			continue // compiled from docs/asm.md, step 8
-		}
 		if tg.Arch == "386" && (ex == "floatstructs" || ex == "tensorkernels") {
 			// i386 returns C's float complex in edx:eax and a struct of two
 			// floats through memory, so the one is not the other there;

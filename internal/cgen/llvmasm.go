@@ -80,6 +80,8 @@ func (l *llGen) asmStmt(s *ast.AsmStmt) {
 			cons = append(cons, "~{dirflag}", "~{fpsr}", "~{flags}")
 		case "arm64":
 			cons = append(cons, "~{cc}")
+		case "arm":
+			cons = append(cons, "~{cpsr}")
 		}
 	}
 	template := p.redZone(asmText(p, func(c byte) string {
@@ -169,10 +171,7 @@ func (l *llGen) asmCode(op *asmOp, arch string) string {
 // asmIR is the IR type of an operand's register.
 func (l *llGen) asmIR(op *asmOp) string {
 	if op.t == nil {
-		if l.g.info.Target.Resolve().Arch == "386" {
-			return "i32"
-		}
-		return "i64"
+		return l.scalar(asmBlankType(op, l.g.info.Target.Resolve().Arch))
 	}
 	return l.scalar(asmRegType(op.t))
 }
