@@ -34,7 +34,7 @@ fn fake_open(key: string, nonce: string, sealed: string, aad: string) -> string!
 
 // A value can be copied and picked at run time.
 @test fn values_are_ordinary_values() {
-    let mut list = List[Aead]()
+    let mut list = [Aead][]
     list.push(new("One", 4, 2, 16, fake_seal, fake_open))
     list.push(new("Two", 4, 3, 16, fake_seal, fake_open))
     let mut names = ""

@@ -175,7 +175,7 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
     let vs = variants()
     for v in vs {
         let data = input(3 * v.block + 1)
-        let mut raw = List[u8]()
+        let mut raw = [u8][]
         for i in 0..data.len() { raw.push(data[i]) }
         let fresh = v.fresh
         for n in 0..data.len() + 1 {
@@ -374,7 +374,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
 }
 
 fn secrets(s: string) -> List[Secret[u8]] {
-    let mut xs = List[Secret[u8]]()
+    let mut xs = [Secret[u8]][]
     for i in 0..s.len() { xs.push(s[i]) }
     return xs
 }
@@ -388,7 +388,7 @@ fn revealed(xs: []Secret[u8]) -> string {
 // The places to cut n bytes fed to a function of the given rate: both
 // ends and either side of every block boundary.
 fn cuts(n: size, rate: size) -> List[size] {
-    let mut at = List[size]()
+    let mut at = [size][]
     at.push(0)
     let mut b = rate
     while b <= n + 1 {
@@ -457,7 +457,7 @@ fn cuts(n: size, rate: size) -> List[size] {
             for i in 0..pieces.len() {
                 let k: size = pieces[i]
                 if i % 2 == 0 {
-                    let mut buf = List[Secret[u8]]()
+                    let mut buf = [Secret[u8]][]
                     for _ in 0..k { buf.push(0) }
                     o.read_secret(&buf[..])
                     got.push(revealed(buf[..]))

@@ -28,7 +28,7 @@ fn fetch(m: Shared, s: Shape, lane: size, column: size, out: mut [128]u64) {
 // to a slice that is being written, and reads every other block it
 // needs through `fetch`.
 fn fill_piece(m: Shared, s: Shape, pass: size, slice: size, lane: size) {
-    let mut mine = m.pieces[4 * lane + slice].swap(List[u64]())
+    let mut mine = m.pieces[4 * lane + slice].swap([u64][])
     let counted = independent(s, pass, slice)
     let mut input = address_input(s, pass, lane, slice)
     let mut addr = [128]u64{}
@@ -80,7 +80,7 @@ fn fill_piece(m: Shared, s: Shape, pass: size, slice: size, lane: size) {
 // The lanes of each slice by as many tasks of a scope, which borrow the
 // memory, in one piece per lane and slice, from this frame.
 fn run_tasks(s: Shape, h0: mut [72]u8, n: size) -> string {
-    let mut m = Shared{ pieces: List() }
+    let mut m = Shared{ pieces: [] }
     for lane in 0..s.lanes {
         for slice in 0..4 as size {
             let mut words = List.filled(128 * s.seg, 0 as u64)

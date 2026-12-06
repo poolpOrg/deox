@@ -98,7 +98,7 @@ fn fe_of64(f: Fe64) -> Fe {
     ]
     for i in 0..10 as size { assert(fe64_hex(fe64_words(words[i])) == want[i], f"the encoding of edge {i}") }
     let mut x: u64 = 88172645463325252
-    let mut elems = List[Fe64]()
+    let mut elems = [Fe64][]
     for w in words { elems.push(fe64_words(w)) }
     for _ in 0..40 {
         let mut w = [4]u64{}
@@ -139,7 +139,7 @@ fn ladders_agree(k: [32]Secret[u8], u: [32]Secret[u8], what: string) {
         x = x ^ (x << 17)
         return u8.truncate(x >> 32)
     }
-    let mut us = List[Fe64]()
+    let mut us = [Fe64][]
     let edges: [9]string = [
         "0000000000000000000000000000000000000000000000000000000000000000",
         "0100000000000000000000000000000000000000000000000000000000000000",

@@ -328,7 +328,7 @@ fn strcmp_case[K: size](f: List[string]) -> ()! {
 
 // b with the 12-bit coefficient i set to v.
 fn with_coefficient(b: string, i: size, v: u16) -> string {
-    let mut xs = List[u8]()
+    let mut xs = [u8][]
     for k in 0..b.len() { xs.push(b[k]) }
     let at = 3 * (i / 2)
     if i % 2 == 0 {
