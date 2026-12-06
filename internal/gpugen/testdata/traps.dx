@@ -30,6 +30,6 @@ fn main() -> Result[(), gpu.Error] {
     } else {
         dev.run(peek, 300, xs, &ys)?
     }
-    print("not reached")
+    println("not reached")
     return Ok(())
 }

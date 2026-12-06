@@ -490,7 +490,7 @@ func TestHTMLFixtures(t *testing.T) {
 	}
 	for _, want := range []string{
 		"&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt; &amp; <code>a &lt; b</code>", // the overview
-		"<pre><code>let p = shapes.origin()\nif p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>",
+		"<pre><code>let p = shapes.origin()\nif p.x &lt; 1.0 { println(&#34;&lt;left&gt;&#34;) }</code></pre>",
 		"<li>a Shape is an enum over them,\nand this line continues the item.</li>",
 		"g.get(0) or panic(&#34;&lt;empty&gt;&#34;)", // a fenced block
 		// Option is the prelude's, which is not in this set: no link.

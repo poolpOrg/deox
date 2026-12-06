@@ -1,4 +1,4 @@
 fn main() {
     let t = (1, 2)
-    print(f"{t.}")
+    println(f"{t.}")
 }
