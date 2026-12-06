@@ -34,10 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>course.md</b></nav>
 <main>
 <h1 id="a-course-with-graded-exercises-a-design-sketch"><a href="#a-course-with-graded-exercises-a-design-sketch">A course with graded exercises: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 3 are done: docs/course/ holds the
+<p>Status: being built. Steps 1 to 4 are done: docs/course/ holds the
 course's README and chapter 1 with two exercises, which
-internal/tutorial checks, and <code>deox web -test</code> runs a package's tests
-in a page. The page finds out what a teacher needs in order to hand
+internal/tutorial checks, <code>deox web -test</code> runs a package's tests
+in a page, and the playground opens an exercise and runs its tests.
+The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with <code>deox test</code>, each opening in the playground, all of it kept
 working by the same checks that keep the tutorial working.</p>
@@ -246,13 +247,38 @@ aside.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Exercises in the playground.</strong> <code>/api/test</code> in cmd/deox-play, the
+<li>
+<p><strong>Exercises in the playground.</strong> <code>/api/test</code> in cmd/deox-play, the
 two tabs and the "Run the tests" button in htdocs/playground.js, and
 the exercises in <code>examples/index.json</code> under a kind of their own,
 with a button under each <code>exercise=</code> block. Test: deox-play's tests
 post a starter and its tests and get a module, and the cache and the
 limits apply. <code>scripts/test.sh check-htdocs</code> passes, and the button
-opens chapter 1's exercises in a browser.</li>
+opens chapter 1's exercises in a browser.</p>
+<p><em>Done.</em> <code>POST /api/test</code> in cmd/deox-play takes a package's files as
+JSON, <code>{"files": {"greet.dx": "...", "greet_test.dx": "..."}}</code>, and
+answers with the module <code>deox web -test</code> builds, or with the
+compiler's errors, which name a file by its name alone. A file has a plain lower-case name that ends in
+<code>.dx</code>, a package has at most 8 files and one of them is a
+<code>_test.dx</code>, and the body is held to the source limit; the slots, the
+timeout and the cache are <code>/api/compile</code>'s, the cache keyed by every
+name and file. The service serves <code>deox_test.js</code> and the host it
+imports at <code>/api/deox_test.js</code> and <code>/api/deox_host.js</code>. build.py
+lists each exercise a page shows in <code>examples/index.json</code> with the
+kind <code>exercise</code>, its starter as <code>file</code> and its tests as <code>tests</code>, and
+puts "Do this exercise in the playground" under its <code>exercise=</code>
+block. The playground opens the starter in the editor and each test
+file in a read-only tab; "Run the tests" posts the starter as edited
+with the tests as they were loaded, runs each test in a fresh
+instance and prints <code>deox test</code>'s report. A shared link holds the
+tests with the answer. deox-play's tests post an exercise to a fake
+compiler: a module comes back, a second post is a cache hit, a
+changed file or name is not, a refused build is a 422, a slow one a
+504, and a body that is not an exercise is a 400. The tests were run
+in a browser by hand: chapter 1's starters fail every test and its
+solutions pass them. nginx limits <code>/api/test</code> as it limits
+<code>/api/compile</code> and <code>/api/fmt</code> (deploy/README.md).</p>
+</li>
 </ol>
 <ol>
 <li><strong>The chapters,</strong> in three PRs of four chapters each, every

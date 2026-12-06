@@ -73,6 +73,9 @@ where every function you write says <code>panic("todo")</code> for now, and a
 file of tests, which is where the exercise is stated exactly. Run the
 tests from the exercise's directory:</p>
 <pre class="code">deox test .</pre>
+<p>On the website, the button under an exercise opens it in the
+playground, where <strong>Run the tests</strong> does the same with nothing to
+install.</p>
 <p>Each test that passes is a point. At the start every test fails and
 says which function is left to write. Edit the functions until every
 line says <code>ok</code>. Do not change the tests: they are what grades you.</p>
@@ -86,6 +89,7 @@ given.</p>
 fn greet(name: string) -&gt; string {
     panic("todo: greet")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/01_greet/greet.dx">Do this exercise in the playground</a></p>
 <p>The tests:</p>
 <pre class="code" data-lang="dx">@test fn greets_a_name() =&gt; assert(greet("Ada") == "hello, Ada", greet("Ada"))
 
@@ -112,6 +116,7 @@ fn split(seconds: int) -&gt; (int, int) {
 fn clock(seconds: int) -&gt; string {
     panic("todo: clock")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/01_clock/clock.dx">Do this exercise in the playground</a></p>
 <p>The tests:</p>
 <pre class="code" data-lang="dx">@test fn splits_whole_minutes() {
     let (m, s) = split(120)

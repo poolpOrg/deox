@@ -1045,5 +1045,25 @@
    "args": "--help",
    "files": {}
   }
+ },
+ {
+  "name": "01_greet",
+  "file": "docs/course/code/01_greet/greet.dx",
+  "tests": [
+   "docs/course/code/01_greet/greet_test.dx"
+  ],
+  "title": "1. Values, functions and printing",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "01_clock",
+  "file": "docs/course/code/01_clock/clock.dx",
+  "tests": [
+   "docs/course/code/01_clock/clock_test.dx"
+  ],
+  "title": "1. Values, functions and printing",
+  "wasm": true,
+  "kind": "exercise"
  }
 ]
