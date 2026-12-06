@@ -495,13 +495,14 @@ jobs:
           # interop tests; valgrind; python3; the Vulkan loader, which
           # a program that imports gpu links, and lavapipe, which runs
           # its kernels; GTK 4 and Xvfb, for the program that opens a
-          # window through gtk/gtk.h (docs/gui.md, step 5); i686's gcc
-          # and C library, which TestAsmCompilers386 compiles linux/386's
-          # asm blocks with (docs/asm.md, step 7).
+          # window through gtk/gtk.h (docs/gui.md, step 5); i686's and
+          # armhf's gcc and C library, which TestAsmCompilers386 and
+          # #736's TestAsmCompilersArm compile linux/386's and linux/arm's
+          # asm blocks with (docs/asm.md, steps 7 and 8).
           - half: c
             packages: >-
               gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
-              gcc-i686-linux-gnu libc6-dev-i386-cross
+              gcc-i686-linux-gnu libc6-dev-i386-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
               zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
               libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers
               libgtk-4-dev xvfb xauth
