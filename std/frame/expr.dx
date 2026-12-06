@@ -799,7 +799,7 @@ fn (e: Expr) eval(f: Frame) -> Column! {
 }
 
 // The value of a Dec or I64 column at row i as a Decimal.
-fn (c: Column) dec_at(i: size, name: string) -> decimal.Decimal! {
+fn (c: Column) dec_at(i: int, name: string) -> decimal.Decimal! {
     return match c.kind {
         Dec(_) => c.dval(i)
         _      => Ok(decimal.from_i64(c.ival(i)))
@@ -808,7 +808,7 @@ fn (c: Column) dec_at(i: size, name: string) -> decimal.Decimal! {
 
 // Pushes the value of c at row i, null or not, as a value of type t:
 // c's own type, or an I64 into a Dec.
-fn (b: mut Builder) push_as(c: Column, i: size, t: Type, name: string) -> ()! {
+fn (b: mut Builder) push_as(c: Column, i: int, t: Type, name: string) -> ()! {
     let ok = !c.null(i)
     match t {
         Dec(s) => {
@@ -852,7 +852,7 @@ fn three_way(less: bool, equal: bool) -> int {
     return if less { -1 } else if equal { 0 } else { 1 }
 }
 
-fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: size) -> Column! {
+fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: int) -> Column! {
     let mut out = builder()
     match op {
         And | Or => {
@@ -932,7 +932,7 @@ fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: size) -> Co
     return Ok(column_of(name, kind, buf, valid, n, nulls))
 }
 
-fn int_op(op: Op, x: i64, y: i64, name: string, row: size) -> i64! {
+fn int_op(op: Op, x: i64, y: i64, name: string, row: int) -> i64! {
     let r = match op {
         Add => i64.checked_add(x, y)
         Sub => i64.checked_sub(x, y)
@@ -948,7 +948,7 @@ fn int_op(op: Op, x: i64, y: i64, name: string, row: size) -> i64! {
     }
 }
 
-fn negate(c: Column, kind: Type, name: string, n: size) -> Column! {
+fn negate(c: Column, kind: Type, name: string, n: int) -> Column! {
     let mut out = builder()
     for i in 0..n {
         let ok = !c.null(i)
@@ -965,7 +965,7 @@ fn negate(c: Column, kind: Type, name: string, n: size) -> Column! {
     return Ok(out.finish(name, kind))
 }
 
-fn absolute(c: Column, kind: Type, name: string, n: size) -> Column! {
+fn absolute(c: Column, kind: Type, name: string, n: int) -> Column! {
     let mut out = builder()
     for i in 0..n {
         let ok = !c.null(i)
@@ -985,7 +985,7 @@ fn absolute(c: Column, kind: Type, name: string, n: size) -> Column! {
     return Ok(out.finish(name, kind))
 }
 
-fn cast_i64(c: Column, name: string, n: size) -> Column! {
+fn cast_i64(c: Column, name: string, n: int) -> Column! {
     let mut out = builder()
     for i in 0..n {
         let ok = !c.null(i)
@@ -1008,7 +1008,7 @@ fn cast_i64(c: Column, name: string, n: size) -> Column! {
     return Ok(out.finish(name, Type.I64))
 }
 
-fn to_dec(c: Column, scale: u32, mode: decimal.Rounding, name: string, n: size) -> Column! {
+fn to_dec(c: Column, scale: u32, mode: decimal.Rounding, name: string, n: int) -> Column! {
     let mut out = builder()
     for i in 0..n {
         if c.null(i) {
@@ -1065,7 +1065,7 @@ pub fn (f: Frame) filter(mask: Expr) -> Frame! {
     let t = mask.kind_in(f)?
     if !same_kind(t, Bool) { return Err(mistyped(f"filter of {t.name()} {mask}; filter takes a bool mask, as {mask.receiver()}.gt(...) gives")) }
     let m = mask.eval(f)?
-    let mut keep = [size][]
+    let mut keep = [int][]
     for i in 0..f.height {
         if !m.null(i) && m.bval(i) { keep.push(i) }
     }

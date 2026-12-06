@@ -14,7 +14,7 @@ fn system_temp_dir() -> string {
 // The index of the last separator of path: a slash or a backslash. The
 // colon after a drive letter is not one, so the drive itself is never
 // taken for a directory to make.
-fn last_separator(path: string) -> size? {
+fn last_separator(path: string) -> int? {
     let mut i = path.len()
     while i > 0 {
         i -= 1

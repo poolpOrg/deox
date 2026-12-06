@@ -7,7 +7,7 @@ import "crypto/rand"
 
 /// A uniformly random Int from 0 up to 2^bits, from the operating
 /// system's generator.
-pub fn random_bits(bits: size) -> Int {
+pub fn random_bits(bits: int) -> Int {
     let n = (bits + 7) / 8
     let raw = rand.bytes(n)
     let mut m = List[u64].filled((n + 7) / 8, 0)

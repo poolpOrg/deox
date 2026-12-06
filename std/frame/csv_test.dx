@@ -83,7 +83,7 @@ fn ledger() -> List[Ledger] {
         "str",
         "decimal[38,2]",
     ]
-    for k in 0..10 as size {
+    for k in 0..10 as int {
         assert(f.cols[k].kind().name() == want[k], f"column {f.cols[k].name()} is {f.cols[k].kind().name()} where {want[k]}")
     }
     assert(f.height() == 3, "three rows")
@@ -123,7 +123,7 @@ fn ledger() -> List[Ledger] {
         ("", "frame: the text has no header; its first record names the columns"),
         ("qty\n1\n\"2\n", "frame: csv: line 3, column 1: the quoted field that opens here never closes"),
     ]
-    for k in 0..4 as size {
+    for k in 0..4 as int {
         let (text, want) = cases[k]
         match read_csv(io.string_reader(text), fields) {
             Ok(_)  => panic(f"{text} read")
@@ -147,7 +147,7 @@ fn ledger() -> List[Ledger] {
 @test fn many_rows() -> ()! {
     let mut sb = ""
     sb.push("id,name,amount\n")
-    let n: size = 100000
+    let n: int = 100000
     for i in 0..n { sb.push(f"{i},n{i % 97},{i % 1000}.{i % 100:02}\n") }
     let f = read_csv_infer(io.string_reader(sb))?
     assert(f.height() == n, f"{f.height()} rows")

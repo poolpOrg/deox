@@ -73,11 +73,11 @@ fn fails(f: Frame, e: Expr, want: string) {
         col("b").abs().alias("abs"),
     ])?
     assert(sum.columns()[0] == "a" && sum.columns()[1] == "d", "the output names")
-    for k in 0..6 as size {
+    for k in 0..6 as int {
         let c = sum.cols[k]
         assert(same_kind(c.kind(), I64), c.kind().name())
         let v = c.i64s()
-        for i in 0..3 as size {
+        for i in 0..3 as int {
             let r = rows[i]
             let want = match k {
                 0 => r.a + r.b
@@ -106,7 +106,7 @@ fn fails(f: Frame, e: Expr, want: string) {
         (col("x") / col("y")).alias("q"),
         col("x").abs().alias("abs"),
     ])?
-    for k in 0..5 as size {
+    for k in 0..5 as int {
         let v = g.cols[k].f64s()
         for i in 0..rows.len() {
             let r = rows[i]
@@ -140,11 +140,11 @@ fn fails(f: Frame, e: Expr, want: string) {
         col("q").abs().alias("abs"),
     ])?
     let scales: [7]u32 = [3, 3, 5, 2, 2, 3, 3]
-    for k in 0..7 as size {
+    for k in 0..7 as int {
         let c = g.cols[k]
         assert(dec_scale(c.kind()) == scales[k], f"column {k} is {c.kind().name()}")
     }
-    for i in 0..3 as size {
+    for i in 0..3 as int {
         let r = rows[i]
         let want = [
             ok(r.p.add(r.q)),
@@ -155,7 +155,7 @@ fn fails(f: Frame, e: Expr, want: string) {
             r.q.neg(),
             r.q.abs(),
         ]
-        for k in 0..7 as size {
+        for k in 0..7 as int {
             let got = g.cols[k].dval(i)?
             assert(got.equals(want[k]), f"column {k} row {i}: {got} where the loop gives {want[k]}")
         }
@@ -177,7 +177,7 @@ fn fails(f: Frame, e: Expr, want: string) {
     let rows = table()
     let ops = ["eq", "ne", "lt", "le", "gt", "ge"]
     let pairs = [("a", "b"), ("x", "y"), ("p", "q"), ("s", "t"), ("at", "at"), ("a", "p")]
-    for pi in 0..6 as size {
+    for pi in 0..6 as int {
         let (l, r) = pairs[pi]
         let es = [
             col(l).eq(col(r)).alias("0"),
@@ -188,7 +188,7 @@ fn fails(f: Frame, e: Expr, want: string) {
             col(l).ge(col(r)).alias("5"),
         ]
         let g = f.project(es)?
-        for k in 0..6 as size {
+        for k in 0..6 as int {
             let c = g.cols[k]
             for i in 0..rows.len() {
                 let row = rows[i]

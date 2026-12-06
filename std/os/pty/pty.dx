@@ -32,7 +32,7 @@ import "os/term"
 @builtin fn rt_open() -> Result[os.File, io.Error]
 @builtin fn rt_name(fd: int) -> Result[string, io.Error]
 @builtin fn rt_spawn(slave: string, cmd: string, args: List[string], dir: string, env: List[string], rows: int, cols: int) -> Result[int, io.Error]
-@builtin fn rt_read(f: os.File, max: size) -> Result[string, io.Error]
+@builtin fn rt_read(f: os.File, max: int) -> Result[string, io.Error]
 @builtin fn rt_wait(pid: int) -> Result[int, io.Error]
 @builtin fn rt_kill(pid: int, hard: bool) -> Result[(), io.Error]
 
@@ -60,7 +60,7 @@ pub fn (m: Master) slave_name() -> string {
 /// Up to max bytes of what was written to the slave; the task parks
 /// until there is something. An empty string is the end: every program
 /// that had the slave open is gone.
-pub fn (m: Master) read(max: size) -> Result[string, io.Error] {
+pub fn (m: Master) read(max: int) -> Result[string, io.Error] {
     return rt_read(m.file, max)
 }
 
@@ -119,7 +119,7 @@ pub fn (s: Session) pid() -> int {
 
 /// Up to max bytes of the child's output; "" once it has exited and
 /// everything it wrote was read.
-pub fn (s: Session) read(max: size) -> Result[string, io.Error] {
+pub fn (s: Session) read(max: int) -> Result[string, io.Error] {
     return s.master.read(max)
 }
 
