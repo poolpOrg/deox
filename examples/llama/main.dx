@@ -30,7 +30,7 @@ fn usage() -> string {
 
 fn parse(args: []string) -> Result[Options, string] {
     let mut o = Options{ model: "", prompt: "", count: 16, temp: 0.0, seed: 1, logits: false }
-    let mut plain = List[string]()
+    let mut plain = [string][]
     let mut i: size = 0
     while i < args.len() {
         let a = args[i]
@@ -132,9 +132,9 @@ fn generate(o: Options) -> Result[(), string] {
     print(f"prompt: {ids(prompt[..])}")
     let mut cache = new_cache(model)
     let mut rng = random.seed(o.seed)
-    let mut logits = List[f32]()
+    let mut logits = [f32][]
     for t in prompt { logits = model.step(&cache, t)? }
-    let mut made = List[size]()
+    let mut made = [size][]
     let mut text = ""
     for _ in 0..o.count {
         if o.logits {

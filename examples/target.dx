@@ -29,7 +29,7 @@ fn on(year: int, month: int, day: int, name: string) -> Holiday {
 
 fn holidays(year: int) -> List[Holiday] {
     let easter = business.easter(year)
-    let mut hs = List[Holiday]()
+    let mut hs = [Holiday][]
     hs.push(on(year, 1, 1, "New Year's Day"))
     hs.push(Holiday{ day: easter.add_days(-2), name: "Good Friday" })
     hs.push(Holiday{ day: easter.add_days(1), name: "Easter Monday" })

@@ -21,7 +21,7 @@ fn same(a: List[string], i: size, b: List[string], j: size) -> bool {
 
 // edits returns the script that turns a into b.
 fn edits(a: List[string], b: List[string]) -> List[Edit] {
-    let mut out = List[Edit]()
+    let mut out = [Edit][]
     let mut lo: size = 0
     while lo < a.len() && lo < b.len() && same(a, lo, b, lo) { lo += 1 }
     let mut ea = a.len()
@@ -37,7 +37,7 @@ fn edits(a: List[string], b: List[string]) -> List[Edit] {
     let n = ea - lo
     let m = eb - lo
     let w = m + 1
-    let mut t = List[size]()
+    let mut t = [size][]
     for _ in 0..(n + 1) * w { t.push(0) }
     let mut i = n
     while i > 0 {
@@ -95,9 +95,9 @@ fn (h: Hunk) header() -> string {
 }
 
 fn hunks(script: List[Edit], context: size) -> List[Hunk] {
-    let mut out = List[Hunk]()
+    let mut out = [Hunk][]
     // near[k] says edit k is a change or within `context` of one.
-    let mut near = List[bool]()
+    let mut near = [bool][]
     for _ in 0..script.len() { near.push(false) }
     for k in 0..script.len() {
         match script.get(k) {
@@ -120,7 +120,7 @@ fn hunks(script: List[Edit], context: size) -> List[Hunk] {
             if let Some(h) = own open { out.push(h) }
             open = None
         } else {
-            let mut h = open or Hunk{ start_a: line_a, start_b: line_b, lines: List[string](), len_a: 0, len_b: 0 }
+            let mut h = open or Hunk{ start_a: line_a, start_b: line_b, lines: [string][], len_a: 0, len_b: 0 }
             match e {
                 Keep(s) => {
                     h.lines.push(f" {s}")

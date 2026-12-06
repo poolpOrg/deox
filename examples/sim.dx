@@ -87,7 +87,7 @@ fn sooner(a: (time.Duration, u64, Event), b: (time.Duration, u64, Event)) -> boo
 }
 
 fn open_shop(cfg: own Config) -> Shop {
-    let mut tills = List[Till]()
+    let mut tills = [Till][]
     let mut stats = ordered_map[size, TillStats]()
     for i in 0..cfg.tills {
         tills.push(Till{ line: Deque[Customer](), busy: false })
@@ -95,7 +95,7 @@ fn open_shop(cfg: own Config) -> Shop {
     }
     let events = heap(sooner)
     let seed = cfg.seed
-    return Shop{ cfg: cfg, rng: Rng{ state: seed }, events: events, seq: 0, now: time.seconds(0), opened: time.datetime(2026, 11, 19, 9, 0, 0), tills: tills, stats: stats, waits: List[time.Duration](), made: 0 }
+    return Shop{ cfg: cfg, rng: Rng{ state: seed }, events: events, seq: 0, now: time.seconds(0), opened: time.datetime(2026, 11, 19, 9, 0, 0), tills: tills, stats: stats, waits: [time.Duration][], made: 0 }
 }
 
 fn (s: mut Shop) schedule(after: time.Duration, event: own Event) {
@@ -118,7 +118,7 @@ fn (s: mut Shop) next_arrival() {
     if s.made >= s.cfg.customers { return }
     s.made += 1
     let gap = time.seconds(s.rng.between(1, 2 * s.cfg.gap - 1))
-    let mut basket = List[int]()
+    let mut basket = [int][]
     for _ in 0..s.rng.between(1, 30) { basket.push(s.rng.between(20, 1500)) }
     let c = Customer{ id: s.made, arrived: s.now + gap, basket: basket }
     s.schedule(gap, Arrive(c))
