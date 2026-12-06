@@ -202,6 +202,7 @@ are nanoseconds, as there.</p>
 <li><a href="#Conn.closure"><code>pub fn (c: Conn) closure() -&gt; ConnError?</code></a></li>
 <li><a href="#Conn.send_datagram"><code>pub fn (c: Conn) send_datagram(data: string) -&gt; Result[(), DatagramError]</code></a></li>
 <li><a href="#Conn.recv_datagram"><code>pub fn (c: Conn) recv_datagram() -&gt; Result[string, ConnError]</code></a></li>
+<li><a href="#Conn.migrate"><code>pub fn (c: Conn) migrate() -&gt; Result[(), ConnError]</code></a></li>
 <li><a href="#Conn.open_stream"><code>pub fn (c: Conn) open_stream() -&gt; Result[Stream, ConnError]</code></a></li>
 <li><a href="#Conn.open_uni"><code>pub fn (c: Conn) open_uni() -&gt; Result[SendStream, ConnError]</code></a></li>
 <li><a href="#Conn.accept_stream"><code>pub fn (c: Conn) accept_stream() -&gt; Result[Stream, ConnError]</code></a></li>
@@ -581,6 +582,8 @@ frame being read (0 when it is not a frame), and what was wrong.</p>
     Cancelled
     /// The socket failed.
     Io(err: <a href="io.html#Error">io.Error</a>)
+    /// What was asked cannot be done on this connection, and why.
+    Refused(what: string)
 }</pre>
 <p>Why a connection, or a wait on it, ended.</p>
 <h4 id="ConnError.message"><a href="#ConnError.message">fn (ConnError) message</a></h4>
@@ -639,6 +642,18 @@ offer datagrams, or offered none this long.</p>
 taken wait, at most 64, a full queue dropping its oldest; this side
 takes them only when its config&#39;s params.max_datagram_frame_size
 is set.</p>
+</div>
+<h4 id="Conn.migrate"><a href="#Conn.migrate">fn (Conn) migrate</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Conn">Conn</a>) migrate() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#ConnError">ConnError</a>]</pre>
+<p>Moves a client&#39;s connection to a new socket, and so a new local
+address (§9): what is sent from now goes from the new socket, to
+another of the server&#39;s connection IDs, with a PATH_CHALLENGE, and
+congestion control starts again; the old socket is closed. The
+streams and their data go on. Refused, the connection staying where
+it is, on a server&#39;s connection, before the handshake is confirmed,
+when the server disabled active migration or issued no spare
+connection ID.</p>
 </div>
 <h4 id="Conn.open_stream"><a href="#Conn.open_stream">fn (Conn) open_stream</a></h4>
 <div class="method">
