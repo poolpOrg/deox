@@ -201,7 +201,7 @@ fn fzz_case(r: mut Xor) -> string {
     let (cont, fs) = factor(f)
     let mut sum = Poly[bigint.Int].one()
     for (g, k) in fs { sum = sum * g.pow(k as u64) }
-    assert(sum.scale(cont.copy()) == f, f"the factors of {f} multiply back to it")
+    assert(sum.scale(cont) == f, f"the factors of {f} multiply back to it")
     return f"{f} | {cont} | {factors_text(fs)}"
 }
 

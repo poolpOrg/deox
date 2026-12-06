@@ -8,19 +8,19 @@ import "math/rational"
 /// as_coeff_Mul. A number is (itself, 1).
 fn split_coeff(e: Expr) -> (rational.Rational, Expr) {
     match e.node {
-        Num(r)  => return (r.copy(), numi(1))
+        Num(r)  => return (r, numi(1))
         Mul(fs) => {
             match fs[0].node {
                 Num(c) => {
-                    if fs.len() == 2 { return (c.copy(), fs[1].copy()) }
+                    if fs.len() == 2 { return (c, fs[1]) }
                     let mut rest = [Expr][]
-                    for k in 1..fs.len() { rest.push(fs[k].copy()) }
-                    return (c.copy(), raw_mul(rest))
+                    for k in 1..fs.len() { rest.push(fs[k]) }
+                    return (c, raw_mul(rest))
                 }
-                _      => return (q(1), e.copy())
+                _      => return (q(1), e)
             }
         }
-        _       => return (q(1), e.copy())
+        _       => return (q(1), e)
     }
 }
 
@@ -28,14 +28,14 @@ fn split_coeff(e: Expr) -> (rational.Rational, Expr) {
 fn scaled(k: rational.Rational, rest: Expr) -> Expr {
     if k.is_zero() { return numi(0) }
     if is_numi(rest, 1) { return num(k) }
-    if k == q(1) { return rest.copy() }
+    if k == q(1) { return rest }
     let mut v = [Expr][]
     v.push(num(k))
     match rest.node {
         Mul(fs) => {
-            for f in fs { v.push(f.copy()) }
+            for f in fs { v.push(f) }
         }
-        _       => v.push(rest.copy())
+        _       => v.push(rest)
     }
     return raw_mul(v)
 }
@@ -59,9 +59,9 @@ fn make_add(xs: []Expr) -> Expr {
     for x in xs {
         match x.node {
             Add(ts) => {
-                for t in ts { flat.push(t.copy()) }
+                for t in ts { flat.push(t) }
             }
-            _       => flat.push(x.copy())
+            _       => flat.push(x)
         }
     }
     for t in flat {
@@ -82,7 +82,7 @@ fn make_add(xs: []Expr) -> Expr {
         if !ks[i].is_zero() { out.push(scaled(ks[i], rests[i])) }
     }
     if out.len() == 0 { return numi(0) }
-    if out.len() == 1 { return out[0].copy() }
+    if out.len() == 1 { return out[0] }
     return raw_add(print_order(out[..]))
 }
 
@@ -92,16 +92,16 @@ fn make_add(xs: []Expr) -> Expr {
 /// (base, exponent) of a factor: exp(a) is e**a.
 fn base_exp(f: Expr) -> (Expr, Expr) {
     match f.node {
-        Pow(ps)  => return (ps[0].copy(), ps[1].copy())
+        Pow(ps)  => return (ps[0], ps[1])
         Fn(g, a) => {
-            if func_index(g) == func_index(Exp) { return (cst(E), a[0].copy()) }
-            return (f.copy(), numi(1))
+            if func_index(g) == func_index(Exp) { return (cst(E), a[0]) }
+            return (f, numi(1))
         }
         Const(c) => {
             if const_index(c) == const_index(E) { return (cst(E), numi(1)) }
-            return (f.copy(), numi(1))
+            return (f, numi(1))
         }
-        _        => return (f.copy(), numi(1))
+        _        => return (f, numi(1))
     }
 }
 
@@ -122,9 +122,9 @@ fn make_mul(xs: []Expr) -> Expr {
     for x in xs {
         match x.node {
             Mul(fs) => {
-                for f in fs { flat.push(f.copy()) }
+                for f in fs { flat.push(f) }
             }
-            _       => flat.push(x.copy())
+            _       => flat.push(x)
         }
     }
     let mut c = q(1)
@@ -174,7 +174,7 @@ fn make_mul(xs: []Expr) -> Expr {
         if used[j] { continue }
         let (b, ex) = base_exp(powers[j])
         if !is_pow(powers[j]) || !positive_num(b) {
-            merged.push(powers[j].copy())
+            merged.push(powers[j])
             continue
         }
         let mut prod = num_of(b) or panic("unreachable")
@@ -188,7 +188,7 @@ fn make_mul(xs: []Expr) -> Expr {
                 many = true
             }
         }
-        if many { merged.push(make_pow(num(prod), ex)) } else { merged.push(powers[j].copy()) }
+        if many { merged.push(make_pow(num(prod), ex)) } else { merged.push(powers[j]) }
     }
     let mut out = [Expr][]
     let mut again = false
@@ -200,11 +200,11 @@ fn make_mul(xs: []Expr) -> Expr {
                 for f in fs {
                     match f.node {
                         Num(r) => c = c * r
-                        _      => out.push(f.copy())
+                        _      => out.push(f)
                     }
                 }
             }
-            _       => out.push(p.copy())
+            _       => out.push(p)
         }
     }
     if again {
@@ -213,7 +213,7 @@ fn make_mul(xs: []Expr) -> Expr {
     }
     if out.len() == 0 { return num(c) }
     if out.len() == 1 {
-        if c == q(1) { return out[0].copy() }
+        if c == q(1) { return out[0] }
         if is_add(out[0]) {
             let mut ts = [Expr][]
             for t in parts(out[0]) { ts.push(make_mul(pair(num(c), t)[..])) }
@@ -224,7 +224,7 @@ fn make_mul(xs: []Expr) -> Expr {
     if c == q(1) { return raw_mul(sorted) }
     let mut v = [Expr][]
     v.push(num(c))
-    for f in sorted { v.push(f.copy()) }
+    for f in sorted { v.push(f) }
     return raw_mul(v)
 }
 
@@ -237,7 +237,7 @@ fn make_mul(xs: []Expr) -> Expr {
 /// i**n by n modulo 4; and a rational to a rational evaluated.
 fn make_pow(b: Expr, ex: Expr) -> Expr {
     if is_numi(ex, 0) { return numi(1) }
-    if is_numi(ex, 1) { return b.copy() }
+    if is_numi(ex, 1) { return b }
     if is_numi(b, 1) { return numi(1) }
     let int_ex = is_int(ex)
     match b.node {
@@ -306,24 +306,24 @@ fn num_pow(rb: rational.Rational, re: rational.Rational) -> Expr {
     if rb == q(1) { return numi(1) }
     if rb.sign() < 0 {
         if re.den() == bigint.from_int(2) {
-            let ipow = make_pow(cst(I), num(rational.from_bigint(re.num().copy())))
+            let ipow = make_pow(cst(I), num(rational.from_bigint(re.num())))
             if rb == q(-1) { return ipow }
             return make_mul(pair(num_pow(-rb, re), ipow)[..])
         }
         return raw_pow(num(rb), num(re))
     }
     if !rb.is_integer() {
-        let p = rational.from_bigint(rb.num().copy())
-        let d = rational.from_bigint(rb.den().copy())
-        return make_mul(pair(num_pow(p, re), num_pow(d, -re.copy()))[..])
+        let p = rational.from_bigint(rb.num())
+        let d = rational.from_bigint(rb.den())
+        return make_mul(pair(num_pow(p, re), num_pow(d, -re))[..])
     }
     // A positive integer to a fraction: n**k * n**(a/d), 0 < a < d.
     let k = re.floor()
-    let f = re - rational.from_bigint(k.copy())
-    let mut c = rational.from_bigint(rb.num().copy()).powi(k.to_i64() or panic(f"sym: the exponent {re} is too large"))
+    let f = re - rational.from_bigint(k)
+    let mut c = rational.from_bigint(rb.num()).powi(k.to_i64() or panic(f"sym: the exponent {re} is too large"))
     let a = f.num().to_i64() or panic("unreachable")
     let d = f.den().to_i64() or panic(f"sym: the exponent {re} is too large")
-    let fs = factor_small(rb.num().copy())
+    let fs = factor_small(rb.num())
     let mut out = bigint.one()
     let mut primes = [bigint.Int][]
     let mut rems = [i64][]
@@ -331,7 +331,7 @@ fn num_pow(rb: rational.Rational, re: rational.Rational) -> Expr {
         let t = v * a
         out = out.mul(p.pow((t / d) as u64))
         if t % d != 0 {
-            primes.push(p.copy())
+            primes.push(p)
             rems.push(t % d)
         }
     }
@@ -371,11 +371,11 @@ fn gcd64(a: i64, b: i64) -> i64 {
 /// which can leave a square of a large prime under a root.
 fn factor_small(n: bigint.Int) -> List[(bigint.Int, i64)] {
     let mut out = [(bigint.Int, i64)][]
-    let mut m = n.copy()
+    let mut m = n
     let mut p: u64 = 2
     while p < (1 << 20) {
         let bp = bigint.from_u64(p)
-        if bp.mul(bp.copy()).compare(m) > 0 { break }
+        if bp.mul(bp).compare(m) > 0 { break }
         let mut v: i64 = 0
         while m.rem(bp).is_zero() {
             m = m.div_trunc(bp)
@@ -515,8 +515,8 @@ fn make_fn(f: Func, a: Expr) -> Expr {
             if is_const(a, E) { return numi(1) }
             match a.node {
                 Num(r) => {
-                    if r.sign() < 0 { return make_add(pair(make_fn(Log, num(-r.copy())), make_mul(pair(cst(I), cst(Pi))[..]))[..]) }
-                    if r.num() == bigint.one() { return neg(make_fn(Log, num(rational.from_bigint(r.den().copy())))) }
+                    if r.sign() < 0 { return make_add(pair(make_fn(Log, num(-r)), make_mul(pair(cst(I), cst(Pi))[..]))[..]) }
+                    if r.num() == bigint.one() { return neg(make_fn(Log, num(rational.from_bigint(r.den())))) }
                     return raw_fn(f, a)
                 }
                 _      => { }
@@ -537,7 +537,7 @@ fn make_fn(f: Func, a: Expr) -> Expr {
                         _   => tan_pi(qv)
                     }
                     match v {
-                        Some(x) => return x.copy()
+                        Some(x) => return x
                         None    => { }
                     }
                 }

@@ -135,7 +135,7 @@ fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], 
     let x = x[bigint.Int]()
     let two = bigint.from_int(2)
     let one = constant(bigint.one())
-    let a = (x + one).scale(two.copy()).mul(x - one)
+    let a = (x + one).scale(two).mul(x - one)
     let b = (x + one).scale(bigint.from_int(-4)).mul(x + one.scale(two))
     assert(gcd_int(a, b) == (x + one).scale(two), "gcd_int with contents")
     assert(content(a) == two && primitive_part(a.neg()).lead() == bigint.from_int(-1), "content and primitive part")

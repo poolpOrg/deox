@@ -15,7 +15,7 @@ fn wz() -> W { return W{ m: bigint.zero(), e: 0 } }
 
 fn wi(n: int) -> W { return W{ m: bigint.from_int(n), e: 0 } }
 
-fn wb(n: bigint.Int) -> W { return W{ m: n.copy(), e: 0 } }
+fn wb(n: bigint.Int) -> W { return W{ m: n, e: 0 } }
 
 // The value of a finite Num.
 fn w_of(x: Num) -> W {
@@ -26,7 +26,7 @@ fn w_of(x: Num) -> W {
 
 fn w_neg(a: W) -> W { return W{ m: a.m.neg(), e: a.e } }
 
-fn w_shift(a: W, k: i128) -> W { return W{ m: a.m.copy(), e: a.e + k } }
+fn w_shift(a: W, k: i128) -> W { return W{ m: a.m, e: a.e + k } }
 
 fn w_is_zero(a: W) -> bool { return a.m.is_zero() }
 
@@ -104,7 +104,7 @@ fn w_sqrt(a: W, w: int, up: bool) -> W {
     if (a.e - s as i128) % 2 != 0 { s += 1 }
     let m = a.m.shl(s)
     let r = m.sqrt() or panic("bigfloat: a root of a negative bound")
-    return w_round(r.copy(), (a.e - s as i128) / 2, r.mul(r) != m, w, up)
+    return w_round(r, (a.e - s as i128) / 2, r.mul(r) != m, w, up)
 }
 
 fn w_cmp(a: W, b: W) -> int {
@@ -124,9 +124,9 @@ fn w_cmp(a: W, b: W) -> int {
     return a.m.shl(bits(a.e - e)).compare(b.m.shl(bits(b.e - e)))
 }
 
-fn w_min(a: W, b: W) -> W { return if w_cmp(a, b) <= 0 { a.copy() } else { b.copy() } }
+fn w_min(a: W, b: W) -> W { return if w_cmp(a, b) <= 0 { a } else { b } }
 
-fn w_max(a: W, b: W) -> W { return if w_cmp(a, b) >= 0 { a.copy() } else { b.copy() } }
+fn w_max(a: W, b: W) -> W { return if w_cmp(a, b) >= 0 { a } else { b } }
 
 fn w_abs(a: W) -> W { return W{ m: a.m.abs(), e: a.e } }
 
@@ -136,7 +136,7 @@ struct Iv {
     hi: W
 }
 
-fn iv(a: W) -> Iv { return Iv{ lo: a.copy(), hi: a.copy() } }
+fn iv(a: W) -> Iv { return Iv{ lo: a, hi: a } }
 
 fn iv_neg(x: Iv) -> Iv { return Iv{ lo: w_neg(x.hi), hi: w_neg(x.lo) } }
 
@@ -193,8 +193,8 @@ fn iv_decide(x: Iv, prec: int, mode: Rounding) -> Rounded? {
     if slo != shi || slo == 0 { return None }
     let neg = slo < 0
     // The magnitudes, low then high.
-    let a = if neg { x.hi.copy() } else { x.lo.copy() }
-    let b = if neg { x.lo.copy() } else { x.hi.copy() }
+    let a = if neg { x.hi } else { x.lo }
+    let b = if neg { x.lo } else { x.hi }
     match decide(neg, a.m.abs(), a.e, b.m.abs(), b.e, prec, mode) {
         Some((q, ex, t)) => { return Some(finish(neg, q, ex, t, prec, mode)) }
         None             => { return None }

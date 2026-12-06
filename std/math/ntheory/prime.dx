@@ -65,7 +65,7 @@ fn strong_probable_prime_u64(n: u64, a: u64, d: u64, s: u64) -> bool {
 /// prime.
 pub fn is_prime(n: bigint.Int) -> bool {
     if n.sign() <= 0 { return false }
-    match small(n.copy()) {
+    match small(n) {
         Some(v) => return is_prime_u64(v)
         None    => { }
     }
@@ -99,7 +99,7 @@ fn strong_lucas(n: bigint.Int) -> bool {
     if n.is_square() { return false }
     let mut dd: i64 = 5
     while true {
-        let j = jacobi(bigint.from_i64(dd), n.copy())
+        let j = jacobi(bigint.from_i64(dd), n)
         if j == -1 { break }
         if j == 0 { return false }  // gcd(D, n) is a factor below n
         dd = if dd > 0 { -(dd + 2) } else { -dd + 2 }
@@ -113,7 +113,7 @@ fn strong_lucas(n: bigint.Int) -> bool {
     // U_k, V_k and Q^k by the bits of k from the top, P = 1.
     let mut u = bigint.one()
     let mut v = bigint.one()
-    let mut qk = q.copy()
+    let mut qk = q
     let bits = k.bit_len()
     let mut i = bits - 1
     while i > 0 {
@@ -151,7 +151,7 @@ pub fn next_prime(n: bigint.Int) -> bigint.Int {
     if n < two() { return two() }
     let mut c = n.add(bigint.one())
     if c.is_even() && c != two() { c = c.add(bigint.one()) }
-    while !is_prime(c.copy()) { c = c.add(two()) }
+    while !is_prime(c) { c = c.add(two()) }
     return c
 }
 
@@ -162,7 +162,7 @@ pub fn prev_prime(n: bigint.Int) -> bigint.Int? {
     if n == big(3) { return Some(two()) }
     let mut c = n.sub(bigint.one())
     if c.is_even() { c = c.sub(bigint.one()) }
-    while !is_prime(c.copy()) { c = c.sub(two()) }
+    while !is_prime(c) { c = c.sub(two()) }
     return Some(c)
 }
 

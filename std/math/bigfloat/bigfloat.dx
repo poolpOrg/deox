@@ -90,14 +90,14 @@ fn prec_of[P: int]() -> int {
 
 fn (x: Float[P]) num() -> Num {
     if !is_finite_k(x.kind) { return special(x.kind, x.neg) }
-    return finite(x.neg, x.mant.copy(), x.exp as i128 - P as i128)
+    return finite(x.neg, x.mant, x.exp as i128 - P as i128)
 }
 
 fn from_num[P: int](n: Num) -> Float[P] {
     if !is_finite_k(n.kind) {
         return Float[P]{ kind: n.kind, neg: n.neg, exp: 0, mant: bigint.zero() }
     }
-    return Float[P]{ kind: Kind.Finite, neg: n.neg, exp: (n.e + P as i128) as i64, mant: n.m.copy() }
+    return Float[P]{ kind: Kind.Finite, neg: n.neg, exp: (n.e + P as i128) as i64, mant: n.m }
 }
 
 fn from_rounded[P: int](r: Rounded) -> (Float[P], int) {
@@ -221,7 +221,7 @@ pub fn (x: Float[P]) exponent() -> i64 {
 /// exactly P bits, so that x is ±significand × 2^(exponent - P); zero
 /// for the others.
 pub fn (x: Float[P]) significand() -> bigint.Int {
-    return x.mant.copy()
+    return x.mant
 }
 
 /// Whether x is a NaN.
@@ -254,7 +254,7 @@ pub fn (x: Float[P]) neg() -> Float[P] {
 /// |x|.
 pub fn (x: Float[P]) abs() -> Float[P] {
     if x.neg { return x.neg() }
-    return x.copy()
+    return x
 }
 
 // ---------------------------------------------------------------------
@@ -499,7 +499,7 @@ pub fn (x: Float[P]) to_rational() -> rational.Rational! {
         Finite => { }
     }
     let e = x.exp as i128 - P as i128
-    let mut num = x.mant.copy()
+    let mut num = x.mant
     let mut den = bigint.one()
     if e >= 0 { num = num.shl(e as int) } else { den = den.shl((-e) as int) }
     if x.neg { num = num.neg() }

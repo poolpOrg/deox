@@ -94,9 +94,9 @@ fn log_iv(x: W, w: int) -> Iv {
     let one = iv(wi(1))
     let z = iv_div(iv_sub(yv, one, ww), iv_add(yv, one, ww), ww)
     let z2 = iv_sqr(z, ww)
-    let mut p = z.copy()
-    let mut sum = z.copy()
-    let mut term = z.copy()
+    let mut p = z
+    let mut sum = z
+    let mut term = z
     let mut i: int = 0
     loop {
         let st = w_top(iv_mag(sum))
@@ -163,8 +163,8 @@ fn trig_iv(f: Fn, x: W, w: int) -> Iv {
         let neg = x.m.is_negative()
         let a = w_abs(x)
         let v = match f {
-            Sin => Iv{ lo: w_sub(a, x3, ww, false), hi: a.copy() }
-            Tan => Iv{ lo: a.copy(), hi: w_add(a, x3, ww, true) }
+            Sin => Iv{ lo: w_sub(a, x3, ww, false), hi: a }
+            Tan => Iv{ lo: a, hi: w_add(a, x3, ww, true) }
             _   => {
                 let one = wi(1)
                 return Iv{ lo: w_sub(one, w_mul(x, x, ww, true), ww, false), hi: one }
@@ -189,10 +189,10 @@ fn trig_iv(f: Fn, x: W, w: int) -> Iv {
     let s = trig_series(r, false, ww)
     let c = trig_series(r, true, ww)
     let (sn, cs) = match q {
-        0 => (s.copy(), c.copy())
-        1 => (c.copy(), iv_neg(s))
+        0 => (s, c)
+        1 => (c, iv_neg(s))
         2 => (iv_neg(s), iv_neg(c))
-        _ => (iv_neg(c), s.copy())
+        _ => (iv_neg(c), s)
     }
     return match f {
         Sin => sn
@@ -220,7 +220,7 @@ fn atan_iv(x: W, w: int) -> Iv {
     if w_top(x) < -(ww as i128) / 2 {
         // Tiny: x - x³ < atan x < x for x above zero.
         let a3 = w_mul(w_mul(a, a, ww, true), a, ww, true)
-        let v = Iv{ lo: w_sub(a, a3, ww, false), hi: a.copy() }
+        let v = Iv{ lo: w_sub(a, a3, ww, false), hi: a }
         if neg { return iv_neg(v) }
         return v
     }
@@ -231,9 +231,9 @@ fn atan_iv(x: W, w: int) -> Iv {
         v = iv_div(v, iv_add(one, iv_sqrt(iv_add(one, iv_sqr(v, ww), ww), ww), ww), ww)
     }
     let v2 = iv_neg(iv_sqr(v, ww))
-    let mut p = v.copy()
-    let mut sum = v.copy()
-    let mut term = v.copy()
+    let mut p = v
+    let mut sum = v
+    let mut term = v
     let mut i: int = 0
     loop {
         let st = w_top(iv_mag(sum))
@@ -338,7 +338,7 @@ fn mode_for(mode: Rounding, neg: bool) -> Rounding {
 // halving is exact, so ±π/2 rounds as ±π does.
 fn halve(r: Rounded, neg: bool, prec: int, mode: Rounding) -> Rounded {
     let t = if neg { -r.t } else { r.t }
-    return finish(neg, r.num.m.copy(), r.num.e - 1, t, prec, mode)
+    return finish(neg, r.num.m, r.num.e - 1, t, prec, mode)
 }
 
 // ---------------------------------------------------------------------
@@ -383,7 +383,7 @@ fn pow_int(x: Num, n: bigint.Int, neg: bool, prec: int, mode: Rounding) -> Round
     if n.sign() > 0 {
         match n.to_u64() {
             Ok(k)  => {
-                let r = pow_num(finite(false, x.m.copy(), x.e), k, prec, mode_for(mode, neg))
+                let r = pow_num(finite(false, x.m, x.e), k, prec, mode_for(mode, neg))
                 return signed(r, neg, prec, mode)
             }
             Err(_) => { }
@@ -399,15 +399,15 @@ fn pow_int(x: Num, n: bigint.Int, neg: bool, prec: int, mode: Rounding) -> Round
 
 // A magnitude rounded in mode_for(mode, neg), given the sign neg.
 fn signed(r: Rounded, neg: bool, prec: int, mode: Rounding) -> Rounded {
-    if !neg { return r.copy() }
+    if !neg { return r }
     if !is_finite_k(r.num.kind) { return Rounded{ num: special(r.num.kind, true), t: -r.t } }
-    return Rounded{ num: finite(true, r.num.m.copy(), r.num.e), t: -r.t }
+    return Rounded{ num: finite(true, r.num.m, r.num.e), t: -r.t }
 }
 
 // 1 / (m 2^e)^k, m odd and above 1: never exact, by Ziv over the
 // bounds of the power.
 fn pow_recip(m: bigint.Int, e: i128, k: u64, neg: bool, prec: int, mode: Rounding) -> Rounded {
-    let x = top(finite(false, m.copy(), e))
+    let x = top(finite(false, m, e))
     if (x - 1) * k as i128 > -emin + 8 { return out_of_range(neg, false, prec, mode) }
     if x * (k as i128) < -emax - 8 { return out_of_range(neg, true, prec, mode) }
     let mut w = prec + 64
@@ -441,7 +441,7 @@ fn pow_exp(x: Num, y: Num, neg: bool, prec: int, mode: Rounding) -> Rounded {
         if w_cmp(w_abs(t.lo), two63) < 0 && w_cmp(w_abs(t.hi), two63) < 0 {
             let a = exp_iv(t.lo, w)
             let b = exp_iv(t.hi, w)
-            let v = Iv{ lo: a.lo.copy(), hi: b.hi.copy() }
+            let v = Iv{ lo: a.lo, hi: b.hi }
             let sv = if neg { iv_neg(v) } else { v }
             match iv_decide(sv, prec, mode) {
                 Some(r) => { return r }
@@ -481,7 +481,7 @@ fn power_num(x: Num, y: Num, prec: int, mode: Rounding) -> Rounded {
     }
     if x.neg && !y_int { return exact(nan_num()) }
     let neg = x.neg && y_odd
-    let ax = finite(false, x.m.copy(), x.e)
+    let ax = finite(false, x.m, x.e)
     if y_int && top(y) > 64 {
         // |y| is 2^64 or more: a power of two is out of range, anything
         // else is no tie and goes by Ziv.
@@ -498,7 +498,7 @@ fn power_num(x: Num, y: Num, prec: int, mode: Rounding) -> Rounded {
     let tz = y.m.trailing_zeros() or 0
     let n = y.m.shr(tz)
     let k = -(y.e + tz as i128)
-    let sn = if y.neg { n.neg() } else { n.copy() }
+    let sn = if y.neg { n.neg() } else { n }
     let xtz = ax.m.trailing_zeros() or 0
     let odd = ax.m.shr(xtz)
     let f = ax.e + xtz as i128
@@ -507,7 +507,7 @@ fn power_num(x: Num, y: Num, prec: int, mode: Rounding) -> Rounded {
         let step: i128 = 1 << (kk as i128)
         if f % step == 0 && (odd.bit_len() as i128 >= step || odd == bigint.one()) {
             // The root, by k square roots, each exact or not at all.
-            let mut r = odd.copy()
+            let mut r = odd
             let mut ok = true
             for _ in 0..kk {
                 let s = r.sqrt() or panic("bigfloat: the root of a positive integer")

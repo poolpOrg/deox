@@ -6,7 +6,7 @@
     assert(x == b.next(), "same seed, same first value")
     assert(a.next() == b.next(), "and the second")
     assert(c.next() != x, "another seed differs")
-    let mut d = a.copy()
+    let mut d = a
     assert(d.next() == a.next(), "a copy continues the sequence")
 }
 

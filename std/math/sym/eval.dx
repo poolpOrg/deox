@@ -41,7 +41,7 @@ pub fn eval_f64(e: Expr, env: Map[string, f64]) -> f64! {
         Sym(n)   => {
             return match env.get(n) {
                 Some(v) => Ok(v)
-                None    => Err(Unbound("eval_f64", n.copy()))
+                None    => Err(Unbound("eval_f64", n))
             }
         }
         Const(c) => {
@@ -95,7 +95,7 @@ pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -> complex.Comp
         Sym(n)   => {
             return match env.get(n) {
                 Some(v) => Ok(v)
-                None    => Err(Unbound("eval_c64", n.copy()))
+                None    => Err(Unbound("eval_c64", n))
             }
         }
         Const(c) => {
