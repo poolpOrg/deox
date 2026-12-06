@@ -29,7 +29,7 @@ fn swap() -> Map[string, Expr] {
     return m
 }
 
-fn real(s: string) -> f64 { return (rational.parse(s) or panic(f"not a number: {s}")).to_f64() }
+fn real(s: string) -> f64 => (rational.parse(s) or panic(f"not a number: {s}")).to_f64()
 
 let unit_roundoff: f64 = 1.1102230246251565e-16
 
@@ -198,11 +198,11 @@ fn ulps(got: f64, want: f64) -> f64 {
     assert(over == 0, f"{over} values beyond their bound")
 }
 
-fn sx() -> Expr { return symbol("x") }
+fn sx() -> Expr => symbol("x")
 
-fn sy() -> Expr { return symbol("y") }
+fn sy() -> Expr => symbol("y")
 
-fn pp(s: string) -> Expr { return parse(s) or panic(f"parse {s}") }
+fn pp(s: string) -> Expr => parse(s) or panic(f"parse {s}")
 
 fn derives(s: string, want: string) {
     let got = diff(pp(s), sx())

@@ -41,9 +41,9 @@ interface Named {
     fn name() -> string
 }
 
-fn (p: Point) norm2() -> f64 { return p.x * p.x + p.y * p.y }
+fn (p: Point) norm2() -> f64 => p.x * p.x + p.y * p.y
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn Point.origin() -> Point { return Point{ x: 0.0, y: 0.0 } }
+fn Point.origin() -> Point => Point{ x: 0.0, y: 0.0 }
 
 fn (s: Shape) area() -> f64 {
     return match s {
@@ -61,7 +61,7 @@ fn (s: Shape) name() -> string {
     }
 }
 
-fn shout(x: Named) -> string { return strings.to_upper(x.name()) }
+fn shout(x: Named) -> string => strings.to_upper(x.name())
 
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
@@ -87,9 +87,7 @@ fn sum(parts: ..int) -> int {
     return total
 }
 
-fn greet(name: string, greeting: string = "hello") -> string {
-    return f"{greeting}, {name}"
-}
+fn greet(name: string, greeting: string = "hello") -> string => f"{greeting}, {name}"
 
 fn main() {
     let limit = 3
@@ -301,10 +299,10 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn length(s: string) -> int { return s.len() }            // borrows s
-fn append(buf: mut string, s: string) { buf.push(s) }     // lent to change it
-fn consume(s: own string) -> int { return s.len() }       // moved in
-fn first(xs: []string) -> borrow string { return xs[0] }  // a borrow out of xs
+fn length(s: string) -> int => s.len()                // borrows s
+fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
+fn consume(s: own string) -> int => s.len()           // moved in
+fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
 
 fn main() {
     let s = "hello"
@@ -498,7 +496,7 @@ deferred: runs at the end of the block
 import "task"
 import "time"
 
-fn square(n: int) -> Result[int, Error] { return Ok(n * n) }
+fn square(n: int) -> Result[int, Error] => Ok(n * n)
 
 fn main() -> Result[(), Error] {
     let jobs = chan int(10)  // buffered channel
@@ -831,9 +829,7 @@ pub fn words(text: string) -> Map[string, int] {
     assert(m.len() == 3, "three distinct words")
 }
 
-@test fn empty_text() {
-    assert(words("").len() == 0, "no words")
-}
+@test fn empty_text() => assert(words("").len() == 0, "no words")
 ```
 
 ```text test=reference/code/wordfreq/count
@@ -936,14 +932,14 @@ Generics are written with square brackets: `List[int]`.
 
 ```dx fails=reference/code/mistakes/angle.dx
 fn main() {
-    let xs = List<int>()
+    let xs = List < int > ()
     print(f"{xs.len()}")
 }
 ```
 
 ```text error
 reference/code/mistakes/angle.dx:2:14: List is a type, not a value
-reference/code/mistakes/angle.dx:2:19: int is a type, not a value
+reference/code/mistakes/angle.dx:2:21: int is a type, not a value
 2 error(s)
 ```
 
@@ -1011,13 +1007,11 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 There is no `fmt`: `print(f"...")` and interpolation.
 
 ```dx fails=reference/code/mistakes/println.dx
-fn main() {
-    fmt.Println("hi")
-}
+fn main() => fmt.Println("hi")
 ```
 
 ```text error
-reference/code/mistakes/println.dx:2:5: undefined: fmt
+reference/code/mistakes/println.dx:1:14: undefined: fmt
 1 error(s)
 ```
 
@@ -1068,7 +1062,7 @@ reference/code/mistakes/intsize.dx:4:17: cannot use a value of type u32 as int i
 A `mut` parameter is passed with `&`: `bump(&n)`.
 
 ```dx fails=reference/code/mistakes/ampmut.dx
-fn bump(n: mut int) { n += 1 }
+fn bump(n: mut int) => n += 1
 
 fn main() {
     let mut n = 0
@@ -1085,15 +1079,13 @@ reference/code/mistakes/ampmut.dx:5:10: parameter n of bump is mut; pass it as &
 A `Result` must be used: `discard half(4)`, `half(4)?`, or `let h = half(4) or 0`.
 
 ```dx fails=reference/code/mistakes/dropped.dx
-fn half(n: int) -> Result[int, Error] { return Ok(n / 2) }
+fn half(n: int) -> Result[int, Error] => Ok(n / 2)
 
-fn main() {
-    half(4)
-}
+fn main() => half(4)
 ```
 
 ```text error
-reference/code/mistakes/dropped.dx:4:9: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+reference/code/mistakes/dropped.dx:3:18: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
 1 error(s)
 ```
 
@@ -1115,7 +1107,7 @@ reference/code/mistakes/orprec.dx:3:24: cannot use a value of type bool as int i
 A `Result` has no `is_err`: `if let Err(e) = half(4)`, or `match`.
 
 ```dx fails=reference/code/mistakes/isresult.dx
-fn half(n: int) -> Result[int, Error] { return Ok(n / 2) }
+fn half(n: int) -> Result[int, Error] => Ok(n / 2)
 
 fn main() {
     if half(4).is_err() { print("odd") }
@@ -1132,7 +1124,7 @@ A generic type's function is `fn Stack[T].new()`, called `Stack[int].new()`.
 ```dx fails=reference/code/mistakes/genericnew.dx
 struct Stack[T] { items: List[T] }
 
-fn Stack.new[T]() -> Stack[T] { return Stack[T] { items: [T][] } }
+fn Stack.new[T]() -> Stack[T] => Stack[T]{ items: [T][] }
 
 fn main() {
     let s = Stack.new[int]()

@@ -446,9 +446,7 @@ struct Parsed {
     hash: [23]u8
 }
 
-fn malformed[T](why: string) -> T! {
-    return Err(Malformed(why: why.copy()))
-}
+fn malformed[T](why: string) -> T! => Err(Malformed(why: why.copy()))
 
 fn parse(encoded: string) -> Parsed! {
     if encoded.len() < 4 || encoded[0] != '$' { return malformed("it does not begin with $2b$") }
@@ -527,6 +525,4 @@ pub fn verify_truncated(password: string, encoded: string) -> bool! {
 /// The cost an encoded hash was made at, 4 to 31, or the error that
 /// `verify` would report for the string: for deciding whether a hash
 /// is worth verifying and whether it should be replaced.
-pub fn cost_of(encoded: string) -> int! {
-    return Ok(parse(encoded)?.cost)
-}
+pub fn cost_of(encoded: string) -> int! => Ok(parse(encoded)?.cost)

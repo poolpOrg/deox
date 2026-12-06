@@ -204,6 +204,4 @@ pub fn script(r: rune) -> string {
 }
 
 /// Whether r belongs to the named script, as script names it.
-pub fn in_script(r: rune, name: string) -> bool {
-    return script(r) == name
-}
+pub fn in_script(r: rune, name: string) -> bool => script(r) == name

@@ -91,14 +91,10 @@ pub fn public_from_key(key: own pkey.Key) -> Result[PublicKey, pkey.Error] {
 
 /// The key of the library under the PrivateKey, for the packages that
 /// take one, such as `x509`.
-pub fn (k: PrivateKey) pkey() -> pkey.Key {
-    return k.key.clone()
-}
+pub fn (k: PrivateKey) pkey() -> pkey.Key => k.key.clone()
 
 /// The key of the library under the PublicKey.
-pub fn (k: PublicKey) pkey() -> pkey.Key {
-    return k.key.clone()
-}
+pub fn (k: PublicKey) pkey() -> pkey.Key => k.key.clone()
 
 /// The public key of the private key.
 pub fn (k: PrivateKey) public_key() -> Result[PublicKey, pkey.Error] {
@@ -128,14 +124,10 @@ pub fn private_from_encrypted_der(der: string, passphrase: string) -> Result[Pri
 }
 
 /// The private key as DER: PKCS #8, not encrypted.
-pub fn (k: PrivateKey) der() -> Result[string, pkey.Error] {
-    return k.key.private_der()
-}
+pub fn (k: PrivateKey) der() -> Result[string, pkey.Error] => k.key.private_der()
 
 /// The private key as PEM: a "PRIVATE KEY" block, not encrypted.
-pub fn (k: PrivateKey) pem() -> Result[string, pkey.Error] {
-    return k.key.private_pem("")
-}
+pub fn (k: PrivateKey) pem() -> Result[string, pkey.Error] => k.key.private_pem("")
 
 /// The private key as DER, encrypted under a passphrase: PKCS #8 with
 /// PBES2 and AES-256-CBC.
@@ -192,14 +184,10 @@ pub fn public_from_components(modulus: string, exponent: string) -> Result[Publi
 }
 
 /// The public key as DER: SubjectPublicKeyInfo.
-pub fn (k: PublicKey) der() -> Result[string, pkey.Error] {
-    return k.key.public_der()
-}
+pub fn (k: PublicKey) der() -> Result[string, pkey.Error] => k.key.public_der()
 
 /// The public key as PEM: a "PUBLIC KEY" block.
-pub fn (k: PublicKey) pem() -> Result[string, pkey.Error] {
-    return k.key.public_pem()
-}
+pub fn (k: PublicKey) pem() -> Result[string, pkey.Error] => k.key.public_pem()
 
 // The modulus and the exponent, big-endian without leading zeros.
 fn (k: PublicKey) components() -> Result[(string, string), pkey.Error] {
@@ -242,9 +230,7 @@ pub fn (k: PublicKey) bits() -> Result[int, pkey.Error] {
 
 /// The size in bytes of a signature and of a ciphertext under the
 /// key.
-pub fn (k: PublicKey) size() -> Result[int, pkey.Error] {
-    return Ok(k.modulus()?.len())
-}
+pub fn (k: PublicKey) size() -> Result[int, pkey.Error] => Ok(k.modulus()?.len())
 
 // ---------------------------------------------------------------------------
 // Signatures

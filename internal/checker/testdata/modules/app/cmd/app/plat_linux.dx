@@ -1,1 +1,1 @@
-fn platform() -> string { return "linux" }
+fn platform() -> string => "linux"

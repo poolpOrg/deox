@@ -66,9 +66,7 @@ pub fn from_list[T: ring + equatable + copyable + formattable](cs: own List[T]) 
 }
 
 /// The variable, x.
-pub fn x[T: ring + equatable + copyable + formattable]() -> Poly[T] {
-    return monomial(T.one(), 1)
-}
+pub fn x[T: ring + equatable + copyable + formattable]() -> Poly[T] => monomial(T.one(), 1)
 
 /// The constant polynomial c.
 pub fn constant[T: ring + equatable + copyable + formattable](c: T) -> Poly[T] {
@@ -93,22 +91,16 @@ pub fn from_roots[T: ring + equatable + copyable + formattable](rs: []T) -> Poly
 }
 
 /// 0, the identity of `+`.
-pub fn Poly[T].zero() -> Poly[T] {
-    return Poly[T]{ cs: [T][] }
-}
+pub fn Poly[T].zero() -> Poly[T] => Poly[T]{ cs: [T][] }
 
 /// 1, the identity of `*`.
-pub fn Poly[T].one() -> Poly[T] {
-    return constant(T.one())
-}
+pub fn Poly[T].one() -> Poly[T] => constant(T.one())
 
 // ---------------------------------------------------------------------
 // Reading
 
 /// The degree, -1 for the zero polynomial.
-pub fn (p: Poly[T]) degree() -> int {
-    return (p.cs.len() as int) - 1
-}
+pub fn (p: Poly[T]) degree() -> int => (p.cs.len() as int) - 1
 
 /// The coefficient of x^i, zero past the degree.
 pub fn (p: Poly[T]) coeff(i: int) -> T {
@@ -117,9 +109,7 @@ pub fn (p: Poly[T]) coeff(i: int) -> T {
 }
 
 /// The coefficients, the constant term first.
-pub fn (p: Poly[T]) coeffs() -> borrow []T {
-    return p.cs[..]
-}
+pub fn (p: Poly[T]) coeffs() -> borrow []T => p.cs[..]
 
 /// The leading coefficient, zero for the zero polynomial.
 pub fn (p: Poly[T]) lead() -> T {
@@ -128,10 +118,10 @@ pub fn (p: Poly[T]) lead() -> T {
 }
 
 /// Whether p is the zero polynomial.
-pub fn (p: Poly[T]) is_zero() -> bool { return p.cs.len() == 0 }
+pub fn (p: Poly[T]) is_zero() -> bool => p.cs.len() == 0
 
 /// Whether the leading coefficient is one.
-pub fn (p: Poly[T]) is_monic() -> bool { return p.cs.len() > 0 && p.lead() == T.one() }
+pub fn (p: Poly[T]) is_monic() -> bool => p.cs.len() > 0 && p.lead() == T.one()
 
 // ---------------------------------------------------------------------
 // Arithmetic
@@ -318,9 +308,7 @@ pub fn (p: Poly[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -
 // Text
 
 /// The polynomial in deoxlang's syntax, x**3 - 2*x + 1.
-pub fn (p: Poly[T]) format() -> string {
-    return p.format_in("x")
-}
+pub fn (p: Poly[T]) format() -> string => p.format_in("x")
 
 /// The polynomial in deoxlang's syntax with the variable named v,
 /// highest degree first: each coefficient as its own format writes it,

@@ -13,9 +13,7 @@ struct Field {
 }
 
 // What an entry counts for in a table's size (RFC 7541 §4.1).
-fn entry_size(name: string, value: string) -> int {
-    return name.len() + value.len() + 32
-}
+fn entry_size(name: string, value: string) -> int => name.len() + value.len() + 32
 
 // A dynamic table: the newest entry first, never more than max bytes
 // by the RFC's count.
@@ -25,14 +23,10 @@ struct Table {
     max: int
 }
 
-fn table(max: int) -> Table {
-    return Table{ entries: Deque[Field](), size: 0, max: max }
-}
+fn table(max: int) -> Table => Table{ entries: Deque[Field](), size: 0, max: max }
 
 // The entry at position i, 0 being the newest.
-fn (t: Table) get(i: int) -> borrow Field? {
-    return t.entries.get(i)
-}
+fn (t: Table) get(i: int) -> borrow Field? => t.entries.get(i)
 
 fn (t: mut Table) evict(room: int) {
     while t.size > room {
@@ -218,9 +212,7 @@ fn decoder(max: int) -> Decoder {
 
 // A new limit for the peer's table-size updates, when this side's
 // setting changes.
-fn (d: mut Decoder) allow(max: int) {
-    d.allowed = max
-}
+fn (d: mut Decoder) allow(max: int) => d.allowed = max
 
 // An integer with a prefix of n bits at block[at] (RFC 7541 §5.1), and
 // where it ends. Past 2^31 it is nothing this protocol counts.

@@ -34,9 +34,7 @@ fn outcome(r: ()!) -> string {
     }
 }
 
-fn join(xs: List[string]) -> string {
-    return strings.join(xs, ",")
-}
+fn join(xs: List[string]) -> string => strings.join(xs, ",")
 
 // A small authority: a root on Ed25519, an intermediate on P-384 and a
 // server on P-256.

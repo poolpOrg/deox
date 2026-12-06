@@ -391,9 +391,7 @@ pub struct Normalizer {
 }
 
 /// A Normalizer for the given form.
-pub fn normalizer(form: Form) -> Normalizer {
-    return Normalizer{ run: new_run(form), cut: "" }
-}
+pub fn normalizer(form: Form) -> Normalizer => Normalizer{ run: new_run(form), cut: "" }
 
 // How many bytes at the end of s begin a UTF-8 sequence that the next
 // piece may complete.

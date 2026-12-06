@@ -90,9 +90,7 @@ struct Hunk {
     len_b: int
 }
 
-fn (h: Hunk) header() -> string {
-    return f"@@ -{h.start_a + 1},{h.len_a} +{h.start_b + 1},{h.len_b} @@"
-}
+fn (h: Hunk) header() -> string => f"@@ -{h.start_a + 1},{h.len_a} +{h.start_b + 1},{h.len_b} @@"
 
 fn hunks(script: List[Edit], context: int) -> List[Hunk] {
     let mut out = [Hunk][]

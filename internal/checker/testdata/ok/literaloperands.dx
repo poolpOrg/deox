@@ -15,17 +15,11 @@ pub fn Big.from_literal(lit: literal.Integer) -> Result[Big, bigint.Error] {
     return Ok(Big{ x: if lit.neg { x.neg() } else { x } })
 }
 
-fn (a: Big) add(b: Big) -> Big {
-    return Big{ x: a.x.add(b.x) }
-}
+fn (a: Big) add(b: Big) -> Big => Big{ x: a.x.add(b.x) }
 
-fn (a: Big) mul(b: Big) -> Big {
-    return Big{ x: a.x.mul(b.x) }
-}
+fn (a: Big) mul(b: Big) -> Big => Big{ x: a.x.mul(b.x) }
 
-fn (a: Big) equals(b: Big) -> bool {
-    return a.x.equals(b.x)
-}
+fn (a: Big) equals(b: Big) -> bool => a.x.equals(b.x)
 
 fn main() {
     let big: Big = 1 << 200

@@ -82,9 +82,7 @@ fn (g: Gauge) enter() {
     }
 }
 
-fn (g: Gauge) leave() {
-    g.now.add(-1)
-}
+fn (g: Gauge) leave() => g.now.add(-1)
 
 // attempt is one GET under its own deadline.
 fn attempt(url: string, timeout: time.Duration) -> Verdict {

@@ -11,11 +11,11 @@ struct W {
     e: i128
 }
 
-fn wz() -> W { return W{ m: bigint.zero(), e: 0 } }
+fn wz() -> W => W{ m: bigint.zero(), e: 0 }
 
-fn wi(n: int) -> W { return W{ m: bigint.from_int(n), e: 0 } }
+fn wi(n: int) -> W => W{ m: bigint.from_int(n), e: 0 }
 
-fn wb(n: bigint.Int) -> W { return W{ m: n.copy(), e: 0 } }
+fn wb(n: bigint.Int) -> W => W{ m: n.copy(), e: 0 }
 
 // The value of a finite Num.
 fn w_of(x: Num) -> W {
@@ -24,11 +24,11 @@ fn w_of(x: Num) -> W {
     return W{ m: m, e: x.e }
 }
 
-fn w_neg(a: W) -> W { return W{ m: a.m.neg(), e: a.e } }
+fn w_neg(a: W) -> W => W{ m: a.m.neg(), e: a.e }
 
-fn w_shift(a: W, k: i128) -> W { return W{ m: a.m.copy(), e: a.e + k } }
+fn w_shift(a: W, k: i128) -> W => W{ m: a.m.copy(), e: a.e + k }
 
-fn w_is_zero(a: W) -> bool { return a.m.is_zero() }
+fn w_is_zero(a: W) -> bool => a.m.is_zero()
 
 // The exponent of the top bit, as top() for a Num; very low for zero.
 fn w_top(a: W) -> i128 {
@@ -76,11 +76,9 @@ fn w_add_ordered(big: W, small: W, w: int, up: bool) -> W {
     return w_round(s, e, false, w, up)
 }
 
-fn w_sub(a: W, b: W, w: int, up: bool) -> W { return w_add(a, w_neg(b), w, up) }
+fn w_sub(a: W, b: W, w: int, up: bool) -> W => w_add(a, w_neg(b), w, up)
 
-fn w_mul(a: W, b: W, w: int, up: bool) -> W {
-    return w_round(a.m.mul(b.m), a.e + b.e, false, w, up)
-}
+fn w_mul(a: W, b: W, w: int, up: bool) -> W => w_round(a.m.mul(b.m), a.e + b.e, false, w, up)
 
 // a / b, b not zero.
 fn w_div(a: W, b: W, w: int, up: bool) -> W {
@@ -124,11 +122,11 @@ fn w_cmp(a: W, b: W) -> int {
     return a.m.shl(bits(a.e - e)).compare(b.m.shl(bits(b.e - e)))
 }
 
-fn w_min(a: W, b: W) -> W { return if w_cmp(a, b) <= 0 { a.copy() } else { b.copy() } }
+fn w_min(a: W, b: W) -> W => if w_cmp(a, b) <= 0 { a.copy() } else { b.copy() }
 
-fn w_max(a: W, b: W) -> W { return if w_cmp(a, b) >= 0 { a.copy() } else { b.copy() } }
+fn w_max(a: W, b: W) -> W => if w_cmp(a, b) >= 0 { a.copy() } else { b.copy() }
 
-fn w_abs(a: W) -> W { return W{ m: a.m.abs(), e: a.e } }
+fn w_abs(a: W) -> W => W{ m: a.m.abs(), e: a.e }
 
 // An interval: the exact value is at least lo and at most hi.
 struct Iv {
@@ -136,11 +134,11 @@ struct Iv {
     hi: W
 }
 
-fn iv(a: W) -> Iv { return Iv{ lo: a.copy(), hi: a.copy() } }
+fn iv(a: W) -> Iv => Iv{ lo: a.copy(), hi: a.copy() }
 
-fn iv_neg(x: Iv) -> Iv { return Iv{ lo: w_neg(x.hi), hi: w_neg(x.lo) } }
+fn iv_neg(x: Iv) -> Iv => Iv{ lo: w_neg(x.hi), hi: w_neg(x.lo) }
 
-fn iv_shift(x: Iv, k: i128) -> Iv { return Iv{ lo: w_shift(x.lo, k), hi: w_shift(x.hi, k) } }
+fn iv_shift(x: Iv, k: i128) -> Iv => Iv{ lo: w_shift(x.lo, k), hi: w_shift(x.hi, k) }
 
 fn iv_add(x: Iv, y: Iv, w: int) -> Iv {
     return Iv{ lo: w_add(x.lo, y.lo, w, false), hi: w_add(x.hi, y.hi, w, true) }
@@ -172,17 +170,17 @@ fn iv_div_int(x: Iv, n: bigint.Int, w: int) -> Iv {
     return Iv{ lo: w_div(x.lo, d, w, false), hi: w_div(x.hi, d, w, true) }
 }
 
-fn iv_sqrt(x: Iv, w: int) -> Iv { return Iv{ lo: w_sqrt(x.lo, w, false), hi: w_sqrt(x.hi, w, true) } }
+fn iv_sqrt(x: Iv, w: int) -> Iv => Iv{ lo: w_sqrt(x.lo, w, false), hi: w_sqrt(x.hi, w, true) }
 
 // x widened by r, at least 0, on both sides.
 fn iv_widen(x: Iv, r: W, w: int) -> Iv {
     return Iv{ lo: w_sub(x.lo, r, w, false), hi: w_add(x.hi, r, w, true) }
 }
 
-fn iv_holds_zero(x: Iv) -> bool { return x.lo.m.sign() <= 0 && x.hi.m.sign() >= 0 }
+fn iv_holds_zero(x: Iv) -> bool => x.lo.m.sign() <= 0 && x.hi.m.sign() >= 0
 
 // The larger of |lo| and |hi|.
-fn iv_mag(x: Iv) -> W { return w_max(w_abs(x.lo), w_abs(x.hi)) }
+fn iv_mag(x: Iv) -> W => w_max(w_abs(x.lo), w_abs(x.hi))
 
 // The interval rounded to prec bits in mode with the exponent range,
 // when its two ends round alike and the rounding is decided by them;
@@ -230,9 +228,7 @@ fn inverse_series(q: int, alt: bool, w: int) -> Iv {
 }
 
 // ln 2 = 2 atanh(1/3).
-fn ln2_iv(w: int) -> Iv {
-    return iv_shift(inverse_series(3, false, w + 8), 1)
-}
+fn ln2_iv(w: int) -> Iv => iv_shift(inverse_series(3, false, w + 8), 1)
 
 // π = 16 atan(1/5) - 4 atan(1/239), Machin's.
 fn pi_iv(w: int) -> Iv {

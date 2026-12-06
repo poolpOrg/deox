@@ -278,7 +278,7 @@ fn ziv(f: Fn, x: W, prec: int, mode: Rounding) -> Rounded {
     }
 }
 
-fn one_num() -> Num { return finite(false, bigint.one(), 0) }
+fn one_num() -> Num => finite(false, bigint.one(), 0)
 
 // f(a) rounded, with MPFR's values at the special arguments.
 fn fn_num(f: Fn, a: Num, prec: int, mode: Rounding) -> Rounded {

@@ -223,10 +223,10 @@ fn field_type(t: Type) -> string {
 }
 
 // The value at row i of a column, of the type its arm of rows wants.
-fn (c: Column) null(i: int) -> bool { return c.nulls > 0 && !bit(c.buf.valid, c.start + i) }
-fn (c: Column) ival(i: int) -> i64 { return c.buf.ints[c.start + i] }
-fn (c: Column) fval(i: int) -> f64 { return c.buf.floats[c.start + i] }
-fn (c: Column) bval(i: int) -> bool { return bit(c.buf.bits, c.start + i) }
+fn (c: Column) null(i: int) -> bool => c.nulls > 0 && !bit(c.buf.valid, c.start + i)
+fn (c: Column) ival(i: int) -> i64 => c.buf.ints[c.start + i]
+fn (c: Column) fval(i: int) -> f64 => c.buf.floats[c.start + i]
+fn (c: Column) bval(i: int) -> bool => bit(c.buf.bits, c.start + i)
 
 fn (c: Column) sval(i: int) -> string {
     let j = c.start + i
@@ -244,9 +244,7 @@ fn (c: Column) dval(i: int) -> decimal.Decimal! {
     }
 }
 
-fn (c: Column) tval(i: int) -> time.Date {
-    return time.from_unix_nanos(c.buf.ints[c.start + i] as int)
-}
+fn (c: Column) tval(i: int) -> time.Date => time.from_unix_nanos(c.buf.ints[c.start + i] as int)
 
 fn narrow32(c: Column, i: int) -> i32! {
     let x = c.ival(i)

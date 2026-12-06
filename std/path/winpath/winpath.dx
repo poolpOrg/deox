@@ -20,13 +20,9 @@
 import "strings"
 
 /// Whether c separates the elements of a path: a backslash or a slash.
-pub fn is_sep(c: u8) -> bool {
-    return c == '\\' || c == '/'
-}
+pub fn is_sep(c: u8) -> bool => c == '\\' || c == '/'
 
-fn is_letter(c: u8) -> bool {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
+fn is_letter(c: u8) -> bool => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 
 fn lower(c: u8) -> u8 {
     if c >= 'A' && c <= 'Z' { return c + 32 }
@@ -93,9 +89,7 @@ fn volume_len(p: string) -> int {
 /// The volume p begins with, with backslashes: `C:` of `C:\x`,
 /// `\\host\share` of `//host/share/x`, `\\?\C:` of `\\?\C:\x`; "" when
 /// p has none.
-pub fn volume(p: string) -> string {
-    return from_slash(p[..volume_len(p)])
-}
+pub fn volume(p: string) -> string => from_slash(p[..volume_len(p)])
 
 /// p with every slash made a backslash.
 pub fn from_slash(p: string) -> string {

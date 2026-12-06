@@ -71,9 +71,7 @@ fn quarter(n: int) -> Result[int, string] {
     return half(h)
 }
 
-fn wrapped(n: int) -> Result[int, Wrapped] {
-    return Ok(half(n)? + 1)
-}
+fn wrapped(n: int) -> Result[int, Wrapped] => Ok(half(n)? + 1)
 
 fn first_plus(xs: List[int]) -> Option[int] {
     let x = xs.get(0)?

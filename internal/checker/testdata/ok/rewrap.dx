@@ -3,7 +3,7 @@ enum E {
     Bad
 }
 
-fn (e: E) message() -> string { return "bad" }
+fn (e: E) message() -> string => "bad"
 
 fn inner(fail: bool) -> Result[int, E] {
     if fail { return Err(E.Bad) }

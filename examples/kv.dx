@@ -41,7 +41,7 @@ struct Entry {
     expires: int  // unix nanoseconds, 0 for never
 }
 
-fn live(e: Entry) -> bool { return e.expires == 0 || e.expires > time.unix_nanos() }
+fn live(e: Entry) -> bool => e.expires == 0 || e.expires > time.unix_nanos()
 
 // store owns the map; every command arrives over cmds and is answered
 // on its reply channel. `match own` moves the keys and values out of
@@ -192,7 +192,7 @@ struct Failure {
     msg: string
 }
 
-fn (f: Failure) message() -> string { return f.msg.copy() }
+fn (f: Failure) message() -> string => f.msg.copy()
 
 fn connect(addr: string) -> Result[Client, io.Error] {
     return Ok(Client{ conn: net.dial(addr)?, pending: "" })

@@ -277,9 +277,7 @@ fn (c: mut Core) put(data: own string) {
     c.outq.push(data)
 }
 
-fn (c: Core) has_output() -> bool {
-    return c.outq.len() > 0
-}
+fn (c: Core) has_output() -> bool => c.outq.len() > 0
 
 // What is to be written, all of it; the caller writes it and calls
 // pump for more.
@@ -363,9 +361,7 @@ fn (c: Core) is_idle(id: u32) -> bool {
 }
 
 // How many streams the peer has open.
-fn (c: Core) open_streams() -> int {
-    return c.streams.len()
-}
+fn (c: Core) open_streams() -> int => c.streams.len()
 
 // A stream is over: it is counted out and remembered as closed.
 // by_us says that this side reset it, so that what the peer sent
@@ -1492,9 +1488,7 @@ fn (c: mut Core) respond(id: u32, resp: http.Response) {
 
 // A client's: opens a stream for a request and returns its number.
 // The request is one http checked (Client.outgoing).
-fn (c: mut Core) request(req: http.Request) -> u32! {
-    return c.open_stream(req, false)
-}
+fn (c: mut Core) request(req: http.Request) -> u32! => c.open_stream(req, false)
 
 // request, for a response whose body goes to the caller as it arrives
 // (streamed) when streamed is true.

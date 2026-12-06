@@ -11,13 +11,9 @@ type Unary = @noblock extern "c" fn(ffi.c_int) -> ffi.c_int
     mask: @realtime extern "c" fn(ffi.c_int) -> ffi.c_int
 }
 
-fn flip(x: ffi.c_int) -> ffi.c_int {
-    return x ^ 1
-}
+fn flip(x: ffi.c_int) -> ffi.c_int => x ^ 1
 
-fn mask(x: ffi.c_int) -> ffi.c_int {
-    return x & 6
-}
+fn mask(x: ffi.c_int) -> ffi.c_int => x & 6
 
 @noblock
 fn apply(f: Unary, x: ffi.c_int) -> ffi.c_int {

@@ -23,17 +23,13 @@ fn read(path: string) -> Result[string, AppError] {
     return Ok(text)
 }
 
-fn first_line(text: string) -> borrow string {
-    return text[..1]
-}
+fn first_line(text: string) -> borrow string => text[..1]
 
-fn pick(a: string, b: string, k: int) -> borrow string from a {
-    return a[..1]
-}
+fn pick(a: string, b: string, k: int) -> borrow string from a => a[..1]
 
-fn takes(s: own string) -> int { return s.len() }
-fn borrows(s: string) -> int { return s.len() }
-fn fill(buf: mut string, s: string) { buf.push(s) }
+fn takes(s: own string) -> int => s.len()
+fn borrows(s: string) -> int => s.len()
+fn fill(buf: mut string, s: string) => buf.push(s)
 
 fn boxed() -> Result[(), Error] {
     let t = read("x").wrap("reading x")?
@@ -133,4 +129,4 @@ fn loop_moves(n: int) -> int {
     return total + eat(s)
 }
 
-fn eat(s: own string) -> int { return s.len() }
+fn eat(s: own string) -> int => s.len()

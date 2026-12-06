@@ -17,7 +17,7 @@ struct Empty { }
 enum Tree { Leaf(int), Node(List[Tree]) }
 
 // Money formats itself: the derived format of what holds it uses this.
-fn (m: Money) format() -> string { return f"${m.cents / 100}.{m.cents % 100}" }
+fn (m: Money) format() -> string => f"${m.cents / 100}.{m.cents % 100}"
 
 fn check(got: string, want: string) {
     if got != want { panic(f"got {got}, want {want}") }

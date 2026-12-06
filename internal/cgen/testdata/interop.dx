@@ -18,9 +18,7 @@ struct Problem {
     why: string
 }
 
-fn (p: Problem) message() -> string {
-    return p.why.copy()
-}
+fn (p: Problem) message() -> string => p.why.copy()
 
 struct Pieces {
     data: string

@@ -28,9 +28,7 @@ fn compress1(st: mut [5]u32, m: [16]u32) {
 }
 
 // A vector of four words in the opposite order: the first in lane 3.
-fn rev(v: Simd[u32, 4]) -> Simd[u32, 4] {
-    return v.shuffle([3, 2, 1, 0])
-}
+fn rev(v: Simd[u32, 4]) -> Simd[u32, 4] => v.shuffle([3, 2, 1, 0])
 
 fn store(st: mut [5]u32, abcd: Simd[u32, 4], e: u32) {
     st[0] = abcd[3]

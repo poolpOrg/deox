@@ -20,9 +20,7 @@ fn element(r: Result[js.Value, js.Error]) -> Element? {
     }
 }
 
-@noblock fn document() -> js.Value {
-    return js.global().get("document")
-}
+@noblock fn document() -> js.Value => js.global().get("document")
 
 @noblock fn text_value(s: string) -> List[js.Value] {
     let mut l = [js.Value][]
@@ -50,19 +48,13 @@ pub fn create(tag: string) -> Element {
 }
 
 /// The document's body.
-pub fn body() -> Element {
-    return Element{ v: document().get("body") }
-}
+pub fn body() -> Element => Element{ v: document().get("body") }
 
 /// The element's text: its textContent.
-pub fn (e: Element) text() -> string {
-    return e.v.get("textContent").as_string() or ""
-}
+pub fn (e: Element) text() -> string => e.v.get("textContent").as_string() or ""
 
 /// Replaces what the element holds with the text s.
-pub fn (e: Element) set_text(s: string) {
-    e.v.set("textContent", js.Value.from_string(s))
-}
+pub fn (e: Element) set_text(s: string) => e.v.set("textContent", js.Value.from_string(s))
 
 /// The element's attribute name, or None when it has none.
 pub fn (e: Element) attr(name: string) -> string? {
@@ -102,19 +94,13 @@ pub fn (e: Element) remove() {
 
 /// The element's events named name, as js.events receives them: up to
 /// cap wait, the oldest dropped when more come.
-pub fn (e: Element) events(name: string, cap: int) -> js.Events {
-    return js.events(e.v, name, cap)
-}
+pub fn (e: Element) events(name: string, cap: int) -> js.Events => js.events(e.v, name, cap)
 
 /// The element as a JavaScript value, held a second time.
-pub fn (e: Element) value() -> js.Value {
-    return e.v.copy()
-}
+pub fn (e: Element) value() -> js.Value => e.v.copy()
 
 /// The page's address: location.href.
-pub fn location() -> string {
-    return js.global().get("location").get("href").as_string() or ""
-}
+pub fn location() -> string => js.global().get("location").get("href").as_string() or ""
 
 /// The page's localStorage, which outlives the page.
 pub struct Storage {
@@ -122,9 +108,7 @@ pub struct Storage {
 }
 
 /// The page's localStorage.
-pub fn storage() -> Storage {
-    return Storage{ v: js.global().get("localStorage") }
-}
+pub fn storage() -> Storage => Storage{ v: js.global().get("localStorage") }
 
 /// The value stored under key, or None.
 pub fn (s: Storage) get(key: string) -> string? {

@@ -23,13 +23,9 @@ extern "c" fn conjf(z: FPoint) -> FPoint
 extern "c" fn cabsf(z: FPoint) -> f32
 extern "c" fn cimagf(z: FPoint) -> f32
 
-fn swap(p: FPoint) -> FPoint {
-    return FPoint{ x: p.y, y: p.x }
-}
+fn swap(p: FPoint) -> FPoint => FPoint{ x: p.y, y: p.x }
 
-fn dim(c: FColor, by: f32) -> FColor {
-    return FColor{ r: c.r * by, g: c.g * by, b: c.b * by, a: c.a }
-}
+fn dim(c: FColor, by: f32) -> FColor => FColor{ r: c.r * by, g: c.g * by, b: c.b * by, a: c.a }
 
 fn mix(p: FPoint, c: FColor, q: FPoint) -> FColor {
     return FColor{ r: c.r + p.x, g: c.g + p.y, b: c.b + q.x, a: c.a + q.y }

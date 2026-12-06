@@ -82,9 +82,7 @@ fn (p: mut Parser) enter(at: int) -> ()! {
     return Ok
 }
 
-fn fail[T](at: int, msg: string) -> T! {
-    return Err(Syntax(at: at, msg: msg.copy()))
-}
+fn fail[T](at: int, msg: string) -> T! => Err(Syntax(at: at, msg: msg.copy()))
 
 fn (p: Parser) peek() -> u8? {
     if p.pos < p.pat.len() { return Some(p.pat[p.pos]) }
@@ -668,9 +666,7 @@ fn (re: Regex) run_from(text: string, from: int) -> List[int]? {
     return re.run_in(&a, &b, &step, empty, text, from)
 }
 
-fn (re: Regex) run(text: string) -> List[int]? {
-    return re.run_from(text, 0)
-}
+fn (re: Regex) run(text: string) -> List[int]? => re.run_from(text, 0)
 
 // add_pc is add without captures, for a yes-or-no answer; work is its
 // list of branches not yet taken, empty between calls.
@@ -754,19 +750,13 @@ pub struct Match {
 }
 
 /// The offsets of the whole match.
-pub fn (m: Match) span() -> (int, int) {
-    return (m.start, m.end)
-}
+pub fn (m: Match) span() -> (int, int) => (m.start, m.end)
 
 /// The matched text.
-pub fn (m: Match) text(s: string) -> string {
-    return s[m.start..m.end].copy()
-}
+pub fn (m: Match) text(s: string) -> string => s[m.start..m.end].copy()
 
 /// The number of capture groups in the pattern.
-pub fn (m: Match) group_count() -> int {
-    return m.groups.len()
-}
+pub fn (m: Match) group_count() -> int => m.groups.len()
 
 /// The offsets of group i, counted from 1; None when it did not take
 /// part in the match.
@@ -790,9 +780,7 @@ pub fn (m: Match) group_text(s: string, i: int) -> string? {
 }
 
 /// The number of capture groups in the pattern.
-pub fn (re: Regex) group_count() -> int {
-    return re.groups as int
-}
+pub fn (re: Regex) group_count() -> int => re.groups as int
 
 fn (re: Regex) to_match(caps: List[int]) -> Match {
     let mut groups = [Option[(int, int)]][]

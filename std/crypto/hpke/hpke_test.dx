@@ -7,9 +7,7 @@ fn raw(h: string) -> string {
     return hex.decode(h) or panic(f"not hex: {h}")
 }
 
-fn hashed(s: string) -> string {
-    return hex.encode(sha3.sum(s))
-}
+fn hashed(s: string) -> string => hex.encode(sha3.sum(s))
 
 fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
@@ -331,9 +329,7 @@ fn pq_sides(n: int) -> (Context, Context)! {
 }
 
 // Whether this build has the KEM of a line of hpke_pq.
-fn pq_has(n: int) -> bool {
-    return has(kem_of(strings.split(hpke_pq[n], " ")[1]))
-}
+fn pq_has(n: int) -> bool => has(kem_of(strings.split(hpke_pq[n], " ")[1]))
 
 @test fn draft_pq_key_schedules() -> ()! {
     for n in 0..hpke_pq.len() {

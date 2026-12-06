@@ -6,7 +6,7 @@ type Flag = bool
 type Mask = u64
 
 // mask is all ones when pick is true and zero when it is not.
-fn mask(pick: bool) -> u64 { return u64.wrapping_sub(0, pick as u64) }
+fn mask(pick: bool) -> u64 => u64.wrapping_sub(0, pick as u64)
 
 // choose is a when pick is true and b when it is not, with no branch on
 // pick.

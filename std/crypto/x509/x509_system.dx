@@ -7,9 +7,7 @@ import "time"
 
 // Sixteen random bytes for a serial number the template leaves empty,
 // from the system's generator.
-fn serial_bytes() -> string! {
-    return Ok(rand.bytes(16))
-}
+fn serial_bytes() -> string! => Ok(rand.bytes(16))
 
 /// A Template for a subject with this common name, valid from five
 /// minutes ago, for clocks that disagree, to `days` days from now, and

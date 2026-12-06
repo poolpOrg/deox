@@ -49,9 +49,7 @@ pub fn uint32() -> u32 {
 }
 
 /// 64 random bits.
-pub fn uint64() -> u64 {
-    return word(bytes(8))
-}
+pub fn uint64() -> u64 => word(bytes(8))
 
 /// A number in 0..n, every one equally likely; n must be positive.
 /// There is no modulo bias: a draw that would favour the small
@@ -91,14 +89,10 @@ pub struct Reader { }
 
 /// A Reader over the operating system's generator. All Readers are the
 /// same one: there is nothing to seed or to share.
-pub fn reader() -> Reader {
-    return Reader{}
-}
+pub fn reader() -> Reader => Reader{}
 
 /// max random bytes, as the io.Reader interface spells it.
-pub fn (r: mut Reader) read(max: int) -> Result[string, io.Error] {
-    return Ok(bytes(max))
-}
+pub fn (r: mut Reader) read(max: int) -> Result[string, io.Error] => Ok(bytes(max))
 
 // 2^64 mod n: how many of the 2^64 draws are left over when they are
 // dealt out evenly to the n results. Throwing the draws below it away

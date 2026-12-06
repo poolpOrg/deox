@@ -28,7 +28,7 @@ fn paren(e: Expr, level: int) -> string {
 
 /// The expression in SymPy's str: x**2 + 2*x*y + y**2, sqrt(2)/2,
 /// exp(x), pi, E, I. parse reads it back as the same expression.
-pub fn (e: Expr) format() -> string { return str_of(e) }
+pub fn (e: Expr) format() -> string => str_of(e)
 
 fn str_of(e: Expr) -> string {
     match e.node {
@@ -113,7 +113,7 @@ fn str_mul(e: Expr) -> string {
 
 /// The expression in SymPy's LaTeX: x^{2} + \frac{x}{3}, \sqrt{2},
 /// \sin{\left(x \right)}, e^{x}, \pi, i.
-pub fn (e: Expr) latex() -> string { return tex(e) }
+pub fn (e: Expr) latex() -> string => tex(e)
 
 /// What a notebook shows the expression as: its LaTeX between $$, as
 /// text/latex, which Jupyter renders with MathJax. The REPL and the
@@ -125,7 +125,7 @@ pub fn (e: Expr) mime_bundle() -> Map[string, string] {
     return m
 }
 
-fn tex(e: Expr) -> string { return tex_exp(e, "") }
+fn tex(e: Expr) -> string => tex_exp(e, "")
 
 fn tex_paren(e: Expr, level: int) -> string {
     if prec(e) <= level { return "\\left(" + tex(e) + "\\right)" }
@@ -330,7 +330,7 @@ fn (p: mut Parser) eat(t: string) -> bool {
     return false
 }
 
-fn is_digit(b: u8) -> bool { return b >= '0' as u8 && b <= '9' as u8 }
+fn is_digit(b: u8) -> bool => b >= '0' as u8 && b <= '9' as u8
 
 fn is_letter(b: u8) -> bool { return (b >= 'a' as u8 && b <= 'z' as u8) || (b >= 'A' as u8 && b <= 'Z' as u8) || b == '_' as u8 }
 

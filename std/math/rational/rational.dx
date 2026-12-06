@@ -69,9 +69,7 @@ pub fn (e: Error) message() -> string {
 pub let max_exponent: int = 65536
 
 // num/den, already in lowest terms with den above zero.
-fn make(num: own bigint.Int, den: own bigint.Int) -> Rational {
-    return Rational{ num: num, den: den }
-}
+fn make(num: own bigint.Int, den: own bigint.Int) -> Rational => Rational{ num: num, den: den }
 
 // num/den reduced, the sign moved to num; den is not zero.
 fn reduce(num: bigint.Int, den: bigint.Int) -> Rational {
@@ -89,34 +87,22 @@ fn reduce(num: bigint.Int, den: bigint.Int) -> Rational {
 // Construction
 
 /// 0.
-pub fn zero() -> Rational {
-    return make(bigint.zero(), bigint.one())
-}
+pub fn zero() -> Rational => make(bigint.zero(), bigint.one())
 
 /// 1.
-pub fn one() -> Rational {
-    return make(bigint.one(), bigint.one())
-}
+pub fn one() -> Rational => make(bigint.one(), bigint.one())
 
 /// 0, as a function on the type.
-pub fn Rational.zero() -> Rational {
-    return zero()
-}
+pub fn Rational.zero() -> Rational => zero()
 
 /// 1, as a function on the type.
-pub fn Rational.one() -> Rational {
-    return one()
-}
+pub fn Rational.one() -> Rational => one()
 
 /// The integer n.
-pub fn from_int(n: int) -> Rational {
-    return make(bigint.from_int(n), bigint.one())
-}
+pub fn from_int(n: int) -> Rational => make(bigint.from_int(n), bigint.one())
 
 /// The integer n.
-pub fn from_bigint(n: bigint.Int) -> Rational {
-    return make(n.copy(), bigint.one())
-}
+pub fn from_bigint(n: bigint.Int) -> Rational => make(n.copy(), bigint.one())
 
 /// num / den in lowest terms; None when den is zero.
 pub fn from_ratio(num: bigint.Int, den: bigint.Int) -> Rational? {
@@ -153,9 +139,7 @@ pub fn Rational.from_literal(lit: literal.Rational) -> Rational! {
 // ---------------------------------------------------------------------
 // Text
 
-fn is_digit(b: u8) -> bool {
-    return b >= '0' && b <= '9'
-}
+fn is_digit(b: u8) -> bool => b >= '0' && b <= '9'
 
 // The end of the run of digits that starts at i.
 fn digits_end(s: string, i: int) -> int {
@@ -242,29 +226,19 @@ pub fn (r: Rational) format() -> string {
 // Parts and properties
 
 /// The numerator, which carries the sign.
-pub fn (r: Rational) num() -> borrow bigint.Int {
-    return r.num
-}
+pub fn (r: Rational) num() -> borrow bigint.Int => r.num
 
 /// The denominator, at least 1.
-pub fn (r: Rational) den() -> borrow bigint.Int {
-    return r.den
-}
+pub fn (r: Rational) den() -> borrow bigint.Int => r.den
 
 /// -1, 0 or 1 as r is negative, zero or positive.
-pub fn (r: Rational) sign() -> int {
-    return r.num.sign()
-}
+pub fn (r: Rational) sign() -> int => r.num.sign()
 
 /// Whether r is zero.
-pub fn (r: Rational) is_zero() -> bool {
-    return r.num.is_zero()
-}
+pub fn (r: Rational) is_zero() -> bool => r.num.is_zero()
 
 /// Whether r is an integer: its denominator is 1.
-pub fn (r: Rational) is_integer() -> bool {
-    return r.den == bigint.one()
-}
+pub fn (r: Rational) is_integer() -> bool => r.den == bigint.one()
 
 /// -1, 0 or 1 as r is below, equal to or above s: what `<` and its
 /// kin use.
@@ -277,14 +251,10 @@ pub fn (r: Rational) compare(s: Rational) -> int {
 // Arithmetic
 
 /// The magnitude of r.
-pub fn (r: Rational) abs() -> Rational {
-    return make(r.num.abs(), r.den.copy())
-}
+pub fn (r: Rational) abs() -> Rational => make(r.num.abs(), r.den.copy())
 
 /// -r.
-pub fn (r: Rational) neg() -> Rational {
-    return make(r.num.neg(), r.den.copy())
-}
+pub fn (r: Rational) neg() -> Rational => make(r.num.neg(), r.den.copy())
 
 // r + s, or r - s when minus, with the denominators' common factor
 // taken out first, as Python does.
@@ -303,14 +273,10 @@ fn add_sub(r: Rational, s: Rational, minus: bool) -> Rational {
 }
 
 /// r + s.
-pub fn (r: Rational) add(s: Rational) -> Rational {
-    return add_sub(r, s, false)
-}
+pub fn (r: Rational) add(s: Rational) -> Rational => add_sub(r, s, false)
 
 /// r - s.
-pub fn (r: Rational) sub(s: Rational) -> Rational {
-    return add_sub(r, s, true)
-}
+pub fn (r: Rational) sub(s: Rational) -> Rational => add_sub(r, s, true)
 
 /// r * s.
 pub fn (r: Rational) mul(s: Rational) -> Rational {
@@ -346,9 +312,7 @@ pub fn (r: Rational) div(s: Rational) -> Rational {
 }
 
 /// r to the power n. `zero().pow(0)` is 1.
-pub fn (r: Rational) pow(n: u64) -> Rational {
-    return make(r.num.pow(n), r.den.pow(n))
-}
+pub fn (r: Rational) pow(n: u64) -> Rational => make(r.num.pow(n), r.den.pow(n))
 
 /// r to the power n, which may be negative: r.powi(-2) is 1 / r^2.
 /// Panics when r is zero and n negative.
@@ -361,19 +325,13 @@ pub fn (r: Rational) powi(n: i64) -> Rational {
 // Conversion to integers and floats
 
 /// The largest integer not above r: floor(-7/2) is -4.
-pub fn (r: Rational) floor() -> bigint.Int {
-    return r.num.div_floor(r.den)
-}
+pub fn (r: Rational) floor() -> bigint.Int => r.num.div_floor(r.den)
 
 /// The smallest integer not below r: ceil(-7/2) is -3.
-pub fn (r: Rational) ceil() -> bigint.Int {
-    return r.num.div_ceil(r.den)
-}
+pub fn (r: Rational) ceil() -> bigint.Int => r.num.div_ceil(r.den)
 
 /// r with its fraction cut off, towards zero: trunc(-7/2) is -3.
-pub fn (r: Rational) trunc() -> bigint.Int {
-    return r.num.div_trunc(r.den)
-}
+pub fn (r: Rational) trunc() -> bigint.Int => r.num.div_trunc(r.den)
 
 /// The integer nearest r, a half going to the even one, as Python's
 /// round(): 5/2 is 2, 7/2 is 4, -5/2 is -2.

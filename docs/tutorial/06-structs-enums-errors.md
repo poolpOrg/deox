@@ -34,7 +34,7 @@ fn (e: BankError) message() -> string {
     }
 }
 
-fn (a: Account) describe() -> string { return f"{a.owner}: {a.balance}" }
+fn (a: Account) describe() -> string => f"{a.owner}: {a.balance}"
 
 fn (a: mut Account) apply(c: Command) -> Result[(), BankError] {
     match c {
@@ -156,11 +156,11 @@ struct Money {
     cents: i64
 }
 
-fn (a: Money) add(b: Money) -> Money { return Money{ cents: a.cents + b.cents } }
+fn (a: Money) add(b: Money) -> Money => Money{ cents: a.cents + b.cents }
 
-fn (a: Money) neg() -> Money { return Money{ cents: -a.cents } }
+fn (a: Money) neg() -> Money => Money{ cents: -a.cents }
 
-fn (m: Money) format() -> string { return f"{m.cents / 100}.{m.cents % 100:02}" }
+fn (m: Money) format() -> string => f"{m.cents / 100}.{m.cents % 100:02}"
 
 enum Order {
     Open(items: int, total: Money)

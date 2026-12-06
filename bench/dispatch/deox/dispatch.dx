@@ -18,9 +18,9 @@ struct Tri : Shape {
     h: f64
 }
 
-fn (c: Circle) area() -> f64 { return 3.141592653589793 * c.r * c.r }
-fn (r: Rect) area() -> f64 { return r.w * r.h }
-fn (t: Tri) area() -> f64 { return 0.5 * t.b * t.h }
+fn (c: Circle) area() -> f64 => 3.141592653589793 * c.r * c.r
+fn (r: Rect) area() -> f64 => r.w * r.h
+fn (t: Tri) area() -> f64 => 0.5 * t.b * t.h
 
 fn main() {
     let args = os.args()

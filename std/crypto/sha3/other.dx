@@ -2,6 +2,4 @@
 // portable permutation is the only one.
 @build(arch != "arm64")
 
-fn keccak(a: mut [25]Secret[u64]) {
-    keccak_portable(&a)
-}
+fn keccak(a: mut [25]Secret[u64]) => keccak_portable(&a)

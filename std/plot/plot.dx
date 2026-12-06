@@ -91,9 +91,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The message.
-pub fn (e: Error) format() -> string {
-    return e.message()
-}
+pub fn (e: Error) format() -> string => e.message()
 
 /// One series of a chart: its points, or its labels and values, and
 /// how it is drawn.
@@ -143,24 +141,16 @@ fn new_series(kind: Kind, xs: own List[f64], ys: own List[f64]) -> Series {
 }
 
 /// A chart of one line through the points (xs[i], ys[i]), in order.
-pub fn line(xs: []f64, ys: []f64) -> Chart {
-    return empty_chart().line(xs, ys)
-}
+pub fn line(xs: []f64, ys: []f64) -> Chart => empty_chart().line(xs, ys)
 
 /// A chart of one marker at each point (xs[i], ys[i]).
-pub fn scatter(xs: []f64, ys: []f64) -> Chart {
-    return empty_chart().scatter(xs, ys)
-}
+pub fn scatter(xs: []f64, ys: []f64) -> Chart => empty_chart().scatter(xs, ys)
 
 /// A chart of one bar for each label, as high as its value.
-pub fn bar(labels: []string, values: []f64) -> Chart {
-    return empty_chart().bar(labels, values)
-}
+pub fn bar(labels: []string, values: []f64) -> Chart => empty_chart().bar(labels, values)
 
 /// A chart of the values counted into bins.
-pub fn histogram(values: []f64, bins: Bins) -> Chart {
-    return empty_chart().histogram(values, bins)
-}
+pub fn histogram(values: []f64, bins: Bins) -> Chart => empty_chart().histogram(values, bins)
 
 // The chart, with err kept if it has none yet: the first error is the
 // one svg and write return.
@@ -328,9 +318,7 @@ pub fn (c: own Chart) stacked() -> Chart {
 
 /// How many values the chart's histograms left out: NaNs, and values
 /// outside Bins.Edges.
-pub fn (c: Chart) dropped() -> int {
-    return c.nans
-}
+pub fn (c: Chart) dropped() -> int => c.nans
 
 /// The chart as one line: its kind, its series and its size.
 pub fn (c: Chart) format() -> string {
@@ -339,9 +327,7 @@ pub fn (c: Chart) format() -> string {
 }
 
 /// The chart as an SVG 1.1 document, or why it cannot be drawn.
-pub fn (c: Chart) svg() -> string! {
-    return render(c)
-}
+pub fn (c: Chart) svg() -> string! => render(c)
 
 /// The chart as a PNG: 8-bit RGB, the SVG's pixels, drawn by plot
 /// itself so that the bytes depend on the chart alone.
@@ -401,6 +387,4 @@ fn (s: Series) color_at(i: int) -> string {
     return palette[i % 8].copy()
 }
 
-fn finite(x: f64) -> bool {
-    return !math.is_nan(x) && !math.is_inf(x)
-}
+fn finite(x: f64) -> bool => !math.is_nan(x) && !math.is_inf(x)

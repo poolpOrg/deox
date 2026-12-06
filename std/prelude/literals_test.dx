@@ -12,9 +12,7 @@ fn total(xs: List[int]) -> int {
     return t
 }
 
-fn pair[T: copyable](a: T, b: T) -> List[T] {
-    return [T][a.copy(), b.copy()]
-}
+fn pair[T: copyable](a: T, b: T) -> List[T] => [T][a.copy(), b.copy()]
 
 fn counter() -> fn() -> int {
     let mut n = 0
@@ -130,7 +128,7 @@ fn sum_view(xs: []int) -> int {
     return t
 }
 
-fn first_of[N: int](a: [N]u16) -> u16 { return a[0] }
+fn first_of[N: int](a: [N]u16) -> u16 => a[0]
 
 enum Tone { Low, Mid, High }
 

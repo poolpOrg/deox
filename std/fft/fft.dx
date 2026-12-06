@@ -41,9 +41,7 @@ fn factor[T: floating](norm: Norm, n: int, inverse: bool) -> T {
 }
 
 // x as a T: a constant of a generic body.
-fn lit[T: floating](x: f64) -> T {
-    return x as T
-}
+fn lit[T: floating](x: f64) -> T => x as T
 
 // ---- Twiddle factors ----
 
@@ -287,21 +285,15 @@ fn (p: own Plan[T]) scalar() -> Plan[T] {
 }
 
 /// The length the plan transforms.
-pub fn (p: Plan[T]) len() -> int {
-    return p.n
-}
+pub fn (p: Plan[T]) len() -> int => p.n
 
 /// How many elements of T the scratch of `forward_with` and
 /// `inverse_with` must have at least: four times n, or for a length
 /// Bluestein transforms, four times the length it convolves at.
-pub fn (p: Plan[T]) scratch_len() -> int {
-    return 4 * p.core.n
-}
+pub fn (p: Plan[T]) scratch_len() -> int => 4 * p.core.n
 
 // Where the imaginary parts of b lines start in the work of raw.
-fn (p: Plan[T]) im_at(b: int) -> int {
-    return 2 * p.core.n * b
-}
+fn (p: Plan[T]) im_at(b: int) -> int => 2 * p.core.n * b
 
 fn (p: Plan[T]) check(buf: []complex.Complex[T], scratch: []T) {
     if buf.len() != p.n {
@@ -443,20 +435,14 @@ pub fn (p: own RealPlan[T]) normalized(norm: Norm) -> RealPlan[T] {
 }
 
 /// The number of real values the plan transforms.
-pub fn (p: RealPlan[T]) len() -> int {
-    return p.n
-}
+pub fn (p: RealPlan[T]) len() -> int => p.n
 
 /// The number of bins of its spectrum, n/2 + 1.
-pub fn (p: RealPlan[T]) bins() -> int {
-    return p.n / 2 + 1
-}
+pub fn (p: RealPlan[T]) bins() -> int => p.n / 2 + 1
 
 /// How many elements the scratch of `forward_with` and `inverse_with`
 /// must have at least.
-pub fn (p: RealPlan[T]) scratch_len() -> int {
-    return p.inner.scratch_len()
-}
+pub fn (p: RealPlan[T]) scratch_len() -> int => p.inner.scratch_len()
 
 fn (p: RealPlan[T]) check(xs: []T, bins: []complex.Complex[T], scratch: []T) {
     if xs.len() != p.n {

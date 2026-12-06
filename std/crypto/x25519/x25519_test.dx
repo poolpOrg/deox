@@ -1,9 +1,7 @@
 import "encoding/hex"
 import "strings"
 
-fn raw(h: string) -> string {
-    return hex.decode(h) or panic(f"not hex: {h}")
-}
+fn raw(h: string) -> string => hex.decode(h) or panic(f"not hex: {h}")
 
 fn kind(e: Error) -> string {
     return match e {

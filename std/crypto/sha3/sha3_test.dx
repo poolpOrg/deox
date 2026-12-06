@@ -226,9 +226,7 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     return Ok
 }
 
-fn shake(bits: int) -> Shake {
-    return if bits == 128 { new_shake128() } else { new_shake256() }
-}
+fn shake(bits: int) -> Shake => if bits == 128 { new_shake128() } else { new_shake256() }
 
 fn shake_of(bits: int, data: string, n: int) -> string {
     return if bits == 128 { shake128(data, n) } else { shake256(data, n) }

@@ -2,9 +2,7 @@
 // the fixtures of TestCtValgrind (internal/testrun): each must be
 // reported, and the others must not.
 
-fn secret() -> string {
-    return bytes(7, 32)
-}
+fn secret() -> string => bytes(7, 32)
 
 @test fn marks_change_no_value() {
     let s = secret()

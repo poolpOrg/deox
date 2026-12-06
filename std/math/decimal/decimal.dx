@@ -153,19 +153,13 @@ fn make(neg: bool, coeff: u128, scale: u32) -> Decimal {
 }
 
 /// Zero, with scale 0.
-pub fn zero() -> Decimal {
-    return make(false, 0, 0)
-}
+pub fn zero() -> Decimal => make(false, 0, 0)
 
 /// One, with scale 0.
-pub fn one() -> Decimal {
-    return make(false, 1, 0)
-}
+pub fn one() -> Decimal => make(false, 1, 0)
 
 /// The Decimal of an int, with scale 0.
-pub fn from_int(x: int) -> Decimal {
-    return from_i64(x as i64)
-}
+pub fn from_int(x: int) -> Decimal => from_i64(x as i64)
 
 /// The Decimal of an i64, with scale 0.
 pub fn from_i64(x: i64) -> Decimal {
@@ -174,15 +168,11 @@ pub fn from_i64(x: i64) -> Decimal {
 }
 
 /// The Decimal of a u64, with scale 0.
-pub fn from_u64(x: u64) -> Decimal {
-    return make(false, x as u128, 0)
-}
+pub fn from_u64(x: u64) -> Decimal => make(false, x as u128, 0)
 
 /// The Decimal of an i128, with scale 0; Overflow when it has more
 /// than 38 digits.
-pub fn from_i128(x: i128) -> Decimal! {
-    return from_parts(x, 0)
-}
+pub fn from_i128(x: i128) -> Decimal! => from_parts(x, 0)
 
 /// The Decimal of a u128, with scale 0; Overflow when it has more
 /// than 38 digits.
@@ -236,13 +226,9 @@ fn round_div(num: u128, den: u128, neg: bool, mode: Rounding) -> u128 {
     return q
 }
 
-fn big(x: u128) -> bigint.Int {
-    return bigint.from_u128(x)
-}
+fn big(x: u128) -> bigint.Int => bigint.from_u128(x)
 
-fn big_pow10(n: u32) -> bigint.Int {
-    return bigint.from_u64(10).pow(n as u64)
-}
+fn big_pow10(n: u32) -> bigint.Int => bigint.from_u64(10).pow(n as u64)
 
 // The same over integers of any size, for the intermediate results
 // that outgrow 128 bits.
@@ -283,9 +269,7 @@ pub fn (d: Decimal) coefficient() -> i128 {
 }
 
 /// The number of digits after the point.
-pub fn (d: Decimal) scale() -> u32 {
-    return d.scale
-}
+pub fn (d: Decimal) scale() -> u32 => d.scale
 
 /// -1, 0 or 1 as d is negative, zero or positive.
 pub fn (d: Decimal) sign() -> int {
@@ -295,29 +279,19 @@ pub fn (d: Decimal) sign() -> int {
 }
 
 /// Whether d is zero, at any scale.
-pub fn (d: Decimal) is_zero() -> bool {
-    return d.coeff == 0
-}
+pub fn (d: Decimal) is_zero() -> bool => d.coeff == 0
 
 /// Whether d is below zero.
-pub fn (d: Decimal) is_negative() -> bool {
-    return d.neg
-}
+pub fn (d: Decimal) is_negative() -> bool => d.neg
 
 /// Whether d has no fraction: 2.00 is an integer.
-pub fn (d: Decimal) is_integer() -> bool {
-    return d.coeff % pow10[d.scale as int] == 0
-}
+pub fn (d: Decimal) is_integer() -> bool => d.coeff % pow10[d.scale as int] == 0
 
 /// -d.
-pub fn (d: Decimal) neg() -> Decimal {
-    return make(!d.neg, d.coeff, d.scale)
-}
+pub fn (d: Decimal) neg() -> Decimal => make(!d.neg, d.coeff, d.scale)
 
 /// The magnitude of d.
-pub fn (d: Decimal) abs() -> Decimal {
-    return make(false, d.coeff, d.scale)
-}
+pub fn (d: Decimal) abs() -> Decimal => make(false, d.coeff, d.scale)
 
 /// d without the zeros at the end of its fraction: 1.500 becomes 1.5
 /// and 2.00 becomes 2. The value is the same.
@@ -378,9 +352,7 @@ pub fn (a: Decimal) compare(b: Decimal) -> int {
 
 /// Whether a and b have the same value: 1.50 equals 1.5. What `==`
 /// uses.
-pub fn (a: Decimal) equals(b: Decimal) -> bool {
-    return a.neg == b.neg && compare_magnitudes(a, b) == 0
-}
+pub fn (a: Decimal) equals(b: Decimal) -> bool => a.neg == b.neg && compare_magnitudes(a, b) == 0
 
 /// A hash of the value, the same for 1.50 and 1.5: what a Map uses
 /// for a key.
@@ -411,15 +383,11 @@ fn add_signed(a: Decimal, b: Decimal, b_neg: bool) -> Decimal! {
 
 /// a + b, exactly, at the larger of the two scales. Overflow when the
 /// sum needs more than 38 digits; a + b panics then.
-@trap pub fn (a: Decimal) add(b: Decimal) -> Decimal! {
-    return add_signed(a, b, b.neg)
-}
+@trap pub fn (a: Decimal) add(b: Decimal) -> Decimal! => add_signed(a, b, b.neg)
 
 /// a - b, exactly, at the larger of the two scales. Overflow when the
 /// difference needs more than 38 digits; a - b panics then.
-@trap pub fn (a: Decimal) sub(b: Decimal) -> Decimal! {
-    return add_signed(a, b, !b.neg && b.coeff != 0)
-}
+@trap pub fn (a: Decimal) sub(b: Decimal) -> Decimal! => add_signed(a, b, !b.neg && b.coeff != 0)
 
 /// a * b, exactly, at the sum of the two scales: 1.5 * 0.25 is 0.375.
 /// Overflow when the product needs more than 38 digits, and a * b
@@ -521,19 +489,13 @@ pub fn (d: Decimal) quantize(scale: u32, mode: Rounding) -> Decimal! {
 }
 
 /// d without its fraction, cut towards zero, with scale 0.
-pub fn (d: Decimal) trunc() -> Decimal {
-    return d.round(0, Down)
-}
+pub fn (d: Decimal) trunc() -> Decimal => d.round(0, Down)
 
 /// The largest whole number not above d, with scale 0.
-pub fn (d: Decimal) floor() -> Decimal {
-    return d.round(0, Floor)
-}
+pub fn (d: Decimal) floor() -> Decimal => d.round(0, Floor)
 
 /// The smallest whole number not below d, with scale 0.
-pub fn (d: Decimal) ceil() -> Decimal {
-    return d.round(0, Ceiling)
-}
+pub fn (d: Decimal) ceil() -> Decimal => d.round(0, Ceiling)
 
 // ---------------------------------------------------------------------
 // Integers and floats
@@ -556,15 +518,11 @@ pub fn (d: Decimal) to_i64() -> i64! {
 
 /// d as an int. Inexact when d has a fraction; Overflow when it does
 /// not fit.
-pub fn (d: Decimal) to_int() -> int! {
-    return Ok(d.to_i64()? as int)
-}
+pub fn (d: Decimal) to_int() -> int! => Ok(d.to_i64()? as int)
 
 /// The float nearest to d. Lossy: most decimal fractions have no
 /// exact float.
-pub fn (d: Decimal) to_f64() -> f64 {
-    return strings.parse_float(d.to_scientific()) or 0.0
-}
+pub fn (d: Decimal) to_f64() -> f64 => strings.parse_float(d.to_scientific()) or 0.0
 
 // x with p digits after the first, in scientific notation.
 fn float_digits(x: f64, p: int) -> string {
@@ -620,9 +578,7 @@ pub fn from_f64(x: f64) -> Decimal! {
 /// than 38 after the point that are not zeros, is Overflow, not
 /// rounded. Nothing else is taken: no spaces, no thousands separators,
 /// no comma for the point, no "inf" or "nan".
-pub fn parse(s: string) -> Decimal! {
-    return parse_rounding(s, false)
-}
+pub fn parse(s: string) -> Decimal! => parse_rounding(s, false)
 
 /// A literal of a Decimal, where one is wanted: `let p: Decimal =
 /// 19.99` is 1999 at scale 2, its digits and scale as written, so 1.50

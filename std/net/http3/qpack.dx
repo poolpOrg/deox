@@ -411,9 +411,7 @@ struct Field {
 
 // What a field takes against the limit of a section (RFC 9114 §4.2.2,
 // as RFC 9110's: its name, its value and 32).
-fn field_size(name: string, value: string) -> int {
-    return name.len() + value.len() + 32
-}
+fn field_size(name: string, value: string) -> int => name.len() + value.len() + 32
 
 // An integer with a prefix of n bits at block[at] (RFC 9204 §4.1.1)
 // and where it ends. Past 2^62 it is nothing QUIC counts.
@@ -620,9 +618,7 @@ fn (t: DynTable) relative(rel: u64) -> Field? {
 }
 
 // The entries a table of this capacity can hold at most (§4.5.1.1).
-fn max_entries(capacity: int) -> u64 {
-    return (capacity / 32) as u64
-}
+fn max_entries(capacity: int) -> u64 => (capacity / 32) as u64
 
 // The Required Insert Count an encoded one stands for (§4.5.1.1), given
 // the decoder's maximum capacity and the insertions it has seen.
@@ -910,9 +906,7 @@ struct QEncoder {
     started: bool
 }
 
-fn qencoder() -> QEncoder {
-    return QEncoder{ table: dyn_table(0), known: 0, started: false }
-}
+fn qencoder() -> QEncoder => QEncoder{ table: dyn_table(0), known: 0, started: false }
 
 // The peer's SETTINGS: the capacity this side uses, the lower of the
 // peer's maximum and its own choice.

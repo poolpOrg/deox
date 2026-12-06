@@ -33,9 +33,7 @@ struct Empty {
     why: string
 }
 
-fn (e: Empty) message() -> string {
-    return e.why.copy()
-}
+fn (e: Empty) message() -> string => e.why.copy()
 
 pub fn Name.from_literal(lit: string) -> Result[Name, Empty] {
     if lit.len() == 0 {
@@ -47,9 +45,7 @@ pub fn Name.from_literal(lit: string) -> Result[Name, Empty] {
 let limit: Price = 12345678901234567890123456789012345678
 let prime: Big = (1 << 255) - 19
 
-fn twice(b: Big) -> bigint.Int {
-    return b.x.add(b.x)
-}
+fn twice(b: Big) -> bigint.Int => b.x.add(b.x)
 
 fn main() {
     let price: Price = 19.99

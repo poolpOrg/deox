@@ -197,13 +197,9 @@ pub fn drain_errors() -> string {
     return out
 }
 
-fn library(what: string) -> Error {
-    return Library(what: what.copy(), detail: drain_errors())
-}
+fn library(what: string) -> Error => Library(what: what.copy(), detail: drain_errors())
 
-fn encoding(what: string) -> Error {
-    return Encoding(what: what.copy(), detail: drain_errors())
-}
+fn encoding(what: string) -> Error => Encoding(what: what.copy(), detail: drain_errors())
 
 // ---------------------------------------------------------------------------
 // Owned handles: each frees what it holds, once, when dropped.
@@ -449,9 +445,7 @@ pub fn (k: Key) handle() -> *ffi.c_void {
 }
 
 /// Whether the Key holds a private key.
-pub fn (k: Key) is_private() -> bool {
-    return k.private
-}
+pub fn (k: Key) is_private() -> bool => k.private
 
 /// Another Key for the same key: the library counts its holders.
 pub fn (k: Key) clone() -> Key {
@@ -480,14 +474,10 @@ pub fn (k: Key) spki() -> Spki! {
 }
 
 /// The kind of key.
-pub fn (k: Key) kind() -> Kind! {
-    return Ok(k.spki()?.kind())
-}
+pub fn (k: Key) kind() -> Kind! => Ok(k.spki()?.kind())
 
 /// A Key that holds the public half only.
-pub fn (k: Key) public_key() -> Key! {
-    return public_from_der(k.public_der()?)
-}
+pub fn (k: Key) public_key() -> Key! => public_from_der(k.public_der()?)
 
 /// The public key of a SubjectPublicKeyInfo in DER. The bytes must be
 /// exactly one such structure, and its one encoding: the library reads
@@ -607,9 +597,7 @@ pub fn (k: Key) private_pem(passphrase: string) -> string! {
 }
 
 /// The public key as PEM: a "PUBLIC KEY" block.
-pub fn (k: Key) public_pem() -> string! {
-    return Ok(pem.encode("PUBLIC KEY", k.public_der()?)?)
-}
+pub fn (k: Key) public_pem() -> string! => Ok(pem.encode("PUBLIC KEY", k.public_der()?)?)
 
 // ---------------------------------------------------------------------------
 // Making keys
@@ -880,9 +868,7 @@ fn (c: Curve) oid() -> string {
 }
 
 /// A fresh private key on the curve.
-pub fn generate_on(curve: Curve) -> Key! {
-    return generate_ec(curve.nid())
-}
+pub fn generate_on(curve: Curve) -> Key! => generate_ec(curve.nid())
 
 /// The curve of an EC key; `WrongKey` for a key that is not one, is on
 /// another curve, or spells its curve out instead of naming it.
@@ -971,9 +957,7 @@ pub fn private_from_scalar(curve: Curve, scalar: string) -> Key! {
     return Ok(key)
 }
 
-fn bad_pkcs8() -> Error {
-    return Encoding(what: "a PKCS #8 EC key", detail: "")
-}
+fn bad_pkcs8() -> Error => Encoding(what: "a PKCS #8 EC key", detail: "")
 
 /// The scalar of a private EC key, as big-endian bytes of the curve's
 /// size.

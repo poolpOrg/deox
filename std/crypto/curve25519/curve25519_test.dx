@@ -27,13 +27,9 @@ fn hex32(b: [32]Secret[u8]) -> string {
     return hex.encode(sb)
 }
 
-fn fe_hex(f: Fe) -> string {
-    return hex32(fe_to_bytes(f))
-}
+fn fe_hex(f: Fe) -> string => hex32(fe_to_bytes(f))
 
-fn scalar(h: string) -> Scalar {
-    return scalar_canonical(arr32(h)) or panic(f"not below L: {h}")
-}
+fn scalar(h: string) -> Scalar => scalar_canonical(arr32(h)) or panic(f"not below L: {h}")
 
 @test fn field_against_python() {
     for line in field_vectors {

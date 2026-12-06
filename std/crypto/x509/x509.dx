@@ -301,9 +301,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn library(what: string) -> Error {
-    return Library(what: what.copy(), detail: pkey.drain_errors())
-}
+fn library(what: string) -> Error => Library(what: what.copy(), detail: pkey.drain_errors())
 
 // ---------------------------------------------------------------------------
 // Owned handles: each frees what it holds, once, when dropped.
@@ -870,9 +868,7 @@ pub fn parse_pem(text: string) -> Certificate! {
 }
 
 /// The certificate as DER, byte for byte as it was read or made.
-pub fn (c: Certificate) der() -> string {
-    return c.raw.copy()
-}
+pub fn (c: Certificate) der() -> string => c.raw.copy()
 
 /// The certificate as PEM: a CERTIFICATE block.
 pub fn (c: Certificate) pem() -> string {
@@ -881,19 +877,13 @@ pub fn (c: Certificate) pem() -> string {
 
 /// The SHA-256 of the certificate's DER, as 32 bytes: what a pin or a
 /// "fingerprint" names.
-pub fn (c: Certificate) fingerprint() -> string {
-    return sha256.sum(c.raw)
-}
+pub fn (c: Certificate) fingerprint() -> string => sha256.sum(c.raw)
 
 /// The fingerprint in lowercase hex.
-pub fn (c: Certificate) fingerprint_hex() -> string {
-    return sha256.hex_sum(c.raw)
-}
+pub fn (c: Certificate) fingerprint_hex() -> string => sha256.hex_sum(c.raw)
 
 /// The public key as DER: the SubjectPublicKeyInfo of the certificate.
-pub fn (c: Certificate) public_key_der() -> string {
-    return c.spki.copy()
-}
+pub fn (c: Certificate) public_key_der() -> string => c.spki.copy()
 
 fn typed_key(spki: string) -> PublicKey! {
     let parts = pkey.spki(spki) or return Err(Encoding(what: "a SubjectPublicKeyInfo", detail: ""))
@@ -915,9 +905,7 @@ fn typed_key(spki: string) -> PublicKey! {
 /// The public key, as a key of the package of its algorithm. A key of
 /// another algorithm is the error `Key`; `public_key_der` still has
 /// its bytes.
-pub fn (c: Certificate) public_key() -> PublicKey! {
-    return typed_key(c.spki)
-}
+pub fn (c: Certificate) public_key() -> PublicKey! => typed_key(c.spki)
 
 /// Whether the certificate is for the DNS name, by its subjectAltName
 /// alone: a wildcard stands for one whole label, the leftmost. The
@@ -952,19 +940,13 @@ pub struct Pool {
 /// The roots the system trusts: the library's default store, which
 /// SSL_CERT_FILE and SSL_CERT_DIR move, and on Windows the system's
 /// own store of root certificates as well. More can be added to it.
-pub fn system_roots() -> Pool {
-    return Pool{ system: true, certs: [string][] }
-}
+pub fn system_roots() -> Pool => Pool{ system: true, certs: [string][] }
 
 /// An empty Pool, for roots given explicitly.
-pub fn pool() -> Pool {
-    return Pool{ system: false, certs: [string][] }
-}
+pub fn pool() -> Pool => Pool{ system: false, certs: [string][] }
 
 /// Adds a certificate to the trusted ones.
-pub fn (p: mut Pool) add(cert: Certificate) {
-    p.certs.push(cert.raw.copy())
-}
+pub fn (p: mut Pool) add(cert: Certificate) => p.certs.push(cert.raw.copy())
 
 /// Adds every certificate of a PEM text, and says how many there
 /// were.
@@ -1522,9 +1504,7 @@ pub fn request(t: Template, key: pkey.Key) -> Request! {
 }
 
 /// The request as DER.
-pub fn (r: Request) der() -> string {
-    return r.raw.copy()
-}
+pub fn (r: Request) der() -> string => r.raw.copy()
 
 /// The request as PEM: a "CERTIFICATE REQUEST" block.
 pub fn (r: Request) pem() -> string {
@@ -1532,11 +1512,7 @@ pub fn (r: Request) pem() -> string {
 }
 
 /// The public key the request asks a certificate for.
-pub fn (r: Request) public_key() -> PublicKey! {
-    return typed_key(r.spki)
-}
+pub fn (r: Request) public_key() -> PublicKey! => typed_key(r.spki)
 
 /// The public key as DER: SubjectPublicKeyInfo.
-pub fn (r: Request) public_key_der() -> string {
-    return r.spki.copy()
-}
+pub fn (r: Request) public_key_der() -> string => r.spki.copy()

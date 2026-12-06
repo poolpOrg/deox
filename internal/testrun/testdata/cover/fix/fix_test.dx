@@ -38,6 +38,4 @@
     assert(n == 2 && s == "b", "largest")
 }
 
-@test fn panics() {
-    assert(explode(true) == 0, "unreachable")
-}
+@test fn panics() => assert(explode(true) == 0, "unreachable")

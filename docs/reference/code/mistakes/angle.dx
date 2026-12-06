@@ -1,4 +1,4 @@
 fn main() {
-    let xs = List<int>()
+    let xs = List < int > ()
     print(f"{xs.len()}")
 }

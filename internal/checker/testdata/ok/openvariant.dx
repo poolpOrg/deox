@@ -37,13 +37,9 @@ fn depth[T](t: Tree[T], unit: T) -> int {
     }
 }
 
-fn pair() -> (Option[int], Result[int, string]) {
-    return (None, Ok(3))
-}
+fn pair() -> (Option[int], Result[int, string]) => (None, Ok(3))
 
-fn many() -> [3]Result[int, string] {
-    return [Ok(1), Err("no"), Ok(3)]
-}
+fn many() -> [3]Result[int, string] => [Ok(1), Err("no"), Ok(3)]
 
 fn show(o: Option[int]) -> string {
     return match o {

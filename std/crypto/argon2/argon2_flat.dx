@@ -2,6 +2,4 @@
 
 // A target with no tasks (none/ARCH, wasi/wasm32) computes the lanes in turn, as
 // derive does for one lane or when asked to: the tag is the same.
-fn run_tasks(s: Shape, h0: mut [72]u8, n: int) -> string {
-    return run_flat(s, &h0, n)
-}
+fn run_tasks(s: Shape, h0: mut [72]u8, n: int) -> string => run_flat(s, &h0, n)

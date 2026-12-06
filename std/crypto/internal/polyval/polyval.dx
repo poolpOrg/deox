@@ -93,9 +93,7 @@ fn rev(x: u64) -> u64 {
 // The whole carry-less product of x and y: its low word and its high
 // one, which is the low word of the product of the reversed operands,
 // reversed and moved down a bit.
-fn clmul(x: u64, y: u64) -> (u64, u64) {
-    return (bmul(x, y), rev(bmul(rev(x), rev(y))) >> 1)
-}
+fn clmul(x: u64, y: u64) -> (u64, u64) => (bmul(x, y), rev(bmul(rev(x), rev(y))) >> 1)
 
 // POLYVAL's Montgomery constant: x^-128's reduction in two steps of 64
 // bits, the multiplier of each (Gueron, "AES-GCM-SIV implementations").

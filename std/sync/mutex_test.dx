@@ -131,7 +131,7 @@ interface Named {
 struct Person { first: string, last: string }
 
 // A copy of a string the box holds, which counts it.
-fn (p: Person) name() -> string { return p.first.copy() }
+fn (p: Person) name() -> string => p.first.copy()
 
 fn write_people(people: own Mutex[List[Named]], rounds: int, done: own WaitGroup) {
     for i in 0..rounds {

@@ -63,9 +63,7 @@ fn attr(e: Elem, name: string) -> string {
     }
 }
 
-fn num_attr(e: Elem, name: string) -> f64 {
-    return coord(attr(e, name))
-}
+fn num_attr(e: Elem, name: string) -> f64 => coord(attr(e, name))
 
 fn hex(b: u8) -> int {
     if b >= '0' && b <= '9' { return (b - '0') as int }

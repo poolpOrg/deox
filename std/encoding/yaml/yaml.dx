@@ -87,14 +87,10 @@ pub fn (m: Mapping) get(key: string) -> borrow Value? {
 }
 
 /// The number of keys.
-pub fn (m: Mapping) len() -> int {
-    return m.names.len()
-}
+pub fn (m: Mapping) len() -> int => m.names.len()
 
 /// The keys, in order.
-pub fn (m: Mapping) keys() -> List[string] {
-    return m.names.copy()
-}
+pub fn (m: Mapping) keys() -> List[string] => m.names.copy()
 
 /// The line of the document that key is on, from 1; 0 when the mapping
 /// was not parsed or has no such key.
@@ -304,18 +300,12 @@ fn (sc: Scanner) peek(n: int) -> u8 {
     return 0
 }
 
-fn is_break(b: u8) -> bool {
-    return b == '\n' || b == '\r'
-}
+fn is_break(b: u8) -> bool => b == '\n' || b == '\r'
 
 // Space, a tab, a line break or the end of the text.
-fn is_blank(b: u8) -> bool {
-    return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0
-}
+fn is_blank(b: u8) -> bool => b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0
 
-fn is_flow_indicator(b: u8) -> bool {
-    return b == ',' || b == '[' || b == ']' || b == '{' || b == '}'
-}
+fn is_flow_indicator(b: u8) -> bool => b == ',' || b == '[' || b == ']' || b == '{' || b == '}'
 
 fn (sc: mut Scanner) forward(n: int) {
     for _ in 0..n {
@@ -335,18 +325,14 @@ fn (sc: mut Scanner) fail(at: int, msg: string) {
     if sc.err.is_none() { sc.err = Some(syntax(sc.s, at, msg)) }
 }
 
-fn (sc: Scanner) failed() -> bool {
-    return sc.err.is_some()
-}
+fn (sc: Scanner) failed() -> bool => sc.err.is_some()
 
 fn (sc: mut Scanner) add(kind: int, text: string, style: u8, at: int, line: int, column: int) {
     sc.fresh = false
     sc.toks.push(Tok{ kind: kind, text: text.copy(), style: style, line: line + 1, column: column + 1, at: at })
 }
 
-fn (sc: mut Scanner) add_here(kind: int) {
-    sc.add(kind, "", 0, sc.pos, sc.line, sc.column)
-}
+fn (sc: mut Scanner) add_here(kind: int) => sc.add(kind, "", 0, sc.pos, sc.line, sc.column)
 
 fn (sc: mut Scanner) insert(i: int, kind: int, at: int, line: int, column: int) {
     sc.toks.insert(i, Tok{ kind: kind, text: "", style: 0, line: line + 1, column: column + 1, at: at })

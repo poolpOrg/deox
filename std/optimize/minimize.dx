@@ -422,9 +422,7 @@ fn dot(a: []f64, b: []f64) -> f64 {
     return s
 }
 
-fn norm2(a: []f64) -> f64 {
-    return math.sqrt(dot(a, a))
-}
+fn norm2(a: []f64) -> f64 => math.sqrt(dot(a, a))
 
 fn norm_inf(a: []f64) -> f64 {
     let mut m = 0.0
@@ -723,13 +721,9 @@ fn clip(x: f64, lo: f64, hi: f64) -> f64 {
 
 // Python's min and max of two: the first unless the second compares
 // smaller, or larger.
-fn pymin(a: f64, b: f64) -> f64 {
-    return if b < a { b } else { a }
-}
+fn pymin(a: f64, b: f64) -> f64 => if b < a { b } else { a }
 
-fn pymax(a: f64, b: f64) -> f64 {
-    return if b > a { b } else { a }
-}
+fn pymax(a: f64, b: f64) -> f64 => if b > a { b } else { a }
 
 fn npsign(x: f64) -> f64 {
     if x > 0.0 { return 1.0 }
@@ -1006,9 +1000,7 @@ fn (l: mut Ls) zoom(
     return Step{ ok: false, alpha: 0.0, fval: 0.0, old_fval: phi0, g: None }
 }
 
-fn bad(x: f64) -> bool {
-    return math.is_nan(x) || math.is_inf(x)
-}
+fn bad(x: f64) -> bool => math.is_nan(x) || math.is_inf(x)
 
 // SciPy's _cubicmin: the minimum of the cubic through (a, fa) with
 // slope fpa and through (b, fb) and (c, fc), or none where numpy

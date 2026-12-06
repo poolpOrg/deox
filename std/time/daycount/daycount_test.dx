@@ -1,17 +1,13 @@
 import "math/decimal"
 import "time"
 
-fn day(s: string) -> time.Day {
-    return time.parse_day(s) or panic(f"no day {s}")
-}
+fn day(s: string) -> time.Day => time.parse_day(s) or panic(f"no day {s}")
 
 fn show(r: Result[Fraction, DayCountError]) -> string {
     return match r { Ok(f) => f.format(), Err(e) => e.message() }
 }
 
-fn of(c: Convention, a: string, b: string) -> string {
-    return show(c.fraction(day(a), day(b)))
-}
+fn of(c: Convention, a: string, b: string) -> string => show(c.fraction(day(a), day(b)))
 
 fn near(x: f64, y: f64) -> bool {
     let d = x - y

@@ -46,9 +46,7 @@ fn cheb(c: []f64, t: f64) -> f64 {
 }
 
 // x on [a, b] as t on [−1, 1].
-fn to_unit(x: f64, a: f64, b: f64) -> f64 {
-    return (2.0 * x - a - b) / (b - a)
-}
+fn to_unit(x: f64, a: f64, b: f64) -> f64 => (2.0 * x - a - b) / (b - a)
 
 // sin(πx) and cos(πx), with the argument reduced exactly: zero at the
 // integers and the half integers where each is.
@@ -60,9 +58,7 @@ fn sinpi(x: f64) -> f64 {
     return math.sin(math.pi * r)
 }
 
-fn cospi(x: f64) -> f64 {
-    return sinpi(x + 0.5)
-}
+fn cospi(x: f64) -> f64 => sinpi(x + 0.5)
 
 // Stirling's correction δ(x) = log Γ(x) − ((x − 1/2)·log x − x +
 // log √(2π)), for x ≥ 10.

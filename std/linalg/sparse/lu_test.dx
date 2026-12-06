@@ -147,18 +147,14 @@ fn ramp(n: int) -> List[f64] {
     assert(z.iterations == 0 && z.x[7] == 0.0, "b = 0 is x = 0")
 }
 
-fn strings_start(s: string, p: string) -> bool {
-    return s.len() >= p.len() && s[..p.len()] == p
-}
+fn strings_start(s: string, p: string) -> bool => s.len() >= p.len() && s[..p.len()] == p
 
 // The 1-D Laplacian of n, given only by its product.
 struct Rod {
     len: int
 }
 
-fn (r: Rod) n() -> int {
-    return r.len
-}
+fn (r: Rod) n() -> int => r.len
 
 fn (r: Rod) apply(x: []f64, y: mut []f64) {
     for i in 0..r.len {

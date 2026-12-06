@@ -12,37 +12,37 @@ struct Wrap[T] {
     v: T
 }
 
-fn (w: Wrap[T]) get() -> T where T: copyable { return w.v.copy() }
+fn (w: Wrap[T]) get() -> T where T: copyable => w.v.copy()
 
-fn (w: Wrap[T]) text() -> string where T: formattable { return f"<{w.v}>" }
+fn (w: Wrap[T]) text() -> string where T: formattable => f"<{w.v}>"
 
-fn (w: Wrap[T]) twice() -> T where T: ring { return w.v + w.v }
+fn (w: Wrap[T]) twice() -> T where T: ring => w.v + w.v
 
 // The operators of a ring always, and / only over a field.
 struct N[T: numeric] {
     v: T
 }
 
-fn N[T].zero() -> N[T] { return N[T]{ v: T() } }
+fn N[T].zero() -> N[T] => N[T]{ v: T() }
 
-fn N[T].one() -> N[T] { return N[T]{ v: T.one() } }
+fn N[T].one() -> N[T] => N[T]{ v: T.one() }
 
-fn (a: N[T]) add(b: N[T]) -> N[T] { return N[T]{ v: a.v + b.v } }
+fn (a: N[T]) add(b: N[T]) -> N[T] => N[T]{ v: a.v + b.v }
 
-fn (a: N[T]) sub(b: N[T]) -> N[T] { return N[T]{ v: a.v - b.v } }
+fn (a: N[T]) sub(b: N[T]) -> N[T] => N[T]{ v: a.v - b.v }
 
-fn (a: N[T]) mul(b: N[T]) -> N[T] { return N[T]{ v: a.v * b.v } }
+fn (a: N[T]) mul(b: N[T]) -> N[T] => N[T]{ v: a.v * b.v }
 
-fn (a: N[T]) neg() -> N[T] { return N[T]{ v: -a.v } }
+fn (a: N[T]) neg() -> N[T] => N[T]{ v: -a.v }
 
-fn (a: N[T]) div(b: N[T]) -> N[T] where T: field { return N[T]{ v: a.v / b.v } }
+fn (a: N[T]) div(b: N[T]) -> N[T] where T: field => N[T]{ v: a.v / b.v }
 
-fn half[T: field](x: T) -> T { return x / (T.one() + T.one()) }
+fn half[T: field](x: T) -> T => x / (T.one() + T.one())
 
-fn square[T: ring](x: T) -> T { return x * x }
+fn square[T: ring](x: T) -> T => x * x
 
 // Generic code whose own bound meets the where may call the method.
-fn halves[T: floating](n: N[T]) -> N[T] { return n / N[T]{ v: T.one() + T.one() } }
+fn halves[T: floating](n: N[T]) -> N[T] => n / N[T]{ v: T.one() + T.one() }
 
 fn main() {
     let a = Wrap[int]{ v: 21 }

@@ -55,14 +55,10 @@ pub struct Complex[T: numeric] {
 }
 
 /// The complex number re + im·i.
-pub fn of[T: numeric](re: T, im: T) -> Complex[T] {
-    return Complex[T]{ re: re, im: im }
-}
+pub fn of[T: numeric](re: T, im: T) -> Complex[T] => Complex[T]{ re: re, im: im }
 
 /// Zero, 0+0i.
-pub fn Complex[T].zero() -> Complex[T] {
-    return Complex[T]{ re: T(), im: T() }
-}
+pub fn Complex[T].zero() -> Complex[T] => Complex[T]{ re: T(), im: T() }
 
 /// One, 1+0i.
 pub fn Complex[T].one() -> Complex[T] {
@@ -137,19 +133,13 @@ pub fn (a: Complex[T]) mul(b: Complex[T]) -> Complex[T] {
 }
 
 /// The negation, -a.
-pub fn (a: Complex[T]) neg() -> Complex[T] {
-    return Complex[T]{ re: -a.re, im: -a.im }
-}
+pub fn (a: Complex[T]) neg() -> Complex[T] => Complex[T]{ re: -a.re, im: -a.im }
 
 /// The conjugate, re - im·i.
-pub fn (a: Complex[T]) conj() -> Complex[T] {
-    return Complex[T]{ re: a.re, im: -a.im }
-}
+pub fn (a: Complex[T]) conj() -> Complex[T] => Complex[T]{ re: a.re, im: -a.im }
 
 /// The squared magnitude, re² + im², which takes no square root.
-pub fn (a: Complex[T]) norm() -> T {
-    return a.re * a.re + a.im * a.im
-}
+pub fn (a: Complex[T]) norm() -> T => a.re * a.re + a.im * a.im
 
 /// The quotient, a / b, by the textbook formula a·conj(b) / norm(b),
 /// where T is a field: over the floats a zero b gives NaN parts, and
@@ -175,9 +165,7 @@ pub fn (a: Complex[T]) div_round(b: Complex[T]) -> Complex[T] {
 
 /// The remainder of div_round, a - q*b: `a % b` over the Gaussian
 /// integers, with norm(r) at most norm(b) / 2.
-pub fn (a: Complex[T]) rem(b: Complex[T]) -> Complex[T] {
-    return a.sub(a.div_round(b).mul(b))
-}
+pub fn (a: Complex[T]) rem(b: Complex[T]) -> Complex[T] => a.sub(a.div_round(b).mul(b))
 
 /// (div_round, rem) together.
 pub fn (a: Complex[T]) div_rem(b: Complex[T]) -> (Complex[T], Complex[T]) {
@@ -201,9 +189,7 @@ fn nearest[T: numeric](n: T, d: T) -> T {
 }
 
 /// Both parts times k, which is `a * k` and `k * a`.
-pub fn (a: Complex[T]) scale(k: T) -> Complex[T] {
-    return Complex[T]{ re: a.re * k, im: a.im * k }
-}
+pub fn (a: Complex[T]) scale(k: T) -> Complex[T] => Complex[T]{ re: a.re * k, im: a.im * k }
 
 /// Both parts divided by k, which is `a / k`, where T is a field: over
 /// an integer type the parts would truncate, which div_round by of(k,

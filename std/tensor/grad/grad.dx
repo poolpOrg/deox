@@ -214,32 +214,22 @@ pub fn on[B: Backend](b: own B) -> Tape[B] {
 }
 
 /// A new, empty tape over tensor.Tensor[T] on the processor.
-pub fn host[T: numeric]() -> Tape[Host[T]] {
-    return on(Host[T]{})
-}
+pub fn host[T: numeric]() -> Tape[Host[T]] => on(Host[T]{})
 
 /// The tape's backend, to make arrays of its kind.
-pub fn (g: Tape[B]) backend() -> borrow B {
-    return g.b
-}
+pub fn (g: Tape[B]) backend() -> borrow B => g.b
 
 // --- Nodes and places -----------------------------------------------
 
 /// A parameter: a node whose value step_sgd changes, made before
 /// mark() so that rewind keeps it.
-pub fn (g: mut Tape[B]) param(value: own B.Array) -> Var {
-    return g.push(Some(value), Op.Param, [int][])
-}
+pub fn (g: mut Tape[B]) param(value: own B.Array) -> Var => g.push(Some(value), Op.Param, [int][])
 
 /// An input: a node with no gradient wanted, a batch or a target.
-pub fn (g: mut Tape[B]) input(value: own B.Array) -> Var {
-    return g.push(Some(value), Op.Input, [int][])
-}
+pub fn (g: mut Tape[B]) input(value: own B.Array) -> Var => g.push(Some(value), Op.Input, [int][])
 
 /// The place after the last node, for rewind.
-pub fn (g: Tape[B]) mark() -> Mark {
-    return Mark{ tape: g.id, len: g.nodes.len(), epoch: g.epoch }
-}
+pub fn (g: Tape[B]) mark() -> Mark => Mark{ tape: g.id, len: g.nodes.len(), epoch: g.epoch }
 
 /// Drops the nodes after the mark, every gradient and the error kept.
 /// A Var of a dropped node panics if used again. Panics on a mark of
@@ -259,9 +249,7 @@ pub fn (g: mut Tape[B]) rewind(m: Mark) {
 
 /// The value of a node. Panics for a node that has none, since an
 /// operation of the tape failed: backward returns the error.
-pub fn (g: Tape[B]) value(v: Var) -> borrow B.Array {
-    return g.at(g.check(v, "value"))
-}
+pub fn (g: Tape[B]) value(v: Var) -> borrow B.Array => g.at(g.check(v, "value"))
 
 /// The gradient of the last backward's loss with respect to a node.
 /// Panics before backward, or for a node after the loss.
@@ -708,9 +696,7 @@ fn ins2(i: int, j: int) -> List[int] {
 }
 
 // Whether node i has a value.
-fn (g: Tape[B]) ok(i: int) -> bool {
-    return g.nodes[i].value != None
-}
+fn (g: Tape[B]) ok(i: int) -> bool => g.nodes[i].value != None
 
 // The value of node i, which has one.
 fn (g: Tape[B]) at(i: int) -> borrow B.Array {
@@ -779,35 +765,35 @@ pub fn (h: Host[T]) shape(a: tensor.Tensor[T]) -> List[int] {
 }
 
 /// a's shape as text, "[2, 3]".
-pub fn (h: Host[T]) shape_text(a: tensor.Tensor[T]) -> string { return a.shape_text() }
+pub fn (h: Host[T]) shape_text(a: tensor.Tensor[T]) -> string => a.shape_text()
 /// The number of elements of a.
-pub fn (h: Host[T]) len(a: tensor.Tensor[T]) -> int { return a.len() }
+pub fn (h: Host[T]) len(a: tensor.Tensor[T]) -> int => a.len()
 /// A copy of a.
-pub fn (h: Host[T]) copy(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.copy()) }
+pub fn (h: Host[T]) copy(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.copy())
 /// A new array of ones.
-pub fn (h: Host[T]) ones(shape: []int) -> tensor.Tensor[T]! { return Ok(tensor.ones[T](shape)) }
+pub fn (h: Host[T]) ones(shape: []int) -> tensor.Tensor[T]! => Ok(tensor.ones[T](shape))
 /// A new array of zeros.
-pub fn (h: Host[T]) zeros(shape: []int) -> tensor.Tensor[T]! { return Ok(tensor.zeros[T](shape)) }
+pub fn (h: Host[T]) zeros(shape: []int) -> tensor.Tensor[T]! => Ok(tensor.zeros[T](shape))
 /// a + b, broadcast.
-pub fn (h: Host[T]) add(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a + b) }
+pub fn (h: Host[T]) add(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a + b)
 /// a - b, broadcast.
-pub fn (h: Host[T]) sub(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a - b) }
+pub fn (h: Host[T]) sub(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a - b)
 /// a * b, broadcast.
-pub fn (h: Host[T]) mul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a * b) }
+pub fn (h: Host[T]) mul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a * b)
 /// a / b, broadcast.
-pub fn (h: Host[T]) div(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a / b) }
+pub fn (h: Host[T]) div(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a / b)
 /// -a.
-pub fn (h: Host[T]) neg(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(-a) }
+pub fn (h: Host[T]) neg(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(-a)
 /// a times k.
-pub fn (h: Host[T]) scale(a: tensor.Tensor[T], k: T) -> tensor.Tensor[T]! { return Ok(a * k) }
+pub fn (h: Host[T]) scale(a: tensor.Tensor[T], k: T) -> tensor.Tensor[T]! => Ok(a * k)
 /// Each element, or zero where it is negative.
-pub fn (h: Host[T]) relu(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.relu()) }
+pub fn (h: Host[T]) relu(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.relu())
 /// The hyperbolic tangent of each element.
-pub fn (h: Host[T]) tanh(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.tanh()) }
+pub fn (h: Host[T]) tanh(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.tanh())
 /// e to the power of each element.
-pub fn (h: Host[T]) exp(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.exp()) }
+pub fn (h: Host[T]) exp(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.exp())
 /// The natural logarithm of each element.
-pub fn (h: Host[T]) log(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.log()) }
+pub fn (h: Host[T]) log(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.log())
 /// The softmax along an axis.
 pub fn (h: Host[T]) softmax(a: tensor.Tensor[T], axis: int) -> tensor.Tensor[T]! { return Ok(a.softmax(axis)) }
 /// The product of matrices, or of a matrix by a vector.
@@ -815,7 +801,7 @@ pub fn (h: Host[T]) matmul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.T
 /// b, a vector, added to every row of a.
 pub fn (h: Host[T]) add_rows(a: tensor.Tensor[T], b: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.add_rows(b)) }
 /// a with its axes reversed.
-pub fn (h: Host[T]) transpose(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(a.transpose()) }
+pub fn (h: Host[T]) transpose(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(a.transpose())
 /// a in another shape of as many elements, moved.
 pub fn (h: Host[T]) reshape(a: own tensor.Tensor[T], shape: []int) -> tensor.Tensor[T] { return a.reshape(shape) }
 /// The arrays joined along an axis.
@@ -823,7 +809,7 @@ pub fn (h: Host[T]) concat(xs: []tensor.Tensor[T], axis: int) -> tensor.Tensor[T
 /// The part of a from start to end along an axis.
 pub fn (h: Host[T]) slice(a: tensor.Tensor[T], axis: int, start: int, end: int) -> tensor.Tensor[T]! { return Ok(a.slice(axis, start, end)) }
 /// The sum of the elements, of shape [].
-pub fn (h: Host[T]) sum(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(tensor.from([a.sum()], [])) }
+pub fn (h: Host[T]) sum(a: tensor.Tensor[T]) -> tensor.Tensor[T]! => Ok(tensor.from([a.sum()], []))
 /// The mean of the elements, of shape [].
 pub fn (h: Host[T]) mean(a: tensor.Tensor[T]) -> tensor.Tensor[T]! { return Ok(tensor.from([a.mean()], [])) }
 /// a summed to a shape that broadcasts to its own.

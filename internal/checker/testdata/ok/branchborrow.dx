@@ -2,13 +2,11 @@ struct Res {
     name: string
 }
 
-fn (r: own Res) drop() { print(f"drop {r.name}") }
+fn (r: own Res) drop() => print(f"drop {r.name}")
 
-fn name_of(r: Res) -> string { return r.name.copy() }
+fn name_of(r: Res) -> string => r.name.copy()
 
-fn pick(a: Res, fresh: bool) -> string {
-    return name_of(if fresh { Res{ name: "fresh" } } else { a })
-}
+fn pick(a: Res, fresh: bool) -> string => name_of(if fresh { Res{ name: "fresh" } } else { a })
 
 fn label(s: string, short: bool) -> int {
     let text = if short { s } else { "a longer default" }

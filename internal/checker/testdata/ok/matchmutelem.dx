@@ -4,7 +4,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() { print(f"drop {n.name}") }
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
 enum Inner {
     Leaf(x: string, y: string)
@@ -18,14 +18,14 @@ enum Msg {
     Num(n: int)
 }
 
-fn grow(s: mut string, by: string) { s = s + by }
+fn grow(s: mut string, by: string) => s = s + by
 
 fn both(x: mut string, y: mut string) {
     x = x + "!"
     y = y + "?"
 }
 
-fn exchange(a: mut Noisy, b: mut Noisy) { swap(&a, &b) }
+fn exchange(a: mut Noisy, b: mut Noisy) => swap(&a, &b)
 
 fn show(m: Msg) -> string {
     return match m {

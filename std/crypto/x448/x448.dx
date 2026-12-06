@@ -144,9 +144,7 @@ pub fn private_pem(secret: string) -> string! {
 }
 
 /// The public key as PEM: a "PUBLIC KEY" block of `public_der`.
-pub fn public_pem(public: string) -> string! {
-    return Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
-}
+pub fn public_pem(public: string) -> string! => Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
 
 /// The secret of the first "PRIVATE KEY" block of a PEM text.
 pub fn private_from_pem(text: string) -> string! {

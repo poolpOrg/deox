@@ -38,9 +38,7 @@ fn pick[T](a: own T, b: own T, left: bool) -> T {
     return b
 }
 
-fn bump(n: mut int) {
-    n += 1
-}
+fn bump(n: mut int) => n += 1
 
 // Every width, the named forms of the operators, and the traps that
 // do not fire.
@@ -166,9 +164,7 @@ let hello: u32 = crc_of(['h', 'e', 'l', 'l', 'o'])
 let norm: i64 = Point{ x: -7, y: 2 }.norm1()
 
 // A const must be computed, and is a pattern constant like a let.
-fn halt_code() -> u8 {
-    return 0x70 | 0x0F
-}
+fn halt_code() -> u8 => 0x70 | 0x0F
 
 const halt: u8 = halt_code()
 pub const halt_pair: (u8, u8) = (halt, halt + 1)

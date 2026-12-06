@@ -9,11 +9,11 @@ interface Counter {
 
 type Meters = int
 
-fn (m: Meters) title() -> string { return f"{m as int} m" }
+fn (m: Meters) title() -> string => f"{m as int} m"
 
 struct Nothing { }
 
-fn (n: Nothing) title() -> string { return "nothing" }
+fn (n: Nothing) title() -> string => "nothing"
 
 enum Shape {
     Dot
@@ -32,43 +32,43 @@ struct Wrap[T] {
     label: string
 }
 
-fn (w: Wrap[T]) title() -> string { return f"wrap {w.label}" }
+fn (w: Wrap[T]) title() -> string => f"wrap {w.label}"
 
 struct Link {
     name: string
     next: Option[ref mut Link]
 }
 
-fn (l: Link) title() -> string { return f"link {l.name}" }
+fn (l: Link) title() -> string => f"link {l.name}"
 
 struct Shared {
     items: ref mut List[string]
     tag: string
 }
 
-fn (s: Shared) title() -> string { return f"shared {s.tag} {s.items.len()}" }
+fn (s: Shared) title() -> string => f"shared {s.tag} {s.items.len()}"
 
 struct Tally {
     n: int
     tag: string
 }
 
-fn (t: mut Tally) bump() { t.n += 1 }
-fn (t: Tally) get() -> int { return t.n }
+fn (t: mut Tally) bump() => t.n += 1
+fn (t: Tally) get() -> int => t.n
 
 struct BadInput {
     what: string
 }
 
-fn (e: BadInput) message() -> string { return f"bad input: {e.what}" }
+fn (e: BadInput) message() -> string => f"bad input: {e.what}"
 
-fn show(x: Named) -> string { return x.title() }
-fn keep(x: Named) -> Named { return x.copy() }
+fn show(x: Named) -> string => x.title()
+fn keep(x: Named) -> Named => x.copy()
 fn twice(x: mut Counter) {
     x.bump()
     x.bump()
 }
-fn count(x: Counter) -> int { return x.get() }
+fn count(x: Counter) -> int => x.get()
 fn parse(s: string) -> Result[int, Error] {
     if s.len() == 0 { return Err(BadInput{ what: f"empty{s.len()}" }) }
     return Ok(s.len() as int)
@@ -81,7 +81,7 @@ fn outer(s: string) -> Result[int, Error] {
     let n = inner(s)?
     return Ok(n + 1)
 }
-fn describe(e: Error) -> string { return e.message() }
+fn describe(e: Error) -> string => e.message()
 
 fn main() {
     // A scalar, a struct of no size, an enum, a generic struct.

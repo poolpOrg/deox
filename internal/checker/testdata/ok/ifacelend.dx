@@ -6,14 +6,14 @@ struct Cat {
     name: string
 }
 
-fn (c: Cat) title() -> string { return f"cat {c.name}" }
+fn (c: Cat) title() -> string => f"cat {c.name}"
 
 struct Loud {
     name: string
 }
 
-fn (l: Loud) title() -> string { return f"loud {l.name}" }
-fn (l: own Loud) drop() { print(f"drop {l.name}") }
+fn (l: Loud) title() -> string => f"loud {l.name}"
+fn (l: own Loud) drop() => print(f"drop {l.name}")
 
 struct Pair {
     a: Named
@@ -25,18 +25,18 @@ enum Slot {
     Empty
 }
 
-fn show(x: Named) -> string { return x.title() }
-fn show2(x: Named, y: Named) -> string { return f"{x.title()}+{y.title()}" }
-fn keep(x: own Named) -> string { return x.title() }
-fn pass(x: Named) -> string { return show(x) }
-fn through(c: Cat) -> string { return show(c) }
+fn show(x: Named) -> string => x.title()
+fn show2(x: Named, y: Named) -> string => f"{x.title()}+{y.title()}"
+fn keep(x: own Named) -> string => x.title()
+fn pass(x: Named) -> string => show(x)
+fn through(c: Cat) -> string => show(c)
 fn all(first: string, rest: ..Named) -> string {
     let mut s = first.copy()
     for r in rest { s = f"{s},{r.title()}" }
     return s
 }
-fn dflt(x: Named = Cat{ name: "default" }) -> string { return x.title() }
-fn give(n: int) -> Named { return Loud{ name: f"given{n}" } }
+fn dflt(x: Named = Cat{ name: "default" }) -> string => x.title()
+fn give(n: int) -> Named => Loud{ name: f"given{n}" }
 fn pick(flag: bool, n: int) -> Named {
     if flag { return Cat{ name: f"picked{n}" } }
     return Loud{ name: f"picked{n}" }

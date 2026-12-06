@@ -16,9 +16,9 @@ enum State {
     Running(job: string)
 }
 
-fn (n: Noisy) label() -> borrow string { return n.name }
+fn (n: Noisy) label() -> borrow string => n.name
 
-fn (n: mut Noisy) hit() { n.hits += 1 }
+fn (n: mut Noisy) hit() => n.hits += 1
 
 fn mk(n: int) -> ref mut Noisy {
     let mut items = [string][]

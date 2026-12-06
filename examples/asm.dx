@@ -85,9 +85,7 @@ struct AsmError {
     msg: string
 }
 
-fn (e: AsmError) message() -> string {
-    return f"line {e.line}: {e.msg}"
-}
+fn (e: AsmError) message() -> string => f"line {e.line}: {e.msg}"
 
 fn fail[T](line: int, msg: own string) -> Result[T, AsmError] {
     return Err(AsmError{ line: line, msg: msg })

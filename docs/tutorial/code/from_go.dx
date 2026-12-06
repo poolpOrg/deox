@@ -17,20 +17,20 @@ enum MathError {
     DivideByZero
 }
 
-fn (e: MathError) message() -> string { return "division by zero" }
+fn (e: MathError) message() -> string => "division by zero"
 
 interface Named {
     fn name() -> string
 }
 
-fn (p: Point) name() -> string { return f"({p.x}, {p.y})" }
+fn (p: Point) name() -> string => f"({p.x}, {p.y})"
 
 fn (p: mut Point) scale(k: int) {
     p.x *= k
     p.y *= k
 }
 
-fn add(a: int, b: int) -> int { return a + b }
+fn add(a: int, b: int) -> int => a + b
 
 pub fn area(s: Shape) -> int {
     return match s {
@@ -56,11 +56,9 @@ fn find(ps: []Point, x: int) -> Option[Point] {
     return None
 }
 
-fn worker(ch: chan int) {
-    ch <- 42
-}
+fn worker(ch: chan int) => ch <- 42
 
-fn describe[T: Named](v: T) -> string { return v.name() }
+fn describe[T: Named](v: T) -> string => v.name()
 
 fn main() -> Result[(), Error] {
     let x = 1
@@ -109,9 +107,7 @@ fn main() -> Result[(), Error] {
     return Ok
 }
 
-fn dial(addr: string, timeout: int = 30) -> int {
-    return addr.len() as int + timeout
-}
+fn dial(addr: string, timeout: int = 30) -> int => addr.len() as int + timeout
 
 fn join(parts: ..string) -> string {
     let mut sb = ""

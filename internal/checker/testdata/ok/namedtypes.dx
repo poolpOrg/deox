@@ -32,21 +32,15 @@ fn (q: Quad) total() -> int {
     return t
 }
 
-fn (t: Text) shout() -> string {
-    return f"{t}!"
-}
+fn (t: Text) shout() -> string => f"{t}!"
 
 // A string compared by length alone: its own equals, and the hash
 // that agrees with it.
 type Sized = string
 
-fn (a: Sized) equals(b: Sized) -> bool {
-    return a.len() == b.len()
-}
+fn (a: Sized) equals(b: Sized) -> bool => a.len() == b.len()
 
-fn (a: Sized) hash() -> u64 {
-    return a.len() as u64
-}
+fn (a: Sized) hash() -> u64 => a.len() as u64
 
 fn first(p: Pair) -> int {
     let (n, _) = p
@@ -61,17 +55,11 @@ fn classify(p: Pair) -> string {
     }
 }
 
-fn make(n: int, s: string) -> Pair {
-    return (n, s.copy())
-}
+fn make(n: int, s: string) -> Pair => (n, s.copy())
 
-fn swap(q: Quad) -> Quad {
-    return [q[3], q[2], q[1], q[0]]
-}
+fn swap(q: Quad) -> Quad => [q[3], q[2], q[1], q[0]]
 
-fn apply(f: Step, x: int) -> int {
-    return f(x)
-}
+fn apply(f: Step, x: int) -> int => f(x)
 
 fn longest(names: Names) -> int {
     let mut best: int = 0

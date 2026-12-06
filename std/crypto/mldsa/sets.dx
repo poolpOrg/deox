@@ -21,9 +21,7 @@ pub let private_key_size44: int = 2560
 pub let signature_size44: int = 2420
 
 /// The ML-DSA-44 private key of a 32-byte seed ξ, as `seed()` gives it.
-pub fn private_key44(seed: string) -> PrivateKey44! {
-    return Ok(PrivateKey44{ k: from_seed[4, 4](seed)? })
-}
+pub fn private_key44(seed: string) -> PrivateKey44! => Ok(PrivateKey44{ k: from_seed[4, 4](seed)? })
 
 /// The ML-DSA-44 private key of its expanded form, 2560 bytes, checked:
 /// `PrivateKey` when s1 or s2 is out of range, or t0 or tr is not what
@@ -33,25 +31,17 @@ pub fn private_key44_expanded(b: string) -> PrivateKey44! {
 }
 
 /// The ML-DSA-44 public key of 1312 bytes. Any bytes of that length are one.
-pub fn public_key44(b: string) -> PublicKey44! {
-    return Ok(PublicKey44{ k: parse_pk[4, 4](b)? })
-}
+pub fn public_key44(b: string) -> PublicKey44! => Ok(PublicKey44{ k: parse_pk[4, 4](b)? })
 
 /// The public key to publish.
-pub fn (sk: PrivateKey44) public_key() -> PublicKey44 {
-    return PublicKey44{ k: sk.k.public_key() }
-}
+pub fn (sk: PrivateKey44) public_key() -> PublicKey44 => PublicKey44{ k: sk.k.public_key() }
 
 /// The 32-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (sk: PrivateKey44) seed() -> string? {
-    return sk.k.seed()
-}
+pub fn (sk: PrivateKey44) seed() -> string? => sk.k.seed()
 
 /// The expanded form of the key, 2560 bytes (FIPS 204 §7.2).
-pub fn (sk: PrivateKey44) bytes() -> string {
-    return sk.k.expanded()
-}
+pub fn (sk: PrivateKey44) bytes() -> string => sk.k.expanded()
 
 /// The signature of msg in the context ctx, 2420 bytes, with no
 /// randomness: the same key, message and context give the same
@@ -61,9 +51,7 @@ pub fn (sk: PrivateKey44) sign_deterministic(msg: string, ctx: string) -> string
 }
 
 /// The key as 1312 bytes, to publish.
-pub fn (pk: PublicKey44) bytes() -> string {
-    return pk.k.enc.copy()
-}
+pub fn (pk: PublicKey44) bytes() -> string => pk.k.enc.copy()
 
 /// Whether sig is a signature of msg in the context ctx under this key.
 /// Anything malformed, a context of more than 255 bytes among them, is
@@ -100,9 +88,7 @@ pub let private_key_size65: int = 4032
 pub let signature_size65: int = 3309
 
 /// The ML-DSA-65 private key of a 32-byte seed ξ, as `seed()` gives it.
-pub fn private_key65(seed: string) -> PrivateKey65! {
-    return Ok(PrivateKey65{ k: from_seed[6, 5](seed)? })
-}
+pub fn private_key65(seed: string) -> PrivateKey65! => Ok(PrivateKey65{ k: from_seed[6, 5](seed)? })
 
 /// The ML-DSA-65 private key of its expanded form, 4032 bytes, checked:
 /// `PrivateKey` when s1 or s2 is out of range, or t0 or tr is not what
@@ -112,25 +98,17 @@ pub fn private_key65_expanded(b: string) -> PrivateKey65! {
 }
 
 /// The ML-DSA-65 public key of 1952 bytes. Any bytes of that length are one.
-pub fn public_key65(b: string) -> PublicKey65! {
-    return Ok(PublicKey65{ k: parse_pk[6, 5](b)? })
-}
+pub fn public_key65(b: string) -> PublicKey65! => Ok(PublicKey65{ k: parse_pk[6, 5](b)? })
 
 /// The public key to publish.
-pub fn (sk: PrivateKey65) public_key() -> PublicKey65 {
-    return PublicKey65{ k: sk.k.public_key() }
-}
+pub fn (sk: PrivateKey65) public_key() -> PublicKey65 => PublicKey65{ k: sk.k.public_key() }
 
 /// The 32-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (sk: PrivateKey65) seed() -> string? {
-    return sk.k.seed()
-}
+pub fn (sk: PrivateKey65) seed() -> string? => sk.k.seed()
 
 /// The expanded form of the key, 4032 bytes (FIPS 204 §7.2).
-pub fn (sk: PrivateKey65) bytes() -> string {
-    return sk.k.expanded()
-}
+pub fn (sk: PrivateKey65) bytes() -> string => sk.k.expanded()
 
 /// The signature of msg in the context ctx, 3309 bytes, with no
 /// randomness: the same key, message and context give the same
@@ -140,9 +118,7 @@ pub fn (sk: PrivateKey65) sign_deterministic(msg: string, ctx: string) -> string
 }
 
 /// The key as 1952 bytes, to publish.
-pub fn (pk: PublicKey65) bytes() -> string {
-    return pk.k.enc.copy()
-}
+pub fn (pk: PublicKey65) bytes() -> string => pk.k.enc.copy()
 
 /// Whether sig is a signature of msg in the context ctx under this key.
 /// Anything malformed, a context of more than 255 bytes among them, is
@@ -179,9 +155,7 @@ pub let private_key_size87: int = 4896
 pub let signature_size87: int = 4627
 
 /// The ML-DSA-87 private key of a 32-byte seed ξ, as `seed()` gives it.
-pub fn private_key87(seed: string) -> PrivateKey87! {
-    return Ok(PrivateKey87{ k: from_seed[8, 7](seed)? })
-}
+pub fn private_key87(seed: string) -> PrivateKey87! => Ok(PrivateKey87{ k: from_seed[8, 7](seed)? })
 
 /// The ML-DSA-87 private key of its expanded form, 4896 bytes, checked:
 /// `PrivateKey` when s1 or s2 is out of range, or t0 or tr is not what
@@ -191,25 +165,17 @@ pub fn private_key87_expanded(b: string) -> PrivateKey87! {
 }
 
 /// The ML-DSA-87 public key of 2592 bytes. Any bytes of that length are one.
-pub fn public_key87(b: string) -> PublicKey87! {
-    return Ok(PublicKey87{ k: parse_pk[8, 7](b)? })
-}
+pub fn public_key87(b: string) -> PublicKey87! => Ok(PublicKey87{ k: parse_pk[8, 7](b)? })
 
 /// The public key to publish.
-pub fn (sk: PrivateKey87) public_key() -> PublicKey87 {
-    return PublicKey87{ k: sk.k.public_key() }
-}
+pub fn (sk: PrivateKey87) public_key() -> PublicKey87 => PublicKey87{ k: sk.k.public_key() }
 
 /// The 32-byte seed the key was made from, None for a key read from
 /// its expanded form.
-pub fn (sk: PrivateKey87) seed() -> string? {
-    return sk.k.seed()
-}
+pub fn (sk: PrivateKey87) seed() -> string? => sk.k.seed()
 
 /// The expanded form of the key, 4896 bytes (FIPS 204 §7.2).
-pub fn (sk: PrivateKey87) bytes() -> string {
-    return sk.k.expanded()
-}
+pub fn (sk: PrivateKey87) bytes() -> string => sk.k.expanded()
 
 /// The signature of msg in the context ctx, 4627 bytes, with no
 /// randomness: the same key, message and context give the same
@@ -219,9 +185,7 @@ pub fn (sk: PrivateKey87) sign_deterministic(msg: string, ctx: string) -> string
 }
 
 /// The key as 2592 bytes, to publish.
-pub fn (pk: PublicKey87) bytes() -> string {
-    return pk.k.enc.copy()
-}
+pub fn (pk: PublicKey87) bytes() -> string => pk.k.enc.copy()
 
 /// Whether sig is a signature of msg in the context ctx under this key.
 /// Anything malformed, a context of more than 255 bytes among them, is

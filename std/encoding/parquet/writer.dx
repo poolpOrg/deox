@@ -58,9 +58,7 @@ fn (w: mut Tw) varint(x: u64) {
     w.out.push_byte(v as u8)
 }
 
-fn (w: mut Tw) zigzag(x: i64) {
-    w.varint(((x << 1) ^ (x >> 63)) as u64)
-}
+fn (w: mut Tw) zigzag(x: i64) => w.varint(((x << 1) ^ (x >> 63)) as u64)
 
 fn (w: mut Tw) field(id: i64, kind: u8) {
     let k = w.last.len() - 1
@@ -90,9 +88,7 @@ fn (w: mut Tw) bin(id: i64, s: string) {
     w.out.push(s)
 }
 
-fn (w: mut Tw) flag(id: i64, x: bool) {
-    w.field(id, if x { 1 } else { 2 })
-}
+fn (w: mut Tw) flag(id: i64, x: bool) => w.field(id, if x { 1 } else { 2 })
 
 // A struct field, then its own fields, then end.
 fn (w: mut Tw) open(id: i64) {
@@ -101,9 +97,7 @@ fn (w: mut Tw) open(id: i64) {
 }
 
 // A struct as a list's element.
-fn (w: mut Tw) element() {
-    w.last.push(0)
-}
+fn (w: mut Tw) element() => w.last.push(0)
 
 fn (w: mut Tw) end() {
     w.out.push_byte(0)
@@ -164,9 +158,7 @@ fn codec_id(codec: Codec) -> i64 {
     }
 }
 
-fn (c: Chunk) is_valid(i: int) -> bool {
-    return c.valid.len() == 0 || c.valid[i]
-}
+fn (c: Chunk) is_valid(i: int) -> bool => c.valid.len() == 0 || c.valid[i]
 
 fn (c: Chunk) rows() -> int {
     return match c.values {

@@ -10,19 +10,13 @@ extern "c" fn Half_Many(a0: f16, b0: bf16, a1: f16, b1: bf16, a2: f16, b2: bf16,
 extern "c" fn Half_Apply(f: extern "c" fn(f16, bf16) -> f16, x: f16) -> f16
 extern "c" fn Half_CallExports() -> f32
 
-fn blend(x: f16, w: bf16) -> f16 {
-    return x * (w as f16) + 0.25
-}
+fn blend(x: f16, w: bf16) -> f16 => x * (w as f16) + 0.25
 
 @export("half_twice")
-fn twice(x: f16) -> f16 {
-    return x * 2.0
-}
+fn twice(x: f16) -> f16 => x * 2.0
 
 @export("bf_neg")
-fn neg(x: bf16, y: f32) -> bf16 {
-    return -x + y as bf16
-}
+fn neg(x: bf16, y: f32) -> bf16 => -x + y as bf16
 
 fn main() {
     unsafe {

@@ -56,7 +56,7 @@ fn (m: mut Chip8) load(rom: string) {
 }
 
 // wrap8 is the machine's 8-bit arithmetic: the low byte of n.
-fn wrap8(n: int) -> u8 { return u8.truncate(n) }
+fn wrap8(n: int) -> u8 => u8.truncate(n)
 
 fn (m: mut Chip8) draw(x0: u8, y0: u8, n: u8) {
     m.v[15] = 0

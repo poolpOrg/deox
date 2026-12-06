@@ -66,9 +66,7 @@ fn hash_of(s: string) -> u64 {
     return ((i + int.max + 1) as u64) + (1 as u64 << 63)
 }
 
-fn count(s: string) -> int {
-    return (strings.parse_int(s) or panic(f"quad.txt: not a count: {s}")) as int
-}
+fn count(s: string) -> int => (strings.parse_int(s) or panic(f"quad.txt: not a count: {s}")) as int
 
 // Within rel of the larger, or abs.
 fn near(got: f64, want: f64, rel: f64, abs: f64) -> bool {

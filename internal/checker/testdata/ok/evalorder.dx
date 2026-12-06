@@ -34,9 +34,9 @@ fn grow(xs: mut List[int]) -> int {
     return xs.len() - 1
 }
 
-fn three(a: int, b: int, c: int) -> int { return a * 100 + b * 10 + c }
+fn three(a: int, b: int, c: int) -> int => a * 100 + b * 10 + c
 
-fn (p: P) sum(x: int) -> int { return p.a + p.b + p.c + x }
+fn (p: P) sum(x: int) -> int => p.a + p.b + p.c + x
 
 fn mk(name: string) -> P {
     print(f"  {name}")

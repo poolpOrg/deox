@@ -1,4 +1,2 @@
 /// greet returns the greeting for name: "hello, " followed by the name.
-fn greet(name: string) -> string {
-    return f"hello, {name}"
-}
+fn greet(name: string) -> string => f"hello, {name}"

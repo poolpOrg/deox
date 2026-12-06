@@ -10,9 +10,7 @@ fn fill(buf: mut []u8, v: u8) -> int {
     return buf.len()
 }
 
-fn skip(buf: mut []u8) {
-    buf = buf[1..]
-}
+fn skip(buf: mut []u8) => buf = buf[1..]
 
 struct S {
     data: [4]u8

@@ -82,13 +82,9 @@ fn (e: CalcError) describe() -> (int, string) {
 
 // ---- tokens
 
-fn is_digit(c: u8) -> bool {
-    return c >= '0' && c <= '9'
-}
+fn is_digit(c: u8) -> bool => c >= '0' && c <= '9'
 
-fn is_letter(c: u8) -> bool {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
-}
+fn is_letter(c: u8) -> bool => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
 
 fn lex(src: string) -> Result[List[Token], CalcError] {
     let mut out = [Token][]
@@ -144,9 +140,7 @@ struct Parser {
     at: int
 }
 
-fn (p: Parser) peek() -> borrow Token {
-    return p.toks.get(p.at) or panic("calc: read past the end token")
-}
+fn (p: Parser) peek() -> borrow Token => p.toks.get(p.at) or panic("calc: read past the end token")
 
 fn (p: Parser) tok() -> borrow Tok {
     let t = p.peek()
@@ -243,9 +237,7 @@ struct Session {
     funcs: Map[string, Func]
 }
 
-fn truth(b: bool) -> f64 {
-    return if b { 1.0 } else { 0.0 }
-}
+fn truth(b: bool) -> f64 => if b { 1.0 } else { 0.0 }
 
 fn apply(op: Op, a: f64, b: f64, pos: int) -> Result[f64, CalcError] {
     return match op {

@@ -200,9 +200,7 @@ fn (cc: ClientConn) wake() {
 /// has not said it is going away, and the connection is not over. A
 /// client that keeps connections asks before each request, and
 /// connects again when the answer is no.
-pub fn (cc: ClientConn) usable() -> bool {
-    return cc.spent.load() == 0
-}
+pub fn (cc: ClientConn) usable() -> bool => cc.spent.load() == 0
 
 /// Ends the connection once the requests in progress are done; new
 /// ones fail with Unprocessed.
@@ -249,9 +247,7 @@ pub fn (cc: ClientConn) ping(stop: chan ()) -> time.Duration! {
     }
 }
 
-fn cancelled() -> Error {
-    return Http(err: http.Error.Io(err: io.Error.Cancelled))
-}
+fn cancelled() -> Error => Http(err: http.Error.Io(err: io.Error.Cancelled))
 
 /// Sends a request and waits for its response, whole: its status,
 /// headers, body and trailers, read under cfg.limits. The request is
@@ -696,9 +692,7 @@ pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Whether the body has been read to its end, or ended short.
-pub fn (b: Body) finished() -> bool {
-    return b.over
-}
+pub fn (b: Body) finished() -> bool => b.over
 
 /// A request's Body, as a StreamHandler has it: a channel closed once
 /// the request's stream is over, whichever way, answered in full, reset
@@ -706,14 +700,10 @@ pub fn (b: Body) finished() -> bool {
 /// something else selects on it too, so that it hears of a client that
 /// has gone before it has sent a response, as gRPC's cancellation asks.
 /// A response's Body, from ClientConn.open, is never closed.
-pub fn (b: Body) ended() -> chan () {
-    return b.ended_ch
-}
+pub fn (b: Body) ended() -> chan () => b.ended_ch
 
 /// The trailers that followed the body, once it is finished.
-pub fn (b: Body) trailers() -> http.Headers {
-    return b.trailers
-}
+pub fn (b: Body) trailers() -> http.Headers => b.trailers
 
 // The caller no longer reads: the stream is reset.
 fn (b: mut Body) cancel() {

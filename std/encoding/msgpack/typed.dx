@@ -108,13 +108,9 @@ fn put_bin(out: mut string, b: bytes) {
 // Go's zero time, 0001-01-01 00:00:00 UTC, which omitempty leaves out.
 let zero_unix: int = -62135596800
 
-fn is_zero_date(d: time.Date) -> bool {
-    return d.unix() == zero_unix && d.nanos == 0
-}
+fn is_zero_date(d: time.Date) -> bool => d.unix() == zero_unix && d.nanos == 0
 
-fn put_date(out: mut string, d: time.Date) {
-    put_timestamp(&out, d.unix() as i64, d.nanos as u32)
-}
+fn put_date(out: mut string, d: time.Date) => put_timestamp(&out, d.unix() as i64, d.nanos as u32)
 
 /// The MessagePack map for v: its fields as keys, in declaration order,
 /// as Go's library writes a struct with the same fields and tags.

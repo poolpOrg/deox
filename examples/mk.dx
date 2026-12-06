@@ -231,9 +231,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     }
 }
 
-fn drain(f: mut os.File, out: chan string) {
-    out <- (io.read_all(&f) or "")
-}
+fn drain(f: mut os.File, out: chan string) => out <- (io.read_all(&f) or "")
 
 // watch_interrupt turns Ctrl-C into a cancellation: the children are
 // killed and no new task starts.

@@ -191,9 +191,7 @@ fn report(r: string!) -> string {
     }
 }
 
-fn run_echo(l: Listener, out: own chan string) {
-    out <- report(echo_once(l))
-}
+fn run_echo(l: Listener, out: own chan string) => out <- report(echo_once(l))
 
 @test fn client_and_server_talk_both_ways() -> ()! {
     let dir = pki() or return Ok
@@ -621,9 +619,7 @@ fn big_serve(conn: own Conn) -> string! {
     return Ok("fine")
 }
 
-fn big_serve_task(conn: own Conn, out: own chan string) {
-    out <- report(big_serve(conn))
-}
+fn big_serve_task(conn: own Conn, out: own chan string) => out <- report(big_serve(conn))
 
 fn big_accept(l: Listener, n: int, out: own chan string) {
     let conns = task.group()

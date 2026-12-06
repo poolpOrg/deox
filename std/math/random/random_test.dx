@@ -81,9 +81,7 @@
     assert(again.gaussian() == fresh.gaussian(), "deterministic from the seed")
 }
 
-fn is_hex_digit(c: u8) -> bool {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
-}
+fn is_hex_digit(c: u8) -> bool => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
 
 // uuid() and entropy_bytes() take their bytes from the system's
 // cryptographic generator: a UUID is version 4 in the variant of RFC

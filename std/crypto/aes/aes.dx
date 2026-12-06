@@ -383,13 +383,9 @@ fn inv_shift_rows(q: mut [8]Secret[u64]) {
 }
 
 // A rotation by one row within every column, and by two.
-fn rot16(x: Secret[u64]) -> Secret[u64] {
-    return (x >> 16) | (x << 48)
-}
+fn rot16(x: Secret[u64]) -> Secret[u64] => (x >> 16) | (x << 48)
 
-fn rot32(x: Secret[u64]) -> Secret[u64] {
-    return (x << 32) | (x >> 32)
-}
+fn rot32(x: Secret[u64]) -> Secret[u64] => (x << 32) | (x >> 32)
 
 fn mix_columns(q: mut [8]Secret[u64]) {
     let q0 = q[0]
@@ -472,15 +468,11 @@ fn swap64(x: u64) -> u64 {
 }
 
 // The four bytes of s at `at` as a little-endian word, a secret.
-fn word(s: string, at: int) -> Secret[u32] {
-    return binary.u32_le(s, at)
-}
+fn word(s: string, at: int) -> Secret[u32] => binary.u32_le(s, at)
 
 // A word of a result leaves as a string: ciphertext, or plaintext for
 // the caller.
-fn push_word(out: mut string, w: Secret[u32]) {
-    binary.push_u32_le(&out, declassify(w))
-}
+fn push_word(out: mut string, w: Secret[u32]) => binary.push_u32_le(&out, declassify(w))
 
 // A word with its four bytes in the opposite order.
 fn swap32(x: Secret[u32]) -> Secret[u32] {

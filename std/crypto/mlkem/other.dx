@@ -2,18 +2,10 @@
 // what the C compiler has for a Simd[u32, 8]: NEON on arm64.
 @build(arch != "amd64")
 
-fn ntt(f: mut Poly) {
-    ntt_lanes(&f)
-}
+fn ntt(f: mut Poly) => ntt_lanes(&f)
 
-fn inverse_ntt(f: mut Poly) {
-    inverse_ntt_lanes(&f)
-}
+fn inverse_ntt(f: mut Poly) => inverse_ntt_lanes(&f)
 
-fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) {
-    mul_acc_public_lanes(&acc, a, b)
-}
+fn mul_acc_public(acc: mut Poly, a: [256]u16, b: Poly) => mul_acc_public_lanes(&acc, a, b)
 
-fn mul_acc(acc: mut Poly, a: Poly, b: Poly) {
-    mul_acc_lanes(&acc, a, b)
-}
+fn mul_acc(acc: mut Poly, a: Poly, b: Poly) => mul_acc_lanes(&acc, a, b)

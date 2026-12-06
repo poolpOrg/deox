@@ -103,9 +103,7 @@ fn reduce_once(a: Secret[u16]) -> Secret[u16] {
     return u16.wrapping_add(x, u16.wrapping_mul(x >> 15, q))
 }
 
-fn field_add(a: Secret[u16], b: Secret[u16]) -> Secret[u16] {
-    return reduce_once(u16.wrapping_add(a, b))
-}
+fn field_add(a: Secret[u16], b: Secret[u16]) -> Secret[u16] => reduce_once(u16.wrapping_add(a, b))
 
 fn field_sub(a: Secret[u16], b: Secret[u16]) -> Secret[u16] {
     return reduce_once(u16.wrapping_add(u16.wrapping_sub(a, b), q))
@@ -166,9 +164,7 @@ struct Poly {
     c: [256]Secret[u16]
 }
 
-fn zero() -> Poly {
-    return Poly{ c: [256]Secret[u16]{} }
-}
+fn zero() -> Poly => Poly{ c: [256]Secret[u16]{} }
 
 // 17^BitRev7(i) mod q, the twiddle factors of the NTT (FIPS 203 §4.3).
 let zetas: [128]u16 = [
@@ -539,17 +535,11 @@ fn dv(k: int) -> int {
     return 4
 }
 
-fn ek_size(k: int) -> int {
-    return 384 * k + 32
-}
+fn ek_size(k: int) -> int => 384 * k + 32
 
-fn dk_size(k: int) -> int {
-    return 768 * k + 96
-}
+fn dk_size(k: int) -> int => 768 * k + 96
 
-fn ct_size(k: int) -> int {
-    return 32 * (du(k) * k + dv(k))
-}
+fn ct_size(k: int) -> int => 32 * (du(k) * k + dv(k))
 
 // --- K-PKE and ML-KEM, over the rank K -------------------------------
 

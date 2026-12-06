@@ -72,10 +72,10 @@ fn from_terms(n: int, ts: own List[Term]) -> MPoly {
     return MPoly{ n: n, ts: nz }
 }
 
-fn zeros(n: int) -> List[u32] { return List[u32].filled(n, 0) }
+fn zeros(n: int) -> List[u32] => List[u32].filled(n, 0)
 
 /// The zero polynomial in n variables.
-pub fn mzero(n: int) -> MPoly { return MPoly{ n: n, ts: [Term][] } }
+pub fn mzero(n: int) -> MPoly => MPoly{ n: n, ts: [Term][] }
 
 /// The constant c in n variables.
 pub fn mconst(n: int, c: rational.Rational) -> MPoly {
@@ -103,13 +103,13 @@ pub fn mterm(c: rational.Rational, e: []u32) -> MPoly {
 }
 
 /// The number of variables.
-pub fn (p: MPoly) nvars() -> int { return p.n }
+pub fn (p: MPoly) nvars() -> int => p.n
 
 /// Whether p is zero.
-pub fn (p: MPoly) is_zero() -> bool { return p.ts.len() == 0 }
+pub fn (p: MPoly) is_zero() -> bool => p.ts.len() == 0
 
 /// The number of terms.
-pub fn (p: MPoly) len() -> int { return p.ts.len() }
+pub fn (p: MPoly) len() -> int => p.ts.len()
 
 /// Term i, the highest first: its exponents and coefficient.
 pub fn (p: MPoly) term(i: int) -> (List[u32], rational.Rational) { return (p.ts[i].e.copy(), p.ts[i].c.copy()) }
@@ -156,7 +156,7 @@ pub fn (p: MPoly) neg() -> MPoly {
 }
 
 /// p - q.
-pub fn (p: MPoly) sub(q: MPoly) -> MPoly { return p.add(q.neg()) }
+pub fn (p: MPoly) sub(q: MPoly) -> MPoly => p.add(q.neg())
 
 /// p times the rational k.
 pub fn (p: MPoly) scale(k: rational.Rational) -> MPoly {
@@ -289,7 +289,7 @@ pub fn (p: MPoly) primitive() -> MPoly {
     return p.scale(rational.one() / p.content())
 }
 
-fn uses(p: MPoly, v: int) -> bool { return p.degree(v) > 0 }
+fn uses(p: MPoly, v: int) -> bool => p.degree(v) > 0
 
 /// The gcd of polynomials in the variables after v, as a polynomial in
 /// all of them: primitive, or zero when both are.

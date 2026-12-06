@@ -29,17 +29,11 @@ fn lower(s: string) -> string {
     return out
 }
 
-fn (n: Name) hash() -> u64 {
-    return hash.fnv64(lower(n.text))
-}
+fn (n: Name) hash() -> u64 => hash.fnv64(lower(n.text))
 
-fn (n: Name) equals(o: Name) -> bool {
-    return lower(n.text) == lower(o.text)
-}
+fn (n: Name) equals(o: Name) -> bool => lower(n.text) == lower(o.text)
 
-fn name(s: string) -> Name {
-    return Name{ text: s.copy(), notes: [string][] }
-}
+fn name(s: string) -> Name => Name{ text: s.copy(), notes: [string][] }
 
 struct Counter[K: hashable + equatable + copyable] {
     counts: Map[K, int]
@@ -50,9 +44,7 @@ fn (c: mut Counter[K]) add(k: K) {
     c.counts.insert(k.copy(), n + 1)
 }
 
-fn (c: Counter[K]) of(k: K) -> int {
-    return c.counts.get(k) or 0
-}
+fn (c: Counter[K]) of(k: K) -> int => c.counts.get(k) or 0
 
 fn distinct[T: hashable + equatable + copyable](xs: []T) -> int {
     let mut seen = [T]{}
@@ -60,9 +52,7 @@ fn distinct[T: hashable + equatable + copyable](xs: []T) -> int {
     return seen.len()
 }
 
-fn same_hash[T: hashable](a: T, b: T) -> bool {
-    return hash.of(a) == hash.of(b)
-}
+fn same_hash[T: hashable](a: T, b: T) -> bool => hash.of(a) == hash.of(b)
 
 fn main() {
     let mut r = Registry{ by_id: [Id, string]{}, by_name: [Name, int]{}, seen: [Id]{} }

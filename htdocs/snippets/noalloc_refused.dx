@@ -1,9 +1,7 @@
 // A promise the checker refuses. htdocs/check.py expects this file to
 // FAIL `deox check` with the message shown on security.html.
 @noalloc
-fn record(log: mut List[int], n: int) {
-    log.push(n)
-}
+fn record(log: mut List[int], n: int) => log.push(n)
 
 fn main() {
     let mut log = [int][]

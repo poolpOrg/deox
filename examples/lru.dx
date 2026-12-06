@@ -85,9 +85,7 @@ fn (l: mut Lru[K, V]) push_front(node: own ref mut Node[K, V]) {
 }
 
 // find is a handle of its own on the node holding k.
-fn (l: Lru[K, V]) find(k: K) -> ref mut Node[K, V]? {
-    return Some((l.index.get(k) or return None).copy())
-}
+fn (l: Lru[K, V]) find(k: K) -> ref mut Node[K, V]? => Some((l.index.get(k) or return None).copy())
 
 fn (l: mut Lru[K, V]) get(k: K) -> V? {
     let node = l.find(k) or return None
@@ -121,13 +119,9 @@ fn (l: mut Lru[K, V]) evict() {
     l.evicted += 1
 }
 
-fn (l: Lru[K, V]) len() -> int {
-    return l.index.len()
-}
+fn (l: Lru[K, V]) len() -> int => l.index.len()
 
-fn (l: Lru[K, V]) evictions() -> int {
-    return l.evicted
-}
+fn (l: Lru[K, V]) evictions() -> int => l.evicted
 
 // keys lists the keys, newest first.
 fn (l: Lru[K, V]) keys() -> List[K] {
@@ -145,21 +139,13 @@ struct Unbounded[K: hashable + equatable + copyable, V: copyable] : Cache {
     entries: Map[K, V]
 }
 
-fn (u: mut Unbounded[K, V]) get(k: K) -> V? {
-    return Some((u.entries.get(k) or return None).copy())
-}
+fn (u: mut Unbounded[K, V]) get(k: K) -> V? => Some((u.entries.get(k) or return None).copy())
 
-fn (u: mut Unbounded[K, V]) put(k: own K, v: own V) {
-    u.entries.insert(k, v)
-}
+fn (u: mut Unbounded[K, V]) put(k: own K, v: own V) => u.entries.insert(k, v)
 
-fn (u: Unbounded[K, V]) len() -> int {
-    return u.entries.len()
-}
+fn (u: Unbounded[K, V]) len() -> int => u.entries.len()
 
-fn (u: Unbounded[K, V]) evictions() -> int {
-    return 0
-}
+fn (u: Unbounded[K, V]) evictions() -> int => 0
 
 enum Op {
     Get(key: string)

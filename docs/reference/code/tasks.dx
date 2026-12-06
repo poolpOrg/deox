@@ -1,7 +1,7 @@
 import "task"
 import "time"
 
-fn square(n: int) -> Result[int, Error] { return Ok(n * n) }
+fn square(n: int) -> Result[int, Error] => Ok(n * n)
 
 fn main() -> Result[(), Error] {
     let jobs = chan int(10)  // buffered channel

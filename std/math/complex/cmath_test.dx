@@ -164,9 +164,7 @@ fn near(want: Complex[f64], got: Complex[f64], eps: f64) -> bool {
     return math.abs(want.re - got.re) <= eps * scale && math.abs(want.im - got.im) <= eps * scale
 }
 
-fn exact32(x: f64) -> bool {
-    return math.is_nan(x) || (x as f32) as f64 == x
-}
+fn exact32(x: f64) -> bool => math.is_nan(x) || (x as f32) as f64 == x
 
 @test fn agrees_with_python() {
     let mut failed = 0

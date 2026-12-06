@@ -13,9 +13,7 @@ fn input(n: int) -> string {
     return sb
 }
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("hex in the vectors")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("hex in the vectors")
 
 fn checks(r: bool!) -> bool {
     return match r {

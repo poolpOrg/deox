@@ -12,9 +12,7 @@ import "strings"
 
 @embed("testdata/scipy/interp.txt") let interp_txt: string
 
-fn num(s: string) -> f64 {
-    return strings.parse_float(s) or panic(f"interp.txt: not a number: {s}")
-}
+fn num(s: string) -> f64 => strings.parse_float(s) or panic(f"interp.txt: not a number: {s}")
 
 fn rest(w: List[string]) -> List[f64] {
     let mut out = [f64][]

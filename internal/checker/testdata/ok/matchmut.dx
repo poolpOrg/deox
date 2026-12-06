@@ -7,7 +7,7 @@ fn (b: mut Buf) grow(n: int) -> int {
     return b.items.len()
 }
 
-fn (b: own Buf) drop() { print(f"drop {b.name} with {b.items.len()}") }
+fn (b: own Buf) drop() => print(f"drop {b.name} with {b.items.len()}")
 
 enum Slot {
     Empty
@@ -22,9 +22,9 @@ struct Machine {
     regs: (int, string)
 }
 
-fn buf(name: string) -> Buf { return Buf{ items: [], name: name.copy() } }
+fn buf(name: string) -> Buf => Buf{ items: [], name: name.copy() }
 
-fn bump(n: mut int) { n += 100 }
+fn bump(n: mut int) => n += 100
 
 fn fill(s: mut Slot, n: int) -> int {
     return match mut s {

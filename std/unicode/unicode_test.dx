@@ -2,9 +2,9 @@
 // every code point with Go's unicode package is a Go test beside the
 // generator, internal/unicodegen.
 
-fn up(c: u32) -> u32 { return upper(c as rune) as u32 }
-fn low(c: u32) -> u32 { return lower(c as rune) as u32 }
-fn tit(c: u32) -> u32 { return title(c as rune) as u32 }
+fn up(c: u32) -> u32 => upper(c as rune) as u32
+fn low(c: u32) -> u32 => lower(c as rune) as u32
+fn tit(c: u32) -> u32 => title(c as rune) as u32
 
 @test fn latin() {
     assert(upper('a') == 'A' && lower('Z') == 'z' && upper('1') == '1' && lower('[') == '[', "ASCII")

@@ -10,9 +10,7 @@ import "os"
     ys[i] = xs[i + 1]
 }
 
-fn bump(x: u32) -> u32 {
-    return x + 0xFFFF_FF00
-}
+fn bump(x: u32) -> u32 => x + 0xFFFF_FF00
 
 /// Overflows in a function it calls, from the invocation whose element
 /// is past 0xFF.

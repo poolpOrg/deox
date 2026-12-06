@@ -15,13 +15,9 @@ import "strings"
 import "tensor"
 import "time"
 
-fn re_at(j: int) -> f64 {
-    return ((j * 7919) % 1009) as f64 / 1009.0 - 0.5
-}
+fn re_at(j: int) -> f64 => ((j * 7919) % 1009) as f64 / 1009.0 - 0.5
 
-fn im_at(j: int) -> f64 {
-    return ((j * 104729) % 997) as f64 / 997.0 - 0.5
-}
+fn im_at(j: int) -> f64 => ((j * 104729) % 997) as f64 / 997.0 - 0.5
 
 // name, the shape as one number per axis.
 fn cases() -> List[(string, List[int])] {

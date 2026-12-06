@@ -28,9 +28,7 @@ import "strings"
     assert(!equal(a, a[..31]), "different length")
 }
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("the vector is hex")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("the vector is hex")
 
 @test fn rfc4231_cases() {
     for i in 0..rfc4231.len() {

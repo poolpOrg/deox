@@ -427,12 +427,12 @@ fn pi_coeff(e: Expr) -> rational.Rational? {
     return None
 }
 
-fn sqrt_of(n: int) -> Expr { return make_pow(numi(n), num(qq(1, 2))) }
+fn sqrt_of(n: int) -> Expr => make_pow(numi(n), num(qq(1, 2)))
 
 /// k sqrt(n) / d.
-fn surd(k: int, n: int, d: int) -> Expr { return make_mul(pair(num(qq(k, d)), sqrt_of(n))[..]) }
+fn surd(k: int, n: int, d: int) -> Expr => make_mul(pair(num(qq(k, d)), sqrt_of(n))[..])
 
-fn pi_times(n: int, d: int) -> Expr { return make_mul(pair(num(qq(n, d)), cst(Pi))[..]) }
+fn pi_times(n: int, d: int) -> Expr => make_mul(pair(num(qq(n, d)), cst(Pi))[..])
 
 /// sin(q pi) for q with denominator 1, 2, 3, 4 or 6.
 fn sin_pi(qv: rational.Rational) -> Expr? {
@@ -471,15 +471,11 @@ fn asin_value(v: Expr) -> Expr? {
     return None
 }
 
-fn one_minus_sq(x: Expr) -> Expr {
-    return make_add(pair(numi(1), neg(make_pow(x, numi(2))))[..])
-}
+fn one_minus_sq(x: Expr) -> Expr => make_add(pair(numi(1), neg(make_pow(x, numi(2))))[..])
 
-fn one_plus_sq(x: Expr) -> Expr {
-    return make_add(pair(make_pow(x, numi(2)), numi(1))[..])
-}
+fn one_plus_sq(x: Expr) -> Expr => make_add(pair(make_pow(x, numi(2)), numi(1))[..])
 
-fn half() -> Expr { return num(qq(1, 2)) }
+fn half() -> Expr => num(qq(1, 2))
 
 fn odd(f: Func) -> bool {
     return match f {

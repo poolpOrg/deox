@@ -66,4 +66,4 @@ fn keeps_every_deposit() {
     assert(total == 2, f"two deposits of one left a balance of {total}")
 }
 
-@test fn plain() { assert(1 + 1 == 2, "arithmetic") }
+@test fn plain() => assert(1 + 1 == 2, "arithmetic")

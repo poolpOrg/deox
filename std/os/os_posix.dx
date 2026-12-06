@@ -1,14 +1,10 @@
 @build(os != "windows" && os != "none" && os != "wasi")
 
 // The index of the last separator of path.
-fn last_separator(path: string) -> int? {
-    return strings.last_index(path, "/")
-}
+fn last_separator(path: string) -> int? => strings.last_index(path, "/")
 
 /// The permission bits the system keeps of a mode, and stat reports
 /// back, for a file or a directory: all of them here (the umask aside).
 /// Windows keeps only whether a file may be written. What restores or
 /// compares modes across systems asks this instead of assuming.
-pub fn mode_kept(mode: int, is_dir: bool) -> int {
-    return mode & 0o7777
-}
+pub fn mode_kept(mode: int, is_dir: bool) -> int => mode & 0o7777

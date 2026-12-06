@@ -17,7 +17,7 @@ pub fn rational_roots(f: Poly[rational.Rational]) -> List[rational.Rational] {
     return out
 }
 
-fn q(n: int) -> rational.Rational { return rational.from_int(n) }
+fn q(n: int) -> rational.Rational => rational.from_int(n)
 
 /// The square-free part of f, with integer coefficients: the same roots,
 /// each simple.
@@ -28,9 +28,7 @@ fn simple(f: Poly[rational.Rational]) -> Poly[bigint.Int] {
     return h
 }
 
-fn eval_q(h: Poly[bigint.Int], x: rational.Rational) -> rational.Rational {
-    return to_q(h).eval(x)
-}
+fn eval_q(h: Poly[bigint.Int], x: rational.Rational) -> rational.Rational => to_q(h).eval(x)
 
 /// The number of sign changes in the coefficients of (1 + x)^n h((a + b
 /// x) / (1 + x)), which bounds, and when 0 or 1 is, the number of roots

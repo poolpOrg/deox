@@ -7,11 +7,9 @@ enum Bad {
     NotANumber
 }
 
-fn (b: Bad) message() -> string { return "not a number" }
+fn (b: Bad) message() -> string => "not a number"
 
-fn number(s: string) -> Result[int, Bad] {
-    return Ok(strings.parse_int(s) or return Err(NotANumber))
-}
+fn number(s: string) -> Result[int, Bad] => Ok(strings.parse_int(s) or return Err(NotANumber))
 
 fn half(n: int) -> int? {
     if n % 2 != 0 { return None }
@@ -24,13 +22,9 @@ fn parse(s: string) -> int! {
     return Ok(n)
 }
 
-fn nested(n: int) -> int?! {
-    return Ok(half(n))
-}
+fn nested(n: int) -> int?! => Ok(half(n))
 
-fn some_of[T](x: own T) -> T? {
-    return Some(x)
-}
+fn some_of[T](x: own T) -> T? => Some(x)
 
 fn show(o: int?) -> string {
     return match o {

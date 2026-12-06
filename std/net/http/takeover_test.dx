@@ -13,9 +13,7 @@ struct Taker : Handler {
     tasks: task.Group
 }
 
-fn taker() -> Taker {
-    return Taker{ tasks: task.group() }
-}
+fn taker() -> Taker => Taker{ tasks: task.group() }
 
 fn (t: Taker) handle(req: Request) -> Response {
     if req.path() != "/take" { return response(200, "plain") }
@@ -117,9 +115,7 @@ fn count_back(conn: net.Conn, n: int) {
     }
 }
 
-fn accept_one(l: net.Listener, far: chan net.Conn) {
-    far <- (l.accept() or return)
-}
+fn accept_one(l: net.Listener, far: chan net.Conn) => far <- (l.accept() or return)
 
 fn recv_once(r: own Raw, stop: chan (), out: chan string) {
     out <- match r.recv(stop) {

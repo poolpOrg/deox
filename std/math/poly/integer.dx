@@ -85,6 +85,4 @@ pub fn resultant_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -> bigint.Int {
 }
 
 /// The discriminant of p over the integers, an integer.
-pub fn discriminant_int(p: Poly[bigint.Int]) -> bigint.Int {
-    return integer(discriminant(rationals(p)))
-}
+pub fn discriminant_int(p: Poly[bigint.Int]) -> bigint.Int => integer(discriminant(rationals(p)))

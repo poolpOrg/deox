@@ -292,7 +292,7 @@ struct Pt {
     z: bigint.Int
 }
 
-fn (c: Curve) md(a: bigint.Int) -> bigint.Int { return a.rem_euclid(c.n) }
+fn (c: Curve) md(a: bigint.Int) -> bigint.Int => a.rem_euclid(c.n)
 
 fn (c: Curve) dbl(p: Pt) -> Pt {
     let s = c.md(p.x.add(p.z))

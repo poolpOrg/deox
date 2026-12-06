@@ -31,14 +31,10 @@ pub interface Db {
 
 /// The statement for this text, prepared once and kept by the
 /// connection, as exec and query keep theirs.
-pub fn (c: Conn) statement(query: string) -> Stmt! {
-    return Ok(Stmt{ cached: c.state.statement(query)? })
-}
+pub fn (c: Conn) statement(query: string) -> Stmt! => Ok(Stmt{ cached: c.state.statement(query)? })
 
 /// statement, inside the transaction.
-pub fn (t: Tx) statement(query: string) -> Stmt! {
-    return Ok(Stmt{ cached: t.state.statement(query)? })
-}
+pub fn (t: Tx) statement(query: string) -> Stmt! => Ok(Stmt{ cached: t.state.statement(query)? })
 
 /// The parameters of a query that has none.
 pub struct NoParams { }
@@ -60,9 +56,7 @@ pub fn query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Dat
 }
 
 /// The text of the query.
-pub fn (q: Query[P, R]) text() -> string {
-    return q.text.copy()
-}
+pub fn (q: Query[P, R]) text() -> string => q.text.copy()
 
 /// The first row; an error of kind NoRows when there is none.
 pub fn (q: Query[P, R]) one(db: Db, p: P) -> R! {
@@ -118,9 +112,7 @@ pub fn (q: Query[P, R]) checker() -> Checker {
 /// parameter is given by a field of P, each field of R reads a column
 /// it returns, and no two of those columns have one name. Every
 /// mismatch is a line of the error, which says what to change.
-pub fn (q: Query[P, R]) check(db: Db) -> ()! {
-    return q.checker().run(db)
-}
+pub fn (q: Query[P, R]) check(db: Db) -> ()! => q.checker().run(db)
 
 /// Runs the check on db.
 pub fn (c: Checker) run(db: Db) -> ()! {

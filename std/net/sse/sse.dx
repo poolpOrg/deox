@@ -58,9 +58,7 @@ pub struct Limits {
 }
 
 /// The limits reader uses: lines of 64 KiB and events of 1 MiB.
-pub fn limits() -> Limits {
-    return Limits{ max_line: 65536, max_event: 1 << 20 }
-}
+pub fn limits() -> Limits => Limits{ max_line: 65536, max_event: 1 << 20 }
 
 /// One event.
 pub struct Event {
@@ -76,9 +74,7 @@ pub struct Event {
 }
 
 /// A "message" event of data, with no id and no retry.
-pub fn event(data: string) -> Event {
-    return Event{ event: "message", data: data, id: None, retry: None }
-}
+pub fn event(data: string) -> Event => Event{ event: "message", data: data, id: None, retry: None }
 
 /// Reads events from a stream.
 pub struct Reader[R: io.Reader] {
@@ -96,9 +92,7 @@ pub struct Reader[R: io.Reader] {
 }
 
 /// A reader of the events of r under limits().
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return reader_with(r, limits())
-}
+pub fn reader[R: io.Reader](r: own R) -> Reader[R] => reader_with(r, limits())
 
 /// A reader of the events of r under lim.
 pub fn reader_with[R: io.Reader](r: own R, lim: Limits) -> Reader[R] {
@@ -217,14 +211,10 @@ pub fn (r: mut Reader[R]) next() -> Event?! {
 
 /// The last id the stream set, "" if none: what a client that
 /// reconnects sends as Last-Event-ID.
-pub fn (r: Reader[R]) last_id() -> string {
-    return r.last
-}
+pub fn (r: Reader[R]) last_id() -> string => r.last
 
 /// The last reconnection time the stream set, if it set one.
-pub fn (r: Reader[R]) retry() -> time.Duration? {
-    return r.wait
-}
+pub fn (r: Reader[R]) retry() -> time.Duration? => r.wait
 
 /// Gives the stream back, without what the reader holds unread.
 pub fn (r: own Reader[R]) into_source() -> R {
@@ -232,9 +222,7 @@ pub fn (r: own Reader[R]) into_source() -> R {
     return src
 }
 
-fn has_break(s: string) -> bool {
-    return strings.contains(s, "\n") || strings.contains(s, "\r")
-}
+fn has_break(s: string) -> bool => strings.contains(s, "\n") || strings.contains(s, "\r")
 
 // The lines of s, split on CR, LF and CRLF; one empty line for "".
 fn split_breaks(s: string) -> List[string] {

@@ -3,13 +3,9 @@
 // answers for cases this file draws again (scripts/bigint_vectors.py).
 // internal/cgen compares random operations with a running python3.
 
-fn n(s: string) -> Int {
-    return parse(s) or panic(f"not a number: {s}")
-}
+fn n(s: string) -> Int => parse(s) or panic(f"not a number: {s}")
 
-fn h(s: string) -> Int {
-    return parse_hex(s) or panic(f"not hex: {s}")
-}
+fn h(s: string) -> Int => parse_hex(s) or panic(f"not hex: {s}")
 
 @test fn construction() {
     assert(zero().is_zero() && one().sign() == 1 && from_int(-5).sign() == -1, "signs")
@@ -566,7 +562,7 @@ fn none[T](o: T?) -> bool {
     }
 }
 
-fn some[T](o: T?) -> bool { return !none(o) }
+fn some[T](o: T?) -> bool => !none(o)
 
 fn bad[T, E](r: Result[T, E]) -> bool {
     return match r {

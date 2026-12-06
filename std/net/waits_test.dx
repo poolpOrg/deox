@@ -67,9 +67,7 @@ fn read_kicked(c: own Conn, kick: chan (), over: own sync.AtomicInt, tally: chan
     return Ok
 }
 
-fn read_some(c: own ref Conn, got: chan string) {
-    got <- (c.read(10) or "error")
-}
+fn read_some(c: own ref Conn, got: chan string) => got <- (c.read(10) or "error")
 
 fn write_much(c: own ref Conn, done: chan bool) {
     // More than the socket's buffers hold: the write parks.

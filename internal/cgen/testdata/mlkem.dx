@@ -15,9 +15,7 @@ import "crypto/mlkem"
 import "os"
 import "strings"
 
-fn field(s: string) -> Result[string, mlkem.Error] {
-    return Ok(hex.decode(s) or panic(f"not hex: {s}"))
-}
+fn field(s: string) -> Result[string, mlkem.Error] => Ok(hex.decode(s) or panic(f"not hex: {s}"))
 
 fn run(f: List[string]) -> Result[string, mlkem.Error] {
     let op = f[0]
