@@ -358,8 +358,10 @@ func TestCodeActions(t *testing.T) {
 		{"a mut argument",
 			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    let mut x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
 			"bump(x)", "add &", "bump(&x)"},
+		// A ref is copied only by .copy() (a string would be a value,
+		// copied where it is returned).
 		{"a borrow that must be owned",
-			"struct Box {\n    name: string\n}\n\nfn keep(b: Box) -> string {\n    return b.name\n}\n\nfn main() {\n    print(keep(Box{ name: \"a\" }))\n}\n",
+			"struct Box {\n    name: ref string\n}\n\nfn keep(b: Box) -> ref string {\n    return b.name\n}\n\nfn main() {\n    let r = keep(Box{ name: ref \"a\" })\n    print(\"kept\")\n}\n",
 			"return b.name", ".copy()", "return b.name.copy()"},
 		{"a match that lacks arms",
 			"enum Light {\n    Red\n    Amber\n    Green\n}\n\nfn go(l: Light) -> bool {\n    return match l {\n        Red => false\n    }\n}\n\nfn main() {\n    print(f\"{go(Light.Green)}\")\n}\n",
