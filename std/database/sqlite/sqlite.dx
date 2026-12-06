@@ -79,8 +79,8 @@ extern "c" fn sqlite3_bind_zeroblob(stmt: *mut sqlite3_stmt, i: ffi.c_int, n: ff
 // statement", and -1, "copy them now" (SQLITE_TRANSIENT), which is the
 // one used here. It is declared as the integer of a pointer's size so
 // that -1 can be written.
-extern "c" fn sqlite3_bind_text(stmt: *mut sqlite3_stmt, i: ffi.c_int, data: *ffi.c_void, n: ffi.c_int, destructor: offset) -> ffi.c_int
-extern "c" fn sqlite3_bind_blob(stmt: *mut sqlite3_stmt, i: ffi.c_int, data: *ffi.c_void, n: ffi.c_int, destructor: offset) -> ffi.c_int
+extern "c" fn sqlite3_bind_text(stmt: *mut sqlite3_stmt, i: ffi.c_int, data: *ffi.c_void, n: ffi.c_int, destructor: int) -> ffi.c_int
+extern "c" fn sqlite3_bind_blob(stmt: *mut sqlite3_stmt, i: ffi.c_int, data: *ffi.c_void, n: ffi.c_int, destructor: int) -> ffi.c_int
 extern "c" fn sqlite3_column_count(stmt: *mut sqlite3_stmt) -> ffi.c_int
 extern "c" fn sqlite3_column_name(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> *ffi.c_char
 extern "c" fn sqlite3_column_type(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> ffi.c_int
@@ -92,7 +92,7 @@ extern "c" fn sqlite3_column_bytes(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> ffi
 
 let sqlite_row: int = 100
 let sqlite_done: int = 101
-let transient: offset = -1
+let transient: int = -1
 
 let open_readonly: int = 0x1
 let open_readwrite: int = 0x2
@@ -165,7 +165,7 @@ fn (s: own Statement) drop() {
 // Whether what follows a statement in its text is nothing: spaces,
 // semicolons and comments.
 fn only_trivia(rest: string) -> bool {
-    let mut i: size = 0
+    let mut i: int = 0
     let n = rest.len()
     while i < n {
         let b = rest[i]
@@ -218,7 +218,7 @@ fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Erro
 fn (c: Connection) split(text: string) -> Result[List[string], sql.Error] {
     if has_nul(text) { return Err(sql.error(sql.Kind.Arguments, "the text holds a NUL byte")) }
     let mut out = List[string]()
-    let mut start: size = 0
+    let mut start: int = 0
     for i in 0..text.len() {
         if text[i] != ';' { continue }
         let piece = text[start..i + 1]
@@ -236,20 +236,20 @@ fn (c: Connection) split(text: string) -> Result[List[string], sql.Error] {
     return Ok(out)
 }
 
-fn (s: Statement) param_count() -> size {
+fn (s: Statement) param_count() -> int {
     unsafe {
-        return sqlite3_bind_parameter_count(s.raw) as size
+        return sqlite3_bind_parameter_count(s.raw) as int
     }
 }
 
-fn (s: Statement) param_index(name: string) -> size? {
+fn (s: Statement) param_index(name: string) -> int? {
     if has_nul(name) { return None }
     let prefixes = ":@$"
     for k in 0..prefixes.len() {
         let full = ffi.to_cstring(prefixes[k..k + 1] + name)
         unsafe {
             let i = sqlite3_bind_parameter_index(s.raw, full.ptr()) as int
-            if i > 0 { return Some(i as size - 1) }
+            if i > 0 { return Some(i as int - 1) }
         }
     }
     return None
@@ -269,7 +269,7 @@ fn (s: mut Statement) bind_bytes(at: ffi.c_int, data: string, text: bool) -> ffi
     }
 }
 
-fn (s: mut Statement) bind(i: size, v: sql.Value) -> Result[(), sql.Error] {
+fn (s: mut Statement) bind(i: int, v: sql.Value) -> Result[(), sql.Error] {
     let at = (i + 1) as ffi.c_int
     match v {
         Text(t) => {
@@ -351,13 +351,13 @@ fn (s: mut Statement) step(ctx: context.Context?) -> Result[bool, sql.Error] {
     return Err(e)
 }
 
-fn (s: Statement) column_count() -> size {
+fn (s: Statement) column_count() -> int {
     unsafe {
-        return sqlite3_column_count(s.raw) as size
+        return sqlite3_column_count(s.raw) as int
     }
 }
 
-fn (s: Statement) column_name(i: size) -> string {
+fn (s: Statement) column_name(i: int) -> string {
     unsafe {
         let p = sqlite3_column_name(s.raw, i as ffi.c_int)
         if p == nil { return "" }
@@ -365,7 +365,7 @@ fn (s: Statement) column_name(i: size) -> string {
     }
 }
 
-fn (s: Statement) column(i: size) -> sql.Value {
+fn (s: Statement) column(i: int) -> sql.Value {
     let at = i as ffi.c_int
     unsafe {
         let kind = sqlite3_column_type(s.raw, at) as int
@@ -375,13 +375,13 @@ fn (s: Statement) column(i: size) -> sql.Value {
             // The pointer first: asking for the size before it may be
             // answered for another encoding.
             let p = sqlite3_column_text(s.raw, at)
-            let n = sqlite3_column_bytes(s.raw, at) as size
+            let n = sqlite3_column_bytes(s.raw, at) as int
             if p == nil || n == 0 { return sql.Value.Text("") }
             return sql.Value.Text(ffi.string_from(p, n))
         }
         if kind == 4 {
             let p = sqlite3_column_blob(s.raw, at)
-            let n = sqlite3_column_bytes(s.raw, at) as size
+            let n = sqlite3_column_bytes(s.raw, at) as int
             if p == nil || n == 0 { return sql.Value.Blob("") }
             return sql.Value.Blob(ffi.string_from(p, n))
         }

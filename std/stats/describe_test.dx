@@ -14,7 +14,7 @@ import "tensor"
 @embed("testdata/describe.txt") let describe_vectors: string
 
 // A sample as scripts/describe_vectors.py makes it.
-fn make_sample(n: size, lo: string, w: f64, seed: int) -> List[f64] {
+fn make_sample(n: int, lo: string, w: f64, seed: int) -> List[f64] {
     let m: int = 2147483647
     let mut x = seed
     let mut out = List[f64].with_capacity(n)
@@ -68,7 +68,7 @@ fn bins_of(label: string) -> Bins {
         for s in strings.split(strings.trim_prefix(label, "edges:"), ",") { e.push(number(s)) }
         return Bins.Edges(e)
     }
-    return Bins.Count(number(label) as size)
+    return Bins.Count(number(label) as int)
 }
 
 // The same bits, NaN equal to NaN.
@@ -105,7 +105,7 @@ fn describe_bound(what: string) -> f64 {
         let what = w[0].copy()
         if what == "data" {
             names.push(w[1].copy())
-            samples.push(make_sample(number(w[2]) as size, w[3], number(w[4]), number(w[5]) as int))
+            samples.push(make_sample(number(w[2]) as int, w[3], number(w[4]), number(w[5]) as int))
             continue
         }
         let xs = samples[names.index_of(w[1]) or panic(f"no sample {w[1]}")][..]
@@ -121,16 +121,16 @@ fn describe_bound(what: string) -> f64 {
         }
         if what == "hist" {
             let h = histogram(xs, bins_of(w[2])) or panic(f"{line}: refused")
-            let mut k: size = 3
-            let mut counts = List[size]()
+            let mut k: int = 3
+            let mut counts = List[int]()
             while w[k] != "|" {
-                counts.push(number(w[k]) as size)
+                counts.push(number(w[k]) as int)
                 k += 1
             }
             assert(h.counts.len() == counts.len(), f"{line}: {h.counts.len()} bins")
             for i in 0..counts.len() { assert(h.counts[i] == counts[i], f"{line}: bin {i} has {h.counts[i]}") }
             for i in 0..h.edges.len() { assert(same(h.edges[i], number(w[k + 1 + i])), f"{line}: edge {i} is {h.edges[i]}") }
-            let mut counted: size = 0
+            let mut counted: int = 0
             for c in counts { counted += c }
             assert(h.dropped == xs.len() - counted, f"{line}: dropped {h.dropped}")
             continue
@@ -228,17 +228,17 @@ fn describe_bound(what: string) -> f64 {
 }
 
 @test fn along_an_axis_is_each_line() {
-    let shape = [3 as size, 4, 5]
+    let shape = [3 as int, 4, 5]
     let xs = make_sample(60, "ties", 1.0, 99)
     let t = tensor.from(xs[..], shape[..])
-    for axis in (0 as size)..3 {
+    for axis in (0 as int)..3 {
         let rs = [
             sum_along(t, axis),                              mean_along(t, axis), variance_along(t, axis, 1), std_dev_along(t, axis, 0),
             min_along(t, axis),                              max_along(t, axis),  median_along(t, axis),      quantile_along(t, axis, 0.3),
             quantile_along_with(t, axis, 0.3, Method.Hazen),
         ]
-        let mut dims = List[size]()
-        for k in (0 as size)..3 {
+        let mut dims = List[int]()
+        for k in (0 as int)..3 {
             if k != axis { dims.push(shape[k]) }
         }
         for r in rs {
@@ -248,9 +248,9 @@ fn describe_bound(what: string) -> f64 {
             for b in 0..dims[1] {
                 let mut line = List[f64]()
                 for k in 0..shape[axis] {
-                    let mut ix = List[size]()
-                    let mut j: size = 0
-                    for d in (0 as size)..3 {
+                    let mut ix = List[int]()
+                    let mut j: int = 0
+                    for d in (0 as int)..3 {
                         if d == axis {
                             ix.push(k)
                         } else {

@@ -19,7 +19,7 @@ import "strings"
 /// The most output inflate, gzip.decompress and zlib.decompress
 /// produce before giving up with TooLarge: 1 GiB. The _max forms take
 /// another limit.
-pub let default_max_output: size = 1073741824
+pub let default_max_output: int = 1073741824
 
 /// The level deflate uses for a level outside 0..9, gzip's own default.
 pub let default_level: int = 6
@@ -30,9 +30,9 @@ pub enum Error {
     Corrupt(why: string)
     /// The input ends before the stream does: at is how many bytes of
     /// it there were.
-    Truncated(at: size)
+    Truncated(at: int)
     /// The output would pass the limit.
-    TooLarge(limit: size)
+    TooLarge(limit: int)
 }
 
 /// The error as one line; for Corrupt it says what is wrong with the
@@ -51,7 +51,7 @@ fn corrupt[T](why: own string) -> T! {
 
 // The length and distance codes: each stands for a base value plus
 // some extra bits (RFC 1951 §3.2.5).
-let len_base: [29]size = [
+let len_base: [29]int = [
     3,  4,  5,  6,   7,   8,   9,   10,  11,  13,
     15, 17, 19, 23,  27,  31,  35,  43,  51,  59,
     67, 83, 99, 115, 131, 163, 195, 227, 258,
@@ -61,7 +61,7 @@ let len_extra: [29]u64 = [
     1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
     4, 4, 4, 4, 5, 5, 5, 5, 0,
 ]
-let dist_base: [30]size = [
+let dist_base: [30]int = [
     1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
     33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
     1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
@@ -74,9 +74,9 @@ let dist_extra: [30]u64 = [
 
 // The order in which a dynamic block stores the lengths of the code
 // length code.
-let clen_order: [19]size = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+let clen_order: [19]int = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 
-let window: size = 32768
+let window: int = 32768
 
 // The low n bits of v.
 fn low(v: u64, n: u64) -> u64 {
@@ -85,7 +85,7 @@ fn low(v: u64, n: u64) -> u64 {
 
 // The low n bits of code, in reverse order: Huffman codes are sent
 // from their first bit, everything else from its lowest.
-fn reverse(code: u32, n: size) -> u32 {
+fn reverse(code: u32, n: int) -> u32 {
     let mut r: u32 = 0
     let mut c = code
     for _ in 0..n {
@@ -100,27 +100,27 @@ fn reverse(code: u32, n: size) -> u32 {
 // in the low four bits; a code longer than root has, in its place, a
 // link: bit 4 set, the start of a second table above bit 5 and the
 // width of that table's index in the low four bits. Zero is no code.
-let lit_root: size = 9
-let dist_root: size = 6
-let clen_root: size = 7
+let lit_root: int = 9
+let dist_root: int = 6
+let clen_root: int = 7
 
 // build fills tab for the n code lengths at lens[from..]. A code that
 // is over-subscribed is refused, and so is an incomplete one, except
 // the single one-bit code the format allows a block with one distance
 // (strict refuses that too: the code length code has no such case).
-fn build(tab: mut List[u32], lens: List[u8], from: size, n: size, root: size, strict: bool) -> ()! {
-    let mut count = [16]size{}
-    for i in 0..n { count[lens[from + i] as size] += 1 }
+fn build(tab: mut List[u32], lens: List[u8], from: int, n: int, root: int, strict: bool) -> ()! {
+    let mut count = [16]int{}
+    for i in 0..n { count[lens[from + i] as int] += 1 }
     count[0] = 0
-    let mut max: size = 15
+    let mut max: int = 15
     while max > 0 && count[max] == 0 { max -= 1 }
     tab.clear()
-    for _ in 0..1 as size << root { tab.push(0) }
+    for _ in 0..1 as int << root { tab.push(0) }
     if max == 0 { return Ok }
     let mut left: int = 1
     let mut next = [16]u32{}
     let mut code: u32 = 0
-    for l in 1..16 as size {
+    for l in 1..16 as int {
         left = left * 2 - count[l] as int
         if left < 0 { return corrupt("more codes than their lengths allow") }
         code = (code + count[l - 1] as u32) << 1
@@ -129,30 +129,30 @@ fn build(tab: mut List[u32], lens: List[u8], from: size, n: size, root: size, st
     if left > 0 && (strict || max != 1) { return corrupt("an incomplete code") }
     let sub = if max > root { max - root } else { 0 }
     for s in 0..n {
-        let l = lens[from + s] as size
+        let l = lens[from + s] as int
         if l == 0 { continue }
-        let r = reverse(next[l], l) as size
+        let r = reverse(next[l], l) as int
         next[l] += 1
         if l <= root {
             let entry = s as u32 << 5 | l as u32
             let mut at = r
-            while at < 1 as size << root {
+            while at < 1 as int << root {
                 tab[at] = entry
-                at += 1 as size << l
+                at += 1 as int << l
             }
             continue
         }
-        let first = r & ((1 as size << root) - 1)
+        let first = r & ((1 as int << root) - 1)
         if tab[first] == 0 {
             tab[first] = tab.len() as u32 << 5 | 16 | sub as u32
-            for _ in 0..1 as size << sub { tab.push(0) }
+            for _ in 0..1 as int << sub { tab.push(0) }
         }
-        let base = (tab[first] >> 5) as size
+        let base = (tab[first] >> 5) as int
         let entry = s as u32 << 5 | (l - root) as u32
         let mut at = r >> root
-        while at < 1 as size << sub {
+        while at < 1 as int << sub {
             tab[base + at] = entry
-            at += 1 as size << (l - root)
+            at += 1 as int << (l - root)
         }
     }
     return Ok
@@ -178,7 +178,7 @@ let st_done: int = 3
 /// back as the window.
 pub struct Inflater {
     inp: string
-    pos: size
+    pos: int
     /// Bits taken from the input and not yet used, lowest first.
     bits: u64
     nbits: u64
@@ -186,11 +186,11 @@ pub struct Inflater {
     state: int
     last: bool
     /// Bytes left of the stored block being copied.
-    stored: size
+    stored: int
     lit: List[u32]
     dist: List[u32]
-    fed: size
-    produced: size
+    fed: int
+    produced: int
 }
 
 /// A decoder at the start of a stream.
@@ -222,8 +222,8 @@ pub fn (z: Inflater) done() -> bool {
 
 /// The bytes fed and used so far. Once the stream is done this is its
 /// length: it ends on a byte boundary and what follows is not touched.
-pub fn (z: Inflater) consumed() -> size {
-    return z.fed - (z.inp.len() - z.pos) - (z.nbits / 8) as size
+pub fn (z: Inflater) consumed() -> int {
+    return z.fed - (z.inp.len() - z.pos) - (z.nbits / 8) as int
 }
 
 /// What was fed beyond the end of the stream, once it is done.
@@ -235,7 +235,7 @@ pub fn (z: Inflater) unread() -> string {
 /// holds limit bytes or a few more. out must keep the last 32 KiB this
 /// decoder has produced, at its end; what lies before them may be
 /// anything, or dropped between calls.
-pub fn (z: mut Inflater) run(out: mut string, limit: size) -> Progress! {
+pub fn (z: mut Inflater) run(out: mut string, limit: int) -> Progress! {
     loop {
         if z.state == st_done { return Ok(Done) }
         if out.len() >= limit { return Ok(Full) }
@@ -285,7 +285,7 @@ fn (z: mut Inflater) end_block() {
         return
     }
     z.state = st_done
-    z.pos -= (z.nbits / 8) as size
+    z.pos -= (z.nbits / 8) as int
     z.bits = 0
     z.nbits = 0
 }
@@ -317,8 +317,8 @@ fn (z: mut Inflater) read_header() -> bool! {
         discard z.take(z.nbits % 8)
         let v = z.take(32) or return Ok(false)
         if (v & 0xFFFF) ^ 0xFFFF != v >> 16 { return corrupt("a stored block's length does not match its complement") }
-        z.stored = (v & 0xFFFF) as size
-        z.pos -= (z.nbits / 8) as size
+        z.stored = (v & 0xFFFF) as int
+        z.pos -= (z.nbits / 8) as int
         z.bits = 0
         z.nbits = 0
         z.state = st_stored
@@ -327,7 +327,7 @@ fn (z: mut Inflater) read_header() -> bool! {
     }
     if kind == 1 {
         let mut lens = List[u8]()
-        for s in 0..288 as size {
+        for s in 0..288 as int {
             let l: u8 = if s < 144 { 8 } else if s < 256 { 9 } else if s < 280 { 7 } else { 8 }
             lens.push(l)
         }
@@ -338,9 +338,9 @@ fn (z: mut Inflater) read_header() -> bool! {
         return Ok(true)
     }
     if kind == 3 { return corrupt("a block of the reserved type") }
-    let nlit = (z.take(5) or return Ok(false)) as size + 257
-    let ndist = (z.take(5) or return Ok(false)) as size + 1
-    let nclen = (z.take(4) or return Ok(false)) as size + 4
+    let nlit = (z.take(5) or return Ok(false)) as int + 257
+    let ndist = (z.take(5) or return Ok(false)) as int + 1
+    let nclen = (z.take(4) or return Ok(false)) as int + 4
     if nlit > 286 || ndist > 30 { return corrupt("too many length or distance codes") }
     let mut clens = List[u8]()
     for _ in 0..19 { clens.push(0) }
@@ -350,7 +350,7 @@ fn (z: mut Inflater) read_header() -> bool! {
     let mut lens = List[u8]()
     while lens.len() < nlit + ndist {
         if z.nbits < 7 { z.fill() }
-        let e = ctab[(z.bits & 127) as size]
+        let e = ctab[(z.bits & 127) as int]
         let l = (e & 15) as u64
         if l > z.nbits { return Ok(false) }
         if e == 0 {
@@ -360,21 +360,21 @@ fn (z: mut Inflater) read_header() -> bool! {
         }
         z.bits >>= l
         z.nbits -= l
-        let sym = (e >> 5) as size
+        let sym = (e >> 5) as int
         if sym < 16 {
             lens.push(sym as u8)
             continue
         }
         let mut value: u8 = 0
-        let mut times: size = 0
+        let mut times: int = 0
         if sym == 16 {
             if lens.len() == 0 { return corrupt("a repeat with no length before it") }
             value = lens[lens.len() - 1]
-            times = 3 + (z.take(2) or return Ok(false)) as size
+            times = 3 + (z.take(2) or return Ok(false)) as int
         } else if sym == 17 {
-            times = 3 + (z.take(3) or return Ok(false)) as size
+            times = 3 + (z.take(3) or return Ok(false)) as int
         } else {
-            times = 11 + (z.take(7) or return Ok(false)) as size
+            times = 11 + (z.take(7) or return Ok(false)) as int
         }
         if lens.len() + times > nlit + ndist { return corrupt("a repeat passes the last code length") }
         for _ in 0..times { lens.push(value) }
@@ -388,7 +388,7 @@ fn (z: mut Inflater) read_header() -> bool! {
 
 // copy_stored copies what it can of a stored block; false when there
 // is no input to copy.
-fn (z: mut Inflater) copy_stored(out: mut string, limit: size) -> bool {
+fn (z: mut Inflater) copy_stored(out: mut string, limit: int) -> bool {
     let mut n = z.stored
     if n > z.inp.len() - z.pos { n = z.inp.len() - z.pos }
     if n > limit - out.len() { n = limit - out.len() }
@@ -406,7 +406,7 @@ fn (z: mut Inflater) copy_stored(out: mut string, limit: size) -> bool {
 // before each symbol and a whole symbol with its match is at most 48
 // bits, so only the end of the input can leave a symbol incomplete;
 // the decoder then stays at that symbol's first bit.
-fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
+fn (z: mut Inflater) codes(out: mut string, limit: int) -> bool! {
     let inp = z.inp.copy()
     let n = inp.len()
     let mut pos = z.pos
@@ -427,7 +427,7 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
                 // and are loaded again, to the same places, next time.
                 bits |= binary.u64_le(inp, pos) << nbits
                 let k = (63 - nbits) >> 3
-                pos += k as size
+                pos += k as int
                 nbits += k << 3
             } else {
                 while nbits <= 56 && pos < n {
@@ -439,7 +439,7 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
         }
         let mut b = bits
         let mut nb = nbits
-        let mut e = z.lit[(b & 511) as size]
+        let mut e = z.lit[(b & 511) as int]
         if e & 16 != 0 {
             if nb < 9 {
                 short = true
@@ -447,7 +447,7 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
             }
             b >>= 9
             nb -= 9
-            e = z.lit[(e >> 5) as size + low(b, (e & 15) as u64) as size]
+            e = z.lit[(e >> 5) as int + low(b, (e & 15) as u64) as int]
         }
         let mut l = (e & 15) as u64
         if l > nb || (e == 0 && nbits < 15) {
@@ -460,7 +460,7 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
         }
         b >>= l
         nb -= l
-        let sym = (e >> 5) as size
+        let sym = (e >> 5) as int
         if sym < 256 {
             out.push_byte(sym as u8)
             bits = b
@@ -482,11 +482,11 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
             short = true
             break
         }
-        let length = len_base[sym - 257] + low(b, l) as size
+        let length = len_base[sym - 257] + low(b, l) as int
         b >>= l
         nb -= l
         let before = nb
-        e = z.dist[(b & 63) as size]
+        e = z.dist[(b & 63) as int]
         if e & 16 != 0 {
             if nb < 6 {
                 short = true
@@ -494,7 +494,7 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
             }
             b >>= 6
             nb -= 6
-            e = z.dist[(e >> 5) as size + low(b, (e & 15) as u64) as size]
+            e = z.dist[(e >> 5) as int + low(b, (e & 15) as u64) as int]
         }
         l = (e & 15) as u64
         if l > nb || (e == 0 && before < 15) {
@@ -507,7 +507,7 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
         }
         b >>= l
         nb -= l
-        let dsym = (e >> 5) as size
+        let dsym = (e >> 5) as int
         if dsym > 29 {
             why = "a distance code past the last one"
             break
@@ -517,7 +517,7 @@ fn (z: mut Inflater) codes(out: mut string, limit: size) -> bool! {
             short = true
             break
         }
-        let distance = dist_base[dsym] + low(b, l) as size
+        let distance = dist_base[dsym] + low(b, l) as int
         b >>= l
         nb -= l
         if distance > out.len() - floor {
@@ -547,7 +547,7 @@ pub fn inflate(data: string) -> string! {
 
 /// inflate with a limit of max bytes of output, past which the result
 /// is TooLarge.
-pub fn inflate_max(data: string, max: size) -> string! {
+pub fn inflate_max(data: string, max: int) -> string! {
     let mut out = ""
     let used = inflate_into(&out, data, max)?
     if used != data.len() { return corrupt("data follows the end of the stream") }
@@ -557,13 +557,13 @@ pub fn inflate_max(data: string, max: size) -> string! {
 /// Decodes the DEFLATE stream at the start of data, appending at most
 /// max bytes to out, and returns how many bytes of data the stream
 /// took: what a container format needs to find its trailer.
-pub fn inflate_into(out: mut string, data: string, max: size) -> size! {
+pub fn inflate_into(out: mut string, data: string, max: int) -> int! {
     let mut z = inflater()
     z.feed(data)
     z.end_input()
     // One byte more than max is how an output of exactly max bytes
     // is told from one that passes it.
-    let limit = size.saturating_add(size.saturating_add(out.len(), max), 1)
+    let limit = int.saturating_add(int.saturating_add(out.len(), max), 1)
     return match z.run(&out, limit)? {
         Done => Ok(z.consumed())
         _    => Err(TooLarge(limit: max))
@@ -574,8 +574,8 @@ pub fn inflate_into(out: mut string, data: string, max: size) -> size! {
 // length, and of each distance, the far ones by their high bits.
 fn make_len_sym() -> [259]u8 {
     let mut t = [259]u8{}
-    for s in 0..29 as size {
-        for x in 0..1 as size << len_extra[s] as size {
+    for s in 0..29 as int {
+        for x in 0..1 as int << len_extra[s] as int {
             if len_base[s] + x <= 258 { t[len_base[s] + x] = s as u8 }
         }
     }
@@ -585,8 +585,8 @@ fn make_len_sym() -> [259]u8 {
 
 fn make_dist_sym() -> [512]u8 {
     let mut t = [512]u8{}
-    for s in 0..30 as size {
-        for x in 0..1 as size << dist_extra[s] as size {
+    for s in 0..30 as int {
+        for x in 0..1 as int << dist_extra[s] as int {
             let v = dist_base[s] + x - 1
             if v < 256 {
                 t[v] = s as u8
@@ -601,28 +601,28 @@ fn make_dist_sym() -> [512]u8 {
 const len_sym: [259]u8 = make_len_sym()
 const dist_sym: [512]u8 = make_dist_sym()
 
-fn dist_code(distance: size) -> size {
+fn dist_code(distance: int) -> int {
     let v = distance - 1
-    if v < 256 { return dist_sym[v] as size }
-    return dist_sym[256 + (v >> 7)] as size
+    if v < 256 { return dist_sym[v] as int }
+    return dist_sym[256 + (v >> 7)] as int
 }
 
 // A symbol and its count, for sorting.
 struct Leaf {
-    weight: size
-    sym: size
+    weight: int
+    sym: int
 }
 
 // huff_lengths gives each symbol with a count a code length of at
 // most limit bits, the lengths of a Huffman code where that fits. A
 // code always has two symbols, used or not, so that it is complete:
 // some decoders refuse a code of one.
-fn huff_lengths(freq: List[u32], limit: size) -> List[u8] {
+fn huff_lengths(freq: List[u32], limit: int) -> List[u8] {
     let mut lens = List[u8]()
     for _ in 0..freq.len() { lens.push(0) }
     let mut leaves = List[Leaf]()
     for s in 0..freq.len() {
-        if freq[s] > 0 { leaves.push(Leaf{ weight: freq[s] as size, sym: s }) }
+        if freq[s] > 0 { leaves.push(Leaf{ weight: freq[s] as int, sym: s }) }
     }
     let m = leaves.len()
     if m < 2 {
@@ -635,11 +635,11 @@ fn huff_lengths(freq: List[u32], limit: size) -> List[u8] {
     // Moffat and Katajainen's in-place construction: a holds weights,
     // then parent indices, then depths, for the leaves in order of
     // weight.
-    let mut a = List[size]()
+    let mut a = List[int]()
     for leaf in leaves { a.push(leaf.weight) }
     a[0] += a[1]
-    let mut root: size = 0
-    let mut leaf: size = 2
+    let mut root: int = 0
+    let mut leaf: int = 2
     for next in 1..m - 1 {
         if leaf >= m || a[root] < a[leaf] {
             a[next] = a[root]
@@ -661,21 +661,21 @@ fn huff_lengths(freq: List[u32], limit: size) -> List[u8] {
     a[m - 2] = 0
     let mut k = m as int - 3
     while k >= 0 {
-        a[k as size] = a[a[k as size]] + 1
+        a[k as int] = a[a[k as int]] + 1
         k -= 1
     }
-    let mut free: size = 1
-    let mut used: size = 0
-    let mut depth: size = 0
+    let mut free: int = 1
+    let mut used: int = 0
+    let mut depth: int = 0
     let mut inner = m as int - 2
     let mut slot = m as int - 1
     while free > 0 {
-        while inner >= 0 && a[inner as size] == depth {
+        while inner >= 0 && a[inner as int] == depth {
             used += 1
             inner -= 1
         }
         while free > used {
-            a[slot as size] = depth
+            a[slot as int] = depth
             slot -= 1
             free -= 1
         }
@@ -685,12 +685,12 @@ fn huff_lengths(freq: List[u32], limit: size) -> List[u8] {
     }
     // Lengths past the limit come down to it, and the code is made to
     // fit again by lengthening the longest codes that are short of it.
-    let mut count = List[size]()
+    let mut count = List[int]()
     for _ in 0..=limit { count.push(0) }
     for d in a { count[if d > limit { limit } else { d }] += 1 }
-    let mut total: size = 0
+    let mut total: int = 0
     for l in 1..=limit { total += count[l] << (limit - l) }
-    while total > 1 as size << limit {
+    while total > 1 as int << limit {
         count[limit] -= 1
         let mut l = limit - 1
         while l > 0 {
@@ -718,17 +718,17 @@ fn huff_lengths(freq: List[u32], limit: size) -> List[u8] {
 // with its bits reversed, ready to send, and its length above bit 16.
 fn codes_of(lens: List[u8]) -> List[u32] {
     let mut count = [16]u32{}
-    for l in lens { count[l as size] += 1 }
+    for l in lens { count[l as int] += 1 }
     count[0] = 0
     let mut next = [16]u32{}
     let mut code: u32 = 0
-    for l in 1..16 as size {
+    for l in 1..16 as int {
         code = (code + count[l - 1]) << 1
         next[l] = code
     }
     let mut out = List[u32]()
     for l in lens {
-        let n = l as size
+        let n = l as int
         if n == 0 {
             out.push(0)
             continue
@@ -741,7 +741,7 @@ fn codes_of(lens: List[u8]) -> List[u32] {
 
 fn fixed_lengths() -> List[u8] {
     let mut lens = List[u8]()
-    for s in 0..288 as size {
+    for s in 0..288 as int {
         let l: u8 = if s < 144 { 8 } else if s < 256 { 9 } else if s < 280 { 7 } else { 8 }
         lens.push(l)
     }
@@ -750,11 +750,11 @@ fn fixed_lengths() -> List[u8] {
 
 // How many tokens make a block: enough for a code to pay for its
 // description, few enough for the code to follow the data.
-let block_tokens: size = 16384
+let block_tokens: int = 16384
 
 // The most input compressed in one piece, which keeps positions in 32
 // bits.
-let piece_max: size = 1073741824
+let piece_max: int = 1073741824
 
 /// A compressor fed its input a piece at a time. The output is
 /// appended to a string the caller holds.
@@ -763,10 +763,10 @@ pub struct Deflater {
     /// Matching effort: stop shortening the search at a match of
     /// `good`, look one byte ahead below `lazy`, stop at `nice`, try
     /// `chain` candidates.
-    good: size
-    lazy: size
-    nice: size
-    chain: size
+    good: int
+    lazy: int
+    nice: int
+    chain: int
     /// Bits not yet written out, lowest first.
     acc: u64
     nacc: u64
@@ -827,7 +827,7 @@ pub fn (d: Deflater) level() -> int {
     return d.level
 }
 
-fn (d: mut Deflater) tune(good: size, lazy: size, nice: size, chain: size) {
+fn (d: mut Deflater) tune(good: int, lazy: int, nice: int, chain: int) {
     d.good = good
     d.lazy = lazy
     d.nice = nice
@@ -865,7 +865,7 @@ fn (d: mut Deflater) flush(out: mut string, pad: bool) {
 /// the input in pieces costs only a block boundary at each cut.
 pub fn (d: mut Deflater) add(out: mut string, data: string, last: bool) {
     if d.done { return }
-    let mut at: size = 0
+    let mut at: int = 0
     loop {
         let end = if data.len() - at > piece_max { at + piece_max } else { data.len() }
         let fin = last && end == data.len()
@@ -909,7 +909,7 @@ pub fn (d: mut Deflater) sync(out: mut string) {
 
 // store writes buf[from..to] as stored blocks, each at most 65535
 // bytes; an empty range is one empty block.
-fn (d: mut Deflater) store(out: mut string, buf: string, from: size, to: size, fin: bool) {
+fn (d: mut Deflater) store(out: mut string, buf: string, from: int, to: int, fin: bool) {
     let mut at = from
     loop {
         let n = if to - at > 65535 { 65535 } else { to - at }
@@ -926,13 +926,13 @@ fn (d: mut Deflater) store(out: mut string, buf: string, from: size, to: size, f
     }
 }
 
-fn hash3(buf: string, i: size) -> size {
+fn hash3(buf: string, i: int) -> int {
     let v = buf[i] as u32 | buf[i + 1] as u32 << 8 | buf[i + 2] as u32 << 16
-    return (u32.wrapping_mul(v, 0x9E37_79B1) >> 17) as size
+    return (u32.wrapping_mul(v, 0x9E37_79B1) >> 17) as int
 }
 
 // insert enters position i under the hash of its three bytes.
-fn (d: mut Deflater) insert(buf: string, i: size) {
+fn (d: mut Deflater) insert(buf: string, i: int) {
     let h = hash3(buf, i)
     d.prev[i & (window - 1)] = d.head[h]
     d.head[h] = (i + 1) as u32 + d.base
@@ -942,19 +942,19 @@ fn (d: mut Deflater) insert(buf: string, i: size) {
 // buf[i..], starting at cand (an entry of head), for a match longer
 // than `beat`. It returns the length and the distance, or a length of
 // zero.
-fn (d: Deflater) longest(buf: string, i: size, cand: u32, beat: size, tries: size) -> (size, size) {
+fn (d: Deflater) longest(buf: string, i: int, cand: u32, beat: int, tries: int) -> (int, int) {
     let n = buf.len()
     let max = if n - i < 258 { n - i } else { 258 }
     if beat >= max { return (0, 0) }
     let nice = if d.nice < max { d.nice } else { max }
     let floor = if i > window { i - window } else { 0 }
     let mut best = beat
-    let mut distance: size = 0
+    let mut distance: int = 0
     let mut c = cand
     let mut left = tries
     let base = d.base
     while c > base && left > 0 {
-        let p = (c - base) as size - 1
+        let p = (c - base) as int - 1
         if p < floor { break }
         // A longer match has to agree where the best one ended.
         if buf[p + best] == buf[i + best] {
@@ -976,7 +976,7 @@ fn (d: Deflater) longest(buf: string, i: size, cand: u32, beat: size, tries: siz
 // already sent, there to be matched against. Matching is zlib's: hash
 // chains over three bytes, and from level 4 a match is held back one
 // byte in case a longer one starts there.
-fn (d: mut Deflater) compress(out: mut string, buf: string, start: size, fin: bool) {
+fn (d: mut Deflater) compress(out: mut string, buf: string, start: int, fin: bool) {
     let n = buf.len()
     if d.head.len() == 0 {
         // Zeroed memory from the system, which costs nothing for the
@@ -998,11 +998,11 @@ fn (d: mut Deflater) compress(out: mut string, buf: string, start: size, fin: bo
     let mut i = start
     // A match found at i - 1 and not yet sent.
     let mut held = false
-    let mut held_len: size = 0
-    let mut held_dist: size = 0
+    let mut held_len: int = 0
+    let mut held_dist: int = 0
     while i < n {
-        let mut len: size = 0
-        let mut dist: size = 0
+        let mut len: int = 0
+        let mut dist: int = 0
         if i + 3 <= n {
             let h = hash3(buf, i)
             let cand = d.head[h]
@@ -1070,22 +1070,22 @@ fn (d: mut Deflater) compress(out: mut string, buf: string, start: size, fin: bo
 // block writes the open block, which covers buf[from..to], in the
 // smallest of the three forms: stored, the fixed code, or a code made
 // for it.
-fn (d: mut Deflater) block(out: mut string, buf: string, from: size, to: size, fin: bool) {
+fn (d: mut Deflater) block(out: mut string, buf: string, from: int, to: int, fin: bool) {
     let mut lfreq = List[u32]()
     for _ in 0..286 { lfreq.push(0) }
     let mut dfreq = List[u32]()
     for _ in 0..30 { dfreq.push(0) }
-    let mut extra: size = 0
+    let mut extra: int = 0
     for t in d.tokens {
         if t < 256 {
-            lfreq[t as size] += 1
+            lfreq[t as int] += 1
             continue
         }
-        let ls = len_sym[(t >> 16) as size] as size
-        let ds = dist_code((t & 0xFFFF) as size)
+        let ls = len_sym[(t >> 16) as int] as int
+        let ds = dist_code((t & 0xFFFF) as int)
         lfreq[257 + ls] += 1
         dfreq[ds] += 1
-        extra += (len_extra[ls] + dist_extra[ds]) as size
+        extra += (len_extra[ls] + dist_extra[ds]) as int
     }
     lfreq[256] = 1
     let llens = huff_lengths(lfreq, 15)
@@ -1093,29 +1093,29 @@ fn (d: mut Deflater) block(out: mut string, buf: string, from: size, to: size, f
     let flens = fixed_lengths()
     let mut dynamic = extra
     let mut fixed = 3 + extra
-    for s in 0..286 as size {
-        dynamic += lfreq[s] as size * llens[s] as size
-        fixed += lfreq[s] as size * flens[s] as size
+    for s in 0..286 as int {
+        dynamic += lfreq[s] as int * llens[s] as int
+        fixed += lfreq[s] as int * flens[s] as int
     }
-    for s in 0..30 as size {
-        dynamic += dfreq[s] as size * dlens[s] as size
-        fixed += dfreq[s] as size * 5
+    for s in 0..30 as int {
+        dynamic += dfreq[s] as int * dlens[s] as int
+        fixed += dfreq[s] as int * 5
     }
     // The description of the code: the lengths of both alphabets as
     // one sequence, with runs folded into the three repeat codes.
-    let mut nlit: size = 286
+    let mut nlit: int = 286
     while nlit > 257 && llens[nlit - 1] == 0 { nlit -= 1 }
-    let mut ndist: size = 30
+    let mut ndist: int = 30
     while ndist > 1 && dlens[ndist - 1] == 0 { ndist -= 1 }
     let mut all = List[u8]()
     for s in 0..nlit { all.push(llens[s]) }
     for s in 0..ndist { all.push(dlens[s]) }
     // Each entry: a code length symbol, and its extra bits above bit 8.
     let mut seq = List[u32]()
-    let mut at: size = 0
+    let mut at: int = 0
     while at < all.len() {
         let v = all[at]
-        let mut run: size = 1
+        let mut run: int = 1
         while at + run < all.len() && all[at + run] == v { run += 1 }
         at += run
         if v == 0 {
@@ -1141,13 +1141,13 @@ fn (d: mut Deflater) block(out: mut string, buf: string, from: size, to: size, f
     }
     let mut cfreq = List[u32]()
     for _ in 0..19 { cfreq.push(0) }
-    for e in seq { cfreq[(e & 0xFF) as size] += 1 }
+    for e in seq { cfreq[(e & 0xFF) as int] += 1 }
     let clens = huff_lengths(cfreq, 7)
-    let mut nclen: size = 19
+    let mut nclen: int = 19
     while nclen > 4 && clens[clen_order[nclen - 1]] == 0 { nclen -= 1 }
     dynamic += 3 + 5 + 5 + 4 + 3 * nclen
-    for s in 0..19 as size { dynamic += cfreq[s] as size * clens[s] as size }
-    dynamic += 2 * cfreq[16] as size + 3 * cfreq[17] as size + 7 * cfreq[18] as size
+    for s in 0..19 as int { dynamic += cfreq[s] as int * clens[s] as int }
+    dynamic += 2 * cfreq[16] as int + 3 * cfreq[17] as int + 7 * cfreq[18] as int
     // A stored block: its bytes, and for each 65535 of them a header
     // of three bits, the padding and four bytes of length.
     let stored = (to - from) * 8 + ((to - from) / 65535 + 1) * 40
@@ -1163,7 +1163,7 @@ fn (d: mut Deflater) block(out: mut string, buf: string, from: size, to: size, f
         d.put(&out, final_bit | 2, 3)
         lcodes = codes_of(flens)
         for _ in 0..30 { dcodes.push(5 << 16) }
-        for s in 0..30 as size { dcodes[s] |= reverse(s as u32, 5) }
+        for s in 0..30 as int { dcodes[s] |= reverse(s as u32, 5) }
     } else {
         d.put(&out, final_bit | 4, 3)
         d.put(&out, (nlit - 257) as u64, 5)
@@ -1172,7 +1172,7 @@ fn (d: mut Deflater) block(out: mut string, buf: string, from: size, to: size, f
         for k in 0..nclen { d.put(&out, clens[clen_order[k]] as u64, 3) }
         let ccodes = codes_of(clens)
         for e in seq {
-            let sym = (e & 0xFF) as size
+            let sym = (e & 0xFF) as int
             d.put(&out, (ccodes[sym] & 0xFFFF) as u64, (ccodes[sym] >> 16) as u64)
             if sym == 16 { d.put(&out, (e >> 8) as u64, 2) }
             if sym == 17 { d.put(&out, (e >> 8) as u64, 3) }
@@ -1185,13 +1185,13 @@ fn (d: mut Deflater) block(out: mut string, buf: string, from: size, to: size, f
     for i in 0..d.tokens.len() {
         let t = d.tokens[i]
         if t < 256 {
-            let c = lcodes[t as size]
+            let c = lcodes[t as int]
             d.put(&out, (c & 0xFFFF) as u64, (c >> 16) as u64)
             continue
         }
-        let length = (t >> 16) as size
-        let distance = (t & 0xFFFF) as size
-        let ls = len_sym[length] as size
+        let length = (t >> 16) as int
+        let distance = (t & 0xFFFF) as int
+        let ls = len_sym[length] as int
         let c = lcodes[257 + ls]
         d.put(&out, (c & 0xFFFF) as u64, (c >> 16) as u64)
         d.put(&out, (length - len_base[ls]) as u64, len_extra[ls])

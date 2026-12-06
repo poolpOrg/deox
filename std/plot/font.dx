@@ -50,10 +50,10 @@ let missing_width: u16 = 1536
 // The width of r, in 1/2048 of the font size.
 fn advance(r: rune) -> u16 {
     let c = r as u32
-    if c >= 0x20 && c <= 0x7e { return ascii_widths[(c - 0x20) as size] }
-    if c >= 0xa0 && c <= 0xff { return latin1_widths[(c - 0xa0) as size] }
-    if c >= 0x391 && c <= 0x3a9 { return greek_upper_widths[(c - 0x391) as size] }
-    if c >= 0x3b1 && c <= 0x3c9 { return greek_lower_widths[(c - 0x3b1) as size] }
+    if c >= 0x20 && c <= 0x7e { return ascii_widths[(c - 0x20) as int] }
+    if c >= 0xa0 && c <= 0xff { return latin1_widths[(c - 0xa0) as int] }
+    if c >= 0x391 && c <= 0x3a9 { return greek_upper_widths[(c - 0x391) as int] }
+    if c >= 0x3b1 && c <= 0x3c9 { return greek_lower_widths[(c - 0x3b1) as int] }
     if c == 0x2212 { return minus_width }
     return missing_width
 }
