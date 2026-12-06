@@ -1,7 +1,7 @@
 // What derives no order (#608 step 13): a field that is not ordered,
 // named in the error. A float orders with <, but does not order the
 // type holding it, since a derived compare() has no answer for NaN.
-struct Reading { at: int, value: f64 }
+struct Reading { at: int, value: float }
 enum Sample { Count(int), Level(f32) }
 struct Bag { xs: List[int] }
 struct Pair[T] { a: T, b: T }
@@ -12,11 +12,11 @@ pub fn wider[T: numeric](a: Num[T], b: Num[T]) -> bool { return a < b }        /
 
 fn main() {
     let r = Reading{at: 1, value: 1.0}
-    println(f"{r < r}")                                                       // ERROR "its field value: f64 is a float, whose NaN has no order; give Reading a compare(other) -> int method"
+    println(f"{r < r}")                                                       // ERROR "its field value: float is a float, whose NaN has no order; give Reading a compare(other) -> int method"
     println(f"{Sample.Count(1) < Sample.Count(2)}")                           // ERROR "its variant Level's field 0: f32 is a float"
     println(f"{Bag{xs: [int][]} < Bag{xs: [int][]}}")                 // ERROR "its field xs: List[int] is not ordered"
-    println(f"{Pair[f64]{a: 1.0, b: 2.0} < Pair[f64]{a: 1.0, b: 3.0}}")       // ERROR "its field a: f64 is a float"
-    println(f"{least(r, r)}")                                                 // ERROR "Reading does not satisfy ordered: it is not ordered: its field value: f64 is a float"
-    println(f"{(1, 2.5) < (1, 3.5)}")                                         // ERROR "element 1: f64 is a float, whose NaN has no order; compare its elements one by one"
+    println(f"{Pair[float]{a: 1.0, b: 2.0} < Pair[float]{a: 1.0, b: 3.0}}")       // ERROR "its field a: float is a float"
+    println(f"{least(r, r)}")                                                 // ERROR "Reading does not satisfy ordered: it is not ordered: its field value: float is a float"
+    println(f"{(1, 2.5) < (1, 3.5)}")                                         // ERROR "element 1: float is a float, whose NaN has no order; compare its elements one by one"
     println(f"{Pair[int]{a: 1, b: 2} < Pair[int]{a: 1, b: 3}}")
 }

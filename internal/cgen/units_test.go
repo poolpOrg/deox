@@ -21,19 +21,19 @@ unit s
 unit kg
 unit N = kg * m / s**2
 
-type Speed = f64[m / s]
+type Speed = float[m / s]
 
 struct Body {
-    mass: f64[kg]
-    pos: f64[m]
-    vel: f64[m / s]
+    mass: float[kg]
+    pos: float[m]
+    vel: float[m / s]
 }
 
-fn speed(d: f64[m], t: f64[s]) -> f64[m / s] {
+fn speed(d: float[m], t: float[s]) -> float[m / s] {
     return d / t
 }
 
-fn step(b: mut Body, dt: f64[s], force: f64[N]) {
+fn step(b: mut Body, dt: float[s], force: float[N]) {
     let acc = force / b.mass
     b.vel += acc * dt
     b.pos += b.vel * dt
@@ -48,34 +48,34 @@ fn total(xs: []i64[m]) -> i64[m] {
 }
 
 fn main() {
-    let d: f64[m] = 100.0
-    let t: f64[s] = 9.58
+    let d: float[m] = 100.0
+    let t: float[s] = 9.58
     let v: Speed = speed(d, t) as Speed
     let mut b = Body{ mass: 2.0, pos: 0.0, vel: 1.0 }
     step(&b, 0.5, 4.0)
     let g = 9.81 * m / (s * s)
-    let h: f64[m] = 0.5 * g * (t * t)
-    let x: f64 = 2.5
+    let h: float[m] = 0.5 * g * (t * t)
+    let x: float = 2.5
     let dist = x * m
-    print(f"{v > 10.0} {b.pos} {h} {(dist / m) as f64 + h as f64} {3.0 as f64[m] + d} {total([1, 2, 3])}")
+    print(f"{v > 10.0} {b.pos} {h} {(dist / m) as float + h as float} {3.0 as float[m] + d} {total([1, 2, 3])}")
 }
 `
 	// The same program with every unit taken out: a type is its number,
 	// a unit's name is gone, and the conversions that attached one are
 	// the number itself.
-	withoutUnits := `type Speed = f64
+	withoutUnits := `type Speed = float
 
 struct Body {
-    mass: f64
-    pos: f64
-    vel: f64
+    mass: float
+    pos: float
+    vel: float
 }
 
-fn speed(d: f64, t: f64) -> f64 {
+fn speed(d: float, t: float) -> float {
     return d / t
 }
 
-fn step(b: mut Body, dt: f64, force: f64) {
+fn step(b: mut Body, dt: float, force: float) {
     let acc = force / b.mass
     b.vel += acc * dt
     b.pos += b.vel * dt
@@ -90,16 +90,16 @@ fn total(xs: []i64) -> i64 {
 }
 
 fn main() {
-    let d: f64 = 100.0
-    let t: f64 = 9.58
+    let d: float = 100.0
+    let t: float = 9.58
     let v: Speed = speed(d, t) as Speed
     let mut b = Body{ mass: 2.0, pos: 0.0, vel: 1.0 }
     step(&b, 0.5, 4.0)
     let g = 9.81
-    let h: f64 = 0.5 * g * (t * t)
-    let x: f64 = 2.5
+    let h: float = 0.5 * g * (t * t)
+    let x: float = 2.5
     let dist = x
-    print(f"{v > 10.0} {b.pos} {h} {dist as f64 + h as f64} {3.0 as f64 + d} {total([1, 2, 3])}")
+    print(f"{v > 10.0} {b.pos} {h} {dist as float + h as float} {3.0 as float + d} {total([1, 2, 3])}")
 }
 `
 	gen := func(name, src string) (string, string) {

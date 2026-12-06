@@ -20,7 +20,7 @@ func TestRepl(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("deox repl: exit %d\n%s", code, errs)
 	}
-	if want := "r: f64 = 1.41421\nf64 = 2\n"; out != want {
+	if want := "r: float = 1.41421\nfloat = 2\n"; out != want {
 		t.Errorf("deox repl printed\n%s\nwant\n%s", out, want)
 	}
 	if !strings.HasPrefix(errs, repl.Banner(nil)+"\n") || !strings.Contains(errs, "[4]:1:3: mismatched types") {

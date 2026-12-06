@@ -30,7 +30,7 @@ fn main() {
     let y: f64[s] = d                               // ERROR "cannot use a value of type f64[m] as f64[s] in let"
     let z: f64[m] = 2.0 * s                         // ERROR "cannot use untyped float[s] constant as f64[m] in let"
     discard mean(d, d)                              // ERROR "numeric"
-    let w: string[m] = "x"                          // ERROR "a unit goes on a built-in number, f64[m] or i64[eur_cent], and string is not one"
+    let w: string[m] = "x"                          // ERROR "a unit goes on a built-in number, float[m] or i64[eur_cent], and string is not one"
     let v: f64[nope] = 1.0                          // ERROR "undefined unit nope; a unit is declared at package level, unit nope"
     let u: f64[main] = 1.0                          // ERROR "main is not a unit: it is the function declared at"
 }

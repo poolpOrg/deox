@@ -6987,9 +6987,11 @@ func floatPairHint(x, y *operand, op token.Kind) string {
 func fmodHint(t types.Type) string {
 	switch floatWidth(t) {
 	case 64:
-		return "; the remainder of two floats is math.fmod(a, b)"
+		if b := t.(*types.Basic); b.Kind == types.Float {
+			return "; the remainder of two floats is math.fmod(a, b)"
+		}
 	case 0:
 		return ""
 	}
-	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as f64, b as f64) as %s, which is exact", t)
+	return fmt.Sprintf("; the remainder of two floats is math.fmod(a as float, b as float) as %s, which is exact", t)
 }

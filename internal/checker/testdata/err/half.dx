@@ -38,10 +38,10 @@ fn mixed(h: f16, x: f32, b: bf16) {
     discard h + x         // ERROR "mismatched types f16 and f32; there are no implicit conversions: write h as f32 + x to compute in f32, exactly, or h + x as f16 to round x first"
     discard x * h         // ERROR "write x * h as f32 to compute in f32, exactly, or x as f16 * h to round x first"
     discard h == b        // ERROR "mismatched types f16 and bf16"
-    discard math.sqrt(h)  // ERROR "cannot use a value of type f16 as f64 in argument x of sqrt; write h as f64, which is exact, and convert the result back with as f16 where one is wanted"
+    discard math.sqrt(h)  // ERROR "cannot use a value of type f16 as float in argument x of sqrt; write h as float, which is exact, and convert the result back with as f16 where one is wanted"
     let q: f16 = x        // ERROR "cannot use a value of type f32 as f16 in let; write x as f16, which rounds it to the nearest"
-    discard h % h         // ERROR "% needs integers, not f16; the remainder of two floats is math.fmod(a as f64, b as f64) as f16, which is exact"
-    discard x % x         // ERROR "the remainder of two floats is math.fmod(a as f64, b as f64) as f32"
+    discard h % h         // ERROR "% needs integers, not f16; the remainder of two floats is math.fmod(a as float, b as float) as f16, which is exact"
+    discard x % x         // ERROR "the remainder of two floats is math.fmod(a as float, b as float) as f32"
     discard q
 }
 

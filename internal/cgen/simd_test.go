@@ -160,7 +160,7 @@ func TestSimdTraps(t *testing.T) {
 		{"abs", "let a = [-32768, 1] as Simd[i16, 2]\n    print(f\"{a.abs()}\")", "integer overflow in -"},
 		{"sum", "let a = Simd[i8, 4].splat(-60)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
 		{"sum-unsigned", "let a = Simd[u64, 2].splat(9223372036854775808)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
-		{"store", "let mut xs = List.filled(7, 0.0)\n    let mut s: []f64 = xs[1..]\n    Simd[f64, 2].splat(1.0).store(&s, 5)", "index out of range"},
+		{"store", "let mut xs: List[f64] = List.filled(7, 0.0)\n    let mut s: []f64 = xs[1..]\n    Simd[f64, 2].splat(1.0).store(&s, 5)", "index out of range"},
 	}
 	for _, tc := range cases {
 		for _, form := range []struct {

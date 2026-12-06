@@ -1945,7 +1945,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 		case marker == "floating" && types.HasUnit(arg):
 			c.chapterf(chapterUnits, pos, "%s%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s", asked, arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
 		case marker == "floating":
-			c.errorf(pos, "%s%s does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", asked, arg)
+			c.errorf(pos, "%s%s does not satisfy floating: floating is float, f16, bf16, f32, f64 and the types declared over them; convert the argument, x as float, or write a constant with a point, 3.0", asked, arg)
 		default:
 			c.errorf(pos, "%s%s does not satisfy %s: %s", asked, arg, iface, missing)
 		}
