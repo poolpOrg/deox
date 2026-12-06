@@ -1318,7 +1318,11 @@ a type in the checker and both backends, an <code>f64</code> in all it does and
 distinct from it: the two convert with <code>as</code>, exactly. It is no lane of
 a <code>Simd</code>, no field of a <code>@wire</code> struct, and <code>float[m]</code> carries a unit.
 Not yet: a float literal with no type wanted is still an <code>f64</code>, and
-std's functions still take and return <code>f64</code>.</p>
+std's functions still take and return <code>f64</code>. While std is moved to
+<code>float</code>, package by package (step 5e), <code>float</code> is <code>f64</code> itself to the
+checker, as <code>size</code> was <code>int</code> in step 5b, so that a package moved and
+one not yet moved still meet; it is distinct again when the step
+closes.</p>
 <h3 id="42-literals"><a href="#42-literals">4.2 Literals</a></h3>
 <p>Literals are <strong>untyped</strong> until context gives them a type, Go style. <code>x + 1</code>
 works for any integer type without a conversion; <code>1 &lt;&lt; 70</code> is a valid

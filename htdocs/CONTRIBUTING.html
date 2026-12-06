@@ -70,6 +70,7 @@ always read <code>std/</code> from the tree.</p>
 <pre class="code">scripts/test.sh quick           # gofmt, vet, go test -short ./...
 scripts/test.sh full            # every Linux job of CI, one after another
 scripts/test.sh ci-job driver   # one job, as CI runs it; `scripts/test.sh list` names them
+scripts/test.sh pkg ./internal/x # these packages, failing on a skip CI would refuse
 go test ./...                   # everything, package beside package</pre>
 <p><code>quick</code> is what to run while working: every package, and in each the
 quick part. <code>-short</code> leaves out, saying so in each skip, the groups
@@ -135,7 +136,12 @@ of hashing, rather than the smallest of each hash. <code>go test -v</code> shows
 the skips. In CI a job installs the tools and fails on a skip that
 <code>scripts/test.sh</code> does not allow it, so that a missing tool cannot hide
 a test. On a desk <code>scripts/test.sh ci-job NAME</code> lists the skips and
-allows them; <code>TEST_STRICT=1</code> holds it to CI's list.</p>
+allows them; <code>TEST_STRICT=1</code> holds it to CI's list.
+Before pushing a test that skips, run its package with
+<code>scripts/test.sh pkg PKG...</code>: it holds the package to the list of the
+job that runs it in CI, so a <code>t.Skip</code> whose reason that job does not
+list fails on the desk, not on a runner. Give the job's list the reason,
+in <code>scripts/test.sh</code>, if the skip is right there.</p>
 <h3 id="writing-a-test-that-stays-fast-and-does-not-flake"><a href="#writing-a-test-that-stays-fast-and-does-not-flake">Writing a test that stays fast, and does not flake</a></h3>
 <ul>
 <li>In <code>internal/cgen</code>, build through <code>compile</code>, <code>compileC</code> or
