@@ -132,17 +132,24 @@ async function loadExamples() {
     return;
   }
   select.innerHTML = "";
-  const labels = { example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference", exercise: "exercises of the course" };
+  const option = (e, text) => {
+    const o = document.createElement("option");
+    o.value = e.file;
+    o.textContent = e.wasm ? text + (e.fails ? " (does not compile, on purpose)" : "") : `${e.name} (not for the browser${e.why ? ": " + e.why : ""})`;
+    o.disabled = !e.wasm;
+    return o;
+  };
+  // The menu opens with a few programs to read first, in the order
+  // presets.json gives them; everything else follows, under "More examples".
+  const start = document.createElement("optgroup");
+  start.label = "Start here";
+  for (const e of examples.filter((e) => e.first).sort((a, b) => a.first - b.first)) start.append(option(e, e.title));
+  if (start.children.length) select.append(start);
+  const labels = { exercise: "exercises of the course", example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
   for (const kind of ["exercise", "example", "snippet", "doc"]) {
     const group = document.createElement("optgroup");
-    group.label = labels[kind];
-    for (const e of examples.filter((e) => e.kind === kind)) {
-      const o = document.createElement("option");
-      o.value = e.file;
-      o.textContent = e.wasm ? (e.title ? `${e.name} — ${e.title}` : e.name) + (e.fails ? " (does not compile, on purpose)" : "") : `${e.name} (not for the browser${e.why ? ": " + e.why : ""})`;
-      o.disabled = !e.wasm;
-      group.append(o);
-    }
+    group.label = `More examples: ${labels[kind]}`;
+    for (const e of examples.filter((e) => e.kind === kind && !e.first)) group.append(option(e, e.title ? `${e.name} — ${e.title}` : e.name));
     select.append(group);
   }
   const custom = document.createElement("option");

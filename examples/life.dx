@@ -1,0 +1,56 @@
+// Conway's Game of Life on a small board whose edges meet: a glider
+// crosses it, one cell down and one across every four generations.
+const width = 16
+const height = 8
+
+struct Board {
+    cells: [128]bool
+}
+
+// The edges meet: the cell left of the first column is in the last.
+fn (b: Board) alive(x: int, y: int) -> bool {
+    return b.cells[(y + height) % height * width + (x + width) % width]
+}
+
+fn (b: Board) neighbours(x: int, y: int) -> int {
+    let mut n = 0
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if (dx != 0 || dy != 0) && b.alive(x + dx, y + dy) { n += 1 }
+        }
+    }
+    return n
+}
+
+// A live cell stays with two or three neighbours, and a dead one is
+// born with three.
+fn (b: Board) next() -> Board {
+    let mut after = Board{ cells: [128]bool{} }
+    for y in 0..height {
+        for x in 0..width {
+            let n = b.neighbours(x, y)
+            after.cells[y * width + x] = n == 3 || (n == 2 && b.alive(x, y))
+        }
+    }
+    return after
+}
+
+fn (b: Board) show() {
+    for y in 0..height {
+        let mut line = ""
+        for x in 0..width { line.push(if b.alive(x, y) { "#" } else { "." }) }
+        print(line)
+    }
+}
+
+fn main() {
+    let mut board = Board{ cells: [128]bool{} }
+    for (x, y) in [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)] { board.cells[y * width + x] = true }
+    for generation in 0..=8 {
+        if generation % 4 == 0 {
+            print(f"generation {generation}")
+            board.show()
+        }
+        board = board.next()
+    }
+}
