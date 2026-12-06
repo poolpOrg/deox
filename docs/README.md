@@ -58,7 +58,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | a sketch, decided, being built step by step. | 1 of 8 |
 | [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | built. | 4 of 4 |
 | [Compile-time evaluation](consteval.md) | [#9](https://github.com/poolpOrg/deox/issues/9) | built but for step 7. | 6 of 7, 1 deferred |
-| [A course with graded exercises](course.md) | [#739](https://github.com/poolpOrg/deox/issues/739) | sketched. | 1 of 7 |
+| [A course with graded exercises](course.md) | [#739](https://github.com/poolpOrg/deox/issues/739) | being built. | 2 of 7 |
 | [Dataframes](dataframes.md) | [#75](https://github.com/poolpOrg/deox/issues/75) | built. | 10 of 10 |
 | [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
 | [Exact linear algebra](exactlinalg.md) | [#556](https://github.com/poolpOrg/deox/issues/556) | built. | 4 of 4 |
@@ -86,7 +86,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Polynomials and number theory](polynomials.md) | [#554](https://github.com/poolpOrg/deox/issues/554) | built. | 5 of 5 |
 | [Post-quantum cryptography](postquantum.md) | [#71](https://github.com/poolpOrg/deox/issues/71) | built. | 6 of 6 |
 | [Database access past rows](queries.md) | [#70](https://github.com/poolpOrg/deox/issues/70) | built. | 5 of 5 |
-| [QUIC and HTTP/3](quic.md) | [#66](https://github.com/poolpOrg/deox/issues/66) | being built. | 11 of 15 |
+| [QUIC and HTTP/3](quic.md) | [#66](https://github.com/poolpOrg/deox/issues/66) | being built. | 12 of 15 |
 | [Rational and complex numbers](rational-complex.md) | [#81](https://github.com/poolpOrg/deox/issues/81) | built. | 6 of 6 |
 | [Compile-time reflection](reflection.md) | [#8](https://github.com/poolpOrg/deox/issues/8) | built, whose steps are all in (below, "How it would be built"); what remains of constant evaluation is tracked by docs/consteval.md. | 7 of 7 |
 | [A REPL](repl.md) | [#82](https://github.com/poolpOrg/deox/issues/82) | a sketch, not a decision; steps 1 to 6 of "How it would be built" are done, and step 7 is built and waits on a run on Windows. | 7 of 7 |
