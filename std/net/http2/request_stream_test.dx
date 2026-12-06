@@ -230,7 +230,16 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: chan string) {
     time.sleep(100 * time.millisecond)
     let made = rest.made.load()
     time.sleep(100 * time.millisecond)
-    assert(rest.made.load() == made && made < 100, f"{made} pieces made for a body nobody wanted")
+    // How many pieces were made before the stop is the server's
+    // timing, not a number of the protocol's: the stream's window is
+    // 64 of them, and a server that has dropped the body gives the
+    // window back as the rest arrives, until its answer and the reset
+    // that follows it are written. When the window's update reaches
+    // the client before the reset does, in a read of its own, a second
+    // window is made (128 pieces, seen in CI under load), and a third
+    // could be. What must hold is that the producer stops, and far
+    // short of its hundred thousand.
+    assert(rest.made.load() == made && made < 1000, f"{made} pieces made for a body nobody wanted")
     // The connection is still good.
     assert(cc.send(streaming(base, "/count", maker("pieces", 10, 2)), chan ()(1))?.body == "20", "after all that")
     cc.close()
