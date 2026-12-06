@@ -141,19 +141,25 @@ fn main() {
 }
 ```
 
+examples/todo is this list in full, with what the sketch leaves out:
+editing, filters, and the list kept between visits.
+
 ### Nodes
 
 `ui.Node[M]` is a tree: an element (a tag, its attributes, its event
-handlers, its children), a text, or a keyed child. It is a value the
-view builds and the runtime owns; building one touches no DOM.
+handlers, its children) or a text, either of which may carry a key. It
+is a value the view builds and the runtime owns; building one touches
+no DOM.
 
 - **Attributes** are values of `ui.Attr[M]`: `ui.attr(name, value)`,
   the common ones by name (`class`, `id`, `href`, `value`, `checked`),
   and a style property.
 - **Handlers** are attributes too: `ui.on_click(m)` sends `m`;
-  `ui.on_input(f)` sends `f(text)`. A handler makes a message; it runs
-  no code of the program's beyond the function that maps the event to
-  one, which is `@noblock` (docs/js.md, "Calls from JavaScript").
+  `ui.on_input(f)` sends `f(text)`; `ui.on_key(key, m)` sends `m` for
+  that key. A handler makes a message and nothing else: the page's
+  listener only notes where the event happened, and the function that
+  maps an input's text to a message runs in the loop's task, with the
+  update that follows.
 - **Keyed children.** `ui.keyed(k, node)` names a child in a list. The
   diff matches old and new children by key, so a row that moves keeps
   its element (its focus, its text being typed, its scroll) and a row
@@ -166,7 +172,9 @@ view builds and the runtime owns; building one touches no DOM.
 ### The loop
 
 `ui.run(root, state)` takes the state by `own`, renders its view into
-`root`, and then loops in the program's main task:
+`root`, and then loops in the task that called it, until a command
+stops it; `ui.start(root, state, first)` is the same with a command to
+begin with:
 
 1. it waits for the next message, from a handler or from a command;
 2. it calls `update`, which may return commands;
@@ -227,9 +235,12 @@ open question below.
 
 Because `update` is a function of a state and a message, and `view` a
 function of a state, a component is tested natively with `deox test`:
-send messages, check the state, check `ui.html(view)` or query the
-tree. Only the diff and the patches need a browser, and the CI's
-headless Chromium already runs one (cmd/deox/browser_test.go).
+send messages, check the state, check `ui.html(view)`, and check with
+`is_none()` that a message asked for no command. The diff is tested
+natively too, against a model of a document. Only what touches the
+page needs a browser, the patches applied and the events heard, and
+CI's headless Chromium runs those (cmd/deox/ui_browser_test.go).
+examples/todo/todo_test.dx is such a test.
 
 ## Alternatives not taken
 
@@ -297,7 +308,8 @@ Each step is one pull request with its tests.
    test that applying the patches of `diff(a, b)` to `a` gives `b`.
 
    *Done.* `std/ui`'s `diff(old, new)` gives a list of `Patch`, both
-   the package's own until the runtime of step 4 uses them. A patch
+   the package's own: the runtime of step 4 applies them, and no
+   program names them. A patch
    names its node by a path, the index of each child from the root
    down, and an element's children are removed, moved and inserted
    before any of them is entered, so a path is always the node's place
@@ -512,8 +524,8 @@ The user's answers to the questions this page first left open:
   - `Clear` empties an element in one patch when none of its children
     is kept, which is what clearing or replacing a table does.
   - A handler whose message or function changes for the same event is
-    no patch; the runtime of step 4 must find an event's handler in
-    the tree it last rendered.
+    no patch; the runtime of step 4 finds an event's handler in the
+    tree it last rendered.
   - Placing the children that move or are new searches the list of
     children for each, so a list where many move at once costs their
     number times its length: 999 moves among 1,000 rows take a
