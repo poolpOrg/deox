@@ -15,7 +15,7 @@ struct Ledger {
     pub account: string
     pub qty: i64?
     pub price: decimal.Decimal
-    pub rate: f64?
+    pub rate: float?
     pub ok: bool?
     pub at: time.Date?
 }
@@ -45,7 +45,7 @@ fn ledger() -> List[Ledger] {
         assert(a.account == b.account && a.qty == b.qty && a.ok == b.ok, f"row {i}: {b.account}")
         assert(a.price.equals(b.price), f"row {i}: {b.price}")
         let same_rate = match (a.rate, b.rate) {
-            (Some(x), Some(y)) => f64.to_bits(x) == f64.to_bits(y)
+            (Some(x), Some(y)) => float.to_bits(x) == float.to_bits(y)
             (None, None)       => true
             _                  => false
         }

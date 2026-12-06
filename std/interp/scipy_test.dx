@@ -52,7 +52,7 @@ fn same(what: string, got: float, want: float) {
         assert(math.abs(got - want) <= 1e-13 * math.fmax(1.0, math.abs(want)), f"{what}: {got}, and SciPy's {want}")
         return
     }
-    let ok = f64.to_bits(got) == f64.to_bits(want) || (math.is_nan(got) && math.is_nan(want))
+    let ok = float.to_bits(got) == float.to_bits(want) || (math.is_nan(got) && math.is_nan(want))
     assert(ok, f"{what}: {got}, and SciPy's {want}")
 }
 

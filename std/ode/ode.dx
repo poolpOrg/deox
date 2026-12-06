@@ -347,11 +347,11 @@ fn rms(v: []float) -> float {
 
 // The distance from t to the next f64 in the direction dir.
 fn spacing(t: float, dir: float) -> float {
-    if t == 0.0 { return f64.from_bits(1 as u64) }
-    let b = f64.to_bits(t)
+    if t == 0.0 { return float.from_bits(1 as u64) }
+    let b = float.to_bits(t)
     let up = (t > 0.0) == (dir > 0.0)
     let nb = if up { b + 1 } else { b - 1 }
-    return math.abs(f64.from_bits(nb) - t)
+    return math.abs(float.from_bits(nb) - t)
 }
 
 fn finite(v: []float) -> bool {

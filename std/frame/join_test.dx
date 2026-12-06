@@ -9,7 +9,7 @@ struct L {
 struct R {
     pub k: i64?
     pub s: string
-    pub w: f64?
+    pub w: float?
 }
 
 fn lefts() -> List[L] {
@@ -25,7 +25,7 @@ fn rights() -> List[R] {
     let mut out = [R][]
     let mut g = Lcg{ s: 10 }
     for i in 0..25 as int {
-        out.push(R{ k: if i % 7 == 2 { None } else { Some((g.next() % 10) as i64) }, s: if g.next() % 3 == 0 { "a" } else { "b" }, w: if i % 5 == 0 { None } else { Some(i as f64) } })
+        out.push(R{ k: if i % 7 == 2 { None } else { Some((g.next() % 10) as i64) }, s: if g.next() % 3 == 0 { "a" } else { "b" }, w: if i % 5 == 0 { None } else { Some(i as float) } })
     }
     return out
 }
@@ -42,7 +42,7 @@ struct Joined {
     pub s: string
     pub v: i64
     pub s_right: string?
-    pub w: f64?
+    pub w: float?
 }
 
 @test fn each_how_against_nested_loops() -> ()! {
@@ -98,7 +98,7 @@ struct Both {
     pub k: i64?
     pub s: string
     pub v: i64
-    pub w: f64?
+    pub w: float?
 }
 
 @test fn two_keys() -> ()! {

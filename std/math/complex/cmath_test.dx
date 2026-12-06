@@ -123,8 +123,8 @@ fn close64(want: float, got: float, ulps: u64, ignore_sign: bool) -> bool {
         w = math.abs(w)
         g = math.abs(g)
     }
-    let wb = f64.to_bits(w)
-    let gb = f64.to_bits(g)
+    let wb = float.to_bits(w)
+    let gb = float.to_bits(g)
     if w == 0.0 || math.is_inf(w) || math.is_nan(g) || math.is_inf(g) || (wb >> 63) != (gb >> 63) {
         return wb == gb
     }
