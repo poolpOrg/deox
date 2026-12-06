@@ -141,39 +141,39 @@ func TestUnitParams(t *testing.T) {
 unit m
 unit s
 
-fn mean[U: unit](xs: []f64[U]) -> f64[U] {
-    let mut sum: f64[U] = 0.0
+fn mean[U: unit](xs: []float[U]) -> float[U] {
+    let mut sum: float[U] = 0.0
     for x in xs {
         sum += x
     }
-    return sum / xs.len() as f64
+    return sum / xs.len() as float
 }
 
 fn main() {
-    let ds: [3]f64[m] = [1.0, 2.0, 6.0]
-    let ts: [2]f64[s] = [0.5, 1.5]
+    let ds: [3]float[m] = [1.0, 2.0, 6.0]
+    let ts: [2]float[s] = [0.5, 1.5]
     let d = mean(ds)
     let t = mean[s](ts)
-    let area: f64[m**2] = d * d
+    let area: float[m**2] = d * d
     println(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
 }
 `
 	withoutUnits := `import "math"
 
-fn mean(xs: []f64) -> f64 {
-    let mut sum: f64 = 0.0
+fn mean(xs: []float) -> float {
+    let mut sum: float = 0.0
     for x in xs {
         sum += x
     }
-    return sum / xs.len() as f64
+    return sum / xs.len() as float
 }
 
 fn main() {
-    let ds: [3]f64 = [1.0, 2.0, 6.0]
-    let ts: [2]f64 = [0.5, 1.5]
+    let ds: [3]float = [1.0, 2.0, 6.0]
+    let ts: [2]float = [0.5, 1.5]
     let d = mean(ds)
     let t = mean(ts)
-    let area: f64 = d * d
+    let area: float = d * d
     println(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
 }
 `
@@ -195,7 +195,7 @@ fn main() {
 	cWith, llWith := gen(withUnits)
 	cWithout, llWithout := gen(withoutUnits)
 	// One definition, under the name a plain function has.
-	if n := strings.Count(cWith, "static dx_f64 dxe_main_f_mean(dxt_slice_f64 p_xs) {"); n != 1 {
+	if n := strings.Count(cWith, "static dx_float dxe_main_f_mean(dxt_slice_float p_xs) {"); n != 1 {
 		t.Errorf("mean is defined %d times in the C, want once", n)
 	}
 	if n := strings.Count(llWith, "define internal double @ll_dxe_main_f_mean("); n != 1 {

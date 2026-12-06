@@ -21,12 +21,12 @@ func TestNoFPContract(t *testing.T) {
 	src := `import "math"
 import "os"
 
-@noinline fn two(a: f64, b: f64, c: f64, d: f64) -> f64 { return a * b - c * d }
-@noinline fn add(a: f64, b: f64, c: f64) -> f64 { return a * b + c }
+@noinline fn two(a: float, b: float, c: float, d: float) -> float { return a * b - c * d }
+@noinline fn add(a: float, b: float, c: float) -> float { return a * b + c }
 @noinline fn small(a: f32, b: f32, c: f32) -> f32 { return c - a * b }
 
 fn main() {
-    let n = os.args().len() as f64
+    let n = os.args().len() as float
     let m = os.args().len() as f32
     println(f"{two(n, 2.0, 3.0, n)} {add(n, n, 3.0)} {small(m, 2.0, m)} {math.fma(n, 2.0, 3.0)}")
 }
