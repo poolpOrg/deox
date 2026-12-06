@@ -377,8 +377,8 @@ Each step stands alone, with its own test:
    bracket after a built-in number's name holds a unit expression
    (`ast.NamedType.Unit`), in a type, after `as`, and, as
    `f64[m].checked_add(a, b)`, in an expression, where the name is a
-   fixed-width number's or a float's, since a `size` or an `offset`
-   may be a list a program indexes. A unit is a
+   fixed-width number's or a float's, since `size` and `offset`, types
+   then, may be a list a program indexes. A unit is a
    `types.UnitSym` of its package's scope, resolved to a
    `types.UnitVec` of exponents over base units
    (internal/types/units.go); a number with a unit is a `types.Basic`

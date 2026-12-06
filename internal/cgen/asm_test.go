@@ -211,8 +211,9 @@ func TestAsmInIR(t *testing.T) {
 // TestAsmLLVMLowering holds the IR of a block to the rules of
 // docs/asm.md: outputs, then inputs, then the inputs tied to the
 // inouts; an explicit register in braces, out early clobber and lateout
-// not; memory and flags clobbered unless an option says not, nomem and
-// readonly as the call's memory effects; Intel's dialect and the red
+// not; memory and flags clobbered unless an option says not, nomem as
+// memory the program cannot see and readonly as nothing, so that two
+// reads of a register stay two; Intel's dialect and the red
 // zone on amd64; a placeholder by its index and width, a $ doubled.
 func TestAsmLLVMLowering(t *testing.T) {
 	src := `fn f(a: u32, b: u64) -> u64 {
@@ -276,16 +277,16 @@ fn main() { discard f(1, 2) }
 	}{
 		{"amd64", []string{
 			`asm sideeffect inteldialect "lea rsp, [rsp - 128]\0A\09op ${3:k} ${4:q} ${0:k} ${1:q} ${2:q} {} $$1\0A\09lea rsp, [rsp + 128]", "=&r,=r,=r,r,r,2,~{r8},~{rcx},~{memory},~{dirflag},~{fpsr},~{flags}"(i32 `,
-			`asm sideeffect inteldialect "nop", "~{dirflag},~{fpsr},~{flags}"() nounwind memory(read)`,
+			`asm sideeffect inteldialect "nop", "~{dirflag},~{fpsr},~{flags}"() nounwind`,
 		}},
 		{"arm64", []string{
 			`asm sideeffect "op ${3:w} x9 ${0:w} ${1:x} ${2:x} {} $$1", "=&r,=r,=r,r,{x9},2"(i32 `,
-			`) nounwind memory(none)`,
-			`asm sideeffect "nop", "~{cc}"() nounwind memory(read)`,
+			`) nounwind memory(inaccessiblemem: readwrite)`,
+			`asm sideeffect "nop", "~{cc}"() nounwind`,
 		}},
 		{"riscv64", []string{
 			`asm sideeffect "op ${3} a1 ${0} ${1} ${2} {} $$1", "=&r,=r,=r,r,{a1},{f10},2,~{memory}"(i32 `,
-			`asm sideeffect "nop", ""() nounwind memory(read)`,
+			`asm sideeffect "nop", ""() nounwind`,
 		}},
 	} {
 		t.Run(tc.arch, func(t *testing.T) {

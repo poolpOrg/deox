@@ -157,10 +157,14 @@ handle is.
 
 A shared object is the one place where two names reach the same
 memory, so it is the one place a change can pull a value out from
-under a reader. The object carries an **exclusivity count**: a borrow
-kept through the handle (`let a = n.name`, the bindings of a
-`match n.state`, a `for x in n.items`) counts itself in the object
-until its scope ends, and a change made through *another* handle while
+under a reader. A `let` of a value read through a handle is not such a
+reader: `let a = n.name` is a copy from the start, as a value is
+wherever it is taken (§2.1), so a later change of `n.name` through any
+handle leaves `a` as it was. The object carries an **exclusivity
+count** for the borrows that are kept through the handle: the bindings
+of a `match n.state`, a `for x in n.items` and a `let` of something
+that is not a value count themselves in the object
+until their scope ends, and a change made through *another* handle while
 such a borrow lives traps, with a message naming the rule. The checker
 removes the count wherever it can see that no other handle can be
 reached meanwhile, which is most code. This is Swift's run-time
@@ -1728,6 +1732,26 @@ first. `mixedints.dx` holds both backends to the results.
   converts to a `bool`; the way back is the comparison, `x != 0`. A
   `bool` has no `truncate` or `saturate` and no conversion to a float
   or a `rune`.
+- **A slice of the default type is viewed as a slice of its sized
+  twin.** `xs as []f64` of a `[]float`, and `xs as []i64` of a `[]int`,
+  is the same slice under the other name: the same storage, the same
+  length, nothing copied and nothing checked, since a `float` is an
+  `f64` in memory and an `int` an `i64`. It goes both ways, `[]f64` to
+  `[]float` and `[]i64` to `[]int`, so that a kernel written over
+  `f64` lanes (§4.3) takes a program's floats and hands them back. The
+  elements keep their unit: `[]float[m]` is viewed as `[]f64[m]` and as
+  nothing else. No other elements convert this way, `[]float` to
+  `[]f32` least of all, since that changes every element: such a
+  conversion is written element by element, into a new list. A `List`
+  or an array is viewed whole first, `xs[..] as []f64`.
+  - *A view borrows what it views*, as `xs[a..b]` does (§2.2): the
+    source cannot change while the view lives.
+  - *A mutable view aliases the slice.* `&(w as []f64)`, of a mutable
+    slice `w` that has a name, is passed to a `mut []f64` parameter as
+    `&w[..]` is to a `mut []float` one: the callee writes `w`'s own
+    elements, and if it narrows the slice it was given it narrows the
+    view, not `w`. A view of a view, `&(xs[a..b] as []f64)`, is not
+    taken: the slice is bound first, `let mut w = xs[a..b]`.
 
 Implementation status: in. `x as T` is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
@@ -1738,7 +1762,9 @@ source; it refuses a float, which has no bits to keep. `T.saturate(x)`
 clamps a number to `T`'s range; for a float source NaN becomes zero and
 the infinities the bounds. Both exist for every integer `T` and nothing
 else, and both are plain C once the checker has sized them. `b as T` of
-a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
+a `bool` is a cast in C and a `zext` in the LLVM backend's IR. A view
+of a slice is its pointer and its length in the other slice's header,
+in both backends.
 
 ### 4.5 Byte order
 
@@ -5080,7 +5106,8 @@ later steps.
   object's cache key: a fast object is never linked into a release
   build, nor the reverse. The units a build compiles, the runtime and
   the LLVM backend's IR unit among them, are compiled side by side, `-j
-  N` at a time (default `$DEOX_JOBS`, else the number of processors;
+  N` at a time (default `$DEOX_JOBS`, else the processors `deox` may
+  use, which a container's CPU quota and `GOMAXPROCS` lower;
   `build` and `run` take it). What the compilers say is printed in the
   units' order once all are done, and when several units fail, the
   first of them is the one reported, its C kept at

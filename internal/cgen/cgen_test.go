@@ -464,6 +464,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: floatWant,
 		},
 		{
+			file:    "sliceas.dx",
+			wantOut: "8 6.5\n[3, 5, 8] 16\n[3, 10, 8]\n50 [2, 3, 4, 41]\n0.75 3\n3 8 13\n3 [1, -1, 3]\n",
+		},
+		{
 			file:    "simdhalf.dx",
 			wantOut: simdHalfWant,
 		},
@@ -1262,6 +1266,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			// A let of a value read through a handle is a copy.
+			file:    "xllet.dx",
+			wantOut: "first 2 first 0 a\nassigned 1 0\nchanged 50 51\n",
+		},
+		{
 			file:    "xlcount.dx",
 			wantOut: "noisy-1 item-1-a 1\nitem-1-a 2\nitem-1-b 3\nnoisy-1\nrestarted 13\nrenamed 14 2\nx\ny\nrestarted renamed 15\nindex asked 1\nnoisy-2\nnoisy-4 1\nnoisy-5\n",
 		},
@@ -1925,6 +1934,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},
+		{file: "../checker/testdata/ok/sliceas.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},
@@ -1987,6 +1997,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/letown.dx", must: true},
 		{file: "../checker/testdata/ok/unmatched.dx", must: true},
 		{file: "../checker/testdata/ok/xlok.dx", must: true},
+		{file: "../checker/testdata/ok/xllet.dx", must: true},
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},

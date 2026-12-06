@@ -1279,6 +1279,8 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 		if !x.place || !x.mutable {
 			if x.v != nil && !x.mutable {
 				c.fixf(e.At, c.mutFix(x.v), "cannot borrow %s mutably: it is immutable; declare it with let mut", x.v.Name())
+			} else if call, ok := unparen(e.X).(*ast.CallExpr); ok && c.info.Calls[call] != nil && c.info.Calls[call].Conv == "view" {
+				c.errorf(e.At, "&(x as %s) is taken of a mutable slice that has a name: bind the slice first, let mut w = ..., and pass &(w as %s)", x.typ, x.typ)
 			} else {
 				c.errorf(e.At, "& needs a mutable variable, field, or element")
 			}

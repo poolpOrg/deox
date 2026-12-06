@@ -10,8 +10,14 @@ fn main() {
     items.push("kept")
     let a = ref mut Bag{ items: items }
     let b = a.copy()
-    let first = a.items.get(0) or return  // borrows through a until the end of main
-    print(first)
-    b.items.clear()  // changes the object through b: trap
-    print("unreachable")
+    // The binding borrows through a for the arm; a let of the element
+    // would be a copy (SPEC §2.3).
+    match a.items.get(0) {
+        Some(first) => {
+            print(first)
+            b.items.clear()  // changes the object through b: trap
+            print("unreachable")
+        }
+        None        => return
+    }
 }

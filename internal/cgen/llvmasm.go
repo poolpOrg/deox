@@ -113,12 +113,14 @@ func (l *llGen) asmStmt(s *ast.AsmStmt) {
 	if p.arch == "amd64" || p.arch == "386" {
 		dialect = "inteldialect "
 	}
+	// nomem is memory the program cannot see, and no more: a block
+	// that reads a register, mrs or csrr, is not a pure function of its
+	// inputs, and under memory(none) or memory(read) LLVM merges two
+	// such calls into one, whatever sideeffect says. So readonly says
+	// nothing here, as in C.
 	attrs := "nounwind"
-	switch {
-	case p.opts["nomem"]:
-		attrs += " memory(none)"
-	case p.opts["readonly"]:
-		attrs += " memory(read)"
+	if p.opts["nomem"] {
+		attrs += " memory(inaccessiblemem: readwrite)"
 	}
 	call := fmt.Sprintf("call %s asm sideeffect %s%s, %s(%s) %s", ret, dialect, llQuote(template), llQuote(strings.Join(cons, ",")), strings.Join(args, ", "), attrs)
 	if p.opts["noreturn"] {

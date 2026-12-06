@@ -17,9 +17,11 @@ import (
 // referencePage is the page agents are given (docs/agent-reference.md).
 const referencePage = docsRoot + "/reference.md"
 
-// referenceBudget is the page's size in bytes: fifteen thousand tokens
-// at 3.5 bytes a token, a ratio to be measured by the eval.
-const referenceBudget = 52_000
+// referenceBudget is the core's size in bytes: about fifteen pages
+// (docs/core-and-chapters.md), and some fourteen thousand tokens at
+// 3.5 bytes a token, a ratio to be measured by the eval. The features
+// most programs never use are in the chapters, under their own budget.
+const referenceBudget = 50_000
 
 // stdOnlyAttributes are refused outside the standard library, where
 // they declare its builtin types; a program never writes them.
@@ -48,15 +50,24 @@ var (
 )
 
 // TestReferenceClosedSets holds the page to naming, in code, every
-// keyword and every attribute a program may write.
+// keyword, and every attribute a program may write but those a chapter
+// of the reference teaches (docs/core-and-chapters.md), which the
+// chapter names instead.
 func TestReferenceClosedSets(t *testing.T) {
 	page := readReference(t)
-	inCode := map[string]bool{}
-	blocks := fence.FindAllString(page, -1)
-	spans := refSpan.FindAllString(fence.ReplaceAllString(page, ""), -1)
-	for _, code := range append(blocks, spans...) {
-		for _, w := range word.FindAllString(code, -1) {
-			inCode[w] = true
+	inCode := codeWords(page)
+	chapters, err := filepath.Glob(docsRoot + "/chapters/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inChapter := map[string]bool{}
+	for _, f := range chapters {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for w := range codeWords(string(data)) {
+			inChapter[w] = true
 		}
 	}
 	for _, k := range token.Words() {
@@ -65,10 +76,23 @@ func TestReferenceClosedSets(t *testing.T) {
 		}
 	}
 	for _, a := range checker.Attributes() {
-		if !stdOnlyAttributes[a] && !inCode["@"+a] {
-			t.Errorf("%s does not name the attribute @%s in code", referencePage, a)
+		if !stdOnlyAttributes[a] && !inCode["@"+a] && !inChapter["@"+a] {
+			t.Errorf("neither %s nor a chapter names the attribute @%s in code", referencePage, a)
 		}
 	}
+}
+
+// codeWords are the words of a page's code blocks and code spans.
+func codeWords(page string) map[string]bool {
+	words := map[string]bool{}
+	blocks := fence.FindAllString(page, -1)
+	spans := refSpan.FindAllString(fence.ReplaceAllString(page, ""), -1)
+	for _, code := range append(blocks, spans...) {
+		for _, w := range word.FindAllString(code, -1) {
+			words[w] = true
+		}
+	}
+	return words
 }
 
 // TestReferencePointers checks that every "SPEC §n" and "SYNTAX §n" of

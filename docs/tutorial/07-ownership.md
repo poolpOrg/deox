@@ -117,7 +117,7 @@ named ==============
 3 5 6
 ```
 
-`width: size = 20` gives the parameter a default: a call that leaves
+`width: int = 20` gives the parameter a default: a call that leaves
 the argument out gets it, and `fill: "="` passes a later one by name
 without writing the ones before. The default is an expression, run
 for each call that needs it; it can call a function, and it sees the
