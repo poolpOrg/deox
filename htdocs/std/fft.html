@@ -82,6 +82,15 @@ extension, of 2(n − 1), and of its odd one, of 2(n + 1). The DCT-IV of
 an even n is a complex transform of n/2 of x[2j] + i·x[n − 1 − 2j]
 between two turns; of an odd n, a complex transform of 2n of the input
 turned and padded with zeros.</p>
+<p>The cosine and sine transforms along the axes of a real tensor, as
+scipy.fft&#39;s dctn and dstn (docs/fft.md, step 7).</p>
+<pre><code>let c = fft.dct_axes(field, [0, 1][..], fft.Kind.II)   // dctn(x, 2, axes=(0, 1))
+let back = fft.idct_axes(c, [0, 1][..], fft.Kind.II)</code></pre>
+<p>A transform along an axis is the one-dimensional plan applied to each
+line of that axis, one line at a time, as the real FFTs along an axis
+are: a real tensor in and a real tensor out. A large one splits its
+lines across the tasks of a scope (nd_tasks.dx), each line computed as
+one task would compute it, so the split never changes its bits.</p>
 <p>Transforms in several dimensions, over a pair of real tensors.</p>
 <pre><code>let rho = tensor.zeros[f64]([256, 256])
 let k = fft.forward_real_n(rho)                // [256, 129]
@@ -127,6 +136,14 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#idct_norm"><code>pub fn idct_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -&gt; List[T]</code></a></li>
 <li><a href="#dst_norm"><code>pub fn dst_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -&gt; List[T]</code></a></li>
 <li><a href="#idst_norm"><code>pub fn idst_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -&gt; List[T]</code></a></li>
+<li><a href="#dct_axes"><code>pub fn dct_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#idct_axes"><code>pub fn idct_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#dst_axes"><code>pub fn dst_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#idst_axes"><code>pub fn idst_axes[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#dct_axes_norm"><code>pub fn dct_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#idct_axes_norm"><code>pub fn idct_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#dst_axes_norm"><code>pub fn dst_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#idst_axes_norm"><code>pub fn idst_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#of_parts"><code>pub fn of_parts[T: floating](re: own tensor.Tensor[T], im: own tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#of_real"><code>pub fn of_real[T: floating](re: own tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#forward_axes"><code>pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []size) -&gt; ComplexTensor[T]</code></a></li>
@@ -280,6 +297,34 @@ good_size chooses. Either empty panics.</p>
 <h3 id="idst_norm"><a href="#idst_norm">fn idst_norm</a></h3>
 <pre>pub fn idst_norm[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
 <p><code>idst</code>, scaled as norm.</p>
+<h3 id="dct_axes"><a href="#dct_axes">fn dct_axes</a></h3>
+<pre>pub fn dct_axes[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The discrete cosine transform of x of type kind along the axes named,
+in their order, as <code>scipy.fft.dctn(x, type, axes=axes)</code>. An axis past
+the rank, or one named twice, panics, and so does a DCT-I along an
+axis of length 1.</p>
+<h3 id="idct_axes"><a href="#idct_axes">fn idct_axes</a></h3>
+<pre>pub fn idct_axes[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The transform that undoes <code>dct_axes</code>, <code>scipy.fft.idctn</code>.</p>
+<h3 id="dst_axes"><a href="#dst_axes">fn dst_axes</a></h3>
+<pre>pub fn dst_axes[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The discrete sine transform of x of type kind along the axes named,
+<code>scipy.fft.dstn</code>.</p>
+<h3 id="idst_axes"><a href="#idst_axes">fn idst_axes</a></h3>
+<pre>pub fn idst_axes[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p>The transform that undoes <code>dst_axes</code>, <code>scipy.fft.idstn</code>.</p>
+<h3 id="dct_axes_norm"><a href="#dct_axes_norm">fn dct_axes_norm</a></h3>
+<pre>pub fn dct_axes_norm[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p><code>dct_axes</code>, scaled as norm along each axis.</p>
+<h3 id="idct_axes_norm"><a href="#idct_axes_norm">fn idct_axes_norm</a></h3>
+<pre>pub fn idct_axes_norm[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p><code>idct_axes</code>, scaled as norm along each axis.</p>
+<h3 id="dst_axes_norm"><a href="#dst_axes_norm">fn dst_axes_norm</a></h3>
+<pre>pub fn dst_axes_norm[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p><code>dst_axes</code>, scaled as norm along each axis.</p>
+<h3 id="idst_axes_norm"><a href="#idst_axes_norm">fn idst_axes_norm</a></h3>
+<pre>pub fn idst_axes_norm[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<p><code>idst_axes</code>, scaled as norm along each axis.</p>
 <h3 id="of_parts"><a href="#of_parts">fn of_parts</a></h3>
 <pre>pub fn of_parts[T: floating](re: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T], im: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The complex tensor of re + i·im. Parts of two shapes panic.</p>
