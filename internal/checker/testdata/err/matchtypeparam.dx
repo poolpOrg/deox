@@ -89,7 +89,7 @@ struct Point {
 fn handle[T: fields[int]](v: T) {
     for f in fields[T] {
         match type f { // ERROR "f is the handle of a fields loop; its field's type is f.type: match type f.type"
-            _ => print(f.name)
+            _ => println(f.name)
         }
     }
 }

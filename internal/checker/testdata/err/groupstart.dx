@@ -13,5 +13,5 @@ fn main() {
     g.start(fn() { h.n += 1 })  // ERROR "a task started in a scope or group captures h, of type ref mut Counter, which is not shareable"
     let out = chan int(1)
     g.start(fn() { out <- 1 })
-    print(f"{<-out or 0}")
+    println(f"{<-out or 0}")
 }

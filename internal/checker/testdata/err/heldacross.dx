@@ -47,27 +47,27 @@ fn wipe(b: ref mut Bag) -> string {
 
 fn main() {
     let mut xs = strs(2)
-    print(f"{xs[0] == take_all(&xs)}")           // ERROR "xs is changed here while the left operand, evaluated before it, still reads from it"
-    print(xs[0] + take_all(&xs))                 // ERROR "xs is changed here while the left operand"
-    print(f"{xs[0] < take_all(&xs)}")            // ERROR "xs is changed here while the left operand"
-    print(f"{first(xs) == take_all(&xs)}")       // ERROR "xs is changed here while the left operand"
-    if xs[0] == take_all(&xs) { print("same") }  // ERROR "xs is changed here while the left operand"
+    println(f"{xs[0] == take_all(&xs)}")           // ERROR "xs is changed here while the left operand, evaluated before it, still reads from it"
+    println(xs[0] + take_all(&xs))                 // ERROR "xs is changed here while the left operand"
+    println(f"{xs[0] < take_all(&xs)}")            // ERROR "xs is changed here while the left operand"
+    println(f"{first(xs) == take_all(&xs)}")       // ERROR "xs is changed here while the left operand"
+    if xs[0] == take_all(&xs) { println("same") }  // ERROR "xs is changed here while the left operand"
     let ys = strs(2)
-    print(f"{xs[0] == ys[reset(&xs)]}")  // ERROR "xs is changed here while the left operand"
+    println(f"{xs[0] == ys[reset(&xs)]}")  // ERROR "xs is changed here while the left operand"
     let mut p = P{ name: "p", n: 1 }
-    print(f"{p.name == rename(&p)}")    // ERROR "p is changed here while the left operand"
-    print(xs[reset(&xs)])               // ERROR "xs is changed here while the collection being indexed"
-    print(f"{xs[reset(&xs)..].len()}")  // ERROR "xs is changed here while the collection being indexed"
+    println(f"{p.name == rename(&p)}")    // ERROR "p is changed here while the left operand"
+    println(xs[reset(&xs)])               // ERROR "xs is changed here while the collection being indexed"
+    println(f"{xs[reset(&xs)..].len()}")  // ERROR "xs is changed here while the collection being indexed"
     xs[reset(&xs)] = "target"           // ERROR "xs is changed here while the collection being indexed"
     let mut m = [string, List[string]]{}
     m.insert("k", strs(1))
-    print(f"{m["k"][reset(&m["k"])]}")  // ERROR "m is changed here while the collection being indexed"
+    println(f"{m["k"][reset(&m["k"])]}")  // ERROR "m is changed here while the collection being indexed"
     match (xs.get(0), reset(&xs)) {     // ERROR "xs is changed here while an earlier element of the tuple"
-        (Some(a), n) => print(f"{a} {n}")
-        (None, n)    => print("none")
+        (Some(a), n) => println(f"{a} {n}")
+        (None, n)    => println("none")
     }
     let h = ref mut Bag{ items: strs(2) }
-    print(f"{h.items[0] == wipe(h)}")  // ERROR "h is changed here while the left operand"
+    println(f"{h.items[0] == wipe(h)}")  // ERROR "h is changed here while the left operand"
     let zs = strs(2)
-    print(f"{zs[0] == eat(zs)}")  // ERROR "zs is changed here while the left operand"
+    println(f"{zs[0] == eat(zs)}")  // ERROR "zs is changed here while the left operand"
 }

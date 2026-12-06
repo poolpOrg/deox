@@ -13,5 +13,5 @@
 @clones("x86-64-v3", "x86-64-v4") fn f() -> int { return 6 }
 
 fn main() {
-    print(f"{a() + b() + c() + d() + e() + f()}")
+    println(f"{a() + b() + c() + d() + e() + f()}")
 }

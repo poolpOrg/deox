@@ -18,7 +18,7 @@ fn main() {
     let b: List[int] = []  // the empty List[int]
     let c: [3]int = []  // ERROR "[] is the empty array, and a [3]int is wanted; write [3]int{}"
     let d: []int = []  // ERROR "cannot use a value of type [0]int as []int in let"
-    print(f"{sum([])} {b.len()}")
-    print(f"{count([])}")  // ERROR "[] has no element type here" // ERROR "cannot infer T for count"
-    print(f"{total([])} {count[int]([])}")
+    println(f"{sum([])} {b.len()}")
+    println(f"{count([])}")  // ERROR "[] has no element type here" // ERROR "cannot infer T for count"
+    println(f"{total([])} {count[int]([])}")
 }
