@@ -90,3 +90,37 @@ fn uart_putc(c: u8) {
     uart.dr.write(c as u32)
     count_sent()
 }
+
+/// The stack the kernel starts on, which the host's prologue check
+/// bounds: 1 MiB, in .bss.
+@align(16) @export("boot_stack") let mut boot_stack: [1048576]u8 = [1048576]u8{}
+
+/// The host, in C: it sets the runtime up and runs main.
+extern "c" fn host_main()
+
+/// The entry of the kernel, at EL1 on qemu's virt machine: a stack,
+/// the FP and SIMD registers turned on, then mmu_on, which maps
+/// memory and turns the MMU on, and the host.
+@section(".text.boot")
+extern "c" fn _start() asm {
+    arm64 {
+        "adrp x1, {stack}"
+        "add x1, x1, :lo12:{stack}"
+        "add x1, x1, #0x100, lsl #12"  // its top, 1 MiB up
+        "mov sp, x1"
+        "mov x1, #(3 << 20)"  // CPACR_EL1.FPEN
+        "msr cpacr_el1, x1"
+        "isb"
+        "bl {mmu}"
+        "mov x29, #0"
+        "mov x30, #0"
+        "bl {host}"
+        "1:"
+        "wfe"
+        "b 1b"
+        stack = sym(boot_stack)
+        mmu = sym(mmu_on)
+        host = sym(host_main)
+        options(noreturn)
+    }
+}
