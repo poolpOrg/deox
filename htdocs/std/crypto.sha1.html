@@ -67,8 +67,8 @@ to 0 too, the first in lane 3; e rides in lane 3 of the vector that
 sha1nexte makes from the a of four rounds before.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#digest_size"><code>pub let digest_size: size = 20</code></a></li>
-<li><a href="#block_size"><code>pub let block_size: size = 64</code></a></li>
+<li><a href="#digest_size"><code>pub let digest_size: int = 20</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: int = 64</code></a></li>
 <li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
 <li><a href="#new"><code>pub fn new() -&gt; Hasher</code></a></li>
 <li><a href="#sum"><code>pub fn sum(s: string) -&gt; string</code></a></li>
@@ -81,17 +81,17 @@ sha1nexte makes from the a of four rounds before.</p>
 <li><a href="#Hasher.sum"><code>pub fn (h: Hasher) sum() -&gt; string</code></a></li>
 <li><a href="#Hasher.sum_into"><code>pub fn (h: Hasher) sum_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Hasher.hex_sum"><code>pub fn (h: Hasher) hex_sum() -&gt; string</code></a></li>
-<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; size</code></a></li>
-<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; size</code></a></li>
+<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; int</code></a></li>
+<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; int</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="digest_size"><a href="#digest_size">let digest_size</a></h3>
-<pre>pub let digest_size: size = 20</pre>
+<pre>pub let digest_size: int = 20</pre>
 <p>The size of a digest in bytes.</p>
 <h3 id="block_size"><a href="#block_size">let block_size</a></h3>
-<pre>pub let block_size: size = 64</pre>
+<pre>pub let block_size: int = 64</pre>
 <p>The size in bytes of the blocks the hash works on, which HMAC needs.</p>
 <h3 id="hash"><a href="#hash">let hash</a></h3>
 <pre>pub let hash: <a href="#Hasher">Hasher</a> = new()</pre>
@@ -151,12 +151,12 @@ that hashes digests wants. The hasher is unchanged.</p>
 </div>
 <h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; int</pre>
 <p>The size in bytes of the blocks this hash works on: 64.</p>
 </div>
 <h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; int</pre>
 <p>The size in bytes of the digest <code>sum</code> returns: 20.</p>
 </div>
 </main>

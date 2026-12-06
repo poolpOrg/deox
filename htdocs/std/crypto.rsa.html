@@ -111,7 +111,7 @@ string here are not wiped.</p>
 <li><a href="#PublicKey.modulus"><code>pub fn (k: PublicKey) modulus() -&gt; Result[string, pkey.Error]</code></a></li>
 <li><a href="#PublicKey.exponent"><code>pub fn (k: PublicKey) exponent() -&gt; Result[string, pkey.Error]</code></a></li>
 <li><a href="#PublicKey.bits"><code>pub fn (k: PublicKey) bits() -&gt; Result[int, pkey.Error]</code></a></li>
-<li><a href="#PublicKey.size"><code>pub fn (k: PublicKey) size() -&gt; Result[size, pkey.Error]</code></a></li>
+<li><a href="#PublicKey.size"><code>pub fn (k: PublicKey) size() -&gt; Result[int, pkey.Error]</code></a></li>
 <li><a href="#PublicKey.verify_pss"><code>pub fn (k: PublicKey) verify_pss(hash: string, msg: string, sig: string) -&gt; Result[bool, pkey.Error]</code></a></li>
 <li><a href="#PublicKey.verify_pss_with"><code>pub fn (k: PublicKey) verify_pss_with(hash: string, msg: string, sig: string, salt_length: int, mgf1_hash: string) -&gt; Result[bool, pkey.Error]</code></a></li>
 <li><a href="#PublicKey.verify_pkcs1"><code>pub fn (k: PublicKey) verify_pkcs1(hash: string, msg: string, sig: string) -&gt; Result[bool, pkey.Error]</code></a></li>
@@ -268,7 +268,7 @@ RS256 carry. The same key and message give the same signature.</p>
 </div>
 <h4 id="PublicKey.size"><a href="#PublicKey.size">fn (PublicKey) size</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) size() -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
+<pre>pub fn (k: <a href="#PublicKey">PublicKey</a>) size() -&gt; <a href="prelude.html#Result">Result</a>[int, <a href="crypto.pkey.html#Error">pkey.Error</a>]</pre>
 <p>The size in bytes of a signature and of a ciphertext under the
 key.</p>
 </div>

@@ -70,11 +70,11 @@ and immutable, and the block that PBKDF2 expands the password into,
 which is a string too.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#default_max_memory"><code>pub let default_max_memory: size = 1025 &lt;&lt; 20</code></a></li>
-<li><a href="#memory"><code>pub fn memory(n: size, r: size, p: size) -&gt; size</code></a></li>
-<li><a href="#check"><code>pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -&gt; ()!</code></a></li>
-<li><a href="#derive"><code>pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -&gt; string!</code></a></li>
-<li><a href="#derive_within"><code>pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -&gt; string!</code></a></li>
+<li><a href="#default_max_memory"><code>pub let default_max_memory: int = 1025 &lt;&lt; 20</code></a></li>
+<li><a href="#memory"><code>pub fn memory(n: int, r: int, p: int) -&gt; int</code></a></li>
+<li><a href="#check"><code>pub fn check(n: int, r: int, p: int, len: int, max_memory: int) -&gt; ()!</code></a></li>
+<li><a href="#derive"><code>pub fn derive(password: string, salt: string, n: int, r: int, p: int, len: int) -&gt; string!</code></a></li>
+<li><a href="#derive_within"><code>pub fn derive_within(password: string, salt: string, n: int, r: int, p: int, len: int, max_memory: int) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -83,30 +83,30 @@ which is a string too.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="default_max_memory"><a href="#default_max_memory">let default_max_memory</a></h3>
-<pre>pub let default_max_memory: size = 1025 &lt;&lt; 20</pre>
+<pre>pub let default_max_memory: int = 1025 &lt;&lt; 20</pre>
 <p>The most memory <code>derive</code> will use, in bytes: 1 GiB and 1 MiB, which
 is room for N = 2^20 at r = 8, the largest parameters in common
 use, and nothing beyond. <code>derive_within</code> takes another cap.</p>
 <h2>Functions</h2>
 <h3 id="memory"><a href="#memory">fn memory</a></h3>
-<pre>pub fn memory(n: size, r: size, p: size) -&gt; size</pre>
+<pre>pub fn memory(n: int, r: int, p: int) -&gt; int</pre>
 <p>The bytes of memory a call with these parameters allocates:
 128 r (N + 2 + 2 p), for the table of N blocks, two working blocks
 and the p blocks before and after mixing; saturating at the largest
 size.</p>
 <h3 id="check"><a href="#check">fn check</a></h3>
-<pre>pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -&gt; ()!</pre>
+<pre>pub fn check(n: int, r: int, p: int, len: int, max_memory: int) -&gt; ()!</pre>
 <p>Whether the parameters and an output of <code>len</code> bytes are in range
 and need no more than max_memory bytes, without computing anything:
 what <code>derive_within</code> checks first.</p>
 <h3 id="derive"><a href="#derive">fn derive</a></h3>
-<pre>pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -&gt; string!</pre>
+<pre>pub fn derive(password: string, salt: string, n: int, r: int, p: int, len: int) -&gt; string!</pre>
 <p>len bytes of key from password and salt by scrypt with the cost N,
 the block size r and the parallelism p: <code>scrypt.derive(password,
 salt, 32768, 8, 1, 32)</code>. A parameter out of range, or one that
 needs more than <code>default_max_memory</code> bytes, is an error.</p>
 <h3 id="derive_within"><a href="#derive_within">fn derive_within</a></h3>
-<pre>pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -&gt; string!</pre>
+<pre>pub fn derive_within(password: string, salt: string, n: int, r: int, p: int, len: int, max_memory: int) -&gt; string!</pre>
 <p>derive with the cap on memory given, in bytes: more than the
 default for parameters known to be wanted, less for parameters read
 from somewhere that is not trusted. The call allocates
@@ -115,16 +115,16 @@ from somewhere that is not trusted. The call allocates
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// N is not a power of two above 1, or is not below 2^(16 r).
-    Cost(n: size, r: size)
+    Cost(n: int, r: int)
     /// r is zero.
     BlockSize
     /// p is zero, or r * p is 2^30 or more.
-    Parallelism(r: size, p: size)
+    Parallelism(r: int, p: int)
     /// An output of zero bytes, or of more than 32 * (2^32 - 1).
-    OutputLength(got: size)
+    OutputLength(got: int)
     /// The parameters need `needed` bytes of memory, more than the
     /// cap `max`.
-    Memory(needed: size, max: size)
+    Memory(needed: int, max: int)
 }</pre>
 <p>What can be wrong with a request.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>

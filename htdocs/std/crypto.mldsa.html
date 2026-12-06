@@ -128,16 +128,16 @@ functions that reach a product.</p>
 dimensions K and L of mldsa.dx.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#seed_size"><code>pub let seed_size: size = 32</code></a></li>
-<li><a href="#public_key_size44"><code>pub let public_key_size44: size = 1312</code></a></li>
-<li><a href="#private_key_size44"><code>pub let private_key_size44: size = 2560</code></a></li>
-<li><a href="#signature_size44"><code>pub let signature_size44: size = 2420</code></a></li>
-<li><a href="#public_key_size65"><code>pub let public_key_size65: size = 1952</code></a></li>
-<li><a href="#private_key_size65"><code>pub let private_key_size65: size = 4032</code></a></li>
-<li><a href="#signature_size65"><code>pub let signature_size65: size = 3309</code></a></li>
-<li><a href="#public_key_size87"><code>pub let public_key_size87: size = 2592</code></a></li>
-<li><a href="#private_key_size87"><code>pub let private_key_size87: size = 4896</code></a></li>
-<li><a href="#signature_size87"><code>pub let signature_size87: size = 4627</code></a></li>
+<li><a href="#seed_size"><code>pub let seed_size: int = 32</code></a></li>
+<li><a href="#public_key_size44"><code>pub let public_key_size44: int = 1312</code></a></li>
+<li><a href="#private_key_size44"><code>pub let private_key_size44: int = 2560</code></a></li>
+<li><a href="#signature_size44"><code>pub let signature_size44: int = 2420</code></a></li>
+<li><a href="#public_key_size65"><code>pub let public_key_size65: int = 1952</code></a></li>
+<li><a href="#private_key_size65"><code>pub let private_key_size65: int = 4032</code></a></li>
+<li><a href="#signature_size65"><code>pub let signature_size65: int = 3309</code></a></li>
+<li><a href="#public_key_size87"><code>pub let public_key_size87: int = 2592</code></a></li>
+<li><a href="#private_key_size87"><code>pub let private_key_size87: int = 4896</code></a></li>
+<li><a href="#signature_size87"><code>pub let signature_size87: int = 4627</code></a></li>
 <li><a href="#generate44"><code>pub fn generate44() -&gt; PrivateKey44</code></a></li>
 <li><a href="#generate65"><code>pub fn generate65() -&gt; PrivateKey65</code></a></li>
 <li><a href="#generate87"><code>pub fn generate87() -&gt; PrivateKey87</code></a></li>
@@ -206,34 +206,34 @@ dimensions K and L of mldsa.dx.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="seed_size"><a href="#seed_size">let seed_size</a></h3>
-<pre>pub let seed_size: size = 32</pre>
+<pre>pub let seed_size: int = 32</pre>
 <p>The size in bytes of a private key&#39;s seed, ξ.</p>
 <h3 id="public_key_size44"><a href="#public_key_size44">let public_key_size44</a></h3>
-<pre>pub let public_key_size44: size = 1312</pre>
+<pre>pub let public_key_size44: int = 1312</pre>
 <p>The size in bytes of an ML-DSA-44 public key.</p>
 <h3 id="private_key_size44"><a href="#private_key_size44">let private_key_size44</a></h3>
-<pre>pub let private_key_size44: size = 2560</pre>
+<pre>pub let private_key_size44: int = 2560</pre>
 <p>The size in bytes of an ML-DSA-44 private key in its expanded form.</p>
 <h3 id="signature_size44"><a href="#signature_size44">let signature_size44</a></h3>
-<pre>pub let signature_size44: size = 2420</pre>
+<pre>pub let signature_size44: int = 2420</pre>
 <p>The size in bytes of an ML-DSA-44 signature.</p>
 <h3 id="public_key_size65"><a href="#public_key_size65">let public_key_size65</a></h3>
-<pre>pub let public_key_size65: size = 1952</pre>
+<pre>pub let public_key_size65: int = 1952</pre>
 <p>The size in bytes of an ML-DSA-65 public key.</p>
 <h3 id="private_key_size65"><a href="#private_key_size65">let private_key_size65</a></h3>
-<pre>pub let private_key_size65: size = 4032</pre>
+<pre>pub let private_key_size65: int = 4032</pre>
 <p>The size in bytes of an ML-DSA-65 private key in its expanded form.</p>
 <h3 id="signature_size65"><a href="#signature_size65">let signature_size65</a></h3>
-<pre>pub let signature_size65: size = 3309</pre>
+<pre>pub let signature_size65: int = 3309</pre>
 <p>The size in bytes of an ML-DSA-65 signature.</p>
 <h3 id="public_key_size87"><a href="#public_key_size87">let public_key_size87</a></h3>
-<pre>pub let public_key_size87: size = 2592</pre>
+<pre>pub let public_key_size87: int = 2592</pre>
 <p>The size in bytes of an ML-DSA-87 public key.</p>
 <h3 id="private_key_size87"><a href="#private_key_size87">let private_key_size87</a></h3>
-<pre>pub let private_key_size87: size = 4896</pre>
+<pre>pub let private_key_size87: int = 4896</pre>
 <p>The size in bytes of an ML-DSA-87 private key in its expanded form.</p>
 <h3 id="signature_size87"><a href="#signature_size87">let signature_size87</a></h3>
-<pre>pub let signature_size87: size = 4627</pre>
+<pre>pub let signature_size87: int = 4627</pre>
 <p>The size in bytes of an ML-DSA-87 signature.</p>
 <h2>Functions</h2>
 <h3 id="generate44"><a href="#generate44">fn generate44</a></h3>
@@ -298,9 +298,9 @@ one, and gives false.</p>
 <pre>pub enum Error {
     /// A key or a seed is not the length its parameter set wants; `want`
     /// is that length and `got` the one given.
-    KeyLength(want: size, got: size)
+    KeyLength(want: int, got: int)
     /// A context is longer than 255 bytes; `got` is its length.
-    ContextLength(got: size)
+    ContextLength(got: int)
     /// An expanded private key holds s1 or s2 out of range, or a t0 or
     /// a tr that are not those of the rest of it.
     PrivateKey

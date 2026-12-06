@@ -118,17 +118,17 @@ code, compiled for each.</p>
 K of mlkem.dx.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#seed_size"><code>pub let seed_size: size = 64</code></a></li>
-<li><a href="#shared_size"><code>pub let shared_size: size = 32</code></a></li>
-<li><a href="#encapsulation_key_size512"><code>pub let encapsulation_key_size512: size = 800</code></a></li>
-<li><a href="#decapsulation_key_size512"><code>pub let decapsulation_key_size512: size = 1632</code></a></li>
-<li><a href="#ciphertext_size512"><code>pub let ciphertext_size512: size = 768</code></a></li>
-<li><a href="#encapsulation_key_size768"><code>pub let encapsulation_key_size768: size = 1184</code></a></li>
-<li><a href="#decapsulation_key_size768"><code>pub let decapsulation_key_size768: size = 2400</code></a></li>
-<li><a href="#ciphertext_size768"><code>pub let ciphertext_size768: size = 1088</code></a></li>
-<li><a href="#encapsulation_key_size1024"><code>pub let encapsulation_key_size1024: size = 1568</code></a></li>
-<li><a href="#decapsulation_key_size1024"><code>pub let decapsulation_key_size1024: size = 3168</code></a></li>
-<li><a href="#ciphertext_size1024"><code>pub let ciphertext_size1024: size = 1568</code></a></li>
+<li><a href="#seed_size"><code>pub let seed_size: int = 64</code></a></li>
+<li><a href="#shared_size"><code>pub let shared_size: int = 32</code></a></li>
+<li><a href="#encapsulation_key_size512"><code>pub let encapsulation_key_size512: int = 800</code></a></li>
+<li><a href="#decapsulation_key_size512"><code>pub let decapsulation_key_size512: int = 1632</code></a></li>
+<li><a href="#ciphertext_size512"><code>pub let ciphertext_size512: int = 768</code></a></li>
+<li><a href="#encapsulation_key_size768"><code>pub let encapsulation_key_size768: int = 1184</code></a></li>
+<li><a href="#decapsulation_key_size768"><code>pub let decapsulation_key_size768: int = 2400</code></a></li>
+<li><a href="#ciphertext_size768"><code>pub let ciphertext_size768: int = 1088</code></a></li>
+<li><a href="#encapsulation_key_size1024"><code>pub let encapsulation_key_size1024: int = 1568</code></a></li>
+<li><a href="#decapsulation_key_size1024"><code>pub let decapsulation_key_size1024: int = 3168</code></a></li>
+<li><a href="#ciphertext_size1024"><code>pub let ciphertext_size1024: int = 1568</code></a></li>
 <li><a href="#generate512"><code>pub fn generate512() -&gt; DecapsulationKey512</code></a></li>
 <li><a href="#generate768"><code>pub fn generate768() -&gt; DecapsulationKey768</code></a></li>
 <li><a href="#generate1024"><code>pub fn generate1024() -&gt; DecapsulationKey1024</code></a></li>
@@ -194,37 +194,37 @@ K of mlkem.dx.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="seed_size"><a href="#seed_size">let seed_size</a></h3>
-<pre>pub let seed_size: size = 64</pre>
+<pre>pub let seed_size: int = 64</pre>
 <p>The size in bytes of a decapsulation key&#39;s seed, <code>d || z</code>.</p>
 <h3 id="shared_size"><a href="#shared_size">let shared_size</a></h3>
-<pre>pub let shared_size: size = 32</pre>
+<pre>pub let shared_size: int = 32</pre>
 <p>The size in bytes of a shared secret.</p>
 <h3 id="encapsulation_key_size512"><a href="#encapsulation_key_size512">let encapsulation_key_size512</a></h3>
-<pre>pub let encapsulation_key_size512: size = 800</pre>
+<pre>pub let encapsulation_key_size512: int = 800</pre>
 <p>The size in bytes of an ML-KEM-512 encapsulation key.</p>
 <h3 id="decapsulation_key_size512"><a href="#decapsulation_key_size512">let decapsulation_key_size512</a></h3>
-<pre>pub let decapsulation_key_size512: size = 1632</pre>
+<pre>pub let decapsulation_key_size512: int = 1632</pre>
 <p>The size in bytes of an ML-KEM-512 decapsulation key in its expanded form.</p>
 <h3 id="ciphertext_size512"><a href="#ciphertext_size512">let ciphertext_size512</a></h3>
-<pre>pub let ciphertext_size512: size = 768</pre>
+<pre>pub let ciphertext_size512: int = 768</pre>
 <p>The size in bytes of an ML-KEM-512 ciphertext.</p>
 <h3 id="encapsulation_key_size768"><a href="#encapsulation_key_size768">let encapsulation_key_size768</a></h3>
-<pre>pub let encapsulation_key_size768: size = 1184</pre>
+<pre>pub let encapsulation_key_size768: int = 1184</pre>
 <p>The size in bytes of an ML-KEM-768 encapsulation key.</p>
 <h3 id="decapsulation_key_size768"><a href="#decapsulation_key_size768">let decapsulation_key_size768</a></h3>
-<pre>pub let decapsulation_key_size768: size = 2400</pre>
+<pre>pub let decapsulation_key_size768: int = 2400</pre>
 <p>The size in bytes of an ML-KEM-768 decapsulation key in its expanded form.</p>
 <h3 id="ciphertext_size768"><a href="#ciphertext_size768">let ciphertext_size768</a></h3>
-<pre>pub let ciphertext_size768: size = 1088</pre>
+<pre>pub let ciphertext_size768: int = 1088</pre>
 <p>The size in bytes of an ML-KEM-768 ciphertext.</p>
 <h3 id="encapsulation_key_size1024"><a href="#encapsulation_key_size1024">let encapsulation_key_size1024</a></h3>
-<pre>pub let encapsulation_key_size1024: size = 1568</pre>
+<pre>pub let encapsulation_key_size1024: int = 1568</pre>
 <p>The size in bytes of an ML-KEM-1024 encapsulation key.</p>
 <h3 id="decapsulation_key_size1024"><a href="#decapsulation_key_size1024">let decapsulation_key_size1024</a></h3>
-<pre>pub let decapsulation_key_size1024: size = 3168</pre>
+<pre>pub let decapsulation_key_size1024: int = 3168</pre>
 <p>The size in bytes of an ML-KEM-1024 decapsulation key in its expanded form.</p>
 <h3 id="ciphertext_size1024"><a href="#ciphertext_size1024">let ciphertext_size1024</a></h3>
-<pre>pub let ciphertext_size1024: size = 1568</pre>
+<pre>pub let ciphertext_size1024: int = 1568</pre>
 <p>The size in bytes of an ML-KEM-1024 ciphertext.</p>
 <h2>Functions</h2>
 <h3 id="generate512"><a href="#generate512">fn generate512</a></h3>
@@ -283,9 +283,9 @@ has no seed.</p>
 <pre>pub enum Error {
     /// A key or a seed is not the length its parameter set wants; `want`
     /// is that length and `got` the one given.
-    KeyLength(want: size, got: size)
+    KeyLength(want: int, got: int)
     /// A ciphertext is not the length its parameter set wants.
-    CiphertextLength(want: size, got: size)
+    CiphertextLength(want: int, got: int)
     /// A coefficient of the encapsulation key decodes to q or more
     /// (FIPS 203 §7.2): the bytes are not an encapsulation key.
     Modulus

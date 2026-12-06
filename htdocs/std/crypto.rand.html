@@ -63,26 +63,26 @@ wants a sequence it can replay: that is <code>random</code>, a seeded generator
 that is faster per number and must never make a secret.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#bytes"><code>pub fn bytes(n: size) -&gt; string</code></a></li>
-<li><a href="#fill"><code>pub fn fill[N: size](buf: mut [N]u8)</code></a></li>
+<li><a href="#bytes"><code>pub fn bytes(n: int) -&gt; string</code></a></li>
+<li><a href="#fill"><code>pub fn fill[N: int](buf: mut [N]u8)</code></a></li>
 <li><a href="#uint32"><code>pub fn uint32() -&gt; u32</code></a></li>
 <li><a href="#uint64"><code>pub fn uint64() -&gt; u64</code></a></li>
 <li><a href="#below"><code>pub fn below(n: u64) -&gt; u64</code></a></li>
-<li><a href="#hex"><code>pub fn hex(n: size) -&gt; string</code></a></li>
+<li><a href="#hex"><code>pub fn hex(n: int) -&gt; string</code></a></li>
 <li><a href="#reader"><code>pub fn reader() -&gt; Reader</code></a></li>
 <li><a href="#Reader"><code>pub struct Reader { }</code></a>
 <ul>
-<li><a href="#Reader.read"><code>pub fn (r: mut Reader) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Reader.read"><code>pub fn (r: mut Reader) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Functions</h2>
 <h3 id="bytes"><a href="#bytes">fn bytes</a></h3>
-<pre>pub fn bytes(n: size) -&gt; string</pre>
+<pre>pub fn bytes(n: int) -&gt; string</pre>
 <p>n bytes from the operating system&#39;s cryptographic generator, as a
 string of exactly n bytes: any byte values, not text.</p>
 <h3 id="fill"><a href="#fill">fn fill</a></h3>
-<pre>pub fn fill[N: size](buf: mut [N]u8)</pre>
+<pre>pub fn fill[N: int](buf: mut [N]u8)</pre>
 <p>Fills an array of bytes of any length with random bytes.</p>
 <h3 id="uint32"><a href="#uint32">fn uint32</a></h3>
 <pre>pub fn uint32() -&gt; u32</pre>
@@ -96,7 +96,7 @@ string of exactly n bytes: any byte values, not text.</p>
 There is no modulo bias: a draw that would favour the small
 numbers is thrown away and taken again.</p>
 <h3 id="hex"><a href="#hex">fn hex</a></h3>
-<pre>pub fn hex(n: size) -&gt; string</pre>
+<pre>pub fn hex(n: int) -&gt; string</pre>
 <p>n random bytes as 2n lowercase hex digits: a token that is safe
 to print, put in a URL or use as a file name.</p>
 <h3 id="reader"><a href="#reader">fn reader</a></h3>
@@ -112,7 +112,7 @@ exactly as many bytes as were asked for, so read a counted number
 and do not hand it to <code>io.read_all</code>.</p>
 <h4 id="Reader.read"><a href="#Reader.read">fn (Reader) read</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>max random bytes, as the io.Reader interface spells it.</p>
 </div>
 </main>

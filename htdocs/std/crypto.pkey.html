@@ -72,7 +72,7 @@ not wiped.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#drain_errors"><code>pub fn drain_errors() -&gt; string</code></a></li>
-<li><a href="#tlv"><code>pub fn tlv(s: string, at: size) -&gt; Tlv?</code></a></li>
+<li><a href="#tlv"><code>pub fn tlv(s: string, at: int) -&gt; Tlv?</code></a></li>
 <li><a href="#der"><code>pub fn der(tag: u8, contents: string) -&gt; string</code></a></li>
 <li><a href="#spki"><code>pub fn spki(der: string) -&gt; Spki?</code></a></li>
 <li><a href="#adopt"><code>pub fn adopt(handle: *ffi.c_void, private: bool) -&gt; Key?</code></a></li>
@@ -133,7 +133,7 @@ not wiped.</p>
 <li><a href="#Curve"><code>pub enum Curve { ... }</code></a>
 <ul>
 <li><a href="#Curve.name"><code>pub fn (c: Curve) name() -&gt; string</code></a></li>
-<li><a href="#Curve.size"><code>pub fn (c: Curve) size() -&gt; size</code></a></li>
+<li><a href="#Curve.size"><code>pub fn (c: Curve) size() -&gt; int</code></a></li>
 </ul>
 </li>
 </ul>
@@ -144,7 +144,7 @@ not wiped.</p>
 The queue belongs to the thread, so this runs right after the call
 that failed. For the packages built on this one.</p>
 <h3 id="tlv"><a href="#tlv">fn tlv</a></h3>
-<pre>pub fn tlv(s: string, at: size) -&gt; <a href="#Tlv">Tlv</a>?</pre>
+<pre>pub fn tlv(s: string, at: int) -&gt; <a href="#Tlv">Tlv</a>?</pre>
 <p>The element of s that starts at <code>at</code>, under DER&#39;s rules for the
 length (definite, and in the fewest bytes), or None when there is
 none or it runs past the end of s. Tags above 30 are not read.</p>
@@ -399,10 +399,10 @@ size.</p>
     /// The identifier octet: 0x30 for a SEQUENCE, 0x02 for an INTEGER.
     pub tag: u8
     /// The offset of the first byte of the contents.
-    pub start: size
+    pub start: int
     /// The offset after the last byte of the contents: where the next
     /// element starts.
-    pub end: size
+    pub end: int
 }</pre>
 <p>One element of DER: its tag, and where its contents start and end
 in the string it was read from.</p>
@@ -480,7 +480,7 @@ SubjectPublicKeyInfo.</p>
 </div>
 <h4 id="Curve.size"><a href="#Curve.size">fn (Curve) size</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Curve">Curve</a>) size() -&gt; size</pre>
+<pre>pub fn (c: <a href="#Curve">Curve</a>) size() -&gt; int</pre>
 <p>The size in bytes of a coordinate and of a scalar: 32, 48 or 66.</p>
 </div>
 </main>

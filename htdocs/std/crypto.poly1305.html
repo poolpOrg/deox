@@ -91,8 +91,8 @@ promise by discipline, as chacha20&#39;s lanes do, with no branch and no
 address that depends on them, and by the <code>@ct_test</code>s.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
-<li><a href="#tag_size"><code>pub let tag_size: size = 16</code></a></li>
+<li><a href="#key_size"><code>pub let key_size: int = 32</code></a></li>
+<li><a href="#tag_size"><code>pub let tag_size: int = 16</code></a></li>
 <li><a href="#new"><code>pub fn new(key: string) -&gt; Mac!</code></a></li>
 <li><a href="#sum"><code>pub fn sum(key: string, msg: string) -&gt; string!</code></a></li>
 <li><a href="#verify"><code>pub fn verify(key: string, msg: string, tag: string) -&gt; bool!</code></a></li>
@@ -112,10 +112,10 @@ address that depends on them, and by the <code>@ct_test</code>s.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="key_size"><a href="#key_size">let key_size</a></h3>
-<pre>pub let key_size: size = 32</pre>
+<pre>pub let key_size: int = 32</pre>
 <p>The size of a key in bytes.</p>
 <h3 id="tag_size"><a href="#tag_size">let tag_size</a></h3>
-<pre>pub let tag_size: size = 16</pre>
+<pre>pub let tag_size: int = 16</pre>
 <p>The size of a tag in bytes.</p>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
@@ -136,7 +136,7 @@ not the tag.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The key is not 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
 }</pre>
 <p>What can be wrong with a key.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
