@@ -65,7 +65,17 @@ pub fn upload[T: numeric](dev: gpu.Device, t: tensor.Tensor[T]) -> Result[Tensor
         f32  => { for x in t.data() { words.push(f32.to_bits(x as f32)) } }
         f16  => pack(&words, t.data(), fn(x: T) => f16.to_bits(x as f16) as u32)
         bf16 => pack(&words, t.data(), fn(x: T) => bf16.to_bits(x as bf16) as u32)
-        _    => return Err(gpu.Error.Unsupported(why: "a device tensor holds f32, f16 or bf16 elements: convert the tensor with t.to[f32]() first (docs/tensors.md, \"On a device\")"))
+        f64  => {
+            if !dev.has_f64() {
+                return Err(gpu.Error.Unsupported(why: f"{dev.name()} has no f64s (shaderFloat64): keep the f64 tensor on the processor, or convert it with t.to[f32]() (docs/tensors.md, \"On a device\")"))
+            }
+            for x in t.data() {
+                let b = f64.to_bits(x as f64)
+                words.push(u32.truncate(b))
+                words.push(u32.truncate(b >> 32))
+            }
+        }
+        _    => return Err(gpu.Error.Unsupported(why: "a device tensor holds f32, f64, f16 or bf16 elements: convert the tensor with t.to[f32]() first (docs/tensors.md, \"On a device\")"))
     }
     if words.len() == 0 { return Err(gpu.Error.Empty) }
     let buf = dev.upload(words[..])?
@@ -92,6 +102,7 @@ pub fn (t: Tensor[T]) to_host() -> Result[tensor.Tensor[T], gpu.Error] {
         f32  => { for w in words { elems.push(f32.from_bits(w) as T) } }
         f16  => { for k in 0..n { elems.push(f16.from_bits(half_bits(words[..], k)) as T) } }
         bf16 => { for k in 0..n { elems.push(bf16.from_bits(half_bits(words[..], k)) as T) } }
+        f64  => { for k in 0..n { elems.push(f64.from_bits((words[2 * k] as u64) | ((words[2 * k + 1] as u64) << 32)) as T) } }
         _    => unsupported()
     }
     return Ok(tensor.from_list(elems, t.dims[..]))
@@ -190,6 +201,9 @@ pub fn (a: Tensor[T]) softmax(axis: int) -> Result[Tensor[T], gpu.Error] {
         panic(f"softmax along axis {axis} of a device tensor of rank {r}: the device's runs along the last axis, {r - 1}")
     }
     if a.kind() != 0 { return narrow[T](a.widen()?.softmax(axis)?) }
+    if a.wide() == 2 {
+        panic("softmax of an f64 device tensor: its exponentials are math.exp_f32's, f32 only; take an f64 tensor's on the processor, or convert it to f32 (docs/tensors.md, step 17)")
+    }
     let n = a.dims[axis]
     let lines = a.len() / n
     let mut tops = a.dev.zeroed[u32](lines)?
@@ -239,9 +253,10 @@ fn (t: Tensor[T]) summed(shape: []int, kind: u32) -> Result[Tensor[T], gpu.Error
     }
     let n = count(shape)
     let gm = t.dev.upload(meta[..])?
-    let mut out = t.dev.zeroed[u32](n)?
+    let mut out = t.dev.zeroed[u32](n * t.wide())?
     match type T {
         f32 => t.dev.run(sum_kernel, n, r, kind, gm, t.buf, &out)?
+        f64 => t.dev.run(sum64, 2 * n, r, gm, t.buf, &out)?
         _   => unsupported()
     }
     return Ok(Tensor[T]{ dims: to_list(shape), buf: out, dev: t.dev.copy() })
@@ -270,6 +285,7 @@ pub fn (t: Tensor[T]) sum_along(axis: int) -> Result[Tensor[T], gpu.Error] {
 /// with no fma. Panics when the shapes do not multiply.
 pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
     if a.kind() != 0 { return narrow[T](a.widen()?.matmul(b.widen()?)?) }
+    if a.wide() == 2 { return a.matmul64(b) }
     let vector = b.dims.len() == 1
     if a.dims.len() != 2 || b.dims.len() < 1 || b.dims.len() > 2 || a.dims[1] != b.dims[0] {
         panic(f"matmul of {shape_string(a.dims[..])} by {shape_string(b.dims[..])}: it multiplies a matrix, [m, k], by a matrix, [k, n], or by a vector, [k], the inner sizes equal")
@@ -333,9 +349,10 @@ pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
     for ax in 0..r { meta.push(st[ax] as u32) }
     let n = t.len()
     let gm = t.dev.upload(meta[..])?
-    let mut out = t.dev.zeroed[u32](n)?
+    let mut out = t.dev.zeroed[u32](n * t.wide())?
     match type T {
         f32 => t.dev.run(transpose_kernel, n, r, gm, t.buf, &out)?
+        f64 => t.dev.run(transpose64, 2 * n, r, gm, t.buf, &out)?
         _   => unsupported()
     }
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: t.dev.copy() })
@@ -545,10 +562,11 @@ fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u32) -> Result[Tensor[T], 
         None    => panic(f"{op} of {shape_string(a.dims[..])} and {shape_string(b.dims[..])}: they do not broadcast; matched from the last axis, each pair of axes is equal or one of them 1")
     }
     let n = count(dims[..])
-    let mut out = a.dev.zeroed[u32](n)?
+    let mut out = a.dev.zeroed[u32](n * a.wide())?
     if tensor.same_shape(a.dims[..], b.dims[..]) {
         match type T {
             f32 => a.dev.run(zip_same, n, code, a.buf, b.buf, &out)?
+            f64 => a.dev.run(zip_same64, 2 * n, code, a.buf, b.buf, &out)?
             _   => unsupported()
         }
         return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
@@ -563,6 +581,7 @@ fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u32) -> Result[Tensor[T], 
     let gm = a.dev.upload(meta[..])?
     match type T {
         f32 => a.dev.run(zip_broadcast, n, code, r, gm, a.buf, b.buf, &out)?
+        f64 => a.dev.run(zip_broadcast64, 2 * n, code, r, gm, a.buf, b.buf, &out)?
         _   => unsupported()
     }
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
@@ -582,12 +601,43 @@ fn (a: Tensor[T]) unary(code: u32, k: T) -> Result[Tensor[T], gpu.Error] {
         return narrow[T](a.widen()?.unary(code, k as f32)?)
     }
     let n = a.len()
-    let mut out = a.dev.zeroed[u32](n)?
+    let mut out = a.dev.zeroed[u32](n * a.wide())?
     match type T {
         f32 => a.dev.run(map_kernel, n, code, k, a.buf, &out)?
+        f64 => {
+            if code == 4 || code == 5 {
+                panic("exp and log of an f64 device tensor: the device's are f32's, math.exp_f32 and math.log_f32; take an f64 tensor's on the processor, or convert it to f32 (docs/tensors.md, step 17)")
+            }
+            a.dev.run(map64, 2 * n, code, k as f64, a.buf, &out)?
+        }
         _   => unsupported()
     }
     return Ok(Tensor[T]{ dims: to_list(a.dims[..]), buf: out, dev: a.dev.copy() })
+}
+
+// The words an element takes: 2 for an f64, 1 for an f32. (An f16 or
+// bf16 tensor's operations run on its f32 widening.)
+fn (a: Tensor[T]) wide() -> int {
+    match type T {
+        f64 => return 2
+        _   => return 1
+    }
+}
+
+// The product of f64 matrices, or of one by a vector: each element its
+// k products added in order, one invocation a word of the result.
+fn (a: Tensor[T]) matmul64(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
+    let vector = b.dims.len() == 1
+    if a.dims.len() != 2 || b.dims.len() < 1 || b.dims.len() > 2 || a.dims[1] != b.dims[0] {
+        panic(f"matmul of {shape_string(a.dims[..])} by {shape_string(b.dims[..])}: it multiplies a matrix, [m, k], by a matrix, [k, n], or by a vector, [k], the inner sizes equal")
+    }
+    let m = a.dims[0]
+    let k = a.dims[1]
+    let n = if vector { 1 } else { b.dims[1] }
+    let mut out = a.dev.zeroed[u32](2 * m * n)?
+    a.dev.run(matmul64_kernel, 2 * m * n, m, k, n, a.buf, b.buf, &out)?
+    let dims = if vector { to_list([m]) } else { to_list([m, n]) }
+    return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
 }
 
 // 0 for an f32 tensor, 1 for an f16 and 2 for a bf16 one.
@@ -625,7 +675,7 @@ fn narrow[T: numeric](w: Tensor[f32]) -> Result[Tensor[T], gpu.Error] {
 // What an operation on another type than f32, f16 and bf16 meets,
 // which upload never makes.
 fn unsupported() {
-    panic("a device tensor of another type than f32, f16 and bf16: upload makes none")
+    panic("a device tensor of another type than f32, f64, f16 and bf16: upload makes none")
 }
 
 // The strides of an operand of shape s, broadcast to rank r.
@@ -944,6 +994,127 @@ fn lane_max(x: f32, y: f32) -> f32 {
         rem = rem / d
     }
     out[i] = fw(fv(t[off]))
+}
+
+// --- f64 kernels: an element is two words, the low first, and an
+// invocation computes its element and writes the half of it that is
+// its word.
+
+fn dv(lo: u32, hi: u32) -> f64 {
+    return f64.from_bits((lo as u64) | ((hi as u64) << 32))
+}
+
+fn dw(x: f64, i: int) -> u32 {
+    let b = f64.to_bits(x)
+    return if i % 2 == 0 { u32.truncate(b) } else { u32.truncate(b >> 32) }
+}
+
+fn apply64(code: u32, x: f64, y: f64) -> f64 {
+    match code {
+        0 => return x + y
+        1 => return x - y
+        2 => return x * y
+        3 => return x / y
+        _ => return if x > 0.0 { y } else { y * 0.0 }
+    }
+}
+
+@kernel fn zip_same64(i: int, code: u32, a: []u32, b: []u32, out: mut []u32) {
+    if i >= out.len() || i >= a.len() || i >= b.len() { return }
+    out[i] = dw(apply64(code, dv(a[2 * (i / 2)], a[2 * (i / 2) + 1]), dv(b[2 * (i / 2)], b[2 * (i / 2) + 1])), i)
+}
+
+@kernel fn zip_broadcast64(i: int, code: u32, r: int, meta: []u32, a: []u32, b: []u32, out: mut []u32) {
+    if i >= out.len() { return }
+    let mut rem = i / 2
+    let mut ka: int = 0
+    let mut kb: int = 0
+    for j in 0..r {
+        let ax = r - 1 - j
+        let d = meta[ax] as int
+        let idx = rem % d
+        rem = rem / d
+        ka = ka + idx * (meta[r + ax] as int)
+        kb = kb + idx * (meta[2 * r + ax] as int)
+    }
+    if 2 * ka + 1 >= a.len() || 2 * kb + 1 >= b.len() { return }
+    out[i] = dw(apply64(code, dv(a[2 * (ka)], a[2 * (ka) + 1]), dv(b[2 * (kb)], b[2 * (kb) + 1])), i)
+}
+
+@kernel fn map64(i: int, code: u32, k: f64, a: []u32, out: mut []u32) {
+    if i >= out.len() || i >= a.len() { return }
+    let x = dv(a[2 * (i / 2)], a[2 * (i / 2) + 1])
+    match code {
+        0 => out[i] = dw(-x, i)
+        1 => out[i] = dw(x * k, i)
+        2 => out[i] = dw(if x > 0.0 { x } else { 0.0 }, i)
+        _ => out[i] = a[i]
+    }
+}
+
+// sum_kernel's sums, in the tensor's order, of f64s.
+@kernel fn sum64(i: int, r: int, meta: []u32, t: []u32, out: mut []u32) {
+    if i >= out.len() { return }
+    let mut rem = i / 2
+    let mut base: int = 0
+    let mut many: int = 1
+    let mut stride: int = 1
+    for j in 0..r {
+        let ax = r - 1 - j
+        let d = meta[ax] as int
+        let o = meta[r + ax] as int
+        if o == d {
+            base = base + (rem % o) * stride
+            rem = rem / o
+        } else {
+            many = many * d
+        }
+        stride = stride * d
+    }
+    let mut s: f64 = 0.0
+    for e in 0..many {
+        let mut q = e
+        let mut off = base
+        let mut st: int = 1
+        for j in 0..r {
+            let ax = r - 1 - j
+            let d = meta[ax] as int
+            let o = meta[r + ax] as int
+            if o != d {
+                off = off + (q % d) * st
+                q = q / d
+            }
+            st = st * d
+        }
+        if 2 * off + 1 < t.len() { s = s + dv(t[2 * (off)], t[2 * (off) + 1]) }
+    }
+    out[i] = dw(s, i)
+}
+
+@kernel fn matmul64_kernel(i: int, m: int, k: int, n: int, a: []u32, b: []u32, out: mut []u32) {
+    if i >= out.len() { return }
+    let e = i / 2
+    let row = e / n
+    let col = e % n
+    if row >= m || 2 * (row * k + k) > a.len() { return }
+    let mut acc: f64 = 0.0
+    for j in 0..k {
+        if 2 * (j * n + col) + 1 < b.len() { acc = acc + dv(a[2 * (row * k + j)], a[2 * (row * k + j) + 1]) * dv(b[2 * (j * n + col)], b[2 * (j * n + col) + 1]) }
+    }
+    out[i] = dw(acc, i)
+}
+
+@kernel fn transpose64(i: int, r: int, meta: []u32, t: []u32, out: mut []u32) {
+    if i >= out.len() { return }
+    let mut rem = i / 2
+    let mut off: int = 0
+    for j in 0..r {
+        let ax = r - 1 - j
+        let d = meta[ax] as int
+        off = off + (rem % d) * (meta[r + ax] as int)
+        rem = rem / d
+    }
+    if 2 * off + 1 < t.len() { out[i] = t[2 * off + i % 2] }
 }
 
 // --- Shapes ---------------------------------------------------------
