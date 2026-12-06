@@ -35,5 +35,5 @@ fn main() {
     while let Some(v) = <-out {
         sent += v
     }
-    print(f"{n} {bad} {sent} {t.last} {t.hits[0]} {t.hits[1]} {t.hits[2]}")
+    println(f"{n} {bad} {sent} {t.last} {t.hits[0]} {t.hits[1]} {t.hits[2]}")
 }

@@ -1,0 +1,18 @@
+import "task"
+
+/// squares returns the square of each number of xs, in order. A task
+/// computes them and sends them on a channel, and squares collects.
+fn squares(xs: []int) -> List[int]! {
+    let results = chan int()
+    let mut got = [int][]
+    with s = task.scope() {
+        s.start(fn() {
+            for x in xs { results <- x * x }
+            close(results)
+            return Ok
+        })
+        for r in results { got.push(r) }
+        s.wait()?
+    }
+    return Ok(got)
+}

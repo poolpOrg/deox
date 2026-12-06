@@ -15,16 +15,16 @@ fn main() {
     if c == 'a' { n += 1 }
     if d > c { n += 1 }
     let s = f"{c}{d}{e}"
-    print(f"{c} {d} {c == 'a'} {n} {s.len()}")
+    println(f"{c} {d} {c == 'a'} {n} {s.len()}")
 
     let mut arr: [4]int = [1, 2, 3, 4]
     let mut l = [int][]
     l.push(5)
     l.push(6)
-    print(f"{total(arr[..])} {total(l[..])} {total(arr[1..3])}")
+    println(f"{total(arr[..])} {total(l[..])} {total(arr[1..3])}")
     let whole = arr[..]
     let tail = whole[1..]
-    print(f"{tail.len()} {tail[0]}")
+    println(f"{tail.len()} {tail[0]}")
 
     let mut x: int
     let mut text: string
@@ -33,7 +33,7 @@ fn main() {
     text = "later"
     items = [int][]
     items.push(x)
-    print(f"{x} {text} {items.len()}")
+    println(f"{x} {text} {items.len()}")
 
     let big: u128 = 340282366920938463463374607431768211455
     let neg: i128 = -170141183460469231731687303715884105727
@@ -43,5 +43,5 @@ fn main() {
     let wide: u128 = 0x1_0000_0000_0000_0000
     let folded: i128 = -(170141183460469231731687303715884105727 - 1)
     let product: u128 = 18446744073709551616 * 3
-    print(f"{big} {neg} {hex} {oct} {bin} {wide} {big - 1} {wide / 2} {folded} {product}")
+    println(f"{big} {neg} {hex} {oct} {bin} {wide} {big - 1} {wide / 2} {folded} {product}")
 }

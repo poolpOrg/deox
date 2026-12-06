@@ -50,12 +50,12 @@ fn main() {
     for i in 0..16 as int { list.push(a[i]) }
     let fixed = list.copy()
     let eight: [8]int = [1, 2, 3, 4, 5, 6, 7, 8]
-    print(f"{sum_fixed(a)} {masked(a, 21)} {sum_slice(a)} {sum_slice(a[4..9])} {sum_list(fixed)} {count("a,b,,c", ',')} {signed(eight)}")
+    println(f"{sum_fixed(a)} {masked(a, 21)} {sum_slice(a)} {sum_slice(a[4..9])} {sum_list(fixed)} {count("a,b,,c", ',')} {signed(eight)}")
     // The bound is read once and the body shortens the list: checked.
     let mut t: u32 = 0
     for i in 0..list.len() {
         t += list[i]
         if i == 3 { list.truncate(6) }
     }
-    print(f"not reached {t}")
+    println(f"not reached {t}")
 }

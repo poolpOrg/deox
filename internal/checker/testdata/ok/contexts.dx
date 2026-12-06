@@ -32,20 +32,20 @@ fn main() -> Result[(), Error] {
     team.cancel()
     let first = <-out or "?"
     let second = <-out or "?"
-    print(if first < second { first.copy() } else { second.copy() })
-    print(if first < second { second } else { first })
+    println(if first < second { first.copy() } else { second.copy() })
+    println(if first < second { second } else { first })
     let quick = context.with_timeout(root, 10 * time.millisecond)
     let (qc, oc) = (quick.copy(), out.copy())
     tasks.start(fn() { worker("c", qc, oc) })
-    print(<-out or "?")
-    print(f"{root.is_done()} {team.is_done()} {(quick.remaining() or time.seconds(1)) == time.seconds(0)}")
+    println(<-out or "?")
+    println(f"{root.is_done()} {team.is_done()} {(quick.remaining() or time.seconds(1)) == time.seconds(0)}")
     let mut args = [string][]
     args.push("hi")
     let r = process.command("echo", args).run_ctx(root)?
-    print(f"{r.status} {r.stdout}")
+    println(f"{r.status} {r.stdout}")
     let mut sleeper = [string][]
     sleeper.push("5")
     let cut = process.command("sleep", sleeper).run_ctx(context.with_timeout(root, 20 * time.millisecond))?
-    print(f"{cut.status != 0}")
+    println(f"{cut.status != 0}")
     return Ok(())
 }

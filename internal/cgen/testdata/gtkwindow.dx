@@ -15,11 +15,11 @@ fn main() {
             let title = ffi.to_cstring("deox")
             gtk.gtk_window_set_title(win, title.ptr())
             gtk.gtk_window_present(win)
-            print(f"version {gtk.gtk_get_major_version()}")
-            print(f"title {ffi.from_cstring(gtk.gtk_window_get_title(win))}")
-            print(f"visible {gtk.gtk_widget_get_visible(w) != 0 as ffi.c_int}")
+            println(f"version {gtk.gtk_get_major_version()}")
+            println(f"title {ffi.from_cstring(gtk.gtk_window_get_title(win))}")
+            println(f"visible {gtk.gtk_widget_get_visible(w) != 0 as ffi.c_int}")
             gtk.gtk_window_destroy(win)
         }
     })
-    print("closed")
+    println("closed")
 }

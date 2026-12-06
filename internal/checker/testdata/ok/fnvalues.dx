@@ -29,24 +29,24 @@ fn apply_all(steps: List[fn(string) -> string], s: string) -> string {
 fn main() {
     let mut h = heap(by_len)
     for w in ["ccc", "a", "bb"] { h.push(w.copy()) }
-    print(f"{h.pop() or "?"} {h.pop() or "?"} {h.pop() or "?"}")
-    print(twice(shout, "hi"))
-    print(f"[{twice(strings.trim_space, "  x  ")}]")
+    println(f"{h.pop() or "?"} {h.pop() or "?"} {h.pop() or "?"}")
+    println(twice(shout, "hi"))
+    println(f"[{twice(strings.trim_space, "  x  ")}]")
     let upper = strings.to_upper
-    print(upper("abc"))
+    println(upper("abc"))
     let mut steps = [fn(string) -> string][]
     steps.push(shout)
     steps.push(strings.to_lower)
     steps.push(fn(s) => s + s)
-    print(apply_all(steps, "Mixed"))
+    println(apply_all(steps, "Mixed"))
     let run: fn(int, chan int) = count_down
     let ch = chan int(8)
     run(3, ch.copy())
-    print(f"{<-ch or 0} {<-ch or 0} {<-ch or 0}")
+    println(f"{<-ch or 0} {<-ch or 0} {<-ch or 0}")
     let mut xs = [string][]
     for w in ["pear", "fig", "banana"] { xs.push(w.copy()) }
     xs.sort(by_len)
-    print(strings.join(xs, ","))
+    println(strings.join(xs, ","))
     let out = chan string(8)
     let mut ws = [string][]
     ws.push("a")
@@ -60,5 +60,5 @@ fn main() {
     tasks.start(fn() { run_all(question, ws2, o2) })
     let first = <-out or "?"
     let second = <-out or "?"
-    print(if first < second { first + " " + second } else { second + " " + first })
+    println(if first < second { first + " " + second } else { second + " " + first })
 }

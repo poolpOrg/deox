@@ -38,15 +38,15 @@ fn twice(f: extern "c" fn(FPoint) -> FPoint, p: FPoint) -> FPoint {
 fn main() {
     unsafe {
         let c = conjf(FPoint{ x: 1.5, y: -2.25 })
-        print(f"conj {c.x} {c.y}")
-        print(f"abs {cabsf(FPoint{ x: 3.0, y: 4.0 })} imag {cimagf(FPoint{ x: 1.0, y: 0.5 })}")
+        println(f"conj {c.x} {c.y}")
+        println(f"abs {cabsf(FPoint{ x: 3.0, y: 4.0 })} imag {cimagf(FPoint{ x: 1.0, y: 0.5 })}")
         let s = twice(swap, FPoint{ x: 1.0, y: 2.0 })
-        print(f"swapped twice {s.x} {s.y}")
+        println(f"swapped twice {s.x} {s.y}")
         let d: extern "c" fn(FColor, f32) -> FColor = dim
         let k = d(FColor{ r: 0.5, g: 1.0, b: 0.25, a: 1.0 }, 0.5)
-        print(f"dim {k.r} {k.g} {k.b} {k.a}")
+        println(f"dim {k.r} {k.g} {k.b} {k.a}")
         let m: extern "c" fn(FPoint, FColor, FPoint) -> FColor = mix
         let w = m(FPoint{ x: 1.0, y: 2.0 }, FColor{ r: 0.5, g: 0.5, b: 0.5, a: 0.5 }, conjf(FPoint{ x: 3.0, y: 4.0 }))
-        print(f"mix {w.r} {w.g} {w.b} {w.a}")
+        println(f"mix {w.r} {w.g} {w.b} {w.a}")
     }
 }

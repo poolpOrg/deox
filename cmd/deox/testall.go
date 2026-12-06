@@ -101,7 +101,9 @@ type timing struct {
 // -v. With coverage the profiles are merged: the last line has the
 // figure of the whole tree, and -coverprofile keeps the merged profile.
 // With -ct the packages are timed one at a time unless -p says otherwise.
-func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched string, cov *coverFlags, stdout, stderr io.Writer) int {
+// With -json each package's run writes its events, and those are what is
+// written here, package after package, with nothing between or after.
+func testTree(root string, jobs int, verbose, bench, asJSON bool, ct timing, mode, sched string, cov *coverFlags, stdout, stderr io.Writer) int {
 	dirs, err := packageDirs(root)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -139,6 +141,9 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 	}
 	if bench {
 		args = append(args, "-bench")
+	}
+	if asJSON {
+		args = append(args, "-json")
 	}
 	if sched != "" {
 		args = append(args, "-sched="+sched)
@@ -187,6 +192,11 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 			cmd := exec.Command(self, append(run, dir)...)
 			var out bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &out
+			if asJSON {
+				// The events alone: what the run says on standard error,
+				// the count of a package's errors, is in its last event.
+				cmd.Stderr = io.Discard
+			}
 			if err := cmd.Run(); err != nil {
 				r.status = 1
 				if _, exited := err.(*exec.ExitError); !exited {
@@ -216,6 +226,13 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 	for i := range dirs {
 		<-done[i]
 		r := results[i]
+		if asJSON {
+			stdout.Write(r.output)
+			if r.status != 0 {
+				failedPkgs++
+			}
+			continue
+		}
 		if r.status != 0 || verbose {
 			stdout.Write(r.output)
 		}
@@ -264,6 +281,12 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 				return 1
 			}
 		}
+	}
+	if asJSON {
+		if failedPkgs > 0 {
+			return 1
+		}
+		return 0
 	}
 	if failedPkgs > 0 {
 		fmt.Fprintf(stdout, "FAIL: %d of %d packages failed, %d tests passed, %d failed%s\n", failedPkgs, tested, passed, failedTests, figure)

@@ -31,5 +31,5 @@ fn sum(xs: [block_size]u8) -> int {
 fn main() {
     let b = fill()
     let local: [block_size]u32 = [block_size]u32{}
-    print(f"{block_size} {b.data.len()} {b.tail.len()} {local.len()} {sum(b.data)}")
+    println(f"{block_size} {b.data.len()} {b.tail.len()} {local.len()} {sum(b.data)}")
 }

@@ -18,13 +18,13 @@ fn main() {
     f.signed = -16
     f.signed += 31
     f.byte = 255
-    print(f"{f.small} {f.signed} {f.byte} {f.bits()}")
+    println(f"{f.small} {f.signed} {f.byte} {f.bits()}")
     if what == "unsigned" { f.small = n * 4 }
     if what == "above" { f.signed = (n * 8) as i8 }
     if what == "below" { f.signed = -((n * 8) as i8) - 1 }
     if what == "literal" {
         let g = Fields{ small: n * 4, signed: 0, byte: 0 }
-        print(f"{g.bits()}")
+        println(f"{g.bits()}")
     }
-    print(f"{f.bits()}")
+    println(f"{f.bits()}")
 }

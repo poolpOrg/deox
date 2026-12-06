@@ -22,7 +22,7 @@
 extern "c" fn host_pte(e: Pte) -> u64
 
 fn show(e: Pte) {
-    print(f"pte present={e.present} writable={e.writable} user={e.user} frame={e.frame} avail={e.avail} key={e.key} nx={e.no_execute}")
+    println(f"pte present={e.present} writable={e.writable} user={e.user} frame={e.frame} avail={e.avail} key={e.key} nx={e.no_execute}")
 }
 
 fn main() {
@@ -38,5 +38,5 @@ fn main() {
     unsafe { raw = host_pte(e) }
     let back = Pte.from_bits(raw)
     show(back)
-    print(f"{back.bits()} {raw}")
+    println(f"{back.bits()} {raw}")
 }

@@ -27,11 +27,11 @@ fn main() {
         out.push(kind(s[i]))
         out.push(" ")
     }
-    print(out)
+    println(out)
     let b: u8 = 'x'
     let r = 'x'  // a rune when nothing asks for a byte
     let mut bs = [u8][]
     bs.push('!')
-    print(f"{count("a*b*c", '*')} {b} {r as int} {'a' < 'b'} {s[0] == 'a'} {'a' != s[2]} {'A' as u8 + 1} {bs.len()}")
-    print(f"{is_vowel('e')} {is_vowel('é')} {'\u{e9}' as int} {'a' as u32} {'z' as i64}")
+    println(f"{count("a*b*c", '*')} {b} {r as int} {'a' < 'b'} {s[0] == 'a'} {'a' != s[2]} {'A' as u8 + 1} {bs.len()}")
+    println(f"{is_vowel('e')} {is_vowel('é')} {'\u{e9}' as int} {'a' as u32} {'z' as i64}")
 }

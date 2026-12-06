@@ -42,13 +42,13 @@ fn main() {
     let t: ([2]u8, [1][1]i64) = ([1, 2], [[3]])
     let (ta, tb) = t
     let z: [2][2][1]u8 = [[[1], [2]], [[3], [4]]]
-    print(f"{g.sum_with([[1, 2], [3, 4]])} {make()[1][0]} {take([[1, 2], [3, 4], [5, 6]])} {v[0][1]} {l.len()}")
-    print(f"{ta[1]} {tb[0][0]} {z[1][1][0]} {pick(false)[0][0]}")
+    println(f"{g.sum_with([[1, 2], [3, 4]])} {make()[1][0]} {take([[1, 2], [3, 4], [5, 6]])} {v[0][1]} {l.len()}")
+    println(f"{ta[1]} {tb[0][0]} {z[1][1][0]} {pick(false)[0][0]}")
     // Indexed or sliced where it is written.
     let a: u8 = ([1, 2])[0]
     let b: [2]u8 = ([[1, 2], [3, 4]])[1]
     let c: (u8, i64) = ([(1, 2), (3, 4)])[1]
     let (ca, cb) = c
-    print(f"{a} {b[0]} {ca} {cb} {wide(([1, 2, 3])[2])} {flat([1, 2])} {flat(([4, 5, 6])[1..])}")
-    print(f"{rows([[1, 2], [3, 4]])} {rows(([[1, 2], [3, 4]])[1..])} {pairs([(1, 2), (3, 4)])}")
+    println(f"{a} {b[0]} {ca} {cb} {wide(([1, 2, 3])[2])} {flat([1, 2])} {flat(([4, 5, 6])[1..])}")
+    println(f"{rows([[1, 2], [3, 4]])} {rows(([[1, 2], [3, 4]])[1..])} {pairs([(1, 2), (3, 4)])}")
 }

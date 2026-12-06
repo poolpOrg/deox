@@ -13,7 +13,7 @@ struct Loud {
 }
 
 fn (l: Loud) title() -> string => f"loud {l.name}"
-fn (l: own Loud) drop() => print(f"drop {l.name}")
+fn (l: own Loud) drop() => println(f"drop {l.name}")
 
 fn same(x: Named) -> borrow Named => x
 fn first(x: Named, y: Named) -> borrow Named from x => x
@@ -31,20 +31,20 @@ fn main() {
     let c = Cat{ name: f"tim{1}" }
     let l = Loud{ name: f"lou{1}" }
     let r = same(c)
-    print(r.title())
+    println(r.title())
     let pick = c.name.len() > 2
     let r2 = if pick { same(c) } else { same(l) }
     let r3 = if pick { first(l, c) } else { first(c, l) }
-    print(show(r2))
-    print(show(r3))
-    print(r2.title())
+    println(show(r2))
+    println(show(r3))
+    println(r2.title())
     for i in 0..3 {
         let each = same(l)
-        print(f"{i} {each.title()} {same(c).title()}")
+        println(f"{i} {each.title()} {same(c).title()}")
     }
-    print(depth(c, 3))
-    print(depth(l, 3))
-    print(relend(c, 3))
-    print(first(same(c), l).title())
-    print("end")
+    println(depth(c, 3))
+    println(depth(l, 3))
+    println(relend(c, 3))
+    println(first(same(c), l).title())
+    println("end")
 }

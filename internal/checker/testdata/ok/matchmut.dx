@@ -7,7 +7,7 @@ fn (b: mut Buf) grow(n: int) -> int {
     return b.items.len()
 }
 
-fn (b: own Buf) drop() => print(f"drop {b.name} with {b.items.len()}")
+fn (b: own Buf) drop() => println(f"drop {b.name} with {b.items.len()}")
 
 enum Slot {
     Empty
@@ -75,28 +75,28 @@ fn (m: mut Machine) step() {
 
 fn main() {
     let mut s = Slot.One(buf("first"))
-    print(f"{fill(&s, 1)} {fill(&s, 2)} {show(s)}")
+    println(f"{fill(&s, 1)} {fill(&s, 2)} {show(s)}")
     s = Slot.Pair(buf("second"), 5)
-    print(f"{fill(&s, 3)} {show(s)}")
+    println(f"{fill(&s, 3)} {show(s)}")
     s = Slot.Text("hey")
-    print(f"{fill(&s, 0)} {fill(&s, 0)} {show(s)}")
+    println(f"{fill(&s, 0)} {fill(&s, 0)} {show(s)}")
     s = Slot.Empty
-    print(f"{fill(&s, 0)} {show(s)}")
+    println(f"{fill(&s, 0)} {show(s)}")
 
     let mut m = Machine{ slot: Slot.One(buf("m")), ticks: 0, regs: (0, "r") }
     for _ in 0..4 { m.step() }
-    print(f"{show(m.slot)} {m.ticks} {m.regs.0} {m.regs.1}")
+    println(f"{show(m.slot)} {m.ticks} {m.regs.0} {m.regs.1}")
     m.slot = Slot.Pair(buf("p"), 1)
     m.step()
     m.step()
-    print(f"{show(m.slot)} {m.ticks}")
+    println(f"{show(m.slot)} {m.ticks}")
 
     let mut opt = Some(buf("opt"))
     if let Some(b) = mut opt {
         discard b.grow(7)
         discard b.grow(8)
     }
-    if let Some(b) = opt { print(f"{b.name} has {b.items.len()}") }
+    if let Some(b) = opt { println(f"{b.name} has {b.items.len()}") }
 
     let mut count = Some(3)
     let mut rounds = 0
@@ -105,7 +105,7 @@ fn main() {
         rounds += 1
         if n == 0 { break }
     }
-    print(f"{count or 9} after {rounds}")
+    println(f"{count or 9} after {rounds}")
 
     let mut slots = [Slot][]
     slots.push(Slot.Text("a"))
@@ -117,14 +117,14 @@ fn main() {
             _       => { }
         }
     }
-    print(f"{show(slots[0])} {show(slots[1])}")
+    println(f"{show(slots[0])} {show(slots[1])}")
 
     let mut whole = Slot.Text("w")
     match mut whole {
         all @ Text(_) => all = Slot.One(buf("replaced"))
         _             => { }
     }
-    print(show(whole))
+    println(show(whole))
     let mut state = Slot.Empty
     for _ in 0..3 {
         match mut state {
@@ -133,5 +133,5 @@ fn main() {
             _       => { }
         }
     }
-    print(show(state))
+    println(show(state))
 }

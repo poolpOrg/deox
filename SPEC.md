@@ -514,7 +514,18 @@ equal, and `xs.swap(i, j)` is what exchanges two elements.
 A function, method or closure whose body is written `=> e` is the one
 whose body is `{ return e }`, or `{ e }` when it has no result: it is
 checked, compiled and debugged as that block, and nothing else differs
-(SYNTAX §3).
+(SYNTAX §3). The same holds for the body of an `if`, an `else`, a `for`
+or a `while` written `=> s`, which is the block `{ s }`: `s` is an
+expression, an assignment or a send, or a statement with a body of its
+own, an `if` or a loop, in either form, so that a loop in a loop, an
+`if` in a loop and a loop in an `if` each take one `=>` after another.
+An `if` so written is a value where one is wanted, as its braced form
+is. An `else` belongs to the nearest `if` that has none:
+`if a => if b => x else => y` is `if a { if b { x } else { y } }`, and
+the outer `if` takes it when the inner one is in braces,
+`if a { if b => x } else => y` (SYNTAX §8). A loop is
+not an expression, so it does not follow a function's `=>` or a `match`
+arm's.
 
 #### Closures
 
@@ -1412,7 +1423,11 @@ a type in the checker and both backends, an `f64` in all it does and
 distinct from it: the two convert with `as`, exactly. It is no lane of
 a `Simd`, no field of a `@wire` struct, and `float[m]` carries a unit.
 Not yet: a float literal with no type wanted is still an `f64`, and
-std's functions still take and return `f64`.
+std's functions still take and return `f64`. While std is moved to
+`float`, package by package (step 5e), `float` is `f64` itself to the
+checker, as `size` was `int` in step 5b, so that a package moved and
+one not yet moved still meet; it is distinct again when the step
+closes.
 
 ### 4.2 Literals
 
@@ -1994,12 +2009,14 @@ the shell gives it as `$0`, `$1`, and so on.
 `println(s)` writes the string `s` and a newline to standard output,
 in one piece: lines printed by different tasks do not interleave, and
 nothing is buffered. `print(s)` writes `s` alone, so that two calls
-write on one line. `eprint(s)` writes a line to standard error.
+write on one line. `eprintln(s)` and `eprint(s)` are the same pair for
+standard error.
 
-Implementation status: `print` still adds the newline, as it did
-before `println` existed, so that the programs written with it keep
-their output while they move to `println` (#899). It stops when they
-have. New code writes `println` for a line.
+Implementation status: `print` and `eprint` still add the newline, as
+they did before `println` and `eprintln` existed, so that the programs
+written with them keep their output while they move to the new names
+(#899). They stop when the programs have. New code writes `println`
+and `eprintln` for a line.
 
 `println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
 call of its `write`, with `s` and the newline as one string for
@@ -3247,7 +3264,7 @@ builder they replace, which #608 step 6 removes once std pushes to
 strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
-println, eprint, assert, panic; a for loop also walks a map's pairs and a set's
+println, eprint, eprintln, assert, panic; a for loop also walks a map's pairs and a set's
 members). The order in which a Map or a Set is walked, by a for loop,
 `keys` or `values`, is unspecified and differs from one run of a
 program to the next, deliberately, as in Go: code that needs an order
@@ -4532,6 +4549,19 @@ compiled as `deox build` compiles a program, so that a figure is that
 of the code a built program runs. `deox test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
+
+`deox test -json DIR` writes, in place of the report, one JSON object
+a line and nothing else. Each test has one, written when it has ended:
+`Action` is `"pass"` or `"fail"`, `Package` the directory as it was
+given, `Test` the test's name, `Elapsed` its time in seconds, and
+`Output`, present when the test failed or under `-v`, what it printed.
+The last object of a package has no `Test` and is the package's own:
+it fails when a test did or when the package does not build, in which
+case its `Output` holds the compiler's errors, and it is `"skip"` when
+no test was run. The names and the values of `Action` are those of
+`go test -json`. With `DIR/...` the objects of each package follow
+those of the one before, in the order of the directories. The exit
+status is what it is without `-json`.
 
 A fuzz function is a `@fuzz` function with one `string` parameter, the
 input, and no result; it fails by panicking. The tests run it on the

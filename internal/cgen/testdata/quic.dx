@@ -64,7 +64,7 @@ fn serve(addr: string, cert: string, key: string) {
     let mut cfg = quic.load_server_config(cert, key, alpn()) or panic("the server's certificate")
     cfg.params.max_datagram_frame_size = 1200
     let l = quic.listen(addr, cfg) or panic("listen")
-    print(f"listening {l.addr()}")
+    println(f"listening {l.addr()}")
     let conns = task.group()
     loop {
         match l.accept() {
@@ -73,7 +73,7 @@ fn serve(addr: string, cert: string, key: string) {
                 conns.start(fn() { serve_conn(&conn) })
             }
             Err(e) => {
-                print(f"FAIL accept: {e.message()}")
+                println(f"FAIL accept: {e.message()}")
                 return
             }
         }
@@ -101,36 +101,36 @@ fn client(addr: string, ca: string, name: string) {
     let c = match quic.dial(addr, cfg) {
         Ok(c)  => c
         Err(e) => {
-            print(f"FAIL dial: {e.message()}")
+            println(f"FAIL dial: {e.message()}")
             os.exit(1)
         }
     }
     for k in 0..4 {
         match one(c, k) {
-            Ok(n)  => print(f"ok {n}")
-            Err(e) => print(f"FAIL stream {k}: {e.message()}")
+            Ok(n)  => println(f"ok {n}")
+            Err(e) => println(f"FAIL stream {k}: {e.message()}")
         }
     }
     // Datagrams may be lost, even here: a few go, and one back will do.
     for _ in 0..5 {
         match c.send_datagram("a datagram") {
             Ok(_)  => { }
-            Err(e) => print(f"FAIL datagram: {e.message()}")
+            Err(e) => println(f"FAIL datagram: {e.message()}")
         }
     }
     let mut w = c.copy()
     w.set_stop(time.after(5 * time.second))
     match w.recv_datagram() {
-        Ok(d)  => if d == "a datagram" { print("ok datagram") } else { print(f"FAIL datagram: {d:?}") }
-        Err(e) => print(f"FAIL datagram: {e.message()}")
+        Ok(d)  => if d == "a datagram" { println("ok datagram") } else { println(f"FAIL datagram: {d:?}") }
+        Err(e) => println(f"FAIL datagram: {e.message()}")
     }
     // To a new socket, and one more stream from there.
     match c.migrate() {
         Ok(_)  => match one(c, 4) {
-            Ok(n)  => print(f"ok migrated {n}")
-            Err(e) => print(f"FAIL stream after the move: {e.message()}")
+            Ok(n)  => println(f"ok migrated {n}")
+            Err(e) => println(f"FAIL stream after the move: {e.message()}")
         }
-        Err(e) => print(f"FAIL migrate: {e.message()}")
+        Err(e) => println(f"FAIL migrate: {e.message()}")
     }
     c.close(0, "done")
 }
@@ -142,7 +142,7 @@ fn main() {
     } else if args.len() == 5 && args[1] == "echo" {
         client(args[2], args[3], args[4])
     } else {
-        print("usage: quic serve ADDR CERT KEY | quic echo ADDR CA NAME")
+        println("usage: quic serve ADDR CERT KEY | quic echo ADDR CA NAME")
         os.exit(2)
     }
 }

@@ -9,15 +9,15 @@ fn main() {
     for x in a {
         a[3] = 9
         a[2] += 10
-        print(f"{x}")
+        println(f"{x}")
     }
     let mut s = S{ a: [1, 2, 3, 4] }
     for x in s.a {
         s.a[3] = 9
-        print(f"{x}")
+        println(f"{x}")
     }
     for x in s.a {
         s = S{ a: [7, 7, 7, 7] }
-        print(f"{x}")
+        println(f"{x}")
     }
 }

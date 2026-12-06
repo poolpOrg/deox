@@ -95,6 +95,10 @@ fn main() {
     let out = os.stdout()
     print("to standard output, by name", to: out)
     print("to standard error", to: os.stderr())
+    // eprintln is println for standard error; eprint still adds its
+    // newline too, as print does, until #899 is done.
+    eprintln("a line for standard error")
+    eprint("and eprint's, for now")
     match over_a_socket() {
         Ok(text) => print(f"the socket read: {text}")
         Err(e)   => print(f"the socket failed: {e.message()}")

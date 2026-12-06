@@ -11,5 +11,5 @@ fn main() {
     let f = yes as rune          // ERROR "cannot convert bool to rune"
     let g: u64 = yes           // ERROR "cannot use a value of type bool as u64"
     let h = n + yes as u64
-    print(f"{h}")
+    println(f"{h}")
 }

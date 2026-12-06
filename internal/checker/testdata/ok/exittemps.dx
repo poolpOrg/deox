@@ -3,7 +3,7 @@
 // must be dropped.
 struct Tok { name: string }
 
-fn (t: own Tok) drop() => print(f"drop {t.name}")
+fn (t: own Tok) drop() => println(f"drop {t.name}")
 
 fn tok(name: string) -> Tok => Tok{ name: name + "!" }
 
@@ -61,8 +61,8 @@ fn in_loop(xs: List[int]) -> int {
 
 fn show(r: Result[int, string]) {
     match r {
-        Ok(n)  => print(f"ok {n}")
-        Err(e) => print(f"err {e}")
+        Ok(n)  => println(f"ok {n}")
+        Err(e) => println(f"err {e}")
     }
 }
 
@@ -76,5 +76,5 @@ fn main() {
     for i in 1..7 { xs.push(i) }
     show(via_or(xs, 2))
     show(via_or(xs, 20))
-    print(f"{in_loop(xs)}")
+    println(f"{in_loop(xs)}")
 }

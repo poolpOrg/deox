@@ -943,7 +943,7 @@ var attributes = [][2]string{
 }
 
 // contextual are the words that are keywords only in place.
-var contextual = []string{"with", "from", "in", "link", "borrow", "default", "where", "type", "struct", "enum", "interface", "import"}
+var contextual = []string{"from", "link", "borrow", "default", "type", "struct", "enum", "interface", "import"}
 
 // keywordItems proposes the language's words.
 func keywordItems(items map[string]CompletionItem) {

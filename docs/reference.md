@@ -150,7 +150,7 @@ The rules the program above follows:
 - **`name: Type` order** everywhere: `let x: int`, `fn f(a: int) -> int`,
   fields `x: f64`. No arrow means the function returns nothing.
 - **A body** is a block or `=> expr`: `fn sq(x: int) -> int => x * x`
-  is `{ return x * x }`. SYNTAX §3.
+  is `{ return x * x }`; `if`, `for`, `while` too. SYNTAX §3, §8.
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
   `fn f[T: ordered](xs: []T)`. Never `<T>`.
 - **`let` is immutable, `let mut` changes.** There is no `var` and no
@@ -197,10 +197,10 @@ The rules the program above follows:
 
 The keywords are `fn let mut pub if else for while loop match return
 break continue select chan onexit onerror unsafe asm extern
-own ref weak discard or true false nil`, and `var` is reserved. These are
-keywords only where a declaration or clause expects them, and names
-elsewhere: `type struct enum interface import unit with from in link
-borrow default where`.
+own ref weak discard or in as with where true false nil`, and `var` is
+reserved. These are keywords only where a declaration or clause expects
+them, and names elsewhere: `type struct enum interface import unit from
+link borrow default`.
 
 Operators, highest first; one line binds equally and associates left:
 

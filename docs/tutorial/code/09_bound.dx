@@ -5,4 +5,4 @@ pub fn is_sorted[T](xs: []T) -> bool {
     return true
 }
 
-fn main() => print(f"{is_sorted([3, 9, 4])}")
+fn main() => println(f"{is_sorted([3, 9, 4])}")

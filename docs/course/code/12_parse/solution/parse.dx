@@ -1,0 +1,172 @@
+/// What a piece of an expression is.
+enum Kind {
+    Number(value: int)
+    Plus
+    Minus
+    Times
+    Over
+    Open
+    Close
+}
+
+/// A piece of an expression, and where it starts in the text.
+struct Token {
+    kind: Kind
+    at: int
+}
+
+/// What can go wrong, and where in the text.
+enum CalcError {
+    BadCharacter(at: int)
+    Expected(what: string, at: int)
+    DivideByZero(at: int)
+}
+
+/// tokens cuts a text into its pieces: numbers, the four operators and
+/// the two parentheses. Spaces separate pieces and are left out. Any
+/// other character is an error, with its place.
+fn tokens(text: string) -> Result[List[Token], CalcError] {
+    let mut out = [Token][]
+    let mut i = 0
+    while i < text.len() {
+        let c = text[i]
+        if c == ' ' {
+            i += 1
+            continue
+        }
+        if c >= '0' && c <= '9' {
+            let start = i
+            let mut value = 0
+            while i < text.len() && text[i] >= '0' && text[i] <= '9' {
+                value = value * 10 + (text[i] - '0') as int
+                i += 1
+            }
+            out.push(Token{ kind: Number(value: value), at: start })
+            continue
+        }
+        let kind = match c {
+            '+' => Kind.Plus
+            '-' => Kind.Minus
+            '*' => Kind.Times
+            '/' => Kind.Over
+            '(' => Kind.Open
+            ')' => Kind.Close
+            _   => return Err(BadCharacter(at: i))
+        }
+        out.push(Token{ kind: kind, at: i })
+        i += 1
+    }
+    return Ok(out)
+}
+
+/// One of the four operations.
+enum Op {
+    Add
+    Subtract
+    Multiply
+    Divide
+}
+
+/// An expression, as a tree: a number, or an operation on two smaller
+/// expressions. An operation keeps the place of its sign in the text,
+/// for the error it may give.
+enum Expr {
+    Literal(value: int)
+    Binary(op: Op, left: Expr, right: Expr, at: int)
+}
+
+/// sign returns the character an operation is written with.
+fn sign(op: Op) -> string {
+    return match op {
+        Add      => "+"
+        Subtract => "-"
+        Multiply => "*"
+        Divide   => "/"
+    }
+}
+
+/// show writes an expression with every operation in parentheses, which
+/// shows the shape of its tree.
+fn show(e: Expr) -> string {
+    return match e {
+        Literal(value)             => f"{value}"
+        Binary(op, left, right, _) => f"({show(left)} {sign(op)} {show(right)})"
+    }
+}
+
+/// A parser reads the tokens from left to right. next counts the ones it
+/// has read, and end is where the text ends.
+struct Parser {
+    tokens: List[Token]
+    next: int
+    end: int
+}
+
+/// peek returns the kind of the token the parser is at, and None when
+/// it has read them all.
+fn (p: Parser) peek() -> Kind? {
+    if p.next >= p.tokens.len() { return None }
+    return Some(p.tokens[p.next].kind)
+}
+
+/// here returns the place in the text of the token the parser is at.
+fn (p: Parser) here() -> int {
+    if p.next >= p.tokens.len() { return p.end }
+    return p.tokens[p.next].at
+}
+
+/// parse turns a text into the tree of its expression.
+fn parse(text: string) -> Result[Expr, CalcError] {
+    let mut p = Parser{ tokens: tokens(text)?, next: 0, end: text.len() }
+    let e = p.expression()?
+    if p.next < p.tokens.len() { return Err(Expected(what: "an operator", at: p.here())) }
+    return Ok(e)
+}
+
+/// factor reads a number, or an expression in parentheses.
+fn (p: mut Parser) factor() -> Result[Expr, CalcError] {
+    match p.peek() {
+        Some(Number(value)) => {
+            p.next += 1
+            return Ok(Literal(value: value))
+        }
+        Some(Open)          => {
+            p.next += 1
+            let inside = p.expression()?
+            if p.peek() != Some(Kind.Close) { return Err(Expected(what: ")", at: p.here())) }
+            p.next += 1
+            return Ok(inside)
+        }
+        _                   => return Err(Expected(what: "a number or (", at: p.here()))
+    }
+}
+
+/// term reads factors joined by * and /, from left to right.
+fn (p: mut Parser) term() -> Result[Expr, CalcError] {
+    let mut left = p.factor()?
+    loop {
+        let at = p.here()
+        let op = match p.peek() {
+            Some(Times) => Op.Multiply
+            Some(Over)  => Op.Divide
+            _           => return Ok(left)
+        }
+        p.next += 1
+        left = Binary(op: op, left: left, right: p.factor()?, at: at)
+    }
+}
+
+/// expression reads terms joined by + and -, from left to right.
+fn (p: mut Parser) expression() -> Result[Expr, CalcError] {
+    let mut left = p.term()?
+    loop {
+        let at = p.here()
+        let op = match p.peek() {
+            Some(Plus)  => Op.Add
+            Some(Minus) => Op.Subtract
+            _           => return Ok(left)
+        }
+        p.next += 1
+        left = Binary(op: op, left: left, right: p.term()?, at: at)
+    }
+}

@@ -29,6 +29,6 @@ fn trap() -> never {
 }
 
 fn main() {
-    print("before the trap")
+    println("before the trap")
     trap()
 }

@@ -99,12 +99,12 @@ fn main() {
                 plus.activate()
                 gtk.run_until(fn() -> bool { return model.clicks > i })
             }
-            print(f"count: {count.text()}")
+            println(f"count: {count.text()}")
             url.set_text(base + "/deox")
             go.activate()
             gtk.run_until(fn() -> bool { return model.answers > 0 })
-            print(f"answer: {answer.text()}")
-            print(f"title: {w.title()}")
+            println(f"answer: {answer.text()}")
+            println(f"title: {w.title()}")
             a.quit()
         }
     })

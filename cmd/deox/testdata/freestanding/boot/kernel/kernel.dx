@@ -31,7 +31,7 @@ fn main() {
         packed = ffi.string_from(ffi.as_void[u8](ffi.ptr_at[u8](initrd_base)), initrd_len)
     }
     let data = zstd.decompress(packed) or panic("the initrd is not zstd")
-    print(f"initrd: {data.len()} bytes of tar")
+    println(f"initrd: {data.len()} bytes of tar")
     let mut r = tar.reader(io.string_reader(data))
     let mut members = 0
     let mut bytes: int = 0
@@ -39,7 +39,7 @@ fn main() {
         let next = r.next() or panic("the initrd is not a tar archive")
         match next {
             Some(h) => {
-                print(f"{h.mode:o} {h.size:6} {h.name}")
+                println(f"{h.mode:o} {h.size:6} {h.name}")
                 members += 1
                 bytes += h.size
             }
@@ -47,9 +47,9 @@ fn main() {
         }
     }
     unsafe {
-        print(f"{members} members, {bytes} bytes; {atomic.load(&sent, atomic.Order.Acquire)} bytes sent before this line")
+        println(f"{members} members, {bytes} bytes; {atomic.load(&sent, atomic.Order.Acquire)} bytes sent before this line")
     }
     // One member per byte to spare: three members overflow it.
     let room: u8 = 253
-    print(f"{room + members as u8}")
+    println(f"{room + members as u8}")
 }

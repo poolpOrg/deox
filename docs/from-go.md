@@ -46,7 +46,7 @@ suite compiles.
 | `go worker(ch)` | `g.start(fn() { worker(tx) })`, with `let g = task.group()` and `let tx = ch.copy()` |
 | `v, ok := <-ch` | `let got = <-ch or 0` |
 | `case n := <-ch:` | `n = <-ch =>` |
-| `defer fmt.Println("done")` | `onexit print("done")` |
+| `defer fmt.Println("done")` | `onexit println("done")` |
 
 Tests are `@test fn` functions in `_test.dx` files, run by `deox
 test DIR`; `deox.mod` and `deox.sum` play the parts of `go.mod` and

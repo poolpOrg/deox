@@ -17,12 +17,12 @@ struct Box {
 let mut global: int = 1
 
 fn t(name: string, v: int) -> int {
-    print(f"  {name}")
+    println(f"  {name}")
     return v
 }
 
 fn s(name: string) -> string {
-    print(f"  {name}")
+    println(f"  {name}")
     return f"<{name}>"
 }
 
@@ -46,13 +46,13 @@ fn double(x: int) -> int => x * 2
 fn negate(x: int) -> int => -x
 
 fn pick(name: string) -> fn(int) -> int {
-    print(f"  pick {name}")
+    println(f"  pick {name}")
     if name == "double" { return double }
     return negate
 }
 
 fn add_to(slot: mut int, v: int) {
-    print(f"  add_to {v}")
+    println(f"  add_to {v}")
     slot += v
 }
 
@@ -79,88 +79,88 @@ fn opt(a: int, b: int = t("default b", 7), c: int = t("default c", 8)) -> int { 
 fn (b: Box) plus(x: int) -> int => b.n + x
 
 fn make_box(name: string) -> Box {
-    print(f"  box {name}")
+    println(f"  box {name}")
     return Box{ n: 1, items: List.filled(2, 0) }
 }
 
 fn main() {
-    print("compound assignment: the value, then the target as the value left it")
+    println("compound assignment: the value, then the target as the value left it")
     let mut n = 1
     n += bump(&n)
-    print(f"{n}")
+    println(f"{n}")
     n -= bump(&n)
-    print(f"{n}")
+    println(f"{n}")
     n = 3
     n *= bump(&n)
-    print(f"{n}")
+    println(f"{n}")
     n <<= bump(&n) - 170
-    print(f"{n}")
+    println(f"{n}")
     n |= bump(&n)
-    print(f"{n}")
+    println(f"{n}")
     let mut p = P{ a: 1, b: 2 }
     p.a += bump(&p.a)
     p.b += bump(&p.a)
-    print(f"{p.a} {p.b}")
+    println(f"{p.a} {p.b}")
     through(&p)
-    print(f"{p.a} {p.b}")
+    println(f"{p.a} {p.b}")
     let mut tup = (1, 2)
     tup.0 += bump(&tup.0)
     tup.1 *= bump(&tup.0)
-    print(f"{tup.0} {tup.1}")
+    println(f"{tup.0} {tup.1}")
     param(&n)
-    print(f"{n}")
+    println(f"{n}")
     global += bump_global()
-    print(f"{global}")
+    println(f"{global}")
     global *= bump_global() - 30
-    print(f"{global}")
+    println(f"{global}")
     let h = ref mut Box{ n: 1, items: List.filled(3, 1) }
     h.n += bump_box(h.copy())
-    print(f"{h.n}")
+    println(f"{h.n}")
     let mut xs = List.filled(3, 1)
     xs[t("index", 1) as int] += t("value", 5)
     xs[0] += bump(&xs[0])
     xs[2] -= bump(&xs[0])
-    print(f"{xs[0]} {xs[1]} {xs[2]}")
+    println(f"{xs[0]} {xs[1]} {xs[2]}")
     let mut arr = [1, 2, 3]
     arr[t("ai", 2) as int] *= t("av", 4)
     arr[0] += bump(&arr[0])
-    print(f"{arr[0]} {arr[1]} {arr[2]}")
+    println(f"{arr[0]} {arr[1]} {arr[2]}")
     let mut m = [string, int]{}
     m[s("key")] = t("stored", 3)
     m[s("key")] += t("added", 4)
-    print(f"{m["<key>"]}")
+    println(f"{m["<key>"]}")
     let mut f = 1.5
     f += bump(&n) as f64 / 1000.0
-    print(f"{f > 1.0}")
+    println(f"{f > 1.0}")
 
-    print("a callee that is computed, a receiver that is made")
-    print(f"{pick("double")(t("arg", 21))}")
-    print(f"{pick("negate")(pick("double")(t("inner", 4)))}")
-    print(f"{make_box("recv").plus(t("plus", 2))}")
-    print(f"{make_box("a").plus(1) + make_box("b").plus(2) * make_box("c").plus(3)}")
+    println("a callee that is computed, a receiver that is made")
+    println(f"{pick("double")(t("arg", 21))}")
+    println(f"{pick("negate")(pick("double")(t("inner", 4)))}")
+    println(f"{make_box("recv").plus(t("plus", 2))}")
+    println(f"{make_box("a").plus(1) + make_box("b").plus(2) * make_box("c").plus(3)}")
 
-    print("a place passed by & and what stands beside it")
+    println("a place passed by & and what stands beside it")
     add_to(&xs[t("slot", 1) as int], t("amount", 9))
     add_to(&arr[t("aslot", 0) as int], t("aamount", 2))
     two(&xs[t("left", 0) as int], &arr[t("right", 1) as int])
     add_to(&h.items[t("hslot", 2) as int], t("hamount", 6))
-    print(f"{xs[0]} {xs[1]} {arr[0]} {h.items[2]}")
+    println(f"{xs[0]} {xs[1]} {arr[0]} {h.items[2]}")
 
-    print("strings and literals")
-    print(s("a") + s("b") + s("c"))
-    print(f"{s("x") + s("y") == s("z") + s("w")}")
-    print(f"{s("p") < s("q")} {s("r").len() + s("st").len()}")
+    println("strings and literals")
+    println(s("a") + s("b") + s("c"))
+    println(f"{s("x") + s("y") == s("z") + s("w")}")
+    println(f"{s("p") < s("q")} {s("r").len() + s("st").len()}")
     let lit = P{ b: t("field b", 2), a: t("field a", 1) }
     let pair = (t("first", 1), [t("e0", 2), t("e1", 3)], s("third"))
-    print(f"{lit.a} {lit.b} {pair.0} {pair.1[1]} {pair.2}")
+    println(f"{lit.a} {lit.b} {pair.0} {pair.1[1]} {pair.2}")
     n = 5
-    print(f"{n + bump(&n)} {bump(&n) + n} {n * bump(&n) - n}")
-    print(f"{t("l", 1) << t("r", 3) as int} {t("m", 7) % t("d", 4)} {-t("neg", 5) + t("pos", 6)}")
-    print(f"{t("c1", 1) > 0 && bump(&n) > 0 || t("never", 1) > 0} {n}")
+    println(f"{n + bump(&n)} {bump(&n) + n} {n * bump(&n) - n}")
+    println(f"{t("l", 1) << t("r", 3) as int} {t("m", 7) % t("d", 4)} {-t("neg", 5) + t("pos", 6)}")
+    println(f"{t("c1", 1) > 0 && bump(&n) > 0 || t("never", 1) > 0} {n}")
 
-    print("a variadic part and defaults")
-    print(f"{sum(t("v1", 1), t("v2", 2), t("v3", 3))}")
-    print(f"{sum(n, bump(&n) - n, n - bump(&n))}")
-    print(f"{opt(t("a", 1))} {opt(c: t("named c", 3), a: t("named a", 2))}")
-    print(f"{n} {global} {tup.0}")
+    println("a variadic part and defaults")
+    println(f"{sum(t("v1", 1), t("v2", 2), t("v3", 3))}")
+    println(f"{sum(n, bump(&n) - n, n - bump(&n))}")
+    println(f"{opt(t("a", 1))} {opt(c: t("named c", 3), a: t("named a", 2))}")
+    println(f"{n} {global} {tup.0}")
 }

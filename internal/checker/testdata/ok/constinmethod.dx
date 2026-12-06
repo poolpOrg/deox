@@ -22,5 +22,5 @@ const after: int = limit - 2
 fn main() {
     let mut c = Counter{ seen: 0 }
     discard c.write("> one")
-    print(f"{c.seen}")
+    println(f"{c.seen}")
 }

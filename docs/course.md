@@ -1,9 +1,11 @@
 # A course with graded exercises: a design sketch
 
-Status: being built. Steps 1 to 4 are done: docs/course/ holds the
-course's README and chapter 1 with two exercises, which
-internal/tutorial checks, `deox web -test` runs a package's tests
-in a page, and the playground opens an exercise and runs its tests.
+Status: done. Every step of "How it would be built" is done:
+docs/course/ holds the course's README and its twelve chapters with
+forty-five exercises, which internal/tutorial checks, `deox web -test`
+runs a package's tests in a page, the playground opens an exercise and
+runs its tests, `deox test -json` grades a class, and the persona
+page's teacher has the course. What it has not had is a class.
 The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with `deox test`, each opening in the playground, all of it kept
@@ -264,7 +266,7 @@ Each step stands alone, with its own test.
    exercise with its starter, grader and solution, and the teacher's
    notes. Test: internal/tutorial, as in step 2.
 
-   *Chapters 2 to 4 are done,* the first of the three: conditions and
+   *Done,* in three parts. *Chapters 2 to 4,* the first: conditions and
    loops, strings and text, lists and maps. Each has a worked example
    whose output the page shows, four exercises, and a teacher's note
    with a compiler error the students meet, shown with the program
@@ -279,15 +281,54 @@ Each step stands alone, with its own test.
    `mut` parameter with its `&`, and a copy; resources and moves are
    left to the tutorial.
 
+   *Chapters 9 to 12 are done,* the third, and the step with them:
+   interfaces and generics, tests, tasks and channels, and the
+   project, fifteen exercises more and forty-five in all. Chapter 10's
+   exercises have the student write a checker, a function that is
+   handed an implementation and says whether it works, which the
+   grader runs against one that is right and several that are wrong.
+   The project is three exercises, the tokens, the tree and the value,
+   each starter holding the answers of the ones before it. Its tree
+   has one case for the four operations, `Binary(op, left, right,
+   at)`: with a case for each, the compiler's code generator did not
+   end when this was written.
+
 6. **Grading a class.** `deox test -json` and a page of
    docs/course/README.md that grades a directory of answers. Test:
    internal/testrun holds the JSON of a passing, a failing and a
    panicking test to a golden file, and cmd/deox runs the README's
    command on two answers, one right and one wrong.
 
+   *Done.* `deox test -json DIR` writes one object a line in place of
+   the report (SPEC.md, "Tests"): one a test, `Action`, `Package`,
+   `Test`, `Elapsed` in seconds and, when it failed, `Output`; then one
+   for the package, with no `Test`, which holds the compiler's errors
+   when the package does not build. The names are `go test -json`'s.
+   `deox test -json DIR/...` writes each package's objects after the
+   last one's. The objects are read from the report's own lines by a
+   writer, internal/testrun's `JSONWriter`, so that every way the
+   tests are run (a process a test, a fuzz function's corpus, the
+   simulator, wasmtime, a device) reports the same; the cost is that
+   the two formats change together. docs/course/README.md has
+   "Grading a class": how to lay a class's answers out, the line a
+   student that `deox test answers/...` already writes, and the JSON.
+   TestJSON holds the objects of a passing, a failing and a panicking
+   test to testdata/json.golden, times and backtraces aside, and
+   TestJSONLines reads the report's other shapes. TestGradeAClass, in
+   cmd/deox, runs the page's command on three answers to the first
+   exercise, the solution, one wrong for two tests of three, and one
+   that does not compile, and checks each student's count and that
+   nothing but objects is written.
+
 7. **The site.** The persona page's teacher "Not yet" loses graded
    exercises, and a claim links the course. Test: htdocs/check.py and
    `scripts/test.sh check-htdocs`.
+
+   *Done.* htdocs/personas.html's teacher has a line for the course and
+   a claim, "A course with graded exercises", with its figures (12
+   chapters, 45 exercises) and its sources. The "Not yet" no longer
+   names graded exercises; it says what is still true, that there is
+   no textbook and that no class has been through the course.
 
 ## Open questions
 

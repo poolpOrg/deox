@@ -10,7 +10,7 @@ struct Counter {
 fn main() {
     let h = ffi.Handle[Counter].new(ref mut Counter{ n: 1 })
     let done = chan bool(1)
-    print("made")
+    println("made")
     let tx = done.copy()
     let tasks = task.group()
     let p = h.ptr()

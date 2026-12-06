@@ -23,5 +23,5 @@ fn main() {
     let t: (u8, i64) = (1, 2)
     let j = t == (1, "two")                         // ERROR "mismatched types (u8, i64) and (int, string)"
     let k = [99999999999999999999]u8{}              // ERROR "the array length 99999999999999999999 is not a size"
-    print(f"{a} {b} {c} {d} {e} {f} {j}")
+    println(f"{a} {b} {c} {d} {e} {f} {j}")
 }

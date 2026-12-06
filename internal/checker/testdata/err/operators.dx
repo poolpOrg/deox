@@ -230,7 +230,7 @@ fn indexing() {
     let names = Names{ items: [string][] }
     let who = names[0]
     take(names)
-    print(who)
+    println(who)
     let again = Names{ items: [string][] }
     again[0] = "x"                                  // ERROR "Names has index but no index_mut, so again[0] is read and not assigned; declare fn (m: mut Names) index_mut(i: int) -> borrow mut string"
     discard again[0, 1]                             // ERROR "again[0, 1]: Names's index takes 1 index, (i: int), not 2"

@@ -278,9 +278,152 @@ func TestAs(t *testing.T) {
 	for _, src := range []string{"let x = n as time.Duration", "let x = p as (int, string)", "let x = q as [4]u8"} {
 		conv(value(src))
 	}
-	// as stays a name where no operand comes before it.
-	if _, ok := value("let x = as + 1").(*ast.BinaryExpr); !ok {
-		t.Fatal("as should be a name in operand position")
+}
+
+// in, as, with and where are reserved (#901): each is refused as a name
+// with the message every keyword gets, and each still does its work.
+func TestReservedWords(t *testing.T) {
+	for src, word := range map[string]string{
+		"fn f() {\n    for in in 0..3 { }\n}":                "in",
+		"fn f(as: int) { }":                                  "as",
+		"fn f() {\n    let with = 1\n}":                      "with",
+		"fn f(where: int) { }":                               "where",
+		"struct S {\n    in: int\n}":                         "in",
+		"fn f() -> int {\n    return as\n}":                  "as",
+		"fn f(s: S) -> int => s.with":                        "with",
+		"fn f() {\n    g(where: 1)\n}":                       "where",
+		"fn f() {\n    where:\n    loop { }\n}":              "where",
+		"fn f() {\n    match x {\n        as => 1\n    }\n}": "as",
+	} {
+		want := word + " is a keyword and cannot be used as a name; pick another"
+		_, err := ParseFile("test.dx", []byte(src))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", src, want, err)
+		}
+	}
+	parseOK(t, "fn f[T](xs: List[T]) -> int where T: ordered {\n    with a = arena.new() {\n        for x in xs { g(x as int) }\n    }\n    return 0\n}")
+	// A build condition's with("name"), and an asm operand's in(reg).
+	parseOK(t, "@build(os == \"linux\" && with(\"blas\"))\nfn f() { }")
+	parseOK(t, "fn f(a: u64) {\n    unsafe {\n        asm {\n            amd64 {\n                \"nop\"\n                in(reg) a\n                d = in(reg) a\n            }\n        }\n    }\n}")
+}
+
+// TestArrowBodies: an if, an else, a for and a while take `=> stmt`, the
+// block of that one statement (#900).
+func TestArrowBodies(t *testing.T) {
+	body := func(src string) []ast.Stmt {
+		t.Helper()
+		return parseOK(t, "fn f() {\n"+src+"\n}").Decls[0].(*ast.FuncDecl).Body.Stmts
+	}
+	arrow := func(b *ast.Block) ast.Stmt {
+		t.Helper()
+		if b == nil || !b.Arrow || len(b.Stmts) != 1 {
+			t.Fatalf("not a => body of one statement: %s", ast.Sprint(b))
+		}
+		return b.Stmts[0]
+	}
+	if _, ok := arrow(body("for x in xs => total += x")[0].(*ast.ForStmt).Body).(*ast.AssignStmt); !ok {
+		t.Error("for: the body should be the assignment")
+	}
+	if _, ok := arrow(body("while n > 0 => n -= 1")[0].(*ast.WhileStmt).Body).(*ast.AssignStmt); !ok {
+		t.Error("while: the body should be the assignment")
+	}
+	if _, ok := arrow(body("while let Some(v) = <-ch => out <- v")[0].(*ast.WhileStmt).Body).(*ast.SendStmt); !ok {
+		t.Error("while let: the body should be the send")
+	}
+	// if, else if and else, the else on a line of its own too.
+	for _, src := range []string{"if a => f() else if b => g() else => h()", "if a => f()\nelse if b => g()\nelse => h()"} {
+		s := body(src)[0].(*ast.IfStmt)
+		arrow(s.Then)
+		elif := s.Else.(*ast.IfStmt)
+		arrow(elif.Then)
+		arrow(elif.Else.(*ast.Block))
+	}
+	// The two forms mix, and after =>, a { opens a block.
+	s := body("if a { f() } else => g()")[0].(*ast.IfStmt)
+	if s.Then.Arrow {
+		t.Error("a braced branch is not a => body")
+	}
+	arrow(s.Else.(*ast.Block))
+	if b := body("for x in xs => { f(x) }")[0].(*ast.ForStmt).Body; b.Arrow {
+		t.Error("=> { ... } is the block")
+	}
+	// An else belongs to the nearest if (the user's decision, #900).
+	outer := body("if a => if b => f() else => g()")[0].(*ast.IfStmt)
+	inner, ok := arrow(outer.Then).(*ast.IfStmt)
+	if !ok || outer.Else != nil || inner.Else == nil {
+		t.Fatalf("the else should be the inner if's: %s", ast.Sprint(outer))
+	}
+	// Braces give it to the outer one.
+	outer = body("if a { if b => f() } else => g()")[0].(*ast.IfStmt)
+	inner, ok = outer.Then.Stmts[0].(*ast.IfStmt)
+	if !ok || outer.Else == nil || inner.Else != nil {
+		t.Fatalf("the else should be the outer if's: %s", ast.Sprint(outer))
+	}
+	// And so through a loop between the two.
+	outer = body("if a => for x in xs => if b => f() else => g()")[0].(*ast.IfStmt)
+	if outer.Else != nil {
+		t.Fatalf("the else should be the innermost if's: %s", ast.Sprint(outer))
+	}
+	// A guard is not a body: p if c => x is an arm with a guard, and an
+	// arm's body may be an if written with =>.
+	m := body("match v {\n    n if n > 0 => if n > 9 => big() else => small()\n    _ => none()\n}")[0].(*ast.ExprStmt).X.(*ast.MatchExpr)
+	if len(m.Arms) != 2 || m.Arms[0].Guard == nil {
+		t.Fatalf("match: %s", ast.Sprint(m))
+	}
+	if _, ok := m.Arms[0].Body.(*ast.IfExpr); !ok {
+		t.Fatalf("the arm's body should be the if: %s", ast.Sprint(m.Arms[0].Body))
+	}
+	// As a value, and with a closure as the statement: the closure's
+	// body ends at the else.
+	v := body("let v = if c => fn(x) => x * 2 else => fn(x) => x")[0].(*ast.LetStmt).Value.(*ast.IfExpr).If
+	if _, ok := arrow(v.Then).(*ast.ExprStmt).X.(*ast.FuncLit); !ok || v.Else == nil {
+		t.Fatalf("if as a value: %s", ast.Sprint(v))
+	}
+	// break, continue and return are what an arm takes.
+	loop := body("for x in xs {\n    if x == 0 => continue\n    if x > 9 => break\n    if x == 5 => return\n}")[0].(*ast.ForStmt)
+	for _, st := range loop.Body.Stmts {
+		arrow(st.(*ast.IfStmt).Then)
+	}
+	// A loop is a statement too, and follows the => of a loop or an if:
+	// a loop in a loop, an if in a loop, a loop in an if.
+	nest := body("for x in xs => for y in ys => g(x, y)")[0].(*ast.ForStmt)
+	in2, ok := arrow(nest.Body).(*ast.ForStmt)
+	if !ok {
+		t.Fatalf("a loop in a loop: %s", ast.Sprint(nest))
+	}
+	arrow(in2.Body)
+	if _, ok := arrow(body("while a => if b => g()")[0].(*ast.WhileStmt).Body).(*ast.IfStmt); !ok {
+		t.Error("an if in a loop should be the statement")
+	}
+	cond := body("if a => while b => g() else => loop { break }")[0].(*ast.IfStmt)
+	if _, ok := arrow(cond.Then).(*ast.WhileStmt); !ok {
+		t.Fatalf("a loop in an if: %s", ast.Sprint(cond))
+	}
+	if _, ok := arrow(cond.Else.(*ast.Block)).(*ast.LoopStmt); !ok {
+		t.Fatalf("a loop in an else: %s", ast.Sprint(cond))
+	}
+	// A function's => and an arm's take what they took: no loop, and
+	// nothing follows => on the next line, nor a let.
+	for src, want := range map[string]string{
+		"fn f() => for x in xs { }":                                       "a loop does not follow a function's =>",
+		"fn f() {\n    if a =>\n}":                                        "expected expression",
+		"fn f() {\n    if a => let x = 1\n}":                              "expected expression",
+		"fn f() {\n    match v {\n        _ => for x in xs { }\n    }\n}": "expected expression",
+	} {
+		_, err := ParseFile("test.dx", []byte(src))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", src, want, err)
+		}
+	}
+}
+
+// TestRecoveryAdvances: an error at the top level whose token is one
+// recovery stops at, a field named type after a dot, is reported once
+// and the parser goes on; it used to report it until memory ran out.
+func TestRecoveryAdvances(t *testing.T) {
+	f, err := ParseFile("test.dx", []byte("if let Some(t) = x.type {\n}\nfn f() { }\n"))
+	if err == nil || len(f.Decls) != 1 {
+		t.Fatalf("want an error and the function after it, got %v and %d declarations", err, len(f.Decls))
 	}
 }
 
@@ -411,7 +554,7 @@ func TestNewlineBeforeCloser(t *testing.T) {
 // link, borrow, default and where are keywords only where the grammar
 // wants them, and names anywhere else.
 func TestContextualKeywords(t *testing.T) {
-	f := parseOK(t, "link \"m\"\nfn link(borrow: int, default: int, where: int) -> borrow int from borrow where T: X { return link }")
+	f := parseOK(t, "link \"m\"\nfn link(borrow: int, default: int, from: int) -> borrow int from borrow where T: X { return link }")
 	if _, ok := f.Decls[0].(*ast.LinkDecl); !ok {
 		t.Fatalf("link \"m\" is not a link declaration: %s", ast.Sprint(f.Decls[0]))
 	}

@@ -41,6 +41,7 @@ always read `std/` from the tree.
 scripts/test.sh quick           # gofmt, vet, go test -short ./...
 scripts/test.sh full            # every Linux job of CI, one after another
 scripts/test.sh ci-job driver   # one job, as CI runs it; `scripts/test.sh list` names them
+scripts/test.sh pkg ./internal/x # these packages, failing on a skip CI would refuse
 go test ./...                   # everything, package beside package
 ```
 
@@ -113,6 +114,11 @@ the skips. In CI a job installs the tools and fails on a skip that
 `scripts/test.sh` does not allow it, so that a missing tool cannot hide
 a test. On a desk `scripts/test.sh ci-job NAME` lists the skips and
 allows them; `TEST_STRICT=1` holds it to CI's list.
+Before pushing a test that skips, run its package with
+`scripts/test.sh pkg PKG...`: it holds the package to the list of the
+job that runs it in CI, so a `t.Skip` whose reason that job does not
+list fails on the desk, not on a runner. Give the job's list the reason,
+in `scripts/test.sh`, if the skip is right there.
 
 ### Writing a test that stays fast, and does not flake
 

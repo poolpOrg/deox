@@ -1,0 +1,28 @@
+/// What the farm asks of an animal.
+interface Animal {
+    fn name() -> string
+    fn sound() -> string
+}
+
+struct Dog {
+    name: string
+}
+
+struct Cow {
+    name: string
+}
+
+/// A dog is called by its name.
+fn (d: Dog) name() -> string => d.name
+
+/// A dog says "woof".
+fn (d: Dog) sound() -> string => "woof"
+
+/// A cow is called by its name.
+fn (c: Cow) name() -> string => c.name
+
+/// A cow says "moo".
+fn (c: Cow) sound() -> string => "moo"
+
+/// speak says what an animal says: "Rex says woof".
+fn speak[T: Animal](a: T) -> string => f"{a.name()} says {a.sound()}"

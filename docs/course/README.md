@@ -34,6 +34,77 @@ To grade an answer, put the student's files in place of the starter
 and run `deox test` in that directory: the last line gives the tests
 that passed and the tests there are.
 
+## Grading a class
+
+Collect the answers in a directory a student, and a directory an
+exercise below it. Beside each answer put the exercise's test file,
+your copy and not the student's, so that the tests that grade are the
+ones you handed out:
+
+```text fragment
+answers/
+  ada/01_greet/greet.dx          Ada's answer
+  ada/01_greet/greet_test.dx     the exercise's tests
+  bob/01_greet/greet.dx
+  bob/01_greet/greet_test.dx
+  carol/01_greet/greet.dx
+  carol/01_greet/greet_test.dx
+```
+
+`deox test answers/...` runs the tests of every directory below
+`answers`, each test in a process of its own, and writes a line a
+directory, which is a grade sheet to read:
+
+```text fragment
+ok    answers/ada/01_greet    3 passed
+FAIL  answers/bob/01_greet    1 passed, 2 failed
+FAIL  answers/carol/01_greet  the build failed
+FAIL: 2 of 3 packages failed, 4 tests passed, 2 failed
+```
+
+Above each `FAIL` line is what the tests of that answer printed, or
+the compiler's errors for an answer that does not compile.
+
+For a grade sheet a program keeps, ask for the same run as JSON:
+
+```text fragment
+deox test -json answers/...
+```
+
+It writes one object a line, and nothing else. There is one for each
+test when it has ended, and after a directory's tests one for the
+directory itself, with no `Test`:
+
+```text fragment
+{"Action":"pass","Package":"answers/ada/01_greet","Test":"greets_a_name","Elapsed":0.001}
+{"Action":"pass","Package":"answers/ada/01_greet","Test":"greets_the_world","Elapsed":0.001}
+{"Action":"pass","Package":"answers/ada/01_greet","Test":"keeps_the_name_as_written","Elapsed":0.001}
+{"Action":"pass","Package":"answers/ada/01_greet","Elapsed":0.412}
+{"Action":"pass","Package":"answers/bob/01_greet","Test":"greets_a_name","Elapsed":0.001}
+{"Action":"fail","Package":"answers/bob/01_greet","Test":"greets_the_world","Elapsed":0.001,"Output":"panic: world\n  at assert\n  at main.greets_the_world\n"}
+```
+
+- `Action` is `pass` or `fail`. A directory's own object fails when
+  one of its tests did, or when the answer does not compile; it is
+  `skip` for a directory with no tests.
+- `Package` is the directory, so the student and the exercise are in
+  it.
+- `Test` is the test's name. A point a test: a student's grade for an
+  exercise is the number of objects with their directory, a `Test`
+  and `"Action":"pass"`.
+- `Elapsed` is in seconds.
+- `Output` is what a failing test printed. In a directory's own
+  object it holds the compiler's errors when the answer did not
+  compile, which is how to tell that case from an answer that is
+  wrong: it has no test objects at all.
+
+The names are those of `go test -json`, so a tool that reads the one
+reads the other. The command ends with status 1 when any test failed
+or any answer did not compile, and 0 when the whole class passed.
+
+A test that never ends is stopped after a minute and fails, so one
+answer with an endless loop does not hold the class.
+
 ## The chapters
 
 1. [Values, functions and printing](01-values-and-functions.md)
@@ -44,9 +115,13 @@ that passed and the tests there are.
 6. [Enums and match](06-enums-and-match.md)
 7. [Errors](07-errors.md)
 8. [Ownership: who may change what](08-ownership.md)
+9. [Interfaces and generics](09-interfaces-and-generics.md)
+10. [Tests: writing your own](10-tests.md)
+11. [Tasks and channels](11-tasks-and-channels.md)
+12. [The project: a calculator](12-a-calculator.md)
 
-The plan has twelve chapters, ending with an expression calculator;
-the rest come in later steps of docs/course.md.
+Forty-five exercises in all. The last three build one program, an
+expression calculator.
 
 ## Teacher's notes
 
@@ -285,3 +360,160 @@ code/08_no_amp.dx:7:15: parameter scores of add_bonus is mut; pass it as &scores
 
 **For discussion.** `add_title` and `titled` do the same work. Which
 would you rather call from a program of ten thousand lines, and why?
+
+### Chapter 9: interfaces and generics
+
+**What it is for.** One function for many types: by what a type can
+do, an interface, and by leaving the type open, a generic. Two
+sessions of about an hour.
+
+**What students meet.** A type that lacks a method of the interface
+is refused where it is used as one, and the message names the method:
+
+```dx fails=code/09_not_a_shape.dx
+interface Shape {
+    fn area() -> int
+}
+
+struct Square {
+    side: int
+}
+
+fn (s: Square) area() -> int => s.side * s.side
+
+struct Circle {
+    radius: int
+}
+
+fn describe[T: Shape](s: T) -> string => f"area {s.area()}"
+
+fn main() {
+    println(describe(Square{ side: 3 }))
+    println(describe(Circle{ radius: 2 }))
+}
+```
+
+```text error
+code/09_not_a_shape.dx:19:21: Circle does not satisfy Shape: it has no method area
+1 error(s)
+```
+
+A student who returns a value of type `T` from a generic function, or
+keeps one in a `let mut`, is told to copy it and to ask for
+`copyable`, as `largest` does in the worked example.
+
+**For discussion.** `position` needs `==` and `largest_at` needs `<`.
+What would a function that sorts a list need, and one that removes its
+repeats?
+
+### Chapter 10: tests
+
+**What it is for.** Choosing test cases: the ordinary one, the edge of
+each rule, zero and nothing, and the case that tells two mistakes
+apart. One session of an hour and a half.
+
+**What students meet.** `assert` wants a condition, a `bool`, and a
+value alone is not one:
+
+```dx fails=code/10_not_a_bool.dx
+fn double(n: int) -> int => n * 2
+
+@test fn doubles() => assert(double(4), "double(4)")
+
+fn main() => println(f"{double(4)}")
+```
+
+```text error
+code/10_not_a_bool.dx:3:36: cannot use a value of type int as bool in argument cond of assert
+1 error(s)
+```
+
+They also write a checker with one comparison and are surprised that
+four wrong functions pass it; the names of the failing tests say
+which.
+
+**For discussion.** Your checker for `abs` passes the right function
+and refuses four wrong ones. Does that prove the function right? What
+would?
+
+### Chapter 11: tasks and channels
+
+**What it is for.** Work done at the same time, and values passed
+between the workers. Two sessions of about an hour.
+
+**What students meet.** Tasks may not change the same list at once.
+The compiler refuses it before the program runs, where another
+language would give a wrong answer now and then:
+
+```dx fails=code/11_shared_list.dx
+import "task"
+
+fn main() {
+    let mut squares = [int][]
+    with s = task.scope() {
+        for n in 1..=3 {
+            s.start(fn() {
+                squares.push(n * n)
+                return Ok
+            })
+        }
+        s.wait() or panic("a task failed")
+    }
+    println(f"{squares}")
+}
+```
+
+```text error
+code/11_shared_list.dx:8:17: this task changes squares and is started in a loop, so several would change it at once; collect the parts through handles instead
+1 error(s)
+```
+
+In this course the way to collect the parts is a channel, as `total`
+does. They also forget `close`, and the program waits for ever on a
+channel nobody will send on: have them say which loop is waiting.
+
+**For discussion.** Two cooks take from one channel of orders. What
+can you say about the order the dishes come out in, and what can you
+not?
+
+### Chapter 12: the project
+
+**What it is for.** A program in parts, each tested alone, each built
+on the one before; a recursive type; errors that carry their place.
+Three sessions, one for each exercise, and the second is the hard one.
+
+**What students meet.** `?` passes an error to the caller, so the
+caller's result must be able to hold one:
+
+```dx fails=code/12_question_mark.dx
+import "strings"
+
+enum CalcError {
+    NotANumber(text: string)
+}
+
+fn number(text: string) -> Result[int, CalcError] {
+    let n = strings.parse_int(text) or return Err(NotANumber(text: text))
+    return Ok(n)
+}
+
+fn double(text: string) -> int {
+    let n = number(text)?
+    return n * 2
+}
+
+fn main() => println(f"{double("21")}")
+```
+
+```text error
+code/12_question_mark.dx:13:25: ? on a Result needs the enclosing function to return a Result; it returns int
+1 error(s)
+```
+
+In `term` and `expression` they join the new factor on the wrong
+side, and `10 - 4 - 3` comes out as 9: the test on grouping from the
+left names it.
+
+**For discussion.** The calculator does not read `-3` or `2 ^ 10`.
+Which of the three steps would each change, and which tests would you
+write first?

@@ -16,4 +16,4 @@ fn count_primes(limit: int) -> int {
     return count
 }
 
-fn main() => print(f"{count_primes(3000000)} primes below 3000000")
+fn main() => println(f"{count_primes(3000000)} primes below 3000000")

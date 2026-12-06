@@ -48,11 +48,11 @@ fn deep(n: int, acc: u64) -> u64 {
 fn on_a_task(done: chan u64) => done <- deep(0, 1)
 
 fn main() {
-    print(f"{chain(1)} {mix(1, 2)} {rotr(1, 1)} {rare(21)}")
+    println(f"{chain(1)} {mix(1, 2)} {rotr(1, 1)} {rare(21)}")
     // On a task's stack, the smallest there is.
     let done = chan u64(1)
     let tasks = task.group()
     let d = done.copy()
     tasks.start(fn() { on_a_task(d) })
-    print(f"{<-done or 0}")
+    println(f"{<-done or 0}")
 }

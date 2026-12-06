@@ -14,11 +14,11 @@ fn main() {
     let mut pid = 0
     unsafe { pid = fork() as int }
     if pid == 0 {
-        print("child " + rand.hex(16))
+        println("child " + rand.hex(16))
         unsafe { _exit(0 as ffi.c_int) }
     }
     let mut status = 0 as ffi.c_int
     unsafe { discard waitpid(pid as ffi.c_int, &status, 0 as ffi.c_int) }
-    print("parent " + rand.hex(16))
-    print(f"before {before.len()}")
+    println("parent " + rand.hex(16))
+    println(f"before {before.len()}")
 }

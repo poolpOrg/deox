@@ -238,12 +238,12 @@ fn selftest() -> Result[(), TarError] {
     roots.push("src")
     create("a.tar", roots)?
     let plain = os.read_file("a.tar")?
-    print(f"archive: {plain.len()} bytes, {plain.len() / 512} blocks")
-    for line in list_with("a.tar", true)? { print(line) }
-    print(verdict(extract("a.tar", "out")))
-    print(f"extracted tree matches: {same_tree("src", "out/src")?}")
-    print(f"a time restored: {os.stat("out/src/hello.txt")?.modified == os.stat("src/hello.txt")?.modified}, to 2023: {os.stat("out/src/sub")?.modified / 1_000_000_000 / 86400 == 19676}")
-    print(f"a link restored: greeting -> {os.read_link("out/src/greeting")?}, {os.read_file("out/src/greeting")?.len()} bytes through it")
+    println(f"archive: {plain.len()} bytes, {plain.len() / 512} blocks")
+    for line in list_with("a.tar", true)? { println(line) }
+    println(verdict(extract("a.tar", "out")))
+    println(f"extracted tree matches: {same_tree("src", "out/src")?}")
+    println(f"a time restored: {os.stat("out/src/hello.txt")?.modified == os.stat("src/hello.txt")?.modified}, to 2023: {os.stat("out/src/sub")?.modified / 1_000_000_000 / 86400 == 19676}")
+    println(f"a link restored: greeting -> {os.read_link("out/src/greeting")?}, {os.read_file("out/src/greeting")?.len()} bytes through it")
 
     // Compressed, by the name on writing and by the first bytes on
     // reading: the last archive is gzip under a name that says nothing.
@@ -252,10 +252,10 @@ fn selftest() -> Result[(), TarError] {
         let packed = os.read_file(name)?
         let dest = "out-" + name
         let got = verdict(extract(name, dest))
-        print(f"{name}: {archive.detect(packed).name()}, smaller: {packed.len() < plain.len()}, {got}, tree matches: {same_tree("src", dest + "/src")?}")
+        println(f"{name}: {archive.detect(packed).name()}, smaller: {packed.len() < plain.len()}, {got}, tree matches: {same_tree("src", dest + "/src")?}")
     }
     os.write_file("renamed.bin", os.read_file("a.tar.gz")?)?
-    print(f"renamed.bin: {list("renamed.bin")?.len()} members listed")
+    println(f"renamed.bin: {list("renamed.bin")?.len()} members listed")
 
     // One flipped bit in the second header.
     let mut bad = ""
@@ -263,19 +263,19 @@ fn selftest() -> Result[(), TarError] {
     bad.push_byte(plain[512 + 2] ^ 0x01)
     bad.push(plain[512 + 3..])
     os.write_file("flipped.tar", bad)?
-    print(f"flipped bit: {verdict(extract("flipped.tar", "out2"))}")
+    println(f"flipped bit: {verdict(extract("flipped.tar", "out2"))}")
     os.write_file("short.tar", plain[..plain.len() - 2 * 512 - 100])?
-    print(f"cut short: {verdict(extract("short.tar", "out3"))}")
+    println(f"cut short: {verdict(extract("short.tar", "out3"))}")
     os.write_file("text.tar", strings.repeat("this is not an archive\n", 40))?
-    print(f"not an archive: {verdict(extract("text.tar", "out4"))}")
+    println(f"not an archive: {verdict(extract("text.tar", "out4"))}")
     let zst = os.read_file("a.tar.zst")?
     os.write_file("short.tar.zst", zst[..zst.len() / 2])?
-    print(f"a compressed archive cut short: {verdict(extract("short.tar.zst", "out5"))}")
+    println(f"a compressed archive cut short: {verdict(extract("short.tar.zst", "out5"))}")
 
     // Archives whose names try to leave the directory.
     for name in ["../escaped", "/tmp/deox-tar-absolute", "ok/../../escaped"] {
         hostile("evil.tar", [('f', name, "")])?
-        print(f"{name}: {verdict(extract("evil.tar", "jail"))}")
+        println(f"{name}: {verdict(extract("evil.tar", "jail"))}")
     }
     // Archives that plant a link and then write through it: to a
     // directory beside the jail, to an absolute path, and one level down.
@@ -289,7 +289,7 @@ fn selftest() -> Result[(), TarError] {
             ('f', planted + "/deox-tar-through", ""),
         ])?
         os.remove_all("jail")?
-        print(f"{planted} -> {target}: {verdict(extract("evil.tar", "jail"))}")
+        println(f"{planted} -> {target}: {verdict(extract("evil.tar", "jail"))}")
     }
     // A link, then a directory of the same name whose mode would land
     // on the link's target, then a file of the same name, which takes
@@ -297,12 +297,12 @@ fn selftest() -> Result[(), TarError] {
     os.write_file("beside/victim", "intact\n")?
     hostile("evil.tar", [('l', "door", "../beside"), ('d', "door/", "")])?
     os.remove_all("jail")?
-    print(f"door -> ../beside, then door/: {verdict(extract("evil.tar", "jail"))}")
+    println(f"door -> ../beside, then door/: {verdict(extract("evil.tar", "jail"))}")
     hostile("evil.tar", [('l', "door", "../beside/victim"), ('f', "door", "")])?
     os.remove_all("jail")?
-    print(f"door -> ../beside/victim, then door: {verdict(extract("evil.tar", "jail"))}; door is a file: {os.is_file("jail/door") && !os.is_link("jail/door")}; victim {strings.trim_space(os.read_file("beside/victim")?)}")
+    println(f"door -> ../beside/victim, then door: {verdict(extract("evil.tar", "jail"))}; door is a file: {os.is_file("jail/door") && !os.is_link("jail/door")}; victim {strings.trim_space(os.read_file("beside/victim")?)}")
     let beside_mode = os.stat("beside")?.mode & 0o777
-    print(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/deox-tar-absolute") || os.exists("beside/deox-tar-through") || os.exists("/tmp/deox-tar-through") || beside_mode != beside_before}")
+    println(f"anything escaped: {os.exists("escaped") || os.exists("/tmp/deox-tar-absolute") || os.exists("beside/deox-tar-through") || os.exists("/tmp/deox-tar-through") || beside_mode != beside_before}")
     os.chdir("/")?
     os.remove_all(dir)?
     return Ok
@@ -318,7 +318,7 @@ fn main() -> ()! {
         for i in 3..args.len() { paths.push((args.get(i) or "")) }
         create(args.get(2) or "", paths)?
     } else if cmd == "t" && args.len() == 3 {
-        for line in list(args.get(2) or "")? { print(line) }
+        for line in list(args.get(2) or "")? { println(line) }
     } else if cmd == "x" && args.len() == 4 {
         let rep = extract(args.get(2) or "", args.get(3) or "")?
         for f in rep.failed { eprint(f"tar: {f.name}: {f.why}") }

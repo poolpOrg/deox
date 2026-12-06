@@ -69,7 +69,7 @@ fn run(args: List[string]) -> Result[string, Problem] {
 
 fn main() {
     match run(os.args()) {
-        Ok(digest) => print(digest)
+        Ok(digest) => println(digest)
         Err(e)     => {
             eprint(f"b3: {e.message()}")
             os.exit(1)

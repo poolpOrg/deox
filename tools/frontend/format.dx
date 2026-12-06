@@ -483,9 +483,9 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
         sb.push(res.show(&p))
         if d.from.len() > 0 { sb.push(" from " + d.from) }
     }
-    if d.where.len() > 0 {
+    if d.where_.len() > 0 {
         let mut cs = [string][]
-        for c in d.where {
+        for c in d.where_ {
             if let Some(eq) = c.equal {
                 cs.push(p.opt_type(c.left) + " == " + eq.show(&p))
             } else {
@@ -767,6 +767,8 @@ fn lit_text(l: BasicLit) -> string {
 // on one, else a statement a line. A one-line block whose statement a
 // too-long line had wrapped (see fit) opens, as it would on the next run.
 fn (p: mut Printer) block(b: Block) -> string {
+    // A body written => stmt stays so, as a braced one stays braced.
+    if b.arrow && b.stmts.len() == 1 { return "=> " + p.stmt(b.stmts[0]) }
     if p.one_line(b.at, b.end) {
         if b.stmts.len() == 0 { return "{ }" }
         let ci = p.ci
@@ -1124,7 +1126,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             p.opt_expr(x.lo) + op + p.opt_expr(x.hi)
         }
         CallExpr(x)      => {
-            if x.as {
+            if x.as_ {
                 let v = if x.args.len() > 0 { p.opt_expr(x.args[0].value) } else { "" }
                 v + " as " + p.opt_expr(x.fun)
             } else {

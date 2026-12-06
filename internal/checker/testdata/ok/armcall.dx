@@ -13,9 +13,9 @@ fn main() {
     let r: Result[int, string] = Ok(5)
     match r {
         Ok(v)  => out.swap(Some(v))
-        Err(e) => print(e)
+        Err(e) => println(e)
     }
-    print(f"{slot.swap(None)}")
+    println(f"{slot.swap(None)}")
     let mut n = 0
     for k in 0..3 {
         match k % 2 {
@@ -23,5 +23,5 @@ fn main() {
             _ => bump(&n)
         }
     }
-    print(f"{n}")
+    println(f"{n}")
 }

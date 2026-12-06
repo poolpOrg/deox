@@ -101,15 +101,20 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   directly by its `)`, is a command (§19b).
 - Keywords (reserved): `fn let mut pub if else for while loop match
   return break continue select chan onexit onerror unsafe asm extern
-  own shared discard or true false nil`. Using one
+  own shared discard or in as with where true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
   `var x = ...` is told it is written `let mut x = ...`.
-- Contextual keywords: `with in link where`, and
+  `in`, `as`, `with` and `where` each stand in one place of the grammar
+  and are reserved all the same: a word that reads as part of a
+  statement is not also a name in it, so `for in in xs` is an error and
+  not a loop over a variable `in`. Two forms keep their word: an `asm`
+  operand's direction, `in(reg) x` (§12), and a build condition's
+  `with("name")` (§16).
+- Contextual keywords: `link`, and
   the words that open a declaration, `type struct enum interface
   import unit const`. Each is a keyword in the one place the grammar expects it,
-  where no name can stand, and an ordinary name everywhere else: `with
-  x = ...` opening a statement, `where T: ...` after a result type,
-  `for x in xs`, `link "lib"` opening a declaration. A declaration stands at package level, where nothing
+  where no name can stand, and an ordinary name everywhere else:
+  `link "lib"` opening a declaration. A declaration stands at package level, where nothing
   begins with a name, so `type Port = u16` and `struct Token {` are
   declarations there (as `type Item` is in an interface) and `type` is
   a name in a struct's fields, a parameter list and a function body. So
@@ -126,8 +131,9 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `close`, `print`, `println`, `panic` and the like are ordinary
   functions, not keywords. `println(s)` writes a line and `print(s)`
   the text alone, each to standard output or, with `to: w`, to
-  anything with a `write` method (SPEC §5.5). Until #899 is done
-  `print` still adds a newline, as it always has.
+  anything with a `write` method (SPEC §5.5); `eprintln(s)` and
+  `eprint(s)` are the same pair for standard error. Until #899 is done
+  `print` and `eprint` still add a newline, as they always have.
 
 A doc comment is one or more `///` lines directly above what it
 documents, with no blank line between: a declaration, above its
@@ -727,6 +733,11 @@ loop { break }
 if let Some(v) = lookup(key) { use(v) } else { }
 while let Some(x) = it.next() { consume(x) }
 
+for x in xs => total += x              // a body of one statement
+while n > 0 => n -= 1
+if n < 0 => return "neg" else if n == 0 => return "zero" else => return "pos"
+let size = if total > 10 => "big" else => "small"
+
 match code {
     200 | 204         => ok()
     400..=499         => client_error(code)
@@ -735,6 +746,19 @@ match code {
     _                 => other()
 }
 ```
+
+The body of an `if`, an `else`, a `for` or a `while` is a block or
+`=> statement`, as a function's is (§3): the block of that one
+statement, checked and compiled as it. What follows `=>` is what a
+`match` arm takes, an expression (a call, a `return`, a `break`, a
+`continue`), one assignment or one send, or a statement that has a
+body of its own, an `if`, a `for`, a `while` or a `loop`:
+`for x in xs => for y in ys => f(x, y)`. A `let` does not follow `=>`:
+it is written in a block, and after `=>`, a `{` opens one. A function's
+`=>` and an arm's take what they took, and so no loop. The two forms mix, `if c { ... } else => x`, and an
+`else` may begin the next line after either. An `else` belongs to the
+nearest `if` that has none: in `if a => if b => x else => y`, the inner
+one, and braces give it to the outer, `if a { if b => x } else => y`. `loop`, `with` and `unsafe` take a block only.
 
 An arm may carry a guard, `pattern if cond =>`: the arm is taken when
 the pattern matches and the condition holds, and the arms below are
@@ -1924,7 +1948,9 @@ when the whole declaration then fits in 100 columns; any other body is a
 block, and an expression body too long for one line opens into the
 block it stands for (§3). A comment inside the block keeps it. A
 `match` arm's `=> { x }`, with `x` an expression, an assignment or a
-send, loses its braces when `x` prints on one line.
+send, loses its braces when `x` prints on one line. The body of an
+`if`, an `else`, a `for` or a `while` stays in the form it was written
+in, a block or `=> statement` (§8): neither is rewritten into the other.
 
 ```
 fn area(r: f64) -> f64 => 3.14159 * r * r
