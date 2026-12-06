@@ -6,6 +6,11 @@
 // the compiler on PATH is the one the playground shows, and a crash in
 // it is a 4xx and not a dead service.
 //
+// POST /api/test takes an exercise of the course (docs/course.md): a
+// package's files as JSON, its starter and its tests, which the service
+// builds with `deox web -test` into a module the page runs with
+// /api/deox_test.js, each test in a fresh instance.
+//
 // From the repository's root, with a deox on PATH that can build for
 // wasi/wasm32:
 //
@@ -32,6 +37,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,6 +47,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -115,7 +123,11 @@ func newServer(o options) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/api/compile", s.api(s.compile))
 	mux.Handle("/api/fmt", s.api(s.format))
+	mux.Handle("/api/test", s.api(s.test))
 	mux.Handle("/api/host.js", s.api(s.hostJS))
+	// deox_test.js imports ./deox_host.js: the host under that name too.
+	mux.Handle("/api/deox_host.js", s.api(s.hostJS))
+	mux.Handle("/api/deox_test.js", s.api(s.testsJS))
 	mux.Handle("/api/health", s.api(s.health))
 	mux.Handle("/api/", s.api(http.NotFound))
 	if o.Htdocs != "" {
@@ -187,7 +199,13 @@ func (s *server) compile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	key := sha256.Sum256(src)
+	s.module(w, r, sha256.Sum256(src), func(ctx context.Context) ([]byte, []byte, error) { return s.build(ctx, src) })
+}
+
+// module answers a request for a module: from the cache by key, else
+// from build, run in one of the slots and under the timeout. A build
+// the compiler refused is a 422 with what it said.
+func (s *server) module(w http.ResponseWriter, r *http.Request, key [sha256.Size]byte, build func(context.Context) ([]byte, []byte, error)) {
 	if wasm, ok := s.cache.get(key); ok {
 		w.Header().Set("X-Cache", "hit")
 		w.Header().Set("Content-Type", "application/wasm")
@@ -206,7 +224,7 @@ func (s *server) compile(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
-	wasm, out, err := s.build(r.Context(), src)
+	wasm, out, err := build(r.Context())
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		http.Error(w, fmt.Sprintf("the compile took longer than %s and was stopped", s.opts.Timeout), http.StatusGatewayTimeout)
@@ -252,6 +270,107 @@ func (s *server) build(ctx context.Context, src []byte) (wasm, out []byte, err e
 		return nil, out, err
 	}
 	wasm, err = os.ReadFile(filepath.Join(tmp, "out", "app.wasm"))
+	if err != nil {
+		return nil, out, fmt.Errorf("the compiler succeeded without a module: %w", err)
+	}
+	return wasm, out, nil
+}
+
+// exercise is the body of POST /api/test: a package's files by name.
+type exercise struct {
+	Files map[string]string `json:"files"`
+}
+
+// fileName is what a file of an exercise may be called: a plain name,
+// so that no file is written outside the package's directory.
+var fileName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}\.dx$`)
+
+// maxFiles bounds the files of one exercise.
+const maxFiles = 8
+
+// test is POST /api/test: the body's package, its starter and its
+// tests, built by `deox web -test` into the module of its tests.
+func (s *server) test(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.readSource(w, r)
+	if !ok {
+		return
+	}
+	var ex exercise
+	if err := json.Unmarshal(body, &ex); err != nil {
+		http.Error(w, "the request is not JSON of the form {\"files\": {\"name.dx\": \"source\"}}: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(ex.Files) == 0 || len(ex.Files) > maxFiles {
+		http.Error(w, fmt.Sprintf("an exercise has 1 to %d files, and this one has %d", maxFiles, len(ex.Files)), http.StatusBadRequest)
+		return
+	}
+	names := make([]string, 0, len(ex.Files))
+	tests := 0
+	for name := range ex.Files {
+		if !fileName.MatchString(name) {
+			http.Error(w, fmt.Sprintf("%q is not a file name an exercise has: lower case letters, digits and _, then .dx", name), http.StatusBadRequest)
+			return
+		}
+		if strings.HasSuffix(name, "_test.dx") {
+			tests++
+		}
+		names = append(names, name)
+	}
+	if tests == 0 {
+		http.Error(w, "an exercise has a _test.dx file, and this one has none", http.StatusBadRequest)
+		return
+	}
+	sort.Strings(names)
+	// The key holds every name and every file, each ended by a byte no
+	// name or source has where it ends, and says it is a test module.
+	h := sha256.New()
+	io.WriteString(h, "test\x00")
+	for _, name := range names {
+		fmt.Fprintf(h, "%s\x00%d\x00%s", name, len(ex.Files[name]), ex.Files[name])
+	}
+	var key [sha256.Size]byte
+	copy(key[:], h.Sum(nil))
+	s.module(w, r, key, func(ctx context.Context) ([]byte, []byte, error) { return s.buildTests(ctx, ex.Files) })
+}
+
+// buildTests runs `deox web -test` on the files in a fresh package
+// directory. The compiler names a package's files by their whole path,
+// so the directory is cut from what it says: a diagnostic names
+// greet.dx and not a temporary path. It returns the module of the
+// tests, or the compiler's output with its error.
+func (s *server) buildTests(ctx context.Context, files map[string]string) (wasm, out []byte, err error) {
+	tmp, err := os.MkdirTemp("", "deox-play-test-")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.RemoveAll(tmp)
+	if err := os.Mkdir(filepath.Join(tmp, "ex"), 0o755); err != nil {
+		return nil, nil, err
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(tmp, "ex", name), []byte(text), 0o644); err != nil {
+			return nil, nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.opts.Timeout)
+	defer cancel()
+	cmd := s.command(ctx, "web", "-test", "-o", "out", "ex")
+	cmd.Dir = tmp
+	out, err = cmd.CombinedOutput()
+	dirs := []string{filepath.Join(tmp, "ex")}
+	if real, rerr := filepath.EvalSymlinks(dirs[0]); rerr == nil && real != dirs[0] {
+		dirs = append(dirs, real)
+	}
+	for _, d := range append(dirs, "ex") {
+		out = bytes.ReplaceAll(out, []byte(d+string(filepath.Separator)), nil)
+	}
+	if ctx.Err() != nil {
+		return nil, out, ctx.Err()
+	}
+	if err != nil {
+		return nil, out, err
+	}
+	wasm, err = os.ReadFile(filepath.Join(tmp, "out", "tests.wasm"))
 	if err != nil {
 		return nil, out, fmt.Errorf("the compiler succeeded without a module: %w", err)
 	}
@@ -314,6 +433,19 @@ func (s *server) hostJS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	io.Copy(w, strings.NewReader(cgen.WebHost()))
+}
+
+// testsJS is GET /api/deox_test.js: what runs a module of tests in the
+// page (runtime/deox_test.js), which imports the host beside it.
+func (s *server) testsJS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	io.Copy(w, strings.NewReader(cgen.WebTests()))
 }
 
 // health is GET /api/health, for whatever watches the service.

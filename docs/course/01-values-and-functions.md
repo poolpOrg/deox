@@ -51,6 +51,10 @@ tests from the exercise's directory:
 deox test .
 ```
 
+On the website, the button under an exercise opens it in the
+playground, where **Run the tests** does the same with nothing to
+install.
+
 Each test that passes is a point. At the start every test fails and
 says which function is left to write. Edit the functions until every
 line says `ok`. Do not change the tests: they are what grades you.
