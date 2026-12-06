@@ -19,11 +19,11 @@ fn main() {
     // An argument is evaluated before the hold, so it may use the handle.
     h.xs.push(h.next())
     h.xs.sort(fn(a, b) => a < b)
-    print(f"{h.xs[0]} {h.xs[1]} {h.xs[2]} {h.n}")
+    println(f"{h.xs[0]} {h.xs[1]} {h.xs[2]} {h.n}")
     let other = h.copy()
     h.xs.sort(fn(a, b) {
         for i in 0..1000 { other.xs.push(i) }
         return a < b
     })
-    print("not reached")
+    println("not reached")
 }

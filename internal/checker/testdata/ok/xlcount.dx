@@ -29,7 +29,7 @@ fn mk(n: int) -> ref mut Noisy {
 
 fn next(i: mut int) -> int {
     i += 1
-    print(f"index asked {i}")
+    println(f"index asked {i}")
     return i - 1
 }
 
@@ -48,25 +48,25 @@ fn main() {
         let first = h.items.get(0) or return
         h.hits += 1
         h.state = State.Idle
-        print(f"{a} {first} {h.hits}")
+        println(f"{a} {first} {h.hits}")
     }
     for it in h.items {
         h.hits += 1
-        print(f"{it} {h.hits}")
+        println(f"{it} {h.hits}")
     }
     {
         let a = h.label()
-        print(a)
+        println(a)
     }
 
     // A match holds its subject; an arm that binds nothing may replace it.
     match h.state {
-        Running(job) => print(job)
+        Running(job) => println(job)
         Idle         => h.state = State.Running(job: "restarted")
     }
     if let Running(job) = h.state {
         h.hits += 10
-        print(f"{job} {h.hits}")
+        println(f"{job} {h.hits}")
     } else {
         h.state = State.Idle
     }
@@ -77,12 +77,12 @@ fn main() {
     k.hit()
     k.items.push("x")
     k.items.push("y")
-    print(f"{h.name} {h.hits} {h.items.len()}")
+    println(f"{h.name} {h.hits} {h.items.len()}")
 
     // A while let lets go of its subject each round and when it ends.
     let mut i = 0 as int
     while let Some(it) = h.items.get(i) {
-        print(it)
+        println(it)
         i += 1
     }
     k.items.clear()
@@ -98,7 +98,7 @@ fn main() {
             q
         }
         h.hits += 1
-        print(f"{j} {n} {h.hits}")
+        println(f"{j} {n} {h.hits}")
     }
     k.state = State.Idle
     k.name = "again"
@@ -110,15 +110,15 @@ fn main() {
     let mut at = 0 as int
     {
         let name = ps[next(&at)].inner.name
-        print(name)
+        println(name)
     }
     let p = ref mut Pair{ inner: mk(4), n: 0 }
     let other = p.copy()
     {
         let name = p.inner.name
         p.n += 1
-        print(f"{name} {p.n}")
+        println(f"{name} {p.n}")
     }
     other.inner = mk(5)
-    print(p.inner.name)
+    println(p.inner.name)
 }

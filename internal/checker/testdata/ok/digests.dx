@@ -20,7 +20,7 @@ import "crypto/subtle"
 
 // Any hash, fed in two pieces: what the Hash interface is for.
 fn fingerprint[H: hash.Hash + copyable](h: H, a: string, b: string) -> string {
-    let mut state = h.copy()
+    let mut state = h
     state.update(a)
     state.update(b)
     return hex.encode(state.sum())
@@ -88,7 +88,7 @@ fn main() {
 
     // Constant-time comparison and selection.
     let other = hmac.sum(sha1.hash, key, msg + ".")
-    println(f"{subtle.equal(tag, tag.copy())} {subtle.equal(tag, other)} {hmac.equal(tag, tag[..10])}")
+    println(f"{subtle.equal(tag, tag)} {subtle.equal(tag, other)} {hmac.equal(tag, tag[..10])}")
     println(f"{hex.encode(subtle.xor("\x0f\xf0\xaa", "\xff\xff\xff") or "")} {subtle.choose(subtle.eq_u64(3, 3), "yes", "no!") or ""}")
 
     // Random bytes: only what never varies can be printed.

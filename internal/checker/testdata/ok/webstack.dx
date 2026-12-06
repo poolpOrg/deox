@@ -56,27 +56,27 @@ fn websockets(addr: string) -> Result[(), Error] {
     o.subprotocols.push("shout.v2")
     o.subprotocols.push("shout.v1")
     let mut c = websocket.dial(f"ws://{addr}/ws", o)?
-    print(f"websocket: subprotocol {c.subprotocol()}, compressed {c.is_compressed()}")
+    println(f"websocket: subprotocol {c.subprotocol()}, compressed {c.is_compressed()}")
     c.write_text("hello, websocket")?
-    print("  " + show(c.read()?))
+    println("  " + show(c.read()?))
     c.write_binary(strings.repeat("abc", 30000))?
-    print("  " + show(c.read()?))
+    println("  " + show(c.read()?))
     let mut w = c.text_writer()?
     for part in ["a message ", "written ", "in parts"] { w.write(part)? }
     w.close()?
-    print("  " + show(c.read()?))
+    println("  " + show(c.read()?))
     c.ping("ping")?
     c.write_text("after a ping")?
-    print(f"  {show(c.read()?)}, pongs {c.pongs()}")
+    println(f"  {show(c.read()?)}, pongs {c.pongs()}")
     match c.write_text("\xff\xfe") {
-        Ok(_)  => print("  sent text that is not UTF-8")
-        Err(e) => print("  " + e.message())
+        Ok(_)  => println("  sent text that is not UTF-8")
+        Err(e) => println("  " + e.message())
     }
     c.close(websocket.normal, "done")?
-    print("  closed")
+    println("  closed")
     match websocket.dial(f"ws://{addr}/sum", websocket.options()) {
-        Ok(_)  => print("  upgraded a page that is none")
-        Err(e) => print("  " + e.message())
+        Ok(_)  => println("  upgraded a page that is none")
+        Err(e) => println("  " + e.message())
     }
     return Ok(())
 }
@@ -97,7 +97,7 @@ fn adder(cc: http2.ClientConn, base: string, n: int, out: chan (int, string), wg
 fn http2s(addr: string) -> Result[(), Error] {
     let base = "http://" + addr
     let cc = http2.connect(net.dial(addr)?, http2.client())
-    print("http2: " + sum(cc, base, "1 2 3")?)
+    println("http2: " + sum(cc, base, "1 2 3")?)
     // Twelve requests at once on the one connection, each answered
     // with its own sum.
     let out = chan (int, string)(12)
@@ -118,19 +118,19 @@ fn http2s(addr: string) -> Result[(), Error] {
         let (n, body) = <-out or break
         if body == f"HTTP/2 POST sum={n * (n + 1) / 2}" { right += 1 }
     }
-    print(f"  {right} of 12 concurrent requests answered right")
+    println(f"  {right} of 12 concurrent requests answered right")
     let missing = cc.send(http.client().outgoing(http.request("GET", base + "/nowhere", "")?)?, chan ()())?
-    print(f"  {missing.status} {missing.body}")
+    println(f"  {missing.status} {missing.body}")
     let big = sum(cc, base, strings.repeat("7 ", 200000))?
-    print("  a body of 400000 bytes: " + big)
+    println("  a body of 400000 bytes: " + big)
     cc.close()
     match sum(cc, base, "1") {
-        Ok(_)  => print("  a request on a closed connection")
-        Err(e) => print("  " + e.message())
+        Ok(_)  => println("  a request on a closed connection")
+        Err(e) => println("  " + e.message())
     }
     // The same port and handler, in HTTP/1.1.
     let plain = http.post(base + "/sum", "text/plain", "40 2")?
-    print("http: " + plain.body)
+    println("http: " + plain.body)
     return Ok(())
 }
 
@@ -149,6 +149,6 @@ fn main() -> Result[(), Error] {
     http2s(addr)?
     ctx.cancel()
     discard <-over
-    print("server stopped")
+    println("server stopped")
     return Ok(())
 }

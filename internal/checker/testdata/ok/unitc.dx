@@ -36,5 +36,5 @@ fn main() {
         len = cabsf(Offset{ x: 6.0, y: 8.0 })
     }
     let r = Reading{ temp: 293.5, ticks: 7 }
-    print(f"{d} {flat} {len} {r.temp} {r.ticks}")
+    println(f"{d} {flat} {len} {r.temp} {r.ticks}")
 }
