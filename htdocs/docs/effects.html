@@ -812,9 +812,9 @@ example is accepted as written:</p>
 already, and it only stores <code>f</code> in the command; the runtime's loop
 starts it. A named function still works where it reads better,
 <code>ui.task(load)</code>.</p>
-<p><code>ui.task_for(arg, f)</code> exists only because a closure could not carry
-the argument. With the rule it has no use a closure does not cover
-(choice 4).</p>
+<p><code>ui.task_for(arg, f)</code> existed only because a closure could not carry
+the argument. With the rule it had no use a closure does not cover, and
+it was removed (choice 4, #960).</p>
 <h3 id="tests-the-change-would-come-with"><a href="#tests-the-change-would-come-with">Tests the change would come with</a></h3>
 <p>In internal/checker/testdata/err/fneffects.dx, beside step 6's: a
 closure that waits, handed to a function that stores it, accepted
@@ -858,9 +858,10 @@ trust than a rule and a list. std/js's <code>run</code> is a builtin, which
 choice 2 leaves counted, so it stays on the list, as the one
 builtin known to run its function as a task. A spawned call is not
 a closure argument and keeps its own treatment.</li>
-<li>**<code>ui.task_for</code> is removed** (recommended), since std/ui has no
+<li>**<code>ui.task_for</code> is removed** (recommended), since std/ui had no
 users to break yet and a closure says the same with one function
-fewer; or kept as a shorthand for the case of one text argument.</li>
+fewer; or kept as a shorthand for the case of one text argument.
+Taken: #960 removed it.</li>
 <li><strong>Where it is written down.</strong> SPEC's effects section gains the rule
 and the cases above, and docs/chapters/effects.md a paragraph and an
 example, in the PR that builds it.</li>
@@ -882,9 +883,9 @@ field, each refused as before. internal/checker/testdata/ok/handover.dx
 is std/ui's shape in small, a <code>@noblock</code> update that returns a command
 around a closure that waits: it runs under both backends
 (internal/cgen's <code>TestPrograms</code> and <code>TestLLVMBackend</code>). SPEC's effects
-section and docs/chapters/effects.md state the rule. std/ui's own
-change, <code>ui.task</code> given a closure in an update and <code>ui.task_for</code>
-removed, is the main lane's, on the files of #743.</p>
+section and docs/chapters/effects.md state the rule (#947). std/ui's
+own change followed in #960, by the main lane: <code>ui.task</code> is given a
+closure in an update, and <code>ui.task_for</code> is gone.</p>
 <h2 id="bounded-time"><a href="#bounded-time">Bounded time</a></h2>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/464">#464</a>, step 3.
 What the four effects refuse makes the time of each operation
