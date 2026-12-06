@@ -224,7 +224,7 @@ imports a package that needs them.</p>
 <p>As <code>deox help</code> lists them; <code>deox help COMMAND</code> prints the flags of one:</p>
 <pre class="code">deox tokens FILE                 print the token stream
 deox parse FILE                  print the syntax tree
-deox check PATH                  type-check the package at PATH (a file or a directory)
+deox check PATH                  type-check the package at PATH (a file or a directory); DIR/... for every package below DIR
 deox emit PATH                   print the generated C
 deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
                                  check, emit and build take -target OS/ARCH to work for another platform
