@@ -76,9 +76,9 @@ SubjectPublicKeyInfo (RFC 8410), which is what <code>openssl genpkey
 <code>public_from_der</code> read them.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#seed_size"><code>pub let seed_size: size = 57</code></a></li>
-<li><a href="#public_key_size"><code>pub let public_key_size: size = 57</code></a></li>
-<li><a href="#signature_size"><code>pub let signature_size: size = 114</code></a></li>
+<li><a href="#seed_size"><code>pub let seed_size: int = 57</code></a></li>
+<li><a href="#public_key_size"><code>pub let public_key_size: int = 57</code></a></li>
+<li><a href="#signature_size"><code>pub let signature_size: int = 114</code></a></li>
 <li><a href="#public_key"><code>pub fn public_key(seed: string) -&gt; string!</code></a></li>
 <li><a href="#sign"><code>pub fn sign(seed: string, msg: string) -&gt; string!</code></a></li>
 <li><a href="#verify"><code>pub fn verify(public: string, msg: string, sig: string) -&gt; bool</code></a></li>
@@ -103,13 +103,13 @@ SubjectPublicKeyInfo (RFC 8410), which is what <code>openssl genpkey
 </ul>
 <h2>Constants</h2>
 <h3 id="seed_size"><a href="#seed_size">let seed_size</a></h3>
-<pre>pub let seed_size: size = 57</pre>
+<pre>pub let seed_size: int = 57</pre>
 <p>The size in bytes of a seed, the private key.</p>
 <h3 id="public_key_size"><a href="#public_key_size">let public_key_size</a></h3>
-<pre>pub let public_key_size: size = 57</pre>
+<pre>pub let public_key_size: int = 57</pre>
 <p>The size in bytes of a public key.</p>
 <h3 id="signature_size"><a href="#signature_size">let signature_size</a></h3>
-<pre>pub let signature_size: size = 114</pre>
+<pre>pub let signature_size: int = 114</pre>
 <p>The size in bytes of a signature.</p>
 <h2>Functions</h2>
 <h3 id="public_key"><a href="#public_key">fn public_key</a></h3>
@@ -169,9 +169,9 @@ version 0, no attributes and no public key attached.</p>
 <pre>pub enum Error {
     /// A seed or a public key is not 57 bytes long; `got` is its
     /// length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// A context is longer than 255 bytes; `got` is its length.
-    ContextLength(got: size)
+    ContextLength(got: int)
     /// The bytes are not the encoding of an Ed448 key that this package
     /// reads: PKCS #8 without attributes for a seed,
     /// SubjectPublicKeyInfo for a public key.

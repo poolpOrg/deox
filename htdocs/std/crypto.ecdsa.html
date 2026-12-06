@@ -94,7 +94,7 @@ its memory are OpenSSL&#39;s.</p>
 <li><a href="#Curve"><code>pub enum Curve { ... }</code></a>
 <ul>
 <li><a href="#Curve.name"><code>pub fn (c: Curve) name() -&gt; string</code></a></li>
-<li><a href="#Curve.size"><code>pub fn (c: Curve) size() -&gt; size</code></a></li>
+<li><a href="#Curve.size"><code>pub fn (c: Curve) size() -&gt; int</code></a></li>
 </ul>
 </li>
 <li><a href="#PrivateKey"><code>pub struct PrivateKey { ... }</code></a>
@@ -193,7 +193,7 @@ twice the size of the curve.</p>
 </div>
 <h4 id="Curve.size"><a href="#Curve.size">fn (Curve) size</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Curve">Curve</a>) size() -&gt; size</pre>
+<pre>pub fn (c: <a href="#Curve">Curve</a>) size() -&gt; int</pre>
 <p>The size in bytes of a coordinate, of a scalar and of each half of
 a fixed-width signature: 32, 48 or 66.</p>
 </div>

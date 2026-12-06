@@ -112,10 +112,10 @@ SubjectPublicKeyInfo (RFC 8410), which is what <code>openssl genpkey
 <code>public_from_der</code> read them.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#seed_size"><code>pub let seed_size: size = 32</code></a></li>
-<li><a href="#public_key_size"><code>pub let public_key_size: size = 32</code></a></li>
-<li><a href="#private_key_size"><code>pub let private_key_size: size = 64</code></a></li>
-<li><a href="#signature_size"><code>pub let signature_size: size = 64</code></a></li>
+<li><a href="#seed_size"><code>pub let seed_size: int = 32</code></a></li>
+<li><a href="#public_key_size"><code>pub let public_key_size: int = 32</code></a></li>
+<li><a href="#private_key_size"><code>pub let private_key_size: int = 64</code></a></li>
+<li><a href="#signature_size"><code>pub let signature_size: int = 64</code></a></li>
 <li><a href="#signer"><code>pub fn signer(private: string) -&gt; Signer!</code></a></li>
 <li><a href="#public_key"><code>pub fn public_key(private: string) -&gt; string!</code></a></li>
 <li><a href="#private_key"><code>pub fn private_key(seed: string) -&gt; string!</code></a></li>
@@ -149,17 +149,17 @@ SubjectPublicKeyInfo (RFC 8410), which is what <code>openssl genpkey
 </ul>
 <h2>Constants</h2>
 <h3 id="seed_size"><a href="#seed_size">let seed_size</a></h3>
-<pre>pub let seed_size: size = 32</pre>
+<pre>pub let seed_size: int = 32</pre>
 <p>The size in bytes of a seed, the private key.</p>
 <h3 id="public_key_size"><a href="#public_key_size">let public_key_size</a></h3>
-<pre>pub let public_key_size: size = 32</pre>
+<pre>pub let public_key_size: int = 32</pre>
 <p>The size in bytes of a public key.</p>
 <h3 id="private_key_size"><a href="#private_key_size">let private_key_size</a></h3>
-<pre>pub let private_key_size: size = 64</pre>
+<pre>pub let private_key_size: int = 64</pre>
 <p>The size in bytes of the long form of a private key: the seed
 followed by the public key.</p>
 <h3 id="signature_size"><a href="#signature_size">let signature_size</a></h3>
-<pre>pub let signature_size: size = 64</pre>
+<pre>pub let signature_size: int = 64</pre>
 <p>The size in bytes of a signature.</p>
 <h2>Functions</h2>
 <h3 id="signer"><a href="#signer">fn signer</a></h3>
@@ -237,13 +237,13 @@ checked to be a point: <code>verify</code> does that.</p>
 <pre>pub enum Error {
     /// A private key is neither a 32-byte seed nor 64 bytes, or a
     /// public key is not 32 bytes; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The second half of a 64-byte private key is not the public key
     /// of its first half.
     Mismatch
     /// A context is longer than 255 bytes, or empty where Ed25519ctx
     /// wants one; `got` is its length.
-    ContextLength(got: size)
+    ContextLength(got: int)
     /// The bytes are not the encoding of an Ed25519 key that this
     /// package reads: PKCS #8 without attributes for a private key,
     /// SubjectPublicKeyInfo for a public key.

@@ -107,9 +107,9 @@ has not.</p>
 <ul>
 <li><a href="#Kem.id"><code>pub fn (k: Kem) id() -&gt; u16</code></a></li>
 <li><a href="#Kem.name"><code>pub fn (k: Kem) name() -&gt; string</code></a></li>
-<li><a href="#Kem.public_size"><code>pub fn (k: Kem) public_size() -&gt; size</code></a></li>
-<li><a href="#Kem.enc_size"><code>pub fn (k: Kem) enc_size() -&gt; size</code></a></li>
-<li><a href="#Kem.private_size"><code>pub fn (k: Kem) private_size() -&gt; size</code></a></li>
+<li><a href="#Kem.public_size"><code>pub fn (k: Kem) public_size() -&gt; int</code></a></li>
+<li><a href="#Kem.enc_size"><code>pub fn (k: Kem) enc_size() -&gt; int</code></a></li>
+<li><a href="#Kem.private_size"><code>pub fn (k: Kem) private_size() -&gt; int</code></a></li>
 </ul>
 </li>
 <li><a href="#Kdf"><code>pub enum Kdf { ... }</code></a>
@@ -133,7 +133,7 @@ has not.</p>
 <ul>
 <li><a href="#Context.seal"><code>pub fn (c: mut Context) seal(aad: string, plaintext: string) -&gt; string!</code></a></li>
 <li><a href="#Context.open"><code>pub fn (c: mut Context) open(aad: string, sealed: string) -&gt; string!</code></a></li>
-<li><a href="#Context.export"><code>pub fn (c: Context) export(exporter_context: string, n: size) -&gt; string!</code></a></li>
+<li><a href="#Context.export"><code>pub fn (c: Context) export(exporter_context: string, n: int) -&gt; string!</code></a></li>
 <li><a href="#Context.sequence"><code>pub fn (c: Context) sequence() -&gt; u64</code></a></li>
 </ul>
 </li>
@@ -203,17 +203,17 @@ and the sealed message, which <code>open</code> takes.</p>
 </div>
 <h4 id="Kem.public_size"><a href="#Kem.public_size">fn (Kem) public_size</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Kem">Kem</a>) public_size() -&gt; size</pre>
+<pre>pub fn (k: <a href="#Kem">Kem</a>) public_size() -&gt; int</pre>
 <p>The length of a public key: Npk.</p>
 </div>
 <h4 id="Kem.enc_size"><a href="#Kem.enc_size">fn (Kem) enc_size</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Kem">Kem</a>) enc_size() -&gt; size</pre>
+<pre>pub fn (k: <a href="#Kem">Kem</a>) enc_size() -&gt; int</pre>
 <p>The length of an encapsulated key: Nenc.</p>
 </div>
 <h4 id="Kem.private_size"><a href="#Kem.private_size">fn (Kem) private_size</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Kem">Kem</a>) private_size() -&gt; size</pre>
+<pre>pub fn (k: <a href="#Kem">Kem</a>) private_size() -&gt; int</pre>
 <p>The length of a private key: Nsk.</p>
 </div>
 <h3 id="Kdf"><a href="#Kdf">enum Kdf</a></h3>
@@ -285,7 +285,7 @@ key pair authenticates it (<code>sender_private</code> for the sender,
 <pre>pub enum Error {
     /// A key or an encapsulated key does not have the KEM&#39;s length;
     /// `want` is its length.
-    KeyLength(what: string, want: size, got: size)
+    KeyLength(what: string, want: int, got: int)
     /// The key is not one of the KEM&#39;s: a point not on the curve, or a
     /// scalar out of range.
     InvalidKey(detail: string)
@@ -298,7 +298,7 @@ key pair authenticates it (<code>sender_private</code> for the sender,
     /// wrap.
     MessageLimit
     /// An export or a derived key longer than the KDF gives.
-    TooLong(asked: size)
+    TooLong(asked: int)
     /// The message is not authentic, or is not the next one of the
     /// context: no plaintext is returned.
     Open
@@ -342,7 +342,7 @@ sequence number does not move.</p>
 </div>
 <h4 id="Context.export"><a href="#Context.export">fn (Context) export</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Context">Context</a>) export(exporter_context: string, n: size) -&gt; string!</pre>
+<pre>pub fn (c: <a href="#Context">Context</a>) export(exporter_context: string, n: int) -&gt; string!</pre>
 <p>A secret of n bytes bound to the exchange and to exporter_context:
 both sides export the same. At most 255 digests of the KDF, or 65535
 bytes of a one-stage one.</p>

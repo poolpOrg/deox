@@ -60,9 +60,9 @@ one block, which every caller&#39;s is.</p>
 the CPU has it (std/internal/cpu.avx2(), DEOX_CPU=-avx2 to leave it).</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#shake128_rate"><code>pub let shake128_rate: size = 168</code></a></li>
-<li><a href="#shake256_rate"><code>pub let shake256_rate: size = 136</code></a></li>
-<li><a href="#absorb"><code>pub fn absorb(rate: size, seed: []Secret[u8], suffixes: [4][2]u8, n: size) -&gt; State</code></a></li>
+<li><a href="#shake128_rate"><code>pub let shake128_rate: int = 168</code></a></li>
+<li><a href="#shake256_rate"><code>pub let shake256_rate: int = 136</code></a></li>
+<li><a href="#absorb"><code>pub fn absorb(rate: int, seed: []Secret[u8], suffixes: [4][2]u8, n: int) -&gt; State</code></a></li>
 <li><a href="#State"><code>pub struct State { ... }</code></a>
 <ul>
 <li><a href="#State.squeeze"><code>pub fn (s: mut State) squeeze(out: mut [4][168]Secret[u8])</code></a></li>
@@ -72,14 +72,14 @@ the CPU has it (std/internal/cpu.avx2(), DEOX_CPU=-avx2 to leave it).</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="shake128_rate"><a href="#shake128_rate">let shake128_rate</a></h3>
-<pre>pub let shake128_rate: size = 168</pre>
+<pre>pub let shake128_rate: int = 168</pre>
 <p>The rate of SHAKE128 in bytes.</p>
 <h3 id="shake256_rate"><a href="#shake256_rate">let shake256_rate</a></h3>
-<pre>pub let shake256_rate: size = 136</pre>
+<pre>pub let shake256_rate: int = 136</pre>
 <p>The rate of SHAKE256 in bytes.</p>
 <h2>Functions</h2>
 <h3 id="absorb"><a href="#absorb">fn absorb</a></h3>
-<pre>pub fn absorb(rate: size, seed: []<a href="prelude.html#Secret">Secret</a>[u8], suffixes: [4][2]u8, n: size) -&gt; <a href="#State">State</a></pre>
+<pre>pub fn absorb(rate: int, seed: []<a href="prelude.html#Secret">Secret</a>[u8], suffixes: [4][2]u8, n: int) -&gt; <a href="#State">State</a></pre>
 <p>The four streams SHAKE(seed ‖ suffixes[k][0..n]) for k in 0..4, of
 SHAKE128 for a rate of 168 and SHAKE256 for 136. The seed and a
 suffix fit one block with the padding: seed.len() + n &lt; rate.</p>

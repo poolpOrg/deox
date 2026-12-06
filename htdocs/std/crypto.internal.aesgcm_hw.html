@@ -57,12 +57,12 @@ hw.dx for what the package is and holds.</p>
 <ul class="index">
 <li><a href="#reduce"><code>pub fn reduce(y: mut [2]u64, z0: u64, z1: u64, z2: u64, z3: u64)</code></a></li>
 <li><a href="#keys"><code>pub fn keys(key: string) -&gt; ref Keys?</code></a></li>
-<li><a href="#ctr"><code>pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -&gt; size</code></a></li>
+<li><a href="#ctr"><code>pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -&gt; int</code></a></li>
 <li><a href="#powers"><code>pub fn powers(h1: u64, h0: u64) -&gt; ref Powers?</code></a></li>
-<li><a href="#ghash"><code>pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: size, n: size) -&gt; size</code></a></li>
-<li><a href="#seal"><code>pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; size</code></a></li>
-<li><a href="#open"><code>pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; size</code></a></li>
-<li><a href="#gcm"><code>pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: size, out: mut string, seal: bool, aad_bits: u64, bits: u64) -&gt; bool</code></a></li>
+<li><a href="#ghash"><code>pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: int, n: int) -&gt; int</code></a></li>
+<li><a href="#seal"><code>pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; int</code></a></li>
+<li><a href="#open"><code>pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; int</code></a></li>
+<li><a href="#gcm"><code>pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -&gt; bool</code></a></li>
 <li><a href="#ctr32le"><code>pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut string) -&gt; bool</code></a></li>
 <li><a href="#Keys"><code>pub struct Keys { ... }</code></a></li>
 <li><a href="#Powers"><code>pub struct Powers { ... }</code></a></li>
@@ -83,7 +83,7 @@ AESKEYGENASSIST&#39;s, which takes the same time whatever the key, each
 round key then repeated in every lane of the wide forms. None for a
 key of another length.</p>
 <h3 id="ctr"><a href="#ctr">fn ctr</a></h3>
-<pre>pub fn ctr(k: ref <a href="#Keys">Keys</a>, hi: u64, lo: u64, data: string, out: mut string) -&gt; size</pre>
+<pre>pub fn ctr(k: ref <a href="#Keys">Keys</a>, hi: u64, lo: u64, data: string, out: mut string) -&gt; int</pre>
 <p>CTR from the counter hi:lo, sixteen blocks at a time on the widest
 instructions the CPU has, as many groups as data holds: the bytes it
 did, which the caller goes on from.</p>
@@ -91,12 +91,12 @@ did, which the caller goes on from.</p>
 <pre>pub fn powers(h1: u64, h0: u64) -&gt; ref <a href="#Powers">Powers</a>?</pre>
 <p>H^1 to H^32 in Powers&#39; order, where the CPU has the wide instructions.</p>
 <h3 id="ghash"><a href="#ghash">fn ghash</a></h3>
-<pre>pub fn ghash(p: ref <a href="#Powers">Powers</a>, y: mut [2]u64, data: string, at: size, n: size) -&gt; size</pre>
+<pre>pub fn ghash(p: ref <a href="#Powers">Powers</a>, y: mut [2]u64, data: string, at: int, n: int) -&gt; int</pre>
 <p>The whole groups of sixteen blocks of the n blocks of data from at, folded into
 y on the wide instructions where the CPU has them: how many blocks it
 did, which the four-block kernel goes on from.</p>
 <h3 id="seal"><a href="#seal">fn seal</a></h3>
-<pre>pub fn seal(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; size</pre>
+<pre>pub fn seal(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; int</pre>
 <p>GCM&#39;s seal of the whole turns of data on the widest instructions the
 CPU has, 32 blocks a turn on 512-bit registers and sixteen on 256-bit
 ones, CTR and GHASH stitched: the counter
@@ -106,11 +106,11 @@ state y. It does no more turns than the low 32 bits of the counter
 take without wrapping, and the bytes it did come back, which the
 caller goes on from with gcm. Elsewhere it does nothing.</p>
 <h3 id="open"><a href="#open">fn open</a></h3>
-<pre>pub fn open(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; size</pre>
+<pre>pub fn open(k: ref <a href="#Keys">Keys</a>, p: ref <a href="#Powers">Powers</a>, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -&gt; int</pre>
 <p>seal&#39;s counterpart for opening: data is the ciphertext, which is
 folded into y, and its plaintext is appended to out.</p>
 <h3 id="gcm"><a href="#gcm">fn gcm</a></h3>
-<pre>pub fn gcm(k: ref <a href="#Keys">Keys</a>, h: [4]<a href="prelude.html#Simd">Simd</a>[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: size, out: mut string, seal: bool, aad_bits: u64, bits: u64) -&gt; bool</pre>
+<pre>pub fn gcm(k: ref <a href="#Keys">Keys</a>, h: [4]<a href="prelude.html#Simd">Simd</a>[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -&gt; bool</pre>
 <p>The rest of a GCM message from at on, and its tag, on AES-NI and
 PCLMULQDQ, four blocks at a time: CTR from the block after j0, the
 first counter block hi:j0, of which only the low 32 bits move,

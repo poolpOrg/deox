@@ -94,8 +94,8 @@ states that depend on the key for as long as it lives.</p>
 <li><a href="#Mac.sum_into"><code>pub fn (m: Mac[H]) sum_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Mac.hex_sum"><code>pub fn (m: Mac[H]) hex_sum() -&gt; string</code></a></li>
 <li><a href="#Mac.verify"><code>pub fn (m: Mac[H]) verify(tag: string) -&gt; bool</code></a></li>
-<li><a href="#Mac.digest_size"><code>pub fn (m: Mac[H]) digest_size() -&gt; size</code></a></li>
-<li><a href="#Mac.block_size"><code>pub fn (m: Mac[H]) block_size() -&gt; size</code></a></li>
+<li><a href="#Mac.digest_size"><code>pub fn (m: Mac[H]) digest_size() -&gt; int</code></a></li>
+<li><a href="#Mac.block_size"><code>pub fn (m: Mac[H]) block_size() -&gt; int</code></a></li>
 </ul>
 </li>
 </ul>
@@ -186,12 +186,12 @@ truncated <code>sum</code> with <code>equal</code>.</p>
 </div>
 <h4 id="Mac.digest_size"><a href="#Mac.digest_size">fn (Mac) digest_size</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Mac">Mac</a>[H]) digest_size() -&gt; size</pre>
+<pre>pub fn (m: <a href="#Mac">Mac</a>[H]) digest_size() -&gt; int</pre>
 <p>The size of the tag in bytes: the digest size of the hash.</p>
 </div>
 <h4 id="Mac.block_size"><a href="#Mac.block_size">fn (Mac) block_size</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Mac">Mac</a>[H]) block_size() -&gt; size</pre>
+<pre>pub fn (m: <a href="#Mac">Mac</a>[H]) block_size() -&gt; int</pre>
 <p>The block size of the hash underneath, in bytes.</p>
 </div>
 </main>
