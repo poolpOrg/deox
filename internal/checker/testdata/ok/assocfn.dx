@@ -21,10 +21,10 @@ fn (p: Point) plus(q: Point) -> Point {
 
 struct Stack[T] {
     items: List[T]
-    limit: size
+    limit: int
 }
 
-fn Stack[T].with_limit(limit: size) -> Stack[T] {
+fn Stack[T].with_limit(limit: int) -> Stack[T] {
     return Stack[T]{ items: [T][], limit: limit }
 }
 
@@ -35,7 +35,7 @@ fn Stack[T].of(x: own T) -> Stack[T] {
 }
 
 // A where clause narrows the type's parameter for this function alone.
-fn Stack[T].repeat(x: T, n: size) -> Stack[T] where T: copyable {
+fn Stack[T].repeat(x: T, n: int) -> Stack[T] where T: copyable {
     let mut s = Stack[T].with_limit(n)
     for _ in 0..n {
         s.items.push(x.copy())
@@ -52,7 +52,7 @@ fn Stack[T].mapped[U](from: List[U], f: fn(U) -> T) -> Stack[T] {
     return s
 }
 
-fn (s: Stack[T]) len() -> size {
+fn (s: Stack[T]) len() -> int {
     return s.items.len()
 }
 
@@ -101,7 +101,7 @@ fn main() {
     let mut words = [string][]
     words.push("one")
     words.push("three")
-    let e = Stack[size].mapped(words, fn(w) => w.len())
+    let e = Stack[int].mapped(words, fn(w) => w.len())
     let f = Stack[int].mapped[string](words, fn(w: string) -> int { return w.len() as int * 2 })
     print(f"{a.len()} {a.limit} {b.len()} {b.limit} {c.items[0]} {d.len()} {d.items[2]} {e.items[1]} {f.items[0]}")
     match Level.parse("high") {

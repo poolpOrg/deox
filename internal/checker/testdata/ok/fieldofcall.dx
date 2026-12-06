@@ -4,11 +4,11 @@ enum Tok {
 }
 struct Token {
     tok: Tok
-    pos: size
+    pos: int
 }
 struct P {
     toks: List[Token]
-    at: size
+    at: int
 }
 fn (p: P) peek() -> borrow Token {
     return p.toks.get(p.at) or panic("past the end")

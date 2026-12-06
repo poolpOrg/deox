@@ -81,7 +81,7 @@ fn ints() -> [12]i64 {
 
 // Loops: labels, while, loop, ranges inclusive and not, and an offset
 // moving a size.
-fn loops() -> (u64, size, int) {
+fn loops() -> (u64, int, int) {
     let mut acc: u64 = 0
     outer:
     for i in 0..10 as u64 {
@@ -91,8 +91,8 @@ fn loops() -> (u64, size, int) {
             acc = acc * 3 + j
         }
     }
-    let mut at: size = 100
-    let o: offset = -42
+    let mut at: int = 100
+    let o: int = -42
     at += o
     let mut k = 0
     while k < 50 { k += 7 }
@@ -119,7 +119,7 @@ fn shapes() -> [4]Shape {
 
 fn points() -> [3]Point {
     let mut ps = [3]Point{}
-    for i in 0..3 as size {
+    for i in 0..3 as int {
         ps[i] = Point{ x: i as i32 * 10, y: -(i as i32) }
         ps[i].shift(1, 1)
     }
@@ -129,8 +129,8 @@ fn points() -> [3]Point {
 // A comparison between integers of different types, which compares
 // the numbers.
 fn mixed() -> [4]bool {
-    let o: offset = -1
-    let s: size = 3
+    let o: int = -1
+    let s: int = 3
     let b: u8 = 255
     let i: i8 = -1
     return [o < s, b == 255, i < b, (b as int) > 254]
@@ -139,7 +139,7 @@ fn mixed() -> [4]bool {
 // The CRC-32 of a few bytes, from a table that is itself a constant.
 fn crc_table() -> [256]u32 {
     let mut t = [256]u32{}
-    for n in 0..256 as size {
+    for n in 0..256 as int {
         let mut c = n as u32
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         t[n] = c
@@ -152,13 +152,13 @@ let table: [256]u32 = crc_table()
 fn crc_of(bytes: [5]u8) -> u32 {
     let mut c: u32 = 0xFFFF_FFFF
     for b in bytes {
-        c = table[((c ^ b as u32) & 0xFF) as size] ^ (c >> 8)
+        c = table[((c ^ b as u32) & 0xFF) as int] ^ (c >> 8)
     }
     return ~c
 }
 
 let int_results: [12]i64 = ints()
-let loop_results: (u64, size, int) = loops()
+let loop_results: (u64, int, int) = loops()
 let shape_table: [4]Shape = shapes()
 let point_table: [3]Point = points()
 let mixed_results: [4]bool = mixed()

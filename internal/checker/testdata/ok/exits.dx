@@ -5,7 +5,7 @@ import "strings"
 
 fn label(n: int) -> string { return f"item-{n}" }
 
-fn pick(xs: List[string], i: size) -> Option[string] {
+fn pick(xs: List[string], i: int) -> Option[string] {
     return match xs.get(i) {
         Some(s) => Some(s.copy())
         None    => None
@@ -21,8 +21,8 @@ fn first_long(xs: List[string]) -> string {
     return "none"
 }
 
-fn find(xs: List[string], want: string) -> Option[size] {
-    let mut i: size = 0
+fn find(xs: List[string], want: string) -> Option[int] {
+    let mut i: int = 0
     while (pick(xs, i) or "").len() > 0 {
         if label(i as int) + "!" == want + "!" { return Some(i) }
         match pick(xs, i) {

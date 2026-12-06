@@ -5,7 +5,7 @@
 import "ffi"
 import "task"
 
-extern "c" fn malloc(n: size) -> *ffi.c_void
+extern "c" fn malloc(n: int) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
 
 let mut freed = 0

@@ -36,9 +36,9 @@ fn main() -> Result[(), io.Error] {
     return Ok(())
 }
 
-struct Pieces { data: string, pos: size }
+struct Pieces { data: string, pos: int }
 
-fn (p: mut Pieces) read(max: size) -> Result[string, io.Error] {
+fn (p: mut Pieces) read(max: int) -> Result[string, io.Error] {
     if p.pos >= p.data.len() { return Ok("") }
     let mut n = if max < 33 { max } else { 33 }
     if p.pos + n > p.data.len() { n = p.data.len() - p.pos }
