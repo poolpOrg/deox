@@ -701,7 +701,11 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 	if p.got(token.WHERE) {
 		d.Where = p.parseWhere()
 	}
-	if p.is(token.LBRACE) {
+	if p.is(token.ASM) {
+		// extern "c" fn f(...) asm { amd64 { ... } }: a whole function
+		// in assembly. What may precede it is the checker's to say.
+		d.Asm = p.parseAsm()
+	} else if p.is(token.LBRACE) {
 		if d.Extern != "" {
 			p.errorf(p.tok.Pos, "extern function cannot have a body")
 		}

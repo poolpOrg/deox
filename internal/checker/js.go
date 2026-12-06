@@ -27,6 +27,11 @@ func jsModule(p *types.Package, file string) JSImport {
 // checkABI refuses an extern with an ABI deox does not call
 // through, and an extern "js" outside a WebAssembly build.
 func (c *Checker) checkABI(p *pkg, d *ast.FuncDecl, file string) {
+	if d.Asm != nil {
+		// A function written in assembly: its conventions are its own
+		// (asmfunc.go).
+		return
+	}
 	switch d.Extern {
 	case "", "c":
 	case "js":

@@ -1334,3 +1334,63 @@ fn twice(x: int) -> int => {
           (binary_expression
             (identifier)
             (integer_literal)))))))
+
+====================
+a whole function in assembly
+====================
+
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi], rsp"
+        "ret"
+        clobber("rax")
+        options(switches)
+    }
+}
+
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "iretq"
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (pointer_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (pointer_type
+          (type_identifier))))
+    (asm_statement
+      (asm_block
+        (identifier)
+        (string_literal
+          (string_content))
+        (string_literal
+          (string_content))
+        (asm_operand
+          (identifier)
+          (string_literal
+            (string_content)))
+        (asm_operand
+          (identifier)
+          (identifier)))))
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters)
+    (asm_statement
+      (asm_block
+        (identifier)
+        (string_literal
+          (string_content))))))

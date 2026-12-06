@@ -1,0 +1,104 @@
+// A whole function in assembly (docs/asm.md, #963): what its
+// declaration may say, and what is refused.
+
+@c struct Ctx {
+    rsp: u64
+}
+
+extern "c" fn ok(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi], rsp"
+        "mov rsp, [rsi]"
+        "ret"
+        clobber("rax", "rcx")
+        options(switches)
+    }
+    arm64 {
+        "ret"
+    }
+}
+
+fn bare() asm {  // ERROR "a function written in assembly states its calling convention first"
+    amd64 { "ret" }
+}
+
+extern "interrupt" fn entry(code: u64) -> u64 asm {  // ERROR "entry is an interrupt entry: the CPU enters it with no argument and takes no result"
+    amd64 { "iretq" }
+}
+
+extern "js" fn page() asm {  // ERROR "a function written in assembly follows C's calling convention"
+    amd64 { "ret" }
+}
+
+extern "c" fn generic[T](x: *T) asm {  // ERROR "generic is written in assembly, whose instructions are for one type"
+    amd64 { "ret" }
+}
+
+@inline extern "c" fn inlined() asm {  // ERROR "@inline on inlined: a function written in assembly is never inlined"
+    amd64 { "ret" }
+}
+
+@nopanic extern "c" fn bounded() asm {  // ERROR "@nopanic on bounded: a @nopanic function has a bound on its stack"
+    amd64 { "ret" }
+}
+
+extern "c" fn empty() asm {  // ERROR "empty has no block"
+}
+
+extern "c" fn blocks() asm {
+    amd64 { "ret" }
+    amd64 { "ret" }  // ERROR "blocks has two amd64 blocks"
+    mips { "jr $ra" }  // ERROR "mips is not an asm architecture"
+    wasm32 { "return" }  // ERROR "wasm32 is not an asm architecture"
+}
+
+extern "c" fn operands(x: u64) -> u64 asm {
+    amd64 {
+        "mov {r}, {v}"  // ERROR "{r} is a placeholder, and a function written in assembly has no operands to name" // ERROR "{v} is a placeholder"
+        "ret"
+        v = in(reg) x  // ERROR "a function written in assembly has no operands"
+        options(nomem)  // ERROR "options(nomem) is about the code around an asm block"
+        options(noreturn)  // ERROR "this block has an options list already"
+    }
+}
+
+extern "c" fn keeps() asm {
+    amd64 {
+        "xor ebx, ebx"
+        "ret"
+        clobber("rbx", "rax", "rax", "bl", "xyz")  // ERROR "is a register C's convention says a function keeps on amd64" // ERROR "is clobbered twice" // ERROR "to clobber: name the whole register" // ERROR "amd64 has no register"
+    }
+}
+
+extern "interrupt" fn greedy() asm {
+    amd64 {  // ERROR "options(switches) says a function changes the registers its caller expects kept"
+        "iretq"
+        clobber("rax")  // ERROR "an interrupt entry keeps every register"
+        options(switches)
+    }
+}
+
+extern "c" fn nothing() asm {
+    amd64 {  // ERROR "this amd64 block has no instructions"
+        options(pure)  // ERROR "pure is not an option of a function written in assembly"
+    }
+}
+
+extern "c" fn halts() asm {  // ERROR "options(noreturn) on the amd64 block and not the arm64 one"
+    amd64 {
+        "hlt"
+        options(noreturn)
+    }
+    arm64 {
+        "ret"
+    }
+}
+
+extern "c" fn elsewhere() asm {  // ERROR "elsewhere has no block for amd64, which the build targets"
+    arm64 { "ret" }
+}
+
+fn main() {
+    greedy()  // ERROR "greedy is an interrupt entry: the CPU enters it, and nothing calls it"
+    empty()  // ERROR "calling the C function empty needs an unsafe block"
+}
