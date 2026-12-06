@@ -683,9 +683,13 @@ this one left for when a program asks for it.</p>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>Asynchrony.</strong> <code>run</code> waits. Overlapping uploads with dispatches, or
-two dispatches, wants a queue whose submissions are values the
-program waits on, which may be tasks of a scope (docs/scopes.md).</li>
+<li><strong>Asynchrony.</strong> <code>run</code> waits, and a run through <code>dev.later()</code> is
+recorded and waited for with the others at the next read, write or
+<code>flush()</code> (docs/tensors.md, step 21; the user's choice, 2026-12-06:
+implicit, with <code>flush()</code>). The program still waits there.
+Overlapping uploads with dispatches, or two submissions, wants a
+queue whose submissions are values the program waits on, which may
+be tasks of a scope (docs/scopes.md).</li>
 <li><strong>Two and three dimensions.</strong> <code>i: size</code> is one dimension; an image
 filter wants <code>(x, y)</code>. A <code>gpu.Index2</code> first parameter would be the
 same rule with two components.</li>

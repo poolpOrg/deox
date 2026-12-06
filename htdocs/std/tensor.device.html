@@ -50,6 +50,12 @@ this package on the tensor&#39;s device and returns a new tensor, or the
 device&#39;s Error: a device runs out of memory, which a host&#39;s array
 does not in a way a program handles. They are methods, not
 operators, since an operator returns its value alone.</p>
+<p>The kernels are recorded, not waited for one by one (gpu.Device&#39;s
+later()): the device runs them together, in order, when a tensor is
+read, by to_host, or when 64 are recorded. An error the device has
+while it runs them is that read&#39;s, and flush() submits them at once,
+for a program that wants the error, or the time, at a point it
+chose.</p>
 <p>f32, f16 and bf16 elements. A buffer holds words: an f32 each, or two
 f16s or bf16s, which an operation widens to f32 exactly, computes on
 with the f32 kernels and rounds back once, as tensor.Tensor&#39;s
@@ -75,6 +81,7 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#backend"><code>pub fn backend[T: numeric](dev: gpu.Device) -&gt; Backend[T]</code></a></li>
 <li><a href="#Tensor"><code>pub struct Tensor[T: numeric] { ... }</code></a>
 <ul>
+<li><a href="#Tensor.flush"><code>pub fn (t: Tensor[T]) flush() -&gt; Result[(), gpu.Error]</code></a></li>
 <li><a href="#Tensor.to_host"><code>pub fn (t: Tensor[T]) to_host() -&gt; Result[tensor.Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; borrow []int</code></a></li>
 <li><a href="#Tensor.shape_text"><code>pub fn (t: Tensor[T]) shape_text() -&gt; string</code></a></li>
@@ -156,10 +163,18 @@ is, so that it needs nothing of the device for 16-bit floats.</p>
     // private fields omitted
 }</pre>
 <p>A tensor whose elements are in a buffer of a GPU, or of gpu.cpu().</p>
+<h4 id="Tensor.flush"><a href="#Tensor.flush">fn (Tensor) flush</a></h4>
+<div class="method">
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) flush() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>Submits the operations recorded on the tensor&#39;s device and waits for
+them: an error of one of them is returned here. to_host does it
+too.</p>
+</div>
 <h4 id="Tensor.to_host"><a href="#Tensor.to_host">fn (Tensor) to_host</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) to_host() -&gt; <a href="prelude.html#Result">Result</a>[<a href="tensor.html#Tensor">tensor.Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
-<p>A copy of the tensor on the host.</p>
+<p>A copy of the tensor on the host, once the operations recorded on
+its device have run: an error of one of them is returned here.</p>
 </div>
 <h4 id="Tensor.shape"><a href="#Tensor.shape">fn (Tensor) shape</a></h4>
 <div class="method">

@@ -114,6 +114,9 @@ the end of a process under AddressSanitizer reports it.</p>
 <ul>
 <li><a href="#Device.run"><code>pub fn (d: Device) run(kernel: fn(int), n: int) -&gt; ()!</code></a></li>
 <li><a href="#Device.name"><code>pub fn (d: Device) name() -&gt; string</code></a></li>
+<li><a href="#Device.later"><code>pub fn (d: Device) later() -&gt; Device</code></a></li>
+<li><a href="#Device.submissions"><code>pub fn (d: Device) submissions() -&gt; int</code></a></li>
+<li><a href="#Device.flush"><code>pub fn (d: Device) flush() -&gt; ()!</code></a></li>
 <li><a href="#Device.has_f64"><code>pub fn (d: Device) has_f64() -&gt; bool</code></a></li>
 <li><a href="#Device.pooled"><code>pub fn (d: Device) pooled() -&gt; u64</code></a></li>
 <li><a href="#Device.allocated"><code>pub fn (d: Device) allocated() -&gt; u64</code></a></li>
@@ -285,7 +288,8 @@ to the barrier, then each on to the next.</p>
 <div class="method">
 <pre>pub fn (d: <a href="#Device">Device</a>) run(kernel: fn(int), n: int) -&gt; ()!</pre>
 <p>Runs kernel, a function marked <code>@kernel</code>, n times, each invocation
-with its index first, and waits for the last. The arguments after n
+with its index first, and waits for the last; through a handle that
+later() gave, the run is recorded and waited for at the next read. The arguments after n
 are the kernel&#39;s after the index: a number, a bool or a @c struct
 as itself, a []T parameter a Buffer[T], a mut []T one &amp;b of a
 Buffer[T]. The checker types the call against the kernel&#39;s
@@ -295,6 +299,33 @@ parameters, which this declaration cannot say (SPEC §6.5).</p>
 <div class="method">
 <pre>pub fn (d: <a href="#Device">Device</a>) name() -&gt; string</pre>
 <p>The device&#39;s name, as the driver gives it.</p>
+</div>
+<h4 id="Device.later"><a href="#Device.later">fn (Device) later</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Device">Device</a>) later() -&gt; <a href="#Device">Device</a></pre>
+<p>The same device, through a handle whose runs are recorded and not
+waited for: they are submitted together, in order, when a buffer of
+the device is read or written, when flush is called, or when 64 are
+recorded. An error of one of them, and the panic of a kernel&#39;s
+check, are then reported by that read, write or flush, not by the
+run. std/tensor/device computes through such a handle
+(docs/tensors.md, step 21). On gpu.cpu() a run is the loop itself,
+and later() changes nothing.</p>
+</div>
+<h4 id="Device.submissions"><a href="#Device.submissions">fn (Device) submissions</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Device">Device</a>) submissions() -&gt; int</pre>
+<p>The number of submissions the device has made and waited for: one a
+run, or one for all the runs recorded through later() since the
+last.</p>
+</div>
+<h4 id="Device.flush"><a href="#Device.flush">fn (Device) flush</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Device">Device</a>) flush() -&gt; ()!</pre>
+<p>Submits the runs recorded through later() and waits for the last: an
+error of one of them is returned here, and a kernel&#39;s failed check
+panics here. With nothing recorded it does nothing. A program calls
+it to have the error, or the time, at a point it chose.</p>
 </div>
 <h4 id="Device.has_f64"><a href="#Device.has_f64">fn (Device) has_f64</a></h4>
 <div class="method">
@@ -329,10 +360,12 @@ of each power of two, freed when the device is dropped.</p>
 <div class="method">
 <pre>pub fn (d: <a href="#Device">Device</a>) run_spirv(code: *u32, words: int, entry: string, groups: u32, buffers: ..<a href="#Binding">Binding</a>) -&gt; ()!</pre>
 <p>Runs the SPIR-V module of the given words at code, entry point
-entry, over groups workgroups along x, and waits for it to end.
-Buffer k is binding k of descriptor set 0, a storage buffer. Nothing
-checks what the module does with them; code is a raw pointer, so
-the call is made in unsafe code, whose author vouches for it.</p>
+entry, over groups workgroups along x, and waits for it to end;
+through a handle that later() gave, it is recorded and waited for
+at the next read. Buffer k is binding k of descriptor set 0, a
+storage buffer. Nothing checks what the module does with them; code
+is a raw pointer, so the call is made in unsafe code, whose author
+vouches for it.</p>
 </div>
 <h3 id="Buffer"><a href="#Buffer">struct Buffer</a></h3>
 <pre>pub struct Buffer[T: trivial] {
@@ -348,12 +381,16 @@ plain value: a number, or a struct of numbers.</p>
 <h4 id="Buffer.read"><a href="#Buffer.read">fn (Buffer) read</a></h4>
 <div class="method">
 <pre>pub fn (b: <a href="#Buffer">Buffer</a>[T]) read() -&gt; <a href="prelude.html#List">List</a>[T]!</pre>
-<p>A copy of the elements.</p>
+<p>A copy of the elements, once the runs recorded on the device
+(later()) have been submitted and waited for: an error of one of
+them is returned here.</p>
 </div>
 <h4 id="Buffer.write"><a href="#Buffer.write">fn (Buffer) write</a></h4>
 <div class="method">
 <pre>pub fn (b: mut <a href="#Buffer">Buffer</a>[T]) write(xs: []T) -&gt; ()!</pre>
-<p>Copies xs over the elements; xs is as long as the buffer.</p>
+<p>Copies xs over the elements; xs is as long as the buffer. The runs
+recorded on the device (later()) are submitted and waited for
+first, since one of them may read the buffer.</p>
 </div>
 <h4 id="Buffer.binding"><a href="#Buffer.binding">fn (Buffer) binding</a></h4>
 <div class="method">
