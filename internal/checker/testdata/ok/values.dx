@@ -19,7 +19,6 @@ fn names(p: P) -> List[string] {
     return t
 }
 
-
 fn make(prefix: string) -> fn(string) -> string {
     return fn(s: string) -> string { return f"{prefix}{s}" }
 }
