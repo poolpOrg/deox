@@ -1506,9 +1506,9 @@ variadic list of indices (§3.4).</li>
 checkpoints, data loaders, and data-parallel training across tasks.
 None is needed to answer the persona; each is a library.</li>
 <li>**<code>math</code> on the device.** Steps 13 to 15 bring <code>exp</code>, <code>log</code> and the
-softmax. <code>tanh</code>, <code>concat</code> and <code>slice</code> still go to the host and back
-in <code>device.Backend</code>; <code>tanh</code> would be built from <code>exp_f32</code> as the
-others are.</li>
+softmax, and step 20 <code>tanh</code>. <code>concat</code>, <code>slice</code> and a softmax along
+another axis than the last still go to the host and back in
+<code>device.Backend</code>.</li>
 <li>**<code>fma</code> on the device.** The processor's <code>f32</code> product uses it and
 the device's cannot, so the two agree to a tolerance. A software
 <code>fma</code> would make them agree bit for bit at a cost per product that

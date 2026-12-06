@@ -1610,6 +1610,30 @@ comparison becomes a number and from there a mask:
 converts to a <code>bool</code>; the way back is the comparison, <code>x != 0</code>. A
 <code>bool</code> has no <code>truncate</code> or <code>saturate</code> and no conversion to a float
 or a <code>rune</code>.</li>
+<li>
+<p>**A slice of the default type is viewed as a slice of its sized
+twin.** <code>xs as []f64</code> of a <code>[]float</code>, and <code>xs as []i64</code> of a <code>[]int</code>,
+is the same slice under the other name: the same storage, the same
+length, nothing copied and nothing checked, since a <code>float</code> is an
+<code>f64</code> in memory and an <code>int</code> an <code>i64</code>. It goes both ways, <code>[]f64</code> to
+<code>[]float</code> and <code>[]i64</code> to <code>[]int</code>, so that a kernel written over
+<code>f64</code> lanes (§4.3) takes a program's floats and hands them back. The
+elements keep their unit: <code>[]float[m]</code> is viewed as <code>[]f64[m]</code> and as
+nothing else. No other elements convert this way, <code>[]float</code> to
+<code>[]f32</code> least of all, since that changes every element: such a
+conversion is written element by element, into a new list. A <code>List</code>
+or an array is viewed whole first, <code>xs[..] as []f64</code>.</p>
+<ul>
+<li><em>A view borrows what it views</em>, as <code>xs[a..b]</code> does (§2.2): the
+source cannot change while the view lives.</li>
+<li><em>A mutable view aliases the slice.</em> <code>&amp;(w as []f64)</code>, of a mutable
+slice <code>w</code> that has a name, is passed to a <code>mut []f64</code> parameter as
+<code>&amp;w[..]</code> is to a <code>mut []float</code> one: the callee writes <code>w</code>'s own
+elements, and if it narrows the slice it was given it narrows the
+view, not <code>w</code>. A view of a view, <code>&amp;(xs[a..b] as []f64)</code>, is not
+taken: the slice is bound first, <code>let mut w = xs[a..b]</code>.</li>
+</ul>
+</li>
 </ul>
 <p>Implementation status: in. <code>x as T</code> is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
@@ -1620,7 +1644,9 @@ source; it refuses a float, which has no bits to keep. <code>T.saturate(x)</code
 clamps a number to <code>T</code>'s range; for a float source NaN becomes zero and
 the infinities the bounds. Both exist for every integer <code>T</code> and nothing
 else, and both are plain C once the checker has sized them. <code>b as T</code> of
-a <code>bool</code> is a cast in C and a <code>zext</code> in the LLVM backend's IR.</p>
+a <code>bool</code> is a cast in C and a <code>zext</code> in the LLVM backend's IR. A view
+of a slice is its pointer and its length in the other slice's header,
+in both backends.</p>
 <h3 id="45-byte-order"><a href="#45-byte-order">4.5 Byte order</a></h3>
 <p>Explicit big-endian and little-endian encode and decode functions
 (<code>std/encoding/binary</code>), and the byte form of a <code>@wire</code> struct (§3.6),
