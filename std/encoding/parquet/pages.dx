@@ -34,9 +34,9 @@ struct Vals {
 }
 
 fn vals() -> Vals {
-    let mut offsets = List[u32]()
+    let mut offsets = [u32][]
     offsets.push(0)
-    return Vals{ bools: List[bool](), ints: List[i64](), floats: List[f64](), text: "", offsets: offsets, wide: List[i128](), n: 0 }
+    return Vals{ bools: [bool][], ints: [i64][], floats: [f64][], text: "", offsets: offsets, wide: [i128][], n: 0 }
 }
 
 fn (v: mut Vals) push_bytes(s: string, at: int) -> ()! {
@@ -317,7 +317,7 @@ struct Sink {
 }
 
 fn sink(c: Column) -> Sink {
-    return Sink{ col: c.copy(), rep: rep_of(c), out: vals(), dict: vals(), has_dict: false, valid: List[bool](), nulls: 0, n: 0 }
+    return Sink{ col: c.copy(), rep: rep_of(c), out: vals(), dict: vals(), has_dict: false, valid: [bool][], nulls: 0, n: 0 }
 }
 
 // The values of a page: defs says, for each of its rows, whether it
@@ -333,7 +333,7 @@ fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: int) -> ()! 
     } else if encoding == 2 || encoding == 8 {
         if !s.has_dict { return corrupt(at, f"column \"{s.col.name}\" has a page of dictionary indices and no dictionary") }
         if data.len() == 0 && present > 0 { return corrupt(at, "the indices end early") }
-        let mut idx = List[u32]()
+        let mut idx = [u32][]
         if present > 0 { hybrid(data[1..], data[0] as u32, present, at + 1, &idx)? }
         for j in idx {
             if j as int >= s.dict.n { return corrupt(at, f"index {j} in a dictionary of {s.dict.n}") }
@@ -344,7 +344,7 @@ fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: int) -> ()! 
         if data.len() < 4 { return corrupt(at, "the length of the values past the end of the page") }
         let len = u32_at(data, 0) as int
         if len > data.len() - 4 { return corrupt(at, "values past the end of the page") }
-        let mut bits = List[u32]()
+        let mut bits = [u32][]
         hybrid(data[4..4 + len], 1, present, at + 4, &bits)?
         for b in bits {
             page.bools.push(b == 1)
@@ -371,7 +371,7 @@ fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: int) -> ()! 
 
 // The definition levels of n rows: all 1 for a required column.
 fn (s: Sink) levels(data: string, n: int, at: int) -> List[u32]! {
-    let mut defs = List[u32]()
+    let mut defs = [u32][]
     if !s.col.optional {
         for _ in 0..n { defs.push(1) }
         return Ok(defs)
@@ -418,7 +418,7 @@ fn (s: mut Sink) read_chunk(data: string, base: int, codec: i64, values: i64) ->
                 if n < 0 || n > values - seen { return corrupt(at, f"a page of {n} values where {values - seen} are left") }
                 let raw = inflate(codec, body, usize, body_at)?
                 let mut q: int = 0
-                let mut defs = List[u32]()
+                let mut defs = [u32][]
                 if s.col.optional {
                     if raw.len() < 4 { return corrupt(body_at, "the levels' length past the end of the page") }
                     let len = u32_at(raw, 0) as int
@@ -467,5 +467,5 @@ fn (s: own Sink) finish() -> Chunk {
     } else {
         Values.Text(text: text, offsets: offsets)
     }
-    return Chunk{ column: col, valid: if nulls == 0 { List[bool]() } else { valid }, nulls: nulls, values: values }
+    return Chunk{ column: col, valid: if nulls == 0 { [bool][] } else { valid }, nulls: nulls, values: values }
 }

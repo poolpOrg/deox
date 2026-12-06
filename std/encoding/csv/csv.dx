@@ -218,7 +218,7 @@ fn (r: mut Reader[R]) skip_bom() -> ()! {
 /// The next record, or None after the last.
 pub fn (r: mut Reader[R]) read() -> List[string]?! {
     if !r.begin()? { return Ok(None) }
-    let mut rec = List[string]()
+    let mut rec = [string][]
     let mut field = ""
     loop {
         let ended = r.read_field(&field)?
@@ -239,7 +239,7 @@ pub struct Record {
 
 /// An empty record, for read_record to fill.
 pub fn record() -> Record {
-    return Record{ text: "", ends: List[int]() }
+    return Record{ text: "", ends: [int][] }
 }
 
 /// The number of fields.
@@ -436,7 +436,7 @@ fn (r: mut Reader[R]) read_quoted(out: mut string) -> bool! {
 
 /// Every record that is left.
 pub fn (r: mut Reader[R]) read_all() -> List[List[string]]! {
-    let mut out = List[List[string]]()
+    let mut out = [List[string]][]
     while let Some(rec) = r.read()? { out.push(rec) }
     return Ok(out)
 }

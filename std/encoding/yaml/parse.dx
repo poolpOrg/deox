@@ -290,7 +290,7 @@ fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: int) -> (Valu
     } else {
         // An empty node: null, or the empty string under !!str.
         text = Some("")
-        if tag == "str" { Value.String("") } else if tag == "seq" { Value.Seq(List[Value]()) } else if tag == "map" { Value.Map(mapping()) } else { Value.Null }
+        if tag == "str" { Value.String("") } else if tag == "seq" { Value.Seq([Value][]) } else if tag == "map" { Value.Map(mapping()) } else { Value.Null }
     }
     match v {
         Seq(_) => {
@@ -345,7 +345,7 @@ fn (p: Parser) insert_key(m: mut Mapping, key: string, line: int, v: own Value, 
 
 fn (p: mut Parser) block_seq(depth: int) -> List[Value]! {
     p.next()
-    let mut xs = List[Value]()
+    let mut xs = [Value][]
     loop {
         if p.is(t_block_entry) {
             p.next()
@@ -366,7 +366,7 @@ fn (p: mut Parser) block_seq(depth: int) -> List[Value]! {
 }
 
 fn (p: mut Parser) indentless_seq(depth: int) -> List[Value]! {
-    let mut xs = List[Value]()
+    let mut xs = [Value][]
     while p.is(t_block_entry) {
         p.next()
         if p.is(t_block_entry) || p.is(t_key) || p.is(t_value) || p.is(t_block_end) {
@@ -414,7 +414,7 @@ fn (p: mut Parser) block_map(depth: int) -> Mapping! {
 fn (p: mut Parser) flow_seq(depth: int) -> List[Value]! {
     let open = p.tok()
     p.next()
-    let mut xs = List[Value]()
+    let mut xs = [Value][]
     let mut first = true
     loop {
         if p.is(t_fseq_end) {
@@ -498,7 +498,7 @@ fn (p: mut Parser) flow_map(depth: int) -> Mapping! {
 
 // The documents of the stream.
 fn (p: mut Parser) documents() -> List[Value]! {
-    let mut docs = List[Value]()
+    let mut docs = [Value][]
     // Whether the last document was ended by ..., which a directive
     // needs before it.
     let mut ended = true
@@ -526,7 +526,7 @@ fn (p: mut Parser) documents() -> List[Value]! {
             p.node(true, false, 0)?
         }
         docs.push(v)
-        p.anchors = List[Anchor]()
+        p.anchors = [Anchor][]
         ended = false
         if p.is(t_doc_end) {
             p.next()
@@ -560,7 +560,7 @@ pub fn parse_all(s: string) -> List[Value]! {
         if (b < 0x20 && b != '\t' && b != '\n' && b != '\r') || b == 0x7F { return Err(syntax(s, i, "a control character; write it as an escape in a double-quoted scalar")) }
     }
     let toks = scan(s)?
-    let mut p = Parser{ s: s.copy(), toks: toks, pos: 0, anchors: List[Anchor](), nodes: 0, budget: s.len() + 1024 }
+    let mut p = Parser{ s: s.copy(), toks: toks, pos: 0, anchors: [Anchor][], nodes: 0, budget: s.len() + 1024 }
     return p.documents()
 }
 

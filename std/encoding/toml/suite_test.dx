@@ -94,7 +94,7 @@ fn differ(v: Value, j: json.Value, path: string) -> string? {
 // The cases toml-test lists for TOML 1.0.0.
 fn cases() -> List[string] {
     let list = os.read_file(suite + "/files-toml-1.0.0") or panic(f"the toml-test cases are not in {suite}")
-    let mut out = List[string]()
+    let mut out = [string][]
     for line in strings.split(list, "\n") {
         let l = strings.trim_space(line)
         if strings.ends_with(l, ".toml") { out.push(l.copy()) }
@@ -103,7 +103,7 @@ fn cases() -> List[string] {
 }
 
 @test fn every_case_of_toml_test() {
-    let mut failed = List[string]()
+    let mut failed = [string][]
     let mut valid: int = 0
     let mut invalid: int = 0
     for name in cases() {
