@@ -625,7 +625,7 @@ fn (m: Machine) wants_to_send() -> bool {
         if sp.resend.len() > 0 || sp.crypto_out.len() > 0 || sp.ping { return true }
     }
     if !m.spaces[2].write.is_some() { return false }
-    if m.control.len() > 0 || m.max_data_pending || m.max_streams_pending || m.blocked_pending { return true }
+    if m.control.len() > 0 || m.dgram_out.len() > 0 || m.max_data_pending || m.max_streams_pending || m.blocked_pending { return true }
     for id in m.streams.keys() {
         let s = m.streams[id].copy()
         if s.max_pending { return true }

@@ -109,6 +109,23 @@ fn taken(m: mut Machine) -> List[string] {
     assert(late.len() == 64 && late[63] == "more 29", f"{late.len()} kept, the last {late.get(63) or "-"}")
 }
 
+@test fn datagrams_the_pacer_holds_back_go_on_its_timer() {
+    let mut p = connected_with(dgram_limits(1200), dgram_limits(1200))
+    for i in 0..60 { p.c.send_datagram(f"{i} " + strings.repeat("p", 1000)) or panic("queued") }
+    p.exchange()
+    assert(p.c.dgram_out.len() > 0, "the pacer held some back")
+    // Nothing else is sent: the timer the pacer sets is what moves them.
+    let mut n = 0
+    while p.c.dgram_out.len() > 0 && n < 500 {
+        p.tick()
+        p.exchange()
+        n += 1
+    }
+    assert(p.c.dgram_out.len() == 0 && p.c.is_established(), f"{p.c.dgram_out.len()} still queued, {p.c.closure():?}")
+    p.settle()
+    assert(taken(&p.s).len() == 60, "all of them")
+}
+
 // ---------------------------------------------------------------------------
 // Two ends over the loopback
 
