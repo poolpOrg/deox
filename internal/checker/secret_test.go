@@ -14,16 +14,16 @@ import (
 func TestSecrets(t *testing.T) {
 	const head = `import "ffi"
 struct Fe { v: [5]Secret[u64] }
-extern "c" fn c_fill(p: *mut Secret[u8], n: size)
-extern "c" fn c_use(p: *Secret[u8], n: size) -> Secret[u64]
-extern "c" fn c_bytes(p: *u8, n: size)
+extern "c" fn c_fill(p: *mut Secret[u8], n: int)
+extern "c" fn c_use(p: *Secret[u8], n: int) -> Secret[u64]
+extern "c" fn c_bytes(p: *u8, n: int)
 let mask44: u64 = 0xfffffffffff
 let ks: Secret[u64] = 5
 fn widen[T: numeric](a: T) -> bool { return true }
 fn same[T: equatable](a: T, b: T) -> bool { return a == b }
 fn take(s: Secret[u64]) -> Secret[u64] { return s }
 fn fill(b: mut [4]Secret[u8]) { b[0] = 1 }
-fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k: [2]Secret[u8], j: [2]Secret[u8], tab: [4]u8, fe: Fe, ge: Fe) {
+fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: int, x: Secret[i32], k: [2]Secret[u8], j: [2]Secret[u8], tab: [4]u8, fe: Fe, ge: Fe) {
 `
 	cases := []struct {
 		name, body, want string
@@ -107,8 +107,8 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
         (_, 0) => {}
         _ => {}
     }`, "this pattern compares a Secret[u64], and which arm runs shows in the time taken; compute a mask with == and pick with subtle.choose_secret, or match on declassify(...) where the outcome is public"},
-		{"for bound", `for i in 0..n as Secret[size] { }`, "a range bound of Secret[int] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret"},
-		{"index by secret", `let r = tab[n as Secret[size]]`, "tab[n as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does"},
+		{"for bound", `for i in 0..n as Secret[int] { }`, "a range bound of Secret[int] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret"},
+		{"index by secret", `let r = tab[n as Secret[int]]`, "tab[n as Secret[int]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does"},
 		{"array equality", `let r = k == j`, "k == j compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known"},
 		{"struct equality", `let r = fe != ge`, "fe != ge compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known"},
 		{"to public", `let r: u64 = a`, "a is a Secret[u64], and a secret is not given where a public u64 is wanted (let); declassify(a) lets it out, where that is meant"},

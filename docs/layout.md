@@ -83,7 +83,7 @@ which `deox bind` writes for C's bit-fields (step 3), and `@wire`,
     no_execute: bool
 }
 
-fn map_page(table: mut [512]Pte, i: size, phys: u64) {
+fn map_page(table: mut [512]Pte, i: int, phys: u64) {
     let mut e = Pte.from_bits(0)
     e.present = true
     e.writable = true
@@ -100,8 +100,8 @@ fn map_page(table: mut [512]Pte, i: size, phys: u64) {
   hardware set is written back as it was.
 - A field is `bool` (one bit), a width `u1` to `u127` or `i2` to
   `i127`, a fixed-width integer type (`u8` to `u128`, `i8` to `i128`:
-  not `int`, `uint`, `size` or `offset`, whose width is the
-  machine's), another `@bits` struct, or an enum without payloads whose
+  not `int`, which is an ordinary number and not a width), another
+  `@bits` struct, or an enum without payloads whose
   count is a power of two (SPEC §3.2), so that every pattern of its
   bits is a variant.
 - **Widths are not types.** `u40` is written only as the type of a
@@ -175,8 +175,8 @@ fn parse(packet: []u8) -> Option[Ipv4Header] {
   header of text fields.
 - A field is a fixed-width integer (`u8` to `u64`, `i8` to `i64`),
   `f32` or `f64` as its IEEE bits, a `@bits` struct as its backing
-  integer, another `@wire` struct, or an array of these. Not `int`,
-  `uint`, `size` or `offset`: they are 64 bits, but they mean an
+  integer, another `@wire` struct, or an array of these. Not `int`:
+  it is 64 bits, but it means an
   ordinary number and never a format's field (SPEC §4.1). Not `bool`,
   whose byte could be neither 0 nor 1, and nothing that owns memory.
 - In memory a `@wire` struct is an ordinary struct, laid out as the
@@ -185,7 +185,7 @@ fn parse(packet: []u8) -> Option[Ipv4Header] {
 
 The compiler derives, for a `@wire` struct `T`:
 
-- `T.wire_size`, a `size` constant;
+- `T.wire_size`, an `int` constant;
 - `T.read(s: string, at: size) -> Option[T]` and `T.get(xs: []u8, at:
   size) -> Option[T]`, `None` when fewer than `T.wire_size` bytes follow
   `at`;

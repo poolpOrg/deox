@@ -76,6 +76,10 @@ const kAudioUnitProperty_StreamFormat: u32 = 8
 const kAudioUnitProperty_SetRenderCallback: u32 = 23
 const kAudioUnitScope_Input: u32 = 1
 
+/// The backend streams run on here: "coreaudio", macOS's CoreAudio. A program asks
+/// to know which devices it may name: "null" is ALSA's.
+pub fn backend() -> string => "coreaudio"
+
 extern "c" fn AudioComponentFindNext(after: *mut OpaqueAudioComponent, desc: *AudioComponentDescription) -> *mut OpaqueAudioComponent
 extern "c" fn AudioComponentInstanceNew(comp: *mut OpaqueAudioComponent, out: *mut *mut ComponentInstanceRecord) -> i32
 extern "c" fn AudioComponentInstanceDispose(unit: *mut ComponentInstanceRecord) -> i32

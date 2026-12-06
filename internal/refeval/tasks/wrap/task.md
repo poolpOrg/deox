@@ -3,7 +3,7 @@
 Write one file, `wrap.dx`, a package with:
 
 ```
-pub fn wrap(text: string, width: size) -> List[string]
+pub fn wrap(text: string, width: int) -> List[string]
 ```
 
 It splits `text` into words at white space and fills lines of at most

@@ -319,7 +319,7 @@ func TestDefaultsAndVariadics(t *testing.T) {
 }
 
 func TestExtern(t *testing.T) {
-	f := parseOK(t, `extern "c" fn write(fd: c_int, buf: *u8, n: size) -> c_ssize_t`)
+	f := parseOK(t, `extern "c" fn write(fd: c_int, buf: *u8, n: int) -> c_ssize_t`)
 	d := f.Decls[0].(*ast.FuncDecl)
 	if d.Extern != "c" || d.Body != nil || len(d.Params) != 3 {
 		t.Fatalf("extern: %s", ast.Sprint(d))
@@ -425,7 +425,7 @@ func TestContextualKeywords(t *testing.T) {
 		t.Fatalf("-> borrow: %s", ast.Sprint(d))
 	}
 	// -> borrow mut E is index_mut's result (docs/operators.md).
-	d = parseOK(t, "fn (m: mut M) index_mut(i: size) -> borrow mut f64 { }").Decls[0].(*ast.FuncDecl)
+	d = parseOK(t, "fn (m: mut M) index_mut(i: int) -> borrow mut f64 { }").Decls[0].(*ast.FuncDecl)
 	if !d.ResultBorrow || !d.ResultMut || d.Result == nil {
 		t.Fatalf("-> borrow mut: %s", ast.Sprint(d))
 	}

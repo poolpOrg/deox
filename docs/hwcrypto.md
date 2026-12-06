@@ -101,7 +101,7 @@ fn blocks_ni(st: mut [8]u32, data: []u8) {
     let swap: Simd[u8, 16] = [3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12]
     let mut abef = ...                  // st reordered, as the instruction wants it
     let mut cdgh = ...
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 64 <= data.len() {        // proven: the loads have no check
         let m0 = Simd[u32, 4].from_bits(cpu.shuffle_bytes(Simd[u8, 16].load(data, i), swap))
         ...

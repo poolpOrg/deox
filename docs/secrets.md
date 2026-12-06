@@ -68,7 +68,7 @@ has. Arrays and structs of secrets are ordinary arrays and structs:
 ```
 // Exchanges f and g when swap is all ones, by a mask.
 fn fe_cswap(f: mut Fe, g: mut Fe, swap: Secret[u64]) {
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         let t = swap & (f.v[i] ^ g.v[i])
         f.v[i] = f.v[i] ^ t
         g.v[i] = g.v[i] ^ t
@@ -606,7 +606,7 @@ Each step stands alone, with its own test:
    of step 2 on a secret of any width, and `mask_of[T](m)`, a mask of
    `Secret[size]` carried to `Secret[T]` through a barrier, narrowed or,
    to 128 bits, sign-extended, without which generic code could not
-   turn the comparison of a `size` index into a mask of the elements'
+   turn the comparison of an `int` index into a mask of the elements'
    width. `choose_secret` passes the mask it takes through a barrier,
    and `equal_secrets` its accumulator each round, so that nothing can
    prove the loop may stop. The leaf analysis counts an open-coded

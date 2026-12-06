@@ -9,7 +9,7 @@ fn sum(xs: List[int]) -> int {
     return xs.len() as int
 }
 
-fn count[T](xs: []T) -> size {
+fn count[T](xs: []T) -> int {
     return xs.len()
 }
 

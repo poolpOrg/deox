@@ -61,7 +61,7 @@ fn work() { }
 // What never parks: arithmetic, the collections' builtins that are
 // declared @noblock, a select with a `_` arm.
 @noblock
-fn fine(xs: mut List[int], ch: chan int) -> size {
+fn fine(xs: mut List[int], ch: chan int) -> int {
     let mut n = xs.len()
     xs.push(1)
     n += strings.index("abc", "c") or 0
@@ -167,18 +167,18 @@ fn chans() {
 }
 
 @noalloc
-fn formats(n: int) -> size {
+fn formats(n: int) -> int {
     let s = f"{n}"  // ERROR "formats is @noalloc, but it formats an f-string, which allocates the string"
     return 0
 }
 
 @noalloc
-fn concat(a: string, b: string) -> size {
+fn concat(a: string, b: string) -> int {
     return (a + b).len()  // ERROR "concat is @noalloc, but it concatenates strings, which allocates the result"
 }
 
 @noalloc
-fn owns(s: own string) -> size {  // ERROR "owns is @noalloc, but it owns a string in s, and dropping it may free it; borrow it instead, or remove @noalloc"
+fn owns(s: own string) -> int {  // ERROR "owns is @noalloc, but it owns a string in s, and dropping it may free it; borrow it instead, or remove @noalloc"
     return s.len()
 }
 
@@ -228,7 +228,7 @@ fn escapes(n: int) -> fn() -> int {
 }
 
 @noalloc
-fn upper(s: string) -> size {
+fn upper(s: string) -> int {
     return strings.split(s, ",").len()  // ERROR "upper is @noalloc, but it calls strings.split, a builtin that is not declared @noalloc; use what the runtime declares @noalloc, or remove @noalloc"
 }
 
@@ -237,16 +237,16 @@ fn upper(s: string) -> size {
 import "ffi"
 
 @noalloc @nopanic @noblock @realtime
-extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: int) -> *ffi.c_void
 
-extern "c" fn memrchr(s: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+extern "c" fn memrchr(s: *ffi.c_void, c: ffi.c_int, n: int) -> *ffi.c_void
 
 @realtime
-fn finds(p: *ffi.c_void, n: size) -> *ffi.c_void {
+fn finds(p: *ffi.c_void, n: int) -> *ffi.c_void {
     unsafe { return memchr(p, 0, n) }
 }
 
 @noalloc
-fn rfinds(p: *ffi.c_void, n: size) -> *ffi.c_void {
+fn rfinds(p: *ffi.c_void, n: int) -> *ffi.c_void {
     unsafe { return memrchr(p, 0, n) }  // ERROR "rfinds is @noalloc, but it calls memrchr, a C function that is not declared @noalloc; declare it @noalloc if it keeps the promise, or remove @noalloc"
 }

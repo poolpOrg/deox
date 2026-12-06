@@ -619,18 +619,12 @@ func (c *Checker) mutFix(v *types.Var) *token.Fix {
 
 func (c *Checker) declareUniverse() {
 	for k, b := range types.Typ {
-		if b.IsUntyped() || k == types.Invalid {
+		if b.IsUntyped() || k == types.Invalid || intGone[b.Name] != "" {
 			continue
 		}
 		tn := types.NewTypeName(b.Name, token.Pos{}, nil)
 		tn.Type = b
-		_ = k
 		c.universe.Insert(b.Name, tn)
-	}
-	for _, name := range []string{"size", "offset"} {
-		tn := types.NewTypeName(name, token.Pos{}, nil)
-		tn.Type = types.Typ[types.Int]
-		c.universe.Insert(name, tn)
 	}
 	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
@@ -1715,6 +1709,8 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 				c.errorf(t.At, "undefined type float: the bound of the float types is floating, [T: floating]")
 			} else if t.Path[0] == "strbuf" {
 				c.errorf(t.At, "undefined type strbuf: %s", strbufGone)
+			} else if why := intGone[t.Path[0]]; why != "" {
+				c.errorf(t.At, "undefined type %s: %s", t.Path[0], why)
 			} else if !c.checkWidthType(t) {
 				c.errorf(t.At, "undefined type %s", t.Path[0])
 			}
@@ -2989,4 +2985,13 @@ func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
 
 // strbufGone is the hint for a strbuf, the builder #608 step 6 merged
 // into string.
+// intGone says what replaced each integer type that step 5 of #608
+// removed: a length, an index, a count and an offset are int, and bits
+// are a fixed-width unsigned type.
+var intGone = map[string]string{
+	"size":   "size is gone, a length, an index or a count is an int",
+	"offset": "offset is gone, a position or a distance is an int",
+	"uint":   "uint is gone: write u64 for bits, int for a count",
+}
+
 const strbufGone = "strbuf is gone, a mut string grows: `let mut s = \"\"` then s.push(t), s += t, s.push_byte(b); string.with_capacity(n) reserves room"

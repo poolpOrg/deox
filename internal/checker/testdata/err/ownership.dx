@@ -3,12 +3,12 @@ import "task"
 
 struct Holder { name: string }
 
-fn takes(s: own string) -> size { return s.len() }
-fn borrows(s: string) -> size { return s.len() }
+fn takes(s: own string) -> int { return s.len() }
+fn borrows(s: string) -> int { return s.len() }
 fn grow(buf: mut string) { buf.push("x") }
-fn lend(s: string) -> size { return s.len() }
+fn lend(s: string) -> int { return s.len() }
 
-fn steal(s: string) -> size {
+fn steal(s: string) -> int {
     return takes(s)
 }
 

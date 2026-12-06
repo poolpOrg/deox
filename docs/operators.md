@@ -174,14 +174,14 @@ what lets `m[i, j]` be assigned, changed with a compound assignment,
 passed as `&m[i, j]` and used as the receiver of a `mut` method.
 
 ```
-pub struct Matrix { rows: size, cols: size, data: List[f64] }
+pub struct Matrix { rows: int, cols: int, data: List[f64] }
 
-pub fn (m: Matrix) index(i: size, j: size) -> borrow f64 {
+pub fn (m: Matrix) index(i: int, j: int) -> borrow f64 {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
 
-pub fn (m: mut Matrix) index_mut(i: size, j: size) -> borrow mut f64 {
+pub fn (m: mut Matrix) index_mut(i: int, j: int) -> borrow mut f64 {
     assert(i < m.rows && j < m.cols, "matrix index out of range")
     return m.data[i * m.cols + j]
 }
@@ -287,10 +287,10 @@ error: a ** b ** c reads two ways; write a ** (b ** c) or (a ** b) ** c
 error: the exponent of ** on i64 is a u64; convert it, x ** n as u64,
        which traps on a negative n
 error: a**p is now a power; for a product with a dereference write a * *p
-error: cannot index Matrix; a method fn (m: Matrix) index(i: size) ->
+error: cannot index Matrix; a method fn (m: Matrix) index(i: int) ->
        borrow E defines m[i] on it
 error: Matrix has index but no index_mut, so m[i, j] is read and not
-       assigned; declare fn (m: mut Matrix) index_mut(i: size, j: size)
+       assigned; declare fn (m: mut Matrix) index_mut(i: int, j: int)
        -> borrow mut f64
 error: decimal.Decimal is not a ring: its add returns
        Result[decimal.Decimal, decimal.Error], and an operator returns

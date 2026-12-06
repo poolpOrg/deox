@@ -150,13 +150,12 @@ An explicit register is spelled by its full-width name, `"rax"`,
 `"x0"`, `"a0"`; the operand's type says how much of it is meant.
 
 - **Types.** A `reg` operand is a fixed-width integer of at most 64
-  bits, `int` (64 bits on all three architectures), an `ffi` integer
-  type, a `@bits` struct of at most 64 bits, a raw pointer, or a
-  `Secret` of one of these. A float class takes `f32` or `f64`. A
-  narrower value in a wider register has its upper bits unspecified
-  going in, and taken from the low bits coming out, as in Rust. A
-  `u128`, a string, a struct or a slice is refused with the edit that
-  passes it in pieces or by pointer.
+  bits, `int` (64 bits on all three architectures), an `ffi` integer type, a `@bits` struct of at most 64
+  bits, a raw pointer, or a `Secret` of one of these. A float class
+  takes `f32` or `f64`. A narrower value in a wider register has its
+  upper bits unspecified going in, and taken from the low bits coming
+  out, as in Rust. A `u128`, a string, a struct or a slice is refused
+  with the edit that passes it in pieces or by pointer.
 - **Places.** An output is a mutable local, a field of one, or `_`.
   Not `*p`: a write through a pointer is written after the block, so
   that every write through a raw pointer is a `*p =` that grep finds.

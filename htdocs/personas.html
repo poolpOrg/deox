@@ -745,11 +745,11 @@ fn server(path: string) -&gt; Server! =&gt; Ok(toml.decode[Server](os.read_file(
   <h4>Audio or DSP engineer</h4>
   <ul class="road">
 <li>An audio callback proven to allocate, trap, park and lock nothing: <a href="docs/effects.html"><code>@realtime</code></a>, in bounded time (<a href="docs/effects.html#bounded-time">@bound(n)</a>).</li>
-<li>Sound in and out on ALSA and CoreAudio: <a href="std/audio.html"><code>std/audio</code></a>, <a href="docs/audio.html">docs/audio.md</a>.</li>
+<li>Sound in and out on ALSA, CoreAudio and Android's AAudio: <a href="std/audio.html"><code>std/audio</code></a>, <a href="docs/audio.html">docs/audio.md</a>; <a href="examples/tone.dx.html">examples/tone.dx</a> plays a tone on all three.</li>
 <li>A CLAP plug-in written in deox: <a href="examples/clap/gain.dx.html"><code>examples/clap</code></a>.</li>
 <li>Floats as written, and Simd vectors: <a href="#games-floats-you-can-predict">floats you can predict</a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> WASAPI on Windows, or Android <a href="docs/audio.html#open-questions">(docs/audio.md)</a>.</p>
+  <p class="notfit"><b>Not yet:</b> WASAPI on Windows <a href="docs/audio.html#open-questions">(docs/audio.md)</a>.</p>
   </div>
   <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>

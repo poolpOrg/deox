@@ -370,7 +370,7 @@ func TestStaticFunctionTable(t *testing.T) {
 	const src = `import "ffi"
 
 type Cmp = extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int
-extern "c" fn qsort(base: *mut ffi.c_void, n: size, width: size, cmp: Cmp)
+extern "c" fn qsort(base: *mut ffi.c_void, n: int, width: int, cmp: Cmp)
 
 @c struct Ops {
     up: Cmp
@@ -441,7 +441,7 @@ pub let rows: [3](u32, i8) = [(1, -1), (2, -2), (scale as u32, -3)]
 pub let names: [3]string = ["one", "two", "three"]
 pub let mut hits: [2]int = [0, 0]
 
-pub fn name(i: size) -> string {
+pub fn name(i: int) -> string {
     hits[0] += 1
     return names[i].copy()
 }

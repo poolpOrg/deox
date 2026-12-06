@@ -149,6 +149,10 @@ The rules the program above follows:
   operator. `;` joins two statements on one line. SYNTAX §2.
 - **`name: Type` order** everywhere: `let x: int`, `fn f(a: int) -> int`,
   fields `x: f64`. No arrow means the function returns nothing.
+- **A body** is a block, where `return` is always written, or
+  `=> expr` for one expression: `fn sq(x: int) -> int => x * x` is
+  `{ return x * x }`. `deox fmt` writes a one-line body that way.
+  SYNTAX §3.
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
   `fn f[T: ordered](xs: []T)`. Never `<T>`.
 - **`let` is immutable, `let mut` changes.** There is no `var` and no
@@ -260,8 +264,8 @@ fn(int) -> bool     a function type
 type Port = u16     a distinct named type: x as Port converts
 ```
 
-Numbers never convert implicitly, not even `int` to `size`: write
-`x as size`. `as` widens, and traps when a value does not fit; to
+Numbers never convert implicitly, not even `int` to `i64`: write
+`x as i64`. `as` widens, and traps when a value does not fit; to
 change a value, call the type: `u8.truncate(x)`, `u8.saturate(x)`.
 Integer overflow panics in every build; arithmetic that wraps is a
 call, `u64.wrapping_add(a, b)`, as are `saturating_` and `checked_`.

@@ -9,7 +9,7 @@ struct Buf {
 
 struct View {
     buf: ref Buf
-    start: size
+    start: int
 }
 
 struct Shelf {

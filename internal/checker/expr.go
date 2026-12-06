@@ -979,6 +979,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "undefined: strbuf: %s", strbufGone)
 			return c.invalidOp(e.At)
 		}
+		if why := intGone[e.Name]; why != "" {
+			c.errorf(e.At, "undefined: %s: %s", e.Name, why)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
 	}

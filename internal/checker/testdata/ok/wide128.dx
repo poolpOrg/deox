@@ -33,7 +33,7 @@ let i_edges: [12]i128 = [
     -170141183460469231731687303715884105728,
 ]
 
-let shifts: [6]uint = [0, 1, 63, 64, 65, 127]
+let shifts: [6]u64 = [0, 1, 63, 64, 65, 127]
 
 let offset: u64 = 14695981039346656037
 
@@ -193,8 +193,8 @@ fn signed() {
         "idiv"   => print(f"{imin / -1}")
         "udiv0"  => print(f"{umax / zero}")
         "irem0"  => print(f"{imax % i_edges[0]}")
-        "ushl"   => print(f"{umax << (u_edges[1] as uint * 128)}")
-        "ishr"   => print(f"{imin >> (u_edges[1] as uint * 128)}")
+        "ushl"   => print(f"{umax << (u_edges[1] as u64 * 128)}")
+        "ishr"   => print(f"{imin >> (u_edges[1] as u64 * 128)}")
         "uconv"  => print(f"{u_edges[6] as i128}")
         "iconv"  => print(f"{imin as u128}")
         _        => print("unknown")

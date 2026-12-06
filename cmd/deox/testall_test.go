@@ -163,7 +163,7 @@ func TestTestTree(t *testing.T) {
 func TestTestTreeTimes(t *testing.T) {
 	t.Parallel()
 	cache, root := t.TempDir(), t.TempDir()
-	src := "@ct_test(256)\nfn stops_at_the_first_difference(input: string) {\n    let mut i: size = 0\n    while i < 256 && input[i] == 0 {\n        i += 1\n    }\n    assert(!(i == 255 && input[255] == 1), \"a difference in the last byte alone\")\n}\n"
+	src := "@ct_test(256)\nfn stops_at_the_first_difference(input: string) {\n    let mut i: int = 0\n    while i < 256 && input[i] == 0 {\n        i += 1\n    }\n    assert(!(i == 255 && input[255] == 1), \"a difference in the last byte alone\")\n}\n"
 	for name, text := range map[string]string{"deox.mod": "module example.com/timed\n", "early/early_test.dx": src, "early/early.dx": "pub fn one() -> int {\n    return 1\n}\n"} {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

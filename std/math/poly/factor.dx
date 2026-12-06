@@ -370,7 +370,7 @@ fn recombine(f: Poly[bigint.Int], lifted: List[Poly[bigint.Int]], pk: bigint.Int
     let mut size: int = 1
     while 2 * size <= us.len() {
         let mut found = false
-        let mut idx = [size][]
+        let mut idx = [int][]
         for i in 0..size { idx.push(i) }
         while true {
             // The candidate from the subset idx.
