@@ -11,5 +11,5 @@ fn number(w: string) -> Result[int, string] {
 }
 
 fn main() {
-    if let Err(e) = number("x") { print(e) }
+    if let Err(e) = number("x") { println(e) }
 }

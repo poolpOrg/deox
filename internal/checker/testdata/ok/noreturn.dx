@@ -49,14 +49,14 @@ fn name(s: Shape) -> string {
 
 fn main() {
     let xs = [3, 9, 4]
-    print(f"{area(Shape.Dot)} {area(Shape.Line(len: 4))} {area(Shape.Box(w: 2, h: 5))}")
-    print(f"{first_over(xs, 3)} {first_over(xs, 10)} {checked(7)}")
+    println(f"{area(Shape.Dot)} {area(Shape.Line(len: 4))} {area(Shape.Box(w: 2, h: 5))}")
+    println(f"{first_over(xs, 3)} {first_over(xs, 10)} {checked(7)}")
     let pick = fn(s: Shape) -> int {
         match s {
             Dot => return 1
             _   => return 2
         }
     }
-    print(f"{pick(Shape.Dot)} {pick(Shape.Line(len: 1))}")
-    print(f"{name(Shape.Dot)} {name(Shape.Line(len: 1))} {name(Shape.Box(w: 1, h: 1))} {name(Shape.Box(w: 1, h: 2))}")
+    println(f"{pick(Shape.Dot)} {pick(Shape.Line(len: 1))}")
+    println(f"{name(Shape.Dot)} {name(Shape.Line(len: 1))} {name(Shape.Box(w: 1, h: 1))} {name(Shape.Box(w: 1, h: 2))}")
 }

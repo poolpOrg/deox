@@ -30,16 +30,16 @@ fn main() {
     let a = 1 as Mod3
     let b = 4 as Mod3
     let c = 5 as Mod3
-    print(f"{a == b} {a != b} {a == c} {a.equals(b)} {a == 7} {same(a, b)} {same(a, c)}")
+    println(f"{a == b} {a != b} {a == c} {a.equals(b)} {a == 7} {same(a, b)} {same(a, c)}")
 
     let x = 1 as Desc
     let y = 9 as Desc
-    print(f"{x < y} {x > y} {y <= x} {x >= x} {least(x, y) as u8}")
+    println(f"{x < y} {x > y} {y <= x} {x >= x} {least(x, y) as u8}")
 
     let p = 3 as Plain
-    print(f"{p == 3} {p < 4} {same(p, 6 as Plain)}")
+    println(f"{p == 3} {p < 4} {same(p, 6 as Plain)}")
 
-    print(f"{Cell{ m: 2, tag: "t" } == Cell{ m: 8, tag: "t" }} {[a, b] == [b, c]} {(a, 1) == (b, 1)}")
+    println(f"{Cell{ m: 2, tag: "t" } == Cell{ m: 8, tag: "t" }} {[a, b] == [b, c]} {(a, 1) == (b, 1)}")
     let mut seen = [Mod3, string]{}
     seen[a] = "one"
     let mut ds = [Desc][]
@@ -47,5 +47,5 @@ fn main() {
     ds.push(7)
     ds.push(5)
     ds.sort(fn(l, r) => l < r)
-    print(f"{seen.contains(b)} {seen.contains(c)} {ds[0] as u8} {ds[2] as u8}")
+    println(f"{seen.contains(b)} {seen.contains(c)} {ds[0] as u8} {ds[2] as u8}")
 }
