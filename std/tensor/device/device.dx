@@ -162,6 +162,10 @@ pub fn (a: Tensor[T]) exp() -> Result[Tensor[T], gpu.Error] => a.unary(4, T())
 /// tensor.Tensor's log.
 pub fn (a: Tensor[T]) log() -> Result[Tensor[T], gpu.Error] => a.unary(5, T())
 
+/// The hyperbolic tangent of each element, math.tanh_f32's, as
+/// tensor.Tensor's tanh, bit for bit.
+pub fn (a: Tensor[T]) tanh() -> Result[Tensor[T], gpu.Error] => a.unary(6, T())
+
 /// The softmax along the last axis, as tensor.Tensor's softmax along
 /// it, bit for bit: one invocation a line takes the line's max and the
 /// sum of the exponentials of its elements less it, in the order
@@ -335,11 +339,11 @@ pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
 /// The arrays of a std/tensor/grad tape on a device: a grad.Backend
 /// whose Array is a Tensor[T] on dev, so that grad.on(backend(dev))
 /// trains on the GPU with the rules the host's tape runs. The
-/// operations with a kernel run on the device, exp, log and the
-/// softmax along the last axis among them; tanh, a softmax along
-/// another axis, the cross entropy, concat and slice have none and run
-/// on the host, a copy each way, with tensor.Tensor's own; so do the
-/// scalars of the rules of sum, mean and mse.
+/// operations with a kernel run on the device, exp, log, tanh and the
+/// softmax along the last axis among them; a softmax along another
+/// axis, concat and slice have none and run on the host, a copy each
+/// way, with tensor.Tensor's own; so do the scalars of the rules of
+/// sum, mean and mse, and an f64 tensor's tanh.
 pub struct Backend[T: numeric] {
     dev: gpu.Device
 }
@@ -427,8 +431,14 @@ pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -> ()! {
 
 // On the host, with tensor.Tensor's and grad.Host's own.
 
-/// The hyperbolic tangent of each element.
-pub fn (b: Backend[T]) tanh(a: Tensor[T]) -> Tensor[T]! => Ok(b.upload(a.to_host()?.tanh())?)
+/// The hyperbolic tangent of each element: on the device, but an f64
+/// tensor's on the host, in f64.
+pub fn (b: Backend[T]) tanh(a: Tensor[T]) -> Tensor[T]! {
+    match type T {
+        f64 => return Ok(b.upload(a.to_host()?.tanh())?)
+        _   => return Ok(a.tanh()?)
+    }
+}
 /// e to the power of each element.
 pub fn (b: Backend[T]) exp(a: Tensor[T]) -> Tensor[T]! => Ok(a.exp()?)
 /// The natural logarithm of each element.
@@ -555,8 +565,8 @@ fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u32) -> Result[Tensor[T], 
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
 }
 
-// op of each element, op's code 0 to 5 for neg, scale by k, relu, a
-// copy, exp and log.
+// op of each element, op's code 0 to 6 for neg, scale by k, relu, a
+// copy, exp, log and tanh.
 fn (a: Tensor[T]) unary(code: u32, k: T) -> Result[Tensor[T], gpu.Error] {
     if a.kind() != 0 {
         if code == 3 {
@@ -573,8 +583,8 @@ fn (a: Tensor[T]) unary(code: u32, k: T) -> Result[Tensor[T], gpu.Error] {
     match type T {
         f32 => a.dev.run(map_kernel, n, code, k, a.buf, &out)?
         f64 => {
-            if code == 4 || code == 5 {
-                panic("exp and log of an f64 device tensor: the device's are f32's, math.exp_f32 and math.log_f32; take an f64 tensor's on the processor, or convert it to f32 (docs/tensors.md, step 17)")
+            if code >= 4 {
+                panic("exp, log and tanh of an f64 device tensor: the device's are f32's, math.exp_f32, math.log_f32 and math.tanh_f32; take an f64 tensor's on the processor, or convert it to f32 (docs/tensors.md, step 17)")
             }
             a.dev.run(map64, 2 * n, code, k as f64, a.buf, &out)?
         }
@@ -784,6 +794,7 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
         2 => out[i] = fw(if x > 0.0 { x } else { 0.0 })
         4 => out[i] = fw(math.exp_f32(x))
         5 => out[i] = fw(math.log_f32(x))
+        6 => out[i] = fw(math.tanh_f32(x))
         _ => out[i] = fw(x)
     }
 }

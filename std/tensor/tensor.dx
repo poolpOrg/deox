@@ -24,8 +24,9 @@
 // +, -, * and / are element by element (* is not the product of
 // matrices, matmul is), -t negates, and t * k, k * t and t / k scale
 // by a number of the element type. The element functions, exp, log,
-// tanh, sqrt and softmax, compute in f64 and round to T, and are meant
-// for the float types.
+// tanh, sqrt and softmax, are meant for the float types: exp, log, tanh
+// and softmax of an f32, f16 or bf16 are math.exp_f32's, log_f32's and
+// tanh_f32's, and the others compute in f64 and round to T.
 //
 // The kernels here are written once over T, scalar, and matmul, sum,
 // max and softmax take vector ones for f32 and f64, in kernels.dx.
@@ -908,8 +909,18 @@ pub fn (t: Tensor[T]) log() -> Tensor[T] {
     }
 }
 
-/// The hyperbolic tangent of each element.
-pub fn (t: Tensor[T]) tanh() -> Tensor[T] => t.map(fn(x) => math.tanh(x as f64) as T)
+/// The hyperbolic tangent of each element: math.tanh_f32's for an f32,
+/// an f16 or a bf16, as exp, which a device tensor's tanh gives bit for
+/// bit (docs/tensors.md, step 20), and the f64 math.tanh's for another
+/// type.
+pub fn (t: Tensor[T]) tanh() -> Tensor[T] {
+    match type T {
+        f32  => return t.map(fn(x) => math.tanh_f32(x as f32) as T)
+        f16  => return t.map(fn(x) => math.tanh_f32(x as f32) as T)
+        bf16 => return t.map(fn(x) => math.tanh_f32(x as f32) as T)
+        _    => return t.map(fn(x) => math.tanh(x as f64) as T)
+    }
+}
 
 /// The square root of each element.
 pub fn (t: Tensor[T]) sqrt() -> Tensor[T] => t.map(fn(x) => math.sqrt(x as f64) as T)
