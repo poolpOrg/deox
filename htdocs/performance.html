@@ -143,7 +143,7 @@
   <span class="tag strong">Today</span>
   <ul class="claims">
 <li class="claim"><h4>Cheap to start, free while they wait.</h4><p>Each task reserves 256 KiB of address space, committed by the OS page by page as it is touched, so ten thousand tasks use a few megabytes. Stacks are never moved. A work-stealing scheduler runs them on a pool of threads, and a task waiting on a socket, a channel or a timer holds no thread: kqueue on macOS and OpenBSD, epoll on Linux.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">for j in jobs {
-    let (c, name, d) = (ctx.copy(), j.copy(), done.copy())
+    let (c, name, d) = (ctx.copy(), j, done)
     g.start(fn() { job(c, name, d) })
 }</pre><p class="figure"><b>tasks</b>: 200,000 ping-pong round trips in 26 ms, 100,000 tasks started in 269 ms, C backend; Go's goroutines took 51 and 88. 2026-11-28, the AMD machine above.</p><p class="src">Source: <a href="SPEC.html#61-tasks">SPEC §6.1</a> · <a href="SPEC.html#62-scheduler">§6.2</a> · <a href="bench/RESULTS.html#tasks">bench/RESULTS.md, tasks</a></p></li>
   </ul>

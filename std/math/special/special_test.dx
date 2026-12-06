@@ -128,7 +128,7 @@ fn bound(name: string) -> f64 {
 @test fn against_mpmath() {
     let mut names = [string][]
     let mut worst = [string, f64]{}
-    let mut where = [string, string]{}
+    let mut lines = [string, string]{}
     let mut count = [string, int]{}
     for line in strings.lines(vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
@@ -145,20 +145,20 @@ fn bound(name: string) -> f64 {
             Some(w) => {
                 if err > w {
                     worst.insert(name, err)
-                    where.insert(name, line)
+                    lines.insert(name, line)
                 }
             }
             None    => {
                 names.push(name)
                 worst.insert(name, err)
-                where.insert(name, line)
+                lines.insert(name, line)
             }
         }
         count.insert(name, (count.get(name) or 0) + 1)
     }
     for n in names {
         let w = worst.get(n) or 0.0
-        let at = where.get(n) or ""
+        let at = lines.get(n) or ""
         println(f"{n}: {count.get(n) or 0} points, worst {w:.3} ulps at {at}")
         assert(w <= bound(n), f"{n}: {w} ulps over the bound {bound(n)}")
     }

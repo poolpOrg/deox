@@ -154,8 +154,8 @@ fn bound(fn_name: string) -> f64 {
     }
     for k in keys {
         let v = worst.get(k) or 0.0
-        let where = at.get(k) or ""
-        println(f"{k}: worst {v:.3} ulps at {where}")
+        let spot = at.get(k) or ""
+        println(f"{k}: worst {v:.3} ulps at {spot}")
         let f = strings.split(k, " ")[1].copy()
         assert(v <= bound(f), f"{k}: {v} ulps over the bound {bound(f)}")
     }

@@ -1,0 +1,21 @@
+@test fn reads_a_port() => assert(port("8080") == Ok(8080), "port(\"8080\")")
+
+@test fn takes_the_first_and_the_last() {
+    assert(port("1") == Ok(1), "port(\"1\")")
+    assert(port("65535") == Ok(65535), "port(\"65535\")")
+}
+
+@test fn a_word_is_not_a_number() {
+    assert(port("http") == Err(PortError.NotANumber(text: "http")), "port(\"http\")")
+}
+
+@test fn a_number_too_large_or_too_small_is_out_of_range() {
+    assert(port("70000") == Err(PortError.OutOfRange(port: 70000)), "port(\"70000\")")
+    assert(port("0") == Err(PortError.OutOfRange(port: 0)), "port(\"0\")")
+}
+
+@test fn the_fallback_stands_in_for_an_error() {
+    assert(port_or("8080", 80) == 8080, f"{port_or("8080", 80)}")
+    assert(port_or("http", 80) == 80, f"{port_or("http", 80)}")
+    assert(port_or("70000", 80) == 80, f"{port_or("70000", 80)}")
+}

@@ -50,7 +50,7 @@ fn ix(n: int, i: int, j: int) -> int => (i * n + j) as int
 pub fn eigh(a: tensor.Tensor[f64]) -> Eigh! {
     let n = want_square(a, "eigh's a")
     if blas.linked() {
-        let mut v = a.copy().into_list()
+        let mut v = a.into_list()
         let mut w = List[f64].filled(n, 0.0)
         let info = blas.dsyev(true, n, &v[..], &w[..])
         if info != 0 { return Err(Error.NotConverged(info)) }
@@ -61,7 +61,7 @@ pub fn eigh(a: tensor.Tensor[f64]) -> Eigh! {
 
 fn portable_eigh(a: tensor.Tensor[f64]) -> Eigh! {
     let n = a.shape()[0]
-    let mut v = a.copy().into_list()
+    let mut v = a.into_list()
     let mut d = List[f64].filled(n, 0.0)
     let mut e = List[f64].filled(n, 0.0)
     if n > 0 {
@@ -260,7 +260,7 @@ pub fn eig(a: tensor.Tensor[f64]) -> Eig! {
         let mut wr = List[f64].filled(n, 0.0)
         let mut wi = List[f64].filled(n, 0.0)
         let mut v = List[f64].filled(n * n, 0.0)
-        let mut h = a.copy().into_list()
+        let mut h = a.into_list()
         let info = blas.dgeev(n, &h[..], &wr[..], &wi[..], &v[..])
         if info != 0 { return Err(Error.NotConverged(info)) }
         return Ok(unpack(n, wr[..], wi[..], v[..]))
@@ -274,7 +274,7 @@ fn portable_eig(a: tensor.Tensor[f64]) -> Eig! {
     let mut wi = List[f64].filled(n, 0.0)
     let mut v = List[f64].filled(n * n, 0.0)
     if n > 0 {
-        let mut h = a.copy().into_list()
+        let mut h = a.into_list()
         let nn = n as int
         orthes(nn, &h, &v)
         hqr2(nn, &h, &v, &wr, &wi)?

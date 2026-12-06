@@ -24,15 +24,15 @@ fn cases() -> List[Case] {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            c = Case{ name: w[1].copy(), rows: count(w[2]), cols: count(w[3]), bcols: count(w[4]), lines: [string, List[f64]]{} }
+            c = Case{ name: w[1], rows: count(w[2]), cols: count(w[3]), bcols: count(w[4]), lines: [string, List[f64]]{} }
         } else if w[0] == "end" {
-            out.push(c.copy())
+            out.push(c)
         } else {
             let mut xs = [f64][]
             for s in w[1..] {
                 xs.push(strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}"))
             }
-            c.lines.insert(w[0].copy(), xs)
+            c.lines.insert(w[0], xs)
         }
     }
     return out

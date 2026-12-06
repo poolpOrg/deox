@@ -156,8 +156,8 @@ fn refusal(r: ()!) -> string {
 }
 
 // patched is data with the bytes at `at` replaced.
-fn patched(data: string, at: int, with: string) -> string {
-    return data[..at] + with + data[at + with.len()..]
+fn patched(data: string, at: int, patch: string) -> string {
+    return data[..at] + patch + data[at + patch.len()..]
 }
 
 @test fn a_reader_refuses_bad_archives() -> ()! {
