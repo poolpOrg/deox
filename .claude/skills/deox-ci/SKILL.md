@@ -19,9 +19,31 @@ a time, since they all touch `ci.yml`, and you carry it to its merge
 the way a worker does (`/deox-worker`, "Open" and "Carry it to the
 merge").
 
+## The self-hosted runners
+
+When the repository variable `LOCAL_RUNNER` is `1`, jobs run on
+Docker containers on the user's machine (`deox-runner-*`, built from
+`~/actions-runner/image`), and they are yours to keep healthy:
+
+- **Load.** Keep `uptime`'s load under about 60. The machine crashed at
+  about 100. Stop the highest-numbered runners first
+  (`docker stop deox-runner-12`), and start them again when the load
+  falls.
+- **Disk.** Runners' Go caches fill `/` in about an hour. A disk guard
+  script trims idle runners' caches and repairs a half-configured
+  dpkg. Never delete cache files on a busy runner: it breaks the Go
+  link and looks like a test failure. The user's own caches under
+  `~/.cache` are theirs: ask before touching them.
+- **A broken container.** A container whose network endpoint went
+  stale cannot restart under its name. Recreate it under a new name,
+  on the same volume.
+- **Back to GitHub.** Setting `LOCAL_RUNNER` to anything but `1` sends
+  every job to GitHub's runners. That is the user's call: ask the
+  leader.
+
 ## What may never change
 
-1. **The merge queue and main run everything.** Gates apply to
+1. **Main runs everything**, and so does the merge queue when it is on. Gates apply to
    `pull_request` only. `merge_group` and pushes to `main` run every
    job, which is the net that catches a gate that was wrong.
 2. **When unsure, the job runs.** An unknown range, an empty list or an

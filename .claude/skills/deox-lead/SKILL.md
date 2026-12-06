@@ -37,8 +37,12 @@ loop can only propose them. So do all the starting now:
    is still running. Use `mcp__ccd_session__start_session` with
    `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true`,
    and the prompt `/deox-ci` followed by `leader=<your id>`.
-5. **Start the workers**: `workers=N` sessions in total (default 3),
-   counting live ones already listed. Each one gets the same
+5. **Adopt, then start the workers.** Sessions listed in
+   `$AGENTS/workers` that are still alive are workers already: send
+   each one the line `Read .claude/skills/deox-worker/SKILL.md and
+   PROTOCOL.md; you are a deox worker; leader=<your id>`, with its
+   claims. Start new ones only up to `workers=N` (default 3) counting
+   these. Each one gets the same
    `start_session` options, the prompt `/deox-worker leader=<your id>`,
    and a short `name` (`w1`, `w2`, ...).
 
@@ -68,16 +72,24 @@ schedule the next pass.
 3. **Collisions.** Two claims in flight that share an area: send the
    later one `STOP` before it pushes more work, and requeue its line
    behind the other.
-4. **Unowned PRs.** An open PR not in any claim gets an `adopt` line,
+4. **Green PRs.** A PR whose "all checks" passed on its head and that
+   is mergeable: send its owner `MERGE #n`. Merge order follows the
+   dependencies in the map, and a PR that unjams CI goes first.
+5. **Unowned PRs.** An open PR not in any claim gets an `adopt` line,
    unless the user opened it by hand and is working on it. Their own
    branches outside `poolpOrg/*`, with recent pushes, are theirs.
-5. **The queue.** Refill it, in the order under "Prioritizing", when
+6. **The queue.** Refill it, in the order under "Prioritizing", when
    it holds fewer lines than there are workers. When an area of the
    sweep has closed, pick the next sweep.
-6. **The user.** End your turn with a short status (each worker: slug,
+7. **The machine.** Read `uptime` and `df -h /`. The machine crashed
+   once at a load of about 100. Above about 60, tell the CI optimizer
+   to stop some self-hosted runners, and give no worker `NEXT`. When
+   the disk is above 85% and the disk guard is not running, tell the
+   user.
+8. **The user.** End your turn with a short status (each worker: slug,
    state, PR) and, only if there are any, the questions only the user
    can answer, one line each.
-7. **Pace.** Schedule the next wakeup with `ScheduleWakeup`: 10 to 15
+9. **Pace.** Schedule the next wakeup with `ScheduleWakeup` (or let the cron that drives you fire): 10 to 15
    minutes while a worker is idle or blocked, 25 to 30 when every worker
    is coding or waiting on CI.
 
@@ -134,6 +146,11 @@ Fill the queue from the top of this list down:
 
 A sweep is not an excuse to collide. Two steps of one area that touch
 the same files still go one after the other.
+
+### Out of scope
+
+Never queue anything `$AGENTS/scope.md` puts out of scope, and never
+open an issue for a persona gap it covers.
 
 ### Persona gaps become issues
 

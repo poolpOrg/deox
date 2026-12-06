@@ -26,6 +26,8 @@ mkdir -p "$AGENTS/claims"
 | `$AGENTS/sweep` | leader | the one to three areas the team is finishing now, and why |
 | `$AGENTS/gaps.md` | leader | each persona's "not yet a fit if", and the issue tracking it |
 | `$AGENTS/surveys.md` | leader | each area and the date it was last surveyed |
+| `$AGENTS/workers` | leader | one line per worker session: id, name, its usual areas |
+| `$AGENTS/scope.md` | leader | what the user put out of scope, and the design answers they gave, in their words |
 
 ### The queue
 
@@ -65,7 +67,7 @@ current:
 | `branch` | `poolpOrg/<slug>` |
 | `worktree` | the absolute path of the task's worktree |
 | `pr` | the PR number, once it exists |
-| `state` | `coding`, `ci`, `queued` (in the merge queue), `blocked`, `merged`, `closed` |
+| `state` | `coding`, `ci`, `green` (all checks passed, to merge), `blocked`, `merged`, `closed` |
 | `note` | for `blocked`: what is needed and from whom |
 
 When the PR is merged or closed, the worker removes the worktree and
@@ -83,6 +85,7 @@ Sessions message each other with `SendMessage`, addressed to the
 | worker → leader | `BLOCKED <slug>: <what is needed>` | needs a decision, a download, or the user |
 | worker → leader | `DONE <slug> PR #n` | merged |
 | worker → CI optimizer | `CI <what was seen> run <id>` | waste or a flake, also appended to `ci-notes.md` |
+| leader → worker | `MERGE #n` | your PR is green on its head: merge it |
 | leader → worker | `NEXT` | the queue has work again: claim the first line you can |
 | leader → worker | `ANSWER <slug>: <text>` | the reply to a `BLOCKED` |
 | leader → any | `STOP` | finish the current commit, push, set state, take nothing new |
@@ -100,7 +103,10 @@ on with whatever else is yours.
   claimed.
 - **Mentions.** Every word that starts with an at sign goes in
   backticks: in commits, PR bodies, comments, issue edits, and messages
-  between sessions. Never escape a backtick with a backslash.
+  between sessions. Never escape a backtick with a backslash. Pass
+  every text bound for GitHub through
+  `python3 .claude/skills/deox-lead/ghsafe.py`, and grep commit
+  messages for a bare at-sign before committing.
 - **Staging.** Run `git add` with the paths named, never `-A` or `.`.
   Before each commit, read `git status` and `git diff --cached --stat`.
   Stop if a core file, a log or a `.env` is staged.
@@ -114,11 +120,24 @@ on with whatever else is yours.
   most 4 jobs:
 
   ```bash
-  flock "$AGENTS/test.lock" env GOMAXPROCS=4 timeout 20m go test -p 4 ./internal/checker/...
+  flock "$AGENTS/test.lock" env -u DISPLAY -u WAYLAND_DISPLAY GOMAXPROCS=4 timeout 20m go test -p 4 ./internal/checker/...
   ```
 
-  Use `ulimit -v` and `timeout` on builds and probes, but not on ASan
-  binaries. Run everything headless.
+  `env -u DISPLAY -u WAYLAND_DISPLAY` keeps GTK and SDL tests off the
+  user's screen. Run compiler probes and experiments under a memory
+  limit, `ulimit -v 8000000` or
+  `systemd-run --user --scope -p MemoryMax=8G`, and a `timeout`: a
+  runaway compiler once took the machine down. ASan binaries are the
+  exception, since they need the address space.
+- **Design questions.** The tracker's "Decided" section, SPEC.md and
+  SYNTAX.md are the spec, with the answers in `$AGENTS/scope.md`. What
+  they leave open is the user's to decide: send `BLOCKED`, and never
+  decide it yourself.
+- **Big migrations.** Several steps can rewrite std at once. Before
+  pushing a change of more than about 50 files, send
+  `BLOCKED <slug>: migration of N files` and wait for the leader's
+  `ANSWER`, which orders the migrations so that two don't race. Keep
+  migration PRs mechanical and small enough to redo.
 - **Downloads.** `gh api` of raw files, RFCs, test vectors: ask the
   leader with `BLOCKED`, and the leader asks the user. Do not fetch
   first.

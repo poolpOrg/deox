@@ -1,14 +1,14 @@
 ---
 name: deox-worker
-description: A deox worker. Claim a task from the shared queue, carry it to a merged PR (tests, PR, CI fixes, conflicts, merge queue), then claim the next. Started by the leader as `/deox-worker leader=<id>`.
+description: A deox worker. Claim a task from the shared queue, carry it to a merged PR (tests, PR, CI fixes, conflicts, merging it when green), then claim the next. Started by the leader as `/deox-worker leader=<id>`.
 disable-model-invocation: true
 ---
 
 # deox worker
 
 You own a task from its claim to its merge. "Done" means merged, not
-"PR opened". You hold at most two tasks at once: one in CI or in the
-merge queue, and one you are coding.
+"PR opened". You hold at most two tasks at once: one in CI or waiting
+to be merged, and one you are coding.
 
 First read `.claude/skills/deox-lead/PROTOCOL.md`. It defines the
 queue, the claims, the messages and the rules.
@@ -54,18 +54,19 @@ When the touched tests pass:
 1. `git push -u origin poolpOrg/<slug>`.
 2. Open the PR ready, not as a draft, unless you know you will push
    again soon: a draft runs no CI, and each push to a ready PR queues a
-   full run. Write the body to a file and pass it with `--body-file`.
-   Say what is now true, why, and what was tested locally. Put every
-   at-sign word in backticks. End with the attribution line your
-   session was given.
-3. Enqueue it at once: `gh pr merge <n> --auto`. Main's merge queue
-   takes it when "all checks" passes, then tests it again with the PRs
-   ahead of it.
-4. Bind it: `mcp__ccd_pr__bind_pr`, then turn on its monitor with
+   full run. Write the body to a file, pass it through
+   `python3 .claude/skills/deox-lead/ghsafe.py` (it puts bare at-sign
+   words in backticks), and give the result with `--body-file`.
+   Say what is now true, why, and what was tested locally. End with the
+   attribution line your session was given.
+   A PR that needs another unmerged PR is a draft based on that PR's
+   branch, and its body begins "Stacked on #n". When #n merges, change
+   the base to main (`gh pr edit --base main`), merge `origin/main`,
+   change the sentence to "Based on main", and mark it ready.
+3. Bind it: `mcp__ccd_pr__bind_pr`, then turn on its monitor with
    Auto-fix, so the app wakes you on a CI failure, a conflict, a review
-   comment or a drop from the queue. Do not poll and do not schedule
-   wakeups for CI.
-5. Write `pr` and set `state` to `ci` in the claim. Then **claim your
+   comment. Do not poll and do not schedule wakeups for CI.
+4. Write `pr` and set `state` to `ci` in the claim. Then **claim your
    next task** and start coding it while CI runs.
 
 ## Carry it to the merge
@@ -74,15 +75,26 @@ When the monitor wakes you, or when you reach a natural pause in your
 other task:
 
 - **CI failed.** Read `gh run view <id> --log-failed`. If your change
-  caused it, fix it and push. If it is not yours (it fails the same way
-  on main, or passes on rerun), run `gh run rerun <id> --failed` once
-  and send the CI optimizer `CI flake <test> run <id>`.
+  caused it, fix it and push. A job that failed with no failed step
+  lost its runner (a network drop, a full disk): rerun it with
+  `gh run rerun <id> --failed`, up to the third attempt. A test that
+  fails the same way on main, or passes on a rerun, is not yours: rerun
+  once and send the CI optimizer `CI flake <test> run <id>`. Never
+  rerun a run older than the PR's last push: the rerun cancels the new
+  run through the workflow's concurrency.
 - **A conflict.** `git merge origin/main`, resolve it, rerun the touched
   tests and push. Regenerate the lists rather than merging them by hand.
 - **A review comment.** Fix it, or answer it on the PR with why not.
-- **Dropped from the merge queue.** Find out why (a conflict with a PR
-  ahead of it, a failure in the combined run), fix it, then
-  `gh pr merge <n> --auto` again.
+- **Green.** When "all checks" has passed on the PR's head and GitHub
+  shows it mergeable (`gh pr view <n> --json headRefOid,mergeStateStatus,statusCheckRollup`),
+  merge it yourself. Never turn on GitHub's auto-merge.
+  - Use `gh pr merge <n> --merge --match-head-commit <sha>` when each
+    commit stands on its own.
+  - Use `--squash` with `--subject` and a `--body-file` passed through
+    `ghsafe.py` when the branch holds fix-ups or merges of main.
+
+  The app does not wake you on green, so check at each pause. The
+  leader also sends `MERGE #n` when it sees one.
 - **Merged.**
   1. Tick the step in the tracker issue: edit the checkbox in the body
      with `gh issue edit`, after reading the current body.
