@@ -2874,7 +2874,7 @@ func (c *Checker) typeArgs(e *ast.IndexExpr) []types.Type {
 
 // typeArg reads one explicit type argument, which the parser hands over
 // as an expression: a type, an integer constant, or a parenthesised
-// tuple of types such as List[(u8, u8)]().
+// tuple of types such as List[(u8, u8)].with_capacity(n).
 func (c *Checker) typeArg(ix ast.Expr) types.Type {
 	switch a := ix.(type) {
 	case *ast.TypeExpr:
@@ -3376,6 +3376,12 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 				c.errorf(e.At, "cannot infer the type arguments of %s here; write %s[...]() or annotate the variable", n, n)
 				return c.invalidOp(e.At)
 			}
+		}
+		if lit := c.collectionCtor(e, t); lit != "" {
+			// The constructor calls of the collections are gone: an
+			// empty one is its literal, [T][] (SPEC §4.2).
+			c.errorf(ctorStart(e), "%s is gone: an empty %s is written %s", c.ctorText(e, t), c.collKindOf(t), lit)
+			return c.invalidOp(e.At)
 		}
 		if tp, ok := t.(*types.TypeParam); ok && !c.hasDefault(t) {
 			c.needf(tp, "numeric", e.At, "%s has no default value: only a numeric type parameter has one, its zero; bound it, %s: numeric, or take the value as an argument", tp, tp)

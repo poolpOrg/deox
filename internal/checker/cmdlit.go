@@ -567,10 +567,10 @@ func (c *Checker) lowerCmd(e *ast.CmdLit, pkg string, stages []*cmdStage) *ast.B
 		return fmt.Sprintf("cmd__x%d", len(repl)-1)
 	}
 	word := func(it *cmdItem) string { return hole(c.cmdWord(e, it)) }
-	fmt.Fprintf(&src, "fn f() {\nlet p = {\nlet mut cmd__s = List[%s.Command]()\n", pkg)
+	fmt.Fprintf(&src, "fn f() {\nlet p = {\nlet mut cmd__s = [%s.Command][]\n", pkg)
 	for i, st := range stages {
 		v := fmt.Sprintf("cmd__c%d", i)
-		fmt.Fprintf(&src, "let mut %s = %s.command(\"\", List[string]())\n", v, pkg)
+		fmt.Fprintf(&src, "let mut %s = %s.command(\"\", [string][])\n", v, pkg)
 		for _, it := range st.env {
 			fmt.Fprintf(&src, "%s.env.push(%s)\n", v, word(it))
 		}

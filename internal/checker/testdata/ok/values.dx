@@ -39,7 +39,7 @@ fn taken() {
     let mut ns = NUMS
     ns.push(4)
     print(f"{g} {ns.len()} {NUMS.len()}")
-    let mut all = List[List[string]]()
+    let mut all = [List[string]][]
     for i in 0..3 {
         all.push(a)
     }
@@ -60,7 +60,7 @@ fn unfrozen() {
     p.tags.push("d")
     p.name = "m"
     print(f"{t.len()} {p.tags.len()} {nm} {p.name}")
-    let mut m = Map[string, List[int]]()
+    let mut m = [string, List[int]]{}
     m.insert("k", [int][1])
     let v = m["k"]
     m["k"].push(2)
@@ -111,7 +111,7 @@ fn walked() {
         if names.len() > 3 { break }
     }
     print(f"{names.len()} {names[3]}")
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m.insert("a", 1)
     m.insert("b", 2)
     for (k, v) in m { m.insert(f"{k}2", v + 10) }
