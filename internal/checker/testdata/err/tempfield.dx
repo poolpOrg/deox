@@ -21,6 +21,20 @@ fn plain() -> Plain { return Plain{ name: "p".copy(), fd: 3 } }
 
 fn keep(s: own string) -> int { return s.len() }
 
+struct Owner {
+    inner: Guard
+    fd: int
+}
+
+fn (o: own Owner) drop() { print(f"owner {o.fd}") }
+
+fn owner() -> Owner { return Owner{ inner: guard(), fd: 4 } }
+
+fn kept() -> int {
+    let g = owner().inner  // ERROR "this borrows a temporary that is destroyed at the end of the statement"
+    return g.fd
+}
+
 fn names() -> string {
     let a = plain().name
     let b = guard().name.copy()
