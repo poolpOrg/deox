@@ -185,7 +185,7 @@ fn main() -> Result[(), Error] {
     let h = Host{ name: "backup" }
     let p: proc.Pipeline = proc.command("{cmd} -l {..xs} {..ns} {h}:/srv {1.5} {true} {'r'} {..xs[1..]}")
     p.run()?
-    print(cmd)
+    println(cmd)
     return Ok
 }
 `
