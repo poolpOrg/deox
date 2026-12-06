@@ -1,0 +1,69 @@
+// Streams on AAudio's default output, in CI's Android emulator, which
+// the Android job starts with audio for them (docs/audio.md, step 5).
+
+@build(os == "android")
+
+import "strings"
+import "time"
+
+// Counts the blocks it renders, and what it saw in them.
+struct Counter : Render {
+    blocks: u64
+    samples: u64
+}
+
+@realtime
+fn (c: mut Counter) render(out: mut []f32, channels: size) {
+    c.blocks = u64.wrapping_add(c.blocks, 1)
+    c.samples = u64.wrapping_add(c.samples, out.len() as u64)
+    for i in 0..out.len() { out[i] = 0.0 }
+}
+
+struct Listener : Capture {
+    blocks: u64
+}
+
+@realtime
+fn (l: mut Listener) capture(input: []f32, channels: size) {
+    l.blocks = u64.wrapping_add(l.blocks, 1)
+}
+
+@test fn an_output_stream_renders_until_stopped() {
+    let cfg = Config{ rate: 48000, channels: 2, frames: 192, device: "" }
+    let stream = match output(cfg, Counter{ blocks: 0, samples: 0 }) {
+        Ok(s)  => s
+        Err(e) => panic(e.message())
+    }
+    let mut waited = 0
+    while stream.blocks() < 4 && waited < 5000 {
+        time.sleep(time.millisecond)
+        waited += 1
+    }
+    let c = stream.stop()
+    assert(c.blocks >= 4, f"{c.blocks} blocks rendered")
+    assert(c.samples == c.blocks * 384, f"{c.samples} samples in {c.blocks} blocks of 192 frames of 2")
+}
+
+@test fn a_dropped_stream_stops() {
+    let cfg = Config{ rate: 48000, channels: 2, frames: 192, device: "" }
+    match output(cfg, Counter{ blocks: 0, samples: 0 }) {
+        Ok(_)  => { }
+        Err(e) => panic(e.message())
+    }
+}
+
+@test fn a_device_by_name_is_refused() {
+    let cfg = Config{ rate: 48000, channels: 2, frames: 192, device: "speaker" }
+    match output(cfg, Counter{ blocks: 0, samples: 0 }) {
+        Ok(_)  => panic("a device by name opened")
+        Err(e) => assert(strings.starts_with(e.message(), "audio: a device by name on Android is not written yet"), e.message())
+    }
+}
+
+@test fn input_waits_for_step_6() {
+    let cfg = Config{ rate: 48000, channels: 1, frames: 192, device: "" }
+    match input(cfg, Listener{ blocks: 0 }) {
+        Ok(_)  => panic("input opened before step 6")
+        Err(e) => assert(strings.starts_with(e.message(), "audio: input on Android is not written yet"), e.message())
+    }
+}
