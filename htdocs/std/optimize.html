@@ -66,18 +66,18 @@ minimize_scalar themselves, one instance whatever the units.</p>
 <ul class="index">
 <li><a href="#nelder_mead"><code>pub fn nelder_mead() -&gt; MinOptions</code></a></li>
 <li><a href="#bfgs"><code>pub fn bfgs() -&gt; MinOptions</code></a></li>
-<li><a href="#minimize"><code>pub fn minimize(f: fn([]f64) -&gt; f64, x0: []f64, opts: MinOptions = nelder_mead()) -&gt; Result[Minimum, Error]</code></a></li>
-<li><a href="#minimize_grad"><code>pub fn minimize_grad(f: fn([]f64) -&gt; f64, grad: fn([]f64, mut []f64), x0: []f64, opts: MinOptions = bfgs()) -&gt; Result[Minimum, Error]</code></a></li>
+<li><a href="#minimize"><code>pub fn minimize(f: fn([]f64) -&gt; f64, x0: []f64, opts: MinOptions = nelder_mead()) -&gt; Minimum!</code></a></li>
+<li><a href="#minimize_grad"><code>pub fn minimize_grad(f: fn([]f64) -&gt; f64, grad: fn([]f64, mut []f64), x0: []f64, opts: MinOptions = bfgs()) -&gt; Minimum!</code></a></li>
 <li><a href="#hybr"><code>pub fn hybr() -&gt; RootOptions</code></a></li>
 <li><a href="#newton"><code>pub fn newton() -&gt; RootOptions</code></a></li>
-<li><a href="#root"><code>pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -&gt; Result[Root, Error]</code></a></li>
-<li><a href="#root_jac"><code>pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -&gt; Result[Root, Error]</code></a></li>
+<li><a href="#root"><code>pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -&gt; Root!</code></a></li>
+<li><a href="#root_jac"><code>pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -&gt; Root!</code></a></li>
 <li><a href="#root_scalar_options"><code>pub fn root_scalar_options() -&gt; RootScalarOptions</code></a></li>
-<li><a href="#root_scalar"><code>pub fn root_scalar(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: RootScalarOptions = root_scalar_options()) -&gt; Result[Scalar, Error]</code></a></li>
+<li><a href="#root_scalar"><code>pub fn root_scalar(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: RootScalarOptions = root_scalar_options()) -&gt; Scalar!</code></a></li>
 <li><a href="#minimize_scalar_options"><code>pub fn minimize_scalar_options() -&gt; MinScalarOptions</code></a></li>
-<li><a href="#minimize_scalar"><code>pub fn minimize_scalar(f: fn(f64) -&gt; f64, x1: f64, x2: f64, opts: MinScalarOptions = minimize_scalar_options()) -&gt; Result[Scalar, Error]</code></a></li>
-<li><a href="#root_scalar_in"><code>pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -&gt; Result[ScalarIn[X, Y], Error]</code></a></li>
-<li><a href="#minimize_scalar_in"><code>pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -&gt; Result[ScalarIn[X, Y], Error]</code></a></li>
+<li><a href="#minimize_scalar"><code>pub fn minimize_scalar(f: fn(f64) -&gt; f64, x1: f64, x2: f64, opts: MinScalarOptions = minimize_scalar_options()) -&gt; Scalar!</code></a></li>
+<li><a href="#root_scalar_in"><code>pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -&gt; ScalarIn[X, Y]!</code></a></li>
+<li><a href="#minimize_scalar_in"><code>pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -&gt; ScalarIn[X, Y]!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -125,11 +125,11 @@ minimize_scalar themselves, one instance whatever the units.</p>
 <pre>pub fn bfgs() -&gt; <a href="#MinOptions">MinOptions</a></pre>
 <p>BFGS with SciPy&#39;s defaults.</p>
 <h3 id="minimize"><a href="#minimize">fn minimize</a></h3>
-<pre>pub fn minimize(f: fn([]f64) -&gt; f64, x0: []f64, opts: <a href="#MinOptions">MinOptions</a> = nelder_mead()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Minimum">Minimum</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn minimize(f: fn([]f64) -&gt; f64, x0: []f64, opts: <a href="#MinOptions">MinOptions</a> = nelder_mead()) -&gt; <a href="#Minimum">Minimum</a>!</pre>
 <p>A local minimum of f from x0, by Nelder–Mead or, with <code>bfgs()</code>,
 BFGS on a gradient by forward differences.</p>
 <h3 id="minimize_grad"><a href="#minimize_grad">fn minimize_grad</a></h3>
-<pre>pub fn minimize_grad(f: fn([]f64) -&gt; f64, grad: fn([]f64, mut []f64), x0: []f64, opts: <a href="#MinOptions">MinOptions</a> = bfgs()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Minimum">Minimum</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn minimize_grad(f: fn([]f64) -&gt; f64, grad: fn([]f64, mut []f64), x0: []f64, opts: <a href="#MinOptions">MinOptions</a> = bfgs()) -&gt; <a href="#Minimum">Minimum</a>!</pre>
 <p>A local minimum of f from x0 by BFGS, with the gradient of f that
 grad writes into its second argument. Panics on Nelder–Mead options,
 as it takes no gradient.</p>
@@ -140,19 +140,19 @@ as it takes no gradient.</p>
 <pre>pub fn newton() -&gt; <a href="#RootOptions">RootOptions</a></pre>
 <p>Newton&#39;s method with the same tolerance.</p>
 <h3 id="root"><a href="#root">fn root</a></h3>
-<pre>pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: <a href="#RootOptions">RootOptions</a> = hybr()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Root">Root</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: <a href="#RootOptions">RootOptions</a> = hybr()) -&gt; <a href="#Root">Root</a>!</pre>
 <p>A root of the n residuals f writes from n unknowns, from x0, by the
 hybrid method or, with <code>newton()</code>, Newton&#39;s, the Jacobian by forward
 differences.</p>
 <h3 id="root_jac"><a href="#root_jac">fn root_jac</a></h3>
-<pre>pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: <a href="#RootOptions">RootOptions</a> = hybr()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Root">Root</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: <a href="#RootOptions">RootOptions</a> = hybr()) -&gt; <a href="#Root">Root</a>!</pre>
 <p><code>root</code> with the Jacobian jac writes, n × n row by row: row i the
 derivatives of residual i, as std/ode&#39;s solve_jac takes it.</p>
 <h3 id="root_scalar_options"><a href="#root_scalar_options">fn root_scalar_options</a></h3>
 <pre>pub fn root_scalar_options() -&gt; <a href="#RootScalarOptions">RootScalarOptions</a></pre>
 <p>SciPy&#39;s brentq defaults.</p>
 <h3 id="root_scalar"><a href="#root_scalar">fn root_scalar</a></h3>
-<pre>pub fn root_scalar(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: <a href="#RootScalarOptions">RootScalarOptions</a> = root_scalar_options()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Scalar">Scalar</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn root_scalar(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: <a href="#RootScalarOptions">RootScalarOptions</a> = root_scalar_options()) -&gt; <a href="#Scalar">Scalar</a>!</pre>
 <p>A root of f in [a, b], where f(a) and f(b) have opposite signs, by
 Brent&#39;s method, as SciPy&#39;s brentq: inverse quadratic interpolation
 or the secant where it is safe, bisection where not. Panics on an
@@ -161,18 +161,18 @@ or the secant where it is safe, bisection where not. Panics on an
 <pre>pub fn minimize_scalar_options() -&gt; <a href="#MinScalarOptions">MinScalarOptions</a></pre>
 <p>SciPy&#39;s bounded defaults.</p>
 <h3 id="minimize_scalar"><a href="#minimize_scalar">fn minimize_scalar</a></h3>
-<pre>pub fn minimize_scalar(f: fn(f64) -&gt; f64, x1: f64, x2: f64, opts: <a href="#MinScalarOptions">MinScalarOptions</a> = minimize_scalar_options()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Scalar">Scalar</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn minimize_scalar(f: fn(f64) -&gt; f64, x1: f64, x2: f64, opts: <a href="#MinScalarOptions">MinScalarOptions</a> = minimize_scalar_options()) -&gt; <a href="#Scalar">Scalar</a>!</pre>
 <p>A local minimum of f on [a, b] by Brent&#39;s method, golden sections
 with parabolic steps, as SciPy&#39;s minimize_scalar with the bounded
 method (fminbound). Its iterations are its evaluations, as SciPy
 counts them. Panics on bounds not finite or a &gt; b.</p>
 <h3 id="root_scalar_in"><a href="#root_scalar_in">fn root_scalar_in</a></h3>
-<pre>pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ScalarIn">ScalarIn</a>[X, Y], <a href="#Error">Error</a>]</pre>
+<pre>pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -&gt; <a href="#ScalarIn">ScalarIn</a>[X, Y]!</pre>
 <p><code>root_scalar</code> over units: a root of f in [a, b], the tolerance
 <code>xtol</code> in x&#39;s unit and <code>rtol</code> a plain number. An <code>Error</code>&#39;s numbers
 are plain, as std/ode&#39;s errors carry times.</p>
 <h3 id="minimize_scalar_in"><a href="#minimize_scalar_in">fn minimize_scalar_in</a></h3>
-<pre>pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ScalarIn">ScalarIn</a>[X, Y], <a href="#Error">Error</a>]</pre>
+<pre>pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -&gt; <a href="#ScalarIn">ScalarIn</a>[X, Y]!</pre>
 <p><code>minimize_scalar</code> over units: a minimum of f on [a, b], the
 tolerance <code>xatol</code> in x&#39;s unit.</p>
 <h2>Types</h2>

@@ -72,7 +72,7 @@ nothing yet parks the task instead.</p>
 <li><a href="#read_file"><code>pub fn read_file(path: string) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#write_file"><code>pub fn write_file(path: string, data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#remove"><code>pub fn remove(path: string) -&gt; Result[(), io.Error]</code></a></li>
-<li><a href="#env"><code>pub fn env(name: string) -&gt; Option[string]</code></a></li>
+<li><a href="#env"><code>pub fn env(name: string) -&gt; string?</code></a></li>
 <li><a href="#exit"><code>pub fn exit(code: int) -&gt; never</code></a></li>
 <li><a href="#pid"><code>pub fn pid() -&gt; int</code></a></li>
 <li><a href="#notify"><code>pub fn notify(sig: Signal) -&gt; chan Signal</code></a></li>
@@ -195,7 +195,7 @@ buffered.</p>
 <p>Removes a file, or a symbolic link without touching what it points
 at. A directory is an error: rmdir or remove_all.</p>
 <h3 id="env"><a href="#env">fn env</a></h3>
-<pre>pub fn env(name: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn env(name: string) -&gt; string?</pre>
 <p>The value of an environment variable; None when it is not set,
 Some(&#34;&#34;) when it is set and empty.</p>
 <h3 id="exit"><a href="#exit">fn exit</a></h3>

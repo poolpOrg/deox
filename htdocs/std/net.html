@@ -55,7 +55,7 @@ let c = net.dial(&#34;example.com:80&#34;)?
 let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#split_host_port"><code>pub fn split_host_port(addr: string) -&gt; Option[(string, string)]</code></a></li>
+<li><a href="#split_host_port"><code>pub fn split_host_port(addr: string) -&gt; (string, string)?</code></a></li>
 <li><a href="#join_host_port"><code>pub fn join_host_port(host: string, port: int) -&gt; string</code></a></li>
 <li><a href="#listen"><code>pub fn listen(addr: string) -&gt; Result[Listener, io.Error]</code></a></li>
 <li><a href="#retry_pause"><code>pub fn retry_pause(last: time.Duration) -&gt; time.Duration</code></a></li>
@@ -92,7 +92,7 @@ let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
 </ul>
 <h2>Functions</h2>
 <h3 id="split_host_port"><a href="#split_host_port">fn split_host_port</a></h3>
-<pre>pub fn split_host_port(addr: string) -&gt; <a href="prelude.html#Option">Option</a>[(string, string)]</pre>
+<pre>pub fn split_host_port(addr: string) -&gt; (string, string)?</pre>
 <p>The host and the port of &#34;host:port&#34;, as text, the host without the
 brackets of an IPv6 address. None for what listen and dial refuse:
 no colon, an IPv6 address without brackets, brackets around

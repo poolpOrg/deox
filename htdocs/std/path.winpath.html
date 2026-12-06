@@ -64,7 +64,7 @@ winpath.is_abs(r&#34;C:x&#34;)                   // false: relative to the drive
 <li><a href="#dir"><code>pub fn dir(p: string) -&gt; string</code></a></li>
 <li><a href="#split"><code>pub fn split(p: string) -&gt; (string, string)</code></a></li>
 <li><a href="#ext"><code>pub fn ext(p: string) -&gt; string</code></a></li>
-<li><a href="#rel"><code>pub fn rel(base_dir: string, target: string) -&gt; Option[string]</code></a></li>
+<li><a href="#rel"><code>pub fn rel(base_dir: string, target: string) -&gt; string?</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="is_sep"><a href="#is_sep">fn is_sep</a></h3>
@@ -121,7 +121,7 @@ file, but for the volume.</p>
 <p>The extension of the last element: from its last dot on; &#34;&#34; when
 it has none.</p>
 <h3 id="rel"><a href="#rel">fn rel</a></h3>
-<pre>pub fn rel(base_dir: string, target: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn rel(base_dir: string, target: string) -&gt; string?</pre>
 <p>target relative to base_dir, both cleaned: joined to base_dir it
 names what target names. None when that cannot be known without the
 current directory or drive: one is rooted and the other is not, the

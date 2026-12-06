@@ -49,9 +49,9 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#fields"><code>pub fn fields(s: string) -&gt; Fields</code></a></li>
-<li><a href="#index"><code>pub fn index(s: string, sub: string) -&gt; Option[size]</code></a></li>
+<li><a href="#index"><code>pub fn index(s: string, sub: string) -&gt; size?</code></a></li>
 <li><a href="#contains"><code>pub fn contains(s: string, sub: string) -&gt; bool</code></a></li>
-<li><a href="#last_index"><code>pub fn last_index(s: string, sub: string) -&gt; Option[size]</code></a></li>
+<li><a href="#last_index"><code>pub fn last_index(s: string, sub: string) -&gt; size?</code></a></li>
 <li><a href="#common_prefix"><code>pub fn common_prefix(a: string, b: string) -&gt; size</code></a></li>
 <li><a href="#starts_with"><code>pub fn starts_with(s: string, prefix: string) -&gt; bool</code></a></li>
 <li><a href="#ends_with"><code>pub fn ends_with(s: string, suffix: string) -&gt; bool</code></a></li>
@@ -60,12 +60,12 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <li><a href="#trim_space"><code>pub fn trim_space(s: string) -&gt; string</code></a></li>
 <li><a href="#replace"><code>pub fn replace(s: string, old: string, new: string) -&gt; string</code></a></li>
 <li><a href="#repeat"><code>pub fn repeat(s: string, n: size) -&gt; string</code></a></li>
-<li><a href="#parse_int"><code>pub fn parse_int(s: string) -&gt; Option[int]</code></a></li>
-<li><a href="#parse_int_base"><code>pub fn parse_int_base(s: string, base: int) -&gt; Option[int]</code></a></li>
-<li><a href="#parse_float"><code>pub fn parse_float(s: string) -&gt; Option[f64]</code></a></li>
-<li><a href="#parse_f16"><code>pub fn parse_f16(s: string) -&gt; Option[f16]</code></a></li>
-<li><a href="#parse_bf16"><code>pub fn parse_bf16(s: string) -&gt; Option[bf16]</code></a></li>
-<li><a href="#parse_f32"><code>pub fn parse_f32(s: string) -&gt; Option[f32]</code></a></li>
+<li><a href="#parse_int"><code>pub fn parse_int(s: string) -&gt; int?</code></a></li>
+<li><a href="#parse_int_base"><code>pub fn parse_int_base(s: string, base: int) -&gt; int?</code></a></li>
+<li><a href="#parse_float"><code>pub fn parse_float(s: string) -&gt; f64?</code></a></li>
+<li><a href="#parse_f16"><code>pub fn parse_f16(s: string) -&gt; f16?</code></a></li>
+<li><a href="#parse_bf16"><code>pub fn parse_bf16(s: string) -&gt; bf16?</code></a></li>
+<li><a href="#parse_f32"><code>pub fn parse_f32(s: string) -&gt; f32?</code></a></li>
 <li><a href="#to_bytes"><code>pub fn to_bytes(s: string) -&gt; bytes</code></a></li>
 <li><a href="#from_bytes"><code>pub fn from_bytes(b: bytes) -&gt; string</code></a></li>
 <li><a href="#decode_rune"><code>pub fn decode_rune(s: string, i: size) -&gt; (rune, size)</code></a></li>
@@ -97,13 +97,13 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <li><a href="#reverse"><code>pub fn reverse(s: string) -&gt; string</code></a></li>
 <li><a href="#Fields"><code>pub struct Fields { }</code></a>
 <ul>
-<li><a href="#Fields.next"><code>pub fn (it: mut Fields) next() -&gt; Option[string]</code></a></li>
+<li><a href="#Fields.next"><code>pub fn (it: mut Fields) next() -&gt; string?</code></a></li>
 <li><a href="#Fields.count"><code>pub fn (it: mut Fields) count() -&gt; size</code></a></li>
 </ul>
 </li>
 <li><a href="#Runes"><code>pub struct Runes { ... }</code></a>
 <ul>
-<li><a href="#Runes.next"><code>pub fn (it: mut Runes) next() -&gt; Option[rune]</code></a></li>
+<li><a href="#Runes.next"><code>pub fn (it: mut Runes) next() -&gt; rune?</code></a></li>
 </ul>
 </li>
 </ul>
@@ -115,7 +115,7 @@ pub fn fields(s: string) -&gt; <a href="#Fields">Fields</a></pre>
 without empty pieces: none at all for an empty or all-blank s.</p>
 <h3 id="index"><a href="#index">fn index</a></h3>
 <pre>@noalloc @noblock
-pub fn index(s: string, sub: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+pub fn index(s: string, sub: string) -&gt; size?</pre>
 <p>The byte offset of the first occurrence of sub in s; 0 for an empty
 sub.</p>
 <h3 id="contains"><a href="#contains">fn contains</a></h3>
@@ -124,7 +124,7 @@ pub fn contains(s: string, sub: string) -&gt; bool</pre>
 <p>Whether sub occurs in s; an empty sub occurs in every string.</p>
 <h3 id="last_index"><a href="#last_index">fn last_index</a></h3>
 <pre>@noalloc @noblock
-pub fn last_index(s: string, sub: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+pub fn last_index(s: string, sub: string) -&gt; size?</pre>
 <p>The byte offset of the last occurrence of sub in s; the length of s
 for an empty sub.</p>
 <h3 id="common_prefix"><a href="#common_prefix">fn common_prefix</a></h3>
@@ -166,33 +166,33 @@ pub fn repeat(s: string, n: size) -&gt; string</pre>
 <p>s repeated n times.</p>
 <h3 id="parse_int"><a href="#parse_int">fn parse_int</a></h3>
 <pre>@noalloc @noblock
-pub fn parse_int(s: string) -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+pub fn parse_int(s: string) -&gt; int?</pre>
 <p>A decimal integer with an optional sign, or None.</p>
 <h3 id="parse_int_base"><a href="#parse_int_base">fn parse_int_base</a></h3>
 <pre>@noalloc @noblock
-pub fn parse_int_base(s: string, base: int) -&gt; <a href="prelude.html#Option">Option</a>[int]</pre>
+pub fn parse_int_base(s: string, base: int) -&gt; int?</pre>
 <p>An integer in a base from 2 to 36, with an optional sign and
 underscores between digits; base 0 reads a 0x, 0o or 0b prefix and
 is otherwise 10.</p>
 <h3 id="parse_float"><a href="#parse_float">fn parse_float</a></h3>
 <pre>@noblock
-pub fn parse_float(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
+pub fn parse_float(s: string) -&gt; f64?</pre>
 <p>A float in the usual syntax, including exponents, inf and nan; the
 whole string must be the number.</p>
 <h3 id="parse_f16"><a href="#parse_f16">fn parse_f16</a></h3>
 <pre>@noalloc @noblock
-pub fn parse_f16(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f16]</pre>
+pub fn parse_f16(s: string) -&gt; f16?</pre>
 <p>A float in parse_float&#39;s syntax rounded once into an f16, to
 nearest even: <code>parse_float(s)? as f16</code> rounds twice, to an f64 and
 then to 11 bits, and is one unit off for a decimal just past a
 halfway point of f16 (docs/f16.md).</p>
 <h3 id="parse_bf16"><a href="#parse_bf16">fn parse_bf16</a></h3>
 <pre>@noalloc @noblock
-pub fn parse_bf16(s: string) -&gt; <a href="prelude.html#Option">Option</a>[bf16]</pre>
+pub fn parse_bf16(s: string) -&gt; bf16?</pre>
 <p>A float in parse_float&#39;s syntax rounded once into a bf16.</p>
 <h3 id="parse_f32"><a href="#parse_f32">fn parse_f32</a></h3>
 <pre>@noalloc @noblock
-pub fn parse_f32(s: string) -&gt; <a href="prelude.html#Option">Option</a>[f32]</pre>
+pub fn parse_f32(s: string) -&gt; f32?</pre>
 <p>A float in parse_float&#39;s syntax rounded once into an f32.</p>
 <h3 id="to_bytes"><a href="#to_bytes">fn to_bytes</a></h3>
 <pre>@noalloc @noblock
@@ -321,7 +321,7 @@ it came from alive.</p>
 <h4 id="Fields.next"><a href="#Fields.next">fn (Fields) next</a></h4>
 <div class="method">
 <pre>@noalloc @noblock
-pub fn (it: mut <a href="#Fields">Fields</a>) next() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+pub fn (it: mut <a href="#Fields">Fields</a>) next() -&gt; string?</pre>
 <p>The next field, sharing the buffer of the string iterated, or None
 after the last.</p>
 </div>
@@ -343,7 +343,7 @@ assert(strings.fields(&#34;  one two\tthree\n&#34;).count() == 3)</p>
 <p>The runes of a string in order, decoded from UTF-8.</p>
 <h4 id="Runes.next"><a href="#Runes.next">fn (Runes) next</a></h4>
 <div class="method">
-<pre>pub fn (it: mut <a href="#Runes">Runes</a>) next() -&gt; <a href="prelude.html#Option">Option</a>[rune]</pre>
+<pre>pub fn (it: mut <a href="#Runes">Runes</a>) next() -&gt; rune?</pre>
 <p>The next rune, or None at the end of the string.</p>
 </div>
 </main>

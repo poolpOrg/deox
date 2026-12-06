@@ -78,14 +78,14 @@ quantiles a search on the cdf, as SciPy&#39;s: the smallest k whose cdf
 reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#normal"><code>pub fn normal(mu: f64, sigma: f64) -&gt; Result[Normal, Error]</code></a></li>
-<li><a href="#log_normal"><code>pub fn log_normal(mu: f64, sigma: f64) -&gt; Result[LogNormal, Error]</code></a></li>
-<li><a href="#uniform"><code>pub fn uniform(lo: f64, hi: f64) -&gt; Result[Uniform, Error]</code></a></li>
-<li><a href="#exponential"><code>pub fn exponential(rate: f64) -&gt; Result[Exponential, Error]</code></a></li>
-<li><a href="#gamma"><code>pub fn gamma(shape: f64, scale: f64) -&gt; Result[Gamma, Error]</code></a></li>
-<li><a href="#beta"><code>pub fn beta(a: f64, b: f64) -&gt; Result[Beta, Error]</code></a></li>
-<li><a href="#chi_squared"><code>pub fn chi_squared(k: f64) -&gt; Result[ChiSquared, Error]</code></a></li>
-<li><a href="#student_t"><code>pub fn student_t(nu: f64) -&gt; Result[StudentT, Error]</code></a></li>
+<li><a href="#normal"><code>pub fn normal(mu: f64, sigma: f64) -&gt; Normal!</code></a></li>
+<li><a href="#log_normal"><code>pub fn log_normal(mu: f64, sigma: f64) -&gt; LogNormal!</code></a></li>
+<li><a href="#uniform"><code>pub fn uniform(lo: f64, hi: f64) -&gt; Uniform!</code></a></li>
+<li><a href="#exponential"><code>pub fn exponential(rate: f64) -&gt; Exponential!</code></a></li>
+<li><a href="#gamma"><code>pub fn gamma(shape: f64, scale: f64) -&gt; Gamma!</code></a></li>
+<li><a href="#beta"><code>pub fn beta(a: f64, b: f64) -&gt; Beta!</code></a></li>
+<li><a href="#chi_squared"><code>pub fn chi_squared(k: f64) -&gt; ChiSquared!</code></a></li>
+<li><a href="#student_t"><code>pub fn student_t(nu: f64) -&gt; StudentT!</code></a></li>
 <li><a href="#sum"><code>pub fn sum(xs: []f64) -&gt; f64</code></a></li>
 <li><a href="#mean"><code>pub fn mean(xs: []f64) -&gt; f64</code></a></li>
 <li><a href="#variance"><code>pub fn variance(xs: []f64, ddof: int) -&gt; f64</code></a></li>
@@ -108,7 +108,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#nan_median"><code>pub fn nan_median(xs: []f64) -&gt; f64</code></a></li>
 <li><a href="#nan_quantile"><code>pub fn nan_quantile(xs: []f64, q: f64) -&gt; f64</code></a></li>
 <li><a href="#nan_quantile_with"><code>pub fn nan_quantile_with(xs: []f64, q: f64, method: Method) -&gt; f64</code></a></li>
-<li><a href="#histogram"><code>pub fn histogram(xs: []f64, bins: Bins) -&gt; Result[Histogram, Error]</code></a></li>
+<li><a href="#histogram"><code>pub fn histogram(xs: []f64, bins: Bins) -&gt; Histogram!</code></a></li>
 <li><a href="#sum_along"><code>pub fn sum_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
 <li><a href="#mean_along"><code>pub fn mean_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
 <li><a href="#variance_along"><code>pub fn variance_along(t: tensor.Tensor[f64], axis: size, ddof: int) -&gt; tensor.Tensor[f64]</code></a></li>
@@ -118,8 +118,8 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#median_along"><code>pub fn median_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
 <li><a href="#quantile_along"><code>pub fn quantile_along(t: tensor.Tensor[f64], axis: size, q: f64) -&gt; tensor.Tensor[f64]</code></a></li>
 <li><a href="#quantile_along_with"><code>pub fn quantile_along_with(t: tensor.Tensor[f64], axis: size, q: f64, method: Method) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#binomial"><code>pub fn binomial(n: int, p: f64) -&gt; Result[Binomial, Error]</code></a></li>
-<li><a href="#poisson"><code>pub fn poisson(lambda: f64) -&gt; Result[Poisson, Error]</code></a></li>
+<li><a href="#binomial"><code>pub fn binomial(n: int, p: f64) -&gt; Binomial!</code></a></li>
+<li><a href="#poisson"><code>pub fn poisson(lambda: f64) -&gt; Poisson!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -273,28 +273,28 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="normal"><a href="#normal">fn normal</a></h3>
-<pre>pub fn normal(mu: f64, sigma: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Normal">Normal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn normal(mu: f64, sigma: f64) -&gt; <a href="#Normal">Normal</a>!</pre>
 <p>The normal distribution; sigma must be positive and both finite.</p>
 <h3 id="log_normal"><a href="#log_normal">fn log_normal</a></h3>
-<pre>pub fn log_normal(mu: f64, sigma: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#LogNormal">LogNormal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn log_normal(mu: f64, sigma: f64) -&gt; <a href="#LogNormal">LogNormal</a>!</pre>
 <p>The log-normal distribution; sigma must be positive and both finite.</p>
 <h3 id="uniform"><a href="#uniform">fn uniform</a></h3>
-<pre>pub fn uniform(lo: f64, hi: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Uniform">Uniform</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn uniform(lo: f64, hi: f64) -&gt; <a href="#Uniform">Uniform</a>!</pre>
 <p>The uniform distribution; lo must be below hi and both finite.</p>
 <h3 id="exponential"><a href="#exponential">fn exponential</a></h3>
-<pre>pub fn exponential(rate: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Exponential">Exponential</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn exponential(rate: f64) -&gt; <a href="#Exponential">Exponential</a>!</pre>
 <p>The exponential distribution; rate must be positive and finite.</p>
 <h3 id="gamma"><a href="#gamma">fn gamma</a></h3>
-<pre>pub fn gamma(shape: f64, scale: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Gamma">Gamma</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn gamma(shape: f64, scale: f64) -&gt; <a href="#Gamma">Gamma</a>!</pre>
 <p>The gamma distribution; shape and scale must be positive and finite.</p>
 <h3 id="beta"><a href="#beta">fn beta</a></h3>
-<pre>pub fn beta(a: f64, b: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Beta">Beta</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn beta(a: f64, b: f64) -&gt; <a href="#Beta">Beta</a>!</pre>
 <p>The beta distribution; a and b must be positive and finite.</p>
 <h3 id="chi_squared"><a href="#chi_squared">fn chi_squared</a></h3>
-<pre>pub fn chi_squared(k: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ChiSquared">ChiSquared</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn chi_squared(k: f64) -&gt; <a href="#ChiSquared">ChiSquared</a>!</pre>
 <p>The chi-squared distribution; k must be positive and finite.</p>
 <h3 id="student_t"><a href="#student_t">fn student_t</a></h3>
-<pre>pub fn student_t(nu: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#StudentT">StudentT</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn student_t(nu: f64) -&gt; <a href="#StudentT">StudentT</a>!</pre>
 <p>Student&#39;s t distribution; nu must be positive and finite.</p>
 <h3 id="sum"><a href="#sum">fn sum</a></h3>
 <pre>pub fn sum(xs: []f64) -&gt; f64</pre>
@@ -378,7 +378,7 @@ once.</p>
 <pre>pub fn nan_quantile_with(xs: []f64, q: f64, method: <a href="#Method">Method</a>) -&gt; f64</pre>
 <p>The q quantile of the values that are not NaN, by the method given.</p>
 <h3 id="histogram"><a href="#histogram">fn histogram</a></h3>
-<pre>pub fn histogram(xs: []f64, bins: <a href="#Bins">Bins</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Histogram">Histogram</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn histogram(xs: []f64, bins: <a href="#Bins">Bins</a>) -&gt; <a href="#Histogram">Histogram</a>!</pre>
 <p>The histogram of xs over the bins given, whose counts and edges are
 numpy.histogram&#39;s. A NaN or an infinity is not counted, where NumPy
 refuses the sample. Error.Histogram for Count(0), a width not above
@@ -412,10 +412,10 @@ Neumaier&#39;s summation. Panics when t has no such axis.</p>
 <pre>pub fn quantile_along_with(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, q: f64, method: <a href="#Method">Method</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The q quantiles along an axis, by the method given.</p>
 <h3 id="binomial"><a href="#binomial">fn binomial</a></h3>
-<pre>pub fn binomial(n: int, p: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Binomial">Binomial</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn binomial(n: int, p: f64) -&gt; <a href="#Binomial">Binomial</a>!</pre>
 <p>The binomial distribution; n must be at least 0 and p in [0, 1].</p>
 <h3 id="poisson"><a href="#poisson">fn poisson</a></h3>
-<pre>pub fn poisson(lambda: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Poisson">Poisson</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn poisson(lambda: f64) -&gt; <a href="#Poisson">Poisson</a>!</pre>
 <p>The Poisson distribution; lambda must be positive and finite.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>

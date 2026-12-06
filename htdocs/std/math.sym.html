@@ -126,9 +126,9 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#diff_n"><code>pub fn diff_n(e: Expr, x: Expr, n: u32) -&gt; Expr</code></a></li>
 <li><a href="#subs"><code>pub fn subs(e: Expr, m: Map[string, Expr]) -&gt; Expr</code></a></li>
 <li><a href="#subs1"><code>pub fn subs1(e: Expr, x: Expr, v: Expr) -&gt; Expr</code></a></li>
-<li><a href="#eval_exact"><code>pub fn eval_exact(e: Expr) -&gt; Option[rational.Rational]</code></a></li>
-<li><a href="#eval_f64"><code>pub fn eval_f64(e: Expr, env: Map[string, f64]) -&gt; Result[f64, Error]</code></a></li>
-<li><a href="#eval_c64"><code>pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -&gt; Result[complex.Complex[f64], Error]</code></a></li>
+<li><a href="#eval_exact"><code>pub fn eval_exact(e: Expr) -&gt; rational.Rational?</code></a></li>
+<li><a href="#eval_f64"><code>pub fn eval_f64(e: Expr, env: Map[string, f64]) -&gt; f64!</code></a></li>
+<li><a href="#eval_c64"><code>pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -&gt; complex.Complex[f64]!</code></a></li>
 <li><a href="#lambdify"><code>pub fn lambdify(e: Expr, vars: []string) -&gt; fn([]f64) -&gt; f64</code></a></li>
 <li><a href="#expand"><code>pub fn expand(e: Expr) -&gt; Expr</code></a></li>
 <li><a href="#cancel"><code>pub fn cancel(e: Expr) -&gt; Expr</code></a></li>
@@ -136,8 +136,8 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <li><a href="#collect"><code>pub fn collect(e: Expr, x: Expr) -&gt; Expr</code></a></li>
 <li><a href="#simplify"><code>pub fn simplify(e: Expr) -&gt; Expr</code></a></li>
 <li><a href="#factor"><code>pub fn factor(e: Expr) -&gt; Expr</code></a></li>
-<li><a href="#series"><code>pub fn series(e: Expr, x: Expr, at: Expr, n: int) -&gt; Result[Series, Error]</code></a></li>
-<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Expr, Error]</code></a></li>
+<li><a href="#series"><code>pub fn series(e: Expr, x: Expr, at: Expr, n: int) -&gt; Series!</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Expr!</code></a></li>
 <li><a href="#Constant"><code>pub enum Constant { ... }</code></a></li>
 <li><a href="#Func"><code>pub enum Func { ... }</code></a>
 <ul>
@@ -148,12 +148,12 @@ SymPy&#39;s latex, each following SymPy 1.14&#39;s printer.</p>
 <ul>
 <li><a href="#Expr.zero"><code>pub fn Expr.zero() -&gt; Expr</code></a></li>
 <li><a href="#Expr.one"><code>pub fn Expr.one() -&gt; Expr</code></a></li>
-<li><a href="#Expr.from_literal"><code>pub fn Expr.from_literal(lit: literal.Rational) -&gt; Result[Expr, Error]</code></a></li>
+<li><a href="#Expr.from_literal"><code>pub fn Expr.from_literal(lit: literal.Rational) -&gt; Expr!</code></a></li>
 <li><a href="#Expr.add"><code>pub fn (a: Expr) add(b: Expr) -&gt; Expr</code></a></li>
 <li><a href="#Expr.sub"><code>pub fn (a: Expr) sub(b: Expr) -&gt; Expr</code></a></li>
 <li><a href="#Expr.mul"><code>pub fn (a: Expr) mul(b: Expr) -&gt; Expr</code></a></li>
 <li><a href="#Expr.neg"><code>pub fn (a: Expr) neg() -&gt; Expr</code></a></li>
-<li><a href="#Expr.checked_div"><code>pub fn (a: Expr) checked_div(b: Expr) -&gt; Option[Expr]</code></a></li>
+<li><a href="#Expr.checked_div"><code>pub fn (a: Expr) checked_div(b: Expr) -&gt; Expr?</code></a></li>
 <li><a href="#Expr.div"><code>pub fn (a: Expr) div(b: Expr) -&gt; Expr</code></a></li>
 <li><a href="#Expr.pow"><code>pub fn (a: Expr) pow(n: u64) -&gt; Expr</code></a></li>
 <li><a href="#Expr.hash"><code>pub fn (a: Expr) hash() -&gt; u64</code></a></li>
@@ -275,20 +275,20 @@ xreplace, on symbols only.</p>
 <pre>pub fn subs1(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>, v: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a></pre>
 <p>e with the symbol x replaced by v.</p>
 <h3 id="eval_exact"><a href="#eval_exact">fn eval_exact</a></h3>
-<pre>pub fn eval_exact(e: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="math.rational.html#Rational">rational.Rational</a>]</pre>
+<pre>pub fn eval_exact(e: <a href="#Expr">Expr</a>) -&gt; <a href="math.rational.html#Rational">rational.Rational</a>?</pre>
 <p>The rational value of an expression of numbers that is rational:
 None for one with a symbol, a function or an irrational power. The
 canonical form evaluates every rational expression, so that is a
 number node.</p>
 <h3 id="eval_f64"><a href="#eval_f64">fn eval_f64</a></h3>
-<pre>pub fn eval_f64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, f64]) -&gt; <a href="prelude.html#Result">Result</a>[f64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn eval_f64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, f64]) -&gt; f64!</pre>
 <p>The value of e in f64, each symbol&#39;s value from env: the terms of a
 sum added and the factors of a product multiplied in order, the
 functions by std/math. A symbol env has no value for, and i, which
 needs eval_c64, are errors; a real power or function of a value
 outside its domain is NaN.</p>
 <h3 id="eval_c64"><a href="#eval_c64">fn eval_c64</a></h3>
-<pre>pub fn eval_c64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, <a href="math.complex.html#Complex">complex.Complex</a>[f64]]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="math.complex.html#Complex">complex.Complex</a>[f64], <a href="#Error">Error</a>]</pre>
+<pre>pub fn eval_c64(e: <a href="#Expr">Expr</a>, env: <a href="prelude.html#Map">Map</a>[string, <a href="math.complex.html#Complex">complex.Complex</a>[f64]]) -&gt; <a href="math.complex.html#Complex">complex.Complex</a>[f64]!</pre>
 <p>The value of e in Complex[f64], each symbol&#39;s value from env, the
 functions on their principal branches by std/math/complex, and on a
 cut along the real axis on the side SymPy takes. A symbol env has no
@@ -338,14 +338,14 @@ fully factored. A rational coefficient beside a single sum keeps the
 sum, 2*(x + 1), as SymPy&#39;s does, a form the canonical constructors
 would distribute.</p>
 <h3 id="series"><a href="#series">fn series</a></h3>
-<pre>pub fn series(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>, at: <a href="#Expr">Expr</a>, n: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Series">Series</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn series(e: <a href="#Expr">Expr</a>, x: <a href="#Expr">Expr</a>, at: <a href="#Expr">Expr</a>, n: int) -&gt; <a href="#Series">Series</a>!</pre>
 <p>The series of e in the symbol x about at, to order n: the terms of
 (x - at) to the powers below n, and O((x - at)**n). Laurent series
 are in, so a pole of e at at gives terms of negative powers; a
 logarithm of x or a fractional power of it at the point, which needs
 a Puiseux series, is an error, and so is an essential singularity.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
-<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Expr">Expr</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse(s: string) -&gt; <a href="#Expr">Expr</a>!</pre>
 <p>The expression the text writes, in deoxlang&#39;s syntax, which is
 SymPy&#39;s: + - * / and ** with Python&#39;s precedence, so -x**2 is
 -(x**2) and 2**-1 a half; parentheses; names, which are symbols
@@ -417,7 +417,7 @@ decimal numbers, read exactly, 0.1 being 1/10.</p>
 </div>
 <h4 id="Expr.from_literal"><a href="#Expr.from_literal">fn Expr.from_literal</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Expr">Expr</a>.from_literal(lit: <a href="literal.html#Rational">literal.Rational</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Expr">Expr</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn <a href="#Expr">Expr</a>.from_literal(lit: <a href="literal.html#Rational">literal.Rational</a>) -&gt; <a href="#Expr">Expr</a>!</pre>
 <p>A numeric literal, exactly: <code>x**2 + 1/3*x</code> holds a third.</p>
 </div>
 <h4 id="Expr.add"><a href="#Expr.add">fn (Expr) add</a></h4>
@@ -442,7 +442,7 @@ decimal numbers, read exactly, 0.1 being 1/10.</p>
 </div>
 <h4 id="Expr.checked_div"><a href="#Expr.checked_div">fn (Expr) checked_div</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Expr">Expr</a>) checked_div(b: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Expr">Expr</a>]</pre>
+<pre>pub fn (a: <a href="#Expr">Expr</a>) checked_div(b: <a href="#Expr">Expr</a>) -&gt; <a href="#Expr">Expr</a>?</pre>
 <p>a / b, or None when b is zero.</p>
 </div>
 <h4 id="Expr.div"><a href="#Expr.div">fn (Expr) div</a></h4>

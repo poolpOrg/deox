@@ -61,7 +61,7 @@ string, or begins with an anchor or ., tries every position.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#max_nesting"><code>pub let max_nesting: size = 32</code></a></li>
-<li><a href="#compile"><code>pub fn compile(pat: string) -&gt; Result[Regex, Error]</code></a></li>
+<li><a href="#compile"><code>pub fn compile(pat: string) -&gt; Regex!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -71,8 +71,8 @@ string, or begins with an anchor or ., tries every position.</p>
 <ul>
 <li><a href="#Regex.is_match"><code>pub fn (re: Regex) is_match(text: string) -&gt; bool</code></a></li>
 <li><a href="#Regex.group_count"><code>pub fn (re: Regex) group_count() -&gt; size</code></a></li>
-<li><a href="#Regex.find"><code>pub fn (re: Regex) find(text: string) -&gt; Option[Match]</code></a></li>
-<li><a href="#Regex.find_from"><code>pub fn (re: Regex) find_from(text: string, from: size) -&gt; Option[Match]</code></a></li>
+<li><a href="#Regex.find"><code>pub fn (re: Regex) find(text: string) -&gt; Match?</code></a></li>
+<li><a href="#Regex.find_from"><code>pub fn (re: Regex) find_from(text: string, from: size) -&gt; Match?</code></a></li>
 <li><a href="#Regex.find_all"><code>pub fn (re: Regex) find_all(text: string) -&gt; List[Match]</code></a></li>
 <li><a href="#Regex.replace"><code>pub fn (re: Regex) replace(text: string, with: string) -&gt; string</code></a></li>
 <li><a href="#Regex.replace_with"><code>pub fn (re: Regex) replace_with(text: string, f: fn(Match) -&gt; string) -&gt; string</code></a></li>
@@ -84,8 +84,8 @@ string, or begins with an anchor or ., tries every position.</p>
 <li><a href="#Match.span"><code>pub fn (m: Match) span() -&gt; (size, size)</code></a></li>
 <li><a href="#Match.text"><code>pub fn (m: Match) text(s: string) -&gt; string</code></a></li>
 <li><a href="#Match.group_count"><code>pub fn (m: Match) group_count() -&gt; size</code></a></li>
-<li><a href="#Match.group"><code>pub fn (m: Match) group(i: size) -&gt; Option[(size, size)]</code></a></li>
-<li><a href="#Match.group_text"><code>pub fn (m: Match) group_text(s: string, i: size) -&gt; Option[string]</code></a></li>
+<li><a href="#Match.group"><code>pub fn (m: Match) group(i: size) -&gt; (size, size)?</code></a></li>
+<li><a href="#Match.group_text"><code>pub fn (m: Match) group_text(s: string, i: size) -&gt; string?</code></a></li>
 </ul>
 </li>
 </ul>
@@ -99,7 +99,7 @@ them to a fraction of a task&#39;s stack, so compile returns an error
 for any pattern instead of overflowing on a hostile one.</p>
 <h2>Functions</h2>
 <h3 id="compile"><a href="#compile">fn compile</a></h3>
-<pre>pub fn compile(pat: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Regex">Regex</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn compile(pat: string) -&gt; <a href="#Regex">Regex</a>!</pre>
 <p>Compiles a pattern, or says where it is malformed. Compile once and
 keep the Regex: matching does not compile again. Any pattern gives a
 Regex or an Error, never a panic: one nested deeper than max_nesting
@@ -138,12 +138,12 @@ so a thread is one integer and nothing is copied.</p>
 </div>
 <h4 id="Regex.find"><a href="#Regex.find">fn (Regex) find</a></h4>
 <div class="method">
-<pre>pub fn (re: <a href="#Regex">Regex</a>) find(text: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Match">Match</a>]</pre>
+<pre>pub fn (re: <a href="#Regex">Regex</a>) find(text: string) -&gt; <a href="#Match">Match</a>?</pre>
 <p>The leftmost match in text, if any.</p>
 </div>
 <h4 id="Regex.find_from"><a href="#Regex.find_from">fn (Regex) find_from</a></h4>
 <div class="method">
-<pre>pub fn (re: <a href="#Regex">Regex</a>) find_from(text: string, from: size) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Match">Match</a>]</pre>
+<pre>pub fn (re: <a href="#Regex">Regex</a>) find_from(text: string, from: size) -&gt; <a href="#Match">Match</a>?</pre>
 <p>The leftmost match starting at or after byte offset from.</p>
 </div>
 <h4 id="Regex.find_all"><a href="#Regex.find_all">fn (Regex) find_all</a></h4>
@@ -189,13 +189,13 @@ by one byte.</p>
 </div>
 <h4 id="Match.group"><a href="#Match.group">fn (Match) group</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Match">Match</a>) group(i: size) -&gt; <a href="prelude.html#Option">Option</a>[(size, size)]</pre>
+<pre>pub fn (m: <a href="#Match">Match</a>) group(i: size) -&gt; (size, size)?</pre>
 <p>The offsets of group i, counted from 1; None when it did not take
 part in the match.</p>
 </div>
 <h4 id="Match.group_text"><a href="#Match.group_text">fn (Match) group_text</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Match">Match</a>) group_text(s: string, i: size) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (m: <a href="#Match">Match</a>) group_text(s: string, i: size) -&gt; string?</pre>
 <p>The text of group i, or None.</p>
 </div>
 </main>

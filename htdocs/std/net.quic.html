@@ -149,38 +149,38 @@ are nanoseconds, as there.</p>
 <li><a href="#code_name"><code>pub fn code_name(code: u64) -&gt; string</code></a></li>
 <li><a href="#varint_len"><code>pub fn varint_len(v: u64) -&gt; size</code></a></li>
 <li><a href="#put_varint"><code>pub fn put_varint(sb: mut string, v: u64)</code></a></li>
-<li><a href="#read_varint"><code>pub fn read_varint(s: string, at: size) -&gt; Option[(u64, size)]</code></a></li>
-<li><a href="#reset_code"><code>pub fn reset_code(e: io.Error) -&gt; Option[u64]</code></a></li>
+<li><a href="#read_varint"><code>pub fn read_varint(s: string, at: size) -&gt; (u64, size)?</code></a></li>
+<li><a href="#reset_code"><code>pub fn reset_code(e: io.Error) -&gt; u64?</code></a></li>
 <li><a href="#config"><code>pub fn config(alpn: List[string]) -&gt; ClientConfig</code></a></li>
 <li><a href="#load_server_config"><code>pub fn load_server_config(cert_file: string, key_file: string, alpn: List[string]) -&gt; Result[ServerConfig, ConnError]</code></a></li>
 <li><a href="#dial"><code>pub fn dial(addr: string, cfg: own ClientConfig) -&gt; Result[Conn, ConnError]</code></a></li>
 <li><a href="#dial_until"><code>pub fn dial_until(addr: string, cfg: own ClientConfig, stop: chan ()) -&gt; Result[Conn, ConnError]</code></a></li>
 <li><a href="#listen"><code>pub fn listen(addr: string, cfg: own ServerConfig) -&gt; Result[Listener, ConnError]</code></a></li>
 <li><a href="#encode_frames"><code>pub fn encode_frames(frames: List[Frame]) -&gt; string</code></a></li>
-<li><a href="#parse_frames"><code>pub fn parse_frames(payload: string) -&gt; Result[List[Frame], Error]</code></a></li>
+<li><a href="#parse_frames"><code>pub fn parse_frames(payload: string) -&gt; List[Frame]!</code></a></li>
 <li><a href="#crypto_error"><code>pub fn crypto_error(alert: u64) -&gt; u64</code></a></li>
 <li><a href="#client_config"><code>pub fn client_config(name: string, alpn: List[string], params: Params) -&gt; ClientConfig</code></a></li>
-<li><a href="#server_config"><code>pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], params: Params) -&gt; Result[ServerConfig, Error]</code></a></li>
-<li><a href="#client_handshake"><code>pub fn client_handshake(config: own ClientConfig) -&gt; Result[Handshake, Error]</code></a></li>
-<li><a href="#server_handshake"><code>pub fn server_handshake(config: own ServerConfig) -&gt; Result[Handshake, Error]</code></a></li>
-<li><a href="#parse_header"><code>pub fn parse_header(datagram: string, at: size, short_cid_len: size) -&gt; Result[Header, Error]</code></a></li>
+<li><a href="#server_config"><code>pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], params: Params) -&gt; ServerConfig!</code></a></li>
+<li><a href="#client_handshake"><code>pub fn client_handshake(config: own ClientConfig) -&gt; Handshake!</code></a></li>
+<li><a href="#server_handshake"><code>pub fn server_handshake(config: own ServerConfig) -&gt; Handshake!</code></a></li>
+<li><a href="#parse_header"><code>pub fn parse_header(datagram: string, at: size, short_cid_len: size) -&gt; Header!</code></a></li>
 <li><a href="#long_header"><code>pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: size, payload_len: size) -&gt; string</code></a></li>
 <li><a href="#short_header"><code>pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: size) -&gt; string</code></a></li>
 <li><a href="#retry_packet"><code>pub fn retry_packet(version: u32, dcid: string, scid: string, token: string, tag: string, unused: u8) -&gt; string</code></a></li>
 <li><a href="#version_negotiation"><code>pub fn version_negotiation(dcid: string, scid: string, versions: List[u32], unused: u8) -&gt; string</code></a></li>
 <li><a href="#params"><code>pub fn params() -&gt; Params</code></a></li>
 <li><a href="#encode_params"><code>pub fn encode_params(p: Params) -&gt; string</code></a></li>
-<li><a href="#decode_params"><code>pub fn decode_params(ext: string, from_server: bool) -&gt; Result[Params, Error]</code></a></li>
-<li><a href="#suite_of"><code>pub fn suite_of(code: u16) -&gt; Option[Suite]</code></a></li>
+<li><a href="#decode_params"><code>pub fn decode_params(ext: string, from_server: bool) -&gt; Params!</code></a></li>
+<li><a href="#suite_of"><code>pub fn suite_of(code: u16) -&gt; Suite?</code></a></li>
 <li><a href="#expand_label"><code>pub fn expand_label(suite: Suite, secret: string, label: string, context: string, n: size) -&gt; string</code></a></li>
 <li><a href="#initial_secrets"><code>pub fn initial_secrets(dcid: string) -&gt; (string, string)</code></a></li>
 <li><a href="#next_secret"><code>pub fn next_secret(suite: Suite, secret: string) -&gt; string</code></a></li>
 <li><a href="#keys"><code>pub fn keys(suite: Suite, secret: string) -&gt; Keys</code></a></li>
 <li><a href="#initial_keys"><code>pub fn initial_keys(dcid: string) -&gt; (Keys, Keys)</code></a></li>
-<li><a href="#pn_len"><code>pub fn pn_len(pn: u64, largest_acked: Option[u64]) -&gt; size</code></a></li>
-<li><a href="#decode_pn"><code>pub fn decode_pn(largest: Option[u64], truncated: u64, pn_len: size) -&gt; u64</code></a></li>
+<li><a href="#pn_len"><code>pub fn pn_len(pn: u64, largest_acked: u64?) -&gt; size</code></a></li>
+<li><a href="#decode_pn"><code>pub fn decode_pn(largest: u64?, truncated: u64, pn_len: size) -&gt; u64</code></a></li>
 <li><a href="#protect"><code>pub fn protect(k: Keys, header: string, pn: u64, payload: string) -&gt; string</code></a></li>
-<li><a href="#unprotect"><code>pub fn unprotect(k: Keys, datagram: string, h: Header, largest: Option[u64]) -&gt; Result[Packet, Error]</code></a></li>
+<li><a href="#unprotect"><code>pub fn unprotect(k: Keys, datagram: string, h: Header, largest: u64?) -&gt; Packet!</code></a></li>
 <li><a href="#retry_tag"><code>pub fn retry_tag(odcid: string, retry: string) -&gt; string</code></a></li>
 <li><a href="#retry_valid"><code>pub fn retry_valid(odcid: string, retry: string) -&gt; bool</code></a></li>
 <li><a href="#Error"><code>pub struct Error { ... }</code></a>
@@ -199,7 +199,7 @@ are nanoseconds, as there.</p>
 <li><a href="#Conn.set_stop"><code>pub fn (c: mut Conn) set_stop(stop: chan ())</code></a></li>
 <li><a href="#Conn.alpn"><code>pub fn (c: Conn) alpn() -&gt; string</code></a></li>
 <li><a href="#Conn.remote_addr"><code>pub fn (c: Conn) remote_addr() -&gt; string</code></a></li>
-<li><a href="#Conn.closure"><code>pub fn (c: Conn) closure() -&gt; Option[ConnError]</code></a></li>
+<li><a href="#Conn.closure"><code>pub fn (c: Conn) closure() -&gt; ConnError?</code></a></li>
 <li><a href="#Conn.open_stream"><code>pub fn (c: Conn) open_stream() -&gt; Result[Stream, ConnError]</code></a></li>
 <li><a href="#Conn.open_uni"><code>pub fn (c: Conn) open_uni() -&gt; Result[SendStream, ConnError]</code></a></li>
 <li><a href="#Conn.accept_stream"><code>pub fn (c: Conn) accept_stream() -&gt; Result[Stream, ConnError]</code></a></li>
@@ -255,14 +255,14 @@ are nanoseconds, as there.</p>
 <li><a href="#ServerConfig"><code>pub struct ServerConfig { ... }</code></a></li>
 <li><a href="#Handshake"><code>pub struct Handshake { ... }</code></a>
 <ul>
-<li><a href="#Handshake.poll"><code>pub fn (h: mut Handshake) poll() -&gt; Option[Event]</code></a></li>
+<li><a href="#Handshake.poll"><code>pub fn (h: mut Handshake) poll() -&gt; Event?</code></a></li>
 <li><a href="#Handshake.is_complete"><code>pub fn (h: Handshake) is_complete() -&gt; bool</code></a></li>
 <li><a href="#Handshake.alpn"><code>pub fn (h: Handshake) alpn() -&gt; string</code></a></li>
 <li><a href="#Handshake.suite"><code>pub fn (h: Handshake) suite() -&gt; Suite</code></a></li>
-<li><a href="#Handshake.peer_params"><code>pub fn (h: Handshake) peer_params() -&gt; Option[Params]</code></a></li>
+<li><a href="#Handshake.peer_params"><code>pub fn (h: Handshake) peer_params() -&gt; Params?</code></a></li>
 <li><a href="#Handshake.peer_certificates"><code>pub fn (h: Handshake) peer_certificates() -&gt; List[x509.Certificate]</code></a></li>
 <li><a href="#Handshake.server_name"><code>pub fn (h: Handshake) server_name() -&gt; string</code></a></li>
-<li><a href="#Handshake.feed"><code>pub fn (h: mut Handshake) feed(level: Level, data: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Handshake.feed"><code>pub fn (h: mut Handshake) feed(level: Level, data: string) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#PacketType"><code>pub enum PacketType { ... }</code></a></li>
@@ -364,12 +364,12 @@ CRYPTO_ERROR(n) for TLS&#39;s alert n, or the number in hex.</p>
 <p>Appends v as a variable-length integer (RFC 9000 §16) in the fewest
 bytes. Panics past max_varint.</p>
 <h3 id="read_varint"><a href="#read_varint">fn read_varint</a></h3>
-<pre>pub fn read_varint(s: string, at: size) -&gt; <a href="prelude.html#Option">Option</a>[(u64, size)]</pre>
+<pre>pub fn read_varint(s: string, at: size) -&gt; (u64, size)?</pre>
 <p>The variable-length integer at s[at] and where it ends, or None if
 s ends inside it. A value is taken in any of its lengths, as §16
 allows; a frame&#39;s type is the one place that must be shortest.</p>
 <h3 id="reset_code"><a href="#reset_code">fn reset_code</a></h3>
-<pre>pub fn reset_code(e: <a href="io.html#Error">io.Error</a>) -&gt; <a href="prelude.html#Option">Option</a>[u64]</pre>
+<pre>pub fn reset_code(e: <a href="io.html#Error">io.Error</a>) -&gt; u64?</pre>
 <p>The code a stream&#39;s read or write failed with when the peer reset
 the stream or asked this side to stop sending on it, as the error
 those return says; None for any other error.</p>
@@ -399,7 +399,7 @@ accept hands over once its handshake is done.</p>
 <pre>pub fn encode_frames(frames: <a href="prelude.html#List">List</a>[<a href="#Frame">Frame</a>]) -&gt; string</pre>
 <p>The frames, one after the other, as a payload.</p>
 <h3 id="parse_frames"><a href="#parse_frames">fn parse_frames</a></h3>
-<pre>pub fn parse_frames(payload: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Frame">Frame</a>], <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse_frames(payload: string) -&gt; <a href="prelude.html#List">List</a>[<a href="#Frame">Frame</a>]!</pre>
 <p>The frames of a payload, in order, with a run of PADDING as one
 Padding. A payload that holds none is refused with
 PROTOCOL_VIOLATION (§12.4), a frame type that is not written in its
@@ -414,20 +414,20 @@ came in is the connection&#39;s to check.</p>
 <p>A client&#39;s configuration for a server&#39;s name, the protocols it
 offers and its transport parameters, trusting the system&#39;s roots.</p>
 <h3 id="server_config"><a href="#server_config">fn server_config</a></h3>
-<pre>pub fn server_config(chain_pem: string, key_pem: string, alpn: <a href="prelude.html#List">List</a>[string], params: <a href="#Params">Params</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ServerConfig">ServerConfig</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn server_config(chain_pem: string, key_pem: string, alpn: <a href="prelude.html#List">List</a>[string], params: <a href="#Params">Params</a>) -&gt; <a href="#ServerConfig">ServerConfig</a>!</pre>
 <p>A server&#39;s configuration from a PEM chain, its certificate first,
 and the PEM private key of that certificate, unencrypted.</p>
 <h3 id="client_handshake"><a href="#client_handshake">fn client_handshake</a></h3>
-<pre>pub fn client_handshake(config: own <a href="#ClientConfig">ClientConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Handshake">Handshake</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn client_handshake(config: own <a href="#ClientConfig">ClientConfig</a>) -&gt; <a href="#Handshake">Handshake</a>!</pre>
 <p>A client&#39;s handshake, its ClientHello ready to poll. An Error is a
 configuration that cannot make one: no protocol offered, or a key
 share the library could not make.</p>
 <h3 id="server_handshake"><a href="#server_handshake">fn server_handshake</a></h3>
-<pre>pub fn server_handshake(config: own <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Handshake">Handshake</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn server_handshake(config: own <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="#Handshake">Handshake</a>!</pre>
 <p>A server&#39;s handshake, which waits for a ClientHello. An Error is
 a key it cannot sign with.</p>
 <h3 id="parse_header"><a href="#parse_header">fn parse_header</a></h3>
-<pre>pub fn parse_header(datagram: string, at: size, short_cid_len: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Header">Header</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse_header(datagram: string, at: size, short_cid_len: size) -&gt; <a href="#Header">Header</a>!</pre>
 <p>The header of the packet at datagram[at]. A short header does not
 say how long its destination connection ID is: short_cid_len is
 the length of the IDs this endpoint issued. Every Error is a reason
@@ -464,14 +464,14 @@ them, leaving out those at their defaults. Panics on a value the
 wire cannot carry: a connection ID past 20 bytes, a token that is
 not 16, an address of the wrong size.</p>
 <h3 id="decode_params"><a href="#decode_params">fn decode_params</a></h3>
-<pre>pub fn decode_params(ext: string, from_server: bool) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Params">Params</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decode_params(ext: string, from_server: bool) -&gt; <a href="#Params">Params</a>!</pre>
 <p>The parameters of the extension&#39;s bytes, from a server&#39;s end if
 from_server, else a client&#39;s. Refused with TRANSPORT_PARAMETER_ERROR:
 a parameter that does not parse, one given twice, a value out of
 §18.2&#39;s range, and one of a server&#39;s from a client. A parameter
 this package does not know is passed over, as §18.1 says.</p>
 <h3 id="suite_of"><a href="#suite_of">fn suite_of</a></h3>
-<pre>pub fn suite_of(code: u16) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Suite">Suite</a>]</pre>
+<pre>pub fn suite_of(code: u16) -&gt; <a href="#Suite">Suite</a>?</pre>
 <p>The suite of TLS&#39;s code for it, such as 0x1301, or None for one
 QUIC does not use (TLS_AES_128_CCM_8_SHA256 is not allowed, §5.3,
 and TLS_AES_128_CCM_SHA256 is not offered).</p>
@@ -497,13 +497,13 @@ suite&#39;s hash.</p>
 <p>The Initial keys of the client and of the server, in that order,
 from the destination connection ID of the client&#39;s first Initial.</p>
 <h3 id="pn_len"><a href="#pn_len">fn pn_len</a></h3>
-<pre>pub fn pn_len(pn: u64, largest_acked: <a href="prelude.html#Option">Option</a>[u64]) -&gt; size</pre>
+<pre>pub fn pn_len(pn: u64, largest_acked: u64?) -&gt; size</pre>
 <p>How many bytes a packet number takes on the wire (§17.1): enough
 for twice the packets in flight, counted from the largest the peer
 acknowledged, or from 0 when it acknowledged none. RFC 9000&#39;s
 Appendix A.2.</p>
 <h3 id="decode_pn"><a href="#decode_pn">fn decode_pn</a></h3>
-<pre>pub fn decode_pn(largest: <a href="prelude.html#Option">Option</a>[u64], truncated: u64, pn_len: size) -&gt; u64</pre>
+<pre>pub fn decode_pn(largest: u64?, truncated: u64, pn_len: size) -&gt; u64</pre>
 <p>The packet number that a truncated one of pn_len bytes stands for,
 given the largest this side processed in the space, or None before
 the first (§17.1): the one nearest to the next expected. RFC 9000&#39;s
@@ -517,7 +517,7 @@ a sample, under 4 bytes less the packet number&#39;s, panics: the
 sender pads it with PADDING frames. For a long header, the Length
 must count the 16 bytes of tag.</p>
 <h3 id="unprotect"><a href="#unprotect">fn unprotect</a></h3>
-<pre>pub fn unprotect(k: <a href="#Keys">Keys</a>, datagram: string, h: <a href="#Header">Header</a>, largest: <a href="prelude.html#Option">Option</a>[u64]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Packet">Packet</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn unprotect(k: <a href="#Keys">Keys</a>, datagram: string, h: <a href="#Header">Header</a>, largest: u64?) -&gt; <a href="#Packet">Packet</a>!</pre>
 <p>The packet that h, as parse_header read it, is the header of, with
 its header protection removed and its payload opened, given the
 largest packet number processed in its space so far. An Error is a
@@ -606,7 +606,7 @@ when stop receives or closes, as net.Conn.set_stop does a read.</p>
 </div>
 <h4 id="Conn.closure"><a href="#Conn.closure">fn (Conn) closure</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) closure() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#ConnError">ConnError</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) closure() -&gt; <a href="#ConnError">ConnError</a>?</pre>
 <p>Why the connection ended, or None while it has not.</p>
 </div>
 <h4 id="Conn.open_stream"><a href="#Conn.open_stream">fn (Conn) open_stream</a></h4>
@@ -777,7 +777,7 @@ than the one the range starts at, so len + 1 in all.</p>
     /// ACK: the largest packet number acknowledged, the delay before
     /// this was sent, how many below largest the first range covers,
     /// the ranges below it, and the ECN counts of a type 0x03.
-    Ack(largest: u64, delay: u64, first_range: u64, ranges: <a href="prelude.html#List">List</a>[<a href="#AckRange">AckRange</a>], ecn: <a href="prelude.html#Option">Option</a>[<a href="#Ecn">Ecn</a>])
+    Ack(largest: u64, delay: u64, first_range: u64, ranges: <a href="prelude.html#List">List</a>[<a href="#AckRange">AckRange</a>], ecn: <a href="#Ecn">Ecn</a>?)
     /// RESET_STREAM: the sender abandons a stream, at its final size.
     ResetStream(id: u64, code: u64, final_size: u64)
     /// STOP_SENDING: the receiver wants no more of a stream.
@@ -906,7 +906,7 @@ CRYPTO frames carried and polled for what to send and the secrets
 to protect packets with.</p>
 <h4 id="Handshake.poll"><a href="#Handshake.poll">fn (Handshake) poll</a></h4>
 <div class="method">
-<pre>pub fn (h: mut <a href="#Handshake">Handshake</a>) poll() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Event">Event</a>]</pre>
+<pre>pub fn (h: mut <a href="#Handshake">Handshake</a>) poll() -&gt; <a href="#Event">Event</a>?</pre>
 <p>The next thing the handshake has for the connection, or None until
 it is fed more.</p>
 </div>
@@ -927,7 +927,7 @@ it is fed more.</p>
 </div>
 <h4 id="Handshake.peer_params"><a href="#Handshake.peer_params">fn (Handshake) peer_params</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Handshake">Handshake</a>) peer_params() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Params">Params</a>]</pre>
+<pre>pub fn (h: <a href="#Handshake">Handshake</a>) peer_params() -&gt; <a href="#Params">Params</a>?</pre>
 <p>The peer&#39;s transport parameters, once its hello or
 EncryptedExtensions carried them.</p>
 </div>
@@ -945,7 +945,7 @@ server&#39;s.</p>
 </div>
 <h4 id="Handshake.feed"><a href="#Handshake.feed">fn (Handshake) feed</a></h4>
 <div class="method">
-<pre>pub fn (h: mut <a href="#Handshake">Handshake</a>) feed(level: <a href="#Level">Level</a>, data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (h: mut <a href="#Handshake">Handshake</a>) feed(level: <a href="#Level">Level</a>, data: string) -&gt; ()!</pre>
 <p>What the peer&#39;s CRYPTO frames carried at a level, in order and
 without gaps: the connection reassembles them. Whole messages are
 processed as they arrive and the rest is held. An Error closes the
@@ -1025,11 +1025,11 @@ stateless reset token to use there.</p>
 <h3 id="Params"><a href="#Params">struct Params</a></h3>
 <pre>pub struct Params {
     /// The destination ID of the client&#39;s first Initial; a server&#39;s only.
-    pub original_dcid: <a href="prelude.html#Option">Option</a>[string]
+    pub original_dcid: string?
     /// 0 for no idle timeout.
     pub max_idle_timeout: u64
     /// A server&#39;s only, 16 bytes.
-    pub stateless_reset_token: <a href="prelude.html#Option">Option</a>[string]
+    pub stateless_reset_token: string?
     /// 65527 by default, and never below 1200.
     pub max_udp_payload_size: u64
     /// How much the peer may send on the connection.
@@ -1051,13 +1051,13 @@ stateless reset token to use there.</p>
     /// The sender does not move to another address on its own.
     pub disable_active_migration: bool
     /// A server&#39;s only.
-    pub preferred_address: <a href="prelude.html#Option">Option</a>[<a href="#PreferredAddress">PreferredAddress</a>]
+    pub preferred_address: <a href="#PreferredAddress">PreferredAddress</a>?
     /// 2 by default, and never below.
     pub active_connection_id_limit: u64
     /// The source ID of the sender&#39;s first packet; required of both.
-    pub initial_scid: <a href="prelude.html#Option">Option</a>[string]
+    pub initial_scid: string?
     /// The source ID of the server&#39;s Retry; a server&#39;s only, after one.
-    pub retry_scid: <a href="prelude.html#Option">Option</a>[string]
+    pub retry_scid: string?
 }</pre>
 <p>The transport parameters of one end, as params() makes them with
 the defaults of §18.2. Times are in milliseconds, sizes in bytes.</p>

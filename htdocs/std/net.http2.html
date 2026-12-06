@@ -159,14 +159,14 @@ symbol.</p>
 <ul>
 <li><a href="#ClientConn.usable"><code>pub fn (cc: ClientConn) usable() -&gt; bool</code></a></li>
 <li><a href="#ClientConn.close"><code>pub fn (cc: ClientConn) close()</code></a></li>
-<li><a href="#ClientConn.ping"><code>pub fn (cc: ClientConn) ping(stop: chan ()) -&gt; Result[time.Duration, Error]</code></a></li>
-<li><a href="#ClientConn.send"><code>pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -&gt; Result[http.Response, Error]</code></a></li>
-<li><a href="#ClientConn.open"><code>pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -&gt; Result[(http.Response, Body), Error]</code></a></li>
+<li><a href="#ClientConn.ping"><code>pub fn (cc: ClientConn) ping(stop: chan ()) -&gt; time.Duration!</code></a></li>
+<li><a href="#ClientConn.send"><code>pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -&gt; http.Response!</code></a></li>
+<li><a href="#ClientConn.open"><code>pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -&gt; (http.Response, Body)!</code></a></li>
 </ul>
 </li>
 <li><a href="#Body"><code>pub struct Body { ... }</code></a>
 <ul>
-<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: size) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: size) -&gt; string!</code></a></li>
 <li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Body.finished"><code>pub fn (b: Body) finished() -&gt; bool</code></a></li>
 <li><a href="#Body.ended"><code>pub fn (b: Body) ended() -&gt; chan ()</code></a></li>
@@ -404,7 +404,7 @@ ones fail with Unprocessed.</p>
 </div>
 <h4 id="ClientConn.ping"><a href="#ClientConn.ping">fn (ClientConn) ping</a></h4>
 <div class="method">
-<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) ping(stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="time.html#Duration">time.Duration</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) ping(stop: chan ()) -&gt; <a href="time.html#Duration">time.Duration</a>!</pre>
 <p>Sends the server a PING and waits for its answer: the round trip,
 which says the connection is alive and how far away the server is,
 as gRPC&#39;s keepalive asks. When stop receives or closes first, http&#39;s
@@ -413,7 +413,7 @@ when the PING never went.</p>
 </div>
 <h4 id="ClientConn.send"><a href="#ClientConn.send">fn (ClientConn) send</a></h4>
 <div class="method">
-<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) send(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.http.html#Response">http.Response</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) send(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="net.http.html#Response">http.Response</a>!</pre>
 <p>Sends a request and waits for its response, whole: its status,
 headers, body and trailers, read under cfg.limits. The request is
 one that http would send (http.Client.outgoing makes and checks
@@ -427,7 +427,7 @@ connection was going away, or ended before the request was on it.</p>
 </div>
 <h4 id="ClientConn.open"><a href="#ClientConn.open">fn (ClientConn) open</a></h4>
 <div class="method">
-<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) open(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="net.http.html#Response">http.Response</a>, <a href="#Body">Body</a>), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) open(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; (<a href="net.http.html#Response">http.Response</a>, <a href="#Body">Body</a>)!</pre>
 <p>send that returns once the head of the response is in, with the
 body to read as it arrives: the response&#39;s body is &#34;&#34; and its
 trailers are the Body&#39;s, once it is finished. The stream&#39;s window
@@ -446,7 +446,7 @@ resets the stream; dropping a request&#39;s lets the rest of it go
 unread.</p>
 <h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: size) -&gt; string!</pre>
 <p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
 end. A stream that ends short, by a reset or the end of the
 connection, fails with the error that ended it; stop, receiving or

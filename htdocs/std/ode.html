@@ -78,13 +78,13 @@ of f and calls <code>solve</code>.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
-<li><a href="#solve"><code>pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Result[Solution, Error]</code></a></li>
-<li><a href="#solve_jac"><code>pub fn solve_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Result[Solution, Error]</code></a></li>
+<li><a href="#solve"><code>pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Solution!</code></a></li>
+<li><a href="#solve_jac"><code>pub fn solve_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Solution!</code></a></li>
 <li><a href="#rk4"><code>pub fn rk4(f: fn(f64, []f64, mut []f64), t0: f64, y0: []f64, h: f64, n: int) -&gt; List[f64]</code></a></li>
-<li><a href="#stepper"><code>pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Result[Stepper, Error]</code></a></li>
-<li><a href="#stepper_jac"><code>pub fn stepper_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Result[Stepper, Error]</code></a></li>
+<li><a href="#stepper"><code>pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Stepper!</code></a></li>
+<li><a href="#stepper_jac"><code>pub fn stepper_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -&gt; Stepper!</code></a></li>
 <li><a href="#options_in"><code>pub fn options_in[U: unit, T: unit](atol: f64[U]) -&gt; OptionsIn[U, T]</code></a></li>
-<li><a href="#solve_in"><code>pub fn solve_in[U: unit, T: unit](f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T], y0: []f64[U], opts: OptionsIn[U, T]) -&gt; Result[SolutionIn[U, T], Error]</code></a></li>
+<li><a href="#solve_in"><code>pub fn solve_in[U: unit, T: unit](f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T], y0: []f64[U], opts: OptionsIn[U, T]) -&gt; SolutionIn[U, T]!</code></a></li>
 <li><a href="#Method"><code>pub enum Method { ... }</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -119,8 +119,8 @@ of f and calls <code>solve</code>.</p>
 <li><a href="#Stepper.y"><code>pub fn (s: Stepper) y() -&gt; borrow []f64</code></a></li>
 <li><a href="#Stepper.done"><code>pub fn (s: Stepper) done() -&gt; bool</code></a></li>
 <li><a href="#Stepper.stats"><code>pub fn (s: Stepper) stats() -&gt; Stats</code></a></li>
-<li><a href="#Stepper.step"><code>pub fn (s: mut Stepper) step(f: fn(f64, []f64, mut []f64)) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Stepper.step_jac"><code>pub fn (s: mut Stepper) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Stepper.step"><code>pub fn (s: mut Stepper) step(f: fn(f64, []f64, mut []f64)) -&gt; ()!</code></a></li>
+<li><a href="#Stepper.step_jac"><code>pub fn (s: mut Stepper) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -&gt; ()!</code></a></li>
 <li><a href="#Stepper.at"><code>pub fn (s: Stepper) at(t: f64, out: mut []f64)</code></a></li>
 </ul>
 </li>
@@ -147,7 +147,7 @@ of f and calls <code>solve</code>.</p>
 <pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
 <p>The default options: Dormand–Prince, rtol 1e-3, atol 1e-6.</p>
 <h3 id="solve"><a href="#solve">fn solve</a></h3>
-<pre>pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Solution">Solution</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Solution">Solution</a>!</pre>
 <p>Solves dy/dt = f(t, y) from y(t0) = y0 to t1, which may be before
 t0. f writes the derivative at (t, y) into its third argument. With
 Radau the Jacobian is formed by differences of f; <code>solve_jac</code> takes
@@ -157,7 +157,7 @@ let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = y[1]; dy[1] = 0.0 - y[0] }
 let sol = ode.solve(f, 0.0, math.pi, [0.0, 1.0], ode.options().tol(1e-9, 1e-12)) or panic(&#34;solve&#34;)
 assert(math.abs(sol.last()[0]) &lt; 1e-8, &#34;sin(pi) is 0&#34;)</p>
 <h3 id="solve_jac"><a href="#solve_jac">fn solve_jac</a></h3>
-<pre>pub fn solve_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Solution">Solution</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn solve_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Solution">Solution</a>!</pre>
 <p>As <code>solve</code>, with the Jacobian of f for Radau: jac writes df[i]/dy[j]
 at (t, y) into its third argument, row by row, n * n numbers.
 Dormand–Prince does not call it.</p>
@@ -167,12 +167,12 @@ Dormand–Prince does not call it.</p>
 from y(t0) = y0, with no error control: the n + 1 states, n of
 y0&#39;s length each, y0 first.</p>
 <h3 id="stepper"><a href="#stepper">fn stepper</a></h3>
-<pre>pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stepper">Stepper</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Stepper">Stepper</a>!</pre>
 <p>A stepper from y(t0) = y0 towards t1. f is called once for the
 derivative at t0 and once more to choose the first step, and with
 Radau n times more for the Jacobian by differences.</p>
 <h3 id="stepper_jac"><a href="#stepper_jac">fn stepper_jac</a></h3>
-<pre>pub fn stepper_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stepper">Stepper</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn stepper_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Stepper">Stepper</a>!</pre>
 <p>As <code>stepper</code>, with the Jacobian of f for Radau.</p>
 <h3 id="options_in"><a href="#options_in">fn options_in</a></h3>
 <pre>pub fn options_in[U: unit, T: unit](atol: f64[U]) -&gt; <a href="#OptionsIn">OptionsIn</a>[U, T]</pre>
@@ -180,7 +180,7 @@ Radau n times more for the Jacobian by differences.</p>
 state&#39;s; the time&#39;s unit is written, <code>ode.options_in[si.m, si.s](1e-9 * si.m)</code>,
 or taken from where the options are passed.</p>
 <h3 id="solve_in"><a href="#solve_in">fn solve_in</a></h3>
-<pre>pub fn solve_in[U: unit, T: unit](f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T], y0: []f64[U], opts: <a href="#OptionsIn">OptionsIn</a>[U, T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#SolutionIn">SolutionIn</a>[U, T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn solve_in[U: unit, T: unit](f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T], y0: []f64[U], opts: <a href="#OptionsIn">OptionsIn</a>[U, T]) -&gt; <a href="#SolutionIn">SolutionIn</a>[U, T]!</pre>
 <p>Solves dy/dt = f(t, y) as <code>solve</code> does, over a state in the unit U
 and a time in the unit T: f writes a derivative in U / T, and a
 derivative in another unit is a compile error. With Radau the
@@ -270,7 +270,7 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
     /// Jacobian the program gives writes the pattern&#39;s elements in its
     /// CSR order; without one, they are found by differences in groups
     /// of columns that share no row.
-    pub jac_pattern: <a href="prelude.html#Option">Option</a>[<a href="linalg.sparse.html#Csr">sparse.Csr</a>[f64]]
+    pub jac_pattern: <a href="linalg.sparse.html#Csr">sparse.Csr</a>[f64]?
 }</pre>
 <p>How to solve: the method, the tolerances and the limits. Start from
 <code>options()</code> and change what differs.</p>
@@ -377,13 +377,13 @@ between steps. f is passed to each step, not kept.</p>
 </div>
 <h4 id="Stepper.step"><a href="#Stepper.step">fn (Stepper) step</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#Stepper">Stepper</a>) step(f: fn(f64, []f64, mut []f64)) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (s: mut <a href="#Stepper">Stepper</a>) step(f: fn(f64, []f64, mut []f64)) -&gt; ()!</pre>
 <p>Takes one step with f, the f the stepper was made with. With a
 Jacobian, pass the same one to <code>step_jac</code>.</p>
 </div>
 <h4 id="Stepper.step_jac"><a href="#Stepper.step_jac">fn (Stepper) step_jac</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#Stepper">Stepper</a>) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (s: mut <a href="#Stepper">Stepper</a>) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -&gt; ()!</pre>
 <p>Takes one step with f and its Jacobian.</p>
 </div>
 <h4 id="Stepper.at"><a href="#Stepper.at">fn (Stepper) at</a></h4>

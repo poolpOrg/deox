@@ -85,8 +85,8 @@ and legibility (here always 1). A log axis takes the powers of ten.</p>
 <li><a href="#scatter_of"><code>pub fn scatter_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#bar_of"><code>pub fn bar_of(f: frame.Frame, labels: string, values: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#histogram_of"><code>pub fn histogram_of(f: frame.Frame, column: string, bins: Bins) -&gt; Result[Chart, frame.Error]</code></a></li>
-<li><a href="#line_of_tensor"><code>pub fn line_of_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Result[Chart, Error]</code></a></li>
-<li><a href="#scatter_of_tensor"><code>pub fn scatter_of_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Result[Chart, Error]</code></a></li>
+<li><a href="#line_of_tensor"><code>pub fn line_of_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Chart!</code></a></li>
+<li><a href="#scatter_of_tensor"><code>pub fn scatter_of_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Chart!</code></a></li>
 <li><a href="#text_width"><code>pub fn text_width(s: string, px: f64) -&gt; f64</code></a></li>
 <li><a href="#linear_ticks"><code>pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -&gt; Ticks</code></a></li>
 <li><a href="#log_ticks"><code>pub fn log_ticks(dmin: f64, dmax: f64) -&gt; Ticks</code></a></li>
@@ -128,14 +128,14 @@ and legibility (here always 1). A log axis takes the powers of ten.</p>
 <li><a href="#Chart.stacked"><code>pub fn (c: own Chart) stacked() -&gt; Chart</code></a></li>
 <li><a href="#Chart.dropped"><code>pub fn (c: Chart) dropped() -&gt; size</code></a></li>
 <li><a href="#Chart.format"><code>pub fn (c: Chart) format() -&gt; string</code></a></li>
-<li><a href="#Chart.svg"><code>pub fn (c: Chart) svg() -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Chart.png"><code>pub fn (c: Chart) png() -&gt; Result[string, Error]</code></a></li>
+<li><a href="#Chart.svg"><code>pub fn (c: Chart) svg() -&gt; string!</code></a></li>
+<li><a href="#Chart.png"><code>pub fn (c: Chart) png() -&gt; string!</code></a></li>
 <li><a href="#Chart.mime_bundle"><code>pub fn (c: Chart) mime_bundle() -&gt; Map[string, string]</code></a></li>
 <li><a href="#Chart.line_of"><code>pub fn (c: own Chart) line_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#Chart.scatter_of"><code>pub fn (c: own Chart) scatter_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#Chart.bar_of"><code>pub fn (c: own Chart) bar_of(f: frame.Frame, labels: string, values: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#Chart.histogram_of"><code>pub fn (c: own Chart) histogram_of(f: frame.Frame, column: string, bins: Bins) -&gt; Result[Chart, frame.Error]</code></a></li>
-<li><a href="#Chart.write"><code>pub fn (c: Chart) write(path: string) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Chart.write"><code>pub fn (c: Chart) write(path: string) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Ticks"><code>pub struct Ticks { ... }</code></a></li>
@@ -168,11 +168,11 @@ labels, its value from the column values.</p>
 <pre>pub fn histogram_of(f: <a href="frame.html#Frame">frame.Frame</a>, column: string, bins: <a href="#Bins">Bins</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
 <p>A chart of the values of the column of f counted into bins.</p>
 <h3 id="line_of_tensor"><a href="#line_of_tensor">fn line_of_tensor</a></h3>
-<pre>pub fn line_of_tensor[T: numeric](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn line_of_tensor[T: numeric](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#Chart">Chart</a>!</pre>
 <p>A chart of a line through a tensor&#39;s points: shape [n] is the
 values over 0..n, and shape [n, 2] the rows as (x, y).</p>
 <h3 id="scatter_of_tensor"><a href="#scatter_of_tensor">fn scatter_of_tensor</a></h3>
-<pre>pub fn scatter_of_tensor[T: numeric](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn scatter_of_tensor[T: numeric](t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#Chart">Chart</a>!</pre>
 <p>A chart of a marker at each of a tensor&#39;s points, as line_of_tensor
 reads them.</p>
 <h3 id="text_width"><a href="#text_width">fn text_width</a></h3>
@@ -400,12 +400,12 @@ outside Bins.Edges.</p>
 </div>
 <h4 id="Chart.svg"><a href="#Chart.svg">fn (Chart) svg</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Chart">Chart</a>) svg() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) svg() -&gt; string!</pre>
 <p>The chart as an SVG 1.1 document, or why it cannot be drawn.</p>
 </div>
 <h4 id="Chart.png"><a href="#Chart.png">fn (Chart) png</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Chart">Chart</a>) png() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) png() -&gt; string!</pre>
 <p>The chart as a PNG: 8-bit RGB, the SVG&#39;s pixels, drawn by plot
 itself so that the bytes depend on the chart alone.</p>
 </div>
@@ -439,7 +439,7 @@ added.</p>
 </div>
 <h4 id="Chart.write"><a href="#Chart.write">fn (Chart) write</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Chart">Chart</a>) write(path: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) write(path: string) -&gt; ()!</pre>
 <p>The chart written to path, as SVG or PNG by its extension, .svg
 or .png.</p>
 </div>

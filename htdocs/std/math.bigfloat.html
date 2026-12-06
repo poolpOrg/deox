@@ -106,7 +106,7 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.from_rational_round"><code>pub fn Float[P].from_rational_round(r: rational.Rational, mode: Rounding) -&gt; (Float[P], int)</code></a></li>
 <li><a href="#Float.from_f64"><code>pub fn Float[P].from_f64(x: f64) -&gt; Float[P]</code></a></li>
 <li><a href="#Float.from_f64_round"><code>pub fn Float[P].from_f64_round(x: f64, mode: Rounding) -&gt; (Float[P], int)</code></a></li>
-<li><a href="#Float.from_literal"><code>pub fn Float[P].from_literal(lit: literal.Rational) -&gt; Result[Float[P], Error]</code></a></li>
+<li><a href="#Float.from_literal"><code>pub fn Float[P].from_literal(lit: literal.Rational) -&gt; Float[P]!</code></a></li>
 <li><a href="#Float.bits"><code>pub fn (x: Float[P]) bits() -&gt; size</code></a></li>
 <li><a href="#Float.exponent"><code>pub fn (x: Float[P]) exponent() -&gt; i64</code></a></li>
 <li><a href="#Float.significand"><code>pub fn (x: Float[P]) significand() -&gt; bigint.Int</code></a></li>
@@ -140,8 +140,8 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.hash"><code>pub fn (x: Float[P]) hash() -&gt; u64</code></a></li>
 <li><a href="#Float.to_f64"><code>pub fn (x: Float[P]) to_f64() -&gt; f64</code></a></li>
 <li><a href="#Float.to_f64_round"><code>pub fn (x: Float[P]) to_f64_round(mode: Rounding) -&gt; (f64, int)</code></a></li>
-<li><a href="#Float.to_bigint"><code>pub fn (x: Float[P]) to_bigint(mode: Rounding) -&gt; Option[bigint.Int]</code></a></li>
-<li><a href="#Float.to_rational"><code>pub fn (x: Float[P]) to_rational() -&gt; Result[rational.Rational, Error]</code></a></li>
+<li><a href="#Float.to_bigint"><code>pub fn (x: Float[P]) to_bigint(mode: Rounding) -&gt; bigint.Int?</code></a></li>
+<li><a href="#Float.to_rational"><code>pub fn (x: Float[P]) to_rational() -&gt; rational.Rational!</code></a></li>
 <li><a href="#Float.exp"><code>pub fn (x: Float[P]) exp() -&gt; Float[P]</code></a></li>
 <li><a href="#Float.exp_round"><code>pub fn (x: Float[P]) exp_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
 <li><a href="#Float.log"><code>pub fn (x: Float[P]) log() -&gt; Float[P]</code></a></li>
@@ -162,8 +162,8 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.e_round"><code>pub fn Float[P].e_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
 <li><a href="#Float.ln2"><code>pub fn Float[P].ln2() -&gt; Float[P]</code></a></li>
 <li><a href="#Float.ln2_round"><code>pub fn Float[P].ln2_round(mode: Rounding) -&gt; (Float[P], int)</code></a></li>
-<li><a href="#Float.parse"><code>pub fn Float[P].parse(s: string) -&gt; Result[Float[P], Error]</code></a></li>
-<li><a href="#Float.parse_round"><code>pub fn Float[P].parse_round(s: string, mode: Rounding) -&gt; Result[(Float[P], int), Error]</code></a></li>
+<li><a href="#Float.parse"><code>pub fn Float[P].parse(s: string) -&gt; Float[P]!</code></a></li>
+<li><a href="#Float.parse_round"><code>pub fn Float[P].parse_round(s: string, mode: Rounding) -&gt; (Float[P], int)!</code></a></li>
 <li><a href="#Float.format"><code>pub fn (x: Float[P]) format() -&gt; string</code></a></li>
 <li><a href="#Float.format_sci"><code>pub fn (x: Float[P]) format_sci(digits: size, mode: Rounding) -&gt; string</code></a></li>
 <li><a href="#Float.format_fixed"><code>pub fn (x: Float[P]) format_fixed(digits: size, mode: Rounding) -&gt; string</code></a></li>
@@ -270,7 +270,7 @@ names and meanings are decimal.Rounding&#39;s.</p>
 </div>
 <h4 id="Float.from_literal"><a href="#Float.from_literal">fn Float.from_literal</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Float">Float</a>[P].from_literal(lit: <a href="literal.html#Rational">literal.Rational</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Float">Float</a>[P], <a href="#Error">Error</a>]</pre>
+<pre>pub fn <a href="#Float">Float</a>[P].from_literal(lit: <a href="literal.html#Rational">literal.Rational</a>) -&gt; <a href="#Float">Float</a>[P]!</pre>
 <p>A literal of a Float: the constant rounded once to nearest at P
 bits when the program is built (docs/literals.md).</p>
 </div>
@@ -450,12 +450,12 @@ own precision; an infinity beyond the largest double.</p>
 </div>
 <h4 id="Float.to_bigint"><a href="#Float.to_bigint">fn (Float) to_bigint</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) to_bigint(mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) to_bigint(mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="math.bigint.html#Int">bigint.Int</a>?</pre>
 <p>x rounded to an integer in mode; None for a NaN or an infinity.</p>
 </div>
 <h4 id="Float.to_rational"><a href="#Float.to_rational">fn (Float) to_rational</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) to_rational() -&gt; <a href="prelude.html#Result">Result</a>[<a href="math.rational.html#Rational">rational.Rational</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) to_rational() -&gt; <a href="math.rational.html#Rational">rational.Rational</a>!</pre>
 <p>The exact value of x as a rational; NotFinite for a NaN or an
 infinity.</p>
 </div>
@@ -566,14 +566,14 @@ a negative x to a y that is not an integer is NaN. An exact power,
 </div>
 <h4 id="Float.parse"><a href="#Float.parse">fn Float.parse</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Float">Float</a>[P].parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Float">Float</a>[P], <a href="#Error">Error</a>]</pre>
+<pre>pub fn <a href="#Float">Float</a>[P].parse(s: string) -&gt; <a href="#Float">Float</a>[P]!</pre>
 <p>The Float[P] nearest the text s: decimal, <code>1.25e-7</code>, <code>.5</code>, <code>-3</code>;
 hexadecimal with an exponent of two, <code>0x1.8p3</code>; <code>inf</code>, <code>infinity</code>
 or <code>nan</code> in any case. Syntax, with the offset, for anything else.</p>
 </div>
 <h4 id="Float.parse_round"><a href="#Float.parse_round">fn Float.parse_round</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Float">Float</a>[P].parse_round(s: string, mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="#Float">Float</a>[P], int), <a href="#Error">Error</a>]</pre>
+<pre>pub fn <a href="#Float">Float</a>[P].parse_round(s: string, mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[P], int)!</pre>
 <p>The text s rounded in mode, and the ternary value.</p>
 </div>
 <h4 id="Float.format"><a href="#Float.format">fn (Float) format</a></h4>

@@ -49,9 +49,9 @@ needs nothing from here: a handler under https.serve upgrades with
 websocket.upgrade as one under http.serve does.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#dial"><code>pub fn dial(target: string, opts: websocket.Options) -&gt; Result[websocket.Conn, Error]</code></a></li>
-<li><a href="#dial_with"><code>pub fn dial_with(target: string, opts: websocket.Options, config: tls.Config) -&gt; Result[websocket.Conn, Error]</code></a></li>
-<li><a href="#dial_ctx"><code>pub fn dial_ctx(ctx: context.Context, target: string, opts: websocket.Options, config: tls.Config) -&gt; Result[websocket.Conn, Error]</code></a></li>
+<li><a href="#dial"><code>pub fn dial(target: string, opts: websocket.Options) -&gt; websocket.Conn!</code></a></li>
+<li><a href="#dial_with"><code>pub fn dial_with(target: string, opts: websocket.Options, config: tls.Config) -&gt; websocket.Conn!</code></a></li>
+<li><a href="#dial_ctx"><code>pub fn dial_ctx(ctx: context.Context, target: string, opts: websocket.Options, config: tls.Config) -&gt; websocket.Conn!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -60,18 +60,18 @@ websocket.upgrade as one under http.serve does.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="dial"><a href="#dial">fn dial</a></h3>
-<pre>pub fn dial(target: string, opts: <a href="net.websocket.html#Options">websocket.Options</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.websocket.html#Conn">websocket.Conn</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn dial(target: string, opts: <a href="net.websocket.html#Options">websocket.Options</a>) -&gt; <a href="net.websocket.html#Conn">websocket.Conn</a>!</pre>
 <p>Connects to a wss:// or ws:// URL and does the opening handshake,
 trusting the system&#39;s roots; the whole within
 opts.handshake_timeout, past which it fails with websocket&#39;s
 Timeout.</p>
 <h3 id="dial_with"><a href="#dial_with">fn dial_with</a></h3>
-<pre>pub fn dial_with(target: string, opts: <a href="net.websocket.html#Options">websocket.Options</a>, config: <a href="crypto.tls.html#Config">tls.Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.websocket.html#Conn">websocket.Conn</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn dial_with(target: string, opts: <a href="net.websocket.html#Options">websocket.Options</a>, config: <a href="crypto.tls.html#Config">tls.Config</a>) -&gt; <a href="net.websocket.html#Conn">websocket.Conn</a>!</pre>
 <p>dial with a Config of the caller&#39;s: other roots, a client
 certificate. The name verified is the URL&#39;s host unless the Config
 names one.</p>
 <h3 id="dial_ctx"><a href="#dial_ctx">fn dial_ctx</a></h3>
-<pre>pub fn dial_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string, opts: <a href="net.websocket.html#Options">websocket.Options</a>, config: <a href="crypto.tls.html#Config">tls.Config</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="net.websocket.html#Conn">websocket.Conn</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn dial_ctx(ctx: <a href="context.html#Context">context.Context</a>, target: string, opts: <a href="net.websocket.html#Options">websocket.Options</a>, config: <a href="crypto.tls.html#Config">tls.Config</a>) -&gt; <a href="net.websocket.html#Conn">websocket.Conn</a>!</pre>
 <p>dial_with, given up with websocket&#39;s Cancelled once ctx is done.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>

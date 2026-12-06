@@ -66,7 +66,7 @@ Unix time, as everywhere else in this package.</p>
 <li><a href="#milliseconds"><code>pub fn milliseconds(n: int) -&gt; Duration</code></a></li>
 <li><a href="#microseconds"><code>pub fn microseconds(n: int) -&gt; Duration</code></a></li>
 <li><a href="#nanoseconds"><code>pub fn nanoseconds(n: int) -&gt; Duration</code></a></li>
-<li><a href="#parse_duration"><code>pub fn parse_duration(s: string) -&gt; Option[Duration]</code></a></li>
+<li><a href="#parse_duration"><code>pub fn parse_duration(s: string) -&gt; Duration?</code></a></li>
 <li><a href="#is_leap"><code>pub fn is_leap(year: int) -&gt; bool</code></a></li>
 <li><a href="#days_in_month"><code>pub fn days_in_month(year: int, month: int) -&gt; int</code></a></li>
 <li><a href="#at"><code>pub fn at(secs: int, offset: int) -&gt; Date</code></a></li>
@@ -74,7 +74,7 @@ Unix time, as everywhere else in this package.</p>
 <li><a href="#from_unix_nanos"><code>pub fn from_unix_nanos(ns: int) -&gt; Date</code></a></li>
 <li><a href="#date"><code>pub fn date(year: int, month: int, day: int) -&gt; Date</code></a></li>
 <li><a href="#datetime"><code>pub fn datetime(year: int, month: int, day: int, hour: int, minute: int, second: int) -&gt; Date</code></a></li>
-<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Option[Date]</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Date?</code></a></li>
 <li><a href="#now"><code>pub fn now() -&gt; int</code></a></li>
 <li><a href="#unix_nanos"><code>pub fn unix_nanos() -&gt; int</code></a></li>
 <li><a href="#since"><code>pub fn since(start: int) -&gt; Duration</code></a></li>
@@ -83,9 +83,9 @@ Unix time, as everywhere else in this package.</p>
 <li><a href="#local"><code>pub fn local(secs: int) -&gt; Date</code></a></li>
 <li><a href="#now_utc"><code>pub fn now_utc() -&gt; Date</code></a></li>
 <li><a href="#now_local"><code>pub fn now_local() -&gt; Date</code></a></li>
-<li><a href="#day"><code>pub fn day(year: int, month: int, day: int) -&gt; Option[Day]</code></a></li>
+<li><a href="#day"><code>pub fn day(year: int, month: int, day: int) -&gt; Day?</code></a></li>
 <li><a href="#day_from_days"><code>pub fn day_from_days(n: int) -&gt; Day</code></a></li>
-<li><a href="#parse_day"><code>pub fn parse_day(s: string) -&gt; Option[Day]</code></a></li>
+<li><a href="#parse_day"><code>pub fn parse_day(s: string) -&gt; Day?</code></a></li>
 <li><a href="#sleep_or"><code>pub fn sleep_or(d: Duration, stop: chan ()) -&gt; bool</code></a></li>
 <li><a href="#after"><code>pub fn after(d: Duration) -&gt; chan ()</code></a></li>
 <li><a href="#timer"><code>pub fn timer(d: Duration) -&gt; Timer</code></a></li>
@@ -213,7 +213,7 @@ for the difference of two readings of now().</p>
 <pre>pub fn nanoseconds(n: int) -&gt; <a href="#Duration">Duration</a></pre>
 <p>A Duration of n nanoseconds.</p>
 <h3 id="parse_duration"><a href="#parse_duration">fn parse_duration</a></h3>
-<pre>pub fn parse_duration(s: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Duration">Duration</a>]</pre>
+<pre>pub fn parse_duration(s: string) -&gt; <a href="#Duration">Duration</a>?</pre>
 <p>A duration written as a signed sequence of numbers with units,
 such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
 and ns. None for anything else.</p>
@@ -242,7 +242,7 @@ onward, so the 31st of February is the 3rd of March.</p>
 <pre>pub fn datetime(year: int, month: int, day: int, hour: int, minute: int, second: int) -&gt; <a href="#Date">Date</a></pre>
 <p>A date and time in UTC, the fields stored as given, unchecked.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
-<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Date">Date</a>]</pre>
+<pre>pub fn parse(s: string) -&gt; <a href="#Date">Date</a>?</pre>
 <p>A date (2026-11-18) or a date and time as RFC 3339 writes them
 (2026-11-18T12:34:56Z: an optional fraction, then Z or an offset such
 as +01:00, which is required: a time with no zone names no instant);
@@ -273,14 +273,14 @@ None for anything else or an impossible date.</p>
 <p>The current date and time in the system&#39;s local zone, with that
 zone&#39;s offset at this moment.</p>
 <h3 id="day"><a href="#day">fn day</a></h3>
-<pre>pub fn day(year: int, month: int, day: int) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Day">Day</a>]</pre>
+<pre>pub fn day(year: int, month: int, day: int) -&gt; <a href="#Day">Day</a>?</pre>
 <p>The day year-month-day, or None when the month is not 1 to 12 or
 the day not in it: time.day(2026, 2, 30) is None.</p>
 <h3 id="day_from_days"><a href="#day_from_days">fn day_from_days</a></h3>
 <pre>pub fn day_from_days(n: int) -&gt; <a href="#Day">Day</a></pre>
 <p>The day n days after 1970-01-01, before it when n is negative.</p>
 <h3 id="parse_day"><a href="#parse_day">fn parse_day</a></h3>
-<pre>pub fn parse_day(s: string) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Day">Day</a>]</pre>
+<pre>pub fn parse_day(s: string) -&gt; <a href="#Day">Day</a>?</pre>
 <p>The day that format() writes: an optional minus sign, a year of at
 least four digits, then -MM-DD. None for any other text, a time or
 an offset after the day included, and for a day that does not

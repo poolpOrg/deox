@@ -79,11 +79,11 @@ point, never a comma, whatever the locale.</p>
 <li><a href="#from_int"><code>pub fn from_int(x: int) -&gt; Decimal</code></a></li>
 <li><a href="#from_i64"><code>pub fn from_i64(x: i64) -&gt; Decimal</code></a></li>
 <li><a href="#from_u64"><code>pub fn from_u64(x: u64) -&gt; Decimal</code></a></li>
-<li><a href="#from_i128"><code>pub fn from_i128(x: i128) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#from_u128"><code>pub fn from_u128(x: u128) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#from_parts"><code>pub fn from_parts(coeff: i128, scale: u32) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#from_f64"><code>pub fn from_f64(x: f64) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Decimal, Error]</code></a></li>
+<li><a href="#from_i128"><code>pub fn from_i128(x: i128) -&gt; Decimal!</code></a></li>
+<li><a href="#from_u128"><code>pub fn from_u128(x: u128) -&gt; Decimal!</code></a></li>
+<li><a href="#from_parts"><code>pub fn from_parts(coeff: i128, scale: u32) -&gt; Decimal!</code></a></li>
+<li><a href="#from_f64"><code>pub fn from_f64(x: f64) -&gt; Decimal!</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Decimal!</code></a></li>
 <li><a href="#Rounding"><code>pub enum Rounding { ... }</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -104,23 +104,23 @@ point, never a comma, whatever the locale.</p>
 <li><a href="#Decimal.compare"><code>pub fn (a: Decimal) compare(b: Decimal) -&gt; int</code></a></li>
 <li><a href="#Decimal.equals"><code>pub fn (a: Decimal) equals(b: Decimal) -&gt; bool</code></a></li>
 <li><a href="#Decimal.hash"><code>pub fn (d: Decimal) hash() -&gt; u64</code></a></li>
-<li><a href="#Decimal.add"><code>pub fn (a: Decimal) add(b: Decimal) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#Decimal.sub"><code>pub fn (a: Decimal) sub(b: Decimal) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#Decimal.mul"><code>pub fn (a: Decimal) mul(b: Decimal) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#Decimal.mul_round"><code>pub fn (a: Decimal) mul_round(b: Decimal, scale: u32, mode: Rounding) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#Decimal.div"><code>pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -&gt; Result[Decimal, Error]</code></a></li>
-<li><a href="#Decimal.div_rem"><code>pub fn (a: Decimal) div_rem(b: Decimal) -&gt; Result[(Decimal, Decimal), Error]</code></a></li>
-<li><a href="#Decimal.rem"><code>pub fn (a: Decimal) rem(b: Decimal) -&gt; Result[Decimal, Error]</code></a></li>
+<li><a href="#Decimal.add"><code>pub fn (a: Decimal) add(b: Decimal) -&gt; Decimal!</code></a></li>
+<li><a href="#Decimal.sub"><code>pub fn (a: Decimal) sub(b: Decimal) -&gt; Decimal!</code></a></li>
+<li><a href="#Decimal.mul"><code>pub fn (a: Decimal) mul(b: Decimal) -&gt; Decimal!</code></a></li>
+<li><a href="#Decimal.mul_round"><code>pub fn (a: Decimal) mul_round(b: Decimal, scale: u32, mode: Rounding) -&gt; Decimal!</code></a></li>
+<li><a href="#Decimal.div"><code>pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -&gt; Decimal!</code></a></li>
+<li><a href="#Decimal.div_rem"><code>pub fn (a: Decimal) div_rem(b: Decimal) -&gt; (Decimal, Decimal)!</code></a></li>
+<li><a href="#Decimal.rem"><code>pub fn (a: Decimal) rem(b: Decimal) -&gt; Decimal!</code></a></li>
 <li><a href="#Decimal.round"><code>pub fn (d: Decimal) round(scale: u32, mode: Rounding) -&gt; Decimal</code></a></li>
-<li><a href="#Decimal.quantize"><code>pub fn (d: Decimal) quantize(scale: u32, mode: Rounding) -&gt; Result[Decimal, Error]</code></a></li>
+<li><a href="#Decimal.quantize"><code>pub fn (d: Decimal) quantize(scale: u32, mode: Rounding) -&gt; Decimal!</code></a></li>
 <li><a href="#Decimal.trunc"><code>pub fn (d: Decimal) trunc() -&gt; Decimal</code></a></li>
 <li><a href="#Decimal.floor"><code>pub fn (d: Decimal) floor() -&gt; Decimal</code></a></li>
 <li><a href="#Decimal.ceil"><code>pub fn (d: Decimal) ceil() -&gt; Decimal</code></a></li>
-<li><a href="#Decimal.to_i128"><code>pub fn (d: Decimal) to_i128() -&gt; Result[i128, Error]</code></a></li>
-<li><a href="#Decimal.to_i64"><code>pub fn (d: Decimal) to_i64() -&gt; Result[i64, Error]</code></a></li>
-<li><a href="#Decimal.to_int"><code>pub fn (d: Decimal) to_int() -&gt; Result[int, Error]</code></a></li>
+<li><a href="#Decimal.to_i128"><code>pub fn (d: Decimal) to_i128() -&gt; i128!</code></a></li>
+<li><a href="#Decimal.to_i64"><code>pub fn (d: Decimal) to_i64() -&gt; i64!</code></a></li>
+<li><a href="#Decimal.to_int"><code>pub fn (d: Decimal) to_int() -&gt; int!</code></a></li>
 <li><a href="#Decimal.to_f64"><code>pub fn (d: Decimal) to_f64() -&gt; f64</code></a></li>
-<li><a href="#Decimal.from_literal"><code>pub fn Decimal.from_literal(lit: literal.Decimal) -&gt; Result[Decimal, Error]</code></a></li>
+<li><a href="#Decimal.from_literal"><code>pub fn Decimal.from_literal(lit: literal.Decimal) -&gt; Decimal!</code></a></li>
 <li><a href="#Decimal.format"><code>pub fn (d: Decimal) format() -&gt; string</code></a></li>
 <li><a href="#Decimal.to_scientific"><code>pub fn (d: Decimal) to_scientific() -&gt; string</code></a></li>
 </ul>
@@ -147,20 +147,20 @@ point, never a comma, whatever the locale.</p>
 <pre>pub fn from_u64(x: u64) -&gt; <a href="#Decimal">Decimal</a></pre>
 <p>The Decimal of a u64, with scale 0.</p>
 <h3 id="from_i128"><a href="#from_i128">fn from_i128</a></h3>
-<pre>pub fn from_i128(x: i128) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn from_i128(x: i128) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>The Decimal of an i128, with scale 0; Overflow when it has more
 than 38 digits.</p>
 <h3 id="from_u128"><a href="#from_u128">fn from_u128</a></h3>
-<pre>pub fn from_u128(x: u128) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn from_u128(x: u128) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>The Decimal of a u128, with scale 0; Overflow when it has more
 than 38 digits.</p>
 <h3 id="from_parts"><a href="#from_parts">fn from_parts</a></h3>
-<pre>pub fn from_parts(coeff: i128, scale: u32) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn from_parts(coeff: i128, scale: u32) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>The Decimal coeff / 10^scale: <code>from_parts(1999, 2)</code> is 19.99.
 Overflow when the coefficient has more than 38 digits or the scale
 is above 38.</p>
 <h3 id="from_f64"><a href="#from_f64">fn from_f64</a></h3>
-<pre>pub fn from_f64(x: f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn from_f64(x: f64) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>The Decimal of the shortest decimal text that reads back as the
 float x: 0.1 gives 0.1, not the 55 digits the float really holds.
 A float is a lossy input: it was already rounded to binary before
@@ -168,7 +168,7 @@ it came here, and money should never have been one. A value with
 digits beyond the 38th place after the point is rounded there, to
 even. NotFinite for a NaN or an infinity; Overflow from 10^38 up.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
-<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse(s: string) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>The Decimal a text names: an optional sign, digits with an optional
 point among them, and an optional exponent, <code>e</code> or <code>E</code> with its own
 sign: &#34;19.99&#34;, &#34;-0.5&#34;, &#34;.5&#34;, &#34;5.&#34;, &#34;1.5e3&#34;, &#34;25E-4&#34;. The scale is
@@ -288,35 +288,35 @@ for a key.</p>
 <h4 id="Decimal.add"><a href="#Decimal.add">fn (Decimal) add</a></h4>
 <div class="method">
 <pre>@trap
-pub fn (a: <a href="#Decimal">Decimal</a>) add(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+pub fn (a: <a href="#Decimal">Decimal</a>) add(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>a + b, exactly, at the larger of the two scales. Overflow when the
 sum needs more than 38 digits; a + b panics then.</p>
 </div>
 <h4 id="Decimal.sub"><a href="#Decimal.sub">fn (Decimal) sub</a></h4>
 <div class="method">
 <pre>@trap
-pub fn (a: <a href="#Decimal">Decimal</a>) sub(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+pub fn (a: <a href="#Decimal">Decimal</a>) sub(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>a - b, exactly, at the larger of the two scales. Overflow when the
 difference needs more than 38 digits; a - b panics then.</p>
 </div>
 <h4 id="Decimal.mul"><a href="#Decimal.mul">fn (Decimal) mul</a></h4>
 <div class="method">
 <pre>@trap
-pub fn (a: <a href="#Decimal">Decimal</a>) mul(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+pub fn (a: <a href="#Decimal">Decimal</a>) mul(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>a * b, exactly, at the sum of the two scales: 1.5 * 0.25 is 0.375.
 Overflow when the product needs more than 38 digits, and a * b
 panics then; mul_round names a scale instead.</p>
 </div>
 <h4 id="Decimal.mul_round"><a href="#Decimal.mul_round">fn (Decimal) mul_round</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Decimal">Decimal</a>) mul_round(b: <a href="#Decimal">Decimal</a>, scale: u32, mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (a: <a href="#Decimal">Decimal</a>) mul_round(b: <a href="#Decimal">Decimal</a>, scale: u32, mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>a * b rounded to the given scale: the product is formed exactly,
 however long, and rounded once. Overflow when the result needs
 more than 38 digits or the scale is above 38.</p>
 </div>
 <h4 id="Decimal.div"><a href="#Decimal.div">fn (Decimal) div</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Decimal">Decimal</a>) div(b: <a href="#Decimal">Decimal</a>, scale: u32, mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (a: <a href="#Decimal">Decimal</a>) div(b: <a href="#Decimal">Decimal</a>, scale: u32, mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>a / b rounded to the given scale: <code>one().div(from_int(3), 4,
 Rounding.HalfEven)</code> is 0.3333. DivisionByZero when b is zero;
 Overflow when the quotient needs more than 38 digits or the scale
@@ -324,7 +324,7 @@ is above 38.</p>
 </div>
 <h4 id="Decimal.div_rem"><a href="#Decimal.div_rem">fn (Decimal) div_rem</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Decimal">Decimal</a>) div_rem(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="#Decimal">Decimal</a>, <a href="#Decimal">Decimal</a>), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (a: <a href="#Decimal">Decimal</a>) div_rem(b: <a href="#Decimal">Decimal</a>) -&gt; (<a href="#Decimal">Decimal</a>, <a href="#Decimal">Decimal</a>)!</pre>
 <p>The whole quotient of a by b, cut towards zero, and what is left:
 <code>a == q*b + r</code>, r has the sign of a and is smaller than b in
 magnitude. 7.5 by 2 gives (3, 1.5). The quotient has scale 0 and
@@ -333,7 +333,7 @@ is zero; Overflow when the quotient has more than 38 digits.</p>
 </div>
 <h4 id="Decimal.rem"><a href="#Decimal.rem">fn (Decimal) rem</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Decimal">Decimal</a>) rem(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (a: <a href="#Decimal">Decimal</a>) rem(b: <a href="#Decimal">Decimal</a>) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>The remainder of div_rem.</p>
 </div>
 <h4 id="Decimal.round"><a href="#Decimal.round">fn (Decimal) round</a></h4>
@@ -346,7 +346,7 @@ float 2.675 would give 2.67.</p>
 </div>
 <h4 id="Decimal.quantize"><a href="#Decimal.quantize">fn (Decimal) quantize</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Decimal">Decimal</a>) quantize(scale: u32, mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (d: <a href="#Decimal">Decimal</a>) quantize(scale: u32, mode: <a href="#Rounding">Rounding</a>) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>d with exactly <code>scale</code> digits after the point: rounded as mode
 says when it has more, zeros added when it has fewer, so that
 amounts print alike. Overflow when the zeros do not fit 38 digits
@@ -369,18 +369,18 @@ or the scale is above 38.</p>
 </div>
 <h4 id="Decimal.to_i128"><a href="#Decimal.to_i128">fn (Decimal) to_i128</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Decimal">Decimal</a>) to_i128() -&gt; <a href="prelude.html#Result">Result</a>[i128, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (d: <a href="#Decimal">Decimal</a>) to_i128() -&gt; i128!</pre>
 <p>d as an i128. Inexact when d has a fraction: round or trunc first.</p>
 </div>
 <h4 id="Decimal.to_i64"><a href="#Decimal.to_i64">fn (Decimal) to_i64</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Decimal">Decimal</a>) to_i64() -&gt; <a href="prelude.html#Result">Result</a>[i64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (d: <a href="#Decimal">Decimal</a>) to_i64() -&gt; i64!</pre>
 <p>d as an i64. Inexact when d has a fraction; Overflow when it does
 not fit.</p>
 </div>
 <h4 id="Decimal.to_int"><a href="#Decimal.to_int">fn (Decimal) to_int</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Decimal">Decimal</a>) to_int() -&gt; <a href="prelude.html#Result">Result</a>[int, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (d: <a href="#Decimal">Decimal</a>) to_int() -&gt; int!</pre>
 <p>d as an int. Inexact when d has a fraction; Overflow when it does
 not fit.</p>
 </div>
@@ -392,7 +392,7 @@ exact float.</p>
 </div>
 <h4 id="Decimal.from_literal"><a href="#Decimal.from_literal">fn Decimal.from_literal</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Decimal">Decimal</a>.from_literal(lit: <a href="literal.html#Decimal">literal.Decimal</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Decimal">Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn <a href="#Decimal">Decimal</a>.from_literal(lit: <a href="literal.html#Decimal">literal.Decimal</a>) -&gt; <a href="#Decimal">Decimal</a>!</pre>
 <p>A literal of a Decimal, where one is wanted: <code>let p: Decimal =
 19.99</code> is 1999 at scale 2, its digits and scale as written, so 1.50
 keeps its scale. The compiler calls this when the program is built

@@ -167,7 +167,7 @@ trailing zero.</p>
 <li><a href="#MPoly.mul"><code>pub fn (p: MPoly) mul(q: MPoly) -&gt; MPoly</code></a></li>
 <li><a href="#MPoly.pow"><code>pub fn (p: MPoly) pow(k: u64) -&gt; MPoly</code></a></li>
 <li><a href="#MPoly.div_rem"><code>pub fn (p: MPoly) div_rem(d: MPoly) -&gt; (MPoly, MPoly)</code></a></li>
-<li><a href="#MPoly.divide"><code>pub fn (p: MPoly) divide(d: MPoly) -&gt; Option[MPoly]</code></a></li>
+<li><a href="#MPoly.divide"><code>pub fn (p: MPoly) divide(d: MPoly) -&gt; MPoly?</code></a></li>
 <li><a href="#MPoly.content"><code>pub fn (p: MPoly) content() -&gt; rational.Rational</code></a></li>
 <li><a href="#MPoly.primitive"><code>pub fn (p: MPoly) primitive() -&gt; MPoly</code></a></li>
 <li><a href="#MPoly.format_in"><code>pub fn (p: MPoly) format_in(names: []string) -&gt; string</code></a></li>
@@ -522,7 +522,7 @@ r has no term its leading monomial divides. d is not zero.</p>
 </div>
 <h4 id="MPoly.divide"><a href="#MPoly.divide">fn (MPoly) divide</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#MPoly">MPoly</a>) divide(d: <a href="#MPoly">MPoly</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#MPoly">MPoly</a>]</pre>
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) divide(d: <a href="#MPoly">MPoly</a>) -&gt; <a href="#MPoly">MPoly</a>?</pre>
 <p>p / d when d divides p exactly, else None.</p>
 </div>
 <h4 id="MPoly.content"><a href="#MPoly.content">fn (MPoly) content</a></h4>

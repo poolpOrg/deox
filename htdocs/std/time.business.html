@@ -67,8 +67,8 @@ covers every day.</p>
 <li><a href="#weekends"><code>pub fn weekends(weekend: []int) -&gt; Calendar</code></a></li>
 <li><a href="#parse"><code>pub fn parse(text: string) -&gt; Result[Calendar, CalendarError]</code></a></li>
 <li><a href="#easter"><code>pub fn easter(year: int) -&gt; time.Day</code></a></li>
-<li><a href="#nth_weekday"><code>pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -&gt; Option[time.Day]</code></a></li>
-<li><a href="#last_weekday"><code>pub fn last_weekday(year: int, month: int, weekday: int) -&gt; Option[time.Day]</code></a></li>
+<li><a href="#nth_weekday"><code>pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -&gt; time.Day?</code></a></li>
+<li><a href="#last_weekday"><code>pub fn last_weekday(year: int, month: int, weekday: int) -&gt; time.Day?</code></a></li>
 <li><a href="#observed"><code>pub fn observed(d: time.Day, rule: Observance) -&gt; time.Day</code></a></li>
 <li><a href="#CalendarError"><code>pub enum CalendarError { ... }</code></a>
 <ul>
@@ -128,13 +128,13 @@ computus (Meeus, Jones, Butcher): the day Good Friday, two days
 before, and Easter Monday, a day after, follow. Panics for a year
 before 1583, when no country kept the Gregorian calendar.</p>
 <h3 id="nth_weekday"><a href="#nth_weekday">fn nth_weekday</a></h3>
-<pre>pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -&gt; <a href="prelude.html#Option">Option</a>[<a href="time.html#Day">time.Day</a>]</pre>
+<pre>pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -&gt; <a href="time.html#Day">time.Day</a>?</pre>
 <p>The nth weekday of month in year, Sunday being 0: the first
 Monday of May is nth_weekday(2026, 5, 1, 1). None when the month
 has no nth such day, or n is not 1 to 5, or month or weekday is out
 of range. The last one is last_weekday.</p>
 <h3 id="last_weekday"><a href="#last_weekday">fn last_weekday</a></h3>
-<pre>pub fn last_weekday(year: int, month: int, weekday: int) -&gt; <a href="prelude.html#Option">Option</a>[<a href="time.html#Day">time.Day</a>]</pre>
+<pre>pub fn last_weekday(year: int, month: int, weekday: int) -&gt; <a href="time.html#Day">time.Day</a>?</pre>
 <p>The last weekday of month in year, Sunday being 0: the last Monday
 of May is last_weekday(2026, 5, 1). None when month or weekday is
 out of range.</p>

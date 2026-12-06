@@ -70,14 +70,14 @@ all of theirs together.</p>
 <li><a href="#one"><code>pub fn one() -&gt; Rational</code></a></li>
 <li><a href="#from_int"><code>pub fn from_int(n: int) -&gt; Rational</code></a></li>
 <li><a href="#from_bigint"><code>pub fn from_bigint(n: bigint.Int) -&gt; Rational</code></a></li>
-<li><a href="#from_ratio"><code>pub fn from_ratio(num: bigint.Int, den: bigint.Int) -&gt; Option[Rational]</code></a></li>
-<li><a href="#from_f64"><code>pub fn from_f64(x: f64) -&gt; Option[Rational]</code></a></li>
-<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Rational, Error]</code></a></li>
+<li><a href="#from_ratio"><code>pub fn from_ratio(num: bigint.Int, den: bigint.Int) -&gt; Rational?</code></a></li>
+<li><a href="#from_f64"><code>pub fn from_f64(x: f64) -&gt; Rational?</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Rational!</code></a></li>
 <li><a href="#Rational"><code>pub struct Rational { ... }</code></a>
 <ul>
 <li><a href="#Rational.zero"><code>pub fn Rational.zero() -&gt; Rational</code></a></li>
 <li><a href="#Rational.one"><code>pub fn Rational.one() -&gt; Rational</code></a></li>
-<li><a href="#Rational.from_literal"><code>pub fn Rational.from_literal(lit: literal.Rational) -&gt; Result[Rational, Error]</code></a></li>
+<li><a href="#Rational.from_literal"><code>pub fn Rational.from_literal(lit: literal.Rational) -&gt; Rational!</code></a></li>
 <li><a href="#Rational.format"><code>pub fn (r: Rational) format() -&gt; string</code></a></li>
 <li><a href="#Rational.num"><code>pub fn (r: Rational) num() -&gt; borrow bigint.Int</code></a></li>
 <li><a href="#Rational.den"><code>pub fn (r: Rational) den() -&gt; borrow bigint.Int</code></a></li>
@@ -90,9 +90,9 @@ all of theirs together.</p>
 <li><a href="#Rational.add"><code>pub fn (r: Rational) add(s: Rational) -&gt; Rational</code></a></li>
 <li><a href="#Rational.sub"><code>pub fn (r: Rational) sub(s: Rational) -&gt; Rational</code></a></li>
 <li><a href="#Rational.mul"><code>pub fn (r: Rational) mul(s: Rational) -&gt; Rational</code></a></li>
-<li><a href="#Rational.checked_recip"><code>pub fn (r: Rational) checked_recip() -&gt; Option[Rational]</code></a></li>
+<li><a href="#Rational.checked_recip"><code>pub fn (r: Rational) checked_recip() -&gt; Rational?</code></a></li>
 <li><a href="#Rational.recip"><code>pub fn (r: Rational) recip() -&gt; Rational</code></a></li>
-<li><a href="#Rational.checked_div"><code>pub fn (r: Rational) checked_div(s: Rational) -&gt; Option[Rational]</code></a></li>
+<li><a href="#Rational.checked_div"><code>pub fn (r: Rational) checked_div(s: Rational) -&gt; Rational?</code></a></li>
 <li><a href="#Rational.div"><code>pub fn (r: Rational) div(s: Rational) -&gt; Rational</code></a></li>
 <li><a href="#Rational.pow"><code>pub fn (r: Rational) pow(n: u64) -&gt; Rational</code></a></li>
 <li><a href="#Rational.powi"><code>pub fn (r: Rational) powi(n: i64) -&gt; Rational</code></a></li>
@@ -129,14 +129,14 @@ that a short text cannot ask for a number of any size.</p>
 <pre>pub fn from_bigint(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="#Rational">Rational</a></pre>
 <p>The integer n.</p>
 <h3 id="from_ratio"><a href="#from_ratio">fn from_ratio</a></h3>
-<pre>pub fn from_ratio(num: <a href="math.bigint.html#Int">bigint.Int</a>, den: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Rational">Rational</a>]</pre>
+<pre>pub fn from_ratio(num: <a href="math.bigint.html#Int">bigint.Int</a>, den: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="#Rational">Rational</a>?</pre>
 <p>num / den in lowest terms; None when den is zero.</p>
 <h3 id="from_f64"><a href="#from_f64">fn from_f64</a></h3>
-<pre>pub fn from_f64(x: f64) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Rational">Rational</a>]</pre>
+<pre>pub fn from_f64(x: f64) -&gt; <a href="#Rational">Rational</a>?</pre>
 <p>The exact value of the double x, as Python&#39;s Fraction(x): 0.1 is
 3602879701896397/36028797018963968. None for a NaN or an infinity.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
-<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rational">Rational</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse(s: string) -&gt; <a href="#Rational">Rational</a>!</pre>
 <p>The Rational a text names, in the forms Python&#39;s Fraction reads: an
 optional sign, then either a fraction of two integers, &#34;3/4&#34;, &#34;-7&#34;,
 or a decimal with an optional exponent, &#34;1.25&#34;, &#34;.5&#34;, &#34;5.&#34;, &#34;1e-3&#34;,
@@ -160,7 +160,7 @@ most max_exponent either way.</p>
 </div>
 <h4 id="Rational.from_literal"><a href="#Rational.from_literal">fn Rational.from_literal</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Rational">Rational</a>.from_literal(lit: <a href="literal.html#Rational">literal.Rational</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rational">Rational</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn <a href="#Rational">Rational</a>.from_literal(lit: <a href="literal.html#Rational">literal.Rational</a>) -&gt; <a href="#Rational">Rational</a>!</pre>
 <p>A literal of a Rational: <code>let x: Rational = 1/3</code> is a third
 (docs/literals.md).</p>
 </div>
@@ -227,7 +227,7 @@ kin use.</p>
 </div>
 <h4 id="Rational.checked_recip"><a href="#Rational.checked_recip">fn (Rational) checked_recip</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Rational">Rational</a>) checked_recip() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Rational">Rational</a>]</pre>
+<pre>pub fn (r: <a href="#Rational">Rational</a>) checked_recip() -&gt; <a href="#Rational">Rational</a>?</pre>
 <p>1 / r; None when r is zero.</p>
 </div>
 <h4 id="Rational.recip"><a href="#Rational.recip">fn (Rational) recip</a></h4>
@@ -237,7 +237,7 @@ kin use.</p>
 </div>
 <h4 id="Rational.checked_div"><a href="#Rational.checked_div">fn (Rational) checked_div</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Rational">Rational</a>) checked_div(s: <a href="#Rational">Rational</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Rational">Rational</a>]</pre>
+<pre>pub fn (r: <a href="#Rational">Rational</a>) checked_div(s: <a href="#Rational">Rational</a>) -&gt; <a href="#Rational">Rational</a>?</pre>
 <p>r / s; None when s is zero.</p>
 </div>
 <h4 id="Rational.div"><a href="#Rational.div">fn (Rational) div</a></h4>

@@ -96,39 +96,39 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#from_u32"><code>pub fn from_u32(x: u32) -&gt; Int</code></a></li>
 <li><a href="#from_u16"><code>pub fn from_u16(x: u16) -&gt; Int</code></a></li>
 <li><a href="#from_u8"><code>pub fn from_u8(x: u8) -&gt; Int</code></a></li>
-<li><a href="#from_f64"><code>pub fn from_f64(x: f64) -&gt; Option[Int]</code></a></li>
-<li><a href="#parse_base"><code>pub fn parse_base(s: string, base: int) -&gt; Result[Int, Error]</code></a></li>
-<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Int, Error]</code></a></li>
-<li><a href="#parse_hex"><code>pub fn parse_hex(s: string) -&gt; Result[Int, Error]</code></a></li>
+<li><a href="#from_f64"><code>pub fn from_f64(x: f64) -&gt; Int?</code></a></li>
+<li><a href="#parse_base"><code>pub fn parse_base(s: string, base: int) -&gt; Int!</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Int!</code></a></li>
+<li><a href="#parse_hex"><code>pub fn parse_hex(s: string) -&gt; Int!</code></a></li>
 <li><a href="#from_bytes_be"><code>pub fn from_bytes_be(b: string) -&gt; Int</code></a></li>
 <li><a href="#from_bytes_le"><code>pub fn from_bytes_le(b: string) -&gt; Int</code></a></li>
 <li><a href="#random_bits"><code>pub fn random_bits(bits: size) -&gt; Int</code></a></li>
-<li><a href="#random_below"><code>pub fn random_below(n: Int) -&gt; Option[Int]</code></a></li>
-<li><a href="#random_range"><code>pub fn random_range(lo: Int, hi: Int) -&gt; Option[Int]</code></a></li>
+<li><a href="#random_below"><code>pub fn random_below(n: Int) -&gt; Int?</code></a></li>
+<li><a href="#random_range"><code>pub fn random_range(lo: Int, hi: Int) -&gt; Int?</code></a></li>
 <li><a href="#Int"><code>pub struct Int { ... }</code></a>
 <ul>
 <li><a href="#Int.zero"><code>pub fn Int.zero() -&gt; Int</code></a></li>
 <li><a href="#Int.one"><code>pub fn Int.one() -&gt; Int</code></a></li>
-<li><a href="#Int.from_literal"><code>pub fn Int.from_literal(lit: literal.Integer) -&gt; Result[Int, Error]</code></a></li>
+<li><a href="#Int.from_literal"><code>pub fn Int.from_literal(lit: literal.Integer) -&gt; Int!</code></a></li>
 <li><a href="#Int.to_string_base"><code>pub fn (x: Int) to_string_base(base: int) -&gt; string</code></a></li>
 <li><a href="#Int.format"><code>pub fn (x: Int) format() -&gt; string</code></a></li>
 <li><a href="#Int.to_hex"><code>pub fn (x: Int) to_hex() -&gt; string</code></a></li>
 <li><a href="#Int.to_bytes_be"><code>pub fn (x: Int) to_bytes_be() -&gt; string</code></a></li>
 <li><a href="#Int.to_bytes_le"><code>pub fn (x: Int) to_bytes_le() -&gt; string</code></a></li>
-<li><a href="#Int.to_bytes_be_padded"><code>pub fn (x: Int) to_bytes_be_padded(n: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Int.to_u128"><code>pub fn (x: Int) to_u128() -&gt; Result[u128, Error]</code></a></li>
-<li><a href="#Int.to_i128"><code>pub fn (x: Int) to_i128() -&gt; Result[i128, Error]</code></a></li>
-<li><a href="#Int.to_i64"><code>pub fn (x: Int) to_i64() -&gt; Result[i64, Error]</code></a></li>
-<li><a href="#Int.to_int"><code>pub fn (x: Int) to_int() -&gt; Result[int, Error]</code></a></li>
-<li><a href="#Int.to_i32"><code>pub fn (x: Int) to_i32() -&gt; Result[i32, Error]</code></a></li>
-<li><a href="#Int.to_i16"><code>pub fn (x: Int) to_i16() -&gt; Result[i16, Error]</code></a></li>
-<li><a href="#Int.to_i8"><code>pub fn (x: Int) to_i8() -&gt; Result[i8, Error]</code></a></li>
-<li><a href="#Int.to_u64"><code>pub fn (x: Int) to_u64() -&gt; Result[u64, Error]</code></a></li>
-<li><a href="#Int.to_uint"><code>pub fn (x: Int) to_uint() -&gt; Result[uint, Error]</code></a></li>
-<li><a href="#Int.to_size"><code>pub fn (x: Int) to_size() -&gt; Result[size, Error]</code></a></li>
-<li><a href="#Int.to_u32"><code>pub fn (x: Int) to_u32() -&gt; Result[u32, Error]</code></a></li>
-<li><a href="#Int.to_u16"><code>pub fn (x: Int) to_u16() -&gt; Result[u16, Error]</code></a></li>
-<li><a href="#Int.to_u8"><code>pub fn (x: Int) to_u8() -&gt; Result[u8, Error]</code></a></li>
+<li><a href="#Int.to_bytes_be_padded"><code>pub fn (x: Int) to_bytes_be_padded(n: size) -&gt; string!</code></a></li>
+<li><a href="#Int.to_u128"><code>pub fn (x: Int) to_u128() -&gt; u128!</code></a></li>
+<li><a href="#Int.to_i128"><code>pub fn (x: Int) to_i128() -&gt; i128!</code></a></li>
+<li><a href="#Int.to_i64"><code>pub fn (x: Int) to_i64() -&gt; i64!</code></a></li>
+<li><a href="#Int.to_int"><code>pub fn (x: Int) to_int() -&gt; int!</code></a></li>
+<li><a href="#Int.to_i32"><code>pub fn (x: Int) to_i32() -&gt; i32!</code></a></li>
+<li><a href="#Int.to_i16"><code>pub fn (x: Int) to_i16() -&gt; i16!</code></a></li>
+<li><a href="#Int.to_i8"><code>pub fn (x: Int) to_i8() -&gt; i8!</code></a></li>
+<li><a href="#Int.to_u64"><code>pub fn (x: Int) to_u64() -&gt; u64!</code></a></li>
+<li><a href="#Int.to_uint"><code>pub fn (x: Int) to_uint() -&gt; uint!</code></a></li>
+<li><a href="#Int.to_size"><code>pub fn (x: Int) to_size() -&gt; size!</code></a></li>
+<li><a href="#Int.to_u32"><code>pub fn (x: Int) to_u32() -&gt; u32!</code></a></li>
+<li><a href="#Int.to_u16"><code>pub fn (x: Int) to_u16() -&gt; u16!</code></a></li>
+<li><a href="#Int.to_u8"><code>pub fn (x: Int) to_u8() -&gt; u8!</code></a></li>
 <li><a href="#Int.to_f64"><code>pub fn (x: Int) to_f64() -&gt; f64</code></a></li>
 <li><a href="#Int.sign"><code>pub fn (x: Int) sign() -&gt; int</code></a></li>
 <li><a href="#Int.is_zero"><code>pub fn (x: Int) is_zero() -&gt; bool</code></a></li>
@@ -144,7 +144,7 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.add"><code>pub fn (x: Int) add(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.sub"><code>pub fn (x: Int) sub(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.mul"><code>pub fn (x: Int) mul(y: Int) -&gt; Int</code></a></li>
-<li><a href="#Int.checked_div_rem"><code>pub fn (x: Int) checked_div_rem(y: Int) -&gt; Option[(Int, Int)]</code></a></li>
+<li><a href="#Int.checked_div_rem"><code>pub fn (x: Int) checked_div_rem(y: Int) -&gt; (Int, Int)?</code></a></li>
 <li><a href="#Int.div_rem"><code>pub fn (x: Int) div_rem(y: Int) -&gt; (Int, Int)</code></a></li>
 <li><a href="#Int.rem"><code>pub fn (x: Int) rem(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.div_trunc"><code>pub fn (x: Int) div_trunc(y: Int) -&gt; Int</code></a></li>
@@ -164,14 +164,14 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.bit_not"><code>pub fn (x: Int) bit_not() -&gt; Int</code></a></li>
 <li><a href="#Int.bit"><code>pub fn (x: Int) bit(i: size) -&gt; bool</code></a></li>
 <li><a href="#Int.with_bit"><code>pub fn (x: Int) with_bit(i: size, v: bool) -&gt; Int</code></a></li>
-<li><a href="#Int.trailing_zeros"><code>pub fn (x: Int) trailing_zeros() -&gt; Option[size]</code></a></li>
+<li><a href="#Int.trailing_zeros"><code>pub fn (x: Int) trailing_zeros() -&gt; size?</code></a></li>
 <li><a href="#Int.gcd"><code>pub fn (x: Int) gcd(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.lcm"><code>pub fn (x: Int) lcm(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.ext_gcd"><code>pub fn (x: Int) ext_gcd(y: Int) -&gt; (Int, Int, Int)</code></a></li>
-<li><a href="#Int.mod_inv"><code>pub fn (x: Int) mod_inv(m: Int) -&gt; Option[Int]</code></a></li>
-<li><a href="#Int.mod_pow"><code>pub fn (x: Int) mod_pow(e: Int, m: Int) -&gt; Option[Int]</code></a></li>
-<li><a href="#Int.sqrt"><code>pub fn (x: Int) sqrt() -&gt; Option[Int]</code></a></li>
-<li><a href="#Int.nth_root"><code>pub fn (x: Int) nth_root(n: u64) -&gt; Option[Int]</code></a></li>
+<li><a href="#Int.mod_inv"><code>pub fn (x: Int) mod_inv(m: Int) -&gt; Int?</code></a></li>
+<li><a href="#Int.mod_pow"><code>pub fn (x: Int) mod_pow(e: Int, m: Int) -&gt; Int?</code></a></li>
+<li><a href="#Int.sqrt"><code>pub fn (x: Int) sqrt() -&gt; Int?</code></a></li>
+<li><a href="#Int.nth_root"><code>pub fn (x: Int) nth_root(n: u64) -&gt; Int?</code></a></li>
 <li><a href="#Int.is_square"><code>pub fn (x: Int) is_square() -&gt; bool</code></a></li>
 <li><a href="#Int.is_probable_prime"><code>pub fn (x: Int) is_probable_prime(rounds: int) -&gt; bool</code></a></li>
 <li><a href="#Int.is_prime"><code>pub fn (x: Int) is_prime() -&gt; bool</code></a></li>
@@ -230,18 +230,18 @@ Products of two limbs are formed in 128 bits.</p>
 <pre>pub fn from_u8(x: u8) -&gt; <a href="#Int">Int</a></pre>
 <p>The Int of a u8.</p>
 <h3 id="from_f64"><a href="#from_f64">fn from_f64</a></h3>
-<pre>pub fn from_f64(x: f64) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Int">Int</a>]</pre>
+<pre>pub fn from_f64(x: f64) -&gt; <a href="#Int">Int</a>?</pre>
 <p>The integer part of x, towards zero; None for a NaN or an infinity.</p>
 <h3 id="parse_base"><a href="#parse_base">fn parse_base</a></h3>
-<pre>pub fn parse_base(s: string, base: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Int">Int</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse_base(s: string, base: int) -&gt; <a href="#Int">Int</a>!</pre>
 <p>The Int a text names in the given base, 2 to 36: an optional <code>+</code> or
 <code>-</code>, then digits, the letters in either case standing for 10 and
 up. Nothing else is taken: no spaces, no <code>0x</code>, no <code>_</code>.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
-<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Int">Int</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse(s: string) -&gt; <a href="#Int">Int</a>!</pre>
 <p>The Int a decimal text names: an optional sign, then digits.</p>
 <h3 id="parse_hex"><a href="#parse_hex">fn parse_hex</a></h3>
-<pre>pub fn parse_hex(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Int">Int</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse_hex(s: string) -&gt; <a href="#Int">Int</a>!</pre>
 <p>The Int a hexadecimal text names, without a <code>0x</code>.</p>
 <h3 id="from_bytes_be"><a href="#from_bytes_be">fn from_bytes_be</a></h3>
 <pre>pub fn from_bytes_be(b: string) -&gt; <a href="#Int">Int</a></pre>
@@ -255,12 +255,12 @@ is zero.</p>
 <p>A uniformly random Int from 0 up to 2^bits, from the operating
 system&#39;s generator.</p>
 <h3 id="random_below"><a href="#random_below">fn random_below</a></h3>
-<pre>pub fn random_below(n: <a href="#Int">Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Int">Int</a>]</pre>
+<pre>pub fn random_below(n: <a href="#Int">Int</a>) -&gt; <a href="#Int">Int</a>?</pre>
 <p>A uniformly random Int from 0 up to n, n excluded, from the
 operating system&#39;s generator, without bias. None when n is not
 above zero.</p>
 <h3 id="random_range"><a href="#random_range">fn random_range</a></h3>
-<pre>pub fn random_range(lo: <a href="#Int">Int</a>, hi: <a href="#Int">Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Int">Int</a>]</pre>
+<pre>pub fn random_range(lo: <a href="#Int">Int</a>, hi: <a href="#Int">Int</a>) -&gt; <a href="#Int">Int</a>?</pre>
 <p>A uniformly random Int from lo up to hi, hi excluded. None when the
 range is empty.</p>
 <h2>Types</h2>
@@ -282,7 +282,7 @@ generic code over [T: ring] runs over Int.</p>
 </div>
 <h4 id="Int.from_literal"><a href="#Int.from_literal">fn Int.from_literal</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Int">Int</a>.from_literal(lit: <a href="literal.html#Integer">literal.Integer</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Int">Int</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn <a href="#Int">Int</a>.from_literal(lit: <a href="literal.html#Integer">literal.Integer</a>) -&gt; <a href="#Int">Int</a>!</pre>
 <p>A literal of an Int, where one is wanted: <code>let p: Int = (1 &lt;&lt; 255)
 - 19</code>. The compiler calls this when the program is built
 (docs/literals.md); an integer constant is any size, up to the 512
@@ -317,73 +317,73 @@ zero. The sign is not written.</p>
 </div>
 <h4 id="Int.to_bytes_be_padded"><a href="#Int.to_bytes_be_padded">fn (Int) to_bytes_be_padded</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_bytes_be_padded(n: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_bytes_be_padded(n: size) -&gt; string!</pre>
 <p>The magnitude of x in exactly n big-endian bytes, zeros in front;
 an error when it needs more.</p>
 </div>
 <h4 id="Int.to_u128"><a href="#Int.to_u128">fn (Int) to_u128</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_u128() -&gt; <a href="prelude.html#Result">Result</a>[u128, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_u128() -&gt; u128!</pre>
 <p>x as a u128, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_i128"><a href="#Int.to_i128">fn (Int) to_i128</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_i128() -&gt; <a href="prelude.html#Result">Result</a>[i128, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_i128() -&gt; i128!</pre>
 <p>x as an i128, or an error when it does not fit.</p>
 </div>
 <h4 id="Int.to_i64"><a href="#Int.to_i64">fn (Int) to_i64</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_i64() -&gt; <a href="prelude.html#Result">Result</a>[i64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_i64() -&gt; i64!</pre>
 <p>x as an i64, or an error when it does not fit.</p>
 </div>
 <h4 id="Int.to_int"><a href="#Int.to_int">fn (Int) to_int</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_int() -&gt; <a href="prelude.html#Result">Result</a>[int, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_int() -&gt; int!</pre>
 <p>x as an int, or an error when it does not fit.</p>
 </div>
 <h4 id="Int.to_i32"><a href="#Int.to_i32">fn (Int) to_i32</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_i32() -&gt; <a href="prelude.html#Result">Result</a>[i32, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_i32() -&gt; i32!</pre>
 <p>x as an i32, or an error when it does not fit.</p>
 </div>
 <h4 id="Int.to_i16"><a href="#Int.to_i16">fn (Int) to_i16</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_i16() -&gt; <a href="prelude.html#Result">Result</a>[i16, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_i16() -&gt; i16!</pre>
 <p>x as an i16, or an error when it does not fit.</p>
 </div>
 <h4 id="Int.to_i8"><a href="#Int.to_i8">fn (Int) to_i8</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_i8() -&gt; <a href="prelude.html#Result">Result</a>[i8, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_i8() -&gt; i8!</pre>
 <p>x as an i8, or an error when it does not fit.</p>
 </div>
 <h4 id="Int.to_u64"><a href="#Int.to_u64">fn (Int) to_u64</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_u64() -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_u64() -&gt; u64!</pre>
 <p>x as a u64, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_uint"><a href="#Int.to_uint">fn (Int) to_uint</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_uint() -&gt; <a href="prelude.html#Result">Result</a>[uint, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_uint() -&gt; uint!</pre>
 <p>x as a uint, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_size"><a href="#Int.to_size">fn (Int) to_size</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_size() -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_size() -&gt; size!</pre>
 <p>x as a size, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_u32"><a href="#Int.to_u32">fn (Int) to_u32</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_u32() -&gt; <a href="prelude.html#Result">Result</a>[u32, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_u32() -&gt; u32!</pre>
 <p>x as a u32, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_u16"><a href="#Int.to_u16">fn (Int) to_u16</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_u16() -&gt; <a href="prelude.html#Result">Result</a>[u16, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_u16() -&gt; u16!</pre>
 <p>x as a u16, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_u8"><a href="#Int.to_u8">fn (Int) to_u8</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_u8() -&gt; <a href="prelude.html#Result">Result</a>[u8, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_u8() -&gt; u8!</pre>
 <p>x as a u8, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_f64"><a href="#Int.to_f64">fn (Int) to_f64</a></h4>
@@ -466,7 +466,7 @@ kin use.</p>
 </div>
 <h4 id="Int.checked_div_rem"><a href="#Int.checked_div_rem">fn (Int) checked_div_rem</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) checked_div_rem(y: <a href="#Int">Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[(<a href="#Int">Int</a>, <a href="#Int">Int</a>)]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) checked_div_rem(y: <a href="#Int">Int</a>) -&gt; (<a href="#Int">Int</a>, <a href="#Int">Int</a>)?</pre>
 <p>The quotient and the remainder of x by y, the quotient rounded
 towards zero, so the remainder has the sign of x: <code>x == q*y + r</code>
 and <code>|r| &lt; |y|</code>. None when y is zero.</p>
@@ -585,7 +585,7 @@ has ones without end at the top.</p>
 </div>
 <h4 id="Int.trailing_zeros"><a href="#Int.trailing_zeros">fn (Int) trailing_zeros</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) trailing_zeros() -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) trailing_zeros() -&gt; size?</pre>
 <p>The number of zero bits below the lowest set bit of x; None for
 zero.</p>
 </div>
@@ -609,13 +609,13 @@ negative, and s and t such that <code>s*x + t*y == g</code> (Bézout).</p>
 </div>
 <h4 id="Int.mod_inv"><a href="#Int.mod_inv">fn (Int) mod_inv</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) mod_inv(m: <a href="#Int">Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Int">Int</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) mod_inv(m: <a href="#Int">Int</a>) -&gt; <a href="#Int">Int</a>?</pre>
 <p>The inverse of x modulo m, from 0 up to m: y with <code>x*y mod m == 1</code>.
 None when m is not above zero or x and m share a factor.</p>
 </div>
 <h4 id="Int.mod_pow"><a href="#Int.mod_pow">fn (Int) mod_pow</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) mod_pow(e: <a href="#Int">Int</a>, m: <a href="#Int">Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Int">Int</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) mod_pow(e: <a href="#Int">Int</a>, m: <a href="#Int">Int</a>) -&gt; <a href="#Int">Int</a>?</pre>
 <p>x to the power e modulo m, from 0 up to m. A negative e takes the
 inverse of x first. None when m is not above zero, or e is negative
 and x has no inverse modulo m. Not constant time: no secret
@@ -623,13 +623,13 @@ exponents here (see the package overview).</p>
 </div>
 <h4 id="Int.sqrt"><a href="#Int.sqrt">fn (Int) sqrt</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) sqrt() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Int">Int</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) sqrt() -&gt; <a href="#Int">Int</a>?</pre>
 <p>The integer square root of x: the largest r with <code>r*r &lt;= x</code>. None
 when x is negative.</p>
 </div>
 <h4 id="Int.nth_root"><a href="#Int.nth_root">fn (Int) nth_root</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) nth_root(n: u64) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Int">Int</a>]</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) nth_root(n: u64) -&gt; <a href="#Int">Int</a>?</pre>
 <p>The integer n-th root of x: the largest r with <code>r^n &lt;= x</code>, by
 Newton&#39;s iteration. None when n is 0, or x is negative and n even;
 the root of a negative x for an odd n is the negative of the root

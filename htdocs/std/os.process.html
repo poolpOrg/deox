@@ -84,10 +84,10 @@ let head = process.pipeline(stages).output()?</code></pre>
 <li><a href="#Pipeline.dir"><code>pub fn (p: own Pipeline) dir(path: string) -&gt; Pipeline</code></a></li>
 <li><a href="#Pipeline.env"><code>pub fn (p: own Pipeline) env(name: string, value: string) -&gt; Pipeline</code></a></li>
 <li><a href="#Pipeline.timeout"><code>pub fn (p: own Pipeline) timeout(limit: time.Duration) -&gt; Pipeline</code></a></li>
-<li><a href="#Pipeline.run"><code>pub fn (p: Pipeline) run() -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Pipeline.output"><code>pub fn (p: Pipeline) output() -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Pipeline.lines"><code>pub fn (p: Pipeline) lines() -&gt; Result[List[string], Error]</code></a></li>
-<li><a href="#Pipeline.status"><code>pub fn (p: Pipeline) status() -&gt; Result[int, Error]</code></a></li>
+<li><a href="#Pipeline.run"><code>pub fn (p: Pipeline) run() -&gt; ()!</code></a></li>
+<li><a href="#Pipeline.output"><code>pub fn (p: Pipeline) output() -&gt; string!</code></a></li>
+<li><a href="#Pipeline.lines"><code>pub fn (p: Pipeline) lines() -&gt; List[string]!</code></a></li>
+<li><a href="#Pipeline.status"><code>pub fn (p: Pipeline) status() -&gt; int!</code></a></li>
 <li><a href="#Pipeline.capture"><code>pub fn (p: Pipeline) capture() -&gt; Result[Output, io.Error]</code></a></li>
 </ul>
 </li>
@@ -313,26 +313,26 @@ not all ended once limit has passed; a stage so ended has failed.</p>
 </div>
 <h4 id="Pipeline.run"><a href="#Pipeline.run">fn (Pipeline) run</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) run() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) run() -&gt; ()!</pre>
 <p>Runs the pipeline, its streams where the stages say, and fails if
 any stage did.</p>
 </div>
 <h4 id="Pipeline.output"><a href="#Pipeline.output">fn (Pipeline) output</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) output() -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) output() -&gt; string!</pre>
 <p>Runs the pipeline and gives the last stage&#39;s standard output, with
 its trailing newlines removed, as <code>$(...)</code> removes them; fails if
 any stage did.</p>
 </div>
 <h4 id="Pipeline.lines"><a href="#Pipeline.lines">fn (Pipeline) lines</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) lines() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) lines() -&gt; <a href="prelude.html#List">List</a>[string]!</pre>
 <p>Runs the pipeline and gives the lines of the last stage&#39;s standard
 output; fails if any stage did.</p>
 </div>
 <h4 id="Pipeline.status"><a href="#Pipeline.status">fn (Pipeline) status</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) status() -&gt; <a href="prelude.html#Result">Result</a>[int, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (p: <a href="#Pipeline">Pipeline</a>) status() -&gt; int!</pre>
 <p>Runs the pipeline and gives its status, for the commands whose
 status is the answer (<code>grep -q</code>, <code>git diff --quiet</code>): 0, or the
 status of the first stage that failed, as under pipefail. Only

@@ -43,14 +43,14 @@ u.query_get(&#34;q&#34;)               // Some(&#34;1&#34;)
 url.query_escape(&#34;a b&amp;c&#34;)      // &#34;a+b%26c&#34;</code></pre>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Url, Error]</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Url!</code></a></li>
 <li><a href="#parse_query"><code>pub fn parse_query(q: string) -&gt; List[(string, string)]</code></a></li>
 <li><a href="#encode_query"><code>pub fn encode_query(pairs: List[(string, string)]) -&gt; string</code></a></li>
 <li><a href="#escape"><code>pub fn escape(s: string) -&gt; string</code></a></li>
 <li><a href="#escape_path"><code>pub fn escape_path(s: string) -&gt; string</code></a></li>
 <li><a href="#query_escape"><code>pub fn query_escape(s: string) -&gt; string</code></a></li>
-<li><a href="#unescape"><code>pub fn unescape(s: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#query_unescape"><code>pub fn query_unescape(s: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#unescape"><code>pub fn unescape(s: string) -&gt; string!</code></a></li>
+<li><a href="#query_unescape"><code>pub fn query_unescape(s: string) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -63,14 +63,14 @@ url.query_escape(&#34;a b&amp;c&#34;)      // &#34;a+b%26c&#34;</code></pre>
 <li><a href="#Url.host_port"><code>pub fn (u: Url) host_port() -&gt; string</code></a></li>
 <li><a href="#Url.request_uri"><code>pub fn (u: Url) request_uri() -&gt; string</code></a></li>
 <li><a href="#Url.query_pairs"><code>pub fn (u: Url) query_pairs() -&gt; List[(string, string)]</code></a></li>
-<li><a href="#Url.query_get"><code>pub fn (u: Url) query_get(key: string) -&gt; Option[string]</code></a></li>
-<li><a href="#Url.resolve"><code>pub fn (u: Url) resolve(reference: string) -&gt; Result[Url, Error]</code></a></li>
+<li><a href="#Url.query_get"><code>pub fn (u: Url) query_get(key: string) -&gt; string?</code></a></li>
+<li><a href="#Url.resolve"><code>pub fn (u: Url) resolve(reference: string) -&gt; Url!</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Functions</h2>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
-<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Url">Url</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse(s: string) -&gt; <a href="#Url">Url</a>!</pre>
 <p>Parses an absolute URL or a relative reference: a scheme is
 optional, so are the authority and every part after it.</p>
 <h3 id="parse_query"><a href="#parse_query">fn parse_query</a></h3>
@@ -91,10 +91,10 @@ may hold.</p>
 <pre>pub fn query_escape(s: string) -&gt; string</pre>
 <p>Percent-encodes a query key or value, with + for a space.</p>
 <h3 id="unescape"><a href="#unescape">fn unescape</a></h3>
-<pre>pub fn unescape(s: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn unescape(s: string) -&gt; string!</pre>
 <p>Decodes %XX escapes.</p>
 <h3 id="query_unescape"><a href="#query_unescape">fn query_unescape</a></h3>
-<pre>pub fn query_unescape(s: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn query_unescape(s: string) -&gt; string!</pre>
 <p>Decodes a query key or value: %XX escapes and + as a space.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
@@ -179,12 +179,12 @@ an empty value.</p>
 </div>
 <h4 id="Url.query_get"><a href="#Url.query_get">fn (Url) query_get</a></h4>
 <div class="method">
-<pre>pub fn (u: <a href="#Url">Url</a>) query_get(key: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (u: <a href="#Url">Url</a>) query_get(key: string) -&gt; string?</pre>
 <p>The first value of a query key, decoded.</p>
 </div>
 <h4 id="Url.resolve"><a href="#Url.resolve">fn (Url) resolve</a></h4>
 <div class="method">
-<pre>pub fn (u: <a href="#Url">Url</a>) resolve(reference: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Url">Url</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (u: <a href="#Url">Url</a>) resolve(reference: string) -&gt; <a href="#Url">Url</a>!</pre>
 <p>A reference resolved against this URL, as a browser follows a link
 or a client a redirect: absolute references replace it, others
 replace from the authority, the path or the query down.</p>

@@ -68,10 +68,10 @@ Lenstra&#39;s elliptic curve method on Montgomery curves.</p>
 segmented sieve of Eratosthenes.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#crt"><code>pub fn crt(rs: []bigint.Int, ms: []bigint.Int) -&gt; Option[(bigint.Int, bigint.Int)]</code></a></li>
+<li><a href="#crt"><code>pub fn crt(rs: []bigint.Int, ms: []bigint.Int) -&gt; (bigint.Int, bigint.Int)?</code></a></li>
 <li><a href="#jacobi"><code>pub fn jacobi(a: bigint.Int, n: bigint.Int) -&gt; int</code></a></li>
 <li><a href="#kronecker"><code>pub fn kronecker(a: bigint.Int, n: bigint.Int) -&gt; int</code></a></li>
-<li><a href="#sqrt_mod"><code>pub fn sqrt_mod(a: bigint.Int, p: bigint.Int) -&gt; Option[bigint.Int]</code></a></li>
+<li><a href="#sqrt_mod"><code>pub fn sqrt_mod(a: bigint.Int, p: bigint.Int) -&gt; bigint.Int?</code></a></li>
 <li><a href="#divisors"><code>pub fn divisors(n: bigint.Int) -&gt; List[bigint.Int]</code></a></li>
 <li><a href="#totient"><code>pub fn totient(n: bigint.Int) -&gt; bigint.Int</code></a></li>
 <li><a href="#moebius"><code>pub fn moebius(n: bigint.Int) -&gt; int</code></a></li>
@@ -83,12 +83,12 @@ segmented sieve of Eratosthenes.</p>
 <li><a href="#is_prime_u64"><code>pub fn is_prime_u64(n: u64) -&gt; bool</code></a></li>
 <li><a href="#is_prime"><code>pub fn is_prime(n: bigint.Int) -&gt; bool</code></a></li>
 <li><a href="#next_prime"><code>pub fn next_prime(n: bigint.Int) -&gt; bigint.Int</code></a></li>
-<li><a href="#prev_prime"><code>pub fn prev_prime(n: bigint.Int) -&gt; Option[bigint.Int]</code></a></li>
+<li><a href="#prev_prime"><code>pub fn prev_prime(n: bigint.Int) -&gt; bigint.Int?</code></a></li>
 <li><a href="#primes_below"><code>pub fn primes_below(n: u64) -&gt; List[u64]</code></a></li>
 <li><a href="#random_prime"><code>pub fn random_prime(bits: size) -&gt; bigint.Int</code></a></li>
 <li><a href="#Mod"><code>pub struct Mod[M: u64] { ... }</code></a>
 <ul>
-<li><a href="#Mod.from_literal"><code>pub fn Mod[M].from_literal(lit: literal.Integer) -&gt; Result[Mod[M], Error]</code></a></li>
+<li><a href="#Mod.from_literal"><code>pub fn Mod[M].from_literal(lit: literal.Integer) -&gt; Mod[M]!</code></a></li>
 <li><a href="#Mod.zero"><code>pub fn Mod[M].zero() -&gt; Mod[M]</code></a></li>
 <li><a href="#Mod.one"><code>pub fn Mod[M].one() -&gt; Mod[M]</code></a></li>
 <li><a href="#Mod.value"><code>pub fn (a: Mod[M]) value() -&gt; u64</code></a></li>
@@ -98,11 +98,11 @@ segmented sieve of Eratosthenes.</p>
 <li><a href="#Mod.sub"><code>pub fn (a: Mod[M]) sub(b: Mod[M]) -&gt; Mod[M]</code></a></li>
 <li><a href="#Mod.neg"><code>pub fn (a: Mod[M]) neg() -&gt; Mod[M]</code></a></li>
 <li><a href="#Mod.mul"><code>pub fn (a: Mod[M]) mul(b: Mod[M]) -&gt; Mod[M]</code></a></li>
-<li><a href="#Mod.inv"><code>pub fn (a: Mod[M]) inv() -&gt; Option[Mod[M]]</code></a></li>
-<li><a href="#Mod.checked_div"><code>pub fn (a: Mod[M]) checked_div(b: Mod[M]) -&gt; Option[Mod[M]]</code></a></li>
+<li><a href="#Mod.inv"><code>pub fn (a: Mod[M]) inv() -&gt; Mod[M]?</code></a></li>
+<li><a href="#Mod.checked_div"><code>pub fn (a: Mod[M]) checked_div(b: Mod[M]) -&gt; Mod[M]?</code></a></li>
 <li><a href="#Mod.div"><code>pub fn (a: Mod[M]) div(b: Mod[M]) -&gt; Mod[M]</code></a></li>
 <li><a href="#Mod.pow"><code>pub fn (a: Mod[M]) pow(e: u64) -&gt; Mod[M]</code></a></li>
-<li><a href="#Mod.powi"><code>pub fn (a: Mod[M]) powi(e: i64) -&gt; Option[Mod[M]]</code></a></li>
+<li><a href="#Mod.powi"><code>pub fn (a: Mod[M]) powi(e: i64) -&gt; Mod[M]?</code></a></li>
 </ul>
 </li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -113,7 +113,7 @@ segmented sieve of Eratosthenes.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="crt"><a href="#crt">fn crt</a></h3>
-<pre>pub fn crt(rs: []<a href="math.bigint.html#Int">bigint.Int</a>, ms: []<a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[(<a href="math.bigint.html#Int">bigint.Int</a>, <a href="math.bigint.html#Int">bigint.Int</a>)]</pre>
+<pre>pub fn crt(rs: []<a href="math.bigint.html#Int">bigint.Int</a>, ms: []<a href="math.bigint.html#Int">bigint.Int</a>) -&gt; (<a href="math.bigint.html#Int">bigint.Int</a>, <a href="math.bigint.html#Int">bigint.Int</a>)?</pre>
 <p>The x with <code>x mod ms[i] == rs[i] mod ms[i]</code> for every i, from 0 up
 to the lcm of the moduli, and that lcm: <code>Some((x, lcm))</code>. The
 moduli need not be coprime. None when the congruences disagree.
@@ -134,7 +134,7 @@ n: (a/0) is 1 when a is 1 or -1 and 0 otherwise, (a/-1) is -1 for a
 negative a, and (a/2) is 0 for an even a, 1 when a is 1 or 7 modulo
 8 and -1 when it is 3 or 5.</p>
 <h3 id="sqrt_mod"><a href="#sqrt_mod">fn sqrt_mod</a></h3>
-<pre>pub fn sqrt_mod(a: <a href="math.bigint.html#Int">bigint.Int</a>, p: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<pre>pub fn sqrt_mod(a: <a href="math.bigint.html#Int">bigint.Int</a>, p: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="math.bigint.html#Int">bigint.Int</a>?</pre>
 <p>The least x from 0 up to p with <code>x*x mod p == a mod p</code>, for a prime
 p, by Tonelli and Shanks. None when a is not a square modulo p.
 Panics when p is not prime. SymPy&#39;s <code>sqrt_mod(a, p)</code>.</p>
@@ -191,7 +191,7 @@ prime.</p>
 <pre>pub fn next_prime(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
 <p>The least prime above n: 2 for any n below 2. SymPy&#39;s <code>nextprime</code>.</p>
 <h3 id="prev_prime"><a href="#prev_prime">fn prev_prime</a></h3>
-<pre>pub fn prev_prime(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="math.bigint.html#Int">bigint.Int</a>]</pre>
+<pre>pub fn prev_prime(n: <a href="math.bigint.html#Int">bigint.Int</a>) -&gt; <a href="math.bigint.html#Int">bigint.Int</a>?</pre>
 <p>The greatest prime below n, or None when n is 2 or less. SymPy&#39;s
 <code>prevprime</code>.</p>
 <h3 id="primes_below"><a href="#primes_below">fn primes_below</a></h3>
@@ -218,7 +218,7 @@ and panics on a divisor that has none, which only a composite M
 has. A modulus below 2 panics at the first value made.</p>
 <h4 id="Mod.from_literal"><a href="#Mod.from_literal">fn Mod.from_literal</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Mod">Mod</a>[M].from_literal(lit: <a href="literal.html#Integer">literal.Integer</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Mod">Mod</a>[M], <a href="#Error">Error</a>]</pre>
+<pre>pub fn <a href="#Mod">Mod</a>[M].from_literal(lit: <a href="literal.html#Integer">literal.Integer</a>) -&gt; <a href="#Mod">Mod</a>[M]!</pre>
 <p>A literal of a Mod, where one is wanted: <code>let a: Mod[7] = 10</code> is 3,
 and -1 is 6. The compiler calls this when the program is built
 (docs/literals.md).</p>
@@ -270,14 +270,14 @@ and -1 is 6. The compiler calls this when the program is built
 </div>
 <h4 id="Mod.inv"><a href="#Mod.inv">fn (Mod) inv</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) inv() -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Mod">Mod</a>[M]]</pre>
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) inv() -&gt; <a href="#Mod">Mod</a>[M]?</pre>
 <p>The inverse of a: b with <code>a * b == 1</code>, by the extended Euclidean
 algorithm. None when a and M share a factor, which for a prime M
 means a is zero.</p>
 </div>
 <h4 id="Mod.checked_div"><a href="#Mod.checked_div">fn (Mod) checked_div</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) checked_div(b: <a href="#Mod">Mod</a>[M]) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Mod">Mod</a>[M]]</pre>
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) checked_div(b: <a href="#Mod">Mod</a>[M]) -&gt; <a href="#Mod">Mod</a>[M]?</pre>
 <p>a / b, a times the inverse of b. None when b has no inverse.</p>
 </div>
 <h4 id="Mod.div"><a href="#Mod.div">fn (Mod) div</a></h4>
@@ -294,7 +294,7 @@ None instead.</p>
 </div>
 <h4 id="Mod.powi"><a href="#Mod.powi">fn (Mod) powi</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) powi(e: i64) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Mod">Mod</a>[M]]</pre>
+<pre>pub fn (a: <a href="#Mod">Mod</a>[M]) powi(e: i64) -&gt; <a href="#Mod">Mod</a>[M]?</pre>
 <p>a to the power e, a negative e taking the inverse first. None when
 e is negative and a has no inverse.</p>
 </div>

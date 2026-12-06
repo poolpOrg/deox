@@ -57,10 +57,10 @@ itself, one instance whatever the units.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
-<li><a href="#quad"><code>pub fn quad(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: Options = options()) -&gt; Result[Quad, Error]</code></a></li>
+<li><a href="#quad"><code>pub fn quad(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: Options = options()) -&gt; Quad!</code></a></li>
 <li><a href="#gauss_legendre"><code>pub fn gauss_legendre(n: size) -&gt; Rule</code></a></li>
 <li><a href="#options_in"><code>pub fn options_in[V: unit]() -&gt; OptionsIn[V]</code></a></li>
-<li><a href="#quad_in"><code>pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -&gt; Result[QuadIn[Y * X], Error]</code></a></li>
+<li><a href="#quad_in"><code>pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -&gt; QuadIn[Y * X]!</code></a></li>
 <li><a href="#Options"><code>pub struct Options { ... }</code></a>
 <ul>
 <li><a href="#Options.with_tol"><code>pub fn (o: own Options) with_tol(epsabs: f64, epsrel: f64) -&gt; Options</code></a></li>
@@ -94,7 +94,7 @@ itself, one instance whatever the units.</p>
 <pre>pub fn options() -&gt; <a href="#Options">Options</a></pre>
 <p>SciPy&#39;s defaults: <code>epsabs</code> and <code>epsrel</code> of 1.49e-8, 50 pieces.</p>
 <h3 id="quad"><a href="#quad">fn quad</a></h3>
-<pre>pub fn quad(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Quad">Quad</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn quad(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: <a href="#Options">Options</a> = options()) -&gt; <a href="#Quad">Quad</a>!</pre>
 <p>The integral of f from a to b, either or both infinite, by
 QUADPACK&#39;s QAGS on a finite interval and QAGI on an infinite one.
 An interval from b to a, b &lt; a, is the integral from a to b
@@ -110,7 +110,7 @@ asymptotic guesses cos(π (i + 3/4) / (n + 1/2)). Panics on n of 0.</p>
 <p>SciPy&#39;s defaults, the absolute tolerance in V; V is written,
 <code>quad.options_in[si.J]()</code>, or taken from where the options go.</p>
 <h3 id="quad_in"><a href="#quad_in">fn quad_in</a></h3>
-<pre>pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], opts: <a href="#OptionsIn">OptionsIn</a>[Y * X]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#QuadIn">QuadIn</a>[Y * X], <a href="#Error">Error</a>]</pre>
+<pre>pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], opts: <a href="#OptionsIn">OptionsIn</a>[Y * X]) -&gt; <a href="#QuadIn">QuadIn</a>[Y * X]!</pre>
 <p><code>quad</code> over units, with <code>options_in()</code> for SciPy&#39;s defaults: f of unit Y on a variable of unit X, from a to
 b, its integral in Y * X. An <code>Error</code>&#39;s numbers are the integral&#39;s,
 in Y * X, as plain numbers, as std/ode&#39;s errors carry times.</p>
