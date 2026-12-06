@@ -69,7 +69,7 @@ pub fn (c: Curve) name() -> string {
 
 /// The size in bytes of a coordinate, of a scalar and of a shared
 /// secret: 32, 48 or 66.
-pub fn (c: Curve) size() -> size {
+pub fn (c: Curve) size() -> int {
     return c.of().size()
 }
 

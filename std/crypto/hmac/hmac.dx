@@ -142,12 +142,12 @@ pub fn (m: Mac[H]) verify(tag: string) -> bool {
 }
 
 /// The size of the tag in bytes: the digest size of the hash.
-pub fn (m: Mac[H]) digest_size() -> size {
+pub fn (m: Mac[H]) digest_size() -> int {
     return m.outer.digest_size()
 }
 
 /// The block size of the hash underneath, in bytes.
-pub fn (m: Mac[H]) block_size() -> size {
+pub fn (m: Mac[H]) block_size() -> int {
     return m.outer.block_size()
 }
 

@@ -74,7 +74,7 @@ fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] {
 // back at limbs 0 and 4, since 2^448 = 2^224 + 1.
 fn fe_fold(l: [8]Secret[u64]) -> [8]Secret[u64] {
     let mut v = l
-    for i in 0..7 as size {
+    for i in 0..7 as int {
         v[i + 1] = u64.wrapping_add(v[i + 1], v[i] >> 56)
         v[i] = v[i] & mask56
     }
@@ -93,8 +93,8 @@ fn fe_reduce(l: [8]Secret[u64]) -> Fe {
 // in 128 bits, folding the top each time, and one in 64.
 fn fe_carry(cols: [8]Secret[u128]) -> Fe {
     let mut c = cols
-    for pass in 0..2 as size {
-        for i in 0..7 as size {
+    for pass in 0..2 as int {
+        for i in 0..7 as int {
             c[i + 1] = u128.wrapping_add(c[i + 1], c[i] >> 56)
             c[i] = c[i] & (mask56 as u128)
         }
@@ -104,14 +104,14 @@ fn fe_carry(cols: [8]Secret[u128]) -> Fe {
         c[4] = u128.wrapping_add(c[4], top)
     }
     let mut l = [8]Secret[u64]{}
-    for i in 0..8 as size { l[i] = u64.truncate(c[i]) }
+    for i in 0..8 as int { l[i] = u64.truncate(c[i]) }
     return Fe{ v: fe_fold(l) }
 }
 
 // f + g, reduced.
 fn fe_add(f: Fe, g: Fe) -> Fe {
     let mut l = [8]Secret[u64]{}
-    for i in 0..8 as size { l[i] = u64.wrapping_add(f.v[i], g.v[i]) }
+    for i in 0..8 as int { l[i] = u64.wrapping_add(f.v[i], g.v[i]) }
     return fe_reduce(l)
 }
 
@@ -121,7 +121,7 @@ fn fe_sub(f: Fe, g: Fe) -> Fe {
     let pn: u64 = 0x3FF_FFFF_FFFF_FFFC  // 4 * (2^56 - 1)
     let p4: u64 = 0x3FF_FFFF_FFFF_FFF8  // 4 * (2^56 - 2), limb 4 of 4p
     let mut l = [8]Secret[u64]{}
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let k = if i == 4 { p4 } else { pn }
         l[i] = u64.wrapping_sub(u64.wrapping_add(f.v[i], k), g.v[i])
     }
@@ -138,18 +138,18 @@ fn fe_neg(f: Fe) -> Fe {
 // no column passes 2^121.
 fn fe_mul(f: Fe, g: Fe) -> Fe {
     let mut c = [16]Secret[u128]{}
-    for i in 0..8 as size {
-        for j in 0..8 as size {
+    for i in 0..8 as int {
+        for j in 0..8 as int {
             c[i + j] = u128.wrapping_add(c[i + j], m(f.v[i], g.v[j]))
         }
     }
-    for t in 0..8 as size {
+    for t in 0..8 as int {
         let k = 15 - t
         c[k - 8] = u128.wrapping_add(c[k - 8], c[k])
         c[k - 4] = u128.wrapping_add(c[k - 4], c[k])
     }
     let mut low = [8]Secret[u128]{}
-    for i in 0..8 as size { low[i] = c[i] }
+    for i in 0..8 as int { low[i] = c[i] }
     return fe_carry(low)
 }
 
@@ -160,7 +160,7 @@ fn fe_sq(f: Fe) -> Fe {
 // f times a small public constant.
 fn fe_mul_small(f: Fe, k: u64) -> Fe {
     let mut c = [8]Secret[u128]{}
-    for i in 0..8 as size { c[i] = m(f.v[i], k) }
+    for i in 0..8 as int { c[i] = m(f.v[i], k) }
     return fe_carry(c)
 }
 
@@ -168,7 +168,7 @@ fn fe_mul_small(f: Fe, k: u64) -> Fe {
 // multiplying over its bits, which are public.
 fn fe_pow(f: Fe, e: [8]u64) -> Fe {
     let mut r = fe_one()
-    for t in 0..448 as size {
+    for t in 0..448 as int {
         let i = 447 - t
         r = fe_sq(r)
         if (e[i / 56] >> (i % 56) as u64) & 1 == 1 { r = fe_mul(r, f) }
@@ -214,7 +214,7 @@ fn fe_canonical(f: Fe) -> Fe {
     let mut w = v
     w[0] = u64.wrapping_add(w[0], 1)
     w[4] = u64.wrapping_add(w[4], 1)
-    for i in 0..7 as size {
+    for i in 0..7 as int {
         w[i + 1] = u64.wrapping_add(w[i + 1], w[i] >> 56)
         w[i] = w[i] & mask56
     }
@@ -222,7 +222,7 @@ fn fe_canonical(f: Fe) -> Fe {
     w[7] = w[7] & mask56
     let mask = subtle.barrier(u64.wrapping_sub(0, q))
     let mut out = [8]Secret[u64]{}
-    for i in 0..8 as size { out[i] = v[i] ^ (mask & (v[i] ^ w[i])) }
+    for i in 0..8 as int { out[i] = v[i] ^ (mask & (v[i] ^ w[i])) }
     return Fe{ v: out }
 }
 
@@ -231,8 +231,8 @@ fn fe_canonical(f: Fe) -> Fe {
 fn fe_to_bytes(f: Fe) -> [56]Secret[u8] {
     let c = fe_canonical(f)
     let mut out = [56]Secret[u8]{}
-    for i in 0..8 as size {
-        for k in 0..7 as size { out[7 * i + k] = u8.truncate(c.v[i] >> (8 * k) as u64) }
+    for i in 0..8 as int {
+        for k in 0..7 as int { out[7 * i + k] = u8.truncate(c.v[i] >> (8 * k) as u64) }
     }
     return out
 }
@@ -241,9 +241,9 @@ fn fe_to_bytes(f: Fe) -> [56]Secret[u8] {
 // modulo p, as RFC 7748 asks.
 fn fe_from_bytes(b: [56]Secret[u8]) -> Fe {
     let mut f = fe_zero()
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let mut l: Secret[u64] = 0
-        for k in 0..7 as size { l = l | (b[7 * i + k] as u64 << (8 * k) as u64) }
+        for k in 0..7 as int { l = l | (b[7 * i + k] as u64 << (8 * k) as u64) }
         f.v[i] = l
     }
     return f
@@ -252,7 +252,7 @@ fn fe_from_bytes(b: [56]Secret[u8]) -> Fe {
 // 1 when the 56 bytes are all zero, without a branch.
 fn zero56(b: [56]Secret[u8]) -> Secret[u64] {
     let mut acc: Secret[u8] = 0
-    for i in 0..56 as size { acc = acc | b[i] }
+    for i in 0..56 as int { acc = acc | b[i] }
     return (acc as u64 == 0) & 1
 }
 
@@ -275,7 +275,7 @@ fn fe_low_bit(f: Fe) -> Secret[u64] {
 fn fe_select(f: Fe, g: Fe, pick: Secret[u64]) -> Fe {
     let mask = subtle.barrier(u64.wrapping_sub(0, pick))
     let mut out = [8]Secret[u64]{}
-    for i in 0..8 as size { out[i] = f.v[i] ^ (mask & (f.v[i] ^ g.v[i])) }
+    for i in 0..8 as int { out[i] = f.v[i] ^ (mask & (f.v[i] ^ g.v[i])) }
     return Fe{ v: out }
 }
 
@@ -283,7 +283,7 @@ fn fe_select(f: Fe, g: Fe, pick: Secret[u64]) -> Fe {
 // mask: the same reads and writes either way.
 fn fe_cswap(f: mut Fe, g: mut Fe, swap: Secret[u64]) {
     let mask = subtle.barrier(u64.wrapping_sub(0, swap))
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let t = mask & (f.v[i] ^ g.v[i])
         f.v[i] = f.v[i] ^ t
         g.v[i] = g.v[i] ^ t
@@ -294,7 +294,7 @@ fn fe_cswap(f: mut Fe, g: mut Fe, swap: Secret[u64]) {
 // the package.
 fn public56(b: [56]Secret[u8]) -> [56]u8 {
     let mut out = [56]u8{}
-    for i in 0..56 as size { out[i] = declassify(b[i]) }
+    for i in 0..56 as int { out[i] = declassify(b[i]) }
     return out
 }
 
@@ -326,7 +326,7 @@ fn montgomery_ladder(k: [56]Secret[u8], x1: Fe) -> (Fe, Fe) {
     let mut x3 = x1
     let mut z3 = fe_one()
     let mut swap: Secret[u64] = 0
-    for i in 0..448 as size {
+    for i in 0..448 as int {
         let t = 447 - i
         let bit = (k[t >> 3] >> (t & 7) as u8) as u64 & 1
         swap = swap ^ bit
@@ -393,14 +393,14 @@ let order: [8]u64 = [
 fn sc_shift_in(r: [8]Secret[u64], bit: Secret[u64]) -> [8]Secret[u64] {
     let mut s = [8]Secret[u64]{}
     let mut carry = bit
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let t = (r[i] << 1) | carry
         carry = t >> 56
         s[i] = t & mask56
     }
     let mut d = [8]Secret[u64]{}
     let mut borrow: Secret[u64] = 0
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let x = u64.wrapping_sub(u64.wrapping_sub(s[i], order[i]), borrow)
         borrow = (x >> 63) & 1
         d[i] = x & mask56
@@ -408,7 +408,7 @@ fn sc_shift_in(r: [8]Secret[u64], bit: Secret[u64]) -> [8]Secret[u64] {
     // borrow is 1 when s is below L: keep s, else the difference.
     let keep = subtle.barrier(u64.wrapping_sub(0, borrow))
     let mut out = [8]Secret[u64]{}
-    for i in 0..8 as size { out[i] = d[i] ^ (keep & (d[i] ^ s[i])) }
+    for i in 0..8 as int { out[i] = d[i] ^ (keep & (d[i] ^ s[i])) }
     return out
 }
 
@@ -442,13 +442,13 @@ pub fn scalar_reduce57(b: [57]Secret[u8]) -> Scalar {
 pub fn scalar_canonical(b: [57]u8) -> Scalar? {
     if b[56] != 0 { return None }
     let mut v = [8]Secret[u64]{}
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let mut l: u64 = 0
-        for k in 0..7 as size { l = l | (b[7 * i + k] as u64 << (8 * k) as u64) }
+        for k in 0..7 as int { l = l | (b[7 * i + k] as u64 << (8 * k) as u64) }
         v[i] = l
     }
     let mut borrow: Secret[u64] = 0
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let x = u64.wrapping_sub(u64.wrapping_sub(v[i], order[i]), borrow)
         borrow = (x >> 63) & 1
     }
@@ -459,8 +459,8 @@ pub fn scalar_canonical(b: [57]u8) -> Scalar? {
 /// The scalar as 57 little-endian bytes, the last zero. Constant time.
 pub fn (s: Scalar) bytes() -> [57]Secret[u8] {
     let mut out = [57]Secret[u8]{}
-    for i in 0..8 as size {
-        for k in 0..7 as size { out[7 * i + k] = u8.truncate(s.v[i] >> (8 * k) as u64) }
+    for i in 0..8 as int {
+        for k in 0..7 as int { out[7 * i + k] = u8.truncate(s.v[i] >> (8 * k) as u64) }
     }
     return out
 }
@@ -468,21 +468,21 @@ pub fn (s: Scalar) bytes() -> [57]Secret[u8] {
 /// a * b + c modulo L, which is S of an Ed448 signature. Constant time.
 pub fn scalar_mul_add(a: Scalar, b: Scalar, c: Scalar) -> Scalar {
     let mut col = [17]Secret[u128]{}
-    for i in 0..8 as size {
-        for j in 0..8 as size {
+    for i in 0..8 as int {
+        for j in 0..8 as int {
             col[i + j] = u128.wrapping_add(col[i + j], m(a.v[i], b.v[j]))
         }
     }
-    for i in 0..8 as size { col[i] = u128.wrapping_add(col[i], c.v[i] as u128) }
+    for i in 0..8 as int { col[i] = u128.wrapping_add(col[i], c.v[i] as u128) }
     // Carried into 56-bit limbs, then reduced from the top bit down.
-    for i in 0..16 as size {
+    for i in 0..16 as int {
         col[i + 1] = u128.wrapping_add(col[i + 1], col[i] >> 56)
         col[i] = col[i] & (mask56 as u128)
     }
     let mut bytes = [119]Secret[u8]{}
-    for i in 0..17 as size {
+    for i in 0..17 as int {
         let l = u64.truncate(col[i])
-        for k in 0..7 as size { bytes[7 * i + k] = u8.truncate(l >> (8 * k) as u64) }
+        for k in 0..7 as int { bytes[7 * i + k] = u8.truncate(l >> (8 * k) as u64) }
     }
     return sc_reduce_bytes(bytes[..])
 }
@@ -533,7 +533,7 @@ let base_y: [8]u64 = [
 pub fn base() -> Point {
     let mut x = fe_zero()
     let mut y = fe_zero()
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         x.v[i] = base_x[i]
         y.v[i] = base_y[i]
     }
@@ -587,7 +587,7 @@ pub fn (p: Point) negate() -> Point {
 // keeping the sum or not by a mask. L is below 2^446.
 fn point_mul(s: Scalar, p: Point) -> Point {
     let mut q = identity()
-    for t in 0..446 as size {
+    for t in 0..446 as int {
         let i = 445 - t
         q = point_double(q)
         let bit = (s.v[i / 56] >> (i % 56) as u64) & 1
@@ -616,7 +616,7 @@ pub fn (p: Point) encode() -> [57]u8 {
     let y = public56(fe_to_bytes(fe_mul(p.y, zi)))
     let sign = declassify(fe_low_bit(fe_mul(p.x, zi)))
     let mut out = [57]u8{}
-    for i in 0..56 as size { out[i] = y[i] }
+    for i in 0..56 as int { out[i] = y[i] }
     out[56] = u8.truncate(sign << 7)
     return out
 }
@@ -629,11 +629,11 @@ pub fn decode(b: [57]u8) -> Point? {
     if (b[56] & 0x7F) != 0 { return None }
     let x0 = (b[56] >> 7) as u64
     let mut yb = [56]Secret[u8]{}
-    for i in 0..56 as size { yb[i] = b[i] }
+    for i in 0..56 as int { yb[i] = b[i] }
     let y = fe_from_bytes(yb)
     // y below p: its canonical bytes are the ones given.
     let back = public56(fe_to_bytes(y))
-    for i in 0..56 as size {
+    for i in 0..56 as int {
         if back[i] != b[i] { return None }
     }
     let yy = fe_sq(y)

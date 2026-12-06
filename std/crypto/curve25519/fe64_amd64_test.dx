@@ -12,7 +12,7 @@ fn has_adx() -> bool {
 
 fn fe64_of(b: [32]u8) -> Fe64 {
     let mut s = [32]Secret[u8]{}
-    for i in 0..32 as size { s[i] = b[i] }
+    for i in 0..32 as int { s[i] = b[i] }
     return fe64_from_bytes(s)
 }
 
@@ -29,7 +29,7 @@ fn fe64_words(w: [4]u64) -> Fe64 {
 // in a Fe64 only for a List to hold it.
 fn raw64(u: [32]u8) -> Fe64 {
     let mut s = [32]Secret[u8]{}
-    for i in 0..32 as size { s[i] = u[i] }
+    for i in 0..32 as int { s[i] = u[i] }
     return Fe64{ v: [load8(s, 0), load8(s, 8), load8(s, 16), load8(s, 24)] }
 }
 
@@ -96,13 +96,13 @@ fn fe_of64(f: Fe64) -> Fe {
         "0000000000000000000000000000000000000000000000000000000000000000",
         "0100000000000000000000000000000000000000000000000000000000000000",
     ]
-    for i in 0..10 as size { assert(fe64_hex(fe64_words(words[i])) == want[i], f"the encoding of edge {i}") }
+    for i in 0..10 as int { assert(fe64_hex(fe64_words(words[i])) == want[i], f"the encoding of edge {i}") }
     let mut x: u64 = 88172645463325252
     let mut elems = [Fe64][]
     for w in words { elems.push(fe64_words(w)) }
     for _ in 0..40 {
         let mut w = [4]u64{}
-        for i in 0..4 as size {
+        for i in 0..4 as int {
             x = x ^ (x << 13)
             x = x ^ (x >> 7)
             x = x ^ (x << 17)
@@ -154,14 +154,14 @@ fn ladders_agree(k: [32]Secret[u8], u: [32]Secret[u8], what: string) {
     for e in edges { us.push(raw64(arr32(e))) }
     for _ in 0..40 {
         let mut u = [32]u8{}
-        for i in 0..32 as size { u[i] = next() }
+        for i in 0..32 as int { u[i] = next() }
         us.push(raw64(u))
     }
     for u in us {
         let mut k = [32]Secret[u8]{}
         let mut su = [32]Secret[u8]{}
-        for i in 0..32 as size { k[i] = next() }
-        for j in 0..4 as size { store8(&su, 8 * j, u.v[j]) }
+        for i in 0..32 as int { k[i] = next() }
+        for j in 0..4 as int { store8(&su, 8 * j, u.v[j]) }
         ladders_agree(k, su, hex32(su))
     }
 }
@@ -171,7 +171,7 @@ fn ladders_agree(k: [32]Secret[u8], u: [32]Secret[u8], what: string) {
     if !has_adx() || data.len() < 64 { return }
     let mut k = [32]Secret[u8]{}
     let mut u = [32]Secret[u8]{}
-    for i in 0..32 as size {
+    for i in 0..32 as int {
         k[i] = data[i]
         u[i] = data[i + 32]
     }
