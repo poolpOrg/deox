@@ -99,7 +99,7 @@ fn aa_text(r: i32) -> string {
     }
 }
 
-fn aa_error(call: string, r: i32) -> Error => Error.Device(call: call.copy(), why: aa_text(r))
+fn aa_error(call: string, r: i32) -> Error => Error.Device(call: call, why: aa_text(r))
 
 // The error of a stream AAudio would not open or start: for an input
 // stream, it says that recording needs a permission, the likeliest
@@ -108,7 +108,7 @@ fn aa_open_error(d: *mut Driver, call: string, r: i32) -> Error {
     unsafe {
         if d.output { return aa_error(call, r) }
     }
-    return Error.Device(call: call.copy(), why: f"{aa_text(r)}; recording needs the RECORD_AUDIO permission, which this process may not hold")
+    return Error.Device(call: call, why: f"{aa_text(r)}; recording needs the RECORD_AUDIO permission, which this process may not hold")
 }
 
 // Opens d's stream at its configuration and starts it: start's work,
