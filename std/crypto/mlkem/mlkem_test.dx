@@ -27,9 +27,9 @@ fn ok[T](r: T!) -> bool {
     }
 }
 
-fn num(s: string) -> size {
+fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
-    return n as size
+    return n as int
 }
 
 fn kind(e: Error) -> string {
@@ -42,7 +42,7 @@ fn kind(e: Error) -> string {
 }
 
 // The rank of a parameter set as the tables name it.
-fn rank(set: string) -> size {
+fn rank(set: string) -> int {
     if set == "512" { return 2 }
     if set == "768" { return 3 }
     assert(set == "1024", f"a parameter set: {set}")
@@ -51,7 +51,7 @@ fn rank(set: string) -> size {
 
 // --- ACVP --------------------------------------------------------------
 
-fn acvp_keygen_case[K: size](f: List[string]) {
+fn acvp_keygen_case[K: int](f: List[string]) {
     let dk = keygen[K](secrets(raw(f[2])), secrets(raw(f[3])))
     assert(hashed(dk.ek.bytes()) == f[4], f"ACVP keyGen {f[1]}: ek")
     assert(hashed(dk.expanded()) == f[5], f"ACVP keyGen {f[1]}: dk")
@@ -70,7 +70,7 @@ fn acvp_keygen_case[K: size](f: List[string]) {
     }
 }
 
-fn acvp_encaps_case[K: size](f: List[string]) -> ()! {
+fn acvp_encaps_case[K: int](f: List[string]) -> ()! {
     let ek = parse_ek_whole[K](raw(f[2]))?
     assert(ek.bytes() == raw(f[2]), f"ACVP encapsulation {f[1]}: the key's bytes")
     let (k, c) = ek.encaps(secrets(raw(f[3])))
@@ -93,7 +93,7 @@ fn acvp_encaps_case[K: size](f: List[string]) -> ()! {
     return Ok
 }
 
-fn acvp_decaps_case[K: size](f: List[string]) -> ()! {
+fn acvp_decaps_case[K: int](f: List[string]) -> ()! {
     let dk = from_expanded[K](raw(f[2]))?
     assert(dk.seed() == None, f"ACVP decapsulation {f[1]}: no seed")
     assert(dk.expanded() == raw(f[2]), f"ACVP decapsulation {f[1]}: the key's bytes")
@@ -113,7 +113,7 @@ fn acvp_decaps_case[K: size](f: List[string]) -> ()! {
     return Ok
 }
 
-fn acvp_check_case[K: size](f: List[string], decaps: bool) {
+fn acvp_check_case[K: int](f: List[string], decaps: bool) {
     let ok = if decaps { ok(from_expanded[K](raw(f[3]))) } else { ok(parse_ek_whole[K](raw(f[3]))) }
     assert(ok == (f[2] == "1"), f"ACVP key check {f[1]}: passes {ok}")
 }
@@ -150,13 +150,13 @@ fn wy_seed(set: string, s: string) -> string {
     panic(f"no keygen case {s} of ML-KEM-{set}")
 }
 
-fn zeros(n: size) -> string {
+fn zeros(n: int) -> string {
     let mut sb = ""
     sb.push_repeat(0, n)
     return sb
 }
 
-fn wy_keygen_case[K: size](f: List[string]) -> ()! {
+fn wy_keygen_case[K: int](f: List[string]) -> ()! {
     let dk = from_seed[K](raw(f[2]))?
     assert(hashed(dk.ek.bytes()) == f[3] && hashed(dk.expanded()) == f[4], f"Wycheproof keygen {f[1]}")
     return Ok
@@ -175,7 +175,7 @@ fn wy_keygen_case[K: size](f: List[string]) -> ()! {
 }
 
 // The encapsulation key a wycheproof_encaps line names.
-fn wy_ek[K: size](set: string, form: string) -> string! {
+fn wy_ek[K: int](set: string, form: string) -> string! {
     if strings.starts_with(form, "seed:") {
         return Ok(from_seed[K](wy_seed(set, form[5..]))?.ek.bytes())
     }
@@ -188,7 +188,7 @@ fn wy_ek[K: size](set: string, form: string) -> string! {
         let bits = raw(parts[2])
         let mut t = ek.t
         for i in 0..K {
-            for j in 0..256 as size {
+            for j in 0..256 as int {
                 let n = 256 * i + j
                 if (bits[n / 8] >> (n % 8) as u8) & 1 == 1 { t[i][j] += q }
             }
@@ -198,7 +198,7 @@ fn wy_ek[K: size](set: string, form: string) -> string! {
     return Ok(raw(form))
 }
 
-fn wy_encaps_case[K: size](f: List[string]) -> ()! {
+fn wy_encaps_case[K: int](f: List[string]) -> ()! {
     let b = wy_ek[K](f[0], f[3])?
     let parsed = parse_ek_whole[K](b)
     if f[2] == "invalid" {
@@ -223,7 +223,7 @@ fn wy_encaps_case[K: size](f: List[string]) -> ()! {
     return Ok
 }
 
-fn wy_decaps_case[K: size](f: List[string]) -> ()! {
+fn wy_decaps_case[K: int](f: List[string]) -> ()! {
     let seed = wy_seed(f[0], f[3])
     if seed.len() != seed_size {
         assert(f[2] == "invalid", f"Wycheproof decaps {f[1]}: a seed of {seed.len()} bytes")
@@ -278,7 +278,7 @@ fn wy_decaps_case[K: size](f: List[string]) -> ()! {
     return Ok
 }
 
-fn wy_expanded_case[K: size](f: List[string]) -> ()! {
+fn wy_expanded_case[K: int](f: List[string]) -> ()! {
     let dk = from_expanded[K](raw(f[3]))
     if f[2] == "invalid" {
         let ok = match dk {
@@ -306,7 +306,7 @@ fn wy_expanded_case[K: size](f: List[string]) -> ()! {
 
 // --- CCTV --------------------------------------------------------------
 
-fn strcmp_case[K: size](f: List[string]) -> ()! {
+fn strcmp_case[K: int](f: List[string]) -> ()! {
     let dk = from_expanded[K](raw(f[1]))?
     assert(hex.encode(dk.decapsulate(raw(f[2]))?) == f[3], f"CCTV strcmp ML-KEM-{f[0]}")
     return Ok
@@ -327,7 +327,7 @@ fn strcmp_case[K: size](f: List[string]) -> ()! {
 }
 
 // b with the 12-bit coefficient i set to v.
-fn with_coefficient(b: string, i: size, v: u16) -> string {
+fn with_coefficient(b: string, i: int, v: u16) -> string {
     let mut xs = [u8][]
     for k in 0..b.len() { xs.push(b[k]) }
     let at = 3 * (i / 2)
@@ -343,7 +343,7 @@ fn with_coefficient(b: string, i: size, v: u16) -> string {
     return sb
 }
 
-fn modulus_case[K: size](f: List[string]) -> ()! {
+fn modulus_case[K: int](f: List[string]) -> ()! {
     let base = raw(f[1])
     discard parse_ek_whole[K](base)?
     for d in strings.split(f[2], ",") {
@@ -378,7 +378,7 @@ fn modulus_case[K: size](f: List[string]) -> ()! {
 // every output fed to a second SHAKE128, whose first 32 bytes are the
 // answer. A hundred rounds reach more of the arithmetic's edges than a
 // table would; internal/testrun runs ten thousand (TestMLKEMAccumulated).
-fn accumulated[K: size](n: size) -> string {
+fn accumulated[K: int](n: int) -> string {
     let mut rng = sha3.new_shake128().xof()
     let mut acc = sha3.new_shake128()
     for _ in 0..n {
@@ -410,7 +410,7 @@ fn accumulated[K: size](n: size) -> string {
 // standard uses: round(2^d x / q) is (2^(d+1) x + q) / 2q with integer
 // division, and round(q y / 2^d) is (2 q y + 2^d) / 2^(d+1).
 @test fn compression_is_exact() {
-    let ds: [6]size = [1, 4, 5, 10, 11, 12]
+    let ds: [6]int = [1, 4, 5, 10, 11, 12]
     for d in ds {
         let top: u64 = 1 << d as u64
         for x in 0..3329 as u64 {
@@ -446,9 +446,9 @@ fn accumulated[K: size](n: size) -> string {
 // The tables are what their comments say: 17^BitRev7(i) and
 // 17^(2 BitRev7(i) + 1), modulo q.
 @test fn twiddle_factors() {
-    for i in 0..128 as size {
-        let mut r: size = 0
-        for b in 0..7 as size { r = r | (((i >> b) & 1) << (6 - b)) }
+    for i in 0..128 as int {
+        let mut r: int = 0
+        for b in 0..7 as int { r = r | (((i >> b) & 1) << (6 - b)) }
         let mut z: u64 = 1
         for _ in 0..r { z = z * 17 % 3329 }
         assert(zetas[i] as u64 == z, f"zetas[{i}]")
@@ -464,7 +464,7 @@ fn accumulated[K: size](n: size) -> string {
     let mut x: u32 = 0x1203
     let mut pa = [256]u32{}
     let mut pb = [256]u32{}
-    for i in 0..256 as size {
+    for i in 0..256 as int {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         pa[i] = (x >> 8) % 3329
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
@@ -475,15 +475,15 @@ fn accumulated[K: size](n: size) -> string {
     let mut t = a
     ntt(&t)
     inverse_ntt(&t)
-    for i in 0..256 as size { assert(declassify(t.c[i]) as u32 == pa[i], f"round trip at {i}") }
+    for i in 0..256 as int { assert(declassify(t.c[i]) as u32 == pa[i], f"round trip at {i}") }
     ntt(&a)
     ntt(&b)
     let mut p = zero()
     mul_acc(&p, a, b)
     inverse_ntt(&p)
     let mut want = [256]u64{}
-    for i in 0..256 as size {
-        for j in 0..256 as size {
+    for i in 0..256 as int {
+        for j in 0..256 as int {
             let v = pa[i] as u64 * pb[j] as u64 % 3329
             if i + j < 256 {
                 want[i + j] = (want[i + j] + v) % 3329
@@ -492,7 +492,7 @@ fn accumulated[K: size](n: size) -> string {
             }
         }
     }
-    for i in 0..256 as size { assert(declassify(p.c[i]) as u64 == want[i], f"product at {i}") }
+    for i in 0..256 as int { assert(declassify(p.c[i]) as u64 == want[i], f"product at {i}") }
 }
 
 // --- The public API ------------------------------------------------------
@@ -594,29 +594,29 @@ fn decapsulation_takes_the_same_time(b: string) -> ()! {
 // The samplers four at a time give what the one-stream references
 // give: the matrix entry by entry, and every counter's noise at each eta.
 @test fn batched_samplers_are_the_references() {
-    for t in 0..6 as size {
+    for t in 0..6 as int {
         let mut rho = [32]u8{}
-        for i in 0..32 as size { rho[i] = u8.truncate(i * 29 + t * 101 + 3) }
+        for i in 0..32 as int { rho[i] = u8.truncate(i * 29 + t * 101 + 3) }
         let a = expand[3](rho)
-        for i in 0..3 as size {
-            for j in 0..3 as size {
+        for i in 0..3 as int {
+            for j in 0..3 as int {
                 let want = sample_ntt(rho, u8.truncate(j), u8.truncate(i))
-                for c in 0..256 as size { assert(a[i][j][c] == want[c], f"entry ({i}, {j}) of matrix {t}") }
+                for c in 0..256 as int { assert(a[i][j][c] == want[c], f"entry ({i}, {j}) of matrix {t}") }
             }
         }
         let b = expand[4](rho)
         let want = sample_ntt(rho, 3, 2)
-        for c in 0..256 as size { assert(b[2][3][c] == want[c], f"entry (2, 3) of the 4x4 matrix {t}") }
+        for c in 0..256 as int { assert(b[2][3][c] == want[c], f"entry (2, 3) of the 4x4 matrix {t}") }
         let mut seed = [32]Secret[u8]{}
-        for i in 0..32 as size { seed[i] = u8.truncate(i * 13 + t * 7) }
-        let mut etas = [9]size{}
-        for n in 0..9 as size { etas[n] = if (n + t) % 3 == 0 { 3 } else { 2 } }
-        let counts: [5]size = [1, 4, 5, 7, 9]
+        for i in 0..32 as int { seed[i] = u8.truncate(i * 13 + t * 7) }
+        let mut etas = [9]int{}
+        for n in 0..9 as int { etas[n] = if (n + t) % 3 == 0 { 3 } else { 2 } }
+        let counts: [5]int = [1, 4, 5, 7, 9]
         for count in counts {
             let got = sample_cbds(seed, etas, count)
             for n in 0..count {
                 let one = sample_cbd(seed, u8.truncate(n), etas[n])
-                for c in 0..256 as size { assert(declassify(got[n].c[c]) == declassify(one.c[c]), f"noise {n} of {count}, eta {etas[n]}") }
+                for c in 0..256 as int { assert(declassify(got[n].c[c]) == declassify(one.c[c]), f"noise {n} of {count}, eta {etas[n]}") }
             }
         }
     }

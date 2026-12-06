@@ -44,21 +44,21 @@ import "crypto/subtle"
 /// The most memory `derive` will use, in bytes: 1 GiB and 1 MiB, which
 /// is room for N = 2^20 at r = 8, the largest parameters in common
 /// use, and nothing beyond. `derive_within` takes another cap.
-pub let default_max_memory: size = 1025 << 20
+pub let default_max_memory: int = 1025 << 20
 
 /// What can be wrong with a request.
 pub enum Error {
     /// N is not a power of two above 1, or is not below 2^(16 r).
-    Cost(n: size, r: size)
+    Cost(n: int, r: int)
     /// r is zero.
     BlockSize
     /// p is zero, or r * p is 2^30 or more.
-    Parallelism(r: size, p: size)
+    Parallelism(r: int, p: int)
     /// An output of zero bytes, or of more than 32 * (2^32 - 1).
-    OutputLength(got: size)
+    OutputLength(got: int)
     /// The parameters need `needed` bytes of memory, more than the
     /// cap `max`.
-    Memory(needed: size, max: size)
+    Memory(needed: int, max: int)
 }
 
 /// The error as one line.
@@ -76,21 +76,21 @@ pub fn (e: Error) message() -> string {
 /// 128 r (N + 2 + 2 p), for the table of N blocks, two working blocks
 /// and the p blocks before and after mixing; saturating at the largest
 /// size.
-pub fn memory(n: size, r: size, p: size) -> size {
-    let block = size.saturating_mul(128, r)
-    let blocks = size.saturating_add(size.saturating_add(n, 2), size.saturating_mul(2, p))
-    return size.saturating_mul(block, blocks)
+pub fn memory(n: int, r: int, p: int) -> int {
+    let block = int.saturating_mul(128, r)
+    let blocks = int.saturating_add(int.saturating_add(n, 2), int.saturating_mul(2, p))
+    return int.saturating_mul(block, blocks)
 }
 
 /// Whether the parameters and an output of `len` bytes are in range
 /// and need no more than max_memory bytes, without computing anything:
 /// what `derive_within` checks first.
-pub fn check(n: size, r: size, p: size, len: size, max_memory: size) -> ()! {
+pub fn check(n: int, r: int, p: int, len: int, max_memory: int) -> ()! {
     if r == 0 { return Err(BlockSize) }
     if p == 0 || r > 0x3FFF_FFFF || p > 0x3FFF_FFFF || r * p >= 0x4000_0000 { return Err(Parallelism(r: r, p: p)) }
     if n < 2 || n & (n - 1) != 0 { return Err(Cost(n: n, r: r)) }
     // N must fit the 16 r bytes the index is read from.
-    if r < 4 && n >= 1 as size << (16 * r) { return Err(Cost(n: n, r: r)) }
+    if r < 4 && n >= 1 as int << (16 * r) { return Err(Cost(n: n, r: r)) }
     if len == 0 || len > 32 * 0xFFFF_FFFF { return Err(OutputLength(got: len)) }
     let needed = memory(n, r, p)
     if needed > max_memory { return Err(Memory(needed: needed, max: max_memory)) }
@@ -403,24 +403,24 @@ fn salsa(b: mut [16]u32) {
 // 2 r blocks is xored into a running state that goes through the
 // Salsa20 core; the states come out with the even ones first and the
 // odd ones after.
-fn block_mix(m: mut List[u32], a: size, b: size, with: bool, dst: size, r: size) {
+fn block_mix(m: mut List[u32], a: int, b: int, with: bool, dst: int, r: int) {
     let mut x = [16]u32{}
     let last = 16 * (2 * r - 1)
     if with {
-        for k in 0..16 as size { x[k] = m[a + last + k] ^ m[b + last + k] }
+        for k in 0..16 as int { x[k] = m[a + last + k] ^ m[b + last + k] }
     } else {
-        for k in 0..16 as size { x[k] = m[a + last + k] }
+        for k in 0..16 as int { x[k] = m[a + last + k] }
     }
     for i in 0..2 * r {
         let at = 16 * i
         if with {
-            for k in 0..16 as size { x[k] = x[k] ^ m[a + at + k] ^ m[b + at + k] }
+            for k in 0..16 as int { x[k] = x[k] ^ m[a + at + k] ^ m[b + at + k] }
         } else {
-            for k in 0..16 as size { x[k] = x[k] ^ m[a + at + k] }
+            for k in 0..16 as int { x[k] = x[k] ^ m[a + at + k] }
         }
         salsa(&x)
         let to = dst + 16 * (if i % 2 == 0 { i / 2 } else { r + i / 2 })
-        for k in 0..16 as size { m[to + k] = x[k] }
+        for k in 0..16 as int { m[to + k] = x[k] }
     }
     subtle.wipe(&x)
 }
@@ -430,7 +430,7 @@ fn block_mix(m: mut List[u32], a: size, b: size, with: bool, dst: size, r: size)
 // filled with the block and its successive mixes, then the block is
 // mixed n more times, each time with the entry of V that its own last
 // words pick. The result is at the offset returned, x or y.
-fn ro_mix(m: mut List[u32], x: size, y: size, n: size, r: size) -> size {
+fn ro_mix(m: mut List[u32], x: int, y: int, n: int, r: int) -> int {
     let w = 32 * r
     for k in 0..w { m[k] = m[x + k] }
     for i in 1..n { block_mix(&m, (i - 1) * w, 0, false, i * w, r) }
@@ -439,7 +439,7 @@ fn ro_mix(m: mut List[u32], x: size, y: size, n: size, r: size) -> size {
     let mut to = y
     for _ in 0..n {
         // Integerify: the first word of the last sixteen, modulo N.
-        let j = m[from + w - 16] as size & (n - 1)
+        let j = m[from + w - 16] as int & (n - 1)
         block_mix(&m, from, j * w, true, to, r)
         let t = from
         from = to
@@ -452,7 +452,7 @@ fn ro_mix(m: mut List[u32], x: size, y: size, n: size, r: size) -> size {
 /// the block size r and the parallelism p: `scrypt.derive(password,
 /// salt, 32768, 8, 1, 32)`. A parameter out of range, or one that
 /// needs more than `default_max_memory` bytes, is an error.
-pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: size) -> string! {
+pub fn derive(password: string, salt: string, n: int, r: int, p: int, len: int) -> string! {
     return derive_within(password, salt, n, r, p, len, default_max_memory)
 }
 
@@ -460,7 +460,7 @@ pub fn derive(password: string, salt: string, n: size, r: size, p: size, len: si
 /// default for parameters known to be wanted, less for parameters read
 /// from somewhere that is not trusted. The call allocates
 /// `memory(n, r, p)` bytes.
-pub fn derive_within(password: string, salt: string, n: size, r: size, p: size, len: size, max_memory: size) -> string! {
+pub fn derive_within(password: string, salt: string, n: int, r: int, p: int, len: int, max_memory: int) -> string! {
     check(n, r, p, len, max_memory)?
     let w = 32 * r
     // B: p blocks of 128 r bytes from the password and the salt.

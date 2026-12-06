@@ -6,7 +6,7 @@ import "internal/cpu"
 
 // blocks_fast folds the n blocks from data[at] into st with the CPU's
 // instructions, if it has them, and says whether it did.
-fn blocks_fast(st: mut [5]u32, data: string, at: size, n: size) -> bool {
+fn blocks_fast(st: mut [5]u32, data: string, at: int, n: int) -> bool {
     if cpu.sha1() {
         blocks_ni(&st, data, at, n)
         return true
@@ -40,7 +40,7 @@ fn store(st: mut [5]u32, abcd: Simd[u32, 4], e: u32) {
     st[4] = e
 }
 
-@cpu("sha1") fn blocks_ni(st: mut [5]u32, data: string, at: size, n: size) {
+@cpu("sha1") fn blocks_ni(st: mut [5]u32, data: string, at: int, n: int) {
     let mut abcd: Simd[u32, 4] = [st[3], st[2], st[1], st[0]]
     let mut e = st[4]
     for b in 0..n {
@@ -61,7 +61,7 @@ fn store(st: mut [5]u32, abcd: Simd[u32, 4], e: u32) {
     let mut m: [4]Simd[u32, 4] = [w0, w1, w2, w3]
     let mut prev = abcd
     let mut x = abcd
-    for g in 0..20 as size {
+    for g in 0..20 as int {
         let c = g % 4
         let we = if g == 0 { Simd[u32, 4].wrapping_add(e0, m[0]) } else { cpu.sha1nexte(prev, m[c]) }
         prev = x

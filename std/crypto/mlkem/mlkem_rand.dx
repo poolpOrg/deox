@@ -5,12 +5,12 @@
 
 import "crypto/rand"
 
-fn fresh[K: size]() -> Dk[K] {
+fn fresh[K: int]() -> Dk[K] {
     let seed = rand.bytes(seed_size)
     return keygen[K](secret32(seed, 0), secret32(seed, 32))
 }
 
-fn encapsulate_fresh[K: size](ek: Ek[K]) -> (string, string) {
+fn encapsulate_fresh[K: int](ek: Ek[K]) -> (string, string) {
     let (k, c) = ek.encaps(secret32(rand.bytes(32), 0))
     return (reveal(k[..]), c)
 }
