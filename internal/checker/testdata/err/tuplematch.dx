@@ -9,7 +9,7 @@ fn mutate_under_a_borrow(s: S) {
     match (mine, s.e) {
         (A(x), A(y)) => {
             mine = E.B                              // ERROR "while x borrows from it"
-            print(x)
+            println(x)
         }
         _            => { }
     }

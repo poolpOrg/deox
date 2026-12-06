@@ -34,5 +34,5 @@ fn main() {
     let p = total("abc")                            // ERROR "cannot use a value of type string as []int in argument xs of total"
     let q = count(a, "x")                           // ERROR "cannot use a value of type string as int for parameter like of count" // ERROR "cannot use a value of type string as int in argument like of count"
     grow(l, &l)                                     // ERROR "l is borrowed mutably and used again in the same call"
-    print(f"{n} {m} {o} {p} {q} {s.len()} {t.len()}")
+    println(f"{n} {m} {o} {p} {q} {s.len()} {t.len()}")
 }

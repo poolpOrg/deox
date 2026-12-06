@@ -36,7 +36,7 @@ fn main() {
     let mut xs = [List[int]][]
     xs.push([int][])
     xs[0].push(grow(&xs))  // ERROR "xs is changed here while another operand of the same call borrows from it"
-    print(f"{total(xs[0], grow(&xs))}")  // ERROR "xs is changed here while another operand of the same call borrows from it"
+    println(f"{total(xs[0], grow(&xs))}")  // ERROR "xs is changed here while another operand of the same call borrows from it"
     xs[grow(&xs) as int].push(1)  // ERROR "xs is changed here while the collection being indexed, evaluated before it, still reads from it"
 
     // The arguments of a call on a plain variable are evaluated before

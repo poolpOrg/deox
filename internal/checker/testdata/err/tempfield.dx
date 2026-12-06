@@ -7,7 +7,7 @@ struct Guard {
     fd: int
 }
 
-fn (g: own Guard) drop() { print(f"closed {g.fd}") }
+fn (g: own Guard) drop() { println(f"closed {g.fd}") }
 
 struct Plain {
     name: string
@@ -31,4 +31,4 @@ fn names() -> string {
     return f"{a}{b}{d}"
 }
 
-fn main() { print(names()) }
+fn main() { println(names()) }
