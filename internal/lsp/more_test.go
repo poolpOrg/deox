@@ -442,7 +442,7 @@ func TestOrganizeImports(t *testing.T) {
 }
 
 func TestInlayHints(t *testing.T) {
-	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second.copy()\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
+	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -1090,7 +1090,7 @@ func firstLines(s string, n int) string {
 func TestDefinitionOfPatternParam(t *testing.T) {
 	src := `interface Show { fn show() -> string }
 struct Tag { name: string }
-fn (t: Tag) show() -> string { return t.name.copy() }
+fn (t: Tag) show() -> string { return t.name }
 fn count[T: fields[List[E: Show]]](v: T) -> int {
     let mut n = 0
     for f in fields[T] {
@@ -1130,7 +1130,7 @@ fn main() { discard count(Good{ tags: [Tag][] }) }
 func TestDefinitionOfPatternParamInLiteral(t *testing.T) {
 	src := `interface Show { fn show() -> string }
 struct Tag { name: string }
-fn (t: Tag) show() -> string { return t.name.copy() }
+fn (t: Tag) show() -> string { return t.name }
 fn count[T: fields[List[E: Show]]](v: T) -> int {
     let mut n = 0
     for f in fields[T] {

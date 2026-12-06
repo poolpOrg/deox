@@ -191,7 +191,7 @@ fn main() -> Result[(), io.Error] {
     let c = chan int()
     let g = task.group()
     for i in 0..3 {
-        let tx = c.copy()
+        let tx = c
         g.start(fn() {
             time.sleep(time.milliseconds(20 * (3 - i)))
             tx <- i
@@ -273,7 +273,7 @@ fn main() {
     let g = task.group()
     for name in ["/a", "/b"] {
         let url = base + name
-        let tx = c.copy()
+        let tx = c
         g.start(fn() {
             match web.get(url) {
                 Ok(r)  => tx <- f"{r.status} {r.body}"
@@ -364,7 +364,7 @@ fn main() {
     let c = chan int()
     let g = task.group()
     for i in 0..3 {
-        let tx = c.copy()
+        let tx = c
         g.start(fn() {
             time.sleep(time.milliseconds(20 * (3 - i)))
             tx <- i
@@ -636,7 +636,7 @@ fn num(r: Result[f64, js.Error]) -> string {
 
 fn main() {
     let done = chan int()
-    let tx = done.copy()
+    let tx = done
     let tasks = task.group()
     unsafe {
         let g = gate()
@@ -733,7 +733,7 @@ extern "js" fn gate() -> js.Promise[string]
 }
 
 @export("later") fn later(s: string) -> js.Promise[string] {
-    let t = s.copy()
+    let t = s
     return js.promise(fn() -> Result[string, Error] {
         time.sleep(time.milliseconds(5))
         return Ok(f"later {t}")
