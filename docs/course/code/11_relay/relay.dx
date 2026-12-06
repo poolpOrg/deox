@@ -1,0 +1,9 @@
+/// send_all sends each number of xs on out, in order, and then closes
+/// out to say that no more will come.
+fn send_all(xs: []int, out: chan int) => panic("todo: send_all")
+
+/// collect receives from a channel until it is closed, and returns
+/// what it received, in order.
+fn collect(from: chan int) -> List[int] {
+    panic("todo: collect")
+}

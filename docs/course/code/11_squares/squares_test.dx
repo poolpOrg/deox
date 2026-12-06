@@ -1,0 +1,17 @@
+@test fn squares_each_number() -> ()! {
+    assert(squares([1, 2, 3, 4])? == [1, 4, 9, 16], "squares([1, 2, 3, 4])")
+    return Ok
+}
+
+@test fn keeps_the_order() -> ()! {
+    assert(squares([5, -3, 0])? == [25, 9, 0], "squares([5, -3, 0])")
+    return Ok
+}
+
+@test fn squares_many() -> ()! {
+    let mut xs = [int][]
+    for i in 0..1000 { xs.push(i) }
+    let got = squares(xs)?
+    assert(got.len() == 1000 && got[999] == 998001, f"{got.len()} squares, the last {got[got.len() - 1]}")
+    return Ok
+}

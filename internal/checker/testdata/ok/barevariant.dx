@@ -55,11 +55,11 @@ fn main() {
     let t: Tree[int] = Node(left: ref Leaf, val: 1, right: ref Leaf)
     let v: Reply = if xs.len() > 0 { Str("one") } else { Nil }
     let got = <-ch or Nil
-    print(show(got))
-    print(show(r))
-    print(show(h.r))
-    print(show(v))
-    print(show(Str("arg")))
+    println(show(got))
+    println(show(r))
+    println(show(h.r))
+    println(show(v))
+    println(show(Str("arg")))
     discard o
     discard s
     discard t

@@ -67,14 +67,14 @@ fn main() {
     let named = apply(1, fn(x: int) -> int { return x + 1 })
     let ints: List[int] = collect(Counter{ n: 0, limit: 5 })
     let also = collect[Counter, int](Counter{ n: 0, limit: 2 })
-    for c in (Counter{ n: 0, limit: 3 }) { print(f"{c}") }
+    for c in (Counter{ n: 0, limit: 3 }) { println(f"{c}") }
     let dyn: HasArea = Square{ side: 3.0 }
     let xs = [int][]
     let ys: List[int] = []
     let z = zeroed[8]()
-    print(f"{total} {m} {ms} {doubled} {named} {dyn.area()} {ints.len()} {also.len()} {xs.len()} {ys.len()} {z.len()}")
+    println(f"{total} {m} {ms} {doubled} {named} {dyn.area()} {ints.len()} {also.len()} {xs.len()} {ys.len()} {z.len()}")
     match big {
-        Some(s) => print(f"{s.area()}")
-        None    => print("none")
+        Some(s) => println(f"{s.area()}")
+        None    => println("none")
     }
 }

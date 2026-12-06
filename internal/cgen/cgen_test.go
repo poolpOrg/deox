@@ -171,7 +171,7 @@ func TestPrograms(t *testing.T) {
 			// standard output and error, a socket and a file.
 			file:    "printto.dx",
 			wantOut: "plain\n3 writes: 19 bytes\none\ntwo 2\nreport 3\n\ntried 2 times\nshout: 6 bytes\nto standard output, by name\nthe socket read: over the wire\nand 2 lines\n\nthe file holds: kept\nin a file\n\nthe destination\nthen the text\nin that order\na line\na line for standard output\n4 writes\nfrom a closure\nfrom an arm\n",
-			wantErr: "to standard error\n",
+			wantErr: "to standard error\na line for standard error\nand eprint's, for now\n",
 		},
 		{
 			file:    "guards.dx",
@@ -185,6 +185,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "variantinst.dx",
 			wantOut: "e\n3\nnone\n0.5\n",
+		},
+		{
+			file:    "arrowstmt.dx",
+			wantOut: "even 2\neven 4\nfive\neven 6\n1\n3\n4\ngot 7 14\nHEY\nneg zero pos 21 3 big 3 yes 5 16 0\nboth a only none some none\nboth none not a\n",
 		},
 		{
 			file:    "shortforms.dx",
@@ -2001,6 +2005,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
+		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},

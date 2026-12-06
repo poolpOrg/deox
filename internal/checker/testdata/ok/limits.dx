@@ -14,24 +14,24 @@ fn clamp_add(a: u8, b: u8) -> u8 {
 }
 
 fn main() {
-    print(f"{u8.min} {u8.max} {i8.min} {i8.max}")
-    print(f"{u16.max} {i16.min} {u32.max} {i32.min} {i32.max}")
-    print(f"{u64.max} {i64.min} {i64.max}")
-    print(f"{int.min} {int.max} {u64.max} {int.max} {int.min}")
-    print(f"{u128.max} {i128.min} {i128.max}")
-    print(f"{Port.max} {Port.min} {top} {table[0]} {table[2]}")
-    print(f"{clamp_add(200, 100)} {clamp_add(1, 2)}")
-    print(f"{f64.max} {f64.min} {f64.epsilon}")
-    print(f"{f32.max == 3.4028235e38 as f32} {f32.min == -f32.max} {f32.epsilon as f64 == 1.1920928955078125e-7}")
-    print(f"{1.0 + f64.epsilon > 1.0} {1.0 + f64.epsilon / 2.0 > 1.0} {f64.max * 2.0 > f64.max}")
+    println(f"{u8.min} {u8.max} {i8.min} {i8.max}")
+    println(f"{u16.max} {i16.min} {u32.max} {i32.min} {i32.max}")
+    println(f"{u64.max} {i64.min} {i64.max}")
+    println(f"{int.min} {int.max} {u64.max} {int.max} {int.min}")
+    println(f"{u128.max} {i128.min} {i128.max}")
+    println(f"{Port.max} {Port.min} {top} {table[0]} {table[2]}")
+    println(f"{clamp_add(200, 100)} {clamp_add(1, 2)}")
+    println(f"{f64.max} {f64.min} {f64.epsilon}")
+    println(f"{f32.max == 3.4028235e38 as f32} {f32.min == -f32.max} {f32.epsilon as f64 == 1.1920928955078125e-7}")
+    println(f"{1.0 + f64.epsilon > 1.0} {1.0 + f64.epsilon / 2.0 > 1.0} {f64.max * 2.0 > f64.max}")
     // A float literal that an f32 does not hold exactly is rounded to one.
     let tenth: f32 = 0.1
-    print(f"{tenth == 0.1 as f32} {tenth as f64 > 0.1}")
+    println(f"{tenth == 0.1 as f32} {tenth as f64 > 0.1}")
     let mut lowest = int.max
     for x in [5, -3, 9] {
         if x < lowest {
             lowest = x
         }
     }
-    print(f"{lowest} {u64.wrapping_add(u64.max, 1)} {i32.checked_add(i32.max, 1) == None}")
+    println(f"{lowest} {u64.wrapping_add(u64.max, 1)} {i32.checked_add(i32.max, 1) == None}")
 }

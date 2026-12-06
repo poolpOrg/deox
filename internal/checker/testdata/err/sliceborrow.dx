@@ -53,8 +53,8 @@ fn main() {
     list.push("x")
     let f = first(list)
     list.push("y")
-    print(f)
+    println(f)
     let g = first(fresh())  // a value: a copy, not a borrow (ok/tempowner.dx)
-    print(g)
-    print(first(tail(list)))
+    println(g)
+    println(first(tail(list)))
 }

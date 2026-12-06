@@ -44,15 +44,15 @@ fn main() {
     let bor = view[0]
     ch <- bor
     let g = task.group()
-    g.start(fn() { print(bor) })
+    g.start(fn() { println(bor) })
     let d = "d"
     let closure = fn() => takes(d)
-    print(d)
+    println(d)
     let immutable = 1
     immutable = 2                                   // ERROR "declared with let"
     let p = Some("p")
-    if let Some(inner) = p { print(inner) }
-    print(p.len())                                  // ERROR "has no method len"
+    if let Some(inner) = p { println(inner) }
+    println(p.len())                                  // ERROR "has no method len"
 }
 
 enum Box2 { Some2(string), Nothing }
@@ -69,7 +69,7 @@ fn match_own_moves() {
 fn if_let_own_moves() {
     let b = Box2.Some2("x")
     if let Some2(s) = own b {
-        print(s)
+        println(s)
     } else {
         let lost = b
     }
@@ -77,13 +77,13 @@ fn if_let_own_moves() {
 }
 
 fn if_let_own_of_a_borrow(b: Box2) {
-    if let Some2(s) = own b { print(s) }
+    if let Some2(s) = own b { println(s) }
 }
 
 fn while_let_own_needs_a_new_value() {
     let mut b = Box2.Some2("x")
     while let Some2(s) = own b {
-        print(s)
+        println(s)
     }
 }
 
@@ -100,9 +100,9 @@ fn long(s: own string) -> bool { return s.len() > 100 }
 fn if_condition_moves() {
     let s = "x".copy()
     if long(s) {
-        print("long")
+        println("long")
     } else {
-        print(s)
+        println(s)
     }
 }
 
@@ -137,7 +137,7 @@ fn loop_move_reaches_break(n: int) {
             break
         }
     }
-    print(s)
+    println(s)
 }
 
 fn loop_may_not_run(n: int) {
@@ -148,7 +148,7 @@ fn loop_may_not_run(n: int) {
         s = "y".copy()
         i += 1
     }
-    print(s)
+    println(s)
 }
 
 fn while_let_own_on_one_path(n: int) {

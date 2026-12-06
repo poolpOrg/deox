@@ -720,30 +720,70 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
         if p.is(Kind.Lbrace) {
             d.body = Some(ref p.parse_block()?)
         } else {
-            // What a match arm takes: an expression, or one assignment
-            // or send, which a function with no result may be.
-            let old = p.expr_level
-            p.expr_level = 0
-            let at = p.tok.pos
-            let x = p.parse_expr()?
-            let mut stmts = [Stmt][]
-            if p.tok.kind.is_assign_op() {
-                let op = p.tok.kind
-                p.next()
-                stmts.push(Stmt.AssignStmt(AssignStmt{ at: at, op: op, lhs: some_expr(x), rhs: some_expr(p.parse_expr()?) }))
-            } else if p.is(Kind.Larrow) {
-                p.next()
-                stmts.push(Stmt.SendStmt(SendStmt{ at: at, chan_: some_expr(x), value: some_expr(p.parse_expr()?) }))
-            } else if d.result.is_some() {
-                stmts.push(Stmt.ReturnStmt(ReturnStmt{ at: x.pos(), value: some_expr(x) }))
-            } else {
-                stmts.push(Stmt.ExprStmt(ExprStmt{ x: some_expr(x) }))
-            }
-            p.expr_level = old
-            d.body = Some(ref Block{ at: d.arrow, stmts: stmts, end: p.prev })
+            let st = p.parse_arrow_stmt(d.result.is_some())?
+            d.body = Some(ref Block{ at: d.arrow, stmts: [st], end: p.prev, arrow: false })
         }
     }
     return Ok(d)
+}
+
+// The statement written after a body's =>, what a match arm takes: an
+// expression, or one assignment or send. In a function with a result
+// the expression is what it returns.
+fn (p: mut Parser) parse_arrow_stmt(result: bool) -> Result[Stmt, Bail] {
+    let old = p.expr_level
+    p.expr_level = 0
+    let st = p.arrow_stmt(result)
+    p.expr_level = old
+    return st
+}
+
+fn (p: mut Parser) arrow_stmt(result: bool) -> Result[Stmt, Bail] {
+    let at = p.tok.pos
+    if p.is(Kind.For) || p.is(Kind.While) || p.is(Kind.Loop) {
+        // A loop is a statement and not an expression, so not what a
+        // function's => or an arm's takes; a loop's and an if's do
+        // (parse_body).
+        p.error_here(f"a loop does not follow a function's =>, which takes an expression, an assignment or a send: write it in a block, {{ {p.tok.kind.name()} ... }}")
+        return bail()
+    }
+    if p.is(Kind.If) {
+        // The statement it is in a block, which needs no else; where a
+        // value is wanted, value_block makes it one.
+        let s = p.parse_if()?
+        if result { return Ok(Stmt.ReturnStmt(ReturnStmt{ at: at, value: some_expr(Expr.IfExpr(value_if(s))) })) }
+        return Ok(Stmt.IfStmt(s))
+    }
+    let x = p.parse_expr()?
+    if p.tok.kind.is_assign_op() {
+        let op = p.tok.kind
+        p.next()
+        return Ok(Stmt.AssignStmt(AssignStmt{ at: at, op: op, lhs: some_expr(x), rhs: some_expr(p.parse_expr()?) }))
+    }
+    if p.is(Kind.Larrow) {
+        p.next()
+        return Ok(Stmt.SendStmt(SendStmt{ at: at, chan_: some_expr(x), value: some_expr(p.parse_expr()?) }))
+    }
+    if result { return Ok(Stmt.ReturnStmt(ReturnStmt{ at: x.pos(), value: some_expr(x) })) }
+    return Ok(Stmt.ExprStmt(ExprStmt{ x: some_expr(x) }))
+}
+
+// The body of an if, an else, a for or a while: a block, or `=> stmt`,
+// the block of that one statement (SYNTAX §8). After =>, a { opens a
+// block, as in a match arm.
+fn (p: mut Parser) parse_body() -> Result[Block, Bail] {
+    if !p.is(Kind.Fatarrow) { return p.parse_block() }
+    let arrow = p.tok.pos
+    p.next()
+    if p.is(Kind.Lbrace) { return p.parse_block() }
+    // What a match arm takes, or a loop, which is a statement as an if
+    // is: for x in xs => for y in ys => f(x, y).
+    let st = if p.is(Kind.For) || p.is(Kind.While) || p.is(Kind.Loop) {
+        p.parse_loop("", Pos{ line: 0, col: 0, offset: 0 }, [Attr][])?
+    } else {
+        p.parse_arrow_stmt(false)?
+    }
+    return Ok(Block{ at: arrow, stmts: [st], end: p.prev, arrow: true })
 }
 
 fn (p: mut Parser) parse_param() -> Result[Param, Bail] {
@@ -1399,14 +1439,14 @@ fn (p: mut Parser) parse_if() -> Result[IfStmt, Bail] {
         s.mut_ = mut_
     }
     s.cond = some_expr(p.parse_header_expr()?)
-    s.then = some_block(p.parse_block()?)
+    s.then = some_block(p.parse_body()?)
     // An else may start the next line.
     if p.is(Kind.Newline) && p.peek(1).kind == Kind.Else { p.next() }
     if p.got(Kind.Else) {
         if p.is(Kind.If) {
             s.else_ = some_stmt(Stmt.IfStmt(p.parse_if()?))
         } else {
-            s.else_ = some_stmt(Stmt.Block(p.parse_block()?))
+            s.else_ = some_stmt(Stmt.Block(p.parse_body()?))
         }
     }
     return Ok(s)
@@ -1424,7 +1464,7 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: own List[Attr
         s.pattern = some_pat(p.parse_pattern()?)
         discard p.expect(Kind.In)?
         s.iter = some_expr(p.parse_header_expr()?)
-        s.body = some_block(p.parse_block()?)
+        s.body = some_block(p.parse_body()?)
         return Ok(Stmt.ForStmt(s))
     }
     if p.is(Kind.While) {
@@ -1441,7 +1481,7 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: own List[Attr
             s.mut_ = mut_
         }
         s.cond = some_expr(p.parse_header_expr()?)
-        s.body = some_block(p.parse_block()?)
+        s.body = some_block(p.parse_body()?)
         return Ok(Stmt.WhileStmt(s))
     }
     discard p.expect(Kind.Loop)?
@@ -2406,7 +2446,7 @@ fn (p: mut Parser) parse_arm_body() -> Result[Expr, Bail] {
     }
     let mut stmts = [Stmt][]
     stmts.push(s or return bail())
-    return Ok(Expr.BlockExpr(BlockExpr{ block: some_block(Block{ at: at, stmts: stmts, end: at }), bare: true }))
+    return Ok(Expr.BlockExpr(BlockExpr{ block: some_block(Block{ at: at, stmts: stmts, end: at, arrow: false }), bare: true }))
 }
 
 // ---------------------------------------------------------------------

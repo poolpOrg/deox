@@ -432,7 +432,7 @@ fn halt() -> never {
 }
 
 fn main() {
-    print(f"{ticks()} {word()} {widths(1, 2, 3, 4)} {root(4.0)}")
+    println(f"{ticks()} {word()} {widths(1, 2, 3, 4)} {root(4.0)}")
     let mut x: u64 = 0
     unsafe { store(&x, 1, Flags.from_bits(0), 0 as ffi.c_int) }
     spin(3)

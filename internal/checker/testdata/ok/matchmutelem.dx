@@ -4,7 +4,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 enum Inner {
     Leaf(x: string, y: string)
@@ -72,8 +72,8 @@ fn main() {
     xs.push(Msg.Num(41))
     for round in 0..2 {
         for i in 0..xs.len() { step(&xs, i) }
-        for m in xs { print(show(m)) }
-        print(f"round {round}")
+        for m in xs { println(show(m)) }
+        println(f"round {round}")
     }
 
     let mut table = [string, Msg]{}
@@ -88,7 +88,7 @@ fn main() {
     if let Pair(a, b) = mut table["k"] {
         grow(&b, a)
     }
-    print(show(table["k"]))
+    println(show(table["k"]))
 
     let mut left = 3
     while let Num(n) = mut xs[4] {
@@ -96,6 +96,6 @@ fn main() {
         n += left
         left -= 1
     }
-    print(show(xs[4]))
-    print("end")
+    println(show(xs[4]))
+    println("end")
 }

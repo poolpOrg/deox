@@ -16,12 +16,12 @@ fn main() {
     for n in 2..4 {
         let mut sb = ""
         for _ in 0..n * 2 - 1 { sb.push("a") }
-        if let Ok(_) = check(sb) { print("short") } else { print("long") }
+        if let Ok(_) = check(sb) { println("short") } else { println("long") }
     }
     if let Some(c) = first(f"{7}") {
-        if c == 'x' { print("x") } else if let Ok(_) = check(f"{c}") { print("other") }
+        if c == 'x' { println("x") } else if let Ok(_) = check(f"{c}") { println("other") }
     }
     let label = if let Ok(s) = check("ab" + "c") { "short" } else { "long" }
-    print(label)
-    if let Some(_) = first("" + "") { print("some") } else { print("none") }
+    println(label)
+    if let Some(_) = first("" + "") { println("some") } else { println("none") }
 }

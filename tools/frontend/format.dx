@@ -767,6 +767,8 @@ fn lit_text(l: BasicLit) -> string {
 // on one, else a statement a line. A one-line block whose statement a
 // too-long line had wrapped (see fit) opens, as it would on the next run.
 fn (p: mut Printer) block(b: Block) -> string {
+    // A body written => stmt stays so, as a braced one stays braced.
+    if b.arrow && b.stmts.len() == 1 { return "=> " + p.stmt(b.stmts[0]) }
     if p.one_line(b.at, b.end) {
         if b.stmts.len() == 0 { return "{ }" }
         let ci = p.ci

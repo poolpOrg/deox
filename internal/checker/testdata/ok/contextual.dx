@@ -30,15 +30,15 @@ fn main() {
     let ch = chan int(1)
     ch <- larger(3, 4)
     select {
-        v = <-ch => print(f"{route} {default} {d} {borrow} {v or 0}")
-        _        => print("none")
+        v = <-ch => println(f"{route} {default} {d} {borrow} {v or 0}")
+        _        => println("none")
     }
     select {
         v = <-ch => {
-            print(f"{v or 0}")
+            println(f"{v or 0}")
         }
         _ => {
-            print("empty")
+            println("empty")
         }
     }
 }

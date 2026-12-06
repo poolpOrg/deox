@@ -4,8 +4,8 @@
 fn main() {
     let f: Option[fn(int) -> int] = Some(fn(x) => x + 1)
     let g: Option[fn(int) -> int] = None
-    print(f"{f == None} {g != None}")
-    print(f"{f == g}")                              // ERROR "cannot compare values of type Option[fn(int) -> int] with ==; Option[fn(int) -> int] is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None"
+    println(f"{f == None} {g != None}")
+    println(f"{f == g}")                              // ERROR "cannot compare values of type Option[fn(int) -> int] with ==; Option[fn(int) -> int] is compared through what it holds, which has no ==; ask which variant it is with a match, or with == None"
     let n = 3
-    print(f"{n == None}")                           // ERROR "mismatched types int and T?"
+    println(f"{n == None}")                           // ERROR "mismatched types int and T?"
 }

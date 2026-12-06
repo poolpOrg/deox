@@ -19,9 +19,9 @@ fn main() {
     let mut s = no_names()
     let mut m = no_ages()
     let w = wanted()
-    print(f"{l.len()} {s.len()} {m.len()} {w.len()}")
+    println(f"{l.len()} {s.len()} {m.len()} {w.len()}")
     l.push(1)
     discard s.insert("a")
     m["b"] = 2
-    print(f"{l.len()} {s.len()} {m.len()}")
+    println(f"{l.len()} {s.len()} {m.len()}")
 }

@@ -12,9 +12,9 @@ fn name_of[U: unit](x: f64[U]) -> string {
 fn main() {
     let d: f64[m] = 1.0
     let plain = 2.0
-    print(units.name(d))
-    print(units.name(plain))            // ERROR "units.name of a value of type f64: it has no unit; units.name takes a number with one, an f64[m]"
-    print(units.name("m"))              // ERROR "it is not a number; units.name takes a number with a unit, an f64[m]"
-    print(units.name(d, d))             // ERROR "units.name takes one number with a unit, units.name(x)"
-    print(name_of(d))
+    println(units.name(d))
+    println(units.name(plain))            // ERROR "units.name of a value of type f64: it has no unit; units.name takes a number with one, an f64[m]"
+    println(units.name("m"))              // ERROR "it is not a number; units.name takes a number with a unit, an f64[m]"
+    println(units.name(d, d))             // ERROR "units.name takes one number with a unit, units.name(x)"
+    println(name_of(d))
 }

@@ -213,7 +213,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..append":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
-	case "prelude..eprint":
+	case "prelude..eprint", "prelude..eprintln":
 		body = "dx_eprint(p_s);"
 	case "os..pid":
 		body = "return (dx_int)getpid();"

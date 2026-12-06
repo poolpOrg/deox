@@ -2,7 +2,7 @@ struct Res {
     name: string
 }
 
-fn (r: own Res) drop() => print(f"drop {r.name}")
+fn (r: own Res) drop() => println(f"drop {r.name}")
 
 fn name_of(r: Res) -> string => r.name.copy()
 
@@ -15,9 +15,9 @@ fn label(s: string, short: bool) -> int {
 
 fn main() {
     let a = Res{ name: "a" }
-    print(pick(a, false))
-    print(pick(a, true))
-    print(pick(a, false))
+    println(pick(a, false))
+    println(pick(a, true))
+    println(pick(a, false))
     let n = match 2 {
         1 => name_of(a)
         _ => name_of(match true {
@@ -25,6 +25,6 @@ fn main() {
             false => Res{ name: "never" }
         })
     }
-    print(f"{n} {label("abc", true)} {label("abc", false)}")
-    print("end")
+    println(f"{n} {label("abc", true)} {label("abc", false)}")
+    println("end")
 }

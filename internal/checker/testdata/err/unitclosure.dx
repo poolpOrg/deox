@@ -14,5 +14,5 @@ fn main() {
         if n > 0 { return 1 }
         n += 1
     })  // ERROR "closure must return a int on every path"
-    print(f"{n} {r} {s}")
+    println(f"{n} {r} {s}")
 }

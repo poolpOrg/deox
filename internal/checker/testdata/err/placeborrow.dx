@@ -40,11 +40,11 @@ fn touch(m: mut Machine) { m.count += 1 }
 fn rename(a: mut Noisy, b: mut Noisy) { a.name = "a"; b.name = "b" }
 fn both(m: mut Machine, n: mut Noisy) { m.count += 1; n.name = "n" }
 fn grow(xs: mut List[int], n: mut int) { xs.push(n) }
-fn show(s: string, f: fn() -> int) { print(f"{s}{f()}") }
-fn run(xs: mut List[Noisy], f: fn() -> int) { print(f"{f()}") }
+fn show(s: string, f: fn() -> int) { println(f"{s}{f()}") }
+fn run(xs: mut List[Noisy], f: fn() -> int) { println(f"{f()}") }
 fn wipe(xs: mut List[Noisy]) -> int { xs.clear(); return 0 }
-fn keep(xs: own List[Noisy], f: fn() -> int) { discard xs; print(f"{f()}") }
-fn drain(xs: own List[Noisy], n: Noisy) { discard xs; print(n.name) }
+fn keep(xs: own List[Noisy], f: fn() -> int) { discard xs; println(f"{f()}") }
+fn drain(xs: own List[Noisy], n: Noisy) { discard xs; println(n.name) }
 
 // A borrow into a variant's payload holds the field the enum is in.
 fn payload(m: mut Machine) {
@@ -52,13 +52,13 @@ fn payload(m: mut Machine) {
         Running(job) => {
             m.state = State.Idle  // ERROR "cannot assign through m.state while job borrows m.state"
             m.other = Noisy{ name: "fine" }
-            print(job.name)
+            println(job.name)
         }
         Idle         => { }
     }
     if let Running(job) = m.state {
         m.state = State.Idle  // ERROR "cannot assign through m.state while job borrows m.state"
-        print(job.name)
+        println(job.name)
     }
 }
 
@@ -72,7 +72,7 @@ fn whole(m: mut Machine, y: own Machine) {
     m = y
     m.other = Noisy{ name: "no" }
     m.other.name = "no"
-    print(o.name)
+    println(o.name)
 }
 
 fn moved() {
@@ -80,7 +80,7 @@ fn moved() {
     let n = m.list.get(0) or return
     m.count += 1
     eat(m)
-    print(n.name)
+    println(n.name)
 }
 
 // A borrow of an element holds the collection, whichever element.
@@ -90,13 +90,13 @@ fn element(m: mut Machine) {
     m.list.push(Noisy{ name: "more" })
     m.list[1].name = "x"
     m.list = [Noisy][]
-    print(e.name)
+    println(e.name)
     let f = m.list[0].name
     m.list.clear()
-    print(f)
+    println(f)
     let w = m.first() or return
     m.count += 1
-    print(w.name)
+    println(w.name)
 }
 
 // A borrow derived from a borrow local holds the longer path.
@@ -105,13 +105,13 @@ fn reborrow(m: mut Machine) {
     let b = a.field
     m.other = Noisy{ name: "fine" }
     m.inner.field = Noisy{ name: "no" }
-    print(b.name)
+    println(b.name)
 }
 
 fn reborrow_inner(m: mut Machine) {
     {
         let a = m.inner
-        print(a.field.name)
+        println(a.field.name)
     }
     let b = {
         let a = m.inner
@@ -120,7 +120,7 @@ fn reborrow_inner(m: mut Machine) {
     m.inner.hits += 1
     m.inner.field = Noisy{ name: "no" }
     m.inner = Inner{ field: Noisy{ name: "no" }, hits: 0 }
-    print(b.name)
+    println(b.name)
 }
 
 // A value joined from two places holds both.
@@ -138,7 +138,7 @@ fn joined(m: mut Machine, u: mut Machine, c: bool) {
     }
     m.list.clear()
     u.list.clear()
-    print(f"{r.name}{s.name}{t.name}")
+    println(f"{r.name}{s.name}{t.name}")
 }
 
 // A borrow that leaves a match arm or a block still holds its place.
@@ -150,7 +150,7 @@ fn leaves(m: mut Machine) {
     m.state = State.Idle
     let k = if let Some(n) = m.list.get(0) { n } else { return }
     m.list.clear()
-    print(f"{j.name}{k.name}")
+    println(f"{j.name}{k.name}")
 }
 
 fn local() {
@@ -159,7 +159,7 @@ fn local() {
         t.push("a")
         t.get(0) or return  // a value: a copy, not a borrow (ok/tempowner.dx)
     }
-    print(r)
+    println(r)
 }
 
 // The elements of a tuple subject each hold their own place.
@@ -170,7 +170,7 @@ fn pair(m: mut Machine, u: mut Machine) {
             u.list.clear()        // ERROR "cannot call clear on u.list while item borrows u.list"
             m.list.clear()
             u.state = State.Idle
-            print(f"{job.name}{item.name}")
+            println(f"{job.name}{item.name}")
         }
         _ => { }
     }
@@ -182,7 +182,7 @@ fn fields(m: mut Machine) {
         Inner{ field, hits: _ } => {
             m.inner.hits += 1
             m.inner.field = Noisy{ name: "no" }  // ERROR "cannot assign through m.inner.field while field borrows m.inner.field"
-            print(field.name)
+            println(field.name)
         }
     }
 }
@@ -205,7 +205,7 @@ fn loops(m: mut Machine) {
     for i in 0..3 {
         let e = m.list.get(i as int) or break
         m.list.push(Noisy{ name: "next" })
-        print(e.name)
+        println(e.name)
     }
 }
 
@@ -219,9 +219,9 @@ fn calls(m: mut Machine) {
     grow(&m.nums, &m.nums[0])                   // ERROR "m.nums is borrowed mutably and used again in the same call"
     swap(&m.count, &m.count)                    // ERROR "m.count is borrowed mutably and used again in the same call"
     swap(&m.nums[0], &m.nums[1])                // ERROR "m.nums is borrowed mutably and used again in the same call"
-    print(f"{sum(m.nums, more(&m.nums))}")      // ERROR "m is changed here while another operand of the same call borrows from it"
-    print(f"{sum(m.nums[..], more(&m.nums))}")  // ERROR "m is changed here while another operand of the same call borrows from it"
-    print(f"{sum(m.nums, more(&m.other_nums))}")
+    println(f"{sum(m.nums, more(&m.nums))}")      // ERROR "m is changed here while another operand of the same call borrows from it"
+    println(f"{sum(m.nums[..], more(&m.nums))}")  // ERROR "m is changed here while another operand of the same call borrows from it"
+    println(f"{sum(m.nums, more(&m.other_nums))}")
 }
 
 // A value in a map is all of the map, like an element of a list.
@@ -231,7 +231,7 @@ fn maps(t: mut Table) {
     t.rows["b"] = [int][]
     t.rows.clear()
     t.rows["a"].push(1)
-    print(f"{row.len()}")
+    println(f"{row.len()}")
 }
 
 // A closure handed to a call uses what it captures.
@@ -243,7 +243,7 @@ fn closures() {
     show(xs[0].name, fn() => wipe(&xs))  // ERROR "xs is changed here while another operand of the same call borrows from it"
     let first = xs.get(0) or return
     show("s", fn() => wipe(&xs))
-    print(first.name)
+    println(first.name)
 }
 
 fn consumed() {

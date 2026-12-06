@@ -56,5 +56,5 @@ fn main() {
     check(index_of_least(pts[..]) == 2, "through T: ordered")
     let shapes = [Shape.Dot, Shape.Rect(2, 1), Shape.Rect(1, 7)]
     check(index_of_least(shapes[..]) == 2, "an enum through T: ordered")
-    print("derived order: ok")
+    println("derived order: ok")
 }
