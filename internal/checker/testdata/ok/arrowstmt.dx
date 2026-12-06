@@ -16,6 +16,13 @@ fn nearest(a: bool, b: bool) -> string {
     return out
 }
 
+// Braces give it to the outer one.
+fn outer(a: bool, b: bool) -> string {
+    let mut out = "none"
+    if a { if b => out = "both" } else => out = "not a"
+    return out
+}
+
 // An if after a function's => is the statement it is in a block.
 fn shout(loud: bool) => if loud => print("HEY")
 
@@ -60,4 +67,5 @@ fn main() {
     if false => print("no")
     else => print(f"{sign(-1)} {sign(0)} {sign(1)} {total} {i} {v} {w} {d} {hits} {pairs} {left}")
     print(f"{nearest(true, true)} {nearest(true, false)} {nearest(false, true)} {pick(1)} {pick(0)}")
+    print(f"{outer(true, true)} {outer(true, false)} {outer(false, true)}")
 }

@@ -188,7 +188,7 @@ func TestPrograms(t *testing.T) {
 		},
 		{
 			file:    "arrowstmt.dx",
-			wantOut: "even 2\neven 4\nfive\neven 6\n1\n3\n4\ngot 7 14\nHEY\nneg zero pos 21 3 big 3 yes 5 16 0\nboth a only none some none\n",
+			wantOut: "even 2\neven 4\nfive\neven 6\n1\n3\n4\ngot 7 14\nHEY\nneg zero pos 21 3 big 3 yes 5 16 0\nboth a only none some none\nboth none not a\n",
 		},
 		{
 			file:    "shortforms.dx",

@@ -520,7 +520,10 @@ expression, an assignment or a send, or a statement with a body of its
 own, an `if` or a loop, in either form, so that a loop in a loop, an
 `if` in a loop and a loop in an `if` each take one `=>` after another.
 An `if` so written is a value where one is wanted, as its braced form
-is, and an `else` belongs to the nearest `if` (SYNTAX §8). A loop is
+is. An `else` belongs to the nearest `if` that has none:
+`if a => if b => x else => y` is `if a { if b { x } else { y } }`, and
+the outer `if` takes it when the inner one is in braces,
+`if a { if b => x } else => y` (SYNTAX §8). A loop is
 not an expression, so it does not follow a function's `=>` or a `match`
 arm's.
 

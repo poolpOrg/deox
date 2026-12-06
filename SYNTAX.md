@@ -757,7 +757,7 @@ it is written in a block, and after `=>`, a `{` opens one. A function's
 `=>` and an arm's take what they took, and so no loop. The two forms mix, `if c { ... } else => x`, and an
 `else` may begin the next line after either. An `else` belongs to the
 nearest `if` that has none: in `if a => if b => x else => y`, the inner
-one. `loop`, `with` and `unsafe` take a block only.
+one, and braces give it to the outer, `if a { if b => x } else => y`. `loop`, `with` and `unsafe` take a block only.
 
 An arm may carry a guard, `pattern if cond =>`: the arm is taken when
 the pattern matches and the condition holds, and the arms below are

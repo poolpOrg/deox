@@ -347,11 +347,22 @@ func TestArrowBodies(t *testing.T) {
 	if b := body("for x in xs => { f(x) }")[0].(*ast.ForStmt).Body; b.Arrow {
 		t.Error("=> { ... } is the block")
 	}
-	// An else belongs to the nearest if.
+	// An else belongs to the nearest if (the user's decision, #900).
 	outer := body("if a => if b => f() else => g()")[0].(*ast.IfStmt)
 	inner, ok := arrow(outer.Then).(*ast.IfStmt)
 	if !ok || outer.Else != nil || inner.Else == nil {
 		t.Fatalf("the else should be the inner if's: %s", ast.Sprint(outer))
+	}
+	// Braces give it to the outer one.
+	outer = body("if a { if b => f() } else => g()")[0].(*ast.IfStmt)
+	inner, ok = outer.Then.Stmts[0].(*ast.IfStmt)
+	if !ok || outer.Else == nil || inner.Else != nil {
+		t.Fatalf("the else should be the outer if's: %s", ast.Sprint(outer))
+	}
+	// And so through a loop between the two.
+	outer = body("if a => for x in xs => if b => f() else => g()")[0].(*ast.IfStmt)
+	if outer.Else != nil {
+		t.Fatalf("the else should be the innermost if's: %s", ast.Sprint(outer))
 	}
 	// A guard is not a body: p if c => x is an arm with a guard, and an
 	// arm's body may be an if written with =>.
