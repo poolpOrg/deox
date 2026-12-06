@@ -114,6 +114,7 @@ the end of a process under AddressSanitizer reports it.</p>
 <ul>
 <li><a href="#Device.run"><code>pub fn (d: Device) run(kernel: fn(int), n: int) -&gt; ()!</code></a></li>
 <li><a href="#Device.name"><code>pub fn (d: Device) name() -&gt; string</code></a></li>
+<li><a href="#Device.has_f64"><code>pub fn (d: Device) has_f64() -&gt; bool</code></a></li>
 <li><a href="#Device.allocated"><code>pub fn (d: Device) allocated() -&gt; u64</code></a></li>
 <li><a href="#Device.upload"><code>pub fn (d: Device) upload[T: trivial](xs: []T) -&gt; Buffer[T]!</code></a></li>
 <li><a href="#Device.zeroed"><code>pub fn (d: Device) zeroed[T: trivial](n: int) -&gt; Buffer[T]!</code></a></li>
@@ -293,6 +294,13 @@ parameters, which this declaration cannot say (SPEC §6.5).</p>
 <div class="method">
 <pre>pub fn (d: <a href="#Device">Device</a>) name() -&gt; string</pre>
 <p>The device&#39;s name, as the driver gives it.</p>
+</div>
+<h4 id="Device.has_f64"><a href="#Device.has_f64">fn (Device) has_f64</a></h4>
+<div class="method">
+<pre>pub fn (d: <a href="#Device">Device</a>) has_f64() -&gt; bool</pre>
+<p>Whether a kernel on f64s runs on the device: gpu.cpu() always, a
+Vulkan device when it has shaderFloat64, which Metal under MoltenVK
+and many phones&#39; GPUs do not.</p>
 </div>
 <h4 id="Device.allocated"><a href="#Device.allocated">fn (Device) allocated</a></h4>
 <div class="method">
