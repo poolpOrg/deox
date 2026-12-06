@@ -60,7 +60,7 @@ fn product_on(dev: gpu.Device, n: size, a: List[f32], b: List[f32]) -> Result[Li
 fn main() -> Result[(), gpu.Error] {
     let host = gpu.cpu()
     let dev = gpu.open_flushing()?
-    let mut xs = List[u32]()
+    let mut xs = [u32][]
     for k in 0..4096 { xs.push((k * 7 + 3) as u32 % 1000) }
     let h = reduce_on(host, xs)?
     let d = reduce_on(dev, xs)?
@@ -74,8 +74,8 @@ fn main() -> Result[(), gpu.Error] {
     print(f"reduce: {xs.len() / 64} groups of 64, {bad} differ")
 
     let n: size = 64
-    let mut a = List[f32]()
-    let mut b = List[f32]()
+    let mut a = [f32][]
+    let mut b = [f32][]
     for k in 0..n * n {
         a.push(((k * 5) % 7) as f32 - 3.0)
         b.push(((k * 3) % 11) as f32 - 5.0)

@@ -863,7 +863,7 @@ fn wait_long(names: List[string], done: sync.WaitGroup) {
 }
 
 @test fn a_task_parked_at_the_end_leaks_nothing() {
-    let mut names = List[string]()
+    let mut names = [string][]
     for i in 0..100 { names.push(f"a name that is on the heap {i}") }
     let done = sync.wait_group()
     done.add(1)

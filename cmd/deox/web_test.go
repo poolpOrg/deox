@@ -434,7 +434,7 @@ fn main() {
             let back = echo(s)
             print(f"{back == s} {back.len()} {units(s)}")
         }
-        let mut buf = List[u8]()
+        let mut buf = [u8][]
         for i in 0..32 {
             buf.push(i as u8)
         }
@@ -537,7 +537,7 @@ fn show(r: Result[js.Value, js.Error]) -> string {
 }
 
 fn main() {
-    let none = List[js.Value]()
+    let none = [js.Value][]
     let mut o = js.null()
     unsafe {
         o = make(3.0)
@@ -555,7 +555,7 @@ fn main() {
     let s = js.Value.from_string("héllo")
     let text = s.as_string() or ""
     print(f"{text} {s.as_f64() == None} {s.as_bool() == None} {js.Value.from_bool(true).as_bool() or false}")
-    let back = js.Value.from_bytes([1 as u8, 2, 3]).bytes() or List[u8]()
+    let back = js.Value.from_bytes([1 as u8, 2, 3]).bytes() or [u8][]
     print(f"{back.len()} {back[2]} {s.bytes() == None}")
     let a = js.array()
     a.push(o.copy())

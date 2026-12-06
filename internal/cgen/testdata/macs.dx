@@ -80,7 +80,7 @@ fn run_keyed[H: hash.Hash + copyable](h: H, op: string, f: List[string]) -> Resu
         if f.len() != 6 { return Err("hkdf-multi takes six fields") }
         let prk = hkdf.extract(h, field(f.get(3) or "")?, field(f.get(2) or "")?)
         let n = number(f.get(4) or "")?
-        let mut out = List[string]()
+        let mut out = [string][]
         for info in strings.split(f.get(5) or "", ",") {
             match hkdf.expand(h, prk, field(info)?, n) {
                 Ok(okm)                  => out.push(hex.encode(okm))

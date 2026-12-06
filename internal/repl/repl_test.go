@@ -46,7 +46,7 @@ x.len()
 `, "x: int\nx: string\nint\n", ""},
 		{"one input cannot declare a name twice", `let y = 1; let y = 2
 `, "", "[1]:1:16: y is already declared at [1]:1:5; rename one of them\n"},
-		{"an expression is shown by borrow", `let xs = List[int]()
+		{"an expression is shown by borrow", `let xs = [int][]
 xs
 xs
 let ys = xs
@@ -58,7 +58,7 @@ xs
 let b = a + "s"
 let b = 2
 `, "a: int\nb: int\n", "[2]:1:11: mismatched types int and string; there are no implicit conversions, convert one side explicitly\n"},
-		{"a continued input", `let mut xs = List[int]()
+		{"a continued input", `let mut xs = [int][]
 for i in 0..5 {
     xs.push(i * i)
 }

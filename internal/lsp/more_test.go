@@ -1096,7 +1096,7 @@ fn count[T: fields[List[E: Show]]](v: T) -> int {
     for f in fields[T] {
         n += match type f.type {
             List[E: Show] => {
-                let xs = List[E]()
+                let xs = List[E].with_capacity(1)
                 xs.len() as int
             }
         }
@@ -1104,7 +1104,7 @@ fn count[T: fields[List[E: Show]]](v: T) -> int {
     return n
 }
 struct Good { tags: List[Tag] }
-fn main() { discard count(Good{ tags: List[Tag]() }) }
+fn main() { discard count(Good{ tags: [Tag][] }) }
 `
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
@@ -1114,7 +1114,7 @@ fn main() { discard count(Good{ tags: List[Tag]() }) }
 		t.Fatalf("the test program does not check: %+v", ds)
 	}
 	var loc *Location
-	c.must("textDocument/definition", where(path, at(t, src, "E]()", 0, 0)), &loc)
+	c.must("textDocument/definition", where(path, at(t, src, "E].with", 0, 0)), &loc)
 	start := at(t, src, "E: Show] =>", 0, 0)
 	want := Location{URI: uriOf(path), Range: Range{Start: start, End: Position{Line: start.Line, Character: start.Character + 1}}}
 	if loc == nil || *loc != want {
@@ -1144,7 +1144,7 @@ fn count[T: fields[List[E: Show]]](v: T) -> int {
     return n
 }
 struct Good { tags: List[Tag] }
-fn main() { discard count(Good{ tags: List[Tag]() }) }
+fn main() { discard count(Good{ tags: [Tag][] }) }
 `
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))

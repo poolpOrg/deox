@@ -86,7 +86,7 @@ fn sum(xs: List[string]) -> Result[int, Error] {
 
 fn main() {
     let g = Guard{ name: "the frame that owns xs" }
-    let mut xs = List[string]()
+    let mut xs = [string][]
     for i in 0..100 { xs.push(f"item number {i}") }
     discard sum(xs)
     eprint(g.name)

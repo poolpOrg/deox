@@ -70,7 +70,7 @@ func TestNegativeIndices(t *testing.T) {
 				src := "import \"encoding/binary\"\nimport \"slices\"\nimport \"strings\"\n\n" +
 					"fn neg(k: int) -> int { return 0 - k }\n\n" +
 					"@wire(le) @size(4) struct Pair {\n    a: u16\n    b: u16\n}\n\n" +
-					"fn three() -> List[int] {\n    let mut xs = List[int]()\n    for i in 1..=3 { xs.push(i) }\n    return xs\n}\n\n" +
+					"fn three() -> List[int] {\n    let mut xs = [int][]\n    for i in 1..=3 { xs.push(i) }\n    return xs\n}\n\n" +
 					"fn main() {\n    let n = neg(1)\n    " + tc.body + "\n}\n"
 				info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "neg.dx", []byte(src))
 				if len(errs) > 0 {

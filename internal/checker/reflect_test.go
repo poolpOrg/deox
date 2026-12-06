@@ -35,7 +35,7 @@ pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 		"cmd/main.dx": `import "example.com/m/shape"
 
 fn names[T: fields[formattable]](v: T) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for f in fields[T] { out.push(f"{f.name}={f.get(v)}") }
     return out
 }
@@ -607,8 +607,8 @@ fn notgeneric[T: fields[Point[E: Show]]](v: T) { }
 struct Good { tags: List[Tag], best: Option[Tag] }
 struct Bad { ints: List[int] }
 fn main() {
-    discard shows(Good{ tags: List[Tag](), best: None })
-    discard shows(Bad{ ints: List[int]() })
+    discard shows(Good{ tags: [Tag][], best: None })
+    discard shows(Bad{ ints: [int][] })
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
