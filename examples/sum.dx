@@ -114,7 +114,7 @@ fn report(done: List[Done]) -> bool {
         match d.outcome {
             Digest(hex) => print(f"{hex}  {d.name}")
             Failed(why) => {
-                eprint(f"sum: {d.name}: {why}")
+                print(f"sum: {d.name}: {why}", to: os.stderr())
                 ok = false
             }
         }

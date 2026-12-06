@@ -409,7 +409,7 @@ func hostedBuiltin(fn *types.Func) bool {
 		"math/random", "crypto/rand", "internal/cpu", "hash", "runtime/sim":
 		return true
 	case "prelude":
-		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "eprint" || fn.Name() == "close")
+		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "println" || fn.Name() == "eprint" || fn.Name() == "close")
 	}
 	return strings.HasPrefix(fn.Pkg.Path, "os/")
 }

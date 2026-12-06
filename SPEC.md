@@ -1963,6 +1963,51 @@ or as an interpolation of an f-string all of whose interpolations
 are, nor for the host itself, nor for the words after a script, which
 the shell gives it as `$0`, `$1`, and so on.
 
+### 5.5 Printing
+
+`println(s)` writes the string `s` and a newline to standard output,
+in one piece: lines printed by different tasks do not interleave, and
+nothing is buffered. `print(s)` writes `s` alone, so that two calls
+write on one line. `eprint(s)` writes a line to standard error.
+
+Implementation status: `print` still adds the newline, as it did
+before `println` existed, so that the programs written with it keep
+their output while they move to `println` (#899). It stops when they
+have. New code writes `println` for a line.
+
+`println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
+call of its `write`, with `s` and the newline as one string for
+`println`. The destination is anything with a method `write(data:
+string)` that returns a `Result`, which is what an `io.Writer` has:
+`os.stderr()` and `os.stdout()`, a file, a socket, a buffer, a type of
+the program's own.
+
+```
+println("listening")
+println("cannot bind", to: os.stderr())
+println("hello", to: conn)
+println("a line of the report", to: &buffer)
+```
+
+- **The name is required and comes last.** A second argument without
+  it reads as a second thing to print, and is refused with the name it
+  needs.
+- **`&` says the destination changes**, as it does for any argument:
+  it is written `&w` when `w`'s `write` takes its receiver by `mut`,
+  as a buffer's does, and without it when the write changes nothing of
+  `w`, as a file's or a socket's does. The other spelling is refused.
+- **A failed write is dropped**, as one to standard output is:
+  neither function returns anything. This is their contract, not an
+  exception to §7.5: a program that must know whether the line went
+  out calls `w.write(...)` and handles its result.
+- **The call is the method call.** `println(s, to: w)` is `w.write(s +
+  "\n")` with its result dropped, and the compiler checks it as that:
+  `w` is evaluated before `s`, a write that parks parks the task, the
+  effects of the write are the call's, and the line is as whole as one
+  call of `write` makes it. It needs nothing of the system, so it
+  works on a freestanding target and in WebAssembly wherever the
+  destination does.
+
 ## 6. Concurrency
 
 ### 6.1 Tasks
@@ -3174,7 +3219,7 @@ builder they replace, which #608 step 6 removes once std pushes to
 strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
-eprint, assert, panic; a for loop also walks a map's pairs and a set's
+println, eprint, assert, panic; a for loop also walks a map's pairs and a set's
 members). The order in which a Map or a Set is walked, by a for loop,
 `keys` or `values`, is unspecified and differs from one run of a
 program to the next, deliberately, as in Go: code that needs an order
