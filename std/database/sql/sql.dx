@@ -42,7 +42,7 @@ pub enum Value {
     /// An integer.
     Int(v: i64)
     /// A float.
-    Float(v: f64)
+    Float(v: float)
     /// Text.
     Text(v: string)
     /// Bytes that are not text.
@@ -63,7 +63,7 @@ pub fn int(v: int) -> Value => Int(v as i64)
 pub fn int64(v: i64) -> Value => Int(v)
 
 /// A float value.
-pub fn float(v: f64) -> Value => Float(v)
+pub fn float(v: float) -> Value => Float(v)
 
 /// A boolean value.
 pub fn bool(v: bool) -> Value => Bool(v)
@@ -545,10 +545,10 @@ pub fn (r: Row) int(i: int) -> i64! {
 }
 
 /// Column i as a float: a float or an integer column.
-pub fn (r: Row) float(i: int) -> f64! {
+pub fn (r: Row) float(i: int) -> float! {
     return match r.values.get(i) {
         Some(Float(v)) => Ok(v)
-        Some(Int(v))   => Ok(v as f64)
+        Some(Int(v))   => Ok(v as float)
         _              => Err(r.wrong(i, "a float"))
     }
 }
@@ -614,7 +614,7 @@ pub fn (r: Row) opt_int(i: int) -> i64?! {
 }
 
 /// Column i as a float, or None when it is NULL.
-pub fn (r: Row) opt_float(i: int) -> f64?! {
+pub fn (r: Row) opt_float(i: int) -> float?! {
     if r.is_null(i) { return Ok(None) }
     return Ok(Some(r.float(i)?))
 }
@@ -635,7 +635,7 @@ pub fn (r: Row) opt_blob(i: int) -> string?! {
 pub fn (r: Row) int_by(name: string) -> i64! => r.int(r.named(name)?)
 
 /// The float in the column with this name.
-pub fn (r: Row) float_by(name: string) -> f64! => r.float(r.named(name)?)
+pub fn (r: Row) float_by(name: string) -> float! => r.float(r.named(name)?)
 
 /// The boolean in the column with this name.
 pub fn (r: Row) bool_by(name: string) -> bool! => r.bool(r.named(name)?)

@@ -43,7 +43,7 @@ pub enum Value {
     Bool(bool)
     /// Every number is an f64, so an integer beyond 2^53 loses its low
     /// digits. Parsed, it is finite.
-    Number(f64)
+    Number(float)
     /// A string, unescaped: the text itself, not its JSON spelling. Parsed,
     /// it is valid UTF-8.
     String(string)
@@ -112,7 +112,7 @@ pub fn (v: Value) as_string() -> string? {
 
 /// The value of a Number; None for any other kind, including a String
 /// that holds digits.
-pub fn (v: Value) as_number() -> f64? {
+pub fn (v: Value) as_number() -> float? {
     return match v {
         Number(n) => Some(n)
         _         => None
@@ -456,12 +456,12 @@ fn write_string(s: string, sb: mut string) {
     sb.push_byte('"')
 }
 
-fn write_number(n: f64, sb: mut string) {
+fn write_number(n: float, sb: mut string) {
     if n != n || n > 1.7976931348623157e308 || n < -1.7976931348623157e308 {
         sb.push("null")
         return
     }
-    if n > -9007199254740992.0 && n < 9007199254740992.0 && n == n as int as f64 {
+    if n > -9007199254740992.0 && n < 9007199254740992.0 && n == n as int as float {
         sb.push(f"{n as int}")
         return
     }

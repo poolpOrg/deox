@@ -27,7 +27,7 @@
 
 /// The row as a T: each field from the column its sql tag or its own
 /// name names.
-pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -> T! {
+pub fn (r: Row) scan[T: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]]() -> T! {
     return Ok(T{
         for f in fields[T] {
             let name = f.tag("sql") or f.name
@@ -35,7 +35,7 @@ pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | c
             f: match type f.type {
                 int         => narrow(r.int(i)?)
                 i64         => r.int(i)?
-                f64         => r.float(i)?
+                float       => r.float(i)?
                 bool        => r.bool(i)?
                 string      => r.text(i)?
                 dec.Decimal => r.decimal(i)?
@@ -45,7 +45,7 @@ pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | c
                     None    => None
                 }
                 i64?        => r.opt_int(i)?
-                f64?        => r.opt_float(i)?
+                float?      => r.opt_float(i)?
                 bool?       => if r.is_null(i) { None } else { Some(r.bool(i)?) }
                 string?     => r.opt_text(i)?
             }
@@ -54,7 +54,7 @@ pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | c
 }
 
 /// The next row as a T, or None after the last.
-pub fn (r: mut Rows) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -> T?! {
+pub fn (r: mut Rows) scan[T: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]]() -> T?! {
     return match r.next()? {
         Some(row) => Ok(Some(row.scan[T]()?))
         None      => Ok(None)
@@ -62,7 +62,7 @@ pub fn (r: mut Rows) scan[T: fields[int | i64 | f64 | bool | string | dec.Decima
 }
 
 /// Every row that is left, each as a T.
-pub fn (r: mut Rows) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -> List[T]! {
+pub fn (r: mut Rows) scan_all[T: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]]() -> List[T]! {
     let mut out = [T][]
     while let Some(row) = r.next()? { out.push(row.scan[T]()?) }
     return Ok(out)
