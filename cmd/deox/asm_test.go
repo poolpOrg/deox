@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/poolpOrg/deox/internal/target"
 )
 
 // needAsmHost skips where the host's architecture has no inline
@@ -42,6 +44,43 @@ func TestAsmTrap(t *testing.T) {
 		}
 		if string(out) != "before the trap\n" {
 			t.Errorf("%s backend: stdout: %q", backend, out)
+		}
+	}
+}
+
+// TestAsmTrap386 builds testdata/asmtrap.dx for linux/386 (docs/asm.md,
+// step 7) under both backends, and runs it as TestCrossBuildRuns runs
+// what it builds for 386: ud2 must end it by a signal.
+func TestAsmTrap386(t *testing.T) {
+	slow(t, "cross-builds for linux/386 and runs the result")
+	if target.Host().OS != "linux" {
+		t.Skip("cross-running is tested from Linux")
+	}
+	tg := target.Target{OS: "linux", Arch: "386"}
+	cache, dir := sharedCache(t), t.TempDir()
+	runner, runArgs := crossRunArgs(tg)
+	for _, backend := range []string{"c", "llvm"} {
+		bin := filepath.Join(dir, "trap-"+backend)
+		out, err := deox(t, cache, nil, "build", "-backend="+backend, "-target", tg.String(), "-o", bin, "testdata/asmtrap.dx")
+		if err != nil {
+			if strings.Contains(out, "cannot build for") || strings.Contains(out, "cannot link for") {
+				t.Skipf("no cross toolchain for %s on this machine:\n%s", tg, firstLines(out, 2))
+			}
+			t.Fatalf("build for %s (%s backend): %v\n%s", tg, backend, err, out)
+		}
+		if runner == "" {
+			t.Skipf("built for %s, but nothing is installed to run it", tg)
+		}
+		got, err := exec.Command(runner, runArgs(bin)...).Output()
+		ee, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("%s backend: the trap did not end the program: %v\n%s", backend, err, got)
+		}
+		if ws, ok := ee.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() {
+			t.Errorf("%s backend: the program ended by %v, not by a signal", backend, err)
+		}
+		if string(got) != "before the trap\n" {
+			t.Errorf("%s backend: stdout: %q", backend, got)
 		}
 	}
 }
