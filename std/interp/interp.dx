@@ -182,14 +182,14 @@ pub fn (p: Piecewise) integral(a0: f64, b0: f64) -> f64 {
 /// between the turning points of the piece to the last bit. A piece
 /// that is 0 throughout has none.
 pub fn (p: Piecewise) roots() -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     let n = p.x.len()
     for i in 0..(n - 1) {
         let h = p.x[i + 1] - p.x[i]
         // The turning points of the piece within (0, h), where its
         // derivative, of degree k - 1, is 0, split it into monotone
         // parts.
-        let mut cuts = List[f64]()
+        let mut cuts = [f64][]
         cuts.push(0.0)
         for t in p.turning(i, h) { cuts.push(t) }
         cuts.push(h)
@@ -220,14 +220,14 @@ pub fn (p: Piecewise) roots() -> List[f64] {
 
 // The roots of piece i's derivative strictly inside (0, h), ascending.
 fn (p: Piecewise) turning(i: int, h: f64) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     if p.k < 2 { return out }
     let base = i * (p.k + 1)
     // The derivative 3 c0 s² + 2 c1 s + c2 of a cubic.
     let qa = 3.0 * p.c[base]
     let qb = 2.0 * p.c[base + 1]
     let qc = p.c[base + 2]
-    let mut ts = List[f64]()
+    let mut ts = [f64][]
     if qa == 0.0 {
         if qb != 0.0 { ts.push(-qc / qb) }
     } else {

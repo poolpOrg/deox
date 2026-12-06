@@ -87,15 +87,15 @@ fn bound(fn_name: string) -> f64 {
 }
 
 @test fn against_scipy() {
-    let mut keys = List[string]()
-    let mut worst = Map[string, f64]()
-    let mut at = Map[string, string]()
+    let mut keys = [string][]
+    let mut worst = [string, f64]{}
+    let mut at = [string, string]{}
     for line in strings.lines(vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         let name = w[0].copy()
         let np = params_of(name)
-        let mut ps = List[f64]()
+        let mut ps = [f64][]
         for i in 1..1 + np { ps.push(number(w[i])) }
         let f = w[1 + np].copy()
         let arg = number(w[2 + np])
@@ -201,7 +201,7 @@ fn ks(xs: List[f64], d: Continuous) -> f64 {
         let d = continuous(name, ps[..])
         let mut r = random.seed(seed)
         seed += 1
-        let mut xs = List[f64]()
+        let mut xs = [f64][]
         let mut sum = 0.0
         for _ in 0..n {
             let x = d.sample(&r)
@@ -238,7 +238,7 @@ fn ks(xs: List[f64], d: Continuous) -> f64 {
         let d = discrete(name, ps[..])
         let mut r = random.seed(seed)
         seed += 1
-        let mut counts = Map[int, int]()
+        let mut counts = [int, int]{}
         let mut sum = 0.0
         for _ in 0..n {
             let k = d.sample(&r)
