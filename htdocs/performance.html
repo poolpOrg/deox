@@ -156,7 +156,7 @@
 <li class="claim"><h4>Vectors that mean the same on every target.</h4><p><code>Simd[T, N]</code> and <code>Mask[T, N]</code> are plain values, with operators, loads and stores, shuffles and reductions. Their lanes still trap on overflow, and a load the loop proves in bounds costs no check. The C backend writes GNU C vectors, or a portable loop where the compiler has none; the LLVM backend writes LLVM vectors.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// Eight lanes at a time; each load is one bounds check, proven here.
 fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 &lt;= xs.len() &amp;&amp; i + 8 &lt;= ys.len() {
         acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
         i += 8
@@ -186,7 +186,7 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
   <ul class="claims">
 <li class="claim"><h4>Tables the compiler computes.</h4><p>A package-level value, or a <code>const</code>, computed from ordinary functions on integers and floats is run by the compiler and emitted as read-only data, the same bits on every target, so nothing runs at start-up.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tables.dx">fn crc_table() -&gt; [256]u32 {
     let mut t = [256]u32{}
-    for n in 0 as size..256 {
+    for n in 0..256 {
         let mut c = n as u32
         for _ in 0..8 {
             c = if c &amp; 1 != 0 { 0xedb88320 ^ (c &gt;&gt; 1) } else { c &gt;&gt; 1 }
