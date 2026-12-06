@@ -34,6 +34,7 @@ name=deox tags=2 n_is_42_5=true
 {"n":42.5,"name":"deox","tags":["a","b"]}
 42.5 14.1667 1e-07 6.022141e+23 1.4142135623730951
 true true true
+log: 2 lines, 15 bytes
 cleanup: the guard
 host: panic: integer overflow in +
 `

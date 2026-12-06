@@ -51,7 +51,33 @@ fn trapped[T, E: Error](r: own Result[T, E], op: string) -> T {
 
 /// Writes s and a newline to standard output, at once and whole: lines
 /// from different tasks do not interleave, and nothing is buffered.
+///
+/// With a destination, named to, the line goes there instead: to
+/// anything with a write method, as an io.Writer has, by one call of
+/// it. A destination that its write changes is written &w, as an
+/// argument a function changes is.
+///
+/// As in:
+///
+///     println("listening")
+///     println("cannot bind", to: os.stderr())
+///     println("hello", to: conn)
+///     println("a line of the report", to: &buffer)
+///
+/// A write that fails is dropped, as one to standard output is: a
+/// program that must know calls write itself and reads its result.
+@builtin pub fn println(s: string)
+/// Writes s to standard output, or to the destination named to, as
+/// println does. For now it adds a newline too, as it always has; it
+/// will stop (#899), and print("a") then print("b") will write ab.
+/// Write println where the newline is wanted.
 @builtin pub fn print(s: string)
+
+// What println(s, to: w) is: printed(w.write(s + "\n")), and print's
+// for now. It takes the
+// write's result and drops it. No program names it; the checker writes
+// it.
+fn printed[E](r: own Result[(), E]) { }
 /// Prints a line to standard error.
 @builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.

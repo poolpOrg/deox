@@ -150,10 +150,25 @@ caller keeps them. Chapter 7 covers the two other modes, `mut` and
 
 ## Printing
 
-`print(s)` writes a string and a newline to standard output, and
-`eprint(s)` writes them to standard error. Both take a string, so
+`println(s)` writes a string and a newline to standard output, and
+`eprint(s)` writes them to standard error. `print(s)` does today what
+`println` does, and will soon write the string alone (#899). Both take a string, so
 anything else goes through an f-string: `print(f"{n}")`. The braces
 hold any expression, followed by a format after a colon if you want
 one: `{x:.2f}`, `{n:08b}`, `{s:-10}`.
+
+`println` and `print` take a destination too, by name: `to:` is
+anything with a `write` method, as a file, a socket and standard error
+have. The line is written there by one call of it.
+
+```dx fragment
+println("listening on 8080")
+println("cannot bind 8080", to: os.stderr())    // import "os"
+println("hello", to: conn)                      // a net.Conn
+println("a line of the report", to: &buffer)    // & when write changes it
+```
+
+A write that fails is dropped, as one to standard output is. Where
+that matters, call `write` and read its result (chapter 6).
 
 Next: [types](03-types.md).
