@@ -21,28 +21,28 @@ fn product(xs: []int) -> int {
 
 fn seeded(seed: string) -> Lcg => Lcg{ s: number(seed) as u64 }
 
-fn complex_tensor(g: mut Lcg, shape: []int) -> ComplexTensor[f64] {
+fn complex_tensor(g: mut Lcg, shape: []int) -> ComplexTensor[float] {
     let n = product(shape)
-    let mut re = List[f64].with_capacity(n)
-    let mut im = List[f64].with_capacity(n)
+    let mut re = List[float].with_capacity(n)
+    let mut im = List[float].with_capacity(n)
     for _ in 0..n {
         re.push(g.next())
         im.push(g.next())
     }
-    return of_parts(tensor.from_list[f64](re, shape), tensor.from_list[f64](im, shape))
+    return of_parts(tensor.from_list[float](re, shape), tensor.from_list[float](im, shape))
 }
 
-fn rms_of(z: ComplexTensor[f64]) -> f64 {
+fn rms_of(z: ComplexTensor[float]) -> float {
     let re = z.re.data()
     let im = z.im.data()
     let mut s = 0.0
     for i in 0..re.len() { s += re[i] * re[i] + im[i] * im[i] }
-    return math.sqrt(s / re.len() as f64)
+    return math.sqrt(s / re.len() as float)
 }
 
 // The largest error of z's elements named in w from index at, over
 // ε·rms·log₂ of the length transformed.
-fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
+fn worst_complex(z: ComplexTensor[float], w: []string, at: int, len: int) -> float {
     let scale = eps64 * rms_of(z) * logn(len)
     let re = z.re.data()
     let im = z.im.data()
@@ -78,9 +78,9 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
                 worst = worst_complex(z, w[..], 4, len)
             } else if kind == "m" {
                 let n = product(shape[..])
-                let mut re = List[f64].with_capacity(n)
+                let mut re = List[float].with_capacity(n)
                 for _ in 0..n { re.push(g.next()) }
-                let z = forward_real_n(tensor.from_list[f64](re, shape[..]))
+                let z = forward_real_n(tensor.from_list[float](re, shape[..]))
                 let last = shape.len() - 1
                 assert(z.shape()[last] == shape[last] / 2 + 1, f"rfftn of {w[2]}: {z.shape()[last]} bins")
                 worst = worst_complex(z, w[..], 3, n)
@@ -93,7 +93,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
                 let ys = y.data()
                 let mut s = 0.0
                 for v in ys { s += v * v }
-                let scale = eps64 * math.sqrt(s / ys.len() as f64) * logn(product(shape[..]))
+                let scale = eps64 * math.sqrt(s / ys.len() as float) * logn(product(shape[..]))
                 let mut i: int = 3
                 while i < w.len() {
                     let k = int_of(w[i])
@@ -125,17 +125,17 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
                 let axes = [axis]
                 let z = if inverse { inverse_axes(x, axes[..]) } else { forward_axes(x, axes[..]) }
                 let ls = lines_of(sh[..], axis)
-                let p = Plan[f64].new(ls.l).scalar()
+                let p = Plan[float].new(ls.l).scalar()
                 let re = x.re.data()
                 let im = x.im.data()
                 for k in 0..ls.count {
-                    let mut line = [complex.Complex[f64]][]
+                    let mut line = [complex.Complex[float]][]
                     for j in 0..ls.l { line.push(complex.of(re[ls.at(k, j)], im[ls.at(k, j)])) }
                     if inverse { p.inverse(&line[..]) } else { p.forward(&line[..]) }
                     for j in 0..ls.l {
                         let i = ls.at(k, j)
                         let got = complex.of(z.re.data()[i], z.im.data()[i])
-                        assert(f64.to_bits(got.re) == f64.to_bits(line[j].re) && f64.to_bits(got.im) == f64.to_bits(line[j].im), f"{sh[0]}x{sh[1]}x{sh[2]} along {axis}: line {k}, element {j}: {got} and {line[j]}")
+                        assert(float.to_bits(got.re) == float.to_bits(line[j].re) && float.to_bits(got.im) == float.to_bits(line[j].im), f"{sh[0]}x{sh[1]}x{sh[2]} along {axis}: line {k}, element {j}: {got} and {line[j]}")
                     }
                 }
             }
@@ -149,9 +149,9 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
     for sh in [[300 as int, 256], [40, 7]] {
         let mut g = Lcg{ s: 5 }
         let n = sh[0] * sh[1]
-        let mut data = [f64][]
+        let mut data = [float][]
         for _ in 0..n { data.push(g.next()) }
-        let x = tensor.from_list[f64](data, sh[..])
+        let x = tensor.from_list[float](data, sh[..])
         let z = forward_real_axes(x, [1])
         let bins = sh[1] / 2 + 1
         for k in 0..sh[0] {
@@ -163,7 +163,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
         }
         let back = inverse_real_axes(z, [1], sh[1])
         for k in 0..sh[0] {
-            let mut spec = [complex.Complex[f64]][]
+            let mut spec = [complex.Complex[float]][]
             for j in 0..bins { spec.push(complex.of(z.re.data()[k * bins + j], z.im.data()[k * bins + j])) }
             let want = inverse_real(spec[..], sh[1])
             for j in 0..sh[1] { assert(back.data()[k * sh[1] + j] == want[j], f"irfft of row {k}, value {j}") }
@@ -179,14 +179,14 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
     for n in [1000, 1009, 4096, 6000, 65536] { lengths.push(n as int) }
     for n in lengths {
         let xs = complexes(n, 0)
-        let v = Plan[f64].new(n)
-        let s = Plan[f64].new(n).scalar()
+        let v = Plan[float].new(n)
+        let s = Plan[float].new(n).scalar()
         let mut a = xs
         let mut b = xs
         v.forward(&a[..])
         s.forward(&b[..])
         for k in 0..n {
-            assert(f64.to_bits(a[k].re) == f64.to_bits(b[k].re) && f64.to_bits(a[k].im) == f64.to_bits(b[k].im), f"f64 at {n}, bin {k}")
+            assert(float.to_bits(a[k].re) == float.to_bits(b[k].re) && float.to_bits(a[k].im) == float.to_bits(b[k].im), f"f64 at {n}, bin {k}")
         }
         let mut a32 = [complex.Complex[f32]][]
         for x in xs { a32.push(complex.of(x.re as f32, x.im as f32)) }
@@ -222,24 +222,24 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
         assert(math.abs(p.re.data()[i] - pw.data()[i]) < 1.0e-15 && math.abs(p.im.data()[i]) < 1.0e-15, "z·conj(z) is |z|²")
         assert(math.abs(ab.data()[i] * ab.data()[i] - pw.data()[i]) < 1.0e-15, "abs² is power")
     }
-    let twice = x.mul_real(tensor.full[f64]([7], 2.0)).scale(0.5)
+    let twice = x.mul_real(tensor.full[float]([7], 2.0)).scale(0.5)
     for i in 0..x.re.len() { assert(twice.re.data()[i] == x.re.data()[i], "mul_real broadcast, scale") }
 }
 
 // The vector passes against the scalar ones: one dimension, where the
 // first passes are scalar, and lines in groups, where none is.
 fn bench_line(n: int, vector: bool, times: int) {
-    let p = if vector { Plan[f64].new(n) } else { Plan[f64].new(n).scalar() }
+    let p = if vector { Plan[float].new(n) } else { Plan[float].new(n).scalar() }
     let mut buf = complexes(n, 0)
-    let mut scratch = List[f64].filled(p.scratch_len(), 0.0)
+    let mut scratch = List[float].filled(p.scratch_len(), 0.0)
     for _ in 0..times { p.forward_with(&buf[..], &scratch[..]) }
 }
 
 fn bench_groups(n: int, vector: bool, times: int) {
-    let p = if vector { Plan[f64].new(n) } else { Plan[f64].new(n).scalar() }
+    let p = if vector { Plan[float].new(n) } else { Plan[float].new(n).scalar() }
     let x = complexes(n * group, 0)
-    let mut re = [f64][]
-    let mut im = [f64][]
+    let mut re = [float][]
+    let mut im = [float][]
     for c in x {
         re.push(c.re)
         im.push(c.im)

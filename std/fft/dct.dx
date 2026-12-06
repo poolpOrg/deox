@@ -171,7 +171,7 @@ fn computes_ii(kind: Kind, inverse: bool) -> bool {
 fn self_factor[T: floating](norm: Norm, m: int, inverse: bool) -> T {
     let one = lit[T](1.0)
     match norm {
-        Norm.Ortho    => return (1.0 / math.sqrt(m as f64)) as T
+        Norm.Ortho    => return (1.0 / math.sqrt(m as float)) as T
         Norm.Backward => return if inverse { one / m as T } else { one }
         Norm.Forward  => return if inverse { one } else { one / m as T }
     }
@@ -190,9 +190,9 @@ fn scales[T: floating](norm: Norm, n: int, ii: bool, inverse: bool) -> Scales[T]
     match norm {
         Norm.Ortho    => {
             if ii {
-                return Scales[T]{ first: (1.0 / math.sqrt(4.0 * n as f64)) as T, rest: (1.0 / math.sqrt(2.0 * n as f64)) as T, after: one }
+                return Scales[T]{ first: (1.0 / math.sqrt(4.0 * n as float)) as T, rest: (1.0 / math.sqrt(2.0 * n as float)) as T, after: one }
             }
-            return Scales[T]{ first: (1.0 / math.sqrt(n as f64)) as T, rest: (1.0 / math.sqrt(2.0 * n as f64)) as T, after: one }
+            return Scales[T]{ first: (1.0 / math.sqrt(n as float)) as T, rest: (1.0 / math.sqrt(2.0 * n as float)) as T, after: one }
         }
         Norm.Backward => {
             let c = if inverse { one / (2 * n) as T } else { one }
@@ -340,7 +340,7 @@ fn (p: DctPlan[T]) cos_i(buf: mut []T, scratch: mut []T, inverse: bool) {
     let ortho = is_ortho(p.norm)
     let f = self_factor[T](p.norm, 2 * h, inverse)
     let r2 = math.sqrt(2.0) as T
-    let ends = if ortho { (1.0 / math.sqrt(4.0 * h as f64)) as T } else { f }
+    let ends = if ortho { (1.0 / math.sqrt(4.0 * h as float)) as T } else { f }
     for j in 0..h {
         let a = 2 * j
         let b = 2 * j + 1
