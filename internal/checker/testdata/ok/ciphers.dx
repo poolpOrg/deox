@@ -11,9 +11,9 @@ import "crypto/poly1305"
 
 // The bytes from..from+n-1.
 fn count(from: int, n: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate(from + i)) }
-    return sb.into_string()
+    return sb
 }
 
 fn show(what: string, r: Result[string, aead.Error]) {

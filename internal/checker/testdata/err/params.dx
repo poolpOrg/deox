@@ -12,7 +12,7 @@ extern "c" fn c_abs(x: i32 = 0) -> i32                     // ERROR "function ta
 
 extern "c" fn c_sum(n: i32, xs: ..i32) -> i32              // ERROR "function has C's variadic part, written"
 
-fn grow(buf: mut strbuf = strbuf()) {                    // ERROR "parameter buf is mut and takes no default: the caller names the place it lets the function change"
+fn grow(buf: mut string = "") {                    // ERROR "parameter buf is mut and takes no default: the caller names the place it lets the function change"
     buf.push("x")
 }
 

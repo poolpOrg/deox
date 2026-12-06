@@ -48,9 +48,9 @@ let ops = [
 ]
 
 fn bytes(n: int, mul: int, add: int) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate(i * mul + add)) }
-    return sb.into_string()
+    return sb
 }
 
 struct Keys {

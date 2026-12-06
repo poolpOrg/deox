@@ -40,7 +40,7 @@ fn rune_bytes() -> Map[u32, u8] {
 }
 
 fn decode_piece(s: string, runes: Map[u32, u8]) -> Result[string, string] {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         let (r, w) = strings.decode_rune(s, i)
@@ -50,7 +50,7 @@ fn decode_piece(s: string, runes: Map[u32, u8]) -> Result[string, string] {
         }
         i += w
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 fn load_tokenizer(g: Gguf) -> Result[Tokenizer, string] {
@@ -77,9 +77,9 @@ fn load_tokenizer(g: Gguf) -> Result[Tokenizer, string] {
     }
     let mut bytes = List[size]()
     for b in 0..(256 as size) {
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push_byte(b as u8)
-        match ids.get(sb.into_string()) {
+        match ids.get(sb) {
             Some(id) => bytes.push(id)
             None     => return Err(f"the vocabulary has no token for the byte {b}")
         }

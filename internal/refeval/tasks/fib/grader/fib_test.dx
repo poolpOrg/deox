@@ -1,8 +1,8 @@
 @test fn first_ones() {
     let xs: List[i64] = collect(take(fibs(), 10))
-    let mut b = strbuf()
+    let mut b = ""
     for x in xs { b.push(f"{x} ") }
-    assert(b.into_string() == "0 1 1 2 3 5 8 13 21 34 ", "the first ten")
+    assert(b == "0 1 1 2 3 5 8 13 21 34 ", "the first ten")
 }
 
 @test fn adapters() {

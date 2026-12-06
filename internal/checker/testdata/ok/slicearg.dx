@@ -32,12 +32,12 @@ fn longest(xs: []string) -> size {
 }
 
 fn join(xs: []string, sep: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..xs.len() {
         if i > 0 { out.push(sep) }
         out.push(xs[i])
     }
-    return out.into_string()
+    return out
 }
 
 fn pair(a: []int, b: []int) -> int {

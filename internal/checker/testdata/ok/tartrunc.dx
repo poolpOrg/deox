@@ -5,7 +5,7 @@ import "strings"
 import "archive/tar"
 import "compress/zstd"
 
-struct Mem { sb: strbuf }
+struct Mem { sb: string }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     m.sb.push(data)
@@ -13,11 +13,11 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
 }
 
 fn archive() -> Result[string, tar.Error] {
-    let mut w = tar.writer(Mem{ sb: strbuf() })
+    let mut w = tar.writer(Mem{ sb: "" })
     for i in 0..4 { w.add(tar.file(f"member-{i}", 0), strings.repeat(f"line {i}\n", 3000))? }
     let mem = w.into_inner()?
     let Mem{ sb } = mem
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 fn list(packed: string) -> string {

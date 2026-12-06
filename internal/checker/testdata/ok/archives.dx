@@ -21,7 +21,7 @@ let by_info_zip: string = "504b03040a0000000000aab16e570000000000000000000000000
 
 // Mem is where the archives written below go.
 struct Mem {
-    sb: strbuf
+    sb: string
 }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
@@ -88,8 +88,8 @@ fn main() -> Result[(), Error] {
 
     // The same members written here and read back: the listings are
     // the ones above, so they are not printed twice, only compared.
-    let mut tw = tar.writer(Mem{ sb: strbuf() })
-    let mut zw = zip.writer(Mem{ sb: strbuf() })
+    let mut tw = tar.writer(Mem{ sb: "" })
+    let mut zw = zip.writer(Mem{ sb: "" })
     let mut tr = tar.reader(Src{ data: tarball.copy(), pos: 0 })
     let mut files = 0
     while let Some(h) = tr.next().wrap("reading the archive")? {
@@ -109,13 +109,13 @@ fn main() -> Result[(), Error] {
     }
     tw.close().wrap("closing tar")?
     zw.close().wrap("closing zip")?
-    let again = tw.sink().sb.copy().into_string()
-    let mut names = strbuf()
+    let again = tw.sink().sb.copy()
+    let mut names = ""
     let mut back = tar.reader(Src{ data: again.copy(), pos: 0 })
     while let Some(h) = back.next().wrap("reading what was written")? { names.push(f"{h.name} ") }
-    let rezipped = zip.read(zw.sink().sb.copy().into_string()).wrap("reading what was written")?
+    let rezipped = zip.read(zw.sink().sb.copy()).wrap("reading what was written")?
     print(f"written and read back: {files} files; tar {again.len()} bytes in whole blocks: {again.len() % 512 == 0}; zip members: {rezipped.entries.len()}")
-    print(strings.trim_space(names.into_string())[..40])
+    print(strings.trim_space(names)[..40])
 
     // Names an archive must not be allowed to write to.
     for name in ["ok/file", "../escape", "/etc/passwd", "a/../../b", "C:\\x"] {

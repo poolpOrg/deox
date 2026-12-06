@@ -2438,7 +2438,7 @@ fn interpolation_end(body: string, i: size) -> size {
 
 fn (p: mut Parser) parse_fstring(pos: Pos, body: string) -> FString {
     let mut fs = FString{ at: pos, parts: List[FStringPart]() }
-    let mut text = strbuf()
+    let mut text = ""
     let mut i: size = 0
     while i < body.len() {
         let c = body[i]
@@ -2454,8 +2454,8 @@ fn (p: mut Parser) parse_fstring(pos: Pos, body: string) -> FString {
         }
         if c == 0x7b {
             if text.len() > 0 {
-                fs.parts.push(FStringPart{ text: text.into_string(), x: None, spec: "" })
-                text = strbuf()
+                fs.parts.push(FStringPart{ text: text, x: None, spec: "" })
+                text = ""
             }
             let j = interpolation_end(body, i)
             let mut inner = body[i + 1..j - 1].copy()
@@ -2473,7 +2473,7 @@ fn (p: mut Parser) parse_fstring(pos: Pos, body: string) -> FString {
         text.push(body[i..i + 1])
         i += 1
     }
-    if text.len() > 0 { fs.parts.push(FStringPart{ text: text.into_string(), x: None, spec: "" }) }
+    if text.len() > 0 { fs.parts.push(FStringPart{ text: text, x: None, spec: "" }) }
     return fs
 }
 

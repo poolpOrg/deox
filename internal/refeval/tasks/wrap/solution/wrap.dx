@@ -2,12 +2,12 @@ import "strings"
 
 pub fn wrap(text: string, width: size) -> List[string] {
     let mut lines = List[string]()
-    let mut cur = strbuf()
+    let mut cur = ""
     let mut runes: size = 0
     for w in strings.fields(text) {
         let n = strings.rune_count(w)
         if runes > 0 && runes + 1 + n > width {
-            lines.push(replace(&cur, strbuf()).into_string())
+            lines.push(replace(&cur, ""))
             runes = 0
         }
         if runes > 0 {
@@ -17,6 +17,6 @@ pub fn wrap(text: string, width: size) -> List[string] {
         cur.push(w)
         runes += n
     }
-    if runes > 0 { lines.push(cur.into_string()) }
+    if runes > 0 { lines.push(cur) }
     return lines
 }

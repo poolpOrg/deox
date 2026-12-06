@@ -56,9 +56,9 @@ fn get(addr: string, ca: string, name: string) {
         }
     }
     check(cc, "GET", f"https://{name}/hello", "", "GET /hello ")
-    let mut big = strbuf()
+    let mut big = ""
     for _ in 0..30000 { big.push_byte('x') }
-    let body = big.into_string()
+    let body = big
     check(cc, "POST", f"https://{name}/echo", body, f"POST /echo {body}")
     cc.close()
 }

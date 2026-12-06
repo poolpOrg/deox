@@ -15,7 +15,7 @@ pub fn run(args: List[string]) -> Result[string, Error] {
     let count = f.get_int("count")
     if count < 0 { return Err(Negative{}) }
     let name = f.get_string("name")
-    let mut out = strbuf()
+    let mut out = ""
     for _ in 0..count {
         let line = f"hello, {name}\n"
         out.push(if f.get_bool("shout") { strings.to_upper(line) } else { line })
@@ -24,7 +24,7 @@ pub fn run(args: List[string]) -> Result[string, Error] {
         let line = f"and {a}\n"
         out.push(if f.get_bool("shout") { strings.to_upper(line) } else { line })
     }
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 fn main() -> Result[(), Error] {

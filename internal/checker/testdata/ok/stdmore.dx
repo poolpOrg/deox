@@ -3,7 +3,7 @@ import "os"
 import "flag"
 
 fn main() {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("abc")
     let last = sb.get(2) or 0
     let none = sb.get(3) or 0
