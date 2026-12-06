@@ -14,8 +14,13 @@ fn main() {
     list.push(Noisy{ name: "kept-long-enough-for-the-heap" })
     let h = ref mut M{ list: list }
     let k = h.copy()
-    let b = k.list[0].name  // borrows through k until the end of main
-    print("assigning")
-    h.list[0].name = f"renamed-{b.len()}"  // changes the object through h: trap
-    print(b)
+    // The binding borrows through k for the arm; a let of the name
+    // would be a copy (SPEC §2.3).
+    match k.list[0].name {
+        b => {
+            print("assigning")
+            h.list[0].name = f"renamed-{b.len()}"  // changes the object through h: trap
+            print(b)
+        }
+    }
 }

@@ -157,10 +157,14 @@ handle is.
 
 A shared object is the one place where two names reach the same
 memory, so it is the one place a change can pull a value out from
-under a reader. The object carries an **exclusivity count**: a borrow
-kept through the handle (`let a = n.name`, the bindings of a
-`match n.state`, a `for x in n.items`) counts itself in the object
-until its scope ends, and a change made through *another* handle while
+under a reader. A `let` of a value read through a handle is not such a
+reader: `let a = n.name` is a copy from the start, as a value is
+wherever it is taken (§2.1), so a later change of `n.name` through any
+handle leaves `a` as it was. The object carries an **exclusivity
+count** for the borrows that are kept through the handle: the bindings
+of a `match n.state`, a `for x in n.items` and a `let` of something
+that is not a value count themselves in the object
+until their scope ends, and a change made through *another* handle while
 such a borrow lives traps, with a message naming the rule. The checker
 removes the count wherever it can see that no other handle can be
 reached meanwhile, which is most code. This is Swift's run-time
