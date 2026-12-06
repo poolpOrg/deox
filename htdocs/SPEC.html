@@ -252,7 +252,11 @@ from an <code>lo</code> that is, a sum, a product or a quotient of such values,
 a remainder, a right shift or a <code>&amp;</code> of one, a conversion of one, or
 <code>v -= k</code> as the first change of <code>v</code> under an <code>if</code> or a <code>while</code> that
 says <code>v &gt;= k</code>, and nothing takes <code>&amp;v</code> or changes <code>v</code> in a closure.
-<code>xs[xs.len() - 1]</code> keeps its check, as <code>xs</code> may be empty.</li>
+<code>xs[xs.len() - 1]</code> keeps its check, as <code>xs</code> may be empty. An index
+<code>a + b</code> that keeps its check, with <code>a</code> or <code>b</code> at least zero in that
+sense, can overflow only past <code>int.max</code>, to below zero, which the
+check refuses: its trap says the index is out of range, and the sum
+has no check of its own.</li>
 <li>**A load or a store of <code>N</code> lanes** (<code>Simd[T, N].load(xs, v)</code>,
 <code>x.store(&amp;xs, v)</code>, below) is the <code>N</code> indices <code>v</code> to <code>v + N - 1</code> at
 once, under the same facts: proven by <code>v + k &lt; xs.len()</code> with <code>k</code> of
