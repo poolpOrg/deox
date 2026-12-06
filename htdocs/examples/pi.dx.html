@@ -39,14 +39,14 @@
 //   pi = 4 * (1 - 1/3 + 1/5 - 1/7 + ...)
 import "task"
 
-fn term(k: int) -&gt; f64 {
+fn term(k: int) -&gt; float {
     let sign = if k % 2 == 0 { 1.0 } else { -1.0 }
-    return 4.0 * sign / (2 * k + 1) as f64
+    return 4.0 * sign / (2 * k + 1) as float
 }
 
 fn main() -&gt; ()! {
     let n = 2000
-    let terms = chan f64(n)
+    let terms = chan float(n)
     let mut pi = 0.0
     // The tasks of a scope end before its block does.
     with s = task.scope() {

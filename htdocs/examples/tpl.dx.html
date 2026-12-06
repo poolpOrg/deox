@@ -278,7 +278,7 @@ fn apply(name: string, v: json.Value, line: int) -&gt; Result[json.Value, TplErr
         "length" =&gt; Ok(json.Value.Number(match v {
             String(s) =&gt; strings.rune_count(s)
             _         =&gt; v.len()
-        } as f64))
+        } as float))
         _        =&gt; Err(NoFilter(line: line, name: name))
     }
 }

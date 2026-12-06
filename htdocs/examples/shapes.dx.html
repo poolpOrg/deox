@@ -39,35 +39,35 @@
 import "math"
 
 struct Point {
-    x: f64
-    y: f64
+    x: float
+    y: float
 }
 
 // A borrowed receiver reads, a mut receiver changes the caller's
 // value, an own receiver consumes it.
-fn (p: Point) norm() -&gt; f64 =&gt; math.sqrt(p.x * p.x + p.y * p.y)
+fn (p: Point) norm() -&gt; float =&gt; math.sqrt(p.x * p.x + p.y * p.y)
 
-fn (p: mut Point) scale(k: f64) {
+fn (p: mut Point) scale(k: float) {
     p.x *= k
     p.y *= k
 }
 
-fn (p: own Point) into_tuple() -&gt; (f64, f64) =&gt; (p.x, p.y)
+fn (p: own Point) into_tuple() -&gt; (float, float) =&gt; (p.x, p.y)
 
 /// What the generic functions below ask of a type. It is structural: a
 /// type with these methods satisfies it, claimed or not.
 interface Shape {
-    fn area() -&gt; f64
+    fn area() -&gt; float
     fn name() -&gt; string
 }
 
 // A struct may claim the interface; the compiler then checks the claim
 // where the struct is declared.
 struct Square : Shape {
-    side: f64
+    side: float
 }
 
-fn (s: Square) area() -&gt; f64 =&gt; s.side * s.side
+fn (s: Square) area() -&gt; float =&gt; s.side * s.side
 fn (s: Square) name() -&gt; string =&gt; "square"
 
 struct Triangle {
@@ -76,7 +76,7 @@ struct Triangle {
     c: Point
 }
 
-fn (t: Triangle) area() -&gt; f64 {
+fn (t: Triangle) area() -&gt; float {
     let twice = (t.b.x - t.a.x) * (t.c.y - t.a.y) - (t.c.x - t.a.x) * (t.b.y - t.a.y)
     return math.abs(twice) / 2.0
 }
@@ -85,12 +85,12 @@ fn (t: Triangle) name() -&gt; string =&gt; "triangle"
 
 // An enum is a closed set of shapes in one type; a match names them all.
 enum Figure {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
-fn (f: Figure) area() -&gt; f64 {
+fn (f: Figure) area() -&gt; float {
     return match f {
         Circle(r)  =&gt; 3.14159 * r * r
         Rect(w, h) =&gt; w * h
@@ -107,7 +107,7 @@ fn (f: Figure) name() -&gt; string {
 }
 
 // Generic over any Shape, compiled once per type it is used with.
-fn total[T: Shape](xs: []T) -&gt; f64 {
+fn total[T: Shape](xs: []T) -&gt; float {
     let mut sum = 0.0
     for x in xs { sum += x.area() }
     return sum

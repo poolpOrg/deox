@@ -56,14 +56,14 @@ import "units"
 import "units/si"
 
 // The Earth's standard gravitational parameter, G times its mass.
-let gm: f64[si.m**3 / si.s**2] = 3.986004418e14
+let gm: float[si.m**3 / si.s**2] = 3.986004418e14
 // The Earth's mean radius.
-let radius: f64[si.km] = 6371.0
+let radius: float[si.km] = 6371.0
 
 // A vector in the plane, of one unit in both coordinates.
 struct Vec2[U: unit] {
-    x: f64[U]
-    y: f64[U]
+    x: float[U]
+    y: float[U]
 }
 
 fn (a: Vec2[U]) add(b: Vec2[U]) -&gt; Vec2[U] =&gt; Vec2[U]{ x: a.x + b.x, y: a.y + b.y }
@@ -71,11 +71,11 @@ fn (a: Vec2[U]) add(b: Vec2[U]) -&gt; Vec2[U] =&gt; Vec2[U]{ x: a.x + b.x, y: a.
 fn (a: Vec2[U]) sub(b: Vec2[U]) -&gt; Vec2[U] =&gt; Vec2[U]{ x: a.x - b.x, y: a.y - b.y }
 
 // The vector times a quantity: a velocity times a time is a distance.
-fn (a: Vec2[U]) mul[V: unit](k: f64[V]) -&gt; Vec2[U * V] =&gt; Vec2[U * V]{ x: a.x * k, y: a.y * k }
+fn (a: Vec2[U]) mul[V: unit](k: float[V]) -&gt; Vec2[U * V] =&gt; Vec2[U * V]{ x: a.x * k, y: a.y * k }
 
-fn (a: Vec2[U]) dot(b: Vec2[U]) -&gt; f64[U**2] =&gt; a.x * b.x + a.y * b.y
+fn (a: Vec2[U]) dot(b: Vec2[U]) -&gt; float[U**2] =&gt; a.x * b.x + a.y * b.y
 
-fn (a: Vec2[U]) norm() -&gt; f64[U] =&gt; math.sqrt(a.dot(a))
+fn (a: Vec2[U]) norm() -&gt; float[U] =&gt; math.sqrt(a.dot(a))
 
 // The acceleration of gravity at r, from the Earth's centre.
 fn gravity(r: Vec2[si.m]) -&gt; Vec2[si.m / (si.s * si.s)] {
@@ -84,33 +84,33 @@ fn gravity(r: Vec2[si.m]) -&gt; Vec2[si.m / (si.s * si.s)] {
 }
 
 // The energy of a kilogram at r moving at v: kinetic and potential.
-fn energy(r: Vec2[si.m], v: Vec2[si.m / si.s]) -&gt; f64[si.J / si.kg] {
+fn energy(r: Vec2[si.m], v: Vec2[si.m / si.s]) -&gt; float[si.J / si.kg] {
     return 0.5 * v.dot(v) - gm / r.norm()
 }
 
 // One step of velocity Verlet: where a body at r moving at v is after
 // dt, and how fast it moves then.
-fn step(r: Vec2[si.m], v: Vec2[si.m / si.s], dt: f64[si.s]) -&gt; (Vec2[si.m], Vec2[si.m / si.s]) {
+fn step(r: Vec2[si.m], v: Vec2[si.m / si.s], dt: float[si.s]) -&gt; (Vec2[si.m], Vec2[si.m / si.s]) {
     let a = gravity(r)
     let next = r.add(v.mul(dt)).add(a.mul(0.5 * dt * dt))
     return (next, v.add(a.add(gravity(next)).mul(0.5 * dt)))
 }
 
-fn orbit(altitude: f64[si.km]) {
-    let r0: f64[si.m] = f64[si.m].rescale(radius + altitude)
+fn orbit(altitude: float[si.km]) {
+    let r0: float[si.m] = float[si.m].rescale(radius + altitude)
     // A circular orbit: the speed whose centripetal acceleration is gravity.
-    let speed: f64[si.m / si.s] = math.sqrt(gm / r0)
-    let period: f64[si.s] = 2.0 * math.pi * math.sqrt(r0 * r0 * r0 / gm)
-    let dt: f64[si.s] = 1.0
+    let speed: float[si.m / si.s] = math.sqrt(gm / r0)
+    let period: float[si.s] = 2.0 * math.pi * math.sqrt(r0 * r0 * r0 / gm)
+    let dt: float[si.s] = 1.0
     let mut r = Vec2[si.m]{ x: r0, y: 0.0 }
     let mut v = Vec2[si.m / si.s]{ x: 0.0, y: speed }
     let start = r
     let e0 = energy(r, v)
     let steps = (period / dt) as int
-    let mut wobble: f64[si.m] = 0.0
+    let mut wobble: float[si.m] = 0.0
     for i in 0..steps + 1 {
         // The last step is what is left of the period.
-        let h = if i &lt; steps { dt } else { period - (steps as f64) * dt }
+        let h = if i &lt; steps { dt } else { period - (steps as float) * dt }
         let (nr, nv) = step(r, v, h)
         r = nr
         v = nv
@@ -119,25 +119,25 @@ fn orbit(altitude: f64[si.km]) {
             wobble = if off &lt; 0.0 { -off } else { off }
         }
     }
-    let back: f64[si.m] = r.sub(start).norm()
+    let back: float[si.m] = r.sub(start).norm()
     let drift = (energy(r, v) - e0) / e0
-    let minutes: f64[si.min] = f64[si.min].rescale(period)
+    let minutes: float[si.min] = float[si.min].rescale(period)
     println(f"orbit at {altitude:.0f} {units.name(altitude)}: {speed:.1f} {units.name(speed)}, once every {minutes:.2f} {units.name(minutes)}")
     println(f"  after {steps + 1} steps: back within {back:.1f} {units.name(back)} of the start, never more than {wobble:.1f} {units.name(wobble)} off the circle")
     let kept = if math.abs(drift) &lt; 1e-9 { "kept to a part in a billion" } else { f"drifted by {drift:.1e}" }
     println(f"  energy {e0:.4e} {units.name(e0)}, {kept}")
 }
 
-fn throw(speed: f64[si.m / si.s], angle: f64[si.deg]) {
-    let theta: f64[si.rad] = f64[si.rad].rescale(angle)
-    let v0 = Vec2[si.m / si.s]{ x: speed * math.cos(theta as f64), y: speed * math.sin(theta as f64) }
+fn throw(speed: float[si.m / si.s], angle: float[si.deg]) {
+    let theta: float[si.rad] = float[si.rad].rescale(angle)
+    let v0 = Vec2[si.m / si.s]{ x: speed * math.cos(theta as float), y: speed * math.sin(theta as float) }
     let down = Vec2[si.m / (si.s * si.s)]{ x: 0.0, y: -si.g0 }
-    let dt: f64[si.ms] = 1.0
-    let step: f64[si.s] = f64[si.s].rescale(dt)
+    let dt: float[si.ms] = 1.0
+    let step: float[si.s] = float[si.s].rescale(dt)
     let mut r = Vec2[si.m]{ x: 0.0, y: 0.0 }
     let mut v = v0
-    let mut top: f64[si.m] = 0.0
-    let mut flight: f64[si.s] = 0.0
+    let mut top: float[si.m] = 0.0
+    let mut flight: float[si.s] = 0.0
     while r.y &gt;= 0.0 {
         r = r.add(v.mul(step)).add(down.mul(0.5 * step * step))
         v = v.add(down.mul(step))
@@ -147,7 +147,7 @@ fn throw(speed: f64[si.m / si.s], angle: f64[si.deg]) {
         }
     }
     // Drag left out, the range is v**2 sin(2 theta) / g.
-    let formula: f64[si.m] = speed * speed * math.sin(2.0 * (theta as f64)) / si.g0
+    let formula: float[si.m] = speed * speed * math.sin(2.0 * (theta as float)) / si.g0
     println(f"throw at {speed:.0f} {units.name(speed)}, {angle:.0f} {units.name(angle)}: lands {r.x:.2f} {units.name(r.x)} away after {flight:.3f} {units.name(flight)}, {top:.2f} {units.name(top)} at the top")
     println(f"  the formula says {formula:.2f} {units.name(formula)}")
 }

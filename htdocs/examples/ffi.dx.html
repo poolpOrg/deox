@@ -40,7 +40,7 @@
 import "ffi"
 link "m"
 
-extern "c" fn cos(x: f64) -&gt; f64
+extern "c" fn cos(x: float) -&gt; float
 extern "c" fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
 extern "c" fn getpid() -&gt; ffi.c_int
 extern "c" fn malloc(n: int) -&gt; *ffi.c_void

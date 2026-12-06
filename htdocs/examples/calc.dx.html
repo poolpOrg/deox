@@ -67,7 +67,7 @@ enum Op {
 }
 
 enum Tok {
-    Num(f64)
+    Num(float)
     Name(string)
     Oper(Op)
     Open
@@ -84,7 +84,7 @@ struct Token {
 }
 
 enum Expr {
-    Num(f64)
+    Num(float)
     Var(name: string, pos: int)
     Neg(ref Expr)
     Bin(op: Op, lhs: ref Expr, rhs: ref Expr, pos: int)
@@ -269,13 +269,13 @@ struct Func {
 }
 
 struct Session {
-    vars: Map[string, f64]
+    vars: Map[string, float]
     funcs: Map[string, Func]
 }
 
-fn truth(b: bool) -&gt; f64 =&gt; if b { 1.0 } else { 0.0 }
+fn truth(b: bool) -&gt; float =&gt; if b { 1.0 } else { 0.0 }
 
-fn apply(op: Op, a: f64, b: f64, pos: int) -&gt; Result[f64, CalcError] {
+fn apply(op: Op, a: float, b: float, pos: int) -&gt; Result[float, CalcError] {
     return match op {
         Add =&gt; Ok(a + b)
         Sub =&gt; Ok(a - b)
@@ -291,7 +291,7 @@ fn apply(op: Op, a: f64, b: f64, pos: int) -&gt; Result[f64, CalcError] {
     }
 }
 
-fn builtin(name: string, args: List[f64], pos: int) -&gt; Result[f64, CalcError]? {
+fn builtin(name: string, args: List[float], pos: int) -&gt; Result[float, CalcError]? {
     let want: int = match name {
         "sqrt" | "abs" =&gt; 1
         "min" | "max"  =&gt; 2
@@ -316,7 +316,7 @@ let max_depth = 64
 
 // eval walks the tree. A name is a parameter of the function being
 // applied before it is a variable of the session.
-fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -&gt; Result[f64, CalcError] {
+fn eval(e: ref Expr, s: Session, locals: Map[string, float], depth: int) -&gt; Result[float, CalcError] {
     match e {
         Num(v)                 =&gt; return Ok(v)
         Neg(x)                 =&gt; return Ok(-eval(x, s, locals, depth)?)
@@ -326,7 +326,7 @@ fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -&gt; Res
         }
         Bin(op, lhs, rhs, pos) =&gt; return apply(op, eval(lhs, s, locals, depth)?, eval(rhs, s, locals, depth)?, pos)
         Call(name, args, pos)  =&gt; {
-            let mut values = [f64][]
+            let mut values = [float][]
             for a in args { values.push(eval(a, s, locals, depth)?) }
             if let Some(r) = builtin(name, values, pos) { return r }
             let f = s.funcs.get(name) or return Err(NoFunction(pos: pos, name: name))
@@ -334,7 +334,7 @@ fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -&gt; Res
                 return Err(Arity(pos: pos, name: name, want: f.params.len(), got: values.len()))
             }
             if depth &gt;= max_depth { return Err(TooDeep(pos: pos, name: name)) }
-            let mut frame = [string, f64]{}
+            let mut frame = [string, float]{}
             for i in 0..values.len() {
                 frame.insert((f.params.get(i) or ""), values.get(i) or 0.0)
             }
@@ -365,7 +365,7 @@ fn run_line(s: mut Session, line: string) -&gt; Result[string, CalcError] {
     p.finish()?
     match head {
         Var(name, _)        =&gt; {
-            let v = eval(body, s, [string, f64]{}, 0)?
+            let v = eval(body, s, [string, float]{}, 0)?
             s.vars.insert(name, v)
             return Ok(f"{name} = {v:.10g}")
         }
@@ -400,7 +400,7 @@ fn report(s: mut Session, line: string, echo: bool) {
 }
 
 fn selftest() {
-    let mut s = Session{ vars: [string, f64]{}, funcs: [string, Func]{} }
+    let mut s = Session{ vars: [string, float]{}, funcs: [string, Func]{} }
     // The second half is mistakes: each is reported and the session goes on.
     let script = "1 + 2 * 3\n(1 + 2) * 3\n2 ^ 3 ^ 2\n-2 ^ 2\n2 * -3\n10 - 4 - 3\n7 % 3 + -7 % 3\n1 / 3\nx = 3 * (2 + 1)\ny = x ^ 0.5 + 1e2\nx &lt; y\nx &gt;= y == 0\n1.5e3 / 4\nsqrt(2) * sqrt(2) == 2\nmax(min(x, 4), abs(-2.5))\nf(a, b) = a * b + 1\nf(x, 2)\nhyp(a, b) = sqrt(a ^ 2 + b ^ 2)\nhyp(3, 4) + f(1, 1)\nzero() = 0\nzero() + 1\nx = x + 1\ng(x) = x * 2\ng(5) + x\n1 +\n2 * (3 + 4\n3 $ 4\n1.2.3 + 1\nnope + 1\nnope(1)\nf(1)\nsqrt(1, 2)\n1 / (x - x)\n5 % 0\n1 2\nf(1,, 2)\n()\nloop(n) = loop(n + 1)\nloop(0)\nx != 2\nf(a, = 3\nf(a, 2) = a\n3 = x\nx = 1 = 2\nx"
     for line in strings.lines(script) { report(&amp;s, line, true) }
@@ -416,7 +416,7 @@ fn main() -&gt; ()! {
         eprintln("usage: calc | calc selftest")
         os.exit(2)
     }
-    let mut s = Session{ vars: [string, f64]{}, funcs: [string, Func]{} }
+    let mut s = Session{ vars: [string, float]{}, funcs: [string, Func]{} }
     let mut lines = os.stdin_lines()
     while let Some(line) = lines.read_line()? {
         report(&amp;s, line, false)

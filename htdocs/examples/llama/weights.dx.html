@@ -182,13 +182,13 @@ fn (q: Q8) apply(x: []f32) -&gt; List[f32] {
     for b in 0..nb {
         let mut amax: f32 = 0.0
         for j in 0..BLOCK {
-            let a = math.abs(x[b * BLOCK + j] as f64) as f32
+            let a = math.abs(x[b * BLOCK + j] as float) as f32
             if a &gt; amax { amax = a }
         }
         let d = amax / 127.0
         let id: f32 = if d != 0.0 { 1.0 / d } else { 0.0 }
         xd.push((d as f16) as f32)
-        for j in 0..BLOCK { xq.push(math.round((x[b * BLOCK + j] * id) as f64) as i32) }
+        for j in 0..BLOCK { xq.push(math.round((x[b * BLOCK + j] * id) as float) as i32) }
     }
     let mut out = List[f32].with_capacity(q.rows)
     for r in 0..q.rows {
