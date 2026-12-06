@@ -123,14 +123,14 @@ written by hand, since an AST holds its operands behind a ref.</p>
 change the field.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_nesting"><code>pub let max_nesting: size = 64</code></a></li>
-<li><a href="#default_depth"><code>pub let default_depth: size = 10000</code></a></li>
+<li><a href="#max_nesting"><code>pub let max_nesting: int = 64</code></a></li>
+<li><a href="#default_depth"><code>pub let default_depth: int = 10000</code></a></li>
 <li><a href="#compile"><code>pub fn compile(grammar: string) -&gt; Grammar!</code></a></li>
 <li><a href="#must"><code>pub fn must(grammar: string) -&gt; Grammar</code></a></li>
 <li><a href="#decode"><code>pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, input: string) -&gt; T!</code></a></li>
-<li><a href="#from_node"><code>pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -&gt; T!</code></a></li>
-<li><a href="#from_choice"><code>pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -&gt; T!</code></a></li>
-<li><a href="#from_binary"><code>pub fn from_binary[E: Decode](t: Tree, n: size, input: string) -&gt; (E, string, E)?!</code></a></li>
+<li><a href="#from_node"><code>pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: int, input: string) -&gt; T!</code></a></li>
+<li><a href="#from_choice"><code>pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: int, input: string) -&gt; T!</code></a></li>
+<li><a href="#from_binary"><code>pub fn from_binary[E: Decode](t: Tree, n: int, input: string) -&gt; (E, string, E)?!</code></a></li>
 <li><a href="#check"><code>pub fn check[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -&gt; bool</code></a></li>
 <li><a href="#check_choice"><code>pub fn check_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](g: Grammar, rule: string) -&gt; bool</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -146,20 +146,20 @@ change the field.</p>
 <li><a href="#Grammar"><code>pub struct Grammar { ... }</code></a>
 <ul>
 <li><a href="#Grammar.rule_names"><code>pub fn (g: Grammar) rule_names() -&gt; List[string]</code></a></li>
-<li><a href="#Grammar.parse"><code>pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_steps: size = 0) -&gt; Result[Tree, ParseError]</code></a></li>
+<li><a href="#Grammar.parse"><code>pub fn (g: Grammar) parse(text: string, max_depth: int = default_depth, max_steps: int = 0) -&gt; Result[Tree, ParseError]</code></a></li>
 </ul>
 </li>
 <li><a href="#Tree"><code>pub struct Tree { ... }</code></a>
 <ul>
-<li><a href="#Tree.root"><code>pub fn (t: Tree) root() -&gt; size</code></a></li>
-<li><a href="#Tree.len"><code>pub fn (t: Tree) len() -&gt; size</code></a></li>
-<li><a href="#Tree.rule"><code>pub fn (t: Tree) rule(n: size) -&gt; string</code></a></li>
-<li><a href="#Tree.label"><code>pub fn (t: Tree) label(n: size) -&gt; string</code></a></li>
-<li><a href="#Tree.span"><code>pub fn (t: Tree) span(n: size) -&gt; (size, size)</code></a></li>
-<li><a href="#Tree.text"><code>pub fn (t: Tree) text(n: size, input: string) -&gt; string</code></a></li>
-<li><a href="#Tree.children"><code>pub fn (t: Tree) children(n: size) -&gt; List[size]</code></a></li>
-<li><a href="#Tree.child"><code>pub fn (t: Tree) child(n: size, label: string) -&gt; size?</code></a></li>
-<li><a href="#Tree.children_labelled"><code>pub fn (t: Tree) children_labelled(n: size, label: string) -&gt; List[size]</code></a></li>
+<li><a href="#Tree.root"><code>pub fn (t: Tree) root() -&gt; int</code></a></li>
+<li><a href="#Tree.len"><code>pub fn (t: Tree) len() -&gt; int</code></a></li>
+<li><a href="#Tree.rule"><code>pub fn (t: Tree) rule(n: int) -&gt; string</code></a></li>
+<li><a href="#Tree.label"><code>pub fn (t: Tree) label(n: int) -&gt; string</code></a></li>
+<li><a href="#Tree.span"><code>pub fn (t: Tree) span(n: int) -&gt; (int, int)</code></a></li>
+<li><a href="#Tree.text"><code>pub fn (t: Tree) text(n: int, input: string) -&gt; string</code></a></li>
+<li><a href="#Tree.children"><code>pub fn (t: Tree) children(n: int) -&gt; List[int]</code></a></li>
+<li><a href="#Tree.child"><code>pub fn (t: Tree) child(n: int, label: string) -&gt; int?</code></a></li>
+<li><a href="#Tree.children_labelled"><code>pub fn (t: Tree) children_labelled(n: int, label: string) -&gt; List[int]</code></a></li>
 <li><a href="#Tree.dump"><code>pub fn (t: Tree) dump(input: string) -&gt; string</code></a></li>
 </ul>
 </li>
@@ -167,12 +167,12 @@ change the field.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_nesting"><a href="#max_nesting">let max_nesting</a></h3>
-<pre>pub let max_nesting: size = 64</pre>
+<pre>pub let max_nesting: int = 64</pre>
 <p>How deep parentheses and stacked repetitions may nest in a grammar.
 The grammar&#39;s parser and compiler recurse once per level, and this
 keeps them to a fraction of a task&#39;s stack.</p>
 <h3 id="default_depth"><a href="#default_depth">let default_depth</a></h3>
-<pre>pub let default_depth: size = 10000</pre>
+<pre>pub let default_depth: int = 10000</pre>
 <p>How deep a parse may call rules, unless parse is given another limit.</p>
 <h2>Functions</h2>
 <h3 id="compile"><a href="#compile">fn compile</a></h3>
@@ -188,20 +188,20 @@ where the panic is a build error.</p>
 <pre>pub fn decode[T: fields[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, input: string) -&gt; T!</pre>
 <p>The T that the tree&#39;s root describes: from_node at the root.</p>
 <h3 id="from_node"><a href="#from_node">fn from_node</a></h3>
-<pre>pub fn from_node[T: fields[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, n: size, input: string) -&gt; T!</pre>
+<pre>pub fn from_node[T: fields[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, n: int, input: string) -&gt; T!</pre>
 <p>The struct T that node n describes, each field from the children
 labelled with its peg tag or its own name. A child that is missing,
 or given more times than the field takes, is a Mismatch that names
 it as a path from n: &#34;rest[1].op&#34;.</p>
 <h3 id="from_choice"><a href="#from_choice">fn from_choice</a></h3>
-<pre>pub fn from_choice[T: variants[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, n: size, input: string) -&gt; T!</pre>
+<pre>pub fn from_choice[T: variants[string | bool | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>]]](t: <a href="#Tree">Tree</a>, n: int, input: string) -&gt; T!</pre>
 <p>The enum T that node n describes: the variant named by the label of
 n&#39;s first child that names one, its payload decoded from that child,
 a named field from the child&#39;s children with its name, an unnamed
 one from the child itself. A node with no such child is a Mismatch
 that lists the labels it wants.</p>
 <h3 id="from_binary"><a href="#from_binary">fn from_binary</a></h3>
-<pre>pub fn from_binary[E: <a href="#Decode">Decode</a>](t: <a href="#Tree">Tree</a>, n: size, input: string) -&gt; (E, string, E)?!</pre>
+<pre>pub fn from_binary[E: <a href="#Decode">Decode</a>](t: <a href="#Tree">Tree</a>, n: int, input: string) -&gt; (E, string, E)?!</pre>
 <p>For a node that %prec made for an operator, the left operand, the
 operator&#39;s text and the right operand, each operand decoded as E;
 None for a node that holds an operand alone, which E decodes in its
@@ -230,7 +230,7 @@ that names the variant. Meant for a const, as check is.</p>
 <pre>pub enum Error {
     /// What is wrong, at a line and a column of the grammar, counted
     /// from 1 in bytes: msg says what and how to fix it.
-    Grammar(line: size, col: size, msg: string)
+    Grammar(line: int, col: int, msg: string)
     /// The field at path, &#34;rest[1].op&#34; from the node decoded, or &#34;&#34;
     /// for that node, is not what the tree gives: msg says why, and
     /// what to change.
@@ -249,11 +249,11 @@ type decode was asked for.</p>
     /// column; what would have continued the parse there, as written in
     /// the grammar; and what was there instead, quoted, or &#34;the end of
     /// the input&#34;.
-    Syntax(at: size, line: size, col: size, expected: <a href="prelude.html#List">List</a>[string], found: string)
+    Syntax(at: int, line: int, col: int, expected: <a href="prelude.html#List">List</a>[string], found: string)
     /// The parse called rules more than limit deep, at byte at.
-    TooDeep(at: size, limit: size)
+    TooDeep(at: int, limit: int)
     /// The parse ran more than limit steps, at byte at.
-    TooLong(at: size, limit: size)
+    TooLong(at: int, limit: int)
 }</pre>
 <p>An input that the grammar does not match.</p>
 <h4 id="ParseError.message"><a href="#ParseError.message">fn (ParseError) message</a></h4>
@@ -275,7 +275,7 @@ first is where a parse starts.</p>
 </div>
 <h4 id="Grammar.parse"><a href="#Grammar.parse">fn (Grammar) parse</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Grammar">Grammar</a>) parse(text: string, max_depth: size = default_depth, max_steps: size = 0) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tree">Tree</a>, <a href="#ParseError">ParseError</a>]</pre>
+<pre>pub fn (g: <a href="#Grammar">Grammar</a>) parse(text: string, max_depth: int = default_depth, max_steps: int = 0) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tree">Tree</a>, <a href="#ParseError">ParseError</a>]</pre>
 <p>Parses text, all of it, from the grammar&#39;s first rule. A parse calls
 rules at most max_depth deep and runs at most max_steps
 instructions, by default a thousand per byte of text and a hundred
@@ -292,48 +292,48 @@ the operator matches; the root, 0, is the start rule&#39;s node and
 spans the input.</p>
 <h4 id="Tree.root"><a href="#Tree.root">fn (Tree) root</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) root() -&gt; size</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) root() -&gt; int</pre>
 <p>The root node: the start rule&#39;s.</p>
 </div>
 <h4 id="Tree.len"><a href="#Tree.len">fn (Tree) len</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) len() -&gt; size</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) len() -&gt; int</pre>
 <p>How many nodes the tree has.</p>
 </div>
 <h4 id="Tree.rule"><a href="#Tree.rule">fn (Tree) rule</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) rule(n: size) -&gt; string</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) rule(n: int) -&gt; string</pre>
 <p>The name of the rule node n is, or &#34;&#34; for a labelled expression that
 is not a rule.</p>
 </div>
 <h4 id="Tree.label"><a href="#Tree.label">fn (Tree) label</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) label(n: size) -&gt; string</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) label(n: int) -&gt; string</pre>
 <p>The label node n was given, or &#34;&#34;.</p>
 </div>
 <h4 id="Tree.span"><a href="#Tree.span">fn (Tree) span</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) span(n: size) -&gt; (size, size)</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) span(n: int) -&gt; (int, int)</pre>
 <p>The bytes of the input node n spans, as offsets: start, end.</p>
 </div>
 <h4 id="Tree.text"><a href="#Tree.text">fn (Tree) text</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) text(n: size, input: string) -&gt; string</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) text(n: int, input: string) -&gt; string</pre>
 <p>The text of the input node n spans. input is the text parsed.</p>
 </div>
 <h4 id="Tree.children"><a href="#Tree.children">fn (Tree) children</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) children(n: size) -&gt; <a href="prelude.html#List">List</a>[size]</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) children(n: int) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
 <p>The children of node n, in the order they matched.</p>
 </div>
 <h4 id="Tree.child"><a href="#Tree.child">fn (Tree) child</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) child(n: size, label: string) -&gt; size?</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) child(n: int, label: string) -&gt; int?</pre>
 <p>The first child of node n with the label, if there is one.</p>
 </div>
 <h4 id="Tree.children_labelled"><a href="#Tree.children_labelled">fn (Tree) children_labelled</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tree">Tree</a>) children_labelled(n: size, label: string) -&gt; <a href="prelude.html#List">List</a>[size]</pre>
+<pre>pub fn (t: <a href="#Tree">Tree</a>) children_labelled(n: int, label: string) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
 <p>Every child of node n with the label, in order.</p>
 </div>
 <h4 id="Tree.dump"><a href="#Tree.dump">fn (Tree) dump</a></h4>
@@ -346,7 +346,7 @@ tests and for reading a grammar&#39;s output.</p>
 <h3 id="Decode"><a href="#Decode">interface Decode</a></h3>
 <pre>pub interface Decode {
     /// The value node n of t describes, or a Mismatch whose path is from n.
-    fn Self.decode_peg(t: <a href="#Tree">Tree</a>, n: size, input: string) -&gt; Self!
+    fn Self.decode_peg(t: <a href="#Tree">Tree</a>, n: int, input: string) -&gt; Self!
 }</pre>
 <p>A type that makes itself from a node, which decode then takes as a
 field: fn Num.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }.</p>

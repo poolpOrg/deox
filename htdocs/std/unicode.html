@@ -110,16 +110,16 @@ or by subtracting it when flag 2 is set.</p>
 <li><a href="#is_punct"><code>pub fn is_punct(r: rune) -&gt; bool</code></a></li>
 <li><a href="#is_symbol"><code>pub fn is_symbol(r: rune) -&gt; bool</code></a></li>
 <li><a href="#is_control"><code>pub fn is_control(r: rune) -&gt; bool</code></a></li>
-<li><a href="#decode_rune"><code>pub fn decode_rune(s: string, i: size) -&gt; (rune, size)</code></a></li>
+<li><a href="#decode_rune"><code>pub fn decode_rune(s: string, i: int) -&gt; (rune, int)</code></a></li>
 <li><a href="#to_upper"><code>pub fn to_upper(s: string) -&gt; string</code></a></li>
 <li><a href="#to_lower"><code>pub fn to_lower(s: string) -&gt; string</code></a></li>
 <li><a href="#to_title"><code>pub fn to_title(s: string) -&gt; string</code></a></li>
 <li><a href="#equal_fold"><code>pub fn equal_fold(a: string, b: string) -&gt; bool</code></a></li>
-<li><a href="#next_grapheme"><code>pub fn next_grapheme(s: string, i: size) -&gt; size</code></a></li>
+<li><a href="#next_grapheme"><code>pub fn next_grapheme(s: string, i: int) -&gt; int</code></a></li>
 <li><a href="#graphemes"><code>pub fn graphemes(s: string) -&gt; List[string]</code></a></li>
-<li><a href="#grapheme_count"><code>pub fn grapheme_count(s: string) -&gt; size</code></a></li>
-<li><a href="#rune_width"><code>pub fn rune_width(r: rune) -&gt; size</code></a></li>
-<li><a href="#width"><code>pub fn width(s: string) -&gt; size</code></a></li>
+<li><a href="#grapheme_count"><code>pub fn grapheme_count(s: string) -&gt; int</code></a></li>
+<li><a href="#rune_width"><code>pub fn rune_width(r: rune) -&gt; int</code></a></li>
+<li><a href="#width"><code>pub fn width(s: string) -&gt; int</code></a></li>
 <li><a href="#normalize"><code>pub fn normalize(s: string, form: Form) -&gt; string</code></a></li>
 <li><a href="#is_normalized"><code>pub fn is_normalized(s: string, form: Form) -&gt; bool</code></a></li>
 <li><a href="#equivalent"><code>pub fn equivalent(a: string, b: string) -&gt; bool</code></a></li>
@@ -201,7 +201,7 @@ modifier and other symbols.</p>
 <pre>pub fn is_control(r: rune) -&gt; bool</pre>
 <p>Whether r is a control character (category Cc).</p>
 <h3 id="decode_rune"><a href="#decode_rune">fn decode_rune</a></h3>
-<pre>pub fn decode_rune(s: string, i: size) -&gt; (rune, size)</pre>
+<pre>pub fn decode_rune(s: string, i: int) -&gt; (rune, int)</pre>
 <p>The rune at byte offset i of s and its length in bytes; an invalid
 or truncated sequence is U+FFFD taking one byte (SPEC §5.2).</p>
 <h3 id="to_upper"><a href="#to_upper">fn to_upper</a></h3>
@@ -229,7 +229,7 @@ case folding rune by rune: &#34;Straße&#34; equals &#34;STRAßE&#34; and not
 &#34;STRASSE&#34;, and nothing is normalised. Bytes that are not UTF-8 are
 equal only to the same bytes.</p>
 <h3 id="next_grapheme"><a href="#next_grapheme">fn next_grapheme</a></h3>
-<pre>pub fn next_grapheme(s: string, i: size) -&gt; size</pre>
+<pre>pub fn next_grapheme(s: string, i: int) -&gt; int</pre>
 <p>The byte offset at which the grapheme cluster that starts at byte
 offset i of s ends: <code>s[i..next_grapheme(s, i)]</code> is the cluster. This
 walks a string cluster by cluster without allocating. i must be
@@ -240,11 +240,11 @@ not UTF-8 is a cluster of its own.</p>
 <p>The grapheme clusters of s, in order; joined they are s. Each is a
 substring that shares the bytes of s.</p>
 <h3 id="grapheme_count"><a href="#grapheme_count">fn grapheme_count</a></h3>
-<pre>pub fn grapheme_count(s: string) -&gt; size</pre>
+<pre>pub fn grapheme_count(s: string) -&gt; int</pre>
 <p>How many grapheme clusters s holds: its length as a reader counts
 it.</p>
 <h3 id="rune_width"><a href="#rune_width">fn rune_width</a></h3>
-<pre>pub fn rune_width(r: rune) -&gt; size</pre>
+<pre>pub fn rune_width(r: rune) -&gt; int</pre>
 <p>The columns r takes in a terminal: 0 for a combining mark, a
 control or format character, and the vowels and finals of
 conjoining Hangul; 2 for an East Asian wide or fullwidth character,
@@ -252,7 +252,7 @@ which is most of CJK and most emoji; 1 for the rest. Characters of
 ambiguous width (Greek and Cyrillic in an East Asian font, box
 drawing) count 1, as outside a legacy CJK locale.</p>
 <h3 id="width"><a href="#width">fn width</a></h3>
-<pre>pub fn width(s: string) -&gt; size</pre>
+<pre>pub fn width(s: string) -&gt; int</pre>
 <p>The columns s takes in a terminal: the sum over its grapheme
 clusters, a cluster taking the sum of its runes&#39; widths, except
 that an emoji sequence is one picture: a pictographic with a

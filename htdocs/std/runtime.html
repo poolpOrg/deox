@@ -53,10 +53,10 @@ their profiles when the program ends, and SIGQUIT dumps the tasks.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#collect_cycles"><code>pub fn collect_cycles()</code></a></li>
-<li><a href="#live_boxes"><code>pub fn live_boxes() -&gt; size</code></a></li>
-<li><a href="#stack_remaining"><code>pub fn stack_remaining() -&gt; size</code></a></li>
-<li><a href="#with_stack"><code>pub fn with_stack(bytes: size, f: fn())</code></a></li>
-<li><a href="#with_stack_get"><code>pub fn with_stack_get[T](bytes: size, f: fn() -&gt; T) -&gt; T</code></a></li>
+<li><a href="#live_boxes"><code>pub fn live_boxes() -&gt; int</code></a></li>
+<li><a href="#stack_remaining"><code>pub fn stack_remaining() -&gt; int</code></a></li>
+<li><a href="#with_stack"><code>pub fn with_stack(bytes: int, f: fn())</code></a></li>
+<li><a href="#with_stack_get"><code>pub fn with_stack_get[T](bytes: int, f: fn() -&gt; T) -&gt; T</code></a></li>
 <li><a href="#main_thread"><code>pub fn main_thread(f: fn())</code></a></li>
 <li><a href="#main_thread_get"><code>pub fn main_thread_get[T](f: fn() -&gt; T) -&gt; T</code></a></li>
 <li><a href="#is_main_thread"><code>pub fn is_main_thread() -&gt; bool</code></a></li>
@@ -71,10 +71,10 @@ their profiles when the program ends, and SIGQUIT dumps the tasks.</p>
 <p>Collects reference cycles left by this task now, instead of at the
 runtime&#39;s next threshold (SPEC §2.4).</p>
 <h3 id="live_boxes"><a href="#live_boxes">fn live_boxes</a></h3>
-<pre>pub fn live_boxes() -&gt; size</pre>
+<pre>pub fn live_boxes() -&gt; int</pre>
 <p>The number of ref boxes currently alive in the program. For tests.</p>
 <h3 id="stack_remaining"><a href="#stack_remaining">fn stack_remaining</a></h3>
-<pre>pub fn stack_remaining() -&gt; size</pre>
+<pre>pub fn stack_remaining() -&gt; int</pre>
 <p>The bytes left on the stack this task is running on before a call
 would be refused as a stack overflow: what a recursion may still
 use, less a little for the frames between here and its deepest
@@ -83,7 +83,7 @@ without optimisation spends more stack on each call, so a depth
 that is safe is the room divided by what one level is seen to cost,
 not a number that held elsewhere.</p>
 <h3 id="with_stack"><a href="#with_stack">fn with_stack</a></h3>
-<pre>pub fn with_stack(bytes: size, f: fn())</pre>
+<pre>pub fn with_stack(bytes: int, f: fn())</pre>
 <p>Runs f on a fresh stack of at least bytes. A task&#39;s stack has a
 fixed size (256 KiB by default, 8 MiB for the main task; SPEC §6.1),
 so a deep recursion asks for its room here:
@@ -94,7 +94,7 @@ f returns. f borrows what it captures and may do anything a task
 may, waiting on a channel included; running out of the new stack is
 the same panic as running out of any other.</p>
 <h3 id="with_stack_get"><a href="#with_stack_get">fn with_stack_get</a></h3>
-<pre>pub fn with_stack_get[T](bytes: size, f: fn() -&gt; T) -&gt; T</pre>
+<pre>pub fn with_stack_get[T](bytes: int, f: fn() -&gt; T) -&gt; T</pre>
 <p>Like with_stack, returning what f returns. A closure that returns
 nothing is accepted here too, as a <code>fn() -&gt; ()</code>; with_stack stays
 for a named function of type <code>fn()</code>.</p>

@@ -89,11 +89,11 @@ ALSA backend (alsa_linux.dx).</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#config"><code>pub fn config(rate: u32, channels: u32) -&gt; Config</code></a></li>
-<li><a href="#render_offline"><code>pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -&gt; List[f32]!</code></a></li>
+<li><a href="#render_offline"><code>pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: int) -&gt; List[f32]!</code></a></li>
 <li><a href="#output"><code>pub fn output[R: Render + shareable](cfg: Config, r: own R) -&gt; Stream[R]!</code></a></li>
 <li><a href="#input"><code>pub fn input[R: Capture + shareable](cfg: Config, r: own R) -&gt; Stream[R]!</code></a></li>
 <li><a href="#param"><code>pub fn param(v: f32) -&gt; Param</code></a></li>
-<li><a href="#ring"><code>pub fn ring[T: trivial](capacity: size) -&gt; (Producer[T], Consumer[T])</code></a></li>
+<li><a href="#ring"><code>pub fn ring[T: trivial](capacity: int) -&gt; (Producer[T], Consumer[T])</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -132,7 +132,7 @@ ALSA backend (alsa_linux.dx).</p>
 <p>A Config of rate and channels, with 256 frames a block on the
 default device.</p>
 <h3 id="render_offline"><a href="#render_offline">fn render_offline</a></h3>
-<pre>pub fn render_offline[R: <a href="#Render">Render</a>](r: mut R, cfg: <a href="#Config">Config</a>, frames: size) -&gt; <a href="prelude.html#List">List</a>[f32]!</pre>
+<pre>pub fn render_offline[R: <a href="#Render">Render</a>](r: mut R, cfg: <a href="#Config">Config</a>, frames: int) -&gt; <a href="prelude.html#List">List</a>[f32]!</pre>
 <p>Runs r on the calling task for frames frames of cfg&#39;s channels,
 a block of cfg.frames at a time, as a device would, and returns the
 samples, interleaved. The last block is cut to what was asked.</p>
@@ -148,7 +148,7 @@ capture takes every block from now until stop.</p>
 <pre>pub fn param(v: f32) -&gt; <a href="#Param">Param</a></pre>
 <p>A Param holding v.</p>
 <h3 id="ring"><a href="#ring">fn ring</a></h3>
-<pre>pub fn ring[T: trivial](capacity: size) -&gt; (<a href="#Producer">Producer</a>[T], <a href="#Consumer">Consumer</a>[T])</pre>
+<pre>pub fn ring[T: trivial](capacity: int) -&gt; (<a href="#Producer">Producer</a>[T], <a href="#Consumer">Consumer</a>[T])</pre>
 <p>A ring of at least capacity values of T, rounded up to a power of
 two, made now so that pushing and popping allocate nothing: its two
 ends, each for one side. The memory goes with the last end dropped.</p>
@@ -179,7 +179,7 @@ ends, each for one side. The memory goes with the last end dropped.</p>
 <pre>pub interface Render {
     /// Writes every sample of out, frames × channels of them,
     /// interleaved.
-    fn render(mut, out: mut []f32, channels: size)
+    fn render(mut, out: mut []f32, channels: int)
 }</pre>
 <p>What fills the blocks of an output stream. render is called on the
 audio thread with out holding frames × channels samples to write,
@@ -188,7 +188,7 @@ interleaved, every one of which it writes; it is @realtime.</p>
 <pre>pub interface Capture {
     /// Takes the samples of input, frames × channels of them,
     /// interleaved.
-    fn capture(mut, input: []f32, channels: size)
+    fn capture(mut, input: []f32, channels: int)
 }</pre>
 <p>What takes the blocks of an input stream, on the audio thread.</p>
 <h3 id="Stream"><a href="#Stream">struct Stream</a></h3>

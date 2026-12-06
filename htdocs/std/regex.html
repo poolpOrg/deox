@@ -60,7 +60,7 @@ the next byte one can begin with. A pattern that can match the empty
 string, or begins with an anchor or ., tries every position.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_nesting"><code>pub let max_nesting: size = 32</code></a></li>
+<li><a href="#max_nesting"><code>pub let max_nesting: int = 32</code></a></li>
 <li><a href="#compile"><code>pub fn compile(pat: string) -&gt; Regex!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -70,9 +70,9 @@ string, or begins with an anchor or ., tries every position.</p>
 <li><a href="#Regex"><code>pub struct Regex { ... }</code></a>
 <ul>
 <li><a href="#Regex.is_match"><code>pub fn (re: Regex) is_match(text: string) -&gt; bool</code></a></li>
-<li><a href="#Regex.group_count"><code>pub fn (re: Regex) group_count() -&gt; size</code></a></li>
+<li><a href="#Regex.group_count"><code>pub fn (re: Regex) group_count() -&gt; int</code></a></li>
 <li><a href="#Regex.find"><code>pub fn (re: Regex) find(text: string) -&gt; Match?</code></a></li>
-<li><a href="#Regex.find_from"><code>pub fn (re: Regex) find_from(text: string, from: size) -&gt; Match?</code></a></li>
+<li><a href="#Regex.find_from"><code>pub fn (re: Regex) find_from(text: string, from: int) -&gt; Match?</code></a></li>
 <li><a href="#Regex.find_all"><code>pub fn (re: Regex) find_all(text: string) -&gt; List[Match]</code></a></li>
 <li><a href="#Regex.replace"><code>pub fn (re: Regex) replace(text: string, with: string) -&gt; string</code></a></li>
 <li><a href="#Regex.replace_with"><code>pub fn (re: Regex) replace_with(text: string, f: fn(Match) -&gt; string) -&gt; string</code></a></li>
@@ -81,17 +81,17 @@ string, or begins with an anchor or ., tries every position.</p>
 </li>
 <li><a href="#Match"><code>pub struct Match { ... }</code></a>
 <ul>
-<li><a href="#Match.span"><code>pub fn (m: Match) span() -&gt; (size, size)</code></a></li>
+<li><a href="#Match.span"><code>pub fn (m: Match) span() -&gt; (int, int)</code></a></li>
 <li><a href="#Match.text"><code>pub fn (m: Match) text(s: string) -&gt; string</code></a></li>
-<li><a href="#Match.group_count"><code>pub fn (m: Match) group_count() -&gt; size</code></a></li>
-<li><a href="#Match.group"><code>pub fn (m: Match) group(i: size) -&gt; (size, size)?</code></a></li>
-<li><a href="#Match.group_text"><code>pub fn (m: Match) group_text(s: string, i: size) -&gt; string?</code></a></li>
+<li><a href="#Match.group_count"><code>pub fn (m: Match) group_count() -&gt; int</code></a></li>
+<li><a href="#Match.group"><code>pub fn (m: Match) group(i: int) -&gt; (int, int)?</code></a></li>
+<li><a href="#Match.group_text"><code>pub fn (m: Match) group_text(s: string, i: int) -&gt; string?</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_nesting"><a href="#max_nesting">let max_nesting</a></h3>
-<pre>pub let max_nesting: size = 32</pre>
+<pre>pub let max_nesting: int = 32</pre>
 <p>How deep groups may nest in a pattern, a repeat operator applied to
 a repeat counting as a level too: <code>((a)*)*</code> is 2 deep, <code>a*?+</code> 3.
 The parser and the compiler recurse once per level, and this keeps
@@ -108,10 +108,10 @@ is TooDeep.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// What is wrong with the pattern and the byte offset in it.
-    Syntax(at: size, msg: string)
+    Syntax(at: int, msg: string)
     /// The group opening at byte at, or the repeat operator there, would
     /// be nested deeper than limit.
-    TooDeep(at: size, limit: size)
+    TooDeep(at: int, limit: int)
 }</pre>
 <p>A pattern that did not parse.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -133,7 +133,7 @@ so a thread is one integer and nothing is copied.</p>
 </div>
 <h4 id="Regex.group_count"><a href="#Regex.group_count">fn (Regex) group_count</a></h4>
 <div class="method">
-<pre>pub fn (re: <a href="#Regex">Regex</a>) group_count() -&gt; size</pre>
+<pre>pub fn (re: <a href="#Regex">Regex</a>) group_count() -&gt; int</pre>
 <p>The number of capture groups in the pattern.</p>
 </div>
 <h4 id="Regex.find"><a href="#Regex.find">fn (Regex) find</a></h4>
@@ -143,7 +143,7 @@ so a thread is one integer and nothing is copied.</p>
 </div>
 <h4 id="Regex.find_from"><a href="#Regex.find_from">fn (Regex) find_from</a></h4>
 <div class="method">
-<pre>pub fn (re: <a href="#Regex">Regex</a>) find_from(text: string, from: size) -&gt; <a href="#Match">Match</a>?</pre>
+<pre>pub fn (re: <a href="#Regex">Regex</a>) find_from(text: string, from: int) -&gt; <a href="#Match">Match</a>?</pre>
 <p>The leftmost match starting at or after byte offset from.</p>
 </div>
 <h4 id="Regex.find_all"><a href="#Regex.find_all">fn (Regex) find_all</a></h4>
@@ -174,7 +174,7 @@ by one byte.</p>
 <p>Where a match and its groups lie in the text: byte offsets.</p>
 <h4 id="Match.span"><a href="#Match.span">fn (Match) span</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Match">Match</a>) span() -&gt; (size, size)</pre>
+<pre>pub fn (m: <a href="#Match">Match</a>) span() -&gt; (int, int)</pre>
 <p>The offsets of the whole match.</p>
 </div>
 <h4 id="Match.text"><a href="#Match.text">fn (Match) text</a></h4>
@@ -184,18 +184,18 @@ by one byte.</p>
 </div>
 <h4 id="Match.group_count"><a href="#Match.group_count">fn (Match) group_count</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Match">Match</a>) group_count() -&gt; size</pre>
+<pre>pub fn (m: <a href="#Match">Match</a>) group_count() -&gt; int</pre>
 <p>The number of capture groups in the pattern.</p>
 </div>
 <h4 id="Match.group"><a href="#Match.group">fn (Match) group</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Match">Match</a>) group(i: size) -&gt; (size, size)?</pre>
+<pre>pub fn (m: <a href="#Match">Match</a>) group(i: int) -&gt; (int, int)?</pre>
 <p>The offsets of group i, counted from 1; None when it did not take
 part in the match.</p>
 </div>
 <h4 id="Match.group_text"><a href="#Match.group_text">fn (Match) group_text</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Match">Match</a>) group_text(s: string, i: size) -&gt; string?</pre>
+<pre>pub fn (m: <a href="#Match">Match</a>) group_text(s: string, i: int) -&gt; string?</pre>
 <p>The text of group i, or None.</p>
 </div>
 </main>

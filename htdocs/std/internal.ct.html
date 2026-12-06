@@ -56,7 +56,7 @@ only its tests mark anything.</p>
 <li><a href="#unpoison"><code>pub fn unpoison(s: string)</code></a></li>
 <li><a href="#undefined"><code>pub fn undefined[T](x: T) -&gt; T</code></a></li>
 <li><a href="#defined"><code>pub fn defined[T](x: T) -&gt; T</code></a></li>
-<li><a href="#bytes"><code>pub fn bytes(seed: u64, n: size) -&gt; string</code></a></li>
+<li><a href="#bytes"><code>pub fn bytes(seed: u64, n: int) -&gt; string</code></a></li>
 <li><a href="#forged"><code>pub fn forged(want: string, x: string) -&gt; string</code></a></li>
 </ul>
 <h2>Functions</h2>
@@ -80,7 +80,7 @@ pub fn defined[T](x: T) -&gt; T</pre>
 <p>x, defined to Memcheck: an answer held in a register, as a verify&#39;s
 bool.</p>
 <h3 id="bytes"><a href="#bytes">fn bytes</a></h3>
-<pre>pub fn bytes(seed: u64, n: size) -&gt; string</pre>
+<pre>pub fn bytes(seed: u64, n: int) -&gt; string</pre>
 <p>n bytes that depend on seed alone, the same on every run: inputs for
 the tests that mark them.</p>
 <h3 id="forged"><a href="#forged">fn forged</a></h3>

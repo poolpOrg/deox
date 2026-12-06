@@ -49,17 +49,17 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#fields"><code>pub fn fields(s: string) -&gt; Fields</code></a></li>
-<li><a href="#index"><code>pub fn index(s: string, sub: string) -&gt; size?</code></a></li>
+<li><a href="#index"><code>pub fn index(s: string, sub: string) -&gt; int?</code></a></li>
 <li><a href="#contains"><code>pub fn contains(s: string, sub: string) -&gt; bool</code></a></li>
-<li><a href="#last_index"><code>pub fn last_index(s: string, sub: string) -&gt; size?</code></a></li>
-<li><a href="#common_prefix"><code>pub fn common_prefix(a: string, b: string) -&gt; size</code></a></li>
+<li><a href="#last_index"><code>pub fn last_index(s: string, sub: string) -&gt; int?</code></a></li>
+<li><a href="#common_prefix"><code>pub fn common_prefix(a: string, b: string) -&gt; int</code></a></li>
 <li><a href="#starts_with"><code>pub fn starts_with(s: string, prefix: string) -&gt; bool</code></a></li>
 <li><a href="#ends_with"><code>pub fn ends_with(s: string, suffix: string) -&gt; bool</code></a></li>
 <li><a href="#split"><code>pub fn split(s: string, sep: string) -&gt; List[string]</code></a></li>
 <li><a href="#join"><code>pub fn join(parts: List[string], sep: string) -&gt; string</code></a></li>
 <li><a href="#trim_space"><code>pub fn trim_space(s: string) -&gt; string</code></a></li>
 <li><a href="#replace"><code>pub fn replace(s: string, old: string, new: string) -&gt; string</code></a></li>
-<li><a href="#repeat"><code>pub fn repeat(s: string, n: size) -&gt; string</code></a></li>
+<li><a href="#repeat"><code>pub fn repeat(s: string, n: int) -&gt; string</code></a></li>
 <li><a href="#parse_int"><code>pub fn parse_int(s: string) -&gt; int?</code></a></li>
 <li><a href="#parse_int_base"><code>pub fn parse_int_base(s: string, base: int) -&gt; int?</code></a></li>
 <li><a href="#parse_float"><code>pub fn parse_float(s: string) -&gt; f64?</code></a></li>
@@ -68,10 +68,10 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <li><a href="#parse_f32"><code>pub fn parse_f32(s: string) -&gt; f32?</code></a></li>
 <li><a href="#to_bytes"><code>pub fn to_bytes(s: string) -&gt; bytes</code></a></li>
 <li><a href="#from_bytes"><code>pub fn from_bytes(b: bytes) -&gt; string</code></a></li>
-<li><a href="#decode_rune"><code>pub fn decode_rune(s: string, i: size) -&gt; (rune, size)</code></a></li>
+<li><a href="#decode_rune"><code>pub fn decode_rune(s: string, i: int) -&gt; (rune, int)</code></a></li>
 <li><a href="#runes"><code>pub fn runes(s: string) -&gt; Runes</code></a></li>
-<li><a href="#rune_count"><code>pub fn rune_count(s: string) -&gt; size</code></a></li>
-<li><a href="#rune_len"><code>pub fn rune_len(r: rune) -&gt; size</code></a></li>
+<li><a href="#rune_count"><code>pub fn rune_count(s: string) -&gt; int</code></a></li>
+<li><a href="#rune_len"><code>pub fn rune_len(r: rune) -&gt; int</code></a></li>
 <li><a href="#from_runes"><code>pub fn from_runes(rs: List[rune]) -&gt; string</code></a></li>
 <li><a href="#to_upper"><code>pub fn to_upper(s: string) -&gt; string</code></a></li>
 <li><a href="#to_lower"><code>pub fn to_lower(s: string) -&gt; string</code></a></li>
@@ -90,15 +90,15 @@ strings.parse_int(&#34;42&#34;)        // Some(42)</code></pre>
 <li><a href="#trim_prefix"><code>pub fn trim_prefix(s: string, prefix: string) -&gt; string</code></a></li>
 <li><a href="#trim_suffix"><code>pub fn trim_suffix(s: string, suffix: string) -&gt; string</code></a></li>
 <li><a href="#lines"><code>pub fn lines(s: string) -&gt; List[string]</code></a></li>
-<li><a href="#count"><code>pub fn count(s: string, sub: string) -&gt; size</code></a></li>
-<li><a href="#split_n"><code>pub fn split_n(s: string, sep: string, n: size) -&gt; List[string]</code></a></li>
-<li><a href="#pad_left"><code>pub fn pad_left(s: string, width: size, pad: string) -&gt; string</code></a></li>
-<li><a href="#pad_right"><code>pub fn pad_right(s: string, width: size, pad: string) -&gt; string</code></a></li>
+<li><a href="#count"><code>pub fn count(s: string, sub: string) -&gt; int</code></a></li>
+<li><a href="#split_n"><code>pub fn split_n(s: string, sep: string, n: int) -&gt; List[string]</code></a></li>
+<li><a href="#pad_left"><code>pub fn pad_left(s: string, width: int, pad: string) -&gt; string</code></a></li>
+<li><a href="#pad_right"><code>pub fn pad_right(s: string, width: int, pad: string) -&gt; string</code></a></li>
 <li><a href="#reverse"><code>pub fn reverse(s: string) -&gt; string</code></a></li>
 <li><a href="#Fields"><code>pub struct Fields { }</code></a>
 <ul>
 <li><a href="#Fields.next"><code>pub fn (it: mut Fields) next() -&gt; string?</code></a></li>
-<li><a href="#Fields.count"><code>pub fn (it: mut Fields) count() -&gt; size</code></a></li>
+<li><a href="#Fields.count"><code>pub fn (it: mut Fields) count() -&gt; int</code></a></li>
 </ul>
 </li>
 <li><a href="#Runes"><code>pub struct Runes { ... }</code></a>
@@ -115,7 +115,7 @@ pub fn fields(s: string) -&gt; <a href="#Fields">Fields</a></pre>
 without empty pieces: none at all for an empty or all-blank s.</p>
 <h3 id="index"><a href="#index">fn index</a></h3>
 <pre>@noalloc @noblock
-pub fn index(s: string, sub: string) -&gt; size?</pre>
+pub fn index(s: string, sub: string) -&gt; int?</pre>
 <p>The byte offset of the first occurrence of sub in s; 0 for an empty
 sub.</p>
 <h3 id="contains"><a href="#contains">fn contains</a></h3>
@@ -124,12 +124,12 @@ pub fn contains(s: string, sub: string) -&gt; bool</pre>
 <p>Whether sub occurs in s; an empty sub occurs in every string.</p>
 <h3 id="last_index"><a href="#last_index">fn last_index</a></h3>
 <pre>@noalloc @noblock
-pub fn last_index(s: string, sub: string) -&gt; size?</pre>
+pub fn last_index(s: string, sub: string) -&gt; int?</pre>
 <p>The byte offset of the last occurrence of sub in s; the length of s
 for an empty sub.</p>
 <h3 id="common_prefix"><a href="#common_prefix">fn common_prefix</a></h3>
 <pre>@noalloc @noblock
-pub fn common_prefix(a: string, b: string) -&gt; size</pre>
+pub fn common_prefix(a: string, b: string) -&gt; int</pre>
 <p>How many bytes a and b have in common from their start, compared
 eight at a time: the length of a match, for a compressor. Never
 more than the shorter of the two.</p>
@@ -162,7 +162,7 @@ pub fn replace(s: string, old: string, new: string) -&gt; string</pre>
 new before every byte of s and at its end.</p>
 <h3 id="repeat"><a href="#repeat">fn repeat</a></h3>
 <pre>@noblock
-pub fn repeat(s: string, n: size) -&gt; string</pre>
+pub fn repeat(s: string, n: int) -&gt; string</pre>
 <p>s repeated n times.</p>
 <h3 id="parse_int"><a href="#parse_int">fn parse_int</a></h3>
 <pre>@noalloc @noblock
@@ -205,7 +205,7 @@ pub fn from_bytes(b: bytes) -&gt; string</pre>
 <p>The bytes of b as a string, sharing its buffer. Nothing checks that
 they are UTF-8.</p>
 <h3 id="decode_rune"><a href="#decode_rune">fn decode_rune</a></h3>
-<pre>pub fn decode_rune(s: string, i: size) -&gt; (rune, size)</pre>
+<pre>pub fn decode_rune(s: string, i: int) -&gt; (rune, int)</pre>
 <p>The rune at byte offset i of s and its length in bytes; an invalid
 or truncated sequence is U+FFFD taking one byte (SPEC §5.2).</p>
 <h3 id="runes"><a href="#runes">fn runes</a></h3>
@@ -213,10 +213,10 @@ or truncated sequence is U+FFFD taking one byte (SPEC §5.2).</p>
 <p>An iterator over the runes of s, as decode_rune reads them: each
 invalid byte comes out as U+FFFD.</p>
 <h3 id="rune_count"><a href="#rune_count">fn rune_count</a></h3>
-<pre>pub fn rune_count(s: string) -&gt; size</pre>
+<pre>pub fn rune_count(s: string) -&gt; int</pre>
 <p>The number of runes in s.</p>
 <h3 id="rune_len"><a href="#rune_len">fn rune_len</a></h3>
-<pre>pub fn rune_len(r: rune) -&gt; size</pre>
+<pre>pub fn rune_len(r: rune) -&gt; int</pre>
 <p>The length of r in UTF-8.</p>
 <h3 id="from_runes"><a href="#from_runes">fn from_runes</a></h3>
 <pre>pub fn from_runes(rs: <a href="prelude.html#List">List</a>[rune]) -&gt; string</pre>
@@ -287,11 +287,11 @@ rather than starting an empty one.</p>
 <pre><code>let ls = strings.lines(&#34;one\r\ntwo\n&#34;)
 assert(ls.len() == 2 &amp;&amp; ls[0] == &#34;one&#34; &amp;&amp; ls[1] == &#34;two&#34;, f&#34;{ls.len()} lines&#34;)</code></pre>
 <h3 id="count"><a href="#count">fn count</a></h3>
-<pre>pub fn count(s: string, sub: string) -&gt; size</pre>
+<pre>pub fn count(s: string, sub: string) -&gt; int</pre>
 <p>The number of non-overlapping occurrences of sub in s; the length
 of s plus one for an empty sub.</p>
 <h3 id="split_n"><a href="#split_n">fn split_n</a></h3>
-<pre>pub fn split_n(s: string, sep: string, n: size) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<pre>pub fn split_n(s: string, sep: string, n: int) -&gt; <a href="prelude.html#List">List</a>[string]</pre>
 <p>At most n pieces of s split on sep, the last holding the rest; no
 pieces when n is 0. As split does, an empty sep cuts off one byte
 at a time, and gives no pieces for an empty s.</p>
@@ -299,13 +299,13 @@ at a time, and gives no pieces for an empty s.</p>
 <pre><code>let kv = strings.split_n(&#34;key=a=b&#34;, &#34;=&#34;, 2)
 assert(kv.len() == 2 &amp;&amp; kv[0] == &#34;key&#34; &amp;&amp; kv[1] == &#34;a=b&#34;, &#34;the rest in the last piece&#34;)</code></pre>
 <h3 id="pad_left"><a href="#pad_left">fn pad_left</a></h3>
-<pre>pub fn pad_left(s: string, width: size, pad: string) -&gt; string</pre>
+<pre>pub fn pad_left(s: string, width: int, pad: string) -&gt; string</pre>
 <p>s padded on the left with pad to width runes.</p>
 <p>Example:</p>
 <pre><code>assert(strings.pad_left(&#34;7&#34;, 3, &#34;0&#34;) == &#34;007&#34;, &#34;zeros in front&#34;)
 assert(strings.pad_left(&#34;long&#34;, 2, &#34;0&#34;) == &#34;long&#34;, &#34;never cut&#34;)</code></pre>
 <h3 id="pad_right"><a href="#pad_right">fn pad_right</a></h3>
-<pre>pub fn pad_right(s: string, width: size, pad: string) -&gt; string</pre>
+<pre>pub fn pad_right(s: string, width: int, pad: string) -&gt; string</pre>
 <p>s padded on the right with pad to width runes.</p>
 <h3 id="reverse"><a href="#reverse">fn reverse</a></h3>
 <pre>pub fn reverse(s: string) -&gt; string</pre>
@@ -328,7 +328,7 @@ after the last.</p>
 <h4 id="Fields.count"><a href="#Fields.count">fn (Fields) count</a></h4>
 <div class="method">
 <pre>@noalloc @noblock
-pub fn (it: mut <a href="#Fields">Fields</a>) count() -&gt; size</pre>
+pub fn (it: mut <a href="#Fields">Fields</a>) count() -&gt; int</pre>
 <p>How many fields are left, which it then has none of: the fields are
 counted where they start, a byte that is not white space after one
 that is, with no branch per field, several times as fast as a loop

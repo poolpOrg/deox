@@ -57,15 +57,15 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <ul class="index">
 <li><a href="#to_cstring"><code>pub fn to_cstring(s: string) -&gt; cstring</code></a></li>
 <li><a href="#from_cstring"><code>pub fn from_cstring(p: *c_char) -&gt; string</code></a></li>
-<li><a href="#string_from"><code>pub fn string_from(p: *c_void, n: size) -&gt; string</code></a></li>
+<li><a href="#string_from"><code>pub fn string_from(p: *c_void, n: int) -&gt; string</code></a></li>
 <li><a href="#string_data"><code>pub fn string_data(s: string) -&gt; *c_void</code></a></li>
 <li><a href="#as_ptr"><code>pub fn as_ptr[T](p: *c_void) -&gt; *mut T</code></a></li>
 <li><a href="#as_void"><code>pub fn as_void[T](p: *T) -&gt; *c_void</code></a></li>
-<li><a href="#ptr_at"><code>pub fn ptr_at[T](addr: size) -&gt; *mut T</code></a></li>
-<li><a href="#address"><code>pub fn address[T](p: *T) -&gt; size</code></a></li>
+<li><a href="#ptr_at"><code>pub fn ptr_at[T](addr: int) -&gt; *mut T</code></a></li>
+<li><a href="#address"><code>pub fn address[T](p: *T) -&gt; int</code></a></li>
 <li><a href="#type_key"><code>pub fn type_key[T]() -&gt; u64</code></a></li>
-<li><a href="#into_raw"><code>pub fn into_raw[T](h: own ref mut T) -&gt; size</code></a></li>
-<li><a href="#from_raw"><code>pub fn from_raw[T](addr: size) -&gt; ref mut T</code></a></li>
+<li><a href="#into_raw"><code>pub fn into_raw[T](h: own ref mut T) -&gt; int</code></a></li>
+<li><a href="#from_raw"><code>pub fn from_raw[T](addr: int) -&gt; ref mut T</code></a></li>
 <li><a href="#c_char"><code>pub type c_char = i8</code></a></li>
 <li><a href="#c_uchar"><code>pub type c_uchar = u8</code></a></li>
 <li><a href="#c_short"><code>pub type c_short = i16</code></a></li>
@@ -95,11 +95,11 @@ fn on_click(w: *ffi.c_void, data: *ffi.c_void) {
 <li><a href="#Handle.release"><code>pub fn (h: Handle[T]) release()</code></a></li>
 </ul>
 </li>
-<li><a href="#c_size_t"><code>pub type c_size_t = size</code></a></li>
-<li><a href="#c_ssize_t"><code>pub type c_ssize_t = offset</code></a></li>
-<li><a href="#c_ptrdiff_t"><code>pub type c_ptrdiff_t = offset</code></a></li>
-<li><a href="#c_intptr_t"><code>pub type c_intptr_t = offset</code></a></li>
-<li><a href="#c_uintptr_t"><code>pub type c_uintptr_t = size</code></a></li>
+<li><a href="#c_size_t"><code>pub type c_size_t = int</code></a></li>
+<li><a href="#c_ssize_t"><code>pub type c_ssize_t = int</code></a></li>
+<li><a href="#c_ptrdiff_t"><code>pub type c_ptrdiff_t = int</code></a></li>
+<li><a href="#c_intptr_t"><code>pub type c_intptr_t = int</code></a></li>
+<li><a href="#c_uintptr_t"><code>pub type c_uintptr_t = int</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="to_cstring"><a href="#to_cstring">fn to_cstring</a></h3>
@@ -115,7 +115,7 @@ NUL. p must point at a NUL-terminated string: nothing bounds the
 scan.</p>
 <h3 id="string_from"><a href="#string_from">fn string_from</a></h3>
 <pre>@noblock
-pub fn string_from(p: *<a href="#c_void">c_void</a>, n: size) -&gt; string</pre>
+pub fn string_from(p: *<a href="#c_void">c_void</a>, n: int) -&gt; string</pre>
 <p>A new string holding the n bytes at p, NULs included: what a C
 function wrote into a buffer. p must point at n readable bytes.</p>
 <h3 id="string_data"><a href="#string_data">fn string_data</a></h3>
@@ -135,25 +135,25 @@ pub fn as_void[T](p: *T) -&gt; *<a href="#c_void">c_void</a></pre>
 <p>A typed pointer as C&#39;s untyped one, the address unchanged.</p>
 <h3 id="ptr_at"><a href="#ptr_at">fn ptr_at</a></h3>
 <pre>@noalloc @nopanic @noblock @realtime
-pub fn ptr_at[T](addr: size) -&gt; *mut T</pre>
+pub fn ptr_at[T](addr: int) -&gt; *mut T</pre>
 <p>The pointer to the address addr: a device register&#39;s, from the
 datasheet, or memory a boot loader or a host handed over as a
 number. Unsafe as as_ptr is: the caller vouches that a T is there.</p>
 <h3 id="address"><a href="#address">fn address</a></h3>
 <pre>@noalloc @nopanic @noblock @realtime
-pub fn address[T](p: *T) -&gt; size</pre>
+pub fn address[T](p: *T) -&gt; int</pre>
 <p>The address p points at, as a number.</p>
 <h3 id="type_key"><a href="#type_key">fn type_key</a></h3>
 <pre>pub fn type_key[T]() -&gt; u64</pre>
 <p>A number for the type T, the same in every package of a program
 and from one build to the next: a hash of the type&#39;s full name.</p>
 <h3 id="into_raw"><a href="#into_raw">fn into_raw</a></h3>
-<pre>pub fn into_raw[T](h: own ref mut T) -&gt; size</pre>
+<pre>pub fn into_raw[T](h: own ref mut T) -&gt; int</pre>
 <p>The address of a record that holds the handle&#39;s count, and the task
 that made it: h is not dropped, so what it points at lives until
 from_raw takes the count back.</p>
 <h3 id="from_raw"><a href="#from_raw">fn from_raw</a></h3>
-<pre>pub fn from_raw[T](addr: size) -&gt; ref mut T</pre>
+<pre>pub fn from_raw[T](addr: int) -&gt; ref mut T</pre>
 <p>Takes back the count into_raw kept at addr, and frees the record.
 Unsafe: addr must come from into_raw of a ref mut T, once. It panics
 in a task other than the one that called into_raw, since the count
@@ -256,19 +256,19 @@ destroy notify, which is given the pointer alone.</p>
 this. A binding releases it in the toolkit&#39;s destroy notify.</p>
 </div>
 <h3 id="c_size_t"><a href="#c_size_t">type c_size_t</a></h3>
-<pre>pub type c_size_t = size</pre>
+<pre>pub type c_size_t = int</pre>
 <p>C&#39;s <code>size_t</code>.</p>
 <h3 id="c_ssize_t"><a href="#c_ssize_t">type c_ssize_t</a></h3>
-<pre>pub type c_ssize_t = offset</pre>
+<pre>pub type c_ssize_t = int</pre>
 <p>C&#39;s <code>ssize_t</code>.</p>
 <h3 id="c_ptrdiff_t"><a href="#c_ptrdiff_t">type c_ptrdiff_t</a></h3>
-<pre>pub type c_ptrdiff_t = offset</pre>
+<pre>pub type c_ptrdiff_t = int</pre>
 <p>C&#39;s <code>ptrdiff_t</code>.</p>
 <h3 id="c_intptr_t"><a href="#c_intptr_t">type c_intptr_t</a></h3>
-<pre>pub type c_intptr_t = offset</pre>
+<pre>pub type c_intptr_t = int</pre>
 <p>C&#39;s <code>intptr_t</code>.</p>
 <h3 id="c_uintptr_t"><a href="#c_uintptr_t">type c_uintptr_t</a></h3>
-<pre>pub type c_uintptr_t = size</pre>
+<pre>pub type c_uintptr_t = int</pre>
 <p>C&#39;s <code>uintptr_t</code>.</p>
 </main>
 

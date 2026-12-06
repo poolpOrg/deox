@@ -569,26 +569,26 @@ zip fold collect any all --&gt;</p>
 <pre class="code">package prelude
 fn (l: mut List[T]) push(x: own T)  // Appends x, in constant time amortised.
 fn (l: mut List[T]) pop() -&gt; Option[T]  // Removes and returns the last element.
-fn (l: List[T]) get(i: size) -&gt; borrow Option[T]  // The element at i, borrowed from the list; None when i is len() or more.
-fn (l: List[T]) len() -&gt; size  // The number of elements.
+fn (l: List[T]) get(i: int) -&gt; borrow Option[T]  // The element at i, borrowed from the list; None when i is len() or more.
+fn (l: List[T]) len() -&gt; int  // The number of elements.
 fn (l: List[T]) first() -&gt; borrow Option[T]  // The first element.
 fn (l: List[T]) last() -&gt; borrow Option[T]  // The last element.
-fn (l: mut List[T]) insert(i: size, x: own T)  // Inserts x at i, shifting the rest up; i may be len().
-fn (l: mut List[T]) remove(i: size) -&gt; T  // Removes and returns the element at i, shifting the rest down.
+fn (l: mut List[T]) insert(i: int, x: own T)  // Inserts x at i, shifting the rest up; i may be len().
+fn (l: mut List[T]) remove(i: int) -&gt; T  // Removes and returns the element at i, shifting the rest down.
 fn (l: List[T]) contains(x: T) -&gt; bool  // Whether some element equals x by `==`, searching from the front: a linear scan.
-fn (l: List[T]) index_of(x: T) -&gt; Option[size]  // The index of the first element equal to x.
+fn (l: List[T]) index_of(x: T) -&gt; Option[int]  // The index of the first element equal to x.
 fn (l: mut List[T]) sort(less: fn(T, T) -&gt; bool)  // Sorts the list in place so that less(b, a) holds for no a before b.
 fn (l: List[T]) map[U](f: fn(T) -&gt; U) -&gt; List[U]  // A new list of f applied to every element, in order.
 fn (l: mut List[T]) extend(other: own List[T])  // Moves the elements of other onto the end, in order.
 fn (l: mut List[T]) reverse()  // Reverses the order of the elements, in place.
 fn (l: mut List[T]) clear()  // Removes every element, keeping the list's storage for reuse.
-fn (l: mut List[T]) truncate(n: size)  // Drops the elements from index n on; a list of n or fewer is left alone.
+fn (l: mut List[T]) truncate(n: int)  // Drops the elements from index n on; a list of n or fewer is left alone.
 fn (l: own List[T]) into_iter() -&gt; ListIter[T]  // Consumes the list into an iterator over its elements, in order.
 fn (m: mut Map[K, V]) insert(k: own K, v: own V)  // Sets the value of k to v, replacing the value of a key already present.
 fn (m: Map[K, V]) get(k: K) -&gt; borrow Option[V]  // The value of k, borrowed from the map, or None when k is not a key.
 fn (m: Map[K, V]) contains(k: K) -&gt; bool  // Whether k is a key.
 fn (m: mut Map[K, V]) remove(k: K) -&gt; Option[V]  // Removes k and returns its value.
-fn (m: Map[K, V]) len() -&gt; size  // The number of keys.
+fn (m: Map[K, V]) len() -&gt; int  // The number of keys.
 fn (m: Map[K, V]) keys() -&gt; List[K]  // Copies of the keys, in no particular order.
 fn (m: Map[K, V]) values() -&gt; List[V]  // Copies of the values, in no particular order.
 fn (m: mut Map[K, V]) update(k: K, f: fn(mut V)) -&gt; bool  // Runs f on the value of k, in place; false when k is absent.
@@ -596,12 +596,12 @@ fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))  // Inserts in
 fn (s: mut Set[T]) insert(x: own T) -&gt; bool  // Adds x; false when it was already there.
 fn (s: Set[T]) contains(x: T) -&gt; bool  // Whether x is a member.
 fn (s: mut Set[T]) remove(x: T) -&gt; bool  // Removes x; false when it was not there.
-fn (s: Set[T]) len() -&gt; size  // The number of members.
+fn (s: Set[T]) len() -&gt; int  // The number of members.
 fn (s: Set[T]) items() -&gt; List[T]  // The members, copied, in no particular order.
 fn (b: mut string) push(s: string)  // Appends the bytes of s.
 fn (b: mut string) push_byte(x: u8)  // Appends one byte.
 fn (b: mut string) push_rune(r: rune)  // Appends a rune as UTF-8.
-fn (b: mut string) reserve(extra: size)  // Makes room for `extra` more bytes now, so that pushing them does not allocate.
+fn (b: mut string) reserve(extra: int)  // Makes room for `extra` more bytes now, so that pushing them does not allocate.
 fn (o: Option[T]) is_some() -&gt; bool  // Whether a value is there.
 fn (o: Option[T]) is_none() -&gt; bool  // Whether no value is there: `o == None`.
 fn (o: mut Option[T]) take() -&gt; Option[T]  // Leaves None in the option and returns what it held: the payload moves out of a field without a flag or a copy.
@@ -630,17 +630,17 @@ fn trim_suffix(s: string, suffix: string) -&gt; string  // s without suffix at i
 fn starts_with(s: string, prefix: string) -&gt; bool  // Whether s begins with the bytes of prefix; true for an empty prefix.
 fn ends_with(s: string, suffix: string) -&gt; bool  // Whether s ends with the bytes of suffix; true for an empty suffix.
 fn contains(s: string, sub: string) -&gt; bool  // Whether sub occurs in s; an empty sub occurs in every string.
-fn index(s: string, sub: string) -&gt; size?  // The byte offset of the first occurrence of sub in s; 0 for an empty sub.
-fn count(s: string, sub: string) -&gt; size  // The number of non-overlapping occurrences of sub in s; the length of s plus one for an empty sub.
+fn index(s: string, sub: string) -&gt; int?  // The byte offset of the first occurrence of sub in s; 0 for an empty sub.
+fn count(s: string, sub: string) -&gt; int  // The number of non-overlapping occurrences of sub in s; the length of s plus one for an empty sub.
 fn replace(s: string, old: string, new: string) -&gt; string  // s with every occurrence of old replaced by new.
-fn repeat(s: string, n: size) -&gt; string  // s repeated n times.
+fn repeat(s: string, n: int) -&gt; string  // s repeated n times.
 fn to_upper(s: string) -&gt; string  // s in upper case.
 fn to_lower(s: string) -&gt; string  // s in lower case, by unicode.to_lower when it is not all ASCII.
 fn parse_int(s: string) -&gt; int?  // A decimal integer with an optional sign, or None.
 fn parse_float(s: string) -&gt; f64?  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
 fn runes(s: string) -&gt; Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
-fn rune_count(s: string) -&gt; size  // The number of runes in s.
-fn pad_left(s: string, width: size, pad: string) -&gt; string  // s padded on the left with pad to width runes.</pre>
+fn rune_count(s: string) -&gt; int  // The number of runes in s.
+fn pad_left(s: string, width: int, pad: string) -&gt; string  // s padded on the left with pad to width runes.</pre>
 <p>&lt;!-- std os: args read_file write_file read_lines open create exists is_dir
 list_dir mkdir_all remove env exit stdin_lines File.read_all
 File.write File.close --&gt;</p>
@@ -668,7 +668,7 @@ Error.message --&gt;</p>
 interface Reader { ... }  // A source of bytes.
 interface Writer { ... }  // A sink of bytes.
 fn read_all[R: Reader](r: mut R) -&gt; string!  // Reads a Reader to its end.
-fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -&gt; size!  // Copies src to dst until src ends; returns the byte count.
+fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -&gt; int!  // Copies src to dst until src ends; returns the byte count.
 fn buffered[R: Reader](r: own R) -&gt; BufReader[R]  // Wraps a Reader for buffered and line-wise reading.
 fn (b: mut BufReader[R]) read_line() -&gt; string?!  // The next line without its newline, or None at the end.
 fn (e: Error) message() -&gt; string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).</pre>
