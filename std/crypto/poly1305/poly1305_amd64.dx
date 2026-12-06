@@ -18,7 +18,7 @@ import "internal/cpu"
 // Whether the vector kernel will take n whole blocks: where the CPU has
 // AVX2, and from sixteen on, below which the powers of r cost more than
 // the lanes save.
-fn wide_ok(n: size) -> bool {
+fn wide_ok(n: int) -> bool {
     return n >= 16 && cpu.avx2()
 }
 
@@ -37,13 +37,13 @@ fn limbs(x0: u64, x1: u64, x2: u64) -> [5]u64 {
 }
 
 // r to r^want in m.powers, each the product of the one before and r.
-fn powers_to(m: mut Mac, want: size) {
+fn powers_to(m: mut Mac, want: int) {
     let mut x: [3]Secret[u64] = [m.r0, m.r1, 0]
     for k in 0..want {
         if k > 0 { absorb(&x, m.r0, m.r1, m.s1, 0, 0, 0) }
         if k >= m.have_powers {
             let l = limbs(declassify(x[0]), declassify(x[1]), declassify(x[2]))
-            for i in 0..5 as size { m.powers[k][i] = l[i] }
+            for i in 0..5 as int { m.powers[k][i] = l[i] }
         }
     }
     m.have_powers = want
@@ -53,21 +53,21 @@ fn powers_to(m: mut Mac, want: size) {
 // folded into the Mac by the vector kernel: sixteen at a time on AVX-512
 // from 128 blocks on, eight from 32, else four, with only the powers of r
 // that one needs: how many blocks it did, all but the last few.
-fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
+fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
     let sixteen = n >= 128 && cpu.avx512()
     let eight = !sixteen && n >= 32 && cpu.avx512()
-    let want: size = if sixteen || eight { 8 } else { 4 }
+    let want: int = if sixteen || eight { 8 } else { 4 }
     if m.have_powers < want { powers_to(&m, want) }
     let h = limbs(declassify(m.h[0]), declassify(m.h[1]), declassify(m.h[2]))
-    let mut done: size = 0
+    let mut done: int = 0
     let mut out = h
     if sixteen {
         // r^9 to r^16 made here, from r^8, rather than kept in the Mac,
         // which every message makes and wipes: a call is one a 16 KiB
         // piece of ChaCha20-Poly1305 at most, from 128 blocks.
         let mut r = [16][5]u64{}
-        for k in 0..8 as size {
-            for i in 0..5 as size { r[k][i] = declassify(m.powers[k][i]) }
+        for k in 0..8 as int {
+            for i in 0..5 as int { r[k][i] = declassify(m.powers[k][i]) }
         }
         let l = r[7]
         let mut x: [3]Secret[u64] = [
@@ -75,7 +75,7 @@ fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
             (l[2] >> 12) | (l[3] << 14) | (l[4] << 40),
             l[4] >> 24,
         ]
-        for k in 8..16 as size {
+        for k in 8..16 as int {
             absorb(&x, m.r0, m.r1, m.s1, 0, 0, 0)
             r[k] = limbs(declassify(x[0]), declassify(x[1]), declassify(x[2]))
         }
@@ -83,15 +83,15 @@ fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
         done = n / 16 * 16
     } else if eight {
         let mut r = [8][5]u64{}
-        for k in 0..8 as size {
-            for i in 0..5 as size { r[k][i] = declassify(m.powers[k][i]) }
+        for k in 0..8 as int {
+            for i in 0..5 as int { r[k][i] = declassify(m.powers[k][i]) }
         }
         out = poly8(h, r, data, at, n / 8)
         done = n / 8 * 8
     } else {
         let mut r = [4][5]u64{}
-        for k in 0..4 as size {
-            for i in 0..5 as size { r[k][i] = declassify(m.powers[k][i]) }
+        for k in 0..4 as int {
+            for i in 0..5 as int { r[k][i] = declassify(m.powers[k][i]) }
         }
         out = poly4(h, r, data, at, n / 4)
         done = n / 4 * 4
@@ -124,7 +124,7 @@ fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
 // The kernel: the accumulator h and the powers r^1 to r^4 in limbs,
 // and the accumulator after the groups, in limbs below 2^26 but the
 // last.
-@cpu("avx2") fn poly4(h: [5]u64, r: [4][5]u64, data: []u8, at: size, groups: size) -> [5]u64 {
+@cpu("avx2") fn poly4(h: [5]u64, r: [4][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
     let mask = Simd[u64, 4].splat(0x3FF_FFFF)
     let top = Simd[u64, 4].splat(1 << 24)
     // r^4 in every lane, and five times its limbs: 2^130 = 5.
@@ -235,14 +235,14 @@ fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
         sum4(a4),
     ]
     let m: u64 = 0x3FF_FFFF
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
         s[i] = s[i] & m
     }
     let c = s[4] >> 26
     s[4] = s[4] & m
     s[0] = u64.wrapping_add(s[0], u64.wrapping_add(c, c << 2))
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
         s[i] = s[i] & m
     }
@@ -251,7 +251,7 @@ fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
 
 // poly4 on eight lanes, for AVX-512: groups of eight blocks, each lane
 // multiplied by r^8, and at the end lane j by r^(8 - j).
-@cpu("avx512") fn poly8(h: [5]u64, r: [8][5]u64, data: []u8, at: size, groups: size) -> [5]u64 {
+@cpu("avx512") fn poly8(h: [5]u64, r: [8][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
     let mask = Simd[u64, 8].splat(0x3FF_FFFF)
     let top = Simd[u64, 8].splat(1 << 24)
     // r^8 in every lane, and five times its limbs.
@@ -362,14 +362,14 @@ fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
         sum8(a4),
     ]
     let m: u64 = 0x3FF_FFFF
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
         s[i] = s[i] & m
     }
     let c = s[4] >> 26
     s[4] = s[4] & m
     s[0] = u64.wrapping_add(s[0], u64.wrapping_add(c, c << 2))
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
         s[i] = s[i] & m
     }
@@ -382,7 +382,7 @@ fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
 // and b's by r^(8 - j). The two sets' chains of products and carries are
 // independent, so that each one's latency hides behind the other's
 // work: one set waited on its own carries most of each turn.
-@cpu("avx512") fn poly16(h: [5]u64, r: [16][5]u64, data: []u8, at: size, groups: size) -> [5]u64 {
+@cpu("avx512") fn poly16(h: [5]u64, r: [16][5]u64, data: []u8, at: int, groups: int) -> [5]u64 {
     let mask = Simd[u64, 8].splat(0x3FF_FFFF)
     let top = Simd[u64, 8].splat(1 << 24)
     // r^16 in every lane, and five times its limbs.
@@ -615,14 +615,14 @@ fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
         sum8(Simd[u64, 8].wrapping_add(a4, b4)),
     ]
     let m: u64 = 0x3FF_FFFF
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
         s[i] = s[i] & m
     }
     let c = s[4] >> 26
     s[4] = s[4] & m
     s[0] = u64.wrapping_add(s[0], u64.wrapping_add(c, c << 2))
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         s[i + 1] = u64.wrapping_add(s[i + 1], s[i] >> 26)
         s[i] = s[i] & m
     }

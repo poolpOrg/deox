@@ -403,3 +403,35 @@ fn message[T](r: T!) -> string {
     }
     return Ok
 }
+
+@kernel fn negate(i: int, xs: []i32, ys: mut []i32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = 0 - xs[i]
+}
+
+// A kernel's pipeline is built on its first run and kept by the device
+// (docs/tensors.md, step 18): the second run builds nothing, another
+// kernel builds its own, and each still computes what it did.
+@test fn a_device_keeps_the_pipelines_it_built() -> ()! {
+    let dev = open()?
+    let x: List[i32] = [1, -2, 3, 40000]
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[i32](4)?
+    let before = dev.core.built
+    dev.run(scale, 4, 3, gx, &gy)?
+    let first = dev.core.built
+    assert(first >= before, "built goes up")
+    for k in [3 as i32, -5, 11] {
+        dev.run(scale, 4, k, gx, &gy)?
+        let got = gy.read()?
+        for j in 0..4 { assert(got[j] == x[j] * k, f"scale by {k}, element {j}: {got[j]}") }
+    }
+    assert(dev.core.built == first, f"{dev.core.built - first} pipelines built again for a kernel already run")
+    dev.run(negate, 4, gx, &gy)?
+    assert(dev.core.built == first + 1, "another kernel builds its own")
+    let got = gy.read()?
+    for j in 0..4 { assert(got[j] == 0 - x[j], f"negate, element {j}: {got[j]}") }
+    dev.run(negate, 4, gx, &gy)?
+    assert(dev.core.built == first + 1, "and keeps it")
+    return Ok
+}

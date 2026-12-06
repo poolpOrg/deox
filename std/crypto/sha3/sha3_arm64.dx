@@ -19,7 +19,7 @@ fn keccak(a: mut [25]Secret[u64]) {
 // RAX1, XAR and BCAX are on Arm's list of instructions whose time does
 // not depend on their data, so std/internal/cpu marks them `@ct`, and
 // the state stays secret through them (docs/secrets.md, step 10).
-fn lane(a: [25]Secret[u64], i: size) -> Simd[Secret[u64], 2] {
+fn lane(a: [25]Secret[u64], i: int) -> Simd[Secret[u64], 2] {
     return [a[i], 0]
 }
 
@@ -49,7 +49,7 @@ fn lane(a: [25]Secret[u64], i: size) -> Simd[Secret[u64], 2] {
     let mut a22 = lane(a, 22)
     let mut a23 = lane(a, 23)
     let mut a24 = lane(a, 24)
-    for r in 0..24 as size {
+    for r in 0..24 as int {
         let c0 = cpu.eor3(cpu.eor3(a0, a5, a10), a15, a20)
         let c1 = cpu.eor3(cpu.eor3(a1, a6, a11), a16, a21)
         let c2 = cpu.eor3(cpu.eor3(a2, a7, a12), a17, a22)

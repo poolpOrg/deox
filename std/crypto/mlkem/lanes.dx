@@ -76,7 +76,7 @@ fn lanes_mont(x: Simd[Secret[u32], 8]) -> Simd[Secret[u32], 8] {
 // The sixteen groups of f, the even coefficients of each and the odd.
 @inline
 fn lanes_load(f: Poly, e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8]) {
-    for g in 0..16 as size {
+    for g in 0..16 as int {
         let w = Simd[Secret[u32], 8].from_bits(Simd[Secret[u16], 16].load(f.c[..], 16 * g))
         e[g] = w & Simd[u32, 8].splat(0xFFFF)
         o[g] = w >> 16
@@ -85,7 +85,7 @@ fn lanes_load(f: Poly, e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u
 
 @inline
 fn lanes_store(f: mut Poly, e: [16]Simd[Secret[u32], 8], o: [16]Simd[Secret[u32], 8]) {
-    for g in 0..16 as size {
+    for g in 0..16 as int {
         Simd[Secret[u16], 16].from_bits(e[g] | (o[g] << 16)).store(&f.c[..], 16 * g)
     }
 }
@@ -93,7 +93,7 @@ fn lanes_store(f: mut Poly, e: [16]Simd[Secret[u32], 8], o: [16]Simd[Secret[u32]
 // The NTT's butterflies of groups i and j, a + z b and a - z b with z
 // in Montgomery form, on the even vectors and on the odd.
 @inline @nopanic
-fn ct_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], i: size, j: size, z: Simd[u32, 8]) {
+fn ct_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], i: int, j: int, z: Simd[u32, 8]) {
     if i < 0 || i >= 16 || j < 0 || j >= 16 { return }
     let te = lanes_mont(vmul(e[j], z))
     let ae = e[i]
@@ -107,7 +107,7 @@ fn ct_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], i
 
 // The inverse NTT's: a + b and z (b - a).
 @inline @nopanic
-fn gs_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], i: size, j: size, z: Simd[u32, 8]) {
+fn gs_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], i: int, j: int, z: Simd[u32, 8]) {
     if i < 0 || i >= 16 || j < 0 || j >= 16 { return }
     let ae = e[i]
     let be = e[j]
@@ -124,22 +124,22 @@ fn gs_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], i
 // of 2d groups; those at 8, 4 and 2 pair the lanes of one group.
 @inline @nopanic
 fn ntt_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8]) {
-    for level in 0..4 as size {
-        let d = (8 as size) >> level
-        let blocks = (1 as size) << level
+    for level in 0..4 as int {
+        let d = (8 as int) >> level
+        let blocks = (1 as int) << level
         for b in 0..blocks {
-            let z = Simd[u32, 8].splat(zetas_mont[size.wrapping_add(blocks, b) & 127])
-            let start = size.wrapping_mul(b, d << 1)
+            let z = Simd[u32, 8].splat(zetas_mont[int.wrapping_add(blocks, b) & 127])
+            let start = int.wrapping_mul(b, d << 1)
             for i in 0..d {
-                let g = size.wrapping_add(start, i)
-                ct_groups(&e, &o, g, size.wrapping_add(g, d), z)
+                let g = int.wrapping_add(start, i)
+                ct_groups(&e, &o, g, int.wrapping_add(g, d), z)
             }
         }
     }
-    for g in 0..16 as size {
+    for g in 0..16 as int {
         let x = e[g].shuffle_with(o[g], [0, 1, 2, 3, 8, 9, 10, 11])
         let y = e[g].shuffle_with(o[g], [4, 5, 6, 7, 12, 13, 14, 15])
-        let ty = lanes_mont(vmul(y, Simd[u32, 8].splat(zetas_mont[size.wrapping_add(16, g) & 127])))
+        let ty = lanes_mont(vmul(y, Simd[u32, 8].splat(zetas_mont[int.wrapping_add(16, g) & 127])))
         let x1 = lanes_add(x, ty)
         let y1 = lanes_sub(x, ty)
         let u = x1.shuffle_with(y1, [0, 1, 4, 5, 8, 9, 12, 13])
@@ -161,7 +161,7 @@ fn ntt_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8]) 
 // and each coefficient times 128^-1.
 @inline @nopanic
 fn inverse_ntt_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8]) {
-    for g in 0..16 as size {
+    for g in 0..16 as int {
         let s = e[g].shuffle_with(o[g], [0, 8, 2, 10, 4, 12, 6, 14])
         let t = e[g].shuffle_with(o[g], [1, 9, 3, 11, 5, 13, 7, 15])
         let s1 = lanes_add(s, t)
@@ -173,24 +173,24 @@ fn inverse_ntt_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u3
         let x = u1.shuffle_with(v1, [0, 1, 8, 9, 2, 3, 10, 11])
         let y = u1.shuffle_with(v1, [4, 5, 12, 13, 6, 7, 14, 15])
         let x1 = lanes_add(x, y)
-        let y1 = lanes_mont(vmul(vsub(vadd(y, Simd[u32, 8].splat(3329)), x), Simd[u32, 8].splat(zetas_mont[size.wrapping_sub(31, g) & 127])))
+        let y1 = lanes_mont(vmul(vsub(vadd(y, Simd[u32, 8].splat(3329)), x), Simd[u32, 8].splat(zetas_mont[int.wrapping_sub(31, g) & 127])))
         e[g] = x1.shuffle_with(y1, [0, 1, 2, 3, 8, 9, 10, 11])
         o[g] = x1.shuffle_with(y1, [4, 5, 6, 7, 12, 13, 14, 15])
     }
-    for level in 0..4 as size {
-        let d = (1 as size) << level
-        let blocks = (8 as size) >> level
+    for level in 0..4 as int {
+        let d = (1 as int) << level
+        let blocks = (8 as int) >> level
         for b in 0..blocks {
             // The factors run down from 15 at length 16 to 1 at 128.
-            let z = Simd[u32, 8].splat(zetas_mont[size.wrapping_sub(size.wrapping_sub(blocks << 1, 1), b) & 127])
-            let start = size.wrapping_mul(b, d << 1)
+            let z = Simd[u32, 8].splat(zetas_mont[int.wrapping_sub(int.wrapping_sub(blocks << 1, 1), b) & 127])
+            let start = int.wrapping_mul(b, d << 1)
             for i in 0..d {
-                let g = size.wrapping_add(start, i)
-                gs_groups(&e, &o, g, size.wrapping_add(g, d), z)
+                let g = int.wrapping_add(start, i)
+                gs_groups(&e, &o, g, int.wrapping_add(g, d), z)
             }
         }
     }
-    for g in 0..16 as size {
+    for g in 0..16 as int {
         e[g] = lanes_mont(vmul(e[g], Simd[u32, 8].splat(inverse_degree16)))
         o[g] = lanes_mont(vmul(o[g], Simd[u32, 8].splat(inverse_degree16)))
     }
@@ -224,7 +224,7 @@ fn inverse_ntt_lanes(f: mut Poly) {
 @inline @nopanic
 fn mul_acc_groups(e: mut [16]Simd[Secret[u32], 8], o: mut [16]Simd[Secret[u32], 8], ae: [16]Simd[Secret[u32], 8], ao: [16]Simd[Secret[u32], 8], be: [16]Simd[Secret[u32], 8], bo: [16]Simd[Secret[u32], 8]) {
     let r2 = Simd[u32, 8].splat(r2_16)
-    for g in 0..16 as size {
+    for g in 0..16 as int {
         let a0 = lanes_mont(vmul(ae[g], r2))
         let a1 = lanes_mont(vmul(ao[g], r2))
         let b0 = be[g]
@@ -248,7 +248,7 @@ fn mul_acc_public_lanes(acc: mut Poly, a: [256]u16, b: Poly) {
     let mut be = [16]Simd[Secret[u32], 8]{}
     let mut bo = [16]Simd[Secret[u32], 8]{}
     lanes_load(acc, &e, &o)
-    for g in 0..16 as size {
+    for g in 0..16 as int {
         let w = Simd[u32, 8].from_bits(Simd[u16, 16].load(a[..], 16 * g))
         ae[g] = w & Simd[u32, 8].splat(0xFFFF)
         ao[g] = w >> 16

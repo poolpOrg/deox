@@ -8,7 +8,7 @@ fn first(xs: []string) -> borrow string {
 }
 
 fn longest(ws: []Word) -> borrow Word {
-    let mut best: size = 0
+    let mut best: int = 0
     for i in 0..ws.len() {
         if ws[i].text.len() > ws[best].text.len() { best = i }
     }
@@ -19,11 +19,11 @@ fn tail(xs: []string) -> borrow []string {
     return xs[1..]
 }
 
-fn pick(a: []string, b: []string, i: size) -> borrow string from b {
+fn pick(a: []string, b: []string, i: int) -> borrow string from b {
     return b[i]
 }
 
-fn name_of(ws: []Word, i: size) -> borrow string {
+fn name_of(ws: []Word, i: int) -> borrow string {
     return ws[i].text
 }
 

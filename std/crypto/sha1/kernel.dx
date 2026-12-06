@@ -4,7 +4,7 @@
 import "encoding/binary"
 
 // Message words at p to p + 12 of data, big-endian, lane j word j.
-fn load4(data: string, p: size) -> Simd[u32, 4] {
+fn load4(data: string, p: int) -> Simd[u32, 4] {
     return [
         binary.u32_be(data, p),
         binary.u32_be(data, p + 4),
@@ -14,17 +14,17 @@ fn load4(data: string, p: size) -> Simd[u32, 4] {
 }
 
 // The same of a block's sixteen words.
-fn quad(m: [16]u32, i: size) -> Simd[u32, 4] {
+fn quad(m: [16]u32, i: int) -> Simd[u32, 4] {
     return [m[4 * i], m[4 * i + 1], m[4 * i + 2], m[4 * i + 3]]
 }
 
 // blocks folds the n blocks from data[at] into st with the portable
 // compression: what the kernels are held to.
-fn blocks(st: mut [5]u32, data: string, at: size, n: size) {
+fn blocks(st: mut [5]u32, data: string, at: int, n: int) {
     for b in 0..n {
         let p = at + 64 * b
         let mut m = [16]u32{}
-        for i in 0..16 as size { m[i] = binary.u32_be(data, p + 4 * i) }
+        for i in 0..16 as int { m[i] = binary.u32_be(data, p + 4 * i) }
         compress(&st, m)
     }
 }

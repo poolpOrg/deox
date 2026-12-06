@@ -4,7 +4,7 @@ import "strings"
 
 // A digest of the first n bytes of the test input.
 struct Known {
-    n: size
+    n: int
     digest: string
 }
 
@@ -13,8 +13,8 @@ struct Known {
 struct Variant {
     name: string
     fresh: fn() -> Hasher
-    size: size
-    block: size
+    size: int
+    block: int
     fips: [5]string
     every: string
     big: string
@@ -31,7 +31,7 @@ fn variants() -> [4]Variant {
 
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
-fn input(n: size) -> string {
+fn input(n: int) -> string {
     let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
@@ -41,7 +41,7 @@ fn input(n: size) -> string {
     return sb
 }
 
-let big_size: size = 3 * 1024 * 1024 + 17
+let big_size: int = 3 * 1024 * 1024 + 17
 
 fn digest(v: Variant, data: string) -> string {
     let fresh = v.fresh
@@ -118,8 +118,8 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
         // Pieces of uneven sizes, from one byte to a few thousand.
         let fresh = v.fresh
         let mut h = fresh()
-        let mut at: size = 0
-        let mut step: size = 1
+        let mut at: int = 0
+        let mut step: int = 1
         while at < data.len() {
             let end = if at + step > data.len() { data.len() } else { at + step }
             h.update(data[at..end])
@@ -153,8 +153,8 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
     for v in vs {
         let fresh = v.fresh
         let mut h = fresh()
-        let mut at: size = 0
-        let mut step: size = 1
+        let mut at: int = 0
+        let mut step: int = 1
         while at < data.len() {
             let end = if at + step > data.len() { data.len() } else { at + step }
             h.update(data[at..end])
@@ -192,9 +192,9 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
             assert(mixed.sum() == whole, f"{v.name}: {n} bytes, a slice from {cut}")
             // sum_into writes the digest and nothing after it.
             let mut out = [64]u8{}
-            for i in 0..64 as size { out[i] = 0xA5 }
+            for i in 0..64 as int { out[i] = 0xA5 }
             h.sum_into(&out)
-            for i in 0..64 as size {
+            for i in 0..64 as int {
                 let want: u8 = if i < v.size { whole[i] } else { 0xA5 }
                 assert(out[i] == want, f"{v.name}: byte {i} of sum_into after {n} bytes")
             }
@@ -202,9 +202,9 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
     }
 }
 
-struct Chunks { data: string, pos: size }
+struct Chunks { data: string, pos: int }
 
-fn (c: mut Chunks) read(max: size) -> Result[string, io.Error] {
+fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     let mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
@@ -230,7 +230,7 @@ fn shake(bits: int) -> Shake {
     return if bits == 128 { new_shake128() } else { new_shake256() }
 }
 
-fn shake_of(bits: int, data: string, n: size) -> string {
+fn shake_of(bits: int, data: string, n: int) -> string {
     return if bits == 128 { shake128(data, n) } else { shake256(data, n) }
 }
 
@@ -251,7 +251,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
     let streams = [shake128_stream.copy(), shake256_stream.copy()]
     let longs = [shake128_long.copy(), shake256_long.copy()]
     let all_bits = [128, 256]
-    for i in 0..2 as size {
+    for i in 0..2 as int {
         let bits = all_bits[i]
         let stream = hex.decode(streams[i]) or panic("the vector is hex")
         // Every output length is a prefix of the same stream.
@@ -271,7 +271,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
         x.update(data)
         let whole = x.sum_len(1200)
         // Pieces of one size, for every size up to past three blocks.
-        for piece in (1 as size)..520 as size {
+        for piece in (1 as int)..520 as int {
             let mut out = x.xof()
             let mut got = ""
             while got.len() < whole.len() {
@@ -284,7 +284,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
         // Pieces of changing sizes, through the io.Reader.
         let mut out = x.xof()
         let mut got = ""
-        let mut want: size = 0
+        let mut want: int = 0
         while got.len() < whole.len() {
             let left = whole.len() - got.len()
             let piece = out.read(if want < left { want } else { left })?
@@ -299,7 +299,7 @@ fn shake_of(bits: int, data: string, n: size) -> string {
 @test fn shake_fed_in_any_pieces_and_snapshots() {
     let all_bits = [128, 256]
     for bits in all_bits {
-        let rate: size = if bits == 128 { shake128_rate } else { shake256_rate }
+        let rate: int = if bits == 128 { shake128_rate } else { shake256_rate }
         let data = input(3 * rate + 1)
         // The absorbing is the Hasher's, split everywhere above: here
         // every split of the lengths around the rate.
@@ -387,8 +387,8 @@ fn revealed(xs: []Secret[u8]) -> string {
 
 // The places to cut n bytes fed to a function of the given rate: both
 // ends and either side of every block boundary.
-fn cuts(n: size, rate: size) -> List[size] {
-    let mut at = [size][]
+fn cuts(n: int, rate: int) -> List[int] {
+    let mut at = [int][]
     at.push(0)
     let mut b = rate
     while b <= n + 1 {
@@ -435,7 +435,7 @@ fn cuts(n: size, rate: size) -> List[size] {
 @test fn secret_bytes_through_a_shake() {
     let all_bits = [128, 256]
     for bits in all_bits {
-        let rate: size = if bits == 128 { shake128_rate } else { shake256_rate }
+        let rate: int = if bits == 128 { shake128_rate } else { shake256_rate }
         let data = input(3 * rate + 1)
         let sizes = [0, 1, rate - 1, rate, rate + 1, 3 * rate + 1]
         for n in sizes {
@@ -455,7 +455,7 @@ fn cuts(n: size, rate: size) -> List[size] {
             let mut got = ""
             let pieces = [1, 7, 8, rate - 9, 1, rate, 0, rate + 3]
             for i in 0..pieces.len() {
-                let k: size = pieces[i]
+                let k: int = pieces[i]
                 if i % 2 == 0 {
                     let mut buf = [Secret[u8]][]
                     for _ in 0..k { buf.push(0) }
@@ -508,8 +508,8 @@ fn cuts(n: size, rate: size) -> List[size] {
 @test fn shake_takes_bytes() {
     let msg = input(400)
     let mut b = [400]u8{}
-    for i in 0..400 as size { b[i] = msg[i] }
-    for cut in [0 as size, 1, 135, 136, 168, 169, 400] {
+    for i in 0..400 as int { b[i] = msg[i] }
+    for cut in [0 as int, 1, 135, 136, 168, 169, 400] {
         let mut x = new_shake128()
         x.update_bytes(b[0..cut])
         x.update(msg[cut..])

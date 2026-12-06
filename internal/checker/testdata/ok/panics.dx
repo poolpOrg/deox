@@ -7,7 +7,7 @@ fn (g: own Guard) drop() { print(f"drop {g.name}") }
 fn inner(xs: List[int]) {
     let g = Guard{ name: "inner" }
     onexit print("defer inner")
-    let i: size = 10
+    let i: int = 10
     print(f"{xs[i]}")
     print("not reached")
 }

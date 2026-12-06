@@ -21,7 +21,7 @@ fn Poly.of(a: int, b: int, name: string) -> Poly {
 
 fn (a: Poly) add(b: Poly) -> Poly {
     let mut c = [int][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < a.coef.len() || i < b.coef.len() {
         c.push((a.coef.get(i) or 0) + (b.coef.get(i) or 0))
         i += 1

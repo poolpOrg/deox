@@ -110,9 +110,9 @@ extern "c" fn BIO_read(bio: *mut BIO, buf: *ffi.c_void, n: ffi.c_int) -> ffi.c_i
 // OPENSSL_malloc: the label of OAEP is handed to the library, which
 // frees it with its own allocator.
 extern "c" fn CRYPTO_malloc(n: ffi.c_size_t, file: *ffi.c_char, line: ffi.c_int) -> *ffi.c_void
-extern "c" fn malloc(n: size) -> *ffi.c_void
+extern "c" fn malloc(n: int) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
-extern "c" fn memcpy(dst: *ffi.c_void, src: *ffi.c_void, n: size) -> *ffi.c_void
+extern "c" fn memcpy(dst: *ffi.c_void, src: *ffi.c_void, n: int) -> *ffi.c_void
 
 let evp_pkey_rsa = 6
 let evp_pkey_ec = 408
@@ -261,7 +261,7 @@ fn (b: MemBio) take() -> string {
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 512)
             if n <= 0 as ffi.c_int { break }
-            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as size))
+            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as int))
         }
         ERR_clear_error()
     }
@@ -273,7 +273,7 @@ struct Buf {
     p: *ffi.c_void
 }
 
-fn buf(n: size) -> Buf! {
+fn buf(n: int) -> Buf! {
     unsafe {
         let p = malloc(if n == 0 { 1 } else { n })
         if p == nil { return Err(Library(what: "out of memory", detail: "")) }
@@ -294,28 +294,28 @@ pub struct Tlv {
     /// The identifier octet: 0x30 for a SEQUENCE, 0x02 for an INTEGER.
     pub tag: u8
     /// The offset of the first byte of the contents.
-    pub start: size
+    pub start: int
     /// The offset after the last byte of the contents: where the next
     /// element starts.
-    pub end: size
+    pub end: int
 }
 
 /// The element of s that starts at `at`, under DER's rules for the
 /// length (definite, and in the fewest bytes), or None when there is
 /// none or it runs past the end of s. Tags above 30 are not read.
-pub fn tlv(s: string, at: size) -> Tlv? {
+pub fn tlv(s: string, at: int) -> Tlv? {
     if at + 2 > s.len() { return None }
     let tag = s[at]
     if tag & 0x1F == 0x1F { return None }
     let first = s[at + 1]
     let mut start = at + 2
-    let mut n: size = 0
+    let mut n: int = 0
     if first < 0x80 {
-        n = first as size
+        n = first as int
     } else {
-        let count = (first & 0x7F) as size
+        let count = (first & 0x7F) as int
         if count == 0 || count > 4 || start + count > s.len() { return None }
-        for i in 0..count { n = (n << 8) | s[start + i] as size }
+        for i in 0..count { n = (n << 8) | s[start + i] as int }
         start += count
         if n < 0x80 || s[at + 2] == 0 { return None }
     }
@@ -332,7 +332,7 @@ pub fn der(tag: u8, contents: string) -> string {
     if n < 0x80 {
         sb.push_byte(u8.truncate(n))
     } else {
-        let mut count: size = 1
+        let mut count: int = 1
         while count < 8 && (n >> (8 * count)) != 0 { count += 1 }
         sb.push_byte(0x80 | u8.truncate(count))
         for i in 0..count { sb.push_byte(u8.truncate(n >> (8 * (count - 1 - i)))) }
@@ -466,10 +466,10 @@ pub fn (k: Key) public_der() -> string! {
     unsafe {
         let n = i2d_PUBKEY(k.raw, nil)
         if n <= 0 as ffi.c_int { return Err(library("encoding the public key")) }
-        let b = buf(n as size)?
+        let b = buf(n as int)?
         let mut p = b.p
         if i2d_PUBKEY(k.raw, &p) != n { return Err(library("encoding the public key")) }
-        return Ok(ffi.string_from(b.p, n as size))
+        return Ok(ffi.string_from(b.p, n as int))
     }
 }
 
@@ -703,11 +703,11 @@ pub fn (k: Key) sign(hash: string, msg: string, pss: Pss?) -> string! {
         if EVP_DigestSign(ctx.raw, nil, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             return Err(library("signing"))
         }
-        let b = buf(n as size)?
+        let b = buf(n as int)?
         if EVP_DigestSign(ctx.raw, b.p, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             return Err(library("signing"))
         }
-        return Ok(ffi.string_from(b.p, n as size))
+        return Ok(ffi.string_from(b.p, n as int))
     }
 }
 
@@ -777,11 +777,11 @@ pub fn (k: Key) oaep_encrypt(hash: string, mgf1_hash: string, label: string, msg
         if EVP_PKEY_encrypt(ctx.raw, nil, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             return Err(library("encrypting"))
         }
-        let b = buf(n as size)?
+        let b = buf(n as int)?
         if EVP_PKEY_encrypt(ctx.raw, b.p, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             return Err(library("encrypting"))
         }
-        return Ok(ffi.string_from(b.p, n as size))
+        return Ok(ffi.string_from(b.p, n as int))
     }
 }
 
@@ -797,12 +797,12 @@ pub fn (k: Key) oaep_decrypt(hash: string, mgf1_hash: string, label: string, cip
             ERR_clear_error()
             return Err(Decryption)
         }
-        let b = buf(n as size)?
+        let b = buf(n as int)?
         if EVP_PKEY_decrypt(ctx.raw, b.p, &n, ffi.string_data(ciphertext), ciphertext.len() as ffi.c_size_t) != 1 as ffi.c_int {
             ERR_clear_error()
             return Err(Decryption)
         }
-        return Ok(ffi.string_from(b.p, n as size))
+        return Ok(ffi.string_from(b.p, n as int))
     }
 }
 
@@ -821,9 +821,9 @@ pub fn (k: Key) derive(peer: Key) -> string! {
         if EVP_PKEY_derive_set_peer(ctx.raw, peer.raw) != 1 as ffi.c_int { return Err(library("taking the peer's key")) }
         let mut n = 0 as ffi.c_size_t
         if EVP_PKEY_derive(ctx.raw, nil, &n) != 1 as ffi.c_int { return Err(library("deriving the shared secret")) }
-        let b = buf(n as size)?
+        let b = buf(n as int)?
         if EVP_PKEY_derive(ctx.raw, b.p, &n) != 1 as ffi.c_int { return Err(library("deriving the shared secret")) }
-        return Ok(ffi.string_from(b.p, n as size))
+        return Ok(ffi.string_from(b.p, n as int))
     }
 }
 
@@ -852,7 +852,7 @@ pub fn (c: Curve) name() -> string {
 }
 
 /// The size in bytes of a coordinate and of a scalar: 32, 48 or 66.
-pub fn (c: Curve) size() -> size {
+pub fn (c: Curve) size() -> int {
     return match c {
         P256 => 32
         P384 => 48
@@ -914,7 +914,7 @@ pub fn (k: Key) point() -> string! {
     if s.key.len() == want && s.key[0] == 4 { return Ok(s.key.copy()) }
     unsafe {
         let mut p: *ffi.c_void = nil
-        let n = EVP_PKEY_get1_encoded_public_key(k.raw, &p) as size
+        let n = EVP_PKEY_get1_encoded_public_key(k.raw, &p) as int
         if p == nil || n == 0 { return Err(library("expanding a compressed point")) }
         let out = ffi.string_from(p, n)
         CRYPTO_free(p, ffi.to_cstring("pkey").ptr(), 0 as ffi.c_int)
@@ -1034,7 +1034,7 @@ pub fn signature_to_der(curve: Curve, sig: string) -> string? {
     let n = curve.size()
     if sig.len() != 2 * n { return None }
     let mut body = ""
-    for half in 0..2 as size {
+    for half in 0..2 as int {
         let mut from = half * n
         let end = from + n
         while from + 1 < end && sig[from] == 0 { from += 1 }
