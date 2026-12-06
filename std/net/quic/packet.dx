@@ -47,17 +47,17 @@ pub struct Header {
     pub tag: string
     /// Where the packet begins in the datagram: the at parse_header
     /// was given.
-    pub start: size
+    pub start: int
     /// Where the packet number begins, from the start of the datagram;
     /// the end of the packet for a Retry or a VersionNegotiation.
-    pub pn_offset: size
+    pub pn_offset: int
     /// Where the packet ends: the next one of a datagram of coalesced
     /// packets starts here (§12.2). A short header's packet ends the
     /// datagram.
-    pub end: size
+    pub end: int
 }
 
-fn header(kind: PacketType, first: u8, start: size) -> Header {
+fn header(kind: PacketType, first: u8, start: int) -> Header {
     return Header{ kind: kind, first: first, version: 0, dcid: "", scid: "", token: "", versions: [u32][], tag: "", start: start, pn_offset: 0, end: 0 }
 }
 
@@ -75,7 +75,7 @@ fn type_bits(kind: PacketType) -> u8 {
 /// say how long its destination connection ID is: short_cid_len is
 /// the length of the IDs this endpoint issued. Every Error is a reason
 /// to drop the datagram from at on, not to answer it.
-pub fn parse_header(datagram: string, at: size, short_cid_len: size) -> Header! {
+pub fn parse_header(datagram: string, at: int, short_cid_len: int) -> Header! {
     let mut c = cursor(datagram, protocol_violation)
     c.at = at
     let first = c.byte("the first byte")?
@@ -95,10 +95,10 @@ pub fn parse_header(datagram: string, at: size, short_cid_len: size) -> Header! 
     // as long as 255 bytes (RFC 8999 §5.1).
     let limit = if version == version1 { max_cid_len } else { 255 }
     let dn = c.byte("the destination connection ID's length")?
-    if dn as size > limit { return Err(c.fail(f"a destination connection ID of {dn} bytes, past 20")) }
+    if dn as int > limit { return Err(c.fail(f"a destination connection ID of {dn} bytes, past 20")) }
     h.dcid = c.bytes(dn as u64, "the destination connection ID")?
     let sn = c.byte("the source connection ID's length")?
-    if sn as size > limit { return Err(c.fail(f"a source connection ID of {sn} bytes, past 20")) }
+    if sn as int > limit { return Err(c.fail(f"a source connection ID of {sn} bytes, past 20")) }
     h.scid = c.bytes(sn as u64, "the source connection ID")?
     if version == 0 {
         h.kind = VersionNegotiation
@@ -134,7 +134,7 @@ pub fn parse_header(datagram: string, at: size, short_cid_len: size) -> Header! 
     if length == 0 { return Err(c.fail("a packet without a packet number")) }
     if length > c.left() as u64 { return Err(c.fail(f"a length of {length} with {c.left()} bytes left")) }
     h.pn_offset = c.at
-    h.end = c.at + length as size
+    h.end = c.at + length as int
     return Ok(h)
 }
 
@@ -145,7 +145,7 @@ fn put_cid(sb: mut string, cid: string) {
 }
 
 // The low n bytes of a packet number, 1 to 4 of them.
-fn put_pn(sb: mut string, pn: u64, n: size) {
+fn put_pn(sb: mut string, pn: u64, n: int) {
     if n < 1 || n > 4 { panic(f"quic: a packet number of {n} bytes, not 1 to 4") }
     let mut i = n
     while i > 0 {
@@ -159,7 +159,7 @@ fn put_pn(sb: mut string, pn: u64, n: size) {
 /// payload to follow. The reserved bits are 0, and the Length is in
 /// two bytes, or four past 16383, as RFC 9001's examples write it.
 /// token is for an Initial and "" for the others.
-pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: size, payload_len: size) -> string {
+pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: int, payload_len: int) -> string {
     let t = type_bits(kind)
     if t == 3 { panic("quic: a Retry is made by retry_packet") }
     if t != 0 && token.len() > 0 { panic("quic: only an Initial carries a token") }
@@ -180,7 +180,7 @@ pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, t
 
 /// A short header with its packet number in pn_len bytes, unprotected,
 /// and the reserved bits 0.
-pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: size) -> string {
+pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: int) -> string {
     if dcid.len() > max_cid_len { panic(f"quic: a connection ID of {dcid.len()} bytes, past 20") }
     let mut sb = ""
     sb.push_byte(0x40 | (if spin { 0x20 } else { 0 }) | (if key_phase { 0x04 } else { 0 }) | u8.truncate(pn_len - 1))
