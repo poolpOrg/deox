@@ -34,11 +34,12 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>course.md</b></nav>
 <main>
 <h1 id="a-course-with-graded-exercises-a-design-sketch"><a href="#a-course-with-graded-exercises-a-design-sketch">A course with graded exercises: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 6 are done: docs/course/ holds the
-course's README and its twelve chapters with forty-five exercises,
-which internal/tutorial checks, <code>deox web -test</code> runs a package's
-tests in a page, the playground opens an exercise and runs its tests,
-and <code>deox test -json</code> grades a class. Step 7 is left: the site's line.
+<p>Status: done. Every step of "How it would be built" is done:
+docs/course/ holds the course's README and its twelve chapters with
+forty-five exercises, which internal/tutorial checks, <code>deox web -test</code>
+runs a package's tests in a page, the playground opens an exercise and
+runs its tests, <code>deox test -json</code> grades a class, and the persona
+page's teacher has the course. What it has not had is a class.
 The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with <code>deox test</code>, each opening in the playground, all of it kept
@@ -286,7 +287,7 @@ solutions pass them. nginx limits <code>/api/test</code> as it limits
 <p><strong>The chapters,</strong> in three PRs of four chapters each, every
 exercise with its starter, grader and solution, and the teacher's
 notes. Test: internal/tutorial, as in step 2.</p>
-<p><em>Chapters 2 to 4 are done,</em> the first of the three: conditions and
+<p><em>Done,</em> in three parts. <em>Chapters 2 to 4,</em> the first: conditions and
 loops, strings and text, lists and maps. Each has a worked example
 whose output the page shows, four exercises, and a teacher's note
 with a compiler error the students meet, shown with the program
@@ -342,9 +343,16 @@ nothing but objects is written.</p>
 </li>
 </ol>
 <ol>
-<li><strong>The site.</strong> The persona page's teacher "Not yet" loses graded
+<li>
+<p><strong>The site.</strong> The persona page's teacher "Not yet" loses graded
 exercises, and a claim links the course. Test: htdocs/check.py and
-<code>scripts/test.sh check-htdocs</code>.</li>
+<code>scripts/test.sh check-htdocs</code>.</p>
+<p><em>Done.</em> htdocs/personas.html's teacher has a line for the course and
+a claim, "A course with graded exercises", with its figures (12
+chapters, 45 exercises) and its sources. The "Not yet" no longer
+names graded exercises; it says what is still true, that there is
+no textbook and that no class has been through the course.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <p>The user was away when this page was written, and asked that each
