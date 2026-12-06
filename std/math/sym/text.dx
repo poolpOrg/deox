@@ -33,8 +33,8 @@ pub fn (e: Expr) format() -> string => str_of(e)
 fn str_of(e: Expr) -> string {
     match e.node {
         Pow(ps)  => {
-            let b = ps[0].copy()
-            let x = ps[1].copy()
+            let b = ps[0]
+            let x = ps[1]
             if x == half() { return "sqrt(" + str_of(b) + ")" }
             if x == num(qq(-1, 2)) { return "1/sqrt(" + str_of(b) + ")" }
             if is_numi(x, -1) { return "1/" + paren(b, 60) }
@@ -48,7 +48,7 @@ fn str_of(e: Expr) -> string {
                 let minus = s.len() > 0 && s[0] == '-' as u8
                 let body = if minus { s[1..] } else { s[..] }
                 if first {
-                    out = if minus { "-" + body } else { body.copy() }
+                    out = if minus { "-" + body } else { body }
                     first = false
                 } else {
                     out = out + (if minus { " - " } else { " + " }) + body

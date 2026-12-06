@@ -482,7 +482,7 @@ fn bfgs_run(f: fn([]float) -> float, grad: fn([]float, mut []float), m: mut Memo
             xk[i] = xk[i] + sk[i]
         }
         let gfkp1 = match st.g {
-            Some(g) => g.copy()
+            Some(g) => g
             None    => m.grad(f, grad, xk[..])
         }
         let mut yk = List[float].filled(n, 0.0)

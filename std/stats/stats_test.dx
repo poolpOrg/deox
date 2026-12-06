@@ -156,7 +156,7 @@ fn bound(fn_name: string) -> float {
         let v = worst.get(k) or 0.0
         let spot = at.get(k) or ""
         println(f"{k}: worst {v:.3} ulps at {spot}")
-        let f = strings.split(k, " ")[1].copy()
+        let f = strings.split(k, " ")[1]
         assert(v <= bound(f), f"{k}: {v} ulps over the bound {bound(f)}")
     }
 }

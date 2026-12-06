@@ -164,7 +164,7 @@ fn make_mul(xs: []Expr) -> Expr {
     let mut powers = [Expr][]
     for j in 0..bases.len() {
         if ks[j].is_zero() { continue }
-        let ex = if is_numi(terms[j], 1) { num(ks[j]) } else if ks[j] == q(1) { terms[j].copy() } else { make_mul(pair(num(ks[j]), terms[j])[..]) }
+        let ex = if is_numi(terms[j], 1) { num(ks[j]) } else if ks[j] == q(1) { terms[j] } else { make_mul(pair(num(ks[j]), terms[j])[..]) }
         powers.push(make_pow(bases[j], ex))
     }
     // Powers of positive rationals to one exponent, multiplied.
@@ -494,7 +494,7 @@ fn even(f: Func) -> bool {
 /// f(a), evaluated at the exact special values and by parity as SymPy
 /// evaluates it.
 fn make_fn(f: Func, a: Expr) -> Expr {
-    let arg0 = if is_fn(a) { parts(a)[0].copy() } else { numi(0) }
+    let arg0 = if is_fn(a) { parts(a)[0] } else { numi(0) }
     match f {
         Exp => {
             if is_numi(a, 0) { return numi(1) }

@@ -102,7 +102,8 @@ fn append_line(out: mut string, line: string) {
     xs[0].push("c")
     assert(xs[0] == "abc", "a list's element")
     let mut s = "x"
-    s += s.copy()
+    let twice = s
+    s += twice
     s += f"{s}"
     assert(s == "xxxx", "the string's own bytes, copied first")
 }

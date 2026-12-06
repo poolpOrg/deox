@@ -20,7 +20,7 @@ fn wb(n: bigint.Int) -> W => W{ m: n, e: 0 }
 // The value of a finite Num.
 fn w_of(x: Num) -> W {
     if !is_finite_k(x.kind) { return wz() }
-    let m = if x.neg { x.m.neg() } else { x.m.copy() }
+    let m = if x.neg { x.m.neg() } else { x.m }
     return W{ m: m, e: x.e }
 }
 

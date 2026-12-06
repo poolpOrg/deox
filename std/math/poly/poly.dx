@@ -228,8 +228,8 @@ fn sum[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List[T] 
     let n = if a.len() > b.len() { a.len() } else { b.len() }
     let mut v = [T][]
     for i in 0..n {
-        let x = if i < a.len() { a[i].copy() } else { T.zero() }
-        let y = if i < b.len() { b[i].copy() } else { T.zero() }
+        let x = if i < a.len() { a[i] } else { T.zero() }
+        let y = if i < b.len() { b[i] } else { T.zero() }
         v.push(x + y)
     }
     return v
