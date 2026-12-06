@@ -415,22 +415,22 @@ fn (s: mut Source) next(below: int) -> int {
 }
 
 fn some_attrs(s: mut Source) -> List[Attr[int]] {
-    let mut as = [Attr[int]][]
+    let mut list = [Attr[int]][]
     let n = s.next(4)
     for _ in 0..n {
         let v = f"v{s.next(3)}"
         match s.next(8) {
-            0 => as.push(id(v))
-            1 => as.push(class(v))
-            2 => as.push(title(v))
-            3 => as.push(flag("hidden", s.next(2) == 0))
-            4 => as.push(style("color", v))
-            5 => as.push(on_click(1))
-            6 => as.push(on_enter(2))
-            _ => as.push(on_input(fn(t) => t.len()))
+            0 => list.push(id(v))
+            1 => list.push(class(v))
+            2 => list.push(title(v))
+            3 => list.push(flag("hidden", s.next(2) == 0))
+            4 => list.push(style("color", v))
+            5 => list.push(on_click(1))
+            6 => list.push(on_enter(2))
+            _ => list.push(on_input(fn(t) => t.len()))
         }
     }
-    return as
+    return list
 }
 
 fn some_tree(s: mut Source, depth: int) -> Node[int] {

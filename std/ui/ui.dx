@@ -286,11 +286,11 @@ fn map_attr[A, B](a: own Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
 
 fn map_node[A, B](node: own Node[A], lift: ref Lift[A, B]) -> Node[B] {
     let Node{ tag, text, key, attrs, children } = node
-    let mut as = List[Attr[B]].with_capacity(attrs.len())
-    for a in attrs.into_iter() { as.push(map_attr(a, lift)) }
+    let mut mapped = List[Attr[B]].with_capacity(attrs.len())
+    for a in attrs.into_iter() { mapped.push(map_attr(a, lift)) }
     let mut cs = List[Node[B]].with_capacity(children.len())
     for c in children.into_iter() { cs.push(map_node(c, lift)) }
-    return Node[B]{ tag: tag, text: text, key: key, attrs: as, children: cs }
+    return Node[B]{ tag: tag, text: text, key: key, attrs: mapped, children: cs }
 }
 
 /// node with every message its handlers send passed through f: a child
