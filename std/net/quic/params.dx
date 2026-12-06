@@ -180,7 +180,7 @@ fn cid_value(value: string, id: u64) -> string?! {
 pub fn decode_params(ext: string, from_server: bool) -> Params! {
     let mut c = cursor(ext, transport_parameter_error)
     let mut p = params()
-    let mut seen = Set[u64]()
+    let mut seen = [u64]{}
     while c.left() > 0 {
         let id = c.varint("a parameter's ID")?
         let n = c.varint(f"the length of parameter 0x{id:x}")?

@@ -24,13 +24,13 @@ fn step(d: mut Decoder, name: string, wire: string, want: List[(string, string)]
 }
 
 fn list_of[N: size](pairs: [N](string, string)) -> List[(string, string)] {
-    let mut out = List[(string, string)]()
+    let mut out = [(string, string)][]
     for (a, b) in pairs { out.push((a.copy(), b.copy())) }
     return out
 }
 
 fn table_of[N: size](entries: [N](string, string, int)) -> List[(string, string, size)] {
-    let mut out = List[(string, string, size)]()
+    let mut out = [(string, string, size)][]
     for (a, b, s) in entries { out.push((a.copy(), b.copy(), s as size)) }
     return out
 }
@@ -49,17 +49,17 @@ fn table_of[N: size](entries: [N](string, string, int)) -> List[(string, string,
         let mut d = decoder(4096)
         step(&d, "C.2.2 Literal Header Field without Indexing", "\x04\x0c\x2f\x73\x61\x6d\x70\x6c\x65\x2f\x70\x61\x74\x68", list_of([
             (":path", "/sample/path"),
-        ]), List[(string, string, size)](), 0)
+        ]), [(string, string, size)][], 0)
     }
     {
         let mut d = decoder(4096)
         step(&d, "C.2.3 Literal Header Field Never Indexed", "\x10\x08\x70\x61\x73\x73\x77\x6f\x72\x64\x06\x73\x65\x63\x72\x65\x74", list_of([
             ("password", "secret"),
-        ]), List[(string, string, size)](), 0)
+        ]), [(string, string, size)][], 0)
     }
     {
         let mut d = decoder(4096)
-        step(&d, "C.2.4 Indexed Header Field", "\x82", list_of([(":method", "GET")]), List[(string, string, size)](), 0)
+        step(&d, "C.2.4 Indexed Header Field", "\x82", list_of([(":method", "GET")]), [(string, string, size)][], 0)
     }
 }
 
@@ -288,7 +288,7 @@ fn table_of[N: size](entries: [N](string, string, int)) -> List[(string, string,
 }
 
 fn fields_of(pairs: List[(string, string)]) -> List[Field] {
-    let mut out = List[Field]()
+    let mut out = [Field][]
     for (n, v) in pairs { out.push(Field{ name: n.copy(), value: v.copy(), sensitive: false }) }
     return out
 }

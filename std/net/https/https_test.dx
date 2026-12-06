@@ -270,7 +270,7 @@ fn start_mute(g: task.Group, l: own net.Listener, stop: own chan ()) {
 
 // Accepts connections and says nothing, until told to stop.
 fn mute(l: own net.Listener, stop: own chan ()) {
-    let mut held = List[net.Conn]()
+    let mut held = [net.Conn][]
     let mut listening = l
     listening.set_stop(stop)
     loop {

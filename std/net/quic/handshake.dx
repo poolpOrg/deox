@@ -348,8 +348,8 @@ struct Ext {
 // The extensions of a block, refusing one given twice (RFC 8446 §4.2).
 fn read_exts(block: string) -> List[Ext]! {
     let mut r = reader(block)
-    let mut out = List[Ext]()
-    let mut seen = Set[u16]()
+    let mut out = [Ext][]
+    let mut seen = [u16]{}
     while r.left() > 0 {
         let kind = r.u16("an extension's type")?
         let body = r.vec16("an extension")?
@@ -374,7 +374,7 @@ fn read_u16s(block: string, what: string) -> List[u16]! {
     let body = r.vec16(what)?
     r.done(what)?
     if body.len() % 2 != 0 { return Err(alert(decode_error, f"{what} of an odd length")) }
-    let mut out = List[u16]()
+    let mut out = [u16][]
     let mut i: size = 0
     while i < body.len() {
         out.push(binary.u16_be(body, i))
@@ -388,7 +388,7 @@ fn read_alpn(block: string) -> List[string]! {
     let mut r = reader(block)
     let mut list = reader(r.vec16("the protocol list")?)
     r.done("the protocol list")?
-    let mut out = List[string]()
+    let mut out = [string][]
     while list.left() > 0 {
         let p = list.vec8("a protocol name")?
         if p.len() == 0 { return Err(alert(decode_error, "an empty protocol name")) }
@@ -425,7 +425,7 @@ fn read_client_hello(body: string) -> Hello! {
     if session_id.len() > 32 { return Err(alert(illegal_parameter, "a session ID past 32 bytes")) }
     let suite_block = r.vec16("the cipher suites")?
     if suite_block.len() % 2 != 0 { return Err(alert(decode_error, "cipher suites of an odd length")) }
-    let mut ss = List[u16]()
+    let mut ss = [u16][]
     let mut i: size = 0
     while i < suite_block.len() {
         ss.push(binary.u16_be(suite_block, i))
@@ -466,7 +466,7 @@ pub fn client_config(name: string, alpn: List[string], params: Params) -> Client
 }
 
 fn suite_list() -> List[u16] {
-    let mut l = List[u16]()
+    let mut l = [u16][]
     for s in suites { l.push(s) }
     return l
 }
@@ -561,36 +561,36 @@ pub struct Handshake {
 }
 
 fn handshake(is_client: bool, params: Params) -> Handshake {
-    let mut inbound = List[string]()
+    let mut inbound = [string][]
     for _ in 0..(3 as size) { inbound.push("") }
     return Handshake{
         is_client: is_client,
         expect: if is_client { Expect.ServerHello } else { Expect.ClientHello },
         failed: None,
-        events: List[Event](),
+        events: [Event][],
         next_event: 0,
         inbound: inbound,
         transcript: "",
         suite: Suite.Aes128Gcm,
         schedule: Schedule{ handshake: "", client_hs: "", server_hs: "", master: "", client_ap: "", server_ap: "" },
         name: "",
-        offered_alpn: List[string](),
-        offered_suites: List[u16](),
+        offered_alpn: [string][],
+        offered_suites: [u16][],
         roots: x509.pool(),
         verify_at: 0,
         x25519_secret: "",
         p256: None,
         peer_key: None,
         cert_requested: None,
-        chain: List[string](),
+        chain: [string][],
         signer: None,
-        server_alpn: List[string](),
+        server_alpn: [string][],
         client_name: "",
         ask_certificate: false,
         local_params: encode_params(params),
         alpn: "",
         peer_params: None,
-        peer_chain: List[x509.Certificate](),
+        peer_chain: [x509.Certificate][],
     }
 }
 
@@ -1033,7 +1033,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     // at the Handshake level.
     let mut flight = ""
     let mut ee = ""
-    let mut alpn_one = List[string]()
+    let mut alpn_one = [string][]
     alpn_one.push(h.alpn.copy())
     put_ext(&ee, ext_alpn, alpn_ext(alpn_one))
     put_ext(&ee, ext_quic_params, h.local_params)
@@ -1251,7 +1251,7 @@ fn read_certificate(body: string) -> List[string]! {
     if context.len() != 0 { return Err(alert(illegal_parameter, "a server's Certificate with a request context")) }
     let mut list = reader(r.vec24("the certificate list")?)
     r.done("the Certificate")?
-    let mut out = List[string]()
+    let mut out = [string][]
     while list.left() > 0 {
         let der = list.vec24("a certificate")?
         if der.len() == 0 { return Err(alert(decode_error, "an empty certificate")) }
@@ -1264,7 +1264,7 @@ fn read_certificate(body: string) -> List[string]! {
 fn (h: mut Handshake) on_certificate(msg: string, body: string) -> ()! {
     let ders = read_certificate(body)?
     if ders.len() == 0 { return Err(alert(decode_error, "a server's Certificate with no certificate")) }
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     for der in ders {
         match x509.parse(der) {
             Ok(c)  => chain.push(c)
