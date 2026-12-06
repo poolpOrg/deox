@@ -53,7 +53,7 @@ fn nap() {
 
 @noblock
 fn say(s: string) {
-    print(s)  // ERROR "say is @noblock, but it calls print, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock"
+    println(s)  // ERROR "say is @noblock, but it calls println, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock"
 }
 
 fn work() { }

@@ -29,12 +29,12 @@ fn value_chain() -> int {
 
 fn statement_form() {
     if let Some(p) = make(0) {
-        print(p)
+        println(p)
     } else if let Some(q) = make(1) {
-        print(p)  // ERROR "undefined: p"
-        print(q)
+        println(p)  // ERROR "undefined: p"
+        println(q)
     } else {
-        print(q)  // ERROR "undefined: q"
+        println(q)  // ERROR "undefined: q"
     }
 }
 
@@ -42,9 +42,9 @@ fn after_loop() {
     let mut i = 0
     while let Some(w) = make(i) {
         i -= 1
-        print(w)
+        println(w)
     }
-    print(w)  // ERROR "undefined: w"
+    println(w)  // ERROR "undefined: w"
 }
 
 fn arms(e: E) -> int {
@@ -57,13 +57,13 @@ fn arms(e: E) -> int {
 
 fn fallback() {
     let z = make(0) or z  // ERROR "undefined: z"
-    print(z)
+    println(z)
     let (a, b) = (if let Some(k) = make(1) { k } else { "b" }, k)  // ERROR "undefined: k"
-    print(a)
+    println(a)
 }
 
 fn main() {
-    print(f"{value_form()} {value_chain()} {arms(E.C)}")
+    println(f"{value_form()} {value_chain()} {arms(E.C)}")
     statement_form()
     after_loop()
     fallback()

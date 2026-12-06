@@ -12,6 +12,6 @@ fn main() {
     n <<= 1
     n ^= 3
     let wide: u128 = 5
-    print(f"{wide:08x}")  // ERROR "a format spec is not applied to a 128-bit integer"
-    print(f"{wide} {wide as u64:08x} {f} {n}")
+    println(f"{wide:08x}")  // ERROR "a format spec is not applied to a 128-bit integer"
+    println(f"{wide} {wide as u64:08x} {f} {n}")
 }
