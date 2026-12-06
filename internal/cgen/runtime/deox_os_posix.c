@@ -27,8 +27,122 @@ static void dx_os_lib_threads(bool begin) {
 }
 #endif
 
+#if defined(__linux__)
+#include <sched.h>
+#include <limits.h>
+
+/* The processors a cgroup's CPU limit allows, from the text of its
+ * limit: cgroup v2's cpu.max, "QUOTA PERIOD" in microseconds, where the
+ * quota is "max" when there is none. The quota over the period, rounded
+ * up, so that 1.5 CPUs are two workers; 0 for no limit, and for a text
+ * that is not one. */
+static int dx_cgroup_cpus(const char *max) {
+	char *end;
+	if (strncmp(max, "max", 3) == 0) return 0;
+	long long quota = strtoll(max, &end, 10);
+	if (end == max || quota <= 0) return 0;
+	long long period = strtoll(end, &end, 10);
+	if (period <= 0) return 0;
+	long long n = (quota + period - 1) / period;
+	return n > INT_MAX ? INT_MAX : (int)n;
+}
+
+/* Reads the start of a small file of /proc or /sys into buf as a
+ * string; false when there is none. */
+static bool dx_os_read_small(const char *path, char *buf, size_t size) {
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return false;
+	size_t n = 0;
+	for (;;) {
+		ssize_t r = read(fd, buf + n, size - 1 - n);
+		if (r < 0 && errno == EINTR) continue;
+		if (r <= 0) break;
+		n += (size_t)r;
+		if (n == size - 1) break;
+	}
+	close(fd);
+	buf[n] = 0;
+	return n > 0;
+}
+
+/* The limit of the cgroup at dir under /sys/fs/cgroup, v2's cpu.max or
+ * v1's cpu.cfs_quota_us over cpu.cfs_period_us; 0 for none. */
+static int dx_cgroup_limit_at(const char *dir, bool v2) {
+	char path[512], text[128];
+	if (v2) {
+		if (snprintf(path, sizeof path, "/sys/fs/cgroup%s/cpu.max", dir) >= (int)sizeof path) return 0;
+		return dx_os_read_small(path, text, sizeof text) ? dx_cgroup_cpus(text) : 0;
+	}
+	char period[64];
+	if (snprintf(path, sizeof path, "/sys/fs/cgroup%s/cpu.cfs_quota_us", dir) >= (int)sizeof path) return 0;
+	if (!dx_os_read_small(path, text, sizeof text - sizeof period)) return 0;
+	if (snprintf(path, sizeof path, "/sys/fs/cgroup%s/cpu.cfs_period_us", dir) >= (int)sizeof path) return 0;
+	if (!dx_os_read_small(path, period, sizeof period)) return 0;
+	/* v1 writes -1 for no quota, which dx_cgroup_cpus reads as none. */
+	size_t n = strlen(text);
+	text[n] = ' ';
+	memcpy(text + n + 1, period, strlen(period) + 1);
+	return dx_cgroup_cpus(text);
+}
+
+/* The CPU limit of the cgroup this process is in, in processors, or 0
+ * for none. /proc/self/cgroup names the cgroup: "0::/PATH" under v2,
+ * "N:cpu,cpuacct:/PATH" under v1. In a container the path is often the
+ * host's while /sys/fs/cgroup holds the container's own cgroup at its
+ * root, so a path with no limit file falls back to the root. Only this
+ * cgroup is read, not its parents, and once: a limit changed while the
+ * program runs is not seen. */
+static int dx_cgroup_limit(void) {
+	char cg[4096];
+	if (!dx_os_read_small("/proc/self/cgroup", cg, sizeof cg)) return 0;
+	for (char *line = cg; line != NULL && *line != 0;) {
+		char *next = strchr(line, '\n');
+		if (next != NULL) *next++ = 0;
+		char *ctl = strchr(line, ':');
+		char *dir = ctl != NULL ? strchr(ctl + 1, ':') : NULL;
+		if (dir != NULL) {
+			*dir++ = 0;
+			ctl++;
+			if (strcmp(dir, "/") == 0) dir = "";
+			int n = 0;
+			if (*ctl == 0) {
+				n = dx_cgroup_limit_at(dir, true);
+				if (n == 0 && *dir != 0) n = dx_cgroup_limit_at("", true);
+			} else if (strcmp(ctl, "cpu") == 0 || strncmp(ctl, "cpu,", 4) == 0 || strstr(ctl, ",cpu") != NULL) {
+				/* The controller's hierarchy is mounted under its
+				 * names, as /proc/self/cgroup writes them, or under cpu. */
+				char at[512];
+				const char *mounts[] = {ctl, "cpu"};
+				for (int i = 0; i < 2 && n == 0; i++) {
+					if (snprintf(at, sizeof at, "/%s%s", mounts[i], dir) < (int)sizeof at) n = dx_cgroup_limit_at(at, false);
+					if (n == 0 && snprintf(at, sizeof at, "/%s", mounts[i]) < (int)sizeof at) n = dx_cgroup_limit_at(at, false);
+				}
+			}
+			if (n > 0) return n;
+		}
+		line = next;
+	}
+	return 0;
+}
+#endif
+
+/* The processors the program may use. On Linux, the smaller of those
+ * its affinity mask holds (taskset, a container's cpuset) and those its
+ * cgroup's CPU limit allows (a container's --cpus), since workers past
+ * either only take turns on the same processors; elsewhere, those that
+ * are online. */
 static int dx_os_ncpu(void) {
-	return (int)sysconf(_SC_NPROCESSORS_ONLN);
+	int n = (int)sysconf(_SC_NPROCESSORS_ONLN);
+#if defined(__linux__)
+	cpu_set_t set;
+	if (sched_getaffinity(0, sizeof set, &set) == 0) {
+		int in = CPU_COUNT(&set);
+		if (in > 0 && (n < 1 || in < n)) n = in;
+	}
+	int limit = dx_cgroup_limit();
+	if (limit > 0 && (n < 1 || limit < n)) n = limit;
+#endif
+	return n;
 }
 
 static void dx_os_pause(void) {

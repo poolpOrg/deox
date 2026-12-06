@@ -2369,8 +2369,10 @@ task made runnable is found by an idle worker however the two race.
 
 A foreign call that blocks takes its OS thread with it and not its
 worker. A worker is two things, as in Go: the queues its tasks are
-scheduled with, of which there are `DEOX_WORKERS` (the number of
-processors by default), and the thread that holds them and runs the
+scheduled with, of which there are `DEOX_WORKERS` (by default the
+processors the program may use: on Linux those of its affinity mask,
+and no more than its cgroup's CPU limit, as a container sets them), and
+the thread that holds them and runs the
 tasks. A thread that enters foreign code leaves its queues where a
 monitor can take them, and takes them back when the call returns: one
 compare-and-swap, about five nanoseconds a call. The monitor is the
