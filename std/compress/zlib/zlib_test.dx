@@ -5,7 +5,7 @@ fn unhex(s: string) -> string {
     return hex.decode(s) or panic("bad hex in a test")
 }
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut state = seed
     let mut sb = ""
     for _ in 0..n {
@@ -70,7 +70,7 @@ fn refused(data: string) -> string {
     for cut in 0..n {
         if let Ok(_) = decompress(good[..cut]) { assert(false, f"a prefix of {cut} bytes was accepted") }
     }
-    let mut at: size = 2
+    let mut at: int = 2
     while at < n {
         let mut sb = ""
         sb.push(good[..at])

@@ -86,7 +86,7 @@ pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
     let mut j = 1.0
     let mut searching = true
     while searching && j < 20.0 {
-        for qi in 0..6 as size {
+        for qi in 0..6 as int {
             let q = nice[qi]
             let sm = simplicity_max(qi as int, j)
             if w[0] * sm + w[1] + w[2] + w[3] < best {
@@ -194,8 +194,8 @@ pub fn fixed(x: f64, d: int) -> string {
     let neg = x < 0.0 && n != 0
     let mut digits = f"{n}"
     if d > 0 {
-        while digits.len() <= d as size { digits = f"0{digits}" }
-        let cut = digits.len() - d as size
+        while digits.len() <= d as int { digits = f"0{digits}" }
+        let cut = digits.len() - d as int
         digits = f"{digits[0..cut]}.{digits[cut..digits.len()]}"
     }
     return if neg { f"{minus}{digits}" } else { digits }
