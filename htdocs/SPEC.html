@@ -2913,6 +2913,7 @@ with the first sentence of its documentation:</p>
 <li><code>time</code>: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).</li>
 <li><code>time/business</code>: Business-day calendars: which days of the week are not business days, which holidays a market or a country closes on, and the range of days those holidays are known for; and the arithmetic of business days over them.</li>
 <li><code>time/daycount</code>: Day count conventions: the fraction of a year between two days that interest accrues for, as ISDA's 2006 definitions (§4.16) fix it.</li>
+<li><code>ui</code>: Components for a front end (docs/components.md): a view describes the document for a state as a tree of nodes, whose handlers say which message of the program's each event sends.</li>
 <li><code>unicode</code>: Unicode character classes and case mappings, for every code point.</li>
 <li><code>units</code>: What a program says of its units (docs/units.md).</li>
 <li><code>units/si</code>: The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.</li>
@@ -3164,7 +3165,12 @@ released by its drop, with <code>global()</code>, <code>get</code>, <code>set</c
 a JavaScript function of a closure; and <code>js.events</code>, the events of an
 <code>EventTarget</code> a for loop receives); <code>dom</code> (a page's document over
 <code>js</code>: elements found, made, changed and listened to, the page's
-address, its localStorage and its animation frames);
+address, its localStorage and its animation frames); <code>ui</code> (a view as
+a tree of nodes whose handlers send the program's messages:
+<code>Node[M]</code> and <code>Attr[M]</code>, builders for the common elements and
+attributes, <code>keyed</code>, <code>map</code> for a child component's tree, and <code>html</code>,
+which writes a tree as escaped HTML, natively as in a page;
+docs/components.md);
 <code>random</code> (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and <code>uuid()</code> and <code>entropy_bytes(n)</code>,
 which take no generator and every byte from the system's); <code>rand</code>
