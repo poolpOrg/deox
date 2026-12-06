@@ -27,13 +27,13 @@ import "strings"
 type Celsius = int
 
 pub struct Point {
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
 }
 
 enum Shape {
-    Circle(r: f64)
-    Rect(w: f64, h: f64)
+    Circle(r: float)
+    Rect(w: float, h: float)
     Empty
 }
 
@@ -41,11 +41,11 @@ interface Named {
     fn name() -> string
 }
 
-fn (p: Point) norm2() -> f64 => p.x * p.x + p.y * p.y
-fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
+fn (p: Point) norm2() -> float => p.x * p.x + p.y * p.y
+fn (p: mut Point) scale(k: float) { p.x *= k; p.y *= k }
 fn Point.origin() -> Point => Point{ x: 0.0, y: 0.0 }
 
-fn (s: Shape) area() -> f64 {
+fn (s: Shape) area() -> float {
     return match s {
         Circle(r)  => 3.0 * r * r
         Rect(w, h) => w * h
@@ -148,7 +148,7 @@ The rules the program above follows:
   operator or a comma, and a line never starts with `.` or a binary
   operator. `;` joins two statements on one line. SYNTAX §2.
 - **`name: Type` order** everywhere: `let x: int`, `fn f(a: int) -> int`,
-  fields `x: f64`. No arrow means the function returns nothing.
+  fields `x: float`. No arrow means the function returns nothing.
 - **A body** is a block or `=> expr`: `fn sq(x: int) -> int => x * x`
   is `{ return x * x }`; `if`, `for`, `while` too. SYNTAX §3, §8.
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
@@ -158,7 +158,7 @@ The rules the program above follows:
   the compiler computes when the program is built, or refuses saying
   why (docs/consteval.md).
 - **Methods** are written Go's way, outside the type:
-  `fn (p: Point) norm2() -> f64`, with the receiver's mode, `mut` to
+  `fn (p: Point) norm2() -> float`, with the receiver's mode, `mut` to
   change it or `own` to consume it. `fn Point.origin()` is a function
   on the type, the usual constructor. No `impl`, no `self` keyword.
 - **Export** with `pub`, per declaration and per field. A package is a
@@ -245,6 +245,7 @@ in their chapters (section 10).
 
 ```text
 int                 64 bits, the ordinary integer: lengths, indices, counts, file offsets
+float               64 bits, the ordinary float: 1.5 with no type wanted is one
 i8..i128 u8..u128   fixed widths;  f32 f64;  bool;  rune;  never
 string              UTF-8 bytes; s.len() is bytes, s[i] a u8, s[a..b] a substring;
                     a mut one grows: s += t, s.push_byte(b), s.push_rune(r)
@@ -1178,4 +1179,4 @@ adds. A compiler error about one of these features names its chapter.
 - [SIMD vectors](chapters/simd.md): `Simd[T, N]`, several numbers
   operated on together, for inner loops.
 - [Units of measure](chapters/units.md): numbers that carry a unit,
-  `f64[m/s]`, checked and then erased.
+  `float[m/s]`, checked and then erased.

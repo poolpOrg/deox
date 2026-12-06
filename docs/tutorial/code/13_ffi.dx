@@ -1,7 +1,7 @@
 import "ffi"
 link "m"
 
-extern "c" fn hypot(x: f64, y: f64) -> f64
+extern "c" fn hypot(x: float, y: float) -> float
 extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 extern "c" fn toupper(c: ffi.c_int) -> ffi.c_int
 extern "c" fn getenv(name: *ffi.c_char) -> *ffi.c_char

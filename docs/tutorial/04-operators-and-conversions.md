@@ -25,7 +25,7 @@ fn main() {
     let big = 300
     let price = 2.9
     println(f"{small as int + 100} {u8.truncate(big)} {u8.saturate(big)} {u8.saturate(-5)}")
-    println(f"{price as int} {big as f64 / 7.0:.3f} {true as int} {(a < b) as u64}")
+    println(f"{price as int} {big as float / 7.0:.3f} {true as int} {(a < b) as u64}")
 
     // Arithmetic that does not trap is asked for by name.
     let sum = u8.checked_add(small, 100)
@@ -114,7 +114,7 @@ would have had to change the answer. Each comes in `add`, `sub` and
 
 ## Floats
 
-`f32` and `f64` follow IEEE 754 and never trap: dividing by zero gives
+`float`, `f32` and `f64` follow IEEE 754 and never trap: dividing by zero gives
 an infinity, `0.0 / 0.0` is NaN, and a NaN is not equal to anything,
 itself included, which is how `nan != nan` tests for one. There is no
 `%` on floats; `math.fmod` is the remainder. `math` has the rest:
@@ -151,11 +151,11 @@ subtracts, and looser than a sign, so `-n as u8` converts `-n`:
 - `u8.truncate(x)` keeps the low bits of an integer, and
   `u8.saturate(x)` clamps to the range. Every integer type has both.
   They are calls, not conversions, because they change the value.
-- `x as f64` turns an integer into a float, rounding if it must.
+- `x as float` turns an integer into a float, rounding if it must.
 - `b as int` of a `bool` is 0 or 1. The way back is a comparison, `n != 0`.
 - `r as u32` is a rune's code point and `n as rune` the rune of one.
 - A named type converts to what it is declared over and back:
-  `t as f64`, `x as Celsius`.
+  `t as float`, `x as Celsius`.
 
 Text is not a conversion: `f"{n}"` makes a string of a number, and
 `strings.parse_int(s)` reads one back, as an `Option`.

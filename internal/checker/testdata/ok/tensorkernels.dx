@@ -5,12 +5,12 @@
 // The f16 and bf16 ones (step 6) convert in lanes around the f32 ones.
 import "tensor"
 
-fn noise(n: int, seed: u64) -> List[f64] {
+fn noise(n: int, seed: u64) -> List[float] {
     let mut s = seed
-    let mut out = List[f64].with_capacity(n)
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n {
         s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
-        out.push((((s >> 33) % 20001) as f64 - 10000.0) / 37.0)
+        out.push((((s >> 33) % 20001) as float - 10000.0) / 37.0)
     }
     return out
 }
@@ -30,10 +30,10 @@ fn hash32(xs: []f32) -> u64 {
     return h
 }
 
-fn hash64(xs: []f64) -> u64 {
+fn hash64(xs: []float) -> u64 {
     let mut h: u64 = 14695981039346656037
     for x in xs {
-        h = u64.wrapping_mul(h ^ Simd[f64, 1].splat(x).to_bits()[0], 1099511628211)
+        h = u64.wrapping_mul(h ^ float.to_bits(x), 1099511628211)
     }
     return h
 }
