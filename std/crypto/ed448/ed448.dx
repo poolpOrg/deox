@@ -106,7 +106,7 @@ fn expand(seed: string) -> (curve448.Scalar, string, string)! {
     s[56] = 0
     s[55] = s[55] | 0x80
     let a = curve448.scalar_reduce57(s)
-    return Ok((a, h[57..114].copy(), public57(curve448.base_mul(a).encode())))
+    return Ok((a, h[57..114], public57(curve448.base_mul(a).encode())))
 }
 
 // dom4(f, c) of RFC 8032, 5.2.
@@ -218,7 +218,7 @@ pub fn private_from_der(der: string) -> string! {
     if der.len() != pkcs8_prefix.len() + seed_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
         return Err(Encoding)
     }
-    return Ok(der[pkcs8_prefix.len()..].copy())
+    return Ok(der[pkcs8_prefix.len()..])
 }
 
 /// The public key of a SubjectPublicKeyInfo encoding.
@@ -226,7 +226,7 @@ pub fn public_from_der(der: string) -> string! {
     if der.len() != spki_prefix.len() + seed_size || der[0..spki_prefix.len()] != spki_prefix {
         return Err(Encoding)
     }
-    return Ok(der[spki_prefix.len()..].copy())
+    return Ok(der[spki_prefix.len()..])
 }
 
 /// The seed as PEM: a "PRIVATE KEY" block of `private_der`.

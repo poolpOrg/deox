@@ -2,6 +2,7 @@
 // variable, a field, a borrowed parameter or a package-level value given
 // away stays as it was; a let of an element stops freezing the list once
 // the list changes; a closure keeps a copy of what it captures.
+import "strings"
 import "task"
 
 let GREETING = "hello"
@@ -123,7 +124,33 @@ fn walked() {
     print(f"{sum}")
 }
 
+// A borrow from one branch of an if, taken into a tuple: the tuple holds
+// a copy, and the borrow is not dropped as if the if had made it. Run
+// fifty times, a double drop would crash.
+fn split_field(line: string) -> (string, string) {
+    let (field, value) = match strings.index(line, ":") {
+        Some(i) => {
+            let rest = line[i + 1..]
+            (line[..i], if strings.starts_with(rest, " ") { rest[1..] } else { rest })
+        }
+        None    => (line, "")
+    }
+    return (field, value)
+}
+
+fn branches() {
+    let mut n = 0
+    for k in 0..50 {
+        let line = f"key{k}: " + strings.repeat("v", 40)
+        let (a, b) = split_field(line)
+        let p = ("", if k % 2 == 0 { a[1..] } else { "" })
+        n += a.len() + b.len() + p.1.len()
+    }
+    print(f"{n}")
+}
+
 fn main() -> Result[(), Error] {
+    branches()
     taken()
     unfrozen()
     captured()?

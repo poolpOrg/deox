@@ -194,8 +194,10 @@ func i386Regs() *asmArch {
 			"ebx": "save it by hand around the instruction that writes it: tmp = out(reg) v, then \"mov {tmp}, ebx\", \"cpuid\", \"xchg {tmp}, ebx\"",
 			"esi": "name another register, eax, ecx, edx or edi, or let the compiler choose one, reg",
 		},
-		hint:    "; its general registers are eax, ecx, edx and edi, of 32 bits",
-		mods:    map[asmFamily]string{asmGeneral: "lhxe"},
+		hint: "; its general registers are eax, ecx, edx and edi, of 32 bits",
+		// No l or h: reg may be given esi or edi, which have no byte
+		// register (asm386Byte).
+		mods:    map[asmFamily]string{asmGeneral: "xe"},
 		noInput: map[string]string{}}
 	for _, r := range []string{"eax", "ecx", "edx", "edi"} {
 		a.regs[r] = asmGeneral
@@ -312,7 +314,7 @@ func asmWide(t types.Type, b *types.Basic, arch *asmArch) string {
 	if name := t.String(); strings.HasPrefix(name, "i") || strings.HasPrefix(name, "o") {
 		article = "an"
 	}
-	msg := fmt.Sprintf("%s %s is 64 bits, and a register of %s is 32: pass it as two u32 halves, x as u32 and (x >> 32) as u32, and join an output's after the block", article, t, arch.name)
+	msg := fmt.Sprintf("%s %s is 64 bits, and a register of %s is 32: pass it as two u32 halves, u32.truncate(x) and (x >> 32) as u32, and join an output's after the block", article, t, arch.name)
 	switch b.Kind {
 	case types.Int, types.Uint, types.Size, types.Offset:
 		msg += fmt.Sprintf("; %s is 64 bits on every target, so a block written for amd64 passes it in one register where a %s block needs two", t, arch.name)
@@ -659,7 +661,28 @@ func (c *Checker) asmOperand(it *ast.AsmItem, arch *asmArch, archName string, wr
 	if !ok {
 		return nil
 	}
+	if archName == "386" && it.Reg == nil && op.family == asmGeneral {
+		for _, t := range []types.Type{op.in, op.out} {
+			if asm386Byte(t) {
+				c.errorf(it.At, "a %s in reg on 386 may be given esi or edi, which have no byte register: pass it as u32, x as u32, or name a register that has one, in(\"eax\") x, and write al in the text", t)
+				break
+			}
+		}
+	}
 	return op
+}
+
+// asm386Byte reports whether t is a byte, which a register of 386 holds
+// in its low part only for eax to edx.
+func asm386Byte(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	if el := types.SecretElem(t); el != nil {
+		t = el
+	}
+	b, ok := types.Underlying(t).(*types.Basic)
+	return ok && (b.Kind == types.U8 || b.Kind == types.I8)
 }
 
 // asmRefused checks the expressions of an operand whose register or
@@ -840,7 +863,7 @@ func (c *Checker) asmType(pos token.Pos, t types.Type, fam asmFamily, fb asmFloa
 			return true
 		}
 		if arch.word == 32 {
-			c.errorf(pos, "%s is a @bits struct of %d bits, and a register of %s is 32: pass x.bits() as u32 and (x.bits() >> 32) as u32", t, n, arch.name)
+			c.errorf(pos, "%s is a @bits struct of %d bits, and a register of %s is 32: pass u32.truncate(x.bits()) and (x.bits() >> 32) as u32", t, n, arch.name)
 		} else {
 			c.errorf(pos, "%s is a @bits struct of 128 bits, which is two registers: pass x.bits() as u64 and (x.bits() >> 64) as u64", t)
 		}
@@ -852,7 +875,7 @@ func (c *Checker) asmType(pos token.Pos, t types.Type, fam asmFamily, fb asmFloa
 	case *types.Basic:
 		switch {
 		case (u.Kind == types.I128 || u.Kind == types.U128) && arch.word == 32:
-			c.errorf(pos, "a %s is four registers of %s: pass it in u32 pieces, x as u32, (x >> 32) as u32 and so on", t, arch.name)
+			c.errorf(pos, "a %s is four registers of %s: pass it in u32 pieces, u32.truncate(x), u32.truncate(x >> 32) and so on", t, arch.name)
 			return false
 		case u.Kind == types.I128 || u.Kind == types.U128:
 			c.errorf(pos, "a %s is two registers: pass x as u64 and (x >> 64) as u64", t)

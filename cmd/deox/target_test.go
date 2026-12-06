@@ -776,22 +776,11 @@ func TestCrossBuildRuns(t *testing.T) {
 	}
 }
 
-func crossBuildRuns(t *testing.T, tg target.Target) {
-	cache := sharedCache(t)
-	dir := t.TempDir()
-	hello := filepath.Join(dir, "sum")
-	out, err := deox(t, cache, nil, "build", "-target", tg.String(), "-o", hello, "../../examples/sum.dx")
-	if err != nil {
-		if strings.Contains(out, "cannot build for") || strings.Contains(out, "cannot link for") {
-			t.Skipf("no cross toolchain for %s on this machine:\n%s", tg, firstLines(out, 2))
-		}
-		t.Fatalf("build for %s: %v\n%s", tg, err, out)
-	}
-	// The executable is the target's, whatever runs it.
-	want := map[string]string{"amd64": "x86-64", "arm64": "aarch64", "riscv64": "risc-v", "arm": "arm", "386": "80386"}[tg.Arch]
-	if fileOut, err := exec.Command("file", "-b", hello).Output(); err == nil && !strings.Contains(strings.ToLower(string(fileOut)), want) {
-		t.Errorf("the executable built for %s is: %s", tg, fileOut)
-	}
+// crossRunArgs is what runs a program built for tg on this machine,
+// and its arguments for a binary: qemu's user-mode emulator with the
+// target's libraries, or for 386 on an x86-64 host the cross C
+// library's dynamic linker. The runner is "" when none is installed.
+func crossRunArgs(tg target.Target) (string, func(bin string) []string) {
 	// Debian's cross packages keep the target's libraries under usr/TRIPLE.
 	sysrootDir := filepath.Join("/", os.Getenv("DEOX_SYSROOT"), "usr", tg.Triple())
 	runner := crossRunner(tg)
@@ -810,6 +799,26 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 			}
 		}
 	}
+	return runner, runArgs
+}
+
+func crossBuildRuns(t *testing.T, tg target.Target) {
+	cache := sharedCache(t)
+	dir := t.TempDir()
+	hello := filepath.Join(dir, "sum")
+	out, err := deox(t, cache, nil, "build", "-target", tg.String(), "-o", hello, "../../examples/sum.dx")
+	if err != nil {
+		if strings.Contains(out, "cannot build for") || strings.Contains(out, "cannot link for") {
+			t.Skipf("no cross toolchain for %s on this machine:\n%s", tg, firstLines(out, 2))
+		}
+		t.Fatalf("build for %s: %v\n%s", tg, err, out)
+	}
+	// The executable is the target's, whatever runs it.
+	want := map[string]string{"amd64": "x86-64", "arm64": "aarch64", "riscv64": "risc-v", "arm": "arm", "386": "80386"}[tg.Arch]
+	if fileOut, err := exec.Command("file", "-b", hello).Output(); err == nil && !strings.Contains(strings.ToLower(string(fileOut)), want) {
+		t.Errorf("the executable built for %s is: %s", tg, fileOut)
+	}
+	runner, runArgs := crossRunArgs(tg)
 	if runner == "" {
 		t.Skipf("built for %s, but nothing is installed to run it (qemu's user-mode emulator, or the target's C library)", tg)
 	}
@@ -828,8 +837,8 @@ func crossBuildRuns(t *testing.T, tg target.Target) {
 	// out at the target's pointer width (docs/microcontrollers.md, step 2).
 	backends := []string{"c", "llvm"}
 	for _, ex := range []string{"sum", "pipe", "sim", "debug", "inlineasm", "floatstructs", "tensorkernels", "simd"} {
-		if ex == "inlineasm" && (tg.Arch == "arm" || tg.Arch == "386") {
-			continue // no asm architecture yet (docs/asm.md)
+		if ex == "inlineasm" && tg.Arch == "arm" {
+			continue // compiled from docs/asm.md, step 8
 		}
 		if tg.Arch == "386" && (ex == "floatstructs" || ex == "tensorkernels") {
 			// i386 returns C's float complex in edx:eax and a struct of two

@@ -39,12 +39,12 @@ fn serve_echo(opts: Options) -> (string, context.Context, task.Group)! {
     let addr = l.addr()
     let g = task.group()
     let mut listener = Some(l)
-    let (h, cx) = (Echo{ opts: opts.copy() }, ctx.copy())
-    g.start(fn() { if let Some(l) = listener.take() { serve_until(l, h.copy(), cx.copy()) } })
+    let (h, cx) = (Echo{ opts: opts }, ctx.copy())
+    g.start(fn() { if let Some(l) = listener.take() { serve_until(l, h, cx.copy()) } })
     return Ok((addr, ctx, g))
 }
 
-fn serve_until(l: own net.Listener, h: own Echo, ctx: own context.Context) {
+fn serve_until(l: own net.Listener, h: Echo, ctx: own context.Context) {
     discard http.serve_ctx(l, h, ctx)
 }
 
@@ -77,7 +77,7 @@ fn kind(e: Error) -> string {
     // Sizes around the three forms of a length.
     for n in [125, 126, 127, 65535, 65536, 300000] {
         let data = strings.repeat("a", n as int)
-        c.write(Binary(data: data.copy()))?
+        c.write(Binary(data: data))?
         match c.read()? {
             Binary(b) => assert(b == data, f"{n} bytes came back as {b.len()}")
             Text(_)   => panic("binary came back as text")
@@ -101,8 +101,8 @@ fn kind(e: Error) -> string {
     let seen = chan string(4)
     let g = task.group()
     let mut listener = Some(l)
-    let out = seen.copy()
-    g.start(fn() { if let Some(l) = listener.take() { serve_until_seen(l, out.copy()) } })
+    let out = seen
+    g.start(fn() { if let Some(l) = listener.take() { serve_until_seen(l, out) } })
 
     // The client closes: the server's read reports the code and reason.
     let a = dial(f"ws://{addr}/a", options())?
@@ -158,16 +158,16 @@ fn (h: Closer) handle(req: http.Request) -> http.Response {
         Err(e)     => return e.response()
     }
     let mut slot = Some(pending)
-    let seen = h.seen.copy()
+    let seen = h.seen
     if req.path() == "/a" {
-        h.tasks.start(fn() { if let Some(p) = slot.take() { report_end(p, seen.copy()) } })
+        h.tasks.start(fn() { if let Some(p) = slot.take() { report_end(p, seen) } })
     } else {
-        h.tasks.start(fn() { if let Some(p) = slot.take() { close_first(p, seen.copy()) } })
+        h.tasks.start(fn() { if let Some(p) = slot.take() { close_first(p, seen) } })
     }
     return resp
 }
 
-fn report_end(p: own Pending, seen: own chan string) {
+fn report_end(p: Pending, seen: chan string) {
     let mut c = p.wait() or return
     match c.read() {
         Ok(m)  => seen <- text_of(m)
@@ -175,7 +175,7 @@ fn report_end(p: own Pending, seen: own chan string) {
     }
 }
 
-fn close_first(p: own Pending, seen: own chan string) {
+fn close_first(p: Pending, seen: chan string) {
     let c = p.wait() or return
     match c.close(4001, "go away") {
         Ok(_)  => seen <- "ok"
@@ -183,7 +183,7 @@ fn close_first(p: own Pending, seen: own chan string) {
     }
 }
 
-fn serve_until_seen(l: own net.Listener, seen: own chan string) {
+fn serve_until_seen(l: own net.Listener, seen: chan string) {
     discard http.serve(l, Closer{ seen: seen, tasks: task.group() })
 }
 
@@ -227,7 +227,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     let (plain_addr, plain_ctx, plain_server) = serve_echo(options())?
     let text = strings.repeat("the same words again and again. ", 400)
     for takeover in [true, false] {
-        let mut mine = packed.copy()
+        let mut mine = packed
         mine.no_context_takeover = !takeover
         let mut c = dial(f"ws://{addr}/echo", mine)?
         assert(c.is_compressed(), "both asked")
@@ -374,7 +374,7 @@ struct Fixed {
 
 fn (f: mut Fixed) read(max: int) -> Result[string, io.Error] {
     let n = if f.data.len() - f.pos < max { f.data.len() - f.pos } else { max }
-    let out = f.data[f.pos..f.pos + n].copy()
+    let out = f.data[f.pos..f.pos + n]
     f.pos += n
     return Ok(out)
 }
@@ -471,7 +471,7 @@ fn refusal(extra: string, opts: Options) -> string {
 }
 
 // A server that answers a handshake with a canned response.
-fn canned(l: net.Listener, answer: own string, n: int) {
+fn canned(l: net.Listener, answer: string, n: int) {
     for _ in 0..n {
         let c = l.accept() or return
         let mut r = io.buffered(c)
@@ -498,8 +498,8 @@ fn dial_error(addr: string, opts: Options) -> string {
         let l = net.listen("127.0.0.1:0")?
         let addr = l.addr()
         let g = task.group()
-        let text = answer.copy()
-        g.start(fn() { canned(l, text.copy(), 1) })
+        let text = answer
+        g.start(fn() { canned(l, text, 1) })
         assert(dial_error(addr, options()) == want, dial_error(addr, options()))
     }
     // A server that says nothing: the handshake has its own timeout.

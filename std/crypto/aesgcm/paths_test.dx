@@ -46,7 +46,7 @@ fn agree(key: string, data: string, at: int) {
 
 @fuzz fn ghash_paths_agree(data: string) {
     if !clmul_hw() || data.len() < 33 { return }
-    agree(data[0..16].copy(), data[16..].copy(), data[16] as int % 4)
+    agree(data[0..16], data[16..], data[16] as int % 4)
 }
 
 @test fn ghash_paths_agree_at_every_length() {

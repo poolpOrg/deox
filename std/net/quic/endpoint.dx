@@ -46,6 +46,8 @@ pub enum ConnError {
     Cancelled
     /// The socket failed.
     Io(err: io.Error)
+    /// What was asked cannot be done on this connection, and why.
+    Refused(what: string)
 }
 
 /// The error as one line starting with "quic: ".
@@ -57,6 +59,7 @@ pub fn (e: ConnError) message() -> string {
         StatelessReset                 => "quic: reset by the peer"
         Cancelled                      => "quic: cancelled"
         Io(err)                        => f"quic: {err.message()}"
+        Refused(what)                  => f"quic: {what}"
     }
 }
 
@@ -72,8 +75,8 @@ pub fn (e: ConnError) as_io() -> io.Error {
 
 fn conn_error(c: Closure) -> ConnError {
     return match c {
-        Local(code, _, reason, app) => ConnError.LocalClosed(code: code, reason: reason.copy(), app: app)
-        Peer(code, _, reason, app)  => ConnError.PeerClosed(code: code, reason: reason.copy(), app: app)
+        Local(code, _, reason, app) => ConnError.LocalClosed(code: code, reason: reason, app: app)
+        Peer(code, _, reason, app)  => ConnError.PeerClosed(code: code, reason: reason, app: app)
         Idle                        => ConnError.IdleTimeout
         Reset                       => ConnError.StatelessReset
     }
@@ -94,7 +97,7 @@ fn stream_io(e: StreamError) -> io.Error {
 /// those return says; None for any other error.
 pub fn reset_code(e: io.Error) -> u64? {
     let why = match e {
-        Data(w) => w.copy()
+        Data(w) => w
         _       => return None
     }
     for prefix in [
@@ -135,7 +138,7 @@ pub fn load_server_config(cert_file: string, key_file: string, alpn: List[string
     }
     return match server_config(chain, key, alpn, params()) {
         Ok(c)  => Ok(c)
-        Err(e) => Err(ConnError.LocalClosed(code: e.code, reason: e.reason.copy(), app: false))
+        Err(e) => Err(ConnError.LocalClosed(code: e.code, reason: e.reason, app: false))
     }
 }
 
@@ -160,6 +163,7 @@ enum Req {
     Watch(id: u64, reply: chan ())
     SendDatagram(data: string, reply: chan Result[(), DatagramError])
     RecvDatagram(reply: chan Result[string, ConnError])
+    Migrate(sock: net.Udp, reply: chan Result[(), string])
     Close(code: u64, reason: string)
 }
 
@@ -194,22 +198,22 @@ fn never() -> chan () {
 /// Has every wait on this copy of the connection end with Cancelled
 /// when stop receives or closes, as net.Conn.set_stop does a read.
 pub fn (c: mut Conn) set_stop(stop: chan ()) {
-    c.stop = stop.copy()
+    c.stop = stop
 }
 
 /// The application protocol agreed by ALPN.
 pub fn (c: Conn) alpn() -> string {
-    return c.info.get(fn(i) -> string { return i.alpn.copy() })
+    return c.info.get(fn(i) -> string { return i.alpn })
 }
 
 /// The peer's address.
 pub fn (c: Conn) remote_addr() -> string {
-    return c.info.get(fn(i) -> string { return i.remote.copy() })
+    return c.info.get(fn(i) -> string { return i.remote })
 }
 
 /// Why the connection ended, or None while it has not.
 pub fn (c: Conn) closure() -> ConnError? {
-    return c.info.get(fn(i) -> ConnError? { return i.closure.copy() })
+    return c.info.get(fn(i) -> ConnError? { return i.closure })
 }
 
 fn (c: Conn) ended() -> ConnError {
@@ -283,7 +287,7 @@ pub fn (e: DatagramError) message() -> string {
 /// offer datagrams, or offered none this long.
 pub fn (c: Conn) send_datagram(data: string) -> Result[(), DatagramError] {
     let reply = chan Result[(), DatagramError](1)
-    if !c.post(Req.SendDatagram(data: data.copy(), reply: reply.copy())) { return Err(DatagramError.Closed(err: c.ended())) }
+    if !c.post(Req.SendDatagram(data: data, reply: reply)) { return Err(DatagramError.Closed(err: c.ended())) }
     select {
         got = <-reply => {
             return got or Err(DatagramError.Closed(err: c.ended()))
@@ -300,7 +304,7 @@ pub fn (c: Conn) send_datagram(data: string) -> Result[(), DatagramError] {
 /// is set.
 pub fn (c: Conn) recv_datagram() -> Result[string, ConnError] {
     let reply = chan Result[string, ConnError](1)
-    if !c.post(Req.RecvDatagram(reply: reply.copy())) { return Err(c.ended()) }
+    if !c.post(Req.RecvDatagram(reply: reply)) { return Err(c.ended()) }
     select {
         got = <-reply => {
             return got or Err(c.ended())
@@ -321,17 +325,47 @@ pub fn (c: Conn) recv_datagram() -> Result[string, ConnError] {
     }
 }
 
+/// Moves a client's connection to a new socket, and so a new local
+/// address (§9): what is sent from now goes from the new socket, to
+/// another of the server's connection IDs, with a PATH_CHALLENGE, and
+/// congestion control starts again; the old socket is closed. The
+/// streams and their data go on. Refused, the connection staying where
+/// it is, on a server's connection, before the handshake is confirmed,
+/// when the server disabled active migration or issued no spare
+/// connection ID.
+pub fn (c: Conn) migrate() -> Result[(), ConnError] {
+    let remote = c.info.get(fn(i) -> string { return i.remote })
+    let local = if strings.contains(host_of(remote), ":") { "[::]:0" } else { "0.0.0.0:0" }
+    let sock = match net.bind_udp(local) {
+        Ok(s)  => s
+        Err(e) => return Err(ConnError.Io(err: e))
+    }
+    let reply = chan Result[(), string](1)
+    if !c.post(Req.Migrate(sock: sock, reply: reply)) { return Err(c.ended()) }
+    select {
+        got = <-reply => {
+            return match got or Err("the connection ended") {
+                Ok(_)    => Ok(())
+                Err(why) => Err(ConnError.Refused(what: why))
+            }
+        }
+        <-c.gone => {
+            return Err(c.ended())
+        }
+    }
+}
+
 /// Opens a bidirectional stream, waiting while the peer allows no more.
 pub fn (c: Conn) open_stream() -> Result[Stream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
-    let id = c.ask_u64(Req.Open(bidi: true, reply: reply.copy()), reply)?
+    let id = c.ask_u64(Req.Open(bidi: true, reply: reply), reply)?
     return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false, half: false, drop_code: 0 })
 }
 
 /// Opens a stream this side only sends on.
 pub fn (c: Conn) open_uni() -> Result[SendStream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
-    let id = c.ask_u64(Req.Open(bidi: false, reply: reply.copy()), reply)?
+    let id = c.ask_u64(Req.Open(bidi: false, reply: reply), reply)?
     return Ok(SendStream{ s: Stream{ id: id, conn: c.copy(), read_done: true, write_done: false, half: false, drop_code: 0 } })
 }
 
@@ -339,21 +373,21 @@ pub fn (c: Conn) open_uni() -> Result[SendStream, ConnError] {
 /// connection is over.
 pub fn (c: Conn) accept_stream() -> Result[Stream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
-    let id = c.ask_u64(Req.Accept(bidi: true, reply: reply.copy()), reply)?
+    let id = c.ask_u64(Req.Accept(bidi: true, reply: reply), reply)?
     return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false, half: false, drop_code: 0 })
 }
 
 /// Waits for a stream the peer opened and only it sends on.
 pub fn (c: Conn) accept_uni() -> Result[RecvStream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
-    let id = c.ask_u64(Req.Accept(bidi: false, reply: reply.copy()), reply)?
+    let id = c.ask_u64(Req.Accept(bidi: false, reply: reply), reply)?
     return Ok(RecvStream{ s: Stream{ id: id, conn: c.copy(), read_done: false, write_done: true, half: false, drop_code: 0 } })
 }
 
 /// Closes the connection with the application's code and a reason
 /// (§10.2), and waits until the task is gone.
 pub fn (c: Conn) close(code: u64, reason: string) {
-    if c.post(Req.Close(code: code, reason: reason.copy())) {
+    if c.post(Req.Close(code: code, reason: reason)) {
         select {
             <-c.gone => {}
         }
@@ -393,7 +427,7 @@ pub fn (s: mut Stream) read_until(max: int, stop: chan ()) -> Result[string, io.
     if max == 0 { return Ok("") }
     if s.read_done { return Ok("") }
     let reply = chan Result[string, io.Error](1)
-    if !s.conn.post(Req.Read(id: s.id, max: max, reply: reply.copy())) { return Err(s.conn.ended_io()) }
+    if !s.conn.post(Req.Read(id: s.id, max: max, reply: reply)) { return Err(s.conn.ended_io()) }
     let got = s.conn.wait_io_until(reply, stop)
     match got {
         Ok(d)  => {
@@ -437,7 +471,7 @@ fn (c: Conn) wait_io_until[T](reply: chan Result[T, io.Error], stop: chan ()) ->
 pub fn (s: mut Stream) write(data: string) -> Result[(), io.Error] {
     if s.write_done { return Err(io.Error.data("quic: the stream is closed for writing")) }
     let reply = chan Result[(), io.Error](1)
-    if !s.conn.post(Req.Write(id: s.id, data: data.copy(), reply: reply.copy())) { return Err(s.conn.ended_io()) }
+    if !s.conn.post(Req.Write(id: s.id, data: data, reply: reply)) { return Err(s.conn.ended_io()) }
     return s.conn.wait_io(reply)
 }
 
@@ -531,7 +565,7 @@ pub fn (s: mut SendStream) on_drop(code: u64) {
 /// of what it sends waits on it too, to hear that nobody reads it.
 pub fn (s: SendStream) stopped() -> chan () {
     let ch = chan ()(1)
-    if !s.s.conn.post(Req.Watch(id: s.s.id, reply: ch.copy())) { close(ch) }
+    if !s.s.conn.post(Req.Watch(id: s.s.id, reply: ch)) { close(ch) }
     return ch
 }
 
@@ -594,10 +628,24 @@ fn (o: Outlet) poke() {
 }
 
 // The task that owns a socket: it sends what comes on the outlet and
-// hands each datagram that arrives to deliver, until quit closes.
-fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan ()) {
-    s.set_stop(o.nudge.copy())
+// hands each datagram that arrives to deliver, until quit closes. A
+// socket that comes on rebind takes the place of the one it has, which
+// is closed (Conn.migrate).
+fn socket_task(s: mut net.Udp, deliver: chan Dgram, o: Outlet, quit: chan (), rebind: chan net.Udp) {
+    s.set_stop(o.nudge)
     loop {
+        select {
+            n = <-rebind => {
+                match own n {
+                    Some(fresh) => {
+                        s = fresh
+                        s.set_stop(o.nudge)
+                    }
+                    None        => { }
+                }
+            }
+            _ => {}
+        }
         loop {
             select {
                 d = <-o.out => {
@@ -671,6 +719,8 @@ struct Waits {
     stops: Map[u64, chan ()]
     // The waits for a datagram, the oldest first.
     datagrams: List[chan Result[string, ConnError]]
+    // A client's: where a new socket goes to its socket task.
+    rebind: chan net.Udp?
 }
 
 fn waits() -> Waits {
@@ -683,6 +733,7 @@ fn waits() -> Waits {
         opened_uni: [u64][],
         stops: [u64, chan ()]{},
         datagrams: [chan Result[string, ConnError]][],
+        rebind: None,
     }
 }
 
@@ -708,11 +759,11 @@ fn machine_of(setup: own Setup) -> Machine! {
     }
 }
 
-fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own chan Req, gone: own chan (), ready: own chan (), info: own sync.Mutex[Info], reg: own Registry?, quit: own chan ()?) {
+fn conn_task(setup: own Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gone: chan (), ready: chan (), info: own sync.Mutex[Info], reg: own Registry?, quit: chan ()?, rebind: chan net.Udp?) {
     let mut m = match machine_of(setup) {
         Ok(m)  => m
         Err(e) => {
-            info.lock(fn(i) { i.closure = Some(ConnError.LocalClosed(code: e.code, reason: e.reason.copy(), app: false)) })
+            info.lock(fn(i) { i.closure = Some(ConnError.LocalClosed(code: e.code, reason: e.reason, app: false)) })
             if let Some(q) = quit {
                 close(q)
                 o.poke()
@@ -723,6 +774,7 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
         }
     }
     let mut w = waits()
+    w.rebind = rebind
     let mut registered = [string][]
     let mut was_ready = false
     let mut counted = reg != None
@@ -777,7 +829,7 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
         if !was_ready && (m.complete || m.closing()) {
             was_ready = true
             let alpn = m.hs.alpn()
-            let remote = m.peer.copy()
+            let remote = m.peer
             let retried = m.retried
             // A handshake that failed says why at once, to dial.
             let why = match m.closure() {
@@ -785,11 +837,11 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
                 None    => Option[ConnError].None
             }
             info.lock(fn(i) {
-                i.alpn = alpn.copy()
-                i.remote = remote.copy()
+                i.alpn = alpn
+                i.remote = remote
                 i.established = true
                 i.retried = retried
-                if why != None { i.closure = why.copy() }
+                if why != None { i.closure = why }
             })
             close(ready)
         }
@@ -801,11 +853,11 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
         if let Some(r) = reg {
             let cids = m.cids()
             if cids != registered {
-                let mine = inbox.copy()
-                let old = registered.copy()
+                let mine = inbox
+                let old = registered
                 r.table.lock(fn(t) {
                     for c in old { discard t.conns.remove(c) }
-                    for c in cids { t.conns.insert(c.copy(), mine.copy()) }
+                    for c in cids { t.conns.insert(c, mine) }
                 })
                 registered = cids
             }
@@ -849,9 +901,9 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
         }
     }
     fail_all(&w, why)
-    info.lock(fn(i) { i.closure = Some(why.copy()) })
+    info.lock(fn(i) { i.closure = Some(why) })
     if let Some(r) = reg {
-        let old = registered.copy()
+        let old = registered
         r.table.lock(fn(t) {
             for c in old { discard t.conns.remove(c) }
         })
@@ -895,6 +947,22 @@ fn take_req(m: mut Machine, w: mut Waits, r: own Req) {
             }
         }
         RecvDatagram(reply)       => w.datagrams.push(reply)
+        Migrate(sock, reply)      => {
+            match m.migrate() {
+                Ok(_)    => {
+                    // The socket task takes the new socket before it
+                    // sends what the move queued.
+                    match w.rebind {
+                        Some(rb) => {
+                            rb <- sock
+                            reply <- Ok(())
+                        }
+                        None     => reply <- Err("a server's connection shares its listener's socket")
+                    }
+                }
+                Err(why) => reply <- Err(why)
+            }
+        }
         Close(code, reason)       => m.close(code, reason)
     }
 }
@@ -902,13 +970,13 @@ fn take_req(m: mut Machine, w: mut Waits, r: own Req) {
 // Answers what can be answered of the parked waits.
 fn serve(m: mut Machine, w: mut Waits) {
     for id in w.reads.keys() {
-        let rw = w.reads[id].copy()
-        let reply = rw.reply.copy()
+        let rw = w.reads[id]
+        let reply = rw.reply
         match m.read(id, rw.max) {
             Ok(r)  => match r {
                 Some(d) => {
                     discard w.reads.remove(id)
-                    reply <- Ok(d.copy())
+                    reply <- Ok(d)
                 }
                 None    => { }
             }
@@ -926,8 +994,8 @@ fn serve(m: mut Machine, w: mut Waits) {
             Err(_) => false
         }
         if ok && m.send_capacity(id) == 0 { continue }
-        let ww = w.writes[id].copy()
-        let reply = ww.reply.copy()
+        let ww = w.writes[id]
+        let reply = ww.reply
         discard w.writes.remove(id)
         match m.write(id, ww.data) {
             Ok(_)  => reply <- Ok(())
@@ -936,16 +1004,16 @@ fn serve(m: mut Machine, w: mut Waits) {
     }
     let mut kept = [StreamWait][]
     for sw in w.opens {
-        let reply = sw.reply.copy()
+        let reply = sw.reply
         if !m.complete && !m.closing() {
-            kept.push(sw.copy())
+            kept.push(sw)
             continue
         }
         match m.open_stream(sw.bidi) {
             Ok(id) => reply <- Ok(id)
             Err(e) => {
                 if e == StreamError.Blocked {
-                    kept.push(sw.copy())
+                    kept.push(sw)
                 } else {
                     let why = match m.closure() {
                         Some(c) => conn_error(c)
@@ -962,10 +1030,10 @@ fn serve(m: mut Machine, w: mut Waits) {
         let queue = if sw.bidi { w.opened_bidi.len() } else { w.opened_uni.len() }
         if queue > 0 {
             let id = if sw.bidi { w.opened_bidi.remove(0) } else { w.opened_uni.remove(0) }
-            let reply = sw.reply.copy()
+            let reply = sw.reply
             reply <- Ok(id)
         } else {
-            waiting.push(sw.copy())
+            waiting.push(sw)
         }
     }
     w.accepts = waiting
@@ -978,7 +1046,7 @@ fn serve(m: mut Machine, w: mut Waits) {
         match m.check_send(id) {
             Ok(_)  => { }
             Err(_) => {
-                let reply = w.stops[id].copy()
+                let reply = w.stops[id]
                 discard w.stops.remove(id)
                 close(reply)
             }
@@ -988,23 +1056,23 @@ fn serve(m: mut Machine, w: mut Waits) {
 
 fn fail_all(w: mut Waits, why: ConnError) {
     for id in w.reads.keys() {
-        let reply = w.reads[id].reply.copy()
+        let reply = w.reads[id].reply
         reply <- Err(why.as_io())
     }
     for id in w.writes.keys() {
-        let reply = w.writes[id].reply.copy()
+        let reply = w.writes[id].reply
         reply <- Err(why.as_io())
     }
     for sw in w.opens {
-        let reply = sw.reply.copy()
-        reply <- Err(why.copy())
+        let reply = sw.reply
+        reply <- Err(why)
     }
     for sw in w.accepts {
-        let reply = sw.reply.copy()
-        reply <- Err(why.copy())
+        let reply = sw.reply
+        reply <- Err(why)
     }
     for id in w.stops.keys() { close(w.stops[id]) }
-    for reply in w.datagrams { reply <- Err(why.copy()) }
+    for reply in w.datagrams { reply <- Err(why) }
     w.datagrams.clear()
     w.reads.clear()
     w.writes.clear()
@@ -1018,26 +1086,26 @@ fn new_conn() -> (Conn, chan Req, chan (), chan (), sync.Mutex[Info]) {
     let gone = chan ()(1)
     let ready = chan ()(1)
     let info = sync.mutex(Info{ alpn: "", remote: "", established: false, retried: false, closure: None })
-    let c = Conn{ reqs: reqs.copy(), gone: gone.copy(), ready: ready.copy(), info: info.copy(), stop: never(), tasks: task.group() }
+    let c = Conn{ reqs: reqs, gone: gone, ready: ready, info: info.copy(), stop: never(), tasks: task.group() }
     return (c, reqs, gone, ready, info)
 }
 
 /// Dials a server at "host:port" and waits for the handshake: the
 /// connection, or why it failed. The name its certificate must be for
 /// is cfg.name, or the host of addr when it is "".
-pub fn dial(addr: string, cfg: own ClientConfig) -> Result[Conn, ConnError] {
+pub fn dial(addr: string, cfg: ClientConfig) -> Result[Conn, ConnError] {
     return dial_with(addr, cfg, limits(), never())
 }
 
 /// dial that gives up with Cancelled when stop receives or closes.
-pub fn dial_until(addr: string, cfg: own ClientConfig, stop: chan ()) -> Result[Conn, ConnError] {
+pub fn dial_until(addr: string, cfg: ClientConfig, stop: chan ()) -> Result[Conn, ConnError] {
     return dial_with(addr, cfg, limits(), stop)
 }
 
-fn dial_with(addr: string, cfg: own ClientConfig, lim: Limits, stop: chan ()) -> Result[Conn, ConnError] {
+fn dial_with(addr: string, cfg: ClientConfig, lim: Limits, stop: chan ()) -> Result[Conn, ConnError] {
     let (host, _) = net.split_host_port(addr) or return Err(ConnError.Io(err: io.Error.data(f"quic: {addr:?} is not host:port")))
     let mut c = cfg
-    if c.name.len() == 0 { c.name = host.copy() }
+    if c.name.len() == 0 { c.name = host }
     let local = if strings.contains(host, ":") { "[::]:0" } else { "0.0.0.0:0" }
     let sock = match net.bind_udp(local) {
         Ok(s)  => s
@@ -1050,16 +1118,18 @@ fn dial_with(addr: string, cfg: own ClientConfig, lim: Limits, stop: chan ()) ->
     // The tasks are the connection's: they hold no copy of it, so the
     // drop of its last copy cancels and joins them.
     let mut udp = sock
-    let deliver = inbox.copy()
-    let outlet = o.copy()
-    let stopped = quit.copy()
-    conn.tasks.start(fn() { socket_task(&udp, deliver, outlet, stopped) })
-    let mut setup = Some(Setup.Client(cfg: c, addr: addr.copy(), lim: lim.copy()))
-    let to_gone = gone.copy()
-    let to_ready = ready.copy()
+    let deliver = inbox
+    let outlet = o
+    let stopped = quit
+    let rebind = chan net.Udp(1)
+    let rb = rebind
+    conn.tasks.start(fn() { socket_task(&udp, deliver, outlet, stopped, rb) })
+    let mut setup = Some(Setup.Client(cfg: c, addr: addr, lim: lim))
+    let to_gone = gone
+    let to_ready = ready
     let to_info = info.copy()
     conn.tasks.start(fn() {
-        if let Some(st) = setup.take() { conn_task(st, o.copy(), inbox.copy(), reqs.copy(), to_gone.copy(), to_ready.copy(), to_info.copy(), None, Some(quit.copy())) }
+        if let Some(st) = setup.take() { conn_task(st, o, inbox, reqs, to_gone, to_ready, to_info.copy(), None, Some(quit), Some(rebind)) }
     })
     select {
         <-ready => {}
@@ -1105,23 +1175,23 @@ fn listen_with(addr: string, cfg: own ServerConfig, lim: Limits, retry_after: in
     let reg = Registry{ table: sync.mutex(Table{ conns: [string, chan Dgram]{} }), handshaking: sync.atomic(0) }
     let tasks = task.group()
     let mut slot = Some((sock, cfg))
-    let limits = lim.copy()
-    let to = accepted.copy()
-    let stopped = quit.copy()
+    let limits = lim
+    let to = accepted
+    let stopped = quit
     tasks.start(fn() {
-        if let Some((udp, sc)) = slot.take() { listen_task(udp, sc, limits.copy(), retry_after, to.copy(), stopped.copy(), reg.copy()) }
+        if let Some((udp, sc)) = slot.take() { listen_task(udp, sc, limits, retry_after, to, stopped, reg.copy()) }
     })
     return Ok(Listener{ accepted: accepted, quit: quit, local: local, stop: never(), tasks: tasks })
 }
 
 /// The address the listener is bound to.
 pub fn (l: Listener) addr() -> string {
-    return l.local.copy()
+    return l.local
 }
 
 /// Has accept end with Cancelled when stop receives or closes.
 pub fn (l: mut Listener) set_stop(stop: chan ()) {
-    l.stop = stop.copy()
+    l.stop = stop
 }
 
 /// Waits for the next connection whose handshake is done.
@@ -1180,10 +1250,10 @@ fn (t: Minter) check(addr: string, token: string, now: int) -> (string, string)?
     if now - made > 10000000000 || made > now { return None }
     let n = body[8] as int
     if 9 + n + 1 > body.len() { return None }
-    let odcid = body[9..9 + n].copy()
+    let odcid = body[9..9 + n]
     let m = body[9 + n] as int
     if 10 + n + m != body.len() { return None }
-    return Some((odcid, body[10 + n..].copy()))
+    return Some((odcid, body[10 + n..]))
 }
 
 // The task of a listener's socket: datagrams to their connections, a
@@ -1192,15 +1262,15 @@ fn (t: Minter) check(addr: string, token: string, now: int) -> (string, string)?
 // speak. The tasks of the socket and of the connections are its own,
 // cancelled and joined when it returns: when the listener is closed,
 // or its task cancelled.
-fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_after: int, accepted: own chan Conn, quit: own chan (), reg: own Registry) {
+fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: Limits, retry_after: int, accepted: chan Conn, quit: chan (), reg: own Registry) {
     let inbox = chan Dgram(1024)
     let o = outlet()
     let kids = task.group()
     let mut udp = sock
-    let deliver = inbox.copy()
-    let outlet = o.copy()
-    let stopped = quit.copy()
-    kids.start(fn() { socket_task(&udp, deliver, outlet, stopped) })
+    let deliver = inbox
+    let outlet = o
+    let stopped = quit
+    kids.start(fn() { socket_task(&udp, deliver, outlet, stopped, chan net.Udp(1)) })
     let minter = Minter{ key: rand.bytes(32) }
     loop {
         let dg = match recv_or_quit(inbox, quit) {
@@ -1220,7 +1290,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
             Ok(h)  => h
             Err(_) => continue
         }
-        let target = reg.table.get(fn(t) -> chan Dgram? { return t.conns.get(h.dcid).copy() })
+        let target = reg.table.get(fn(t) -> chan Dgram? { return t.conns.get(h.dcid) })
         if let Some(ch) = target {
             select {
                 ch <- dg => {}
@@ -1231,7 +1301,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
         if h.kind == PacketType.Unsupported && dg.data.len() >= datagram_size {
             let mut vs = [u32][]
             vs.push(version1)
-            o.send(version_negotiation(h.scid, h.dcid, vs, rand.bytes(1)[0] & 0x7f), dg.from.copy())
+            o.send(version_negotiation(h.scid, h.dcid, vs, rand.bytes(1)[0] & 0x7f), dg.from)
             o.poke()
             continue
         }
@@ -1246,33 +1316,33 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
             let token = minter.mint(dg.from, h.dcid, rscid, now)
             // The packet without its tag, which is computed over it.
             let whole = retry_packet(version1, h.scid, rscid, token, zeros_of(16), rand.bytes(1)[0] & 0x0f)
-            let bare = whole[..whole.len() - 16].copy()
-            o.send(bare + retry_tag(h.dcid, bare), dg.from.copy())
+            let bare = whole[..whole.len() - 16]
+            o.send(bare + retry_tag(h.dcid, bare), dg.from)
             o.poke()
             continue
         }
         let mut chain = [x509.Certificate][]
-        for c in cfg.chain { chain.push(c.copy()) }
+        for c in cfg.chain { chain.push(c) }
         // The connection's parameters come from its limits; of the
         // config's, the datagrams' size alone is read.
         let mut ps = params()
         ps.max_datagram_frame_size = cfg.params.max_datagram_frame_size
-        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn.copy(), params: ps }
+        let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn, params: ps }
         let (conn, reqs, gone, ready, info) = new_conn()
         let cinbox = chan Dgram(256)
-        reg.table.lock(fn(t) { t.conns.insert(h.dcid.copy(), cinbox.copy()) })
+        reg.table.lock(fn(t) { t.conns.insert(h.dcid, cinbox) })
         discard reg.handshaking.add(1)
-        let mut setup = Some(Setup.Server(cfg: sc, lim: lim.copy(), retried: retried))
-        let to_o = o.copy()
-        let to_inbox = cinbox.copy()
-        let to_gone = gone.copy()
-        let to_ready = ready.copy()
+        let mut setup = Some(Setup.Server(cfg: sc, lim: lim, retried: retried))
+        let to_o = o
+        let to_inbox = cinbox
+        let to_gone = gone
+        let to_ready = ready
         let to_reg = reg.copy()
         kids.start(fn() {
-            if let Some(st) = setup.take() { conn_task(st, to_o.copy(), to_inbox.copy(), reqs.copy(), to_gone.copy(), to_ready.copy(), info.copy(), Some(to_reg.copy()), None) }
+            if let Some(st) = setup.take() { conn_task(st, to_o, to_inbox, reqs, to_gone, to_ready, info.copy(), Some(to_reg.copy()), None, None) }
         })
-        let to_accepted = accepted.copy()
-        let to_quit = quit.copy()
+        let to_accepted = accepted
+        let to_quit = quit
         kids.start(fn() { hand_over(conn, ready, gone, to_accepted, to_quit) })
         cinbox <- dg
     }

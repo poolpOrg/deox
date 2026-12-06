@@ -16,6 +16,10 @@ fn trap() -> never {
                 "ebreak"
                 options(noreturn, nomem, nostack)
             }
+            386 {
+                "ud2"
+                options(noreturn, nomem, nostack)
+            }
         }
     }
 }

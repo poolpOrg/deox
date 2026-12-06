@@ -255,7 +255,7 @@ fn thirty_two_bits() {
             amd64 { "nop" }
             arm64 { "nop" }
             386 {
-                "{a} {b} {c:r}"                     // ERROR "is not a modifier of this register; the modifiers are l, h, x, e"
+                "{a} {b} {c:l} {y}"                     // ERROR "is not a modifier of this register; the modifiers are x, e"
                 a = in(reg) v                       // ERROR "a u64 is 64 bits, and a register of 386 is 32: pass it as two u32 halves"
                 b = in(reg) n                       // ERROR "int is 64 bits on every target, so a block written for amd64 passes it in one register where a 386 block needs two"
                 c = in(reg) w
@@ -263,6 +263,7 @@ fn thirty_two_bits() {
                 in("esi") w                         // ERROR "name another register, eax, ecx, edx or edi"
                 in("rax") w                         // ERROR "its general registers are eax, ecx, edx and edi, of 32 bits"
                 in("al") w                          // ERROR "to name: name the whole register"
+                y = in(reg) w as u8                 // ERROR "may be given esi or edi, which have no byte register"
             }
             arm {
                 "{d:w}"                             // ERROR "this register takes no modifier"

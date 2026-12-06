@@ -10,7 +10,7 @@ fn feed(c: Conn, over: own sync.AtomicInt) {
     }
 }
 
-fn kick_often(kick: own chan (), over: own sync.AtomicInt) {
+fn kick_often(kick: chan (), over: own sync.AtomicInt) {
     while over.load() == 0 {
         select {
             kick <- () => {}
@@ -20,7 +20,7 @@ fn kick_often(kick: own chan (), over: own sync.AtomicInt) {
     }
 }
 
-fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: own chan (int, int)) {
+fn read_kicked(c: own Conn, kick: chan (), over: own sync.AtomicInt, tally: chan (int, int)) {
     let mut conn = c
     conn.set_stop(kick)
     let mut got: int = 0
@@ -48,10 +48,10 @@ fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: 
         let far = dial(l.addr())?
         let mut near = Some(l.accept()?)
         let kick = chan ()(1)
-        let (o1, o2, o3, k, t) = (over.copy(), over.copy(), over.copy(), kick.copy(), tally.copy())
+        let (o1, o2, o3, k, t) = (over.copy(), over.copy(), over.copy(), kick, tally)
         tasks.start(fn() { feed(far, o1.copy()) })
-        tasks.start(fn() { kick_often(kick.copy(), o2.copy()) })
-        tasks.start(fn() { if let Some(c) = near.take() { read_kicked(c, k.copy(), o3.copy(), t.copy()) } })
+        tasks.start(fn() { kick_often(kick, o2.copy()) })
+        tasks.start(fn() { if let Some(c) = near.take() { read_kicked(c, k, o3.copy(), t) } })
     }
     time.sleep(time.second)
     over.store(1)
@@ -67,11 +67,11 @@ fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: 
     return Ok
 }
 
-fn read_some(c: own ref Conn, got: own chan string) {
+fn read_some(c: own ref Conn, got: chan string) {
     got <- (c.read(10) or "error")
 }
 
-fn write_much(c: own ref Conn, done: own chan bool) {
+fn write_much(c: own ref Conn, done: chan bool) {
     // More than the socket's buffers hold: the write parks.
     match c.write(strings.repeat("w", 8 << 20)) {
         Ok(_)  => done <- true
@@ -101,11 +101,11 @@ fn drain(c: Conn, want: int) {
     let got = chan string(1)
     let done = chan bool(1)
     let tasks = task.group()
-    let (reader, out) = (near.copy(), got.copy())
-    tasks.start(fn() { read_some(reader.copy(), out.copy()) })
+    let (reader, out) = (near.copy(), got)
+    tasks.start(fn() { read_some(reader.copy(), out) })
     time.sleep(20 * time.millisecond)
-    let (writer, wrote) = (near.copy(), done.copy())
-    tasks.start(fn() { write_much(writer.copy(), wrote.copy()) })
+    let (writer, wrote) = (near.copy(), done)
+    tasks.start(fn() { write_much(writer.copy(), wrote) })
     time.sleep(100 * time.millisecond)
     select {
         <-done => panic("8 MiB went into the buffers of a peer that reads nothing")
@@ -139,7 +139,7 @@ fn drain(c: Conn, want: int) {
     return Ok
 }
 
-fn accept_one(l: own ref Listener, got: own chan bool) {
+fn accept_one(l: own ref Listener, got: chan bool) {
     match l.accept() {
         Ok(_)  => got <- true
         Err(_) => got <- false
@@ -154,8 +154,8 @@ fn accept_one(l: own ref Listener, got: own chan bool) {
     let got = chan bool(4)
     let tasks = task.group()
     for _ in 0..4 {
-        let (lc, gc) = (l.copy(), got.copy())
-        tasks.start(fn() { accept_one(lc.copy(), gc.copy()) })
+        let (lc, gc) = (l.copy(), got)
+        tasks.start(fn() { accept_one(lc.copy(), gc) })
     }
     time.sleep(20 * time.millisecond)
     let mut peers = [Conn][]

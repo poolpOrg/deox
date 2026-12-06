@@ -18,7 +18,7 @@ fn hx(s: string) -> string {
 }
 
 fn field(n: string, v: string) -> Field {
-    return Field{ name: n.copy(), value: v.copy() }
+    return Field{ name: n, value: v }
 }
 
 @test fn rfc_9204s_section_without_a_dynamic_table_decodes() {
@@ -359,7 +359,7 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     let h = Echo{ seen: sync.atomic(0) }
     let g = task.group()
     let (sl, sh) = (l.copy(), h.copy())
-    g.start(fn() { serve_limited(sl.copy(), sh.copy(), lim.copy()) })
+    g.start(fn() { serve_limited(sl.copy(), sh.copy(), lim) })
     // :method GET, :scheme https and :path / from the static table, and
     // :authority from entry 0 of the dynamic table, which is not there yet.
     let section = hx("0200d1d7c180")
@@ -396,6 +396,6 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     l.close()
 }
 
-fn serve_limited(l: own quic.Listener, h: own Echo, lim: own Limits) {
+fn serve_limited(l: own quic.Listener, h: own Echo, lim: Limits) {
     discard Server{ limits: lim }.serve(l, h)
 }

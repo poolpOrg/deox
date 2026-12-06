@@ -13,7 +13,7 @@ import "time"
 
 // The server's end, on host "server": its certificate and key as DER,
 // which cross tasks as strings do.
-fn sim_server(leaf: own string, key: own string, ready: own chan string) {
+fn sim_server(leaf: string, key: string, ready: chan string) {
     let mut chain = [x509.Certificate][]
     chain.push(x509.parse(leaf) or panic("the server's certificate"))
     let k = pkey.private_from_der(key) or panic("the server's key")
@@ -25,7 +25,7 @@ fn sim_server(leaf: own string, key: own string, ready: own chan string) {
 
 // The client's end, on host "client": eight streams through the server,
 // each echoed whole, and the bytes they came back with.
-fn sim_client(addr: own string, root: own string, out: own chan Result[int, string]) {
+fn sim_client(addr: string, root: string, out: chan Result[int, string]) {
     let mut roots = x509.pool()
     roots.add(x509.parse(root) or panic("the root"))
     let mut cfg = config(h3())
@@ -67,16 +67,16 @@ fn an_echo_under_loss_latency_and_a_partition() {
     let ready = chan string(1)
     let g = task.group()
     sim.host("server", fn() {
-        let (lf, k, r) = (leaf.copy(), key.copy(), ready.copy())
-        g.start(fn() { sim_server(lf.copy(), k.copy(), r.copy()) })
+        let (lf, k, r) = (leaf, key, ready)
+        g.start(fn() { sim_server(lf, k, r) })
     })
     let addr = (<-ready) or panic("the server's address")
     assert(addr == "server:4433", f"listening on {addr}")
     let out = chan Result[int, string](1)
     let t0 = time.now()
     sim.host("client", fn() {
-        let (a, r, o) = (addr.copy(), root.copy(), out.copy())
-        g.start(fn() { sim_client(a.copy(), r.copy(), o.copy()) })
+        let (a, r, o) = (addr, root, out)
+        g.start(fn() { sim_client(a, r, o) })
     })
     // Cut the two apart for two seconds while the streams are going.
     time.sleep(150 * time.millisecond)

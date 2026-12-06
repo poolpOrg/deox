@@ -3,7 +3,7 @@ import "math/random"
 import "strings"
 
 fn field(name: string, value: string) -> Field {
-    return Field{ name: name.copy(), value: value.copy(), sensitive: false }
+    return Field{ name: name, value: value, sensitive: false }
 }
 
 fn show(fields: List[Field]) -> string {
@@ -224,7 +224,7 @@ fn bytes(digits: string) -> string {
             for _ in 0..r.below(if name == "x-long" { 5000 } else { 30 }) { value.push_byte(r.between(32, 126) as u8) }
             // A value from a few, so that entries repeat and are found.
             let v = if r.chance(0.5) { f"v{r.below(4)}" } else { value }
-            fields.push(Field{ name: name.copy(), value: v, sensitive: name == "authorization" })
+            fields.push(Field{ name: name, value: v, sensitive: name == "authorization" })
         }
         if round % 37 == 5 {
             let n = r.below(4097) as int

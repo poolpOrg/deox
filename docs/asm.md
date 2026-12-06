@@ -1,11 +1,12 @@
 # Inline assembly: a design sketch
 
-Status: built for the 64-bit CPUs, and being built for the 32-bit ones.
-Steps 1 to 6 of "How it would be built" are done, and their *Done*
-paragraphs say what was built and how it is tested: the checker takes
-the 32-bit CPUs' blocks, and both backends refuse them until steps 7
-to 9 compile them. Steps 7 to 10 bring inline assembly to `linux/386`, `linux/arm`, `none/arm` and
-`none/riscv32` under both backends, as "Decided for the 32-bit CPUs"
+Status: built for the 64-bit CPUs and `linux/386`, and being built for
+the other 32-bit ones. Steps 1 to 7 of "How it would be built" are
+done, and their *Done* paragraphs say what was built and how it is
+tested: the checker takes the 32-bit CPUs' blocks, both backends
+compile `386`'s, and they refuse `arm`'s and `riscv32`'s until steps
+8 and 9 compile them. Steps 8 to 10 bring inline assembly to
+`linux/arm`, `none/arm` and `none/riscv32` under both backends, as "Decided for the 32-bit CPUs"
 says. The open questions at the end are not part of any step. It was
 written to find out whether deoxlang can let unsafe code write a few
 instructions in place, with every register it reads and writes named
@@ -296,7 +297,7 @@ error: "rbx" is the base pointer that LLVM keeps in a function that
        "mov {tmp}, rbx", "cpuid", "xchg {tmp}, rbx"
 error: a u128 is two registers: pass x as u64 and (x >> 64) as u64
 error: an int is 64 bits, and a register of 386 is 32: pass it as two
-       u32 halves, x as u32 and (x >> 32) as u32, and join an output's
+       u32 halves, u32.truncate(x) and (x >> 32) as u32, and join an output's
        after the block; int is 64 bits on every target, so a block
        written for amd64 passes it in one register where a 386 block
        needs two
@@ -605,7 +606,8 @@ The steps:
 
    *Done.* internal/checker/asm.go has three more tables:
    - **`386`:** `eax`, `ecx`, `edx` and `edi`, `xmm0` to `xmm7`
-     under `xmm_reg`, and the modifiers `l`, `h`, `x` and `e`.
+     under `xmm_reg`, and the modifiers `x` and `e` (step 7 dropped
+     `l` and `h`).
      `esp`, `ebp`, `eip`, `esi` and `ebx` are refused, the last two
      with what to write instead. A 64-bit name, `rax`, is told the
      32-bit ones.
@@ -656,6 +658,56 @@ The steps:
    C and the IR for `386`, `TestAsmCompilers` builds it with each of
    gcc and clang that is installed, and testdata/asmtrap.dx's `ud2`
    runs in `TestAsmTrap` for `linux/386`.
+
+   *Done.* The lowering takes the `386` block as it takes the `amd64`
+   one:
+   - Intel syntax: `-masm=intel` on the C unit and `inteldialect` in
+     the IR;
+   - the flags clobbered, `"cc"` in C and `~{dirflag},~{fpsr},~{flags}`
+     in the IR;
+   - no step over a red zone;
+   - a placeholder in 32 bits by default (`%k`, `${n:k}`), in 16 with
+     `x`, and `_` in a register of 32 bits.
+
+   **Decided while the user was away**, for review:
+   - **No byte in `reg` on `386`, and no `l` or `h`.** Only `eax` to
+     `edx` have a byte register, and `reg` may hand a block `esi` or
+     `edi`, whose `%b` names nothing in 32-bit code, where gcc and
+     LLVM would put a `u8` (GCC's `q` class is the one that avoids
+     them). So the checker refuses a `u8` or an `i8` in `reg` on `386`,
+     and the `l` and `h` modifiers there, with the fix: a `u32`, or a
+     register named, `in("eax") x`, with `al` in the text. A `reg`
+     class of the byte registers, Rust's `reg_byte`, is an open
+     question.
+   - **No backward numeric label in an Intel-syntax block.** LLVM's
+     Intel parser reads `1b` as the binary number 1, so `jnz 1b` does
+     not assemble under the LLVM backend, on `386` and on amd64 alike;
+     `1f` does. The `386` blocks of the test program loop by
+     arithmetic and `cmov` instead. That amd64 blocks are told to write
+     `jnz 1b` is an open question below.
+
+   Tested by:
+   - internal/cgen/testdata/inlineasm.dx, which gains a `386` block in
+     every function. A `u64` goes in as two halves and comes out into
+     two `u32` locals. The 64-bit blocks leave those at 0 and the `386`
+     block leaves the `u64` at 0, so the function returns the two ORed. `add64` is an add and
+     an add with carry, `swap64` swaps its halves, `clz` takes two
+     `bsr` and a `cmov`, `popcount` adds bits by halves, and `mulhi`
+     sums four products of halves that a new `mul32` takes in `edx`
+     and `eax`. `machine` reads `cpuid`'s vendor, saving `ebx` by
+     hand.
+   - `TestCrossBuildRuns`, which now builds it for `linux/386` under
+     both backends, runs it, and holds it to the host's output (CI).
+   - `TestAsm386Lowering`, the C and the IR of a `386` block.
+   - `TestAsmCompilers386`, the C unit of inlineasm.dx for
+     `linux/386` compiled by `i686-linux-gnu-gcc` and by clang, where
+     installed with the target's C library (CI).
+   - `TestAsmTrap386`, asmtrap.dx's new `386` block, `ud2`, ending the
+     program by a signal under both backends (CI).
+   - `TestAsm32Refused`, which still refuses `arm` and `riscv32`.
+
+   Locally, with no i686 C library, the IR unit of inlineasm.dx for
+   `linux/386` was assembled by clang for i686 at -O0 and -O2.
 8. **`linux/arm`, both backends.** The `arm` block is written in the
    unified syntax, which assembles as Thumb or as Arm. The C unit for
    `linux/arm` is Thumb-2 (`-mthumb`), and the step checks that the
@@ -699,6 +751,16 @@ The steps:
     htdocs/personas.html (`#system-not-yet`), which names this gap.
 
 ## Open questions
+
+- **Backward numeric labels in Intel syntax.** The checker tells an
+  amd64 or `386` block to use numeric labels, `1:` and `jnz 1b`, but
+  LLVM's Intel parser reads `1b` as a binary number and refuses it,
+  so such a block builds under the C backend and not under the LLVM
+  one (step 7). The lowering could rename the labels for the IR, or
+  the checker could say what to write instead.
+- **A class of byte registers on `386`**, Rust's `reg_byte` (`eax` to
+  `edx`), for a `u8` with a placeholder; step 7 refuses a byte in
+  `reg` there instead.
 
 - **Whole functions in assembly.** A context switch, an interrupt
   entry or a boot stub owns the stack and the frame, which a block

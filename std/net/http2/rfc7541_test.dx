@@ -25,13 +25,13 @@ fn step(d: mut Decoder, name: string, wire: string, want: List[(string, string)]
 
 fn list_of[N: int](pairs: [N](string, string)) -> List[(string, string)] {
     let mut out = [(string, string)][]
-    for (a, b) in pairs { out.push((a.copy(), b.copy())) }
+    for (a, b) in pairs { out.push((a, b)) }
     return out
 }
 
 fn table_of[N: int](entries: [N](string, string, int)) -> List[(string, string, int)] {
     let mut out = [(string, string, int)][]
-    for (a, b, s) in entries { out.push((a.copy(), b.copy(), s as int)) }
+    for (a, b, s) in entries { out.push((a, b, s as int)) }
     return out
 }
 
@@ -289,6 +289,6 @@ fn table_of[N: int](entries: [N](string, string, int)) -> List[(string, string, 
 
 fn fields_of(pairs: List[(string, string)]) -> List[Field] {
     let mut out = [Field][]
-    for (n, v) in pairs { out.push(Field{ name: n.copy(), value: v.copy(), sensitive: false }) }
+    for (n, v) in pairs { out.push(Field{ name: n, value: v, sensitive: false }) }
     return out
 }

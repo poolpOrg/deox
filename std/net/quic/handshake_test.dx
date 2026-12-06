@@ -64,8 +64,8 @@ fn client_for(p: Pki, name: string) -> Handshake {
 
 fn server_for(p: Pki, alpn: List[string]) -> Handshake {
     let mut chain = [x509.Certificate][]
-    chain.push(p.leaf.copy())
-    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn.copy(), params: server_params() }
+    chain.push(p.leaf)
+    let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn, params: server_params() }
     return server_handshake(config) or panic("the server")
 }
 
@@ -84,7 +84,7 @@ fn end() -> End {
 }
 
 fn keep(level: Level, data: string) -> string {
-    return data.copy()
+    return data
 }
 
 // Moves what each end sends to the other until neither has more, the
@@ -133,12 +133,12 @@ fn record(e: mut End, level: Level, suite: Suite, read: string, write: string) {
     e.suite = suite
     match level {
         Handshake   => {
-            e.hs_read = read.copy()
-            e.hs_write = write.copy()
+            e.hs_read = read
+            e.hs_write = write
         }
         Application => {
-            e.ap_read = read.copy()
-            e.ap_write = write.copy()
+            e.ap_read = read
+            e.ap_write = write
         }
         Initial     => assert(false, "no secrets at the Initial level")
     }
@@ -160,7 +160,7 @@ fn agree(p: Pki, what: string) {
     assert(ce.suite == Suite.Aes128Gcm && c.suite() == Suite.Aes128Gcm && s.suite() == Suite.Aes128Gcm, f"{what}: the suite")
     assert(c.alpn() == "h3" && s.alpn() == "h3", f"{what}: ALPN")
     assert(s.server_name() == "www.example.test", f"{what}: server_name {s.server_name()}")
-    assert(c.peer_certificates().len() == 1 && (c.peer_certificates().get(0).copy() or panic("a certificate")).der() == p.leaf.der(), f"{what}: the server's chain")
+    assert(c.peer_certificates().len() == 1 && (c.peer_certificates().get(0) or panic("a certificate")).der() == p.leaf.der(), f"{what}: the server's chain")
     let cp = c.peer_params() or panic("the server's parameters")
     let sp = s.peer_params() or panic("the client's parameters")
     assert(cp.initial_max_streams_bidi == 100 && cp.original_dcid == Some("\x83\x94\xc8\xf0\x3e\x51\x57\x08"), f"{what}: the server's parameters")
@@ -335,7 +335,7 @@ fn messages(flight: string) -> List[string] {
     let mut at: int = 0
     while at + 4 <= flight.len() {
         let n = (flight[at + 1] as int << 16) | (flight[at + 2] as int << 8) | flight[at + 3] as int
-        out.push(flight[at..at + 4 + n].copy())
+        out.push(flight[at..at + 4 + n])
         at += 4 + n
     }
     return out
@@ -368,7 +368,7 @@ fn bad_signature(level: Level, data: string) -> string {
 
 // The server's flight at the Initial level, where it does not belong.
 fn wrong_level(level: Level, data: string) -> string {
-    return data.copy()
+    return data
 }
 
 @test fn what_a_peer_sends_wrong_is_refused_with_its_alert() {
@@ -468,7 +468,7 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
     assert(hello.suites.len() == 3 && hello.suites.contains(0x1301) && hello.session_id == "", "its suites")
     assert(find_ext(hello.exts, ext_server_name) != None && find_ext(hello.exts, ext_alpn) == None, "its extensions")
     let groups = read_u16s(find_ext(hello.exts, ext_supported_groups) or panic("supported_groups"), "groups") or panic("the groups")
-    assert(groups.len() == 9 && groups.get(0).copy() == Some(group_x25519), "its groups")
+    assert(groups.len() == 9 && groups.get(0) == Some(group_x25519), "its groups")
 
     // The key exchange and the handshake secrets.
     let shared = x25519.shared(hx("b1580eeadf6dd589b8ef4f2d5652578cc810e9980191ec8d058308cea216a21e"), hx("99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c")) or panic("x25519")
@@ -484,7 +484,7 @@ let rfc8448_client_finished = "14000020a8ec436d677634ae525ac1fcebe11a039ec17694f
     let cert = hx(rfc8448_certificate)
     let ders = read_certificate(cert[4..]) or panic("RFC 8448's Certificate")
     assert(ders.len() == 1, "one certificate")
-    let leaf = x509.parse(ders.get(0).copy() or panic("the certificate")) or panic("its certificate parses")
+    let leaf = x509.parse(ders.get(0) or panic("the certificate")) or panic("its certificate parses")
     let key = leaf.public_key() or panic("its key")
     let cv = hx(rfc8448_certificate_verify)
     let mut r = reader(cv[4..])

@@ -48,7 +48,7 @@ fn agree(key: string, data: string, iv: string) {
 @fuzz fn paths_agree(data: string) {
     if !hw() || data.len() < 48 { return }
     let key = match data[0] % 3 { 0 => data[0..16], 1 => data[0..24], _ => data[0..32] }
-    agree(key.copy(), data[32..].copy(), data[16..32].copy())
+    agree(key, data[32..], data[16..32])
 }
 
 @test fn paths_agree_at_every_size() {

@@ -174,10 +174,10 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
     assert(rig.asked.load() == before, "a HEAD asks for nothing")
     // A stop while a read waits ends it with Cancelled.
     let stop = chan ()(1)
-    let (_, waiting) = cc.open(req_for(base, "/lines"), stop.copy())?
+    let (_, waiting) = cc.open(req_for(base, "/lines"), stop)?
     let mut w = waiting
-    let closing = stop.copy()
-    server.start(fn() { closer(closing.copy()) })
+    let closing = stop
+    server.start(fn() { closer(closing) })
     match w.next(100) {
         Ok(got) => panic(f"read [{got}]")
         Err(e)  => assert(e.message() == "http: cancelled", e.message())
@@ -186,7 +186,7 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
     return Ok
 }
 
-fn closer(stop: own chan ()) {
+fn closer(stop: chan ()) {
     time.sleep(100 * time.millisecond)
     close(stop)
 }
