@@ -58,7 +58,7 @@ pointee is a number of at most 64 bits: what one access can move.</p>
 <ul class="index">
 <li><a href="#read"><code>pub fn read[T: numeric](p: *T) -&gt; T</code></a></li>
 <li><a href="#write"><code>pub fn write[T: numeric](p: *mut T, v: T)</code></a></li>
-<li><a href="#at"><code>pub fn at[T](addr: size) -&gt; Regs[T]</code></a></li>
+<li><a href="#at"><code>pub fn at[T](addr: int) -&gt; Regs[T]</code></a></li>
 <li><a href="#Regs"><code>pub struct Regs[T] { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
@@ -69,7 +69,7 @@ pointee is a number of at most 64 bits: what one access can move.</p>
 <pre>pub fn write[T: numeric](p: *mut T, v: T)</pre>
 <p>Writes v to p, once, as one access the compiler keeps.</p>
 <h3 id="at"><a href="#at">fn at</a></h3>
-<pre>pub fn at[T](addr: size) -&gt; <a href="#Regs">Regs</a>[T]</pre>
+<pre>pub fn at[T](addr: int) -&gt; <a href="#Regs">Regs</a>[T]</pre>
 <p>The registers of the device T at addr: the claim that a device of
 that shape is mapped there, made once and inside unsafe, after
 which every access through them is safe.</p>

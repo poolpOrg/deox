@@ -73,12 +73,12 @@ call is checked to give it one.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#new"><code>pub fn new() -&gt; Arena</code></a></li>
-<li><a href="#with_capacity"><code>pub fn with_capacity(n: size) -&gt; Arena</code></a></li>
+<li><a href="#with_capacity"><code>pub fn with_capacity(n: int) -&gt; Arena</code></a></li>
 <li><a href="#Arena"><code>pub struct Arena { ... }</code></a>
 <ul>
 <li><a href="#Arena.make"><code>pub fn (a: Arena) make[T](v: own T) -&gt; borrow T</code></a></li>
 <li><a href="#Arena.reset"><code>pub fn (a: mut Arena) reset()</code></a></li>
-<li><a href="#Arena.used"><code>pub fn (a: Arena) used() -&gt; size</code></a></li>
+<li><a href="#Arena.used"><code>pub fn (a: Arena) used() -&gt; int</code></a></li>
 </ul>
 </li>
 </ul>
@@ -87,7 +87,7 @@ call is checked to give it one.</p>
 <pre>pub fn new() -&gt; <a href="#Arena">Arena</a></pre>
 <p>A new arena, empty.</p>
 <h3 id="with_capacity"><a href="#with_capacity">fn with_capacity</a></h3>
-<pre>pub fn with_capacity(n: size) -&gt; <a href="#Arena">Arena</a></pre>
+<pre>pub fn with_capacity(n: int) -&gt; <a href="#Arena">Arena</a></pre>
 <p>A new arena whose first chunk, taken now, holds at least n bytes,
 and which a reset starts again from: an arena that knows what a
 round needs asks the allocator for it once.</p>
@@ -116,7 +116,7 @@ a reset while any of it is.</p>
 </div>
 <h4 id="Arena.used"><a href="#Arena.used">fn (Arena) used</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Arena">Arena</a>) used() -&gt; size</pre>
+<pre>pub fn (a: <a href="#Arena">Arena</a>) used() -&gt; int</pre>
 <p>The bytes the arena has handed out since it was made or reset.</p>
 </div>
 </main>
