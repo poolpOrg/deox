@@ -92,7 +92,7 @@ functions are declared. Errors carry the library&#39;s own reason.</p>
 <li><a href="#parse_pem"><code>pub fn parse_pem(text: string) -&gt; Certificate!</code></a></li>
 <li><a href="#system_roots"><code>pub fn system_roots() -&gt; Pool</code></a></li>
 <li><a href="#pool"><code>pub fn pool() -&gt; Pool</code></a></li>
-<li><a href="#verify_options"><code>pub fn verify_options(roots: own Pool, name: string) -&gt; VerifyOptions</code></a></li>
+<li><a href="#verify_options"><code>pub fn verify_options(roots: Pool, name: string) -&gt; VerifyOptions</code></a></li>
 <li><a href="#template_at"><code>pub fn template_at(common_name: string, days: int, now: int) -&gt; Template</code></a></li>
 <li><a href="#ed25519_key"><code>pub fn ed25519_key(seed: string) -&gt; pkey.Key!</code></a></li>
 <li><a href="#ed448_key"><code>pub fn ed448_key(seed: string) -&gt; pkey.Key!</code></a></li>
@@ -171,7 +171,7 @@ own store of root certificates as well. More can be added to it.</p>
 <pre>pub fn pool() -&gt; <a href="#Pool">Pool</a></pre>
 <p>An empty Pool, for roots given explicitly.</p>
 <h3 id="verify_options"><a href="#verify_options">fn verify_options</a></h3>
-<pre>pub fn verify_options(roots: own <a href="#Pool">Pool</a>, name: string) -&gt; <a href="#VerifyOptions">VerifyOptions</a></pre>
+<pre>pub fn verify_options(roots: <a href="#Pool">Pool</a>, name: string) -&gt; <a href="#VerifyOptions">VerifyOptions</a></pre>
 <p>Options that verify a server&#39;s certificate for a name, now, against
 the roots. The fields may be changed afterwards.</p>
 <h3 id="template_at"><a href="#template_at">fn template_at</a></h3>
