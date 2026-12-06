@@ -84,11 +84,11 @@ holds the sixteen words of the schedule in locals as well, and gcc
 spills them (bench/RESULTS.md, &#34;everything OpenSSL also has&#34;).</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#digest_size"><code>pub let digest_size: size = 64</code></a></li>
-<li><a href="#digest_size384"><code>pub let digest_size384: size = 48</code></a></li>
-<li><a href="#digest_size512_256"><code>pub let digest_size512_256: size = 32</code></a></li>
-<li><a href="#digest_size512_224"><code>pub let digest_size512_224: size = 28</code></a></li>
-<li><a href="#block_size"><code>pub let block_size: size = 128</code></a></li>
+<li><a href="#digest_size"><code>pub let digest_size: int = 64</code></a></li>
+<li><a href="#digest_size384"><code>pub let digest_size384: int = 48</code></a></li>
+<li><a href="#digest_size512_256"><code>pub let digest_size512_256: int = 32</code></a></li>
+<li><a href="#digest_size512_224"><code>pub let digest_size512_224: int = 28</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: int = 128</code></a></li>
 <li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
 <li><a href="#hash384"><code>pub let hash384: Hasher = new384()</code></a></li>
 <li><a href="#hash512_256"><code>pub let hash512_256: Hasher = new512_256()</code></a></li>
@@ -113,26 +113,26 @@ spills them (bench/RESULTS.md, &#34;everything OpenSSL also has&#34;).</p>
 <li><a href="#Hasher.sum"><code>pub fn (h: Hasher) sum() -&gt; string</code></a></li>
 <li><a href="#Hasher.sum_into"><code>pub fn (h: Hasher) sum_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Hasher.hex_sum"><code>pub fn (h: Hasher) hex_sum() -&gt; string</code></a></li>
-<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; size</code></a></li>
-<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; size</code></a></li>
+<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; int</code></a></li>
+<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; int</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="digest_size"><a href="#digest_size">let digest_size</a></h3>
-<pre>pub let digest_size: size = 64</pre>
+<pre>pub let digest_size: int = 64</pre>
 <p>The size of a SHA-512 digest in bytes.</p>
 <h3 id="digest_size384"><a href="#digest_size384">let digest_size384</a></h3>
-<pre>pub let digest_size384: size = 48</pre>
+<pre>pub let digest_size384: int = 48</pre>
 <p>The size of a SHA-384 digest in bytes.</p>
 <h3 id="digest_size512_256"><a href="#digest_size512_256">let digest_size512_256</a></h3>
-<pre>pub let digest_size512_256: size = 32</pre>
+<pre>pub let digest_size512_256: int = 32</pre>
 <p>The size of a SHA-512/256 digest in bytes.</p>
 <h3 id="digest_size512_224"><a href="#digest_size512_224">let digest_size512_224</a></h3>
-<pre>pub let digest_size512_224: size = 28</pre>
+<pre>pub let digest_size512_224: int = 28</pre>
 <p>The size of a SHA-512/224 digest in bytes.</p>
 <h3 id="block_size"><a href="#block_size">let block_size</a></h3>
-<pre>pub let block_size: size = 128</pre>
+<pre>pub let block_size: int = 128</pre>
 <p>The size in bytes of the blocks the hash works on, which HMAC needs.</p>
 <h3 id="hash"><a href="#hash">let hash</a></h3>
 <pre>pub let hash: <a href="#Hasher">Hasher</a> = new()</pre>
@@ -229,12 +229,12 @@ that hashes digests wants. The hasher is unchanged.</p>
 </div>
 <h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; int</pre>
 <p>The size in bytes of the blocks this hash works on: 128.</p>
 </div>
 <h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; int</pre>
 <p>The size in bytes of the digest <code>sum</code> returns.</p>
 </div>
 </main>

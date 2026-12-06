@@ -84,9 +84,9 @@ differ are marked where the C functions are declared.</p>
 <li><a href="#Conn"><code>pub struct Conn { ... }</code></a>
 <ul>
 <li><a href="#Conn.handshake"><code>pub fn (c: mut Conn) handshake() -&gt; ()!</code></a></li>
-<li><a href="#Conn.recv"><code>pub fn (c: mut Conn) recv(max: size) -&gt; string!</code></a></li>
+<li><a href="#Conn.recv"><code>pub fn (c: mut Conn) recv(max: int) -&gt; string!</code></a></li>
 <li><a href="#Conn.send"><code>pub fn (c: mut Conn) send(data: string) -&gt; ()!</code></a></li>
-<li><a href="#Conn.read"><code>pub fn (c: mut Conn) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Conn.read"><code>pub fn (c: mut Conn) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Conn.write"><code>pub fn (c: mut Conn) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Conn.last_error"><code>pub fn (c: Conn) last_error() -&gt; Error?</code></a></li>
 <li><a href="#Conn.set_stop"><code>pub fn (c: mut Conn) set_stop(stop: chan ())</code></a></li>
@@ -300,7 +300,7 @@ chain or name does not verify.</p>
 </div>
 <h4 id="Conn.recv"><a href="#Conn.recv">fn (Conn) recv</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Conn">Conn</a>) recv(max: size) -&gt; string!</pre>
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) recv(max: int) -&gt; string!</pre>
 <p>Up to max bytes of what the peer sent, waiting until at least one
 is there. An empty string is the end of the stream, said by the
 peer&#39;s close_notify; a connection that just ends is Truncated. A
@@ -317,7 +317,7 @@ it.</p>
 </div>
 <h4 id="Conn.read"><a href="#Conn.read">fn (Conn) read</a></h4>
 <div class="method">
-<pre>pub fn (c: mut <a href="#Conn">Conn</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (c: mut <a href="#Conn">Conn</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>recv, with the error as io.Reader carries it: a truncated stream is
 the system&#39;s &#34;connection reset&#34;, any other failure of TLS its
 &#34;protocol error&#34;, and last_error() has the whole of it. As for

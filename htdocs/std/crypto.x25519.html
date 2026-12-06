@@ -73,7 +73,7 @@ secret as PKCS #8 and a public key as SubjectPublicKeyInfo (RFC
 reads, and <code>private_from_der</code> and <code>public_from_der</code> read them.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
+<li><a href="#key_size"><code>pub let key_size: int = 32</code></a></li>
 <li><a href="#public_key"><code>pub fn public_key(secret: string) -&gt; string!</code></a></li>
 <li><a href="#shared"><code>pub fn shared(secret: string, peer_public: string) -&gt; string!</code></a></li>
 <li><a href="#private_der"><code>pub fn private_der(secret: string) -&gt; string!</code></a></li>
@@ -93,7 +93,7 @@ reads, and <code>private_from_der</code> and <code>public_from_der</code> read t
 </ul>
 <h2>Constants</h2>
 <h3 id="key_size"><a href="#key_size">let key_size</a></h3>
-<pre>pub let key_size: size = 32</pre>
+<pre>pub let key_size: int = 32</pre>
 <p>The size in bytes of a secret, of a public key and of a shared
 secret.</p>
 <h2>Functions</h2>
@@ -139,7 +139,7 @@ bytes, version 0, no attributes and no public key attached.</p>
 <pre>pub enum Error {
     /// A secret or a public key is not 32 bytes long; `got` is its
     /// length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The shared secret is all zeros: the peer&#39;s public key is a
     /// point of low order, not a key.
     LowOrder

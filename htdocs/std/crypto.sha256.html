@@ -68,9 +68,9 @@ registers across the blocks, as the instructions want it: abef holds
 a, b, e and f in lanes 3 to 0, cdgh holds c, d, g and h.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#digest_size"><code>pub let digest_size: size = 32</code></a></li>
-<li><a href="#digest_size224"><code>pub let digest_size224: size = 28</code></a></li>
-<li><a href="#block_size"><code>pub let block_size: size = 64</code></a></li>
+<li><a href="#digest_size"><code>pub let digest_size: int = 32</code></a></li>
+<li><a href="#digest_size224"><code>pub let digest_size224: int = 28</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: int = 64</code></a></li>
 <li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
 <li><a href="#hash224"><code>pub let hash224: Hasher = new224()</code></a></li>
 <li><a href="#new"><code>pub fn new() -&gt; Hasher</code></a></li>
@@ -87,20 +87,20 @@ a, b, e and f in lanes 3 to 0, cdgh holds c, d, g and h.</p>
 <li><a href="#Hasher.sum"><code>pub fn (h: Hasher) sum() -&gt; string</code></a></li>
 <li><a href="#Hasher.sum_into"><code>pub fn (h: Hasher) sum_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Hasher.hex_sum"><code>pub fn (h: Hasher) hex_sum() -&gt; string</code></a></li>
-<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; size</code></a></li>
-<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; size</code></a></li>
+<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; int</code></a></li>
+<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; int</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="digest_size"><a href="#digest_size">let digest_size</a></h3>
-<pre>pub let digest_size: size = 32</pre>
+<pre>pub let digest_size: int = 32</pre>
 <p>The size of a SHA-256 digest in bytes.</p>
 <h3 id="digest_size224"><a href="#digest_size224">let digest_size224</a></h3>
-<pre>pub let digest_size224: size = 28</pre>
+<pre>pub let digest_size224: int = 28</pre>
 <p>The size of a SHA-224 digest in bytes.</p>
 <h3 id="block_size"><a href="#block_size">let block_size</a></h3>
-<pre>pub let block_size: size = 64</pre>
+<pre>pub let block_size: int = 64</pre>
 <p>The size in bytes of the blocks the hash works on, which HMAC needs.</p>
 <h3 id="hash"><a href="#hash">let hash</a></h3>
 <pre>pub let hash: <a href="#Hasher">Hasher</a> = new()</pre>
@@ -182,13 +182,13 @@ that hashes digests wants. The hasher is unchanged.</p>
 <h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
 <div class="method">
 <pre>@realtime
-pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
+pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; int</pre>
 <p>The size in bytes of the blocks this hash works on: 64.</p>
 </div>
 <h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
 <div class="method">
 <pre>@realtime
-pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
+pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; int</pre>
 <p>The size in bytes of the digest <code>sum</code> returns: 32, or 28 from a
 SHA-224 hasher.</p>
 </div>

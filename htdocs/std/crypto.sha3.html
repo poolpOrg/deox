@@ -84,16 +84,16 @@ instructions the state stays secret, in <code>Simd[Secret[u64], 2]</code>.</p>
 portable permutation is the only one.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#digest_size"><code>pub let digest_size: size = 32</code></a></li>
-<li><a href="#digest_size224"><code>pub let digest_size224: size = 28</code></a></li>
-<li><a href="#digest_size384"><code>pub let digest_size384: size = 48</code></a></li>
-<li><a href="#digest_size512"><code>pub let digest_size512: size = 64</code></a></li>
-<li><a href="#block_size"><code>pub let block_size: size = 136</code></a></li>
-<li><a href="#block_size224"><code>pub let block_size224: size = 144</code></a></li>
-<li><a href="#block_size384"><code>pub let block_size384: size = 104</code></a></li>
-<li><a href="#block_size512"><code>pub let block_size512: size = 72</code></a></li>
-<li><a href="#shake128_rate"><code>pub let shake128_rate: size = 168</code></a></li>
-<li><a href="#shake256_rate"><code>pub let shake256_rate: size = 136</code></a></li>
+<li><a href="#digest_size"><code>pub let digest_size: int = 32</code></a></li>
+<li><a href="#digest_size224"><code>pub let digest_size224: int = 28</code></a></li>
+<li><a href="#digest_size384"><code>pub let digest_size384: int = 48</code></a></li>
+<li><a href="#digest_size512"><code>pub let digest_size512: int = 64</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: int = 136</code></a></li>
+<li><a href="#block_size224"><code>pub let block_size224: int = 144</code></a></li>
+<li><a href="#block_size384"><code>pub let block_size384: int = 104</code></a></li>
+<li><a href="#block_size512"><code>pub let block_size512: int = 72</code></a></li>
+<li><a href="#shake128_rate"><code>pub let shake128_rate: int = 168</code></a></li>
+<li><a href="#shake256_rate"><code>pub let shake256_rate: int = 136</code></a></li>
 <li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
 <li><a href="#hash224"><code>pub let hash224: Hasher = new224()</code></a></li>
 <li><a href="#hash384"><code>pub let hash384: Hasher = new384()</code></a></li>
@@ -114,14 +114,14 @@ portable permutation is the only one.</p>
 <li><a href="#new_shake256"><code>pub fn new_shake256() -&gt; Shake</code></a></li>
 <li><a href="#new_cshake128"><code>pub fn new_cshake128(name: string, custom: string) -&gt; Shake</code></a></li>
 <li><a href="#new_cshake256"><code>pub fn new_cshake256(name: string, custom: string) -&gt; Shake</code></a></li>
-<li><a href="#shake128"><code>pub fn shake128(data: string, n: size) -&gt; string</code></a></li>
-<li><a href="#shake256"><code>pub fn shake256(data: string, n: size) -&gt; string</code></a></li>
-<li><a href="#cshake128"><code>pub fn cshake128(data: string, n: size, name: string, custom: string) -&gt; string</code></a></li>
-<li><a href="#cshake256"><code>pub fn cshake256(data: string, n: size, name: string, custom: string) -&gt; string</code></a></li>
+<li><a href="#shake128"><code>pub fn shake128(data: string, n: int) -&gt; string</code></a></li>
+<li><a href="#shake256"><code>pub fn shake256(data: string, n: int) -&gt; string</code></a></li>
+<li><a href="#cshake128"><code>pub fn cshake128(data: string, n: int, name: string, custom: string) -&gt; string</code></a></li>
+<li><a href="#cshake256"><code>pub fn cshake256(data: string, n: int, name: string, custom: string) -&gt; string</code></a></li>
 <li><a href="#new_kmac128"><code>pub fn new_kmac128(key: string, custom: string) -&gt; Kmac</code></a></li>
 <li><a href="#new_kmac256"><code>pub fn new_kmac256(key: string, custom: string) -&gt; Kmac</code></a></li>
-<li><a href="#kmac128"><code>pub fn kmac128(key: string, msg: string, n: size, custom: string) -&gt; string</code></a></li>
-<li><a href="#kmac256"><code>pub fn kmac256(key: string, msg: string, n: size, custom: string) -&gt; string</code></a></li>
+<li><a href="#kmac128"><code>pub fn kmac128(key: string, msg: string, n: int, custom: string) -&gt; string</code></a></li>
+<li><a href="#kmac256"><code>pub fn kmac256(key: string, msg: string, n: int, custom: string) -&gt; string</code></a></li>
 <li><a href="#Hasher"><code>pub struct Hasher { ... }</code></a>
 <ul>
 <li><a href="#Hasher.update"><code>pub fn (h: mut Hasher) update(data: string)</code></a></li>
@@ -132,8 +132,8 @@ portable permutation is the only one.</p>
 <li><a href="#Hasher.sum_into"><code>pub fn (h: Hasher) sum_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Hasher.sum_secret_into"><code>pub fn (h: Hasher) sum_secret_into(out: mut [64]Secret[u8])</code></a></li>
 <li><a href="#Hasher.hex_sum"><code>pub fn (h: Hasher) hex_sum() -&gt; string</code></a></li>
-<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; size</code></a></li>
-<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; size</code></a></li>
+<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; int</code></a></li>
+<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; int</code></a></li>
 </ul>
 </li>
 <li><a href="#Shake"><code>pub struct Shake { ... }</code></a>
@@ -143,13 +143,13 @@ portable permutation is the only one.</p>
 <li><a href="#Shake.update_secret"><code>pub fn (x: mut Shake) update_secret(data: []Secret[u8])</code></a></li>
 <li><a href="#Shake.write"><code>pub fn (x: mut Shake) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Shake.xof"><code>pub fn (x: Shake) xof() -&gt; Output</code></a></li>
-<li><a href="#Shake.sum_len"><code>pub fn (x: Shake) sum_len(n: size) -&gt; string</code></a></li>
+<li><a href="#Shake.sum_len"><code>pub fn (x: Shake) sum_len(n: int) -&gt; string</code></a></li>
 </ul>
 </li>
 <li><a href="#Output"><code>pub struct Output { ... }</code></a>
 <ul>
-<li><a href="#Output.take"><code>pub fn (o: mut Output) take(n: size) -&gt; string</code></a></li>
-<li><a href="#Output.read"><code>pub fn (o: mut Output) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Output.take"><code>pub fn (o: mut Output) take(n: int) -&gt; string</code></a></li>
+<li><a href="#Output.read"><code>pub fn (o: mut Output) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Output.read_secret"><code>pub fn (o: mut Output) read_secret(out: mut []Secret[u8])</code></a></li>
 <li><a href="#Output.position"><code>pub fn (o: Output) position() -&gt; u64</code></a></li>
 </ul>
@@ -158,42 +158,42 @@ portable permutation is the only one.</p>
 <ul>
 <li><a href="#Kmac.update"><code>pub fn (k: mut Kmac) update(data: string)</code></a></li>
 <li><a href="#Kmac.write"><code>pub fn (k: mut Kmac) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
-<li><a href="#Kmac.sum"><code>pub fn (k: Kmac) sum(n: size) -&gt; string</code></a></li>
+<li><a href="#Kmac.sum"><code>pub fn (k: Kmac) sum(n: int) -&gt; string</code></a></li>
 <li><a href="#Kmac.xof"><code>pub fn (k: Kmac) xof() -&gt; Output</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="digest_size"><a href="#digest_size">let digest_size</a></h3>
-<pre>pub let digest_size: size = 32</pre>
+<pre>pub let digest_size: int = 32</pre>
 <p>The size of a SHA3-256 digest in bytes.</p>
 <h3 id="digest_size224"><a href="#digest_size224">let digest_size224</a></h3>
-<pre>pub let digest_size224: size = 28</pre>
+<pre>pub let digest_size224: int = 28</pre>
 <p>The size of a SHA3-224 digest in bytes.</p>
 <h3 id="digest_size384"><a href="#digest_size384">let digest_size384</a></h3>
-<pre>pub let digest_size384: size = 48</pre>
+<pre>pub let digest_size384: int = 48</pre>
 <p>The size of a SHA3-384 digest in bytes.</p>
 <h3 id="digest_size512"><a href="#digest_size512">let digest_size512</a></h3>
-<pre>pub let digest_size512: size = 64</pre>
+<pre>pub let digest_size512: int = 64</pre>
 <p>The size of a SHA3-512 digest in bytes.</p>
 <h3 id="block_size"><a href="#block_size">let block_size</a></h3>
-<pre>pub let block_size: size = 136</pre>
+<pre>pub let block_size: int = 136</pre>
 <p>The size in bytes of the blocks SHA3-256 absorbs, its rate, which
 is the block size HMAC needs.</p>
 <h3 id="block_size224"><a href="#block_size224">let block_size224</a></h3>
-<pre>pub let block_size224: size = 144</pre>
+<pre>pub let block_size224: int = 144</pre>
 <p>The rate of SHA3-224 in bytes.</p>
 <h3 id="block_size384"><a href="#block_size384">let block_size384</a></h3>
-<pre>pub let block_size384: size = 104</pre>
+<pre>pub let block_size384: int = 104</pre>
 <p>The rate of SHA3-384 in bytes.</p>
 <h3 id="block_size512"><a href="#block_size512">let block_size512</a></h3>
-<pre>pub let block_size512: size = 72</pre>
+<pre>pub let block_size512: int = 72</pre>
 <p>The rate of SHA3-512 in bytes.</p>
 <h3 id="shake128_rate"><a href="#shake128_rate">let shake128_rate</a></h3>
-<pre>pub let shake128_rate: size = 168</pre>
+<pre>pub let shake128_rate: int = 168</pre>
 <p>The rate of SHAKE128 in bytes.</p>
 <h3 id="shake256_rate"><a href="#shake256_rate">let shake256_rate</a></h3>
-<pre>pub let shake256_rate: size = 136</pre>
+<pre>pub let shake256_rate: int = 136</pre>
 <p>The rate of SHAKE256 in bytes.</p>
 <h3 id="hash"><a href="#hash">let hash</a></h3>
 <pre>pub let hash: <a href="#Hasher">Hasher</a> = new()</pre>
@@ -263,17 +263,17 @@ is SHAKE128.</p>
 <pre>pub fn new_cshake256(name: string, custom: string) -&gt; <a href="#Shake">Shake</a></pre>
 <p>A fresh cSHAKE256; see new_cshake128.</p>
 <h3 id="shake128"><a href="#shake128">fn shake128</a></h3>
-<pre>pub fn shake128(data: string, n: size) -&gt; string</pre>
+<pre>pub fn shake128(data: string, n: int) -&gt; string</pre>
 <p>The first n bytes of SHAKE128 over data.</p>
 <h3 id="shake256"><a href="#shake256">fn shake256</a></h3>
-<pre>pub fn shake256(data: string, n: size) -&gt; string</pre>
+<pre>pub fn shake256(data: string, n: int) -&gt; string</pre>
 <p>The first n bytes of SHAKE256 over data.</p>
 <h3 id="cshake128"><a href="#cshake128">fn cshake128</a></h3>
-<pre>pub fn cshake128(data: string, n: size, name: string, custom: string) -&gt; string</pre>
+<pre>pub fn cshake128(data: string, n: int, name: string, custom: string) -&gt; string</pre>
 <p>The first n bytes of cSHAKE128 over data, under a function name
 and a customisation string; see new_cshake128.</p>
 <h3 id="cshake256"><a href="#cshake256">fn cshake256</a></h3>
-<pre>pub fn cshake256(data: string, n: size, name: string, custom: string) -&gt; string</pre>
+<pre>pub fn cshake256(data: string, n: int, name: string, custom: string) -&gt; string</pre>
 <p>The first n bytes of cSHAKE256 over data; see new_cshake128.</p>
 <h3 id="new_kmac128"><a href="#new_kmac128">fn new_kmac128</a></h3>
 <pre>pub fn new_kmac128(key: string, custom: string) -&gt; <a href="#Kmac">Kmac</a></pre>
@@ -286,11 +286,11 @@ bytes.</p>
 <p>A fresh KMAC256 under key; see new_kmac128. The key should be at
 least 32 random bytes.</p>
 <h3 id="kmac128"><a href="#kmac128">fn kmac128</a></h3>
-<pre>pub fn kmac128(key: string, msg: string, n: size, custom: string) -&gt; string</pre>
+<pre>pub fn kmac128(key: string, msg: string, n: int, custom: string) -&gt; string</pre>
 <p>KMAC128 of msg under key: a tag of n bytes, bound to the string
 custom. See new_kmac128.</p>
 <h3 id="kmac256"><a href="#kmac256">fn kmac256</a></h3>
-<pre>pub fn kmac256(key: string, msg: string, n: size, custom: string) -&gt; string</pre>
+<pre>pub fn kmac256(key: string, msg: string, n: int, custom: string) -&gt; string</pre>
 <p>KMAC256 of msg under key: a tag of n bytes, bound to the string
 custom. See new_kmac128.</p>
 <h2>Types</h2>
@@ -349,13 +349,13 @@ seed, say. Nothing of it is made public.</p>
 </div>
 <h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; int</pre>
 <p>The size in bytes of the blocks this hash absorbs, its rate: 136
 for SHA3-256, 144, 104 or 72 for the others.</p>
 </div>
 <h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; int</pre>
 <p>The size in bytes of the digest <code>sum</code> returns.</p>
 </div>
 <h3 id="Shake"><a href="#Shake">struct Shake</a></h3>
@@ -396,7 +396,7 @@ does not reach this Output.</p>
 </div>
 <h4 id="Shake.sum_len"><a href="#Shake.sum_len">fn (Shake) sum_len</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Shake">Shake</a>) sum_len(n: size) -&gt; string</pre>
+<pre>pub fn (x: <a href="#Shake">Shake</a>) sum_len(n: int) -&gt; string</pre>
 <p>The first n bytes of the output for everything fed so far. A
 shorter output is the start of a longer one. The Shake is unchanged
 and can take more.</p>
@@ -411,12 +411,12 @@ is also an io.Reader, one that never ends, so read a counted number
 of bytes from it and do not hand it to <code>io.read_all</code>.</p>
 <h4 id="Output.take"><a href="#Output.take">fn (Output) take</a></h4>
 <div class="method">
-<pre>pub fn (o: mut <a href="#Output">Output</a>) take(n: size) -&gt; string</pre>
+<pre>pub fn (o: mut <a href="#Output">Output</a>) take(n: int) -&gt; string</pre>
 <p>The next n bytes of the output.</p>
 </div>
 <h4 id="Output.read"><a href="#Output.read">fn (Output) read</a></h4>
 <div class="method">
-<pre>pub fn (o: mut <a href="#Output">Output</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (o: mut <a href="#Output">Output</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>take, as the io.Reader interface spells it: max bytes each time,
 never fewer and never an error.</p>
 </div>
@@ -451,7 +451,7 @@ is the tag.</p>
 </div>
 <h4 id="Kmac.sum"><a href="#Kmac.sum">fn (Kmac) sum</a></h4>
 <div class="method">
-<pre>pub fn (k: <a href="#Kmac">Kmac</a>) sum(n: size) -&gt; string</pre>
+<pre>pub fn (k: <a href="#Kmac">Kmac</a>) sum(n: int) -&gt; string</pre>
 <p>The tag of n bytes over everything fed so far. The length is part
 of what is authenticated: a tag of 16 bytes is not the start of the
 tag of 32. The Kmac is unchanged and can take more. Compare tags

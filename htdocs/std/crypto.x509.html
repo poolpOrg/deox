@@ -127,7 +127,7 @@ functions are declared. Errors carry the library&#39;s own reason.</p>
 <li><a href="#Pool"><code>pub struct Pool { ... }</code></a>
 <ul>
 <li><a href="#Pool.add"><code>pub fn (p: mut Pool) add(cert: Certificate)</code></a></li>
-<li><a href="#Pool.add_pem"><code>pub fn (p: mut Pool) add_pem(text: string) -&gt; size!</code></a></li>
+<li><a href="#Pool.add_pem"><code>pub fn (p: mut Pool) add_pem(text: string) -&gt; int!</code></a></li>
 </ul>
 </li>
 <li><a href="#Usage"><code>pub enum Usage { ... }</code></a></li>
@@ -419,7 +419,7 @@ Revocation is not checked.</p>
 </div>
 <h4 id="Pool.add_pem"><a href="#Pool.add_pem">fn (Pool) add_pem</a></h4>
 <div class="method">
-<pre>pub fn (p: mut <a href="#Pool">Pool</a>) add_pem(text: string) -&gt; size!</pre>
+<pre>pub fn (p: mut <a href="#Pool">Pool</a>) add_pem(text: string) -&gt; int!</pre>
 <p>Adds every certificate of a PEM text, and says how many there
 were.</p>
 </div>

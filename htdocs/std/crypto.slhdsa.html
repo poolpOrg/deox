@@ -94,10 +94,10 @@ compressed once per key.</p>
 <li><a href="#Set"><code>pub enum Set { ... }</code></a>
 <ul>
 <li><a href="#Set.name"><code>pub fn (s: Set) name() -&gt; string</code></a></li>
-<li><a href="#Set.public_key_size"><code>pub fn (s: Set) public_key_size() -&gt; size</code></a></li>
-<li><a href="#Set.private_key_size"><code>pub fn (s: Set) private_key_size() -&gt; size</code></a></li>
-<li><a href="#Set.seed_size"><code>pub fn (s: Set) seed_size() -&gt; size</code></a></li>
-<li><a href="#Set.signature_size"><code>pub fn (s: Set) signature_size() -&gt; size</code></a></li>
+<li><a href="#Set.public_key_size"><code>pub fn (s: Set) public_key_size() -&gt; int</code></a></li>
+<li><a href="#Set.private_key_size"><code>pub fn (s: Set) private_key_size() -&gt; int</code></a></li>
+<li><a href="#Set.seed_size"><code>pub fn (s: Set) seed_size() -&gt; int</code></a></li>
+<li><a href="#Set.signature_size"><code>pub fn (s: Set) signature_size() -&gt; int</code></a></li>
 </ul>
 </li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -181,31 +181,31 @@ SK.prf and PK.seed.</p>
 </div>
 <h4 id="Set.public_key_size"><a href="#Set.public_key_size">fn (Set) public_key_size</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Set">Set</a>) public_key_size() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Set">Set</a>) public_key_size() -&gt; int</pre>
 <p>The size in bytes of a public key of the set, 2n.</p>
 </div>
 <h4 id="Set.private_key_size"><a href="#Set.private_key_size">fn (Set) private_key_size</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Set">Set</a>) private_key_size() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Set">Set</a>) private_key_size() -&gt; int</pre>
 <p>The size in bytes of a private key of the set, 4n.</p>
 </div>
 <h4 id="Set.seed_size"><a href="#Set.seed_size">fn (Set) seed_size</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Set">Set</a>) seed_size() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Set">Set</a>) seed_size() -&gt; int</pre>
 <p>The size in bytes of a seed, n: each of SK.seed, SK.prf and PK.seed.</p>
 </div>
 <h4 id="Set.signature_size"><a href="#Set.signature_size">fn (Set) signature_size</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Set">Set</a>) signature_size() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Set">Set</a>) signature_size() -&gt; int</pre>
 <p>The size in bytes of a signature of the set.</p>
 </div>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// A key or a seed is not the length its set wants; `want` is that
     /// length and `got` the one given.
-    KeyLength(want: size, got: size)
+    KeyLength(want: int, got: int)
     /// A context string of more than 255 bytes.
-    ContextLength(got: size)
+    ContextLength(got: int)
     /// A private key whose PK.root is not the root its seeds make.
     Inconsistent
 }</pre>

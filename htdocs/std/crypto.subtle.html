@@ -99,10 +99,10 @@ the slot of a channel of secrets once its value is received.</p>
 <li><a href="#choose"><code>pub fn choose(pick: u64, a: string, b: string) -&gt; string?</code></a></li>
 <li><a href="#xor"><code>pub fn xor(a: string, b: string) -&gt; string?</code></a></li>
 <li><a href="#barrier"><code>pub fn barrier[T](x: Secret[T]) -&gt; Secret[T]</code></a></li>
-<li><a href="#mask_of"><code>pub fn mask_of[T](m: Secret[size]) -&gt; Secret[T]</code></a></li>
+<li><a href="#mask_of"><code>pub fn mask_of[T](m: Secret[int]) -&gt; Secret[T]</code></a></li>
 <li><a href="#choose_secret"><code>pub fn choose_secret[T](m: Secret[T], a: Secret[T], b: Secret[T]) -&gt; Secret[T]</code></a></li>
 <li><a href="#equal_secrets"><code>pub fn equal_secrets[T](a: []Secret[T], b: []Secret[T]) -&gt; Secret[T]</code></a></li>
-<li><a href="#lookup"><code>pub fn lookup[T](table: []Secret[T], width: size, i: Secret[size], out: mut []Secret[T])</code></a></li>
+<li><a href="#lookup"><code>pub fn lookup[T](table: []Secret[T], width: int, i: Secret[int], out: mut []Secret[T])</code></a></li>
 <li><a href="#wipe"><code>pub fn wipe[T: trivial](x: mut T)</code></a></li>
 <li><a href="#wipe_list"><code>pub fn wipe_list[T: trivial](xs: mut List[T])</code></a></li>
 <li><a href="#wipe_bytes"><code>pub fn wipe_bytes(buf: mut []u8)</code></a></li>
@@ -147,7 +147,7 @@ arithmetic on x into a branch or a conditional move. It costs no
 instruction; both backends write it in place of a call.</p>
 <h3 id="mask_of"><a href="#mask_of">fn mask_of</a></h3>
 <pre>@realtime
-pub fn mask_of[T](m: <a href="prelude.html#Secret">Secret</a>[size]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
+pub fn mask_of[T](m: <a href="prelude.html#Secret">Secret</a>[int]) -&gt; <a href="prelude.html#Secret">Secret</a>[T]</pre>
 <p>The mask m, all ones or zero, carried to a secret of another width,
 through a barrier: narrowed it keeps its low bits, widened to 128
 bits it is all ones or zero still. m is what a comparison of
@@ -167,7 +167,7 @@ they are unequal, and that answer is immediate: a length is public.
 The mask is declassified where the answer is meant to be known:
 <code>declassify(subtle.equal_secrets(tag, want)) != 0</code>.</p>
 <h3 id="lookup"><a href="#lookup">fn lookup</a></h3>
-<pre>pub fn lookup[T](table: []<a href="prelude.html#Secret">Secret</a>[T], width: size, i: <a href="prelude.html#Secret">Secret</a>[size], out: mut []<a href="prelude.html#Secret">Secret</a>[T])</pre>
+<pre>pub fn lookup[T](table: []<a href="prelude.html#Secret">Secret</a>[T], width: int, i: <a href="prelude.html#Secret">Secret</a>[int], out: mut []<a href="prelude.html#Secret">Secret</a>[T])</pre>
 <p>Copies row i of table into out without showing i: table is rows of
 width secrets each, one after another, and every row is read, each
 kept or dropped by a mask, so that which one was wanted shows
