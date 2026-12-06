@@ -1,7 +1,7 @@
 # deox — design specification
 
 Status: draft. Inner workings here; syntax in SYNTAX.md.
-Author: Gilles Chehade. Last updated: 2026-11-28.
+Author: Gilles Chehade. Last updated: 2026-12-06.
 
 ## 1. Goals
 
@@ -66,8 +66,13 @@ through a shared one. Values are copied implicitly where they are
 taken, a last use moves, a `let` of an element or a field no longer
 freezes its source, and a closure keeps a copy of the values it
 captures, and a `for` walks its collection as it was when it began
-(step 9c). What remains: `.copy()` and `own` are still written, until
-steps 9d and 9e remove them.
+(step 9c), and a `let` of a value read through a handle, from a
+temporary or from a block is a copy from the start. `.copy()` and `own`
+are gone from the standard library, the examples and the tools where
+the type is a value (step 9d). What remains: the checker still accepts
+both on a value, until step 9e refuses them, and `own` is still written
+for a resource a function keeps, and on methods, until step 10 infers
+it.
 
 ### 2.1 Values, resources and shared objects
 
