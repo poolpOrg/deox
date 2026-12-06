@@ -72,7 +72,7 @@ fn systems() -> List[System] {
     let mut out = [System][]
     for line in gauss_systems {
         let parts = strings.split(line, ";")
-        let n = (strings.parse_int(parts[0]) or panic(f"not a size: {parts[0]}")) as size
+        let n = (strings.parse_int(parts[0]) or panic(f"not a size: {parts[0]}")) as int
         let flat = rationals(parts[1])
         let mut a = [List[Rational]][]
         for i in 0..n {

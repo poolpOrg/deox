@@ -48,7 +48,7 @@ import "math"
 import "strings"
 
 /// The most digits a coefficient holds, and the largest scale.
-pub let max_digits: size = 38
+pub let max_digits: int = 38
 
 /// How a result that cannot be exact is rounded to the digits kept.
 pub enum Rounding {
@@ -71,7 +71,7 @@ pub enum Rounding {
 pub enum Error {
     /// The text is not a number; at is the offset of the byte that is
     /// wrong, or the length of the text when it ends too soon.
-    Syntax(at: size)
+    Syntax(at: int)
     /// The exact result needs more than 38 digits, or a scale above 38.
     Overflow
     /// The divisor is zero.
@@ -306,7 +306,7 @@ pub fn (d: Decimal) is_negative() -> bool {
 
 /// Whether d has no fraction: 2.00 is an integer.
 pub fn (d: Decimal) is_integer() -> bool {
-    return d.coeff % pow10[d.scale as size] == 0
+    return d.coeff % pow10[d.scale as int] == 0
 }
 
 /// -d.
@@ -340,10 +340,10 @@ pub fn (d: Decimal) normalize() -> Decimal {
 fn aligned(a: Decimal, b: Decimal) -> (u128, u128, u32)? {
     if a.scale == b.scale { return Some((a.coeff, b.coeff, a.scale)) }
     if a.scale < b.scale {
-        let x = u128.checked_mul(a.coeff, pow10[(b.scale - a.scale) as size])?
+        let x = u128.checked_mul(a.coeff, pow10[(b.scale - a.scale) as int])?
         return Some((x, b.coeff, b.scale))
     }
-    let y = u128.checked_mul(b.coeff, pow10[(a.scale - b.scale) as size])?
+    let y = u128.checked_mul(b.coeff, pow10[(a.scale - b.scale) as int])?
     return Some((a.coeff, y, a.scale))
 }
 
@@ -464,7 +464,7 @@ pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -> Decimal! {
     let up = scale + b.scale
     if up >= a.scale {
         if up - a.scale <= 38 {
-            if let Some(num) = u128.checked_mul(a.coeff, pow10[(up - a.scale) as size]) {
+            if let Some(num) = u128.checked_mul(a.coeff, pow10[(up - a.scale) as int]) {
                 let q = round_div(num, b.coeff, neg, mode)
                 if q >= limit { return Err(Overflow) }
                 return Ok(make(neg, q, scale))
@@ -505,7 +505,7 @@ pub fn (a: Decimal) rem(b: Decimal) -> Decimal! {
 pub fn (d: Decimal) round(scale: u32, mode: Rounding) -> Decimal {
     if scale >= d.scale { return d }
     // Cutting digits cannot overflow: at most a carry into the next.
-    return make(d.neg, round_div(d.coeff, pow10[(d.scale - scale) as size], d.neg, mode), scale)
+    return make(d.neg, round_div(d.coeff, pow10[(d.scale - scale) as int], d.neg, mode), scale)
 }
 
 /// d with exactly `scale` digits after the point: rounded as mode
@@ -515,7 +515,7 @@ pub fn (d: Decimal) round(scale: u32, mode: Rounding) -> Decimal {
 pub fn (d: Decimal) quantize(scale: u32, mode: Rounding) -> Decimal! {
     if scale > 38 { return Err(Overflow) }
     if scale <= d.scale { return Ok(d.round(scale, mode)) }
-    let c = u128.checked_mul(d.coeff, pow10[(scale - d.scale) as size]) or return Err(Overflow)
+    let c = u128.checked_mul(d.coeff, pow10[(scale - d.scale) as int]) or return Err(Overflow)
     if c >= limit { return Err(Overflow) }
     return Ok(make(d.neg, c, scale))
 }
@@ -541,7 +541,7 @@ pub fn (d: Decimal) ceil() -> Decimal {
 /// d as an i128. Inexact when d has a fraction: round or trunc first.
 pub fn (d: Decimal) to_i128() -> i128! {
     if !d.is_integer() { return Err(Inexact) }
-    let m = d.coeff / pow10[d.scale as size]
+    let m = d.coeff / pow10[d.scale as int]
     if d.neg { return Ok(i128.truncate(u128.wrapping_sub(0, m))) }
     return Ok(m as i128)
 }
@@ -639,7 +639,7 @@ pub fn Decimal.from_literal(lit: literal.Decimal) -> Decimal! {
 let exponent_cap: int = 100000
 
 fn parse_rounding(s: string, round: bool) -> Decimal! {
-    let mut i: size = 0
+    let mut i: int = 0
     let n = s.len()
     let mut neg = false
     if i < n && (s[i] == '-' || s[i] == '+') {
@@ -655,7 +655,7 @@ fn parse_rounding(s: string, round: bool) -> Decimal! {
     let mut first_dropped: u8 = 0
     let mut frac: int = 0
     let mut seen_point = false
-    let mut digits: size = 0
+    let mut digits: int = 0
     while i < n {
         let b = s[i]
         if b == '.' {
@@ -729,7 +729,7 @@ fn parse_rounding(s: string, round: bool) -> Decimal! {
     if scale < 0 {
         // Zeros to add: 1.5e3.
         if scale < -38 { return Err(Overflow) }
-        let c = u128.checked_mul(coeff, pow10[-scale as size]) or return Err(Overflow)
+        let c = u128.checked_mul(coeff, pow10[-scale as int]) or return Err(Overflow)
         if c >= limit { return Err(Overflow) }
         return Ok(make(neg, c, 0))
     }
@@ -738,7 +738,7 @@ fn parse_rounding(s: string, round: bool) -> Decimal! {
         if coeff % 10 != 0 {
             if !round { return Err(Overflow) }
             if scale - 38 > 38 { return Ok(zero_at(38)) }
-            return Ok(make(neg, round_div(coeff, pow10[(scale - 38) as size], neg, HalfEven), 38))
+            return Ok(make(neg, round_div(coeff, pow10[(scale - 38) as int], neg, HalfEven), 38))
         }
         coeff = coeff / 10
         scale -= 1
@@ -758,7 +758,7 @@ fn zero_at(scale: int) -> Decimal {
 /// reads back to the same number and scale.
 pub fn (d: Decimal) format() -> string {
     let digits = f"{d.coeff}"
-    let s = d.scale as size
+    let s = d.scale as int
     let mut sb = ""
     if d.neg { sb.push_byte('-') }
     if s == 0 {

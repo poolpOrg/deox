@@ -22,10 +22,10 @@ struct Shape {
 }
 
 fn square() -> Shape {
-    let mut corners = List[Point]()
+    let mut corners = [Point][]
     corners.push(Point{ x: 0, y: 0 })
     corners.push(Point{ x: 2, y: 2 })
-    let mut tags = List[string]()
+    let mut tags = [string][]
     tags.push("red")
     tags.push("say \"hi\"")
     return Shape{

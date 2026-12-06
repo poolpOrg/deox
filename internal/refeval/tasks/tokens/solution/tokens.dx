@@ -21,7 +21,7 @@ fn is_digit(c: u8) -> bool { return c >= '0' && c <= '9' }
 fn is_alpha(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
 
 pub fn tokenize(src: string) -> Result[List[Token], Error] {
-    let mut out = List[Token]()
+    let mut out = [Token][]
     let mut i: size = 0
     while i < src.len() {
         let c = src[i]

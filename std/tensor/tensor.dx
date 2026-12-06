@@ -900,14 +900,28 @@ pub fn (t: Tensor[T]) map(f: fn(T) -> T) -> Tensor[T] {
     return Tensor[T]{ dims: t.dims.copy(), elems: elems }
 }
 
-/// e to the power of each element.
+/// e to the power of each element. An f32 is math.exp_f32's, which a
+/// device tensor's exp gives bit for bit (docs/tensors.md, step 14);
+/// an f16 or bf16 the f32 one's of it, rounded back; any other type
+/// the f64 math.exp's, rounded.
 pub fn (t: Tensor[T]) exp() -> Tensor[T] {
-    return t.map(fn(x) => math.exp(x as f64) as T)
+    match type T {
+        f32  => return t.map(fn(x) => math.exp_f32(x as f32) as T)
+        f16  => return t.map(fn(x) => math.exp_f32(x as f32) as T)
+        bf16 => return t.map(fn(x) => math.exp_f32(x as f32) as T)
+        _    => return t.map(fn(x) => math.exp(x as f64) as T)
+    }
 }
 
-/// The natural logarithm of each element.
+/// The natural logarithm of each element: math.log_f32's for an f32,
+/// an f16 or a bf16, as exp, and the f64 math.log's for another type.
 pub fn (t: Tensor[T]) log() -> Tensor[T] {
-    return t.map(fn(x) => math.log(x as f64) as T)
+    match type T {
+        f32  => return t.map(fn(x) => math.log_f32(x as f32) as T)
+        f16  => return t.map(fn(x) => math.log_f32(x as f32) as T)
+        bf16 => return t.map(fn(x) => math.log_f32(x as f32) as T)
+        _    => return t.map(fn(x) => math.log(x as f64) as T)
+    }
 }
 
 /// The hyperbolic tangent of each element.
@@ -929,8 +943,10 @@ pub fn (t: Tensor[T]) relu() -> Tensor[T] {
 /// of the exponentials along the axis, the largest subtracted first so
 /// that none overflows. Each line along the axis sums to one. Along the
 /// last axis of an f32 or f64 tensor, the max, the sum and the division
-/// are in vector lanes and in T, and only the exponentials in f64; an
-/// f16 or bf16 tensor's is the f32 one's of it widened, rounded back.
+/// are in vector lanes and in T; an f32's exponentials are
+/// math.exp_f32's, so that a device tensor's softmax is the same bits,
+/// and an f64's math.exp's. An f16 or bf16 tensor's is the f32 one's
+/// of it widened, rounded back.
 pub fn (t: Tensor[T]) softmax(axis: int) -> Tensor[T] {
     check_axis("softmax", t.dims[..], axis)
     let outer = count(t.dims[..axis])

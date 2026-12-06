@@ -68,7 +68,7 @@ fn main() {
         if let Some(b) = handed.take() { in_task(b, d.copy()) }
     })
     print(f"task {<-done or 0}")
-    let mut list = List[Block]()
+    let mut list = [Block][]
     list.push(block(9))
     list.clear()
     print(f"end {freed}")

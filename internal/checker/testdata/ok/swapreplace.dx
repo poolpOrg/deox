@@ -64,7 +64,7 @@ fn main() {
         Some(n) => print(f"next was {n.hits}")
         None    => print("no next")
     }
-    let mut xs = List[Noisy]()
+    let mut xs = [Noisy][]
     xs.push(noisy(50))
     xs.push(noisy(51))
     let first = replace(&xs[0], noisy(52))

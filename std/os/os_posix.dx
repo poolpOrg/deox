@@ -1,7 +1,7 @@
 @build(os != "windows" && os != "none" && os != "wasi")
 
 // The index of the last separator of path.
-fn last_separator(path: string) -> size? {
+fn last_separator(path: string) -> int? {
     return strings.last_index(path, "/")
 }
 

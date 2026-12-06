@@ -25,7 +25,7 @@ fn exists(path: string) -> bool {
 // The case directories: an id, or an id and a number for a case of
 // several.
 fn cases() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let top = os.read_dir(suite) or panic(f"the yaml-test-suite cases are not in {suite}")
     for e in top {
         if e.name == "License" { continue }
@@ -44,7 +44,7 @@ fn cases() -> List[string] {
 
 fn excluded() -> Map[string, string] {
     let text = os.read_file("testdata/excluded.txt") or panic("no testdata/excluded.txt")
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     for line in strings.split(text, "\n") {
         if line == "" || strings.starts_with(line, "#") { continue }
         let sp = strings.index(line, " ") or continue
@@ -55,7 +55,7 @@ fn excluded() -> Map[string, string] {
 
 // The JSON values of a stream of them, one after another.
 fn json_stream(text: string) -> Result[List[json.Value], json.Error] {
-    let mut out = List[json.Value]()
+    let mut out = [json.Value][]
     let mut i: int = 0
     while i < text.len() {
         while i < text.len() && (text[i] == ' ' || text[i] == '\n' || text[i] == '\r' || text[i] == '\t') { i += 1 }
@@ -149,7 +149,7 @@ fn differ_docs(docs: List[Value], want: List[json.Value]) -> string? {
 
 @test fn every_case_of_yaml_test_suite() {
     let left_out = excluded()
-    let mut failed = List[string]()
+    let mut failed = [string][]
     let mut ok = 0
     let mut errors = 0
     let mut out = 0

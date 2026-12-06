@@ -64,7 +64,7 @@ fn cases() -> List[Case] {
         }
         let w = strings.split(line, " ")
         let binary = w[3] != "->"
-        let mut at: size = 4
+        let mut at: int = 4
         let mut b = Complex[f64].zero()
         if binary {
             b = of(number(w[3]), number(w[4]))

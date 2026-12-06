@@ -16,7 +16,7 @@ pub struct Bank {
     accounts: Map[string, int]
 }
 
-pub fn Bank.new() -> Bank { return Bank{ accounts: Map[string, int]() } }
+pub fn Bank.new() -> Bank { return Bank{ accounts: [string, int]{} } }
 
 pub fn (b: mut Bank) open(name: string) {
     if !b.accounts.contains(name) { b.accounts.insert(name.copy(), 0) }

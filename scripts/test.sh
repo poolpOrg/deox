@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app"
+other_jobs="prose native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -468,6 +468,16 @@ job_ios_app() {
 	"$driver" test examples/mobile/greet
 	examples/mobile/ios/build.sh "$driver" test
 }
+# The app built for a device, and not tested in a simulator: what a
+# pull request runs. The library's C header and the Swift that calls it
+# are compiled together here, in a few minutes; the simulator's tests
+# take half an hour more and run on main.
+job_ios_app_build() {
+	local driver
+	driver=$(build_driver)
+	"$driver" test examples/mobile/greet
+	examples/mobile/ios/build.sh "$driver"
+}
 
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
@@ -650,6 +660,7 @@ run_job() {
 	ios) job_ios ;;
 	ios-simulator) job_ios_simulator ;;
 	ios-app) job_ios_app ;;
+	ios-app-build) job_ios_app_build ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2

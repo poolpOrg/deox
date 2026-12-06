@@ -15,7 +15,7 @@ struct Pair {
 }
 
 fn words() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut b = ""
     for i in 0..5 {
         b.push(f"w{i}")
@@ -31,7 +31,7 @@ fn words() -> List[string] {
 // A map built and read while the table is computed; only the list
 // that comes out of it is kept.
 fn table() -> List[Entry] {
-    let mut m = Map[string, u32]()
+    let mut m = [string, u32]{}
     let ws = words()
     for w in ws { m.insert(w.copy(), w.len() as u32 * 10) }
     m["w3"] = 333
@@ -40,7 +40,7 @@ fn table() -> List[Entry] {
         Some(v) => v
         None    => 0
     }
-    let mut out = List[Entry]()
+    let mut out = [Entry][]
     for w in ws {
         let code = match m.get(w) {
             Some(v) => v + gone

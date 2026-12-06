@@ -185,7 +185,7 @@ fn main() {
     print(f"{a} {b}")
     print(f"{sum()} {sum(1)} {sum(1, 2, 3)} {sum(sum(1, 2), sum(), sum(3))}")
 
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(4)
     xs.push(5)
     let arr = [1, 2, 3]

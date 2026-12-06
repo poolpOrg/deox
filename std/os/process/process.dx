@@ -446,7 +446,7 @@ struct Ran {
 // The first stage that failed: exited with a status other than 0,
 // unless it was a stage before the last that SIGPIPE ended, which a
 // later stage that stopped reading did, as `yes | head -1`.
-fn failed(statuses: List[int]) -> size? {
+fn failed(statuses: List[int]) -> int? {
     for i in 0..statuses.len() {
         let st = statuses[i]
         if st != 0 && !(st == 128 + 13 && i + 1 < statuses.len()) { return Some(i) }
@@ -463,7 +463,7 @@ fn (p: Pipeline) check(ran: Ran) -> ()! {
 }
 
 // How much of a stage's standard error is kept for Error.Exit.
-let tail_size: size = 4096
+let tail_size: int = 4096
 
 // Starts every stage, feeds the input, collects the last stage's
 // output when keep_out, and each stage's standard error that is left a

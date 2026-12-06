@@ -87,7 +87,7 @@ fn fill_decimals(b: mut Builder, decs: []Option[decimal.Decimal], name: string) 
 }
 
 // The Unix nanoseconds of d, or Overflow when they do not fit an i64.
-fn nanos_of(d: time.Date, name: string, row: size) -> i64! {
+fn nanos_of(d: time.Date, name: string, row: int) -> i64! {
     let s = d.unix()
     // i64 nanoseconds reach from 1677-09-21T00:12:43Z to 2262-04-11T23:47:16Z.
     if s < -9223372036 || s > 9223372035 { return Err(Overflow(column: name.copy(), row: row)) }
@@ -124,7 +124,7 @@ pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string |
 /// not an Option, with a line for each such field; Overflow when a
 /// value does not fit a narrow field.
 pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[T]! {
-    let mut at = [size][]
+    let mut at = [int][]
     let mut why = [string][]
     for f in fields[T] {
         let name = f.tag("frame") or f.name
@@ -223,17 +223,17 @@ fn field_type(t: Type) -> string {
 }
 
 // The value at row i of a column, of the type its arm of rows wants.
-fn (c: Column) null(i: size) -> bool { return c.nulls > 0 && !bit(c.buf.valid, c.start + i) }
-fn (c: Column) ival(i: size) -> i64 { return c.buf.ints[c.start + i] }
-fn (c: Column) fval(i: size) -> f64 { return c.buf.floats[c.start + i] }
-fn (c: Column) bval(i: size) -> bool { return bit(c.buf.bits, c.start + i) }
+fn (c: Column) null(i: int) -> bool { return c.nulls > 0 && !bit(c.buf.valid, c.start + i) }
+fn (c: Column) ival(i: int) -> i64 { return c.buf.ints[c.start + i] }
+fn (c: Column) fval(i: int) -> f64 { return c.buf.floats[c.start + i] }
+fn (c: Column) bval(i: int) -> bool { return bit(c.buf.bits, c.start + i) }
 
-fn (c: Column) sval(i: size) -> string {
+fn (c: Column) sval(i: int) -> string {
     let j = c.start + i
-    return c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size].copy()
+    return c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int].copy()
 }
 
-fn (c: Column) dval(i: size) -> decimal.Decimal! {
+fn (c: Column) dval(i: int) -> decimal.Decimal! {
     let s = match c.kind {
         Dec(s) => s
         _      => 0
@@ -244,23 +244,23 @@ fn (c: Column) dval(i: size) -> decimal.Decimal! {
     }
 }
 
-fn (c: Column) tval(i: size) -> time.Date {
+fn (c: Column) tval(i: int) -> time.Date {
     return time.from_unix_nanos(c.buf.ints[c.start + i] as int)
 }
 
-fn narrow32(c: Column, i: size) -> i32! {
+fn narrow32(c: Column, i: int) -> i32! {
     let x = c.ival(i)
     if x < -2147483648 || x > 2147483647 { return Err(Overflow(column: c.name.copy(), row: i)) }
     return Ok(x as i32)
 }
 
-fn narrow16(c: Column, i: size) -> i16! {
+fn narrow16(c: Column, i: int) -> i16! {
     let x = c.ival(i)
     if x < -32768 || x > 32767 { return Err(Overflow(column: c.name.copy(), row: i)) }
     return Ok(x as i16)
 }
 
-fn narrow8(c: Column, i: size) -> i8! {
+fn narrow8(c: Column, i: int) -> i8! {
     let x = c.ival(i)
     if x < -128 || x > 127 { return Err(Overflow(column: c.name.copy(), row: i)) }
     return Ok(x as i8)

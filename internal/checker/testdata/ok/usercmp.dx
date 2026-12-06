@@ -20,7 +20,7 @@ fn main() {
     let a = Ver{ major: 1, minor: 2 }
     let b = Ver{ major: 1, minor: 10 }
     print(f"{a < b} {a >= b} {b > a} {a <= a}")
-    let mut vs = List[Ver]()
+    let mut vs = [Ver][]
     vs.push(Ver{ major: 2, minor: 0 })
     vs.push(Ver{ major: 3, minor: 1 })
     vs.push(Ver{ major: 1, minor: 9 })

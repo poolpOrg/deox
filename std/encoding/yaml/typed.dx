@@ -77,7 +77,7 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
                     None    => { }
                 }
                 List[E: Encode]   => {
-                    let mut xs = List[Value]()
+                    let mut xs = [Value][]
                     for x in f.get(v) { xs.push(x.to_yaml()) }
                     m.insert(key, Seq(xs))
                 }
@@ -102,27 +102,27 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
                     None    => { }
                 }
                 List[int]         => {
-                    let mut xs = List[Value]()
+                    let mut xs = [Value][]
                     for x in f.get(v) { xs.push(Int(x as i64)) }
                     m.insert(key, Seq(xs))
                 }
                 List[i64]         => {
-                    let mut xs = List[Value]()
+                    let mut xs = [Value][]
                     for x in f.get(v) { xs.push(Int(x)) }
                     m.insert(key, Seq(xs))
                 }
                 List[f64]         => {
-                    let mut xs = List[Value]()
+                    let mut xs = [Value][]
                     for x in f.get(v) { xs.push(Float(x)) }
                     m.insert(key, Seq(xs))
                 }
                 List[bool]        => {
-                    let mut xs = List[Value]()
+                    let mut xs = [Value][]
                     for x in f.get(v) { xs.push(Bool(x)) }
                     m.insert(key, Seq(xs))
                 }
                 List[string]      => {
-                    let mut xs = List[Value]()
+                    let mut xs = [Value][]
                     for x in f.get(v) { xs.push(String(x.copy())) }
                     m.insert(key, Seq(xs))
                 }
@@ -177,7 +177,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
                     }
                 }
                 List[E: Decode]   => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) {
                         match E.decode_yaml(x) {
                             Ok(y)  => out.push(y)
@@ -192,27 +192,27 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
                 bool?             => if raw.is_none() { None } else { Some(want_bool(raw, key, line)?) }
                 string?           => if raw.is_none() { None } else { Some(want_string(raw, key, line)?) }
                 List[int]         => {
-                    let mut out = List[int]()
+                    let mut out = [int][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_int(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
                 List[i64]         => {
-                    let mut out = List[i64]()
+                    let mut out = [i64][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_i64(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
                 List[f64]         => {
-                    let mut out = List[f64]()
+                    let mut out = [f64][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_f64(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
                 List[bool]        => {
-                    let mut out = List[bool]()
+                    let mut out = [bool][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_bool(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
                 List[string]      => {
-                    let mut out = List[string]()
+                    let mut out = [string][]
                     for (i, x) in enumerate(elements(raw, key, line)?.into_iter()) { out.push(want_string(Some(x), f"{key}[{i}]", line)?) }
                     out
                 }
@@ -265,7 +265,7 @@ fn present(raw: Value?, path: string, line: int) -> Value! {
 
 fn elements(raw: Value?, path: string, line: int) -> List[Value]! {
     return match raw {
-        None    => Ok(List[Value]())
+        None    => Ok([Value][])
         Some(x) => match x {
             Seq(xs) => Ok(xs.copy())
             _       => Err(wrong(path, line, x, "a sequence"))

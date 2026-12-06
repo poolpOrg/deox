@@ -134,7 +134,7 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> List[
     let mut r = random.seed(556)
     let mut solved = 0
     for _ in 0..200 {
-        let n = (r.below(6) + 1) as size
+        let n = (r.below(6) + 1) as int
         let mut a = [List[Mod[1000000007]]][]
         for _ in 0..n {
             let mut row = [Mod[1000000007]][]

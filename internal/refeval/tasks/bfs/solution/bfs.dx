@@ -2,10 +2,10 @@ pub struct Graph {
     edges: Map[string, List[string]]
 }
 
-pub fn Graph.new() -> Graph { return Graph{ edges: Map[string, List[string]]() } }
+pub fn Graph.new() -> Graph { return Graph{ edges: [string, List[string]]{} } }
 
 fn (g: mut Graph) add(a: string, b: string) {
-    g.edges.upsert(a.copy(), List[string](), fn(l) { l.push(b.copy()) })
+    g.edges.upsert(a.copy(), [string][], fn(l) { l.push(b.copy()) })
 }
 
 pub fn (g: mut Graph) connect(a: string, b: string) {
@@ -14,14 +14,14 @@ pub fn (g: mut Graph) connect(a: string, b: string) {
 }
 
 pub fn (g: Graph) path(from: string, to: string) -> Option[List[string]] {
-    let mut prev = Map[string, string]()
-    let mut seen = Set[string]()
+    let mut prev = [string, string]{}
+    let mut seen = [string]{}
     let mut queue = Deque[string]()
     discard seen.insert(from.copy())
     queue.push_back(from.copy())
     while let Some(node) = queue.pop_front() {
         if node == to {
-            let mut out = List[string]()
+            let mut out = [string][]
             let mut cur = node.copy()
             loop {
                 out.push(cur.copy())

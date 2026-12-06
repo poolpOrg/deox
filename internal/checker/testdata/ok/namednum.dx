@@ -48,9 +48,9 @@ fn main() {
     print(f"{p == 3} {p < 4} {same(p, 6 as Plain)}")
 
     print(f"{Cell{ m: 2, tag: "t" } == Cell{ m: 8, tag: "t" }} {[a, b] == [b, c]} {(a, 1) == (b, 1)}")
-    let mut seen = Map[Mod3, string]()
+    let mut seen = [Mod3, string]{}
     seen[a] = "one"
-    let mut ds = List[Desc]()
+    let mut ds = [Desc][]
     ds.push(3)
     ds.push(7)
     ds.push(5)

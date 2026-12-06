@@ -23,7 +23,7 @@ fn second(cell: sync.Mutex[List[string]], done: sync.WaitGroup) {
 }
 
 fn main() {
-    let cell = sync.mutex(List[string]())
+    let cell = sync.mutex([string][])
     let held = chan ()(1)
     let go_on = chan ()(1)
     let done = sync.wait_group()

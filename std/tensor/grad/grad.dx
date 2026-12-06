@@ -839,13 +839,23 @@ pub fn (h: Host[T]) cross_entropy(z: tensor.Tensor[T], labels: []int) -> tensor.
     }
     let (m, c) = (shape[0], shape[1])
     let p = z.softmax(1)
-    let mut total = 0.0
     for i in 0..m {
         if labels[i] >= c {
             panic(f"cross_entropy: the label of row {i} is {labels[i]}, and the logits have {c} classes, 0 to {c as int - 1}")
         }
-        total -= math.log(p.data()[i * c + labels[i]] as f64)
     }
+    match type T {
+        f32 => {
+            // In f32 with math.log_f32, the rows in order, as
+            // std/tensor/device's ce_kernel sums them.
+            let mut t: f32 = 0.0
+            for i in 0..m { t = t - math.log_f32(p.data()[i * c + labels[i]] as f32) }
+            return Ok(tensor.from([(t / (m as f32)) as T], []))
+        }
+        _   => { }
+    }
+    let mut total = 0.0
+    for i in 0..m { total -= math.log(p.data()[i * c + labels[i]] as f64) }
     return Ok(tensor.from([(total / (m as f64)) as T], []))
 }
 

@@ -103,7 +103,7 @@ pub fn Complex[T].from_literal(lit: literal.Decimal) -> Result[Complex[T], Liter
         return Ok(Complex[T]{ re: x as T, im: T() })
     }
     let n = lit.digits.len()
-    let whole = if lit.scale as size >= n { 0 } else { n - lit.scale as size }
+    let whole = if lit.scale as int >= n { 0 } else { n - lit.scale as int }
     let mut v: i128 = 0
     for i in 0..n {
         let d = (lit.digits[i] - '0') as i128

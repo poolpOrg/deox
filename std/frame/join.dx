@@ -45,16 +45,16 @@ pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
         theirs.push(b)
     }
     let (left, right) = key_ids(mine, theirs, f.height, other.height)
-    let mut table = [u64, List[size]]{}
+    let mut table = [u64, List[int]]{}
     for j in 0..other.height {
         let id = right[j]
         if id != 0 {
-            if !table.contains(id) { table.insert(id, [size][]) }
+            if !table.contains(id) { table.insert(id, [int][]) }
             discard table.update(id, fn(rows) { rows.push(j) })
         }
     }
-    let mut rows = [size][]
-    let mut pairs = [Option[size]][]
+    let mut rows = [int][]
+    let mut pairs = [Option[int]][]
     for i in 0..f.height {
         let found = if left[i] == 0 { None } else { table.get(left[i]).copy() }
         match how {
@@ -105,7 +105,7 @@ pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
 
 // The numbers of the keys of each row of the two frames, numbered
 // together; 0 for a row with a null key.
-fn key_ids(mine: []Column, theirs: []Column, n: size, m: size) -> (List[u64], List[u64]) {
+fn key_ids(mine: []Column, theirs: []Column, n: int, m: int) -> (List[u64], List[u64]) {
     let mut left = [u64][]
     let mut right = [u64][]
     for k in 0..mine.len() {
@@ -146,7 +146,7 @@ fn combine(ids: []u64, more: []u64, seen: mut Map[(u64, u64), u64]) -> List[u64]
 }
 
 // The rows of c that pairs names, a null where it names none.
-fn (c: Column) gather_some(pairs: []Option[size]) -> Column {
+fn (c: Column) gather_some(pairs: []Option[int]) -> Column {
     let mut b = builder()
     for p in pairs {
         match p {

@@ -55,7 +55,7 @@ pub enum Rounding {
 pub enum Error {
     /// The text is not a number; at is the offset of the byte that is
     /// wrong, or the length of the text when it ends too soon.
-    Syntax(at: size)
+    Syntax(at: int)
     /// A NaN or an infinity, which has no integer or rational value.
     NotFinite
 }
@@ -69,10 +69,10 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The most bits a Float may have.
-pub let max_bits: size = 2147483647
+pub let max_bits: int = 2147483647
 
 /// A float of P bits of significand: see the package overview.
-pub struct Float[P: size] {
+pub struct Float[P: int] {
     kind: Kind
     // Never set on a NaN.
     neg: bool
@@ -83,7 +83,7 @@ pub struct Float[P: size] {
 }
 
 // P, checked: a Float[0] is refused at its first operation.
-fn prec_of[P: size]() -> size {
+fn prec_of[P: int]() -> int {
     assert(P >= 1 && P <= max_bits, f"bigfloat: the precision is {P} bits; a Float[P] has P from 1 to {max_bits}")
     return P
 }
@@ -93,14 +93,14 @@ fn (x: Float[P]) num() -> Num {
     return finite(x.neg, x.mant.copy(), x.exp as i128 - P as i128)
 }
 
-fn from_num[P: size](n: Num) -> Float[P] {
+fn from_num[P: int](n: Num) -> Float[P] {
     if !is_finite_k(n.kind) {
         return Float[P]{ kind: n.kind, neg: n.neg, exp: 0, mant: bigint.zero() }
     }
     return Float[P]{ kind: Kind.Finite, neg: n.neg, exp: (n.e + P as i128) as i64, mant: n.m.copy() }
 }
 
-fn from_rounded[P: size](r: Rounded) -> (Float[P], int) {
+fn from_rounded[P: int](r: Rounded) -> (Float[P], int) {
     return (from_num[P](r.num), r.t)
 }
 
@@ -206,7 +206,7 @@ pub fn Float[P].from_literal(lit: literal.Rational) -> Float[P]! {
 // Parts and tests
 
 /// P, the bits of the significand.
-pub fn (x: Float[P]) bits() -> size {
+pub fn (x: Float[P]) bits() -> int {
     return P
 }
 
@@ -339,13 +339,13 @@ pub fn (x: Float[P]) pow_round(n: u64, mode: Rounding) -> (Float[P], int) {
 }
 
 /// x at Q bits, rounded to nearest: exact when Q is at least P.
-pub fn (x: Float[P]) at[Q: size]() -> Float[Q] {
+pub fn (x: Float[P]) at[Q: int]() -> Float[Q] {
     let (r, _) = x.at_round[Q](Rounding.HalfEven)
     return r
 }
 
 /// x rounded to Q bits in mode, and the ternary value.
-pub fn (x: Float[P]) at_round[Q: size](mode: Rounding) -> (Float[Q], int) {
+pub fn (x: Float[P]) at_round[Q: int](mode: Rounding) -> (Float[Q], int) {
     return from_rounded[Q](round_num(x.num(), prec_of[Q](), mode))
 }
 
@@ -447,7 +447,7 @@ pub fn (x: Float[P]) to_f64_round(mode: Rounding) -> (f64, int) {
         if away(mode, half, rest, false, x.neg) { return (f64.from_bits(sign | 1), ternary(true, x.neg)) }
         return (f64.from_bits(sign), ternary(false, x.neg))
     }
-    let p: size = if room < 53 { room as size } else { 53 }
+    let p: int = if room < 53 { room as int } else { 53 }
     let (q, ex, t) = round_bits(x.neg, x.mant, x.exp as i128 - P as i128, false, p, mode)
     // q × 2^ex: its exponent as a double's, and its bits.
     let top_e = ex + q.bit_len() as i128
@@ -501,7 +501,7 @@ pub fn (x: Float[P]) to_rational() -> rational.Rational! {
     let e = x.exp as i128 - P as i128
     let mut num = x.mant.copy()
     let mut den = bigint.one()
-    if e >= 0 { num = num.shl(e as size) } else { den = den.shl((-e) as size) }
+    if e >= 0 { num = num.shl(e as int) } else { den = den.shl((-e) as int) }
     if x.neg { num = num.neg() }
     return Ok(rational.from_ratio(num, den) or panic("bigfloat: a denominator of zero"))
 }

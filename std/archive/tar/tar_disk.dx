@@ -212,9 +212,9 @@ fn place[R: io.Reader](r: mut Reader[R], dest: string, h: Header, o: Options, re
 /// was written before stays.
 pub fn extract[R: io.Reader](r: mut Reader[R], dest: string, o: Options) -> Report! {
     os.mkdir_all(dest)?
-    let mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
-    let mut dirs = List[(string, int, int)]()
-    let mut touched = Set[string]()
+    let mut rep = Report{ entries: 0, bytes: 0, failed: [Failure][] }
+    let mut dirs = [(string, int, int)][]
+    let mut touched = [string]{}
     let mut seen: int = 0
     while let Some(h) = r.next()? {
         seen += 1
