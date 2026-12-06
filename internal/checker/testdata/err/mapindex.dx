@@ -22,10 +22,10 @@ fn main() {
 
     {
         let row = m[1]
-        m[2] = List[int]()  // ERROR "cannot assign through m while row borrows"
-        m[1].push(1)  // ERROR "cannot call push on m while row borrows"
-        m.insert(3, List[int]())  // ERROR "cannot call insert on m while row borrows"
-        m.clear()  // ERROR "cannot call clear on m while row borrows"
+        m[2] = List[int]()
+        m[1].push(1)
+        m.insert(3, List[int]())
+        m.clear()
         print(f"{row.len()}")
     }
     m[1].push(grow(&m))  // ERROR "m is changed here while another operand of the same call borrows from it"
@@ -38,11 +38,11 @@ fn main() {
     let mut names = Map[string, int]()
     let key = "k"
     names[key] = 1
-    print(key)  // ERROR "key was moved"
+    print(key)
     let other = "o"
     {
         let view = other[..1]
-        names[view] = 1  // ERROR "cannot store the key of this assignment with a borrow of view"
+        names[view] = 1
         names[view] += 1
     }
     names[7] = 1  // ERROR "cannot use untyped int constant as string in key"

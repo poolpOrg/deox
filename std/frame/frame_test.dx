@@ -39,7 +39,7 @@ fn dec(s: string) -> decimal.Decimal {
 }
 
 fn every() -> List[Every] {
-    let mut out = List[Every]()
+    let mut out = [Every][]
     out.push(Every{ a: 1, b: -9000000000, c: -2147483648, d: 32767, e: -128, x: 2.5, y: 0.25, ok: true, name: "Smith, J.", price: dec("19.99"), at: time.datetime(2026, 11, 28, 12, 34, 56) })
     out.push(Every{ a: -2, b: 0, c: 7, d: -1, e: 127, x: -0.125, y: -1.5, ok: false, name: "", price: dec("1.5"), at: time.from_unix_nanos(-1) })
     out.push(Every{ a: 3, b: 9223372036854775807, c: 0, d: 0, e: 0, x: 1e300, y: 3.0, ok: true, name: "été", price: dec("-0.001"), at: time.date(1970, 1, 1) })
@@ -71,7 +71,7 @@ fn same_every(a: Every, b: Every) -> bool {
 }
 
 @test fn options_round_trip_with_nulls() -> ()! {
-    let mut rows = List[Maybe]()
+    let mut rows = [Maybe][]
     rows.push(Maybe{ a: Some(1), b: None, c: Some(5), d: None, e: Some(-3), x: None, y: Some(0.5), ok: Some(false), name: None, price: Some(dec("2.50")), at: None, skipped: Some("no") })
     rows.push(Maybe{ a: None, b: Some(8), c: None, d: Some(9), e: None, x: Some(1.25), y: None, ok: None, name: Some("x"), price: None, at: Some(time.date(2000, 2, 29)), skipped: None })
     let f = from_rows[Maybe](rows)?
@@ -129,7 +129,7 @@ fn same_every(a: Every, b: Every) -> bool {
 }
 
 @test fn rows_lists_every_mismatch() -> ()! {
-    let mut rows = List[Maybe]()
+    let mut rows = [Maybe][]
     rows.push(Maybe{ a: None, b: Some(1), c: None, d: None, e: None, x: Some(1.0), y: None, ok: None, name: Some("n"), price: None, at: None, skipped: None })
     let f = from_rows[Maybe](rows)?.without(["d"])?
     match f.rows[Every]() {
@@ -184,14 +184,14 @@ struct Instant {
 }
 
 @test fn from_rows_overflows() -> ()! {
-    let mut ps = List[Price]()
+    let mut ps = [Price][]
     ps.push(Price{ price: dec("12345678901234567890123456789012345678") })
     ps.push(Price{ price: dec("0.5") })
     match from_rows[Price](ps) {
         Ok(_)  => panic("38 digits at scale 1")
         Err(e) => assert(e.message() == "frame: the value of column \"price\" at row 0 does not fit", e.message())
     }
-    let mut ws = List[Instant]()
+    let mut ws = [Instant][]
     ws.push(Instant{ at: time.date(2262, 4, 11) })
     ws.push(Instant{ at: time.date(2263, 1, 1) })
     match from_rows[Instant](ws) {
@@ -213,7 +213,7 @@ struct Tagged {
     assert(s[0].kind.name() == "i64" && s[1].kind.name() == "str", "types")
     let e = schema[Every]()
     assert(e[9].kind.name() == "decimal[38,0]" && e[10].kind.name() == "datetime[ns, UTC]" && e[6].kind.name() == "f64", "the other types")
-    let mut ts = List[Tagged]()
+    let mut ts = [Tagged][]
     ts.push(Tagged{ quantity: 4, sym: "EUR" })
     let f = from_rows[Tagged](ts)?
     let fs = f.schema()
@@ -223,7 +223,7 @@ struct Tagged {
 }
 
 fn tagged(n: int) -> Frame {
-    let mut ts = List[Tagged]()
+    let mut ts = [Tagged][]
     for i in 0..n { ts.push(Tagged{ quantity: i as i64, sym: f"s{i}" }) }
     return match from_rows[Tagged](ts) {
         Ok(f)  => f
@@ -274,10 +274,10 @@ fn tagged(n: int) -> Frame {
         Ok(_)  => panic("different order")
         Err(e) => assert(e.message() == "frame: column 0 of frame 1 of concat is \"sym\" where frame 0 has \"qty\"; pick the columns in the same order", e.message())
     }
-    let mut ps = List[Price]()
+    let mut ps = [Price][]
     ps.push(Price{ price: dec("1.5") })
     let p1 = from_rows[Price](ps)?
-    let mut qs = List[Price]()
+    let mut qs = [Price][]
     qs.push(Price{ price: dec("1.25") })
     let p2 = from_rows[Price](qs)?
     match concat([p1, p2]) {
@@ -289,7 +289,7 @@ fn tagged(n: int) -> Frame {
 }
 
 @test fn concat_keeps_nulls() -> ()! {
-    let mut rows = List[Maybe]()
+    let mut rows = [Maybe][]
     rows.push(Maybe{ a: Some(1), b: None, c: None, d: None, e: None, x: None, y: None, ok: Some(true), name: Some("a"), price: Some(dec("1.0")), at: None, skipped: None })
     rows.push(Maybe{ a: None, b: Some(2), c: None, d: None, e: None, x: None, y: None, ok: None, name: None, price: None, at: None, skipped: None })
     let f = from_rows[Maybe](rows)?
@@ -313,7 +313,7 @@ fn tagged(n: int) -> Frame {
     let f = tagged(12)
     let want = "shape: (12, 2)\n┌─────┬─────┐\n│ qty ┆ sym │\n│ --- ┆ --- │\n│ i64 ┆ str │\n╞═════╪═════╡\n│ 0   ┆ s0  │\n│ 1   ┆ s1  │\n│ 2   ┆ s2  │\n│ 3   ┆ s3  │\n│ 4   ┆ s4  │\n│ …   ┆ …   │\n│ 7   ┆ s7  │\n│ 8   ┆ s8  │\n│ 9   ┆ s9  │\n│ 10  ┆ s10 │\n│ 11  ┆ s11 │\n└─────┴─────┘"
     assert(f.format() == want, f.format())
-    let mut rows = List[Maybe]()
+    let mut rows = [Maybe][]
     rows.push(Maybe{ a: None, b: Some(1), c: None, d: None, e: None, x: None, y: None, ok: None, name: None, price: None, at: None, skipped: None })
     let n = from_rows[Maybe](rows)?.pick(["a", "b"])?
     assert(n.format() == "shape: (1, 2)\n┌──────┬─────┐\n│ a    ┆ b   │\n│ ---  ┆ --- │\n│ i64  ┆ i64 │\n╞══════╪═════╡\n│ null ┆ 1   │\n└──────┴─────┘", n.format())

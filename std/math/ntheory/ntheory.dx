@@ -170,7 +170,7 @@ pub fn sqrt_mod(a: bigint.Int, p: bigint.Int) -> bigint.Int? {
 /// zero.
 pub fn divisors(n: bigint.Int) -> List[bigint.Int] {
     let fs = factor(n)
-    let mut ds = List[bigint.Int]()
+    let mut ds = [bigint.Int][]
     ds.push(bigint.one())
     for (p, e) in fs {
         let count = ds.len()

@@ -18,7 +18,7 @@ struct Row {
 }
 
 fn table() -> List[Row] {
-    let mut out = List[Row]()
+    let mut out = [Row][]
     out.push(Row{ a: 7, b: 2, x: 0.1, y: 0.2, p: dec("19.99"), q: dec("0.125"), s: "EUR", t: "USD", ok: true, on: true, at: time.date(2026, 1, 1), n: Some(1), m: Some(dec("1.5")) })
     out.push(Row{ a: -7, b: 2, x: -1.5, y: 1.5, p: dec("-3.10"), q: dec("-3.1"), s: "USD", t: "USD", ok: false, on: true, at: time.date(2025, 6, 30), n: None, m: None })
     out.push(Row{ a: 0, b: -3, x: 1e300, y: 1e300, p: dec("0"), q: dec("2"), s: "", t: "eur", ok: true, on: false, at: time.date(2026, 1, 1), n: Some(-4), m: Some(dec("-0.25")) })
@@ -35,7 +35,7 @@ fn frame_of() -> Frame {
 
 fn ints(f: Frame, e: Expr) -> List[i64]! {
     let g = f.project([e.copy()])?
-    let mut out = List[i64]()
+    let mut out = [i64][]
     for v in g.cols[0].i64s() { out.push(v) }
     return Ok(out)
 }

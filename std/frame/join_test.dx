@@ -13,7 +13,7 @@ struct R {
 }
 
 fn lefts() -> List[L] {
-    let mut out = List[L]()
+    let mut out = [L][]
     let mut g = Lcg{ s: 9 }
     for i in 0..40 as size {
         out.push(L{ k: if i % 9 == 4 { None } else { Some((g.next() % 8) as i64) }, s: if g.next() % 2 == 0 { "a" } else { "b" }, v: i as i64 })
@@ -22,7 +22,7 @@ fn lefts() -> List[L] {
 }
 
 fn rights() -> List[R] {
-    let mut out = List[R]()
+    let mut out = [R][]
     let mut g = Lcg{ s: 10 }
     for i in 0..25 as size {
         out.push(R{ k: if i % 7 == 2 { None } else { Some((g.next() % 10) as i64) }, s: if g.next() % 3 == 0 { "a" } else { "b" }, w: if i % 5 == 0 { None } else { Some(i as f64) } })

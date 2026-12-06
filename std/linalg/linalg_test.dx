@@ -5,10 +5,10 @@ import "math"
 import "math/complex"
 import "tensor"
 
-let three: size = 3
-let n8: size = 8
+let three: int = 3
+let n8: int = 8
 
-fn mat(rows: size, cols: size, f: fn(size, size) -> f64) -> tensor.Tensor[f64] {
+fn mat(rows: int, cols: int, f: fn(int, int) -> f64) -> tensor.Tensor[f64] {
     let mut xs = List[f64].with_capacity(rows * cols)
     for i in 0..rows {
         for j in 0..cols { xs.push(f(i, j)) }
@@ -19,7 +19,7 @@ fn mat(rows: size, cols: size, f: fn(size, size) -> f64) -> tensor.Tensor[f64] {
 // Entries spread over [-1, 1] by a function of i and j that does not
 // separate into one of i and one of j, so that the matrix has full
 // rank: sin(7i + 3j) would have rank 2.
-fn spread(i: size, j: size) -> f64 {
+fn spread(i: int, j: int) -> f64 {
     return math.sin(((i + 1) * (j + 2) * (i + j + 3)) as f64)
 }
 
@@ -27,7 +27,7 @@ fn near(got: f64, want: f64, tol: f64, what: string) {
     assert(math.abs(got - want) <= tol, f"{what}: {got}, want {want} within {tol}")
 }
 
-fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: size, k: size, n: size) -> List[f64] {
+fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: int, k: int, n: int) -> List[f64] {
     let mut out = List[f64].filled(m * n, 0.0)
     for i in 0..m {
         for j in 0..n {
@@ -44,9 +44,9 @@ fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: si
 }
 
 @test fn gemm_against_the_definition() {
-    let m: size = 5
-    let k: size = 7
-    let n: size = 4
+    let m: int = 5
+    let k: int = 7
+    let n: int = 4
     let eps = 2.220446049250313e-16
     for ta in [false, true] {
         for tb in [false, true] {
@@ -81,18 +81,18 @@ fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: si
     let got = gemv(1.5, a, x, -1.0, y)
     for i in 0..three {
         let mut s = 0.0
-        for j in 0..4 { s = s + a.at([i, j as size]) * x.at([j as size]) }
+        for j in 0..4 { s = s + a.at([i, j as int]) * x.at([j as int]) }
         near(got.at([i]), 1.5 * s - 1.0, 1e-14, f"gemv[{i}]")
     }
 }
 
 // The Hilbert matrix, 1 / (i + j + 1): ill conditioned, about 1.5e7 at 6.
-fn hilbert(i: size, j: size) -> f64 {
+fn hilbert(i: int, j: int) -> f64 {
     return 1.0 / (i + j + 1) as f64
 }
 
 @test fn solve_a_hilbert_system() {
-    let n: size = 6
+    let n: int = 6
     let h = mat(n, n, hilbert)
     // b = H (1, ..., 1), so x is all ones, to cond(H) eps.
     let mut b = List[f64].filled(n, 0.0)
@@ -131,7 +131,7 @@ fn hilbert(i: size, j: size) -> f64 {
 
 // The second difference, 2 on the diagonal and -1 beside it: its
 // eigenvalues are 2 - 2 cos(k pi / (n + 1)), k from 1 to n.
-fn second_difference(i: size, j: size) -> f64 {
+fn second_difference(i: int, j: int) -> f64 {
     if i == j { return 2.0 }
     if i + 1 == j || j + 1 == i { return -1.0 }
     return 0.0
@@ -203,7 +203,7 @@ fn residuals(a: tensor.Tensor[f64], e: Eig, tol: f64, what: string) {
 
 @test fn eig_of_a_general_matrix() {
     // Entries without structure: real eigenvalues and complex pairs.
-    let n: size = 7
+    let n: int = 7
     let a = mat(n, n, spread)
     let e = eig(a) or panic("eig")
     residuals(a, e, 1e-12, "spread")

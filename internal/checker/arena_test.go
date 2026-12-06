@@ -114,7 +114,8 @@ fn main() {
 		19: "field f of the @arena struct WithFile is os.File, which closes what it holds when it is dropped",
 		22: "field e of the @arena struct WithError is Error, which is an interface",
 		25: "field f of the @arena struct WithClosure is fn() -> int, which is a closure",
-		34: "cannot pass s by own with a borrow of n",
+		// 34, keep(n.name): a string is a value, and the call is given a
+		// copy of the field (#608 step 9c).
 	})
 }
 

@@ -12,7 +12,7 @@ struct Trade {
 fn trades() -> List[Trade] {
     let accounts: [6]string = ["zed", "amy", "bob", "amy", "", "zed"]
     let symbols: [3]string = ["EUR", "USD", "GBP"]
-    let mut out = List[Trade]()
+    let mut out = [Trade][]
     let mut g = Lcg{ s: 5 }
     for k in 0..120 as size {
         let a = accounts[(g.next() % 6) as size]
@@ -69,14 +69,14 @@ struct Acc {
         col("fee").count().alias("n_fee"),
     ])?
     // The groups in the order of their first row.
-    let mut order = List[string]()
-    let mut accs = Map[string, Acc]()
+    let mut order = [string][]
+    let mut accs = [string, Acc]{}
     for r in rows {
         let k = key(r.account)
         let notional = decimal.from_i64(r.qty).mul(r.price) or panic("qty * price")
         if !accs.contains(k) {
             order.push(k.copy())
-            accs.insert(k.copy(), Acc{ n: 0, qty: 0, notional: decimal.zero(), fees: List[f64](), symbols: Set[string](), first: r.qty, last: r.qty, min: r.price, max: r.price })
+            accs.insert(k.copy(), Acc{ n: 0, qty: 0, notional: decimal.zero(), fees: [f64][], symbols: [string]{}, first: r.qty, last: r.qty, min: r.price, max: r.price })
         }
         discard accs.update(k, fn(a) {
             a.qty += r.qty
@@ -118,7 +118,7 @@ struct Pt {
 }
 
 fn pts() -> Frame {
-    let mut rows = List[Pt]()
+    let mut rows = [Pt][]
     rows.push(Pt{ a: Some(1), b: "x", x: Some(2.0), d: Some(dec("1.00")) })
     rows.push(Pt{ a: None, b: "y", x: Some(0.0 / 0.0), d: Some(dec("2.00")) })
     rows.push(Pt{ a: Some(1), b: "y", x: None, d: None })
@@ -268,8 +268,8 @@ fn pts() -> Frame {
     ])?
     let sym = g.column("symbol")?
     for i in 0..g.height() {
-        let mut fees = List[f64]()
-        let mut qty = List[f64]()
+        let mut fees = [f64][]
+        let mut qty = [f64][]
         for r in rows {
             if r.symbol != sym.str_at(i) { continue }
             if let Some(x) = r.fee { fees.push(x) }

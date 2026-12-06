@@ -42,7 +42,7 @@ fn sound(n: int, low: mut size, marks: mut List[int]) -> int {
 
 fn depth(n: int) -> int {
     let mut low: size = 0
-    let mut marks = List[int]()
+    let mut marks = [int][]
     return sound(n, &low, &marks)
 }
 
@@ -51,7 +51,7 @@ fn depth(n: int) -> int {
 // build does, so the tests below ask instead of assuming.
 fn level_cost() -> size {
     let mut low: size = 0
-    let mut marks = List[int]()
+    let mut marks = [int][]
     let before = stack_remaining()
     sound(64, &low, &marks)
     return (before - low) / 64 + 1
@@ -67,7 +67,7 @@ fn levels_that_fit(cost: size) -> int {
     let here = stack_remaining()
     assert(here > 65536, f"a test starts with room: {here}")
     let mut low: size = 0
-    let mut marks = List[int]()
+    let mut marks = [int][]
     sound(64, &low, &marks)
     assert(low < here && here - low < 65536, f"sixty-four levels down there is less, by what they cost: {here} then {low}")
     assert(stack_remaining() == here, "and the same again once they have returned")
@@ -82,7 +82,7 @@ fn levels_that_fit(cost: size) -> int {
     let deep = with_stack_get(64 << 20, fn() => levels_that_fit(cost))
     assert(deep > 4 * mine && deep > 100000, f"64 MiB hold {deep} levels of {cost} bytes, the test's own stack {mine}")
     assert(with_stack_get(64 << 20, fn() => depth(deep)) == deep, f"{deep} levels on 64 MiB")
-    let mut marks = List[int]()
+    let mut marks = [int][]
     let mut low: size = 0
     with_stack(64 << 20, fn() { sound(deep, &low, &marks) })
     assert(marks.len() == (deep / 100000) as size && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
@@ -91,7 +91,7 @@ fn levels_that_fit(cost: size) -> int {
 
 @test fn with_stack_returns_what_the_closure_returns() -> Result[(), string] {
     let words = with_stack_get(1 << 20, fn() {
-        let mut out = List[string]()
+        let mut out = [string][]
         out.push("an owned value")
         out.push("crosses back")
         return out

@@ -19,14 +19,14 @@ pub enum Error {
     NoBracket(fa: f64, fb: f64)
     /// The limit of iterations or evaluations was reached; x is the
     /// last point, or the best.
-    NotConverged(evals: size, x: List[f64])
+    NotConverged(evals: int, x: List[f64])
     /// The method stopped making progress before the tolerance, after
     /// this many evaluations: the line search found no step, or the
     /// hybrid method's steps no longer reduce the residuals. x is the
     /// last point.
-    NoProgress(evals: size, x: List[f64])
+    NoProgress(evals: int, x: List[f64])
     /// Newton's linear system was singular at this iteration.
-    Singular(iteration: size)
+    Singular(iteration: int)
     /// f was NaN or infinite at x.
     NotFinite(x: List[f64])
 }
@@ -65,7 +65,7 @@ pub struct Scalar {
     /// f at it.
     pub f: f64
     /// The iterations taken.
-    pub iterations: size
+    pub iterations: int
     /// The evaluations of f.
-    pub f_evals: size
+    pub f_evals: int
 }

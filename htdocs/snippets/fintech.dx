@@ -7,7 +7,7 @@ import "time"
 import "time/business"
 import "time/daycount"
 
-fn split(total: decimal.Decimal, count: int) -> Result[decimal.Decimal, Error] {
+fn split(total: decimal.Decimal, count: int) -> decimal.Decimal! {
     // Division cannot be exact, so the scale and the rounding are named.
     return Ok(total.div(decimal.from_int(count), 2, decimal.Rounding.HalfEven)?)
 }
@@ -21,7 +21,7 @@ fn order() -> decimal.Decimal {
     return price * 3 + fee
 }
 
-fn cents(balance: i64, fee: i64) -> Option[i64] {
+fn cents(balance: i64, fee: i64) -> i64? {
     return i64.checked_sub(balance, fee)  // None instead of a wrong number
 }
 
@@ -34,7 +34,7 @@ fn in_cents(price: i64[EUR]) -> i64[eur_cent] {
     return i64[eur_cent].rescale(price)  // times 100, exactly
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let total = decimal.parse("100.00")?
     print(f"{split(total, 3)?}")  // 33.33
     print(f"{cents(5, 7) or 0}")
@@ -51,7 +51,7 @@ struct Trade {
 }
 
 // A header, then a record per trade, each read into a Trade.
-fn trades(text: string) -> Result[List[Trade], Error] {
+fn trades(text: string) -> List[Trade]! {
     return Ok(csv.decode[Trade](text)?)
 }
 
@@ -63,12 +63,12 @@ fn next_month(d: time.Day) -> time.Day {
 
 // T+2: the second business day after the trade, over a calendar the
 // program loaded.
-fn settlement(cal: business.Calendar, trade: time.Day) -> Result[time.Day, Error] {
+fn settlement(cal: business.Calendar, trade: time.Day) -> time.Day! {
     return Ok(cal.add_business_days(trade, 2)?)
 }
 
 // ACT/360 interest, exact until the one rounding named.
-fn interest(owed: decimal.Decimal, start: time.Day, end: time.Day) -> Result[decimal.Decimal, Error] {
+fn interest(owed: decimal.Decimal, start: time.Day, end: time.Day) -> decimal.Decimal! {
     let yf = daycount.Convention.Act360.fraction(start, end)?
     return Ok(yf.of(owed, 2, decimal.Rounding.HalfEven)?)
 }

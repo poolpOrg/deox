@@ -25,8 +25,8 @@ pub enum How {
 /// has as well taking "_right"; Semi and Anti keep f's alone.
 pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
     if on.len() == 0 { return Err(mistyped("a join on no columns; name the key columns in on")) }
-    let mut mine = List[Column]()
-    let mut theirs = List[Column]()
+    let mut mine = [Column][]
+    let mut theirs = [Column][]
     for k in on {
         let i = f.index_of(k) or return Err(f.no_column(k))
         let j = other.index_of(k) or return Err(other.no_column(k))
@@ -45,16 +45,16 @@ pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
         theirs.push(b)
     }
     let (left, right) = key_ids(mine, theirs, f.height, other.height)
-    let mut table = Map[u64, List[size]]()
+    let mut table = [u64, List[size]]{}
     for j in 0..other.height {
         let id = right[j]
         if id != 0 {
-            if !table.contains(id) { table.insert(id, List[size]()) }
+            if !table.contains(id) { table.insert(id, [size][]) }
             discard table.update(id, fn(rows) { rows.push(j) })
         }
     }
-    let mut rows = List[size]()
-    let mut pairs = List[Option[size]]()
+    let mut rows = [size][]
+    let mut pairs = [Option[size]][]
     for i in 0..f.height {
         let found = if left[i] == 0 { None } else { table.get(left[i]).copy() }
         match how {
@@ -81,7 +81,7 @@ pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
             }
         }
     }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for c in f.cols { cols.push(c.gather(rows)) }
     match how {
         Semi | Anti => return Ok(Frame{ cols: cols, height: rows.len() })
@@ -106,8 +106,8 @@ pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
 // The numbers of the keys of each row of the two frames, numbered
 // together; 0 for a row with a null key.
 fn key_ids(mine: []Column, theirs: []Column, n: size, m: size) -> (List[u64], List[u64]) {
-    let mut left = List[u64]()
-    let mut right = List[u64]()
+    let mut left = [u64][]
+    let mut right = [u64][]
     for k in 0..mine.len() {
         let mut both = ids_of([mine[k].copy(), theirs[k].copy()])
         let b = both.remove(1)
@@ -116,7 +116,7 @@ fn key_ids(mine: []Column, theirs: []Column, n: size, m: size) -> (List[u64], Li
             left = a
             right = b
         } else {
-            let mut seen = Map[(u64, u64), u64]()
+            let mut seen = [(u64, u64), u64]{}
             left = combine(left, a, &seen)
             right = combine(right, b, &seen)
         }

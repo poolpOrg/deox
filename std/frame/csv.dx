@@ -120,9 +120,9 @@ fn (f: own Filler) finish() -> Column {
 
 // Where each field of the schema is in the header.
 fn places(header: csv.Record, schema: []Field) -> List[size]! {
-    let mut names = List[string]()
+    let mut names = [string][]
     for i in 0..header.len() { names.push(header.field(i).copy()) }
-    let mut at = List[size]()
+    let mut at = [size][]
     for s in schema {
         let mut found: size? = None
         for i in 0..names.len() {
@@ -150,7 +150,7 @@ pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = ',') 
     let mut header = csv.record()
     if !next(&r, &header)? { return Err(Unreadable(why: "the text has no header; its first record names the columns")) }
     let at = places(header, schema)?
-    let mut fill = List[Filler]()
+    let mut fill = [Filler][]
     for s in schema { fill.push(filler(s.name, s.kind)) }
     let mut rec = csv.record()
     let mut n: size = 0
@@ -158,7 +158,7 @@ pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = ',') 
         for k in 0..fill.len() { fill[k].push(rec.field(at[k]), r.line())? }
         n += 1
     }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for f in fill.into_iter() { cols.push(f.finish()) }
     return Ok(Frame{ cols: cols, height: n })
 }
@@ -219,9 +219,9 @@ pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8
     r.delimiter = delimiter
     let mut header = csv.record()
     if !next(&r, &header)? { return Err(Unreadable(why: "the text has no header; its first record names the columns")) }
-    let mut first = List[csv.Record]()
-    let mut lines = List[size]()
-    let mut guesses = List[Guess]()
+    let mut first = [csv.Record][]
+    let mut lines = [size][]
+    let mut guesses = [Guess][]
     for _ in 0..header.len() { guesses.push(Empty) }
     while first.len() < rows {
         let mut rec = csv.record()
@@ -230,7 +230,7 @@ pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8
         first.push(rec)
         lines.push(r.line())
     }
-    let mut fill = List[Filler]()
+    let mut fill = [Filler][]
     for k in 0..header.len() {
         let kind = match guesses[k] {
             Int        => Type.I64
@@ -258,9 +258,9 @@ pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8
         }
         n += 1
     }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for f in fill.into_iter() { cols.push(f.finish()) }
-    let mut names = List[string]()
+    let mut names = [string][]
     for c in cols {
         for m in names {
             if m == c.name { return Err(Duplicate(name: c.name.copy())) }
@@ -298,10 +298,10 @@ fn (c: Column) field_text(i: size) -> string {
 /// The frame as CSV, a header and a record for each row, a null an
 /// empty field: what read_csv reads back, floats to the last bit.
 pub fn (f: Frame) to_csv() -> string {
-    let mut recs = List[List[string]]()
+    let mut recs = [List[string]][]
     recs.push(f.columns())
     for i in 0..f.height {
-        let mut rec = List[string]()
+        let mut rec = [string][]
         for c in f.cols { rec.push(c.field_text(i)) }
         recs.push(rec)
     }
@@ -311,10 +311,10 @@ pub fn (f: Frame) to_csv() -> string {
 /// Writes the frame to dst as to_csv makes it, a thousand rows at a
 /// time.
 pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -> ()! {
-    let mut recs = List[List[string]]()
+    let mut recs = [List[string]][]
     recs.push(f.columns())
     for i in 0..f.height {
-        let mut rec = List[string]()
+        let mut rec = [string][]
         for c in f.cols { rec.push(c.field_text(i)) }
         recs.push(rec)
         if recs.len() == 1000 || i + 1 == f.height {

@@ -20,7 +20,7 @@ import "linalg/blas"
 pub enum Error {
     /// The matrix is singular: the pivot of this column, counted from 0,
     /// is zero.
-    Singular(pivot: size)
+    Singular(pivot: int)
     /// The QR iteration did not converge in its bound of sweeps.
     NotConverged(sweeps: int)
 }
@@ -33,23 +33,23 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-let one: size = 1
-let two: size = 2
+let one: int = 1
+let two: int = 2
 
-fn want_rank[T: numeric](t: tensor.Tensor[T], rank: size, what: string) {
+fn want_rank[T: numeric](t: tensor.Tensor[T], rank: int, what: string) {
     if t.rank() != rank {
         panic(f"linalg: {what} is {t.shape_text()}, and wants rank {rank}")
     }
 }
 
-fn want_square[T: numeric](t: tensor.Tensor[T], what: string) -> size {
+fn want_square[T: numeric](t: tensor.Tensor[T], what: string) -> int {
     want_rank(t, two, what)
     let s = t.shape()
     if s[0] != s[1] { panic(f"linalg: {what} is {t.shape_text()}, and wants a square matrix") }
     return s[0]
 }
 
-fn op_dims[T: numeric](t: tensor.Tensor[T], tr: bool) -> (size, size) {
+fn op_dims[T: numeric](t: tensor.Tensor[T], tr: bool) -> (int, int) {
     let s = t.shape()
     return if tr { (s[1], s[0]) } else { (s[0], s[1]) }
 }
@@ -178,16 +178,16 @@ fn portable_gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T],
 /// An LU factorization with partial pivoting, P a = L U, for solving
 /// with many right-hand sides.
 pub struct LU {
-    n: size
+    n: int
     lu: List[f64]
-    piv: List[size]
+    piv: List[int]
 }
 
 /// The factorization of a square a, or Singular with the column whose
 /// pivot is zero.
 pub fn lu(a: tensor.Tensor[f64]) -> LU! {
     let n = want_square(a, "lu's a")
-    let mut f = LU{ n: n, lu: a.copy().into_list(), piv: List[size].filled(n, 0) }
+    let mut f = LU{ n: n, lu: a.copy().into_list(), piv: List[int].filled(n, 0) }
     match lu_in(&f.lu[..], &f.piv[..], n) {
         Some(p) => return Err(Error.Singular(p))
         None    => return Ok(f)
@@ -229,7 +229,7 @@ pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tensor[f64]
         let mut ad = a.copy().into_list()
         let mut x = b.copy().into_list()
         let info = blas.dgesv(n, r, &ad[..], &x[..])
-        if info > 0 { return Err(Error.Singular(info as size - 1)) }
+        if info > 0 { return Err(Error.Singular(info as int - 1)) }
         return Ok(tensor.from_list(x, b.shape()))
     }
     let f = lu(a)?
@@ -242,8 +242,8 @@ pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tensor[f64]
 /// zero, if one is; the factorization is finished all the same. For a
 /// small system solved in a loop, as std/ode's Radau solves one a step:
 /// it allocates nothing, and gives the same bits in every build.
-pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -> size? {
-    let mut zero: size? = None
+pub fn lu_in(a: mut []f64, piv: mut []int, n: int) -> int? {
+    let mut zero: int? = None
     for k in 0..n {
         let mut p = k
         let mut best = math.abs(a[k * n + k])
@@ -279,7 +279,7 @@ pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -> size? {
 }
 
 /// Solves a x = b in place from `lu_in`'s factors and pivots.
-pub fn lu_solve_in(a: []f64, piv: []size, n: size, b: mut []f64) {
+pub fn lu_solve_in(a: []f64, piv: []int, n: int, b: mut []f64) {
     for k in 0..n {
         let p = piv[k]
         if p != k {
@@ -316,8 +316,8 @@ fn cdiv(ar: f64, ai: f64, br: f64, bi: f64) -> (f64, f64) {
 
 /// `lu_in` over complex numbers, their real and imaginary parts in two
 /// slices, pivoting on |re| + |im| as LAPACK's zgetrf does.
-pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -> size? {
-    let mut zero: size? = None
+pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []int, n: int) -> int? {
+    let mut zero: int? = None
     for k in 0..n {
         let mut p = k
         let mut best = math.abs(re[k * n + k]) + math.abs(im[k * n + k])
@@ -364,7 +364,7 @@ pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -> size? {
 
 /// Solves a x = b in place from `clu_in`'s factors, b's real and
 /// imaginary parts in two slices.
-pub fn clu_solve_in(re: []f64, im: []f64, piv: []size, n: size, br: mut []f64, bi: mut []f64) {
+pub fn clu_solve_in(re: []f64, im: []f64, piv: []int, n: int, br: mut []f64, bi: mut []f64) {
     for k in 0..n {
         let p = piv[k]
         if p != k {

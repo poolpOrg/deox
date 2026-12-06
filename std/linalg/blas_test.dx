@@ -11,7 +11,7 @@ import "linalg/blas"
 }
 
 @test fn lapack_solve_against_the_deoxlang_lu() {
-    let n: size = 9
+    let n: int = 9
     let a = mat(n, n, spread)
     let b = tensor.from_list(List[f64].filled(n, 1.0), [n])
     let x = solve(a, b) or panic("dgesv")
@@ -21,7 +21,7 @@ import "linalg/blas"
 }
 
 @test fn lapack_eigenvalues_against_the_deoxlang_ones() {
-    let n: size = 8
+    let n: int = 8
     let s = mat(n, n, second_difference)
     let l = eigh(s) or panic("dsyev")
     let p = portable_eigh(s) or panic("tql2")

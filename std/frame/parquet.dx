@@ -84,7 +84,7 @@ pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -> Frame! {
         Ok(f)  => f
         Err(e) => return Err(unreadable(e))
     }
-    let mut names = List[string]()
+    let mut names = [string][]
     for c in f.columns() { names.push(c.name.copy()) }
     return frame_of_file(f, names)
 }
@@ -96,13 +96,13 @@ pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []st
         Ok(f)  => f
         Err(e) => return Err(unreadable(e))
     }
-    let mut names = List[string]()
+    let mut names = [string][]
     for c in columns { names.push(c.copy()) }
     return frame_of_file(f, names)
 }
 
 fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Frame! {
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for n in names {
         for c in cols {
             if c.name == n { return Err(Duplicate(name: n.copy())) }
@@ -119,7 +119,7 @@ fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Frame! 
 
 // The column as a chunk to write.
 fn (c: Column) chunk() -> parquet.Chunk {
-    let mut valid = List[bool]()
+    let mut valid = [bool][]
     if c.nulls > 0 {
         for i in 0..c.len { valid.push(!c.null(i)) }
     }
@@ -169,7 +169,7 @@ fn (c: Column) chunk() -> parquet.Chunk {
 /// Time as a TIMESTAMP of nanoseconds in UTC; a row group per million
 /// rows. What read_parquet reads back as this frame.
 pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -> string! {
-    let mut chunks = List[parquet.Chunk]()
+    let mut chunks = [parquet.Chunk][]
     for c in f.cols { chunks.push(c.chunk()) }
     return match parquet.encode(chunks, codec) {
         Ok(s)  => Ok(s)

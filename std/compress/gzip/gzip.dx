@@ -27,7 +27,7 @@ pub enum Error {
     Length
     /// The file ends inside a member, the one numbered member from
     /// 1: at is how many bytes of the file there were.
-    Truncated(at: size, member: size)
+    Truncated(at: int, member: int)
     /// The source or the sink failed.
     Io(io.Error)
 }
@@ -108,7 +108,7 @@ fn push_header(sb: mut string, h: Header, level: int) -> ()! {
 }
 
 // zero_at finds the NUL that ends a name or comment starting at `at`.
-fn zero_at(data: string, at: size) -> size? {
+fn zero_at(data: string, at: int) -> int? {
     for i in at..data.len() {
         if data[i] == 0 { return Some(i) }
     }
@@ -117,7 +117,7 @@ fn zero_at(data: string, at: size) -> size? {
 
 // parse_header reads the member header at the start of data and
 // returns it with its length, or None when data ends inside it.
-fn parse_header(data: string) -> (Header, size)?! {
+fn parse_header(data: string) -> (Header, int)?! {
     let n = data.len()
     if n >= 1 && data[0] != 0x1f || n >= 2 && data[1] != 0x8b { return Err(Header(why: "not a gzip file")) }
     if n >= 3 && data[2] != 8 { return Err(Header(why: "an unknown compression method")) }
@@ -127,10 +127,10 @@ fn parse_header(data: string) -> (Header, size)?! {
     let mut h = header()
     h.mtime = binary.u32_le(data, 4)
     h.os = data[9]
-    let mut at: size = 10
+    let mut at: int = 10
     if flags & flag_extra != 0 {
         if at + 2 > n { return Ok(None) }
-        let len = binary.u16_le(data, at) as size
+        let len = binary.u16_le(data, at) as int
         if at + 2 + len > n { return Ok(None) }
         h.extra = data[at + 2..at + 2 + len].copy()
         at += 2 + len
@@ -181,10 +181,10 @@ pub fn compress_with(data: string, level: int, h: Header) -> string! {
 /// Decompresses a gzip file, every member of it, checking each
 /// member's CRC-32 and length. Anything after the last member is an
 /// error. The output is limited to max bytes in all.
-pub fn decompress(data: string, max: size = flate.default_max_output) -> string! {
+pub fn decompress(data: string, max: int = flate.default_max_output) -> string! {
     let mut parts = List[string]()
-    let mut total: size = 0
-    let mut at: size = 0
+    let mut total: int = 0
+    let mut at: int = 0
     loop {
         let member = parts.len() + 1
         let (_, hlen) = parse_header(data[at..])? or return Err(Truncated(at: data.len(), member: member))
@@ -209,8 +209,8 @@ pub fn decompress(data: string, max: size = flate.default_max_output) -> string!
 }
 
 // How much the Reader decodes, and the Writer gathers, at a time.
-let chunk: size = 65536
-let gather: size = 262144
+let chunk: int = 65536
+let gather: int = 262144
 
 let at_header: int = 0
 let at_body: int = 1
@@ -224,7 +224,7 @@ pub struct Reader[R: io.Reader] {
     src: R
     src_ended: bool
     /// How many bytes the source has given.
-    fed: size
+    fed: int
     z: flate.Inflater
     /// Input read past what the decoder wanted: a header in pieces,
     /// the trailer, the next member.
@@ -235,8 +235,8 @@ pub struct Reader[R: io.Reader] {
     ready: string
     state: int
     crc: u32
-    count: size
-    members: size
+    count: int
+    members: int
     head: Header
     why: string
 }
@@ -339,7 +339,7 @@ fn (r: mut Reader[R]) step() -> ()! {
 /// a member are returned before its checksum has been read, so a file
 /// is known to be good only once the end has been reached. A max of 0
 /// reads nothing and returns "" at once (io.Reader).
-pub fn (r: mut Reader[R]) read_some(max: size) -> string! {
+pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
     if max == 0 { return Ok("") }
     r.step()?
     let n = if max < r.ready.len() { max } else { r.ready.len() }
@@ -351,7 +351,7 @@ pub fn (r: mut Reader[R]) read_some(max: size) -> string! {
 /// read_some as the io.Reader interface spells it. Data that is not
 /// what the format allows comes back as io.Error.Data with the reason,
 /// which failure() has as well.
-pub fn (r: mut Reader[R]) read(max: size) -> Result[string, io.Error] {
+pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
     return match r.read_some(max) {
         Ok(s)  => Ok(s)
         Err(e) => {
@@ -386,9 +386,9 @@ pub struct Writer[W: io.Writer] {
     started: bool
     closed: bool
     pending: List[string]
-    held: size
+    held: int
     crc: u32
-    count: size
+    count: int
 }
 
 /// Writes a gzip file to w at the given level, with an empty header.

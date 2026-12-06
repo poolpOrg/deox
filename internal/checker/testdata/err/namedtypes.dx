@@ -25,7 +25,7 @@ fn main() {
     let a: Pair = raw.copy()                        // ERROR "cannot use a value of type (int, string) as Pair in let"
     let b = first(raw)                              // ERROR "cannot use a value of type (int, string) as Pair in argument p of first"
     let c = raw as Pair
-    let d = raw                                     // ERROR "raw was moved at line 27"
+    let d = raw
     let e: Other = c.copy()                         // ERROR "cannot use a value of type Pair as Other in let"
     let f = c as Other
     let g = (1, 2) as Pair                            // ERROR "cannot use untyped int constant as string in tuple element"

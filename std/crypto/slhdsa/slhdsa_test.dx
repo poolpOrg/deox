@@ -87,7 +87,7 @@ fn round_trip(set: Set) {
     assert(pk.verify(msg, sig, "ctx"), f"{set.name()}: verifies")
     assert(!pk.verify(msg, sig, "other"), f"{set.name()}: another context")
     assert(!pk.verify("another message", sig, "ctx"), f"{set.name()}: another message")
-    let mut b = List[u8]()
+    let mut b = [u8][]
     for i in 0..sig.len() { b.push(sig[i]) }
     b[sig.len() / 2] = b[sig.len() / 2] ^ 1
     assert(!pk.verify(msg, bytes_of(b), "ctx"), f"{set.name()}: a flipped bit")
@@ -133,7 +133,7 @@ fn round_trip(set: Set) {
         _                       => panic("a long context is refused")
     }
     let b = sk.bytes()
-    let mut bad = List[u8]()
+    let mut bad = [u8][]
     for i in 0..b.len() { bad.push(b[i]) }
     bad[63] = bad[63] ^ 1
     match private_key(set, bytes_of(bad)) {
@@ -169,8 +169,8 @@ fn fors_takes_the_same_time_whatever_the_seed(seed: string) -> ()! {
         let c = ctx(p, node_of(seed, 0, 16), node_of(seed, 0, 16), seed_of("public seed.....", 0, 16))
         let mut adrs = Adrs{ b: [32]u8{} }
         adrs.kind(fors_tree)
-        let mut sig = List[Node]()
-        let mut b = List[u8]()
+        let mut sig = [Node][]
+        let mut b = [u8][]
         for i in 0..md.len() { b.push(md[i]) }
         c.fors_sign(b[..], &adrs, &sig)
     }
@@ -226,7 +226,7 @@ fn message_of(f: List[string], kind: size, ctx: size, msg: size) -> string! {
 
 // base with the changes of a acvp_verify line.
 fn changed(base: string, changes: string) -> string {
-    let mut b = List[u8]()
+    let mut b = [u8][]
     for i in 0..base.len() { b.push(base[i]) }
     if changes == "-" { return bytes_of(b) }
     if strings.starts_with(changes, "all:") { return b64(strings.trim_prefix(changes, "all:")) }
