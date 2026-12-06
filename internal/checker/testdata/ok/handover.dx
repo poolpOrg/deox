@@ -1,0 +1,37 @@
+// A closure handed to an own parameter of fn type is not counted in
+// the effects of the function that writes it (#918): update builds a
+// command around a closure that waits and does not wait itself, and
+// the closure runs when the command is started.
+
+struct Cmd {
+    f: fn() -> string
+}
+
+@noblock
+fn task(f: own fn() -> string) -> Cmd => Cmd{ f: f }
+
+struct Page {
+    url: string
+    replies: chan string
+}
+
+@noblock
+fn (p: Page) update(load: bool) -> Cmd {
+    if load {
+        let from = p.replies
+        let url = p.url
+        return task(fn() => f"{url}: {<-from or "closed"}")
+    }
+    return task(fn() => "nothing to do")
+}
+
+fn start(c: Cmd) -> string => (c.f)()
+
+fn main() {
+    let p = Page{ url: "/todos.json", replies: chan string(1) }
+    let idle = p.update(false)
+    let load = p.update(true)
+    p.replies <- "3 items"
+    println(start(idle))
+    println(start(load))
+}

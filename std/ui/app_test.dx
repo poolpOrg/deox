@@ -60,18 +60,19 @@ fn counter() -> Counter => Counter{ n: 0, name: "clicks", log: [] }
 // What kind of command c is, and what it holds.
 fn kind[M](c: Cmd[M]) -> string {
     match c.op {
-        Nothing         => return "none"
-        Task(_)         => return "task"
-        TaskFor(arg, _) => return f"task for {arg}"
-        After(ms, _)    => return f"after {ms}"
-        Batch(cmds)     => {
+        Nothing          => return "none"
+        Task(_)          => return "task"
+        TaskFor(arg, _)  => return f"task for {arg}"
+        After(ms, _)     => return f"after {ms}"
+        Window(event, _) => return f"window {event}"
+        Batch(cmds)      => {
             let mut parts = [string][]
             for i in 0..cmds.len() { parts.push(kind(cmds[i])) }
             let mut out = "batch of"
             for part in parts { out.push(f" [{part}]") }
             return out
         }
-        Stop            => return "stop"
+        Stop             => return "stop"
     }
 }
 
@@ -97,6 +98,9 @@ fn kind[M](c: Cmd[M]) -> string {
     assert(kind(later) == "after 250", kind(later))
     let quit: Cmd[Act] = stop()
     assert(kind(quit) == "stop", kind(quit))
+    assert(nothing.is_none() && !quit.is_none() && !later.is_none(), "which of them ask for nothing")
+    let empty: Cmd[Act] = batch([none(), batch([])])
+    assert(empty.is_none(), "a batch of nothing asks for nothing")
     let both: Cmd[Act] = batch([none(), batch([stop()])])
     assert(kind(both) == "batch of [none] [batch of [stop]]", kind(both))
     // What a task sends is what its function returns.

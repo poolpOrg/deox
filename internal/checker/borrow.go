@@ -491,6 +491,12 @@ func (c *Checker) checkEscape(op *operand, scope *types.Scope) {
 			continue
 		}
 		if obj := scope.LookupLocal(p.root.Name()); obj == types.Object(p.root) {
+			if types.IsValue(op.typ) && !isView(op.typ) && !op.mixed {
+				// A value: the block yields a copy of it, which
+				// outlives what it was read from.
+				c.consume(op, "be the value of this block")
+				return
+			}
 			c.errorf(op.pos, "this value borrows from %s, which is destroyed at the end of this block; call .copy() to get an owned value, or declare %s outside the block", p.root.Name(), p.root.Name())
 			return
 		}

@@ -80,8 +80,8 @@ The ways other languages offer this:
 
 ```
 let d = time.day(2026, 11, 27) or panic("no such day")
-print(f"{d}")                         // 2026-11-27
-print(f"{d.weekday()}")               // 5, a Friday, Sunday being 0
+println(f"{d}")                         // 2026-11-27
+println(f"{d.weekday()}")               // 5, a Friday, Sunday being 0
 let e = d.add_days(3)                 // 2026-11-30
 let m = time.day(2026, 1, 31)?.add_months(1)   // 2026-02-28
 assert(e.days_since(d) == 3 && d < e, "")

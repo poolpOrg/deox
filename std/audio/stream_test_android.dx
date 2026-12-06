@@ -57,14 +57,14 @@ fn open_and_drop() {
         Ok(s)  => s
         Err(e) => panic(e.message())
     }
-    eprint(f"drop: opened, {stream.blocks()} blocks so far")
+    eprintln(f"drop: opened, {stream.blocks()} blocks so far")
 }
 
 // The lines say how far a run that hangs got: in the drop, or after
 // it, when the process ends.
 @test fn a_dropped_stream_stops() {
     open_and_drop()
-    eprint("drop: stopped and closed")
+    eprintln("drop: stopped and closed")
 }
 
 @test fn a_device_by_name_is_refused() {
@@ -89,12 +89,12 @@ fn open_and_drop() {
                 waited += 1
             }
             let l = stream.stop()
-            eprint(f"input: captured {l.blocks} blocks in {waited} ms")
+            eprintln(f"input: captured {l.blocks} blocks in {waited} ms")
             assert(l.blocks >= 4, f"{l.blocks} blocks captured")
             assert(l.samples == l.blocks * 192, f"{l.samples} samples in {l.blocks} blocks of 192 frames of 1")
         }
         Err(e)     => {
-            eprint(f"input: refused: {e.message()}")
+            eprintln(f"input: refused: {e.message()}")
             assert(strings.contains(e.message(), "recording needs the RECORD_AUDIO permission"), e.message())
         }
     }

@@ -157,7 +157,7 @@ fn local() {
     let r = {
         let mut t = [string][]
         t.push("a")
-        t.get(0) or return  // ERROR "this value borrows from t, which is destroyed at the end of this block"
+        t.get(0) or return  // a value: a copy, not a borrow (ok/tempowner.dx)
     }
     println(r)
 }

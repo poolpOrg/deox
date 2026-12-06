@@ -1,4 +1,4 @@
 fn main() {
     let word = "hello"
-    if word[0] == "h" { print("it starts with an h") }
+    if word[0] == "h" { println("it starts with an h") }
 }

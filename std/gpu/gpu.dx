@@ -7,7 +7,7 @@
 //   let xs = dev.upload(numbers[..])?               // a Buffer[u32]
 //   let ys = dev.zeroed[u32](4)?
 //   unsafe { dev.run_spirv(&code[0], code.len(), "main", 4, xs.binding(), ys.binding())? }
-//   print(f"{ys.read()?.len()}")
+//   println(f"{ys.read()?.len()}")
 //
 // A kernel is a function marked `@kernel`, which run calls once an
 // invocation, with the invocation's index first (SPEC §6.5):

@@ -69,7 +69,7 @@ fn main() {
         let y = a.make(Node{ name: "y", first: None, next: None })
         let x = a.make(Node{ name: "x", first: None, next: Some(y) })
         let root = a.make(Node{ name: "root", first: Some(x), next: None })
-        print(f"{leaves(root)}")         // 2
+        println(f"{leaves(root)}")         // 2
     }                                    // released: one call, no counts
 }
 ```

@@ -117,3 +117,55 @@ fn sums(xs: []int) -> int {
 fn shouts(xs: []int) {
     each(xs, shout)
 }
+
+// A closure handed to an own parameter of fn type is not in the reach
+// of the function that writes it (#918): the function that takes it
+// owns it, and what runs during the call is what that function does.
+struct Later {
+    f: fn() -> int
+}
+
+// Stores what it is given: it keeps its effects.
+@noblock
+fn later(f: own fn() -> int) -> Later => Later{ f: f }
+
+// Calls what it is given, so it keeps none: calling a function value
+// it owns.
+fn now(f: own fn() -> int) -> int {
+    return f()                                      // ERROR "calls_it is @noblock, but it calls now" // ERROR "passed_on is @noblock, but it calls onward"
+}
+
+// Passes it on to one that calls it.
+fn onward(f: own fn() -> int) -> int => now(f)
+
+// The closure waits, and stores_it does not: it is handed over.
+@noblock
+fn stores_it(ch: chan int) -> Later => later(fn() => <-ch or 0)
+
+@noblock
+fn calls_it(ch: chan int) -> int => now(fn() => 1)
+
+@noblock
+fn passed_on(ch: chan int) -> int => onward(fn() => 1)
+
+// Lent to a borrowed parameter, it runs during the call, as before.
+fn lent(f: fn() -> int) -> int => f()
+
+@noblock
+fn lends_it(ch: chan int) -> int {
+    return lent(fn() => <-ch or 0)                  // ERROR "lends_it is @noblock, but it receives from a channel"
+}
+
+// Bound to a local first, it stays counted: the rule reads the
+// argument, not what becomes of a variable.
+@noblock
+fn binds_it(ch: chan int) -> Later {
+    let f = fn() => <-ch or 0                       // ERROR "binds_it is @noblock, but it receives from a channel"
+    return later(f)
+}
+
+// Put straight into a field, it stays counted too.
+@noblock
+fn fields_it(ch: chan int) -> Later {
+    return Later{ f: fn() => <-ch or 0 }            // ERROR "fields_it is @noblock, but it receives from a channel"
+}

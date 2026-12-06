@@ -6,9 +6,8 @@ the attributes with the inference of `@noblock`, `@noalloc`,
 `@nopanic` and `@realtime`, the sanitizer, generics, function values
 and interfaces, foreign functions, `deox check -why` with `deox fix
 -effects`, and the standard library's computation packages annotated.
-The open questions below remain open, and a change to how a closure
-counts, "A closure that is handed over" (#918), is proposed below and
-not built: it waits for the user's review. It is
+The open questions below remain open. A later change to how a closure
+counts, "A closure that is handed over" (#918), is built too. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -707,9 +706,10 @@ Each step stands alone, with its own test:
 
 ## A closure that is handed over
 
-Issue: [#918](https://github.com/poolpOrg/deox/issues/918), step 1.
-Proposed, not built: this section is the design, for the user's review
-before any code. Its choices are listed at its end.
+Issue: [#918](https://github.com/poolpOrg/deox/issues/918). Designed
+here first, for the user's review; the user took every recommendation
+of "Choices for the user" below (2026-12-06), and the rule is built as
+"What was built" at the end says.
 
 ### What is wrong today
 
@@ -804,10 +804,12 @@ Still in the writer's reach, as today:
 - **what making the closure costs.** A closure that outlives the call
   and captures is boxed: "makes a closure that outlives the call, whose
   captures are boxed" stays an error under `@noalloc`, `@nopanic` and
-  `@realtime`. Handing a closure over is free under `@noblock` and
-  never under the three others, unless it captures nothing. So std/ui's
-  `update` gains from this and an audio callback does not, which is as
-  it should be: a callback that queues work allocates.
+  `@realtime`. In practice the rule serves `@noblock` alone: a function
+  that owns a function value is itself refused under the three others
+  ("owns a fn() in f, and dropping it may free it"), so nothing that
+  takes an `own fn` keeps them, and its caller cannot either. So
+  std/ui's `update` gains from this and an audio callback does not,
+  which is as it should be: a callback that queues work allocates.
 
 Not decided by the rule, and listed as choices below: a closure put
 straight into a field or a variant, sent on a channel, or returned.
@@ -832,9 +834,9 @@ The stack bound of a `@nopanic` function (see "Stacks") is taken over
 its reach, so a handed-over closure leaves it too. That is right for
 the same reason: it runs on another call's stack.
 
-`deox check -why` gains a line for the case, so that a reader sees
-where the effect went: "the closure is handed to task, which owns it:
-it is not counted here".
+`deox check -why` is unchanged: it lists what breaks an effect in a
+function's reach, and a closure that is handed over is no longer in
+it, so there is nothing to list.
 
 ### How std/ui then reads
 
@@ -868,6 +870,9 @@ a closure, run under `-effects`.
 
 ### Choices for the user
 
+The user's answer (2026-12-06): "Yes, all five", the recommendation of
+each.
+
 1. **Which places hand a closure over.**
    - (A, recommended) An argument for an `own fn` parameter, and
      nothing else. It is #918's wording, it needs no flow analysis, and
@@ -899,6 +904,29 @@ a closure, run under `-effects`.
 5. **Where it is written down.** SPEC's effects section gains the rule
    and the cases above, and docs/chapters/effects.md a paragraph and an
    example, in the PR that builds it.
+
+### What was built
+
+`handsOver` (internal/checker/effects.go) says whether an argument of
+a call is given to an `own` parameter of plain `fn` type of a function
+written in deox, and `collect` leaves a closure written there out of
+the reach it walks, while still counting its box against `@noalloc`.
+`js.promise` and a scope's and a group's `start` are no longer named in
+the pass: the rule covers them. std/js's `run`, a builtin, stays named.
+Nothing else in the pass changed, and neither backend.
+
+Tested by internal/checker/testdata/err/fneffects.dx: a closure that
+waits, handed to a function that stores it, accepted under `@noblock`;
+handed to a function that calls it, and to one that passes it on to
+that function, refused with the chain through the callee; lent to a
+borrowed parameter, bound to a local first, and put straight into a
+field, each refused as before. internal/checker/testdata/ok/handover.dx
+is std/ui's shape in small, a `@noblock` update that returns a command
+around a closure that waits: it runs under both backends
+(internal/cgen's `TestPrograms` and `TestLLVMBackend`). SPEC's effects
+section and docs/chapters/effects.md state the rule. std/ui's own
+change, `ui.task` given a closure in an update and `ui.task_for`
+removed, is the main lane's, on the files of #743.
 
 ## Bounded time
 

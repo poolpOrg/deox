@@ -105,16 +105,16 @@ fn main() {
     let mut e = Pte.from_bits(0)
     e.present = true
     e.frame = 0x1234_5000 >> 12
-    print(f"pte 0x{e.bits():x}, frame 0x{e.frame:x}")
+    println(f"pte 0x{e.bits():x}, frame 0x{e.frame:x}")
 
     let packet: [20]u8 = [0x45, 0, 0, 20, 0, 1, 0, 0, 64, 6, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2]
     match Ipv4Header.get(packet[..], 0) {
-        Some(h) => print(f"v{h.vihl.version}, {h.vihl.ihl * 4} bytes of header, ttl {h.ttl}, to {h.dst[0]}.{h.dst[1]}.{h.dst[2]}.{h.dst[3]}")
-        None    => print("too short")
+        Some(h) => println(f"v{h.vihl.version}, {h.vihl.ihl * 4} bytes of header, ttl {h.ttl}, to {h.dst[0]}.{h.dst[1]}.{h.dst[2]}.{h.dst[3]}")
+        None    => println("too short")
     }
     match Ipv4Header.get(packet[..10], 0) {
-        Some(_) => print("parsed")
-        None    => print("10 bytes are too short")
+        Some(_) => println("parsed")
+        None    => println("10 bytes are too short")
     }
 }
 ```
@@ -139,7 +139,7 @@ A constant that does not fit a field's width:
 fn main() {
     let mut m = Mode.from_bits(0)
     m.level = 9
-    print(f"{m.bits()}")
+    println(f"{m.bits()}")
 }
 ```
 
@@ -158,7 +158,7 @@ A stated size the fields do not add up to:
     id: u16
 }
 
-fn main() => print(f"{Header.wire_size}")
+fn main() => println(f"{Header.wire_size}")
 ```
 
 ```text error
