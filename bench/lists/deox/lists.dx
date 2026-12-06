@@ -21,7 +21,7 @@ fn main() {
     let n = strings.parse_int(args.get(1) or "1000000") or 1000000
 
     // Pushes, then stores and updates in place by index.
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for i in 0..n { xs.push(i) }
     for i in 0..xs.len() { xs[i] = xs[i] * 3 }
     for round in 0..8 {
@@ -33,7 +33,7 @@ fn main() {
 
     // A list of strings, copied and the copy changed, many times.
     let m = n / 100
-    let mut names = List[string]()
+    let mut names = [string][]
     for i in 0..m { names.push(f"name-{i}") }
     let mut total = 0
     for round in 0..200 {
@@ -45,14 +45,14 @@ fn main() {
     print(f"copies: {total}")
 
     // A list handed down ten calls and kept in a struct.
-    let mut h = Holder{ names: List[string]() }
+    let mut h = Holder{ names: [string][] }
     for round in 0..2000 {
         keep(&h, names.copy(), 10)
     }
     print(f"kept: {h.names.len()}")
 
     // Pops and pushes on a stack.
-    let mut stack = List[int]()
+    let mut stack = [int][]
     let mut popped = 0
     for i in 0..n {
         stack.push(i)
@@ -61,7 +61,7 @@ fn main() {
     print(f"stack: {stack.len()} popped {popped}")
 
     // Sorting.
-    let mut ys = List[int]()
+    let mut ys = [int][]
     let mut v = 12345
     for i in 0..(n / 4) {
         v = (v * 1103515245 + 12345) % 2147483648
@@ -71,8 +71,8 @@ fn main() {
     print(f"sorted: {ys[0]} {ys[ys.len() - 1]}")
 
     // Lists of lists, grown in place.
-    let mut grid = List[List[int]]()
-    for r in 0..1000 { grid.push(List[int]()) }
+    let mut grid = [List[int]][]
+    for r in 0..1000 { grid.push([int][]) }
     for k in 0..(n / 1000) {
         for r in 0..grid.len() { grid[r].push(k) }
     }

@@ -9,26 +9,26 @@ let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 /// four characters, without line breaks. An empty s gives "".
 pub fn encode(s: string) -> string {
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 3 <= s.len() {
         let n = (s[i] as u32 << 16) | (s[i + 1] as u32 << 8) | s[i + 2] as u32
-        sb.push_byte(alphabet[((n >> 18) & 63) as size])
-        sb.push_byte(alphabet[((n >> 12) & 63) as size])
-        sb.push_byte(alphabet[((n >> 6) & 63) as size])
-        sb.push_byte(alphabet[(n & 63) as size])
+        sb.push_byte(alphabet[((n >> 18) & 63) as int])
+        sb.push_byte(alphabet[((n >> 12) & 63) as int])
+        sb.push_byte(alphabet[((n >> 6) & 63) as int])
+        sb.push_byte(alphabet[(n & 63) as int])
         i += 3
     }
     let rest = s.len() - i
     if rest == 1 {
         let n = s[i] as u32 << 16
-        sb.push_byte(alphabet[((n >> 18) & 63) as size])
-        sb.push_byte(alphabet[((n >> 12) & 63) as size])
+        sb.push_byte(alphabet[((n >> 18) & 63) as int])
+        sb.push_byte(alphabet[((n >> 12) & 63) as int])
         sb.push("==")
     } else if rest == 2 {
         let n = (s[i] as u32 << 16) | (s[i + 1] as u32 << 8)
-        sb.push_byte(alphabet[((n >> 18) & 63) as size])
-        sb.push_byte(alphabet[((n >> 12) & 63) as size])
-        sb.push_byte(alphabet[((n >> 6) & 63) as size])
+        sb.push_byte(alphabet[((n >> 18) & 63) as int])
+        sb.push_byte(alphabet[((n >> 12) & 63) as int])
+        sb.push_byte(alphabet[((n >> 6) & 63) as int])
         sb.push("=")
     }
     return sb
@@ -48,11 +48,11 @@ fn value(b: u8) -> int {
 pub fn decode(s: string) -> string? {
     if s.len() % 4 != 0 { return None }
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let mut n: u32 = 0
         let mut pad = 0
-        for k in 0..4 as size {
+        for k in 0..4 as int {
             let b = s[i + k]
             if b == 61 {
                 pad += 1

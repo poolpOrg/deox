@@ -16,7 +16,7 @@ import "strings"
 pub fn prepare(dest: string, rel: string) -> Result[string, string] {
     let mut at = dest.copy()
     if rel.len() == 0 { return Ok(at) }
-    let mut from: size = 0
+    let mut from: int = 0
     loop {
         let mut end = from
         while end < rel.len() && rel[end] != '/' { end += 1 }

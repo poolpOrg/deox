@@ -280,7 +280,7 @@ fn run(text: string) -> string {
         Ok(p)  => p
         Err(e) => return e.message() + "\n"
     }
-    let mut env = Env{ vars: Map[string, Val](), out: "", steps: 100000 }
+    let mut env = Env{ vars: [string, Val]{}, out: "", steps: 100000 }
     let r = env.run(prog.body)
     let Env{ vars: _, out, steps: _ } = env
     let mut s = out

@@ -175,7 +175,7 @@ fn longest(words: List[string]) -> string {
 }
 
 fn main() {
-    let mut words = List[string]()
+    let mut words = [string][]
     words.push("borrow")
     words.push("own")
     print(longest(words))
@@ -213,7 +213,7 @@ the `push` is not walked, and it is seen after the loop.
 
 ```dx file=code/07_loop.dx
 fn main() {
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("ada")
     names.push("grace")
     for n in names {
@@ -241,7 +241,7 @@ fn append_all(dst: mut List[int], src: List[int]) {
 }
 
 fn main() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(1)
     append_all(&xs, xs)
     print(f"{xs.len()}")
@@ -310,7 +310,7 @@ fn main() {
     finish(c)             // c is gone
     print(label(spare))   // spare is not
 
-    let mut words = List[string]()
+    let mut words = [string][]
     words.push("borrow")
     words.push("own")
     {

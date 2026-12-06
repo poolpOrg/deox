@@ -31,7 +31,7 @@ fn dig(v: Value, path: string) -> Value {
     let mut cur = v.copy()
     for k in strings.split(path, ".") {
         let next = match strings.parse_int(k) {
-            Some(i) => match cur.at(i as size) {
+            Some(i) => match cur.at(i as int) {
                 Some(x) => x.copy()
                 None    => panic(f"no {k} in {path}")
             }

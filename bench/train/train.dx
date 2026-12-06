@@ -43,7 +43,7 @@ fn points(n: size) -> (tensor.Tensor[f32], List[size]) {
 
 // w1 [2, width], b1 [width], w2 [width, 3], b2 [3].
 fn weights(width: size) -> List[tensor.Tensor[f32]] {
-    let mut l = List[tensor.Tensor[f32]]()
+    let mut l = [tensor.Tensor[f32]][]
     l.push(tensor.from_list(noise(2 * width, 31), [2, width]))
     l.push(tensor.zeros[f32]([width]))
     l.push(tensor.from_list(noise(width * 3, 32), [width, 3]) * (1.0 / (width as f32)))
@@ -78,10 +78,10 @@ fn train[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: B.Array, labels
 fn on_device(dev: gpu.Device, xs: tensor.Tensor[f32], labels: []size, ws: []tensor.Tensor[f32], steps: size) -> Result[(f32, f64), Error] {
     let back = device.backend[f32](dev)
     let ux = back.upload(xs)?
-    let mut up = List[device.Tensor[f32]]()
+    let mut up = [device.Tensor[f32]][]
     for w in ws { up.push(back.upload(w)?) }
     let mut g = grad.on(back)
-    let mut p = List[grad.Var]()
+    let mut p = [grad.Var][]
     for w in up.into_iter() { p.push(g.param(w)) }
     let (loss, ms) = train(&g, p[..], ux, labels, steps, 0.5)?
     return Ok((g.value(loss).to_host()?.data()[0], ms))
@@ -105,7 +105,7 @@ fn main() -> Result[(), Error] {
     print(f"a perceptron 2-{width}-3, a batch of {n}, {steps} steps of SGD")
 
     let mut h = grad.host[f32]()
-    let mut hp = List[grad.Var]()
+    let mut hp = [grad.Var][]
     for w in ws { hp.push(h.param(w.copy())) }
     let (hl, hms) = train(&h, hp[..], xs, labels[..], steps, 0.5)?
     let want = h.value(hl).data()[0]

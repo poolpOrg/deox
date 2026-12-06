@@ -50,9 +50,9 @@ fn main() {
     print(f"{maybe or -1} {parsed or 0}")
 
     // Collections from the prelude.
-    let mut ages = Map[string, int]()
+    let mut ages = [string, int]{}
     ages["ada"] = 36
-    let mut tags = Set[string]()
+    let mut tags = [string]{}
     discard tags.insert("math")
     let squares = List.filled(4, 0)
     print(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
@@ -72,7 +72,7 @@ fn main() {
     // Default values are asked for.
     let zero = int()
     let blank = [4]u8{}
-    let nobody = List[string]()
+    let nobody = [string][]
     print(f"{zero} {blank[3]} {nobody.len()}")
 }
 ```
@@ -193,8 +193,9 @@ From the prelude, which every file sees without an import:
 | `Deque[T]` | a double-ended queue |
 | `Heap[T]` | a priority queue |
 
-`List[int]()` is an empty list, `List.filled(4, 0)` four zeros. Square
-brackets hold type arguments, and they are inferred where they can be.
+`List[int]` is a list of `int`s: `[int][]` an empty one,
+`List.filled(4, 0)` four zeros. Square brackets hold type arguments,
+and they are inferred where they can be.
 Chapter 8 is about collections.
 
 ## Handles

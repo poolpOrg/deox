@@ -60,7 +60,7 @@ fn plain_ok(s: string) -> bool {
 // out as they are, and a byte that is part of none as U+FFFD.
 fn write_quoted(s: string, sb: mut string) {
     sb.push_byte('"')
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let b = s[i]
         if b >= 0x80 {
@@ -82,8 +82,8 @@ fn write_quoted(s: string, sb: mut string) {
         else if b == 0 { sb.push("\\0") }
         else if b < 0x20 || b == 0x7F {
             sb.push("\\x")
-            sb.push_byte(hex_digits[(b >> 4) as size])
-            sb.push_byte(hex_digits[(b & 15) as size])
+            sb.push_byte(hex_digits[(b >> 4) as int])
+            sb.push_byte(hex_digits[(b & 15) as int])
         }
         else { sb.push_byte(b) }
         i += 1
@@ -157,7 +157,7 @@ fn write_flow(v: Value, sb: mut string) {
     }
 }
 
-fn pad(n: size, sb: mut string) {
+fn pad(n: int, sb: mut string) {
     for _ in 0..n { sb.push_byte(' ') }
 }
 
@@ -188,7 +188,7 @@ fn plain_safe_lines(s: string) -> bool {
 }
 
 // A literal block of s, its lines at indent.
-fn write_literal(s: string, indent: size, sb: mut string) {
+fn write_literal(s: string, indent: int, sb: mut string) {
     let mut end = s.len()
     while end > 0 && s[end - 1] == '\n' { end -= 1 }
     let trailing = s.len() - end
@@ -207,7 +207,7 @@ fn write_literal(s: string, indent: size, sb: mut string) {
 // What follows a key's colon or a sequence's dash: a value on the same
 // line, or a collection on the lines after it at indent. After a dash a
 // collection starts on the dash's line.
-fn write_item(v: Value, indent: size, dash: bool, sb: mut string) {
+fn write_item(v: Value, indent: int, dash: bool, sb: mut string) {
     match v {
         Seq(xs)   => {
             if xs.len() > 0 {
@@ -247,7 +247,7 @@ fn write_item(v: Value, indent: size, dash: bool, sb: mut string) {
     sb.push("\n")
 }
 
-fn write_seq(xs: List[Value], indent: size, inline_first: bool, sb: mut string) {
+fn write_seq(xs: List[Value], indent: int, inline_first: bool, sb: mut string) {
     for i in 0..xs.len() {
         if i > 0 || !inline_first { pad(indent, &sb) }
         sb.push("-")
@@ -258,7 +258,7 @@ fn write_seq(xs: List[Value], indent: size, inline_first: bool, sb: mut string) 
     }
 }
 
-fn write_map(m: Mapping, indent: size, inline_first: bool, sb: mut string) {
+fn write_map(m: Mapping, indent: int, inline_first: bool, sb: mut string) {
     for i in 0..m.len() {
         if i > 0 || !inline_first { pad(indent, &sb) }
         write_text(m.names.get(i) or "", &sb)

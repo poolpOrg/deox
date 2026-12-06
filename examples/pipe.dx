@@ -296,7 +296,7 @@ fn selftest() {
     print(f"run past its deadline: {late.ended.message()}")
     print(f"  stopped early: {late.counted < 2000000000}; drained: {late.drained}")
 
-    let mut lines = List[string]()
+    let mut lines = [string][]
     for n in 1..=4000 { lines.push(if n == 2500 { "25oo" } else { f" {n} " }) }
     let bad = run(Lines(lines: lines), Options{ workers: 4, stop_after: 0, grace: grace }, root)
     print(f"run with a bad line: {bad.ended.message()}")
