@@ -5081,7 +5081,8 @@ later steps.
   object's cache key: a fast object is never linked into a release
   build, nor the reverse. The units a build compiles, the runtime and
   the LLVM backend's IR unit among them, are compiled side by side, `-j
-  N` at a time (default `$DEOX_JOBS`, else the number of processors;
+  N` at a time (default `$DEOX_JOBS`, else the processors `deox` may
+  use, which a container's CPU quota and `GOMAXPROCS` lower;
   `build` and `run` take it). What the compilers say is printed in the
   units' order once all are done, and when several units fail, the
   first of them is the one reported, its C kept at
