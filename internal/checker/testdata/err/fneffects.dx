@@ -14,7 +14,7 @@ fn gain[F: fn(f32) -> f32 + realtime](buf: mut []f32, curve: F) {
 fn half(x: f32) -> f32 { return x * 0.5 }
 
 fn loud(x: f32) -> f32 {
-    print("loud")
+    println("loud")
     return x
 }
 
@@ -23,7 +23,7 @@ fn mixes(buf: mut []f32) {
     gain(&buf, fn(x: f32) -> f32 => x * 2.0)
     gain(&buf, loud)                                // ERROR "loud is passed to gain for F, which is bounded by realtime, and it does not keep @realtime; pass a function that keeps it, or take the bound off F"
     gain(&buf, fn(x: f32) -> f32 {                  // ERROR "the closure is passed to gain for F, which is bounded by realtime, and it does not keep @realtime"
-        print("in a closure")
+        println("in a closure")
         return x
     })
 }
@@ -51,7 +51,7 @@ fn alike[T: equatable](a: T, b: T) -> bool {
 }
 
 struct Noisy { n: int }
-fn (n: own Noisy) drop() { print("dropped") }
+fn (n: own Noisy) drop() { println("dropped") }
 
 fn instances() {
     let a = keep(3)
@@ -77,7 +77,7 @@ fn (q: mut Quiet) run(buf: mut []f32) {
 }
 
 struct Chatty { k: f32 }
-fn (c: mut Chatty) run(buf: mut []f32) { print("run") }
+fn (c: mut Chatty) run(buf: mut []f32) { println("run") }
 
 @realtime
 fn process(f: mut Filter, buf: mut []f32) {
@@ -103,7 +103,7 @@ fn each(xs: []int, f: fn(int)) {
 }
 
 fn shout(x: int) {
-    print("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 118), which calls print, a builtin that is not declared @noalloc"
+    println("shout")                                  // ERROR "shouts is @noalloc, but it passes shout, which it calls (line 118), which calls println, a builtin that is not declared @noalloc"
 }
 
 @noalloc

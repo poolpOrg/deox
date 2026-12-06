@@ -28,7 +28,7 @@ fn reach(xs: List[string], p: P, c: bool) {
         true  => p
         false => mk(3)
     }.items
-    print(f"{whole.len()} {a} {b} {d} {e} {f.len()} {g} {h.len()}")
+    println(f"{whole.len()} {a} {b} {d} {e} {f.len()} {g} {h.len()}")
 }
 
 fn main() {

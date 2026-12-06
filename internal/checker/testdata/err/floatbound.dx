@@ -11,5 +11,5 @@ fn twice[T: floating](x: T) -> T {
 fn main() {
     let n: int = 3
     let a = twice(n)                // ERROR "int does not satisfy floating"
-    print(f"{twice(1.5 as f32)} {a}")
+    println(f"{twice(1.5 as f32)} {a}")
 }
