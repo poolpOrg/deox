@@ -34,14 +34,14 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: built for the 64-bit CPUs and <code>linux/386</code>, and being built for
-the other 32-bit ones. Steps 1 to 7 of "How it would be built" are
-done, and their <em>Done</em> paragraphs say what was built and how it is
-tested: the checker takes the 32-bit CPUs' blocks, both backends
-compile <code>386</code>'s, and they refuse <code>arm</code>'s and <code>riscv32</code>'s until steps
-8 and 9 compile them. Steps 8 to 10 bring inline assembly to
-<code>linux/arm</code>, <code>none/arm</code> and <code>none/riscv32</code> under both backends, as "Decided for the 32-bit CPUs"
-says. The open questions at the end are not part of any step. It was
+<p>Status: built for the 64-bit CPUs, <code>linux/386</code> and <code>linux/arm</code>, and
+being built for the other 32-bit ones. Steps 1 to 8 of "How it would
+be built" are done, and their <em>Done</em> paragraphs say what was built and
+how it is tested: the checker takes the 32-bit CPUs' blocks, both
+backends compile <code>386</code>'s and <code>linux/arm</code>'s, and they refuse a
+Cortex-M's <code>arm</code> block and <code>riscv32</code>'s until step 9 compiles them.
+Steps 9 and 10 bring inline assembly to <code>none/arm</code> and <code>none/riscv32</code>
+under both backends, as "Decided for the 32-bit CPUs" says. The open questions at the end are not part of any step. It was
 written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -741,7 +741,8 @@ program by a signal under both backends (CI).</li>
 <p>Locally, with no i686 C library, the IR unit of inlineasm.dx for
 <code>linux/386</code> was assembled by clang for i686 at -O0 and -O2.</p>
 </li>
-<li>**<code>linux/arm</code>, both backends.** The <code>arm</code> block is written in the
+<li>
+<p>**<code>linux/arm</code>, both backends.** The <code>arm</code> block is written in the
 unified syntax, which assembles as Thumb or as Arm. The C unit for
 <code>linux/arm</code> is Thumb-2 (<code>-mthumb</code>), and the step checks that the
 LLVM backend's code is in the same state, so that a block means
@@ -754,7 +755,55 @@ has no identification register to read from user mode on armv7,
 and returns true. <code>TestCrossBuildRuns</code> runs it under
 qemu-arm with both backends, against the host's output; the
 lowering tests and <code>TestAsmCompilers</code> gain <code>arm</code>, and asmtrap.dx's
-<code>udf #0</code> runs in <code>TestAsmTrap</code>.</li>
+<code>udf #0</code> runs in <code>TestAsmTrap</code>.</p>
+<p><em>Done.</em> The lowering takes the <code>arm</code> block for <code>linux/arm</code>:</p>
+<ul>
+<li>a placeholder has no width to print, but for a d register, which
+is printed by its own name (<code>%P</code> in C, <code>${n:P}</code> in the IR):
+without it gcc and LLVM print the s register it begins with;</li>
+<li><code>sreg</code> is the constraint <code>t</code> and <code>dreg</code> is <code>w</code>, in C and in the
+IR, and an explicit <code>s</code> or <code>d</code> register is a float's;</li>
+<li><code>_</code> is held in a word of 32 bits, or in a <code>float</code> or a <code>double</code>
+for <code>out(sreg) _</code> and <code>out(dreg) _</code>;</li>
+<li>the flags are <code>"cc"</code> in C and <code>~{cpsr}</code> in the IR;</li>
+<li>no dialect and no step over a red zone.</li>
+</ul>
+<p><strong>The state.</strong> The C unit is compiled with <code>-mthumb</code>
+(internal/target/cc.go). The IR names no triple and no features of
+its own: the driver's clang compiles it with the same flags, so its
+functions are Thumb too.</p>
+<p>Tested by:</p>
+<ul>
+<li>internal/cgen/testdata/inlineasm.dx, which gains an <code>arm</code> block in
+every function, as the <code>386</code> ones are laid out: a <code>u64</code> in two
+halves, <code>rev</code> on each for <code>swap64</code>, <code>clz</code> on the high half and
+under <code>itt eq</code> on the low one, a loop that clears the lowest bit
+for <code>popcount</code>, <code>adds</code> and <code>adc</code> for a <code>u64</code>'s sum, <code>umull</code> in
+<code>mul32</code>, which <code>mulhi</code> sums, <code>vadd.f64</code> and <code>vadd.f32</code> in <code>dreg</code>
+and <code>sreg</code>, <code>d1</code> and <code>d2</code> named, and numeric labels. <code>machine</code>
+writes 1 through <code>lr</code>, which a block may write and not read.</li>
+<li><code>TestCrossBuildRuns</code>, which no longer leaves the program out for
+<code>linux/arm</code>: it builds it under both backends, runs it under
+qemu-arm and holds it to the host's output (CI).</li>
+<li><code>TestAsmArmLowering</code>, the C and the IR of an <code>arm</code> block.</li>
+<li><code>TestAsmInIR</code>, now for <code>386</code> and <code>arm</code> too.</li>
+<li><code>TestAsmCompilersArm</code>, the C unit of inlineasm.dx for <code>linux/arm</code>
+compiled by <code>arm-linux-gnueabihf-gcc</code> and by clang, where
+installed with the target's C library (CI).</li>
+<li><code>TestAsmTrapArm</code>, asmtrap.dx's new <code>arm</code> block, <code>udf #0</code>, ending
+the program by a signal under both backends (CI).</li>
+<li><code>TestAsmArmThumb</code>, cmd/deox/testdata/asmthumb.dx, whose <code>cbz</code> Arm
+state has not: it builds and runs under both backends (CI).</li>
+<li><code>TestAsm32Refused</code>, which still refuses <code>none/arm</code> and <code>riscv32</code>.</li>
+</ul>
+<p>Locally, with no armhf C library: the IR unit of inlineasm.dx for
+<code>linux/arm</code> was assembled by clang for armv7 in Thumb at -O0 and
+-O2; the program without its two <code>dreg</code> functions was built for a
+Cortex-M4 with step 9's refusal lifted by hand, and printed the
+host's lines under <code>qemu-arm -cpu cortex-m4</code> with both backends;
+and the C of the two <code>dreg</code> blocks was compiled by clang for armv7
+and gave the host's sums under qemu-arm.</p>
+</li>
 <li>**The Cortex-Ms and <code>none/riscv32</code>, both backends.** <code>none/arm</code>
 takes the <code>arm</code> block of step 8 for each core (decision 2), and the
 float classes the core has: <code>s0</code> to <code>s31</code> for f32 on the M4 and the
