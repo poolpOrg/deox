@@ -260,7 +260,7 @@ fn ks(xs: List[f64], d: Continuous) -> f64 {
     }
 }
 
-fn failed[T](r: own Result[T, Error]) -> bool {
+fn failed[T](r: own T!) -> bool {
     match r {
         Ok(_)  => return false
         Err(_) => return true

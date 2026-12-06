@@ -34,7 +34,7 @@ fn word_at(s: string, i: size, word: string) -> bool {
 
 // An exponent's digits from i, saturated far beyond any range: the
 // value and where the digits end.
-fn exponent_at(s: string, i: size) -> Result[(i128, size), Error] {
+fn exponent_at(s: string, i: size) -> (i128, size)! {
     let mut j = i
     let mut neg = false
     if j < s.len() && (s[j] == '-' || s[j] == '+') {
@@ -55,7 +55,7 @@ fn exponent_at(s: string, i: size) -> Result[(i128, size), Error] {
 // The text s rounded to prec bits in mode: decimal, 1.25e-7, .5 or 5.;
 // hexadecimal with an exponent of two, 0x1.8p3, read exactly; inf,
 // infinity and nan in any case; each with an optional sign.
-fn parse_num(s: string, prec: size, mode: Rounding) -> Result[Rounded, Error] {
+fn parse_num(s: string, prec: size, mode: Rounding) -> Rounded! {
     let n = s.len()
     let mut i: size = 0
     let mut neg = false
@@ -252,7 +252,7 @@ fn exp_text(k: i128) -> string {
     return f"e{sign}{a}"
 }
 
-fn special_text(n: Num) -> Option[string] {
+fn special_text(n: Num) -> string? {
     return match n.kind {
         NaN    => Some("nan")
         Inf    => Some(if n.neg { "-inf" } else { "inf" })
@@ -413,13 +413,13 @@ fn hex_text(n: Num, prec: size) -> string {
 /// The Float[P] nearest the text s: decimal, `1.25e-7`, `.5`, `-3`;
 /// hexadecimal with an exponent of two, `0x1.8p3`; `inf`, `infinity`
 /// or `nan` in any case. Syntax, with the offset, for anything else.
-pub fn Float[P].parse(s: string) -> Result[Float[P], Error] {
+pub fn Float[P].parse(s: string) -> Float[P]! {
     let (x, _) = Float[P].parse_round(s, Rounding.HalfEven)?
     return Ok(x)
 }
 
 /// The text s rounded in mode, and the ternary value.
-pub fn Float[P].parse_round(s: string, mode: Rounding) -> Result[(Float[P], int), Error] {
+pub fn Float[P].parse_round(s: string, mode: Rounding) -> (Float[P], int)! {
     let r = parse_num(s, prec_of[P](), mode)?
     return Ok(from_rounded[P](r))
 }

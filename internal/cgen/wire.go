@@ -45,20 +45,11 @@ func (g *Gen) emitWire(inst *fnInst, wl *types.WireLayout) {
 			if n == 0 {
 				break
 			}
-			if isStringParam(sig.Params[0]) {
-				w("uint8_t *b_ = (uint8_t *)dx_str_room(p_sb, %d);", n)
-			} else {
-				w("dx_sb_reserve(&p_sb->sb, %d);", n)
-				w("uint8_t *b_ = (uint8_t *)p_sb->sb.data + p_sb->sb.len;")
-			}
+			w("uint8_t *b_ = (uint8_t *)dx_str_room(p_sb, %d);", n)
 		}
 		g.wireFields(&sb, wl, "b_", "", self, false, 0)
 		if inst.fn.Name() == "push" && n != 0 {
-			if isStringParam(sig.Params[0]) {
-				w("dx_str_grew(p_sb, %d);", n)
-			} else {
-				w("p_sb->sb.len += %d;", n)
-			}
+			w("dx_str_grew(p_sb, %d);", n)
 		}
 	}
 	fmt.Fprintf(&g.funcs, "%s {\n%s}\n\n", g.signatureC(inst), sb.String())

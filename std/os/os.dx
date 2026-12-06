@@ -230,7 +230,7 @@ pub fn (f: File) unlock() -> Result[(), io.Error] {
 @builtin pub fn remove(path: string) -> Result[(), io.Error]
 /// The value of an environment variable; None when it is not set,
 /// Some("") when it is set and empty.
-@builtin pub fn env(name: string) -> Option[string]
+@builtin pub fn env(name: string) -> string?
 /// Ends the process now; destructors of live frames do not run.
 @builtin pub fn exit(code: int) -> never
 /// This process's id.

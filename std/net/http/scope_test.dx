@@ -61,7 +61,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     return Ok(0)
 }
 
-@test fn a_scopes_deadline_ends_a_body_that_waits() -> Result[(), Error] {
+@test fn a_scopes_deadline_ends_a_body_that_waits() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let target = f"http://{l.addr()}/"
     let server = task.group()
@@ -86,7 +86,7 @@ fn read_on(target: string, ended: sync.AtomicInt) -> Result[int, Fail] {
     return Ok
 }
 
-@test fn a_siblings_error_ends_a_body_that_waits() -> Result[(), Error] {
+@test fn a_siblings_error_ends_a_body_that_waits() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let target = f"http://{l.addr()}/"
     let server = task.group()

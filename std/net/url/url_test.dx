@@ -1,6 +1,6 @@
 import "strings"
 
-@test fn parses_the_parts() -> Result[(), Error] {
+@test fn parses_the_parts() -> ()! {
     let u = parse("HTTP://user:p%40ss@Example.com:8080/a%20b/c?x=1&y=two#frag")?
     assert(u.scheme == "http" && u.host == "example.com" && u.port == 8080, f"authority {u.scheme} {u.host} {u.port}")
     assert(u.user == "user:p@ss", "userinfo decoded")
@@ -70,7 +70,7 @@ import "strings"
     }
 }
 
-@test fn nothing_written_out_can_end_a_line() -> Result[(), Error] {
+@test fn nothing_written_out_can_end_a_line() -> ()! {
     // What a careless caller may put after the question mark.
     let u = parse("http://example.com/a b?q=1 HTTP/1.1\r\nX-Injected: yes\r\n\r\n#frag ment\x7f")?
     assert(u.request_uri() == "/a%20b?q=1%20HTTP/1.1%0D%0AX-Injected:%20yes%0D%0A%0D%0A", u.request_uri())
@@ -96,7 +96,7 @@ import "strings"
     return Ok
 }
 
-@test fn escapes_and_queries() -> Result[(), Error] {
+@test fn escapes_and_queries() -> ()! {
     assert(escape("a b/c?d") == "a%20b%2Fc%3Fd", escape("a b/c?d"))
     assert(escape_path("/a b/c:d") == "/a%20b/c:d", escape_path("/a b/c:d"))
     assert(query_escape("a b&c=d") == "a+b%26c%3Dd", query_escape("a b&c=d"))
@@ -118,7 +118,7 @@ import "strings"
     return Ok
 }
 
-@test fn resolves_references() -> Result[(), Error] {
+@test fn resolves_references() -> ()! {
     let base = parse("http://a/b/c/d;p?q")?
     assert(base.resolve("g")?.to_string() == "http://a/b/c/g", base.resolve("g")?.to_string())
     assert(base.resolve("./g")?.to_string() == "http://a/b/c/g", "dot segment")

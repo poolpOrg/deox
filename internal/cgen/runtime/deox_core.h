@@ -1204,7 +1204,8 @@ static inline bool dx_str_eq(dx_string a, dx_string b) {
 int dx_str_cmp(dx_string a, dx_string b);
 
 /* ------------------------------------------------------------------ */
-/* strbuf: an owned, growable builder                                  */
+/* dx_sb: the runtime's growable builder, behind f-strings and a     */
+/* string's pushes                                                    */
 
 typedef struct dx_sb {
 	char *data;
@@ -1278,7 +1279,6 @@ bool dx_str_case_ascii(dx_string s, bool upper, dx_string *out);
  * it. data is NULL until the first byte is pushed. */
 #define DX_SB_HDR offsetof(dx_strbuf, data)
 static inline void dx_sb_drop(dx_sb *sb) { if (sb->data) free(sb->data - DX_SB_HDR); }
-dx_sb dx_sb_copy(const dx_sb *sb);
 
 /* n bytes at `at` of something len long, checked once. */
 static inline void dx_span_bounds(dx_size at, dx_size n, dx_size len) {
@@ -1338,27 +1338,6 @@ static inline dx_size dx_common_prefix(const void *pa, const void *pb, dx_size n
 
 /* Byte offset of the first occurrence of needle in hay, or -1. */
 dx_offset dx_bytes_index(const void *hay, dx_size n, const void *needle, dx_size m);
-
-static inline void dx_sb_push_data(dx_sb *sb, const void *data, dx_size n) {
-	if (n != 0) dx_sb_push_bytes(sb, data, n);
-}
-static inline void dx_sb_push_repeat(dx_sb *sb, dx_u8 x, dx_size n) {
-	dx_sb_reserve(sb, n);
-	if (n != 0) __builtin_memset(sb->data + sb->len, x, n);
-	sb->len += n;
-}
-#define DX_SB_WORD(NAME, T)                                                                 \
-	static inline void dx_sb_push_##NAME(dx_sb *sb, T v) {                                  \
-		if (__builtin_expect(sb->cap - sb->len < (dx_size)sizeof v, 0)) dx_sb_reserve(sb, sizeof v); \
-		dx_store_##NAME(sb->data + sb->len, v);                                             \
-		sb->len += (dx_size)sizeof v;                                                       \
-	}
-DX_SB_WORD(u16_le, uint16_t)
-DX_SB_WORD(u32_le, uint32_t)
-DX_SB_WORD(u64_le, uint64_t)
-DX_SB_WORD(u16_be, uint16_t)
-DX_SB_WORD(u32_be, uint32_t)
-DX_SB_WORD(u64_be, uint64_t)
 
 /* Appends n bytes starting at offset `from` of the builder itself, as
  * if one byte at a time: when from + n passes the end, the bytes just

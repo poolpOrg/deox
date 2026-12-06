@@ -8,7 +8,7 @@ import "strings"
 
 /// The chart written to path, as SVG or PNG by its extension, .svg
 /// or .png.
-pub fn (c: Chart) write(path: string) -> Result[(), Error] {
+pub fn (c: Chart) write(path: string) -> ()! {
     let mut text = ""
     if strings.ends_with(path, ".svg") {
         text = c.svg()?

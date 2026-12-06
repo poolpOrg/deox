@@ -155,7 +155,7 @@ fn put_varint_in(sb: mut string, v: u64, n: size) {
 /// The variable-length integer at s[at] and where it ends, or None if
 /// s ends inside it. A value is taken in any of its lengths, as §16
 /// allows; a frame's type is the one place that must be shortest.
-pub fn read_varint(s: string, at: size) -> Option[(u64, size)] {
+pub fn read_varint(s: string, at: size) -> (u64, size)? {
     if at >= s.len() { return None }
     let n = (1 as size) << (s[at] >> 6) as size
     if n > s.len() - at { return None }
@@ -189,7 +189,7 @@ fn (c: Cursor) left() -> size {
     return c.end - c.at
 }
 
-fn (c: mut Cursor) varint(what: string) -> Result[u64, Error] {
+fn (c: mut Cursor) varint(what: string) -> u64! {
     if c.at < c.end {
         let n = (1 as size) << (c.buf[c.at] >> 6) as size
         if n <= c.end - c.at {
@@ -201,21 +201,21 @@ fn (c: mut Cursor) varint(what: string) -> Result[u64, Error] {
     return Err(c.fail(f"it ends inside {what}"))
 }
 
-fn (c: mut Cursor) byte(what: string) -> Result[u8, Error] {
+fn (c: mut Cursor) byte(what: string) -> u8! {
     if c.at >= c.end { return Err(c.fail(f"it ends before {what}")) }
     let b = c.buf[c.at]
     c.at += 1
     return Ok(b)
 }
 
-fn (c: mut Cursor) bytes(n: u64, what: string) -> Result[string, Error] {
+fn (c: mut Cursor) bytes(n: u64, what: string) -> string! {
     if n > c.left() as u64 { return Err(c.fail(f"{what} is longer than what is left of it")) }
     let s = c.buf[c.at..c.at + n as size].copy()
     c.at += n as size
     return Ok(s)
 }
 
-fn (c: mut Cursor) u32(what: string) -> Result[u32, Error] {
+fn (c: mut Cursor) u32(what: string) -> u32! {
     if c.left() < 4 { return Err(c.fail(f"it ends inside {what}")) }
     let v = binary.u32_be(c.buf, c.at)
     c.at += 4

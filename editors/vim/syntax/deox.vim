@@ -33,7 +33,7 @@ syn match deoxContextual "\%([A-Za-z0-9_\])]\s\+\)\@<=from\ze\s\+\h\w*\s*\%({\|$
 
 " Types: the built-in ones by name, any other by its capital.
 syn keyword deoxType int uint size offset i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 f16 bf16
-syn keyword deoxType bool rune string bytes strbuf never
+syn keyword deoxType bool rune string bytes never
 syn match deoxTypeName "\<\u\w*\>"
 syn keyword deoxVariant Some None Ok Err
 

@@ -94,7 +94,7 @@ fn laws[M: u64](prime: bool) {
 
 /// x with a x = b by Gaussian elimination over any field, as
 /// std/math/rational's gauss_test.dx writes it.
-fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Option[List[T]] {
+fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> List[T]? {
     let n = b.len()
     let mut m = List[List[T]]()
     for i in 0..n {

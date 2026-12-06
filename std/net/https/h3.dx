@@ -20,7 +20,7 @@ import "time"
 
 /// Listens on UDP at "host:port" for HTTP/3, with the Config's
 /// certificate and key: the QUIC listener serve_all takes.
-pub fn listen_quic(addr: string, config: tls.Config) -> Result[quic.Listener, Error] {
+pub fn listen_quic(addr: string, config: tls.Config) -> quic.Listener! {
     let cfg = match quic.load_server_config(config.cert_file, config.key_file, http3.alpn()) {
         Ok(c)  => c
         Err(e) => return Err(Http3(err: http3.Error.Quic(err: e)))
@@ -56,7 +56,7 @@ fn alt_svc_value(quic_addr: string) -> string {
 /// Alt-Svc: h3=":PORT", PORT being q's, unless the handler set one.
 /// Returns when l fails, as serve does; HTTP/3 is served by a task of
 /// the call's, which then stops, and q with it.
-pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> Result[(), Error] {
+pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> ()! {
     let value = alt_svc_value(q.addr())
     let mut lim = http3.limits()
     lim.http = s.http.limits.copy()
@@ -71,14 +71,14 @@ pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.
 }
 
 /// serve_all with the limits and timeouts of server().
-pub fn serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> Result[(), Error] {
+pub fn serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> ()! {
     return server().serve_all(l, q, h)
 }
 
 /// Listens on TCP and UDP at "host:port" with the Config's certificate
 /// and serves HTTP/1.1, HTTP/2 and HTTP/3 with one handler. With a port
 /// of 0, UDP takes the port TCP was given.
-pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -> Result[(), Error] {
+pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -> ()! {
     let l = listen(addr, config)?
     let host = match strings.last_index(addr, ":") {
         Some(i) => addr[..i].copy()
@@ -105,7 +105,7 @@ struct Alt {
 
 // A QUIC configuration from a TLS one, or None where QUIC cannot do
 // what the TLS one asks: a directory of roots, a client certificate.
-fn quic_config(config: tls.Config) -> Option[quic.ClientConfig] {
+fn quic_config(config: tls.Config) -> quic.ClientConfig? {
     if config.roots_dir.len() > 0 || config.cert_file.len() > 0 { return None }
     let mut cfg = quic.config(http3.alpn())
     if config.roots_file.len() > 0 {
@@ -123,7 +123,7 @@ fn quic_config(config: tls.Config) -> Option[quic.ClientConfig] {
 // Reads an Alt-Svc value (RFC 7838 §3) for its first h3 alternative:
 // its authority, "" for the origin's host, and its port, and how long
 // it holds; "clear" is an empty authority with a lifetime of 0.
-fn parse_alt_svc(value: string) -> Option[(string, int)] {
+fn parse_alt_svc(value: string) -> (string, int)? {
     let v = strings.trim(value, " \t")
     if v == "clear" { return Some(("".copy(), 0)) }
     for entry in strings.split(v, ",") {
@@ -176,9 +176,9 @@ fn (c: Client) note_alt(origin: string, host: string, resp: http.Response) {
 
 // The origin's HTTP/3, while its advertisement holds and the client
 // has not failed to reach it.
-fn (c: Client) alt_for(origin: string) -> Option[string] {
+fn (c: Client) alt_for(origin: string) -> string? {
     let now = time.now()
-    return c.alts.get(fn(alts) -> Option[string] {
+    return c.alts.get(fn(alts) -> string? {
         let a = (alts.get(origin) or return None).copy()
         if a.until <= now {
             discard alts.remove(origin)
@@ -207,11 +207,11 @@ fn (c: Client) mark_broken(origin: string) {
 // did not, or when the QUIC handshake did not finish within
 // http3_timeout, which sends the request over TCP and keeps the
 // origin there.
-fn (c: Client) over_h3(origin: string, host: string, out: http.Request) -> Option[Result[http.Response, Error]] {
+fn (c: Client) over_h3(origin: string, host: string, out: http.Request) -> http.Response!? {
     if !c.http3 { return None }
     let qcfg = (c.quic or return None).copy()
     let authority = c.alt_for(origin) or return None
-    let pooled = c.h3pool.get(fn(open) -> Option[http3.ClientConn] { return open.get(origin).copy() })
+    let pooled = c.h3pool.get(fn(open) -> http3.ClientConn? { return open.get(origin).copy() })
     let cc = match own pooled {
         Some(cc) => cc
         None     => {

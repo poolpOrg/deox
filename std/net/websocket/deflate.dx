@@ -32,7 +32,7 @@ struct Extension {
 
 // The extensions a header's values list, in order; None when they
 // cannot be read as a list of extensions.
-fn parse_extensions(values: List[string]) -> Option[List[Extension]] {
+fn parse_extensions(values: List[string]) -> List[Extension]? {
     let mut out = List[Extension]()
     for value in values {
         for item in strings.split(value, ",") {
@@ -73,7 +73,7 @@ fn is_token(s: string) -> bool {
 }
 
 // A window size as a parameter carries it: 8 to 15, plain digits.
-fn window_bits(v: string) -> Option[int] {
+fn window_bits(v: string) -> int? {
     if v.len() == 0 || v.len() > 2 { return None }
     let mut n = 0
     for i in 0..v.len() {
@@ -89,7 +89,7 @@ fn window_bits(v: string) -> Option[int] {
 // A window smaller than DEFLATE's own is the one thing declined: the
 // compressor of `flate` always uses all of it. The client's window
 // needs no limit, since this side reads any.
-fn accept_offer(offer: Extension, no_takeover: bool) -> Option[Agreed] {
+fn accept_offer(offer: Extension, no_takeover: bool) -> Agreed? {
     let mut agreed = Agreed{ server_no_takeover: no_takeover, client_no_takeover: no_takeover }
     let mut seen = List[string]()
     for (key, val) in offer.params {
@@ -199,7 +199,7 @@ fn unpacker(takeover: bool) -> Unpacker {
 // The message that data is the compressed form of, or what is wrong:
 // TooLarge when it would be longer than max, which is found out
 // without producing more than max bytes and a few.
-fn (u: mut Unpacker) message(data: string, max: size) -> Result[string, Error] {
+fn (u: mut Unpacker) message(data: string, max: size) -> string! {
     let mut out = ""
     out.push(u.tail)
     let base = out.len()

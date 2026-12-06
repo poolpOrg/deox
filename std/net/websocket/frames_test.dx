@@ -97,7 +97,7 @@ fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
 
 // What a server's connection writes when it is fed input, step bytes
 // at a time, and echoes; and how its reading ended.
-fn served(input: string, step: size, opts: Options, agreed: Option[Agreed]) -> (string, string) {
+fn served(input: string, step: size, opts: Options, agreed: Agreed?) -> (string, string) {
     let out = chan string(4096)
     // The server's compressor keeps its context unless the agreement
     // says otherwise, and so must whoever reads it.

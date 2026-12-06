@@ -559,14 +559,14 @@ fn mix(x: u64, s: string) -> u64 {
     for _ in 0..n { discard b.mod_pow(e, m) }
 }
 
-fn none[T](o: Option[T]) -> bool {
+fn none[T](o: T?) -> bool {
     return match o {
         Some(_) => false
         None    => true
     }
 }
 
-fn some[T](o: Option[T]) -> bool { return !none(o) }
+fn some[T](o: T?) -> bool { return !none(o) }
 
 fn bad[T, E](r: Result[T, E]) -> bool {
     return match r {

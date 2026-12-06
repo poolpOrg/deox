@@ -53,7 +53,7 @@ pub fn (d: Duration) hours() -> f64 { return d as f64 / 3600000000000.0 }
 /// A duration written as a signed sequence of numbers with units,
 /// such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
 /// and ns. None for anything else.
-pub fn parse_duration(s: string) -> Option[Duration] {
+pub fn parse_duration(s: string) -> Duration? {
     let mut pos: size = 0
     let mut sign = 1
     if s.len() > 0 && s[0] == 45 { sign = -1; pos = 1 }
@@ -323,7 +323,7 @@ pub fn (d: Date) format_date() -> string {
     return sb
 }
 
-fn digits(s: string, at: size, n: size) -> Option[int] {
+fn digits(s: string, at: size, n: size) -> int? {
     if at + n > s.len() { return None }
     let mut v = 0
     for i in at..at + n {
@@ -337,7 +337,7 @@ fn digits(s: string, at: size, n: size) -> Option[int] {
 /// (2026-11-18T12:34:56Z: an optional fraction, then Z or an offset such
 /// as +01:00, which is required: a time with no zone names no instant);
 /// None for anything else or an impossible date.
-pub fn parse(s: string) -> Option[Date] {
+pub fn parse(s: string) -> Date? {
     let year = digits(s, 0, 4) or return None
     if s.len() < 10 || s[4] != 45 || s[7] != 45 { return None }
     let month = digits(s, 5, 2) or return None

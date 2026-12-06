@@ -123,7 +123,7 @@ pub fn (s: SolutionIn[U, T]) at(t: f64[T], out: mut []f64[U]) {
 pub fn solve_in[U: unit, T: unit](
     f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T],
     y0: []f64[U], opts: OptionsIn[U, T],
-) -> Result[SolutionIn[U, T], Error] {
+) -> SolutionIn[U, T]! {
     let n = y0.len()
     let mut yu = List[f64[U]].filled(n, 0.0)
     let mut du = List[f64[U / T]].filled(n, 0.0)

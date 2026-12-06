@@ -96,7 +96,7 @@ pub struct Options {
     /// Jacobian the program gives writes the pattern's elements in its
     /// CSR order; without one, they are found by differences in groups
     /// of columns that share no row.
-    pub jac_pattern: Option[sparse.Csr[f64]]
+    pub jac_pattern: sparse.Csr[f64]?
 }
 
 /// The default options: Dormand–Prince, rtol 1e-3, atol 1e-6.
@@ -316,7 +316,7 @@ struct Core {
     cpos: List[size]
     group: List[size]
     ngroups: size
-    slu: Option[sparse.Lu]
+    slu: sparse.Lu?
 }
 
 fn core_new(method: Method, n: size) -> Core {
@@ -371,7 +371,7 @@ fn finite(v: []f64) -> bool {
     return true
 }
 
-fn check(t0: f64, t1: f64, y0: []f64, opts: Options) -> Result[(), Error] {
+fn check(t0: f64, t1: f64, y0: []f64, opts: Options) -> ()! {
     if opts.rtol < 0.0 || opts.atol < 0.0 { return Err(Error.BadInput("a tolerance is negative")) }
     if opts.atol_each.len() != 0 && opts.atol_each.len() != y0.len() {
         return Err(Error.BadInput(f"atol_each has {opts.atol_each.len()} tolerances for {y0.len()} components"))
@@ -434,7 +434,7 @@ fn first_step(c: mut Core, f: fn(f64, []f64, mut []f64), order: f64) -> f64 {
 fn core_start(
     c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool,
     t0: f64,     t1: f64,                      y0: []f64,                      opts: Options,
-) -> Result[(), Error] {
+) -> ()! {
     check(t0, t1, y0, opts)?
     let n = c.n
     c.t = t0
@@ -464,7 +464,7 @@ fn core_start(
     return Ok(())
 }
 
-fn core_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+fn core_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> ()! {
     match c.method {
         Method.Dopri5 => return rk_step(&c, f)
         Method.Radau  => return radau_step(&c, f, jac)
@@ -506,7 +506,7 @@ fn keep_piece(c: Core, pieces: mut List[f64]) {
 fn run(
     f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool,
     t0: f64, t1: f64, y0: []f64, opts: Options,
-) -> Result[Solution, Error] {
+) -> Solution! {
     let n = y0.len()
     let mut c = core_new(opts.method, n)
     core_start(&c, f, jac, has_jac, t0, t1, y0, opts)?
@@ -562,7 +562,7 @@ fn no_jac(t: f64, y: []f64, j: mut []f64) {
 ///     let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = y[1]; dy[1] = 0.0 - y[0] }
 ///     let sol = ode.solve(f, 0.0, math.pi, [0.0, 1.0], ode.options().tol(1e-9, 1e-12)) or panic("solve")
 ///     assert(math.abs(sol.last()[0]) < 1e-8, "sin(pi) is 0")
-pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Result[Solution, Error] {
+pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Solution! {
     return run(f, no_jac, false, t0, t1, y0, opts)
 }
 
@@ -572,7 +572,7 @@ pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Op
 pub fn solve_jac(
     f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64,
     opts: Options = options(),
-) -> Result[Solution, Error] {
+) -> Solution! {
     return run(f, jac, true, t0, t1, y0, opts)
 }
 
@@ -619,7 +619,7 @@ pub struct Stepper {
 /// A stepper from y(t0) = y0 towards t1. f is called once for the
 /// derivative at t0 and once more to choose the first step, and with
 /// Radau n times more for the Jacobian by differences.
-pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Result[Stepper, Error] {
+pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Stepper! {
     let mut c = core_new(opts.method, y0.len())
     core_start(&c, f, no_jac, false, t0, t1, y0, opts)?
     return Ok(Stepper{ c: c })
@@ -629,7 +629,7 @@ pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: 
 pub fn stepper_jac(
     f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64,
     opts: Options = options(),
-) -> Result[Stepper, Error] {
+) -> Stepper! {
     let mut c = core_new(opts.method, y0.len())
     core_start(&c, f, jac, true, t0, t1, y0, opts)?
     return Ok(Stepper{ c: c })
@@ -657,13 +657,13 @@ pub fn (s: Stepper) stats() -> Stats {
 
 /// Takes one step with f, the f the stepper was made with. With a
 /// Jacobian, pass the same one to `step_jac`.
-pub fn (s: mut Stepper) step(f: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+pub fn (s: mut Stepper) step(f: fn(f64, []f64, mut []f64)) -> ()! {
     if s.done() { return Ok(()) }
     return core_step(&s.c, f, no_jac)
 }
 
 /// Takes one step with f and its Jacobian.
-pub fn (s: mut Stepper) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+pub fn (s: mut Stepper) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> ()! {
     if s.done() { return Ok(()) }
     return core_step(&s.c, f, jac)
 }

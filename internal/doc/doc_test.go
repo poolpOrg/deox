@@ -998,7 +998,7 @@ func TestDocUses(t *testing.T) {
 	golden(t, "os_uses.txt", got)
 	for _, want := range []string{
 		"pub fn open(path: string) -> Result[File, io.Error]  // uses fs\n",
-		"pub fn env(name: string) -> Option[string]  // uses env\n",
+		"pub fn env(name: string) -> string?  // uses env\n",
 		"pub fn args() -> List[string]\n",
 		"pub fn temp_dir() -> string  // uses env\n",
 	} {

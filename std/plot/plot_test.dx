@@ -247,7 +247,7 @@ fn turned_chart() -> Chart {
     assert(text_width("\u{4e2d}", 2048.0) == 1536.0, "a character outside the table is the missing glyph's width")
 }
 
-@test fn a_histogram_counts_left_closed_bins() -> Result[(), Error] {
+@test fn a_histogram_counts_left_closed_bins() -> ()! {
     let b = count_bins([0.0, 1.0, 1.0, 2.0, 3.0, 4.0, math.nan()], Bins.Count(4))?
     assert(b.counts == to_list([1.0, 2.0, 1.0, 2.0]), "the last bin is closed on the right")
     assert(b.dropped == 1, "the NaN is dropped")
@@ -301,7 +301,7 @@ fn message_of(c: Chart) -> string {
     return Ok(())
 }
 
-@test fn tensors_of_each_shape_are_plotted() -> Result[(), Error] {
+@test fn tensors_of_each_shape_are_plotted() -> ()! {
     let ys = tensor.from([1.0, 4.0, 9.0], [3])
     let c = line_of_tensor(ys)?
     assert(c.series[0].xs == to_list([0.0, 1.0, 2.0]), "a vector is drawn over 0..n")

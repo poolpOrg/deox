@@ -1,0 +1,324 @@
+# Components for large front ends: a design sketch
+
+Status: a sketch, decided, being built step by step. Step 1, this page
+and the answers to its design questions, is done; steps 2 to 8 are
+not started. It was written to find out what a front end of many
+screens needs above `std/dom`, how components hold their state,
+render and handle events in deoxlang's ownership model, and how a page
+built with them compares with one built with a JavaScript framework.
+
+Issue: [#743](https://github.com/poolpOrg/deox/issues/743).
+
+## Why
+
+The persona page says it of the web developer: "Not yet: a large front
+end: no components". What a page program has today is the layer below
+(docs/js.md):
+
+- `deox web` builds a `wasi/wasm32` module and the page that runs it;
+- `std/js` calls the page's JavaScript and is called by it, a promise
+  parks only its task, and `js.events` turns a target's events into
+  something a `for` loop drives;
+- `std/dom` finds, creates, edits and removes elements, and waits for
+  the next animation frame;
+- the scheduler's idle is the browser's event loop
+  (docs/web-event-loop.md), so a fetch or a sleep returns to the page.
+
+That is enough for examples/web, a counter of thirty lines, which
+creates its five elements by hand and sets one text on each click. It
+does not scale to a page of a hundred views. Each change to the state
+must find, by hand, every element that shows it; a list that grows,
+shrinks and reorders must be patched element by element; and nothing
+says where a view's state lives or who may change it. Every framework
+since React answers these the same way: a component describes what the
+page should look like for its state, and a runtime makes the document
+so.
+
+## How others do it
+
+- **React, Preact.** A component is a function of its props and state
+  that returns a tree of elements (JSX). On a change the runtime calls
+  it again and diffs the new tree against the last, matching children
+  by `key`, and applies the difference to the DOM. Hooks keep state
+  between calls.
+- **Elm.** One model, one message type, `update : Msg -> Model ->
+  (Model, Cmd Msg)`, and `view : Model -> Html Msg`. Events are
+  messages, not callbacks; effects (a request, a timer) are commands
+  that `update` returns and the runtime runs, whose result comes back
+  as a message. The view is diffed as React's is, with `Html.Keyed`
+  for lists.
+- **Solid, Svelte.** No diff. State is a signal; a view reads signals,
+  and each read subscribes the one text or attribute that used it, so
+  a change updates exactly what showed it. Fast and small, built on
+  closures that share mutable cells.
+- **Rust in the page: Yew, Leptos, Dioxus.** Yew is React's model
+  (`html!` macro, a virtual DOM, components as structs with messages);
+  Leptos is Solid's (signals, `view!` macro); Dioxus is React's, with
+  several renderers. All three need a macro for their markup.
+- **Go in the page.** `syscall/js` and no component model in the
+  standard library; Vugu and go-app are outside it and diff a virtual
+  DOM.
+
+## The idea
+
+The choices below are the user's (see "Decided"). The package is
+`std/ui`, over `std/dom`.
+
+A component is a state, a message type, and two functions: `update`,
+which changes the state for a message, and `view`, which describes the
+document for the state. The runtime keeps the description it last
+rendered, renders the new one after each message, and patches the
+document with the difference. It is Elm's architecture. It is chosen
+over signals because deoxlang's ownership fits it: the state has one
+owner, the runtime; `update` is the one place it changes; a view
+borrows it; and no closure shares a mutable cell with another.
+
+```
+import "dom"
+import "ui"
+
+struct Todo {
+    id: int
+    title: string
+    done: bool
+}
+
+struct App {
+    todos: List[Todo]
+    draft: string
+    next: int
+}
+
+enum Msg {
+    Edit(text: string)
+    Add
+    Toggle(id: int)
+    Remove(id: int)
+}
+
+fn (a: mut App) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Edit(text) => a.draft = text
+        Add        => {
+            a.todos.push(Todo{ id: a.next, title: a.draft, done: false })
+            a.next += 1
+            a.draft = ""
+        }
+        Toggle(id) => {
+            for i in 0..a.todos.len() {
+                if a.todos[i].id == id { a.todos[i].done = !a.todos[i].done }
+            }
+        }
+        Remove(id) => {
+            for i in 0..a.todos.len() {
+                if a.todos[i].id == id { discard a.todos.remove(i); break }
+            }
+        }
+    }
+    return ui.none()
+}
+
+fn (a: App) view() -> ui.Node[Msg] {
+    let mut rows = [ui.Node[Msg]][]
+    for t in a.todos {
+        rows.push(ui.keyed(t.id, ui.li([ui.class_if("done", t.done)], [
+            ui.checkbox(t.done, Toggle(id: t.id)),
+            ui.text(t.title),
+            ui.button([ui.on_click(Remove(id: t.id))], [ui.text("×")]),
+        ])))
+    }
+    return ui.div([ui.class("todos")], [
+        ui.input([ui.value(a.draft), ui.on_input(fn(s) => Edit(text: s)), ui.on_enter(Add)]),
+        ui.ul([], rows),
+    ])
+}
+
+fn main() {
+    ui.run(dom.by_id("app") or panic("no #app"), App{ todos: [], draft: "", next: 0 })
+}
+```
+
+### Nodes
+
+`ui.Node[M]` is a tree: an element (a tag, its attributes, its event
+handlers, its children), a text, or a keyed child. It is a value the
+view builds and the runtime owns; building one touches no DOM.
+
+- **Attributes** are values of `ui.Attr[M]`: `ui.attr(name, value)`,
+  the common ones by name (`class`, `id`, `href`, `value`, `checked`),
+  and a style property.
+- **Handlers** are attributes too: `ui.on_click(m)` sends `m`;
+  `ui.on_input(f)` sends `f(text)`. A handler makes a message; it runs
+  no code of the program's beyond the function that maps the event to
+  one, which is `@noblock` (docs/js.md, "Calls from JavaScript").
+- **Keyed children.** `ui.keyed(k, node)` names a child in a list. The
+  diff matches old and new children by key, so a row that moves keeps
+  its element (its focus, its text being typed, its scroll) and a row
+  removed is removed, rather than every row after it being rewritten.
+  Keys among siblings are unique; two equal keys are a panic that
+  names the key and the element.
+- **Markup is plain functions.** No literal for HTML is added to the
+  language (see "Alternatives not taken").
+
+### The loop
+
+`ui.run(root, state)` takes the state by `own`, renders its view into
+`root`, and then loops in the program's main task:
+
+1. it waits for the next message, from a handler or from a command;
+2. it calls `update`, which may return commands;
+3. it marks the component dirty, and at the next animation frame
+   (`dom.frame()`) renders the view once for every message received
+   since, diffs it against the last tree, and applies the patches.
+
+Several messages between two frames render once. The loop is a task
+like any other: a fetch elsewhere parks only its own task, and the
+page stays responsive because the scheduler's idle is the browser's
+(docs/web-event-loop.md).
+
+### Effects
+
+`update` is `@noblock`. It changes the state and returns, so a slow
+handler cannot freeze the page. What waits is a command, `ui.Cmd[M]`,
+that the runtime starts as a task, and whose result comes back as a
+message:
+
+```
+Load => return ui.task(fn() => Loaded(r: web.get("/todos.json")))
+```
+
+`ui.task(f)` runs `f` as a task of the loop's scope and sends what it
+returns; `ui.after(ms, m)` sends `m` later; `ui.batch(cmds)` runs
+several. When the loop ends, its scope cancels what is still running.
+
+### Components inside components
+
+A large page is many components. A child is a function from its own
+state to `ui.Node[ChildMsg]`, and its parent maps the messages up with
+`ui.map(node, fn(m) => Row(id: id, msg: m))`, Elm's `Html.map`. Its state is
+a field of the parent's. That keeps one state and one update, which is
+easy to own and to test, at the price of the wiring Elm is known for.
+
+Components that keep state the parent does not care about (a text
+field's selection, a dropdown open or closed) are the one exception
+frameworks make. Whether `ui` offers a local state for them is an open
+question below.
+
+### Rendering on the server
+
+`view` builds a tree and touches no DOM, so the same tree renders to
+HTML anywhere: `ui.html(node) -> string` is native as well as in the
+page. A server built with std/net/http sends the first render of a
+page, and the browser shows it before the module loads. Taking that
+HTML over in the page without rendering it again (hydration) is an
+open question below.
+
+### Testing
+
+Because `update` is a function of a state and a message, and `view` a
+function of a state, a component is tested natively with `deox test`:
+send messages, check the state, check `ui.html(view)` or query the
+tree. Only the diff and the patches need a browser, and the CI's
+headless Chromium already runs one (cmd/deox/browser_test.go).
+
+## Alternatives not taken
+
+- **Signals** (Solid, Leptos). Each piece of state is a cell shared by
+  the closures that read it, so every view holds `ref mut` handles to
+  the state, and a cell's dependents are a graph of closures the
+  language cannot check. It is faster per change than a diff. If the
+  benchmark below shows the diff too slow for large lists, signals are
+  the thing to try, on the same `ui.Node` API.
+- **A markup literal, like JSX.** It would read better in a large
+  view, but it is a second grammar inside the language, for the
+  parser, the formatter, tools/frontend, tree-sitter and the editors.
+  Functions come first; a literal can be added later over them.
+- **Retained widgets** (examples/web's way, or GTK's). The program
+  keeps every element and updates it itself. It does not scale to
+  lists that reorder, which is what the issue asks for.
+- **Callbacks that change the state directly.** A closure per handler
+  that mutates the state needs the state shared, `ref mut`, by all of
+  them. Messages keep one owner.
+
+## How it would be built
+
+Each step is one pull request with its tests.
+
+1. **This page.** The design questions answered by the user, in
+   "Decided" below.
+
+   *Done.* The user took every recommendation and named the package
+   `std/ui`.
+2. **Nodes and HTML.** `ui.Node[M]`, `ui.Attr[M]`, the element and text
+   builders, `ui.keyed`, `ui.map`, and `ui.html`, which renders a tree
+   to HTML with its text and attributes escaped. Native only. Tests:
+   golden HTML of trees built with every builder; escaping of `<`, `&`
+   and quotes in text and attributes; a duplicate key's panic.
+3. **The diff.** A function from two trees to a list of patches
+   (create, remove, move, set text, set or remove an attribute, add or
+   remove a handler), keyed children matched by key with the fewest
+   moves. Native, so it is tested without a browser. Tests: each
+   patch kind; the operations of the benchmark below (append 1,000,
+   swap two, remove one, reverse, clear) applied to a model of the DOM
+   in the test, with the count of patches each needs checked; a fuzz
+   test that applying the patches of `diff(a, b)` to `a` gives `b`.
+4. **The page runtime.** `ui.run` in a page: the first render, the
+   message loop, patches applied through std/dom at the next frame,
+   handlers through `js.events` or `js.func`, and `ui.Cmd`. What
+   std/dom lacks for it (insert before, set a property, remove an
+   attribute, a listener's removal) is added there. Tests: a page under
+   `TestWebBrowser` that sends messages through its handlers and whose
+   final DOM is compared with the expected one; a moved keyed row that
+   keeps an input's text; a command whose fetch answers after a click.
+5. **Child components.** `ui.map` in the runtime, and a component's
+   local state if the open question on it is answered yes. Tests: a page of three nested
+   components whose messages reach their own update.
+6. **TodoMVC.** examples/todo, the TodoMVC specification's behaviour
+   (add, edit, toggle, toggle all, filter by the address's fragment,
+   clear completed, storage in `localStorage`), with a native test of
+   its update and view and a browser test of the page.
+7. **The comparison.** The keyed operations of
+   js-framework-benchmark (create 1,000 rows, replace them, update
+   every tenth, select one, swap two, remove one, create 10,000,
+   append 1,000, clear) as a page in deox and in the reference
+   framework, timed in the headless browser CI has, with the size of
+   each page's download. Its result goes in this page and the persona
+   page; the step does not fail CI on a number, but its job keeps
+   the timings as an artifact. The reference framework is a download,
+   asked for when the step starts.
+8. **The persona page.** `htdocs/personas.html`'s web persona gets a
+   claim for components and loses "no components" from its "Not yet"
+   line; this page's Status is set to built.
+
+## Decided
+
+The user's answers to the questions this page first left open:
+
+1. **The rendering model** is Elm's architecture with a keyed diff, as
+   above, not signals or retained helpers.
+2. **Markup** is plain functions of `std/ui`. A literal in the
+   language, as JSX is, stays an open question.
+3. **The package** is a new std package, `std/ui`, over `std/dom`.
+4. **The server.** The same view renders to HTML natively, with
+   `ui.html` from step 2 on. Hydration stays an open question.
+5. **Effects** are commands returned by a `@noblock` update.
+6. **The comparison** is TodoMVC and the keyed operations of
+   js-framework-benchmark, against Preact or Leptos. The download that
+   needs is asked for again when step 7 starts.
+
+## Open questions
+
+- **A markup literal.** Whether a large view earns a literal in the
+  language over `std/ui`'s functions, at the price of a second grammar
+  for the parser, the formatter, tools/frontend and the editors.
+- **Hydration.** Whether the page takes over the HTML the server
+  rendered, attaching its handlers to the elements already there,
+  rather than rendering it again; and whether that is a step of this
+  plan or a later one.
+- **The reference framework.** Preact, for the JavaScript most pages
+  use, or Leptos, for another language compiled to WebAssembly.
+- **Local state.** Whether a component may keep state its parent does
+  not hold (a dropdown's open flag), and how, without shared mutable
+  cells.
+- **Desktop.** Whether the same `ui.Node` could drive deox-gtk's
+  widgets, as Dioxus renders to more than the DOM.

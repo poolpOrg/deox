@@ -18,7 +18,7 @@ pub struct ScalarIn[X: unit, Y: unit] {
 /// `root_scalar` over units: a root of f in [a, b], the tolerance
 /// `xtol` in x's unit and `rtol` a plain number. An `Error`'s numbers
 /// are plain, as std/ode's errors carry times.
-pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -> Result[ScalarIn[X, Y], Error] {
+pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], xtol: f64[X], rtol: f64 = 4.0 * f64.epsilon) -> ScalarIn[X, Y]! {
     let o = root_scalar_options().with_tol(xtol as f64, rtol)
     let r = root_scalar(fn(x: f64) -> f64 { return f(x as f64[X]) as f64 }, a as f64, b as f64, o)?
     return Ok(ScalarIn[X, Y]{ x: r.x as f64[X], f: r.f as f64[Y], iterations: r.iterations, f_evals: r.f_evals })
@@ -26,7 +26,7 @@ pub fn root_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f
 
 /// `minimize_scalar` over units: a minimum of f on [a, b], the
 /// tolerance `xatol` in x's unit.
-pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -> Result[ScalarIn[X, Y], Error] {
+pub fn minimize_scalar_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], xatol: f64[X]) -> ScalarIn[X, Y]! {
     let o = minimize_scalar_options().with_xatol(xatol as f64)
     let r = minimize_scalar(fn(x: f64) -> f64 { return f(x as f64[X]) as f64 }, a as f64, b as f64, o)?
     return Ok(ScalarIn[X, Y]{ x: r.x as f64[X], f: r.f as f64[Y], iterations: r.iterations, f_evals: r.f_evals })

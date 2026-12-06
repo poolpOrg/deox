@@ -180,13 +180,13 @@ pub fn from_u64(x: u64) -> Decimal {
 
 /// The Decimal of an i128, with scale 0; Overflow when it has more
 /// than 38 digits.
-pub fn from_i128(x: i128) -> Result[Decimal, Error] {
+pub fn from_i128(x: i128) -> Decimal! {
     return from_parts(x, 0)
 }
 
 /// The Decimal of a u128, with scale 0; Overflow when it has more
 /// than 38 digits.
-pub fn from_u128(x: u128) -> Result[Decimal, Error] {
+pub fn from_u128(x: u128) -> Decimal! {
     if x >= limit { return Err(Overflow) }
     return Ok(make(false, x, 0))
 }
@@ -194,7 +194,7 @@ pub fn from_u128(x: u128) -> Result[Decimal, Error] {
 /// The Decimal coeff / 10^scale: `from_parts(1999, 2)` is 19.99.
 /// Overflow when the coefficient has more than 38 digits or the scale
 /// is above 38.
-pub fn from_parts(coeff: i128, scale: u32) -> Result[Decimal, Error] {
+pub fn from_parts(coeff: i128, scale: u32) -> Decimal! {
     let mut m = u128.truncate(coeff)
     if coeff < 0 { m = u128.wrapping_sub(0, m) }
     if m >= limit || scale > 38 { return Err(Overflow) }
@@ -256,7 +256,7 @@ fn round_div_big(num: bigint.Int, den: bigint.Int, neg: bool, mode: Rounding) ->
 // A Decimal from a magnitude of any size at a scale of any size: zeros
 // at the end of the fraction are dropped while there are too many
 // digits, and what still does not fit is Overflow.
-fn fit(neg: bool, m: bigint.Int, scale: u64) -> Result[Decimal, Error] {
+fn fit(neg: bool, m: bigint.Int, scale: u64) -> Decimal! {
     let mut v = m.copy()
     let mut s = scale
     let ten = bigint.from_u64(10)
@@ -337,7 +337,7 @@ pub fn (d: Decimal) normalize() -> Decimal {
 
 // The coefficients of a and b at the larger of their scales, when both
 // fit 128 bits.
-fn aligned(a: Decimal, b: Decimal) -> Option[(u128, u128, u32)] {
+fn aligned(a: Decimal, b: Decimal) -> (u128, u128, u32)? {
     if a.scale == b.scale { return Some((a.coeff, b.coeff, a.scale)) }
     if a.scale < b.scale {
         let x = u128.checked_mul(a.coeff, pow10[(b.scale - a.scale) as size])?
@@ -392,7 +392,7 @@ pub fn (d: Decimal) hash() -> u64 {
 // ---------------------------------------------------------------------
 // Arithmetic
 
-fn add_signed(a: Decimal, b: Decimal, b_neg: bool) -> Result[Decimal, Error] {
+fn add_signed(a: Decimal, b: Decimal, b_neg: bool) -> Decimal! {
     if let Some((x, y, s)) = aligned(a, b) {
         // Both below 10^38: the sum is below 2^128.
         if x < limit && y < limit {
@@ -411,20 +411,20 @@ fn add_signed(a: Decimal, b: Decimal, b_neg: bool) -> Result[Decimal, Error] {
 
 /// a + b, exactly, at the larger of the two scales. Overflow when the
 /// sum needs more than 38 digits; a + b panics then.
-@trap pub fn (a: Decimal) add(b: Decimal) -> Result[Decimal, Error] {
+@trap pub fn (a: Decimal) add(b: Decimal) -> Decimal! {
     return add_signed(a, b, b.neg)
 }
 
 /// a - b, exactly, at the larger of the two scales. Overflow when the
 /// difference needs more than 38 digits; a - b panics then.
-@trap pub fn (a: Decimal) sub(b: Decimal) -> Result[Decimal, Error] {
+@trap pub fn (a: Decimal) sub(b: Decimal) -> Decimal! {
     return add_signed(a, b, !b.neg && b.coeff != 0)
 }
 
 /// a * b, exactly, at the sum of the two scales: 1.5 * 0.25 is 0.375.
 /// Overflow when the product needs more than 38 digits, and a * b
 /// panics then; mul_round names a scale instead.
-@trap pub fn (a: Decimal) mul(b: Decimal) -> Result[Decimal, Error] {
+@trap pub fn (a: Decimal) mul(b: Decimal) -> Decimal! {
     let neg = a.neg != b.neg
     if let Some(c) = u128.checked_mul(a.coeff, b.coeff) {
         if c < limit && a.scale + b.scale <= 38 { return Ok(make(neg, c, a.scale + b.scale)) }
@@ -435,7 +435,7 @@ fn add_signed(a: Decimal, b: Decimal, b_neg: bool) -> Result[Decimal, Error] {
 /// a * b rounded to the given scale: the product is formed exactly,
 /// however long, and rounded once. Overflow when the result needs
 /// more than 38 digits or the scale is above 38.
-pub fn (a: Decimal) mul_round(b: Decimal, scale: u32, mode: Rounding) -> Result[Decimal, Error] {
+pub fn (a: Decimal) mul_round(b: Decimal, scale: u32, mode: Rounding) -> Decimal! {
     if scale > 38 { return Err(Overflow) }
     let neg = a.neg != b.neg
     let have = a.scale + b.scale
@@ -445,7 +445,7 @@ pub fn (a: Decimal) mul_round(b: Decimal, scale: u32, mode: Rounding) -> Result[
 }
 
 // A Decimal from a magnitude at exactly this scale.
-fn fit_exact(neg: bool, m: bigint.Int, scale: u32) -> Result[Decimal, Error] {
+fn fit_exact(neg: bool, m: bigint.Int, scale: u32) -> Decimal! {
     let c = m.to_u128() or return Err(Overflow)
     if c >= limit { return Err(Overflow) }
     return Ok(make(neg, c, scale))
@@ -455,7 +455,7 @@ fn fit_exact(neg: bool, m: bigint.Int, scale: u32) -> Result[Decimal, Error] {
 /// Rounding.HalfEven)` is 0.3333. DivisionByZero when b is zero;
 /// Overflow when the quotient needs more than 38 digits or the scale
 /// is above 38.
-pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -> Result[Decimal, Error] {
+pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -> Decimal! {
     if b.coeff == 0 { return Err(DivisionByZero) }
     if scale > 38 { return Err(Overflow) }
     let neg = a.neg != b.neg
@@ -480,7 +480,7 @@ pub fn (a: Decimal) div(b: Decimal, scale: u32, mode: Rounding) -> Result[Decima
 /// magnitude. 7.5 by 2 gives (3, 1.5). The quotient has scale 0 and
 /// the remainder the larger of the two scales. DivisionByZero when b
 /// is zero; Overflow when the quotient has more than 38 digits.
-pub fn (a: Decimal) div_rem(b: Decimal) -> Result[(Decimal, Decimal), Error] {
+pub fn (a: Decimal) div_rem(b: Decimal) -> (Decimal, Decimal)! {
     if b.coeff == 0 { return Err(DivisionByZero) }
     if let Some((x, y, s)) = aligned(a, b) {
         if x / y >= limit { return Err(Overflow) }
@@ -493,7 +493,7 @@ pub fn (a: Decimal) div_rem(b: Decimal) -> Result[(Decimal, Decimal), Error] {
 }
 
 /// The remainder of div_rem.
-pub fn (a: Decimal) rem(b: Decimal) -> Result[Decimal, Error] {
+pub fn (a: Decimal) rem(b: Decimal) -> Decimal! {
     let (_, r) = a.div_rem(b)?
     return Ok(r)
 }
@@ -512,7 +512,7 @@ pub fn (d: Decimal) round(scale: u32, mode: Rounding) -> Decimal {
 /// says when it has more, zeros added when it has fewer, so that
 /// amounts print alike. Overflow when the zeros do not fit 38 digits
 /// or the scale is above 38.
-pub fn (d: Decimal) quantize(scale: u32, mode: Rounding) -> Result[Decimal, Error] {
+pub fn (d: Decimal) quantize(scale: u32, mode: Rounding) -> Decimal! {
     if scale > 38 { return Err(Overflow) }
     if scale <= d.scale { return Ok(d.round(scale, mode)) }
     let c = u128.checked_mul(d.coeff, pow10[(scale - d.scale) as size]) or return Err(Overflow)
@@ -539,7 +539,7 @@ pub fn (d: Decimal) ceil() -> Decimal {
 // Integers and floats
 
 /// d as an i128. Inexact when d has a fraction: round or trunc first.
-pub fn (d: Decimal) to_i128() -> Result[i128, Error] {
+pub fn (d: Decimal) to_i128() -> i128! {
     if !d.is_integer() { return Err(Inexact) }
     let m = d.coeff / pow10[d.scale as size]
     if d.neg { return Ok(i128.truncate(u128.wrapping_sub(0, m))) }
@@ -548,7 +548,7 @@ pub fn (d: Decimal) to_i128() -> Result[i128, Error] {
 
 /// d as an i64. Inexact when d has a fraction; Overflow when it does
 /// not fit.
-pub fn (d: Decimal) to_i64() -> Result[i64, Error] {
+pub fn (d: Decimal) to_i64() -> i64! {
     let v = d.to_i128()?
     if v < -9223372036854775808 || v > 9223372036854775807 { return Err(Overflow) }
     return Ok(v as i64)
@@ -556,7 +556,7 @@ pub fn (d: Decimal) to_i64() -> Result[i64, Error] {
 
 /// d as an int. Inexact when d has a fraction; Overflow when it does
 /// not fit.
-pub fn (d: Decimal) to_int() -> Result[int, Error] {
+pub fn (d: Decimal) to_int() -> int! {
     return Ok(d.to_i64()? as int)
 }
 
@@ -595,7 +595,7 @@ fn float_digits(x: f64, p: int) -> string {
 /// it came here, and money should never have been one. A value with
 /// digits beyond the 38th place after the point is rounded there, to
 /// even. NotFinite for a NaN or an infinity; Overflow from 10^38 up.
-pub fn from_f64(x: f64) -> Result[Decimal, Error] {
+pub fn from_f64(x: f64) -> Decimal! {
     if math.is_nan(x) || math.is_inf(x) { return Err(NotFinite) }
     let mut text = float_digits(x, 16)
     for p in 0..16 {
@@ -620,7 +620,7 @@ pub fn from_f64(x: f64) -> Result[Decimal, Error] {
 /// than 38 after the point that are not zeros, is Overflow, not
 /// rounded. Nothing else is taken: no spaces, no thousands separators,
 /// no comma for the point, no "inf" or "nan".
-pub fn parse(s: string) -> Result[Decimal, Error] {
+pub fn parse(s: string) -> Decimal! {
     return parse_rounding(s, false)
 }
 
@@ -629,7 +629,7 @@ pub fn parse(s: string) -> Result[Decimal, Error] {
 /// keeps its scale. The compiler calls this when the program is built
 /// (docs/literals.md), and its Overflow, for a literal of more than 38
 /// digits or 38 after the point, is a compile error at the literal.
-pub fn Decimal.from_literal(lit: literal.Decimal) -> Result[Decimal, Error] {
+pub fn Decimal.from_literal(lit: literal.Decimal) -> Decimal! {
     let d = parse(f"{lit.digits}e-{lit.scale}")?
     return Ok(if lit.neg { d.neg() } else { d })
 }
@@ -638,7 +638,7 @@ pub fn Decimal.from_literal(lit: literal.Decimal) -> Result[Decimal, Error] {
 // this: the counters stop there, so that no text overflows them.
 let exponent_cap: int = 100000
 
-fn parse_rounding(s: string, round: bool) -> Result[Decimal, Error] {
+fn parse_rounding(s: string, round: bool) -> Decimal! {
     let mut i: size = 0
     let n = s.len()
     let mut neg = false

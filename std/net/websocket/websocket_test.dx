@@ -30,7 +30,7 @@ fn (e: Echo) handle(req: http.Request) -> http.Response {
 
 // A server on a free port that echoes on /echo until the context it
 // returns is cancelled, or the group it returns is dropped.
-fn serve_echo(opts: Options) -> Result[(string, context.Context, task.Group), Error] {
+fn serve_echo(opts: Options) -> (string, context.Context, task.Group)! {
     let ctx = context.with_cancel(context.background())
     let l = match net.listen("127.0.0.1:0") {
         Ok(l)  => l
@@ -62,7 +62,7 @@ fn kind(e: Error) -> string {
 // ---------------------------------------------------------------------------
 // End to end
 
-@test fn echoes_text_and_binary() -> Result[(), Error] {
+@test fn echoes_text_and_binary() -> ()! {
     let (addr, ctx, server) = serve_echo(options())?
     let mut c = dial(f"ws://{addr}/echo", options())?
     assert(c.subprotocol() == "" && !c.is_compressed(), "nothing negotiated by default")
@@ -95,7 +95,7 @@ fn kind(e: Error) -> string {
     return Ok
 }
 
-@test fn the_closing_handshake_carries_code_and_reason() -> Result[(), Error] {
+@test fn the_closing_handshake_carries_code_and_reason() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let seen = chan string(4)
@@ -187,7 +187,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     discard http.serve(l, Closer{ seen: seen, tasks: task.group() })
 }
 
-@test fn messages_come_and_go_in_fragments() -> Result[(), Error] {
+@test fn messages_come_and_go_in_fragments() -> ()! {
     let mut small = options()
     small.frame_size = 7
     let (addr, ctx, server) = serve_echo(small)?
@@ -220,7 +220,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     return Ok
 }
 
-@test fn compression_is_used_when_both_ask() -> Result[(), Error] {
+@test fn compression_is_used_when_both_ask() -> ()! {
     let mut packed = options()
     packed.compression = true
     let (addr, ctx, server) = serve_echo(packed)?
@@ -255,7 +255,7 @@ fn serve_until_seen(l: own net.Listener, seen: own chan string) {
     return Ok
 }
 
-@test fn limits_end_the_connection() -> Result[(), Error] {
+@test fn limits_end_the_connection() -> ()! {
     let mut tight = options()
     tight.max_message = 1000
     tight.max_frame = 600
@@ -309,7 +309,7 @@ fn send_numbers(tx: own Sender, who: int, n: int, wg: own sync.WaitGroup) {
     wg.done()
 }
 
-@test fn one_task_reads_while_others_write() -> Result[(), Error] {
+@test fn one_task_reads_while_others_write() -> ()! {
     let (addr, ctx, server) = serve_echo(options())?
     let mut c = dial(f"ws://{addr}/echo", options())?
     let wg = sync.wait_group()
@@ -487,7 +487,7 @@ fn dial_error(addr: string, opts: Options) -> string {
     }
 }
 
-@test fn dial_refuses_an_answer_that_does_not_hold_up() -> Result[(), Error] {
+@test fn dial_refuses_an_answer_that_does_not_hold_up() -> ()! {
     let answers = [
         ("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", "websocket: handshake: the server answered 200 OK (status 200)"),
         ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: AAAAAAAAAAAAAAAAAAAAAAAAAAA=\r\n\r\n", "websocket: handshake: wrong Sec-WebSocket-Accept"),
@@ -558,7 +558,7 @@ fn serve_proto(l: own net.Listener) {
     discard http.serve(l, Proto{})
 }
 
-@test fn both_ends_agree_on_a_subprotocol() -> Result[(), Error] {
+@test fn both_ends_agree_on_a_subprotocol() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let g = task.group()

@@ -86,7 +86,7 @@ fn smul(a: Ser, b: Ser) -> Ser {
 }
 
 /// 1/a, by the recurrence b_0 = 1/c, b_k = -(1/c) sum a_j b_(k-j).
-fn sinv(a: Ser) -> Result[Ser, Error] {
+fn sinv(a: Ser) -> Ser! {
     if a.cs.len() == 0 { return Err(NoSeries("a quotient by a series that vanishes to its precision")) }
     let c = a.cs[0].copy()
     let ic = make_pow(c, numi(-1))
@@ -109,7 +109,7 @@ fn sinv(a: Ser) -> Result[Ser, Error] {
 
 /// a**n for an integer n, by repeated products; a negative n through
 /// sinv.
-fn spow_int(a: Ser, n: int) -> Result[Ser, Error] {
+fn spow_int(a: Ser, n: int) -> Ser! {
     let m = if n < 0 { -n } else { n }
     if m == 0 { return Ok(sconst(numi(1), a.p - a.v)) }
     let mut r = Ser{ v: a.v, cs: a.cs.copy(), p: a.p }
@@ -136,7 +136,7 @@ fn taylor(g: Expr, u: Expr, a0: Expr, n: int) -> List[Expr] {
 
 /// g(a), g a function of u analytic at a's constant term a0: the sum of
 /// g's Taylor coefficients at a0 times the powers of a - a0.
-fn compose(g: Expr, u: Expr, a: Ser, what: Expr) -> Result[Ser, Error] {
+fn compose(g: Expr, u: Expr, a: Ser, what: Expr) -> Ser! {
     if a.v < 0 { return Err(NoSeries(f"{what.format()} at a pole of its argument, which has no Laurent expansion")) }
     let a0 = coeff_of(a, 0)
     let s1 = sadd(a, sconst(neg(a0), a.p))
@@ -161,7 +161,7 @@ fn singular(f: Func, a0: Expr) -> bool {
     }
 }
 
-fn ser(e: Expr, x: string, at: Expr, n: int) -> Result[Ser, Error] {
+fn ser(e: Expr, x: string, at: Expr, n: int) -> Ser! {
     if !has_name(e, x) { return Ok(sconst(e, n)) }
     match e.node {
         Sym(_)   => {
@@ -233,7 +233,7 @@ pub struct Series {
 /// are in, so a pole of e at at gives terms of negative powers; a
 /// logarithm of x or a fractional power of it at the point, which needs
 /// a Puiseux series, is an error, and so is an essential singularity.
-pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Result[Series, Error] {
+pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Series! {
     let name = match x.node {
         Sym(s) => s.copy()
         _      => panic(f"sym: series needs a symbol, not {x}")

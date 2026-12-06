@@ -140,7 +140,7 @@ fn squares(xs: []f64) -> f64 {
 }
 
 // The divisor n − ddof, or None when it is not above 0.
-fn divisor(n: size, ddof: int) -> Option[f64] {
+fn divisor(n: size, ddof: int) -> f64? {
     let k = n as int - ddof
     if n == 0 || k <= 0 { return None }
     return Some(k as f64)
@@ -234,7 +234,7 @@ pub fn correlation(xs: []f64, ys: []f64) -> f64 {
 // --- Order statistics -------------------------------------------------
 
 // A sorted copy of xs, or None when one is NaN.
-fn sorted(xs: []f64) -> Option[List[f64]] {
+fn sorted(xs: []f64) -> List[f64]? {
     let mut s = List[f64].with_capacity(xs.len())
     for x in xs {
         if math.is_nan(x) { return None }
@@ -430,7 +430,7 @@ pub fn nan_quantile_with(xs: []f64, q: f64, method: Method) -> f64 {
 /// numpy.histogram's. A NaN or an infinity is not counted, where NumPy
 /// refuses the sample. Error.Histogram for Count(0), a width not above
 /// 0, or edges that do not increase.
-pub fn histogram(xs: []f64, bins: Bins) -> Result[Histogram, Error] {
+pub fn histogram(xs: []f64, bins: Bins) -> Histogram! {
     let mut kept = List[f64].with_capacity(xs.len())
     let mut dropped: size = 0
     for x in xs {
@@ -460,7 +460,7 @@ pub fn histogram(xs: []f64, bins: Bins) -> Result[Histogram, Error] {
 }
 
 // The edges of the bins over the finite values xs.
-fn edges_of(xs: []f64, bins: Bins) -> Result[List[f64], Error] {
+fn edges_of(xs: []f64, bins: Bins) -> List[f64]! {
     match bins {
         Edges(e) => {
             if e.len() < 2 { return Err(Error.Histogram("Bins.Edges needs two edges at least")) }
