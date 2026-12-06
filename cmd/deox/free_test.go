@@ -67,6 +67,11 @@ const lanesWant = "[11, 12, 13, 14] [10, 20, 30, 40] [3, 6, 9, 12] 4\n[49, 49, 4
 // Under -mgeneral-regs-only, lanes.dx's integer vectors must build and
 // print what they print anywhere. Each case is built by both backends
 // (docs/microcontrollers.md, step 3).
+// switchWant is what testdata/freestanding/switch.dx prints: a thousand
+// switches each way between main and a worker on a stack of its own,
+// what the worker summed, and what main kept across every switch.
+const switchWant = "1000 switches each way, worker sum 1501500, main total 499500, 1 2\n"
+
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -76,6 +81,7 @@ func TestFreestanding(t *testing.T) {
 	pte, _ := filepath.Abs("testdata/freestanding/pte.dx")
 	lanes, _ := filepath.Abs("testdata/freestanding/lanes.dx")
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
+	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -283,6 +289,15 @@ func TestFreestanding(t *testing.T) {
 				if c.cflags != "" {
 					return
 				}
+				if c.name == "amd64" || c.name == "arm64" {
+					// A whole function in assembly (docs/asm.md, #963):
+					// two contexts on two stacks, switched by a function
+					// written in deox, with no .S file.
+					out, err := build(switchSrc, c.name+"-switch", hooks)
+					if err != nil || out != switchWant {
+						t.Errorf("switch.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, switchWant)
+					}
+				}
 				out, err = build(pte, c.name+"-pte", hooks+" host_pte")
 				if err != nil || out != pteWant {
 					t.Errorf("pte.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, pteWant)
@@ -290,6 +305,31 @@ func TestFreestanding(t *testing.T) {
 			})
 		}
 	}
+	// What a function written in assembly is not compiled for yet is
+	// refused by name, not left out of the object (docs/asm.md, #963).
+	t.Run("asm-function-refused", func(t *testing.T) {
+		entry := filepath.Join(dir, "entry.dx")
+		other := filepath.Join(dir, "other.dx")
+		for path, src := range map[string]string{
+			entry: "extern \"interrupt\" fn tick() asm {\n    amd64 { \"iretq\" }\n    arm64 { \"eret\" }\n    riscv64 { \"mret\" }\n}\n\nfn main() { }\n",
+			other: "extern \"c\" fn nothing() asm {\n    riscv64 { \"ret\" }\n}\n\nfn main() { }\n",
+		} {
+			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, c := range []struct{ src, target, want string }{
+			{entry, "none/" + runtime.GOARCH, "tick is an interrupt entry written in assembly, which is checked and not compiled yet"},
+			{other, "none/riscv64", "nothing is written in assembly, which is compiled for amd64 and arm64 so far and not for riscv64"},
+		} {
+			for _, backend := range []string{"c", "llvm"} {
+				_, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", c.target, "-o", filepath.Join(dir, "refused.o"), c.src)
+				if code == 0 || !strings.Contains(errs, c.want) {
+					t.Errorf("deox build -backend=%s -target %s %s: exit %d, want a refusal with %q:\n%s", backend, c.target, filepath.Base(c.src), code, c.want, errs)
+				}
+			}
+		}
+	})
 	t.Run("small-margin", func(t *testing.T) {
 		t.Setenv("DEOX_CFLAGS", "-DDX_STACK_MARGIN=4096")
 		_, errs, code := cli(t, cache, dir, "", "build", "-target", "none/"+runtime.GOARCH, "-o", filepath.Join(dir, "small.o"), prog)

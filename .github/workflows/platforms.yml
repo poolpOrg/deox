@@ -135,16 +135,27 @@ jobs:
             # fault that follows the layout comes and goes: hello, which
             # has one task, and a hundred tasks that each send a number.
             cat > tasks.dx <<'EOF'
-            fn work(n: int, out: own chan int) {
+            import "task"
+
+            fn work(n: int, out: chan int) {
                 out <- n
             }
 
-            fn main() {
+            fn main() -> ()! {
                 let out = chan int(100)
-                for i in 0..100 { spawn work(i, out.copy()) }
+                with s = task.scope() {
+                    for i in 0..100 {
+                        s.start(fn() {
+                            work(i, out)
+                            return Ok
+                        })
+                    }
+                    s.wait()?
+                }
                 let mut sum = 0
                 for _ in 0..100 { sum += (<-out) or 0 }
-                print(f"tasks: {sum}")
+                println(f"tasks: {sum}")
+                return Ok
             }
             EOF
             ./deox build -g -o tasks tasks.dx || { echo "tasks.dx does not build"; status=1; cp hello tasks; }

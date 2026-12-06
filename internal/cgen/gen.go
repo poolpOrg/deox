@@ -383,13 +383,16 @@ func newGen(info *checker.Info) *Gen {
 	if bits := info.Target.SizeBits(); bits != 64 {
 		g.errs = append(g.errs, fmt.Sprintf("cannot generate code for %s: the code generators assume a 64-bit size, and this target has %d", info.Target, bits))
 	}
-	// A function written in assembly is parsed and checked (#963, step
-	// 1) and not emitted yet: a program that declares one is refused
-	// here rather than built without it.
+	// A function written in assembly is emitted for C's convention on
+	// amd64 and arm64 (asmfunc.go). What is not emitted yet, an
+	// interrupt entry, another architecture, is refused here by name
+	// rather than left out of the program.
 	for _, p := range info.Packages {
 		for _, d := range info.Decls[p] {
 			if fd, ok := d.Decl.(*ast.FuncDecl); ok && fd.Asm != nil {
-				g.errs = append(g.errs, fmt.Sprintf("%s is written in assembly, which is checked and not compiled yet (#963): keep it in a .S file beside the program for now, declared extern %q", fd.Name, fd.Extern))
+				if why := g.asmFuncRefusal(fd); why != "" {
+					g.errs = append(g.errs, why)
+				}
 			}
 		}
 	}
@@ -506,6 +509,7 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString("\n")
 	out.WriteString(g.protos.String())
 	out.WriteString("\n")
+	out.WriteString(g.asmFuncs())
 	out.WriteString(g.funcs.String())
 	out.WriteString(g.debugData())
 }
