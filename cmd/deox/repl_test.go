@@ -26,6 +26,13 @@ func TestRepl(t *testing.T) {
 	if !strings.HasPrefix(errs, repl.Banner(nil)+"\n") || !strings.Contains(errs, "[4]:1:3: mismatched types") {
 		t.Errorf("deox repl's errors:\n%s", errs)
 	}
+	// A function written in assembly is refused where it is declared,
+	// and the session goes on without it (docs/asm.md).
+	in = "extern \"c\" fn one() -> u64 asm {\n amd64 {\n \"mov rax, 1\"\n \"ret\"\n }\n arm64 {\n \"mov x0, #1\"\n \"ret\"\n }\n}\n40 + 2\n"
+	out, errs, code = cli(t, cache, t.TempDir(), in, "repl")
+	if code != 0 || out != "int = 42\n" || !strings.Contains(errs, "[1]:1:1: one is written in assembly, which a session does not take: write it in a file") {
+		t.Errorf("deox repl with a function in assembly: exit %d\n%s\n%s", code, out, errs)
+	}
 	if _, errs, code := cli(t, cache, t.TempDir(), "", "repl", "x.dx"); code != 2 || !strings.Contains(errs, "takes no argument") {
 		t.Errorf("deox repl x.dx: exit %d: %s", code, errs)
 	}
