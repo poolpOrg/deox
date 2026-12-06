@@ -72,6 +72,11 @@ const lanesWant = "[11, 12, 13, 14] [10, 20, 30, 40] [3, 6, 9, 12] 4\n[49, 49, 4
 // what the worker summed, and what main kept across every switch.
 const switchWant = "1000 switches each way, worker sum 1501500, main total 499500, 1 2\n"
 
+// symConstWant is what testdata/freestanding/symconst.dx prints: a
+// handler written in deox called from assembly by its symbol, a value
+// of the program read by its symbol, and the numbers of two consts.
+const symConstWant = "tick 55, total 15, again 67, ticks 27\n"
+
 func TestFreestanding(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the host is written for Linux's system calls")
@@ -82,6 +87,7 @@ func TestFreestanding(t *testing.T) {
 	lanes, _ := filepath.Abs("testdata/freestanding/lanes.dx")
 	atomics, _ := filepath.Abs("testdata/freestanding/atomics.dx")
 	switchSrc, _ := filepath.Abs("testdata/freestanding/switch.dx")
+	symConst, _ := filepath.Abs("testdata/freestanding/symconst.dx")
 	hostC, _ := filepath.Abs("testdata/freestanding/host.c")
 	cases := []struct{ name, arch, cflags, want, cpu string }{
 		{"amd64", "amd64", "", freeWant, ""},
@@ -296,6 +302,11 @@ func TestFreestanding(t *testing.T) {
 					out, err := build(switchSrc, c.name+"-switch", hooks)
 					if err != nil || out != switchWant {
 						t.Errorf("switch.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, switchWant)
+					}
+					// Its template names a symbol and a constant.
+					out, err = build(symConst, c.name+"-symconst", hooks)
+					if err != nil || out != symConstWant {
+						t.Errorf("symconst.dx ended with %v and printed:\n%s\nwant:\n%s", err, out, symConstWant)
 					}
 				}
 				out, err = build(pte, c.name+"-pte", hooks+" host_pte")

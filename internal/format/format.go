@@ -1149,6 +1149,9 @@ func (p *printer) asmItem(it *ast.AsmItem) string {
 		out = it.Name + " = "
 	}
 	out += it.Dir + "("
+	if it.Reg == nil && it.Class == nil {
+		return out + p.expr(it.X) + ")" // sym(f), const(e)
+	}
 	if it.Reg != nil {
 		out += `"` + it.Reg.Lit + `"`
 	} else {

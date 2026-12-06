@@ -1,0 +1,105 @@
+// What a function written in assembly names in its template
+// (docs/asm.md, #963): a symbol of the program, sym, and a number the
+// build knows, const. tick calls a handler written in deox; total
+// reads a value of the program; again jumps to another function
+// written in assembly.
+
+/// What each call of the handler adds.
+const step: u64 = 3
+
+const twice: u64 = step * 2
+
+@export("ticks_total")
+let mut ticks: u64 = 0
+
+/// The handler: called by its exported name, from assembly.
+@export("count_tick")
+fn on_tick(n: u64) -> u64 {
+    ticks += n
+    return ticks
+}
+
+/// Calls the handler times times, with step, and returns its last
+/// result plus 40.
+extern "c" fn tick(times: u64) -> u64 asm {
+    amd64 {
+        "push rbx"
+        "mov rbx, rdi"
+        "1:"
+        "mov rdi, {step}"
+        "call {handler}"
+        "dec rbx"
+        "jnz 1b"
+        "add rax, {bonus}"
+        "pop rbx"
+        "ret"
+        handler = sym(on_tick)
+        step = const(step)
+        bonus = const(8 * 5)
+    }
+    arm64 {
+        "stp x29, x30, [sp, #-32]!"
+        "str x19, [sp, #16]"
+        "mov x19, x0"
+        "1:"
+        "mov x0, #{step}"
+        "bl {handler}"
+        "subs x19, x19, #1"
+        "b.ne 1b"
+        "add x0, x0, #{bonus}"
+        "ldr x19, [sp, #16]"
+        "ldp x29, x30, [sp], #32"
+        "ret"
+        handler = sym(on_tick)
+        step = const(step)
+        bonus = const(8 * 5)
+    }
+}
+
+/// The handler's total, read where the program keeps it.
+extern "c" fn total() -> u64 asm {
+    amd64 {
+        "mov rax, qword ptr [rip + {t}]"
+        "ret"
+        t = sym(ticks)
+    }
+    arm64 {
+        "adrp x0, {t}"
+        "ldr x0, [x0, :lo12:{t}]"
+        "ret"
+        t = sym(ticks)
+    }
+}
+
+/// tick, with twice the step added first.
+extern "c" fn again(times: u64) -> u64 asm {
+    amd64 {
+        "add qword ptr [rip + {t}], {n}"
+        "jmp {next}"
+        next = sym(tick)
+        t = sym(ticks)
+        n = const(twice)
+    }
+    arm64 {
+        "adrp x9, {t}"
+        "ldr x10, [x9, :lo12:{t}]"
+        "add x10, x10, #{n}"
+        "str x10, [x9, :lo12:{t}]"
+        "b {next}"
+        next = sym(tick)
+        t = sym(ticks)
+        n = const(twice)
+    }
+}
+
+fn main() {
+    let mut a: u64 = 0
+    let mut b: u64 = 0
+    let mut c: u64 = 0
+    unsafe {
+        a = tick(5)
+        b = total()
+        c = again(2)
+    }
+    println(f"tick {a}, total {b}, again {c}, ticks {ticks}")
+}

@@ -1350,7 +1350,10 @@ extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
 
 extern "interrupt" fn timer_entry() asm {
     amd64 {
+        "call {handler}"
         "iretq"
+        handler = sym(on_timer)
+        frame = const(8 * 5)
     }
 }
 
@@ -1393,4 +1396,16 @@ extern "interrupt" fn timer_entry() asm {
       (asm_block
         (identifier)
         (string_literal
-          (string_content))))))
+          (string_content))
+        (string_literal
+          (string_content))
+        (asm_operand
+          (identifier)
+          (identifier)
+          (identifier))
+        (asm_operand
+          (identifier)
+          (identifier)
+          (binary_expression
+            (integer_literal)
+            (integer_literal)))))))
