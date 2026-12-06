@@ -33,9 +33,9 @@ fn bind_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.D
                 i64         => Int(f.get(v))
                 f64         => Float(f.get(v))
                 bool        => Bool(f.get(v))
-                string      => Text(f.get(v).copy())
+                string      => Text(f.get(v))
                 dec.Decimal => Decimal(f.get(v))
-                clock.Date  => Time(f.get(v).copy())
+                clock.Date  => Time(f.get(v))
                 int?        => match f.get(v) {
                     Some(n) => Int(n as i64)
                     None    => Null

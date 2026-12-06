@@ -152,7 +152,7 @@ fn read_line(f: os.File) -> Result[string, io.Error] {
         sb.push_byte(b[0])
     }
     let mut line = sb
-    if strings.ends_with(line, "\r") { line = line[..line.len() - 1].copy() }
+    if strings.ends_with(line, "\r") { line = line[..line.len() - 1] }
     return Ok(line)
 }
 
@@ -215,7 +215,7 @@ pub fn reset() -> string => "\x1b[0m"
 /// Pass `colors(os.stdout())` so that output piped to a file, or read
 /// by someone who set NO_COLOR, stays plain.
 pub fn paint(text: string, c: Color, enabled: bool) -> string {
-    if !enabled { return text.copy() }
+    if !enabled { return text }
     return fg(c) + text + reset()
 }
 

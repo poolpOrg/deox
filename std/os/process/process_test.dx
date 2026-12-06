@@ -105,7 +105,7 @@ fn pattern(n: int) -> string {
     let outs = chan string(1)
     let tasks = task.group()
     let mut out = child.stdout()
-    let to = outs.copy()
+    let to = outs
     tasks.start(fn() { drain(&out, to) })
     let data = pattern(3 * 1048576)
     let input = child.stdin()
@@ -117,7 +117,7 @@ fn pattern(n: int) -> string {
     return Ok
 }
 
-fn close_soon(stop: own chan ()) {
+fn close_soon(stop: chan ()) {
     time.sleep(50 * time.millisecond)
     close(stop)
 }
@@ -128,9 +128,9 @@ fn close_soon(stop: own chan ()) {
     let mut child = start("sleep", args)?
     let mut input = child.stdin()
     let stop = chan ()()
-    input.set_stop(stop.copy())
+    input.set_stop(stop)
     let g = task.group()
-    g.start(fn() { close_soon(stop.copy()) })
+    g.start(fn() { close_soon(stop) })
     let before = time.now()
     // sleep never reads, so the write stops once the pipe is full.
     match input.write(pattern(1048576)) {

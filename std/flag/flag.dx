@@ -68,12 +68,12 @@ pub struct Flags {
 
 /// A set of flags for a program, with a line about it for the usage.
 pub fn set(program: string, about: string) -> Flags {
-    return Flags{ program: program.copy(), about: about.copy(), specs: [Spec][], values: [string, string]{}, positional: [string][] }
+    return Flags{ program: program, about: about, specs: [Spec][], values: [string, string]{}, positional: [string][] }
 }
 
 fn (f: mut Flags) declare(name: string, short: string, kind: Kind, default_: string, help: string) {
-    f.specs.push(Spec{ name: name.copy(), short: short.copy(), kind: kind, default_: default_.copy(), help: help.copy() })
-    f.values.insert(name.copy(), default_.copy())
+    f.specs.push(Spec{ name: name, short: short, kind: kind, default_: default_, help: help })
+    f.values.insert(name, default_)
 }
 
 /// A flag that is false unless given; short may be "".
@@ -136,7 +136,7 @@ pub fn (f: mut Flags) parse(args: List[string]) -> ()! {
     let mut i: int = 1
     let mut only_positional = false
     while i < args.len() {
-        let arg = (args.get(i) or "").copy()
+        let arg = (args.get(i) or "")
         i += 1
         if only_positional || arg.len() < 2 || arg[0] != 45 || arg == "-" {
             f.positional.push(arg)
@@ -147,33 +147,33 @@ pub fn (f: mut Flags) parse(args: List[string]) -> ()! {
             continue
         }
         if arg == "--help" || arg == "-h" { return Err(Help) }
-        let mut name = if strings.starts_with(arg, "--") { arg[2..].copy() } else { arg[1..].copy() }
+        let mut name = if strings.starts_with(arg, "--") { arg[2..] } else { arg[1..] }
         let mut value: string? = None
         match strings.index(name, "=") {
             Some(eq) => {
-                value = Some(name[eq + 1..].copy())
-                name = name[..eq].copy()
+                value = Some(name[eq + 1..])
+                name = name[..eq]
             }
             None     => { }
         }
-        let idx = f.find(name) or return Err(Unknown(name: arg.copy()))
+        let idx = f.find(name) or return Err(Unknown(name: arg))
         let (full, is_bool) = {
             let spec = f.specs.get(idx) or panic("flag: index")
             let b = match spec.kind {
                 Bool => true
                 _    => false
             }
-            (spec.name.copy(), b)
+            (spec.name, b)
         }
         let mut v = ""
         match value {
-            Some(given) => v = given.copy()
+            Some(given) => v = given
             None        => {
                 if is_bool {
                     v = "true"
                 } else {
-                    if i >= args.len() { return Err(Missing(name: arg.copy())) }
-                    v = (args.get(i) or "").copy()
+                    if i >= args.len() { return Err(Missing(name: arg)) }
+                    v = (args.get(i) or "")
                     i += 1
                 }
             }
@@ -182,7 +182,7 @@ pub fn (f: mut Flags) parse(args: List[string]) -> ()! {
             let spec = f.specs.get(idx) or panic("flag: index")
             f.check(spec, v)
         }
-        if !good { return Err(Bad(name: arg.copy(), value: v.copy())) }
+        if !good { return Err(Bad(name: arg, value: v)) }
         f.values.insert(full, v)
     }
     return Ok
@@ -208,7 +208,7 @@ pub fn (f: mut Flags) parse_or_exit(args: List[string]) {
 }
 
 fn (f: Flags) raw(name: string) -> string {
-    return (f.values.get(name) or panic(f"flag {name} was not declared")).copy()
+    return (f.values.get(name) or panic(f"flag {name} was not declared"))
 }
 
 /// The value of the bool flag declared under the full name `name`:
@@ -241,7 +241,7 @@ pub fn (f: Flags) get_duration(name: string) -> time.Duration {
 }
 
 /// The arguments that were not flags, in order.
-pub fn (f: Flags) rest() -> List[string] => f.positional.copy()
+pub fn (f: Flags) rest() -> List[string] => f.positional
 
 /// The usage text: the program, its line, and every flag with its
 /// default.

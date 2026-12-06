@@ -42,9 +42,9 @@ import "task"
     write_file_atomic(path, a)?
     let seen = chan int(1)
     let rewritten = chan ()()
-    let watched = path.copy()
-    let report = seen.copy()
-    let enough = rewritten.copy()
+    let watched = path
+    let report = seen
+    let enough = rewritten
     let g = task.group()
     g.start(fn() {
         // 200 times at least, and until the file has been replaced a

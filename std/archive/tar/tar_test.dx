@@ -32,12 +32,12 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
-    let out = s.data[s.pos..s.pos + n].copy()
+    let out = s.data[s.pos..s.pos + n]
     s.pos += n
     return Ok(out)
 }
 
-fn over(data: string) -> Reader[Src] => reader(Src{ data: data.copy(), pos: 0, step: 1 << 30 })
+fn over(data: string) -> Reader[Src] => reader(Src{ data: data, pos: 0, step: 1 << 30 })
 
 // Mem gathers what is written to it.
 struct Mem {
@@ -154,10 +154,10 @@ fn has_line(list: string, line: string) -> bool => strings.contains("\n" + list,
     let digest = sum(want)
     assert(digest == "3145728:653266687", digest)
     for (name, fixture) in [
-        ("gnu", sparse_gnu.copy()),
-        ("pax 1.0", sparse_pax.copy()),
-        ("pax 0.1", sparse_pax_0_1.copy()),
-        ("pax 0.0", sparse_pax_0_0.copy()),
+        ("gnu", sparse_gnu),
+        ("pax 1.0", sparse_pax),
+        ("pax 0.1", sparse_pax_0_1),
+        ("pax 0.0", sparse_pax_0_0),
     ] {
         let got = listing(unpack(fixture))
         assert(strings.starts_with(got, "-0644 1000/50 alice/staff 3145728 1700000000.000000000 sparse.bin") && strings.ends_with(got, f" sum {digest}\n") && strings.count(got, "\n") == 1, f"{name}: {got}")
@@ -210,7 +210,7 @@ fn sample() -> string! {
     big.pax.push(("SCHILY.xattr.user.k", "v=1\n"))
     w.add(big, "abc")?
     w.close()?
-    return Ok(w.sink().sb.copy())
+    return Ok(w.sink().sb)
 }
 
 fn sample_listing() -> string {
@@ -229,7 +229,7 @@ fn sample_listing() -> string {
     // not, or is not ASCII, gets one.
     assert(strings.count(archive, "PaxHeaders.0/") == 6, f"{strings.count(archive, "PaxHeaders.0/")} PAX headers")
     // Read in single bytes, the archive is the same.
-    let mut slow = reader(Src{ data: archive.copy(), pos: 0, step: 1 })
+    let mut slow = reader(Src{ data: archive, pos: 0, step: 1 })
     assert(listing_of(&slow) == sample_listing(), "a source that trickles")
     return Ok
 }
@@ -304,7 +304,7 @@ fn refusal(r: ()!) -> string {
     x.kind = Other
     x.typeflag = 'V'
     w.write_header(x)?
-    let raw = w.sink().sb.copy()
+    let raw = w.sink().sb
     let mut fixed = ""
     fixed.push(raw[..148])
     // 'x' for 'V' moves the checksum by 34.
@@ -386,12 +386,12 @@ fn failures(rep: Report) -> string {
     let mut w1 = writer(Mem{ sb: "" })
     discard create(&w1, src, create_options())?
     w1.close()?
-    let fixed = w1.sink().sb.copy()
+    let fixed = w1.sink().sb
     discard os.set_modified(src + "/empty", 5)
     let mut w2 = writer(Mem{ sb: "" })
     discard create(&w2, src, create_options())?
     w2.close()?
-    assert(w2.sink().sb.copy() == fixed, "fixed times give the same bytes")
+    assert(w2.sink().sb == fixed, "fixed times give the same bytes")
     let mut names = ""
     let mut lr = over(fixed)
     while let Some(h) = lr.next()? { names.push(f"{h.name} {h.mtime}\n") }
@@ -410,14 +410,14 @@ fn hostile(members: [](Kind, string, string)) -> string! {
     for (kind, name, link) in members {
         let mut h = file(name, 0)
         h.kind = kind
-        h.link = link.copy()
+        h.link = link
         // Not what mkdir gives, so a test can see the header's mode
         // land; and one its owner can still remove the tree under.
         if kind == Kind.Dir { h.mode = 0o700 }
         w.add(h, if kind == Kind.File { "gotcha\n" } else { "" })?
     }
     w.close()?
-    return Ok(w.sink().sb.copy())
+    return Ok(w.sink().sb)
 }
 
 // attempt extracts a hostile archive into a fresh jail and says what
@@ -436,7 +436,7 @@ fn attempt(base: string, members: [](Kind, string, string)) -> string! {
     let mut w = writer(Mem{ sb: "" })
     for i in 0..5 { w.add(file(f"f{i}", 0), strings.repeat("z", 1000))? }
     w.close()?
-    let archive = w.sink().sb.copy()
+    let archive = w.sink().sb
     let mut few = options()
     few.max_entries = 3
     let mut r = over(archive)
@@ -488,7 +488,7 @@ fn survive(data: string) -> int {
 fn trimmed(data: string) -> string {
     let mut end = data.len()
     while end >= 1536 && all_zero(data[end - 512..end]) && all_zero(data[end - 1536..end - 512]) { end -= 512 }
-    return data[..end].copy()
+    return data[..end]
 }
 
 fn fuzz_inputs() -> List[string]! {
@@ -630,7 +630,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     o.owners = true
     assert(create(&w, src, o)? == 5, "five members")
     w.close()?
-    let packed = w.sink().sb.copy()
+    let packed = w.sink().sb
     let mut seen = ""
     let mut r = over(packed)
     while let Some(h) = r.next()? {
@@ -657,7 +657,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     discard create(&w2, src, plain)?
     w2.close()?
     let mut seen2 = ""
-    let mut r3 = over(w2.sink().sb.copy())
+    let mut r3 = over(w2.sink().sb)
     while let Some(h) = r3.next()? { seen2.push(f"{kind_letter(h.kind)} {h.name} {h.size} {h.uid}:{h.gid}\n") }
     same(seen2, "- a_before 10000 7:8\n- alone 8 7:8\n- b_first 10000 7:8\nd sub/ 0 7:8\n- sub/second 10000 7:8\n")
 
@@ -668,7 +668,7 @@ fn mutate(g: mut Rng, good: string) -> string {
     discard w3.add_tree(src + "/sub", "y", create_options())?
     w3.close()?
     let mut seen3 = ""
-    let mut r4 = over(w3.sink().sb.copy())
+    let mut r4 = over(w3.sink().sb)
     while let Some(h) = r4.next()? { seen3.push(f"{kind_letter(h.kind)} {h.name} [{h.link}]\n") }
     same(seen3, "- x/alone []\n- x/one []\nd y/ []\nh y/second [x/one]\n")
     os.remove_all(base)?
@@ -693,7 +693,7 @@ fn owned_archive(uid: int, gid: int) -> string! {
     l.gid = gid
     w.write_header(l)?
     w.close()?
-    return Ok(w.sink().sb.copy())
+    return Ok(w.sink().sb)
 }
 
 // A tree's listing without the times of its directories: one the
@@ -718,7 +718,7 @@ fn untimed(listing: string) -> string {
     // A .tar.gz cut in half: the gzip reader's reason comes through
     // the archive reader, which reads it as an io.Reader.
     let packed = gzip.compress(sample()?, 6)
-    let mut r = reader(gzip.reader(Src{ data: packed[..packed.len() / 2].copy(), pos: 0, step: 1 << 30 }))
+    let mut r = reader(gzip.reader(Src{ data: packed[..packed.len() / 2], pos: 0, step: 1 << 30 }))
     let mut why = ""
     loop {
         match r.next() {

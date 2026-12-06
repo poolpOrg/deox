@@ -13,7 +13,7 @@ fn sample() -> Flags {
 fn args(parts: List[string]) -> List[string] {
     let mut out = [string][]
     out.push("tool")
-    for p in parts { out.push(p.copy()) }
+    for p in parts { out.push(p) }
     return out
 }
 

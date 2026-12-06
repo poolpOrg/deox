@@ -75,13 +75,13 @@ pub fn settle_replace(target: string) -> Result[(), string] {
 /// over it. Mode, owner and time are set on the path returned, before
 /// finish_file.
 pub fn begin_file(target: string, atomic: bool) -> Result[(os.File, string), io.Error] {
-    if !atomic { return Ok((os.create(target)?, target.copy())) }
+    if !atomic { return Ok((os.create(target)?, target)) }
     let mut dir = "."
-    let mut base = target.copy()
+    let mut base = target
     match strings.last_index(target, "/") {
         Some(i) => {
-            dir = if i == 0 { "/" } else { target[..i].copy() }
-            base = target[i + 1..].copy()
+            dir = if i == 0 { "/" } else { target[..i] }
+            base = target[i + 1..]
         }
         None    => { }
     }
@@ -103,7 +103,7 @@ pub fn finish_file(f: own os.File, written: string, target: string, atomic: bool
     f.close()
     let done = match synced {
         Ok(_)  => os.rename(written, target)
-        Err(e) => Err(e.copy())
+        Err(e) => Err(e)
     }
     if let Err(_) = done { discard os.remove(written) }
     return done

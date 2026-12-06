@@ -182,7 +182,7 @@ pub struct Header {
 /// A header for a regular file of the given size, mode 0644, owned by
 /// 0:0 and last modified at the epoch.
 pub fn file(name: string, size: int) -> Header {
-    return Header{ name: name.copy(), link: "", kind: File, typeflag: '0', mode: 0o644, uid: 0, gid: 0, uname: "", gname: "", size: size, mtime: 0, mtime_nanos: 0, dev_major: 0, dev_minor: 0, pax: [(string, string)][] }
+    return Header{ name: name, link: "", kind: File, typeflag: '0', mode: 0o644, uid: 0, gid: 0, uname: "", gname: "", size: size, mtime: 0, mtime_nanos: 0, dev_major: 0, dev_minor: 0, pax: [(string, string)][] }
 }
 
 /// A header for a directory, mode 0755.
@@ -200,7 +200,7 @@ pub fn symlink(name: string, target: string) -> Header {
     h.kind = Symlink
     h.typeflag = '2'
     h.mode = 0o777
-    h.link = target.copy()
+    h.link = target
     return h
 }
 
@@ -209,7 +209,7 @@ pub fn hardlink(name: string, target: string) -> Header {
     let mut h = file(name, 0)
     h.kind = Hardlink
     h.typeflag = '1'
-    h.link = target.copy()
+    h.link = target
     return h
 }
 
@@ -348,7 +348,7 @@ fn parse_pax(out: mut List[(string, string)], data: string, start: int) -> ()! {
         let key = rec[..eq]
         let names = key == "path" || key == "linkpath" || key == "uname" || key == "gname"
         if has_nul(if names { rec[eq + 1..] } else { key }) { return Err(Header(at: start, why: "a NUL byte in a PAX record")) }
-        out.push((key.copy(), rec[eq + 1..].copy()))
+        out.push((key, rec[eq + 1..]))
         at += len
     }
     return Ok
@@ -430,7 +430,7 @@ fn (r: mut Reader[R]) meta(n: int, start: int) -> string! {
     let padded = (n + block - 1) / block * block
     let data = r.take(padded)?
     if data.len() < padded { return Err(Truncated(at: r.at)) }
-    return Ok(data[..n].copy())
+    return Ok(data[..n])
 }
 
 // check_sum verifies the header's checksum, which old tars computed
@@ -603,7 +603,7 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
             let data = r.meta(stored as int, start)?
             let mut end: int = 0
             while end < data.len() && data[end] != 0 { end += 1 }
-            let name = data[..end].copy()
+            let name = data[..end]
             if flag == 'L' {
                 long_name = name
                 has_name = true
@@ -646,8 +646,8 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
                 if ascii(prefix) { h.name = prefix + "/" + h.name }
             }
         }
-        if has_name { h.name = long_name.copy() }
-        if has_link { h.link = long_link.copy() }
+        if has_name { h.name = long_name }
+        if has_link { h.link = long_link }
         r.left = stored as int
         let mut real: int? = None
         let mut sparse_name = false
@@ -664,9 +664,9 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
         }
         for (k, v) in pax {
             if k == "path" {
-                if !sparse_name { h.name = v.copy() }
+                if !sparse_name { h.name = v }
             } else if k == "linkpath" {
-                h.link = v.copy()
+                h.link = v
             } else if k == "size" {
                 r.left = decimal(v) or return Err(Header(at: start, why: "the PAX size is not a number"))
                 h.size = r.left
@@ -675,20 +675,20 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
             } else if k == "gid" {
                 h.gid = (decimal(v) or return Err(Header(at: start, why: "the PAX gid is not a number"))) as int
             } else if k == "uname" {
-                h.uname = v.copy()
+                h.uname = v
             } else if k == "gname" {
-                h.gname = v.copy()
+                h.gname = v
             } else if k == "mtime" {
                 let (secs, nanos) = pax_time(v) or return Err(Header(at: start, why: "the PAX mtime is not a time"))
                 h.mtime = secs
                 h.mtime_nanos = nanos
             } else if k == "GNU.sparse.name" {
-                h.name = v.copy()
+                h.name = v
                 sparse_name = true
             } else if k == "GNU.sparse.major" {
-                major = v.copy()
+                major = v
             } else if k == "GNU.sparse.minor" {
-                minor = v.copy()
+                minor = v
             } else if k == "GNU.sparse.size" || k == "GNU.sparse.realsize" {
                 real = Some(decimal(v) or return Err(Header(at: start, why: "the sparse size is not a number")))
             } else if k == "GNU.sparse.offset" {
@@ -709,7 +709,7 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
             } else if k == "GNU.sparse.numblocks" {
                 // Implied by the records that follow.
             } else {
-                h.pax.push((k.copy(), v.copy()))
+                h.pax.push((k, v))
             }
         }
         if major == "1" && minor == "0" { map_1_0 = true }
@@ -778,7 +778,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
         Err(e) => {
             r.why = e.message()
             match e {
-                Io(inner) => Err(inner.copy())
+                Io(inner) => Err(inner)
                 _         => Err(io.Error.Data(why: e.message()))
             }
         }
@@ -786,7 +786,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Why the last read failed; empty when none has.
-pub fn (r: Reader[R]) failure() -> string => r.why.copy()
+pub fn (r: Reader[R]) failure() -> string => r.why
 
 /// An archive written through an io.Writer: write_header for each
 /// member, then exactly Header.size bytes through write, and close()
@@ -844,11 +844,11 @@ fn has_nul(s: string) -> bool {
 // split_name fits a name into ustar's 155-byte prefix and 100-byte
 // name, cutting at a slash; None when it does not fit.
 fn split_name(name: string) -> (string, string)? {
-    if name.len() <= 100 { return Some(("", name.copy())) }
+    if name.len() <= 100 { return Some(("", name)) }
     if name.len() > 256 { return None }
     for i in 0..name.len() {
         if name[i] == '/' && i > 0 && i <= 155 && name.len() - i - 1 <= 100 && i + 1 < name.len() {
-            return Some((name[..i].copy(), name[i + 1..].copy()))
+            return Some((name[..i], name[i + 1..]))
         }
     }
     return None
@@ -912,34 +912,34 @@ pub fn (w: mut Writer[W]) write_header(h: Header) -> ()! {
     if h.uid < 0 || h.gid < 0 || h.mode < 0 || h.mtime_nanos < 0 || h.mtime_nanos > 999999999 || h.dev_major < 0 || h.dev_minor < 0 { return Err(Entry(why: f"a number out of range in the header of {h.name}")) }
     let flag = flag_of(h)
     if flag == 'x' || flag == 'g' || flag == 'L' || flag == 'K' || flag == 'S' || flag == 0 { return Err(Entry(why: f"{h.name}: a member type a Writer does not write")) }
-    let mut name = h.name.copy()
+    let mut name = h.name
     if h.kind == Kind.Dir && !strings.ends_with(name, "/") { name = name + "/" }
     let stored = if h.kind == Kind.File || h.kind == Kind.Other { h.size } else { 0 }
     let mut records = [(string, string)][]
     for (k, v) in h.pax {
         if k.len() == 0 || has_nul(k) || strings.contains(k, "=") { return Err(Entry(why: f"{h.name}: a PAX key that cannot be written")) }
         if k == "path" || k == "linkpath" || k == "size" || k == "uid" || k == "gid" || k == "uname" || k == "gname" || k == "mtime" || strings.starts_with(k, "GNU.sparse.") { continue }
-        records.push((k.copy(), v.copy()))
+        records.push((k, v))
     }
     let mut prefix = ""
-    let mut short = name[..if name.len() < 100 { name.len() } else { 100 }].copy()
+    let mut short = name[..if name.len() < 100 { name.len() } else { 100 }]
     match split_name(name) {
         Some((p, n)) => {
             if ascii(name) {
                 prefix = p
                 short = n
             } else {
-                records.push(("path", name.copy()))
+                records.push(("path", name))
             }
         }
-        None         => records.push(("path", name.copy()))
+        None         => records.push(("path", name))
     }
-    if h.link.len() > 100 || !ascii(h.link) { records.push(("linkpath", h.link.copy())) }
+    if h.link.len() > 100 || !ascii(h.link) { records.push(("linkpath", h.link)) }
     if stored > 0o77777777777 { records.push(("size", f"{stored}")) }
     if h.uid > 0o7777777 { records.push(("uid", f"{h.uid}")) }
     if h.gid > 0o7777777 { records.push(("gid", f"{h.gid}")) }
-    if h.uname.len() > 32 || !ascii(h.uname) { records.push(("uname", h.uname.copy())) }
-    if h.gname.len() > 32 || !ascii(h.gname) { records.push(("gname", h.gname.copy())) }
+    if h.uname.len() > 32 || !ascii(h.uname) { records.push(("uname", h.uname)) }
+    if h.gname.len() > 32 || !ascii(h.gname) { records.push(("gname", h.gname)) }
     let mut mtime = h.mtime
     if h.mtime < 0 || h.mtime > 0o77777777777 || h.mtime_nanos != 0 {
         let mut value = ""
@@ -963,8 +963,8 @@ pub fn (w: mut Writer[W]) write_header(h: Header) -> ()! {
         for (k, v) in records { body.push(pax_record(k, v)) }
         if body.len() > meta_max { return Err(Entry(why: f"{h.name}: the PAX header passes {meta_max} bytes")) }
         let mut base = strings.trim_right(name, "/")
-        if let Some(i) = strings.last_index(base, "/") { base = base[i + 1..].copy() }
-        if base.len() > 80 { base = base[..80].copy() }
+        if let Some(i) = strings.last_index(base, "/") { base = base[i + 1..] }
+        if base.len() > 80 { base = base[..80] }
         let mut x = file("PaxHeaders.0/" + (if ascii(base) { base } else { "member" }), body.len())
         x.kind = Other
         x.typeflag = 'x'
@@ -1004,7 +1004,7 @@ pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
         Err(e) => {
             w.why = e.message()
             match e {
-                Io(inner) => Err(inner.copy())
+                Io(inner) => Err(inner)
                 _         => Err(io.Error.Data(why: e.message()))
             }
         }
@@ -1012,7 +1012,7 @@ pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
 }
 
 /// Why the last write failed; empty when none has.
-pub fn (w: Writer[W]) failure() -> string => w.why.copy()
+pub fn (w: Writer[W]) failure() -> string => w.why
 
 /// The writer the archive goes to: how a program that built an
 /// archive in memory reads it back.
@@ -1021,7 +1021,7 @@ pub fn (w: Writer[W]) sink() -> borrow W => w.dst
 /// Writes one whole member: the header, with its size set to the
 /// length of data, and data.
 pub fn (w: mut Writer[W]) add(h: Header, data: string) -> ()! {
-    let mut with_size = h.copy()
+    let mut with_size = h
     with_size.size = data.len()
     w.write_header(with_size)?
     return w.write_some(data)
@@ -1154,7 +1154,7 @@ fn nanos_of(h: Header) -> int {
 // The directory part of a path.
 fn parent_of(path: string) -> string {
     return match strings.last_index(path, "/") {
-        Some(i) => if i == 0 { "/" } else { path[..i].copy() }
+        Some(i) => if i == 0 { "/" } else { path[..i] }
         None    => "."
     }
 }
