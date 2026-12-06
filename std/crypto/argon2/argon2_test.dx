@@ -71,8 +71,8 @@ fn grid(kind: Kind, tasks: bool, data: string) -> string {
                 for n in tags {
                     for extra in extras {
                         let mut p = params(kind, t, mem, l)
-                        p.secret = data[3000..3000 + extra * (1 + i % 40)].copy()
-                        p.data = data[4000..4000 + extra * (1 + i % 53)].copy()
+                        p.secret = data[3000..3000 + extra * (1 + i % 40)]
+                        p.data = data[4000..4000 + extra * (1 + i % 53)]
                         p.tasks = tasks
                         let tag = tag_of(p, data[1000..1000 + (i * 7) % 67], data[2000..2000 + 8 + i % 25], n)
                         assert(tag.len() == n, "the tag length asked for")
@@ -106,8 +106,8 @@ fn grid(kind: Kind, tasks: bool, data: string) -> string {
     let data = input(5000)
     for c in cases {
         let mut p = params(kind_of(c.kind), c.time, c.memory, c.lanes)
-        p.secret = data[3000..3000 + c.secret].copy()
-        p.data = data[4000..4000 + c.data].copy()
+        p.secret = data[3000..3000 + c.secret]
+        p.data = data[4000..4000 + c.data]
         let password = data[1000..1000 + c.password]
         let salt = data[2000..2000 + c.salt]
         let got = hex.encode(tag_of(p, password, salt, c.n))

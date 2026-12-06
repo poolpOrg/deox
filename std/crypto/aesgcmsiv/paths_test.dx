@@ -32,7 +32,7 @@ fn agree(key: string, tag: string, data: string) {
 @fuzz fn ctr_paths_agree(data: string) {
     if data.len() < 48 { return }
     let key = if data[0] % 2 == 0 { data[0..16] } else { data[0..32] }
-    agree(key.copy(), data[32..48].copy(), data[48..].copy())
+    agree(key, data[32..48], data[48..])
 }
 
 @test fn ctr_paths_agree_at_every_length() {

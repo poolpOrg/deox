@@ -97,16 +97,16 @@ fn hash_for(c: Curve) -> string {
         let as_raw = signature_to_raw(c, sig) or panic("the library's DER")
         assert(as_raw.len() == 2 * n && public.verify_raw(hash, "message", as_raw)?, f"{c.name()}: DER to fixed")
         let as_der = signature_to_der(c, fixed) or panic("a fixed-width signature")
-        assert(public.verify(hash, "message", as_der)? && signature_to_raw(c, as_der) == Some(fixed.copy()), f"{c.name()}: fixed to DER")
-        assert(signature_to_der(c, as_raw) == Some(sig.copy()), f"{c.name()}: back to the same DER")
+        assert(public.verify(hash, "message", as_der)? && signature_to_raw(c, as_der) == Some(fixed), f"{c.name()}: fixed to DER")
+        assert(signature_to_der(c, as_raw) == Some(sig), f"{c.name()}: back to the same DER")
         // Not signatures.
         for bad in [
             "",
             "x",
-            fixed[1..].copy(),
+            fixed[1..],
             fixed + "\x00",
             sig + "\x00",
-            sig[0..sig.len() - 1].copy(),
+            sig[0..sig.len() - 1],
             strings.repeat("\x00", 2 * n),
         ] {
             assert(!public.verify(hash, "message", bad)? && !public.verify_raw(hash, "message", bad)?, f"{c.name()}: a malformed signature verifies")
@@ -121,8 +121,8 @@ fn hash_for(c: Curve) -> string {
     // r = 1, s = 2 on P-256, and the ways not to write it.
     let good = raw("3006020101020102")
     let one_two = strings.repeat("\x00", 31) + "\x01" + strings.repeat("\x00", 31) + "\x02"
-    assert(signature_to_raw(P256, good) == Some(one_two.copy()), "r = 1, s = 2")
-    assert(signature_to_der(P256, one_two) == Some(good.copy()), "and back")
+    assert(signature_to_raw(P256, good) == Some(one_two), "r = 1, s = 2")
+    assert(signature_to_der(P256, one_two) == Some(good), "and back")
     let bad = [
         "308106020101020102",      // the length in the long form
         "30060201010201020000",    // bytes after
@@ -146,7 +146,7 @@ fn hash_for(c: Curve) -> string {
     let high = strings.repeat("\xff", 32) + strings.repeat("\x00", 31) + "\x80"
     let der = signature_to_der(P256, high) or panic("a fixed-width signature")
     assert(hex.encode(der) == "3027022100" + strings.repeat("ff", 32) + "02020080", hex.encode(der))
-    assert(signature_to_raw(P256, der) == Some(high.copy()), "and back")
+    assert(signature_to_raw(P256, der) == Some(high), "and back")
     // A number too large for the curve, and the wrong width.
     match signature_to_raw(P256, signature_to_der(P384, strings.repeat("\x01", 96)) or panic("P-384")) {
         Some(_) => panic("48 bytes in a P-256 signature")
@@ -208,7 +208,7 @@ fn hash_for(c: Curve) -> string {
     off.push_byte(point[64] ^ 1)
     for bad in [
         off,
-        point[0..64].copy(),
+        point[0..64],
         "",
         "\x04",
         strings.repeat("\x00", 65),
