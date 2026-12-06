@@ -1,5 +1,5 @@
 fn of(pairs: [](int, int)) -> List[Interval] {
-    let mut l = List[Interval]()
+    let mut l = [Interval][]
     for (a, b) in pairs { l.push(Interval{ lo: a, hi: b }) }
     return l
 }
@@ -17,7 +17,7 @@ fn show(l: List[Interval]) -> string {
         (of([(5, 7), (1, 2)]), "[1,2][5,7]"),
         (of([(1, 10), (2, 3), (4, 5)]), "[1,10]"),
         (of([(3, 1), (5, 5)]), "[5,5]"),
-        (List[Interval](), ""),
+        ([Interval][], ""),
         (of([(-5, -1), (0, 0)]), "[-5,0]"),
     ]
     for (input, want) in cases {

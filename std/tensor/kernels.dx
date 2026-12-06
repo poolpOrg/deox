@@ -187,7 +187,8 @@ fn max_f32(xs: []f32) -> f32 {
 
 // The softmax of each line of n elements of xs, which holds lines of n
 // one after the other: the exponentials of the elements less the
-// line's max_f32, computed in f64 and rounded, over their sum_f32.
+// line's max_f32, math.exp_f32's, over their sum_f32. std/tensor/device's
+// softmax_lines and softmax_elems compute the same, in the same order.
 fn softmax_f32(xs: []f32, n: int) -> List[f32] {
     let mut out = List[f32].with_capacity(xs.len())
     for _ in 0..xs.len() { out.push(0.0) }
@@ -196,7 +197,7 @@ fn softmax_f32(xs: []f32, n: int) -> List[f32] {
     while o < xs.len() {
         let line = xs[o..o + n]
         let top = max_f32(line)
-        for k in 0..n { out[o + k] = math.exp((line[k] - top) as f64) as f32 }
+        for k in 0..n { out[o + k] = math.exp_f32(line[k] - top) }
         let s = sum_f32(out[o..o + n])
         let d = Simd[f32, 8].splat(s)
         let mut i: int = 0

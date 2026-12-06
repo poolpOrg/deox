@@ -101,13 +101,13 @@ fn main() {
     let t = Texel{ r: 1.5, g: 2.5 }
     print(f"{sum(xs)} {t.r} {t.g} {t == Texel{ r: 1.5, g: 2.5 }} {h:.3} {b:8.2}")
 
-    let mut seen = Map[f16, int]()
+    let mut seen = [f16, int]{}
     seen.insert(0.0, 1)
     seen.insert(-0.0, 2)
     seen.insert(h, 3)
     print(f"{seen.len()} {seen.get(0.0) == Some(2)}")
     let g1 = (0.25 as Gray)
-    let mut grays = Map[Gray, bool]()
+    let mut grays = [Gray, bool]{}
     grays.insert(g1, true)
     print(f"{grays.len()} {g1 == (0.25 as Gray)}")
 
@@ -117,7 +117,7 @@ fn main() {
 
     let k = hidden(3.0) as f16
     let (p, q) = halves(k)
-    let mut ws = List[f16]()
+    let mut ws = [f16][]
     ws.push(k)
     ws.push(-k)
     ws.push(h)

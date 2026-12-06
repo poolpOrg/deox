@@ -128,15 +128,15 @@ fn expect_cancelled(r: Result[string, io.Error], what: string) {
     return Ok
 }
 
-fn read_slowly(c: own Conn, out: own chan size) {
+fn read_slowly(c: own Conn, out: own chan int) {
     time.sleep(100 * time.millisecond)
     let mut src = c
-    let mut n: size = 0
-    let mut sum: size = 0
+    let mut n: int = 0
+    let mut sum: int = 0
     loop {
         let chunk = src.read(65536) or break
         if chunk.len() == 0 { break }
-        for i in 0..chunk.len() { sum = (sum * 31 + chunk[i] as size) % 1000003 }
+        for i in 0..chunk.len() { sum = (sum * 31 + chunk[i] as int) % 1000003 }
         n += chunk.len()
     }
     out <- n
@@ -146,7 +146,7 @@ fn read_slowly(c: own Conn, out: own chan size) {
 @test fn a_large_write_waits_for_a_slow_peer() -> ()! {
     let l = listen("127.0.0.1:0")?
     let c = dial(l.addr())?
-    let got = chan size(2)
+    let got = chan int(2)
     let mut accepted = Some(l.accept()?)
     let g = task.group()
     let out = got.copy()
@@ -159,8 +159,8 @@ fn read_slowly(c: own Conn, out: own chan size) {
         i += 1
     }
     let data = sb
-    let mut sum: size = 0
-    for j in 0..data.len() { sum = (sum * 31 + data[j] as size) % 1000003 }
+    let mut sum: int = 0
+    for j in 0..data.len() { sum = (sum * 31 + data[j] as int) % 1000003 }
     c.write(data)?
     c.close()
     assert((<-got or 0) == data.len(), "every byte arrived")
@@ -370,7 +370,7 @@ fn port_of(l: Listener) -> string {
 // that was.
 fn count_and_answer(l: Listener, done: own chan ()) {
     if let Ok(c) = l.accept() {
-        let mut total: size = 0
+        let mut total: int = 0
         loop {
             let piece = c.read(4096) or break
             if piece.len() == 0 { break }

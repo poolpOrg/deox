@@ -5,7 +5,7 @@ fn show(l: List[int]) -> string {
 }
 
 fn naive(xs: []int, k: size) -> List[int] {
-    let mut out = List[int]()
+    let mut out = [int][]
     if k == 0 || k > xs.len() { return out }
     for i in 0..xs.len() - k + 1 {
         let mut m = xs[i]
@@ -25,7 +25,7 @@ fn naive(xs: []int, k: size) -> List[int] {
 }
 
 @test fn against_naive() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     let mut v = 7
     for _ in 0..300 {
         v = (v * 31 + 11) % 101

@@ -9,7 +9,7 @@ fn main() {
     let n = takes(s)
     print(b)
 
-    let mut xs = List[string]()
+    let mut xs = [string][]
     xs.push("a")
     let first = xs.get(0)
     xs.push("b")
@@ -18,7 +18,7 @@ fn main() {
         None    => print("none")
     }
 
-    let mut items = List[string]()
+    let mut items = [string][]
     items.push("q")
     for item in items {
         items.push(item.copy())

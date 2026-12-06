@@ -11,7 +11,7 @@ struct Half[K: equatable, V] {
 }
 
 pub fn members[T](xs: []T) -> Set[T] {              // ERROR "bound it: [T: hashable + equatable]"
-    return Set[T]()                                 // ERROR "bound it: [T: hashable + equatable]"
+    return [T]{}                                 // ERROR "bound it: [T: hashable + equatable]"
 }
 
 pub fn digest[T](x: T) -> u64 {
@@ -55,9 +55,9 @@ fn (o: Odd) hash(seed: u64) -> u64 {                // ERROR "declare it as fn (
 }
 
 fn main() {
-    let jobs = Map[Job, int]()                      // ERROR "Job cannot be hashed, so it cannot be a key of a Map or a member of a Set"
-    let folded = Map[Folded, int]()                 // ERROR "Folded cannot be hashed: it has an equals() method and no hash()"
-    let lists = Set[List[int]]()                    // ERROR "List[int] cannot be hashed"
+    let jobs = [Job, int]{}                      // ERROR "Job cannot be hashed, so it cannot be a key of a Map or a member of a Set"
+    let folded = [Folded, int]{}                 // ERROR "Folded cannot be hashed: it has an equals() method and no hash()"
+    let lists = [List[int]]{}                    // ERROR "List[int] cannot be hashed"
     let j = Job{ name: "a", run: fn() => 1 }
     let n = count([Job{ name: "b", run: fn() => 2 }]) // ERROR "Job cannot be hashed"
     let h = hash.of(j)                              // ERROR "Job cannot be hashed"

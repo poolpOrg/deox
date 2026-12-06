@@ -149,7 +149,7 @@ struct Dgram {
 enum Req {
     Open(bidi: bool, reply: chan Result[u64, ConnError])
     Accept(bidi: bool, reply: chan Result[u64, ConnError])
-    Read(id: u64, max: size, reply: chan Result[string, io.Error])
+    Read(id: u64, max: int, reply: chan Result[string, io.Error])
     Write(id: u64, data: string, reply: chan Result[(), io.Error])
     CloseWrite(id: u64)
     Reset(id: u64, code: u64)
@@ -315,14 +315,14 @@ pub fn (s: Stream) id() -> u64 {
 
 /// Up to max bytes, waiting until at least one is there; "" at the
 /// peer's FIN. A reset stream is an error.
-pub fn (s: mut Stream) read(max: size) -> Result[string, io.Error] {
+pub fn (s: mut Stream) read(max: int) -> Result[string, io.Error] {
     return s.read_until(max, chan ()(1))
 }
 
 /// read, given up with io.Error.Cancelled once stop receives or closes
 /// while it waits; the stream is then read no more, as after
 /// stop_sending.
-pub fn (s: mut Stream) read_until(max: size, stop: chan ()) -> Result[string, io.Error] {
+pub fn (s: mut Stream) read_until(max: int, stop: chan ()) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if s.read_done { return Ok("") }
     let reply = chan Result[string, io.Error](1)
@@ -479,12 +479,12 @@ pub fn (s: RecvStream) id() -> u64 {
 }
 
 /// Up to max bytes, as Stream.read.
-pub fn (s: mut RecvStream) read(max: size) -> Result[string, io.Error] {
+pub fn (s: mut RecvStream) read(max: int) -> Result[string, io.Error] {
     return s.s.read(max)
 }
 
 /// read, given up once stop receives or closes, as Stream.read_until.
-pub fn (s: mut RecvStream) read_until(max: size, stop: chan ()) -> Result[string, io.Error] {
+pub fn (s: mut RecvStream) read_until(max: int, stop: chan ()) -> Result[string, io.Error] {
     return s.s.read_until(max, stop)
 }
 
@@ -578,7 +578,7 @@ struct Registry {
 // A read waiting for data, a write for window, and an open or an
 // accept for a stream.
 struct ReadWait {
-    max: size
+    max: int
     reply: chan Result[string, io.Error]
 }
 
@@ -1082,10 +1082,10 @@ fn (t: Minter) check(addr: string, token: string, now: int) -> (string, string)?
     if !hmac.equal(tag[..16], token[token.len() - 16..]) { return None }
     let made = binary.u64_be(body, 0) as int
     if now - made > 10000000000 || made > now { return None }
-    let n = body[8] as size
+    let n = body[8] as int
     if 9 + n + 1 > body.len() { return None }
     let odcid = body[9..9 + n].copy()
-    let m = body[9 + n] as size
+    let m = body[9 + n] as int
     if 10 + n + m != body.len() { return None }
     return Some((odcid, body[10 + n..].copy()))
 }

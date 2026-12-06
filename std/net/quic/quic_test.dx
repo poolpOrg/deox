@@ -13,7 +13,7 @@ fn varint_bytes(v: u64) -> string {
     return sb
 }
 
-fn zeros(n: size) -> string {
+fn zeros(n: int) -> string {
     let mut sb = ""
     for _ in 0..n { sb.push_byte(0) }
     return sb
@@ -33,7 +33,7 @@ fn zeros(n: size) -> string {
         assert(varint_bytes(v) == b, f"{v} writes as {text}")
         assert(varint_len(v) == b.len(), f"{v} takes {b.len()} bytes")
     }
-    assert(read_varint(hx("4025"), 0) == Some((37 as u64, 2 as size)), "37 in two bytes")
+    assert(read_varint(hx("4025"), 0) == Some((37 as u64, 2 as int)), "37 in two bytes")
     assert(read_varint(hx("9d7f3e"), 0) == None, "a varint cut short")
     assert(read_varint("", 0) == None, "nothing")
     assert(varint_bytes(max_varint) == hx("ffffffffffffffff"), "the largest")

@@ -38,7 +38,7 @@ fn (n: Name) equals(o: Name) -> bool {
 }
 
 fn name(s: string) -> Name {
-    return Name{ text: s.copy(), notes: List[string]() }
+    return Name{ text: s.copy(), notes: [string][] }
 }
 
 struct Counter[K: hashable + equatable + copyable] {
@@ -55,7 +55,7 @@ fn (c: Counter[K]) of(k: K) -> int {
 }
 
 fn distinct[T: hashable + equatable + copyable](xs: []T) -> size {
-    let mut seen = Set[T]()
+    let mut seen = [T]{}
     for x in xs { seen.insert(x.copy()) }
     return seen.len()
 }
@@ -65,7 +65,7 @@ fn same_hash[T: hashable](a: T, b: T) -> bool {
 }
 
 fn main() {
-    let mut r = Registry{ by_id: Map(), by_name: Map(), seen: Set[Id]() }
+    let mut r = Registry{ by_id: [Id, string]{}, by_name: [Name, int]{}, seen: [Id]{} }
     r.by_id.insert(Id{ n: 7 }, "seven")
     r.by_name.insert(name("Ada"), 1)
     r.by_name.insert(name("ADA"), 2)
@@ -73,11 +73,11 @@ fn main() {
     r.seen.insert(Id{ n: 7 })
     print(f"{r.by_id.get(Id{ n: 7 }) or "none"} {r.by_name.len()} {r.by_name.get(name("ada")) or 0} {r.seen.len()}")
 
-    let mut c = Counter[string]{ counts: Map() }
+    let mut c = Counter[string]{ counts: [string, int]{} }
     for w in ["a", "b", "a", "c", "a"] { c.add(w) }
     print(f"{c.of("a")} {c.of("b")} {c.of("z")}")
 
-    let mut pairs = Counter[(int, u8)]{ counts: Map() }
+    let mut pairs = Counter[(int, u8)]{ counts: [(int, u8), int]{} }
     pairs.add((1, 2))
     pairs.add((1, 2))
     print(f"{pairs.of((1, 2))} {pairs.of((2, 1))}")

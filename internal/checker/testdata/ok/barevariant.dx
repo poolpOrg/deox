@@ -47,7 +47,7 @@ fn main() {
     ch <- Err("no")
     let mut r: Reply = Nil
     r = Str("set")
-    let mut xs = List[Reply]()
+    let mut xs = [Reply][]
     xs.push(Str("pushed"))
     let h = Holder{ r: Nil }
     let o: Option[Reply] = Some(Nil)

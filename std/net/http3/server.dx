@@ -74,7 +74,7 @@ fn (d: Plain[H]) answer(req: own http.Request, body: own Body, lim: Limits) -> R
 // A request's body whole: Err(Some(code)) when it failed, with the
 // code it stopped its stream with, Err(None) past max, which stops it
 // with H3_REQUEST_REJECTED.
-fn read_whole(b: mut Body, max: size) -> Result[string, u64?] {
+fn read_whole(b: mut Body, max: int) -> Result[string, u64?] {
     let mut whole = ""
     loop {
         let piece = match b.next(65536) {
@@ -391,7 +391,7 @@ fn respond[W: Sender](w: mut W, resp: http.Response, head_only: bool, p: Peer, s
 
 // A body as DATA frames of at most 16 KB each.
 fn put_data(sb: mut string, body: string) {
-    let mut at: size = 0
+    let mut at: int = 0
     while at < body.len() {
         let n = if body.len() - at > 16384 { 16384 } else { body.len() - at }
         put_frame(&sb, frame_data, body[at..at + n])

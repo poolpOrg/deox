@@ -1,5 +1,5 @@
 fn ada() -> User {
-    let mut tags = List[string]()
+    let mut tags = [string][]
     tags.push("math")
     tags.push("engines")
     return User{ name: "Ada", age: 36, email: Some("ada@example.com"), tags: tags }
@@ -8,7 +8,7 @@ fn ada() -> User {
 @test fn encodes() {
     let got = to_json(ada())
     assert(got == "{\"name\":\"Ada\",\"age\":36,\"email\":\"ada@example.com\",\"tags\":[\"math\",\"engines\"]}", got)
-    let none = to_json(User{ name: "B \"b\"", age: 0, email: None, tags: List[string]() })
+    let none = to_json(User{ name: "B \"b\"", age: 0, email: None, tags: [string][] })
     assert(none == "{\"name\":\"B \\\"b\\\"\",\"age\":0,\"email\":null,\"tags\":[]}", none)
 }
 

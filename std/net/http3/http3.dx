@@ -128,11 +128,11 @@ pub struct Limits {
     pub http: http.Limits
     /// SETTINGS_MAX_FIELD_SECTION_SIZE: the fields of a HEADERS frame,
     /// each counted as its name, its value and 32 bytes.
-    pub max_field_section: size
+    pub max_field_section: int
     /// SETTINGS_QPACK_MAX_TABLE_CAPACITY: the dynamic table the peer may
     /// fill for this side's decoder, and the one this side fills for
     /// the peer's at most, in bytes; 0 for none.
-    pub qpack_capacity: size
+    pub qpack_capacity: int
     /// SETTINGS_QPACK_BLOCKED_STREAMS: the requests whose fields may wait
     /// for insertions at once, past which QPACK_DECOMPRESSION_FAILED.
     pub qpack_blocked: u64
@@ -204,7 +204,7 @@ struct PeerSettings {
 
 // The peer's SETTINGS. An Err is the code to close with and why.
 fn read_settings(payload: string) -> Result[PeerSettings, (u64, string)] {
-    let mut at: size = 0
+    let mut at: int = 0
     let mut seen = [u64][]
     let mut out = PeerSettings{ max_field_section: None, qpack_capacity: 0, qpack_blocked: 0 }
     while at < payload.len() {
@@ -224,7 +224,7 @@ fn read_settings(payload: string) -> Result[PeerSettings, (u64, string)] {
 
 // What frames are read from: one of quic's streams, read until a stop.
 interface Source {
-    fn read_until(mut, max: size, stop: chan ()) -> Result[string, io.Error]
+    fn read_until(mut, max: int, stop: chan ()) -> Result[string, io.Error]
 }
 
 // A reader of frames from a stream: what came and is not yet a frame,
@@ -243,7 +243,7 @@ fn frames[S: Source](s: own S) -> Frames[S] {
 }
 
 // Reads until buf holds n bytes, or the stream ends: false then.
-fn (f: mut Frames[S]) fill(n: size) -> Result[bool, io.Error] {
+fn (f: mut Frames[S]) fill(n: int) -> Result[bool, io.Error] {
     while f.buf.len() < n && !f.ended {
         let more = f.s.read_until(65536, f.stop)?
         if more.len() == 0 { f.ended = true } else { f.buf = f.buf + more }
@@ -264,7 +264,7 @@ fn (f: mut Frames[S]) varint() -> Result[u64?, (u64, string)] {
             return Err((h3_request_incomplete, why))
         }
     }
-    let n = (1 as size) << (f.buf[0] >> 6) as size
+    let n = (1 as int) << (f.buf[0] >> 6) as int
     match f.fill(n) {
         Ok(got) => {
             if !got { return Err((h3_frame_error, "a stream that ends inside an integer")) }
@@ -296,9 +296,9 @@ fn (f: mut Frames[S]) head() -> Result[(u64, u64)?, (u64, string)] {
 
 // The payload of a frame of kind, len bytes: past max is
 // H3_EXCESSIVE_LOAD, cut short by the end H3_FRAME_ERROR.
-fn (f: mut Frames[S]) payload(kind: u64, len: u64, max: size) -> Result[string, (u64, string)] {
+fn (f: mut Frames[S]) payload(kind: u64, len: u64, max: int) -> Result[string, (u64, string)] {
     if len > max as u64 { return Err((h3_excessive_load, f"a frame of type 0x{kind:x} of {len} bytes, past {max}")) }
-    match f.fill(len as size) {
+    match f.fill(len as int) {
         Ok(got) => {
             if !got { return Err((h3_frame_error, f"a stream that ends inside a frame of type 0x{kind:x}")) }
         }
@@ -308,15 +308,15 @@ fn (f: mut Frames[S]) payload(kind: u64, len: u64, max: size) -> Result[string, 
             return Err((h3_request_incomplete, why))
         }
     }
-    let payload = f.buf[..len as size].copy()
-    f.buf = f.buf[len as size..].copy()
+    let payload = f.buf[..len as int].copy()
+    f.buf = f.buf[len as int..].copy()
     return Ok(payload)
 }
 
 // The next frame, its type and payload, or None at the end of the
 // stream. A payload past max is H3_EXCESSIVE_LOAD; one cut short by
 // the end, H3_FRAME_ERROR.
-fn (f: mut Frames[S]) next(max: size) -> Result[(u64, string)?, (u64, string)] {
+fn (f: mut Frames[S]) next(max: int) -> Result[(u64, string)?, (u64, string)] {
     let (kind, len) = match f.head()? {
         Some(h) => h
         None    => return Ok(None)
@@ -400,7 +400,7 @@ fn (h: Head) get(name: string) -> string? {
     return None
 }
 
-fn read_head(fields: List[Field], allowed: string, max_headers: size) -> Result[Head, string] {
+fn read_head(fields: List[Field], allowed: string, max_headers: int) -> Result[Head, string] {
     let mut pseudo = [Field][]
     let mut headers = http.headers()
     let mut regular = false

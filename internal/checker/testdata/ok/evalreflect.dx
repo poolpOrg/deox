@@ -105,7 +105,7 @@ fn positive(n: int) -> bool {
 }
 
 fn summary() -> string {
-    let mut tags = List[string]()
+    let mut tags = [string][]
     tags.push("a")
     tags.push("b")
     let p = Point{ x: 1, y: 2, name: "p", tags: tags, note: None }
@@ -117,7 +117,7 @@ fn summary() -> string {
         Ok(n)       => b.push(f"ok {n} ")
         Err(Odd(e)) => b.push(f"lifted {e} ")
     }
-    let mut xs = List[int]()
+    let mut xs = [int][]
     b.push(f"{first_plus(xs) or -1} ")
     xs.push(4)
     b.push(f"{first_plus(xs) or 0} ")

@@ -60,13 +60,13 @@ fn new_body(f: own Frames[quic.RecvStream], conn: quic.Conn, p: Peer, lim: Limit
 /// the connection as RFC 9114 says. A read given up by its stop
 /// (ClientConn.open's) fails with http's Cancelled, and the body is
 /// given up as a drop gives it up.
-pub fn (b: mut Body) next(max: size) -> string! {
+pub fn (b: mut Body) next(max: int) -> string! {
     if max == 0 { return Ok("") }
     loop {
         if b.over { return Ok("") }
         if b.failed.load() != 0 { return Err(b.producer_failed()) }
         if b.left > 0 {
-            let want = if (max as u64) < b.left { max } else { b.left as size }
+            let want = if (max as u64) < b.left { max } else { b.left as int }
             if b.f.buf.len() > 0 {
                 let n = if want < b.f.buf.len() { want } else { b.f.buf.len() }
                 let out = b.f.buf[..n].copy()
@@ -207,7 +207,7 @@ fn (b: mut Body) quit_now() {
 
 /// next as an io.Reader: an Io error is the stream's, any other is
 /// io.Error.Data with the message.
-pub fn (b: mut Body) read(max: size) -> Result[string, io.Error] {
+pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
     return match own b.next(max) {
         Ok(piece) => Ok(piece)
         Err(e)    => Err(match e {

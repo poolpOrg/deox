@@ -25,7 +25,7 @@ fn check(got: string, want: string) {
 
 fn main() {
     check(f"{Point{ x: 1, y: -2 }}", "Point{x: 1, y: -2}")
-    let mut tags = List[string]()
+    let mut tags = [string][]
     tags.push("a\"b")
     tags.push("c\nd\\")
     check(f"{Person{ name: "Ann", initial: '\'', tags: tags, ok: true, score: 1.5 }}", "Person{name: \"Ann\", initial: '\\'', tags: [\"a\\\"b\", \"c\\nd\\\\\"], ok: true, score: 1.5}")
@@ -35,9 +35,9 @@ fn main() {
     let err: Result[int, string] = Err("no")
     check(f"{Wrap{ p: Point{ x: 0, y: 0 }, s: Shape.Dot, t: (7, "x"), o: Some(3), r: Ok(1) }}", "Wrap{p: Point{x: 0, y: 0}, s: Dot, t: (7, \"x\"), o: Some(3), r: Ok(1)}")
     check(f"{none} {err}", "None Err(\"no\")")
-    let mut s = Set[string]()
+    let mut s = [string]{}
     s.insert("m")
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m.insert("k", 9)
     check(f"{s} {m} {(1, "a")}", "{\"m\"} {\"k\": 9} (1, \"a\")")
     let arr: [3]u8 = [1, 2, 3]
@@ -45,9 +45,9 @@ fn main() {
     check(f"{Till{ cash: Money{ cents: 1234 }, raw: strings.to_bytes("\u{1}ab") }}", "Till{cash: $12.34, raw: 016162}")
     check(f"{strings.to_bytes("hi")}", "6869")
     check(f"{Empty{}}", "Empty{}")
-    let mut kids = List[Tree]()
+    let mut kids = [Tree][]
     kids.push(Tree.Leaf(1))
-    kids.push(Tree.Node(List[Tree]()))
+    kids.push(Tree.Node([Tree][]))
     check(f"{Tree.Node(kids)}", "Node([Leaf(1), Node([])])")
     check(f"[{Point{ x: 1, y: 2 }:20}]", "[   Point{x: 1, y: 2}]")
     check(f"{"bare"}", "bare")

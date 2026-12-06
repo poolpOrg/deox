@@ -245,7 +245,7 @@ fn preferred_address(value: string) -> PreferredAddress! {
     let ipv6_port = binary.u16_be(c.buf, c.at)
     c.at += 2
     let n = c.byte("the connection ID's length")?
-    if n < 1 || n as size > max_cid_len { return Err(c.fail(f"a preferred address's connection ID of {n} bytes, not 1 to 20")) }
+    if n < 1 || n as int > max_cid_len { return Err(c.fail(f"a preferred address's connection ID of {n} bytes, not 1 to 20")) }
     let cid = c.bytes(n as u64, "the connection ID")?
     let token = c.bytes(16, "the stateless reset token")?
     if c.left() != 0 { return Err(c.fail(f"{c.left()} bytes after the preferred address")) }

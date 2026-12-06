@@ -1,5 +1,5 @@
 pub fn window_max(xs: []int, k: size) -> List[int] {
-    let mut out = List[int]()
+    let mut out = [int][]
     if k == 0 || k > xs.len() { return out }
     let mut d = Deque[size]()
     for i in 0..xs.len() {

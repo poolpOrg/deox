@@ -123,7 +123,7 @@ fn rest(b: mut Body) -> string! {
     // ahead of the reader, here at most 1 MiB.
     let (_, body) = cc.open(get(base, "/big"), never())?
     let mut b = body
-    let mut total: size = 0
+    let mut total: int = 0
     let mut most = 0
     loop {
         let piece = b.next(65536)?
@@ -250,7 +250,7 @@ fn serve_trailed(l: own quic.Listener) {
 
 // Opens path, reads n bytes, and drops the body, which stops the
 // stream.
-fn read_then_drop(cc: ClientConn, base: string, path: string, n: size) -> ()! {
+fn read_then_drop(cc: ClientConn, base: string, path: string, n: int) -> ()! {
     let (_, body) = cc.open(get(base, path), never())?
     let mut b = body
     discard b.next(n)?
@@ -278,7 +278,7 @@ fn read_then_drop(cc: ClientConn, base: string, path: string, n: size) -> ()! {
 // a line each time turn gives one. made counts what it was asked for.
 struct Maker : http.Producer {
     kind: string
-    size: size
+    size: int
     count: int
     turn: chan ()
     made: sync.AtomicInt
@@ -302,7 +302,7 @@ fn (m: mut Maker) next(stop: chan ()) -> Result[string?, http.Error] {
     return Ok(Some(strings.repeat("u", m.size)))
 }
 
-fn maker(kind: string, size: size, count: int) -> Maker {
+fn maker(kind: string, size: int, count: int) -> Maker {
     return Maker{ kind: kind.copy(), size: size, count: count, turn: chan ()(1), made: sync.atomic(0) }
 }
 
@@ -343,7 +343,7 @@ struct Reader : StreamHandler {
 
 // Reads a body to its end, or to its error.
 fn drain(b: mut Body) -> string {
-    let mut n: size = 0
+    let mut n: int = 0
     loop {
         match b.next(65536) {
             Ok(p)  => {

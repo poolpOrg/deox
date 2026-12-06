@@ -13,7 +13,7 @@ let extension_name = "permessage-deflate"
 let flush_tail = "\x00\x00\xff\xff"
 
 // The window of DEFLATE: how far back a match may reach.
-let window: size = 32768
+let window: int = 32768
 
 // What the two sides agreed on.
 struct Agreed {
@@ -199,7 +199,7 @@ fn unpacker(takeover: bool) -> Unpacker {
 // The message that data is the compressed form of, or what is wrong:
 // TooLarge when it would be longer than max, which is found out
 // without producing more than max bytes and a few.
-fn (u: mut Unpacker) message(data: string, max: size) -> string! {
+fn (u: mut Unpacker) message(data: string, max: int) -> string! {
     let mut out = ""
     out.push(u.tail)
     let base = out.len()
