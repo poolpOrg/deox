@@ -224,7 +224,7 @@ P{x: 1, y: 0.5}
 `, 2},
 		{"a long array", `fn squares() -> [25]int {
     let mut a = [25]int{}
-    for i in 0..25 { a[i as size] = i * i }
+    for i in 0..25 { a[i as int] = i * i }
     return a
 }
 squares()

@@ -84,7 +84,7 @@ program and is not caught.
 
 **Numbers and strings are what the machine has.** An `int` is 64 bits
 and panics when arithmetic overflows; it does not grow. There are
-several integer types and they do not mix: `size(i)` and `int(n)`
+several integer types and they do not mix: `i as u64` and `n as int`
 convert, and `/` on two integers is an integer. A `string` is UTF-8
 bytes: `s.len()` counts bytes and `s[0]` is a byte, so `"é".len()` is 2.
 `strings.runes(s)` walks the characters when that is what you want.

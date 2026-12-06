@@ -31,7 +31,7 @@ fn main() {
     let neg: int = -1
     let small: i8 = -128
     let big: u64 = u64.max
-    let n: size = 3
+    let n: int = 3
     let w: u32 = 4000000000
     let mid: i32 = -70000
     print(f"{yes(low < big)} {yes(big > low)} {yes(neg < n)} {yes(n > neg)} {yes(neg == big)} {yes(neg != n)}")

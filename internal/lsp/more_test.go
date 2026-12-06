@@ -480,7 +480,7 @@ func TestInlayHints(t *testing.T) {
 	}
 	// A parameter left to its default has no hint, the variadic part is
 	// named at its first element, and a spread says where it goes.
-	opts := "fn dial(addr: string, timeout: int = 30, retries: int = 3) -> int {\n    return timeout\n}\n\nfn join(sep: string, parts: ..string) -> int {\n    return parts.len()\n}\n\nfn main() {\n    let a: int = dial(\"h\", 5)\n    let b: size = join(\", \", \"x\", \"y\")\n    let c: size = join(\"-\", ..[\"p\", \"q\"])\n    let d: int = dial(\"k\")\n}\n"
+	opts := "fn dial(addr: string, timeout: int = 30, retries: int = 3) -> int {\n    return timeout\n}\n\nfn join(sep: string, parts: ..string) -> int {\n    return parts.len()\n}\n\nfn main() {\n    let a: int = dial(\"h\", 5)\n    let b: int = join(\", \", \"x\", \"y\")\n    let c: int = join(\"-\", ..[\"p\", \"q\"])\n    let d: int = dial(\"k\")\n}\n"
 	c.change(path, 2, opts)
 	c.must("textDocument/inlayHint", map[string]any{"textDocument": map[string]any{"uri": uriOf(path)}, "range": Range{End: Position{Line: strings.Count(opts, "\n")}}}, &hints)
 	got = nil

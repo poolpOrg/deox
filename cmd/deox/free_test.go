@@ -1179,7 +1179,7 @@ fn main() {
     let b = boom.copy()
     tasks.start(fn() {
         let xs = [1, 2, 3]
-        let i: size = 7
+        let i: int = 7
         print(f"{xs[i]}")
         b <- ()
     })

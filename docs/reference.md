@@ -93,7 +93,7 @@ fn greet(name: string, greeting: string = "hello") -> string {
 
 fn main() {
     let limit = 3
-    let mut count: size = 0
+    let mut count: int = 0
     let t: Celsius = 21
     let p0 = Point.origin()
     let mut p = Point{ x: 3.0, y: 4.0 }
@@ -262,8 +262,8 @@ fn(int) -> bool     a function type
 type Port = u16     a distinct named type: x as Port converts
 ```
 
-Numbers never convert implicitly, not even `int` to `size`: write
-`x as size`. `as` widens, and traps when a value does not fit; to
+Numbers never convert implicitly, not even `int` to `i64`: write
+`x as i64`. `as` widens, and traps when a value does not fit; to
 change a value, call the type: `u8.truncate(x)`, `u8.saturate(x)`.
 Integer overflow panics in every build; arithmetic that wraps is a
 call, `u64.wrapping_add(a, b)`, as are `saturating_` and `checked_`.
@@ -301,9 +301,9 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn length(s: string) -> size { return s.len() }           // borrows s
+fn length(s: string) -> int { return s.len() }           // borrows s
 fn append(buf: mut string, s: string) { buf.push(s) }     // lent to change it
-fn consume(s: own string) -> size { return s.len() }      // moved in
+fn consume(s: own string) -> int { return s.len() }      // moved in
 fn first(xs: []string) -> borrow string { return xs[0] }  // a borrow out of xs
 
 fn main() {

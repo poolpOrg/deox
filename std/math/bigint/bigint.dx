@@ -131,9 +131,6 @@ pub fn from_i64(x: i64) -> Int { return from_i128(x as i128) }
 /// The Int of an int.
 pub fn from_int(x: int) -> Int { return from_i128(x as i128) }
 
-/// The Int of a uint.
-pub fn from_uint(x: uint) -> Int { return from_u64(x as u64) }
-
 /// The Int of a size.
 pub fn from_size(x: int) -> Int { return from_u64(x as u64) }
 
@@ -420,11 +417,6 @@ pub fn (x: Int) to_u64() -> u64! {
     if x.neg || x.mag.len() > 1 { return Err(Range) }
     if x.mag.len() == 0 { return Ok(0) }
     return Ok(x.mag[0])
-}
-
-/// x as a uint, or an error when it is negative or too large.
-pub fn (x: Int) to_uint() -> uint! {
-    return Ok(x.to_u64()? as uint)
 }
 
 /// x as a size, or an error when it is negative or too large.

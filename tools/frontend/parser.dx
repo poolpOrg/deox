@@ -142,7 +142,7 @@ fn decl_kind(t: Token) -> Kind {
 // hold a unit.
 fn number_name(name: string) -> bool {
     return match name {
-        "int" | "uint" | "size" | "offset" | "bool" | "string" | "bytes" | "rune" => true
+        "int" | "bool" | "string" | "bytes" | "rune" => true
         _ => unit_call_name(name)
     }
 }

@@ -35,7 +35,7 @@ func pickFrame(t *testing.T, n int) int {
     n: int
 }
 
-fn get(xs: List[ref Box], i: size) -> Option[ref Box] {
+fn get(xs: List[ref Box], i: int) -> Option[ref Box] {
     return match xs.get(i) {
         Some(x) => Some(x.copy())
         None    => None

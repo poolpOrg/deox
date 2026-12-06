@@ -76,12 +76,12 @@ fn pong(n: u8) -> u8 {
 }
 
 // @bound's argument.
-let runtime_n: size = 4
-let mut changing: size = 4
+let runtime_n: int = 4
+let mut changing: int = 4
 const neg: int = -1
 
-fn bounds(n: size) {
-    let mut i: size = 0
+fn bounds(n: int) {
+    let mut i: int = 0
     @bound(0) while i < n { i += 1 }               // ERROR "@bound(0) bounds nothing: the most rounds the loop runs is an int above 0"
     @bound(n) while i < n { i += 1 }               // ERROR "@bound takes the most rounds the loop runs as a constant, known when the program is built"
     @bound(changing) while i < n { i += 1 }        // ERROR "@bound takes the most rounds the loop runs as a constant"

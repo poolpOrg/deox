@@ -87,7 +87,7 @@ fn cells(n: int) -> *mut i64 {
 }
 
 @noinline fn poke(p: *mut i64, i: int) {
-    unsafe { *ffi.ptr_at[i64](ffi.address(p) + (i * 8) as size) = 7 }
+    unsafe { *ffi.ptr_at[i64](ffi.address(p) + (i * 8) as int) = 7 }
 }
 
 fn main() {

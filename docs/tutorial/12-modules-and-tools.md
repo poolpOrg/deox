@@ -14,7 +14,7 @@ Here is a package `slug`, in a directory `textkit/slug`:
 //   slug.make("Hello, World!")   // "hello-world"
 
 /// The longest slug make returns, in bytes.
-pub let max_len: size = 64
+pub let max_len: int = 64
 
 /// A lower-case slug of s: runs of anything but ASCII letters and digits
 /// become one hyphen, and none is left at either end.

@@ -10,7 +10,7 @@ fn bytes(xs: []u8) -> int {
     return xs.len() as int
 }
 
-fn count[T](xs: []T, like: T) -> size {
+fn count[T](xs: []T, like: T) -> int {
     return xs.len()
 }
 

@@ -22,7 +22,7 @@ fn setp(p: mut P) -> P {
     return P{ x: 5, y: 6 }
 }
 
-fn seta(a: mut [4]int) -> size {
+fn seta(a: mut [4]int) -> int {
     a[0] += 100
     return 0
 }
@@ -38,7 +38,7 @@ fn first_own(p: own P, n: int) -> int { return p.x + n * 0 }
 
 fn pair(t: (int, int), n: int) -> int { return t.0 + n * 0 }
 
-fn head(a: [4]int, n: size) -> int { return a[0] + n as int * 0 }
+fn head(a: [4]int, n: int) -> int { return a[0] + n as int * 0 }
 
 fn shade(c: Color, n: int) -> int { return c as int + n * 0 }
 

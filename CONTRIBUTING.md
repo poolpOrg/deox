@@ -208,7 +208,7 @@ be implemented in C is declared in its package with no body:
 
 ```
 /// What it does.
-@builtin pub fn name(s: string) -> size
+@builtin pub fn name(s: string) -> int
 ```
 
 Its body is written by `emitBuiltin` in `internal/cgen/builtins.go`:

@@ -48,13 +48,13 @@ writes it to a file, and `io.limit` bounds it.
 pub struct Body[R: io.Reader] {
     src: io.BufReader[R]
     framing: Framing        // Empty, Length(n), Chunked, ToClose
-    left: size              // of the declared length, or of the chunk
+    left: int              // of the declared length, or of the chunk
     done: bool
     lim: Limits
 }
 
-pub fn (b: mut Body[R]) read(max: size) -> Result[string, io.Error]
-pub fn (b: mut Body[R]) next(max: size) -> Result[string, Error]
+pub fn (b: mut Body[R]) read(max: int) -> Result[string, io.Error]
+pub fn (b: mut Body[R]) next(max: int) -> Result[string, Error]
 pub fn (b: Body[R]) finished() -> bool
 pub fn (b: own Body[R]) into_source() -> io.BufReader[R]
 ```
@@ -99,7 +99,7 @@ pub struct Incoming[S: io.Reader] {
     pub reason: string
     pub headers: Headers
     pub body: Body[S]      // the call's deadline rides in it
-    max_body: size         // for text
+    max_body: int         // for text
 }
 
 pub fn (c: Client) open(req: own Request) -> Result[Incoming[net.Conn], Error]

@@ -1392,9 +1392,9 @@ operators, conversions and constants in full.
 Implementation status: #608 step 5. Lengths, capacities and indices
 are `int` in the checker, both backends and the runtime: an index
 below zero traps, `get` gives `None` for one, and a length, a capacity
-or a count below zero traps. Until step 5c renames them out of std and
-refuses them, `size` and `offset` are other names of `int`, and `uint`
-is still a type.
+or a count below zero traps. `size`, `offset` and `uint` are gone: the
+checker refuses each by name and says what to write, `int` for a
+length, an index, a count or an offset, and `u64` for bits.
 
 ### 4.2 Literals
 

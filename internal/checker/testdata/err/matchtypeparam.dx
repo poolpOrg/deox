@@ -76,7 +76,7 @@ fn not_a_param(x: int) -> int {
     }
 }
 
-fn constant[N: size]() -> size {
+fn constant[N: int]() -> int {
     match type N { // ERROR "N is a constant parameter, a number and not a type"
         _ => return N
     }

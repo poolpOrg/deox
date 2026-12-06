@@ -828,7 +828,7 @@ fn cmp(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     return 0 as ffi.c_int
 }
 
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 @test fn c_calls_back() {
     let mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
@@ -845,13 +845,13 @@ fn down(n: int, low: mut size) -> int {
 }
 
 @test fn a_recursion_is_sized_by_the_room_there_is() {
-    let mut low: size = 0
+    let mut low: int = 0
     let before = runtime.stack_remaining()
     down(64, &low)
     let cost = (before - low) / 64 + 1
     let deep = runtime.with_stack_get(16 << 20, fn() => (runtime.stack_remaining() / 4 * 3 / cost) as int)
     assert(deep > 10000, f"16 MiB hold {deep} levels of {cost} bytes")
-    let mut at_bottom: size = 0
+    let mut at_bottom: int = 0
     assert(runtime.with_stack_get(16 << 20, fn() => down(deep, &at_bottom)) == deep, "as deep as that")
     assert(at_bottom > 0, "with room to spare")
 }

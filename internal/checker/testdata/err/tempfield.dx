@@ -18,7 +18,7 @@ fn guard() -> Guard { return Guard{ name: "g".copy(), fd: 3 } }
 
 fn plain() -> Plain { return Plain{ name: "p".copy(), fd: 3 } }
 
-fn keep(s: own string) -> size { return s.len() }
+fn keep(s: own string) -> int { return s.len() }
 
 fn names() -> string {
     let a = plain().name

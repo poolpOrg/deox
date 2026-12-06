@@ -306,7 +306,7 @@ func plantedStd(t *testing.T, std, fn string) string {
 	}
 	in += at + len(loop)
 	s = s[:at] + "let mut PLANTED = [256]u8{}\n\n" + s[at:in] + "        PLANTED[rk[1][5] as size] = 1\n" + s[in:]
-	s += "\npub fn planted() -> u64 {\n    let mut n: u64 = 0\n    for i in 0..256 as size { n += PLANTED[i] as u64 }\n    return n\n}\n"
+	s += "\npub fn planted() -> u64 {\n    let mut n: u64 = 0\n    for i in 0..256 as int { n += PLANTED[i] as u64 }\n    return n\n}\n"
 	if err := os.WriteFile(kernel, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}

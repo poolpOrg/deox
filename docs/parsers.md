@@ -230,14 +230,14 @@ ownership checker out of the way and the tree shareable.
 /// A successful parse. Nodes are numbered from 0; the root is the start rule's node.
 pub struct Tree { nodes: List[Node] }
 
-pub fn (t: Tree) root() -> size
-pub fn (t: Tree) rule(n: size) -> string           // the rule's name
-pub fn (t: Tree) label(n: size) -> string          // the label it was given, or ""
-pub fn (t: Tree) span(n: size) -> (size, size)     // byte offsets in the input
-pub fn (t: Tree) text(n: size, input: string) -> string
-pub fn (t: Tree) children(n: size) -> List[size]
-pub fn (t: Tree) child(n: size, label: string) -> Option[size]
-pub fn (t: Tree) children_labelled(n: size, label: string) -> List[size]
+pub fn (t: Tree) root() -> int
+pub fn (t: Tree) rule(n: int) -> string           // the rule's name
+pub fn (t: Tree) label(n: int) -> string          // the label it was given, or ""
+pub fn (t: Tree) span(n: int) -> (size, size)     // byte offsets in the input
+pub fn (t: Tree) text(n: int, input: string) -> string
+pub fn (t: Tree) children(n: int) -> List[int]
+pub fn (t: Tree) child(n: int, label: string) -> Option[int]
+pub fn (t: Tree) children_labelled(n: int, label: string) -> List[int]
 ```
 
 **A failed parse** says where, and what would have continued it, as
@@ -304,8 +304,8 @@ struct Term {
 
 struct Num { digits: string }
 
-fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
-fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+fn Term.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 
 let sum: Sum = peg.decode[Sum](tree, input)?
 ```

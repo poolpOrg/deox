@@ -112,7 +112,7 @@ func cWordsProgram() (src, want string) {
 	for i, n := range names {
 		w("    {\n        let %s = %d\n        sum += %s\n    }", n, i+1, n)
 	}
-	w("    return sum\n}\n\nfn owned_locals() -> int {\n    let mut sum: size = 0")
+	w("    return sum\n}\n\nfn owned_locals() -> int {\n    let mut sum: int = 0")
 	for i, n := range names {
 		w("    {\n        let %s = f\"{sum}\"\n        sum += %s.len() - %s.len() + %d\n    }", n, n, n, i+1)
 	}

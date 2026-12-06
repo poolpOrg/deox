@@ -19,9 +19,9 @@ fn opt(n: int) -> Option[Reply] {
 
 fn fresh(n: int) -> string { return f"fresh {n}" }
 
-fn show(s: string) -> size { return s.len() }
+fn show(s: string) -> int { return s.len() }
 
-fn keep(s: own string) -> size { return s.len() }
+fn keep(s: own string) -> int { return s.len() }
 
 fn arm() -> string {
     return match make(7) {
@@ -52,14 +52,14 @@ fn outer_field() -> string {
     return got
 }
 
-fn block_field() -> size {
+fn block_field() -> int {
     return show({
         let r = Reply{ status: 3, body: fresh(3), tag: fresh(4) }
         r.body
     })
 }
 
-fn as_argument() -> size {
+fn as_argument() -> int {
     return keep(match make(3) {
         Ok(r)  => r.body
         Err(e) => e

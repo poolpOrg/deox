@@ -26,51 +26,51 @@ func TestBoundsProofs(t *testing.T) {
 fn last(xs: List[int]) -> int {
     return xs[xs.len() - 1]                     // checked
 }
-fn guarded(xs: List[int], i: size) -> int {
+fn guarded(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i < xs.len() { return xs[i] }            // proven
     return 0
 }
-fn guarded_neg(xs: List[int], i: size) -> int {
+fn guarded_neg(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if !(i >= xs.len()) { return xs[i] }        // proven
     return 0
 }
-fn early(xs: List[int], i: size) -> int {
+fn early(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i >= xs.len() { return -1 }
     return xs[i]                                // proven
 }
-fn early_else(xs: List[int], i: size) -> int {
+fn early_else(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i < xs.len() { } else { return -1 }
     return xs[i]                                // proven
 }
-fn other(xs: List[int], ys: List[int], i: size) -> int {
+fn other(xs: List[int], ys: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i < ys.len() { return xs[i] }            // checked
     return 0
 }
-fn and_right(xs: List[int], i: size) -> bool {
+fn and_right(xs: List[int], i: int) -> bool {
     if i < 0 { return false }
     return i < xs.len() && xs[i] == 3           // proven
 }
-fn or_right(xs: List[int], i: size) -> bool {
+fn or_right(xs: List[int], i: int) -> bool {
     if i < 0 { return false }
     return i >= xs.len() || xs[i] == 3          // proven
 }
-fn le_minus(xs: List[int], i: size) -> int {
+fn le_minus(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i <= xs.len() - 1 { return xs[i] }       // proven
     return 0
 }
-fn le_len(xs: List[int], i: size) -> int {
+fn le_len(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i <= xs.len() { return xs[i] }           // checked
     return 0
 }
 fn walk(xs: List[int]) -> int {
-    let mut i: size = 0
+    let mut i: int = 0
     let mut sum = 0
     while i < xs.len() {
         sum += xs[i]                            // proven
@@ -79,7 +79,7 @@ fn walk(xs: List[int]) -> int {
     }
     return sum
 }
-fn grows(n: size) -> int {
+fn grows(n: int) -> int {
     let mut xs = List.filled(n, 1)
     let mut sum = 0
     for i in 0..xs.len() {
@@ -88,25 +88,25 @@ fn grows(n: size) -> int {
     }
     return sum
 }
-fn shrinks(n: size) -> int {
+fn shrinks(n: int) -> int {
     let mut xs = List.filled(n, 1)
-    let mut i: size = 0
+    let mut i: int = 0
     if i < xs.len() {
         xs.clear()
         return xs[i]                            // checked
     }
     return 0
 }
-fn writes(n: size) -> int {
+fn writes(n: int) -> int {
     let mut xs = List.filled(n, 1)
     for i in 0..xs.len() {
         xs[i] = 2                               // proven
     }
     return xs[0]                                // checked
 }
-fn passed(n: size) -> int {
+fn passed(n: int) -> int {
     let mut xs = List.filled(n, 1)
-    let mut i: size = 0
+    let mut i: int = 0
     if i < xs.len() {
         bump(&i)
         return xs[i]                            // checked
@@ -115,7 +115,7 @@ fn passed(n: size) -> int {
 }
 fn bump(i: mut size) { i += 1 }
 fn closure(xs: List[int]) -> int {
-    let mut i: size = 0
+    let mut i: int = 0
     let f = fn() { i += 100 }
     if i < xs.len() {
         f()
@@ -123,7 +123,7 @@ fn closure(xs: List[int]) -> int {
     }
     return 0
 }
-fn arrays(i: size) -> int {
+fn arrays(i: int) -> int {
     if i < 0 { return 0 }
     let a: [4]int = [1, 2, 3, 4]
     let mut s = a[3]                            // proven
@@ -132,20 +132,20 @@ fn arrays(i: size) -> int {
     s += a[i % 5]                               // checked
     if i < 4 { s += a[i] }                      // proven
     if i < 5 { s += a[i] }                      // checked
-    for j in (0 as size)..4 { s += a[j] }           // proven
+    for j in (0 as int)..4 { s += a[j] }           // proven
     return s
 }
-fn strings(s: string, i: size) -> u8 {
+fn strings(s: string, i: int) -> u8 {
     if i < 0 { return 0 }
     if i < s.len() { return s[i] }              // proven
     return 0
 }
-fn slices(xs: []int, i: size) -> int {
+fn slices(xs: []int, i: int) -> int {
     if i < 0 { return 0 }
     if i < xs.len() { return xs[i] }            // proven
     return 0
 }
-fn deferred(xs: List[int], i: size) -> int {
+fn deferred(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i < xs.len() {
         onexit print(f"{xs[i]}")                 // checked
@@ -153,13 +153,13 @@ fn deferred(xs: List[int], i: size) -> int {
     }
     return 0
 }
-fn and_then_changed(xs: List[int], i: size) -> int {
+fn and_then_changed(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     let mut j = i
     if j < xs.len() && bumped(&j) { return xs[j] }  // checked
     return 0
 }
-fn or_then_changed(xs: List[int], i: size) -> int {
+fn or_then_changed(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     let mut j = i
     if j >= xs.len() || bumped(&j) { return 0 }
@@ -170,7 +170,7 @@ fn bumped(i: mut size) -> bool {
     return false
 }
 fn pairs(xs: List[int]) -> int {
-    let mut i: size = 0
+    let mut i: int = 0
     let mut s = 0
     while i + 1 < xs.len() {
         s += xs[i] + xs[i + 1]                  // proven
@@ -179,7 +179,7 @@ fn pairs(xs: List[int]) -> int {
     }
     return s
 }
-fn minus(xs: List[int], i: size) -> int {
+fn minus(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i < xs.len() - 2 { return xs[i + 2] }    // proven
     if i <= xs.len() - 2 { return xs[1 + i] }   // proven
@@ -193,17 +193,17 @@ fn windows(xs: List[int]) -> int {
     for i in 0..xs.len() - 1 { s += xs[i + 2] }           // checked
     return s
 }
-fn copied(xs: List[int], i: size) -> int {
+fn copied(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i < xs.len() {
         let j = i
-        let mut k: size = 0
+        let mut k: int = 0
         k = j
         return xs[j] + xs[k]                    // proven
     }
     return 0
 }
-fn copied_then_changed(xs: List[int], i: size) -> int {
+fn copied_then_changed(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i < xs.len() {
         let mut j = i
@@ -221,7 +221,7 @@ fn copy_outlives(xs: List[int], i: u32) -> int {
     }
     return 0
 }
-fn offset_low(xs: List[int], i: size) -> int {
+fn offset_low(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i + 3 < xs.len() { return xs[i + 4] }    // checked
     return 0
@@ -359,14 +359,14 @@ fn main() { }
 func TestLanesProofs(t *testing.T) {
 	src := `fn dot(xs: []f32, ys: []f32) -> Simd[f32, 8] {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= xs.len() && i + 8 <= ys.len() {
         acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i) // proven
         i += 8
     }
     return acc
 }
-fn short(xs: []f32, i: size) -> Simd[f32, 8] {
+fn short(xs: []f32, i: int) -> Simd[f32, 8] {
     if i < 0 { return Simd[f32, 8].splat(0.0) }
     if i + 7 <= xs.len() { return Simd[f32, 8].load(xs, i) }     // checked
     if i + 7 < xs.len() { return Simd[f32, 8].load(xs, i) }      // proven
@@ -386,12 +386,12 @@ fn ranged(xs: []u32) -> Simd[u32, 4] {
     }
     return acc
 }
-fn other(xs: []f32, ys: []f32, i: size) -> Simd[f32, 4] {
+fn other(xs: []f32, ys: []f32, i: int) -> Simd[f32, 4] {
     if i < 0 { return Simd[f32, 4].splat(0.0) }
     if i + 4 <= ys.len() { return Simd[f32, 4].load(xs, i) }     // checked
     return Simd[f32, 4].splat(0.0)
 }
-fn arrays(a: [8]f32, i: size) -> Simd[f32, 4] {
+fn arrays(a: [8]f32, i: int) -> Simd[f32, 4] {
     if i < 0 { return Simd[f32, 4].splat(0.0) }
     discard Simd[f32, 4].load(a, 4)                             // proven
     if i < 5 { return Simd[f32, 4].load(a, i) }                 // proven
@@ -400,12 +400,12 @@ fn arrays(a: [8]f32, i: size) -> Simd[f32, 4] {
     if i + 2 < 6 { return Simd[f32, 4].load(a, i + 2) }         // checked
     return Simd[f32, 4].load(a, i)                              // checked
 }
-fn stores(xs: []f32, n: size) {
+fn stores(xs: []f32, n: int) {
     let mut out = List.filled(n, 0.0 as f32)
     let mut buf = [16]f32{}
     let mut w: []f32 = buf[..]
     let v = Simd[f32, 4].splat(1.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= out.len() {
         v.store(&out[..], i)                                    // proven
         i += 4
@@ -473,15 +473,15 @@ func TestBoundsErrors(t *testing.T) {
     let a: [3]int = [1, 2, 3]
     let xs = List.filled(3, 0)
     print(f"{a[3]}")
-    for i in (0 as size)..5 { print(f"{a[i]}") }
+    for i in (0 as int)..5 { print(f"{a[i]}") }
     for i in 0..=xs.len() { print(f"{xs[i]}") }
     let s = a[1..5]
-    let mut j: size = 0
+    let mut j: int = 0
     if j >= xs.len() { print(f"{xs[j]}") }
     if j > 3 { print(f"{a[j]}") }
-    for i in (0 as size)..5 { if i < 3 { print(f"{a[i]}") } }
+    for i in (0 as int)..5 { if i < 3 { print(f"{a[i]}") } }
     for i in 0..=xs.len() { print(f"{xs.get(i) or 0}") }
-    for i in (0 as size)..5 {
+    for i in (0 as int)..5 {
         if i == 4 { break }
         print(f"{a[i]}")
     }

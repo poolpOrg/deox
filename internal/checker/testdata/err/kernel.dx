@@ -23,12 +23,12 @@ fn clamp(x: f32, lo: f32, hi: f32) -> f32 {
     return x
 }
 
-@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+@kernel fn saxpy(i: int, a: f32, xs: []f32, ys: mut []f32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = a * xs[i] + ys[i]
 }
 
-@kernel fn step(i: size, dt: f32, mode: u32, ps: mut []Particle, out: mut []f32) {
+@kernel fn step(i: int, dt: f32, mode: u32, ps: mut []Particle, out: mut []f32) {
     if i >= ps.len() || i >= out.len() { return }
     let mut p = ps[i]
     let m = if mode == 0 { Mode.Add } else { Mode.Scale }
@@ -41,104 +41,104 @@ fn clamp(x: f32, lo: f32, hi: f32) -> f32 {
     out[i] = clamp(math.sqrt(math.fclamp(p.x as f64, 0.0, 4.0)) as f32, 0.0, 1.0)
 }
 
-fn var_free(i: size) -> size {
-    let mut total: size = 0
+fn var_free(i: int) -> int {
+    let mut total: int = 0
     for k in 0..i {
         total = total + k * i
     }
     return total
 }
 
-@kernel fn histogram(i: size, xs: []u32, hist: mut []u32) {
+@kernel fn histogram(i: int, xs: []u32, hist: mut []u32) {
     if i >= xs.len() { return }
-    discard gpu.atomic_add(&hist, (xs[i] as size) % hist.len(), 1)
+    discard gpu.atomic_add(&hist, (xs[i] as int) % hist.len(), 1)
 }
 
 // The declaration.
 @kernel fn no_index(a: f32, ys: mut []f32) { }                // ERROR "a kernel's first parameter is its invocation's index: write @kernel fn no_index(i: size, ...)"
 @kernel fn wrong_index(i: u32, ys: mut []f32) { }             // ERROR "a kernel's first parameter is its invocation's index"
-@kernel fn returns(i: size) -> f32 { return 1.0 }             // ERROR "a kernel returns nothing, and returns returns a value of type f32"
-@kernel fn generic[T](i: size, xs: []T) { }                   // ERROR "a kernel is not generic"
-@kernel fn named(i: size, s: string) { }                      // ERROR "s is a string, and a kernel's parameters are numbers"
-@kernel fn mut_scalar(i: size, x: mut f32) { }                // ERROR "a kernel's mut parameter is a buffer, a mut []T"
-@kernel fn strings_buffer(i: size, xs: []string) { }          // ERROR "xs is a []string, and a kernel's buffer holds numbers"
+@kernel fn returns(i: int) -> f32 { return 1.0 }             // ERROR "a kernel returns nothing, and returns returns a value of type f32"
+@kernel fn generic[T](i: int, xs: []T) { }                   // ERROR "a kernel is not generic"
+@kernel fn named(i: int, s: string) { }                      // ERROR "s is a string, and a kernel's parameters are numbers"
+@kernel fn mut_scalar(i: int, x: mut f32) { }                // ERROR "a kernel's mut parameter is a buffer, a mut []T"
+@kernel fn strings_buffer(i: int, xs: []string) { }          // ERROR "xs is a []string, and a kernel's buffer holds numbers"
 struct Holder { k: int }
-@kernel fn (h: Holder) method(i: size) { }                    // ERROR "a kernel is a top-level function, and method is a method"
+@kernel fn (h: Holder) method(i: int) { }                    // ERROR "a kernel is a top-level function, and method is a method"
 
 // The races.
-@kernel fn neighbour(i: size, xs: []f32, ys: mut []f32) {
+@kernel fn neighbour(i: int, xs: []f32, ys: mut []f32) {
     if i + 1 >= ys.len() { return }
     ys[i + 1] = xs[i]                                          // ERROR "ys is a mut []f32 of a kernel, indexed at its own invocation only: write ys[i], or make ys a []f32 and write the result elsewhere"
 }
-@kernel fn shadowed(i: size, ys: mut []f32) {
-    let j: size = 0
+@kernel fn shadowed(i: int, ys: mut []f32) {
+    let j: int = 0
     ys[j] = 1.0                                                // ERROR "ys is a mut []f32 of a kernel, indexed at its own invocation only"
 }
-@kernel fn both(i: size, hist: mut []u32) {
+@kernel fn both(i: int, hist: mut []u32) {
     discard gpu.atomic_add(&hist, 0, 1)
-    let k: size = 3
+    let k: int = 3
     hist[k] = 0                                                // ERROR "hist is used through gpu.atomic_add and indexed: use one or the other; write gpu.atomic_load(&hist, k) to read it"
 }
 fn fill(ys: mut []f32) { }
-@kernel fn hands_out(i: size, ys: mut []f32) {
+@kernel fn hands_out(i: int, ys: mut []f32) {
     fill(&ys)                                                  // ERROR "ys is a mut []f32 of a kernel, indexed at its own invocation only: write ys[i], ys.len()"
 }
 fn fast_half(h: f16) -> f16 {
     return gpu.fast_div(h, h)                                  // ERROR "gpu.fast_div works on an f32 or an f64, and f16 is neither"
 }
-@kernel fn float_atomic(i: size, ys: mut []f32) {
+@kernel fn float_atomic(i: int, ys: mut []f32) {
     discard gpu.atomic_add(&ys, i, 1.0)                        // ERROR "gpu.atomic_add works on a u32 or an i32"
 }
 
 // The subset.
-@kernel fn allocates(i: size, ys: mut []f32) {
+@kernel fn allocates(i: int, ys: mut []f32) {
     let mut tmp = [f32][]                                  // ERROR "a kernel cannot allocate: List[f32] is a heap value; pass a mut []f32 buffer and write into it"
 }
-fn blur(i: size, n: int) -> int {
+fn blur(i: int, n: int) -> int {
     if n == 0 { return 0 }
     return blur_row(i, n - 1)
 }
-fn blur_row(i: size, n: int) -> int {
+fn blur_row(i: int, n: int) -> int {
     return blur(i, n)                                          // ERROR "a kernel cannot call itself, through blur and blur_row: write the recursion as a loop"
 }
-@kernel fn recurses(i: size, ys: mut []i64) {
+@kernel fn recurses(i: int, ys: mut []i64) {
     ys[i] = blur(i, 3) as i64
 }
-@kernel fn self_call(i: size, n: size) {
+@kernel fn self_call(i: int, n: int) {
     if n > 0 { self_call(i, n - 1) }                           // ERROR "a kernel cannot call itself, as self_call does"
 }
-@kernel fn panics(i: size, ys: mut []f32) {
+@kernel fn panics(i: int, ys: mut []f32) {
     if i >= ys.len() { panic("out") }                          // ERROR "a kernel cannot call panic"
 }
-@kernel fn formats(i: size, ys: mut []f32) {
+@kernel fn formats(i: int, ys: mut []f32) {
     let s = f"{i}"                                             // ERROR "a kernel cannot allocate: an f-string makes a string"
 }
-fn helper_allocates(n: size) -> size {
+fn helper_allocates(n: int) -> int {
     let s = strings.repeat("x", n)                             // ERROR "a kernel cannot call strings.repeat, which takes or gives what a device has no layout for (helper_allocates is reached from the kernel through_helper)"
     return s.len()                                             // ERROR "a kernel cannot allocate: a string is a heap value"
 }
-@kernel fn through_helper(i: size, ys: mut []u64) {
+@kernel fn through_helper(i: int, ys: mut []u64) {
     ys[i] = helper_allocates(i) as u64
 }
-@kernel fn other_package(i: size, ys: mut []i64) {
+@kernel fn other_package(i: int, ys: mut []i64) {
     ys[i] = math.ipow(2, 10) as i64                            // ERROR "a kernel cannot call math.ipow, whose code breaks a kernel's rules: a kernel cannot call assert"
 }
-@kernel fn closure(i: size) {
-    let f = fn(x: size) -> size { return x }                   // ERROR "a kernel makes no closure"
+@kernel fn closure(i: int) {
+    let f = fn(x: int) -> int { return x }                   // ERROR "a kernel makes no closure"
 }
-@kernel fn defers(i: size) {
+@kernel fn defers(i: int) {
     onexit var_free(i)                                          // ERROR "a kernel has no onexit or onerror"
 }
 let mut COUNTER: u64 = 0
-@kernel fn global(i: size, ys: mut []u64) {
+@kernel fn global(i: int, ys: mut []u64) {
     ys[i] = COUNTER                                            // ERROR "a kernel cannot read or write the package-level let mut COUNTER"
 }
-@kernel fn loops(i: size, xs: []f32, ys: mut []f32) {
+@kernel fn loops(i: int, xs: []f32, ys: mut []f32) {
     for x in xs {                                              // ERROR "a kernel loops over a range: write for k in 0..xs.len() and index it"
         ys[i] = ys[i] + x
     }
 }
-@kernel fn options(i: size, xs: []u32, ys: mut []u32) {
+@kernel fn options(i: int, xs: []u32, ys: mut []u32) {
     let o: Option[u32] = Some(xs[i])                           // ERROR "a kernel cannot hold a value of type u32?: u32? has a payload"
 }
 
