@@ -58,10 +58,10 @@ fn sample() -> S {{ return S{{ {values} }} }}
 def reflective(n):
     return header(n) + """
 fn main() {
-    print(stamp())
+    println(stamp())
     let text = json.encode(sample())
     let back = json.decode[S](text) or panic("decode")
-    print(json.encode(back))
+    println(json.encode(back))
 }
 """
 
@@ -166,10 +166,10 @@ fn decode(t: string) -> Result[S, json.Error] {{
 }}
 
 fn main() {{
-    print(stamp())
+    println(stamp())
     let t = encode(sample())
     let back = decode(t) or panic("decode")
-    print(encode(back))
+    println(encode(back))
 }}
 """
 

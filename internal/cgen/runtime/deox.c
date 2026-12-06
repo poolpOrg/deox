@@ -817,11 +817,13 @@ static void dx_block_end(uint32_t call);
 
 /* A write to a terminal, a pipe or a file may block (dx_block_begin):
  * the lock is taken and released in between, on one thread. */
-static void dx_print_fd(int fd, dx_string s) {
+static void dx_print_fd(int fd, dx_string s, bool line) {
 	char buf[4096];
 	uint32_t call = dx_block_begin();
 	pthread_mutex_lock(&dx_print_mu);
-	if (s.len < sizeof buf) {
+	if (!line) {
+		dx_write_raw(fd, dx_str_data(s), s.len);
+	} else if (s.len < sizeof buf) {
 		memcpy(buf, dx_str_data(s), s.len);
 		buf[s.len] = '\n';
 		dx_write_raw(fd, buf, s.len + 1);
@@ -833,13 +835,24 @@ static void dx_print_fd(int fd, dx_string s) {
 	dx_block_end(call);
 }
 
+/* println and eprintln, and the runtime's own lines: the text and a
+ * newline, in one piece. */
 void dx_print(dx_string s) {
 	DX_FX_CHECK(8, "writes to a file");
-	dx_print_fd(1, s);
+	dx_print_fd(1, s, true);
 }
 void dx_eprint(dx_string s) {
 	DX_FX_CHECK(8, "writes to a file");
-	dx_print_fd(2, s);
+	dx_print_fd(2, s, true);
+}
+/* print and eprint: the text alone (SPEC 5.5). */
+void dx_print_text(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(1, s, false);
+}
+void dx_eprint_text(dx_string s) {
+	DX_FX_CHECK(8, "writes to a file");
+	dx_print_fd(2, s, false);
 }
 
 /* The memory of boxes (deox_core.h, dx_box_new). A box of up to 128

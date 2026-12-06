@@ -361,6 +361,14 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		if fl, ok := n.(*ast.FuncLit); ok && detached[fl] {
 			return false
 		}
+		if x, ok := n.(ast.Expr); ok && c.info.ValueCopies[x] && !c.info.ValueMoves[x] {
+			// A value copied where it is taken (SPEC §2.1): the copy
+			// nobody wrote moves a count as a written one did.
+			if t := c.info.Types[x]; t != nil && mayFree(t) {
+				ef.sources = append(ef.sources, effectSource{pos: x.Pos(), breaks: Realtime,
+					what: fmt.Sprintf("copies a %s, which moves a count", t), fix: "borrow it instead"})
+			}
+		}
 		switch x := n.(type) {
 		case *ast.CallExpr:
 			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil {

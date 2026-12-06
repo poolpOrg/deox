@@ -26,6 +26,20 @@ fn (c: mut Copier) run(buf: mut []f32) {
     c.f.run(&buf)
 }
 
+// A copy nobody wrote is a copy all the same: a value is copied where
+// it is taken, here by the return.
+@realtime
+fn (c: Copier) label() -> string {
+    return c.name  // ERROR "Copier.label is @realtime, but it copies a string, which moves a count; borrow it instead, or remove @realtime"
+}
+
+// A let that only reads borrows, and copies nothing.
+@realtime
+fn (c: Copier) size() -> int {
+    let label = c.name
+    return label.len()
+}
+
 // An atomic is how the audio thread talks to the others.
 @realtime
 fn bump(a: sync.AtomicInt) -> int {

@@ -13,6 +13,8 @@ typedef struct dx_chan dx_chan;
 void dx_init(int argc, char **argv);
 void dx_print(dx_string s);
 void dx_eprint(dx_string s);
+void dx_print_text(dx_string s);
+void dx_eprint_text(dx_string s);
 int dx_rt_std_fd(int which);
 /* How many seconds east of UTC local time is at the instant secs of
  * Unix time: what the system's time zone, or TZ, says. */
