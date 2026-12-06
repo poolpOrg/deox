@@ -166,17 +166,17 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
 <li class="claim"><h4>A matrix product on the GPU, written in deox.</h4><p>A <code>@kernel</code> function in workgroups of 256, each a 16 by 16 block of the product through two tiles of shared memory, is compiled to SPIR-V and run through Vulkan. <code>gpu.cpu()</code> runs the same kernel as the reference: at 256 by 256 the device's product equals it bit for bit.</p><div class="tbl"><table>
 <thead><tr><th>n by n, ms</th><th>Simd, processor</th><th>Radeon 8060S</th></tr></thead>
 <tbody>
-<tr><td>512</td><td>37</td><td>1</td></tr>
-<tr><td>1024</td><td>252</td><td>12</td></tr>
-<tr><td>2048</td><td>1751</td><td>94</td></tr>
+<tr><td>512</td><td class="worst">37</td><td class="best">1</td></tr>
+<tr><td>1024</td><td class="worst">252</td><td class="best">12</td></tr>
+<tr><td>2048</td><td class="worst">1751</td><td class="best">94</td></tr>
 </tbody></table></div><p class="figure">2026-11-29, an AMD Ryzen AI Max and its Radeon 8060S under RADV, on Linux; the device's best of three dispatches, without the uploads, against std/tensor's <code>Simd</code> kernel.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-29-a-matrix-product-on-a-gpu-through-workgroups">bench/RESULTS.md, a matrix product on a GPU</a> · <a href="docs/gpu.html#how-it-would-be-built">docs/gpu.md, step 7</a></p></li>
 <li class="claim"><h4>A model trained on the GPU.</h4><p><code>std/tensor/device</code> runs a tensor's element-wise operations, broadcast as the host's are, its sums and <code>matmul</code> as <code>@kernel</code> functions, and the gradient tape runs over it or over the processor's tensors. A perceptron trained 40 steps from the same weights has the host's loss at every step, within 1e-3. Small, the device loses, a step being some forty dispatches; it wins from a few million multiplications a step.</p><div class="tbl"><table>
 <thead><tr><th>batch, hidden</th><th>processor, ms a step</th><th>Radeon 8060S</th></tr></thead>
 <tbody>
-<tr><td>128, 32</td><td>0.18</td><td>9.4</td></tr>
-<tr><td>1024, 256</td><td>10</td><td>13</td></tr>
-<tr><td>4096, 512</td><td>44 to 76</td><td>43</td></tr>
-<tr><td>3072, 1024</td><td>135 to 150</td><td>45</td></tr>
+<tr><td>128, 32</td><td class="best">0.18</td><td class="worst">9.4</td></tr>
+<tr><td>1024, 256</td><td class="best">10</td><td class="worst">13</td></tr>
+<tr><td>4096, 512</td><td class="worst">44 to 76</td><td class="best">43</td></tr>
+<tr><td>3072, 1024</td><td class="worst">135 to 150</td><td class="best">45</td></tr>
 </tbody></table></div><p class="figure">An AMD Ryzen AI Max+ 395 and its Radeon 8060S under RADV, under <code>-O</code>, the uploads excluded; the processor's times vary with the load of the machine.</p><p class="src">Source: <a href="docs/tensors.html#how-it-would-be-built">docs/tensors.md, steps 11 and 12</a></p></li>
   </ul>
 </section>
