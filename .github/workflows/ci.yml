@@ -68,7 +68,17 @@ permissions:
 # and no KVM) when the repository variable LOCAL_RUNNER is 1, for a push,
 # a merge group and a pull request from a branch of this repository; on
 # GitHub's ubuntu-24.04 otherwise, and always for a fork's pull request.
-# Unsetting LOCAL_RUNNER sends everything back to GitHub. The jobs install
+# Unsetting LOCAL_RUNNER sends everything back to GitHub.
+#
+# Even then, each run sends part of its jobs to GitHub's runners (20 at
+# once for a public repository) alongside the 12 local ones: the fast
+# shards, lint, the front end, blas, ct-msan and windows-cross. They read
+# nothing only the local runners have, and they are the share that
+# balances the two pools: a run already gives GitHub about 48 job-minutes
+# (arm64, Android) and gave the local runners about 79, of which these
+# are about 28. The driver and the backends stay: GitHub's runners are no
+# faster at them. Setting the repository variable LOCAL_RUNNER_ALL to 1
+# keeps every one of these jobs local again. The jobs install
 # what they use through ./.github/actions/apt and setup-node, so neither
 # image's own tools matter, but for the driver's browser: the runners'
 # image has Chrome for Testing as google-chrome (Ubuntu's chromium is a
@@ -124,7 +134,7 @@ jobs:
   lint:
     name: gofmt, vet, shellcheck
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,7 +150,7 @@ jobs:
   fast:
     name: test (all but the driver and the backends, ${{ matrix.shard }}/3)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
     # Three shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them.
@@ -211,7 +221,7 @@ jobs:
   frontend:
     name: the front end in deox
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -577,7 +587,7 @@ jobs:
     name: -with blas (std/linalg, std/tensor, std/ode on OpenBLAS)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') && needs.changes.outputs.blas != 'false' }}
     needs: changes
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -602,7 +612,7 @@ jobs:
     name: constant time on the real CPU (MemorySanitizer)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') && needs.changes.outputs.ct_msan != 'false' }}
     needs: changes
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     # TestCtMsan: std/crypto's memcheck_ tests under MemorySanitizer
     # (docs/secrets.md), with the image's clang 18, which runs them
@@ -792,7 +802,7 @@ jobs:
     name: Windows, cross-built on Linux
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.changes.outputs.windows_cross != 'false' }}
     needs: changes
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 25
     # How a program is shipped to Windows from Linux: `deox build
     # -target windows/amd64` with the mingw-w64 cross compiler. The
