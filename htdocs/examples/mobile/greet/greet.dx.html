@@ -56,7 +56,7 @@ pub fn greeting(name: string) -&gt; string {
     return f"hello, {who}"
 }
 
-fn part(from: int, to: int, out: own chan int) {
+fn part(from: int, to: int, out: chan int) {
     let mut s = 0
     for i in from..to {
         s += i
@@ -73,7 +73,7 @@ pub fn total(n: int) -&gt; int {
     with s = task.scope() {
         for k in 0..4 {
             s.start(fn() {
-                part(n * k / 4, n * (k + 1) / 4, parts.copy())
+                part(n * k / 4, n * (k + 1) / 4, parts)
                 return Ok
             })
         }

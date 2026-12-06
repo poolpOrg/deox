@@ -66,7 +66,7 @@ fn edits(a: List[string], b: List[string]) -&gt; List[Edit] {
         ea -= 1
         eb -= 1
     }
-    for i in 0..lo { out.push(Keep((a.get(i) or "").copy())) }
+    for i in 0..lo { out.push(Keep((a.get(i) or ""))) }
 
     // t[i*w + j] is the length of the longest common subsequence of
     // a[lo+i..ea] and b[lo+j..eb].
@@ -94,18 +94,18 @@ fn edits(a: List[string], b: List[string]) -&gt; List[Edit] {
     let mut j: int = 0
     while i &lt; n || j &lt; m {
         if i &lt; n &amp;&amp; j &lt; m &amp;&amp; same(a, lo + i, b, lo + j) {
-            out.push(Keep((a.get(lo + i) or "").copy()))
+            out.push(Keep((a.get(lo + i) or "")))
             i += 1
             j += 1
         } else if i &lt; n &amp;&amp; (j == m || t[(i + 1) * w + j] &gt;= t[i * w + j + 1]) {
-            out.push(Del((a.get(lo + i) or "").copy()))
+            out.push(Del((a.get(lo + i) or "")))
             i += 1
         } else {
-            out.push(Add((b.get(lo + j) or "").copy()))
+            out.push(Add((b.get(lo + j) or "")))
             j += 1
         }
     }
-    for k in ea..a.len() { out.push(Keep((a.get(k) or "").copy())) }
+    for k in ea..a.len() { out.push(Keep((a.get(k) or ""))) }
     return out
 }
 

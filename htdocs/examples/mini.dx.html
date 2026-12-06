@@ -248,9 +248,9 @@ fn (env: Env) operand(o: Operand) -&gt; Result[Val, string] {
         Num(d)    =&gt; Ok(Int(strings.parse_int(d) or return Err(f"{d} is too large")))
         True      =&gt; Ok(Bool(true))
         False     =&gt; Ok(Bool(false))
-        Str(text) =&gt; Ok(Text(text.copy()))
+        Str(text) =&gt; Ok(Text(text))
         Var(name) =&gt; match env.vars.get(name) {
-            Some(v) =&gt; Ok(v.copy())
+            Some(v) =&gt; Ok(v)
             None    =&gt; Err(f"{name} is not defined; define it with let {name} = ...;")
         }
         Neg(xs)   =&gt; Ok(Int(-int_of(env.first(xs)?, "-")?))
@@ -272,12 +272,12 @@ fn (env: mut Env) run(body: List[Stmt]) -&gt; Result[(), string] {
             Let(l)   =&gt; {
                 if env.vars.contains(l.name) { return Err(f"{l.name} is defined twice; assign it with {l.name} = ...;") }
                 let v = env.eval(l.value)?
-                env.vars.insert(l.name.copy(), v)
+                env.vars.insert(l.name, v)
             }
             Set(l)   =&gt; {
                 if !env.vars.contains(l.name) { return Err(f"{l.name} is not defined; define it with let {l.name} = ...;") }
                 let v = env.eval(l.value)?
-                env.vars.insert(l.name.copy(), v)
+                env.vars.insert(l.name, v)
             }
             Print(p) =&gt; {
                 let mut i: int = 0

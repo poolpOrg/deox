@@ -138,7 +138,7 @@ fn main() -&gt; ()! {
         for i in 2..args.len() {
             let name = args.get(i) or ""
             let mut lines = io.buffered(os.open(name)?)
-            hits += grep(re, &amp;lines, if args.len() &gt; 3 { name.copy() } else { "" })?
+            hits += grep(re, &amp;lines, if args.len() &gt; 3 { name } else { "" })?
         }
     }
     if hits == 0 { os.exit(1) }

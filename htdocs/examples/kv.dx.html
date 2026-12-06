@@ -82,7 +82,7 @@ fn live(e: Entry) -&gt; bool =&gt; e.expires == 0 || e.expires &gt; time.unix_na
 // store owns the map; every command arrives over cmds and is answered
 // on its reply channel. `match own` moves the keys and values out of
 // the command and into the map without a copy.
-fn store(cmds: own chan Cmd) {
+fn store(cmds: chan Cmd) {
     let mut data = [string, Entry]{}
     let mut ops = 0
     loop {
@@ -91,7 +91,7 @@ fn store(cmds: own chan Cmd) {
         match own c {
             Get(key, reply)        =&gt; {
                 let r = match data.get(key) {
-                    Some(e) =&gt; if live(e) { Reply.Str(e.val.copy()) } else { Reply.Nil }
+                    Some(e) =&gt; if live(e) { Reply.Str(e.val) } else { Reply.Nil }
                     None    =&gt; Reply.Nil
                 }
                 reply &lt;- r
@@ -141,7 +141,7 @@ fn store(cmds: own chan Cmd) {
 }
 
 // sweeper asks for a sweep every 20 ms until its group is cancelled.
-fn sweeper(cmds: own chan Cmd) {
+fn sweeper(cmds: chan Cmd) {
     while time.sleep_or(20 * time.millisecond, task.done()) {
         cmds &lt;- Sweep
     }
@@ -183,7 +183,7 @@ fn execute(line: string, cmds: chan Cmd) -&gt; string {
 
 // handle serves one connection: bytes are buffered until a newline
 // completes a command, and the connection closes with the task.
-fn handle(conn: own net.Conn, cmds: own chan Cmd) {
+fn handle(conn: own net.Conn, cmds: chan Cmd) {
     let mut pending = ""
     loop {
         let chunk = conn.read(4096) or break
@@ -192,7 +192,7 @@ fn handle(conn: own net.Conn, cmds: own chan Cmd) {
         loop {
             let nl = strings.index(pending, "\n") or break
             let line = strings.trim_space(pending[..nl])
-            pending = pending[nl + 1..].copy()
+            pending = pending[nl + 1..]
             if line == "QUIT" { return }
             let answer = execute(line, cmds)
             conn.write(answer + "\n") or return
@@ -203,16 +203,16 @@ fn handle(conn: own net.Conn, cmds: own chan Cmd) {
 // serve runs every connection in a task of a group it owns: when
 // accept fails for good, or serve is cancelled, the group is dropped
 // and the connections with it.
-fn serve(l: own net.Listener, cmds: own chan Cmd) {
+fn serve(l: own net.Listener, cmds: chan Cmd) {
     let conns = task.group()
     loop {
         let conn = l.accept_retry() or break
         // The closure cannot move what it captured out, so the
         // connection is handed over in a slot it is taken from.
         let mut slot = Some(conn)
-        let c = cmds.copy()
+        let c = cmds
         conns.start(fn() {
-            if let Some(conn) = slot.take() { handle(conn, c.copy()) }
+            if let Some(conn) = slot.take() { handle(conn, c) }
         })
     }
 }
@@ -228,7 +228,7 @@ struct Failure {
     msg: string
 }
 
-fn (f: Failure) message() -&gt; string =&gt; f.msg.copy()
+fn (f: Failure) message() -&gt; string =&gt; f.msg
 
 fn connect(addr: string) -&gt; Result[Client, io.Error] {
     return Ok(Client{ conn: net.dial(addr)?, pending: "" })
@@ -238,8 +238,8 @@ fn (c: mut Client) call(line: string) -&gt; Result[string, io.Error] {
     c.conn.write(line + "\n")?
     loop {
         if let Some(nl) = strings.index(c.pending, "\n") {
-            let answer = c.pending[..nl].copy()
-            c.pending = c.pending[nl + 1..].copy()
+            let answer = c.pending[..nl]
+            c.pending = c.pending[nl + 1..]
             return Ok(answer)
         }
         let chunk = c.conn.read(4096)?
@@ -252,7 +252,7 @@ fn (c: mut Client) call(line: string) -&gt; Result[string, io.Error] {
 // reports how many answers were as expected.
 // A boxed Error is not shareable, so the result crosses the channel
 // with its message as a string.
-fn worker(id: int, addr: own string, rounds: int, done: own chan Result[int, string]) {
+fn worker(id: int, addr: string, rounds: int, done: chan Result[int, string]) {
     let r: Result[int, string] = match run_worker(id, addr, rounds) {
         Ok(n)  =&gt; Ok(n)
         Err(e) =&gt; Err(e.message())
@@ -281,7 +281,7 @@ fn load_test(addr: string, workers: int, rounds: int) -&gt; ()! {
     with s = task.scope() {
         for w in 0..workers {
             s.start(fn() {
-                worker(w, addr.copy(), rounds, done.copy())
+                worker(w, addr, rounds, done)
                 return Ok
             })
         }
@@ -289,7 +289,7 @@ fn load_test(addr: string, workers: int, rounds: int) -&gt; ()! {
             let r = &lt;-done or break
             match r {
                 Ok(n)  =&gt; good += n
-                Err(m) =&gt; { return Err(Failure{ msg: m.copy() }) }
+                Err(m) =&gt; { return Err(Failure{ msg: m }) }
             }
         }
         s.wait()?
@@ -317,10 +317,10 @@ fn main() -&gt; ()! {
     // group: when main returns, it is dropped, which cancels them and
     // waits for them to end.
     let g = task.group()
-    let store_cmds = cmds.copy()
-    g.start(fn() { store(store_cmds.copy()) })
-    let sweep_cmds = cmds.copy()
-    g.start(fn() { sweeper(sweep_cmds.copy()) })
+    let store_cmds = cmds
+    g.start(fn() { store(store_cmds) })
+    let sweep_cmds = cmds
+    g.start(fn() { sweeper(sweep_cmds) })
     if args.len() == 3 &amp;&amp; (args.get(1) or "") == "serve" {
         let l = net.listen(f"127.0.0.1:{args.get(2) or "0"}")?
         print(f"serving on {l.addr()}")
@@ -331,7 +331,7 @@ fn main() -&gt; ()! {
     let addr = l.addr()
     let mut slot = Some(l)
     g.start(fn() {
-        if let Some(l) = slot.take() { serve(l, cmds.copy()) }
+        if let Some(l) = slot.take() { serve(l, cmds) }
     })
     if args.len() == 4 &amp;&amp; (args.get(1) or "") == "load" {
         let w = strings.parse_int(args.get(2) or "") or return Err(Failure{ msg: "load takes two integers" })

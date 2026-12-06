@@ -120,7 +120,7 @@ fn sooner(a: (time.Duration, u64, Event), b: (time.Duration, u64, Event)) -&gt; 
     }
 }
 
-fn open_shop(cfg: own Config) -&gt; Shop {
+fn open_shop(cfg: Config) -&gt; Shop {
     let mut tills = [Till][]
     let mut stats = ordered_map[int, TillStats]()
     for i in 0..cfg.tills {
@@ -243,7 +243,7 @@ fn histogram(waits: List[time.Duration]) {
         if n &gt; most { most = n }
     }
     for i in 0..counts.len() {
-        let label = if i == 0 { "no wait".copy() }
+        let label = if i == 0 { "no wait" }
         else if i == edges.len() { f"over {time.seconds(edges[i - 1])}" }
         else { f"up to {time.seconds(edges[i])}" }
         let bar = strings.repeat("#", (counts[i] * 40 + most - 1) / most)
@@ -263,7 +263,7 @@ fn (s: Shop) report() {
         print(f"  till {number}: served {st.served:3}, busy {share:3}%, longest line {st.longest}, took {money(st.takings)}")
     })
     print(f"  takings {money(total)}")
-    let mut sorted = s.waits.copy()
+    let mut sorted = s.waits
     sorted.sort(fn(a, b) =&gt; a &lt; b)
     let mut sum = time.seconds(0)
     let mut waited = 0
@@ -278,7 +278,7 @@ fn (s: Shop) report() {
     histogram(sorted)
 }
 
-fn simulate(cfg: own Config) {
+fn simulate(cfg: Config) {
     let mut shop = open_shop(cfg)
     shop.run()
     shop.report()

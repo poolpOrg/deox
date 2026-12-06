@@ -121,7 +121,7 @@ fn pieces(src: string) -&gt; Result[List[Piece], TplError] {
         }
         let tag = src[i + 1] == '%'
         let close = if tag { "%}" } else { "}}" }
-        let end = i + 2 + (strings.index(src[i + 2..], close) or return Err(Unclosed(line: line, open: src[i..i + 2].copy())))
+        let end = i + 2 + (strings.index(src[i + 2..], close) or return Err(Unclosed(line: line, open: src[i..i + 2])))
         let inner = strings.trim_space(src[i + 2..end])
         let mut before = i
         let mut after = end + 2
@@ -131,13 +131,13 @@ fn pieces(src: string) -&gt; Result[List[Piece], TplError] {
                 after = b
             }
         }
-        if before &gt; from { out.push(Text(src[from..before].copy())) }
+        if before &gt; from { out.push(Text(src[from..before])) }
         out.push(if tag { Tag(src: inner, line: line) } else { Expr(src: inner, line: line) })
         line += strings.count(src[i..after], "\n")
         i = after
         from = after
     }
-    if from &lt; src.len() { out.push(Text(src[from..].copy())) }
+    if from &lt; src.len() { out.push(Text(src[from..])) }
     return Ok(out)
 }
 
@@ -160,7 +160,7 @@ fn path_of(s: string) -&gt; List[string] =&gt; strings.split(strings.trim_space(
 fn (p: mut Parser) nodes() -&gt; Result[(List[Node], Stop), TplError] {
     let mut out = [Node][]
     loop {
-        let piece = (p.pieces.get(p.at) or return Ok((out, Eof))).copy()
+        let piece = (p.pieces.get(p.at) or return Ok((out, Eof)))
         p.at += 1
         match own piece {
             Text(s)         =&gt; out.push(Text(s))
@@ -175,7 +175,7 @@ fn (p: mut Parser) nodes() -&gt; Result[(List[Node], Stop), TplError] {
                 let mut words = [string][]
                 let mut it = strings.fields(src)
                 while let Some(w) = it.next() { words.push(w) }
-                let word = (words.get(0) or "").copy()
+                let word = (words.get(0) or "")
                 if word == "else" &amp;&amp; words.len() == 1 { return Ok((out, Else(line))) }
                 if word == "end" &amp;&amp; words.len() == 1 { return Ok((out, End(line))) }
                 if word == "if" &amp;&amp; words.len() == 2 {
@@ -188,7 +188,7 @@ fn (p: mut Parser) nodes() -&gt; Result[(List[Node], Stop), TplError] {
                     out.push(If(cond: path_of(words.get(1) or ""), then: then, otherwise: otherwise))
                 } else if word == "for" &amp;&amp; words.len() == 4 &amp;&amp; (words.get(2) or "") == "in" {
                     let body = p.rest(line, "for")?
-                    out.push(For(item: (words.get(1) or "").copy(), list: path_of(words.get(3) or ""), body: body, line: line))
+                    out.push(For(item: (words.get(1) or ""), list: path_of(words.get(3) or ""), body: body, line: line))
                 } else {
                     return Err(BadTag(line: line, tag: src))
                 }
@@ -203,7 +203,7 @@ fn (p: mut Parser) rest(line: int, tag: string) -&gt; Result[List[Node], TplErro
     match stop {
         End(_)   =&gt; return Ok(body)
         Else(at) =&gt; return Err(Stray(line: at, tag: "else"))
-        Eof      =&gt; return Err(NoEnd(line: line, tag: tag.copy()))
+        Eof      =&gt; return Err(NoEnd(line: line, tag: tag))
     }
 }
 
@@ -232,18 +232,18 @@ fn (s: Scope) named(name: string) -&gt; json.Value? {
     let mut i = s.names.len()
     while i &gt; 0 {
         i -= 1
-        if (s.names.get(i) or "") == name { return Some((s.values.get(i) or return None).copy()) }
+        if (s.names.get(i) or "") == name { return Some((s.values.get(i) or return None)) }
     }
-    return Some((s.root.get(name) or return None).copy())
+    return Some((s.root.get(name) or return None))
 }
 
 // member steps into a value by a key, or by an index when it is a number.
 fn member(v: json.Value, key: string) -&gt; json.Value? {
     if let Some(n) = strings.parse_int(key) {
         if n &lt; 0 { return None }
-        return Some((v.at(n as int) or return None).copy())
+        return Some((v.at(n as int) or return None))
     }
-    return Some((v.get(key) or return None).copy())
+    return Some((v.get(key) or return None))
 }
 
 fn (s: Scope) lookup(path: List[string]) -&gt; json.Value? {
@@ -270,7 +270,7 @@ fn text_of(v: json.Value) -&gt; string {
     }
 }
 
-fn apply(name: string, v: own json.Value, line: int) -&gt; Result[json.Value, TplError] {
+fn apply(name: string, v: json.Value, line: int) -&gt; Result[json.Value, TplError] {
     return match name {
         "upper"  =&gt; Ok(json.Value.String(strings.to_upper(text_of(v))))
         "lower"  =&gt; Ok(json.Value.String(strings.to_lower(text_of(v))))
@@ -279,7 +279,7 @@ fn apply(name: string, v: own json.Value, line: int) -&gt; Result[json.Value, Tp
             String(s) =&gt; strings.rune_count(s)
             _         =&gt; v.len()
         } as f64))
-        _        =&gt; Err(NoFilter(line: line, name: name.copy()))
+        _        =&gt; Err(NoFilter(line: line, name: name))
     }
 }
 
@@ -306,8 +306,8 @@ fn render(nodes: List[Node], s: mut Scope, out: mut string) -&gt; Result[(), Tpl
                     _         =&gt; return Err(NotAList(line: line, path: name))
                 }
                 for x in items {
-                    s.names.push(item.copy())
-                    s.values.push(x.copy())
+                    s.names.push(item)
+                    s.values.push(x)
                     render(body, &amp;s, &amp;out)?
                     discard s.names.pop()
                     discard s.values.pop()

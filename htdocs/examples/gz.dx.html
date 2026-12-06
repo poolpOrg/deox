@@ -190,12 +190,12 @@ fn selftest() -&gt; ()! {
 
 fn main() -&gt; ()! {
     let args = os.args()
-    let cmd = (args.get(1) or "").copy()
+    let cmd = (args.get(1) or "")
     if cmd == "selftest" &amp;&amp; args.len() == 2 {
         selftest()?
     } else if (cmd == "c" || cmd == "d") &amp;&amp; args.len() == 4 {
-        let src = (args.get(2) or "").copy()
-        let dst = (args.get(3) or "").copy()
+        let src = (args.get(2) or "")
+        let dst = (args.get(3) or "")
         if let Err(e) = if cmd == "c" { pack(src, dst) } else { unpack(src, dst) } {
             // A partial output is worse than none.
             discard os.remove(dst)

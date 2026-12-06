@@ -48,7 +48,7 @@ enum Msg {
     Get(chan int)
 }
 
-fn stats(inbox: own chan Msg) {
+fn stats(inbox: chan Msg) {
     let mut hits = 0
     loop {
         let m = &lt;-inbox or break
@@ -77,7 +77,7 @@ fn (s: Site) handle(req: http.Request) -&gt; http.Response {
     }
     if p == "/stats" {
         let reply = chan int(1)
-        s.inbox &lt;- Get(reply.copy())
+        s.inbox &lt;- Get(reply)
         return http.response(200, f"{&lt;-reply or 0}")
     }
     return http.response(404, "not found")
@@ -88,16 +88,16 @@ fn main() -&gt; ()! {
     // The server and the counter run in a group: when main returns, the
     // group is dropped, which cancels them and waits for them to end.
     let g = task.group()
-    let counter = inbox.copy()
-    g.start(fn() { stats(counter.copy()) })
+    let counter = inbox
+    g.start(fn() { stats(counter) })
     let l = net.listen("127.0.0.1:0")?
     let base = "http://" + l.addr()
     // The closure cannot move what it captured out, so the listener is
     // handed over in a slot it is taken from.
     let mut slot = Some(l)
-    let site = Site{ inbox: inbox.copy() }
+    let site = Site{ inbox: inbox }
     g.start(fn() {
-        if let Some(l) = slot.take() { discard http.serve(l, site.copy()) }
+        if let Some(l) = slot.take() { discard http.serve(l, site) }
     })
 
     for path in ["/", "/echo/ping", "/nope", "/stats"] {

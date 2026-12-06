@@ -59,9 +59,9 @@ struct PackError {
     why: string
 }
 
-fn (e: PackError) message() -&gt; string =&gt; e.why.copy()
+fn (e: PackError) message() -&gt; string =&gt; e.why
 
-fn bad[T](why: own string) -&gt; Result[T, PackError] =&gt; Err(PackError{ why: why })
+fn bad[T](why: string) -&gt; Result[T, PackError] =&gt; Err(PackError{ why: why })
 
 fn crc_table() -&gt; [256]u32 {
     let mut table = [256]u32{}
@@ -301,7 +301,7 @@ fn decompress(file: string) -&gt; Result[string, PackError] {
     let code = canonical(lengths)?
     // Every code is at least a bit long, which bounds what a header may claim.
     if staged_length &gt; (file.len() - 272) * 8 { return bad("the bit stream ends early") }
-    let mut bits = BitReader{ data: file[272..].copy(), at: 0 }
+    let mut bits = BitReader{ data: file[272..], at: 0 }
     let mut staged = ""
     for _ in 0..staged_length { staged.push_byte(bits.symbol(code)?) }
     let data = lz_unpack(staged)?
@@ -361,7 +361,7 @@ fn selftest() -&gt; Result[(), PackError] {
 
 fn main() -&gt; ()! {
     let args = os.args()
-    let cmd = (args.get(1) or "").copy()
+    let cmd = (args.get(1) or "")
     if cmd == "selftest" &amp;&amp; args.len() == 2 {
         selftest()?
     } else if (cmd == "c" || cmd == "d") &amp;&amp; args.len() == 4 {

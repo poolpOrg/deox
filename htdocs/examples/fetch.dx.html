@@ -140,7 +140,7 @@ fn check(url: string, opts: Options) -&gt; Row {
     let mut tries = 1
     loop {
         let verdict = attempt(url, opts.timeout)
-        if !verdict.retryable() || tries &gt;= opts.tries { return Row{ url: url.copy(), verdict: verdict, tries: tries } }
+        if !verdict.retryable() || tries &gt;= opts.tries { return Row{ url: url, verdict: verdict, tries: tries } }
         time.sleep(wait)
         wait = wait * 2
         tries += 1
@@ -148,7 +148,7 @@ fn check(url: string, opts: Options) -&gt; Row {
 }
 
 // checker waits for a slot, checks, and gives the slot back.
-fn checker(url: own string, opts: own Options, slots: own chan (), gauge: own Gauge, rows: own chan Row) {
+fn checker(url: string, opts: Options, slots: chan (), gauge: own Gauge, rows: chan Row) {
     slots &lt;- ()
     gauge.enter()
     let row = check(url, opts)
@@ -166,9 +166,9 @@ fn check_all(urls: List[string], opts: Options) -&gt; (List[Row], int) {
     let mut out = [Row][]
     with s = task.scope() {
         for u in urls {
-            let url = u.copy()
+            let url = u
             s.start(fn() {
-                checker(url.copy(), opts.copy(), slots.copy(), gauge.copy(), rows.copy())
+                checker(url, opts, slots, gauge.copy(), rows)
                 return Ok
             })
         }
@@ -255,7 +255,7 @@ fn selftest() -&gt; ()! {
     let (rows, peak) = check_all(urls, opts)
     // The port differs from run to run; the table is printed without it.
     let mut shown = [Row][]
-    for r in rows { shown.push(Row{ url: strings.replace(r.url, base, "http://site"), verdict: r.verdict.copy(), tries: r.tries }) }
+    for r in rows { shown.push(Row{ url: strings.replace(r.url, base, "http://site"), verdict: r.verdict, tries: r.tries }) }
     for line in table(shown) { print(line) }
     print(f"all ok: {all_ok(rows)}")
     print(f"3 at a time: never more than 3 in flight: {peak &gt;= 1 &amp;&amp; peak &lt;= 3}, /flaky was asked {site.flaky.load()} times")

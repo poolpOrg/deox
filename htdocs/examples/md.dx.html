@@ -227,7 +227,7 @@ fn parse(text: string) -&gt; List[Block] {
     return out
 }
 
-fn render(blocks: own List[Block]) -&gt; string {
+fn render(blocks: List[Block]) -&gt; string {
     let mut out = ""
     let mut it = blocks.into_iter()
     while let Some(b) = it.next() {

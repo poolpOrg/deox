@@ -51,8 +51,8 @@ fn (h: mut Head) read(max: int) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if h.first.len() > 0 {
         let n = if max < h.first.len() { max } else { h.first.len() }
-        let out = h.first[..n].copy()
-        h.first = h.first[n..].copy()
+        let out = h.first[..n]
+        h.first = h.first[n..]
         return Ok(out)
     }
     return h.f.read(max)
@@ -274,7 +274,7 @@ fn selftest() -> Result[(), TarError] {
 
     // Archives whose names try to leave the directory.
     for name in ["../escaped", "/tmp/deox-tar-absolute", "ok/../../escaped"] {
-        hostile("evil.tar", [('f', name.copy(), "")])?
+        hostile("evil.tar", [('f', name, "")])?
         print(f"{name}: {verdict(extract("evil.tar", "jail"))}")
     }
     // Archives that plant a link and then write through it: to a
@@ -285,7 +285,7 @@ fn selftest() -> Result[(), TarError] {
     for target in ["../beside", "/tmp", "../../beside"] {
         let planted = if target == "../../beside" { "ok/door" } else { "door" }
         hostile("evil.tar", [
-            ('l', planted.copy(), target.copy()),
+            ('l', planted, target),
             ('f', planted + "/deox-tar-through", ""),
         ])?
         os.remove_all("jail")?
@@ -310,12 +310,12 @@ fn selftest() -> Result[(), TarError] {
 
 fn main() -> ()! {
     let args = os.args()
-    let cmd = (args.get(1) or "").copy()
+    let cmd = (args.get(1) or "")
     if cmd == "selftest" && args.len() == 2 {
         selftest()?
     } else if cmd == "c" && args.len() >= 4 {
         let mut paths = [string][]
-        for i in 3..args.len() { paths.push((args.get(i) or "").copy()) }
+        for i in 3..args.len() { paths.push((args.get(i) or "")) }
         create(args.get(2) or "", paths)?
     } else if cmd == "t" && args.len() == 3 {
         for line in list(args.get(2) or "")? { print(line) }

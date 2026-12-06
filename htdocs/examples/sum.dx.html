@@ -90,7 +90,7 @@ fn hash_file(name: string, algo: Algo) -&gt; Result[string, io.Error] {
     })
 }
 
-fn worker(jobs: own chan string, results: own chan Done, algo: Algo) {
+fn worker(jobs: chan string, results: chan Done, algo: Algo) {
     while let Some(name) = &lt;-jobs {
         let outcome = match hash_file(name, algo) {
             Ok(d)  =&gt; Outcome.Digest(d)
@@ -106,10 +106,10 @@ fn expand(paths: List[string]) -&gt; Result[List[string], io.Error] {
     for p in paths {
         if os.is_dir(p) {
             for f in os.walk(p)? {
-                if os.is_file(f) { files.push(f.copy()) }
+                if os.is_file(f) { files.push(f) }
             }
         } else {
-            files.push(p.copy())
+            files.push(p)
         }
     }
     return Ok(files)
@@ -117,7 +117,7 @@ fn expand(paths: List[string]) -&gt; Result[List[string], io.Error] {
 
 // hash_all hashes the files with `workers` tasks and returns the
 // results sorted by name.
-fn hash_all(files: own List[string], workers: int, algo: Algo) -&gt; List[Done] {
+fn hash_all(files: List[string], workers: int, algo: Algo) -&gt; List[Done] {
     let jobs = chan string(64)
     let results = chan Done(64)
     let n = files.len()
@@ -125,12 +125,12 @@ fn hash_all(files: own List[string], workers: int, algo: Algo) -&gt; List[Done] 
     with s = task.scope() {
         for _ in 0..workers {
             s.start(fn() {
-                worker(jobs.copy(), results.copy(), algo)
+                worker(jobs, results, algo)
                 return Ok
             })
         }
         s.start(fn() {
-            for f in files { jobs &lt;- f.copy() }
+            for f in files { jobs &lt;- f }
             close(jobs)
             return Ok
         })
@@ -166,8 +166,8 @@ fn check(list: string, workers: int, quiet: bool, algo: Algo) -&gt; Result[bool,
     for line in os.read_lines(list)? {
         let parts = strings.split_n(line, "  ", 2)
         if parts.len() != 2 { continue }
-        let name = (parts.get(1) or "").copy()
-        want.insert(name.copy(), (parts.get(0) or "").copy())
+        let name = (parts.get(1) or "")
+        want.insert(name, (parts.get(0) or ""))
         files.push(name)
     }
     let mut ok = true
