@@ -17,8 +17,6 @@ enum Act {
     Quit
 }
 
-fn renamed(text: string) -> Act => Rename(text: text)
-
 fn reset() -> Act => Reset
 
 @noblock
@@ -31,7 +29,12 @@ fn (c: mut Counter) update(m: Act) -> Cmd[Act] {
         Outer        => c.log.push("outer")
         Quit         => return stop()
     }
-    if c.n == 3 { return batch([task(reset), task_for("three", renamed), after(10, Outer)]) }
+    if c.n == 3 {
+        // A closure that takes a text of the state with it: what a
+        // task that waits would be given.
+        let name = c.name
+        return batch([task(reset), task(fn() => Rename(text: f"{name}, thrice")), after(10, Outer)])
+    }
     return none()
 }
 
@@ -62,7 +65,6 @@ fn kind[M](c: Cmd[M]) -> string {
     match c.op {
         Nothing          => return "none"
         Task(_)          => return "task"
-        TaskFor(arg, _)  => return f"task for {arg}"
         After(ms, _)     => return f"after {ms}"
         Window(event, _) => return f"window {event}"
         Batch(cmds)      => {
@@ -85,7 +87,9 @@ fn kind[M](c: Cmd[M]) -> string {
     same(shown(c), "<div id=\"counter\"><h1>taps</h1><input value=\"taps\"><p><button>-</button>2<button>+</button></p></div>")
     // The third click asks for three things, and the view disables the
     // button.
-    assert(kind(c.update(More)) == "batch of [task] [task for three] [after 10]", kind(c.update(Less)))
+    let third = c.update(More)
+    assert(kind(third) == "batch of [task] [task] [after 10]", kind(third))
+    assert(sent_of(third, 1) == Some(Act.Rename(text: "taps, thrice")), "the closure took the name with it")
     assert(kind(c.update(Quit)) == "stop", "Quit stops the component")
 }
 
@@ -93,7 +97,6 @@ fn kind[M](c: Cmd[M]) -> string {
     let nothing: Cmd[Act] = none()
     assert(kind(nothing) == "none", kind(nothing))
     assert(kind(task(reset)) == "task", "a task")
-    assert(kind(task_for("a.txt", renamed)) == "task for a.txt", "a task for an argument")
     let later: Cmd[Act] = after(250, More)
     assert(kind(later) == "after 250", kind(later))
     let quit: Cmd[Act] = stop()
@@ -104,9 +107,22 @@ fn kind[M](c: Cmd[M]) -> string {
     let both: Cmd[Act] = batch([none(), batch([stop()])])
     assert(kind(both) == "batch of [none] [batch of [stop]]", kind(both))
     // What a task sends is what its function returns.
-    match task_for("x", renamed).op {
-        TaskFor(arg, f) => assert(f(arg) == Act.Rename(text: "x"), "the function, on its argument")
-        _               => panic("not a task for an argument")
+    assert(sent_of(batch([task(reset)]), 0) == Some(Act.Reset), "a function by its name")
+    let text = "x"
+    assert(sent_of(batch([task(fn() => Rename(text: text))]), 0) == Some(Act.Rename(text: "x")), "a closure and what it took")
+}
+
+// What the task that is the command at of the batch c sends, run here.
+fn sent_of(c: Cmd[Act], at: int) -> Option[Act] {
+    match c.op {
+        Batch(cmds) => {
+            if at >= cmds.len() { return None }
+            match cmds[at].op {
+                Task(f) => return Some(f())
+                _       => return None
+            }
+        }
+        _           => return None
     }
 }
 

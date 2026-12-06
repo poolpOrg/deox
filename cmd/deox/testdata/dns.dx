@@ -40,7 +40,7 @@ fn main() -> Result[(), Error] {
     // A stop channel ends the wait; the lookup itself goes on and its
     // answer, when it comes, is nobody's.
     let stop = chan ()(1)
-    let closing = stop.copy()
+    let closing = stop
     tasks.start(fn() { close_soon(closing) })
     let began = time.now()
     match net.dial_until(f"slow.test:{port}", stop) {

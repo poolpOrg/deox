@@ -69,6 +69,6 @@ fn verify_time(tag: string) {
 
 fn main() {
     let c = Config{ port: None }
-    print(f"{port_of(c)} {sum([1, 2, 3]) or 0} {checksum([1, 2, 3])}")
-    print(zlib_version())
+    println(f"{port_of(c)} {sum([1, 2, 3]) or 0} {checksum([1, 2, 3])}")
+    println(zlib_version())
 }

@@ -132,8 +132,8 @@ func (p *Parser) got(k token.Kind) bool {
 }
 
 // isWord reports whether the token is the identifier w: the contextual
-// keywords (with, from, in, link, borrow, default, where) are
-// identifiers the grammar recognises in place.
+// keywords (from, link, borrow, and the words that open a declaration)
+// are identifiers the grammar recognises in place.
 func (p *Parser) isWord(w string) bool {
 	return p.tok.Kind == token.IDENT && p.tok.Lit == w
 }

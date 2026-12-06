@@ -127,7 +127,7 @@ fn stress(rounds: int) {
         let a = chan int()
         let b = chan int(4)
         let c = chan int()
-        let (a1, b1, b2, c2, a3) = (a.copy(), b.copy(), b.copy(), c.copy(), a.copy())
+        let (a1, b1, b2, c2, a3) = (a, b, b, c, a)
         let (t4, d4) = (total.copy(), done.copy())
         tasks.start(fn() { echo(a1, b1) })
         tasks.start(fn() { echo(b2, c2) })

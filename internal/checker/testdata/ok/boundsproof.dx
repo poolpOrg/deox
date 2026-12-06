@@ -48,7 +48,7 @@ fn main() {
     fill(&a)
     let mut list = [u32][]
     for i in 0..16 as int { list.push(a[i]) }
-    let fixed = list.copy()
+    let fixed = list
     let eight: [8]int = [1, 2, 3, 4, 5, 6, 7, 8]
     println(f"{sum_fixed(a)} {masked(a, 21)} {sum_slice(a)} {sum_slice(a[4..9])} {sum_list(fixed)} {count("a,b,,c", ',')} {signed(eight)}")
     // The bound is read once and the body shortens the list: checked.
