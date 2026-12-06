@@ -4793,7 +4793,8 @@ not change with the mode. The level is in the flags and so in every
 object's cache key: a fast object is never linked into a release
 build, nor the reverse. The units a build compiles, the runtime and
 the LLVM backend's IR unit among them, are compiled side by side, <code>-j
-N</code> at a time (default <code>$DEOX_JOBS</code>, else the number of processors;
+N</code> at a time (default <code>$DEOX_JOBS</code>, else the processors <code>deox</code> may
+use, which a container's CPU quota and <code>GOMAXPROCS</code> lower;
 <code>build</code> and <code>run</code> take it). What the compilers say is printed in the
 units' order once all are done, and when several units fail, the
 first of them is the one reported, its C kept at
