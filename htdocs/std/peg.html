@@ -47,7 +47,7 @@ stack (docs/parsers.md).</p>
     _   &lt;- [ \t\n]*
 &#34;)?
 let tree = g.parse(&#34;1 + 22 - 3&#34;)?
-for n in tree.children(tree.root()) { print(f&#34;{tree.rule(n)} {tree.text(n, input)}&#34;) }</code></pre>
+for n in tree.children(tree.root()) { println(f&#34;{tree.rule(n)} {tree.text(n, input)}&#34;) }</code></pre>
 <p>Notation: <code>Name &lt;- e</code> is a rule, and the first rule is where a parse
 starts. <code>e1 e2</code> is a sequence, <code>e1 / e2</code> an ordered choice, <code>e*</code>,
 <code>e+</code> and <code>e?</code> greedy repetition, <code>&amp;e</code> and <code>!e</code> look ahead without

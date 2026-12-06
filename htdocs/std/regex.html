@@ -53,7 +53,7 @@ times the pattern&#39;s length: bound the length of a pattern that is
 not your own.</p>
 <pre><code>let re = regex.compile(r&#34;(\w+)@(\w+)\.com&#34;)?
 re.is_match(line)
-if let Some(m) = re.find(line) { print(m.text(line)) }</code></pre>
+if let Some(m) = re.find(line) { println(m.text(line)) }</code></pre>
 <p>Where no thread is in flight, the machine skips to where a match can
 start: the next occurrence of the bytes every match begins with, or
 the next byte one can begin with. A pattern that can match the empty

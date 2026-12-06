@@ -40,7 +40,7 @@ Gauss–Kronrod on a finite or an infinite interval, as QUADPACK&#39;s QAGS
 and QAGI, which SciPy&#39;s quad calls, and fixed Gauss–Legendre rules,
 over f64 or over numbers with units (docs/numerics.md).</p>
 <pre><code>let r = quad.quad(fn(x: f64) =&gt; math.exp(-x * x), 0.0, math.inf())?
-print(f&#34;{r.value} ± {r.error}&#34;)            // √π / 2</code></pre>
+println(f&#34;{r.value} ± {r.error}&#34;)            // √π / 2</code></pre>
 <p>quad is QUADPACK&#39;s code line for line, so it takes the evaluations
 SciPy&#39;s quad takes, and returns the same estimates to rounding: the
 21-point Kronrod rule and its 10-point Gauss rule on each piece of a

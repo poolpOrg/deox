@@ -41,7 +41,7 @@ method for a root of a system, and Nelder–Mead and BFGS for a
 minimum of a function of several, as SciPy&#39;s optimize, over f64 or,
 in one variable, over numbers with units (docs/numerics.md).</p>
 <pre><code>let r = optimize.root_scalar(fn(x: f64) =&gt; math.cos(x) - x, 0.0, 1.0)?
-print(f&#34;{r.x}&#34;)                            // 0.739085...</code></pre>
+println(f&#34;{r.x}&#34;)                            // 0.739085...</code></pre>
 <p>Each method is SciPy&#39;s code line for line, so it takes SciPy&#39;s
 iterations and evaluations: brentq, fminbound, MINPACK&#39;s hybrd and
 hybrj, and SciPy&#39;s Nelder–Mead and BFGS with Moré and Thuente&#39;s line

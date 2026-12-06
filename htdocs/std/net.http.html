@@ -47,7 +47,7 @@ from what is exported here for any transport: outgoing, exchange_on,
 redirected, deadline and read_response_head for a client, keeper and serve_stream for a
 server.</p>
 <pre><code>let resp = http.get(&#34;http://example.com/&#34;)?
-if resp.ok() { print(resp.body) }
+if resp.ok() { println(resp.body) }
 http.listen_and_serve_fn(&#34;127.0.0.1:8080&#34;, hello)?</code></pre>
 <p>Both ends are written for a peer that means harm. What a peer may
 make the process hold is bounded by Limits: the length of a line,

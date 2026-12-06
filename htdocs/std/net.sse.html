@@ -43,7 +43,7 @@ one of the WHATWG HTML standard, §9.2.6.</p>
 let mut events = sse.reader(resp.into_body())
 while let Some(e) = events.next()? {
     if e.data == &#34;[DONE]&#34; { break }
-    print(e.data)
+    println(e.data)
 }</code></pre>
 <p>Lines end in CR, LF or CRLF, and a leading BOM is dropped. A line
 that starts with a colon is a comment; a field without a colon has

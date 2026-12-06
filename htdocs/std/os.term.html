@@ -43,7 +43,7 @@ let size = term.size(os.stdout())?           // rows and columns
 let raw = term.make_raw(os.stdin())?         // restored when raw is dropped
 let key = raw.read(8)?
 let secret = term.read_password(&#34;Password: &#34;)?
-print(term.paint(&#34;failed&#34;, term.Color.Red, term.colors(os.stdout())))</code></pre>
+println(term.paint(&#34;failed&#34;, term.Color.Red, term.colors(os.stdout())))</code></pre>
 <p>Raw mode is held by a guard: the terminal goes back to what it was
 when the guard is dropped, at the end of its scope, on an early
 return and on a panic, so a program that dies does not leave the

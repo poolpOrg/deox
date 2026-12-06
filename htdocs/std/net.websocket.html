@@ -48,8 +48,8 @@ fn chat(conn: own websocket.Conn) { ... }
 let mut conn = websocket.dial(&#34;ws://127.0.0.1:8080/chat&#34;, websocket.options())?
 conn.write_text(&#34;hello&#34;)?
 match conn.read()? {
-    Text(s)   =&gt; print(s)
-    Binary(b) =&gt; print(f&#34;{b.len()} bytes&#34;)
+    Text(s)   =&gt; println(s)
+    Binary(b) =&gt; println(f&#34;{b.len()} bytes&#34;)
 }
 conn.close(websocket.normal, &#34;&#34;)?</code></pre>
 <p>A Conn belongs to one task, which reads. sender() gives a handle

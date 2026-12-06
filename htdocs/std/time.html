@@ -42,8 +42,8 @@ durations, the dates, the days and the zones, and no clock:
 clock.dx is the part that asks the system.</p>
 <pre><code>let start = time.now()
 time.sleep(time.milliseconds(250))
-print(f&#34;took {time.since(start)}&#34;)
-print(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z</code></pre>
+println(f&#34;took {time.since(start)}&#34;)
+println(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z</code></pre>
 <p>Calendar days: a date with no time of day and no zone.</p>
 <p>Named time zones from the IANA database, read from the system&#39;s
 compiled TZif files (RFC 8536). A zone is a table of the instants

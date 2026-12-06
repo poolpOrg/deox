@@ -42,7 +42,7 @@ for large stiff ones, with a dense or a sparse Jacobian, over f64
 slices or over numbers with units (docs/numerics.md).</p>
 <pre><code>let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = -2.0 * y[0] }
 let sol = ode.solve(f, 0.0, 1.0, [1.0])?
-print(f&#34;{sol.last()[0]}&#34;)                  // about exp(-2)</code></pre>
+println(f&#34;{sol.last()[0]}&#34;)                  // about exp(-2)</code></pre>
 <p>The right-hand side writes its derivative into <code>dy</code> rather than
 returning a list, so a step allocates nothing. The adaptive methods
 follow SciPy&#39;s <code>RK45</code>, <code>Radau</code> and <code>BDF</code> (scipy.integrate.solve_ivp): the
