@@ -4,7 +4,7 @@
 
 fn fields_of(d: Decoded) -> List[Field] {
     return match d {
-        Fields(fs, _) => fs.copy()
+        Fields(fs, _) => fs
         Blocked(_)    => panic("a section blocked")
     }
 }

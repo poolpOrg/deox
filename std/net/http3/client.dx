@@ -19,7 +19,7 @@ pub struct ClientConn {
 
 /// Dials an HTTP/3 server at "host:port": cfg's ALPN is alpn() when it
 /// names none.
-pub fn dial(addr: string, cfg: own quic.ClientConfig) -> ClientConn! {
+pub fn dial(addr: string, cfg: quic.ClientConfig) -> ClientConn! {
     let mut c = cfg
     if c.alpn.len() == 0 { c.alpn = alpn() }
     let conn = match quic.dial(addr, c) {
@@ -93,8 +93,8 @@ pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> (http.Response
     }
     s.on_drop(h3_request_cancelled)
     let mut fields = [Field][]
-    fields.push(Field{ name: ":method", value: req.method.copy() })
-    fields.push(Field{ name: ":scheme", value: if req.url.scheme.len() > 0 { req.url.scheme.copy() } else { "https" } })
+    fields.push(Field{ name: ":method", value: req.method })
+    fields.push(Field{ name: ":scheme", value: if req.url.scheme.len() > 0 { req.url.scheme } else { "https" } })
     let authority = req.headers.get("Host") or req.url.host_port()
     fields.push(Field{ name: ":authority", value: authority })
     fields.push(Field{ name: ":path", value: req.url.request_uri() })
@@ -113,12 +113,12 @@ pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> (http.Response
     // request's producer stops then.
     let quit = chan ()(1)
     let mut f = frames(recv)
-    f.stop = stop.copy()
-    let mut body = new_body(f, cc.conn, cc.p, cc.lim, -1, never(), quit.copy())
+    f.stop = stop
+    let mut body = new_body(f, cc.conn, cc.p, cc.lim, -1, never(), quit)
     if streams {
         let mut slot = Some(send)
         let r = req.copy()
-        let q = quit.copy()
+        let q = quit
         let failed = body.failed.copy()
         cc.p.tasks.start(fn() { send_body(&slot, r, q, failed) })
     } else {
@@ -164,7 +164,7 @@ pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> (http.Response
         // content-length says.
         if req.method != "HEAD" && st != 204 && st != 304 { body.declared = declared }
         let mut resp = http.response(st, "")
-        resp.headers = hd.headers.copy()
+        resp.headers = hd.headers
         return Ok((resp, body))
     }
 }

@@ -184,10 +184,10 @@ fn rest(b: mut Body) -> string! {
     assert(rig.asked.load() == before, "a HEAD asks for nothing")
     // A stop while a read waits ends it with Cancelled.
     let stop = chan ()(1)
-    let (_, waiting) = cc.open(get(base, "/lines"), stop.copy())?
+    let (_, waiting) = cc.open(get(base, "/lines"), stop)?
     let mut w = waiting
-    let closing = stop.copy()
-    server.start(fn() { closer(closing.copy()) })
+    let closing = stop
+    server.start(fn() { closer(closing) })
     match w.next(100) {
         Ok(got) => panic(f"read [{got}]")
         Err(e)  => assert(e.message() == "http3: http: cancelled", e.message())
@@ -196,7 +196,7 @@ fn rest(b: mut Body) -> string! {
     return Ok
 }
 
-fn closer(stop: own chan ()) {
+fn closer(stop: chan ()) {
     time.sleep(100 * time.millisecond)
     close(stop)
 }
@@ -303,7 +303,7 @@ fn (m: mut Maker) next(stop: chan ()) -> Result[string?, http.Error] {
 }
 
 fn maker(kind: string, size: int, count: int) -> Maker {
-    return Maker{ kind: kind.copy(), size: size, count: count, turn: chan ()(1), made: sync.atomic(0) }
+    return Maker{ kind: kind, size: size, count: count, turn: chan ()(1), made: sync.atomic(0) }
 }
 
 // What a server's producer does with the request's body: it answers
@@ -316,8 +316,8 @@ struct Pong : http.Producer {
 fn (e: mut Pong) next(stop: chan ()) -> Result[string?, http.Error] {
     loop {
         if let Some(i) = strings.index(e.held, "\n") {
-            let line = e.held[..i].copy()
-            e.held = e.held[i + 1..].copy()
+            let line = e.held[..i]
+            e.held = e.held[i + 1..]
             return Ok(Some(strings.replace(line, "ping", "pong") + "\n"))
         }
         let piece = match e.body.next(65536) {
@@ -374,7 +374,7 @@ fn (r: Reader) open(req: http.Request, body: own Body) -> http.Response {
     return http.response(200, got)
 }
 
-fn serve_reader(l: own quic.Listener, h: own Reader) {
+fn serve_reader(l: own quic.Listener, h: Reader) {
     discard serve_streams(l, h)
 }
 
@@ -383,8 +383,8 @@ fn start_readers() -> (ClientConn, string, Seen, task.Group) {
     let l = quic.listen("127.0.0.1:0", server_cfg(t)) or panic("listen")
     let seen = Seen{ out: chan string(16), gate: chan ()(1) }
     let g = task.group()
-    let (sl, h) = (l.copy(), Reader{ seen: seen.copy() })
-    g.start(fn() { serve_reader(sl.copy(), h.copy()) })
+    let (sl, h) = (l.copy(), Reader{ seen: seen })
+    g.start(fn() { serve_reader(sl.copy(), h) })
     let cc = dial(l.addr(), client_cfg(t)) or panic("dial")
     return (cc, url_of(l, ""), seen, g)
 }
@@ -431,9 +431,9 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
+fn send_into(cc: own ClientConn, req: own http.Request, out: chan string) {
     out <- match cc.send(req) {
-        Ok(resp) => resp.body.copy()
+        Ok(resp) => resp.body
         Err(e)   => e.message()
     }
 }
@@ -459,7 +459,7 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
     return Ok
 }
 
-fn open_until(cc: own ClientConn, req: own http.Request, stop: own chan (), out: own chan string) {
+fn open_until(cc: own ClientConn, req: own http.Request, stop: chan (), out: chan string) {
     out <- match cc.open(req, stop) {
         Ok(pair) => {
             let (_, body) = pair
@@ -498,8 +498,8 @@ fn open_until(cc: own ClientConn, req: own http.Request, stop: own chan (), out:
     let out = chan string(1)
     let cut_req = streaming(base, "/count", lines.copy())
     let mut cutting = Some(cut_req)
-    let (c, s, o) = (cc.copy(), stop.copy(), out.copy())
-    server.start(fn() { if let Some(req) = cutting.take() { open_until(c.copy(), req, s.copy(), o.copy()) } })
+    let (c, s, o) = (cc.copy(), stop, out)
+    server.start(fn() { if let Some(req) = cutting.take() { open_until(c.copy(), req, s, o) } })
     lines.turn <- ()
     time.sleep(100 * time.millisecond)
     close(stop)

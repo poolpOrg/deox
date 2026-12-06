@@ -136,7 +136,7 @@ pub struct Keys {
 
 fn seal_of(suite: Suite, key: string) -> Seal {
     return match suite {
-        Chacha20Poly1305 => Seal.Chacha(key: key.copy())
+        Chacha20Poly1305 => Seal.Chacha(key: key)
         _                => match aesgcm.new(key) {
             Ok(c)  => Seal.Gcm(c: c)
             Err(e) => panic(f"quic: {e.message()}")
@@ -146,7 +146,7 @@ fn seal_of(suite: Suite, key: string) -> Seal {
 
 fn mask_of(suite: Suite, hp: string) -> Mask {
     return match suite {
-        Chacha20Poly1305 => Mask.Chacha(key: hp.copy())
+        Chacha20Poly1305 => Mask.Chacha(key: hp)
         _                => match aes.new(hp) {
             Ok(c)  => Mask.Aes(c: c)
             Err(e) => panic(f"quic: {e.message()}")
@@ -164,7 +164,7 @@ pub fn keys(suite: Suite, secret: string) -> Keys {
     let hp = expand_label(suite, secret, "quic hp", "", suite.key_len())
     let seal = seal_of(suite, key)
     let mask = mask_of(suite, hp)
-    return Keys{ suite: suite, secret: secret.copy(), key: key, iv: iv, hp: hp, seal: seal, mask: mask }
+    return Keys{ suite: suite, secret: secret, key: key, iv: iv, hp: hp, seal: seal, mask: mask }
 }
 
 /// The Initial keys of the client and of the server, in that order,
@@ -182,7 +182,7 @@ pub fn (k: Keys) next() -> Keys {
     let iv = expand_label(k.suite, secret, "quic iv", "", 12)
     let seal = seal_of(k.suite, key)
     let mask = mask_of(k.suite, k.hp)
-    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: k.hp.copy(), seal: seal, mask: mask }
+    return Keys{ suite: k.suite, secret: secret, key: key, iv: iv, hp: k.hp, seal: seal, mask: mask }
 }
 
 /// The nonce of a packet number: the IV with the number XORed into
@@ -203,7 +203,7 @@ pub fn (k: Keys) header_mask(sample: string) -> string {
         Aes(c)      => c.encrypt_block(sample) or panic("quic: AES under the header protection key")
         Chacha(key) => chacha20.block(key, sample[4..], binary.u32_le(sample, 0)) or panic("quic: ChaCha20 under the header protection key")
     }
-    return block[..5].copy()
+    return block[..5]
 }
 
 fn (k: Keys) seal(nonce: string, plaintext: string, aad: string) -> string {

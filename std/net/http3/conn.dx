@@ -57,7 +57,7 @@ fn qpack(lim: Limits) -> Qpack {
 fn (q: Qpack) encode(fields: List[Field]) -> string {
     // The instructions are queued under the lock: the peer applies them
     // in the order the table here was filled.
-    let out = q.enc_out.copy()
+    let out = q.enc_out
     return q.enc.get(fn(e) -> string {
         let (ins, section) = e.encode(fields)
         if ins.len() > 0 { out <- ins }
@@ -70,7 +70,7 @@ fn (q: Qpack) encode(fields: List[Field]) -> string {
 // with QPACK_DECOMPRESSION_FAILED.
 fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: int) -> Result[List[Field], string] {
     loop {
-        let out = q.dec_out.copy()
+        let out = q.dec_out
         let (outcome, wake) = q.dec.get(fn(d) -> (Result[List[Field]?, string], chan ()?) {
             match d.decode(block, max) {
                 Ok(dd)   => match dd {
@@ -80,7 +80,7 @@ fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: int) -> R
                         // encoder is told it knows.
                         let ack = d.section_ack(stream_id, ric)
                         if ack.len() > 0 { out <- ack }
-                        return (Ok(Some(fs.copy())), None)
+                        return (Ok(Some(fs)), None)
                     }
                     Blocked(ric)    => {
                         if !d.blocked.contains(stream_id) {
@@ -88,7 +88,7 @@ fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: int) -> R
                             discard d.blocked.insert(stream_id)
                         }
                         let w = chan ()(1)
-                        d.waiting.push(Waiter{ ric: ric, wake: w.copy() })
+                        d.waiting.push(Waiter{ ric: ric, wake: w })
                         return (Ok(None), Some(w))
                     }
                 }
@@ -168,11 +168,11 @@ fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic
             Ok(_)  => { }
             Err(_) => return Err(c.closure() or quic.ConnError.Cancelled)
         }
-        let enc_out = p.q.enc_out.copy()
-        let enc_done = p.done.copy()
+        let enc_out = p.q.enc_out
+        let enc_done = p.done
         p.tasks.start(fn() { qpack_writer(&enc, enc_out, enc_done) })
-        let dec_out = p.q.dec_out.copy()
-        let dec_done = p.done.copy()
+        let dec_out = p.q.dec_out
+        let dec_done = p.done
         p.tasks.start(fn() { qpack_writer(&dec, dec_out, dec_done) })
     }
     let conn = c.copy()
@@ -316,12 +316,12 @@ fn control_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], is_server: bool
 // side's insertions (RFC 9204 §4.2).
 fn qpack_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], encoder: bool, q: Qpack) {
     let code = if encoder { qpack_encoder_stream_error } else { qpack_decoder_stream_error }
-    let mut held = fr.buf.copy()
+    let mut held = fr.buf
     loop {
         if held.len() > 0 {
             if encoder {
-                let data = held.copy()
-                let out = q.dec_out.copy()
+                let data = held
+                let out = q.dec_out
                 let (failed, wake) = q.dec.get(fn(d) -> (string, List[chan ()]) {
                     match d.on_encoder(data) {
                         Ok(_)    => {
@@ -344,7 +344,7 @@ fn qpack_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], encoder: bool, q:
                 }
                 held = ""
             } else {
-                let data = held.copy()
+                let data = held
                 let (used, failed) = q.enc.get(fn(e) -> (int, string) {
                     match e.on_decoder(data) {
                         Ok(n)    => return (n, "")
@@ -355,7 +355,7 @@ fn qpack_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], encoder: bool, q:
                     c.close(code, failed)
                     return
                 }
-                held = held[used..].copy()
+                held = held[used..]
             }
         }
         match fr.s.read(65536) {
@@ -381,5 +381,5 @@ fn abandon(f: mut Frames[quic.Stream], code: u64) {
 // An io error of a stream read: the peer's reset code if it was one.
 fn read_failure(e: io.Error) -> Error {
     if let Some(code) = quic.reset_code(e) { return Error.Reset(code: code, reason: "") }
-    return Error.Http(err: http.Error.Io(err: e.copy()))
+    return Error.Http(err: http.Error.Io(err: e))
 }
