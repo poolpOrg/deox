@@ -18,7 +18,7 @@ import "gpu"
 
 fn main() -> Result[(), gpu.Error] {
     let dev = gpu.cpu()
-    print(dev.name())
+    println(dev.name())
     let x: [5]f32 = [1.0, 2.0, 3.0, 4.0, 0.5]
     let xs = dev.upload(x[..])?
     let mut ys = dev.zeroed[f32](5)?
@@ -26,12 +26,12 @@ fn main() -> Result[(), gpu.Error] {
     dev.run(saxpy, 4, 1.0, xs, &ys)?
     let mut line = ""
     for y in ys.read()? { line = f"{line} {y}" }
-    print(line)
+    println(line)
 
     // The kernel is a function too: the same loop on the host.
     let mut zs: [5]f32 = [0.0, 0.0, 0.0, 0.0, 0.0]
     for i in 0..zs.len() { saxpy(i, 3.0, x[..], &zs[..]) }
-    print(f"{zs[4]} {(ys.read()?)[4]}")
+    println(f"{zs[4]} {(ys.read()?)[4]}")
 
     let mut v = [u32][]
     for i in 0..1000 { v.push((i * 7) as u32) }
@@ -44,7 +44,7 @@ fn main() -> Result[(), gpu.Error] {
         counts = f"{counts} {h}"
         total = total + h
     }
-    print(f"{counts} = {total}")
-    print(f"{dev.allocated()} bytes")
+    println(f"{counts} = {total}")
+    println(f"{dev.allocated()} bytes")
     return Ok(())
 }

@@ -141,7 +141,7 @@ fn decl_kind(t: Token) -> Kind {
 // hold a unit.
 fn number_name(name: string) -> bool {
     return match name {
-        "int" | "float" | "bool" | "string" | "bytes" | "rune" => true
+        "int" | "bool" | "string" | "bytes" | "rune" => true
         _ => unit_call_name(name)
     }
 }
@@ -150,7 +150,7 @@ fn number_name(name: string) -> bool {
 // expression, is a type with a unit.
 fn unit_call_name(name: string) -> bool {
     return match name {
-        "i8" | "i16" | "i32" | "i64" | "i128" | "u8" | "u16" | "u32" | "u64" | "u128" | "f32" | "f64" | "f16" | "bf16" => true
+        "i8" | "i16" | "i32" | "i64" | "i128" | "u8" | "u16" | "u32" | "u64" | "u128" | "f32" | "f64" | "f16" | "bf16" | "float" => true
         _ => false
     }
 }

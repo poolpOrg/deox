@@ -14,7 +14,7 @@ import "os/term"
 
 fn password() -> Result[(), io.Error] {
     let secret = term.read_password("Password: ")?
-    print(f"got {secret}")
+    println(f"got {secret}")
     return Ok(())
 }
 
@@ -71,16 +71,16 @@ fn parent() -> Result[(), io.Error] {
     let prompt = read_until(asked, "Password: ")?
     asked.write("s3cret\n")?
     let rest = asked.read_all()?
-    print(f"password: {visible(prompt + rest)} (status {asked.wait()?})")
+    println(f"password: {visible(prompt + rest)} (status {asked.wait()?})")
 
     let mut raw = pty.start(myself("rawpanic"), dims)?
     let name = raw.slave_name()
     let first = read_until(raw, "raw\n")?
-    print(f"the child wrote {visible(first)}: line mode {line_mode(name)?}")
+    println(f"the child wrote {visible(first)}: line mode {line_mode(name)?}")
     raw.write("k")?
     let last = raw.read_all()?
-    print(f"the child panicked: {strings.contains(last, "panic: boom after k")}; line mode {line_mode(name)?}")
-    print(f"status {raw.wait()?}")
+    println(f"the child panicked: {strings.contains(last, "panic: boom after k")}; line mode {line_mode(name)?}")
+    println(f"status {raw.wait()?}")
     return Ok(())
 }
 

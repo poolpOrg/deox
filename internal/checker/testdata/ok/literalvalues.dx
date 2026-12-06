@@ -50,18 +50,18 @@ fn twice(b: Big) -> bigint.Int => b.x.add(b.x)
 fn main() {
     let price: Price = 19.99
     let fee: Price = -2.50
-    print(f"{price.d.format()} {fee.d.format()} {limit.d.format()}")
-    print(prime.x.format())
+    println(f"{price.d.format()} {fee.d.format()} {limit.d.format()}")
+    println(prime.x.format())
     let mut sum = bigint.zero()
     for i in 0..100 {
         // A copy of the literal's list each time, dropped each time.
         let big: Big = 340282366920938463463374607431768211457
         sum = sum.add(big.x)
         if i == 99 {
-            print(twice(-(1 << 130)).format())
+            println(twice(-(1 << 130)).format())
         }
     }
-    print(sum.format())
+    println(sum.format())
     let n: Name = "deox"
-    print(n.text)
+    println(n.text)
 }

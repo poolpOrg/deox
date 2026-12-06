@@ -15,5 +15,5 @@ fn main() {
     for i in 0..256 as int { if seen[i] { values += 1 } }
     let mut salt = [16]u8{}
     rand.fill(&salt)
-    print(f"{a.len()} {b.len()} {big.len()} {a != b} {values} {rand.below(10) < 10} {rand.hex(8).len()} {salt.len()}")
+    println(f"{a.len()} {b.len()} {big.len()} {a != b} {values} {rand.below(10) < 10} {rand.hex(8).len()} {salt.len()}")
 }

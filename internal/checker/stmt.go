@@ -358,6 +358,11 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	c.openXl(s)
 	op := c.valueExpr(s.Value, want, "let")
 	c.closeXl()
+	if op.mode == value && op.borrowed && op.mixed && types.IsValue(op.typ) && !isView(op.typ) {
+		// One branch borrows a value and another makes one: the let
+		// takes a copy, as a value is copied wherever it is taken.
+		c.consume(op, "bind")
+	}
 	if op.mode == value && op.borrowed && op.mixed {
 		c.errorf(op.pos, "one branch yields a borrow and another a new value, which would not outlive this statement; call .copy() on the borrowed branch so every branch owns what it yields")
 	}
@@ -389,6 +394,12 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	}
 	t := c.assignTo(op, want, "let", op.pos)
 	c.keepBoxed(op, want, "the value of this let")
+	if op.borrowed && op.tempRef && !op.mixed && types.IsValue(op.typ) && !isView(t) {
+		// A value reached inside a temporary, an element of a call's
+		// result: the let takes a copy, and the temporary is dropped
+		// with the statement.
+		c.consume(op, "bind")
+	}
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}

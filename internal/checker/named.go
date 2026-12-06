@@ -92,6 +92,12 @@ func sliceView(to, from types.Type) bool {
 	pair := func(a, b types.BasicKind) bool {
 		return (tb.Kind == a && fb.Kind == b) || (tb.Kind == b && fb.Kind == a)
 	}
+	if types.FloatIsF64 && tb.Kind == types.F64 && fb.Kind == types.F64 {
+		// The window of step 5e: []float is []f64 itself, and its
+		// view of itself is written already where float will be
+		// distinct again.
+		return true
+	}
 	return pair(types.Float, types.F64) || pair(types.Int, types.I64)
 }
 

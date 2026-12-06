@@ -62,14 +62,14 @@ fn main() {
     let ints = full(3, 7)
     let floats = full[f32](4, 0.5)
     let temps = full[Celsius](2, 21.5 as Celsius)
-    print(f"{sum(ints)} {sum(floats)} {sum(temps) as f64}")
-    print(f"{u8()} {i64()} {f64()} {sum([u16][])}")
+    println(f"{sum(ints)} {sum(floats)} {sum(temps) as f64}")
+    println(f"{u8()} {i64()} {f64()} {sum([u16][])}")
     let (a, b) = twice(3 as u8)
-    print(f"{a} {b}")
+    println(f"{a} {b}")
     let mut cells = [i32][]
     for k in 1..7 { cells.push(k as i32) }
     let g = Grid[i32]{ cols: 3, data: cells }
-    print(f"{g.row_sum(0)} {g.row_sum(1)}")
-    print(f"{sum_in_task(full[u64](5, 9))}")
-    print(show(full(2, -3)) + show(full[f32](1, 0.25)) + show(full[Celsius](1, 4.5 as Celsius)) + show(full[Kelvin](1, 300.0 as Kelvin)))
+    println(f"{g.row_sum(0)} {g.row_sum(1)}")
+    println(f"{sum_in_task(full[u64](5, 9))}")
+    println(show(full(2, -3)) + show(full[f32](1, 0.25)) + show(full[Celsius](1, 4.5 as Celsius)) + show(full[Kelvin](1, 300.0 as Kelvin)))
 }

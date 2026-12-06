@@ -58,7 +58,7 @@ fn main() -> Result[(), Error] {
     ages["ada"] = 36
     let age = ages.get("bob") or 0
     if ages.contains("ada") { ages["ada"] += 1 }
-    for (k, v) in ages { print(f"{k} is {v}") }
+    for (k, v) in ages { println(f"{k} is {v}") }
     let mut seen = [string]{}
     discard seen.insert("ada")
 
@@ -83,8 +83,8 @@ fn main() -> Result[(), Error] {
     users.push(u.copy())
     let found = lookup(users, "ada")?
     match lookup(users, "bob") {
-        Ok(other) => print(other.greeting())
-        Err(e)    => print(e.message())
+        Ok(other) => println(other.greeting())
+        Err(e)    => println(e.message())
     }
 
     let s = f"{name} is {found.age}, pi is {pi:.2f}"
@@ -93,19 +93,19 @@ fn main() -> Result[(), Error] {
     let upper = strings.to_upper(name)
     let number = strings.parse_int("12") or 0
     let trimmed = strings.trim_space("  hi  ")
-    print(f"{s} {joined} {upper} {number} {trimmed} {name.len()} {name[0..2]} {strings.contains(name, "d")}")
+    println(f"{s} {joined} {upper} {number} {trimmed} {name.len()} {name[0..2]} {strings.contains(name, "d")}")
 
     let text = os.read_file("/etc/hostname") or ""
     {
         let f = os.open("/etc/hostname")?  // closed at the brace, as with closes
         let data = f.read_all()?
-        print(f"{data.len() == text.len()}")
+        println(f"{data.len() == text.len()}")
     }
     let doc = json.parse("{\"n\": 1}")?
     let value = (doc.get("n") or return Ok).as_number() or 0.0
 
     assert(square(4) == 16, "square")
-    print(f"{x} {ok} {last} {maybe} {squares.len()} {evens.len()} {age} {seen.len()} {num} {word} {label} {size_word} {value} {os.args().len()}")
+    println(f"{x} {ok} {last} {maybe} {squares.len()} {evens.len()} {age} {seen.len()} {num} {word} {label} {size_word} {value} {os.args().len()}")
     return Ok
 }
 

@@ -3,7 +3,7 @@
 // panic is the one reported whichever compiler built the program. A
 // call is ordered against everything around it, as before.
 fn noisy(s: string, v: int) -> int {
-    print(s)
+    println(s)
     return v
 }
 
@@ -14,11 +14,11 @@ fn main() {
     let j: int = 9
     let zero = 0
     let x = 3.0
-    print(f"{x * x + fs[1] * 2.0}")
-    print(f"{xs[i] + noisy("call", 1)}")
-    print(f"{noisy("first", 2) + xs[i] * 2}")
-    print(f"{-xs[0] + xs[1] / 4}")
-    print(f"{xs[0] < xs[i] && x * 2.0 > 5.0}")
-    print("both trap")
-    print(f"{xs[j] + 10 / zero}")
+    println(f"{x * x + fs[1] * 2.0}")
+    println(f"{xs[i] + noisy("call", 1)}")
+    println(f"{noisy("first", 2) + xs[i] * 2}")
+    println(f"{-xs[0] + xs[1] / 4}")
+    println(f"{xs[0] < xs[i] && x * 2.0 > 5.0}")
+    println("both trap")
+    println(f"{xs[j] + 10 / zero}")
 }
