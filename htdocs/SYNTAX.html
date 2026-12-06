@@ -130,15 +130,20 @@ interpolation (§19). The string of <code>process.command("...")</code>, closed
 directly by its <code>)</code>, is a command (§19b).</li>
 <li>Keywords (reserved): <code>fn let mut pub if else for while loop match
 return break continue select chan onexit onerror unsafe asm extern
-own shared discard or true false nil</code>. Using one
+own shared discard or in as with where true false nil</code>. Using one
 as a name is an error that says so. <code>var</code> is reserved too, so that a
-<code>var x = ...</code> is told it is written <code>let mut x = ...</code>.</li>
-<li>Contextual keywords: <code>with in link where</code>, and
+<code>var x = ...</code> is told it is written <code>let mut x = ...</code>.
+<code>in</code>, <code>as</code>, <code>with</code> and <code>where</code> each stand in one place of the grammar
+and are reserved all the same: a word that reads as part of a
+statement is not also a name in it, so <code>for in in xs</code> is an error and
+not a loop over a variable <code>in</code>. Two forms keep their word: an <code>asm</code>
+operand's direction, <code>in(reg) x</code> (§12), and a build condition's
+<code>with("name")</code> (§16).</li>
+<li>Contextual keywords: <code>link</code>, and
 the words that open a declaration, <code>type struct enum interface
 import unit const</code>. Each is a keyword in the one place the grammar expects it,
-where no name can stand, and an ordinary name everywhere else: <code>with
-x = ...</code> opening a statement, <code>where T: ...</code> after a result type,
-<code>for x in xs</code>, <code>link "lib"</code> opening a declaration. A declaration stands at package level, where nothing
+where no name can stand, and an ordinary name everywhere else:
+<code>link "lib"</code> opening a declaration. A declaration stands at package level, where nothing
 begins with a name, so <code>type Port = u16</code> and <code>struct Token {</code> are
 declarations there (as <code>type Item</code> is in an interface) and <code>type</code> is
 a name in a struct's fields, a parameter list and a function body. So

@@ -74,7 +74,7 @@ string, or begins with an anchor or ., tries every position.</p>
 <li><a href="#Regex.find"><code>pub fn (re: Regex) find(text: string) -&gt; Match?</code></a></li>
 <li><a href="#Regex.find_from"><code>pub fn (re: Regex) find_from(text: string, from: int) -&gt; Match?</code></a></li>
 <li><a href="#Regex.find_all"><code>pub fn (re: Regex) find_all(text: string) -&gt; List[Match]</code></a></li>
-<li><a href="#Regex.replace"><code>pub fn (re: Regex) replace(text: string, with: string) -&gt; string</code></a></li>
+<li><a href="#Regex.replace"><code>pub fn (re: Regex) replace(text: string, by: string) -&gt; string</code></a></li>
 <li><a href="#Regex.replace_with"><code>pub fn (re: Regex) replace_with(text: string, f: fn(Match) -&gt; string) -&gt; string</code></a></li>
 <li><a href="#Regex.split"><code>pub fn (re: Regex) split(text: string) -&gt; List[string]</code></a></li>
 </ul>
@@ -154,8 +154,8 @@ by one byte.</p>
 </div>
 <h4 id="Regex.replace"><a href="#Regex.replace">fn (Regex) replace</a></h4>
 <div class="method">
-<pre>pub fn (re: <a href="#Regex">Regex</a>) replace(text: string, with: string) -&gt; string</pre>
-<p>text with every match replaced by with.</p>
+<pre>pub fn (re: <a href="#Regex">Regex</a>) replace(text: string, by: string) -&gt; string</pre>
+<p>text with every match replaced by <code>by</code>.</p>
 </div>
 <h4 id="Regex.replace_with"><a href="#Regex.replace_with">fn (Regex) replace_with</a></h4>
 <div class="method">
