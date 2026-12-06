@@ -47,6 +47,10 @@ pub struct Parser {
     expr_level: int
     // The handle of the loop that fills the struct literal being read.
     fill: string
+    // Set while an attribute's arguments are read: there with("feature")
+    // is a build condition, the one place the keyword stands where an
+    // expression does.
+    attr: bool
     // A file whose first line is #!.
     script: bool
 }
@@ -63,6 +67,7 @@ pub fn parse_file(name: string, src: string) -> (File, List[Comment], List[Parse
         errors: [ParseError][],
         expr_level: 0,
         fill: "",
+        attr: false,
         script: strings.starts_with(src, "#!"),
     }
     p.next()
@@ -172,6 +177,13 @@ fn (p: mut Parser) fix(pos: Pos, title: string, off: int, end: int, text: string
 fn (p: mut Parser) error_expected(what: string) {
     let found = p.tok.kind.name()
     if p.tok.kind.is_keyword() && (what == "identifier" || what == "pattern") {
+        p.error_here(f"{found} is a keyword and cannot be used as a name; pick another")
+        return
+    }
+    let k = p.tok.kind
+    if what == "expression" && (k == Kind.In || k == Kind.As || k == Kind.With || k == Kind.Where) {
+        // None of the four begins an expression, so one where an
+        // expression is wanted was meant as a name.
         p.error_here(f"{found} is a keyword and cannot be used as a name; pick another")
         return
     }
@@ -399,17 +411,25 @@ fn (p: mut Parser) parse_file_body() -> File {
     f.script = p.script
     p.skip_newlines()
     while p.tok.kind != Kind.Eof {
+        let start = p.tok.pos.offset
         match p.parse_top(&f) {
             Ok(_)  => { }
-            Err(_) => p.recover_to(kinds([
-                Kind.Fn,
-                Kind.Struct,
-                Kind.Enum,
-                Kind.Interface,
-                Kind.Import,
-                Kind.Pub,
-                Kind.Type,
-            ]))
+            Err(_) => {
+                p.attr = false
+                p.recover_to(kinds([
+                    Kind.Fn,
+                    Kind.Struct,
+                    Kind.Enum,
+                    Kind.Interface,
+                    Kind.Import,
+                    Kind.Pub,
+                    Kind.Type,
+                ]))
+                // The token the error was at is one recovery stops at, a
+                // field named type after a dot say: step past it, or the
+                // same error is reported for ever.
+                if p.tok.pos.offset == start && p.tok.kind != Kind.Eof { p.next() }
+            }
         }
         p.skip_newlines()
     }
@@ -496,8 +516,10 @@ fn (p: mut Parser) parse_attrs() -> Result[List[Attr], Bail] {
                     for _ in 0..a.args.len() { a.arg_names.push("") }
                 }
                 if named_any { a.arg_names.push(name) }
-                let e = p.parse_expr()?
-                a.args.push(e)
+                p.attr = true
+                let e = p.parse_expr()
+                p.attr = false
+                a.args.push(e?)
                 if !p.more() { break }
             }
             discard p.expect(Kind.Rparen)?
@@ -680,7 +702,7 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
         }
         d.from = p.expect_ident()?
     }
-    if p.got_word("where") { d.where = p.parse_where()? }
+    if p.got(Kind.Where) { d.where_ = p.parse_where()? }
     if p.is(Kind.Lbrace) {
         if d.extern_.len() > 0 { p.error_here("extern function cannot have a body") }
         d.body = Some(ref p.parse_block()?)
@@ -1248,8 +1270,7 @@ fn (p: mut Parser) parse_stmt() -> Result[Stmt, Bail] {
         p.next()
         return Ok(Stmt.FillStmt(FillStmt{ at: pos, name: p.fill, value: some_expr(p.parse_expr()?) }))
     }
-    // `with name = ...` is a statement; any other with is a name.
-    if p.is_word("with") && p.peek(1).kind == Kind.Ident && p.peek(2).kind == Kind.Assign {
+    if p.is(Kind.With) {
         return Ok(Stmt.WithStmt(p.parse_with()?))
     }
     let dk = decl_kind(p.tok)
@@ -1401,7 +1422,7 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: own List[Attr
         s.label = label
         s.label_at = label_at
         s.pattern = some_pat(p.parse_pattern()?)
-        p.expect_word("in")?
+        discard p.expect(Kind.In)?
         s.iter = some_expr(p.parse_header_expr()?)
         s.body = some_block(p.parse_block()?)
         return Ok(Stmt.ForStmt(s))
@@ -1430,7 +1451,7 @@ fn (p: mut Parser) parse_loop(label: string, label_at: Pos, attrs: own List[Attr
 fn (p: mut Parser) parse_with() -> Result[WithStmt, Bail] {
     let mut s = WithStmt.empty()
     s.at = p.tok.pos
-    p.expect_word("with")?
+    discard p.expect(Kind.With)?
     loop {
         let mut b = WithBinding.empty()
         b.at = p.tok.pos
@@ -1586,7 +1607,7 @@ fn (p: Parser) starts_expr() -> bool {
 // A unary expression and the conversions after it, x as T as U.
 fn (p: mut Parser) parse_as() -> Result[Expr, Bail] {
     let mut x = p.parse_unary()?
-    while p.is_word("as") {
+    while p.is(Kind.As) {
         p.next()
         let t = p.parse_type()?
         let at = x.pos()
@@ -1595,7 +1616,7 @@ fn (p: mut Parser) parse_as() -> Result[Expr, Bail] {
         c.fun = some_expr(Expr.TypeExpr(TypeExpr{ t: some_type(t) }))
         c.args.push(Arg{ at: at, name: "", value: some_expr(x), spread: false })
         c.end = p.prev
-        c.as = true
+        c.as_ = true
         x = Expr.CallExpr(c)
     }
     return Ok(x)
@@ -1955,7 +1976,7 @@ fn (p: mut Parser) parse_struct_lit(typ: own Expr) -> Result[Expr, Bail] {
             _           => { }
         }
         s.pattern = some_pat(pat)
-        p.expect_word("in")?
+        discard p.expect(Kind.In)?
         s.iter = some_expr(p.parse_header_expr()?)
         let old = p.fill
         p.fill = fill_name
@@ -1990,6 +2011,12 @@ fn (p: mut Parser) parse_primary() -> Result[Expr, Bail] {
         let x = Ident{ at: pos, name: p.tok.lit }
         p.next()
         return Ok(Expr.Ident(x))
+    }
+    if k == Kind.With && p.attr {
+        // @build(with("feature")): read as the call it is written as,
+        // and what a condition says of a lone with is the checker's.
+        p.next()
+        return Ok(Expr.Ident(Ident{ at: pos, name: "with" }))
     }
     if k == Kind.Int || k == Kind.Float || k == Kind.String || k == Kind.Rawstring || k == Kind.Rune {
         let x = BasicLit{ at: pos, kind: k, lit: p.tok.lit }
@@ -2248,11 +2275,8 @@ fn (p: mut Parser) array_type_at(start: int) -> bool {
         i = j
     }
     let k = p.kind_at(i)
-    if k == Kind.Ident {
-        // `as` is a word, not a type: [int][] as Names converts a list.
-        if i == 0 { return p.tok.lit != "as" }
-        return p.peek(i).lit != "as"
-    }
+    // A name, and not `as`, a keyword: [int][] as Names converts a list.
+    if k == Kind.Ident { return true }
     if k == Kind.Ref || k == Kind.Weak || k == Kind.Chan || k == Kind.Fn { return true }
     if k == Kind.Lparen {
         // A tuple type is followed by the elements; a call is not.
@@ -2494,6 +2518,7 @@ fn (p: mut Parser) interpolated(pos: Pos, inner: string, off: int, what: string)
         errors: [ParseError][],
         expr_level: 0,
         fill: "",
+        attr: false,
         script: false,
     }
     sub.next()
@@ -2724,7 +2749,7 @@ fn (p: mut Parser) parse_asm_item() -> Result[AsmItem, Bail] {
         p.next()
         return Ok(it)
     }
-    if !p.is(Kind.Ident) {
+    if !p.is(Kind.Ident) && !p.is(Kind.In) {
         p.error_expected("a template string, an operand, clobber(...) or options(...)")
         return bail()
     }
@@ -2768,12 +2793,13 @@ fn (p: mut Parser) parse_asm_item() -> Result[AsmItem, Bail] {
         it.name_at = p.tok.pos
         p.next()
         p.next()
-        if !p.is(Kind.Ident) {
+        if !p.is(Kind.Ident) && !p.is(Kind.In) {
             p.error_expected("in, out, lateout or inout")
             return bail()
         }
     }
-    it.dir = p.tok.lit
+    // in is a keyword, and an operand's direction here.
+    it.dir = if p.is(Kind.In) { "in" } else { p.tok.lit }
     p.next()
     discard p.expect(Kind.Lparen)?
     if p.is(Kind.String) {
