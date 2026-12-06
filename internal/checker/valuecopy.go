@@ -37,7 +37,23 @@ func (c *Checker) valueCopy(op *operand) {
 		return
 	}
 	c.info.ValueCopies[op.expr] = true
-	delete(c.info.Borrowed, op.expr) // what is taken is the copy, owned
+	// What is taken is the copy, owned. An if, a match or a block keeps
+	// its mark: its branches put what they yield in one temporary, which
+	// the backends drop only where a branch made it, not where it
+	// borrowed.
+	inner := op.expr
+	for {
+		p, ok := inner.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		inner = p.X
+	}
+	switch inner.(type) {
+	case *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr:
+	default:
+		delete(c.info.Borrowed, op.expr)
+	}
 	v := op.v
 	if c.fn == nil || v == nil || op.field || op.borrowed || v.Pkg != nil || v.MutBind {
 		return
