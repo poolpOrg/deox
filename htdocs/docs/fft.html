@@ -38,8 +38,8 @@
 done (#558): <code>std/fft</code> has the transforms of any length, in one
 dimension and over the axes of tensors, with <code>Simd</code> passes and a benchmark against NumPy. Each
 step's <em>Done</em> paragraph says how it is tested. Steps 5 to 8 are the
-discrete cosine and sine transforms: step 5, types II and III, is
-done. It is written to find out what deoxlang needs so that a physicist or an
+discrete cosine and sine transforms: steps 5 and 6, the four types,
+are done. It is written to find out what deoxlang needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.</p>
@@ -233,6 +233,8 @@ bin, which is stricter than the usual bound on the error's norm.</p>
 <tr><td>DCT and DST, II and III, every norm and inverse (step 5)</td><td>as the real forward transform, and 1 to 33 with each norm</td><td>2.91</td></tr>
 <tr><td>DCT, II and III, <code>f32</code></td><td>1 to 299</td><td>3.65</td></tr>
 <tr><td>DCT and DST round trips, every norm</td><td>1 to 256, and to 65537</td><td>4.62</td></tr>
+<tr><td>DCT and DST I, every norm and inverse (step 6)</td><td>as for II and III</td><td>2.91</td></tr>
+<tr><td>DCT and DST IV, every norm and inverse (step 6)</td><td>as for II and III</td><td>3.51</td></tr>
 </tbody>
 </table>
 <p>NumPy's own transform in double, measured the same way by
@@ -369,8 +371,8 @@ transform of n values taken even indices first, then odd ones
 backwards, and a post-pass that multiplies bin k by
 <code>e^(−πi·k / 2n)</code>. The DCT-III is that run backwards.</li>
 <li><strong>DCT-IV</strong>: for even n, a complex transform of n/2 between a twiddle
-before and one after; for odd n, pocketfft's real transform of n
-with its permutation of the indices.</li>
+before and one after; for odd n, a complex transform of 2n of the
+input turned and padded with zeros (step 6, below).</li>
 <li><strong>DCT-I and DST-I</strong>: the real transform of the even extension of
 length 2(n − 1), and of the odd extension of length 2(n + 1).</li>
 <li><strong>DST-II, III and IV</strong> are the DCT of the same type with the input
@@ -585,12 +587,39 @@ c ≤ 4, not 3, since Makhoul's turn and the separating pass round
 twice more than the FFT does, and it reaches 3.65. scipy's own
 transforms in double, measured the same way, reach 2.77.</p>
 </li>
-<li><strong>Types I and IV.</strong> The DCT-I and DST-I by their extensions, the
+<li>
+<p><strong>Types I and IV.</strong> The DCT-I and DST-I by their extensions, the
 DCT-IV by its half-length complex transform and its odd-length
 permutation, the DST-IV through the DCT-IV. Tests: step 5's, for
 the four new transforms; the DCT-I refused at n = 1 and the DST-I at
 n = 0, with the length in the message; and each of the I and IV
-types held to its own inverse up to its scale.</li>
+types held to its own inverse up to its scale.</p>
+<p><em>Done.</em> <code>Kind</code> has <code>I</code> and <code>IV</code>. The DCT-I is the plan's real
+transform of the even extension, of 2(n − 1), through its half of
+n − 1 and the separating pass; the DST-I the same of the odd
+extension, of 2(n + 1). Under <code>Ortho</code> the DCT-I scales its ends as
+scipy's <code>orthogonalize</code> does. The DCT-IV of an even n is a complex
+transform of n/2 of <code>x[2j] + i·x[n − 1 − 2j]</code> between turns by
+<code>e^(−πi·j/n)</code> and <code>e^(−πi·(4k + 1)/4n)</code>; the DST-IV is the DCT-IV of
+the reversed input with its odd outputs negated, exactly.
+testdata/dct.txt gains the four new transforms at step 5's lengths
+and norms (2674 cases), and its lines for II and III are unchanged.
+The tests of step 5 cover the new types: against scipy, round
+trips, the energy under <code>Ortho</code>, the DST-IV bit for bit to its
+DCT-IV, the DCT-IV's impulses, <code>f32</code>, and a second bit hash, for I
+and IV, the same under both backends with and without -O. scipy's
+own transforms in double reach 2.85 on these.</p>
+<p>Three things differ from the plan:</p>
+<ul>
+<li>the DCT-IV of an odd n transforms 2n, four times the work of an
+even n, rather than pocketfft's permuted real transform of n,
+which is an open question below;</li>
+<li>the DCT-IV is held to c ≤ 4: its worst, 3.51, is at n = 3, where
+the odd path's two turns weigh most;</li>
+<li>the refusals of the DCT-I at n = 1 and of a length of zero were
+checked by hand, since a test cannot expect a panic.</li>
+</ul>
+</li>
 <li><strong>Over tensor axes.</strong> <code>dct_axes</code>, <code>idct_axes</code>,
 <code>dst_axes</code> and <code>idst_axes</code> over a <code>Tensor[T]</code>, through the FFT's
 groups of lines and its split across tasks. Tests: every line of
@@ -621,6 +650,9 @@ in hertz, <code>f64[1 / s]</code>, through a form generic in units as
 that unit times the spacing's when scaled by d, and in that unit
 when not, which is NumPy's convention and confuses everyone; this
 waits for a user who asks.</li>
+<li><strong>A faster DCT-IV of odd length.</strong> It transforms 2n complex values;
+pocketfft permutes the indices into a real transform of n. Worth it
+when a benchmark of odd lengths asks (step 8).</li>
 <li><strong>Half precision.</strong> <code>f16</code> and <code>bf16</code> would compute in <code>f32</code>, as
 std/tensor's half kernels do; nobody has asked.</li>
 </ul>

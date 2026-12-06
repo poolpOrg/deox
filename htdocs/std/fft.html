@@ -61,7 +61,7 @@ and the s sequences are contiguous: simd_f64.dx and simd_f32.dx
 compute four or eight of them at once in Simd lanes, with the same
 operations in the same order as the functions here, so a vector
 pass gives the scalar pass&#39;s bits.</p>
-<p>The discrete cosine and sine transforms of types II and III, over the
+<p>The discrete cosine and sine transforms of types I to IV, over the
 FFT (docs/fft.md, &#34;The DCT and the DST&#34;).</p>
 <pre><code>let ys = fft.dct(xs[..], fft.Kind.II)       // scipy.fft.dct(x, type=2)
 let back = fft.idct(ys[..], fft.Kind.II)    // xs, within the bound</code></pre>
@@ -70,12 +70,18 @@ DCT-II is y[k] = 2 Σ x[j]·cos(π·k·(2j + 1) / 2n) and the DCT-III is
 y[k] = x[0] + 2 Σ_(j ≥ 1) x[j]·cos(π·j·(2k + 1) / 2n); each undoes the
 other up to 2n. The DST-II and III are the DCTs of the same type with
 the input&#39;s odd values negated, or the input reversed, and the output
-the other way, which is exact, so a DST is the bits of its DCT.</p>
+the other way, which is exact, so a DST is the bits of its DCT. The
+DST-IV is the DCT-IV&#39;s so too.</p>
 <p>The DCT-II is Makhoul&#39;s: the real transform of the even values, then
 the odd ones backwards, and a pass that turns bin k by e^(−πi·k / 2n).
 The real transform is the package&#39;s own: for an even n a complex
 transform of n/2 and a pass that separates its halves, for an odd n a
 complex transform of n. The DCT-III is all of that run backwards.</p>
+<p>The DCT-I and DST-I are the real transforms of the input&#39;s even
+extension, of 2(n − 1), and of its odd one, of 2(n + 1). The DCT-IV of
+an even n is a complex transform of n/2 of x[2j] + i·x[n − 1 − 2j]
+between two turns; of an odd n, a complex transform of 2n of the input
+turned and padded with zeros.</p>
 <p>Transforms in several dimensions, over a pair of real tensors.</p>
 <pre><code>let rho = tensor.zeros[f64]([256, 256])
 let k = fft.forward_real_n(rho)                // [256, 129]
@@ -451,10 +457,14 @@ as NumPy ignores them.</p>
 </div>
 <h3 id="Kind"><a href="#Kind">enum Kind</a></h3>
 <pre>pub enum Kind {
+    /// The DCT-I, of n ≥ 2, and the DST-I: each undoes itself.
+    I
     /// The DCT-II, scipy&#39;s default and JPEG&#39;s; the DCT-III undoes it.
     II
     /// The DCT-III, which undoes the II.
     III
+    /// The DCT-IV and DST-IV: each undoes itself.
+    IV
 }</pre>
 <p>The type of a discrete cosine or sine transform, as scipy.fft&#39;s
 <code>type</code>.</p>
@@ -474,7 +484,8 @@ p.forward(&amp;block[..])             // √8 at 0, and zeros</code></pre>
 <div class="method">
 <pre>pub fn <a href="#DctPlan">DctPlan</a>[T].new(n: int, kind: <a href="#Kind">Kind</a>) -&gt; <a href="#DctPlan">DctPlan</a>[T]</pre>
 <p>The plan for discrete cosine transforms of type kind and length n,
-scaled as Norm.Backward. A length of zero panics.</p>
+scaled as Norm.Backward. A length of zero panics, and a DCT-I of
+length 1, which is not defined.</p>
 </div>
 <h4 id="DctPlan.normalized"><a href="#DctPlan.normalized">fn (DctPlan) normalized</a></h4>
 <div class="method">
@@ -509,8 +520,8 @@ the plan&#39;s panics.</p>
 <div class="method">
 <pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) inverse_with(buf: mut []T, scratch: mut []T)</pre>
 <p>The transform that undoes the plan&#39;s, in place, with scratch of at
-least <code>scratch_len()</code> elements: the DCT-III for a DCT-II and the II
-for a III, scaled as scipy&#39;s <code>idct</code>.</p>
+least <code>scratch_len()</code> elements: the DCT-III for a DCT-II, the II for a
+III, and the same type for I and IV, scaled as scipy&#39;s <code>idct</code>.</p>
 </div>
 <h4 id="DctPlan.forward"><a href="#DctPlan.forward">fn (DctPlan) forward</a></h4>
 <div class="method">
@@ -527,10 +538,11 @@ for a III, scaled as scipy&#39;s <code>idct</code>.</p>
     // private fields omitted
 }</pre>
 <p>A plan for the discrete sine transforms of n real values of type T,
-of one type: the DCT of that type with the input&#39;s odd values negated
-(II) or the input reversed (III), and the output reversed (II) or its
-odd values negated (III), as scipy.fft&#39;s <code>dst</code>. Those steps are exact,
-so a DST is the bits of its DCT.</p>
+of one type, as scipy.fft&#39;s <code>dst</code>. The DST-I is its own transform; the
+others are the DCT of their type with the input&#39;s odd values negated
+(II) or the input reversed (III, IV), and the output reversed (II) or
+its odd values negated (III, IV). Those steps are exact, so such a DST
+is the bits of its DCT.</p>
 <h4 id="DstPlan.new"><a href="#DstPlan.new">fn DstPlan.new</a></h4>
 <div class="method">
 <pre>pub fn <a href="#DstPlan">DstPlan</a>[T].new(n: int, kind: <a href="#Kind">Kind</a>) -&gt; <a href="#DstPlan">DstPlan</a>[T]</pre>
