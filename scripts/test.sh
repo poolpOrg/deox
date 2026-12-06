@@ -528,8 +528,8 @@ job_sdl() {
 
 # The packages a build with -with blas changes, built with it on
 # OpenBLAS (docs/numerics.md): std/linalg on LAPACK against its own
-# deoxlang code, std/tensor's products on BLAS, and std/ode, whose LU
-# stays the deoxlang one; under both backends.
+# deox code, std/tensor's products on BLAS, and std/ode, whose LU
+# stays the deox one; under both backends.
 job_blas() {
 	local driver backend
 	driver=$(build_driver)

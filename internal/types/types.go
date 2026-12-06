@@ -1,4 +1,4 @@
-// Package types defines the semantic types of deoxlang and the
+// Package types defines the semantic types of deox and the
 // predicates the checker needs over them: identity, assignability,
 // instantiation of generics, unification for inference, and the ownership
 // properties from SPEC.md (trivial, copyable, shareable).

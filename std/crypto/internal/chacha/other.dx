@@ -1,4 +1,4 @@
-// Where deoxlang has no wide kernels for ChaCha20, the blocks go four
+// Where deox has no wide kernels for ChaCha20, the blocks go four
 // at a time on 128-bit vectors, and one at a time.
 @build(arch != "amd64")
 

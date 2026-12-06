@@ -1,4 +1,4 @@
-// Package token defines the lexical tokens of deoxlang.
+// Package token defines the lexical tokens of deox.
 package token
 
 import "fmt"

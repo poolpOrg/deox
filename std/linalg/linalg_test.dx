@@ -1,5 +1,5 @@
 // std/linalg on known matrices. Each test runs in both builds, the
-// deoxlang one and -with blas, and holds the answer within the error
+// deox one and -with blas, and holds the answer within the error
 // bound of the operation, which both meet.
 import "math"
 import "math/complex"

@@ -2,7 +2,7 @@
 
 Status: built. Steps 1 to 7 of "How it would be built" are done,
 steps 3 to 7 in the deox-grpc module, and their *Done* paragraphs say
-what was built and how it is tested. It is written to find out what deoxlang needs for gRPC
+what was built and how it is tested. It is written to find out what deox needs for gRPC
 clients and servers that work with grpc-go, and where each piece
 belongs: in std or in a module of its own, as the PostgreSQL driver
 went (SPEC §8.2). QUIC and HTTP/3 are #66; a streaming HTTP body is
@@ -138,7 +138,7 @@ let back = protobuf.decode[HelloRequest](wire)?
 
 The types, as proto3 names them:
 
-| proto3 | deoxlang | tag after the number |
+| proto3 | deox | tag after the number |
 | --- | --- | --- |
 | `int32`, `int64`, `uint32`, `uint64` | `i32`, `i64`, `u32`, `u64` | |
 | `sint32`, `sint64` | `i32`, `i64` | `zigzag` |

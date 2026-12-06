@@ -1,4 +1,4 @@
-// Package checker resolves names and types for deoxlang packages and
+// Package checker resolves names and types for deox packages and
 // enforces the ownership rules of SPEC.md §2: moves, borrows that stay in
 // scope, explicit copies, and what may cross a task boundary.
 //
@@ -51,9 +51,11 @@ func ChapterPath(name string) string { return "docs/chapters/" + name + ".md" }
 // The chapters of the reference that errors link to, by the name of
 // their page under docs/chapters/.
 const (
-	chapterArenas = "arenas"
-	chapterUnits  = "units"
-	chapterLayout = "layout"
+	chapterArenas  = "arenas"
+	chapterUnits   = "units"
+	chapterLayout  = "layout"
+	chapterSecrets = "secrets"
+	chapterSimd    = "simd"
 )
 
 // Config configures a check.

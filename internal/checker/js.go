@@ -24,7 +24,7 @@ func jsModule(p *types.Package, file string) JSImport {
 	return JSImport{Module: p.Path + "/" + js, Source: filepath.Join(filepath.Dir(file), js)}
 }
 
-// checkABI refuses an extern with an ABI deoxlang does not call
+// checkABI refuses an extern with an ABI deox does not call
 // through, and an extern "js" outside a WebAssembly build.
 func (c *Checker) checkABI(p *pkg, d *ast.FuncDecl, file string) {
 	switch d.Extern {
@@ -46,7 +46,7 @@ func (c *Checker) checkABI(p *pkg, d *ast.FuncDecl, file string) {
 		}
 		c.info.JS[c.info.Funcs[d]] = imp
 	default:
-		c.errorf(d.At, "extern %q: deoxlang calls C, extern \"c\", and a page's JavaScript, extern \"js\"; write one of the two", d.Extern)
+		c.errorf(d.At, "extern %q: deox calls C, extern \"c\", and a page's JavaScript, extern \"js\"; write one of the two", d.Extern)
 	}
 }
 

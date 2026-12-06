@@ -1,4 +1,4 @@
-// Package parser builds an ast.File from deoxlang source.
+// Package parser builds an ast.File from deox source.
 //
 // It is a hand-written recursive-descent parser with precedence climbing
 // for expressions. It recovers from errors at statement and declaration

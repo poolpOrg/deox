@@ -3,7 +3,7 @@
 Status: built, whose four steps are in (below, "How
 it would be built"), with `@arena enum` and a rule for functions that
 the building called for. It is written to find out whether a region
-allocator can be added to deoxlang safely, with nothing for its users
+allocator can be added to deox safely, with nothing for its users
 to annotate, and what it would cost the checker.
 
 Issue: [#7](https://github.com/poolpOrg/deox/issues/7).
@@ -25,7 +25,7 @@ All of the nodes die together, when the parse or the request ends. A
 region allocator fits that shape: allocation is a pointer bump, there
 is no count, and the whole region is released at once. In C an arena is
 the classic way to get a use after free. The question is whether
-deoxlang's rules make one safe.
+deox's rules make one safe.
 
 ## The idea
 

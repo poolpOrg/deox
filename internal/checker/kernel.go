@@ -296,7 +296,7 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 		c.errorf(d.At, "a kernel is a top-level function, and %s is a method: write it as fn %s(i: int, ...), its receiver a parameter", d.Name, d.Name)
 		return false
 	case d.Extern != "" || d.Body == nil:
-		c.errorf(d.At, "a kernel has a body: @kernel goes before a function written in deoxlang")
+		c.errorf(d.At, "a kernel has a body: @kernel goes before a function written in deox")
 		return false
 	case len(d.TypeParams) > 0:
 		c.errorf(d.At, "a kernel is not generic: the device runs one instance of it; write a kernel for each type %s is run with", d.Name)

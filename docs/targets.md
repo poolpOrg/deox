@@ -2,7 +2,7 @@
 
 Status: built. Steps 1 to 9 of "How it would be built" are done;
 their *Done* paragraphs say what was built and how it is tested. It is written to find out what it
-takes for deoxlang to run on riscv64 and on 32-bit machines (arm32,
+takes for deox to run on riscv64 and on 32-bit machines (arm32,
 rv32, i386, wasm32 natively), and whether SPEC §4.1's "`int`, `size`
 and `offset` are 64 bits" survives a target whose pointers are 32.
 Issue #63.
@@ -325,7 +325,7 @@ Each step stands alone, with its own test:
    `fsqrt.d`. Tested by `TestBoot/riscv64`: the kernel boots under
    `qemu-system-riscv64 -M virt` through OpenSBI, in supervisor mode,
    turns the floating-point unit and Sv39 paging on over the root table
-   the deoxlang half exports (two gigapages, the devices and RAM),
+   the deox half exports (two gigapages, the devices and RAM),
    drives the 16550 at `0x1000_0000` through volatile, and ends qemu
    through the SiFive test device with the host's status for a panic;
    OpenSBI's banner, on the same port, is left out of the comparison.
