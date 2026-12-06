@@ -331,14 +331,19 @@ block writes it, a block that reads a <code>Secret</code> writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
 A block may not name the stack, frame and instruction pointers, nor
-the registers LLVM keeps as a base pointer, <code>rbx</code> on amd64 and <code>x19</code>
-on arm64: a block that writes one, as <code>cpuid</code> writes <code>rbx</code>, saves it
-by hand in a register of its own. Without <code>options(nomem)</code> the
+the registers LLVM keeps as a base pointer, <code>rbx</code> on amd64, <code>x19</code>
+on arm64, <code>esi</code> on 386 and <code>r6</code> on arm, nor <code>ebx</code>, which
+position-independent code keeps on 386: a block that writes one, as
+<code>cpuid</code> writes <code>rbx</code>, saves it by hand in a register of its own. A
+register of the 32-bit CPUs, <code>386</code>, <code>arm</code> and <code>riscv32</code>, holds 32 bits:
+a 64-bit integer, <code>int</code> among them, goes in as two <code>u32</code> halves. Without <code>options(nomem)</code> the
 compilers write memory back before the block and read it again after;
 without <code>preserves_flags</code> the flags are lost; without <code>nostack</code> an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a <code>volatile</code> access or an atomic.
-Both backends compile the amd64, arm64 and riscv64 blocks.</p>
+Both backends compile the amd64, arm64 and riscv64 blocks; the checker
+takes the <code>386</code>, <code>arm</code> and <code>riscv32</code> ones, which the backends refuse
+until docs/asm.md steps 7 to 9 compile them.</p>
 <h3 id="28-deterministic-cleanup"><a href="#28-deterministic-cleanup">2.8 Deterministic cleanup</a></h3>
 <p>Because a resource is dropped when its owner leaves scope, cleanup is a
 property of the type, not of the call site. A type declares its
