@@ -74,8 +74,8 @@
   "examples/diff.dx": {
     "args": "old.txt new.txt",
     "files": {
-      "old.txt": "fn main() {\n    let name = \"world\"\n    print(f\"hello, {name}\")\n    print(\"done\")\n}\n",
-      "new.txt": "fn main() {\n    let name = \"deox\"\n    print(f\"hello, {name}\")\n    print(f\"bye, {name}\")\n    print(\"done\")\n}\n"
+      "old.txt": "fn main() {\n    let name = \"world\"\n    println(f\"hello, {name}\")\n    println(\"done\")\n}\n",
+      "new.txt": "fn main() {\n    let name = \"deox\"\n    println(f\"hello, {name}\")\n    println(f\"bye, {name}\")\n    println(\"done\")\n}\n"
     }
   },
   "examples/gz.dx": { "args": "c poem.txt poem.txt.gz", "use": ["poem.txt"] },

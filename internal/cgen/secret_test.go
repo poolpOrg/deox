@@ -81,7 +81,7 @@ func secretOpsSource() (string, map[string]int) {
 		fmt.Fprintf(&b, "    return bad\n}\n")
 		fmt.Fprintf(&b, "fn run_%s() {\n    let vs: [%d]%s = [%s]\n    let mut bad = 0\n    let mut n = 0\n", t.name, len(vals), t.name, strings.Join(vals, ", "))
 		fmt.Fprintf(&b, "    for a in vs {\n        for b in vs {\n            bad += check_%s(a, b)\n            n += %d\n        }\n    }\n", t.name, n)
-		fmt.Fprintf(&b, "    print(f\"%s {n} {bad}\")\n}\n", t.name)
+		fmt.Fprintf(&b, "    println(f\"%s {n} {bad}\")\n}\n", t.name)
 		checks[t.name] = n * len(vals) * len(vals)
 	}
 	b.WriteString("fn main() {\n")
@@ -507,7 +507,7 @@ fn boxed() -> u32 {
 }
 
 fn main() {
-    print(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()} {boxed()}")
+    println(f"{block(5)} {returns(6)} {returns(0)} {try_(3)} {try_(-3)} {loop_(5)} {later(8)} {none([1, 2, 3, 4], 9)} {lists()} {chans()} {boxed()}")
 }
 `
 
@@ -644,7 +644,7 @@ fn squeezed(s: string) -> string {
 
 fn main() {
     let d = sha3.hash
-    print(f"{digest("abc")} {squeezed("")} {d.digest_size()}")
+    println(f"{digest("abc")} {squeezed("")} {d.digest_size()}")
 }
 `
 
@@ -659,7 +659,7 @@ fn main() {
     let mut rc: ffi.c_int = 0
     unsafe { rc = getentropy(&key[0], 32 as ffi.c_size_t) }
     let zeros = [32]Secret[u8]{}
-    print(f"{rc} {declassify(subtle.equal_secrets(key[..], zeros[..]))}")
+    println(f"{rc} {declassify(subtle.equal_secrets(key[..], zeros[..]))}")
 }
 `
 
@@ -777,7 +777,7 @@ fn main() {
     let s: [4]Secret[u8] = b
     b[0] = 0
     let w = wide()
-    print(f"{declassify(f.v[2])} {declassify(sum(b))} {declassify(s[0])} {declassify(sum(w))}")
+    println(f"{declassify(f.v[2])} {declassify(sum(b))} {declassify(s[0])} {declassify(sum(w))}")
 }
 `
 

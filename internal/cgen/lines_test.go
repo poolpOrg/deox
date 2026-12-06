@@ -117,7 +117,7 @@ func TestDebugLineOfStatement(t *testing.T) {
 	src := "fn main() {\n" + // 1
 		"    let n = 2\n" + // 2
 		"    let s = f\"n={n}\"\n" + // 3: several lines of C
-		"    print(s)\n" + // 4
+		"    println(s)\n" + // 4
 		"}\n"
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lines.dx", []byte(src))
 	if len(errs) > 0 {
@@ -152,7 +152,7 @@ func TestDebugLineOfStatement(t *testing.T) {
 		{"3", "dx_sb_new()"},
 		{"3", "dx_sb_push_int("},
 		{"3", "dx_sb_into_string("},
-		{"4", "dxf_print("},
+		{"4", "dxf_println("},
 	} {
 		if !has(want.line, want.text) {
 			t.Errorf("line %s lacks %q; it has %q", want.line, want.text, on[want.line])
