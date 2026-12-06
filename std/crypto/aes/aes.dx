@@ -912,7 +912,7 @@ fn unpad(padded: string) -> string! {
     // The verdict is the answer, and with it the length: public from
     // here, to the checker and to TestCtValgrind (docs/assurance.md).
     if marks.defined(declassify(bad)) != 0 { return Err(Padding) }
-    return Ok(padded[..n - marks.defined(declassify(p)) as int].copy())
+    return Ok(padded[..n - marks.defined(declassify(p)) as int])
 }
 
 /// `cbc_encrypt` under a key of 16, 24 or 32 bytes, for a single call.

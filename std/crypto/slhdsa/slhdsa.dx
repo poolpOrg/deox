@@ -149,16 +149,16 @@ pub fn (s: Set) name() -> string {
 
 // WOTS+ with w = 16: len1 = 2n digits of the message, len2 = 3 of the
 // checksum.
-fn wots_len(p: Params) -> int => 2 * p.n + 3
+fn wots_len(p: Params) -> int { return 2 * p.n + 3 }
 
 /// The size in bytes of a public key of the set, 2n.
-pub fn (s: Set) public_key_size() -> int => 2 * params(s).n
+pub fn (s: Set) public_key_size() -> int { return 2 * params(s).n }
 
 /// The size in bytes of a private key of the set, 4n.
-pub fn (s: Set) private_key_size() -> int => 4 * params(s).n
+pub fn (s: Set) private_key_size() -> int { return 4 * params(s).n }
 
 /// The size in bytes of a seed, n: each of SK.seed, SK.prf and PK.seed.
-pub fn (s: Set) seed_size() -> int => params(s).n
+pub fn (s: Set) seed_size() -> int { return params(s).n }
 
 /// The size in bytes of a signature of the set.
 pub fn (s: Set) signature_size() -> int {
@@ -184,7 +184,7 @@ fn (a: mut Adrs) word(at: int, v: u32) {
     for i in 0..4 as int { a.b[at + i] = u8.truncate(v >> (24 - 8 * i) as u32) }
 }
 
-fn (a: mut Adrs) layer(l: u32) => a.word(0, l)
+fn (a: mut Adrs) layer(l: u32) { a.word(0, l) }
 
 fn (a: mut Adrs) tree(t: u64) {
     for i in 0..4 as int { a.b[4 + i] = 0 }
@@ -197,11 +197,11 @@ fn (a: mut Adrs) kind(t: u32) {
     for i in 20..32 as int { a.b[i] = 0 }
 }
 
-fn (a: mut Adrs) keypair(i: u32) => a.word(20, i)
-fn (a: mut Adrs) chain(i: u32) => a.word(24, i)
-fn (a: mut Adrs) hash_at(i: u32) => a.word(28, i)
-fn (a: mut Adrs) height(z: u32) => a.word(24, z)
-fn (a: mut Adrs) index(i: u32) => a.word(28, i)
+fn (a: mut Adrs) keypair(i: u32) { a.word(20, i) }
+fn (a: mut Adrs) chain(i: u32) { a.word(24, i) }
+fn (a: mut Adrs) hash_at(i: u32) { a.word(28, i) }
+fn (a: mut Adrs) height(z: u32) { a.word(24, z) }
+fn (a: mut Adrs) index(i: u32) { a.word(28, i) }
 
 fn (a: Adrs) keypair_of() -> u32 {
     return (a.b[20] as u32 << 24) | (a.b[21] as u32 << 16) | (a.b[22] as u32 << 8) | a.b[23] as u32
@@ -225,7 +225,9 @@ struct Node {
     v: [32]Secret[u8]
 }
 
-fn zero_node() -> Node => Node{ v: [32]Secret[u8]{} }
+fn zero_node() -> Node {
+    return Node{ v: [32]Secret[u8]{} }
+}
 
 // A key in use: its set's numbers, its seeds, and for the SHA2 sets
 // the states of SHA-256 and SHA-512 after PK.seed's block.
@@ -771,14 +773,14 @@ pub fn private_key(set: Set, b: string) -> PrivateKey! {
 pub fn public_key(set: Set, b: string) -> PublicKey! {
     let p = params(set)
     if b.len() != 2 * p.n { return Err(KeyLength(want: 2 * p.n, got: b.len())) }
-    return Ok(PublicKey{ set: set, b: b.copy() })
+    return Ok(PublicKey{ set: set, b: b })
 }
 
 /// The key's set.
-pub fn (sk: PrivateKey) set() -> Set => sk.set
+pub fn (sk: PrivateKey) set() -> Set { return sk.set }
 
 /// The key's set.
-pub fn (pk: PublicKey) set() -> Set => pk.set
+pub fn (pk: PublicKey) set() -> Set { return pk.set }
 
 /// The public half.
 pub fn (sk: PrivateKey) public_key() -> PublicKey {
@@ -801,7 +803,7 @@ pub fn (sk: PrivateKey) bytes() -> string {
 }
 
 /// The 2n bytes of the key, PK.seed || PK.root.
-pub fn (pk: PublicKey) bytes() -> string => pk.b.copy()
+pub fn (pk: PublicKey) bytes() -> string { return pk.b }
 
 fn bytes_of(b: List[u8]) -> string {
     let mut sb = ""

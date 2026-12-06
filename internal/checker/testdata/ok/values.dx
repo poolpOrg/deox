@@ -147,7 +147,49 @@ fn branches() {
     print(f"{n}")
 }
 
+// A let of a match whose arm borrows an element, made a copy because
+// the list's owner changes before the let's last use (yaml's aliases).
+// Its fields are taken apart, fifty times: a missing copy would free the
+// list's strings.
+struct Anchor {
+    name: string
+    text: string?
+    nodes: int
+}
+
+struct Anchors {
+    list: List[Anchor]
+    made: int
+}
+
+fn (p: mut Anchors) made(n: int) -> bool {
+    p.made += n
+    return true
+}
+
+fn (p: mut Anchors) take(i: int) -> (string, string?)? {
+    let a = match p.list.get(i) {
+        Some(a) => a
+        None    => return None
+    }
+    if !p.made(a.nodes) { return None }
+    let Anchor{ name, text, nodes: _ } = a
+    return Some((name, text))
+}
+
+fn anchors() {
+    let mut p = Anchors{ list: [Anchor][], made: 0 }
+    for i in 0..4 { p.list.push(Anchor{ name: strings.repeat("n", 30 + i), text: Some(strings.repeat("t", 30)), nodes: i }) }
+    let mut n = 0
+    for k in 0..50 {
+        let (name, text) = p.take(k % 4) or panic("an anchor")
+        n += name.len() + (text or "").len()
+    }
+    print(f"{n} {p.list[0].name.len()} {p.made}")
+}
+
 fn main() -> Result[(), Error] {
+    anchors()
     branches()
     taken()
     unfrozen()

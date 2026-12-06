@@ -495,7 +495,7 @@ fn rounding_at(r: u32, g2: u32) {
     }
 }
 
-fn sign_in_a_task(sk: PrivateKey87, out: own chan string) {
+fn sign_in_a_task(sk: PrivateKey87, out: chan string) {
     out <- sk.sign("from a task", "") or "failed"
 }
 
@@ -506,8 +506,8 @@ fn sign_in_a_task(sk: PrivateKey87, out: own chan string) {
     let pk = sk.public_key()
     let done = chan string(1)
     let g = task.group()
-    let to = done.copy()
-    g.start(fn() { sign_in_a_task(sk, to.copy()) })
+    let to = done
+    g.start(fn() { sign_in_a_task(sk, to) })
     let sig = (<-done) or panic("the task sends its signature")
     assert(pk.verify("from a task", sig, ""), "the task's signature verifies")
 }

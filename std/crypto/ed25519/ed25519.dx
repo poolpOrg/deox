@@ -196,7 +196,7 @@ pub fn private_key(seed: string) -> string! {
 /// The seed of a private key in either form.
 pub fn seed(private: string) -> string! {
     discard signer(private)?
-    return Ok(private[0..seed_size].copy())
+    return Ok(private[0..seed_size])
 }
 
 // dom2 of RFC 8032 §5.1: nothing for plain Ed25519, and for the two
@@ -325,7 +325,7 @@ pub fn private_from_der(der: string) -> string! {
     if der.len() != pkcs8_prefix.len() + seed_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
         return Err(Encoding)
     }
-    return Ok(der[pkcs8_prefix.len()..].copy())
+    return Ok(der[pkcs8_prefix.len()..])
 }
 
 /// The public key of a SubjectPublicKeyInfo encoding. The key is not
@@ -334,7 +334,7 @@ pub fn public_from_der(der: string) -> string! {
     if der.len() != spki_prefix.len() + public_key_size || der[0..spki_prefix.len()] != spki_prefix {
         return Err(Encoding)
     }
-    return Ok(der[spki_prefix.len()..].copy())
+    return Ok(der[spki_prefix.len()..])
 }
 
 /// The private key as PEM: a "PRIVATE KEY" block of `private_der`.

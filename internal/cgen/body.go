@@ -4608,7 +4608,9 @@ func (g *Gen) genMatch(x *ast.MatchExpr, consume bool) string {
 			if res != "" {
 				g.assignBranch(res, arm.Body)
 			} else {
-				g.genExpr(arm.Body, true)
+				// An arm whose value nobody takes is a statement: a call that
+				// is only an expression would otherwise not be made.
+				g.genExprStmt(arm.Body)
 			}
 			g.flushTemps()
 			g.fn.pos = pos

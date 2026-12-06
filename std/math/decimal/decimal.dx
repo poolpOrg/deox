@@ -243,7 +243,7 @@ fn round_div_big(num: bigint.Int, den: bigint.Int, neg: bool, mode: Rounding) ->
 // at the end of the fraction are dropped while there are too many
 // digits, and what still does not fit is Overflow.
 fn fit(neg: bool, m: bigint.Int, scale: u64) -> Decimal! {
-    let mut v = m.copy()
+    let mut v = m
     let mut s = scale
     let ten = bigint.from_u64(10)
     let top = big(limit)

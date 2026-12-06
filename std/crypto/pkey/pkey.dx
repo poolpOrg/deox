@@ -197,9 +197,13 @@ pub fn drain_errors() -> string {
     return out
 }
 
-fn library(what: string) -> Error => Library(what: what.copy(), detail: drain_errors())
+fn library(what: string) -> Error {
+    return Library(what: what, detail: drain_errors())
+}
 
-fn encoding(what: string) -> Error => Encoding(what: what.copy(), detail: drain_errors())
+fn encoding(what: string) -> Error {
+    return Encoding(what: what, detail: drain_errors())
+}
 
 // ---------------------------------------------------------------------------
 // Owned handles: each frees what it holds, once, when dropped.
@@ -372,9 +376,9 @@ pub fn spki(der: string) -> Spki? {
     let bits = tlv(der, alg.end)?
     if bits.tag != 0x03 || bits.end != outer.end || bits.start == bits.end || der[bits.start] != 0 { return None }
     return Some(Spki{
-        algorithm: der[oid.start..oid.end].copy(),
-        parameters: der[oid.end..alg.end].copy(),
-        key: der[bits.start + 1..bits.end].copy(),
+        algorithm: der[oid.start..oid.end],
+        parameters: der[oid.end..alg.end],
+        key: der[bits.start + 1..bits.end],
     })
 }
 
@@ -445,7 +449,9 @@ pub fn (k: Key) handle() -> *ffi.c_void {
 }
 
 /// Whether the Key holds a private key.
-pub fn (k: Key) is_private() -> bool => k.private
+pub fn (k: Key) is_private() -> bool {
+    return k.private
+}
 
 /// Another Key for the same key: the library counts its holders.
 pub fn (k: Key) clone() -> Key {
@@ -474,10 +480,14 @@ pub fn (k: Key) spki() -> Spki! {
 }
 
 /// The kind of key.
-pub fn (k: Key) kind() -> Kind! => Ok(k.spki()?.kind())
+pub fn (k: Key) kind() -> Kind! {
+    return Ok(k.spki()?.kind())
+}
 
 /// A Key that holds the public half only.
-pub fn (k: Key) public_key() -> Key! => public_from_der(k.public_der()?)
+pub fn (k: Key) public_key() -> Key! {
+    return public_from_der(k.public_der()?)
+}
 
 /// The public key of a SubjectPublicKeyInfo in DER. The bytes must be
 /// exactly one such structure, and its one encoding: the library reads
@@ -597,7 +607,9 @@ pub fn (k: Key) private_pem(passphrase: string) -> string! {
 }
 
 /// The public key as PEM: a "PUBLIC KEY" block.
-pub fn (k: Key) public_pem() -> string! => Ok(pem.encode("PUBLIC KEY", k.public_der()?)?)
+pub fn (k: Key) public_pem() -> string! {
+    return Ok(pem.encode("PUBLIC KEY", k.public_der()?)?)
+}
 
 // ---------------------------------------------------------------------------
 // Making keys
@@ -643,13 +655,13 @@ pub struct Pss {
 }
 
 fn digest(name: string) -> *EVP_MD! {
-    if has_zero(name) || name.len() == 0 { return Err(Hash(name: name.copy())) }
+    if has_zero(name) || name.len() == 0 { return Err(Hash(name: name)) }
     let c = ffi.to_cstring(name)
     unsafe {
         let md = EVP_get_digestbyname(c.ptr())
         if md == nil {
             ERR_clear_error()
-            return Err(Hash(name: name.copy()))
+            return Err(Hash(name: name))
         }
         return Ok(md)
     }
@@ -868,7 +880,9 @@ fn (c: Curve) oid() -> string {
 }
 
 /// A fresh private key on the curve.
-pub fn generate_on(curve: Curve) -> Key! => generate_ec(curve.nid())
+pub fn generate_on(curve: Curve) -> Key! {
+    return generate_ec(curve.nid())
+}
 
 /// The curve of an EC key; `WrongKey` for a key that is not one, is on
 /// another curve, or spells its curve out instead of naming it.
@@ -897,7 +911,7 @@ pub fn (k: Key) point() -> string! {
     let c = k.curve()?
     let s = k.spki()?
     let want = 2 * c.size() + 1
-    if s.key.len() == want && s.key[0] == 4 { return Ok(s.key.copy()) }
+    if s.key.len() == want && s.key[0] == 4 { return Ok(s.key) }
     unsafe {
         let mut p: *ffi.c_void = nil
         let n = EVP_PKEY_get1_encoded_public_key(k.raw, &p) as int
@@ -957,7 +971,9 @@ pub fn private_from_scalar(curve: Curve, scalar: string) -> Key! {
     return Ok(key)
 }
 
-fn bad_pkcs8() -> Error => Encoding(what: "a PKCS #8 EC key", detail: "")
+fn bad_pkcs8() -> Error {
+    return Encoding(what: "a PKCS #8 EC key", detail: "")
+}
 
 /// The scalar of a private EC key, as big-endian bytes of the curve's
 /// size.

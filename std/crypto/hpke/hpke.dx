@@ -358,7 +358,7 @@ fn derive(k: Kdf, ikm: string, n: int) -> string {
 // lengthPrefixed(x) of draft-ietf-hpke-hpke-03: its length in two bytes,
 // then x.
 fn prefixed(what: string, x: string) -> string! {
-    if x.len() > 0xFFFF { return Err(KeyLength(what: what.copy(), want: 0xFFFF, got: x.len())) }
+    if x.len() > 0xFFFF { return Err(KeyLength(what: what, want: 0xFFFF, got: x.len())) }
     return Ok(two(x.len()) + x)
 }
 
@@ -385,7 +385,7 @@ let kem_kdf: Kdf = Kdf.Sha256
 let n_secret: int = 32
 
 fn check_length(what: string, s: string, want: int) -> ()! {
-    if s.len() != want { return Err(KeyLength(what: what.copy(), want: want, got: s.len())) }
+    if s.len() != want { return Err(KeyLength(what: what, want: want, got: s.len())) }
     return Ok
 }
 
@@ -400,26 +400,26 @@ pub fn derive_key_pair(kem: Kem, ikm: string) -> (string, string)! {
         // draft-ietf-hpke-pq-05, 4: a seed of 32 bytes by SHAKE256's
         // LabeledDerive, which is the private key.
         let seed = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 32)?
-        return Ok((seed.copy(), hybrid_public(seed)?))
+        return Ok((seed, hybrid_public(seed)?))
     }
     if kem.is_mlkem() {
         // draft-ietf-hpke-pq-05, 3: the decapsulation key in the seed
         // format, d and z, by SHAKE256's LabeledDerive.
         let dk = labeled_derive(Kdf.Shake256, suite, ikm, "DeriveKeyPair", "", 64)?
-        return Ok((dk.copy(), mlkem_public(kem, dk)?))
+        return Ok((dk, mlkem_public(kem, dk)?))
     }
     let prk = labeled_extract(kem_kdf, suite, "", "dkp_prk", ikm)
     match kem {
         X25519 => {
             let sk = labeled_expand(kem_kdf, suite, prk, "sk", "", 32)?
-            return Ok((sk.copy(), public_of(kem, sk)?))
+            return Ok((sk, public_of(kem, sk)?))
         }
         P256   => {
             for counter in 0..256 {
                 let sk = labeled_expand(kem_kdf, suite, prk, "candidate", one(counter as int), 32)?
                 // The bitmask of P-256 is 0xff: the candidate is whole.
                 if below_order(sk) {
-                    return Ok((sk.copy(), public_of(kem, sk)?))
+                    return Ok((sk, public_of(kem, sk)?))
                 }
             }
             return Err(DeriveKeyPair)
@@ -500,7 +500,7 @@ fn encap(kem: Kem, pk_r: string, ikm_e: string, sk_s: string) -> (string, string
         d = d + dh(kem, sk_s, pk_r)?
         context = context + public_of(kem, sk_s)?
     }
-    return Ok((extract_and_expand(kem, d, context)?, pk_e.copy()))
+    return Ok((extract_and_expand(kem, d, context)?, pk_e))
 }
 
 // Decap and AuthDecap: the shared secret. pk_s is empty for Decap.
@@ -543,7 +543,7 @@ fn key_schedule(s: Suite, m: int, shared: string, info: string, psk: string, psk
         let nk = s.aead.nk()
         let n_nonce = if s.aead == Aead.ExportOnly { 0 } else { nn }
         let secret = labeled_derive(s.kdf, suite, secrets, "secret", context, nk + n_nonce + s.kdf.nh())?
-        return Ok(Context{ suite: s, key: secret[0..nk].copy(), base_nonce: secret[nk..nk + n_nonce].copy(), seq: 0, exporter: secret[nk + n_nonce..secret.len()].copy() })
+        return Ok(Context{ suite: s, key: secret[0..nk], base_nonce: secret[nk..nk + n_nonce], seq: 0, exporter: secret[nk + n_nonce..secret.len()] })
     }
     let psk_id_hash = labeled_extract(s.kdf, suite, "", "psk_id_hash", psk_id)
     let info_hash = labeled_extract(s.kdf, suite, "", "info_hash", info)

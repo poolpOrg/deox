@@ -24,7 +24,7 @@ fn kind(e: Error) -> string {
 // next k and the old k the next u.
 @test fn rfc7748_thousand_iterations() -> ()! {
     let mut k = raw("0900000000000000000000000000000000000000000000000000000000000000")
-    let mut u = k.copy()
+    let mut u = k
     for _ in 0..1000 {
         let out = shared(k, u)?
         u = k
@@ -142,7 +142,7 @@ fn kind(e: Error) -> string {
     assert(private_from_pem(pub_text + text)? == secret && public_from_pem(text + pub_text)? == public, "both in one file")
     // An Ed25519 key is not an X25519 key, nor is a truncated one.
     let ed = raw("302e020100300506032b657004220420" + f[0])
-    for bad in [ed, der[0..47].copy(), der + "\x00", spki, ""] {
+    for bad in [ed, der[0..47], der + "\x00", spki, ""] {
         match private_from_der(bad) {
             Ok(_)  => panic(f"{hex.encode(bad)} read as a secret")
             Err(e) => assert(kind(e) == "encoding", kind(e))

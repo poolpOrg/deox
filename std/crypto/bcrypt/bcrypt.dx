@@ -446,7 +446,9 @@ struct Parsed {
     hash: [23]u8
 }
 
-fn malformed[T](why: string) -> T! => Err(Malformed(why: why.copy()))
+fn malformed[T](why: string) -> T! {
+    return Err(Malformed(why: why))
+}
 
 fn parse(encoded: string) -> Parsed! {
     if encoded.len() < 4 || encoded[0] != '$' { return malformed("it does not begin with $2b$") }
@@ -455,7 +457,7 @@ fn parse(encoded: string) -> Parsed! {
     while close < encoded.len() && close < 8 && encoded[close] != '$' { close += 1 }
     if close >= encoded.len() || encoded[close] != '$' { return malformed("it does not begin with $2b$") }
     let scheme = encoded[1..close]
-    if scheme != "2a" && scheme != "2b" && scheme != "2y" { return Err(Scheme(got: scheme.copy())) }
+    if scheme != "2a" && scheme != "2b" && scheme != "2y" { return Err(Scheme(got: scheme)) }
     if encoded.len() != 60 { return malformed(f"it is {encoded.len()} characters long, not 60") }
     let c0 = encoded[4]
     let c1 = encoded[5]
@@ -525,4 +527,6 @@ pub fn verify_truncated(password: string, encoded: string) -> bool! {
 /// The cost an encoded hash was made at, 4 to 31, or the error that
 /// `verify` would report for the string: for deciding whether a hash
 /// is worth verifying and whether it should be replaced.
-pub fn cost_of(encoded: string) -> int! => Ok(parse(encoded)?.cost)
+pub fn cost_of(encoded: string) -> int! {
+    return Ok(parse(encoded)?.cost)
+}

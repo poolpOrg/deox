@@ -267,7 +267,7 @@ fn case_text(a: Rational, c: Rational, x: f64, t: string, k: u64) -> string {
     sb.push(f" {a.limit_denominator(bigint.from_u64(k * k + 1))}")
     sb.push(f" {from_f64(x) or panic("finite")} {parse(t) or panic(f"text {t}")} {a}\n")
     // What needs no second opinion.
-    assert(parse(f"{a}") == Ok(a.copy()) && a + c - c == a && a - a == zero(), "text reads back, and a + c - c is a")
+    assert(parse(f"{a}") == Ok(a) && a + c - c == a && a - a == zero(), "text reads back, and a + c - c is a")
     assert(hash.of(a + c) == hash.of(c + a) && (a < c) == (a.compare(c) < 0), "hash and order")
     return sb
 }

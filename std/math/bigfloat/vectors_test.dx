@@ -165,8 +165,8 @@ fn drawn_text(r: mut Rng, hex: bool, prec: int) -> string {
 // One case of op at P in mode.
 // x × 2^k, exactly, for a finite x other than zero.
 fn shifted[P: int](x: Float[P], k: i64) -> Float[P] {
-    if x.kind != Kind.Finite { return x.copy() }
-    return Float[P]{ kind: Kind.Finite, neg: x.neg, exp: x.exp + k, mant: x.mant.copy() }
+    if x.kind != Kind.Finite { return x }
+    return Float[P]{ kind: Kind.Finite, neg: x.neg, exp: x.exp + k, mant: x.mant }
 }
 
 // One case of the functions, ops 15 and on, as the C draws them.

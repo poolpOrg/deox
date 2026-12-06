@@ -42,7 +42,7 @@ fn text(fs: List[(bigint.Int, u32)]) -> string {
 
 @test fn primes_big() {
     let m127 = bigint.one().shl(127).sub(bigint.one())
-    assert(is_prime(m127.copy()) && !is_prime(bigint.one().shl(128).add(bigint.one())), "2^127 - 1 and F7")
+    assert(is_prime(m127) && !is_prime(bigint.one().shl(128).add(bigint.one())), "2^127 - 1 and F7")
     assert(is_prime(b("18446744073709551557")) && is_prime(b("18446744073709551629")), "either side of 2^64")
     assert(!is_prime(i(-7)) && !is_prime(i(1)) && !is_prime(i(0)), "not above 1")
     // A square of a prime above 2^32: its Lucas test must fail.
@@ -92,15 +92,15 @@ fn text(fs: List[(bigint.Int, u32)]) -> string {
     assert(sqrt_mod(i(2), i(7)) == Some(i(3)) && sqrt_mod(i(4), i(7)) == Some(i(2)) && sqrt_mod(i(3), i(7)) == None, "modulo 7")
     assert(sqrt_mod(i(0), i(7)) == Some(i(0)) && sqrt_mod(i(1), i(2)) == Some(i(1)) && sqrt_mod(i(-3), i(7)) == Some(i(2)), "edges")
     let p = b("18446744073709551557")
-    let r = sqrt_mod(i(5), p.copy())
+    let r = sqrt_mod(i(5), p)
     match r {
         Some(x) => assert(x.mul(x).rem(p) == i(5), "a root modulo a 64-bit prime")
-        None    => assert(jacobi(i(5), p.copy()) == -1, "5 is no square there")
+        None    => assert(jacobi(i(5), p) == -1, "5 is no square there")
     }
     // p ≡ 1 mod 2^k exercises Tonelli-Shanks' loop: 2^64 - 2^32 + 1.
     let q = b("18446744069414584321")
-    assert(sqrt_mod(i(5), q.copy()) == Some(b("4828663060389951155")), "SymPy's root of 5 modulo the Goldilocks prime")
-    assert(sqrt_mod(i(7), q.copy()) == None && sqrt_mod(i(3), q.copy()) == Some(b("281474976579584")), "7 is no square there, 3 is")
+    assert(sqrt_mod(i(5), q) == Some(b("4828663060389951155")), "SymPy's root of 5 modulo the Goldilocks prime")
+    assert(sqrt_mod(i(7), q) == None && sqrt_mod(i(3), q) == Some(b("281474976579584")), "7 is no square there, 3 is")
 }
 
 @test fn chinese_remainders() {
@@ -123,6 +123,6 @@ fn text(fs: List[(bigint.Int, u32)]) -> string {
 @test fn random_primes() {
     for bits in [2 as int, 3, 17, 64, 65, 256] {
         let p = random_prime(bits)
-        assert(p.bit_len() == bits && is_prime(p.copy()), f"a prime of {bits} bits, {p}")
+        assert(p.bit_len() == bits && is_prime(p), f"a prime of {bits} bits, {p}")
     }
 }

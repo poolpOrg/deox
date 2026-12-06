@@ -216,7 +216,7 @@ fn long_hash(input: []u8, n: int, out: mut List[u8]) {
     for k in 0..32 as int { out.push(v[k]) }
     let mut left = n - 32
     while left > 64 {
-        let mut next = blake2.hash_b512.copy()
+        let mut next = blake2.hash_b512
         next.update_bytes(v)
         next.sum_into(&v)
         for k in 0..32 as int { out.push(v[k]) }
@@ -2240,7 +2240,7 @@ pub fn derive(p: Params, password: string, salt: string, n: int) -> string! {
     let s = Shape{ kind: p.kind as int, passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }
     // H0: BLAKE2b-512 of every parameter and every input, each input
     // behind its length.
-    let mut h = blake2.hash_b512.copy()
+    let mut h = blake2.hash_b512
     h.update_bytes(le32(lanes))
     h.update_bytes(le32(n))
     h.update_bytes(le32(p.memory_kib))

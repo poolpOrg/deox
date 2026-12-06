@@ -70,7 +70,7 @@ fn cases() -> List[Case] {
             b = of(number(w[3]), number(w[4]))
             at = 6
         }
-        let mut c = Case{ name: w[0].copy(), a: of(number(w[1]), number(w[2])), b: b, want: of(number(w[at]), number(w[at + 1])), ignore_re: false, ignore_im: false }
+        let mut c = Case{ name: w[0], a: of(number(w[1]), number(w[2])), b: b, want: of(number(w[at]), number(w[at + 1])), ignore_re: false, ignore_im: false }
         for i in at + 2..w.len() {
             if w[i] == "ignore-real-sign" {
                 c.ignore_re = true

@@ -1,0 +1,27 @@
+// A bare match arm whose value nobody takes still runs: a call written
+// as the arm, its result dropped, is made, as it is in braces.
+import "sync"
+
+fn bump(n: mut int) -> int {
+    n += 1
+    return n
+}
+
+fn main() {
+    let slot = sync.mutex[Option[int]](None)
+    let out = slot.copy()
+    let r: Result[int, string] = Ok(5)
+    match r {
+        Ok(v)  => out.swap(Some(v))
+        Err(e) => print(e)
+    }
+    print(f"{slot.swap(None)}")
+    let mut n = 0
+    for k in 0..3 {
+        match k % 2 {
+            0 => bump(&n)
+            _ => bump(&n)
+        }
+    }
+    print(f"{n}")
+}

@@ -70,7 +70,7 @@ pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {
     // than a block, then zeros.
     let mut k = [256]u8{}
     if key.len() > block {
-        let mut kh = h.copy()
+        let mut kh = h
         kh.update(key)
         let mut d = [64]u8{}
         kh.sum_into(&d)
@@ -80,10 +80,10 @@ pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {
         for i in 0..key.len() { k[i] = key[i] }
     }
     let mut pad = [256]u8{}
-    let mut inner = h.copy()
+    let mut inner = h
     for i in 0..block { pad[i] = k[i] ^ 0x36 }
     inner.update_bytes(pad[..block])
-    let mut outer = h.copy()
+    let mut outer = h
     for i in 0..block { pad[i] = k[i] ^ 0x5c }
     outer.update_bytes(pad[..block])
     subtle.wipe(&k)
@@ -119,7 +119,7 @@ pub fn (m: Mac[H]) sum() -> string {
 pub fn (m: Mac[H]) sum_into(out: mut [64]u8) {
     let mut d = [64]u8{}
     m.inner.sum_into(&d)
-    let mut outer = m.outer.copy()
+    let mut outer = m.outer
     outer.update_bytes(d[..outer.digest_size()])
     outer.sum_into(&out)
 }

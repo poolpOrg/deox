@@ -147,7 +147,7 @@ fn ulps(got: f64, want: f64) -> f64 {
             }
         }
         for k in 0..(2 as int) {
-            let ex = if k == 0 { e.copy() } else { de.copy() }
+            let ex = if k == 0 { e } else { de }
             let v = fs[3 + k]
             if v == "-" { continue }
             evals += 1

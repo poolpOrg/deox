@@ -31,7 +31,7 @@ fn trial_u64(n: u64, ps: mut List[u64]) -> u64 {
         ps.push(m)
         return 1
     }
-    return m.copy()
+    return m
 }
 
 /// Pushes the prime factors of m, which is above 1.
@@ -102,7 +102,7 @@ fn rho_u64(n: u64, c: u64) -> u64 {
     return g
 }
 
-fn group_u64(ps: own List[u64]) -> List[(u64, u32)] {
+fn group_u64(ps: List[u64]) -> List[(u64, u32)] {
     let mut s = ps
     s.sort(fn(a, b) { return a < b })
     let mut out = [(u64, u32)][]
@@ -135,33 +135,33 @@ pub fn factor(n: bigint.Int) -> List[(bigint.Int, u32)] {
         while true {
             let (q, r) = m.div_rem(bp)
             if !r.is_zero() { break }
-            ps.push(bp.copy())
+            ps.push(bp)
             m = q
         }
     }
     let mut work = [(bigint.Int, u32)][]
     if m != bigint.one() { work.push((m, 1)) }
     let mut out = [(bigint.Int, u32)][]
-    for p in ps { out.push((p.copy(), 1)) }
+    for p in ps { out.push((p, 1)) }
     while work.len() > 0 {
         let (c, e) = work.pop() or panic("unreachable")
-        match small(c.copy()) {
+        match small(c) {
             Some(v) => {
                 for (p, k) in factor_u64(v) { out.push((big(p), k * e)) }
                 continue
             }
             None    => { }
         }
-        if is_prime(c.copy()) {
+        if is_prime(c) {
             out.push((c, e))
             continue
         }
-        let (root, k) = perfect_power(c.copy())
+        let (root, k) = perfect_power(c)
         if k > 1 {
             work.push((root, e * k))
             continue
         }
-        let d = find_factor(c.copy())
+        let d = find_factor(c)
         let other = c.div_trunc(d)
         work.push((d, e))
         work.push((other, e))
@@ -171,9 +171,9 @@ pub fn factor(n: bigint.Int) -> List[(bigint.Int, u32)] {
     for (p, e) in out {
         let k = grouped.len()
         if k > 0 && grouped[k - 1].0 == p {
-            grouped[k - 1] = (p.copy(), grouped[k - 1].1 + e)
+            grouped[k - 1] = (p, grouped[k - 1].1 + e)
         } else {
-            grouped.push((p.copy(), e))
+            grouped.push((p, e))
         }
     }
     return grouped
@@ -183,7 +183,7 @@ pub fn factor(n: bigint.Int) -> List[(bigint.Int, u32)] {
 /// perfect power.
 fn perfect_power(m: bigint.Int) -> (bigint.Int, u32) {
     let bits = m.bit_len() as u64
-    let mut best = m.copy()
+    let mut best = m
     let mut bk: u32 = 1
     let mut k: u64 = 2
     while k <= bits {
@@ -199,7 +199,7 @@ fn perfect_power(m: bigint.Int) -> (bigint.Int, u32) {
         // then (2, 12) by the largest k, which the loop keeps.
         return (best, bk)
     }
-    return (m.copy(), 1)
+    return (m, 1)
 }
 
 /// A proper factor of the composite m, no perfect power, above 2^64:
@@ -208,7 +208,7 @@ fn find_factor(m: bigint.Int) -> bigint.Int {
     // Rho finds a factor p in about √p steps, so a short run catches
     // those up to 10^8 or so, past trial division's; ECM is quicker
     // beyond.
-    match rho_big(m.copy(), 1, 1 << 13) {
+    match rho_big(m, 1, 1 << 13) {
         Some(d) => return d
         None    => { }
     }
@@ -220,7 +220,7 @@ fn find_factor(m: bigint.Int) -> bigint.Int {
     for level in 0..7 {
         for _ in 0..curves[level as int] {
             sigma += 1
-            match ecm_curve(m.copy(), sigma, b1s[level as int]) {
+            match ecm_curve(m, sigma, b1s[level as int]) {
                 Some(d) => return d
                 None    => { }
             }
@@ -229,12 +229,12 @@ fn find_factor(m: bigint.Int) -> bigint.Int {
     // Past 45 digits: more curves at the last bounds, without end.
     while true {
         sigma += 1
-        match ecm_curve(m.copy(), sigma, b1s[6]) {
+        match ecm_curve(m, sigma, b1s[6]) {
             Some(d) => return d
             None    => { }
         }
     }
-    return m.copy()
+    return m
 }
 
 /// Brent's rho over bigint.Int, up to `limit` steps: a proper factor,
@@ -251,11 +251,11 @@ fn rho_big(n: bigint.Int, c: u64, limit: u64) -> bigint.Int? {
     let mut steps: u64 = 0
     while g == bigint.one() {
         if steps > limit { return None }
-        x = y.copy()
+        x = y
         for _ in 0..r { y = y.mul(y).add(bc).rem(n) }
         let mut k: u64 = 0
         while k < r && g == bigint.one() {
-            ys = y.copy()
+            ys = y
             let batch = if m < r - k { m } else { r - k }
             for _ in 0..batch {
                 y = y.mul(y).add(bc).rem(n)
@@ -314,7 +314,7 @@ fn (c: Curve) add(p: Pt, q: Pt, diff: Pt) -> Pt {
 
 /// k p by Montgomery's ladder, k at least 1.
 fn (c: Curve) times(k: u64, p: Pt) -> Pt {
-    let mut r0 = p.copy()
+    let mut r0 = p
     let mut r1 = c.dbl(p)
     let mut i = 63 - (math.leading_zeros(k) as u64)
     while i > 0 {
@@ -348,7 +348,7 @@ fn ecm_curve(n: bigint.Int, sigma: u64, b1: u64) -> bigint.Int? {
             return None
         }
     }
-    let c = Curve{ n: n.copy(), a24: num.mul(inv).rem(n) }
+    let c = Curve{ n: n, a24: num.mul(inv).rem(n) }
     let mut p = Pt{ x: u3, z: v.mul(v).mul(v).rem(n) }
     // Stage 1: every prime power up to b1.
     for q in primes_below(b1 + 1) {
@@ -366,13 +366,13 @@ fn ecm_curve(n: bigint.Int, sigma: u64, b1: u64) -> bigint.Int? {
     let q2 = c.dbl(p)
     let mut js = [u64][]
     let mut jp = [Pt][]
-    let mut prev = p.copy()  // (j - 2) Q, starting at -Q's X, Z = Q's
-    let mut cur = p.copy()   // j Q
+    let mut prev = p  // (j - 2) Q, starting at -Q's X, Z = Q's
+    let mut cur = p   // j Q
     let mut j: u64 = 1
     while j < w / 2 {
         if gcd_u64(j, w) == 1 {
             js.push(j)
-            jp.push(cur.copy())
+            jp.push(cur)
         }
         let next = if j == 1 { c.add(q2, cur, cur) } else { c.add(cur, q2, prev) }
         prev = cur
@@ -382,12 +382,12 @@ fn ecm_curve(n: bigint.Int, sigma: u64, b1: u64) -> bigint.Int? {
     let wq = c.times(w, p)
     let mut k = b1 / w
     if k == 0 { k = 1 }
-    let mut gprev = if k == 1 { p.copy() } else { c.times((k - 1) * w, p) }
+    let mut gprev = if k == 1 { p } else { c.times((k - 1) * w, p) }
     let mut gk = c.times(k * w, p)
     if k == 1 {
         // gprev stands for 0 Q in the recurrence below, which has no
         // (X : Z); restart from 1 w and 2 w instead.
-        gprev = wq.copy()
+        gprev = wq
         gk = c.dbl(wq)
         k = 2
     }

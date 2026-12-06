@@ -31,7 +31,7 @@ fn flip(s: string, bit: int) -> string {
 
 fn must(r: Result[string, aead.Error]) -> string {
     return match r {
-        Ok(s)  => s.copy()
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
 }

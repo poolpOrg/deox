@@ -22,8 +22,8 @@ pub fn template(common_name: string, days: int) -> Template {
 pub fn server_template(name: string, days: int) -> Template {
     let mut t = template(name, days)
     match ip_bytes(name) {
-        Some(_) => t.ip_addresses.push(name.copy())
-        None    => t.dns_names.push(name.copy())
+        Some(_) => t.ip_addresses.push(name)
+        None    => t.dns_names.push(name)
     }
     t.key_usage.push("keyEncipherment")
     t.ext_key_usage.push("serverAuth")
@@ -49,10 +49,10 @@ pub fn ca_template(common_name: string, days: int) -> Template {
 /// nothing here checks it.
 pub fn sign_request(r: Request, t: Template, issuer: Certificate, issuer_key: pkey.Key) -> Certificate! {
     let mut names = template("", 0)
-    for n in r.dns_names { names.dns_names.push(n.copy()) }
-    for n in r.email_addresses { names.email_addresses.push(n.copy()) }
-    for n in r.uris { names.uris.push(n.copy()) }
-    for n in r.ip_addresses { names.ip_addresses.push(n.copy()) }
+    for n in r.dns_names { names.dns_names.push(n) }
+    for n in r.email_addresses { names.email_addresses.push(n) }
+    for n in r.uris { names.uris.push(n) }
+    for n in r.ip_addresses { names.ip_addresses.push(n) }
     names.subject.clear()
     for a in r.subject_attributes { names.subject.push(attribute(a.kind, a.value)) }
     let public = pkey.public_from_der(r.spki)?

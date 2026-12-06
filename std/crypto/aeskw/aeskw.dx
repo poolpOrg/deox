@@ -223,5 +223,5 @@ pub fn unwrap_pad(kek: string, wrapped: string) -> string! {
     let mut out = ""
     for w in r { binary.push_u64_be(&out, w) }
     let s = out
-    return Ok(s[0..marks.defined(m) as int].copy())
+    return Ok(s[0..marks.defined(m) as int])
 }
