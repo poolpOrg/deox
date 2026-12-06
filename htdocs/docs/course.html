@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A course with graded exercises: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>course.md</b></nav>
+<main>
+<h1 id="a-course-with-graded-exercises-a-design-sketch"><a href="#a-course-with-graded-exercises-a-design-sketch">A course with graded exercises: a design sketch</a></h1>
+<p>Status: sketched. Step 1, this page, is done; nothing past it exists
+yet. The page finds out what a teacher needs in order to hand
+out a deox course: chapters to read, exercises whose tests a student
+runs with <code>deox test</code>, each opening in the playground, all of it kept
+working by the same checks that keep the tutorial working.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/739">#739</a>.</p>
+<p>It builds on docs/tutorial/, which teaches the language, on
+internal/tutorial, which compiles and runs every block the tutorial
+shows, on <code>deox test</code> (SPEC.md, "Tests"), and on the playground
+(<a href="https://github.com/poolpOrg/deox/issues/468">#468</a>), whose
+tutorial programs already open from the page that shows them.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>The persona page lists teachers with a "Not yet": a textbook or graded
+exercises (htdocs/personas.html, <code>#job-teacher</code>). A teacher who picks a
+language for a course needs more than a tutorial:</p>
+<ul>
+<li><strong>Exercises with a verdict.</strong> A student should know whether an answer
+is right without waiting for the teacher, and the teacher should be
+able to grade forty answers without reading forty programs first.</li>
+<li><strong>Nothing to install on the first day.</strong> A lab of student machines
+is the hardest part of a first week. The playground runs a program
+in the browser; it has to run an exercise's tests too.</li>
+<li><strong>Material that does not rot.</strong> deox still changes (#608 renames
+types and spellings). A course whose exercises stop compiling after
+a release is worse than none. The tutorial solved this by testing
+every block; the course has to be tested the same way, solutions
+included.</li>
+</ul>
+<p>deox has things a course can lean on that most languages lack:
+compiler errors that say what edit fixes them, one formatter with no
+options, <code>deox fix</code>, and a test runner that runs each test in a process
+of its own, so a student's crash fails one test and not the grade.</p>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<h3 id="what-a-course-is"><a href="#what-a-course-is">What a course is</a></h3>
+<p>A course is a directory of chapters under <code>docs/course/</code>, beside the
+tutorial and written like it:</p>
+<pre class="code">docs/course/
+  README.md                  the course's plan, for the teacher
+  01-values-and-functions.md
+  02-...
+  code/
+    01_greet/                one exercise: a package of its own
+      greet.dx               the starter the student edits
+      greet_test.dx          the grader: the tests the student runs
+      solution/greet.dx      the teacher's answer, which passes them</pre>
+<ul>
+<li><strong>A chapter</strong> is a Markdown page: a short lesson that points to the
+tutorial's chapter for the full story, worked examples tied to files
+as the tutorial's are (<code>file=</code>, <code>part=</code>, <code>output=</code>), then its
+exercises.</li>
+<li><strong>An exercise</strong> is a package directory under <code>code/</code>. The starter
+has the signatures and a <code>panic("todo")</code> body where the student
+writes code, so it checks and its tests fail, each saying which
+function is left to write. The grader is an ordinary <code>_test.dx</code>
+file. The solution is a directory beside it that holds the same file
+names, written by hand.</li>
+<li><strong>The page shows an exercise</strong> with a new word on a <code>dx</code> fence,
+<code>exercise=code/01_greet</code>, which shows the starter. The page
+says what to write in prose; the tests are the precise statement.</li>
+</ul>
+<h3 id="what-graded-means"><a href="#what-graded-means">What "graded" means</a></h3>
+<p>The grade is the tests that pass, out of the tests there are. <code>deox
+test</code> already prints one line a test and a total (<code>ok: 2 passed</code>).
+Each test is one point, and its name says what it checks
+(<code>empty_input_is_zero</code>), so a student who fails one knows what to fix.
+A test that panics fails alone, since each runs in its own process.</p>
+<p>Weights, partial credit and style points are left to the teacher, who
+owns the grade. The course gives them a total that is the same on
+every machine.</p>
+<p>The tests a student sees are the tests that grade them. A teacher who
+wants tests the class does not see keeps them in a directory of their
+own and runs them against each answer. The course does not ship
+hidden tests, because they would be in a public repository.</p>
+<h3 id="grading-a-class"><a href="#grading-a-class">Grading a class</a></h3>
+<p><code>deox test DIR/...</code> runs every package below a directory, so a teacher
+who collects answers as <code>answers/&lt;student&gt;/01_greet/</code> runs one
+command. What is missing is a report a script can read: step 6 adds
+<code>deox test -json</code>, one object a test (package, test, pass or fail,
+time, output when it fails), so a grade sheet is a few lines of any
+language.</p>
+<h3 id="in-the-playground"><a href="#in-the-playground">In the playground</a></h3>
+<p>A student opens an exercise in the playground from its page, edits the
+starter, and runs the tests there. Today the playground builds one file
+into a program (<code>deox web</code> on <code>main.dx</code>) and runs it in the page. An
+exercise needs three things it lacks:</p>
+<ul>
+<li><strong>Two files.</strong> The playground holds the starter and its tests in two
+tabs, and sends both. The test file is read-only, so that a student
+cannot pass by editing the grader. Downloading the answer as a file
+stays possible.</li>
+<li><strong>Tests in the browser.</strong> <code>deox web -test DIR</code> builds the package's
+tests into the page. A browser cannot start a process per test, so
+the page runs each test in a fresh instance of the module, which is
+isolated in the same way: a panic ends that instance, not the run.
+It prints what <code>deox test</code> prints.</li>
+<li><strong>An endpoint.</strong> cmd/deox-play takes the two files at <code>/api/test</code>
+and returns the module, with the same limits on time, memory and
+output per request as <code>/api/compile</code>, and the same cache.</li>
+</ul>
+<h3 id="keeping-it-working"><a href="#keeping-it-working">Keeping it working</a></h3>
+<p>internal/tutorial already fails when a block drifts from its file or
+when a file no page shows exists. For the course it also checks, under
+both backends:</p>
+<ul>
+<li>the solution passes every test of its grader;</li>
+<li>the starter checks, and every one of its tests fails, so a test that
+passes on the starter is caught as one that checks nothing;</li>
+<li>every exercise is shown by a page, and every <code>exercise=</code> names an
+exercise.</li>
+</ul>
+<p>A #608 step that changes a spelling then fails the course's test in
+the PR that makes the change, and <code>deox fix</code> updates the starters and
+solutions as it updates std.</p>
+<h3 id="the-chapters"><a href="#the-chapters">The chapters</a></h3>
+<p>A first course in programming, in deox, for students who have
+written a little code before or none. It follows the tutorial's order
+and ends with a project that suits the language: a calculator that
+parses, checks and evaluates expressions. That project uses enums with
+payloads, an exhaustive <code>match</code>, and errors that carry their position.</p>
+<ol>
+<li>Values, functions and printing.</li>
+<li>Conditions and loops.</li>
+<li>Strings and text.</li>
+<li>Lists and maps.</li>
+<li>Structs and methods.</li>
+<li>Enums and <code>match</code>.</li>
+<li>Errors: <code>T!</code>, <code>?</code> and <code>or</code>.</li>
+<li>Ownership: moves, borrows and <code>mut</code>.</li>
+<li>Interfaces and generics.</li>
+<li>Tests: writing your own.</li>
+<li>Tasks and channels.</li>
+<li>The project: an expression calculator, over three exercises.</li>
+</ol>
+<p>Each chapter has three to five exercises, about 45 exercises in all.
+Each chapter has a teacher's note in <code>docs/course/README.md</code>:</p>
+<ul>
+<li>what it is for and how long it takes;</li>
+<li>the compiler errors students meet there, quoted with their fix;</li>
+<li>one question for discussion.</li>
+</ul>
+<h3 id="out-of-scope"><a href="#out-of-scope">Out of scope</a></h3>
+<ul>
+<li><strong>A learning platform.</strong> No accounts, no submissions and no grade
+storage. The course gives a total per student; a school's own system
+keeps it.</li>
+<li><strong>Automatic style grading.</strong> <code>deox fmt -l</code> already says whether an
+answer is formatted. Anything beyond that is the teacher's judgement.</li>
+<li><strong>Translations.</strong> The course is written in English, as the rest of
+docs/ is.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test.</p>
+<ol>
+<li>
+<p><strong>The sketch:</strong> this document.</p>
+<p>Test: none; it is prose. <code>go run ./internal/lists</code> adds it to the
+table of sketches in docs/README.md.</p>
+<p><em>Done.</em> This page.</p>
+</li>
+</ol>
+<ol>
+<li><strong>The layout and its check.</strong> docs/course/ with its README and
+chapter 1 with two exercises, and the <code>exercise=</code> fence word in
+internal/tutorial. Test: internal/tutorial's tests, extended to
+check what "Keeping it working" says under both backends. A broken
+starter, a test that passes on the starter, a solution that fails
+and an exercise no page shows each fail it, each on a copy under
+testdata.</li>
+</ol>
+<ol>
+<li><strong>Tests in a page.</strong> <code>deox web -test DIR</code> builds a package's tests
+into a page that runs each in a fresh module instance and prints
+<code>deox test</code>'s report. Test: cmd/deox builds the tutorial's
+textkit/slug and a package with a failing and a panicking test, runs
+each page's module under node with the host it writes, and compares
+what it prints with <code>deox test</code>'s report, times aside.</li>
+</ol>
+<ol>
+<li><strong>Exercises in the playground.</strong> <code>/api/test</code> in cmd/deox-play, the
+two tabs and the "Run the tests" button in htdocs/playground.js, and
+the exercises in <code>examples/index.json</code> under a kind of their own,
+with a button under each <code>exercise=</code> block. Test: deox-play's tests
+post a starter and its tests and get a module, and the cache and the
+limits apply. <code>scripts/test.sh check-htdocs</code> passes, and the button
+opens chapter 1's exercises in a browser.</li>
+</ol>
+<ol>
+<li><strong>The chapters,</strong> in three PRs of four chapters each, every
+exercise with its starter, grader and solution, and the teacher's
+notes. Test: internal/tutorial, as in step 2.</li>
+</ol>
+<ol>
+<li><strong>Grading a class.</strong> <code>deox test -json</code> and a page of
+docs/course/README.md that grades a directory of answers. Test:
+internal/testrun holds the JSON of a passing, a failing and a
+panicking test to a golden file, and cmd/deox runs the README's
+command on two answers, one right and one wrong.</li>
+</ol>
+<ol>
+<li><strong>The site.</strong> The persona page's teacher "Not yet" loses graded
+exercises, and a claim links the course. Test: htdocs/check.py and
+<code>scripts/test.sh check-htdocs</code>.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<p>The user was away when this page was written, and asked that each
+design question take the recommendation and be listed here for review
+(#739, step 1). Each says what this page chose.</p>
+<ul>
+<li><strong>A course in deox, or a course in programming?</strong> Chosen: a first
+course in programming that uses deox. A course <em>on</em> deox for people
+who already program is what the tutorial and the guides from C, Go,
+Rust and Python are.</li>
+<li><strong>Visible or hidden tests.</strong> Chosen: the grader is visible, and is
+the precise statement of the exercise. Hidden tests would sit in a
+public repository; a teacher keeps their own.</li>
+<li><strong>One point a test.</strong> Chosen: unweighted, with weights left to the
+teacher. The other choice is a <code>@test(points: N)</code> attribute, a
+change to the language for one use.</li>
+<li><strong>Tests in the browser.</strong> Chosen: a fresh module instance per test,
+which keeps <code>deox test</code>'s isolation. Running them all in one
+instance is simpler, but one panic would end the run.</li>
+<li><strong>Where the exercises live.</strong> Chosen: docs/course/code/, checked by
+internal/tutorial. A repository of its own would let teachers fork
+it, but would not break in the PR that breaks it.</li>
+<li><strong>The project.</strong> Chosen: an expression calculator. A text adventure
+or a small database would also fit; the calculator uses the most of
+what sets deox apart (enums, <code>match</code>, errors with positions).</li>
+<li>**<code>deox test -json</code>.** Chosen: one JSON object per test on standard
+output, in the shape of <code>go test -json</code>. A grade sheet format of the
+course's own is the other choice, and would serve fewer tools.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
