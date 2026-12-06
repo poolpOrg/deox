@@ -61,7 +61,7 @@ fn has_prefix_fold(p: string, prefix: string) -> bool {
 // unc_len is the length of a share's volume: p up to the second
 // separator at or after start, or all of p when it has not two
 // elements there.
-fn unc_len(p: string, start: size) -> size {
+fn unc_len(p: string, start: int) -> int {
     let mut count = 0
     for i in start..p.len() {
         if is_sep(p[i]) {
@@ -73,7 +73,7 @@ fn unc_len(p: string, start: size) -> size {
 }
 
 // volume_len is the length of the volume p begins with; 0 for none.
-fn volume_len(p: string) -> size {
+fn volume_len(p: string) -> int {
     if p.len() >= 2 && p[1] == ':' && is_letter(p[0]) { return 2 }
     if p.len() == 0 || !is_sep(p[0]) { return 0 }
     if has_prefix_fold(p, r"\\.\UNC") { return unc_len(p, 8) }
@@ -154,7 +154,7 @@ pub fn clean(p: string) -> string {
     let rooted = is_sep(rest[0])
     let n = rest.len()
     let mut parts = [string][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < n {
         if is_sep(rest[i]) {
             i += 1
@@ -199,7 +199,7 @@ fn first_has_colon(p: string) -> bool {
 // add_elem appends an element to a path being joined in b, whose last
 // byte so far is last.
 fn add_elem(b: mut string, last: mut u8, e: string) {
-    let mut s: size = 0
+    let mut s: int = 0
     if b.len() > 0 {
         if is_sep(last) {
             // No second separator: two would begin a share's name.
@@ -278,7 +278,7 @@ pub fn ext(p: string) -> string {
 
 // elem_end is the index of the first backslash of p at or after from,
 // or the length of p.
-fn elem_end(p: string, from: size) -> size {
+fn elem_end(p: string, from: int) -> int {
     let mut i = from
     while i < p.len() && p[i] != '\\' { i += 1 }
     return i
@@ -309,10 +309,10 @@ pub fn rel(base_dir: string, target: string) -> string? {
     // The first elements that differ: b[b0..bi] and t[t0..ti].
     let bl = b.len()
     let tl = t.len()
-    let mut b0: size = 0
-    let mut bi: size = 0
-    let mut t0: size = 0
-    let mut ti: size = 0
+    let mut b0: int = 0
+    let mut bi: int = 0
+    let mut t0: int = 0
+    let mut ti: int = 0
     while bi < bl && ti < tl {
         bi = elem_end(b, bi)
         ti = elem_end(t, ti)

@@ -130,7 +130,7 @@ fn sum_view(xs: []int) -> int {
     return t
 }
 
-fn first_of[N: size](a: [N]u16) -> u16 { return a[0] }
+fn first_of[N: int](a: [N]u16) -> u16 { return a[0] }
 
 enum Tone { Low, Mid, High }
 
