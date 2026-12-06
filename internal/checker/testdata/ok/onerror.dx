@@ -11,11 +11,11 @@ fn step(n: int) -> Result[int, E] {
 }
 
 fn work(n: int, how: int) -> Result[int, E] {
-    onexit print(f"defer {how}")
-    onerror print(f"errdefer {how}")
+    onexit println(f"defer {how}")
+    onerror println(f"errdefer {how}")
     {
-        onexit print("inner defer")
-        onerror print("inner errdefer")
+        onexit println("inner defer")
+        onerror println("inner errdefer")
         if how == 1 { return Err(E.Bad(msg: "explicit")) }
     }
     if how == 2 { return step(-1) }
@@ -25,25 +25,25 @@ fn work(n: int, how: int) -> Result[int, E] {
 }
 
 fn find(x: int) -> Option[int] {
-    onerror print("find failed")
-    onexit print("find done")
+    onerror println("find failed")
+    onexit println("find done")
     let v = (if x < 0 { None } else { Some(x) })?
     return Some(v * 2)
 }
 
 fn boom() {
-    onexit print("boom defer")
-    onerror print("boom errdefer")
+    onexit println("boom defer")
+    onerror println("boom errdefer")
     panic("boom")
 }
 
 fn main() {
     for how in 0..5 {
         match work(how, how) {
-            Ok(v)  => print(f"ok {v}")
-            Err(e) => match e { Bad(msg) => print(f"err {msg}") }
+            Ok(v)  => println(f"ok {v}")
+            Err(e) => match e { Bad(msg) => println(f"err {msg}") }
         }
     }
-    print(f"{find(3) or -1} {find(-3) or -1}")
+    println(f"{find(3) or -1} {find(-3) or -1}")
     boom()
 }
