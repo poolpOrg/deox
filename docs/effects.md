@@ -143,6 +143,14 @@ allows explicit atomics (`AtomicInt`, and the orders of
 docs/freestanding.md), which a lock-free queue between the audio
 thread and the rest is built on.
 
+A copy moves a count whether or not it is written. A value is copied
+where it is taken (SPEC §2.1): a `return c.name`, a `let mut` of a
+string, an argument a function keeps. The checker records each one
+(`Info.ValueCopies`), and `@realtime` refuses them as it refuses a
+written `.copy()`, with the same message. A copy that is the last use
+of its variable is a move and costs nothing; a `let` that only reads
+borrows and copies nothing.
+
 ## `@nopanic` and the checks that cannot be disabled
 
 SPEC §2.6 is not weakened. No check is turned off, and no build flag

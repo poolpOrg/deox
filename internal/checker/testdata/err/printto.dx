@@ -34,5 +34,6 @@ fn main() {
     println("a", "b")                               // ERROR "println prints one value; to print to something else than standard output, name it: println(x, to: w)"
     println("a", to: lines)                         // ERROR "Lines's write changes it, so the destination is written with &"
     println("a", out: f)                            // ERROR "println has no parameter out; it takes what to print and, by name, where: println(x, to: w)"
-    print(3, to: f)                                 // ERROR "untyped int constant cannot be used as string"
+    print(3, to: f)                                 // ERROR "cannot use untyped int constant as string in what is printed: write an f-string for anything but a string"
+    println(3, to: f)                               // ERROR "untyped int constant cannot be used as string"
 }

@@ -44,7 +44,7 @@ fn main() -> Result[(), prelude.Error] {
     println(show(report(16)))
     println(show(report(6)))
     println(show(report(4)))
-    prelude.print(show(report(-8)))
+    prelude.println(show(report(-8)))
     let n = report(40)?
     println(f"{n}")
     return Ok(())

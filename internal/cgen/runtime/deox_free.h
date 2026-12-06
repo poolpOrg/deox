@@ -98,6 +98,8 @@ static inline void dx_callback_call(void (*fn)(void *), void *arg) { fn(arg); }
 
 void dx_print(dx_string s);
 void dx_eprint(dx_string s);
+void dx_print_text(dx_string s);
+void dx_eprint_text(dx_string s);
 
 /* What a C compiler calls on its own, and generated code by name; the
  * runtime defines them weakly, for a host that has none. */

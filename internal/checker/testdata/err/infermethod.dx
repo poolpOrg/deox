@@ -1,0 +1,70 @@
+// A method's modes are read from its body (#608 step 10), and its
+// callers are held to them. An interface a type claims decides for
+// the methods that stand for its own; with no claim a method's modes
+// are its body's and must be the interface's. The methods the language
+// calls by name keep the modes they are written with.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+fn Holder.of(c: Conn) -> Holder => Holder{ c: c }
+
+fn (h: Holder) replaced(c: Conn) -> Holder => Holder{ c: c }
+
+fn (c: Conn) held() -> Holder => Holder{ c: c }
+
+interface Sink {
+    fn take(c: own Conn) -> int
+}
+
+interface Meter {
+    fn measure(c: Conn) -> int
+}
+
+// Gauge claims Meter, which lends the Conn: its body may not keep it.
+struct Gauge: Meter {
+    n: int
+}
+
+fn (g: Gauge) measure(c: Conn) -> int => Holder{ c: c }.c.id  // ERROR "cannot initialize field c with a borrow of c"
+
+// Reader only reads, and claims nothing: it does not keep what Sink
+// says a Sink keeps.
+struct Reader {
+    n: int
+}
+
+fn (r: Reader) take(c: Conn) -> int => c.id
+
+// Keeper keeps, and claims nothing: it keeps what Meter only lends.
+struct Keeper {
+    n: int
+}
+
+fn (k: Keeper) measure(c: Conn) -> int => Holder.of(c).c.id
+
+// equals is called by ==, which lends both sides.
+fn (h: Holder) equals(o: Holder) -> bool => Holder.of(o.c).c.id == h.c.id  // ERROR "cannot pass c by own with a borrow of o"
+
+fn drain[S: Sink](s: S, c: own Conn) -> int => s.take(c)
+
+fn main() {
+    let a = Conn{ id: 1 }
+    let h = Holder.of(a)
+    println(f"{a.id}")  // ERROR "a was moved at line 60 and cannot be used again"
+    let b = Conn{ id: 2 }
+    let h2 = h.replaced(b)
+    println(f"{b.id}")  // ERROR "b was moved at line 63 and cannot be used again"
+    let c = Conn{ id: 3 }
+    let h3 = c.held()
+    println(f"{c.id}")  // ERROR "c was moved at line 66 and cannot be used again"
+    println(f"{drain(Reader{ n: 1 }, Conn{ id: 4 })}")  // ERROR "Reader does not satisfy Sink: method take has the wrong type: fn(Conn) -> int, the interface wants fn(own Conn) -> int"
+    let m: Meter = Keeper{ n: 1 }  // ERROR "cannot use a value of type Keeper as Meter"
+}
