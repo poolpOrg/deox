@@ -200,7 +200,7 @@ var stdRoots = map[string]map[Cap]string{
 			vkEnumeratePhysicalDevices vkFreeMemory
 			vkGetBufferMemoryRequirements vkGetDeviceProcAddr vkGetDeviceQueue
 			vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceProperties
-			vkGetPhysicalDeviceQueueFamilyProperties vkMapMemory vkQueueSubmit
+			vkGetPhysicalDeviceQueueFamilyProperties vkMapMemory vkQueueSubmit vkResetDescriptorPool vkResetFences
 			vkUnmapMemory vkUpdateDescriptorSets vkWaitForFences`,
 	},
 	"hash": {
