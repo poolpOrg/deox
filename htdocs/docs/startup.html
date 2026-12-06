@@ -67,7 +67,7 @@ a line: the case where the program itself costs nothing.</p>
 import "os/process"
 fn main() -&gt; Result[(), Error] {
     let o = process.run("true", [string][])?
-    print(o.stdout + "c")
+    println(o.stdout + "c")
     return Ok
 }</pre>
 <p>Milliseconds, median of a few runs, on an Apple M-series laptop

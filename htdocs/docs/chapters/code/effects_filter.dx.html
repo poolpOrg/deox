@@ -72,9 +72,9 @@ fn main() {
     let mut f = Biquad{ b0: 0.5, b1: 0.5, b2: 0.0, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
     let mut buf: [6]f32 = [1.0, 1.0, 0.0, 0.0, 2.0, 2.0]
     f.run(&amp;buf[..])
-    print(f"{buf}")
+    println(f"{buf}")
     let data: [4]u8 = [200, 100, 50, 25]
-    print(f"{checksum(data[..])}")
+    println(f"{checksum(data[..])}")
 }
 </pre>
 </main>

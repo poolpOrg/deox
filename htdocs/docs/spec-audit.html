@@ -123,7 +123,7 @@ it is a segfault too, on a <code>List</code> an empty list. (SPEC §11.17)</li>
 is false. (SPEC §11.2)</li>
 <li>**Use after free through <code>defer</code>.** The deferred statement is
 checked where it is written and nothing stops a later move:
-<code>let s = ...; defer print(s); take(s)</code> compiles, and the defer reads
+<code>let s = ...; defer println(s); take(s)</code> compiles, and the defer reads
 the string <code>take</code> dropped. (SPEC §11.14)</li>
 <li><strong>Frames larger than the stack margin.</strong> The prologue tests the
 frame address against the limit plus <code>DX_STACK_MARGIN</code> (64 KiB) and

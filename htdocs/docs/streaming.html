@@ -133,7 +133,7 @@ pub fn (r: own Incoming[S]) text() -&gt; Result[string, Error]   // the body who
 <pre class="code">let resp = http.client().open(http.request("GET", url, "")?)?
 if !resp.ok() { return Err(Status(resp.status)) }
 let mut lines = io.buffered(resp.into_body())
-while let Some(line) = lines.read_line()? { print(line) }</pre>
+while let Some(line) = lines.read_line()? { println(line) }</pre>
 <ul>
 <li><strong>Redirects</strong> are followed as <code>send</code> follows them; the body of a
 redirect is not read, and its connection is closed (every request

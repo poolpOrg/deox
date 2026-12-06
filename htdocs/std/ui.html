@@ -159,12 +159,17 @@ can be.</p>
 <li><a href="#task"><code>pub fn task[M](f: own fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
 <li><a href="#task_for"><code>pub fn task_for[M](arg: string, f: own fn(string) -&gt; M) -&gt; Cmd[M]</code></a></li>
 <li><a href="#after"><code>pub fn after[M](ms: int, m: own M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#on_window"><code>pub fn on_window[M](event: string, f: own fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
 <li><a href="#batch"><code>pub fn batch[M](cmds: own List[Cmd[M]]) -&gt; Cmd[M]</code></a></li>
 <li><a href="#stop"><code>pub fn stop[M]() -&gt; Cmd[M]</code></a></li>
 <li><a href="#Attr"><code>pub struct Attr[M] { ... }</code></a></li>
 <li><a href="#Node"><code>pub struct Node[M] { ... }</code></a></li>
 <li><a href="#App"><code>pub interface App { ... }</code></a></li>
-<li><a href="#Cmd"><code>pub struct Cmd[M] { ... }</code></a></li>
+<li><a href="#Cmd"><code>pub struct Cmd[M] { ... }</code></a>
+<ul>
+<li><a href="#Cmd.is_none"><code>pub fn (c: Cmd[M]) is_none() -&gt; bool</code></a></li>
+</ul>
+</li>
 </ul>
 <h2>Functions</h2>
 <h3 id="attr"><a href="#attr">fn attr</a></h3>
@@ -401,6 +406,13 @@ f is a function by its name, as for task.</p>
 <pre>@noblock
 pub fn after[M](ms: int, m: own M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
 <p>Sends m after ms milliseconds.</p>
+<h3 id="on_window"><a href="#on_window">fn on_window</a></h3>
+<pre>@noblock
+pub fn on_window[M](event: string, f: own fn() -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>From now on, sends what f returns each time the page&#39;s window has
+the event named: &#34;hashchange&#34; when the address&#39;s fragment changes,
+&#34;resize&#34;, &#34;online&#34;. f reads what it needs of the page then; it is a
+function by its name, as for task.</p>
 <h3 id="batch"><a href="#batch">fn batch</a></h3>
 <pre>@noblock
 pub fn batch[M](cmds: own <a href="prelude.html#List">List</a>[<a href="#Cmd">Cmd</a>[M]]) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
@@ -461,8 +473,14 @@ fn (c: Counter) view() -&gt; ui.Node[Msg] {
 }</pre>
 <p>What an update asks the runtime to do besides changing the state:
 nothing, something that waits and sends a message when it is done,
-several of these, or to stop. It is made by none, task, task_for,
-after, batch and stop.</p>
+several of these, the window&#39;s events to hear, or to stop. It is made
+by none, task, task_for, after, on_window, batch and stop.</p>
+<h4 id="Cmd.is_none"><a href="#Cmd.is_none">fn (Cmd) is_none</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Cmd">Cmd</a>[M]) is_none() -&gt; bool</pre>
+<p>Whether the command asks for nothing: what a test of an update
+checks of a message that should start nothing.</p>
+</div>
 </main>
 
 </div>

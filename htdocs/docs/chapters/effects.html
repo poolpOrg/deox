@@ -116,9 +116,9 @@ fn main() {
     let mut f = Biquad{ b0: 0.5, b1: 0.5, b2: 0.0, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
     let mut buf: [6]f32 = [1.0, 1.0, 0.0, 0.0, 2.0, 2.0]
     f.run(&amp;buf[..])
-    print(f"{buf}")
+    println(f"{buf}")
     let data: [4]u8 = [200, 100, 50, 25]
-    print(f"{checksum(data[..])}")
+    println(f"{checksum(data[..])}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/effects_filter.dx">Run in the playground</a></p>
 <pre class="code">[0.5, 1, 0.5, 0, 1, 2]
@@ -141,19 +141,19 @@ fn main() {
 <pre class="code" data-lang="dx">@nopanic
 fn total(a: i32, b: i32) -&gt; i32 =&gt; a + b
 
-fn main() =&gt; print(f"{total(1, 2)}")</pre>
+fn main() =&gt; println(f"{total(1, 2)}")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/effects_overflow.dx">See the error in the playground</a></p>
 <pre class="code">code/effects_overflow.dx:2:38: total is @nopanic, but it computes a + b, which may overflow; write i32.wrapping_add(a, b), or i32.checked_add(a, b) and say what happens on None, or remove @nopanic; see docs/chapters/effects.md
 1 error(s)</pre>
 <p>A <code>print</code>, through another function, under <code>@noblock</code>:</p>
-<pre class="code" data-lang="dx">fn report(n: int) =&gt; print(f"{n}")
+<pre class="code" data-lang="dx">fn report(n: int) =&gt; println(f"{n}")
 
 @noblock
 fn tick(n: int) =&gt; report(n)
 
 fn main() =&gt; tick(1)</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/effects_print.dx">See the error in the playground</a></p>
-<pre class="code">code/effects_print.dx:1:27: tick is @noblock, but it calls report (line 4), which calls print, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock; see docs/chapters/effects.md
+<pre class="code">code/effects_print.dx:1:29: tick is @noblock, but it calls report (line 4), which calls println, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock; see docs/chapters/effects.md
 1 error(s)</pre>
 </main>
 </div>

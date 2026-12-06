@@ -100,11 +100,11 @@ fn main() -&gt; Result[(), Error] {
     for h in counts.into_iter() {
         let (path, r) = h.take()
         match r {
-            Ok(n)  =&gt; { total += n; print(f"{path}: {n}") }
-            Err(e) =&gt; print(f"{path}: {e}")
+            Ok(n)  =&gt; { total += n; println(f"{path}: {n}") }
+            Err(e) =&gt; println(f"{path}: {e}")
         }
     }
-    print(f"total: {total}")
+    println(f"total: {total}")
     return Ok
 }</pre>
 <pre class="code">$ deox build -o wordcount examples/wordcount.dx

@@ -140,7 +140,7 @@ let by_account = big
     .group_by(["account"])
     .agg([frame.col("notional").sum().alias("total"), frame.col("symbol").n_unique()])?
     .sort(["total"], descending: true)?
-print(f"{by_account.head(10)}")</pre>
+println(f"{by_account.head(10)}")</pre>
 <h2 id="column-types"><a href="#column-types">Column types</a></h2>
 <table>
 <thead>
@@ -285,7 +285,7 @@ types; <code>how</code> is <code>Inner</code>, <code>Left</code>, <code>Semi</co
 Polars. A key of <code>I64</code> against one of <code>F64</code> is an error with the
 cast that fixes it.</li>
 <li><code>concat(frames)</code>: rows of frames of the same schema.</li>
-<li><code>format()</code>: the table as text, which <code>print(f"{f}")</code> reaches: a
+<li><code>format()</code>: the table as text, which <code>println(f"{f}")</code> reaches: a
 header, the first and last rows, and the shape, aligned as Polars
 prints.</li>
 </ul>

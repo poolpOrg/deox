@@ -37,8 +37,9 @@
 <p>Status: a sketch, decided, being built step by step. Step 1, this page
 and the answers to its design questions, step 2, the nodes and
 their HTML in <code>std/ui</code>, step 3, the diff, step 4, the runtime that
-runs a component in a page, and step 5, components inside components,
-are done; steps 6 to 8 are not started. It was written to find out what a front end of many
+runs a component in a page, step 5, components inside components, and
+step 6, the to-do list of examples/todo, are done; steps 7 and 8 are
+not started. It was written to find out what a front end of many
 screens needs above <code>std/dom</code>, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.</p>
@@ -407,10 +408,41 @@ renames a team and adds a member to it, and checks after each that
 the message reached its own component and no other, and that every
 click rose to the board.</p>
 </li>
-<li><strong>TodoMVC.</strong> examples/todo, the TodoMVC specification's behaviour
+<li>
+<p><strong>TodoMVC.</strong> examples/todo, the TodoMVC specification's behaviour
 (add, edit, toggle, toggle all, filter by the address's fragment,
 clear completed, storage in <code>localStorage</code>), with a native test of
-its update and view and a browser test of the page.</li>
+its update and view and a browser test of the page.</p>
+<p><em>Done.</em> examples/todo is the list: it adds a todo (trimmed, nothing
+for an empty one), ticks one and all, removes one, clears the done
+ones, edits a title after a double click (Enter or leaving the
+field keeps the change, Escape drops it, an empty title removes
+the todo), shows all, the active or the completed ones by the
+address's fragment, counts what is left, and keeps the list in
+<code>localStorage</code>. <code>todo.dx</code> is the component, which touches no page;
+<code>page_wasi.dx</code> is what its commands call in one and <code>main</code>. It has
+no style sheet: TodoMVC's is another project's file, and the
+elements carry its class names for whoever adds one.</p>
+<p>Three things were added to <code>std/ui</code> for it. <code>ui.start(mount, state,
+first)</code> is <code>run</code> with a command to begin with. <code>ui.on_window(event,
+f)</code> is a command that sends <code>f()</code> each time the window has an
+event, which is how the list hears <code>hashchange</code>. And
+<code>Cmd.is_none()</code> tells a test that an update asked for nothing.
+Saving is a command, <code>ui.task_for(text, save)</code>, since it is the
+page's to do; the focus of the field being edited is one too,
+run after the render that makes the field.</p>
+<p>Tested natively by <code>todo_test.dx</code>, which <code>TestTodoExample</code> runs:
+each behaviour above through <code>update</code>, with the state and the HTML
+of the view checked, the list written and read back, and which
+messages ask to save. Tested in a headless Chromium by
+<code>TestTodoBrowser</code>: opened with <code>?arg=selftest</code>, a task of the page
+types, presses Enter and Escape, clicks, double-clicks, leaves a
+field and changes the address, checks the list shown, the count,
+the field that has the focus and what <code>localStorage</code> holds after
+each, and writes its verdict below the component. It is the first
+test of an event that does not rise, <code>blur</code>, which the mount's
+listener hears on its way down.</p>
+</li>
 <li><strong>The comparison.</strong> The keyed operations of
 js-framework-benchmark (create 1,000 rows, replace them, update
 every tenth, select one, swap two, remove one, create 10,000,
@@ -533,6 +565,22 @@ than the target's value and the key.</li>
 <li><code>run</code> replaces what the mount held, and nothing else may change
 the mount's contents while it runs: a patch that does not find its
 node is a panic that says so.</li>
+</ul>
+</li>
+<li>
+<p><strong>Decided in step 6, for review.</strong></p>
+<ul>
+<li><code>ui.start(mount, state, first)</code> takes the first command; <code>ui.run</code>
+is <code>start</code> with none. An <code>init</code> method of <code>App</code> was the other
+way, and would have every component write one.</li>
+<li><code>ui.on_window(event, f)</code> hears the window for as long as the
+component runs: there is no command yet to stop hearing, and none
+for an event of the document or of an element outside the mount.</li>
+<li>A message a command sends only to say it is done (<code>Saved</code>,
+<code>Focused</code>) is the price of commands that are functions returning
+a message: a command with no message would spare them.</li>
+<li>examples/todo has no style sheet, and its test does not compare
+it with TodoMVC's own test suite, which is a download.</li>
 </ul>
 </li>
 <li><strong>Desktop.</strong> Whether the same <code>ui.Node</code> could drive deox-gtk's

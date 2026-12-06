@@ -98,7 +98,7 @@ let w = xs[i] as f32 * scale            // widening is exact
 let y: bf16 = (x as bf16) * k           // one rounding, in bf16
 let raw = h.to_bits()                   // 0x2E66, a u16
 let back = f16.from_bits(raw)
-print(f"{f16.max} {f16.epsilon}")       // 65504 0.000976562</pre>
+println(f"{f16.max} {f16.epsilon}")       // 65504 0.000976562</pre>
 <ul>
 <li><strong>Arithmetic.</strong> <code>+ - * /</code> and unary <code>-</code>, the comparisons, <code>==</code> by
 IEEE 754, hashing as the other floats hash. No <code>%</code>, as for floats.

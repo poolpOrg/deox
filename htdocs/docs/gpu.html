@@ -145,7 +145,7 @@ fn main() -&gt; Result[(), Error] {
     let xs = dev.upload([1.0, 2.0, 3.0, 4.0] as [4]f32)?   // gpu.Buffer[f32]
     let mut ys = dev.zeroed[f32](4)?
     dev.run(saxpy, 4, 2.0, &amp;xs, &amp;mut ys)?     // four invocations of saxpy
-    print(f"{ys.read()?}")                    // [2, 4, 6, 8]
+    println(f"{ys.read()?}")                    // [2, 4, 6, 8]
     return Ok(())
 }</pre>
 <ul>

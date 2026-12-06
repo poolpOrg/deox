@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/todo/page_wasi.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › examples › todo › <b>page_wasi.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../../playground.html?example=examples/todo/page_wasi.dx">Run in the playground</a> <a class="btn" href="page_wasi.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// The to-do list in a page: what its commands call there (the list
+// kept in localStorage, the focus given to the field being edited, the
+// address's fragment read), and main, which runs the component.
+//
+// Opened with ?arg=selftest, a task of the page uses the list as a
+// person would and writes what it found below it, then stops the
+// component: how cmd/deox's TestTodoBrowser drives it in a headless
+// browser.
+
+import "dom"
+import "js"
+import "os"
+import "strings"
+import "ui"
+
+const storage_key = "todos-deox"
+
+// Keeps the list, as update asked.
+fn save(text: string) -&gt; Msg {
+    dom.storage().set(storage_key, text)
+    return Saved
+}
+
+// Gives the focus to the field #id once the render that makes it has
+// happened.
+fn focus(id: string) -&gt; Msg {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+    if let Some(field) = dom.by_id(id) {
+        let none = [js.Value][]
+        let _ = field.value().call("focus", none[..])
+    }
+    return Focused
+}
+
+// What follows the # of the page's address.
+fn fragment() -&gt; string {
+    let href = dom.location()
+    for i in 0..href.len() {
+        if href[i] == '#' as u8 { return href[i + 1..] }
+    }
+    return ""
+}
+
+fn route() -&gt; Msg =&gt; Route(fragment: fragment())
+
+fn quit() -&gt; Msg =&gt; Quit
+
+fn main() {
+    let mount = dom.create("div")
+    dom.body().append(mount)
+    let args = os.args()
+    let selftest = (args.get(1) or "") == "selftest"
+    let mut first = [ui.Cmd[Msg]][]
+    // The address is heard from now on: a click on a filter changes
+    // its fragment.
+    first.push(ui.on_window("hashchange", route))
+    if selftest {
+        dom.storage().remove(storage_key)
+        first.push(ui.on_window("todo-selftest-done", quit))
+        discard js.promise(fn() -&gt; Result[(), Error] {
+            let verdict = use_the_page()
+            let p = dom.create("p")
+            p.set_attr("id", "selftest")
+            p.set_text(verdict)
+            dom.body().append(p)
+            send_window("todo-selftest-done")
+            return Ok(())
+        })
+    }
+    let app = restore(dom.storage().get(storage_key) or "", fragment())
+    discard ui.start(mount, app, ui.batch(first))
+}
+
+// ---------------------------------------------------------------------
+// The selftest: the page used as by a person.
+
+fn element(id: string) -&gt; dom.Element =&gt; dom.by_id(id) or panic(f"the page has no #{id}")
+
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn event(kind: string, name: string, key: string) -&gt; js.Value {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    if key != "" { init.set("key", js.Value.from_string(key)) }
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    return js.global().get(kind).new(args[..]) or panic(f"no {kind}")
+}
+
+fn dispatch(id: string, ev: js.Value) {
+    let mut args = [js.Value][]
+    args.push(ev.copy())
+    let _ = element(id).value().call("dispatchEvent", args[..])
+    settle()
+}
+
+fn send_window(name: string) {
+    let mut args = [js.Value][]
+    args.push(event("Event", name, ""))
+    let _ = js.global().call("dispatchEvent", args[..])
+}
+
+fn type_in(id: string, text: string) {
+    element(id).set_property("value", js.Value.from_string(text))
+    dispatch(id, event("Event", "input", ""))
+}
+
+fn press(id: string, key: string) =&gt; dispatch(id, event("KeyboardEvent", "keydown", key))
+
+fn click(id: string) {
+    let none = [js.Value][]
+    let _ = element(id).value().call("click", none[..])
+    settle()
+}
+
+fn go(to: string) {
+    js.global().get("location").set("hash", js.Value.from_string(to))
+    settle()
+}
+
+// The titles the list shows, in order, each with x when it is ticked.
+fn shown() -&gt; string {
+    let list = match dom.by_id("todo-list") {
+        Some(l) =&gt; l
+        None    =&gt; return "(no list)"
+    }
+    let mut parts = [string][]
+    for i in 0..list.len() {
+        let li = list.child(i) or panic("no row")
+        let done = (li.attr("class") or "") == "completed"
+        let mark = if done { "x" } else { "-" }
+        let view = li.child(0) or panic("no view")
+        let label = view.child(1) or panic("no label")
+        parts.push(f"{mark}{label.text()}")
+    }
+    return strings.join(parts, " ")
+}
+
+fn active_id() -&gt; string {
+    return js.global().get("document").get("activeElement").get("id").as_string() or ""
+}
+
+fn use_the_page() -&gt; string {
+    let mut wrong = [string][]
+    settle()
+    if shown() != "(no list)" { wrong.push(f"an empty list shows {shown()}") }
+    type_in("new-todo", "milk")
+    press("new-todo", "Enter")
+    type_in("new-todo", "  bread ")
+    press("new-todo", "Enter")
+    type_in("new-todo", "eggs")
+    press("new-todo", "Enter")
+    type_in("new-todo", "   ")
+    press("new-todo", "Enter")
+    if shown() != "-milk -bread -eggs" { wrong.push(f"three added: {shown()}") }
+    if (element("new-todo").property("value").as_string() or "?") != "" { wrong.push("the field is not cleared") }
+    click("toggle-1")
+    if shown() != "-milk xbread -eggs" { wrong.push(f"one ticked: {shown()}") }
+    if element("todo-count").text() != "2 items left" { wrong.push(f"the count reads {element("todo-count").text()}") }
+    if (dom.storage().get(storage_key) or "") != " milk\nxbread\n eggs" { wrong.push("the list is not kept as it is") }
+    // The address chooses what is shown.
+    go("#/active")
+    if shown() != "-milk -eggs" { wrong.push(f"the active ones: {shown()}") }
+    go("#/completed")
+    if shown() != "xbread" { wrong.push(f"the completed ones: {shown()}") }
+    go("#/")
+    if shown() != "-milk xbread -eggs" { wrong.push(f"all again: {shown()}") }
+    // A double click edits: the field has the focus, Enter keeps.
+    dispatch("title-0", event("MouseEvent", "dblclick", ""))
+    if active_id() != "edit-0" { wrong.push(f"the focus is on #{active_id()}, not the field being edited") }
+    type_in("edit-0", "oat milk")
+    press("edit-0", "Enter")
+    if shown() != "-oat milk xbread -eggs" { wrong.push(f"edited: {shown()}") }
+    // Escape drops the change.
+    dispatch("title-2", event("MouseEvent", "dblclick", ""))
+    type_in("edit-2", "no eggs")
+    press("edit-2", "Escape")
+    if shown() != "-oat milk xbread -eggs" { wrong.push(f"an edit dropped: {shown()}") }
+    // Leaving the field keeps the change, and an empty title removes.
+    dispatch("title-2", event("MouseEvent", "dblclick", ""))
+    type_in("edit-2", "six eggs")
+    let none = [js.Value][]
+    let _ = element("edit-2").value().call("blur", none[..])
+    settle()
+    if shown() != "-oat milk xbread -six eggs" { wrong.push(f"an edit left: {shown()}") }
+    dispatch("title-2", event("MouseEvent", "dblclick", ""))
+    type_in("edit-2", " ")
+    press("edit-2", "Enter")
+    if shown() != "-oat milk xbread" { wrong.push(f"an empty title: {shown()}") }
+    click("toggle-all")
+    if shown() != "xoat milk xbread" { wrong.push(f"all ticked: {shown()}") }
+    click("toggle-all")
+    click("toggle-0")
+    click("clear-completed")
+    if shown() != "-bread" { wrong.push(f"the done ones cleared: {shown()}") }
+    if (dom.storage().get(storage_key) or "") != " bread" { wrong.push(f"kept at the end: {dom.storage().get(storage_key) or ""}") }
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

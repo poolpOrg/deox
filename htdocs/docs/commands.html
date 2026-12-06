@@ -253,7 +253,7 @@ import "time"
 let host = os.env("BACKUP_HOST") or "backup.internal"
 let logs = os.glob("/var/log/app/*.log")?
 if logs.len() == 0 {
-    print("nothing to archive")
+    println("nothing to archive")
     return Ok
 }
 let out = f"/tmp/logs-{time.unix()}.tar.gz"

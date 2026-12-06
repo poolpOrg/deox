@@ -99,13 +99,13 @@ fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] {
 
 fn main() {
     let v = speed(100.0, 9.58)
-    print(f"{math.round(v as f64 * 100.0) / 100.0} m/s")
-    print(f"{math.round(kinetic(94.0, v) as f64)} J")
+    println(f"{math.round(v as f64 * 100.0) / 100.0} m/s")
+    println(f"{math.round(kinetic(94.0, v) as f64)} J")
     let limit: f64[kmh] = 50.0
     let in_si = f64[si.m / si.s].rescale(limit)
-    print(f"{math.round(in_si as f64 * 100.0) / 100.0} m/s")
+    println(f"{math.round(in_si as f64 * 100.0) / 100.0} m/s")
     let laps: [3]f64[si.s] = [61.0, 59.5, 60.5]
-    print(f"{mean(laps[..])} s")
+    println(f"{mean(laps[..])} s")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/units_trip.dx">Run in the playground</a></p>
 <pre class="code">10.44 m/s
@@ -123,10 +123,10 @@ multiplication by a time looks like:</p>
 fn main() {
     let d: f64[si.m] = 100.0
     let t: f64[si.s] = 9.58
-    print(f"{d + t}")
+    println(f"{d + t}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/units_mixed.dx">See the error in the playground</a></p>
-<pre class="code">code/units_mixed.dx:6:16: cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides; see docs/chapters/units.md
+<pre class="code">code/units_mixed.dx:6:18: cannot add f64[m] and f64[s]: the units differ by m/s; + needs one unit on both sides; see docs/chapters/units.md
 1 error(s)</pre>
 <p>Two scales of one dimension added without a rescale:</p>
 <pre class="code" data-lang="dx">import si "units/si"
@@ -134,10 +134,10 @@ fn main() {
 fn main() {
     let run: f64[si.km] = 5.0
     let walk: f64[si.m] = 800.0
-    print(f"{run + walk}")
+    println(f"{run + walk}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/units_scale.dx">See the error in the playground</a></p>
-<pre class="code">code/units_scale.dx:6:18: cannot add f64[km] and f64[m]: 1 m is 0.001 km; rescale one side, f64[km].rescale(x); see docs/chapters/units.md
+<pre class="code">code/units_scale.dx:6:20: cannot add f64[km] and f64[m]: 1 m is 0.001 km; rescale one side, f64[km].rescale(x); see docs/chapters/units.md
 1 error(s)</pre>
 </main>
 </div>

@@ -168,8 +168,8 @@ fn vdp(mu: f64) -&gt; fn(f64, []f64, mut []f64) {
 
 let sol = ode.solve(vdp(1000.0), 0.0, 3000.0, [2.0, 0.0],
                     ode.Options{ method: ode.Method.Radau, rtol: 1e-6, atol: 1e-9 })?
-print(f"{sol.len()} steps, y(3000) = {sol.last()[0]}")
-print(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")</pre>
+println(f"{sol.len()} steps, y(3000) = {sol.last()[0]}")
+println(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")</pre>
 <ul>
 <li><strong>The right-hand side writes into a slice.</strong> <code>f(t, y, dy)</code> fills
 <code>dy</code>, as Hairer's codes and C's GSL do, rather than returning a new
@@ -504,7 +504,7 @@ build, as BLAS was for std/linalg.</p>
 let x = f.solve(b[..])?
 let r = sparse.cg(a, b[..], sparse.Jacobi.of(a), sparse.tol(1e-10, 0.0))?
 let g = sparse.gmres(a, b[..], sparse.Ilu0.of(a)?, sparse.tol(1e-8, 0.0).restart(30))?
-print(f"{r.iterations} iterations, residual {r.residual}")</pre>
+println(f"{r.iterations} iterations, residual {r.residual}")</pre>
 <ul>
 <li>
 <p><strong>A direct LU</strong>, <code>sparse.lu(a)</code> on a <code>Csc</code>, left-looking with
@@ -609,7 +609,7 @@ is SciPy's <code>integrate</code> without its ODE half, which std/ode already is
 <pre class="code">import "quad"
 
 let r = quad.quad(fn(x: f64) =&gt; math.exp(-x * x), 0.0, math.inf())?
-print(f"{r.value} ± {r.error} in {r.evals} evaluations")   // √π / 2
+println(f"{r.value} ± {r.error} in {r.evals} evaluations")   // √π / 2
 
 let g = quad.gauss_legendre(8)
 let s = g.integrate(fn(x: f64) =&gt; x * x * x * x, -1.0, 1.0)  // 2/5, to rounding</pre>
@@ -653,7 +653,7 @@ let r = optimize.root_scalar(fn(x: f64) =&gt; math.cos(x) - x, 0.0, 1.0)?
 
 // A minimum of Rosenbrock's function from (-1.2, 1), by BFGS.
 let m = optimize.minimize(rosen, [-1.2, 1.0], optimize.bfgs().grad(rosen_grad))?
-print(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")</pre>
+println(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")</pre>
 <ul>
 <li><strong>One variable.</strong> <code>root_scalar(f, a, b, opts)</code> is Brent's method on
 a bracket where <code>f</code> changes sign, as SciPy's <code>brentq</code>, with its
@@ -708,7 +708,7 @@ program falls back on.</li>
 <pre class="code">import "interp"
 
 let s = interp.cubic(xs[..], ys[..], interp.Bc.NotAKnot)?
-print(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
+println(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
 let p = interp.pchip(xs[..], ys[..])?          // no overshoot
 let l = interp.linear(xs[..], ys[..])?</pre>
 <ul>

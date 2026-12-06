@@ -94,16 +94,16 @@ fn main() {
     let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
     let b = Simd[f32, 4].splat(0.5)
     let c = a * b + a
-    print(f"{c}, lane 2 is {c[2]}")
+    println(f"{c}, lane 2 is {c[2]}")
     let lo = Simd[f32, 4].splat(2.0)
-    print(f"clamped: {c.lt(lo).choose(lo, c)}")
+    println(f"clamped: {c.lt(lo).choose(lo, c)}")
     let mut xs = [f32][]
     let mut ys = [f32][]
     for k in 0..20 {
         xs.push(k as f32)
         ys.push(2.0)
     }
-    print(f"dot: {dot(xs[..], ys[..])}")
+    println(f"dot: {dot(xs[..], ys[..])}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/simd_dot.dx">Run in the playground</a></p>
 <pre class="code">[1.5, 3, 4.5, 6], lane 2 is 4.5
@@ -113,17 +113,17 @@ dot: 380</pre>
 <p>A vector multiplied by a plain number:</p>
 <pre class="code" data-lang="dx">fn main() {
     let v: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
-    print(f"{v * 2.0}")
+    println(f"{v * 2.0}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/simd_scalar.dx">See the error in the playground</a></p>
-<pre class="code">code/simd_scalar.dx:3:16: cannot apply * to Simd[f32, 4] and untyped float; both operands of * have one type: write v * Simd[f32, 4].splat(k); see docs/chapters/simd.md
+<pre class="code">code/simd_scalar.dx:3:18: cannot apply * to Simd[f32, 4] and untyped float; both operands of * have one type: write v * Simd[f32, 4].splat(k); see docs/chapters/simd.md
 1 error(s)</pre>
 <p>Two vectors compared with <code>&lt;</code>:</p>
 <pre class="code" data-lang="dx">fn main() {
     let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
     let b = Simd[f32, 4].splat(2.5)
     if a &lt; b {
-        print("less")
+        println("less")
     }
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/simd_order.dx">See the error in the playground</a></p>
@@ -132,7 +132,7 @@ dot: 380</pre>
 <p>A number of lanes that is not a power of two:</p>
 <pre class="code" data-lang="dx">fn main() {
     let v: Simd[f32, 3] = [1.0, 2.0, 3.0]
-    print(f"{v}")
+    println(f"{v}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/simd_width.dx">See the error in the playground</a></p>
 <pre class="code">code/simd_width.dx:2:12: Simd[f32, 3]: a Simd has a power of two lanes; write Simd[f32, 4] and leave a lane unused; see docs/chapters/simd.md

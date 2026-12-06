@@ -78,7 +78,7 @@ number type <code>T</code>, operated on together. It is declared as <code>List</
 let b = Simd[f32, 4].splat(0.5)
 let c = a * b + a                              // lane by lane, two roundings
 let x = c[2]                                   // a lane, as an array's element
-print(f"{c}")                                  // [1.5, 3, 4.5, 6]</pre>
+println(f"{c}")                                  // [1.5, 3, 4.5, 6]</pre>
 <ul>
 <li><strong>Lanes.</strong> <code>T</code> is a fixed-width number: <code>i8</code> to <code>i64</code>, <code>u8</code> to <code>u64</code>,
 <code>f32</code> or <code>f64</code>. Not <code>int</code>, which means "an ordinary number" (§4.1)

@@ -147,7 +147,7 @@ let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
 let w = tensor.full[f32]([3, 2], 0.5)
 let y = x.matmul(w)                     // [2, 2]
 let z = (y + y) * 0.5 - y               // element by element, all zeros
-print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5</pre>
+println(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5</pre>
 <ul>
 <li><strong>The element type is in the type.</strong> <code>Tensor[T: numeric]</code>: <code>f32</code>,
 <code>f64</code>, the integers, and <code>f16</code> and <code>bf16</code> once #79 is in. <code>x + y</code> on

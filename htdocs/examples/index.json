@@ -421,6 +421,34 @@
   "kind": "example"
  },
  {
+  "name": "page_other",
+  "file": "examples/todo/page_other.dx",
+  "title": "",
+  "wasm": false,
+  "kind": "example"
+ },
+ {
+  "name": "page_wasi",
+  "file": "examples/todo/page_wasi.dx",
+  "title": "The to-do list in a page: what its commands call there (the list kept in localStorage, the focus given to the field being edited, the address's fragment read), and main, which runs the component.",
+  "wasm": false,
+  "kind": "example"
+ },
+ {
+  "name": "todo",
+  "file": "examples/todo/todo.dx",
+  "title": "The to-do list every front-end framework is shown with (TodoMVC), as a component of std/ui (docs/components.md).",
+  "wasm": false,
+  "kind": "example"
+ },
+ {
+  "name": "todo_test",
+  "file": "examples/todo/todo_test.dx",
+  "title": "The to-do list without a page: messages go to update, and the state and the HTML of the view are what they should be.",
+  "wasm": false,
+  "kind": "example"
+ },
+ {
   "name": "tone",
   "file": "examples/tone.dx",
   "title": "A sine on the default audio output, at a frequency the main task sets while the audio thread plays it.",

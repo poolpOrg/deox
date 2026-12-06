@@ -224,7 +224,7 @@ lacks is a way to choose the groups and to see the outcome:</p>
 <pre class="code">let mut cfg = tls.config()
 cfg.groups = ["X25519MLKEM768", "X25519"]   // OpenSSL's names, in order
 let conn = tls.dial("example.com:443", cfg)?
-print(conn.group())                          // "X25519MLKEM768"</pre>
+println(conn.group())                          // "X25519MLKEM768"</pre>
 <p><code>groups</code> empty means the library's default, as today.
 <code>SSL_CTX_set1_groups_list</code> takes the list; an unknown name is an
 error at <code>dial</code> or <code>listen</code> with the library's reason, so a program

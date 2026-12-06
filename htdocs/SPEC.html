@@ -5953,7 +5953,7 @@ at once.</li>
 </ul>
 <p>An <code>onexit</code> or <code>onerror</code> statement is run as it is written when the
 scope exits: its operands are read then, not when the <code>onexit</code> is
-reached, so <code>let mut x = 1; onexit print(f"{x}"); x = 2</code> prints 2. This is
+reached, so <code>let mut x = 1; onexit println(f"{x}"); x = 2</code> prints 2. This is
 where deox departs from Go. What a pending <code>onexit</code> names is borrowed by
 it until it runs: such a variable may be assigned but not moved from.</p>
 <p>A panic while unwinding, in a destructor or an <code>onexit</code>, prints its own

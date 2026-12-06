@@ -55,16 +55,16 @@ fn main() {
     let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
     let b = Simd[f32, 4].splat(0.5)
     let c = a * b + a
-    print(f"{c}, lane 2 is {c[2]}")
+    println(f"{c}, lane 2 is {c[2]}")
     let lo = Simd[f32, 4].splat(2.0)
-    print(f"clamped: {c.lt(lo).choose(lo, c)}")
+    println(f"clamped: {c.lt(lo).choose(lo, c)}")
     let mut xs = [f32][]
     let mut ys = [f32][]
     for k in 0..20 {
         xs.push(k as f32)
         ys.push(2.0)
     }
-    print(f"dot: {dot(xs[..], ys[..])}")
+    println(f"dot: {dot(xs[..], ys[..])}")
 }
 </pre>
 </main>
