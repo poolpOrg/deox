@@ -83,7 +83,13 @@ fn on_device(dev: gpu.Device, xs: tensor.Tensor[f32], labels: []int, ws: []tenso
     let mut g = grad.on(back)
     let mut p = [grad.Var][]
     for w in up.into_iter() { p.push(g.param(w)) }
-    let (loss, ms) = train(&g, p[..], ux, labels, steps, 0.5)?
+    // The device's operations are recorded and submitted together
+    // (docs/tensors.md, step 21): the time is taken once the last have
+    // run.
+    let t0 = time.now()
+    let (loss, _) = train(&g, p[..], ux, labels, steps, 0.5)?
+    dev.flush()?
+    let ms = ((time.now() - t0) as f64) / 1e6 / (steps as f64)
     return Ok((g.value(loss).to_host()?.data()[0], ms))
 }
 
