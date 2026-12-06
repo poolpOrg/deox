@@ -45,19 +45,19 @@ fn back(xs: []f64) -> float {
 
 fn main() {
     let mut fs: List[float] = [1.5, 2.5, 4.0]
-    print(f"{total(fs[..])} {total(fs[1..])}")
+    println(f"{total(fs[..])} {total(fs[1..])}")
     scale(&fs[..])
-    print(f"{fs} {total(fs[..])}")
+    println(f"{fs} {total(fs[..])}")
     scale(&fs[1..2])
-    print(f"{fs}")
+    println(f"{fs}")
     let mut ns: List[int] = [1, 2, 3, 40]
-    print(f"{count(&ns[..])} {ns}")
+    println(f"{count(&ns[..])} {ns}")
     let ds: List[f64] = [0.25, 8.0, 0.5]
-    print(f"{back(ds[..])} {(ds[..] as []float).len()}")
+    println(f"{back(ds[..])} {(ds[..] as []float).len()}")
     let view = fs[..] as []f64
-    print(f"{view.len()} {view[2]} {sum_f64(view[..2])}")
+    println(f"{view.len()} {view[2]} {sum_f64(view[..2])}")
     let mut gs: List[float] = [1.0, 2.0, 3.0]
     let mut w = gs[..]
     narrow(&(w as []f64))
-    print(f"{w.len()} {gs}")
+    println(f"{w.len()} {gs}")
 }

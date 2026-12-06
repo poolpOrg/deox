@@ -3,7 +3,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 interface Named {
     fn title() -> string
@@ -30,12 +30,12 @@ let mut evaluated: int = 0
 
 fn limit() -> int {
     evaluated += 1
-    print(f"limit #{evaluated}")
+    println(f"limit #{evaluated}")
     return 30
 }
 
 fn tag(s: string) -> Noisy {
-    print(f"tag {s}")
+    println(f"tag {s}")
     return Noisy{ name: s.copy() }
 }
 
@@ -151,76 +151,76 @@ fn bump(n: mut int) -> int {
 }
 
 fn main() {
-    print(connect("a"))
-    print(connect("b", 5))
-    print(connect("c", retries: 1))
-    print(connect(retries: 9, addr: "d", timeout: 8))
-    print(f"evaluated {evaluated}")
+    println(connect("a"))
+    println(connect("b", 5))
+    println(connect("c", retries: 1))
+    println(connect(retries: 9, addr: "d", timeout: 8))
+    println(f"evaluated {evaluated}")
 
-    print(greet())
-    print(greet("you"))
-    print(greet(from: tag("me")))
-    print("after greet")
+    println(greet())
+    println(greet("you"))
+    println(greet(from: tag("me")))
+    println("after greet")
 
-    print(f"{seeded()} {seeded(List.filled(3, 1))}")
-    print(f"{scaled(4)} {scaled(1.5, 3)} {scaled(2, times: 5)}")
-    print(f"{depth()} {depth(5)}")
-    print(Conn.open("example"))
-    print(Conn.open("example", 8080))
+    println(f"{seeded()} {seeded(List.filled(3, 1))}")
+    println(f"{scaled(4)} {scaled(1.5, 3)} {scaled(2, times: 5)}")
+    println(f"{depth()} {depth(5)}")
+    println(Conn.open("example"))
+    println(Conn.open("example", 8080))
     let c = Conn{ host: "ex" }
-    print(c.get())
-    print(c.get("/x"))
-    print(c.get(tries: 4))
+    println(c.get())
+    println(c.get("/x"))
+    println(c.get(tries: 4))
 
     // A function value has the function's type: every argument, the
     // variadic part as a slice.
     let f = connect
-    print(f("e", 1, 2))
+    println(f("e", 1, 2))
     let g = sum
-    print(f"{g([4, 5])}")
+    println(f"{g([4, 5])}")
 
     let a = f"a{1}"
     let b = f"bb{2}"
-    print(f"{total("x", a, b)} {total("x")} {total("xy", a)}")
-    print(f"{a} {b}")
-    print(f"{sum()} {sum(1)} {sum(1, 2, 3)} {sum(sum(1, 2), sum(), sum(3))}")
+    println(f"{total("x", a, b)} {total("x")} {total("xy", a)}")
+    println(f"{a} {b}")
+    println(f"{sum()} {sum(1)} {sum(1, 2, 3)} {sum(sum(1, 2), sum(), sum(3))}")
 
     let mut xs = [int][]
     xs.push(4)
     xs.push(5)
     let arr = [1, 2, 3]
-    print(f"{sum(..xs)} {sum(..arr)} {sum(..[7, 8])} {sum(..xs[1..])} {sum(..[int][])}")
-    print(f"{largest(3, 9, 4)} {largest(2.5)} {largest("b", "a", "c")}")
+    println(f"{sum(..xs)} {sum(..arr)} {sum(..[7, 8])} {sum(..xs[1..])} {sum(..[int][])}")
+    println(f"{largest(3, 9, 4)} {largest(2.5)} {largest("b", "a", "c")}")
 
     let n1 = Noisy{ name: "one" }
-    print(names(n1, tag("tmp"), n1, tag("other")))
-    print("after names")
-    print(names())
+    println(names(n1, tag("tmp"), n1, tag("other")))
+    println("after names")
+    println(names())
 
     let cat: Named = Cat{ name: "tom" }
     let dog: Named = Dog{ age: 3 }
-    print(titles(cat, dog, cat))
-    print(f"{present(Some(1), None, Some(3))} {present()}")
+    println(titles(cat, dog, cat))
+    println(f"{present(Some(1), None, Some(3))} {present()}")
     let k = 10
-    print(f"{apply(1)} {apply(1, fn(v) => v + k, fn(v) => v * 2)}")
-    print(f"{longest(a, b, "c").len()} {longest(a, b)}")
+    println(f"{apply(1)} {apply(1, fn(v) => v + k, fn(v) => v * 2)}")
+    println(f"{longest(a, b, "c").len()} {longest(a, b)}")
 
     let mut counter = Counter{ hits: 0, name: "c" }
     counter.add()
     counter.add(1, 2, 3)
     counter.add(..arr)
-    print(f"{counter.hits}")
+    println(f"{counter.hits}")
 
     let h = ref mut Counter{ hits: 1, name: f"h{1}" }
     let h2 = ref mut Counter{ hits: 2, name: f"h{2}" }
-    print(f"{total(h.name, h2.name, h.name)} {sum(h.hits, h2.hits)}")
+    println(f"{total(h.name, h2.name, h.name)} {sum(h.hits, h2.hits)}")
     h.add(h2.hits, 5)
-    print(f"{h.hits}")
+    println(f"{h.hits}")
 
     let mut n = 1
-    print(f"{sum(n, bump(&n), n)}")
-    print(f"{count_all(xs, List.filled(3, 0), xs)}")
+    println(f"{sum(n, bump(&n), n)}")
+    println(f"{count_all(xs, List.filled(3, 0), xs)}")
     assert(evaluated == 2)
     assert(sum(1, 2) == 3, "a message of the caller's")
-    print("end")
+    println("end")
 }
