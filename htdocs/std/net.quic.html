@@ -211,10 +211,13 @@ are nanoseconds, as there.</p>
 <ul>
 <li><a href="#Stream.id"><code>pub fn (s: Stream) id() -&gt; u64</code></a></li>
 <li><a href="#Stream.read"><code>pub fn (s: mut Stream) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Stream.read_until"><code>pub fn (s: mut Stream) read_until(max: int, stop: chan ()) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Stream.write"><code>pub fn (s: mut Stream) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Stream.close_write"><code>pub fn (s: mut Stream) close_write()</code></a></li>
 <li><a href="#Stream.reset"><code>pub fn (s: mut Stream) reset(code: u64)</code></a></li>
 <li><a href="#Stream.stop_sending"><code>pub fn (s: mut Stream) stop_sending(code: u64)</code></a></li>
+<li><a href="#Stream.split"><code>pub fn (s: own Stream) split() -&gt; (SendStream, RecvStream)</code></a></li>
+<li><a href="#Stream.on_drop"><code>pub fn (s: mut Stream) on_drop(code: u64)</code></a></li>
 </ul>
 </li>
 <li><a href="#SendStream"><code>pub struct SendStream { ... }</code></a>
@@ -223,13 +226,17 @@ are nanoseconds, as there.</p>
 <li><a href="#SendStream.write"><code>pub fn (s: mut SendStream) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#SendStream.close_write"><code>pub fn (s: mut SendStream) close_write()</code></a></li>
 <li><a href="#SendStream.reset"><code>pub fn (s: mut SendStream) reset(code: u64)</code></a></li>
+<li><a href="#SendStream.on_drop"><code>pub fn (s: mut SendStream) on_drop(code: u64)</code></a></li>
+<li><a href="#SendStream.stopped"><code>pub fn (s: SendStream) stopped() -&gt; chan ()</code></a></li>
 </ul>
 </li>
 <li><a href="#RecvStream"><code>pub struct RecvStream { ... }</code></a>
 <ul>
 <li><a href="#RecvStream.id"><code>pub fn (s: RecvStream) id() -&gt; u64</code></a></li>
 <li><a href="#RecvStream.read"><code>pub fn (s: mut RecvStream) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#RecvStream.read_until"><code>pub fn (s: mut RecvStream) read_until(max: int, stop: chan ()) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#RecvStream.stop_sending"><code>pub fn (s: mut RecvStream) stop_sending(code: u64)</code></a></li>
+<li><a href="#RecvStream.on_drop"><code>pub fn (s: mut RecvStream) on_drop(code: u64)</code></a></li>
 </ul>
 </li>
 <li><a href="#Listener"><code>pub struct Listener { ... }</code></a>
@@ -654,6 +661,13 @@ sending, so that the peer does not wait for it.</p>
 <p>Up to max bytes, waiting until at least one is there; &#34;&#34; at the
 peer&#39;s FIN. A reset stream is an error.</p>
 </div>
+<h4 id="Stream.read_until"><a href="#Stream.read_until">fn (Stream) read_until</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Stream">Stream</a>) read_until(max: int, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>read, given up with io.Error.Cancelled once stop receives or closes
+while it waits; the stream is then read no more, as after
+stop_sending.</p>
+</div>
 <h4 id="Stream.write"><a href="#Stream.write">fn (Stream) write</a></h4>
 <div class="method">
 <pre>pub fn (s: mut <a href="#Stream">Stream</a>) write(data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
@@ -674,6 +688,23 @@ shut. A stream the peer stopped is an error.</p>
 <div class="method">
 <pre>pub fn (s: mut <a href="#Stream">Stream</a>) stop_sending(code: u64)</pre>
 <p>Asks the peer to stop sending, with a code (STOP_SENDING).</p>
+</div>
+<h4 id="Stream.split"><a href="#Stream.split">fn (Stream) split</a></h4>
+<div class="method">
+<pre>pub fn (s: own <a href="#Stream">Stream</a>) split() -&gt; (<a href="#SendStream">SendStream</a>, <a href="#RecvStream">RecvStream</a>)</pre>
+<p>The stream as two halves, the one that sends and the one that
+reads, which may go to different tasks: a response written while
+its request is still read. Each half dropped before its direction
+is finished lets go of that direction alone, as a whole stream
+lets go of both: what it sends is reset, what it reads is stopped.</p>
+</div>
+<h4 id="Stream.on_drop"><a href="#Stream.on_drop">fn (Stream) on_drop</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#Stream">Stream</a>) on_drop(code: u64)</pre>
+<p>Sets the application&#39;s code that a drop resets the stream and asks
+the peer to stop with, where it is not finished: 0 unless set. A
+protocol on QUIC has codes of its own (HTTP/3&#39;s
+H3_REQUEST_CANCELLED).</p>
 </div>
 <h3 id="SendStream"><a href="#SendStream">struct SendStream</a></h3>
 <pre>pub struct SendStream {
@@ -700,6 +731,19 @@ shut. A stream the peer stopped is an error.</p>
 <pre>pub fn (s: mut <a href="#SendStream">SendStream</a>) reset(code: u64)</pre>
 <p>Abandons the stream, with a code.</p>
 </div>
+<h4 id="SendStream.on_drop"><a href="#SendStream.on_drop">fn (SendStream) on_drop</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#SendStream">SendStream</a>) on_drop(code: u64)</pre>
+<p>The code a drop resets the stream with, as Stream.on_drop.</p>
+</div>
+<h4 id="SendStream.stopped"><a href="#SendStream.stopped">fn (SendStream) stopped</a></h4>
+<div class="method">
+<pre>pub fn (s: <a href="#SendStream">SendStream</a>) stopped() -&gt; chan ()</pre>
+<p>A channel closed once the stream can be sent on no more: the peer
+asked this side to stop (STOP_SENDING), the stream was reset or
+ended, or the connection is over. What waits to make the next piece
+of what it sends waits on it too, to hear that nobody reads it.</p>
+</div>
 <h3 id="RecvStream"><a href="#RecvStream">struct RecvStream</a></h3>
 <pre>pub struct RecvStream {
     // private fields omitted
@@ -715,10 +759,20 @@ shut. A stream the peer stopped is an error.</p>
 <pre>pub fn (s: mut <a href="#RecvStream">RecvStream</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Up to max bytes, as Stream.read.</p>
 </div>
+<h4 id="RecvStream.read_until"><a href="#RecvStream.read_until">fn (RecvStream) read_until</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#RecvStream">RecvStream</a>) read_until(max: int, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>read, given up once stop receives or closes, as Stream.read_until.</p>
+</div>
 <h4 id="RecvStream.stop_sending"><a href="#RecvStream.stop_sending">fn (RecvStream) stop_sending</a></h4>
 <div class="method">
 <pre>pub fn (s: mut <a href="#RecvStream">RecvStream</a>) stop_sending(code: u64)</pre>
 <p>Asks the peer to stop sending, with a code.</p>
+</div>
+<h4 id="RecvStream.on_drop"><a href="#RecvStream.on_drop">fn (RecvStream) on_drop</a></h4>
+<div class="method">
+<pre>pub fn (s: mut <a href="#RecvStream">RecvStream</a>) on_drop(code: u64)</pre>
+<p>The code a drop stops the stream with, as Stream.on_drop.</p>
 </div>
 <h3 id="Listener"><a href="#Listener">struct Listener</a></h3>
 <pre>pub struct Listener {

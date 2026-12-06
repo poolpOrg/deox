@@ -43,12 +43,21 @@ dynamic table each way.</p>
 
 let cc = http3.dial(&#34;example.com:443&#34;, quic.config(http3.alpn()))?
 let resp = cc.send(http.request(&#34;GET&#34;, &#34;https://example.com/&#34;, &#34;&#34;)?)?</code></pre>
+<p>Bodies stream both ways (body.dx): ClientConn.open returns at the
+response&#39;s head with a Body to read as it arrives, a streaming
+request goes out as its producer makes it, a StreamHandler
+(serve_streams) reads a request&#39;s body as it arrives, and a
+streaming response goes out as its producer makes it.</p>
 <p>A connection has a control stream each way, which carries SETTINGS
 first and GOAWAY when a side goes away; each request is a
 bidirectional stream of a HEADERS frame, DATA frames and the
 trailers&#39; HEADERS. A peer that breaks the protocol closes the
 connection with an H3 error code; a malformed request is reset with
 H3_MESSAGE_ERROR and gets no response.</p>
+<p>Bodies read as they arrive (docs/quic.md, step 11): a response&#39;s
+that ClientConn.open returns, and a request&#39;s that a StreamHandler
+is given, each the DATA frames of one stream, read from it as the
+caller reads, so that QUIC&#39;s flow control is the back-pressure.</p>
 <p>The client&#39;s end: a connection that any number of tasks send
 requests over, each on a stream of its own.</p>
 <p>What both sides of a connection do: this side&#39;s control stream,
@@ -86,24 +95,38 @@ handler in a task of its own, as net/http2&#39;s server does.</p>
 <li><a href="#connect"><code>pub fn connect(conn: own quic.Conn) -&gt; ClientConn!</code></a></li>
 <li><a href="#server"><code>pub fn server() -&gt; Server</code></a></li>
 <li><a href="#serve"><code>pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -&gt; ()!</code></a></li>
+<li><a href="#serve_streams"><code>pub fn serve_streams[H: StreamHandler + shareable + copyable](l: own quic.Listener, h: own H) -&gt; ()!</code></a></li>
 <li><a href="#serve_conn"><code>pub fn serve_conn[H: http.Handler + shareable + copyable](c: own quic.Conn, h: H)</code></a></li>
+<li><a href="#serve_stream_conn"><code>pub fn serve_stream_conn[H: StreamHandler + shareable + copyable](c: own quic.Conn, h: H)</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
 </ul>
 </li>
 <li><a href="#Limits"><code>pub struct Limits { ... }</code></a></li>
+<li><a href="#Body"><code>pub struct Body { ... }</code></a>
+<ul>
+<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: int) -&gt; string!</code></a></li>
+<li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Body.finished"><code>pub fn (b: Body) finished() -&gt; bool</code></a></li>
+<li><a href="#Body.ended"><code>pub fn (b: Body) ended() -&gt; chan ()</code></a></li>
+<li><a href="#Body.trailers"><code>pub fn (b: Body) trailers() -&gt; http.Headers</code></a></li>
+</ul>
+</li>
 <li><a href="#ClientConn"><code>pub struct ClientConn { ... }</code></a>
 <ul>
 <li><a href="#ClientConn.close"><code>pub fn (cc: ClientConn) close()</code></a></li>
 <li><a href="#ClientConn.send"><code>pub fn (cc: ClientConn) send(req: http.Request) -&gt; http.Response!</code></a></li>
+<li><a href="#ClientConn.open"><code>pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -&gt; (http.Response, Body)!</code></a></li>
 </ul>
 </li>
 <li><a href="#Server"><code>pub struct Server { ... }</code></a>
 <ul>
 <li><a href="#Server.serve"><code>pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -&gt; ()!</code></a></li>
+<li><a href="#Server.serve_streams"><code>pub fn (cfg: Server) serve_streams[H: StreamHandler + shareable + copyable](l: own quic.Listener, h: own H) -&gt; ()!</code></a></li>
 </ul>
 </li>
+<li><a href="#StreamHandler"><code>pub interface StreamHandler { ... }</code></a></li>
 </ul>
 <h2>Constants</h2>
 <h3 id="h3_no_error"><a href="#h3_no_error">let h3_no_error</a></h3>
@@ -186,9 +209,16 @@ names none.</p>
 <pre>pub fn serve[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](l: own <a href="net.quic.html#Listener">quic.Listener</a>, h: own H) -&gt; ()!</pre>
 <p>Serves the connections of a listener whose ALPN is alpn(), each
 request with h, until the listener fails.</p>
+<h3 id="serve_streams"><a href="#serve_streams">fn serve_streams</a></h3>
+<pre>pub fn serve_streams[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: own <a href="net.quic.html#Listener">quic.Listener</a>, h: own H) -&gt; ()!</pre>
+<p>Serves the connections of a listener as serve does, each request
+with h as soon as its head has arrived, its body read as it comes.</p>
 <h3 id="serve_conn"><a href="#serve_conn">fn serve_conn</a></h3>
 <pre>pub fn serve_conn[H: <a href="net.http.html#Handler">http.Handler</a> + shareable + copyable](c: own <a href="net.quic.html#Conn">quic.Conn</a>, h: H)</pre>
 <p>Serves one connection, whose handshake agreed on h3, until it ends.</p>
+<h3 id="serve_stream_conn"><a href="#serve_stream_conn">fn serve_stream_conn</a></h3>
+<pre>pub fn serve_stream_conn[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](c: own <a href="net.quic.html#Conn">quic.Conn</a>, h: H)</pre>
+<p>serve_conn, each request with a StreamHandler.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
@@ -225,6 +255,54 @@ request with h, until the listener fails.</p>
 }</pre>
 <p>How much of a message a side reads from its peer: net/http&#39;s limits,
 and the largest field section, which SETTINGS announces.</p>
+<h3 id="Body"><a href="#Body">struct Body</a></h3>
+<pre>pub struct Body {
+    // private fields omitted
+}</pre>
+<p>A body read as it arrives over its stream: a response&#39;s that
+ClientConn.open returned, or a request&#39;s that a StreamHandler is
+given. It is an io.Reader. A DATA frame is handed out a piece at a
+time as it comes, so neither end holds a body whole, and QUIC&#39;s
+window comes back as it is read. Dropping a body before its end
+stops its stream with H3_REQUEST_CANCELLED; a response&#39;s then also
+resets what its request still had to send.</p>
+<h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: int) -&gt; string!</pre>
+<p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
+end. A stream that ends short, by a reset or the end of the
+connection, fails with the error that ended it; one whose frames or
+length are wrong with Protocol, having stopped the stream or closed
+the connection as RFC 9114 says. A read given up by its stop
+(ClientConn.open&#39;s) fails with http&#39;s Cancelled, and the body is
+given up as a drop gives it up.</p>
+</div>
+<h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
+<div class="method">
+<pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<p>next as an io.Reader: an Io error is the stream&#39;s, any other is
+io.Error.Data with the message.</p>
+</div>
+<h4 id="Body.finished"><a href="#Body.finished">fn (Body) finished</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>) finished() -&gt; bool</pre>
+<p>Whether the body has been read to its end, or ended short.</p>
+</div>
+<h4 id="Body.ended"><a href="#Body.ended">fn (Body) ended</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>) ended() -&gt; chan ()</pre>
+<p>A request&#39;s Body, as a StreamHandler has it: a channel closed once
+the request&#39;s stream is over, whichever way: its response written,
+stopped by the client, or the connection gone. A handler that waits
+on something else selects on it too, so that it hears of a client
+that has gone before it has sent a response. A response&#39;s Body, from
+ClientConn.open, is never closed.</p>
+</div>
+<h4 id="Body.trailers"><a href="#Body.trailers">fn (Body) trailers</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Body">Body</a>) trailers() -&gt; <a href="net.http.html#Headers">http.Headers</a></pre>
+<p>The trailers that followed the body, once it is finished.</p>
+</div>
 <h3 id="ClientConn"><a href="#ClientConn">struct ClientConn</a></h3>
 <pre>pub struct ClientConn {
     // private fields omitted
@@ -242,7 +320,25 @@ copy is the same connection.</p>
 <p>Sends a request and waits for its response, whole: its status,
 headers, body and trailers. Interim responses are passed over. A
 request on a connection the server is going away from fails with
-Reset(H3_REQUEST_REJECTED) without being sent.</p>
+Reset(H3_REQUEST_REJECTED) without being sent. A streaming request
+(http.streaming_request) is sent as its producer makes it, as open
+sends it.</p>
+</div>
+<h4 id="ClientConn.open"><a href="#ClientConn.open">fn (ClientConn) open</a></h4>
+<div class="method">
+<pre>pub fn (cc: <a href="#ClientConn">ClientConn</a>) open(req: <a href="net.http.html#Request">http.Request</a>, stop: chan ()) -&gt; (<a href="net.http.html#Response">http.Response</a>, <a href="#Body">Body</a>)!</pre>
+<p>send that returns once the head of the response is in, with the body
+to read as it arrives: the response&#39;s body is &#34;&#34; and its trailers
+are the Body&#39;s, once it is finished. QUIC&#39;s window comes back as the
+body is read, so a server sends no more than a window ahead of the
+reader, and the body is not held to max_body. A streaming request&#39;s
+pieces go out in DATA frames as its producer makes them, from a task
+of the connection&#39;s, each once the one before is within the stream&#39;s
+window; the response may come before the request has ended. When
+stop receives or closes, the call, or a read of the body that waits,
+fails with http&#39;s Cancelled. Dropping the Body before its end stops
+the stream with H3_REQUEST_CANCELLED, and resets the request if it
+is still being sent.</p>
 </div>
 <h3 id="Server"><a href="#Server">struct Server</a></h3>
 <pre>pub struct Server {
@@ -259,6 +355,27 @@ accept fails, serve waits for the connections in progress to end
 before it returns, and cancelling the scope serve is called in
 cancels them.</p>
 </div>
+<h4 id="Server.serve_streams"><a href="#Server.serve_streams">fn (Server) serve_streams</a></h4>
+<div class="method">
+<pre>pub fn (cfg: <a href="#Server">Server</a>) serve_streams[H: <a href="#StreamHandler">StreamHandler</a> + shareable + copyable](l: own <a href="net.quic.html#Listener">quic.Listener</a>, h: own H) -&gt; ()!</pre>
+<p>serve_streams with this server&#39;s limits.</p>
+</div>
+<h3 id="StreamHandler"><a href="#StreamHandler">interface StreamHandler</a></h3>
+<pre>pub interface StreamHandler {
+    /// The response to req, whose body arrives in body. The server
+    /// calls it from a task per request, on its own copy of the
+    /// handler, so several calls may run at once.
+    fn open(req: <a href="net.http.html#Request">http.Request</a>, body: own <a href="#Body">Body</a>) -&gt; <a href="net.http.html#Response">http.Response</a>
+}</pre>
+<p>What serve_streams calls with each request, as soon as its head has
+arrived: the request, whose body is &#34;&#34;, and its body to read as it
+arrives. QUIC&#39;s window comes back as the handler reads, so a client
+sends no more than a window ahead of it, and the body is not held to
+max_body. The response may go before the body has ended: a streaming
+response whose producer owns the body answers a message with a
+message, and a handler that reads and writes at once reads in a task
+of its own. Dropping the body before its end stops the request&#39;s
+stream with H3_REQUEST_CANCELLED, and lets the rest go unread.</p>
 </main>
 
 </div>

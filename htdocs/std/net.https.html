@@ -64,8 +64,8 @@ it arrives, over either protocol, as http&#39;s does; a handler&#39;s
 streaming response (http.streaming) streams over either.</p>
 <p>HTTP/3 (h3.dx): serve_all answers over QUIC too, on the same port,
 and says so in Alt-Svc; the client sends to an origin that said so
-over HTTP/3, and over TCP when the QUIC handshake does not finish in
-time.</p>
+over HTTP/3, send and open alike, and over TCP when the QUIC
+handshake does not finish in time.</p>
 <p>Everything http bounds is bounded here by the same code: the
 client&#39;s limits and timeout, the server&#39;s limits and its header,
 body and write timeouts, the refusal of a message that can be read
@@ -313,8 +313,8 @@ redirects.</p>
 <div class="method">
 <pre>pub fn (c: <a href="#Client">Client</a>) open(req: own <a href="net.http.html#Request">http.Request</a>) -&gt; <a href="#Incoming">Incoming</a>!</pre>
 <p>send that returns once the head of the last response is in, with
-the body to read as it arrives (Body), over HTTP/1.1 or HTTP/2 as
-send would speak it. Redirects are followed as send follows them.
+the body to read as it arrives (Body), over HTTP/1.1, HTTP/2 or
+HTTP/3 as send would speak it. Redirects are followed as send follows them.
 The client&#39;s timeout covers the connections, the redirects and the
 head, and not the body, which ends with the server or when it is
 dropped. Inside a task scope the call and a read of the body that
@@ -338,16 +338,16 @@ the head or the body.</p>
     // private fields omitted
 }</pre>
 <p>The body of a response that open returned, read as it arrives:
-over HTTP/1.1, framed as http frames it, or over HTTP/2, one
-stream&#39;s DATA, whose window comes back as it is read. It is an
+over HTTP/1.1, framed as http frames it, or over HTTP/2 or HTTP/3,
+one stream&#39;s DATA, whose window comes back as it is read. It is an
 io.Reader. Dropping it closes its connection, or resets its HTTP/2
-stream.</p>
+stream, or stops its HTTP/3 one.</p>
 <h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
 <div class="method">
 <pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: int) -&gt; string!</pre>
 <p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
 end. The errors are those of its protocol: http&#39;s for a body cut
-short or framed wrong, http2&#39;s for a stream reset.</p>
+short or framed wrong, http2&#39;s or http3&#39;s for a stream reset.</p>
 </div>
 <h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
 <div class="method">
@@ -379,8 +379,8 @@ io.Error.Data with the message.</p>
     // private fields omitted
 }</pre>
 <p>A response whose body is read as it arrives: what open returns once
-the head is in, over HTTP/1.1 or HTTP/2, which http&#39;s Incoming
-cannot both be.</p>
+the head is in, over HTTP/1.1, HTTP/2 or HTTP/3, which http&#39;s
+Incoming cannot all be.</p>
 <h4 id="Incoming.ok"><a href="#Incoming.ok">fn (Incoming) ok</a></h4>
 <div class="method">
 <pre>pub fn (r: <a href="#Incoming">Incoming</a>) ok() -&gt; bool</pre>
