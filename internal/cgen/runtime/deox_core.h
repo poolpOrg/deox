@@ -88,6 +88,19 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deox needs a little-e
 #define DX_T_SHA512 ""
 #endif
 #if DX_CPU_KERNELS && defined(__x86_64__)
+/* A @cpu function with 256- or 512-bit registers leaves their upper
+ * halves zero when it ends, by any path (DX_CPU_ZEROUPPER first in its
+ * body: a local whose cleanup is vzeroupper). Left dirty, every SSE
+ * instruction that runs afterwards waits on them: on Intel's Xeons a
+ * test of SHA-512 took 30 times longer, and ML-DSA's five times, on
+ * Zen 3 as well. gcc writes the instruction itself only from -O2, and
+ * clang at every level; a fast build and the tests are -O0. Not in a
+ * function that returns a vector, whose upper half is the result's. */
+static inline __attribute__((always_inline, target("avx"))) void dx_cpu_zeroupper(char *p) {
+	(void)p;
+	__builtin_ia32_vzeroupper();
+}
+#define DX_CPU_ZEROUPPER char dx_zu_ __attribute__((cleanup(dx_cpu_zeroupper), unused)) = 0
 /* AESKEYGENASSIST (cpu.aeskeygenassist). MemorySanitizer checks its
  * operand strictly, as if it branched on it, and takes the result to
  * be public: under it the result is as secret as any byte of the
