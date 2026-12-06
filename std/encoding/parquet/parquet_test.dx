@@ -73,7 +73,7 @@ fn text_at(c: Chunk, i: int) -> string {
         Text(text, offs) => {
             let s = text[offs[i] as int..offs[i + 1] as int]
             match c.column.kind {
-                Text => s.copy()
+                Text => s
                 _    => hex(s)
             }
         }

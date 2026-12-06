@@ -44,7 +44,7 @@ fn main() {
         let d = atomic.fetch_add(&n, 3, atomic.Order.AcqRel)
         let e = atomic.compare_swap(&n, 5, 6, atomic.Order.Release)
         let f = atomic.compare_swap(&n, 6, 7, atomic.Order.AcqRel)
-        print(f"{x} {a} {b} {c} {d} {e} {f}")
+        println(f"{x} {a} {b} {c} {d} {e} {f}")
     }
     atomic.fence(atomic.Order.Acquire)
     atomic.fence(atomic.Order.SeqCst)

@@ -37,7 +37,7 @@ func scrubSource() string {
 	}
 	b.WriteString("    return r\n}\n\n")
 	b.WriteString("fn derive(s: u64) -> u64 {\n    return declassify(chain(s))\n}\n\n")
-	b.WriteString("fn main() {\n    let s = seed(0x0123456789abcdef as u64)\n    let r = derive(s)\n    let left = probe(s)\n    print(f\"{r} {left}\")\n}\n")
+	b.WriteString("fn main() {\n    let s = seed(0x0123456789abcdef as u64)\n    let r = derive(s)\n    let left = probe(s)\n    println(f\"{r} {left}\")\n}\n")
 	return b.String()
 }
 

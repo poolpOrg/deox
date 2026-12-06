@@ -1,0 +1,208 @@
+// Optimisers beyond step_sgd (docs/tensors.md, step 22): the rules
+// that keep something from one step to the next.
+//
+//   let mut g = grad.host[f32]()
+//   let w = g.param(tensor.randn[f32]([2, 8], &rng))
+//   let mut opt = g.adam(0.001)              // or g.sgd(0.1, 0.9)
+//   let start = g.mark()
+//   for _ in 0..1000 {
+//       g.rewind(start)
+//       ...
+//       g.backward(loss)?
+//       opt.step(&g)?
+//   }
+//
+// An optimiser is a value the program holds, made by the tape whose
+// parameters it updates: the tape stays values and gradients, and two
+// optimisers can be tried on one model. What it keeps, a velocity or
+// two moments per parameter, are arrays of the tape's backend, and its
+// rule is written once over the backend's operations, as the tape's
+// rules are. step(&g) is what g.step_sgd(lr) is: it returns the error
+// the tape kept, or the first an operation of the step meets.
+//
+// The rates are floats whatever the tape's elements are, and each is
+// given to the backend as an element where an operation takes one.
+
+@build(os != "none")
+
+import "math"
+
+/// Stochastic gradient descent with momentum, PyTorch's form: a
+/// velocity v per parameter, v = momentum * v + g, then p -= lr * v.
+/// With a momentum of 0 it keeps nothing and is step_sgd.
+pub struct Sgd[B: Backend] {
+    /// The learning rate. A program may change it between steps.
+    pub lr: float
+    /// How much of the last velocity the next one keeps, 0 to 1.
+    pub momentum: float
+    tape: u64
+    // The velocity of each node that is a parameter, by index.
+    velocity: List[B.Array?]
+}
+
+/// Adam (Kingma and Ba, Algorithm 1): the moments m and v of the
+/// gradient and of its square, each corrected for having started at
+/// zero, then p -= lr * m_hat / (sqrt(v_hat) + eps).
+pub struct Adam[B: Backend] {
+    /// The learning rate. A program may change it between steps.
+    pub lr: float
+    /// The decay of the first moment, 0.9 unless given.
+    pub beta1: float
+    /// The decay of the second moment, 0.999 unless given.
+    pub beta2: float
+    /// What is added to the square root, 1e-8 unless given.
+    pub eps: float
+    tape: u64
+    // The steps taken.
+    t: int
+    // The two moments of each node that is a parameter, by index.
+    m: List[B.Array?]
+    v: List[B.Array?]
+}
+
+/// An optimiser of this tape's parameters by gradient descent with
+/// momentum. A momentum of 0 is plain descent.
+pub fn (g: Tape[B]) sgd(lr: float, momentum: float) -> Sgd[B] {
+    return Sgd[B]{ lr: lr, momentum: momentum, tape: g.id, velocity: [B.Array?][] }
+}
+
+/// An optimiser of this tape's parameters by Adam, with the paper's
+/// decays, 0.9 and 0.999, and its eps, 1e-8.
+pub fn (g: Tape[B]) adam(lr: float) -> Adam[B] => g.adam_with(lr, 0.9, 0.999, 1e-8)
+
+/// An optimiser of this tape's parameters by Adam with decays and an
+/// eps of the program's own.
+pub fn (g: Tape[B]) adam_with(lr: float, beta1: float, beta2: float, eps: float) -> Adam[B] {
+    return Adam[B]{ lr: lr, beta1: beta1, beta2: beta2, eps: eps, tape: g.id, t: 0, m: [B.Array?][], v: [B.Array?][] }
+}
+
+// Why an optimiser made by tape `made` cannot step tape g, if it
+// cannot.
+fn (g: Tape[B]) other_tape(made: u64, what: string) -> string? {
+    if made != g.id {
+        return Some(f"{what}.step of another tape: an optimiser steps the tape that made it, g.{what}(...)")
+    }
+    return None
+}
+
+/// One step: each parameter that has a gradient moves against its
+/// velocity. The error the tape kept since the last rewind, or the
+/// first the step meets. Panics on a tape other than the one that
+/// made the optimiser.
+pub fn (o: mut Sgd[B]) step(g: mut Tape[B]) -> ()! {
+    if let Some(msg) = g.other_tape(o.tape, "sgd") {
+        panic(msg)
+    }
+    if o.momentum == 0.0 { return g.step_sgd(g.b.elem(o.lr)) }
+    g.failed()?
+    let lr = g.b.elem(o.lr)
+    let mu = g.b.elem(o.momentum)
+    for i in 0..g.nodes.len() {
+        if g.nodes[i].op != Op.Param { continue }
+        let d = match own g.nodes[i].grad.take() {
+            Some(d) => d
+            None    => continue
+        }
+        while o.velocity.len() <= i { o.velocity.push(None) }
+        let r = o.move_param(&g, i, d, lr, mu)
+        g.nodes[i].grad = Some(d)
+        r?
+    }
+    return Ok(())
+}
+
+// The velocity of parameter i after gradient d, kept, and the
+// parameter moved by it.
+fn (o: mut Sgd[B]) move_param(g: mut Tape[B], i: int, d: B.Array, lr: B.Elem, mu: B.Elem) -> ()! {
+    let v = match own o.velocity[i].take() {
+        Some(old) => g.b.add(g.b.scale(old, mu)?, d)?
+        None      => g.b.copy(d)?
+    }
+    let r = match mut g.nodes[i].value {
+        Some(p) => g.b.step(&p, v, lr)
+        None    => Ok(())
+    }
+    o.velocity[i] = Some(v)
+    return r
+}
+
+/// The velocity kept for a parameter, or None before its first step
+/// with a momentum.
+pub fn (o: Sgd[B]) velocity_of(v: Var) -> borrow B.Array? {
+    if v.index < o.velocity.len() { return o.velocity[v.index] }
+    return None
+}
+
+/// One step: each parameter that has a gradient moves by Adam's rule.
+/// The error the tape kept since the last rewind, or the first the
+/// step meets. Panics on a tape other than the one that made the
+/// optimiser.
+pub fn (o: mut Adam[B]) step(g: mut Tape[B]) -> ()! {
+    if let Some(msg) = g.other_tape(o.tape, "adam") {
+        panic(msg)
+    }
+    g.failed()?
+    o.t += 1
+    // The corrections of the two moments for having started at zero,
+    // folded into the rate and into the square root's scale:
+    // p -= lr / (1 - beta1**t) * m / (sqrt(v) / sqrt(1 - beta2**t) + eps).
+    let rate = g.b.elem(o.lr / (1.0 - math.pow(o.beta1, o.t as float)))
+    let root = g.b.elem(1.0 / math.sqrt(1.0 - math.pow(o.beta2, o.t as float)))
+    for i in 0..g.nodes.len() {
+        if g.nodes[i].op != Op.Param { continue }
+        let d = match own g.nodes[i].grad.take() {
+            Some(d) => d
+            None    => continue
+        }
+        while o.m.len() <= i {
+            o.m.push(None)
+            o.v.push(None)
+        }
+        let r = o.move_param(&g, i, d, rate, root)
+        g.nodes[i].grad = Some(d)
+        r?
+    }
+    return Ok(())
+}
+
+// The moments of parameter i after gradient d, kept, and the parameter
+// moved by them.
+fn (o: mut Adam[B]) move_param(g: mut Tape[B], i: int, d: B.Array, rate: B.Elem, root: B.Elem) -> ()! {
+    let shape = g.b.shape(d)
+    let m0 = match own o.m[i].take() {
+        Some(m) => m
+        None    => g.b.zeros(shape[..])?
+    }
+    let v0 = match own o.v[i].take() {
+        Some(v) => v
+        None    => g.b.zeros(shape[..])?
+    }
+    let m = g.b.add(g.b.scale(m0, g.b.elem(o.beta1))?, g.b.scale(d, g.b.elem(1.0 - o.beta1))?)?
+    let v = g.b.add(g.b.scale(v0, g.b.elem(o.beta2))?, g.b.scale(g.b.mul(d, d)?, g.b.elem(1.0 - o.beta2))?)?
+    let eps = g.b.scale(g.b.ones(shape[..])?, g.b.elem(o.eps))?
+    let by = g.b.div(m, g.b.add(g.b.scale(g.b.sqrt(v)?, root)?, eps)?)?
+    let r = match mut g.nodes[i].value {
+        Some(p) => g.b.step(&p, by, rate)
+        None    => Ok(())
+    }
+    o.m[i] = Some(m)
+    o.v[i] = Some(v)
+    return r
+}
+
+/// The steps taken.
+pub fn (o: Adam[B]) steps() -> int => o.t
+
+/// The first moment kept for a parameter, or None before its first
+/// step.
+pub fn (o: Adam[B]) first_moment(v: Var) -> borrow B.Array? {
+    if v.index < o.m.len() { return o.m[v.index] }
+    return None
+}
+
+/// The second moment kept for a parameter, or None before its first
+/// step.
+pub fn (o: Adam[B]) second_moment(v: Var) -> borrow B.Array? {
+    if v.index < o.v.len() { return o.v[v.index] }
+    return None
+}

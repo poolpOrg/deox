@@ -4,7 +4,7 @@ Status: being built. Steps 1 to 21 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 22 to 26 are the plan of
 [#965](https://github.com/poolpOrg/deox/issues/965), training beyond
-SGD, not built; steps 9 to 12 added broadcasting, tensors on the GPU and a
+SGD, of which step 22 is done; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 ([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
 to find out what deox needs to give a machine-learning programmer
@@ -1467,14 +1467,14 @@ and are listed in the open questions for the user's review.
 
 Steps 22 to 26 are the plan of
 [#965](https://github.com/poolpOrg/deox/issues/965), training beyond
-SGD. None is built. The choices they take are listed for the user
-under "Open questions"; a step changes if an answer differs.
+SGD. The choices they take, which the user approved on 2026-12-06,
+are listed under "Open questions".
 
 22. **Momentum and Adam.** `std/tensor/grad` gains optimisers, values
     that hold what a rule keeps from one step to the next and are
-    generic over the backend as the tape is: `grad.sgd(lr, momentum)`
+    generic over the backend as the tape is: `g.sgd(lr, momentum)`
     keeps a velocity per parameter, `v = momentum * v + g` then
-    `p -= lr * v`, and `grad.adam(lr)` the two moments and the count
+    `p -= lr * v`, and `g.adam(lr)` the two moments and the count
     of steps of Kingma and Ba's Algorithm 1, with its bias correction
     and `eps` added outside the square root. `opt.step(&g)` is what
     `g.step_sgd(lr)` is today, and `step_sgd` stays, as the optimiser
@@ -1486,9 +1486,43 @@ under "Open questions"; a step changes if an answer differs.
     Test: three steps of each rule on a parameter of four elements,
     against numbers worked by hand from the formulas, exact in `f64`
     and to a rounding in `f32`; momentum 0 is `step_sgd` bit for bit;
-    a state made for one tape and given another is an error that says
+    a state made for one tape and given another is refused, saying
     so; and the perceptron of step 12 reaches its loss in fewer steps
     with each than with SGD, on the host.
+
+    *Done.* std/tensor/grad/optim.dx. A tape makes its optimisers,
+    `g.sgd(lr, momentum)`, `g.adam(lr)` and `g.adam_with(lr, beta1,
+    beta2, eps)`, so that the backend is the tape's and the optimiser
+    knows whose parameters it steps: `step` on another tape panics
+    with what happened, as a `Var` of another tape does. The rates
+    are `float`s whatever the elements are, public fields a program
+    may change between steps, and `grad.Backend` gains two operations
+    for them: `elem(x)`, a float as an element, and `sqrt(a)`. What
+    an optimiser keeps is a list of arrays by the parameter's node, a
+    velocity, or two moments made of zeros at a parameter's first
+    step, so a parameter the loss does not reach has none and one
+    made later gets its own; `velocity_of`, `first_moment`,
+    `second_moment` and `steps` read them, for a test and for step
+    23's checkpoints. A momentum of 0 keeps nothing and calls
+    `step_sgd`. Adam's two corrections are folded as PyTorch folds
+    them, the rate divided by `1 - beta1**t` and the square root by
+    `sqrt(1 - beta2**t)`, which is the paper's rule in two scalars
+    and no array more.
+
+    Tested by std/tensor/grad's optim_test.dx: three steps of each on
+    `[1, -2, 0.5, 3]` under the loss `sum(p * p)`, whose gradient is
+    `2p`, against the numbers the formulas give, the parameter, the
+    velocity and both moments, to 1e-15 for momentum and 1e-14 for
+    Adam in `f64` and to 1e-5 in `f32`; the first step of momentum is
+    `0.8 p` and of Adam the rate off each element, as its sign says;
+    momentum 0 against `step_sgd` over five steps, bit for bit; a
+    parameter not reached and one made after a step; the refusal of
+    another tape, by its text; and a network of 2-8-1 that learns XOR
+    to a loss of 0.01 in fewer steps with each rule than with
+    `step_sgd`. std/tensor/device's optim_test.dx runs three steps of
+    each over a device's tensors, on `gpu.cpu()` and on the Vulkan
+    device, against the processor's, to 1e-6. Both packages pass
+    under both backends, and std/tensor/grad under `-effects`.
 
 23. **Checkpoints.** `std/tensor/checkpoint` writes named tensors to
     a file and reads them back: a model's parameters, and an
@@ -1599,8 +1633,8 @@ under "Open questions"; a step changes if an answer differs.
   a value, which the arenas sketch is the nearest design to.
 - **`t[i, j]` for every rank** would need an `index` that takes a
   variadic list of indices (§3.4).
-- **Steps 22 to 26, proposed (#965).** For the user's review, each
-  with what the plan takes and what it leaves:
+- **Steps 22 to 26, decided by the user on 2026-12-06 (#965)**, "Yes,
+  all fine" to each, with what the plan takes and what it leaves:
   - *Momentum's form*: PyTorch's, `v = momentum * v + g` and
     `p -= lr * v`, rather than Sutskever's, where the rate is inside
     the velocity. The two differ when the rate changes during a run.
@@ -1615,8 +1649,9 @@ under "Open questions"; a step changes if an answer differs.
     a typed encoder, and no other tool reads the result), Parquet
     (columnar, for tables) and GGUF (examples/llama reads it; it is a
     format for inference, with no place for an optimiser's state).
-    The test spells a file's bytes out and needs no download; reading
-    a file with the Python library would be one, asked for first.
+    The test spells a file's bytes out and needs no download; a
+    file is not checked against the Python library, which would be
+    one, and was not asked for.
   - *A loader of host tensors*, uploaded by the program, rather than
     one that uploads: a device tensor is another type (step 11), and
     the copy stays visible.
