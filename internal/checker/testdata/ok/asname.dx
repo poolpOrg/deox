@@ -1,0 +1,54 @@
+// as is a word only after an operand, where it converts, and a name
+// everywhere else (SYNTAX §2): a variable, a parameter and its name in
+// a call, a field, a pattern's binding, a loop's variable and its label.
+
+struct Token {
+    as: bool
+    n: int
+}
+
+enum Shape {
+    Circle(r: f64)
+    Empty
+}
+
+fn pick(as: int, link: int) -> int {
+    if as > link { return as }
+    return -as as int
+}
+
+fn first(xs: List[int]) -> int? {
+    for as in xs { return Some(as) }
+    return None
+}
+
+fn area(s: Shape) -> f64 {
+    return match s {
+        Circle(as) => as * as
+        Empty      => 0.0
+    }
+}
+
+fn count() -> int {
+    let mut n = 0
+    as:
+    for i in 0..3 {
+        for j in 0..3 {
+            if j == 1 { continue as }
+            if i == 2 { break as }
+            n += 1
+        }
+    }
+    return n
+}
+
+fn main() {
+    let t = Token{ as: true, n: pick(as: 1, link: 2) }
+    let mut as = [1, 2]
+    as.push(3)
+    as[0] = 4
+    as = [5]
+    let double = fn(as: int) => as * 2
+    let n = if t.as { as.len() as int } else { 0 }
+    print(f"{n} {double(2)} {area(Circle(r: 1.0))} {first(as) or 0} {count()} {t.n}")
+}

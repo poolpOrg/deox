@@ -47,6 +47,12 @@ function commaSep1(rule) {
   return seq(rule, repeat(seq(',', rule)), optional(','));
 }
 
+// label is a loop's label where it is declared and where break and
+// continue name it: any name, as among them.
+function label($) {
+  return choice(alias($.identifier, $.label), alias('as', $.label));
+}
+
 // sep1 is one or more of rule, separated by sep, as `int | f64`.
 function sep1(rule, sep) {
   return seq(rule, repeat(seq(sep, rule)));
@@ -98,7 +104,7 @@ module.exports = grammar({
     [$.unit_name, $.qualified_type],
     // `if x {`: x{...} is a struct literal or x is the condition and the
     // brace opens the block. Both are tried; the one that parses stays.
-    [$._expression, $._struct_type],
+    [$._operand, $._struct_type],
     // `[n]` is a one-element array literal, or the length of `[n]T{...}`.
     [$.array_literal, $.array_type],
     // `[]` is the empty literal, or the empty types of `[]{...}`; and
@@ -120,7 +126,7 @@ module.exports = grammar({
     [$.source_file, $.for_statement, $.while_statement, $.loop_statement, $.labeled_statement],
     // `p.command(` begins a command literal, or the call of a method
     // command; the string after it decides, and the literal wins a tie.
-    [$._expression, $.command_literal],
+    [$._operand, $.command_literal],
   ],
 
   rules: {
@@ -591,7 +597,7 @@ module.exports = grammar({
     // A label stands above its loop.
     labeled_statement: $ => seq(
       loopAttributes($),
-      field('label', alias($.identifier, $.label)),
+      field('label', label($)),
       ':',
       choice($.for_statement, $.while_statement, $.loop_statement),
     ),
@@ -659,7 +665,21 @@ module.exports = grammar({
     // -----------------------------------------------------------------
     // Expressions
 
+    // return, break and continue are expressions, of type never, but not
+    // the operand of `as`: `as` is a word only after an operand and a
+    // name everywhere else (SYNTAX §2), so `return as` returns the
+    // variable as, and `break as` leaves the loop labelled as.
     _expression: $ => choice(
+      $._operand,
+      $.return_expression,
+      $.break_expression,
+      $.continue_expression,
+    ),
+
+    _operand: $ => choice(
+      // The variable as, where the word could also convert what stands
+      // before it: after a return, a break or a prefix operator.
+      alias('as', $.identifier),
       $.identifier,
       $.integer_literal,
       $.float_literal,
@@ -682,9 +702,6 @@ module.exports = grammar({
       $.match_expression,
       $.match_type_expression,
       $.block,
-      $.return_expression,
-      $.break_expression,
-      $.continue_expression,
       $.chan_expression,
       $.unary_expression,
       $.ref_expression,
@@ -868,9 +885,9 @@ module.exports = grammar({
       prec(PREC.control - 1, 'return'),
     ),
 
-    break_expression: $ => prec.right(seq('break', optional(alias($.identifier, $.label)))),
+    break_expression: $ => prec.right(seq('break', optional(label($)))),
 
-    continue_expression: $ => prec.right(seq('continue', optional(alias($.identifier, $.label)))),
+    continue_expression: $ => prec.right(seq('continue', optional(label($)))),
 
     // chan Job(100), chan ()()
     chan_expression: $ => prec.right(seq(
@@ -891,7 +908,7 @@ module.exports = grammar({
     // x as T: a conversion. It binds tighter than * and looser than a
     // prefix operator, so -x as u8 converts -x.
     as_expression: $ => prec.left(PREC.as, seq(
-      field('value', $._expression),
+      field('value', $._operand),
       'as',
       field('type', $._type),
     )),
@@ -948,7 +965,12 @@ module.exports = grammar({
     // tells them apart by where they stand.
     arguments: $ => seq('(', commaSep(choice($._expression, $.named_argument)), ')'),
 
-    named_argument: $ => seq(field('name', $.identifier), ':', field('value', $._expression)),
+    // A parameter may be named as: f(as: 1).
+    named_argument: $ => seq(
+      field('name', choice($.identifier, alias('as', $.identifier))),
+      ':',
+      field('value', $._expression),
+    ),
 
     // xs[i], xs[a..b], List[int], Map[string, []u8]
     index_expression: $ => prec(PREC.postfix, seq(

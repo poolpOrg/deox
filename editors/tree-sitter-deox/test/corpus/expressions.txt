@@ -586,3 +586,113 @@ fn main() {
             (pointer_type
               (type_identifier)))
           (list_elements))))))
+
+====================
+as is a name wherever it does not follow an operand
+====================
+
+fn pick(as: int, link: int) -> int {
+    if as > link { return as }
+    return -as as int
+}
+
+fn main() {
+    let t = Token{ as: true, n: pick(as: 1, link: 2) }
+    let mut as = [1, 2]
+    as[0] = t.as as int
+    for as in xs { break as }
+    let n = if t.as { as.len() as int } else { 0 }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (if_expression
+          (binary_expression
+            (identifier)
+            (identifier))
+          (block
+            (expression_statement
+              (return_expression
+                (identifier))))))
+      (expression_statement
+        (return_expression
+          (unary_expression
+            (as_expression
+              (identifier)
+              (type_identifier)))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (struct_literal
+          (identifier)
+          (field_initializer_list
+            (field_initializer
+              (field_identifier)
+              (boolean_literal))
+            (field_initializer
+              (field_identifier)
+              (call_expression
+                (identifier)
+                (arguments
+                  (named_argument
+                    (identifier)
+                    (integer_literal))
+                  (named_argument
+                    (identifier)
+                    (integer_literal))))))))
+      (let_declaration
+        (binding_pattern)
+        (array_literal
+          (integer_literal)
+          (integer_literal)))
+      (assignment_statement
+        (index_expression
+          (identifier)
+          (integer_literal))
+        (as_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (type_identifier)))
+      (for_statement
+        (binding_pattern)
+        (identifier)
+        (block
+          (expression_statement
+            (break_expression
+              (label)))))
+      (let_declaration
+        (binding_pattern)
+        (if_expression
+          (selector_expression
+            (identifier)
+            (field_identifier))
+          (block
+            (expression_statement
+              (as_expression
+                (call_expression
+                  (selector_expression
+                    (identifier)
+                    (field_identifier))
+                  (arguments))
+                (type_identifier))))
+          (else_clause
+            (block
+              (expression_statement
+                (integer_literal)))))))))

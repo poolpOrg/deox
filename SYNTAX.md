@@ -104,12 +104,13 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   own shared discard or true false nil`. Using one
   as a name is an error that says so. `var` is reserved too, so that a
   `var x = ...` is told it is written `let mut x = ...`.
-- Contextual keywords: `with in link where`, and
+- Contextual keywords: `with in link where as`, and
   the words that open a declaration, `type struct enum interface
   import unit const`. Each is a keyword in the one place the grammar expects it,
   where no name can stand, and an ordinary name everywhere else: `with
   x = ...` opening a statement, `where T: ...` after a result type,
-  `for x in xs`, `link "lib"` opening a declaration. A declaration stands at package level, where nothing
+  `for x in xs`, `link "lib"` opening a declaration, `x as T` after an
+  operand (so `return as` returns the variable `as`). A declaration stands at package level, where nothing
   begins with a name, so `type Port = u16` and `struct Token {` are
   declarations there (as `type Item` is in an interface) and `type` is
   a name in a struct's fields, a parameter list and a function body. So
