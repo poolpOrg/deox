@@ -1050,7 +1050,7 @@ declaration and neither part of a function's type.</p>
 argument out**, <code>fn connect(addr: string, timeout: Duration = 30 *
 time.second)</code>. It is not restricted to constants, and it is not
 evaluated once. A constant-only rule would refuse <code>time.second * 30</code>
-in a package that computes its durations, an empty <code>List[T]()</code>, a
+in a package that computes its durations, an empty <code>[T][]</code>, a
 <code>string.with_capacity(n)</code> or a configuration read from the environment, and would
 need a definition of "constant" that the language otherwise does
 without; a value computed once and shared by every call is Python's
@@ -1352,9 +1352,9 @@ with its type, <code>[3]int{1, 2, 3}</code>, and <code>[4]u8{}</code> is zeroed.
 <code>List.filled(n, x)</code> is n copies of x, and <code>List[T].with_capacity(n)</code>,
 <code>Map[K, V].with_capacity(n)</code> and <code>string.with_capacity(n)</code> make room
 for n elements or bytes without growing.</p>
-<p>Implementation status: #608 step 8. Every form above is in; the
-constructor calls <code>List[T]()</code>, <code>Set[T]()</code> and <code>Map[K, V]()</code> still
-work until step 8c removes them.</p>
+<p>Implementation status: #608 step 8 is done. The constructor calls
+<code>List[T]()</code>, <code>Set[T]()</code> and <code>Map[K, V]()</code> are gone, and the compiler's
+refusal of one carries the literal that replaces it.</p>
 <p>**A type of the program's own takes literals through one function on
 the type**, <code>fn T.from_literal(lit: K) -&gt; Result[T, E]</code> (docs/literals.md).
 Its parameter type <code>K</code> is one of four shapes and says which constants
