@@ -32,7 +32,7 @@ let edge_values: [21]string = [
 ]
 
 // The number of cases: 441 pairs of edge values, then 2000 drawn ones.
-let case_count: size = 2441
+let case_count: int = 2441
 
 // The checksum of each block of cases.
 let block_sums: [49]u64 = [

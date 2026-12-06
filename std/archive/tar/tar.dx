@@ -182,7 +182,7 @@ pub struct Header {
 /// A header for a regular file of the given size, mode 0644, owned by
 /// 0:0 and last modified at the epoch.
 pub fn file(name: string, size: int) -> Header {
-    return Header{ name: name.copy(), link: "", kind: File, typeflag: '0', mode: 0o644, uid: 0, gid: 0, uname: "", gname: "", size: size, mtime: 0, mtime_nanos: 0, dev_major: 0, dev_minor: 0, pax: List[(string, string)]() }
+    return Header{ name: name.copy(), link: "", kind: File, typeflag: '0', mode: 0o644, uid: 0, gid: 0, uname: "", gname: "", size: size, mtime: 0, mtime_nanos: 0, dev_major: 0, dev_minor: 0, pax: [(string, string)][] }
 }
 
 /// A header for a directory, mode 0755.
@@ -392,7 +392,7 @@ pub struct Reader[R: io.Reader] {
 
 /// Reads a tar archive from r.
 pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return Reader[R]{ src: r, at: 0, left: 0, pad: 0, pieces: List[(int, int)](), sparse: false, logical: 0, real: 0, cur: 0, done: false, why: "" }
+    return Reader[R]{ src: r, at: 0, left: 0, pad: 0, pieces: [(int, int)][], sparse: false, logical: 0, real: 0, cur: 0, done: false, why: "" }
 }
 
 // take reads exactly n bytes, or fewer when the source ends first.
@@ -557,7 +557,7 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
     r.pad = 0
     r.sparse = false
     r.pieces.clear()
-    let mut pax = List[(string, string)]()
+    let mut pax = [(string, string)][]
     let mut long_name = ""
     let mut long_link = ""
     let mut has_name = false
@@ -589,7 +589,7 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
             // A global header describes every member after it; its
             // records are checked and not applied.
             if flag == 'g' {
-                let mut ignored = List[(string, string)]()
+                let mut ignored = [(string, string)][]
                 parse_pax(&ignored, data, start)?
             } else {
                 // Only the header nearest the member describes it.
@@ -808,7 +808,7 @@ pub struct Writer[W: io.Writer] {
 
 /// Writes a tar archive to w.
 pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
-    return Writer[W]{ dst: w, left: 0, pad: 0, closed: false, why: "", linked: Map[string, string]() }
+    return Writer[W]{ dst: w, left: 0, pad: 0, closed: false, why: "", linked: [string, string]{} }
 }
 
 // put_str writes s into a field, cut to its width.
@@ -919,7 +919,7 @@ pub fn (w: mut Writer[W]) write_header(h: Header) -> ()! {
     let mut name = h.name.copy()
     if h.kind == Kind.Dir && !strings.ends_with(name, "/") { name = name + "/" }
     let stored = if h.kind == Kind.File || h.kind == Kind.Other { h.size } else { 0 }
-    let mut records = List[(string, string)]()
+    let mut records = [(string, string)][]
     for (k, v) in h.pax {
         if k.len() == 0 || has_nul(k) || strings.contains(k, "=") { return Err(Entry(why: f"{h.name}: a PAX key that cannot be written")) }
         if k == "path" || k == "linkpath" || k == "size" || k == "uid" || k == "gid" || k == "uname" || k == "gname" || k == "mtime" || strings.starts_with(k, "GNU.sparse.") { continue }

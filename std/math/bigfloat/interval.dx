@@ -38,7 +38,7 @@ fn w_top(a: W) -> i128 {
 
 // m × 2^e, plus something below m's last bit towards m's sign when
 // sticky, rounded to w bits down (towards -inf) or up.
-fn w_round(m: bigint.Int, e: i128, sticky: bool, w: size, up: bool) -> W {
+fn w_round(m: bigint.Int, e: i128, sticky: bool, w: int, up: bool) -> W {
     if m.is_zero() {
         assert(!sticky, "bigfloat: a sticky zero")
         return wz()
@@ -49,7 +49,7 @@ fn w_round(m: bigint.Int, e: i128, sticky: bool, w: size, up: bool) -> W {
     return W{ m: if neg { q.neg() } else { q }, e: ex }
 }
 
-fn w_add(a: W, b: W, w: size, up: bool) -> W {
+fn w_add(a: W, b: W, w: int, up: bool) -> W {
     if a.m.is_zero() { return w_round(b.m, b.e, false, w, up) }
     if b.m.is_zero() { return w_round(a.m, a.e, false, w, up) }
     let ta = w_top(a)
@@ -60,9 +60,9 @@ fn w_add(a: W, b: W, w: size, up: bool) -> W {
 
 // As core.dx's add_ordered: an addend far below the other's last bit
 // becomes a sticky bit, so the work does not depend on the exponents.
-fn w_add_ordered(big: W, small: W, w: size, up: bool) -> W {
+fn w_add_ordered(big: W, small: W, w: int, up: bool) -> W {
     let blen = big.m.bit_len()
-    let mut k: size = 3
+    let mut k: int = 3
     if w + 3 > blen { k = w + 3 - blen }
     if w_top(small) <= big.e - k as i128 {
         let mag = big.m.abs().shl(k)
@@ -76,19 +76,19 @@ fn w_add_ordered(big: W, small: W, w: size, up: bool) -> W {
     return w_round(s, e, false, w, up)
 }
 
-fn w_sub(a: W, b: W, w: size, up: bool) -> W { return w_add(a, w_neg(b), w, up) }
+fn w_sub(a: W, b: W, w: int, up: bool) -> W { return w_add(a, w_neg(b), w, up) }
 
-fn w_mul(a: W, b: W, w: size, up: bool) -> W {
+fn w_mul(a: W, b: W, w: int, up: bool) -> W {
     return w_round(a.m.mul(b.m), a.e + b.e, false, w, up)
 }
 
 // a / b, b not zero.
-fn w_div(a: W, b: W, w: size, up: bool) -> W {
+fn w_div(a: W, b: W, w: int, up: bool) -> W {
     if a.m.is_zero() { return wz() }
     let x = a.m.abs()
     let y = b.m.abs()
     let want = (w + 2 + y.bit_len()) as i128 - x.bit_len() as i128
-    let k: size = if want > 0 { want as size } else { 0 }
+    let k: int = if want > 0 { want as int } else { 0 }
     let (q, r) = x.shl(k).div_rem(y)
     let neg = a.m.is_negative() != b.m.is_negative()
     let signed = if neg { q.neg() } else { q }
@@ -96,10 +96,10 @@ fn w_div(a: W, b: W, w: size, up: bool) -> W {
 }
 
 // The square root of a, at least 0.
-fn w_sqrt(a: W, w: size, up: bool) -> W {
+fn w_sqrt(a: W, w: int, up: bool) -> W {
     if a.m.is_zero() { return wz() }
     let n = a.m.bit_len()
-    let mut s: size = 0
+    let mut s: int = 0
     if 2 * (w + 2) > n { s = 2 * (w + 2) - n }
     if (a.e - s as i128) % 2 != 0 { s += 1 }
     let m = a.m.shl(s)
@@ -142,15 +142,15 @@ fn iv_neg(x: Iv) -> Iv { return Iv{ lo: w_neg(x.hi), hi: w_neg(x.lo) } }
 
 fn iv_shift(x: Iv, k: i128) -> Iv { return Iv{ lo: w_shift(x.lo, k), hi: w_shift(x.hi, k) } }
 
-fn iv_add(x: Iv, y: Iv, w: size) -> Iv {
+fn iv_add(x: Iv, y: Iv, w: int) -> Iv {
     return Iv{ lo: w_add(x.lo, y.lo, w, false), hi: w_add(x.hi, y.hi, w, true) }
 }
 
-fn iv_sub(x: Iv, y: Iv, w: size) -> Iv {
+fn iv_sub(x: Iv, y: Iv, w: int) -> Iv {
     return Iv{ lo: w_sub(x.lo, y.hi, w, false), hi: w_sub(x.hi, y.lo, w, true) }
 }
 
-fn iv_mul(x: Iv, y: Iv, w: size) -> Iv {
+fn iv_mul(x: Iv, y: Iv, w: int) -> Iv {
     if x.lo.m.sign() >= 0 && y.lo.m.sign() >= 0 {
         return Iv{ lo: w_mul(x.lo, y.lo, w, false), hi: w_mul(x.hi, y.hi, w, true) }
     }
@@ -160,22 +160,22 @@ fn iv_mul(x: Iv, y: Iv, w: size) -> Iv {
 }
 
 // x / y, y not holding zero.
-fn iv_div(x: Iv, y: Iv, w: size) -> Iv {
+fn iv_div(x: Iv, y: Iv, w: int) -> Iv {
     let a = w_min(w_min(w_div(x.lo, y.lo, w, false), w_div(x.lo, y.hi, w, false)), w_min(w_div(x.hi, y.lo, w, false), w_div(x.hi, y.hi, w, false)))
     let b = w_max(w_max(w_div(x.lo, y.lo, w, true), w_div(x.lo, y.hi, w, true)), w_max(w_div(x.hi, y.lo, w, true), w_div(x.hi, y.hi, w, true)))
     return Iv{ lo: a, hi: b }
 }
 
 // x / n for an integer n above zero.
-fn iv_div_int(x: Iv, n: bigint.Int, w: size) -> Iv {
+fn iv_div_int(x: Iv, n: bigint.Int, w: int) -> Iv {
     let d = wb(n)
     return Iv{ lo: w_div(x.lo, d, w, false), hi: w_div(x.hi, d, w, true) }
 }
 
-fn iv_sqrt(x: Iv, w: size) -> Iv { return Iv{ lo: w_sqrt(x.lo, w, false), hi: w_sqrt(x.hi, w, true) } }
+fn iv_sqrt(x: Iv, w: int) -> Iv { return Iv{ lo: w_sqrt(x.lo, w, false), hi: w_sqrt(x.hi, w, true) } }
 
 // x widened by r, at least 0, on both sides.
-fn iv_widen(x: Iv, r: W, w: size) -> Iv {
+fn iv_widen(x: Iv, r: W, w: int) -> Iv {
     return Iv{ lo: w_sub(x.lo, r, w, false), hi: w_add(x.hi, r, w, true) }
 }
 
@@ -187,7 +187,7 @@ fn iv_mag(x: Iv) -> W { return w_max(w_abs(x.lo), w_abs(x.hi)) }
 // The interval rounded to prec bits in mode with the exponent range,
 // when its two ends round alike and the rounding is decided by them;
 // None when Ziv's strategy must work harder.
-fn iv_decide(x: Iv, prec: size, mode: Rounding) -> Rounded? {
+fn iv_decide(x: Iv, prec: int, mode: Rounding) -> Rounded? {
     let slo = x.lo.m.sign()
     let shi = x.hi.m.sign()
     if slo != shi || slo == 0 { return None }
@@ -209,7 +209,7 @@ fn iv_decide(x: Iv, prec: size, mode: Rounding) -> Rounded? {
 // the rest of the series as a bound: below the next term for atan's,
 // which alternates, and below the next term times q^2 / (q^2 - 1) for
 // atanh's.
-fn inverse_series(q: int, alt: bool, w: size) -> Iv {
+fn inverse_series(q: int, alt: bool, w: int) -> Iv {
     let qq = bigint.from_int(q * q)
     let mut pw = bigint.from_int(q)
     let mut s = iv(wz())
@@ -230,12 +230,12 @@ fn inverse_series(q: int, alt: bool, w: size) -> Iv {
 }
 
 // ln 2 = 2 atanh(1/3).
-fn ln2_iv(w: size) -> Iv {
+fn ln2_iv(w: int) -> Iv {
     return iv_shift(inverse_series(3, false, w + 8), 1)
 }
 
 // π = 16 atan(1/5) - 4 atan(1/239), Machin's.
-fn pi_iv(w: size) -> Iv {
+fn pi_iv(w: int) -> Iv {
     let a = iv_shift(inverse_series(5, true, w + 8), 4)
     let b = iv_shift(inverse_series(239, true, w + 8), 2)
     return iv_sub(a, b, w + 8)

@@ -106,7 +106,7 @@ fn main() {
     let on: Flag = true
     print(f"{t.shout()} {t2 as string} {t == "hi"} {on as bool} {t.len()}")
 
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("ada")
     names.push("grace")
     let wrapped = names as Names
@@ -119,11 +119,11 @@ fn main() {
     let h = Holder{ pair: (7, "seven"), quad: [9, 9, 9, 9], label: "held" }
     let g: Grid = [[1, 1, 1, 1], [2, 2, 2, 2]]
     let e: Entry = ("k", (4, "four"))
-    let mut slots = List[Slot]()
+    let mut slots = [Slot][]
     slots.push(Slot.Full((5, "five")))
     slots.push(Slot.Full(make(6, "six")))
     slots.push(Slot.Empty)
-    let mut seen = Map[Pair, int]()
+    let mut seen = [Pair, int]{}
     for slot in slots {
         match slot {
             Full(p) => {
@@ -140,7 +140,7 @@ fn main() {
     let opt: Option[Pair] = Some((8, "eight"))
     if let Some((m, w)) = opt { print(f"{m} {w}") }
     let x: Sized = "abc"
-    let mut by_len = Map[Sized, int]()
+    let mut by_len = [Sized, int]{}
     by_len.insert("abc", 1)
     print(f"{x == "xyz"} {x != "abcd"} {by_len.get("xyz") or 0} {by_len.get("wxyz") or 0}")
     let copied = a.copy()

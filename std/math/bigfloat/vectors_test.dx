@@ -20,7 +20,7 @@ fn (r: mut Rng) next() -> u64 {
     return r.s
 }
 
-fn seeded(op: int, prec: size, mode: int) -> Rng {
+fn seeded(op: int, prec: int, mode: int) -> Rng {
     let mut r = Rng{ s: 0x9e3779b97f4a7c15 ^ ((op as u64) << 48) ^ ((prec as u64) << 16) ^ (mode as u64) }
     for _ in 0..4 { discard r.next() }
     return r
@@ -62,9 +62,9 @@ let modes = [
     Rounding.Ceiling,
     Rounding.Floor,
 ]
-let ats: [7]size = [1, 2, 24, 53, 64, 113, 300]
+let ats: [7]int = [1, 2, 24, 53, 64, 113, 300]
 
-fn cases(op: int, prec: size) -> int {
+fn cases(op: int, prec: int) -> int {
     if op >= 22 { return 1 }
     let mut n = if prec >= 4096 { 30 } else if prec >= 1000 { 60 } else { 150 }
     if op >= 15 { n /= 3 }
@@ -72,7 +72,7 @@ fn cases(op: int, prec: size) -> int {
 }
 
 // A drawn operand, as scripts/mpfr_vectors.c's draw.
-fn draw[P: size](r: mut Rng) -> Float[P] {
+fn draw[P: int](r: mut Rng) -> Float[P] {
     if r.next() % 16 == 0 {
         return match r.next() % 5 {
             0 => Float[P].zero()
@@ -113,7 +113,7 @@ fn draw[P: size](r: mut Rng) -> Float[P] {
 }
 
 // A result as the C writes it: the value, then the ternary value.
-fn text[P: size](x: Float[P], t: int) -> string {
+fn text[P: int](x: Float[P], t: int) -> string {
     let v = match x.kind {
         NaN    => "nan"
         Inf    => if x.neg { "-inf" } else { "inf" }
@@ -124,7 +124,7 @@ fn text[P: size](x: Float[P], t: int) -> string {
 }
 
 // The at operation, to one of ats.
-fn at_text[P: size](x: Float[P], i: u64, mode: Rounding) -> string {
+fn at_text[P: int](x: Float[P], i: u64, mode: Rounding) -> string {
     return match i {
         0 => { let (r, t) = x.at_round[1](mode); text[1](r, t) }
         1 => { let (r, t) = x.at_round[2](mode); text[2](r, t) }
@@ -137,7 +137,7 @@ fn at_text[P: size](x: Float[P], i: u64, mode: Rounding) -> string {
 }
 
 // The text a number of chars drawn as the C draws them.
-fn drawn_text(r: mut Rng, hex: bool, prec: size) -> string {
+fn drawn_text(r: mut Rng, hex: bool, prec: int) -> string {
     let mut sb = ""
     if r.next() & 1 == 1 { sb.push("-") }
     if hex { sb.push("0x") }
@@ -149,7 +149,7 @@ fn drawn_text(r: mut Rng, hex: bool, prec: size) -> string {
     for i in 0..digits {
         if i == point { sb.push(".") }
         let n = set.len() as u64
-        sb.push_byte(set[(r.next() % n) as size])
+        sb.push_byte(set[(r.next() % n) as int])
     }
     let k = r.next() % 4
     if k > 0 {
@@ -164,13 +164,13 @@ fn drawn_text(r: mut Rng, hex: bool, prec: size) -> string {
 
 // One case of op at P in mode.
 // x × 2^k, exactly, for a finite x other than zero.
-fn shifted[P: size](x: Float[P], k: i64) -> Float[P] {
+fn shifted[P: int](x: Float[P], k: i64) -> Float[P] {
     if x.kind != Kind.Finite { return x.copy() }
     return Float[P]{ kind: Kind.Finite, neg: x.neg, exp: x.exp + k, mant: x.mant.copy() }
 }
 
 // One case of the functions, ops 15 and on, as the C draws them.
-fn one_fn[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
+fn one_fn[P: int](op: int, mode: Rounding, r: mut Rng) -> string {
     if op >= 22 {
         let (x, t) = match op {
             22 => Float[P].pi_round(mode)
@@ -217,7 +217,7 @@ fn one_fn[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
 }
 
 // One case of op at P in mode.
-fn one[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
+fn one[P: int](op: int, mode: Rounding, r: mut Rng) -> string {
     if op >= 15 { return one_fn[P](op, mode, &r) }
     if op <= 3 {
         let a = draw[P](&r)
@@ -278,25 +278,25 @@ fn one[P: size](op: int, mode: Rounding, r: mut Rng) -> string {
     }
     let mut a = draw[P](&r)
     if op == 14 && a.kind == Kind.Finite { a.exp = (r.next() % 91) as i64 - 30 }
-    let digits = (r.next() % (if op == 13 { 40 } else { 30 })) as size
+    let digits = (r.next() % (if op == 13 { 40 } else { 30 })) as int
     if op == 13 { return a.format_sci(digits, mode) }
     return a.format_fixed(digits, mode)
 }
 
 // The block of op at P in mode: its texts joined with newlines, and
 // their checksum.
-fn block[P: size](op: int, mode_i: int) -> (string, u64) {
+fn block[P: int](op: int, mode_i: int) -> (string, u64) {
     let mut r = seeded(op, P, mode_i)
     let mut sb = ""
     for i in 0..cases(op, P) {
         if i > 0 { sb.push("\n") }
-        sb.push(one[P](op, modes[mode_i as size], &r))
+        sb.push(one[P](op, modes[mode_i as int], &r))
     }
     let s = sb
     return (s, hash.fnv64(s))
 }
 
-fn block_at(op: int, prec: size, mode_i: int) -> (string, u64) {
+fn block_at(op: int, prec: int, mode_i: int) -> (string, u64) {
     return match prec {
         1    => block[1](op, mode_i)
         2    => block[2](op, mode_i)
@@ -343,7 +343,7 @@ fn agrees_with_mpfr(names: []string) {
         let mode = index_of(mode_names[..], f[2])
         assert(op >= 0 && mode >= 0, f"a line of testdata/mpfr.txt: {line}")
         if prec >= 4096 && mode != op % 6 { continue }
-        let (s, sum) = block_at(op, prec as size, mode)
+        let (s, sum) = block_at(op, prec as int, mode)
         blocks += 1
         if f"{sum:016x}" != f[4] {
             bad += 1

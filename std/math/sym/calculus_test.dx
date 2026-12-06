@@ -115,12 +115,12 @@ fn ulps(got: f64, want: f64) -> f64 {
 }
 
 @test fn calculus_agrees_with_sympy() {
-    let mut bad: size = 0
-    let mut over: size = 0
-    let mut evals: size = 0
-    let mut within: size = 0
-    let mut through: size = 0
-    let mut complexes: size = 0
+    let mut bad: int = 0
+    let mut over: int = 0
+    let mut evals: int = 0
+    let mut within: int = 0
+    let mut through: int = 0
+    let mut complexes: int = 0
     for line in calculus_cases {
         let fs = strings.split(line, "\t")
         let e = parse(fs[0]) or panic(f"{fs[0]}: does not parse")
@@ -146,7 +146,7 @@ fn ulps(got: f64, want: f64) -> f64 {
                 if bad <= 15 { print(f"subs {fs[0]}: {s.format()}, SymPy's {fs[2]}") }
             }
         }
-        for k in 0..(2 as size) {
+        for k in 0..(2 as int) {
             let ex = if k == 0 { e.copy() } else { de.copy() }
             let v = fs[3 + k]
             if v == "-" { continue }

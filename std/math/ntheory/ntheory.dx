@@ -146,7 +146,7 @@ pub fn sqrt_mod(a: bigint.Int, p: bigint.Int) -> bigint.Int? {
     let mut r = x.mod_pow(q.add(bigint.one()).shr(1), p) or bigint.zero()
     while t != bigint.one() {
         // The least i with t^(2^i) == 1.
-        let mut i: size = 0
+        let mut i: int = 0
         let mut tt = t.copy()
         while tt != bigint.one() {
             tt = tt.mul(tt).rem(p)

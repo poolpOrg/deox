@@ -177,8 +177,8 @@ pub fn open[R: io.ReaderAt](src: own R, size: u64) -> File[R]! {
     let (meta, _) = read_struct(footer, at as size)?
     let (cols, leaves) = schema_of(meta.seq(2), at as size)?
     let rows = meta.int(3) or return corrupt(at as size, "the footer has no row count")
-    let mut groups = List[List[Chunkmeta]]()
-    let mut group_rows = List[i64]()
+    let mut groups = [List[Chunkmeta]][]
+    let mut group_rows = [i64][]
     let mut total: i64 = 0
     for g in meta.seq(4) {
         let rg = match g {
@@ -187,7 +187,7 @@ pub fn open[R: io.ReaderAt](src: own R, size: u64) -> File[R]! {
         }
         let gr = rg.int(3) or return corrupt(at as size, "a row group without a row count")
         if gr < 0 || gr > 2147483648 { return corrupt(at as size, f"a row group of {gr} rows; a row group holds 0 to 2^31") }
-        let mut chunks = List[Chunkmeta]()
+        let mut chunks = [Chunkmeta][]
         for c in rg.seq(1) {
             let cc = match c {
                 Rec(r) => r
@@ -216,7 +216,7 @@ pub fn open[R: io.ReaderAt](src: own R, size: u64) -> File[R]! {
 // The columns of a schema: the root, then its children in order. A
 // group under the root is one nested column, its leaves skipped.
 fn schema_of(elems: []Tv, at: int) -> (List[Column], int)! {
-    let mut recs = List[Rec]()
+    let mut recs = [Rec][]
     for e in elems {
         match e {
             Rec(r) => recs.push(r.copy())
@@ -225,7 +225,7 @@ fn schema_of(elems: []Tv, at: int) -> (List[Column], int)! {
     }
     if recs.len() == 0 { return corrupt(at, "the schema is empty") }
     let top = recs[0].int(5) or 0
-    let mut out = List[Column]()
+    let mut out = [Column][]
     let mut i: int = 1
     let mut leaf: int = 0
     for _ in 0..top {
@@ -334,7 +334,7 @@ pub fn (f: File[R]) columns() -> borrow List[Column] {
 }
 
 fn (f: File[R]) names() -> string {
-    let mut ns = List[string]()
+    let mut ns = [string][]
     for c in f.cols { ns.push(c.name.copy()) }
     return strings.join(ns, ", ")
 }

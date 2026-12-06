@@ -46,7 +46,7 @@ pub struct File { }
 /// Up to max bytes from the file's position; an empty string means end
 /// of file. A max of 0 reads nothing and returns "" at once, at the
 /// end or not (io.Reader).
-@builtin pub fn (f: File) read(max: size) -> Result[string, io.Error]
+@builtin pub fn (f: File) read(max: int) -> Result[string, io.Error]
 /// Closes the file now instead of when it is dropped.
 @builtin pub fn (f: own File) close()
 
@@ -92,7 +92,7 @@ pub fn open_options() -> OpenOptions {
 /// counted from the start. A position past the end is allowed: a
 /// write there leaves a hole that reads as zeros. A pipe or a socket
 /// has no position and fails.
-@builtin pub fn (f: File) seek(off: offset, whence: io.Whence) -> Result[u64, io.Error]
+@builtin pub fn (f: File) seek(off: int, whence: io.Whence) -> Result[u64, io.Error]
 
 /// The file's position, counted from its start.
 pub fn (f: File) tell() -> Result[u64, io.Error] {
@@ -104,7 +104,7 @@ pub fn (f: File) tell() -> Result[u64, io.Error] {
 /// shorter than max only when the file ends there, and "" at or past
 /// its end; asking a regular file for more than it holds costs only
 /// what it holds.
-@builtin pub fn (f: File) read_at(max: size, offset: u64) -> Result[string, io.Error]
+@builtin pub fn (f: File) read_at(max: int, offset: u64) -> Result[string, io.Error]
 
 /// Writes all of data at offset, without moving the file's position
 /// (pwrite). On a file opened for appending the system writes at the
@@ -260,7 +260,7 @@ pub enum Signal {
 /// What stat reports about a path.
 pub struct FileInfo {
     /// The length in bytes.
-    pub size: size
+    pub size: int
     /// Whether it is a directory.
     pub is_dir: bool
     /// Whether it is a regular file: false for a directory, a device, a
@@ -294,7 +294,7 @@ pub struct FileInfo {
     pub block_size: int
     /// The storage the file takes, in bytes: less than size for a
     /// file with holes.
-    pub allocated: size
+    pub allocated: int
 }
 
 /// What is at path, following symbolic links: a link is reported as
@@ -325,7 +325,7 @@ pub fn is_link(path: string) -> bool {
 /// Creates dst as another name for the file src: a hard link, link(2).
 @builtin pub fn hard_link(src: string, dst: string) -> Result[(), io.Error]
 /// Cuts a file to size bytes, or extends it with zeros.
-@builtin pub fn truncate(path: string, size: size) -> Result[(), io.Error]
+@builtin pub fn truncate(path: string, size: int) -> Result[(), io.Error]
 
 /// Gives a path to a user and a group, by id; -1 leaves one as it is.
 /// A symbolic link is followed. Only a privileged process may give a
@@ -471,8 +471,8 @@ fn temp_name(pattern: string) -> string {
         None    => sb.push(pattern)
     }
     let mut x = entropy()
-    for _ in 0..16 as size {
-        sb.push_byte("0123456789abcdef"[(x & 15) as size])
+    for _ in 0..16 as int {
+        sb.push_byte("0123456789abcdef"[(x & 15) as int])
         x >>= 4
     }
     if let Some(i) = star { sb.push(pattern[i + 1..]) }
@@ -656,7 +656,7 @@ fn walk_into(dir: string, out: mut List[string]) -> Result[(), io.Error] {
 }
 
 /// Copies a file's contents to dst, created or truncated.
-pub fn copy_file(src: string, dst: string) -> Result[size, io.Error] {
+pub fn copy_file(src: string, dst: string) -> Result[int, io.Error] {
     let mut from = open(src)?
     let mut to = create(dst)?
     return io.copy(&to, &from)
@@ -705,7 +705,7 @@ pub fn glob_match(pattern: string, name: string) -> bool {
     return glob_at(pattern, 0, name, 0)
 }
 
-fn glob_at(p: string, pi: size, s: string, si: size) -> bool {
+fn glob_at(p: string, pi: int, s: string, si: int) -> bool {
     let mut i = pi
     let mut j = si
     while i < p.len() {

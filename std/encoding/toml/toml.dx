@@ -52,7 +52,7 @@ pub struct Table {
 
 /// An empty Table.
 pub fn table() -> Table {
-    return Table{ names: List[string](), vals: List[Value](), lines: List[int](), index: Map[string, int]() }
+    return Table{ names: [string][], vals: [Value][], lines: [int][], index: [string, int]{} }
 }
 
 /// Sets key to v: in its place when the table has it, else last.
@@ -281,7 +281,7 @@ struct Node {
 }
 
 fn new_node(nodes: mut List[Node], how: int, line: int, depth: int) -> int {
-    nodes.push(Node{ how: how, leaf: Value.Bool(false), names: List[string](), kids: List[int](), index: Map[string, int](), line: line, depth: depth })
+    nodes.push(Node{ how: how, leaf: Value.Bool(false), names: [string][], kids: [int][], index: [string, int]{}, line: line, depth: depth })
     return nodes.len() - 1
 }
 
@@ -346,7 +346,7 @@ fn close(nodes: mut List[Node], i: int) {
     if is_table(how) { nodes[i].how = n_inline }
     let kids = match nodes.get(i) {
         Some(n) => n.kids.copy()
-        None    => List[int]()
+        None    => [int][]
     }
     for k in kids { close(&nodes, k) }
 }
@@ -355,7 +355,7 @@ fn to_value(nodes: List[Node], i: int) -> Value {
     let n = nodes.get(i) or return Value.Bool(false)
     if n.how == n_scalar { return n.leaf.copy() }
     if n.how == n_aot || n.how == n_static {
-        let mut xs = List[Value]()
+        let mut xs = [Value][]
         for k in n.kids { xs.push(to_value(nodes, k)) }
         return Array(xs)
     }
@@ -652,7 +652,7 @@ fn simple_key(s: string, pos: mut int) -> string! {
 
 // A key, its parts joined by dots, with white space around the dots.
 fn key(s: string, pos: mut int) -> List[string]! {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     loop {
         skip_ws(s, &pos)
         parts.push(simple_key(s, &pos)?)
@@ -1075,7 +1075,7 @@ fn bad_utf8(s: string) -> int? {
 /// whatever the text.
 pub fn parse(s: string) -> Value! {
     if let Some(at) = bad_utf8(s) { return fail(s, at, "the text is not UTF-8") }
-    let mut nodes = List[Node]()
+    let mut nodes = [Node][]
     discard new_node(&nodes, n_header, 1, 0)
     let mut cur: int = 0
     let mut pos: int = 0
@@ -1106,7 +1106,7 @@ pub fn parse(s: string) -> Value! {
 
 // The first n parts of a key.
 fn prefix(parts: List[string], n: int) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for i in 0..n { out.push((parts.get(i) or "").copy()) }
     return out
 }

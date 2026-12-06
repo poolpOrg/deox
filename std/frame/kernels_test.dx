@@ -18,7 +18,7 @@ fn (g: mut Lcg) next() -> u64 {
     return g.s >> 11
 }
 
-fn wide(n: size) -> List[Wide] {
+fn wide(n: int) -> List[Wide] {
     let mut g = Lcg{ s: 75 }
     let mut out = [Wide][]
     for k in 0..n {
@@ -40,7 +40,7 @@ fn wide(n: size) -> List[Wide] {
     return out
 }
 
-fn wide_frame(n: size) -> Frame {
+fn wide_frame(n: int) -> Frame {
     return match from_rows[Wide](wide(n)) {
         Ok(f)  => f.copy()
         Err(e) => panic(e.message())
@@ -51,7 +51,7 @@ fn wide_frame(n: size) -> Frame {
 // start off a word and off a lane, against the loop over its rows.
 @test fn kernels_match_the_loop() -> ()! {
     let whole = wide_frame(203)
-    let starts: [3]size = [0, 1, 67]
+    let starts: [3]int = [0, 1, 67]
     for s in starts {
         let f = whole.slice(s, 203)
         let rows = f.rows[Wide]()?
@@ -76,7 +76,7 @@ fn wide_frame(n: size) -> Frame {
                     assert(g.cols[8].bval(r) == (i < w.j) && g.cols[10].bval(r), f"i compared at row {r} from {s}")
                 }
                 None    => {
-                    for k in [0 as size, 1, 2, 8, 10] {
+                    for k in [0 as int, 1, 2, 8, 10] {
                         assert(g.cols[k].null(r), f"column {k} at row {r} from {s} is not null")
                     }
                     assert(g.cols[0].ival(r) == 0 && !g.cols[8].bval(r), f"a null's slot at row {r}")
@@ -100,19 +100,19 @@ fn wide_frame(n: size) -> Frame {
             }
         }
         let nulls = g.cols[0].null_count()
-        let mut want: size = 0
+        let mut want: int = 0
         for w in rows {
             if w.i.is_none() { want += 1 }
         }
         assert(nulls == want, f"{nulls} nulls where there are {want}")
         let kept = f.filter(col("i").gt(col("j")))?
-        let mut n: size = 0
+        let mut n: int = 0
         for w in rows {
             if (w.i or i64.min) > w.j { n += 1 }
         }
         assert(kept.height() == n, f"{kept.height()} rows kept of {n}")
         let back = kept.rows[Wide]()?
-        let mut k: size = 0
+        let mut k: int = 0
         for w in rows {
             if (w.i or i64.min) > w.j {
                 assert(back[k].j == w.j && back[k].d.is_some() == w.d.is_some() && back[k].x.is_some() == w.x.is_some(), f"row {k} kept")
@@ -132,7 +132,7 @@ struct Pair {
 // done again row by row, and only a row that is not null is an error.
 @test fn a_null_never_overflows() -> ()! {
     let mut rows = [Pair][]
-    for k in 0..9 as size {
+    for k in 0..9 as int {
         rows.push(Pair{ a: if k == 2 { None } else { Some(1) }, b: if k == 2 { i64.min } else { k as i64 } })
     }
     let f = from_rows[Pair](rows)?
@@ -150,9 +150,9 @@ struct Pair {
 // The order of a float sum: four lanes, a tree, then the tail.
 fn sum_by_hand(xs: []f64) -> f64 {
     let mut s: [4]f64 = [-0.0, -0.0, -0.0, -0.0]
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= xs.len() {
-        for k in 0..4 as size { s[k] = s[k] + xs[i + k] }
+        for k in 0..4 as int { s[k] = s[k] + xs[i + k] }
         i += 4
     }
     let mut t = (s[0] + s[1]) + (s[2] + s[3])
@@ -168,7 +168,7 @@ fn sum_by_hand(xs: []f64) -> f64 {
     let mut g = Lcg{ s: 1 }
     // 1e16 + 1 rounds back to 1e16, so the ones survive in their own
     // lanes and not added one after another.
-    for k in 0..1003 as size { xs.push(if k % 4 == 0 { 1e16 } else { 1.0 + (g.next() % 8) as f64 / 8.0 }) }
+    for k in 0..1003 as int { xs.push(if k % 4 == 0 { 1e16 } else { 1.0 + (g.next() % 8) as f64 / 8.0 }) }
     let s = sum_f64(xs)
     assert(f64.to_bits(s) == f64.to_bits(sum_by_hand(xs)), f"{s} where the order fixed gives {sum_by_hand(xs)}")
     let mut seq = 0.0

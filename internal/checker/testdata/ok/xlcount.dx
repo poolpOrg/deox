@@ -21,7 +21,7 @@ fn (n: Noisy) label() -> borrow string { return n.name }
 fn (n: mut Noisy) hit() { n.hits += 1 }
 
 fn mk(n: int) -> ref mut Noisy {
-    let mut items = List[string]()
+    let mut items = [string][]
     items.push(f"item-{n}-a")
     items.push(f"item-{n}-b")
     return ref mut Noisy{ name: f"noisy-{n}", items: items, hits: 0, state: State.Running(job: f"job-{n}") }
@@ -104,7 +104,7 @@ fn main() {
     k.name = "again"
 
     // Two boxes on one path, and an index that runs once.
-    let mut ps = List[Pair]()
+    let mut ps = [Pair][]
     ps.push(Pair{ inner: mk(2), n: 0 })
     ps.push(Pair{ inner: mk(3), n: 0 })
     let mut at = 0 as size

@@ -13,14 +13,14 @@ fn (p: own Poly) drop() {
 }
 
 fn Poly.of(a: int, b: int, name: string) -> Poly {
-    let mut c = List[int]()
+    let mut c = [int][]
     c.push(a)
     c.push(b)
     return Poly{ coef: c, name: name.copy() }
 }
 
 fn (a: Poly) add(b: Poly) -> Poly {
-    let mut c = List[int]()
+    let mut c = [int][]
     let mut i: size = 0
     while i < a.coef.len() || i < b.coef.len() {
         c.push((a.coef.get(i) or 0) + (b.coef.get(i) or 0))
@@ -30,7 +30,7 @@ fn (a: Poly) add(b: Poly) -> Poly {
 }
 
 fn (a: Poly) neg() -> Poly {
-    let mut c = List[int]()
+    let mut c = [int][]
     for x in a.coef {
         c.push(-x)
     }
@@ -87,7 +87,7 @@ fn main() {
     h.total += a + b
     h.total = h.total - h.p
     print(f"{h.total.at(1)} {h.total.name}")
-    let mut xs = List[Poly]()
+    let mut xs = [Poly][]
     xs.push(Poly.of(1, 0, "x0"))
     xs.push(Poly.of(0, 1, "x1"))
     let mut sum = Poly.of(0, 0, "zero")

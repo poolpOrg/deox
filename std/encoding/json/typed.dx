@@ -184,7 +184,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
                     }
                 }
                 List[E: Decode]   => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) {
                         match E.decode_json(x) {
                             Ok(y)  => out.push(y)
@@ -199,27 +199,27 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
                 bool?             => if raw.is_null() { None } else { Some(want_bool(raw, key)?) }
                 string?           => if raw.is_null() { None } else { Some(want_string(raw, key)?) }
                 List[int]         => {
-                    let mut out = List[int]()
+                    let mut out = [int][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_int(x, f"{key}[{i}]")?) }
                     out
                 }
                 List[i64]         => {
-                    let mut out = List[i64]()
+                    let mut out = [i64][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_i64(x, f"{key}[{i}]")?) }
                     out
                 }
                 List[f64]         => {
-                    let mut out = List[f64]()
+                    let mut out = [f64][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_f64(x, f"{key}[{i}]")?) }
                     out
                 }
                 List[bool]        => {
-                    let mut out = List[bool]()
+                    let mut out = [bool][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_bool(x, f"{key}[{i}]")?) }
                     out
                 }
                 List[string]      => {
-                    let mut out = List[string]()
+                    let mut out = [string][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_string(x, f"{key}[{i}]")?) }
                     out
                 }
@@ -277,7 +277,7 @@ fn present(v: Value, path: string) -> Value! {
 fn elements(v: Value, path: string) -> List[Value]! {
     return match v {
         Array(xs) => Ok(xs.copy())
-        Null      => Ok(List[Value]())
+        Null      => Ok([Value][])
         _         => Err(wrong(path, v, "an array"))
     }
 }

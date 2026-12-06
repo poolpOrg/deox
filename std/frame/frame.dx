@@ -103,12 +103,12 @@ pub enum Error {
     /// The value of the column at row does not fit: a decimal past
     /// 38 digits at the column's scale, a date outside the years 1677
     /// to 2262, or an integer too large for a narrow field.
-    Overflow(column: string, row: size)
+    Overflow(column: string, row: int)
     /// An expression does not fit the frame's types: why says what
     /// it is and the edit that fixes it.
     Mistyped(why: string)
     /// An integer or decimal division by zero in column at row.
-    Divide(column: string, row: size)
+    Divide(column: string, row: int)
     /// A text read as a frame is not one: why says where, and what to
     /// change.
     Unreadable(why: string)
@@ -165,9 +165,9 @@ pub struct Column {
     name: string
     kind: Type
     buf: ref Buf
-    start: size
-    len: size
-    nulls: size
+    start: int
+    len: int
+    nulls: int
 }
 
 /// The column's name.
@@ -181,17 +181,17 @@ pub fn (c: Column) kind() -> Type {
 }
 
 /// The number of values, nulls included.
-pub fn (c: Column) len() -> size {
+pub fn (c: Column) len() -> int {
     return c.len
 }
 
 /// The number of nulls.
-pub fn (c: Column) null_count() -> size {
+pub fn (c: Column) null_count() -> int {
     return c.nulls
 }
 
 /// Whether the value at i is null. Panics when i is not below len.
-pub fn (c: Column) is_null(i: size) -> bool {
+pub fn (c: Column) is_null(i: int) -> bool {
     if i >= c.len { panic(f"frame: row {i} of column \"{c.name}\", which has {c.len}") }
     return c.nulls > 0 && !bit(c.buf.valid, c.start + i)
 }
@@ -231,7 +231,7 @@ pub fn (c: Column) nanos() -> borrow []i64 {
 
 /// The value at i of a Bool column, false for a null. Panics on a
 /// column of another type, or when i is not below len.
-pub fn (c: Column) bool_at(i: size) -> bool {
+pub fn (c: Column) bool_at(i: int) -> bool {
     c.want(Bool, "bool_at")
     if i >= c.len { panic(f"frame: row {i} of column \"{c.name}\", which has {c.len}") }
     return bit(c.buf.bits, c.start + i)
@@ -239,11 +239,11 @@ pub fn (c: Column) bool_at(i: size) -> bool {
 
 /// The value at i of a Str column, empty for a null. Panics on a
 /// column of another type, or when i is not below len.
-pub fn (c: Column) str_at(i: size) -> borrow string {
+pub fn (c: Column) str_at(i: int) -> borrow string {
     c.want(Str, "str_at")
     if i >= c.len { panic(f"frame: row {i} of column \"{c.name}\", which has {c.len}") }
     let j = c.start + i
-    return c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size]
+    return c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int]
 }
 
 // The same column under another name, sharing the buffers.
@@ -252,8 +252,8 @@ fn (c: Column) named(name: string) -> Column {
 }
 
 // The n values from start, sharing the buffers.
-fn (c: Column) view(start: size, n: size) -> Column {
-    let mut nulls: size = 0
+fn (c: Column) view(start: int, n: int) -> Column {
+    let mut nulls: int = 0
     if c.nulls > 0 {
         for i in c.start + start..c.start + start + n {
             if !bit(c.buf.valid, i) { nulls += 1 }
@@ -277,11 +277,11 @@ fn same_type(a: Type, b: Type) -> bool {
     }
 }
 
-fn bit(words: []u64, i: size) -> bool {
+fn bit(words: []u64, i: int) -> bool {
     return (words[i / 64] >> (i % 64)) & 1 == 1
 }
 
-fn push_bit(words: mut List[u64], i: size, v: bool) {
+fn push_bit(words: mut List[u64], i: int, v: bool) {
     if i % 64 == 0 { words.push(0) }
     if v { words[i / 64] = words[i / 64] | ((1 as u64) << (i % 64)) }
 }
@@ -289,7 +289,7 @@ fn push_bit(words: mut List[u64], i: size, v: bool) {
 /// A table of named columns of one length.
 pub struct Frame {
     cols: List[Column]
-    height: size
+    height: int
 }
 
 /// A frame of no columns and no rows.
@@ -298,12 +298,12 @@ pub fn empty() -> Frame {
 }
 
 /// The number of rows.
-pub fn (f: Frame) height() -> size {
+pub fn (f: Frame) height() -> int {
     return f.height
 }
 
 /// The number of columns.
-pub fn (f: Frame) width() -> size {
+pub fn (f: Frame) width() -> int {
     return f.cols.len()
 }
 
@@ -321,7 +321,7 @@ pub fn (f: Frame) schema() -> List[Field] {
     return out
 }
 
-fn (f: Frame) index_of(name: string) -> size? {
+fn (f: Frame) index_of(name: string) -> int? {
     for i in 0..f.cols.len() {
         if f.cols[i].name == name { return Some(i) }
     }
@@ -380,12 +380,12 @@ pub fn (f: Frame) rename(from: string, to: string) -> Frame! {
 
 /// The first n rows, or all of them when there are fewer, sharing the
 /// buffers.
-pub fn (f: Frame) head(n: size) -> Frame {
+pub fn (f: Frame) head(n: int) -> Frame {
     return f.slice(0, n)
 }
 
 /// The n rows from start, or those there are, sharing the buffers.
-pub fn (f: Frame) slice(start: size, n: size) -> Frame {
+pub fn (f: Frame) slice(start: int, n: int) -> Frame {
     let s = if start > f.height { f.height } else { start }
     let m = if n > f.height - s { f.height - s } else { n }
     let mut cols = [Column][]
@@ -410,7 +410,7 @@ pub fn concat(frames: []Frame) -> Frame! {
     }
     if frames.len() == 1 { return Ok(first.copy()) }
     let mut cols = [Column][]
-    let mut height: size = 0
+    let mut height: int = 0
     for g in frames { height += g.height }
     for i in 0..first.cols.len() {
         let mut b = builder()
@@ -423,8 +423,8 @@ pub fn concat(frames: []Frame) -> Frame! {
 // Collects the values of a new column.
 struct Builder {
     buf: Buf
-    n: size
-    nulls: size
+    n: int
+    nulls: int
     text: string
 }
 
@@ -475,14 +475,14 @@ fn (b: mut Builder) append(c: Column) {
 }
 
 // Appends the value of c at row i, null or not.
-fn (b: mut Builder) push_row(c: Column, i: size) {
+fn (b: mut Builder) push_row(c: Column, i: int) {
     let j = c.start + i
     let ok = c.nulls == 0 || bit(c.buf.valid, j)
     match c.kind {
         I64 | Time => b.int(c.buf.ints[j], ok)
         F64        => b.float(c.buf.floats[j], ok)
         Bool       => b.boolean(bit(c.buf.bits, j), ok)
-        Str        => b.str(c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size], ok)
+        Str        => b.str(c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int], ok)
         Dec(_)     => b.coeff(c.buf.coeffs[j], ok)
     }
 }
@@ -499,16 +499,16 @@ fn (b: own Builder) finish(name: string, kind: Type) -> Column {
 /// the names and types over the rows, the first five and the last five
 /// when there are more than ten, a null as null.
 pub fn (f: Frame) format() -> string {
-    let mut rows = [size][]
+    let mut rows = [int][]
     let cut = f.height > 10
     if cut {
-        for i in 0..5 { rows.push(i as size) }
+        for i in 0..5 { rows.push(i as int) }
         for i in f.height - 5..f.height { rows.push(i) }
     } else {
         for i in 0..f.height { rows.push(i) }
     }
     let mut cells = [List[string]][]
-    let mut widths = [size][]
+    let mut widths = [int][]
     for c in f.cols {
         let mut col = [string][]
         let mut w = strings.rune_count(c.name)
@@ -551,7 +551,7 @@ pub fn (f: Frame) format() -> string {
     return s[0..s.len() - 1].copy()
 }
 
-fn rule(left: string, mid: string, right: string, fill: string, widths: []size) -> string {
+fn rule(left: string, mid: string, right: string, fill: string, widths: []int) -> string {
     let mut out = ""
     out.push(left)
     for i in 0..widths.len() {
@@ -563,7 +563,7 @@ fn rule(left: string, mid: string, right: string, fill: string, widths: []size) 
     return out
 }
 
-fn line(texts: []string, widths: []size) -> string {
+fn line(texts: []string, widths: []int) -> string {
     let mut out = ""
     out.push("│")
     for i in 0..widths.len() {
@@ -577,14 +577,14 @@ fn line(texts: []string, widths: []size) -> string {
 }
 
 // The value at i as format shows it.
-fn (c: Column) text_at(i: size) -> string {
+fn (c: Column) text_at(i: int) -> string {
     let j = c.start + i
     if c.nulls > 0 && !bit(c.buf.valid, j) { return "null" }
     return match c.kind {
         I64    => f"{c.buf.ints[j]}"
         F64    => float_text(c.buf.floats[j])
         Bool   => if bit(c.buf.bits, j) { "true" } else { "false" }
-        Str    => c.buf.text[c.buf.offsets[j] as size..c.buf.offsets[j + 1] as size].copy()
+        Str    => c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int].copy()
         Dec(s) => match decimal.from_parts(c.buf.coeffs[j], s) {
             Ok(d)  => d.format()
             Err(_) => "?"

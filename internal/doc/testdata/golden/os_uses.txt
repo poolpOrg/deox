@@ -52,7 +52,7 @@ pub fn set_modified(path: string, unix_nanos: int) -> Result[(), io.Error]  // u
 pub fn symlink(target: string, path: string) -> Result[(), io.Error]  // uses fs
 pub fn read_link(path: string) -> Result[string, io.Error]  // uses fs
 pub fn hard_link(src: string, dst: string) -> Result[(), io.Error]  // uses fs
-pub fn truncate(path: string, size: size) -> Result[(), io.Error]  // uses fs
+pub fn truncate(path: string, size: int) -> Result[(), io.Error]  // uses fs
 pub fn chown(path: string, uid: int, gid: int) -> Result[(), io.Error]  // uses fs
 pub fn lchown(path: string, uid: int, gid: int) -> Result[(), io.Error]  // uses fs
 pub fn mkfifo(path: string, mode: int) -> Result[(), io.Error]  // uses fs
@@ -76,7 +76,7 @@ pub fn write_file_atomic_mode(path: string, data: string, mode: int) -> Result[(
 pub fn is_dir(path: string) -> bool  // uses fs
 pub fn is_file(path: string) -> bool  // uses fs
 pub fn walk(root: string) -> Result[List[string], io.Error]  // uses fs
-pub fn copy_file(src: string, dst: string) -> Result[size, io.Error]  // uses fs
+pub fn copy_file(src: string, dst: string) -> Result[int, io.Error]  // uses fs
 pub fn read_lines(path: string) -> Result[List[string], io.Error]  // uses fs
 pub fn write_lines(path: string, lines: List[string]) -> Result[(), io.Error]  // uses fs
 pub fn glob(pattern: string) -> Result[List[string], io.Error]  // uses fs
@@ -86,11 +86,11 @@ pub fn mode_kept(mode: int, is_dir: bool) -> int
 
 pub struct File { }
     pub fn (f: File) read_all() -> Result[string, io.Error]
-    pub fn (f: File) read(max: size) -> Result[string, io.Error]
+    pub fn (f: File) read(max: int) -> Result[string, io.Error]
     pub fn (f: own File) close()
-    pub fn (f: File) seek(off: offset, whence: io.Whence) -> Result[u64, io.Error]
+    pub fn (f: File) seek(off: int, whence: io.Whence) -> Result[u64, io.Error]
     pub fn (f: File) tell() -> Result[u64, io.Error]
-    pub fn (f: File) read_at(max: size, offset: u64) -> Result[string, io.Error]
+    pub fn (f: File) read_at(max: int, offset: u64) -> Result[string, io.Error]
     pub fn (f: File) write_at(data: string, offset: u64) -> Result[(), io.Error]
     pub fn (f: File) truncate(len: u64) -> Result[(), io.Error]
     pub fn (f: File) set_len(len: u64) -> Result[(), io.Error]

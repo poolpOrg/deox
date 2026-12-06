@@ -66,7 +66,7 @@ pub fn (r: mut Rng) chance(p: f64) -> bool {
 pub fn (r: mut Rng) shuffle[T](xs: mut List[T]) {
     let mut i = xs.len()
     while i > 1 {
-        let j = r.below(i as int) as size
+        let j = r.below(i as int) as int
         i -= 1
         xs.swap(i, j)
     }
@@ -75,7 +75,7 @@ pub fn (r: mut Rng) shuffle[T](xs: mut List[T]) {
 /// A uniformly chosen element of xs, or None when it is empty.
 pub fn (r: mut Rng) pick[T](xs: List[T]) -> borrow T? from xs {
     if xs.len() == 0 { return None }
-    return xs.get(r.below(xs.len() as int) as size)
+    return xs.get(r.below(xs.len() as int) as int)
 }
 
 /// A normally distributed number with mean 0 and deviation 1.
@@ -87,12 +87,12 @@ pub fn (r: mut Rng) gaussian() -> f64 {
 }
 
 /// n random bytes from the generator.
-pub fn (r: mut Rng) bytes(n: size) -> bytes {
+pub fn (r: mut Rng) bytes(n: int) -> bytes {
     let mut sb = ""
     let mut left = n
     while left > 0 {
         let mut word = r.next()
-        let mut k: size = 0
+        let mut k: int = 0
         while k < 8 && left > 0 {
             sb.push_byte(u8.truncate(word))
             word >>= 8
@@ -121,8 +121,8 @@ fn uuid_of(raw: bytes) -> string {
         if i == 6 { b = (b & 0x0F) | 0x40 }
         if i == 8 { b = (b & 0x3F) | 0x80 }
         if i == 4 || i == 6 || i == 8 || i == 10 { sb.push("-") }
-        sb.push_byte(hexdigits[(b >> 4) as size])
-        sb.push_byte(hexdigits[(b & 0x0F) as size])
+        sb.push_byte(hexdigits[(b >> 4) as int])
+        sb.push_byte(hexdigits[(b & 0x0F) as int])
     }
     return sb
 }

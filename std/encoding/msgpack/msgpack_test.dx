@@ -232,7 +232,7 @@ fn refuses(h: string, want: string) {
 @test fn a_stream_is_read_value_by_value() -> ()! {
     let data = hx("01 a1 61 92 c3 c2 c0")
     let mut pos: int = 0
-    let mut seen = List[string]()
+    let mut seen = [string][]
     while pos < data.len() {
         let (v, end) = decode_prefix(data, pos)?
         seen.push(show(v))
@@ -243,15 +243,15 @@ fn refuses(h: string, want: string) {
 }
 
 @test fn encode_writes_what_decode_reads_back() -> ()! {
-    let mut keys = List[Value]()
-    let mut vals = List[Value]()
+    let mut keys = [Value][]
+    let mut vals = [Value][]
     keys.push(Str("version"))
     vals.push(Int(65536 as i64))
     keys.push(Int(-1 as i64))
     vals.push(Bin(strings.to_bytes("\u{0}\u{1}")))
     keys.push(Str("when"))
     vals.push(Timestamp(seconds: 1764460800 as i64, nanos: 5 as u32))
-    let mut xs = List[Value]()
+    let mut xs = [Value][]
     xs.push(Float32(0.25 as f32))
     xs.push(Float64(-0.0))
     xs.push(Uint(18446744073709551615 as u64))
