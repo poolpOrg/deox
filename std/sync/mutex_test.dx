@@ -93,7 +93,7 @@ fn write_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup)
         // A string made by this task, which others copy out.
         let s = f"name number {i} made by the writer"
         names.lock(fn(l) {
-            l.push(s.copy())
+            l.push(s)
             if l.len() > 8 { discard l.remove(0) }
         })
     }
@@ -103,7 +103,7 @@ fn write_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup)
 fn copy_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) {
     for _ in 0..rounds {
         // Copied out under the lock, dropped outside it.
-        let got = names.get(fn(l) -> List[string] { return l.copy() })
+        let got = names.get(fn(l) -> List[string] { return l })
         assert(got.len() <= 8, "at most eight names")
     }
     done.done()
@@ -131,7 +131,7 @@ interface Named {
 struct Person { first: string, last: string }
 
 // A copy of a string the box holds, which counts it.
-fn (p: Person) name() -> string => p.first.copy()
+fn (p: Person) name() -> string => p.first
 
 fn write_people(people: own Mutex[List[Named]], rounds: int, done: own WaitGroup) {
     for i in 0..rounds {

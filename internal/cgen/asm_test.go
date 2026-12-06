@@ -314,40 +314,64 @@ fn main() { discard f(1, 2) }
 	}
 }
 
-// TestAsm32Refused: until docs/asm.md step 9, both backends refuse a
-// Cortex-M's arm block and a riscv32 one, which the checker accepts,
-// naming the step that compiles it. 386's is compiled since step 7,
-// and linux/arm's since step 8.
-func TestAsm32Refused(t *testing.T) {
-	src := `fn pause() {
+// TestAsm32Compiled: both backends compile a Cortex-M's arm block and a
+// riscv32 one (docs/asm.md, step 9), which they refused before it: no
+// dialect, no red zone, _ in a word of 32 bits, and on riscv32 no flags
+// in the IR.
+func TestAsm32Compiled(t *testing.T) {
+	src := `fn f(a: u32) -> u32 {
+    let mut s: u32 = 0
     unsafe {
         asm {
-            386 { "pause" }
-            arm { "yield" }
-            riscv32 { "nop" }
+            arm {
+                "op {s} {a} {t}"
+                s = out(reg) s
+                a = in(reg) a
+                t = out(reg) _
+            }
+            riscv32 {
+                "op {s} {a} {t}"
+                s = out(reg) s
+                a = in(reg) a
+                t = out(reg) _
+            }
         }
     }
+    return s
 }
 
-fn main() { pause() }
+fn main() { discard f(1) }
 `
 	for _, c := range []struct {
-		tg   target.Target
-		want string
+		tg    target.Target
+		flags string
 	}{
-		{target.Target{OS: "none", Arch: "arm"}, "asm is not compiled for none/arm yet: its arm block is checked, and docs/asm.md step 9 compiles it (#736)"},
-		{target.Target{OS: "none", Arch: "arm", Board: "cortexm0p"}, "asm is not compiled for none-cortexm0p/arm yet: its arm block is checked, and docs/asm.md step 9 compiles it (#736)"},
-		{target.Target{OS: "none", Arch: "riscv32"}, "asm is not compiled for none/riscv32 yet: its riscv32 block is checked, and docs/asm.md step 9 compiles it (#736)"},
+		{target.Target{OS: "none", Arch: "arm"}, ",~{cpsr}"},
+		{target.Target{OS: "none", Arch: "arm", Board: "cortexm33"}, ",~{cpsr}"},
+		{target.Target{OS: "none", Arch: "arm", Board: "cortexm0p"}, ",~{cpsr}"},
+		{target.Target{OS: "none", Arch: "riscv32"}, ""},
+		{target.Target{OS: "none", Arch: "riscv32", Board: "esp32c3"}, ""},
 	} {
-		info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: c.tg}, "pause.dx", []byte(src))
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: c.tg}, "f.dx", []byte(src))
 		if len(errs) != 0 {
 			t.Fatalf("%s: %v", c.tg, errs)
 		}
-		if _, err := Generate(info); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s, the C backend: %v, want %q", c.tg, err, c.want)
+		cc, err := Generate(info)
+		if err != nil {
+			t.Fatalf("%s, the C backend: %v", c.tg, err)
 		}
-		if _, _, err := GenerateLLVM(info); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s, the LLVM backend: %v, want %q", c.tg, err, c.want)
+		if w := `"op %[o_s] %[o_a] %[o_t]" : [o_s] "=&r"(`; !strings.Contains(cc, w) {
+			t.Errorf("%s: the C has no %s", c.tg, w)
+		}
+		if len(AsmFlags(c.tg, cc)) != 0 {
+			t.Errorf("%s: AsmFlags: %v", c.tg, AsmFlags(c.tg, cc))
+		}
+		_, ll, err := GenerateLLVM(info)
+		if err != nil {
+			t.Fatalf("%s, the LLVM backend: %v", c.tg, err)
+		}
+		if w := `call { i32, i32 } asm sideeffect "op ${0} ${2} ${1}", "=&r,=&r,r,~{memory}` + c.flags + `"(i32 `; !strings.Contains(ll, w) {
+			t.Errorf("%s: the IR has no %s", c.tg, w)
 		}
 	}
 }

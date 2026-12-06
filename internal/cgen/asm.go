@@ -77,9 +77,6 @@ func (g *Gen) asmPlan(s *ast.AsmStmt) (*asmPlan, string) {
 		// The checker refuses a target with no block.
 		return nil, fmt.Sprintf("%s: internal: this asm has no block for %s", s.Pos(), p.arch)
 	}
-	if step := asm32Step(g.info.Target); step != "" {
-		return nil, fmt.Sprintf("%s: asm is not compiled for %s yet: its %s block is checked, and docs/asm.md step %s compiles it (#736)", s.Pos(), g.info.Target.Resolve(), p.arch, step)
-	}
 	for _, it := range b.Items {
 		switch it.Kind {
 		case ast.AsmTemplate:
@@ -311,6 +308,7 @@ func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 		case "arm64":
 			op.float = strings.HasPrefix(r, "v")
 		case "riscv64":
+			// riscv32, rv32imac, has no float register to name.
 			op.float = strings.HasPrefix(r, "f")
 		case "arm":
 			// s0 to s31 and d0 to d15: the checker refuses sp.
@@ -358,7 +356,7 @@ func asmBlankType(op *asmOp, arch string) types.Type {
 		return types.Typ[types.F64]
 	case arch == "arm" && op.float:
 		return types.Typ[types.F32]
-	case arch == "386" || arch == "arm":
+	case arch == "386" || arch == "arm" || arch == "riscv32":
 		return types.Typ[types.U32]
 	}
 	return types.Typ[types.U64]
@@ -546,16 +544,4 @@ func asmBits(t types.Type) int {
 		}
 	}
 	return 64
-}
-
-// asm32Step is the step of docs/asm.md that compiles a 32-bit block
-// for the target, or "" for a target whose blocks are compiled.
-func asm32Step(t target.Target) string {
-	switch t = t.Resolve(); {
-	case t.Arch == "arm" && t.OS == "linux":
-		return ""
-	case t.Arch == "arm" || t.Arch == "riscv32":
-		return "9"
-	}
-	return ""
 }
