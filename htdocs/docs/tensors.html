@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>tensors.md</b></nav>
 <main>
 <h1 id="tensors-autodiff-and-inference-a-design-sketch"><a href="#tensors-autodiff-and-inference-a-design-sketch">Tensors, autodiff and inference: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 18 of "How it would be built" are
+<p>Status: being built. Steps 1 to 19 of "How it would be built" are
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
@@ -1268,13 +1268,47 @@ What remains of a dispatch is its descriptor pool, command pool,
 fence, the two small buffers of its status and arguments, and the
 wait; steps 19 and 21 take those.</p>
 </li>
-<li><strong>Result buffers reused.</strong> Each operation allocates its result
+<li>
+<p><strong>Result buffers reused.</strong> Each operation allocates its result
 with <code>vkAllocateMemory</code>, and each dispatch two small buffers more.
 A device keeps the buffers that were dropped, by size class, and
 hands them out again, zeroed where <code>zeroed</code> is asked for. Test:
 <code>allocated()</code> back to what it was once every tensor is dropped;
 buffers of each size class reused; std/gpu's and std/tensor/device's
-tests; bench/train.</li>
+tests; bench/train.</p>
+<p><em>Done.</em> A Vulkan buffer is made at its size class, a power of two
+from 256 bytes, and bound at its own size, so a kernel's <code>len()</code> is
+unchanged. When it is dropped its device keeps it, mapped, unless
+it already keeps eight of its class, and <code>alloc</code> hands out a kept
+one of the class before making one: so do a dispatch's status and
+argument buffers, which come and go with each <code>run</code>. <code>allocated()</code>
+counts the live buffers alone, and the new <code>pooled()</code> the kept
+ones, which the device frees when it is dropped. <code>zeroed</code> zeroes a
+reused buffer as it does a new one. <code>gpu.cpu()</code>'s buffers, host
+memory from <code>calloc</code>, are not kept.</p>
+<p>Tested by std/gpu's <code>a_device_reuses_the_buffers_dropped</code>: a buffer
+dropped leaves <code>allocated()</code> where it was and <code>pooled()</code> higher; a
+buffer of the same class takes it back, <code>zeroed</code> reading zeros where
+the last owner wrote ones; twelve of one class dropped together
+leave eight kept. std/gpu, std/tensor/device and std/tensor/grad
+pass under both backends and <code>-effects</code> on the Radeon 8060S.</p>
+<p>bench/train on the Radeon, the milliseconds of a step, before and
+after, each run in turn, twice, at a load average near 25:</p>
+<table>
+<thead>
+<tr><th>batch</th><th>hidden</th><th>before</th><th>after</th></tr>
+</thead>
+<tbody>
+<tr><td>128</td><td>32</td><td>6.7 to 7.9</td><td>4.6 to 5.0</td></tr>
+<tr><td>1024</td><td>256</td><td>11.8 to 12.6</td><td>9.6 to 11.9</td></tr>
+<tr><td>4096</td><td>512</td><td>41.0 to 41.4</td><td>27.3 to 28.8</td></tr>
+<tr><td>3072</td><td>1024</td><td>41.0 to 44.9</td><td>27.5 to 27.8</td></tr>
+</tbody>
+</table>
+<p>The losses are the same. Once the first step has run, a step's
+dispatches allocate no device memory; each still makes its
+descriptor pool, command pool and fence, which step 21 takes.</p>
+</li>
 <li>**<code>tanh</code> on the device.** <code>math.tanh_f32</code>, written as <code>exp_f32</code>
 is, faithful over every <code>f32</code> input, which <code>tensor.Tensor[f32]</code>'s
 <code>tanh</code> switches to, and a code of the map kernel, so that
