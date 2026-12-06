@@ -13,7 +13,7 @@ fn main() {
     f.int("jobs", "j", 4, "parallel jobs")
     f.duration("wait", "w", 2 * time.second, "how long")
     let mut args = [string][]
-    for a in ["tools", "-v", "--jobs=3", "--wait", "1h30m", "--", "-x"] { args.push(a.copy()) }
+    for a in ["tools", "-v", "--jobs=3", "--wait", "1h30m", "--", "-x"] { args.push(a) }
     match f.parse(args) {
         Ok(_)  => println(f"{f.get_bool("verbose")} {f.get_int("jobs")} {f.get_duration("wait")} {f.rest().get(0) or "?"}")
         Err(e) => println(e.message())

@@ -6,7 +6,7 @@ struct Trade {
     pub symbol: string
     pub qty: i64
     pub price: decimal.Decimal
-    pub fee: f64?
+    pub fee: float?
 }
 
 fn trades() -> List[Trade] {
@@ -24,7 +24,7 @@ fn trades() -> List[Trade] {
                 Ok(d)  => d
                 Err(e) => panic(e.message())
             },
-            fee: if k % 4 == 0 { None } else { Some((g.next() % 1000) as f64 / 8.0) },
+            fee: if k % 4 == 0 { None } else { Some((g.next() % 1000) as float / 8.0) },
         })
     }
     return out
@@ -43,7 +43,7 @@ struct Acc {
     n: i64
     qty: i64
     notional: decimal.Decimal
-    fees: List[f64]
+    fees: List[float]
     symbols: Set[string]
     first: i64
     last: i64
@@ -74,7 +74,7 @@ struct Acc {
         let notional = decimal.from_i64(r.qty).mul(r.price) or panic("qty * price")
         if !accs.contains(k) {
             order.push(k)
-            accs.insert(k, Acc{ n: 0, qty: 0, notional: decimal.zero(), fees: [f64][], symbols: [string]{}, first: r.qty, last: r.qty, min: r.price, max: r.price })
+            accs.insert(k, Acc{ n: 0, qty: 0, notional: decimal.zero(), fees: [float][], symbols: [string]{}, first: r.qty, last: r.qty, min: r.price, max: r.price })
         }
         discard accs.update(k, fn(a) {
             a.qty += r.qty
@@ -98,8 +98,8 @@ struct Acc {
         let a = accs.get(k) or panic("a group the loop has not")
         assert(g.cols[1].ival(i) == a.qty, f"the qty of {k}")
         assert(g.cols[2].dval(i)?.equals(a.notional), f"the notional of {k}")
-        assert(f64.to_bits(g.cols[3].fval(i)) == f64.to_bits(sum_f64(a.fees)), f"the fees of {k}")
-        assert(g.cols[4].fval(i) == sum_f64(a.fees) / a.fees.len() as f64, f"the mean fee of {k}")
+        assert(float.to_bits(g.cols[3].fval(i)) == float.to_bits(sum_f64(a.fees)), f"the fees of {k}")
+        assert(g.cols[4].fval(i) == sum_f64(a.fees) / a.fees.len() as float, f"the mean fee of {k}")
         assert(g.cols[5].ival(i) == a.symbols.len() as i64, f"the symbols of {k}")
         assert(g.cols[6].ival(i) == a.first && g.cols[7].ival(i) == a.last, f"first and last of {k}")
         assert(g.cols[8].dval(i)?.equals(a.min) && g.cols[9].dval(i)?.equals(a.max), f"min and max of {k}")
@@ -111,7 +111,7 @@ struct Acc {
 struct Pt {
     pub a: i64?
     pub b: string
-    pub x: f64?
+    pub x: float?
     pub d: decimal.Decimal?
 }
 
@@ -170,7 +170,7 @@ fn pts() -> Frame {
     ])?
     assert(g.cols[1].ival(0) == 4 && g.cols[1].ival(1) == 1, "sums that skip nulls")
     let h = f.group_by(["a", "b"]).agg([col("x").sum()])?
-    assert(h.cols[2].null(2) && f64.to_bits(h.cols[2].fval(3)) == f64.to_bits(-0.0), "the sum of only nulls is null, of -0.0 is -0.0")
+    assert(h.cols[2].null(2) && float.to_bits(h.cols[2].fval(3)) == float.to_bits(-0.0), "the sum of only nulls is null, of -0.0 is -0.0")
     assert(g.cols[3].dval(0)?.format() == "3.00", "a decimal sum")
     let big = f.with_column("a", lit_i64(i64.max))?
     match big.group_by(["b"]).agg([col("a").sum()]) {
@@ -232,7 +232,7 @@ fn pts() -> Frame {
     assert(down.column("d")?.dval(1)?.format() == "1.00" && down.column("d")?.dval(3)?.format() == "0.00", "a stable sort, descending too")
     let x = f.sort(["x"])?.column("x")?
     // -1, -0.0 and 0.0 in their order, 2, NaN, then null.
-    assert(x.fval(0) == -1.0 && f64.to_bits(x.fval(1)) == f64.to_bits(-0.0) && f64.to_bits(x.fval(2)) == f64.to_bits(0.0) && x.fval(3) == 2.0 && x.fval(4) != x.fval(4) && x.null(5), "floats")
+    assert(x.fval(0) == -1.0 && float.to_bits(x.fval(1)) == float.to_bits(-0.0) && float.to_bits(x.fval(2)) == float.to_bits(0.0) && x.fval(3) == 2.0 && x.fval(4) != x.fval(4) && x.null(5), "floats")
     let xd = f.sort(["x"], descending: true, nulls_last: false)?.column("x")?
     assert(xd.null(0) && xd.fval(1) != xd.fval(1) && xd.fval(2) == 2.0, "floats descending")
     match f.sort(["b", "nope"]) {
@@ -266,14 +266,14 @@ fn pts() -> Frame {
     ])?
     let sym = g.column("symbol")?
     for i in 0..g.height() {
-        let mut fees = [f64][]
-        let mut qty = [f64][]
+        let mut fees = [float][]
+        let mut qty = [float][]
         for r in rows {
             if r.symbol != sym.str_at(i) { continue }
             if let Some(x) = r.fee { fees.push(x) }
-            qty.push(r.qty as f64)
+            qty.push(r.qty as float)
         }
-        let same = fn(a: f64, b: f64) -> bool { return f64.to_bits(a) == f64.to_bits(b) }
+        let same = fn(a: float, b: float) -> bool { return float.to_bits(a) == float.to_bits(b) }
         assert(same(g.cols[1].fval(i), stats.variance(fees[..], 1)), f"var1 of {sym.str_at(i)}")
         assert(same(g.cols[2].fval(i), stats.variance(fees[..], 0)), f"var0 of {sym.str_at(i)}")
         assert(same(g.cols[3].fval(i), stats.std_dev(qty[..], 1)), f"sd of {sym.str_at(i)}")

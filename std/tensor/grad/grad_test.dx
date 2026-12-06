@@ -6,46 +6,46 @@ import "math"
 import "math/random"
 import "tensor"
 
-fn noise(shape: []int, seed: u64) -> tensor.Tensor[f64] {
+fn noise(shape: []int, seed: u64) -> tensor.Tensor[float] {
     let mut rng = random.seed(seed)
-    return tensor.randn[f64](shape, &rng)
+    return tensor.randn[float](shape, &rng)
 }
 
 // Positive numbers, for log and div.
-fn positive(shape: []int, seed: u64) -> tensor.Tensor[f64] {
+fn positive(shape: []int, seed: u64) -> tensor.Tensor[float] {
     let t = noise(shape, seed)
     return t.map(fn(x) => math.abs(x) + 0.5)
 }
 
 // The loss checked: sum(out * w), w fixed noise of out's shape, so that
 // every element of out has a gradient of its own.
-fn weighted(g: mut Tape[Host[f64]], out: Var) -> Var {
+fn weighted(g: mut Tape[Host[float]], out: Var) -> Var {
     let w = g.input(noise(g.value(out).shape(), 99))
     return g.sum(g.mul(out, w))
 }
 
 // The loss of build over the inputs, with the gradient of each.
-fn run(inputs: []tensor.Tensor[f64], build: fn(mut Tape[Host[f64]], []Var) -> Var) -> (f64, List[tensor.Tensor[f64]]) {
-    let mut g = host[f64]()
+fn run(inputs: []tensor.Tensor[float], build: fn(mut Tape[Host[float]], []Var) -> Var) -> (float, List[tensor.Tensor[float]]) {
+    let mut g = host[float]()
     let mut vs = [Var][]
     for t in inputs { vs.push(g.param(t)) }
     let out = build(&g, vs[..])
     let loss = weighted(&g, out)
     must(g.backward(loss))
-    let mut grads = [tensor.Tensor[f64]][]
+    let mut grads = [tensor.Tensor[float]][]
     for v in vs { grads.push(g.grad(v)) }
     return (g.value(loss).data()[0], grads)
 }
 
 // Each input's gradient from the tape against (f(x + h) - f(x - h)) / 2h
 // for every element.
-fn check(name: string, inputs: []tensor.Tensor[f64], build: fn(mut Tape[Host[f64]], []Var) -> Var) {
+fn check(name: string, inputs: []tensor.Tensor[float], build: fn(mut Tape[Host[float]], []Var) -> Var) {
     let (_, grads) = run(inputs, build)
     let h = 1e-6
     for i in 0..inputs.len() {
         for e in 0..inputs[i].len() {
-            let mut plus = [tensor.Tensor[f64]][]
-            let mut minus = [tensor.Tensor[f64]][]
+            let mut plus = [tensor.Tensor[float]][]
+            let mut minus = [tensor.Tensor[float]][]
             for j in 0..inputs.len() {
                 let mut p = inputs[j].into_list()
                 let mut m = inputs[j].into_list()
@@ -67,15 +67,15 @@ fn check(name: string, inputs: []tensor.Tensor[f64], build: fn(mut Tape[Host[f64
     }
 }
 
-fn pair(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
-    let mut l = [tensor.Tensor[f64]][]
+fn pair(a: tensor.Tensor[float], b: tensor.Tensor[float]) -> List[tensor.Tensor[float]] {
+    let mut l = [tensor.Tensor[float]][]
     l.push(a)
     l.push(b)
     return l
 }
 
-fn one(a: tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
-    let mut l = [tensor.Tensor[f64]][]
+fn one(a: tensor.Tensor[float]) -> List[tensor.Tensor[float]] {
+    let mut l = [tensor.Tensor[float]][]
     l.push(a)
     return l
 }
@@ -123,7 +123,7 @@ fn one(a: tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
 // x * x as a custom operation, its rule 2x times the gradient.
 @test fn custom() {
     check("custom", one(noise([5], 23))[..], fn(g, v) => g.custom(v[..], fn(ts) => ts[0] * ts[0], fn(ts, y, d) {
-        let mut out = [tensor.Tensor[f64]][]
+        let mut out = [tensor.Tensor[float]][]
         out.push(d * ts[0] * 2.0)
         return out
     }))
@@ -169,7 +169,7 @@ fn one(a: tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
 }
 
 @test fn an_unreached_param_has_zeros() {
-    let mut g = host[f64]()
+    let mut g = host[float]()
     let a = g.param(noise([2], 30))
     let b = g.param(noise([3], 31))
     must(g.backward(g.sum(a)))
@@ -177,15 +177,15 @@ fn one(a: tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
 }
 
 @test fn rewind_keeps_params() {
-    let mut g = host[f64]()
-    let w = g.param(tensor.ones[f64]([2]))
+    let mut g = host[float]()
+    let w = g.param(tensor.ones[float]([2]))
     let m = g.mark()
-    let x = g.input(tensor.full[f64]([2], 3.0))
+    let x = g.input(tensor.full[float]([2], 3.0))
     must(g.backward(g.sum(g.mul(w, x))))
     must(g.step_sgd(0.5))
     g.rewind(m)
     assert(g.value(w).data()[0] == -0.5, "the step changed the param")
-    let y = g.input(tensor.ones[f64]([2]))
+    let y = g.input(tensor.ones[float]([2]))
     must(g.backward(g.sum(g.mul(w, y))))
     assert(g.grad(w).data()[1] == 1.0, "the param's gradient after a rewind")
 }
@@ -194,15 +194,15 @@ fn one(a: tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
 // panic with, read from the functions that make the messages;
 // ok/gradstale.dx is a program that dies of the first.
 @test fn refusals() {
-    let mut g = host[f64]()
-    let mut h = host[f64]()
+    let mut g = host[float]()
+    let mut h = host[float]()
     let m = g.mark()
-    let x = g.input(tensor.ones[f64]([2]))
+    let x = g.input(tensor.ones[float]([2]))
     assert(g.refusal(x, "neg") == None, "a live Var")
     g.rewind(m)
-    let _ = g.input(tensor.ones[f64]([2]))
+    let _ = g.input(tensor.ones[float]([2]))
     eq_msg(g.refusal(x, "neg"), "neg of a Var of a node rewind(mark) dropped: make it again after the rewind")
-    let y = h.input(tensor.ones[f64]([2]))
+    let y = h.input(tensor.ones[float]([2]))
     eq_msg(g.refusal(y, "add"), "add of a Var of another tape: each tape's operations take the Vars it made")
     assert(loss_message("[2]") == "backward of a node of shape [2]: a loss has one element; reduce it first, g.sum(x) or g.mean(x)", "the loss message")
 }

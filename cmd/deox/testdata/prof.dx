@@ -254,7 +254,7 @@ fn deadlock(dump: bool) {
             runtime.dump_tasks()
             os.exit(0)
         }
-        eprint("waiting")
+        eprintln("waiting")
         wg.wait()
     })
 }
@@ -308,7 +308,7 @@ fn main() {
     } else if mode == "window" {
         window(args.get(3) or "", n)
     } else {
-        eprint("usage: prof hot N | tasks N | blocked | foreign N | heap FILE | deadlock [dump] | window N FILE")
+        eprintln("usage: prof hot N | tasks N | blocked | foreign N | heap FILE | deadlock [dump] | window N FILE")
         os.exit(2)
     }
 }

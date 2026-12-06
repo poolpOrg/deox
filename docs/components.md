@@ -141,19 +141,25 @@ fn main() {
 }
 ```
 
+examples/todo is this list in full, with what the sketch leaves out:
+editing, filters, and the list kept between visits.
+
 ### Nodes
 
 `ui.Node[M]` is a tree: an element (a tag, its attributes, its event
-handlers, its children), a text, or a keyed child. It is a value the
-view builds and the runtime owns; building one touches no DOM.
+handlers, its children) or a text, either of which may carry a key. It
+is a value the view builds and the runtime owns; building one touches
+no DOM.
 
 - **Attributes** are values of `ui.Attr[M]`: `ui.attr(name, value)`,
   the common ones by name (`class`, `id`, `href`, `value`, `checked`),
   and a style property.
 - **Handlers** are attributes too: `ui.on_click(m)` sends `m`;
-  `ui.on_input(f)` sends `f(text)`. A handler makes a message; it runs
-  no code of the program's beyond the function that maps the event to
-  one, which is `@noblock` (docs/js.md, "Calls from JavaScript").
+  `ui.on_input(f)` sends `f(text)`; `ui.on_key(key, m)` sends `m` for
+  that key. A handler makes a message and nothing else: the page's
+  listener only notes where the event happened, and the function that
+  maps an input's text to a message runs in the loop's task, with the
+  update that follows.
 - **Keyed children.** `ui.keyed(k, node)` names a child in a list. The
   diff matches old and new children by key, so a row that moves keeps
   its element (its focus, its text being typed, its scroll) and a row
@@ -166,7 +172,9 @@ view builds and the runtime owns; building one touches no DOM.
 ### The loop
 
 `ui.run(root, state)` takes the state by `own`, renders its view into
-`root`, and then loops in the program's main task:
+`root`, and then loops in the task that called it, until a command
+stops it; `ui.start(root, state, first)` is the same with a command to
+begin with:
 
 1. it waits for the next message, from a handler or from a command;
 2. it calls `update`, which may return commands;
@@ -187,20 +195,19 @@ that the runtime starts as a task, and whose result comes back as a
 message:
 
 ```
-fn load(url: string) -> Msg => Loaded(r: web.get(url))
-
-Load => return ui.task_for("/todos.json", load)
+Load => return ui.task(fn() => Loaded(r: web.get(url)))
 ```
 
-`ui.task(f)` runs `f` as a task and sends what it returns, and
-`ui.task_for(arg, f)` runs `f` on a text of the state's: an address, an
-id. `ui.after(ms, m)` sends `m` later, `ui.batch(cmds)` runs several,
-and `ui.stop()` ends the loop. `f` is a function by its name: the
-checker holds a closure written in a `@noblock` function to
-`@noblock` too, whatever is done with it, so
-`ui.task(fn() => Loaded(r: web.get(url)))` in an update is refused
-today. The user chose to keep it so for now and to change the checker
-later (see "Open questions").
+`ui.task(f)` runs `f` as a task and sends what it returns;
+`ui.after(ms, m)` sends `m` later, `ui.on_window(event, f)` sends
+`f()` each time the window has an event, `ui.batch(cmds)` runs
+several, and `ui.stop()` ends the loop. The closure waits and `update`
+does not: a closure written as the argument of a parameter that keeps
+it is handed over, not called, and is not counted against the function
+that wrote it (docs/effects.md, "A closure that is handed over",
+#918). It takes what it needs of the state with it, by copy. A closure
+bound to a name first is still counted, so it is written where it is
+passed.
 
 ### Components inside components
 
@@ -228,9 +235,12 @@ open question below.
 
 Because `update` is a function of a state and a message, and `view` a
 function of a state, a component is tested natively with `deox test`:
-send messages, check the state, check `ui.html(view)` or query the
-tree. Only the diff and the patches need a browser, and the CI's
-headless Chromium already runs one (cmd/deox/browser_test.go).
+send messages, check the state, check `ui.html(view)`, and check with
+`is_none()` that a message asked for no command. The diff is tested
+natively too, against a model of a document. Only what touches the
+page needs a browser, the patches applied and the events heard, and
+CI's headless Chromium runs those (cmd/deox/ui_browser_test.go).
+examples/todo/todo_test.dx is such a test.
 
 ## Alternatives not taken
 
@@ -298,7 +308,8 @@ Each step is one pull request with its tests.
    test that applying the patches of `diff(a, b)` to `a` gives `b`.
 
    *Done.* `std/ui`'s `diff(old, new)` gives a list of `Patch`, both
-   the package's own until the runtime of step 4 uses them. A patch
+   the package's own: the runtime of step 4 applies them, and no
+   program names them. A patch
    names its node by a path, the index of each child from the root
    down, and an element's children are removed, moved and inserted
    before any of them is entered, so a path is always the node's place
@@ -354,8 +365,9 @@ Each step is one pull request with its tests.
    stops handling an event changes nothing of the document. A form
    whose `submit` is handled is not also sent by the browser.
 
-   Commands are `ui.none`, `ui.task`, `ui.task_for`, `ui.after`,
-   `ui.batch` and `ui.stop`. A task runs as a task of the page's, as a
+   Commands are `ui.none`, `ui.task`, `ui.after`, `ui.batch` and
+   `ui.stop` (and, until #918, a `ui.task_for` that ran a function by
+   its name on a text, since a closure in an update was refused). A task runs as a task of the page's, as a
    promise's function does, and its message joins the queue.
 
    `std/dom` gained what this needed: `create_text`, `len`, `child`,
@@ -422,7 +434,7 @@ Each step is one pull request with its tests.
    f)` is a command that sends `f()` each time the window has an
    event, which is how the list hears `hashchange`. And
    `Cmd.is_none()` tells a test that an update asked for nothing.
-   Saving is a command, `ui.task_for(text, save)`, since it is the
+   Saving is a command, `ui.task(fn() => save(text))`, since it is the
    page's to do; the focus of the field being edited is one too,
    run after the render that makes the field.
 
@@ -512,8 +524,8 @@ The user's answers to the questions this page first left open:
   - `Clear` empties an element in one patch when none of its children
     is kept, which is what clearing or replacing a table does.
   - A handler whose message or function changes for the same event is
-    no patch; the runtime of step 4 must find an event's handler in
-    the tree it last rendered.
+    no patch; the runtime of step 4 finds an event's handler in the
+    tree it last rendered.
   - Placing the children that move or are new searches the list of
     children for each, so a list where many move at once costs their
     number times its length: 999 moves among 1,000 rows take a
@@ -521,18 +533,13 @@ The user's answers to the questions this page first left open:
     n log n if step 7's timings ask for it.
 - **Decided in step 4, for review.**
   - **A closure in an update.** The page's example was
-    `ui.task(fn() => Loaded(r: web.get(url)))`. The effects checker
-    counts a closure's body as its function's, so a `@noblock` update
-    cannot write a closure that waits, even to hand it to the runtime.
-    The user decided (2026-12-06): `update` stays `@noblock`, and
-    commands take a function by its name for now, with
-    `ui.task_for(arg, f)` for one text argument; later the effects
-    checker is to leave out of a function's reach a closure that is
-    only stored, passed to an `own fn` parameter and never called
-    there, and the example above will then be accepted as written.
-    The rule, its cases and its open choices are designed in
-    docs/effects.md, "A closure that is handed over" (#918), for the
-    user's review; `ui.task_for` goes or stays by its choice 4.
+    `ui.task(fn() => Loaded(r: web.get(url)))`, and the effects checker
+    counted a closure's body as its function's, so a `@noblock` update
+    could not write it. The user decided (2026-12-06) to keep `update`
+    `@noblock` and to change the checker: since #918 a closure written
+    as the argument of an `own fn` parameter is not counted against
+    the function that wrote it, the example is accepted as written,
+    and `ui.task_for`, which stood in for it, is removed.
   - `ui.stop()` ends the loop and `run` returns the state. A task that
     is still running then is left to end, and what it sends is
     dropped: the page's tasks are started as a promise's are, outside

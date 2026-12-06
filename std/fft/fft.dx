@@ -34,27 +34,27 @@ pub enum Norm {
 // The factor a transform of n is multiplied by, forward or not.
 fn factor[T: floating](norm: Norm, n: int, inverse: bool) -> T {
     match norm {
-        Norm.Ortho    => return (1.0 / math.sqrt(n as f64)) as T
+        Norm.Ortho    => return (1.0 / math.sqrt(n as float)) as T
         Norm.Backward => return if inverse { lit[T](1.0) / n as T } else { lit[T](1.0) }
         Norm.Forward  => return if inverse { lit[T](1.0) } else { lit[T](1.0) / n as T }
     }
 }
 
 // x as a T: a constant of a generic body.
-fn lit[T: floating](x: f64) -> T => x as T
+fn lit[T: floating](x: float) -> T => x as T
 
 // ---- Twiddle factors ----
 
 // sin x and cos x for 0 ≤ x ≤ π/4, by their Taylor series to the terms
 // that still change a double there: x^19/19! and x^18/18! are below
 // 2^−60 of the result.
-fn sin_small(x: f64) -> f64 {
+fn sin_small(x: float) -> float {
     let z = x * x
     let p = -1.0 / 6.0 + z * (1.0 / 120.0 + z * (-1.0 / 5040.0 + z * (1.0 / 362880.0 + z * (-1.0 / 39916800.0 + z * (1.0 / 6227020800.0 + z * (-1.0 / 1307674368000.0 + z * (1.0 / 355687428096000.0 + z * (-1.0 / 121645100408832000.0))))))))
     return x + x * (z * p)
 }
 
-fn cos_small(x: f64) -> f64 {
+fn cos_small(x: float) -> float {
     let z = x * x
     let p = -0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z * (1.0 / 40320.0 + z * (-1.0 / 3628800.0 + z * (1.0 / 479001600.0 + z * (-1.0 / 87178291200.0 + z * (1.0 / 20922789888000.0 + z * (-1.0 / 6402373705728000.0))))))))
     return 1.0 + z * p
@@ -64,7 +64,7 @@ fn cos_small(x: f64) -> f64 {
 // the circle's symmetries, in integers and so exactly, and the sine and
 // cosine computed there. The points of the circle on an axis are exact,
 // and those on a diagonal are √2/2 correctly rounded.
-fn root(a: u64, d: u64) -> complex.Complex[f64] {
+fn root(a: u64, d: u64) -> complex.Complex[float] {
     let mut e = 8 * a
     let mut neg_sin = false
     let mut neg_cos = false
@@ -81,7 +81,7 @@ fn root(a: u64, d: u64) -> complex.Complex[f64] {
         e = 2 * d - e
         swap = true
     }
-    let x = e as f64 / (8 * d) as f64 * (2.0 * math.pi)
+    let x = e as float / (8 * d) as float * (2.0 * math.pi)
     let mut s = sin_small(x)
     let mut c = cos_small(x)
     if e == 0 {
@@ -137,12 +137,12 @@ fn radices(n: int) -> List[int] {
 // pocketfft's estimate of a mixed radix transform's cost: n times the
 // sum of its radices, those without a butterfly of their own weighing
 // a tenth more.
-fn cost(n: int) -> f64 {
+fn cost(n: int) -> float {
     let mut sum = 0.0
     for r in radices(n) {
-        sum += if r <= 5 { r as f64 } else { 1.1 * r as f64 }
+        sum += if r <= 5 { r as float } else { 1.1 * r as float }
     }
-    return sum * n as f64
+    return sum * n as float
 }
 
 /// The smallest length of at least n whose only prime factors are 2, 3

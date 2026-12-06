@@ -9,9 +9,9 @@ fn (a: Ver) compare(b: Ver) -> int {
 }
 
 fn biggest[T: ordered + copyable](xs: List[T]) -> T {
-    let mut best = (xs.get(0) or panic("empty")).copy()
+    let mut best = (xs.get(0) or panic("empty"))
     for x in xs {
-        if x > best { best = x.copy() }
+        if x > best { best = x }
     }
     return best
 }

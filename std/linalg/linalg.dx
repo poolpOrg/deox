@@ -83,21 +83,21 @@ pub fn gemm_t[T: numeric](
     if cs[0] != m || cs[1] != n { panic(f"linalg: gemm: c is {c.shape_text()}, and the product is [{m}, {n}]") }
     if blas.linked() {
         match type T {
-            f64 => {
+            float => {
                 let mut ad = a.into_list()
                 let mut bd = b.into_list()
                 let mut cd = c.into_list()
                 blas.dgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
                 return tensor.from_list(cd, [m, n])
             }
-            f32 => {
+            f32   => {
                 let mut ad = a.into_list()
                 let mut bd = b.into_list()
                 let mut cd = c.into_list()
                 blas.sgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
                 return tensor.from_list(cd, [m, n])
             }
-            _   => { }
+            _     => { }
         }
     }
     return portable_gemm(ta, tb, alpha, a, b, beta, c)
@@ -139,21 +139,21 @@ pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta
     }
     if blas.linked() {
         match type T {
-            f64 => {
+            float => {
                 let mut ad = a.into_list()
                 let mut xd = x.into_list()
                 let mut yd = y.into_list()
                 blas.dgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
                 return tensor.from_list(yd, [m])
             }
-            f32 => {
+            f32   => {
                 let mut ad = a.into_list()
                 let mut xd = x.into_list()
                 let mut yd = y.into_list()
                 blas.sgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
                 return tensor.from_list(yd, [m])
             }
-            _   => { }
+            _     => { }
         }
     }
     return portable_gemv(alpha, a, x, beta, y)
@@ -179,13 +179,13 @@ fn portable_gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T],
 /// with many right-hand sides.
 pub struct LU {
     n: int
-    lu: List[f64]
+    lu: List[float]
     piv: List[int]
 }
 
 /// The factorization of a square a, or Singular with the column whose
 /// pivot is zero.
-pub fn lu(a: tensor.Tensor[f64]) -> LU! {
+pub fn lu(a: tensor.Tensor[float]) -> LU! {
     let n = want_square(a, "lu's a")
     let mut f = LU{ n: n, lu: a.into_list(), piv: List[int].filled(n, 0) }
     match lu_in(&f.lu[..], &f.piv[..], n) {
@@ -196,14 +196,14 @@ pub fn lu(a: tensor.Tensor[f64]) -> LU! {
 
 /// x with a x = b, for b of rank 1, a vector, or 2, a column per
 /// right-hand side.
-pub fn (f: LU) solve(b: tensor.Tensor[f64]) -> tensor.Tensor[f64] {
+pub fn (f: LU) solve(b: tensor.Tensor[float]) -> tensor.Tensor[float] {
     let n = f.n
     if b.rank() < 1 || b.rank() > 2 || b.shape()[0] != n {
         panic(f"linalg: solve: a is [{n}, {n}] and b is {b.shape_text()}")
     }
     let r = if b.rank() == 1 { one } else { b.shape()[1] }
     let mut x = b.into_list()
-    let mut col = List[f64].filled(n, 0.0)
+    let mut col = List[float].filled(n, 0.0)
     for k in 0..r {
         for i in 0..n { col[i] = x[i * r + k] }
         lu_solve_in(f.lu[..], f.piv[..], n, &col[..])
@@ -219,7 +219,7 @@ pub fn (f: LU) solve(b: tensor.Tensor[f64]) -> tensor.Tensor[f64] {
 ///     let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0], [2, 2])
 ///     let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0], [2])) or panic("singular")
 ///     assert(math.abs(x.at([0]) - 1.0) < 1e-12 && math.abs(x.at([1]) - 1.0) < 1e-12, "x = (1, 1)")
-pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tensor[f64]! {
+pub fn solve(a: tensor.Tensor[float], b: tensor.Tensor[float]) -> tensor.Tensor[float]! {
     let n = want_square(a, "solve's a")
     if b.rank() < 1 || b.rank() > 2 || b.shape()[0] != n {
         panic(f"linalg: solve: a is {a.shape_text()} and b is {b.shape_text()}")
@@ -242,7 +242,7 @@ pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tensor[f64]
 /// zero, if one is; the factorization is finished all the same. For a
 /// small system solved in a loop, as std/ode's Radau solves one a step:
 /// it allocates nothing, and gives the same bits in every build.
-pub fn lu_in(a: mut []f64, piv: mut []int, n: int) -> int? {
+pub fn lu_in(a: mut []float, piv: mut []int, n: int) -> int? {
     let mut zero: int? = None
     for k in 0..n {
         let mut p = k
@@ -279,7 +279,7 @@ pub fn lu_in(a: mut []f64, piv: mut []int, n: int) -> int? {
 }
 
 /// Solves a x = b in place from `lu_in`'s factors and pivots.
-pub fn lu_solve_in(a: []f64, piv: []int, n: int, b: mut []f64) {
+pub fn lu_solve_in(a: []float, piv: []int, n: int, b: mut []float) {
     for k in 0..n {
         let p = piv[k]
         if p != k {
@@ -303,7 +303,7 @@ pub fn lu_solve_in(a: []f64, piv: []int, n: int, b: mut []f64) {
 }
 
 // (ar + i ai) / (br + i bi), by Smith's method.
-fn cdiv(ar: f64, ai: f64, br: f64, bi: f64) -> (f64, f64) {
+fn cdiv(ar: float, ai: float, br: float, bi: float) -> (float, float) {
     if math.abs(br) >= math.abs(bi) {
         let r = bi / br
         let d = br + bi * r
@@ -316,7 +316,7 @@ fn cdiv(ar: f64, ai: f64, br: f64, bi: f64) -> (f64, f64) {
 
 /// `lu_in` over complex numbers, their real and imaginary parts in two
 /// slices, pivoting on |re| + |im| as LAPACK's zgetrf does.
-pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []int, n: int) -> int? {
+pub fn clu_in(re: mut []float, im: mut []float, piv: mut []int, n: int) -> int? {
     let mut zero: int? = None
     for k in 0..n {
         let mut p = k
@@ -364,7 +364,7 @@ pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []int, n: int) -> int? {
 
 /// Solves a x = b in place from `clu_in`'s factors, b's real and
 /// imaginary parts in two slices.
-pub fn clu_solve_in(re: []f64, im: []f64, piv: []int, n: int, br: mut []f64, bi: mut []f64) {
+pub fn clu_solve_in(re: []float, im: []float, piv: []int, n: int, br: mut []float, bi: mut []float) {
     for k in 0..n {
         let p = piv[k]
         if p != k {

@@ -44,7 +44,7 @@ fn main() {
     // A literal that closes before the margin is not what makes the line long.
     assert(sum([1, 2, 3]) == 6, "the sum of the first three numbers is six, whatever else this line goes on to say")
     for tz in ["CET-1CEST,M3.5.0,M10.5.0/3", "AEST-10AEDT,M10.1.0,M4.1.0/3", "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0"] {
-        print(tz)
+        println(tz)
     }
     // Nested: the rows of the outer literal are literals themselves.
     let grid = [
@@ -56,5 +56,5 @@ fn main() {
         delay: 0, sound: 0,
         halted: false,
     }
-    print(f"{grid[0][0]} {m.i}")
+    println(f"{grid[0][0]} {m.i}")
 }

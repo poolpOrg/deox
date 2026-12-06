@@ -29,6 +29,6 @@ pub fn run(args: List[string]) -> Result[string, Error] {
 
 fn main() -> Result[(), Error] {
     let text = run(os.args())?
-    print(strings.trim_suffix(text, "\n"))
+    println(strings.trim_suffix(text, "\n"))
     return Ok
 }

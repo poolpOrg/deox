@@ -73,7 +73,7 @@ fn bins_of(label: string) -> Bins {
 
 // The same bits, NaN equal to NaN.
 fn same(a: float, b: float) -> bool {
-    return f64.to_bits(a) == f64.to_bits(b) || (math.is_nan(a) && math.is_nan(b))
+    return float.to_bits(a) == float.to_bits(b) || (math.is_nan(a) && math.is_nan(b))
 }
 
 // The bounds in ulps of the exact value, docs/special.md's: the largest

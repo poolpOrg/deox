@@ -60,7 +60,7 @@ fn gf7(rows: int, cols: int, es: []u64) -> Matrix[ntheory.Mod[7]] {
 }
 
 @test fn tensors() {
-    let t = tensor.from[f64]([1.5, 2, 3, 4], [2, 2])
+    let t = tensor.from[float]([1.5, 2, 3, 4], [2, 2])
     let m = from_tensor(t)
     assert(m.at(0, 0) == 1.5 && m.at(1, 1) == 4.0, "from_tensor")
     assert(to_tensor(m).at([1, 0]) == 3.0, "to_tensor")

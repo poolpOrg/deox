@@ -7,8 +7,8 @@ import "math/rational"
 
 fn main() -> ()! {
     let p = bigint.parse("57896044618658097711785492504343953926634992332820282019728792003956564819949")?
-    print(f"{p.is_prime()}")  // 2^255 - 19
-    print(f"{bigint.from_int(42).pow(100)}")
+    println(f"{p.is_prime()}")  // 2^255 - 19
+    println(f"{bigint.from_int(42).pow(100)}")
     return Ok
 }
 

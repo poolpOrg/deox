@@ -793,15 +793,15 @@ fn relay(from: chan int, to: chan int) {
 
 @test fn tasks_hand_values_on() {
     let first = chan int()
-    let mut last = first.copy()
+    let mut last = first
     let relays = task.group()
     for _ in 0..20 {
         let next = chan int()
-        let (from, to) = (last.copy(), next.copy())
+        let (from, to) = (last, next)
         relays.start(fn() { relay(from, to) })
         last = next
     }
-    let feed = first.copy()
+    let feed = first
     relays.start(fn() {
         for i in 0..200 {
             feed <- i

@@ -71,7 +71,7 @@ fn main() -> Result[(), gpu.Error] {
         want += (k / 64) as u32 * 1000000
         if h[k] != want || d[k] != want { bad += 1 }
     }
-    print(f"reduce: {xs.len() / 64} groups of 64, {bad} differ")
+    println(f"reduce: {xs.len() / 64} groups of 64, {bad} differ")
 
     let n: int = 64
     let mut a = [f32][]
@@ -93,12 +93,12 @@ fn main() -> Result[(), gpu.Error] {
         for k in 0..n { want = want + a[row * n + k] * b[k * n + col] }
         if f32.to_bits(hp[i]) != f32.to_bits(dp[i]) || hp[i] != want { bad += 1 }
     }
-    print(f"matmul: {n} by {n} in tiles of 16, {bad} differ")
+    println(f"matmul: {n} by {n} in tiles of 16, {bad} differ")
     let some = dev.upload(xs[..100])?
     let mut few = dev.zeroed[u32](100)?
     match dev.run(partial, 100, some, &few) {
-        Ok(_)  => print("100 ran")
-        Err(e) => print(e.message())
+        Ok(_)  => println("100 ran")
+        Err(e) => println(e.message())
     }
     return Ok(())
 }

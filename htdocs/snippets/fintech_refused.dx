@@ -7,5 +7,5 @@ fn main() {
     let rent: i64[EUR] = 900
     let fee: i64[USD] = 12
     let total = rent + fee
-    print(f"{total}")
+    println(f"{total}")
 }

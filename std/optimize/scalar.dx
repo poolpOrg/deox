@@ -124,7 +124,7 @@ pub fn root_scalar(f: fn(float) -> float, a: float, b: float, opts: RootScalarOp
 }
 
 // C's signbit: true for -0.0 and the negative.
-fn signbit(x: f64) -> bool => (f64.to_bits(x) >> 63) == 1
+fn signbit(x: float) -> bool => (float.to_bits(x) >> 63) == 1
 
 fn finite(x: float) -> bool => !math.is_nan(x) && !math.is_inf(x)
 

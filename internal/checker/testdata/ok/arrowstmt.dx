@@ -24,7 +24,7 @@ fn outer(a: bool, b: bool) -> string {
 }
 
 // An if after a function's => is the statement it is in a block.
-fn shout(loud: bool) => if loud => print("HEY")
+fn shout(loud: bool) => if loud => println("HEY")
 
 fn pick(n: int) -> string => if n > 0 => "some" else => "none"
 
@@ -34,13 +34,13 @@ fn main() {
     for x in xs => total += x
     let mut i = 0
     while i < 3 => i += 1
-    for x in xs => if x % 2 == 0 => print(f"even {x}") else => if x == 5 => print("five")
+    for x in xs => if x % 2 == 0 => println(f"even {x}") else => if x == 5 => println("five")
     let v = if total > 10 => "big" else => "small"
     let w = if i == 0 => 1 else if i == 3 => 3 else => 9
     for x in xs {
         if x == 2 => continue
         if x == 5 => break
-        print(f"{x}")
+        println(f"{x}")
     }
     let mut hits = 0
     outer:
@@ -61,11 +61,11 @@ fn main() {
     }
     close(ch)
     let twice = if i == 3 => fn(n: int) => n * 2 else => fn(n: int) => n
-    while let Some(n) = <-ch => print(f"got {n} {twice(n)}")
+    while let Some(n) = <-ch => println(f"got {n} {twice(n)}")
     shout(false)
     shout(true)
-    if false => print("no")
-    else => print(f"{sign(-1)} {sign(0)} {sign(1)} {total} {i} {v} {w} {d} {hits} {pairs} {left}")
-    print(f"{nearest(true, true)} {nearest(true, false)} {nearest(false, true)} {pick(1)} {pick(0)}")
-    print(f"{outer(true, true)} {outer(true, false)} {outer(false, true)}")
+    if false => println("no")
+    else => println(f"{sign(-1)} {sign(0)} {sign(1)} {total} {i} {v} {w} {d} {hits} {pairs} {left}")
+    println(f"{nearest(true, true)} {nearest(true, false)} {nearest(false, true)} {pick(1)} {pick(0)}")
+    println(f"{outer(true, true)} {outer(true, false)} {outer(false, true)}")
 }

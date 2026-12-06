@@ -5,7 +5,7 @@ import "math"
 let two: int = 2
 let four: int = 4
 
-fn near(got: f64, want: f64, what: string) {
+fn near(got: float, want: float, what: string) {
     assert(math.abs(got - want) <= 1e-12 * (1.0 + math.abs(want)), f"{what}: {got}, want {want}")
 }
 

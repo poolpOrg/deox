@@ -113,7 +113,7 @@ fn main() {
         for _ in 0..n { sum += round(64, 8000) }
         println(f"{sum} {warm} {mapped_pages()}")
     } else {
-        eprint("usage: stack main|args|spawn|big|small|borrow|park|mixed N")
+        eprintln("usage: stack main|args|spawn|big|small|borrow|park|mixed N")
         os.exit(2)
     }
 }
