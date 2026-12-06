@@ -635,7 +635,7 @@ fn repeat(s: string, n: int) -&gt; string  // s repeated n times.
 fn to_upper(s: string) -&gt; string  // s in upper case.
 fn to_lower(s: string) -&gt; string  // s in lower case, by unicode.to_lower when it is not all ASCII.
 fn parse_int(s: string) -&gt; int?  // A decimal integer with an optional sign, or None.
-fn parse_float(s: string) -&gt; float?  // A float in the usual syntax, with exponents, inf and nan; the whole string must be the number.
+fn parse_float(s: string) -&gt; float?  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
 fn runes(s: string) -&gt; Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
 fn rune_count(s: string) -&gt; int  // The number of runes in s.
 fn pad_left(s: string, width: int, pad: string) -&gt; string  // s padded on the left with pad to width runes.</pre>
@@ -734,11 +734,11 @@ fn (m: Mutex[T]) lock(f: fn(mut T))  // Runs f with exclusive access to the valu
 fn (m: Mutex[T]) get[U](f: fn(mut T) -&gt; U) -&gt; U  // Like lock, returning what f returns.</pre>
 <pre class="code">package math
 fn sqrt[U: unit](x: float[U**2]) -&gt; float[U]  // The square root of x; NaN for a negative x.
-fn pow(x: float, y: float) -&gt; float  // x to the power y.
+fn pow(x: float, y: float) -&gt; float  // x raised to the power y.
 fn abs(x: float) -&gt; float  // x without its sign.
 fn floor(x: float) -&gt; float  // The largest whole number not above x: floor(-2.7) is -3.
 fn ceil(x: float) -&gt; float  // The smallest whole number not below x: ceil(-2.7) is -2.
-fn round(x: float) -&gt; float  // The whole number nearest x, halves away from zero: round(-2.5) is -3.
+fn round(x: float) -&gt; float  // The whole number nearest x, halves away from zero: round(2.5) is 3 and round(-2.5) is -3.
 fn fmin(x: float, y: float) -&gt; float  // The smaller of x and y; when one is NaN, the other.
 fn fmax(x: float, y: float) -&gt; float  // The larger of x and y; when one is NaN, the other.
 fn imin(a: int, b: int) -&gt; int  // The smaller of a and b.

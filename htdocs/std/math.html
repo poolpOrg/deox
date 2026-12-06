@@ -140,7 +140,7 @@ root of an f64[m**2] is an f64[m], and of an f64 an f64.</p>
 <h3 id="pow"><a href="#pow">fn pow</a></h3>
 <pre>@noalloc @nopanic @noblock @realtime
 pub fn pow(x: float, y: float) -&gt; float</pre>
-<p>x to the power y. pow(x, 0.0) is 1 for every x, and a
+<p>x raised to the power y. pow(x, 0.0) is 1 for every x, and a
 negative x with a y that is not a whole number gives NaN.</p>
 <h3 id="abs"><a href="#abs">fn abs</a></h3>
 <pre>@noalloc @nopanic @noblock @realtime
@@ -157,8 +157,8 @@ pub fn ceil(x: float) -&gt; float</pre>
 <h3 id="round"><a href="#round">fn round</a></h3>
 <pre>@noalloc @nopanic @noblock @realtime
 pub fn round(x: float) -&gt; float</pre>
-<p>The whole number nearest x, halves away from zero: round(-2.5) is
--3.</p>
+<p>The whole number nearest x, halves away from zero: round(2.5) is 3
+and round(-2.5) is -3.</p>
 <h3 id="sin"><a href="#sin">fn sin</a></h3>
 <pre>@noalloc @nopanic @noblock @realtime
 pub fn sin(x: float) -&gt; float</pre>
