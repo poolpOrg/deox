@@ -1,5 +1,7 @@
 package org.deox.greet
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -69,7 +71,13 @@ class GreetTest {
         // recording from the background.
         val grant = instrumentation.uiAutomation
             .executeShellCommand("pm grant org.deox.greet android.permission.RECORD_AUDIO")
-        ParcelFileDescriptor.AutoCloseInputStream(grant).use { it.readBytes() }
+        val said = ParcelFileDescriptor.AutoCloseInputStream(grant).use { it.readBytes().decodeToString() }
+        // A grant that did not take reads as that, and not as no audio.
+        assertEquals(
+            "pm grant: $said",
+            PackageManager.PERMISSION_GRANTED,
+            instrumentation.targetContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO),
+        )
         ActivityScenario.launch(MainActivity::class.java).use {
             val blocks = Greet.record(4)
             assertTrue("$blocks blocks captured", blocks >= 4)
