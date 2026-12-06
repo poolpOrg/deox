@@ -31,7 +31,7 @@ fn keep(x: own Named) -> string => x.title()
 fn pass(x: Named) -> string => show(x)
 fn through(c: Cat) -> string => show(c)
 fn all(first: string, rest: ..Named) -> string {
-    let mut s = first.copy()
+    let mut s = first
     for r in rest { s = f"{s},{r.title()}" }
     return s
 }

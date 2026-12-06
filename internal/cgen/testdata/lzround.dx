@@ -30,7 +30,7 @@ fn (d: mut Drip) read(max: int) -> Result[string, io.Error] {
     let mut n = d.data.len() - d.pos
     if n > max { n = max }
     if n > d.step { n = d.step }
-    let out = d.data[d.pos..d.pos + n].copy()
+    let out = d.data[d.pos..d.pos + n]
     d.pos += n
     return Ok(out)
 }
@@ -132,12 +132,12 @@ fn main() {
         sum = sum ^ xxhash.sum64(data, round as u64)
         let l = lz4.compress(data)
         if (lz4.decompress(l) or "") != data { bad += 1 }
-        let mut lr = lz4.reader(Drip{ data: l.copy(), pos: 0, step: 1 + round * 977 })
+        let mut lr = lz4.reader(Drip{ data: l, pos: 0, step: 1 + round * 977 })
         if (io.read_all(&lr) or "") != data { bad += 1 }
         if (lz4.decompress_block(lz4.compress_block(data), data.len()) or "") != data { bad += 1 }
         let z = zstd.compress(data, 3)
         if (zstd.decompress(z) or "") != data { bad += 1 }
-        let mut zr = zstd.reader(Drip{ data: z.copy(), pos: 0, step: 1 + round * 613 })
+        let mut zr = zstd.reader(Drip{ data: z, pos: 0, step: 1 + round * 613 })
         if (io.read_all(&zr) or "") != data { bad += 1 }
         // Two frames in one input decode to both contents.
         if (zstd.decompress(z + z) or "") != data + data { bad += 1 }

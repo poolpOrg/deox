@@ -46,7 +46,7 @@ fn gshow[T: Named](x: T) -> string => x.title()
 fn apply(f: fn(Named) -> string, x: Named) -> string => f(x)
 fn make(n: int) -> fn() -> Named {
     let c = Cat{ name: f"closure{n}" }
-    return fn() => c.copy()
+    return fn() => c
 }
 
 fn main() {

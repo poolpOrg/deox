@@ -15,9 +15,9 @@ import "strings"
 import "tensor"
 import "time"
 
-fn re_at(j: int) -> f64 => ((j * 7919) % 1009) as f64 / 1009.0 - 0.5
+fn re_at(j: int) -> float => ((j * 7919) % 1009) as float / 1009.0 - 0.5
 
-fn im_at(j: int) -> f64 => ((j * 104729) % 997) as f64 / 997.0 - 0.5
+fn im_at(j: int) -> float => ((j * 104729) % 997) as float / 997.0 - 0.5
 
 // name, the shape as one number per axis.
 fn cases() -> List[(string, List[int])] {
@@ -63,50 +63,50 @@ fn cases() -> List[(string, List[int])] {
 // The input of a case: interleaved for a 1-D complex one, real parts
 // then imaginary parts for a tensor, reals for a real one.
 struct Input {
-    cs: List[complex.Complex[f64]]
-    rs: List[f64]
-    z: fft.ComplexTensor[f64]
-    t: tensor.Tensor[f64]
-    cp: fft.Plan[f64]
-    rp: fft.RealPlan[f64]
-    dp: fft.DctPlan[f64]
-    sp: fft.DstPlan[f64]
+    cs: List[complex.Complex[float]]
+    rs: List[float]
+    z: fft.ComplexTensor[float]
+    t: tensor.Tensor[float]
+    cp: fft.Plan[float]
+    rp: fft.RealPlan[float]
+    dp: fft.DctPlan[float]
+    sp: fft.DstPlan[float]
 }
 
 fn input(name: string, shape: []int) -> Input {
     let mut n: int = 1
     for d in shape { n *= d }
-    let mut cs = [complex.Complex[f64]][]
-    let mut rs = [f64][]
-    let mut ims = [f64][]
+    let mut cs = [complex.Complex[float]][]
+    let mut rs = [float][]
+    let mut ims = [float][]
     for j in 0..n {
         rs.push(re_at(j))
         ims.push(im_at(j))
         if name == "complex" { cs.push(complex.of(re_at(j), im_at(j))) }
     }
-    let t = tensor.from[f64](rs[..], shape)
-    let z = fft.of_parts(t, tensor.from_list[f64](ims, shape))
+    let t = tensor.from[float](rs[..], shape)
+    let z = fft.of_parts(t, tensor.from_list[float](ims, shape))
     let one = if name == "complex" || name == "real" { n } else { 1 }
     let trig = if name == "dct2" || name == "dct4" || name == "dst2" { n } else { 1 }
     let kind = if name == "dct4" { fft.Kind.IV } else { fft.Kind.II }
-    return Input{ cs: cs, rs: rs, z: z, t: t, cp: fft.Plan[f64].new(one), rp: fft.RealPlan[f64].new(one), dp: fft.DctPlan[f64].new(trig, kind), sp: fft.DstPlan[f64].new(trig, kind) }
+    return Input{ cs: cs, rs: rs, z: z, t: t, cp: fft.Plan[float].new(one), rp: fft.RealPlan[float].new(one), dp: fft.DctPlan[float].new(trig, kind), sp: fft.DstPlan[float].new(trig, kind) }
 }
 
 // The transform of a case, as (re, im) of every output.
-fn once(name: string, shape: []int, inp: Input) -> (List[f64], List[f64]) {
-    let mut re = [f64][]
-    let mut im = [f64][]
+fn once(name: string, shape: []int, inp: Input) -> (List[float], List[float]) {
+    let mut re = [float][]
+    let mut im = [float][]
     if name == "complex" {
         let mut ys = inp.cs
-        let mut scratch = List[f64].filled(inp.cp.scratch_len(), 0.0)
+        let mut scratch = List[float].filled(inp.cp.scratch_len(), 0.0)
         inp.cp.forward_with(&ys[..], &scratch[..])
         for y in ys {
             re.push(y.re)
             im.push(y.im)
         }
     } else if name == "real" {
-        let mut ys = List[complex.Complex[f64]].filled(inp.rp.bins(), complex.of(0.0, 0.0))
-        let mut scratch = List[f64].filled(inp.rp.scratch_len(), 0.0)
+        let mut ys = List[complex.Complex[float]].filled(inp.rp.bins(), complex.of(0.0, 0.0))
+        let mut scratch = List[float].filled(inp.rp.scratch_len(), 0.0)
         inp.rp.forward_with(inp.rs[..], &ys[..], &scratch[..])
         for y in ys {
             re.push(y.re)
@@ -114,13 +114,13 @@ fn once(name: string, shape: []int, inp: Input) -> (List[f64], List[f64]) {
         }
     } else if name == "dct2" || name == "dct4" || name == "dst2" {
         let mut ys = inp.rs
-        let mut scratch = List[f64].filled(inp.dp.scratch_len(), 0.0)
+        let mut scratch = List[float].filled(inp.dp.scratch_len(), 0.0)
         if name == "dst2" { inp.sp.forward_with(&ys[..], &scratch[..]) } else { inp.dp.forward_with(&ys[..], &scratch[..]) }
-        im = List[f64].filled(ys.len(), 0.0)
+        im = List[float].filled(ys.len(), 0.0)
         re = ys
     } else if name == "dct2n" {
         re = fft.dct_axes(inp.t, [int][0, 1][..], fft.Kind.II).into_list()
-        im = List[f64].filled(re.len(), 0.0)
+        im = List[float].filled(re.len(), 0.0)
     } else if name == "real2" {
         let fft.ComplexTensor{ re: zr, im: zi } = fft.forward_real_n(inp.t)
         re = zr.into_list()
@@ -156,10 +156,10 @@ fn main() {
         let mut iters = 0
         let mut best = math.inf()
         let start = time.now()
-        while iters == 0 || (time.now() - start) as f64 < budget {
+        while iters == 0 || (time.now() - start) as float < budget {
             let t0 = time.now()
             discard once(name, shape[..], inp)
-            let dt = (time.now() - t0) as f64 / 1e9
+            let dt = (time.now() - t0) as float / 1e9
             if dt < best { best = dt }
             iters += 1
         }
