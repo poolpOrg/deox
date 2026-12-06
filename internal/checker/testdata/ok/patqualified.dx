@@ -10,4 +10,4 @@ fn level(n: int) -> string {
     }
 }
 
-fn main() => print(level(6))
+fn main() => println(level(6))

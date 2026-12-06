@@ -103,5 +103,5 @@ fn main() {
         sc.wait() or panic("the task failed")
         check(v == 1024 && eval(big) == 1024, "a recursive value read in another task")
     }
-    print("recursive values: ok")
+    println("recursive values: ok")
 }

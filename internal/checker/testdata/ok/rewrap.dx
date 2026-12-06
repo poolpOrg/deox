@@ -23,8 +23,8 @@ fn outer(fail: bool) -> Result[int, Error] {
 fn main() {
     for fail in [false, true] {
         match outer(fail).wrap("main") {
-            Ok(v)  => print(f"ok {v}")
-            Err(e) => print(f"error: {e}")
+            Ok(v)  => println(f"ok {v}")
+            Err(e) => println(f"error: {e}")
         }
     }
 }

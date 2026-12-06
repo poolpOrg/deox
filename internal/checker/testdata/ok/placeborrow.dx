@@ -6,7 +6,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 fn noisy(name: string, n: int) -> Noisy => Noisy{ name: f"{name}{n}" }
 
@@ -61,9 +61,9 @@ fn payload(m: mut Machine) {
             m.other = noisy("other", 2)
             m.count += 1
             m.log.push(f"ran {job.name}")
-            print(f"payload {job.name} {m.other.name}")
+            println(f"payload {job.name} {m.other.name}")
         }
-        Idle         => print("idle")
+        Idle         => println("idle")
     }
 }
 
@@ -72,7 +72,7 @@ fn sibling(m: mut Machine) {
     let o = m.other
     m.state = State.Idle
     m.inner.hits += 1
-    print(f"sibling {o.name}")
+    println(f"sibling {o.name}")
 }
 
 // A borrow of an element leaves the counters beside the list free.
@@ -80,7 +80,7 @@ fn element(m: mut Machine) {
     let first = m.list.get(0) or return
     m.count += 10
     m.log.push(first.name.copy())
-    print(f"element {first.name} {m.count}")
+    println(f"element {first.name} {m.count}")
 }
 
 // A borrow derived from a borrow local holds the longer path.
@@ -89,7 +89,7 @@ fn reborrow(m: mut Machine) {
     let b = a.field
     m.other = noisy("other", 3)
     m.count += 100
-    print(f"reborrow {b.name} {a.hits}")
+    println(f"reborrow {b.name} {a.hits}")
 }
 
 // A value joined from two places holds both, and nothing else.
@@ -97,7 +97,7 @@ fn joined(m: mut Machine, first: bool) {
     let r = if first { m.other } else { m.inner.field }
     m.count += 1000
     m.state = State.Running(job: noisy("job", 2))
-    print(f"joined {r.name}")
+    println(f"joined {r.name}")
 }
 
 fn rename(a: mut Noisy, b: mut Noisy, n: int) {
@@ -115,7 +115,7 @@ fn bump(count: mut int, log: mut List[string], what: string) {
 fn together(m: mut Machine) {
     rename(&m.other, &m.inner.field, 4)
     bump(&m.count, &m.log, m.other.name)
-    print(f"together {m.other.name} {m.inner.field.name}")
+    println(f"together {m.other.name} {m.inner.field.name}")
 }
 
 // The elements of a tuple subject each hold their own place.
@@ -124,9 +124,9 @@ fn pair(m: mut Machine) {
         (Running(job), Some(item)) => {
             m.other = noisy("other", 5)
             m.count += 1
-            print(f"pair {job.name} {item.name}")
+            println(f"pair {job.name} {item.name}")
         }
-        _ => print("pair nothing")
+        _ => println("pair nothing")
     }
 }
 
@@ -136,7 +136,7 @@ fn fields(m: mut Machine) {
         Inner{ field, hits: _ } => {
             m.inner.hits += 1
             m.other = noisy("other", 6)
-            print(f"fields {field.name} {m.inner.hits}")
+            println(f"fields {field.name} {m.inner.hits}")
         }
     }
 }
@@ -151,11 +151,11 @@ fn loops(m: mut Machine) {
     for i in 0..2 {
         {
             let item = m.list.get(i as int) or break
-            print(f"loop {item.name}")
+            println(f"loop {item.name}")
         }
         m.list.push(noisy("item", i + 2))
     }
-    print(f"loops {m.list.len()} {m.log.len()}")
+    println(f"loops {m.list.len()} {m.log.len()}")
 }
 
 fn total(xs: List[int], extra: int) -> int {
@@ -195,10 +195,10 @@ fn kept() {
     {
         let row = t.rows["a"]
         t.seen.push(row.len() as int)
-        print(f"kept {t.seen.len()} {arr[0]} {sum} {row.len()}")
+        println(f"kept {t.seen.len()} {arr[0]} {sum} {row.len()}")
     }
     t.rows["a"].push(more(&t.spare))
-    print(f"kept {t.spare.len()} {(t.rows.get("a") or return).len()}")
+    println(f"kept {t.spare.len()} {(t.rows.get("a") or return).len()}")
 }
 
 fn main() {
@@ -209,7 +209,7 @@ fn main() {
     b.note(1)
     b.note(2)
     b.note(3)
-    print(f"slow {b.slow.len()}")
+    println(f"slow {b.slow.len()}")
 
     let mut m = machine()
     payload(&m)
@@ -222,5 +222,5 @@ fn main() {
     pair(&m)
     fields(&m)
     loops(&m)
-    print(f"count {m.count} log {m.log.len()}")
+    println(f"count {m.count} log {m.log.len()}")
 }

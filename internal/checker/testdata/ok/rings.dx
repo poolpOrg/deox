@@ -31,17 +31,17 @@ fn main() {
     let ints = [1, 2, 3]
     let floats = [1.0, 0.5, 0.25]
     let big = [bigint.from_int(1), bigint.from_int(0), bigint.from_int(-1)]
-    print(f"{horner(ints[..], 10)} {horner(floats[..], 2.0)} {horner(big[..], bigint.from_int(10).pow(10))}")
-    print(f"{sum_neg(ints[..])} {sum_neg(floats[..])} {sum_neg(big[..])} {twice(ints[..])}")
-    print(f"{int.zero()} {int.one()} {f64.one()} {u8.one() + u8.one()}")
+    println(f"{horner(ints[..], 10)} {horner(floats[..], 2.0)} {horner(big[..], bigint.from_int(10).pow(10))}")
+    println(f"{sum_neg(ints[..])} {sum_neg(floats[..])} {sum_neg(big[..])} {twice(ints[..])}")
+    println(f"{int.zero()} {int.one()} {f64.one()} {u8.one() + u8.one()}")
     let (x, y) = solve2(2.0, 1.0, 1.0, 3.0, 5.0, 10.0)
-    print(f"{x} {y}")
+    println(f"{x} {y}")
     let r = rational.from_int
     let (p, q) = solve2(r(1), r(2), r(3), r(4), r(5), r(6))
-    print(f"{p} {q}")
+    println(f"{p} {q}")
     if os.args().len() > 1 {
         // An integer's * traps on overflow in a ring as anywhere.
         let n: i64 = 9223372036854775807
-        print(f"{horner([n, 1], n)}")
+        println(f"{horner([n, 1], n)}")
     }
 }

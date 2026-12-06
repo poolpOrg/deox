@@ -6,6 +6,6 @@ fn main() {
     let mut b = sparse.builder[f64](2, 3)
     b.push(0, 0, 1.0)
     let a = b.to_csr()
-    print(f"{a.nnz()} {a.matvec([1.0, 1.0, 1.0])[0]}")
+    println(f"{a.nnz()} {a.matvec([1.0, 1.0, 1.0])[0]}")
     let _ = a.matmul(a)
 }

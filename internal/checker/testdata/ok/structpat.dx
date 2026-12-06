@@ -2,7 +2,7 @@ struct Res {
     name: string
 }
 
-fn (r: own Res) drop() => print(f"drop {r.name}")
+fn (r: own Res) drop() => println(f"drop {r.name}")
 
 enum Event {
     Arrive(Res)
@@ -44,12 +44,12 @@ fn kind(t: Timed) -> string {
 }
 
 fn main() {
-    print(describe(Timed{ at: 3, seq: 1, event: Event.Arrive(Res{ name: "ann" }) }))
-    print(describe(Timed{ at: 4, seq: 2, event: Event.Leave(id: 7) }))
+    println(describe(Timed{ at: 3, seq: 1, event: Event.Arrive(Res{ name: "ann" }) }))
+    println(describe(Timed{ at: 4, seq: 2, event: Event.Leave(id: 7) }))
     let t = Timed{ at: 0, seq: 3, event: Event.Leave(id: 1) }
-    print(f"{kind(t)} | {kind(Timed{ at: 5, seq: 4, event: Event.Leave(id: 2) })} | {kind(Timed{ at: 6, seq: 5, event: Event.Arrive(Res{ name: "bob" }) })}")
+    println(f"{kind(t)} | {kind(Timed{ at: 5, seq: 4, event: Event.Leave(id: 2) })} | {kind(Timed{ at: 6, seq: 5, event: Event.Arrive(Res{ name: "bob" }) })}")
     let mut w = Writer{ out: "", last: '!' }
     w.out.push("done")
-    print(w.finish())
-    if let Timed{ at, seq: 9, event: _ } = t { print(f"seq nine at {at}") } else { print("not nine") }
+    println(w.finish())
+    if let Timed{ at, seq: 9, event: _ } = t { println(f"seq nine at {at}") } else { println("not nine") }
 }
