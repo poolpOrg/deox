@@ -494,6 +494,10 @@ type Block struct {
 	At    token.Pos
 	Stmts []Stmt
 	End   token.Pos
+	// Arrow marks the body of an if, an else, a for or a while written
+	// `=> stmt` (SYNTAX §8): At is the =>, and Stmts the one statement,
+	// the block it stands for. A function's is FuncDecl.Arrow.
+	Arrow bool
 }
 
 // ExprStmt is an expression used as a statement.

@@ -65,7 +65,7 @@ struct Noisy {
 }
 
 pub fn Noisy.from_literal(lit: literal.Integer) -> Result[Noisy, Fault] {   // ERROR "Noisy.from_literal cannot convert a literal when the program is built: it calls print"
-    print(lit.digits)
+    println(lit.digits)
     return Ok(Noisy{ n: 0 })
 }
 

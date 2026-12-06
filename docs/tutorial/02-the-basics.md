@@ -151,8 +151,9 @@ caller keeps them. Chapter 7 covers the two other modes, `mut` and
 ## Printing
 
 `println(s)` writes a string and a newline to standard output, and
-`eprint(s)` writes them to standard error. `print(s)` does today what
-`println` does, and will soon write the string alone (#899). Both take a string, so
+`eprintln(s)` writes them to standard error. `print(s)` and
+`eprint(s)` do today what those two do, and will soon write the string
+alone (#899). All four take a string, so
 anything else goes through an f-string: `println(f"{n}")`. The braces
 hold any expression, followed by a format after a colon if you want
 one: `{x:.2f}`, `{n:08b}`, `{s:-10}`.

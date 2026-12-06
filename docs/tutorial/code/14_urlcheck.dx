@@ -180,7 +180,7 @@ fn main() -> Result[(), Error] {
     flags.parse_or_exit(args)
     let rest = flags.rest()
     if rest.len() != 1 || flags.get_int("jobs") < 1 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
 
