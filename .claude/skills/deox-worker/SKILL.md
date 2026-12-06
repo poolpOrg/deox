@@ -65,9 +65,18 @@ When the touched tests pass:
    change the sentence to "Based on main", and mark it ready.
 3. Bind it: `mcp__ccd_pr__bind_pr`, then turn on its monitor with
    Auto-fix, so the app wakes you on a CI failure, a conflict, a review
-   comment. Do not poll and do not schedule wakeups for CI.
+   comment. Do not poll and do not schedule wakeups for CI. If the app
+   refuses the bind or the monitor, say so in the claim's `note`: the
+   leader's tick then sends you `MERGE #n` when it is green, and
+   `CI #n failed: <job>` when it is not.
 4. Write `pr` and set `state` to `ci` in the claim. Then **claim your
    next task** and start coding it while CI runs.
+
+Run each GitHub write (`gh pr create`, `gh pr merge`) as one plain
+command, with at most one leading `cd DIR &&`: write the body file and
+push first, in commands of their own. A user hook lets exactly that
+form through; a chained one (a heredoc, a pipe, `git push && gh ...`)
+goes to the permission check, which may refuse it.
 
 ## Carry it to the merge
 
