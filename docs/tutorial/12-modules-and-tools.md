@@ -14,7 +14,7 @@ Here is a package `slug`, in a directory `textkit/slug`:
 //   slug.make("Hello, World!")   // "hello-world"
 
 /// The longest slug make returns, in bytes.
-pub let max_len: size = 64
+pub let max_len: int = 64
 
 /// A lower-case slug of s: runs of anything but ASCII letters and digits
 /// become one hyphen, and none is left at either end.
@@ -129,15 +129,15 @@ of the build to a commit:
 
 ```text git=deox.lock
 // Written by deox get: every git dependency of the build, direct or not, pinned to a commit.
-example.com/textkit https://git.example.com/textkit.git v0.1.0 bf5a8d191b5dca6ebd80e3656b14832a85faea94
+example.com/textkit https://git.example.com/textkit.git v0.1.0 0eaa3d76a5a3a76055a36c93491c67826e743554
 ```
 
 and `deox.sum` records the hash of what was fetched, the tree and its
 manifest, as `go.sum` does:
 
 ```text git=deox.sum
-example.com/textkit bf5a8d191b5dca6ebd80e3656b14832a85faea94 h1:d9f4f49e9e5c9bee4de3e05a293252882b74fe4ae06c43af50435a564bdfff6f
-example.com/textkit bf5a8d191b5dca6ebd80e3656b14832a85faea94/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
+example.com/textkit 0eaa3d76a5a3a76055a36c93491c67826e743554 h1:0ad27c6615022a4550af02659af2e9dabe3fb32513e444775793e046330c5d7c
+example.com/textkit 0eaa3d76a5a3a76055a36c93491c67826e743554/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
 ```
 
 Commit both. From then on the build uses exactly those commits, and

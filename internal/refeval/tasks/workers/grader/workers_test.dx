@@ -9,7 +9,7 @@ fn words(n: int) -> List[string] {
     return ws
 }
 
-fn expected(ws: List[string]) -> List[size] {
+fn expected(ws: List[string]) -> List[int] {
     return ws.map(fn(w) => w.len())
 }
 

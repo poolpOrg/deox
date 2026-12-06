@@ -33,7 +33,7 @@ fn big(f: List[string]) -> string {
     let b = bigint.parse(f[3]) or return "error: B is not a number"
     let c = bigint.parse(f[4]) or return "error: C is not a number"
     let op = f[1]
-    let small = (c.abs().rem(bigint.from_int(300)).to_u64() or 0) as size
+    let small = (c.abs().rem(bigint.from_int(300)).to_u64() or 0) as int
     if op == "add" { return f"{a.add(b)}" }
     if op == "sub" { return f"{a.sub(b)}" }
     if op == "mul" { return f"{a.mul(b)}" }

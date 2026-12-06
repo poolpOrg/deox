@@ -181,7 +181,7 @@ func TestFind(t *testing.T) {
 		}
 		return got[0]
 	}
-	if f, ok := one("pick").(*Func); !ok || f.Decl.String() != "pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a" {
+	if f, ok := one("pick").(*Func); !ok || f.Decl.String() != "pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a" {
 		t.Errorf("pick: %v", one("pick"))
 	}
 	if m, ok := one("Grid.get").(*Func); !ok || m.Recv != "Grid" || m.Doc != "The cell at i, borrowed from the grid." {
@@ -494,7 +494,7 @@ func TestHTMLFixtures(t *testing.T) {
 		"<li>a Shape is an enum over them,\nand this line continues the item.</li>",
 		"g.get(0) or panic(&#34;&lt;empty&gt;&#34;)", // a fenced block
 		// Option is the prelude's, which is not in this set: no link.
-		"pub fn (g: Grid[T]) get(i: size) -&gt; borrow Option[T]",
+		"pub fn (g: Grid[T]) get(i: int) -&gt; borrow Option[T]",
 	} {
 		if !strings.Contains(shapes, want) {
 			t.Errorf("the shapes page lacks %q", want)
@@ -794,7 +794,7 @@ func TestCommand(t *testing.T) {
 	}
 	// A directory, a name beside it, and the same in one word.
 	ok("package shapes // import \"example.com/docs/shapes\"\n", "testdata/shapes")
-	a := ok("pub fn (g: Grid[T]) get(i: size) -> borrow Option[T]\n    The cell at i, borrowed from the grid.\n", "testdata/shapes", "Grid.get")
+	a := ok("pub fn (g: Grid[T]) get(i: int) -> borrow Option[T]\n    The cell at i, borrowed from the grid.\n", "testdata/shapes", "Grid.get")
 	if b := ok("", "testdata/shapes.Grid.get"); a != b {
 		t.Errorf("PATH NAME and PATH.NAME differ:\n%s\n%s", a, b)
 	}
@@ -852,8 +852,8 @@ func TestBrief(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `package shapes // import "example.com/docs/shapes"
-fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a  // A cell of a, never of b.
-fn (g: Grid[T]) get(i: size) -> borrow Option[T]  // The cell at i, borrowed from the grid.
+fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a  // A cell of a, never of b.
+fn (g: Grid[T]) get(i: int) -> borrow Option[T]  // The cell at i, borrowed from the grid.
 let sides: int = 4  // The number of sides of a rectangle.
 struct Point { ... }  // A point of the plane.
     fn (p: Point) norm2() -> f64  // The square of the distance from the origin.

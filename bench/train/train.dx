@@ -19,7 +19,7 @@ import "tensor/device"
 import "tensor/grad"
 import "time"
 
-fn noise(n: size, seed: u64) -> List[f32] {
+fn noise(n: int, seed: u64) -> List[f32] {
     let mut s = seed
     let mut out = List[f32].with_capacity(n)
     for _ in 0..n {
@@ -31,9 +31,9 @@ fn noise(n: size, seed: u64) -> List[f32] {
 
 // n points of the square [-1, 1]², each of class 0 within 0.6 of the
 // centre, else 1 on the right and 2 on the left.
-fn points(n: size) -> (tensor.Tensor[f32], List[size]) {
+fn points(n: int) -> (tensor.Tensor[f32], List[int]) {
     let xs = noise(2 * n, 7)
-    let mut labels = List[size].with_capacity(n)
+    let mut labels = List[int].with_capacity(n)
     for i in 0..n {
         let (x, y) = (xs[2 * i], xs[2 * i + 1])
         labels.push(if x * x + y * y < 0.36 { 0 } else if x > 0.0 { 1 } else { 2 })
@@ -42,7 +42,7 @@ fn points(n: size) -> (tensor.Tensor[f32], List[size]) {
 }
 
 // w1 [2, width], b1 [width], w2 [width, 3], b2 [3].
-fn weights(width: size) -> List[tensor.Tensor[f32]] {
+fn weights(width: int) -> List[tensor.Tensor[f32]] {
     let mut l = [tensor.Tensor[f32]][]
     l.push(tensor.from_list(noise(2 * width, 31), [2, width]))
     l.push(tensor.zeros[f32]([width]))
@@ -52,14 +52,14 @@ fn weights(width: size) -> List[tensor.Tensor[f32]] {
 }
 
 // The cross entropy of the perceptron's logits on the batch x.
-fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels: []size) -> grad.Var {
+fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels: []int) -> grad.Var {
     let h = g.relu(g.add_rows(g.matmul(x, p[0]), p[1]))
     return g.cross_entropy(g.add_rows(g.matmul(h, p[2]), p[3]), labels)
 }
 
 // steps steps of SGD on g, whose parameters are p, over the batch x:
 // the loss Var of the last and the milliseconds of a step.
-fn train[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: B.Array, labels: []size, steps: size, lr: B.Elem) -> Result[(grad.Var, f64), Error] {
+fn train[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: B.Array, labels: []int, steps: int, lr: B.Elem) -> Result[(grad.Var, f64), Error] {
     let start = g.mark()
     let t0 = time.now()
     let mut loss = p[0]
@@ -75,7 +75,7 @@ fn train[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: B.Array, labels
     return Ok((loss, (ns as f64) / 1e6 / (steps as f64)))
 }
 
-fn on_device(dev: gpu.Device, xs: tensor.Tensor[f32], labels: []size, ws: []tensor.Tensor[f32], steps: size) -> Result[(f32, f64), Error] {
+fn on_device(dev: gpu.Device, xs: tensor.Tensor[f32], labels: []int, ws: []tensor.Tensor[f32], steps: int) -> Result[(f32, f64), Error] {
     let back = device.backend[f32](dev)
     let ux = back.upload(xs)?
     let mut up = [device.Tensor[f32]][]
@@ -96,9 +96,9 @@ fn ms(x: f64) -> string {
 
 fn main() -> Result[(), Error] {
     let args = os.args()
-    let n = (strings.parse_int(args.get(1) or "1024") or 1024) as size
-    let width = (strings.parse_int(args.get(2) or "256") or 256) as size
-    let steps = (strings.parse_int(args.get(3) or "50") or 50) as size
+    let n = (strings.parse_int(args.get(1) or "1024") or 1024) as int
+    let width = (strings.parse_int(args.get(2) or "256") or 256) as int
+    let steps = (strings.parse_int(args.get(3) or "50") or 50) as int
     let cpu = (args.get(4) or "") == "cpu"
     let (xs, labels) = points(n)
     let ws = weights(width)

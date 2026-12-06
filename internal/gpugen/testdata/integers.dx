@@ -3,7 +3,7 @@
 // value.
 import "gpu"
 
-@kernel fn scale(i: size, k: i32, xs: []i32, ys: mut []i32) {
+@kernel fn scale(i: int, k: i32, xs: []i32, ys: mut []i32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = k * xs[i]
 }
@@ -31,7 +31,7 @@ fn class(v: u32) -> u32 {
     }
 }
 
-@kernel fn mixed(i: size, base: u64, flip: bool, out: mut []u32, wide: mut []i64) {
+@kernel fn mixed(i: int, base: u64, flip: bool, out: mut []u32, wide: mut []i64) {
     if i >= out.len() || i >= wide.len() { return }
     let mut acc: u32 = collatz(base + i as u64)
     for k in 0..(i % 5) {
@@ -43,7 +43,7 @@ fn class(v: u32) -> u32 {
     wide[i] = s * s * s - (s >> 1)
 }
 
-fn run_both(dev: gpu.Device, n: size) -> Result[bool, gpu.Error] {
+fn run_both(dev: gpu.Device, n: int) -> Result[bool, gpu.Error] {
     let host = gpu.cpu()
     let mut xs = [i32][]
     for i in 0..n { xs.push((i as i32) - 50) }
@@ -77,7 +77,7 @@ fn run_both(dev: gpu.Device, n: size) -> Result[bool, gpu.Error] {
 
 fn main() -> Result[(), gpu.Error] {
     let dev = gpu.open()?
-    let sizes: [5]size = [1, 63, 64, 65, 1000]
+    let sizes: [5]int = [1, 63, 64, 65, 1000]
     for n in sizes {
         print(f"{n}: {run_both(dev, n)?}")
     }
