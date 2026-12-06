@@ -17,6 +17,6 @@ fn main() -> ()! {
     let mut ys = dev.zeroed[f32](4)?
     dev.run(saxpy, 4, 2.0, xs, &ys)?
     dev.run(saxpy, 4, 1.0, xs, &ys)?
-    print(f"{ys.read()?}")
+    println(f"{ys.read()?}")
     return Ok
 }

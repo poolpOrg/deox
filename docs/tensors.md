@@ -124,7 +124,7 @@ let x = tensor.from[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
 let w = tensor.full[f32]([3, 2], 0.5)
 let y = x.matmul(w)                     // [2, 2]
 let z = (y + y) * 0.5 - y               // element by element, all zeros
-print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
+println(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
 ```
 
 - **The element type is in the type.** `Tensor[T: numeric]`: `f32`,

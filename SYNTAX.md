@@ -184,7 +184,7 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 }
 
 fn area(r: f64) -> f64 => 3.14159 * r * r   // an expression body
-fn greet(name: string) => print(f"hello, {name}")
+fn greet(name: string) => println(f"hello, {name}")
 
 pub type Port = u16               // distinct named type, not an alias
 
@@ -921,7 +921,7 @@ let a = shared Node{ value: 1, next: None, prev: None }
 let b = shared Node{ value: 2, next: None, prev: Some(a) }
 a.next = Some(b)                        // a cycle: the collector reclaims it
 b.value = 3
-if let Some(n) = a.next { print(f"{n.value}") }   // 3: a.next and b are one object
+if let Some(n) = a.next { println(f"{n.value}") }   // 3: a.next and b are one object
 ```
 
 A `match`, `if let` or `while let` whose subject is a handle to an enum
@@ -1186,7 +1186,7 @@ import c "stdlib.h"                    // under an alias
 
 link "z"
 
-unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }
+unsafe { println(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }
 ```
 
 ## 13. A complete program
@@ -1238,11 +1238,11 @@ fn main() -> ()! {
     for h in counts {
         let (path, r) = h.take()
         match r {
-            Ok(n)  => { total += n; print(f"{path}: {n}") }
-            Err(e) => print(f"{path}: {e}")
+            Ok(n)  => { total += n; println(f"{path}: {n}") }
+            Err(e) => println(f"{path}: {e}")
         }
     }
-    print(f"total: {total}")
+    println(f"total: {total}")
     return Ok
 }
 ```
@@ -1958,7 +1958,7 @@ A closure's body stays as written too, `fn(x) { return x * 2 }` or
 
 ```
 fn area(r: f64) -> f64 => 3.14159 * r * r
-fn log(s: string) => print(s)
+fn log(s: string) => println(s)
 ```
 
 A `select` arm whose body is a single statement that began on the

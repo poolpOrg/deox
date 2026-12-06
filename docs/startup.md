@@ -41,7 +41,7 @@ a line: the case where the program itself costs nothing.
 import "os/process"
 fn main() -> Result[(), Error] {
     let o = process.run("true", [string][])?
-    print(o.stdout + "c")
+    println(o.stdout + "c")
     return Ok
 }
 ```
