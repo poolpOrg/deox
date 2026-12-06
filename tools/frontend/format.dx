@@ -64,7 +64,7 @@ fn pick_marks(src: string) -> Option[(string, string)] {
         b += 1
     }
     if free.len() < 2 { return None }
-    return Some((free[0].copy(), free[1].copy()))
+    return Some((free[0], free[1]))
 }
 
 // A list literal written on one line, which a too-long line may yet
@@ -91,7 +91,7 @@ struct Printer {
     forced: Map[int, bool]
 }
 
-fn (p: mut Printer) write(s: string) => p.buf.push(s.copy())
+fn (p: mut Printer) write(s: string) => p.buf.push(s)
 
 // What was written since mark, taken out of the output.
 fn (p: mut Printer) take(mark: int) -> string {
@@ -118,7 +118,7 @@ fn (p: mut Printer) line(text: string, end: int) {
 // output line, marked for alignment.
 fn (p: mut Printer) trailing(n: int) -> string {
     if p.ci < p.comments.len() && p.comments[p.ci].pos.line == n {
-        let text = p.comments[p.ci].text.copy()
+        let text = p.comments[p.ci].text
         p.ci += 1
         return p.mk_comment + text
     }
@@ -146,8 +146,8 @@ fn (p: Printer) comment_within(from: Pos, to: Pos) -> bool {
 
 // The columns text takes: up to a trailing comment, marks not counted.
 fn (p: Printer) width(text: string) -> int {
-    let mut t = text.copy()
-    if let Some(i) = strings.index(t, p.mk_comment) { t = t[..i].copy() }
+    let mut t = text
+    if let Some(i) = strings.index(t, p.mk_comment) { t = t[..i] }
     return strings.rune_count(t) as int - strings.count(t, p.mk_body) as int
 }
 
@@ -158,7 +158,7 @@ fn (p: Printer) widest(text: string) -> Option[int] {
     let mut pick: Option[(int, int)] = None
     let ls = strings.split(text, "\n")
     for i in 0..ls.len() {
-        let l = ls[i].copy()
+        let l = ls[i]
         let mut w = p.width(l)
         if i == 0 { w += p.pad_len() }
         if w <= max_width { continue }
@@ -180,7 +180,7 @@ fn (p: Printer) widest(text: string) -> Option[int] {
 // before one that had one.
 fn (p: mut Printer) flush_comments_before(n: int) {
     while p.ci < p.comments.len() && p.comments[p.ci].pos.line < n {
-        let c = p.comments[p.ci].copy()
+        let c = p.comments[p.ci]
         if p.last_line > 0 && c.pos.line > p.last_line + 1 { p.write("\n") }
         let parts = strings.split(c.text, "\n")
         for i in 0..parts.len() {
@@ -590,7 +590,7 @@ fn (p: mut Printer) param(prm: Param) -> string {
     } else if prm.mode != Mode.Borrow {
         mode = prm.mode.name() + " "
     }
-    let t = prm.type.copy() or return prm.name.copy()
+    let t = prm.type.copy() or return prm.name
     if prm.name.len() == 0 { return mode + t.show(&p) }
     if prm.variadic { mode = mode + ".." }
     let mut s = prm.name + ": " + mode + t.show(&p)
@@ -602,7 +602,7 @@ fn (p: mut Printer) type_params(tps: List[TypeParam]) -> string {
     if tps.len() == 0 { return "" }
     let mut parts = [string][]
     for tp in tps {
-        let mut s = tp.name.copy()
+        let mut s = tp.name
         if tp.bounds.len() > 0 { s = s + ": " + p.bound_list(tp.bounds) }
         parts.push(s)
     }
@@ -904,7 +904,7 @@ fn (p: mut Printer) asm_stmt(s: AsmStmt) -> string {
 
 fn (p: mut Printer) asm_item(it: AsmItem) -> string {
     if it.kind == 0 {
-        let lit = if let Some(t) = it.text { t.lit.copy() } else { "" }
+        let lit = if let Some(t) = it.text { t.lit } else { "" }
         return "\"" + lit + "\""
     }
     if it.kind == 2 {
@@ -914,7 +914,7 @@ fn (p: mut Printer) asm_item(it: AsmItem) -> string {
     }
     if it.kind == 3 {
         let mut opts = [string][]
-        for o in it.opts { opts.push(o.name.copy()) }
+        for o in it.opts { opts.push(o.name) }
         return "options(" + strings.join(opts, ", ") + ")"
     }
     let mut out = if it.name.len() > 0 { it.name + " = " } else { "" }
@@ -1005,7 +1005,7 @@ fn (p: mut Printer) select_stmt(s: SelectStmt) -> string {
 // A statement, and again with a list literal a line each, for as long
 // as a literal written on one line runs past max_width.
 fn (p: mut Printer) fit_stmt(s: Stmt) -> string {
-    let outer = p.cands.copy()
+    let outer = p.cands
     loop {
         let ci = p.ci
         let last = p.last_line
@@ -1022,7 +1022,7 @@ fn (p: mut Printer) fit_stmt(s: Stmt) -> string {
 }
 
 fn (p: mut Printer) fit_value(d: ValueDecl, pre: string, kw: string) -> string {
-    let outer = p.cands.copy()
+    let outer = p.cands
     loop {
         let ci = p.ci
         let last = p.last_line
@@ -1320,7 +1320,7 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
         let mut parts = [string][]
         for e in elems { parts.push(p.render(e.what)) }
         let text = if spaced { open + " " + strings.join(parts, ", ") + " " + close } else { open + strings.join(parts, ", ") + close }
-        if key != -1 && !strings.contains(text, "\n") { p.cands.push(Cand{ key: key, text: text.copy() }) }
+        if key != -1 && !strings.contains(text, "\n") { p.cands.push(Cand{ key: key, text: text }) }
         return text
     }
     let mut rows = [Row][]
@@ -1526,7 +1526,7 @@ fn align_runs(ls: mut List[string], mark: string, sep: string, tiered: bool) {
         let span = if tiered { align_span } else { 1 << 30 }
         let cols = columns(widths, span)
         for k in 0..cols.len() {
-            let l = ls[i + k].copy()
+            let l = ls[i + k]
             let at = strings.index(l, mark) or 0
             ls[i + k] = l[..at] + strings.repeat(" ", (cols[k] - widths[k]) as int) + sep + l[at + mark.len()..]
         }

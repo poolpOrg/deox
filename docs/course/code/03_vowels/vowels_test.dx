@@ -1,0 +1,9 @@
+@test fn counts_small_vowels() => assert(vowels("education") == 5, f"{vowels("education")}")
+
+@test fn counts_capital_vowels() {
+    assert(vowels("AEIOU and sometimes y") == 10, f"{vowels("AEIOU and sometimes y")}")
+}
+
+@test fn a_word_without_vowels_has_none() => assert(vowels("rhythm") == 0, f"{vowels("rhythm")}")
+
+@test fn the_empty_string_has_none() => assert(vowels("") == 0, f"{vowels("")}")

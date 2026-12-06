@@ -302,6 +302,27 @@ jobs:
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
+  site:
+    name: the website against the tree
+    # htdocs/build.py and htdocs/check.py (scripts/test.sh ci-job site):
+    # every excerpt a page shows is still in its file, every snippet
+    # still checks and is formatted, and the site still builds. What a
+    # page shows comes from examples/, std/ and the docs' programs, so
+    # it runs for every change ci.yml runs for, main's included;
+    # prose.yml runs it for a change to htdocs/ alone. Half a minute of
+    # work, on GitHub's runners: no C compiler, only the driver.
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: site
+      - run: scripts/test.sh ci-job site
+
   driver:
     name: test ./cmd/deox (${{ matrix.shard }}/3)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
@@ -1138,7 +1159,7 @@ jobs:
   all:
     name: all checks
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
-    needs: [changes, lint, fast, frontend, driver, safari, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work: on GitHub's runners, never queued behind the
     # local runners' test shards.
     runs-on: ubuntu-24.04
