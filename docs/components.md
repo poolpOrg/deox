@@ -2,8 +2,9 @@
 
 Status: a sketch, decided, being built step by step. Step 1, this page
 and the answers to its design questions, step 2, the nodes and
-their HTML in `std/ui`, step 3, the diff, and step 4, the runtime that
-runs a component in a page, are done; steps 5 to 8 are not started. It was written to find out what a front end of many
+their HTML in `std/ui`, step 3, the diff, step 4, the runtime that
+runs a component in a page, and step 5, components inside components,
+are done; steps 6 to 8 are not started. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -376,6 +377,28 @@ Each step is one pull request with its tests.
 5. **Child components.** `ui.map` in the runtime, and a component's
    local state if the open question on it is answered yes. Tests: a page of three nested
    components whose messages reach their own update.
+
+   *Done.* Nothing more was needed in `std/ui`: `ui.map` rewrites a
+   child's handlers when the parent's view is built, so the runtime of
+   step 4 finds a mapped handler as it finds any other, and what it
+   sends is already the parent's message. A child component is a
+   state held in a field of its parent's, a view the parent maps, and
+   an update the parent calls with the message it took out of its
+   own; a child's update is a function of the program's, with any
+   result it likes, and only the outermost is the `ui.App` that runs.
+   A child's local state, kept where its parent does not hold it,
+   stays an open question below: it was not answered, so it is not
+   built.
+
+   Tested natively by a tree of three levels, each mapped into the
+   next: a click in the innermost sends its message wrapped twice,
+   then each parent's own as the event rises, and an input's text is
+   lifted through both. Tested in a headless Chromium by
+   `TestUINestedBrowser`, whose page (cmd/deox/testdata/uinested) is a
+   board of teams of counters: its task clicks counters of two teams,
+   renames a team and adds a member to it, and checks after each that
+   the message reached its own component and no other, and that every
+   click rose to the board.
 6. **TodoMVC.** examples/todo, the TodoMVC specification's behaviour
    (add, edit, toggle, toggle all, filter by the address's fragment,
    clear completed, storage in `localStorage`), with a native test of
