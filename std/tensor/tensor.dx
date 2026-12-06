@@ -88,7 +88,7 @@ pub fn ones[T: numeric](shape: []int) -> Tensor[T] => full(shape, 1 as u8 as T)
 ///
 /// Example:
 ///     let mut rng = random.seed(7)
-///     let w = tensor.randn[f64]([2, 3], &rng)
+///     let w = tensor.randn[float]([2, 3], &rng)
 ///     assert(w.shape_text() == "[2, 3]", "the shape")
 pub fn randn[T: numeric](shape: []int, rng: mut random.Rng) -> Tensor[T] {
     let n = count(shape)

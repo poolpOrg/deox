@@ -201,8 +201,8 @@ fn scl[T: floating](k: T, a: complex.Complex[T]) -> complex.Complex[T] {
 ///
 /// Example:
 ///
-///     let p = fft.Plan[f64].new(1000)
-///     let mut buf = List[complex.Complex[f64]].filled(1000, complex.of(1.0, 0.0))
+///     let p = fft.Plan[float].new(1000)
+///     let mut buf = List[complex.Complex[float]].filled(1000, complex.of(1.0, 0.0))
 ///     p.forward(&buf[..])               // 1000 at bin 0, and zeros
 pub struct Plan[T: floating] {
     n: int
