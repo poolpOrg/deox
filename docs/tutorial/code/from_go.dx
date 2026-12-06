@@ -46,12 +46,12 @@ fn divide(a: int, b: int) -> Result[int, MathError] {
 
 fn first[T: copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
-    return Some(xs[0].copy())
+    return Some(xs[0])
 }
 
 fn find(ps: []Point, x: int) -> Option[Point] {
     for p in ps {
-        if p.x == x { return Some(p.copy()) }
+        if p.x == x { return Some(p) }
     }
     return None
 }
@@ -84,7 +84,7 @@ fn main() -> Result[(), Error] {
 
     let mut p = Point{ x: 1, y: 2 }
     p.scale(2)
-    let found = find([p.copy()], 2)
+    let found = find([p], 2)
     if let Some(hit) = found { println(describe(hit)) }
 
     let b: u8 = 200
@@ -96,7 +96,7 @@ fn main() -> Result[(), Error] {
 
     let ch = chan int(1)
     let g = task.group()
-    let tx = ch.copy()
+    let tx = ch
     g.start(fn() { worker(tx) })
     let got = <-ch or 0
     ch <- 1

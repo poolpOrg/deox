@@ -1217,7 +1217,8 @@ Each step is one pull request, with its tests.
    assembly was needed. Callers reach it by the prototype an
    `extern "c"` declaration gives. An interrupt entry, and a `"c"`
    function built for another architecture, are still refused by
-   name.
+   name. (riscv64 and the interrupt entry were added in step 4's
+   first part.)
 
    **The finding: a context switch belongs to a freestanding
    program.** Under the hosted runtime deox code runs on tasks'
@@ -1352,6 +1353,30 @@ Each step is one pull request, with its tests.
    kernel boots under QEMU on amd64, arm64 and riscv64 as it does
    today, takes timer interrupts through an entry written in deox, and
    counts them. No download is needed for any of it, to verify for the
+   timers.
+
+   *In parts. The first is done:* what the boot test needs of the
+   compiler before its files can go.
+   - **riscv64**, brought forward from step 5 since the third `.S`
+     file is its: a function written in assembly is emitted there as
+     on the other two. The step-2 and step-3 programs have riscv64
+     blocks and run under user-mode QEMU in `TestFreestanding`, under
+     both backends: the switch saves `ra`, `sp`, `s0` to `s11` and
+     `fs0` to `fs11`.
+   - **An interrupt entry is emitted**, as a function under C's
+     convention is: both are the symbol and the text that was written,
+     and what differs is what the checker holds each to (no
+     parameters, no clobbers, never called). Nothing runs one yet;
+     the boot test's timer will.
+   - **`@section` on a function written in assembly** places it:
+     `.pushsection NAME, "ax"` in place of `.text`. A kernel's entry
+     goes where its linker script wants it.
+
+   Tested by `TestAsmFuncEmitted` in internal/cgen, which holds the
+   emitted text on the three architectures (the section, the label, a
+   `sym`, a `const`), and by the two programs above. 32-bit targets
+   are still refused by name. Left for the next parts: the entries of
+   the boot test in deox with its three `.S` files removed, then its
    timers.
 5. **riscv64, `386`, `arm` and `riscv32`**, and the Cortex-Ms'
    switch. The step-2 program on each: `linux/386` and `linux/arm`

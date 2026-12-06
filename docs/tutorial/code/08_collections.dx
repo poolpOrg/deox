@@ -13,7 +13,7 @@ fn main() {
 
     // A List grows.
     let mut names = [string][]
-    for n in ["grace", "ada", "edsger"] { names.push(n.copy()) }
+    for n in ["grace", "ada", "edsger"] { names.push(n) }
     names.sort(fn(a, b) { return a < b })
     println(strings.join(names, ", "))
     let lengths = names.map(fn(n) => n.len())

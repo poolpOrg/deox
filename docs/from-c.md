@@ -31,7 +31,7 @@ suite compiles.
 | returning `-1` or an index | `fn find(xs: []int, want: int) -> Option[int]` |
 | `struct point { int32_t x, y; };` | `struct Point {` |
 | `struct point p = { .x = 1, .y = 2 };` | `let mut p = Point{ x: 1, y: 2 }` |
-| `struct point q = p;` | `let q = p.copy()` |
+| `struct point q = p;` | `let q = p` |
 | `enum op { HALT, ADD, JUMP };` | `enum Op {` |
 | `(uint8_t)JUMP` | `Op.Jump as u8` |
 | `(enum op)code`, unchecked | `Op.from_ordinal(code) or Halt` |
