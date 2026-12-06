@@ -1,8 +1,8 @@
 # The FFT: a design sketch
 
-Status: steps 1 to 4 of "How it would be built" are done: `std/fft`
-has the transforms of any length, in one dimension and over the axes
-of tensors, with `Simd` passes and a benchmark against NumPy. Each
+Status: being built. Steps 1 to 4 of "How it would be built" are
+done (#558): `std/fft` has the transforms of any length, in one
+dimension and over the axes of tensors, with `Simd` passes and a benchmark against NumPy. Each
 step's *Done* paragraph says how it is tested. Steps 5 to 8, the
 discrete cosine and sine transforms, are planned, and wait on the
 questions under "The DCT and the DST". It is written to find out what deoxlang needs so that a physicist or an
@@ -10,9 +10,7 @@ engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.
 
-Issues: [#558](https://github.com/poolpOrg/deox/issues/558), and
-[#741](https://github.com/poolpOrg/deox/issues/741) for the DCT and
-the DST.
+Issue: [#741](https://github.com/poolpOrg/deox/issues/741).
 
 ## Why
 
