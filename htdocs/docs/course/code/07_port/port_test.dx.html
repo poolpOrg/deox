@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/07_port/port_test.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../playground.html">Playground</a>
+    <a href="../../../../security.html">Security</a>
+    <a href="../../../../performance.html">Performance</a>
+    <a href="../../../../targets.html">Targets</a>
+    <a href="../../../../compare.html">Compare</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › docs › course › code › 07_port › <b>port_test.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">@test fn reads_a_port() =&gt; assert(port("8080") == Ok(8080), "port(\"8080\")")
+
+@test fn takes_the_first_and_the_last() {
+    assert(port("1") == Ok(1), "port(\"1\")")
+    assert(port("65535") == Ok(65535), "port(\"65535\")")
+}
+
+@test fn a_word_is_not_a_number() {
+    assert(port("http") == Err(PortError.NotANumber(text: "http")), "port(\"http\")")
+}
+
+@test fn a_number_too_large_or_too_small_is_out_of_range() {
+    assert(port("70000") == Err(PortError.OutOfRange(port: 70000)), "port(\"70000\")")
+    assert(port("0") == Err(PortError.OutOfRange(port: 0)), "port(\"0\")")
+}
+
+@test fn the_fallback_stands_in_for_an_error() {
+    assert(port_or("8080", 80) == 8080, f"{port_or("8080", 80)}")
+    assert(port_or("http", 80) == 80, f"{port_or("http", 80)}")
+    assert(port_or("70000", 80) == 80, f"{port_or("70000", 80)}")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>

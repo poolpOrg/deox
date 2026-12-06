@@ -861,6 +861,34 @@
   "kind": "doc"
  },
  {
+  "name": "05_rectangle",
+  "file": "docs/course/code/05_rectangle.dx",
+  "title": "5. Structs and methods",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "06_lights",
+  "file": "docs/course/code/06_lights.dx",
+  "title": "6. Enums and match",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "07_ages",
+  "file": "docs/course/code/07_ages.dx",
+  "title": "7. Errors",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "08_scores",
+  "file": "docs/course/code/08_scores.dx",
+  "title": "8. Ownership: who may change what",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
   "name": "01_returns_nothing",
   "file": "docs/course/code/01_returns_nothing.dx",
   "title": "A course with graded exercises",
@@ -887,6 +915,38 @@
  {
   "name": "04_not_mut",
   "file": "docs/course/code/04_not_mut.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "05_missing_field",
+  "file": "docs/course/code/05_missing_field.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "06_missing_case",
+  "file": "docs/course/code/06_missing_case.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_dropped",
+  "file": "docs/course/code/07_dropped.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "08_no_amp",
+  "file": "docs/course/code/08_no_amp.dx",
   "title": "A course with graded exercises",
   "wasm": true,
   "kind": "doc",
@@ -1293,6 +1353,166 @@
    "docs/course/code/04_unique/unique_test.dx"
   ],
   "title": "4. Lists and maps",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "05_point",
+  "file": "docs/course/code/05_point/point.dx",
+  "tests": [
+   "docs/course/code/05_point/point_test.dx"
+  ],
+  "title": "5. Structs and methods",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "05_counter",
+  "file": "docs/course/code/05_counter/counter.dx",
+  "tests": [
+   "docs/course/code/05_counter/counter_test.dx"
+  ],
+  "title": "5. Structs and methods",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "05_account",
+  "file": "docs/course/code/05_account/account.dx",
+  "tests": [
+   "docs/course/code/05_account/account_test.dx"
+  ],
+  "title": "5. Structs and methods",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "05_time",
+  "file": "docs/course/code/05_time/time.dx",
+  "tests": [
+   "docs/course/code/05_time/time_test.dx"
+  ],
+  "title": "5. Structs and methods",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "06_coins",
+  "file": "docs/course/code/06_coins/coins.dx",
+  "tests": [
+   "docs/course/code/06_coins/coins_test.dx"
+  ],
+  "title": "6. Enums and match",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "06_days",
+  "file": "docs/course/code/06_days/days.dx",
+  "tests": [
+   "docs/course/code/06_days/days_test.dx"
+  ],
+  "title": "6. Enums and match",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "06_shapes",
+  "file": "docs/course/code/06_shapes/shapes.dx",
+  "tests": [
+   "docs/course/code/06_shapes/shapes_test.dx"
+  ],
+  "title": "6. Enums and match",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "06_robot",
+  "file": "docs/course/code/06_robot/robot.dx",
+  "tests": [
+   "docs/course/code/06_robot/robot_test.dx"
+  ],
+  "title": "6. Enums and match",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "07_divide",
+  "file": "docs/course/code/07_divide/divide.dx",
+  "tests": [
+   "docs/course/code/07_divide/divide_test.dx"
+  ],
+  "title": "7. Errors",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "07_port",
+  "file": "docs/course/code/07_port/port.dx",
+  "tests": [
+   "docs/course/code/07_port/port_test.dx"
+  ],
+  "title": "7. Errors",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "07_sum",
+  "file": "docs/course/code/07_sum/sum.dx",
+  "tests": [
+   "docs/course/code/07_sum/sum_test.dx"
+  ],
+  "title": "7. Errors",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "07_find",
+  "file": "docs/course/code/07_find/find.dx",
+  "tests": [
+   "docs/course/code/07_find/find_test.dx"
+  ],
+  "title": "7. Errors",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "08_double",
+  "file": "docs/course/code/08_double/double.dx",
+  "tests": [
+   "docs/course/code/08_double/double_test.dx"
+  ],
+  "title": "8. Ownership: who may change what",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "08_swap",
+  "file": "docs/course/code/08_swap/swap.dx",
+  "tests": [
+   "docs/course/code/08_swap/swap_test.dx"
+  ],
+  "title": "8. Ownership: who may change what",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "08_title",
+  "file": "docs/course/code/08_title/title.dx",
+  "tests": [
+   "docs/course/code/08_title/title_test.dx"
+  ],
+  "title": "8. Ownership: who may change what",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "08_bonus",
+  "file": "docs/course/code/08_bonus/bonus.dx",
+  "tests": [
+   "docs/course/code/08_bonus/bonus_test.dx"
+  ],
+  "title": "8. Ownership: who may change what",
   "wasm": true,
   "kind": "exercise"
  }

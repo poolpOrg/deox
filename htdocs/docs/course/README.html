@@ -67,6 +67,10 @@ that passed and the tests there are.</p>
 <li><a href="02-conditions-and-loops.html">Conditions and loops</a></li>
 <li><a href="03-strings-and-text.html">Strings and text</a></li>
 <li><a href="04-lists-and-maps.html">Lists and maps</a></li>
+<li><a href="05-structs-and-methods.html">Structs and methods</a></li>
+<li><a href="06-enums-and-match.html">Enums and match</a></li>
+<li><a href="07-errors.html">Errors</a></li>
+<li><a href="08-ownership.html">Ownership: who may change what</a></li>
 </ol>
 <p>The plan has twelve chapters, ending with an expression calculator;
 the rest come in later steps of docs/course.md.</p>
@@ -140,6 +144,97 @@ the result is an <code>int?</code>.</p>
 <p><strong>For discussion.</strong> <code>unique</code> looks through its result for every
 number. How long does that take for a list of a million numbers, and
 what would a map change?</p>
+<h3 id="chapter-5-structs-and-methods"><a href="#chapter-5-structs-and-methods">Chapter 5: structs and methods</a></h3>
+<p><strong>What it is for.</strong> Values that belong together, and the functions
+that belong to them. A method that reads and a method that changes.
+Two sessions of about an hour.</p>
+<p><strong>What students meet.</strong> A struct is made whole: a field left out is
+refused, so no value has a field nobody set.</p>
+<pre class="code" data-lang="dx">struct Point {
+    x: int
+    y: int
+}
+
+fn main() {
+    let p = Point{ x: 3 }
+    println(f"{p}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/05_missing_field.dx">See the error in the playground</a></p>
+<pre class="code">code/05_missing_field.dx:7:18: missing field y in Point literal; every field must be given
+1 error(s)</pre>
+<p>They also call a <code>mut</code> method on a value bound with <code>let</code>, and get the
+message chapter 4 showed for <code>push</code>.</p>
+<p><strong>For discussion.</strong> <code>moved</code> returns a new point and <code>click</code> changes
+its counter. When would you write a method each way?</p>
+<h3 id="chapter-6-enums-and-match"><a href="#chapter-6-enums-and-match">Chapter 6: enums and match</a></h3>
+<p><strong>What it is for.</strong> A type that is one of a few cases, and code that
+has an answer for each. Two sessions of about an hour.</p>
+<p><strong>What students meet.</strong> A <code>match</code> that forgets a case does not
+compile, and the message names the case:</p>
+<pre class="code" data-lang="dx">enum Light {
+    Red
+    Amber
+    Green
+}
+
+fn may_go(l: Light) -&gt; bool {
+    return match l {
+        Red   =&gt; false
+        Green =&gt; true
+    }
+}
+
+fn main() =&gt; println(f"{may_go(Light.Amber)}")</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/06_missing_case.dx">See the error in the playground</a></p>
+<pre class="code">code/06_missing_case.dx:8:12: match is not exhaustive: Amber not covered; add an arm for it, or a wildcard arm
+1 error(s)</pre>
+<p>Have them add a case to <code>Day</code> or <code>Move</code> and watch which functions the
+compiler points at.</p>
+<p><strong>For discussion.</strong> <code>is_weekend</code> can end with <code>_ =&gt; false</code>. What do
+you lose when a <code>match</code> has a <code>_</code>, the day someone adds a case?</p>
+<h3 id="chapter-7-errors"><a href="#chapter-7-errors">Chapter 7: errors</a></h3>
+<p><strong>What it is for.</strong> A failure as a value the caller has to look at,
+and the three ways to look: <code>match</code>, <code>or</code> and <code>?</code>. Two sessions of
+about an hour; the second for <code>sum</code> and <code>find</code>.</p>
+<p><strong>What students meet.</strong> A result nobody looks at is refused, with the
+ways to look at it:</p>
+<pre class="code" data-lang="dx">import "strings"
+
+fn age(text: string) -&gt; Result[int, string] {
+    let n = strings.parse_int(text) or return Err("not a number")
+    return Ok(n)
+}
+
+fn main() {
+    age("forty")
+    println("done")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/07_dropped.dx">See the error in the playground</a></p>
+<pre class="code">code/07_dropped.dx:9:8: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+1 error(s)</pre>
+<p><strong>For discussion.</strong> <code>port_or</code> hides which error it was. When is that
+the right thing for a program to do, and when is it a bug waiting?</p>
+<h3 id="chapter-8-ownership"><a href="#chapter-8-ownership">Chapter 8: ownership</a></h3>
+<p><strong>What it is for.</strong> Reading a call and knowing what it can change. A
+borrow, a <code>mut</code> parameter with its <code>&amp;</code>, and a copy. One session of an
+hour and a half. Resources, the values that move and are not copied,
+are left to the tutorial's chapter 7.</p>
+<p><strong>What students meet.</strong> A <code>mut</code> parameter needs its <code>&amp;</code> at the call,
+and the compiler writes the call for them:</p>
+<pre class="code" data-lang="dx">fn add_bonus(scores: mut List[int], bonus: int) {
+    for i in 0..scores.len() { scores[i] += bonus }
+}
+
+fn main() {
+    let mut scores = [12, 18, 9]
+    add_bonus(scores, 2)
+    println(f"{scores}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/08_no_amp.dx">See the error in the playground</a></p>
+<pre class="code">code/08_no_amp.dx:7:15: parameter scores of add_bonus is mut; pass it as &amp;scores
+1 error(s)</pre>
+<p><strong>For discussion.</strong> <code>add_title</code> and <code>titled</code> do the same work. Which
+would you rather call from a program of ten thousand lines, and why?</p>
 </main>
 </div>
 

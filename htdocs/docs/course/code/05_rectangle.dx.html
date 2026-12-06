@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/05_rectangle.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../security.html">Security</a>
+    <a href="../../../performance.html">Performance</a>
+    <a href="../../../targets.html">Targets</a>
+    <a href="../../../compare.html">Compare</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › course › code › <b>05_rectangle.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/course/code/05_rectangle.dx">Run in the playground</a> <a class="btn" href="05_rectangle.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">/// A rectangle, by its width and its height.
+struct Rect {
+    width: int
+    height: int
+}
+
+/// area is a method: it reads the rectangle it is called on.
+fn (r: Rect) area() -&gt; int =&gt; r.width * r.height
+
+/// is_square says whether the sides are the same.
+fn (r: Rect) is_square() -&gt; bool =&gt; r.width == r.height
+
+/// grow changes the rectangle it is called on, which mut allows.
+fn (r: mut Rect) grow(by: int) {
+    r.width += by
+    r.height += by
+}
+
+fn main() {
+    let mut room = Rect{ width: 4, height: 3 }
+    println(f"{room} has area {room.area()}")
+    room.grow(1)
+    println(f"grown by 1: {room.width} by {room.height}, area {room.area()}")
+    let tile = Rect{ width: 2, height: 2 }
+    println(f"a square tile: {tile.is_square()}, a square room: {room.is_square()}")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

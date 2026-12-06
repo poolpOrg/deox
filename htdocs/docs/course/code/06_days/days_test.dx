@@ -1,0 +1,19 @@
+@test fn saturday_and_sunday_are_the_weekend() {
+    assert(is_weekend(Day.Saturday), "Saturday")
+    assert(is_weekend(Day.Sunday), "Sunday")
+}
+
+@test fn the_other_days_are_not() {
+    for d in [Day.Monday, Day.Tuesday, Day.Wednesday, Day.Thursday, Day.Friday] {
+        assert(!is_weekend(d), f"{d}")
+    }
+}
+
+@test fn tomorrow_is_the_next_day() {
+    assert(tomorrow(Day.Monday) == Day.Tuesday, f"{tomorrow(Day.Monday)}")
+    assert(tomorrow(Day.Friday) == Day.Saturday, f"{tomorrow(Day.Friday)}")
+}
+
+@test fn after_sunday_comes_monday() {
+    assert(tomorrow(Day.Sunday) == Day.Monday, f"{tomorrow(Day.Sunday)}")
+}

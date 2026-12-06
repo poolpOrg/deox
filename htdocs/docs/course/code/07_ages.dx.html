@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/07_ages.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../security.html">Security</a>
+    <a href="../../../performance.html">Performance</a>
+    <a href="../../../targets.html">Targets</a>
+    <a href="../../../compare.html">Compare</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › course › code › <b>07_ages.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/course/code/07_ages.dx">Run in the playground</a> <a class="btn" href="07_ages.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">import "strings"
+
+/// What reading an age can fail with.
+enum AgeError {
+    NotANumber(text: string)
+    OutOfRange(age: int)
+}
+
+/// message says what went wrong, for a person to read.
+fn (e: AgeError) message() -&gt; string {
+    return match e {
+        NotANumber(text) =&gt; f"{text} is not a number"
+        OutOfRange(age)  =&gt; f"{age} is not an age"
+    }
+}
+
+/// age reads an age from text: Ok with the number, or Err with the reason.
+fn age(text: string) -&gt; Result[int, AgeError] {
+    let n = strings.parse_int(text) or return Err(NotANumber(text: text))
+    if n &lt; 0 || n &gt; 150 { return Err(OutOfRange(age: n)) }
+    return Ok(n)
+}
+
+/// next_birthday needs an age first. The ? hands age's error back to the
+/// caller, and goes on with the number when there is one.
+fn next_birthday(text: string) -&gt; Result[int, AgeError] {
+    let now = age(text)?
+    return Ok(now + 1)
+}
+
+fn main() {
+    for text in ["41", "forty", "410"] {
+        match next_birthday(text) {
+            Ok(n)  =&gt; println(f"{text}: turning {n}")
+            Err(e) =&gt; println(f"{text}: {e.message()}")
+        }
+    }
+    // or gives a value to go on with when there is an error.
+    println(f"with a default: {age("unknown") or 18}")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>
