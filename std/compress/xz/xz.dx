@@ -422,9 +422,9 @@ pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
 
 /// reader with a limit on the dictionary a file may ask for.
 pub fn reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
-    let mut cur = List[string]()
+    let mut cur = [string][]
     cur.push("")
-    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, state: s_header, alone: false, dict_max: dict_max, z: lzma(), dict: 0, chunks: List[string](), dropped: 0, dead: 0, cur: cur, floor: 0, given: 0, filters: List[Filter](), check: 0, crc32: 0, crc64: 0, sha: sha256.new(), flags: "", block_at: 0, data_at: 0, head_len: 0, want_packed: 0, want_size: 0, block_size: 0, first: true, has_props: false, blocks: List[(u64, u64)](), index_at: 0, index_left: 0, index_seen: 0, index_crc: 0, index_size: 0, left: 0, tail: false, ready: List[string](), ready_at: 0, streams: 0, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, state: s_header, alone: false, dict_max: dict_max, z: lzma(), dict: 0, chunks: [string][], dropped: 0, dead: 0, cur: cur, floor: 0, given: 0, filters: [Filter][], check: 0, crc32: 0, crc64: 0, sha: sha256.new(), flags: "", block_at: 0, data_at: 0, head_len: 0, want_packed: 0, want_size: 0, block_size: 0, first: true, has_props: false, blocks: [(u64, u64)][], index_at: 0, index_left: 0, index_seen: 0, index_crc: 0, index_size: 0, left: 0, tail: false, ready: [string][], ready_at: 0, streams: 0, why: "" }
 }
 
 /// Reads an .lzma file from r: the bare LZMA stream with its
@@ -518,7 +518,7 @@ fn (r: mut Reader[R]) collect(all: bool, last: bool) {
         r.dead += 1
     }
     if r.dead >= 64 && r.dead * 2 >= r.chunks.len() {
-        let mut kept = List[string]()
+        let mut kept = [string][]
         for i in r.dead..r.chunks.len() { kept.push(r.chunks[i].copy()) }
         r.chunks = kept
         r.dropped += r.dead
@@ -578,7 +578,7 @@ fn (r: mut Reader[R]) block_header(len: int, here: int) -> ()! {
             continue
         }
         if i + 1 == count { return corrupt(here, "a block whose last filter is not LZMA2") }
-        let mut f = Filter{ id: (id & 0xFF) as int, dist: 0, ring: List[u8](), pos: 0, held: "", mask: 0, prev: 0xFFFFFFFB }
+        let mut f = Filter{ id: (id & 0xFF) as int, dist: 0, ring: [u8][], pos: 0, held: "", mask: 0, prev: 0xFFFFFFFB }
         if id == 3 {
             if props.len() != 1 { return corrupt(here, "a bad delta filter in a block header") }
             f.dist = props[0] as int + 1
@@ -1003,7 +1003,7 @@ fn (w: mut Whole) read(max: int) -> Result[string, io.Error] {
 }
 
 fn drain(r: mut Reader[Whole], max: int) -> string! {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     let mut total: int = 0
     loop {
         let piece = r.read_some(1 << 30)?

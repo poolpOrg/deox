@@ -27,7 +27,7 @@ fn i16_at(s: string, i: int) -> int {
 // The glyphs of font/sans.bin by code point; the missing glyph is 0.
 fn load_glyphs() -> Map[u32, Glyph] {
     let s = sans_data.copy()
-    let mut out = Map[u32, Glyph]()
+    let mut out = [u32, Glyph]{}
     let count = u16_at(s, 8) as int
     let mut i: int = 10
     for _ in 0..count {
@@ -35,11 +35,11 @@ fn load_glyphs() -> Map[u32, Glyph] {
         let advance = u16_at(s, i + 2)
         let nc = u16_at(s, i + 4) as int
         i += 6
-        let mut contours = List[List[(bool, f64, f64)]]()
+        let mut contours = [List[(bool, f64, f64)]][]
         for _ in 0..nc {
             let np = u16_at(s, i) as int
             i += 2
-            let mut pts = List[(bool, f64, f64)]()
+            let mut pts = [(bool, f64, f64)][]
             for _ in 0..np {
                 pts.push((s[i] == 1, i16_at(s, i + 1) as f64, i16_at(s, i + 3) as f64))
                 i += 5
@@ -62,14 +62,14 @@ fn turn(degrees: f64) -> (f64, f64) {
 // The straight pieces of a TrueType contour, from its first point on
 // the curve, each quadratic cut in n.
 fn flatten(c: List[(bool, f64, f64)], n: int) -> List[Pt] {
-    let mut out = List[Pt]()
+    let mut out = [Pt][]
     let m = c.len()
     if m == 0 { return out }
     // Start on the curve: at the first such point, or between two
     // control points.
     let mut start: int = 0
     while start < m && !c[start].0 { start += 1 }
-    let mut pts = List[(bool, f64, f64)]()
+    let mut pts = [(bool, f64, f64)][]
     if start == m {
         let (_, ax, ay) = c[0]
         let (_, bx, by) = c[1 % m]
@@ -136,7 +136,7 @@ fn draw_text(img: mut Image, glyphs: Map[u32, Glyph], e: Elem, s: Style, c: Rgb)
         oy = coord(parts[2])
     }
     let steps = if px >= 14.0 { 6 } else { 4 }
-    let mut contours = List[List[Pt]]()
+    let mut contours = [List[Pt]][]
     let mut it = strings.runes(text)
     while true {
         let r = match it.next() {
@@ -145,10 +145,10 @@ fn draw_text(img: mut Image, glyphs: Map[u32, Glyph], e: Elem, s: Style, c: Rgb)
         }
         let g = match glyphs.get(r as u32) {
             Some(g) => g
-            None    => glyphs.get(0) or Glyph{ advance: 1536, contours: List[List[(bool, f64, f64)]]() }
+            None    => glyphs.get(0) or Glyph{ advance: 1536, contours: [List[(bool, f64, f64)]][] }
         }
         for ct in g.contours {
-            let mut out = List[Pt]()
+            let mut out = [Pt][]
             for p in flatten(ct, steps) {
                 let gx = pen + p.x * scale
                 let gy = y - p.y * scale

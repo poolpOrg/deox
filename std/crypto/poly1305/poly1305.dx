@@ -47,14 +47,14 @@ import "crypto/subtle"
 import "io"
 
 /// The size of a key in bytes.
-pub let key_size: size = 32
+pub let key_size: int = 32
 /// The size of a tag in bytes.
-pub let tag_size: size = 16
+pub let tag_size: int = 16
 
 /// What can be wrong with a key.
 pub enum Error {
     /// The key is not 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
 }
 
 /// The error as one line.
@@ -66,7 +66,7 @@ pub fn (e: Error) message() -> string {
 }
 
 // The eight bytes of s at `at` as a little-endian word, a secret.
-fn word(s: string, at: size) -> Secret[u64] {
+fn word(s: string, at: int) -> Secret[u64] {
     return binary.u64_le(s, at)
 }
 
@@ -84,11 +84,11 @@ pub struct Mac {
     pad: [2]Secret[u64]
     // The bytes of the block being filled.
     buf: [16]Secret[u8]
-    held: size
+    held: int
     // r to r^8 in the vector kernels' 26-bit limbs, as many as a kernel
     // has needed so far (poly1305_amd64.dx).
     powers: [8][5]Secret[u64]
-    have_powers: size
+    have_powers: int
 }
 
 /// A fresh authenticator under a 32-byte key. The key must be used for
@@ -151,10 +151,10 @@ fn m(a: Secret[u64], b: Secret[u64]) -> Secret[u128] {
 // The whole blocks of data from at, n of them. Where the vector kernel
 // takes them (poly1305_amd64.dx), they go to it through a buffer, a
 // kilobyte at a time.
-fn blocks(m: mut Mac, data: string, at: size, n: size) {
+fn blocks(m: mut Mac, data: string, at: int, n: int) {
     if wide_ok(n) {
         let mut buf = [1024]u8{}
-        let mut done: size = 0
+        let mut done: int = 0
         while done < n {
             let mut k = n - done
             if k > 64 { k = 64 }
@@ -175,8 +175,8 @@ fn blocks(m: mut Mac, data: string, at: size, n: size) {
 
 // The same, of bytes in an array, through the vector kernel where it
 // takes them, and what it leaves one at a time.
-fn blocks_bytes(m: mut Mac, data: []u8, at: size, n: size) {
-    let mut done: size = 0
+fn blocks_bytes(m: mut Mac, data: []u8, at: int, n: int) {
+    let mut done: int = 0
     if wide_ok(n) { done = blocks_wide(&m, data, at, n) }
     let mut h = m.h
     for b in done..n {
@@ -193,7 +193,7 @@ let high_bit: u64 = 1
 @noalloc @noblock
 pub fn (m: mut Mac) update(data: string) {
     let n = data.len()
-    let mut at: size = 0
+    let mut at: int = 0
     if m.held > 0 {
         while m.held < 16 && at < n {
             m.buf[m.held] = data[at]
@@ -220,7 +220,7 @@ pub fn (m: mut Mac) update(data: string) {
 @noalloc @noblock
 pub fn (m: mut Mac) update_bytes(data: []u8) {
     let n = data.len()
-    let mut at: size = 0
+    let mut at: int = 0
     if m.held > 0 {
         while m.held < 16 && at < n {
             m.buf[m.held] = data[at]
@@ -241,7 +241,7 @@ pub fn (m: mut Mac) update_bytes(data: []u8) {
     }
 }
 
-fn buf_word(b: [16]Secret[u8], at: size) -> Secret[u64] {
+fn buf_word(b: [16]Secret[u8], at: int) -> Secret[u64] {
     return b[at] as u64 | (b[at + 1] as u64 << 8) | (b[at + 2] as u64 << 16) | (b[at + 3] as u64 << 24) |
         (b[at + 4] as u64 << 32) | (b[at + 5] as u64 << 40) | (b[at + 6] as u64 << 48) | (b[at + 7] as u64 << 56)
 }

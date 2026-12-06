@@ -130,7 +130,7 @@ pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
         }
         j += 1.0
     }
-    let mut values = List[f64]()
+    let mut values = [f64][]
     for i in 0..bk {
         // Each tick from its index, so that no error piles up, and a
         // zero that rounding left a hair away from zero is zero.
@@ -148,7 +148,7 @@ pub fn log_ticks(dmin: f64, dmax: f64) -> Ticks {
     let mut a = math.floor(math.log10(dmin) + 1e-9)
     let mut b = math.ceil(math.log10(dmax) - 1e-9)
     if b <= a { b = a + 1.0 }
-    let mut values = List[f64]()
+    let mut values = [f64][]
     let few = b - a < 3.0
     let mut e = a
     while e <= b {
@@ -216,7 +216,7 @@ fn trimmed(s: string) -> string {
 pub fn linear_labels(t: Ticks) -> List[string] {
     let mut big = 0.0
     for v in t.values { big = math.fmax(big, math.abs(v)) }
-    let mut out = List[string]()
+    let mut out = [string][]
     if big >= 1e6 || (big > 0.0 && big < 1e-4) {
         // Each value with its own power: 5e6, 1e7, 1.5e7.
         for v in t.values {
@@ -238,7 +238,7 @@ pub fn linear_labels(t: Ticks) -> List[string] {
 /// The labels of log ticks: 0.001 to 100000 as decimals, beyond them
 /// in the form 1e6.
 pub fn log_labels(t: Ticks) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for v in t.values {
         let e = math.floor(math.log10(v) + 1e-9)
         let m = math.round(v / pow10(e as int))

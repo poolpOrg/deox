@@ -93,7 +93,7 @@ fn bound(n: size) -> f64 {
 }
 
 fn vector_lines(kind: string) -> List[List[string]] {
-    let mut out = List[List[string]]()
+    let mut out = [List[string]][]
     for line in strings.lines(vectors) {
         let words = strings.split(line, " ")
         if words.len() > 0 && words[0] == kind { out.push(words) }
@@ -194,9 +194,9 @@ fn vector_lines(kind: string) -> List[List[string]] {
         let na = int_of(w[1])
         let nb = int_of(w[2])
         let mut g = lcg(na * 1000 + nb, 3)
-        let mut a = List[f64]()
+        let mut a = [f64][]
         for _ in 0..na { a.push(g.next()) }
-        let mut b = List[f64]()
+        let mut b = [f64][]
         for _ in 0..nb { b.push(g.next()) }
         let c = convolve(a[..], b[..])
         assert(c.len() == na + nb - 1, f"convolve {na} {nb}: {c.len()} values")
@@ -220,8 +220,8 @@ fn vector_lines(kind: string) -> List[List[string]] {
     let mut worst = 0.0
     for n in (1 as size)..300 {
         let xs = complexes(n, 0)
-        let mut x32 = List[complex.Complex[f32]]()
-        let mut x64 = List[complex.Complex[f64]]()
+        let mut x32 = [complex.Complex[f32]][]
+        let mut x64 = [complex.Complex[f64]][]
         for x in xs {
             let r = x.re as f32
             let m = x.im as f32
@@ -242,7 +242,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
 
 @test fn round_trips() {
     let mut worst = 0.0
-    let mut lengths = List[size]()
+    let mut lengths = [size][]
     for n in (1 as size)..513 { lengths.push(n) }
     for n in [1000, 1009, 4096, 65537] { lengths.push(n as size) }
     for n in lengths {
@@ -269,7 +269,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         let ey = norm2(ys[..])
         let rel = math.abs(ey * ey - n as f64 * ex * ex) / (n as f64 * ex * ex)
         assert(rel <= 4.0 * bound_bluestein * eps64 * logn(n), f"Parseval at {n}: {rel}")
-        let mut cs = List[complex.Complex[f64]]()
+        let mut cs = [complex.Complex[f64]][]
         for x in xs { cs.push(x.conj()) }
         let fc = forward(cs[..])
         let inv = inverse_norm(xs[..], Norm.Forward)
@@ -292,7 +292,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
             assert(dist(ys[k], want) <= 4.0 * eps64 * logn(n), f"an impulse at {j0} of {n}: bin {k} is {ys[k]}, not {want}")
         }
         let k0 = (n * 3 / 7) % n
-        let mut tone = List[complex.Complex[f64]]()
+        let mut tone = [complex.Complex[f64]][]
         for j in 0..n { tone.push(root(((n - k0 * j % n) % n) as u64, n as u64)) }
         let ts = forward(tone[..])
         for k in 0..n {
@@ -381,14 +381,14 @@ fn vector_lines(kind: string) -> List[List[string]] {
 // package's and the operations and their order are fixed.
 @test fn same_bits_everywhere() {
     let mut h: u64 = 14695981039346656037
-    let mut lengths = List[size]()
+    let mut lengths = [size][]
     for n in (1 as size)..65 { lengths.push(n) }
     for n in [127, 1000, 1009, 4096, 6000] { lengths.push(n as size) }
     for n in lengths {
         let ys = forward(complexes(n, 0)[..])
         let rs = forward_real(reals(n, 1)[..])
         let back = inverse_real(rs[..], n)
-        let mut words = List[u64]()
+        let mut words = [u64][]
         for y in ys { words.push(f64.to_bits(y.re)); words.push(f64.to_bits(y.im)) }
         for y in rs { words.push(f64.to_bits(y.re)); words.push(f64.to_bits(y.im)) }
         for x in back { words.push(f64.to_bits(x)) }

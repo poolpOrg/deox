@@ -38,13 +38,13 @@ import "encoding/pem"
 
 /// The size in bytes of a secret, of a public key and of a shared
 /// secret.
-pub let key_size: size = 56
+pub let key_size: int = 56
 
 /// What can be wrong with a key.
 pub enum Error {
     /// A secret or a public key is not 56 bytes long; `got` is its
     /// length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The shared secret is all zeros: the peer's public key is a
     /// point of low order, not a key.
     LowOrder
@@ -70,14 +70,14 @@ pub fn (e: Error) message() -> string {
 fn array(s: string) -> [56]Secret[u8]! {
     if s.len() != key_size { return Err(KeyLength(got: s.len())) }
     let mut out = [56]Secret[u8]{}
-    for i in 0..56 as size { out[i] = s[i] }
+    for i in 0..56 as int { out[i] = s[i] }
     return Ok(out)
 }
 
 // The bytes as a string, which is how a key leaves.
 fn text(b: [56]Secret[u8]) -> string {
     let mut sb = ""
-    for i in 0..56 as size { sb.push_byte(declassify(b[i])) }
+    for i in 0..56 as int { sb.push_byte(declassify(b[i])) }
     return sb
 }
 
@@ -85,7 +85,7 @@ fn text(b: [56]Secret[u8]) -> string {
 pub fn public_key(secret: string) -> string! {
     let pk = curve448.x448_base(array(secret)?)
     let mut sb = ""
-    for i in 0..56 as size { sb.push_byte(pk[i]) }
+    for i in 0..56 as int { sb.push_byte(pk[i]) }
     return Ok(sb)
 }
 

@@ -79,7 +79,7 @@ fn (g: mut Lcg) next() -> u64 {
 }
 
 fn inputs() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push("")
     out.push("a")
     out.push(strings.repeat("a", 100000))

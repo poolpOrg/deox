@@ -16,7 +16,7 @@ import "internal/cpu"
 // blocks_fast folds the n blocks from data[at] into st with a kernel,
 // Intel's SHA512 instructions where the CPU has them and AVX2 and BMI2
 // where it has those, and says whether it did.
-fn blocks_fast(st: mut [8]u64, data: string, at: size, n: size) -> bool {
+fn blocks_fast(st: mut [8]u64, data: string, at: int, n: int) -> bool {
     if cpu.sha512() {
         blocks_ni(&st, data, at, n)
         return true
@@ -35,7 +35,7 @@ fn compress1(st: mut [8]u64, m: [16]u64) {
         compress_ni(&st, m)
     } else if cpu.avx2() && cpu.bmi2() {
         let mut w = [8]Simd[u64, 2]{}
-        for i in 0..8 as size { w[i] = pair(m, i) }
+        for i in 0..8 as int { w[i] = pair(m, i) }
         compress_avx2(&st, w)
     } else {
         compress(&st, m)
@@ -50,7 +50,7 @@ type Bytes16 = [16]u8
 // answered by moving all of the schedule out of the rounds again.
 fn pairs48() -> [48]Simd[u64, 2] {
     let mut q = [48]Simd[u64, 2]{}
-    for i in 0..40 as size { q[i] = k2[i] }
+    for i in 0..40 as int { q[i] = k2[i] }
     return q
 }
 
@@ -58,12 +58,12 @@ let k3: [48]Simd[u64, 2] = pairs48()
 
 // The n blocks from at are within data, which the callers check: each
 // pair of words is one load and one byte shuffle.
-@cpu("avx2", "bmi2") fn blocks_avx2(st: mut [8]u64, data: string, at: size, n: size) {
+@cpu("avx2", "bmi2") fn blocks_avx2(st: mut [8]u64, data: string, at: int, n: int) {
     let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
     let mut w = [8]Simd[u64, 2]{}
     for b in 0..n {
         unsafe {
-            for i in 0..8 as size {
+            for i in 0..8 as int {
                 let v = (*ffi.ptr_at[Bytes16](base + 128 * b + 16 * i) as [16]u8) as Simd[u8, 16]
                 w[i] = Simd[u64, 2].from_bits(v.shuffle([
                     7,
@@ -127,7 +127,7 @@ let k3: [48]Simd[u64, 2] = pairs48()
     let mut x5 = st[5]
     let mut x6 = st[6]
     let mut x7 = st[7]
-    for p in 0..5 as size {
+    for p in 0..5 as int {
         let t = 16 * p
         x7 = u64.wrapping_add(u64.wrapping_add(u64.wrapping_add(x7, ((x4 >> 14) | (x4 << 50)) ^ ((x4 >> 18) | (x4 << 46)) ^ ((x4 >> 41) | (x4 << 23))), x6 ^ (x4 & (x5 ^ x6))), wk[t + 0])
         x3 = u64.wrapping_add(x3, x7)
@@ -245,7 +245,7 @@ let k3: [48]Simd[u64, 2] = pairs48()
 // The round constants four to a vector.
 fn quads() -> [20]Simd[u64, 4] {
     let mut q = [20]Simd[u64, 4]{}
-    for i in 0..20 as size { q[i] = [k[4 * i], k[4 * i + 1], k[4 * i + 2], k[4 * i + 3]] }
+    for i in 0..20 as int { q[i] = [k[4 * i], k[4 * i + 1], k[4 * i + 2], k[4 * i + 3]] }
     return q
 }
 
@@ -255,14 +255,14 @@ type Bytes32 = [32]u8
 
 // The n blocks from at are within data, which the callers check: each
 // four words are one load and one byte shuffle.
-@cpu("sha512") fn blocks_ni(st: mut [8]u64, data: string, at: size, n: size) {
+@cpu("sha512") fn blocks_ni(st: mut [8]u64, data: string, at: int, n: int) {
     let mut abef: Simd[u64, 4] = [st[5], st[4], st[1], st[0]]
     let mut cdgh: Simd[u64, 4] = [st[7], st[6], st[3], st[2]]
     let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
     for b in 0..n {
         let mut w = [4]Simd[u64, 4]{}
         unsafe {
-            for i in 0..4 as size {
+            for i in 0..4 as int {
                 let v = (*ffi.ptr_at[Bytes32](base + 128 * b + 32 * i) as [32]u8) as Simd[u8, 32]
                 w[i] = Simd[u64, 4].from_bits(v.shuffle([
                     7,
@@ -349,7 +349,7 @@ fn store_ni(st: mut [8]u64, abef: Simd[u64, 4], cdgh: Simd[u64, 4]) {
     let mut m1 = w4
     let mut m2 = w8
     let mut m3 = w12
-    for r in 0..20 as size {
+    for r in 0..20 as int {
         let wk = Simd[u64, 4].wrapping_add(m0, k4[r])
         let x = cpu.sha512rnds2(cdgh, abef, wk.shuffle([0, 1]))
         cdgh = abef
