@@ -287,6 +287,18 @@ inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&amp;{rax},~{rdx},~{dirflag}
 <code>${0:k}</code> for a modified placeholder, a <code>$</code> in the template as <code>$$</code>,
 <code>memory(none)</code> or <code>memory(read)</code> on the call for <code>nomem</code> and
 <code>readonly</code>, and <code>unreachable</code> after a <code>noreturn</code> one.</p>
+<p><strong>Labels.</strong> A numeric label, <code>1:</code> with <code>1b</code> and <code>1f</code>, is what a block
+may define, since it may be copied wherever it is inlined or unrolled.
+In an amd64 or <code>386</code> block the lowering renames each to a local label
+of its own, <code>.Ldx1_0_</code> and a number unique to the copy (<code>%=</code> in C,
+<code>${:uid}</code> in the IR): LLVM's Intel parser, and so clang's assembler,
+reads <code>1b</code> as the binary number 1 (#823). A backward reference goes to
+the last definition before it and a forward one to the next after it,
+as the assembler's own would, and what is no label, <code>0x1b</code> or a
+reference with no definition, is left as written. Tested by
+inlineasm.dx's <code>countdown</code>, which jumps back and forward and defines
+<code>1:</code> twice, called three times, under both backends, gcc and clang,
+and by <code>TestAsmLocalLabels</code>.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>Each says what to write:</p>
 <pre class="code">error: asm is unsafe: put it inside unsafe { }
@@ -567,8 +579,8 @@ names where it depends on one:</p>
  instructions that load and store a register (<code>lw</code>, <code>ld</code>) do not.
  Not taken: one <code>riscv</code> block for both, which would need a placeholder
  for the word's width.</li>
-<li><strong>4. 64-bit operands on a 32-bit CPU.</strong> A <code>u64</code>, an <code>i64</code>, an <code>int</code>,
- a <code>size</code> or an <code>offset</code> does not fit a 32-bit <code>reg</code>, and is refused
+<li><strong>4. 64-bit operands on a 32-bit CPU.</strong> A <code>u64</code>, an <code>i64</code> or an <code>int</code>
+ does not fit a 32-bit <code>reg</code>, and is refused
  with the edit that passes two <code>u32</code> halves, as a <code>u128</code> is refused
  on a 64-bit CPU. Not taken: a register pair, which gcc and LLVM have on
  both (x86's <code>edx:eax</code>, Arm's <code>%Q</code> and <code>%R</code> of a 64-bit operand)
@@ -603,8 +615,8 @@ with its register table, the registers no block may name
 (decision 5), its float classes where the target has a
 floating-point unit (decision 6), and a <code>reg</code> of 32 bits. A 64-bit
 operand in a 32-bit <code>reg</code> is refused with the edit that splits it,
-and the error names <code>int</code> and <code>size</code> in particular, since they are
-64 bits on every target and a block written for amd64 passes them
+and the error names <code>int</code> in particular, since it is
+64 bits on every target and a block written for amd64 passes it
 (decision 4). <code>{x}</code> prints a register in the width of <code>x</code>'s type
 on <code>386</code>, <code>eax</code>, <code>ax</code> or <code>al</code>, through <code>{x:e}</code>, <code>{x:x}</code> and
 <code>{x:l}</code>; <code>arm</code> and <code>riscv32</code> have no width to print. Both backends
@@ -697,12 +709,13 @@ and the <code>l</code> and <code>h</code> modifiers there, with the fix: a <code
 register named, <code>in("eax") x</code>, with <code>al</code> in the text. A <code>reg</code>
 class of the byte registers, Rust's <code>reg_byte</code>, is an open
 question.</li>
-<li><strong>No backward numeric label in an Intel-syntax block.</strong> LLVM's
-Intel parser reads <code>1b</code> as the binary number 1, so <code>jnz 1b</code> does
-not assemble under the LLVM backend, on <code>386</code> and on amd64 alike;
-<code>1f</code> does. The <code>386</code> blocks of the test program loop by
-arithmetic and <code>cmov</code> instead. That amd64 blocks are told to write
-<code>jnz 1b</code> is an open question below.</li>
+<li><strong>Backward numeric labels in an Intel-syntax block.</strong> LLVM's
+Intel parser, which clang's assembler shares, reads <code>1b</code> as the
+binary number 1, so <code>jnz 1b</code> did not assemble under the LLVM
+backend, nor under the C one with clang, on <code>386</code> and on amd64
+alike. The <code>386</code> blocks of the test program were written to loop
+by arithmetic and <code>cmov</code>. #823 then fixed it for every block, as
+"Labels" below says.</li>
 </ul>
 <p>Tested by:</p>
 <ul>
@@ -772,12 +785,6 @@ htdocs/personas.html (<code>#system-not-yet</code>), which names this gap.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
-<li><strong>Backward numeric labels in Intel syntax.</strong> The checker tells an
-amd64 or <code>386</code> block to use numeric labels, <code>1:</code> and <code>jnz 1b</code>, but
-LLVM's Intel parser reads <code>1b</code> as a binary number and refuses it,
-so such a block builds under the C backend and not under the LLVM
-one (step 7). The lowering could rename the labels for the IR, or
-the checker could say what to write instead.</li>
 <li>**A class of byte registers on <code>386</code>**, Rust's <code>reg_byte</code> (<code>eax</code> to
 <code>edx</code>), for a <code>u8</code> with a placeholder; step 7 refuses a byte in
 <code>reg</code> there instead.</li>
