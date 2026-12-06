@@ -5614,9 +5614,13 @@ copied on write like any other (§2.2), so the type has a size and
 copying it copies a pointer. A resource may not contain itself by
 value; it may through a <code>shared T</code>, a <code>List</code>, a <code>Map</code>, a <code>Set</code> or a
 channel.</p>
-<p>Implementation status: #608 step 9. Until then a type that contains
-itself by value is accepted by the checker and refused by the C
-compiler.</p>
+<p>A recursive field that is an <code>Option</code> points, while it is <code>None</code>, at
+one shared immortal cell, so a list's last node allocates nothing; a
+change through any recursive field copies its cell first when another
+value shares it, and dropping releases the cells one after another
+rather than by recursion, so a chain of any length drops in constant
+stack. Such a type cannot cross to C by value: an <code>@export</code> signature
+that holds one is refused.</p>
 <h3 id="118-method-calls-and-interfaces"><a href="#118-method-calls-and-interfaces">11.8 Method calls and interfaces</a></h3>
 <p>A method is declared in the package of its receiver's type, with a
 receiver that is borrowed or <code>mut</code> (§2.9). At a call <code>x.m(...)</code>:</p>

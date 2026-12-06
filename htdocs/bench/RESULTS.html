@@ -44,6 +44,28 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-05-recursive-values-binarytrees-as-a-value"><a href="#2026-12-05-recursive-values-binarytrees-as-a-value">2026-12-05, recursive values: binarytrees as a value</a></h2>
+<p>#608 step 9f. A value type may hold itself (SPEC §11.7): each recursive
+field is a pointer to a counted cell, allocated from the box cache,
+copied on write and released from a list rather than by recursion.
+bench/binarytrees/value is binarytrees written so, <code>struct Node { l:
+Node?, r: Node? }</code>, beside bench/binarytrees/deox, the same tree out of
+<code>ref Node</code> handles. Same output; millions of user-mode instructions at
+depth 18:</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right">C</th><th style="text-align:right">LLVM</th></tr>
+</thead>
+<tbody>
+<tr><td>binarytrees, <code>ref Node</code></td><td style="text-align:right">8,563M</td><td style="text-align:right">10,067M</td></tr>
+<tr><td>binarytrees, recursive value</td><td style="text-align:right">13,238M</td><td style="text-align:right">15,596M</td></tr>
+</tbody>
+</table>
+<p>About 1.55x under both backends. A value pays for an <code>Option</code> built and
+then put in its cell at each node, a function pointer through which a
+cell is freed, and a copy of each <code>Node</code> read out of a cell, where a
+<code>ref</code> hands out its pointer. The suite's programs hold no recursive
+value, and the C each emits is the same byte for byte before and after.</p>
 <h2 id="2026-12-05-lists-and-maps-the-count-tested-once-before-a-loop"><a href="#2026-12-05-lists-and-maps-the-count-tested-once-before-a-loop">2026-12-05, lists and maps: the count tested once before a loop</a></h2>
 <p>#608 step 9b, on top of 9a below.</p>
 <ul>
