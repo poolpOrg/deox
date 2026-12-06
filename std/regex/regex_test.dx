@@ -141,8 +141,8 @@ fn hit(pat: string, s: string) -> bool {
 fn same_one_by_one(pat: string, text: string) {
     let re = compile(pat) or panic("compile")
     let all = re.find_all(text)
-    let mut pos: size = 0
-    let mut n: size = 0
+    let mut pos: int = 0
+    let mut n: int = 0
     while pos <= text.len() {
         let m = re.find_from(text, pos) or break
         let a = all.get(n) or panic("find_all stopped early")
@@ -218,5 +218,5 @@ fn same_unfiltered(pat: string, text: string) {
     let lit = compile("(err)or: \\d") or panic("compile")
     assert(lit.filter && lit.prefix == "error: ", "a prefix runs through a group")
     let alt = compile("ab|cd") or panic("compile")
-    assert(alt.filter && alt.prefix == "" && alt.first['a' as u8 as size] && alt.first['c' as u8 as size] && !alt.first['b' as u8 as size], "the first bytes of an alternation")
+    assert(alt.filter && alt.prefix == "" && alt.first['a' as u8 as int] && alt.first['c' as u8 as int] && !alt.first['b' as u8 as int], "the first bytes of an alternation")
 }

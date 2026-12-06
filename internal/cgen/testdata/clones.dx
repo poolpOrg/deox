@@ -8,7 +8,7 @@
 fn mix(xs: []f64, k: u64) -> (f64, u64) {
     let mut acc = Simd[f64, 4].splat(0.0)
     let mut h = k
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= xs.len() {
         let v = Simd[f64, 4].load(xs, i)
         acc = acc + v * v
@@ -21,7 +21,7 @@ fn mix(xs: []f64, k: u64) -> (f64, u64) {
 fn plain(xs: []f64, k: u64) -> (f64, u64) {
     let mut acc = Simd[f64, 4].splat(0.0)
     let mut h = k
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= xs.len() {
         let v = Simd[f64, 4].load(xs, i)
         acc = acc + v * v

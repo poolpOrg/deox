@@ -513,6 +513,20 @@ thread is no task of the plug-in's.
    move to the sample app's instrumented test (examples/mobile), which
    declares the permission and grants it.
 
+   *Done.* `aaudio_android.dx` opens an input stream as it does an
+   output one, in the same mode, with its own data callback, which
+   copies AAudio's frames into the block and calls `Capture` each time
+   the block is full; the callback also records whether its thread is
+   `SCHED_FIFO`, and a disconnected input stream is opened again as an
+   output one is. Where AAudio will not open or start an input stream,
+   `input`'s `Error` gives AAudio's reason and says that recording
+   needs the `RECORD_AUDIO` permission, which the process may not hold.
+   A device by name is `Unsupported`, as for output.
+   `stream_test_android.dx`'s input test takes either outcome: a stream
+   that captures at least four blocks of `Config.frames` frames, or
+   that error. It prints which, so that CI's log of the emulator's run
+   shows whether the shell may record there.
+
 7. **A tone everywhere, and the persona's line:** the example that
    plays a tone, step 2's "not done", as `examples/tone`: a sine at a
    `Param`'s frequency on the default output of Linux, macOS and

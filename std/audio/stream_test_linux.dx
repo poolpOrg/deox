@@ -14,7 +14,7 @@ struct Counter : Render {
 }
 
 @realtime
-fn (c: mut Counter) render(out: mut []f32, channels: size) {
+fn (c: mut Counter) render(out: mut []f32, channels: int) {
     c.blocks = u64.wrapping_add(c.blocks, 1)
     c.samples = u64.wrapping_add(c.samples, out.len() as u64)
     for i in 0..out.len() { out[i] = 0.0 }
@@ -26,7 +26,7 @@ struct Listener : Capture {
 }
 
 @realtime
-fn (l: mut Listener) capture(input: []f32, channels: size) {
+fn (l: mut Listener) capture(input: []f32, channels: int) {
     l.blocks = u64.wrapping_add(l.blocks, 1)
     for i in 0..input.len() {
         if input[i] != 0.0 { l.loud = u64.wrapping_add(l.loud, 1) }

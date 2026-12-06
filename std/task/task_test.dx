@@ -250,7 +250,7 @@ fn parse(text: string) -> int! {
             Err(e) => panic(e.message())
         }
     }
-    let mut total: size = 0
+    let mut total: int = 0
     while let Some(h) = hs.pop() {
         let l = h.take()
         total += l.len()
@@ -489,7 +489,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     let mut words = [string][]
     for i in 0..64 { words.push(f"word{i}") }
     for _ in 0..10 {
-        let mut hs = [Handle[size]][]
+        let mut hs = [Handle[int]][]
         let mut shouted = [string][]
         with s = scope() {
             for w in words {
@@ -503,7 +503,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
             })
             s.wait()?
         }
-        let mut total: size = 0
+        let mut total: int = 0
         while let Some(h) = hs.pop() { total += h.take() }
         assert(total == 374, f"{total} letters")
         // Made by the task, now the frame's: copied and dropped here.

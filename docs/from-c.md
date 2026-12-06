@@ -18,7 +18,7 @@ suite compiles.
 | `unsigned char c = 'A';` | `let c: u8 = 'A'` |
 | `(double)x / 2.0` | `x as f64 / 2.0` |
 | `(uint8_t)(big + 300)` | `u8.truncate(big + 300)` |
-| `#define MAX_USERS 64` | `let max_users: size = 64` |
+| `#define MAX_USERS 64` | `let max_users: int = 64` |
 | `typedef uint16_t port_t;` (an alias) | `type Port = u16` (a distinct type) |
 | `long add(long a, long b)` | `fn add(a: int, b: int) -> int` |
 | `void swap(long *a, long *b)` | `fn swap(a: mut int, b: mut int)` |
@@ -28,7 +28,7 @@ suite compiles.
 | `long grid[4] = {0};` | `let mut grid: [4]int = [4]int{}` |
 | `sum(grid + 1, 2)` | `sum(grid[1..3])` |
 | `for (size_t i = 0; i < n; i++)` | `for i in 0..xs.len() {` |
-| returning `-1` or an index | `fn find(xs: []int, want: int) -> Option[size]` |
+| returning `-1` or an index | `fn find(xs: []int, want: int) -> Option[int]` |
 | `struct point { int32_t x, y; };` | `struct Point {` |
 | `struct point p = { .x = 1, .y = 2 };` | `let mut p = Point{ x: 1, y: 2 }` |
 | `struct point q = p;` | `let q = p.copy()` |

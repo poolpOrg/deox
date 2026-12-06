@@ -4,12 +4,12 @@
 // offset themselves.
 
 /// C's `size_t`.
-pub type c_size_t = size
+pub type c_size_t = int
 /// C's `ssize_t`.
-pub type c_ssize_t = offset
+pub type c_ssize_t = int
 /// C's `ptrdiff_t`.
-pub type c_ptrdiff_t = offset
+pub type c_ptrdiff_t = int
 /// C's `intptr_t`.
-pub type c_intptr_t = offset
+pub type c_intptr_t = int
 /// C's `uintptr_t`.
-pub type c_uintptr_t = size
+pub type c_uintptr_t = int

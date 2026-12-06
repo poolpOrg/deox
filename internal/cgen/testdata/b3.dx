@@ -49,21 +49,21 @@ fn run(args: List[string]) -> Result[string, Problem] {
     let mut whole = hasher(mode, arg)?
     whole.update(data)
     let mut pieces = hasher(mode, arg)?
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut at: int = 0
+    let mut step: int = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         pieces.update(data[at..end])
         at = end
         step = step * 7 % 4099 + 1
     }
-    let out = whole.sum_len(n as size)
-    if pieces.sum_len(n as size) != out { return problem("hashing in pieces gave another output") }
+    let out = whole.sum_len(n as int)
+    if pieces.sum_len(n as int) != out { return problem("hashing in pieces gave another output") }
     let mut stream = pieces.xof()
     let mut read = ""
-    let mut want: size = 1
-    while read.len() < n as size {
-        let left = n as size - read.len()
+    let mut want: int = 1
+    while read.len() < n as int {
+        let left = n as int - read.len()
         read.push(stream.take(if want < left { want } else { left }))
         want = want * 3 % 101 + 1
     }

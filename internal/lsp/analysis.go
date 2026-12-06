@@ -275,7 +275,7 @@ func (sn *snapshot) diagnostics(anchor string) map[string][]Diagnostic {
 			if t = sn.text(anchor); t == nil {
 				continue
 			}
-			out[anchor] = append(out[anchor], Diagnostic{Severity: 1, Source: "deox", Message: e.Msg})
+			out[anchor] = append(out[anchor], withChapter(Diagnostic{Severity: 1, Source: "deox", Message: e.Msg}, e))
 			continue
 		}
 		syn, ok := syntax[path]
@@ -298,7 +298,7 @@ func (sn *snapshot) diagnostics(anchor string) map[string][]Diagnostic {
 			lo := t.offsetOf(pos)
 			r = t.span(lo, t.wordEnd(lo))
 		}
-		out[path] = append(out[path], Diagnostic{Range: r, Severity: 1, Source: "deox", Message: e.Msg})
+		out[path] = append(out[path], withChapter(Diagnostic{Range: r, Severity: 1, Source: "deox", Message: e.Msg}, e))
 	}
 	// A warning fails nothing and is shown as one (SPEC §10, Warnings).
 	if sn.info != nil {
@@ -312,4 +312,18 @@ func (sn *snapshot) diagnostics(anchor string) map[string][]Diagnostic {
 		}
 	}
 	return out
+}
+
+// chapterBase is where an editor opens a chapter of the reference: the
+// repository's main branch, which every clone and release has, until
+// the website gives the chapters pages of their own.
+const chapterBase = "https://github.com/poolpOrg/deox/blob/main/"
+
+// withChapter links d to the chapter of the reference e names, if any.
+func withChapter(d Diagnostic, e *checker.Error) Diagnostic {
+	if e.Chapter != "" {
+		d.Code = e.Chapter
+		d.CodeDescription = &CodeDescription{Href: chapterBase + checker.ChapterPath(e.Chapter)}
+	}
+	return d
 }

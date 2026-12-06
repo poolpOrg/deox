@@ -144,7 +144,7 @@ struct Keyed {
     let mut s = [string]{}
     s.insert("x")
     s.insert("y")
-    let mut n: size = 0
+    let mut n: int = 0
     for w in s { n += w.len() }
     assert(n == 2, "set members")
 }
@@ -201,7 +201,7 @@ struct Tally {
         if counts.contains(k) { counts[k] += 1 } else { counts[k] = 1 }
     }
     assert(counts.len() == 700 && counts[0] == 8 && counts[699] == 7, "counters across growth")
-    let mut words = [string, size]{}
+    let mut words = [string, int]{}
     for w in ["to", "be", "or", "not", "to", "be"] {
         if !words.update(w, fn(n) { n += 1 }) { words[w.copy()] = 1 }
     }
@@ -363,7 +363,7 @@ struct Slot {
 }
 
 // What copy_within must do, one byte at a time.
-fn copy_model(seed: string, from: size, n: size) -> string {
+fn copy_model(seed: string, from: int, n: int) -> string {
     let mut sb = ""
     sb.push(seed)
     let mut at = from
@@ -374,7 +374,7 @@ fn copy_model(seed: string, from: size, n: size) -> string {
     return sb
 }
 
-fn pattern(len: size, salt: u64) -> string {
+fn pattern(len: int, salt: u64) -> string {
     let mut sb = ""
     let mut x = salt
     for _ in 0..len {
@@ -388,10 +388,10 @@ fn pattern(len: size, salt: u64) -> string {
     // Every start and length over every short string: distances
     // below, at and above the sixteen bytes the fast path copies, with
     // and without overlap, on a fresh string and on one with room.
-    for len in 1..41 as size {
+    for len in 1..41 as int {
         let seed = pattern(len, len as u64)
         for from in 0..len {
-            for n in 0..71 as size {
+            for n in 0..71 as int {
                 let mut a = ""
                 a.push(seed)
                 a.copy_within(from, n)
@@ -407,13 +407,13 @@ fn pattern(len: size, salt: u64) -> string {
     }
     // Long ones at random.
     let mut x: u64 = 88172645463325252
-    for round in 0..300 as size {
+    for round in 0..300 as int {
         x = x ^ (x << 13)
         x = x ^ (x >> 7)
         x = x ^ (x << 17)
-        let len = 1 + (x % 5000) as size
-        let from = ((x >> 16) % len as u64) as size
-        let n = ((x >> 32) % 70000) as size
+        let len = 1 + (x % 5000) as int
+        let from = ((x >> 16) % len as u64) as int
+        let n = ((x >> 32) % 70000) as int
         let seed = pattern(len, x)
         let mut a = ""
         a.push(seed)
@@ -425,7 +425,7 @@ fn pattern(len: size, salt: u64) -> string {
     let mut m = ""
     c.push("abc")
     m.push("abc")
-    for i in 0..2000 as size {
+    for i in 0..2000 as int {
         let from = (i * 7) % c.len()
         let n = (i * 13) % 40
         c.copy_within(from, n)
@@ -494,7 +494,7 @@ fn pattern(len: size, salt: u64) -> string {
 @test fn string_pushes_keep_every_byte() {
     // At every length around the sizes it grows by, the string is
     // what was pushed.
-    for n in 0..300 as size {
+    for n in 0..300 as int {
         let want = pattern(n, 7)
         let mut sb = ""
         for i in 0..n { sb.push_byte(want[i]) }
@@ -506,8 +506,8 @@ fn pattern(len: size, salt: u64) -> string {
     // Short pushes take a path of their own: from the middle and the
     // end of a longer string, and from a string of their own.
     let text = pattern(100, 9)
-    for at in 0..100 as size {
-        for k in 0..20 as size {
+    for at in 0..100 as int {
+        for k in 0..20 as int {
             if at + k > 100 { continue }
             let mut sb = ""
             sb.push("0123456789abcdef0123456789abcdef")
@@ -555,7 +555,7 @@ fn fill(xs: mut List[int], n: int) -> int {
     let b: [4]u64 = [1, 0xffffffffffffffff, 0, 0xfffffffffffffffd]
     let mut s: [4]u64 = [0, 0, 0, 0]
     let mut c: u64 = 0
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         let (r, o) = u64.add_carry(a[i], b[i], c)
         s[i] = r
         c = o
@@ -563,7 +563,7 @@ fn fill(xs: mut List[int], n: int) -> int {
     assert(s[0] == 0 && s[1] == 1 && s[2] == 0 && s[3] == 1 && c == 1, "a + b")
     let mut d: [4]u64 = [0, 0, 0, 0]
     c = 0
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         let (r, o) = u64.sub_borrow(s[i], b[i], c)
         d[i] = r
         c = o
@@ -580,7 +580,7 @@ fn fill(xs: mut List[int], n: int) -> int {
 fn carry_chains_take_the_same_time(x: string) {
     let mut c: Secret[u64] = 0
     let mut acc: Secret[u64] = 0
-    for i in 0..32 as size {
+    for i in 0..32 as int {
         let w: Secret[u64] = x[i] as u64
         let v: Secret[u64] = x[i + 32] as u64
         let (s, o) = u64.add_carry(u64.wrapping_mul(w, 0x0101010101010101), ~v, c)

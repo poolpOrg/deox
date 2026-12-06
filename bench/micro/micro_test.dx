@@ -141,7 +141,7 @@ fn words(n: int) -> List[string] {
         for i in 0..ws.len() { m.insert((ws.get(i) or "").copy(), i as int) }
         let mut hits = 0
         for i in 0..ws.len() { if m.contains(ws.get(i) or "") { hits += 1 } }
-        if hits as size != ws.len() { panic("map") }
+        if hits as int != ws.len() { panic("map") }
     }
 }
 
@@ -230,13 +230,13 @@ let curve_secret = "0123456789abcdef0123456789abcdef"
 // outside the loop: by zstd and lz4 here, and for xz and bzip2, which
 // only decompress, small files made by the tools themselves and read
 // over and over.
-fn bench_text(n: size) -> string {
+fn bench_text(n: int) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state: u64 = 30
     let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[(state >> 33) as size % words.len()])
+        sb.push(words[(state >> 33) as int % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
     return sb
@@ -313,10 +313,10 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
 
 struct Mem2 {
     data: string
-    pos: size
+    pos: int
 }
 
-fn (m: mut Mem2) read(max: size) -> Result[string, io.Error] {
+fn (m: mut Mem2) read(max: int) -> Result[string, io.Error] {
     let mut k = m.data.len() - m.pos
     if k > max { k = max }
     let out = m.data[m.pos..m.pos + k].copy()

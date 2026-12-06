@@ -7,12 +7,12 @@ link "m"
 extern "c" fn cos(x: f64) -> f64
 extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 extern "c" fn getpid() -> ffi.c_int
-extern "c" fn malloc(n: size) -> *ffi.c_void
+extern "c" fn malloc(n: int) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
-extern "c" fn memset(p: *ffi.c_void, c: ffi.c_int, n: size) -> *ffi.c_void
+extern "c" fn memset(p: *ffi.c_void, c: ffi.c_int, n: int) -> *ffi.c_void
 extern "c" fn div(a: ffi.c_int, b: ffi.c_int) -> Div
 extern "c" fn gettimeofday(tv: *mut Timeval, tz: *ffi.c_void) -> ffi.c_int
-extern "c" fn snprintf(buf: *mut ffi.c_char, n: size, fmt: *ffi.c_char, ...) -> ffi.c_int
+extern "c" fn snprintf(buf: *mut ffi.c_char, n: int, fmt: *ffi.c_char, ...) -> ffi.c_int
 
 @c struct Div {
     quot: ffi.c_int

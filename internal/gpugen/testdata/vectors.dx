@@ -4,9 +4,9 @@
 // on the device as on gpu.cpu(), lane for lane. A NaN is any NaN.
 import "gpu"
 
-@kernel fn histogram(i: size, xs: []u32, hist: mut []u32, low: mut []i32) {
+@kernel fn histogram(i: int, xs: []u32, hist: mut []u32, low: mut []i32) {
     if i >= xs.len() { return }
-    let k = (xs[i] as size) % hist.len()
+    let k = (xs[i] as int) % hist.len()
     discard gpu.atomic_add(&hist, k, 1)
     discard gpu.atomic_min(&low, 0, (xs[i] % 1000) as i32 - 500)
     discard gpu.atomic_max(&low, 1, (xs[i] % 1000) as i32 - 500)
@@ -30,7 +30,7 @@ fn op4(op: u32, a: Simd[f32, 4], b: Simd[f32, 4]) -> Simd[f32, 4] {
         12 => a.shuffle([3, 0, 2, 1])
         13 => m.choose(a, b)
         14 => Simd[f32, 4].splat(if m.any() { 1.0 } else { 0.0 } + if m.all() { 2.0 } else { 0.0 } + m.count() as f32)
-        15 => Simd[f32, 4].splat(a[2] * b[(op as size) % 4])
+        15 => Simd[f32, 4].splat(a[2] * b[(op as int) % 4])
         16 => Simd[f32, 4].from_bits(Simd[u32, 4].wrapping_add(a.to_bits(), b.to_bits()))
         17 => (a as Simd[i32, 4] - b as Simd[i32, 4]) as Simd[f32, 4]
         _  => {
@@ -44,12 +44,12 @@ fn op4(op: u32, a: Simd[f32, 4], b: Simd[f32, 4]) -> Simd[f32, 4] {
 
 const OPS4: u32 = 19
 
-@kernel fn vec4(i: size, op: u32, xs: []Simd[f32, 4], ys: []Simd[f32, 4], out: mut []Simd[f32, 4]) {
+@kernel fn vec4(i: int, op: u32, xs: []Simd[f32, 4], ys: []Simd[f32, 4], out: mut []Simd[f32, 4]) {
     if i >= xs.len() || i >= ys.len() || i >= out.len() { return }
     out[i] = op4(op, xs[i], ys[i])
 }
 
-@kernel fn vec2(i: size, xs: []Simd[f64, 2], ns: []Simd[i64, 2], out: mut []Simd[f64, 2], ints: mut []Simd[i64, 2]) {
+@kernel fn vec2(i: int, xs: []Simd[f64, 2], ns: []Simd[i64, 2], out: mut []Simd[f64, 2], ints: mut []Simd[i64, 2]) {
     if i >= xs.len() || i >= ns.len() || i >= out.len() || i >= ints.len() { return }
     let a = xs[i]
     out[i] = (a * a + a / Simd[f64, 2].splat(3.0)).max(a.sqrt())
@@ -125,7 +125,7 @@ fn main() -> Result[(), gpu.Error] {
         let d = dout.read()?
         let h = hout.read()?
         for i in 0..n {
-            for l in 0..(4 as size) {
+            for l in 0..(4 as int) {
                 if !same(d[i][l], h[i][l]) {
                     if bad < 10 { print(f"op {op}, element {i}, lane {l}: {d[i][l]} on the device, {h[i][l]} on the processor") }
                     bad += 1
@@ -154,7 +154,7 @@ fn main() -> Result[(), gpu.Error] {
     let c = dno.read()?
     let d = hno.read()?
     for i in 0..ws.len() {
-        for l in 0..(2 as size) {
+        for l in 0..(2 as int) {
             let x = a[i][l]
             let y = b[i][l]
             if !(f64.to_bits(x) == f64.to_bits(y) || (x != x && y != y)) || c[i][l] != d[i][l] { bad += 1 }

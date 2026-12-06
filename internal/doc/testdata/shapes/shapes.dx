@@ -44,7 +44,7 @@ pub struct Point {
 @shareable
 pub struct Grid[T: copyable] : Sized {
     /// Cells per row.
-    pub width: size
+    pub width: int
     cells: List[T]
 }
 
@@ -113,12 +113,12 @@ pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T {
 }
 
 /// N zero bytes.
-pub fn zeroed[N: size]() -> [N]u8 {
+pub fn zeroed[N: int]() -> [N]u8 {
     return [N]u8{}
 }
 
 /// A cell of a, never of b.
-pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a {
+pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a {
     return a.get(i)
 }
 
@@ -152,7 +152,7 @@ pub fn zero() -> Point {
 pub extern "c" fn printf(fmt: *u8, ...) -> i32
 
 /// C's qsort, with its callback.
-pub extern "c" fn qsort(base: *mut u8, n: size, width: size, cmp: extern "c" fn(*u8, *u8) -> i32)
+pub extern "c" fn qsort(base: *mut u8, n: int, width: int, cmp: extern "c" fn(*u8, *u8) -> i32)
 
 /// The square of the distance from the origin.
 pub fn (p: Point) norm2() -> f64 {
@@ -174,7 +174,7 @@ fn (p: Point) private_method() -> bool {
 }
 
 /// The cell at i, borrowed from the grid.
-pub fn (g: Grid[T]) get(i: size) -> borrow Option[T] {
+pub fn (g: Grid[T]) get(i: int) -> borrow Option[T] {
     return g.cells.get(i)
 }
 

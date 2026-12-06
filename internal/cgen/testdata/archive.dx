@@ -58,8 +58,8 @@ fn drain[R: io.Reader](r: mut R, out: os.File) -> bool {
 
 // feed writes data in pieces of uneven length.
 fn feed[W: io.Writer](w: mut W, data: string) {
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut at: int = 0
+    let mut step: int = 1
     while at < data.len() {
         let end = if at + step < data.len() { at + step } else { data.len() }
         w.write(data[at..end]) or fail("cannot write")
@@ -69,7 +69,7 @@ fn feed[W: io.Writer](w: mut W, data: string) {
     }
 }
 
-fn unpack(format: string, data: string, cap: size, d: zstd.Dict) -> string {
+fn unpack(format: string, data: string, cap: int, d: zstd.Dict) -> string {
     if format == "zstd" {
         return match zstd.decompress_with(data, cap, 1 << 31, d) {
             Ok(s)  => s
@@ -152,7 +152,7 @@ fn tar_list(name: string) {
             }
         }
         let mut crc: u32 = 0
-        let mut n: size = 0
+        let mut n: int = 0
         let mut bad = false
         while n < 64 << 20 {
             match r.read_some(if (64 << 20) - n < 65536 { (64 << 20) - n } else { 65536 }) {
@@ -225,7 +225,7 @@ fn main() {
     if args.len() < 3 { fail("usage: see the head of archive.dx") }
     let mode = args[1].copy()
     if mode == "unpack" && args.len() >= 5 {
-        let cap: size = if args.len() > 5 { (strings.parse_int(args[5]) or 0) as size } else { 8 << 30 }
+        let cap: int = if args.len() > 5 { (strings.parse_int(args[5]) or 0) as int } else { 8 << 30 }
         let mut d = zstd.no_dict()
         if args.len() > 6 {
             d = match zstd.dict(os.read_file(args[6]) or fail("cannot read the dictionary")) {
@@ -280,7 +280,7 @@ fn main() {
         let mut r = tar.reader(os.open(args[2]) or fail("cannot open"))
         let mut o = tar.options()
         o.umask = 0
-        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as size }
+        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as int }
         match tar.extract(&r, args[3], o) {
             Ok(rep) => {
                 print(f"{rep.entries} written, {rep.bytes} bytes")
@@ -301,7 +301,7 @@ fn main() {
         }
         let mut o = zip.options()
         o.umask = 0
-        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as size }
+        if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as int }
         match zip.extract(a, args[3], o) {
             Ok(rep) => {
                 print(f"{rep.entries} written, {rep.bytes} bytes")

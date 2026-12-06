@@ -17,19 +17,19 @@ fn (e: CountError) format() -> string {
     }
 }
 
-fn count_words(path: string) -> Result[size, CountError] {
+fn count_words(path: string) -> Result[int, CountError] {
     let f = os.open(path)?
     onexit f.close()
     let text = f.read_all()?
     if text.len() == 0 { return Err(Empty(path.copy())) }
-    let mut n: size = 0
+    let mut n: int = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
 }
 
 fn main() -> ()! {
     let args = os.args()
-    let mut counts = [task.Handle[(string, Result[size, CountError])]][]
+    let mut counts = [task.Handle[(string, Result[int, CountError])]][]
     with s = task.scope() {
         for p in args[1..] {
             let path = p.copy()
@@ -43,7 +43,7 @@ fn main() -> ()! {
         s.wait()?
     }
 
-    let mut total: size = 0
+    let mut total: int = 0
     for h in counts.into_iter() {
         let (path, r) = h.take()
         match r {

@@ -7,7 +7,7 @@ import "io"
 import "strings"
 
 struct Sink { lines: List[string] }
-struct Chunks { data: string, pos: size }
+struct Chunks { data: string, pos: int }
 struct Unit { }
 enum Dir { North, East(int), South, West }
 interface Named { fn name() -> string }
@@ -16,7 +16,7 @@ interface Reader {
     fn next(mut) -> Option[Item]
 }
 
-fn qsort(base: *c_void, n: size, width: size,
+fn qsort(base: *c_void, n: int, width: int,
          cmp: extern "c" fn(*c_void, *c_void) -> c_int) -> int {
     return 0
 }

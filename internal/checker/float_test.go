@@ -36,7 +36,7 @@ fn f(a: f32, b: f64, c: f16, d: bf16, r: Ratio, n: int, k: Count, m: f64[m]) {
 		{"an integer", `let w = half(n)`, "int does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
 		{"a type declared over an integer", `let w = half(k)`, "Count does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
 		{"an integer constant", `let w = half(3)`, "int does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0"},
-		{"a unit", `let w = half(m)`, "f64[m] does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as f64 (docs/units.md)"},
+		{"a unit", `let w = half(m)`, "f64[m] does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as f64"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

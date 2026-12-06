@@ -1,12 +1,19 @@
 @build(os == "android")
 
-// AAudio's backend on Android (docs/audio.md, step 5): an output stream
-// of f32 in low-latency mode, whose data callback AAudio calls on a
-// thread of its own. That thread runs the callback as a guest (SPEC
-// §9). The callback asks AAudio for Config.frames frames at a time
-// (AAudioStreamBuilder_setFramesPerDataCallback), and copies out of the
-// last block rendered as CoreAudio's does in case a call asks for
-// another number: render always fills a block of Config.frames.
+// AAudio's backend on Android (docs/audio.md, steps 5 and 6): an
+// output or input stream of f32 in low-latency mode, whose data
+// callback AAudio calls on a thread of its own. That thread runs the
+// callback as a guest (SPEC §9). The callback asks AAudio for
+// Config.frames frames at a time
+// (AAudioStreamBuilder_setFramesPerDataCallback). An output stream
+// copies out of the last block rendered, as CoreAudio's does, in case a
+// call asks for another number: render always fills a block of
+// Config.frames. An input stream copies into the block, and hands it to
+// capture each time it is full.
+//
+// Recording needs the RECORD_AUDIO permission. A process without it
+// (a test binary run by adb shell, where the shell may not record)
+// cannot open an input stream, and input's error says so.
 //
 // A device change (headphones plugged in) disconnects an AAudio stream,
 // which cannot be closed from its own callbacks. The error callback
@@ -14,8 +21,7 @@
 // one with the same configuration on the same Driver, so that a
 // program sees what CoreAudio's default output gives it.
 //
-// Input is step 6 of docs/audio.md and returns Unsupported here, as
-// does a device by name.
+// A device by name returns Unsupported.
 //
 // The declarations are those of the NDK's aaudio/AAudio.h, kept to
 // what the backend calls. Every Android target is built for API 29
@@ -35,6 +41,7 @@ type AAudioErrorCallback = extern "c" fn(*mut AAudioStreamStruct, *mut ffi.c_voi
 const AAUDIO_OK: i32 = 0
 const AAUDIO_ERROR_DISCONNECTED: i32 = -899
 const AAUDIO_DIRECTION_OUTPUT: i32 = 0
+const AAUDIO_DIRECTION_INPUT: i32 = 1
 const AAUDIO_FORMAT_PCM_FLOAT: i32 = 2
 const AAUDIO_SHARING_MODE_SHARED: i32 = 1
 const AAUDIO_PERFORMANCE_MODE_LOW_LATENCY: i32 = 12
@@ -79,12 +86,26 @@ extern "c" fn pthread_detach(t: u64) -> ffi.c_int
     reopener: u64
 }
 
-fn aa_error(call: string, r: i32) -> Error {
+// AAudio's text for a result.
+fn aa_text(r: i32) -> string {
     unsafe {
         let text = AAudio_convertResultToText(r)
-        let why = if text == nil { f"result {r}" } else { ffi.from_cstring(text) }
-        return Error.Device(call: call.copy(), why: why)
+        return if text == nil { f"result {r}" } else { ffi.from_cstring(text) }
     }
+}
+
+fn aa_error(call: string, r: i32) -> Error {
+    return Error.Device(call: call.copy(), why: aa_text(r))
+}
+
+// The error of a stream AAudio would not open or start: for an input
+// stream, it says that recording needs a permission, the likeliest
+// reason.
+fn aa_open_error(d: *mut Driver, call: string, r: i32) -> Error {
+    unsafe {
+        if d.output { return aa_error(call, r) }
+    }
+    return Error.Device(call: call.copy(), why: f"{aa_text(r)}; recording needs the RECORD_AUDIO permission, which this process may not hold")
 }
 
 // Opens d's stream at its configuration and starts it: start's work,
@@ -94,7 +115,7 @@ fn aa_open(d: *mut Driver, st: *mut AAState) -> ()! {
         let mut b: *mut AAudioStreamBuilderStruct = nil
         let r = AAudio_createStreamBuilder(&b)
         if r != AAUDIO_OK { return Err(aa_error("AAudio_createStreamBuilder", r)) }
-        AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT)
+        AAudioStreamBuilder_setDirection(b, if d.output { AAUDIO_DIRECTION_OUTPUT } else { AAUDIO_DIRECTION_INPUT })
         AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT)
         AAudioStreamBuilder_setChannelCount(b, d.channels as i32)
         AAudioStreamBuilder_setSampleRate(b, st.rate)
@@ -102,32 +123,44 @@ fn aa_open(d: *mut Driver, st: *mut AAState) -> ()! {
         AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY)
         AAudioStreamBuilder_setFramesPerDataCallback(b, d.frames as i32)
         let user = ffi.as_ptr[ffi.c_void](ffi.as_void[Driver](d))
-        AAudioStreamBuilder_setDataCallback(b, aa_data, user)
+        if d.output {
+            AAudioStreamBuilder_setDataCallback(b, aa_data, user)
+        } else {
+            AAudioStreamBuilder_setDataCallback(b, aa_capture, user)
+        }
         AAudioStreamBuilder_setErrorCallback(b, aa_error_callback, user)
         let mut s: *mut AAudioStreamStruct = nil
         let r2 = AAudioStreamBuilder_openStream(b, &s)
         discard AAudioStreamBuilder_delete(b)
-        if r2 != AAUDIO_OK { return Err(aa_error("AAudioStreamBuilder_openStream", r2)) }
+        if r2 != AAUDIO_OK { return Err(aa_open_error(d, "AAudioStreamBuilder_openStream", r2)) }
         st.stream = s
         let r3 = AAudioStream_requestStart(s)
         if r3 != AAUDIO_OK {
             discard AAudioStream_close(s)
             st.stream = nil
-            return Err(aa_error("AAudioStream_requestStart", r3))
+            return Err(aa_open_error(d, "AAudioStream_requestStart", r3))
         }
     }
     return Ok(())
 }
 
-// Opens the default output as cfg asks and starts it.
+// Where the data callback starts in the block: an output stream at its
+// end, so that the first call renders one, an input stream at its
+// start, so that the first call fills one.
+fn aa_rewind(d: *mut Driver) {
+    unsafe {
+        d.pos = if d.output { d.samples } else { 0 }
+    }
+}
+
+// Opens the default output or input as cfg asks and starts it.
 fn start(d: *mut Driver, cfg: Config) -> ()! {
     unsafe {
-        if !d.output {
-            return Err(Error.Unsupported(why: "input on Android is not written yet (docs/audio.md, step 6)"))
-        }
         if cfg.device != "" {
-            return Err(Error.Unsupported(why: f"a device by name on Android is not written yet; \"\" is the default output, not {cfg.device}"))
+            let which = if d.output { "output" } else { "input" }
+            return Err(Error.Unsupported(why: f"a device by name on Android is not written yet; \"\" is the default {which}, not {cfg.device}"))
         }
+        aa_rewind(d)
         let st = ffi.as_ptr[AAState](calloc(1, 24))
         if st == nil { return Err(Error.Device(call: "calloc", why: "out of memory")) }
         st.rate = cfg.rate as i32
@@ -190,9 +223,9 @@ fn aa_data(s: *mut AAudioStreamStruct, user: *mut ffi.c_void, data: *mut ffi.c_v
             }
         }
         let out = ffi.address[ffi.c_void](data)
-        let want = frames as size * d.channels
+        let want = frames as int * d.channels
         let block = ffi.address[f32](d.block)
-        let mut i: size = 0
+        let mut i: int = 0
         while i < want {
             if d.pos == d.samples {
                 d.run(d.state)
@@ -202,6 +235,34 @@ fn aa_data(s: *mut AAudioStreamStruct, user: *mut ffi.c_void, data: *mut ffi.c_v
             *ffi.ptr_at[f32](out + 4 * i) = *ffi.ptr_at[f32](block + 4 * d.pos)
             d.pos += 1
             i += 1
+        }
+    }
+    return AAUDIO_CALLBACK_RESULT_CONTINUE
+}
+
+// The data callback of an input stream: copies the frames into the
+// block, handing it to capture each time it is full.
+fn aa_capture(s: *mut AAudioStreamStruct, user: *mut ffi.c_void, data: *mut ffi.c_void, frames: i32) -> i32 {
+    unsafe {
+        let d = ffi.as_ptr[Driver](user)
+        if atomic.load(&d.blocks, atomic.Order.Acquire) == 0 && d.pos == 0 {
+            if sched_getscheduler(0) == SCHED_FIFO {
+                atomic.store(&d.realtime, 1, atomic.Order.Release)
+            }
+        }
+        let input = ffi.address[ffi.c_void](data)
+        let have = frames as int * d.channels
+        let block = ffi.address[f32](d.block)
+        let mut i: int = 0
+        while i < have {
+            *ffi.ptr_at[f32](block + 4 * d.pos) = *ffi.ptr_at[f32](input + 4 * i)
+            d.pos += 1
+            i += 1
+            if d.pos == d.samples {
+                d.run(d.state)
+                d.pos = 0
+                discard atomic.fetch_add(&d.blocks, 1, atomic.Order.Release)
+            }
         }
     }
     return AAUDIO_CALLBACK_RESULT_CONTINUE
@@ -239,7 +300,7 @@ fn aa_reopen(arg: *mut ffi.c_void) -> *mut ffi.c_void {
         aa_close(st.stream)
         st.stream = nil
         if atomic.load(&d.stopping, atomic.Order.Acquire) == 0 {
-            d.pos = d.samples
+            aa_rewind(d)
             discard aa_open(d, st)
         }
         atomic.store(&st.reopening, 0, atomic.Order.Release)

@@ -15,14 +15,14 @@ enum Edit {
     Add(string)
 }
 
-fn same(a: List[string], i: size, b: List[string], j: size) -> bool {
+fn same(a: List[string], i: int, b: List[string], j: int) -> bool {
     return (a.get(i) or "") == (b.get(j) or "")
 }
 
 // edits returns the script that turns a into b.
 fn edits(a: List[string], b: List[string]) -> List[Edit] {
     let mut out = [Edit][]
-    let mut lo: size = 0
+    let mut lo: int = 0
     while lo < a.len() && lo < b.len() && same(a, lo, b, lo) { lo += 1 }
     let mut ea = a.len()
     let mut eb = b.len()
@@ -37,7 +37,7 @@ fn edits(a: List[string], b: List[string]) -> List[Edit] {
     let n = ea - lo
     let m = eb - lo
     let w = m + 1
-    let mut t = [size][]
+    let mut t = [int][]
     for _ in 0..(n + 1) * w { t.push(0) }
     let mut i = n
     while i > 0 {
@@ -55,7 +55,7 @@ fn edits(a: List[string], b: List[string]) -> List[Edit] {
         }
     }
     i = 0
-    let mut j: size = 0
+    let mut j: int = 0
     while i < n || j < m {
         if i < n && j < m && same(a, lo + i, b, lo + j) {
             out.push(Keep((a.get(lo + i) or "").copy()))
@@ -83,18 +83,18 @@ fn is_keep(e: Edit) -> bool {
 // A hunk is a run of edits with at most `context` kept lines around
 // each change; start_a and start_b are the first lines it covers.
 struct Hunk {
-    start_a: size
-    start_b: size
+    start_a: int
+    start_b: int
     lines: List[string]
-    len_a: size
-    len_b: size
+    len_a: int
+    len_b: int
 }
 
 fn (h: Hunk) header() -> string {
     return f"@@ -{h.start_a + 1},{h.len_a} +{h.start_b + 1},{h.len_b} @@"
 }
 
-fn hunks(script: List[Edit], context: size) -> List[Hunk] {
+fn hunks(script: List[Edit], context: int) -> List[Hunk] {
     let mut out = [Hunk][]
     // near[k] says edit k is a change or within `context` of one.
     let mut near = [bool][]
@@ -111,8 +111,8 @@ fn hunks(script: List[Edit], context: size) -> List[Hunk] {
         if to > script.len() { to = script.len() }
         for x in from..to { near[x] = true }
     }
-    let mut line_a: size = 0
-    let mut line_b: size = 0
+    let mut line_a: int = 0
+    let mut line_b: int = 0
     let mut open: Hunk? = None
     for k in 0..script.len() {
         let e = script.get(k) or break
@@ -153,7 +153,7 @@ fn hunks(script: List[Edit], context: size) -> List[Hunk] {
 
 // show prints the hunks between two texts and reports whether there
 // were any.
-fn show(old: string, new: string, context: size) -> bool {
+fn show(old: string, new: string, context: int) -> bool {
     let found = hunks(edits(strings.lines(old), strings.lines(new)), context)
     for h in found {
         print(h.header())

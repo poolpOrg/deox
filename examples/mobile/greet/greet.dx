@@ -49,7 +49,7 @@ pub fn total(n: int) -> int {
     return sum
 }
 
-@noblock extern "c" fn memcpy(dst: *mut ffi.c_void, src: *ffi.c_void, n: size) -> *mut ffi.c_void
+@noblock extern "c" fn memcpy(dst: *mut ffi.c_void, src: *ffi.c_void, n: int) -> *mut ffi.c_void
 
 @export("greet_add")
 fn add(a: ffi.c_int, b: ffi.c_int) -> ffi.c_int {
@@ -67,7 +67,7 @@ fn sum(n: int) -> int {
 /// so it runs on the caller's thread.
 @export("greet_hello")
 @noblock
-fn hello(name: *ffi.c_void, len: size, out: *mut ffi.c_void, cap: size) -> size {
+fn hello(name: *ffi.c_void, len: int, out: *mut ffi.c_void, cap: int) -> int {
     let g = greeting(ffi.string_from(name, len))
     let n = g.len()
     if n <= cap {

@@ -77,7 +77,7 @@ the check, so it becomes an `Outcome`.
 /// Checks every URL, at most jobs at once, and returns them in the order given.
 fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Check] {
     let slots = chan ()(jobs as int)
-    let results = chan (size, Check)(urls.len())
+    let results = chan (int, Check)(urls.len())
     let mut checks = [Check][]
     for i in 0..urls.len() {
         checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })

@@ -5,7 +5,7 @@ import "gpu"
 import "os"
 
 /// Each invocation reads its neighbour: the last one is out of range.
-@kernel fn peek(i: size, xs: []u32, ys: mut []u32) {
+@kernel fn peek(i: int, xs: []u32, ys: mut []u32) {
     if i >= ys.len() { return }
     ys[i] = xs[i + 1]
 }
@@ -16,7 +16,7 @@ fn bump(x: u32) -> u32 {
 
 /// Overflows in a function it calls, from the invocation whose element
 /// is past 0xFF.
-@kernel fn grow(i: size, xs: []u32, ys: mut []u32) {
+@kernel fn grow(i: int, xs: []u32, ys: mut []u32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = bump(xs[i])
 }

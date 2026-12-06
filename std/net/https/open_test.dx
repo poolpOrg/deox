@@ -45,19 +45,19 @@ struct Live : http.Handler {
 fn (l: Live) handle(req: http.Request) -> http.Response {
     if req.path() == "/hop" { return http.redirect(302, "/events") }
     if req.path() == "/whole" { return http.response(200, "all at once") }
-    let mut resp = http.streaming(200, if req.path() == "/events" { "text/event-stream" } else { "text/plain" }, Feed{ path: req.path(), made: 0, turn: l.turn.copy() })
+    let mut resp = http.streaming(200, if req.path() == "/events" { "text/event-stream" } else { "text/plain" }, Feed{ path: req.path(), made: 0, turn: l.turn })
     resp.trailers.set("X-Proto", req.proto)
     return resp
 }
 
-fn serve_live(l: own tls.Listener, h: own Live) {
+fn serve_live(l: own tls.Listener, h: Live) {
     discard serve(l, h)
 }
 
 // Runs serve_live on l as a task of g.
-fn start_live(g: task.Group, l: own tls.Listener, h: own Live) {
+fn start_live(g: task.Group, l: own tls.Listener, h: Live) {
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_live(l, h.copy()) } })
+    g.start(fn() { if let Some(l) = listener.take() { serve_live(l, h) } })
 }
 
 // A client of the test's authority that speaks HTTP/2 when h2 is true
@@ -75,7 +75,7 @@ fn speaking(dir: string, h2: bool) -> Client! {
     let base = f"https://localhost:{port_of(l.addr())}"
     let turn = chan ()(1)
     let g = task.group()
-    start_live(g, l, Live{ turn: turn.copy() })
+    start_live(g, l, Live{ turn: turn })
     for h2 in [true, false] {
         let proto = if h2 { "HTTP/2" } else { "HTTP/1.1" }
         let mut c = speaking(dir, h2)?
@@ -105,7 +105,7 @@ fn speaking(dir: string, h2: bool) -> Client! {
         loop {
             let e = (events.next() or panic(f"{proto}: an event")) or break
             if e.data == "[DONE]" { break }
-            got.push(e.data.copy())
+            got.push(e.data)
             turn <- ()
         }
         assert(got.len() == 3 && got[2] == "token 3" && events.last_id() == "4", f"{proto}: {got.len()} events")
@@ -127,7 +127,7 @@ fn speaking(dir: string, h2: bool) -> Client! {
     let base = f"https://localhost:{port_of(l.addr())}"
     let turn = chan ()(1)
     let g = task.group()
-    start_live(g, l, Live{ turn: turn.copy() })
+    start_live(g, l, Live{ turn: turn })
     for h2 in [true, false] {
         let c = speaking(dir, h2)?
         let ctx = context.with_timeout(context.background(), 300 * time.millisecond)
@@ -185,14 +185,14 @@ fn wait_on(c: Client, target: string, ended: sync.AtomicInt) -> Result[int, Fail
     let target = f"https://localhost:{port_of(l.addr())}/lines"
     let turn = chan ()(1)
     let g = task.group()
-    start_live(g, l, Live{ turn: turn.copy() })
+    start_live(g, l, Live{ turn: turn })
     for h2 in [true, false] {
         let c = speaking(dir, h2)?
         let ended = sync.atomic(0)
         // By the scope's deadline.
         with s = task.Scope[Fail].new() {
             s.within(300 * time.millisecond)
-            let (cl, t, n) = (c.copy(), target.copy(), ended.copy())
+            let (cl, t, n) = (c.copy(), target, ended.copy())
             s.start(fn() { return wait_on(cl, t, n) })
             match s.wait() {
                 Err(Stopped(task.Error.DeadlineExceeded)) => { }
@@ -202,7 +202,7 @@ fn wait_on(c: Client, target: string, ended: sync.AtomicInt) -> Result[int, Fail
         }
         // By a sibling's error.
         with s = task.Scope[Fail].new() {
-            let (cl, t, n) = (c.copy(), target.copy(), ended.copy())
+            let (cl, t, n) = (c.copy(), target, ended.copy())
             s.start(fn() { return wait_on(cl, t, n) })
             s.start(fn() -> Result[int, Fail] {
                 time.sleep(300 * time.millisecond)

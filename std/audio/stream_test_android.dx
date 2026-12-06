@@ -1,5 +1,6 @@
-// Streams on AAudio's default output, in CI's Android emulator, which
-// the Android job starts with audio for them (docs/audio.md, step 5).
+// Streams on AAudio's default output and input, in CI's Android
+// emulator, which the Android job starts with audio for them
+// (docs/audio.md, steps 5 and 6).
 
 @build(os == "android")
 
@@ -13,19 +14,22 @@ struct Counter : Render {
 }
 
 @realtime
-fn (c: mut Counter) render(out: mut []f32, channels: size) {
+fn (c: mut Counter) render(out: mut []f32, channels: int) {
     c.blocks = u64.wrapping_add(c.blocks, 1)
     c.samples = u64.wrapping_add(c.samples, out.len() as u64)
     for i in 0..out.len() { out[i] = 0.0 }
 }
 
+// Counts the blocks it captures, and their samples.
 struct Listener : Capture {
     blocks: u64
+    samples: u64
 }
 
 @realtime
-fn (l: mut Listener) capture(input: []f32, channels: size) {
+fn (l: mut Listener) capture(input: []f32, channels: int) {
     l.blocks = u64.wrapping_add(l.blocks, 1)
+    l.samples = u64.wrapping_add(l.samples, input.len() as u64)
 }
 
 @test fn an_output_stream_renders_until_stopped() {
@@ -60,10 +64,35 @@ fn (l: mut Listener) capture(input: []f32, channels: size) {
     }
 }
 
-@test fn input_waits_for_step_6() {
+// The test binary runs under adb shell, which may or may not hold
+// RECORD_AUDIO: where it does, the stream captures blocks of the
+// emulator's microphone; where it does not, input says why. It prints
+// which, for CI's log.
+@test fn an_input_stream_captures_or_says_it_may_not_record() {
     let cfg = Config{ rate: 48000, channels: 1, frames: 192, device: "" }
-    match input(cfg, Listener{ blocks: 0 }) {
-        Ok(_)  => panic("input opened before step 6")
-        Err(e) => assert(strings.starts_with(e.message(), "audio: input on Android is not written yet"), e.message())
+    match input(cfg, Listener{ blocks: 0, samples: 0 }) {
+        Ok(stream) => {
+            let mut waited = 0
+            while stream.blocks() < 4 && waited < 5000 {
+                time.sleep(time.millisecond)
+                waited += 1
+            }
+            let l = stream.stop()
+            eprint(f"input: captured {l.blocks} blocks in {waited} ms")
+            assert(l.blocks >= 4, f"{l.blocks} blocks captured")
+            assert(l.samples == l.blocks * 192, f"{l.samples} samples in {l.blocks} blocks of 192 frames of 1")
+        }
+        Err(e)     => {
+            eprint(f"input: refused: {e.message()}")
+            assert(strings.contains(e.message(), "recording needs the RECORD_AUDIO permission"), e.message())
+        }
+    }
+}
+
+@test fn an_input_device_by_name_is_refused() {
+    let cfg = Config{ rate: 48000, channels: 1, frames: 192, device: "mic" }
+    match input(cfg, Listener{ blocks: 0, samples: 0 }) {
+        Ok(_)  => panic("an input device by name opened")
+        Err(e) => assert(strings.starts_with(e.message(), "audio: a device by name on Android is not written yet; \"\" is the default input"), e.message())
     }
 }

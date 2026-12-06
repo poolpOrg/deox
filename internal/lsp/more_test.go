@@ -1190,3 +1190,27 @@ fn main() { print(name(3)) }
 	}
 	c.finish()
 }
+
+// TestDiagnosticChapter checks that an error about a feature with a
+// chapter of the reference (docs/core-and-chapters.md) is a diagnostic
+// with the chapter as its code and a link to it an editor can show.
+func TestDiagnosticChapter(t *testing.T) {
+	src := "import \"arena\"\n\n@arena struct Cell {\n    n: int\n}\n\nfn main() {\n    let c = Cell{ n: 1 }\n    print(f\"{c.n}\")\n}\n"
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	ds := c.diagnostics(path)
+	if len(ds) != 1 {
+		t.Fatalf("diagnostics %+v, want one", ds)
+	}
+	d := ds[0]
+	if d.Code != "arenas" || d.CodeDescription == nil || !strings.HasSuffix(d.CodeDescription.Href, "/docs/chapters/arenas.md") {
+		t.Errorf("diagnostic %+v, want the code arenas and a link to docs/chapters/arenas.md", d)
+	}
+	if strings.Contains(d.Message, "docs/") {
+		t.Errorf("message %q names the page as well as the link", d.Message)
+	}
+	c.finish()
+}

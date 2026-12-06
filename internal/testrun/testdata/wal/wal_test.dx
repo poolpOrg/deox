@@ -21,9 +21,9 @@ fn line_of(payload: string) -> string {
 
 // The records at the start of data that check, and how many bytes they
 // fill.
-fn scan(data: string) -> (List[string], size) {
+fn scan(data: string) -> (List[string], int) {
     let mut out = [string][]
-    let mut good: size = 0
+    let mut good: int = 0
     for i in 0..data.len() {
         if data[i] != '\n' { continue }
         let line = data[good..i].copy()
@@ -86,7 +86,7 @@ fn every_acknowledged_record_survives() -> Result[(), Error] {
     }
     sim.disk(sim.DiskFaults{ error: 0.0, short_write: 0.0, fsync: 0.0 })
     let (got, _) = scan(os.read_file(path)?)
-    let mut j: size = 0
+    let mut j: int = 0
     for r in got {
         if j < acked.len() && r == acked[j] { j += 1 }
     }

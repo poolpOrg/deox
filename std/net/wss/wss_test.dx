@@ -15,7 +15,7 @@ import "net/websocket"
 
 fn openssl(dir: string, line: string) {
     let mut cmd = process.command("openssl", strings.split(line, " "))
-    cmd.dir = dir.copy()
+    cmd.dir = dir
     match cmd.run() {
         Ok(out) => assert(out.status == 0, f"openssl {line}: {out.stderr}")
         Err(e)  => panic(f"openssl {line}: {e.message()}")
@@ -96,7 +96,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     }
     let addr = l.addr()
     let colon = strings.last_index(addr, ":") or 0
-    let port = addr[colon..].copy()
+    let port = addr[colon..]
     let ctx = context.with_cancel(context.background())
     let g = task.group()
     let mut listener = Some(l)
@@ -133,7 +133,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
         Ok(_)  => { }
         Err(e) => panic("the address is in the certificate: " + e.message())
     }
-    let mut other = trusting.copy()
+    let mut other = trusting
     other.server_name = "other.example"
     match dial_with(f"wss://localhost{port}/", websocket.options(), other) {
         Ok(_)  => panic("a name the certificate does not hold")

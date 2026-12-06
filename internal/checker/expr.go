@@ -1271,7 +1271,7 @@ func (c *Checker) unary(e *ast.UnaryExpr, want types.Type) *operand {
 			return c.invalidOp(e.At)
 		}
 		if x.arenaMut != "" {
-			c.errorf(e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back (docs/arenas.md)", x.arenaMut)
+			c.chapterf(chapterArenas, e.At, "cannot borrow into %s, a mut field of what an arena made: it is replaced whole by assignment, and reading it copies it. Copy it into a variable, change that, and assign it back", x.arenaMut)
 			return c.invalidOp(e.At)
 		}
 		if !x.place || !x.mutable {
@@ -1898,7 +1898,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 					return y.typ, true
 				}
 			} else if len(xb.Unit) > 0 && types.IsNumeric(y.typ) {
-				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+				c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
 				c.errorf(x.pos, "%s constant cannot be used as %s%s", xb, y.typ, hint)
 			}
@@ -1913,7 +1913,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 					return x.typ, true
 				}
 			} else if len(yb.Unit) > 0 && types.IsNumeric(x.typ) {
-				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+				c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
 				c.errorf(y.pos, "%s constant cannot be used as %s%s", yb, x.typ, hint)
 			}
@@ -1926,7 +1926,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		xb, _ := types.Underlying(x.typ).(*types.Basic)
 		yb, _ := types.Underlying(y.typ).(*types.Basic)
 		if xb != nil && yb != nil && xb.Kind == yb.Kind {
-			c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+			c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			return nil, false
 		}
 	}
@@ -3430,7 +3430,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			c.errorf(x.pos, "cannot convert %s to %s: a conversion does not change a scale, and %s", x.typ, t, hint)
 			return c.invalidOp(e.At)
 		}
-		c.errorf(x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as %s (docs/units.md)", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
+		c.chapterf(chapterUnits, x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as %s", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
 		return c.invalidOp(e.At)
 	}
 	switch {
@@ -5027,7 +5027,7 @@ func (c *Checker) checkReceiver(callee *operand, recv *types.Param) {
 			return
 		}
 		if x.arenaMut != "" {
-			c.errorf(x.pos, "cannot call %s on %s, a mut field of what an arena made: the method takes its receiver by mut, and the field is replaced whole by assignment. Copy it into a variable, call %s there, and assign it back (docs/arenas.md)", mname, x.arenaMut, mname)
+			c.chapterf(chapterArenas, x.pos, "cannot call %s on %s, a mut field of what an arena made: the method takes its receiver by mut, and the field is replaced whole by assignment. Copy it into a variable, call %s there, and assign it back", mname, x.arenaMut, mname)
 			return
 		}
 		if !x.place || !x.mutable {
@@ -5104,7 +5104,7 @@ func (c *Checker) structLit(e *ast.StructLit, want types.Type) *operand {
 		return c.bitsLit(e, n, bl)
 	}
 	if types.IsArenaType(n) && c.arenaLit != ast.Expr(e) {
-		c.errorf(e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
+		c.chapterf(chapterArenas, e.At, "%s is an @arena struct, which an arena makes: write the literal in a.make(%s{ ... }), for an arena a", n, n)
 	}
 	binds := map[*types.TypeParam]types.Type{}
 	open := len(n.TypeParams) > 0 && len(n.Args) == 0
@@ -5666,7 +5666,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 		}
 		if v.Borrowed || (v.IsParam && v.Mode != ast.Own && !types.IsTrivial(v.Type)) {
 			if arenaView(v.Type) {
-				c.errorf(pos, "closure captures %s, a borrow of what an arena made, but the closure outlives this scope; read what it needs from %s into a variable before the closure (docs/arenas.md)", v.Name(), v.Name())
+				c.chapterf(chapterArenas, pos, "closure captures %s, a borrow of what an arena made, but the closure outlives this scope; read what it needs from %s into a variable before the closure", v.Name(), v.Name())
 				continue
 			}
 			c.errorf(pos, "closure captures %s, which is a borrow, but the closure outlives this scope; capture an owned copy: let %s = %s.copy() before the closure", v.Name(), v.Name(), v.Name())
