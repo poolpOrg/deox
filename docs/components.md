@@ -1,7 +1,8 @@
 # Components for large front ends: a design sketch
 
-Status: a sketch, not a decision; no step of "How it would be built"
-has started. It was written to find out what a front end of many
+Status: a sketch, decided, being built step by step. Step 1, this page
+and the answers to its design questions, is done; steps 2 to 8 are
+not started. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deoxlang's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -60,9 +61,8 @@ so.
 
 ## The idea
 
-**The choices below follow the recommendations under "Open
-questions". The user has not decided them yet; the sketch is rewritten
-where an answer differs.**
+The choices below are the user's (see "Decided"). The package is
+`std/ui`, over `std/dom`.
 
 A component is a state, a message type, and two functions: `update`,
 which changes the state for a message, and `view`, which describes the
@@ -74,6 +74,7 @@ owner, the runtime; `update` is the one place it changes; a view
 borrows it; and no closure shares a mutable cell with another.
 
 ```
+import "dom"
 import "ui"
 
 struct Todo {
@@ -243,8 +244,11 @@ headless Chromium already runs one (cmd/deox/browser_test.go).
 
 Each step is one pull request with its tests.
 
-1. **This page.** The design questions below answered by the user and
-   the sketch rewritten where an answer differs.
+1. **This page.** The design questions answered by the user, in
+   "Decided" below.
+
+   *Done.* The user took every recommendation and named the package
+   `std/ui`.
 2. **Nodes and HTML.** `ui.Node[M]`, `ui.Attr[M]`, the element and text
    builders, `ui.keyed`, `ui.map`, and `ui.html`, which renders a tree
    to HTML with its text and attributes escaped. Native only. Tests:
@@ -266,8 +270,8 @@ Each step is one pull request with its tests.
    `TestWebBrowser` that sends messages through its handlers and whose
    final DOM is compared with the expected one; a moved keyed row that
    keeps an input's text; a command whose fetch answers after a click.
-5. **Child components.** `ui.map` in the runtime, and whatever local
-   state the answers below keep. Tests: a page of three nested
+5. **Child components.** `ui.map` in the runtime, and a component's
+   local state if the open question on it is answered yes. Tests: a page of three nested
    components whose messages reach their own update.
 6. **TodoMVC.** examples/todo, the TodoMVC specification's behaviour
    (add, edit, toggle, toggle all, filter by the address's fragment,
@@ -286,26 +290,33 @@ Each step is one pull request with its tests.
    claim for components and loses "no components" from its "Not yet"
    line; this page's Status is set to built.
 
+## Decided
+
+The user's answers to the questions this page first left open:
+
+1. **The rendering model** is Elm's architecture with a keyed diff, as
+   above, not signals or retained helpers.
+2. **Markup** is plain functions of `std/ui`. A literal in the
+   language, as JSX is, stays an open question.
+3. **The package** is a new std package, `std/ui`, over `std/dom`.
+4. **The server.** The same view renders to HTML natively, with
+   `ui.html` from step 2 on. Hydration stays an open question.
+5. **Effects** are commands returned by a `@noblock` update.
+6. **The comparison** is TodoMVC and the keyed operations of
+   js-framework-benchmark, against Preact or Leptos. The download that
+   needs is asked for again when step 7 starts.
+
 ## Open questions
 
-These are the user's to answer before step 2.
-
-1. **The rendering model.** Elm's architecture with a diff, as above;
-   signals, as Solid's; or retained helpers over std/dom.
-2. **Markup.** Plain functions, as above, or a literal in the language.
-3. **The package.** A new std package over std/dom (called `ui` here),
-   or a module outside std as deox-gtk is.
-4. **The server.** `ui.html` from step 2 on, as above, or the page
-   alone. And whether hydration, taking a server-rendered page over
-   without rendering it again, is a step of this plan or later.
-5. **Effects.** Commands returned by a `@noblock` update, as above, or
-   an update that may start tasks of its own.
-6. **The comparison.** Which framework (Preact for JavaScript; Yew or
-   Leptos for WebAssembly) and which page (TodoMVC and the benchmark's
-   operations, as above, or another).
-
-And two that can wait for the code:
-
+- **A markup literal.** Whether a large view earns a literal in the
+  language over `std/ui`'s functions, at the price of a second grammar
+  for the parser, the formatter, tools/frontend and the editors.
+- **Hydration.** Whether the page takes over the HTML the server
+  rendered, attaching its handlers to the elements already there,
+  rather than rendering it again; and whether that is a step of this
+  plan or a later one.
+- **The reference framework.** Preact, for the JavaScript most pages
+  use, or Leptos, for another language compiled to WebAssembly.
 - **Local state.** Whether a component may keep state its parent does
   not hold (a dropdown's open flag), and how, without shared mutable
   cells.
