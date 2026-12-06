@@ -41,6 +41,6 @@ fn main() {
     let t1 = time.now()
     let p = pa.matmul(pb)
     let scalar = time.millis(time.now() - t1)
-    print(f"matmul {n}x{n} f32: kernel {kernel} ms, step 2 loop {scalar} ms")
-    print(f"checksum {c.sum()} {(p.sum() as f32)}")
+    println(f"matmul {n}x{n} f32: kernel {kernel} ms, step 2 loop {scalar} ms")
+    println(f"checksum {c.sum()} {(p.sum() as f32)}")
 }

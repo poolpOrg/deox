@@ -67,5 +67,5 @@ fn main() {
             x += 1
         }
     }
-    print(f"{w}x{h} iterations: {total}")
+    println(f"{w}x{h} iterations: {total}")
 }
