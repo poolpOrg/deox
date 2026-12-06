@@ -65,9 +65,9 @@ their buffers as §2.2 says, counted and copied on the first change
 through a shared one. Values are copied implicitly where they are
 taken, a last use moves, a `let` of an element or a field no longer
 freezes its source, and a closure keeps a copy of the values it
-captures (step 9c). What remains: a `for` still borrows the collection
-it walks, and `.copy()` and `own` are still written, until steps 9d
-and 9e remove them.
+captures, and a `for` walks its collection as it was when it began
+(step 9c). What remains: `.copy()` and `own` are still written, until
+steps 9d and 9e remove them.
 
 ### 2.1 Values, resources and shared objects
 
@@ -2631,8 +2631,10 @@ what it uses and which step brings it, and it runs on `gpu.cpu()`.
 round once and are never fused; `/` and `math.sqrt` are correctly
 rounded in software, since Vulkan lets a device's own be inexact, and
 `gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)` are the device's own, for a
-program that asks for them by name; the rest of `math` does not run in
-a kernel on a GPU. A device may flush a subnormal operand or result to
+program that asks for them by name. `math.exp_f32` and `math.log_f32`,
+written with `+ - *` alone, give the processor's bits there too, and
+`gpu.fast_exp` and `gpu.fast_log` are the device's; the rest of `math`
+does not run in a kernel on a GPU. A device may flush a subnormal operand or result to
 zero, as most do: a float kernel runs only on a device opened with
 `gpu.open_flushing()`, which accepts that, and `run` on another is an
 `Error` that says so.
@@ -3147,8 +3149,9 @@ and push_bytes; copy_within, which appends bytes read from the string
 itself and repeats them when the range passes the end, the match copy
 of an LZ77 decoder; push_repeat, truncate, reserve and
 `string.with_capacity`, remove_front, get, and as_bytes, a borrowed view
-that keeps the string from growing while it lives; strbuf, the builder
-they replaced, is gone and refused with a hint),
+that keeps the string from growing while it lives), and strbuf, the
+builder they replace, which #608 step 6 removes once std pushes to
+strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's
@@ -3773,7 +3776,8 @@ invocations share a `mut []u32` or `mut []i32` through, each returning
 what the element held, the arithmetic wrapping. `open_flushing` is the
 device `open` takes, for float kernels, accepting that it may flush
 subnormals; `fast_div` and `fast_sqrt` are the hardware's division and
-square root, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
+square root, `fast_exp` and `fast_log` its exponential and logarithm
+on f32s, and `div_f32`, `div_f64`, `sqrt_f32` and `sqrt_f64` the
 correctly rounded ones a kernel's `/` and `math.sqrt` are on a device.
 `term` is the terminal a program runs in: `is_terminal`, `size` and
 `set_size`, `window_changes` (a channel fed by SIGWINCH), `make_raw`,

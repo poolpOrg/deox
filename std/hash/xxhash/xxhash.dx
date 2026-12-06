@@ -71,7 +71,7 @@ pub fn (h: mut Hasher64) update(data: string) {
         h.held = h.held + data
         return
     }
-    let mut at: size = 0
+    let mut at: int = 0
     let mut v1 = h.v1
     let mut v2 = h.v2
     let mut v3 = h.v3
@@ -116,7 +116,7 @@ pub fn (h: Hasher64) sum() -> u64 {
     }
     acc = u64.wrapping_add(acc, h.total)
     let s = h.held
-    let mut at: size = 0
+    let mut at: int = 0
     while at + 8 <= s.len() {
         acc = u64.wrapping_add(u64.wrapping_mul(rotl64(acc ^ round64(0, binary.u64_le(s, at)), 27), p64_1), p64_4)
         at += 8
@@ -168,7 +168,7 @@ pub fn (h: mut Hasher32) update(data: string) {
         h.held = h.held + data
         return
     }
-    let mut at: size = 0
+    let mut at: int = 0
     let mut v1 = h.v1
     let mut v2 = h.v2
     let mut v3 = h.v3
@@ -208,7 +208,7 @@ pub fn (h: Hasher32) sum() -> u32 {
     }
     acc = u32.wrapping_add(acc, u32.truncate(h.total))
     let s = h.held
-    let mut at: size = 0
+    let mut at: int = 0
     while at + 4 <= s.len() {
         acc = u32.wrapping_mul(rotl32(u32.wrapping_add(acc, u32.wrapping_mul(binary.u32_le(s, at), p32_3)), 17), p32_4)
         at += 4

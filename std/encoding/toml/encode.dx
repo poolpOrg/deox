@@ -26,7 +26,7 @@ fn write_key(k: string, sb: mut string) {
 // is TOML whatever the string held.
 fn write_basic(s: string, sb: mut string) {
     sb.push_byte('"')
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let b = s[i]
         if b >= 0x80 {
@@ -44,8 +44,8 @@ fn write_basic(s: string, sb: mut string) {
         else if b == 12 { sb.push("\\f") }
         else if is_control(b) {
             sb.push("\\u00")
-            sb.push_byte(hex_digits[(b >> 4) as size])
-            sb.push_byte(hex_digits[(b & 15) as size])
+            sb.push_byte(hex_digits[(b >> 4) as int])
+            sb.push_byte(hex_digits[(b & 15) as int])
         }
         else { sb.push_byte(b) }
         i += 1
@@ -207,7 +207,7 @@ fn write_header(path: List[string], aot: bool, sb: mut string) {
 // The index from which every key of t is a section: those go under
 // headers, and every key before it on a line of its own, a section among
 // them inline, so that the keys keep their order.
-fn first_section(t: Table) -> size {
+fn first_section(t: Table) -> int {
     let mut i = t.len()
     while i > 0 {
         let v = t.vals.get(i - 1) or break

@@ -15,12 +15,12 @@ fn (p: mut Pieces) read(max: size) -> string! {
 }
 
 @test fn lines_across_chunks() -> ()! {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     parts.push("one\ntw")
     parts.push("o\n\nthr")
     parts.push("ee")
     let mut r = buffered(Pieces{ parts: parts, i: 0 })
-    let mut got = List[string]()
+    let mut got = [string][]
     while let Some(line) = r.read_line()? { got.push(line) }
     assert(got.len() == 4, f"{got.len()} lines")
     assert((got.get(0) or "") == "one" && (got.get(1) or "") == "two", "first two lines")
@@ -29,7 +29,7 @@ fn (p: mut Pieces) read(max: size) -> string! {
 }
 
 @test fn buffered_read_and_rest() -> ()! {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     parts.push("abcdef")
     parts.push("ghi")
     let mut r = buffered(Pieces{ parts: parts, i: 0 })
@@ -125,7 +125,7 @@ fn (c: mut Counted) read(max: size) -> string! {
 }
 
 @test fn read_until_stops_at_the_delimiter_or_the_limit() -> ()! {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     parts.push("one\ntw")
     parts.push("o\n")
     parts.push("a long line without an end")
@@ -144,7 +144,7 @@ fn (c: mut Counted) read(max: size) -> string! {
     assert(e == "last" && !found_e, "the end of the input")
     let (f, found_f) = r.read_until('\n', 100)?
     assert(f == "" && !found_f, "and nothing after it")
-    let mut z = buffered(Pieces{ parts: List[string](), i: 0 })
+    let mut z = buffered(Pieces{ parts: [string][], i: 0 })
     let (g, found_g) = z.read_until('\n', 0)?
     assert(g == "" && !found_g, "a limit of nothing reads nothing")
     return Ok
@@ -251,13 +251,13 @@ fn tail[R: Reader + Seeker](r: mut R, n: offset) -> string! {
     let (_, sink) = t.into_parts()
     assert(sink.written == 11, "the parts come back")
 
-    let mut parts = List[StringReader]()
+    let mut parts = [StringReader][]
     parts.push(string_reader("ab"))
     parts.push(string_reader(""))
     parts.push(string_reader("cde"))
     let mut m = multi_reader(parts)
     assert(m.read(0)? == "" && m.read(1)? == "a" && m.read(10)? == "b" && m.read(10)? == "cde" && m.read(10)? == "" && m.read(10)? == "", "one after another")
-    let mut none = multi_reader(List[StringReader]())
+    let mut none = multi_reader([StringReader][])
     assert(none.read(5)? == "", "no readers is the end")
 
     let mut d = discard_writer()

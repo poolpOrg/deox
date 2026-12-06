@@ -184,11 +184,11 @@ fn num(s: string) -> f64 {
     return strings.parse_float(s) or panic(f"optimize.txt: not a number: {s}")
 }
 
-fn count(s: string) -> size {
-    return (strings.parse_int(s) or panic(f"optimize.txt: not a count: {s}")) as size
+fn count(s: string) -> int {
+    return (strings.parse_int(s) or panic(f"optimize.txt: not a count: {s}")) as int
 }
 
-fn nums(w: List[string], from: size, n: size) -> List[f64] {
+fn nums(w: List[string], from: int, n: int) -> List[f64] {
     let mut out = List[f64]()
     for i in 0..n { out.push(num(w[from + i])) }
     return out
@@ -281,7 +281,7 @@ fn last_x(e: Error) -> List[f64] {
 }
 
 @test fn as_scipy_finds_roots_and_minima() {
-    let mut seen = Map[string, size]()
+    let mut seen = Map[string, int]()
     for line in strings.lines(optimize_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
@@ -479,10 +479,10 @@ fn last_x(e: Error) -> List[f64] {
             let sysj = system(w[1]).1
             let mut hf: u64 = 0
             let mut hj: u64 = 0
-            let mut nf: size = 0
-            let mut nj: size = 0
+            let mut nf: int = 0
+            let mut nj: int = 0
             // At x0 only: f, and the Jacobian or its n differences.
-            let upto = if w[3] == "1" { 1 as size } else { n + 1 }
+            let upto = if w[3] == "1" { 1 as int } else { n + 1 }
             let r = if w[3] == "1" {
                 root_jac(fn(x: []f64, out: mut []f64) {
                     sysf(x, &out)
@@ -519,7 +519,7 @@ fn last_x(e: Error) -> List[f64] {
             }
         }
     }
-    let want: [6](string, size) = [
+    let want: [6](string, int) = [
         ("brentq", 24),
         ("bounded", 13),
         ("nm", 11),

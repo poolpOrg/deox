@@ -149,13 +149,13 @@ struct Buf {
 
 fn empty_buf() -> Buf {
     return Buf{
-        ints: List[i64](),
-        floats: List[f64](),
-        bits: List[u64](),
+        ints: [i64][],
+        floats: [f64][],
+        bits: [u64][],
         text: "",
-        offsets: List[u32](),
-        coeffs: List[i128](),
-        valid: List[u64](),
+        offsets: [u32][],
+        coeffs: [i128][],
+        valid: [u64][],
     }
 }
 
@@ -294,7 +294,7 @@ pub struct Frame {
 
 /// A frame of no columns and no rows.
 pub fn empty() -> Frame {
-    return Frame{ cols: List[Column](), height: 0 }
+    return Frame{ cols: [Column][], height: 0 }
 }
 
 /// The number of rows.
@@ -309,14 +309,14 @@ pub fn (f: Frame) width() -> size {
 
 /// The names of the columns, in order.
 pub fn (f: Frame) columns() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for c in f.cols { out.push(c.name.copy()) }
     return out
 }
 
 /// The name and type of each column, in order.
 pub fn (f: Frame) schema() -> List[Field] {
-    let mut out = List[Field]()
+    let mut out = [Field][]
     for c in f.cols { out.push(Field{ name: c.name.copy(), kind: c.kind }) }
     return out
 }
@@ -340,7 +340,7 @@ pub fn (f: Frame) column(name: string) -> Column! {
 
 /// The columns named, in the order named.
 pub fn (f: Frame) pick(names: []string) -> Frame! {
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for n in names {
         let i = f.index_of(n) or return Err(f.no_column(n))
         for c in cols {
@@ -356,7 +356,7 @@ pub fn (f: Frame) without(names: []string) -> Frame! {
     for n in names {
         if f.index_of(n).is_none() { return Err(f.no_column(n)) }
     }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for c in f.cols {
         let mut gone = false
         for n in names {
@@ -371,7 +371,7 @@ pub fn (f: Frame) without(names: []string) -> Frame! {
 pub fn (f: Frame) rename(from: string, to: string) -> Frame! {
     let at = f.index_of(from) or return Err(f.no_column(from))
     if from != to && f.index_of(to).is_some() { return Err(Duplicate(name: to.copy())) }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for i in 0..f.cols.len() {
         if i == at { cols.push(f.cols[i].named(to)) } else { cols.push(f.cols[i].copy()) }
     }
@@ -388,7 +388,7 @@ pub fn (f: Frame) head(n: size) -> Frame {
 pub fn (f: Frame) slice(start: size, n: size) -> Frame {
     let s = if start > f.height { f.height } else { start }
     let m = if n > f.height - s { f.height - s } else { n }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for c in f.cols { cols.push(c.view(s, m)) }
     return Frame{ cols: cols, height: m }
 }
@@ -409,7 +409,7 @@ pub fn concat(frames: []Frame) -> Frame! {
         }
     }
     if frames.len() == 1 { return Ok(first.copy()) }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     let mut height: size = 0
     for g in frames { height += g.height }
     for i in 0..first.cols.len() {
@@ -491,7 +491,7 @@ fn (b: own Builder) finish(name: string, kind: Type) -> Column {
     let Builder{ buf, n, nulls, text } = b
     let mut out = buf
     out.text = text
-    if nulls == 0 { out.valid = List[u64]() }
+    if nulls == 0 { out.valid = [u64][] }
     return Column{ name: name.copy(), kind: kind, buf: ref out, start: 0, len: n, nulls: nulls }
 }
 
@@ -499,7 +499,7 @@ fn (b: own Builder) finish(name: string, kind: Type) -> Column {
 /// the names and types over the rows, the first five and the last five
 /// when there are more than ten, a null as null.
 pub fn (f: Frame) format() -> string {
-    let mut rows = List[size]()
+    let mut rows = [size][]
     let cut = f.height > 10
     if cut {
         for i in 0..5 { rows.push(i as size) }
@@ -507,10 +507,10 @@ pub fn (f: Frame) format() -> string {
     } else {
         for i in 0..f.height { rows.push(i) }
     }
-    let mut cells = List[List[string]]()
-    let mut widths = List[size]()
+    let mut cells = [List[string]][]
+    let mut widths = [size][]
     for c in f.cols {
-        let mut col = List[string]()
+        let mut col = [string][]
         let mut w = strings.rune_count(c.name)
         let t = c.kind.name()
         if strings.rune_count(t) > w { w = strings.rune_count(t) }
@@ -527,9 +527,9 @@ pub fn (f: Frame) format() -> string {
     let mut out = ""
     out.push(f"shape: ({f.height}, {f.cols.len()})\n")
     out.push(rule("┌", "┬", "┐", "─", widths))
-    let mut names = List[string]()
-    let mut dashes = List[string]()
-    let mut types = List[string]()
+    let mut names = [string][]
+    let mut dashes = [string][]
+    let mut types = [string][]
     for c in f.cols {
         names.push(c.name.copy())
         dashes.push("---")
@@ -541,7 +541,7 @@ pub fn (f: Frame) format() -> string {
     out.push(rule("╞", "╪", "╡", "═", widths))
     let shown = rows.len() + if cut { 1 } else { 0 }
     for k in 0..shown {
-        let mut row = List[string]()
+        let mut row = [string][]
         for col in cells { row.push(col[k].copy()) }
         out.push(line(row, widths))
     }

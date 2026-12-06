@@ -25,16 +25,16 @@ import "math"
 
 // How many columns of the transposed b a block holds: 64 rows of k
 // elements stay in the cache while every row of a passes over them.
-fn block_cols() -> size { return 64 }
+fn block_cols() -> int { return 64 }
 
 // The size of a product, m * k * n, from which matmul splits its rows
 // across tasks, and the most tasks it splits them into.
-fn parallel_work() -> size { return 1 << 21 }
+fn parallel_work() -> int { return 1 << 21 }
 
-fn parallel_parts() -> size { return 16 }
+fn parallel_parts() -> int { return 16 }
 
 // b, a k by n matrix in row-major order, as an n by k one.
-fn transposed[T: numeric](b: []T, k: size, n: size) -> List[T] {
+fn transposed[T: numeric](b: []T, k: int, n: int) -> List[T] {
     let mut out = List[T].with_capacity(k * n)
     for j in 0..n {
         for p in 0..k { out.push(b[p * n + j]) }
@@ -59,7 +59,7 @@ fn fma_f64(x: f64, y: f64, z: f64) -> f64 { return math.fma(x, y, z) }
 fn dot_f32(a: []f32, b: []f32) -> f32 {
     let n = a.len()
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= n {
         acc = Simd[f32, 8].load(a, i).fma(Simd[f32, 8].load(b, i), acc)
         i += 8
@@ -74,12 +74,12 @@ fn dot_f32(a: []f32, b: []f32) -> f32 {
 
 // The dot products of a by the four rows of bt at off, off + k, off +
 // 2k and off + 3k, each in the order of dot_f32: a is read once for four.
-fn dot4_f32(a: []f32, bt: []f32, off: size, k: size) -> (f32, f32, f32, f32) {
+fn dot4_f32(a: []f32, bt: []f32, off: int, k: int) -> (f32, f32, f32, f32) {
     let mut c0 = Simd[f32, 8].splat(0.0)
     let mut c1 = Simd[f32, 8].splat(0.0)
     let mut c2 = Simd[f32, 8].splat(0.0)
     let mut c3 = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= k {
         let x = Simd[f32, 8].load(a, i)
         c0 = x.fma(Simd[f32, 8].load(bt, off + i), c0)
@@ -104,10 +104,10 @@ fn dot4_f32(a: []f32, bt: []f32, off: size, k: size) -> (f32, f32, f32, f32) {
 
 // Rows lo to hi of the product of a, m by k, by bt, the n by k
 // transpose of b: (hi - lo) * n elements.
-fn rows_f32(a: []f32, bt: []f32, k: size, n: size, lo: size, hi: size) -> List[f32] {
+fn rows_f32(a: []f32, bt: []f32, k: int, n: int, lo: int, hi: int) -> List[f32] {
     let mut out = List[f32].with_capacity((hi - lo) * n)
     for _ in 0..(hi - lo) * n { out.push(0.0) }
-    let mut jb: size = 0
+    let mut jb: int = 0
     while jb < n {
         let je = if jb + block_cols() < n { jb + block_cols() } else { n }
         for i in lo..hi {
@@ -134,7 +134,7 @@ fn rows_f32(a: []f32, bt: []f32, k: size, n: size, lo: size, hi: size) -> List[f
 
 // The product of a, m by k, by b, k by n or a vector of k, as matmul
 // gives it: its elements, m * n of them.
-fn matmul_f32(a: []f32, b: []f32, m: size, k: size, n: size, vector: bool) -> List[f32] {
+fn matmul_f32(a: []f32, b: []f32, m: int, k: int, n: int, vector: bool) -> List[f32] {
     let bt = if vector { copied(b) } else { transposed(b, k, n) }
     let parts = if m < parallel_parts() { m } else { parallel_parts() }
     if m * k * n < parallel_work() || parts < 2 {
@@ -146,7 +146,7 @@ fn matmul_f32(a: []f32, b: []f32, m: size, k: size, n: size, vector: bool) -> Li
 fn sum_f32(xs: []f32) -> f32 {
     let n = xs.len()
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= n {
         acc = acc + Simd[f32, 8].load(xs, i)
         i += 8
@@ -165,7 +165,7 @@ fn sum_f32(xs: []f32) -> f32 {
 // the lanes take them everywhere.
 fn max_f32(xs: []f32) -> f32 {
     let n = xs.len()
-    let mut i: size = 0
+    let mut i: int = 0
     let mut top = xs[0]
     if n >= 8 {
         let mut acc = Simd[f32, 8].load(xs, 0)
@@ -188,18 +188,18 @@ fn max_f32(xs: []f32) -> f32 {
 // The softmax of each line of n elements of xs, which holds lines of n
 // one after the other: the exponentials of the elements less the
 // line's max_f32, computed in f64 and rounded, over their sum_f32.
-fn softmax_f32(xs: []f32, n: size) -> List[f32] {
+fn softmax_f32(xs: []f32, n: int) -> List[f32] {
     let mut out = List[f32].with_capacity(xs.len())
     for _ in 0..xs.len() { out.push(0.0) }
     if n == 0 { return out }
-    let mut o: size = 0
+    let mut o: int = 0
     while o < xs.len() {
         let line = xs[o..o + n]
         let top = max_f32(line)
         for k in 0..n { out[o + k] = math.exp((line[k] - top) as f64) as f32 }
         let s = sum_f32(out[o..o + n])
         let d = Simd[f32, 8].splat(s)
-        let mut i: size = 0
+        let mut i: int = 0
         while i + 8 <= n {
             (Simd[f32, 8].load(out[..], o + i) / d).store(&out[..], o + i)
             i += 8
@@ -218,7 +218,7 @@ fn softmax_f32(xs: []f32, n: size) -> List[f32] {
 fn dot_f64(a: []f64, b: []f64) -> f64 {
     let n = a.len()
     let mut acc = Simd[f64, 4].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= n {
         acc = Simd[f64, 4].load(a, i).fma(Simd[f64, 4].load(b, i), acc)
         i += 4
@@ -233,12 +233,12 @@ fn dot_f64(a: []f64, b: []f64) -> f64 {
 
 // The dot products of a by the four rows of bt at off, off + k, off +
 // 2k and off + 3k, each in the order of dot_f64: a is read once for four.
-fn dot4_f64(a: []f64, bt: []f64, off: size, k: size) -> (f64, f64, f64, f64) {
+fn dot4_f64(a: []f64, bt: []f64, off: int, k: int) -> (f64, f64, f64, f64) {
     let mut c0 = Simd[f64, 4].splat(0.0)
     let mut c1 = Simd[f64, 4].splat(0.0)
     let mut c2 = Simd[f64, 4].splat(0.0)
     let mut c3 = Simd[f64, 4].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= k {
         let x = Simd[f64, 4].load(a, i)
         c0 = x.fma(Simd[f64, 4].load(bt, off + i), c0)
@@ -263,10 +263,10 @@ fn dot4_f64(a: []f64, bt: []f64, off: size, k: size) -> (f64, f64, f64, f64) {
 
 // Rows lo to hi of the product of a, m by k, by bt, the n by k
 // transpose of b: (hi - lo) * n elements.
-fn rows_f64(a: []f64, bt: []f64, k: size, n: size, lo: size, hi: size) -> List[f64] {
+fn rows_f64(a: []f64, bt: []f64, k: int, n: int, lo: int, hi: int) -> List[f64] {
     let mut out = List[f64].with_capacity((hi - lo) * n)
     for _ in 0..(hi - lo) * n { out.push(0.0) }
-    let mut jb: size = 0
+    let mut jb: int = 0
     while jb < n {
         let je = if jb + block_cols() < n { jb + block_cols() } else { n }
         for i in lo..hi {
@@ -293,7 +293,7 @@ fn rows_f64(a: []f64, bt: []f64, k: size, n: size, lo: size, hi: size) -> List[f
 
 // The product of a, m by k, by b, k by n or a vector of k, as matmul
 // gives it: its elements, m * n of them.
-fn matmul_f64(a: []f64, b: []f64, m: size, k: size, n: size, vector: bool) -> List[f64] {
+fn matmul_f64(a: []f64, b: []f64, m: int, k: int, n: int, vector: bool) -> List[f64] {
     let bt = if vector { copied(b) } else { transposed(b, k, n) }
     let parts = if m < parallel_parts() { m } else { parallel_parts() }
     if m * k * n < parallel_work() || parts < 2 {
@@ -305,7 +305,7 @@ fn matmul_f64(a: []f64, b: []f64, m: size, k: size, n: size, vector: bool) -> Li
 fn sum_f64(xs: []f64) -> f64 {
     let n = xs.len()
     let mut acc = Simd[f64, 4].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 4 <= n {
         acc = acc + Simd[f64, 4].load(xs, i)
         i += 4
@@ -324,7 +324,7 @@ fn sum_f64(xs: []f64) -> f64 {
 // the lanes take them everywhere.
 fn max_f64(xs: []f64) -> f64 {
     let n = xs.len()
-    let mut i: size = 0
+    let mut i: int = 0
     let mut top = xs[0]
     if n >= 4 {
         let mut acc = Simd[f64, 4].load(xs, 0)
@@ -347,18 +347,18 @@ fn max_f64(xs: []f64) -> f64 {
 // The softmax of each line of n elements of xs, which holds lines of n
 // one after the other: the exponentials of the elements less the
 // line's max_f64, computed in f64 and rounded, over their sum_f64.
-fn softmax_f64(xs: []f64, n: size) -> List[f64] {
+fn softmax_f64(xs: []f64, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(xs.len())
     for _ in 0..xs.len() { out.push(0.0) }
     if n == 0 { return out }
-    let mut o: size = 0
+    let mut o: int = 0
     while o < xs.len() {
         let line = xs[o..o + n]
         let top = max_f64(line)
         for k in 0..n { out[o + k] = math.exp(line[k] - top) }
         let s = sum_f64(out[o..o + n])
         let d = Simd[f64, 4].splat(s)
-        let mut i: size = 0
+        let mut i: int = 0
         while i + 4 <= n {
             (Simd[f64, 4].load(out[..], o + i) / d).store(&out[..], o + i)
             i += 4
@@ -382,7 +382,7 @@ fn widen_f16(xs: []f16) -> List[f32] {
     let n = xs.len()
     let mut out = List[f32].with_capacity(n)
     for _ in 0..n { out.push(0.0) }
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= n {
         (Simd[f16, 8].load(xs, i) as Simd[f32, 8]).store(&out[..], i)
         i += 8
@@ -395,7 +395,7 @@ fn widen_bf16(xs: []bf16) -> List[f32] {
     let n = xs.len()
     let mut out = List[f32].with_capacity(n)
     for _ in 0..n { out.push(0.0) }
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= n {
         (Simd[bf16, 8].load(xs, i) as Simd[f32, 8]).store(&out[..], i)
         i += 8
@@ -408,7 +408,7 @@ fn narrow_f16(xs: []f32) -> List[f16] {
     let n = xs.len()
     let mut out = List[f16].with_capacity(n)
     for _ in 0..n { out.push(f16()) }
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= n {
         (Simd[f32, 8].load(xs, i) as Simd[f16, 8]).store(&out[..], i)
         i += 8
@@ -421,7 +421,7 @@ fn narrow_bf16(xs: []f32) -> List[bf16] {
     let n = xs.len()
     let mut out = List[bf16].with_capacity(n)
     for _ in 0..n { out.push(bf16()) }
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= n {
         (Simd[f32, 8].load(xs, i) as Simd[bf16, 8]).store(&out[..], i)
         i += 8

@@ -26,7 +26,7 @@ fn (c: Column) valid_word(w: size) -> u64 {
 // The validity of a row of n that is valid in both a and b, as a
 // bitmap and the count of nulls; empty and zero when there are none.
 fn both_valid(a: Column, b: Column, n: size) -> (List[u64], size) {
-    if a.nulls == 0 && b.nulls == 0 { return (List[u64](), 0) }
+    if a.nulls == 0 && b.nulls == 0 { return ([u64][], 0) }
     let words = (n + 63) / 64
     let mut out = List[u64].with_capacity(words)
     let mut ones = 0
@@ -38,7 +38,7 @@ fn both_valid(a: Column, b: Column, n: size) -> (List[u64], size) {
         out.push(v)
     }
     let nulls = n - ones as size
-    if nulls == 0 { return (List[u64](), 0) }
+    if nulls == 0 { return ([u64][], 0) }
     return (out, nulls)
 }
 
@@ -373,12 +373,12 @@ fn (c: Column) gather(keep: []size) -> Column {
             buf.text = text
         }
     }
-    if c.nulls == 0 { return column_of(c.name, c.kind, buf, List[u64](), n, 0) }
+    if c.nulls == 0 { return column_of(c.name, c.kind, buf, [u64][], n, 0) }
     let mut valid = List.filled((n + 63) / 64, 0 as u64)
     let mut nulls: size = 0
     for k in 0..n {
         if bit(c.buf.valid, c.start + keep[k]) { valid[k / 64] = valid[k / 64] | ((1 as u64) << (k % 64)) } else { nulls += 1 }
     }
-    if nulls == 0 { valid = List[u64]() }
+    if nulls == 0 { valid = [u64][] }
     return column_of(c.name, c.kind, buf, valid, n, nulls)
 }

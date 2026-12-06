@@ -12,12 +12,12 @@ struct Counter { n: int }
     mut next: Option[borrow Node]
 }
 
-fn ring(a: arena.Arena, n: int) -> size {
+fn ring(a: arena.Arena, n: int) -> int {
     let first = a.make(Node{ name: "first", tags: List.filled(4, 1), count: ref Counter{ n: 0 }, next: None })
     let mut last = first
-    let mut total: size = 0
+    let mut total: int = 0
     for i in 0..n {
-        let node = a.make(Node{ name: f"node {i}", tags: List.filled((i % 8) as size, i), count: ref Counter{ n: i }, next: None })
+        let node = a.make(Node{ name: f"node {i}", tags: List.filled((i % 8) as int, i), count: ref Counter{ n: i }, next: None })
         last.next = Some(node)
         last = node
         total += node.tags.len()

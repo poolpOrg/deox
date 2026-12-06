@@ -187,19 +187,20 @@ fn fields(m: mut Machine) {
     }
 }
 
-// A loop holds what it iterates, whatever it binds, and a borrow taken
-// in one round holds until the round ends.
+// A loop over a list of values walks a copy once its body changes the
+// list (#608 step 9c); a borrow taken in one round holds until the
+// round ends.
 fn loops(m: mut Machine) {
     for item in m.list {
         m.count += 1
-        m.list.push(Noisy{ name: item.name.copy() })  // ERROR "cannot call push on m.list while item borrows m.list"
+        m.list.push(Noisy{ name: item.name.copy() })
     }
     for n in m.nums {
-        m.nums.push(n)  // ERROR "cannot call push on m.nums while the for loop borrows m.nums"
-        m.reset()       // ERROR "cannot call reset on m while the for loop borrows m.nums"
+        m.nums.push(n)
+        m.reset()
     }
     for _ in m.nums {
-        m.nums.clear()  // ERROR "cannot call clear on m.nums while the for loop borrows m.nums"
+        m.nums.clear()
     }
     for i in 0..3 {
         let e = m.list.get(i as size) or break

@@ -11,7 +11,7 @@ import "math"
 /// matrix-free one.
 pub interface Operator {
     /// The size of the square matrix.
-    fn n() -> size
+    fn n() -> int
     /// y = A x, replacing y.
     fn apply(x: []f64, y: mut []f64)
 }
@@ -31,9 +31,9 @@ pub struct Tol {
     pub atol: f64
     /// The iterations allowed, 0 for SciPy's 10 n. For GMRES, its
     /// restarts, as SciPy counts them.
-    pub max_iter: size
+    pub max_iter: int
     /// GMRES's inner iterations between restarts, SciPy's 20.
-    pub restart: size
+    pub restart: int
 }
 
 /// What an iterative solver found.
@@ -42,7 +42,7 @@ pub struct Solved {
     pub x: List[f64]
     /// The iterations it took: CG's, or GMRES's inner ones, as SciPy's
     /// callback counts them.
-    pub iterations: size
+    pub iterations: int
     /// The norm of the last residual, b - A x.
     pub residual: f64
 }
@@ -57,13 +57,13 @@ pub fn tol(rtol: f64, atol: f64) -> Tol {
 }
 
 /// The tolerance with GMRES restarting every k inner iterations.
-pub fn (t: Tol) restart(k: size) -> Tol {
+pub fn (t: Tol) restart(k: int) -> Tol {
     if k == 0 { panic("sparse: a restart of 0 iterations") }
     return Tol{ rtol: t.rtol, atol: t.atol, max_iter: t.max_iter, restart: k }
 }
 
 /// The tolerance with at most n iterations.
-pub fn (t: Tol) max_iter(n: size) -> Tol {
+pub fn (t: Tol) max_iter(n: int) -> Tol {
     return Tol{ rtol: t.rtol, atol: t.atol, max_iter: n, restart: t.restart }
 }
 
@@ -108,12 +108,12 @@ pub fn (m: Jacobi) solve(r: []f64, z: mut []f64) {
 /// An incomplete LU with A's own pattern, ILU(0): L and U are where A
 /// is, and the fill an LU would make is dropped.
 pub struct Ilu0 {
-    n: size
-    ptr: List[size]
+    n: int
+    ptr: List[int]
     idx: List[u32]
     // L's below the diagonal, unit diagonal implied, and U's from it.
     val: List[f64]
-    diag: List[size]
+    diag: List[int]
 }
 
 /// The ILU(0) of a, square, by rows (the IKJ order). ZeroDiagonal
@@ -125,37 +125,37 @@ pub fn Ilu0.of(a: Csr[f64]) -> Ilu0! {
     let idx = a.indices()
     let mut val = List[f64].with_capacity(a.nnz())
     for v in a.values() { val.push(v) }
-    let mut diag = List[size].with_capacity(n)
+    let mut diag = List[int].with_capacity(n)
     for i in 0..n {
         let mut at = ptr[i + 1]
         for p in ptr[i]..ptr[i + 1] {
-            if idx[p] as size == i { at = p }
+            if idx[p] as int == i { at = p }
         }
         if at == ptr[i + 1] { return Err(Error.ZeroDiagonal(i)) }
         diag.push(at)
     }
     // Where each column of row i is, for the updates.
-    let mut where = List[size].with_capacity(n)
+    let mut where = List[int].with_capacity(n)
     let none = a.nnz()
     for _ in 0..n { where.push(none) }
     for i in 0..n {
-        for p in ptr[i]..ptr[i + 1] { where[idx[p] as size] = p }
+        for p in ptr[i]..ptr[i + 1] { where[idx[p] as int] = p }
         for p in ptr[i]..diag[i] {
-            let k = idx[p] as size
+            let k = idx[p] as int
             if val[diag[k]] == 0.0 { return Err(Error.ZeroDiagonal(k)) }
             val[p] = val[p] / val[diag[k]]
             let lik = val[p]
             for q in diag[k] + 1..ptr[k + 1] {
-                let w = where[idx[q] as size]
+                let w = where[idx[q] as int]
                 if w != none {
                     val[w] = val[w] - lik * val[q]
                 }
             }
         }
-        for p in ptr[i]..ptr[i + 1] { where[idx[p] as size] = none }
+        for p in ptr[i]..ptr[i + 1] { where[idx[p] as int] = none }
         if val[diag[i]] == 0.0 { return Err(Error.ZeroDiagonal(i)) }
     }
-    let mut ps = List[size]()
+    let mut ps = List[int]()
     for p in ptr { ps.push(p) }
     let mut is = List[u32]()
     for i in idx { is.push(i) }
@@ -167,7 +167,7 @@ pub fn (m: Ilu0) solve(r: []f64, z: mut []f64) {
     for i in 0..m.n {
         let mut s = r[i]
         for p in m.ptr[i]..m.diag[i] {
-            s = s - m.val[p] * z[m.idx[p] as size]
+            s = s - m.val[p] * z[m.idx[p] as int]
         }
         z[i] = s
     }
@@ -176,13 +176,13 @@ pub fn (m: Ilu0) solve(r: []f64, z: mut []f64) {
         i -= 1
         let mut s = z[i]
         for p in m.diag[i] + 1..m.ptr[i + 1] {
-            s = s - m.val[p] * z[m.idx[p] as size]
+            s = s - m.val[p] * z[m.idx[p] as int]
         }
         z[i] = s / m.val[m.diag[i]]
     }
 }
 
-fn square(a: Csr[f64], what: string) -> size {
+fn square(a: Csr[f64], what: string) -> int {
     let (rows, cols) = a.shape()
     if rows != cols {
         panic(f"sparse: {what} of a matrix of {rows} by {cols}: it takes a square one")
@@ -270,7 +270,7 @@ pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> So
     if norm(r[..]) < atol {
         return Ok(Solved{ x: x, iterations: 0, residual: norm(r[..]) })
     }
-    let mut inner: size = 0
+    let mut inner: int = 0
     let mut rnorm = 0.0
     for _ in 0..max_iter {
         m.solve(r[..], &v[0][..])
@@ -279,7 +279,7 @@ pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> So
         for k in 0..restart + 1 { s[k] = 0.0 }
         s[0] = first
         let mut breakdown = false
-        let mut col: size = 0
+        let mut col: int = 0
         for c in 0..restart {
             col = c
             a.apply(v[c][..], &av[..])
@@ -370,13 +370,13 @@ fn lartg(f: f64, g: f64) -> (f64, f64, f64) {
     return (c, g / r, r)
 }
 
-fn want_len(n: size, got: size, what: string) {
+fn want_len(n: int, got: int, what: string) {
     if got != n {
         panic(f"sparse: {what} of an operator of {n} with b of {got}")
     }
 }
 
-fn zeros(n: size) -> List[f64] {
+fn zeros(n: int) -> List[f64] {
     let mut l = List[f64].with_capacity(n)
     for _ in 0..n { l.push(0.0) }
     return l

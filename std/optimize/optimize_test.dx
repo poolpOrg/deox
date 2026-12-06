@@ -64,7 +64,7 @@ import "units/si"
         "optimize: Newton's system is singular at iteration 3",
         "optimize: f is not finite at 0.25",
     ]
-    for i in 0..(5 as size) {
+    for i in 0..(5 as int) {
         assert(cases[i].message() == want[i], cases[i].message())
     }
 }

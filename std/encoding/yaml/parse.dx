@@ -7,17 +7,17 @@ struct Anchor {
     value: Value
     // The text of a scalar, which an alias to it as a key needs.
     text: string?
-    nodes: size
+    nodes: int
 }
 
 struct Parser {
     s: string
     toks: List[Tok]
-    pos: size
+    pos: int
     anchors: List[Anchor]
     // The nodes made so far, aliases' copies included, against budget.
-    nodes: size
-    budget: size
+    nodes: int
+    budget: int
 }
 
 fn (p: Parser) tok() -> Tok {
@@ -80,15 +80,15 @@ fn what(kind: int) -> string {
 }
 
 // The number of nodes in v.
-fn count(v: Value) -> size {
+fn count(v: Value) -> int {
     return match v {
         Seq(xs) => {
-            let mut n: size = 1
+            let mut n: int = 1
             for x in xs { n += count(x) }
             n
         }
         Map(m)  => {
-            let mut n: size = 1
+            let mut n: int = 1
             for x in m.vals { n += count(x) }
             n
         }
@@ -96,13 +96,13 @@ fn count(v: Value) -> size {
     }
 }
 
-fn (p: mut Parser) made(n: size) -> ()! {
+fn (p: mut Parser) made(n: int) -> ()! {
     p.nodes += n
     if p.nodes > p.budget { return p.err(f"the aliases expand to more than {p.budget} nodes, which a text of {p.s.len()} bytes may hold") }
     return Ok
 }
 
-fn (p: Parser) find_anchor(name: string) -> size? {
+fn (p: Parser) find_anchor(name: string) -> int? {
     let mut i = p.anchors.len()
     while i > 0 {
         i -= 1
@@ -119,7 +119,7 @@ fn (p: Parser) find_anchor(name: string) -> size? {
 // ---------------------------------------------------------------------
 // Scalars by the core schema
 
-fn all_digits(s: string, from: size, base: int) -> bool {
+fn all_digits(s: string, from: int, base: int) -> bool {
     if from >= s.len() { return false }
     for i in from..s.len() {
         let d = hex(s[i])
@@ -143,7 +143,7 @@ fn bool_word(s: string) -> bool? {
 fn int_word(s: string) -> i64?? {
     if strings.starts_with(s, "0o") && all_digits(s, 2, 8) { return Some(match strings.parse_int_base(s[2..], 8) { Some(n) => Some(n as i64), None => None }) }
     if strings.starts_with(s, "0x") && all_digits(s, 2, 16) { return Some(match strings.parse_int_base(s[2..], 16) { Some(n) => Some(n as i64), None => None }) }
-    let from: size = if s.len() > 0 && (s[0] == '-' || s[0] == '+') { 1 } else { 0 }
+    let from: int = if s.len() > 0 && (s[0] == '-' || s[0] == '+') { 1 } else { 0 }
     if !all_digits(s, from, 10) { return None }
     let digits = if s.len() > 0 && s[0] == '+' { s[1..].copy() } else { s.copy() }
     return Some(match strings.parse_int(digits) { Some(n) => Some(n as i64), None => None })
@@ -152,13 +152,13 @@ fn int_word(s: string) -> i64?? {
 // A float by the core schema: [-+]?(.d+|d+(.d*)?)([eE][-+]?d+)?, and
 // .inf, -.inf and .nan in their three spellings.
 fn float_word(s: string) -> f64? {
-    let mut i: size = 0
+    let mut i: int = 0
     let neg = s.len() > 0 && s[0] == '-'
     if s.len() > 0 && (s[0] == '-' || s[0] == '+') { i = 1 }
     let rest = s[i..].copy()
     if rest == ".inf" || rest == ".Inf" || rest == ".INF" { return Some(if neg { -1.0 / 0.0 } else { 1.0 / 0.0 }) }
     if i == 0 && (s == ".nan" || s == ".NaN" || s == ".NAN") { return Some(0.0 / 0.0) }
-    let mut digits: size = 0
+    let mut digits: int = 0
     while i < s.len() && s[i] >= '0' && s[i] <= '9' {
         i += 1
         digits += 1
@@ -249,13 +249,13 @@ fn (p: mut Parser) properties() -> (Tok?, string)! {
 
 // A node, or an empty one where none is: after a key with no value,
 // or a - with nothing after it.
-fn (p: mut Parser) node(block: bool, indentless: bool, depth: size) -> Value! {
+fn (p: mut Parser) node(block: bool, indentless: bool, depth: int) -> Value! {
     let (v, _) = p.node_text(block, indentless, depth)?
     return Ok(v)
 }
 
 // A node, and its text when it is a scalar.
-fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: size) -> (Value, string?)! {
+fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: int) -> (Value, string?)! {
     let start = p.tok()
     if depth > max_depth { return Err(TooDeep(line: start.line, column: start.column, at: start.at, limit: max_depth)) }
     if p.is(t_alias) {
@@ -311,7 +311,7 @@ fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: size) -> (Val
 }
 
 // A key: a scalar, or an alias to one, as its text.
-fn (p: mut Parser) key(depth: size) -> (string, size)! {
+fn (p: mut Parser) key(depth: int) -> (string, int)! {
     let start = p.tok()
     if p.is(t_fseq_start) || p.is(t_fmap_start) || p.is(t_bseq_start) || p.is(t_bmap_start) || p.is(t_block_entry) {
         return p.err("a key is a scalar: a sequence or a mapping cannot be one")
@@ -332,7 +332,7 @@ fn (p: mut Parser) key(depth: size) -> (string, size)! {
     }
 }
 
-fn (p: Parser) insert_key(m: mut Mapping, key: string, line: size, v: own Value, at: Tok) -> ()! {
+fn (p: Parser) insert_key(m: mut Mapping, key: string, line: int, v: own Value, at: Tok) -> ()! {
     if let Some(i) = m.index.get(key) {
         return p.err_at(at, f"the key {quote(key)} is given twice in a mapping, first on line {m.lines.get(i) or 0}")
     }
@@ -343,7 +343,7 @@ fn (p: Parser) insert_key(m: mut Mapping, key: string, line: size, v: own Value,
     return Ok
 }
 
-fn (p: mut Parser) block_seq(depth: size) -> List[Value]! {
+fn (p: mut Parser) block_seq(depth: int) -> List[Value]! {
     p.next()
     let mut xs = List[Value]()
     loop {
@@ -365,7 +365,7 @@ fn (p: mut Parser) block_seq(depth: size) -> List[Value]! {
     }
 }
 
-fn (p: mut Parser) indentless_seq(depth: size) -> List[Value]! {
+fn (p: mut Parser) indentless_seq(depth: int) -> List[Value]! {
     let mut xs = List[Value]()
     while p.is(t_block_entry) {
         p.next()
@@ -379,7 +379,7 @@ fn (p: mut Parser) indentless_seq(depth: size) -> List[Value]! {
     return Ok(xs)
 }
 
-fn (p: mut Parser) block_map(depth: size) -> Mapping! {
+fn (p: mut Parser) block_map(depth: int) -> Mapping! {
     p.next()
     let mut m = mapping()
     loop {
@@ -411,7 +411,7 @@ fn (p: mut Parser) block_map(depth: size) -> Mapping! {
     }
 }
 
-fn (p: mut Parser) flow_seq(depth: size) -> List[Value]! {
+fn (p: mut Parser) flow_seq(depth: int) -> List[Value]! {
     let open = p.tok()
     p.next()
     let mut xs = List[Value]()
@@ -458,7 +458,7 @@ fn (p: mut Parser) flow_seq(depth: size) -> List[Value]! {
     }
 }
 
-fn (p: mut Parser) flow_map(depth: size) -> Mapping! {
+fn (p: mut Parser) flow_map(depth: int) -> Mapping! {
     let open = p.tok()
     p.next()
     let mut m = mapping()
@@ -537,8 +537,8 @@ fn (p: mut Parser) documents() -> List[Value]! {
     }
 }
 
-fn bad_utf8(s: string) -> size? {
-    let mut i: size = 0
+fn bad_utf8(s: string) -> int? {
+    let mut i: int = 0
     while i < s.len() {
         if s[i] < 0x80 {
             i += 1

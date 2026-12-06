@@ -27,7 +27,7 @@ fn (r: mut Xor) next() -> u64 {
 fn (r: mut Xor) below(n: u64) -> u64 { return r.next() % n }
 
 /// A signed integer of up to bits bits, zero one time in four.
-fn (r: mut Xor) int(bits: size) -> bigint.Int {
+fn (r: mut Xor) int(bits: int) -> bigint.Int {
     if r.below(4) == 0 { return bigint.zero() }
     let mut x = bigint.zero()
     for _ in 0..(bits + 63) / 64 { x = x.shl(64).add(bigint.from_u64(r.next())) }
@@ -35,10 +35,10 @@ fn (r: mut Xor) int(bits: size) -> bigint.Int {
     return if r.next() & 1 == 1 { x.neg() } else { x }
 }
 
-let qq_bits: [4]size = [1, 2, 4, 8]
+let qq_bits: [4]int = [1, 2, 4, 8]
 
 fn qq_entry(r: mut Xor) -> rational.Rational {
-    let num = r.int(qq_bits[r.below(4) as size])
+    let num = r.int(qq_bits[r.below(4) as int])
     let den = bigint.from_u64(1 + r.below(12))
     return rational.from_ratio(num, den) or panic("a zero denominator")
 }
@@ -49,15 +49,15 @@ fn gf_entry[M: u64](r: mut Xor) -> ntheory.Mod[M] { return ntheory.of[M](r.next(
 /// maxn columns; one time in three with two rows or more, its last row
 /// a combination of two others, so the rank falls short.
 fn draw[T: ring + equatable + copyable + formattable](r: mut Xor, maxn: u64, entry: fn(mut Xor) -> T) -> Matrix[T] {
-    let nr = (1 + r.below(maxn)) as size
-    let nc = if r.below(2) == 0 { nr } else { (1 + r.below(maxn)) as size }
+    let nr = (1 + r.below(maxn)) as int
+    let nc = if r.below(2) == 0 { nr } else { (1 + r.below(maxn)) as int }
     let mut es = List[T]()
     for _ in 0..nr * nc { es.push(entry(&r)) }
     if nr >= 2 && r.below(3) == 0 {
         let a = entry(&r)
         let b = entry(&r)
-        let i = r.below((nr - 1) as u64) as size
-        let j = r.below((nr - 1) as u64) as size
+        let i = r.below((nr - 1) as u64) as int
+        let j = r.below((nr - 1) as u64) as int
         for k in 0..nc {
             let v = a * es[i * nc + k] + b * es[j * nc + k]
             es[(nr - 1) * nc + k] = v
@@ -127,11 +127,11 @@ fn mix(h: u64, s: string) -> u64 {
 
 /// Draws count cases of one kind from seed and compares the checksum of
 /// each block of 50 with SymPy's.
-fn agree(name: string, seed: u64, count: size, sums: []u64, draw_case: fn(mut Xor) -> string) {
+fn agree(name: string, seed: u64, count: int, sums: []u64, draw_case: fn(mut Xor) -> string) {
     let mut r = Xor{ s: seed }
     let mut h: u64 = 0xcbf29ce484222325
-    let mut block: size = 0
-    let mut bad: size = 0
+    let mut block: int = 0
+    let mut bad: int = 0
     for i in 0..count {
         h = mix(h, draw_case(&r) + "\n")
         if (i + 1) % 50 == 0 || i + 1 == count {
@@ -165,9 +165,9 @@ fn agree(name: string, seed: u64, count: size, sums: []u64, draw_case: fn(mut Xo
 // unimodular, and an LLL basis is t * a for a unimodular t, spanning
 // the same lattice, its Hermite form unchanged.
 
-let zz_bits: [6]size = [1, 2, 4, 8, 16, 64]
+let zz_bits: [6]int = [1, 2, 4, 8, 16, 64]
 
-fn zz_entry(r: mut Xor) -> bigint.Int { return r.int(zz_bits[r.below(6) as size]) }
+fn zz_entry(r: mut Xor) -> bigint.Int { return r.int(zz_bits[r.below(6) as int]) }
 
 fn unimodular(u: Matrix[bigint.Int]) -> bool {
     return det_bareiss(u).abs() == bigint.one()
@@ -245,8 +245,8 @@ fn zz_case(r: mut Xor) -> string {
 }
 
 fn zzdet_case(r: mut Xor) -> string {
-    let n = (12 + r.below(5)) as size
-    let bits = zz_bits[r.below(6) as size]
+    let n = (12 + r.below(5)) as int
+    let bits = zz_bits[r.below(6) as int]
     let mut es = List[bigint.Int]()
     for _ in 0..n * n { es.push(r.int(bits)) }
     let a = from_list(n, n, es)

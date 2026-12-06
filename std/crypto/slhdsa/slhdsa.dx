@@ -361,7 +361,7 @@ fn (c: Ctx) prf_msg(opt_rand: Node, m: string) -> Node {
 // SHA2, MGF1 over R || PK.seed || SHA-X(R || PK.seed || PK.root || M).
 fn (c: Ctx) h_msg(r: Node, m: string) -> List[Secret[u8]] {
     let n = c.p.n
-    let mut out = List[Secret[u8]]()
+    let mut out = [Secret[u8]][]
     if c.p.shake {
         let mut x = sha3.new_shake256()
         x.update_secret(r.v[0..n])
@@ -426,7 +426,7 @@ fn reveal(x: Node, n: size, out: mut List[u8]) {
 
 // base_2b (Algorithm 4) of public bytes: out_len numbers of b bits.
 fn base_2b(x: []u8, b: size, out_len: size) -> List[u32] {
-    let mut out = List[u32]()
+    let mut out = [u32][]
     let mut at: size = 0
     let mut bits: size = 0
     let mut total: u64 = 0
@@ -447,7 +447,7 @@ fn base_2b(x: []u8, b: size, out_len: size) -> List[u32] {
 // is a FORS public key or an XMSS root, public by the algorithm.
 fn digits(c: Ctx, m: Node) -> List[u32] {
     let n = c.p.n
-    let mut b = List[u8]()
+    let mut b = [u8][]
     for i in 0..n { b.push(declassify(m.v[i])) }
     let mut msg = base_2b(b[..], 4, 2 * n)
     let mut csum: u32 = 0
@@ -476,7 +476,7 @@ fn (c: Ctx) wots_pk(adrs: mut Adrs) -> Node {
     let mut sk_adrs = adrs
     sk_adrs.kind(wots_prf)
     sk_adrs.keypair(adrs.keypair_of())
-    let mut tmp = List[Node]()
+    let mut tmp = [Node][]
     for i in 0..l {
         sk_adrs.chain(i as u32)
         let sk = c.prf(sk_adrs)
@@ -506,7 +506,7 @@ fn (c: Ctx) wots_sign(m: Node, adrs: mut Adrs, sig: mut List[Node]) {
 // wots_pkFromSig (Algorithm 8): sig holds the len values from at.
 fn (c: Ctx) wots_pk_from_sig(sig: []Node, m: Node, adrs: mut Adrs) -> Node {
     let msg = digits(c, m)
-    let mut tmp = List[Node]()
+    let mut tmp = [Node][]
     for i in 0..msg.len() {
         adrs.chain(i as u32)
         tmp.push(c.chain(sig[i], msg[i], 15 - msg[i], &adrs))
@@ -536,7 +536,7 @@ fn (c: Ctx) xmss_node(i: u32, z: u32, adrs: mut Adrs) -> Node {
 // xmss_sign (Algorithm 10): the WOTS+ signature of m by leaf idx, then
 // the authentication path, appended to sig.
 fn (c: Ctx) xmss_sign(m: Node, idx: u32, adrs: mut Adrs, sig: mut List[Node]) {
-    let mut auth = List[Node]()
+    let mut auth = [Node][]
     for j in 0..c.p.hp as u32 {
         let k = (idx >> j) ^ 1
         auth.push(c.xmss_node(k, j, &adrs))
@@ -658,7 +658,7 @@ fn (c: Ctx) fors_sign(md: []u8, adrs: mut Adrs, sig: mut List[Node]) {
 fn (c: Ctx) fors_pk_from_sig(sig: []Node, md: []u8, adrs: mut Adrs) -> Node {
     let a = c.p.a
     let indices = base_2b(md, a, c.p.k)
-    let mut roots = List[Node]()
+    let mut roots = [Node][]
     for i in 0..c.p.k {
         let at = i * (a + 1)
         adrs.height(0)
@@ -699,7 +699,7 @@ fn public_digest(p: Params, d: List[Secret[u8]]) -> Digest {
     let ka = (p.k * p.a + 7) / 8
     let ht = (p.h - p.h / p.d + 7) / 8
     let hl = (p.h / p.d + 7) / 8
-    let mut md = List[u8]()
+    let mut md = [u8][]
     for i in 0..ka { md.push(declassify(d[i])) }
     let mut t: u64 = 0
     for i in 0..ht { t = (t << 8) | declassify(d[ka + i]) as u64 }
@@ -761,7 +761,7 @@ pub fn private_key(set: Set, b: string) -> PrivateKey! {
     let p = params(set)
     if b.len() != 4 * p.n { return Err(KeyLength(want: 4 * p.n, got: b.len())) }
     let sk = keygen(set, node_of(b, 0, p.n), node_of(b, p.n, p.n), seed_of(b, 2 * p.n, p.n))
-    let mut root = List[u8]()
+    let mut root = [u8][]
     reveal(sk.c.pk_root, p.n, &root)
     for i in 0..p.n {
         if root[i] != b[3 * p.n + i] { return Err(Inconsistent) }
@@ -785,7 +785,7 @@ pub fn (pk: PublicKey) set() -> Set { return pk.set }
 /// The public half.
 pub fn (sk: PrivateKey) public_key() -> PublicKey {
     let n = sk.c.p.n
-    let mut out = List[u8]()
+    let mut out = [u8][]
     for i in 0..n { out.push(sk.c.pk_seed[i]) }
     reveal(sk.c.pk_root, n, &out)
     return PublicKey{ set: sk.set, b: bytes_of(out) }
@@ -794,7 +794,7 @@ pub fn (sk: PrivateKey) public_key() -> PublicKey {
 /// The 4n bytes of the key, SK.seed || SK.prf || PK.seed || PK.root.
 pub fn (sk: PrivateKey) bytes() -> string {
     let n = sk.c.p.n
-    let mut out = List[u8]()
+    let mut out = [u8][]
     reveal(sk.c.sk_seed, n, &out)
     reveal(sk.c.sk_prf, n, &out)
     for i in 0..n { out.push(sk.c.pk_seed[i]) }
@@ -834,13 +834,13 @@ fn sign_with(c: Ctx, m: string, opt: Node) -> string {
     let p = c.p
     let r = c.prf_msg(opt, m)
     let d = public_digest(p, c.h_msg(r, m))
-    let mut out = List[u8]()
+    let mut out = [u8][]
     reveal(r, p.n, &out)
     let mut adrs = Adrs{ b: [32]u8{} }
     adrs.tree(d.idx_tree)
     adrs.kind(fors_tree)
     adrs.keypair(d.idx_leaf)
-    let mut sig = List[Node]()
+    let mut sig = [Node][]
     c.fors_sign(d.md[..], &adrs, &sig)
     let pk_fors = c.fors_pk_from_sig(sig[..], d.md[..], &adrs)
     c.ht_sign(pk_fors, d.idx_tree, d.idx_leaf, &sig)
@@ -858,7 +858,7 @@ pub fn (pk: PublicKey) verify_internal(m: string, sig: string) -> bool {
     c.pk_root = node_of(pk.b, n, n)
     let r = node_of(sig, 0, n)
     let d = public_digest(p, c.h_msg(r, m))
-    let mut nodes = List[Node]()
+    let mut nodes = [Node][]
     let mut at = n
     while at < sig.len() {
         nodes.push(node_of(sig, at, n))

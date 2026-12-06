@@ -10,7 +10,7 @@ import "strings"
 
 struct System {
     name: string
-    n: size
+    n: int
     lines: Map[string, List[f64]]
 }
 
@@ -21,7 +21,7 @@ fn systems() -> List[System] {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            c = System{ name: w[1].copy(), n: (strings.parse_int(w[2]) or 0) as size, lines: Map[string, List[f64]]() }
+            c = System{ name: w[1].copy(), n: (strings.parse_int(w[2]) or 0) as int, lines: Map[string, List[f64]]() }
         } else if w[0] == "end" {
             out.push(c.copy())
         } else {
@@ -48,7 +48,7 @@ fn (c: System) matrix() -> Csr[f64] {
     let val = c.get("a_val")
     let mut b = builder[f64](c.n, c.n)
     for i in 0..c.n {
-        for p in (ptr[i] as size)..(ptr[i + 1] as size) { b.push(i, idx[p] as size, val[p]) }
+        for p in (ptr[i] as int)..(ptr[i + 1] as int) { b.push(i, idx[p] as int, val[p]) }
     }
     return b.to_csr()
 }
@@ -64,7 +64,7 @@ fn close(what: string, got: []f64, want: []f64, rel: f64) {
     }
 }
 
-fn iterations(what: string, got: size, want: f64) {
+fn iterations(what: string, got: int, want: f64) {
     let w = want as int
     let g = got as int
     if g != w {
@@ -80,8 +80,8 @@ fn iterations(what: string, got: size, want: f64) {
         let b = c.get("b")
         let f = lu(a.to_csc())?
         close(f"{c.name}: lu", f.solve(b[..])[..], c.get("x")[..], 1e-12)
-        let mmd = c.get("nnz_mmd")[0] as size
-        let colamd = c.get("nnz_colamd")[0] as size
+        let mmd = c.get("nnz_mmd")[0] as int
+        let colamd = c.get("nnz_colamd")[0] as int
         assert(f.nnz() * 100 <= mmd * 101, f"{c.name}: a fill of {f.nnz()}, more than 1% over SuperLU's {mmd}")
         let t = tol(1e-10, 0.0)
         let jac = Jacobi.of(a)?

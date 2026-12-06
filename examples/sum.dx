@@ -66,7 +66,7 @@ fn worker(jobs: own chan string, results: own chan Done, algo: Algo) {
 
 // expand turns the paths into files, walking the directories.
 fn expand(paths: List[string]) -> Result[List[string], io.Error] {
-    let mut files = List[string]()
+    let mut files = [string][]
     for p in paths {
         if os.is_dir(p) {
             for f in os.walk(p)? {
@@ -85,7 +85,7 @@ fn hash_all(files: own List[string], workers: int, algo: Algo) -> List[Done] {
     let jobs = chan string(64)
     let results = chan Done(64)
     let n = files.len()
-    let mut out = List[Done]()
+    let mut out = [Done][]
     with s = task.scope() {
         for _ in 0..workers {
             s.start(fn() {
@@ -125,8 +125,8 @@ fn report(done: List[Done]) -> bool {
 // check reads `digest  name` lines and hashes each name again. It
 // prints a verdict per file, or only the bad ones when quiet.
 fn check(list: string, workers: int, quiet: bool, algo: Algo) -> Result[bool, io.Error] {
-    let mut want = Map[string, string]()
-    let mut files = List[string]()
+    let mut want = [string, string]{}
+    let mut files = [string][]
     for line in os.read_lines(list)? {
         let parts = strings.split_n(line, "  ", 2)
         if parts.len() != 2 { continue }
@@ -157,13 +157,13 @@ fn selftest() -> Result[(), io.Error] {
     for i in 0..40 {
         os.write_file(f"sub/deep/f{i:02}", strings.repeat(f"line {i}\n", (i * 100) as size))?
     }
-    let mut roots = List[string]()
+    let mut roots = [string][]
     roots.push("abc")
     roots.push("empty")
     roots.push("sub")
     let done = hash_all(expand(roots)?, 8, Sha256)
     print(f"{done.len()} files")
-    let mut lines = List[string]()
+    let mut lines = [string][]
     for d in done {
         match d.outcome {
             Digest(hex) => {

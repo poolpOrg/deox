@@ -4,11 +4,11 @@
 // kernels_tasks.dx splits them across tasks where there are some.
 
 // Rows 0 to m of the product, in one pass whatever parts says.
-fn split_rows_f32(a: []f32, bt: own List[f32], k: size, n: size, m: size, parts: size) -> List[f32] {
+fn split_rows_f32(a: []f32, bt: own List[f32], k: int, n: int, m: int, parts: int) -> List[f32] {
     return rows_f32(a, bt[..], k, n, 0, m)
 }
 
 // Rows 0 to m of the product, in one pass whatever parts says.
-fn split_rows_f64(a: []f64, bt: own List[f64], k: size, n: size, m: size, parts: size) -> List[f64] {
+fn split_rows_f64(a: []f64, bt: own List[f64], k: int, n: int, m: int, parts: int) -> List[f64] {
     return rows_f64(a, bt[..], k, n, 0, m)
 }

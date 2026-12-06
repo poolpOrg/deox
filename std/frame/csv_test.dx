@@ -21,7 +21,7 @@ struct Ledger {
 }
 
 fn ledger() -> List[Ledger] {
-    let mut out = List[Ledger]()
+    let mut out = [Ledger][]
     out.push(Ledger{ account: "Smith, J.", qty: Some(3), price: dec("19.99"), rate: Some(0.1 + 0.2), ok: Some(true), at: Some(time.datetime(2026, 11, 28, 12, 34, 56)) })
     out.push(Ledger{ account: "say \"hi\"\nthere", qty: None, price: dec("-0.5"), rate: Some(1e300), ok: None, at: Some(time.date(1999, 12, 31)) })
     out.push(Ledger{ account: "été", qty: Some(-9000000000), price: dec("1000000"), rate: None, ok: Some(false), at: None })
@@ -60,7 +60,7 @@ fn ledger() -> List[Ledger] {
     // The scale of the column is the largest of its values.
     assert(dec_scale(g.column("price")?.kind()) == 3, "price at scale 3")
     // Columns the schema does not name are left out, in its order.
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: "qty", kind: Type.I64 })
     fields.push(Field{ name: "account", kind: Type.Str })
     let h = read_csv(io.string_reader(text), fields)?
@@ -115,7 +115,7 @@ fn ledger() -> List[Ledger] {
 }
 
 @test fn read_errors() {
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: "qty", kind: Type.I64 })
     let cases: [4](string, string) = [
         ("qty\n1\nx\n", "frame: line 3, column \"qty\": \"x\" is not an integer; read the column as str, with read_csv and a schema, and cast it"),
@@ -130,7 +130,7 @@ fn ledger() -> List[Ledger] {
             Err(e) => assert(e.message() == want, e.message())
         }
     }
-    let mut cents = List[Field]()
+    let mut cents = [Field][]
     cents.push(Field{ name: "p", kind: Type.Dec(scale: 2) })
     match read_csv(io.string_reader("p\n1.5\n1.255\n"), cents) {
         Ok(_)  => panic("1.255 at scale 2")

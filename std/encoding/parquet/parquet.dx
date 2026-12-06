@@ -31,7 +31,7 @@ import "strings"
 /// Why a file could not be read.
 pub enum Error {
     /// The file breaks the format at about byte at: why says how.
-    Corrupt(at: size, why: string)
+    Corrupt(at: int, why: string)
     /// The file uses what is not read here: why names it.
     Unsupported(why: string)
     /// The file has no column name; columns lists those it has.
@@ -50,7 +50,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: size, why: string) -> T! {
+fn corrupt[T](at: int, why: string) -> T! {
     return Err(Corrupt(at: at, why: why.copy()))
 }
 
@@ -93,8 +93,8 @@ pub struct Column {
     /// Whether it is a list or a group, which is not read.
     pub nested: bool
     physical: i64
-    width: size
-    leaf: size
+    width: int
+    leaf: int
 }
 
 /// The values of a column, a slot for each row, a null's slot zero.
@@ -121,7 +121,7 @@ pub struct Chunk {
     /// does.
     pub valid: List[bool]
     /// The number of nulls.
-    pub nulls: size
+    pub nulls: int
     /// The values.
     pub values: Values
 }
@@ -145,20 +145,20 @@ pub struct File[R: io.ReaderAt] {
 }
 
 /// The bytes of src from offset, exactly n of them.
-fn read_exactly[R: io.ReaderAt](src: R, offset: u64, n: size) -> string! {
+fn read_exactly[R: io.ReaderAt](src: R, offset: u64, n: int) -> string! {
     let mut out = string.with_capacity(n)
     while out.len() < n {
         let s = match src.read_at(n - out.len(), offset + out.len() as u64) {
             Ok(s)  => s
             Err(e) => return Err(Io(err: e))
         }
-        if s.len() == 0 { return corrupt(offset as size + out.len(), "the file ends early") }
+        if s.len() == 0 { return corrupt(offset as int + out.len(), "the file ends early") }
         out.push(s)
     }
     return Ok(out)
 }
 
-fn u32_at(s: string, at: size) -> u32 {
+fn u32_at(s: string, at: int) -> u32 {
     return (s[at] as u32) | ((s[at + 1] as u32) << 8) | ((s[at + 2] as u32) << 16) | ((s[at + 3] as u32) << 24)
 }
 
@@ -215,7 +215,7 @@ pub fn open[R: io.ReaderAt](src: own R, size: u64) -> File[R]! {
 
 // The columns of a schema: the root, then its children in order. A
 // group under the root is one nested column, its leaves skipped.
-fn schema_of(elems: []Tv, at: size) -> (List[Column], size)! {
+fn schema_of(elems: []Tv, at: int) -> (List[Column], int)! {
     let mut recs = List[Rec]()
     for e in elems {
         match e {
@@ -226,8 +226,8 @@ fn schema_of(elems: []Tv, at: size) -> (List[Column], size)! {
     if recs.len() == 0 { return corrupt(at, "the schema is empty") }
     let top = recs[0].int(5) or 0
     let mut out = List[Column]()
-    let mut i: size = 1
-    let mut leaf: size = 0
+    let mut i: int = 1
+    let mut leaf: int = 0
     for _ in 0..top {
         if i >= recs.len() { return corrupt(at, "the schema has fewer elements than the root says") }
         let r = recs[i]
@@ -251,7 +251,7 @@ fn schema_of(elems: []Tv, at: size) -> (List[Column], size)! {
             let physical = r.int(1) or return corrupt(at, f"column \"{name}\" has no type")
             let kind = kind_of(r, physical, name)?
             if !fits(kind, physical) { return corrupt(at, f"column \"{name}\" has a logical type its physical type {physical} cannot hold") }
-            let width = (r.int(2) or 0) as size
+            let width = (r.int(2) or 0) as int
             if physical == 7 && width == 0 { return corrupt(at, f"column \"{name}\" is fixed-length bytes of no length") }
             out.push(Column{ name: name, kind: kind, optional: rep == 1, nested: false, physical: physical, width: width, leaf: leaf })
             leaf += 1
@@ -350,11 +350,11 @@ pub fn (f: File[R]) read_column(name: string) -> Chunk! {
     let mut out = sink(col)
     for g in 0..f.groups.len() {
         let m = f.groups[g][col.leaf]
-        if m.values != f.group_rows[g] { return corrupt(m.start as size, f"column \"{name}\" has {m.values} values in a row group of {f.group_rows[g]} rows") }
-        let data = read_exactly(f.src, m.start, m.length as size)?
+        if m.values != f.group_rows[g] { return corrupt(m.start as int, f"column \"{name}\" has {m.values} values in a row group of {f.group_rows[g]} rows") }
+        let data = read_exactly(f.src, m.start, m.length as int)?
         let before = out.n
-        out.read_chunk(data, m.start as size, m.codec, m.values)?
-        if (out.n - before) as i64 != f.group_rows[g] { return corrupt(m.start as size, f"column \"{name}\" has {out.n - before} values in a row group of {f.group_rows[g]} rows") }
+        out.read_chunk(data, m.start as int, m.codec, m.values)?
+        if (out.n - before) as i64 != f.group_rows[g] { return corrupt(m.start as int, f"column \"{name}\" has {out.n - before} values in a row group of {f.group_rows[g]} rows") }
     }
     return Ok(out.finish())
 }

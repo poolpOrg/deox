@@ -58,7 +58,7 @@ fn refused(o: string?) -> bool {
     assert(equal_bytes(a, b) && !equal_bytes(a, c) && !equal_bytes(a, d), "arrays")
     assert(equal_bytes(a[..4], c[..4]) && !equal_bytes(a[..4], a), "slices, and lengths")
     assert(equal_bytes(a[..0], c[..0]), "two empty slices")
-    let mut xs = List[u8]()
+    let mut xs = [u8][]
     for i in 0..5 as size { xs.push(a[i]) }
     assert(equal_bytes(xs, a) && !equal_bytes(xs, c), "a list")
 }
@@ -132,7 +132,7 @@ struct State {
 }
 
 @test fn wipe_list_keeps_the_length() {
-    let mut xs = List[u64]()
+    let mut xs = [u64][]
     for i in 0..100 as size { xs.push(i as u64 + 1) }
     discard xs.pop()
     wipe_list(&xs)
@@ -140,7 +140,7 @@ struct State {
     for x in xs { assert(x == 0, "an element of a wiped list") }
     xs.push(5)
     assert(xs.len() == 100 && xs[99] == 5, "a wiped list is still a list")
-    let mut empty = List[u8]()
+    let mut empty = [u8][]
     wipe_list(&empty)
     assert(empty.len() == 0, "an empty list")
 }
@@ -171,7 +171,7 @@ struct State {
     for i in 2..6 as size { assert(key[i] == 0, f"byte {i} of a wiped view") }
     wipe_bytes(&key[..])
     for b in key { assert(b == 0, "a byte of a wiped array") }
-    let mut buf = List[u8]()
+    let mut buf = [u8][]
     for i in 0..10 { buf.push((i + 1) as u8) }
     wipe_bytes(&buf[5..])
     assert(buf.len() == 10 && buf[4] == 5 && buf[5] == 0 && buf[9] == 0, "the tail of a list")
@@ -225,9 +225,9 @@ struct State {
     let sizes: [6]size = [1, 2, 15, 16, 17, 64]
     for n in sizes {
         let bytes = noise(n, 11)
-        let mut a = List[Secret[u8]]()
+        let mut a = [Secret[u8]][]
         for k in 0..n { a.push(bytes[k]) }
-        let mut b = List[Secret[u8]]()
+        let mut b = [Secret[u8]][]
         for k in 0..n { b.push(bytes[k]) }
         assert(declassify(equal_secrets(a[..], b[..])) == 0xff, f"{n} equal secrets")
         assert(declassify(equal_secrets(a[..], b[..n - 1])) == 0, f"{n} secrets and fewer")
@@ -249,7 +249,7 @@ struct State {
 
 @test fn lookup_keeps_the_row_asked_for() {
     // Rows of three limbs: row r holds 100r, 100r + 1, 100r + 2.
-    let mut table = List[Secret[u64]]()
+    let mut table = [Secret[u64]][]
     for r in 0..10 as u64 {
         for k in 0..3 as u64 { table.push(100 * r + k) }
     }

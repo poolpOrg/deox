@@ -49,7 +49,7 @@ fn tag_of(p: Params, password: string, salt: string, n: size) -> string {
 // where one over an array of a few elements is unrolled, and six of
 // those nested are a thousand copies of the body.
 fn list(xs: []size) -> List[size] {
-    let mut out = List[size]()
+    let mut out = [size][]
     for x in xs { out.push(x) }
     return out
 }

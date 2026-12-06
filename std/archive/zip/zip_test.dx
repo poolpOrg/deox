@@ -162,7 +162,7 @@ fn refusal(r: ()!) -> string {
 }
 
 // patched is data with the bytes at `at` replaced.
-fn patched(data: string, at: size, with: string) -> string {
+fn patched(data: string, at: int, with: string) -> string {
     return data[..at] + with + data[at + with.len()..]
 }
 
@@ -304,12 +304,12 @@ fn refusal_of(r: Report!) -> string {
 
 // survive reads a possibly broken archive and every member of it; it
 // only has to return.
-fn survive(data: string) -> size {
+fn survive(data: string) -> int {
     let a = match read(data) {
         Ok(a)  => a
         Err(_) => return 0
     }
-    let mut n: size = 0
+    let mut n: int = 0
     for i in 0..a.entries.len() {
         if let Ok(_) = a.read_entry_max(i, 1 << 20) { n += 1 }
     }
@@ -328,7 +328,7 @@ fn fuzz_inputs() -> List[string]! {
 }
 
 @test fn every_smashed_byte_and_every_truncation_is_survived() -> ()! {
-    let mut runs: size = 0
+    let mut runs: int = 0
     for good in fuzz_inputs()? {
         assert(survive(good) > 0, "the input itself reads")
         for i in 0..good.len() {
@@ -356,9 +356,9 @@ struct Rng {
     state: u64
 }
 
-fn (g: mut Rng) next(n: size) -> size {
+fn (g: mut Rng) next(n: int) -> int {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
-    return (g.state >> 33) as size % n
+    return (g.state >> 33) as int % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.
@@ -529,11 +529,11 @@ fn directory_of(count: int) -> string {
     let cd = directory_of(1000)
     let mut sum: u64 = 0
     for _ in 0..n {
-        let mut p: size = 0
+        let mut p: int = 0
         while p < cd.len() {
             let h = CentralHeader.read(cd, p) or panic("cut short")
             sum += h.crc as u64 + h.csize as u64 + h.usize as u64 + h.offset as u64 + h.external as u64 + h.made_by as u64 + h.flags as u64 + h.method as u64 + h.clock as u64 + h.date as u64
-            p += CentralHeader.wire_size + h.name_len as size + h.extra_len as size + h.comment_len as size
+            p += CentralHeader.wire_size + h.name_len as int + h.extra_len as int + h.comment_len as int
         }
     }
     discard sum
@@ -545,11 +545,11 @@ fn directory_of(count: int) -> string {
     let cd = directory_of(1000)
     let mut sum: u64 = 0
     for _ in 0..n {
-        let mut p: size = 0
+        let mut p: int = 0
         while p < cd.len() {
             if cd.len() - p < 46 || binary.u32_le(cd, p) != 0x02014b50 { panic("cut short") }
             sum += binary.u32_le(cd, p + 16) as u64 + binary.u32_le(cd, p + 20) as u64 + binary.u32_le(cd, p + 24) as u64 + binary.u32_le(cd, p + 42) as u64 + binary.u32_le(cd, p + 38) as u64 + binary.u16_le(cd, p + 4) as u64 + binary.u16_le(cd, p + 8) as u64 + binary.u16_le(cd, p + 10) as u64 + binary.u16_le(cd, p + 12) as u64 + binary.u16_le(cd, p + 14) as u64
-            p += 46 + binary.u16_le(cd, p + 28) as size + binary.u16_le(cd, p + 30) as size + binary.u16_le(cd, p + 32) as size
+            p += 46 + binary.u16_le(cd, p + 28) as int + binary.u16_le(cd, p + 30) as int + binary.u16_le(cd, p + 32) as int
         }
     }
     discard sum

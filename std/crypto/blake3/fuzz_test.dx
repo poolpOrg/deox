@@ -2,7 +2,7 @@
 // first byte, plus one, and an empty piece is fed before each piece
 // whose first byte is even.
 fn pieces_of(data: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut at: size = 0
     while at < data.len() {
         if data[at] % 2 == 0 { out.push("") }

@@ -8,7 +8,7 @@
 /// 38 digits at that scale, or a Date is outside the years 1677 to
 /// 2262.
 pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -> Frame! {
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for f in fields[T] {
         let name = f.tag("frame") or f.name
         if name != "-" {
@@ -16,7 +16,7 @@ pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | strin
                 if c.name == name { return Err(Duplicate(name: name.copy())) }
             }
             let mut b = builder()
-            let mut decs = List[Option[decimal.Decimal]]()
+            let mut decs = [Option[decimal.Decimal]][]
             for r in rows {
                 match type f.type {
                     int | i64 | i32 | i16 | i8 => b.int(f.get(r) as i64, true)
@@ -100,7 +100,7 @@ fn nanos_of(d: time.Date, name: string, row: size) -> i64! {
 /// Decimal field is Dec of scale 0 here, since its scale is its
 /// values'.
 pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[Field] {
-    let mut out = List[Field]()
+    let mut out = [Field][]
     for f in fields[T] {
         let name = f.tag("frame") or f.name
         if name != "-" {
@@ -124,8 +124,8 @@ pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string |
 /// not an Option, with a line for each such field; Overflow when a
 /// value does not fit a narrow field.
 pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[T]! {
-    let mut at = List[size]()
-    let mut why = List[string]()
+    let mut at = [size][]
+    let mut why = [string][]
     for f in fields[T] {
         let name = f.tag("frame") or f.name
         let (kind, opt, label) = match type f.type {
@@ -174,7 +174,7 @@ pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool 
         }
     }
     if why.len() > 0 { return Err(Schema(why: strings.join(why, "\n"))) }
-    let mut out = List[T]()
+    let mut out = [T][]
     for i in 0..fr.height {
         out.push(T{
             for f in fields[T] {

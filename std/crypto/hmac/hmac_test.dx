@@ -124,7 +124,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
     let block = h.block_size()
     let data = input(3 * block + 1)
     let key = data[5..37]
-    let mut raw = List[u8]()
+    let mut raw = [u8][]
     for i in 0..data.len() { raw.push(data[i]) }
     let keyed = new(h, key)
     assert(keyed.digest_size() == h.digest_size() && keyed.block_size() == block, f"{name}: the sizes")

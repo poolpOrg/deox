@@ -16,7 +16,7 @@ pub fn open(path: string) -> Archive! {
     return read_from(f, n)
 }
 
-fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: mut List[(string, int, int)], touched: mut Set[string]) -> string {
+fn place(a: Archive, i: int, dest: string, o: Options, rep: mut Report, dirs: mut List[(string, int, int)], touched: mut Set[string]) -> string {
     let e = a.entries[i]
     let rel = match archive.check_name(e.name) {
         Ok(p)    => p
@@ -118,9 +118,9 @@ fn place(a: Archive, i: size, dest: string, o: Options, rep: mut Report, dirs: m
 /// the Report with the reason, and the extraction goes on.
 pub fn extract(a: Archive, dest: string, o: Options) -> Report! {
     if a.entries.len() > o.max_entries { return Err(Limit(why: f"the archive has {a.entries.len()} members, over the limit of {o.max_entries}")) }
-    let mut total: size = 0
+    let mut total: int = 0
     for e in a.entries {
-        total = size.checked_add(total, e.size) or return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
+        total = int.checked_add(total, e.size) or return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes"))
         if total > o.max_bytes { return Err(Limit(why: f"the archive announces more than {o.max_bytes} bytes")) }
     }
     os.mkdir_all(dest)?

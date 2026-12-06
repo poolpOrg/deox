@@ -850,7 +850,7 @@ fn s_client(dir: string, addr: string, options: string, line: string) -> (int, s
 // Key exchange groups
 
 fn groups(names: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for n in strings.split(names, " ") { out.push(n.copy()) }
     return out
 }
@@ -1059,7 +1059,7 @@ fn group_server(l: Listener, out: own chan string) {
 
 // Accepts connections and says nothing, until told to stop.
 fn mute(l: own net.Listener, stop: own chan ()) {
-    let mut held = List[net.Conn]()
+    let mut held = [net.Conn][]
     let mut listening = l
     listening.set_stop(stop)
     loop {

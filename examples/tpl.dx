@@ -75,7 +75,7 @@ fn alone(src: string, open: size, close: size) -> (size, size)? {
 }
 
 fn pieces(src: string) -> Result[List[Piece], TplError] {
-    let mut out = List[Piece]()
+    let mut out = [Piece][]
     let mut line: size = 1
     let mut from: size = 0
     let mut i: size = 0
@@ -126,7 +126,7 @@ fn path_of(s: string) -> List[string] {
 }
 
 fn (p: mut Parser) nodes() -> Result[(List[Node], Stop), TplError] {
-    let mut out = List[Node]()
+    let mut out = [Node][]
     loop {
         let piece = (p.pieces.get(p.at) or return Ok((out, Eof))).copy()
         p.at += 1
@@ -135,12 +135,12 @@ fn (p: mut Parser) nodes() -> Result[(List[Node], Stop), TplError] {
             Expr(src, line) => {
                 let mut parts = strings.split(src, "|")
                 let path = path_of(parts.remove(0))
-                let mut filters = List[string]()
+                let mut filters = [string][]
                 for f in parts { filters.push(strings.trim_space(f)) }
                 out.push(Print(path: path, filters: filters, line: line))
             }
             Tag(src, line)  => {
-                let mut words = List[string]()
+                let mut words = [string][]
                 let mut it = strings.fields(src)
                 while let Some(w) = it.next() { words.push(w) }
                 let word = (words.get(0) or "").copy()
@@ -150,7 +150,7 @@ fn (p: mut Parser) nodes() -> Result[(List[Node], Stop), TplError] {
                     let (then, stop) = p.nodes()?
                     let otherwise = match stop {
                         Else(_) => p.rest(line, "if")?
-                        End(_)  => List[Node]()
+                        End(_)  => [Node][]
                         Eof     => return Err(NoEnd(line: line, tag: "if"))
                     }
                     out.push(If(cond: path_of(words.get(1) or ""), then: then, otherwise: otherwise))
@@ -288,7 +288,7 @@ fn render(nodes: List[Node], s: mut Scope, out: mut string) -> Result[(), TplErr
 
 fn expand(template: string, data: string) -> Result[string, TplError] {
     let tree = parse(template)?
-    let mut scope = Scope{ root: json.parse(data)?, names: List[string](), values: List[json.Value]() }
+    let mut scope = Scope{ root: json.parse(data)?, names: [string][], values: [json.Value][] }
     let mut out = ""
     render(tree, &scope, &out)?
     return Ok(out)

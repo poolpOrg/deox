@@ -66,7 +66,7 @@ pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string
     return Ok(T{
         for f in fields[T] {
             let key = f.tag("peg") or f.name
-            let ns = if key == "-" { List[size]() } else { t.children_labelled(n, key) }
+            let ns = if key == "-" { [size][] } else { t.children_labelled(n, key) }
             let path = if key == "-" { f.name.copy() } else { key.copy() }
             f: match type f.type {
                 string            => t.text(single(t, n, path, key, ns)?, input)
@@ -80,7 +80,7 @@ pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string
                     None    => None
                 }
                 List[string]      => {
-                    let mut out = List[string]()
+                    let mut out = [string][]
                     for c in ns { out.push(t.text(c, input)) }
                     out
                 }
@@ -92,7 +92,7 @@ pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string
                     None    => None
                 }
                 List[E: Decode]   => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for (i, c) in enumerate(ns.into_iter()) {
                         match E.decode_peg(t, c, input) {
                             Ok(x)  => out.push(x)
@@ -120,7 +120,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
                     for p in fields[v] {
                         let unnamed = is_unnamed(p.name)
                         let path = if unnamed { v.name.copy() } else { f"{v.name}.{p.name}" }
-                        let mut ns = List[size]()
+                        let mut ns = [size][]
                         if unnamed { ns.push(c) } else { ns = t.children_labelled(c, p.name) }
                         p: match type p.type {
                             string            => t.text(single(t, c, path, p.name, ns)?, input)
@@ -134,7 +134,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
                                 None    => None
                             }
                             List[string]      => {
-                                let mut out = List[string]()
+                                let mut out = [string][]
                                 for x in ns { out.push(t.text(x, input)) }
                                 out
                             }
@@ -146,7 +146,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
                                 None    => None
                             }
                             List[E: Decode]   => {
-                                let mut out = List[E]()
+                                let mut out = [E][]
                                 for (i, x) in enumerate(ns.into_iter()) {
                                     match E.decode_peg(t, x, input) {
                                         Ok(y)  => out.push(y)
@@ -161,7 +161,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
             }
         }
     }
-    let mut names = List[string]()
+    let mut names = [string][]
     for v in variants[T] { names.push(v.name.copy()) }
     let mut alts = ""
     for i in 0..names.len() {

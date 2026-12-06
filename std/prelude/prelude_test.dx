@@ -1,5 +1,5 @@
 @test fn list_operations() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(3)
     xs.push(1)
     xs.push(2)
@@ -16,7 +16,7 @@
 }
 
 @test fn map_operations() {
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m.insert("a", 1)
     m.insert("b", 2)
     m.insert("a", 3)
@@ -46,7 +46,7 @@ struct Keyed {
 @test fn sort_large_and_stable() {
     // A hundred thousand pseudo-random values through the run-based
     // merge, then records sorted by key alone must keep their order.
-    let mut xs = List[int]()
+    let mut xs = [int][]
     let mut seed = 7
     for _ in 0..100000 {
         seed = (seed * 1103515245 + 12345) % 2147483648
@@ -57,7 +57,7 @@ struct Keyed {
     let mut ok = true
     for x in xs { if x < prev { ok = false }; prev = x }
     assert(ok && xs.len() == 100000, "sorted")
-    let mut ps = List[Keyed]()
+    let mut ps = [Keyed][]
     for i in 0..5000 { ps.push(Keyed{ k: i % 7, i: i }) }
     ps.sort(fn(a, b) => a.k < b.k)
     let mut stable = true
@@ -73,7 +73,7 @@ struct Keyed {
 }
 
 @test fn sets() {
-    let mut s = Set[string]()
+    let mut s = [string]{}
     assert(s.insert("a") && s.insert("b") && !s.insert("a"), "insert reports novelty")
     assert(s.len() == 2 && s.contains("a") && !s.contains("c"), "membership")
     assert(s.remove("a") && !s.remove("a") && s.len() == 1, "remove reports presence")
@@ -104,7 +104,7 @@ struct Keyed {
     let mut pairs = 0
     for (i, x) in enumerate(range(5, 8)) { pairs += i as int + x }
     assert(pairs == 21, "enumerate")
-    let mut xs = List[string]()
+    let mut xs = [string][]
     xs.push("a")
     xs.push("b")
     let mut joined = ""
@@ -114,7 +114,7 @@ struct Keyed {
 }
 
 @test fn sorted_list_operations() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for x in [3, 1, 3, 2, 1] { xs.push(x) }
     xs.sort(fn(a, b) => a < b)
     xs.dedup(fn(a, b) => a == b)
@@ -135,13 +135,13 @@ struct Keyed {
 }
 
 @test fn map_and_set_loops() {
-    let mut m = Map[int, int]()
+    let mut m = [int, int]{}
     for i in 0..5 { m.insert(i, i * i) }
     let mut keys = 0
     let mut vals = 0
     for (k, v) in m { keys += k; vals += v }
     assert(keys == 10 && vals == 30, "map pairs")
-    let mut s = Set[string]()
+    let mut s = [string]{}
     s.insert("x")
     s.insert("y")
     let mut n: size = 0
@@ -187,21 +187,21 @@ struct Tally {
 }
 
 @test fn map_values_in_place() {
-    let mut m = Map[string, Tally]()
-    m["a"] = Tally{ hits: 0, who: List[string]() }
+    let mut m = [string, Tally]{}
+    m["a"] = Tally{ hits: 0, who: [string][] }
     m["a"].hits += 2
     m["a"].who.push("x")
     m["a"].who.push("y")
     assert(m["a"].hits == 2 && m["a"].who.len() == 2, "a field and a list changed where they are")
-    m["a"] = Tally{ hits: 9, who: List[string]() }
+    m["a"] = Tally{ hits: 9, who: [string][] }
     assert(m["a"].hits == 9 && m["a"].who.len() == 0 && m.len() == 1, "a store replaces")
-    let mut counts = Map[int, int]()
+    let mut counts = [int, int]{}
     for i in 0..5000 {
         let k = i % 700
         if counts.contains(k) { counts[k] += 1 } else { counts[k] = 1 }
     }
     assert(counts.len() == 700 && counts[0] == 8 && counts[699] == 7, "counters across growth")
-    let mut words = Map[string, size]()
+    let mut words = [string, size]{}
     for w in ["to", "be", "or", "not", "to", "be"] {
         if !words.update(w, fn(n) { n += 1 }) { words[w.copy()] = 1 }
     }
@@ -209,20 +209,20 @@ struct Tally {
 }
 
 @test fn map_update_and_upsert() {
-    let mut m = Map[int, Tally]()
+    let mut m = [int, Tally]{}
     assert(!m.update(1, fn(t) { t.hits += 1 }) && m.len() == 0, "update of an absent key does nothing")
-    m.upsert(1, Tally{ hits: 10, who: List[string]() }, fn(t) { t.hits += 1 })
-    m.upsert(1, Tally{ hits: 50, who: List[string]() }, fn(t) { t.who.push("again") })
+    m.upsert(1, Tally{ hits: 10, who: [string][] }, fn(t) { t.hits += 1 })
+    m.upsert(1, Tally{ hits: 50, who: [string][] }, fn(t) { t.who.push("again") })
     assert(m[1].hits == 11 && m[1].who.len() == 1 && m.len() == 1, "upsert keeps the value that is there")
-    assert(m.update(1, fn(t) { t = Tally{ hits: 0, who: List[string]() } }) && m[1].hits == 0, "update may replace")
-    for i in 0..2000 { m.upsert(i % 300, Tally{ hits: 0, who: List[string]() }, fn(t) { t.hits += 1 }) }
+    assert(m.update(1, fn(t) { t = Tally{ hits: 0, who: [string][] } }) && m[1].hits == 0, "update may replace")
+    for i in 0..2000 { m.upsert(i % 300, Tally{ hits: 0, who: [string][] }, fn(t) { t.hits += 1 }) }
     let mut total = 0
     for t in m.values() { total += t.hits }
     assert(m.len() == 300 && total == 2000, "upsert across growth")
 }
 
 @test fn map_values_and_clear() {
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     for i in 0..50 { m[f"k{i}"] = f"v{i}" }
     let mut vs = m.values()
     vs.sort(fn(a, b) => a < b)
@@ -237,12 +237,12 @@ struct Tally {
     let mut m = ordered_map[string, Tally]()
     assert(!m.update("a", fn(t) { t.hits += 1 }), "update of an absent key")
     for w in ["pear", "apple", "fig", "apple", "kiwi", "apple"] {
-        m.upsert(w.copy(), Tally{ hits: 0, who: List[string]() }, fn(t) {
+        m.upsert(w.copy(), Tally{ hits: 0, who: [string][] }, fn(t) {
             t.hits += 1
             t.who.push("seen")
         })
     }
-    for i in 0..300 { m.upsert(f"n{i}", Tally{ hits: i, who: List[string]() }, fn(t) { t.hits += 1 }) }
+    for i in 0..300 { m.upsert(f"n{i}", Tally{ hits: i, who: [string][] }, fn(t) { t.hits += 1 }) }
     {
         let apple = m.get("apple") or panic("apple is gone")
         assert(apple.hits == 3 && apple.who.len() == 3 && m.len() == 304, "upsert in place, rotations or not")
@@ -262,30 +262,30 @@ struct Tally {
     m["apple"] += m["fig"]
     assert(m["apple"] == 9 && m["fig"] == 7 && m["pear"] == 0, "m[k] reads, assigns and adds in place")
     let mut lists = ordered_map[int, List[string]]()
-    lists.insert(1, List[string]())
+    lists.insert(1, [string][])
     lists[1].push("one")
     lists[1].push("uno")
     assert(lists[1].len() == 2 && lists[1][1] == "uno", "a mut method on m[k]")
 }
 
 @test fn list_ends_and_order() {
-    let mut xs = List[string]()
+    let mut xs = [string][]
     assert((xs.first() or "none") == "none" && (xs.last() or "none") == "none", "ends of an empty list")
     for w in ["a", "b", "c", "b"] { xs.push(w.copy()) }
     assert((xs.first() or "") == "a" && (xs.last() or "") == "b", "first and last")
     assert((xs.index_of("b") or 99) == 1 && (xs.index_of("z") or 99) == 99, "index_of finds the first")
     xs.reverse()
     assert((xs.first() or "") == "b" && (xs.get(1) or "") == "c" && (xs.last() or "") == "a", "reverse")
-    let mut more = List[string]()
+    let mut more = [string][]
     for i in 0..100 { more.push(f"m{i}") }
     xs.extend(more)
-    xs.extend(List[string]())
+    xs.extend([string][])
     assert(xs.len() == 104 && (xs.get(4) or "") == "m0" && (xs.last() or "") == "m99", "extend moves them on, in order")
     xs.truncate(200)
     assert(xs.len() == 104, "truncate past the end")
     xs.truncate(2)
     assert(xs.len() == 2 && (xs.last() or "") == "c", "truncate")
-    let mut one = List[int]()
+    let mut one = [int][]
     one.push(7)
     one.reverse()
     assert((one.first() or 0) == 7, "reverse of one")
@@ -341,7 +341,7 @@ struct Slot {
     assert(s.name == "o" && s.other == "n", "swap exchanges two fields")
     let old = replace(&s.name, "new".copy())
     assert(old == "o" && s.name == "new", "replace returns what the place held")
-    let mut xs = List[string]()
+    let mut xs = [string][]
     xs.push("first".copy())
     let was = replace(&xs[0], "second".copy())
     assert(was == "first" && xs[0] == "second", "replace on an element")
@@ -459,7 +459,7 @@ fn pattern(len: size, salt: u64) -> string {
     sb.push_bytes(block)
     sb.push_bytes(block[1..3])
     sb.push_bytes(block[5..])
-    let mut list = List[u8]()
+    let mut list = [u8][]
     list.push(33)
     sb.push_bytes(list)
     assert(sb == "helloel!", "push_bytes of an array, a view and a list")
@@ -538,7 +538,7 @@ fn fill(xs: mut List[int], n: int) -> int {
     assert(xs.len() == 3 && (xs.get(2) or 0) == 2, "the three that fit are pushed")
     let _ = xs.pop()
     assert(fill(&xs, 1) == 0 && xs.len() == 3, "a pop makes room for one")
-    let mut empty = List[int]()
+    let mut empty = [int][]
     assert(fill(&empty, 2) == 1 && empty.len() == 0, "a list with no room takes nothing")
     let mut names = List[string].with_capacity(1)
     assert(names.push_within("a") == Ok(()), "room for one")

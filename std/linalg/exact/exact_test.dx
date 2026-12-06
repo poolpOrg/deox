@@ -5,13 +5,13 @@ import "tensor"
 
 fn q(n: int) -> rational.Rational { return rational.from_int(n) }
 
-fn qm(rows: size, cols: size, es: []int) -> Matrix[rational.Rational] {
+fn qm(rows: int, cols: int, es: []int) -> Matrix[rational.Rational] {
     let mut v = List[rational.Rational]()
     for e in es { v.push(q(e)) }
     return from_list(rows, cols, v)
 }
 
-fn gf7(rows: size, cols: size, es: []u64) -> Matrix[ntheory.Mod[7]] {
+fn gf7(rows: int, cols: int, es: []u64) -> Matrix[ntheory.Mod[7]] {
     let mut v = List[ntheory.Mod[7]]()
     for e in es { v.push(ntheory.of[7](e)) }
     return from_list(rows, cols, v)
@@ -86,7 +86,7 @@ fn gf7(rows: size, cols: size, es: []u64) -> Matrix[ntheory.Mod[7]] {
 }
 
 /// The Hilbert matrix of order n, 1 / (i + j + 1).
-fn hilbert(n: size) -> Matrix[rational.Rational] {
+fn hilbert(n: int) -> Matrix[rational.Rational] {
     let mut v = List[rational.Rational]()
     for i in 0..n {
         for j in 0..n { v.push(q(1) / q((i + j + 1) as int)) }

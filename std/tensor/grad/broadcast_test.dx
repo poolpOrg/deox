@@ -12,7 +12,7 @@ import "tensor"
 
 struct Named {
     name: string
-    shape: List[size]
+    shape: List[int]
     vals: List[f64]
 }
 
@@ -21,13 +21,13 @@ struct Case {
     arrays: List[Named]
 }
 
-fn shape_of(s: string) -> List[size] {
+fn shape_of(s: string) -> List[int] {
     let inner = s[1..s.len() - 1]
-    let mut out = List[size]()
+    let mut out = List[int]()
     if inner == "" { return out }
     for p in strings.split(inner, ",") {
         match strings.parse_int(p) {
-            Some(n) => out.push(n as size)
+            Some(n) => out.push(n as int)
             None    => panic(f"numpy.txt: a shape of {s}")
         }
     }

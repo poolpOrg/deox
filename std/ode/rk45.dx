@@ -4,10 +4,10 @@
 
 import "math"
 
-let one: size = 1
-let four: size = 4
-let six: size = 6
-let seven: size = 7
+let one: int = 1
+let four: int = 4
+let six: int = 6
+let seven: int = 7
 
 let rk_c: [6]f64 = [0.0, 0.2, 0.3, 0.8, 8.0 / 9.0, 1.0]
 
@@ -48,7 +48,7 @@ let rk_p: [28]f64 = [
 fn rk_try(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) {
     let n = c.n
     for i in 0..n { c.k[i] = c.fy[i] }
-    let mut a: size = 0
+    let mut a: int = 0
     for s in one..six {
         for i in 0..n {
             let mut dy = 0.0

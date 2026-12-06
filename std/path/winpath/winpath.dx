@@ -153,7 +153,7 @@ pub fn clean(p: string) -> string {
     }
     let rooted = is_sep(rest[0])
     let n = rest.len()
-    let mut parts = List[string]()
+    let mut parts = [string][]
     let mut i: size = 0
     while i < n {
         if is_sep(rest[i]) {
