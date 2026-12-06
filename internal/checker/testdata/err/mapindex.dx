@@ -2,40 +2,40 @@
 // borrow from it freezes the map, and what holds the map by mut keeps
 // everything else away from it.
 fn grow(m: mut Map[int, List[int]]) -> int {
-    for i in 0..100 { m.insert(i + 10, List[int]()) }
+    for i in 0..100 { m.insert(i + 10, [int][]) }
     return 1
 }
 
 fn main() {
-    let mut m = Map[int, List[int]]()
-    m[1] = List[int]()
+    let mut m = [int, List[int]]{}
+    m[1] = [int][]
 
     // The closure of update and upsert gets the value and nothing else:
     // it cannot grow the map under the value it was handed.
     discard m.update(1, fn(v) {
-        m.insert(2, List[int]())  // ERROR "this closure uses m, which the call holds by mut"
+        m.insert(2, [int][])  // ERROR "this closure uses m, which the call holds by mut"
     })
-    m.upsert(1, List[int](), fn(v) {
+    m.upsert(1, [int][], fn(v) {
         v.push(m.len() as int)  // ERROR "this closure uses m, which the call holds by mut"
     })
     discard m.update(1, fn(v) { v.push(1) })
 
     {
         let row = m[1]
-        m[2] = List[int]()
+        m[2] = [int][]
         m[1].push(1)
-        m.insert(3, List[int]())
+        m.insert(3, [int][])
         m.clear()
         print(f"{row.len()}")
     }
     m[1].push(grow(&m))  // ERROR "m is changed here while another operand of the same call borrows from it"
 
-    let fixed = Map[int, int]()
+    let fixed = [int, int]{}
     fixed[1] = 2  // ERROR "cannot assign through fixed: it is immutable"
     fixed[1] += 2  // ERROR "cannot assign through fixed: it is immutable"
 
     // A store keeps its key; a lookup borrows it.
-    let mut names = Map[string, int]()
+    let mut names = [string, int]{}
     let key = "k"
     names[key] = 1
     print(key)
@@ -51,6 +51,6 @@ fn main() {
         names[k.copy()] = v
     }
 
-    let mut fns = Map[int, fn() -> int]()
+    let mut fns = [int, fn() -> int]{}
     let fs = fns.values()  // ERROR "values() copies the values, and fn() -> int cannot be copied"
 }

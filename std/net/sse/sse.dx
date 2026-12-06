@@ -34,7 +34,7 @@ pub enum Error {
     Io(err: io.Error)
     /// A line, or the data of an event, is longer than limit bytes;
     /// what says which. The stream cannot be read further.
-    TooLarge(what: string, limit: size)
+    TooLarge(what: string, limit: int)
     /// The event to write holds what would be read as another event:
     /// a line break in its event or id, or NUL in its id.
     Invalid(what: string)
@@ -52,9 +52,9 @@ pub fn (e: Error) message() -> string {
 /// How much of a stream a reader holds.
 pub struct Limits {
     /// The longest line, without its end.
-    pub max_line: size
+    pub max_line: int
     /// The most data of one event, its lines joined.
-    pub max_event: size
+    pub max_event: int
 }
 
 /// The limits reader uses: lines of 64 KiB and events of 1 MiB.
@@ -84,7 +84,7 @@ pub fn event(data: string) -> Event {
 pub struct Reader[R: io.Reader] {
     src: R
     buf: string
-    pos: size
+    pos: int
     eof: bool
     lim: Limits
     // The last line ended in CR: an LF that comes next ends it too.
@@ -240,8 +240,8 @@ fn has_break(s: string) -> bool {
 fn split_breaks(s: string) -> List[string] {
     let mut out = [string][]
     let n = s.len()
-    let mut start: size = 0
-    let mut i: size = 0
+    let mut start: int = 0
+    let mut i: int = 0
     while i < n {
         if s[i] == '\n' || s[i] == '\r' {
             out.push(s[start..i].copy())

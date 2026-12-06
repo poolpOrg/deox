@@ -19,7 +19,7 @@ fn v(x: f64, y: f64) -> Vec2 { return Vec2{ x: x, y: y } }
     assert(!(v(1.0, 0.0) < v(1.0, 0.0)), "not less than itself")
     assert(v(3.0, 4.0) > v(4.0, 0.0), ">")
     assert(v(-1.0, 0.0) <= v(0.0, -1.0), "<= by x")
-    let mut xs = List[Vec2]()
+    let mut xs = [Vec2][]
     xs.push(v(5.0, 0.0))
     xs.push(v(0.0, 1.0))
     xs.push(v(2.0, 2.0))

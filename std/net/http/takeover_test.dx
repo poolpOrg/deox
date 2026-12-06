@@ -39,7 +39,7 @@ fn shout(t: own Taking) {
 }
 
 // Reads until the stream holds n bytes more, or ends.
-fn read_n(c: net.Conn, n: size) -> string {
+fn read_n(c: net.Conn, n: int) -> string {
     let mut got = ""
     while got.len() < n {
         let piece = c.read(n - got.len()) or break

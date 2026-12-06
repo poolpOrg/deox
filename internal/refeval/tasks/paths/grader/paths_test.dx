@@ -1,7 +1,7 @@
 import "strings"
 
 fn show(ps: []string) -> string {
-    let mut l = List[string]()
+    let mut l = [string][]
     for p in ps { l.push(p.copy()) }
     return strings.join(by_extension(l), "\n")
 }
@@ -27,5 +27,5 @@ fn show(ps: []string) -> string {
 }
 
 @test fn none() {
-    assert(by_extension(List[string]()).len() == 0, "no paths")
+    assert(by_extension([string][]).len() == 0, "no paths")
 }

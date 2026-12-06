@@ -44,7 +44,7 @@ fn main() {
     check(none < o && !(o < none) && !(none < none), "an Option, None first")
     let opts = [Some(5), none, Some(1)]
     check(index_of_least(opts[..]) == 1, "options sorted, None first")
-    let mut sorted = List[Option[int]]()
+    let mut sorted = [Option[int]][]
     for x in opts { sorted.push(x) }
     sorted.sort(fn(a, b) => a < b)
     check(sorted[0] == none && sorted[1] == Some(1) && sorted[2] == Some(5), "a List of options sorted, None first")

@@ -33,7 +33,7 @@ fn count(s: string) -> size { return s.len() }
 fn whole(s: string) -> borrow string { return s }
 
 fn main() {
-    let mut ms = List[Meters]()
+    let mut ms = [Meters][]
     ms.push(3)
     ms.push(40)
     let t = Trip{ far: 500, near: 6 }

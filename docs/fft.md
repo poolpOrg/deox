@@ -4,8 +4,8 @@ Status: being built. Steps 1 to 4 of "How it would be built" are
 done (#558): `std/fft` has the transforms of any length, in one
 dimension and over the axes of tensors, with `Simd` passes and a benchmark against NumPy. Each
 step's *Done* paragraph says how it is tested. Steps 5 to 8 are the
-discrete cosine and sine transforms: step 5, types II and III, is
-done. It is written to find out what deoxlang needs so that a physicist or an
+discrete cosine and sine transforms: steps 5 and 6, the four types,
+are done. It is written to find out what deoxlang needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.
@@ -215,6 +215,8 @@ Step 2 measured c on the lengths of its tests:
 | DCT and DST, II and III, every norm and inverse (step 5) | as the real forward transform, and 1 to 33 with each norm | 2.91 |
 | DCT, II and III, `f32` | 1 to 299 | 3.65 |
 | DCT and DST round trips, every norm | 1 to 256, and to 65537 | 4.62 |
+| DCT and DST I, every norm and inverse (step 6) | as for II and III | 2.91 |
+| DCT and DST IV, every norm and inverse (step 6) | as for II and III | 3.51 |
 
 NumPy's own transform in double, measured the same way by
 scripts/fftref.py on the complex lengths, reaches 1.96 (at 65537) with
@@ -363,8 +365,8 @@ lengths, Bluestein, `Simd` passes and accuracy:
   backwards, and a post-pass that multiplies bin k by
   `e^(−πi·k / 2n)`. The DCT-III is that run backwards.
 - **DCT-IV**: for even n, a complex transform of n/2 between a twiddle
-  before and one after; for odd n, pocketfft's real transform of n
-  with its permutation of the indices.
+  before and one after; for odd n, a complex transform of 2n of the
+  input turned and padded with zeros (step 6, below).
 - **DCT-I and DST-I**: the real transform of the even extension of
   length 2(n − 1), and of the odd extension of length 2(n + 1).
 - **DST-II, III and IV** are the DCT of the same type with the input
@@ -583,6 +585,31 @@ Each step stands alone, with its own test, and is one pull request:
    the four new transforms; the DCT-I refused at n = 1 and the DST-I at
    n = 0, with the length in the message; and each of the I and IV
    types held to its own inverse up to its scale.
+
+   *Done.* `Kind` has `I` and `IV`. The DCT-I is the plan's real
+   transform of the even extension, of 2(n − 1), through its half of
+   n − 1 and the separating pass; the DST-I the same of the odd
+   extension, of 2(n + 1). Under `Ortho` the DCT-I scales its ends as
+   scipy's `orthogonalize` does. The DCT-IV of an even n is a complex
+   transform of n/2 of `x[2j] + i·x[n − 1 − 2j]` between turns by
+   `e^(−πi·j/n)` and `e^(−πi·(4k + 1)/4n)`; the DST-IV is the DCT-IV of
+   the reversed input with its odd outputs negated, exactly.
+   testdata/dct.txt gains the four new transforms at step 5's lengths
+   and norms (2674 cases), and its lines for II and III are unchanged.
+   The tests of step 5 cover the new types: against scipy, round
+   trips, the energy under `Ortho`, the DST-IV bit for bit to its
+   DCT-IV, the DCT-IV's impulses, `f32`, and a second bit hash, for I
+   and IV, the same under both backends with and without -O. scipy's
+   own transforms in double reach 2.85 on these.
+
+   Three things differ from the plan:
+   - the DCT-IV of an odd n transforms 2n, four times the work of an
+     even n, rather than pocketfft's permuted real transform of n,
+     which is an open question below;
+   - the DCT-IV is held to c ≤ 4: its worst, 3.51, is at n = 3, where
+     the odd path's two turns weigh most;
+   - the refusals of the DCT-I at n = 1 and of a length of zero were
+     checked by hand, since a test cannot expect a panic.
 7. **Over tensor axes.** `dct_axes`, `idct_axes`,
    `dst_axes` and `idst_axes` over a `Tensor[T]`, through the FFT's
    groups of lines and its split across tasks. Tests: every line of
@@ -613,5 +640,8 @@ Each step stands alone, with its own test, and is one pull request:
   that unit times the spacing's when scaled by d, and in that unit
   when not, which is NumPy's convention and confuses everyone; this
   waits for a user who asks.
+- **A faster DCT-IV of odd length.** It transforms 2n complex values;
+  pocketfft permutes the indices into a real transform of n. Worth it
+  when a benchmark of odd lengths asks (step 8).
 - **Half precision.** `f16` and `bf16` would compute in `f32`, as
   std/tensor's half kernels do; nobody has asked.
