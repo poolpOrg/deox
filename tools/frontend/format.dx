@@ -494,6 +494,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
         }
         sb.push(" where " + strings.join(cs, ", "))
     }
+    if let Some(a) = d.asm_ { sb.push(" " + a.show(&p)) }
     if let Some(b) = d.body {
         if !in_interface {
             if let Some(st) = p.short_body(d, b) {
@@ -1585,6 +1586,8 @@ fn (t: NamedType) show_named(p: mut Printer) -> string => p.typ_named(t)
 fn (e: Expr) show(p: mut Printer) -> string => p.expr(e)
 fn (x: Pattern) show(p: mut Printer) -> string => p.pattern(x)
 fn (b: Block) show(p: mut Printer) -> string => p.block(b)
+
+fn (s: AsmStmt) show(p: mut Printer) -> string => p.asm_stmt(s)
 fn (s: Stmt) show(p: mut Printer) -> string => p.stmt(s)
 fn (s: IfStmt) show(p: mut Printer) -> string => p.if_stmt(s)
 fn (prm: Param) show(p: mut Printer) -> string => p.param(prm)

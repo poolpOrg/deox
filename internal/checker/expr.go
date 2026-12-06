@@ -4091,7 +4091,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 		recvChg[1] = c.xlMark()
 	}
-	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
+	if callee.fn != nil && callee.fn.Extern == "interrupt" {
+		c.errorf(e.At, "%s is an interrupt entry: the CPU enters it, and nothing calls it; name it in a vector table instead", name)
+	} else if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
 		if callee.fn.Extern == "js" {
 			c.errorf(e.At, "calling the JavaScript function %s needs an unsafe block: its JS can reach the whole of the program's memory (docs/js.md)", name)
 		} else {

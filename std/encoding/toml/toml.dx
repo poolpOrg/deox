@@ -341,7 +341,7 @@ fn close(nodes: mut List[Node], i: int) {
     if how == n_scalar { return }
     if is_table(how) { nodes[i].how = n_inline }
     let kids = match nodes.get(i) {
-        Some(n) => n.kids.copy()
+        Some(n) => n.kids
         None    => [int][]
     }
     for k in kids { close(&nodes, k) }

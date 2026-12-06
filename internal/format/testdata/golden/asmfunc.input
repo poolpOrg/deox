@@ -1,0 +1,26 @@
+// A whole function in assembly (docs/asm.md, #963): the convention is
+// stated first, and the body is asm blocks, printed as an asm
+// statement's are.
+
+/// Saves what a C function keeps into from, and loads to's.
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx)   asm {
+    amd64 {
+        "mov [rdi + 0], rsp"   // the stack pointer first
+        "mov rsp, [rsi + 0]"
+        "ret"
+        clobber( "rax","rcx" )
+        options( switches )
+    }
+    arm64 { "ret" }
+}
+
+@section(".text.boot") @export("timer_entry")
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "push rax"
+        "pop rax"
+        "iretq"
+    }
+}
+
+pub extern "c" fn halt() asm { amd64 { "hlt"; options(noreturn) } }

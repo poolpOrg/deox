@@ -228,7 +228,7 @@ fn inflate(codec: i64, body: string, n: i64, at: int) -> string! {
     if n < 0 || n > max_page { return corrupt(at, f"a page of {n} bytes") }
     let want = n as int
     let out = match codec {
-        0 => body.copy()
+        0 => body
         1 => match snappy.decode_max(body, want) {
             Ok(s)  => s
             Err(e) => return corrupt(at, e.message())
@@ -442,7 +442,7 @@ fn (s: mut Sink) read_chunk(data: string, base: int, codec: i64, values: i64) ->
                 let defs = s.levels(body[0..dlen as int], n as int, body_at)?
                 let rest = body[dlen as int..]
                 let compressed = dh.flag(7) or true
-                let raw = if compressed && codec != 0 { inflate(codec, rest, usize - dlen, body_at + dlen as int)? } else { rest.copy() }
+                let raw = if compressed && codec != 0 { inflate(codec, rest, usize - dlen, body_at + dlen as int)? } else { rest }
                 s.page(defs, dh.int(4) or 0, raw, body_at + dlen as int)?
                 seen += n
             }
