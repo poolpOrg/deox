@@ -4,7 +4,7 @@ Status: being built. Steps 1 to 21 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 22 to 26 are the plan of
 [#965](https://github.com/poolpOrg/deox/issues/965), training beyond
-SGD, of which step 22 is done; steps 9 to 12 added broadcasting, tensors on the GPU and a
+SGD, of which steps 22 and 23 are done; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 ([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
 to find out what deox needs to give a machine-learning programmer
@@ -1546,6 +1546,53 @@ are listed under "Open questions".
     training run stopped after ten steps, saved, loaded and continued
     for ten gives the bits of twenty steps run at once, with SGD,
     momentum and Adam.
+
+    *Done.* std/tensor/checkpoint. A `Checkpoint` is named tensors, in
+    the order of their bytes, and strings by key: `c.put(name, t)`
+    and `c.set(key, value)` fill one, `c.tensor[T](name)`, `c.get`,
+    `names`, `kind` and `shape` read it, `encode` and `decode` are
+    the file's bytes, and `save` and `load` the file, written beside
+    its place and moved into it. The layout is in the package's
+    comment, byte by byte: the header's length, the header, padded
+    with spaces so that the elements begin at a multiple of eight
+    bytes, and the elements. A file may hold the format's integer
+    types and `BOOL`, which `decode` checks and `tensor` does not
+    read. `decode` trusts nothing: a length past the end, a header
+    that is not the object asked for, a type the format lacks, a
+    shape whose product is not the bytes there are, or would not fit
+    an `int`, and tensors that overlap or leave a gap are each an
+    `Error` that says which.
+
+    A tape and its optimiser are put and taken whole, on the
+    processor: `c.put_tape(g)` writes the parameters as `param.0`,
+    `param.1`, in the order they were made, and `c.take_tape(&g)`
+    gives them to a tape with the same parameters, checking every
+    shape and type before it changes one; `put_sgd` and `put_adam`
+    add the velocities or the two moments, numbered alike, the rates
+    as an `F64` tensor, exact, and Adam's count of steps among the
+    strings; `take_sgd` and `take_adam` give them back, rates
+    included. For these `grad.Tape` gains `params()` and
+    `set_value(v, a)`, and the optimisers `set_velocity`,
+    `set_moments` and `set_steps`, where the plan wrote `values()`,
+    `set_values()`, `state()` and `restore()`: one parameter at a
+    time, so that a tape on a device saves through `to_host` and
+    loads through `upload` with the same calls.
+
+    Tested by std/tensor/checkpoint's checkpoint_test.dx: a file
+    spelled out byte by byte loads as its two tensors and its string,
+    and `encode` writes those bytes; NaNs with a payload, a negative
+    zero, a subnormal and an infinity come back bit for bit in `f32`,
+    `f64`, `f16` and `bf16`, with a tensor of no elements among them
+    and a string JSON escapes; twenty files that lie, each refused by
+    its message; a network trained twenty steps against one stopped
+    at ten, saved, and taken by a new tape and a new optimiser made
+    with other rates, the same bits, with `step_sgd`, momentum and
+    Adam, and a run of nineteen steps differs, so the comparison
+    sees a step; a checkpoint of another shape or type refused before
+    the tape changes; and a file saved, loaded and gone. It passes
+    under both backends and `-effects`. No file was read by another
+    tool: checking one against the Python library is a download that
+    was not asked for.
 
 24. **A data loader.** `std/tensor/data` cuts a dataset into batches:
     `data.loader(features, labels, batch)` over two host tensors

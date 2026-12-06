@@ -243,6 +243,8 @@ runtime.start_cpu_profile fs
 runtime.write_heap_profile fs
 task.Scope.within clock
 task.context clock
+tensor/checkpoint.load fs
+tensor/checkpoint.save fs env random
 time.load_zone fs env
 time.local clock
 time.now_local clock

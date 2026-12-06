@@ -812,7 +812,10 @@ func (l *llGen) bridgeFor(inst *fnInst) (name string, irParams []string, irRet s
 		add(p, fmt.Sprintf("a%d", i))
 	}
 	call := fmt.Sprintf("%s(%s)", callee, strings.Join(cArgs, ", "))
-	if inst.fn != nil && inst.fn.Extern != "" && inst.fn.Extern != "js" {
+	if inst.fn != nil && isAsmFunc(inst.fn) {
+		// The program's own code, called where the caller runs (asmfunc.go).
+		call = asmDirectCall(inst, cArgs)
+	} else if inst.fn != nil && inst.fn.Extern != "" && inst.fn.Extern != "js" {
 		// A C function runs on the thread's stack, through the wrapper
 		// of its pointer type (SPEC §6.1). A JavaScript import is called
 		// as the C backend calls it, directly (js.go).

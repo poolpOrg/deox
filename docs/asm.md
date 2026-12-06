@@ -1231,8 +1231,8 @@ Each step is one pull request, with its tests.
    switch. So the test is freestanding, built for `none/amd64` and
    `none/arm64`. Whether a function written in assembly should be
    called directly under the hosted runtime too, as the program's own
-   leaf code and not as C, is an open question at the end of this
-   section.
+   leaf code and not as C, was put to the user, whose answer is
+   below.
 
    Tested by cmd/deox/testdata/freestanding/switch.dx in
    `TestFreestanding`, under both backends, natively on amd64 and
@@ -1245,6 +1245,40 @@ Each step is one pull request, with its tests.
    the compilers keep in those registers and on the two stacks, are
    what would be wrong if the switch lost one. A subtest holds the two
    refusals.
+
+   **Decided: direct calls** (the user, 2026-12-06: "Direct calls").
+   A call of a function written in assembly is a plain call under the
+   hosted runtime too, made where the caller runs, on its task's
+   stack: the function is the program's own code and not C. Its
+   author answers for the stack it uses, which is a task's and not
+   the thread's, and for not blocking the thread, as for everything
+   else an `unsafe` block claims. A leaf that reads a register no
+   longer pays for a change of stacks, and a context switch leaves
+   from the stack it will come back to. A call through a pointer, the
+   function used as a value of its `extern "c" fn` type, is still a
+   call through a C pointer, on the thread's stack: the pointer does
+   not say what it points at.
+
+   *Done*, in both backends, which share the C that makes the call
+   (`asmDirectCall` in internal/cgen/asmfunc.go). Tested by
+   cmd/deox/testdata/asmswitch.dx in `TestAsmFuncSwitch`, the hosted
+   version of the program above, natively on amd64 and arm64 under
+   both backends: main, on its task's stack, and a second context on
+   a stack of its own switch to each other a thousand times, main
+   checking after every switch a counter the other context adds to
+   and its own locals. The second context is written in assembly as
+   well, and calls the switch through a register: compiled deox code
+   checks its stack against its task's, and that stack is no task's.
+   Two contexts in assembly would switch correctly from the thread's
+   stack as well, so the program also asks a function written in
+   assembly for the stack pointer and asserts that it is beside
+   main's locals: with the call made as a call into C that assertion
+   fails.
+
+   **A session of `deox repl` refuses a function written in
+   assembly**, by name, where it is declared, and goes on without it:
+   each input is a unit of its own, and each would define the
+   function again. `TestRepl` holds it.
 3. **`sym` and `const`.** Test: an entry that calls its handler by
    `sym`; a `sym` of a function without a C symbol refused; a `const`
    that is not a constant refused. If choice 3's second half is
@@ -1271,21 +1305,6 @@ Each step is one pull request, with its tests.
 6. **The persona page and the docs.** SPEC §9 and §12, SYNTAX §12,
    docs/freestanding.md's "No interrupt calling convention", the
    systems persona's "not yet a fit if" line, and #963 closed.
-
-### Open, found while building
-
-- **A call of a function written in assembly under the hosted
-  runtime.** It is made as a call into C is, on the system stack
-  (step 2's finding). For a leaf that reads a register or issues one
-  instruction that costs a switch of stacks it does not need, and a
-  context switch cannot work at all. Calling it directly, on the
-  task's stack, would be right for the program's own assembly and
-  would make its author answer for the stack it uses and for not
-  blocking. Not decided; freestanding programs, which are what #963
-  is about, are not affected.
-- **A function written in assembly, declared in the REPL**, is emitted
-  again with each input's unit and would be defined twice. Not
-  handled: the REPL is not where such a function is written.
 
 ### Choices for the user
 
