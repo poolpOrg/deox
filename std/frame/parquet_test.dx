@@ -11,7 +11,7 @@ struct PqRow {
     pub id: i64
     pub qty: i64?
     pub price: decimal.Decimal?
-    pub rate: f64?
+    pub rate: float?
     pub name: string?
     pub ok: bool?
     pub day: time.Date?

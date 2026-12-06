@@ -17,7 +17,7 @@ fn main() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let done = chan int(1)
-    let dc = done.copy()
+    let dc = done
     let tasks = task.group()
     let mut listener = l
     tasks.start(fn() { serve(&listener, dc) })

@@ -30,11 +30,11 @@ fn main() {
     let mut a = 1
     let mut b = 2
     swap(&a, &b)
-    let mut s = "left".copy()
-    let mut t = "right".copy()
+    let mut s = "left"
+    let mut t = "right"
     swap(&s, &t)
     println(f"{a} {b} {s} {t}")
-    let old = replace(&s, "new".copy())
+    let old = replace(&s, "new")
     println(f"{old} {s} {replace(&a, 9)} {a}")
 
     let mut c = conn(10)
@@ -69,6 +69,6 @@ fn main() {
     swap(&xs[0], &c.left)
     println(f"{first.name} {xs[0].name} {c.left.name}")
     let mut o: Option[string] = None
-    println(f"{o.take() == None} {o.replace("x".copy()) == None} {o.take() or "?"} {o == None}")
+    println(f"{o.take() == None} {o.replace("x") == None} {o.take() or "?"} {o == None}")
     println("end")
 }

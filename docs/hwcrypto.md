@@ -286,6 +286,31 @@ every target's does, and costs no instruction (docs/simd.md,
   `TestSecretNoBranch`, gains the kernels: no branch on data in the
   object code of a `@cpu` function of std/crypto.
 
+- **A build that is not optimised.** The tests and a fast build are
+  compiled at -O0, where a kernel is not what a release build has: gcc
+  inlines nothing there, and writes no `vzeroupper` in a function that
+  used the ymm registers, which it does from -O2 (clang does at every
+  level). A kernel then returned with their upper halves dirty, and on
+  Intel's CPUs every SSE instruction that runs afterwards waits on
+  them. Measured on GitHub's runners with gcc 13 (a Xeon 6975P-C): at
+  -O0, SHA-512 of a megabyte took 805 ms with the AVX2 kernel and 26 ms
+  under `DEOX_CPU=-avx2`, and `TestCpuKernels` ran SHA-512's tests in
+  103 s against 5 s, ML-DSA's in 511 s against 92 s. On AMD, an EPYC
+  7763 ran ML-DSA's tests in 539 s against 135 s and SHA-512's in 11 s
+  against 7 s; the newer EPYC 9V45 and 9V74 and a Ryzen AI Max 395
+  showed no gap. A release build showed none on any of them. So in a
+  build that is not optimised, a `@cpu`
+  function of the wide registers (avx2, avx512, vaes, vclmul, sha512
+  on amd64) ends with the instruction on every path, unless it returns
+  a vector (`DX_CPU_ZEROUPPER`, deox_core.h): the megabyte then takes
+  25 ms. What is left at -O0: the same megabyte in 517 pieces takes
+  73 ms against 26 ms, and ML-DSA's kernels are as slow as before
+  (20 signatures in 6.2 s against 0.7 s to 0.9 s), since their
+  functions call lane helpers that are compiled without AVX and
+  inlined only from -O1. A release build's kernels are faster than the
+  portable code on the same runner: 1.6 ms against 2.2 ms for the
+  megabyte, 2.0 ms against 3.6 ms for 20 ML-DSA verifications.
+
 ## Benchmarks
 
 `bench/crypto`, beside the language suite: a deox program and a C

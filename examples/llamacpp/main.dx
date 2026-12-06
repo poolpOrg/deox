@@ -198,13 +198,13 @@ fn main() {
         i += 1
     }
     if plain.len() != 2 {
-        eprint("usage: llamacpp MODEL.gguf PROMPT [-n COUNT]")
+        eprintln("usage: llamacpp MODEL.gguf PROMPT [-n COUNT]")
         os.exit(2)
     }
     match generate(plain[0], plain[1], count) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"llamacpp: {e}")
+            eprintln(f"llamacpp: {e}")
             os.exit(1)
         }
     }

@@ -12,9 +12,9 @@ struct Counter {
 
 @noinline fn pick[T: copyable](a: T, b: T, first: bool) -> T {
     if first {
-        return a.copy()
+        return a
     }
-    return b.copy()
+    return b
 }
 
 fn main() {

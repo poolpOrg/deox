@@ -10,7 +10,7 @@ enum Msg {
     Ping
 }
 
-fn make(n: string) -> Msg => Msg.Held(Res{ name: n.copy() })
+fn make(n: string) -> Msg => Msg.Held(Res{ name: n })
 
 fn main() {
     if let Text(s) = make("iflet") {

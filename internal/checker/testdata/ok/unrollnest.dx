@@ -9,7 +9,7 @@ struct Body {
 }
 
 fn mix[T: copyable](seed: T, rounds: int, f: fn(T, int) -> T) -> T {
-    let mut acc = seed.copy()
+    let mut acc = seed
     for i in 0..rounds { acc = f(acc, i) }
     return acc
 }

@@ -1203,6 +1203,11 @@ func (g *Gen) borrowedResult(x ast.Expr, res string, t types.Type) string {
 func (g *Gen) assignBranch(result string, e ast.Expr) {
 	flag := g.fn.branchOwned[result]
 	own := flag == "" || (!g.info.Borrowed[e] && !isTrivial(g.typeOf(e)) && !isNever(g.typeOf(e)))
+	if flag != "" && g.valueCopy(e) && !isTrivial(g.typeOf(e)) {
+		// A branch inside this one that may have borrowed: the checker
+		// has it copied here, and the result owns the copy.
+		own = true
+	}
 	if flag != "" && !own && g.boxes(g.typeOf(e), g.fn.branchTypes[result]) {
 		// A scalar boxed into an interface value: the box is the
 		// result's to drop, whatever the scalar was read from.

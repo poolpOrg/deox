@@ -56,9 +56,9 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
     for r in c.rs {
         let g = Pass{ xo: at, yo: other, im: 2 * nb, s: s, m: l / r }
         match type T {
-            f64 => if c.vector { pass_f64(c, &w, g, r, l) } else { pass(c, &w, g, r, l) }
-            f32 => if c.vector { pass_f32(c, &w, g, r, l) } else { pass(c, &w, g, r, l) }
-            _   => pass(c, &w, g, r, l)
+            float => if c.vector { pass_f64(c, &w, g, r, l) } else { pass(c, &w, g, r, l) }
+            f32   => if c.vector { pass_f32(c, &w, g, r, l) } else { pass(c, &w, g, r, l) }
+            _     => pass(c, &w, g, r, l)
         }
         let t = at
         at = other

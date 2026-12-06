@@ -1297,6 +1297,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
 		},
 		{
+			// A mixed branch inside another, as a field, with a ?,
+			// and an arm that reads into a temporary it made.
+			file:    "nestedarms.dx",
+			wantOut: "1966 1 -3**2 true (7 + 8)\na: x a[1]: y a.b: z\n123456789 | dict inflated 123456789 | failed | short tiny\n2 one 1 odd 3 99 made 4 item 5\nlocal 0 10 small 4 t2\nt4 10\n123456789 2 99\n",
+		},
+		{
 			// A match one arm of which borrows a value and another
 			// makes one is copied where it is taken.
 			file:    "mixedarms.dx",
@@ -2045,6 +2051,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/recwide.dx", must: true},
 		{file: "../checker/testdata/ok/xllet.dx", must: true},
 		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
+		{file: "../checker/testdata/ok/nestedarms.dx", must: true},
 		{file: "../checker/testdata/ok/tempelem.dx", must: true},
 		{file: "../checker/testdata/ok/tempowner.dx", must: true},
 		{file: "../checker/testdata/ok/blockvalue.dx", must: true},

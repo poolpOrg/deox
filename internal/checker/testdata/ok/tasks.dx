@@ -14,13 +14,13 @@ fn producer(id: int, out: chan int) {
 fn main() {
     let n = 2000
     let head = chan int()
-    let mut tail = head.copy()
+    let mut tail = head
     // Every task is one of the group's, cancelled and joined when main
     // returns.
     let tasks = task.group()
     for _ in 0..n {
         let next = chan int()
-        let (src, out) = (tail.copy(), next.copy())
+        let (src, out) = (tail, next)
         tasks.start(fn() { relay(src, out) })
         tail = next
     }
@@ -30,7 +30,7 @@ fn main() {
 
     let sink = chan int(16)
     for id in 0..10 {
-        let out = sink.copy()
+        let out = sink
         tasks.start(fn() { producer(id, out) })
     }
     let mut sum = 0
@@ -42,7 +42,7 @@ fn main() {
 
     let a = chan int(1)
     let b = chan int(1)
-    let ac = a.copy()
+    let ac = a
     tasks.start(fn() { ac <- 7 })
     let mut got = 0
     loop {

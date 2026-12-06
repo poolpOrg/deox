@@ -5,7 +5,7 @@ import "os"
 fn main() {
     let xs = List.filled(3, 0)
     let args = os.args()
-    let what = if args.len() > 1 { args[1].copy() } else { "" }
+    let what = if args.len() > 1 { args[1] } else { "" }
     let one = 1
     if what == "add" { println(f"{int.max + one}") }
     if what == "sub" { println(f"{int.min - one}") }

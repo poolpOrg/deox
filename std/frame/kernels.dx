@@ -53,7 +53,7 @@ fn column_of(name: string, kind: Type, buf: Buf, valid: List[u64], n: int, nulls
 
 fn (c: Column) ints_view() -> borrow []i64 => c.buf.ints[c.start..c.start + c.len]
 
-fn (c: Column) floats_view() -> borrow []f64 => c.buf.floats[c.start..c.start + c.len]
+fn (c: Column) floats_view() -> borrow []float => c.buf.floats[c.start..c.start + c.len]
 
 // x op y on one row, None on overflow.
 fn int_lane(op: Op, x: i64, y: i64) -> i64? {
@@ -103,19 +103,19 @@ fn ints_kernel(op: Op, a: []i64, b: []i64, valid: []u64, out: mut []i64) -> int?
 }
 
 // a op b into out for + - * /, IEEE's in every lane.
-fn floats_kernel(op: Op, a: []f64, b: []f64, out: mut []f64) {
+fn floats_kernel(op: Op, a: []float, b: []float, out: mut []float) {
     let n = out.len()
     let mut i: int = 0
     while i + 4 <= n && i + 4 <= a.len() && i + 4 <= b.len() {
-        let x = Simd[f64, 4].load(a, i)
-        let y = Simd[f64, 4].load(b, i)
+        let x = Simd[f64, 4].load(a as []f64, i)
+        let y = Simd[f64, 4].load(b as []f64, i)
         let r = match op {
             Add => x + y
             Sub => x - y
             Mul => x * y
             _   => x / y
         }
-        r.store(&out, i)
+        r.store(&(out as []f64), i)
         i += 4
     }
     while i < n && i < a.len() && i < b.len() {
@@ -169,11 +169,11 @@ fn ints_compare(op: Op, a: []i64, b: []i64, n: int) -> List[u64] {
     return out
 }
 
-fn floats_compare(op: Op, a: []f64, b: []f64, n: int) -> List[u64] {
+fn floats_compare(op: Op, a: []float, b: []float, n: int) -> List[u64] {
     let mut out = List.filled((n + 63) / 64, 0 as u64)
     let mut i: int = 0
     while i + 4 <= n && i + 4 <= a.len() && i + 4 <= b.len() {
-        let m = float_mask(op, Simd[f64, 4].load(a, i), Simd[f64, 4].load(b, i))
+        let m = float_mask(op, Simd[f64, 4].load(a as []f64, i), Simd[f64, 4].load(b as []f64, i))
         out[i / 64] = out[i / 64] | (m << (i % 64))
         i += 4
     }
@@ -187,14 +187,14 @@ fn floats_compare(op: Op, a: []f64, b: []f64, n: int) -> List[u64] {
 // The sum of xs in the order the sketch fixes: four lanes summed as a
 // Simd[f64, 4], the four reduced as a tree, (s0 + s1) + (s2 + s3),
 // then the tail in order. The same bits on every target and backend.
-fn sum_f64(xs: []f64) -> f64 {
+fn sum_f64(xs: []float) -> float {
     let mut acc = Simd[f64, 4].splat(-0.0)
     let mut i: int = 0
     while i + 4 <= xs.len() {
-        acc = acc + Simd[f64, 4].load(xs, i)
+        acc = acc + Simd[f64, 4].load(xs as []f64, i)
         i += 4
     }
-    let mut total = acc.reduce_sum()
+    let mut total = acc.reduce_sum() as float
     while i < xs.len() {
         total += xs[i]
         i += 1
@@ -230,10 +230,10 @@ fn sum_i64_slow(xs: []i64) -> i64? {
 
 // The sum of the values of an F64 column that are not null; nulls
 // add -0.0, which changes no sum.
-fn (c: Column) float_sum() -> f64 {
+fn (c: Column) float_sum() -> float {
     let xs = c.floats_view()
     if c.nulls == 0 { return sum_f64(xs) }
-    let mut ys = List[f64].with_capacity(xs.len())
+    let mut ys = List[float].with_capacity(xs.len())
     for i in 0..xs.len() { ys.push(if bit(c.buf.valid, c.start + i) { xs[i] } else { -0.0 }) }
     return sum_f64(ys)
 }
@@ -313,7 +313,7 @@ fn first_unfit(a: Column, b: Column, scale: u32, valid: []u64) -> int? {
 }
 
 // Zeroes the slots of the nulls, as every column keeps them.
-fn zero_nulls_f64(xs: mut List[f64], valid: []u64) {
+fn zero_nulls_f64(xs: mut List[float], valid: []u64) {
     if valid.len() == 0 { return }
     for i in 0..xs.len() {
         if !bit(valid, i) { xs[i] = 0.0 }
@@ -342,7 +342,7 @@ fn (c: Column) gather(keep: []int) -> Column {
             for i in keep { buf.ints.push(c.buf.ints[c.start + i]) }
         }
         F64        => {
-            buf.floats = List[f64].with_capacity(n)
+            buf.floats = List[float].with_capacity(n)
             for i in keep { buf.floats.push(c.buf.floats[c.start + i]) }
         }
         Dec(_)     => {

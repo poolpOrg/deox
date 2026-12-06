@@ -35,7 +35,7 @@ fn setb(b: mut Big) -> int {
 
 fn first(p: P, n: int) -> int => p.x * 1000 + n
 
-fn first_own(p: own P, n: int) -> int => p.x * 1000 + n
+fn first_own(p: P, n: int) -> int => p.x * 1000 + n
 
 fn pair(t: (int, int), n: int) -> int => t.0 * 1000 + n
 

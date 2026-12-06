@@ -36,7 +36,7 @@ fn limit() -> int {
 
 fn tag(s: string) -> Noisy {
     println(f"tag {s}")
-    return Noisy{ name: s.copy() }
+    return Noisy{ name: s }
 }
 
 // A default is evaluated for each call that leaves the argument out,
@@ -88,9 +88,9 @@ fn sum(xs: ..int) -> int {
 }
 
 fn largest[T: ordered + copyable](first: T, rest: ..T) -> T {
-    let mut best = first.copy()
+    let mut best = first
     for x in rest {
-        if x > best { best = x.copy() }
+        if x > best { best = x }
     }
     return best
 }

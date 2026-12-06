@@ -841,8 +841,8 @@ pub fn (h: Host[T]) cross_entropy(z: tensor.Tensor[T], labels: []int) -> tensor.
         _   => { }
     }
     let mut total = 0.0
-    for i in 0..m { total -= math.log(p.data()[i * c + labels[i]] as f64) }
-    return Ok(tensor.from([(total / (m as f64)) as T], []))
+    for i in 0..m { total -= math.log(p.data()[i * c + labels[i]] as float) }
+    return Ok(tensor.from([(total / (m as float)) as T], []))
 }
 
 /// The gradient of the cross entropy at z, times d, of shape [].
