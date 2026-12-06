@@ -27,7 +27,7 @@ fn main() {
     let c: i16 = 200
     print(f"{yes(b == c)} {yes(c >= b)}")
     // An int indexes and slices.
-    let mut ys = List[int]()
+    let mut ys = [int][]
     for i in 0..5 { ys.push(i * 10) }
     print(f"{ys[two]} {ys[two..two + 2].len()}")
     let at = 3

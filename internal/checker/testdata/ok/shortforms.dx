@@ -58,10 +58,10 @@ fn main() -> ()! {
     let s: int! = r
     let back: Result[int, prelude.Error] = s
     let c: chan int? = None
-    let mut ys = List[int?]()
+    let mut ys = [int?][]
     ys.push(Some(1))
     ys.push(None)
-    let cfg = Config{ port: None, names: List[string?]() }
+    let cfg = Config{ port: None, names: [string?][] }
     let f: fn(int) -> int? = half
     let steps = Steps{ first: parse, second: nested, count: 2 }
     let fallible: int! = steps.first("5")
