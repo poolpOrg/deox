@@ -28,7 +28,7 @@ fn main() {
     let args = os.args()
     let mut mode = "plain"
     if args.len() > 1 {
-        mode = args[1].copy()
+        mode = args[1]
     }
     print(f"{pick(mode)}")
 }
