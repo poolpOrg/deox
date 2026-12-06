@@ -1,0 +1,415 @@
+// The discrete cosine and sine transforms of types II and III, over the
+// FFT (docs/fft.md, "The DCT and the DST").
+//
+//   let ys = fft.dct(xs[..], fft.Kind.II)       // scipy.fft.dct(x, type=2)
+//   let back = fft.idct(ys[..], fft.Kind.II)    // xs, within the bound
+//
+// The definitions and the normalizations are scipy.fft's. Unscaled, the
+// DCT-II is y[k] = 2 Σ x[j]·cos(π·k·(2j + 1) / 2n) and the DCT-III is
+// y[k] = x[0] + 2 Σ_(j ≥ 1) x[j]·cos(π·j·(2k + 1) / 2n); each undoes the
+// other up to 2n. The DST-II and III are the DCTs of the same type with
+// the input's odd values negated, or the input reversed, and the output
+// the other way, which is exact, so a DST is the bits of its DCT.
+//
+// The DCT-II is Makhoul's: the real transform of the even values, then
+// the odd ones backwards, and a pass that turns bin k by e^(−πi·k / 2n).
+// The real transform is the package's own: for an even n a complex
+// transform of n/2 and a pass that separates its halves, for an odd n a
+// complex transform of n. The DCT-III is all of that run backwards.
+
+/// The type of a discrete cosine or sine transform, as scipy.fft's
+/// `type`.
+pub enum Kind {
+    /// The DCT-II, scipy's default and JPEG's; the DCT-III undoes it.
+    II
+    /// The DCT-III, which undoes the II.
+    III
+}
+
+/// A plan for the discrete cosine transforms of n real values of type
+/// T, of one type, scaled as one `Norm`. It is made once, never
+/// changes, and can be shared by the tasks of a scope: the scratch a
+/// transform needs is the caller's.
+///
+/// Example:
+///
+///     let p = fft.DctPlan[f64].new(8, fft.Kind.II).normalized(fft.Norm.Ortho)
+///     let mut block = List[f64].filled(8, 1.0)
+///     p.forward(&block[..])             // √8 at 0, and zeros
+pub struct DctPlan[T: floating] {
+    n: int
+    kind: Kind
+    norm: Norm
+    // The complex transform of n/2 for an even n, of n for an odd one.
+    inner: Plan[T]
+    // e^(−2πi·k/n) for k ≤ n/2, for an even n: the separating pass.
+    tw: List[complex.Complex[T]]
+    // e^(−πi·k / 2n) for k ≤ n/2: Makhoul's turn.
+    sh: List[complex.Complex[T]]
+}
+
+/// The plan for discrete cosine transforms of type kind and length n,
+/// scaled as Norm.Backward. A length of zero panics.
+pub fn DctPlan[T].new(n: int, kind: Kind) -> DctPlan[T] {
+    if n == 0 { panic("fft: a cosine transform of length 0") }
+    let mut tw = [complex.Complex[T]][]
+    let mut sh = [complex.Complex[T]][]
+    for k in 0..n / 2 + 1 { sh.push(root_t[T](k as u64, 4 * n as u64)) }
+    if n % 2 == 0 {
+        for k in 0..n / 2 + 1 { tw.push(root_t[T](k as u64, n as u64)) }
+        return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw, sh: sh }
+    }
+    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, inner: Plan[T].new(n), tw: tw, sh: sh }
+}
+
+/// The plan, scaled as norm: `Ortho` is scipy's `norm="ortho"` with
+/// `orthogonalize=True`, which makes the transform's matrix orthogonal.
+pub fn (p: own DctPlan[T]) normalized(norm: Norm) -> DctPlan[T] {
+    let mut q = p
+    q.norm = norm
+    return q
+}
+
+/// The number of values the plan transforms.
+pub fn (p: DctPlan[T]) len() -> int {
+    return p.n
+}
+
+/// The plan's type.
+pub fn (p: DctPlan[T]) kind() -> Kind {
+    return p.kind
+}
+
+/// How many elements the scratch of `forward_with` and `inverse_with`
+/// must have at least.
+pub fn (p: DctPlan[T]) scratch_len() -> int {
+    return p.inner.scratch_len()
+}
+
+fn (p: DctPlan[T]) check(buf: []T, scratch: []T) {
+    if buf.len() != p.n {
+        panic(f"fft: {buf.len()} values for a cosine transform of {p.n}")
+    }
+    if scratch.len() < p.scratch_len() {
+        panic(f"fft: a scratch of {scratch.len()} where the plan of {p.n} wants {p.scratch_len()}")
+    }
+}
+
+// The scales of a transform: the values of a DCT-II out, or of a DCT-III
+// in, multiplied by first at 0 and by rest elsewhere, and a DCT-III's
+// out by after.
+struct Scales[T: floating] {
+    first: T
+    rest: T
+    after: T
+}
+
+// Whether the transform computed is a DCT-II, for the plan's type
+// forward or inverse.
+fn computes_ii(kind: Kind, inverse: bool) -> bool {
+    match kind {
+        Kind.II  => return !inverse
+        Kind.III => return inverse
+    }
+}
+
+fn scales[T: floating](norm: Norm, n: int, ii: bool, inverse: bool) -> Scales[T] {
+    let one = lit[T](1.0)
+    match norm {
+        Norm.Ortho    => {
+            if ii {
+                return Scales[T]{ first: (1.0 / math.sqrt(4.0 * n as f64)) as T, rest: (1.0 / math.sqrt(2.0 * n as f64)) as T, after: one }
+            }
+            return Scales[T]{ first: (1.0 / math.sqrt(n as f64)) as T, rest: (1.0 / math.sqrt(2.0 * n as f64)) as T, after: one }
+        }
+        Norm.Backward => {
+            let c = if inverse { one / (2 * n) as T } else { one }
+            if ii { return Scales[T]{ first: c, rest: c, after: one } }
+            return Scales[T]{ first: one, rest: one, after: c }
+        }
+        Norm.Forward  => {
+            let c = if inverse { one } else { one / (2 * n) as T }
+            if ii { return Scales[T]{ first: c, rest: c, after: one } }
+            return Scales[T]{ first: one, rest: one, after: c }
+        }
+    }
+}
+
+// Where Makhoul's order puts the value at j: the even values first,
+// then the odd ones backwards.
+fn makhoul(j: int, n: int) -> int {
+    return if j % 2 == 0 { j / 2 } else { n - 1 - j / 2 }
+}
+
+// The DCT-II of buf, in place, scaled by s.
+fn (p: DctPlan[T]) ii(buf: mut []T, scratch: mut []T, s: Scales[T]) {
+    let n = p.n
+    let im = p.inner.im_at(1)
+    // V, the transform of v[makhoul(j)] = x[j], left in the scratch: for
+    // an even n as z[j] = v[2j] + i·v[2j + 1], of n/2.
+    if n % 2 == 1 {
+        for j in 0..n {
+            scratch[makhoul(j, n)] = buf[j]
+            scratch[im + makhoul(j, n)] = T()
+        }
+    } else {
+        for j in 0..n {
+            let m = makhoul(j, n)
+            if m % 2 == 0 { scratch[m / 2] = buf[j] } else { scratch[im + m / 2] = buf[j] }
+        }
+    }
+    p.inner.raw(&scratch, 1)
+    let two = lit[T](2.0)
+    for k in 0..n / 2 + 1 {
+        let v = p.bin(scratch, k)
+        // t = e^(−πi·k / 2n)·V[k]: y[k] = 2·Re t, and y[n − k] = −2·Im t.
+        let t = mul(v, p.sh[k])
+        buf[k] = two * t.re * (if k == 0 { s.first } else { s.rest })
+        if k > 0 && n - k > k {
+            buf[n - k] = -(two * t.im) * s.rest
+        }
+    }
+}
+
+// Bin k ≤ n/2 of the real transform whose complex transform is in the
+// scratch, as RealPlan.forward_with separates it.
+fn (p: DctPlan[T]) bin(scratch: []T, k: int) -> complex.Complex[T] {
+    let im = p.inner.im_at(1)
+    if p.n % 2 == 1 {
+        return complex.Complex[T]{ re: scratch[k], im: scratch[im + k] }
+    }
+    let h = p.n / 2
+    let a = complex.Complex[T]{ re: scratch[k % h], im: scratch[im + k % h] }
+    let j = (h - k) % h
+    let b = complex.Complex[T]{ re: scratch[j], im: -scratch[im + j] }
+    let e = scl(lit[T](0.5), add(a, b))
+    let o = scl(lit[T](0.5), rot(sub(a, b)))
+    return add(e, mul(o, p.tw[k]))
+}
+
+// U[k] = e^(πi·k / 2n)·(x[k] − i·x[n − k]) for k ≤ n/2, with x[n] = 0
+// and x scaled by s: the spectrum whose unscaled inverse is the DCT-III
+// of x in Makhoul's order.
+fn (p: DctPlan[T]) spectrum(buf: []T, k: int, s: Scales[T]) -> complex.Complex[T] {
+    let n = p.n
+    let a = buf[k] * (if k == 0 { s.first } else { s.rest })
+    let b = if k == 0 { T() } else { buf[n - k] * s.rest }
+    let w = p.sh[k]
+    return mul(complex.Complex[T]{ re: a, im: -b }, complex.Complex[T]{ re: w.re, im: -w.im })
+}
+
+// The DCT-III of buf, in place, scaled by s.
+fn (p: DctPlan[T]) iii(buf: mut []T, scratch: mut []T, s: Scales[T]) {
+    let n = p.n
+    let im = p.inner.im_at(1)
+    if n % 2 == 1 {
+        // The whole Hermitian spectrum, conjugated, then transformed:
+        // the conjugate of the forward transform of the conjugate.
+        for k in 0..n / 2 + 1 {
+            let u = p.spectrum(buf, k, s)
+            scratch[k] = u.re
+            scratch[im + k] = if k == 0 { T() } else { -u.im }
+            if k > 0 {
+                scratch[n - k] = u.re
+                scratch[im + n - k] = u.im
+            }
+        }
+    } else {
+        // As RealPlan.inverse_with: Z[k] = (U[k] + conj(U[h−k])) +
+        // i·(U[k] − conj(U[h−k]))·conj(w^k), conjugated, of n/2.
+        let h = n / 2
+        for k in 0..h {
+            let a0 = p.spectrum(buf, k, s)
+            let b0 = p.spectrum(buf, h - k, s)
+            let a = if k == 0 { complex.Complex[T]{ re: a0.re, im: T() } } else { a0 }
+            let b = if k == 0 { complex.Complex[T]{ re: b0.re, im: T() } } else { complex.Complex[T]{ re: b0.re, im: -b0.im } }
+            let w = p.tw[k]
+            let e = add(a, b)
+            let o = mul(sub(a, b), complex.Complex[T]{ re: w.re, im: -w.im })
+            scratch[k] = e.re - o.im
+            scratch[im + k] = -(e.im + o.re)
+        }
+    }
+    p.inner.raw(&scratch, 1)
+    // u, the unscaled inverse, holds y in Makhoul's order.
+    for j in 0..n {
+        let m = makhoul(j, n)
+        let u = if n % 2 == 1 { scratch[m] } else if m % 2 == 0 { scratch[m / 2] } else { -scratch[im + m / 2] }
+        buf[j] = u * s.after
+    }
+}
+
+fn (p: DctPlan[T]) apply(buf: mut []T, scratch: mut []T, inverse: bool) {
+    p.check(buf, scratch)
+    let ii = computes_ii(p.kind, inverse)
+    let s = scales[T](p.norm, p.n, ii, inverse)
+    if ii { p.ii(&buf, &scratch, s) } else { p.iii(&buf, &scratch, s) }
+}
+
+/// The transform of buf, in place, with scratch of at least
+/// `scratch_len()` elements: no allocation. A buffer whose length is not
+/// the plan's panics.
+pub fn (p: DctPlan[T]) forward_with(buf: mut []T, scratch: mut []T) {
+    p.apply(&buf, &scratch, false)
+}
+
+/// The transform that undoes the plan's, in place, with scratch of at
+/// least `scratch_len()` elements: the DCT-III for a DCT-II and the II
+/// for a III, scaled as scipy's `idct`.
+pub fn (p: DctPlan[T]) inverse_with(buf: mut []T, scratch: mut []T) {
+    p.apply(&buf, &scratch, true)
+}
+
+/// The transform of buf, in place.
+pub fn (p: DctPlan[T]) forward(buf: mut []T) {
+    let mut s = List[T].filled(p.scratch_len(), T())
+    p.forward_with(&buf, &s[..])
+}
+
+/// The transform that undoes the plan's, in place.
+pub fn (p: DctPlan[T]) inverse(buf: mut []T) {
+    let mut s = List[T].filled(p.scratch_len(), T())
+    p.inverse_with(&buf, &s[..])
+}
+
+/// A plan for the discrete sine transforms of n real values of type T,
+/// of one type: the DCT of that type with the input's odd values negated
+/// (II) or the input reversed (III), and the output reversed (II) or its
+/// odd values negated (III), as scipy.fft's `dst`. Those steps are exact,
+/// so a DST is the bits of its DCT.
+pub struct DstPlan[T: floating] {
+    dct: DctPlan[T]
+}
+
+/// The plan for discrete sine transforms of type kind and length n,
+/// scaled as Norm.Backward. A length of zero panics.
+pub fn DstPlan[T].new(n: int, kind: Kind) -> DstPlan[T] {
+    if n == 0 { panic("fft: a sine transform of length 0") }
+    return DstPlan[T]{ dct: DctPlan[T].new(n, kind) }
+}
+
+/// The plan, scaled as norm.
+pub fn (p: own DstPlan[T]) normalized(norm: Norm) -> DstPlan[T] {
+    let mut q = p
+    q.dct.norm = norm
+    return q
+}
+
+/// The number of values the plan transforms.
+pub fn (p: DstPlan[T]) len() -> int {
+    return p.dct.n
+}
+
+/// The plan's type.
+pub fn (p: DstPlan[T]) kind() -> Kind {
+    return p.dct.kind
+}
+
+/// How many elements the scratch of `forward_with` and `inverse_with`
+/// must have at least.
+pub fn (p: DstPlan[T]) scratch_len() -> int {
+    return p.dct.scratch_len()
+}
+
+fn negate_odd[T: floating](buf: mut []T) {
+    let mut j: int = 1
+    while j < buf.len() {
+        buf[j] = -buf[j]
+        j += 2
+    }
+}
+
+fn reverse[T: floating](buf: mut []T) {
+    let n = buf.len()
+    for j in 0..n / 2 {
+        let t = buf[j]
+        buf[j] = buf[n - 1 - j]
+        buf[n - 1 - j] = t
+    }
+}
+
+fn (p: DstPlan[T]) apply(buf: mut []T, scratch: mut []T, inverse: bool) {
+    p.dct.check(buf, scratch)
+    let ii = computes_ii(p.dct.kind, inverse)
+    if ii { negate_odd(&buf) } else { reverse(&buf) }
+    p.dct.apply(&buf, &scratch, inverse)
+    if ii { reverse(&buf) } else { negate_odd(&buf) }
+}
+
+/// The transform of buf, in place, with scratch of at least
+/// `scratch_len()` elements: no allocation.
+pub fn (p: DstPlan[T]) forward_with(buf: mut []T, scratch: mut []T) {
+    p.apply(&buf, &scratch, false)
+}
+
+/// The transform that undoes the plan's, in place, with scratch of at
+/// least `scratch_len()` elements, scaled as scipy's `idst`.
+pub fn (p: DstPlan[T]) inverse_with(buf: mut []T, scratch: mut []T) {
+    p.apply(&buf, &scratch, true)
+}
+
+/// The transform of buf, in place.
+pub fn (p: DstPlan[T]) forward(buf: mut []T) {
+    let mut s = List[T].filled(p.scratch_len(), T())
+    p.forward_with(&buf, &s[..])
+}
+
+/// The transform that undoes the plan's, in place.
+pub fn (p: DstPlan[T]) inverse(buf: mut []T) {
+    let mut s = List[T].filled(p.scratch_len(), T())
+    p.inverse_with(&buf, &s[..])
+}
+
+fn values_of[T: floating](xs: []T) -> List[T] {
+    let mut out = List[T].with_capacity(xs.len())
+    for i in 0..xs.len() { out.push(xs[i]) }
+    return out
+}
+
+/// The discrete cosine transform of xs, of type kind, `scipy.fft.dct`.
+pub fn dct[T: floating](xs: []T, kind: Kind) -> List[T] {
+    return dct_norm(xs, kind, Norm.Backward)
+}
+
+/// The transform that undoes `dct` of type kind, `scipy.fft.idct`.
+pub fn idct[T: floating](xs: []T, kind: Kind) -> List[T] {
+    return idct_norm(xs, kind, Norm.Backward)
+}
+
+/// The discrete sine transform of xs, of type kind, `scipy.fft.dst`.
+pub fn dst[T: floating](xs: []T, kind: Kind) -> List[T] {
+    return dst_norm(xs, kind, Norm.Backward)
+}
+
+/// The transform that undoes `dst` of type kind, `scipy.fft.idst`.
+pub fn idst[T: floating](xs: []T, kind: Kind) -> List[T] {
+    return idst_norm(xs, kind, Norm.Backward)
+}
+
+/// `dct`, scaled as norm.
+pub fn dct_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -> List[T] {
+    let mut out = values_of(xs)
+    DctPlan[T].new(xs.len(), kind).normalized(norm).forward(&out[..])
+    return out
+}
+
+/// `idct`, scaled as norm.
+pub fn idct_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -> List[T] {
+    let mut out = values_of(xs)
+    DctPlan[T].new(xs.len(), kind).normalized(norm).inverse(&out[..])
+    return out
+}
+
+/// `dst`, scaled as norm.
+pub fn dst_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -> List[T] {
+    let mut out = values_of(xs)
+    DstPlan[T].new(xs.len(), kind).normalized(norm).forward(&out[..])
+    return out
+}
+
+/// `idst`, scaled as norm.
+pub fn idst_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -> List[T] {
+    let mut out = values_of(xs)
+    DstPlan[T].new(xs.len(), kind).normalized(norm).inverse(&out[..])
+    return out
+}
