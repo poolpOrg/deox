@@ -70,11 +70,11 @@ fn main() -> Result[(), Error] {
     for h in counts.into_iter() {
         let (path, r) = h.take()
         match r {
-            Ok(n)  => { total += n; print(f"{path}: {n}") }
-            Err(e) => print(f"{path}: {e}")
+            Ok(n)  => { total += n; println(f"{path}: {n}") }
+            Err(e) => println(f"{path}: {e}")
         }
     }
-    print(f"total: {total}")
+    println(f"total: {total}")
     return Ok
 }
 ```

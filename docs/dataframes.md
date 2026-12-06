@@ -117,7 +117,7 @@ let by_account = big
     .group_by(["account"])
     .agg([frame.col("notional").sum().alias("total"), frame.col("symbol").n_unique()])?
     .sort(["total"], descending: true)?
-print(f"{by_account.head(10)}")
+println(f"{by_account.head(10)}")
 ```
 
 ## Column types
@@ -270,7 +270,7 @@ Typing is Polars's, with what deox already says about numbers:
   Polars. A key of `I64` against one of `F64` is an error with the
   cast that fixes it.
 - `concat(frames)`: rows of frames of the same schema.
-- `format()`: the table as text, which `print(f"{f}")` reaches: a
+- `format()`: the table as text, which `println(f"{f}")` reaches: a
   header, the first and last rows, and the shape, aligned as Polars
   prints.
 
