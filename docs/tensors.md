@@ -1,15 +1,16 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: built. Steps 1 to 12 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested; steps
-9 to 12 added broadcasting, tensors on the GPU and a training run on
-either ([#459](https://github.com/poolpOrg/deox/issues/459)). It
-was written to find out what deoxlang needs to give a machine-learning
-programmer a first answer: an n-dimensional array that runs at the
-speed of its instructions, gradients of a program over such arrays,
-and a small language model run from its weights file. Steps 9 to 12
-ask the next question, whether a small model trains, on the processor
-and on the GPU of #78. Steps 13 to 17 are planned
+Status: being built. Steps 1 to 12 of "How it would be built" are
+done, and their *Done* paragraphs say what was built and how it is
+tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
+training run on either
+([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
+to find out what deoxlang needs to give a machine-learning programmer
+a first answer: an n-dimensional array that runs at the speed of its
+instructions, gradients of a program over such arrays, and a small
+language model run from its weights file. Steps 9 to 12 ask the next
+question, whether a small model trains, on the processor and on the
+GPU of #78. Steps 13 to 17 are planned
 ([#744](https://github.com/poolpOrg/deox/issues/744)): device tensors
 of `f16`, `bf16` and `f64`, and `exp`, `log` and the softmax on the
 device.
@@ -957,10 +958,19 @@ Each step stands alone, with its own test:
 Steps 13 to 17 are #744's: device tensors beyond `f32`, and `exp`,
 `log` and the softmax, with their gradients, as kernels. The persona
 page gives them as the reason the machine-learning persona would not
-pick deoxlang yet. Five choices in them are the user's to make, and
-"Settled before step 13" in the open questions lists them, each with
-the option the steps assume. The steps change where the answers
-differ.
+pick deoxlang yet. The user settled five choices on the issue:
+- `exp` and `log` are one faithful deoxlang implementation, used by the
+  processor's `f32` kernels as well as the device's, rather than
+  correctly rounded `f32` or the hardware's functions, which are named
+  `fast_exp` and `fast_log`;
+- `f16` and `bf16` are stored on the device and computed in `f32`, the
+  host's rule, rather than with `shaderFloat16`;
+- an `f64` tensor is refused on a device without `shaderFloat64`, and
+  `exp` and `log` on the device are `f32` only, `f16` and `bf16`
+  through it;
+- the softmax is one invocation per row, in the host's order;
+- the gradients of `exp`, `log` and the softmax run on the device, and
+  so does the cross entropy, through the log of the softmax.
 
 13. **`exp` and `log` written once, for the processor and the device.**
     `math.exp_f32` and `math.log_f32`, deoxlang functions that use only
@@ -971,7 +981,7 @@ differ.
     correctly rounded there with `NoContraction`. So they give the same
     bits on the processor, on `gpu.cpu()` and on every Vulkan device,
     which libm's do not promise. They are faithful, within one ulp of
-    the exact result (open questions). `gpu.fast_exp` and
+    the exact result. `gpu.fast_exp` and
     `gpu.fast_log` are GLSL.std.450's `Exp` and `Log`, named as
     `fast_div` is, for a program that wants the hardware's. Test:
     - every `f32` input, all 2^32, against libm's `f64` `exp` and `log`
@@ -993,7 +1003,7 @@ differ.
     at most one ulp. The softmax is one invocation per row: the row's
     maximum, then the exponentials of the differences, their sum in
     order and the divisions through `div_f32`, which is the order of
-    the host's `softmax_f32` (open questions). Test:
+    the host's `softmax_f32`. Test:
     std/tensor/device's tests, bit for bit against `tensor.Tensor[f32]`
     for `exp` and `log` over the inputs of step 11 and step 13's
     special values; the softmax over rows of 1, 7, 64 and 1,000
@@ -1022,7 +1032,7 @@ differ.
     elements of its word, so no two write the same word, and a tensor
     of odd length has a pad element that nothing reads. The device
     needs neither `shaderFloat16` nor 16-bit storage, so every device
-    runs them (open questions). `exp`, `log` and the softmax go through
+    runs them. `exp`, `log` and the softmax go through
     the `f32` functions, as on the host. Test: every bit pattern of
     `f16` and of `bf16` through `upload` and `to_host` unchanged; the
     element-wise operations, `exp`, `log` and the softmax bit for bit
@@ -1036,40 +1046,25 @@ differ.
     without, MoltenVK's among them since Metal has no `f64`, and many
     phones' GPUs, `upload` of an `f64` tensor is
     `gpu.Error.Unsupported`, as an `f64` kernel already is there, and
-    the program keeps its `f64` work on the processor (open
-    questions). `exp` and `log` on `f64` on the device wait on the
-    same question. Test: the operations of step 11 on `f64`, bit for
-    bit against the host's on lavapipe; the refusal on the macOS
-    runner. This step also updates the persona page's "not yet a fit
-    if" line for machine learning.
+    the program keeps its `f64` work on the processor. `exp` and `log`
+    on `f64` stay on the processor: the device's are `f32` only. Test:
+    the operations of step 11 on `f64`, bit for bit against the host's
+    on lavapipe; the refusal on the macOS runner. This step also
+    updates the persona page's "not yet a fit if" line for machine
+    learning.
 
 ## Open questions
 
-- **Settled before step 13 (#744).** Five choices that steps 13 to 17
-  assume, each the user's to make:
-  - *What `exp` and `log` compute on a device.* One deoxlang
-    implementation, faithful (within one ulp), which the processor's
-    `f32` kernels use too, so both give the same bits on every
-    target; or correctly rounded `f32`, which double-`f32` arithmetic
-    makes possible without `f64`, slower and much harder to write; or
-    the hardware's `Exp` and `Log`, fast and different on each device.
-    The steps assume the first, with the hardware's named `fast_exp`
-    and `fast_log`.
-  - *`f16` and `bf16` on a device.* Stored two to a word and computed
-    in `f32`, the host's rule and so its bits, on any device; or
-    `shaderFloat16` arithmetic where the device has it, faster on
-    some and with other bits. The steps assume the first.
-  - *`f64` on a device without `shaderFloat64`.* `upload` refuses it;
-    or `f64` emulated with integers, as `div_f64` is, slow and long;
-    computing it in `f32` would break SPEC §4.3. The steps assume the
-    refusal. Also whether `exp` and `log` on `f64` are in #744.
-  - *The softmax's reductions.* One invocation per row, in the host's
-    order and so its bits; or a tree in shared memory, faster on long
-    rows and equal to the host's to a tolerance. The steps assume the
-    first.
-  - *How far the gradients go.* `exp`'s, `log`'s and the softmax's
-    alone, or the cross entropy too, which removes the host round trip
-    from a training step. Step 15 assumes the latter.
+- **`f16` arithmetic on the device.** Step 16 computes `f16` and
+  `bf16` in `f32`, which every device can. `shaderFloat16` arithmetic
+  where the device has it would be faster on some GPUs, with other
+  bits than the host's, so a named form, as `fast_exp` is.
+- **A softmax over long rows.** Step 14's is one invocation per row,
+  summing in order, the host's bits. A tree of partial sums in shared
+  memory would be faster on rows of thousands of elements and equal to
+  the host's to a tolerance.
+- **`f64` `exp` and `log` on the device**, left out of #744: a device
+  with `shaderFloat64` could run an `f64` version written the same way.
 - **`+=` that reuses the buffer.** `a += b` is written out as
   `a = a + b` (§3.1), which allocates a third tensor and drops the
   first. An `add_assign` shape, `fn (a: mut T) add_assign(b: T)`, would
