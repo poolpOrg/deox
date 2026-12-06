@@ -3,7 +3,7 @@
 import "task"
 
 fn primes(n: int) -> List[int] {
-    let mut out = List[int]()
+    let mut out = [int][]
     for i in 2..n {
         let mut prime = true
         for d in 2..i {

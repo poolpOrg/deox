@@ -20,7 +20,7 @@ struct Entry {
 }
 
 fn entries(text: string) -> Result[Map[string, Entry], ConfigError] {
-    let mut m = Map[string, Entry]()
+    let mut m = [string, Entry]{}
     let mut n = 0
     for raw in strings.lines(text) {
         n += 1
@@ -37,7 +37,7 @@ fn entries(text: string) -> Result[Map[string, Entry], ConfigError] {
 
 pub fn parse(text: string) -> Result[Map[string, string], ConfigError] {
     let es = entries(text)?
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     for (k, e) in es { m.insert(k.copy(), e.value.copy()) }
     return Ok(m)
 }

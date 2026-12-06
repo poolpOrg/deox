@@ -2,7 +2,7 @@ pub struct Stack[T] {
     items: List[T]
 }
 
-pub fn Stack[T].new() -> Stack[T] { return Stack[T]{ items: List[T]() } }
+pub fn Stack[T].new() -> Stack[T] { return Stack[T]{ items: [T][] } }
 
 pub fn (s: mut Stack[T]) push(x: own T) { s.items.push(x) }
 

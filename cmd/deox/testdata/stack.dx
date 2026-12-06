@@ -81,7 +81,7 @@ fn main() {
         print(f"{runtime.with_stack_get(1, fn() => down(n))}")
     } else if mode == "borrow" {
         // The closure borrows a local of the frame that called it.
-        let mut out = List[int]()
+        let mut out = [int][]
         runtime.with_stack(32 << 20, fn() { out.push(down(n)) })
         print(f"{out.get(0) or -1} {down(100)}")
     } else if mode == "park" {
