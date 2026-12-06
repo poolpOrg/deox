@@ -13,12 +13,12 @@ import "time"
 // what is written to it down a channel, closed when the stream is.
 struct Wire {
     input: string
-    pos: size
-    step: size
+    pos: int
+    step: int
     out: chan string
 }
 
-fn (w: mut Wire) read(max: size) -> Result[string, io.Error] {
+fn (w: mut Wire) read(max: int) -> Result[string, io.Error] {
     let mut n = if w.step < max { w.step } else { max }
     if w.input.len() - w.pos < n { n = w.input.len() - w.pos }
     let piece = w.input[w.pos..w.pos + n].copy()
@@ -62,7 +62,7 @@ fn summary(wire: string, masked: bool) -> string {
 // messages of one frame.
 fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
     let mut parts = [string][]
-    let mut at: size = 0
+    let mut at: int = 0
     while at < wire.len() {
         let h = match parse_header(wire, at) {
             Ok(h)     => h or break
@@ -97,7 +97,7 @@ fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
 
 // What a server's connection writes when it is fed input, step bytes
 // at a time, and echoes; and how its reading ended.
-fn served(input: string, step: size, opts: Options, agreed: Agreed?) -> (string, string) {
+fn served(input: string, step: int, opts: Options, agreed: Agreed?) -> (string, string) {
     let out = chan string(4096)
     // The server's compressor keeps its context unless the agreement
     // says otherwise, and so must whoever reads it.
@@ -143,7 +143,7 @@ fn expect(name: string, input: string, want: string) {
     // All at once, a few bytes at a time, and a byte at a time: where
     // the frames are cut on the wire changes nothing.
     for step in [65536, 7, 1] {
-        let (got, _) = served(input, step as size, o, None)
+        let (got, _) = served(input, step as int, o, None)
         assert(got == want, f"{name} (in steps of {step}): wrote {got}, want {want}")
     }
 }
@@ -163,7 +163,7 @@ fn expect(name: string, input: string, want: string) {
     // Every prefix of a header is a header not all there yet.
     let long = encode(op_binary, true, false, strings.repeat("x", 70000), Some(key))
     for n in 0..14 {
-        match parse_header(long[..n as size], 0) {
+        match parse_header(long[..n as int], 0) {
             Ok(got)   => match got { Some(_) => panic(f"a header from {n} bytes"), None => { } }
             Err(what) => panic(what)
         }
@@ -220,7 +220,7 @@ fn expect(name: string, input: string, want: string) {
     expect("binary", cf(op_binary, true, "\x00\xff\xfe") + bye, "B:\x00\xff\xfe|C:1000")
     expect("empty", cf(op_text, true, "") + bye, "T:|C:1000")
     for n in [125, 126, 127, 128, 65535, 65536] {
-        let body = strings.repeat("*", n as size)
+        let body = strings.repeat("*", n as int)
         let (got, _) = served(cf(op_text, true, body) + bye, 997, options(), None)
         assert(got == "T:" + body + "|C:1000", f"a text message of {n} bytes")
     }
@@ -465,7 +465,7 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
 fn sample(r: mut random.Rng, p: mut Packer) -> string {
     let mut sb = ""
     for _ in 0..r.between(1, 6) {
-        let n = r.below(300) as size
+        let n = r.below(300) as int
         let body = strings.repeat("ab\xce\xba", n / 4)
         match r.below(7) {
             0 => sb.push(cf(op_text, true, body))
@@ -498,7 +498,7 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         let clean = sample(&r, &p)
         let mut sb = ""
         let kind = r.below(6)
-        let at = r.below(clean.len() as int) as size
+        let at = r.below(clean.len() as int) as int
         if kind == 0 {
             // One byte changed.
             sb.push(clean[..at])
@@ -514,8 +514,8 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
             sb.push(clean[at..])
         } else if kind == 3 {
             // A bit flipped in each of several places.
-            let mut flips = [size][]
-            for _ in 0..r.between(1, 5) { flips.push(r.below(clean.len() as int) as size) }
+            let mut flips = [int][]
+            for _ in 0..r.between(1, 5) { flips.push(r.below(clean.len() as int) as int) }
             for i in 0..clean.len() {
                 sb.push_byte(if flips.contains(i) { clean[i] ^ (1 as u8 << r.below(8) as u8) } else { clean[i] })
             }
@@ -526,11 +526,11 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
             sb.push(clean)
         }
         let input = sb
-        let step = r.between(1, 5000) as size
+        let step = r.between(1, 5000) as int
         let out = chan string(4096)
         let raw = http.take(Wire{ input: input.copy(), pos: 0, step: step, out: out.copy() }, "")
         let end = echo_all(connect(raw, true, o, "", Some(Agreed{ server_no_takeover: false, client_no_takeover: false })))
-        let mut wrote: size = 0
+        let mut wrote: int = 0
         let mut wire = ""
         while let Some(piece) = <-out {
             wrote += piece.len()

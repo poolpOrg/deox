@@ -2,15 +2,15 @@
 // enclosing loop: the iterable is evaluated before the loop it feeds.
 
 fn main() {
-    let mut rooms = Map[string, List[int]]()
-    let mut ab = List[int]()
+    let mut rooms = [string, List[int]]{}
+    let mut ab = [int][]
     ab.push(1)
     ab.push(2)
     rooms.insert("a", ab)
-    let mut c = List[int]()
+    let mut c = [int][]
     c.push(3)
     rooms.insert("c", c)
-    let mut seen = List[int]()
+    let mut seen = [int][]
     for room in ["a", "b", "c"] {
         for other in (rooms.get(room) or continue).copy() {
             seen.push(other)

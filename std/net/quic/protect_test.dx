@@ -3,7 +3,7 @@
 // RFC 9000's Appendix A.2 and A.3, key update, and the packets that
 // do not open.
 
-fn opened(k: Keys, datagram: string, short_cid_len: size, largest: u64?) -> Packet {
+fn opened(k: Keys, datagram: string, short_cid_len: int, largest: u64?) -> Packet {
     let h = parse_header(datagram, 0, short_cid_len) or panic("the header parses")
     return match unprotect(k, datagram, h, largest) {
         Ok(p)  => p
@@ -11,7 +11,7 @@ fn opened(k: Keys, datagram: string, short_cid_len: size, largest: u64?) -> Pack
     }
 }
 
-fn dropped(k: Keys, datagram: string, short_cid_len: size, why: string) {
+fn dropped(k: Keys, datagram: string, short_cid_len: int, why: string) {
     match parse_header(datagram, 0, short_cid_len) {
         Ok(h)  => match unprotect(k, datagram, h, None) {
             Ok(_)  => assert(false, f"{why}: opened")

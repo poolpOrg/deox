@@ -10,7 +10,7 @@ struct Cell {
 }
 
 fn cells(n: int) -> List[ref mut Cell] {
-    let mut out = List[ref mut Cell]()
+    let mut out = [ref mut Cell][]
     for i in 0..n { out.push(ref mut Cell{ v: i }) }
     return out
 }
@@ -69,7 +69,7 @@ fn main() {
     print(f"{first_over(3, 5) or -1} {runtime.live_boxes()}")
     print(f"{jumps()} {runtime.live_boxes()}")
 
-    let mut pets = List[Named]()
+    let mut pets = [Named][]
     pets.push(Dog{})
     pets.push(Cat{ lives: 9 })
     let rex: Named = Dog{}

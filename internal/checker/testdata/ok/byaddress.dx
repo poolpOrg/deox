@@ -99,7 +99,7 @@ fn main() {
     let b = block(2)
     let mut h = Holder{ s: state(3), b: block(4) }
     let arr = [block(5), block(6)]
-    let mut list = List[State]()
+    let mut list = [State][]
     list.push(state(7))
     // Direct calls.
     print(f"{sum(s)} {s.total()} {b.fold()} {h.b.fold()} {sum(h.s)} {arr[1].fold()} {sum(list[0])} {sum(state(8))} {block(9).fold()}")
@@ -118,7 +118,7 @@ fn main() {
     print(f"{f(s)} {k(h.s)} {apply(sum, s)} {apply(k, h.s)} {apply(fn(x) => x.total(), s)} {through(state(13))}")
     // The helpers.
     let s2 = state(1)
-    let mut keyed = Map[State, int]()
+    let mut keyed = [State, int]{}
     keyed[state(14)] = 1
     keyed[state(14)] = 2
     print(f"{s == s2} {s == h.s} {s < h.s} {keyed.len()} {s} {h.s.name_of()} {pick(s, h.s, true).n}")

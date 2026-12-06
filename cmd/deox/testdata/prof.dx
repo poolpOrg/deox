@@ -159,7 +159,7 @@ extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*f
 
 // The time is libc's: qsort, and the comparisons it calls back for.
 fn sort_rounds(rounds: int) -> int {
-    let mut xs = List[ffi.c_int]()
+    let mut xs = [ffi.c_int][]
     for i in 0..4096 {
         xs.push(0 as ffi.c_int)
     }
@@ -185,7 +185,7 @@ struct Node {
 
 // The dominant allocation site of what stays in use.
 fn keep(n: int) -> List[ref Node] {
-    let mut out = List[ref Node]()
+    let mut out = [ref Node][]
     for i in 0..n {
         out.push(ref Node{ id: i, payload: strings.repeat("x", 1000) })
     }

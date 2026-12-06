@@ -1,10 +1,10 @@
 import "strings"
 
 fn show(words: string) -> string {
-    let mut ws = List[string]()
+    let mut ws = [string][]
     for w in strings.fields(words) { ws.push(w.copy()) }
     let gs = groups(ws)
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for g in gs { parts.push(strings.join(g, ",")) }
     return strings.join(parts, " ")
 }

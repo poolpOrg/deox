@@ -7,7 +7,7 @@ struct P {
 }
 
 fn strs(n: int) -> List[string] {
-    let mut xs = List[string]()
+    let mut xs = [string][]
     for i in 0..n { xs.push(f"s{i}") }
     return xs
 }

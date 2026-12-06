@@ -90,7 +90,7 @@ fn lists() {
 }
 
 fn maps() {
-    let mut a = Map[string, int]()
+    let mut a = [string, int]{}
     a.insert("x", 1)
     a.insert("y", 2)
     let mut b = a.copy()
@@ -112,12 +112,12 @@ fn maps() {
     for i in 0..100 { big.insert(f"k{i}", i) }
     showm("a4", a)
     print(f"big {big.len()}")
-    let mut s = Set[int]()
+    let mut s = [int]{}
     let _ = s.insert(1)
     let mut t = s.copy()
     let _ = t.insert(2)
     print(f"sets {s.len()} {t.len()}")
-    let mut nested = Map[string, List[int]]()
+    let mut nested = [string, List[int]]{}
     nested.insert("a", [int][1])
     let n2 = nested.copy()
     nested["a"].push(2)
@@ -127,7 +127,7 @@ fn maps() {
 // A list of handles the collector traces is copied whole, never
 // shared: the collector counts each list's hold on its elements.
 fn cycles() {
-    let mut nodes = List[ref mut Node]()
+    let mut nodes = [ref mut Node][]
     for i in 0..10 {
         let a = ref mut Node{ value: i, next: None }
         let b = ref mut Node{ value: i, next: Some(a.copy()) }
@@ -148,7 +148,7 @@ fn cycles() {
 // can share its buffer (#608 step 9b); these share it, and must not.
 fn loops() {
     let mut xs = [int][1, 2, 3]
-    let mut copies = List[List[int]]()
+    let mut copies = [List[int]][]
     let n = xs.len()
     let mut v = 10
     for i in 0..n {
@@ -160,7 +160,7 @@ fn loops() {
     show("loop xs", xs)
     for c in copies { show("loop copy", c) }
 
-    let mut k = Keeper{ kept: List[int]() }
+    let mut k = Keeper{ kept: [int][] }
     let mut ys = [int][5, 6]
     for i in 0..ys.len() {
         keep(&k, ys)
@@ -170,7 +170,7 @@ fn loops() {
     show("ys", ys)
 
     let mut zs = [int][7, 8]
-    let mut saved = List[int]()
+    let mut saved = [int][]
     for i in 0..zs.len() {
         saved = apply(fn() -> List[int] { return zs.copy() })
         zs[i] = 1
@@ -202,7 +202,7 @@ fn loops() {
     show("bumped", ws)
     show("wcopy", wcopy)
 
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m.insert("a", 1)
     let m2 = m.copy()
     for i in 0..3 { m.insert(f"k{i}", i) }

@@ -76,7 +76,7 @@ fn serve_task(c: own Conn) {
 
 fn round_trip(c: Conn, k: int) -> Result[int, io.Error] {
     let mut s = c.open_stream() or return Err(io.Error.data("no stream"))
-    let msg = pattern(k as u64, 20000 + 997 * k as size, false)
+    let msg = pattern(k as u64, 20000 + 997 * k as int, false)
     s.write(msg)?
     s.close_write()
     let back = io.read_all(&s)?

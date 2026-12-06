@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes std/fft/testdata/dct.txt: what scipy.fft answers for the
 discrete cosine and sine transforms of the inputs the tests of std/fft
-compute (docs/fft.md, steps 5 and 6).
+compute (docs/fft.md, steps 5 and 6): types I to IV.
 
     python3 scripts/dctref.py > std/fft/testdata/dct.txt
 
@@ -40,7 +40,7 @@ SCIPY = "1.16.3"
 
 FUNCS = ["dct", "idct", "dst", "idst"]
 NORMS = {"b": "backward", "o": "ortho", "f": "forward"}
-TYPES = [2, 3]
+TYPES = [1, 2, 3, 4]
 
 # The forward transforms, unscaled, of every length here.
 LENGTHS = (list(range(1, 129))
@@ -77,7 +77,18 @@ def exact(func, typ, xs):
     out = []
     for k in range(n):
         s = mpmath.mpf(0)
-        if func == "dct" and typ == 2:
+        if func == "dct" and typ == 1:
+            s = x[0] + (-1) ** k * x[n - 1]
+            for j in range(1, n - 1):
+                s += 2 * x[j] * mpmath.cos(pi * k * j / (n - 1))
+        elif func == "dst" and typ == 1:
+            for j in range(n):
+                s += 2 * x[j] * mpmath.sin(pi * (k + 1) * (j + 1) / (n + 1))
+        elif typ == 4:
+            f = mpmath.cos if func == "dct" else mpmath.sin
+            for j in range(n):
+                s += 2 * x[j] * f(pi * (2 * j + 1) * (2 * k + 1) / (4 * n))
+        elif func == "dct" and typ == 2:
             for j in range(n):
                 s += 2 * x[j] * mpmath.cos(pi * k * (2 * j + 1) / (2 * n))
         elif func == "dct" and typ == 3:
@@ -122,6 +133,8 @@ def error(y, t):
 
 
 def case(w, func, typ, norm, n, errors):
+    if typ == 1 and func in ("dct", "idct") and n < 2:
+        return  # the DCT-I is defined from n = 2, and scipy refuses 1
     g = Lcg(0, "c", seed(func, typ, norm, n))
     xs = [g.next() for _ in range(n)]
     t = truth(func, typ, norm, xs)

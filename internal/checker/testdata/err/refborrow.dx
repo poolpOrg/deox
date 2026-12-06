@@ -37,7 +37,7 @@ fn other(v: View, w: View) -> borrow []i64 from w {
 }
 
 fn main() {
-    let mut l = List[i64]()
+    let mut l = [i64][]
     l.push(1)
     l.push(2)
     let mut v = View{ buf: ref Buf{ values: l }, start: 1 }

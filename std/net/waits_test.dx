@@ -20,10 +20,10 @@ fn kick_often(kick: own chan (), over: own sync.AtomicInt) {
     }
 }
 
-fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: own chan (size, int)) {
+fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: own chan (int, int)) {
     let mut conn = c
     conn.set_stop(kick)
-    let mut got: size = 0
+    let mut got: int = 0
     let mut kicked = 0
     while over.load() == 0 {
         match conn.read(4096) {
@@ -42,7 +42,7 @@ fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: 
 @test fn a_stop_and_readiness_at_the_same_moment() -> ()! {
     let l = listen("127.0.0.1:0")?
     let over = sync.atomic(0)
-    let tally = chan (size, int)(8)
+    let tally = chan (int, int)(8)
     let tasks = task.group()
     for _ in 0..8 {
         let far = dial(l.addr())?
@@ -55,10 +55,10 @@ fn read_kicked(c: own Conn, kick: own chan (), over: own sync.AtomicInt, tally: 
     }
     time.sleep(time.second)
     over.store(1)
-    let mut got: size = 0
+    let mut got: int = 0
     let mut kicked = 0
     for _ in 0..8 {
-        let (g, k) = (<-tally) or (0 as size, 0)
+        let (g, k) = (<-tally) or (0 as int, 0)
         got += g
         kicked += k
     }
@@ -79,7 +79,7 @@ fn write_much(c: own ref Conn, done: own chan bool) {
     }
 }
 
-fn drain(c: Conn, want: size) {
+fn drain(c: Conn, want: int) {
     let mut left = want
     while left > 0 {
         let piece = c.read(65536) or return

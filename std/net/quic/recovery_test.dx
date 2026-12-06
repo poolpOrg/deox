@@ -105,7 +105,7 @@ fn (n: mut Net) put(to_server: bool, data: string) {
     if n.now >= n.f.hole_from && n.now < n.f.hole_until { return }
     if n.rng.below(10000) < n.f.loss { return }
     let copies = if n.rng.below(10000) < n.f.dup { 2 } else { 1 }
-    for _ in 0..(copies as size) {
+    for _ in 0..(copies as int) {
         let jitter = if n.f.jitter > 0 { n.rng.below(n.f.jitter as u64) as int } else { 0 }
         n.wire.push(Hop{ at: n.now + n.f.latency + jitter, to_server: to_server, data: data.copy() })
     }
@@ -158,7 +158,7 @@ fn (n: mut Net) advance() -> bool {
 // The transfer of the tests: the client sends size bytes on each of
 // streams streams, the server answers each with as many of its own.
 // Ok with the time it took; Err with what went wrong.
-fn (n: mut Net) transfer(streams: size, size: size, limit: int) -> Result[int, string] {
+fn (n: mut Net) transfer(streams: int, size: int, limit: int) -> Result[int, string] {
     let mut ids = [u64][]
     let mut at_server = [u64, string]{}
     let mut at_client = [u64, string]{}
@@ -284,7 +284,7 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     let id = p.c.open_stream(true) or panic("a stream")
     let mut first = ""
     let mut later = [string][]
-    for k in 0..(5 as size) {
+    for k in 0..(5 as int) {
         p.c.write(id, f"part {k};") or panic("written")
         let (d, _) = p.c.poll_send(p.now) or panic("a packet")
         if k == 0 { first = d } else { later.push(d) }
@@ -377,7 +377,7 @@ fn lossy(seed: u64, loss: u64, p: Pki) -> Result[Net, string] {
     assert(c.window == 6600, "once per round of losses")
     c.on_acked(1200, 90)
     assert(c.window == 6600, "no growth for what was sent before the loss")
-    for _ in 0..(6 as size) { c.on_acked(1100, 200) }
+    for _ in 0..(6 as int) { c.on_acked(1100, 200) }
     assert(c.window == 7800, f"congestion avoidance: a datagram a window: {c.window}")
     c.on_persistent_congestion()
     assert(c.window == 2400, "the minimum window")

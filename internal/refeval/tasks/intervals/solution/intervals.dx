@@ -4,12 +4,12 @@ pub struct Interval {
 }
 
 pub fn merge(xs: List[Interval]) -> List[Interval] {
-    let mut sorted = List[Interval]()
+    let mut sorted = [Interval][]
     for x in xs {
         if x.hi >= x.lo { sorted.push(Interval{ lo: x.lo, hi: x.hi }) }
     }
     sorted.sort(fn(a, b) { return a.lo < b.lo })
-    let mut out = List[Interval]()
+    let mut out = [Interval][]
     for x in sorted {
         let n = out.len()
         if n > 0 && x.lo <= out[n - 1].hi + 1 {
