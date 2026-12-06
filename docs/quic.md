@@ -1,11 +1,11 @@
 # QUIC and HTTP/3: a design sketch
 
-Status: being built. Steps 1 to 10 of "How it would be built" are
-done, and their *Done* paragraphs say what was built and how it is
-tested; steps 11 to 15, 0-RTT, migration, datagrams and HTTP/3 bodies
-that stream, are planned
-([#737](https://github.com/poolpOrg/deox/issues/737)), and what comes
-later is listed after them. It is written to decide how deoxlang
+Status: being built. Steps 1 to 11, 14 and 15 of "How it would be
+built" are done: HTTP/3 bodies that stream, datagrams and connection
+migration among them, and their *Done* paragraphs say what was built
+and how it is tested. Steps 12 and 13, session resumption and 0-RTT,
+are planned ([#737](https://github.com/poolpOrg/deox/issues/737)), and
+what comes later is listed after them. It is written to decide how deoxlang
 should get QUIC (RFC 9000, 9001, 9002) and HTTP/3 (RFC 9114, with
 QPACK, RFC 9204): written in the language or bound from C, how its
 streams meet tasks and `io`, and how its loss recovery is tested so
