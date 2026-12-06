@@ -13,7 +13,11 @@ fn main() {
     let b = Set[string]()             // ERROR "Set[string]() is gone: an empty set is written [string]{}"
     let c = Map[string, List[u8]]()   // ERROR "Map[string, List[u8]]() is gone: an empty map is written [string, List[u8]]{}"
     let d: List[u8] = List()          // ERROR "List() is gone: an empty list is written []"
-    let e = Bag{ items: List(), seen: [int]{}, ages: Map() }  // ERROR "List() is gone: an empty list is written []" ERROR "Map() is gone: an empty map is written [string, int]{}"
+    let e = Bag{
+        items: List(),  // ERROR "List() is gone: an empty list is written []"
+        seen: [int]{},
+        ages: Map(),    // ERROR "Map() is gone: an empty map is written [string, int]{}"
+    }
     let f = List[int].with_capacity(4)
     discard (a, b, c, d, e, f)
 }
