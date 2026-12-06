@@ -279,7 +279,7 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
         }
         sort_simplex(&sim, &fsim)
     }
-    if c.nan { return Err(Error.NotFinite(c.at.copy())) }
+    if c.nan { return Err(Error.NotFinite(c.at)) }
     let x = copy_of(sim[0][..])
     let mut fval = fsim[0]
     for v in fsim { if v < fval { fval = v } }
@@ -413,7 +413,7 @@ fn (m: mut Memo) grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x: []f64)
         m.ngev += 1
         m.g_ok = true
     }
-    return m.g.copy()
+    return m.g
 }
 
 fn dot(a: []f64, b: []f64) -> f64 {
@@ -917,7 +917,7 @@ fn (l: mut Ls) derphi(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Me
 }
 
 fn (l: mut Ls) done(alpha: f64, phi: f64, phi0: f64) -> Step {
-    return Step{ ok: true, alpha: alpha, fval: phi, old_fval: phi0, g: l.gval.copy() }
+    return Step{ ok: true, alpha: alpha, fval: phi, old_fval: phi0, g: l.gval }
 }
 
 // SciPy's _zoom.

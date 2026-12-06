@@ -322,7 +322,7 @@ fn is_ascii(s: string) -> bool {
 /// equivalent comes out as the same bytes. Bytes that are not UTF-8
 /// pass through as they are.
 pub fn normalize(s: string, form: Form) -> string {
-    if is_ascii(s) { return s.copy() }
+    if is_ascii(s) { return s }
     let mut r = new_run(form)
     let mut out = ""
     r.feed(s, &out)
@@ -424,7 +424,7 @@ pub fn (z: mut Normalizer) write(piece: string) -> string {
     let text = if z.cut.len() > 0 { z.cut + piece } else { piece.copy() }
     let keep = cut_length(text)
     let whole = text.len() - keep
-    z.cut = text[whole..].copy()
+    z.cut = text[whole..]
     z.run.feed(text[..whole], &out)
     return out
 }

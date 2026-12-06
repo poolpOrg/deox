@@ -82,7 +82,7 @@ fn (p: mut Parser) enter(at: int) -> ()! {
     return Ok
 }
 
-fn fail[T](at: int, msg: string) -> T! => Err(Syntax(at: at, msg: msg.copy()))
+fn fail[T](at: int, msg: string) -> T! => Err(Syntax(at: at, msg: msg))
 
 fn (p: Parser) peek() -> u8? {
     if p.pos < p.pat.len() { return Some(p.pat[p.pos]) }
@@ -259,7 +259,7 @@ fn (p: mut Parser) parse_alt() -> Node! {
 }
 
 fn parse(pat: string) -> (Node, int)! {
-    let mut p = Parser{ pat: pat.copy(), pos: 0, groups: 0, depth: 0 }
+    let mut p = Parser{ pat: pat, pos: 0, groups: 0, depth: 0 }
     let node = p.parse_alt()?
     if p.pos < pat.len() { return fail(p.pos, "unmatched )") }
     return Ok((node, p.groups))
@@ -322,7 +322,7 @@ fn (prog: mut Program) compile_leaf(n: Node) {
     match n {
         Lit(b)         => { discard prog.emit(Byte(b: b)) }
         Any            => { discard prog.emit(Any) }
-        Class(rs, neg) => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
+        Class(rs, neg) => { discard prog.emit(Class(ranges: rs, negate: neg)) }
         Start          => { discard prog.emit(Start) }
         End            => { discard prog.emit(End) }
         _              => { }
@@ -333,7 +333,7 @@ fn (prog: mut Program) compile_leaf_ref(n: ref Node) {
     match n {
         Lit(b)         => { discard prog.emit(Byte(b: b)) }
         Any            => { discard prog.emit(Any) }
-        Class(rs, neg) => { discard prog.emit(Class(ranges: rs.copy(), negate: neg)) }
+        Class(rs, neg) => { discard prog.emit(Class(ranges: rs, negate: neg)) }
         Start          => { discard prog.emit(Start) }
         End            => { discard prog.emit(End) }
         _              => { }
@@ -751,7 +751,7 @@ pub struct Match {
 pub fn (m: Match) span() -> (int, int) => (m.start, m.end)
 
 /// The matched text.
-pub fn (m: Match) text(s: string) -> string => s[m.start..m.end].copy()
+pub fn (m: Match) text(s: string) -> string => s[m.start..m.end]
 
 /// The number of capture groups in the pattern.
 pub fn (m: Match) group_count() -> int => m.groups.len()
@@ -761,7 +761,7 @@ pub fn (m: Match) group_count() -> int => m.groups.len()
 pub fn (m: Match) group(i: int) -> (int, int)? {
     if i == 0 { return Some((m.start, m.end)) }
     return match m.groups.get(i - 1) {
-        Some(g) => g.copy()
+        Some(g) => g
         None    => None
     }
 }
@@ -771,7 +771,7 @@ pub fn (m: Match) group_text(s: string, i: int) -> string? {
     return match m.group(i) {
         Some(span) => {
             let (a, b) = span
-            Some(s[a..b].copy())
+            Some(s[a..b])
         }
         None       => None
     }
@@ -829,7 +829,7 @@ pub fn (re: Regex) find_all(text: string) -> List[Match] {
 
 /// text with every match replaced by with.
 pub fn (re: Regex) replace(text: string, with: string) -> string {
-    return re.replace_with(text, fn(m) => with.copy())
+    return re.replace_with(text, fn(m) => with)
 }
 
 /// text with every match replaced by what f makes of it.
@@ -851,9 +851,9 @@ pub fn (re: Regex) split(text: string) -> List[string] {
     let mut last: int = 0
     for m in re.find_all(text) {
         if m.end == m.start && m.start == last && last < text.len() && m.start == 0 { continue }
-        out.push(text[last..m.start].copy())
+        out.push(text[last..m.start])
         last = m.end
     }
-    out.push(text[last..].copy())
+    out.push(text[last..])
     return out
 }
