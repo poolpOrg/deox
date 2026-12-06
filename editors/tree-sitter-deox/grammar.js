@@ -604,8 +604,9 @@ module.exports = grammar({
     // the compiler tells them apart.
     asm_statement: $ => seq('asm', members($, $.asm_block)),
 
+    // 386 is a number, as in a file suffix: the 32-bit x86's block.
     asm_block: $ => seq(
-      field('architecture', $.identifier),
+      field('architecture', choice($.identifier, $.integer_literal)),
       members($, choice($.string_literal, $.asm_operand)),
     ),
 
