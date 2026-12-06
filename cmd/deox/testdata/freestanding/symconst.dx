@@ -54,6 +54,25 @@ extern "c" fn tick(times: u64) -> u64 asm {
         step = const(step)
         bonus = const(8 * 5)
     }
+    riscv64 {
+        "addi sp, sp, -16"
+        "sd ra, 8(sp)"
+        "sd s1, 0(sp)"
+        "mv s1, a0"
+        "1:"
+        "li a0, {step}"
+        "call {handler}"
+        "addi s1, s1, -1"
+        "bnez s1, 1b"
+        "addi a0, a0, {bonus}"
+        "ld s1, 0(sp)"
+        "ld ra, 8(sp)"
+        "addi sp, sp, 16"
+        "ret"
+        handler = sym(on_tick)
+        step = const(step)
+        bonus = const(8 * 5)
+    }
 }
 
 /// The handler's total, read where the program keeps it.
@@ -66,6 +85,12 @@ extern "c" fn total() -> u64 asm {
     arm64 {
         "adrp x0, {t}"
         "ldr x0, [x0, :lo12:{t}]"
+        "ret"
+        t = sym(ticks)
+    }
+    riscv64 {
+        "la t0, {t}"
+        "ld a0, 0(t0)"
         "ret"
         t = sym(ticks)
     }
@@ -86,6 +111,16 @@ extern "c" fn again(times: u64) -> u64 asm {
         "add x10, x10, #{n}"
         "str x10, [x9, :lo12:{t}]"
         "b {next}"
+        next = sym(tick)
+        t = sym(ticks)
+        n = const(twice)
+    }
+    riscv64 {
+        "la t0, {t}"
+        "ld t1, 0(t0)"
+        "addi t1, t1, {n}"
+        "sd t1, 0(t0)"
+        "tail {next}"
         next = sym(tick)
         t = sym(ticks)
         n = const(twice)

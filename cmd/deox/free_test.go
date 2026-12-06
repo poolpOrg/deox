@@ -295,7 +295,7 @@ func TestFreestanding(t *testing.T) {
 				if c.cflags != "" {
 					return
 				}
-				if c.name == "amd64" || c.name == "arm64" {
+				if c.name == "amd64" || c.name == "arm64" || c.name == "riscv64" {
 					// A whole function in assembly (docs/asm.md, #963):
 					// two contexts on two stacks, switched by a function
 					// written in deox, with no .S file.
@@ -322,16 +322,16 @@ func TestFreestanding(t *testing.T) {
 		entry := filepath.Join(dir, "entry.dx")
 		other := filepath.Join(dir, "other.dx")
 		for path, src := range map[string]string{
-			entry: "extern \"interrupt\" fn tick() asm {\n    amd64 { \"iretq\" }\n    arm64 { \"eret\" }\n    riscv64 { \"mret\" }\n}\n\nfn main() { }\n",
-			other: "extern \"c\" fn nothing() asm {\n    riscv64 { \"ret\" }\n}\n\nfn main() { }\n",
+			entry: "extern \"interrupt\" fn tick() asm {\n    riscv32 { \"mret\" }\n}\n\nfn main() { }\n",
+			other: "extern \"c\" fn nothing() asm {\n    riscv32 { \"ret\" }\n}\n\nfn main() { }\n",
 		} {
 			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
 				t.Fatal(err)
 			}
 		}
 		for _, c := range []struct{ src, target, want string }{
-			{entry, "none/" + runtime.GOARCH, "tick is an interrupt entry written in assembly, which is checked and not compiled yet"},
-			{other, "none/riscv64", "nothing is written in assembly, which is compiled for amd64 and arm64 so far and not for riscv64"},
+			{entry, "none/riscv32", "tick is written in assembly, which is compiled for amd64, arm64 and riscv64 so far and not for riscv32"},
+			{other, "none/riscv32", "nothing is written in assembly, which is compiled for amd64, arm64 and riscv64 so far and not for riscv32"},
 		} {
 			for _, backend := range []string{"c", "llvm"} {
 				_, errs, code := cli(t, cache, dir, "", "build", "-backend="+backend, "-target", c.target, "-o", filepath.Join(dir, "refused.o"), c.src)
