@@ -7,16 +7,16 @@
 // simd_f32.dx is this file with f32 for f64 and eight lanes for four,
 // written by scripts/fftsimd.py; edit this one and run it.
 
-let lanes_f64: size = 4
+let lanes_f64: int = 4
 
-fn pass_f64(c: Core[f64], w: mut []f64, g: Pass, r: size, l: size) {
+fn pass_f64(c: Core[f64], w: mut []f64, g: Pass, r: int, l: int) {
     if g.s < lanes_f64 {
         pass(c, &w, g, r, l)
         return
     }
     let step = c.n / l
     for p in 0..g.m {
-        let mut q: size = 0
+        let mut q: int = 0
         while q + lanes_f64 <= g.s {
             if r == 2 {
                 vbf2_f64(&w, g, p, q, c.twr[p * step], c.twi[p * step])
@@ -43,7 +43,7 @@ fn pass_f64(c: Core[f64], w: mut []f64, g: Pass, r: size, l: size) {
     }
 }
 
-fn vbf2_f64(w: mut []f64, g: Pass, p: size, q: size, wr: f64, wi: f64) {
+fn vbf2_f64(w: mut []f64, g: Pass, p: int, q: int, wr: f64, wi: f64) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -67,7 +67,7 @@ fn vbf2_f64(w: mut []f64, g: Pass, p: size, q: size, wr: f64, wi: f64) {
     }
 }
 
-fn vbf4_f64(w: mut []f64, g: Pass, p: size, q: size, w1r: f64, w1i: f64, w2r: f64, w2i: f64, w3r: f64, w3i: f64) {
+fn vbf4_f64(w: mut []f64, g: Pass, p: int, q: int, w1r: f64, w1i: f64, w2r: f64, w2i: f64, w3r: f64, w3i: f64) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -121,7 +121,7 @@ fn vbf4_f64(w: mut []f64, g: Pass, p: size, q: size, w1r: f64, w1i: f64, w2r: f6
     }
 }
 
-fn vbf3_f64(w: mut []f64, g: Pass, p: size, q: size, half: f64, b: f64, w1r: f64, w1i: f64, w2r: f64, w2i: f64) {
+fn vbf3_f64(w: mut []f64, g: Pass, p: int, q: int, half: f64, b: f64, w1r: f64, w1i: f64, w2r: f64, w2i: f64) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -165,7 +165,7 @@ fn vbf3_f64(w: mut []f64, g: Pass, p: size, q: size, half: f64, b: f64, w1r: f64
     }
 }
 
-fn vbf5_f64(w: mut []f64, g: Pass, p: size, q: size, k: Twiddles5[f64]) {
+fn vbf5_f64(w: mut []f64, g: Pass, p: int, q: int, k: Twiddles5[f64]) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -242,7 +242,7 @@ fn vbf5_f64(w: mut []f64, g: Pass, p: size, q: size, k: Twiddles5[f64]) {
     }
 }
 
-fn vbfr_f64(c: Core[f64], w: mut []f64, g: Pass, r: size, l: size, p: size, q: size) {
+fn vbfr_f64(c: Core[f64], w: mut []f64, g: Pass, r: int, l: int, p: int, q: int) {
     let s = g.s
     let step = c.n / l
     let rstep = c.n / r
@@ -251,7 +251,7 @@ fn vbfr_f64(c: Core[f64], w: mut []f64, g: Pass, r: size, l: size, p: size, q: s
     for u in 0..r {
         let mut accr = Simd[f64, 4].load(w, x0)
         let mut acci = Simd[f64, 4].load(w, g.im + x0)
-        let mut e: size = 0
+        let mut e: int = 0
         for t in 1..r {
             e += u
             if e >= r { e -= r }

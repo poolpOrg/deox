@@ -7,14 +7,14 @@ import "math/complex"
 import "strings"
 import "tensor"
 
-fn sizes(s: string) -> List[size] {
-    let mut out = [size][]
+fn sizes(s: string) -> List[int] {
+    let mut out = [int][]
     for w in strings.split(s, ",") { out.push(int_of(w)) }
     return out
 }
 
-fn product(xs: []size) -> size {
-    let mut p: size = 1
+fn product(xs: []int) -> int {
+    let mut p: int = 1
     for x in xs { p *= x }
     return p
 }
@@ -23,7 +23,7 @@ fn seeded(seed: string) -> Lcg {
     return Lcg{ s: number(seed) as u64 }
 }
 
-fn complex_tensor(g: mut Lcg, shape: []size) -> ComplexTensor[f64] {
+fn complex_tensor(g: mut Lcg, shape: []int) -> ComplexTensor[f64] {
     let n = product(shape)
     let mut re = List[f64].with_capacity(n)
     let mut im = List[f64].with_capacity(n)
@@ -44,7 +44,7 @@ fn rms_of(z: ComplexTensor[f64]) -> f64 {
 
 // The largest error of z's elements named in w from index at, over
 // ε·rms·log₂ of the length transformed.
-fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64 {
+fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
     let scale = eps64 * rms_of(z) * logn(len)
     let re = z.re.data()
     let im = z.im.data()
@@ -75,7 +75,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
                 let axes = sizes(w[3])
                 let x = complex_tensor(&g, shape[..])
                 let z = forward_axes(x, axes[..])
-                let mut len: size = 1
+                let mut len: int = 1
                 for a in axes { len *= shape[a] }
                 worst = worst_complex(z, w[..], 4, len)
             } else if kind == "m" {
@@ -96,7 +96,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
                 let mut s = 0.0
                 for v in ys { s += v * v }
                 let scale = eps64 * math.sqrt(s / ys.len() as f64) * logn(product(shape[..]))
-                let mut i: size = 3
+                let mut i: int = 3
                 while i < w.len() {
                     let k = int_of(w[i])
                     worst = math.fmax(worst, math.abs(ys[k] - number(w[i + 1])) / scale)
@@ -116,13 +116,13 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
 // length, gives the bits of the vector passes over groups of sixteen
 // lines, split across tasks or not.
 @test fn lines_are_the_scalar_transform() {
-    let shapes = [[64 as size, 64, 32], [16, 16, 1], [7, 33, 5], [97, 6, 1], [3, 1000, 1]]
+    let shapes = [[64 as int, 64, 32], [16, 16, 1], [7, 33, 5], [97, 6, 1], [3, 1000, 1]]
     let mut seed: u64 = 7
     for sh in shapes {
         let mut g = Lcg{ s: seed }
         seed += 1
         let x = complex_tensor(&g, sh[..])
-        for axis in (0 as size)..3 {
+        for axis in (0 as int)..3 {
             for inverse in [false, true] {
                 let axes = [axis]
                 let z = if inverse { inverse_axes(x, axes[..]) } else { forward_axes(x, axes[..]) }
@@ -148,7 +148,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
 // The real transforms along an axis, split across tasks when they are
 // many, give each line's one-dimensional transform bit for bit.
 @test fn real_lines_are_the_line_transform() {
-    for sh in [[300 as size, 256], [40, 7]] {
+    for sh in [[300 as int, 256], [40, 7]] {
         let mut g = Lcg{ s: 5 }
         let n = sh[0] * sh[1]
         let mut data = [f64][]
@@ -176,9 +176,9 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
 // One dimension: the vector passes against the scalar ones, f64 and
 // f32, every length to 300 and a few long ones.
 @test fn vector_passes_are_the_scalar_ones() {
-    let mut lengths = [size][]
-    for n in (1 as size)..301 { lengths.push(n) }
-    for n in [1000, 1009, 4096, 6000, 65536] { lengths.push(n as size) }
+    let mut lengths = [int][]
+    for n in (1 as int)..301 { lengths.push(n) }
+    for n in [1000, 1009, 4096, 6000, 65536] { lengths.push(n as int) }
     for n in lengths {
         let xs = complexes(n, 0)
         let v = Plan[f64].new(n)
@@ -230,14 +230,14 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: size, len: size) -> f64
 
 // The vector passes against the scalar ones: one dimension, where the
 // first passes are scalar, and lines in groups, where none is.
-fn bench_line(n: size, vector: bool, times: int) {
+fn bench_line(n: int, vector: bool, times: int) {
     let p = if vector { Plan[f64].new(n) } else { Plan[f64].new(n).scalar() }
     let mut buf = complexes(n, 0)
     let mut scratch = List[f64].filled(p.scratch_len(), 0.0)
     for _ in 0..times { p.forward_with(&buf[..], &scratch[..]) }
 }
 
-fn bench_groups(n: size, vector: bool, times: int) {
+fn bench_groups(n: int, vector: bool, times: int) {
     let p = if vector { Plan[f64].new(n) } else { Plan[f64].new(n).scalar() }
     let x = complexes(n * group, 0)
     let mut re = [f64][]
