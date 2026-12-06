@@ -1,0 +1,12 @@
+# Where std fails to type-check for a target, for a known reason: one
+# "target dir reason" a line, the reason naming its issue. A package
+# that is not built for a target (its @build lines leave it out) is no
+# failure and is not listed. scripts/ci-cross-targets.sh fails on any
+# other failure, and on a line here that no longer fails.
+# `scripts/ci-cross-targets.sh -update DEOX [TARGET...]` rewrites the
+# lines of those targets from a run, keeping the reasons of those that
+# stay; a new line's reason reads REASON until one is written.
+linux/386 std/gpu #1022: 32-bit layout (std/gpu's Vulkan structs are laid out for 64-bit pointers)
+linux/386 std/tensor/device #1022: 32-bit layout (imports std/gpu)
+linux/arm std/gpu #1022: 32-bit layout (std/gpu's Vulkan structs are laid out for 64-bit pointers)
+linux/arm std/tensor/device #1022: 32-bit layout (imports std/gpu)
