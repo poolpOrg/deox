@@ -55,7 +55,7 @@ fn var_free(i: int) -> int {
 }
 
 // The declaration.
-@kernel fn no_index(a: f32, ys: mut []f32) { }                // ERROR "a kernel's first parameter is its invocation's index: write @kernel fn no_index(i: size, ...)"
+@kernel fn no_index(a: f32, ys: mut []f32) { }                // ERROR "a kernel's first parameter is its invocation's index: write @kernel fn no_index(i: int, ...)"
 @kernel fn wrong_index(i: u32, ys: mut []f32) { }             // ERROR "a kernel's first parameter is its invocation's index"
 @kernel fn returns(i: int) -> f32 { return 1.0 }             // ERROR "a kernel returns nothing, and returns returns a value of type f32"
 @kernel fn generic[T](i: int, xs: []T) { }                   // ERROR "a kernel is not generic"
