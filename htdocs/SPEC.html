@@ -1858,6 +1858,45 @@ each value interpolated there is a call of <code>process.quote</code>, directly
 or as an interpolation of an f-string all of whose interpolations
 are, nor for the host itself, nor for the words after a script, which
 the shell gives it as <code>$0</code>, <code>$1</code>, and so on.</p>
+<h3 id="55-printing"><a href="#55-printing">5.5 Printing</a></h3>
+<p><code>println(s)</code> writes the string <code>s</code> and a newline to standard output,
+in one piece: lines printed by different tasks do not interleave, and
+nothing is buffered. <code>print(s)</code> writes <code>s</code> alone, so that two calls
+write on one line. <code>eprint(s)</code> writes a line to standard error.</p>
+<p>Implementation status: <code>print</code> still adds the newline, as it did
+before <code>println</code> existed, so that the programs written with it keep
+their output while they move to <code>println</code> (#899). It stops when they
+have. New code writes <code>println</code> for a line.</p>
+<p><code>println(s, to: w)</code> and <code>print(s, to: w)</code> write to <code>w</code> instead, by one
+call of its <code>write</code>, with <code>s</code> and the newline as one string for
+<code>println</code>. The destination is anything with a method <code>write(data:
+string)</code> that returns a <code>Result</code>, which is what an <code>io.Writer</code> has:
+<code>os.stderr()</code> and <code>os.stdout()</code>, a file, a socket, a buffer, a type of
+the program's own.</p>
+<pre class="code">println("listening")
+println("cannot bind", to: os.stderr())
+println("hello", to: conn)
+println("a line of the report", to: &amp;buffer)</pre>
+<ul>
+<li><strong>The name is required and comes last.</strong> A second argument without
+it reads as a second thing to print, and is refused with the name it
+needs.</li>
+<li>**<code>&amp;</code> says the destination changes**, as it does for any argument:
+it is written <code>&amp;w</code> when <code>w</code>'s <code>write</code> takes its receiver by <code>mut</code>,
+as a buffer's does, and without it when the write changes nothing of
+<code>w</code>, as a file's or a socket's does. The other spelling is refused.</li>
+<li><strong>A failed write is dropped</strong>, as one to standard output is:
+neither function returns anything. This is their contract, not an
+exception to §7.5: a program that must know whether the line went
+out calls <code>w.write(...)</code> and handles its result.</li>
+<li><strong>The call is the method call.</strong> <code>println(s, to: w)</code> is <code>w.write(s +
+"\n")</code> with its result dropped, and the compiler checks it as that:
+<code>w</code> is evaluated before <code>s</code>, a write that parks parks the task, the
+effects of the write are the call's, and the line is as whole as one
+call of <code>write</code> makes it. It needs nothing of the system, so it
+works on a freestanding target and in WebAssembly wherever the
+destination does.</li>
+</ul>
 <h2 id="6-concurrency"><a href="#6-concurrency">6. Concurrency</a></h2>
 <h3 id="61-tasks"><a href="#61-tasks">6.1 Tasks</a></h3>
 <p>Lightweight tasks in the goroutine sense: cheap to start, multiplexed over OS
@@ -2979,7 +3018,7 @@ builder they replace, which #608 step 6 removes once std pushes to
 strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
-eprint, assert, panic; a for loop also walks a map's pairs and a set's
+println, eprint, assert, panic; a for loop also walks a map's pairs and a set's
 members). The order in which a Map or a Set is walked, by a for loop,
 <code>keys</code> or <code>values</code>, is unspecified and differs from one run of a
 program to the next, deliberately, as in Go: code that needs an order

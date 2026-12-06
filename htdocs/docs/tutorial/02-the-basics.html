@@ -154,11 +154,21 @@ declaration fits on one line. Several values come back as a tuple,
 caller keeps them. Chapter 7 covers the two other modes, <code>mut</code> and
 <code>own</code>, and chapter 6 covers methods.</p>
 <h2 id="printing"><a href="#printing">Printing</a></h2>
-<p><code>print(s)</code> writes a string and a newline to standard output, and
-<code>eprint(s)</code> writes them to standard error. Both take a string, so
+<p><code>println(s)</code> writes a string and a newline to standard output, and
+<code>eprint(s)</code> writes them to standard error. <code>print(s)</code> does today what
+<code>println</code> does, and will soon write the string alone (#899). Both take a string, so
 anything else goes through an f-string: <code>print(f"{n}")</code>. The braces
 hold any expression, followed by a format after a colon if you want
 one: <code>{x:.2f}</code>, <code>{n:08b}</code>, <code>{s:-10}</code>.</p>
+<p><code>println</code> and <code>print</code> take a destination too, by name: <code>to:</code> is
+anything with a <code>write</code> method, as a file, a socket and standard error
+have. The line is written there by one call of it.</p>
+<pre class="code" data-lang="dx">println("listening on 8080")
+println("cannot bind 8080", to: os.stderr())    // import "os"
+println("hello", to: conn)                      // a net.Conn
+println("a line of the report", to: &amp;buffer)    // &amp; when write changes it</pre>
+<p>A write that fails is dropped, as one to standard output is. Where
+that matters, call <code>write</code> and read its result (chapter 6).</p>
 <p>Next: <a href="03-types.html">types</a>.</p>
 </main>
 </div>

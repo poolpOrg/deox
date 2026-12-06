@@ -58,12 +58,17 @@ go build -o deox ./cmd/deox</pre>
 <p>Put the resulting <code>deox</code> somewhere on your <code>PATH</code>.</p>
 <h2 id="hello"><a href="#hello">Hello</a></h2>
 <p>A program is a file with a <code>main</code> function. Save this as <code>hello.dx</code>:</p>
-<pre class="code" data-lang="dx">fn main() =&gt; print("hello, world")</pre>
+<pre class="code" data-lang="dx">fn main() =&gt; println("hello, world")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/01_hello.dx">Run in the playground</a></p>
 <p>Build it and run it:</p>
 <pre class="code">deox build -o hello hello.dx
 ./hello</pre>
 <pre class="code">hello, world</pre>
+<p><code>println</code> writes a line: its text and a newline. There is a <code>print</code>
+too, which today does the same; it is about to stop adding the newline
+(#899), so that <code>print("a")</code> then <code>print("b")</code> writes <code>ab</code>. The rest of
+this tutorial was written before <code>println</code> and still says <code>print</code> for a
+line.</p>
 <p><code>deox build</code> writes a native executable. The first build takes a few
 seconds, because the runtime and the standard packages you import are
 compiled once and cached under <code>~/.cache/deox</code>; after that a small

@@ -47,6 +47,7 @@ together, which both backends lower to the vector instructions the
 target has, and to a loop over the lanes where it has none.</p>
 <h2>Index</h2>
 <ul class="index">
+<li><a href="#println"><code>pub fn println(s: string)</code></a></li>
 <li><a href="#print"><code>pub fn print(s: string)</code></a></li>
 <li><a href="#eprint"><code>pub fn eprint(s: string)</code></a></li>
 <li><a href="#assert"><code>pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</code></a></li>
@@ -296,10 +297,27 @@ target has, and to a loop over the lanes where it has none.</p>
 </li>
 </ul>
 <h2>Functions</h2>
-<h3 id="print"><a href="#print">fn print</a></h3>
-<pre>pub fn print(s: string)</pre>
+<h3 id="println"><a href="#println">fn println</a></h3>
+<pre>pub fn println(s: string)</pre>
 <p>Writes s and a newline to standard output, at once and whole: lines
 from different tasks do not interleave, and nothing is buffered.</p>
+<p>With a destination, named to, the line goes there instead: to
+anything with a write method, as an io.Writer has, by one call of
+it. A destination that its write changes is written &amp;w, as an
+argument a function changes is.</p>
+<p>As in:</p>
+<pre><code>println(&#34;listening&#34;)
+println(&#34;cannot bind&#34;, to: os.stderr())
+println(&#34;hello&#34;, to: conn)
+println(&#34;a line of the report&#34;, to: &amp;buffer)</code></pre>
+<p>A write that fails is dropped, as one to standard output is: a
+program that must know calls write itself and reads its result.</p>
+<h3 id="print"><a href="#print">fn print</a></h3>
+<pre>pub fn print(s: string)</pre>
+<p>Writes s to standard output, or to the destination named to, as
+println does. For now it adds a newline too, as it always has; it
+will stop (#899), and print(&#34;a&#34;) then print(&#34;b&#34;) will write ab.
+Write println where the newline is wanted.</p>
 <h3 id="eprint"><a href="#eprint">fn eprint</a></h3>
 <pre>pub fn eprint(s: string)</pre>
 <p>Prints a line to standard error.</p>

@@ -150,7 +150,7 @@ fn report(done: List[Done]) -&gt; bool {
         match d.outcome {
             Digest(hex) =&gt; print(f"{hex}  {d.name}")
             Failed(why) =&gt; {
-                eprint(f"sum: {d.name}: {why}")
+                print(f"sum: {d.name}: {why}", to: os.stderr())
                 ok = false
             }
         }
