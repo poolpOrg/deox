@@ -18,9 +18,9 @@ import "strings"
 
 enum Node {
     Text(string)
-    Print(path: List[string], filters: List[string], line: size)
+    Print(path: List[string], filters: List[string], line: int)
     If(cond: List[string], then: List[Node], otherwise: List[Node])
-    For(item: string, list: List[string], body: List[Node], line: size)
+    For(item: string, list: List[string], body: List[Node], line: int)
 }
 
 enum TplError {
@@ -118,7 +118,7 @@ enum Stop {
 
 struct Parser {
     pieces: List[Piece]
-    at: size
+    at: int
 }
 
 fn path_of(s: string) -> List[string] {

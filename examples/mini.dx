@@ -133,7 +133,7 @@ struct Env {
     vars: Map[string, Val]
     out: string
     // A budget of statements, so that a program that loops forever ends.
-    steps: size
+    steps: int
 }
 
 fn int_of(v: Val, what: string) -> Result[int, string] {

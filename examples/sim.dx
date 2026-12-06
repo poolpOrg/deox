@@ -58,7 +58,7 @@ struct TillStats {
 }
 
 struct Config {
-    tills: size
+    tills: int
     customers: int
     seed: u64
     gap: int  // mean seconds between arrivals

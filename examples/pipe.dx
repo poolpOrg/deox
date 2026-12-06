@@ -224,7 +224,7 @@ fn run(src: own Source, opts: Options, parent: context.Context) -> Outcome {
                     out.counted += 1
                     if r.prime {
                         out.primes += 1
-                        out.by_digit[(r.n % 10) as size] += 1
+                        out.by_digit[(r.n % 10) as int] += 1
                     }
                     if out.counted == opts.stop_after { ctx.cancel() }
                 }
