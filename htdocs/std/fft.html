@@ -61,6 +61,21 @@ and the s sequences are contiguous: simd_f64.dx and simd_f32.dx
 compute four or eight of them at once in Simd lanes, with the same
 operations in the same order as the functions here, so a vector
 pass gives the scalar pass&#39;s bits.</p>
+<p>The discrete cosine and sine transforms of types II and III, over the
+FFT (docs/fft.md, &#34;The DCT and the DST&#34;).</p>
+<pre><code>let ys = fft.dct(xs[..], fft.Kind.II)       // scipy.fft.dct(x, type=2)
+let back = fft.idct(ys[..], fft.Kind.II)    // xs, within the bound</code></pre>
+<p>The definitions and the normalizations are scipy.fft&#39;s. Unscaled, the
+DCT-II is y[k] = 2 Σ x[j]·cos(π·k·(2j + 1) / 2n) and the DCT-III is
+y[k] = x[0] + 2 Σ_(j ≥ 1) x[j]·cos(π·j·(2k + 1) / 2n); each undoes the
+other up to 2n. The DST-II and III are the DCTs of the same type with
+the input&#39;s odd values negated, or the input reversed, and the output
+the other way, which is exact, so a DST is the bits of its DCT.</p>
+<p>The DCT-II is Makhoul&#39;s: the real transform of the even values, then
+the odd ones backwards, and a pass that turns bin k by e^(−πi·k / 2n).
+The real transform is the package&#39;s own: for an even n a complex
+transform of n/2 and a pass that separates its halves, for an odd n a
+complex transform of n. The DCT-III is all of that run backwards.</p>
 <p>Transforms in several dimensions, over a pair of real tensors.</p>
 <pre><code>let rho = tensor.zeros[f64]([256, 256])
 let k = fft.forward_real_n(rho)                // [256, 129]
@@ -98,6 +113,14 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#shift"><code>pub fn shift[T](xs: []T) -&gt; List[T] where T: copyable</code></a></li>
 <li><a href="#unshift"><code>pub fn unshift[T](xs: []T) -&gt; List[T] where T: copyable</code></a></li>
 <li><a href="#convolve"><code>pub fn convolve[T: floating](a: []T, b: []T) -&gt; List[T]</code></a></li>
+<li><a href="#dct"><code>pub fn dct[T: floating](xs: []T, kind: Kind) -&gt; List[T]</code></a></li>
+<li><a href="#idct"><code>pub fn idct[T: floating](xs: []T, kind: Kind) -&gt; List[T]</code></a></li>
+<li><a href="#dst"><code>pub fn dst[T: floating](xs: []T, kind: Kind) -&gt; List[T]</code></a></li>
+<li><a href="#idst"><code>pub fn idst[T: floating](xs: []T, kind: Kind) -&gt; List[T]</code></a></li>
+<li><a href="#dct_norm"><code>pub fn dct_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -&gt; List[T]</code></a></li>
+<li><a href="#idct_norm"><code>pub fn idct_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -&gt; List[T]</code></a></li>
+<li><a href="#dst_norm"><code>pub fn dst_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -&gt; List[T]</code></a></li>
+<li><a href="#idst_norm"><code>pub fn idst_norm[T: floating](xs: []T, kind: Kind, norm: Norm) -&gt; List[T]</code></a></li>
 <li><a href="#of_parts"><code>pub fn of_parts[T: floating](re: own tensor.Tensor[T], im: own tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#of_real"><code>pub fn of_real[T: floating](re: own tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#forward_axes"><code>pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []size) -&gt; ComplexTensor[T]</code></a></li>
@@ -132,6 +155,33 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#RealPlan.inverse_with"><code>pub fn (p: RealPlan[T]) inverse_with(bins: []complex.Complex[T], xs: mut []T, scratch: mut []T)</code></a></li>
 <li><a href="#RealPlan.forward"><code>pub fn (p: RealPlan[T]) forward(xs: []T, bins: mut []complex.Complex[T])</code></a></li>
 <li><a href="#RealPlan.inverse"><code>pub fn (p: RealPlan[T]) inverse(bins: []complex.Complex[T], xs: mut []T)</code></a></li>
+</ul>
+</li>
+<li><a href="#Kind"><code>pub enum Kind { ... }</code></a></li>
+<li><a href="#DctPlan"><code>pub struct DctPlan[T: floating] { ... }</code></a>
+<ul>
+<li><a href="#DctPlan.new"><code>pub fn DctPlan[T].new(n: int, kind: Kind) -&gt; DctPlan[T]</code></a></li>
+<li><a href="#DctPlan.normalized"><code>pub fn (p: own DctPlan[T]) normalized(norm: Norm) -&gt; DctPlan[T]</code></a></li>
+<li><a href="#DctPlan.len"><code>pub fn (p: DctPlan[T]) len() -&gt; int</code></a></li>
+<li><a href="#DctPlan.kind"><code>pub fn (p: DctPlan[T]) kind() -&gt; Kind</code></a></li>
+<li><a href="#DctPlan.scratch_len"><code>pub fn (p: DctPlan[T]) scratch_len() -&gt; int</code></a></li>
+<li><a href="#DctPlan.forward_with"><code>pub fn (p: DctPlan[T]) forward_with(buf: mut []T, scratch: mut []T)</code></a></li>
+<li><a href="#DctPlan.inverse_with"><code>pub fn (p: DctPlan[T]) inverse_with(buf: mut []T, scratch: mut []T)</code></a></li>
+<li><a href="#DctPlan.forward"><code>pub fn (p: DctPlan[T]) forward(buf: mut []T)</code></a></li>
+<li><a href="#DctPlan.inverse"><code>pub fn (p: DctPlan[T]) inverse(buf: mut []T)</code></a></li>
+</ul>
+</li>
+<li><a href="#DstPlan"><code>pub struct DstPlan[T: floating] { ... }</code></a>
+<ul>
+<li><a href="#DstPlan.new"><code>pub fn DstPlan[T].new(n: int, kind: Kind) -&gt; DstPlan[T]</code></a></li>
+<li><a href="#DstPlan.normalized"><code>pub fn (p: own DstPlan[T]) normalized(norm: Norm) -&gt; DstPlan[T]</code></a></li>
+<li><a href="#DstPlan.len"><code>pub fn (p: DstPlan[T]) len() -&gt; int</code></a></li>
+<li><a href="#DstPlan.kind"><code>pub fn (p: DstPlan[T]) kind() -&gt; Kind</code></a></li>
+<li><a href="#DstPlan.scratch_len"><code>pub fn (p: DstPlan[T]) scratch_len() -&gt; int</code></a></li>
+<li><a href="#DstPlan.forward_with"><code>pub fn (p: DstPlan[T]) forward_with(buf: mut []T, scratch: mut []T)</code></a></li>
+<li><a href="#DstPlan.inverse_with"><code>pub fn (p: DstPlan[T]) inverse_with(buf: mut []T, scratch: mut []T)</code></a></li>
+<li><a href="#DstPlan.forward"><code>pub fn (p: DstPlan[T]) forward(buf: mut []T)</code></a></li>
+<li><a href="#DstPlan.inverse"><code>pub fn (p: DstPlan[T]) inverse(buf: mut []T)</code></a></li>
 </ul>
 </li>
 <li><a href="#ComplexTensor"><code>pub struct ComplexTensor[T: floating] { ... }</code></a>
@@ -200,6 +250,30 @@ n/2. <code>numpy.fft.fftshift</code>.</p>
 <p>The full linear convolution of a and b, of length a.len() + b.len()
 − 1, as <code>numpy.convolve</code> computes it, by transforms of a length that
 good_size chooses. Either empty panics.</p>
+<h3 id="dct"><a href="#dct">fn dct</a></h3>
+<pre>pub fn dct[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>The discrete cosine transform of xs, of type kind, <code>scipy.fft.dct</code>.</p>
+<h3 id="idct"><a href="#idct">fn idct</a></h3>
+<pre>pub fn idct[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>The transform that undoes <code>dct</code> of type kind, <code>scipy.fft.idct</code>.</p>
+<h3 id="dst"><a href="#dst">fn dst</a></h3>
+<pre>pub fn dst[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>The discrete sine transform of xs, of type kind, <code>scipy.fft.dst</code>.</p>
+<h3 id="idst"><a href="#idst">fn idst</a></h3>
+<pre>pub fn idst[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p>The transform that undoes <code>dst</code> of type kind, <code>scipy.fft.idst</code>.</p>
+<h3 id="dct_norm"><a href="#dct_norm">fn dct_norm</a></h3>
+<pre>pub fn dct_norm[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p><code>dct</code>, scaled as norm.</p>
+<h3 id="idct_norm"><a href="#idct_norm">fn idct_norm</a></h3>
+<pre>pub fn idct_norm[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p><code>idct</code>, scaled as norm.</p>
+<h3 id="dst_norm"><a href="#dst_norm">fn dst_norm</a></h3>
+<pre>pub fn dst_norm[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p><code>dst</code>, scaled as norm.</p>
+<h3 id="idst_norm"><a href="#idst_norm">fn idst_norm</a></h3>
+<pre>pub fn idst_norm[T: floating](xs: []T, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="prelude.html#List">List</a>[T]</pre>
+<p><code>idst</code>, scaled as norm.</p>
 <h3 id="of_parts"><a href="#of_parts">fn of_parts</a></h3>
 <pre>pub fn of_parts[T: floating](re: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T], im: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The complex tensor of re + i·im. Parts of two shapes panic.</p>
@@ -374,6 +448,137 @@ as NumPy ignores them.</p>
 <div class="method">
 <pre>pub fn (p: <a href="#RealPlan">RealPlan</a>[T]) inverse(bins: []<a href="math.complex.html#Complex">complex.Complex</a>[T], xs: mut []T)</pre>
 <p>The inverse transform of bins into xs.</p>
+</div>
+<h3 id="Kind"><a href="#Kind">enum Kind</a></h3>
+<pre>pub enum Kind {
+    /// The DCT-II, scipy&#39;s default and JPEG&#39;s; the DCT-III undoes it.
+    II
+    /// The DCT-III, which undoes the II.
+    III
+}</pre>
+<p>The type of a discrete cosine or sine transform, as scipy.fft&#39;s
+<code>type</code>.</p>
+<h3 id="DctPlan"><a href="#DctPlan">struct DctPlan</a></h3>
+<pre>pub struct DctPlan[T: floating] {
+    // private fields omitted
+}</pre>
+<p>A plan for the discrete cosine transforms of n real values of type
+T, of one type, scaled as one <code>Norm</code>. It is made once, never
+changes, and can be shared by the tasks of a scope: the scratch a
+transform needs is the caller&#39;s.</p>
+<p>Example:</p>
+<pre><code>let p = fft.DctPlan[f64].new(8, fft.Kind.II).normalized(fft.Norm.Ortho)
+let mut block = List[f64].filled(8, 1.0)
+p.forward(&amp;block[..])             // √8 at 0, and zeros</code></pre>
+<h4 id="DctPlan.new"><a href="#DctPlan.new">fn DctPlan.new</a></h4>
+<div class="method">
+<pre>pub fn <a href="#DctPlan">DctPlan</a>[T].new(n: int, kind: <a href="#Kind">Kind</a>) -&gt; <a href="#DctPlan">DctPlan</a>[T]</pre>
+<p>The plan for discrete cosine transforms of type kind and length n,
+scaled as Norm.Backward. A length of zero panics.</p>
+</div>
+<h4 id="DctPlan.normalized"><a href="#DctPlan.normalized">fn (DctPlan) normalized</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#DctPlan">DctPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#DctPlan">DctPlan</a>[T]</pre>
+<p>The plan, scaled as norm: <code>Ortho</code> is scipy&#39;s <code>norm=&#34;ortho&#34;</code> with
+<code>orthogonalize=True</code>, which makes the transform&#39;s matrix orthogonal.</p>
+</div>
+<h4 id="DctPlan.len"><a href="#DctPlan.len">fn (DctPlan) len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) len() -&gt; int</pre>
+<p>The number of values the plan transforms.</p>
+</div>
+<h4 id="DctPlan.kind"><a href="#DctPlan.kind">fn (DctPlan) kind</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) kind() -&gt; <a href="#Kind">Kind</a></pre>
+<p>The plan&#39;s type.</p>
+</div>
+<h4 id="DctPlan.scratch_len"><a href="#DctPlan.scratch_len">fn (DctPlan) scratch_len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) scratch_len() -&gt; int</pre>
+<p>How many elements the scratch of <code>forward_with</code> and <code>inverse_with</code>
+must have at least.</p>
+</div>
+<h4 id="DctPlan.forward_with"><a href="#DctPlan.forward_with">fn (DctPlan) forward_with</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) forward_with(buf: mut []T, scratch: mut []T)</pre>
+<p>The transform of buf, in place, with scratch of at least
+<code>scratch_len()</code> elements: no allocation. A buffer whose length is not
+the plan&#39;s panics.</p>
+</div>
+<h4 id="DctPlan.inverse_with"><a href="#DctPlan.inverse_with">fn (DctPlan) inverse_with</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) inverse_with(buf: mut []T, scratch: mut []T)</pre>
+<p>The transform that undoes the plan&#39;s, in place, with scratch of at
+least <code>scratch_len()</code> elements: the DCT-III for a DCT-II and the II
+for a III, scaled as scipy&#39;s <code>idct</code>.</p>
+</div>
+<h4 id="DctPlan.forward"><a href="#DctPlan.forward">fn (DctPlan) forward</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) forward(buf: mut []T)</pre>
+<p>The transform of buf, in place.</p>
+</div>
+<h4 id="DctPlan.inverse"><a href="#DctPlan.inverse">fn (DctPlan) inverse</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DctPlan">DctPlan</a>[T]) inverse(buf: mut []T)</pre>
+<p>The transform that undoes the plan&#39;s, in place.</p>
+</div>
+<h3 id="DstPlan"><a href="#DstPlan">struct DstPlan</a></h3>
+<pre>pub struct DstPlan[T: floating] {
+    // private fields omitted
+}</pre>
+<p>A plan for the discrete sine transforms of n real values of type T,
+of one type: the DCT of that type with the input&#39;s odd values negated
+(II) or the input reversed (III), and the output reversed (II) or its
+odd values negated (III), as scipy.fft&#39;s <code>dst</code>. Those steps are exact,
+so a DST is the bits of its DCT.</p>
+<h4 id="DstPlan.new"><a href="#DstPlan.new">fn DstPlan.new</a></h4>
+<div class="method">
+<pre>pub fn <a href="#DstPlan">DstPlan</a>[T].new(n: int, kind: <a href="#Kind">Kind</a>) -&gt; <a href="#DstPlan">DstPlan</a>[T]</pre>
+<p>The plan for discrete sine transforms of type kind and length n,
+scaled as Norm.Backward. A length of zero panics.</p>
+</div>
+<h4 id="DstPlan.normalized"><a href="#DstPlan.normalized">fn (DstPlan) normalized</a></h4>
+<div class="method">
+<pre>pub fn (p: own <a href="#DstPlan">DstPlan</a>[T]) normalized(norm: <a href="#Norm">Norm</a>) -&gt; <a href="#DstPlan">DstPlan</a>[T]</pre>
+<p>The plan, scaled as norm.</p>
+</div>
+<h4 id="DstPlan.len"><a href="#DstPlan.len">fn (DstPlan) len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DstPlan">DstPlan</a>[T]) len() -&gt; int</pre>
+<p>The number of values the plan transforms.</p>
+</div>
+<h4 id="DstPlan.kind"><a href="#DstPlan.kind">fn (DstPlan) kind</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DstPlan">DstPlan</a>[T]) kind() -&gt; <a href="#Kind">Kind</a></pre>
+<p>The plan&#39;s type.</p>
+</div>
+<h4 id="DstPlan.scratch_len"><a href="#DstPlan.scratch_len">fn (DstPlan) scratch_len</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DstPlan">DstPlan</a>[T]) scratch_len() -&gt; int</pre>
+<p>How many elements the scratch of <code>forward_with</code> and <code>inverse_with</code>
+must have at least.</p>
+</div>
+<h4 id="DstPlan.forward_with"><a href="#DstPlan.forward_with">fn (DstPlan) forward_with</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DstPlan">DstPlan</a>[T]) forward_with(buf: mut []T, scratch: mut []T)</pre>
+<p>The transform of buf, in place, with scratch of at least
+<code>scratch_len()</code> elements: no allocation.</p>
+</div>
+<h4 id="DstPlan.inverse_with"><a href="#DstPlan.inverse_with">fn (DstPlan) inverse_with</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DstPlan">DstPlan</a>[T]) inverse_with(buf: mut []T, scratch: mut []T)</pre>
+<p>The transform that undoes the plan&#39;s, in place, with scratch of at
+least <code>scratch_len()</code> elements, scaled as scipy&#39;s <code>idst</code>.</p>
+</div>
+<h4 id="DstPlan.forward"><a href="#DstPlan.forward">fn (DstPlan) forward</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DstPlan">DstPlan</a>[T]) forward(buf: mut []T)</pre>
+<p>The transform of buf, in place.</p>
+</div>
+<h4 id="DstPlan.inverse"><a href="#DstPlan.inverse">fn (DstPlan) inverse</a></h4>
+<div class="method">
+<pre>pub fn (p: <a href="#DstPlan">DstPlan</a>[T]) inverse(buf: mut []T)</pre>
+<p>The transform that undoes the plan&#39;s, in place.</p>
 </div>
 <h3 id="ComplexTensor"><a href="#ComplexTensor">struct ComplexTensor</a></h3>
 <pre>pub struct ComplexTensor[T: floating] {
