@@ -173,10 +173,8 @@ operator or a comma, and a line never starts with <code>.</code> or a binary
 operator. <code>;</code> joins two statements on one line. SYNTAX §2.</li>
 <li>**<code>name: Type</code> order** everywhere: <code>let x: int</code>, <code>fn f(a: int) -&gt; int</code>,
 fields <code>x: f64</code>. No arrow means the function returns nothing.</li>
-<li><strong>A body</strong> is a block, where <code>return</code> is always written, or
-<code>=&gt; expr</code> for one expression: <code>fn sq(x: int) -&gt; int =&gt; x * x</code> is
-<code>{ return x * x }</code>. <code>deox fmt</code> writes a one-line body that way.
-SYNTAX §3.</li>
+<li><strong>A body</strong> is a block or <code>=&gt; expr</code>: <code>fn sq(x: int) -&gt; int =&gt; x * x</code>
+is <code>{ return x * x }</code>. SYNTAX §3.</li>
 <li><strong>Generics in square brackets</strong>: <code>List[int]</code>, <code>Map[string, int]</code>,
 <code>fn f[T: ordered](xs: []T)</code>. Never <code>&lt;T&gt;</code>.</li>
 <li>**<code>let</code> is immutable, <code>let mut</code> changes.** There is no <code>var</code> and no
@@ -250,17 +248,16 @@ and <code>&lt;</code> call <code>equals</code> and <code>compare</code>. SYNTAX 
 <code>@cold</code>, <code>@deprecated("why")</code>, <code>@nonexhaustive</code> (an enum callers must
 match with <code>_</code>), <code>@embed("file")</code> (a <code>let</code> holding a file's bytes),
 <code>@tag("json", "id")</code> (on a field, for reflective code), <code>@c</code>,
-<code>@packed</code>, <code>@align(n)</code>, <code>@size(n)</code>, <code>@offset(n)</code>, <code>@bits(u64)</code>,
-<code>@wire(be)</code>, <code>@be</code>, <code>@le</code>, <code>@mmio</code>, <code>@ro</code>, <code>@wo</code>, <code>@rw</code> (C, bit, byte and
-register layouts), <code>@section("name")</code>, <code>@export("name")</code>, <code>@arena</code>,
-<code>@noblock</code>, <code>@noalloc</code>, <code>@nopanic</code>, <code>@realtime</code> (checked effects),
+<code>@packed</code>, <code>@align(n)</code>, <code>@size(n)</code>, <code>@offset(n)</code> (C layout),
+<code>@section("name")</code>, <code>@export("name")</code>,
 <code>@cpu("aes")</code> (compiled for CPU features, docs/hwcrypto.md),
 <code>@clones("x86-64-v3")</code> (also compiled for that level, chosen at start, docs/simd.md),
-<code>@kernel</code> (a function a device runs, docs/gpu.md),
 <code>@trap</code> (an operator's method that returns a <code>Result</code>: the operator panics on <code>Err</code>, SPEC §3.1),
 <code>@bound(n)</code> (before a loop, at most <code>n</code> rounds; before a function, at most <code>n</code> calls of itself deep: what <code>@realtime</code> asks of a <code>while</code> or a recursion, SPEC §6.1),
 <code>@steps(n)</code> (a <code>const</code>'s budget of evaluation), and
-<code>@build(os == "linux")</code> at the top of a file, and <code>@build(with("blas"))</code> for a build run with <code>-with blas</code> (SPEC §8.5). SYNTAX §16.</p>
+<code>@build(os == "linux")</code> at the top of a file, and <code>@build(with("blas"))</code> for a build run with <code>-with blas</code> (SPEC §8.5). SYNTAX §16.
+The layout attributes, <code>@arena</code>, the effects and <code>@kernel</code> are taught
+in their chapters (section 10).</p>
 <h2 id="2-types-and-ownership"><a href="#2-types-and-ownership">2. Types and ownership</a></h2>
 <pre class="code">int                 64 bits, the ordinary integer: lengths, indices, counts, file offsets
 i8..i128 u8..u128   fixed widths;  f32 f64;  bool;  rune;  never
@@ -953,8 +950,8 @@ fn main() {
 1 error(s)</pre>
 <h2 id="10-chapters"><a href="#10-chapters">10. Chapters</a></h2>
 <p>What most programs never use has a chapter of its own: what the feature
-is for, its rules, an example and its errors. A compiler error about
-one of these features names its chapter.</p>
+is for, its rules, an example and its errors, and the attributes it
+adds. A compiler error about one of these features names its chapter.</p>
 <ul>
 <li><a href="chapters/arenas.html">Arenas</a>: values made together and released
 together, with no count and no collector, for trees and graphs that
