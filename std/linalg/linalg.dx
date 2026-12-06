@@ -83,21 +83,21 @@ pub fn gemm_t[T: numeric](
     if cs[0] != m || cs[1] != n { panic(f"linalg: gemm: c is {c.shape_text()}, and the product is [{m}, {n}]") }
     if blas.linked() {
         match type T {
-            f64 => {
+            float => {
                 let mut ad = a.into_list()
                 let mut bd = b.into_list()
                 let mut cd = c.into_list()
                 blas.dgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
                 return tensor.from_list(cd, [m, n])
             }
-            f32 => {
+            f32   => {
                 let mut ad = a.into_list()
                 let mut bd = b.into_list()
                 let mut cd = c.into_list()
                 blas.sgemm(ta, tb, m, n, k, alpha, &ad[..], a.shape()[1], &bd[..], b.shape()[1], beta, &cd[..], n)
                 return tensor.from_list(cd, [m, n])
             }
-            _   => { }
+            _     => { }
         }
     }
     return portable_gemm(ta, tb, alpha, a, b, beta, c)
@@ -139,21 +139,21 @@ pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta
     }
     if blas.linked() {
         match type T {
-            f64 => {
+            float => {
                 let mut ad = a.into_list()
                 let mut xd = x.into_list()
                 let mut yd = y.into_list()
                 blas.dgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
                 return tensor.from_list(yd, [m])
             }
-            f32 => {
+            f32   => {
                 let mut ad = a.into_list()
                 let mut xd = x.into_list()
                 let mut yd = y.into_list()
                 blas.sgemv(false, m, n, alpha, &ad[..], &xd[..], beta, &yd[..])
                 return tensor.from_list(yd, [m])
             }
-            _   => { }
+            _     => { }
         }
     }
     return portable_gemv(alpha, a, x, beta, y)

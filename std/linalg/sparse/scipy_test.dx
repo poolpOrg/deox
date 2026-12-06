@@ -61,7 +61,7 @@ fn same(what: string, got: []float, want: []float) {
         panic(f"{what}: {got.len()} numbers, and SciPy's {want.len()}")
     }
     for k in 0..want.len() {
-        if f64.to_bits(got[k]) != f64.to_bits(want[k]) {
+        if float.to_bits(got[k]) != float.to_bits(want[k]) {
             panic(f"{what}: number {k} is {got[k]}, and SciPy's {want[k]}")
         }
     }
