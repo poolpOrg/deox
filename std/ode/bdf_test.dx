@@ -11,7 +11,7 @@ import "strings"
 
 @embed("testdata/scipy/bdf.txt") let bdf_txt: string
 
-let bn: size = 500
+let bn: int = 500
 let balpha = 0.02
 
 fn bk() -> f64 {
@@ -54,7 +54,7 @@ fn bruss_pattern() -> sparse.Csr[f64] {
 // The Jacobian's elements in the pattern's order, row by row.
 fn bruss_jac(t: f64, y: []f64, j: mut []f64) {
     let k = bk()
-    let mut p: size = 0
+    let mut p: int = 0
     for i in 0..bn {
         let u = y[2 * i]
         let v = y[2 * i + 1]
@@ -128,8 +128,8 @@ struct BdfCase {
     rtol: f64
     atol: f64
     t1: f64
-    n: size
-    every: size
+    n: int
+    every: int
     steps: int
     nfev: int
     njev: int
@@ -154,7 +154,7 @@ fn bdf_cases() -> List[BdfCase] {
         }
         if w[0] == "case" {
             c = BdfCase{
-                name: w[1].copy(), rtol: bnum(w[3]), atol: bnum(w[4]), t1: bnum(w[5]), n: bnum(w[6]) as size, every: bnum(w[7]) as size,
+                name: w[1].copy(), rtol: bnum(w[3]), atol: bnum(w[4]), t1: bnum(w[5]), n: bnum(w[6]) as int, every: bnum(w[7]) as int,
                 steps: 0,          nfev: 0,          njev: 0,          nlu: 0,         last: List[f64](),     lines: List[List[f64]](),
             }
         } else if w[0] == "steps" {
@@ -216,8 +216,8 @@ fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
             assert(st.f_evals == c.nfev, f"{what}: {st.f_evals} evaluations, SciPy {c.nfev}")
             assert(st.jac_evals == c.njev, f"{what}: {st.jac_evals} Jacobians, SciPy {c.njev}")
         }
-        let mut k: size = 0
-        let mut i: size = 0
+        let mut k: int = 0
+        let mut i: int = 0
         while i < c.n {
             assert(bagrees(sol.last()[i], c.last[k], c.last[..], c), f"{what}: y[{i}] at the end is {sol.last()[i]}, SciPy {c.last[k]}")
             i += c.every
@@ -226,8 +226,8 @@ fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
         let mut out = List[f64].filled(c.n, 0.0)
         for row in c.lines {
             sol.at(row[0], &out[..])
-            let mut m: size = 0
-            let mut j: size = 0
+            let mut m: int = 0
+            let mut j: int = 0
             while j < c.n {
                 assert(bagrees(out[j], row[m + 1], row[1..], c), f"{what}: y[{j}]({row[0]}) is {out[j]}, SciPy {row[m + 1]}")
                 j += c.every
@@ -263,16 +263,16 @@ fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
     let opts = options().bdf().tol(1e-6, 1e-9)
     let sol = solve_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0], opts) or panic("solve")
     let mut s = stepper_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0], options().bdf().tol(1e-6, 1e-9)) or panic("stepper")
-    let mut i: size = 0
+    let mut i: int = 0
     let mut mid = List[f64].filled(3, 0.0)
     while !s.done() {
         s.step_jac(rob, rob_jac) or panic("step")
         i += 1
         assert(s.t() == sol.t(i), f"step {i} at {s.t()}, solve's at {sol.t(i)}")
-        for k in 0..(3 as size) { assert(s.y()[k] == sol.y(i)[k], "the same state") }
+        for k in 0..(3 as int) { assert(s.y()[k] == sol.y(i)[k], "the same state") }
         // The interpolant at the step's end is its state, to rounding.
         s.at(s.t(), &mid[..])
-        for k in 0..(3 as size) { close(mid[k], s.y()[k], 1e-12, "the interpolant at the end") }
+        for k in 0..(3 as int) { close(mid[k], s.y()[k], 1e-12, "the interpolant at the end") }
     }
     assert(s.stats().steps == sol.stats.steps, "the same count")
 }

@@ -5,7 +5,7 @@
 
 import "math"
 
-fn small(n: size, seed: u64) -> List[f32] {
+fn small(n: int, seed: u64) -> List[f32] {
     let mut s = seed
     let mut out = List[f32].with_capacity(n)
     for _ in 0..n {
@@ -96,7 +96,7 @@ fn same_bf16(got: bf16, want: bf16, what: string) {
 
 @test fn half_kernels_are_the_f32_ones_rounded() {
     for shape in [
-        [1 as size, 1, 1],
+        [1 as int, 1, 1],
         [3, 5, 7],
         [4, 8, 8],
         [5, 17, 9],
@@ -125,9 +125,9 @@ fn same_bf16(got: bf16, want: bf16, what: string) {
     let c = a.matmul(v)
     assert(c.shape_text() == "[6]", "a matrix by a vector")
     let want = a.to[f32]().matmul(v.to[f32]()).to[f16]()
-    for i in 0..(6 as size) { same_f16(c.data()[i], want.data()[i], f"element {i} of the vector") }
+    for i in 0..(6 as int) { same_f16(c.data()[i], want.data()[i], f"element {i} of the vector") }
 
-    for n in [1 as size, 7, 8, 9, 100] {
+    for n in [1 as int, 7, 8, 9, 100] {
         let x = from(small(3 * n, 21 + n as u64)[..], [3, n])
         let h = x.to[f16]()
         let w = h.to[f32]()

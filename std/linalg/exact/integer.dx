@@ -23,7 +23,7 @@ import "math/rational"
 // random matrices of 4 to 256 bits (docs/exactlinalg.md, step 3).
 // Bareiss's entries grow with the rows, and the primes' work with the
 // entries' size.
-fn multimodular_from(bits: size) -> size {
+fn multimodular_from(bits: int) -> int {
     if bits <= 8 { return 10 }
     if bits <= 16 { return 16 }
     if bits <= 32 { return 32 }
@@ -37,7 +37,7 @@ fn multimodular_from(bits: size) -> size {
 /// says, put together by ntheory.crt. The 0 x 0 determinant is one.
 pub fn det_int(a: Matrix[bigint.Int]) -> bigint.Int {
     square(a, "det_int", "a determinant")
-    let mut bits: size = 0
+    let mut bits: int = 0
     for e in a.es {
         let b = e.bit_len()
         if b > bits { bits = b }
@@ -178,7 +178,7 @@ fn rows_of(a: Matrix[bigint.Int]) -> List[List[bigint.Int]] {
     return out
 }
 
-fn matrix_of(rows: List[List[bigint.Int]], nc: size) -> Matrix[bigint.Int] {
+fn matrix_of(rows: List[List[bigint.Int]], nc: int) -> Matrix[bigint.Int] {
     let mut es = List[bigint.Int]()
     for r in rows {
         for e in r { es.push(e.copy()) }
@@ -186,7 +186,7 @@ fn matrix_of(rows: List[List[bigint.Int]], nc: size) -> Matrix[bigint.Int] {
     return from_list(rows.len(), nc, es)
 }
 
-fn ident_rows(n: size) -> List[List[bigint.Int]] {
+fn ident_rows(n: int) -> List[List[bigint.Int]] {
     let mut out = List[List[bigint.Int]]()
     for i in 0..n {
         let mut r = List[bigint.Int]()
@@ -198,7 +198,7 @@ fn ident_rows(n: size) -> List[List[bigint.Int]] {
 
 // Columns i and j of m become a·(col i) + b·(col j) and c·(col i) +
 // d·(col j), as SymPy's add_columns: with i = j, the column is c·e.
-fn add_columns(m: mut List[List[bigint.Int]], i: size, j: size, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
+fn add_columns(m: mut List[List[bigint.Int]], i: int, j: int, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
     for k in 0..m.len() {
         let e = m[k][i].copy()
         m[k][i] = a.mul(e).add(b.mul(m[k][j]))
@@ -206,7 +206,7 @@ fn add_columns(m: mut List[List[bigint.Int]], i: size, j: size, a: bigint.Int, b
     }
 }
 
-fn add_rows(m: mut List[List[bigint.Int]], i: size, j: size, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
+fn add_rows(m: mut List[List[bigint.Int]], i: int, j: int, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
     for k in 0..m[0].len() {
         let e = m[i][k].copy()
         m[i][k] = a.mul(e).add(b.mul(m[j][k]))
@@ -226,7 +226,7 @@ fn gcdex(a: bigint.Int, b: bigint.Int) -> (bigint.Int, bigint.Int, bigint.Int) {
 
 // SymPy's _hermite_normal_form (Cohen's algorithm 2.4.5, on columns),
 // with the column operations done on u too when it is given.
-fn hnf_rows(a: Matrix[bigint.Int], u: mut List[List[bigint.Int]], track: bool) -> (List[List[bigint.Int]], size) {
+fn hnf_rows(a: Matrix[bigint.Int], u: mut List[List[bigint.Int]], track: bool) -> (List[List[bigint.Int]], int) {
     let m = a.nr
     let n = a.nc
     let mut x = rows_of(a)
@@ -267,7 +267,7 @@ fn hnf_rows(a: Matrix[bigint.Int], u: mut List[List[bigint.Int]], track: bool) -
 }
 
 // The columns from k on.
-fn columns_from(x: List[List[bigint.Int]], k: size, n: size) -> Matrix[bigint.Int] {
+fn columns_from(x: List[List[bigint.Int]], k: int, n: int) -> Matrix[bigint.Int] {
     let mut es = List[bigint.Int]()
     for r in x {
         for j in k..n { es.push(r[j].copy()) }
@@ -305,7 +305,7 @@ fn symmetric_residue(a: bigint.Int, m: bigint.Int) -> bigint.Int {
     return if r.shl(1).compare(m) > 0 { r.sub(m) } else { r }
 }
 
-fn add_columns_mod(m: mut List[List[bigint.Int]], md: bigint.Int, i: size, j: size, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
+fn add_columns_mod(m: mut List[List[bigint.Int]], md: bigint.Int, i: int, j: int, a: bigint.Int, b: bigint.Int, c: bigint.Int, d: bigint.Int) {
     for k in 0..m.len() {
         let e = m[k][i].copy()
         m[k][i] = symmetric_residue(a.mul(e).add(b.mul(m[k][j])), md)
@@ -365,7 +365,7 @@ pub fn hnf_modulo(a: Matrix[bigint.Int], d: bigint.Int) -> Matrix[bigint.Int] {
 
 // SymPy's _smith_normal_decomp: the invariant factors of m, and with
 // full the transforms s and t, s · m · t the diagonal of them.
-fn smith(m: mut List[List[bigint.Int]], rows: size, cols: size, full: bool) -> (List[bigint.Int], List[List[bigint.Int]], List[List[bigint.Int]]) {
+fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (List[bigint.Int], List[List[bigint.Int]], List[List[bigint.Int]]) {
     let mut s = ident_rows(rows)
     let mut t = ident_rows(cols)
     let none = List[bigint.Int]()
@@ -595,7 +595,7 @@ pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> (M
         ystar.push(v)
         gstar.push(g)
     }
-    let mut k: size = 1
+    let mut k: int = 1
     while k < m {
         if mu[k][k - 1].abs().compare(half) > 0 { lll_reduce(&y, &mu, &tr, k, k - 1, half) }
         let lhs = gstar[k].copy()
@@ -635,7 +635,7 @@ pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> (M
 
 // Row r of y less the nearest integer to mu[r][c] times row c, and mu
 // and the transform with it.
-fn lll_reduce(y: mut List[List[bigint.Int]], mu: mut List[List[rational.Rational]], tr: mut List[List[bigint.Int]], r: size, c: size, half: rational.Rational) {
+fn lll_reduce(y: mut List[List[bigint.Int]], mu: mut List[List[rational.Rational]], tr: mut List[List[bigint.Int]], r: int, c: int, half: rational.Rational) {
     let q = (mu[r][c] + half).floor()
     let qq = rational.from_bigint(q)
     for z in 0..y[r].len() { y[r][z] = y[r][z].sub(q.mul(y[c][z])) }

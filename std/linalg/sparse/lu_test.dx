@@ -3,7 +3,7 @@
 import "math"
 
 // The five-point Laplacian of an m by m grid.
-fn laplacian(m: size) -> Csr[f64] {
+fn laplacian(m: int) -> Csr[f64] {
     let mut b = builder[f64](m * m, m * m)
     for r in 0..m {
         for c in 0..m {
@@ -25,7 +25,7 @@ fn residual(a: Csr[f64], x: []f64, b: []f64) -> f64 {
     return big
 }
 
-fn ramp(n: size) -> List[f64] {
+fn ramp(n: int) -> List[f64] {
     let mut b = List[f64]()
     for i in 0..n { b.push(((i * 7) % 11) as f64 - 5.0) }
     return b
@@ -81,9 +81,9 @@ fn ramp(n: size) -> List[f64] {
     let order = f.ordering()[0]
     // The same pattern, the diagonal doubled.
     let mut b = builder[f64](100, 100)
-    for i in 0..(100 as size) {
+    for i in 0..(100 as int) {
         for p in a.indptr()[i]..a.indptr()[i + 1] {
-            let j = a.indices()[p] as size
+            let j = a.indices()[p] as int
             b.push(i, j, if i == j { 8.0 } else { a.values()[p] })
         }
     }
@@ -121,7 +121,7 @@ fn ramp(n: size) -> List[f64] {
 // preconditioned by it is done in one iteration.
 @test fn ilu0_of_a_tridiagonal_matrix_is_exact() -> ()! {
     let mut b = builder[f64](50, 50)
-    for i in 0..(50 as size) {
+    for i in 0..(50 as int) {
         b.push(i, i, 3.0)
         if i > 0 { b.push(i, i - 1, -1.0) }
         if i + 1 < 50 { b.push(i, i + 1, -1.5) }
@@ -153,10 +153,10 @@ fn strings_start(s: string, p: string) -> bool {
 
 // The 1-D Laplacian of n, given only by its product.
 struct Rod {
-    len: size
+    len: int
 }
 
-fn (r: Rod) n() -> size {
+fn (r: Rod) n() -> int {
     return r.len
 }
 
@@ -177,11 +177,11 @@ fn (r: Rod) apply(x: []f64, y: mut []f64) {
     assert(r.iterations <= 64, f"{r.iterations} iterations")
     let mut y = zeros(64)
     rod.apply(r.x[..], &y[..])
-    for i in 0..(64 as size) { assert(math.abs(y[i] - rhs[i]) < 1e-9, f"row {i}") }
+    for i in 0..(64 as int) { assert(math.abs(y[i] - rhs[i]) < 1e-9, f"row {i}") }
     return Ok(())
 }
 
-fn is_permutation(p: []size, n: size) -> bool {
+fn is_permutation(p: []int, n: int) -> bool {
     if p.len() != n { return false }
     let mut seen = List[bool]()
     for _ in 0..n { seen.push(false) }
@@ -198,7 +198,7 @@ fn is_permutation(p: []size, n: size) -> bool {
 @test fn amd_compacts_without_changing_the_order() {
     let grid = laplacian(30).to_csc()
     let mut b = builder[f64](300, 300)
-    for i in 0..(300 as size) {
+    for i in 0..(300 as int) {
         b.push(i, i, 10.0)
         b.push(i, (i * 37 + 11) % 300, 1.0)
         b.push((i * 53 + 7) % 300, i, -1.0)
@@ -219,7 +219,7 @@ fn is_permutation(p: []size, n: size) -> bool {
 // Rows of no neighbours, a dense row and column, and two components:
 // the order is a permutation, the dense node last, and the LU solves.
 @test fn amd_on_empty_dense_and_split_graphs() -> ()! {
-    let n: size = 400
+    let n: int = 400
     let mut b = builder[f64](n, n)
     for i in 0..n {
         b.push(i, i, 1000.0)

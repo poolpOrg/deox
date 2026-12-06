@@ -6,9 +6,9 @@
 import "math"
 
 @test fn a_large_product_is_blas_and_agrees() {
-    let m: size = 70
-    let k: size = 64
-    let n: size = 66
+    let m: int = 70
+    let k: int = 64
+    let n: int = 66
     let mut xs = List[f64]()
     for i in 0..m * k { xs.push(math.sin(i as f64 * 0.37)) }
     let mut ys = List[f64]()
@@ -44,5 +44,5 @@ import "math"
     let a = from[f64]([1.5, 2.25, 3.125, 4.0], [2, 2])
     let got = a.matmul(a)
     let want = matmul_f64(a.data(), a.data(), 2, 2, 2, false)
-    for i in 0..4 { assert(got.data()[i as size] == want[i as size], "below 64**3, the kernels") }
+    for i in 0..4 { assert(got.data()[i as int] == want[i as int], "below 64**3, the kernels") }
 }

@@ -15,44 +15,44 @@ fn absent() {
 
 /// c = alpha op(a) op(b) + beta c; absent from this build.
 pub fn dgemm(
-    ta: bool, tb: bool, m: size, n: size, k: size, alpha: f64, a: mut []f64, lda: size, b: mut []f64, ldb: size,
-    beta: f64, c: mut []f64, ldc: size,
+    ta: bool, tb: bool, m: int, n: int, k: int, alpha: f64, a: mut []f64, lda: int, b: mut []f64, ldb: int,
+    beta: f64, c: mut []f64, ldc: int,
 ) {
     absent()
 }
 
 /// dgemm over f32; absent from this build.
 pub fn sgemm(
-    ta: bool, tb: bool, m: size, n: size, k: size, alpha: f32, a: mut []f32, lda: size, b: mut []f32, ldb: size,
-    beta: f32, c: mut []f32, ldc: size,
+    ta: bool, tb: bool, m: int, n: int, k: int, alpha: f32, a: mut []f32, lda: int, b: mut []f32, ldb: int,
+    beta: f32, c: mut []f32, ldc: int,
 ) {
     absent()
 }
 
 /// y = alpha op(a) x + beta y; absent from this build.
-pub fn dgemv(ta: bool, m: size, n: size, alpha: f64, a: mut []f64, x: mut []f64, beta: f64, y: mut []f64) {
+pub fn dgemv(ta: bool, m: int, n: int, alpha: f64, a: mut []f64, x: mut []f64, beta: f64, y: mut []f64) {
     absent()
 }
 
 /// dgemv over f32; absent from this build.
-pub fn sgemv(ta: bool, m: size, n: size, alpha: f32, a: mut []f32, x: mut []f32, beta: f32, y: mut []f32) {
+pub fn sgemv(ta: bool, m: int, n: int, alpha: f32, a: mut []f32, x: mut []f32, beta: f32, y: mut []f32) {
     absent()
 }
 
 /// LAPACK's dgetrf and dgetrs; absent from this build.
-pub fn dgesv(n: size, nrhs: size, a: mut []f64, b: mut []f64) -> int {
+pub fn dgesv(n: int, nrhs: int, a: mut []f64, b: mut []f64) -> int {
     absent()
     return 0
 }
 
 /// LAPACK's dsyev; absent from this build.
-pub fn dsyev(vectors: bool, n: size, a: mut []f64, w: mut []f64) -> int {
+pub fn dsyev(vectors: bool, n: int, a: mut []f64, w: mut []f64) -> int {
     absent()
     return 0
 }
 
 /// LAPACK's dgeev; absent from this build.
-pub fn dgeev(n: size, a: mut []f64, wr: mut []f64, wi: mut []f64, v: mut []f64) -> int {
+pub fn dgeev(n: int, a: mut []f64, wr: mut []f64, wi: mut []f64, v: mut []f64) -> int {
     absent()
     return 0
 }

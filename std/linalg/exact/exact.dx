@@ -37,13 +37,13 @@ import "tensor"
 
 /// A matrix with entries in T, row-major.
 pub struct Matrix[T: ring + equatable + copyable + formattable] {
-    nr: size
-    nc: size
+    nr: int
+    nc: int
     // nr * nc entries, row by row.
     es: List[T]
 }
 
-fn shaped[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: own List[T]) -> Matrix[T] {
+fn shaped[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: own List[T]) -> Matrix[T] {
     return Matrix[T]{ nr: rows, nc: cols, es: es }
 }
 
@@ -52,7 +52,7 @@ fn shaped[T: ring + equatable + copyable + formattable](rows: size, cols: size, 
 
 /// The rows x cols matrix with these entries, row by row. Panics when
 /// there are not rows * cols of them.
-pub fn from[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: []T) -> Matrix[T] {
+pub fn from[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: []T) -> Matrix[T] {
     let mut v = List[T].with_capacity(es.len())
     for e in es { v.push(e.copy()) }
     return from_list(rows, cols, v)
@@ -60,7 +60,7 @@ pub fn from[T: ring + equatable + copyable + formattable](rows: size, cols: size
 
 /// The rows x cols matrix over these entries, row by row, taken. Panics
 /// when there are not rows * cols of them.
-pub fn from_list[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: own List[T]) -> Matrix[T] {
+pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: own List[T]) -> Matrix[T] {
     if es.len() != rows * cols { panic(f"exact: {es.len()} entries do not fill a {rows}x{cols} matrix") }
     return shaped(rows, cols, es)
 }
@@ -77,14 +77,14 @@ pub fn from_rows[T: ring + equatable + copyable + formattable](rs: List[List[T]]
 }
 
 /// The rows x cols matrix of zeros.
-pub fn zeros[T: ring + equatable + copyable + formattable](rows: size, cols: size) -> Matrix[T] {
+pub fn zeros[T: ring + equatable + copyable + formattable](rows: int, cols: int) -> Matrix[T] {
     let mut v = List[T].with_capacity(rows * cols)
     for _ in 0..rows * cols { v.push(T.zero()) }
     return shaped(rows, cols, v)
 }
 
 /// The n x n identity.
-pub fn identity[T: ring + equatable + copyable + formattable](n: size) -> Matrix[T] {
+pub fn identity[T: ring + equatable + copyable + formattable](n: int) -> Matrix[T] {
     let mut m = zeros[T](n, n)
     for i in 0..n { m.es[i * n + i] = T.one() }
     return m
@@ -113,10 +113,10 @@ pub fn to_tensor[T: numeric](m: Matrix[T]) -> tensor.Tensor[T] {
 // Reading
 
 /// The number of rows.
-pub fn (m: Matrix[T]) rows() -> size { return m.nr }
+pub fn (m: Matrix[T]) rows() -> int { return m.nr }
 
 /// The number of columns.
-pub fn (m: Matrix[T]) cols() -> size { return m.nc }
+pub fn (m: Matrix[T]) cols() -> int { return m.nc }
 
 /// Whether the matrix has as many rows as columns.
 pub fn (m: Matrix[T]) is_square() -> bool { return m.nr == m.nc }
@@ -124,18 +124,18 @@ pub fn (m: Matrix[T]) is_square() -> bool { return m.nr == m.nc }
 /// The shape as text, 2x3.
 pub fn (m: Matrix[T]) shape_text() -> string { return f"{m.nr}x{m.nc}" }
 
-fn (m: Matrix[T]) check(what: string, i: size, j: size) {
+fn (m: Matrix[T]) check(what: string, i: int, j: int) {
     if i >= m.nr || j >= m.nc { panic(f"exact: {what} ({i}, {j}) of a {m.nr}x{m.nc} matrix") }
 }
 
 /// The entry in row i and column j, counted from 0.
-pub fn (m: Matrix[T]) at(i: size, j: size) -> T {
+pub fn (m: Matrix[T]) at(i: int, j: int) -> T {
     m.check("at", i, j)
     return m.es[i * m.nc + j].copy()
 }
 
 /// Sets the entry in row i and column j to x.
-pub fn (m: mut Matrix[T]) set(i: size, j: size, x: T) {
+pub fn (m: mut Matrix[T]) set(i: int, j: int, x: T) {
     m.check("set", i, j)
     m.es[i * m.nc + j] = x.copy()
 }
@@ -144,13 +144,13 @@ pub fn (m: mut Matrix[T]) set(i: size, j: size, x: T) {
 pub fn (m: Matrix[T]) entries() -> borrow []T { return m.es[..] }
 
 /// Row i, as a 1 x cols matrix.
-pub fn (m: Matrix[T]) row(i: size) -> Matrix[T] {
+pub fn (m: Matrix[T]) row(i: int) -> Matrix[T] {
     if i >= m.nr { panic(f"exact: row {i} of a {m.nr}x{m.nc} matrix") }
     return from(1, m.nc, m.es[i * m.nc..(i + 1) * m.nc])
 }
 
 /// Column j, as a rows x 1 matrix.
-pub fn (m: Matrix[T]) col(j: size) -> Matrix[T] {
+pub fn (m: Matrix[T]) col(j: int) -> Matrix[T] {
     if j >= m.nc { panic(f"exact: column {j} of a {m.nr}x{m.nc} matrix") }
     let mut v = List[T].with_capacity(m.nr)
     for i in 0..m.nr { v.push(m.es[i * m.nc + j].copy()) }
@@ -167,7 +167,7 @@ pub fn (m: Matrix[T]) transpose() -> Matrix[T] {
 }
 
 /// The matrix of the rows rs and the columns cs, in their order.
-pub fn (m: Matrix[T]) submatrix(rs: []size, cs: []size) -> Matrix[T] {
+pub fn (m: Matrix[T]) submatrix(rs: []int, cs: []int) -> Matrix[T] {
     let mut v = List[T].with_capacity(rs.len() * cs.len())
     for i in rs {
         for j in cs {

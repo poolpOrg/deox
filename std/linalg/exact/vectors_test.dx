@@ -8,7 +8,7 @@
 // of each block of 50 cases of each kind.
 
 // 400 drawn qq cases, seeded with 0x5561.
-let qq_count: size = 400
+let qq_count: int = 400
 let qq_sums: [8]u64 = [
     0x07a953887a7b65f5,
     0x8e0da71f1161c591,
@@ -21,7 +21,7 @@ let qq_sums: [8]u64 = [
 ]
 
 // 300 drawn gf2 cases, seeded with 0x5562.
-let gf2_count: size = 300
+let gf2_count: int = 300
 let gf2_sums: [6]u64 = [
     0x243a8d19f8094e93,
     0x8bbfbc281468f9ca,
@@ -32,7 +32,7 @@ let gf2_sums: [6]u64 = [
 ]
 
 // 300 drawn gf7 cases, seeded with 0x5563.
-let gf7_count: size = 300
+let gf7_count: int = 300
 let gf7_sums: [6]u64 = [
     0x640c39dfeea9e8ba,
     0x62d21d18e9750150,
@@ -43,7 +43,7 @@ let gf7_sums: [6]u64 = [
 ]
 
 // 200 drawn gfbig cases, seeded with 0x5564.
-let gfbig_count: size = 200
+let gfbig_count: int = 200
 let gfbig_sums: [4]u64 = [
     0x1735322685a7a8e7,
     0x4095af3c0de5349b,
@@ -52,7 +52,7 @@ let gfbig_sums: [4]u64 = [
 ]
 
 // 200 drawn gf61 cases, seeded with 0x5565.
-let gf61_count: size = 200
+let gf61_count: int = 200
 let gf61_sums: [4]u64 = [
     0xc81f2a486ee192ed,
     0x520c51b400335ff5,
@@ -61,7 +61,7 @@ let gf61_sums: [4]u64 = [
 ]
 
 // 400 drawn zz cases, seeded with 0x5566.
-let zz_count: size = 400
+let zz_count: int = 400
 let zz_sums: [8]u64 = [
     0x5f4ce932ebdb773a,
     0x61274a821372f848,
@@ -74,7 +74,7 @@ let zz_sums: [8]u64 = [
 ]
 
 // 40 drawn zzdet cases, seeded with 0x5567.
-let zzdet_count: size = 40
+let zzdet_count: int = 40
 let zzdet_sums: [1]u64 = [
     0x9d8172b5d4f5532f,
 ]

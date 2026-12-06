@@ -40,7 +40,7 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
     let r = solve(decay, 0.0, 1.0, [1.0], options().radau().tol(1e-10, 1e-12)) or panic("solve")
     close(r.last()[0], want, 1e-9, "Radau")
     assert(d.t(0) == 0.0 && d.t(d.len() - 1) == 1.0, "the span's ends are reported")
-    assert(d.stats.steps as size == d.len() - 1, "a time per step and t0")
+    assert(d.stats.steps as int == d.len() - 1, "a time per step and t0")
 }
 
 @test fn backwards_in_time() {
@@ -124,7 +124,7 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
     let opts = options().tol(1e-8, 1e-10)
     let sol = solve(kepler, 0.0, 3.0, [0.5, 0.0, 0.0, math.sqrt(3.0)], opts) or panic("solve")
     let mut s = stepper(kepler, 0.0, 3.0, [0.5, 0.0, 0.0, math.sqrt(3.0)], options().tol(1e-8, 1e-10)) or panic("stepper")
-    let mut i: size = 0
+    let mut i: int = 0
     while !s.done() {
         s.step(kepler) or panic("step")
         i += 1

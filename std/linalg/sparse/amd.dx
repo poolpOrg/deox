@@ -27,7 +27,7 @@ fn mark(i: int) -> int {
 
 // The columns of a, square, in AMD order: the k-th of the result is
 // the column to eliminate k-th.
-fn amd(a: Csc[f64]) -> List[size] {
+fn amd(a: Csc[f64]) -> List[int] {
     return amd_room(a, false)
 }
 
@@ -35,7 +35,7 @@ fn amd(a: Csc[f64]) -> List[size] {
 // eliminating makes: a fifth of the lists more and two a node, or the
 // least AMD runs in, a node, if tight. Garbage collection compacts iw
 // when it runs out, which the tests make it do by tight.
-fn amd_room(a: Csc[f64], tight: bool) -> List[size] {
+fn amd_room(a: Csc[f64], tight: bool) -> List[int] {
     let (nn, _) = a.shape()
     let n = nn as int
     let ap = a.indptr()
@@ -46,21 +46,21 @@ fn amd_room(a: Csc[f64], tight: bool) -> List[size] {
     for _ in 0..nn { adj.push(List[u32]()) }
     for j in 0..nn {
         for p in ap[j]..ap[j + 1] {
-            let i = ai[p] as size
+            let i = ai[p] as int
             if i == j { continue }
             adj[i].push(j as u32)
             adj[j].push(i as u32)
         }
     }
-    let mut seen = List[size].with_capacity(nn)
+    let mut seen = List[int].with_capacity(nn)
     for _ in 0..nn { seen.push(nn) }
-    let mut nz: size = 0
+    let mut nz: int = 0
     for i in 0..nn {
         adj[i].sort(fn(x: u32, y: u32) => x < y)
         let mut l = List[u32]()
         for v in adj[i] {
-            if seen[v as size] != i {
-                seen[v as size] = i
+            if seen[v as int] != i {
+                seen[v as int] = i
                 l.push(v)
             }
         }
@@ -84,8 +84,8 @@ fn amd_room(a: Csc[f64], tight: bool) -> List[size] {
 
 // AMD on the quotient graph whose node i's list is iw[pe[i]..pe[i] +
 // len[i]], free from pfree: SuiteSparse's amd_2, then its postorder.
-fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], pfree0: int) -> List[size] {
-    let nn = n as size
+fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], pfree0: int) -> List[int] {
+    let nn = n as int
     let iwlen = iw.len() as int
     let mut pfree = pfree0
     // nv[i]: the nodes i stands for, 0 when merged, negative while i
@@ -134,10 +134,10 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
             nel += 1
             pe[i] = empty
         } else {
-            let inext = head[deg as size]
-            if inext != empty { last[inext as size] = i as int }
+            let inext = head[deg as int]
+            if inext != empty { last[inext as int] = i as int }
             next[i] = inext
-            head[deg as size] = i as int
+            head[deg as int] = i as int
         }
     }
 
@@ -146,15 +146,15 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
         let mut deg = mindeg
         let mut me = empty
         while deg < n {
-            me = head[deg as size]
+            me = head[deg as int]
             if me != empty { break }
             deg += 1
         }
         mindeg = deg
-        let mz = me as size
+        let mz = me as int
         let inext = next[mz]
-        if inext != empty { last[inext as size] = empty }
-        head[deg as size] = inext
+        if inext != empty { last[inext as int] = empty }
+        head[deg as int] = inext
         let elenme = elen[mz]
         let mut nvpiv = nv[mz]
         nel += nvpiv
@@ -171,13 +171,13 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
             pme1 = pe[mz]
             pme2 = pme1 - 1
             for p in pme1..(pme1 + len[mz]) {
-                let i = iw[p as size]
-                let nvi = nv[i as size]
+                let i = iw[p as int]
+                let nvi = nv[i as int]
                 if nvi > 0 {
                     degme += nvi
-                    nv[i as size] = -nvi
+                    nv[i as int] = -nvi
                     pme2 += 1
-                    iw[pme2 as size] = i
+                    iw[pme2 as int] = i
                     unlink(i, degree[..], &head, &next, &last)
                 }
             }
@@ -191,15 +191,15 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
                 let mut pj = p
                 let mut ln = slenme
                 if knt1 <= elenme {
-                    e = iw[p as size]
+                    e = iw[p as int]
                     p += 1
-                    pj = pe[e as size]
-                    ln = len[e as size]
+                    pj = pe[e as int]
+                    ln = len[e as int]
                 }
                 for knt2 in 1..(ln + 1) {
-                    let i = iw[pj as size]
+                    let i = iw[pj as int]
                     pj += 1
-                    let nvi = nv[i as size]
+                    let nvi = nv[i as int]
                     if nvi > 0 {
                         if pfree >= iwlen {
                             // Out of room: what is left of me's and e's
@@ -207,28 +207,28 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
                             pe[mz] = p
                             len[mz] -= knt1
                             if len[mz] == 0 { pe[mz] = empty }
-                            pe[e as size] = pj
-                            len[e as size] = ln - knt2
-                            if len[e as size] == 0 { pe[e as size] = empty }
+                            pe[e as int] = pj
+                            len[e as int] = ln - knt2
+                            if len[e as int] == 0 { pe[e as int] = empty }
                             for j in 0..nn {
                                 let pn = pe[j]
                                 if pn >= 0 {
-                                    pe[j] = iw[pn as size]
-                                    iw[pn as size] = mark(j as int)
+                                    pe[j] = iw[pn as int]
+                                    iw[pn as int] = mark(j as int)
                                 }
                             }
                             let mut psrc: int = 0
                             let mut pdst: int = 0
                             let pend = pme1 - 1
                             while psrc <= pend {
-                                let j = mark(iw[psrc as size])
+                                let j = mark(iw[psrc as int])
                                 psrc += 1
                                 if j >= 0 {
-                                    iw[pdst as size] = pe[j as size]
-                                    pe[j as size] = pdst
+                                    iw[pdst as int] = pe[j as int]
+                                    pe[j as int] = pdst
                                     pdst += 1
-                                    for _ in 0..(len[j as size] - 1) {
-                                        iw[pdst as size] = iw[psrc as size]
+                                    for _ in 0..(len[j as int] - 1) {
+                                        iw[pdst as int] = iw[psrc as int]
                                         pdst += 1
                                         psrc += 1
                                     }
@@ -236,25 +236,25 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
                             }
                             let p1 = pdst
                             for q in pme1..pfree {
-                                iw[pdst as size] = iw[q as size]
+                                iw[pdst as int] = iw[q as int]
                                 pdst += 1
                             }
                             pme1 = p1
                             pfree = pdst
-                            pj = pe[e as size]
+                            pj = pe[e as int]
                             p = pe[mz]
                         }
                         degme += nvi
-                        nv[i as size] = -nvi
-                        iw[pfree as size] = i
+                        nv[i as int] = -nvi
+                        iw[pfree as int] = i
                         pfree += 1
                         unlink(i, degree[..], &head, &next, &last)
                     }
                 }
                 if e != me {
                     // e is inside me: absorbed.
-                    pe[e as size] = mark(me)
-                    w[e as size] = 0
+                    pe[e as int] = mark(me)
+                    w[e as int] = 0
                 }
             }
             pme2 = pfree - 1
@@ -268,13 +268,13 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
         // For each element e of the new one's nodes, |Le \ Lme| as
         // w[e] - wflg.
         for pme in pme1..(pme2 + 1) {
-            let i = iw[pme as size] as size
+            let i = iw[pme as int] as int
             let eln = elen[i]
             if eln > 0 {
                 let nvi = -nv[i]
                 let wnvi = wflg - nvi
                 for p in pe[i]..(pe[i] + eln) {
-                    let e = iw[p as size] as size
+                    let e = iw[p as int] as int
                     let we = w[e]
                     if we >= wflg {
                         w[e] = we - nvi
@@ -288,27 +288,27 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
         // The new element's nodes' degrees, their lists pruned of
         // absorbed elements and of nodes now in me, and me put first.
         for pme in pme1..(pme2 + 1) {
-            let i = iw[pme as size]
-            let iz = i as size
+            let i = iw[pme as int]
+            let iz = i as int
             let p1 = pe[iz]
             let p2 = p1 + elen[iz] - 1
             let mut pn = p1
             let mut hash: int = 0
             let mut deg: int = 0
             for p in p1..(p2 + 1) {
-                let e = iw[p as size]
-                let we = w[e as size]
+                let e = iw[p as int]
+                let we = w[e as int]
                 if we != 0 {
                     let dext = we - wflg
                     if dext > 0 {
                         deg += dext
-                        iw[pn as size] = e
+                        iw[pn as int] = e
                         pn += 1
                         hash += e
                     } else {
                         // Le is inside Lme: absorbed, aggressively.
-                        pe[e as size] = mark(me)
-                        w[e as size] = 0
+                        pe[e as int] = mark(me)
+                        w[e as int] = 0
                     }
                 }
             }
@@ -316,11 +316,11 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
             let p3 = pn
             let p4 = p1 + len[iz]
             for p in (p2 + 1)..p4 {
-                let j = iw[p as size]
-                let nvj = nv[j as size]
+                let j = iw[p as int]
+                let nvj = nv[j as int]
                 if nvj > 0 {
                     deg += nvj
-                    iw[pn as size] = j
+                    iw[pn as int] = j
                     pn += 1
                     hash += j
                 }
@@ -336,20 +336,20 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
                 elen[iz] = empty
             } else {
                 if deg < degree[iz] { degree[iz] = deg }
-                iw[pn as size] = iw[p3 as size]
-                iw[p3 as size] = iw[p1 as size]
-                iw[p1 as size] = me
+                iw[pn as int] = iw[p3 as int]
+                iw[p3 as int] = iw[p1 as int]
+                iw[p1 as int] = me
                 len[iz] = pn - p1 + 1
                 // Into its hash bucket, kept in head where that degree's
                 // list is empty and in its first node's last otherwise.
                 let h = hash % n
-                let j = head[h as size]
+                let j = head[h as int]
                 if j <= empty {
                     next[iz] = mark(j)
-                    head[h as size] = mark(i)
+                    head[h as int] = mark(i)
                 } else {
-                    next[iz] = last[j as size]
-                    last[j as size] = i
+                    next[iz] = last[j as int]
+                    last[j as int] = i
                 }
                 last[iz] = h
             }
@@ -361,31 +361,31 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
         // Supervariables: in each bucket, nodes of the same lists are
         // merged into the first.
         for pme in pme1..(pme2 + 1) {
-            let i0 = iw[pme as size]
-            if nv[i0 as size] >= 0 { continue }
-            let h = last[i0 as size] as size
+            let i0 = iw[pme as int]
+            if nv[i0 as int] >= 0 { continue }
+            let h = last[i0 as int] as int
             let j0 = head[h]
             let mut i = empty
             if j0 < empty {
                 i = mark(j0)
                 head[h] = empty
             } else if j0 > empty {
-                i = last[j0 as size]
-                last[j0 as size] = empty
+                i = last[j0 as int]
+                last[j0 as int] = empty
             }
-            while i != empty && next[i as size] != empty {
-                let iz = i as size
+            while i != empty && next[i as int] != empty {
+                let iz = i as int
                 let ln = len[iz]
                 let eln = elen[iz]
-                for p in (pe[iz] + 1)..(pe[iz] + ln) { w[iw[p as size] as size] = wflg }
+                for p in (pe[iz] + 1)..(pe[iz] + ln) { w[iw[p as int] as int] = wflg }
                 let mut jlast = i
                 let mut j = next[iz]
                 while j != empty {
-                    let jz = j as size
+                    let jz = j as int
                     let mut ok = len[jz] == ln && elen[jz] == eln
                     let mut p = pe[jz] + 1
                     while ok && p < pe[jz] + ln {
-                        if w[iw[p as size] as size] != wflg { ok = false }
+                        if w[iw[p as int] as int] != wflg { ok = false }
                         p += 1
                     }
                     if ok {
@@ -394,7 +394,7 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
                         nv[jz] = 0
                         elen[jz] = empty
                         j = next[jz]
-                        next[jlast as size] = j
+                        next[jlast as int] = j
                     } else {
                         jlast = j
                         j = next[jz]
@@ -411,21 +411,21 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
         let mut p = pme1
         let nleft = n - nel
         for pme in pme1..(pme2 + 1) {
-            let i = iw[pme as size]
-            let iz = i as size
+            let i = iw[pme as int]
+            let iz = i as int
             let nvi = -nv[iz]
             if nvi > 0 {
                 nv[iz] = nvi
                 let mut d = degree[iz] + degme - nvi
                 if nleft - nvi < d { d = nleft - nvi }
-                let inext = head[d as size]
-                if inext != empty { last[inext as size] = i }
+                let inext = head[d as int]
+                if inext != empty { last[inext as int] = i }
                 next[iz] = inext
                 last[iz] = empty
-                head[d as size] = i
+                head[d as int] = i
                 if d < mindeg { mindeg = d }
                 degree[iz] = d
-                iw[p as size] = i
+                iw[p as int] = i
                 p += 1
             }
         }
@@ -450,12 +450,12 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
         if nv[i] != 0 { continue }
         let mut j = pe[i]
         if j == empty { continue }
-        while nv[j as size] == 0 { j = pe[j as size] }
+        while nv[j as int] == 0 { j = pe[j as int] }
         let e = j
         j = i as int
-        while nv[j as size] == 0 {
-            let jnext = pe[j as size]
-            pe[j as size] = e
+        while nv[j as int] == 0 {
+            let jnext = pe[j as int]
+            pe[j as int] = e
             j = jnext
         }
     }
@@ -470,43 +470,43 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
     }
     for e in 0..nn {
         let k = order[e]
-        if k != empty { at[k as size] = e as int }
+        if k != empty { at[k as int] = e as int }
     }
     let mut k: int = 0
     for t in 0..nn {
         let e = at[t]
         if e == empty { break }
-        first[e as size] = k
-        k += nv[e as size]
+        first[e as int] = k
+        k += nv[e as int]
     }
     for i in 0..nn {
         if nv[i] == 0 {
             let e = pe[i]
             if e != empty {
-                first[i] = first[e as size]
-                first[e as size] += 1
+                first[i] = first[e as int]
+                first[e as int] += 1
             } else {
                 first[i] = k
                 k += 1
             }
         }
     }
-    let mut perm = List[size].with_capacity(nn)
+    let mut perm = List[int].with_capacity(nn)
     for _ in 0..nn { perm.push(0) }
-    for i in 0..nn { perm[first[i] as size] = i }
+    for i in 0..nn { perm[first[i] as int] = i }
     return perm
 }
 
 // Take node i out of its degree list.
 fn unlink(i: int, degree: []int, head: mut List[int], next: mut List[int], last: mut List[int]) {
-    let iz = i as size
+    let iz = i as int
     let ilast = last[iz]
     let inext = next[iz]
-    if inext != empty { last[inext as size] = ilast }
+    if inext != empty { last[inext as int] = ilast }
     if ilast != empty {
-        next[ilast as size] = inext
+        next[ilast as int] = inext
     } else {
-        head[degree[iz] as size] = inext
+        head[degree[iz] as int] = inext
     }
 }
 
@@ -525,7 +525,7 @@ fn clear_flag(wflg: int, wbig: int, w: mut List[int]) -> int {
 // The elements, those of nv[e] > 0, numbered in a postorder of the
 // tree of parent, each node's largest child, by its front's size,
 // last: the order the k-th of which is order[e], empty elsewhere.
-fn postorder(nn: size, parent: []int, nv: []int, fsize: []int) -> List[int] {
+fn postorder(nn: int, parent: []int, nv: []int, fsize: []int) -> List[int] {
     let mut child = List[int].with_capacity(nn)
     let mut sibling = List[int].with_capacity(nn)
     let mut order = List[int].with_capacity(nn)
@@ -543,8 +543,8 @@ fn postorder(nn: size, parent: []int, nv: []int, fsize: []int) -> List[int] {
         if nv[j] > 0 {
             let q = parent[j]
             if q != empty {
-                sibling[j] = child[q as size]
-                child[q as size] = j as int
+                sibling[j] = child[q as int]
+                child[q as int] = j as int
             }
         }
     }
@@ -556,47 +556,47 @@ fn postorder(nn: size, parent: []int, nv: []int, fsize: []int) -> List[int] {
         let mut bigf = empty
         let mut f = child[i]
         while f != empty {
-            let frsize = fsize[f as size]
+            let frsize = fsize[f as int]
             if frsize >= maxfrsize {
                 maxfrsize = frsize
                 bigfprev = fprev
                 bigf = f
             }
             fprev = f
-            f = sibling[f as size]
+            f = sibling[f as int]
         }
-        let fnext = sibling[bigf as size]
+        let fnext = sibling[bigf as int]
         if fnext != empty {
             if bigfprev == empty {
                 child[i] = fnext
             } else {
-                sibling[bigfprev as size] = fnext
+                sibling[bigfprev as int] = fnext
             }
-            sibling[bigf as size] = empty
-            sibling[fprev as size] = bigf
+            sibling[bigf as int] = empty
+            sibling[fprev as int] = bigf
         }
     }
     let mut k: int = 0
     for i in 0..nn {
         if parent[i] != empty || nv[i] <= 0 { continue }
         // Depth first from the root i, without recursion.
-        let mut top: size = 0
+        let mut top: int = 0
         stack[0] = i as int
         let mut live = true
         while live {
-            let v = stack[top] as size
+            let v = stack[top] as int
             if child[v] != empty {
                 let mut f = child[v]
                 while f != empty {
                     top += 1
-                    f = sibling[f as size]
+                    f = sibling[f as int]
                 }
                 let mut h = top
                 f = child[v]
                 while f != empty {
                     stack[h] = f
                     h -= 1
-                    f = sibling[f as size]
+                    f = sibling[f as int]
                 }
                 child[v] = empty
             } else {

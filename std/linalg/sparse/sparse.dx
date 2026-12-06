@@ -18,13 +18,13 @@
 
 import "tensor"
 
-let max_dim: size = 4294967295
+let max_dim: int = 4294967295
 
 /// A matrix being built: triplets (i, j, v), in any order and with
 /// repeats, which to_csr and to_csc add.
 pub struct Coo[T: floating] {
-    rows: size
-    cols: size
+    rows: int
+    cols: int
     is: List[u32]
     js: List[u32]
     vs: List[T]
@@ -34,9 +34,9 @@ pub struct Coo[T: floating] {
 /// sorted, are indices()[indptr()[i]..indptr()[i + 1]], and its
 /// elements are values() at the same places.
 pub struct Csr[T: floating] {
-    rows: size
-    cols: size
-    ptr: List[size]
+    rows: int
+    cols: int
+    ptr: List[int]
     idx: List[u32]
     val: List[T]
 }
@@ -44,16 +44,16 @@ pub struct Csr[T: floating] {
 /// A matrix of rows by cols stored by columns: column j's row indices,
 /// sorted, are indices()[indptr()[j]..indptr()[j + 1]].
 pub struct Csc[T: floating] {
-    rows: size
-    cols: size
-    ptr: List[size]
+    rows: int
+    cols: int
+    ptr: List[int]
     idx: List[u32]
     val: List[T]
 }
 
 /// An empty matrix of rows by cols to push triplets into. Panics on a
 /// dimension past 4294967295, which a u32 index cannot reach.
-pub fn builder[T: floating](rows: size, cols: size) -> Coo[T] {
+pub fn builder[T: floating](rows: int, cols: int) -> Coo[T] {
     if rows > max_dim || cols > max_dim {
         panic(f"sparse: a matrix of {rows} by {cols}: a dimension is at most 4294967295, as the indices are u32")
     }
@@ -83,7 +83,7 @@ pub fn from_dense[T: floating](t: tensor.Tensor[T], drop: T) -> Csr[T] {
 /// Adds the triplet (i, j, v): the element at row i and column j, or a
 /// part of it, which the conversions add to the others there. Panics
 /// outside the matrix.
-pub fn (b: mut Coo[T]) push(i: size, j: size, v: T) {
+pub fn (b: mut Coo[T]) push(i: int, j: int, v: T) {
     if i >= b.rows || j >= b.cols {
         panic(f"sparse: push at ({i}, {j}) in a matrix of {b.rows} by {b.cols}")
     }
@@ -93,12 +93,12 @@ pub fn (b: mut Coo[T]) push(i: size, j: size, v: T) {
 }
 
 /// The number of triplets pushed.
-pub fn (b: Coo[T]) len() -> size {
+pub fn (b: Coo[T]) len() -> int {
     return b.vs.len()
 }
 
 /// The rows and the columns.
-pub fn (b: Coo[T]) shape() -> (size, size) {
+pub fn (b: Coo[T]) shape() -> (int, int) {
     return (b.rows, b.cols)
 }
 
@@ -119,18 +119,18 @@ pub fn (b: Coo[T]) to_csc() -> Csc[T] {
 // --- Csr ------------------------------------------------------------
 
 /// The rows and the columns.
-pub fn (a: Csr[T]) shape() -> (size, size) {
+pub fn (a: Csr[T]) shape() -> (int, int) {
     return (a.rows, a.cols)
 }
 
 /// The number of elements stored, explicit zeros included.
-pub fn (a: Csr[T]) nnz() -> size {
+pub fn (a: Csr[T]) nnz() -> int {
     return a.val.len()
 }
 
 /// Where each row starts in indices() and values(), and after the last
 /// row the number of elements.
-pub fn (a: Csr[T]) indptr() -> borrow []size {
+pub fn (a: Csr[T]) indptr() -> borrow []int {
     return a.ptr[..]
 }
 
@@ -146,7 +146,7 @@ pub fn (a: Csr[T]) values() -> borrow []T {
 
 /// The element at row i and column j, zero if none is stored. Panics
 /// outside the matrix.
-pub fn (a: Csr[T]) get(i: size, j: size) -> T {
+pub fn (a: Csr[T]) get(i: int, j: int) -> T {
     if i >= a.rows || j >= a.cols {
         panic(f"sparse: get at ({i}, {j}) of a matrix of {a.rows} by {a.cols}")
     }
@@ -154,7 +154,7 @@ pub fn (a: Csr[T]) get(i: size, j: size) -> T {
 }
 
 /// The number of rows: the size of a square matrix, as an Operator.
-pub fn (a: Csr[T]) n() -> size {
+pub fn (a: Csr[T]) n() -> int {
     return a.rows
 }
 
@@ -180,7 +180,7 @@ pub fn (a: Csr[T]) matvec_into(x: []T, y: mut []T) {
     for i in 0..a.rows {
         let mut s = T()
         for k in a.ptr[i]..a.ptr[i + 1] {
-            s = s + a.val[k] * x[a.idx[k] as size]
+            s = s + a.val[k] * x[a.idx[k] as int]
         }
         y[i] = s
     }
@@ -204,7 +204,7 @@ pub fn (a: Csr[T]) to_dense() -> tensor.Tensor[T] {
     for _ in 0..a.rows * a.cols { d.push(T()) }
     for i in 0..a.rows {
         for k in a.ptr[i]..a.ptr[i + 1] {
-            d[i * a.cols + (a.idx[k] as size)] = a.val[k]
+            d[i * a.cols + (a.idx[k] as int)] = a.val[k]
         }
     }
     return tensor.from_list(d, [a.rows, a.cols])
@@ -224,7 +224,7 @@ pub fn (a: Csr[T]) matmul(b: Csr[T]) -> Csr[T] {
         sums.push(T())
         seen.push(false)
     }
-    let mut ptr = List[size].with_capacity(a.rows + 1)
+    let mut ptr = List[int].with_capacity(a.rows + 1)
     let mut idx = List[u32]()
     let mut val = List[T]()
     let mut touched = List[u32]()
@@ -232,10 +232,10 @@ pub fn (a: Csr[T]) matmul(b: Csr[T]) -> Csr[T] {
     for i in 0..a.rows {
         touched.clear()
         for k in a.ptr[i]..a.ptr[i + 1] {
-            let j = a.idx[k] as size
+            let j = a.idx[k] as int
             let v = a.val[k]
             for l in b.ptr[j]..b.ptr[j + 1] {
-                let c = b.idx[l] as size
+                let c = b.idx[l] as int
                 if !seen[c] {
                     seen[c] = true
                     touched.push(c as u32)
@@ -245,7 +245,7 @@ pub fn (a: Csr[T]) matmul(b: Csr[T]) -> Csr[T] {
         }
         touched.sort(fn(x: u32, y: u32) => x < y)
         for c in touched {
-            let ci = c as size
+            let ci = c as int
             if sums[ci] != T() {
                 idx.push(c)
                 val.push(sums[ci])
@@ -274,7 +274,7 @@ pub fn (a: Csr[T]) matmul_dense(d: tensor.Tensor[T]) -> tensor.Tensor[T] {
     for _ in 0..a.rows * k { y.push(T()) }
     for i in 0..a.rows {
         for p in a.ptr[i]..a.ptr[i + 1] {
-            let j = a.idx[p] as size
+            let j = a.idx[p] as int
             let v = a.val[p]
             for c in 0..k {
                 y[i * k + c] = y[i * k + c] + v * x[j * k + c]
@@ -287,18 +287,18 @@ pub fn (a: Csr[T]) matmul_dense(d: tensor.Tensor[T]) -> tensor.Tensor[T] {
 // --- Csc ------------------------------------------------------------
 
 /// The rows and the columns.
-pub fn (a: Csc[T]) shape() -> (size, size) {
+pub fn (a: Csc[T]) shape() -> (int, int) {
     return (a.rows, a.cols)
 }
 
 /// The number of elements stored, explicit zeros included.
-pub fn (a: Csc[T]) nnz() -> size {
+pub fn (a: Csc[T]) nnz() -> int {
     return a.val.len()
 }
 
 /// Where each column starts in indices() and values(), and after the
 /// last column the number of elements.
-pub fn (a: Csc[T]) indptr() -> borrow []size {
+pub fn (a: Csc[T]) indptr() -> borrow []int {
     return a.ptr[..]
 }
 
@@ -315,7 +315,7 @@ pub fn (a: Csc[T]) values() -> borrow []T {
 
 /// The element at row i and column j, zero if none is stored. Panics
 /// outside the matrix.
-pub fn (a: Csc[T]) get(i: size, j: size) -> T {
+pub fn (a: Csc[T]) get(i: int, j: int) -> T {
     if i >= a.rows || j >= a.cols {
         panic(f"sparse: get at ({i}, {j}) of a matrix of {a.rows} by {a.cols}")
     }
@@ -333,7 +333,7 @@ pub fn (a: Csc[T]) matvec(x: []T) -> List[T] {
     for _ in 0..a.rows { y.push(T()) }
     for j in 0..a.cols {
         for k in a.ptr[j]..a.ptr[j + 1] {
-            let i = a.idx[k] as size
+            let i = a.idx[k] as int
             y[i] = y[i] + a.val[k] * x[j]
         }
     }
@@ -361,12 +361,12 @@ pub fn (a: Csc[T]) to_dense() -> tensor.Tensor[T] {
 
 // The element at minor index m of the major line from lo to hi, by
 // binary search, or zero.
-fn find[T: floating](idx: []u32, val: []T, lo: size, hi: size, m: size) -> T {
+fn find[T: floating](idx: []u32, val: []T, lo: int, hi: int, m: int) -> T {
     let mut l = lo
     let mut h = hi
     while l < h {
         let mid = l + (h - l) / 2
-        let c = idx[mid] as size
+        let c = idx[mid] as int
         if c == m { return val[mid] }
         if c < m { l = mid + 1 } else { h = mid }
     }
@@ -377,36 +377,36 @@ fn find[T: floating](idx: []u32, val: []T, lo: size, hi: size, m: size) -> T {
 // counted by minor index, then by major, both stable, so that each line
 // is sorted and its repeats are next to each other in the order they
 // were pushed, and added.
-fn compress[T: floating](nmaj: size, nmin: size, maj: []u32, min: []u32, vs: []T) -> (List[size], List[u32], List[T]) {
+fn compress[T: floating](nmaj: int, nmin: int, maj: []u32, min: []u32, vs: []T) -> (List[int], List[u32], List[T]) {
     let n = vs.len()
     // By minor index first.
-    let mut order = List[size].with_capacity(n)
-    let mut count = List[size].with_capacity(nmin + 1)
+    let mut order = List[int].with_capacity(n)
+    let mut count = List[int].with_capacity(nmin + 1)
     for _ in 0..nmin + 1 { count.push(0) }
-    for k in 0..n { count[(min[k] as size) + 1] += 1 }
+    for k in 0..n { count[(min[k] as int) + 1] += 1 }
     for c in 0..nmin { count[c + 1] += count[c] }
     for _ in 0..n { order.push(0) }
     for k in 0..n {
-        let c = min[k] as size
+        let c = min[k] as int
         order[count[c]] = k
         count[c] += 1
     }
     // Then by major, keeping that order within a line.
-    let mut ptr = List[size].with_capacity(nmaj + 1)
+    let mut ptr = List[int].with_capacity(nmaj + 1)
     for _ in 0..nmaj + 1 { ptr.push(0) }
-    for k in 0..n { ptr[(maj[k] as size) + 1] += 1 }
+    for k in 0..n { ptr[(maj[k] as int) + 1] += 1 }
     for r in 0..nmaj { ptr[r + 1] += ptr[r] }
-    let mut at = List[size].with_capacity(nmaj)
+    let mut at = List[int].with_capacity(nmaj)
     for r in 0..nmaj { at.push(ptr[r]) }
-    let mut sorted = List[size].with_capacity(n)
+    let mut sorted = List[int].with_capacity(n)
     for _ in 0..n { sorted.push(0) }
     for k in order {
-        let r = maj[k] as size
+        let r = maj[k] as int
         sorted[at[r]] = k
         at[r] += 1
     }
     // Repeats added.
-    let mut out_ptr = List[size].with_capacity(nmaj + 1)
+    let mut out_ptr = List[int].with_capacity(nmaj + 1)
     let mut idx = List[u32].with_capacity(n)
     let mut val = List[T].with_capacity(n)
     out_ptr.push(0)
@@ -431,13 +431,13 @@ fn compress[T: floating](nmaj: size, nmin: size, maj: []u32, min: []u32, vs: []T
 
 // A compressed matrix of nmaj lines of nmin indices, compressed the
 // other way: nmin lines of nmaj, each sorted, as SciPy's csr_tocsc.
-fn flip[T: floating](nmaj: size, nmin: size, ptr: []size, idx: []u32, val: []T) -> (List[size], List[u32], List[T]) {
+fn flip[T: floating](nmaj: int, nmin: int, ptr: []int, idx: []u32, val: []T) -> (List[int], List[u32], List[T]) {
     let n = val.len()
-    let mut out_ptr = List[size].with_capacity(nmin + 1)
+    let mut out_ptr = List[int].with_capacity(nmin + 1)
     for _ in 0..nmin + 1 { out_ptr.push(0) }
-    for k in 0..n { out_ptr[(idx[k] as size) + 1] += 1 }
+    for k in 0..n { out_ptr[(idx[k] as int) + 1] += 1 }
     for c in 0..nmin { out_ptr[c + 1] += out_ptr[c] }
-    let mut at = List[size].with_capacity(nmin)
+    let mut at = List[int].with_capacity(nmin)
     for c in 0..nmin { at.push(out_ptr[c]) }
     let mut out_idx = List[u32].with_capacity(n)
     let mut out_val = List[T].with_capacity(n)
@@ -447,7 +447,7 @@ fn flip[T: floating](nmaj: size, nmin: size, ptr: []size, idx: []u32, val: []T) 
     }
     for r in 0..nmaj {
         for k in ptr[r]..ptr[r + 1] {
-            let c = idx[k] as size
+            let c = idx[k] as int
             out_idx[at[c]] = r as u32
             out_val[at[c]] = val[k]
             at[c] += 1
