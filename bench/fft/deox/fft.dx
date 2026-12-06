@@ -24,26 +24,26 @@ fn im_at(j: size) -> f64 {
 
 // name, the shape as one number per axis.
 fn cases() -> List[(string, List[size])] {
-    let mut c = List[(string, List[size])]()
+    let mut c = [(string, List[size])][]
     for n in [1024 as size, 4096, 65536, 1048576, 1000, 6000, 1009, 65537] {
-        let mut s = List[size]()
+        let mut s = [size][]
         s.push(n)
         c.push(("complex", s))
     }
     for n in [4096 as size, 1048576] {
-        let mut s = List[size]()
+        let mut s = [size][]
         s.push(n)
         c.push(("real", s))
     }
-    let mut a = List[size]()
+    let mut a = [size][]
     a.push(512)
     a.push(512)
     c.push(("complex2", a))
-    let mut b = List[size]()
+    let mut b = [size][]
     b.push(1024)
     b.push(1024)
     c.push(("real2", b))
-    let mut d = List[size]()
+    let mut d = [size][]
     d.push(64)
     d.push(64)
     d.push(64)
@@ -65,9 +65,9 @@ struct Input {
 fn input(name: string, shape: []size) -> Input {
     let mut n: size = 1
     for d in shape { n *= d }
-    let mut cs = List[complex.Complex[f64]]()
-    let mut rs = List[f64]()
-    let mut ims = List[f64]()
+    let mut cs = [complex.Complex[f64]][]
+    let mut rs = [f64][]
+    let mut ims = [f64][]
     for j in 0..n {
         rs.push(re_at(j))
         ims.push(im_at(j))
@@ -81,8 +81,8 @@ fn input(name: string, shape: []size) -> Input {
 
 // The transform of a case, as (re, im) of every output.
 fn once(name: string, shape: []size, inp: Input) -> (List[f64], List[f64]) {
-    let mut re = List[f64]()
-    let mut im = List[f64]()
+    let mut re = [f64][]
+    let mut im = [f64][]
     if name == "complex" {
         let mut ys = inp.cs.copy()
         let mut scratch = List[f64].filled(inp.cp.scratch_len(), 0.0)
@@ -112,7 +112,7 @@ fn once(name: string, shape: []size, inp: Input) -> (List[f64], List[f64]) {
 }
 
 fn shape_text(shape: []size) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for d in shape { parts.push(f"{d}") }
     return strings.join(parts, "x")
 }

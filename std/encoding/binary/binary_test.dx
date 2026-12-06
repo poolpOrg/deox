@@ -20,14 +20,14 @@ import "encoding/hex"
     // Unaligned on purpose: a word is read and written at every
     // offset, against the bytes one by one.
     let mut sb = ""
-    for i in 0..40 as size { sb.push_byte(u8.truncate(i * 37 + 11)) }
+    for i in 0..40 as int { sb.push_byte(u8.truncate(i * 37 + 11)) }
     let s = sb
     let mut xs: [40]u8 = [40]u8{}
-    for i in 0..40 as size { xs[i] = s[i] }
-    for at in 0..33 as size {
+    for i in 0..40 as int { xs[i] = s[i] }
+    for at in 0..33 as int {
         let mut le: u64 = 0
         let mut be: u64 = 0
-        for k in 0..8 as size {
+        for k in 0..8 as int {
             le = le | s[at + k] as u64 << (8 * k) as u64
             be = be << 8 | s[at + k] as u64
         }

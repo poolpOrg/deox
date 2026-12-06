@@ -1,0 +1,249 @@
+// The cosine and sine transforms against scipy, and their identities.
+//
+// testdata/dct.txt is what scripts/dctref.py writes from scipy.fft in
+// long double, for inputs from fft_test.dx's LCG seeded by the case. An
+// error is the largest of a value over ε·rms·max(1, log₂ n), rms the
+// root mean square of the true output, as scripts/dctref.py measures
+// scipy's own.
+
+import "math"
+import "strings"
+
+@embed("testdata/dct.txt") let dct_vectors: string
+
+let funcs = ["dct", "idct", "dst", "idst"]
+
+// The case's seed, as scripts/dctref.py's seed.
+fn dct_seed(func: string, typ: int, norm: string, n: int) -> u64 {
+    let mut f: u64 = 0
+    for i in 0..funcs.len() {
+        if funcs[i] == func { f = i as u64 }
+    }
+    let nr: u64 = if norm == "b" { 0 } else if norm == "o" { 1 } else { 2 }
+    let code = (f * 4 + typ as u64) * 3 + nr
+    return 4398046511104 + n as u64 * 64 + code
+}
+
+fn dct_input(func: string, typ: int, norm: string, n: int) -> List[f64] {
+    let mut g = Lcg{ s: dct_seed(func, typ, norm, n) }
+    let mut out = List[f64].with_capacity(n)
+    for _ in 0..n { out.push(g.next()) }
+    return out
+}
+
+fn kind_of(typ: int) -> Kind {
+    if typ == 2 { return Kind.II }
+    if typ == 3 { return Kind.III }
+    panic(f"no type {typ} yet")
+}
+
+fn norm_of(s: string) -> Norm {
+    if s == "o" { return Norm.Ortho }
+    if s == "f" { return Norm.Forward }
+    return Norm.Backward
+}
+
+fn run_case(func: string, xs: []f64, kind: Kind, norm: Norm) -> List[f64] {
+    if func == "dct" { return dct_norm(xs, kind, norm) }
+    if func == "idct" { return idct_norm(xs, kind, norm) }
+    if func == "dst" { return dst_norm(xs, kind, norm) }
+    return idst_norm(xs, kind, norm)
+}
+
+fn rms_of_values(w: []string) -> f64 {
+    let mut s = 0.0
+    let mut c = 0.0
+    let mut i: int = 4
+    while i < w.len() {
+        let v = number(w[i + 1])
+        s += v * v
+        c += 1.0
+        i += 2
+    }
+    return math.sqrt(s / c)
+}
+
+@test fn cosine_and_sine_against_scipy() {
+    let mut worst = 0.0
+    let mut worst_at = ""
+    let mut cases = 0
+    for line in strings.lines(dct_vectors) {
+        let w = strings.split(line, " ")
+        if w.len() < 4 || w[0] == "#" || w[0] == "scipy" { continue }
+        let func = w[0]
+        let typ = int_of(w[1])
+        let n = int_of(w[3])
+        let xs = dct_input(func, typ, w[2], n)
+        let ys = run_case(func, xs[..], kind_of(typ), norm_of(w[2]))
+        assert(ys.len() == n, f"{func} {typ} of {n}: {ys.len()} values")
+        // The sample's rms stands for the output's: every value up to
+        // 32, and twelve spread over it above.
+        let rms = rms_of_values(w[..])
+        let scale = eps64 * (if rms == 0.0 { 1.0 } else { rms }) * logn(n)
+        let mut i: int = 4
+        while i < w.len() {
+            let k = int_of(w[i])
+            let e = math.abs(ys[k] - number(w[i + 1])) / scale
+            if e > worst {
+                worst = e
+                worst_at = f"{func} {typ} {w[2]} {n} at {k}"
+            }
+            i += 2
+        }
+        cases += 1
+    }
+    assert(cases > 1300, f"only {cases} cases in testdata/dct.txt")
+    assert(worst <= bound_radix, f"an error of {worst} over the bound, {worst_at}")
+    print(f"dct/dst: {cases} cases, worst {worst} ({worst_at})")
+}
+
+fn lengths_to(top: int) -> List[int] {
+    let mut out = [int][]
+    for n in (1 as int)..top { out.push(n) }
+    for n in [1000, 1009, 4096, 65537] { out.push(n as int) }
+    return out
+}
+
+@test fn cosine_round_trips() {
+    let mut worst = 0.0
+    for n in lengths_to(257) {
+        let xs = reals(n, 1)
+        let scale = eps64 * rms_real(xs[..]) * logn(n)
+        for kind in [Kind.II, Kind.III] {
+            for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
+                let a = idct_norm(dct_norm(xs[..], kind, norm)[..], kind, norm)
+                let b = idst_norm(dst_norm(xs[..], kind, norm)[..], kind, norm)
+                for k in 0..n {
+                    worst = math.fmax(worst, math.abs(a[k] - xs[k]) / scale)
+                    worst = math.fmax(worst, math.abs(b[k] - xs[k]) / scale)
+                }
+            }
+        }
+    }
+    assert(worst <= 2.0 * bound_radix, f"a round trip off by {worst}")
+    print(f"dct round trips: worst {worst}")
+}
+
+// Under Ortho the matrix is orthogonal: the sum of squares is kept.
+@test fn ortho_keeps_the_energy() {
+    let mut worst = 0.0
+    for n in lengths_to(129) {
+        let xs = reals(n, 1)
+        let mut ex = 0.0
+        for x in xs { ex += x * x }
+        for kind in [Kind.II, Kind.III] {
+            for ys in [dct_norm(xs[..], kind, Norm.Ortho), dst_norm(xs[..], kind, Norm.Ortho)] {
+                let mut ey = 0.0
+                for y in ys { ey += y * y }
+                worst = math.fmax(worst, math.abs(ey - ex) / (ex * eps64 * logn(n)))
+            }
+        }
+    }
+    assert(worst <= 4.0 * bound_radix, f"the energy off by {worst}")
+    print(f"ortho energy: worst {worst}")
+}
+
+// A DST is its DCT of the changed input, bit for bit.
+@test fn sine_is_the_cosine_bits() {
+    for n in lengths_to(130) {
+        let xs = reals(n, 1)
+        let mut alt = [f64][]
+        let mut rev = [f64][]
+        for j in 0..n {
+            alt.push(if j % 2 == 1 { -xs[j] } else { xs[j] })
+            rev.push(xs[n - 1 - j])
+        }
+        for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
+            let s2 = dst_norm(xs[..], Kind.II, norm)
+            let c2 = dct_norm(alt[..], Kind.II, norm)
+            let s3 = dst_norm(xs[..], Kind.III, norm)
+            let c3 = dct_norm(rev[..], Kind.III, norm)
+            for k in 0..n {
+                assert(f64.to_bits(s2[k]) == f64.to_bits(c2[n - 1 - k]), f"dst-ii of {n} at {k}")
+                let c = if k % 2 == 1 { -c3[k] } else { c3[k] }
+                assert(f64.to_bits(s3[k]) == f64.to_bits(c), f"dst-iii of {n} at {k}")
+            }
+        }
+    }
+}
+
+// The transform of an impulse is a column of the matrix: the twiddles'
+// cosines, computed from the same roots.
+@test fn cosine_impulses() {
+    let mut worst = 0.0
+    for n in (1 as int)..64 {
+        for j in 0..n {
+            let mut xs = List[f64].filled(n, 0.0)
+            xs[j] = 1.0
+            let y2 = dct(xs[..], Kind.II)
+            let y3 = dct(xs[..], Kind.III)
+            for k in 0..n {
+                // cos(π·k·(2j + 1) / 2n) = Re e^(−2πi·k·(2j + 1) / 4n)
+                let c2 = root((k * (2 * j + 1)) as u64 % (4 * n) as u64, 4 * n as u64).re
+                let c3 = root((j * (2 * k + 1)) as u64 % (4 * n) as u64, 4 * n as u64).re
+                let want3 = if j == 0 { 1.0 } else { 2.0 * c3 }
+                worst = math.fmax(worst, math.abs(y2[k] - 2.0 * c2) / eps64)
+                worst = math.fmax(worst, math.abs(y3[k] - want3) / eps64)
+            }
+        }
+    }
+    assert(worst <= 64.0, f"an impulse off by {worst} ε")
+    print(f"impulses: worst {worst} ε")
+}
+
+@test fn cosine_single_precision() {
+    let mut worst = 0.0
+    for n in (1 as int)..300 {
+        let xs = reals(n, 1)
+        let mut x32 = [f32][]
+        let mut x64 = [f64][]
+        for x in xs {
+            x32.push(x as f32)
+            x64.push((x as f32) as f64)
+        }
+        for kind in [Kind.II, Kind.III] {
+            let y32 = dct(x32[..], kind)
+            let y64 = dct(x64[..], kind)
+            let scale = eps32 * rms_real(y64[..]) * logn(n)
+            for k in 0..n { worst = math.fmax(worst, math.abs(y32[k] as f64 - y64[k]) / scale) }
+        }
+    }
+    // Makhoul's turn and the separating pass round twice more than the
+    // FFT, which shows in f32: 3.65 here.
+    assert(worst <= 4.0, f"f32: an error of {worst}")
+    print(f"dct f32: worst {worst}")
+}
+
+@test fn cosine_plans() {
+    let p = DctPlan[f64].new(8, Kind.II).normalized(Norm.Ortho)
+    assert(p.len() == 8 && p.scratch_len() == Plan[f64].new(4).scratch_len(), "the plan's lengths")
+    let mut block = List[f64].filled(8, 1.0)
+    let mut scratch = List[f64].filled(p.scratch_len(), 0.0)
+    p.forward_with(&block[..], &scratch[..])
+    assert(math.abs(block[0] - math.sqrt(8.0)) < 1e-15, f"the DC of a constant block: {block[0]}")
+    for k in 1..8 { assert(math.abs(block[k]) < 1e-15, f"bin {k} of a constant block: {block[k]}") }
+    p.inverse_with(&block[..], &scratch[..])
+    for k in 0..8 { assert(math.abs(block[k] - 1.0) < 1e-15, f"back at {k}: {block[k]}") }
+    let q = DstPlan[f32].new(5, Kind.III)
+    assert(q.len() == 5 && q.scratch_len() == Plan[f32].new(5).scratch_len(), "the sine plan's lengths")
+}
+
+// The bits of every type and norm, as one FNV-1a hash: the same on
+// every target and under both backends.
+@test fn cosine_same_bits_everywhere() {
+    let mut h: u64 = 14695981039346656037
+    let mut lengths = [int][]
+    for n in (1 as int)..65 { lengths.push(n) }
+    for n in [127, 1000, 1009, 4096, 6000] { lengths.push(n as int) }
+    for n in lengths {
+        let xs = reals(n, 1)
+        for kind in [Kind.II, Kind.III] {
+            for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
+                for y in dct_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ f64.to_bits(y), 1099511628211) }
+                for y in idst_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ f64.to_bits(y), 1099511628211) }
+            }
+        }
+    }
+    print(f"dct bits: {h}")
+    assert(h == 5394734634807620861, f"the cosine transforms' bits hash to {h}")
+}

@@ -1,6 +1,6 @@
 @build(os != "linux")
 
 /// sum adds the lengths of s, C's and the language's.
-pub fn sum(s: string) -> size {
+pub fn sum(s: string) -> int {
     return clen(s) + s.len()
 }

@@ -35,7 +35,7 @@ pub struct State {
 /// A game at its start: a snake of three cells in the middle, going
 /// right, and the food placed from seed.
 pub fn start(seed: u64) -> State {
-    let mut s = State{ snake: List[Cell](), food: Cell{ x: 0, y: 0 }, score: 0, alive: true, going: Right, rng: seed }
+    let mut s = State{ snake: [Cell][], food: Cell{ x: 0, y: 0 }, score: 0, alive: true, going: Right, rng: seed }
     for i in 0..(3 as size) {
         s.snake.push(Cell{ x: width / 2 - i, y: height / 2 })
     }

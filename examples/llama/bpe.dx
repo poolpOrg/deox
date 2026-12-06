@@ -26,7 +26,7 @@ fn printable(b: size) -> bool {
 }
 
 fn rune_bytes() -> Map[u32, u8] {
-    let mut m = Map[u32, u8]()
+    let mut m = [u32, u8]{}
     let mut n: u32 = 0
     for b in 0..(256 as size) {
         if printable(b) {
@@ -61,9 +61,9 @@ fn load_tokenizer(g: Gguf) -> Result[Tokenizer, string] {
     let runes = rune_bytes()
     let tokens = g.texts("tokenizer.ggml.tokens")?
     let types = g.ints("tokenizer.ggml.token_type")
-    let mut pieces = List[string]()
-    let mut ids = Map[string, size]()
-    let mut control = List[bool]()
+    let mut pieces = [string][]
+    let mut ids = [string, size]{}
+    let mut control = [bool][]
     for i in 0..tokens.len() {
         let ctl = i < types.len() && types[i] == 3
         control.push(ctl)
@@ -75,7 +75,7 @@ fn load_tokenizer(g: Gguf) -> Result[Tokenizer, string] {
         if !ids.contains(p) { ids.insert(p.copy(), i) }
         pieces.push(p)
     }
-    let mut bytes = List[size]()
+    let mut bytes = [size][]
     for b in 0..(256 as size) {
         let mut sb = ""
         sb.push_byte(b as u8)
@@ -85,7 +85,7 @@ fn load_tokenizer(g: Gguf) -> Result[Tokenizer, string] {
         }
     }
     let vocab = tokens.len() as u64
-    let mut ranks = Map[u64, size]()
+    let mut ranks = [u64, size]{}
     let merges = g.texts("tokenizer.ggml.merges")?
     for r in 0..merges.len() {
         let m = merges[r]
@@ -131,7 +131,7 @@ fn run(s: string, from: size, class: fn(u8) -> bool) -> size {
 // The words of s, as GPT-2's pattern splits them:
 // 's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+
 fn words(s: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut i: size = 0
     let n = s.len()
     while i < n {
@@ -168,13 +168,13 @@ fn (t: Tokenizer) rank(a: size, b: size) -> size? {
 }
 
 fn (t: Tokenizer) encode(s: string) -> List[size] {
-    let mut out = List[size]()
+    let mut out = [size][]
     match t.bos {
         Some(b) => out.push(b)
         None    => { }
     }
     for w in words(s) {
-        let mut syms = List[size]()
+        let mut syms = [size][]
         for i in 0..w.len() { syms.push(t.bytes[w[i] as size]) }
         loop {
             let mut best: (size, size)? = None

@@ -204,7 +204,7 @@ scope has waited:
 import "task"
 
 fn main() {
-    let mut log = List[string]()
+    let mut log = [string][]
     with s = task.scope() {
         s.start(fn() {
             log.push("from the task")

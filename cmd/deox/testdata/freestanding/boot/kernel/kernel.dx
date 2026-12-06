@@ -14,8 +14,8 @@ import "io"
 
 /// Where the boot loader put the initrd, and its length in bytes; the
 /// host sets both.
-@export("initrd_base") let mut initrd_base: size = 0
-@export("initrd_len") let mut initrd_len: size = 0
+@export("initrd_base") let mut initrd_base: int = 0
+@export("initrd_len") let mut initrd_len: int = 0
 
 /// The bytes written to the serial port so far, counted as uart_putc
 /// writes them.
@@ -34,7 +34,7 @@ fn main() {
     print(f"initrd: {data.len()} bytes of tar")
     let mut r = tar.reader(io.string_reader(data))
     let mut members = 0
-    let mut bytes: size = 0
+    let mut bytes: int = 0
     loop {
         let next = r.next() or panic("the initrd is not a tar archive")
         match next {

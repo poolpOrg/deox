@@ -134,7 +134,7 @@ fn main() {
         vk.vkGetPhysicalDeviceQueueFamilyProperties(phys, &nfam, &families[0])
         let mut family: u32 = nfam
         for f in 0..nfam {
-            if family == nfam && (families[f as size].queueFlags & vk.VK_QUEUE_COMPUTE_BIT as u32) != 0 {
+            if family == nfam && (families[f as int].queueFlags & vk.VK_QUEUE_COMPUTE_BIT as u32) != 0 {
                 family = f
             }
         }
@@ -215,9 +215,9 @@ fn main() {
             maps[k] = ffi.as_ptr[u32](p)
         }
         for i in 0..N {
-            *ffi.ptr_at[u32](ffi.address(maps[0]) + (i * 4) as size) = i * 10
-            *ffi.ptr_at[u32](ffi.address(maps[1]) + (i * 4) as size) = i + 1
-            *ffi.ptr_at[u32](ffi.address(maps[2]) + (i * 4) as size) = 0
+            *ffi.ptr_at[u32](ffi.address(maps[0]) + (i * 4) as int) = i * 10
+            *ffi.ptr_at[u32](ffi.address(maps[1]) + (i * 4) as int) = i + 1
+            *ffi.ptr_at[u32](ffi.address(maps[2]) + (i * 4) as int) = 0
         }
 
         let mut code = ADD
@@ -370,7 +370,7 @@ fn main() {
 
         let mut line = ""
         for i in 0..N {
-            let v = *ffi.ptr_at[u32](ffi.address(maps[2]) + (i * 4) as size)
+            let v = *ffi.ptr_at[u32](ffi.address(maps[2]) + (i * 4) as int)
             line = if i == 0 { f"{v}" } else { f"{line} {v}" }
         }
         print(line)

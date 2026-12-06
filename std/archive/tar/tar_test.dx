@@ -24,11 +24,11 @@ fn unpack(fixture: string) -> string {
 // Src reads a string in pieces of at most `step` bytes.
 struct Src {
     data: string
-    pos: size
-    step: size
+    pos: int
+    step: int
 }
 
-fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
@@ -468,15 +468,15 @@ fn refusal_of(r: Report!) -> string {
 
 // survive reads a possibly broken archive to its end or its first
 // error, taking at most a little of each member; it only has to return.
-fn survive(data: string) -> size {
+fn survive(data: string) -> int {
     let mut r = over(data)
-    let mut n: size = 0
+    let mut n: int = 0
     loop {
         match r.next() {
             Ok(Some(_)) => n += 1
             _           => break
         }
-        let mut got: size = 0
+        let mut got: int = 0
         loop {
             match r.read_some(4096) {
                 Ok(chunk) => {
@@ -510,7 +510,7 @@ fn fuzz_inputs() -> List[string]! {
 }
 
 @test fn every_smashed_byte_and_every_truncation_is_survived() -> ()! {
-    let mut runs: size = 0
+    let mut runs: int = 0
     for good in fuzz_inputs()? {
         assert(survive(good) > 0, "the input itself reads")
         for i in 0..good.len() {
@@ -525,7 +525,7 @@ fn fuzz_inputs() -> List[string]! {
                 runs += 1
             }
         }
-        let mut cut: size = 0
+        let mut cut: int = 0
         while cut < good.len() {
             discard survive(good[..cut])
             runs += 1
@@ -543,9 +543,9 @@ struct Rng {
     state: u64
 }
 
-fn (g: mut Rng) next(n: size) -> size {
+fn (g: mut Rng) next(n: int) -> int {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
-    return (g.state >> 33) as size % n
+    return (g.state >> 33) as int % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.

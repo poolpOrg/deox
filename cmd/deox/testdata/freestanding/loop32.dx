@@ -14,7 +14,7 @@ fn sum_u32(xs: []u32, n: u32) -> u32 {
     let mut s: u32 = 0
     let mut i: u32 = 0
     while i < n {
-        s = u32.wrapping_add(s, xs[i as size])
+        s = u32.wrapping_add(s, xs[i as int])
         i = u32.wrapping_add(i, 1)
     }
     return s

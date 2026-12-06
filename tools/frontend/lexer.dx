@@ -23,7 +23,7 @@ pub struct Comment {
 /// The lexer's state over one source.
 pub struct Lexer {
     src: string
-    off: size
+    off: int
     line: int
     col: int
     // The last token's kind, for inserting newlines.
@@ -64,7 +64,7 @@ pub fn (l: Lexer) text(from: int, to: int) -> string {
     let a = from - l.base
     let b = to - l.base
     if a < 0 || b > l.src.len() as int || a > b { return "" }
-    return strings.trim_space(l.src[a as size..b as size])
+    return strings.trim_space(l.src[a as int..b as int])
 }
 
 fn (l: mut Lexer) error(pos: Pos, msg: string) {
@@ -75,13 +75,13 @@ fn (l: Lexer) pos() -> Pos {
     return Pos{ line: l.line, col: l.col, offset: l.off as int + l.base }
 }
 
-fn (l: Lexer) peek(n: size) -> u8 {
+fn (l: Lexer) peek(n: int) -> u8 {
     if l.off + n < l.src.len() { return l.src[l.off + n] }
     return 0
 }
 
-fn (l: mut Lexer) advance(n: size) {
-    let mut i: size = 0
+fn (l: mut Lexer) advance(n: int) {
+    let mut i: int = 0
     while i < n && l.off < l.src.len() {
         if l.src[l.off] == 0x0a {
             l.line += 1
@@ -368,7 +368,7 @@ fn (l: mut Lexer) scan_escape(pos: Pos, quote: u8) {
     }
     if c == 0x78 {
         l.advance(1)
-        for _ in 0..(2 as size) {
+        for _ in 0..(2 as int) {
             if l.off < l.src.len() && is_hex(l.src[l.off]) {
                 l.advance(1)
             } else {
@@ -551,7 +551,7 @@ fn (l: mut Lexer) scan_rune(pos: Pos) -> Token {
     return l.emit(Kind.Rune, lit, pos)
 }
 
-fn (l: mut Lexer) op(n: size, k: Kind, pos: Pos) -> Token {
+fn (l: mut Lexer) op(n: int, k: Kind, pos: Pos) -> Token {
     l.advance(n)
     return l.emit(k, "", pos)
 }
