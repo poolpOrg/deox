@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The core reference and its chapters: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>core-and-chapters.md</b></nav>
+<main>
+<h1 id="the-core-reference-and-its-chapters-a-design-sketch"><a href="#the-core-reference-and-its-chapters-a-design-sketch">The core reference and its chapters: a design sketch</a></h1>
+<p>Status: a sketch, not a decision. Its design questions were decided by
+the worker who wrote it while the user was away, and are listed under
+"Decided while the user was away" for the user to confirm or change.
+No step of "How it would be built" has started.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/608">#608</a>.</p>
+<p>This is step 16 of #608, which decided it in one line: "a 'core
+deox' reference of about 15 pages holds what every program uses.
+Units, bit-field, wire and register structs, <code>Secret</code>, SIMD, kernels,
+effects, arenas and <code>@realtime</code> move to chapters of their own, and a
+compiler error about one of them links to its chapter." This page
+says how.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>The language is meant to be quick to learn (#608's goal). What a
+newcomer, or a model, reads first decides how quick that is.</p>
+<ul>
+<li><strong>The reference holds features most programs never use.</strong>
+docs/reference.md is 49 KB, under a 52 KB budget
+(<code>TestReferenceBudget</code>). Arenas, <code>@realtime</code>, bit-field structs and
+units are in it or pointed at from it, beside <code>let</code> and <code>match</code>, with
+the same weight. A reader cannot tell what they can skip.</li>
+<li><strong>The specialised features are documented as design sketches.</strong>
+docs/arenas.md, docs/units.md, docs/layout.md, docs/secrets.md,
+docs/simd.md, docs/gpu.md and docs/effects.md say why each feature
+was built and how, step by step, with its alternatives. That is the
+right record and the wrong first page: a user who meets <code>@arena</code>
+needs ten lines and an example, not the build plan.</li>
+<li><strong>Errors already point at those sketches, ad hoc.</strong> About a hundred
+checker messages end with a path in parentheses: <code>(docs/arenas.md)</code>
+16 times, <code>(docs/units.md)</code> 11, <code>(docs/secrets.md)</code> 8, and so on over
+27 different sketches. Nothing checks that the path exists, that the
+page explains the error, or that a new error in the same feature
+carries one. The language server shows the path as text.</li>
+</ul>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<h3 id="two-layers"><a href="#two-layers">Two layers</a></h3>
+<ul>
+<li><strong>The core reference</strong> stays docs/reference.md: what every program
+uses. Syntax, values and resources, collections and strings, errors,
+tasks, the library most programs call, modules and tests, <code>unsafe</code>
+and C, and the mistakes from other languages. Its budget drops to
+45,000 bytes, about 15 printed pages, enforced by the test that
+enforces today's budget. It ends with a list of the chapters, one
+line each: what the feature is for, and when a program needs it.</li>
+<li><strong>Chapters</strong> are new pages under docs/chapters/, one per feature
+#608 names, each written for a user who has just met the feature:
+what it is for, the rules, a complete example, the errors it raises
+and what each one asks for. A chapter is short (a budget of 12,000
+bytes each) and points to its design sketch for the why.</li>
+</ul>
+<p>The chapters, from #608's list:</p>
+<table>
+<thead>
+<tr><th>Chapter</th><th>Covers</th><th>Design sketch</th></tr>
+</thead>
+<tbody>
+<tr><td>docs/chapters/units.md</td><td>units of measure</td><td>docs/units.md</td></tr>
+<tr><td>docs/chapters/layout.md</td><td>bit-field, wire and register structs</td><td>docs/layout.md</td></tr>
+<tr><td>docs/chapters/secrets.md</td><td><code>Secret</code> and constant time</td><td>docs/secrets.md</td></tr>
+<tr><td>docs/chapters/simd.md</td><td>SIMD vectors</td><td>docs/simd.md</td></tr>
+<tr><td>docs/chapters/kernels.md</td><td>GPU kernels</td><td>docs/gpu.md</td></tr>
+<tr><td>docs/chapters/effects.md</td><td><code>@noalloc</code>, <code>@nopanic</code>, <code>@noblock</code> and <code>@realtime</code></td><td>docs/effects.md</td></tr>
+<tr><td>docs/chapters/arenas.md</td><td>arenas and <code>@arena</code> structs</td><td>docs/arenas.md</td></tr>
+</tbody>
+</table>
+<p><code>@realtime</code> is in the effects chapter: it is the four effects together
+(docs/effects.md), and a reader learns it there.</p>
+<h3 id="errors-link-to-their-chapter"><a href="#errors-link-to-their-chapter">Errors link to their chapter</a></h3>
+<p>A checker error gets a <code>Chapter</code> field, set where the error is made
+(<code>c.chapterf(chapterArenas, pos, ...)</code> beside <code>c.errorf</code>). Every way an
+error is shown uses it the same way:</p>
+<ul>
+<li>the command line prints the message, then <code>see docs/chapters/arenas.md</code>
+on the same line, replacing today's hand-written parenthesis;</li>
+<li>the language server sets the diagnostic's <code>codeDescription.href</code> to
+the chapter, so an editor shows it as a link.</li>
+</ul>
+<p>The pointers in messages to sketches that are not chapters stay as
+they are, the cheapest useful pointer there is, until a chapter exists
+for them (see the open questions).</p>
+<h3 id="the-tests-that-keep-it-true"><a href="#the-tests-that-keep-it-true">The tests that keep it true</a></h3>
+<ul>
+<li>The core's byte budget, <code>TestReferenceBudget</code>, at 45,000.</li>
+<li>A chapter's budget, and the reference test's other checks, run over
+every chapter: each <code>dx</code> block is compiled, each <code>dx fails=</code> block's
+error is the one the compiler prints, and each pointer to SPEC or
+SYNTAX names a heading that exists.</li>
+<li>Every chapter is listed at the end of the core, and every listed
+chapter exists.</li>
+<li>A test over the checker's source: a file that implements a chaptered
+feature (arena.go, units.go, bits.go, layout.go, mmio.go, secret.go,
+ctinstr.go, simd.go, kernel.go, effects.go, nopanic.go) makes its
+errors through <code>chapterf</code> with its chapter, so a new error there
+cannot leave the link out.</li>
+<li>Every chapter's "Errors" section shows at least one error the
+checker makes with that chapter, compiled from a <code>dx fails=</code> block.</li>
+</ul>
+<h2 id="steps-10-to-12-are-not-in-the-way"><a href="#steps-10-to-12-are-not-in-the-way">Steps 10 to 12 are not in the way</a></h2>
+<p>The core describes the memory model, which steps 9 to 12 change
+(values and copies, inferred <code>own</code>, inferred borrowed results, <code>shared
+T</code>). #608's guidance has each language step migrate the docs it makes
+wrong in the same PR, so each of those steps rewrites the core's
+section 2, whichever order this work lands in. This plan moves
+paragraphs between pages and adds the links; it does not rewrite the
+ownership rules, so it can start now and run beside 5c, 9d and 10 to</p>
+<ol>
+<li>The chapters that mention ownership (arenas, which use <code>borrow T</code>)
+are migrated by those steps like any other page.</li>
+</ol>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>The design sketches as the chapters.</strong> They hold the right facts,
+but in build order, with steps, alternatives and <em>Done</em> paragraphs
+for the people who made the feature. A user page would have to be
+cut out of each anyway, and the sketches stay the record of why.</li>
+<li><strong>One long reference with a "skip this" marker.</strong> Cheaper, but a
+model reads all of it, and #608 asks for 15 pages.</li>
+<li><strong>Error codes</strong> (Rust's <code>E0382</code>, with <code>rustc --explain</code>). A code is
+a second name for an error the message already states, and a lookup
+table to keep. A link to the page that explains the feature does
+the same job with what is already written.</li>
+<li><strong>Links to the website rather than to docs/.</strong> The site renders
+docs/ (step 17 of #608 restyles it), and a path in the repository is
+right in a clone, offline and in CI logs. The language server can
+map the path to the site's page once the site has stable chapter
+URLs.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step is one pull request, with its tests.</p>
+<ol>
+<li><strong>This page.</strong> Decided while the user was away; the decisions are
+listed below for the user to confirm.</li>
+<li><strong>The chapter test harness and the first chapter, arenas.</strong>
+internal/tutorial's reference tests take a list of pages: the core
+and every docs/chapters/*.md, each with its own budget, its code
+under docs/chapters/code/NAME/. docs/chapters/arenas.md, written from
+docs/arenas.md and the arena errors' messages; the core keeps one
+line on arenas, in its list of chapters. Tests: the chapter's
+programs compile and its <code>fails=</code> blocks print what they show; a
+chapter over budget fails; a chapter not listed in the core fails.</li>
+<li><strong>Errors carry their chapter.</strong> <code>Error.Chapter</code>, <code>chapterf</code>, the
+command line's <code>see ...</code>, <code>codeDescription.href</code> in the language
+server. The arena errors move to it, and
+their parentheses go. Tests: an arena error printed with its
+chapter; the language server's diagnostic for it carries the href
+(internal/lsp); the source test that arena.go makes no error
+without its chapter; internal/checker's err tests unchanged, since
+they match a substring of the message.</li>
+<li><strong>Units, and layout.</strong> The two chapters, their errors moved to
+<code>chapterf</code>, the core's paragraphs on them moved out. Tests: as in
+step 2 and 3, for units.go, bits.go, layout.go and mmio.go.</li>
+<li><strong>Secrets, and SIMD.</strong> The same for secret.go, ctinstr.go and
+simd.go.</li>
+<li><strong>Kernels, and effects.</strong> The same for kernel.go, effects.go and
+nopanic.go, <code>@realtime</code> in the effects chapter.</li>
+<li><strong>The core at 45,000 bytes.</strong> What is left of the specialised
+features in the core moves to its chapter, the core's list of
+chapters is complete, and the budget drops from 52,000 to 45,000.
+Tests: <code>TestReferenceBudget</code> at the new budget; the closed-set test
+(<code>TestReferenceClosedSets</code>) told which attributes are taught in a
+chapter rather than the core.</li>
+<li><strong>#608 step 16 ticked.</strong> The persona and site pages that point at
+the sketches for these features point at the chapters instead
+(the rest of the site is step 17).</li>
+</ol>
+<h2 id="decided-while-the-user-was-away"><a href="#decided-while-the-user-was-away">Decided while the user was away</a></h2>
+<p>#608 left these open. The worker took its own recommendation on each
+so that the work could go on; each is the user's to change.</p>
+<ol>
+<li><strong>The core stays docs/reference.md</strong>, renamed nowhere, so the
+agent-reference work (#68) and its tests keep their page.</li>
+<li><strong>Chapters live in docs/chapters/,</strong> one file per feature, separate
+from the design sketches, which stay where they are.</li>
+<li><strong>Seven chapters,</strong> exactly #608's list, <code>@realtime</code> inside
+effects, and bit-field, wire and register structs in one layout
+chapter.</li>
+<li><strong>"About 15 pages" is 45,000 bytes</strong> of the core, measured as
+today's budget is; a chapter's budget is 12,000 bytes.</li>
+<li><strong>An error links by a field, not by text:</strong> <code>Error.Chapter</code>, shown
+by the command line and the language server. Links point
+at paths in the repository, not at the website.</li>
+<li><strong>Only the chaptered features' errors change.</strong> The other hundred
+or so pointers to design sketches stay in their messages.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>More chapters.</strong> The JS FFI (docs/js.md, 8 pointers),
+capabilities (7), operator overloading (6), custom literals (6),
+inline assembly and freestanding builds each have errors that point
+at a sketch. Whether they become chapters, and so leave the core or
+move out of the sketches, is not in #608's list.</li>
+<li><strong>The website's chapter URLs.</strong> When step 17 gives the chapters
+stable pages, whether the language server links there rather than to
+the repository path.</li>
+<li><strong>The tutorial.</strong> docs/tutorial teaches the core in order; whether it
+gains a chapter per specialised feature too, or points at these.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
