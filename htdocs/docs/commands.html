@@ -53,7 +53,7 @@ pipeline is ignored unless <code>set -euo pipefail</code> is remembered and its
 exceptions are known.</p>
 <p>In deoxlang today it is safe and long: <code>std/os/process</code> takes the
 arguments as a <code>List</code>, and no literal makes one (SPEC §4.2):</p>
-<pre class="code" data-lang="dx">let mut args = List[string]()
+<pre class="code" data-lang="dx">let mut args = [string][]
 args.push("-czf")
 args.push(out.copy())
 for f in files { args.push(f.copy()) }

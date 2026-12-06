@@ -173,7 +173,7 @@ would keep that borrow alive, so the string is copied there instead:</p>
 }
 
 fn main() {
-    let mut words = List[string]()
+    let mut words = [string][]
     words.push("borrow")
     words.push("own")
     print(longest(words))
@@ -201,7 +201,7 @@ the body only reads, <code>n</code> borrows each element for free. When the body
 changes <code>names</code>, the loop walks a copy instead, taken when it began:
 the <code>push</code> is not walked, and it is seen after the loop.</p>
 <pre class="code" data-lang="dx">fn main() {
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("ada")
     names.push("grace")
     for n in names {
@@ -223,7 +223,7 @@ covers one call: a value cannot be passed both to change and to read.</p>
 }
 
 fn main() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(1)
     append_all(&amp;xs, xs)
     print(f"{xs.len()}")
@@ -279,7 +279,7 @@ fn main() {
     finish(c)             // c is gone
     print(label(spare))   // spare is not
 
-    let mut words = List[string]()
+    let mut words = [string][]
     words.push("borrow")
     words.push("own")
     {

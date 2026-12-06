@@ -156,7 +156,7 @@ fn main() {
     let big = digits("7") or panic("7 is a number")
     print(f"{n} {m} {k} {count} {big}")
 
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(1)
     let doubled = xs.map(fn(v) =&gt; v * 2)
     for v in xs { count += v }
@@ -166,8 +166,8 @@ fn main() {
 
     let shared = ref Point{ x: 0.0, y: 0.0 }
     let also = shared.copy()
-    let root = ref mut Node{ value: 1, parent: None, children: List() }
-    let child = ref mut Node{ value: 2, parent: Some(weak root), children: List() }
+    let root = ref mut Node{ value: 1, parent: None, children: [] }
+    let child = ref mut Node{ value: 2, parent: Some(weak root), children: [] }
     root.children.push(child.copy())
     child.value += 1
     print(f"{also.norm2()} {root.children.len()} {child.value}")

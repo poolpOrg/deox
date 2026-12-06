@@ -44,7 +44,7 @@ fn main() -> Result[(), Error] {
     let ok = true && !false
     let name = "ada"
 
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(3)
     xs.push(1)
     let n = xs.len()
@@ -54,12 +54,12 @@ fn main() -> Result[(), Error] {
     let squares = xs.map(fn(v) => v * v)
     let evens: List[int] = collect(filter(range(0, 10), fn(v) => v % 2 == 0))
 
-    let mut ages = Map[string, int]()
+    let mut ages = [string, int]{}
     ages["ada"] = 36
     let age = ages.get("bob") or 0
     if ages.contains("ada") { ages["ada"] += 1 }
     for (k, v) in ages { print(f"{k} is {v}") }
-    let mut seen = Set[string]()
+    let mut seen = [string]{}
     discard seen.insert("ada")
 
     for i in 0..5 { total += i }
@@ -79,7 +79,7 @@ fn main() -> Result[(), Error] {
 
     let mut u = User{ name: "ada", age: 36 }
     u.birthday()
-    let mut users = List[User]()
+    let mut users = [User][]
     users.push(u.copy())
     let found = lookup(users, "ada")?
     match lookup(users, "bob") {

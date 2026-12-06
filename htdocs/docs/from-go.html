@@ -57,9 +57,9 @@ suite compiles.</p>
 <tr><td><code>func First[T any](xs []T)</code></td><td><code>fn first[T: copyable](xs: []T) -&gt; Option[T]</code></td></tr>
 <tr><td><code>func Join(parts ...string) string</code>, <code>Join(xs...)</code></td><td><code>fn join(parts: ..string) -&gt; string</code>, <code>join(..xs)</code></td></tr>
 <tr><td>a second function or an options struct for one option</td><td><code>fn dial(addr: string, timeout: int = 30)</code></td></tr>
-<tr><td><code>xs := []int{}</code></td><td><code>let mut xs = List[int]()</code></td></tr>
+<tr><td><code>xs := []int{}</code></td><td><code>let mut xs = [int][]</code></td></tr>
 <tr><td><code>xs = append(xs, 4)</code></td><td><code>xs.push(4)</code></td></tr>
-<tr><td><code>m := map[string]int{}</code></td><td><code>let mut m = Map[string, int]()</code></td></tr>
+<tr><td><code>m := map[string]int{}</code></td><td><code>let mut m = [string, int]{}</code></td></tr>
 <tr><td><code>m["k"] = x</code></td><td><code>m["k"] = x</code></td></tr>
 <tr><td><code>v, ok := m["k"]</code></td><td><code>let v = m.get("k") or 0</code></td></tr>
 <tr><td><code>for i := 0; i &lt; 10; i++ {</code></td><td><code>for i in 0..10 {</code></td></tr>

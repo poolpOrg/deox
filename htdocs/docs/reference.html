@@ -356,7 +356,7 @@ formattable</code>, and a type has them when its fields do. A <code>Map</code> k
 <pre class="code" data-lang="dx">import "strings"
 
 fn main() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(3)
     xs.push(1)
     xs.push(2)
@@ -368,7 +368,7 @@ fn main() {
     let view: []u8 = fixed[1..]   // a slice borrows part of it
     print(f"{view.len()}")
 
-    let mut ages = Map[string, int]()
+    let mut ages = [string, int]{}
     ages["ada"] = 36  // insert or replace
     ages.insert("alan", 41)
     ages["ada"] += 1  // a key that is there is a place
@@ -378,7 +378,7 @@ fn main() {
     for k in keys { print(f"{k}={ages[k]}") }
     for (k, v) in ages { if v &gt; 40 { print(f"{k} is over 40") } }
 
-    let mut seen = Set[string]()
+    let mut seen = [string]{}
     discard seen.insert("x")
 
     let mut sb = ""
@@ -402,7 +402,7 @@ a;b;c; a true ada+alan
 <li><code>xs[i]</code> panics out of range; <code>xs.get(i)</code> is an <code>Option</code>. <code>m[k]</code>
 panics on a missing key; <code>m.get(k) or default</code> does not.</li>
 <li>An array literal adapts to what is wanted: <code>let a: [3]u8 = [1, 2, 3]</code>.
-A <code>List</code> is made with <code>List[T]()</code>, <code>List[T].with_capacity(n)</code> or
+A <code>List</code> is made with <code>[T][]</code>, <code>List[T].with_capacity(n)</code> or
 <code>List.filled(n, x)</code>, then <code>push</code>.</li>
 <li>A <code>Map</code> or <code>Set</code> is walked in no fixed order: sort the keys, or use
 an <code>OrderedMap</code>, walked with <code>m.each(fn(k, v) { ... })</code>, not <code>for</code>.</li>
@@ -758,7 +758,7 @@ import "strings"
 
 /// How many times each word occurs in text, words split at white space.
 pub fn words(text: string) -&gt; Map[string, int] {
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     for w in strings.fields(text) {
         m.upsert(strings.to_lower(w), 0, fn(n) { n += 1 })
     }
@@ -830,7 +830,7 @@ compiler says; the sentence above each block is the fix.</p>
 }</pre>
 <pre class="code">reference/code/mistakes/assign.dx:3:5: cannot assign to n: it was declared with let; declare it with let mut
 1 error(s)</pre>
-<p>Generics are written with square brackets: <code>List[int]()</code>.</p>
+<p>Generics are written with square brackets: <code>List[int]</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let xs = List&lt;int&gt;()
     print(f"{xs.len()}")
@@ -879,7 +879,7 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 1 error(s)</pre>
 <p>There is no <code>unwrap()</code>: <code>m.get("a") or 0</code>, <code>?</code>, or <code>or panic("why")</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
-    let m = Map[string, int]()
+    let m = [string, int]{}
     print(f"{m.get("a").unwrap()}")
 }</pre>
 <pre class="code">reference/code/mistakes/unwrap.dx:3:24: int? has no method unwrap
@@ -920,7 +920,7 @@ fn main() {
 1 error(s)</pre>
 <p><code>or</code> binds loosest: <code>(m.get("a") or 0) == 3</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
-    let m = Map[string, int]()
+    let m = [string, int]{}
     if m.get("a") or 0 == 3 { print("three") }
 }</pre>
 <pre class="code">reference/code/mistakes/orprec.dx:3:19: if condition must be bool, not int
@@ -937,7 +937,7 @@ fn main() {
 <p>A generic type's function is <code>fn Stack[T].new()</code>, called <code>Stack[int].new()</code>.</p>
 <pre class="code" data-lang="dx">struct Stack[T] { items: List[T] }
 
-fn Stack.new[T]() -&gt; Stack[T] { return Stack[T] { items: List[T]() } }
+fn Stack.new[T]() -&gt; Stack[T] { return Stack[T] { items: [T][] } }
 
 fn main() {
     let s = Stack.new[int]()

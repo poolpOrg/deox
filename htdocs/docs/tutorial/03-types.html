@@ -82,9 +82,9 @@ fn main() {
     print(f"{maybe or -1} {parsed or 0}")
 
     // Collections from the prelude.
-    let mut ages = Map[string, int]()
+    let mut ages = [string, int]{}
     ages["ada"] = 36
-    let mut tags = Set[string]()
+    let mut tags = [string]{}
     discard tags.insert("math")
     let squares = List.filled(4, 0)
     print(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
@@ -104,7 +104,7 @@ fn main() {
     // Default values are asked for.
     let zero = int()
     let blank = [4]u8{}
-    let nobody = List[string]()
+    let nobody = [string][]
     print(f"{zero} {blank[3]} {nobody.len()}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/03_types.dx">Run in the playground</a></p>
@@ -211,8 +211,9 @@ shortest way. Chapter 6 shows the others.</p>
 <tr><td><code>Heap[T]</code></td><td>a priority queue</td></tr>
 </tbody>
 </table>
-<p><code>List[int]()</code> is an empty list, <code>List.filled(4, 0)</code> four zeros. Square
-brackets hold type arguments, and they are inferred where they can be.
+<p><code>List[int]</code> is a list of <code>int</code>s: <code>[int][]</code> an empty one,
+<code>List.filled(4, 0)</code> four zeros. Square brackets hold type arguments,
+and they are inferred where they can be.
 Chapter 8 is about collections.</p>
 <h2 id="handles"><a href="#handles">Handles</a></h2>
 <p>A value has one owner. When it needs several, it lives behind a

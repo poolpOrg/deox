@@ -98,15 +98,15 @@ fn main() {
 
     print(f"{largest([3, 9, 4]) or 0} {largest(["pear", "apple"]) or ""}")
 
-    let mut s = Stack[string]{ items: List() }
+    let mut s = Stack[string]{ items: [] }
     s.push("first")
     s.push("second")
     print(s.pop() or "empty")
 
     // An interface is also a type: different types behind it, dispatch at run time.
-    let mut all = List[Scored]()
+    let mut all = [Scored][]
     all.push(Player{ nick: "edsger", points: 12 })
-    all.push(Team{ members: List() })
+    all.push(Team{ members: [] })
     for x in all { print(f"{x.name()}: {x.score()}") }
 }
 </pre>

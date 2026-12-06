@@ -103,7 +103,7 @@ arbitrary code at build time.</p>
 
 /// What a value of T looks like, for a debugger or a log.
 pub fn describe[T: fields[formattable]](v: T) -&gt; string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
@@ -272,7 +272,7 @@ iteration starts with a <code>// field NAME</code> line, and each <code>match ty
 shows only the arm it took:</p>
 <pre class="code">$ deox expand app describe[Point]
 pub fn describe_Point(v: Point) -&gt; string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     // field x
     {
         parts.push(f"x: {v.x}")

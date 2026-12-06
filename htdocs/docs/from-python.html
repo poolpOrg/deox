@@ -52,7 +52,7 @@ the test suite compiles.</p>
 <tr><td><code>def square(x: int) -&gt; int:</code></td><td><code>fn square(x: int) -&gt; int { return x * x }</code></td></tr>
 <tr><td><code>def dial(addr, timeout=30):</code>, <code>dial(a, timeout=5)</code></td><td><code>fn dial(addr: string, timeout: int = 30)</code>, <code>dial(a, timeout: 5)</code></td></tr>
 <tr><td><code>def total(*xs):</code>, <code>total(*numbers)</code></td><td><code>fn total(xs: ..int) -&gt; int</code>, <code>total(..numbers)</code></td></tr>
-<tr><td><code>xs = []</code></td><td><code>let mut xs = List[int]()</code></td></tr>
+<tr><td><code>xs = []</code></td><td><code>let mut xs = [int][]</code></td></tr>
 <tr><td><code>xs.append(3)</code></td><td><code>xs.push(3)</code></td></tr>
 <tr><td><code>n = len(xs)</code></td><td><code>let n = xs.len()</code></td></tr>
 <tr><td><code>last = xs[-1]</code></td><td><code>let last = xs[n - 1]</code></td></tr>
@@ -60,12 +60,12 @@ the test suite compiles.</p>
 <tr><td><code>xs.sort()</code></td><td><code>xs.sort(fn(a, b) { return a &lt; b })</code></td></tr>
 <tr><td><code>squares = [v * v for v in xs]</code></td><td><code>let squares = xs.map(fn(v) =&gt; v * v)</code></td></tr>
 <tr><td><code>evens = [v for v in range(10) if v % 2 == 0]</code></td><td><code>collect(filter(range(0, 10), fn(v) =&gt; v % 2 == 0))</code></td></tr>
-<tr><td><code>ages = {}</code></td><td><code>let mut ages = Map[string, int]()</code></td></tr>
+<tr><td><code>ages = {}</code></td><td><code>let mut ages = [string, int]{}</code></td></tr>
 <tr><td><code>ages["ada"] = 36</code></td><td><code>ages["ada"] = 36</code></td></tr>
 <tr><td><code>age = ages.get("bob", 0)</code></td><td><code>let age = ages.get("bob") or 0</code></td></tr>
 <tr><td><code>if "ada" in ages:</code></td><td><code>if ages.contains("ada") {</code></td></tr>
 <tr><td><code>for k, v in ages.items():</code></td><td><code>for (k, v) in ages {</code></td></tr>
-<tr><td><code>seen = set()</code></td><td><code>let mut seen = Set[string]()</code></td></tr>
+<tr><td><code>seen = set()</code></td><td><code>let mut seen = [string]{}</code></td></tr>
 <tr><td><code>for i in range(5):</code></td><td><code>for i in 0..5 {</code></td></tr>
 <tr><td><code>for v in xs:</code></td><td><code>for v in xs {</code></td></tr>
 <tr><td><code>for i, v in enumerate(xs):</code></td><td><code>for (i, v) in enumerate(xs.copy().into_iter()) {</code></td></tr>
@@ -121,7 +121,7 @@ convert, and <code>/</code> on two integers is an integer. A <code>string</code>
 bytes: <code>s.len()</code> counts bytes and <code>s[0]</code> is a byte, so <code>"é".len()</code> is 2.
 <code>strings.runes(s)</code> walks the characters when that is what you want.</p>
 <p>Smaller differences: a default is evaluated at each call that needs it,
-not once when the function is defined, so <code>items: List[int] = List()</code>
+not once when the function is defined, so <code>items: List[int] = []</code>
 is a new list every time; there are no keyword-only arguments and no
 <code>**kwargs</code>; there is no inheritance, an <code>interface</code> and an <code>enum</code> cover
 its uses; a <code>Map</code> is walked in no fixed order; and a test is a function
