@@ -73,7 +73,7 @@ fn named() -> Result[int, Fail] { return Ok(1) }
         s.wait()?
     }
     print(borrowed)`, ""},
-		{"what is captured is shareable", `let counter = ref mut List[int]()
+		{"what is captured is shareable", `let counter = ref mut [int][]
     with s = task.scope() {
         s.start(fn() -> Result[int, Error] { return Ok(1) })
         s.start(fn() -> Result[int, Error] { return Ok(counter.len() as int) })
@@ -262,7 +262,7 @@ fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
         print(f"{words.len()}")
         s.wait()?
     }`, ""},
-		{"a variable made before the with is changed after it", `let mut names = List[string]()
+		{"a variable made before the with is changed after it", `let mut names = [string][]
     with s = task.scope() {
         s.start(fn() { return Ok(names.len()) })
         s.wait()?
@@ -292,7 +292,7 @@ fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
         print(f"{left}")
         s.wait()?
     }`, "left is changed by a task of the scope s, so it cannot be read here; read it after s.wait()?"},
-		{"the frame changes what a task reads", `let mut names = List[string]()
+		{"the frame changes what a task reads", `let mut names = [string][]
     with s = task.scope() {
         s.start(fn() { return Ok(names.len()) })
         names.push(owned)
@@ -302,18 +302,18 @@ fn fold(xs: []u8) -> u64 { return xs.len() as u64 }
         for i in 0..4 { s.start(fn() { left = i as u64; return Ok }) }
         s.wait()?
     }`, "this task changes left and is started in a loop, so several would change it at once; collect the parts through handles instead"},
-		{"parts through handles instead", `let mut hs = List[task.Handle[u64]]()
+		{"parts through handles instead", `let mut hs = [task.Handle[u64]][]
     with s = task.scope() {
         for i in 0..4 { hs.push(s.start(fn() { return Ok(i as u64) })) }
         s.wait()?
     }`, ""},
 		{"a borrow of what the body made", `with s = task.scope() {
-        let mine = List[string]()
+        let mine = [string][]
         for w in mine { s.start(fn() { return Ok(w.len()) }) }
         s.wait()?
     }`, "the task borrows w, which derives from mine, declared inside this with block and dropped before the scope waits; declare mine before the with, or capture an owned copy: let w = w.copy()"},
 		{"an owned copy of it", `with s = task.scope() {
-        let mine = List[string]()
+        let mine = [string][]
         for w in mine {
             let word = w.copy()
             s.start(fn() { return Ok(word.len()) })

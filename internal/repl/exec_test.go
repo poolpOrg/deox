@@ -96,7 +96,7 @@ func TestRunning(t *testing.T) {
 let b = a * 21
 b
 `, "a: int = 2\nb: int = 42\nint = 42\n", ""},
-		{"a list built over three inputs", `let mut xs = List[int]()
+		{"a list built over three inputs", `let mut xs = [int][]
 xs.push(1)
 for i in 2..4 { xs.push(i * i) }
 xs
@@ -143,7 +143,7 @@ c.n
 `, "struct D\nfn (d: own D) drop()\na: D = D{n: 1}\nb: D\nc: D = D{n: 2}\nint = 2\ndrop 2\ndrop 1\n", ""},
 		// A list is a value: zs is a copy, and ys is passed on too.
 		{"a value copied in its own input is passed on", `let xs = [1, 2]
-let ys = List[int](); let zs = ys
+let ys = [int][]; let zs = ys
 zs
 `, "xs: List[int] = [1, 2]\nys: List[int] = []\nzs: List[int] = []\nList[int] = []\n", ""},
 		{"a let mut changed through a function", `fn bump(n: mut int) { n += 1 }
@@ -349,7 +349,7 @@ func TestRestart(t *testing.T) {
 	}{
 		{"a panic ends the values and keeps the declarations", `fn twice(x: int) -> int { return 2 * x }
 let a = 2
-let mut xs = List[int](); xs.push(1)
+let mut xs = [int][]; xs.push(1)
 xs[10]
 xs
 twice(4)
@@ -451,7 +451,7 @@ func TestShown(t *testing.T) {
 	in := `struct Point { x: int, y: f64 }
 enum Shape { Dot, Circle(r: f64), Poly(List[Point]) }
 fn square() -> List[Point] {
-    let mut ps = List[Point]()
+    let mut ps = [Point][]
     ps.push(Point{x: 0, y: 0.0})
     return ps
 }
@@ -465,7 +465,7 @@ true
 "a \"quoted\"\n\tline"
 (1, "two", [3.0, 4.0])
 [1, 2, 3]
-List[string]()
+[string][]
 Point{x: 1, y: 2.5}
 Shape.Dot
 Shape.Circle(1.5)
@@ -474,7 +474,7 @@ Some(3)
 Option[int].None
 Result[int, string].Err("no")
 Temp{c: 21.5}
-let mut long = List[int]()
+let mut long = [int][]
 for i in 0..30 { long.push(i) }
 long
 [[[[[[1]]]]]]
@@ -533,7 +533,7 @@ fn small(x: int) -> Result[int, Big] {
 }
 
 let base = runtime.live_boxes()
-let mut xs = List[ref N]()
+let mut xs = [ref N][]
 for i in 0..10 { xs.push(ref N{v: i}) }
 xs.len()
 let xs = [ref N{v: 1}, ref N{v: 2}]
@@ -576,7 +576,7 @@ func TestInputTime(t *testing.T) {
 		t.Fatal(r.Errors)
 	}
 	var worst time.Duration
-	for i, in := range []string{"let b = a + 1\n", "let mut xs = List[int]()\n", "xs.push(b)\n", "xs.len()\n"} {
+	for i, in := range []string{"let b = a + 1\n", "let mut xs = [int][]\n", "xs.push(b)\n", "xs.len()\n"} {
 		start := time.Now()
 		r := s.Eval(in, true)
 		took := time.Since(start)

@@ -40,7 +40,7 @@ fn (c: mut Counter) bump(by: int) {
 }
 
 fn main() {
-    let mut xs = List[f64]()
+    let mut xs = [f64][]
     for i in 0..1000 { xs.push(1.0 / (i as f64 + 1.0)) }
     let (a, ha) = mix(xs[..], 7)
     let (b, hb) = plain(xs[..], 7)

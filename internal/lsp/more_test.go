@@ -1096,7 +1096,7 @@ fn count[T: fields[List[E: Show]]](v: T) -> int {
     for f in fields[T] {
         n += match type f.type {
             List[E: Show] => {
-                let xs = List[E]()
+                let xs = [E][]
                 xs.len() as int
             }
         }
@@ -1104,7 +1104,7 @@ fn count[T: fields[List[E: Show]]](v: T) -> int {
     return n
 }
 struct Good { tags: List[Tag] }
-fn main() { discard count(Good{ tags: List[Tag]() }) }
+fn main() { discard count(Good{ tags: [Tag][] }) }
 `
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
@@ -1144,7 +1144,7 @@ fn count[T: fields[List[E: Show]]](v: T) -> int {
     return n
 }
 struct Good { tags: List[Tag] }
-fn main() { discard count(Good{ tags: List[Tag]() }) }
+fn main() { discard count(Good{ tags: [Tag][] }) }
 `
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
