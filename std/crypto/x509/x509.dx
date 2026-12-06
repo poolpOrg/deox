@@ -302,7 +302,7 @@ pub fn (e: Error) message() -> string {
 }
 
 fn library(what: string) -> Error {
-    return Library(what: what.copy(), detail: pkey.drain_errors())
+    return Library(what: what, detail: pkey.drain_errors())
 }
 
 // ---------------------------------------------------------------------------
@@ -490,7 +490,7 @@ pub struct Attribute {
 
 /// An attribute, for a Template: `x509.attribute("O", "Example Ltd")`.
 pub fn attribute(kind: string, value: string) -> Attribute {
-    return Attribute{ kind: kind.copy(), value: value.copy() }
+    return Attribute{ kind: kind, value: value }
 }
 
 fn asn1_bytes(s: *ASN1_STRING) -> string {
@@ -797,14 +797,14 @@ pub fn parse(der: string) -> Certificate! {
         if flags & exflag_kusage != 0 {
             let bits = X509_get_key_usage(x)
             for i in 0..9 as int {
-                if bits & key_usage_bits[i] != 0 { usage.push(key_usage_names[i].copy()) }
+                if bits & key_usage_bits[i] != 0 { usage.push(key_usage_names[i]) }
             }
         }
         let mut ext_usage = [string][]
         if flags & exflag_xkusage != 0 {
             let bits = X509_get_extended_key_usage(x)
             for i in 0..7 as int {
-                if bits & ext_key_usage_bits[i] != 0 { ext_usage.push(ext_key_usage_names[i].copy()) }
+                if bits & ext_key_usage_bits[i] != 0 { ext_usage.push(ext_key_usage_names[i]) }
             }
         }
         let nid = X509_get_signature_nid(x)
@@ -844,7 +844,7 @@ pub fn parse(der: string) -> Certificate! {
             subject_key_id: hex.encode(asn1_bytes(X509_get0_subject_key_id(x))),
             authority_key_id: hex.encode(asn1_bytes(X509_get0_authority_key_id(x))),
             spki: spki,
-            raw: der.copy(),
+            raw: der,
         }
         ERR_clear_error()
         return Ok(out)
@@ -871,7 +871,7 @@ pub fn parse_pem(text: string) -> Certificate! {
 
 /// The certificate as DER, byte for byte as it was read or made.
 pub fn (c: Certificate) der() -> string {
-    return c.raw.copy()
+    return c.raw
 }
 
 /// The certificate as PEM: a CERTIFICATE block.
@@ -892,7 +892,7 @@ pub fn (c: Certificate) fingerprint_hex() -> string {
 
 /// The public key as DER: the SubjectPublicKeyInfo of the certificate.
 pub fn (c: Certificate) public_key_der() -> string {
-    return c.spki.copy()
+    return c.spki
 }
 
 fn typed_key(spki: string) -> PublicKey! {
@@ -900,11 +900,11 @@ fn typed_key(spki: string) -> PublicKey! {
     match parts.kind() {
         Ed25519      => {
             if parts.key.len() != 32 { return Err(Encoding(what: "an Ed25519 key", detail: "")) }
-            return Ok(Ed25519(key: parts.key.copy()))
+            return Ok(Ed25519(key: parts.key))
         }
         Ed448        => {
             if parts.key.len() != 57 { return Err(Encoding(what: "an Ed448 key", detail: "")) }
-            return Ok(Ed448(key: parts.key.copy()))
+            return Ok(Ed448(key: parts.key))
         }
         Rsa | RsaPss => return Ok(Rsa(key: rsa.public_from_der(spki)?))
         Ec           => return Ok(Ecdsa(key: ecdsa.public_from_der(spki)?))
@@ -963,14 +963,14 @@ pub fn pool() -> Pool {
 
 /// Adds a certificate to the trusted ones.
 pub fn (p: mut Pool) add(cert: Certificate) {
-    p.certs.push(cert.raw.copy())
+    p.certs.push(cert.raw)
 }
 
 /// Adds every certificate of a PEM text, and says how many there
 /// were.
 pub fn (p: mut Pool) add_pem(text: string) -> int! {
     let all = parse_pem_all(text)?
-    for c in all { p.certs.push(c.raw.copy()) }
+    for c in all { p.certs.push(c.raw) }
     return Ok(all.len())
 }
 
@@ -1002,8 +1002,8 @@ pub struct VerifyOptions {
 
 /// Options that verify a server's certificate for a name, now, against
 /// the roots. The fields may be changed afterwards.
-pub fn verify_options(roots: own Pool, name: string) -> VerifyOptions {
-    return VerifyOptions{ roots: roots, intermediates: [Certificate][], name: name.copy(), at: 0, usage: ServerAuth }
+pub fn verify_options(roots: Pool, name: string) -> VerifyOptions {
+    return VerifyOptions{ roots: roots, intermediates: [Certificate][], name: name, at: 0, usage: ServerAuth }
 }
 
 fn verdict(code: int) -> Error {
@@ -1326,7 +1326,7 @@ struct Issuer {
 }
 
 fn issuer_of(c: Certificate) -> Issuer {
-    return Issuer{ der: c.raw.copy(), spki: c.spki.copy(), is_ca: c.is_ca, subject_key_id: c.subject_key_id.copy() }
+    return Issuer{ der: c.raw, spki: c.spki, is_ca: c.is_ca, subject_key_id: c.subject_key_id }
 }
 
 // Builds and signs a certificate. `issuer` is the issuer's
@@ -1337,7 +1337,7 @@ fn issue(t: Template, subject: List[Attribute], alt: Extension?, public: pkey.Ke
     let spki = public.public_der()?
     let name = build_name(subject)?
     if t.serial.len() > 20 { return Err(Input(what: "a serial number of more than 20 bytes")) }
-    let mut serial = t.serial.copy()
+    let mut serial = t.serial
     if serial.len() == 0 {
         // Positive and of full length: the top bit clear, the next set.
         let r = serial_bytes()?
@@ -1348,13 +1348,13 @@ fn issue(t: Template, subject: List[Attribute], alt: Extension?, public: pkey.Ke
     }
     let mut from: int = 0
     while from + 1 < serial.len() && serial[from] == 0 { from += 1 }
-    serial = serial[from..].copy()
+    serial = serial[from..]
     if t.not_after.unix() < t.not_before.unix() { return Err(Input(what: "a validity that ends before it starts")) }
     let mut extensions = usage_extensions(t)?
-    if let Some(e) = alt { extensions.push(Extension{ nid: e.nid, critical: e.critical, value: e.value.copy() }) }
+    if let Some(e) = alt { extensions.push(Extension{ nid: e.nid, critical: e.critical, value: e.value }) }
     let own_id = key_id(spki)?
     extensions.push(Extension{ nid: nid_subject_key_identifier, critical: false, value: pkey.der(0x04, own_id) })
-    let mut authority_id = own_id.copy()
+    let mut authority_id = own_id
     if let Some(ca) = issuer {
         if issuer_key.public_der()? != ca.spki { return Err(Input(what: "the key is not the key of the issuer's certificate")) }
         if !ca.is_ca { return Err(Input(what: "the issuer's certificate is not a certificate authority")) }
@@ -1481,7 +1481,7 @@ pub fn parse_request(der: string) -> Request! {
             email_addresses: emails,
             uris: uris,
             spki: key.public_der()?,
-            raw: der.copy(),
+            raw: der,
         }
         ERR_clear_error()
         return Ok(out)
@@ -1508,7 +1508,7 @@ pub fn request(t: Template, key: pkey.Key) -> Request! {
         if X509_REQ_set_subject_name(req.raw, name.raw) != 1 as ffi.c_int { return Err(library("setting the subject")) }
         if X509_REQ_set_pubkey(req.raw, ffi.as_ptr[EVP_PKEY](key.handle())) != 1 as ffi.c_int { return Err(library("setting the public key")) }
         if let Some(e) = alt {
-            let ext = make_extension(Extension{ nid: e.nid, critical: e.critical, value: e.value.copy() })?
+            let ext = make_extension(Extension{ nid: e.nid, critical: e.critical, value: e.value })?
             let stack = Stack{ raw: OPENSSL_sk_new_null() }
             if stack.raw == nil || OPENSSL_sk_push(stack.raw, ffi.as_void[X509_EXTENSION](ext.raw)) <= 0 as ffi.c_int {
                 return Err(library("out of memory"))
@@ -1523,7 +1523,7 @@ pub fn request(t: Template, key: pkey.Key) -> Request! {
 
 /// The request as DER.
 pub fn (r: Request) der() -> string {
-    return r.raw.copy()
+    return r.raw
 }
 
 /// The request as PEM: a "CERTIFICATE REQUEST" block.
@@ -1538,5 +1538,5 @@ pub fn (r: Request) public_key() -> PublicKey! {
 
 /// The public key as DER: SubjectPublicKeyInfo.
 pub fn (r: Request) public_key_der() -> string {
-    return r.spki.copy()
+    return r.spki
 }

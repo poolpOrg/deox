@@ -198,11 +198,11 @@ pub fn drain_errors() -> string {
 }
 
 fn library(what: string) -> Error {
-    return Library(what: what.copy(), detail: drain_errors())
+    return Library(what: what, detail: drain_errors())
 }
 
 fn encoding(what: string) -> Error {
-    return Encoding(what: what.copy(), detail: drain_errors())
+    return Encoding(what: what, detail: drain_errors())
 }
 
 // ---------------------------------------------------------------------------
@@ -376,9 +376,9 @@ pub fn spki(der: string) -> Spki? {
     let bits = tlv(der, alg.end)?
     if bits.tag != 0x03 || bits.end != outer.end || bits.start == bits.end || der[bits.start] != 0 { return None }
     return Some(Spki{
-        algorithm: der[oid.start..oid.end].copy(),
-        parameters: der[oid.end..alg.end].copy(),
-        key: der[bits.start + 1..bits.end].copy(),
+        algorithm: der[oid.start..oid.end],
+        parameters: der[oid.end..alg.end],
+        key: der[bits.start + 1..bits.end],
     })
 }
 
@@ -655,13 +655,13 @@ pub struct Pss {
 }
 
 fn digest(name: string) -> *EVP_MD! {
-    if has_zero(name) || name.len() == 0 { return Err(Hash(name: name.copy())) }
+    if has_zero(name) || name.len() == 0 { return Err(Hash(name: name)) }
     let c = ffi.to_cstring(name)
     unsafe {
         let md = EVP_get_digestbyname(c.ptr())
         if md == nil {
             ERR_clear_error()
-            return Err(Hash(name: name.copy()))
+            return Err(Hash(name: name))
         }
         return Ok(md)
     }
@@ -911,7 +911,7 @@ pub fn (k: Key) point() -> string! {
     let c = k.curve()?
     let s = k.spki()?
     let want = 2 * c.size() + 1
-    if s.key.len() == want && s.key[0] == 4 { return Ok(s.key.copy()) }
+    if s.key.len() == want && s.key[0] == 4 { return Ok(s.key) }
     unsafe {
         let mut p: *ffi.c_void = nil
         let n = EVP_PKEY_get1_encoded_public_key(k.raw, &p) as int

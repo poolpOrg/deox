@@ -134,7 +134,7 @@ pub fn private_from_der(der: string) -> string! {
     if der.len() != pkcs8_prefix.len() + key_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
         return Err(Encoding)
     }
-    return Ok(der[pkcs8_prefix.len()..].copy())
+    return Ok(der[pkcs8_prefix.len()..])
 }
 
 /// The public key of a SubjectPublicKeyInfo encoding.
@@ -142,7 +142,7 @@ pub fn public_from_der(der: string) -> string! {
     if der.len() != spki_prefix.len() + key_size || der[0..spki_prefix.len()] != spki_prefix {
         return Err(Encoding)
     }
-    return Ok(der[spki_prefix.len()..].copy())
+    return Ok(der[spki_prefix.len()..])
 }
 
 /// The secret as PEM: a "PRIVATE KEY" block of `private_der`.
