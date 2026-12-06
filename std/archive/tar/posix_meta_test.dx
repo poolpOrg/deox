@@ -63,7 +63,7 @@ import "strings"
     let mut w = writer(Mem{ sb: "" })
     w.add(file("d/l", 3), "abc")?
     w.close()?
-    let mut r3 = over(w.sink().sb.copy())
+    let mut r3 = over(w.sink().sb)
     let rep3 = extract(&r3, out, o)?
     assert(rep3.failed.len() == 1 && os.is_dir(out + "/d/l"), failures(rep3))
     for name in os.list_dir(out + "/d")? { assert(name == "f" || name == "l", f"left behind: {name}") }

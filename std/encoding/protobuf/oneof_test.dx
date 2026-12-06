@@ -53,7 +53,7 @@ fn shown(b: Body?) -> string {
         (Some(Body.Delta(-3)), "080120053009"),
         (Some(Body.Hue(0 as Color)), "080128003009"),
     ] {
-        let got = hex.encode(encode(Picked{ id: 1, body: b.copy(), tail: 9 }))
+        let got = hex.encode(encode(Picked{ id: 1, body: b, tail: 9 }))
         assert(got == want, f"{got} != {want}")
     }
 }
@@ -67,7 +67,7 @@ fn shown(b: Body?) -> string {
         None,
     ] {
         let want = shown(b)
-        let back = decode[Picked](encode(Picked{ id: 1, body: b.copy(), tail: 2 }))?
+        let back = decode[Picked](encode(Picked{ id: 1, body: b, tail: 2 }))?
         assert(shown(back.body) == want && back.id == 1 && back.tail == 2, f"{shown(back.body)} != {want}")
     }
     return Ok(())

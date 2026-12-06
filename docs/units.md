@@ -3,7 +3,7 @@
 Status: built. Steps 1 to 6 of "How it would be built" are done; the
 *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
-on deoxlang's numbers, metres apart from seconds and euros apart from
+on deox's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.
 
 Issue: [#11](https://github.com/poolpOrg/deox/issues/11).
@@ -50,7 +50,7 @@ integers, which works but compiles slowly and reports a mistake as a
 page of template arguments. Python's `pint` checks them at run time,
 on every operation. Go has nothing.
 
-deoxlang is placed to do it F#'s way, for three reasons already in
+deox is placed to do it F#'s way, for three reasons already in
 the language: a named type has the layout of what it is declared
 over, in both backends, so a type that is a number with something
 attached costs nothing (§3.3); literals are untyped and adapt to what
@@ -80,7 +80,7 @@ pub unit s
 pub unit kg
 pub unit N = kg * m / s**2          // an alias: another name for that vector
 pub unit km = 1000 * m              // a scaled unit: its own symbol, 1000 m
-pub unit rad = 1                    // an alias of no unit at all
+pub unit rad                        // a base unit: an angle is told from a ratio
 pub unit deg = (math.pi / 180.0) * rad
 ```
 
@@ -184,7 +184,7 @@ and `saturate` do (§4.4):
 let trip: f64[km] = 12.5
 let metres = f64[m].rescale(trip)            // 12500.0
 let heading: f64[deg] = 90.0
-let turn = math.sin(f64.rescale(heading))    // sin takes f64, which radians are
+let turn = math.sin(f64[rad].rescale(heading) as f64)    // sin takes f64, and reads radians
 ```
 
 `rescale` is allowed between two units whose vectors are equal once
@@ -197,9 +197,10 @@ multiplication traps on overflow: `i64[eur_cent].rescale(e)` of an
 `i64[EUR]` multiplies by 100, and the way back is refused, since it
 would drop the remainder.
 
-Because `rad` is `1`, `math.sin` and the rest keep taking an `f64`,
-and an `f64[deg]` is refused until it is rescaled: the mistake games
-make, caught where it is made.
+`math.sin` and the rest keep taking an `f64`, and an `f64[deg]` is
+refused until it is rescaled to radians and stripped: the mistake games
+make, caught where it is made. The error names that conversion before
+the cast, since `heading as f64` alone is a number of degrees (#833).
 
 ## Money
 
@@ -520,7 +521,10 @@ Each step stands alone, with its own test:
    call passes the number. A number with a unit used where the same
    number without one is wanted, or the reverse, is refused with the
    cast that fixes it (`unitOnlyHint` in internal/checker/units.go),
-   `strip the unit with d as f64`. In a debug build `cType` spells a
+   `strip the unit with d as f64`. For a scaled unit, `deg` or `km`,
+   the edit names the rescale to the unit it is a scale of first
+   (`scaledStripHint`), and the cast as what keeps the number in the
+   scale it has. In a debug build `cType` spells a
    number with a unit as a typedef of the number, `typedef dx_f64
    dxu_f64_m_per_s;` (`unitTypedef` in internal/cgen/debuginfo.go),
    which the unit's description names `f64[m/s]` with the kind `unit`,

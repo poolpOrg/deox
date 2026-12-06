@@ -42,7 +42,7 @@ pub struct Timer {
 /// A Timer whose channel receives after d.
 pub fn timer(d: Duration) -> Timer {
     let c = chan ()(1)
-    return Timer{ c: c.copy(), t: timer_start(d as int, 0, c, true) }
+    return Timer{ c: c, t: timer_start(d as int, 0, c, true) }
 }
 
 /// Calls the timer off: nothing is sent if nothing was yet. Dropping
@@ -64,7 +64,7 @@ pub struct Ticker {
 pub fn tick(d: Duration) -> Ticker {
     let c = chan ()(1)
     let period = if d as int > 0 { d as int } else { 1 }
-    return Ticker{ c: c.copy(), t: timer_start(period, period, c, true) }
+    return Ticker{ c: c, t: timer_start(period, period, c, true) }
 }
 
 /// Ends the ticks. Dropping the Ticker does the same.

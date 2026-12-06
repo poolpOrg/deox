@@ -5,7 +5,7 @@ and their *Done* paragraphs say what was built and how it is tested;
 the open questions at the end remain open. The scope's spawn, first
 sketched as `s.spawn(f)`, is built as `s.start(f)`, since `spawn` is a
 keyword; the text below uses the built name. The sketch was written to
-find out whether a task can be given a lexical lifetime in deoxlang,
+find out whether a task can be given a lexical lifetime in deox,
 so that the tasks a function starts end before it returns, and what
 that buys: results without channels, errors that cancel, cancellation
 without a `ctx` argument, and tasks that borrow.
@@ -50,7 +50,7 @@ as a library, the context threaded by hand. Swift's task groups carry
 cancellation implicitly. Rust's `thread::scope` lets threads borrow
 from the frame, because the scope joins before the frame ends.
 
-deoxlang is placed to have all of it at once. Borrows are lexical
+deox is placed to have all of it at once. Borrows are lexical
 (§2.2) and the checker already records which places each borrow
 derives from (§2.9), so a scope that ends at a brace is a borrow the
 checker understands. Shareability is inferred (§6.3), so what may be
@@ -153,7 +153,7 @@ its binding and drops it at every exit, unwinding included (SYNTAX.md
 §10), and a `Scope`'s drop is the join. Both backends already lower
 `with` to a block with a cleanup (`genWith` in
 `internal/cgen/body.go`). `Scope` is an ordinary struct of std/task,
-written in deoxlang over `sync` rather than known to the checker as a
+written in deox over `sync` rather than known to the checker as a
 builtin type, as the sketch first had it. Binding one anywhere but in
 a `with` is to be an error (step 2), so that the join is always at a
 brace.
@@ -380,7 +380,7 @@ behave as before. `sync` and `std/context` do not change.
   cannot borrow, the checker cannot see the join, and every function
   that waits takes a `ctx`.
 - **Cancellation by unwinding the child**, as Trio and Kotlin raise.
-  deoxlang has no exceptions and a panic is for bugs (§7.6); this
+  deox has no exceptions and a panic is for bugs (§7.6); this
   would be a second kind of early exit for every destructor to expect.
 - **Joining every spawn at the end of its function.** It breaks every
   server that spawns its connections.
@@ -403,7 +403,7 @@ Each step stands alone, with its own test:
    tests (first error wins, siblings end, results in order of take),
    and `examples/wordcount.dx` rewritten without its channel.
 
-   *Done.* `std/task` is written in deoxlang over `sync`: a `Scope[E]`
+   *Done.* `std/task` is written in deox over `sync`: a `Scope[E]`
    holds a wait group of its running children, an atomic cancellation
    flag and a cell for the first error; `task.scope()` is
    `Scope[Error]`, and `Scope[E].new()` takes any `E`. `s.start(f)` is
@@ -415,7 +415,7 @@ Each step stands alone, with its own test:
    destructor does not run, waits on the group and returns the stored
    error; the destructor sets the flag and waits. `take` panics on an
    empty cell, the case step 2 makes a compile error.
-   Three things are not deoxlang. The checker treats a closure
+   Three things are not deox. The checker treats a closure
    passed to `Scope.start` as a spawned one (`isTaskSpawn` in
    `spawn.go`): captures by move, each shareable, and a function value
    with an environment is refused with the edit that fixes it. The

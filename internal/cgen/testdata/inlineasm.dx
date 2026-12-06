@@ -1,5 +1,5 @@
 // Inline assembly (docs/asm.md, steps 2, 5, 7 and 8): blocks whose
-// results deoxlang can check, the same on amd64, arm64, riscv64, 386
+// results deox can check, the same on amd64, arm64, riscv64, 386
 // and arm. RV64GC has no byte reversal, leading zeros or population
 // count (they are Zbb's), so its blocks loop, through numeric labels.
 //

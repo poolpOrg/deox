@@ -52,11 +52,11 @@ pub struct Query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock
 /// `:name` taking the field whose sql tag or own name is name, and its
 /// rows read into R.
 pub fn query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](text: string) -> Query[P, R] {
-    return Query[P, R]{ text: text.copy() }
+    return Query[P, R]{ text: text }
 }
 
 /// The text of the query.
-pub fn (q: Query[P, R]) text() -> string => q.text.copy()
+pub fn (q: Query[P, R]) text() -> string => q.text
 
 /// The first row; an error of kind NoRows when there is none.
 pub fn (q: Query[P, R]) one(db: Db, p: P) -> R! {
@@ -102,10 +102,10 @@ pub struct Checker {
 /// The check of the query, to run with others by check_all.
 pub fn (q: Query[P, R]) checker() -> Checker {
     let mut params = [(string, string)][]
-    for f in fields[P] { params.push((f.name.copy(), (f.tag("sql") or f.name).copy())) }
+    for f in fields[P] { params.push((f.name, (f.tag("sql") or f.name))) }
     let mut columns = [(string, string)][]
-    for f in fields[R] { columns.push((f.name.copy(), (f.tag("sql") or f.name).copy())) }
-    return Checker{ text: q.text.copy(), params: params, columns: columns }
+    for f in fields[R] { columns.push((f.name, (f.tag("sql") or f.name))) }
+    return Checker{ text: q.text, params: params, columns: columns }
 }
 
 /// Prepares the query on db and compares it with its types: each
@@ -163,7 +163,7 @@ pub fn check_all(db: Db, checks: []Checker) -> ()! {
             Ok(_)  => { }
             Err(e) => {
                 if failures.len() == 0 { kind = e.kind }
-                failures.push(e.text.copy())
+                failures.push(e.text)
             }
         }
     }

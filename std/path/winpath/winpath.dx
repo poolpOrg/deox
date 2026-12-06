@@ -166,7 +166,7 @@ pub fn clean(p: string) -> string {
             }
             if rooted { continue }
         }
-        parts.push(part.copy())
+        parts.push(part)
     }
     let mut out = strings.join(parts, "\\")
     if rooted { out = "\\" + out }
@@ -235,7 +235,7 @@ pub fn base(p: string) -> string {
     let mut i = end
     while i > vl && !is_sep(p[i - 1]) { i -= 1 }
     if i == end { return "\\" }
-    return p[i..end].copy()
+    return p[i..end]
 }
 
 /// Everything but the last element, cleaned, with the volume in front
@@ -245,7 +245,7 @@ pub fn dir(p: string) -> string {
     let mut i = p.len()
     while i > vl && !is_sep(p[i - 1]) { i -= 1 }
     let d = clean(p[vl..i])
-    if d == "." && vl > 2 { return p[..vl].copy() }
+    if d == "." && vl > 2 { return p[..vl] }
     return p[..vl] + d
 }
 
@@ -256,7 +256,7 @@ pub fn split(p: string) -> (string, string) {
     let vl = volume_len(p)
     let mut i = p.len()
     while i > vl && !is_sep(p[i - 1]) { i -= 1 }
-    return (p[..i].copy(), p[i..].copy())
+    return (p[..i], p[i..])
 }
 
 /// The extension of the last element: from its last dot on; "" when
@@ -264,7 +264,7 @@ pub fn split(p: string) -> (string, string) {
 pub fn ext(p: string) -> string {
     let mut i = p.len()
     while i > 0 && !is_sep(p[i - 1]) {
-        if p[i - 1] == '.' { return p[i - 1..].copy() }
+        if p[i - 1] == '.' { return p[i - 1..] }
         i -= 1
     }
     return ""
@@ -289,7 +289,7 @@ pub fn rel(base_dir: string, target: string) -> string? {
     let bclean = clean(base_dir)
     let tclean = clean(target)
     if eq_fold(tclean, bclean) { return Some(".") }
-    let mut b = bclean[bvol.len()..].copy()
+    let mut b = bclean[bvol.len()..]
     let t = tclean[tvol.len()..]
     if b == "." {
         b = ""
@@ -319,7 +319,7 @@ pub fn rel(base_dir: string, target: string) -> string? {
     // The next element of the base is a parent whose name nothing here
     // says, whether the target ran out before it or differs from it.
     if b[b0..elem_end(b, b0)] == ".." { return None }
-    if b0 == bl { return Some(t[t0..].copy()) }
+    if b0 == bl { return Some(t[t0..]) }
     // What is left of the base is climbed out of, an element at a time.
     let mut out = ""
     out.push("..")

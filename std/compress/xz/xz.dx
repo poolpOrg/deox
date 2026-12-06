@@ -75,7 +75,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why))
 
 // Decoded bytes are kept in pieces of 16 KiB: the ones that are full,
 // as strings, and the one being filled, as a string. A match that
@@ -88,7 +88,7 @@ fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()
 // (p >> 14) - dropped.
 //
 // emit appends data to the pieces.
-fn emit(cur0: own string, chunks: mut List[string], data: string) -> string {
+fn emit(cur0: string, chunks: mut List[string], data: string) -> string {
     let mut cur = cur0
     let mut at: int = 0
     while at < data.len() {
@@ -321,7 +321,7 @@ fn (f: mut Filter) apply(data: string, last: bool) -> string {
         out.push(all[done..])
         f.held = ""
     } else {
-        f.held = all[done..].copy()
+        f.held = all[done..]
     }
     return out
 }
@@ -482,7 +482,7 @@ fn (r: mut Reader[R]) pass(piece: own string, last: bool) {
 fn (r: mut Reader[R]) collect(all: bool, last: bool) {
     let cbase = (r.dropped + r.chunks.len()) << 14
     while r.given < cbase {
-        let piece = r.chunks[(r.given >> 14) - r.dropped][r.given & 16383..].copy()
+        let piece = r.chunks[(r.given >> 14) - r.dropped][r.given & 16383..]
         r.given += piece.len()
         r.pass(piece, false)
     }
@@ -492,7 +492,7 @@ fn (r: mut Reader[R]) collect(all: bool, last: bool) {
             // The piece goes on being filled: what it holds is copied
             // back, 16 KiB at most.
             let s = cur
-            let piece = s[r.given - cbase..].copy()
+            let piece = s[r.given - cbase..]
             r.given = cbase + s.len()
             cur = ""
             cur.push(s)
@@ -509,7 +509,7 @@ fn (r: mut Reader[R]) collect(all: bool, last: bool) {
     }
     if r.dead >= 64 && r.dead * 2 >= r.chunks.len() {
         let mut kept = [string][]
-        for i in r.dead..r.chunks.len() { kept.push(r.chunks[i].copy()) }
+        for i in r.dead..r.chunks.len() { kept.push(r.chunks[i]) }
         r.chunks = kept
         r.dropped += r.dead
         r.dead = 0
@@ -643,7 +643,7 @@ fn (r: mut Reader[R]) chunk(here: int) -> bool! {
             return corrupt(here, "the first LZMA2 chunk does not reset the dictionary")
         }
         r.first = false
-        let data = r.buf[r.pos + 3..r.pos + 3 + len].copy()
+        let data = r.buf[r.pos + 3..r.pos + 3 + len]
         let cur = r.cur.pop() or ""
         r.cur.push(emit(cur, &r.chunks, data))
         r.z.c.prev = data[len - 1]
@@ -673,7 +673,7 @@ fn (r: mut Reader[R]) chunk(here: int) -> bool! {
         r.z.reset()
     }
     if packed < 5 { return corrupt(here, "an LZMA2 chunk too short for its range coder") }
-    let data = r.buf[r.pos + head..r.pos + head + packed].copy()
+    let data = r.buf[r.pos + head..r.pos + head + packed]
     if !r.z.start(data, 0) { return corrupt(here, "a range coder that does not start with zero") }
     let cur = r.cur.pop() or ""
     let (left, code, ip, made) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, data, 5, true, unpacked, unpacked)
@@ -707,7 +707,7 @@ fn (r: mut Reader[R]) step() -> ()! {
             let check = r.buf[r.pos + 7] as int
             if check != 0 && check != 1 && check != 4 && check != 10 { return Err(Unsupported(why: f"the check type {check} is not supported")) }
             r.check = check
-            r.flags = r.buf[r.pos + 6..r.pos + 8].copy()
+            r.flags = r.buf[r.pos + 6..r.pos + 8]
             r.blocks.clear()
             r.pos += 12
             r.state = s_block
@@ -936,7 +936,7 @@ pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
     if max == 0 { return Ok("") }
     loop {
         if r.ready_at < r.ready.len() {
-            let piece = r.ready[r.ready_at].copy()
+            let piece = r.ready[r.ready_at]
             if piece.len() <= max {
                 r.ready_at += 1
                 if r.ready_at == r.ready.len() {
@@ -946,8 +946,8 @@ pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
                 if piece.len() == 0 { continue }
                 return Ok(piece)
             }
-            r.ready[r.ready_at] = piece[max..].copy()
-            return Ok(piece[..max].copy())
+            r.ready[r.ready_at] = piece[max..]
+            return Ok(piece[..max])
         }
         if r.state == s_end {
             if r.streams == 0 { return Err(r.truncated()) }
@@ -966,7 +966,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
         Err(e) => {
             r.why = e.message()
             match e {
-                Io(inner) => Err(inner.copy())
+                Io(inner) => Err(inner)
                 _         => Err(io.Error.Data(why: e.message()))
             }
         }
@@ -974,7 +974,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Why the last read failed; empty when none has.
-pub fn (r: Reader[R]) failure() -> string => r.why.copy()
+pub fn (r: Reader[R]) failure() -> string => r.why
 
 // Whole is a string as an io.Reader, handing out what is asked for.
 struct Whole {
@@ -985,7 +985,7 @@ struct Whole {
 fn (w: mut Whole) read(max: int) -> Result[string, io.Error] {
     let mut n = w.data.len() - w.pos
     if n > max { n = max }
-    let out = w.data[w.pos..w.pos + n].copy()
+    let out = w.data[w.pos..w.pos + n]
     w.pos += n
     return Ok(out)
 }
@@ -1019,7 +1019,7 @@ pub fn decompress_max(data: string, max: int) -> string! {
 /// decompress with both limits: at most max bytes of output, and a
 /// file refused when it asks for a dictionary over dict_max.
 pub fn decompress_with(data: string, max: int, dict_max: int) -> string! {
-    let mut r = reader_with(Whole{ data: data.copy(), pos: 0 }, dict_max)
+    let mut r = reader_with(Whole{ data: data, pos: 0 }, dict_max)
     return drain(&r, max)
 }
 
@@ -1031,6 +1031,6 @@ pub fn decompress_lzma(data: string) -> string! {
 
 /// decompress_lzma with both limits.
 pub fn decompress_lzma_with(data: string, max: int, dict_max: int) -> string! {
-    let mut r = lzma_reader_with(Whole{ data: data.copy(), pos: 0 }, dict_max)
+    let mut r = lzma_reader_with(Whole{ data: data, pos: 0 }, dict_max)
     return drain(&r, max)
 }

@@ -46,9 +46,10 @@ const AAUDIO_FORMAT_PCM_FLOAT: i32 = 2
 const AAUDIO_SHARING_MODE_SHARED: i32 = 1
 const AAUDIO_PERFORMANCE_MODE_LOW_LATENCY: i32 = 12
 const AAUDIO_CALLBACK_RESULT_CONTINUE: i32 = 0
+const AAUDIO_STREAM_STATE_STARTING: i32 = 3
 const AAUDIO_STREAM_STATE_STOPPING: i32 = 9
 // A second, in nanoseconds: how long a close waits for its stream to
-// stop before closing it anyway.
+// have started, and then to stop, before closing it anyway.
 const STOP_WAIT_NS: i64 = 1000000000
 const SCHED_FIFO: ffi.c_int = 1
 
@@ -182,10 +183,19 @@ fn start(d: *mut Driver, cfg: Config) -> ()! {
 }
 
 // Stops and closes a stream, waiting up to a second for it to stop, so
-// that no data callback runs once it returns.
+// that no data callback runs once it returns. A stream closed as soon
+// as it is opened is still starting: it is given up to a second to
+// have started first, so that the stop is asked of a stream whose
+// callback thread runs, not of one being made. A stream dropped at
+// once hung in CI's emulator, once, where one stopped after its first
+// blocks never has.
 fn aa_close(s: *mut AAudioStreamStruct) {
     unsafe {
         if s == nil { return }
+        let mut was: i32 = AAudioStream_getState(s)
+        if was == AAUDIO_STREAM_STATE_STARTING {
+            discard AAudioStream_waitForStateChange(s, AAUDIO_STREAM_STATE_STARTING, &was, STOP_WAIT_NS)
+        }
         discard AAudioStream_requestStop(s)
         let mut next: i32 = AAudioStream_getState(s)
         if next == AAUDIO_STREAM_STATE_STOPPING {

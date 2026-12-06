@@ -30,7 +30,7 @@ pub struct Migration {
 
 /// The migration to version, called name, of this text.
 pub fn migration(version: int, name: string, text: string) -> Migration {
-    return Migration{ version: version, name: name.copy(), text: text.copy() }
+    return Migration{ version: version, name: name, text: text }
 }
 
 /// Applies, in order, each migration of the list that the database

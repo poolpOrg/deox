@@ -1,6 +1,6 @@
 /* The entry of the riscv64 kernel, in supervisor mode on qemu's virt
  * machine, where OpenSBI jumps to it: a stack, the floating-point unit
- * on, and Sv39 paging on over the root table the deoxlang half exports
+ * on, and Sv39 paging on over the root table the deox half exports
  * (boot_l1): the first GiB, where the UART and the test device are,
  * and the third, RAM, each as one gigapage. Then host_main. */
 	.section .text.boot, "ax"

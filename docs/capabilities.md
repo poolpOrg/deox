@@ -52,7 +52,7 @@ What other languages do:
   memories, each with only the handles it imports: the strongest of
   these, and the costliest, since every boundary copies.
 
-deoxlang is placed to do this statically and exactly, for reasons it
+deox is placed to do this statically and exactly, for reasons it
 already has:
 
 - Nothing runs at build time: no build scripts, no procedural macros,

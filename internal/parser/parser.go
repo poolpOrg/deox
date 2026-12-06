@@ -1,4 +1,4 @@
-// Package parser builds an ast.File from deoxlang source.
+// Package parser builds an ast.File from deox source.
 //
 // It is a hand-written recursive-descent parser with precedence climbing
 // for expressions. It recovers from errors at statement and declaration
@@ -166,7 +166,7 @@ func declKind(t token.Token) token.Kind {
 // checker refuses a unit on the ones that are no number.
 func numberName(name string) bool {
 	switch name {
-	case "int", "bool", "string", "bytes", "rune":
+	case "int", "float", "bool", "string", "bytes", "rune":
 		return true
 	}
 	return unitCallName(name)

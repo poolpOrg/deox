@@ -3,7 +3,7 @@
 Status: built. Every step of "How it would be built" is done, and of
 the WebAssembly steps all but stack switching in place of Asyncify,
 which is left until it is wanted. The sketch was written to find out
-what a kernel, a boot loader or firmware would need from deoxlang, and
+what a kernel, a boot loader or firmware would need from deox, and
 how much of that is a new build mode rather than new language; the
 *Done* paragraphs say what was built and how it is tested.
 
@@ -44,7 +44,7 @@ a scheduler.
 4. The hosted build is unchanged, and pays nothing for any of this.
 
 Non-goals, for the first version: tasks and channels in a freestanding
-build, a kernel written entirely in deoxlang (boot code and interrupt
+build, a kernel written entirely in deox (boot code and interrupt
 entry stay in assembly), and any target other than x86-64, arm64, riscv64, a Cortex-M4 and rv32imac (docs/targets.md).
 
 ## The target
@@ -131,7 +131,7 @@ does. Under `os == "none"` the checker reports, as an error with its
 fix, a use of:
 
 - Starting a task, `chan`, `select`, receive and send. Concurrency is the
-  host's: it runs its own scheduler, and calls into deoxlang code from
+  host's: it runs its own scheduler, and calls into deox code from
   whichever context it likes.
 - Any standard package marked hosted. `os`, `net`, `process`, `time`
   (the clock half), `runtime`'s profiles and task dumps, `sync`'s
@@ -221,7 +221,7 @@ too (drivers over `/dev/mem`, shared memory, lock-free structures):
   of this. docs/asm.md has since added it, and the boot test below
   uses it.
 - **No interrupt calling convention.** The entry stub is assembly that
-  saves the frame and calls a deoxlang function with C's
+  saves the frame and calls a deox function with C's
   representation (§9's callbacks already require that representation).
 
 ## How it would be built
@@ -339,7 +339,7 @@ In order, each step shipping on its own:
    refused. `fetch_add` wraps, as the instruction does.
    `sync.AtomicInt` is built on them: its cell's integer is reached by
    one builtin, and `load`, `store`, `add` and `compare_swap` are
-   deoxlang over `atomic` with `SeqCst`, as before. `&x` passed to a
+   deox over `atomic` with `SeqCst`, as before. `&x` passed to a
    generic raw pointer parameter now infers its type, and a `*mut T`
    is taken where a `*T` is asked. `ffi.ptr_at[T](addr)` and
    `ffi.address(p)` go between an address and a pointer, for a
@@ -387,7 +387,7 @@ In order, each step shipping on its own:
 5. **A boot test**: a multiboot2 kernel for x86-64 under
    `qemu-system-x86_64` and an arm64 `virt` one, with a few hundred lines
    of assembly and C for entry, a bump allocator, a serial port written
-   through `volatile.write`, and deoxlang code that parses a
+   through `volatile.write`, and deox code that parses a
    compressed initrd with `zstd` and prints its listing. If that boots
    and a panic in it reaches the serial port with its message, the
    design holds.
@@ -398,11 +398,11 @@ In order, each step shipping on its own:
    which is what qemu's `-kernel` loads (and only as a 32-bit ELF, so
    the 64-bit link is copied into one); its 32-bit entry identity-maps
    the first GiB and enters long mode. The arm64 one starts at EL1 on
-   `virt` and calls the deoxlang half's `mmu_on`, which turns the MMU
+   `virt` and calls the deox half's `mmu_on`, which turns the MMU
    on with inline assembly (docs/asm.md), without which RAM is device
    memory and an unaligned access faults. Both map memory over tables the
-   deoxlang half declares with `@align(4096) @export`, and the
-   deoxlang half drives the serial port: arm64's PL011 through
+   deox half declares with `@align(4096) @export`, and the
+   deox half drives the serial port: arm64's PL011 through
    `volatile.read` and `volatile.write` at its address from
    `ffi.ptr_at`, x86-64's 16550 through `in` and `out` in inline
    assembly, since port I/O is what no load or store reaches. Its `uart_init` is `@section(".text.boot")`, and the test
@@ -411,7 +411,7 @@ In order, each step shipping on its own:
    the hooks over a bump allocator, the initrd found where the boot
    loader put it (multiboot's first module; on arm64, qemu's generic
    loader at a fixed address), and an exit from qemu with a status
-   (`isa-debug-exit`, semihosting). The deoxlang half decompresses the
+   (`isa-debug-exit`, semihosting). The deox half decompresses the
    initrd, a tar archive made by the test and compressed by
    `compress/zstd` itself, prints its listing and a count of the bytes
    sent that an atomic kept, then overflows a u8: `panic: integer
@@ -618,7 +618,7 @@ What this sketch left open, and how it was settled:
   checks that 4 KiB is refused.
 - **No tasks in a freestanding build.** Concurrency is the host's: a
   kernel has its own scheduler, its own notion of a CPU and its own
-  locks, and calls into deoxlang code from whichever context it likes.
+  locks, and calls into deox code from whichever context it likes.
   Hooks for switching and parking (`dx_host_switch`, `dx_host_park`)
   would make the runtime's channels and select depend on how the host
   sleeps and wakes, which is exactly what differs from one kernel to
@@ -626,7 +626,7 @@ What this sketch left open, and how it was settled:
   over a host that has none to lend (Asyncify, half again in code
   size). What a freestanding program shares across CPUs it shares
   through unsafe code and the `atomic` package, which builds there; a host
-  that wants deoxlang tasks is better served by the hosted runtime over
+  that wants deox tasks is better served by the hosted runtime over
   its own system interface.
 - **`none` is one target.** A kernel and a piece of firmware differ in
   one flag, whether floating point may use the vector registers, and

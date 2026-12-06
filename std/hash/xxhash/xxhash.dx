@@ -94,7 +94,7 @@ pub fn (h: mut Hasher64) update(data: string) {
     h.v2 = v2
     h.v3 = v3
     h.v4 = v4
-    h.held = data[at..].copy()
+    h.held = data[at..]
 }
 
 /// The sum of everything fed so far. The Hasher is unchanged and can
@@ -190,7 +190,7 @@ pub fn (h: mut Hasher32) update(data: string) {
     h.v2 = v2
     h.v3 = v3
     h.v4 = v4
-    h.held = data[at..].copy()
+    h.held = data[at..]
 }
 
 /// The sum of everything fed so far. The Hasher is unchanged and can

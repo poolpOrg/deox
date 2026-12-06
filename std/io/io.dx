@@ -47,7 +47,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// An error that carries its reason: Error.Data with a copy of why.
-pub fn Error.data(why: string) -> Error => Data(why: why.copy())
+pub fn Error.data(why: string) -> Error => Data(why: why)
 
 /// The system's text for an error code, such as "Connection refused".
 @builtin pub fn describe(code: int) -> string
@@ -149,14 +149,14 @@ pub struct StringReader {
 }
 
 /// Reads from s.
-pub fn string_reader(s: string) -> StringReader => StringReader{ data: s.copy(), pos: 0 }
+pub fn string_reader(s: string) -> StringReader => StringReader{ data: s, pos: 0 }
 
 /// Up to max bytes from the position, which moves past them; "" at
 /// the end.
 pub fn (r: mut StringReader) read(max: int) -> string! {
     let mut n = r.data.len() - r.pos
     if n > max { n = max }
-    let out = r.data[r.pos..r.pos + n].copy()
+    let out = r.data[r.pos..r.pos + n]
     r.pos += n
     return Ok(out)
 }
@@ -167,7 +167,7 @@ pub fn (r: StringReader) read_at(max: int, offset: u64) -> string! {
     let at = offset as int
     let mut n = r.data.len() - at
     if n > max { n = max }
-    return Ok(r.data[at..at + n].copy())
+    return Ok(r.data[at..at + n])
 }
 
 /// Moves the position. One before the start is an error, Other(22);
@@ -382,7 +382,7 @@ fn (b: mut BufReader[R]) fill() -> bool! {
     if b.pos >= b.buf.len() {
         b.buf = chunk
     } else {
-        b.buf = b.buf[b.pos..].copy() + chunk
+        b.buf = b.buf[b.pos..] + chunk
     }
     b.pos = 0
     return Ok(true)
@@ -457,7 +457,7 @@ pub fn write_source[R: Reader + Writer](b: mut BufReader[R], data: string) -> ()
 /// them, so a caller that goes on with the source takes them first.
 pub fn (b: BufReader[R]) buffered() -> string {
     if b.pos >= b.buf.len() { return "" }
-    return b.buf[b.pos..].copy()
+    return b.buf[b.pos..]
 }
 
 /// Gives the reader behind the buffer back. What the buffer holds
@@ -477,7 +477,7 @@ pub fn (b: mut BufReader[R]) read(max: int) -> string! {
     }
     let avail = b.buf.len() - b.pos
     let n = if max < avail { max } else { avail }
-    let out = b.buf[b.pos..b.pos + n].copy()
+    let out = b.buf[b.pos..b.pos + n]
     b.pos += n
     return Ok(out)
 }
@@ -510,7 +510,7 @@ pub fn (b: mut BufWriter[W]) write(data: string) -> ()! {
         b.flush()?
         return b.dst.write(data)
     }
-    b.chunks.push(data.copy())
+    b.chunks.push(data)
     b.held += data.len()
     if b.held >= b.cap { b.flush()? }
     return Ok

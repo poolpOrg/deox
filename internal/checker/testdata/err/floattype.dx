@@ -1,0 +1,22 @@
+// float is a type of its own (#608 step 5d): it does not mix with f64
+// without a conversion, which is exact either way; it is no lane, no
+// field of a format and no bound.
+
+fn takes(x: f64) -> f64 => x
+
+fn twice[T: float](x: T) -> int => 0    // ERROR "float is a type, not a bound: the bound of the float types is floating, [T: floating]"
+
+@wire(be) struct Sample {
+    level: float                        // ERROR "field level of the @wire struct Sample is float, an ordinary number and never a format's field: write f64"
+}
+
+fn main() {
+    let a: float = 1.5
+    let b: f64 = 2.5
+    let c = a + b                       // ERROR "mismatched types float and f64; there are no implicit conversions: write a as f64 + b, or a + b as float: both are exact"
+    let d: float = b                    // ERROR "cannot use a value of type f64 as float in let; write b as float, which is exact"
+    let e = takes(a)                    // ERROR "cannot use a value of type float as f64 in argument x of takes; write a as f64, which is exact"
+    let n: int = a                      // ERROR "cannot use a value of type float as int in let"
+    let v = Simd[float, 4].splat(a)     // ERROR "float is not a lane type: a lane is i8 to i64, u8 to u64, f16, bf16, f32 or f64; write Simd[f64, 4]"
+    print(f"{c} {d} {e} {n} {v}")
+}

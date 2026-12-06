@@ -1087,7 +1087,7 @@ fn (c: mut Comp) add(out: mut string, data: string, last: bool) {
     let window = 1 as int << c.wlog
     let keep = if n > window { window } else { n }
     c.origin += n - keep
-    c.hist = buf[n - keep..].copy()
+    c.hist = buf[n - keep..]
 }
 
 /// Compresses data into one frame, with its size and a checksum of
@@ -1140,7 +1140,7 @@ fn (w: mut Writer[W]) emit(last: bool) -> Result[(), io.Error] {
 /// of it has gathered, or at flush() or close().
 pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
     if w.closed || data.len() == 0 { return Ok }
-    w.pending.push(data.copy())
+    w.pending.push(data)
     w.held += data.len()
     if w.held >= 1 as int << w.c.wlog { w.emit(false)? }
     return Ok

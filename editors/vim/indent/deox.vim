@@ -1,5 +1,5 @@
 " Vim indent file
-" Language: deoxlang (.dx)
+" Language: deox (.dx)
 "
 " Indentation by brackets, four spaces a level, as `deox fmt` writes
 " it: a line goes one level deeper than the line that opened the bracket

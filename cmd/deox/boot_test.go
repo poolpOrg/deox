@@ -17,14 +17,14 @@ import (
 	"github.com/poolpOrg/deox/internal/target"
 )
 
-// TestBoot boots a kernel whose work is deoxlang code (docs/
+// TestBoot boots a kernel whose work is deox code (docs/
 // freestanding.md, step 5): a multiboot kernel for x86-64 under
 // qemu-system-x86_64, one for arm64's virt machine under
 // qemu-system-aarch64, and one for riscv64's under qemu-system-riscv64,
 // which OpenSBI starts in supervisor mode (docs/targets.md, step 3). The boot code is assembly that turns paging on
-// over page tables the deoxlang half exports, with @align(4096) and
+// over page tables the deox half exports, with @align(4096) and
 // @export; the host is C with no library, which finds the initrd
-// where the boot loader put it and calls dx_start. The deoxlang half
+// where the boot loader put it and calls dx_start. The deox half
 // drives the serial port, through an @mmio register map on arm64's PL011, volatile on
 // riscv64's 16550 and through the host's port I/O on x86-64's 16550, counts what it sends
 // with an atomic, decompresses the initrd, a tar archive under zstd,
@@ -37,7 +37,7 @@ func TestBoot(t *testing.T) {
 	boot, _ := filepath.Abs("testdata/freestanding/boot")
 	cache, dir := t.TempDir(), t.TempDir()
 
-	// The initrd: a tar archive made here, compressed by deoxlang's own
+	// The initrd: a tar archive made here, compressed by deox's own
 	// zstd, whose decompressor the kernel runs.
 	var archive bytes.Buffer
 	tw := tar.NewWriter(&archive)
@@ -194,7 +194,7 @@ func TestBoot(t *testing.T) {
 
 // checkAsm reads the linked kernel for what inline assembly took over
 // from C and the boot code (docs/asm.md, step 4): the x86-64 port I/O
-// is no C function, and the arm64 boot code calls the deoxlang half's
+// is no C function, and the arm64 boot code calls the deox half's
 // mmu_on to turn the MMU on.
 func checkAsm(t *testing.T, kernel, arch string) {
 	t.Helper()

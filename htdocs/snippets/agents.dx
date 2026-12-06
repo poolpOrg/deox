@@ -2,7 +2,7 @@
 // htdocs/check.py runs `deox check` on this file.
 
 // Spelled out, as in Rust and Swift: no ?T or T!E shorthands.
-fn find(names: List[string], wanted: string) -> size? {
+fn find(names: List[string], wanted: string) -> int? {
     for i in 0..names.len() {
         if names[i] == wanted { return Some(i) }
     }

@@ -1,4 +1,4 @@
-// expm1 and tanh of an f32, written in deoxlang like exp_f32 and
+// expm1 and tanh of an f32, written in deox like exp_f32 and
 // log_f32 in expf.dx (docs/tensors.md, step 20): only + - * /, which
 // SPEC §4.3 makes correctly rounded on every target, and integer
 // operations, so the same bits on the processor, on gpu.cpu() and on a

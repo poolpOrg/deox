@@ -225,6 +225,9 @@ func (c *Checker) wireField(n *types.Named, f *ast.Field, ft types.Type) bool {
 		case types.Uint, types.Size:
 			c.chapterf(chapterLayout, f.Type.Pos(), "%s, an ordinary number and never a format's field: write u64, or the width the format gives, such as u32", what)
 			return false
+		case types.Float:
+			c.chapterf(chapterLayout, f.Type.Pos(), "%s, an ordinary number and never a format's field: write f64, or the width the format gives, such as f32", what)
+			return false
 		case types.U128, types.I128:
 			c.chapterf(chapterLayout, f.Type.Pos(), "%s, and a word of a format is at most 64 bits: write two u64 fields, or [16]u8", what)
 			return false

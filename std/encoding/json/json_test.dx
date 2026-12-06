@@ -318,10 +318,10 @@ fn nested(open: string, close: string, n: int) -> string {
 
 // Parses, copies, encodes and drops text on a task of its own, where
 // the stack is the smallest there is; what encode gave comes back.
-fn handle_on_a_task(text: own string, out: own chan string) {
+fn handle_on_a_task(text: string, out: chan string) {
     match parse(text) {
         Ok(v)  => {
-            let twin = v.copy()
+            let twin = v
             out <- twin.encode()
         }
         Err(e) => out <- e.message()
@@ -345,12 +345,12 @@ fn handle_on_a_task(text: own string, out: own chan string) {
     let out = chan string(1)
     let arrays = nested("[", "]", max_depth)
     let g = task.group()
-    let (a, o) = (arrays.copy(), out.copy())
-    g.start(fn() { handle_on_a_task(a.copy(), o.copy()) })
+    let (a, o) = (arrays, out)
+    g.start(fn() { handle_on_a_task(a, o) })
     assert((<-out or "") == arrays, "128 arrays survive a round trip")
     let objects = strings.repeat("{\"k\":", max_depth - 1) + "{}" + strings.repeat("}", max_depth - 1)
-    let (b, o2) = (objects.copy(), out.copy())
-    g.start(fn() { handle_on_a_task(b.copy(), o2.copy()) })
+    let (b, o2) = (objects, out)
+    g.start(fn() { handle_on_a_task(b, o2) })
     assert((<-out or "") == objects, "128 objects survive a round trip")
     // Wide is not deep.
     let wide = "[" + strings.repeat("[[1]],", 50000) + "{\"a\":{\"b\":[]}}]"

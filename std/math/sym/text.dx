@@ -502,7 +502,7 @@ fn (p: mut Parser) primary() -> Expr! {
     return Err(Syntax(start, "a name, a number or ("))
 }
 
-/// The expression the text writes, in deoxlang's syntax, which is
+/// The expression the text writes, in deox's syntax, which is
 /// SymPy's: + - * / and ** with Python's precedence, so -x**2 is
 /// -(x**2) and 2**-1 a half; parentheses; names, which are symbols
 /// except pi, E and I; the functions sqrt, exp, log, sin, cos, tan,

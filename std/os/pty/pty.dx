@@ -53,7 +53,7 @@ pub fn open() -> Result[Master, io.Error] {
 
 /// The path of the slave end, such as /dev/pts/7: what a program
 /// opens to be on the terminal.
-pub fn (m: Master) slave_name() -> string => m.slave.copy()
+pub fn (m: Master) slave_name() -> string => m.slave
 
 /// Up to max bytes of what was written to the slave; the task parks
 /// until there is something. An empty string is the end: every program

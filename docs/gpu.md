@@ -2,9 +2,9 @@
 
 Status: built but for step 9. Steps 1 to 8 of "How it would be built"
 are done, and their *Done* paragraphs say what was built and how it is
-tested; step 9, CUDA, is deferred until a program needs it (#78). It is written to find out whether a deoxlang program can use
+tested; step 9, CUDA, is deferred until a program needs it (#78). It is written to find out whether a deox program can use
 the GPU, first by driving one through the FFI and then by writing its
-kernels in deoxlang, and whether those kernels can keep what SPEC §1
+kernels in deox, and whether those kernels can keep what SPEC §1
 promises: no undefined behaviour, no data race, checks that cannot be
 turned off (§2.6), and one result for one computation (§4.3).
 
@@ -15,11 +15,11 @@ Issue: [#78](https://github.com/poolpOrg/deox/issues/78).
 A physics step, a particle system, an image filter, a matrix product
 and a model's inference are the same few operations over millions of
 numbers, and a GPU does them tens of times faster than the cores
-beside it. deoxlang has no way to reach one. The FFI (SPEC §9) can call
+beside it. deox has no way to reach one. The FFI (SPEC §9) can call
 any C library, and Vulkan, CUDA's driver API and WebGPU's `webgpu.h`
 are C, but nothing has been tried, `deox bind` has never read their
 headers, and a kernel would still be written in another language, in a
-string or a file built by another tool, with none of deoxlang's checks.
+string or a file built by another tool, with none of deox's checks.
 Metal is Objective-C, which the FFI reaches only through `objc_msgSend`,
 and the driver links no framework (`link` names a `-l` library,
 `cgen.Links`).
@@ -61,7 +61,7 @@ toolchain or from source at run time; Vulkan takes SPIR-V, which GLSL
 and HLSL compile to. rust-gpu compiles a subset of Rust to SPIR-V, and
 Zig has a SPIR-V backend of its own.
 
-Two things follow for deoxlang. Every language that writes kernels in
+Two things follow for deox. Every language that writes kernels in
 itself compiles a restricted subset: no allocation, no recursion, no
 foreign calls. And none of them keeps all of its CPU checks: Futhark
 and Julia keep bounds, none checks races, and none makes a float
@@ -77,7 +77,7 @@ Two layers, the first useful without the second:
    the CPU, which CI can run with no GPU. Its kernels are SPIR-V, a
    documented binary format that the compiler can write itself.
    `std/gpu` wraps it as a device, buffers and a way to run a module.
-2. **`@kernel` functions**, a subset of deoxlang that the checker
+2. **`@kernel` functions**, a subset of deox that the checker
    holds to rules of its own and a new generator writes as SPIR-V,
    embedded in the program and run through layer 1.
 
@@ -263,7 +263,7 @@ correctly rounded in software on a device, written with integers,
 which every device computes exactly (std/gpu/soft.dx), and the fast
 forms are named, `gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)`, so that
 a program that wants the hardware's says so. `math.exp_f32` and
-`math.log_f32` are written in deoxlang with `+ - *` alone, so a kernel
+`math.log_f32` are written in deox with `+ - *` alone, so a kernel
 computes them as the processor does (docs/tensors.md, step 13), and
 `gpu.fast_exp` and `gpu.fast_log` are the hardware's. The rest of
 `math` is refused in a kernel on a GPU until it is written the same
@@ -312,7 +312,7 @@ error: gpu.Buffer[T] holds plain values: string is not one; encode it
 
 - **Bindings only.** Layer 1 alone is what C and Go offer: kernels in
   GLSL in a string. It gives the speed and none of the checks, and a
-  kernel in deoxlang that also runs on the CPU is what makes the GPU's
+  kernel in deox that also runs on the CPU is what makes the GPU's
   result testable.
 - **A dataflow library, as Futhark is a language**: `gpu.map(xs, f)`
   over closures. It cannot race, but every kernel beyond a map is a new
@@ -450,7 +450,7 @@ Each step stands alone, with its own test:
    alignment, a bool as a u32), and the buffers from binding 2, each a
    runtime array decorated `NonWritable` when its parameter is a `[]T`.
    Integers are of 32 and 64 bits, all declared unsigned, the
-   instructions reading them signed or not as the deoxlang type is;
+   instructions reading them signed or not as the deox type is;
    locals are Function variables, loaded and stored, so no phi is
    written. The checks are the C backend's, and the ones the checker
    proved (`Info.InBounds`, `Info.SafeOps`) are left out: `+` and `-`

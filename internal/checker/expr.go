@@ -2953,7 +2953,7 @@ func (c *Checker) typeLimit(t types.Type, e *ast.SelectorExpr) *operand {
 		text, neg = lo.Add(lo, big.NewInt(1)).String(), true
 	case b.IsFloat() && (e.Sel == "max" || e.Sel == "min" || e.Sel == "epsilon"):
 		kind = token.FLOAT
-		wide := b.Kind == types.F64
+		wide := b.IsDouble()
 		switch {
 		case b.IsHalf() && e.Sel == "epsilon":
 			text = strconv.FormatFloat(types.HalfEpsilon(b.Kind), 'g', -1, 64)
@@ -4227,7 +4227,7 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				pt = types.Subst(pt, binds)
 			}
 			argWant := pt
-			if generic && containsParam(pt) && !isClosure {
+			if generic && containsParam(pt) && !isClosure && !c.paramsKnown(pt, sig, binds) {
 				argWant = nil
 				if wantsArray(pt) {
 					// [a, b] for a [N]T or a []T parameter is the array
@@ -4940,6 +4940,83 @@ func mentionsParam(t types.Type, in func(*types.TypeParam) bool) bool {
 			}
 		}
 		return x.Result != nil && mentionsParam(x.Result, in)
+	}
+	return false
+}
+
+// paramsKnown reports whether the type parameters left in pt, the type
+// of a parameter of a call of sig after what binds holds is put in, are
+// all ones the call does not infer: those of the function the call is
+// written in, which the wanted result gave. In
+//
+//	fn br[M]() -> Node[M] => el("br", [], [])
+//
+// the result binds el's M to br's, so el's lists are List[Attr[M]] and
+// List[Node[M]] of br's M, and that is what an empty [] is to be (#865).
+// A unit, a length or an associated type left open is still inferred.
+func (c *Checker) paramsKnown(pt types.Type, sig *types.Signature, binds map[*types.TypeParam]types.Type) bool {
+	given := map[*types.TypeParam]bool{}
+	for _, v := range binds {
+		mentionsParam(v, func(tp *types.TypeParam) bool {
+			given[tp] = true
+			return false
+		})
+	}
+	return !awaitsParam(pt, func(tp *types.TypeParam) bool {
+		if !given[tp] {
+			return true
+		}
+		for _, sp := range sig.TypeParams {
+			if sp == tp {
+				// The function calls itself: its own parameter, known
+				// only once this call has bound it.
+				_, bound := binds[tp]
+				return !bound
+			}
+		}
+		return false
+	})
+}
+
+// awaitsParam is containsParam for the type parameters open holds for:
+// whether t has a parameter a call must still infer.
+func awaitsParam(t types.Type, open func(*types.TypeParam) bool) bool {
+	switch x := t.(type) {
+	case *types.TypeParam:
+		return open(x)
+	case *types.AssocRef:
+		return true
+	case *types.Basic:
+		return x.Unit.HasParam()
+	case *types.UnitArg:
+		return x.Vec.HasParam()
+	case *types.Named:
+		for _, a := range x.Args {
+			if awaitsParam(a, open) {
+				return true
+			}
+		}
+	case *types.Slice:
+		return awaitsParam(x.Elem, open)
+	case *types.Array:
+		return awaitsParam(x.Elem, open) || x.LenParam != nil
+	case *types.Ref:
+		return awaitsParam(x.Elem, open)
+	case *types.Chan:
+		return awaitsParam(x.Elem, open)
+	case *types.Tuple:
+		for _, e := range x.Elems {
+			if awaitsParam(e, open) {
+				return true
+			}
+		}
+	case *types.Signature:
+		for _, p := range x.Params {
+			if awaitsParam(p.Type, open) {
+				return true
+			}
+		}
+		return x.Result != nil && awaitsParam(x.Result, open)
 	}
 	return false
 }
@@ -6833,6 +6910,10 @@ func floatHint(op *operand, want types.Type) string {
 		return ""
 	}
 	x := exprString(op.expr)
+	if from == 64 && to == 64 {
+		// float and f64: the same number, under two names.
+		return fmt.Sprintf("; write %s as %s, which is exact", x, want)
+	}
 	if from < to {
 		return fmt.Sprintf("; write %s as %s, which is exact, and convert the result back with as %s where one is wanted", x, want, op.typ)
 	}
@@ -6851,6 +6932,10 @@ func floatPairHint(x, y *operand, op token.Kind) string {
 		narrow, wide = y, x
 	}
 	nx, wn := exprString(narrow.expr), exprString(wide.expr)
+	if wx == 64 && wy == 64 {
+		// float and f64: either conversion is exact.
+		return fmt.Sprintf("write %s as %s %s %s, or %s %s %s as %s: both are exact", exprString(x.expr), y.typ, op, exprString(y.expr), exprString(x.expr), op, exprString(y.expr), x.typ)
+	}
 	if narrow == x {
 		return fmt.Sprintf("write %s as %s %s %s to compute in %s, exactly, or %s %s %s as %s to round %s first", nx, wide.typ, op, wn, wide.typ, nx, op, wn, narrow.typ, wn)
 	}

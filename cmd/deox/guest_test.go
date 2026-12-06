@@ -10,7 +10,7 @@ import (
 )
 
 // TestGuestsGoWithTheirThreads holds the runtime to freeing a guest, the
-// worker and task a thread of C's own runs deoxlang under (SPEC §9),
+// worker and task a thread of C's own runs deox under (SPEC §9),
 // when that thread exits: eight threads call in once each, and
 // LeakSanitizer must find nothing left. Before, each left its guest,
 // which std/audio's input stream showed under ASan. LeakSanitizer runs

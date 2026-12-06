@@ -97,7 +97,7 @@ fn cases() -> List[string] {
     let mut out = [string][]
     for line in strings.split(list, "\n") {
         let l = strings.trim_space(line)
-        if strings.ends_with(l, ".toml") { out.push(l.copy()) }
+        if strings.ends_with(l, ".toml") { out.push(l) }
     }
     return out
 }

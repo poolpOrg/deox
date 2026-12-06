@@ -28,7 +28,7 @@ type fastValue struct {
 	name string
 	typ  types.Type
 	val  *checker.Value
-	lit  string // the value as deoxlang writes it
+	lit  string // the value as deox writes it
 }
 
 // fast answers st, which the session check has accepted with info, when
@@ -174,7 +174,7 @@ func fastType(t types.Type, let bool) bool {
 			return true
 		case u.Kind == types.Rune:
 			return !let
-		case u.Kind == types.F32 || u.Kind == types.F64:
+		case u.Kind == types.F32 || u.IsDouble():
 			return !let || u.Unit == nil
 		case u.Kind == types.I128 || u.Kind == types.U128 || u.Unit != nil:
 			return false
@@ -310,7 +310,7 @@ func cFloat(f float64) string {
 	return mant + "e" + tail
 }
 
-// literal is v, a value of t, as deoxlang writes it, or false when it
+// literal is v, a value of t, as deox writes it, or false when it
 // has no literal the host can read back as the same value: a negative
 // zero, an infinity or a NaN.
 func literal(t types.Type, v *checker.Value) (string, bool) {

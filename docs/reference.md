@@ -1,6 +1,6 @@
-# deoxlang: a reference for agents
+# deox: a reference for agents
 
-This page is what an agent needs to write deoxlang: the
+This page is what an agent needs to write deox: the
 syntax, the types and ownership, errors, concurrency, the library
 functions most programs call, the toolchain, and the mistakes that
 come from Go, Rust, Python and C. It is a reference, not a tutorial.

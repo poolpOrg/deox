@@ -59,7 +59,7 @@ func (c *Checker) checkGPUFast(fn *types.Func, binds map[*types.TypeParam]types.
 		return
 	}
 	t := binds[fn.Sig.TypeParams[0]]
-	if b, ok := t.(*types.Basic); ok && (b.Kind == types.F32 || b.Kind == types.F64) {
+	if b, ok := t.(*types.Basic); ok && (b.Kind == types.F32 || b.IsDouble()) {
 		return
 	}
 	if t != nil {
@@ -296,7 +296,7 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 		c.errorf(d.At, "a kernel is a top-level function, and %s is a method: write it as fn %s(i: int, ...), its receiver a parameter", d.Name, d.Name)
 		return false
 	case d.Extern != "" || d.Body == nil:
-		c.errorf(d.At, "a kernel has a body: @kernel goes before a function written in deoxlang")
+		c.errorf(d.At, "a kernel has a body: @kernel goes before a function written in deox")
 		return false
 	case len(d.TypeParams) > 0:
 		c.errorf(d.At, "a kernel is not generic: the device runs one instance of it; write a kernel for each type %s is run with", d.Name)

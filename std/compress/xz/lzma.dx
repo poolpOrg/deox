@@ -110,7 +110,7 @@ fn lz_message(code: int) -> string {
 // it is long: the range coder's state lives in locals, and decoding a
 // bit is written out wherever one is decoded, since a call for each
 // bit would cost more than the bit.
-fn run(p: mut List[u16], c: mut Coder, cur0: own string, chunks: mut List[string], dropped: int, floor: int, dict: int, inp: string, ip0: int, last: bool, soft: int, hard: int) -> (string, int, int, int) {
+fn run(p: mut List[u16], c: mut Coder, cur0: string, chunks: mut List[string], dropped: int, floor: int, dict: int, inp: string, ip0: int, last: bool, soft: int, hard: int) -> (string, int, int, int) {
     let mut cur = cur0
     let mut cbase = (dropped + chunks.len()) << 14
     let n = inp.len()

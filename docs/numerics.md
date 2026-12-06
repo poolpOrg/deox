@@ -10,7 +10,7 @@ quadrature, roots, minimization and interpolation
 "Integrals, roots, minima and interpolants". It says which ODE
 solvers the standard library would have and how a program calls them over `f64` slices and over numbers with
 units, how BLAS and LAPACK would be reached through `bind` with
-deoxlang code in their place when the library is not there, and how
+deox code in their place when the library is not there, and how
 the results would be measured, before any of it is written.
 
 Issue: [#461](https://github.com/poolpOrg/deox/issues/461).
@@ -34,7 +34,7 @@ Two packages would close that:
 - **`std/ode`**: three solvers, a fixed-step RK4, an adaptive
   Dormand–Prince 5(4), and an implicit Radau IIA for stiff systems.
 - **`std/linalg`**: `gemm`, `gemv`, `solve`, `eigh` and `eig` over
-  `Tensor[f32]` and `Tensor[f64]`, in deoxlang, or on BLAS and LAPACK
+  `Tensor[f32]` and `Tensor[f64]`, in deox, or on BLAS and LAPACK
   when the program is built with them.
 
 ## How others do it
@@ -109,7 +109,7 @@ global the program sets.
 - `std/ode` imports `std/math` and, for Radau's linear systems,
   `std/linalg`. It knows nothing of BLAS.
 - `std/linalg` imports `std/tensor` and `std/math/complex`. Its
-  portable code is deoxlang, and for `gemm` it is std/tensor's
+  portable code is deox, and for `gemm` it is std/tensor's
   `matmul_f32` and `matmul_f64` kernels (std/tensor/kernels.dx),
   not a second copy of them. Its BLAS and LAPACK code is in files of
   its own with a build condition (below).
@@ -251,9 +251,9 @@ when Newton converges slowly, as RADAU5 does.
 
 ### Determinism
 
-The solvers are deoxlang over `f64`, with no vector paths and no
+The solvers are deox over `f64`, with no vector paths and no
 threads: a step is a few small loops, and the time is in `f`. Floating
-point in deoxlang is IEEE with no contraction unless `fma` is written
+point in deox is IEEE with no contraction unless `fma` is written
 (SPEC §4.3), so a solve gives the same bits on every target and under
 both backends, and the tests hold the C and LLVM backends to equal
 results, not a tolerance. Radau's linear systems use std/linalg's
@@ -335,7 +335,7 @@ follow the same pattern and are left until someone asks, except that
 
 ### The portable code
 
-Every function has a deoxlang implementation, which is the one a
+Every function has a deox implementation, which is the one a
 program gets unless it is built with BLAS, and the reference every
 BLAS test is compared with:
 
@@ -397,7 +397,7 @@ without libvulkan.
 Why at build time:
 
 - **No global to set.** gonum's `blas64.Use` is a global, and a
-  package-level `let mut` in deoxlang may hold only a trivially
+  package-level `let mut` in deox may hold only a trivially
   copyable value, unsynchronised (SPEC §8): an interface value with
   the implementation cannot be one. A choice made once, before the
   program exists, needs no synchronisation.
@@ -503,7 +503,7 @@ let d = a.matmul_dense(t)              // by a Tensor[f64] of rank 2
 
 Where it lives: `std/linalg/sparse` imports std/tensor for the dense
 conversions and products and std/linalg for nothing; std/ode imports
-it for BDF. Like std/linalg's portable code, it is deoxlang only, with
+it for BDF. Like std/linalg's portable code, it is deox only, with
 the same bits on every target and backend. SuiteSparse and SuperLU,
 the libraries SciPy and Julia call, are an open question for a `-with`
 build, as BLAS was for std/linalg.
@@ -740,7 +740,7 @@ let l = interp.linear(xs[..], ys[..])?
 - **Cubic splines** as SciPy's `CubicSpline`, with `Bc.NotAKnot` by
   default, `Bc.Natural` and `Bc.Clamped(d0, dn)` for the end slopes.
   The system is tridiagonal but for not-a-knot's two rows, solved by
-  a banded elimination in deoxlang where SciPy calls LAPACK's
+  a banded elimination in deox where SciPy calls LAPACK's
   `gbsv`, so the coefficients agree within a few ulps, not bits.
 - **PCHIP** as SciPy's `PchipInterpolator`: each node's slope the
   weighted harmonic mean of its neighbouring secants, zero where they
@@ -828,7 +828,7 @@ toolchains, the command, the best of five runs, and a table per kind.
 NumPy and C with CBLAS call the same OpenBLAS as `-with blas`, so
 those three columns measure what each language costs around one
 library call, and the portable column against the plain C one
-measures deoxlang's own loops. GFLOP/s are given for `gemm` and
+measures deox's own loops. GFLOP/s are given for `gemm` and
 `gemv`, time for the rest.
 
 **ODE solvers**, each to `rtol` `1e-6` and `1e-10`, with the error
@@ -842,7 +842,7 @@ against a reference solution at the end point:
   steps, beside bench/nbody's symplectic loop.
 
 Against `scipy.integrate.solve_ivp` (`RK45`, `Radau`) and a plain C
-transliteration of the deoxlang code in `bench/numerics/c`, written
+transliteration of the deox code in `bench/numerics/c`, written
 for this benchmark as bench/wordcount's versions are. The table gives
 time, steps and evaluations. The same method with the same controller
 takes about the same steps in SciPy and in deox, which checks the
@@ -1026,7 +1026,7 @@ a shape mismatch is in std/tensor.
      is taken only from a slice that may be written (SPEC §11.19), so
      what BLAS only reads is copied first: n² numbers against gemm's
      n³ operations.
-   - **`gemv`'s deoxlang code is a dot product per row in order**, not
+   - **`gemv`'s deox code is a dot product per row in order**, not
      the `Simd` kernels; `gemm`'s is std/tensor's `matmul`.
    - **An eigenvector of a complex eigenvalue** is defined up to a
      complex factor, which differs between the builds. `Eig.vector(k)`
@@ -1053,7 +1053,7 @@ a shape mismatch is in std/tensor.
    7 by 7 matrix of full rank with complex pairs, the residuals within
    1e-12 and the sum of the eigenvalues the trace. `blas_test.dx`,
    under `-with blas`, holds LAPACK's `solve`, `eigh` and `eig` to the
-   deoxlang code's answers in the same build, within 1e-10, 1e-13 and
+   deox code's answers in the same build, within 1e-10, 1e-13 and
    1e-12. std/linalg/blas's tests call each binding on a small
    matrix. std/tensor's `blas_test.dx` holds a 70 by 64 by 66 product
    on BLAS within `k ε` of the kernels', and different in some last
@@ -1645,7 +1645,7 @@ a shape mismatch is in std/tensor.
   file says it another way, is for step 3 to settle, as std/gpu's
   step 8 settled Vulkan on macOS.
 - **The name of `-with`.** `-with blas` and `with("blas")` read well,
-  but `with` is a keyword in deoxlang's statements. `-feature` and
+  but `with` is a keyword in deox's statements. `-feature` and
   `feature("blas")` are the alternative, which Cargo's users know.
 - **Tensors with units.** `Tensor[T: numeric]` does not take
   `f64[si.m]`, since a number with a unit is not `numeric`

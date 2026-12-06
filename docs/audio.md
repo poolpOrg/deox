@@ -4,17 +4,17 @@ Status: built, in seven steps: this page, `std/audio` on ALSA and
 CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in
 examples/clap, output and input on Android through AAudio (#742), and
 examples/tone.dx, which plays on all three. Each *Done* paragraph says what was built and how it
-is tested. It was written to find out whether a deoxlang program can
+is tested. It was written to find out whether a deox program can
 make and take sound through the system's own API, with the audio
 callback checked by `@realtime` from its first line to the last, and
-whether a plug-in in deoxlang can run inside another program's audio
+whether a plug-in in deox can run inside another program's audio
 thread: both can.
 
 Issue: [#464](https://github.com/poolpOrg/deox/issues/464).
 
 ## Why
 
-The site tells an audio or DSP engineer two things deoxlang does not
+The site tells an audio or DSP engineer two things deox does not
 do yet (htdocs/for-you.html, htdocs/security.html): std has no audio
 I/O and no plug-in format, so a program binds PortAudio, CoreAudio or
 JACK through their C headers; and `@realtime` refused locks, system
@@ -61,7 +61,7 @@ dependency to install.
   parameter changes among them). VST3 is a C++ COM-like ABI under its
   own licence, and AU is Apple's.
 
-What deoxlang can add is what none of these check: that everything
+What deox can add is what none of these check: that everything
 the callback reaches keeps the audio thread's rules, through every
 call, std and C included, and that its loops end.
 
@@ -357,7 +357,7 @@ thread is no task of the plug-in's.
      pointer and touch no memory.
    - Not done yet: `Duplex`, input on macOS, a device by name on macOS,
      the example that plays a tone, and a guest made before the device
-     starts. On Linux the thread std makes calls into deoxlang first
+     starts. On Linux the thread std makes calls into deox first
      with nothing due, so the guest is made before the first block.
      CoreAudio's first render callback still makes it, an allocation
      on the I/O thread once per stream (open questions).
@@ -398,7 +398,7 @@ thread is no task of the plug-in's.
    most `n` rounds; before a function, at most `n` calls of itself
    under one another, which `@nopanic` then allows, and the stack
    bound counts `n` frames. Mutual recursion stays refused. The
-   parser, the formatter, the front end in deoxlang and the
+   parser, the formatter, the front end in deox and the
    tree-sitter grammar read and write it. `deox test -effects` counts
    rounds and frames and aborts past the bound, in both backends
    (`dx_fx_bound`, `dx_fx_depth`). It is tested by

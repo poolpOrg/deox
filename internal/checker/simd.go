@@ -24,6 +24,8 @@ func laneInstead(b *types.Basic) string {
 		return "i64"
 	case types.Uint, types.Size:
 		return "u64"
+	case types.Float:
+		return "f64"
 	case types.I128:
 		return "i64"
 	case types.U128:
@@ -705,7 +707,7 @@ func (c *Checker) simdLaneCall(callee *operand, e *ast.CallExpr) *operand {
 // simdFromBits checks Simd[T, N].from_bits(v): the bits of v, a Simd
 // of the same width, under t's lanes. Lane i of the result is what a
 // little-endian target's memory holds at its bytes, as on every target
-// deoxlang has, so a Simd[u8, 16] is a Simd[u32, 4] of four
+// deox has, so a Simd[u8, 16] is a Simd[u32, 4] of four
 // little-endian words. Float lanes are the common case, from the
 // unsigned integers of their width, which is what an untyped argument
 // is taken as.

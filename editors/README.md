@@ -1,6 +1,6 @@
 # Editor support
 
-Two things make an editor useful for deoxlang, and they are separate.
+Two things make an editor useful for deox, and they are separate.
 
 **The language server.** `deox lsp` speaks the Language Server
 Protocol on standard input and output. It is the compiler's own parser,
@@ -229,6 +229,9 @@ goes through the server:
   }
 }
 ```
+
+The extension is named `deox`: one installed under its earlier name is
+uninstalled first.
 
 What is under `lsp.deox.settings` is sent to the server as its
 configuration. The extension's Rust type-checks against
