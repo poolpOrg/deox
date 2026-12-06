@@ -18,7 +18,7 @@ the test suite compiles.
 | `def square(x: int) -> int:` | `fn square(x: int) -> int { return x * x }` |
 | `def dial(addr, timeout=30):`, `dial(a, timeout=5)` | `fn dial(addr: string, timeout: int = 30)`, `dial(a, timeout: 5)` |
 | `def total(*xs):`, `total(*numbers)` | `fn total(xs: ..int) -> int`, `total(..numbers)` |
-| `xs = []` | `let mut xs = List[int]()` |
+| `xs = []` | `let mut xs = [int][]` |
 | `xs.append(3)` | `xs.push(3)` |
 | `n = len(xs)` | `let n = xs.len()` |
 | `last = xs[-1]` | `let last = xs[n - 1]` |
@@ -26,12 +26,12 @@ the test suite compiles.
 | `xs.sort()` | `xs.sort(fn(a, b) { return a < b })` |
 | `squares = [v * v for v in xs]` | `let squares = xs.map(fn(v) => v * v)` |
 | `evens = [v for v in range(10) if v % 2 == 0]` | `collect(filter(range(0, 10), fn(v) => v % 2 == 0))` |
-| `ages = {}` | `let mut ages = Map[string, int]()` |
+| `ages = {}` | `let mut ages = [string, int]{}` |
 | `ages["ada"] = 36` | `ages["ada"] = 36` |
 | `age = ages.get("bob", 0)` | `let age = ages.get("bob") or 0` |
 | `if "ada" in ages:` | `if ages.contains("ada") {` |
 | `for k, v in ages.items():` | `for (k, v) in ages {` |
-| `seen = set()` | `let mut seen = Set[string]()` |
+| `seen = set()` | `let mut seen = [string]{}` |
 | `for i in range(5):` | `for i in 0..5 {` |
 | `for v in xs:` | `for v in xs {` |
 | `for i, v in enumerate(xs):` | `for (i, v) in enumerate(xs.copy().into_iter()) {` |
@@ -90,7 +90,7 @@ bytes: `s.len()` counts bytes and `s[0]` is a byte, so `"é".len()` is 2.
 `strings.runes(s)` walks the characters when that is what you want.
 
 Smaller differences: a default is evaluated at each call that needs it,
-not once when the function is defined, so `items: List[int] = List()`
+not once when the function is defined, so `items: List[int] = []`
 is a new list every time; there are no keyword-only arguments and no
 `**kwargs`; there is no inheritance, an `interface` and an `enum` cover
 its uses; a `Map` is walked in no fixed order; and a test is a function

@@ -33,7 +33,7 @@ import "archive/zip"
 import "compress/zstd"
 
 fn words(n: int) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for i in 0..n { out.push(f"word{i % 97}") }
     return out
 }
@@ -137,7 +137,7 @@ fn words(n: int) -> List[string] {
 @bench fn map_insert_get_1k(n: int) {
     let ws = words(1000)
     for _ in 0..n {
-        let mut m = Map[string, int]()
+        let mut m = [string, int]{}
         for i in 0..ws.len() { m.insert((ws.get(i) or "").copy(), i as int) }
         let mut hits = 0
         for i in 0..ws.len() { if m.contains(ws.get(i) or "") { hits += 1 } }
@@ -147,7 +147,7 @@ fn words(n: int) -> List[string] {
 
 @bench fn list_sort_1k(n: int) {
     for _ in 0..n {
-        let mut xs = List[int]()
+        let mut xs = [int][]
         let mut v = 12345
         for _ in 0..1000 {
             v = (v * 1103515245 + 12345) % 2147483648

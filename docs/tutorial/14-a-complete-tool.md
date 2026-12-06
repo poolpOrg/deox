@@ -36,7 +36,7 @@ they are an enum and not a status code with magic values.
 /// The URLs of a list file: one per line, blank lines and # comments skipped.
 fn read_list(path: string) -> Result[List[string], Error] {
     let text = os.read_file(path).wrap(f"reading {path}")?
-    let mut urls = List[string]()
+    let mut urls = [string][]
     for line in strings.lines(text) {
         let url = strings.trim_space(line)
         if url.len() == 0 || strings.starts_with(url, "#") { continue }
@@ -78,7 +78,7 @@ the check, so it becomes an `Outcome`.
 fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -> List[Check] {
     let slots = chan ()(jobs as size)
     let results = chan (size, Check)(urls.len())
-    let mut checks = List[Check]()
+    let mut checks = [Check][]
     for i in 0..urls.len() {
         checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })
     }
@@ -114,10 +114,10 @@ finishes first.
 ```dx part=code/14_urlcheck.dx
 /// The report as JSON. with_times is off in the self-test, whose output is fixed.
 fn report(checks: List[Check], with_times: bool) -> json.Value {
-    let mut rows = List[json.Value]()
+    let mut rows = [json.Value][]
     let mut failed = 0
     for c in checks {
-        let mut row = Map[string, json.Value]()
+        let mut row = [string, json.Value]{}
         row["url"] = json.Value.String(c.url.copy())
         row["ok"] = json.Value.Bool(c.outcome.ok())
         match c.outcome {
@@ -129,7 +129,7 @@ fn report(checks: List[Check], with_times: bool) -> json.Value {
         if !c.outcome.ok() { failed += 1 }
         rows.push(json.Value.Object(row))
     }
-    let mut top = Map[string, json.Value]()
+    let mut top = [string, json.Value]{}
     top["checked"] = json.Value.Number(checks.len() as f64)
     top["failed"] = json.Value.Number(failed as f64)
     top["results"] = json.Value.Array(rows)
