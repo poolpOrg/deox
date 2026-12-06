@@ -10,8 +10,13 @@ fn (c: mut Counter) bump() => c.n += 1
 fn main() {
     let a = ref mut Counter{ name: "hits", n: 0 }
     let b = a.copy()
-    let name = a.name  // borrows through a until the end of main
-    print(f"{name}")
-    b.bump()  // modifies through b: trap
-    print("unreachable")
+    // The binding borrows through a for the arm; a let of the name
+    // would be a copy (SPEC §2.3).
+    match a.name {
+        name => {
+            print(f"{name}")
+            b.bump()  // modifies through b: trap
+            print("unreachable")
+        }
+    }
 }

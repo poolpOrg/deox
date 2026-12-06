@@ -14,9 +14,14 @@ fn noisy(n: int) -> Noisy => Noisy{ name: f"fresh-noisy-value-{n}" }
 
 fn set_keep(x: mut Noisy, k: ref mut M) {
     print("called")
-    let b = k.a.name  // a borrow of the object the caller holds: trap
-    x = noisy(2)
-    print(b)
+    // The binding borrows the object the caller holds: trap. A let of
+    // the name would be a copy (SPEC §2.3).
+    match k.a.name {
+        b => {
+            x = noisy(2)
+            print(b)
+        }
+    }
 }
 
 fn main() {

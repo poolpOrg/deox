@@ -1,0 +1,39 @@
+// A let of a value read through a ref mut handle is a copy from the
+// start (SPEC §2.3): a change of the object through any handle, seen
+// by the checker or not, leaves the let as it was and does not trap.
+struct Node {
+    value: string
+    hits: int
+    tags: List[string]
+}
+
+fn bump(node: ref mut Node) {
+    node.hits += 1
+    node.value = f"changed {node.hits}"
+    node.tags.push("late")
+}
+
+fn first(node: ref mut Node) -> string {
+    let value = node.value
+    bump(node)
+    return value
+}
+
+fn main() {
+    let node = ref mut Node{ value: "first", hits: 0, tags: ["a", "b"] }
+    let other = node.copy()
+    let value = node.value
+    let tags = node.tags
+    let (v, n) = (node.value, node.hits)
+    let head = node.tags.get(0) or return
+    bump(other)
+    other.value = "assigned"
+    other.tags.clear()
+    print(f"{value} {tags.len()} {v} {n} {head}")
+    print(f"{node.value} {node.hits} {node.tags.len()}")
+    let mut all = ""
+    for k in 0..50 {
+        all = first(node)
+    }
+    print(f"{all} {node.hits}")
+}
