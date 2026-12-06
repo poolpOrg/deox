@@ -67,7 +67,7 @@ pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string
         for f in fields[T] {
             let key = f.tag("peg") or f.name
             let ns = if key == "-" { [int][] } else { t.children_labelled(n, key) }
-            let path = if key == "-" { f.name.copy() } else { key.copy() }
+            let path = if key == "-" { f.name } else { key }
             f: match type f.type {
                 string            => t.text(single(t, n, path, key, ns)?, input)
                 bool              => ns.len() > 0
@@ -119,7 +119,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
                 return Ok(v{
                     for p in fields[v] {
                         let unnamed = is_unnamed(p.name)
-                        let path = if unnamed { v.name.copy() } else { f"{v.name}.{p.name}" }
+                        let path = if unnamed { v.name } else { f"{v.name}.{p.name}" }
                         let mut ns = [int][]
                         if unnamed { ns.push(c) } else { ns = t.children_labelled(c, p.name) }
                         p: match type p.type {
@@ -162,7 +162,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
         }
     }
     let mut names = [string][]
-    for v in variants[T] { names.push(v.name.copy()) }
+    for v in variants[T] { names.push(v.name) }
     let mut alts = ""
     for i in 0..names.len() {
         if i > 0 { alts.push(" / ") }
@@ -217,9 +217,9 @@ fn single(t: Tree, n: int, path: string, key: string, ns: List[int]) -> int! {
     if ns.len() == 1 { return Ok(ns.get(0) or 0) }
     if ns.len() == 0 {
         if key == "-" {
-            return Err(Mismatch(path: path.copy(), msg: "is left out by its peg tag, and only an Option, a List or a bool can be decoded without a node"))
+            return Err(Mismatch(path: path, msg: "is left out by its peg tag, and only an Option, a List or a bool can be decoded without a node"))
         }
-        return Err(Mismatch(path: path.copy(), msg: f"is missing: {what(t, n)} has no child labelled {key}; label one in the grammar, {key}:..., or make the field an Option"))
+        return Err(Mismatch(path: path, msg: f"is missing: {what(t, n)} has no child labelled {key}; label one in the grammar, {key}:..., or make the field an Option"))
     }
     return Err(many(t, n, path, key, ns))
 }
@@ -231,11 +231,11 @@ fn optional(t: Tree, n: int, path: string, key: string, ns: List[int]) -> int?! 
 }
 
 fn many(t: Tree, n: int, path: string, key: string, ns: List[int]) -> Error {
-    return Mismatch(path: path.copy(), msg: f"is given {ns.len()} times: {what(t, n)} has {ns.len()} children labelled {key}, and the field takes one; make it a List")
+    return Mismatch(path: path, msg: f"is given {ns.len()} times: {what(t, n)} has {ns.len()} children labelled {key}, and the field takes one; make it a List")
 }
 
 // The error e, met at path inside a node.
-fn within(path: string, e: own Error) -> Error {
+fn within(path: string, e: Error) -> Error {
     return match own e {
         Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if inner[0] == '[' { path + inner } else { path + "." + inner }, msg: msg)
         other                => other

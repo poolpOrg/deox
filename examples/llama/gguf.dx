@@ -60,7 +60,7 @@ fn (c: mut Cursor) count() -> Result[int, string] {
 fn (c: mut Cursor) text() -> Result[string, string] {
     let n = c.count()?
     let at = c.take(n)?
-    return Ok(c.s[at..at + n].copy())
+    return Ok(c.s[at..at + n])
 }
 
 // The two's complement of the low bits of v, of a field of that many.
@@ -99,7 +99,7 @@ fn (c: mut Cursor) value(kind: u32) -> Result[Value, string] {
     }
 }
 
-fn read_gguf(file: own string) -> Result[Gguf, string] {
+fn read_gguf(file: string) -> Result[Gguf, string] {
     let mut c = Cursor{ s: file, at: 0 }
     let magic = c.u32()?
     if magic != 0x46554747 { return Err("not a GGUF file: it does not start with GGUF") }
@@ -157,7 +157,7 @@ fn (g: Gguf) texts(key: string) -> Result[List[string], string] {
         Some(Array(xs)) => {
             for x in xs {
                 match x {
-                    Text(s) => out.push(s.copy())
+                    Text(s) => out.push(s)
                     _       => return Err(f"{key} holds something other than strings")
                 }
             }

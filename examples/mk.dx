@@ -85,7 +85,7 @@ fn load(dir: string) -> Result[List[Task], MkError] {
                                     Some(c) => c.as_string() or return Err(Config(msg: f"task {name}: cmd must be a string"))
                                     None    => return Err(Config(msg: f"task {name} has no cmd"))
                                 }
-                                tasks.push(Task{ name: name.copy(), cmd: cmd, deps: strings_of(spec, "deps")?, inputs: strings_of(spec, "inputs")? })
+                                tasks.push(Task{ name: name, cmd: cmd, deps: strings_of(spec, "deps")?, inputs: strings_of(spec, "inputs")? })
                             }
                             None       => { }
                         }
@@ -117,7 +117,7 @@ fn load_cache(dir: string) -> Map[string, string] {
         Object(m) => {
             for k in m.keys() {
                 match m.get(k) {
-                    Some(x) => { if let Some(s) = x.as_string() { cache.insert(k.copy(), s) } }
+                    Some(x) => { if let Some(s) = x.as_string() { cache.insert(k, s) } }
                     None    => { }
                 }
             }
@@ -130,7 +130,7 @@ fn load_cache(dir: string) -> Map[string, string] {
 fn save_cache(dir: string, cache: Map[string, string]) -> Result[(), MkError] {
     let mut members = [string, json.Value]{}
     for k in cache.keys() {
-        members.insert(k.copy(), json.Value.String((cache.get(k) or "").copy()))
+        members.insert(k, json.Value.String((cache.get(k) or "")))
     }
     os.write_file(path.join(dir, ".mk-cache.json"), json.Value.Object(members).encode())?
     return Ok
@@ -175,20 +175,20 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     if let Some(h) = fresh {
         let same = shared.get(fn(s) => (s.cache.get(t.name) or "") == h)
         if same {
-            done <- Report{ name: t.name.copy(), outcome: UpToDate }
+            done <- Report{ name: t.name, outcome: UpToDate }
             return
         }
     }
     let start = time.now()
     let mut args = [string][]
     args.push("-c")
-    args.push(t.cmd.copy())
+    args.push(t.cmd)
     let mut command = process.command("sh", args)
-    command.dir = dir.copy()
+    command.dir = dir
     let mut child = match command.start() {
         Ok(c)  => c
         Err(e) => {
-            done <- Report{ name: t.name.copy(), outcome: Failed(status: -1, stderr: e.message()) }
+            done <- Report{ name: t.name, outcome: Failed(status: -1, stderr: e.message()) }
             return
         }
     }
@@ -204,7 +204,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     with s = task.scope() {
         let mut pipe = child.stderr()
         s.start(fn() {
-            drain(&pipe, errs.copy())
+            drain(&pipe, errs)
             return Ok
         })
         while let Some(line) = out.read_line() or None {
@@ -222,12 +222,12 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     })
     let took = time.since(start)
     if status == 0 {
-        if let Some(h) = fresh { shared.lock(fn(s) { s.cache.insert(t.name.copy(), h.copy()) }) }
-        done <- Report{ name: t.name.copy(), outcome: Ran(took: took) }
+        if let Some(h) = fresh { shared.lock(fn(s) { s.cache.insert(t.name, h) }) }
+        done <- Report{ name: t.name, outcome: Ran(took: took) }
     } else if shared.get(fn(s) => s.cancelled) {
-        done <- Report{ name: t.name.copy(), outcome: Killed }
+        done <- Report{ name: t.name, outcome: Killed }
     } else {
-        done <- Report{ name: t.name.copy(), outcome: Failed(status: status, stderr: strings.trim_space(stderr)) }
+        done <- Report{ name: t.name, outcome: Failed(status: status, stderr: strings.trim_space(stderr)) }
     }
 }
 
@@ -248,14 +248,14 @@ fn watch_interrupt(signals: chan os.Signal, shared: sync.Mutex[Shared]) {
 fn wanted(tasks: List[Task], names: List[string]) -> Result[Set[string], MkError] {
     let mut want = [string]{}
     let mut queue = Deque[string]()
-    for n in names { queue.push_back(n.copy()) }
+    for n in names { queue.push_back(n) }
     while let Some(n) = queue.pop_front() {
         if want.contains(n) { continue }
         let mut found = false
         for t in tasks {
             if t.name == n {
                 found = true
-                for d in t.deps { queue.push_back(d.copy()) }
+                for d in t.deps { queue.push_back(d) }
             }
         }
         if !found { return Err(Config(msg: f"no task named {n}")) }
@@ -283,25 +283,25 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 let mut blocker = ""
                 for d in t.deps {
                     match finished.get(d) {
-                        Some(ok) => { if !ok { blocker = d.copy() } }
+                        Some(ok) => { if !ok { blocker = d } }
                         None     => ready = false
                     }
                 }
                 if blocker.len() > 0 {
-                    finished.insert(t.name.copy(), false)
-                    reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: blocker) })
+                    finished.insert(t.name, false)
+                    reports.push(Report{ name: t.name, outcome: Blocked(by: blocker) })
                     left -= 1
                     continue
                 }
                 if !ready { continue }
                 if shared.get(fn(s) => s.cancelled) {
-                    finished.insert(t.name.copy(), false)
-                    reports.push(Report{ name: t.name.copy(), outcome: Killed })
+                    finished.insert(t.name, false)
+                    reports.push(Report{ name: t.name, outcome: Killed })
                     left -= 1
                     continue
                 }
-                running.insert(t.name.copy())
-                let job = Task{ name: t.name.copy(), cmd: t.cmd.copy(), deps: t.deps.copy(), inputs: t.inputs.copy() }
+                running.insert(t.name)
+                let job = Task{ name: t.name, cmd: t.cmd, deps: t.deps, inputs: t.inputs }
                 runs.start(fn() {
                     run_task(dir, job, shared, done)
                     return Ok
@@ -311,8 +311,8 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 // Nothing running and nothing startable: a dependency cycle.
                 for t in tasks {
                     if want.contains(t.name) && !finished.contains(t.name) {
-                        finished.insert(t.name.copy(), false)
-                        reports.push(Report{ name: t.name.copy(), outcome: Blocked(by: "a cycle") })
+                        finished.insert(t.name, false)
+                        reports.push(Report{ name: t.name, outcome: Blocked(by: "a cycle") })
                         left -= 1
                     }
                 }
@@ -325,7 +325,7 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 UpToDate => true
                 _        => false
             }
-            finished.insert(r.name.copy(), ok)
+            finished.insert(r.name, ok)
             reports.push(r)
             left -= 1
         }
@@ -347,9 +347,9 @@ fn describe(r: Report, times: bool) -> string {
 
 fn mk(dir: string, names: List[string]) -> Result[List[Report], MkError] {
     let tasks = load(dir)?
-    let mut requested = names.copy()
+    let mut requested = names
     if requested.len() == 0 {
-        for t in tasks { requested.push(t.name.copy()) }
+        for t in tasks { requested.push(t.name) }
     }
     let want = wanted(tasks, requested)?
     let shared = sync.mutex(Shared{ cache: load_cache(dir), pids: [int][], cancelled: false })
@@ -360,7 +360,7 @@ fn mk(dir: string, names: List[string]) -> Result[List[Report], MkError] {
     let guarded = shared.copy()
     watch.start(fn() { watch_interrupt(signals, guarded) })
     let reports = run(dir, tasks, want, shared.copy())
-    save_cache(dir, shared.get(fn(s) => s.cache.copy()))?
+    save_cache(dir, shared.get(fn(s) => s.cache))?
     return Ok(reports)
 }
 
@@ -442,7 +442,7 @@ fn main() -> ()! {
         return Ok
     }
     let mut names = [string][]
-    for i in 1..args.len() { names.push((args.get(i) or "").copy()) }
+    for i in 1..args.len() { names.push((args.get(i) or "")) }
     let reports = mk(os.cwd(), names)?
     let mut failed = false
     for r in reports {

@@ -18,7 +18,7 @@ import "time"
     let ch = chan int(0)
     let cell = sync.mutex(0)
     main_thread(fn() {
-        let tx = ch.copy()
+        let tx = ch
         let g = task.group()
         g.start(fn() { tx <- 7 })
         let v = <-ch or -1

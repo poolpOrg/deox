@@ -146,32 +146,32 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
         let never = chan int()
         let full = chan string()
         let stop = chan ()()
-        let (n1, c1) = (woken.copy(), never.copy())
+        let (n1, c1) = (woken.copy(), never)
         s.start(fn() {
             let got = <-c1
             return woke(n1, got == None, "receive")
         })
-        let (n2, c2) = (woken.copy(), full.copy())
+        let (n2, c2) = (woken.copy(), full)
         s.start(fn() {
             // The value is dropped, not left in the channel.
             c2 <- f"sent by {2}"
             return woke(n2, true, "send")
         })
-        let (n3, c3, f3) = (woken.copy(), never.copy(), full.copy())
+        let (n3, c3, f3) = (woken.copy(), never, full)
         s.start(fn() {
             select {
                 f3 <- "never taken" => panic("a send nobody receives went through")
                 v = <-c3            => return woke(n3, v == None, "select's first receive")
             }
         })
-        let (n4, c4) = (woken.copy(), never.copy())
+        let (n4, c4) = (woken.copy(), never)
         s.start(fn() {
             select {
                 <-c4     => panic("a receive nobody sends to went through")
                 <-done() => return woke(n4, cancelled(), "select's task.done() arm")
             }
         })
-        let (n5, f5) = (woken.copy(), full.copy())
+        let (n5, f5) = (woken.copy(), full)
         s.start(fn() {
             // Its one send is taken, and its value dropped.
             select {
@@ -183,7 +183,7 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
             time.sleep(time.minute)
             return woke(n6, true, "sleep")
         })
-        let (n7, st7) = (woken.copy(), stop.copy())
+        let (n7, st7) = (woken.copy(), stop)
         s.start(fn() {
             return woke(n7, !time.sleep_or(time.minute, st7), "sleep_or")
         })
@@ -219,7 +219,7 @@ fn parse(text: string) -> int! {
     let words = ["one", "", "three"]
     with s = scope() {
         for w in words {
-            let word = w.copy()
+            let word = w
             s.start(fn() {
                 let n = parse(word)?
                 return Ok(n)
@@ -237,11 +237,11 @@ fn parse(text: string) -> int! {
     let mut hs = [Handle[List[string]]][]
     with s = scope() {
         for n in names {
-            let name = n.copy()
+            let name = n
             hs.push(s.start(fn() {
                 let mut l = [string][]
                 for i in 0..3 { l.push(f"{name}{i}") }
-                l.push(name.copy())
+                l.push(name)
                 return Ok(l)
             }))
         }
@@ -497,7 +497,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
             }
             s.start(fn() {
                 let mut out = [string][]
-                for w in words { out.push(w.copy() + "!") }
+                for w in words { out.push(w + "!") }
                 shouted = out
                 return Ok
             })
@@ -507,7 +507,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
         while let Some(h) = hs.pop() { total += h.take() }
         assert(total == 374, f"{total} letters")
         // Made by the task, now the frame's: copied and dropped here.
-        let again = shouted.copy()
+        let again = shouted
         assert(again.len() == 64 && again[63] == "word63!", "the task's list")
     }
     return Ok
@@ -558,7 +558,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     let out = chan int(4)
     let g = group()
     for i in 0..4 {
-        let c = out.copy()
+        let c = out
         g.start(fn() { c <- i + 1 })
     }
     g.wait()
@@ -572,7 +572,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     let ended = chan bool(1)
     {
         let g = group()
-        let c = ended.copy()
+        let c = ended
         // Would sleep an hour: cancelled by the drop, it returns early.
         g.start(fn() {
             time.sleep(time.hours(1))
@@ -590,8 +590,8 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
     let g = group()
     let jobs = chan int(1)
     let got = chan int(1)
-    let c = got.copy()
-    let j = jobs.copy()
+    let c = got
+    let j = jobs
     g.start(fn() { c <- (<-j) or -1 })
     g.cancel()
     g.wait()
@@ -601,7 +601,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
 
 @test fn a_group_dropped_by_its_own_task_does_not_wait_for_itself() {
     let done = chan ()(1)
-    let tell = done.copy()
+    let tell = done
     {
         let g = group()
         let mine = g.copy()
