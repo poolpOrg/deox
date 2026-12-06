@@ -107,11 +107,16 @@ jobs:
         uses: ./.github/actions/go
         with:
           name: fast
+      # The fast job's list (ci.yml), whose last shard runs the same
+      # internal/tutorial on main: the docs' programs link and run what
+      # the library binds, the Vulkan loader and lavapipe among them
+      # (docs/chapters/kernels.md's saxpy). With fewer, a change to the
+      # docs alone failed where main passed.
       - if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
         uses: ./.github/actions/apt
         with:
           name: fast
-          packages: gcc git libssl-dev libsqlite3-dev python3
+          packages: gcc git libssl-dev libsqlite3-dev python3 libvulkan-dev libasound2-dev mesa-vulkan-drivers spirv-tools valgrind
       # The npm packages below need Node, which the self-hosted runners'
       # image has not; GitHub's has it, and this is then quick.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
