@@ -38,7 +38,63 @@ the server, and builds the playground.
   a hello world through the new service, and puts the previous binaries
   back when that fails; that commit is then left alone until main moves
   again. To rebuild now: `/opt/deox/bin/update-playground -f`.
+  After each build it cuts its Go build cache back to its newest
+  entries, and it starts no build on a disk that could not hold one
+  (below).
 - **The configuration** here: run `setup.sh` again (above).
+
+## When the disk fills
+
+The server's disk is small, 7.9 GiB, and on 2026-12-06 it filled: the
+playground's Go build cache had grown to 3.6 GiB, one build of each new
+main at a time, and from then on every pull of the site failed with
+"No space left on device", so deox.cc served the pages of some hours
+before while everything looked up. Three things are in place since.
+
+- **The build cache is bounded.** After each build
+  `update-playground` cuts `/var/lib/deox-build/cache` back to 768 MiB
+  when it is over 1 GiB, deleting the entries no recent build used. The
+  module cache beside it, `/var/lib/deox-build/go`, is kept: it is what
+  a build would download again.
+- **No build starts on a disk that cannot hold it.** Under 1 GiB free,
+  `update-playground` first cuts the build cache back, and if that
+  does not free enough it builds nothing, says why, and ends with an
+  error, so `systemctl --failed` lists `deox-play-update`. The site
+  keeps being pulled: its unit is another.
+- **A warning comes first.** Under 2 GiB free, every run of
+  `update-playground`, one a minute, logs a warning.
+
+To see where the disk stands:
+
+    /opt/deox/bin/update-playground disk
+    journalctl -p warning -u deox-play-update --since today
+    systemctl --failed
+    df -h /
+
+The first prints what is free, the sizes of the build cache, the
+module cache and the source, and whether a build would be refused. The
+second shows the warnings and the refusals, with systemd's own line
+for a run that failed: the script logs nothing else as a warning.
+
+What to clear, the safest first:
+
+    /opt/deox/bin/update-playground trim     # the build cache, to 768 MiB
+    journalctl --vacuum-size=50M             # the journal
+    apt-get clean                            # downloaded packages
+    rm -rf /var/lib/deox-build/cache         # the whole build cache
+
+Removing the whole build cache costs one slow build, a few minutes; it
+loses nothing else. `/var/lib/deox-build/go` can go too, at the cost of
+downloading the Go modules and toolchain again. Then
+`systemctl start deox-site` pulls the site at once.
+
+The site's checkout, `/srv/deox/site`, holds one commit of the branch
+`site` and drops the one it replaces at each pull, so it stays the size
+of the site. The journal is capped at 100 MiB
+(`systemd/journald-deox.conf`).
+
+`deploy/test-update-playground.sh` tries the script's part in this on a
+directory made for the purpose, with no server and no build.
 
 ## TLS
 
@@ -77,10 +133,19 @@ it answers with runs in the visitor's browser, not here. On the server:
 | What | Where |
 | --- | --- |
 | The site, the branch `site` | `/srv/deox/site` (user `deox-site`) |
-| The source the playground is built from | `/srv/deox/src` (user `deox-build`), build cache in `/var/lib/deox-build` |
+| The source the playground is built from | `/srv/deox/src` (user `deox-build`) |
+| The build's state | `/var/lib/deox-build`: the Go build cache in `cache`, bounded; the module cache in `go`; the binaries just built in `out` |
 | `deox`, `deox-play`, `deox-sandbox`, `update-playground` | `/opt/deox/bin`; the commit built in `/opt/deox/REVISION` |
 | The wasi-sdk sysroot and binaryen | `/opt/deox/toolchain` |
 | nginx | `/etc/nginx/sites-available/deox.cc`, `/etc/nginx/snippets/deox-tls.conf` |
 | The units | `/etc/systemd/system/deox-{play,site,play-update}.*` |
 | The certificate | `/etc/letsencrypt/live/deox.cc` |
 | Logs | `journalctl -u deox-play`, `-u deox-site`, `-u deox-play-update`; `/var/log/nginx` |
+
+Sizes seen on 2026-12-06, when the disk (`/`, 7.9 GiB) was full:
+
+| What | Size |
+| --- | --- |
+| `/var/lib/deox-build`, almost all of it the build cache | 3.6 GiB, unbounded then; now cut to 768 MiB when over 1 GiB |
+| `/srv/deox/site/.git` | 37 MiB |
+| The journal | 50 MiB; capped at 100 MiB now |

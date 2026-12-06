@@ -1,6 +1,12 @@
 # Publishes the site: .github/workflows/site.yml commits the built site
 # to the branch `site`, and this takes its last commit. nginx serves
 # /srv/deox/site/htdocs as it is.
+#
+# The checkout holds one commit, and is kept at that: when the pull
+# brought a new one, the commit it replaces is dropped at once (its
+# reflog entry, then a gc that prunes now). `git gc --auto` kept every
+# replaced commit's files for two weeks, about what each pull changed,
+# so the checkout grew with every build of the site.
 [Unit]
 Description=Pull the deox website from the branch site
 After=network-online.target
@@ -11,9 +17,10 @@ Type=oneshot
 User=deox-site
 Group=deox-site
 WorkingDirectory=/srv/deox/site
-ExecStart=/usr/bin/git fetch -q --depth 1 origin site
-ExecStart=/usr/bin/git reset -q --hard FETCH_HEAD
-ExecStart=/usr/bin/git gc -q --auto
+# A dollar is written twice here: systemd takes one for itself.
+ExecStart=/bin/sh -c 'old=$$(git rev-parse -q --verify HEAD || true); \
+	git fetch -q --depth 1 origin site && git reset -q --hard FETCH_HEAD || exit 1; \
+	[ "$$old" = "$$(git rev-parse HEAD)" ] || { git reflog expire --expire=now --all && git gc -q --prune=now; }'
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
