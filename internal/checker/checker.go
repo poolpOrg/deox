@@ -630,6 +630,12 @@ func (c *Checker) declareUniverse() {
 		tn.Type = b
 		c.universe.Insert(b.Name, tn)
 	}
+	if types.FloatIsF64 {
+		// The window of step 5e: float names f64 itself.
+		tn := types.NewTypeName("float", token.Pos{}, nil)
+		tn.Type = types.Typ[types.F64]
+		c.universe.Insert("float", tn)
+	}
 	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
