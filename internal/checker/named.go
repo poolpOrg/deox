@@ -84,6 +84,10 @@ func (c *Checker) namedConversion(callee *operand, e *ast.CallExpr) *operand {
 	if x.mode == invalid {
 		return x
 	}
+	if t == types.Typ[types.Invalid] {
+		// The type is refused already, as x as size is: once is enough.
+		return c.invalidOp(e.At)
+	}
 	if x.isUntyped() {
 		x.typ = c.assignTo(x, hint, "conversion", x.pos)
 	}

@@ -16,7 +16,7 @@
     ok: u8
     flag: bool                                      // ERROR "field flag of the @wire struct Kinds is bool, whose byte read from the wire could be neither 0 nor 1: write u8, and compare it with 0"
     n: int                                          // ERROR "field n of the @wire struct Kinds is int, an ordinary number and never a format's field: write i64, or the width the format gives, such as i32"
-    len: size                                       // ERROR "field len of the @wire struct Kinds is int, an ordinary number and never a format's field: write i64, or the width the format gives, such as i32"
+    len: int                                       // ERROR "field len of the @wire struct Kinds is int, an ordinary number and never a format's field: write i64, or the width the format gives, such as i32"
     name: string                                    // ERROR "field name of the @wire struct Kinds is string, which owns memory, and a byte form holds only bits: a field of a @wire struct is a fixed-width integer (u8 to u64, i8 to i64), f32 or f64, a @bits struct, another @wire struct, or an array of these"
     big: u128                                       // ERROR "field big of the @wire struct Kinds is u128, and a word of a format is at most 64 bits: write two u64 fields, or [16]u8"
     w: Wide                                         // ERROR "field w of the @wire struct Kinds is Wide, a @bits(u128) struct, and a word of a format is at most 64 bits: split it into two @bits(u64) fields"

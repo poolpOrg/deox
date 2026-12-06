@@ -67,7 +67,7 @@ the program can reach. What the `goto cleanup` idiom does by hand is
 (`ref`, `ref mut`), not a convention in a comment.
 
 **Arithmetic does not do things silently.** There are no implicit
-conversions, not even between `int` and `size`; a narrowing conversion
+conversions, not even between `int` and `i64`; a narrowing conversion
 such as `u8(x)` panics when the value does not fit, and `u8.truncate`
 is the cast you were used to. Signed and unsigned overflow both panic;
 `wrapping_add` and friends are for when you mean it. And the operator

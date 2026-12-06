@@ -293,7 +293,7 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 	c, d, fn := k.c, fd.decl, fd.obj
 	switch {
 	case d.Receiver != nil || d.Owner != nil:
-		c.errorf(d.At, "a kernel is a top-level function, and %s is a method: write it as fn %s(i: size, ...), its receiver a parameter", d.Name, d.Name)
+		c.errorf(d.At, "a kernel is a top-level function, and %s is a method: write it as fn %s(i: int, ...), its receiver a parameter", d.Name, d.Name)
 		return false
 	case d.Extern != "" || d.Body == nil:
 		c.errorf(d.At, "a kernel has a body: @kernel goes before a function written in deoxlang")
@@ -306,7 +306,7 @@ func (k *kernelPass) signature(fd *funcDecl) bool {
 	}
 	ok := true
 	if len(fn.Sig.Params) == 0 || fn.Sig.Params[0].Mode != ast.Borrow || !types.Identical(fn.Sig.Params[0].Type, types.Typ[types.Size]) {
-		c.errorf(d.At, "a kernel's first parameter is its invocation's index: write @kernel fn %s(i: size, ...)", d.Name)
+		c.errorf(d.At, "a kernel's first parameter is its invocation's index: write @kernel fn %s(i: int, ...)", d.Name)
 		ok = false
 	}
 	if fn.Sig.Result != nil && !types.Identical(fn.Sig.Result, types.Unit) {

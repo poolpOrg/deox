@@ -57,7 +57,7 @@ fn main() {
     print(f"u16 {u16.pow(two as u16, 15)} {u16.wrapping_pow(2, 16)} {u16.saturating_pow(2, 16)} {(u16.checked_pow(2, 16) or 0)} {(u16.checked_pow(255, 2) or 0)}")
     print(f"u32 {u32.pow(two as u32, 31)} {u32.wrapping_pow(2, 32)} {u32.saturating_pow(2, 32)} {(u32.checked_pow(2, 32) or 0)} {(u32.checked_pow(65535, 2) or 0)}")
     print(f"u64 {u64.pow(two, 63)} {u64.pow(10, 19)} {u64.wrapping_pow(2, 64)} {u64.saturating_pow(10, 20)} {(u64.checked_pow(10, 20) or 0)}")
-    print(f"uint {uint.pow(two as uint, 63)} {uint.saturating_pow(2, 64)} size {int.pow(two as int, 62)} {(int.checked_pow(2, 64) or 0)}")
+    print(f"uint {u64.pow(two as u64, 63)} {u64.saturating_pow(2, 64)} size {int.pow(two as int, 62)} {(int.checked_pow(2, 64) or 0)}")
     let u: u128 = 2
     print(f"u128 {u128.pow(u, 127) > 0} {u128.wrapping_pow(u, 128)} {u128.saturating_pow(u, 128) == u128.wrapping_sub(0, 1)} {u128.checked_pow(u, 128).is_none()}")
     // The edges of the exponent: 0, 1 and the largest u64.

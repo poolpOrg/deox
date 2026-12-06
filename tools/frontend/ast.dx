@@ -904,7 +904,7 @@ fn (n: Param) dump(depth: int, sb: mut string) {
     sb.push(")")
 }
 
-/// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: size`.
+/// TypeParam is a generic parameter: `T`, `T: Bound`, `T: A + B`, `N: int`.
 pub struct TypeParam {
     pub at: Pos
     pub name: string
@@ -1951,7 +1951,7 @@ fn (n: UnitParen) dump(depth: int, sb: mut string) {
 }
 
 /// ConstType is an integer constant written as a type argument, the 4 of
-/// `Simd[f32, 4]`: what a constant parameter `N: size` takes.
+/// `Simd[f32, 4]`: what a constant parameter `N: int` takes.
 pub struct ConstType {
     pub at: Pos
     pub lit: string

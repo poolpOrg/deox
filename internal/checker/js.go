@@ -98,7 +98,7 @@ func (c *Checker) checkJSSignature(fd *funcDecl) {
 }
 
 const (
-	jsNumbers     = "bool, i8 to i64, u8 to u64, int, uint, f32, f64"
+	jsNumbers     = "bool, i8 to i64, u8 to u64, int, f32, f64"
 	jsParamTypes  = jsNumbers + ", string, js.Value, []u8 or mut []u8"
 	jsResultTypes = jsNumbers + ", string, js.Value or js.Promise[T] of one of them or of ()"
 )

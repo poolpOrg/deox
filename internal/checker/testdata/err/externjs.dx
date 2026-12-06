@@ -3,7 +3,7 @@
 
 extern "js" fn now_ms() -> f64 // ERROR "now_ms is a JavaScript function, which a program has only when built for wasi/wasm32 and run in a page (deox web)"
 
-extern "rust" fn strlen(p: *u8) -> size // ERROR ": deoxlang calls C, extern"
+extern "rust" fn strlen(p: *u8) -> int // ERROR ": deoxlang calls C, extern"
 
 fn main() {
 }

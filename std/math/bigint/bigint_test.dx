@@ -13,7 +13,7 @@ fn h(s: string) -> Int => parse_hex(s) or panic(f"not hex: {s}")
     assert(f"{from_i128(-170141183460469231731687303715884105728)}" == "-170141183460469231731687303715884105728", "the least i128")
     assert(f"{from_u128(340282366920938463463374607431768211455)}" == "340282366920938463463374607431768211455", "the largest u128")
     assert(from_i8(-128) == from_int(-128) && from_u8(255) == from_u16(255) && from_i16(-1) == from_i32(-1), "the narrow types")
-    assert(from_size(7) == from_uint(7) && from_u32(7) == from_i64(7), "and the rest")
+    assert(from_size(7) == from_u64(7) && from_u32(7) == from_i64(7), "and the rest")
 }
 
 @test fn text() {
@@ -66,7 +66,7 @@ fn fails(s: string, base: int) -> bool {
     assert((top.to_i64() or 0) == 9223372036854775807 && bad(top.add(one()).to_i64()) && bad(top.add(one()).to_int()), "i64")
     assert((top.neg().sub(one()).to_i64() or 0) == -9223372036854775808 && bad(top.neg().sub(from_int(2)).to_i64()), "the least i64")
     assert((n("18446744073709551615").to_u64() or 0) == 18446744073709551615 && bad(n("18446744073709551616").to_u64()), "u64")
-    assert(bad(n("18446744073709551616").to_size()) && bad(n("-1").to_uint()), "size and uint")
+    assert(bad(n("18446744073709551616").to_size()) && bad(n("-1").to_u64()), "size and u64")
     let p127 = one().shl(127)
     assert(bad(p127.to_i128()) && (p127.neg().to_i128() or 0) == -170141183460469231731687303715884105728, "i128")
     assert((p127.sub(one()).to_i128() or 0) == 170141183460469231731687303715884105727, "the largest i128")

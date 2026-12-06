@@ -7,7 +7,11 @@ description: >-
   pull request alone (a merge group's, its queue branch alone), and
   a dozen of them, a quarter of a gigabyte each, filled the
   repository's ten and evicted main's (Gradle's, which an Android run
-  then fetched again from Maven Central until it was refused).
+  then fetched again from Maven Central until it was refused). A job on
+  a local runner (deox-local) neither restores nor saves it: the runner
+  keeps its own build cache from one job to the next, the download took
+  a minute or more of each job, and main's fast shard 2, which runs
+  there, saved 1.7 GB of the ten per push to main.
 
 inputs:
   name:
@@ -25,13 +29,13 @@ runs:
     - id: where
       shell: bash
       run: echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-    - if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    - if: ${{ runner.environment == 'github-hosted' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.where.outputs.gocache }}
         key: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-${{ hashFiles('go.mod', '**/*.go') }}
         restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ inputs.name }}-
-    - if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+    - if: ${{ runner.environment == 'github-hosted' && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.where.outputs.gocache }}

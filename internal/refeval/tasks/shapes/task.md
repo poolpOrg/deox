@@ -12,7 +12,7 @@ pub enum Shape {
 
 pub fn area(s: Shape) -> f64
 pub fn perimeter(s: Shape) -> f64
-pub fn largest(shapes: []Shape) -> Option[size]  // the index of the largest area; the first on a tie; None when empty
+pub fn largest(shapes: []Shape) -> Option[int]  // the index of the largest area; the first on a tie; None when empty
 ```
 
 Use 3.141592653589793 for pi, and Heron's formula for a triangle.

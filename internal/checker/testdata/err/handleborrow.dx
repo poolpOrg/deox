@@ -39,17 +39,17 @@ struct Pair {
 
 fn eat(h: own ref mut Noisy) { discard h }
 
-fn swap_in(h: mut ref mut Noisy, s: string) -> size {
+fn swap_in(h: mut ref mut Noisy, s: string) -> int {
     h = mk(77)
     return s.len()
 }
 
-fn use_both(s: string, k: ref mut Noisy) -> size {
+fn use_both(s: string, k: ref mut Noisy) -> int {
     k.name = f"renamed-{s.len()}"
     return s.len()
 }
 
-fn (n: Noisy) poke(k: ref mut Noisy) -> size {
+fn (n: Noisy) poke(k: ref mut Noisy) -> int {
     k.name = "poked"
     return n.name.len()
 }

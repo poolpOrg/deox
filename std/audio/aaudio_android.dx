@@ -52,6 +52,10 @@ const AAUDIO_STREAM_STATE_STOPPING: i32 = 9
 const STOP_WAIT_NS: i64 = 1000000000
 const SCHED_FIFO: ffi.c_int = 1
 
+/// The backend streams run on here: "aaudio", Android's AAudio. A program asks
+/// to know which devices it may name: "null" is ALSA's.
+pub fn backend() -> string => "aaudio"
+
 extern "c" fn AAudio_createStreamBuilder(builder: *mut *mut AAudioStreamBuilderStruct) -> i32
 extern "c" fn AAudioStreamBuilder_setDirection(builder: *mut AAudioStreamBuilderStruct, direction: i32)
 extern "c" fn AAudioStreamBuilder_setFormat(builder: *mut AAudioStreamBuilderStruct, format: i32)

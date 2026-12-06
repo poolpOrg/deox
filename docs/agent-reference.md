@@ -54,7 +54,7 @@ thousand tokens, that covers:
    precedence. Every keyword and every attribute appears.
 2. **The type system** in the terms an agent needs to write code that
    checks: the number types and what converts implicitly (nothing
-   between numbers), `size` for lengths and indices, `string`, which
+   between numbers), `int` for lengths and indices, `string`, which
    grows when it is `mut`, `Option` and `Result`, ownership in three sentences (a
    value has one owner, a parameter borrows unless it says `mut` or
    `move`, `&x` at the call site lends mutably), `ref T` handles, and

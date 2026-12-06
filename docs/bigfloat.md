@@ -82,7 +82,7 @@ One package, `std/math/bigfloat`, written in deoxlang over
 The precision is a type parameter, a number of bits:
 
 ```
-pub struct Float[P: size] {
+pub struct Float[P: int] {
     kind: Kind           // Zero, Finite, Inf or NaN
     neg: bool            // the sign, of a zero and an infinity too
     exp: i64             // the value is 0.m × 2^exp, for a Finite one

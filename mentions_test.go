@@ -159,7 +159,7 @@ func TestBareMentions(t *testing.T) {
 		{"a function marked @noblock, or\n@builtin, parks", []bareMention{{1, "@noblock"}, {2, "@builtin"}}},
 		{"## `@nopanic` and the checks", nil},
 		{"`@c @packed`, ``@a ` b``, and `@kernel(workgroup:\nN)` too", nil},
-		{"```\n@builtin pub fn name(s: string) -> size\n```\n", nil},
+		{"```\n@builtin pub fn name(s: string) -> int\n```\n", nil},
 		{"  ~~~~ dx\n@test fn t() { }\n  ~~~~\n@after", []bareMention{{4, "@after"}}},
 		{"| attr | meaning |\n|---|---|\n| @mmio | registers |", []bareMention{{3, "@mmio"}}},
 		{"| `@mmio` | registers |", nil},

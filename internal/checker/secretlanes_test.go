@@ -13,7 +13,7 @@ func TestSecretLanes(t *testing.T) {
 	// V stands for Simd[Secret[u32], 4], in the source and the messages.
 	const head = `struct Holds { v: V }
 fn same[T: equatable](a: T, b: T) -> bool { return a == b }
-fn f(a: V, b: V, p: Simd[u32, 4], s: Secret[u32], q: u32, n: size, ks: [4]Secret[u32], ps: [4]u32, buf: mut [8]Secret[u32], m: Mask[Secret[u32], 4]) {
+fn f(a: V, b: V, p: Simd[u32, 4], s: Secret[u32], q: u32, n: int, ks: [4]Secret[u32], ps: [4]u32, buf: mut [8]Secret[u32], m: Mask[Secret[u32], 4]) {
 `
 	cases := []struct {
 		name, body, want string

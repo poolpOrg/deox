@@ -1,7 +1,7 @@
-// math.exp_f32 and math.log_f32 in a kernel give the processor's bits,
-// on gpu.cpu() and on a Vulkan device opened with open_flushing(),
-// lavapipe in CI (docs/tensors.md, step 13); and the fast forms are
-// near them.
+// math.exp_f32, math.log_f32, math.expm1_f32 and math.tanh_f32 in a
+// kernel give the processor's bits, on gpu.cpu() and on a Vulkan device
+// opened with open_flushing(), lavapipe in CI (docs/tensors.md, steps
+// 13 and 20); and the fast forms are near them.
 
 import "math"
 
@@ -13,6 +13,16 @@ import "math"
 @kernel fn logs(i: int, xs: []f32, ys: mut []f32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = math.log_f32(xs[i])
+}
+
+@kernel fn expm1s(i: int, xs: []f32, ys: mut []f32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = math.expm1_f32(xs[i])
+}
+
+@kernel fn tanhs(i: int, xs: []f32, ys: mut []f32) {
+    if i >= xs.len() || i >= ys.len() { return }
+    ys[i] = math.tanh_f32(xs[i])
 }
 
 @kernel fn fasts(i: int, xs: []f32, ys: mut []f32, zs: mut []f32) {
@@ -39,14 +49,28 @@ fn sample() -> List[f32] {
     return xs
 }
 
+fn processor(name: string, x: f32) -> f32 {
+    match name {
+        "exp"   => return math.exp_f32(x)
+        "log"   => return math.log_f32(x)
+        "expm1" => return math.expm1_f32(x)
+        _       => return math.tanh_f32(x)
+    }
+}
+
 fn same_on(dev: Device, name: string, xs: List[f32]) -> ()! {
     let gx = dev.upload(xs[..])?
     let mut gy = dev.zeroed[f32](xs.len())?
-    if name == "exp" { dev.run(exps, xs.len(), gx, &gy)? } else { dev.run(logs, xs.len(), gx, &gy)? }
+    match name {
+        "exp"   => dev.run(exps, xs.len(), gx, &gy)?
+        "log"   => dev.run(logs, xs.len(), gx, &gy)?
+        "expm1" => dev.run(expm1s, xs.len(), gx, &gy)?
+        _       => dev.run(tanhs, xs.len(), gx, &gy)?
+    }
     let got = gy.read()?
     let mut compared = 0
     for k in 0..xs.len() {
-        let want = if name == "exp" { math.exp_f32(xs[k]) } else { math.log_f32(xs[k]) }
+        let want = processor(name, xs[k])
         // What the device flushes, a subnormal result, it may give as
         // a zero.
         if subnormal(want) { continue }
@@ -65,6 +89,16 @@ fn same_on(dev: Device, name: string, xs: List[f32]) -> ()! {
     let dev = open_flushing()?
     same_on(dev, "exp", xs)?
     same_on(dev, "log", xs)?
+    return Ok
+}
+
+@test fn expm1_and_tanh_in_a_kernel_are_the_processors() -> ()! {
+    let xs = sample()
+    same_on(cpu(), "expm1", xs)?
+    same_on(cpu(), "tanh", xs)?
+    let dev = open_flushing()?
+    same_on(dev, "expm1", xs)?
+    same_on(dev, "tanh", xs)?
     return Ok
 }
 

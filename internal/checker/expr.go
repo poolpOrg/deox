@@ -979,6 +979,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			c.errorf(e.At, "undefined: strbuf: %s", strbufGone)
 			return c.invalidOp(e.At)
 		}
+		if why := intGone[e.Name]; why != "" {
+			c.errorf(e.At, "undefined: %s: %s", e.Name, why)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
 	}
@@ -986,9 +990,11 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 	c.noteUse(obj)
 	switch o := obj.(type) {
 	case *types.Var:
-		if o.Type == nil && c.lens != nil && len(c.lens.stack) > 0 {
-			// A body checked early for a const that is a length reads a
-			// value its own pass has not reached (evallen.go).
+		if o.Type == nil {
+			// A body checked early reads a value its own pass has not
+			// reached: for a const that is a length (evallen.go), or
+			// for a method that a claim of an interface looks up while
+			// the package's declarations are resolved (ensureMethod).
 			if vd, p := c.valueDeclOf(o); vd != nil {
 				c.ensureValue(p, vd)
 			}

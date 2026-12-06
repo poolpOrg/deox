@@ -18,7 +18,7 @@ pub fn digest[T](x: T) -> u64 {
     return hash.of(x)                               // ERROR "T may be any type here, and this needs it to be hashable; bound it: [T: hashable]"
 }
 
-fn count[T: hashable + equatable](xs: []T) -> size {
+fn count[T: hashable + equatable](xs: []T) -> int {
     return xs.len()
 }
 

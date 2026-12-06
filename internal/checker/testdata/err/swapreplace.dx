@@ -10,7 +10,7 @@ fn read_only(p: Pair) -> string {
     return p.spare.take() or "none"  // ERROR "cannot call take on p: the method takes its receiver by mut and p is immutable"
 }
 
-fn lengths(p: mut Pair) -> size {
+fn lengths(p: mut Pair) -> int {
     let kept = p.right
     let b = replace(&p.right, "new".copy())
     return kept.len() + b.len()
