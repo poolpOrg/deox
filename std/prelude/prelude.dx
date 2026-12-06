@@ -78,7 +78,12 @@ fn trapped[T, E: Error](r: own Result[T, E], op: string) -> T {
 // write's result and drops it. No program names it; the checker writes
 // it.
 fn printed[E](r: own Result[(), E]) { }
-/// Prints a line to standard error.
+/// Writes s and a newline to standard error, at once and whole, as
+/// println does to standard output.
+@builtin pub fn eprintln(s: string)
+/// Writes s to standard error. For now it adds a newline too, as it
+/// always has; it will stop when print does (#899). Write eprintln
+/// where the newline is wanted.
 @builtin pub fn eprint(s: string)
 /// Panics with msg unless cond holds.
 @noalloc @noblock @builtin pub fn assert(cond: bool, msg: string = "assertion failed")

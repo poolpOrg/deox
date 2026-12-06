@@ -576,15 +576,29 @@ module.exports = grammar({
       field('pattern', $._pattern),
       'in',
       field('iterator', $._expression),
-      field('body', $.block),
+      field('body', choice($.block, $.arrow_body)),
     ),
 
     while_statement: $ => seq(
       loopAttributes($),
       'while',
       field('condition', choice($._expression, $.let_condition)),
-      field('body', $.block),
+      field('body', choice($.block, $.arrow_body)),
     ),
+
+    // The body of an if, an else, a for or a while written => stmt: one
+    // statement, what a match arm takes or a loop (SYNTAX §8).
+    arrow_body: $ => prec.right(seq(
+      '=>',
+      choice(
+        $._expression,
+        $.assignment_statement,
+        $.send_statement,
+        $.for_statement,
+        $.while_statement,
+        $.loop_statement,
+      ),
+    )),
 
     loop_statement: $ => seq(loopAttributes($), 'loop', field('body', $.block)),
 
@@ -802,7 +816,7 @@ module.exports = grammar({
     if_expression: $ => seq(
       'if',
       field('condition', choice($._expression, $.let_condition)),
-      field('consequence', $.block),
+      field('consequence', choice($.block, $.arrow_body)),
       optional(field('alternative', $.else_clause)),
     ),
 
@@ -821,7 +835,7 @@ module.exports = grammar({
     else_clause: $ => seq(
       optional($._line_break),
       'else',
-      choice($.block, $.if_expression),
+      choice($.block, $.arrow_body, $.if_expression),
     ),
 
     match_expression: $ => seq(

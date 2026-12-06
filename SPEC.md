@@ -514,7 +514,18 @@ equal, and `xs.swap(i, j)` is what exchanges two elements.
 A function, method or closure whose body is written `=> e` is the one
 whose body is `{ return e }`, or `{ e }` when it has no result: it is
 checked, compiled and debugged as that block, and nothing else differs
-(SYNTAX §3).
+(SYNTAX §3). The same holds for the body of an `if`, an `else`, a `for`
+or a `while` written `=> s`, which is the block `{ s }`: `s` is an
+expression, an assignment or a send, or a statement with a body of its
+own, an `if` or a loop, in either form, so that a loop in a loop, an
+`if` in a loop and a loop in an `if` each take one `=>` after another.
+An `if` so written is a value where one is wanted, as its braced form
+is. An `else` belongs to the nearest `if` that has none:
+`if a => if b => x else => y` is `if a { if b { x } else { y } }`, and
+the outer `if` takes it when the inner one is in braces,
+`if a { if b => x } else => y` (SYNTAX §8). A loop is
+not an expression, so it does not follow a function's `=>` or a `match`
+arm's.
 
 #### Closures
 
@@ -1998,12 +2009,14 @@ the shell gives it as `$0`, `$1`, and so on.
 `println(s)` writes the string `s` and a newline to standard output,
 in one piece: lines printed by different tasks do not interleave, and
 nothing is buffered. `print(s)` writes `s` alone, so that two calls
-write on one line. `eprint(s)` writes a line to standard error.
+write on one line. `eprintln(s)` and `eprint(s)` are the same pair for
+standard error.
 
-Implementation status: `print` still adds the newline, as it did
-before `println` existed, so that the programs written with it keep
-their output while they move to `println` (#899). It stops when they
-have. New code writes `println` for a line.
+Implementation status: `print` and `eprint` still add the newline, as
+they did before `println` and `eprintln` existed, so that the programs
+written with them keep their output while they move to the new names
+(#899). They stop when the programs have. New code writes `println`
+and `eprintln` for a line.
 
 `println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
 call of its `write`, with `s` and the newline as one string for
@@ -3251,7 +3264,7 @@ builder they replace, which #608 step 6 removes once std pushes to
 strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
-println, eprint, assert, panic; a for loop also walks a map's pairs and a set's
+println, eprint, eprintln, assert, panic; a for loop also walks a map's pairs and a set's
 members). The order in which a Map or a Set is walked, by a for loop,
 `keys` or `values`, is unspecified and differs from one run of a
 program to the next, deliberately, as in Go: code that needs an order

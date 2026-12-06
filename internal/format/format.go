@@ -932,6 +932,10 @@ func (p *printer) litPat(l *ast.LitPat) string {
 // had wrapped (see fit) opens, as it would on the next run, when the
 // source no longer has it on one line.
 func (p *printer) block(b *ast.Block) string {
+	if b.Arrow && len(b.Stmts) == 1 {
+		// A body written => stmt stays so, as a braced one stays braced.
+		return "=> " + p.stmt(b.Stmts[0])
+	}
 	if p.oneLine(b.At, b.End) {
 		if len(b.Stmts) == 0 {
 			return "{ }"
