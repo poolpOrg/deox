@@ -38,6 +38,7 @@
 @build(os != "none" && os != "wasi")
 
 import "gpu"
+import "math"
 import "tensor"
 import "tensor/grad"
 
@@ -126,6 +127,45 @@ pub fn (a: Tensor[T]) scale(k: T) -> Result[Tensor[T], gpu.Error] {
 /// Each element, or 0 where it is below 0.
 pub fn (a: Tensor[T]) relu() -> Result[Tensor[T], gpu.Error] {
     return a.unary(2, T())
+}
+
+/// e to the power of each element, math.exp_f32's: tensor.Tensor's exp
+/// bit for bit, but where the device flushes a subnormal result.
+pub fn (a: Tensor[T]) exp() -> Result[Tensor[T], gpu.Error] {
+    return a.unary(4, T())
+}
+
+/// The natural logarithm of each element, math.log_f32's, as
+/// tensor.Tensor's log.
+pub fn (a: Tensor[T]) log() -> Result[Tensor[T], gpu.Error] {
+    return a.unary(5, T())
+}
+
+/// The softmax along the last axis, as tensor.Tensor's softmax along
+/// it, bit for bit: one invocation a line takes the line's max and the
+/// sum of the exponentials of its elements less it, in the order
+/// tensor.Tensor's eight lanes add them, and one an element its
+/// exponential over the sum, computed again, to the same bits. Panics
+/// for another axis: transpose the tensor first, or bring it to the
+/// host.
+pub fn (a: Tensor[T]) softmax(axis: int) -> Result[Tensor[T], gpu.Error] {
+    let r = a.dims.len()
+    if axis != r - 1 {
+        panic(f"softmax along axis {axis} of a device tensor of rank {r}: the device's runs along the last axis, {r - 1}")
+    }
+    let n = a.dims[axis]
+    let lines = a.buf.len() / n
+    let mut tops = a.dev.zeroed[T](lines)?
+    let mut sums = a.dev.zeroed[T](lines)?
+    let mut out = a.dev.zeroed[T](a.buf.len())?
+    match type T {
+        f32 => {
+            a.dev.run(softmax_lines, lines, n, a.buf, &tops, &sums)?
+            a.dev.run(softmax_elems, a.buf.len(), n, a.buf, tops, sums, &out)?
+        }
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: to_list(a.dims[..]), buf: out, dev: a.dev.copy() })
 }
 
 // --- Sums -----------------------------------------------------------
@@ -255,11 +295,11 @@ pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
 /// The arrays of a std/tensor/grad tape on a device: a grad.Backend
 /// whose Array is a Tensor[T] on dev, so that grad.on(backend(dev))
 /// trains on the GPU with the rules the host's tape runs. The
-/// operations with a kernel run on the device; exp, log, tanh, the
-/// softmax, the cross entropy, concat and slice have none, std/gpu
-/// having no math functions, and run on the host, a copy each way,
-/// with tensor.Tensor's own; so do the scalars of the rules of sum,
-/// mean and mse.
+/// operations with a kernel run on the device, exp, log and the
+/// softmax along the last axis among them; tanh, a softmax along
+/// another axis, the cross entropy, concat and slice have none and run
+/// on the host, a copy each way, with tensor.Tensor's own; so do the
+/// scalars of the rules of sum, mean and mse.
 pub struct Backend[T: numeric] {
     dev: gpu.Device
 }
@@ -354,11 +394,15 @@ pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -> ()! {
 /// The hyperbolic tangent of each element.
 pub fn (b: Backend[T]) tanh(a: Tensor[T]) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.tanh())?) }
 /// e to the power of each element.
-pub fn (b: Backend[T]) exp(a: Tensor[T]) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.exp())?) }
+pub fn (b: Backend[T]) exp(a: Tensor[T]) -> Tensor[T]! { return Ok(a.exp()?) }
 /// The natural logarithm of each element.
-pub fn (b: Backend[T]) log(a: Tensor[T]) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.log())?) }
+pub fn (b: Backend[T]) log(a: Tensor[T]) -> Tensor[T]! { return Ok(a.log()?) }
 /// The softmax along an axis.
-pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: int) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.softmax(axis))?) }
+pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: int) -> Tensor[T]! {
+    // Along the last axis on the device; along another, on the host.
+    if axis + 1 == a.dims.len() { return Ok(a.softmax(axis)?) }
+    return Ok(b.upload(a.to_host()?.softmax(axis))?)
+}
 /// The part of a from start to end along an axis.
 pub fn (b: Backend[T]) slice(a: Tensor[T], axis: int, start: int, end: int) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.slice(axis, start, end))?) }
 
@@ -432,8 +476,8 @@ fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u32) -> Result[Tensor[T], 
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
 }
 
-// op of each element, op's code 0 to 3 for neg, scale by k, relu and
-// a copy.
+// op of each element, op's code 0 to 5 for neg, scale by k, relu, a
+// copy, exp and log.
 fn (a: Tensor[T]) unary(code: u32, k: T) -> Result[Tensor[T], gpu.Error] {
     let n = a.buf.len()
     let mut out = a.dev.zeroed[T](n)?
@@ -512,8 +556,69 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
         0 => out[i] = -x
         1 => out[i] = x * k
         2 => out[i] = if x > 0.0 { x } else { 0.0 }
+        4 => out[i] = math.exp_f32(x)
+        5 => out[i] = math.log_f32(x)
         _ => out[i] = x
     }
+}
+
+// Line i of n elements of a, as tensor.Tensor's softmax_f32 takes it:
+// its max, and the sum of the exponentials of its elements less the
+// max, as eight lanes of +0 each added every eighth element, the lanes
+// added in a tree of adjacent pairs, then the tail one by one.
+@kernel fn softmax_lines(i: int, n: int, a: []f32, tops: mut []f32, sums: mut []f32) {
+    if n == 0 || i >= a.len() / n || i >= tops.len() || i >= sums.len() { return }
+    let o = i * n
+    let mut top = a[o]
+    for k in 1..n { top = lane_max(top, a[o + k]) }
+    let mut l0: f32 = 0.0
+    let mut l1: f32 = 0.0
+    let mut l2: f32 = 0.0
+    let mut l3: f32 = 0.0
+    let mut l4: f32 = 0.0
+    let mut l5: f32 = 0.0
+    let mut l6: f32 = 0.0
+    let mut l7: f32 = 0.0
+    let mut j: int = 0
+    while j + 8 <= n {
+        l0 = l0 + math.exp_f32(a[o + j] - top)
+        l1 = l1 + math.exp_f32(a[o + j + 1] - top)
+        l2 = l2 + math.exp_f32(a[o + j + 2] - top)
+        l3 = l3 + math.exp_f32(a[o + j + 3] - top)
+        l4 = l4 + math.exp_f32(a[o + j + 4] - top)
+        l5 = l5 + math.exp_f32(a[o + j + 5] - top)
+        l6 = l6 + math.exp_f32(a[o + j + 6] - top)
+        l7 = l7 + math.exp_f32(a[o + j + 7] - top)
+        j += 8
+    }
+    let mut s = ((l0 + l1) + (l2 + l3)) + ((l4 + l5) + (l6 + l7))
+    while j < n {
+        s = s + math.exp_f32(a[o + j] - top)
+        j += 1
+    }
+    tops[i] = top
+    sums[i] = s
+}
+
+// Element i of the softmax: its exponential less its line's max, over
+// its line's sum, both from softmax_lines.
+@kernel fn softmax_elems(i: int, n: int, a: []f32, tops: []f32, sums: []f32, out: mut []f32) {
+    if i >= a.len() || i >= out.len() || n == 0 { return }
+    let line = i / n
+    if line >= tops.len() || line >= sums.len() { return }
+    out[i] = math.exp_f32(a[i] - tops[line]) / sums[line]
+}
+
+// The larger of x and y as a Simd lane's max takes it (SPEC §4.3): the
+// other where one is NaN, and 0.0 above -0.0. It is associative, so
+// the order in which a line's elements meet does not change the max.
+fn lane_max(x: f32, y: f32) -> f32 {
+    if x != x { return y }
+    if y != y { return x }
+    if x > y { return x }
+    if y > x { return y }
+    if f32.to_bits(x) >> 31 != 0 { return y }
+    return x
 }
 
 // meta: the tensor's r dims, then the target's padded to r. Each

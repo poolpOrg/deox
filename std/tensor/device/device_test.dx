@@ -225,3 +225,93 @@ fn scalar_matmul(a: tensor.Tensor[f32], b: tensor.Tensor[f32]) -> tensor.Tensor[
     }
     return Ok(())
 }
+
+// got is want, bit for bit, a NaN for a NaN.
+fn same_bits_or_nan(what: string, got: tensor.Tensor[f32], want: tensor.Tensor[f32]) {
+    if got.shape_text() != want.shape_text() {
+        panic(f"{what}: the shape is {got.shape_text()}, not {want.shape_text()}")
+    }
+    for i in 0..want.len() {
+        let (g, w) = (got.data()[i], want.data()[i])
+        if f32.to_bits(g) != f32.to_bits(w) && !(g != g && w != w) {
+            panic(f"{what}: element {i} is {g} on the device, {w} on the processor")
+        }
+    }
+}
+
+fn of(xs: []f32) -> tensor.Tensor[f32] {
+    let mut l: List[f32] = []
+    for x in xs { l.push(x) }
+    return tensor.from_list(l, sh([xs.len()])[..])
+}
+
+@test fn exp_and_log_are_the_processors() -> Result[(), gpu.Error] {
+    let inf = f32.from_bits(0x7f800000)
+    let nan = f32.from_bits(0x7fc00000)
+    // The edges of each, none whose result is a subnormal, which the
+    // device flushes.
+    let exps = of([
+        0.0,
+        -0.0,
+        inf,
+        0.0 - inf,
+        nan,
+        1.0,
+        -1.0,
+        88.72283172607421875,
+        88.75,
+        -87.0,
+        50.5,
+        0.000001,
+    ])
+    let logs = of([
+        1.0,
+        2.0,
+        0.0,
+        -0.0,
+        inf,
+        -1.0,
+        nan,
+        0.000000000000000000000000000001,
+        300000000000000000000000000000000000000.0,
+        0.999999,
+        1.000001,
+    ])
+    for dev in devices()? {
+        for shape in [sh([1]), sh([7, 3]), sh([2, 3, 64]), sh([4097])] {
+            let a = random(shape[..], 70 + shape.len() as u64)
+            let what = f"{dev.name()}: {a.shape_text()}"
+            same_bits_or_nan(f"{what}: exp", upload(dev, a)?.exp()?.to_host()?, a.exp())
+            let mut pos: List[f32] = []
+            for x in a.data() { pos.push(if x < 0.0 { 0.0 - x } else { x }) }
+            let p = tensor.from_list(pos, shape[..])
+            same_bits_or_nan(f"{what}: log", upload(dev, p)?.log()?.to_host()?, p.log())
+        }
+        same_bits_or_nan(f"{dev.name()}: exp's edges", upload(dev, exps)?.exp()?.to_host()?, exps.exp())
+        same_bits_or_nan(f"{dev.name()}: log's edges", upload(dev, logs)?.log()?.to_host()?, logs.log())
+    }
+    return Ok(())
+}
+
+@test fn softmax_is_the_processors() -> Result[(), gpu.Error] {
+    let inf = f32.from_bits(0x7f800000)
+    let nan = f32.from_bits(0x7fc00000)
+    let mut cases: List[tensor.Tensor[f32]] = []
+    for n in [1 as int, 7, 8, 64, 1000] { cases.push(random(sh([3, n])[..], 90 + n as u64)) }
+    cases.push(random(sh([2, 3, 11])[..], 99))
+    let mut equal: List[f32] = []
+    for _ in 0..(13 as int) { equal.push(2.5) }
+    cases.push(tensor.from_list(equal, sh([1, 13])[..]))
+    let mut odd = noise(18, 7)
+    odd[3] = 0.0 - inf
+    odd[11] = 0.0 - inf
+    odd[16] = nan
+    cases.push(tensor.from_list(odd, sh([2, 9])[..]))
+    for dev in devices()? {
+        for t in cases {
+            let last = t.shape().len() - 1
+            same_bits_or_nan(f"{dev.name()}: softmax of {t.shape_text()}", upload(dev, t)?.softmax(last)?.to_host()?, t.softmax(last))
+        }
+    }
+    return Ok(())
+}

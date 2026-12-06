@@ -399,9 +399,11 @@ let back = y.to_host()?                   // a tensor.Tensor[f32], a copy
   buffer; `neg`, `scale`, `relu`; `sum_along` and `sum_to`, one
   invocation an element of the result summing in order; and `matmul`,
   the tiled kernel of bench/matmul/gpu, two tiles of 16 by 16 in
-  shared memory. `exp`, `log`, `tanh` and the softmax need
-  `math` on the device, which docs/gpu.md refuses but for `sqrt`; they
-  run on the host, a copy each way, until the device has them (open
+  shared memory. `exp` and `log` are `math.exp_f32` and
+  `math.log_f32`, written with `+ - *` so that a kernel computes them
+  as the processor does (step 13), and the softmax along the last axis
+  takes each line's max and sum in one kernel and each element in
+  another (step 14). `tanh` runs on the host, a copy each way (open
   questions).
 - **The same bits where the floats allow.** `+ - *` are correctly
   rounded on both, and `/` on the device is std/gpu's `div_f32`,
@@ -1045,6 +1047,45 @@ pick deoxlang yet. The user settled five choices on the issue:
     holding a NaN; under both backends and `-effects`. The time of a
     softmax of 1,024 rows of 1,024 elements, on the processor and the
     device, goes in this page.
+
+    *Done.* `device.Tensor[T]` gains `exp` and `log`, two more codes of
+    the map kernel, which call `math.exp_f32` and `math.log_f32`, and
+    `softmax(axis)` along the last axis, which panics for another and
+    says to transpose. A kernel may write its `mut` buffer only at its
+    own invocation's index, so the softmax is two kernels: one an
+    invocation a line, which takes the line's max and the sum of the
+    exponentials less it, eight lanes of `+0` each adding every eighth
+    element, then the lanes in a tree of adjacent pairs and the tail
+    one by one, as `sum_f32`'s `Simd[f32, 8]` adds them; and one an
+    element, which computes its exponential again, to the same bits,
+    and divides it by its line's sum. The max is a scalar `lane_max`
+    that takes a `Simd` lane's rules, NaN skipped and `-0` below `+0`,
+    which are associative, so a line's max does not depend on the
+    order its elements meet. `device.Backend[T]` runs `exp`, `log` and
+    a softmax along the last axis on the device; along another, still
+    on the host. On the processor, `tensor.Tensor`'s `exp` and `log`
+    use `exp_f32` and `log_f32` for `f32`, and for `f16` and `bf16`
+    through `f32`; `f64` keeps libm's. `softmax_f32` takes
+    `exp_f32(x - max)`, the difference rounded in `f32`, where it took
+    libm's `exp` of the difference in `f64`.
+
+    Tested by `std/tensor/device/device_test.dx` on `gpu.cpu()` and on
+    a device opened with `open_flushing()`: `exp` over four shapes of
+    step 11's inputs and `log` over their magnitudes, and each over
+    its edges, the zeros, the infinities, NaN, the largest finite
+    `exp`, `-87`, near 1 for `log`; the softmax of lines of 1, 7, 8,
+    64 and 1,000 elements, a rank-3 tensor, a line of equal values,
+    and lines holding two `-inf`s and a NaN; every result the
+    processor's bit for bit, a NaN for a NaN. std/tensor's
+    `softmax_f32_in_order` now builds its reference with `exp_f32`.
+    std/tensor, std/tensor/device and std/tensor/grad pass under both
+    backends and `-effects`, on a Radeon 8060S (RADV) here and on
+    lavapipe in CI.
+
+    A softmax of 1,024 lines of 1,024 elements, under `-O`, the best of
+    five runs, three times, on a machine whose load average was near
+    50 from other builds: 7.7 to 8.6 ms on the processor, 2.5 to 4.0 ms
+    on the Radeon 8060S, the upload and the read back excluded.
 15. **Their gradients, and the cross entropy, on the device.**
     `device.Backend[f32]` runs the rules of `exp` (the gradient times
     the result, kept from the forward pass), of `log` (the gradient
