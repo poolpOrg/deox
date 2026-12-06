@@ -97,7 +97,7 @@ fn ids_of(cs: []Column) -> List[List[u64]] {
                             Some(k) => k
                             None    => {
                                 let k = seen.len() as u64 + 1
-                                seen.insert(x.copy(), k)
+                                seen.insert(x, k)
                                 k
                             }
                         }
@@ -187,7 +187,7 @@ pub struct GroupBy {
 /// to compute for each group.
 pub fn (f: Frame) group_by(keys: []string) -> GroupBy {
     let mut ks = [string][]
-    for k in keys { ks.push(k.copy()) }
+    for k in keys { ks.push(k) }
     return GroupBy{ frame: f.copy(), keys: ks }
 }
 
@@ -203,10 +203,10 @@ pub fn (g: GroupBy) agg(exprs: []Expr) -> Frame! {
     for k in g.keys {
         let i = f.index_of(k) or return Err(f.no_column(k))
         for m in names {
-            if m == k { return Err(Duplicate(name: k.copy())) }
+            if m == k { return Err(Duplicate(name: k)) }
         }
         keys.push(f.cols[i].copy())
-        names.push(k.copy())
+        names.push(k)
     }
     let mut kinds = [Type][]
     for e in exprs {
@@ -284,14 +284,14 @@ fn (e: Expr) aggregate(f: Frame, groups: []List[int], kind: Type) -> Column! {
                 let mut n: i64 = 0
                 for i in groups[g] {
                     if !c.null(i) {
-                        total = total.add(c.dec_at(i, name)?) or return Err(Overflow(column: name.copy(), row: g))
+                        total = total.add(c.dec_at(i, name)?) or return Err(Overflow(column: name, row: g))
                         n += 1
                     }
                 }
                 if n == 0 {
                     b.coeff(0, false)
                 } else {
-                    let q = total.div(decimal.from_i64(n), s, m) or return Err(Overflow(column: name.copy(), row: g))
+                    let q = total.div(decimal.from_i64(n), s, m) or return Err(Overflow(column: name, row: g))
                     b.coeff(q.coefficient(), true)
                 }
             }
@@ -370,7 +370,7 @@ fn reduce(op: Agg, c: Column, groups: []List[int], kind: Type, name: string) -> 
                         for i in rows {
                             if !c.null(i) { xs.push(c.ival(i)) }
                         }
-                        let s = sum_i64(xs) or return Err(Overflow(column: name.copy(), row: g))
+                        let s = sum_i64(xs) or return Err(Overflow(column: name, row: g))
                         b.int(s, xs.len() > 0)
                     }
                     F64 => {
@@ -385,11 +385,11 @@ fn reduce(op: Agg, c: Column, groups: []List[int], kind: Type, name: string) -> 
                         let mut any = false
                         for i in rows {
                             if !c.null(i) {
-                                t = i128.checked_add(t, c.buf.coeffs[c.start + i]) or return Err(Overflow(column: name.copy(), row: g))
+                                t = i128.checked_add(t, c.buf.coeffs[c.start + i]) or return Err(Overflow(column: name, row: g))
                                 any = true
                             }
                         }
-                        if t > dec_limit || t < -dec_limit { return Err(Overflow(column: name.copy(), row: g)) }
+                        if t > dec_limit || t < -dec_limit { return Err(Overflow(column: name, row: g)) }
                         b.coeff(t, any)
                     }
                 }

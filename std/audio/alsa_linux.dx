@@ -55,7 +55,7 @@ pub fn backend() -> string => "alsa"
 
 fn alsa_error(call: string, err: ffi.c_int) -> Error {
     unsafe {
-        return Error.Device(call: call.copy(), why: ffi.from_cstring(snd_strerror(err)))
+        return Error.Device(call: call, why: ffi.from_cstring(snd_strerror(err)))
     }
 }
 
