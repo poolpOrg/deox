@@ -539,7 +539,11 @@ func scaleHint(x, y types.Type) string {
 		b = types.Typ[types.F64]
 	}
 	ratio := new(big.Rat).Quo(fy, fx)
-	return fmt.Sprintf("1 %s is %s %s; rescale one side, %s.rescale(x)", uy, ratString(ratio), ux, types.WithUnit(types.Typ[b.Kind], ux))
+	rel := fmt.Sprintf("1 %s is %s", uy, ratString(ratio))
+	if len(ux) > 0 {
+		rel += fmt.Sprintf(" %s", ux)
+	}
+	return fmt.Sprintf("%s; rescale one side, %s.rescale(x)", rel, types.WithUnit(types.Typ[b.Kind], ux))
 }
 
 // unitOnlyHint is the edit for a number used where the same number is
@@ -547,6 +551,11 @@ func scaleHint(x, y types.Type) string {
 // strips or attaches it. A C function's parameter has no unit unless its
 // binding gives one (docs/units.md), and this is how a value with a unit
 // is passed to it.
+//
+// A scaled unit is not stripped blindly: an f64[deg] cast to f64 is a
+// number of degrees, which math.sin would read as radians. For one the
+// hint names the conversion to the unit it is a scale of first, and the
+// cast second, as what keeps the number in the scale it has.
 func unitOnlyHint(op *operand, want types.Type) string {
 	ob, ok1 := op.typ.(*types.Basic)
 	wb, ok2 := want.(*types.Basic)
@@ -560,9 +569,32 @@ func unitOnlyHint(op *operand, want types.Type) string {
 		x = exprString(op.expr)
 	}
 	if len(wb.Unit) == 0 {
+		if sh := scaledStripHint(x, ob, wb); sh != "" {
+			return sh
+		}
 		return fmt.Sprintf("strip the unit with %s as %s", x, wb)
 	}
 	return fmt.Sprintf("attach the unit with %s as %s", x, wb)
+}
+
+// scaledStripHint is unitOnlyHint's edit for x, a number of type ob
+// whose unit is a scale of another, deg of rad or km of m, where the
+// plain number wb is wanted. It is "" when the unit is not scaled, and
+// when rescale would refuse the conversion: on an integer whose factor
+// is not one, since the division would drop the remainder.
+func scaledStripHint(x string, ob, wb *types.Basic) string {
+	f, base := ob.Unit.Expand()
+	if f.Cmp(big.NewRat(1, 1)) == 0 || (!ob.IsFloat() && !f.IsInt()) {
+		return ""
+	}
+	to := types.WithUnit(types.Typ[ob.Kind], base)
+	conv := fmt.Sprintf("%s.rescale(%s)", to, x)
+	one := ratString(f)
+	if len(base) > 0 {
+		conv += fmt.Sprintf(" as %s", wb)
+		one += fmt.Sprintf(" %s", base)
+	}
+	return fmt.Sprintf("%s is in %s, and 1 %s is %s: convert it with %s, or keep the number of %s with %s as %s", x, ob.Unit, ob.Unit, one, conv, ob.Unit, x, wb)
 }
 
 // unitName checks units.name(x), the unit of x as a constant string
