@@ -118,27 +118,27 @@ fn execute(line: string, cmds: chan Cmd) -> string {
     let op = words.next() or return "ERR empty command"
     let reply = chan Reply(1)
     let cmd = match op {
-        "GET"    => Cmd.Get(key: words.next() or return "ERR GET needs a key", reply: reply.copy())
+        "GET"    => Cmd.Get(key: words.next() or return "ERR GET needs a key", reply: reply)
         "SET"    => {
             let key = words.next() or return "ERR SET needs a key and a value"
             let val = words.next() or return "ERR SET needs a value"
-            Cmd.Set(key: key, val: val, reply: reply.copy())
+            Cmd.Set(key: key, val: val, reply: reply)
         }
-        "DEL"    => Cmd.Del(key: words.next() or return "ERR DEL needs a key", reply: reply.copy())
-        "INCR"   => Cmd.Incr(key: words.next() or return "ERR INCR needs a key", reply: reply.copy())
+        "DEL"    => Cmd.Del(key: words.next() or return "ERR DEL needs a key", reply: reply)
+        "INCR"   => Cmd.Incr(key: words.next() or return "ERR INCR needs a key", reply: reply)
         "EXPIRE" => {
             let key = words.next() or return "ERR EXPIRE needs a key and milliseconds"
             let ms = strings.parse_int(words.next() or return "ERR EXPIRE needs milliseconds") or return "ERR milliseconds must be an integer"
-            Cmd.Expire(key: key, ms: ms, reply: reply.copy())
+            Cmd.Expire(key: key, ms: ms, reply: reply)
         }
-        "STATS"  => Cmd.Stats(reply: reply.copy())
+        "STATS"  => Cmd.Stats(reply: reply)
         _        => return f"ERR unknown command {op}"
     }
     cmds <- cmd
     let r = <-reply or return "ERR store is gone"
     return match r {
         Nil    => "(nil)"
-        Str(s) => s.copy()
+        Str(s) => s
         Int(n) => f"{n}"
         Ok     => "OK"
         Err(m) => f"ERR {m}"

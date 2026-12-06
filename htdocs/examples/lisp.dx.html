@@ -69,7 +69,7 @@ import "strings"
 fn show(v: borrow Value) -&gt; string {
     return match v {
         Num(n)          =&gt; f"{n}"
-        Sym(s)          =&gt; s.copy()
+        Sym(s)          =&gt; s
         Bool(b)         =&gt; if b { "#t" } else { "#f" }
         Nil             =&gt; "()"
         Pair(_, _)      =&gt; {

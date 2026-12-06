@@ -265,7 +265,7 @@ fn truthy(v: json.Value) -&gt; bool {
 fn text_of(v: json.Value) -&gt; string {
     return match v {
         Null      =&gt; ""
-        String(s) =&gt; s.copy()
+        String(s) =&gt; s
         _         =&gt; v.encode()
     }
 }

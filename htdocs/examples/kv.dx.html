@@ -154,27 +154,27 @@ fn execute(line: string, cmds: chan Cmd) -&gt; string {
     let op = words.next() or return "ERR empty command"
     let reply = chan Reply(1)
     let cmd = match op {
-        "GET"    =&gt; Cmd.Get(key: words.next() or return "ERR GET needs a key", reply: reply.copy())
+        "GET"    =&gt; Cmd.Get(key: words.next() or return "ERR GET needs a key", reply: reply)
         "SET"    =&gt; {
             let key = words.next() or return "ERR SET needs a key and a value"
             let val = words.next() or return "ERR SET needs a value"
-            Cmd.Set(key: key, val: val, reply: reply.copy())
+            Cmd.Set(key: key, val: val, reply: reply)
         }
-        "DEL"    =&gt; Cmd.Del(key: words.next() or return "ERR DEL needs a key", reply: reply.copy())
-        "INCR"   =&gt; Cmd.Incr(key: words.next() or return "ERR INCR needs a key", reply: reply.copy())
+        "DEL"    =&gt; Cmd.Del(key: words.next() or return "ERR DEL needs a key", reply: reply)
+        "INCR"   =&gt; Cmd.Incr(key: words.next() or return "ERR INCR needs a key", reply: reply)
         "EXPIRE" =&gt; {
             let key = words.next() or return "ERR EXPIRE needs a key and milliseconds"
             let ms = strings.parse_int(words.next() or return "ERR EXPIRE needs milliseconds") or return "ERR milliseconds must be an integer"
-            Cmd.Expire(key: key, ms: ms, reply: reply.copy())
+            Cmd.Expire(key: key, ms: ms, reply: reply)
         }
-        "STATS"  =&gt; Cmd.Stats(reply: reply.copy())
+        "STATS"  =&gt; Cmd.Stats(reply: reply)
         _        =&gt; return f"ERR unknown command {op}"
     }
     cmds &lt;- cmd
     let r = &lt;-reply or return "ERR store is gone"
     return match r {
         Nil    =&gt; "(nil)"
-        Str(s) =&gt; s.copy()
+        Str(s) =&gt; s
         Int(n) =&gt; f"{n}"
         Ok     =&gt; "OK"
         Err(m) =&gt; f"ERR {m}"
