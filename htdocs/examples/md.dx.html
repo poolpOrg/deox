@@ -161,7 +161,7 @@ fn starts_block(line: string) -&gt; bool {
 
 fn parse(text: string) -&gt; List[Block] {
     let lines = strings.lines(text)
-    let mut out = List[Block]()
+    let mut out = [Block][]
     let mut i: size = 0
     while i &lt; lines.len() {
         let raw = lines.get(i) or break
@@ -194,7 +194,7 @@ fn parse(text: string) -&gt; List[Block] {
             continue
         }
         if let Some((ordered, first)) = item(line) {
-            let mut items = List[string]()
+            let mut items = [string][]
             items.push(first)
             i += 1
             while i &lt; lines.len() {
@@ -209,7 +209,7 @@ fn parse(text: string) -&gt; List[Block] {
         // A quote or a paragraph runs until a line that starts
         // something else.
         let quoted = strings.starts_with(line, "&gt;")
-        let mut parts = List[string]()
+        let mut parts = [string][]
         while i &lt; lines.len() {
             let l = strings.trim_right(lines.get(i) or "", " \t\r")
             if quoted {

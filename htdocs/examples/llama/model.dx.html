@@ -100,7 +100,7 @@ fn load_model(g: Gguf) -&gt; Result[Model, string] {
     if cfg.heads == 0 || cfg.embd % cfg.heads != 0 || cfg.kv_heads == 0 || cfg.heads % cfg.kv_heads != 0 {
         return Err(f"{cfg.heads} heads over {cfg.kv_heads} key heads do not divide an embedding of {cfg.embd}")
     }
-    let mut layers = List[Layer]()
+    let mut layers = [Layer][]
     for i in 0..cfg.layers {
         let p = f"blk.{i}."
         layers.push(Layer{
@@ -124,11 +124,11 @@ fn load_model(g: Gguf) -&gt; Result[Model, string] {
 }
 
 fn new_cache(m: Model) -&gt; Cache {
-    let mut keys = List[List[f32]]()
-    let mut values = List[List[f32]]()
+    let mut keys = [List[f32]][]
+    let mut values = [List[f32]][]
     for _ in 0..m.cfg.layers {
-        keys.push(List[f32]())
-        values.push(List[f32]())
+        keys.push([f32][])
+        values.push([f32][])
     }
     return Cache{ keys: keys, values: values, len: 0 }
 }

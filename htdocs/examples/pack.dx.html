@@ -101,7 +101,7 @@ fn literals(out: mut string, run: string) {
 fn lz_pack(data: string) -&gt; string {
     let n = data.len()
     let mut out = ""
-    let mut seen = Map[u32, size]()
+    let mut seen = [u32, size]{}
     // Where the literals not yet written begin.
     let mut pending: size = 0
     let mut i: size = 0
@@ -133,7 +133,7 @@ fn lz_pack(data: string) -&gt; string {
 }
 
 fn lz_unpack(packed: string) -&gt; Result[string, PackError] {
-    let mut out = List[u8]()
+    let mut out = [u8][]
     let mut i: size = 0
     while i &lt; packed.len() {
         let control = packed[i] as size
@@ -171,7 +171,7 @@ fn code_lengths(data: string) -&gt; [256]u8 {
         if count[s] &gt; 0 { trees.push(Tree{ weight: count[s], id: s }) }
     }
     let mut lengths = [256]u8{}
-    let mut inner = List[(size, size)]()
+    let mut inner = [(size, size)][]
     while trees.len() &gt; 1 {
         let a = trees.pop() or break
         let b = trees.pop() or break
@@ -181,7 +181,7 @@ fn code_lengths(data: string) -&gt; [256]u8 {
     let root = trees.pop() or return lengths
     // One distinct byte still needs a bit.
     if root.id &lt; 256 { lengths[root.id] = 1 }
-    let mut todo = List[(size, u8)]()
+    let mut todo = [(size, u8)][]
     todo.push((root.id, 0))
     while let Some((id, depth)) = todo.pop() {
         if id &lt; 256 {
@@ -210,7 +210,7 @@ struct Code {
 }
 
 fn canonical(lengths: [256]u8) -&gt; Result[Code, PackError] {
-    let mut c = Code{ lengths: lengths, codes: [256]u64{}, symbols: List[u8](), first: [64]u64{}, start: [64]size{}, count: [64]u64{} }
+    let mut c = Code{ lengths: lengths, codes: [256]u64{}, symbols: [u8][], first: [64]u64{}, start: [64]size{}, count: [64]u64{} }
     let mut next: u64 = 0
     for len in 1..57 as size {
         next &lt;&lt;= 1

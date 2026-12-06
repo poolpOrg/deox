@@ -253,7 +253,7 @@ fn assemble(ops: List[u16]) -&gt; string {
 fn selftest() {
     // Draws the ten digits along a row, then tests BCD, loads, a
     // subroutine, a carry, a borrow, a shift and a random byte.
-    let mut ops = List[u16]()
+    let mut ops = [u16][]
     ops.push(0x00E0)  // 200 CLS
     ops.push(0x6000)  // 202 V0 = 0, the x position
     ops.push(0x6100)  // 204 V1 = 0, the digit

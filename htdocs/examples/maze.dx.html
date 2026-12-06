@@ -115,19 +115,19 @@ fn (m: mut Maze) knock(cell: size, d: Dir) {
 }
 
 fn carve(w: size, h: size, seed: u64, extra: size) -&gt; Maze {
-    let mut m = Maze{ w: w, h: h, open: List[u8]() }
-    let mut seen = List[bool]()
+    let mut m = Maze{ w: w, h: h, open: [u8][] }
+    let mut seen = [bool][]
     for _ in 0..w * h {
         m.open.push(0)
         seen.push(false)
     }
     let mut rng = Rng{ state: seed }
-    let mut stack = List[size]()
+    let mut stack = [size][]
     stack.push(0)
     seen[0] = true
     while let Some(cell) = stack.pop() {
         // The unvisited neighbours, one of them picked at random.
-        let mut ways = List[Dir]()
+        let mut ways = [Dir][]
         for d in dirs() {
             if let Some(next) = m.step(cell, d) {
                 if !seen[next] { ways.push(d) }
@@ -163,7 +163,7 @@ fn (m: Maze) ahead(cell: size, goal: size) -&gt; size {
 
 // trace walks the came-from links back from the goal.
 fn trace(from: List[size?], goal: size) -&gt; List[size] {
-    let mut path = List[size]()
+    let mut path = [size][]
     let mut at = goal
     loop {
         path.push(at)
@@ -186,8 +186,8 @@ fn trace(from: List[size?], goal: size) -&gt; List[size] {
 // took off the heap to find it.
 fn astar(m: Maze, start: size, goal: size) -&gt; (List[size], size)? {
     let unreached = m.w * m.h + 1
-    let mut best = List[size]()
-    let mut from = List[Option[size]]()
+    let mut best = [size][]
+    let mut from = [Option[size]][]
     for _ in 0..m.w * m.h {
         best.push(unreached)
         from.push(None)
@@ -217,7 +217,7 @@ fn astar(m: Maze, start: size, goal: size) -&gt; (List[size], size)? {
 
 // bfs returns the number of steps on a shortest path.
 fn bfs(m: Maze, start: size, goal: size) -&gt; size? {
-    let mut dist = List[Option[size]]()
+    let mut dist = [Option[size]][]
     for _ in 0..m.w * m.h { dist.push(None) }
     let mut queue = Deque[size]()
     queue.push_back(start)
@@ -237,7 +237,7 @@ fn bfs(m: Maze, start: size, goal: size) -&gt; size? {
 }
 
 fn draw(m: Maze, path: List[size]) -&gt; string {
-    let mut on = List[bool]()
+    let mut on = [bool][]
     for _ in 0..m.w * m.h { on.push(false) }
     for cell in path { on[cell] = true }
     let mut out = ""

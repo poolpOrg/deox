@@ -86,7 +86,7 @@ struct Task {
 
 // strings_of reads an array of strings under key, or nothing.
 fn strings_of(v: json.Value, key: string) -&gt; Result[List[string], MkError] {
-    let mut out = List[string]()
+    let mut out = [string][]
     match v.get(key) {
         Some(arr) =&gt; {
             for i in 0..arr.len() {
@@ -107,7 +107,7 @@ fn strings_of(v: json.Value, key: string) -&gt; Result[List[string], MkError] {
 fn load(dir: string) -&gt; Result[List[Task], MkError] {
     let text = os.read_file(path.join(dir, "mk.json"))?
     let cfg = json.parse(text)?
-    let mut tasks = List[Task]()
+    let mut tasks = [Task][]
     match cfg.get("tasks") {
         Some(t) =&gt; {
             match t {
@@ -146,9 +146,9 @@ fn load(dir: string) -&gt; Result[List[Task], MkError] {
 // The cache: task name to the hash of its inputs when it last succeeded.
 
 fn load_cache(dir: string) -&gt; Map[string, string] {
-    let mut cache = Map[string, string]()
-    let text = os.read_file(path.join(dir, ".mk-cache.json")) or return Map[string, string]()
-    let v = json.parse(text) or return Map[string, string]()
+    let mut cache = [string, string]{}
+    let text = os.read_file(path.join(dir, ".mk-cache.json")) or return [string, string]{}
+    let v = json.parse(text) or return [string, string]{}
     match v {
         Object(m) =&gt; {
             for k in m.keys() {
@@ -164,7 +164,7 @@ fn load_cache(dir: string) -&gt; Map[string, string] {
 }
 
 fn save_cache(dir: string, cache: Map[string, string]) -&gt; Result[(), MkError] {
-    let mut members = Map[string, json.Value]()
+    let mut members = [string, json.Value]{}
     for k in cache.keys() {
         members.insert(k.copy(), json.Value.String((cache.get(k) or "").copy()))
     }
@@ -216,7 +216,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
         }
     }
     let start = time.now()
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("-c")
     args.push(t.cmd.copy())
     let mut command = process.command("sh", args)
@@ -284,7 +284,7 @@ fn watch_interrupt(signals: chan os.Signal, shared: sync.Mutex[Shared]) {
 
 // wanted is the closure of the requested tasks over their dependencies.
 fn wanted(tasks: List[Task], names: List[string]) -&gt; Result[Set[string], MkError] {
-    let mut want = Set[string]()
+    let mut want = [string]{}
     let mut queue = Deque[string]()
     for n in names { queue.push_back(n.copy()) }
     while let Some(n) = queue.pop_front() {
@@ -306,9 +306,9 @@ fn wanted(tasks: List[Task], names: List[string]) -&gt; Result[Set[string], MkEr
 /// per task, sorted by name.
 fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Shared]) -&gt; List[Report] {
     let done = chan Report(tasks.len())
-    let mut finished = Map[string, bool]()  // true: succeeded or up to date
-    let mut running = Set[string]()
-    let mut reports = List[Report]()
+    let mut finished = [string, bool]{}  // true: succeeded or up to date
+    let mut running = [string]{}
+    let mut reports = [Report][]
     let mut left = want.len()
     // Every task of the project runs in a task of the scope runs, and
     // reports on done.
@@ -390,7 +390,7 @@ fn mk(dir: string, names: List[string]) -&gt; Result[List[Report], MkError] {
         for t in tasks { requested.push(t.name.copy()) }
     }
     let want = wanted(tasks, requested)?
-    let shared = sync.mutex(Shared{ cache: load_cache(dir), pids: List[int](), cancelled: false })
+    let shared = sync.mutex(Shared{ cache: load_cache(dir), pids: [int][], cancelled: false })
     // Ctrl-C is watched for in a group, which is cancelled when mk
     // returns.
     let watch = task.group()
@@ -446,16 +446,16 @@ fn selftest() -&gt; Result[(), MkError] {
     os.remove_all(dir)?
     write_project(dir, false)?
     print("== run 1: everything")
-    let first = mk(dir, List[string]())?
+    let first = mk(dir, [string][])?
     for r in first { print(describe(r, false)) }
     print(summary(first))
     print("== run 2: the same project")
-    let second = mk(dir, List[string]())?
+    let second = mk(dir, [string][])?
     for r in second { print(describe(r, false)) }
     print(summary(second))
     print("== run 3: only report, after the seed changed")
     os.write_file(path.join(dir, "seed.txt"), "other data!\n")?
-    let mut only = List[string]()
+    let mut only = [string][]
     only.push("report")
     let third = mk(dir, only)?
     for r in third { print(describe(r, false)) }
@@ -465,7 +465,7 @@ fn selftest() -&gt; Result[(), MkError] {
     write_project(slow_dir, true)?
     let killer = task.group()
     killer.start(fn() { interrupt_soon() })
-    let fourth = mk(slow_dir, List[string]())?
+    let fourth = mk(slow_dir, [string][])?
     killer.wait()
     for r in fourth { print(describe(r, false)) }
     print(summary(fourth))
@@ -479,7 +479,7 @@ fn main() -&gt; ()! {
         selftest()?
         return Ok
     }
-    let mut names = List[string]()
+    let mut names = [string][]
     for i in 1..args.len() { names.push((args.get(i) or "").copy()) }
     let reports = mk(os.cwd(), names)?
     let mut failed = false

@@ -87,8 +87,8 @@ struct Table {
 
 // records cuts the text into records of fields.
 fn records(text: string) -&gt; Result[List[List[string]], CsvError] {
-    let mut out = List[List[string]]()
-    let mut row = List[string]()
+    let mut out = [List[string]][]
+    let mut row = [string][]
     let mut field = ""
     let mut quoted = false
     let mut closed = false
@@ -128,7 +128,7 @@ fn records(text: string) -&gt; Result[List[List[string]], CsvError] {
                 field = ""
                 closed = false
                 out.push(row)
-                row = List[string]()
+                row = [string][]
                 line += 1
             }
             '\r' =&gt; {
@@ -207,7 +207,7 @@ fn filter(t: mut Table, cond: string) -&gt; Result[(), CsvError] {
     let col = t.column(parts.get(0) or "")?
     let want = parts.get(1) or ""
     let numeric = t.numeric(col)
-    let mut rows = List[List[string]]()
+    let mut rows = [List[string]][]
     for row in t.rows {
         if same(cell(row, col), want, numeric) { rows.push(row.copy()) }
     }
@@ -219,8 +219,8 @@ fn filter(t: mut Table, cond: string) -&gt; Result[(), CsvError] {
 // of first appearance, with the number of rows holding each.
 fn count_by(t: Table, name: string) -&gt; Result[Table, CsvError] {
     let col = t.column(name)?
-    let mut counts = Map[string, int]()
-    let mut order = List[string]()
+    let mut counts = [string, int]{}
+    let mut order = [string][]
     for row in t.rows {
         let key = cell(row, col)
         if !counts.update(key, fn(n) { n += 1 }) {
@@ -228,14 +228,14 @@ fn count_by(t: Table, name: string) -&gt; Result[Table, CsvError] {
             counts[key.copy()] = 1
         }
     }
-    let mut rows = List[List[string]]()
+    let mut rows = [List[string]][]
     for key in order {
-        let mut row = List[string]()
+        let mut row = [string][]
         row.push(key.copy())
         row.push(f"{counts.get(key) or 0}")
         rows.push(row)
     }
-    let mut header = List[string]()
+    let mut header = [string][]
     header.push(name.copy())
     header.push("count")
     return Ok(Table{ header: header, rows: rows })
@@ -246,7 +246,7 @@ fn count_by(t: Table, name: string) -&gt; Result[Table, CsvError] {
 fn sort(t: mut Table, name: string, desc: bool) -&gt; Result[(), CsvError] {
     let col = t.column(name)?
     let numeric = t.numeric(col)
-    let mut order = List[size]()
+    let mut order = [size][]
     for i in 0..t.rows.len() { order.push(i) }
     order.sort(fn(i, j) {
         let a = cell(t.rows.get(i) or panic("csv: row index"), col)
@@ -254,22 +254,22 @@ fn sort(t: mut Table, name: string, desc: bool) -&gt; Result[(), CsvError] {
         if same(a, b, numeric) { return i &lt; j }
         return before(a, b, numeric) != desc
     })
-    let mut rows = List[List[string]]()
+    let mut rows = [List[string]][]
     for i in order { rows.push((t.rows.get(i) or panic("csv: row index")).copy()) }
     t.rows = rows
     return Ok
 }
 
 fn pick(t: Table, names: string) -&gt; Result[Table, CsvError] {
-    let mut cols = List[size]()
-    let mut header = List[string]()
+    let mut cols = [size][]
+    let mut header = [string][]
     for name in strings.split(names, ",") {
         cols.push(t.column(strings.trim_space(name))?)
         header.push(strings.trim_space(name))
     }
-    let mut rows = List[List[string]]()
+    let mut rows = [List[string]][]
     for row in t.rows {
-        let mut picked = List[string]()
+        let mut picked = [string][]
         for c in cols { picked.push(cell(row, c).copy()) }
         rows.push(picked)
     }
@@ -284,8 +284,8 @@ fn shown(s: string) -&gt; string {
 }
 
 fn render(t: Table) -&gt; string {
-    let mut widths = List[size]()
-    let mut right = List[bool]()
+    let mut widths = [size][]
+    let mut right = [bool][]
     for c in 0..t.header.len() {
         let mut w = strings.rune_count(t.header.get(c) or "")
         for row in t.rows {
@@ -296,7 +296,7 @@ fn render(t: Table) -&gt; string {
         right.push(t.numeric(c))
     }
     let mut out = ""
-    let mut rule = List[string]()
+    let mut rule = [string][]
     for w in widths { rule.push(strings.repeat("-", w)) }
     render_row(&amp;out, t.header, widths, right)
     render_row(&amp;out, rule, widths, right)
@@ -306,7 +306,7 @@ fn render(t: Table) -&gt; string {
 }
 
 fn render_row(out: mut string, row: List[string], widths: List[size], right: List[bool]) {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for c in 0..row.len() {
         let w = widths.get(c) or 0
         let s = shown(cell(row, c))

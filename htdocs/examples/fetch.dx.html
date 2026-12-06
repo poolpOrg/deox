@@ -165,7 +165,7 @@ fn check_all(urls: List[string], opts: Options) -&gt; (List[Row], int) {
     let slots = chan ()(opts.jobs as size)
     let rows = chan Row(urls.len())
     let gauge = Gauge{ now: sync.atomic(0), peak: sync.atomic(0) }
-    let mut out = List[Row]()
+    let mut out = [Row][]
     with s = task.scope() {
         for u in urls {
             let url = u.copy()
@@ -193,7 +193,7 @@ fn table(rows: List[Row]) -&gt; List[string] {
         let result = r.verdict.format()
         if result.len() &gt; w_result { w_result = result.len() }
     }
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push(f"{strings.pad_right("URL", w_url, " ")}  {strings.pad_right("RESULT", w_result, " ")}  TRIES")
     let mut good = 0
     for r in rows {
@@ -249,14 +249,14 @@ fn selftest() -&gt; ()! {
         if let Some(l) = slot.take() { discard http.serve_ctx(l, served.copy(), stop.copy()) }
     })
 
-    let mut urls = List[string]()
+    let mut urls = [string][]
     for path in ["/slow", "/fast/c", "/missing", "/flaky", "/fast/a", "/fast/b", "/fast/d"] { urls.push(base + path) }
     urls.push("ftp://files.invalid/readme")
     urls.push("http://")
     let opts = Options{ jobs: 3, timeout: 80 * time.millisecond, tries: 3, backoff: 10 * time.millisecond }
     let (rows, peak) = check_all(urls, opts)
     // The port differs from run to run; the table is printed without it.
-    let mut shown = List[Row]()
+    let mut shown = [Row][]
     for r in rows { shown.push(Row{ url: strings.replace(r.url, base, "http://site"), verdict: r.verdict.copy(), tries: r.tries }) }
     for line in table(shown) { print(line) }
     print(f"all ok: {all_ok(rows)}")
@@ -276,7 +276,7 @@ fn selftest() -&gt; ()! {
 
     // Two tries are not enough for /flaky, and nothing is retried when one is all there is.
     site.flaky.store(0)
-    let mut one = List[string]()
+    let mut one = [string][]
     one.push(base + "/flaky")
     let (short, _) = check_all(one, Options{ jobs: 1, timeout: opts.timeout, tries: 2, backoff: opts.backoff })
     for r in short { print(f"/flaky with 2 tries: {r.verdict.format()} after {r.tries}") }

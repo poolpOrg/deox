@@ -59,7 +59,7 @@ struct Big : Formattable {
 }
 
 fn big(n: u64) -&gt; Big {
-    let mut limbs = List[u32]()
+    let mut limbs = [u32][]
     let mut rest = n
     while rest &gt; 0 {
         limbs.push(u32.truncate(rest))
@@ -105,7 +105,7 @@ fn (a: Big) cmp(b: Big) -&gt; int {
 
 fn (a: Big) add(b: Big) -&gt; Big {
     let n = if a.limbs.len() &gt; b.limbs.len() { a.limbs.len() } else { b.limbs.len() }
-    let mut out = List[u32]()
+    let mut out = [u32][]
     let mut carry: u32 = 0
     for i in 0..n {
         let x = a.limb(i)
@@ -122,7 +122,7 @@ fn (a: Big) add(b: Big) -&gt; Big {
 // sub is a - b, or None when b is the larger: there are no negatives.
 fn (a: Big) sub(b: Big) -&gt; Big? {
     if a.cmp(b) &lt; 0 { return None }
-    let mut out = List[u32]()
+    let mut out = [u32][]
     let mut owed: u32 = 0
     for i in 0..a.limbs.len() {
         let x = a.limb(i)
@@ -139,7 +139,7 @@ fn (a: Big) sub(b: Big) -&gt; Big? {
 
 // mul is the schoolbook product: every limb of a times every limb of b.
 fn (a: Big) mul(b: Big) -&gt; Big {
-    let mut out = List[u32]()
+    let mut out = [u32][]
     for _ in 0..a.limbs.len() + b.limbs.len() { out.push(0) }
     for i in 0..a.limbs.len() {
         let mut carry: u64 = 0
@@ -155,7 +155,7 @@ fn (a: Big) mul(b: Big) -&gt; Big {
 }
 
 fn (a: Big) mul_small(m: u32) -&gt; Big {
-    let mut out = List[u32]()
+    let mut out = [u32][]
     let mut carry: u64 = 0
     for limb in a.limbs {
         let t = limb as u64 * m as u64 + carry
@@ -168,7 +168,7 @@ fn (a: Big) mul_small(m: u32) -&gt; Big {
 
 // divmod_small is the quotient and remainder by d, which is not zero.
 fn (a: Big) divmod_small(d: u32) -&gt; (Big, u32) {
-    let mut out = List[u32]()
+    let mut out = [u32][]
     for _ in 0..a.limbs.len() { out.push(0) }
     let mut rem: u64 = 0
     let mut i = a.limbs.len()
@@ -202,7 +202,7 @@ fn (a: Big) pow(n: size) -&gt; Big {
 // format is the decimal digits, nine at a time from the bottom.
 fn (a: Big) format() -&gt; string {
     if a.is_zero() { return "0" }
-    let mut chunks = List[u32]()
+    let mut chunks = [u32][]
     let mut rest = a.copy()
     while !rest.is_zero() {
         let (q, r) = rest.divmod_small(1000000000)

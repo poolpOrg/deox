@@ -65,7 +65,7 @@ fn count_words(path: string) -&gt; Result[size, CountError] {
 
 fn main() -&gt; ()! {
     let args = os.args()
-    let mut counts = List[task.Handle[(string, Result[size, CountError])]]()
+    let mut counts = [task.Handle[(string, Result[size, CountError])]][]
     with s = task.scope() {
         for p in args[1..] {
             let path = p.copy()

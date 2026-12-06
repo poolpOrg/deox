@@ -73,7 +73,7 @@ fn show(v: borrow Value) -&gt; string {
         Bool(b)         =&gt; if b { "#t" } else { "#f" }
         Nil             =&gt; "()"
         Pair(_, _)      =&gt; {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             let mut at = v
             while let Pair(x, rest) = at {
                 parts.push(show(x))
@@ -91,7 +91,7 @@ fn show(v: borrow Value) -&gt; string {
 
 fn tokenize(src: string) -&gt; List[string] {
     let spaced = strings.replace(strings.replace(src, "(", " ( "), ")", " ) ")
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut it = strings.fields(spaced)
     while let Some(t) = it.next() { out.push(t) }
     return out

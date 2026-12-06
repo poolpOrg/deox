@@ -162,7 +162,7 @@ fn main() {
 
     // An interface is also a type: values of different types behind it,
     // the method found at run time.
-    let mut all = List[Shape]()
+    let mut all = [Shape][]
     all.push(Square{ side: 3.0 })
     all.push(Figure.Circle(r: 2.0))
     all.push(t)
@@ -173,7 +173,7 @@ fn main() {
     }
     print(f"all: total {sum:.2f}")
 
-    let none = List[Square]()
+    let none = [Square][]
     match largest(none[..]) {
         Some(s) =&gt; print(f"of no squares, the largest: {describe(s)}")
         None    =&gt; print(f"of no squares: total {total(none[..]):.2f}, no largest")

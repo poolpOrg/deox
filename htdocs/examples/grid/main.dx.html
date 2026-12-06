@@ -76,7 +76,7 @@ fn main() {
                     os.exit(1)
                 }
             }
-            let mut inputs = List[game.Input]()
+            let mut inputs = [game.Input][]
             for line in strings.lines(text) {
                 inputs.push(game.parse(strings.trim(line, " \t\r")))
             }
