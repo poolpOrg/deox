@@ -301,8 +301,21 @@ func TestBlocks(t *testing.T) {
 					continue
 				}
 				failures = append(failures, failure{b, bs[i+1]})
+			case b.attrs["exercise"] != "":
+				// The block is the starter; the exercise's files are all
+				// shown by it. What is wrong with an exercise is
+				// TestExercises' to say.
+				rel := b.attrs["exercise"]
+				ex, err := readExercise(filepath.Join(b.dir(), rel))
+				if err != nil {
+					continue
+				}
+				sameFile(t, b, filepath.Join(rel, ex.starters[0]), &ed)
+				for _, f := range ex.files() {
+					note(filepath.Join(rel, f))
+				}
 			case b.lang == "dx" && !b.has("fragment"):
-				t.Errorf("%s: a dx block says which file it is (file=, part=, fails=) or that it is a fragment", b.where())
+				t.Errorf("%s: a dx block says which file it is (file=, part=, fails=, exercise=) or that it is a fragment", b.where())
 			}
 		}
 	}
