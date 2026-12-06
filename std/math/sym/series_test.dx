@@ -49,7 +49,7 @@ fn num_c(s: string) -> f64 => (rational.parse(s) or panic(f"not a number: {s}"))
             Ok(s)    => s
             Err(err) => {
                 bad += 1
-                if bad <= 15 { print(f"{fs[0]} about {fs[1]}: {err.message()}") }
+                if bad <= 15 { println(f"{fs[0]} about {fs[1]}: {err.message()}") }
                 continue
             }
         }
@@ -64,7 +64,7 @@ fn num_c(s: string) -> f64 => (rational.parse(s) or panic(f"not a number: {s}"))
         }
         if why != "" {
             bad += 1
-            if bad <= 15 { print(f"{fs[0]} about {fs[1]}: {why}; {s.format()}") }
+            if bad <= 15 { println(f"{fs[0]} about {fs[1]}: {why}; {s.format()}") }
         }
     }
     assert(bad == 0, f"{bad} of {series_cases.len()} series differ from SymPy's")

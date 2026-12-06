@@ -304,7 +304,7 @@ fn mix(x: u64, s: string) -> u64 {
         count += 1
         if count % 50 == 0 || count == case_count {
             if sum != block_sums[block] {
-                print(f"cases {count - 50}..{count}: the results differ from Python's")
+                println(f"cases {count - 50}..{count}: the results differ from Python's")
                 bad += 1
             }
             block += 1

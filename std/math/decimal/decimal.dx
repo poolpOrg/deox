@@ -4,7 +4,7 @@
 //   let price: decimal.Decimal = 19.99
 //   let total = price * 3                                    // 59.97
 //   let each = total.div(7, 2, decimal.Rounding.HalfEven)?   // 8.57
-//   print(f"{total.quantize(4, decimal.Rounding.HalfUp)?}")  // 59.9700
+//   println(f"{total.quantize(4, decimal.Rounding.HalfUp)?}")  // 59.9700
 //
 // A literal is a Decimal where one is wanted, exactly as written and
 // checked when the program is built: 19.99 is 1999 at scale 2, with
