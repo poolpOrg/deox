@@ -17,9 +17,9 @@ fn seconds_in(hours: int) -> int => hours * 60 * 60
 
 fn main() {
     let name = "Ada"
-    print(greeting(name))
+    println(greeting(name))
     let hours = 2
-    print(f"{hours} hours is {seconds_in(hours)} seconds")
+    println(f"{hours} hours is {seconds_in(hours)} seconds")
 }
 ```
 

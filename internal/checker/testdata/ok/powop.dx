@@ -17,7 +17,7 @@ fn (x: Mod7) pow(n: u64) -> Mod7 {
 }
 
 fn say(name: string, n: u64) -> u64 {
-    print(name)
+    println(name)
     return n
 }
 
@@ -27,25 +27,25 @@ fn main() {
     if os.args().len() > 1 {
         let n: u64 = 7
         let b: i8 = 2
-        print(f"{b ** n}")
+        println(f"{b ** n}")
         return
     }
     let n: u64 = 10
     let k: int = 3
     let x: i64 = -3
     // Integers: the exponent a u64, a signed one converted.
-    print(f"{2 ** n} {x ** 3} {x ** k as u64} {2 * 3 ** 2} {(2 * 3) ** 2} {-(2 ** 3)} {(-2) ** 3}")
+    println(f"{2 ** n} {x ** 3} {x ** k as u64} {2 * 3 ** 2} {(2 * 3) ** 2} {-(2 ** 3)} {(-2) ** 3}")
     let small: u8 = 3 ** 5
-    print(f"{small} {u8.pow(3, 5) == small} {0 ** 0} {i64.pow(x, n) == x ** n}")
+    println(f"{small} {u8.pow(3, 5) == small} {0 ** 0} {i64.pow(x, n) == x ** n}")
     // Floats: math.pow, not repeated multiplication.
     let f = hidden(1.7)
-    print(f"{f ** 9.3 == math.pow(f, 9.3)} {2.0 ** 0.5 == math.pow(2.0, 0.5)} {hidden(3.0) ** 2 == math.pow(3.0, 2.0)} {9.0 ** 0.5}")
+    println(f"{f ** 9.3 == math.pow(f, 9.3)} {2.0 ** 0.5 == math.pow(2.0, 0.5)} {hidden(3.0) ** 2 == math.pow(3.0, 2.0)} {9.0 ** 0.5}")
     let g: f32 = 1.5
-    print(f"{g ** 2.0 as f32} {(2.0 as f32) ** 10.0}")
+    println(f"{g ** 2.0 as f32} {(2.0 as f32) ** 10.0}")
     // A type of the program's own.
     let m = Mod7{ v: 3 }
-    print(f"{(m ** 6).v} {(m ** n).v} {(m ** 3).v == m.pow(3).v}")
+    println(f"{(m ** 6).v} {(m ** n).v} {(m ** 3).v == m.pow(3).v}")
     // Operands in the order written.
     let p = say("base", 2) ** say("exponent", 5)
-    print(f"{p}")
+    println(f"{p}")
 }

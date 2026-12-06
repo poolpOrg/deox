@@ -33,7 +33,7 @@ fn fill(buf: mut string, s: string) => buf.push(s)
 
 fn boxed() -> Result[(), Error] {
     let t = read("x").wrap("reading x")?
-    print(t)
+    println(t)
     return Ok(())
 }
 
@@ -57,12 +57,12 @@ fn main() -> Result[(), Error] {
     let built = b
     let fl = first_line(built)
     let p = pick(built, "z", 1)
-    print(f"{n1} {n2} {n3} {n4} {fl} {p}")
+    println(f"{n1} {n2} {n3} {n4} {fl} {p}")
 
     {
         let f = os.open("a")?
         let text = f.read_all()?
-        print(text)
+        println(text)
     }
 
     let jobs = chan int(4)
@@ -75,30 +75,30 @@ fn main() -> Result[(), Error] {
     jobs <- 2
     select {
         v = <-out => {
-            print(f"{v or 0}")
+            println(f"{v or 0}")
         }
         jobs <- 3 => {
-            print("sent")
+            println("sent")
         }
         <-out => {
-            print("got one")
+            println("got one")
         }
         _ => {
-            print("nothing")
+            println("nothing")
         }
     }
     close(jobs)
 
     let r = read("b")
     let text = r or return Err(AppError.Bad(reason: "no b"))
-    print(text)
+    println(text)
     let port = Some(8080) or 80
     let line = read("c") or panic("c is required")
-    print(f"{port} {line}")
+    println(f"{port} {line}")
 
     let mut maybe: Option[string] = None
     maybe = Some("now")
-    if let Some(v) = maybe { print(v) }
+    if let Some(v) = maybe { println(v) }
 
     let mut owned = "a"
     for _ in 0..3 {

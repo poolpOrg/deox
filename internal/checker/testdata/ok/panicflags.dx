@@ -25,14 +25,14 @@ fn find(g: Grid) -> Option[(List[int], int)] => None
 fn solve(w: int) {
     let g = build(w)
     match find(g) {
-        Some((path, taken)) => print(f"{path.len()} {taken}")
-        None                => print("no way")
+        Some((path, taken)) => println(f"{path.len()} {taken}")
+        None                => println("no way")
     }
     let mut names = [string][]
     names.push("never reached")
 }
 
 fn main() {
-    print(f"{dirty(255)}")
+    println(f"{dirty(255)}")
     solve(12)
 }

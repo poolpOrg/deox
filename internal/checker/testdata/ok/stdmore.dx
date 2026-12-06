@@ -7,7 +7,7 @@ fn main() {
     sb.push("abc")
     let last = sb.get(2) or 0
     let none = sb.get(3) or 0
-    print(f"{math.fmod(7.5, 2.0)} {math.fmod(-7.5, 2.0)} {last} {none}")
+    println(f"{math.fmod(7.5, 2.0)} {math.fmod(-7.5, 2.0)} {last} {none}")
     let p = f"{os.temp_dir()}/deox-chmod-{os.pid()}"
     os.write_file(p, "x") or panic("write")
     os.chmod(p, 0o600) or panic("chmod")
@@ -15,9 +15,9 @@ fn main() {
     // 600 where the system keeps what it was given, as far as it keeps
     // modes at all (Windows knows only whether a file may be written).
     let kept = info.mode & 0o777 == os.mode_kept(0o600, false)
-    print(if kept { "600" } else { f"{info.mode & 0o777:o}" })
+    println(if kept { "600" } else { f"{info.mode & 0o777:o}" })
     os.remove(p) or panic("remove")
     let mut f = flag.set("demo", "about")
     f.bool("desc", "d", "largest first")
-    print(f.usage())
+    println(f.usage())
 }

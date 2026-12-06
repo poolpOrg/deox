@@ -49,5 +49,5 @@ fn main() {
     let mut w = [64]u32{}
     for i in 0..64 as int { w[i] = u32.wrapping_mul(i as u32, 2654435761) }
     for _ in 0..3 { rounds(&state, w) }
-    print(f"{state[0]:08x} {state[3]:08x} {state[7]:08x}")
+    println(f"{state[0]:08x} {state[3]:08x} {state[7]:08x}")
 }
