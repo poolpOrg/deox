@@ -92,7 +92,7 @@ fn (m: mut Chip8) load(rom: string) {
 }
 
 // wrap8 is the machine's 8-bit arithmetic: the low byte of n.
-fn wrap8(n: int) -&gt; u8 { return u8.truncate(n) }
+fn wrap8(n: int) -&gt; u8 =&gt; u8.truncate(n)
 
 fn (m: mut Chip8) draw(x0: u8, y0: u8, n: u8) {
     m.v[15] = 0
@@ -145,14 +145,14 @@ fn (m: mut Chip8) step() {
         0x3 =&gt; { if vx == nn { m.pc += 2 } }
         0x4 =&gt; { if vx != nn { m.pc += 2 } }
         0x5 =&gt; { if vx == vy { m.pc += 2 } }
-        0x6 =&gt; { m.v[x] = nn }
-        0x7 =&gt; { m.v[x] = wrap8(vx as int + nn as int) }
+        0x6 =&gt; m.v[x] = nn
+        0x7 =&gt; m.v[x] = wrap8(vx as int + nn as int)
         0x8 =&gt; {
             match n {
-                0x0 =&gt; { m.v[x] = vy }
-                0x1 =&gt; { m.v[x] = vx | vy }
-                0x2 =&gt; { m.v[x] = vx &amp; vy }
-                0x3 =&gt; { m.v[x] = vx ^ vy }
+                0x0 =&gt; m.v[x] = vy
+                0x1 =&gt; m.v[x] = vx | vy
+                0x2 =&gt; m.v[x] = vx &amp; vy
+                0x3 =&gt; m.v[x] = vx ^ vy
                 0x4 =&gt; {
                     let sum = vx as int + vy as int
                     m.v[x] = wrap8(sum)
@@ -174,26 +174,26 @@ fn (m: mut Chip8) step() {
                     m.v[x] = wrap8(vx as int &lt;&lt; 1)
                     m.v[15] = vx &gt;&gt; 7
                 }
-                _   =&gt; { m.halted = true }
+                _   =&gt; m.halted = true
             }
         }
         0x9 =&gt; { if vx != vy { m.pc += 2 } }
-        0xA =&gt; { m.i = nnn }
-        0xB =&gt; { m.pc = u16.truncate(nnn as int + m.v[0] as int) }
-        0xC =&gt; { m.v[x] = u8.truncate(m.rng.next()) &amp; nn }
-        0xD =&gt; { m.draw(vx, vy, n) }
+        0xA =&gt; m.i = nnn
+        0xB =&gt; m.pc = u16.truncate(nnn as int + m.v[0] as int)
+        0xC =&gt; m.v[x] = u8.truncate(m.rng.next()) &amp; nn
+        0xD =&gt; m.draw(vx, vy, n)
         0xE =&gt; {
             if nn == 0x9E &amp;&amp; m.keys[(vx &amp; 0xF) as int] { m.pc += 2 }
             if nn == 0xA1 &amp;&amp; !m.keys[(vx &amp; 0xF) as int] { m.pc += 2 }
         }
         0xF =&gt; {
             match nn {
-                0x07 =&gt; { m.v[x] = m.delay }
-                0x0A =&gt; { m.pc -= 2 }  // wait for a key: none ever comes headless
-                0x15 =&gt; { m.delay = vx }
-                0x18 =&gt; { m.sound = vx }
-                0x1E =&gt; { m.i = u16.truncate(m.i as int + vx as int) }
-                0x29 =&gt; { m.i = (0x50 + 5 * (vx &amp; 0xF) as int) as u16 }
+                0x07 =&gt; m.v[x] = m.delay
+                0x0A =&gt; m.pc -= 2  // wait for a key: none ever comes headless
+                0x15 =&gt; m.delay = vx
+                0x18 =&gt; m.sound = vx
+                0x1E =&gt; m.i = u16.truncate(m.i as int + vx as int)
+                0x29 =&gt; m.i = (0x50 + 5 * (vx &amp; 0xF) as int) as u16
                 0x33 =&gt; {
                     m.mem[m.i as int] = vx / 100
                     m.mem[m.i as int + 1] = (vx / 10) % 10
@@ -201,10 +201,10 @@ fn (m: mut Chip8) step() {
                 }
                 0x55 =&gt; { for k in 0..=x { m.mem[m.i as int + k] = m.v[k] } }
                 0x65 =&gt; { for k in 0..=x { m.v[k] = m.mem[m.i as int + k] } }
-                _    =&gt; { m.halted = true }
+                _    =&gt; m.halted = true
             }
         }
-        _   =&gt; { m.halted = true }
+        _   =&gt; m.halted = true
     }
 }
 

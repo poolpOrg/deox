@@ -58,9 +58,7 @@ go build -o deox ./cmd/deox</pre>
 <p>Put the resulting <code>deox</code> somewhere on your <code>PATH</code>.</p>
 <h2 id="hello"><a href="#hello">Hello</a></h2>
 <p>A program is a file with a <code>main</code> function. Save this as <code>hello.dx</code>:</p>
-<pre class="code" data-lang="dx">fn main() {
-    print("hello, world")
-}</pre>
+<pre class="code" data-lang="dx">fn main() =&gt; print("hello, world")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/01_hello.dx">Run in the playground</a></p>
 <p>Build it and run it:</p>
 <pre class="code">deox build -o hello hello.dx

@@ -27,9 +27,7 @@ fn run_all(jobs: List[string]) {
     }
 }
 
-fn job(ctx: context.Context, name: string, done: chan string) {
-    done <- name.copy()
-}
+fn job(ctx: context.Context, name: string, done: chan string) => done <- name.copy()
 
 // Every task of a scope ends before its block does; the first to fail
 // cancels the others, and wait() returns its error.

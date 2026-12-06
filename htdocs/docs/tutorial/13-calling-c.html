@@ -149,11 +149,9 @@ written <code>extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int</code>.</p
 Without the block:</p>
 <pre class="code" data-lang="dx">extern "c" fn getpid() -&gt; i32
 
-fn main() {
-    print(f"{getpid()}")
-}</pre>
+fn main() =&gt; print(f"{getpid()}")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/13_unsafe.dx">See the error in the playground</a></p>
-<pre class="code">code/13_unsafe.dx:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
+<pre class="code">code/13_unsafe.dx:3:29: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)</pre>
 <p>Keep <code>unsafe</code> small and wrap it. <code>env</code> in the program above is the
 usual shape: a safe function with ordinary types in its signature, and

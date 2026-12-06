@@ -157,7 +157,7 @@ fn rope(x: mut List[f32], heads: int, dim: int, pos: int, base: f32) {
     }
 }
 
-fn silu(x: f32) -&gt; f32 { return x / (1.0 + math.exp(-(x as f64)) as f32) }
+fn silu(x: f32) -&gt; f32 =&gt; x / (1.0 + math.exp(-(x as f64)) as f32)
 
 // The logits of the next token after token at the cache's position.
 fn (m: Model) step(cache: mut Cache, token: int) -&gt; Result[List[f32], string] {

@@ -34,9 +34,7 @@
 <nav class="crumbs"><a href="../../../index.html">deox</a> › docs › tutorial › code › <b>07_mut.dx</b></nav>
 <main>
 <p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/tutorial/code/07_mut.dx">Run in the playground</a> <a class="btn" href="07_mut.dx" download>Download</a></p>
-<pre class="code source" data-lang="dx">fn add_header(buf: mut string, key: string, value: string) {
-    buf.push(f"{key}: {value}\n")
-}
+<pre class="code source" data-lang="dx">fn add_header(buf: mut string, key: string, value: string) =&gt; buf.push(f"{key}: {value}\n")
 
 fn main() {
     let mut buf = ""

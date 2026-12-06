@@ -49,7 +49,7 @@ the test suite compiles.</p>
 <tr><td><code>x = 42</code> (never reassigned)</td><td><code>let x = 42</code></td></tr>
 <tr><td><code>total = 0</code> (reassigned later)</td><td><code>let mut total = 0</code></td></tr>
 <tr><td><code>ok = True and not False</code></td><td><code>let ok = true &amp;&amp; !false</code></td></tr>
-<tr><td><code>def square(x: int) -&gt; int:</code></td><td><code>fn square(x: int) -&gt; int { return x * x }</code></td></tr>
+<tr><td><code>def square(x: int) -&gt; int:</code></td><td><code>fn square(x: int) -&gt; int =&gt; x * x</code></td></tr>
 <tr><td><code>def dial(addr, timeout=30):</code>, <code>dial(a, timeout=5)</code></td><td><code>fn dial(addr: string, timeout: int = 30)</code>, <code>dial(a, timeout: 5)</code></td></tr>
 <tr><td><code>def total(*xs):</code>, <code>total(*numbers)</code></td><td><code>fn total(xs: ..int) -&gt; int</code>, <code>total(..numbers)</code></td></tr>
 <tr><td><code>xs = []</code></td><td><code>let mut xs = [int][]</code></td></tr>

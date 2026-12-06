@@ -1,4 +1,4 @@
-fn half(n: int) -> Result[int, Error] { return Ok(n / 2) }
+fn half(n: int) -> Result[int, Error] => Ok(n / 2)
 
 fn main() {
     if half(4).is_err() { print("odd") }

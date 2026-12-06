@@ -118,13 +118,9 @@ fn (e: CalcError) describe() -&gt; (int, string) {
 
 // ---- tokens
 
-fn is_digit(c: u8) -&gt; bool {
-    return c &gt;= '0' &amp;&amp; c &lt;= '9'
-}
+fn is_digit(c: u8) -&gt; bool =&gt; c &gt;= '0' &amp;&amp; c &lt;= '9'
 
-fn is_letter(c: u8) -&gt; bool {
-    return (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z') || c == '_'
-}
+fn is_letter(c: u8) -&gt; bool =&gt; (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z') || c == '_'
 
 fn lex(src: string) -&gt; Result[List[Token], CalcError] {
     let mut out = [Token][]
@@ -180,9 +176,7 @@ struct Parser {
     at: int
 }
 
-fn (p: Parser) peek() -&gt; borrow Token {
-    return p.toks.get(p.at) or panic("calc: read past the end token")
-}
+fn (p: Parser) peek() -&gt; borrow Token =&gt; p.toks.get(p.at) or panic("calc: read past the end token")
 
 fn (p: Parser) tok() -&gt; borrow Tok {
     let t = p.peek()
@@ -222,7 +216,7 @@ fn (p: mut Parser) primary() -&gt; Result[ref Expr, CalcError] {
             p.at += 1
             let inner = p.expr(0)?
             match p.tok() {
-                Close =&gt; { p.at += 1 }
+                Close =&gt; p.at += 1
                 _     =&gt; return Err(p.unexpected(")"))
             }
             return Ok(inner)
@@ -238,7 +232,7 @@ fn (p: mut Parser) primary() -&gt; Result[ref Expr, CalcError] {
             loop {
                 match p.tok() {
                     Close =&gt; break
-                    Comma =&gt; { if args.len() == 0 { return Err(p.unexpected("an argument")) } else { p.at += 1 } }
+                    Comma =&gt; if args.len() == 0 { return Err(p.unexpected("an argument")) } else { p.at += 1 }
                     _     =&gt; { if args.len() &gt; 0 { return Err(p.unexpected(", or )")) } }
                 }
                 args.push(p.expr(0)?)
@@ -279,9 +273,7 @@ struct Session {
     funcs: Map[string, Func]
 }
 
-fn truth(b: bool) -&gt; f64 {
-    return if b { 1.0 } else { 0.0 }
-}
+fn truth(b: bool) -&gt; f64 =&gt; if b { 1.0 } else { 0.0 }
 
 fn apply(op: Op, a: f64, b: f64, pos: int) -&gt; Result[f64, CalcError] {
     return match op {

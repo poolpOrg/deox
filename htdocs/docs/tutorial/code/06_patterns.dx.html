@@ -38,11 +38,11 @@
     cents: i64
 }
 
-fn (a: Money) add(b: Money) -&gt; Money { return Money{ cents: a.cents + b.cents } }
+fn (a: Money) add(b: Money) -&gt; Money =&gt; Money{ cents: a.cents + b.cents }
 
-fn (a: Money) neg() -&gt; Money { return Money{ cents: -a.cents } }
+fn (a: Money) neg() -&gt; Money =&gt; Money{ cents: -a.cents }
 
-fn (m: Money) format() -&gt; string { return f"{m.cents / 100}.{m.cents % 100:02}" }
+fn (m: Money) format() -&gt; string =&gt; f"{m.cents / 100}.{m.cents % 100:02}"
 
 enum Order {
     Open(items: int, total: Money)

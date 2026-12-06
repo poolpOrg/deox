@@ -41,17 +41,13 @@
     @rw reload: u32
 }
 
-fn reset(t: volatile.Regs[Timer]) {
-    t.count.write(0)
-}
+fn reset(t: volatile.Regs[Timer]) =&gt; t.count.write(0)
 
 fn timer() -&gt; volatile.Regs[Timer] {
     unsafe { return volatile.at[Timer](0x4000_0000) }
 }
 
-fn main() {
-    reset(timer())
-}
+fn main() =&gt; reset(timer())
 </pre>
 </main>
 </div>

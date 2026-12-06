@@ -59,13 +59,9 @@ struct PackError {
     why: string
 }
 
-fn (e: PackError) message() -&gt; string {
-    return e.why.copy()
-}
+fn (e: PackError) message() -&gt; string =&gt; e.why.copy()
 
-fn bad[T](why: own string) -&gt; Result[T, PackError] {
-    return Err(PackError{ why: why })
-}
+fn bad[T](why: own string) -&gt; Result[T, PackError] =&gt; Err(PackError{ why: why })
 
 fn crc_table() -&gt; [256]u32 {
     let mut table = [256]u32{}

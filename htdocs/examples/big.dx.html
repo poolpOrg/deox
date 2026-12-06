@@ -75,18 +75,12 @@ fn normal(limbs: own List[u32]) -&gt; Big {
     return Big{ limbs: out }
 }
 
-fn (a: Big) limb(i: int) -&gt; u32 {
-    return a.limbs.get(i) or 0
-}
+fn (a: Big) limb(i: int) -&gt; u32 =&gt; a.limbs.get(i) or 0
 
-fn (a: Big) is_zero() -&gt; bool {
-    return a.limbs.len() == 0
-}
+fn (a: Big) is_zero() -&gt; bool =&gt; a.limbs.len() == 0
 
 // equals is what == calls.
-fn (a: Big) equals(b: Big) -&gt; bool {
-    return a.cmp(b) == 0
-}
+fn (a: Big) equals(b: Big) -&gt; bool =&gt; a.cmp(b) == 0
 
 // cmp is -1, 0 or 1 as a is below, equal to or above b.
 fn (a: Big) cmp(b: Big) -&gt; int {
@@ -296,9 +290,7 @@ fn pi_digits(places: int) -&gt; string {
     return fixed(a.sub(b) or panic("pi: negative"), places)
 }
 
-fn check(name: string, ok: bool) {
-    print(f"{name}: {if ok { "ok" } else { "FAILED" }}")
-}
+fn check(name: string, ok: bool) =&gt; print(f"{name}: {if ok { "ok" } else { "FAILED" }}")
 
 fn selftest() {
     print(f"100! = {factorial(100)}")

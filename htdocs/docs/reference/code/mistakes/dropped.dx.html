@@ -33,11 +33,9 @@
 <div class="doc">
 <nav class="crumbs"><a href="../../../../index.html">deox</a> › docs › reference › code › mistakes › <b>dropped.dx</b></nav>
 <main>
-<pre class="code source" data-lang="dx">fn half(n: int) -&gt; Result[int, Error] { return Ok(n / 2) }
+<pre class="code source" data-lang="dx">fn half(n: int) -&gt; Result[int, Error] =&gt; Ok(n / 2)
 
-fn main() {
-    half(4)
-}
+fn main() =&gt; half(4)
 </pre>
 </main>
 </div>

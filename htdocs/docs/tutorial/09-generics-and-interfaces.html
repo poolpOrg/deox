@@ -44,8 +44,8 @@ struct Player : Scored {
     points: int
 }
 
-fn (p: Player) score() -&gt; int { return p.points }
-fn (p: Player) name() -&gt; string { return p.nick.copy() }
+fn (p: Player) score() -&gt; int =&gt; p.points
+fn (p: Player) name() -&gt; string =&gt; p.nick.copy()
 
 struct Team {
     members: List[Player]
@@ -58,7 +58,7 @@ fn (t: Team) score() -&gt; int {
     return total
 }
 
-fn (t: Team) name() -&gt; string { return f"team of {t.members.len()}" }
+fn (t: Team) name() -&gt; string =&gt; f"team of {t.members.len()}"
 
 // Generic over any Scored type; compiled once per type it is used with.
 // Keeping one of the elements copies it, so the bound says copyable.
@@ -79,8 +79,8 @@ struct Stack[T] {
     items: List[T]
 }
 
-fn (s: mut Stack[T]) push(x: own T) { s.items.push(x) }
-fn (s: mut Stack[T]) pop() -&gt; Option[T] { return s.items.pop() }
+fn (s: mut Stack[T]) push(x: own T) =&gt; s.items.push(x)
+fn (s: mut Stack[T]) pop() -&gt; Option[T] =&gt; s.items.pop()
 
 // Comparing a T needs the bound that says it can be compared.
 fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T] {
@@ -137,9 +137,7 @@ below unwritten: the compiler reads them from its body.</p>
     return true
 }
 
-fn main() {
-    print(f"{is_sorted([3, 9, 4])}")
-}</pre>
+fn main() =&gt; print(f"{is_sorted([3, 9, 4])}")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/09_bound.dx">See the error in the playground</a></p>
 <pre class="code">code/09_bound.dx:3:22: cannot order values of type T with &gt;; bound it: [T: ordered]
 1 error(s)</pre>

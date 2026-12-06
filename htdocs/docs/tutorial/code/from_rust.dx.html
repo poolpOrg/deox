@@ -72,22 +72,22 @@ fn (s: Shape) area() -&gt; f64 {
     }
 }
 
-fn (p: Point) norm2() -&gt; f64 { return p.x * p.x + p.y * p.y }
+fn (p: Point) norm2() -&gt; f64 =&gt; p.x * p.x + p.y * p.y
 
 fn (p: mut Point) scale(k: f64) {
     p.x *= k
     p.y *= k
 }
 
-fn (p: own Point) into_tuple() -&gt; (f64, f64) { return (p.x, p.y) }
+fn (p: own Point) into_tuple() -&gt; (f64, f64) =&gt; (p.x, p.y)
 
-fn length(s: string) -&gt; int { return s.len() }
+fn length(s: string) -&gt; int =&gt; s.len()
 
-fn append(buf: mut string, s: string) { buf.push(s) }
+fn append(buf: mut string, s: string) =&gt; buf.push(s)
 
-fn consume(s: own string) -&gt; int { return s.len() }
+fn consume(s: own string) -&gt; int =&gt; s.len()
 
-fn first(xs: []string) -&gt; borrow string { return xs[0] }
+fn first(xs: []string) -&gt; borrow string =&gt; xs[0]
 
 fn total[T: Area](xs: []T) -&gt; f64 {
     let mut sum = 0.0
@@ -182,9 +182,7 @@ fn main() {
     }
 }
 
-fn dial(addr: string, timeout: int = 30) -&gt; int {
-    return addr.len() as int + timeout
-}
+fn dial(addr: string, timeout: int = 30) -&gt; int =&gt; addr.len() as int + timeout
 
 fn join(parts: ..string) -&gt; string {
     let mut sb = ""

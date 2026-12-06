@@ -126,9 +126,7 @@ struct Hunk {
     len_b: int
 }
 
-fn (h: Hunk) header() -&gt; string {
-    return f"@@ -{h.start_a + 1},{h.len_a} +{h.start_b + 1},{h.len_b} @@"
-}
+fn (h: Hunk) header() -&gt; string =&gt; f"@@ -{h.start_a + 1},{h.len_a} +{h.start_b + 1},{h.len_b} @@"
 
 fn hunks(script: List[Edit], context: int) -&gt; List[Hunk] {
     let mut out = [Hunk][]
@@ -179,8 +177,8 @@ fn hunks(script: List[Edit], context: int) -&gt; List[Hunk] {
                 line_a += 1
                 line_b += 1
             }
-            Del(_)  =&gt; { line_a += 1 }
-            Add(_)  =&gt; { line_b += 1 }
+            Del(_)  =&gt; line_a += 1
+            Add(_)  =&gt; line_b += 1
         }
     }
     if let Some(h) = own open { out.push(h) }

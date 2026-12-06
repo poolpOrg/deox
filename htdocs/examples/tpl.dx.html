@@ -93,9 +93,7 @@ enum Piece {
     Tag(src: string, line: int)
 }
 
-fn is_blank(c: u8) -&gt; bool {
-    return c == ' ' || c == '\t' || c == '\r'
-}
+fn is_blank(c: u8) -&gt; bool =&gt; c == ' ' || c == '\t' || c == '\r'
 
 // alone says the tag at src[open..close] has its line to itself, and
 // returns where that line starts and where the next one does.
@@ -157,9 +155,7 @@ struct Parser {
     at: int
 }
 
-fn path_of(s: string) -&gt; List[string] {
-    return strings.split(strings.trim_space(s), ".")
-}
+fn path_of(s: string) -&gt; List[string] =&gt; strings.split(strings.trim_space(s), ".")
 
 fn (p: mut Parser) nodes() -&gt; Result[(List[Node], Stop), TplError] {
     let mut out = [Node][]

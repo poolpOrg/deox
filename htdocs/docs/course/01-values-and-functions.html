@@ -41,14 +41,10 @@ chapters <a href="../tutorial/01-install-and-hello.html">1</a> and
 <a href="../tutorial/02-the-basics.html">2</a> tell the full story.</p>
 <h2 id="a-worked-example"><a href="#a-worked-example">A worked example</a></h2>
 <pre class="code" data-lang="dx">/// greeting returns the line main prints for a name.
-fn greeting(name: string) -&gt; string {
-    return f"hello, {name}"
-}
+fn greeting(name: string) -&gt; string =&gt; f"hello, {name}"
 
 /// seconds_in returns how many seconds there are in so many hours.
-fn seconds_in(hours: int) -&gt; int {
-    return hours * 60 * 60
-}
+fn seconds_in(hours: int) -&gt; int =&gt; hours * 60 * 60
 
 fn main() {
     let name = "Ada"
@@ -91,13 +87,9 @@ fn greet(name: string) -&gt; string {
     panic("todo: greet")
 }</pre>
 <p>The tests:</p>
-<pre class="code" data-lang="dx">@test fn greets_a_name() {
-    assert(greet("Ada") == "hello, Ada", greet("Ada"))
-}
+<pre class="code" data-lang="dx">@test fn greets_a_name() =&gt; assert(greet("Ada") == "hello, Ada", greet("Ada"))
 
-@test fn greets_the_world() {
-    assert(greet("world") == "hello, world", greet("world"))
-}
+@test fn greets_the_world() =&gt; assert(greet("world") == "hello, world", greet("world"))
 
 @test fn keeps_the_name_as_written() {
     assert(greet("grace HOPPER") == "hello, grace HOPPER", greet("grace HOPPER"))

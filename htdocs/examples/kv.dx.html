@@ -77,7 +77,7 @@ struct Entry {
     expires: int  // unix nanoseconds, 0 for never
 }
 
-fn live(e: Entry) -&gt; bool { return e.expires == 0 || e.expires &gt; time.unix_nanos() }
+fn live(e: Entry) -&gt; bool =&gt; e.expires == 0 || e.expires &gt; time.unix_nanos()
 
 // store owns the map; every command arrives over cmds and is answered
 // on its reply channel. `match own` moves the keys and values out of
@@ -117,7 +117,7 @@ fn store(cmds: own chan Cmd) {
                         data.insert(key, Entry{ val: f"{n + 1}", expires: 0 })
                         reply &lt;- Int(n + 1)
                     }
-                    None    =&gt; { reply &lt;- Err("value is not an integer") }
+                    None    =&gt; reply &lt;- Err("value is not an integer")
                 }
             }
             Expire(key, ms, reply) =&gt; {
@@ -125,7 +125,7 @@ fn store(cmds: own chan Cmd) {
                 let known = data.update(key, fn(e) { e.expires = at })
                 reply &lt;- Int(if known { 1 } else { 0 })
             }
-            Stats(reply)           =&gt; { reply &lt;- Str(f"keys={data.len()} ops={ops}") }
+            Stats(reply)           =&gt; reply &lt;- Str(f"keys={data.len()} ops={ops}")
             Sweep                  =&gt; {
                 ops -= 1
                 for k in data.keys() {
@@ -228,7 +228,7 @@ struct Failure {
     msg: string
 }
 
-fn (f: Failure) message() -&gt; string { return f.msg.copy() }
+fn (f: Failure) message() -&gt; string =&gt; f.msg.copy()
 
 fn connect(addr: string) -&gt; Result[Client, io.Error] {
     return Ok(Client{ conn: net.dial(addr)?, pending: "" })
@@ -288,7 +288,7 @@ fn load_test(addr: string, workers: int, rounds: int) -&gt; ()! {
         for _ in 0..workers {
             let r = &lt;-done or break
             match r {
-                Ok(n)  =&gt; { good += n }
+                Ok(n)  =&gt; good += n
                 Err(m) =&gt; { return Err(Failure{ msg: m.copy() }) }
             }
         }

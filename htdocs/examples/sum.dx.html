@@ -217,7 +217,7 @@ fn selftest() -&gt; Result[(), io.Error] {
         let b = done.get(i) or break
         match (a.outcome, b.outcome) {
             (Digest(x), Digest(y)) =&gt; { if x != y || a.name != b.name { same = false } }
-            _                      =&gt; { same = false }
+            _                      =&gt; same = false
         }
     }
     print(f"one worker agrees: {same}")

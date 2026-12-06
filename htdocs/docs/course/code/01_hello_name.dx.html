@@ -35,14 +35,10 @@
 <main>
 <p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/course/code/01_hello_name.dx">Run in the playground</a> <a class="btn" href="01_hello_name.dx" download>Download</a></p>
 <pre class="code source" data-lang="dx">/// greeting returns the line main prints for a name.
-fn greeting(name: string) -&gt; string {
-    return f"hello, {name}"
-}
+fn greeting(name: string) -&gt; string =&gt; f"hello, {name}"
 
 /// seconds_in returns how many seconds there are in so many hours.
-fn seconds_in(hours: int) -&gt; int {
-    return hours * 60 * 60
-}
+fn seconds_in(hours: int) -&gt; int =&gt; hours * 60 * 60
 
 fn main() {
     let name = "Ada"

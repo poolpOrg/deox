@@ -170,9 +170,7 @@ fn entry_factory(id: *ffi.c_char) -&gt; *ffi.c_void {
     }
 }
 
-fn plugin_count(f: *Factory) -&gt; u32 {
-    return 1
-}
+fn plugin_count(f: *Factory) -&gt; u32 =&gt; 1
 
 fn plugin_descriptor(f: *Factory, index: u32) -&gt; *Descriptor {
     unsafe {
@@ -213,9 +211,7 @@ fn create_plugin(f: *Factory, host: *Host, id: *ffi.c_char) -&gt; *Plugin {
     }
 }
 
-fn plugin_init(p: *Plugin) -&gt; bool {
-    return true
-}
+fn plugin_init(p: *Plugin) -&gt; bool =&gt; true
 
 fn plugin_nothing(p: *Plugin) { }
 
@@ -324,9 +320,7 @@ fn scale(input: *AudioBuffer, output: *mut AudioBuffer, channels: u32, from: u32
     }
 }
 
-fn ports_count(p: *Plugin, is_input: bool) -&gt; u32 {
-    return 1
-}
+fn ports_count(p: *Plugin, is_input: bool) -&gt; u32 =&gt; 1
 
 fn ports_get(p: *Plugin, index: u32, is_input: bool, info: *mut AudioPortInfo) -&gt; bool {
     unsafe {
@@ -344,9 +338,7 @@ fn ports_get(p: *Plugin, index: u32, is_input: bool, info: *mut AudioPortInfo) -
     return true
 }
 
-fn params_count(p: *Plugin) -&gt; u32 {
-    return 1
-}
+fn params_count(p: *Plugin) -&gt; u32 =&gt; 1
 
 fn params_info(p: *Plugin, index: u32, info: *mut ParamInfo) -&gt; bool {
     unsafe {

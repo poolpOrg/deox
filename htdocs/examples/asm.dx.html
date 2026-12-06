@@ -121,9 +121,7 @@ struct AsmError {
     msg: string
 }
 
-fn (e: AsmError) message() -&gt; string {
-    return f"line {e.line}: {e.msg}"
-}
+fn (e: AsmError) message() -&gt; string =&gt; f"line {e.line}: {e.msg}"
 
 fn fail[T](line: int, msg: own string) -&gt; Result[T, AsmError] {
     return Err(AsmError{ line: line, msg: msg })
@@ -212,10 +210,10 @@ fn assemble(source: string) -&gt; Result[string, AsmError] {
         let mut imm: u16 = 0
         match shape {
             Bare   =&gt; { }
-            Reg    =&gt; { a = register(line, 1)? }
+            Reg    =&gt; a = register(line, 1)?
             RegReg =&gt; { a = register(line, 1)?; b = register(line, 2)? }
             RegImm =&gt; { a = register(line, 1)?; imm = immediate(line, 2)? }
-            Target =&gt; { imm = target(line, labels, lines.len())? }
+            Target =&gt; imm = target(line, labels, lines.len())?
         }
         code.push_byte(opcode)
         code.push_byte(a &lt;&lt; 4 | b)
@@ -309,26 +307,26 @@ fn (m: mut Machine) step() -&gt; Result[(), string] {
     let y = m.reg[ins.b]
     let mut next = m.pc + 1
     match ins.op {
-        Halt  =&gt; { m.halted = true }
-        Li    =&gt; { m.reg[ins.a] = u32.truncate(i16.truncate(ins.imm)) }
-        Addi  =&gt; { m.reg[ins.a] = u32.wrapping_add(x, u32.truncate(i16.truncate(ins.imm))) }
-        Mov   =&gt; { m.reg[ins.a] = y }
-        Add   =&gt; { m.reg[ins.a] = u32.wrapping_add(x, y) }
-        Sub   =&gt; { m.reg[ins.a] = u32.wrapping_sub(x, y) }
-        Mul   =&gt; { m.reg[ins.a] = u32.wrapping_mul(x, y) }
+        Halt  =&gt; m.halted = true
+        Li    =&gt; m.reg[ins.a] = u32.truncate(i16.truncate(ins.imm))
+        Addi  =&gt; m.reg[ins.a] = u32.wrapping_add(x, u32.truncate(i16.truncate(ins.imm)))
+        Mov   =&gt; m.reg[ins.a] = y
+        Add   =&gt; m.reg[ins.a] = u32.wrapping_add(x, y)
+        Sub   =&gt; m.reg[ins.a] = u32.wrapping_sub(x, y)
+        Mul   =&gt; m.reg[ins.a] = u32.wrapping_mul(x, y)
         Div   =&gt; { if y == 0 { return Err("division by zero") }; m.reg[ins.a] = x / y }
         Cmp   =&gt; { m.equal = x == y; m.below = x &lt; y }
-        Jmp   =&gt; { next = ins.imm as int }
+        Jmp   =&gt; next = ins.imm as int
         Jne   =&gt; { if !m.equal { next = ins.imm as int } }
         Jlt   =&gt; { if m.below { next = ins.imm as int } }
         Jge   =&gt; { if !m.below { next = ins.imm as int } }
         Call  =&gt; { m.push(next as u32)?; next = ins.imm as int }
-        Ret   =&gt; { next = m.pop()? as int }
-        Push  =&gt; { m.push(x)? }
-        Pop   =&gt; { m.reg[ins.a] = m.pop()? }
-        Load  =&gt; { m.reg[ins.a] = m.mem[address(y)?] }
-        Store =&gt; { m.mem[address(y)?] = x }
-        Print =&gt; { m.printed.push(f"{x}") }
+        Ret   =&gt; next = m.pop()? as int
+        Push  =&gt; m.push(x)?
+        Pop   =&gt; m.reg[ins.a] = m.pop()?
+        Load  =&gt; m.reg[ins.a] = m.mem[address(y)?]
+        Store =&gt; m.mem[address(y)?] = x
+        Print =&gt; m.printed.push(f"{x}")
     }
     m.pc = next
     return Ok

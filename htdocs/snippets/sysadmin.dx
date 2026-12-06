@@ -68,9 +68,7 @@ struct Server {
     pub max_conns: int?
 }
 
-fn server(path: string) -> Server! {
-    return Ok(toml.decode[Server](os.read_file(path)?)?)
-}
+fn server(path: string) -> Server! => Ok(toml.decode[Server](os.read_file(path)?)?)
 
 // The kind of each document of a manifest, as kubectl apply reads them.
 // YAML 1.2's core schema: yes, on and NO are strings, not booleans.

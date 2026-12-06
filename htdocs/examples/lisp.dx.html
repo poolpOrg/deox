@@ -150,9 +150,7 @@ fn child_env(a: arena.Arena, parent: borrow Env) -&gt; borrow Env {
 
 // ---- evaluation
 
-fn fail(a: arena.Arena, msg: own string) -&gt; borrow Value {
-    return a.make(Fail(msg))
-}
+fn fail(a: arena.Arena, msg: own string) -&gt; borrow Value =&gt; a.make(Fail(msg))
 
 fn nth(v: borrow Value, n: int) -&gt; Option[borrow Value] {
     let mut at = v

@@ -55,13 +55,9 @@ longer has it.</p>
     name: string
 }
 
-fn (c: own Conn) drop() {
-    print(f"closed {c.name}")
-}
+fn (c: own Conn) drop() =&gt; print(f"closed {c.name}")
 
-fn finish(c: own Conn) {
-    print(f"closing {c.name}")
-}
+fn finish(c: own Conn) =&gt; print(f"closing {c.name}")
 
 fn main() {
     let c = Conn{ name: "db" }
@@ -69,7 +65,7 @@ fn main() {
     print(c.name)
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_moved.dx">See the error in the playground</a></p>
-<pre class="code">code/07_moved.dx:16:11: c was moved at line 15 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 15 instead (pass it without own), or restructure so that the move is its last use
+<pre class="code">code/07_moved.dx:12:11: c was moved at line 11 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 11 instead (pass it without own), or restructure so that the move is its last use
 1 error(s)</pre>
 <p>The fix is in the message: use <code>c</code> before giving it away, or let
 <code>finish</code> borrow it. A plain <code>let b = a</code> moves a resource as well.
@@ -80,9 +76,7 @@ would take a copy.</p>
 the caller keeps the value and nothing is copied. A function that
 changes its argument declares it <code>mut</code>, and the call marks the
 argument with <code>&amp;</code> so that the change is visible where it happens.</p>
-<pre class="code" data-lang="dx">fn add_header(buf: mut string, key: string, value: string) {
-    buf.push(f"{key}: {value}\n")
-}
+<pre class="code" data-lang="dx">fn add_header(buf: mut string, key: string, value: string) =&gt; buf.push(f"{key}: {value}\n")
 
 fn main() {
     let mut buf = ""
@@ -90,7 +84,7 @@ fn main() {
     print(buf)
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_mut.dx">See the error in the playground</a></p>
-<pre class="code">code/07_mut.dx:7:16: parameter buf of add_header is mut; pass it as &amp;buf
+<pre class="code">code/07_mut.dx:5:16: parameter buf of add_header is mut; pass it as &amp;buf
 1 error(s)</pre>
 <h2 id="arguments-left-out-and-any-number-of-them"><a href="#arguments-left-out-and-any-number-of-them">Arguments left out, and any number of them</a></h2>
 <p>A parameter may have a default, and the last one may take any number
@@ -249,17 +243,13 @@ fn main() {
 }
 
 // Borrow, the default: the function reads and the caller keeps the value.
-fn label(c: Conn) -&gt; string { return f"{c.name} ({c.sent} sent)" }
+fn label(c: Conn) -&gt; string =&gt; f"{c.name} ({c.sent} sent)"
 
 // mut: the function changes the caller's value. The call says so with &amp;.
-fn send(c: mut Conn, msg: string) {
-    c.sent += msg.len() as int
-}
+fn send(c: mut Conn, msg: string) =&gt; c.sent += msg.len() as int
 
 // own: the function takes the value. The caller cannot use it afterwards.
-fn finish(c: own Conn) {
-    print(f"closing {c.name}")
-}
+fn finish(c: own Conn) =&gt; print(f"closing {c.name}")
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -&gt; borrow string {

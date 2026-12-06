@@ -70,7 +70,7 @@ fn lower(c: u8) -&gt; u8 {
     return c
 }
 
-fn is_word(c: u8) -&gt; bool { return c &gt;= 'a' &amp;&amp; c &lt;= 'z' || c &gt;= '0' &amp;&amp; c &lt;= '9' }</pre>
+fn is_word(c: u8) -&gt; bool =&gt; c &gt;= 'a' &amp;&amp; c &lt;= 'z' || c &gt;= '0' &amp;&amp; c &lt;= '9'</pre>
 <p>The <code>//</code> comment that opens the file is the package's overview, and a
 <code>///</code> comment documents the declaration below it. <code>deox doc</code> prints
 both:</p>
@@ -122,11 +122,11 @@ require example.com/textkit https://git.example.com/textkit.git v0.1.0</pre>
 writes two files next to the manifest. <code>deox.lock</code> pins every module
 of the build to a commit:</p>
 <pre class="code">// Written by deox get: every git dependency of the build, direct or not, pinned to a commit.
-example.com/textkit https://git.example.com/textkit.git v0.1.0 0eaa3d76a5a3a76055a36c93491c67826e743554</pre>
+example.com/textkit https://git.example.com/textkit.git v0.1.0 913c06dad72794b6055e601c12f0114e7a8e7a67</pre>
 <p>and <code>deox.sum</code> records the hash of what was fetched, the tree and its
 manifest, as <code>go.sum</code> does:</p>
-<pre class="code">example.com/textkit 0eaa3d76a5a3a76055a36c93491c67826e743554 h1:0ad27c6615022a4550af02659af2e9dabe3fb32513e444775793e046330c5d7c
-example.com/textkit 0eaa3d76a5a3a76055a36c93491c67826e743554/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c</pre>
+<pre class="code">example.com/textkit 913c06dad72794b6055e601c12f0114e7a8e7a67 h1:56820ed0879ea112d85747591095822af62917348ca6cca7fff8d18b641533e2
+example.com/textkit 913c06dad72794b6055e601c12f0114e7a8e7a67/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c</pre>
 <p>Commit both. From then on the build uses exactly those commits, and
 <code>deox get</code> stops if a repository serves something else for one of
 them.</p>
@@ -226,9 +226,7 @@ fn count_primes(limit: int) -&gt; int {
     return count
 }
 
-fn main() {
-    print(f"{count_primes(3000000)} primes below 3000000")
-}</pre>
+fn main() =&gt; print(f"{count_primes(3000000)} primes below 3000000")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/12_profile.dx">Run in the playground</a></p>
 <pre class="code">deox build -profile -o primes primes.dx
 DEOX_CPUPROFILE=cpu.prof ./primes

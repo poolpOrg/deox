@@ -51,9 +51,7 @@ struct Blocks : audio.Capture {
 }
 
 @realtime
-fn (b: mut Blocks) capture(input: []f32, channels: int) {
-    b.n = u64.wrapping_add(b.n, 1)
-}
+fn (b: mut Blocks) capture(input: []f32, channels: int) =&gt; b.n = u64.wrapping_add(b.n, 1)
 
 /// Records from the default input until it has captured want blocks of
 /// 256 frames of mono at 48 kHz, or for five seconds: the result is the
@@ -72,9 +70,7 @@ pub fn record(want: u64) -&gt; i64 {
 }
 
 @export("Java_org_deox_greet_Greet_record")
-fn jni_record(env: *ffi.c_void, class: *ffi.c_void, want: i64) -&gt; i64 {
-    return record(want as u64)
-}
+fn jni_record(env: *ffi.c_void, class: *ffi.c_void, want: i64) -&gt; i64 =&gt; record(want as u64)
 </pre>
 </main>
 </div>

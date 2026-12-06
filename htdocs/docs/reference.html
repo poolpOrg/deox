@@ -70,9 +70,9 @@ interface Named {
     fn name() -&gt; string
 }
 
-fn (p: Point) norm2() -&gt; f64 { return p.x * p.x + p.y * p.y }
+fn (p: Point) norm2() -&gt; f64 =&gt; p.x * p.x + p.y * p.y
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn Point.origin() -&gt; Point { return Point{ x: 0.0, y: 0.0 } }
+fn Point.origin() -&gt; Point =&gt; Point{ x: 0.0, y: 0.0 }
 
 fn (s: Shape) area() -&gt; f64 {
     return match s {
@@ -90,7 +90,7 @@ fn (s: Shape) name() -&gt; string {
     }
 }
 
-fn shout(x: Named) -&gt; string { return strings.to_upper(x.name()) }
+fn shout(x: Named) -&gt; string =&gt; strings.to_upper(x.name())
 
 fn largest[T: ordered + copyable](xs: []T) -&gt; Option[T] {
     if xs.len() == 0 { return None }
@@ -116,9 +116,7 @@ fn sum(parts: ..int) -&gt; int {
     return total
 }
 
-fn greet(name: string, greeting: string = "hello") -&gt; string {
-    return f"{greeting}, {name}"
-}
+fn greet(name: string, greeting: string = "hello") -&gt; string =&gt; f"{greeting}, {name}"
 
 fn main() {
     let limit = 3
@@ -312,10 +310,10 @@ ends, in reverse order.</li>
     next: Option[ref mut Node]
 }
 
-fn length(s: string) -&gt; int { return s.len() }            // borrows s
-fn append(buf: mut string, s: string) { buf.push(s) }     // lent to change it
-fn consume(s: own string) -&gt; int { return s.len() }       // moved in
-fn first(xs: []string) -&gt; borrow string { return xs[0] }  // a borrow out of xs
+fn length(s: string) -&gt; int =&gt; s.len()                // borrows s
+fn append(buf: mut string, s: string) =&gt; buf.push(s)  // lent to change it
+fn consume(s: own string) -&gt; int =&gt; s.len()           // moved in
+fn first(xs: []string) -&gt; borrow string =&gt; xs[0]      // a borrow out of xs
 
 fn main() {
     let s = "hello"
@@ -492,7 +490,7 @@ dropped when its block ends: <code>let f = os.open(p)?</code> closes <code>f</co
 <pre class="code" data-lang="dx">import "task"
 import "time"
 
-fn square(n: int) -&gt; Result[int, Error] { return Ok(n * n) }
+fn square(n: int) -&gt; Result[int, Error] =&gt; Ok(n * n)
 
 fn main() -&gt; Result[(), Error] {
     let jobs = chan int(10)  // buffered channel
@@ -770,9 +768,7 @@ pub fn words(text: string) -&gt; Map[string, int] {
     assert(m.len() == 3, "three distinct words")
 }
 
-@test fn empty_text() {
-    assert(words("").len() == 0, "no words")
-}</pre>
+@test fn empty_text() =&gt; assert(words("").len() == 0, "no words")</pre>
 <pre class="code">ok   counts_repeats (1ms)
 ok   empty_text (1ms)
 ok: 2 passed</pre>
@@ -832,11 +828,11 @@ compiler says; the sentence above each block is the fix.</p>
 1 error(s)</pre>
 <p>Generics are written with square brackets: <code>List[int]</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
-    let xs = List&lt;int&gt;()
+    let xs = List &lt; int &gt; ()
     print(f"{xs.len()}")
 }</pre>
 <pre class="code">reference/code/mistakes/angle.dx:2:14: List is a type, not a value
-reference/code/mistakes/angle.dx:2:19: int is a type, not a value
+reference/code/mistakes/angle.dx:2:21: int is a type, not a value
 2 error(s)</pre>
 <p>There is no <code>impl</code> block: write each method as <code>fn (p: P) get() -&gt; int</code>.</p>
 <pre class="code" data-lang="dx">struct P { x: int }
@@ -872,10 +868,8 @@ reference/code/mistakes/forc.dx:2:38: expected end of statement, found )
 reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 3 error(s)</pre>
 <p>There is no <code>fmt</code>: <code>print(f"...")</code> and interpolation.</p>
-<pre class="code" data-lang="dx">fn main() {
-    fmt.Println("hi")
-}</pre>
-<pre class="code">reference/code/mistakes/println.dx:2:5: undefined: fmt
+<pre class="code" data-lang="dx">fn main() =&gt; fmt.Println("hi")</pre>
+<pre class="code">reference/code/mistakes/println.dx:1:14: undefined: fmt
 1 error(s)</pre>
 <p>There is no <code>unwrap()</code>: <code>m.get("a") or 0</code>, <code>?</code>, or <code>or panic("why")</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
@@ -901,7 +895,7 @@ reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? 
 <pre class="code">reference/code/mistakes/intsize.dx:4:17: cannot use a value of type u32 as int in index
 1 error(s)</pre>
 <p>A <code>mut</code> parameter is passed with <code>&amp;</code>: <code>bump(&amp;n)</code>.</p>
-<pre class="code" data-lang="dx">fn bump(n: mut int) { n += 1 }
+<pre class="code" data-lang="dx">fn bump(n: mut int) =&gt; n += 1
 
 fn main() {
     let mut n = 0
@@ -911,12 +905,10 @@ fn main() {
 <pre class="code">reference/code/mistakes/ampmut.dx:5:10: parameter n of bump is mut; pass it as &amp;n
 1 error(s)</pre>
 <p>A <code>Result</code> must be used: <code>discard half(4)</code>, <code>half(4)?</code>, or <code>let h = half(4) or 0</code>.</p>
-<pre class="code" data-lang="dx">fn half(n: int) -&gt; Result[int, Error] { return Ok(n / 2) }
+<pre class="code" data-lang="dx">fn half(n: int) -&gt; Result[int, Error] =&gt; Ok(n / 2)
 
-fn main() {
-    half(4)
-}</pre>
-<pre class="code">reference/code/mistakes/dropped.dx:4:9: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+fn main() =&gt; half(4)</pre>
+<pre class="code">reference/code/mistakes/dropped.dx:3:18: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
 1 error(s)</pre>
 <p><code>or</code> binds loosest: <code>(m.get("a") or 0) == 3</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
@@ -927,7 +919,7 @@ fn main() {
 reference/code/mistakes/orprec.dx:3:24: cannot use a value of type bool as int in or fallback
 2 error(s)</pre>
 <p>A <code>Result</code> has no <code>is_err</code>: <code>if let Err(e) = half(4)</code>, or <code>match</code>.</p>
-<pre class="code" data-lang="dx">fn half(n: int) -&gt; Result[int, Error] { return Ok(n / 2) }
+<pre class="code" data-lang="dx">fn half(n: int) -&gt; Result[int, Error] =&gt; Ok(n / 2)
 
 fn main() {
     if half(4).is_err() { print("odd") }
@@ -937,7 +929,7 @@ fn main() {
 <p>A generic type's function is <code>fn Stack[T].new()</code>, called <code>Stack[int].new()</code>.</p>
 <pre class="code" data-lang="dx">struct Stack[T] { items: List[T] }
 
-fn Stack.new[T]() -&gt; Stack[T] { return Stack[T] { items: [T][] } }
+fn Stack.new[T]() -&gt; Stack[T] =&gt; Stack[T]{ items: [T][] }
 
 fn main() {
     let s = Stack.new[int]()

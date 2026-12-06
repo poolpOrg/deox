@@ -107,9 +107,7 @@ fn create(name: string, paths: List[string]) -> Result[(), TarError] {
     return Ok
 }
 
-fn list(name: string) -> Result[List[string], TarError] {
-    return list_with(name, false)
-}
+fn list(name: string) -> Result[List[string], TarError] => list_with(name, false)
 
 // The listing; with pinned set, of the selftest's own tree, a mode is
 // shown as the selftest set it when the archive has what the system

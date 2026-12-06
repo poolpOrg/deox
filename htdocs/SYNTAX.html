@@ -1601,6 +1601,15 @@ by the same rule.</p>
     Click(Left, x, y) | Click(Middle, x, y) | Click(Right, x, y) =&gt; at(x, y)
     Quit   =&gt; "quit"
 }</pre>
+<p>A function's or a method's body that is one <code>return</code> of a value, or in a
+function with no result one call, assignment or send, is written <code>=&gt; x</code>
+when the whole declaration then fits in 100 columns; any other body is a
+block, and an expression body too long for one line opens into the
+block it stands for (§3). A comment inside the block keeps it. A
+<code>match</code> arm's <code>=&gt; { x }</code>, with <code>x</code> an expression, an assignment or a
+send, loses its braces when <code>x</code> prints on one line.</p>
+<pre class="code">fn area(r: f64) -&gt; f64 =&gt; 3.14159 * r * r
+fn log(s: string) =&gt; print(s)</pre>
 <p>A <code>select</code> arm whose body is a single statement that began on the
 arm's line keeps it there, unless the line would pass column 100; any
 other body is indented below the case. The bodies kept on adjacent arm

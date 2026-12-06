@@ -37,7 +37,7 @@
 <pre class="code source" data-lang="dx">import "task"
 import "time"
 
-fn square(n: int) -&gt; Result[int, Error] { return Ok(n * n) }
+fn square(n: int) -&gt; Result[int, Error] =&gt; Ok(n * n)
 
 fn main() -&gt; Result[(), Error] {
     let jobs = chan int(10)  // buffered channel

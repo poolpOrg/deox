@@ -267,9 +267,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     }
 }
 
-fn drain(f: mut os.File, out: chan string) {
-    out &lt;- (io.read_all(&amp;f) or "")
-}
+fn drain(f: mut os.File, out: chan string) =&gt; out &lt;- (io.read_all(&amp;f) or "")
 
 // watch_interrupt turns Ctrl-C into a cancellation: the children are
 // killed and no new task starts.
@@ -322,7 +320,7 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 for d in t.deps {
                     match finished.get(d) {
                         Some(ok) =&gt; { if !ok { blocker = d.copy() } }
-                        None     =&gt; { ready = false }
+                        None     =&gt; ready = false
                     }
                 }
                 if blocker.len() &gt; 0 {
@@ -426,11 +424,11 @@ fn summary(reports: List[Report]) -&gt; string {
     let mut blocked = 0
     for r in reports {
         match r.outcome {
-            Ran(_)       =&gt; { ran += 1 }
-            UpToDate     =&gt; { same += 1 }
-            Failed(_, _) =&gt; { failed += 1 }
-            Killed       =&gt; { killed += 1 }
-            Blocked(_)   =&gt; { blocked += 1 }
+            Ran(_)       =&gt; ran += 1
+            UpToDate     =&gt; same += 1
+            Failed(_, _) =&gt; failed += 1
+            Killed       =&gt; killed += 1
+            Blocked(_)   =&gt; blocked += 1
         }
     }
     return f"ran {ran}, up to date {same}, failed {failed}, killed {killed}, blocked {blocked}"
@@ -488,7 +486,7 @@ fn main() -&gt; ()! {
         match r.outcome {
             Ran(_)   =&gt; { }
             UpToDate =&gt; { }
-            _        =&gt; { failed = true }
+            _        =&gt; failed = true
         }
     }
     if failed { os.exit(1) }

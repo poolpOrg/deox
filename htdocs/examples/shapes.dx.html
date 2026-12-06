@@ -45,14 +45,14 @@ struct Point {
 
 // A borrowed receiver reads, a mut receiver changes the caller's
 // value, an own receiver consumes it.
-fn (p: Point) norm() -&gt; f64 { return math.sqrt(p.x * p.x + p.y * p.y) }
+fn (p: Point) norm() -&gt; f64 =&gt; math.sqrt(p.x * p.x + p.y * p.y)
 
 fn (p: mut Point) scale(k: f64) {
     p.x *= k
     p.y *= k
 }
 
-fn (p: own Point) into_tuple() -&gt; (f64, f64) { return (p.x, p.y) }
+fn (p: own Point) into_tuple() -&gt; (f64, f64) =&gt; (p.x, p.y)
 
 /// What the generic functions below ask of a type. It is structural: a
 /// type with these methods satisfies it, claimed or not.
@@ -67,8 +67,8 @@ struct Square : Shape {
     side: f64
 }
 
-fn (s: Square) area() -&gt; f64 { return s.side * s.side }
-fn (s: Square) name() -&gt; string { return "square" }
+fn (s: Square) area() -&gt; f64 =&gt; s.side * s.side
+fn (s: Square) name() -&gt; string =&gt; "square"
 
 struct Triangle {
     a: Point
@@ -81,7 +81,7 @@ fn (t: Triangle) area() -&gt; f64 {
     return math.abs(twice) / 2.0
 }
 
-fn (t: Triangle) name() -&gt; string { return "triangle" }
+fn (t: Triangle) name() -&gt; string =&gt; "triangle"
 
 // An enum is a closed set of shapes in one type; a match names them all.
 enum Figure {
@@ -126,7 +126,7 @@ fn largest[T: Shape + copyable](xs: []T) -&gt; T? {
     return best
 }
 
-fn describe[T: Shape](x: T) -&gt; string { return f"{x.name()} of area {x.area():.2f}" }
+fn describe[T: Shape](x: T) -&gt; string =&gt; f"{x.name()} of area {x.area():.2f}"
 
 fn main() {
     let mut p = Point{ x: 3.0, y: 4.0 }

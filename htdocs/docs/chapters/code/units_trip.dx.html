@@ -39,13 +39,9 @@ import si "units/si"
 
 pub unit kmh = si.km / si.h
 
-fn speed(d: f64[si.m], t: f64[si.s]) -&gt; f64[si.m / si.s] {
-    return d / t
-}
+fn speed(d: f64[si.m], t: f64[si.s]) -&gt; f64[si.m / si.s] =&gt; d / t
 
-fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -&gt; f64[si.J] {
-    return 0.5 * mass * v * v
-}
+fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -&gt; f64[si.J] =&gt; 0.5 * mass * v * v
 
 fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] {
     let mut sum: f64[U] = 0.0

@@ -66,26 +66,16 @@ struct Vec2[U: unit] {
     y: f64[U]
 }
 
-fn (a: Vec2[U]) add(b: Vec2[U]) -&gt; Vec2[U] {
-    return Vec2[U]{ x: a.x + b.x, y: a.y + b.y }
-}
+fn (a: Vec2[U]) add(b: Vec2[U]) -&gt; Vec2[U] =&gt; Vec2[U]{ x: a.x + b.x, y: a.y + b.y }
 
-fn (a: Vec2[U]) sub(b: Vec2[U]) -&gt; Vec2[U] {
-    return Vec2[U]{ x: a.x - b.x, y: a.y - b.y }
-}
+fn (a: Vec2[U]) sub(b: Vec2[U]) -&gt; Vec2[U] =&gt; Vec2[U]{ x: a.x - b.x, y: a.y - b.y }
 
 // The vector times a quantity: a velocity times a time is a distance.
-fn (a: Vec2[U]) mul[V: unit](k: f64[V]) -&gt; Vec2[U * V] {
-    return Vec2[U * V]{ x: a.x * k, y: a.y * k }
-}
+fn (a: Vec2[U]) mul[V: unit](k: f64[V]) -&gt; Vec2[U * V] =&gt; Vec2[U * V]{ x: a.x * k, y: a.y * k }
 
-fn (a: Vec2[U]) dot(b: Vec2[U]) -&gt; f64[U**2] {
-    return a.x * b.x + a.y * b.y
-}
+fn (a: Vec2[U]) dot(b: Vec2[U]) -&gt; f64[U**2] =&gt; a.x * b.x + a.y * b.y
 
-fn (a: Vec2[U]) norm() -&gt; f64[U] {
-    return math.sqrt(a.dot(a))
-}
+fn (a: Vec2[U]) norm() -&gt; f64[U] =&gt; math.sqrt(a.dot(a))
 
 // The acceleration of gravity at r, from the Earth's centre.
 fn gravity(r: Vec2[si.m]) -&gt; Vec2[si.m / (si.s * si.s)] {

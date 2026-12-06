@@ -35,7 +35,7 @@
 <main>
 <pre class="code source" data-lang="dx">struct Stack[T] { items: List[T] }
 
-fn Stack.new[T]() -&gt; Stack[T] { return Stack[T] { items: [T][] } }
+fn Stack.new[T]() -&gt; Stack[T] =&gt; Stack[T]{ items: [T][] }
 
 fn main() {
     let s = Stack.new[int]()

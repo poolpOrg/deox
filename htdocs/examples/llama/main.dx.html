@@ -60,9 +60,7 @@ struct Options {
     logits: bool
 }
 
-fn usage() -&gt; string {
-    return "usage: llama MODEL.gguf PROMPT [-n COUNT] [-temp T -seed S] [-logits]"
-}
+fn usage() -&gt; string =&gt; "usage: llama MODEL.gguf PROMPT [-n COUNT] [-temp T -seed S] [-logits]"
 
 fn parse(args: []string) -&gt; Result[Options, string] {
     let mut o = Options{ model: "", prompt: "", count: 16, temp: 0.0, seed: 1, logits: false }

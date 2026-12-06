@@ -51,9 +51,7 @@ pub struct Env {
 
 /// The environment at p.
 @noblock
-pub fn env(p: *ffi.c_void) -&gt; Env {
-    return Env{ p: p }
-}
+pub fn env(p: *ffi.c_void) -&gt; Env =&gt; Env{ p: p }
 
 // The table as far as the slots this package calls, 167 to 170. None
 // of them waits for another thread, so each is declared @noblock, and

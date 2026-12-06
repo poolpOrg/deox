@@ -103,11 +103,11 @@ fn load(text: string) -&gt; Result[Config, LoadError] {
         let eq = strings.index(line, "=") or return Err(Syntax(line: n))
         let value = line[eq + 1..]
         match line[..eq] {
-            "host"    =&gt; { host = Some(value.copy()) }
+            "host"    =&gt; host = Some(value.copy())
             // The ? lifts a NumError into LoadError.Num: the variant
             // whose payload is that type.
-            "port"    =&gt; { port = Some(number(value)?) }
-            "retries" =&gt; { retries = Some(number(value)?) }
+            "port"    =&gt; port = Some(number(value)?)
+            "retries" =&gt; retries = Some(number(value)?)
             other     =&gt; return Err(Unknown(key: other.copy()))
         }
     }

@@ -150,13 +150,13 @@ fn load_tokenizer(g: Gguf) -&gt; Result[Tokenizer, string] {
 }
 
 // GPT-2's classes of bytes, a byte past ASCII taken for a letter.
-fn letter(c: u8) -&gt; bool { return (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z') || c &gt;= 0x80 }
+fn letter(c: u8) -&gt; bool =&gt; (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z') || c &gt;= 0x80
 
-fn digit(c: u8) -&gt; bool { return c &gt;= '0' &amp;&amp; c &lt;= '9' }
+fn digit(c: u8) -&gt; bool =&gt; c &gt;= '0' &amp;&amp; c &lt;= '9'
 
-fn space(c: u8) -&gt; bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0b || c == 0x0c }
+fn space(c: u8) -&gt; bool =&gt; c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0b || c == 0x0c
 
-fn other(c: u8) -&gt; bool { return !letter(c) &amp;&amp; !digit(c) &amp;&amp; !space(c) }
+fn other(c: u8) -&gt; bool =&gt; !letter(c) &amp;&amp; !digit(c) &amp;&amp; !space(c)
 
 fn run(s: string, from: int, class: fn(u8) -&gt; bool) -&gt; int {
     let mut i = from
