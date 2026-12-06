@@ -139,7 +139,7 @@ fn double(n: int) -> int {
     n * 2
 }
 
-fn main() => print(f"{double(21)}")
+fn main() => println(f"{double(21)}")
 ```
 
 ```text error
@@ -164,7 +164,7 @@ compiler says what to write instead:
 fn main() {
     let count = 0
     count += 1
-    print(f"{count}")
+    println(f"{count}")
 }
 ```
 
@@ -190,7 +190,7 @@ of one letter, so it is compared with `'h'` and not with `"h"`:
 ```dx fails=code/03_byte.dx
 fn main() {
     let word = "hello"
-    if word[0] == "h" { print("it starts with an h") }
+    if word[0] == "h" { println("it starts with an h") }
 }
 ```
 
@@ -215,7 +215,7 @@ reason a number bound with `let` cannot change:
 fn main() {
     let scores = [int][]
     scores.push(12)
-    print(f"{scores.len()}")
+    println(f"{scores.len()}")
 }
 ```
 
