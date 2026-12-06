@@ -152,6 +152,7 @@ Without the block:</p>
 fn main() {
     print(f"{getpid()}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/13_unsafe.dx">See the error in the playground</a></p>
 <pre class="code">code/13_unsafe.dx:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)</pre>
 <p>Keep <code>unsafe</code> small and wrap it. <code>env</code> in the program above is the

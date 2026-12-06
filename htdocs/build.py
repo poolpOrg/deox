@@ -17,7 +17,9 @@ link leaves for GitHub for what the repository holds:
                   dressed as the site.
   examples/       each example's page, its source as it is (so the
                   playground can load it), and index.json, the list the
-                  playground offers.
+                  playground offers: the examples, the home page's
+                  snippets, and the programs the docs show, whose
+                  blocks get a button that opens them there.
   install.sh      a copy of the installer.
 
 Every output is rewritten on each run, and none is committed:
@@ -142,7 +144,11 @@ def crumbs(path, depth):
 
 # ---------- Markdown ----------
 
-FENCE = re.compile(r"^(\s*)(`{3,})\s*(\S*)")
+FENCE = re.compile(r"^(\s*)(`{3,})\s*(\S*)(.*)$")
+# The words after a fence's language that tie the block to a program
+# (internal/tutorial): the whole file, a run of its lines, or a file that
+# must not check.
+TIED = re.compile(r"\b(file|part|fails)=(\S+\.dx)\b")
 HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 LIST = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
@@ -193,13 +199,13 @@ class Markdown:
                 continue
             m = FENCE.match(line)
             if m:
-                indent, fence, lang = m.groups()
+                indent, fence, lang, info = m.groups()
                 body, i = [], i + 1
                 while i < n and not re.match(r"^\s*" + re.escape(fence) + r"\s*$", lines[i]):
                     body.append(lines[i][len(indent):] if lines[i].startswith(indent) else lines[i])
                     i += 1
                 i += 1
-                out.append(self.code(body, lang))
+                out.append(self.code(body, lang) + self.run_button(lang, info))
                 continue
             m = HEAD.match(line)
             if m:
@@ -277,6 +283,21 @@ class Markdown:
     def code(self, body, lang):
         attr = ' data-lang="dx"' if lang in ("dx", "deox", "deoxlang") else ""
         return f'<pre class="code"{attr}>' + html.escape("\n".join(body), quote=False) + "</pre>"
+
+    def run_button(self, lang, info):
+        """A button under a block tied to a program the playground offers,
+        which opens that program there."""
+        m = TIED.search(info) if lang == "dx" else None
+        if not m:
+            return ""
+        path = os.path.normpath(os.path.join(self.srcdir, m.group(2)))
+        entry = self.site.programs.get(path)
+        if not entry or not entry["wasm"]:
+            return ""
+        label = {"file": "Run in the playground", "part": "Run the whole program in the playground",
+                 "fails": "See the error in the playground"}[m.group(1)]
+        href = os.path.relpath("playground.html", self.outdir or ".") + "?example=" + path
+        return f'\n<p class="actions run"><a class="btn btn-small" href="{esc(href)}">{label}</a></p>'
 
     def heading(self, level, text):
         inner = self.inline(text)
@@ -379,6 +400,7 @@ class Site:
         self.queue = []
         self.done = set()
         self.warnings = []
+        self.programs = {}  # examples/index.json's entries by repository path
 
     def out_path(self, path):
         """Where a repository path is rendered, relative to htdocs/."""
@@ -468,7 +490,8 @@ class Site:
             self.copy(path, path)
         attr = ' data-lang="dx"' if path.endswith(".dx") else ""
         actions = ""
-        if path.endswith(".dx") and path.startswith("examples/"):
+        entry = self.programs.get(path)
+        if path.endswith(".dx") and (path.startswith("examples/") or entry and entry["wasm"]):
             rel = "../" * depth
             actions = (f'<p class="actions"><a class="btn btn-primary" href="{rel}playground.html?example={esc(path)}">Run in the playground</a> '
                        f'<a class="btn" href="{esc(os.path.basename(path))}" download>Download</a></p>\n')
@@ -567,6 +590,48 @@ def presets():
     return out
 
 
+def doc_programs():
+    """The programs the docs show, whole or in part, by the words on their
+    fences (internal/tutorial): each with its page's title and the
+    arguments its first output block runs it with, and whether it is
+    shown failing to check. A file in a package directory of its own is
+    left out: the playground takes one file."""
+    progs = {}
+    args = {}
+    for dirpath, dirs, files in os.walk(os.path.join(ROOT, "docs")):
+        dirs.sort()
+        for f in sorted(files):
+            if not f.endswith(".md"):
+                continue
+            title = f[:-3]
+            with open(os.path.join(dirpath, f), encoding="utf-8") as fh:
+                for line in fh:
+                    h = HEAD.match(line)
+                    if h and len(h.group(1)) == 1 and title == f[:-3]:
+                        title = re.sub(r"[`*_]", "", h.group(2))
+                    m = FENCE.match(line)
+                    if not m or m.group(3) not in ("dx", "text"):
+                        continue
+                    info = m.group(4)
+                    if m.group(3) == "text":
+                        o = re.search(r"\boutput=(\S+)", info)
+                        a = re.search(r"\bargs=(\S+)", info)
+                        if o and a:
+                            args.setdefault(os.path.normpath(os.path.relpath(os.path.join(dirpath, o.group(1)), ROOT)), a.group(1))
+                        continue
+                    t = TIED.search(info)
+                    if not t:
+                        continue
+                    path = os.path.normpath(os.path.relpath(os.path.join(dirpath, t.group(2)), ROOT))
+                    if os.path.basename(os.path.dirname(path)) != "code":
+                        continue
+                    p = progs.setdefault(path, {"title": title, "fails": False})
+                    p["fails"] = p["fails"] or t.group(1) == "fails"
+    for path, p in progs.items():
+        p["args"] = args.get(path, "")
+    return progs
+
+
 def build_examples(site):
     """examples/index.json: what the playground offers, whether each
     program builds for the browser (wasi/wasm32), and its preset."""
@@ -582,6 +647,8 @@ def build_examples(site):
                     programs.append(os.path.join("examples", name, sub))
     programs += [os.path.join("htdocs/snippets", n) for n in sorted(os.listdir(os.path.join(HTDOCS, "snippets")))
                  if n.endswith(".dx") and not n.endswith("_refused.dx")]
+    docs = doc_programs()
+    programs += list(docs)
     index = []
     for path in programs:
         r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", path], cwd=ROOT, capture_output=True, text=True)
@@ -589,6 +656,15 @@ def build_examples(site):
         file = path[len("htdocs/"):] if path.startswith("htdocs/") else path
         entry = {"name": name, "file": file, "title": first_comment(os.path.join(ROOT, path)),
                  "wasm": r.returncode == 0, "kind": "snippet" if path.startswith("htdocs/") else "example"}
+        if path in docs:
+            d = docs[path]
+            entry.update(title=d["title"], kind="doc")
+            if d["args"]:
+                entry["preset"] = {"args": d["args"], "files": {}}
+            if d["fails"]:
+                # Shown failing to check: the playground prints the same
+                # error, which is the point of the block.
+                entry.update(wasm=True, fails=True)
         if path in given:
             entry["preset"] = given.pop(path)
             if entry["preset"].get("browser") is False:
@@ -598,6 +674,7 @@ def build_examples(site):
                 entry["why"] = entry["preset"].pop("why")
                 del entry["preset"]["browser"]
         index.append(entry)
+        site.programs[path] = entry
         if not path.startswith("htdocs/"):
             site.add(path)
     for path in given:

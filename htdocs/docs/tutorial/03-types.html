@@ -107,6 +107,7 @@ fn main() {
     let nobody = List[string]()
     print(f"{zero} {blank[3]} {nobody.len()}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/03_types.dx">Run in the playground</a></p>
 <pre class="code">-128 65535 1099511627776 3 -1
 a u8 holds 0 to 255; i64.max is 9223372036854775807
 3.14 0.5 true é is U+00E9
@@ -142,6 +143,7 @@ as, <code>let b: u16 = 65535</code>, and must fit:</p>
     let level: u8 = 300
     print(f"{level}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/03_fit.dx">See the error in the playground</a></p>
 <pre class="code">code/03_fit.dx:2:21: the constant 300 does not fit in u8, which holds 0 to 255; use u16, which holds it
 1 error(s)</pre>
 <p>With nothing to say, a whole number is an <code>int</code> and one with a point

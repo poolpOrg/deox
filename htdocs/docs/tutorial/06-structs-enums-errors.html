@@ -123,6 +123,7 @@ fn main() {
         print(f"parsed {v}, default {n}")
     }
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/06_types.dx">Run in the playground</a></p>
 <pre class="code">deposit 50: ok, ada: 150
 withdraw 500: need 500, have 150
 withdraw ten: ten is not an amount
@@ -161,6 +162,7 @@ their fields:</p>
         Closed               =&gt; "the account is closed"
     }
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/06_types.dx">Run the whole program in the playground</a></p>
 <p>Leave a variant out and the program does not compile; the error names
 the missing case. Add a variant later and the compiler points at every
 <code>match</code> that must learn about it.</p>
@@ -216,6 +218,7 @@ fn main() {
     }
     print(f"an i8 holds {i8.min} to {i8.max}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/06_patterns.dx">Run in the playground</a></p>
 <pre class="code">ok, redirect 302, round 500, other
 4.00 and back: 3.50
 2 items, 4.00
@@ -264,6 +267,7 @@ returns it at once; otherwise the expression is the value.</p>
     a.apply(c)?
     return Ok
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/06_types.dx">Run the whole program in the playground</a></p>
 <p><code>()</code> is the unit type, for a function that succeeds with nothing to
 return, and a bare <code>Ok</code> is <code>Ok(())</code>, its success. <code>or</code> works on a <code>Result</code> as it does on an <code>Option</code>.</p>
 <p>A <code>Result</code> cannot be dropped on the floor. Calling a fallible function

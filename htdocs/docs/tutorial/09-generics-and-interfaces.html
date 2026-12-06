@@ -109,6 +109,7 @@ fn main() {
     all.push(Team{ members: List() })
     for x in all { print(f"{x.name()}: {x.score()}") }
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/09_generics.dx">Run in the playground</a></p>
 <pre class="code">best player: grace
 9 pear
 second
@@ -139,6 +140,7 @@ below unwritten: the compiler reads them from its body.</p>
 fn main() {
     print(f"{is_sorted([3, 9, 4])}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/09_bound.dx">See the error in the playground</a></p>
 <pre class="code">code/09_bound.dx:3:22: cannot order values of type T with &gt;; bound it: [T: ordered]
 1 error(s)</pre>
 <p>The built-in bounds are <code>copyable</code>, <code>equatable</code>, <code>ordered</code>, <code>hashable</code>,

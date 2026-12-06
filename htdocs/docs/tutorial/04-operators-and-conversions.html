@@ -69,6 +69,7 @@
     let w: int = (1 &lt;&lt; 70) &gt;&gt; 68
     print(f"{k} {w}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/04_operators.dx">Run in the playground</a></p>
 <pre class="code">-3 -1 3 1
 1000 1110 0110 -13 16 -4
 true true
@@ -124,6 +125,7 @@ rather than carrying on with a wrong number:</p>
     }
     print(f"{x}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/04_overflow.dx">Run in the playground</a></p>
 <pre class="code">panic: integer overflow in +
   at main.main</pre>
 <p>So do division by zero, <code>int.min / -1</code>, and a shift by a negative count
@@ -145,6 +147,7 @@ itself included, which is how <code>nan != nan</code> tests for one. There is no
     let total: int = 10
     print(f"{total / count}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/04_convert.dx">See the error in the playground</a></p>
 <pre class="code">code/04_convert.dx:4:20: mismatched types int and u32; there are no implicit conversions, convert one side explicitly
 1 error(s)</pre>
 <p>One exception needs no conversion, because nothing is converted in

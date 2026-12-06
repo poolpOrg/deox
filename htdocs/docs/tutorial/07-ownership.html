@@ -58,6 +58,7 @@ fn main() {
     finish(c)
     print(c.name)
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_moved.dx">See the error in the playground</a></p>
 <pre class="code">code/07_moved.dx:12:11: c was moved at line 11 and cannot be used again; call c.copy() at line 11 if both uses are needed
 1 error(s)</pre>
 <p>The fix is in the message: <code>finish(c.copy())</code> if both uses are needed,
@@ -79,6 +80,7 @@ fn main() {
     add_header(buf, "Host", "example.org")
     print(buf)
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_mut.dx">See the error in the playground</a></p>
 <pre class="code">code/07_mut.dx:7:16: parameter buf of add_header is mut; pass it as &amp;buf
 1 error(s)</pre>
 <h2 id="arguments-left-out-and-any-number-of-them"><a href="#arguments-left-out-and-any-number-of-them">Arguments left out, and any number of them</a></h2>
@@ -115,6 +117,7 @@ fn main() {
     let words = ["a", "list", "spread"]
     print(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_defaults.dx">Run in the playground</a></p>
 <pre class="code">defaults -----------
 narrow ---
 named ==============
@@ -143,6 +146,7 @@ what is given away.</p>
     }
     print(f"{total}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_assign.dx">See the error in the playground</a></p>
 <pre class="code">code/07_assign.dx:4:9: cannot assign to total: it was declared with let; declare it with let mut
 1 error(s)</pre>
 <h2 id="a-borrow-cannot-be-kept"><a href="#a-borrow-cannot-be-kept">A borrow cannot be kept</a></h2>
@@ -166,6 +170,7 @@ fn main() {
     words.push("own")
     print(longest(words))
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_keep.dx">See the error in the playground</a></p>
 <pre class="code">code/07_keep.dx:5:20: cannot store a borrow in best; call .copy() for an owned value
 code/07_keep.dx:5:20: cannot assign to best with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
 2 error(s)</pre>
@@ -181,6 +186,7 @@ fn main() {
     let v = View{ window: data[1..3] }
     print(f"{v.window.len()}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_field.dx">See the error in the playground</a></p>
 <pre class="code">code/07_field.dx:2:13: field window is a slice, which is a borrow; a struct cannot hold a borrow (SPEC §2.2). Store a List or an owned array instead
 code/07_field.dx:7:31: a slice is a borrow of the storage it views and cannot be kept in a struct (SPEC §2.2); keep a List or an array, or the bounds, and slice where the view is used
 2 error(s)</pre>
@@ -198,6 +204,7 @@ move its storage and leave <code>n</code> pointing nowhere.</p>
     }
     print(f"{names.len()}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_loop.dx">See the error in the playground</a></p>
 <pre class="code">code/07_loop.dx:7:13: cannot call push on names while n borrows from it (declared at line 5); names is read-only until n goes out of scope
 1 error(s)</pre>
 <p>Collect what to add in a second list and append after the loop, or
@@ -216,6 +223,7 @@ fn main() {
     append_all(&amp;xs, xs)
     print(f"{xs.len()}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_alias.dx">See the error in the playground</a></p>
 <pre class="code">code/07_alias.dx:10:21: xs is borrowed mutably and used again in the same call; evaluate the other use into a variable first
 1 error(s)</pre>
 <h2 id="a-result-is-not-ignored"><a href="#a-result-is-not-ignored">A result is not ignored</a></h2>
@@ -226,6 +234,7 @@ fn main() {
     os.remove("/tmp/scratch.txt")
     print("done")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_discard.dx">See the error in the playground</a></p>
 <pre class="code">code/07_discard.dx:4:14: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
 1 error(s)</pre>
 <h2 id="the-three-modes-together"><a href="#the-three-modes-together">The three modes together</a></h2>
@@ -276,6 +285,7 @@ fn main() {
     words.push("mut")                 // fine: nothing borrows words any more
     print(f"{kept} is still here; {words.len()} words")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_modes.dx">Run in the playground</a></p>
 <pre class="code">db (5 sent)
 closing db
 db (5 sent)

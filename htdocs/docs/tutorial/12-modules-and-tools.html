@@ -229,6 +229,7 @@ fn count_primes(limit: int) -&gt; int {
 fn main() {
     print(f"{count_primes(3000000)} primes below 3000000")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/12_profile.dx">Run in the playground</a></p>
 <pre class="code">deox build -profile -o primes primes.dx
 DEOX_CPUPROFILE=cpu.prof ./primes
 deox prof cpu.prof</pre>

@@ -61,6 +61,7 @@ go build -o deox ./cmd/deox</pre>
 <pre class="code" data-lang="dx">fn main() {
     print("hello, world")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/01_hello.dx">Run in the playground</a></p>
 <p>Build it and run it:</p>
 <pre class="code">deox build -o hello hello.dx
 ./hello</pre>
@@ -79,6 +80,7 @@ fn main() {
     let name = args.get(1) or "world"
     print(f"hello, {name}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/01_greet.dx">Run in the playground</a></p>
 <p>Three things to notice. <code>import "os"</code> brings in a standard package, and
 its functions are reached through its name. <code>let</code> declares a name that
 is never reassigned. <code>args.get(1)</code> returns an <code>Option[string]</code>, because

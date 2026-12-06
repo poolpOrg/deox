@@ -523,5 +523,306 @@
   "title": "Frontend and WebAssembly",
   "wasm": true,
   "kind": "snippet"
+ },
+ {
+  "name": "basics",
+  "file": "docs/reference/code/basics.dx",
+  "title": "deoxlang: a reference for agents",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "ownership",
+  "file": "docs/reference/code/ownership.dx",
+  "title": "deoxlang: a reference for agents",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "collections",
+  "file": "docs/reference/code/collections.dx",
+  "title": "deoxlang: a reference for agents",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "errors",
+  "file": "docs/reference/code/errors.dx",
+  "title": "deoxlang: a reference for agents",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "tasks",
+  "file": "docs/reference/code/tasks.dx",
+  "title": "deoxlang: a reference for agents",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "01_hello",
+  "file": "docs/tutorial/code/01_hello.dx",
+  "title": "1. Install and hello",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "01_greet",
+  "file": "docs/tutorial/code/01_greet.dx",
+  "title": "1. Install and hello",
+  "wasm": true,
+  "kind": "doc",
+  "preset": {
+   "args": "Ada",
+   "files": {}
+  }
+ },
+ {
+  "name": "02_basics",
+  "file": "docs/tutorial/code/02_basics.dx",
+  "title": "2. The basics",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "02_redeclare",
+  "file": "docs/tutorial/code/02_redeclare.dx",
+  "title": "2. The basics",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "03_types",
+  "file": "docs/tutorial/code/03_types.dx",
+  "title": "3. Types",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "03_fit",
+  "file": "docs/tutorial/code/03_fit.dx",
+  "title": "3. Types",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "04_operators",
+  "file": "docs/tutorial/code/04_operators.dx",
+  "title": "4. Operators and conversions",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "04_overflow",
+  "file": "docs/tutorial/code/04_overflow.dx",
+  "title": "4. Operators and conversions",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "04_convert",
+  "file": "docs/tutorial/code/04_convert.dx",
+  "title": "4. Operators and conversions",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "05_control",
+  "file": "docs/tutorial/code/05_control.dx",
+  "title": "5. Control flow",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "06_types",
+  "file": "docs/tutorial/code/06_types.dx",
+  "title": "6. Structs, enums, match and errors",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "06_patterns",
+  "file": "docs/tutorial/code/06_patterns.dx",
+  "title": "6. Structs, enums, match and errors",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "07_moved",
+  "file": "docs/tutorial/code/07_moved.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_mut",
+  "file": "docs/tutorial/code/07_mut.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_defaults",
+  "file": "docs/tutorial/code/07_defaults.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "07_assign",
+  "file": "docs/tutorial/code/07_assign.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_keep",
+  "file": "docs/tutorial/code/07_keep.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_field",
+  "file": "docs/tutorial/code/07_field.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_loop",
+  "file": "docs/tutorial/code/07_loop.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_alias",
+  "file": "docs/tutorial/code/07_alias.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_discard",
+  "file": "docs/tutorial/code/07_discard.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "07_modes",
+  "file": "docs/tutorial/code/07_modes.dx",
+  "title": "7. Ownership, told by the compiler",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "08_collections",
+  "file": "docs/tutorial/code/08_collections.dx",
+  "title": "8. Collections, strings and slices",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "08_places",
+  "file": "docs/tutorial/code/08_places.dx",
+  "title": "8. Collections, strings and slices",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "09_generics",
+  "file": "docs/tutorial/code/09_generics.dx",
+  "title": "9. Generics and interfaces",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "09_bound",
+  "file": "docs/tutorial/code/09_bound.dx",
+  "title": "9. Generics and interfaces",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "10_handles",
+  "file": "docs/tutorial/code/10_handles.dx",
+  "title": "10. Handles: ref, ref mut and weak",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "11_tasks",
+  "file": "docs/tutorial/code/11_tasks.dx",
+  "title": "11. Tasks, channels, select and context",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "11_borrow",
+  "file": "docs/tutorial/code/11_borrow.dx",
+  "title": "11. Tasks, channels, select and context",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "11_capture",
+  "file": "docs/tutorial/code/11_capture.dx",
+  "title": "11. Tasks, channels, select and context",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "12_profile",
+  "file": "docs/tutorial/code/12_profile.dx",
+  "title": "12. Modules, packages and the tools",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "13_ffi",
+  "file": "docs/tutorial/code/13_ffi.dx",
+  "title": "13. Calling C",
+  "wasm": false,
+  "kind": "doc",
+  "preset": {
+   "args": "",
+   "files": {}
+  },
+  "why": "links libm, which WebAssembly does not have"
+ },
+ {
+  "name": "13_unsafe",
+  "file": "docs/tutorial/code/13_unsafe.dx",
+  "title": "13. Calling C",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "14_urlcheck",
+  "file": "docs/tutorial/code/14_urlcheck.dx",
+  "title": "14. A complete tool",
+  "wasm": false,
+  "kind": "doc",
+  "preset": {
+   "args": "--help",
+   "files": {}
+  }
  }
 ]

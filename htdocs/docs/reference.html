@@ -154,6 +154,7 @@ fn main() {
     let (a, b) = (1, "one")
     print(f"{a} {b}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/basics.dx">Run in the playground</a></p>
 <p>Its output:</p>
 <pre class="code">100 0 21
 circle: 3.0 CIRCLE
@@ -338,6 +339,7 @@ fn main() {
     let job = slot.take()  // the value out, None left behind
     print(f"{job or "none"} {slot.is_none()}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/ownership.dx">Run in the playground</a></p>
 <pre class="code">5 5
 5 hello
 ada
@@ -387,6 +389,7 @@ fn main() {
     let odd: List[int] = collect(filter(range(0, 10), fn(x) =&gt; x % 2 == 1))
     print(f"{odd.len()} {fold(odd.into_iter(), 0, fn(acc, x) =&gt; acc + x)}")
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/collections.dx">Run in the playground</a></p>
 <pre class="code">3 1 6 -1 true
 2
 37 0 true
@@ -459,6 +462,7 @@ fn main() -&gt; Result[(), Error] {
     onexit print("deferred: runs at the end of the block")
     return Ok
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/errors.dx">Run in the playground</a></p>
 <pre class="code">42 -1
 empty input
 6
@@ -520,6 +524,7 @@ fn main() -&gt; Result[(), Error] {
     }
     return Ok
 }</pre>
+<p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/tasks.dx">Run in the playground</a></p>
 <pre class="code">sum 100
 timeout
 25</pre>
