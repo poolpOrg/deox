@@ -1,0 +1,32 @@
+/// The dot product of xs and ys over their common length: eight lanes
+/// at a time, then the rest one by one.
+fn dot(xs: []f32, ys: []f32) -> f32 {
+    let mut acc = Simd[f32, 8].splat(0.0)
+    let mut i = 0
+    while i + 8 <= xs.len() && i + 8 <= ys.len() {
+        acc = Simd[f32, 8].load(xs, i).fma(Simd[f32, 8].load(ys, i), acc)
+        i += 8
+    }
+    let mut total = acc.reduce_sum()
+    while i < xs.len() && i < ys.len() {
+        total += xs[i] * ys[i]
+        i += 1
+    }
+    return total
+}
+
+fn main() {
+    let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
+    let b = Simd[f32, 4].splat(0.5)
+    let c = a * b + a
+    print(f"{c}, lane 2 is {c[2]}")
+    let lo = Simd[f32, 4].splat(2.0)
+    print(f"clamped: {c.lt(lo).choose(lo, c)}")
+    let mut xs = [f32][]
+    let mut ys = [f32][]
+    for k in 0..20 {
+        xs.push(k as f32)
+        ys.push(2.0)
+    }
+    print(f"dot: {dot(xs[..], ys[..])}")
+}
