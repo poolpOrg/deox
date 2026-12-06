@@ -55,6 +55,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 		v.Depth = 1
 		c.declare(scope, d.Receiver.Name, v, d.Receiver.At)
 		c.info.Defs[d.Receiver] = v
+		c.modeRecv(fd, v)
 	}
 	for i, prm := range sig.Params {
 		v := types.NewVar(prm.Name, d.Params[i].At, prm.Type)

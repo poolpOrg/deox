@@ -26,17 +26,29 @@ import (
 // with what they learned kept. Modes only go from borrowed to kept, so
 // this ends.
 //
-// This step infers for a plain function's parameters of a resource
-// type. A method's (its interfaces fix them), a type parameter's and a
-// function value's are steps of their own, and a mode that is written
-// stays as written.
+// Inferred so far: the parameters of a resource type of a function, of
+// a method and of a function on a type, and a method's receiver. A
+// type parameter's and a function value's are steps of their own, and
+// a mode that is written stays as written.
+//
+// A method that stands for an interface's has the modes the interface
+// says. Where a type claims the interface (implements), the interface
+// decides: a parameter it keeps is kept by the method, whose body
+// drops it if it does nothing else with it, and one it lends stays
+// lent, so that a body that would keep it is refused as before
+// (claimModes). Where a type meets an interface with no claim, its
+// method's modes are its body's and are compared with the
+// interface's.
 
 // keep is what an error carries when the body it is in would keep a
 // parameter that is still a borrow.
 type keep struct {
 	fn    *types.Func
-	index int
+	index int // recvIndex for the receiver
 }
+
+// recvIndex is a method's receiver, where a parameter's index goes.
+const recvIndex = -1
 
 // modeState is the checker's state for inferred modes.
 type modeState struct {
@@ -49,6 +61,9 @@ type modeState struct {
 	inferable map[*funcDecl]bool
 	// keptAt is where a body was found to keep each parameter.
 	keptAt map[*types.Param]keptAt
+	// lent are the parameters an interface their type claims says are
+	// lent: their method's body does not make them kept.
+	lent map[*types.Param]bool
 }
 
 type declOf struct {
@@ -77,14 +92,29 @@ func inferableType(t types.Type) bool {
 	return !mentionsParam(t, func(*types.TypeParam) bool { return true })
 }
 
+// modeFixed names the methods the language calls by name, with the
+// modes it expects: theirs are as written.
+var modeFixed = map[string]bool{
+	"drop": true, "equals": true, "hash": true, "compare": true,
+	"format": true, "message": true, "index": true, "index_mut": true, "update": true,
+	"next": true,
+}
+
+// infersIn reports whether fd is a declaration whose body says its
+// modes.
+func infersIn(fd *funcDecl) bool {
+	d := fd.decl
+	if d.Body == nil || d.Extern != "" || fd.obj.Builtin || fd.obj.Sig == nil {
+		return false
+	}
+	return d.Receiver == nil || !modeFixed[d.Name]
+}
+
 // inferableParam reports whether parameter i of fd is one whose mode
 // its body infers.
 func inferableParam(fd *funcDecl, i int) bool {
 	d := fd.decl
-	if d.Body == nil || d.Receiver != nil || d.Owner != nil || d.Extern != "" || fd.obj.Builtin || fd.obj.Sig == nil {
-		return false
-	}
-	if i >= len(d.Params) || i >= len(fd.obj.Sig.Params) {
+	if !infersIn(fd) || i >= len(d.Params) || i >= len(fd.obj.Sig.Params) {
 		return false
 	}
 	prm := d.Params[i]
@@ -92,6 +122,30 @@ func inferableParam(fd *funcDecl, i int) bool {
 		return false
 	}
 	return inferableType(fd.obj.Sig.Params[i].Type)
+}
+
+// inferableRecv reports whether fd is a method whose receiver's mode
+// its body infers.
+func inferableRecv(fd *funcDecl) bool {
+	d := fd.decl
+	if !infersIn(fd) || d.Receiver == nil || fd.obj.Sig.Recv == nil {
+		return false
+	}
+	if d.Receiver.Mode != ast.Borrow || d.Receiver.Shared {
+		return false
+	}
+	return inferableType(fd.obj.Sig.Recv.Type)
+}
+
+// modeOf is the parameter of sig that a keep's index names.
+func modeOf(sig *types.Signature, index int) *types.Param {
+	switch {
+	case index == recvIndex:
+		return sig.Recv
+	case index >= 0 && index < len(sig.Params):
+		return sig.Params[index]
+	}
+	return nil
 }
 
 // infersModes reports whether fd has a parameter whose mode is
@@ -106,7 +160,7 @@ func (c *Checker) infersModes(fd *funcDecl) bool {
 	if v, ok := c.modes.inferable[fd]; ok {
 		return v
 	}
-	v := false
+	v := inferableRecv(fd)
 	for i := range fd.decl.Params {
 		if inferableParam(fd, i) {
 			v = true
@@ -129,6 +183,17 @@ func (c *Checker) modeParam(fd *funcDecl, i int, v *types.Var) {
 	c.modes.vars[v] = keep{fn: fd.obj, index: i}
 }
 
+// modeRecv is modeParam for a method's receiver.
+func (c *Checker) modeRecv(fd *funcDecl, v *types.Var) {
+	if !inferableRecv(fd) {
+		return
+	}
+	if c.modes.vars == nil {
+		c.modes.vars = map[*types.Var]keep{}
+	}
+	c.modes.vars[v] = keep{fn: fd.obj, index: recvIndex}
+}
+
 // keeps marks the last error as one the body met for keeping v, a
 // parameter that is still a borrow, in the function's own body and not
 // in a closure of it.
@@ -148,11 +213,11 @@ func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 	learned := false
 	for _, e := range c.errors[from:] {
 		k := e.keeps
-		if k == nil || k.fn != fd.obj || k.index >= len(fd.obj.Sig.Params) {
+		if k == nil || k.fn != fd.obj {
 			continue
 		}
-		prm := fd.obj.Sig.Params[k.index]
-		if prm.Mode != ast.Borrow {
+		prm := modeOf(fd.obj.Sig, k.index)
+		if prm == nil || prm.Mode != ast.Borrow || c.modes.lent[prm] {
 			continue
 		}
 		prm.Mode = ast.Own
@@ -169,7 +234,7 @@ func (c *Checker) learnModes(fd *funcDecl, from int) bool {
 // been checked, so that what uses fn reads the modes it has. A body
 // that is being checked is read as far as it has learned.
 func (c *Checker) ensureModes(fn *types.Func) {
-	if fn == nil || fn.Pkg == nil || fn.Recv != nil {
+	if fn == nil || fn.Pkg == nil {
 		return
 	}
 	if c.modes.decls == nil {
@@ -183,5 +248,44 @@ func (c *Checker) ensureModes(fn *types.Func) {
 	if d.fd == nil || d.fd.checked || d.fd.checking || !c.infersModes(d.fd) {
 		return
 	}
+	if (fn.Recv != nil || d.fd.decl.Owner != nil) && !d.p.bodies {
+		// Met while the package's declarations are resolved, by a claim
+		// or a bound in a signature: no body can be checked yet, and
+		// what is read is what is written (claimModes, for a claim).
+		return
+	}
 	c.ensureBody(d.p, d.fd)
+}
+
+// claimModes gives the methods of n the modes iface says, where their
+// own are inferred: n claims iface, and the interface decides. A
+// parameter it keeps is kept; one it lends is lent, whatever the body
+// would do with it. A receiver is left to the body, since a method
+// that only borrows may stand for one that is offered more.
+func (c *Checker) claimModes(n *types.Named, iface *types.Interface) {
+	for _, m := range iface.Methods {
+		f := n.Method(m.Name)
+		if f == nil || f.Sig == nil || m.Sig == nil || len(f.Sig.Params) != len(m.Sig.Params) {
+			continue
+		}
+		fd, _ := c.funcDeclOf(f)
+		if fd == nil {
+			continue
+		}
+		for i, want := range m.Sig.Params {
+			if !inferableParam(fd, i) {
+				continue
+			}
+			prm := f.Sig.Params[i]
+			switch want.Mode {
+			case ast.Own:
+				prm.Mode = ast.Own
+			case ast.Borrow:
+				if c.modes.lent == nil {
+					c.modes.lent = map[*types.Param]bool{}
+				}
+				c.modes.lent[prm] = true
+			}
+		}
+	}
 }
