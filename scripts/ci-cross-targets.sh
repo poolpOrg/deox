@@ -25,14 +25,19 @@ update=0
 [ "${1:-}" = -update ] && { update=1; shift; }
 deox=${1:-deox}
 [ $# -gt 0 ] && shift
-targets=${*:-none/arm none/riscv32 none/riscv64 linux/arm64 linux/386 linux/arm linux/riscv64 linux-musl/amd64 darwin/arm64 darwin/amd64 windows/amd64 wasi/wasm32 android/arm64 ios/arm64 freebsd/amd64 openbsd/amd64 netbsd/amd64}
+if [ $# -gt 0 ]; then
+	targets=("$@")
+else
+	targets=(none/arm none/riscv32 none/riscv64 linux/arm64 linux/386 linux/arm linux/riscv64 linux-musl/amd64 darwin/arm64 darwin/amd64 windows/amd64 wasi/wasm32 android/arm64 ios/arm64 freebsd/amd64 openbsd/amd64 netbsd/amd64)
+fi
 list=scripts/cross-targets.txt
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export DEOX="$deox" TMPD="$tmp"
 
 find std -name '*.dx' -printf '%h\n' | LC_ALL=C sort -u > "$tmp/dirs"
-for t in $targets; do
+# shellcheck disable=SC2016 # the script expands in sh, from its arguments
+for t in "${targets[@]}"; do
 	sed "s|^|$t |" "$tmp/dirs"
 done | xargs -P "${JOBS:-4}" -L 1 sh -c '
 	out="$TMPD/$(printf "%s_%s" "$0" "$1" | tr / _).err"
@@ -49,7 +54,7 @@ skipped=$(grep -c '^skip ' "$tmp/results" || true)
 
 { grep -v '^#' "$list" || true; } | { grep . || true; } | cut -d' ' -f1,2 | LC_ALL=C sort > "$tmp/listed"
 # Only the lines of the targets checked.
-printf '%s\n' $targets | sed 's|$| |' > "$tmp/tpat"
+printf '%s \n' "${targets[@]}" > "$tmp/tpat"
 grep -F -f "$tmp/tpat" "$tmp/listed" > "$tmp/want" || true
 
 if [ "$update" -eq 1 ]; then
@@ -61,7 +66,7 @@ if [ "$update" -eq 1 ]; then
 		done < "$tmp/failed"
 	} > "$tmp/new"
 	mv "$tmp/new" "$list"
-	echo "$list rewritten for: $targets" >&2
+	echo "$list rewritten for: ${targets[*]}" >&2
 	exit 0
 fi
 
@@ -78,8 +83,8 @@ fi
 stale=$(LC_ALL=C comm -13 "$tmp/failed" "$tmp/want")
 if [ -n "$stale" ]; then
 	echo "these now type-check: take them off scripts/cross-targets.txt:"
-	echo "$stale" | sed 's/^/  /'
+	while read -r line; do echo "  $line"; done <<< "$stale"
 	status=1
 fi
-[ "$status" -eq 0 ] && echo "std type-checks for $(echo $targets | wc -w) targets: $(wc -l < "$tmp/dirs") directories each, $skipped not built for their target, $(wc -l < "$tmp/want") failing as scripts/cross-targets.txt lists"
+[ "$status" -eq 0 ] && echo "std type-checks for ${#targets[@]} targets: $(wc -l < "$tmp/dirs") directories each, $skipped not built for their target, $(wc -l < "$tmp/want") failing as scripts/cross-targets.txt lists"
 exit "$status"
