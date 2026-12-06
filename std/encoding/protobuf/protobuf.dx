@@ -137,7 +137,7 @@ pub fn encode_to[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
     // noted and the spans are put in order at the end.
     let ordered = layout[T]()
     let start = w.len()
-    let mut spans = List[Span]()
+    let mut spans = [Span][]
     for f in fields[T] {
         let s = spec(f.tag("proto"), f.name)
         let from = w.len()
@@ -597,56 +597,56 @@ pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
                     Err(e) => return Err(within(f.name, e))
                 }
                 List[i32]               => {
-                    let mut out = List[i32]()
+                    let mut out = [i32][]
                     for x in raws(wire, items, s, w32(s))? { out.push(as_i32(s, x)) }
                     out
                 }
                 List[i64]               => {
-                    let mut out = List[i64]()
+                    let mut out = [i64][]
                     for x in raws(wire, items, s, w64(s))? { out.push(as_i64(s, x)) }
                     out
                 }
                 List[u32]               => {
-                    let mut out = List[u32]()
+                    let mut out = [u32][]
                     for x in raws(wire, items, s, w32(s))? { out.push(as_u32(s, x)) }
                     out
                 }
                 List[u64]               => {
-                    let mut out = List[u64]()
+                    let mut out = [u64][]
                     for x in raws(wire, items, s, w64(s))? { out.push(as_u64(s, x)) }
                     out
                 }
                 List[f32]               => {
-                    let mut out = List[f32]()
+                    let mut out = [f32][]
                     for x in raws(wire, items, s, Wire.Fixed32)? { out.push(as_f32(s, x)) }
                     out
                 }
                 List[f64]               => {
-                    let mut out = List[f64]()
+                    let mut out = [f64][]
                     for x in raws(wire, items, s, Wire.Fixed64)? { out.push(as_f64(s, x)) }
                     out
                 }
                 List[bool]              => {
-                    let mut out = List[bool]()
+                    let mut out = [bool][]
                     for x in raws(wire, items, s, Wire.Varint)? { out.push(as_bool(s, x)) }
                     out
                 }
                 List[string]            => {
-                    let mut out = List[string]()
+                    let mut out = [string][]
                     for it in items {
                         if it.num == s.num && it.t == Wire.Len { out.push(text(wire, s, Some(it))?) }
                     }
                     out
                 }
                 List[bytes]             => {
-                    let mut out = List[bytes]()
+                    let mut out = [bytes][]
                     for it in items {
                         if it.num == s.num && it.t == Wire.Len { out.push(strings.to_bytes(payload(wire, Some(it)))) }
                     }
                     out
                 }
                 List[E: Message]        => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for it in items {
                         if it.num == s.num && it.t == Wire.Len {
                             match E.decode_proto(payload(wire, Some(it)), depth + 1) {
@@ -658,57 +658,57 @@ pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
                     out
                 }
                 List[E: Enum]           => {
-                    let mut out = List[E]()
+                    let mut out = [E][]
                     for x in raws(wire, items, s, Wire.Varint)? { out.push(E.from_proto(as_enum(s, x))) }
                     out
                 }
                 Map[string, i32]        => {
-                    let mut out = Map[string, i32]()
+                    let mut out = [string, i32]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_i32(value(s), val(e.value, w32(value(s))))) }
                     out
                 }
                 Map[string, i64]        => {
-                    let mut out = Map[string, i64]()
+                    let mut out = [string, i64]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_i64(value(s), val(e.value, w64(value(s))))) }
                     out
                 }
                 Map[string, u32]        => {
-                    let mut out = Map[string, u32]()
+                    let mut out = [string, u32]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_u32(value(s), val(e.value, w32(value(s))))) }
                     out
                 }
                 Map[string, u64]        => {
-                    let mut out = Map[string, u64]()
+                    let mut out = [string, u64]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_u64(value(s), val(e.value, w64(value(s))))) }
                     out
                 }
                 Map[string, f32]        => {
-                    let mut out = Map[string, f32]()
+                    let mut out = [string, f32]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_f32(value(s), val(e.value, Wire.Fixed32))) }
                     out
                 }
                 Map[string, f64]        => {
-                    let mut out = Map[string, f64]()
+                    let mut out = [string, f64]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_f64(value(s), val(e.value, Wire.Fixed64))) }
                     out
                 }
                 Map[string, bool]       => {
-                    let mut out = Map[string, bool]()
+                    let mut out = [string, bool]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, as_bool(value(s), val(e.value, Wire.Varint))) }
                     out
                 }
                 Map[string, string]     => {
-                    let mut out = Map[string, string]()
+                    let mut out = [string, string]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, text(e.data, value(s), e.value)?) }
                     out
                 }
                 Map[string, bytes]      => {
-                    let mut out = Map[string, bytes]()
+                    let mut out = [string, bytes]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, strings.to_bytes(payload(e.data, e.value))) }
                     out
                 }
                 Map[string, E: Message] => {
-                    let mut out = Map[string, E]()
+                    let mut out = [string, E]{}
                     for e in entries(wire, items, s)? {
                         let k = text(e.data, key(s), e.key)?
                         match E.decode_proto(payload(e.data, e.value), depth + 1) {
@@ -719,17 +719,17 @@ pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
                     out
                 }
                 Map[string, E: Enum]    => {
-                    let mut out = Map[string, E]()
+                    let mut out = [string, E]{}
                     for e in entries(wire, items, s)? { out.insert(text(e.data, key(s), e.key)?, E.from_proto(as_enum(value(s), val(e.value, Wire.Varint)))) }
                     out
                 }
                 Map[i32, string]        => {
-                    let mut out = Map[i32, string]()
+                    let mut out = [i32, string]{}
                     for e in entries(wire, items, s)? { out.insert(as_i32(key(s), val(e.key, Wire.Varint)), text(e.data, value(s), e.value)?) }
                     out
                 }
                 Map[i32, E: Message]    => {
-                    let mut out = Map[i32, E]()
+                    let mut out = [i32, E]{}
                     for e in entries(wire, items, s)? {
                         let k = as_i32(key(s), val(e.key, Wire.Varint))
                         match E.decode_proto(payload(e.data, e.value), depth + 1) {
@@ -740,12 +740,12 @@ pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
                     out
                 }
                 Map[i64, string]        => {
-                    let mut out = Map[i64, string]()
+                    let mut out = [i64, string]{}
                     for e in entries(wire, items, s)? { out.insert(as_i64(key(s), val(e.key, Wire.Varint)), text(e.data, value(s), e.value)?) }
                     out
                 }
                 Map[i64, E: Message]    => {
-                    let mut out = Map[i64, E]()
+                    let mut out = [i64, E]{}
                     for e in entries(wire, items, s)? {
                         let k = as_i64(key(s), val(e.key, Wire.Varint))
                         match E.decode_proto(payload(e.data, e.value), depth + 1) {
@@ -756,12 +756,12 @@ pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
                     out
                 }
                 Map[u32, string]        => {
-                    let mut out = Map[u32, string]()
+                    let mut out = [u32, string]{}
                     for e in entries(wire, items, s)? { out.insert(as_u32(key(s), val(e.key, Wire.Varint)), text(e.data, value(s), e.value)?) }
                     out
                 }
                 Map[u32, E: Message]    => {
-                    let mut out = Map[u32, E]()
+                    let mut out = [u32, E]{}
                     for e in entries(wire, items, s)? {
                         let k = as_u32(key(s), val(e.key, Wire.Varint))
                         match E.decode_proto(payload(e.data, e.value), depth + 1) {
@@ -772,12 +772,12 @@ pub fn decode_at[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | b
                     out
                 }
                 Map[u64, string]        => {
-                    let mut out = Map[u64, string]()
+                    let mut out = [u64, string]{}
                     for e in entries(wire, items, s)? { out.insert(as_u64(key(s), val(e.key, Wire.Varint)), text(e.data, value(s), e.value)?) }
                     out
                 }
                 Map[u64, E: Message]    => {
-                    let mut out = Map[u64, E]()
+                    let mut out = [u64, E]{}
                     for e in entries(wire, items, s)? {
                         let k = as_u64(key(s), val(e.key, Wire.Varint))
                         match E.decode_proto(payload(e.data, e.value), depth + 1) {
@@ -861,7 +861,7 @@ pub fn decode_oneof[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | strin
             }
         }
     }
-    let mut rest = List[Item]()
+    let mut rest = [Item][]
     let mut i: int = 0
     for it in items {
         i += 1
@@ -925,8 +925,8 @@ fn oneof_wire[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | by
 /// number, one holding no value or two, a number two variants share,
 /// or zigzag or fixed on a type that cannot be either.
 pub fn oneof_numbers[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum]]() -> List[u32] {
-    let mut out = List[u32]()
-    let mut names = List[string]()
+    let mut out = [u32][]
+    let mut names = [string][]
     for o in variants[T] {
         let s = member(o.tag("proto"), o.name)
         let mut n = 0
@@ -1037,10 +1037,10 @@ fn value(s: Spec) -> Spec {
 fn layout[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]]() -> bool {
     let mut ordered = true
     let mut last: u32 = 0
-    let mut seen = List[Seen]()
+    let mut seen = [Seen][]
     for f in fields[T] {
         let s = spec(f.tag("proto"), f.name)
-        let mut nums = List[u32]()
+        let mut nums = [u32][]
         nums.push(s.num)
         let mut oneof = false
         match type f.type {
@@ -1285,7 +1285,7 @@ struct Item {
 // whole message is checked here, so a field nobody reads is checked
 // too.
 fn index(data: string) -> List[Item]! {
-    let mut out = List[Item]()
+    let mut out = [Item][]
     let mut r = reader(data)
     while !r.done() {
         let (num, t) = r.tag()?
@@ -1365,7 +1365,7 @@ fn joined(data: string, items: List[Item], num: u32) -> string {
 // Every element of a list of numbers of wire type t: those written
 // one a field and those packed in a Len, in the order they come.
 fn raws(data: string, items: List[Item], s: Spec, t: Wire) -> List[u64]! {
-    let mut out = List[u64]()
+    let mut out = [u64][]
     for it in items {
         if it.num != s.num { continue }
         if it.t == t {
@@ -1399,7 +1399,7 @@ struct Entry {
 }
 
 fn entries(data: string, items: List[Item], s: Spec) -> List[Entry]! {
-    let mut out = List[Entry]()
+    let mut out = [Entry][]
     for it in items {
         if it.num != s.num || it.t != Wire.Len { continue }
         let p = data[it.at..it.at + it.len]

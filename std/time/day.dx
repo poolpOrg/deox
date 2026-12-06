@@ -106,7 +106,7 @@ pub fn (d: Day) format() -> string {
 /// an offset after the day included, and for a day that does not
 /// exist.
 pub fn parse_day(s: string) -> Day? {
-    let mut pos: size = 0
+    let mut pos: int = 0
     let neg = s.len() > 0 && s[0] == 45
     if neg { pos = 1 }
     let start = pos

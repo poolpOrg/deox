@@ -59,7 +59,7 @@ fn main() {
     check(eval(f) == 5 && eval(e) == -4, "a change through match mut leaves the original")
     check(e < f && !(f < e), "ordered: Add(Num(1), ...) before Add(Num(10), ...)")
     check(f"{Expr.Add(Expr.Num(1), Expr.Num(2))}" == "Add(Num(1), Num(2))", "formatted")
-    let mut s = Set[Expr]()
+    let mut s = [Expr]{}
     s.insert(e.copy())
     s.insert(f.copy())
     s.insert(e.copy())

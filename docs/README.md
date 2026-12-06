@@ -49,7 +49,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Arenas](arenas.md) | [#7](https://github.com/poolpOrg/deox/issues/7) | built, whose four steps are in (below, "How it would be built"), with `@arena enum` and a rule for functions that the building called for. | 4 of 4 |
 | [Inline assembly](asm.md) | [#64](https://github.com/poolpOrg/deox/issues/64) | built for the 64-bit CPUs, and planned for the 32-bit ones. | 5 of 10 |
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
-| [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in four steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), and a CLAP plug-in in examples/clap. | 4 of 7 |
+| [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in four steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), and a CLAP plug-in in examples/clap. | 5 of 7 |
 | [Arbitrary-precision floats](bigfloat.md) | [#555](https://github.com/poolpOrg/deox/issues/555) | built, in four steps: this page, the arithmetic, the functions and the site. | 4 of 4 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
@@ -63,7 +63,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
 | [Exact linear algebra](exactlinalg.md) | [#556](https://github.com/poolpOrg/deox/issues/556) | built. | 4 of 4 |
 | [f16 and bf16](f16.md) | [#79](https://github.com/poolpOrg/deox/issues/79) | built. | 6 of 6 |
-| [The FFT](fft.md) | [#741](https://github.com/poolpOrg/deox/issues/741) | being built. | 5 of 8 |
+| [The FFT](fft.md) | [#741](https://github.com/poolpOrg/deox/issues/741) | being built. | 7 of 8 |
 | [FIX, market data and pricing](fix.md) | [#738](https://github.com/poolpOrg/deox/issues/738) | a sketch, being decided. | 0 of 6 |
 | [Freestanding and WebAssembly builds](freestanding.md) | [#6](https://github.com/poolpOrg/deox/issues/6) | built. | 5 of 5 |
 | [The front end in deox](front-end-in-deox.md) | [#474](https://github.com/poolpOrg/deox/issues/474) | built. | 4 of 4 |
@@ -99,7 +99,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Streaming HTTP bodies and server-sent events](streaming.md) | [#65](https://github.com/poolpOrg/deox/issues/65) | done. | 7 of 7 |
 | [Symbolic maths](symbolic.md) | [#469](https://github.com/poolpOrg/deox/issues/469) | built. | 5 of 5 |
 | [riscv64 and 32-bit targets](targets.md) | [#63](https://github.com/poolpOrg/deox/issues/63) | built. | 9 of 9 |
-| [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | being built. | 13 of 17 |
+| [Tensors, autodiff and inference](tensors.md) | [#86](https://github.com/poolpOrg/deox/issues/86) | built. | 17 of 17 |
 | [Units of measure](units.md) | [#11](https://github.com/poolpOrg/deox/issues/11) | built. | 6 of 6 |
 | [WebAssembly without JSPI](web-event-loop.md) | [#83](https://github.com/poolpOrg/deox/issues/83) | built (issue #83): steps 1 to 4 are done; since #467 CI loads the page in WebKitGTK and Safari too (docs/js.md). | 4 of 4 |
 <!-- end generated: sketches -->

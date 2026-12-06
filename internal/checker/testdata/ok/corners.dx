@@ -18,7 +18,7 @@ fn main() {
     print(f"{c} {d} {c == 'a'} {n} {s.len()}")
 
     let mut arr: [4]int = [1, 2, 3, 4]
-    let mut l = List[int]()
+    let mut l = [int][]
     l.push(5)
     l.push(6)
     print(f"{total(arr[..])} {total(l[..])} {total(arr[1..3])}")
@@ -31,7 +31,7 @@ fn main() {
     let mut items: List[int]
     x = 3
     text = "later"
-    items = List[int]()
+    items = [int][]
     items.push(x)
     print(f"{x} {text} {items.len()}")
 

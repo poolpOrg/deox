@@ -1,19 +1,18 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: being built. Steps 1 to 12 of "How it would be built" are
-done, and their *Done* paragraphs say what was built and how it is
-tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
-training run on either
-([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
-to find out what deoxlang needs to give a machine-learning programmer
-a first answer: an n-dimensional array that runs at the speed of its
-instructions, gradients of a program over such arrays, and a small
-language model run from its weights file. Steps 9 to 12 ask the next
-question, whether a small model trains, on the processor and on the
-GPU of #78. Steps 13 to 17 are planned
-([#744](https://github.com/poolpOrg/deox/issues/744)): device tensors
-of `f16`, `bf16` and `f64`, and `exp`, `log` and the softmax on the
-device.
+Status: built. Steps 1 to 17 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; steps
+9 to 12 added broadcasting, tensors on the GPU and a training run on
+either ([#459](https://github.com/poolpOrg/deox/issues/459)). It was
+written to find out what deoxlang needs to give a machine-learning
+programmer a first answer: an n-dimensional array that runs at the
+speed of its instructions, gradients of a program over such arrays,
+and a small language model run from its weights file. Steps 9 to 12
+ask the next question, whether a small model trains, on the processor
+and on the GPU of #78. Steps 13 to 17
+([#744](https://github.com/poolpOrg/deox/issues/744)) added device
+tensors of `f16`, `bf16` and `f64`, and `exp`, `log`, the softmax and
+the cross entropy on the device.
 
 Issue: [#86](https://github.com/poolpOrg/deox/issues/86).
 
@@ -391,17 +390,20 @@ let back = y.to_host()?                   // a tensor.Tensor[f32], a copy
 - **The operations return a `Result`**, since a device runs out of
   memory and a host's array does not in a way a program handles; they
   are methods and not operators, as an operator returns its value
-  alone. `T` is `f32` first: `f64` needs `shaderFloat64`, which the
-  device may not have, and `f16` waits on docs/gpu.md's open question.
+  alone. `T` is `f32`, `f16` or `bf16`, the last two kept two to a
+  word and computed in `f32` (step 16); `f64` needs `shaderFloat64`,
+  which the device may not have (step 17).
 - **The kernels** are `@kernel` functions of the package, one
   invocation an element of the result: the elementwise operations
   with broadcasting, the strides of each operand passed in a small
   buffer; `neg`, `scale`, `relu`; `sum_along` and `sum_to`, one
   invocation an element of the result summing in order; and `matmul`,
   the tiled kernel of bench/matmul/gpu, two tiles of 16 by 16 in
-  shared memory. `exp`, `log`, `tanh` and the softmax need
-  `math` on the device, which docs/gpu.md refuses but for `sqrt`; they
-  run on the host, a copy each way, until the device has them (open
+  shared memory. `exp` and `log` are `math.exp_f32` and
+  `math.log_f32`, written with `+ - *` so that a kernel computes them
+  as the processor does (step 13), and the softmax along the last axis
+  takes each line's max and sum in one kernel and each element in
+  another (step 14). `tanh` runs on the host, a copy each way (open
   questions).
 - **The same bits where the floats allow.** `+ - *` are correctly
   rounded on both, and `/` on the device is std/gpu's `div_f32`,
@@ -1045,6 +1047,45 @@ pick deoxlang yet. The user settled five choices on the issue:
     holding a NaN; under both backends and `-effects`. The time of a
     softmax of 1,024 rows of 1,024 elements, on the processor and the
     device, goes in this page.
+
+    *Done.* `device.Tensor[T]` gains `exp` and `log`, two more codes of
+    the map kernel, which call `math.exp_f32` and `math.log_f32`, and
+    `softmax(axis)` along the last axis, which panics for another and
+    says to transpose. A kernel may write its `mut` buffer only at its
+    own invocation's index, so the softmax is two kernels: one an
+    invocation a line, which takes the line's max and the sum of the
+    exponentials less it, eight lanes of `+0` each adding every eighth
+    element, then the lanes in a tree of adjacent pairs and the tail
+    one by one, as `sum_f32`'s `Simd[f32, 8]` adds them; and one an
+    element, which computes its exponential again, to the same bits,
+    and divides it by its line's sum. The max is a scalar `lane_max`
+    that takes a `Simd` lane's rules, NaN skipped and `-0` below `+0`,
+    which are associative, so a line's max does not depend on the
+    order its elements meet. `device.Backend[T]` runs `exp`, `log` and
+    a softmax along the last axis on the device; along another, still
+    on the host. On the processor, `tensor.Tensor`'s `exp` and `log`
+    use `exp_f32` and `log_f32` for `f32`, and for `f16` and `bf16`
+    through `f32`; `f64` keeps libm's. `softmax_f32` takes
+    `exp_f32(x - max)`, the difference rounded in `f32`, where it took
+    libm's `exp` of the difference in `f64`.
+
+    Tested by `std/tensor/device/device_test.dx` on `gpu.cpu()` and on
+    a device opened with `open_flushing()`: `exp` over four shapes of
+    step 11's inputs and `log` over their magnitudes, and each over
+    its edges, the zeros, the infinities, NaN, the largest finite
+    `exp`, `-87`, near 1 for `log`; the softmax of lines of 1, 7, 8,
+    64 and 1,000 elements, a rank-3 tensor, a line of equal values,
+    and lines holding two `-inf`s and a NaN; every result the
+    processor's bit for bit, a NaN for a NaN. std/tensor's
+    `softmax_f32_in_order` now builds its reference with `exp_f32`.
+    std/tensor, std/tensor/device and std/tensor/grad pass under both
+    backends and `-effects`, on a Radeon 8060S (RADV) here and on
+    lavapipe in CI.
+
+    A softmax of 1,024 lines of 1,024 elements, under `-O`, the best of
+    five runs, three times, on a machine whose load average was near
+    50 from other builds: 7.7 to 8.6 ms on the processor, 2.5 to 4.0 ms
+    on the Radeon 8060S, the upload and the read back excluded.
 15. **Their gradients, and the cross entropy, on the device.**
     `device.Backend[f32]` runs the rules of `exp` (the gradient times
     the result, kept from the forward pass), of `log` (the gradient
@@ -1057,6 +1098,37 @@ pick deoxlang yet. The user settled five choices on the issue:
     to the tolerances of step 12 where `matmul` is in the path; the
     perceptron trained as in step 12. bench/train's table is measured
     again, with the round trip gone.
+
+    *Done.* The rules of `exp`, `log` and the softmax were already the
+    backend's `mul`, `div`, `sub` and `sum_along`, so step 14 put them
+    on the device. What went to the host and back was the cross
+    entropy: `device.Backend` now takes each row's softmax with step
+    14's kernels, then `ce_kernel`, one invocation that adds
+    `-log_f32` of each row's probability at its label, the rows in
+    order, and divides by `m`; and `ce_grad_kernel`, one invocation an
+    element, the probability less 1 at its row's label, times `d / m`.
+    `grad.Host`'s cross entropy for `f32` now sums in `f32` with
+    `log_f32`, in that order, where it summed libm's `log` in `f64`; the
+    other types keep the `f64` sum. A softmax along another axis than
+    the last, `tanh`, `concat` and `slice` still run on the host.
+
+    Tested by `std/tensor/device/train_test.dx`'s
+    `the_cross_entropy_and_its_gradient_are_the_hosts`: the loss and
+    the gradient of logits of 1 by 2, 8 by 3, 64 by 10 and 300 by 17,
+    each the host's bit for bit, on `gpu.cpu()` and on a device; and
+    step 12's tests, unchanged, within their tolerances. std/tensor,
+    std/tensor/device and std/tensor/grad pass under both backends and
+    `-effects`.
+
+    bench/train, its step timed before and after steps 14 and 15, one
+    build of each run in turn, twice, on the machine of step 12 with a
+    load average of 20 to 40 from other builds: on the Radeon, 10 to 13
+    ms a step at a batch of 128, 16 to 25 at 1,024 by 256, 37 to 49 at
+    4,096 by 512 and 42 to 50 at 3,072 by 1,024, before and after
+    alike, within the noise; the losses are those of step 12. The
+    round trip was not where the time went: a step is still some forty
+    dispatches, each allocating its result and waiting for the device
+    (open questions, "Asynchrony on the device").
 16. **`f16` and `bf16` device tensors.** `device.Tensor[f16]` and
     `device.Tensor[bf16]` store their elements two to a `u32` word, in
     the host's byte order, so `upload` and `to_host` copy the bytes as
@@ -1074,6 +1146,39 @@ pick deoxlang yet. The user settled five choices on the issue:
     against a scalar product of the `f32` conversions in the device's
     order, and to a tolerance against the host's `fma` kernel, as in
     step 11; on lavapipe, `gpu.cpu()` and the macOS runner.
+
+    *Done.* A device tensor's buffer now holds `u32` words for every
+    element type, since a kernel cannot take a buffer of 16-bit floats:
+    an `f32` each, its bits, which every kernel reads with
+    `f32.from_bits` and writes with `f32.to_bits`, free in SPIR-V; or two
+    `f16`s or `bf16`s, the first in the low half, packed by `upload` and
+    unpacked by `to_host`. An operation on an `f16` or `bf16` tensor
+    widens it to an `f32` tensor with `widen_kernel`, exactly, runs the
+    `f32` operation, and rounds the result with `narrow_kernel`, one
+    invocation a word, to nearest even; both are the runtime's
+    `dx_f16_to_f32`, `dx_f16_from_f32` and their `bf16` kin, written in
+    integers. That is `tensor.Tensor`'s rule for these types, an
+    operation computed in `f32` and rounded once, but for `sum_to`,
+    whose host loop adds in `T`, rounding each sum: `sum_kernel` takes
+    a kind and rounds its sum to it after each addition. A copy moves
+    the words as they are; a transpose widens and narrows, so a
+    signalling NaN comes back quiet, where the host's moves its bits.
+    `upload` refuses any other type than `f32`, `f16` and `bf16`. The
+    cross entropy's kernels are `f32` only, so a tape trains on `f32`
+    device tensors.
+
+    Tested by `f16_and_bf16_tensors_are_the_processors` in
+    `std/tensor/device/device_test.dx`, on `gpu.cpu()` and on a device:
+    every bit pattern of `f16` and of `bf16`, and an odd count, through
+    `upload` and `to_host` unchanged; for each type, `+ - * /` over
+    four pairs of shapes, broadcast or not, `neg`, `scale`, `relu`,
+    `exp`, `log`, the softmax, `sum_to` both ways, `transpose` and a
+    copy, each `tensor.Tensor`'s bit for bit, a NaN for a NaN; and
+    `matmul` bit for bit against the `f32` scalar product of the
+    conversions in the device's order, rounded once, and within 1% of
+    `tensor.Tensor`'s. std/tensor, std/tensor/device and
+    std/tensor/grad pass under both backends and `-effects` on a
+    Radeon 8060S (RADV) here, and on lavapipe in CI.
 17. **`f64` device tensors.** On a device with `shaderFloat64`, which
     lavapipe and RADV have, `device.Tensor[f64]` runs the `f64`
     kernels gpugen already writes (docs/gpu.md, step 5). On one
@@ -1086,6 +1191,32 @@ pick deoxlang yet. The user settled five choices on the issue:
     on lavapipe; the refusal on the macOS runner. This step also
     updates the persona page's "not yet a fit if" line for machine
     learning.
+
+    *Done.* An `f64` element is two words of the buffer, the low one
+    first. `upload` refuses an `f64` tensor with
+    `gpu.Error.Unsupported` on a device for which std/gpu's new
+    `Device.has_f64()` is false, which is a Vulkan device without
+    `shaderFloat64`, and says to keep the tensor on the processor or
+    convert it; `gpu.cpu()` has them. The element-wise operations, the
+    broadcast ones, `neg`, `scale`, `relu`, `sum_to`, `transpose`, a
+    copy and `matmul` have `f64` kernels, each invocation computing its
+    element and writing the half of it that is its word, since a kernel
+    writes its own index alone; `matmul` is a plain loop of its `k`
+    products in order, not the tiled kernel. `exp`, `log` and the
+    softmax of an `f64` device tensor panic and say to take them on the
+    processor, as the user decided on #744. The persona page's line is
+    the site's to change (htdocs), and is left to it.
+
+    Tested by `f64_tensors_are_the_processors_or_refused`: on a device
+    without `f64`, the refusal and its message; on one with, `+ - * /`
+    over three pairs of shapes, `neg`, `scale`, `relu`, `sum_to` both
+    ways, `transpose`, a copy and the round trip, each
+    `tensor.Tensor[f64]`'s bit for bit, and `matmul` of a matrix and
+    of a vector bit for bit against a scalar product in order and
+    within `1e-12` of `tensor.Tensor`'s. `gpu.cpu()` and the Radeon
+    8060S have `f64`; the refusal runs on the macOS runner in CI.
+    std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
+    under both backends and `-effects`.
 
 ## Open questions
 

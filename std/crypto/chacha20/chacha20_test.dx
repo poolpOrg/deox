@@ -8,7 +8,7 @@ fn unhex(s: string) -> string {
 }
 
 // n bytes that depend on the seed, the same on every run.
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut x = seed * 2 + 1
     let mut sb = ""
     for _ in 0..n {
@@ -86,8 +86,8 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     let whole = must(xor_x(key, noise(3, 24), 0, data))
     let mut c = new_x(key, noise(3, 24), 0) or panic("the lengths are right")
     let mut out = ""
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut at: int = 0
+    let mut step: int = 1
     while at < data.len() {
         let end = if at + step > data.len() { data.len() } else { at + step }
         out.push(must(c.xor(data[at..end])))
@@ -98,7 +98,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 }
 
 @test fn every_length_round_trips() {
-    for n in 0..301 as size {
+    for n in 0..301 as int {
         let data = noise(n as u64, n)
         let ct = must(xor(key, nonce, 1, data))
         assert(ct.len() == n, f"{n} bytes in, {ct.len()} out")
@@ -111,7 +111,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 }
 
 @test fn megabytes_round_trip() {
-    let sizes: [5]size = [65535, 65536, 65537, 1048576, 3145745]
+    let sizes: [5]int = [65535, 65536, 65537, 1048576, 3145745]
     for i in 0..sizes.len() {
         let data = noise(i as u64 + 40, sizes[i])
         let ct = must(xor(key, nonce, 0, data))
@@ -129,7 +129,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
     // put the fourth block on the last one and a lane on the counter's
     // wrap from 0xffffffff, which a vector add must not carry.
     for counter in [0 as u32, 1, 4294967291, 4294967292] {
-        for n in [255 as size, 256, 257, 511, 512, 513, 700] {
+        for n in [255 as int, 256, 257, 511, 512, 513, 700] {
             let data = noise(counter as u64 + n as u64, n)
             let mut four = cipher(key, nonce, counter)
             let mut one = cipher(key, nonce, counter)
@@ -205,7 +205,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 }
 
 @test fn wrong_lengths_are_errors() {
-    let lengths: [6]size = [0, 1, 16, 31, 33, 64]
+    let lengths: [6]int = [0, 1, 16, 31, 33, 64]
     for i in 0..lengths.len() {
         let n = lengths[i]
         match xor(noise(8, n), nonce, 0, "data") {
@@ -221,7 +221,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
             _                 => panic(f"a key of {n} bytes must be KeyLength")
         }
     }
-    let nonces: [7]size = [0, 8, 11, 13, 16, 24, 32]
+    let nonces: [7]int = [0, 8, 11, 13, 16, 24, 32]
     for i in 0..nonces.len() {
         let n = nonces[i]
         match xor(key, noise(9, n), 0, "data") {
@@ -291,7 +291,7 @@ let nonce = "\x07\x00\x00\x00\x40\x41\x42\x43\x44\x45\x46\x47"
 // first, in both, so that no trapping add overflows, and the two
 // differ only in the check. The mask comes from n, so that the
 // compiler cannot see that the sums fit and drop the check.
-@inline fn quarter4_masked(x: mut [16]Simd[u32, 4], a: size, b: size, c: size, d: size, trap: bool, m: Simd[u32, 4]) {
+@inline fn quarter4_masked(x: mut [16]Simd[u32, 4], a: int, b: int, c: int, d: int, trap: bool, m: Simd[u32, 4]) {
     if trap {
         x[a] = (x[a] & m) + (x[b] & m)
         x[d] = x[d] ^ x[a]
@@ -324,7 +324,7 @@ fn rounds4_masked(x: mut [16]Simd[u32, 4], trap: bool, m: Simd[u32, 4]) {
 
 fn start4() -> [16]Simd[u32, 4] {
     let mut x = [16]Simd[u32, 4]{}
-    for i in 0..16 as size { x[i] = Simd[u32, 4].splat(i as u32 * 77777 + 1) }
+    for i in 0..16 as int { x[i] = Simd[u32, 4].splat(i as u32 * 77777 + 1) }
     return x
 }
 

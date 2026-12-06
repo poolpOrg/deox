@@ -20,7 +20,7 @@ enum Either {
 let mut kept: []int  // ERROR "cannot be kept in a package-level value"
 
 fn ints(n: int) -> List[int] {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for i in 0..n { xs.push(i) }
     return xs
 }
@@ -133,7 +133,7 @@ fn stored() {
     let t = (xs[..], 1)            // ERROR "cannot be kept in a tuple"
     let a = [xs[..]]               // ERROR "cannot be kept in a generic type"
     let r = ref xs[..]             // ERROR "cannot be kept in a counted object"
-    let mut all = List[[]int]()    // ERROR "cannot be kept in a generic type"
+    let mut all = [[]int][]    // ERROR "cannot be kept in a generic type"
     let ch = chan []int(1)         // ERROR "cannot be kept in a channel"
     let p = pick(xs[..], xs[1..])  // ERROR "cannot be kept in a generic type"
 }

@@ -465,6 +465,13 @@ pub fn (d: Device) name() -> string {
     return d.core.name.copy()
 }
 
+/// Whether a kernel on f64s runs on the device: gpu.cpu() always, a
+/// Vulkan device when it has shaderFloat64, which Metal under MoltenVK
+/// and many phones' GPUs do not.
+pub fn (d: Device) has_f64() -> bool {
+    return d.is_cpu() || d.core.float64
+}
+
 /// The bytes of device memory the device's live buffers hold.
 pub fn (d: Device) allocated() -> u64 {
     return d.core.allocated

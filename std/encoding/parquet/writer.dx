@@ -44,7 +44,7 @@ fn (w: own Tw) text() -> string {
 }
 
 fn tw() -> Tw {
-    let mut last = List[i64]()
+    let mut last = [i64][]
     last.push(0)
     return Tw{ out: "", last: last }
 }
@@ -306,9 +306,9 @@ fn (c: Chunk) write_chunk(out: mut string, from: int, to: int, codec: Codec) -> 
     match c.values {
         Text(text, offs) if keyed => {
             // A dictionary of the distinct values, in order of first use.
-            let mut seen = Map[string, u32]()
+            let mut seen = [string, u32]{}
             let mut entries = ""
-            let mut idx = List[u32]()
+            let mut idx = [u32][]
             for i in from..to {
                 if c.is_valid(i) {
                     let s = text[offs[i] as int..offs[i + 1] as int]
@@ -436,11 +436,11 @@ pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: int = 1048576) -> s
     let per = if rows_per_group == 0 { 1048576 } else { rows_per_group }
     let mut out = ""
     out.push("PAR1")
-    let mut groups = List[(int, List[Written])]()
+    let mut groups = [(int, List[Written])][]
     let mut from: int = 0
     while from < rows || (rows == 0 && groups.len() == 0) {
         let to = if rows - from > per { from + per } else { rows }
-        let mut ws = List[Written]()
+        let mut ws = [Written][]
         for c in chunks { ws.push(c.write_chunk(&out, from, to, codec)?) }
         groups.push((to - from, ws))
         from = to

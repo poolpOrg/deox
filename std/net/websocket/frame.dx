@@ -13,7 +13,7 @@ let op_ping: u8 = 9
 let op_pong: u8 = 10
 
 // The most a control frame carries.
-let control_max: size = 125
+let control_max: int = 125
 
 // A frame's header as it was read.
 struct Header {
@@ -23,9 +23,9 @@ struct Header {
     masked: bool
     key: [4]u8
     // The length of the payload.
-    len: size
+    len: int
     // The length of the header itself.
-    size: size
+    size: int
 }
 
 fn no_header() -> Header {
@@ -41,7 +41,7 @@ fn (h: Header) is_control() -> bool {
 // from the header alone is told here, and as early as the bytes allow:
 // a reserved bit or opcode from the first byte, a control frame that
 // is fragmented or too long from the second.
-fn parse_header(buf: string, at: size) -> Result[Header?, string] {
+fn parse_header(buf: string, at: int) -> Result[Header?, string] {
     if at >= buf.len() { return Ok(None) }
     let avail = buf.len() - at
     let b0 = buf[at]
@@ -57,13 +57,13 @@ fn parse_header(buf: string, at: size) -> Result[Header?, string] {
     if avail < 2 { return Ok(None) }
     let b1 = buf[at + 1]
     let masked = b1 & 0x80 != 0
-    let short = (b1 & 0x7f) as size
+    let short = (b1 & 0x7f) as int
     if opcode >= 8 && short > control_max { return Err("control frame longer than 125 bytes") }
     let mut len = short
-    let mut used: size = 2
+    let mut used: int = 2
     if short == 126 {
         if avail < 4 { return Ok(None) }
-        len = binary.u16_be(buf, at + 2) as size
+        len = binary.u16_be(buf, at + 2) as int
         if len < 126 { return Err("a length that is not in its shortest form") }
         used = 4
     } else if short == 127 {
@@ -71,13 +71,13 @@ fn parse_header(buf: string, at: size) -> Result[Header?, string] {
         let wide = binary.u64_be(buf, at + 2)
         if wide >> 63 != 0 { return Err("a length with its highest bit set") }
         if wide < 65536 { return Err("a length that is not in its shortest form") }
-        len = wide as size
+        len = wide as int
         used = 10
     }
     let mut key = [4]u8{}
     if masked {
         if avail < used + 4 { return Ok(None) }
-        for i in 0..4 as size { key[i] = buf[at + used + i] }
+        for i in 0..4 as int { key[i] = buf[at + used + i] }
         used += 4
     }
     return Ok(Some(Header{ fin: fin, rsv1: rsv1, opcode: opcode, masked: masked, key: key, len: len, size: used }))
@@ -85,7 +85,7 @@ fn parse_header(buf: string, at: size) -> Result[Header?, string] {
 
 // data with the mask applied, as if it started offset bytes into the
 // payload: masking and unmasking are the same.
-fn mask(data: string, key: [4]u8, offset: size) -> string {
+fn mask(data: string, key: [4]u8, offset: int) -> string {
     let mut sb = ""
     let mut k = offset & 3
     for i in 0..data.len() {
@@ -119,7 +119,7 @@ fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: [4]u8?) -> st
     }
     match key {
         Some(k) => {
-            for i in 0..4 as size { sb.push_byte(k[i]) }
+            for i in 0..4 as int { sb.push_byte(k[i]) }
             sb.push(mask(payload, k, 0))
         }
         None    => sb.push(payload)

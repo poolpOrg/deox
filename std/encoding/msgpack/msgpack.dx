@@ -330,7 +330,7 @@ fn chunk(data: bytes, at: int, pos: mut int, n: u64, str: bool) -> (Value?, bool
 // and one with items is opened.
 fn container(data: bytes, at: int, pos: int, map: bool, n: u64) -> (Value?, bool, int)! {
     let len = check_len(data, at, pos, n, if map { 2 } else { 1 }, if map { "a map of length" } else { "an array of length" })?
-    if len == 0 { return Ok((Some(if map { Value.Map(keys: List[Value](), vals: List[Value]()) } else { Value.Array(List[Value]()) }), false, 0)) }
+    if len == 0 { return Ok((Some(if map { Value.Map(keys: [Value][], vals: [Value][]) } else { Value.Array([Value][]) }), false, 0)) }
     return Ok((None, map, len))
 }
 
@@ -338,7 +338,7 @@ fn container(data: bytes, at: int, pos: int, map: bool, n: u64) -> (Value?, bool
 /// stream of values, one after another, is read with. Never panics.
 pub fn decode_prefix(data: bytes, from: int) -> (Value, int)! {
     let mut pos = from
-    let mut open = Open{ maps: List[bool](), left: List[int](), items: List[List[Value]](), keys_of: List[List[Value]]() }
+    let mut open = Open{ maps: [bool][], left: [int][], items: [List[Value]][], keys_of: [List[Value]][] }
     loop {
         if pos >= data.len() { return fail(pos, "the bytes end where a value is wanted") }
         let at = pos
@@ -349,8 +349,8 @@ pub fn decode_prefix(data: bytes, from: int) -> (Value, int)! {
                 if open.maps.len() + 1 > max_depth { return Err(TooDeep(at: at, limit: max_depth)) }
                 open.maps.push(map)
                 open.left.push(if map { 2 * n } else { n })
-                open.items.push(List[Value]())
-                open.keys_of.push(List[Value]())
+                open.items.push([Value][])
+                open.keys_of.push([Value][])
                 None
             }
         }
@@ -372,8 +372,8 @@ pub fn decode_prefix(data: bytes, from: int) -> (Value, int)! {
             } else {
                 let is_map = open.maps.pop() or false
                 discard open.left.pop()
-                let items = open.items.pop() or List[Value]()
-                let keys = open.keys_of.pop() or List[Value]()
+                let items = open.items.pop() or [Value][]
+                let keys = open.keys_of.pop() or [Value][]
                 done = Some(if is_map { Value.Map(keys: keys, vals: items) } else { Value.Array(items) })
             }
         }

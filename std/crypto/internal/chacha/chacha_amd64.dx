@@ -13,12 +13,12 @@ import "internal/cpu"
 // The whole blocks of a group that the widest kernel the CPU has can
 // do, from the start of blk: all sixteen on AVX-512, eight at a time
 // on AVX2, none without either. The caller does the rest.
-fn wide(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size, blk: mut []u8) -> size {
+fn wide(st: [16]Secret[u32], counter: u64, data: string, at: int, n: int, blk: mut []u8) -> int {
     if n == 16 && cpu.avx512() {
         blocks16(st, counter, data, at, &blk)
         return 16
     }
-    let mut done: size = 0
+    let mut done: int = 0
     if cpu.avx2() {
         while n - done >= 8 {
             blocks8(st, counter + done as u64, data, at, &blk, 64 * done)
@@ -34,11 +34,11 @@ type Bytes32 = [32]u8
 // Sixteen blocks of keystream from block `counter` on, XORed into the
 // 1024 bytes of data from at, into blk. AVX-512 rotates a lane in one
 // instruction.
-@cpu("avx512") fn blocks16(st: [16]Secret[u32], counter: u64, data: string, at: size, blk: mut []u8) {
+@cpu("avx512") fn blocks16(st: [16]Secret[u32], counter: u64, data: string, at: int, blk: mut []u8) {
     // A vector holds no secrets: the state is let in here, and these
     // rounds are constant time by discipline (docs/secrets.md).
     let mut w = [16]u32{}
-    for i in 0..16 as size { w[i] = declassify(st[i]) }
+    for i in 0..16 as int { w[i] = declassify(st[i]) }
     let s0 = Simd[u32, 16].splat(w[0])
     let s1 = Simd[u32, 16].splat(w[1])
     let s2 = Simd[u32, 16].splat(w[2])
@@ -321,7 +321,7 @@ type Bytes32 = [32]u8
         x15,
     ]
     let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at
-    for k in 0..16 as size {
+    for k in 0..16 as int {
         unsafe {
             let p = ffi.ptr_at[Bytes64](base + 64 * k)
             Simd[u8, 64].from_bits(ks[k] ^ Simd[u32, 16].from_bits((*p as [64]u8) as Simd[u8, 64])).store(&blk, 64 * k)
@@ -333,11 +333,11 @@ type Bytes32 = [32]u8
 // 512 bytes of data from at + o, into blk from o. AVX2 has no
 // rotation: those by 16 and 8 bits, which move whole bytes, are byte
 // shuffles, and the others two shifts.
-@cpu("avx2") fn blocks8(st: [16]Secret[u32], counter: u64, data: string, at: size, blk: mut []u8, o: size) {
+@cpu("avx2") fn blocks8(st: [16]Secret[u32], counter: u64, data: string, at: int, blk: mut []u8, o: int) {
     // A vector holds no secrets: the state is let in here, and these
     // rounds are constant time by discipline (docs/secrets.md).
     let mut w = [16]u32{}
-    for i in 0..16 as size { w[i] = declassify(st[i]) }
+    for i in 0..16 as int { w[i] = declassify(st[i]) }
     let s0 = Simd[u32, 8].splat(w[0])
     let s1 = Simd[u32, 8].splat(w[1])
     let s2 = Simd[u32, 8].splat(w[2])
@@ -1101,7 +1101,7 @@ type Bytes32 = [32]u8
         x15,
     ]
     let base = ffi.address[ffi.c_void](ffi.string_data(data)) + at + o
-    for v in 0..16 as size {
+    for v in 0..16 as int {
         unsafe {
             let p = ffi.ptr_at[Bytes32](base + 32 * v)
             Simd[u8, 32].from_bits(ks[v] ^ Simd[u32, 8].from_bits((*p as [32]u8) as Simd[u8, 32])).store(&blk, o + 32 * v)

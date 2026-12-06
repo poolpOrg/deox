@@ -16,7 +16,7 @@ fn show[T: numeric](xs: []T) -> string {
 }
 
 fn full[T: numeric](n: size, x: T) -> List[T] {
-    let mut out = List[T]()
+    let mut out = [T][]
     for _ in 0..n { out.push(x) }
     return out
 }
@@ -63,10 +63,10 @@ fn main() {
     let floats = full[f32](4, 0.5)
     let temps = full[Celsius](2, 21.5 as Celsius)
     print(f"{sum(ints)} {sum(floats)} {sum(temps) as f64}")
-    print(f"{u8()} {i64()} {f64()} {sum(List[u16]())}")
+    print(f"{u8()} {i64()} {f64()} {sum([u16][])}")
     let (a, b) = twice(3 as u8)
     print(f"{a} {b}")
-    let mut cells = List[i32]()
+    let mut cells = [i32][]
     for k in 1..7 { cells.push(k as i32) }
     let g = Grid[i32]{ cols: 3, data: cells }
     print(f"{g.row_sum(0)} {g.row_sum(1)}")

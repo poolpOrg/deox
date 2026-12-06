@@ -138,7 +138,7 @@ fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Err
     return Ok
 }
 
-fn open_descriptors() -> size {
+fn open_descriptors() -> int {
     let names = os.list_dir("/proc/self/fd") or return 0
     return names.len()
 }

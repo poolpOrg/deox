@@ -3,22 +3,22 @@
 import "crypto/sha3"
 import "internal/cpu"
 
-fn seed_of(n: size, salt: size) -> [168]Secret[u8] {
+fn seed_of(n: int, salt: int) -> [168]Secret[u8] {
     let mut s = [168]Secret[u8]{}
     for i in 0..n { s[i] = u8.truncate(i * 37 + salt * 11 + 5) }
     return s
 }
 
-fn check(rate: size, seedlen: size, n: size, salt: size) {
+fn check(rate: int, seedlen: int, n: int, salt: int) {
     let seed = seed_of(seedlen, salt)
     let mut suf = [4][2]u8{}
-    for k in 0..4 as size {
+    for k in 0..4 as int {
         suf[k][0] = u8.truncate(k * 3 + salt)
         suf[k][1] = u8.truncate(k + 7 * salt)
     }
     let mut s = absorb(rate, seed[0..seedlen], suf, n)
     let mut p = absorb(rate, seed[0..seedlen], suf, n)
-    let blocks: size = 3
+    let blocks: int = 3
     let mut got = [4]string{}
     let mut pub_got = [4]string{}
     for _ in 0..blocks {
@@ -26,14 +26,14 @@ fn check(rate: size, seedlen: size, n: size, salt: size) {
         let mut pout = [4][168]u8{}
         s.squeeze(&out)
         p.squeeze_public(&pout)
-        for k in 0..4 as size {
+        for k in 0..4 as int {
             for i in 0..rate {
                 got[k].push_byte(declassify(out[k][i]))
                 pub_got[k].push_byte(pout[k][i])
             }
         }
     }
-    for k in 0..4 as size {
+    for k in 0..4 as int {
         let mut msg = ""
         for i in 0..seedlen { msg.push_byte(declassify(seed[i])) }
         for i in 0..n { msg.push_byte(suf[k][i]) }
@@ -47,8 +47,8 @@ fn check(rate: size, seedlen: size, n: size, salt: size) {
 }
 
 @test fn streams_are_shake() {
-    for salt in 0..4 as size {
-        for n in 0..3 as size {
+    for salt in 0..4 as int {
+        for n in 0..3 as int {
             check(shake128_rate, 32, n, salt)
             check(shake128_rate, 34, n, salt)
             check(shake256_rate, 32, n, salt)
@@ -62,8 +62,8 @@ fn check(rate: size, seedlen: size, n: size, salt: size) {
 fn agree(seed: u64) {
     let mut a = [25]Simd[Secret[u64], 4]{}
     let mut x = seed
-    for i in 0..25 as size {
-        for k in 0..4 as size {
+    for i in 0..25 as int {
+        for k in 0..4 as int {
             x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
             a[i][k] = x
         }
@@ -72,8 +72,8 @@ fn agree(seed: u64) {
     for _ in 0..3 {
         permute(&a)
         permute_portable(&b)
-        for i in 0..25 as size {
-            for k in 0..4 as size { assert(declassify(a[i][k]) == declassify(b[i][k]), f"lane {i} of state {k} agrees") }
+        for i in 0..25 as int {
+            for k in 0..4 as int { assert(declassify(a[i][k]) == declassify(b[i][k]), f"lane {i} of state {k} agrees") }
         }
     }
 }
@@ -98,6 +98,6 @@ fn agree(seed: u64) {
 
 @bench fn four_streams_of_sha3(n: int) {
     for _ in 0..n {
-        for k in 0..4 as size { discard sha3.shake128("", 168) }
+        for k in 0..4 as int { discard sha3.shake128("", 168) }
     }
 }

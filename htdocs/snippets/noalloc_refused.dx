@@ -6,6 +6,6 @@ fn record(log: mut List[int], n: int) {
 }
 
 fn main() {
-    let mut log = List[int]()
+    let mut log = [int][]
     record(&log, 1)
 }

@@ -35,7 +35,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app"
+other_jobs="prose native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -250,7 +250,10 @@ check_htdocs() {
 # takes more than go test's default 10 minutes on a runner. In three
 # shards: the std packages' tests (TestStdPackages), the same under the
 # effects sanitizer (TestStdPackagesEffects), which are two thirds of
-# the job, and the rest.
+# the job, and the rest. Or in four, where the rest is split in two:
+# internal/testrun's other tests, alone 13 minutes on GitHub's runner,
+# and every other package, which shared its four CPUs and took the
+# third shard to 21 minutes. The tests are the same either way.
 std_tests='^TestStdPackages$'
 std_effects='^TestStdPackagesEffects$'
 # TestCtMsan runs in the ct-msan job and nowhere else.
@@ -270,8 +273,16 @@ job_fast() {
 		# shellcheck disable=SC2086 # one word per package
 		run_tests fast-3 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
 		;;
+	"1 4") run_tests fast-1 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_tests" ;;
+	"2 4") run_tests fast-2 "$skips_fast" ./internal/testrun -timeout 25m -run "$std_effects" ;;
+	"3 4") run_tests fast-3 "$skips_fast" ./internal/testrun -timeout 25m -skip "$std_tests|$std_effects|$ct_msan" ;;
+	"4 4")
+		pkgs=$(echo "$pkgs" | grep -v '/internal/testrun$')
+		# shellcheck disable=SC2086 # one word per package
+		run_tests fast-4 "$skips_fast" $pkgs -timeout 25m -skip "$std_tests|$std_effects|$ct_msan"
+		;;
 	*)
-		echo "the fast job has three shards, not SHARD=$SHARD" >&2
+		echo "the fast job has three or four shards, not SHARD=$SHARD" >&2
 		exit 2
 		;;
 	esac
@@ -468,6 +479,16 @@ job_ios_app() {
 	"$driver" test examples/mobile/greet
 	examples/mobile/ios/build.sh "$driver" test
 }
+# The app built for a device, and not tested in a simulator: what a
+# pull request runs. The library's C header and the Swift that calls it
+# are compiled together here, in a few minutes; the simulator's tests
+# take half an hour more and run on main.
+job_ios_app_build() {
+	local driver
+	driver=$(build_driver)
+	"$driver" test examples/mobile/greet
+	examples/mobile/ios/build.sh "$driver"
+}
 
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
@@ -650,6 +671,7 @@ run_job() {
 	ios) job_ios ;;
 	ios-simulator) job_ios_simulator ;;
 	ios-app) job_ios_app ;;
+	ios-app-build) job_ios_app_build ;;
 	*)
 		echo "no job $1; the jobs are: $jobs $other_jobs" >&2
 		exit 2

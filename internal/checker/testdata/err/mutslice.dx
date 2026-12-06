@@ -45,5 +45,5 @@ fn main() {
     set(&a[..], a[0])
     copy_into(&a[..4], b)
     two(&a[..], &b[..])
-    borrowed(a, List())
+    borrowed(a, [])
 }

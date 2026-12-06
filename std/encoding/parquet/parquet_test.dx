@@ -22,7 +22,7 @@ import "strings"
 @embed("testdata/values.txt") let values: string
 
 fn files() -> List[(string, string)] {
-    let mut out = List[(string, string)]()
+    let mut out = [(string, string)][]
     out.push(("none-v1", f_none_v1.copy()))
     out.push(("none-v2", f_none_v2.copy()))
     out.push(("snappy-v1", f_snappy_v1.copy()))
@@ -94,14 +94,14 @@ fn dec_text(x: i128, s: u32) -> string {
 // What values.txt says of each column, a list of lines a column, the
 // floats as their bits.
 fn expected() -> Map[string, List[string]] {
-    let mut out = Map[string, List[string]]()
+    let mut out = [string, List[string]]{}
     for line in strings.split(values, "\n") {
         if line.len() > 0 {
             let tab = strings.index(line, "\t") or panic(line)
             let name = line[0..tab].copy()
             let mut v = line[tab + 1..].copy()
             if (name == "f32" || name == "f64") && v != "null" { v = f"{f64.to_bits(strings.parse_float(v) or panic(v))}" }
-            if !out.contains(name) { out.insert(name.copy(), List[string]()) }
+            if !out.contains(name) { out.insert(name.copy(), [string][]) }
             discard out.update(name, fn(xs) { xs.push(v.copy()) })
         }
     }
@@ -127,7 +127,7 @@ fn expected() -> Map[string, List[string]] {
 
 @test fn the_kinds_of_the_columns() {
     let f = must_open(f_snappy_v1)
-    let mut kinds = List[string]()
+    let mut kinds = [string][]
     for c in f.columns() {
         let k = match c.kind {
             Bool              => "bool"

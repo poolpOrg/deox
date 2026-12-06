@@ -20,7 +20,7 @@
 import "encoding/binary"
 
 // The four bytes of s at `at` as a little-endian word.
-fn word(s: string, at: size) -> Secret[u32] {
+fn word(s: string, at: int) -> Secret[u32] {
     return binary.u32_le(s, at)
 }
 
@@ -166,7 +166,7 @@ pub fn rounds(s: mut [16]Secret[u32]) {
 
 // The quarter-round on the words a, b, c and d of four states at
 // once, a state a lane.
-@inline fn quarter4(x: mut [16]Simd[Secret[u32], 4], a: size, b: size, c: size, d: size) {
+@inline fn quarter4(x: mut [16]Simd[Secret[u32], 4], a: int, b: int, c: int, d: int) {
     x[a] = Simd[Secret[u32], 4].wrapping_add(x[a], x[b])
     x[d] = x[d] ^ x[a]
     x[d] = (x[d] << 16) | (x[d] >> 16)
@@ -188,7 +188,7 @@ pub fn rounds(s: mut [16]Secret[u32]) {
 // with a wider type (docs/simd.md, step 7).
 fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[Secret[u32], 4]) {
     let mut x = [16]Simd[Secret[u32], 4]{}
-    for i in 0..16 as size { x[i] = Simd[Secret[u32], 4].splat(s[i]) }
+    for i in 0..16 as int { x[i] = Simd[Secret[u32], 4].splat(s[i]) }
     x[12] = Simd[Secret[u32], 4].wrapping_add(x[12], [0, 1, 2, 3] as Simd[u32, 4])
     let start = x
     for _ in 0..10 {
@@ -201,7 +201,7 @@ fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[Secret[u32], 4]) {
         quarter4(&x, 2, 7, 8, 13)
         quarter4(&x, 3, 4, 9, 14)
     }
-    for i in 0..16 as size { out[i] = Simd[Secret[u32], 4].wrapping_add(x[i], start[i]) }
+    for i in 0..16 as int { out[i] = Simd[Secret[u32], 4].wrapping_add(x[i], start[i]) }
 }
 
 /// The block function: the keystream block of a state, as sixteen
@@ -211,13 +211,13 @@ fn blocks4(s: [16]Secret[u32], out: mut [16]Simd[Secret[u32], 4]) {
 pub fn block_words(s: [16]Secret[u32], out: mut [16]Secret[u32]) {
     let mut x = s
     rounds(&x)
-    for i in 0..16 as size { out[i] = u32.wrapping_add(x[i], s[i]) }
+    for i in 0..16 as int { out[i] = u32.wrapping_add(x[i], s[i]) }
 }
 
 /// The state for a key, a counter and a nonce of twelve bytes found at
 /// `at` in `nonce`: "expand 32-byte k", the key, the counter, the nonce.
 @noalloc @noblock
-pub fn state(key: string, counter: u32, nonce: string, at: size) -> [16]Secret[u32] {
+pub fn state(key: string, counter: u32, nonce: string, at: int) -> [16]Secret[u32] {
     return [
         0x61707865,    0x3320646e,      0x79622d32,          0x6b206574,
         word(key, 0),  word(key, 4),    word(key, 8),        word(key, 12),
@@ -235,8 +235,8 @@ pub fn state(key: string, counter: u32, nonce: string, at: size) -> [16]Secret[u
 /// time, then one; without, one at a time, which the tests hold the
 /// kernels to.
 @noalloc @noblock
-pub fn xor_group(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size, blk: mut []u8, lanes: bool) {
-    let mut done: size = 0
+pub fn xor_group(st: [16]Secret[u32], counter: u64, data: string, at: int, n: int, blk: mut []u8, lanes: bool) {
+    let mut done: int = 0
     if lanes {
         done = wide(st, counter, data, at, n, &blk)
         let mut ks4 = [16]Simd[Secret[u32], 4]{}
@@ -244,9 +244,9 @@ pub fn xor_group(st: [16]Secret[u32], counter: u64, data: string, at: size, n: s
             let mut s = st
             s[12] = u32.truncate(counter + done as u64)
             blocks4(s, &ks4)
-            for k in 0..4 as size {
+            for k in 0..4 as int {
                 let o = 64 * (done + k)
-                for i in 0..16 as size { binary.put_u32_le(&blk, o + 4 * i, declassify(ks4[i][k] ^ binary.u32_le(data, at + o + 4 * i))) }
+                for i in 0..16 as int { binary.put_u32_le(&blk, o + 4 * i, declassify(ks4[i][k] ^ binary.u32_le(data, at + o + 4 * i))) }
             }
             done += 4
         }
@@ -257,7 +257,7 @@ pub fn xor_group(st: [16]Secret[u32], counter: u64, data: string, at: size, n: s
         s[12] = u32.truncate(counter + done as u64)
         block_words(s, &ks)
         let o = 64 * done
-        for i in 0..16 as size { binary.put_u32_le(&blk, o + 4 * i, declassify(ks[i] ^ binary.u32_le(data, at + o + 4 * i))) }
+        for i in 0..16 as int { binary.put_u32_le(&blk, o + 4 * i, declassify(ks[i] ^ binary.u32_le(data, at + o + 4 * i))) }
         done += 1
     }
 }
@@ -266,7 +266,7 @@ pub fn xor_group(st: [16]Secret[u32], counter: u64, data: string, at: size, n: s
 /// its end XORed with the start of block `counter`, written to the
 /// start of blk.
 @noalloc @noblock
-pub fn xor_tail(st: [16]Secret[u32], counter: u64, data: string, at: size, blk: mut []u8) {
+pub fn xor_tail(st: [16]Secret[u32], counter: u64, data: string, at: int, blk: mut []u8) {
     let mut s = st
     s[12] = u32.truncate(counter)
     let mut ks = [16]Secret[u32]{}
@@ -287,6 +287,6 @@ pub fn poly_key(st: [16]Secret[u32]) -> string {
     let mut out = ""
     out.reserve(32)
     // The key leaves as a string, as a key comes in.
-    for i in 0..8 as size { binary.push_u32_le(&out, declassify(ks[i])) }
+    for i in 0..8 as int { binary.push_u32_le(&out, declassify(ks[i])) }
     return out
 }

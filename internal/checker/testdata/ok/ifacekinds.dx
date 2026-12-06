@@ -96,7 +96,7 @@ fn main() {
     print(show(dot))
     print(show(line))
     print(keep(line).title())
-    let w = Wrap[List[string]]{ inner: List[string](), label: f"w{1}" }
+    let w = Wrap[List[string]]{ inner: [string][], label: f"w{1}" }
     print(show(w))
     print(keep(w).title())
 
@@ -108,7 +108,7 @@ fn main() {
     print(kept.title())
     let boxed: Named = Link{ name: f"boxed{1}", next: Some(tail.copy()) }
     print(show(boxed))
-    let items = ref mut List[string]()
+    let items = ref mut [string][]
     items.push(f"item{1}")
     let sh = Shared{ items: items.copy(), tag: f"s{1}" }
     print(show(sh))

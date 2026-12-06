@@ -1,0 +1,248 @@
+@build(os == "android")
+
+// AAudio's backend on Android (docs/audio.md, step 5): an output stream
+// of f32 in low-latency mode, whose data callback AAudio calls on a
+// thread of its own. That thread runs the callback as a guest (SPEC
+// §9). The callback asks AAudio for Config.frames frames at a time
+// (AAudioStreamBuilder_setFramesPerDataCallback), and copies out of the
+// last block rendered as CoreAudio's does in case a call asks for
+// another number: render always fills a block of Config.frames.
+//
+// A device change (headphones plugged in) disconnects an AAudio stream,
+// which cannot be closed from its own callbacks. The error callback
+// hands it to a detached thread of std's, which closes it and opens
+// one with the same configuration on the same Driver, so that a
+// program sees what CoreAudio's default output gives it.
+//
+// Input is step 6 of docs/audio.md and returns Unsupported here, as
+// does a device by name.
+//
+// The declarations are those of the NDK's aaudio/AAudio.h, kept to
+// what the backend calls. Every Android target is built for API 29
+// (docs/mobile.md), and libaaudio.so is there from API 26.
+
+import "atomic"
+import "ffi"
+
+link "aaudio"
+
+@c struct AAudioStreamBuilderStruct { }
+@c struct AAudioStreamStruct { }
+
+type AAudioDataCallback = extern "c" fn(*mut AAudioStreamStruct, *mut ffi.c_void, *mut ffi.c_void, i32) -> i32
+type AAudioErrorCallback = extern "c" fn(*mut AAudioStreamStruct, *mut ffi.c_void, i32)
+
+const AAUDIO_OK: i32 = 0
+const AAUDIO_ERROR_DISCONNECTED: i32 = -899
+const AAUDIO_DIRECTION_OUTPUT: i32 = 0
+const AAUDIO_FORMAT_PCM_FLOAT: i32 = 2
+const AAUDIO_SHARING_MODE_SHARED: i32 = 1
+const AAUDIO_PERFORMANCE_MODE_LOW_LATENCY: i32 = 12
+const AAUDIO_CALLBACK_RESULT_CONTINUE: i32 = 0
+const AAUDIO_STREAM_STATE_STOPPING: i32 = 9
+// A second, in nanoseconds: how long a close waits for its stream to
+// stop before closing it anyway.
+const STOP_WAIT_NS: i64 = 1000000000
+const SCHED_FIFO: ffi.c_int = 1
+
+extern "c" fn AAudio_createStreamBuilder(builder: *mut *mut AAudioStreamBuilderStruct) -> i32
+extern "c" fn AAudioStreamBuilder_setDirection(builder: *mut AAudioStreamBuilderStruct, direction: i32)
+extern "c" fn AAudioStreamBuilder_setFormat(builder: *mut AAudioStreamBuilderStruct, format: i32)
+extern "c" fn AAudioStreamBuilder_setChannelCount(builder: *mut AAudioStreamBuilderStruct, channels: i32)
+extern "c" fn AAudioStreamBuilder_setSampleRate(builder: *mut AAudioStreamBuilderStruct, rate: i32)
+extern "c" fn AAudioStreamBuilder_setSharingMode(builder: *mut AAudioStreamBuilderStruct, mode: i32)
+extern "c" fn AAudioStreamBuilder_setPerformanceMode(builder: *mut AAudioStreamBuilderStruct, mode: i32)
+extern "c" fn AAudioStreamBuilder_setFramesPerDataCallback(builder: *mut AAudioStreamBuilderStruct, frames: i32)
+extern "c" fn AAudioStreamBuilder_setDataCallback(builder: *mut AAudioStreamBuilderStruct, callback: AAudioDataCallback, user: *mut ffi.c_void)
+extern "c" fn AAudioStreamBuilder_setErrorCallback(builder: *mut AAudioStreamBuilderStruct, callback: AAudioErrorCallback, user: *mut ffi.c_void)
+extern "c" fn AAudioStreamBuilder_openStream(builder: *mut AAudioStreamBuilderStruct, stream: *mut *mut AAudioStreamStruct) -> i32
+extern "c" fn AAudioStreamBuilder_delete(builder: *mut AAudioStreamBuilderStruct) -> i32
+extern "c" fn AAudioStream_requestStart(stream: *mut AAudioStreamStruct) -> i32
+extern "c" fn AAudioStream_requestStop(stream: *mut AAudioStreamStruct) -> i32
+extern "c" fn AAudioStream_waitForStateChange(stream: *mut AAudioStreamStruct, from: i32, next: *mut i32, timeout: i64) -> i32
+extern "c" fn AAudioStream_getState(stream: *mut AAudioStreamStruct) -> i32
+extern "c" fn AAudioStream_close(stream: *mut AAudioStreamStruct) -> i32
+extern "c" fn AAudio_convertResultToText(result: i32) -> *ffi.c_char
+
+extern "c" fn usleep(us: ffi.c_uint) -> ffi.c_int
+extern "c" fn sched_getscheduler(pid: ffi.c_int) -> ffi.c_int
+extern "c" fn pthread_create(t: *mut u64, attr: *ffi.c_void, f: extern "c" fn(*mut ffi.c_void) -> *mut ffi.c_void, arg: *mut ffi.c_void) -> ffi.c_int
+extern "c" fn pthread_detach(t: u64) -> ffi.c_int
+
+// What the backend keeps beside the Driver, in C's memory: the stream,
+// the rate it is opened again at, and whether a thread of std's is
+// opening it again.
+@c struct AAState {
+    stream: *mut AAudioStreamStruct
+    rate: i32
+    reopening: u32
+    reopener: u64
+}
+
+fn aa_error(call: string, r: i32) -> Error {
+    unsafe {
+        let text = AAudio_convertResultToText(r)
+        let why = if text == nil { f"result {r}" } else { ffi.from_cstring(text) }
+        return Error.Device(call: call.copy(), why: why)
+    }
+}
+
+// Opens d's stream at its configuration and starts it: start's work,
+// and the reopening thread's.
+fn aa_open(d: *mut Driver, st: *mut AAState) -> ()! {
+    unsafe {
+        let mut b: *mut AAudioStreamBuilderStruct = nil
+        let r = AAudio_createStreamBuilder(&b)
+        if r != AAUDIO_OK { return Err(aa_error("AAudio_createStreamBuilder", r)) }
+        AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT)
+        AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT)
+        AAudioStreamBuilder_setChannelCount(b, d.channels as i32)
+        AAudioStreamBuilder_setSampleRate(b, st.rate)
+        AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED)
+        AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY)
+        AAudioStreamBuilder_setFramesPerDataCallback(b, d.frames as i32)
+        let user = ffi.as_ptr[ffi.c_void](ffi.as_void[Driver](d))
+        AAudioStreamBuilder_setDataCallback(b, aa_data, user)
+        AAudioStreamBuilder_setErrorCallback(b, aa_error_callback, user)
+        let mut s: *mut AAudioStreamStruct = nil
+        let r2 = AAudioStreamBuilder_openStream(b, &s)
+        discard AAudioStreamBuilder_delete(b)
+        if r2 != AAUDIO_OK { return Err(aa_error("AAudioStreamBuilder_openStream", r2)) }
+        st.stream = s
+        let r3 = AAudioStream_requestStart(s)
+        if r3 != AAUDIO_OK {
+            discard AAudioStream_close(s)
+            st.stream = nil
+            return Err(aa_error("AAudioStream_requestStart", r3))
+        }
+    }
+    return Ok(())
+}
+
+// Opens the default output as cfg asks and starts it.
+fn start(d: *mut Driver, cfg: Config) -> ()! {
+    unsafe {
+        if !d.output {
+            return Err(Error.Unsupported(why: "input on Android is not written yet (docs/audio.md, step 6)"))
+        }
+        if cfg.device != "" {
+            return Err(Error.Unsupported(why: f"a device by name on Android is not written yet; \"\" is the default output, not {cfg.device}"))
+        }
+        let st = ffi.as_ptr[AAState](calloc(1, 24))
+        if st == nil { return Err(Error.Device(call: "calloc", why: "out of memory")) }
+        st.rate = cfg.rate as i32
+        d.dev = ffi.as_ptr[ffi.c_void](ffi.as_void[AAState](st))
+        atomic.store(&d.stopping, 0, atomic.Order.Release)
+        match aa_open(d, st) {
+            Ok(_)  => { }
+            Err(e) => {
+                atomic.store(&d.stopping, 1, atomic.Order.Release)
+                free(d.dev)
+                d.dev = nil
+                return Err(e)
+            }
+        }
+    }
+    return Ok(())
+}
+
+// Stops and closes a stream, waiting up to a second for it to stop, so
+// that no data callback runs once it returns.
+fn aa_close(s: *mut AAudioStreamStruct) {
+    unsafe {
+        if s == nil { return }
+        discard AAudioStream_requestStop(s)
+        let mut next: i32 = AAudioStream_getState(s)
+        if next == AAUDIO_STREAM_STATE_STOPPING {
+            discard AAudioStream_waitForStateChange(s, AAUDIO_STREAM_STATE_STOPPING, &next, STOP_WAIT_NS)
+        }
+        discard AAudioStream_close(s)
+    }
+}
+
+// Waits for a reopening thread to be done, then stops and closes the
+// stream and frees what start made. stopping is already 1, so no
+// thread starts reopening after the wait.
+fn finish(d: *mut Driver) {
+    unsafe {
+        let st = ffi.as_ptr[AAState](d.dev)
+        if st == nil { return }
+        while atomic.load(&st.reopening, atomic.Order.Acquire) != 0 {
+            discard usleep(1000)
+        }
+        aa_close(st.stream)
+        st.stream = nil
+        free(d.dev)
+        d.dev = nil
+    }
+}
+
+// The data callback: copies frames out of the last block rendered,
+// rendering the next whenever it runs out.
+fn aa_data(s: *mut AAudioStreamStruct, user: *mut ffi.c_void, data: *mut ffi.c_void, frames: i32) -> i32 {
+    unsafe {
+        let d = ffi.as_ptr[Driver](user)
+        if atomic.load(&d.blocks, atomic.Order.Acquire) == 0 && d.pos == d.samples {
+            // AAudio's low-latency callback thread is SCHED_FIFO where
+            // the device grants it.
+            if sched_getscheduler(0) == SCHED_FIFO {
+                atomic.store(&d.realtime, 1, atomic.Order.Release)
+            }
+        }
+        let out = ffi.address[ffi.c_void](data)
+        let want = frames as size * d.channels
+        let block = ffi.address[f32](d.block)
+        let mut i: size = 0
+        while i < want {
+            if d.pos == d.samples {
+                d.run(d.state)
+                d.pos = 0
+                discard atomic.fetch_add(&d.blocks, 1, atomic.Order.Release)
+            }
+            *ffi.ptr_at[f32](out + 4 * i) = *ffi.ptr_at[f32](block + 4 * d.pos)
+            d.pos += 1
+            i += 1
+        }
+    }
+    return AAUDIO_CALLBACK_RESULT_CONTINUE
+}
+
+// The error callback: on a disconnected stream, starts the thread that
+// opens it again, unless the stream is being stopped or one already
+// does.
+fn aa_error_callback(s: *mut AAudioStreamStruct, user: *mut ffi.c_void, err: i32) {
+    unsafe {
+        if err != AAUDIO_ERROR_DISCONNECTED { return }
+        let d = ffi.as_ptr[Driver](user)
+        let st = ffi.as_ptr[AAState](d.dev)
+        if st == nil { return }
+        if atomic.swap(&st.reopening, 1, atomic.Order.AcqRel) != 0 { return }
+        if atomic.load(&d.stopping, atomic.Order.Acquire) != 0 {
+            atomic.store(&st.reopening, 0, atomic.Order.Release)
+            return
+        }
+        if pthread_create(&st.reopener, nil, aa_reopen, user) != 0 {
+            atomic.store(&st.reopening, 0, atomic.Order.Release)
+            return
+        }
+        discard pthread_detach(st.reopener)
+    }
+}
+
+// The reopening thread: closes the disconnected stream and opens one
+// with the same configuration, unless the stream is stopped meanwhile.
+// Where it cannot, the stream stays closed and renders no more blocks.
+fn aa_reopen(arg: *mut ffi.c_void) -> *mut ffi.c_void {
+    unsafe {
+        let d = ffi.as_ptr[Driver](arg)
+        let st = ffi.as_ptr[AAState](d.dev)
+        aa_close(st.stream)
+        st.stream = nil
+        if atomic.load(&d.stopping, atomic.Order.Acquire) == 0 {
+            d.pos = d.samples
+            discard aa_open(d, st)
+        }
+        atomic.store(&st.reopening, 0, atomic.Order.Release)
+        return nil
+    }
+}

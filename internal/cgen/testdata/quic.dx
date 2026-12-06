@@ -11,7 +11,7 @@ import "os"
 import "task"
 
 fn alpn() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("deox-test")
     return l
 }

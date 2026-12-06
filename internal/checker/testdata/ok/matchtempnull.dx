@@ -27,7 +27,7 @@ fn name(h: ref Probe) -> string {
 }
 
 fn main() {
-    let mut kept = List[ref Probe]()
+    let mut kept = [ref Probe][]
     {
         let h = ref Probe{ name: "a" }
         for i in 0..3 { kept.push(take(h)) }

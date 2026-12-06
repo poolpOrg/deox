@@ -13,9 +13,9 @@
 
 struct Rfc {
     kind: string
-    time: size
-    memory: size
-    lanes: size
+    time: int
+    memory: int
+    lanes: int
     password: string
     salt: string
     secret: string
@@ -72,14 +72,14 @@ let grids: [3]Grid = [
 
 struct Case {
     kind: string
-    time: size
-    memory: size
-    lanes: size
-    n: size
-    password: size
-    salt: size
-    secret: size
-    data: size
+    time: int
+    memory: int
+    lanes: int
+    n: int
+    password: int
+    salt: int
+    secret: int
+    data: int
     tag: string
 }
 

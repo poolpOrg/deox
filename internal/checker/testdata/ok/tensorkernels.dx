@@ -16,7 +16,7 @@ fn noise(n: size, seed: u64) -> List[f64] {
 }
 
 fn f32s(n: size, seed: u64) -> List[f32] {
-    let mut out = List[f32]()
+    let mut out = [f32][]
     for x in noise(n, seed) { out.push(x as f32) }
     return out
 }
@@ -45,13 +45,13 @@ fn hash16(xs: []u16) -> u64 {
 }
 
 fn bits_f16(t: tensor.Tensor[f16]) -> List[u16] {
-    let mut out = List[u16]()
+    let mut out = [u16][]
     for x in t.data() { out.push(f16.to_bits(x)) }
     return out
 }
 
 fn bits_bf16(t: tensor.Tensor[bf16]) -> List[u16] {
-    let mut out = List[u16]()
+    let mut out = [u16][]
     for x in t.data() { out.push(bf16.to_bits(x)) }
     return out
 }

@@ -10,6 +10,6 @@ fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
     return None
 }
 
-fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
+fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
     return 0
 }

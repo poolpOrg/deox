@@ -203,7 +203,7 @@ pub fn atanh[T: floating](z: Complex[T]) -> Complex[T] {
 
 // The kind of number x is, which indexes the tables: -inf, negative,
 // -0, +0, positive, +inf, NaN.
-fn kind(x: f64) -> size {
+fn kind(x: f64) -> int {
     if math.is_nan(x) {
         return 6
     }
@@ -225,7 +225,7 @@ fn kind(x: f64) -> size {
     return 4
 }
 
-fn special(z: Complex[f64]) -> size {
+fn special(z: Complex[f64]) -> int {
     return kind(z.re) * 7 + kind(z.im)
 }
 

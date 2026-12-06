@@ -42,7 +42,7 @@ fn step(m: mut Machine, nnn: u16) {  // one instruction
 }
 
 fn program() -> List[u16] {
-    let mut ops = List[u16]()
+    let mut ops = [u16][]
     ops.push(0x00E0)    // 200 CLS
     ops.push(0x6000)    // 202 V0 = 0
     ops.extend(more())  // the rest

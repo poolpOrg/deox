@@ -45,7 +45,7 @@ fn makeo(n: size) -> Option[Reply] {
 }
 
 fn outer(n: size) -> Outer {
-    let mut tags = List[string]()
+    let mut tags = [string][]
     tags.push(strings.repeat("t", n))
     return Outer{ name: strings.repeat("n", n), inner: make(n), tags: tags }
 }
@@ -131,7 +131,7 @@ fn main() {
     // subject and a for loop each keep or read the field.
     let body = make(2).body
     let n = into(outer(3).name)
-    let mut xs = List[string]()
+    let mut xs = [string][]
     xs.push(make(1).extra)
     let o = Outer{ name: make(2).body, inner: make(1), tags: outer(2).tags }
     let p = match makeo(3) {
@@ -143,7 +143,7 @@ fn main() {
     // Read and not kept: the temporary is dropped whole.
     let q = make(5).body.len() + make(1).status as size
     print(f"{body} {n} {xs[0]} {o.name} {o.tags[0]} {p} {count} {q}")
-    let log = ref mut List[string]()
+    let log = ref mut [string][]
     let r = of_guard(log.copy())
     print(f"{r} {log.len()} {log.get(0) or "-"}")
 }
