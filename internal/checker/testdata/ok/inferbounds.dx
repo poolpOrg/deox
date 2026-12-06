@@ -60,7 +60,7 @@ fn show[T](x: T) -> string => f"<{x}>"
 // A task's capture is shareable.
 fn send[T](x: own T) -> int {
     let g = task.group()
-    g.start(fn() { print(f"sent {x}") })
+    g.start(fn() { println(f"sent {x}") })
     return 1
 }
 
@@ -86,8 +86,8 @@ fn main() {
     let mut items = [int][]
     for v in [1, 2, 1] { items.push(v) }
     let b = Box[int]{ items: items }
-    print(f"{dedup(a[..]).len()} {keys(a[..]).len()} {uniq(a[..])} {total(a[..])} {largest(a[..])}")
-    print(f"{b.count(1)} {show(4)} {send(5)} {depth(a[..], 2)} {ping(3, 7)} {distinct(a[..])}")
+    println(f"{dedup(a[..]).len()} {keys(a[..]).len()} {uniq(a[..])} {total(a[..])} {largest(a[..])}")
+    println(f"{b.count(1)} {show(4)} {send(5)} {depth(a[..], 2)} {ping(3, 7)} {distinct(a[..])}")
     let words = ["b", "a", "b"]
-    print(f"{uniq(words[..])} {largest(words[..])}")
+    println(f"{uniq(words[..])} {largest(words[..])}")
 }

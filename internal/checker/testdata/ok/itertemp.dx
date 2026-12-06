@@ -11,5 +11,5 @@ fn words_of(line: string) -> List[string] {
 fn main() {
     let mut all = [List[string]][]
     for line in strings.split("li r0, 1\nfrob r0\nhalt", "\n") { all.push(words_of(line)) }
-    for words in all { print(strings.join(words, "|")) }
+    for words in all { println(strings.join(words, "|")) }
 }

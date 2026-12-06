@@ -10,7 +10,7 @@ struct Loud {
     name: string
 }
 
-fn (l: own Loud) drop() => print(f"drop {l.name}")
+fn (l: own Loud) drop() => println(f"drop {l.name}")
 
 struct Registry {
     by_id: Map[int, Stats]
@@ -36,9 +36,9 @@ fn index_forms() {
     m[1].names.push("ann")
     add_name(&m[1].names, "bob")
     m[2] = Stats{ served: 7, names: [string][] }
-    print(f"{m[1].served} {m[1].names.len()} {m[2].served} {m.len()}")
+    println(f"{m[1].served} {m[1].names.len()} {m[2].served} {m.len()}")
     let s = m[1]
-    print(f"{s.names[1]} {s.served}")
+    println(f"{s.names[1]} {s.served}")
 
     // The key of a lookup is borrowed; the key of a store moves in.
     let mut counts = [string, int]{}
@@ -46,7 +46,7 @@ fn index_forms() {
         if counts.contains(w) { counts[w] += 1 } else { counts[w.copy()] = 1 }
     }
     counts["a"] = counts["a"] * 10
-    print(f"{counts["a"]} {counts["b"]} {counts["c"]} {counts[f"{"b"}"]} {counts.len()}")
+    println(f"{counts["a"]} {counts["b"]} {counts["c"]} {counts[f"{"b"}"]} {counts.len()}")
 
     // An index is evaluated once.
     let mut n = 0
@@ -55,26 +55,26 @@ fn index_forms() {
     byn[2] = 200
     byn[next_id(&n)] += 5
     byn[next_id(&n)] = 7
-    print(f"{byn[1]} {byn[2]} {n}")
+    println(f"{byn[1]} {byn[2]} {n}")
 
     // A map of maps, and a map in a struct behind mut.
     let mut grid = [int, Map[int, int]]{}
     grid[3] = [int, int]{}
     grid[3][4] = 1
     grid[3][4] += 41
-    print(f"{grid[3][4]} {grid[3].len()}")
+    println(f"{grid[3][4]} {grid[3].len()}")
     let mut r = Registry{ by_id: [int, Stats]{} }
     r.by_id[5] = Stats{ served: 0, names: [string][] }
     r.serve(5, "zed")
     r.serve(5, "yan")
-    print(f"{r.by_id[5].served} {r.by_id[5].names[1]}")
+    println(f"{r.by_id[5].served} {r.by_id[5].names[1]}")
 
     // Through a counted handle: a number in place, the rest by method.
     let h = ref mut Registry{ by_id: [int, Stats]{} }
     h.by_id.insert(1, Stats{ served: 1, names: [string][] })
     h.by_id[1].served += 1
     discard h.by_id.update(1, fn(s) { s.names.push("via handle") })
-    print(f"{h.by_id[1].served} {h.by_id[1].names[0]}")
+    println(f"{h.by_id[1].served} {h.by_id[1].names[0]}")
 }
 
 fn drops() {
@@ -82,23 +82,23 @@ fn drops() {
     louds["x"] = Loud{ name: "first" }
     louds["x"] = Loud{ name: "second" }
     louds["x"].name = "third"
-    print("renamed")
+    println("renamed")
     louds["x"] = Loud{ name: "fourth" }
     discard louds.update("x", fn(l) { l = Loud{ name: "fifth" } })
     louds.upsert("x", Loud{ name: "unused" }, fn(l) { l.name = f"{l.name}!" })
     louds.upsert("y", Loud{ name: "sixth" }, fn(l) { l.name = f"{l.name}?" })
-    print(f"{louds["x"].name} {louds["y"].name} {louds.len()}")
+    println(f"{louds["x"].name} {louds["y"].name} {louds.len()}")
     // One at a time: clear drops in the map's order, which is not fixed.
     discard louds.remove("y")
     louds.clear()
-    print(f"cleared {louds.len()}")
+    println(f"cleared {louds.len()}")
     louds["z"] = Loud{ name: "last" }
-    print("end of drops")
+    println("end of drops")
 }
 
 fn method_forms() {
     let mut m = [string, Stats]{}
-    print(f"{m.update("a", fn(s) { s.served += 1 })}")
+    println(f"{m.update("a", fn(s) { s.served += 1 })}")
     m.upsert("a", Stats{ served: 0, names: [string][] }, fn(s) { s.served += 1 })
     m.upsert("a", Stats{ served: 50, names: [string][] }, fn(s) { s.served += 1 })
     let mut seen = 0
@@ -106,7 +106,7 @@ fn method_forms() {
         s.names.push("x")
         seen = s.served
     })
-    print(f"{ok} {seen} {m["a"].names.len()} {m.len()}")
+    println(f"{ok} {seen} {m["a"].names.len()} {m.len()}")
 
     // Growth while counting: every value survives the rehashes.
     let mut counts = [int, int]{}
@@ -115,29 +115,29 @@ fn method_forms() {
     }
     let mut total = 0
     for v in counts.values() { total += v }
-    print(f"{counts.len()} {total} {counts[999]}")
+    println(f"{counts.len()} {total} {counts[999]}")
     counts.clear()
-    print(f"{counts.len()} {counts.contains(1)} {counts.values().len()}")
+    println(f"{counts.len()} {counts.contains(1)} {counts.values().len()}")
     counts[1] = 1
-    print(f"{counts[1]}")
+    println(f"{counts[1]}")
 
     let mut om = ordered_map[string, Stats]()
-    print(f"{om.update("k", fn(s) { s.served += 1 })}")
+    println(f"{om.update("k", fn(s) { s.served += 1 })}")
     om.upsert("k", Stats{ served: 0, names: [string][] }, fn(s) { s.served += 1 })
     om.upsert("j", Stats{ served: 10, names: [string][] }, fn(s) { s.names.push("jay") })
     om.upsert("k", Stats{ served: 99, names: [string][] }, fn(s) { s.served += 1 })
     for i in 0..200 { om.upsert(f"n{i}", Stats{ served: i, names: [string][] }, fn(s) { s.served += 1 }) }
-    print(f"{om.update("k", fn(s) { s.served *= 10 })} {(om.get("k") or panic("gone")).served}")
+    println(f"{om.update("k", fn(s) { s.served *= 10 })} {(om.get("k") or panic("gone")).served}")
     let j = om.get("j") or panic("gone")
     let n150 = om.get("n150") or panic("gone")
-    print(f"{j.served} {j.names.len()} {n150.served} {om.len()}")
+    println(f"{j.served} {j.names.len()} {n150.served} {om.len()}")
 }
 
 fn list_forms() {
     let mut xs = [string][]
-    print(f"{xs.first() or "none"} {xs.last() or "none"}")
+    println(f"{xs.first() or "none"} {xs.last() or "none"}")
     for w in ["a", "b", "c", "d", "e"] { xs.push(w.copy()) }
-    print(f"{xs.first() or "none"} {xs.last() or "none"} {xs.index_of("c") or 99} {xs.index_of("z") or 99}")
+    println(f"{xs.first() or "none"} {xs.last() or "none"} {xs.index_of("c") or 99} {xs.index_of("z") or 99}")
     xs.reverse()
     let mut more = [string][]
     more.push("x")
@@ -146,12 +146,12 @@ fn list_forms() {
     xs.extend([string][])
     let mut line = ""
     for x in xs { line.push(x) }
-    print(line)
+    println(line)
     xs.truncate(3)
     xs.truncate(10)
-    print(f"{xs.len()} {xs.last() or "none"}")
+    println(f"{xs.len()} {xs.last() or "none"}")
     xs.truncate(0)
-    print(f"{xs.len()}")
+    println(f"{xs.len()}")
 }
 
 fn main() {

@@ -7,7 +7,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 fn noisy(n: int) -> Noisy => Noisy{ name: f"fresh-noisy-value-{n}" }
 
@@ -20,32 +20,32 @@ fn mklist(k: int) -> List[Noisy] {
 
 fn t1() {
     if let Some(x) = mklist(10).get(0) {
-        print(x.name)
+        println(x.name)
     }
-    print("after if")
+    println("after if")
 }
 
 fn t2() {
     match mklist(20).get(0) {
-        Some(x) => print(x.name)
+        Some(x) => println(x.name)
         None    => { }
     }
-    print("after match")
+    println("after match")
 }
 
 fn t3() {
     let mut n = 0
     while let Some(x) = mklist(30).get(0) {
-        print(x.name)
+        println(x.name)
         n += 1
         if n > 0 { break }
     }
-    print("after while")
+    println("after while")
 }
 
 fn t4() -> int {
     if let Some(x) = mklist(40).get(0) {
-        print(x.name)
+        println(x.name)
         return 1
     }
     return 0
@@ -54,7 +54,7 @@ fn t4() -> int {
 fn t5() -> int {
     for i in 0..2 {
         if let Some(x) = mklist(50).get(0) {
-            print(x.name)
+            println(x.name)
             if i == 0 { continue }
             break
         }
@@ -65,7 +65,7 @@ fn t5() -> int {
 fn t6() {
     let p = noisy(60)
     discard p
-    print(p.name)
+    println(p.name)
 }
 
 fn main() {

@@ -2,7 +2,7 @@ struct Res {
     name: string
 }
 
-fn (r: own Res) drop() => print(f"drop {r.name}")
+fn (r: own Res) drop() => println(f"drop {r.name}")
 
 struct Box {
     items: List[Res]
@@ -20,7 +20,7 @@ fn main() {
     items.push(Res{ name: "zero" })
     items.push(Res{ name: "one" })
     let b = Box{ items: items }
-    print(member(b, true) or "none")
-    print(member(b, false) or "none")
-    print("end")
+    println(member(b, true) or "none")
+    println(member(b, false) or "none")
+    println("end")
 }

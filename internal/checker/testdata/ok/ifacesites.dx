@@ -18,7 +18,7 @@ struct Loud {
 }
 
 fn (l: Loud) title() -> string => f"loud {l.name}"
-fn (l: own Loud) drop() => print(f"drop {l.name}")
+fn (l: own Loud) drop() => println(f"drop {l.name}")
 
 struct Fan {
     tag: string
@@ -56,79 +56,79 @@ fn main() {
     // Through an interface method and a method with interface parameters.
     let fan = Fan{ tag: f"fan{1}" }
     let j: Judge = Fan{ tag: f"judge{1}" }
-    print(fan.rate(c))
-    print(fan.rate(l))
-    print(fan.take(Cat{ name: f"taken{1}" }))
-    print(fan.meet(c, Loud{ name: f"met{1}" }))
-    print(j.rate(c))
-    print(j.rate(l))
-    print(j.rate(Loud{ name: f"tmp{1}" }))
-    print(j.take(Cat{ name: f"taken{2}" }))
-    print(j.take(Loud{ name: f"taken{3}" }))
+    println(fan.rate(c))
+    println(fan.rate(l))
+    println(fan.take(Cat{ name: f"taken{1}" }))
+    println(fan.meet(c, Loud{ name: f"met{1}" }))
+    println(j.rate(c))
+    println(j.rate(l))
+    println(j.rate(Loud{ name: f"tmp{1}" }))
+    println(j.take(Cat{ name: f"taken{2}" }))
+    println(j.take(Loud{ name: f"taken{3}" }))
 
     // A function value and a closure.
-    print(apply(show, c))
-    print(apply(fn(x) => f"closure sees {x.title()}", l))
+    println(apply(show, c))
+    println(apply(fn(x) => f"closure sees {x.title()}", l))
     let f: fn(Named) -> string = show
-    print(f(c))
-    print(f(l))
-    print(f(Loud{ name: f"tmp{2}" }))
+    println(f(c))
+    println(f(l))
+    println(f(Loud{ name: f"tmp{2}" }))
     let mk = make(7)
-    print(mk().title())
+    println(mk().title())
     let c9 = Cat{ name: f"stored{1}" }
     let cl = fn() => show(c9)
-    print(cl())
-    print(cl())
+    println(cl())
+    println(cl())
 
     // Generic functions at an interface type and at a concrete one.
     let boxed: Named = id[Named](Loud{ name: f"id{1}" })
-    print(boxed.title())
-    print(gshow(c))
-    print(gshow(boxed))
+    println(boxed.title())
+    println(gshow(c))
+    println(gshow(boxed))
 
     // A copy of a lent value is a value of its own.
     let k = keep(c)
-    print(k.title())
+    println(k.title())
     let k2 = keep(Cat{ name: f"tmp{3}" })
-    print(k2.title())
+    println(k2.title())
     let k3 = keep(k)
-    print(k3.title())
+    println(k3.title())
 
     // Places: a field, an element, through a handle, a loop variable.
     let mut home = Home{ pet: Cat{ name: f"pet{1}" }, cat: Cat{ name: f"home{1}" }, loud: Loud{ name: f"home{2}" } }
-    print(show(home.cat))
-    print(show(home.loud))
-    print(show(home.pet))
+    println(show(home.cat))
+    println(show(home.loud))
+    println(show(home.pet))
     home.pet = Loud{ name: f"pet{2}" }
-    print(show(home.pet))
+    println(show(home.pet))
     home.pet = Cat{ name: f"pet{3}" }
     let cats = [Cat{ name: f"e{0}" }, Cat{ name: f"e{1}" }]
-    print(show(cats[1]))
-    for x in cats { print(show(x)) }
+    println(show(cats[1]))
+    for x in cats { println(show(x)) }
     let h = ref Node{ cat: Cat{ name: f"handle{1}" }, n: 1 }
-    print(show(h.cat))
+    println(show(h.cat))
     let hm = ref mut Node{ cat: Cat{ name: f"handle{2}" }, n: 2 }
-    print(show(hm.cat))
+    println(show(hm.cat))
     let mut named = [Named][]
     named.push(Cat{ name: f"l{0}" })
     named[0] = Loud{ name: f"l{1}" }
-    print(named[0].title())
+    println(named[0].title())
     let mut m = [string, Named]{}
     m["a"] = Cat{ name: f"m{0}" }
     m["a"] = Loud{ name: f"m{1}" }
-    print(show(m["a"]))
+    println(show(m["a"]))
 
     // Values of an if and a match that join a concrete value and an interface value.
     let pick: Named = if c.name.len() > 2 { Cat{ name: f"if{1}" } } else { Loud{ name: f"if{2}" } }
-    print(pick.title())
+    println(pick.title())
     let pick2: Named = match c.name.len() {
         0 => Loud{ name: f"match{0}" }
         1 => keep(c)
         _ => Loud{ name: f"match{2}" }
     }
-    print(pick2.title())
+    println(pick2.title())
 
-    print(c.name)
-    print(l.name)
-    print("end")
+    println(c.name)
+    println(l.name)
+    println("end")
 }
