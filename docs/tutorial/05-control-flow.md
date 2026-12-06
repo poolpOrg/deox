@@ -130,7 +130,7 @@ place, so `return` is always written in one.
 
 - `0..5` counts 0 to 4 and `1..=5` 1 to 5. A range whose end is below
   its start runs no rounds. The variable has the type of the bounds, so
-  `for i in 0..xs.len()` gives a `size`.
+  `for i in 0..xs.len()` gives an `int`.
 - An array, a slice or a `List` gives each element, borrowed.
 - A `Map` gives `(key, value)` pairs and a `Set` its members, in no
   fixed order; `_` skips what is not needed.

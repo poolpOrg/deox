@@ -1,6 +1,6 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: being built. Steps 1 to 20 of "How it would be built" are
+Status: being built. Steps 1 to 21 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
@@ -42,7 +42,7 @@ yet. What is missing, concretely:
 
 Writing this found two gaps in the language, both small. A type
 parameter bounded by `numeric` cannot be copied, though every type
-that meets the bound is a number: `fn full[T: numeric](n: size, x: T)`
+that meets the bound is a number: `fn full[T: numeric](n: int, x: T)`
 cannot push `x` twice ("T cannot be copied; it owns a unique
 resource"), so a numeric parameter is written `T: numeric + trivial`
 everywhere. And it has no zero: `T()` is "T has no default value",
@@ -406,8 +406,16 @@ let back = y.to_host()?                   // a tensor.Tensor[f32], a copy
   `math.log_f32`, written with `+ - *` so that a kernel computes them
   as the processor does (step 13), and the softmax along the last axis
   takes each line's max and sum in one kernel and each element in
-  another (step 14). `tanh` runs on the host, a copy each way (open
-  questions).
+  another (step 14). `tanh` is `math.tanh_f32`, a code of the map
+  kernel (step 20).
+- **The kernels are recorded, and run together** (step 21). An
+  operation returns its tensor without waiting for the device: its
+  kernels are recorded, and the device runs what is recorded, in
+  order, when a tensor is read, by `to_host`, or when 64 dispatches
+  are recorded or their buffers hold 16 MiB. An error the device has
+  while it runs them is that read's, not the operation's. `t.flush()`
+  runs them at once, for a program that wants the error, or the time,
+  at a point it chose.
 - **The same bits where the floats allow.** `+ - *` are correctly
   rounded on both, and `/` on the device is std/gpu's `div_f32`,
   correctly rounded in software, so an elementwise result is the
@@ -1394,6 +1402,67 @@ and are listed in the open questions for the user's review.
     The losses are the same. A dispatch now costs its descriptor set,
     its recording, its submission and its wait.
 
+    *Done.* The user chose the implicit shape, with a `flush()`.
+    `gpu.Device.later()` is the same device through a handle whose
+    runs are recorded into the device's command buffer and not waited
+    for, each followed by a barrier that shows what it wrote to the
+    next and to the host. They are submitted together, with one wait,
+    by `flush()`, by a buffer's `read` or `write`, by a run through
+    the device itself, which comes after them, and when 64 are
+    recorded, 512 buffers are bound or the buffers held pass 16 MiB,
+    so that a chain over large tensors does not keep every
+    intermediate result. A run's status and arguments, and a buffer
+    the program drops while runs are recorded, are held until they
+    have run, then given back to the pool of step 19; a kernel's
+    failed check panics at the flush, the first in the order the
+    kernels ran, and a Vulkan error is the flush's. `submissions()`
+    counts them. std/tensor/device computes through `later()`, so its
+    operations return at once and `to_host` runs them;
+    `device.Tensor`'s `flush()` is the device's.
+
+    Two costs showed once the waits were gone, and went with them. A
+    kernel's pipeline was found by hashing and comparing its module's
+    words at every dispatch, a quarter of the processor's time in a
+    step: a kernel's module, which the compiler wrote and nothing
+    changes, is now found by its address. And the buffers of a
+    submission, all live until it has run, outnumbered the eight the
+    pool kept of a class, so each dispatch allocated device memory
+    again: a class now keeps as many buffers as a submission may hold
+    of it, 16 MiB of them, at least eight as before and at most 256.
+
+    Tested by std/gpu's `runs_through_later_are_submitted_together`:
+    three runs, each of the last one's result, are no submission until
+    a read and one at it, their results right; a buffer dropped while
+    a run that reads it waits is not handed out again, so zeros asked
+    for meanwhile do not reach the run; `flush()` submits, and does
+    nothing with nothing recorded; a write waits for the runs before
+    it; seventy runs are two submissions; and a run through the device
+    comes after those recorded. std/tensor/device's
+    `operations_are_submitted_together_at_a_read`: five operations and
+    a `to_host` are one submission whose result is the processor's bit
+    for bit, but for a zero's sign; and every other test of
+    std/tensor/device and std/tensor/grad, whose operations now run
+    recorded, still holds the device's results to the processor's.
+    No test makes a dispatch fail on the device: a kernel's check that
+    fails there panics, which a test cannot expect yet. std/gpu,
+    std/tensor/device and std/tensor/grad pass under both backends and
+    `-effects` on the Radeon 8060S.
+
+    bench/train on the Radeon, the milliseconds of a step, before and
+    after, each run in turn, three times, at a load average of 50 to
+    68; the device's time now ends once what was recorded has run:
+
+    | batch | hidden | before | after |
+    |---|---|---|---|
+    | 128 | 32 | 5.5 to 6.9 | 1.9 to 3.9 |
+    | 1024 | 256 | 11.4 to 12.4 | 9.1 to 9.4 |
+    | 4096 | 512 | 40.2 to 42.8 | 37.5 to 38.0 |
+    | 3072 | 1024 | 43.0 to 44.5 | 36.8 to 38.5 |
+
+    The losses are the same. Twenty steps of the first are some 800
+    dispatches in 13 submissions. Since step 17 a step of it went from
+    27 to 66 ms to 2 to 4; the larger ones are the kernels' own time.
+
 ## Open questions
 
 - **Steps 18 to 21, decided while the user was away (#798).** For the
@@ -1404,11 +1473,11 @@ and are listed in the open questions for the user's review.
     start-up cheaper and is left for later.
   - *Buffers*: reused by size class within a device, rather than one
     arena per training step that the program frees.
-  - *The shape of step 21*: recording is implicit in std/tensor/device,
-    flushed at a read, rather than an explicit `gpu.Batch` that the
-    program opens and submits. An explicit form says where the waits
-    are; the implicit one changes no program. This is the question
-    docs/gpu.md lists as "Asynchrony", and it stays open for the user.
+  - *The shape of step 21*, decided by the user on 2026-12-06:
+    recording is implicit in std/tensor/device, flushed at a read,
+    with an explicit `flush()`, rather than a `gpu.Batch` that the
+    program opens and submits. The implicit form changes no program,
+    and `flush()` says where a wait is for a program that wants to.
 - **`f16` arithmetic on the device.** Step 16 computes `f16` and
   `bf16` in `f32`, which every device can. `shaderFloat16` arithmetic
   where the device has it would be faster on some GPUs, with other
@@ -1448,7 +1517,7 @@ and are listed in the open questions for the user's review.
   elements and `matmul` at 65,535 blocks of 16 by 16. Splitting a
   dispatch into several, each told its first index, or a dispatch over
   two axes, would lift it; step 12's timings stop there.
-- **Asynchrony on the device.** Each operation waits for its dispatch
-  (docs/gpu.md's open question); a step of training is many small
-  dispatches, and recording them into one submission is the obvious
-  next gain.
+- **Asynchrony on the device.** Step 21 records a tensor's operations
+  and submits them together, but the program still waits for a
+  submission where it reads. Not waiting, a read that is a value the
+  program takes later, is docs/gpu.md's open question.

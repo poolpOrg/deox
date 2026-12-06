@@ -138,6 +138,11 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 .term-bar i { width: 13px; height: 13px; border: var(--px) solid var(--rule); background: var(--card); display: inline-block; }
 .term-bar i:nth-child(2), .term-bar i:nth-child(3) { display: none; }
 .term-bar span { margin: 0 auto; padding: 0 10px; background: var(--card); font-weight: 600; }
+.term-bar .tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; background: none; }
+.term-bar .tabs span { display: contents; }
+.tab { font: inherit; font-weight: 600; color: var(--ink); background: var(--card); border: 0; padding: 0 10px; cursor: pointer; }
+.tab:not(.on) { color: var(--dim); font-weight: 400; text-decoration: underline dotted; }
+.tab:focus-visible { outline: 2px solid var(--accent); }
 .term-body { margin: 0; padding: 18px 20px; min-height: 250px; font-family: var(--mono); font-size: 15px; white-space: pre-wrap; overflow-x: auto; background: var(--code-bg); }
 .term-body .p { color: var(--dim); }
 .cursor { animation: blink 1.2s steps(1) infinite; }
@@ -269,28 +274,56 @@ h1, h2, h3, h4, .brand, .continue, .sprite, .step b { font-variant-ligatures: no
   .claim .code { font-size: 12.5px; padding: 12px; }
 }
 
-/* ---------- playground (playground.html) ---------- */
-.play-intro { padding: 48px 0 20px; }
+/* ---------- playground (playground.html) ----------
+   The page fills the window and does not scroll: a bar, the editor, and
+   a short output frame. What a program is given (arguments, standard
+   input, files) is in a drawer the bar opens. */
+body.playpage { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.playpage .wip-banner { padding: 2px 16px; font-size: 13px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .play kbd { font-family: var(--mono); font-size: .85em; border: 1px solid var(--rule); padding: 0 .35em; box-shadow: 1px 1px 0 var(--rule); }
-.play-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; margin: 0 0 22px; }
-.play-bar label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dim); min-width: 0; }
-.play-bar select, .play-bar input {
-  font-family: var(--mono); font-size: 14px; color: var(--ink); background: var(--card);
-  border: var(--px) solid var(--rule); border-radius: 0; padding: 6px 10px; box-shadow: 2px 2px 0 var(--rule); max-width: 100%;
+.play-bar {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 6px 12px 8px; background: var(--paper); border-bottom: var(--px) solid var(--rule);
 }
-.play-bar select { max-width: 420px; }
-.play-bar input { width: 360px; }
-main.wide { max-width: 1480px; }
-.play-grid { display: grid; grid-template-columns: 3fr 2fr; gap: 22px; align-items: stretch; }
-.play-grid .term { display: flex; flex-direction: column; min-height: max(560px, calc(100vh - 300px)); }
+.play-bar .brand { font-size: 20px; margin-right: 4px; }
+.play-bar .btn { padding: 4px 14px; font-size: 14px; box-shadow: 2px 2px 0 var(--rule); }
+.play-bar .btn[aria-expanded="true"] { background: var(--soft); }
+.play-bar select {
+  flex: 0 1 360px; min-width: 0; font-family: var(--mono); font-size: 14px; color: var(--ink); background: var(--card);
+  border: var(--px) solid var(--rule); border-radius: 0; padding: 4px 8px; box-shadow: 2px 2px 0 var(--rule);
+}
+.play-links { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px 18px; font-family: var(--mono); font-size: 14px; }
+.play-links a { color: var(--ink); text-decoration: none; }
+.play-links a:hover { text-decoration: underline; }
+.play-main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; width: 100%; max-width: none; margin: 0; padding: 0; }
+.play-main .term { border: 0; box-shadow: none; display: flex; flex-direction: column; }
+.play-editor { flex: 1 1 0; min-height: 0; }
+.play-output { flex: 0 0 26%; min-height: 132px; border-top: var(--px) solid var(--rule) !important; }
 .editor {
-  display: block; width: 100%; min-height: 480px; flex: 1; resize: vertical; margin: 0; border: 0; border-radius: 0; outline: 0;
-  color: var(--ink); background: var(--code-bg); font-family: var(--mono); font-size: 15px; line-height: 1.55; tab-size: 4; padding: 18px 20px;
+  display: block; width: 100%; margin: 0; border: 0; border-radius: 0; outline: 0;
+  color: var(--ink); background: var(--code-bg); font-family: var(--mono); font-size: 15px; line-height: 1.55; tab-size: 4; padding: 14px 18px;
 }
+.editor[hidden] { display: none; }
 .editor:focus { box-shadow: inset 0 0 0 2px var(--accent); }
-.editor.small { min-height: 120px; flex: none; border: var(--px) solid var(--rule); box-shadow: 4px 4px 0 var(--rule); font-size: 14px; }
-.term-body.out { flex: 1; min-height: 0; overflow-y: auto; }
-.play-inputs { display: grid; grid-template-columns: 3fr 2fr; gap: 22px; margin-top: 22px; }
+/* A long line is not wrapped: the editor scrolls sideways. */
+.play-editor .editor { flex: 1; min-height: 0; resize: none; white-space: pre; overflow: auto; }
+.editor.small { min-height: 96px; resize: vertical; border: var(--px) solid var(--rule); box-shadow: 4px 4px 0 var(--rule); font-size: 14px; }
+.play-output .term-body.out { flex: 1; min-height: 0; overflow: auto; padding: 10px 18px; font-size: 14.5px; line-height: 1.5; }
+.play-output .status { flex: none; margin: 0; max-width: none; border: 0; border-top: 1px solid var(--rule); padding: 3px 18px; font-family: var(--mono); font-size: 13px; color: var(--dim); background: var(--soft); }
+.play-drawer {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: min(520px, 100%); overflow-y: auto;
+  padding: 12px 18px 24px; background: var(--paper); border-left: var(--px) solid var(--rule); box-shadow: -6px 0 0 var(--soft);
+}
+.play-drawer[hidden] { display: none; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.drawer-head h2 { font-family: var(--pixel); font-size: 24px; margin: 0; }
+.drawer-field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 16px; font-size: 13px; color: var(--dim); }
+.drawer-field input {
+  font-family: var(--mono); font-size: 14px; color: var(--ink); background: var(--card);
+  border: var(--px) solid var(--rule); border-radius: 0; padding: 6px 10px; box-shadow: 2px 2px 0 var(--rule); width: 100%;
+}
+.play-panel { margin: 0 0 14px; }
 .play-panel summary { cursor: pointer; font-family: var(--pixel); font-weight: 600; font-size: 20px; margin-bottom: 8px; }
 .play-panel .fine { margin: 0 0 14px; }
 .file { margin: 0 0 18px; }
@@ -302,10 +335,20 @@ main.wide { max-width: 1480px; }
 .file-head span { font-size: 13px; color: var(--dim); flex: 1; }
 .file.written .file-head span { color: var(--ink); }
 .file.written .editor.small { box-shadow: 4px 4px 0 var(--accent); }
+@media (max-width: 1100px) { .play-links { display: none; } }
+/* A phone: the buttons take one row and the menu the next; the output
+   keeps its share of the height. */
+@media (max-width: 720px) {
+  .play-bar { gap: 6px 8px; padding: 6px 8px 8px; }
+  .play-bar select { flex: 1 1 100%; order: 5; }
+  .play-bar .btn { padding: 4px 9px; }
+  .play-bar .brand span { display: none; }
+  .play-output { flex-basis: 32%; }
+  .play-editor .editor, .play-output .term-body.out { padding: 10px 12px; font-size: 15px; }
+}
 .out .err, .status.err { color: #b42318; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .out .err, :root:not([data-theme="light"]) .status.err { color: #ff7b72; } }
 :root[data-theme="dark"] .out .err, :root[data-theme="dark"] .status.err { color: #ff7b72; }
-.status { padding: 6px 20px; border-top: var(--px) solid var(--rule); font-size: 13px; color: var(--dim); background: var(--soft); }
 
 /* ---------- generated pages: docs, the standard library, examples (build.py) ---------- */
 .doc main { max-width: 900px; padding-top: 24px; }
@@ -345,12 +388,8 @@ main.wide { max-width: 1480px; }
 
 /* ---------- small screens ---------- */
 @media (max-width: 860px) {
-  .hero, .install, .play-grid, .play-inputs { grid-template-columns: 1fr; gap: 32px; }
+  .hero, .install { grid-template-columns: 1fr; gap: 32px; }
   .mascot { width: 120px; }
-  .play-grid .term { min-height: 0; }
-  .editor { min-height: 360px; }
-  .term-body.out { min-height: 200px; max-height: 60vh; }
-  .play-bar input, .play-bar select { width: 100%; max-width: none; }
   .hero { padding-top: 48px; }
   /* every link stays reachable: the nav wraps under the logo, and the bar
      scrolls away with the page instead of covering a third of a phone */

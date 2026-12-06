@@ -29,6 +29,21 @@ cd "$(dirname "$0")/.."
 
 export GOFLAGS="${GOFLAGS:--buildvcs=false}"
 
+# How many C units the driver compiles at once ($DEOX_JOBS, which it
+# reads before the number of processors): in a container whose CPUs are
+# a quota (cgroup v2's cpu.max), the quota rounded up, not the host's
+# processors, which the driver would count. The local CI runners are
+# such containers, 6 or 8 CPUs of a 32-core host each: every driver there
+# ran 32 compilers against them, and the kernel throttled the runners 6
+# to 13% of the time. Go's own GOMAXPROCS already follows the quota.
+# Set, or without a quota (GitHub's runners), nothing changes.
+if [ -z "${DEOX_JOBS:-}" ] && [ -r /sys/fs/cgroup/cpu.max ]; then
+	read -r quota period < /sys/fs/cgroup/cpu.max || true
+	if [ "${quota:-max}" != max ] && [ "${period:-0}" -gt 0 ]; then
+		export DEOX_JOBS=$(((quota + period - 1) / period))
+	fi
+fi
+
 strict=${TEST_STRICT:-}
 if [ -z "$strict" ]; then
 	if [ -n "${CI:-}" ]; then strict=1; else strict=0; fi

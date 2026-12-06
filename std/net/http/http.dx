@@ -617,7 +617,7 @@ fn framing(h: Headers, lim: Limits, to_close: bool) -> Framing! {
 // and what has been read. A Length body has left bytes to go; a
 // chunked one has left bytes of the chunk it is in, and crlf when the
 // two bytes that end a chunk are still to read. cap is the most the
-// body may hold, size.max for a body read as a stream.
+// body may hold, int.max for a body read as a stream.
 struct Cursor {
     framing: Framing
     left: int

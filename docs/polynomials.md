@@ -178,7 +178,7 @@ the common case and much faster:
   chooses the number cannot predict its bases, where BPSW's are public.
   Each says when to use the other.
 - `next_prime(n)`, `prev_prime(n)`; `primes_below(n: u64) -> List[u64]`
-  by a segmented sieve of Eratosthenes; `random_prime(bits: size) ->
+  by a segmented sieve of Eratosthenes; `random_prime(bits: int) ->
   bigint.Int`, drawn by bigint's `random_bits` from the operating
   system's generator and tested by `is_prime`.
 - `factor(n: bigint.Int) -> List[(bigint.Int, u32)]`: the prime
@@ -223,12 +223,12 @@ entries. A trial of this shape builds and runs today: `(x + 1)(x - 1)`
 over `bigint.Int`, `x^3` over `Rational`, and `x^2` over `Poly[int]`.
 
 - Construction: `poly.of[T](cs: []T)` (trailing zeros dropped),
-  `poly.x[T]()`, `constant(c: T)`, `monomial(c: T, n: size)`,
+  `poly.x[T]()`, `constant(c: T)`, `monomial(c: T, n: int)`,
   `from_roots(rs: []T)`.
 - Reading: `degree() -> int`, -1 for the zero polynomial, as PARI's
   and FLINT's are, so that `deg(p * q) == deg(p) + deg(q)` holds when
   neither is zero and loops bound by the degree need no `Option`;
-  `coeff(i: size) -> T`, zero past the degree; `lead() -> T`;
+  `coeff(i: int) -> T`, zero past the degree; `lead() -> T`;
   `is_zero()`, `is_monic()`.
 - Arithmetic: `+`, `-`, `*`, unary `-`, `pow(n: u64)` for `**`, and
   `scale(c: T)` for a coefficient beside a polynomial. Multiplication

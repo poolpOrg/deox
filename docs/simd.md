@@ -77,7 +77,7 @@ The spelling is Rust's `Simd<T, N>` with brackets. `Vec[f32, 4]` is
 what a Rust reader takes for a growable list; `f32x4` would be a second
 name for the same type, the kind of choice SYNTAX.md §1 avoids. With
 one generic type, code generic in the width is written once, `fn
-dot[N: size](a: Simd[f32, N], b: Simd[f32, N]) -> f32`.
+dot[N: int](a: Simd[f32, N], b: Simd[f32, N]) -> f32`.
 
 ## Operations
 

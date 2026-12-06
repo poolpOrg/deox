@@ -247,8 +247,7 @@ register layouts), `@section("name")`, `@export("name")`, `@arena`,
 ## 2. Types and ownership
 
 ```text
-int uint            64 bits, the ordinary integers
-size offset         unsigned and signed 64 bits: lengths, indices, file offsets
+int                 64 bits, the ordinary integer: lengths, indices, counts, file offsets
 i8..i128 u8..u128   fixed widths;  f32 f64;  bool;  rune;  never
 string              UTF-8 bytes; s.len() is bytes, s[i] a u8, s[a..b] a substring;
                     a mut one grows: s += t, s.push_byte(b), s.push_rune(r)

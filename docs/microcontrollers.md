@@ -60,9 +60,9 @@ What assumed 64-bit pointers sat beside that convention:
 - **The allocator.** A closure's environment came from
   `dx_malloc_ext(i64)`, which only the hosted runtime defines.
 
-`size`, `int` and `offset` are 64 bits on every target (docs/targets.md,
-"32-bit: what `size` and `offset` are"), so every `i64` that is one of
-them stays as it is. Only what is a pointer's width changes.
+`int` is 64 bits on every target (docs/targets.md, "32-bit: what `size`
+and `offset` are", the names lengths and positions had then), so every
+`i64` that is one stays as it is. Only what is a pointer's width changes.
 
 ## How it would be built
 
@@ -84,7 +84,7 @@ them stays as it is. Only what is a pointer's width changes.
      wasm32's figures.
    - **Records.** The words of the builtin records are found by two
      helpers:
-     - `lenOff()` is the first `size` after a pointer: 8 on wasm32,
+     - `lenOff()` is the first length after a pointer: 8 on wasm32,
        where an `i64` is aligned to 8, and 4 on i386.
      - `ptrBytes()` strides the closure's words, an interface value's
        table, a map's second pointer, an interface's slots and

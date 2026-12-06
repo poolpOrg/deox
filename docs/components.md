@@ -1,8 +1,9 @@
 # Components for large front ends: a design sketch
 
 Status: a sketch, decided, being built step by step. Step 1, this page
-and the answers to its design questions, and step 2, the nodes and
-their HTML in `std/ui`, are done; steps 3 to 8 are not started. It was written to find out what a front end of many
+and the answers to its design questions, step 2, the nodes and
+their HTML in `std/ui`, and step 3, the diff, are done; steps 4 to 8
+are not started. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -285,6 +286,32 @@ Each step is one pull request with its tests.
    swap two, remove one, reverse, clear) applied to a model of the DOM
    in the test, with the count of patches each needs checked; a fuzz
    test that applying the patches of `diff(a, b)` to `a` gives `b`.
+
+   *Done.* `std/ui`'s `diff(old, new)` gives a list of `Patch`, both
+   the package's own until the runtime of step 4 uses them. A patch
+   names its node by a path, the index of each child from the root
+   down, and an element's children are removed, moved and inserted
+   before any of them is entered, so a path is always the node's place
+   in the new tree. The patches are `Replace`, `SetText`, `SetAttr`,
+   `RemoveAttr`, `AddHandler`, `RemoveHandler`, `Clear`, `Remove`,
+   `Move` and `Insert`; an `Insert` or a `Replace` names the node of
+   the new tree to make. Children match by key where they have one and
+   in order where they have none, and only when both are texts or the
+   same element. Of those that match, the longest run already in order
+   stays (found in n log n) and the others move, the fewest there can
+   be. A handler is a patch only when its event is new to the element
+   or gone from it: what an event sends is read from the tree when it
+   comes, so a view that builds a new closure each time costs nothing.
+   The tests apply the patches to a model of a document and compare it
+   with the new tree's, for each kind of patch, for keyed lists moved
+   in every way, and for the benchmark's operations, whose patches are
+   counted: 1,000 inserts to create or append 1,000 rows, one `Clear`
+   to clear them, a `Clear` and 1,000 inserts to replace them, one
+   `Remove` to remove one, two moves to swap two, 999 to reverse
+   1,000, 100 texts to update every tenth, and one or two attributes
+   to select a row. 2,000 random lists of keys and 400 pairs of random
+   trees are patched into each other on every run, and a fuzz test
+   does the same from its input.
 4. **The page runtime.** `ui.run` in a page: the first render, the
    message loop, patches applied through std/dom at the next frame,
    handlers through `js.events` or `js.func`, and `ui.Cmd`. What
@@ -366,5 +393,21 @@ The user's answers to the questions this page first left open:
     type is wanted: a `return`, an annotated `let`, an argument of
     another builder. `let n = ui.div([], [])` alone names no message
     type and is refused.
+- **Decided in step 3, for review.**
+  - A node of another kind (another element, or a text for an
+    element) is not patched: it is removed and the new one made, and
+    at the root replaced.
+  - A child with a key matches only an old child with that key, and
+    one without only an old child without, in order.
+  - `Clear` empties an element in one patch when none of its children
+    is kept, which is what clearing or replacing a table does.
+  - A handler whose message or function changes for the same event is
+    no patch; the runtime of step 4 must find an event's handler in
+    the tree it last rendered.
+  - Placing the children that move or are new searches the list of
+    children for each, so a list where many move at once costs their
+    number times its length: 999 moves among 1,000 rows take a
+    fraction of a second natively. A tree of positions would make it
+    n log n if step 7's timings ask for it.
 - **Desktop.** Whether the same `ui.Node` could drive deox-gtk's
   widgets, as Dioxus renders to more than the DOM.
