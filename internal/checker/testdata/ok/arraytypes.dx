@@ -49,7 +49,7 @@ fn main() {
     let mut v: [2][2]u32 = [[0, 0], [0, 0]]
     v = [[9, 9], [9, 9]]
     v[0] = [7, 8]
-    let mut l: List[[2][2]u16] = List()
+    let mut l: List[[2][2]u16] = []
     l.push([[1, 2], [3, 4]])
     let t: ([2]u8, [1][1]i64) = ([1, 2], [[3]])
     let (ta, tb) = t

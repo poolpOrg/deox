@@ -69,7 +69,7 @@ fn walk(n: Option[ref mut Node], out: mut List[int]) {
 }
 
 pub fn (t: Tree) in_order() -> List[int] {
-    let mut out = List[int]()
+    let mut out = [int][]
     walk(t.root.copy(), &out)
     return out
 }

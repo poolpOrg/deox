@@ -17,7 +17,7 @@ fn bits32(x: f32) -> u32 {
 }
 
 fn framed() {
-    let mut s = Sample{ names: List[string](), d: -0.0, f: -1.5 }
+    let mut s = Sample{ names: [string][], d: -0.0, f: -1.5 }
     s.names.push("owned")
     print(f"{f64.to_bits(s.d)} {f32.to_bits(s.f)} {s.names.len()}")
 }

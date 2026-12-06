@@ -21,7 +21,7 @@ struct Holder {
 let limit = 10
 let name = "a string is shared"
 let table: [4]u8 = [1, 2, 3, 4]
-let words: List[string] = List()
+let words: List[string] = []
 let frozen: ref M = ref M{ n: 1, name: "read by all".copy() }
 let guarded: sync.Mutex[M] = sync.mutex(M{ n: 1, name: "locked".copy() })
 let jobs: chan int = chan int(4)
@@ -31,7 +31,7 @@ let g: ref mut M = ref mut M{ n: 1, name: "one task's".copy() }      // ERROR "p
 let held: Holder = Holder{ h: ref mut M{ n: 2, name: "x".copy() } }  // ERROR "package-level value held has type Holder, which is not shareable"
 let boxed: (int, weak mut M) = (1, weak g)                                // ERROR "package-level value boxed has type (int, weak mut M), which is not shareable"
 let iface: Named = M{ n: 3, name: "x".copy() }                       // ERROR "package-level value iface has type Named, which is not shareable"
-let mut names: List[string] = List()                                 // ERROR "package-level let mut names has type List[string], which is not trivially copyable"
+let mut names: List[string] = []                                 // ERROR "package-level let mut names has type List[string], which is not trivially copyable"
 let mut later: List[string]                                          // ERROR "package-level let mut later has type List[string], which is not trivially copyable"
 
 fn main() {

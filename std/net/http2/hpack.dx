@@ -13,7 +13,7 @@ struct Field {
 }
 
 // What an entry counts for in a table's size (RFC 7541 §4.1).
-fn entry_size(name: string, value: string) -> size {
+fn entry_size(name: string, value: string) -> int {
     return name.len() + value.len() + 32
 }
 
@@ -21,20 +21,20 @@ fn entry_size(name: string, value: string) -> size {
 // by the RFC's count.
 struct Table {
     entries: Deque[Field]
-    size: size
-    max: size
+    size: int
+    max: int
 }
 
-fn table(max: size) -> Table {
+fn table(max: int) -> Table {
     return Table{ entries: Deque[Field](), size: 0, max: max }
 }
 
 // The entry at position i, 0 being the newest.
-fn (t: Table) get(i: size) -> borrow Field? {
+fn (t: Table) get(i: int) -> borrow Field? {
     return t.entries.get(i)
 }
 
-fn (t: mut Table) evict(room: size) {
+fn (t: mut Table) evict(room: int) {
     while t.size > room {
         let old = t.entries.pop_back() or break
         t.size -= entry_size(old.name, old.value)
@@ -54,7 +54,7 @@ fn (t: mut Table) add(name: string, value: string) {
     t.size += need
 }
 
-fn (t: mut Table) resize(max: size) {
+fn (t: mut Table) resize(max: int) {
     t.max = max
     t.evict(max)
 }
@@ -76,12 +76,12 @@ fn huffman() -> Huffman {
     let mut tree = [i32][]
     tree.push(0)
     tree.push(0)
-    for sym in 0..257 as size {
+    for sym in 0..257 as int {
         let code = huff_codes[sym]
-        let n = huff_lens[sym] as size
-        let mut node: size = 0
+        let n = huff_lens[sym] as int
+        let mut node: int = 0
         for k in 0..n {
-            let bit = ((code >> (n - 1 - k) as u32) & 1) as size
+            let bit = ((code >> (n - 1 - k) as u32) & 1) as int
             if k == n - 1 {
                 tree[2 * node + bit] = -(sym as i32 + 1)
             } else {
@@ -90,17 +90,17 @@ fn huffman() -> Huffman {
                     tree.push(0)
                     tree.push(0)
                 }
-                node = tree[2 * node + bit] as size
+                node = tree[2 * node + bit] as int
             }
         }
     }
     let mut fast = [u16][]
     for _ in 0..256 { fast.push(0xffff) }
-    for sym in 0..256 as size {
-        let n = huff_lens[sym] as size
+    for sym in 0..256 as int {
+        let n = huff_lens[sym] as int
         if n > 8 { continue }
-        let first = huff_codes[sym] as size << (8 - n)
-        for rest in 0..(1 as size << (8 - n)) { fast[first + rest] = (sym << 4 | n) as u16 }
+        let first = huff_codes[sym] as int << (8 - n)
+        for rest in 0..(1 as int << (8 - n)) { fast[first + rest] = (sym << 4 | n) as u16 }
     }
     return Huffman{ tree: tree, fast: fast }
 }
@@ -112,7 +112,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
     let mut out = ""
     let mut acc: u64 = 0
     let mut have: u64 = 0
-    let mut node: size = 0
+    let mut node: int = 0
     // Since the last symbol: how many bits were walked, and whether
     // all of them were ones.
     let mut depth = 0
@@ -122,7 +122,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
         have += 8
         while have > 0 {
             if node == 0 && have >= 8 {
-                let f = h.fast[((acc >> (have - 8)) & 0xff) as size]
+                let f = h.fast[((acc >> (have - 8)) & 0xff) as int]
                 if f != 0xffff {
                     out.push_byte((f >> 4) as u8)
                     have -= (f & 15) as u64
@@ -134,7 +134,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
                 break
             }
             have -= 1
-            let bit = ((acc >> have) & 1) as size
+            let bit = ((acc >> have) & 1) as int
             depth += 1
             if bit == 0 { ones = false }
             let next = h.tree[2 * node + bit]
@@ -148,7 +148,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
             } else if next == 0 {
                 return Err("huffman: no such code")
             } else {
-                node = next as size
+                node = next as int
             }
         }
         acc &= (1 as u64 << have) - 1
@@ -163,7 +163,7 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
     // Fewer than eight bits may still hold a last symbol: they are
     // looked up as if ones followed, which is what padding is.
     while have > 0 {
-        let f = h.fast[(((acc << (8 - have)) | ((1 as u64 << (8 - have)) - 1)) & 0xff) as size]
+        let f = h.fast[(((acc << (8 - have)) | ((1 as u64 << (8 - have)) - 1)) & 0xff) as int]
         if f == 0xffff || (f & 15) as u64 > have { break }
         out.push_byte((f >> 4) as u8)
         have -= (f & 15) as u64
@@ -174,9 +174,9 @@ fn (h: Huffman) decode(data: string) -> Result[string, string] {
 }
 
 // How many bytes the Huffman code of s takes.
-fn huffman_len(s: string) -> size {
-    let mut bits: size = 0
-    for i in 0..s.len() { bits += huff_lens[s[i] as size] as size }
+fn huffman_len(s: string) -> int {
+    let mut bits: int = 0
+    for i in 0..s.len() { bits += huff_lens[s[i] as int] as int }
     return (bits + 7) / 8
 }
 
@@ -185,7 +185,7 @@ fn huffman_encode(sb: mut string, s: string) {
     let mut acc: u64 = 0
     let mut have: u64 = 0
     for i in 0..s.len() {
-        let sym = s[i] as size
+        let sym = s[i] as int
         acc = (acc << huff_lens[sym] as u64) | huff_codes[sym] as u64
         have += huff_lens[sym] as u64
         while have >= 8 {
@@ -205,38 +205,38 @@ struct Decoder {
     table: Table
     // The most the peer may set the table's size to: what this side
     // announced as SETTINGS_HEADER_TABLE_SIZE.
-    allowed: size
+    allowed: int
     huff: Huffman
     // Set by decode when the fields were more than its limit; the
     // list it returned is then cut short.
     overflow: bool
 }
 
-fn decoder(max: size) -> Decoder {
+fn decoder(max: int) -> Decoder {
     return Decoder{ table: table(max), allowed: max, huff: huffman(), overflow: false }
 }
 
 // A new limit for the peer's table-size updates, when this side's
 // setting changes.
-fn (d: mut Decoder) allow(max: size) {
+fn (d: mut Decoder) allow(max: int) {
     d.allowed = max
 }
 
 // An integer with a prefix of n bits at block[at] (RFC 7541 §5.1), and
 // where it ends. Past 2^31 it is nothing this protocol counts.
-fn read_int(block: string, at: size, n: u8) -> Result[(size, size), string] {
+fn read_int(block: string, at: int, n: u8) -> Result[(int, int), string] {
     if at >= block.len() { return Err("a header block that ends inside a field") }
-    let full = (1 as size << n as size) - 1
-    let mut value = block[at] as size & full
+    let full = (1 as int << n as int) - 1
+    let mut value = block[at] as int & full
     let mut pos = at + 1
     if value < full { return Ok((value, pos)) }
-    let mut shift: size = 0
+    let mut shift: int = 0
     loop {
         if pos >= block.len() { return Err("a header block that ends inside an integer") }
         let b = block[pos]
         pos += 1
         if shift > 28 { return Err("an integer too large") }
-        value += (b & 0x7f) as size << shift
+        value += (b & 0x7f) as int << shift
         shift += 7
         if value > 0x7fffffff { return Err("an integer too large") }
         if b & 0x80 == 0 { return Ok((value, pos)) }
@@ -244,7 +244,7 @@ fn read_int(block: string, at: size, n: u8) -> Result[(size, size), string] {
 }
 
 // A string literal at block[at] (§5.2), and where it ends.
-fn (d: Decoder) read_string(block: string, at: size) -> Result[(string, size), string] {
+fn (d: Decoder) read_string(block: string, at: int) -> Result[(string, int), string] {
     if at >= block.len() { return Err("a header block that ends inside a field") }
     let coded = block[at] & 0x80 != 0
     let (n, start) = read_int(block, at, 7)?
@@ -255,7 +255,7 @@ fn (d: Decoder) read_string(block: string, at: size) -> Result[(string, size), s
 }
 
 // The name and value at an index of the two tables together.
-fn (d: Decoder) lookup(index: size) -> Result[(string, string), string] {
+fn (d: Decoder) lookup(index: int) -> Result[(string, string), string] {
     if index == 0 { return Err("index 0") }
     if index <= 61 { return Ok((static_names[index - 1].copy(), static_values[index - 1].copy())) }
     let e = d.table.get(index - 62) or return Err(f"index {index} past the end of the table")
@@ -269,10 +269,10 @@ fn (d: Decoder) lookup(index: size) -> Result[(string, string), string] {
 // request too large to serve does not cost the connection. An Err is
 // a block that cannot be decoded, after which the tables no longer
 // agree and the connection is over.
-fn (d: mut Decoder) decode(block: string, max_list: size) -> Result[List[Field], string] {
+fn (d: mut Decoder) decode(block: string, max_list: int) -> Result[List[Field], string] {
     let mut out = [Field][]
-    let mut listed: size = 0
-    let mut at: size = 0
+    let mut listed: int = 0
+    let mut at: int = 0
     let mut fields = false
     d.overflow = false
     while at < block.len() {
@@ -336,23 +336,23 @@ struct Encoder {
     // A change of the table's size that the next block must announce:
     // the smallest size since the last block, and the size now.
     resized: bool
-    lowest: size
+    lowest: int
 }
 
-fn encoder(max: size) -> Encoder {
+fn encoder(max: int) -> Encoder {
     return Encoder{ table: table(max), huffman: true, resized: false, lowest: max }
 }
 
 // The table's size from now on, when the peer's
 // SETTINGS_HEADER_TABLE_SIZE allows another; the next block says so.
-fn (e: mut Encoder) resize(max: size) {
+fn (e: mut Encoder) resize(max: int) {
     if !e.resized || max < e.lowest { e.lowest = max }
     e.resized = true
     e.table.resize(max)
 }
 
-fn write_int(sb: mut string, first: u8, n: u8, value: size) {
-    let full = (1 as size << n as size) - 1
+fn write_int(sb: mut string, first: u8, n: u8, value: int) {
+    let full = (1 as int << n as int) - 1
     if value < full {
         sb.push_byte(first | value as u8)
         return
@@ -381,9 +381,9 @@ fn (e: Encoder) write_string(sb: mut string, s: string) {
 
 // Where a field is in the two tables: the index of an entry with its
 // name and value, or else of one with its name, or 0.
-fn (e: Encoder) find(name: string, value: string) -> (size, size) {
-    let mut by_name: size = 0
-    for i in 0..61 as size {
+fn (e: Encoder) find(name: string, value: string) -> (int, int) {
+    let mut by_name: int = 0
+    for i in 0..61 as int {
         if static_names[i] != name { continue }
         if static_values[i] == value { return (i + 1, i + 1) }
         if by_name == 0 { by_name = i + 1 }

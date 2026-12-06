@@ -41,7 +41,7 @@ fn count(xs: List[int]) -> Result[int, string] {
 }
 
 fn main() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for i in 1..8 { xs.push(i) }
     match count(xs) {
         Ok(n)  => print(f"{n}")

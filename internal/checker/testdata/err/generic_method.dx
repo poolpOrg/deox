@@ -7,7 +7,7 @@ interface Source {
 // hold, and the generic part is a function bounded by it.
 fn map_all[S: Source, U](s: own S, f: fn(int) -> U) -> List[U] {
     let mut src = s
-    let mut out: List[U] = List()
+    let mut out: List[U] = []
     while let Some(n) = src.next() {
         out.push(f(n))
     }

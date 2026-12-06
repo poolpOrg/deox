@@ -16,10 +16,10 @@ fn count(nodes: List[Node]) -> size {
     return n
 }
 fn main() {
-    let mut then = List[Node]()
+    let mut then = [Node][]
     then.push(Node.Text("yes"))
-    let mut tree = List[Node]()
-    tree.push(Node.If(then: then, otherwise: List[Node]()))
+    let mut tree = [Node][]
+    tree.push(Node.If(then: then, otherwise: [Node][]))
     print(f"{count(tree)}")
     print(f"{count(tree)}")
 }

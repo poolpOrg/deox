@@ -22,7 +22,7 @@ fn main() -> Result[(), io.Error] {
     print(f"{h.hex_sum() == sha256.hex_sum("abc" + strings.repeat("d", 100))} {h.sum().len()}")
     let tag = hmac.sha256_hex("Jefe", "what do ya want for nothing?")
     print(f"{tag[..16]} {hmac.equal(hmac.sha1("k", "m"), hmac.sha1("k", "m"))} {hmac.equal(hmac.sha1("k", "m"), hmac.sha1("k", "n"))}")
-    let mut l = log.new(Sink{ lines: List[string]() }, "job")
+    let mut l = log.new(Sink{ lines: [string][] }, "job")
     l.stamped = false
     l.level = log.Level.Warn
     l.info("quiet")

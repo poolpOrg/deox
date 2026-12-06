@@ -62,7 +62,7 @@ fn main() {
     let j = Cat{ name: "tim" }
     v = j
     print(j.name)
-    let mut cats = List[Cat]()
+    let mut cats = [Cat][]
     cats.push(Cat{ name: "tum" })
     let k: Named = cats[0]               // ERROR "cannot use a borrowed Cat as the value of this let"
     let m: Named = if cats.len() > 1 { same(v) } else { Cat{ name: "new" } }  // ERROR "one branch yields a borrow and another a new value"

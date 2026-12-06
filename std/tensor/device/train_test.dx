@@ -164,3 +164,45 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
     }
     return Ok(())
 }
+
+// --- The cross entropy, bit for bit ---------------------------------
+
+fn same(what: string, x: tensor.Tensor[f32], y: tensor.Tensor[f32]) {
+    if x.shape_text() != y.shape_text() {
+        panic(f"{what}: the shape is {x.shape_text()} on the device, {y.shape_text()} on the processor")
+    }
+    for i in 0..x.len() {
+        if f32.to_bits(x.data()[i]) != f32.to_bits(y.data()[i]) {
+            panic(f"{what}: element {i} is {x.data()[i]} on the device, {y.data()[i]} on the processor")
+        }
+    }
+}
+
+// Logits of m rows of c classes between -5 and 5, and a label a row.
+fn logits(m: int, c: int, seed: u64) -> (tensor.Tensor[f32], List[int]) {
+    let mut s = seed
+    let mut xs = List[f32].with_capacity(m * c)
+    let mut ls = List[int].with_capacity(m)
+    for _ in 0..m * c {
+        s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
+        xs.push(((s >> 40) % 10001) as f32 / 1000.0 - 5.0)
+    }
+    for r in 0..m { ls.push((r * 7 + seed as int) % c) }
+    return (tensor.from_list(xs, [m, c]), ls)
+}
+
+@test fn the_cross_entropy_and_its_gradient_are_the_hosts() -> ()! {
+    let host = grad.Host[f32]{}
+    for dev in devices()? {
+        let b = backend[f32](dev)
+        for (m, c, seed) in [(1 as int, 2 as int, 1 as u64), (8, 3, 2), (64, 10, 3), (300, 17, 4)] {
+            let (z, labels) = logits(m, c, seed)
+            let what = f"{dev.name()}: [{m}, {c}]"
+            let dz = b.upload(z)?
+            same(f"{what}: the loss", b.cross_entropy(dz, labels[..])?.to_host()?, host.cross_entropy(z, labels[..])?)
+            let d = tensor.from[f32]([0.75], [])
+            same(f"{what}: the gradient", b.cross_entropy_grad(dz, labels[..], b.upload(d)?)?.to_host()?, host.cross_entropy_grad(z, labels[..], d)?)
+        }
+    }
+    return Ok(())
+}

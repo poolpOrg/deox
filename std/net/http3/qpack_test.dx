@@ -93,7 +93,7 @@ fn names(fs: List[Field]) -> string {
     fs.push(field(":authority", "www.example.test"))
     fs.push(field("x-session", "abcdef0123456789"))
     fs.push(field("user-agent", "deox"))
-    for round in 0..(3 as size) {
+    for round in 0..(3 as int) {
         let (ins, section) = e.encode(fs)
         d.on_encoder(ins) or panic("the encoder stream")
         let got = d.decode(section, 4096) or panic(f"round {round}")

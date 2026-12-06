@@ -315,7 +315,7 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
 
 // A body as DATA frames of at most 16 KB each.
 fn put_data(sb: mut string, body: string) {
-    let mut at: size = 0
+    let mut at: int = 0
     while at < body.len() {
         let n = if body.len() - at > 16384 { 16384 } else { body.len() - at }
         put_frame(&sb, frame_data, body[at..at + n])

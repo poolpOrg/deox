@@ -32,7 +32,7 @@ fn main() {
     print(out)
     let b: u8 = 'x'
     let r = 'x'  // a rune when nothing asks for a byte
-    let mut bs = List[u8]()
+    let mut bs = [u8][]
     bs.push('!')
     print(f"{count("a*b*c", '*')} {b} {r as int} {'a' < 'b'} {s[0] == 'a'} {'a' != s[2]} {'A' as u8 + 1} {bs.len()}")
     print(f"{is_vowel('e')} {is_vowel('é')} {'\u{e9}' as int} {'a' as u32} {'z' as i64}")
