@@ -90,7 +90,7 @@ const refused: u8 = refuse()  // ERROR "refused is not a constant: its evaluatio
 const wide_trap: u128 = u128.max as u128 + bit(1) as u128  // ERROR "wide_trap is not a constant: its evaluation traps: an addition overflows"
 
 fn counts() -> Map[string, int] {
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m.insert("a", 1)
     return m
 }

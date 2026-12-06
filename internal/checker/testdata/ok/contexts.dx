@@ -39,11 +39,11 @@ fn main() -> Result[(), Error] {
     tasks.start(fn() { worker("c", qc, oc) })
     print(<-out or "?")
     print(f"{root.is_done()} {team.is_done()} {(quick.remaining() or time.seconds(1)) == time.seconds(0)}")
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("hi")
     let r = process.command("echo", args).run_ctx(root)?
     print(f"{r.status} {r.stdout}")
-    let mut sleeper = List[string]()
+    let mut sleeper = [string][]
     sleeper.push("5")
     let cut = process.command("sleep", sleeper).run_ctx(context.with_timeout(root, 20 * time.millisecond))?
     print(f"{cut.status != 0}")

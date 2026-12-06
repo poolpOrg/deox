@@ -84,10 +84,10 @@ pub enum Error {
     HeadersTooLarge(what: string)
     /// The request line is longer than limit bytes, Limits.max_line. The
     /// server answers 414.
-    UriTooLong(limit: size)
+    UriTooLong(limit: int)
     /// The body is, or announces itself as, longer than limit bytes,
     /// Limits.max_body. The server answers 413.
-    BodyTooLarge(limit: size)
+    BodyTooLarge(limit: int)
     /// The client's timeout passed before the response was complete.
     Timeout
 }
@@ -111,12 +111,12 @@ pub fn (e: Error) message() -> string {
 pub struct Limits {
     /// The longest request line, status line, header line or chunk-size
     /// line, in bytes without its line ending.
-    pub max_line: size
+    pub max_line: int
     /// The most header fields in a message, and the most trailer fields
     /// after a chunked body.
-    pub max_headers: size
+    pub max_headers: int
     /// The largest body, in bytes, after decoding from chunks.
-    pub max_body: size
+    pub max_body: int
 }
 
 /// The limits of server(): lines of 8192 bytes, 100 header fields, and
@@ -195,7 +195,7 @@ pub fn (h: mut Headers) set(name: string, value: string) {
 
 /// Removes every field under name; nothing happens when there is none.
 pub fn (h: mut Headers) remove(name: string) {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < h.names.len() {
         if same(h.names.get(i) or "", name) {
             discard h.names.remove(i)
@@ -207,7 +207,7 @@ pub fn (h: mut Headers) remove(name: string) {
 }
 
 /// The number of fields, a name that repeats counting each time.
-pub fn (h: Headers) len() -> size {
+pub fn (h: Headers) len() -> int {
     return h.names.len()
 }
 
@@ -262,27 +262,27 @@ fn is_host(s: string) -> bool {
 
 // A Content-Length: digits and nothing else, not so many that they
 // could overflow.
-fn parse_length(s: string) -> size? {
+fn parse_length(s: string) -> int? {
     if s.len() == 0 || s.len() > 18 { return None }
-    let mut n: size = 0
+    let mut n: int = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return None }
-        n = n * 10 + (s[i] - '0') as size
+        n = n * 10 + (s[i] - '0') as int
     }
     return Some(n)
 }
 
 // A chunk size: hex digits and nothing else, no sign, prefix or
 // underscore, and not so many that they could overflow.
-fn parse_chunk_size(s: string) -> size? {
+fn parse_chunk_size(s: string) -> int? {
     if s.len() == 0 || s.len() > 15 { return None }
-    let mut n: size = 0
+    let mut n: int = 0
     for i in 0..s.len() {
         let b = s[i]
-        let mut d: size = 0
-        if b >= '0' && b <= '9' { d = (b - '0') as size }
-        else if b >= 'a' && b <= 'f' { d = (b - 'a') as size + 10 }
-        else if b >= 'A' && b <= 'F' { d = (b - 'A') as size + 10 }
+        let mut d: int = 0
+        if b >= '0' && b <= '9' { d = (b - '0') as int }
+        else if b >= 'a' && b <= 'f' { d = (b - 'a') as int + 10 }
+        else if b >= 'A' && b <= 'F' { d = (b - 'A') as int + 10 }
         else { return None }
         n = n * 16 + d
     }
@@ -562,7 +562,7 @@ pub fn reason(status: int) -> string {
 // are read; a line that ends in a bare line feed is refused, and so is
 // one that holds a control character other than the tab, a lone
 // carriage return among them.
-fn read_line[R: io.Reader](r: mut io.BufReader[R], max: size, what: string) -> string?! {
+fn read_line[R: io.Reader](r: mut io.BufReader[R], max: int, what: string) -> string?! {
     let (text, found) = r.read_until('\n', max + 2)?
     if !found {
         if text.len() == 0 { return Ok(None) }
@@ -604,7 +604,7 @@ fn read_headers[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Headers! {
 // How the headers say the body is delimited.
 enum Framing {
     Empty
-    Length(n: size)
+    Length(n: int)
     Chunked
     ToClose
 }
@@ -638,28 +638,28 @@ fn framing(h: Headers, lim: Limits, to_close: bool) -> Framing! {
 // body may hold, size.max for a body read as a stream.
 struct Cursor {
     framing: Framing
-    left: size
+    left: int
     crlf: bool
-    taken: size
-    cap: size
+    taken: int
+    cap: int
     done: bool
     lim: Limits
     // What followed the last chunk.
     trailers: Headers
 }
 
-fn cursor(f: Framing, lim: Limits, cap: size) -> Cursor {
+fn cursor(f: Framing, lim: Limits, cap: int) -> Cursor {
     let (left, done) = match f {
-        Empty     => (0 as size, true)
+        Empty     => (0 as int, true)
         Length(n) => (n, n == 0)
-        _         => (0 as size, false)
+        _         => (0 as int, false)
     }
     return Cursor{ framing: f, left: left, crlf: false, taken: 0, cap: cap, done: done, lim: lim.copy(), trailers: headers() }
 }
 
 // Up to max bytes of the body, "" at its end; never more than the
 // buffer of r holds, nor more than max_line of a chunk-size line.
-fn (c: mut Cursor) next[R: io.Reader](r: mut io.BufReader[R], max: size) -> string! {
+fn (c: mut Cursor) next[R: io.Reader](r: mut io.BufReader[R], max: int) -> string! {
     if c.done || max == 0 { return Ok("") }
     match c.framing {
         Chunked => return c.next_chunked(&r, max)
@@ -683,7 +683,7 @@ fn (c: mut Cursor) next[R: io.Reader](r: mut io.BufReader[R], max: size) -> stri
     return Ok(piece)
 }
 
-fn (c: mut Cursor) next_chunked[R: io.Reader](r: mut io.BufReader[R], max: size) -> string! {
+fn (c: mut Cursor) next_chunked[R: io.Reader](r: mut io.BufReader[R], max: int) -> string! {
     if c.crlf {
         // Exactly the two bytes that end a chunk: one more byte of
         // data than the size said is not looked for further on.
@@ -762,13 +762,13 @@ pub struct Body[R: io.Reader] {
 /// Up to max bytes of the body, waiting for at least one; "" at its
 /// end. The errors are http's: Malformed for a body cut short or
 /// framed wrong, Io for the stream's own.
-pub fn (b: mut Body[R]) next(max: size) -> string! {
+pub fn (b: mut Body[R]) next(max: int) -> string! {
     return b.at.next(&b.src, max)
 }
 
 /// next as an io.Reader: an Io error is the stream's, any other is
 /// io.Error.Data with the message.
-pub fn (b: mut Body[R]) read(max: size) -> Result[string, io.Error] {
+pub fn (b: mut Body[R]) read(max: int) -> Result[string, io.Error] {
     return match own b.next(max) {
         Ok(piece) => Ok(piece)
         Err(e)    => Err(match e {
@@ -888,14 +888,14 @@ pub fn read_response_with[R: io.Reader](r: mut io.BufReader[R], head: bool, lim:
 /// say.
 pub fn read_response_head[R: io.Reader](r: own io.BufReader[R], head: bool, lim: Limits) -> (Response, Body[R])! {
     let mut src = r
-    let (resp, f) = read_response_start(&src, head, lim, size.max)?
-    return Ok((resp, Body[R]{ src: src, at: cursor(f, lim, size.max), end: None }))
+    let (resp, f) = read_response_start(&src, head, lim, int.max)?
+    return Ok((resp, Body[R]{ src: src, at: cursor(f, lim, int.max), end: None }))
 }
 
 // A response up to the end of its headers, its body still unread, and
 // how the body is to be read: a Content-Length past max_body is
 // refused here.
-fn read_response_start[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Limits, max_body: size) -> (Response, Framing)! {
+fn read_response_start[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Limits, max_body: int) -> (Response, Framing)! {
     let first = read_line(&r, lim.max_line, "status line")? or return Err(Malformed(what: "response: no status line"))
     let words = strings.split_n(first, " ", 3)
     let proto = words.get(0) or ""
@@ -1396,7 +1396,7 @@ pub struct Incoming[S: io.Reader] {
     /// The body, unread; its trailers() once it is finished.
     pub body: Body[S]
     // The client's Limits.max_body, for text.
-    max_body: size
+    max_body: int
 }
 
 /// Whether the status is 2xx.
@@ -1421,7 +1421,7 @@ pub fn (r: own Incoming[S]) text() -> string! {
         }
         _         => { }
     }
-    b.at.cap = if max > size.max - b.at.taken { size.max } else { b.at.taken + max }
+    b.at.cap = if max > int.max - b.at.taken { int.max } else { b.at.taken + max }
     let mut sb = ""
     loop {
         let piece = b.next(65536)?
@@ -1949,7 +1949,7 @@ pub interface Stream {
     /// Up to max bytes, waiting for at least one; "" at the end. A read
     /// that the stop channel ends fails with Cancelled and takes
     /// nothing, so that it can be made again.
-    fn read(mut, max: size) -> Result[string, io.Error]
+    fn read(mut, max: int) -> Result[string, io.Error]
     /// Writes all of data, or fails.
     fn write(mut, data: string) -> Result[(), io.Error]
     /// The channel that ends a read or a write that would wait.
@@ -1974,7 +1974,7 @@ pub fn hang_up[S: Stream](stream: own S) {
     let mut s = stream
     s.set_stop(time.after(500 * time.millisecond))
     s.close_write()
-    let mut taken: size = 0
+    let mut taken: int = 0
     while taken <= 1048576 {
         let piece = s.read(65536) or break
         if piece.len() == 0 { break }

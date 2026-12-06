@@ -30,7 +30,7 @@ fn larger[T](a: T, b: T) -> T where T: ordered + copyable {
 
 fn main() {
     let e = Entry{ link: "a", default: 7, borrow: true }
-    let default = pick(List[int](), e.default)
+    let default = pick([int][], e.default)
     let (d, borrow) = sub(1, 2, e.borrow)
     let where = link(first(e), "b")
     let ch = chan int(1)

@@ -1,9 +1,9 @@
 import "strings"
 
 fn show(text: string, k: size) -> string {
-    let mut ws = List[string]()
+    let mut ws = [string][]
     for w in strings.fields(text) { ws.push(w.copy()) }
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for (w, n) in top(ws, k) { parts.push(f"{w}:{n}") }
     return strings.join(parts, " ")
 }

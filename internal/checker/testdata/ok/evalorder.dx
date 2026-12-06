@@ -102,7 +102,7 @@ fn main() {
     print(f"{t("a", 1)} {t("b", 2)} {t("c", 3)}")
     print(f"{n} {bump(&n)} {n}")
     print("index")
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(7)
     xs.push(8)
     print(f"{xs[t("i", 0) as size] + xs[t("j", 1) as size]}")
@@ -128,7 +128,7 @@ fn main() {
     for i in t("lo", 0)..t("hi", 2) { print(f"{i}") }
     print(f"{xs[(t("from", 1) as size)..t("to", 3) as size].len()}")
     print("assignment")
-    let mut ys = List[int]()
+    let mut ys = [int][]
     ys.push(1)
     ys[t("target", 0) as size] = t("value", 5)
     print(f"{ys[0]}")
@@ -147,7 +147,7 @@ fn main() {
     print(f"{t("a", 0) > 0 && t("b", 1) > 0} {t("c", 1) > 0 || t("d", 1) > 0}")
     print(f"{xs.get(t("k", 99) as size) or t("fallback", -1)}")
     print("a change before a read, and reads that are copies")
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push(f"first-{n}")
     names.push(f"second-{n}")
     print(f"{refill(&names) == names[0]}")

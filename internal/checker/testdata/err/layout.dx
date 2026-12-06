@@ -45,7 +45,7 @@ struct T { n: int }
 @export("meth") fn (t: T) get() -> int { return t.n } // ERROR "@export names a top-level function for C, and get is a method"
 
 @export("name") let name: string = "x"              // ERROR "@export places name in the object as C sees it, and string has no C representation"
-@align(4096) let words: List[int] = List[int]()              // ERROR "@align places words in the object as C sees it"
+@align(4096) let words: List[int] = [int][]              // ERROR "@align places words in the object as C sees it"
 @align(4096) let mut table: [512]u64 = [512]u64{}
 
 fn main() {

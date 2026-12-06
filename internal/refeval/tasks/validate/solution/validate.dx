@@ -12,7 +12,7 @@ pub fn check(n: int) -> Result[int, Error] {
 pub fn check_all(nums: List[int]) -> Result[int, Error] {
     let mut sum = 0
     with s = task.scope() {
-        let mut handles = List[task.Handle[int]]()
+        let mut handles = [task.Handle[int]][]
         for n in nums {
             let v = n
             handles.push(s.start(fn() { return check(v) }))

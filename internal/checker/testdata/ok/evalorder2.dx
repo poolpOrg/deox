@@ -125,7 +125,7 @@ fn main() {
     arr[t("ai", 2) as size] *= t("av", 4)
     arr[0] += bump(&arr[0])
     print(f"{arr[0]} {arr[1]} {arr[2]}")
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m[s("key")] = t("stored", 3)
     m[s("key")] += t("added", 4)
     print(f"{m["<key>"]}")

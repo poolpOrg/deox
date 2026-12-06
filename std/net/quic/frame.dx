@@ -35,7 +35,7 @@ pub struct Ecn {
 /// frame's id holds its two type bits (§2.1).
 pub enum Frame {
     /// PADDING: n bytes of 0x00, taken together.
-    Padding(n: size)
+    Padding(n: int)
     /// PING: an ack-eliciting frame that says nothing else.
     Ping
     /// ACK: the largest packet number acknowledged, the delay before
@@ -324,7 +324,7 @@ fn parse_frame(c: mut Cursor, t: u64) -> Frame! {
         let retire = c.varint("retire prior to")?
         if retire > seq { return Err(c.fail(f"retire prior to {retire} is past the sequence number {seq}")) }
         let n = c.byte("the connection ID's length")?
-        if n < 1 || n as size > max_cid_len { return Err(c.fail(f"a connection ID of {n} bytes, not 1 to 20")) }
+        if n < 1 || n as int > max_cid_len { return Err(c.fail(f"a connection ID of {n} bytes, not 1 to 20")) }
         let cid = c.bytes(n as u64, "the connection ID")?
         let token = c.bytes(16, "the stateless reset token")?
         return Ok(NewConnectionId(seq, retire, cid, token))

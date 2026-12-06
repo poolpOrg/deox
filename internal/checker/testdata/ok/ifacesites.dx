@@ -109,11 +109,11 @@ fn main() {
     print(show(h.cat))
     let hm = ref mut Node{ cat: Cat{ name: f"handle{2}" }, n: 2 }
     print(show(hm.cat))
-    let mut named = List[Named]()
+    let mut named = [Named][]
     named.push(Cat{ name: f"l{0}" })
     named[0] = Loud{ name: f"l{1}" }
     print(named[0].title())
-    let mut m = Map[string, Named]()
+    let mut m = [string, Named]{}
     m["a"] = Cat{ name: f"m{0}" }
     m["a"] = Loud{ name: f"m{1}" }
     print(show(m["a"]))
