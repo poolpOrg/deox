@@ -268,7 +268,7 @@ fn mix(x: u64, s: string) -> u64 {
         sum = mix(sum, case_text(a, b, mode, scale))
         if (i + 1) % 50 == 0 {
             if sum != block_sums[i / 50] {
-                print(f"cases {i - 49}..{i}: the results differ from Python's")
+                println(f"cases {i - 49}..{i}: the results differ from Python's")
                 bad_blocks += 1
             }
             sum = 0xcbf29ce484222325

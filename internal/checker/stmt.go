@@ -397,11 +397,14 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}
-	if op.borrowed && s.Mutable && types.IsValue(op.typ) && !op.mixed && !isView(t) {
+	if op.borrowed && (s.Mutable || len(op.derefs) > 0) && types.IsValue(op.typ) && !op.mixed && !isView(t) {
 		// A value bound to a variable that changes is copied: the
 		// variable owns its copy (valuecopy.go). Bound to a let, it
 		// stays a borrow until something would change what it reads
-		// (copyBorrow).
+		// (copyBorrow). A value read through a handle is copied from
+		// the start (SPEC §2.3): another handle may change the object
+		// where the checker cannot see it, and the let would otherwise
+		// count itself in the object and make that change trap.
 		c.consume(op, "bind")
 	}
 	bp, isBind := s.Pattern.(*ast.BindPat)

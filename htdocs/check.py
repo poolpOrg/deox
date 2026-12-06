@@ -5,18 +5,26 @@
 
 Every <pre ... data-from="PATH"> in the pages is an excerpt: its lines
 must appear, in order and consecutively, in PATH (relative to the
-repository's root), comparing each line without its indentation. Every
+repository's root), comparing each line without its indentation. With
+data-parts the excerpt is several: the runs of lines between its blank
+lines, each of which must appear consecutively, so that a page can show
+the declarations it wants out of a longer file. build.py runs this
+part of the check on every build, and fails on an excerpt that is no
+longer in its file. Every
 .dx file under htdocs/snippets must pass `deox check`, except those
 named *_refused.dx, which must fail with the message the page shows in
 its <pre class="out" data-from="..."> block. web.dx is checked for
 wasi/wasm32 as well, a snippet named *_wasi.dx for wasi/wasm32 alone,
 and every snippet that checks must already be in the style of `deox
-fmt`.
+fmt`. Every program presets.json lists under "first", the ones the
+playground's menu opens with, must build for the browser, be in the
+style of `deox fmt`, and print what presets.json says it prints.
 
 The compiler is $DEOX, else ./deox, else `deox` on PATH.
 """
 import glob
 import html
+import json
 import os
 import re
 import shutil
@@ -47,11 +55,25 @@ def lines(s):
     return [l.strip() for l in s.strip("\n").splitlines()]
 
 
-def main():
-    deox = compiler()
+def parts(want):
+    """The runs of lines between an excerpt's blank lines."""
+    out, run = [], []
+    for l in want + [""]:
+        if l:
+            run.append(l)
+        elif run:
+            out.append(run)
+            run = []
+    return out
+
+
+def excerpts():
+    """The excerpts of the pages against their files, which needs no
+    compiler: the failures, the messages the pages show for the files
+    that are refused, and how many excerpts were compared."""
     failures = []
     expected = {}  # refused file -> messages the page shows
-    excerpts = 0
+    count = 0
     for page in PAGES:
         src = open(os.path.join(ROOT, page), encoding="utf-8").read()
         for m in PRE.finditer(src):
@@ -63,11 +85,47 @@ def main():
             if 'class="out"' in attrs:
                 expected.setdefault(path, []).extend(l for l in lines(inner) if l)
                 continue
-            want, have = lines(inner), lines(open(full, encoding="utf-8").read())
-            n = len(want)
-            if not any(have[i:i + n] == want for i in range(len(have) - n + 1)):
-                failures.append(f"{page}: an excerpt is not in {path}:\n  " + "\n  ".join(want))
-            excerpts += 1
+            have = lines(open(full, encoding="utf-8").read())
+            for want in (parts(lines(inner)) if "data-parts" in attrs else [lines(inner)]):
+                n = len(want)
+                if not any(have[i:i + n] == want for i in range(len(have) - n + 1)):
+                    failures.append(f"{page}: an excerpt is not in {path}:\n  " + "\n  ".join(want))
+            count += 1
+    return failures, expected, count
+
+
+def first_programs(deox):
+    """The programs the playground's menu opens with (presets.json,
+    "first"): each builds for the browser, is formatted, and prints what
+    presets.json says."""
+    failures = []
+    with open(os.path.join(ROOT, "htdocs/presets.json"), encoding="utf-8") as f:
+        first = json.load(f).get("first", [])
+    for p in first:
+        path = p["file"]
+        if not os.path.exists(os.path.join(ROOT, path)):
+            failures.append(f"presets.json: {path} does not exist")
+            continue
+        r = subprocess.run([deox, "check", "-target", "wasi/wasm32", path], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            failures.append(f"{path}: does not build for the browser:\n  {(r.stdout + r.stderr).strip()}")
+            continue
+        r = subprocess.run([deox, "fmt", "-l", path], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0 or r.stdout.strip():
+            failures.append(f"{path}: not in the style of deox fmt; run deox fmt {path}")
+        try:
+            r = subprocess.run([deox, "run", path], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            failures.append(f"{path}: still running after two minutes")
+            continue
+        if r.returncode != 0 or r.stdout != p["prints"]:
+            failures.append(f"{path}: exit status {r.returncode}, and it prints:\n{r.stdout}{r.stderr}presets.json says it prints:\n{p['prints']}")
+    return failures, len(first)
+
+
+def main():
+    deox = compiler()
+    failures, expected, count = excerpts()
 
     files = sorted(glob.glob(os.path.join(ROOT, "htdocs/snippets/*.dx")))
     examples = sorted({p for page in PAGES for p in re.findall(r'data-from="(examples/[^"]+\.dx)"',
@@ -96,9 +154,12 @@ def main():
             if r.returncode != 0 or r.stdout.strip():
                 failures.append(f"{rel}: not in the style of deox fmt; run deox fmt {rel}")
 
+    more, ran = first_programs(deox)
+    failures += more
+
     for f in failures:
         print("FAIL", f)
-    print(f"{excerpts} excerpts, {len(targets)} checks, {len(failures)} failures")
+    print(f"{count} excerpts, {len(targets)} checks, {ran} programs run, {len(failures)} failures")
     sys.exit(1 if failures else 0)
 
 

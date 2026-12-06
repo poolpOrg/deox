@@ -34,6 +34,7 @@ name=deox tags=2 n_is_42_5=true
 {"n":42.5,"name":"deox","tags":["a","b"]}
 42.5 14.1667 1e-07 6.022141e+23 1.4142135623730951
 true true true
+log: 2 lines, 15 bytes
 cleanup: the guard
 host: panic: integer overflow in +
 `
@@ -610,9 +611,10 @@ func TestFreeAsm(t *testing.T) {
 	}
 }
 
-// blinkWant is what blink.dx prints before its panic, and the panic's
+// blinkWant is what blink.dx prints before its panic, the mask it set
+// in inline assembly among it (docs/asm.md, step 10), and the panic's
 // message, which the board host writes to the console too.
-const blinkWant = "blink true\nblink false\nblink true\npanic: integer overflow in +\n"
+const blinkWant = "blink true\nblink false\nblink true\nmasked true false\npanic: integer overflow in +\n"
 
 // TestCortexMBlink builds blink.dx as firmware for each Cortex-M core
 // that has a board (internal/board), under both backends, and runs it

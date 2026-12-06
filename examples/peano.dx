@@ -1,0 +1,41 @@
+// Peano's integers: a number is zero, or the one after a number. All of
+// arithmetic follows from that, slowly, and the compiler checks that
+// each match names both cases.
+enum Number {
+    Zero
+    After(Number)
+}
+
+// The one after n, plus b, is the one after n plus b.
+fn add(a: Number, b: Number) -> Number {
+    if let After(n) = a { return After(add(n, b)) }
+    return b
+}
+
+fn mul(a: Number, b: Number) -> Number {
+    return match a {
+        Zero     => Zero
+        After(n) => add(b, mul(n, b))
+    }
+}
+
+fn factorial(a: Number) -> Number {
+    return match a {
+        Zero     => After(Zero)
+        After(n) => mul(a, factorial(n))
+    }
+}
+
+// To and from the machine's integers, to write a number and read one.
+fn number(i: int) -> Number => if i == 0 { Zero } else { After(number(i - 1)) }
+
+fn count(a: Number) -> int {
+    return match a {
+        Zero     => 0
+        After(n) => 1 + count(n)
+    }
+}
+
+fn main() {
+    for i in 0..=6 { print(f"{i}! = {count(factorial(number(i)))}") }
+}

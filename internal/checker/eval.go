@@ -409,7 +409,7 @@ func hostedBuiltin(fn *types.Func) bool {
 		"math/random", "crypto/rand", "internal/cpu", "hash", "runtime/sim":
 		return true
 	case "prelude":
-		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "eprint" || fn.Name() == "close")
+		return fn.Recv == nil && (fn.Name() == "print" || fn.Name() == "println" || fn.Name() == "eprint" || fn.Name() == "close")
 	}
 	return strings.HasPrefix(fn.Pkg.Path, "os/")
 }
@@ -1579,7 +1579,7 @@ func (ev *evaluator) conversion(x *ast.CallExpr, ci *CallInfo) *Value {
 	if len(ci.Args) != 1 {
 		return ev.fail(x, "a conversion of more than one value")
 	}
-	if ci.Conv == "rename" {
+	if ci.Conv == "rename" || ci.Conv == "view" {
 		return ev.expr(ci.Args[0], nil)
 	}
 	if r, done := ev.floatConversion(x, ci, t); done {

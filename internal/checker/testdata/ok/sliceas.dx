@@ -1,0 +1,63 @@
+// A slice of floats is viewed as a slice of f64s, and a slice of ints
+// as a slice of i64s, either way, for free (SPEC §4.4, #608 step 5e):
+// the same elements under their other name, so that a kernel written
+// over f64 lanes takes a program's floats.
+
+fn sum_f64(xs: []f64) -> f64 {
+    let mut s: f64 = 0.0
+    for x in xs { s = s + x }
+    return s
+}
+
+fn sum_i64(xs: []i64) -> i64 {
+    let mut s: i64 = 0
+    for x in xs { s = s + x }
+    return s
+}
+
+fn double_f64(xs: mut []f64) {
+    for i in 0..xs.len() { xs[i] = xs[i] * 2.0 }
+}
+
+fn bump_i64(xs: mut []i64) {
+    for i in 0..xs.len() { xs[i] = xs[i] + 1 }
+}
+
+// The callee narrows the view it was given, not the caller's slice.
+fn narrow(xs: mut []f64) {
+    xs = xs[1..]
+    xs[0] = -1.0
+}
+
+fn total(xs: []float) -> float => sum_f64(xs as []f64) as float
+
+fn scale(xs: mut []float) => double_f64(&(xs as []f64))
+
+fn count(xs: mut []int) -> int {
+    bump_i64(&(xs as []i64))
+    return sum_i64(xs as []i64) as int
+}
+
+fn back(xs: []f64) -> float {
+    let v = xs as []float
+    return v[0] + v[v.len() - 1]
+}
+
+fn main() {
+    let mut fs: List[float] = [1.5, 2.5, 4.0]
+    print(f"{total(fs[..])} {total(fs[1..])}")
+    scale(&fs[..])
+    print(f"{fs} {total(fs[..])}")
+    scale(&fs[1..2])
+    print(f"{fs}")
+    let mut ns: List[int] = [1, 2, 3, 40]
+    print(f"{count(&ns[..])} {ns}")
+    let ds: List[f64] = [0.25, 8.0, 0.5]
+    print(f"{back(ds[..])} {(ds[..] as []float).len()}")
+    let view = fs[..] as []f64
+    print(f"{view.len()} {view[2]} {sum_f64(view[..2])}")
+    let mut gs: List[float] = [1.0, 2.0, 3.0]
+    let mut w = gs[..]
+    narrow(&(w as []f64))
+    print(f"{w.len()} {gs}")
+}

@@ -7,7 +7,7 @@
 //   import "units/si"
 //
 //   let g = 9.81 * si.m / (si.s * si.s)
-//   print(f"{g} {units.name(g)}")          // 9.81 m/s**2
+//   println(f"{g} {units.name(g)}")          // 9.81 m/s**2
 //
 // The SI units themselves are the package units/si.
 

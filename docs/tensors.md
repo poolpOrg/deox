@@ -42,7 +42,7 @@ yet. What is missing, concretely:
 
 Writing this found two gaps in the language, both small. A type
 parameter bounded by `numeric` cannot be copied, though every type
-that meets the bound is a number: `fn full[T: numeric](n: size, x: T)`
+that meets the bound is a number: `fn full[T: numeric](n: int, x: T)`
 cannot push `x` twice ("T cannot be copied; it owns a unique
 resource"), so a numeric parameter is written `T: numeric + trivial`
 everywhere. And it has no zero: `T()` is "T has no default value",
@@ -1502,9 +1502,9 @@ and are listed in the open questions for the user's review.
   checkpoints, data loaders, and data-parallel training across tasks.
   None is needed to answer the persona; each is a library.
 - **`math` on the device.** Steps 13 to 15 bring `exp`, `log` and the
-  softmax. `tanh`, `concat` and `slice` still go to the host and back
-  in `device.Backend`; `tanh` would be built from `exp_f32` as the
-  others are.
+  softmax, and step 20 `tanh`. `concat`, `slice` and a softmax along
+  another axis than the last still go to the host and back in
+  `device.Backend`.
 - **`fma` on the device.** The processor's `f32` product uses it and
   the device's cannot, so the two agree to a tolerance. A software
   `fma` would make them agree bit for bit at a cost per product that

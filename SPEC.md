@@ -157,10 +157,14 @@ handle is.
 
 A shared object is the one place where two names reach the same
 memory, so it is the one place a change can pull a value out from
-under a reader. The object carries an **exclusivity count**: a borrow
-kept through the handle (`let a = n.name`, the bindings of a
-`match n.state`, a `for x in n.items`) counts itself in the object
-until its scope ends, and a change made through *another* handle while
+under a reader. A `let` of a value read through a handle is not such a
+reader: `let a = n.name` is a copy from the start, as a value is
+wherever it is taken (§2.1), so a later change of `n.name` through any
+handle leaves `a` as it was. The object carries an **exclusivity
+count** for the borrows that are kept through the handle: the bindings
+of a `match n.state`, a `for x in n.items` and a `let` of something
+that is not a value count themselves in the object
+until their scope ends, and a change made through *another* handle while
 such a borrow lives traps, with a message naming the rule. The checker
 removes the count wherever it can see that no other handle can be
 reached meanwhile, which is most code. This is Swift's run-time
@@ -1728,6 +1732,26 @@ first. `mixedints.dx` holds both backends to the results.
   converts to a `bool`; the way back is the comparison, `x != 0`. A
   `bool` has no `truncate` or `saturate` and no conversion to a float
   or a `rune`.
+- **A slice of the default type is viewed as a slice of its sized
+  twin.** `xs as []f64` of a `[]float`, and `xs as []i64` of a `[]int`,
+  is the same slice under the other name: the same storage, the same
+  length, nothing copied and nothing checked, since a `float` is an
+  `f64` in memory and an `int` an `i64`. It goes both ways, `[]f64` to
+  `[]float` and `[]i64` to `[]int`, so that a kernel written over
+  `f64` lanes (§4.3) takes a program's floats and hands them back. The
+  elements keep their unit: `[]float[m]` is viewed as `[]f64[m]` and as
+  nothing else. No other elements convert this way, `[]float` to
+  `[]f32` least of all, since that changes every element: such a
+  conversion is written element by element, into a new list. A `List`
+  or an array is viewed whole first, `xs[..] as []f64`.
+  - *A view borrows what it views*, as `xs[a..b]` does (§2.2): the
+    source cannot change while the view lives.
+  - *A mutable view aliases the slice.* `&(w as []f64)`, of a mutable
+    slice `w` that has a name, is passed to a `mut []f64` parameter as
+    `&w[..]` is to a `mut []float` one: the callee writes `w`'s own
+    elements, and if it narrows the slice it was given it narrows the
+    view, not `w`. A view of a view, `&(xs[a..b] as []f64)`, is not
+    taken: the slice is bound first, `let mut w = xs[a..b]`.
 
 Implementation status: in. `x as T` is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
@@ -1738,7 +1762,9 @@ source; it refuses a float, which has no bits to keep. `T.saturate(x)`
 clamps a number to `T`'s range; for a float source NaN becomes zero and
 the infinities the bounds. Both exist for every integer `T` and nothing
 else, and both are plain C once the checker has sized them. `b as T` of
-a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
+a `bool` is a cast in C and a `zext` in the LLVM backend's IR. A view
+of a slice is its pointer and its length in the other slice's header,
+in both backends.
 
 ### 4.5 Byte order
 
@@ -1962,6 +1988,51 @@ each value interpolated there is a call of `process.quote`, directly
 or as an interpolation of an f-string all of whose interpolations
 are, nor for the host itself, nor for the words after a script, which
 the shell gives it as `$0`, `$1`, and so on.
+
+### 5.5 Printing
+
+`println(s)` writes the string `s` and a newline to standard output,
+in one piece: lines printed by different tasks do not interleave, and
+nothing is buffered. `print(s)` writes `s` alone, so that two calls
+write on one line. `eprint(s)` writes a line to standard error.
+
+Implementation status: `print` still adds the newline, as it did
+before `println` existed, so that the programs written with it keep
+their output while they move to `println` (#899). It stops when they
+have. New code writes `println` for a line.
+
+`println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
+call of its `write`, with `s` and the newline as one string for
+`println`. The destination is anything with a method `write(data:
+string)` that returns a `Result`, which is what an `io.Writer` has:
+`os.stderr()` and `os.stdout()`, a file, a socket, a buffer, a type of
+the program's own.
+
+```
+println("listening")
+println("cannot bind", to: os.stderr())
+println("hello", to: conn)
+println("a line of the report", to: &buffer)
+```
+
+- **The name is required and comes last.** A second argument without
+  it reads as a second thing to print, and is refused with the name it
+  needs.
+- **`&` says the destination changes**, as it does for any argument:
+  it is written `&w` when `w`'s `write` takes its receiver by `mut`,
+  as a buffer's does, and without it when the write changes nothing of
+  `w`, as a file's or a socket's does. The other spelling is refused.
+- **A failed write is dropped**, as one to standard output is:
+  neither function returns anything. This is their contract, not an
+  exception to §7.5: a program that must know whether the line went
+  out calls `w.write(...)` and handles its result.
+- **The call is the method call.** `println(s, to: w)` is `w.write(s +
+  "\n")` with its result dropped, and the compiler checks it as that:
+  `w` is evaluated before `s`, a write that parks parks the task, the
+  effects of the write are the call's, and the line is as whole as one
+  call of `write` makes it. It needs nothing of the system, so it
+  works on a freestanding target and in WebAssembly wherever the
+  destination does.
 
 ## 6. Concurrency
 
@@ -2343,8 +2414,10 @@ task made runnable is found by an idle worker however the two race.
 
 A foreign call that blocks takes its OS thread with it and not its
 worker. A worker is two things, as in Go: the queues its tasks are
-scheduled with, of which there are `DEOX_WORKERS` (the number of
-processors by default), and the thread that holds them and runs the
+scheduled with, of which there are `DEOX_WORKERS` (by default the
+processors the program may use: on Linux those of its affinity mask,
+and no more than its cgroup's CPU limit, as a container sets them), and
+the thread that holds them and runs the
 tasks. A thread that enters foreign code leaves its queues where a
 monitor can take them, and takes them back when the call returns: one
 compare-and-swap, about five nanoseconds a call. The monitor is the
@@ -3174,7 +3247,7 @@ builder they replace, which #608 step 6 removes once std pushes to
 strings,
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
-eprint, assert, panic; a for loop also walks a map's pairs and a set's
+println, eprint, assert, panic; a for loop also walks a map's pairs and a set's
 members). The order in which a Map or a Set is walked, by a for loop,
 `keys` or `values`, is unspecified and differs from one run of a
 program to the next, deliberately, as in Go: code that needs an order

@@ -41,7 +41,7 @@ Put the resulting `deox` somewhere on your `PATH`.
 A program is a file with a `main` function. Save this as `hello.dx`:
 
 ```dx file=code/01_hello.dx
-fn main() => print("hello, world")
+fn main() => println("hello, world")
 ```
 
 Build it and run it:
@@ -54,6 +54,12 @@ deox build -o hello hello.dx
 ```text output=code/01_hello.dx
 hello, world
 ```
+
+`println` writes a line: its text and a newline. There is a `print`
+too, which today does the same; it is about to stop adding the newline
+(#899), so that `print("a")` then `print("b")` writes `ab`. The rest of
+this tutorial was written before `println` and still says `print` for a
+line.
 
 `deox build` writes a native executable. The first build takes a few
 seconds, because the runtime and the standard packages you import are

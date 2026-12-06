@@ -214,7 +214,7 @@ settled on the issue (#78) as follows:
   takes `seeds`: a literal power of two up to 1024. The first
   parameter stays the dispatch's index; `gpu.local_index()` is the
   invocation's place in its group and `gpu.group_index()` the group's,
-  both `size`s, called in a kernel alone. `run`'s `n` is a multiple of
+  both `int`s, called in a kernel alone. `run`'s `n` is a multiple of
   N, or `run` is an `Error`.
 - **Shared memory.** A parameter `tile: shared [N]T`, an array of a
   kernel's plain values, is the group's memory, which `run` takes no
@@ -407,7 +407,7 @@ Each step stands alone, with its own test:
 
    *Done.* internal/checker/kernel.go checks each `@kernel` once the
    package's bodies are: the declaration (top-level, not generic, no
-   result, `i: size` first, plain values and buffers after it), the
+   result, `i: int` first, plain values and buffers after it), the
    race rules on its `mut []T` parameters, and, walking what it calls,
    the subset, with every refusal at the operation and the kernel that
    reaches it named; a function of another package is walked as well
@@ -683,7 +683,7 @@ Each step stands alone, with its own test:
   Overlapping uploads with dispatches, or two submissions, wants a
   queue whose submissions are values the program waits on, which may
   be tasks of a scope (docs/scopes.md).
-- **Two and three dimensions.** `i: size` is one dimension; an image
+- **Two and three dimensions.** `i: int` is one dimension; an image
   filter wants `(x, y)`. A `gpu.Index2` first parameter would be the
   same rule with two components.
 - **Devices that keep subnormals.** One whose
