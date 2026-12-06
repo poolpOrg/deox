@@ -20,22 +20,22 @@ fn steps() -> Result[(), Fail] {
         let b = half(a)?
         return Ok(b * 10)
     })?
-    print(f"{v} {w} {h}")
+    println(f"{v} {w} {h}")
     let lost = run(fn(x) {
         let a = half(x)?
         return Ok(a)
     })
     match lost {
-        Ok(n)  => print(f"ok {n}")
-        Err(e) => print(e.why)
+        Ok(n)  => println(f"ok {n}")
+        Err(e) => println(e.why)
     }
     return Ok(())
 }
 
 fn main() {
     match steps() {
-        Ok(_)  => print("done")
-        Err(e) => print(e.why)
+        Ok(_)  => println("done")
+        Err(e) => println(e.why)
     }
     let mut xs = [int][]
     xs.push(4)
@@ -44,5 +44,5 @@ fn main() {
         let x = xs.get(1)?
         return Some(x + 1)
     })
-    print(f"{got or 0}")
+    println(f"{got or 0}")
 }

@@ -63,15 +63,15 @@ fn count(o: Option[int], evens: mut int, odds: mut int) {
 }
 
 fn main() {
-    print(f"{pick(Some(1), true)} {pick(Some(1), false)} {pick(None, true)}")
-    print(f"{chain(Some(6))} {chain(Some(4))} {chain(Some(3))} {chain(Some(1))} {chain(None)}")
-    print(f"{through_if_let(Some(6))} {through_if_let(Some(1))} {through_if_let(None)}")
-    print(f"{owned(Some("a"), true)} {owned(Some("b"), false)} {owned(None, true)}")
+    println(f"{pick(Some(1), true)} {pick(Some(1), false)} {pick(None, true)}")
+    println(f"{chain(Some(6))} {chain(Some(4))} {chain(Some(3))} {chain(Some(1))} {chain(None)}")
+    println(f"{through_if_let(Some(6))} {through_if_let(Some(1))} {through_if_let(None)}")
+    println(f"{owned(Some("a"), true)} {owned(Some("b"), false)} {owned(None, true)}")
     let mut evens = 0
     let mut odds = 0
     count(Some(2), &evens, &odds)
     count(Some(3), &evens, &odds)
     count(Some(5), &evens, &odds)
     count(None, &evens, &odds)
-    print(f"{evens} {odds}")
+    println(f"{evens} {odds}")
 }

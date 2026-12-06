@@ -28,56 +28,56 @@ fn main() -> Result[(), Error] {
     let bob = raw("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff0f1e2d3c4b5a69788796a5b4c3d2e1f0")
     let alice_public = x25519.public_key(alice)?
     let bob_public = x25519.public_key(bob)?
-    print(hex.encode(alice_public))
-    print(hex.encode(bob_public))
+    println(hex.encode(alice_public))
+    println(hex.encode(bob_public))
     let shared = x25519.shared(alice, bob_public)?
-    print(hex.encode(shared))
-    print(yes(shared == x25519.shared(bob, alice_public)?))
+    println(hex.encode(shared))
+    println(yes(shared == x25519.shared(bob, alice_public)?))
     // A point of low order is not a public key, and four bytes are not
     // a secret.
     match x25519.shared(alice, raw("0100000000000000000000000000000000000000000000000000000000000000")) {
-        Ok(s)  => print(hex.encode(s))
-        Err(e) => print(e.message())
+        Ok(s)  => println(hex.encode(s))
+        Err(e) => println(e.message())
     }
     match x25519.public_key("four") {
-        Ok(p)  => print(hex.encode(p))
-        Err(e) => print(e.message())
+        Ok(p)  => println(hex.encode(p))
+        Err(e) => println(e.message())
     }
-    print(x25519.public_pem(alice_public)?)
+    println(x25519.public_pem(alice_public)?)
 
     // A signer with a fixed seed: its public key, a signature, which is
     // the same every time, and what verifies.
     let seed = raw("202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f")
     let msg = "The quick brown fox jumps over the lazy dog"
     let public = ed25519.public_key(seed)?
-    print(hex.encode(public))
+    println(hex.encode(public))
     let sig = ed25519.sign(seed, msg)?
-    print(hex.encode(sig))
-    print(yes(ed25519.sign(ed25519.private_key(seed)?, msg)? == sig))
-    print(yes(ed25519.verify(public, msg, sig)))
-    print(yes(ed25519.verify(public, msg + ".", sig)))
-    print(yes(ed25519.verify(alice_public, msg, sig)))
+    println(hex.encode(sig))
+    println(yes(ed25519.sign(ed25519.private_key(seed)?, msg)? == sig))
+    println(yes(ed25519.verify(public, msg, sig)))
+    println(yes(ed25519.verify(public, msg + ".", sig)))
+    println(yes(ed25519.verify(alice_public, msg, sig)))
     // S plus the group order is the same number to the curve and
     // another signature on the wire: refused.
     let order = raw("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
-    print(yes(ed25519.verify(public, msg, sig[0..32] + sum(sig[32..64], order))))
+    println(yes(ed25519.verify(public, msg, sig[0..32] + sum(sig[32..64], order))))
     let signer = ed25519.signer(seed)?
-    print(hex.encode(signer.sign("")))
+    println(hex.encode(signer.sign("")))
     match ed25519.sign(seed + alice_public, msg) {
-        Ok(s)  => print(hex.encode(s))
-        Err(e) => print(e.message())
+        Ok(s)  => println(hex.encode(s))
+        Err(e) => println(e.message())
     }
     // The variants are bound to their context.
     let bound = ed25519.sign_ctx(seed, msg, "example v1")?
-    print(hex.encode(bound))
-    print(yes(ed25519.verify_ctx(public, msg, bound, "example v1")))
-    print(yes(ed25519.verify_ctx(public, msg, bound, "example v2")))
-    print(hex.encode(ed25519.sign_ph(seed, msg, "")?))
+    println(hex.encode(bound))
+    println(yes(ed25519.verify_ctx(public, msg, bound, "example v1")))
+    println(yes(ed25519.verify_ctx(public, msg, bound, "example v2")))
+    println(hex.encode(ed25519.sign_ph(seed, msg, "")?))
     // The key as PKCS #8, and back.
     let text = ed25519.private_pem(seed)?
-    print(text)
-    print(yes(ed25519.private_from_pem(text)? == seed))
+    println(text)
+    println(yes(ed25519.private_from_pem(text)? == seed))
     let block = pem.decode(ed25519.public_pem(public)?)?
-    print(f"{block.label}: {hex.encode(block.data)}")
+    println(f"{block.label}: {hex.encode(block.data)}")
     return Ok(())
 }

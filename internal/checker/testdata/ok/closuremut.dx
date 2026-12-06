@@ -10,12 +10,12 @@ fn main() {
         for i in 0..40 { ms.push(f"pushed-string-long-enough-{i}") }
         return ms.len()
     }
-    print(f"{f()}")
-    print(f"{f()}")
+    println(f"{f()}")
+    println(f"{f()}")
     let mut n = 0
     let g = fn() -> int {
         n += 1
         return n
     }
-    print(f"{g()} {g()} {g()} {n}")
+    println(f"{g()} {g()} {g()} {n}")
 }

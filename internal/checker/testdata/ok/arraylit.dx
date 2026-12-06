@@ -17,11 +17,11 @@ fn main() {
     let i = [3]u8{ 1, 2 }
     let j = ([9])[0] * 2
     let k = [1][2](int, bool){ [(1, true), (2, false)] }
-    print(f"{c} {d} {e} {f} {g[1][0]} {h[0].len()} {i[1]} {j} {k[0].len()}")
-    print(f"{total([4])} {total([1, 2])} {total(([4])[..0])} {total(([4, 5, 6])[1..])}")
-    for x in ([5])[..] { print(f"{x}") }
-    if ([1])[0] == 1 { print("one") }
+    println(f"{c} {d} {e} {f} {g[1][0]} {h[0].len()} {i[1]} {j} {k[0].len()}")
+    println(f"{total([4])} {total([1, 2])} {total(([4])[..0])} {total(([4, 5, 6])[1..])}")
+    for x in ([5])[..] { println(f"{x}") }
+    if ([1])[0] == 1 { println("one") }
     let mut n = 0
     while ([3])[0] * n < 6 { n += 1 }
-    print(f"{n} {([8])[0]} {([0])[..0].len()}")
+    println(f"{n} {([8])[0]} {([0])[..0].len()}")
 }
