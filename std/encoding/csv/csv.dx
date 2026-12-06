@@ -3,7 +3,7 @@
 // io.Writer, and records as structs through the fields of a type.
 //
 //   let mut r = csv.reader(os.open("trades.csv")?)
-//   while let Some(rec) = r.read()? { print(rec.get(0) or "") }
+//   while let Some(rec) = r.read()? { println(rec.get(0) or "") }
 //
 //   let mut w = csv.writer(io.buffered_writer(out))
 //   w.write(["account", "total"])?
