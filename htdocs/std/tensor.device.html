@@ -132,6 +132,8 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Backend.relu_grad"><code>pub fn (b: Backend[T]) relu_grad(a: Tensor[T], d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.add_into"><code>pub fn (b: Backend[T]) add_into(acc: mut Tensor[T], t: own Tensor[T]) -&gt; ()!</code></a></li>
 <li><a href="#Backend.step"><code>pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -&gt; ()!</code></a></li>
+<li><a href="#Backend.sqrt"><code>pub fn (b: Backend[T]) sqrt(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.elem"><code>pub fn (b: Backend[T]) elem(x: float) -&gt; T</code></a></li>
 <li><a href="#Backend.tanh"><code>pub fn (b: Backend[T]) tanh(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.exp"><code>pub fn (b: Backend[T]) exp(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.log"><code>pub fn (b: Backend[T]) log(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
@@ -432,6 +434,17 @@ zero, d times zero elsewhere.</p>
 <div class="method">
 <pre>pub fn (b: <a href="#Backend">Backend</a>[T]) step(v: mut <a href="#Tensor">Tensor</a>[T], d: <a href="#Tensor">Tensor</a>[T], lr: T) -&gt; ()!</pre>
 <p>v - lr * d, into v.</p>
+</div>
+<h4 id="Backend.sqrt"><a href="#Backend.sqrt">fn (Backend) sqrt</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) sqrt(a: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<p>The square root of each element: on the host, a copy each way,
+until docs/tensors.md&#39;s step 25.</p>
+</div>
+<h4 id="Backend.elem"><a href="#Backend.elem">fn (Backend) elem</a></h4>
+<div class="method">
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) elem(x: float) -&gt; T</pre>
+<p>x as an element, rounded to it.</p>
 </div>
 <h4 id="Backend.tanh"><a href="#Backend.tanh">fn (Backend) tanh</a></h4>
 <div class="method">

@@ -76,6 +76,27 @@ host nothing fails.</p>
 the element functions compute as std/tensor&#39;s do. A tape&#39;s identity
 comes from a counter in sync, so the package is not built for a
 target without a system (os = &#34;none&#34;).</p>
+<p>Optimisers beyond step_sgd (docs/tensors.md, step 22): the rules
+that keep something from one step to the next.</p>
+<pre><code>let mut g = grad.host[f32]()
+let w = g.param(tensor.randn[f32]([2, 8], &amp;rng))
+let mut opt = g.adam(0.001)              // or g.sgd(0.1, 0.9)
+let start = g.mark()
+for _ in 0..1000 {
+    g.rewind(start)
+    ...
+    g.backward(loss)?
+    opt.step(&amp;g)?
+}</code></pre>
+<p>An optimiser is a value the program holds, made by the tape whose
+parameters it updates: the tape stays values and gradients, and two
+optimisers can be tried on one model. What it keeps, a velocity or
+two moments per parameter, are arrays of the tape&#39;s backend, and its
+rule is written once over the backend&#39;s operations, as the tape&#39;s
+rules are. step(&amp;g) is what g.step_sgd(lr) is: it returns the error
+the tape kept, or the first an operation of the step meets.</p>
+<p>The rates are floats whatever the tape&#39;s elements are, and each is
+given to the backend as an element where an operation takes one.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#on"><code>pub fn on[B: Backend](b: own B) -&gt; Tape[B]</code></a></li>
@@ -116,6 +137,9 @@ target without a system (os = &#34;none&#34;).</p>
 <li><a href="#Tape.concat"><code>pub fn (g: mut Tape[B]) concat(vs: []Var, axis: int) -&gt; Var</code></a></li>
 <li><a href="#Tape.custom"><code>pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -&gt; B.Array, backward: own Backward[B.Array]) -&gt; Var</code></a></li>
 <li><a href="#Tape.backward"><code>pub fn (g: mut Tape[B]) backward(loss: Var) -&gt; ()!</code></a></li>
+<li><a href="#Tape.sgd"><code>pub fn (g: Tape[B]) sgd(lr: float, momentum: float) -&gt; Sgd[B]</code></a></li>
+<li><a href="#Tape.adam"><code>pub fn (g: Tape[B]) adam(lr: float) -&gt; Adam[B]</code></a></li>
+<li><a href="#Tape.adam_with"><code>pub fn (g: Tape[B]) adam_with(lr: float, beta1: float, beta2: float, eps: float) -&gt; Adam[B]</code></a></li>
 </ul>
 </li>
 <li><a href="#Host"><code>pub struct Host[T: numeric] { }</code></a>
@@ -155,6 +179,22 @@ target without a system (os = &#34;none&#34;).</p>
 <li><a href="#Host.relu_grad"><code>pub fn (h: Host[T]) relu_grad(a: tensor.Tensor[T], d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.add_into"><code>pub fn (h: Host[T]) add_into(acc: mut tensor.Tensor[T], t: own tensor.Tensor[T]) -&gt; ()!</code></a></li>
 <li><a href="#Host.step"><code>pub fn (h: Host[T]) step(v: mut tensor.Tensor[T], d: tensor.Tensor[T], lr: T) -&gt; ()!</code></a></li>
+<li><a href="#Host.sqrt"><code>pub fn (h: Host[T]) sqrt(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.elem"><code>pub fn (h: Host[T]) elem(x: float) -&gt; T</code></a></li>
+</ul>
+</li>
+<li><a href="#Sgd"><code>pub struct Sgd[B: Backend] { ... }</code></a>
+<ul>
+<li><a href="#Sgd.step"><code>pub fn (o: mut Sgd[B]) step(g: mut Tape[B]) -&gt; ()!</code></a></li>
+<li><a href="#Sgd.velocity_of"><code>pub fn (o: Sgd[B]) velocity_of(v: Var) -&gt; borrow B.Array?</code></a></li>
+</ul>
+</li>
+<li><a href="#Adam"><code>pub struct Adam[B: Backend] { ... }</code></a>
+<ul>
+<li><a href="#Adam.step"><code>pub fn (o: mut Adam[B]) step(g: mut Tape[B]) -&gt; ()!</code></a></li>
+<li><a href="#Adam.steps"><code>pub fn (o: Adam[B]) steps() -&gt; int</code></a></li>
+<li><a href="#Adam.first_moment"><code>pub fn (o: Adam[B]) first_moment(v: Var) -&gt; borrow B.Array?</code></a></li>
+<li><a href="#Adam.second_moment"><code>pub fn (o: Adam[B]) second_moment(v: Var) -&gt; borrow B.Array?</code></a></li>
 </ul>
 </li>
 </ul>
@@ -251,6 +291,10 @@ the node, which rewind ends. Trivial, so it is copied freely.</p>
     fn add_into(acc: mut Array, t: own Array) -&gt; ()!
     /// v - lr * d, into v.
     fn step(v: mut Array, d: Array, lr: Elem) -&gt; ()!
+    /// The square root of each element.
+    fn sqrt(a: Array) -&gt; Array!
+    /// x as an element, rounded to it.
+    fn elem(x: float) -&gt; Elem
 }</pre>
 <p>The arrays a tape computes with and the operations its rules call:
 Host[T] on the processor, std/tensor/device&#39;s Backend[T] on a GPU.
@@ -434,6 +478,24 @@ node at or before it, replacing the last backward&#39;s. The error an
 operation kept since the last rewind, or the first the rules meet.
 Panics on a loss of more than one element.</p>
 </div>
+<h4 id="Tape.sgd"><a href="#Tape.sgd">fn (Tape) sgd</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) sgd(lr: float, momentum: float) -&gt; <a href="#Sgd">Sgd</a>[B]</pre>
+<p>An optimiser of this tape&#39;s parameters by gradient descent with
+momentum. A momentum of 0 is plain descent.</p>
+</div>
+<h4 id="Tape.adam"><a href="#Tape.adam">fn (Tape) adam</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) adam(lr: float) -&gt; <a href="#Adam">Adam</a>[B]</pre>
+<p>An optimiser of this tape&#39;s parameters by Adam, with the paper&#39;s
+decays, 0.9 and 0.999, and its eps, 1e-8.</p>
+</div>
+<h4 id="Tape.adam_with"><a href="#Tape.adam_with">fn (Tape) adam_with</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) adam_with(lr: float, beta1: float, beta2: float, eps: float) -&gt; <a href="#Adam">Adam</a>[B]</pre>
+<p>An optimiser of this tape&#39;s parameters by Adam with decays and an
+eps of the program&#39;s own.</p>
+</div>
 <h3 id="Host"><a href="#Host">struct Host</a></h3>
 <pre>pub struct Host[T: numeric] { }</pre>
 <p>The backend of tensor.Tensor[T] on the processor: each operation is
@@ -612,6 +674,81 @@ tensor.Tensor&#39;s, and none fails.</p>
 <div class="method">
 <pre>pub fn (h: <a href="#Host">Host</a>[T]) step(v: mut <a href="tensor.html#Tensor">tensor.Tensor</a>[T], d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], lr: T) -&gt; ()!</pre>
 <p>v - lr * d, into v.</p>
+</div>
+<h4 id="Host.sqrt"><a href="#Host.sqrt">fn (Host) sqrt</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) sqrt(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<p>The square root of each element.</p>
+</div>
+<h4 id="Host.elem"><a href="#Host.elem">fn (Host) elem</a></h4>
+<div class="method">
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) elem(x: float) -&gt; T</pre>
+<p>x as an element, rounded to it.</p>
+</div>
+<h3 id="Sgd"><a href="#Sgd">struct Sgd</a></h3>
+<pre>pub struct Sgd[B: <a href="#Backend">Backend</a>] {
+    /// The learning rate. A program may change it between steps.
+    pub lr: float
+    /// How much of the last velocity the next one keeps, 0 to 1.
+    pub momentum: float
+    // private fields omitted
+}</pre>
+<p>Stochastic gradient descent with momentum, PyTorch&#39;s form: a
+velocity v per parameter, v = momentum * v + g, then p -= lr * v.
+With a momentum of 0 it keeps nothing and is step_sgd.</p>
+<h4 id="Sgd.step"><a href="#Sgd.step">fn (Sgd) step</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Sgd">Sgd</a>[B]) step(g: mut <a href="#Tape">Tape</a>[B]) -&gt; ()!</pre>
+<p>One step: each parameter that has a gradient moves against its
+velocity. The error the tape kept since the last rewind, or the
+first the step meets. Panics on a tape other than the one that
+made the optimiser.</p>
+</div>
+<h4 id="Sgd.velocity_of"><a href="#Sgd.velocity_of">fn (Sgd) velocity_of</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#Sgd">Sgd</a>[B]) velocity_of(v: <a href="#Var">Var</a>) -&gt; borrow B.Array?</pre>
+<p>The velocity kept for a parameter, or None before its first step
+with a momentum.</p>
+</div>
+<h3 id="Adam"><a href="#Adam">struct Adam</a></h3>
+<pre>pub struct Adam[B: <a href="#Backend">Backend</a>] {
+    /// The learning rate. A program may change it between steps.
+    pub lr: float
+    /// The decay of the first moment, 0.9 unless given.
+    pub beta1: float
+    /// The decay of the second moment, 0.999 unless given.
+    pub beta2: float
+    /// What is added to the square root, 1e-8 unless given.
+    pub eps: float
+    // private fields omitted
+}</pre>
+<p>Adam (Kingma and Ba, Algorithm 1): the moments m and v of the
+gradient and of its square, each corrected for having started at
+zero, then p -= lr * m_hat / (sqrt(v_hat) + eps).</p>
+<h4 id="Adam.step"><a href="#Adam.step">fn (Adam) step</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Adam">Adam</a>[B]) step(g: mut <a href="#Tape">Tape</a>[B]) -&gt; ()!</pre>
+<p>One step: each parameter that has a gradient moves by Adam&#39;s rule.
+The error the tape kept since the last rewind, or the first the
+step meets. Panics on a tape other than the one that made the
+optimiser.</p>
+</div>
+<h4 id="Adam.steps"><a href="#Adam.steps">fn (Adam) steps</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#Adam">Adam</a>[B]) steps() -&gt; int</pre>
+<p>The steps taken.</p>
+</div>
+<h4 id="Adam.first_moment"><a href="#Adam.first_moment">fn (Adam) first_moment</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#Adam">Adam</a>[B]) first_moment(v: <a href="#Var">Var</a>) -&gt; borrow B.Array?</pre>
+<p>The first moment kept for a parameter, or None before its first
+step.</p>
+</div>
+<h4 id="Adam.second_moment"><a href="#Adam.second_moment">fn (Adam) second_moment</a></h4>
+<div class="method">
+<pre>pub fn (o: <a href="#Adam">Adam</a>[B]) second_moment(v: <a href="#Var">Var</a>) -&gt; borrow B.Array?</pre>
+<p>The second moment kept for a parameter, or None before its first
+step.</p>
 </div>
 </main>
 
