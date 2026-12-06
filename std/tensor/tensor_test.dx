@@ -20,7 +20,7 @@ fn same(a: Tensor[int], b: Tensor[int]) -> bool => a == b
     let m = from[int]([1, 2, 3, 4, 5, 6], [2, 3])
     assert(m.shape_text() == "[2, 3]" && m.rank() == 2 && m.len() == 6, "shape")
     assert(m.at([0, 0]) == 1 && m.at([0, 2]) == 3 && m.at([1, 0]) == 4 && m.at([1, 2]) == 6, "row-major")
-    let z = zeros[f64]([2, 2])
+    let z = zeros[float]([2, 2])
     assert(z.sum() == 0.0 && z.len() == 4, "zeros")
     let o = ones[f32]([3])
     assert(o.sum() == 3.0, "ones")
@@ -88,15 +88,15 @@ fn same(a: Tensor[int], b: Tensor[int]) -> bool => a == b
 }
 
 @test fn arithmetic() {
-    let a = from[f64]([1.0, 2.0, 3.0, 4.0], [2, 2])
-    let b = from[f64]([0.5, 0.5, 2.0, -1.0], [2, 2])
-    assert(a + b == from[f64]([1.5, 2.5, 5.0, 3.0], [2, 2]), "+")
-    assert(a - b == from[f64]([0.5, 1.5, 1.0, 5.0], [2, 2]), "-")
-    assert(a * b == from[f64]([0.5, 1.0, 6.0, -4.0], [2, 2]), "* is element by element")
-    assert(a / b == from[f64]([2.0, 4.0, 1.5, -4.0], [2, 2]), "/")
-    assert(-a == from[f64]([-1.0, -2.0, -3.0, -4.0], [2, 2]), "neg")
+    let a = from[float]([1.0, 2.0, 3.0, 4.0], [2, 2])
+    let b = from[float]([0.5, 0.5, 2.0, -1.0], [2, 2])
+    assert(a + b == from[float]([1.5, 2.5, 5.0, 3.0], [2, 2]), "+")
+    assert(a - b == from[float]([0.5, 1.5, 1.0, 5.0], [2, 2]), "-")
+    assert(a * b == from[float]([0.5, 1.0, 6.0, -4.0], [2, 2]), "* is element by element")
+    assert(a / b == from[float]([2.0, 4.0, 1.5, -4.0], [2, 2]), "/")
+    assert(-a == from[float]([-1.0, -2.0, -3.0, -4.0], [2, 2]), "neg")
     assert(a * 2.0 == 2.0 * a && a * 2.0 == a + a, "scale")
-    assert(a / 2.0 == from[f64]([0.5, 1.0, 1.5, 2.0], [2, 2]), "unscale")
+    assert(a / 2.0 == from[float]([0.5, 1.0, 1.5, 2.0], [2, 2]), "unscale")
     let z = (a + a) * 0.5 - a
     eq(z.sum(), 0.0)
     let mut m = a
@@ -105,10 +105,10 @@ fn same(a: Tensor[int], b: Tensor[int]) -> bool => a == b
     assert(m == a, "add_from then sub_from")
     m.mul_from(b)
     m.scale_by(2.0)
-    assert(m == from[f64]([1.0, 2.0, 12.0, -8.0], [2, 2]), "mul_from, scale_by")
-    let bias = from[f64]([10.0, 20.0], [2])
-    assert(a.add_rows(bias) == from[f64]([11.0, 22.0, 13.0, 24.0], [2, 2]), "add_rows")
-    let mut acc = zeros[f64]([2, 2])
+    assert(m == from[float]([1.0, 2.0, 12.0, -8.0], [2, 2]), "mul_from, scale_by")
+    let bias = from[float]([10.0, 20.0], [2])
+    assert(a.add_rows(bias) == from[float]([11.0, 22.0, 13.0, 24.0], [2, 2]), "add_rows")
+    let mut acc = zeros[float]([2, 2])
     acc += a
     acc *= 3.0
     eq(acc.at([1, 1]), 12.0)
@@ -141,37 +141,37 @@ fn same(a: Tensor[int], b: Tensor[int]) -> bool => a == b
     assert(same(m.max_along(0), from[int]([5, 9, 4, 6], [4])), "column maxima")
     assert(m.argmax_along(1) == from[int]([2, 1], [2]), "argmax of rows")
     assert(m.argmax_along(0) == from[int]([1, 1, 0, 1], [4]), "argmax of columns, the first of equals")
-    let f = from[f64]([1.0, 2.0, 3.0, 5.0], [2, 2])
+    let f = from[float]([1.0, 2.0, 3.0, 5.0], [2, 2])
     eq(f.mean(), 2.75)
-    assert(f.mean_along(0) == from[f64]([2.0, 3.5], [2]), "mean of columns")
+    assert(f.mean_along(0) == from[float]([2.0, 3.5], [2]), "mean of columns")
     let c = from[int]([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 2])
     assert(same(c.sum_along(1), from[int]([4, 6, 12, 14], [2, 2])), "the middle axis")
 }
 
 @test fn element_functions() {
-    let x = from[f64]([0.0, 1.0, 4.0], [3])
-    assert(x.sqrt() == from[f64]([0.0, 1.0, 2.0], [3]), "sqrt")
+    let x = from[float]([0.0, 1.0, 4.0], [3])
+    assert(x.sqrt() == from[float]([0.0, 1.0, 2.0], [3]), "sqrt")
     eq(x.exp().at([0]), 1.0)
     eq(x.exp().log().at([2]), 4.0)
     eq(x.tanh().at([0]), 0.0)
     let r = from[f32]([-1.0, 0.0, 2.5], [3])
     assert(r.relu() == from[f32]([0.0, 0.0, 2.5], [3]), "relu")
     assert(r.map(fn(v) => v * v) == from[f32]([1.0, 0.0, 6.25], [3]), "map")
-    let s = from[f64]([1.0, 1.0, 1.0, 1.0, 0.0, 1000.0], [2, 3])
+    let s = from[float]([1.0, 1.0, 1.0, 1.0, 0.0, 1000.0], [2, 3])
     let p = s.softmax(1)
     eq(p.at([0, 1]), 1.0 / 3.0)
     // The largest is subtracted first: e^1000 would be an infinity.
     eq(p.at([1, 2]), 1.0)
     eq(p.at([1, 0]), 0.0)
-    let q = from[f64]([0.0, 0.0, 0.0, 0.0], [2, 2]).softmax(0)
+    let q = from[float]([0.0, 0.0, 0.0, 0.0], [2, 2]).softmax(0)
     eq(q.at([0, 1]), 0.5)
 }
 
 @test fn convert() {
-    let x = from[f64]([1.5, -2.75, 3.0], [3])
+    let x = from[float]([1.5, -2.75, 3.0], [3])
     let i = x.to[i32]()
     assert(i == from[i32]([1, -2, 3], [3]), "truncates")
-    let back = i.to[f64]()
+    let back = i.to[float]()
     eq(back.at([2]), 3.0)
     let f = x.to[f32]()
     eq(f.at([1]), -2.75 as f32)

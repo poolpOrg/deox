@@ -8,13 +8,13 @@ import "linalg/blas"
 
 // Numbers of mixed signs and magnitudes from a fixed seed, so that the
 // order of a sum shows in its last bits.
-fn noise(n: int, seed: u64) -> List[f64] {
+fn noise(n: int, seed: u64) -> List[float] {
     let mut s = seed
-    let mut out = List[f64].with_capacity(n)
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n {
         s = u64.wrapping_add(u64.wrapping_mul(s, 6364136223846793005), 1442695040888963407)
-        let r = ((s >> 33) % 20001) as f64 - 10000.0
-        out.push(r / 37.0 * math.exp2(((s >> 20) % 9) as f64 - 4.0))
+        let r = ((s >> 33) % 20001) as float - 10000.0
+        out.push(r / 37.0 * math.exp2(((s >> 20) % 9) as float - 4.0))
     }
     return out
 }
@@ -109,7 +109,7 @@ fn same_f32(got: f32, want: f32, what: string) {
     xs[0] = math.nan() as f32
     xs[8 + 1] = math.nan() as f32
     same_f32(from(xs[..], [xs.len()]).max(), max_ref_f32(xs[..]), "a max over NaNs")
-    assert(!math.is_nan(from(xs[..], [xs.len()]).max() as f64), "a NaN is passed over")
+    assert(!math.is_nan(from(xs[..], [xs.len()]).max() as float), "a NaN is passed over")
     let z = from[f32]([-0.0, 0.0, -0.0], [3])
     same_f32(z.max(), 0.0, "0.0 is above -0.0")
 }
@@ -123,7 +123,7 @@ fn in_order_f32(a: Tensor[f32], b: Tensor[f32]) -> Tensor[f32] {
     return from_list(matmul_f32(a.elems[..], b.elems[..], m, k, n, false), [m, n])
 }
 
-fn in_order_f64(a: Tensor[f64], b: Tensor[f64]) -> Tensor[f64] {
+fn in_order_f64(a: Tensor[float], b: Tensor[float]) -> Tensor[float] {
     if !blas.linked() { return a.matmul(b) }
     let (m, k, n) = (a.dims[0], a.dims[1], b.dims[1])
     return from_list(matmul_f64(a.elems[..], b.elems[..], m, k, n, false), [m, n])
@@ -184,14 +184,14 @@ fn in_order_f64(a: Tensor[f64], b: Tensor[f64]) -> Tensor[f64] {
 
 fn bits_f64(x: f64) -> u64 => Simd[f64, 1].splat(x).to_bits()[0]
 
-fn noise_f64(n: int, seed: u64) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
-    for x in noise(n, seed) { out.push(x as f64) }
+fn noise_f64(n: int, seed: u64) -> List[float] {
+    let mut out = List[float].with_capacity(n)
+    for x in noise(n, seed) { out.push(x as float) }
     return out
 }
 
 // The lanes added as reduce_sum adds them: adjacent pairs, as a tree.
-fn tree_f64(lanes: List[f64]) -> f64 {
+fn tree_f64(lanes: List[float]) -> float {
     let mut t = lanes
     let mut w = t.len()
     while w > 1 {
@@ -201,13 +201,13 @@ fn tree_f64(lanes: List[f64]) -> f64 {
     return t[0]
 }
 
-fn zero_lanes_f64() -> List[f64] {
-    let mut l = [f64][]
+fn zero_lanes_f64() -> List[float] {
+    let mut l = [float][]
     for _ in 0..(4 as int) { l.push(0.0) }
     return l
 }
 
-fn dot_ref_f64(a: []f64, b: []f64) -> f64 {
+fn dot_ref_f64(a: []float, b: []float) -> float {
     let whole = a.len() / 4 * 4
     let mut lanes = zero_lanes_f64()
     for i in 0..whole { lanes[i % 4] = fma_f64(a[i], b[i], lanes[i % 4]) }
@@ -216,7 +216,7 @@ fn dot_ref_f64(a: []f64, b: []f64) -> f64 {
     return s
 }
 
-fn sum_ref_f64(xs: []f64) -> f64 {
+fn sum_ref_f64(xs: []float) -> float {
     let whole = xs.len() / 4 * 4
     let mut lanes = zero_lanes_f64()
     for i in 0..whole { lanes[i % 4] = lanes[i % 4] + xs[i] }
@@ -227,14 +227,14 @@ fn sum_ref_f64(xs: []f64) -> f64 {
 
 fn max1_f64(x: f64, y: f64) -> f64 => Simd[f64, 1].splat(x).max(Simd[f64, 1].splat(y))[0]
 
-fn max_ref_f64(xs: []f64) -> f64 {
+fn max_ref_f64(xs: []float) -> float {
     let whole = xs.len() / 4 * 4
     if whole == 0 {
         let mut m = xs[0]
         for i in 1..xs.len() { m = max1_f64(m, xs[i]) }
         return m
     }
-    let mut lanes = [f64][]
+    let mut lanes = [float][]
     for l in 0..(4 as int) { lanes.push(xs[l]) }
     for i in 4..whole { lanes[i % 4] = max1_f64(lanes[i % 4], xs[i]) }
     let mut m = lanes[0]
@@ -243,7 +243,7 @@ fn max_ref_f64(xs: []f64) -> f64 {
     return m
 }
 
-fn same_f64(got: f64, want: f64, what: string) {
+fn same_f64(got: float, want: float, what: string) {
     if bits_f64(got) != bits_f64(want) {
         panic(f"{what}: got {got} ({bits_f64(got)}), want {want} ({bits_f64(want)})")
     }
@@ -264,14 +264,14 @@ fn same_f64(got: f64, want: f64, what: string) {
         same_f64(t.sum(), sum_ref_f64(xs[..]), f"sum of {n}")
         same_f64(t.max(), max_ref_f64(xs[..]), f"max of {n}")
     }
-    same_f64(zeros[f64]([0]).sum(), 0.0, "an empty sum")
+    same_f64(zeros[float]([0]).sum(), 0.0, "an empty sum")
     // A NaN is passed over, wherever it is, and -0.0 is below 0.0.
     let mut xs = noise_f64(2 * 4 + 3, 5)
     xs[0] = math.nan()
     xs[4 + 1] = math.nan()
     same_f64(from(xs[..], [xs.len()]).max(), max_ref_f64(xs[..]), "a max over NaNs")
     assert(!math.is_nan(from(xs[..], [xs.len()]).max()), "a NaN is passed over")
-    let z = from[f64]([-0.0, 0.0, -0.0], [3])
+    let z = from[float]([-0.0, 0.0, -0.0], [3])
     same_f64(z.max(), 0.0, "0.0 is above -0.0")
 }
 
@@ -318,7 +318,7 @@ fn same_f64(got: f64, want: f64, what: string) {
         for o in 0..(3 as int) {
             let line = xs[o * n..o * n + n]
             let top = max_ref_f64(line)
-            let mut e = [f64][]
+            let mut e = [float][]
             for x in line { e.push(math.exp(x - top)) }
             let total = sum_ref_f64(e[..])
             for k in 0..n { same_f64(s.data()[o * n + k], e[k] / total, f"softmax [{o}, {k}] of {n}") }
