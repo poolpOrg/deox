@@ -81,17 +81,17 @@ block. What is not: the password and the encoded string, which are
 strings and immutable.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#min_cost"><code>pub let min_cost: size = 4</code></a></li>
-<li><a href="#max_cost"><code>pub let max_cost: size = 31</code></a></li>
-<li><a href="#default_cost"><code>pub let default_cost: size = 12</code></a></li>
-<li><a href="#max_password"><code>pub let max_password: size = 72</code></a></li>
-<li><a href="#salt_size"><code>pub let salt_size: size = 16</code></a></li>
-<li><a href="#hash_with_salt"><code>pub fn hash_with_salt(password: string, cost: size, salt: string) -&gt; string!</code></a></li>
+<li><a href="#min_cost"><code>pub let min_cost: int = 4</code></a></li>
+<li><a href="#max_cost"><code>pub let max_cost: int = 31</code></a></li>
+<li><a href="#default_cost"><code>pub let default_cost: int = 12</code></a></li>
+<li><a href="#max_password"><code>pub let max_password: int = 72</code></a></li>
+<li><a href="#salt_size"><code>pub let salt_size: int = 16</code></a></li>
+<li><a href="#hash_with_salt"><code>pub fn hash_with_salt(password: string, cost: int, salt: string) -&gt; string!</code></a></li>
 <li><a href="#verify"><code>pub fn verify(password: string, encoded: string) -&gt; bool!</code></a></li>
 <li><a href="#verify_truncated"><code>pub fn verify_truncated(password: string, encoded: string) -&gt; bool!</code></a></li>
-<li><a href="#cost_of"><code>pub fn cost_of(encoded: string) -&gt; size!</code></a></li>
-<li><a href="#hash"><code>pub fn hash(password: string, cost: size) -&gt; string!</code></a></li>
-<li><a href="#hash_truncated"><code>pub fn hash_truncated(password: string, cost: size) -&gt; string!</code></a></li>
+<li><a href="#cost_of"><code>pub fn cost_of(encoded: string) -&gt; int!</code></a></li>
+<li><a href="#hash"><code>pub fn hash(password: string, cost: int) -&gt; string!</code></a></li>
+<li><a href="#hash_truncated"><code>pub fn hash_truncated(password: string, cost: int) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -100,24 +100,24 @@ strings and immutable.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="min_cost"><a href="#min_cost">let min_cost</a></h3>
-<pre>pub let min_cost: size = 4</pre>
+<pre>pub let min_cost: int = 4</pre>
 <p>The lowest cost: 2^4 key setups.</p>
 <h3 id="max_cost"><a href="#max_cost">let max_cost</a></h3>
-<pre>pub let max_cost: size = 31</pre>
+<pre>pub let max_cost: int = 31</pre>
 <p>The highest cost the format holds: 2^31 key setups, which is days.</p>
 <h3 id="default_cost"><a href="#default_cost">let default_cost</a></h3>
-<pre>pub let default_cost: size = 12</pre>
+<pre>pub let default_cost: int = 12</pre>
 <p>A cost that takes about a quarter of a second: what <code>password</code>
 compares against.</p>
 <h3 id="max_password"><a href="#max_password">let max_password</a></h3>
-<pre>pub let max_password: size = 72</pre>
+<pre>pub let max_password: int = 72</pre>
 <p>The longest password bcrypt can tell from its prefix, in bytes.</p>
 <h3 id="salt_size"><a href="#salt_size">let salt_size</a></h3>
-<pre>pub let salt_size: size = 16</pre>
+<pre>pub let salt_size: int = 16</pre>
 <p>The size of a salt in bytes.</p>
 <h2>Functions</h2>
 <h3 id="hash_with_salt"><a href="#hash_with_salt">fn hash_with_salt</a></h3>
-<pre>pub fn hash_with_salt(password: string, cost: size, salt: string) -&gt; string!</pre>
+<pre>pub fn hash_with_salt(password: string, cost: int, salt: string) -&gt; string!</pre>
 <p>hash under a salt that is given, 16 bytes: for tests and for
 reproducing a stored hash. A salt must never serve twice
 otherwise.</p>
@@ -134,17 +134,17 @@ done is the cost the string names, up to 2^31 key setups, so check
 <p>verify, with a password longer than 72 bytes cut to its first 72:
 what the library that made a stored hash most likely did.</p>
 <h3 id="cost_of"><a href="#cost_of">fn cost_of</a></h3>
-<pre>pub fn cost_of(encoded: string) -&gt; size!</pre>
+<pre>pub fn cost_of(encoded: string) -&gt; int!</pre>
 <p>The cost an encoded hash was made at, 4 to 31, or the error that
 <code>verify</code> would report for the string: for deciding whether a hash
 is worth verifying and whether it should be replaced.</p>
 <h3 id="hash"><a href="#hash">fn hash</a></h3>
-<pre>pub fn hash(password: string, cost: size) -&gt; string!</pre>
+<pre>pub fn hash(password: string, cost: int) -&gt; string!</pre>
 <p>The bcrypt hash of password at the given cost, 4 to 31, under a
 fresh random salt, as the 60 characters to store: <code>$2b$12$...</code>. A
 password longer than 72 bytes is an error and not cut.</p>
 <h3 id="hash_truncated"><a href="#hash_truncated">fn hash_truncated</a></h3>
-<pre>pub fn hash_truncated(password: string, cost: size) -&gt; string!</pre>
+<pre>pub fn hash_truncated(password: string, cost: int) -&gt; string!</pre>
 <p>hash, with a password longer than 72 bytes cut to its first 72 as
 bcrypt libraries have always done: every password with those 72
 bytes in front then has the same hash. For a system that must keep
@@ -153,11 +153,11 @@ making the hashes it made.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// A cost outside 4 to 31.
-    Cost(got: size)
+    Cost(got: int)
     /// A password longer than 72 bytes, which bcrypt would cut.
-    PasswordTooLong(got: size)
+    PasswordTooLong(got: int)
     /// A salt that is not 16 bytes.
-    SaltLength(got: size)
+    SaltLength(got: int)
     /// A scheme that is not `$2a$`, `$2b$` or `$2y$`; `got` is what
     /// stood between the first two `$`.
     Scheme(got: string)

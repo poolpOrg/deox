@@ -81,36 +81,36 @@ is its own to erase, with <code>subtle.wipe(&amp;h)</code>, and the key string
 itself is never wiped.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#block_size_b"><code>pub let block_size_b: size = 128</code></a></li>
-<li><a href="#digest_size_b"><code>pub let digest_size_b: size = 64</code></a></li>
-<li><a href="#key_size_b"><code>pub let key_size_b: size = 64</code></a></li>
-<li><a href="#salt_size_b"><code>pub let salt_size_b: size = 16</code></a></li>
-<li><a href="#block_size_s"><code>pub let block_size_s: size = 64</code></a></li>
-<li><a href="#digest_size_s"><code>pub let digest_size_s: size = 32</code></a></li>
-<li><a href="#key_size_s"><code>pub let key_size_s: size = 32</code></a></li>
-<li><a href="#salt_size_s"><code>pub let salt_size_s: size = 8</code></a></li>
+<li><a href="#block_size_b"><code>pub let block_size_b: int = 128</code></a></li>
+<li><a href="#digest_size_b"><code>pub let digest_size_b: int = 64</code></a></li>
+<li><a href="#key_size_b"><code>pub let key_size_b: int = 64</code></a></li>
+<li><a href="#salt_size_b"><code>pub let salt_size_b: int = 16</code></a></li>
+<li><a href="#block_size_s"><code>pub let block_size_s: int = 64</code></a></li>
+<li><a href="#digest_size_s"><code>pub let digest_size_s: int = 32</code></a></li>
+<li><a href="#key_size_s"><code>pub let key_size_s: int = 32</code></a></li>
+<li><a href="#salt_size_s"><code>pub let salt_size_s: int = 8</code></a></li>
 <li><a href="#hash_b512"><code>pub let hash_b512: Blake2b = start_b(64, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
 <li><a href="#hash_b384"><code>pub let hash_b384: Blake2b = start_b(48, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
 <li><a href="#hash_b256"><code>pub let hash_b256: Blake2b = start_b(32, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
 <li><a href="#hash_s256"><code>pub let hash_s256: Blake2s = start_s(32, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
 <li><a href="#hash_s224"><code>pub let hash_s224: Blake2s = start_s(28, &#34;&#34;, &#34;&#34;, &#34;&#34;)</code></a></li>
-<li><a href="#params"><code>pub fn params(n: size) -&gt; Params</code></a></li>
-<li><a href="#new_b"><code>pub fn new_b(n: size) -&gt; Blake2b!</code></a></li>
-<li><a href="#new_b_keyed"><code>pub fn new_b_keyed(key: string, n: size) -&gt; Blake2b!</code></a></li>
+<li><a href="#params"><code>pub fn params(n: int) -&gt; Params</code></a></li>
+<li><a href="#new_b"><code>pub fn new_b(n: int) -&gt; Blake2b!</code></a></li>
+<li><a href="#new_b_keyed"><code>pub fn new_b_keyed(key: string, n: int) -&gt; Blake2b!</code></a></li>
 <li><a href="#new_b_with"><code>pub fn new_b_with(p: Params) -&gt; Blake2b!</code></a></li>
 <li><a href="#sum_b"><code>pub fn sum_b(data: string) -&gt; string</code></a></li>
 <li><a href="#hex_sum_b"><code>pub fn hex_sum_b(data: string) -&gt; string</code></a></li>
 <li><a href="#sum_b256"><code>pub fn sum_b256(data: string) -&gt; string</code></a></li>
 <li><a href="#hex_sum_b256"><code>pub fn hex_sum_b256(data: string) -&gt; string</code></a></li>
-<li><a href="#sum_b_len"><code>pub fn sum_b_len(data: string, n: size) -&gt; string!</code></a></li>
-<li><a href="#keyed_b"><code>pub fn keyed_b(key: string, data: string, n: size) -&gt; string!</code></a></li>
-<li><a href="#new_s"><code>pub fn new_s(n: size) -&gt; Blake2s!</code></a></li>
-<li><a href="#new_s_keyed"><code>pub fn new_s_keyed(key: string, n: size) -&gt; Blake2s!</code></a></li>
+<li><a href="#sum_b_len"><code>pub fn sum_b_len(data: string, n: int) -&gt; string!</code></a></li>
+<li><a href="#keyed_b"><code>pub fn keyed_b(key: string, data: string, n: int) -&gt; string!</code></a></li>
+<li><a href="#new_s"><code>pub fn new_s(n: int) -&gt; Blake2s!</code></a></li>
+<li><a href="#new_s_keyed"><code>pub fn new_s_keyed(key: string, n: int) -&gt; Blake2s!</code></a></li>
 <li><a href="#new_s_with"><code>pub fn new_s_with(p: Params) -&gt; Blake2s!</code></a></li>
 <li><a href="#sum_s"><code>pub fn sum_s(data: string) -&gt; string</code></a></li>
 <li><a href="#hex_sum_s"><code>pub fn hex_sum_s(data: string) -&gt; string</code></a></li>
-<li><a href="#sum_s_len"><code>pub fn sum_s_len(data: string, n: size) -&gt; string!</code></a></li>
-<li><a href="#keyed_s"><code>pub fn keyed_s(key: string, data: string, n: size) -&gt; string!</code></a></li>
+<li><a href="#sum_s_len"><code>pub fn sum_s_len(data: string, n: int) -&gt; string!</code></a></li>
+<li><a href="#keyed_s"><code>pub fn keyed_s(key: string, data: string, n: int) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -125,8 +125,8 @@ itself is never wiped.</p>
 <li><a href="#Blake2b.sum"><code>pub fn (h: Blake2b) sum() -&gt; string</code></a></li>
 <li><a href="#Blake2b.sum_into"><code>pub fn (h: Blake2b) sum_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Blake2b.hex_sum"><code>pub fn (h: Blake2b) hex_sum() -&gt; string</code></a></li>
-<li><a href="#Blake2b.block_size"><code>pub fn (h: Blake2b) block_size() -&gt; size</code></a></li>
-<li><a href="#Blake2b.digest_size"><code>pub fn (h: Blake2b) digest_size() -&gt; size</code></a></li>
+<li><a href="#Blake2b.block_size"><code>pub fn (h: Blake2b) block_size() -&gt; int</code></a></li>
+<li><a href="#Blake2b.digest_size"><code>pub fn (h: Blake2b) digest_size() -&gt; int</code></a></li>
 </ul>
 </li>
 <li><a href="#Blake2s"><code>pub struct Blake2s { ... }</code></a>
@@ -137,35 +137,35 @@ itself is never wiped.</p>
 <li><a href="#Blake2s.sum"><code>pub fn (h: Blake2s) sum() -&gt; string</code></a></li>
 <li><a href="#Blake2s.sum_into"><code>pub fn (h: Blake2s) sum_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Blake2s.hex_sum"><code>pub fn (h: Blake2s) hex_sum() -&gt; string</code></a></li>
-<li><a href="#Blake2s.block_size"><code>pub fn (h: Blake2s) block_size() -&gt; size</code></a></li>
-<li><a href="#Blake2s.digest_size"><code>pub fn (h: Blake2s) digest_size() -&gt; size</code></a></li>
+<li><a href="#Blake2s.block_size"><code>pub fn (h: Blake2s) block_size() -&gt; int</code></a></li>
+<li><a href="#Blake2s.digest_size"><code>pub fn (h: Blake2s) digest_size() -&gt; int</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="block_size_b"><a href="#block_size_b">let block_size_b</a></h3>
-<pre>pub let block_size_b: size = 128</pre>
+<pre>pub let block_size_b: int = 128</pre>
 <p>The size in bytes of the blocks BLAKE2b works on.</p>
 <h3 id="digest_size_b"><a href="#digest_size_b">let digest_size_b</a></h3>
-<pre>pub let digest_size_b: size = 64</pre>
+<pre>pub let digest_size_b: int = 64</pre>
 <p>The longest digest of BLAKE2b in bytes, and the size of <code>sum_b</code>&#39;s.</p>
 <h3 id="key_size_b"><a href="#key_size_b">let key_size_b</a></h3>
-<pre>pub let key_size_b: size = 64</pre>
+<pre>pub let key_size_b: int = 64</pre>
 <p>The longest key of BLAKE2b in bytes.</p>
 <h3 id="salt_size_b"><a href="#salt_size_b">let salt_size_b</a></h3>
-<pre>pub let salt_size_b: size = 16</pre>
+<pre>pub let salt_size_b: int = 16</pre>
 <p>The longest salt, and the longest personalisation, of BLAKE2b.</p>
 <h3 id="block_size_s"><a href="#block_size_s">let block_size_s</a></h3>
-<pre>pub let block_size_s: size = 64</pre>
+<pre>pub let block_size_s: int = 64</pre>
 <p>The size in bytes of the blocks BLAKE2s works on.</p>
 <h3 id="digest_size_s"><a href="#digest_size_s">let digest_size_s</a></h3>
-<pre>pub let digest_size_s: size = 32</pre>
+<pre>pub let digest_size_s: int = 32</pre>
 <p>The longest digest of BLAKE2s in bytes, and the size of <code>sum_s</code>&#39;s.</p>
 <h3 id="key_size_s"><a href="#key_size_s">let key_size_s</a></h3>
-<pre>pub let key_size_s: size = 32</pre>
+<pre>pub let key_size_s: int = 32</pre>
 <p>The longest key of BLAKE2s in bytes.</p>
 <h3 id="salt_size_s"><a href="#salt_size_s">let salt_size_s</a></h3>
-<pre>pub let salt_size_s: size = 8</pre>
+<pre>pub let salt_size_s: int = 8</pre>
 <p>The longest salt, and the longest personalisation, of BLAKE2s.</p>
 <h3 id="hash_b512"><a href="#hash_b512">let hash_b512</a></h3>
 <pre>pub let hash_b512: <a href="#Blake2b">Blake2b</a> = start_b(64, &#34;&#34;, &#34;&#34;, &#34;&#34;)</pre>
@@ -189,14 +189,14 @@ that take any hash.</p>
 that take any hash.</p>
 <h2>Functions</h2>
 <h3 id="params"><a href="#params">fn params</a></h3>
-<pre>pub fn params(n: size) -&gt; <a href="#Params">Params</a></pre>
+<pre>pub fn params(n: int) -&gt; <a href="#Params">Params</a></pre>
 <p>The parameters of a plain hash with a digest of n bytes: no key, no
 salt and no personalisation.</p>
 <h3 id="new_b"><a href="#new_b">fn new_b</a></h3>
-<pre>pub fn new_b(n: size) -&gt; <a href="#Blake2b">Blake2b</a>!</pre>
+<pre>pub fn new_b(n: int) -&gt; <a href="#Blake2b">Blake2b</a>!</pre>
 <p>A fresh BLAKE2b hasher with a digest of n bytes, 1 to 64.</p>
 <h3 id="new_b_keyed"><a href="#new_b_keyed">fn new_b_keyed</a></h3>
-<pre>pub fn new_b_keyed(key: string, n: size) -&gt; <a href="#Blake2b">Blake2b</a>!</pre>
+<pre>pub fn new_b_keyed(key: string, n: int) -&gt; <a href="#Blake2b">Blake2b</a>!</pre>
 <p>A fresh BLAKE2b hasher in the keyed mode, a MAC with a tag of n
 bytes under a key of 1 to 64 bytes. An empty key gives the plain
 hash.</p>
@@ -218,19 +218,19 @@ which is not the first half of <code>sum_b</code>.</p>
 <pre>pub fn hex_sum_b256(data: string) -&gt; string</pre>
 <p>sum_b256 in lowercase hex.</p>
 <h3 id="sum_b_len"><a href="#sum_b_len">fn sum_b_len</a></h3>
-<pre>pub fn sum_b_len(data: string, n: size) -&gt; string!</pre>
+<pre>pub fn sum_b_len(data: string, n: int) -&gt; string!</pre>
 <p>The BLAKE2b digest of data with a length of n bytes, 1 to 64.</p>
 <h3 id="keyed_b"><a href="#keyed_b">fn keyed_b</a></h3>
-<pre>pub fn keyed_b(key: string, data: string, n: size) -&gt; string!</pre>
+<pre>pub fn keyed_b(key: string, data: string, n: int) -&gt; string!</pre>
 <p>The keyed BLAKE2b hash of data under key, as n raw bytes: a MAC.
 The key is 1 to 64 bytes, n is 1 to 64. Compare tags with
 <code>subtle.equal</code>. The hasher, which holds the key, is wiped before
 the function returns.</p>
 <h3 id="new_s"><a href="#new_s">fn new_s</a></h3>
-<pre>pub fn new_s(n: size) -&gt; <a href="#Blake2s">Blake2s</a>!</pre>
+<pre>pub fn new_s(n: int) -&gt; <a href="#Blake2s">Blake2s</a>!</pre>
 <p>A fresh BLAKE2s hasher with a digest of n bytes, 1 to 32.</p>
 <h3 id="new_s_keyed"><a href="#new_s_keyed">fn new_s_keyed</a></h3>
-<pre>pub fn new_s_keyed(key: string, n: size) -&gt; <a href="#Blake2s">Blake2s</a>!</pre>
+<pre>pub fn new_s_keyed(key: string, n: int) -&gt; <a href="#Blake2s">Blake2s</a>!</pre>
 <p>A fresh BLAKE2s hasher in the keyed mode, a MAC with a tag of n
 bytes under a key of 1 to 32 bytes. An empty key gives the plain
 hash.</p>
@@ -245,10 +245,10 @@ range is an error.</p>
 <pre>pub fn hex_sum_s(data: string) -&gt; string</pre>
 <p>The BLAKE2s-256 digest of data in lowercase hex.</p>
 <h3 id="sum_s_len"><a href="#sum_s_len">fn sum_s_len</a></h3>
-<pre>pub fn sum_s_len(data: string, n: size) -&gt; string!</pre>
+<pre>pub fn sum_s_len(data: string, n: int) -&gt; string!</pre>
 <p>The BLAKE2s digest of data with a length of n bytes, 1 to 32.</p>
 <h3 id="keyed_s"><a href="#keyed_s">fn keyed_s</a></h3>
-<pre>pub fn keyed_s(key: string, data: string, n: size) -&gt; string!</pre>
+<pre>pub fn keyed_s(key: string, data: string, n: int) -&gt; string!</pre>
 <p>The keyed BLAKE2s hash of data under key, as n raw bytes: a MAC.
 The key is 1 to 32 bytes, n is 1 to 32. The hasher, which holds the
 key, is wiped before the function returns.</p>
@@ -256,14 +256,14 @@ key, is wiped before the function returns.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// A digest of `got` bytes, where the function gives 1 to `max`.
-    DigestSize(got: size, max: size)
+    DigestSize(got: int, max: int)
     /// A key of `got` bytes, where the function takes at most `max`.
-    KeyLength(got: size, max: size)
+    KeyLength(got: int, max: int)
     /// A salt of `got` bytes, where the function takes at most `max`.
-    SaltLength(got: size, max: size)
+    SaltLength(got: int, max: int)
     /// A personalisation of `got` bytes, where the function takes at
     /// most `max`.
-    PersonLength(got: size, max: size)
+    PersonLength(got: int, max: int)
 }</pre>
 <p>What can be wrong with the parameters of a hash.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -275,7 +275,7 @@ key, is wiped before the function returns.</p>
 <pre>pub struct Params {
     /// The length of the digest in bytes: 1 to 64 for BLAKE2b, 1 to 32
     /// for BLAKE2s.
-    pub size: size
+    pub size: int
     /// The key of the keyed mode, a MAC; empty for a plain hash.
     pub key: string
     /// A salt of up to 16 bytes (8 for BLAKE2s), padded with zeros;
@@ -331,12 +331,12 @@ unchanged.</p>
 </div>
 <h4 id="Blake2b.block_size"><a href="#Blake2b.block_size">fn (Blake2b) block_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) block_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) block_size() -&gt; int</pre>
 <p>The size in bytes of the blocks this hash works on: 128.</p>
 </div>
 <h4 id="Blake2b.digest_size"><a href="#Blake2b.digest_size">fn (Blake2b) digest_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) digest_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Blake2b">Blake2b</a>) digest_size() -&gt; int</pre>
 <p>The size in bytes of the digest <code>sum</code> returns.</p>
 </div>
 <h3 id="Blake2s"><a href="#Blake2s">struct Blake2s</a></h3>
@@ -382,12 +382,12 @@ unchanged.</p>
 </div>
 <h4 id="Blake2s.block_size"><a href="#Blake2s.block_size">fn (Blake2s) block_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) block_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) block_size() -&gt; int</pre>
 <p>The size in bytes of the blocks this hash works on: 64.</p>
 </div>
 <h4 id="Blake2s.digest_size"><a href="#Blake2s.digest_size">fn (Blake2s) digest_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) digest_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Blake2s">Blake2s</a>) digest_size() -&gt; int</pre>
 <p>The size in bytes of the digest <code>sum</code> returns.</p>
 </div>
 </main>

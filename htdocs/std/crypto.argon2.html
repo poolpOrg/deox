@@ -91,13 +91,13 @@ strings and immutable, and the BLAKE2b states that absorbed them,
 which are copies on the stack.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#version"><code>pub let version: size = 0x13</code></a></li>
-<li><a href="#params"><code>pub fn params(kind: Kind, time: size, memory_kib: size, parallelism: size) -&gt; Params</code></a></li>
-<li><a href="#id"><code>pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</code></a></li>
-<li><a href="#i"><code>pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</code></a></li>
-<li><a href="#d"><code>pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</code></a></li>
-<li><a href="#check"><code>pub fn check(p: Params, n: size) -&gt; ()!</code></a></li>
-<li><a href="#derive"><code>pub fn derive(p: Params, password: string, salt: string, n: size) -&gt; string!</code></a></li>
+<li><a href="#version"><code>pub let version: int = 0x13</code></a></li>
+<li><a href="#params"><code>pub fn params(kind: Kind, time: int, memory_kib: int, parallelism: int) -&gt; Params</code></a></li>
+<li><a href="#id"><code>pub fn id(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -&gt; string!</code></a></li>
+<li><a href="#i"><code>pub fn i(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -&gt; string!</code></a></li>
+<li><a href="#d"><code>pub fn d(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -&gt; string!</code></a></li>
+<li><a href="#check"><code>pub fn check(p: Params, n: int) -&gt; ()!</code></a></li>
+<li><a href="#derive"><code>pub fn derive(p: Params, password: string, salt: string, n: int) -&gt; string!</code></a></li>
 <li><a href="#Kind"><code>pub enum Kind { ... }</code></a>
 <ul>
 <li><a href="#Kind.name"><code>pub fn (k: Kind) name() -&gt; string</code></a></li>
@@ -112,32 +112,32 @@ which are copies on the stack.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="version"><a href="#version">let version</a></h3>
-<pre>pub let version: size = 0x13</pre>
+<pre>pub let version: int = 0x13</pre>
 <p>The version of Argon2 this computes: 0x13, which is 1.3.</p>
 <h2>Functions</h2>
 <h3 id="params"><a href="#params">fn params</a></h3>
-<pre>pub fn params(kind: <a href="#Kind">Kind</a>, time: size, memory_kib: size, parallelism: size) -&gt; <a href="#Params">Params</a></pre>
+<pre>pub fn params(kind: <a href="#Kind">Kind</a>, time: int, memory_kib: int, parallelism: int) -&gt; <a href="#Params">Params</a></pre>
 <p>Parameters with no secret and no associated data, and the lanes
 computed by tasks.</p>
 <h3 id="id"><a href="#id">fn id</a></h3>
-<pre>pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</pre>
+<pre>pub fn id(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -&gt; string!</pre>
 <p>n bytes of Argon2id from password and salt, by <code>time</code> passes over
 <code>memory_kib</code> KiB in <code>parallelism</code> lanes: <code>argon2.id(password, salt,
 3, 65536, 4, 32)</code>. A parameter out of range is an error.</p>
 <h3 id="i"><a href="#i">fn i</a></h3>
-<pre>pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</pre>
+<pre>pub fn i(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -&gt; string!</pre>
 <p>n bytes of Argon2i, whose memory accesses never depend on the
 password. Use <code>id</code> unless something names this one.</p>
 <h3 id="d"><a href="#d">fn d</a></h3>
-<pre>pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -&gt; string!</pre>
+<pre>pub fn d(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -&gt; string!</pre>
 <p>n bytes of Argon2d, whose memory accesses depend on the password
 throughout. Use <code>id</code> unless something names this one.</p>
 <h3 id="check"><a href="#check">fn check</a></h3>
-<pre>pub fn check(p: <a href="#Params">Params</a>, n: size) -&gt; ()!</pre>
+<pre>pub fn check(p: <a href="#Params">Params</a>, n: int) -&gt; ()!</pre>
 <p>Whether p and a tag of n bytes are within the ranges of the RFC,
 without computing anything: what <code>derive</code> checks first.</p>
 <h3 id="derive"><a href="#derive">fn derive</a></h3>
-<pre>pub fn derive(p: <a href="#Params">Params</a>, password: string, salt: string, n: size) -&gt; string!</pre>
+<pre>pub fn derive(p: <a href="#Params">Params</a>, password: string, salt: string, n: int) -&gt; string!</pre>
 <p>n bytes of Argon2 from password and salt under the parameters p:
 the tag, as raw bytes. A parameter out of the ranges of the RFC is
 an error, and nothing is computed. The call fills <code>p.memory_kib</code>
@@ -163,17 +163,17 @@ of the RFC.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// A pass count of zero, or above 2^32 - 1.
-    Time(got: size)
+    Time(got: int)
     /// Fewer than 8 KiB of memory per lane, or more than 2^32 - 1 KiB:
     /// `got` was asked for with `lanes` lanes.
-    Memory(got: size, lanes: size)
+    Memory(got: int, lanes: int)
     /// No lanes, or more than 2^24 - 1.
-    Parallelism(got: size)
+    Parallelism(got: int)
     /// A tag shorter than 4 bytes or longer than 2^32 - 1.
-    TagLength(got: size)
+    TagLength(got: int)
     /// A password, salt, secret or associated data longer than
     /// 2^32 - 1 bytes; `what` names it.
-    InputTooLong(what: string, got: size)
+    InputTooLong(what: string, got: int)
 }</pre>
 <p>What can be wrong with a request.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -186,12 +186,12 @@ of the RFC.</p>
     /// Which Argon2.
     pub kind: <a href="#Kind">Kind</a>
     /// The number of passes over the memory, at least 1.
-    pub time: size
+    pub time: int
     /// The memory to fill, in KiB: at least 8 per lane. It is rounded
     /// down to a multiple of four blocks per lane.
-    pub memory_kib: size
+    pub memory_kib: int
     /// The number of lanes, at least 1.
-    pub parallelism: size
+    pub parallelism: int
     /// A secret key mixed in, a pepper kept apart from the stored
     /// hashes; empty for none.
     pub secret: string

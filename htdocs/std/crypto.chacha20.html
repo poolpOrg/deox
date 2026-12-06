@@ -83,10 +83,10 @@ A Cipher held in a local is wiped where its scope ends; the key, a
 string, is not.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
-<li><a href="#nonce_size"><code>pub let nonce_size: size = 12</code></a></li>
-<li><a href="#nonce_size_x"><code>pub let nonce_size_x: size = 24</code></a></li>
-<li><a href="#block_size"><code>pub let block_size: size = 64</code></a></li>
+<li><a href="#key_size"><code>pub let key_size: int = 32</code></a></li>
+<li><a href="#nonce_size"><code>pub let nonce_size: int = 12</code></a></li>
+<li><a href="#nonce_size_x"><code>pub let nonce_size_x: int = 24</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: int = 64</code></a></li>
 <li><a href="#new"><code>pub fn new(key: string, nonce: string, counter: u32) -&gt; Cipher!</code></a></li>
 <li><a href="#new_x"><code>pub fn new_x(key: string, nonce: string, counter: u32) -&gt; Cipher!</code></a></li>
 <li><a href="#xor"><code>pub fn xor(key: string, nonce: string, counter: u32, data: string) -&gt; string!</code></a></li>
@@ -101,24 +101,24 @@ string, is not.</p>
 <li><a href="#Cipher"><code>pub struct Cipher { ... }</code></a>
 <ul>
 <li><a href="#Cipher.xor"><code>pub fn (c: mut Cipher) xor(data: string) -&gt; string!</code></a></li>
-<li><a href="#Cipher.keystream"><code>pub fn (c: mut Cipher) keystream(n: size) -&gt; string!</code></a></li>
+<li><a href="#Cipher.keystream"><code>pub fn (c: mut Cipher) keystream(n: int) -&gt; string!</code></a></li>
 <li><a href="#Cipher.seek"><code>pub fn (c: mut Cipher) seek(counter: u32)</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="key_size"><a href="#key_size">let key_size</a></h3>
-<pre>pub let key_size: size = 32</pre>
+<pre>pub let key_size: int = 32</pre>
 <p>The size of a key in bytes.</p>
 <h3 id="nonce_size"><a href="#nonce_size">let nonce_size</a></h3>
-<pre>pub let nonce_size: size = 12</pre>
+<pre>pub let nonce_size: int = 12</pre>
 <p>The size of a nonce in bytes.</p>
 <h3 id="nonce_size_x"><a href="#nonce_size_x">let nonce_size_x</a></h3>
-<pre>pub let nonce_size_x: size = 24</pre>
+<pre>pub let nonce_size_x: int = 24</pre>
 <p>The size in bytes of the longer nonce of XChaCha20, that <code>new_x</code> and
 <code>xor_x</code> take.</p>
 <h3 id="block_size"><a href="#block_size">let block_size</a></h3>
-<pre>pub let block_size: size = 64</pre>
+<pre>pub let block_size: int = 64</pre>
 <p>The size in bytes of a block of the keystream.</p>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
@@ -161,10 +161,10 @@ and a 12-byte nonce; <code>new_x</code> applies it.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The key is not 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The nonce does not have the length the function takes; `got` is
     /// its length.
-    NonceLength(got: size)
+    NonceLength(got: int)
     /// The data would pass the last of the 2^32 blocks of keystream
     /// that one key and nonce give.
     CounterOverflow
@@ -194,7 +194,7 @@ up. When data would pass the last block the result is
 <h4 id="Cipher.keystream"><a href="#Cipher.keystream">fn (Cipher) keystream</a></h4>
 <div class="method">
 <pre>@noblock
-pub fn (c: mut <a href="#Cipher">Cipher</a>) keystream(n: size) -&gt; string!</pre>
+pub fn (c: mut <a href="#Cipher">Cipher</a>) keystream(n: int) -&gt; string!</pre>
 <p>The next n bytes of the keystream themselves, which is <code>xor</code> of n
 zero bytes.</p>
 </div>

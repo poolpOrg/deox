@@ -99,12 +99,12 @@ which of its checks failed.</p>
 <pre>pub enum Error {
     /// The key-encryption key is not 16, 24 or 32 bytes; `got` is its
     /// length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The input is not a length the operation takes: for `wrap`, 16
     /// bytes or more and a multiple of 8; for `wrap_pad`, 1 byte or
     /// more; for the unwraps, what the wraps return. `got` is its
     /// length.
-    InputLength(got: size)
+    InputLength(got: int)
     /// The wrapped value is not one the wrap made under this key: the
     /// key, the form or the value is wrong. Which check failed is not
     /// said.

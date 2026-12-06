@@ -67,10 +67,10 @@ make it constant-time, and the key and the state are not wiped from
 memory.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#digest_size"><code>pub let digest_size: size = 32</code></a></li>
-<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
-<li><a href="#block_size"><code>pub let block_size: size = 64</code></a></li>
-<li><a href="#chunk_size"><code>pub let chunk_size: size = 1024</code></a></li>
+<li><a href="#digest_size"><code>pub let digest_size: int = 32</code></a></li>
+<li><a href="#key_size"><code>pub let key_size: int = 32</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: int = 64</code></a></li>
+<li><a href="#chunk_size"><code>pub let chunk_size: int = 1024</code></a></li>
 <li><a href="#hash"><code>pub let hash: Hasher = new()</code></a></li>
 <li><a href="#new"><code>pub fn new() -&gt; Hasher</code></a></li>
 <li><a href="#new_keyed"><code>pub fn new_keyed(key: string) -&gt; Hasher!</code></a></li>
@@ -79,7 +79,7 @@ memory.</p>
 <li><a href="#hex_sum"><code>pub fn hex_sum(data: string) -&gt; string</code></a></li>
 <li><a href="#keyed"><code>pub fn keyed(key: string, data: string) -&gt; string!</code></a></li>
 <li><a href="#derive_key"><code>pub fn derive_key(context: string, material: string) -&gt; string</code></a></li>
-<li><a href="#derive_key_len"><code>pub fn derive_key_len(context: string, material: string, n: size) -&gt; string</code></a></li>
+<li><a href="#derive_key_len"><code>pub fn derive_key_len(context: string, material: string, n: int) -&gt; string</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -93,16 +93,16 @@ memory.</p>
 <li><a href="#Hasher.sum"><code>pub fn (h: Hasher) sum() -&gt; string</code></a></li>
 <li><a href="#Hasher.sum_into"><code>pub fn (h: Hasher) sum_into(out: mut [64]u8)</code></a></li>
 <li><a href="#Hasher.hex_sum"><code>pub fn (h: Hasher) hex_sum() -&gt; string</code></a></li>
-<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; size</code></a></li>
-<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; size</code></a></li>
-<li><a href="#Hasher.sum_len"><code>pub fn (h: Hasher) sum_len(n: size) -&gt; string</code></a></li>
+<li><a href="#Hasher.block_size"><code>pub fn (h: Hasher) block_size() -&gt; int</code></a></li>
+<li><a href="#Hasher.digest_size"><code>pub fn (h: Hasher) digest_size() -&gt; int</code></a></li>
+<li><a href="#Hasher.sum_len"><code>pub fn (h: Hasher) sum_len(n: int) -&gt; string</code></a></li>
 <li><a href="#Hasher.xof"><code>pub fn (h: Hasher) xof() -&gt; Output</code></a></li>
 </ul>
 </li>
 <li><a href="#Output"><code>pub struct Output { ... }</code></a>
 <ul>
-<li><a href="#Output.take"><code>pub fn (o: mut Output) take(n: size) -&gt; string</code></a></li>
-<li><a href="#Output.read"><code>pub fn (o: mut Output) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Output.take"><code>pub fn (o: mut Output) take(n: int) -&gt; string</code></a></li>
+<li><a href="#Output.read"><code>pub fn (o: mut Output) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Output.seek"><code>pub fn (o: mut Output) seek(to: u64)</code></a></li>
 <li><a href="#Output.position"><code>pub fn (o: Output) position() -&gt; u64</code></a></li>
 </ul>
@@ -110,16 +110,16 @@ memory.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="digest_size"><a href="#digest_size">let digest_size</a></h3>
-<pre>pub let digest_size: size = 32</pre>
+<pre>pub let digest_size: int = 32</pre>
 <p>The size of the default digest in bytes.</p>
 <h3 id="key_size"><a href="#key_size">let key_size</a></h3>
-<pre>pub let key_size: size = 32</pre>
+<pre>pub let key_size: int = 32</pre>
 <p>The size of a key for the keyed mode in bytes.</p>
 <h3 id="block_size"><a href="#block_size">let block_size</a></h3>
-<pre>pub let block_size: size = 64</pre>
+<pre>pub let block_size: int = 64</pre>
 <p>The size in bytes of the blocks the compression function works on.</p>
 <h3 id="chunk_size"><a href="#chunk_size">let chunk_size</a></h3>
-<pre>pub let chunk_size: size = 1024</pre>
+<pre>pub let chunk_size: int = 1024</pre>
 <p>The size in bytes of the chunks at the leaves of the hash tree.</p>
 <h3 id="hash"><a href="#hash">let hash</a></h3>
 <pre>pub let hash: <a href="#Hasher">Hasher</a> = new()</pre>
@@ -157,13 +157,13 @@ must be exactly 32 bytes. Compare tags with <code>hmac.equal</code>.</p>
 names. The material must already be secret and high in entropy,
 such as another key: this is not a password hash.</p>
 <h3 id="derive_key_len"><a href="#derive_key_len">fn derive_key_len</a></h3>
-<pre>pub fn derive_key_len(context: string, material: string, n: size) -&gt; string</pre>
+<pre>pub fn derive_key_len(context: string, material: string, n: int) -&gt; string</pre>
 <p>derive_key with an output of n bytes.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The key is not 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
 }</pre>
 <p>What can be wrong with a key.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -212,18 +212,18 @@ The hasher is unchanged.</p>
 </div>
 <h4 id="Hasher.block_size"><a href="#Hasher.block_size">fn (Hasher) block_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) block_size() -&gt; int</pre>
 <p>The size in bytes of the blocks the compression function works on:
 64. It is what HMAC pads its key to.</p>
 </div>
 <h4 id="Hasher.digest_size"><a href="#Hasher.digest_size">fn (Hasher) digest_size</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) digest_size() -&gt; int</pre>
 <p>The size in bytes of the digest <code>sum</code> returns: 32.</p>
 </div>
 <h4 id="Hasher.sum_len"><a href="#Hasher.sum_len">fn (Hasher) sum_len</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_len(n: size) -&gt; string</pre>
+<pre>pub fn (h: <a href="#Hasher">Hasher</a>) sum_len(n: int) -&gt; string</pre>
 <p>The first n bytes of the output for everything fed so far, for any
 n: <code>sum_len(32)</code> is <code>sum()</code>, and a shorter output is the start of a
 longer one. The hasher is unchanged and can take more.</p>
@@ -245,13 +245,13 @@ of its own accord, so read a counted number of bytes from it and
 do not hand it to <code>io.read_all</code>.</p>
 <h4 id="Output.take"><a href="#Output.take">fn (Output) take</a></h4>
 <div class="method">
-<pre>pub fn (o: mut <a href="#Output">Output</a>) take(n: size) -&gt; string</pre>
+<pre>pub fn (o: mut <a href="#Output">Output</a>) take(n: int) -&gt; string</pre>
 <p>The next n bytes of the output. The stream ends 2^64 - 1 bytes
 from its start, and only there is the result shorter than n.</p>
 </div>
 <h4 id="Output.read"><a href="#Output.read">fn (Output) read</a></h4>
 <div class="method">
-<pre>pub fn (o: mut <a href="#Output">Output</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (o: mut <a href="#Output">Output</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>take, as the io.Reader interface spells it: max bytes each time,
 never fewer before the end of the stream and never an error.</p>
 </div>

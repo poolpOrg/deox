@@ -105,7 +105,7 @@ a time, each round applied to all of them before the next, so that
 the instructions of different blocks overlap.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#block_size"><code>pub let block_size: size = 16</code></a></li>
+<li><a href="#block_size"><code>pub let block_size: int = 16</code></a></li>
 <li><a href="#new"><code>pub fn new(key: string) -&gt; Cipher!</code></a></li>
 <li><a href="#ctr"><code>pub fn ctr(key: string, iv: string, data: string) -&gt; string!</code></a></li>
 <li><a href="#cbc_encrypt"><code>pub fn cbc_encrypt(key: string, iv: string, plaintext: string) -&gt; string!</code></a></li>
@@ -127,7 +127,7 @@ the instructions of different blocks overlap.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="block_size"><a href="#block_size">let block_size</a></h3>
-<pre>pub let block_size: size = 16</pre>
+<pre>pub let block_size: int = 16</pre>
 <p>The size of a block in bytes, which is also the size of an IV.</p>
 <h2>Functions</h2>
 <h3 id="new"><a href="#new">fn new</a></h3>
@@ -147,13 +147,13 @@ or AES-256.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The key is not 16, 24 or 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The IV or the counter block is not 16 bytes long; `got` is its
     /// length.
-    IvLength(got: size)
+    IvLength(got: int)
     /// The input is not one block, or for CBC decryption not a whole
     /// number of blocks and at least one; `got` is its length.
-    BlockLength(got: size)
+    BlockLength(got: int)
     /// The plaintext that CBC decryption found does not end in PKCS#7
     /// padding: the key, the IV or the ciphertext is wrong. Which byte
     /// was wrong is deliberately not said.

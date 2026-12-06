@@ -87,10 +87,10 @@ then ends. Opening authenticates the ciphertext where it is, and only
 then decrypts it the same way.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
-<li><a href="#nonce_size"><code>pub let nonce_size: size = 12</code></a></li>
-<li><a href="#nonce_size_x"><code>pub let nonce_size_x: size = 24</code></a></li>
-<li><a href="#overhead"><code>pub let overhead: size = 16</code></a></li>
+<li><a href="#key_size"><code>pub let key_size: int = 32</code></a></li>
+<li><a href="#nonce_size"><code>pub let nonce_size: int = 12</code></a></li>
+<li><a href="#nonce_size_x"><code>pub let nonce_size_x: int = 24</code></a></li>
+<li><a href="#overhead"><code>pub let overhead: int = 16</code></a></li>
 <li><a href="#seal"><code>pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 <li><a href="#open"><code>pub fn open(key: string, nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 <li><a href="#seal_x"><code>pub fn seal_x(key: string, nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
@@ -100,16 +100,16 @@ then decrypts it the same way.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="key_size"><a href="#key_size">let key_size</a></h3>
-<pre>pub let key_size: size = 32</pre>
+<pre>pub let key_size: int = 32</pre>
 <p>The size of a key in bytes.</p>
 <h3 id="nonce_size"><a href="#nonce_size">let nonce_size</a></h3>
-<pre>pub let nonce_size: size = 12</pre>
+<pre>pub let nonce_size: int = 12</pre>
 <p>The size of a nonce of ChaCha20-Poly1305 in bytes.</p>
 <h3 id="nonce_size_x"><a href="#nonce_size_x">let nonce_size_x</a></h3>
-<pre>pub let nonce_size_x: size = 24</pre>
+<pre>pub let nonce_size_x: int = 24</pre>
 <p>The size of a nonce of XChaCha20-Poly1305 in bytes.</p>
 <h3 id="overhead"><a href="#overhead">let overhead</a></h3>
-<pre>pub let overhead: size = 16</pre>
+<pre>pub let overhead: int = 16</pre>
 <p>How many bytes longer than the plaintext a sealed message is: the
 size of the tag.</p>
 <h2>Functions</h2>

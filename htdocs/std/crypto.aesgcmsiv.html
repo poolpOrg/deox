@@ -73,9 +73,9 @@ not depend on where it differs. The keys and the plaintext are not
 wiped from memory.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
-<li><a href="#nonce_size"><code>pub let nonce_size: size = 12</code></a></li>
-<li><a href="#overhead"><code>pub let overhead: size = 16</code></a></li>
+<li><a href="#key_size"><code>pub let key_size: int = 32</code></a></li>
+<li><a href="#nonce_size"><code>pub let nonce_size: int = 12</code></a></li>
+<li><a href="#overhead"><code>pub let overhead: int = 16</code></a></li>
 <li><a href="#new"><code>pub fn new(key: string) -&gt; Result[Cipher, aead.Error]</code></a></li>
 <li><a href="#seal"><code>pub fn seal(key: string, nonce: string, plaintext: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
 <li><a href="#open"><code>pub fn open(key: string, nonce: string, sealed: string, aad: string) -&gt; Result[string, aead.Error]</code></a></li>
@@ -90,14 +90,14 @@ wiped from memory.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="key_size"><a href="#key_size">let key_size</a></h3>
-<pre>pub let key_size: size = 32</pre>
+<pre>pub let key_size: int = 32</pre>
 <p>The size of a key in bytes for AES-256-GCM-SIV; <code>seal</code> and <code>new</code>
 also take keys of 16 bytes, for AES-128-GCM-SIV.</p>
 <h3 id="nonce_size"><a href="#nonce_size">let nonce_size</a></h3>
-<pre>pub let nonce_size: size = 12</pre>
+<pre>pub let nonce_size: int = 12</pre>
 <p>The size of a nonce in bytes.</p>
 <h3 id="overhead"><a href="#overhead">let overhead</a></h3>
-<pre>pub let overhead: size = 16</pre>
+<pre>pub let overhead: int = 16</pre>
 <p>How many bytes longer than the plaintext a sealed message is: the
 size of the tag.</p>
 <h2>Functions</h2>
