@@ -1833,6 +1833,10 @@
             "named": true
           },
           {
+            "type": "asm_statement",
+            "named": true
+          },
+          {
             "type": "assignment_statement",
             "named": true
           },

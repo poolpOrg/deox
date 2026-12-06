@@ -1173,6 +1173,28 @@ Each step is one pull request, with its tests.
    grammar: `extern "c" fn ... asm { }` and `extern "interrupt" fn`,
    the checks above but `sym` and `const`. Tests: an err file with
    each refusal; the two front ends agree; `deox fmt` prints it.
+
+   *Done.* `FuncDecl.Asm` holds the blocks of a function written
+   `fn ... asm { }`, read by both parsers and printed by both
+   formatters as an `asm` statement's are; the tree-sitter grammar
+   takes it. internal/checker/asmfunc.go holds the declaration to what
+   this section says: the convention stated, `"c"` or `"interrupt"`
+   (an entry has no parameters and no result, and a call of one is
+   refused); a top-level function, not generic, not variadic, without
+   `@inline`, and without `@nopanic` or `@realtime`; one block per
+   architecture and one for the target; no operands; options
+   `noreturn` and `switches` only; a `clobber` of a register C's
+   convention keeps refused unless the block says `switches`, any
+   clobber refused in an entry, and a register the compiled code
+   around a block keeps for itself (`rbx`, `x19`, the stack pointer)
+   nameable here. A `{name}` in a template is refused until step 3
+   gives it `sym` and `const`. **Neither backend emits such a function
+   yet:** a program that declares one checks, and a build of it is
+   refused by name, saying to keep the `.S` file for now, rather than
+   built without it. Tested by internal/checker/testdata/err/asmfunc.dx,
+   every refusal above; `TestAsmFunc` in internal/parser; the golden
+   pair asmfunc of internal/format, which the comparison of the two
+   formatters reads too; and a case of the grammar's corpus.
 2. **Both backends, amd64 and arm64, `"c"`.** Test: a program that
    runs two contexts on two stacks, each switching to the other a
    thousand times, with every kept register holding a value it checks
