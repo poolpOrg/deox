@@ -497,6 +497,9 @@ The user's answers to the questions this page first left open:
     checker is to leave out of a function's reach a closure that is
     only stored, passed to an `own fn` parameter and never called
     there, and the example above will then be accepted as written.
+    The rule, its cases and its open choices are designed in
+    docs/effects.md, "A closure that is handed over" (#918), for the
+    user's review; `ui.task_for` goes or stays by its choice 4.
   - `ui.stop()` ends the loop and `run` returns the state. A task that
     is still running then is left to end, and what it sends is
     dropped: the page's tasks are started as a promise's are, outside
