@@ -1,0 +1,9 @@
+fn add_bonus(scores: mut List[int], bonus: int) {
+    for i in 0..scores.len() { scores[i] += bonus }
+}
+
+fn main() {
+    let mut scores = [12, 18, 9]
+    add_bonus(scores, 2)
+    println(f"{scores}")
+}

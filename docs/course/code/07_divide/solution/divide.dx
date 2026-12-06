@@ -1,0 +1,14 @@
+/// What a division can fail with.
+enum MathError {
+    DivideByZero
+}
+
+/// divide returns a divided by b, and an error when b is zero.
+fn divide(a: int, b: int) -> Result[int, MathError] {
+    if b == 0 { return Err(DivideByZero) }
+    return Ok(a / b)
+}
+
+/// percent returns how many hundredths of whole part is: percent(1, 4)
+/// is 25. It fails as divide does, when whole is zero.
+fn percent(part: int, whole: int) -> Result[int, MathError] => Ok(divide(part * 100, whole)?)

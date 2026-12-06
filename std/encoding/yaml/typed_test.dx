@@ -4,7 +4,9 @@ struct Step {
     name: string?
     uses: string?
     run: string?
-    with: Value
+    // with is a keyword, so the key is a tag's.
+    @tag("yaml", "with")
+    inputs: Value
 }
 
 fn (s: Step) to_yaml() -> Value => to_value(s)
@@ -62,14 +64,14 @@ jobs:
     let job = from_value[Job](test)?
     assert(job.runs_on == "ubuntu-latest" && (job.timeout or 0) == 30 && job.steps.len() == 2, "a tagged key, an Option and a List of structs")
     let second = job.steps.get(1) or panic("no second step")
-    assert((second.run or "") == "go build ./...\ngo test ./...\n" && second.uses.is_none() && second.with.is_null(), "an Option absent, and a Value that is null")
+    assert((second.run or "") == "go build ./...\ngo test ./...\n" && second.uses.is_none() && second.inputs.is_null(), "an Option absent, and a Value that is null")
     return Ok
 }
 
 @test fn a_struct_is_written_and_read_back() -> ()! {
     let mut steps = [Step][]
-    steps.push(Step{ name: Some("lint"), uses: None, run: Some("make lint\n"), with: Value.Null })
-    steps.push(Step{ name: None, uses: Some("actions/cache@v4"), run: None, with: parse("path: ~/.cache\nkey: 'on'")? })
+    steps.push(Step{ name: Some("lint"), uses: None, run: Some("make lint\n"), inputs: Value.Null })
+    steps.push(Step{ name: None, uses: Some("actions/cache@v4"), run: None, inputs: parse("path: ~/.cache\nkey: 'on'")? })
     let job = Job{ runs_on: "ubuntu-latest", timeout: None, steps: steps }
     let out = encode(job)
     let want = "runs-on: ubuntu-latest\nsteps:\n  - name: lint\n    run: |\n      make lint\n    with: null\n  - uses: actions/cache@v4\n    with:\n      path: ~/.cache\n      key: \"on\"\n"

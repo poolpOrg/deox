@@ -19,7 +19,7 @@
 //
 //   let re = regex.compile(r"(\w+)@(\w+)\.com")?
 //   re.is_match(line)
-//   if let Some(m) = re.find(line) { print(m.text(line)) }
+//   if let Some(m) = re.find(line) { println(m.text(line)) }
 //
 // Where no thread is in flight, the machine skips to where a match can
 // start: the next occurrence of the bytes every match begins with, or
@@ -827,10 +827,8 @@ pub fn (re: Regex) find_all(text: string) -> List[Match] {
     return out
 }
 
-/// text with every match replaced by with.
-pub fn (re: Regex) replace(text: string, with: string) -> string {
-    return re.replace_with(text, fn(m) => with)
-}
+/// text with every match replaced by `by`.
+pub fn (re: Regex) replace(text: string, by: string) -> string => re.replace_with(text, fn(m) => by)
 
 /// text with every match replaced by what f makes of it.
 pub fn (re: Regex) replace_with(text: string, f: fn(Match) -> string) -> string {

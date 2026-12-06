@@ -199,11 +199,11 @@ pub fn fixed(x: f64, d: int) -> string {
 
 // s without the zeros that end its decimals, nor a point left last.
 fn trimmed(s: string) -> string {
-    if !strings.contains(s, ".") { return s.copy() }
+    if !strings.contains(s, ".") { return s }
     let mut n = s.len()
     while s[n - 1] == '0' { n -= 1 }
     if s[n - 1] == '.' { n -= 1 }
-    return s[0..n].copy()
+    return s[0..n]
 }
 
 /// The labels of linear ticks: each the shortest decimal that tells

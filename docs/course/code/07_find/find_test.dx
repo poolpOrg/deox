@@ -1,0 +1,18 @@
+@test fn finds_where_a_name_is() {
+    assert(position(["ada", "grace", "edsger"], "grace") == Some(1), "position of grace")
+    assert(position(["ada", "grace", "edsger"], "ada") == Some(0), "position of ada")
+}
+
+@test fn a_name_not_there_has_no_position() {
+    assert(position(["ada", "grace"], "alan") == None, "position of alan")
+}
+
+@test fn finds_the_name_after() {
+    assert(after(["ada", "grace", "edsger"], "grace") == Some("edsger"), "after grace")
+}
+
+@test fn nothing_follows_the_last() => assert(after(["ada", "grace"], "grace") == None, "after the last")
+
+@test fn nothing_follows_a_name_not_there() {
+    assert(after(["ada", "grace"], "alan") == None, "after alan")
+}

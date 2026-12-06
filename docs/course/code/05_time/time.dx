@@ -1,0 +1,16 @@
+/// A time of day, on a 24-hour clock.
+struct Time {
+    hour: int
+    minute: int
+}
+
+/// format writes the time with two digits each: "09:05".
+fn (t: Time) format() -> string {
+    panic("todo: format")
+}
+
+/// later returns the time so many minutes after t. After 23:59 comes
+/// 00:00.
+fn (t: Time) later(minutes: int) -> Time {
+    panic("todo: later")
+}

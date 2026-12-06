@@ -107,7 +107,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
         }
     }
     assert(cases == 22, f"{cases} tensors in testdata/fft.txt")
-    print(f"tensors: {cases}, worst {worst_all}")
+    println(f"tensors: {cases}, worst {worst_all}")
 }
 
 // Each line of an axis, transformed alone by the scalar plan of its

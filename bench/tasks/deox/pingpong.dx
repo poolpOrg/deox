@@ -3,7 +3,7 @@
 import "task"
 import "time"
 
-fn pinger(a: own chan int, b: own chan int, n: int) {
+fn pinger(a: chan int, b: chan int, n: int) {
     for i in 0..n {
         a <- i
         let _ = <-b or break
@@ -17,8 +17,8 @@ fn main() {
     let a = chan int()
     let b = chan int()
     let tasks = task.group()
-    let (pa, pb) = (a.copy(), b.copy())
-    tasks.start(fn() { pinger(pa.copy(), pb.copy(), rounds) })
+    let (pa, pb) = (a, b)
+    tasks.start(fn() { pinger(pa, pb, rounds) })
     let t0 = time.now()
     for _ in 0..rounds {
         let v = <-a or break
@@ -30,12 +30,12 @@ fn main() {
     let out = chan int(1024)
     let t1 = time.now()
     for _ in 0..n {
-        let o = out.copy()
+        let o = out
         tasks.start(fn() { one(o) })
     }
     let mut sum = 0
     for _ in 0..n { sum += <-out or 0 }
     let storm = time.millis(time.now() - t1)
-    print(f"pingpong {rounds} round trips: {pingpong} ms")
-    print(f"spawn storm {n} tasks: {storm} ms (sum {sum})")
+    println(f"pingpong {rounds} round trips: {pingpong} ms")
+    println(f"spawn storm {n} tasks: {storm} ms (sum {sum})")
 }
