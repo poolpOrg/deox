@@ -173,7 +173,7 @@ fn in_order_f64(a: Tensor[f64], b: Tensor[f64]) -> Tensor[f64] {
             let line = xs[o * n..o * n + n]
             let top = max_ref_f32(line)
             let mut e = List[f32]()
-            for x in line { e.push(math.exp((x - top) as f64) as f32) }
+            for x in line { e.push(math.exp_f32(x - top)) }
             let total = sum_ref_f32(e[..])
             for k in 0..n { same_f32(s.data()[o * n + k], e[k] / total, f"softmax [{o}, {k}] of {n}") }
         }
