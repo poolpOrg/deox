@@ -42,7 +42,7 @@ yet. What is missing, concretely:
 
 Writing this found two gaps in the language, both small. A type
 parameter bounded by `numeric` cannot be copied, though every type
-that meets the bound is a number: `fn full[T: numeric](n: size, x: T)`
+that meets the bound is a number: `fn full[T: numeric](n: int, x: T)`
 cannot push `x` twice ("T cannot be copied; it owns a unique
 resource"), so a numeric parameter is written `T: numeric + trivial`
 everywhere. And it has no zero: `T()` is "T has no default value",

@@ -294,7 +294,7 @@ keeps every effect. A callback C calls is checked as any function is.
 
 The standard library's 352 `@builtin` declarations are the runtime's
 foreign functions, annotated the same way by hand: `@noalloc @nopanic
-@builtin pub fn (l: List[T]) len() -> size`. A wrong one is a bug in
+@builtin pub fn (l: List[T]) len() -> int`. A wrong one is a bug in
 the runtime, which the sanitizer mode (below) is there to catch.
 
 ## Both backends
