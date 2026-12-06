@@ -34,7 +34,7 @@ fn main() {
     finish(c)             // c is gone
     print(label(spare))   // spare is not
 
-    let mut words = List[string]()
+    let mut words = [string][]
     words.push("borrow")
     words.push("own")
     {
