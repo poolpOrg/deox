@@ -50,12 +50,21 @@ fn (l: mut Listener) capture(input: []f32, channels: int) {
     assert(c.samples == c.blocks * 384, f"{c.samples} samples in {c.blocks} blocks of 192 frames of 2")
 }
 
-@test fn a_dropped_stream_stops() {
+// Opens an output stream and drops it at once, while it is starting.
+fn open_and_drop() {
     let cfg = Config{ rate: 48000, channels: 2, frames: 192, device: "" }
-    match output(cfg, Counter{ blocks: 0, samples: 0 }) {
-        Ok(_)  => { }
+    let stream = match output(cfg, Counter{ blocks: 0, samples: 0 }) {
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
+    eprint(f"drop: opened, {stream.blocks()} blocks so far")
+}
+
+// The lines say how far a run that hangs got: in the drop, or after
+// it, when the process ends.
+@test fn a_dropped_stream_stops() {
+    open_and_drop()
+    eprint("drop: stopped and closed")
 }
 
 @test fn a_device_by_name_is_refused() {
