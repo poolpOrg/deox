@@ -46,7 +46,11 @@ fails when it errors or touches a hand-written file.
   GitHub's, so a link written for GitHub lands on the same heading.
 - `examples/`: each example's page and its source as it is, and
   `index.json`, the list the playground offers with whether each
-  program builds for the browser.
+  program builds for the browser. The list also holds the programs the
+  tutorial and the reference show (a block tied to a file by
+  `file=`, `part=` or `fails=`, as `internal/tutorial` reads them),
+  and each such block gets a button that opens its program in the
+  playground, with the arguments of its first `output=` block.
 - `install.sh`: a copy of the installer.
 
 Nothing on the site links to GitHub for what the repository holds;
