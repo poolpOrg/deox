@@ -67,5 +67,5 @@ fn main() {
     let held = Holder{ e: es[0], h: h, p: p, n: 4 }
     table[3] = 9
     flag += 1
-    print(f"{sum(g)} {es[0].ptr.limit} {es[1].ptr.base} {es[1].tail[2]} {h.len} {p.b} {table[3]} {flag} {answer} {add_one(1)} {count(held)}")
+    println(f"{sum(g)} {es[0].ptr.limit} {es[1].ptr.base} {es[1].tail[2]} {h.len} {p.b} {table[3]} {flag} {answer} {add_one(1)} {count(held)}")
 }

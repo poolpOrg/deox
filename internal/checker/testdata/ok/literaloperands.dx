@@ -24,15 +24,15 @@ fn (a: Big) equals(b: Big) -> bool => a.x.equals(b.x)
 fn main() {
     let big: Big = 1 << 200
     let n = big * 3 + 1
-    print(n.x.format())
+    println(n.x.format())
     let m = 2 * big
-    print(m.x.format())
+    println(m.x.format())
     let zero: Big = 0
-    print(f"{zero == 0} {big == 0} {0 != big} {n == 4820814132776970826625886277023487807566608981348378505904129}")
+    println(f"{zero == 0} {big == 0} {0 != big} {n == 4820814132776970826625886277023487807566608981348378505904129}")
     let mut sum: Big = 0
     for i in 0..10 {
         sum = sum + 340282366920938463463374607431768211456
         discard i
     }
-    print(sum.x.format())
+    println(sum.x.format())
 }

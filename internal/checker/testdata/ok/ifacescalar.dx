@@ -11,7 +11,7 @@ struct Loud {
 }
 
 fn (l: Loud) title() -> string => f"loud {l.name}"
-fn (l: own Loud) drop() => print(f"drop {l.name}")
+fn (l: own Loud) drop() => println(f"drop {l.name}")
 
 struct Trip {
     far: Meters
@@ -42,35 +42,35 @@ fn main() {
     // A scalar read from a place is copied into a box the value owns.
     let k: Named = ms[0]
     let k2: Named = t.far
-    print(f"{show(k)} {show(k2)} {show(ms[1])} {show(t.near)}")
+    println(f"{show(k)} {show(k2)} {show(ms[1])} {show(t.near)}")
     let j: Named = if ms.len() > 1 { ms[1] } else { t.near }
-    print(j.title())
-    print(show(if ms.len() > 5 { same(l) } else { ms[0] }))
-    print(show(if ms.len() > 1 { same(l) } else { ms[0] }))
+    println(j.title())
+    println(show(if ms.len() > 5 { same(l) } else { ms[0] }))
+    println(show(if ms.len() > 1 { same(l) } else { ms[0] }))
     let j2: Named = if ms.len() > 5 { l.copy() } else { ms[0] }
-    print(j2.title())
-    print(f"{either(t, l, 0)} {either(t, l, 1)} {either(t, l, 2)}")
-    print(longest(t).title())
+    println(j2.title())
+    println(f"{either(t, l, 0)} {either(t, l, 1)} {either(t, l, 2)}")
+    println(longest(t).title())
     let mut v: Named = ms[0]
     v = t.near
-    print(v.title())
+    println(v.title())
     ms[0] = 7
-    print(f"{k.title()} {ms[0] as int}")
+    println(f"{k.title()} {ms[0] as int}")
 
     // A result that may be a borrow, then one that is not, in the
     // same slot: the second is the variable's alone to drop.
     let a = f"first{1}"
-    print(f"{count(if ms.len() > 5 { whole(a) } else { f"made{2}" })}")
+    println(f"{count(if ms.len() > 5 { whole(a) } else { f"made{2}" })}")
     let b: string = if ms.len() > 5 { a.copy() } else { f"made{3}" }
     let mut c = f"made{4}"
     c = c + "!"
-    print(f"{b} {c}")
+    println(f"{b} {c}")
 
     // x = x leaves x as it was.
     let mut me = f"self{1}"
     me = me
     let mut mine: Named = Loud{ name: f"self{2}" }
     mine = mine
-    print(f"{me} {mine.title()}")
-    print("end")
+    println(f"{me} {mine.title()}")
+    println("end")
 }
