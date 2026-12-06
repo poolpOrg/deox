@@ -107,7 +107,7 @@ fn calls() {
     let mut a = f"a{1}"
     let b = f"b{2}"
     discard join(a, b, clear(&a))                          // ERROR "a"
-    let kept = pick(a, b)                                  // ERROR "temporary"
+    let kept = pick(a, b)                                  // a value: a copy, not a borrow (ok/tempowner.dx)
     discard kept
     let mut n = 1
     discard sum(n, bump(&n))

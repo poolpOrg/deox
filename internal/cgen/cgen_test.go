@@ -1278,6 +1278,21 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			// A let of a value reached inside a temporary is a copy.
+			file:    "tempelem.dx",
+			wantOut: "2630 two\n",
+		},
+		{
+			// A value read from a temporary handle or resource is a copy.
+			file:    "tempowner.dx",
+			wantOut: "closed 7\nguard 7 after the guard\n1860 plain-3 noisy-4 pushed 5\n",
+		},
+		{
+			// A block's value read from a block local is a copy.
+			file:    "blockvalue.dx",
+			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
+		},
+		{
 			// A match one arm of which borrows a value and another
 			// makes one is copied where it is taken.
 			file:    "mixedarms.dx",
@@ -2025,6 +2040,9 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/recwide.dx", must: true},
 		{file: "../checker/testdata/ok/xllet.dx", must: true},
 		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
+		{file: "../checker/testdata/ok/tempelem.dx", must: true},
+		{file: "../checker/testdata/ok/tempowner.dx", must: true},
+		{file: "../checker/testdata/ok/blockvalue.dx", must: true},
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},
