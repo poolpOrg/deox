@@ -97,13 +97,13 @@ jobs:
             paths=$(gh api "repos/$REPO/compare/$BEFORE...$AFTER" --jq '.files[].filename') || paths=
           fi
           printf '%s\n' "$paths" | scripts/ci-changes.sh - >> "$GITHUB_OUTPUT"
-          # A change to the website alone tests nothing this job tests:
-          # the pages are published by site.yml, and the tree's guards
-          # would only report what main already is. It passes as it is.
+          # A change to the website alone needs only the website's
+          # check (ci-job site, below): the tree's guards would only
+          # report what main already is.
           if [ -n "$paths" ] && ! printf '%s\n' "$paths" | grep -qv '^htdocs/'; then
             echo "site_only=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
+      - if: steps.changes.outputs.heavy != 'true'
         uses: ./.github/actions/go
         with:
           name: fast
@@ -122,6 +122,10 @@ jobs:
         run: scripts/ci-npm.sh tree-sitter-cli@0.27.2
       - if: steps.changes.outputs.heavy != 'true' && steps.changes.outputs.site_only != 'true'
         run: scripts/test.sh ci-job prose
+      # The website against the tree: htdocs/build.py and htdocs/check.py.
+      # ci.yml's site job runs it for every other change.
+      - if: steps.changes.outputs.heavy != 'true'
+        run: scripts/test.sh ci-job site
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
