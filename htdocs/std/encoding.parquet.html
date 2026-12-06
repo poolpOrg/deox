@@ -71,7 +71,7 @@ of each row group, under no codec, SNAPPY or ZSTD.</p>
 <li><a href="#column"><code>pub fn column(name: string, kind: Kind, optional: bool) -&gt; Column</code></a></li>
 <li><a href="#encode"><code>pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: int = 1048576) -&gt; string!</code></a></li>
 <li><a href="#write"><code>pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_group: int = 1048576) -&gt; ()!</code></a></li>
-<li><a href="#chunk"><code>pub fn chunk(c: Column, values: own Values, valid: own List[bool]) -&gt; Chunk</code></a></li>
+<li><a href="#chunk"><code>pub fn chunk(c: Column, values: Values, valid: List[bool]) -&gt; Chunk</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -107,7 +107,7 @@ to a row group.</p>
 <pre>pub fn write[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W, chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: int = 1048576) -&gt; ()!</pre>
 <p>Writes the file of the chunks to dst, as encode makes it.</p>
 <h3 id="chunk"><a href="#chunk">fn chunk</a></h3>
-<pre>pub fn chunk(c: <a href="#Column">Column</a>, values: own <a href="#Values">Values</a>, valid: own <a href="prelude.html#List">List</a>[bool]) -&gt; <a href="#Chunk">Chunk</a></pre>
+<pre>pub fn chunk(c: <a href="#Column">Column</a>, values: <a href="#Values">Values</a>, valid: <a href="prelude.html#List">List</a>[bool]) -&gt; <a href="#Chunk">Chunk</a></pre>
 <p>A chunk to write: the column, its values, and for each row whether
 it holds a value, empty when every row does.</p>
 <h2>Types</h2>
