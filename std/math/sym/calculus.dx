@@ -157,4 +157,4 @@ pub fn (e: Expr) has(x: Expr) -> bool {
 /// None for one with a symbol, a function or an irrational power. The
 /// canonical form evaluates every rational expression, so that is a
 /// number node.
-pub fn eval_exact(e: Expr) -> Option[rational.Rational] { return num_of(e) }
+pub fn eval_exact(e: Expr) -> rational.Rational? { return num_of(e) }

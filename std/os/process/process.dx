@@ -108,7 +108,7 @@ pub fn (c: Command) start() -> Result[Child, io.Error] {
 // The file a stream names, opened as its stream uses it; None for a
 // stream that names none, and for the null device, which the runtime
 // opens as each system names it.
-fn open_stream(s: Stream, which: int) -> Result[Option[os.File], io.Error] {
+fn open_stream(s: Stream, which: int) -> Result[os.File?, io.Error] {
     return match s {
         File(path)   => {
             if path == "/dev/null" { return Ok(None) }
@@ -127,7 +127,7 @@ fn open_stream(s: Stream, which: int) -> Result[Option[os.File], io.Error] {
 // What the runtime is told of a stream: -1 a pipe, -2 this program's
 // own, -3 the null device, -4 standard output, or the descriptor of
 // the file open_stream opened.
-fn stream_code(s: Stream, which: int, f: Option[os.File]) -> Result[int, io.Error] {
+fn stream_code(s: Stream, which: int, f: os.File?) -> Result[int, io.Error] {
     return match s {
         Pipe    => Ok(-1)
         Inherit => Ok(-2)
@@ -228,7 +228,7 @@ pub fn run(cmd: string, args: List[string]) -> Result[Output, io.Error] {
 }
 
 // await waits for the child in slot, which the task holds.
-fn await(slot: mut Option[Child], out: chan Result[int, io.Error]) {
+fn await(slot: mut Child?, out: chan Result[int, io.Error]) {
     match slot.take() {
         Some(child) => out <- child.wait()
         None        => { }
@@ -331,10 +331,10 @@ fn last_line(s: string) -> string {
 pub struct Pipeline {
     /// The commands, in order.
     pub stages: List[Command]
-    text: Option[string]
+    text: string?
     workdir: string
     vars: List[string]
-    limit: Option[time.Duration]
+    limit: time.Duration?
 }
 
 /// A Pipeline of the commands, in order.
@@ -382,7 +382,7 @@ pub fn (p: own Pipeline) timeout(limit: time.Duration) -> Pipeline {
 
 /// Runs the pipeline, its streams where the stages say, and fails if
 /// any stage did.
-pub fn (p: Pipeline) run() -> Result[(), Error] {
+pub fn (p: Pipeline) run() -> ()! {
     let ran = p.exec(false, true)?
     return p.check(ran)
 }
@@ -390,7 +390,7 @@ pub fn (p: Pipeline) run() -> Result[(), Error] {
 /// Runs the pipeline and gives the last stage's standard output, with
 /// its trailing newlines removed, as `$(...)` removes them; fails if
 /// any stage did.
-pub fn (p: Pipeline) output() -> Result[string, Error] {
+pub fn (p: Pipeline) output() -> string! {
     let ran = p.exec(true, true)?
     p.check(ran)?
     return Ok(strings.trim_right(ran.stdout, "\r\n"))
@@ -398,7 +398,7 @@ pub fn (p: Pipeline) output() -> Result[string, Error] {
 
 /// Runs the pipeline and gives the lines of the last stage's standard
 /// output; fails if any stage did.
-pub fn (p: Pipeline) lines() -> Result[List[string], Error] {
+pub fn (p: Pipeline) lines() -> List[string]! {
     let ran = p.exec(true, true)?
     p.check(ran)?
     return Ok(strings.lines(ran.stdout))
@@ -408,7 +408,7 @@ pub fn (p: Pipeline) lines() -> Result[List[string], Error] {
 /// status is the answer (`grep -q`, `git diff --quiet`): 0, or the
 /// status of the first stage that failed, as under pipefail. Only
 /// failing to start one is an error.
-pub fn (p: Pipeline) status() -> Result[int, Error] {
+pub fn (p: Pipeline) status() -> int! {
     let ran = p.exec(false, true)?
     return Ok(match failed(ran.statuses) {
         Some(i) => ran.statuses[i]
@@ -446,7 +446,7 @@ struct Ran {
 // The first stage that failed: exited with a status other than 0,
 // unless it was a stage before the last that SIGPIPE ended, which a
 // later stage that stopped reading did, as `yes | head -1`.
-fn failed(statuses: List[int]) -> Option[size] {
+fn failed(statuses: List[int]) -> size? {
     for i in 0..statuses.len() {
         let st = statuses[i]
         if st != 0 && !(st == 128 + 13 && i + 1 < statuses.len()) { return Some(i) }
@@ -455,7 +455,7 @@ fn failed(statuses: List[int]) -> Option[size] {
 }
 
 // The first stage's failure as an Error.
-fn (p: Pipeline) check(ran: Ran) -> Result[(), Error] {
+fn (p: Pipeline) check(ran: Ran) -> ()! {
     match failed(ran.statuses) {
         Some(i) => return Err(Exit(program: p.stages[i].cmd.copy(), status: ran.statuses[i], stderr: ran.stderrs[i].copy()))
         None    => return Ok
@@ -469,12 +469,12 @@ let tail_size: size = 4096
 // output when keep_out, and each stage's standard error that is left a
 // pipe: copied to this program's own as it arrives and its end kept
 // when tee, else kept whole. Then waits for them all.
-fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Result[Ran, Error] {
+fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
     let n = p.stages.len()
     if n == 0 { return Err(Io(program: "", err: io.Error.data("a pipeline with no stages"))) }
     let mut kids = List[Child]()
     let mut pids = List[int]()
-    let mut prev: Option[os.File] = None
+    let mut prev: os.File? = None
     for i in 0..n {
         let s = p.stages[i]
         let mut c = command(s.cmd, s.args.copy())
@@ -485,8 +485,8 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Result[Ran, Error] {
         c.stdout = copy_stream(s.stdout)
         c.stderr = copy_stream(s.stderr)
         // The pipe to the next stage, whose write end is this one's.
-        let mut next: Option[os.File] = None
-        let mut write_end: Option[os.File] = None
+        let mut next: os.File? = None
+        let mut write_end: os.File? = None
         if i + 1 < n {
             let ends = match rt_pipe() {
                 Ok(e)    => e
@@ -583,7 +583,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Result[Ran, Error] {
 // the stage's place in the pipeline makes them, prev the read end of
 // the pipe from the stage before and next the write end of the pipe to
 // the stage after. Both are closed here once the stage holds its own.
-fn start_stage(c: Command, first: bool, last: bool, has_text: bool, keep_out: bool, prev: own Option[os.File], next: own Option[os.File]) -> Result[Child, io.Error] {
+fn start_stage(c: Command, first: bool, last: bool, has_text: bool, keep_out: bool, prev: own os.File?, next: own os.File?) -> Result[Child, io.Error] {
     let fin = open_stream(c.stdin, 0)?
     let fout = open_stream(c.stdout, 1)?
     let ferr = open_stream(c.stderr, 2)?

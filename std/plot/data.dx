@@ -17,7 +17,7 @@ struct Binned {
 // The bins of a histogram, counted by stats.histogram: Auto is NumPy's
 // "auto" rule, which std/stats has. What plot refuses it says in its
 // own words first.
-fn count_bins(values: []f64, bins: Bins) -> Result[Binned, Error] {
+fn count_bins(values: []f64, bins: Bins) -> Binned! {
     let mut finite_values: size = 0
     for v in values {
         if finite(v) { finite_values += 1 }
@@ -152,7 +152,7 @@ pub fn (c: own Chart) histogram_of(f: frame.Frame, column: string, bins: Bins) -
 
 // A tensor's points: shape [n] is the values over 0..n, and shape
 // [n, 2] the rows as (x, y).
-fn tensor_points[T: numeric](t: tensor.Tensor[T]) -> Result[(List[f64], List[f64]), Error] {
+fn tensor_points[T: numeric](t: tensor.Tensor[T]) -> (List[f64], List[f64])! {
     let f = t.to[f64]()
     let shape = f.shape()
     let data = f.data()
@@ -177,14 +177,14 @@ fn tensor_points[T: numeric](t: tensor.Tensor[T]) -> Result[(List[f64], List[f64
 
 /// A chart of a line through a tensor's points: shape [n] is the
 /// values over 0..n, and shape [n, 2] the rows as (x, y).
-pub fn line_of_tensor[T: numeric](t: tensor.Tensor[T]) -> Result[Chart, Error] {
+pub fn line_of_tensor[T: numeric](t: tensor.Tensor[T]) -> Chart! {
     let (xs, ys) = tensor_points(t)?
     return Ok(line(xs, ys))
 }
 
 /// A chart of a marker at each of a tensor's points, as line_of_tensor
 /// reads them.
-pub fn scatter_of_tensor[T: numeric](t: tensor.Tensor[T]) -> Result[Chart, Error] {
+pub fn scatter_of_tensor[T: numeric](t: tensor.Tensor[T]) -> Chart! {
     let (xs, ys) = tensor_points(t)?
     return Ok(scatter(xs, ys))
 }

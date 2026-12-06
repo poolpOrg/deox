@@ -176,7 +176,7 @@ fn bdf_cases() -> List[BdfCase] {
     return out
 }
 
-fn run_bdf(c: BdfCase) -> Result[Solution, Error] {
+fn run_bdf(c: BdfCase) -> Solution! {
     let o = options().bdf().tol(c.rtol, c.atol).dense_output()
     if c.name == "robertson" { return solve_jac(rob, rob_jac, 0.0, c.t1, [1.0, 0.0, 0.0], o) }
     if c.name == "vdp" { return solve_jac(van, van_jac, 0.0, c.t1, [2.0, 0.0], o) }

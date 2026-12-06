@@ -291,50 +291,50 @@ fn (r: Reader) left() -> size {
     return r.buf.len() - r.at
 }
 
-fn (r: mut Reader) bytes(n: size, what: string) -> Result[string, Error] {
+fn (r: mut Reader) bytes(n: size, what: string) -> string! {
     if n > r.left() { return Err(alert(decode_error, f"it ends inside {what}")) }
     let s = r.buf[r.at..r.at + n].copy()
     r.at += n
     return Ok(s)
 }
 
-fn (r: mut Reader) u8(what: string) -> Result[u8, Error] {
+fn (r: mut Reader) u8(what: string) -> u8! {
     if r.left() < 1 { return Err(alert(decode_error, f"it ends before {what}")) }
     let b = r.buf[r.at]
     r.at += 1
     return Ok(b)
 }
 
-fn (r: mut Reader) u16(what: string) -> Result[u16, Error] {
+fn (r: mut Reader) u16(what: string) -> u16! {
     if r.left() < 2 { return Err(alert(decode_error, f"it ends inside {what}")) }
     let v = binary.u16_be(r.buf, r.at)
     r.at += 2
     return Ok(v)
 }
 
-fn (r: mut Reader) u24(what: string) -> Result[size, Error] {
+fn (r: mut Reader) u24(what: string) -> size! {
     if r.left() < 3 { return Err(alert(decode_error, f"it ends inside {what}")) }
     let v = (r.buf[r.at] as size << 16) | (r.buf[r.at + 1] as size << 8) | r.buf[r.at + 2] as size
     r.at += 3
     return Ok(v)
 }
 
-fn (r: mut Reader) vec8(what: string) -> Result[string, Error] {
+fn (r: mut Reader) vec8(what: string) -> string! {
     let n = r.u8(what)? as size
     return r.bytes(n, what)
 }
 
-fn (r: mut Reader) vec16(what: string) -> Result[string, Error] {
+fn (r: mut Reader) vec16(what: string) -> string! {
     let n = r.u16(what)? as size
     return r.bytes(n, what)
 }
 
-fn (r: mut Reader) vec24(what: string) -> Result[string, Error] {
+fn (r: mut Reader) vec24(what: string) -> string! {
     let n = r.u24(what)?
     return r.bytes(n, what)
 }
 
-fn (r: Reader) done(what: string) -> Result[(), Error] {
+fn (r: Reader) done(what: string) -> ()! {
     if r.left() != 0 { return Err(alert(decode_error, f"{r.left()} bytes after {what}")) }
     return Ok(())
 }
@@ -346,7 +346,7 @@ struct Ext {
 }
 
 // The extensions of a block, refusing one given twice (RFC 8446 §4.2).
-fn read_exts(block: string) -> Result[List[Ext], Error] {
+fn read_exts(block: string) -> List[Ext]! {
     let mut r = reader(block)
     let mut out = List[Ext]()
     let mut seen = Set[u16]()
@@ -360,7 +360,7 @@ fn read_exts(block: string) -> Result[List[Ext], Error] {
     return Ok(out)
 }
 
-fn find_ext(exts: List[Ext], kind: u16) -> Option[string] {
+fn find_ext(exts: List[Ext], kind: u16) -> string? {
     for e in exts {
         if e.kind == kind { return Some(e.body.copy()) }
     }
@@ -369,7 +369,7 @@ fn find_ext(exts: List[Ext], kind: u16) -> Option[string] {
 
 // A list of u16 in a vector of two-byte length, as supported_groups,
 // signature_algorithms and the suites are.
-fn read_u16s(block: string, what: string) -> Result[List[u16], Error] {
+fn read_u16s(block: string, what: string) -> List[u16]! {
     let mut r = reader(block)
     let body = r.vec16(what)?
     r.done(what)?
@@ -384,7 +384,7 @@ fn read_u16s(block: string, what: string) -> Result[List[u16], Error] {
 }
 
 // The protocols of an ALPN extension (RFC 7301), none of them empty.
-fn read_alpn(block: string) -> Result[List[string], Error] {
+fn read_alpn(block: string) -> List[string]! {
     let mut r = reader(block)
     let mut list = reader(r.vec16("the protocol list")?)
     r.done("the protocol list")?
@@ -417,7 +417,7 @@ struct Hello {
     exts: List[Ext]
 }
 
-fn read_client_hello(body: string) -> Result[Hello, Error] {
+fn read_client_hello(body: string) -> Hello! {
     let mut r = reader(body)
     discard r.u16("the legacy version")?
     let random = r.bytes(32, "the random")?
@@ -488,7 +488,7 @@ pub struct ServerConfig {
 
 /// A server's configuration from a PEM chain, its certificate first,
 /// and the PEM private key of that certificate, unencrypted.
-pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], params: Params) -> Result[ServerConfig, Error] {
+pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], params: Params) -> ServerConfig! {
     let chain = match x509.parse_pem_all(chain_pem) {
         Ok(c)  => c
         Err(e) => return Err(alert(internal_alert, f"the server's chain: {e.message()}"))
@@ -528,7 +528,7 @@ enum Signer {
 pub struct Handshake {
     is_client: bool
     expect: Expect
-    failed: Option[Error]
+    failed: Error?
     events: List[Event]
     next_event: size
     // What the peer sent at each level, not yet a whole message.
@@ -543,12 +543,12 @@ pub struct Handshake {
     roots: x509.Pool
     verify_at: int
     x25519_secret: string
-    p256: Option[ecdh.PrivateKey]
-    peer_key: Option[x509.PublicKey]
-    cert_requested: Option[string]
+    p256: ecdh.PrivateKey?
+    peer_key: x509.PublicKey?
+    cert_requested: string?
     // A server's.
     chain: List[string]
-    signer: Option[Signer]
+    signer: Signer?
     server_alpn: List[string]
     client_name: string
     // Whether to send a CertificateRequest, which only a test does.
@@ -556,7 +556,7 @@ pub struct Handshake {
     // Both's.
     local_params: string
     alpn: string
-    peer_params: Option[Params]
+    peer_params: Params?
     peer_chain: List[x509.Certificate]
 }
 
@@ -597,7 +597,7 @@ fn handshake(is_client: bool, params: Params) -> Handshake {
 /// A client's handshake, its ClientHello ready to poll. An Error is a
 /// configuration that cannot make one: no protocol offered, or a key
 /// share the library could not make.
-pub fn client_handshake(config: own ClientConfig) -> Result[Handshake, Error] {
+pub fn client_handshake(config: own ClientConfig) -> Handshake! {
     if config.alpn.len() == 0 { return Err(alert(internal_alert, "a client offers at least one application protocol")) }
     let mut h = handshake(true, config.params)
     h.name = config.name.copy()
@@ -667,7 +667,7 @@ pub fn client_handshake(config: own ClientConfig) -> Result[Handshake, Error] {
 
 /// A server's handshake, which waits for a ClientHello. An Error is
 /// a key it cannot sign with.
-pub fn server_handshake(config: own ServerConfig) -> Result[Handshake, Error] {
+pub fn server_handshake(config: own ServerConfig) -> Handshake! {
     let mut h = handshake(false, config.params)
     for c in config.chain { h.chain.push(c.der()) }
     if h.chain.len() == 0 { return Err(alert(internal_alert, "a server has a certificate")) }
@@ -717,7 +717,7 @@ fn (h: mut Handshake) send(level: Level, data: own string) {
 
 /// The next thing the handshake has for the connection, or None until
 /// it is fed more.
-pub fn (h: mut Handshake) poll() -> Option[Event] {
+pub fn (h: mut Handshake) poll() -> Event? {
     if h.next_event >= h.events.len() {
         h.events.clear()
         h.next_event = 0
@@ -748,7 +748,7 @@ pub fn (h: Handshake) suite() -> Suite {
 
 /// The peer's transport parameters, once its hello or
 /// EncryptedExtensions carried them.
-pub fn (h: Handshake) peer_params() -> Option[Params] {
+pub fn (h: Handshake) peer_params() -> Params? {
     return h.peer_params.copy()
 }
 
@@ -768,7 +768,7 @@ pub fn (h: Handshake) server_name() -> string {
 /// without gaps: the connection reassembles them. Whole messages are
 /// processed as they arrive and the rest is held. An Error closes the
 /// connection with its code, and every later feed returns it again.
-pub fn (h: mut Handshake) feed(level: Level, data: string) -> Result[(), Error] {
+pub fn (h: mut Handshake) feed(level: Level, data: string) -> ()! {
     if let Some(e) = h.failed { return Err(e.copy()) }
     match h.process(level, data) {
         Ok(_)  => return Ok(())
@@ -789,7 +789,7 @@ fn (h: Handshake) expected_level() -> Level {
     }
 }
 
-fn (h: mut Handshake) process(level: Level, data: string) -> Result[(), Error] {
+fn (h: mut Handshake) process(level: Level, data: string) -> ()! {
     let i = level_index(level)
     let mut buf = h.inbound.remove(i)
     buf = buf + data
@@ -827,7 +827,7 @@ fn level_name(l: Level) -> string {
 }
 
 // One whole message, its header included.
-fn (h: mut Handshake) message(kind: u8, msg: string) -> Result[(), Error] {
+fn (h: mut Handshake) message(kind: u8, msg: string) -> ()! {
     let body = msg[4..].copy()
     match h.expect {
         ClientHello          => {
@@ -880,7 +880,7 @@ fn unexpected(kind: u8, wanted: string) -> Error {
     return alert(unexpected_message, f"handshake message {kind} where {wanted} was due")
 }
 
-fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     let hello = read_client_hello(body)?
     // RFC 9001 §8.4: no middlebox compatibility mode in QUIC.
     if hello.session_id.len() != 0 { return Err(fail(protocol_violation, 0, "a ClientHello with a legacy session ID")) }
@@ -899,7 +899,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> Result[(), E
     }
     if !has13 { return Err(alert(protocol_version, "a ClientHello that does not offer TLS 1.3")) }
 
-    let mut chosen: Option[Suite] = None
+    let mut chosen: Suite? = None
     for s in suites {
         if chosen == None && hello.suites.contains(s) { chosen = suite_of(s) }
     }
@@ -965,8 +965,8 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> Result[(), E
     let mut kr = reader(shares_block)
     let mut shares = reader(kr.vec16("the key shares")?)
     kr.done("the key shares")?
-    let mut x25519_share: Option[string] = None
-    let mut p256_share: Option[string] = None
+    let mut x25519_share: string? = None
+    let mut p256_share: string? = None
     while shares.left() > 0 {
         let group = shares.u16("a share's group")?
         let key = shares.vec16("a key share")?
@@ -1083,7 +1083,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> Result[(), E
 
 // A client's Certificate, after a CertificateRequest: this handshake
 // takes none (RFC 8446 §4.4.2.4 lets a server go on without one).
-fn (h: mut Handshake) on_client_certificate(msg: string, body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_client_certificate(msg: string, body: string) -> ()! {
     let mut r = reader(body)
     let context = r.vec8("the request context")?
     if context.len() != 0 { return Err(alert(illegal_parameter, "a client's Certificate for another request")) }
@@ -1112,7 +1112,7 @@ fn (h: mut Handshake) push_message(flight: mut string, kind: u8, body: string) {
     flight.push(s)
 }
 
-fn (h: Handshake) sign(scheme: u16, content: string) -> Result[string, Error] {
+fn (h: Handshake) sign(scheme: u16, content: string) -> string! {
     let r = match h.signer {
         Some(s) => match s {
             Ed25519(private) => match ed25519.sign(private, content) {
@@ -1136,7 +1136,7 @@ fn (h: Handshake) sign(scheme: u16, content: string) -> Result[string, Error] {
     }
 }
 
-fn (h: mut Handshake) on_client_finished(body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_client_finished(body: string) -> ()! {
     let want = finished_data(h.suite, h.schedule.client_hs, h.transcript)
     if !hmac.equal(want, body) { return Err(alert(decrypt_error, "the client's Finished does not verify")) }
     h.expect = Expect.Done
@@ -1144,7 +1144,7 @@ fn (h: mut Handshake) on_client_finished(body: string) -> Result[(), Error] {
     return Ok(())
 }
 
-fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     let mut r = reader(body)
     let version = r.u16("the legacy version")?
     let random = r.bytes(32, "the random")?
@@ -1204,7 +1204,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> Result[(), E
     return Ok(())
 }
 
-fn (h: mut Handshake) on_encrypted_extensions(msg: string, body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_encrypted_extensions(msg: string, body: string) -> ()! {
     let mut r = reader(body)
     let exts = read_exts(r.vec16("the extensions")?)?
     r.done("EncryptedExtensions")?
@@ -1232,7 +1232,7 @@ fn (h: mut Handshake) on_encrypted_extensions(msg: string, body: string) -> Resu
     return Ok(())
 }
 
-fn (h: mut Handshake) on_certificate_request(msg: string, body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_certificate_request(msg: string, body: string) -> ()! {
     let mut r = reader(body)
     let context = r.vec8("the request context")?
     discard r.vec16("the extensions")?
@@ -1245,7 +1245,7 @@ fn (h: mut Handshake) on_certificate_request(msg: string, body: string) -> Resul
 
 // The certificates of a Certificate message's body (RFC 8446 §4.4.2),
 // as DER, the sender's first.
-fn read_certificate(body: string) -> Result[List[string], Error] {
+fn read_certificate(body: string) -> List[string]! {
     let mut r = reader(body)
     let context = r.vec8("the request context")?
     if context.len() != 0 { return Err(alert(illegal_parameter, "a server's Certificate with a request context")) }
@@ -1261,7 +1261,7 @@ fn read_certificate(body: string) -> Result[List[string], Error] {
     return Ok(out)
 }
 
-fn (h: mut Handshake) on_certificate(msg: string, body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_certificate(msg: string, body: string) -> ()! {
     let ders = read_certificate(body)?
     if ders.len() == 0 { return Err(alert(decode_error, "a server's Certificate with no certificate")) }
     let mut chain = List[x509.Certificate]()
@@ -1300,7 +1300,7 @@ fn verify_alert(e: x509.Error) -> u64 {
     }
 }
 
-fn (h: mut Handshake) on_certificate_verify(msg: string, body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_certificate_verify(msg: string, body: string) -> ()! {
     let mut r = reader(body)
     let scheme = r.u16("the signature scheme")?
     let sig = r.vec16("the signature")?
@@ -1316,7 +1316,7 @@ fn (h: mut Handshake) on_certificate_verify(msg: string, body: string) -> Result
     return Ok(())
 }
 
-fn (h: mut Handshake) on_server_finished(msg: string, body: string) -> Result[(), Error] {
+fn (h: mut Handshake) on_server_finished(msg: string, body: string) -> ()! {
     let want = finished_data(h.suite, h.schedule.server_hs, h.transcript)
     if !hmac.equal(want, body) { return Err(alert(decrypt_error, "the server's Finished does not verify")) }
     h.transcript = h.transcript + msg

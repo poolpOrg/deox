@@ -60,7 +60,7 @@ pub struct Binomial {
 }
 
 /// The binomial distribution; n must be at least 0 and p in [0, 1].
-pub fn binomial(n: int, p: f64) -> Result[Binomial, Error] {
+pub fn binomial(n: int, p: f64) -> Binomial! {
     if n < 0 { return Err(bad("n", n as f64)) }
     if !is_prob(p) { return Err(bad("p", p)) }
     return Ok(Binomial{ n: n, p: p })
@@ -193,7 +193,7 @@ pub struct Poisson {
 }
 
 /// The Poisson distribution; lambda must be positive and finite.
-pub fn poisson(lambda: f64) -> Result[Poisson, Error] {
+pub fn poisson(lambda: f64) -> Poisson! {
     if !(lambda > 0.0 && lambda < math.inf()) { return Err(bad("lambda", lambda)) }
     return Ok(Poisson{ lambda: lambda })
 }

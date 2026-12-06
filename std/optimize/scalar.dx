@@ -39,7 +39,7 @@ pub fn (o: own RootScalarOptions) with_max_iter(n: size) -> RootScalarOptions {
 /// Brent's method, as SciPy's brentq: inverse quadratic interpolation
 /// or the secant where it is safe, bisection where not. Panics on an
 /// `xtol` at most 0 or an `rtol` below 4 ε.
-pub fn root_scalar(f: fn(f64) -> f64, a: f64, b: f64, opts: RootScalarOptions = root_scalar_options()) -> Result[Scalar, Error] {
+pub fn root_scalar(f: fn(f64) -> f64, a: f64, b: f64, opts: RootScalarOptions = root_scalar_options()) -> Scalar! {
     if !(opts.xtol > 0.0) {
         panic(f"optimize: an xtol of {opts.xtol}: it is above 0")
     }
@@ -164,7 +164,7 @@ pub fn (o: own MinScalarOptions) with_max_evals(n: size) -> MinScalarOptions {
 /// with parabolic steps, as SciPy's minimize_scalar with the bounded
 /// method (fminbound). Its iterations are its evaluations, as SciPy
 /// counts them. Panics on bounds not finite or a > b.
-pub fn minimize_scalar(f: fn(f64) -> f64, x1: f64, x2: f64, opts: MinScalarOptions = minimize_scalar_options()) -> Result[Scalar, Error] {
+pub fn minimize_scalar(f: fn(f64) -> f64, x1: f64, x2: f64, opts: MinScalarOptions = minimize_scalar_options()) -> Scalar! {
     if !finite(x1) || !finite(x2) {
         panic(f"optimize: bounds of {x1} and {x2}: they are finite")
     }

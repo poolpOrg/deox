@@ -27,7 +27,7 @@ pub enum Suite {
 /// The suite of TLS's code for it, such as 0x1301, or None for one
 /// QUIC does not use (TLS_AES_128_CCM_8_SHA256 is not allowed, §5.3,
 /// and TLS_AES_128_CCM_SHA256 is not offered).
-pub fn suite_of(code: u16) -> Option[Suite] {
+pub fn suite_of(code: u16) -> Suite? {
     return match code {
         0x1301 => Some(Suite.Aes128Gcm)
         0x1302 => Some(Suite.Aes256Gcm)
@@ -217,7 +217,7 @@ fn (k: Keys) seal(nonce: string, plaintext: string, aad: string) -> string {
     }
 }
 
-fn (k: Keys) open(nonce: string, sealed: string, aad: string) -> Option[string] {
+fn (k: Keys) open(nonce: string, sealed: string, aad: string) -> string? {
     let r = match k.seal {
         Gcm(c)      => c.open(nonce, sealed, aad)
         Chacha(key) => chacha20poly1305.open(key, nonce, sealed, aad)
@@ -232,7 +232,7 @@ fn (k: Keys) open(nonce: string, sealed: string, aad: string) -> Option[string] 
 /// for twice the packets in flight, counted from the largest the peer
 /// acknowledged, or from 0 when it acknowledged none. RFC 9000's
 /// Appendix A.2.
-pub fn pn_len(pn: u64, largest_acked: Option[u64]) -> size {
+pub fn pn_len(pn: u64, largest_acked: u64?) -> size {
     let unacked = match largest_acked {
         Some(l) => if pn > l { pn - l } else { 1 }
         None    => pn + 1
@@ -253,7 +253,7 @@ pub fn pn_len(pn: u64, largest_acked: Option[u64]) -> size {
 /// given the largest this side processed in the space, or None before
 /// the first (§17.1): the one nearest to the next expected. RFC 9000's
 /// Appendix A.3.
-pub fn decode_pn(largest: Option[u64], truncated: u64, pn_len: size) -> u64 {
+pub fn decode_pn(largest: u64?, truncated: u64, pn_len: size) -> u64 {
     let expected = match largest {
         Some(l) => l + 1
         None    => 0
@@ -318,7 +318,7 @@ pub fn (p: Packet) key_phase() -> bool {
 /// reason to drop the packet, as RFC 9001 §5.5 has it, not to close
 /// the connection: one too short to sample, or one that does not open
 /// under k. A Retry or a Version Negotiation has no protection.
-pub fn unprotect(k: Keys, datagram: string, h: Header, largest: Option[u64]) -> Result[Packet, Error] {
+pub fn unprotect(k: Keys, datagram: string, h: Header, largest: u64?) -> Packet! {
     if h.kind == PacketType.Retry || h.kind == PacketType.VersionNegotiation || h.kind == PacketType.Unsupported {
         panic("quic: only an Initial, 0-RTT, Handshake or 1-RTT packet is protected")
     }

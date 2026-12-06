@@ -42,7 +42,7 @@ fn ended(r: Result[string, io.Error]) -> bool {
     }
 }
 
-@test fn a_nudge_ends_a_read_and_not_the_connection() -> Result[(), Error] {
+@test fn a_nudge_ends_a_read_and_not_the_connection() -> ()! {
     let mut srv = server()
     srv.header_timeout = 40 * time.millisecond
     let keeper = srv.keeper()

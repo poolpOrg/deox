@@ -42,19 +42,19 @@ pub fn (e: Error) message() -> string {
 /// trusting the system's roots; the whole within
 /// opts.handshake_timeout, past which it fails with websocket's
 /// Timeout.
-pub fn dial(target: string, opts: websocket.Options) -> Result[websocket.Conn, Error] {
+pub fn dial(target: string, opts: websocket.Options) -> websocket.Conn! {
     return dial_ctx(context.background(), target, opts, tls.config())
 }
 
 /// dial with a Config of the caller's: other roots, a client
 /// certificate. The name verified is the URL's host unless the Config
 /// names one.
-pub fn dial_with(target: string, opts: websocket.Options, config: tls.Config) -> Result[websocket.Conn, Error] {
+pub fn dial_with(target: string, opts: websocket.Options, config: tls.Config) -> websocket.Conn! {
     return dial_ctx(context.background(), target, opts, config)
 }
 
 /// dial_with, given up with websocket's Cancelled once ctx is done.
-pub fn dial_ctx(ctx: context.Context, target: string, opts: websocket.Options, config: tls.Config) -> Result[websocket.Conn, Error] {
+pub fn dial_ctx(ctx: context.Context, target: string, opts: websocket.Options, config: tls.Config) -> websocket.Conn! {
     let u = match url.parse(target) {
         Ok(u)  => u
         Err(e) => return Err(WebSocket(err: websocket.Error.Url(what: e.message())))
@@ -95,7 +95,7 @@ fn cancelled(e: Error) -> bool {
     }
 }
 
-fn dial_within(limit: context.Context, u: url.Url, target: string, opts: websocket.Options, config: tls.Config) -> Result[websocket.Conn, Error] {
+fn dial_within(limit: context.Context, u: url.Url, target: string, opts: websocket.Options, config: tls.Config) -> websocket.Conn! {
     let addr = f"{u.host}:{if u.port != 0 { u.port } else { 443 }}"
     // The connection keeps watching the limit through the two
     // handshakes; the WebSocket connection replaces it afterwards.

@@ -227,7 +227,7 @@ pub fn (p: MPoly) div_rem(d: MPoly) -> (MPoly, MPoly) {
 }
 
 /// p / d when d divides p exactly, else None.
-pub fn (p: MPoly) divide(d: MPoly) -> Option[MPoly] {
+pub fn (p: MPoly) divide(d: MPoly) -> MPoly? {
     let (q, r) = p.div_rem(d)
     if !r.is_zero() { return None }
     return Some(q)

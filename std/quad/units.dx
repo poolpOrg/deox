@@ -49,7 +49,7 @@ pub struct QuadIn[V: unit] {
 /// `quad` over units, with `options_in()` for SciPy's defaults: f of unit Y on a variable of unit X, from a to
 /// b, its integral in Y * X. An `Error`'s numbers are the integral's,
 /// in Y * X, as plain numbers, as std/ode's errors carry times.
-pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -> Result[QuadIn[Y * X], Error] {
+pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -> QuadIn[Y * X]! {
     let o = Options{ epsabs: opts.epsabs as f64, epsrel: opts.epsrel, limit: opts.limit }
     let q = quad(fn(x: f64) -> f64 { return f(x as f64[X]) as f64 }, a as f64, b as f64, o)?
     return Ok(QuadIn[Y * X]{ value: q.value as f64[Y * X], error: q.error as f64[Y * X], evals: q.evals, intervals: q.intervals })

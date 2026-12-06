@@ -153,7 +153,7 @@ fn every_frame() -> List[Frame] {
     let mut ranges = List[AckRange]()
     ranges.push(AckRange{ gap: 0, len: 5 })
     ranges.push(AckRange{ gap: 900, len: 80 })
-    let no_ecn: Option[Ecn] = None
+    let no_ecn: Ecn? = None
     fs.push(Ack(1000, 25, 3, ranges, no_ecn))
     fs.push(Ack(7, 0, 7, List[AckRange](), Some(Ecn{ ect0: 1, ect1: 2, ce: 3 })))
     fs.push(ResetStream(4, 0x10c, 70000))
@@ -227,7 +227,7 @@ fn every_frame() -> List[Frame] {
         Err(e) => assert(false, e.message())
     }
     assert(Frame.Stream(0, 0, "", false).kind() == 0x0a && Frame.Stream(0, 1, "", true).kind() == 0x0f, "STREAM types")
-    let no_ecn: Option[Ecn] = None
+    let no_ecn: Ecn? = None
     assert(Frame.Ping.is_ack_eliciting() && !Frame.Padding(1).is_ack_eliciting() && !Frame.Ack(0, 0, 0, List[AckRange](), no_ecn).is_ack_eliciting(), "ack-eliciting")
 }
 

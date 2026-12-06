@@ -340,7 +340,7 @@ fn walked(weekend: []int) -> Walked {
 }
 
 @test fn weekdays_of_a_month() {
-    let some = fn(o: Option[time.Day]) -> string => match o { Some(d) => f"{d}", None => "none" }
+    let some = fn(o: time.Day?) -> string => match o { Some(d) => f"{d}", None => "none" }
     assert(some(nth_weekday(2026, 5, 1, 1)) == "2026-05-04", "the first Monday of May")
     assert(some(nth_weekday(2026, 11, 4, 4)) == "2026-11-26", "the fourth Thursday of November")
     assert(some(nth_weekday(2026, 1, 4, 1)) == "2026-01-01", "a month that starts on the day")

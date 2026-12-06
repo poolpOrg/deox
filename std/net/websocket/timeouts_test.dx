@@ -55,7 +55,7 @@ fn serve_stubborn(l: own net.Listener, seen: own chan string) {
     discard http.serve(l, Stubborn{ seen: seen, tasks: task.group() })
 }
 
-@test fn a_peer_that_stops_reading_is_dropped() -> Result[(), Error] {
+@test fn a_peer_that_stops_reading_is_dropped() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let seen = chan string(1)
@@ -72,7 +72,7 @@ fn serve_stubborn(l: own net.Listener, seen: own chan string) {
     return Ok
 }
 
-@test fn close_does_not_wait_for_ever() -> Result[(), Error] {
+@test fn close_does_not_wait_for_ever() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let held = chan string()
