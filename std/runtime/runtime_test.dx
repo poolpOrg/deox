@@ -111,11 +111,11 @@ fn levels_that_fit(cost: int) -> int => (stack_remaining() / 4 * 3 / cost) as in
     assert(inner == unit / 2 + 4 * unit, "a larger stack inside a smaller one")
     // The task waits for another while it is on the larger stack.
     let ch = chan int()
-    let tx = ch.copy()
+    let tx = ch
     let g = task.group()
     g.start(fn() {
         for i in 0..50 { tx <- with_stack_get(4 << 20, fn() => depth(2 * unit + i)) }
-        close(tx.copy())
+        close(tx)
     })
     let total = with_stack_get(4 << 20, fn() {
         let mut sum = 0

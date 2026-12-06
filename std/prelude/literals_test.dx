@@ -12,7 +12,7 @@ fn total(xs: List[int]) -> int {
     return t
 }
 
-fn pair[T: copyable](a: T, b: T) -> List[T] => [T][a.copy(), b.copy()]
+fn pair[T: copyable](a: T, b: T) -> List[T] => [T][a, b]
 
 fn counter() -> fn() -> int {
     let mut n = 0
@@ -73,7 +73,7 @@ fn counter() -> fn() -> int {
     assert(s.len() == 3, "three members")
     assert(s.contains("b") && !s.contains("z"), "contains")
     let x = "a"
-    let t = [string]{x.copy(), "a"}
+    let t = [string]{x, "a"}
     assert(t.len() == 1, "equal members at run time are one")
     let e = [int]{}
     assert(e.len() == 0, "empty")
@@ -86,7 +86,7 @@ fn counter() -> fn() -> int {
     let none = [string, int]{}
     assert(none.len() == 0, "empty")
     let k = "ann"
-    let again = [string, int]{k.copy(): 1, "ann": 2}
+    let again = [string, int]{k: 1, "ann": 2}
     assert(again.len() == 1 && again["ann"] == 2, "the last of equal keys wins")
 }
 
