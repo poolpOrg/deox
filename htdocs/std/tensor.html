@@ -41,7 +41,7 @@ type in the type and the shape a value.</p>
 let w = tensor.full[f32]([3, 2], 0.5)
 let y = x.matmul(w)                     // [2, 2]
 let z = (y + y) * 0.5 - y               // element by element, all zeros
-print(f&#34;{y.shape_text()} {y.at([1, 0])}&#34;)   // [2, 2] 7.5</code></pre>
+println(f&#34;{y.shape_text()} {y.at([1, 0])}&#34;)   // [2, 2] 7.5</code></pre>
 <p>The elements are contiguous and row-major, in C&#39;s order, and a
 tensor is a value: it moves, it is copied by copy() only, and every
 operation returns a new tensor and changes none of its operands but

@@ -40,7 +40,7 @@ spawn one and talk to it through its standard streams, or run a
 pipeline of them, wired as a shell wires <code>a | b &gt; f</code>, where a
 failure in any stage is an Error.</p>
 <pre><code>let out = process.run(&#34;git&#34;, args)?
-if out.status != 0 { eprint(out.stderr) }
+if out.status != 0 { eprintln(out.stderr) }
 let mut child = process.start(&#34;cat&#34;, [string][])?
 let head = process.pipeline(stages).output()?</code></pre>
 <h2>Index</h2>

@@ -48,7 +48,7 @@ change.</p>
 }
 
 let f = frame.from_rows[Trade](trades)?
-print(f&#34;{f.pick([&#34;account&#34;, &#34;price&#34;])?.head(5)}&#34;)
+println(f&#34;{f.pick([&#34;account&#34;, &#34;price&#34;])?.head(5)}&#34;)
 let back = f.rows[Trade]()?</code></pre>
 <p>A column holds one of six types, Type&#39;s variants: I64, F64, Bool,
 Str, Dec with one scale for the whole column, and Time, nanoseconds
