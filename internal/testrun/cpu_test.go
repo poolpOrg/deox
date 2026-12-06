@@ -4,7 +4,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,33 +148,43 @@ func TestCpuWord(t *testing.T) {
 // and the DEOX_CPU masks their tests run under: as the machine has
 // them, and with each feature the package chooses by taken away, so
 // that on a machine with the instructions both paths run on the same
-// vectors (docs/hwcrypto.md, "Testing both paths").
+// vectors (docs/hwcrypto.md, "Testing both paths"). short is one quick
+// test of the package that runs through its kernels: what is run of it
+// in a build that is not optimised.
 var cpuKernels = []struct {
 	pkg   string
 	masks []string
+	short string
 }{
-	{"crypto/sha256", []string{"", "-sha2", "none"}},
-	{"crypto/sha1", []string{"", "-sha1", "none"}},
-	{"crypto/sha512", []string{"", "-sha512", "-bmi2", "-avx2", "none"}},
-	{"crypto/sha3", []string{"", "-sha3", "none"}},
-	{"crypto/aes", []string{"", "-avx512", "-vaes", "-aes", "none"}},
-	{"crypto/internal/polyval", []string{"", "-avx512", "-vclmul", "-clmul", "none"}},
-	{"crypto/aesgcmsiv", []string{"", "-avx512", "-vaes,-vclmul", "-clmul", "-aes", "none"}},
-	{"crypto/aesgcm", []string{"", "-avx512", "-vaes,-vclmul", "-aes", "-clmul", "-aes,-clmul"}},
-	{"crypto/internal/aesgcm_hw", []string{"", "-avx512", "none"}},
-	{"crypto/internal/chacha", []string{"", "-avx512", "-avx512,-avx2", "none"}},
-	{"crypto/chacha20", []string{"", "-avx512", "-avx512,-avx2"}},
-	{"crypto/poly1305", []string{"", "-avx2"}},
-	{"crypto/chacha20poly1305", []string{"", "-avx512", "-avx512,-avx2"}},
-	{"crypto/curve25519", []string{"", "-adx", "-bmi2", "none"}},
-	{"crypto/x25519", []string{"", "-adx", "none"}},
-	{"crypto/internal/keccak4", []string{"", "-avx2", "none"}},
-	{"crypto/mlkem", []string{"", "-avx2"}},
-	{"crypto/mldsa", []string{"", "-avx2"}},
+	{"crypto/sha256", []string{"", "-sha2", "none"}, "paths_agree_on_lengths_and_offsets"},
+	{"crypto/sha1", []string{"", "-sha1", "none"}, "paths_agree_on_lengths_and_offsets"},
+	{"crypto/sha512", []string{"", "-sha512", "-bmi2", "-avx2", "none"}, "paths_agree_on_lengths_and_offsets"},
+	{"crypto/sha3", []string{"", "-sha3", "none"}, "permutations_agree_from_many_states"},
+	{"crypto/aes", []string{"", "-avx512", "-vaes", "-aes", "none"}, "paths_agree_at_every_size"},
+	{"crypto/internal/polyval", []string{"", "-avx512", "-vclmul", "-clmul", "none"}, "paths_agree_at_every_length"},
+	{"crypto/aesgcmsiv", []string{"", "-avx512", "-vaes,-vclmul", "-clmul", "-aes", "none"}, "ctr_paths_agree_at_every_length"},
+	{"crypto/aesgcm", []string{"", "-avx512", "-vaes,-vclmul", "-aes", "-clmul", "-aes,-clmul"}, "seal_agrees_with_two_passes"},
+	{"crypto/internal/aesgcm_hw", []string{"", "-avx512", "none"}, "gcm_opens_what_it_seals"},
+	{"crypto/internal/chacha", []string{"", "-avx512", "-avx512,-avx2", "none"}, "paths_agree_on_every_group"},
+	{"crypto/chacha20", []string{"", "-avx512", "-avx512,-avx2"}, "four_blocks_at_once_are_four_blocks"},
+	{"crypto/poly1305", []string{"", "-avx2"}, "paths_agree_at_every_length"},
+	{"crypto/chacha20poly1305", []string{"", "-avx512", "-avx512,-avx2"}, "block_boundaries_round_trip"},
+	{"crypto/curve25519", []string{"", "-adx", "-bmi2", "none"}, "x25519_paths_agree"},
+	{"crypto/x25519", []string{"", "-adx", "none"}, "both_ends_agree"},
+	{"crypto/internal/keccak4", []string{"", "-avx2", "none"}, "permutations_agree_on_any_state"},
+	{"crypto/mlkem", []string{"", "-avx2"}, "round_trips"},
+	{"crypto/mldsa", []string{"", "-avx2"}, "round_trips"},
 }
 
 // TestCpuKernels runs each package of cpuKernels under each of its
-// masks.
+// masks, twice. Its whole tests in a release build, which is the
+// kernels as they ship: gcc inlines their helpers and clears the wide
+// registers' upper halves only when it optimises, and at -O0 an AVX2
+// kernel ran SHA-512's tests in 103 s on an Intel Xeon where the
+// portable code took 5 s (docs/hwcrypto.md). Then the package's short
+// test, with the corpora of its fuzz functions, in the fast build the
+// tests otherwise have, so that every kernel still runs unoptimised
+// under every mask.
 func TestCpuKernels(t *testing.T) {
 	if testing.Short() {
 		t.Skip("the std packages run in the long tests")
@@ -182,23 +194,37 @@ func TestCpuKernels(t *testing.T) {
 	}
 	t.Setenv("CC", hostCC())
 	t.Setenv("DEOX_TCC", "")
+	// Absolute, so that the package is seen to be std's and may import
+	// internal/cpu.
+	std, err := filepath.Abs("../../std")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, k := range cpuKernels {
+		short := regexp.MustCompile("^" + regexp.QuoteMeta(k.short) + "$")
 		for _, mask := range k.masks {
 			t.Run(k.pkg+"/DEOX_CPU="+mask, func(t *testing.T) {
 				t.Setenv("DEOX_CPU", mask)
 				var out strings.Builder
-				// Absolute, so that the package is seen to be std's and
-				// may import internal/cpu.
-				std, err := filepath.Abs("../../std")
-				if err != nil {
-					t.Fatal(err)
-				}
-				res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute}, filepath.Join(std, k.pkg), &out)
+				res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute, Mode: "release"}, filepath.Join(std, k.pkg), &out)
 				if err != nil {
 					t.Fatalf("%v\n%s", err, out.String())
 				}
 				if res.Failed != 0 || res.Passed == 0 {
 					t.Errorf("%d passed, %d failed:\n%s", res.Passed, res.Failed, out.String())
+				}
+			})
+			t.Run(k.pkg+"/DEOX_CPU="+mask+"/unoptimised", func(t *testing.T) {
+				t.Setenv("DEOX_CPU", mask)
+				var out strings.Builder
+				res, err := Run(Options{StdRoot: std, Timeout: 5 * time.Minute, Run: short}, filepath.Join(std, k.pkg), &out)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out.String())
+				}
+				// The package's fuzz functions run their corpora as well,
+				// whatever the test asked for.
+				if res.Failed != 0 || !slices.Contains(res.Names, k.short) {
+					t.Errorf("%s: %d passed, %d failed, of %v:\n%s", k.short, res.Passed, res.Failed, res.Names, out.String())
 				}
 			})
 		}
