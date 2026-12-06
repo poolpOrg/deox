@@ -59,7 +59,7 @@ struct Model {
     answers: int
 }
 
-fn fetch(url: own string, mbox: own gtk.Mailbox) {
+fn fetch(url: string, mbox: gtk.Mailbox) {
     match http.get(url) {
         Ok(resp) =&gt; mbox.post(f"{resp.status} {resp.body}")
         Err(e)   =&gt; mbox.post(f"error: {e.message()}")
@@ -125,8 +125,8 @@ fn main() {
         let fetches = tasks.copy()
         go.on_click(fn() {
             let u = typed.text()
-            let to = mbox.copy()
-            fetches.start(fn() { fetch(u.copy(), to.copy()) })
+            let to = mbox
+            fetches.start(fn() { fetch(u, to) })
         })
         w.present()
 
