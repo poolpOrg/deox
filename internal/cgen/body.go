@@ -3728,18 +3728,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		return g.ownedTemp(sig.Result, call, consume)
 	}
-	// buf.push(f"...") formats straight into buf: no temporary buffer,
-	// no counted string built, pushed and freed per call.
-	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
-		ci.Fn.Pkg.Name == "prelude" && ci.Fn.Recv.Obj.Name() == "strbuf" && ci.Fn.Name() == "push" && ci.Derefs == 0 {
-		if fs, ok := ci.Args[0].(*ast.FString); ok {
-			g.genFStringInto(fs, g.genPlace(ci.Recv)+".sb")
-			return ""
-		}
-	}
-	// s.push(f"...") on a string formats straight into s's buffer, as a
-	// builder's, unless the f-string reads s, whose buffer the pushes
-	// may move.
+	// s.push(f"...") on a string formats straight into s's buffer, with
+	// no temporary string built, pushed and freed per call, unless the
+	// f-string reads s, whose buffer the pushes may move.
 	if g.stringPushFString(ci) != nil {
 		fs := ci.Args[0].(*ast.FString)
 		place := g.genPlace(ci.Recv)
@@ -4097,12 +4088,6 @@ func (g *Gen) zeroValueAt(t types.Type, depth int) string {
 	case *types.Enum:
 		if n, ok := t.(*types.Named); ok && n.Origin() == g.optionType {
 			return g.optNone(t)
-		}
-	case *types.Opaque:
-		n := t.(*types.Named)
-		switch n.Obj.Name() {
-		case "strbuf":
-			return fmt.Sprintf("(%s){ dx_sb_new() }", g.cType(t))
 		}
 	}
 	return fmt.Sprintf("(%s){ 0 }", g.cType(t))

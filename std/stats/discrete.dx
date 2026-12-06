@@ -60,7 +60,7 @@ pub struct Binomial {
 }
 
 /// The binomial distribution; n must be at least 0 and p in [0, 1].
-pub fn binomial(n: int, p: f64) -> Result[Binomial, Error] {
+pub fn binomial(n: int, p: f64) -> Binomial! {
     if n < 0 { return Err(bad("n", n as f64)) }
     if !is_prob(p) { return Err(bad("p", p)) }
     return Ok(Binomial{ n: n, p: p })
@@ -147,7 +147,7 @@ pub fn (d: Binomial) variance() -> f64 { return d.n as f64 * d.p * (1.0 - d.p) }
 pub fn (d: Binomial) sample(r: mut random.Rng) -> int { return binomial_sample(&r, d.n, d.p) }
 
 /// n samples, drawn with r.
-pub fn (d: Binomial) samples(r: mut random.Rng, n: size) -> List[int] {
+pub fn (d: Binomial) samples(r: mut random.Rng, n: int) -> List[int] {
     let mut out = List[int].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
@@ -193,7 +193,7 @@ pub struct Poisson {
 }
 
 /// The Poisson distribution; lambda must be positive and finite.
-pub fn poisson(lambda: f64) -> Result[Poisson, Error] {
+pub fn poisson(lambda: f64) -> Poisson! {
     if !(lambda > 0.0 && lambda < math.inf()) { return Err(bad("lambda", lambda)) }
     return Ok(Poisson{ lambda: lambda })
 }
@@ -300,7 +300,7 @@ pub fn (d: Poisson) sample(r: mut random.Rng) -> int {
 }
 
 /// n samples, drawn with r.
-pub fn (d: Poisson) samples(r: mut random.Rng, n: size) -> List[int] {
+pub fn (d: Poisson) samples(r: mut random.Rng, n: int) -> List[int] {
     let mut out = List[int].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out

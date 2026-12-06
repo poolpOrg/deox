@@ -41,7 +41,7 @@ pub enum Frame {
     /// ACK: the largest packet number acknowledged, the delay before
     /// this was sent, how many below largest the first range covers,
     /// the ranges below it, and the ECN counts of a type 0x03.
-    Ack(largest: u64, delay: u64, first_range: u64, ranges: List[AckRange], ecn: Option[Ecn])
+    Ack(largest: u64, delay: u64, first_range: u64, ranges: List[AckRange], ecn: Ecn?)
     /// RESET_STREAM: the sender abandons a stream, at its final size.
     ResetStream(id: u64, code: u64, final_size: u64)
     /// STOP_SENDING: the receiver wants no more of a stream.
@@ -240,9 +240,9 @@ pub fn encode_frames(frames: List[Frame]) -> string {
 /// fewest bytes the same, an unknown type and a malformed frame with
 /// FRAME_ENCODING_ERROR. Whether each frame may come in the packet it
 /// came in is the connection's to check.
-pub fn parse_frames(payload: string) -> Result[List[Frame], Error] {
+pub fn parse_frames(payload: string) -> List[Frame]! {
     let mut c = cursor(payload, frame_encoding_error)
-    let mut out = List[Frame]()
+    let mut out = [Frame][]
     if c.left() == 0 { return Err(fail(protocol_violation, 0, "a packet without frames")) }
     while c.left() > 0 {
         if c.buf[c.at] == 0 {
@@ -263,7 +263,7 @@ pub fn parse_frames(payload: string) -> Result[List[Frame], Error] {
     return Ok(out)
 }
 
-fn parse_frame(c: mut Cursor, t: u64) -> Result[Frame, Error] {
+fn parse_frame(c: mut Cursor, t: u64) -> Frame! {
     if t == 0x01 { return Ok(Ping) }
     if t == 0x02 || t == 0x03 { return parse_ack(&c, t == 0x03) }
     if t == 0x04 {
@@ -349,7 +349,7 @@ fn parse_frame(c: mut Cursor, t: u64) -> Result[Frame, Error] {
 
 // An ACK frame, whose ranges must not count below packet number 0
 // (§19.3.1).
-fn parse_ack(c: mut Cursor, with_ecn: bool) -> Result[Frame, Error] {
+fn parse_ack(c: mut Cursor, with_ecn: bool) -> Frame! {
     let largest = c.varint("the largest acknowledged")?
     let delay = c.varint("the delay")?
     let count = c.varint("the range count")?
@@ -359,7 +359,7 @@ fn parse_ack(c: mut Cursor, with_ecn: bool) -> Result[Frame, Error] {
     // Each range takes two bytes at least: a count past that is a lie
     // that would only make the list large.
     if count > c.left() as u64 / 2 { return Err(c.fail(f"{count} ranges in {c.left()} bytes")) }
-    let mut ranges = List[AckRange]()
+    let mut ranges = [AckRange][]
     for _ in 0..count {
         let gap = c.varint("a gap")?
         let len = c.varint("a range")?
@@ -369,7 +369,7 @@ fn parse_ack(c: mut Cursor, with_ecn: bool) -> Result[Frame, Error] {
         smallest = top - len
         ranges.push(AckRange{ gap: gap, len: len })
     }
-    let mut ecn: Option[Ecn] = None
+    let mut ecn: Ecn? = None
     if with_ecn {
         let ect0 = c.varint("the ECT(0) count")?
         let ect1 = c.varint("the ECT(1) count")?

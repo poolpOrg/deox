@@ -187,7 +187,7 @@ fn iv_mag(x: Iv) -> W { return w_max(w_abs(x.lo), w_abs(x.hi)) }
 // The interval rounded to prec bits in mode with the exponent range,
 // when its two ends round alike and the rounding is decided by them;
 // None when Ziv's strategy must work harder.
-fn iv_decide(x: Iv, prec: size, mode: Rounding) -> Option[Rounded] {
+fn iv_decide(x: Iv, prec: size, mode: Rounding) -> Rounded? {
     let slo = x.lo.m.sign()
     let shi = x.hi.m.sign()
     if slo != shi || slo == 0 { return None }

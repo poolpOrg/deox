@@ -13,7 +13,7 @@ import "math/rational"
 /// square_free_mod, as a zero derivative there does not mean a
 /// constant. Zero and constants give an empty list.
 pub fn square_free[T: field + equatable + copyable + formattable](f: Poly[T]) -> List[(Poly[T], u32)] {
-    let mut out = List[(Poly[T], u32)]()
+    let mut out = [(Poly[T], u32)][]
     if f.degree() < 1 { return out }
     let d = f.derivative()
     let a0 = gcd(f, d)
@@ -41,13 +41,13 @@ fn check_prime(p: u64) {
 }
 
 fn to_z[M: u64](f: Poly[ntheory.Mod[M]]) -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     for c in f.cs { v.push(c.value()) }
     return v
 }
 
 fn from_z[M: u64](v: []u64) -> Poly[ntheory.Mod[M]] {
-    let mut cs = List[ntheory.Mod[M]]()
+    let mut cs = [ntheory.Mod[M]][]
     for x in v { cs.push(ntheory.of[M](x)) }
     return from_list(cs)
 }
@@ -58,7 +58,7 @@ fn from_z[M: u64](v: []u64) -> Poly[ntheory.Mod[M]] {
 /// Panics when M is not prime.
 pub fn square_free_mod[M: u64](f: Poly[ntheory.Mod[M]]) -> List[(Poly[ntheory.Mod[M]], u32)] {
     check_prime(M)
-    let mut out = List[(Poly[ntheory.Mod[M]], u32)]()
+    let mut out = [(Poly[ntheory.Mod[M]], u32)][]
     if f.degree() < 1 { return out }
     let m = to_z(monic(f))
     let mut parts = zsqf(m[..], M)
@@ -76,7 +76,7 @@ pub fn square_free_mod[M: u64](f: Poly[ntheory.Mod[M]]) -> List[(Poly[ntheory.Mo
 /// a run repeats. Zero gives (0, []). Panics when M is not prime.
 pub fn factor_mod[M: u64](f: Poly[ntheory.Mod[M]]) -> (ntheory.Mod[M], List[(Poly[ntheory.Mod[M]], u32)]) {
     check_prime(M)
-    let mut out = List[(Poly[ntheory.Mod[M]], u32)]()
+    let mut out = [(Poly[ntheory.Mod[M]], u32)][]
     if f.degree() < 1 { return (f.lead(), out) }
     let m = to_z(monic(f))
     for (g, k) in zfactor(m[..], M) { out.push((from_z[M](g[..]), k)) }
@@ -97,7 +97,7 @@ fn to_q(p: Poly[bigint.Int]) -> Poly[rational.Rational] {
 fn from_q(p: Poly[rational.Rational]) -> Poly[bigint.Int] {
     let mut l = bigint.one()
     for c in p.cs { l = l.lcm(c.den()) }
-    let mut v = List[bigint.Int]()
+    let mut v = [bigint.Int][]
     for c in p.cs { v.push(c.num().mul(l.div_trunc(c.den()))) }
     let q = primitive_part(from_list(v))
     return if q.lead().sign() < 0 { q.neg() } else { q }
@@ -110,7 +110,7 @@ fn from_q(p: Poly[rational.Rational]) -> Poly[bigint.Int] {
 pub fn square_free_int(f: Poly[bigint.Int]) -> (bigint.Int, List[(Poly[bigint.Int], u32)]) {
     let mut c = content(f)
     if f.lead().sign() < 0 { c = c.neg() }
-    let mut out = List[(Poly[bigint.Int], u32)]()
+    let mut out = [(Poly[bigint.Int], u32)][]
     if f.degree() < 1 { return (if f.is_zero() { bigint.zero() } else { f.lead() }, out) }
     for (g, k) in square_free(to_q(f)) { out.push((from_q(g), k)) }
     return (c, out)
@@ -128,7 +128,7 @@ pub fn square_free_int(f: Poly[bigint.Int]) -> (bigint.Int, List[(Poly[bigint.In
 /// factors modulo p, which Swinnerton-Dyer polynomials make large.
 pub fn factor(f: Poly[bigint.Int]) -> (bigint.Int, List[(Poly[bigint.Int], u32)]) {
     let (c, parts) = square_free_int(f)
-    let mut out = List[(Poly[bigint.Int], u32)]()
+    let mut out = [(Poly[bigint.Int], u32)][]
     for (g, k) in parts {
         for h in factor_square_free(g) { out.push((h.copy(), k)) }
     }
@@ -140,7 +140,7 @@ pub fn factor(f: Poly[bigint.Int]) -> (bigint.Int, List[(Poly[bigint.Int], u32)]
 /// and its monic irreducible factors with their multiplicities, in
 /// factor's order: SymPy's factor_list over QQ.
 pub fn factor_q(f: Poly[rational.Rational]) -> (rational.Rational, List[(Poly[rational.Rational], u32)]) {
-    let mut out = List[(Poly[rational.Rational], u32)]()
+    let mut out = [(Poly[rational.Rational], u32)][]
     if f.degree() < 1 { return (f.lead(), out) }
     let (_, fs) = factor(from_q(f))
     for (g, k) in fs { out.push((monic(to_q(g)), k)) }
@@ -200,7 +200,7 @@ let zassenhaus_primes: [24]u64 = [
 /// The irreducible factors of f, primitive, square-free, with a positive
 /// leading coefficient and degree at least one.
 fn factor_square_free(f: Poly[bigint.Int]) -> List[Poly[bigint.Int]] {
-    let mut out = List[Poly[bigint.Int]]()
+    let mut out = [Poly[bigint.Int]][]
     if f.degree() <= 1 {
         out.push(f.copy())
         return out
@@ -208,7 +208,7 @@ fn factor_square_free(f: Poly[bigint.Int]) -> List[Poly[bigint.Int]] {
     // x divides f: take it out, as no prime keeps that from mattering.
     if f.cs[0].is_zero() {
         out.push(x[bigint.Int]())
-        let mut v = List[bigint.Int]()
+        let mut v = [bigint.Int][]
         for i in 1..f.cs.len() { v.push(f.cs[i].copy()) }
         for h in factor_square_free(from_list(v)) { out.push(h.copy()) }
         return out
@@ -216,14 +216,14 @@ fn factor_square_free(f: Poly[bigint.Int]) -> List[Poly[bigint.Int]] {
     // The prime, among the first few that keep f square-free and its
     // degree, that gives the fewest factors.
     let mut best_p: u64 = 0
-    let mut best = List[List[u64]]()
+    let mut best = [List[u64]][]
     let mut tried = 0
     for p in zassenhaus_primes {
         if f.lead().rem(big(p)).is_zero() { continue }
         let fp = reduce(f, p)
         let m = zmonic(fp[..], p)
         if zgcd(m[..], zderiv(m[..], p)[..], p).len() != 1 { continue }
-        let mut fs = List[List[u64]]()
+        let mut fs = [List[u64]][]
         for (g, _) in zfactor(m[..], p) { fs.push(g.copy()) }
         if best_p == 0 || fs.len() < best.len() {
             best_p = p
@@ -250,7 +250,7 @@ fn factor_square_free(f: Poly[bigint.Int]) -> List[Poly[bigint.Int]] {
 
 /// f's coefficients modulo p, from 0 up to p.
 fn reduce(f: Poly[bigint.Int], p: u64) -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     for c in f.cs { v.push(c.rem_euclid(big(p)).to_u64() or 0) }
     return ztrim(v)
 }
@@ -272,7 +272,7 @@ fn mignotte(f: Poly[bigint.Int]) -> bigint.Int {
 // from 0 up to m.
 
 fn mreduce(f: Poly[bigint.Int], m: bigint.Int) -> Poly[bigint.Int] {
-    let mut v = List[bigint.Int]()
+    let mut v = [bigint.Int][]
     for c in f.cs { v.push(c.rem_euclid(m)) }
     return from_list(v)
 }
@@ -288,7 +288,7 @@ fn mdivrem(a: Poly[bigint.Int], b: Poly[bigint.Int], m: bigint.Int) -> (Poly[big
 }
 
 fn lift_z(v: []u64) -> Poly[bigint.Int] {
-    let mut cs = List[bigint.Int]()
+    let mut cs = [bigint.Int][]
     for x in v { cs.push(big(x)) }
     return from_list(cs)
 }
@@ -296,7 +296,7 @@ fn lift_z(v: []u64) -> Poly[bigint.Int] {
 /// The monic factors of f / lc(f) modulo pk, lifted from fs modulo p,
 /// fs monic, coprime and of product f / lc(f) modulo p.
 fn hensel(f: Poly[bigint.Int], fs: List[List[u64]], p: u64, pk: bigint.Int) -> List[Poly[bigint.Int]] {
-    let mut out = List[Poly[bigint.Int]]()
+    let mut out = [Poly[bigint.Int]][]
     if fs.len() == 1 {
         // f ≡ lc(f) u: u is f over its leading coefficient.
         let inv = f.lead().mod_inv(pk) or panic("poly: the leading coefficient shares a factor with p")
@@ -305,8 +305,8 @@ fn hensel(f: Poly[bigint.Int], fs: List[List[u64]], p: u64, pk: bigint.Int) -> L
     }
     // f ≡ g h with g = lc(f) times the first half, h the second, monic.
     let half = fs.len() / 2
-    let mut gl = List[List[u64]]()
-    let mut hl = List[List[u64]]()
+    let mut gl = [List[u64]][]
+    let mut hl = [List[u64]][]
     let mut g0 = zone()
     let mut h0 = zone()
     for i in 0..fs.len() {
@@ -352,7 +352,7 @@ fn hensel(f: Poly[bigint.Int], fs: List[List[u64]], p: u64, pk: bigint.Int) -> L
 /// above -m/2 and up to m/2.
 fn symmetric(f: Poly[bigint.Int], m: bigint.Int) -> Poly[bigint.Int] {
     let half = m.shr(1)
-    let mut v = List[bigint.Int]()
+    let mut v = [bigint.Int][]
     for c in f.cs {
         let r = c.rem_euclid(m)
         v.push(if r > half { r.sub(m) } else { r })
@@ -364,13 +364,13 @@ fn symmetric(f: Poly[bigint.Int], m: bigint.Int) -> Poly[bigint.Int] {
 /// increasing size, times lc(f) and taken to the symmetric range, tried
 /// as factors of f.
 fn recombine(f: Poly[bigint.Int], lifted: own List[Poly[bigint.Int]], pk: bigint.Int) -> List[Poly[bigint.Int]] {
-    let mut out = List[Poly[bigint.Int]]()
+    let mut out = [Poly[bigint.Int]][]
     let mut rest = f.copy()
     let mut us = lifted
     let mut size: size = 1
     while 2 * size <= us.len() {
         let mut found = false
-        let mut idx = List[size]()
+        let mut idx = [size][]
         for i in 0..size { idx.push(i) }
         while true {
             // The candidate from the subset idx.
@@ -385,7 +385,7 @@ fn recombine(f: Poly[bigint.Int], lifted: own List[Poly[bigint.Int]], pk: bigint
                 out.push(g)
                 rest = from_q(exact)
                 // Drop the subset's factors and look again at this size.
-                let mut kept = List[Poly[bigint.Int]]()
+                let mut kept = [Poly[bigint.Int]][]
                 for i in 0..us.len() {
                     let mut taken = false
                     for j in idx { if j == i { taken = true } }

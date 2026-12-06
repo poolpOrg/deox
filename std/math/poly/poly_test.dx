@@ -12,19 +12,19 @@ import "math/rational"
 fn the_x[T: ring + equatable + copyable + formattable]() -> Poly[T] { return x[T]() }
 
 fn ints(r: mut random.Rng, deg: int) -> Poly[int] {
-    let mut v = List[int]()
+    let mut v = [int][]
     for _ in 0..(deg + 1) { v.push(r.between(-9, 9)) }
     return from_list(v)
 }
 
 fn mods(r: mut random.Rng, deg: int) -> Poly[ntheory.Mod[7]] {
-    let mut v = List[ntheory.Mod[7]]()
+    let mut v = [ntheory.Mod[7]][]
     for _ in 0..(deg + 1) { v.push(ntheory.from_int[7](r.between(0, 6))) }
     return from_list(v)
 }
 
 fn rats(r: mut random.Rng, deg: int) -> Poly[rational.Rational] {
-    let mut v = List[rational.Rational]()
+    let mut v = [rational.Rational][]
     for _ in 0..(deg + 1) {
         let q = rational.from_ratio(bigint.from_int(r.between(-9, 9)), bigint.from_int(r.between(1, 5))) or rational.Rational.zero()
         v.push(q)
@@ -33,7 +33,7 @@ fn rats(r: mut random.Rng, deg: int) -> Poly[rational.Rational] {
 }
 
 fn nested(r: mut random.Rng, deg: int) -> Poly[Poly[int]] {
-    let mut v = List[Poly[int]]()
+    let mut v = [Poly[int]][]
     for _ in 0..(deg + 1) { v.push(ints(&r, r.between(-1, 2))) }
     return from_list(v)
 }

@@ -1,0 +1,9 @@
+// strbuf is gone (#608 step 6): a mut string grows, and the refusal
+// says so.
+fn build(out: mut strbuf) { // ERROR "undefined type strbuf: strbuf is gone, a mut string grows"
+}
+
+fn main() {
+    let mut b = strbuf() // ERROR "undefined: strbuf: strbuf is gone, a mut string grows"
+    let c = strbuf.with_capacity(16) // ERROR "string.with_capacity"
+}

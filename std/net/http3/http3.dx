@@ -24,7 +24,7 @@ import "strings"
 
 /// The ALPN protocol of HTTP/3, for a QUIC configuration.
 pub fn alpn() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("h3")
     return l
 }
@@ -191,7 +191,7 @@ fn settings_frame(lim: Limits) -> string {
 // (None for no limit), and its dynamic table and blocked streams,
 // 0 by default.
 struct PeerSettings {
-    max_field_section: Option[u64]
+    max_field_section: u64?
     qpack_capacity: u64
     qpack_blocked: u64
 }
@@ -199,7 +199,7 @@ struct PeerSettings {
 // The peer's SETTINGS. An Err is the code to close with and why.
 fn read_settings(payload: string) -> Result[PeerSettings, (u64, string)] {
     let mut at: size = 0
-    let mut seen = List[u64]()
+    let mut seen = [u64][]
     let mut out = PeerSettings{ max_field_section: None, qpack_capacity: 0, qpack_blocked: 0 }
     while at < payload.len() {
         let (id, a) = quic.read_varint(payload, at) or return Err((h3_frame_error, "SETTINGS that end inside an identifier"))
@@ -238,7 +238,7 @@ fn (f: mut Frames[S]) fill(n: size) -> Result[bool, io.Error] {
 
 // A variable-length integer from the stream, or None at its end before
 // one starts. An Err is a stream that ends inside one.
-fn (f: mut Frames[S]) varint() -> Result[Option[u64], (u64, string)] {
+fn (f: mut Frames[S]) varint() -> Result[u64?, (u64, string)] {
     match f.fill(1) {
         Ok(got) => {
             if !got { return Ok(None) }
@@ -260,7 +260,7 @@ fn (f: mut Frames[S]) varint() -> Result[Option[u64], (u64, string)] {
 // The next frame, its type and payload, or None at the end of the
 // stream. A payload past max is H3_EXCESSIVE_LOAD; one cut short by
 // the end, H3_FRAME_ERROR.
-fn (f: mut Frames[S]) next(max: size) -> Result[Option[(u64, string)], (u64, string)] {
+fn (f: mut Frames[S]) next(max: size) -> Result[(u64, string)?, (u64, string)] {
     let kind = match f.varint()? {
         Some(k) => k
         None    => return Ok(None)
@@ -345,7 +345,7 @@ struct Head {
     headers: http.Headers
 }
 
-fn (h: Head) get(name: string) -> Option[string] {
+fn (h: Head) get(name: string) -> string? {
     for f in h.pseudo {
         if f.name == name { return Some(f.value.copy()) }
     }
@@ -353,7 +353,7 @@ fn (h: Head) get(name: string) -> Option[string] {
 }
 
 fn read_head(fields: List[Field], allowed: string, max_headers: size) -> Result[Head, string] {
-    let mut pseudo = List[Field]()
+    let mut pseudo = [Field][]
     let mut headers = http.headers()
     let mut regular = false
     for f in fields {

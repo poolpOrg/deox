@@ -171,7 +171,7 @@ fn pos_text(src: string, at: size) -> string {
     return f"{l}:{c}"
 }
 
-fn fail[T](src: string, at: size, msg: string) -> Result[T, Error] {
+fn fail[T](src: string, at: size, msg: string) -> T! {
     let (l, c) = line_col(src, at)
     return Err(Grammar(line: l, col: c, msg: msg.copy()))
 }
@@ -207,7 +207,7 @@ fn (p: mut Parser) skip() {
     }
 }
 
-fn (p: mut Parser) name() -> Option[string] {
+fn (p: mut Parser) name() -> string? {
     if p.at_end() || !is_name_start(p.peek()) { return None }
     let start = p.pos
     while !p.at_end() && is_name_byte(p.peek()) { p.pos += 1 }
@@ -226,7 +226,7 @@ fn (p: mut Parser) rule_starts() -> bool {
     return yes
 }
 
-fn (p: mut Parser) enter(at: size) -> Result[(), Error] {
+fn (p: mut Parser) enter(at: size) -> ()! {
     if p.depth >= max_nesting { return fail(p.src, at, f"the grammar nests deeper than {max_nesting} at {pos_text(p.src, at)}; move the inner part into a rule of its own") }
     p.depth += 1
     return Ok
@@ -240,7 +240,7 @@ fn hex_digit(c: u8) -> int {
 }
 
 // The byte an escape stands for, the backslash at p.pos - 1.
-fn (p: mut Parser) escape(in_class: bool) -> Result[u8, Error] {
+fn (p: mut Parser) escape(in_class: bool) -> u8! {
     let at = p.pos - 1
     if p.at_end() { return fail(p.src, at, f"a backslash at {pos_text(p.src, at)} ends the grammar; write \\\\ for a backslash") }
     let c = p.peek()
@@ -265,7 +265,7 @@ fn (p: mut Parser) escape(in_class: bool) -> Result[u8, Error] {
     return fail(p.src, at, f"unknown escape \\{p.src[p.pos - 1..p.pos]} at {pos_text(p.src, at)}; the escapes are {allowed}")
 }
 
-fn (p: mut Parser) literal() -> Result[ref Expr, Error] {
+fn (p: mut Parser) literal() -> ref Expr! {
     let open = p.pos
     let quote = p.peek()
     p.pos += 1
@@ -283,7 +283,7 @@ fn (p: mut Parser) literal() -> Result[ref Expr, Error] {
     return Ok(ref Lit(text: sb, desc: desc))
 }
 
-fn (p: mut Parser) class() -> Result[ref Expr, Error] {
+fn (p: mut Parser) class() -> ref Expr! {
     let open = p.pos
     p.pos += 1
     let mut negate = false
@@ -318,7 +318,7 @@ fn (p: mut Parser) class() -> Result[ref Expr, Error] {
     return Ok(ref Set(bits: bits, desc: desc))
 }
 
-fn (p: mut Parser) primary() -> Result[ref Expr, Error] {
+fn (p: mut Parser) primary() -> ref Expr! {
     let at = p.pos
     let c = p.peek()
     if c == '(' {
@@ -346,7 +346,7 @@ fn (p: mut Parser) primary() -> Result[ref Expr, Error] {
 // %prec(Operand; ops; ops...): the operand, then a level of operators
 // after each ;, loosest first, each level optionally starting with the
 // word right.
-fn (p: mut Parser) prec() -> Result[ref Expr, Error] {
+fn (p: mut Parser) prec() -> ref Expr! {
     let at = p.pos
     p.pos += 1
     let form = p.name() or return fail(p.src, at, f"a % at {pos_text(p.src, at)} starts a form, and the one there is is %prec(Operand; '+' '-'; '*' '/')")
@@ -391,10 +391,10 @@ fn (p: mut Parser) prec() -> Result[ref Expr, Error] {
     return Ok(ref Prec(operand: operand, levels: levels, at: at))
 }
 
-fn (p: mut Parser) item() -> Result[ref Expr, Error] {
+fn (p: mut Parser) item() -> ref Expr! {
     let at = p.pos
     // label:e, with nothing between the name and the colon.
-    let mut label: Option[string] = None
+    let mut label: string? = None
     if let Some(n) = p.name() {
         if p.peek() == ':' {
             p.pos += 1
@@ -404,7 +404,7 @@ fn (p: mut Parser) item() -> Result[ref Expr, Error] {
             p.pos = at
         }
     }
-    let mut not: Option[bool] = None
+    let mut not: bool? = None
     if p.peek() == '&' || p.peek() == '!' {
         not = Some(p.peek() == '!')
         p.pos += 1
@@ -426,7 +426,7 @@ fn (p: mut Parser) item() -> Result[ref Expr, Error] {
     return Ok(e)
 }
 
-fn (p: mut Parser) sequence() -> Result[ref Expr, Error] {
+fn (p: mut Parser) sequence() -> ref Expr! {
     let mut items = List[ref Expr]()
     loop {
         p.skip()
@@ -442,7 +442,7 @@ fn (p: mut Parser) sequence() -> Result[ref Expr, Error] {
     return Ok(ref Seq(items: items))
 }
 
-fn (p: mut Parser) choice() -> Result[ref Expr, Error] {
+fn (p: mut Parser) choice() -> ref Expr! {
     let mut alts = List[ref Expr]()
     alts.push(p.sequence()?)
     loop {
@@ -455,7 +455,7 @@ fn (p: mut Parser) choice() -> Result[ref Expr, Error] {
     return Ok(ref Choice(alts: alts))
 }
 
-fn parse_rules(src: string) -> Result[List[Rule], Error] {
+fn parse_rules(src: string) -> List[Rule]! {
     let mut p = Parser{ src: src.copy(), pos: 0, depth: 0 }
     let mut rules = List[Rule]()
     loop {
@@ -515,7 +515,7 @@ fn distance(a: string, b: string) -> size {
     return prev.get(b.len()) or 0
 }
 
-fn undefined(src: string, rules: List[Rule], name: string, at: size, caller: string) -> Result[(), Error] {
+fn undefined(src: string, rules: List[Rule], name: string, at: size, caller: string) -> ()! {
     let mut best = ""
     let mut best_d: size = 3
     for r in rules {
@@ -529,7 +529,7 @@ fn undefined(src: string, rules: List[Rule], name: string, at: size, caller: str
     return fail(src, at, f"{caller} at {pos_text(src, at)} calls {name}, which is not defined; {fix}")
 }
 
-fn check_refs(src: string, rules: List[Rule], e: ref Expr, caller: string) -> Result[(), Error] {
+fn check_refs(src: string, rules: List[Rule], e: ref Expr, caller: string) -> ()! {
     match e {
         Ref(name, at)            => { if rule_index(rules, name) < 0 { return undefined(src, rules, name, at, caller) } }
         Seq(items)               => { for x in items { check_refs(src, rules, x, caller)? } }
@@ -591,7 +591,7 @@ fn nullables(rules: List[Rule]) -> List[bool] {
     return nul
 }
 
-fn check_reps(src: string, rules: List[Rule], nul: List[bool], e: ref Expr) -> Result[(), Error] {
+fn check_reps(src: string, rules: List[Rule], nul: List[bool], e: ref Expr) -> ()! {
     match e {
         Seq(items)                => { for x in items { check_reps(src, rules, nul, x)? } }
         Choice(alts)              => { for x in alts { check_reps(src, rules, nul, x)? } }
@@ -618,7 +618,7 @@ fn check_reps(src: string, rules: List[Rule], nul: List[bool], e: ref Expr) -> R
 // A %prec whose operand or an operator can match nothing would loop
 // forever, and an operator that another one before it starts, or that
 // two levels give, would never be reached.
-fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr, levels: List[Level], at: size) -> Result[(), Error] {
+fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr, levels: List[Level], at: size) -> ()! {
     if nullable(rules, nul, operand) {
         return fail(src, at, f"the operand of the %prec at {pos_text(src, at)} can match nothing, so its operators could repeat forever; make it consume input")
     }
@@ -669,7 +669,7 @@ fn seq_labels(e: ref Expr, out: mut List[(string, size)]) {
     }
 }
 
-fn check_labels(src: string, e: ref Expr) -> Result[(), Error] {
+fn check_labels(src: string, e: ref Expr) -> ()! {
     match e {
         Seq(items)               => {
             let mut seen = List[(string, size)]()
@@ -719,7 +719,7 @@ fn first_calls(rules: List[Rule], nul: List[bool], e: ref Expr, out: mut List[si
     }
 }
 
-fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> Result[(), Error] {
+fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> ()! {
     let mut firsts = List[List[size]]()
     for r in rules {
         let mut out = List[size]()
@@ -1017,7 +1017,7 @@ fn (c: mut Compiler) compile_label(rules: List[Rule], name: string, inner: ref E
 
 /// Compiles a grammar, or says what is wrong with it, where, and how to
 /// fix it. Compile once and keep the Grammar.
-pub fn compile(grammar: string) -> Result[Grammar, Error] {
+pub fn compile(grammar: string) -> Grammar! {
     let rules = parse_rules(grammar)?
     for r in rules { check_refs(grammar, rules, r.body, r.name)? }
     for r in rules { check_labels(grammar, r.body)? }
@@ -1496,7 +1496,7 @@ pub fn (t: Tree) children(n: size) -> List[size] {
 }
 
 /// The first child of node n with the label, if there is one.
-pub fn (t: Tree) child(n: size, label: string) -> Option[size] {
+pub fn (t: Tree) child(n: size, label: string) -> size? {
     for c in (t.nodes.get(n) or panic("peg: no such node")).children {
         if t.label(c) == label { return Some(c) }
     }

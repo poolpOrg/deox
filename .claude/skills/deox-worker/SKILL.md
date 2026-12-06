@@ -65,9 +65,18 @@ When the touched tests pass:
    change the sentence to "Based on main", and mark it ready.
 3. Bind it: `mcp__ccd_pr__bind_pr`, then turn on its monitor with
    Auto-fix, so the app wakes you on a CI failure, a conflict, a review
-   comment. Do not poll and do not schedule wakeups for CI.
+   comment. Do not poll and do not schedule wakeups for CI. If the app
+   refuses the bind or the monitor, say so in the claim's `note`: the
+   leader's tick then sends you `MERGE #n` when it is green, and
+   `CI #n failed: <job>` when it is not.
 4. Write `pr` and set `state` to `ci` in the claim. Then **claim your
    next task** and start coding it while CI runs.
+
+Run each GitHub write (`gh pr create`, `gh pr merge`) as one plain
+command, with at most one leading `cd DIR &&`: write the body file and
+push first, in commands of their own. A user hook lets exactly that
+form through; a chained one (a heredoc, a pipe, `git push && gh ...`)
+goes to the permission check, which may refuse it.
 
 ## Carry it to the merge
 
@@ -85,9 +94,15 @@ other task:
 - **A conflict.** `git merge origin/main`, resolve it, rerun the touched
   tests and push. Regenerate the lists rather than merging them by hand.
 - **A review comment.** Fix it, or answer it on the PR with why not.
-- **Green.** When "all checks" has passed on the PR's head and GitHub
-  shows it mergeable (`gh pr view <n> --json headRefOid,mergeStateStatus,statusCheckRollup`),
-  merge it yourself. Never turn on GitHub's auto-merge.
+- **Green.** When "all checks" has passed on the PR's head and the PR
+  has no conflict (`gh pr view <n> --json headRefOid,mergeable,statusCheckRollup`),
+  merge it yourself, at once. Don't wait for the leader, and don't
+  wait to catch up with main: main does not require up-to-date branches,
+  and a bad combination is caught by main's own full run. The
+  exception is an overlap. When the leader says another open PR
+  touches the same files or area as yours, and that PR merged after
+  your last merge of main, merge `origin/main`, rerun and merge once
+  green. Never turn on GitHub's auto-merge.
   `--match-head-commit` needs the full 40-character SHA
   (`gh pr view <n> --json headRefOid --jq .headRefOid`): a short one
   is refused.
@@ -98,6 +113,8 @@ other task:
 
   The app does not wake you on green, so check at each pause. The
   leader also sends `MERGE #n` when it sees one.
+- **Main broke after your merge.** The worker who owns main's failures
+  fixes them; answer their questions about your change at once.
 - **Merged.**
   1. Tick the step in the tracker issue: edit the checkbox in the body
      with `gh issue edit`, after reading the current body.

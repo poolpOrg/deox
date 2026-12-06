@@ -71,7 +71,7 @@ fn (q: Qpack) encode(fields: List[Field]) -> string {
 fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: size) -> Result[List[Field], string] {
     loop {
         let out = q.dec_out.copy()
-        let (outcome, wake) = q.dec.get(fn(d) -> (Result[Option[List[Field]], string], Option[chan ()]) {
+        let (outcome, wake) = q.dec.get(fn(d) -> (Result[List[Field]?, string], chan ()?) {
             match d.decode(block, max) {
                 Ok(dd)   => match dd {
                     Fields(fs, ric) => {
@@ -184,7 +184,7 @@ fn start(c: quic.Conn, lim: Limits, is_server: bool, p: Peer) -> Result[(), quic
 // ctl is this side's control stream, which the task holds open until
 // it ends.
 fn uni_streams(c: quic.Conn, ctl: mut quic.SendStream, is_server: bool, p: Peer) {
-    let mut seen = List[u64]()
+    let mut seen = [u64][]
     loop {
         let s = match c.accept_uni() {
             Ok(s)  => s
@@ -329,7 +329,7 @@ fn qpack_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], encoder: bool, q:
                             if inc.len() > 0 { out <- inc }
                             return ("", d.ready())
                         }
-                        Err(why) => return (why, List[chan ()]())
+                        Err(why) => return (why, [chan ()][])
                     }
                 })
                 if failed.len() > 0 {

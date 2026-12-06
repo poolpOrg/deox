@@ -22,7 +22,7 @@ pub fn server() -> Server {
 
 /// Serves the connections of a listener whose ALPN is alpn(), each
 /// request with h, until the listener fails.
-pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> Result[(), Error] {
+pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
     return server().serve(l, h)
 }
 
@@ -31,7 +31,7 @@ pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: ow
 /// accept fails, serve waits for the connections in progress to end
 /// before it returns, and cancelling the scope serve is called in
 /// cancels them.
-pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> Result[(), Error] {
+pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
     let conns = task.group()
     loop {
         match l.accept() {
@@ -91,7 +91,7 @@ fn plain(status: int) -> http.Response {
 // One request stream: its message read, the handler called, its
 // response written.
 // The stream is taken out of slot.
-fn request_task[H: http.Handler](slot: mut Option[quic.Stream], h: H, lim: Limits, c: quic.Conn, p: Peer) {
+fn request_task[H: http.Handler](slot: mut quic.Stream?, h: H, lim: Limits, c: quic.Conn, p: Peer) {
     let mut f = frames(slot.take() or return)
     let largest = if lim.max_field_section > lim.http.max_body { lim.max_field_section } else { lim.http.max_body }
     // The HEADERS frame first; reserved and unknown frames are passed
@@ -262,8 +262,8 @@ fn request_task[H: http.Handler](slot: mut Option[quic.Stream], h: H, lim: Limit
 }
 
 // Writes a response on a request's stream and ends it.
-fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: Peer) -> Result[(), Error] {
-    let mut fields = List[Field]()
+fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: Peer) -> ()! {
+    let mut fields = [Field][]
     fields.push(Field{ name: ":status", value: f"{resp.status}" })
     regular_fields(&fields, resp.headers)
     let bodiless = head_only || resp.status == 204 || resp.status == 304 || (resp.status >= 100 && resp.status < 200)
@@ -302,7 +302,7 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
         more.each(fn(n, v) { trailers.add(n, v) })
     }
     if trailers.len() > 0 && !bodiless {
-        let mut tf = List[Field]()
+        let mut tf = [Field][]
         regular_fields(&tf, trailers)
         match f.s.write(frame(frame_headers, p.q.encode(tf))) {
             Ok(_)  => { }

@@ -109,7 +109,7 @@ fn text(fs: List[(bigint.Int, u32)]) -> string {
     assert(crt([i(3), i(8)], [i(4), i(6)]) == None, "inconsistent, moduli not coprime")
     assert(crt([i(1), i(3)], [i(4), i(6)]) == Some((i(9), i(12))), "consistent, moduli not coprime")
     assert(crt([i(-1)], [i(5)]) == Some((i(4), i(5))), "a negative residue")
-    let none = List[bigint.Int]()
+    let none = [bigint.Int][]
     assert(crt(none[..], none[..]) == Some((i(0), i(1))), "nothing")
 }
 

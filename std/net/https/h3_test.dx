@@ -15,7 +15,7 @@ fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
     discard serve_all(l, q, h)
 }
 
-@test fn one_server_answers_http1_http2_and_http3() -> Result[(), Error] {
+@test fn one_server_answers_http1_http2_and_http3() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
     let l = listen("127.0.0.1:0", cfg)?
@@ -70,7 +70,7 @@ fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
     discard serve(l, h)
 }
 
-@test fn a_client_goes_back_to_tcp_when_udp_goes_nowhere() -> Result[(), Error] {
+@test fn a_client_goes_back_to_tcp_when_udp_goes_nowhere() -> ()! {
     let dir = pki() or return Ok
     let cfg = tls.server_config(dir + "/server.pem", dir + "/server.key")
     let l = listen("127.0.0.1:0", cfg)?

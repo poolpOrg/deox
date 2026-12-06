@@ -27,19 +27,19 @@ fn norm(s: own Ser) -> Ser {
         start += 1
         v += 1
     }
-    let mut cs = List[Expr]()
+    let mut cs = [Expr][]
     for i in start..s.cs.len() { cs.push(s.cs[i].copy()) }
     return Ser{ v: v, cs: cs, p: s.p }
 }
 
 fn sconst(c: Expr, p: int) -> Ser {
-    let mut cs = List[Expr]()
+    let mut cs = [Expr][]
     if p > 0 { cs.push(c.copy()) }
     return norm(Ser{ v: 0, cs: cs, p: p })
 }
 
 fn ser_from(v: int, p: int, f: fn(int) -> Expr) -> Ser {
-    let mut cs = List[Expr]()
+    let mut cs = [Expr][]
     let mut k = v
     while k < p {
         cs.push(f(k))
@@ -51,7 +51,7 @@ fn ser_from(v: int, p: int, f: fn(int) -> Expr) -> Ser {
 fn sadd(a: Ser, b: Ser) -> Ser {
     let p = if a.p < b.p { a.p } else { b.p }
     let v = if a.v < b.v { a.v } else { b.v }
-    let mut cs = List[Expr]()
+    let mut cs = [Expr][]
     let mut k = v
     while k < p {
         cs.push(add2(coeff_of(a, k), coeff_of(b, k)))
@@ -61,7 +61,7 @@ fn sadd(a: Ser, b: Ser) -> Ser {
 }
 
 fn sscale(a: Ser, c: Expr) -> Ser {
-    let mut cs = List[Expr]()
+    let mut cs = [Expr][]
     for x in a.cs { cs.push(mul2(x, c)) }
     return norm(Ser{ v: a.v, cs: cs, p: a.p })
 }
@@ -71,10 +71,10 @@ fn smul(a: Ser, b: Ser) -> Ser {
     let p1 = a.p + b.v
     let p2 = b.p + a.v
     let p = if p1 < p2 { p1 } else { p2 }
-    let mut cs = List[Expr]()
+    let mut cs = [Expr][]
     let mut k = v
     while k < p {
-        let mut terms = List[Expr]()
+        let mut terms = [Expr][]
         for i in 0..a.cs.len() {
             let kb = k - a.v - (i as int)
             if kb >= b.v && kb < b.v + (b.cs.len() as int) { terms.push(mul2(a.cs[i], b.cs[(kb - b.v) as size])) }
@@ -86,18 +86,18 @@ fn smul(a: Ser, b: Ser) -> Ser {
 }
 
 /// 1/a, by the recurrence b_0 = 1/c, b_k = -(1/c) sum a_j b_(k-j).
-fn sinv(a: Ser) -> Result[Ser, Error] {
+fn sinv(a: Ser) -> Ser! {
     if a.cs.len() == 0 { return Err(NoSeries("a quotient by a series that vanishes to its precision")) }
     let c = a.cs[0].copy()
     let ic = make_pow(c, numi(-1))
     let r = a.p - a.v
-    let mut bs = List[Expr]()
+    let mut bs = [Expr][]
     for k in 0..r {
         if k == 0 {
             bs.push(ic.copy())
             continue
         }
-        let mut terms = List[Expr]()
+        let mut terms = [Expr][]
         for j in 1..k + 1 {
             if (j as size) < a.cs.len() { terms.push(mul2(a.cs[j as size], bs[(k - j) as size])) }
         }
@@ -109,7 +109,7 @@ fn sinv(a: Ser) -> Result[Ser, Error] {
 
 /// a**n for an integer n, by repeated products; a negative n through
 /// sinv.
-fn spow_int(a: Ser, n: int) -> Result[Ser, Error] {
+fn spow_int(a: Ser, n: int) -> Ser! {
     let m = if n < 0 { -n } else { n }
     if m == 0 { return Ok(sconst(numi(1), a.p - a.v)) }
     let mut r = Ser{ v: a.v, cs: a.cs.copy(), p: a.p }
@@ -121,7 +121,7 @@ fn spow_int(a: Ser, n: int) -> Result[Ser, Error] {
 /// The Taylor coefficients f^(k)(a0)/k! of g, a function of the symbol
 /// u, at a0, k below n.
 fn taylor(g: Expr, u: Expr, a0: Expr, n: int) -> List[Expr] {
-    let mut out = List[Expr]()
+    let mut out = [Expr][]
     let mut d_k = g.copy()
     let mut fact = 1
     for k in 0..n {
@@ -136,7 +136,7 @@ fn taylor(g: Expr, u: Expr, a0: Expr, n: int) -> List[Expr] {
 
 /// g(a), g a function of u analytic at a's constant term a0: the sum of
 /// g's Taylor coefficients at a0 times the powers of a - a0.
-fn compose(g: Expr, u: Expr, a: Ser, what: Expr) -> Result[Ser, Error] {
+fn compose(g: Expr, u: Expr, a: Ser, what: Expr) -> Ser! {
     if a.v < 0 { return Err(NoSeries(f"{what.format()} at a pole of its argument, which has no Laurent expansion")) }
     let a0 = coeff_of(a, 0)
     let s1 = sadd(a, sconst(neg(a0), a.p))
@@ -161,11 +161,11 @@ fn singular(f: Func, a0: Expr) -> bool {
     }
 }
 
-fn ser(e: Expr, x: string, at: Expr, n: int) -> Result[Ser, Error] {
+fn ser(e: Expr, x: string, at: Expr, n: int) -> Ser! {
     if !has_name(e, x) { return Ok(sconst(e, n)) }
     match e.node {
         Sym(_)   => {
-            let mut cs = List[Expr]()
+            let mut cs = [Expr][]
             cs.push(at.copy())
             cs.push(numi(1))
             return Ok(norm(Ser{ v: 0, cs: cs, p: if n > 2 { n } else { 2 } }))
@@ -197,7 +197,7 @@ fn ser(e: Expr, x: string, at: Expr, n: int) -> Result[Ser, Error] {
                 match num_of(ps[1]) {
                     Some(r) => {
                         let low = (r * rational.from_int(b.v)).floor().to_int() or return Err(NoSeries(f"{e.format()}, a power too large"))
-                        if r.sign() > 0 && low >= n { return Ok(Ser{ v: low, cs: List[Expr](), p: low }) }
+                        if r.sign() > 0 && low >= n { return Ok(Ser{ v: low, cs: [Expr][], p: low }) }
                     }
                     None    => { }
                 }
@@ -233,7 +233,7 @@ pub struct Series {
 /// are in, so a pole of e at at gives terms of negative powers; a
 /// logarithm of x or a fractional power of it at the point, which needs
 /// a Puiseux series, is an error, and so is an essential singularity.
-pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Result[Series, Error] {
+pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Series! {
     let name = match x.node {
         Sym(s) => s.copy()
         _      => panic(f"sym: series needs a symbol, not {x}")
@@ -242,7 +242,7 @@ pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Result[Series, Error] {
     for _ in 0..8 {
         let r = ser(e, name, at, work)?
         if r.p >= n {
-            let mut cs = List[Expr]()
+            let mut cs = [Expr][]
             let mut k = r.v
             while k < n {
                 cs.push(coeff_of(r, k))
@@ -277,7 +277,7 @@ fn shift(s: Series) -> Expr { return if is_numi(s.at, 0) { s.x.copy() } else { a
 
 /// The series without its O term, as an expression.
 pub fn (s: Series) polynomial() -> Expr {
-    let mut ts = List[Expr]()
+    let mut ts = [Expr][]
     for i in 0..s.cs.len() { ts.push(mul2(s.cs[i], make_pow(shift(s), integer(s.low + i as int)))) }
     if ts.len() == 0 { return numi(0) }
     return make_add(ts[..])
@@ -291,7 +291,7 @@ fn term_expr(c: Expr, t: Expr, k: int) -> Expr {
     let pw = if k == 1 { t.copy() } else { raw_pow(t, integer(k)) }
     if is_numi(c, 1) { return pw }
     let (n, rest) = split_coeff(c)
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     if n != q(1) { v.push(num(n)) }
     for f in factors(rest) { v.push(f.copy()) }
     v.push(pw)
@@ -363,7 +363,7 @@ pub fn (s: Series) latex() -> string {
 /// What a notebook shows the series as: its LaTeX between $$, as
 /// text/latex, as an Expr's mime_bundle does.
 pub fn (s: Series) mime_bundle() -> Map[string, string] {
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     m.insert("text/latex", "$$" + s.latex() + "$$")
     return m
 }

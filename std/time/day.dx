@@ -10,7 +10,7 @@ pub struct Day {
 
 /// The day year-month-day, or None when the month is not 1 to 12 or
 /// the day not in it: time.day(2026, 2, 30) is None.
-pub fn day(year: int, month: int, day: int) -> Option[Day] {
+pub fn day(year: int, month: int, day: int) -> Day? {
     if month < 1 || month > 12 || day < 1 || day > days_in_month(year, month) { return None }
     return Some(Day{ n: days_from_civil(year, month, day) })
 }
@@ -105,7 +105,7 @@ pub fn (d: Day) format() -> string {
 /// least four digits, then -MM-DD. None for any other text, a time or
 /// an offset after the day included, and for a day that does not
 /// exist.
-pub fn parse_day(s: string) -> Option[Day] {
+pub fn parse_day(s: string) -> Day? {
     let mut pos: size = 0
     let neg = s.len() > 0 && s[0] == 45
     if neg { pos = 1 }

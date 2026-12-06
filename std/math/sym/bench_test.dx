@@ -8,7 +8,7 @@ fn mid_size() -> Expr {
     let x = symbol("x")
     let y = symbol("y")
     let s = sin(symbol("z"))
-    let mut ts = List[Expr]()
+    let mut ts = [Expr][]
     for i in 0..10 {
         for j in 0..10 { ts.push(integer(i + 1) / integer(j + 1) * x.pow(i as u64) * y.pow(j as u64) * s.copy()) }
     }

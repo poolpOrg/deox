@@ -388,7 +388,7 @@ fn up(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
 }
 
 fn down(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
-    let mut seen = List[ffi.c_int]()
+    let mut seen = [ffi.c_int][]
     seen.push(read(a))
     return read(b) - seen[0]
 }

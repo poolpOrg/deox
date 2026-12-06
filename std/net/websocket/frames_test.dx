@@ -61,7 +61,7 @@ fn summary(wire: string, masked: bool) -> string {
 // summary, with the compressed frames inflated by u, which only reads
 // messages of one frame.
 fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     let mut at: size = 0
     while at < wire.len() {
         let h = match parse_header(wire, at) {
@@ -97,7 +97,7 @@ fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
 
 // What a server's connection writes when it is fed input, step bytes
 // at a time, and echoes; and how its reading ended.
-fn served(input: string, step: size, opts: Options, agreed: Option[Agreed]) -> (string, string) {
+fn served(input: string, step: size, opts: Options, agreed: Agreed?) -> (string, string) {
     let out = chan string(4096)
     // The server's compressor keeps its context unless the agreement
     // says otherwise, and so must whoever reads it.
@@ -370,7 +370,7 @@ fn expect(name: string, input: string, want: string) {
     let mut wire = ""
     while let Some(piece) = <-out { wire.push(piece) }
     assert(summary(wire, true) == "C:1002", "the client's close frame, masked")
-    let mut keys = List[string]()
+    let mut keys = [string][]
     for _ in 0..16 {
         let f = encode(op_text, true, false, "x", (Sender{ raw: http.take(Wire{ input: "", pos: 0, step: 1, out: chan string(1) }, ""), box: no_box(), closing: no_flag(), client: true, frame_size: 0, compress_min: 0, never: chan ()() }).key())
         let k = f[2..6].copy()
@@ -514,7 +514,7 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
             sb.push(clean[at..])
         } else if kind == 3 {
             // A bit flipped in each of several places.
-            let mut flips = List[size]()
+            let mut flips = [size][]
             for _ in 0..r.between(1, 5) { flips.push(r.below(clean.len() as int) as size) }
             for i in 0..clean.len() {
                 sb.push_byte(if flips.contains(i) { clean[i] ^ (1 as u8 << r.below(8) as u8) } else { clean[i] })

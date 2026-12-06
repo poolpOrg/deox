@@ -7,9 +7,9 @@ import "strings"
 
 // The style an element inherits from the groups around it.
 struct Style {
-    fill: Option[Rgb]
+    fill: Rgb?
     fill_alpha: int
-    stroke: Option[Rgb]
+    stroke: Rgb?
     stroke_width: f64
     round: bool
     font_px: f64
@@ -29,7 +29,7 @@ struct Elem {
 // v, written with at most two decimals and maybe a minus, as a number:
 // read as hundredths, which is exact.
 fn coord(v: string) -> f64 {
-    let mut i: size = 0
+    let mut i: int = 0
     let mut neg = false
     if v.len() > 0 && v[0] == '-' {
         neg = true
@@ -74,7 +74,7 @@ fn hex(b: u8) -> int {
     return 0
 }
 
-fn color_of(v: string) -> Option[Rgb] {
+fn color_of(v: string) -> Rgb? {
     if v.len() != 7 || v[0] != '#' { return None }
     return Some(Rgb{ r: hex(v[1]) * 16 + hex(v[2]), g: hex(v[3]) * 16 + hex(v[4]), b: hex(v[5]) * 16 + hex(v[6]) })
 }
@@ -82,7 +82,7 @@ fn color_of(v: string) -> Option[Rgb] {
 fn unescape(s: string) -> string {
     if !strings.contains(s, "&") { return s.copy() }
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         if s[i] == '&' {
             let rest = s[i..s.len()]
@@ -100,7 +100,7 @@ fn unescape(s: string) -> string {
 // The elements of svg, in order.
 fn elements(svg: string) -> List[Elem] {
     let mut out = List[Elem]()
-    let mut i: size = 0
+    let mut i: int = 0
     let n = svg.len()
     while i < n {
         if svg[i] != '<' {
@@ -201,7 +201,7 @@ fn path_points(d: string) -> List[(List[Pt], bool)] {
     let mut out = List[(List[Pt], bool)]()
     let mut cur = List[Pt]()
     let words = strings.split(d, " ")
-    let mut i: size = 0
+    let mut i: int = 0
     while i < words.len() {
         let w = words[i]
         if w == "Z" {

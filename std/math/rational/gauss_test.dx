@@ -11,10 +11,10 @@ import "strings"
 
 /// The x with a x = b, or None for a singular a: elimination with the
 /// first pivot that is not zero, then back substitution.
-fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Option[List[T]] {
+fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> List[T]? {
     let n = b.len()
     // The augmented matrix, each row [a_i | b_i].
-    let mut m = List[List[T]]()
+    let mut m = [List[T]][]
     for i in 0..n {
         let mut row = a[i].copy()
         row.push(b[i].copy())
@@ -37,7 +37,7 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Optio
             }
         }
     }
-    let mut x = List[T]()
+    let mut x = [T][]
     for _ in 0..n { x.push(T.zero()) }
     for step in 0..n {
         let i = n - 1 - step
@@ -49,7 +49,7 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> Optio
 }
 
 fn pair[T](a: own T, b: own T) -> List[T] {
-    let mut out = List[T]()
+    let mut out = [T][]
     out.push(a)
     out.push(b)
     return out
@@ -59,28 +59,28 @@ struct System {
     a: List[List[Rational]]
     b: List[Rational]
     // None for a singular matrix.
-    x: Option[List[Rational]]
+    x: List[Rational]?
 }
 
 fn rationals(s: string) -> List[Rational] {
-    let mut out = List[Rational]()
+    let mut out = [Rational][]
     for w in strings.split(s, " ") { out.push(q(w)) }
     return out
 }
 
 fn systems() -> List[System] {
-    let mut out = List[System]()
+    let mut out = [System][]
     for line in gauss_systems {
         let parts = strings.split(line, ";")
         let n = (strings.parse_int(parts[0]) or panic(f"not a size: {parts[0]}")) as size
         let flat = rationals(parts[1])
-        let mut a = List[List[Rational]]()
+        let mut a = [List[Rational]][]
         for i in 0..n {
-            let mut row = List[Rational]()
+            let mut row = [Rational][]
             for j in 0..n { row.push(flat[i * n + j].copy()) }
             a.push(row)
         }
-        let mut x: Option[List[Rational]] = None
+        let mut x: List[Rational]? = None
         if parts[3] != "singular" { x = Some(rationals(parts[3])) }
         out.push(System{ a: a, b: rationals(parts[2]), x: x })
     }
@@ -88,7 +88,7 @@ fn systems() -> List[System] {
 }
 
 fn as_floats(xs: List[Rational]) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     for x in xs { out.push(x.to_f64()) }
     return out
 }
@@ -115,7 +115,7 @@ fn close(got: f64, want: f64) -> bool {
 
 @test fn to_a_tolerance_over_f64() {
     for s in systems() {
-        let mut a = List[List[f64]]()
+        let mut a = [List[f64]][]
         for row in s.a { a.push(as_floats(row)) }
         let got = solve(a, as_floats(s.b))
         match s.x {
@@ -132,13 +132,13 @@ fn close(got: f64, want: f64) -> bool {
     // (2 - 3i) a x = (2 - 3i) b: the same x, its imaginary parts zero.
     let w = complex.of(2.0, -3.0)
     for s in systems() {
-        let mut a = List[List[complex.Complex[f64]]]()
+        let mut a = [List[complex.Complex[f64]]][]
         for row in s.a {
-            let mut r = List[complex.Complex[f64]]()
+            let mut r = [complex.Complex[f64]][]
             for v in row { r.push(w * complex.of(v.to_f64(), 0.0)) }
             a.push(r)
         }
-        let mut b = List[complex.Complex[f64]]()
+        let mut b = [complex.Complex[f64]][]
         for v in s.b { b.push(w * complex.of(v.to_f64(), 0.0)) }
         match s.x {
             Some(want) => {

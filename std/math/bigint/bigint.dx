@@ -81,7 +81,7 @@ fn make(neg: bool, mag: own List[u64]) -> Int {
 
 /// Zero.
 pub fn zero() -> Int {
-    return Int{ neg: false, mag: List[u64]() }
+    return Int{ neg: false, mag: [u64][] }
 }
 
 /// One.
@@ -102,14 +102,14 @@ pub fn Int.one() -> Int {
 
 /// The Int of a u64.
 pub fn from_u64(x: u64) -> Int {
-    let mut m = List[u64]()
+    let mut m = [u64][]
     if x != 0 { m.push(x) }
     return Int{ neg: false, mag: m }
 }
 
 /// The Int of a u128.
 pub fn from_u128(x: u128) -> Int {
-    let mut m = List[u64]()
+    let mut m = [u64][]
     m.push(lo(x))
     m.push(hi(x))
     trim(&m)
@@ -156,7 +156,7 @@ pub fn from_u16(x: u16) -> Int { return from_u64(x as u64) }
 pub fn from_u8(x: u8) -> Int { return from_u64(x as u64) }
 
 /// The integer part of x, towards zero; None for a NaN or an infinity.
-pub fn from_f64(x: f64) -> Option[Int] {
+pub fn from_f64(x: f64) -> Int? {
     if math.is_nan(x) || math.is_inf(x) { return None }
     let mut m = x
     let neg = m < 0.0
@@ -193,9 +193,9 @@ fn digit_value(b: u8) -> u64 {
 
 // The magnitude of the digits s[from..to]. Short texts chunk by chunk;
 // long ones by halves, so that the cost is that of multiplying.
-fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: size) -> Result[List[u64], Error] {
+fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: size) -> List[u64]! {
     if to - from <= per * 32 {
-        let mut m = List[u64]()
+        let mut m = [u64][]
         let mut at = from
         // The first chunk takes what does not fill one.
         let mut take = (to - from) % per
@@ -220,7 +220,7 @@ fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: siz
     let low = ((to - from) / 2 / per) * per
     let high = parse_digits(s, from, to - low, base, chunk, per)?
     let rest = parse_digits(s, to - low, to, base, chunk, per)?
-    let mut b = List[u64]()
+    let mut b = [u64][]
     b.push(chunk)
     return Ok(add_mag(mul_mag(high, pow_mag(b, (low / per) as u64)), rest))
 }
@@ -228,7 +228,7 @@ fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: siz
 /// The Int a text names in the given base, 2 to 36: an optional `+` or
 /// `-`, then digits, the letters in either case standing for 10 and
 /// up. Nothing else is taken: no spaces, no `0x`, no `_`.
-pub fn parse_base(s: string, base: int) -> Result[Int, Error] {
+pub fn parse_base(s: string, base: int) -> Int! {
     if base < 2 || base > 36 { return Err(Base(base)) }
     let mut from: size = 0
     let mut neg = false
@@ -246,18 +246,18 @@ pub fn parse_base(s: string, base: int) -> Result[Int, Error] {
 /// - 19`. The compiler calls this when the program is built
 /// (docs/literals.md); an integer constant is any size, up to the 512
 /// bits a constant holds.
-pub fn Int.from_literal(lit: literal.Integer) -> Result[Int, Error] {
+pub fn Int.from_literal(lit: literal.Integer) -> Int! {
     let x = parse(lit.digits)?
     return Ok(if lit.neg { x.neg() } else { x })
 }
 
 /// The Int a decimal text names: an optional sign, then digits.
-pub fn parse(s: string) -> Result[Int, Error] {
+pub fn parse(s: string) -> Int! {
     return parse_base(s, 10)
 }
 
 /// The Int a hexadecimal text names, without a `0x`.
-pub fn parse_hex(s: string) -> Result[Int, Error] {
+pub fn parse_hex(s: string) -> Int! {
     return parse_base(s, 16)
 }
 
@@ -348,7 +348,7 @@ pub fn (x: Int) to_bytes_le() -> string {
 
 /// The magnitude of x in exactly n big-endian bytes, zeros in front;
 /// an error when it needs more.
-pub fn (x: Int) to_bytes_be_padded(n: size) -> Result[string, Error] {
+pub fn (x: Int) to_bytes_be_padded(n: size) -> string! {
     let raw = x.to_bytes_be()
     if raw.len() > n { return Err(Range) }
     let mut sb = ""
@@ -361,7 +361,7 @@ pub fn (x: Int) to_bytes_be_padded(n: size) -> Result[string, Error] {
 // Conversions out
 
 /// x as a u128, or an error when it is negative or too large.
-pub fn (x: Int) to_u128() -> Result[u128, Error] {
+pub fn (x: Int) to_u128() -> u128! {
     if x.neg || x.mag.len() > 2 { return Err(Range) }
     let mut v: u128 = 0
     if x.mag.len() > 0 { v = x.mag[0] as u128 }
@@ -370,7 +370,7 @@ pub fn (x: Int) to_u128() -> Result[u128, Error] {
 }
 
 /// x as an i128, or an error when it does not fit.
-pub fn (x: Int) to_i128() -> Result[i128, Error] {
+pub fn (x: Int) to_i128() -> i128! {
     if x.mag.len() > 2 { return Err(Range) }
     let mut v: u128 = 0
     if x.mag.len() > 0 { v = x.mag[0] as u128 }
@@ -384,72 +384,72 @@ pub fn (x: Int) to_i128() -> Result[i128, Error] {
     return Ok(v as i128)
 }
 
-fn (x: Int) signed_within(lo: i128, hi: i128) -> Result[i128, Error] {
+fn (x: Int) signed_within(lo: i128, hi: i128) -> i128! {
     let v = x.to_i128()?
     if v < lo || v > hi { return Err(Range) }
     return Ok(v)
 }
 
 /// x as an i64, or an error when it does not fit.
-pub fn (x: Int) to_i64() -> Result[i64, Error] {
+pub fn (x: Int) to_i64() -> i64! {
     return Ok(x.signed_within(-9223372036854775808, 9223372036854775807)? as i64)
 }
 
 /// x as an int, or an error when it does not fit.
-pub fn (x: Int) to_int() -> Result[int, Error] {
+pub fn (x: Int) to_int() -> int! {
     return Ok(x.signed_within(-9223372036854775808, 9223372036854775807)? as int)
 }
 
 /// x as an i32, or an error when it does not fit.
-pub fn (x: Int) to_i32() -> Result[i32, Error] {
+pub fn (x: Int) to_i32() -> i32! {
     return Ok(x.signed_within(-2147483648, 2147483647)? as i32)
 }
 
 /// x as an i16, or an error when it does not fit.
-pub fn (x: Int) to_i16() -> Result[i16, Error] {
+pub fn (x: Int) to_i16() -> i16! {
     return Ok(x.signed_within(-32768, 32767)? as i16)
 }
 
 /// x as an i8, or an error when it does not fit.
-pub fn (x: Int) to_i8() -> Result[i8, Error] {
+pub fn (x: Int) to_i8() -> i8! {
     return Ok(x.signed_within(-128, 127)? as i8)
 }
 
 /// x as a u64, or an error when it is negative or too large.
-pub fn (x: Int) to_u64() -> Result[u64, Error] {
+pub fn (x: Int) to_u64() -> u64! {
     if x.neg || x.mag.len() > 1 { return Err(Range) }
     if x.mag.len() == 0 { return Ok(0) }
     return Ok(x.mag[0])
 }
 
 /// x as a uint, or an error when it is negative or too large.
-pub fn (x: Int) to_uint() -> Result[uint, Error] {
+pub fn (x: Int) to_uint() -> uint! {
     return Ok(x.to_u64()? as uint)
 }
 
 /// x as a size, or an error when it is negative or too large.
-pub fn (x: Int) to_size() -> Result[size, Error] {
+pub fn (x: Int) to_size() -> size! {
     let v = x.to_u64()?
     if v > int.max as u64 { return Err(Range) }
     return Ok(v as size)
 }
 
 /// x as a u32, or an error when it is negative or too large.
-pub fn (x: Int) to_u32() -> Result[u32, Error] {
+pub fn (x: Int) to_u32() -> u32! {
     let v = x.to_u64()?
     if v > 0xFFFFFFFF { return Err(Range) }
     return Ok(v as u32)
 }
 
 /// x as a u16, or an error when it is negative or too large.
-pub fn (x: Int) to_u16() -> Result[u16, Error] {
+pub fn (x: Int) to_u16() -> u16! {
     let v = x.to_u64()?
     if v > 0xFFFF { return Err(Range) }
     return Ok(v as u16)
 }
 
 /// x as a u8, or an error when it is negative or too large.
-pub fn (x: Int) to_u8() -> Result[u8, Error] {
+pub fn (x: Int) to_u8() -> u8! {
     let v = x.to_u64()?
     if v > 0xFF { return Err(Range) }
     return Ok(v as u8)
@@ -566,7 +566,7 @@ pub fn (x: Int) mul(y: Int) -> Int {
 /// The quotient and the remainder of x by y, the quotient rounded
 /// towards zero, so the remainder has the sign of x: `x == q*y + r`
 /// and `|r| < |y|`. None when y is zero.
-pub fn (x: Int) checked_div_rem(y: Int) -> Option[(Int, Int)] {
+pub fn (x: Int) checked_div_rem(y: Int) -> (Int, Int)? {
     if y.mag.len() == 0 { return None }
     let (q, r) = divrem_mag(x.mag, y.mag)
     return Some((make(x.neg != y.neg, q), make(x.neg, r)))
@@ -665,7 +665,7 @@ pub fn (x: Int) shl(n: size) -> Int {
 pub fn (x: Int) shr(n: size) -> Int {
     let q = shr_mag(x.mag, n)
     if x.neg && any_low_bits(x.mag, n) {
-        let mut b = List[u64]()
+        let mut b = [u64][]
         b.push(1)
         return make(true, add_mag(q, b))
     }
@@ -687,7 +687,7 @@ fn twos_limb(neg: bool, m: []u64, i: size) -> u64 {
 // negative.
 fn (x: Int) twos_base() -> List[u64] {
     if !x.neg { return x.mag.copy() }
-    let mut b = List[u64]()
+    let mut b = [u64][]
     b.push(1)
     return sub_mag(x.mag, b)
 }
@@ -719,7 +719,7 @@ fn bit_op(x: Int, y: Int, op: int) -> Int {
     // Back from two's complement: invert, add one.
     for i in 0..n { r[i] = ~r[i] }
     trim(&r)
-    let mut unit = List[u64]()
+    let mut unit = [u64][]
     unit.push(1)
     return make(true, add_mag(r, unit))
 }
@@ -754,7 +754,7 @@ pub fn (x: Int) with_bit(i: size, v: bool) -> Int {
 
 /// The number of zero bits below the lowest set bit of x; None for
 /// zero.
-pub fn (x: Int) trailing_zeros() -> Option[size] {
+pub fn (x: Int) trailing_zeros() -> size? {
     for i in 0..x.mag.len() {
         if x.mag[i] != 0 { return Some(i * 64 + math.trailing_zeros(x.mag[i]) as size) }
     }
@@ -811,7 +811,7 @@ pub fn (x: Int) ext_gcd(y: Int) -> (Int, Int, Int) {
 
 /// The inverse of x modulo m, from 0 up to m: y with `x*y mod m == 1`.
 /// None when m is not above zero or x and m share a factor.
-pub fn (x: Int) mod_inv(m: Int) -> Option[Int] {
+pub fn (x: Int) mod_inv(m: Int) -> Int? {
     if m.sign() <= 0 { return None }
     let (g, s, _) = x.rem_euclid(m).ext_gcd(m)
     if g.mag.len() != 1 || g.mag[0] != 1 {
@@ -826,7 +826,7 @@ pub fn (x: Int) mod_inv(m: Int) -> Option[Int] {
 /// inverse of x first. None when m is not above zero, or e is negative
 /// and x has no inverse modulo m. Not constant time: no secret
 /// exponents here (see the package overview).
-pub fn (x: Int) mod_pow(e: Int, m: Int) -> Option[Int] {
+pub fn (x: Int) mod_pow(e: Int, m: Int) -> Int? {
     if m.sign() <= 0 { return None }
     if m.mag.len() == 1 && m.mag[0] == 1 { return Some(zero()) }
     let mut base = x.rem_euclid(m)
@@ -849,7 +849,7 @@ pub fn (x: Int) mod_pow(e: Int, m: Int) -> Option[Int] {
 
 /// The integer square root of x: the largest r with `r*r <= x`. None
 /// when x is negative.
-pub fn (x: Int) sqrt() -> Option[Int] {
+pub fn (x: Int) sqrt() -> Int? {
     return x.nth_root(2)
 }
 
@@ -857,7 +857,7 @@ pub fn (x: Int) sqrt() -> Option[Int] {
 /// Newton's iteration. None when n is 0, or x is negative and n even;
 /// the root of a negative x for an odd n is the negative of the root
 /// of -x.
-pub fn (x: Int) nth_root(n: u64) -> Option[Int] {
+pub fn (x: Int) nth_root(n: u64) -> Int? {
     if n == 0 { return None }
     if x.neg {
         if n % 2 == 0 { return None }

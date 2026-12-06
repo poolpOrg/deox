@@ -211,7 +211,7 @@ fn error_norm(c: Core, e: []f64) -> f64 {
     return math.sqrt(s / n as f64)
 }
 
-fn radau_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+fn radau_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> ()! {
     let n = c.n
     let t = c.t
     let min_step = 10.0 * spacing(t, c.dir)

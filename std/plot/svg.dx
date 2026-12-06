@@ -72,14 +72,14 @@ fn (s: mut Span) add(v: f64) {
     s.hi = math.fmax(s.hi, v)
 }
 
-fn series_name(c: Chart, i: size) -> string {
+fn series_name(c: Chart, i: int) -> string {
     let s = c.series[i]
     if s.label != "" { return s.label.copy() }
     return f"{s.kind.name()} {i}"
 }
 
 // The first value at or below zero of xs, as an index.
-fn first_nonpositive(xs: List[f64]) -> Option[size] {
+fn first_nonpositive(xs: List[f64]) -> int? {
     for i in 0..xs.len() {
         let v = xs[i]
         if !math.is_nan(v) && v <= 0.0 { return Some(i) }
@@ -94,7 +94,7 @@ fn padded(s: Span) -> Span {
 
 // The axis over span: ticks from the data, extended to them, or from
 // the range given.
-fn make_axis(span: Span, log: bool, limits: Option[(f64, f64)]) -> Axis {
+fn make_axis(span: Span, log: bool, limits: (f64, f64)?) -> Axis {
     match limits {
         Some((lo, hi)) => {
             if log {
@@ -128,7 +128,7 @@ fn make_axis(span: Span, log: bool, limits: Option[(f64, f64)]) -> Axis {
 }
 
 // The chart's SVG, or why it cannot be drawn.
-fn render(c: Chart) -> Result[string, Error] {
+fn render(c: Chart) -> string! {
     match c.err {
         Some(e) => return Err(e.copy())
         None    => { }
@@ -284,7 +284,7 @@ fn render(c: Chart) -> Result[string, Error] {
     sb.push(f"<g clip-path=\"url(#{clip})\">\n")
     let mut hists = 0
     for s in c.series { if s.kind == Kind.Histogram { hists += 1 } }
-    let mut bar_index: size = 0
+    let mut bar_index: int = 0
     let m = if categories { c.series[0].names.len() } else { 0 }
     let mut ups = List[f64]()
     let mut downs = List[f64]()
@@ -439,7 +439,7 @@ fn marker_svg(m: Marker, x: f64, y: f64, r: f64) -> string {
 // two series or more and one of them at least has a name.
 fn draw_legend(sb: mut string, c: Chart, x1: f64, y0: f64) {
     if c.series.len() < 2 { return }
-    let mut rows = List[size]()
+    let mut rows = List[int]()
     let mut widest = 0.0
     for i in 0..c.series.len() {
         if c.series[i].label != "" {

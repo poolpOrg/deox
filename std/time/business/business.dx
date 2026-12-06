@@ -79,7 +79,7 @@ pub struct Calendar {
 
 // A calendar of holidays already sorted, each once, within first..last.
 fn make(name: own string, weekend: int, holidays: own List[time.Day], first: time.Day, last: time.Day) -> Calendar {
-    let mut closed = List[size]()
+    let mut closed = [size][]
     let mut n: size = 0
     closed.push(0)
     for h in holidays {
@@ -109,7 +109,7 @@ pub fn calendar(name: string, weekend: []int, holidays: []time.Day, first: time.
     if last < first {
         return Err(Invalid(why: f"calendar {name} ends {last}, before it starts {first}"))
     }
-    let mut hs = List[time.Day]()
+    let mut hs = [time.Day][]
     for h in holidays {
         if h < first || h > last {
             return Err(Invalid(why: f"holiday {h} of calendar {name} is outside the days it covers, {first} to {last}"))
@@ -140,7 +140,7 @@ fn weekend_mask(weekend: []int) -> Result[int, CalendarError] {
 /// weekend days, "sat sun". Panics when a weekday is not 0 to 6.
 pub fn weekends(weekend: []int) -> Calendar {
     let mask = weekend_mask(weekend) or panic("business: a weekend day is a weekday from 0, Sunday, to 6, Saturday")
-    return make(mask_names(mask), mask, List[time.Day](), time.day_from_days(all_first), time.day_from_days(all_last))
+    return make(mask_names(mask), mask, [time.Day][], time.day_from_days(all_first), time.day_from_days(all_last))
 }
 
 // The days of a weekend, Monday first: "sat sun".
@@ -169,13 +169,13 @@ fn mask_names(mask: int) -> string {
 /// taken. The names of the holidays are for the reader and are not
 /// kept. The error names the line, counted from 1.
 pub fn parse(text: string) -> Result[Calendar, CalendarError] {
-    let mut name: Option[string] = None
-    let mut mask: Option[int] = None
+    let mut name: string? = None
+    let mut mask: int? = None
     let mut first = time.day_from_days(0)
     let mut last = time.day_from_days(0)
     let mut covered = false
-    let mut hs = List[time.Day]()
-    let mut lines = List[int]()
+    let mut hs = [time.Day][]
+    let mut lines = [int][]
     let mut n = 0
     for raw in strings.lines(text) {
         n += 1
@@ -195,7 +195,7 @@ pub fn parse(text: string) -> Result[Calendar, CalendarError] {
             mask = Some(parse_weekend(rest, n)?)
         } else if head == "covers" {
             if covered { return Err(Syntax(line: n, why: "the range is given twice; write one covers line")) }
-            let mut ends = List[string]()
+            let mut ends = [string][]
             for w in strings.fields(rest) { ends.push(w.copy()) }
             if ends.len() != 2 {
                 return Err(Syntax(line: n, why: f"covers takes the first and the last day, covers 2000-01-01 2030-12-31: got \"{rest}\""))
@@ -248,7 +248,7 @@ fn parse_weekend(rest: string, line: int) -> Result[int, CalendarError] {
 // The first holiday listed twice, named by the line of its second
 // listing.
 fn check_twice(hs: []time.Day, lines: []int) -> Result[(), CalendarError] {
-    let mut seen = Map[time.Day, int]()
+    let mut seen = [time.Day, int]{}
     for i in 0..hs.len() {
         if seen.contains(hs[i]) {
             return Err(Syntax(line: lines[i], why: f"{hs[i]} is listed twice, first at line {seen[hs[i]]}"))
@@ -265,7 +265,7 @@ pub fn (c: Calendar) name() -> string {
 
 /// The weekdays that are not business days, Sunday being 0, in order.
 pub fn (c: Calendar) weekend() -> List[int] {
-    let mut ws = List[int]()
+    let mut ws = [int][]
     for w in 0..7 {
         if c.weekend & (1 << w) != 0 { ws.push(w) }
     }
@@ -309,7 +309,7 @@ pub fn (c: Calendar) is_holiday(d: time.Day) -> Result[bool, CalendarError] {
 pub fn (c: Calendar) holidays(from: time.Day, to: time.Day) -> Result[List[time.Day], CalendarError] {
     c.check(from)?
     c.check(to)?
-    let mut out = List[time.Day]()
+    let mut out = [time.Day][]
     for h in c.holidays {
         if h >= from && h <= to { out.push(h) }
     }
@@ -332,7 +332,7 @@ pub fn (c: Calendar) join(other: Calendar) -> Result[Calendar, CalendarError] {
     if last < first {
         return Err(Invalid(why: f"calendars {c.name}, {c.first} to {c.last}, and {other.name}, {other.first} to {other.last}, cover no day in common"))
     }
-    let mut hs = List[time.Day]()
+    let mut hs = [time.Day][]
     for h in c.holidays {
         if h >= first && h <= last { hs.push(h) }
     }
@@ -509,7 +509,7 @@ pub fn easter(year: int) -> time.Day {
 /// Monday of May is nth_weekday(2026, 5, 1, 1). None when the month
 /// has no nth such day, or n is not 1 to 5, or month or weekday is out
 /// of range. The last one is last_weekday.
-pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -> Option[time.Day] {
+pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -> time.Day? {
     if weekday < 0 || weekday > 6 || n < 1 || n > 5 { return None }
     let first = time.day(year, month, 1)?
     let d = first.add_days((weekday - first.weekday() + 7) % 7 + 7 * (n - 1))
@@ -520,7 +520,7 @@ pub fn nth_weekday(year: int, month: int, weekday: int, n: int) -> Option[time.D
 /// The last weekday of month in year, Sunday being 0: the last Monday
 /// of May is last_weekday(2026, 5, 1). None when month or weekday is
 /// out of range.
-pub fn last_weekday(year: int, month: int, weekday: int) -> Option[time.Day] {
+pub fn last_weekday(year: int, month: int, weekday: int) -> time.Day? {
     if weekday < 0 || weekday > 6 { return None }
     let first = time.day(year, month, 1)?
     let end = first.add_months(1).add_days(-1)

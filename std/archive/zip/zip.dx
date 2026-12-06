@@ -272,7 +272,7 @@ fn bytes_at(src: io.ReaderAt, at: size, n: size) -> string! {
 
 // zip64_field is the eight-byte field at q of extra, or None when it
 // is past what a length holds.
-fn zip64_field(extra: string, q: size) -> Option[size] {
+fn zip64_field(extra: string, q: size) -> size? {
     let v = binary.u64_le(extra, q)
     if v > int.max as u64 { return None }
     return Some(v as size)

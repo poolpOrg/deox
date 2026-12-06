@@ -229,21 +229,21 @@ fn hash_of(w: List[string]) -> u64 {
     return ((i + int.max + 1) as u64) + (1 as u64 << 63)
 }
 
-fn kind_of_scalar(r: Result[Scalar, Error]) -> string {
+fn kind_of_scalar(r: Scalar!) -> string {
     match r {
         Ok(_)  => return "ok"
         Err(e) => return kind(e)
     }
 }
 
-fn kind_of_min(r: Result[Minimum, Error]) -> string {
+fn kind_of_min(r: Minimum!) -> string {
     match r {
         Ok(_)  => return "ok"
         Err(e) => return kind(e)
     }
 }
 
-fn kind_of_root(r: Result[Root, Error]) -> string {
+fn kind_of_root(r: Root!) -> string {
     match r {
         Ok(_)  => return "ok"
         Err(e) => return kind(e)

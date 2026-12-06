@@ -88,7 +88,7 @@ fn names(fs: List[Field]) -> string {
     let mut e = qencoder()
     e.allow(4096, 4096)
     let mut d = qdecoder(4096, 16)
-    let mut fs = List[Field]()
+    let mut fs = [Field][]
     fs.push(field(":method", "GET"))
     fs.push(field(":authority", "www.example.test"))
     fs.push(field("x-session", "abcdef0123456789"))

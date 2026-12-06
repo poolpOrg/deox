@@ -10,7 +10,7 @@ struct Tokens : http.Producer {
     turn: chan ()
 }
 
-fn (t: mut Tokens) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (t: mut Tokens) next(stop: chan ()) -> Result[string?, http.Error] {
     t.sent = t.sent + 1
     if t.sent > 4 { return Ok(None) }
     if t.sent > 1 { discard <-t.turn }
@@ -31,7 +31,7 @@ fn (h: Events) handle(req: http.Request) -> http.Response {
     return http.streaming(200, "text/event-stream", Tokens{ sent: 0, turn: h.turn.copy() })
 }
 
-@test fn events_stream_from_a_server_to_a_client() -> Result[(), Error] {
+@test fn events_stream_from_a_server_to_a_client() -> ()! {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let turn = chan ()(1)
@@ -43,7 +43,7 @@ fn (h: Events) handle(req: http.Request) -> http.Response {
     let resp = http.client().open_until(req, time.after(5 * time.second)) or panic("open")
     assert((resp.headers.get("content-type") or "?") == "text/event-stream", "the type")
     let mut events = reader(resp.into_body())
-    let mut got = List[string]()
+    let mut got = [string][]
     while let Some(e) = events.next()? {
         if e.data == "[DONE]" { break }
         got.push(e.data.copy())

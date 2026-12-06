@@ -235,20 +235,20 @@ fn raw_add(ts: own List[Expr]) -> Expr { return mk(Add(ts)) }
 fn raw_mul(fs: own List[Expr]) -> Expr { return mk(Mul(fs)) }
 
 fn raw_pow(b: Expr, e: Expr) -> Expr {
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(b.copy())
     v.push(e.copy())
     return mk(Pow(v))
 }
 
 fn raw_fn(f: Func, a: Expr) -> Expr {
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(a.copy())
     return mk(Fn(f, v))
 }
 
 fn pair(a: Expr, b: Expr) -> List[Expr] {
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(a.copy())
     v.push(b.copy())
     return v
@@ -257,7 +257,7 @@ fn pair(a: Expr, b: Expr) -> List[Expr] {
 // ---------------------------------------------------------------------
 // Reading the nodes
 
-fn num_of(e: Expr) -> Option[rational.Rational] {
+fn num_of(e: Expr) -> rational.Rational? {
     return match e.node {
         Num(r) => Some(r.copy())
         _      => None
@@ -328,12 +328,12 @@ fn parts(e: Expr) -> List[Expr] {
         Mul(fs)  => fs.copy()
         Pow(ps)  => ps.copy()
         Fn(_, a) => a.copy()
-        _        => List[Expr]()
+        _        => [Expr][]
     }
 }
 
 /// The function of a function node.
-fn func_of(e: Expr) -> Option[Func] {
+fn func_of(e: Expr) -> Func? {
     return match e.node {
         Fn(f, _) => Some(f)
         _        => None
@@ -410,7 +410,7 @@ pub fn symbol(name: string) -> Expr {
 
 /// The symbols of the names, separated by spaces: symbols("x y z").
 pub fn symbols(names: string) -> List[Expr] {
-    let mut out = List[Expr]()
+    let mut out = [Expr][]
     let mut start: size = 0
     for i in 0..names.len() + 1 {
         if i == names.len() || names[i] == ' ' as u8 {
@@ -443,7 +443,7 @@ pub fn Expr.zero() -> Expr { return numi(0) }
 pub fn Expr.one() -> Expr { return numi(1) }
 
 /// A numeric literal, exactly: `x**2 + 1/3*x` holds a third.
-pub fn Expr.from_literal(lit: literal.Rational) -> Result[Expr, Error] {
+pub fn Expr.from_literal(lit: literal.Rational) -> Expr! {
     match rational.Rational.from_literal(lit) {
         Ok(r)  => return Ok(num(r))
         Err(e) => return Err(Literal(e.message()))
@@ -517,7 +517,7 @@ pub fn (a: Expr) mul(b: Expr) -> Expr { return make_mul(pair(a, b)[..]) }
 pub fn (a: Expr) neg() -> Expr { return neg(a) }
 
 /// a / b, or None when b is zero.
-pub fn (a: Expr) checked_div(b: Expr) -> Option[Expr] {
+pub fn (a: Expr) checked_div(b: Expr) -> Expr? {
     if is_numi(b, 0) { return None }
     return Some(make_mul(pair(a, make_pow(b, numi(-1)))[..]))
 }

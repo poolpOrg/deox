@@ -373,7 +373,7 @@ fn pow_bound(m: bigint.Int, e: i128, n: u64, w: size, up: bool) -> (bigint.Int, 
 // just inside it, since the exact value is strictly inside: an end
 // that is itself representable, 1 below 1 + 2^-1000, must not decide
 // a rounding up.
-fn decide(neg: bool, lo: bigint.Int, lo_e: i128, hi: bigint.Int, hi_e: i128, prec: size, mode: Rounding) -> Option[(bigint.Int, i128, int)] {
+fn decide(neg: bool, lo: bigint.Int, lo_e: i128, hi: bigint.Int, hi_e: i128, prec: size, mode: Rounding) -> (bigint.Int, i128, int)? {
     if lo == hi && lo_e == hi_e {
         // Exact: every operation fitted.
         return Some(round_bits(neg, lo, lo_e, false, prec, mode))
