@@ -177,13 +177,6 @@ fn launch[M](cmd: own Cmd[M], ch: chan In[M], subs: mut List[fn() -> M], funcs: 
             })
             return false
         }
-        TaskFor(arg, f)  => {
-            discard js.promise(fn() -> Result[(), Error] {
-                ch <- In.Sent(m: f(arg))
-                return Ok(())
-            })
-            return false
-        }
         After(ms, m)     => {
             discard js.promise(fn() -> Result[(), Error] {
                 time.sleep(time.milliseconds(ms))
@@ -244,7 +237,7 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, 
     let mut names = [string][]
     heard(tree, &names)
     for name in names { funcs.push(listen(mount, name, ch)) }
-    let mut subs: List[fn() -> M] = []
+    let mut subs = [fn() -> M][]
     let mut stopped = launch(first, ch, &subs, &funcs)
     while !stopped {
         let first = <-ch or break

@@ -61,10 +61,12 @@ fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
         }
         Reverse       => p.rows.reverse()
         // A request waits, which update may not: it is a command, a
-        // function by its name with the address it fetches, and its
-        // answer comes back as a message. A second command sends one a
-        // little later.
-        Load          => return ui.batch([ui.task_for("greeting.txt", fetched), ui.after(5, Tick)])
+        // closure the runtime runs as a task, and its answer comes back
+        // as a message. A second command sends one a little later.
+        Load          => return ui.batch([
+            ui.task(fn() => fetched("greeting.txt")),
+            ui.after(5, Tick),
+        ])
         Loaded(text)  => p.greeting = text
         Tick          => p.ticks += 1
         Verdict(text) => {
