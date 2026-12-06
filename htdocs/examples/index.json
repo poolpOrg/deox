@@ -598,6 +598,60 @@
   "fails": true
  },
  {
+  "name": "effects_filter",
+  "file": "docs/chapters/code/effects_filter.dx",
+  "title": "Effects: @noalloc, @nopanic, @noblock and @realtime",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "effects_push",
+  "file": "docs/chapters/code/effects_push.dx",
+  "title": "Effects: @noalloc, @nopanic, @noblock and @realtime",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "effects_overflow",
+  "file": "docs/chapters/code/effects_overflow.dx",
+  "title": "Effects: @noalloc, @nopanic, @noblock and @realtime",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "effects_print",
+  "file": "docs/chapters/code/effects_print.dx",
+  "title": "Effects: @noalloc, @nopanic, @noblock and @realtime",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "kernels_saxpy",
+  "file": "docs/chapters/code/kernels_saxpy.dx",
+  "title": "GPU kernels",
+  "wasm": false,
+  "kind": "doc"
+ },
+ {
+  "name": "kernels_neighbour",
+  "file": "docs/chapters/code/kernels_neighbour.dx",
+  "title": "GPU kernels",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "kernels_alloc",
+  "file": "docs/chapters/code/kernels_alloc.dx",
+  "title": "GPU kernels",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
   "name": "layout_packet",
   "file": "docs/chapters/code/layout_packet.dx",
   "title": "Binary layout: bit-field, wire and register structs",
