@@ -147,6 +147,7 @@ const floatWant = "4.375 0.666667 -1.5 true true 2.25\n" +
 	"{\"a\": 1} 2 Some(1.5) (1.5, 2.25)\n" +
 	"2 [1, 2, 3]\n" +
 	"12.5 12.5 12.5\n" +
+	"1500\n" +
 	"0.5\n"
 
 func TestPrograms(t *testing.T) {

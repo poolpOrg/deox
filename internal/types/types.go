@@ -103,7 +103,17 @@ func init() {
 	// offset are other names of int itself.
 	Typ[Size] = Typ[Int]
 	Typ[Offset] = Typ[Int]
+	if FloatIsF64 {
+		Typ[Float] = Typ[F64]
+	}
 }
+
+// FloatIsF64 is the window of #608 step 5e: while std moves from f64
+// to float, package by package, float is another name of f64 itself,
+// as size was of int in step 5b, so that a package renamed and one not
+// yet renamed still meet. The PR that closes the step sets it to
+// false, and float is the type of its own it was made in step 5d.
+const FloatIsF64 = true
 
 func (b *Basic) IsUntyped() bool { return b.Kind >= UntypedInt }
 func (b *Basic) IsInteger() bool {
