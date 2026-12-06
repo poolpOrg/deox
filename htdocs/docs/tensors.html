@@ -1353,13 +1353,47 @@ range, and its half-precision test adds <code>tanh</code>. std/math,
 std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
 under both backends and <code>-effects</code> on the Radeon 8060S.</p>
 </li>
-<li><strong>Several dispatches in one submission.</strong> std/tensor/device records
+<li>
+<p><strong>Several dispatches in one submission.</strong> std/tensor/device records
 its operations into the device's open command buffer, with a
 barrier between each, and submits and waits only when the program
 reads a result, by <code>to_host</code> or a buffer's <code>read</code>, so that a
 training step is one wait, not forty. Test: a step's results bit
 for bit those of one dispatch at a time; an error of any dispatch
-reported at the read; bench/train.</li>
+reported at the read; bench/train.</p>
+<p><em>Begun: what a dispatch records into is the device's.</em> The part
+that waits on no decision. <code>gpu.Device</code>'s core keeps a command
+pool, made so that beginning its one command buffer resets it, a
+fence, reset before each submission, and a descriptor pool of one
+set, reset before each dispatch, whose set was waited for; a module
+of more buffers than the pool holds, a power of two from 4, has it
+made again larger. <code>run_spirv</code> made and destroyed all three for
+every dispatch. Each dispatch is still submitted and waited for on
+its own, and nothing in the API changes: the recording of several
+into one submission is what remains, and its shape is the open
+question below.</p>
+<p>Tested by std/gpu's <code>a_device_keeps_what_its_dispatches_record_into</code>:
+the first dispatch makes the three, six more of two kernels make
+none, a kernel of six buffers makes a larger descriptor pool once,
+which then serves both, and every result is right. std/gpu,
+std/tensor/device and std/tensor/grad pass under both backends and
+<code>-effects</code> on the Radeon 8060S.</p>
+<p>bench/train on the Radeon, the milliseconds of a step, before and
+after, each run in turn, twice, at a load average of 35 to 40:</p>
+<table>
+<thead>
+<tr><th>batch</th><th>hidden</th><th>before</th><th>after</th></tr>
+</thead>
+<tbody>
+<tr><td>128</td><td>32</td><td>9.4 to 11.1</td><td>4.2 to 4.7</td></tr>
+<tr><td>1024</td><td>256</td><td>17.2 to 18.2</td><td>10.9 to 11.5</td></tr>
+<tr><td>4096</td><td>512</td><td>45.2 to 46.5</td><td>41.0 to 42.5</td></tr>
+<tr><td>3072</td><td>1024</td><td>45.6 to 52.1</td><td>40.4 to 41.6</td></tr>
+</tbody>
+</table>
+<p>The losses are the same. A dispatch now costs its descriptor set,
+its recording, its submission and its wait.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
