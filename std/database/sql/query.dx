@@ -44,14 +44,14 @@ pub struct NoRow { }
 
 /// A query whose parameters are the fields of P and whose rows are
 /// R. It holds its text and nothing else.
-pub struct Query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]] {
+pub struct Query[P: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]], R: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]] {
     text: string
 }
 
 /// The query of this text, its parameters given by the fields of P,
 /// `:name` taking the field whose sql tag or own name is name, and its
 /// rows read into R.
-pub fn query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](text: string) -> Query[P, R] {
+pub fn query[P: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]], R: fields[int | i64 | float | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string]]](text: string) -> Query[P, R] {
     return Query[P, R]{ text: text }
 }
 

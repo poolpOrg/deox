@@ -86,7 +86,7 @@ struct Event {
     at: time.Date
     on: time.Day
     when: Datetime
-    weights: List[f64]
+    weights: List[float]
     count: i64
 }
 
@@ -109,7 +109,7 @@ struct Hidden {
 }
 
 // decode[T](text) is refused with exactly want.
-fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string, want: string) {
+fn mismatch[T: fields[int | i64 | float | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string, want: string) {
     match decode[T](text) {
         Ok(_)  => panic(f"{text:?} was decoded; want {want:?}")
         Err(e) => assert(e.message() == want, f"{text:?}: {e.message():?}, not {want:?}")
@@ -122,7 +122,7 @@ fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.
     mismatch[Cargo]("[package]\nname = 'x'\nversion = '1'\n[dependencies]\n[[bin]]\nname = 'a'\npath = 'p'\n[[bin]]\nname = 'b'", "toml: line 5: bin[1].path is missing")
     mismatch[Cargo]("dependencies = 1\n[package]\nname = 'x'\nversion = '1'\nauthors = ['a', 2]", "toml: line 5: package.authors[1] is an integer where a string was wanted")
     mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00\non = 2026-11-30\nwhen = 07:30:00\nweights = []\ncount = 1", "toml: line 2: at is a local date-time where an offset date-time was wanted")
-    mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [9007199254740993]\ncount = 1", "toml: line 5: weights[0] is 9007199254740993, which an f64 does not hold exactly")
+    mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [9007199254740993]\ncount = 1", "toml: line 5: weights[0] is 9007199254740993, which a float does not hold exactly")
     mismatch[Event]("title = 't'\nat = 2026-11-29T10:00:00Z\non = 2026-11-30\nwhen = 07:30:00\nweights = [1.5]\ncount = 1.0", "toml: line 6: count is a float where an integer was wanted")
     mismatch[Hidden]("secret = 1", "toml: - is a field left out by its toml tag, and only an Option or a List can be decoded without a key")
 }
