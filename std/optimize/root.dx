@@ -24,13 +24,13 @@ pub struct RootOptions {
     /// The method.
     pub method: RootMethod
     /// The relative tolerance on x, 1.49012e-8 by default, as SciPy's.
-    pub xtol: f64
+    pub xtol: float
     /// The most evaluations of f; 0, the default, is SciPy's 200 (n + 1)
     /// by differences and 100 (n + 1) with a Jacobian, and for Newton
     /// 100 iterations.
     pub max_evals: int
     /// Hybr: the first step bound, factor times the scaled x, 100.
-    pub factor: f64
+    pub factor: float
 }
 
 /// The hybrid method with SciPy's defaults.
@@ -46,7 +46,7 @@ pub fn newton() -> RootOptions {
 }
 
 /// The options with this tolerance.
-pub fn (o: own RootOptions) with_xtol(xtol: f64) -> RootOptions {
+pub fn (o: own RootOptions) with_xtol(xtol: float) -> RootOptions {
     let mut p = o
     p.xtol = xtol
     return p
@@ -62,9 +62,9 @@ pub fn (o: own RootOptions) with_max_evals(n: int) -> RootOptions {
 /// A root of a system.
 pub struct Root {
     /// The point.
-    pub x: List[f64]
+    pub x: List[float]
     /// The residuals at it.
-    pub f: List[f64]
+    pub f: List[float]
     /// The steps taken that were accepted.
     pub iterations: int
     /// The evaluations of f, those of the differences included.
@@ -76,16 +76,16 @@ pub struct Root {
 /// A root of the n residuals f writes from n unknowns, from x0, by the
 /// hybrid method or, with `newton()`, Newton's, the Jacobian by forward
 /// differences.
-pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -> Root! {
+pub fn root(f: fn([]float, mut []float), x0: []float, opts: RootOptions = hybr()) -> Root! {
     match opts.method {
-        RootMethod.Hybr   => return hybrd(f, fn(x: []f64, j: mut []f64) { }, false, x0, opts)
-        RootMethod.Newton => return newton_run(f, fn(x: []f64, j: mut []f64) { }, false, x0, opts)
+        RootMethod.Hybr   => return hybrd(f, fn(x: []float, j: mut []float) { }, false, x0, opts)
+        RootMethod.Newton => return newton_run(f, fn(x: []float, j: mut []float) { }, false, x0, opts)
     }
 }
 
 /// `root` with the Jacobian jac writes, n × n row by row: row i the
 /// derivatives of residual i, as std/ode's solve_jac takes it.
-pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -> Root! {
+pub fn root_jac(f: fn([]float, mut []float), jac: fn([]float, mut []float), x0: []float, opts: RootOptions = hybr()) -> Root! {
     match opts.method {
         RootMethod.Hybr   => return hybrd(f, jac, true, x0, opts)
         RootMethod.Newton => return newton_run(f, jac, true, x0, opts)
@@ -94,18 +94,18 @@ pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, o
 
 // --- MINPACK --------------------------------------------------------
 
-let rdwarf: f64 = 3.834e-20
-let rgiant: f64 = 1.304e19
+let rdwarf: float = 3.834e-20
+let rgiant: float = 1.304e19
 
 // MINPACK's enorm: the Euclidean norm, its sums of small, middling and
 // large components kept apart against underflow and overflow.
-fn enorm(x: []f64) -> f64 {
+fn enorm(x: []float) -> float {
     let mut s1 = 0.0
     let mut s2 = 0.0
     let mut s3 = 0.0
     let mut x1max = 0.0
     let mut x3max = 0.0
-    let agiant = rgiant / (x.len() as f64)
+    let agiant = rgiant / (x.len() as float)
     for v in x {
         let xabs = math.abs(v)
         if xabs > rdwarf && xabs < agiant {
@@ -144,7 +144,7 @@ fn enorm(x: []f64) -> f64 {
 
 // hybrd and hybrj: the hybrid method, the Jacobian by fdjac1's forward
 // differences or by the program.
-fn hybrd(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: []f64, opts: RootOptions) -> Root! {
+fn hybrd(f: fn([]float, mut []float), jac: fn([]float, mut []float), has_jac: bool, x0: []float, opts: RootOptions) -> Root! {
     let n = x0.len()
     if n == 0 { panic("optimize: root of 0 unknowns") }
     if !(opts.xtol >= 0.0) || !(opts.factor > 0.0) {
@@ -154,7 +154,7 @@ fn hybrd(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: 
     let p5 = 0.5
     let p001 = 0.001
     let p0001 = 0.0001
-    let epsmch = f64.epsilon
+    let epsmch = float.epsilon
     let xtol = opts.xtol
     let factor = opts.factor
     let mut maxfev = opts.max_evals
@@ -163,16 +163,16 @@ fn hybrd(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: 
     }
     let lr = n * (n + 1) / 2
     let mut x = copy_of(x0)
-    let mut fvec = List[f64].filled(n, 0.0)
-    let mut fjac = List[f64].filled(n * n, 0.0)
-    let mut jrow = List[f64].filled(n * n, 0.0)
-    let mut r = List[f64].filled(lr, 0.0)
-    let mut qtf = List[f64].filled(n, 0.0)
-    let mut diag = List[f64].filled(n, 0.0)
-    let mut wa1 = List[f64].filled(n, 0.0)
-    let mut wa2 = List[f64].filled(n, 0.0)
-    let mut wa3 = List[f64].filled(n, 0.0)
-    let mut wa4 = List[f64].filled(n, 0.0)
+    let mut fvec = List[float].filled(n, 0.0)
+    let mut fjac = List[float].filled(n * n, 0.0)
+    let mut jrow = List[float].filled(n * n, 0.0)
+    let mut r = List[float].filled(lr, 0.0)
+    let mut qtf = List[float].filled(n, 0.0)
+    let mut diag = List[float].filled(n, 0.0)
+    let mut wa1 = List[float].filled(n, 0.0)
+    let mut wa2 = List[float].filled(n, 0.0)
+    let mut wa3 = List[float].filled(n, 0.0)
+    let mut wa4 = List[float].filled(n, 0.0)
     let mut info = 0
     // The function at the starting point, and its norm.
     f(x[..], &fvec[..])
@@ -340,7 +340,7 @@ fn hybrd(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: 
     }
 }
 
-fn all_finite(xs: []f64) -> bool {
+fn all_finite(xs: []float) -> bool {
     for v in xs {
         if math.is_nan(v) || math.is_inf(v) { return false }
     }
@@ -350,7 +350,7 @@ fn all_finite(xs: []f64) -> bool {
 // MINPACK's qrfac without pivoting: a = Q R by Householder, R's
 // diagonal into rdiag and the rest above a's, the vectors of Q below;
 // acnorm the norms of a's columns.
-fn qrfac(n: int, a: mut List[f64], rdiag: mut List[f64], acnorm: mut List[f64], wa: mut List[f64]) {
+fn qrfac(n: int, a: mut List[float], rdiag: mut List[float], acnorm: mut List[float], wa: mut List[float]) {
     for j in 0..n {
         acnorm[j] = enorm(a[(j * n)..(j * n + n)])
         rdiag[j] = acnorm[j]
@@ -377,7 +377,7 @@ fn qrfac(n: int, a: mut List[f64], rdiag: mut List[f64], acnorm: mut List[f64], 
 }
 
 // MINPACK's qform: Q from qrfac's factored form, into q.
-fn qform(n: int, q: mut List[f64], wa: mut List[f64]) {
+fn qform(n: int, q: mut List[float], wa: mut List[float]) {
     for j in 1..n {
         for i in 0..j { q[i + j * n] = 0.0 }
     }
@@ -401,8 +401,8 @@ fn qform(n: int, q: mut List[f64], wa: mut List[f64]) {
 
 // MINPACK's dogleg: the step x of the dogleg between the Gauss–Newton
 // direction and the scaled gradient's, within delta.
-fn dogleg(n: int, r: []f64, diag: []f64, qtb: []f64, delta: f64, x: mut List[f64], wa1: mut List[f64], wa2: mut List[f64]) {
-    let epsmch = f64.epsilon
+fn dogleg(n: int, r: []float, diag: []float, qtb: []float, delta: float, x: mut List[float], wa1: mut List[float], wa2: mut List[float]) {
+    let epsmch = float.epsilon
     // The Gauss–Newton direction, by back substitution.
     let mut jj = n * (n + 1) / 2
     for k in 0..n {
@@ -478,10 +478,10 @@ fn dogleg(n: int, r: []f64, diag: []f64, qtb: []f64, delta: f64, x: mut List[f64
 
 // MINPACK's r1updt for a square s: S + u vᵀ = Q R by Givens rotations,
 // R into s; v and w return the rotations for r1mpyq.
-fn r1updt(n: int, s: mut List[f64], u: []f64, v: mut List[f64], w: mut List[f64]) {
+fn r1updt(n: int, s: mut List[float], u: []float, v: mut List[float], w: mut List[float]) {
     let p5 = 0.5
     let p25 = 0.25
-    let giant = f64.max
+    let giant = float.max
     let m = n
     // The diagonal element of the last column, then the rest.
     let mut jj = (n * (2 * m - n + 1)) / 2 - (m - n) - 1
@@ -568,7 +568,7 @@ fn r1updt(n: int, s: mut List[f64], u: []f64, v: mut List[f64], w: mut List[f64]
 
 // MINPACK's r1mpyq: a (m × n, column-major) times the rotations r1updt
 // stored in v and w.
-fn r1mpyq(m: int, n: int, a: mut List[f64], v: []f64, w: []f64) {
+fn r1mpyq(m: int, n: int, a: mut List[float], v: []float, w: []float) {
     if n < 2 { return }
     for nmj in 1..n {
         let j = n - 1 - nmj
@@ -611,19 +611,19 @@ fn r1mpyq(m: int, n: int, a: mut List[f64], v: []f64, w: []f64) {
 // the step halved while ‖F‖ does not fall by 1e-4 of it, at most 30
 // times; it stops when the step is within xtol (xtol + ‖x‖), or F is
 // 0. The Jacobian is the program's, or fdjac1's differences.
-fn newton_run(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: []f64, opts: RootOptions) -> Root! {
+fn newton_run(f: fn([]float, mut []float), jac: fn([]float, mut []float), has_jac: bool, x0: []float, opts: RootOptions) -> Root! {
     let n = x0.len()
     if n == 0 { panic("optimize: root of 0 unknowns") }
     let xtol = opts.xtol
     let max_iter = if opts.max_evals == 0 { 100 } else { opts.max_evals }
-    let eps = math.sqrt(f64.epsilon)
+    let eps = math.sqrt(float.epsilon)
     let mut x = copy_of(x0)
-    let mut fx = List[f64].filled(n, 0.0)
-    let mut ft = List[f64].filled(n, 0.0)
-    let mut xt = List[f64].filled(n, 0.0)
-    let mut j = List[f64].filled(n * n, 0.0)
+    let mut fx = List[float].filled(n, 0.0)
+    let mut ft = List[float].filled(n, 0.0)
+    let mut xt = List[float].filled(n, 0.0)
+    let mut j = List[float].filled(n * n, 0.0)
     let mut piv = List[int].filled(n, 0)
-    let mut dx = List[f64].filled(n, 0.0)
+    let mut dx = List[float].filled(n, 0.0)
     f(x[..], &fx[..])
     let mut nfev: int = 1
     let mut njev: int = 0

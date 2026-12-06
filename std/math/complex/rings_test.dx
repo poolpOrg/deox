@@ -31,11 +31,11 @@ fn gaussian(re: int, im: int) -> Complex[int] => of(re, im)
     q.push(gaussian(-3, 0))
     q.push(gaussian(1, 0))
     assert(horner(q, gaussian(1, 1)) == gaussian(-2, 1), "2x² - 3x + 1 at 1 + i")
-    let mut r = [Complex[f64]][]
+    let mut r = [Complex[float]][]
     r.push(of(1.0, 0.0))
     r.push(of(0.0, 0.0))
     r.push(of(1.0, 0.0))
-    assert(horner(r, of(0.0, 1.0)) == Complex[f64].zero(), "over Complex[f64]")
+    assert(horner(r, of(0.0, 1.0)) == Complex[float].zero(), "over Complex[f64]")
 }
 
 @test fn a_field() {

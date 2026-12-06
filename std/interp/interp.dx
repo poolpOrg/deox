@@ -41,34 +41,34 @@ pub fn (e: Error) message() -> string {
 /// x[n - 1]: on [x[i], x[i + 1]], Σ c[i][m] (x - x[i])^(k - m), the
 /// highest power first, as SciPy's PPoly.
 pub struct Piecewise {
-    x: List[f64]
+    x: List[float]
     // Piece i's k + 1 coefficients at c[i (k + 1) ..].
-    c: List[f64]
+    c: List[float]
     k: int
 }
 
 /// The breakpoints.
-pub fn (p: Piecewise) breakpoints() -> borrow []f64 => p.x[..]
+pub fn (p: Piecewise) breakpoints() -> borrow []float => p.x[..]
 
 /// The degree of the pieces: 1 for linear, 3 for the cubics.
 pub fn (p: Piecewise) degree() -> int => p.k
 
 /// The coefficients of piece i, the highest power first.
-pub fn (p: Piecewise) coefficients(i: int) -> borrow []f64 {
+pub fn (p: Piecewise) coefficients(i: int) -> borrow []float {
     return p.c[(i * (p.k + 1))..((i + 1) * (p.k + 1))]
 }
 
 /// The value at x; beyond the breakpoints, the end piece's. NaN at NaN.
-pub fn (p: Piecewise) at(x: f64) -> f64 => p.eval(x, 0)
+pub fn (p: Piecewise) at(x: float) -> float => p.eval(x, 0)
 
 /// The first derivative at x.
-pub fn (p: Piecewise) deriv(x: f64) -> f64 => p.eval(x, 1)
+pub fn (p: Piecewise) deriv(x: float) -> float => p.eval(x, 1)
 
 /// The second derivative at x.
-pub fn (p: Piecewise) deriv2(x: f64) -> f64 => p.eval(x, 2)
+pub fn (p: Piecewise) deriv2(x: float) -> float => p.eval(x, 2)
 
 /// The values at xs, into out, of the same length.
-pub fn (p: Piecewise) at_all(xs: []f64, out: mut []f64) {
+pub fn (p: Piecewise) at_all(xs: []float, out: mut []float) {
     if xs.len() != out.len() {
         panic(f"interp: at_all of {xs.len()} xs into {out.len()} values")
     }
@@ -77,7 +77,7 @@ pub fn (p: Piecewise) at_all(xs: []f64, out: mut []f64) {
 
 // SciPy's find_interval: i with x[i] <= v < x[i + 1], the last piece at
 // x[n - 1], and beyond the ends the end pieces; none for NaN.
-fn (p: Piecewise) interval(v: f64) -> int? {
+fn (p: Piecewise) interval(v: float) -> int? {
     let n = p.x.len()
     let a = p.x[0]
     let b = p.x[n - 1]
@@ -103,7 +103,7 @@ fn (p: Piecewise) interval(v: f64) -> int? {
     return Some(low)
 }
 
-fn (p: Piecewise) eval(v: f64, dx: int) -> f64 {
+fn (p: Piecewise) eval(v: float, dx: int) -> float {
     match p.interval(v) {
         None    => return math.nan()
         Some(i) => return p.poly(i, v - p.x[i], dx as int)
@@ -113,7 +113,7 @@ fn (p: Piecewise) eval(v: f64, dx: int) -> f64 {
 // SciPy's evaluate_poly1: piece i's derivative of order dx at s, or
 // for dx -1 its antiderivative from 0, as the sum of the terms in
 // ascending powers, the power of s built by multiplying.
-fn (p: Piecewise) poly(i: int, s: f64, dx: int) -> f64 {
+fn (p: Piecewise) poly(i: int, s: float, dx: int) -> float {
     let n = p.k + 1
     let base = i * n
     let mut res = 0.0
@@ -128,13 +128,13 @@ fn (p: Piecewise) poly(i: int, s: f64, dx: int) -> f64 {
             if kp < dx { continue }
             let mut k = kp
             while k > kp - dx {
-                prefactor = prefactor * (k as f64)
+                prefactor = prefactor * (k as float)
                 k -= 1
             }
         } else if dx < 0 {
             let mut k = kp
             while k < kp - dx {
-                prefactor = prefactor / ((k + 1) as f64)
+                prefactor = prefactor / ((k + 1) as float)
                 k += 1
             }
         }
@@ -146,7 +146,7 @@ fn (p: Piecewise) poly(i: int, s: f64, dx: int) -> f64 {
 
 /// The integral from a to b, the end pieces extended beyond the
 /// breakpoints; negated for b < a, as SciPy's PPoly.integrate.
-pub fn (p: Piecewise) integral(a0: f64, b0: f64) -> f64 {
+pub fn (p: Piecewise) integral(a0: float, b0: float) -> float {
     let mut a = a0
     let mut b = b0
     let mut sign = 1.0
@@ -171,15 +171,15 @@ pub fn (p: Piecewise) integral(a0: f64, b0: f64) -> f64 {
 /// once: on each piece, the real roots of its polynomial, by bisection
 /// between the turning points of the piece to the last bit. A piece
 /// that is 0 throughout has none.
-pub fn (p: Piecewise) roots() -> List[f64] {
-    let mut out = [f64][]
+pub fn (p: Piecewise) roots() -> List[float] {
+    let mut out = [float][]
     let n = p.x.len()
     for i in 0..(n - 1) {
         let h = p.x[i + 1] - p.x[i]
         // The turning points of the piece within (0, h), where its
         // derivative, of degree k - 1, is 0, split it into monotone
         // parts.
-        let mut cuts = [f64][]
+        let mut cuts = [float][]
         cuts.push(0.0)
         for t in p.turning(i, h) { cuts.push(t) }
         cuts.push(h)
@@ -199,7 +199,7 @@ pub fn (p: Piecewise) roots() -> List[f64] {
             if !math.is_nan(r) {
                 let xr = p.x[i] + r
                 let last = if out.len() > 0 { out[out.len() - 1] } else { -math.inf() }
-                if !(math.abs(xr - last) <= 4.0 * f64.epsilon * math.fmax(1.0, math.abs(xr))) {
+                if !(math.abs(xr - last) <= 4.0 * float.epsilon * math.fmax(1.0, math.abs(xr))) {
                     out.push(xr)
                 }
             }
@@ -209,15 +209,15 @@ pub fn (p: Piecewise) roots() -> List[f64] {
 }
 
 // The roots of piece i's derivative strictly inside (0, h), ascending.
-fn (p: Piecewise) turning(i: int, h: f64) -> List[f64] {
-    let mut out = [f64][]
+fn (p: Piecewise) turning(i: int, h: float) -> List[float] {
+    let mut out = [float][]
     if p.k < 2 { return out }
     let base = i * (p.k + 1)
     // The derivative 3 c0 s² + 2 c1 s + c2 of a cubic.
     let qa = 3.0 * p.c[base]
     let qb = 2.0 * p.c[base + 1]
     let qc = p.c[base + 2]
-    let mut ts = [f64][]
+    let mut ts = [float][]
     if qa == 0.0 {
         if qb != 0.0 { ts.push(-qc / qb) }
     } else {
@@ -232,7 +232,7 @@ fn (p: Piecewise) turning(i: int, h: f64) -> List[f64] {
             }
         }
     }
-    ts.sort(fn(a: f64, b: f64) => a < b)
+    ts.sort(fn(a: float, b: float) => a < b)
     for t in ts {
         if t > 0.0 && t < h { out.push(t) }
     }
@@ -241,7 +241,7 @@ fn (p: Piecewise) turning(i: int, h: f64) -> List[f64] {
 
 // Bisection on [lo, hi] of piece i, where f(lo), of sign flo, and f(hi)
 // differ in sign, until the bracket is two neighbours.
-fn (p: Piecewise) bisect(i: int, lo0: f64, hi0: f64, flo: f64) -> f64 {
+fn (p: Piecewise) bisect(i: int, lo0: float, hi0: float, flo: float) -> float {
     let mut lo = lo0
     let mut hi = hi0
     let neg = flo < 0.0

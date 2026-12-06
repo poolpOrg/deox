@@ -112,7 +112,7 @@ pub fn from_ratio(num: bigint.Int, den: bigint.Int) -> Rational? {
 
 /// The exact value of the double x, as Python's Fraction(x): 0.1 is
 /// 3602879701896397/36028797018963968. None for a NaN or an infinity.
-pub fn from_f64(x: f64) -> Rational? {
+pub fn from_f64(x: float) -> Rational? {
     if math.is_nan(x) || math.is_inf(x) { return None }
     // Doubling a double is exact, and after at most 1074 of them it is
     // an integer.
@@ -344,14 +344,14 @@ pub fn (r: Rational) round() -> bigint.Int {
 
 /// The double nearest r, ties to even, as Python's float(r); an
 /// infinity beyond the largest double, a zero below the smallest.
-pub fn (r: Rational) to_f64() -> f64 {
+pub fn (r: Rational) to_f64() -> float {
     if r.num.is_zero() { return 0.0 }
     let a = r.num.abs()
     // e = floor(log2(a / den)).
     let mut e = a.bit_len() as int - r.den.bit_len() as int
     let below = if e >= 0 { a < r.den.shl(e as int) } else { a.shl((-e) as int) < r.den }
     if below { e -= 1 }
-    let mut f: f64 = 0.0
+    let mut f: float = 0.0
     if e > 1023 {
         f = math.inf()
     } else {
@@ -368,7 +368,7 @@ pub fn (r: Rational) to_f64() -> f64 {
         if c > 0 || (c == 0 && m.is_odd()) { m = m.add(bigint.one()) }
         // m has at most 54 bits, and m * 2^lsb is a double or beyond
         // the largest one: both conversions and the product are exact.
-        f = m.to_f64() * math.pow(2.0, lsb as f64)
+        f = m.to_f64() * math.pow(2.0, lsb as float)
     }
     if r.num.is_negative() { return -f }
     return f
