@@ -128,6 +128,11 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `select` is one of them: it opens a statement where a call
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).
+  The two lists are the language after #608. Until its steps 11 and 12
+  land, the compiler differs in five words: it reserves `ref` and
+  `weak`, which `shared` replaces, and does not reserve `shared` yet;
+  and `from` and `borrow` are contextual, in a borrowed result,
+  `-> borrow T from p`, which step 11 removes.
   `close`, `print`, `println`, `panic` and the like are ordinary
   functions, not keywords. `println(s)` writes a line and `print(s)`
   the text alone, each to standard output or, with `to: w`, to

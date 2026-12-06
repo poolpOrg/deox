@@ -187,20 +187,19 @@ that the runtime starts as a task, and whose result comes back as a
 message:
 
 ```
-fn load(url: string) -> Msg => Loaded(r: web.get(url))
-
-Load => return ui.task_for("/todos.json", load)
+Load => return ui.task(fn() => Loaded(r: web.get(url)))
 ```
 
-`ui.task(f)` runs `f` as a task and sends what it returns, and
-`ui.task_for(arg, f)` runs `f` on a text of the state's: an address, an
-id. `ui.after(ms, m)` sends `m` later, `ui.batch(cmds)` runs several,
-and `ui.stop()` ends the loop. `f` is a function by its name: the
-checker holds a closure written in a `@noblock` function to
-`@noblock` too, whatever is done with it, so
-`ui.task(fn() => Loaded(r: web.get(url)))` in an update is refused
-today. The user chose to keep it so for now and to change the checker
-later (see "Open questions").
+`ui.task(f)` runs `f` as a task and sends what it returns;
+`ui.after(ms, m)` sends `m` later, `ui.on_window(event, f)` sends
+`f()` each time the window has an event, `ui.batch(cmds)` runs
+several, and `ui.stop()` ends the loop. The closure waits and `update`
+does not: a closure written as the argument of a parameter that keeps
+it is handed over, not called, and is not counted against the function
+that wrote it (docs/effects.md, "A closure that is handed over",
+#918). It takes what it needs of the state with it, by copy. A closure
+bound to a name first is still counted, so it is written where it is
+passed.
 
 ### Components inside components
 
@@ -354,8 +353,9 @@ Each step is one pull request with its tests.
    stops handling an event changes nothing of the document. A form
    whose `submit` is handled is not also sent by the browser.
 
-   Commands are `ui.none`, `ui.task`, `ui.task_for`, `ui.after`,
-   `ui.batch` and `ui.stop`. A task runs as a task of the page's, as a
+   Commands are `ui.none`, `ui.task`, `ui.after`, `ui.batch` and
+   `ui.stop` (and, until #918, a `ui.task_for` that ran a function by
+   its name on a text, since a closure in an update was refused). A task runs as a task of the page's, as a
    promise's function does, and its message joins the queue.
 
    `std/dom` gained what this needed: `create_text`, `len`, `child`,
@@ -422,7 +422,7 @@ Each step is one pull request with its tests.
    f)` is a command that sends `f()` each time the window has an
    event, which is how the list hears `hashchange`. And
    `Cmd.is_none()` tells a test that an update asked for nothing.
-   Saving is a command, `ui.task_for(text, save)`, since it is the
+   Saving is a command, `ui.task(fn() => save(text))`, since it is the
    page's to do; the focus of the field being edited is one too,
    run after the render that makes the field.
 
@@ -521,18 +521,13 @@ The user's answers to the questions this page first left open:
     n log n if step 7's timings ask for it.
 - **Decided in step 4, for review.**
   - **A closure in an update.** The page's example was
-    `ui.task(fn() => Loaded(r: web.get(url)))`. The effects checker
-    counts a closure's body as its function's, so a `@noblock` update
-    cannot write a closure that waits, even to hand it to the runtime.
-    The user decided (2026-12-06): `update` stays `@noblock`, and
-    commands take a function by its name for now, with
-    `ui.task_for(arg, f)` for one text argument; later the effects
-    checker is to leave out of a function's reach a closure that is
-    only stored, passed to an `own fn` parameter and never called
-    there, and the example above will then be accepted as written.
-    The rule, its cases and its open choices are designed in
-    docs/effects.md, "A closure that is handed over" (#918), for the
-    user's review; `ui.task_for` goes or stays by its choice 4.
+    `ui.task(fn() => Loaded(r: web.get(url)))`, and the effects checker
+    counted a closure's body as its function's, so a `@noblock` update
+    could not write it. The user decided (2026-12-06) to keep `update`
+    `@noblock` and to change the checker: since #918 a closure written
+    as the argument of an `own fn` parameter is not counted against
+    the function that wrote it, the example is accepted as written,
+    and `ui.task_for`, which stood in for it, is removed.
   - `ui.stop()` ends the loop and `run` returns the state. A task that
     is still running then is left to end, and what it sends is
     dropped: the page's tasks are started as a promise's are, outside
