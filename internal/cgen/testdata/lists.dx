@@ -12,5 +12,5 @@ fn main() {
     grid[1][0] = 4.0
     let mut ages = [string, int]{}
     ages.insert("ada", 36)
-    print(f"{xs.len()} {xs[9]} {zeros.len()} {zeros[0]} {zeros[99999]} {names[0]} {names[2]} {grid[0][0]} {grid[1][0]} {ages.get("ada") or 0}")
+    println(f"{xs.len()} {xs[9]} {zeros.len()} {zeros[0]} {zeros[99999]} {names[0]} {names[2]} {grid[0][0]} {grid[1][0]} {ages.get("ada") or 0}")
 }

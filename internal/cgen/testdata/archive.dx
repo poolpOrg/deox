@@ -147,7 +147,7 @@ fn tar_list(name: string) {
             Ok(Some(h)) => h
             Ok(None)    => return
             Err(_)      => {
-                print("error")
+                println("error")
                 return
             }
         }
@@ -168,9 +168,9 @@ fn tar_list(name: string) {
             }
         }
         let link = if h.link.len() > 0 { " -> " + h.link } else { "" }
-        print(f"{kind_letter(h.kind)} {h.mode:o} {h.uid} {h.gid} {h.size} {h.mtime} {h.name}{link} read={n} crc={crc:08x}")
+        println(f"{kind_letter(h.kind)} {h.mode:o} {h.uid} {h.gid} {h.size} {h.mtime} {h.name}{link} read={n} crc={crc:08x}")
         if bad {
-            print("error")
+            println("error")
             return
         }
     }
@@ -180,7 +180,7 @@ fn zip_list(name: string) {
     let a = match zip.open(name) {
         Ok(a)  => a
         Err(_) => {
-            print("error")
+            println("error")
             return
         }
     }
@@ -188,8 +188,8 @@ fn zip_list(name: string) {
         let e = a.entries[i]
         let line = f"{e.name} {e.method} {e.size} {e.compressed_size}"
         match a.read_entry(i) {
-            Ok(content) => print(f"{line} crc={hash.crc32(content):08x}")
-            Err(_)      => print(line + " unreadable")
+            Ok(content) => println(f"{line} crc={hash.crc32(content):08x}")
+            Err(_)      => println(line + " unreadable")
         }
     }
 }
@@ -264,7 +264,7 @@ fn main() {
             if piece.len() == 0 { break }
             head.push(piece)
         }
-        print(archive.detect(head).name())
+        println(archive.detect(head).name())
     } else if mode == "tar-list" {
         tar_list(args[2])
     } else if mode == "tar-create" && args.len() == 4 {
@@ -272,7 +272,7 @@ fn main() {
         let mut o = tar.create_options()
         o.mtime = None
         match tar.create(&w, args[3], o) {
-            Ok(n)  => print(f"{n} members")
+            Ok(n)  => println(f"{n} members")
             Err(e) => fail(e.message())
         }
         if let Err(e) = w.close() { fail(e.message()) }
@@ -283,8 +283,8 @@ fn main() {
         if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as int }
         match tar.extract(&r, args[3], o) {
             Ok(rep) => {
-                print(f"{rep.entries} written, {rep.bytes} bytes")
-                for f in rep.failed { print(f"{f.name}: {f.why}") }
+                println(f"{rep.entries} written, {rep.bytes} bytes")
+                for f in rep.failed { println(f"{f.name}: {f.why}") }
             }
             Err(e)  => fail(e.message())
         }
@@ -304,8 +304,8 @@ fn main() {
         if args.len() > 4 { o.max_bytes = (strings.parse_int(args[4]) or 0) as int }
         match zip.extract(a, args[3], o) {
             Ok(rep) => {
-                print(f"{rep.entries} written, {rep.bytes} bytes")
-                for f in rep.failed { print(f"{f.name}: {f.why}") }
+                println(f"{rep.entries} written, {rep.bytes} bytes")
+                for f in rep.failed { println(f"{f.name}: {f.why}") }
             }
             Err(e)  => fail(e.message())
         }

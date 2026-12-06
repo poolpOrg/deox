@@ -26,16 +26,16 @@ fn tour(dir: string) -> Result[(), io.Error] {
     f.datasync()?
     let size = f.size()?
     let info = f.stat()?
-    print(f"{end} {mid} {here} {at.len()} {at[4]} {size} {f.tell()?} {info.is_file} {info.nlink} {info.size} {info.inode != 0}")
+    println(f"{end} {mid} {here} {at.len()} {at[4]} {size} {f.tell()?} {info.is_file} {info.nlink} {info.size} {info.inode != 0}")
     let again = match os.open_with(path, o) {
         Ok(_)  => "opened"
         Err(e) => e.message()
     }
     let g = os.open(path)?
-    print(f"{again} {f.try_lock()?} {g.try_lock()?} {g.try_lock_shared()?}")
+    println(f"{again} {f.try_lock()?} {g.try_lock()?} {g.try_lock_shared()?}")
     f.unlock()?
     g.lock_shared()?
-    print(f"{f.try_lock()?} {f.try_lock_shared()?}")
+    println(f"{f.try_lock()?} {f.try_lock_shared()?}")
     g.close()
     f.close()
 
@@ -46,7 +46,7 @@ fn tour(dir: string) -> Result[(), io.Error] {
     let both = os.stat(dir + "/hard")?
     os.chown(path, both.uid, -1)?
     os.lchown(dir + "/soft", -1, both.gid)?
-    print(f"{both.nlink} {both.inode == os.stat(path)?.inode} {os.lstat(dir + "/soft")?.is_link} {both.modified > 0 && both.accessed > 0 && both.changed > 0} {both.block_size > 0}")
+    println(f"{both.nlink} {both.inode == os.stat(path)?.inode} {os.lstat(dir + "/soft")?.is_link} {both.modified > 0 && both.accessed > 0 && both.changed > 0} {both.block_size > 0}")
     let mut line = ""
     for e in os.read_dir(dir)? {
         let kind = match e.kind {
@@ -58,13 +58,13 @@ fn tour(dir: string) -> Result[(), io.Error] {
         }
         line.push(f"{e.name}:{kind} ")
     }
-    print(line)
+    println(line)
 
     let (t, tpath) = os.create_temp(dir, "t-*.tmp")?
     t.write("temp")?
     t.close()
     let made = os.mkdir_temp(dir, "d-*")?
-    print(f"{strings.starts_with(tpath, dir + "/t-")} {os.read_file(tpath)?} {os.stat(tpath)?.mode:o} {os.is_dir(made)} {os.stat(made)?.mode:o}")
+    println(f"{strings.starts_with(tpath, dir + "/t-")} {os.read_file(tpath)?} {os.stat(tpath)?.mode:o} {os.is_dir(made)} {os.stat(made)?.mode:o}")
     os.remove(tpath)?
     os.rmdir(made)?
 
@@ -73,7 +73,7 @@ fn tour(dir: string) -> Result[(), io.Error] {
     os.write_file_atomic(dir + "/state", "two")?
     os.write_file_atomic_mode(dir + "/secret", "s", 0o600)?
     os.sync_dir(dir)?
-    print(f"{os.read_file(dir + "/state")?} {os.stat(dir + "/state")?.mode:o} {os.stat(dir + "/secret")?.mode:o} {os.list_dir(dir)?.len()}")
+    println(f"{os.read_file(dir + "/state")?} {os.stat(dir + "/state")?.mode:o} {os.stat(dir + "/secret")?.mode:o} {os.list_dir(dir)?.len()}")
     return Ok(())
 }
 
@@ -81,7 +81,7 @@ fn main() {
     let args = os.args()
     if args.len() == 3 && args[1] == "tour" {
         if let Err(e) = tour(args[2]) {
-            print(f"failed: {e.message()}")
+            println(f"failed: {e.message()}")
             os.exit(1)
         }
         return
@@ -93,12 +93,12 @@ fn main() {
         loop {
             let r = if n % 2 == 0 { os.write_file_atomic(args[2], b) } else { os.write_file_atomic(args[2], a) }
             if let Err(e) = r {
-                print(f"failed: {e.message()}")
+                println(f"failed: {e.message()}")
                 os.exit(1)
             }
             n += 1
         }
     }
-    print("usage: files tour DIR | files rewrite PATH")
+    println("usage: files tour DIR | files rewrite PATH")
     os.exit(2)
 }
