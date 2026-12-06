@@ -20,7 +20,7 @@ fn count_words(path: string) -> Result[int, CountError] {
     let f = os.open(path)?
     onexit f.close()
     let text = f.read_all()?
-    if text.len() == 0 { return Err(Empty(path.copy())) }
+    if text.len() == 0 { return Err(Empty(path)) }
     return Ok(strings.fields(text).count())
 }
 
@@ -32,10 +32,10 @@ fn main() -> Result[(), Error] {
     let mut total: int = 0
     with s = task.scope() {
         for p in paths {
-            let path = p.copy()
+            let path = p
             s.start(fn() {
                 let n = count_words(path)
-                results <- (path.copy(), n)
+                results <- (path, n)
                 return Ok
             })
         }

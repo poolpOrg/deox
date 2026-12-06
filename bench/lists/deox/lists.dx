@@ -8,7 +8,7 @@ struct Holder {
     names: List[string]
 }
 
-fn keep(h: mut Holder, xs: own List[string], depth: int) {
+fn keep(h: mut Holder, xs: List[string], depth: int) {
     if depth == 0 {
         h.names = xs
         return
@@ -37,7 +37,7 @@ fn main() {
     for i in 0..m { names.push(f"name-{i}") }
     let mut total = 0
     for round in 0..200 {
-        let mut c = names.copy()
+        let mut c = names
         c[c.len() - 1] = "changed"
         c.push("one more")
         if c.len() > names.len() { total += 1 }
@@ -47,7 +47,7 @@ fn main() {
     // A list handed down ten calls and kept in a struct.
     let mut h = Holder{ names: [string][] }
     for round in 0..2000 {
-        keep(&h, names.copy(), 10)
+        keep(&h, names, 10)
     }
     print(f"kept: {h.names.len()}")
 
