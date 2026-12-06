@@ -84,7 +84,7 @@ fn websockets(addr: string) -> Result[(), Error] {
 fn sum(cc: http2.ClientConn, base: string, numbers: string) -> Result[string, Error] {
     let req = http.client().outgoing(http.request("POST", base + "/sum", numbers)?)?
     let resp = cc.send(req, chan ()())?
-    return Ok(resp.body.copy())
+    return Ok(resp.body)
 }
 
 fn adder(cc: http2.ClientConn, base: string, n: int, out: chan (int, string), wg: sync.WaitGroup) {
@@ -141,7 +141,7 @@ fn main() -> Result[(), Error] {
     let over = chan ()(1)
     let server = task.group()
     let mut slot = Some(l)
-    let (stop, done) = (ctx.copy(), over.copy())
+    let (stop, done) = (ctx.copy(), over)
     server.start(fn() {
         if let Some(l) = slot.take() { serve(l, stop, done) }
     })

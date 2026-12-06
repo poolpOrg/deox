@@ -48,7 +48,7 @@ fn skip(s: mut []int, n: int) {
 fn first_word(text: string) -> string {
     let mut end = 0 as int
     while end < text.len() && text[end] != ' ' { end += 1 }
-    return text[..end].copy()
+    return text[..end]
 }
 
 fn main() {

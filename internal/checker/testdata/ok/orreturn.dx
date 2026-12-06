@@ -3,7 +3,7 @@
 // (An f-string argument does the same.) The LLVM backend is fine.
 import "strings"
 
-fn wrap(s: string) -> Result[int, string] => Err(s.copy())
+fn wrap(s: string) -> Result[int, string] => Err(s)
 
 fn number(w: string) -> Result[int, string] {
     let n = strings.parse_int(w) or return wrap(w + "?")

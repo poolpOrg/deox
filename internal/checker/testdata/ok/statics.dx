@@ -48,7 +48,7 @@ let mut cursor: Point = Point{ x: 5, y: 6 }
 // Not constants: these run, in this order, after everything above exists.
 let first: int = note("first", primes[5] + counts[2])
 let squares: [3]int = [square(2), square(3), note("squares", square(4))]
-let total: (int, string) = (note("total", first + squares[2]), words[0].copy())
+let total: (int, string) = (note("total", first + squares[2]), words[0])
 let mut later: [2]Point = [points[2], Point{ x: first, y: 0 }]
 
 // A constant, but code has run by now and has stored into it: its own
@@ -95,7 +95,7 @@ fn main() {
     println(f"{some or -1} {other or -1}")
     let (copied, spot) = again
     println(f"{sum(copied[..])} {spot.x} {spot.y} {corner[1].x} {corner[1].y} {wide[0]} {wide[1]}")
-    let (all, word) = total.copy()
+    let (all, word) = total
     println(f"{first} {squares[0]} {squares[1]} {squares[2]} {all} {word}")
     println(f"{later[0].x} {later[0].y} {later[1].x} {late[0]} {late[1]}")
     counts[1] = counts[0] + counts[2]

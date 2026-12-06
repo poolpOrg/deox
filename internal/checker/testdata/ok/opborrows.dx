@@ -16,7 +16,7 @@ fn Poly.of(a: int, b: int, name: string) -> Poly {
     let mut c = [int][]
     c.push(a)
     c.push(b)
-    return Poly{ coef: c, name: name.copy() }
+    return Poly{ coef: c, name: name }
 }
 
 fn (a: Poly) add(b: Poly) -> Poly {

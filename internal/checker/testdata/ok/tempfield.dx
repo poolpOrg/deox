@@ -33,7 +33,7 @@ fn make(n: int) -> Reply {
 }
 
 fn maker(n: int) -> Result[Reply, string] {
-    if n == 0 { return Err("none".copy()) }
+    if n == 0 { return Err("none") }
     return Ok(make(n))
 }
 
@@ -50,7 +50,7 @@ fn outer(n: int) -> Outer {
 
 fn tup(n: int) -> (string, string, int) => (strings.repeat("a", n), strings.repeat("b", n + 1), 7)
 
-fn pair[T: copyable](x: T) -> Pair[T] => Pair[T]{ left: x.copy(), right: x.copy() }
+fn pair[T: copyable](x: T) -> Pair[T] => Pair[T]{ left: x, right: x }
 
 fn right_of[T: copyable](x: T) -> T => pair(x).right
 
@@ -79,7 +79,7 @@ fn of_or(n: int) -> string => (makeo(n) or make(1)).extra
 fn of_tuple(n: int) -> string => tup(n).1
 
 fn of_literal(n: int) -> string {
-    return Reply{ status: 1, body: strings.repeat("q", n), extra: "zz".copy() }.body
+    return Reply{ status: 1, body: strings.repeat("q", n), extra: "zz" }.body
 }
 
 fn nested(n: int) -> string => outer(n).inner.extra
@@ -88,17 +88,17 @@ fn nested_tuple(n: int) -> string => (make(n), outer(n)).1.inner.body
 
 fn field_then_try(n: int) -> Option[string] {
     let p = Pair[Option[string]]{ left: Some(strings.repeat("l", n)), right: None }
-    let q = Pair[Option[string]]{ left: Some(strings.repeat("m", n)), right: p.left.copy() }
+    let q = Pair[Option[string]]{ left: Some(strings.repeat("m", n)), right: p.left }
     discard p
     return Some((if n > 0 { q } else { Pair[Option[string]]{ left: None, right: None } }).right?)
 }
 
-fn into(s: own string) -> int => s.len()
+fn into(s: string) -> int => s.len()
 
 fn of_guard(log: ref mut List[string]) -> string {
     // A type with a destructor is not taken apart: its field is a
     // borrow of the temporary, copied to be kept.
-    return Guard{ name: "g".copy(), log: log.copy() }.name.copy()
+    return Guard{ name: "g", log: log.copy() }.name
 }
 
 fn main() {
@@ -116,7 +116,7 @@ fn main() {
     let i = nested(2)
     let j = nested_tuple(3)
     let k = field_then_try(4) or "none"
-    let l = right_of("generic".copy())
+    let l = right_of("generic")
     let m = right_of(41) + 1
     println(f"{i} {j} {k} {l} {m}")
     // A let, an own argument, a list element, a struct field, a match
