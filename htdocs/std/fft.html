@@ -144,8 +144,8 @@ written by scripts/fftsimd.py; edit this one and run it.</p>
 <li><a href="#idct_axes_norm"><code>pub fn idct_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#dst_axes_norm"><code>pub fn dst_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#idst_axes_norm"><code>pub fn idst_axes_norm[T: floating](x: tensor.Tensor[T], axes: []int, kind: Kind, norm: Norm) -&gt; tensor.Tensor[T]</code></a></li>
-<li><a href="#of_parts"><code>pub fn of_parts[T: floating](re: own tensor.Tensor[T], im: own tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
-<li><a href="#of_real"><code>pub fn of_real[T: floating](re: own tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
+<li><a href="#of_parts"><code>pub fn of_parts[T: floating](re: tensor.Tensor[T], im: tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
+<li><a href="#of_real"><code>pub fn of_real[T: floating](re: tensor.Tensor[T]) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#forward_axes"><code>pub fn forward_axes[T: floating](x: ComplexTensor[T], axes: []int) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#inverse_axes"><code>pub fn inverse_axes[T: floating](x: ComplexTensor[T], axes: []int) -&gt; ComplexTensor[T]</code></a></li>
 <li><a href="#forward_n"><code>pub fn forward_n[T: floating](x: ComplexTensor[T]) -&gt; ComplexTensor[T]</code></a></li>
@@ -326,10 +326,10 @@ axis of length 1.</p>
 <pre>pub fn idst_axes_norm[T: floating](x: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axes: []int, kind: <a href="#Kind">Kind</a>, norm: <a href="#Norm">Norm</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
 <p><code>idst_axes</code>, scaled as norm along each axis.</p>
 <h3 id="of_parts"><a href="#of_parts">fn of_parts</a></h3>
-<pre>pub fn of_parts[T: floating](re: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T], im: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
+<pre>pub fn of_parts[T: floating](re: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], im: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The complex tensor of re + i·im. Parts of two shapes panic.</p>
 <h3 id="of_real"><a href="#of_real">fn of_real</a></h3>
-<pre>pub fn of_real[T: floating](re: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
+<pre>pub fn of_real[T: floating](re: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
 <p>The complex tensor of re, with imaginary parts of zero.</p>
 <h3 id="forward_axes"><a href="#forward_axes">fn forward_axes</a></h3>
 <pre>pub fn forward_axes[T: floating](x: <a href="#ComplexTensor">ComplexTensor</a>[T], axes: []int) -&gt; <a href="#ComplexTensor">ComplexTensor</a>[T]</pre>
