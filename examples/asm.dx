@@ -373,11 +373,11 @@ fn execute(source: string, limit: int) -> string {
 }
 
 fn selftest() {
-    print(disassemble(assemble(sum_source) or ""))
-    print(f"sum: {execute(sum_source, 10000)}")
-    print(f"factorial: {execute(fact_source, 10000)}")
-    print(f"sieve: {execute(sieve_source, 10000)}")
-    print(f"wrap: {execute("li r0, 0\naddi r0, -1\nprint r0\nli r1, 2\nadd r0, r1\nprint r0\nhalt", 100)}")
+    println(disassemble(assemble(sum_source) or ""))
+    println(f"sum: {execute(sum_source, 10000)}")
+    println(f"factorial: {execute(fact_source, 10000)}")
+    println(f"sieve: {execute(sieve_source, 10000)}")
+    println(f"wrap: {execute("li r0, 0\naddi r0, -1\nprint r0\nli r1, 2\nadd r0, r1\nprint r0\nhalt", 100)}")
     let bad = [
         "li r0, 1\nfrob r0\nhalt",
         "li r0, 1\n\n; a comment\njmp nowhere",
@@ -393,12 +393,12 @@ fn selftest() {
         "li r0, 5\nli r1, 1024\nstore r0, r1\nhalt",
         "li r0, 1\nprint r0",
     ]
-    for source in bad { print(f"{strings.replace(source, "\n", " / ")} => {execute(source, 1000)}") }
+    for source in bad { println(f"{strings.replace(source, "\n", " / ")} => {execute(source, 1000)}") }
     // Bytes no assembler produced: an opcode and a register that do not exist.
     for raw in ["\x01\x00\x00\x2a\xff\x00\x00\x00", "\x12\x90\x00\x00"] {
         let mut m = machine(raw)
-        if let Err(why) = m.run(10) { print(why) }
-        print(disassemble(raw))
+        if let Err(why) = m.run(10) { println(why) }
+        println(disassemble(raw))
     }
 }
 
@@ -415,7 +415,7 @@ fn main() -> ()! {
     if cmd == "dis" { os.stdout().write(disassemble(code))?; return Ok }
     let mut m = machine(code)
     let outcome = m.run(10_000_000)
-    for line in m.printed { print(line) }
+    for line in m.printed { println(line) }
     if let Err(why) = outcome { eprint(f"asm: {why}"); os.exit(1) }
     return Ok
 }
