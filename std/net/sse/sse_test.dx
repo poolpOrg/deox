@@ -31,7 +31,7 @@ fn (k: mut Kept) write(data: string) -> Result[(), io.Error] {
 // The events of stream, read in pieces of one byte and whole, which
 // must agree, each shown as type, data and id.
 fn events(stream: string) -> List[string]! {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut whole = reader(io.string_reader(stream))
     while let Some(e) = whole.next()? {
         let id = match e.id {
@@ -135,7 +135,7 @@ fn same(got: List[string], want: []string) {
 }
 
 @test fn what_is_written_reads_back() -> ()! {
-    let mut sent = List[Event]()
+    let mut sent = [Event][]
     sent.push(event("one"))
     sent.push(Event{ event: "update", data: "a\r\nb\rc\nd", id: Some("42"), retry: Some(time.milliseconds(3000)) })
     sent.push(event(""))

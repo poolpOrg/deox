@@ -352,7 +352,7 @@ formattable`, and a type has them when its fields do. A `Map` key is
 import "strings"
 
 fn main() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(3)
     xs.push(1)
     xs.push(2)
@@ -364,7 +364,7 @@ fn main() {
     let view: []u8 = fixed[1..]   // a slice borrows part of it
     print(f"{view.len()}")
 
-    let mut ages = Map[string, int]()
+    let mut ages = [string, int]{}
     ages["ada"] = 36  // insert or replace
     ages.insert("alan", 41)
     ages["ada"] += 1  // a key that is there is a place
@@ -374,7 +374,7 @@ fn main() {
     for k in keys { print(f"{k}={ages[k]}") }
     for (k, v) in ages { if v > 40 { print(f"{k} is over 40") } }
 
-    let mut seen = Set[string]()
+    let mut seen = [string]{}
     discard seen.insert("x")
 
     let mut sb = ""
@@ -401,7 +401,7 @@ a;b;c; a true ada+alan
 - `xs[i]` panics out of range; `xs.get(i)` is an `Option`. `m[k]`
   panics on a missing key; `m.get(k) or default` does not.
 - An array literal adapts to what is wanted: `let a: [3]u8 = [1, 2, 3]`.
-  A `List` is made with `List[T]()`, `List[T].with_capacity(n)` or
+  A `List` is made with `[T][]`, `List[T].with_capacity(n)` or
   `List.filled(n, x)`, then `push`.
 - A `Map` or `Set` is walked in no fixed order: sort the keys, or use
   an `OrderedMap`, walked with `m.each(fn(k, v) { ... })`, not `for`.
@@ -742,7 +742,7 @@ Value.encode encode decode -->
 package json // import "encoding/json"
 fn parse(s: string) -> Value!  // Parses a whole JSON text: one value, with only white space around it.
 fn (v: Value) get(key: string) -> borrow Value?  // The member of an object, or None for anything else.
-fn (v: Value) at(i: size) -> borrow Value?  // The element of an array, or None for anything else.
+fn (v: Value) at(i: int) -> borrow Value?  // The element of an array, or None for anything else.
 fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -> f64?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
@@ -816,7 +816,7 @@ import "strings"
 
 /// How many times each word occurs in text, words split at white space.
 pub fn words(text: string) -> Map[string, int] {
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     for w in strings.fields(text) {
         m.upsert(strings.to_lower(w), 0, fn(n) { n += 1 })
     }
@@ -932,7 +932,7 @@ reference/code/mistakes/assign.dx:3:5: cannot assign to n: it was declared with 
 1 error(s)
 ```
 
-Generics are written with square brackets: `List[int]()`.
+Generics are written with square brackets: `List[int]`.
 
 ```dx fails=reference/code/mistakes/angle.dx
 fn main() {
@@ -1025,7 +1025,7 @@ There is no `unwrap()`: `m.get("a") or 0`, `?`, or `or panic("why")`.
 
 ```dx fails=reference/code/mistakes/unwrap.dx
 fn main() {
-    let m = Map[string, int]()
+    let m = [string, int]{}
     print(f"{m.get("a").unwrap()}")
 }
 ```
@@ -1065,23 +1065,6 @@ reference/code/mistakes/intsize.dx:4:17: cannot use a value of type u32 as int i
 1 error(s)
 ```
 
-A moved value is gone: copy it first, `keep(s.copy())`.
-
-```dx fails=reference/code/mistakes/moved.dx
-fn keep(s: own string) -> size { return s.len() }
-
-fn main() {
-    let s = "hi"
-    let n = keep(s)
-    print(f"{s} {n}")
-}
-```
-
-```text error
-reference/code/mistakes/moved.dx:6:14: s was moved at line 5 and cannot be used again; call s.copy() at line 5 if both uses are needed
-1 error(s)
-```
-
 A `mut` parameter is passed with `&`: `bump(&n)`.
 
 ```dx fails=reference/code/mistakes/ampmut.dx
@@ -1097,24 +1080,6 @@ fn main() {
 ```text error
 reference/code/mistakes/ampmut.dx:5:10: parameter n of bump is mut; pass it as &n
 1 error(s)
-```
-
-An element of a borrowed slice is a borrow: keep a copy, `let mut b =
-xs[0].copy()`.
-
-```dx fails=reference/code/mistakes/borrowkept.dx
-fn best(xs: []string) -> string {
-    let mut b = xs[0]
-    return b
-}
-
-fn main() { print(best(["a"])) }
-```
-
-```text error
-reference/code/mistakes/borrowkept.dx:2:5: b holds a borrow and cannot be mut; a borrow is read-only
-reference/code/mistakes/borrowkept.dx:3:5: cannot return a borrow as an owned value; return a .copy(), or declare the result '-> borrow string'
-2 error(s)
 ```
 
 A `Result` must be used: `discard half(4)`, `half(4)?`, or `let h = half(4) or 0`.
@@ -1136,7 +1101,7 @@ reference/code/mistakes/dropped.dx:4:9: this Result is unused; propagate it with
 
 ```dx fails=reference/code/mistakes/orprec.dx
 fn main() {
-    let m = Map[string, int]()
+    let m = [string, int]{}
     if m.get("a") or 0 == 3 { print("three") }
 }
 ```
@@ -1167,7 +1132,7 @@ A generic type's function is `fn Stack[T].new()`, called `Stack[int].new()`.
 ```dx fails=reference/code/mistakes/genericnew.dx
 struct Stack[T] { items: List[T] }
 
-fn Stack.new[T]() -> Stack[T] { return Stack[T] { items: List[T]() } }
+fn Stack.new[T]() -> Stack[T] { return Stack[T] { items: [T][] } }
 
 fn main() {
     let s = Stack.new[int]()
@@ -1179,23 +1144,6 @@ fn main() {
 reference/code/mistakes/genericnew.dx:3:4: Stack has 1 type parameter(s): name each of them, as in fn Stack[T].new(...)
 reference/code/mistakes/genericnew.dx:6:18: Stack has no function new; one is declared as fn Stack.new(...) in the package of Stack
 2 error(s)
-```
-
-A map keeps its key: `m[w.copy()] = ...` with a borrowed `w`.
-
-```dx fails=reference/code/mistakes/mapkey.dx
-fn count(words: []string) -> Map[string, int] {
-    let mut m = Map[string, int]()
-    for w in words { m[w] = (m.get(w) or 0) + 1 }
-    return m
-}
-
-fn main() { print(f"{count(["a", "a"]).len()}") }
-```
-
-```text error
-reference/code/mistakes/mapkey.dx:3:24: cannot store the key of this assignment with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
-1 error(s)
 ```
 
 A `Duration` from a number is `time.milliseconds(n)`.

@@ -28,7 +28,7 @@ fn zinv(a: u64, p: u64) -> u64 {
 }
 
 fn zlist(a: []u64) -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     for x in a { v.push(x) }
     return v
 }
@@ -42,13 +42,13 @@ fn ztrim(v: own List[u64]) -> List[u64] {
 fn zdeg(a: []u64) -> int { return (a.len() as int) - 1 }
 
 fn zone() -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     v.push(1)
     return v
 }
 
 fn zx() -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     v.push(0)
     v.push(1)
     return v
@@ -56,7 +56,7 @@ fn zx() -> List[u64] {
 
 fn zadd(a: []u64, b: []u64, p: u64) -> List[u64] {
     let n = if a.len() > b.len() { a.len() } else { b.len() }
-    let mut v = List[u64]()
+    let mut v = [u64][]
     for i in 0..n {
         let x = if i < a.len() { a[i] } else { 0 }
         let y = if i < b.len() { b[i] } else { 0 }
@@ -68,7 +68,7 @@ fn zadd(a: []u64, b: []u64, p: u64) -> List[u64] {
 
 fn zsub(a: []u64, b: []u64, p: u64) -> List[u64] {
     let n = if a.len() > b.len() { a.len() } else { b.len() }
-    let mut v = List[u64]()
+    let mut v = [u64][]
     for i in 0..n {
         let x = if i < a.len() { a[i] } else { 0 }
         let y = if i < b.len() { b[i] } else { 0 }
@@ -78,13 +78,13 @@ fn zsub(a: []u64, b: []u64, p: u64) -> List[u64] {
 }
 
 fn zscale(a: []u64, c: u64, p: u64) -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     for x in a { v.push(zmul(x, c, p)) }
     return ztrim(v)
 }
 
 fn zmulp(a: []u64, b: []u64, p: u64) -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     if a.len() == 0 || b.len() == 0 { return v }
     for _ in 0..(a.len() + b.len() - 1) { v.push(0) }
     for i in 0..a.len() {
@@ -99,10 +99,10 @@ fn zmulp(a: []u64, b: []u64, p: u64) -> List[u64] {
 
 /// (q, r) with a == q b + r; b is not zero.
 fn zdivrem(a: []u64, b: []u64, p: u64) -> (List[u64], List[u64]) {
-    let mut r = List[u64]()
+    let mut r = [u64][]
     for x in a { r.push(x) }
     let db = b.len()
-    if r.len() < db { return (List[u64](), r) }
+    if r.len() < db { return ([u64][], r) }
     let inv = zinv(b[db - 1], p)
     let mut q = List[u64].filled(r.len() - db + 1, 0)
     let mut k = r.len() - db + 1
@@ -132,7 +132,7 @@ fn zquo(a: []u64, b: []u64, p: u64) -> List[u64] {
 }
 
 fn zmonic(a: []u64, p: u64) -> List[u64] {
-    if a.len() == 0 { return List[u64]() }
+    if a.len() == 0 { return [u64][] }
     return zscale(a, zinv(a[a.len() - 1], p), p)
 }
 
@@ -152,8 +152,8 @@ fn zbezout(a: []u64, b: []u64, p: u64) -> (List[u64], List[u64]) {
     let mut r0 = ztrim(zlist(a))
     let mut r1 = ztrim(zlist(b))
     let mut s0 = zone()
-    let mut s1 = List[u64]()
-    let mut t0 = List[u64]()
+    let mut s1 = [u64][]
+    let mut t0 = [u64][]
     let mut t1 = zone()
     while r1.len() > 0 {
         let (q, r) = zdivrem(r0[..], r1[..], p)
@@ -172,7 +172,7 @@ fn zbezout(a: []u64, b: []u64, p: u64) -> (List[u64], List[u64]) {
 }
 
 fn zderiv(a: []u64, p: u64) -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     for i in 1..a.len() { v.push(zmul(a[i], (i as u64) % p, p)) }
     return ztrim(v)
 }
@@ -198,7 +198,7 @@ fn zpowmod(base: []u64, e: bigint.Int, f: []u64, p: u64) -> List[u64] {
 /// product of the g^k, each g square-free and the g coprime. Musser's
 /// algorithm, with the p-th root a zero derivative calls for.
 fn zsqf(f: []u64, p: u64) -> List[(List[u64], u32)] {
-    let mut out = List[(List[u64], u32)]()
+    let mut out = [(List[u64], u32)][]
     if f.len() <= 1 { return out }
     let d = zderiv(f, p)
     if d.len() == 0 {
@@ -225,7 +225,7 @@ fn zsqf(f: []u64, p: u64) -> List[(List[u64], u32)] {
 
 /// g with g^p == f, for f whose terms are all of degrees p divides.
 fn proot(f: []u64, p: u64) -> List[u64] {
-    let mut v = List[u64]()
+    let mut v = [u64][]
     let mut i: size = 0
     while i < f.len() {
         v.push(f[i])
@@ -237,7 +237,7 @@ fn proot(f: []u64, p: u64) -> List[u64] {
 /// The distinct-degree factorization of a monic square-free f: (g, d)
 /// with g the product of f's irreducible factors of degree d.
 fn zddf(f: []u64, p: u64) -> List[(List[u64], u32)] {
-    let mut out = List[(List[u64], u32)]()
+    let mut out = [(List[u64], u32)][]
     let mut rest = zlist(f)
     let mut h = zx()
     let bp = bigint.from_u64(p)
@@ -273,8 +273,8 @@ fn (r: mut Draw) next() -> u64 {
 /// factors, by Cantor and Zassenhaus' equal-degree splitting; over
 /// GF(2) by the trace map.
 fn zedf(g: []u64, d: u32, p: u64, r: mut Draw) -> List[List[u64]] {
-    let mut out = List[List[u64]]()
-    let mut work = List[List[u64]]()
+    let mut out = [List[u64]][]
+    let mut work = [List[u64]][]
     work.push(zlist(g))
     // (p^d - 1) / 2, for p odd.
     let e = bigint.from_u64(p).pow(d as u64).sub(bigint.one()).shr(1)
@@ -285,7 +285,7 @@ fn zedf(g: []u64, d: u32, p: u64, r: mut Draw) -> List[List[u64]] {
             continue
         }
         while true {
-            let mut a = List[u64]()
+            let mut a = [u64][]
             for _ in 0..h.len() - 1 { a.push(r.next() % p) }
             a = ztrim(a)
             if a.len() <= 1 { continue }
@@ -330,7 +330,7 @@ fn zfactor(f: []u64, p: u64) -> List[(List[u64], u32)] {
     let mut seed: u64 = 0x9E3779B97F4A7C15 ^ p
     for c in f { seed = u64.wrapping_mul(seed ^ c, 0x100000001b3) | 1 }
     let mut r = Draw{ s: seed }
-    let mut out = List[(List[u64], u32)]()
+    let mut out = [(List[u64], u32)][]
     for (s, k) in zsqf(f, p) {
         for (g, d) in zddf(s[..], p) {
             for h in zedf(g[..], d, p, &r) { out.push((h.copy(), k)) }

@@ -52,7 +52,7 @@ pub enum Bins {
     /// Freedman–Diaconis and Sturges widths.
     Auto
     /// n bins of one width from the least value to the greatest.
-    Count(n: size)
+    Count(n: int)
     /// Bins of width w from the least value.
     Width(w: f64)
     /// The bins between consecutive edges, which must increase; a
@@ -64,9 +64,9 @@ pub enum Bins {
 pub enum Error {
     /// A series whose xs and ys (or labels and values) differ in
     /// length; what is the call that made it.
-    Lengths(what: string, xs: size, ys: size)
+    Lengths(what: string, xs: int, ys: int)
     /// A value at or below zero on a log axis: the first in series.
-    LogAxis(axis: string, series: string, index: size)
+    LogAxis(axis: string, series: string, index: int)
     /// Nothing to draw: why says what is missing, the whole message.
     Empty(why: string)
     /// An argument that does not fit: why says which, and the fix,
@@ -124,7 +124,7 @@ pub struct Chart {
     w: int
     h: int
     piled: bool
-    nans: size
+    nans: int
     err: Error?
 }
 
@@ -328,7 +328,7 @@ pub fn (c: own Chart) stacked() -> Chart {
 
 /// How many values the chart's histograms left out: NaNs, and values
 /// outside Bins.Edges.
-pub fn (c: Chart) dropped() -> size {
+pub fn (c: Chart) dropped() -> int {
     return c.nans
 }
 
@@ -366,7 +366,7 @@ pub fn (c: Chart) mime_bundle() -> Map[string, string] {
 
 fn is_hex_color(s: string) -> bool {
     if s.len() != 7 || s[0] != '#' { return false }
-    for i in 1..7 as size {
+    for i in 1..7 as int {
         let b = s[i]
         let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
         if !ok { return false }
@@ -396,7 +396,7 @@ let palette: [8]string = [
     "#000000",
 ]
 
-fn (s: Series) color_at(i: size) -> string {
+fn (s: Series) color_at(i: int) -> string {
     if s.paint != "" { return s.paint.copy() }
     return palette[i % 8].copy()
 }

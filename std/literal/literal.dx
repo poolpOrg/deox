@@ -53,7 +53,7 @@ pub fn (d: Decimal) format() -> string {
         sb.push("-")
     }
     let n = d.digits.len()
-    let scale = d.scale as size
+    let scale = d.scale as int
     if scale == 0 {
         sb.push(d.digits)
     } else if n <= scale {

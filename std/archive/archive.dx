@@ -78,12 +78,12 @@ fn starts(head: string, magic: string) -> bool {
 fn tar_block(head: string) -> bool {
     if head.len() < 512 { return false }
     let mut sum: u32 = 0
-    for i in 0..512 as size {
+    for i in 0..512 as int {
         sum += if i >= 148 && i < 156 { 32 } else { head[i] as u32 }
     }
     let mut want: u32 = 0
     let mut digits = 0
-    for i in 148..156 as size {
+    for i in 148..156 as int {
         let c = head[i]
         if c >= '0' && c <= '7' {
             want = want * 8 + (c - '0') as u32
@@ -109,12 +109,12 @@ pub fn detect(head: string) -> Format {
     if n >= 4 && starts(head, "BZh") && head[3] >= '1' && head[3] <= '9' { return Bzip2 }
     if starts(head, "PK\x03\x04") || starts(head, "PK\x05\x06") || starts(head, "PK\x07\x08") { return Zip }
     if tar_block(head) { return Tar }
-    if n >= 2 && head[0] & 0x0F == 8 && head[0] >> 4 <= 7 && (head[0] as size * 256 + head[1] as size) % 31 == 0 { return Zlib }
+    if n >= 2 && head[0] & 0x0F == 8 && head[0] >> 4 <= 7 && (head[0] as int * 256 + head[1] as int) % 31 == 0 { return Zlib }
     if n >= 13 && head[0] < 225 && head[4] <= 0x40 {
         // The size is unknown (all ones) or below 256 GiB, and the
         // dictionary is not absurd: what xz itself accepts as .lzma.
         let mut unknown = true
-        for i in 5..13 as size {
+        for i in 5..13 as int {
             if head[i] != 0xFF { unknown = false }
         }
         if unknown || (head[11] == 0 && head[12] == 0 && head[10] < 0x40) { return Lzma }
@@ -143,7 +143,7 @@ pub fn check_name(name: string) -> Result[string, string] {
         if name[i] == '\\' { return Err("a backslash in the name") }
     }
     let mut out = ""
-    let mut at: size = 0
+    let mut at: int = 0
     while at <= name.len() {
         let mut end = at
         while end < name.len() && name[end] != '/' { end += 1 }

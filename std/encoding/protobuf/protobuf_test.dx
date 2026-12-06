@@ -225,7 +225,7 @@ fn same(a: Every, b: Every) -> bool {
         "9a02040000803f",                                           // floats
     ]
     let got = hex.encode(encode(full()))
-    let mut at: size = 0
+    let mut at: int = 0
     for w in want {
         let part = if at + w.len() <= got.len() { got[at..at + w.len()] } else { got[at..got.len()] }
         assert(part == w, f"at hex digit {at}: want {w}, got {part}")

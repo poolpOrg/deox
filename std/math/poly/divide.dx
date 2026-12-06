@@ -17,7 +17,7 @@ fn divide[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T], 
     let db = b.cs.len()
     if da < db { return (Poly[T].zero(), a.copy()) }
     let mut r = a.cs.copy()
-    let mut q = List[T]()
+    let mut q = [T][]
     for _ in 0..(da - db + 1) { q.push(T.zero()) }
     let mut k = da - db + 1
     while k > 0 {

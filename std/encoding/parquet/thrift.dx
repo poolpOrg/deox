@@ -4,7 +4,7 @@
 // left, and every read checks the end, so that no input makes it
 // recurse or allocate past its size.
 
-let max_depth: size = 32
+let max_depth: int = 32
 
 enum Tv {
     Int(x: i64)
@@ -69,9 +69,9 @@ fn (r: Rec) seq(id: i64) -> List[Tv] {
 
 struct Thrift {
     data: string
-    pos: size
-    base: size
-    depth: size
+    pos: int
+    base: int
+    depth: int
 }
 
 fn (t: Thrift) bad[T](why: string) -> T! {
@@ -110,15 +110,15 @@ fn (t: mut Thrift) value(kind: u8) -> Tv! {
         7         => {
             if t.data.len() - t.pos < 8 { return t.bad("ends early") }
             let mut bits: u64 = 0
-            for k in 0..8 as size { bits = bits | ((t.data[t.pos + k] as u64) << (8 * k)) }
+            for k in 0..8 as int { bits = bits | ((t.data[t.pos + k] as u64) << (8 * k)) }
             t.pos += 8
             Ok(Dbl(x: f64.from_bits(bits)))
         }
         8         => {
             let n = t.varint()?
             if n > (t.data.len() - t.pos) as u64 { return t.bad("has a string longer than the bytes left") }
-            let s = t.data[t.pos..t.pos + n as size].copy()
-            t.pos += n as size
+            let s = t.data[t.pos..t.pos + n as int].copy()
+            t.pos += n as int
             Ok(Bin(x: s))
         }
         9 | 10    => t.list()
@@ -188,7 +188,7 @@ fn (t: mut Thrift) record() -> Rec! {
 
 // The struct at the start of data, and the bytes it took; base is
 // where data is in the file, for the errors.
-fn read_struct(data: string, base: size) -> (Rec, size)! {
+fn read_struct(data: string, base: int) -> (Rec, int)! {
     let mut t = Thrift{ data: data.copy(), pos: 0, base: base, depth: 0 }
     let r = t.record()?
     return Ok((r, t.pos))

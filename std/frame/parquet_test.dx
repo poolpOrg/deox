@@ -20,7 +20,7 @@ struct PqRow {
 
 @test fn reads_what_pyarrow_wrote() -> ()! {
     let f = read_parquet(io.string_reader(pq_trades), pq_trades.len() as u64)?
-    let mut types = List[string]()
+    let mut types = [string][]
     for s in f.schema() { types.push(f"{s.name}:{s.kind.name()}") }
     assert(f.height() == 3 && strings_join(types) == "id:i64 qty:i64 price:decimal[38,2] rate:f64 name:str ok:bool day:datetime[ns, UTC] at:datetime[ns, UTC]", strings_join(types))
     let rows = f.rows[PqRow]()?
@@ -86,7 +86,7 @@ fn strings_join(xs: []string) -> string {
 
 @test fn round_trips_through_parquet() -> ()! {
     let codecs: [3]parquet.Codec = [parquet.Codec.Plain, parquet.Codec.Snappy, parquet.Codec.Zstd]
-    let mut rows = List[Maybe]()
+    let mut rows = [Maybe][]
     rows.push(Maybe{ a: Some(1), b: None, c: Some(5), d: None, e: Some(-3), x: None, y: Some(0.5), ok: Some(false), name: None, price: Some(dec("2.50")), at: None, skipped: None })
     rows.push(Maybe{ a: None, b: Some(-9000000000), c: None, d: Some(9), e: None, x: Some(0.1 + 0.2), y: None, ok: None, name: Some("été"), price: None, at: Some(time.from_unix_nanos(-1)), skipped: None })
     rows.push(Maybe{ a: Some(3), b: Some(0), c: Some(0), d: Some(0), e: Some(0), x: Some(1e300), y: Some(3.0), ok: Some(true), name: Some(""), price: Some(dec("-12345678901234567890.123")), at: Some(time.datetime(2026, 11, 28, 12, 34, 56)), skipped: None })

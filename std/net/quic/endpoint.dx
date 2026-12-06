@@ -529,12 +529,12 @@ struct Waits {
 
 fn waits() -> Waits {
     return Waits{
-        reads: Map[u64, ReadWait](),
-        writes: Map[u64, WriteWait](),
-        opens: List[StreamWait](),
-        accepts: List[StreamWait](),
-        opened_bidi: List[u64](),
-        opened_uni: List[u64](),
+        reads: [u64, ReadWait]{},
+        writes: [u64, WriteWait]{},
+        opens: [StreamWait][],
+        accepts: [StreamWait][],
+        opened_bidi: [u64][],
+        opened_uni: [u64][],
     }
 }
 
@@ -575,7 +575,7 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
         }
     }
     let mut w = waits()
-    let mut registered = List[string]()
+    let mut registered = [string][]
     let mut was_ready = false
     let mut counted = reg != None
     // Why the connection ended; None when the task's scope was
@@ -764,7 +764,7 @@ fn serve(m: mut Machine, w: mut Waits) {
             Err(e) => reply <- Err(stream_io(e))
         }
     }
-    let mut kept = List[StreamWait]()
+    let mut kept = [StreamWait][]
     for sw in w.opens {
         let reply = sw.reply.copy()
         if !m.complete && !m.closing() {
@@ -787,7 +787,7 @@ fn serve(m: mut Machine, w: mut Waits) {
         }
     }
     w.opens = kept
-    let mut waiting = List[StreamWait]()
+    let mut waiting = [StreamWait][]
     for sw in w.accepts {
         let queue = if sw.bidi { w.opened_bidi.len() } else { w.opened_uni.len() }
         if queue > 0 {
@@ -913,7 +913,7 @@ fn listen_with(addr: string, cfg: own ServerConfig, lim: Limits, retry_after: in
     let local = sock.addr()
     let accepted = chan Conn(64)
     let quit = chan ()(1)
-    let reg = Registry{ table: sync.mutex(Table{ conns: Map[string, chan Dgram]() }), handshaking: sync.atomic(0) }
+    let reg = Registry{ table: sync.mutex(Table{ conns: [string, chan Dgram]{} }), handshaking: sync.atomic(0) }
     let tasks = task.group()
     let mut slot = Some((sock, cfg))
     let limits = lim.copy()
@@ -1040,7 +1040,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
             continue
         }
         if h.kind == PacketType.Unsupported && dg.data.len() >= datagram_size {
-            let mut vs = List[u32]()
+            let mut vs = [u32][]
             vs.push(version1)
             o.send(version_negotiation(h.scid, h.dcid, vs, rand.bytes(1)[0] & 0x7f), dg.from.copy())
             o.poke()
@@ -1062,7 +1062,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
             o.poke()
             continue
         }
-        let mut chain = List[x509.Certificate]()
+        let mut chain = [x509.Certificate][]
         for c in cfg.chain { chain.push(c.copy()) }
         let sc = ServerConfig{ chain: chain, key: cfg.key.clone(), alpn: cfg.alpn.copy(), params: params() }
         let (conn, reqs, gone, ready, info) = new_conn()

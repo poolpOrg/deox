@@ -312,7 +312,7 @@ fn first_number(text: string) -> f64 {
     assert(through("{\"a\":1,\"a\":[2],\"b\":0,\"a\":null}") == "{\"a\":null,\"b\":0}", "of a repeated key the last value stands")
 }
 
-fn nested(open: string, close: string, n: size) -> string {
+fn nested(open: string, close: string, n: int) -> string {
     return strings.repeat(open, n) + strings.repeat(close, n)
 }
 

@@ -46,7 +46,7 @@ struct S {{
 }}
 
 fn ints(k: int) -> List[int] {{
-    let mut out = List[int]()
+    let mut out = [int][]
     for i in 0..k {{ out.push(i) }}
     return out
 }}
@@ -136,7 +136,7 @@ fn opt_text(v: json.Value, key: string) -> Result[Option[string], json.Error] {{
 }}
 
 fn int_list(v: json.Value, key: string) -> Result[List[int], json.Error] {{
-    let mut out = List[int]()
+    let mut out = [int][]
     let x = v.get(key) or return Err(bad(key))
     for i in 0..x.len() {{
         match x.at(i) {{

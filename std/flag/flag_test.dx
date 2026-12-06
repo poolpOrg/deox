@@ -11,7 +11,7 @@ fn sample() -> Flags {
 }
 
 fn args(parts: List[string]) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push("tool")
     for p in parts { out.push(p.copy()) }
     return out
@@ -19,7 +19,7 @@ fn args(parts: List[string]) -> List[string] {
 
 @test fn defaults_and_long_flags() {
     let mut f = sample()
-    let mut a = List[string]()
+    let mut a = [string][]
     a.push("--verbose")
     a.push("--jobs=8")
     a.push("--name")
@@ -36,7 +36,7 @@ fn args(parts: List[string]) -> List[string] {
 
 @test fn short_flags_and_double_dash() {
     let mut f = sample()
-    let mut a = List[string]()
+    let mut a = [string][]
     a.push("-j")
     a.push("2")
     a.push("-w")
@@ -56,25 +56,25 @@ fn args(parts: List[string]) -> List[string] {
 
 @test fn errors_and_help() {
     let mut f = sample()
-    let mut a = List[string]()
+    let mut a = [string][]
     a.push("--nope")
     match f.parse(args(a)) {
         Ok(_)  => panic("accepted an unknown flag")
         Err(e) => assert(e.message() == "unknown flag --nope", e.message())
     }
-    let mut b = List[string]()
+    let mut b = [string][]
     b.push("--jobs")
     match f.parse(args(b)) {
         Ok(_)  => panic("accepted a missing value")
         Err(e) => assert(e.message() == "flag --jobs needs a value", e.message())
     }
-    let mut c = List[string]()
+    let mut c = [string][]
     c.push("--jobs=many")
     match f.parse(args(c)) {
         Ok(_)  => panic("accepted a bad value")
         Err(e) => assert(e.message() == "flag --jobs=many: bad value many", e.message())
     }
-    let mut d = List[string]()
+    let mut d = [string][]
     d.push("-h")
     match f.parse(args(d)) {
         Ok(_)  => panic("help did not stop parsing")

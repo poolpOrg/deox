@@ -9,7 +9,7 @@ fn longest(words: List[string]) -> string {
 }
 
 fn main() {
-    let mut words = List[string]()
+    let mut words = [string][]
     words.push("borrow")
     words.push("own")
     print(longest(words))

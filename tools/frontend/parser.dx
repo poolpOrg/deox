@@ -86,7 +86,7 @@ fn (p: mut Parser) next() {
 }
 
 // The n-th token after the current one.
-fn (p: mut Parser) peek(n: size) -> Token {
+fn (p: mut Parser) peek(n: int) -> Token {
     while p.ahead.len() < n {
         let t = p.lex.next()
         p.ahead.push(t)
@@ -833,7 +833,7 @@ fn (p: mut Parser) parse_type_arg() -> Result[Type, Bail] {
 // Whether a type argument is a unit expression of more than a name.
 fn (p: mut Parser) unit_arg_ahead() -> bool {
     if !p.is(Kind.Ident) { return false }
-    let mut i: size = 1
+    let mut i: int = 1
     if p.peek(1).kind == Kind.Period && p.peek(2).kind == Kind.Ident { i = 3 }
     let k = p.peek(i).kind
     return k == Kind.Mul || k == Kind.Quo
@@ -1742,7 +1742,7 @@ fn (p: mut Parser) parse_tuple_index(x: own Expr, dot: Pos) -> Result[Expr, Bail
     }
     for part in parts {
         let mut ok = part.len() > 0 && (part == "0" || part[0] != 0x30)
-        let mut i: size = 0
+        let mut i: int = 0
         while ok && i < part.len() {
             ok = part[i] >= 0x30 && part[i] <= 0x39
             i += 1
@@ -2103,14 +2103,14 @@ fn (p: Parser) starts_type_after_bracket() -> bool {
     }
 }
 
-fn (p: mut Parser) kind_at(i: size) -> Kind {
+fn (p: mut Parser) kind_at(i: int) -> Kind {
     if i == 0 { return p.tok.kind }
     return p.peek(i).kind
 }
 
 // Past the bracketed group that starts at i: the index after it, and
 // whether it closes.
-fn (p: mut Parser) skip_group(start: size) -> (size, bool) {
+fn (p: mut Parser) skip_group(start: int) -> (int, bool) {
     let mut i = start
     let mut depth = 0
     loop {
@@ -2236,7 +2236,7 @@ fn (p: mut Parser) array_type_ahead() -> bool {
 }
 
 // Whether the '[' i tokens ahead begins the rest of an array type.
-fn (p: mut Parser) array_type_at(start: size) -> bool {
+fn (p: mut Parser) array_type_at(start: int) -> bool {
     let mut i = start
     while p.kind_at(i) == Kind.Lbrack {
         let (j, ok) = p.skip_group(i)
@@ -2386,7 +2386,7 @@ fn (p: mut Parser) parse_arm_body() -> Result[Expr, Bail] {
 
 // The index of the quote that closes the literal opening at s[i], or
 // s.len(); a backslash escapes what follows, but in a raw string.
-fn skip_quoted(s: string, start: size) -> size {
+fn skip_quoted(s: string, start: int) -> int {
     let q = s[start]
     let raw = q == 0x22 && start > 0 && s[start - 1] == 0x72 && (start == 1 || !is_ident_byte(s[start - 2]))
     let mut i = start + 1
@@ -2400,7 +2400,7 @@ fn skip_quoted(s: string, start: size) -> size {
 // The offset of a top-level ':' in s, or -1.
 fn top_level_colon(s: string) -> int {
     let mut depth = 0
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let c = s[i]
         if c == 0x28 || c == 0x5b || c == 0x7b {
@@ -2419,7 +2419,7 @@ fn top_level_colon(s: string) -> int {
 
 // The end of the interpolation whose '{' is at i: the index past its
 // '}'.
-fn interpolation_end(body: string, i: size) -> size {
+fn interpolation_end(body: string, i: int) -> int {
     let mut depth = 1
     let mut j = i + 1
     while j < body.len() && depth > 0 {
@@ -2439,7 +2439,7 @@ fn interpolation_end(body: string, i: size) -> size {
 fn (p: mut Parser) parse_fstring(pos: Pos, body: string) -> FString {
     let mut fs = FString{ at: pos, parts: List[FStringPart]() }
     let mut text = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < body.len() {
         let c = body[i]
         if c == 0x7b && i + 1 < body.len() && body[i + 1] == 0x7b {
@@ -2462,8 +2462,8 @@ fn (p: mut Parser) parse_fstring(pos: Pos, body: string) -> FString {
             let mut spec = ""
             let k = top_level_colon(inner)
             if k >= 0 {
-                spec = inner[k as size + 1..].copy()
-                inner = inner[..k as size].copy()
+                spec = inner[k as int + 1..].copy()
+                inner = inner[..k as int].copy()
             }
             let x = p.interpolated(pos, inner, 2 + i as int + 1, "in f-string: ")
             fs.parts.push(FStringPart{ text: "", x: some_expr(x), spec: spec })
@@ -2513,9 +2513,9 @@ fn (p: mut Parser) parse_cmd_lit(pos: Pos, body: string) -> CmdLit {
     cl.start = pos
     cl.at = pos
     cl.raw = body.copy()
-    let mut start: size = 0
+    let mut start: int = 0
     let mut quoted = false
-    let mut i: size = 0
+    let mut i: int = 0
     while i < body.len() {
         let c = body[i]
         if quoted {
@@ -2543,8 +2543,8 @@ fn (p: mut Parser) parse_cmd_lit(pos: Pos, body: string) -> CmdLit {
             }
             let k = top_level_colon(inner)
             if k >= 0 {
-                part.spec = inner[k as size + 1..].copy()
-                inner = inner[..k as size].copy()
+                part.spec = inner[k as int + 1..].copy()
+                inner = inner[..k as int].copy()
             }
             part.x = some_expr(p.interpolated(pos, inner, 1 + off as int, "in command literal: "))
             cl.parts.push(part)

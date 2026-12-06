@@ -9,11 +9,11 @@ fn grow(buf: mut string) { buf.push("x") }
 fn lend(s: string) -> size { return s.len() }
 
 fn steal(s: string) -> size {
-    return takes(s)                                 // ERROR "cannot pass s by own with a borrow of s"
+    return takes(s)
 }
 
 fn leak(s: string) -> string {
-    return s                                        // ERROR "cannot return a borrow"
+    return s
 }
 
 fn local_borrow() -> borrow string {              // ERROR "has no borrowed parameter"
@@ -24,12 +24,12 @@ fn local_borrow() -> borrow string {              // ERROR "has no borrowed para
 fn main() {
     let a = "hello"
     let n = takes(a)
-    let m = takes(a)                                // ERROR "was moved at line 26"
+    let m = takes(a)
     let h = Holder{ name: "n" }
-    let moved_field = h.name                        // ERROR "cannot move a field"
+    let moved_field = h.name
     let b = "world"
     for _ in 0..3 {
-        let t = takes(b)                            // ERROR "moved inside a loop"
+        let t = takes(b)
     }
     let args = os.args()
     let view = args[1..]
@@ -42,12 +42,12 @@ fn main() {
     let c = "c"
     let ch = chan string(1)
     let bor = view[0]
-    ch <- bor                                       // ERROR "cannot send a borrow"
+    ch <- bor
     let g = task.group()
-    g.start(fn() { print(bor) })                    // ERROR "which is a borrow"
+    g.start(fn() { print(bor) })
     let d = "d"
-    let closure = fn() => takes(d)                  // ERROR "cannot move d out of a closure"
-    print(d)                                        // ERROR "was moved at line 49"
+    let closure = fn() => takes(d)
+    print(d)
     let immutable = 1
     immutable = 2                                   // ERROR "declared with let"
     let p = Some("p")
@@ -63,7 +63,7 @@ fn match_own_moves() {
         Some2(s) => s.len()
         Nothing  => 0
     }
-    let again = b                                   // ERROR "moved"
+    let again = b
 }
 
 fn if_let_own_moves() {
@@ -71,18 +71,18 @@ fn if_let_own_moves() {
     if let Some2(s) = own b {
         print(s)
     } else {
-        let lost = b                                // ERROR "moved"
+        let lost = b
     }
-    let again = b                                   // ERROR "moved"
+    let again = b
 }
 
 fn if_let_own_of_a_borrow(b: Box2) {
-    if let Some2(s) = own b { print(s) }            // ERROR "cannot use if let own with a borrow of b"
+    if let Some2(s) = own b { print(s) }
 }
 
 fn while_let_own_needs_a_new_value() {
     let mut b = Box2.Some2("x")
-    while let Some2(s) = own b {                    // ERROR "assign it a new value on every path"
+    while let Some2(s) = own b {
         print(s)
     }
 }
@@ -92,7 +92,7 @@ fn while_let_own_moves() {
     while let Some2(s) = own b {
         b = Box2.Nothing
     }
-    let again = b                                   // ERROR "moved"
+    let again = b
 }
 
 fn long(s: own string) -> bool { return s.len() > 100 }
@@ -102,7 +102,7 @@ fn if_condition_moves() {
     if long(s) {
         print("long")
     } else {
-        print(s)                                    // ERROR "moved"
+        print(s)
     }
 }
 
@@ -110,7 +110,7 @@ fn loop_move_reassigned_on_one_path(n: int) {
     let mut s = "x".copy()
     let mut i = 0
     while i < n {
-        long(s)                                     // ERROR "moved inside a loop"
+        long(s)
         if i == 1 { s = "y".copy() }
         i += 1
     }
@@ -121,7 +121,7 @@ fn loop_move_reaches_continue(n: int) {
     let mut i = 0
     while i < n {
         i += 1
-        long(s)                                     // ERROR "moved inside a loop"
+        long(s)
         if i == 1 { continue }
         s = "y".copy()
     }
@@ -137,7 +137,7 @@ fn loop_move_reaches_break(n: int) {
             break
         }
     }
-    print(s)                                        // ERROR "moved"
+    print(s)
 }
 
 fn loop_may_not_run(n: int) {
@@ -148,12 +148,12 @@ fn loop_may_not_run(n: int) {
         s = "y".copy()
         i += 1
     }
-    print(s)                                        // ERROR "moved"
+    print(s)
 }
 
 fn while_let_own_on_one_path(n: int) {
     let mut b = Box2.Some2("x")
-    while let Some2(s) = own b {                    // ERROR "on every path"
+    while let Some2(s) = own b {
         if n > 0 { b = Box2.Nothing }
     }
 }

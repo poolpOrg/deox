@@ -159,7 +159,7 @@ struct Reasm {
 }
 
 fn reasm() -> Reasm {
-    return Reasm{ contig: 0, chunks: List[Chunk]() }
+    return Reasm{ contig: 0, chunks: [Chunk][] }
 }
 
 // Takes data at off, and returns what is now in order past contig.
@@ -215,8 +215,8 @@ struct Space {
 fn space() -> Space {
     return Space{
         read: None, write: None, discarded: false, next_pn: 0, largest_acked: None,
-        received: List[Span](), largest_recv_time: 0, ack_pending: false, eliciting_unacked: 0,
-        ack_deadline: None, sent: List[Sent](), loss_time: None, last_eliciting: None, resend: List[Frame](), ping: false,
+        received: [Span][], largest_recv_time: 0, ack_pending: false, eliciting_unacked: 0,
+        ack_deadline: None, sent: [Sent][], loss_time: None, last_eliciting: None, resend: [Frame][], ping: false,
         crypto_out: "", crypto_sent: 0, crypto_in: reasm(),
     }
 }
@@ -264,7 +264,7 @@ fn (s: mut Space) record(pn: u64) {
 // The ACK frame of what the space received.
 fn (s: Space) ack_frame(now: int, exponent: u64) -> Frame {
     let first = s.received[0]
-    let mut ranges = List[AckRange]()
+    let mut ranges = [AckRange][]
     for i in 1..s.received.len() {
         let prev = s.received[i - 1]
         let cur = s.received[i]
@@ -310,9 +310,9 @@ struct StreamState {
 fn stream(id: u64, can_send: bool, can_recv: bool, send_max: u64, recv_max: u64) -> StreamState {
     return StreamState{
         id: id, can_send: can_send, can_recv: can_recv,
-        out: List[string](), out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
+        out: [string][], out_len: 0, sent: 0, send_max: send_max, fin_queued: false, fin_sent: false,
         unacked: 0, reset_sent: false, stopped: None,
-        in_order: reasm(), ready: List[string](), ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
+        in_order: reasm(), ready: [string][], ready_len: 0, read_off: 0, recv_max: recv_max, recv_highest: 0,
         final_size: None, peer_reset: None, reset_seen: false, fin_seen: false, stop_sent: false, max_pending: false, signaled: false,
     }
 }
@@ -446,18 +446,18 @@ struct Machine {
 }
 
 fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(size) -> string, now: int) -> Machine {
-    let mut spaces = List[Space]()
+    let mut spaces = [Space][]
     for _ in 0..(3 as size) { spaces.push(space()) }
     return Machine{
         is_client: is_client, lim: lim.copy(), hs: hs, random: random, state: State.Handshaking,
         complete: false, confirmed: false, now: now, peer: "", spaces: spaces,
-        local_cids: List[Cid](), next_local_seq: 0, peer_cids: List[Cid](), retire_prior_to: 0,
+        local_cids: [Cid][], next_local_seq: 0, peer_cids: [Cid][], retire_prior_to: 0,
         dcid: "", odcid: "", peer_scid: "", started: false, retried: false, token: "", retry_scid: "", initial_dcid: "",
         validated: is_client, bytes_recv: 0, bytes_sent: 0, params_checked: false, peer_params: None, peer_ack_exponent: 3,
         send_max_data: 0, sent_data: 0, recv_max_data: lim.conn_window, recv_data: 0, consumed: 0, max_data_pending: false,
-        streams: Map[u64, StreamState](), opened_bidi: 0, opened_uni: 0, peer_max_bidi: 0, peer_max_uni: 0,
+        streams: [u64, StreamState]{}, opened_bidi: 0, opened_uni: 0, peer_max_bidi: 0, peer_max_uni: 0,
         allow_bidi: lim.max_streams_bidi, allow_uni: lim.max_streams_uni, peer_bidi: 0, peer_uni: 0,
-        max_streams_pending: false, blocked_pending: false, next_rr: 0, control: List[Frame](), events: List[ConnEvent](),
+        max_streams_pending: false, blocked_pending: false, next_rr: 0, control: [Frame][], events: [ConnEvent][],
         closure: None, close_send: false, close_deadline: 0,
         idle_timeout: (lim.idle_timeout * 1000000) as int, idle_deadline: 0, eliciting_since_recv: false,
         phase: false, read_prev: None, phase_sent: 0, phase_first_pn: 0, phase_acked: false, failures: 0,
@@ -542,7 +542,7 @@ fn (m: Machine) closing() -> bool {
 
 /// This side's connection IDs, which datagrams for it are sent to.
 fn (m: Machine) cids() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for c in m.local_cids { out.push(c.cid.copy()) }
     return out
 }
@@ -720,7 +720,7 @@ fn (m: mut Machine) on_timeout(now: int) {
     m.stats.ptos += 1
     m.pto_count += 1
     m.probes = 2
-    let mut again = List[Frame]()
+    let mut again = [Frame][]
     for p in m.spaces[i].sent {
         if !p.eliciting { continue }
         for f in p.frames { again.push(f.copy()) }
@@ -761,8 +761,8 @@ fn (m: mut Machine) detect_lost(i: size) {
     }
     let delay = m.rtt.loss_delay()
     let lost_before = m.now - delay
-    let mut kept = List[Sent]()
-    let mut lost = List[Sent]()
+    let mut kept = [Sent][]
+    let mut lost = [Sent][]
     let mut loss_time: int? = None
     for p in m.spaces[i].sent {
         if p.pn > largest {
@@ -974,7 +974,7 @@ fn (m: mut Machine) on_retry(datagram: string, h: Header) {
     let (client, server) = initial_keys(h.scid)
     m.spaces[0].write = Some(client)
     m.spaces[0].read = Some(server)
-    let mut again = List[Frame]()
+    let mut again = [Frame][]
     for p in m.spaces[0].sent {
         m.in_flight -= p.size as u64
         for f in p.frames { again.push(f.copy()) }
@@ -1194,7 +1194,7 @@ fn (m: mut Machine) drop_keys(i: size) {
 fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges: List[AckRange]) -> ()! {
     if largest >= m.spaces[i].next_pn { return Err(fail(protocol_violation, 0x02, f"an ACK of packet {largest}, which was not sent")) }
     if ranges.len() > m.lim.max_ack_ranges { return Err(fail(protocol_violation, 0x02, f"an ACK of {ranges.len() + 1} ranges, past {m.lim.max_ack_ranges + 1}")) }
-    let mut spans = List[Span]()
+    let mut spans = [Span][]
     spans.push(Span{ lo: largest - first, hi: largest })
     let mut lo = largest - first
     for r in ranges {
@@ -1207,8 +1207,8 @@ fn (m: mut Machine) on_ack(i: size, largest: u64, delay: u64, first: u64, ranges
         None    => true
     }
     if raise { m.spaces[i].largest_acked = Some(largest) }
-    let mut kept = List[Sent]()
-    let mut acked = List[Sent]()
+    let mut kept = [Sent][]
+    let mut acked = [Sent][]
     for p in m.spaces[i].sent {
         let mut hit = false
         for s in spans {
@@ -1363,7 +1363,7 @@ fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string
     m.peer_cids.push(Cid{ seq: seq, cid: cid.copy(), token: token.copy() })
     if retire > m.retire_prior_to {
         m.retire_prior_to = retire
-        let mut kept = List[Cid]()
+        let mut kept = [Cid][]
         for c in m.peer_cids {
             if c.seq < retire { m.control.push(Frame.RetireConnectionId(seq: c.seq)) } else { kept.push(c.copy()) }
         }
@@ -1380,7 +1380,7 @@ fn (m: mut Machine) on_new_cid(seq: u64, retire: u64, cid: string, token: string
 
 fn (m: mut Machine) on_retire_cid(seq: u64) -> ()! {
     if seq >= m.next_local_seq { return Err(fail(protocol_violation, 0x19, f"a retirement of connection ID {seq}, which was not issued")) }
-    let mut kept = List[Cid]()
+    let mut kept = [Cid][]
     for c in m.local_cids {
         if c.seq != seq { kept.push(c.copy()) }
     }
@@ -1726,7 +1726,7 @@ fn (m: mut Machine) poll_send(now: int) -> (string, string)? {
         }
     }
     // What each space has to send, then the packets sealed.
-    let mut plans = List[(size, List[Frame], bool)]()
+    let mut plans = [(size, List[Frame], bool)][]
     let mut used: size = 0
     for i in 0..(3 as size) {
         if m.spaces[i].discarded || !m.spaces[i].write.is_some() { continue }
@@ -1782,7 +1782,7 @@ fn (m: Machine) header_len(i: size) -> size {
 }
 
 fn (m: Machine) close_frames(i: size) -> List[Frame] {
-    let mut out = List[Frame]()
+    let mut out = [Frame][]
     match m.closure {
         Some(c) => match c {
             Local(code, ft, reason, app) => {
@@ -1805,7 +1805,7 @@ fn (m: Machine) close_frames(i: size) -> List[Frame] {
 
 // The frames of the next packet of a space, in room bytes.
 fn (m: mut Machine) gather(i: size, room: size, data_ok: bool) -> List[Frame] {
-    let mut out = List[Frame]()
+    let mut out = [Frame][]
     let mut left = room
     let mut eliciting = false
     // Acknowledgements: at once at the handshake's levels, and in 1-RTT

@@ -68,7 +68,7 @@ pub enum Bins {
     /// Sturges' width, the range over log2(n) + 1, NumPy's "sturges".
     Sturges
     /// n bins of one width from the least value to the greatest.
-    Count(n: size)
+    Count(n: int)
     /// Bins of width w from the least value, the last reaching the
     /// greatest.
     Width(w: f64)
@@ -81,11 +81,11 @@ pub enum Bins {
 /// how many values were left out, NaN or ±∞ or outside the edges.
 pub struct Histogram {
     /// How many values are in each bin.
-    pub counts: List[size]
+    pub counts: List[int]
     /// The bins' edges, in increasing order.
     pub edges: List[f64]
     /// The values not counted.
-    pub dropped: size
+    pub dropped: int
 }
 
 // --- Sums and moments -------------------------------------------------
@@ -140,7 +140,7 @@ fn squares(xs: []f64) -> f64 {
 }
 
 // The divisor n − ddof, or None when it is not above 0.
-fn divisor(n: size, ddof: int) -> f64? {
+fn divisor(n: int, ddof: int) -> f64? {
     let k = n as int - ddof
     if n == 0 || k <= 0 { return None }
     return Some(k as f64)
@@ -283,7 +283,7 @@ pub fn quantiles_with(xs: []f64, qs: []f64, method: Method) -> List[f64] {
     return out
 }
 
-fn nans(n: size) -> List[f64] {
+fn nans(n: int) -> List[f64] {
     return List[f64].filled(n, math.nan())
 }
 
@@ -304,14 +304,14 @@ fn virtual_index(n: f64, q: f64, alpha: f64, beta: f64) -> f64 {
 }
 
 // The index of the discontinuous methods 1 and 3, as NumPy clips it.
-fn step_index(index: f64, closest: bool) -> size {
+fn step_index(index: f64, closest: bool) -> int {
     let prev = math.floor(index)
     let g = index - prev
     // closest: at g = 0, the even order statistic, which is the odd
     // index; floor(index) mod 2 as Python takes it, for −1 too.
     let odd = prev - 2.0 * math.floor(prev / 2.0) == 1.0
     let at = if g == 0.0 && (!closest || odd) { prev } else { prev + 1.0 }
-    return if at < 0.0 { 0 } else { at as size }
+    return if at < 0.0 { 0 } else { at as int }
 }
 
 // The q quantile of the sorted s, which has no NaN and is not empty.
@@ -320,9 +320,9 @@ fn of_sorted(s: []f64, q: f64, method: Method) -> f64 {
     let n = s.len() as f64
     let last = s.len() - 1
     let v = match method {
-        Lower                   => return s[math.floor((n - 1.0) * q) as size]
-        Higher                  => return s[math.ceil((n - 1.0) * q) as size]
-        Nearest                 => return s[round_even((n - 1.0) * q) as size]
+        Lower                   => return s[math.floor((n - 1.0) * q) as int]
+        Higher                  => return s[math.ceil((n - 1.0) * q) as int]
+        Nearest                 => return s[round_even((n - 1.0) * q) as int]
         InvertedCdf             => return s[step_index(n * q - 1.0, false)]
         ClosestObservation      => return s[step_index(n * q - 1.0 - 0.5, true)]
         AveragedInvertedCdf     => n * q - 1.0
@@ -340,8 +340,8 @@ fn of_sorted(s: []f64, q: f64, method: Method) -> f64 {
     // The two neighbours, clamped to the ends; NumPy takes the weight
     // from the clamped index, −1 standing for the last.
     let mut prev = math.floor(v)
-    let mut i: size = 0
-    let mut j: size = 0
+    let mut i: int = 0
+    let mut j: int = 0
     if v >= n - 1.0 {
         prev = -1.0
         i = last
@@ -349,7 +349,7 @@ fn of_sorted(s: []f64, q: f64, method: Method) -> f64 {
     } else if v < 0.0 {
         prev = 0.0
     } else {
-        i = prev as size
+        i = prev as int
         j = i + 1
     }
     let mut t = v - prev
@@ -432,13 +432,13 @@ pub fn nan_quantile_with(xs: []f64, q: f64, method: Method) -> f64 {
 /// 0, or edges that do not increase.
 pub fn histogram(xs: []f64, bins: Bins) -> Histogram! {
     let mut kept = List[f64].with_capacity(xs.len())
-    let mut dropped: size = 0
+    let mut dropped: int = 0
     for x in xs {
         if math.is_nan(x) || math.is_inf(x) { dropped += 1 } else { kept.push(x) }
     }
     let edges = edges_of(kept[..], bins)?
     let nb = edges.len() - 1
-    let mut counts = List[size].filled(nb, 0)
+    let mut counts = List[int].filled(nb, 0)
     let first = edges[0]
     let last = edges[nb]
     for v in kept {
@@ -448,8 +448,8 @@ pub fn histogram(xs: []f64, bins: Bins) -> Histogram! {
         }
         // The bin whose left edge is the last at or below v; the last
         // bin is closed on the right.
-        let mut a: size = 0
-        let mut b: size = nb
+        let mut a: int = 0
+        let mut b: int = nb
         while b - a > 1 {
             let mid = (a + b) / 2
             if edges[mid] <= v { a = mid } else { b = mid }
@@ -484,7 +484,7 @@ fn edges_of(xs: []f64, bins: Bins) -> List[f64]! {
         first -= 0.5
         last += 0.5
     }
-    let mut n: size = 1
+    let mut n: int = 1
     match bins {
         Count(k) => {
             if k == 0 { return Err(Error.Histogram("Bins.Count(0); give one bin at least")) }
@@ -492,7 +492,7 @@ fn edges_of(xs: []f64, bins: Bins) -> List[f64]! {
         }
         Width(w) => {
             if !(w > 0.0) { return Err(Error.Histogram(f"Bins.Width({w}); give a width above 0")) }
-            n = math.ceil((last - first) / w) as size
+            n = math.ceil((last - first) / w) as int
             if n == 0 { n = 1 }
             let mut e = List[f64].with_capacity(n + 1)
             for k in 0..n + 1 { e.push(first + k as f64 * w) }
@@ -501,7 +501,7 @@ fn edges_of(xs: []f64, bins: Bins) -> List[f64]! {
         _        => {
             if xs.len() > 0 {
                 let w = rule_width(xs, bins)
-                if w > 0.0 { n = math.ceil((last - first) / w) as size }
+                if w > 0.0 { n = math.ceil((last - first) / w) as int }
             }
         }
     }
@@ -575,17 +575,17 @@ fn (r: Reduce) of(xs: []f64) -> f64 {
 
 // The statistic r of each line of t along axis, in a tensor without
 // that axis.
-fn along(t: tensor.Tensor[f64], axis: size, r: Reduce) -> tensor.Tensor[f64] {
+fn along(t: tensor.Tensor[f64], axis: int, r: Reduce) -> tensor.Tensor[f64] {
     let dims = t.shape()
     if axis >= dims.len() {
         panic(f"stats.{r.name()}({axis}) of a tensor of shape {t.shape_text()}: it has {dims.len()} axes")
     }
-    let mut outer: size = 1
+    let mut outer: int = 1
     for k in 0..axis { outer *= dims[k] }
     let n = dims[axis]
-    let mut inner: size = 1
+    let mut inner: int = 1
     for k in axis + 1..dims.len() { inner *= dims[k] }
-    let mut shape = List[size]()
+    let mut shape = List[int]()
     for k in 0..dims.len() {
         if k != axis { shape.push(dims[k]) }
     }
@@ -603,46 +603,46 @@ fn along(t: tensor.Tensor[f64], axis: size, r: Reduce) -> tensor.Tensor[f64] {
 
 /// The sums along an axis, which the result does not have, each by
 /// Neumaier's summation. Panics when t has no such axis.
-pub fn sum_along(t: tensor.Tensor[f64], axis: size) -> tensor.Tensor[f64] {
+pub fn sum_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Sum)
 }
 
 /// The means along an axis, which the result does not have.
-pub fn mean_along(t: tensor.Tensor[f64], axis: size) -> tensor.Tensor[f64] {
+pub fn mean_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Mean)
 }
 
 /// The variances along an axis, each over n − ddof.
-pub fn variance_along(t: tensor.Tensor[f64], axis: size, ddof: int) -> tensor.Tensor[f64] {
+pub fn variance_along(t: tensor.Tensor[f64], axis: int, ddof: int) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Var(ddof))
 }
 
 /// The standard deviations along an axis, each over n − ddof.
-pub fn std_dev_along(t: tensor.Tensor[f64], axis: size, ddof: int) -> tensor.Tensor[f64] {
+pub fn std_dev_along(t: tensor.Tensor[f64], axis: int, ddof: int) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Std(ddof))
 }
 
 /// The least values along an axis.
-pub fn min_along(t: tensor.Tensor[f64], axis: size) -> tensor.Tensor[f64] {
+pub fn min_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Min)
 }
 
 /// The greatest values along an axis.
-pub fn max_along(t: tensor.Tensor[f64], axis: size) -> tensor.Tensor[f64] {
+pub fn max_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Max)
 }
 
 /// The medians along an axis.
-pub fn median_along(t: tensor.Tensor[f64], axis: size) -> tensor.Tensor[f64] {
+pub fn median_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Median)
 }
 
 /// The q quantiles along an axis, by the linear method.
-pub fn quantile_along(t: tensor.Tensor[f64], axis: size, q: f64) -> tensor.Tensor[f64] {
+pub fn quantile_along(t: tensor.Tensor[f64], axis: int, q: f64) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Quantile(q, Method.Linear))
 }
 
 /// The q quantiles along an axis, by the method given.
-pub fn quantile_along_with(t: tensor.Tensor[f64], axis: size, q: f64, method: Method) -> tensor.Tensor[f64] {
+pub fn quantile_along_with(t: tensor.Tensor[f64], axis: int, q: f64, method: Method) -> tensor.Tensor[f64] {
     return along(t, axis, Reduce.Quantile(q, method))
 }

@@ -25,7 +25,7 @@ fn element(r: Result[js.Value, js.Error]) -> Element? {
 }
 
 @noblock fn text_value(s: string) -> List[js.Value] {
-    let mut l = List[js.Value]()
+    let mut l = [js.Value][]
     l.push(js.Value.from_string(s))
     return l
 }
@@ -86,7 +86,7 @@ pub fn (e: Element) set_attr(name: string, value: string) {
 
 /// Puts child last in the element, moving it from where it was.
 pub fn (e: Element) append(child: Element) {
-    let mut args = List[js.Value]()
+    let mut args = [js.Value][]
     args.push(child.v.copy())
     match e.v.call("appendChild", args[..]) {
         Ok(_)    => { }
@@ -96,7 +96,7 @@ pub fn (e: Element) append(child: Element) {
 
 /// Takes the element out of the document.
 pub fn (e: Element) remove() {
-    let none = List[js.Value]()
+    let none = [js.Value][]
     let _ = e.v.call("remove", none[..])
 }
 

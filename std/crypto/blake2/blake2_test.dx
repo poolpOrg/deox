@@ -99,7 +99,7 @@ fn plain(variant: string, data: string) -> string {
 // where one over an array of a few elements is unrolled, and five of
 // those nested are a thousand copies of the body.
 fn list(xs: []size) -> List[size] {
-    let mut out = List[size]()
+    let mut out = [size][]
     for x in xs { out.push(x) }
     return out
 }
@@ -257,7 +257,7 @@ fn refused[T](r: T!, want: string) -> bool {
 
 @test fn arrays_in_and_out() {
     let data = input(2 * block_size_b + 3)
-    let mut raw = List[u8]()
+    let mut raw = [u8][]
     for i in 0..data.len() { raw.push(data[i]) }
     for n in 0..data.len() + 1 {
         let cut = n * 5 / 7

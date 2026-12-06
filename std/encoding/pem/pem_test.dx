@@ -22,7 +22,7 @@ fn refused(text: string, want: string) {
     }
 }
 
-fn noise(n: size) -> string {
+fn noise(n: int) -> string {
     let mut sb = ""
     let mut x: u32 = 7
     for _ in 0..n {
@@ -44,7 +44,7 @@ fn noise(n: size) -> string {
 }
 
 @test fn every_length_round_trips() -> ()! {
-    for n in 0..200 as size {
+    for n in 0..200 as int {
         let data = noise(n)
         let text = encode("X", data)?
         let b = decode(text)?

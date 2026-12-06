@@ -103,7 +103,7 @@ deox> let a = area(2.0)
 a: f64 = 12.5664
 deox> a / 4.0
 f64 = 3.14159
-deox> let mut xs = List[int]()
+deox> let mut xs = [int][]
 xs: List[int] = []
 deox> for i in 0..5 { xs.push(i * i) }
 deox> xs

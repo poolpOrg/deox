@@ -86,8 +86,8 @@ golden file.
 ```dx fragment
 import "plot"
 
-let xs = List[f64]()
-let ys = List[f64]()
+let xs = [f64][]
+let ys = [f64][]
 for i in 0..100 {
     xs.push(i as f64 / 10.0)
     ys.push(math.sin(i as f64 / 10.0))

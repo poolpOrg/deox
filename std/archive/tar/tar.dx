@@ -41,9 +41,9 @@ import "strings"
 
 /// The largest PAX header, GNU long name or sparse map a Reader
 /// accepts, in bytes: 1 MiB.
-pub let meta_max: size = 1048576
+pub let meta_max: int = 1048576
 
-let block: size = 512
+let block: int = 512
 
 // A header block, as POSIX lays it out: text fields, numbers among
 // them written in octal.
@@ -99,9 +99,9 @@ pub enum Error {
     /// The source or the sink failed.
     Io(io.Error)
     /// The header that starts at byte `at` of the archive is malformed.
-    Header(at: size, why: string)
+    Header(at: int, why: string)
     /// The archive ends at byte `at`, inside a header or a member.
-    Truncated(at: size)
+    Truncated(at: int)
     /// A cap was passed: meta_max, or one of extract's.
     Limit(why: string)
     /// A header that cannot be written, or a Writer used out of order.
@@ -164,7 +164,7 @@ pub struct Header {
     pub gname: string
     /// The length of the member's bytes; for a sparse member, of its
     /// logical content.
-    pub size: size
+    pub size: int
     /// Last modification, in seconds since the Unix epoch.
     pub mtime: int
     /// The nanoseconds beyond mtime, 0 to 999999999.
@@ -181,7 +181,7 @@ pub struct Header {
 
 /// A header for a regular file of the given size, mode 0644, owned by
 /// 0:0 and last modified at the epoch.
-pub fn file(name: string, size: size) -> Header {
+pub fn file(name: string, size: int) -> Header {
     return Header{ name: name.copy(), link: "", kind: File, typeflag: '0', mode: 0o644, uid: 0, gid: 0, uname: "", gname: "", size: size, mtime: 0, mtime_nanos: 0, dev_major: 0, dev_minor: 0, pax: List[(string, string)]() }
 }
 
@@ -241,7 +241,7 @@ fn flag_of(h: Header) -> u8 {
 
 // text is a header field up to its first NUL.
 fn text(h: []u8) -> string {
-    let mut end: size = 0
+    let mut end: int = 0
     while end < h.len() && h[end] != 0 { end += 1 }
     return bytes.to_string(h[..end])
 }
@@ -258,7 +258,7 @@ fn is(h: []u8, s: string) -> bool {
 // number reads a numeric field, the one at offset at of the header:
 // octal digits between spaces and NULs, or GNU's base-256 when the
 // first byte has its high bit set.
-fn number(h: []u8, at: size, start: size) -> int! {
+fn number(h: []u8, at: int, start: int) -> int! {
     let width = h.len()
     if h[0] & 0x80 != 0 {
         // Two's complement, big-endian; 0xFF in front means negative.
@@ -274,7 +274,7 @@ fn number(h: []u8, at: size, start: size) -> int! {
         if negative { return Ok(-(acc as int) - 1) }
         return Ok(acc as int)
     }
-    let mut from: size = 0
+    let mut from: int = 0
     let mut to = width
     while from < to && h[from] == ' ' { from += 1 }
     while to > from && (h[to - 1] == ' ' || h[to - 1] == 0) { to -= 1 }
@@ -289,17 +289,17 @@ fn number(h: []u8, at: size, start: size) -> int! {
 }
 
 // decimal reads an unsigned decimal number of at most 18 digits.
-fn decimal(text: string) -> size? {
+fn decimal(text: string) -> int? {
     // A sign and zeros in front are what other tools accept too.
-    let mut from: size = 0
+    let mut from: int = 0
     if text.len() > 0 && text[0] == '+' { from = 1 }
     while from + 1 < text.len() && text[from] == '0' { from += 1 }
     let s = text[from..]
     if s.len() == 0 || s.len() > 18 { return None }
-    let mut v: size = 0
+    let mut v: int = 0
     for i in 0..s.len() {
         if s[i] < '0' || s[i] > '9' { return None }
-        v = v * 10 + (s[i] - '0') as size
+        v = v * 10 + (s[i] - '0') as int
     }
     return Some(v)
 }
@@ -307,7 +307,7 @@ fn decimal(text: string) -> size? {
 // pax_time reads "seconds.fraction", either part possibly absent and
 // the whole possibly negative, as seconds and nanoseconds past them.
 fn pax_time(s: string) -> (int, int)? {
-    let mut at: size = 0
+    let mut at: int = 0
     let negative = s.len() > 0 && s[0] == '-'
     if negative { at = 1 }
     let mut dot = at
@@ -334,8 +334,8 @@ fn pax_time(s: string) -> (int, int)? {
 
 // parse_pax appends the records of a PAX header: "LEN KEY=VALUE\n",
 // LEN counting the whole record.
-fn parse_pax(out: mut List[(string, string)], data: string, start: size) -> ()! {
-    let mut at: size = 0
+fn parse_pax(out: mut List[(string, string)], data: string, start: int) -> ()! {
+    let mut at: int = 0
     while at < data.len() {
         let mut sp = at
         while sp < data.len() && data[sp] != ' ' { sp += 1 }
@@ -363,7 +363,7 @@ fn all_zero(b: string) -> bool {
 
 // How much a Reader hands on at a time when it skips, and the longest
 // run of zeros it makes for a hole in one read.
-let piece: size = 65536
+let piece: int = 65536
 
 /// An archive read through an io.Reader, one member after another.
 /// next() moves to the next member and returns its header; until the
@@ -372,31 +372,31 @@ let piece: size = 65536
 pub struct Reader[R: io.Reader] {
     src: R
     /// Bytes taken from the source so far.
-    at: size
+    at: int
     /// Bytes of the member stored in the archive and not read yet.
-    left: size
+    left: int
     /// Padding after them, up to the next block.
-    pad: size
+    pad: int
     /// For a sparse member, where its stored pieces lie in the logical
     /// content: (offset, length), in order.
-    pieces: List[(size, size)]
+    pieces: List[(int, int)]
     sparse: bool
     /// The read position in the logical content, its length, and the
     /// piece the position is in or before.
-    logical: size
-    real: size
-    cur: size
+    logical: int
+    real: int
+    cur: int
     done: bool
     why: string
 }
 
 /// Reads a tar archive from r.
 pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return Reader[R]{ src: r, at: 0, left: 0, pad: 0, pieces: List[(size, size)](), sparse: false, logical: 0, real: 0, cur: 0, done: false, why: "" }
+    return Reader[R]{ src: r, at: 0, left: 0, pad: 0, pieces: List[(int, int)](), sparse: false, logical: 0, real: 0, cur: 0, done: false, why: "" }
 }
 
 // take reads exactly n bytes, or fewer when the source ends first.
-fn (r: mut Reader[R]) take(n: size) -> string! {
+fn (r: mut Reader[R]) take(n: int) -> string! {
     if n == 0 { return Ok("") }
     let first = r.src.read(n)?
     r.at += first.len()
@@ -413,7 +413,7 @@ fn (r: mut Reader[R]) take(n: size) -> string! {
 }
 
 // skip reads past n bytes.
-fn (r: mut Reader[R]) skip(n: size) -> ()! {
+fn (r: mut Reader[R]) skip(n: int) -> ()! {
     let mut rest = n
     while rest > 0 {
         let got = r.take(if rest < piece { rest } else { piece })?
@@ -425,7 +425,7 @@ fn (r: mut Reader[R]) skip(n: size) -> ()! {
 
 // meta reads the body of a member that describes the next one, and
 // its padding.
-fn (r: mut Reader[R]) meta(n: size, start: size) -> string! {
+fn (r: mut Reader[R]) meta(n: int, start: int) -> string! {
     if n > meta_max { return Err(Limit(why: f"the extended header at byte {start} is {n} bytes, over the limit of {meta_max}")) }
     let padded = (n + block - 1) / block * block
     let data = r.take(padded)?
@@ -435,7 +435,7 @@ fn (r: mut Reader[R]) meta(n: size, start: size) -> string! {
 
 // check_sum verifies the header's checksum, which old tars computed
 // over signed bytes.
-fn check_sum(b: string, hd: Ustar, start: size) -> ()! {
+fn check_sum(b: string, hd: Ustar, start: int) -> ()! {
     let mut unsigned = 0
     let mut signed = 0
     for i in 0..block {
@@ -454,8 +454,8 @@ fn check_sum(b: string, hd: Ustar, start: size) -> ()! {
 
 // add_piece appends one piece of a sparse map after checking it lies
 // behind the last one.
-fn add_piece(pieces: mut List[(size, size)], off: size, len: size, start: size) -> ()! {
-    let end = size.checked_add(off, len) or return Err(Header(at: start, why: "a sparse piece past the end of all files"))
+fn add_piece(pieces: mut List[(int, int)], off: int, len: int, start: int) -> ()! {
+    let end = int.checked_add(off, len) or return Err(Header(at: start, why: "a sparse piece past the end of all files"))
     if let Some(last) = pieces.last() {
         if last.0 + last.1 > off { return Err(Header(at: start, why: "sparse pieces out of order")) }
     }
@@ -466,7 +466,7 @@ fn add_piece(pieces: mut List[(size, size)], off: size, len: size, start: size) 
 
 // old_sparse reads GNU's sparse map from the header block and the
 // extension blocks behind it.
-fn (r: mut Reader[R]) old_sparse(gnu: GnuTail, start: size) -> ()! {
+fn (r: mut Reader[R]) old_sparse(gnu: GnuTail, start: int) -> ()! {
     r.sparse_pieces(gnu.sparse[..], 386, start)?
     let mut extended = gnu.extended
     while extended != 0 {
@@ -480,27 +480,27 @@ fn (r: mut Reader[R]) old_sparse(gnu: GnuTail, start: size) -> ()! {
 
 // sparse_pieces adds the pieces of an old sparse map up to the first
 // empty one; at is the offset of the first in its block.
-fn (r: mut Reader[R]) sparse_pieces(pieces: []SparsePiece, at: size, start: size) -> ()! {
+fn (r: mut Reader[R]) sparse_pieces(pieces: []SparsePiece, at: int, start: int) -> ()! {
     for i in 0..pieces.len() {
         let p = pieces[i]
         if p.offset[0] == 0 { break }
         let off = number(p.offset[..], at + 24 * i, start)?
         let len = number(p.numbytes[..], at + 24 * i + 12, start)?
         if off < 0 || len < 0 { return Err(Header(at: start, why: "a negative number in the sparse map")) }
-        add_piece(&r.pieces, off as size, len as size, start)?
+        add_piece(&r.pieces, off as int, len as int, start)?
     }
     return Ok
 }
 
 // map_1_0 reads the sparse map PAX format 1.0 puts in front of the
 // member's bytes: decimal numbers, one to a line, in whole blocks.
-fn (r: mut Reader[R]) map_1_0(start: size) -> ()! {
-    let mut want: size = 1
-    let mut have: size = 0
+fn (r: mut Reader[R]) map_1_0(start: int) -> ()! {
+    let mut want: int = 1
+    let mut have: int = 0
     let mut counted = false
     let mut num = ""
-    let mut off: size = 0
-    let mut used: size = 0
+    let mut off: int = 0
+    let mut used: int = 0
     while have < want {
         if r.left < block { return Err(Header(at: start, why: "the sparse map runs past the member")) }
         if used >= meta_max { return Err(Limit(why: f"the sparse map at byte {start} passes the limit of {meta_max} bytes")) }
@@ -533,8 +533,8 @@ fn (r: mut Reader[R]) map_1_0(start: size) -> ()! {
 
 // finish_sparse checks a sparse map against the member: the pieces lie
 // within the logical size and add up to what is stored.
-fn (r: mut Reader[R]) finish_sparse(real: size, start: size) -> ()! {
-    let mut total: size = 0
+fn (r: mut Reader[R]) finish_sparse(real: int, start: int) -> ()! {
+    let mut total: int = 0
     for p in r.pieces {
         if p.0 + p.1 > real { return Err(Header(at: start, why: "a sparse piece past the end of the file")) }
         total += p.1
@@ -585,7 +585,7 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
         let stored = number(hd.size[..], 124, start)?
         if stored < 0 { return Err(Header(at: start, why: "a negative size")) }
         if flag == 'x' || flag == 'g' {
-            let data = r.meta(stored as size, start)?
+            let data = r.meta(stored as int, start)?
             // A global header describes every member after it; its
             // records are checked and not applied.
             if flag == 'g' {
@@ -600,8 +600,8 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
             continue
         }
         if flag == 'L' || flag == 'K' {
-            let data = r.meta(stored as size, start)?
-            let mut end: size = 0
+            let data = r.meta(stored as int, start)?
+            let mut end: int = 0
             while end < data.len() && data[end] != 0 { end += 1 }
             let name = data[..end].copy()
             if flag == 'L' {
@@ -617,7 +617,7 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
         let gnu = is(hd.magic[..], "ustar ") && is(hd.version[..], " \0")
         let ustar = is(hd.magic[..5], "ustar") && !gnu
         let tail = GnuTail.read(b, 0) or return Err(Truncated(at: r.at))
-        let mut h = file(text(hd.name[..]), stored as size)
+        let mut h = file(text(hd.name[..]), stored as int)
         h.typeflag = flag
         h.kind = kind_of(flag)
         h.link = text(hd.linkname[..])
@@ -648,18 +648,18 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
         }
         if has_name { h.name = long_name.copy() }
         if has_link { h.link = long_link.copy() }
-        r.left = stored as size
-        let mut real: size? = None
+        r.left = stored as int
+        let mut real: int? = None
         let mut sparse_name = false
         let mut map_1_0 = false
         let mut major = ""
         let mut minor = ""
-        let mut off: size = 0
+        let mut off: int = 0
         if flag == 'S' {
             if !gnu { return Err(Header(at: start, why: "a sparse member outside a GNU archive")) }
             let v = number(tail.realsize[..], 483, start)?
             if v < 0 { return Err(Header(at: start, why: "a negative size")) }
-            real = Some(v as size)
+            real = Some(v as int)
             r.old_sparse(tail, start)?
         }
         for (k, v) in pax {
@@ -699,7 +699,7 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
             } else if k == "GNU.sparse.map" {
                 let nums = strings.split(v, ",")
                 if nums.len() % 2 != 0 { return Err(Header(at: start, why: "a sparse map with an odd count")) }
-                let mut i: size = 0
+                let mut i: int = 0
                 while i + 1 < nums.len() {
                     let o = decimal(nums[i]) or return Err(Header(at: start, why: "the sparse map is not decimal numbers"))
                     let l = decimal(nums[i + 1]) or return Err(Header(at: start, why: "the sparse map is not decimal numbers"))
@@ -738,7 +738,7 @@ pub fn (r: mut Reader[R]) next() -> Header?! {
 
 /// Up to max bytes of the current member, and an empty string at its
 /// end. A max of 0 reads nothing and returns "" at once (io.Reader).
-pub fn (r: mut Reader[R]) read_some(max: size) -> string! {
+pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
     if max == 0 { return Ok("") }
     if !r.sparse {
         if r.left == 0 { return Ok("") }
@@ -772,7 +772,7 @@ pub fn (r: mut Reader[R]) read_some(max: size) -> string! {
 /// read_some as the io.Reader interface spells it. Data that is not
 /// what the format allows comes back as io.Error.Data with the reason,
 /// which failure() has as well.
-pub fn (r: mut Reader[R]) read(max: size) -> Result[string, io.Error] {
+pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
     return match r.read_some(max) {
         Ok(s)  => Ok(s)
         Err(e) => {
@@ -797,8 +797,8 @@ pub fn (r: Reader[R]) failure() -> string {
 pub struct Writer[W: io.Writer] {
     dst: W
     /// Bytes the current member still expects, and its padding.
-    left: size
-    pad: size
+    left: int
+    pad: int
     closed: bool
     why: string
     /// For each file with several names that add_tree has written,
@@ -857,7 +857,7 @@ fn split_name(name: string) -> (string, string)? {
 }
 
 // raw_block is one header block.
-fn raw_block(h: Header, flag: u8, prefix: string, name: string, link: string, stored: size, mtime: int) -> string {
+fn raw_block(h: Header, flag: u8, prefix: string, name: string, link: string, stored: int, mtime: int) -> string {
     let mut u = Ustar()
     put_str(&u.name[..], name)
     put_octal(&u.mode[..], h.mode & 0o7777)
@@ -897,7 +897,7 @@ fn pax_record(key: string, value: string) -> string {
     return f"{len} {key}={value}\n"
 }
 
-fn pad_to_block(n: size) -> size {
+fn pad_to_block(n: int) -> int {
     return (block - n % block) % block
 }
 
@@ -1099,9 +1099,9 @@ pub fn create_options() -> CreateOptions {
 pub struct Options {
     /// The most bytes of file content written in all before the
     /// extraction ends with Limit.
-    pub max_bytes: size
+    pub max_bytes: int
     /// The most members read before it ends with Limit.
-    pub max_entries: size
+    pub max_entries: int
     /// Permission bits taken away from every mode, as a umask.
     pub umask: int
     /// Whether setuid, setgid and sticky bits are applied; they are
@@ -1140,9 +1140,9 @@ pub struct Failure {
 /// What an extraction did.
 pub struct Report {
     /// Members written.
-    pub entries: size
+    pub entries: int
     /// Bytes of file content written.
-    pub bytes: size
+    pub bytes: int
     /// Members refused or failed, in the archive's order.
     pub failed: List[Failure]
 }

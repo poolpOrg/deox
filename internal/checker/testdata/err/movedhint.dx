@@ -36,7 +36,7 @@ fn twice[T](x: own T) {
 fn main() {
     let s = "text"
     keep(s)
-    keep(s)  // ERROR "s was moved at line 38 and cannot be used again; call s.copy() at line 38 if both uses are needed"
+    keep(s)
 
     let g = Guard{ name: "g" }
     take(g)

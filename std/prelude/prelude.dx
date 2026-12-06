@@ -2,7 +2,7 @@
 // exported here is reachable unqualified: Option and Result, printing
 // and panicking, the collections, and the iterator adapters.
 //
-//   let mut xs = List[int]()
+//   let mut xs = [int][]
 //   xs.push(3)
 //   let first = xs.get(0) or 0
 //   print(f"{xs.len()} items, the first is {first}")
@@ -418,7 +418,7 @@ pub fn count[I: Iterator](it: own I) -> size {
 /// The elements, in a list.
 pub fn collect[I, T](it: own I) -> List[T] where I: Iterator, I.Item == T {
     let mut i = it
-    let mut out = List[T]()
+    let mut out = [T][]
     while let Some(x) = i.next() { out.push(x) }
     return out
 }
@@ -636,7 +636,7 @@ pub struct Heap[T] {
 /// An empty heap ordered by less, which says whether its first
 /// argument comes out before its second.
 pub fn heap[T](less: own fn(T, T) -> bool) -> Heap[T] {
-    return Heap[T]{ items: List[T](), less: less }
+    return Heap[T]{ items: [T][], less: less }
 }
 
 fn (h: Heap[T]) before(i: size, j: size) -> bool {
@@ -712,7 +712,7 @@ let tree_nil: size = -1
 
 /// An empty OrderedMap.
 pub fn ordered_map[K: ordered, V]() -> OrderedMap[K, V] {
-    return OrderedMap[K, V]{ nodes: List[TreeNode[K, V]](), root: tree_nil, dead: tree_nil }
+    return OrderedMap[K, V]{ nodes: [TreeNode[K, V]][], root: tree_nil, dead: tree_nil }
 }
 
 /// The number of keys.
@@ -861,7 +861,7 @@ fn (m: mut OrderedMap[K, V]) rebalance(n: size) -> size {
 /// takes the new value.
 fn (m: mut OrderedMap[K, V]) insert_at(n: size, k: own K, v: own V) -> size {
     if n == tree_nil {
-        let mut vals = List[V]()
+        let mut vals = [V][]
         vals.push(v)
         m.nodes.push(TreeNode[K, V]{ key: k, vals: vals, left: tree_nil, right: tree_nil, height: 1 })
         return m.nodes.len() - 1
@@ -1004,7 +1004,7 @@ pub fn (m: OrderedMap[K, V]) last() -> borrow Option[V] {
 
 /// Calls f on every pair in key order.
 pub fn (m: OrderedMap[K, V]) each(f: fn(K, V)) {
-    let mut stack = List[size]()
+    let mut stack = [size][]
     let mut n = m.root
     while n != tree_nil || stack.len() > 0 {
         while n != tree_nil {
@@ -1020,7 +1020,7 @@ pub fn (m: OrderedMap[K, V]) each(f: fn(K, V)) {
 
 /// Calls f on every pair whose key is in [lo, hi), in key order.
 pub fn (m: OrderedMap[K, V]) each_range(lo: K, hi: K, f: fn(K, V)) {
-    let mut stack = List[size]()
+    let mut stack = [size][]
     let mut n = m.root
     while n != tree_nil || stack.len() > 0 {
         while n != tree_nil {
