@@ -33,7 +33,7 @@ fn words() -> List[string] {
 fn table() -> List[Entry] {
     let mut m = [string, u32]{}
     let ws = words()
-    for w in ws { m.insert(w.copy(), w.len() as u32 * 10) }
+    for w in ws { m.insert(w, w.len() as u32 * 10) }
     m["w3"] = 333
     m["w1"] += 1
     let gone = match m.remove("w4") {
@@ -46,7 +46,7 @@ fn table() -> List[Entry] {
             Some(v) => v + gone
             None    => 1
         }
-        out.push(Entry{ name: w.copy(), code: code })
+        out.push(Entry{ name: w, code: code })
     }
     return out
 }
@@ -92,7 +92,7 @@ fn main() {
     println(show_squares(sq))
     println(show_squares(squares(6)))
     // A copy of a frozen list is a list of its own, which grows.
-    let mut mine = ws.copy()
+    let mut mine = ws
     mine.push("more")
     println(f"{mine.len()} {ws.len()} {mine[6]}")
     println(f"{pair.a} {pair.b} {boxed().b}")

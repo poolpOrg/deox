@@ -30,13 +30,13 @@ fn main() {
     let ts: [2]f64[s] = [0.5, 1.5]
     let d: f64[m] = mean(ds)
     let t: f64[s] = mean(ts)
-    print(f"{d} {t} {mean([2.0, 4.0])}")
+    println(f"{d} {t} {mean([2.0, 4.0])}")
     let a: f64[m] = 3.0
     let b: f64[m] = 4.0
     let c: f64[m] = hypot(a, b)
     let area: f64[m**2] = square(a)
     let side: f64[m] = math.sqrt(area)
-    print(f"{c} {area} {side} {math.sqrt(2.0)}")
+    println(f"{c} {area} {side} {math.sqrt(2.0)}")
     let v = per(d, t)
     let speed: f64[m / s] = v
     let e: f64[J] = 4.0
@@ -44,5 +44,5 @@ fn main() {
     let w: f64[m / s] = math.sqrt(e / mass)
     let z: f64[kg] = zero()
     let y = zero[m / s]()
-    print(f"{speed} {w} {z} {y + speed} {mean[m](ds)}")
+    println(f"{speed} {w} {z} {y + speed} {mean[m](ds)}")
 }

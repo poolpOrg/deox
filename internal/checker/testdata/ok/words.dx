@@ -23,6 +23,6 @@ fn main() {
     let wide = width(span.from, span.to)
     with a = arena.new() {
         let w = make_span(1, 4)
-        print(f"{wide} {w.to - w.from} {xs.len()} {span.start()}")
+        println(f"{wide} {w.to - w.from} {xs.len()} {span.start()}")
     }
 }

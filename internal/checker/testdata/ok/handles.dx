@@ -39,7 +39,7 @@ fn early(b: own Block, stop: bool) -> int {
     return b.tag
 }
 
-fn in_task(b: own Block, done: own chan int) {
+fn in_task(b: own Block, done: chan int) {
     let tag = consume(b)
     done <- tag
 }
@@ -61,9 +61,9 @@ fn main() {
     // The closure cannot move what it captured out, so the block is
     // handed over in a slot it is taken from.
     let mut handed = Some(block(8))
-    let d = done.copy()
+    let d = done
     tasks.start(fn() {
-        if let Some(b) = handed.take() { in_task(b, d.copy()) }
+        if let Some(b) = handed.take() { in_task(b, d) }
     })
     println(f"task {<-done or 0}")
     let mut list = [Block][]

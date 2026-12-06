@@ -537,7 +537,16 @@ fn (p: Printer) short_body(d: FuncDecl, b: ref Block) -> Option[Stmt] {
     if p.comment_within(b.at, b.end) { return None }
     let mut short = false
     match st {
-        ReturnStmt(r) => short = d.result.is_some() && r.value.is_some()
+        ReturnStmt(r) => {
+            // A value that is itself a block, `return { }`, keeps the
+            // body's braces: after =>, a { opens the body's block.
+            if let Some(v) = r.value {
+                match v {
+                    BlockExpr(_) => { }
+                    _            => short = d.result.is_some()
+                }
+            }
+        }
         ExprStmt(e)   => {
             if d.result.is_none() {
                 if let Some(x) = e.x {
@@ -576,7 +585,17 @@ let short_arms = true
 fn short_arm(st: Stmt) -> bool {
     if !short_arms { return false }
     match st {
-        ExprStmt(_)   => return true
+        ExprStmt(e)   => {
+            // A block in the arm's block keeps the braces: bare, its {
+            // would be read as the arm's own.
+            if let Some(x) = e.x {
+                match x {
+                    BlockExpr(_) => return false
+                    _            => { }
+                }
+            }
+            return true
+        }
         AssignStmt(_) => return true
         SendStmt(_)   => return true
         _             => return false

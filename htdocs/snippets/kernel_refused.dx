@@ -7,7 +7,7 @@ fn next(ch: chan int) -> int => <-ch or 0
 fn main() {
     let ch = chan int(1)
     ch <- 1
-    print(f"{next(ch)}")
+    println(f"{next(ch)}")
 }
 
 @noalloc

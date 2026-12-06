@@ -1237,7 +1237,7 @@ fn main() {
     let tasks = task.group()
     // An unbuffered channel: each send waits for its receiver.
     let c = chan int()
-    let tx = c.copy()
+    let tx = c
     tasks.start(fn() {
         for i in 0..5 { tx <- i * i }
         close(tx)
@@ -1253,7 +1253,7 @@ fn main() {
     let jobs = chan int(4)
     for w in 0..3 {
         done.add(1)
-        let rx = jobs.copy()
+        let rx = jobs
         let t = total.copy()
         let d = done.copy()
         tasks.start(fn() {
@@ -1278,7 +1278,7 @@ fn main() {
     }
     print(f"sum={sum} total={total.get(fn(n) => n)} timed_out={timed_out}")
     let boom = chan ()()
-    let b = boom.copy()
+    let b = boom
     tasks.start(fn() {
         let xs = [1, 2, 3]
         let i: int = 7
