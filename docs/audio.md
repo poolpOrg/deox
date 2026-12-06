@@ -1,8 +1,9 @@
 # Audio: a design sketch
 
-Status: built, in four steps: this page, `std/audio` on ALSA and
-CoreAudio, bounded time under `@realtime` (#539), and a CLAP plug-in
-in examples/clap. Each *Done* paragraph says what was built and how it
+Status: built, in seven steps: this page, `std/audio` on ALSA and
+CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in
+examples/clap, output and input on Android through AAudio (#742), and
+examples/tone.dx, which plays on all three. Each *Done* paragraph says what was built and how it
 is tested. It was written to find out whether a deoxlang program can
 make and take sound through the system's own API, with the audio
 callback checked by `@realtime` from its first line to the last, and
@@ -541,6 +542,29 @@ thread is no task of the plug-in's.
    emulator, whose exit code says whether the stream rendered its
    blocks. This step updates `htdocs/personas.html`'s line on audio
    for the games persona.
+
+   *Done.* `examples/tone.dx` plays each frequency it is given for
+   half a second on the default output, in stereo: its `Render` reads
+   the frequency from a `Param` the main task sets, and keeps its phase
+   from one block to the next and across a change of frequency, so a
+   new note starts where the last one stopped. Its selftest renders a
+   second at 440 Hz and a second at 880 Hz offline and checks that the
+   samples rise through zero 440 and 880 times, peak at 0.2, and never
+   step further than the faster sine does, at the change or anywhere;
+   it then plays a second where a device is sure to be there: ALSA's
+   `null` device on Linux, and AAudio's default output on Android,
+   where it fails unless a second's blocks are rendered within five
+   seconds. `scripts/selftests.sh` runs it on every system CI has,
+   Android's emulator among them (`scripts/test.sh ci-job
+   android-emulator`); on macOS, and on Windows and iOS, which have no
+   backend, it checks the samples only, since CI's machines there have
+   no output to count on. Two things in `std/audio` came with it.
+   `backend()` names the backend streams run on, `"alsa"`,
+   `"coreaudio"`, `"aaudio"` or `""`, which is how the selftest knows
+   that `null` is a device here. And `Config`'s fields are `pub`: until
+   now a program outside the package could build a `Config` only
+   through `config`, so it could choose neither the frames of a block
+   nor a device.
 
 ## Open questions
 
