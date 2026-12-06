@@ -160,8 +160,13 @@ jobs:
   fast:
     name: test (all but the driver and the backends, ${{ matrix.shard }}/4)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (vars.LOCAL_RUNNER_ALL == '1' || matrix.shard == 2) && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
+    # The second shard, the std packages' tests under the effects
+    # sanitizer, stays on the local runners: it is CPU-bound, and took
+    # 16 minutes on GitHub's 4 CPUs against about 6.5 on the local 8,
+    # where std/crypto/mldsa's test went from 175-305 s to 618-738 s
+    # and once past its 6-minute timeout (run 47616708070).
     # Four shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them. With three,
     # the third took 21 minutes on GitHub's runner, the longest job of
