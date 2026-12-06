@@ -168,7 +168,7 @@ jobs:
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
   fast:
-    name: test (all but the driver and the backends, ${{ matrix.shard }}/4)
+    name: test (all but the driver and the backends, ${{ matrix.shard }}/5)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || matrix.shard == 2 && (github.event_name == 'push' || (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)))) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 30
@@ -179,15 +179,18 @@ jobs:
     # and once past its 6-minute timeout (run 47616708070). On main too:
     # a timeout there reads as main broken and can hide a real break,
     # and one job's queue on the local runners is the cheaper cost.
-    # Four shards, run at once (SHARD in scripts/test.sh): together
+    # Five shards, run at once (SHARD in scripts/test.sh): together
     # they run the job's tests, each test in one of them. With three,
-    # the third took 21 minutes on GitHub's runner, the longest job of
-    # a pull request: internal/testrun's own tests and every other
-    # package shared four CPUs. The fourth splits them.
+    # the third took 21 minutes on GitHub's runner: internal/testrun's
+    # own tests and every other package shared four CPUs. With four,
+    # internal/testrun's own tests took 18 to 24 minutes, main's longest
+    # job, 510 to 670 s of it TestCpuKernels's std/crypto/mldsa runs.
+    # The fifth gives those runs a shard of their own. "all checks"
+    # needs the fast job, which is every shard.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,7 +238,7 @@ jobs:
           fi
       - run: scripts/test.sh ci-job fast
         env:
-          SHARD: ${{ matrix.shard }}/4
+          SHARD: ${{ matrix.shard }}/5
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
