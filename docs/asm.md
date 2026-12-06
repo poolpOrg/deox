@@ -1112,6 +1112,9 @@ As the asm lane, which built both backends' blocks, would write it:
   assembly holds with both compilers on every target, and the function
   is exactly what was written.
 - **The LLVM backend** writes module-level assembly and a declaration.
+  (As built in step 2, it did not need to: an LLVM build has a C unit
+  beside its IR, and the function is emitted there, the same text as
+  under the C backend.)
 - **`sym`** prints the C symbol, and only an exported one has a symbol
   the assembler can see: a deox function is otherwise a `static` C
   function under a name of the compiler's making, with a suffix per
@@ -1188,10 +1191,10 @@ Each step is one pull request, with its tests.
    clobber refused in an entry, and a register the compiled code
    around a block keeps for itself (`rbx`, `x19`, the stack pointer)
    nameable here. A `{name}` in a template is refused until step 3
-   gives it `sym` and `const`. **Neither backend emits such a function
-   yet:** a program that declares one checks, and a build of it is
-   refused by name, saying to keep the `.S` file for now, rather than
-   built without it. Tested by internal/checker/testdata/err/asmfunc.dx,
+   gives it `sym` and `const`. In this step neither backend emitted
+   such a function: a program that declared one checked, and a build
+   of it was refused by name, saying to keep the `.S` file for now,
+   rather than built without it; step 2 emits it. Tested by internal/checker/testdata/err/asmfunc.dx,
    every refusal above; `TestAsmFunc` in internal/parser; the golden
    pair asmfunc of internal/format, which the comparison of the two
    formatters reads too; and a case of the grammar's corpus.
@@ -1201,6 +1204,47 @@ Each step is one pull request, with its tests.
    after each switch; natively on amd64, and on arm64 where the
    suite already runs it. The C compilers for `386` and 32-bit Arm
    exist only in CI, so those two are tested there (step 5).
+
+   *Done*, with one finding that changes where the test runs. A
+   function written in assembly under `"c"` is emitted for amd64 and
+   arm64 (internal/cgen/asmfunc.go): a top-level `__asm__` in the C
+   unit of its package, the symbol's directives, its label and the
+   target block's template line for line, and nothing else. The unit
+   carries the mark that makes the build pass `-masm=intel` on x86,
+   without which the assembler refuses the template. A build with the
+   LLVM backend has a C unit beside its IR, and the function goes
+   there too, so both backends emit the same text and no module-level
+   assembly was needed. Callers reach it by the prototype an
+   `extern "c"` declaration gives. An interrupt entry, and a `"c"`
+   function built for another architecture, are still refused by
+   name.
+
+   **The finding: a context switch belongs to a freestanding
+   program.** Under the hosted runtime deox code runs on tasks'
+   stacks that the scheduler manages, and a call of any `extern "c"`
+   function is made through the runtime, on the system stack, as a
+   call into C is. A function that swaps stacks underneath that is
+   swapping the wrong one: the first version of the test, hosted,
+   stopped after one switch. In a freestanding build
+   (docs/freestanding.md) the call is a plain call and the stack is
+   the program's own, which is the setting #963 is about, a kernel's
+   switch. So the test is freestanding, built for `none/amd64` and
+   `none/arm64`. Whether a function written in assembly should be
+   called directly under the hosted runtime too, as the program's own
+   leaf code and not as C, is an open question at the end of this
+   section.
+
+   Tested by cmd/deox/testdata/freestanding/switch.dx in
+   `TestFreestanding`, under both backends, natively on amd64 and
+   under user-mode QEMU on arm64: main and a worker on a stack of its
+   own switch to each other a thousand times, the worker summing as
+   it goes and main checking after every switch that the worker ran
+   once more and that what it kept in its own locals is what it left;
+   it prints the counts and the sums. The registers are not set and
+   read one by one, as the plan said: the program's own locals, which
+   the compilers keep in those registers and on the two stacks, are
+   what would be wrong if the switch lost one. A subtest holds the two
+   refusals.
 3. **`sym` and `const`.** Test: an entry that calls its handler by
    `sym`; a `sym` of a function without a C symbol refused; a `const`
    that is not a constant refused. If choice 3's second half is
@@ -1227,6 +1271,21 @@ Each step is one pull request, with its tests.
 6. **The persona page and the docs.** SPEC §9 and §12, SYNTAX §12,
    docs/freestanding.md's "No interrupt calling convention", the
    systems persona's "not yet a fit if" line, and #963 closed.
+
+### Open, found while building
+
+- **A call of a function written in assembly under the hosted
+  runtime.** It is made as a call into C is, on the system stack
+  (step 2's finding). For a leaf that reads a register or issues one
+  instruction that costs a switch of stacks it does not need, and a
+  context switch cannot work at all. Calling it directly, on the
+  task's stack, would be right for the program's own assembly and
+  would make its author answer for the stack it uses and for not
+  blocking. Not decided; freestanding programs, which are what #963
+  is about, are not affected.
+- **A function written in assembly, declared in the REPL**, is emitted
+  again with each input's unit and would be defined twice. Not
+  handled: the REPL is not where such a function is written.
 
 ### Choices for the user
 

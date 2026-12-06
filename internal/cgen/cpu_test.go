@@ -94,7 +94,7 @@ func TestCpuEntry(t *testing.T) {
 }
 
 fn main() {
-    print(f"{four()}")
+    println(f"{four()}")
 }
 `
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "entry_"+host.Arch+".dx", []byte(src))

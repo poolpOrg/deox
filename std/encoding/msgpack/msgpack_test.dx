@@ -77,7 +77,7 @@ fn reads(h: string, want: string, enc: string) {
     }
     assert(show(v) == want, f"{h} reads as {show(v)}, not {want}")
     let back = to_hex(encode(v))
-    let expect = if enc == "" { to_hex(hx(h)) } else { enc.copy() }
+    let expect = if enc == "" { to_hex(hx(h)) } else { enc }
     assert(back == expect, f"{h} encodes back as {back}, not {expect}")
 }
 

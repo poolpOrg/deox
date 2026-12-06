@@ -199,7 +199,7 @@ check() {
 		sleep 0.5
 	done
 	out=$(mktemp)
-	code=$(printf 'fn main() {\n\tprint("hello, world")\n}\n' |
+	code=$(printf 'fn main() {\n\tprintln("hello, world")\n}\n' |
 		curl -s -o "$out" -w '%{http_code}' --data-binary @- -H 'Content-Type: text/plain' http://127.0.0.1:8484/api/compile)
 	magic=$(head -c 4 "$out" | od -An -c | tr -d ' ')
 	rm -f "$out"

@@ -28,7 +28,7 @@ import "os"
 fn main() {
     let n = os.args().len() as f64
     let m = os.args().len() as f32
-    print(f"{two(n, 2.0, 3.0, n)} {add(n, n, 3.0)} {small(m, 2.0, m)} {math.fma(n, 2.0, 3.0)}")
+    println(f"{two(n, 2.0, 3.0, n)} {add(n, n, 3.0)} {small(m, 2.0, m)} {math.fma(n, 2.0, 3.0)}")
 }
 `
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "fp.dx", []byte(src))

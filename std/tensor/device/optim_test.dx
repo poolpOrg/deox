@@ -1,0 +1,42 @@
+// std/tensor/grad's optimisers over a device's tensors against the
+// same on the processor (docs/tensors.md, step 22): the rules are
+// written once over the backend's operations, so three steps of each
+// on a device give the processor's parameter. Element-wise operations
+// are the processor's bit for bit; the tolerance is for a device that
+// flushes subnormals.
+
+import "gpu"
+import "tensor"
+import "tensor/grad"
+
+// Three steps of a rule on p, whose loss is the sum of its squares.
+fn three_steps[B: grad.Backend](g: mut grad.Tape[B], p: grad.Var, rule: string) -> ()! {
+    let mut mom = g.sgd(0.1, 0.9)
+    let mut adam = g.adam(0.1)
+    let m = g.mark()
+    for _ in 0..3 {
+        g.rewind(m)
+        let loss = g.sum(g.mul(p, p))
+        g.backward(loss)?
+        if rule == "momentum" { mom.step(&g)? } else { adam.step(&g)? }
+    }
+    return Ok(())
+}
+
+@test fn momentum_and_adam_on_a_device_are_the_processors() -> ()! {
+    let init = tensor.from[f32]([1.0, -2.0, 0.5, 3.0, -0.25, 4.0], [2, 3])
+    for dev in devices()? {
+        for rule in ["momentum", "adam"] {
+            let mut h = grad.host[f32]()
+            let hp = h.param(init)
+            three_steps(&h, hp, rule)?
+            let b = backend[f32](dev)
+            let on_dev = b.upload(init)?
+            let mut g = grad.on(b)
+            let gp = g.param(on_dev)
+            three_steps(&g, gp, rule)?
+            near(rule, g.value(gp).to_host()?, h.value(hp), 1e-6)
+        }
+    }
+    return Ok(())
+}
