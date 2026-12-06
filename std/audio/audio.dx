@@ -67,16 +67,16 @@ pub fn (e: Error) message() -> string {
 /// How a stream runs.
 pub struct Config {
     /// Frames a second: 48000, 44100.
-    rate: u32
+    pub rate: u32
     /// Samples a frame, interleaved: 1 for mono, 2 for stereo.
-    channels: u32
+    pub channels: u32
     /// Frames a block: how many render fills each time, and so the
     /// latency the stream adds, frames / rate seconds. 256 at 48 kHz
     /// is 5.3 ms.
-    frames: u32
+    pub frames: u32
     /// The device by the system's name for it ("hw:0", "null" for
     /// ALSA's device that takes every frame), or "" for the default.
-    device: string
+    pub device: string
 }
 
 /// A Config of rate and channels, with 256 frames a block on the
