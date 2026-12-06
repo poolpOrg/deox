@@ -193,7 +193,7 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
 let g = task.group()
 g.start(fn() { hits.n += 1 })</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">a task started in a scope or group captures hits, of type ref mut Counter, which is not shareable (SPEC §6.3): tasks run on other threads at once</pre><p class="src">Source: <a href="SPEC.html#63-sharing-across-tasks">SPEC §6.3</a></p></li>
 <li class="claim" id="network-task-scopes-join"><h4>Task scopes that join.</h4><p><code>std/task</code> gives a block its tasks: each one started in it ends before the block does, its result comes back through a handle, and the first to fail cancels its siblings and is the error <code>wait()</code> returns. No channel, no wait group. <code>s.within(d)</code> gives a scope a deadline its nested scopes inherit, a task may borrow from the frame of the block that started it, and the checker makes sure <code>wait</code> is reached on every path.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">fn fetch_all(urls: List[string]) -&gt; List[size]! {
-    let mut sizes = List[task.Handle[size]]()
+    let mut sizes = [task.Handle[size]][]
     with s = task.scope() {
         for u in urls {
             let url = u.copy()
@@ -201,7 +201,7 @@ g.start(fn() { hits.n += 1 })</pre><p class="out-label">deox check says:</p><pre
         }
         s.wait()?
     }
-    let mut out = List[size]()
+    let mut out = [size][]
     for h in sizes.into_iter() {
         out.push(h.take())
     }
@@ -268,7 +268,7 @@ let price = decimal.parse(&quot;19.99&quot;)?</pre><p class="src">Source: <a hre
     pub email: string?
 }</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend.dx">// One struct, read from JSON and from a row by code the compiler unrolls.
 fn load(body: string, db: sql.Conn) -&gt; List[User]! {
-    let mut users = List[User]()
+    let mut users = [User][]
     users.push(json.decode[User](body)?)
     let mut rows = db.query(&quot;select user_id, name, email from users&quot;, [])?
     while let Some(u) = rows.scan[User]()? { users.push(u) }
@@ -623,7 +623,7 @@ const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a 
     return Ok(head)
 }</pre><p class="src">Source: <a href="docs/commands.html">docs/commands.md</a></p></li>
 <li class="claim" id="sysadmin-no-shell-middle"><h4>No shell in the middle.</h4><p><code>os/process</code> takes the arguments as a list: each is one argument, whatever it holds.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn head() -&gt; string! {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push(&quot;rev-parse&quot;)
     args.push(&quot;--short&quot;)
     args.push(&quot;HEAD&quot;)
@@ -634,7 +634,7 @@ const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a 
 <li class="claim" id="sysadmin-pipelines-fail-errors"><h4>Pipelines that fail as errors.</h4><p><code>process.pipeline</code> runs commands at once, each one's output the next one's input, and each stream can go to a file, be appended, inherited, discarded or joined to standard output. The first stage that fails is the error, with its status and the last line it wrote to standard error; a stage that SIGPIPE ended has not failed, as under <code>pipefail</code>.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">// journalctl -u app | grep -c ERROR &gt; count.txt, with no shell: a stage
 // that fails is the error, its status and its last line of stderr.
 fn errors_today() -&gt; ()! {
-    let mut stages = List[process.Command]()
+    let mut stages = [process.Command][]
     stages.push(process.command(&quot;journalctl&quot;, argv([&quot;-u&quot;, &quot;app&quot;, &quot;--since&quot;, &quot;today&quot;])))
     let mut grep = process.command(&quot;grep&quot;, argv([&quot;-c&quot;, &quot;ERROR&quot;]))
     grep.stdout = process.Stream.File(&quot;count.txt&quot;)
@@ -658,7 +658,7 @@ fn errors_today() -&gt; ()! {
 fn server(path: string) -&gt; Server! {
     return Ok(toml.decode[Server](os.read_file(path)?)?)
 }</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/sysadmin.dx">fn kinds(text: string) -&gt; List[string]! {
-    let mut out = List[string]()
+    let mut out = [string][]
     for doc in yaml.parse_all(text)? {
         match doc.get(&quot;kind&quot;) {
             Some(k) =&gt; out.push(k.as_string() or &quot;?&quot;)
