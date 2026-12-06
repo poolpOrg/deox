@@ -24,14 +24,14 @@ fn main() {
     b.bump()
     {
         let name = a.name  // a borrow through a, released at the end of the block
-        print(f"{name} {b.n}")
+        println(f"{name} {b.n}")
     }
     b.bump()  // fine: the borrow is gone
     a.n = 10  // an assignment through a handle: no live borrow
     b.rename("count")
     let t = ref mut Tag.Named(name: "first")
     let u = t.copy()
-    if let Named(name) = t { print(f"{name} {a.n}") }
+    if let Named(name) = t { println(f"{name} {a.n}") }
     u.rename("second")  // fine: the if-let's borrow ended with the if
     let shown = match u {
         Named(name) => name.copy()
@@ -39,5 +39,5 @@ fn main() {
     }
     t.rename("third")  // fine: the match's borrow ended with the match
     b.bump()
-    print(f"{shown} {a.n}")
+    println(f"{shown} {a.n}")
 }

@@ -46,24 +46,24 @@ fn main() {
     let v = speed(d, t)
     let fast: Speed = v as Speed
     let e = kinetic(80.0, v)
-    print(f"{v > 10.0} {fast < 11.0} {e}")
+    println(f"{v > 10.0} {fast < 11.0} {e}")
     let mut b = Body{ mass: 2.0, pos: 0.0, vel: 1.0 }
     step(&b, 0.5, 4.0)
-    print(f"{b.pos} {b.vel} {b.vel * 2.0}")
+    println(f"{b.pos} {b.vel} {b.vel * 2.0}")
     let g = 9.81 * m / (s * s)
     let fall: f64[m / s**2] = g
     let h: f64[m] = 0.5 * fall * (t * t)
-    print(f"{h} {h as f64 + 1.0} {3.0 as f64[m] + d}")
+    println(f"{h} {h as f64 + 1.0} {3.0 as f64[m] + d}")
     let x: f64 = 2.5
     let dist = x * m
     let back = (dist / m) as f64
-    print(f"{dist + d} {back} {total([1, 2, 3]) + 4}")
+    println(f"{dist + d} {back} {total([1, 2, 3]) + 4}")
     let ratio = d / d
     let one: f64 = ratio + 1.0
     let r: f64[rad] = 1.5
-    print(f"{one} {turn(r)} {d == 100.0} {d != 100.0}")
+    println(f"{one} {turn(r)} {d == 100.0} {d != 100.0}")
     let n: i64[m] = 7
     let k: i64 = 3
     let half = n / 2
-    print(f"{n * k} {half} {(n << 1) + n} {-n} {n % 4}")
+    println(f"{n * k} {half} {(n << 1) + n} {-n} {n % 4}")
 }

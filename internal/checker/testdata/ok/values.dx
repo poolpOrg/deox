@@ -27,24 +27,24 @@ fn taken() {
     let b = a
     let mut c = a
     c.push("z")
-    print(f"{a.len()} {b.len()} {c.len()}")
+    println(f"{a.len()} {b.len()} {c.len()}")
     let p = P{ name: "n", tags: a }
     let q = p
-    print(f"{p.name} {q.name} {p.tags.len()}")
+    println(f"{p.name} {q.name} {p.tags.len()}")
     let t = names(p)
     let n = p.name
-    print(f"{t.len()} {n} {keep(n)} {n}")
+    println(f"{t.len()} {n} {keep(n)} {n}")
     let g = GREETING
     let mut ns = NUMS
     ns.push(4)
-    print(f"{g} {ns.len()} {NUMS.len()}")
+    println(f"{g} {ns.len()} {NUMS.len()}")
     let mut all = [List[string]][]
     for i in 0..3 {
         all.push(a)
     }
-    print(f"{all.len()} {a.len()}")
+    println(f"{all.len()} {a.len()}")
     let last = a
-    print(f"{last.len()}")
+    println(f"{last.len()}")
 }
 
 fn unfrozen() {
@@ -52,40 +52,40 @@ fn unfrozen() {
     let e = xs[0]
     xs.push("c")
     xs[0] = "changed"
-    print(f"{e} {xs[0]} {xs.len()}")
+    println(f"{e} {xs[0]} {xs.len()}")
     let mut p = P{ name: "n", tags: xs }
     let t = p.tags
     let nm = p.name
     p.tags.push("d")
     p.name = "m"
-    print(f"{t.len()} {p.tags.len()} {nm} {p.name}")
+    println(f"{t.len()} {p.tags.len()} {nm} {p.name}")
     let mut m = [string, List[int]]{}
     m.insert("k", [int][1])
     let v = m["k"]
     m["k"].push(2)
     let _ = m.remove("k")
-    print(f"{v.len()} {m.len()}")
+    println(f"{v.len()} {m.len()}")
     let s = "hello world"
     let w = s[0..5]
-    print(f"{w}")
+    println(f"{w}")
 }
 
 fn captured() -> Result[(), Error] {
     let name = [string]["a", "b"]
     let p = make("pre-")
     let f = fn() -> int { return name.len() as int }
-    print(f"{p("x")} {f()} {name.len()}")
+    println(f"{p("x")} {f()} {name.len()}")
     let g = task.group()
     let out = chan int(4)
     let to = out.copy()
     let mut tags = [string]["t"]
     g.start(fn() { to <- name.len() as int + tags.len() as int })
     tags.push("u")
-    print(f"{<-out or 0} {tags.len()} {name[0]}")
+    println(f"{<-out or 0} {tags.len()} {name[0]}")
     with s = task.scope() {
         let h = s.start(fn() { return Ok(name) })
         s.wait()?
-        print(f"{h.take().len()} {name.len()}")
+        println(f"{h.take().len()} {name.len()}")
     }
     return Ok
 }
@@ -103,23 +103,23 @@ fn find(xs: mut List[int], n: int) -> int {
 fn walked() {
     let mut xs = [int][1, 2]
     for x in xs { xs.push(x) }
-    print(f"{xs.len()}")
+    println(f"{xs.len()}")
     let mut names = [string]["a", "b"]
     for n in names {
         names.push(f"{n}{n}")
         if names.len() > 3 { break }
     }
-    print(f"{names.len()} {names[3]}")
+    println(f"{names.len()} {names[3]}")
     let mut m = [string, int]{}
     m.insert("a", 1)
     m.insert("b", 2)
     for (k, v) in m { m.insert(f"{k}2", v + 10) }
-    print(f"{m.len()}")
+    println(f"{m.len()}")
     let mut ys = [int][1, 2, 3]
-    print(f"{find(&ys, 2)} {ys.len()}")
+    println(f"{find(&ys, 2)} {ys.len()}")
     let mut sum = 0
     for x in xs { sum += x }
-    print(f"{sum}")
+    println(f"{sum}")
 }
 
 // A borrow from one branch of an if, taken into a tuple: the tuple holds
@@ -144,7 +144,7 @@ fn branches() {
         let p = ("", if k % 2 == 0 { a[1..] } else { "" })
         n += a.len() + b.len() + p.1.len()
     }
-    print(f"{n}")
+    println(f"{n}")
 }
 
 // A let of a match whose arm borrows an element, made a copy because
@@ -185,7 +185,7 @@ fn anchors() {
         let (name, text) = p.take(k % 4) or panic("an anchor")
         n += name.len() + (text or "").len()
     }
-    print(f"{n} {p.list[0].name.len()} {p.made}")
+    println(f"{n} {p.list[0].name.len()} {p.made}")
 }
 
 fn main() -> Result[(), Error] {
@@ -197,6 +197,6 @@ fn main() -> Result[(), Error] {
     walked()
     let mut me = f"self{1}"
     me = me
-    print(me)
+    println(me)
     return Ok
 }

@@ -10,11 +10,11 @@ fn apply[T, U](x: T, f: fn(T) -> U) -> U => f(x)
 
 fn timed[T](label: string, f: fn() -> T) -> T {
     let v = f()
-    print(label)
+    println(label)
     return v
 }
 
-fn log(s: string) => print(s)
+fn log(s: string) => println(s)
 
 fn main() {
     let mut n = 0
@@ -26,7 +26,7 @@ fn main() {
     apply(5, fn(x) { n += x })
     let k = twice(fn() => n + 1)
     let u = timed("unit", fn() { n += 1 })
-    print(f"{n} {k} {u == ()}")
+    println(f"{n} {k} {u == ()}")
 
     let mut depth = 0
     runtime.with_stack_get(1 << 20, fn() { depth = 3 })
@@ -37,5 +37,5 @@ fn main() {
     m.get(fn(v) { v += 2 })
     m.lock(fn(v) { v += 1 })
     let seen = m.get(fn(v) => v)
-    print(f"{depth} {got} {seen}")
+    println(f"{depth} {got} {seen}")
 }

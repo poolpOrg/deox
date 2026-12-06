@@ -2,7 +2,7 @@ struct Res {
     name: string
 }
 
-fn (r: own Res) drop() => print(f"drop {r.name}")
+fn (r: own Res) drop() => println(f"drop {r.name}")
 
 enum Msg {
     Text(string)
@@ -14,22 +14,22 @@ fn make(n: string) -> Msg => Msg.Held(Res{ name: n.copy() })
 
 fn main() {
     if let Text(s) = make("iflet") {
-        print(s)
+        println(s)
     }
-    print("after if")
+    println("after if")
     match make("match") {
-        Text(s)        => print(s)
-        Ping | Held(_) => print("or arm")
+        Text(s)        => println(s)
+        Ping | Held(_) => println("or arm")
     }
-    print("after match")
+    println("after match")
     match own make("matchown") {
-        Text(s) => print(s)
-        _       => print("wild")
+        Text(s) => println(s)
+        _       => println("wild")
     }
-    print("after match own")
+    println("after match own")
     let mut n = 0
     while let Text(s) = make("whilelet") {
         n += 1
     }
-    print("end")
+    println("end")
 }

@@ -112,13 +112,13 @@ fn main() {
     let f = of_or(0)
     let g = of_tuple(8)
     let h = of_literal(9)
-    print(f"{a} {b} {b0} {c} {d} {e} {e0} {f} {g} {h}")
+    println(f"{a} {b} {b0} {c} {d} {e} {e0} {f} {g} {h}")
     let i = nested(2)
     let j = nested_tuple(3)
     let k = field_then_try(4) or "none"
     let l = right_of("generic".copy())
     let m = right_of(41) + 1
-    print(f"{i} {j} {k} {l} {m}")
+    println(f"{i} {j} {k} {l} {m}")
     // A let, an own argument, a list element, a struct field, a match
     // subject and a for loop each keep or read the field.
     let body = make(2).body
@@ -134,8 +134,8 @@ fn main() {
     for t in outer(4).tags { count += t.len() }
     // Read and not kept: the temporary is dropped whole.
     let q = make(5).body.len() + make(1).status as int
-    print(f"{body} {n} {xs[0]} {o.name} {o.tags[0]} {p} {count} {q}")
+    println(f"{body} {n} {xs[0]} {o.name} {o.tags[0]} {p} {count} {q}")
     let log = ref mut [string][]
     let r = of_guard(log.copy())
-    print(f"{r} {log.len()} {log.get(0) or "-"}")
+    println(f"{r} {log.len()} {log.get(0) or "-"}")
 }
