@@ -3037,6 +3037,7 @@ func (c *Checker) assocRef(n *types.Named, fn *types.Func, e *ast.SelectorExpr) 
 		return c.invalidOp(e.At) // its declaration has its own error
 	}
 	c.info.Selections[e] = &Selection{Kind: SelPkgMember, Obj: fn}
+	c.ensureModes(fn)
 	op := &operand{mode: funcref, fn: fn, sig: fn.Sig, typ: fn.Sig, pos: e.At}
 	if len(n.Args) == 0 {
 		return op
