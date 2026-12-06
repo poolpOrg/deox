@@ -5,9 +5,9 @@ enum Msg {
     Ping
 }
 
-fn take(s: own string) -> int => s.len()
+fn take(s: string) -> int => s.len()
 
-fn reply(msg: own Msg) -> string {
+fn reply(msg: Msg) -> string {
     return match own msg {
         Text(s)   => s
         Binary(b) => f"{b.len()} bytes"

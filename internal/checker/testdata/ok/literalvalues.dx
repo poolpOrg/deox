@@ -33,13 +33,13 @@ struct Empty {
     why: string
 }
 
-fn (e: Empty) message() -> string => e.why.copy()
+fn (e: Empty) message() -> string => e.why
 
 pub fn Name.from_literal(lit: string) -> Result[Name, Empty] {
     if lit.len() == 0 {
         return Err(Empty{ why: "a name has a letter" })
     }
-    return Ok(Name{ text: lit.copy() })
+    return Ok(Name{ text: lit })
 }
 
 let limit: Price = 12345678901234567890123456789012345678

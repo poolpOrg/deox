@@ -12,7 +12,7 @@ fn (b: Box) at(i: int) -> borrow Option[Res] => b.items.get(i)
 
 fn member(b: Box, first: bool) -> Option[string] {
     let next = if first { b.at(0) } else { b.at(1) }
-    return Some((next or return None).name.copy())
+    return Some((next or return None).name)
 }
 
 fn main() {

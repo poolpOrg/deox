@@ -8,7 +8,7 @@ fn make(n: int) -> Option[string] {
 
 fn pick(n: int) -> string {
     let p = "outer"
-    return if let Some(p) = make(n) { p } else { p.copy() }
+    return if let Some(p) = make(n) { p } else { p }
 }
 
 fn chain(a: int, b: int) -> string {

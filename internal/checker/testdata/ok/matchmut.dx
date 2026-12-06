@@ -22,7 +22,7 @@ struct Machine {
     regs: (int, string)
 }
 
-fn buf(name: string) -> Buf => Buf{ items: [], name: name.copy() }
+fn buf(name: string) -> Buf => Buf{ items: [], name: name }
 
 fn bump(n: mut int) => n += 100
 

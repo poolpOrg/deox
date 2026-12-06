@@ -28,7 +28,7 @@ fn rawpanic() -> Result[(), io.Error] {
 
 fn myself(mode: string) -> process.Command {
     let mut args = [string][]
-    args.push(mode.copy())
+    args.push(mode)
     return process.command(os.args()[0], args)
 }
 
@@ -51,12 +51,12 @@ fn line_mode(path: string) -> Result[bool, io.Error] {
     let flags: [2]string = ["-F", "-f"]
     for i in 0..flags.len() {
         let mut args = [string][]
-        args.push(flags[i].copy())
-        args.push(path.copy())
+        args.push(flags[i])
+        args.push(path)
         args.push("-a")
         let out = process.command("stty", args).run()?
         if out.status == 0 {
-            settings = out.stdout.copy()
+            settings = out.stdout
             break
         }
     }

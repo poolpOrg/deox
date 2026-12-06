@@ -166,7 +166,7 @@ fn timed(budget: int, name: string, n: int, k: Keys, data: string) {
     }
     let ns = time.now() - t0
     let per = if n == 0 { 1 } else { n }
-    let rate = (iters * per) as f64 * 1000000000.0 / ns as f64
+    let rate = (iters * per) as float * 1000000000.0 / ns as float
     println(f"{name} {n} {rate as int}")
 }
 
