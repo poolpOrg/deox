@@ -57,6 +57,10 @@ type Parser struct {
 	// fill is the handle of the loop that fills a struct literal whose
 	// body is being read: `fill: value` there is a FillStmt.
 	fill string
+	// attr is set while an attribute's arguments are read: there
+	// with("feature") is a build condition (@build, SPEC §11), the one
+	// place the keyword stands where an expression does.
+	attr bool
 	// script is set for a file whose first line is #!, where a
 	// statement may stand at the top level (SPEC §11.15).
 	script bool
@@ -306,6 +310,15 @@ func (p *Parser) errorExpected(what string) {
 		p.errorf(p.tok.Pos, "%s is a keyword and cannot be used as a name; pick another", found)
 		return
 	}
+	switch p.tok.Kind {
+	case token.IN, token.AS, token.WITH, token.WHERE:
+		// None of the four begins an expression, so one where an
+		// expression is wanted was meant as a name.
+		if what == "expression" {
+			p.errorf(p.tok.Pos, "%s is a keyword and cannot be used as a name; pick another", found)
+			return
+		}
+	}
 	if p.tok.Kind == token.PERIOD && what == "expression" {
 		p.errorf(p.tok.Pos, "a line that begins with . continues the line above it, with nothing between: move the comment above the statement")
 		return
@@ -403,12 +416,21 @@ func (p *Parser) parseFile() *ast.File {
 	p.skipNewlines()
 	for p.tok.Kind != token.EOF {
 		func() {
+			start := p.tok.Pos
 			defer func() {
 				if r := recover(); r != nil {
 					if _, ok := r.(bailout); !ok {
 						panic(r)
 					}
+					p.attr = false
 					p.recoverTo(token.FN, token.STRUCT, token.ENUM, token.INTERFACE, token.IMPORT, token.PUB, token.TYPE)
+					if p.tok.Pos == start && p.tok.Kind != token.EOF {
+						// The token the error was at is one recovery
+						// stops at, a field named type after a dot say:
+						// step past it, or the same error is reported
+						// for ever.
+						p.next()
+					}
 				}
 			}()
 			attrs := p.parseAttrs()
@@ -498,7 +520,9 @@ func (p *Parser) parseAttrs() []*ast.Attr {
 				if a.ArgNames != nil {
 					a.ArgNames = append(a.ArgNames, name)
 				}
+				p.attr = true
 				a.Args = append(a.Args, p.parseExpr())
+				p.attr = false
 				if !p.more() {
 					break
 				}
@@ -674,7 +698,7 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		}
 		d.From = p.expectIdent()
 	}
-	if p.gotWord("where") {
+	if p.got(token.WHERE) {
 		d.Where = p.parseWhere()
 	}
 	if p.is(token.LBRACE) {
@@ -1324,8 +1348,7 @@ func (p *Parser) parseStmt() ast.Stmt {
 		p.next()
 		return &ast.FillStmt{At: pos, Name: p.fill, Value: p.parseExpr()}
 	}
-	// `with name = ...` is a statement; any other `with` is a name.
-	if p.isWord("with") && p.peek(1).Kind == token.IDENT && p.peek(2).Kind == token.ASSIGN {
+	if p.is(token.WITH) {
 		return p.parseWith()
 	}
 	if k := declKind(p.tok); k != p.tok.Kind && (p.peek(1).Kind == token.IDENT || k == token.IMPORT && p.peek(1).Kind == token.STRING) {
@@ -1475,7 +1498,7 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 	case token.FOR:
 		p.next()
 		s := &ast.ForStmt{At: pos, Label: label, LabelAt: labelAt, Pattern: p.parsePattern()}
-		p.expectWord("in")
+		p.expect(token.IN)
 		s.Iter = p.parseHeaderExpr()
 		s.Body = p.parseBlock()
 		return s
@@ -1499,7 +1522,7 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 
 func (p *Parser) parseWith() *ast.WithStmt {
 	s := &ast.WithStmt{At: p.tok.Pos}
-	p.expectWord("with")
+	p.expect(token.WITH)
 	for {
 		b := &ast.WithBinding{At: p.tok.Pos}
 		b.Name = p.expectIdent()
@@ -1664,11 +1687,10 @@ func (p *Parser) startsExpr() bool {
 // parseAs reads a unary expression and the conversions after it,
 // x as T as U: as binds tighter than every binary operator and looser
 // than a prefix one, so -x as u8 converts -x and a * b as f64
-// converts b. as is a word only here, after an operand, and a name
-// everywhere else.
+// converts b.
 func (p *Parser) parseAs() ast.Expr {
 	x := p.parseUnary()
-	for p.isWord("as") {
+	for p.is(token.AS) {
 		p.next()
 		t := p.parseType()
 		x = &ast.CallExpr{At: x.Pos(), Fun: &ast.TypeExpr{T: t}, Args: []*ast.Arg{{At: x.Pos(), Value: x}}, End: p.prev, As: true}
@@ -1907,7 +1929,7 @@ func (p *Parser) parseStructLit(typ ast.Expr) ast.Expr {
 		s := &ast.ForStmt{At: p.tok.Pos}
 		p.next()
 		s.Pattern = p.parsePattern()
-		p.expectWord("in")
+		p.expect(token.IN)
 		s.Iter = p.parseHeaderExpr()
 		old := p.fill
 		p.fill = ""
@@ -1944,6 +1966,14 @@ func (p *Parser) parsePrimary() ast.Expr {
 		x := &ast.Ident{At: pos, Name: p.tok.Lit}
 		p.next()
 		return x
+	case token.WITH:
+		if !p.attr {
+			break
+		}
+		// @build(with("feature")): read as the call it is written as,
+		// and what a condition says of a lone with is the checker's.
+		p.next()
+		return &ast.Ident{At: pos, Name: "with"}
 	case token.INT, token.FLOAT, token.STRING, token.RAWSTRING, token.RUNE:
 		x := &ast.BasicLit{At: pos, Kind: p.tok.Kind, Lit: p.tok.Lit}
 		p.next()
@@ -2209,11 +2239,9 @@ func (p *Parser) arrayTypeAt(i int) bool {
 	}
 	switch kind(i) {
 	case token.IDENT:
-		// `as` is a word, not a type: [int][] as Names converts a list.
-		if i == 0 {
-			return p.tok.Lit != "as"
-		}
-		return p.peek(i).Lit != "as"
+		// A name, and not `as`, a keyword: [int][] as Names converts
+		// a list.
+		return true
 	case token.REF, token.WEAK, token.CHAN, token.FN:
 		return true
 	case token.LPAREN:
@@ -2720,7 +2748,7 @@ func (p *Parser) parseAsmItem() *ast.AsmItem {
 		p.next()
 		return it
 	}
-	if !p.is(token.IDENT) {
+	if !p.is(token.IDENT) && !p.is(token.IN) {
 		p.errorExpected("a template string, an operand, clobber(...) or options(...)")
 		panic(bailout{})
 	}
@@ -2767,12 +2795,16 @@ func (p *Parser) parseAsmItem() *ast.AsmItem {
 		it.Name, it.NameAt = p.tok.Lit, p.tok.Pos
 		p.next()
 		p.next()
-		if !p.is(token.IDENT) {
+		if !p.is(token.IDENT) && !p.is(token.IN) {
 			p.errorExpected("in, out, lateout or inout")
 			panic(bailout{})
 		}
 	}
+	// in is a keyword, and an operand's direction here.
 	it.Dir = p.tok.Lit
+	if p.is(token.IN) {
+		it.Dir = "in"
+	}
 	p.next()
 	p.expect(token.LPAREN)
 	switch {

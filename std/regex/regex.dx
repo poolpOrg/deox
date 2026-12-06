@@ -827,10 +827,8 @@ pub fn (re: Regex) find_all(text: string) -> List[Match] {
     return out
 }
 
-/// text with every match replaced by with.
-pub fn (re: Regex) replace(text: string, with: string) -> string {
-    return re.replace_with(text, fn(m) => with)
-}
+/// text with every match replaced by `by`.
+pub fn (re: Regex) replace(text: string, by: string) -> string => re.replace_with(text, fn(m) => by)
 
 /// text with every match replaced by what f makes of it.
 pub fn (re: Regex) replace_with(text: string, f: fn(Match) -> string) -> string {
