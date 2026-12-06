@@ -61,9 +61,7 @@ fn squares(n: int) -> List[u64] {
     return out
 }
 
-fn boxed() -> ref Pair {
-    return ref Pair{ a: 7, b: "seven"[0..4] + "n" }
-}
+fn boxed() -> ref Pair => ref Pair{ a: 7, b: "seven"[0..4] + "n" }
 
 const ws: List[string] = words()
 const entries: List[Entry] = table()

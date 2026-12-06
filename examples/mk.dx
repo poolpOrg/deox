@@ -215,7 +215,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     let stderr = <-errs or ""
     let status = child.wait() or -1
     shared.lock(fn(s) {
-        let mut i: size = 0
+        let mut i: int = 0
         while i < s.pids.len() {
             if (s.pids.get(i) or 0) == pid { discard s.pids.remove(i) } else { i += 1 }
         }
@@ -231,9 +231,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     }
 }
 
-fn drain(f: mut os.File, out: chan string) {
-    out <- (io.read_all(&f) or "")
-}
+fn drain(f: mut os.File, out: chan string) => out <- (io.read_all(&f) or "")
 
 // watch_interrupt turns Ctrl-C into a cancellation: the children are
 // killed and no new task starts.
@@ -286,7 +284,7 @@ fn run(dir: string, tasks: List[Task], want: Set[string], shared: sync.Mutex[Sha
                 for d in t.deps {
                     match finished.get(d) {
                         Some(ok) => { if !ok { blocker = d.copy() } }
-                        None     => { ready = false }
+                        None     => ready = false
                     }
                 }
                 if blocker.len() > 0 {
@@ -390,11 +388,11 @@ fn summary(reports: List[Report]) -> string {
     let mut blocked = 0
     for r in reports {
         match r.outcome {
-            Ran(_)       => { ran += 1 }
-            UpToDate     => { same += 1 }
-            Failed(_, _) => { failed += 1 }
-            Killed       => { killed += 1 }
-            Blocked(_)   => { blocked += 1 }
+            Ran(_)       => ran += 1
+            UpToDate     => same += 1
+            Failed(_, _) => failed += 1
+            Killed       => killed += 1
+            Blocked(_)   => blocked += 1
         }
     }
     return f"ran {ran}, up to date {same}, failed {failed}, killed {killed}, blocked {blocked}"
@@ -452,7 +450,7 @@ fn main() -> ()! {
         match r.outcome {
             Ran(_)   => { }
             UpToDate => { }
-            _        => { failed = true }
+            _        => failed = true
         }
     }
     if failed { os.exit(1) }

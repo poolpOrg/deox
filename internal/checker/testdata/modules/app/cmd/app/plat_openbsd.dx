@@ -1,1 +1,1 @@
-fn platform() -> string { return "openbsd" }
+fn platform() -> string => "openbsd"

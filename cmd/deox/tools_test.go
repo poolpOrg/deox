@@ -133,7 +133,7 @@ func TestScript(t *testing.T) {
 // top-level let is refused with what to do instead.
 func testScriptStatements(t *testing.T, cache string) {
 	dir, bin := t.TempDir(), t.TempDir()
-	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string {\n    return f\"{s}!\"\n}\n\nlet argv = os.args()\nfor a in argv[1..] {\n    print(shout(a))\n}\nprocess.command(\"true\").run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprint(text)\n"
+	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string => f\"{s}!\"\n\nlet argv = os.args()\nfor a in argv[1..] {\n    print(shout(a))\n}\nprocess.command(\"true\").run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprint(text)\n"
 	if err := os.WriteFile(filepath.Join(bin, "shout"), []byte(src), 0o755); err != nil {
 		t.Fatal(err)
 	}

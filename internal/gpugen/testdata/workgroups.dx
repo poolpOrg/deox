@@ -7,12 +7,12 @@ import "gpu"
 
 /// sums[i] is the total of i's group of 64, through a tile halved six
 /// times.
-@kernel(workgroup: 64) fn partial(i: size, xs: []u32, sums: mut []u32, tile: shared [64]u32) {
+@kernel(workgroup: 64) fn partial(i: int, xs: []u32, sums: mut []u32, tile: shared [64]u32) {
     let l = gpu.local_index()
     tile[l] = if i < xs.len() { xs[i] } else { 0 }
     gpu.barrier()
     for step in 0..6 {
-        let half: size = 32 >> step
+        let half: int = 32 >> step
         if l < half { tile[l] = tile[l] + tile[l + half] }
         gpu.barrier()
     }
@@ -22,7 +22,7 @@ import "gpu"
 /// The product of the n by n matrices a and b, a group of 256 for each
 /// block of 16 by 16 of it: invocation i writes the element at its own
 /// index, out[i], which is the block's (i % 256)-th, row by row.
-@kernel(workgroup: 256) fn matmul(i: size, n: size, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
+@kernel(workgroup: 256) fn matmul(i: int, n: int, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
     let l = gpu.local_index()
     let g = gpu.group_index()
     let blocks = n / 16
@@ -34,7 +34,7 @@ import "gpu"
         tb[l] = b[(t * 16 + l / 16) * n + col]
         gpu.barrier()
         for k in 0..16 {
-            let kk = k as size
+            let kk = k as int
             acc = acc + ta[(l / 16) * 16 + kk] * tb[kk * 16 + l % 16]
         }
         gpu.barrier()
@@ -49,7 +49,7 @@ fn reduce_on(dev: gpu.Device, xs: List[u32]) -> Result[List[u32], gpu.Error] {
     return sums.read()
 }
 
-fn product_on(dev: gpu.Device, n: size, a: List[f32], b: List[f32]) -> Result[List[f32], gpu.Error] {
+fn product_on(dev: gpu.Device, n: int, a: List[f32], b: List[f32]) -> Result[List[f32], gpu.Error] {
     let ba = dev.upload(a[..])?
     let bb = dev.upload(b[..])?
     let mut out = dev.zeroed[f32](n * n)?
@@ -73,7 +73,7 @@ fn main() -> Result[(), gpu.Error] {
     }
     print(f"reduce: {xs.len() / 64} groups of 64, {bad} differ")
 
-    let n: size = 64
+    let n: int = 64
     let mut a = [f32][]
     let mut b = [f32][]
     for k in 0..n * n {

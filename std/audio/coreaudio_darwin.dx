@@ -180,9 +180,9 @@ fn ca_render(refcon: *mut ffi.c_void, flags: *mut u32, stamp: *ffi.c_void, bus: 
         let d = ffi.as_ptr[Driver](refcon)
         if data == nil || data.mNumberBuffers < 1 { return 0 }
         let out = ffi.address[ffi.c_void](data.mBuffers.mData)
-        let want = frames as size * d.channels
+        let want = frames as int * d.channels
         let block = ffi.address[f32](d.block)
-        let mut i: size = 0
+        let mut i: int = 0
         while i < want {
             if d.pos == d.samples {
                 d.run(d.state)

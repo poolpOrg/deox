@@ -41,9 +41,9 @@ interface Named {
     fn name() -> string
 }
 
-fn (p: Point) norm2() -> f64 { return p.x * p.x + p.y * p.y }
+fn (p: Point) norm2() -> f64 => p.x * p.x + p.y * p.y
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn Point.origin() -> Point { return Point{ x: 0.0, y: 0.0 } }
+fn Point.origin() -> Point => Point{ x: 0.0, y: 0.0 }
 
 fn (s: Shape) area() -> f64 {
     return match s {
@@ -61,7 +61,7 @@ fn (s: Shape) name() -> string {
     }
 }
 
-fn shout(x: Named) -> string { return strings.to_upper(x.name()) }
+fn shout(x: Named) -> string => strings.to_upper(x.name())
 
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
@@ -87,13 +87,11 @@ fn sum(parts: ..int) -> int {
     return total
 }
 
-fn greet(name: string, greeting: string = "hello") -> string {
-    return f"{greeting}, {name}"
-}
+fn greet(name: string, greeting: string = "hello") -> string => f"{greeting}, {name}"
 
 fn main() {
     let limit = 3
-    let mut count: size = 0
+    let mut count: int = 0
     let t: Celsius = 21
     let p0 = Point.origin()
     let mut p = Point{ x: 3.0, y: 4.0 }
@@ -301,10 +299,10 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn length(s: string) -> size { return s.len() }           // borrows s
-fn append(buf: mut string, s: string) { buf.push(s) }     // lent to change it
-fn consume(s: own string) -> size { return s.len() }      // moved in
-fn first(xs: []string) -> borrow string { return xs[0] }  // a borrow out of xs
+fn length(s: string) -> int => s.len()                // borrows s
+fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
+fn consume(s: own string) -> int => s.len()           // moved in
+fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
 
 fn main() {
     let s = "hello"
@@ -498,7 +496,7 @@ deferred: runs at the end of the block
 import "task"
 import "time"
 
-fn square(n: int) -> Result[int, Error] { return Ok(n * n) }
+fn square(n: int) -> Result[int, Error] => Ok(n * n)
 
 fn main() -> Result[(), Error] {
     let jobs = chan int(10)  // buffered channel
@@ -582,26 +580,26 @@ zip fold collect any all -->
 package prelude
 fn (l: mut List[T]) push(x: own T)  // Appends x, in constant time amortised.
 fn (l: mut List[T]) pop() -> Option[T]  // Removes and returns the last element.
-fn (l: List[T]) get(i: size) -> borrow Option[T]  // The element at i, borrowed from the list; None when i is len() or more.
-fn (l: List[T]) len() -> size  // The number of elements.
+fn (l: List[T]) get(i: int) -> borrow Option[T]  // The element at i, borrowed from the list; None when i is len() or more.
+fn (l: List[T]) len() -> int  // The number of elements.
 fn (l: List[T]) first() -> borrow Option[T]  // The first element.
 fn (l: List[T]) last() -> borrow Option[T]  // The last element.
-fn (l: mut List[T]) insert(i: size, x: own T)  // Inserts x at i, shifting the rest up; i may be len().
-fn (l: mut List[T]) remove(i: size) -> T  // Removes and returns the element at i, shifting the rest down.
+fn (l: mut List[T]) insert(i: int, x: own T)  // Inserts x at i, shifting the rest up; i may be len().
+fn (l: mut List[T]) remove(i: int) -> T  // Removes and returns the element at i, shifting the rest down.
 fn (l: List[T]) contains(x: T) -> bool  // Whether some element equals x by `==`, searching from the front: a linear scan.
-fn (l: List[T]) index_of(x: T) -> Option[size]  // The index of the first element equal to x.
+fn (l: List[T]) index_of(x: T) -> Option[int]  // The index of the first element equal to x.
 fn (l: mut List[T]) sort(less: fn(T, T) -> bool)  // Sorts the list in place so that less(b, a) holds for no a before b.
 fn (l: List[T]) map[U](f: fn(T) -> U) -> List[U]  // A new list of f applied to every element, in order.
 fn (l: mut List[T]) extend(other: own List[T])  // Moves the elements of other onto the end, in order.
 fn (l: mut List[T]) reverse()  // Reverses the order of the elements, in place.
 fn (l: mut List[T]) clear()  // Removes every element, keeping the list's storage for reuse.
-fn (l: mut List[T]) truncate(n: size)  // Drops the elements from index n on; a list of n or fewer is left alone.
+fn (l: mut List[T]) truncate(n: int)  // Drops the elements from index n on; a list of n or fewer is left alone.
 fn (l: own List[T]) into_iter() -> ListIter[T]  // Consumes the list into an iterator over its elements, in order.
 fn (m: mut Map[K, V]) insert(k: own K, v: own V)  // Sets the value of k to v, replacing the value of a key already present.
 fn (m: Map[K, V]) get(k: K) -> borrow Option[V]  // The value of k, borrowed from the map, or None when k is not a key.
 fn (m: Map[K, V]) contains(k: K) -> bool  // Whether k is a key.
 fn (m: mut Map[K, V]) remove(k: K) -> Option[V]  // Removes k and returns its value.
-fn (m: Map[K, V]) len() -> size  // The number of keys.
+fn (m: Map[K, V]) len() -> int  // The number of keys.
 fn (m: Map[K, V]) keys() -> List[K]  // Copies of the keys, in no particular order.
 fn (m: Map[K, V]) values() -> List[V]  // Copies of the values, in no particular order.
 fn (m: mut Map[K, V]) update(k: K, f: fn(mut V)) -> bool  // Runs f on the value of k, in place; false when k is absent.
@@ -609,12 +607,12 @@ fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))  // Inserts in
 fn (s: mut Set[T]) insert(x: own T) -> bool  // Adds x; false when it was already there.
 fn (s: Set[T]) contains(x: T) -> bool  // Whether x is a member.
 fn (s: mut Set[T]) remove(x: T) -> bool  // Removes x; false when it was not there.
-fn (s: Set[T]) len() -> size  // The number of members.
+fn (s: Set[T]) len() -> int  // The number of members.
 fn (s: Set[T]) items() -> List[T]  // The members, copied, in no particular order.
 fn (b: mut string) push(s: string)  // Appends the bytes of s.
 fn (b: mut string) push_byte(x: u8)  // Appends one byte.
 fn (b: mut string) push_rune(r: rune)  // Appends a rune as UTF-8.
-fn (b: mut string) reserve(extra: size)  // Makes room for `extra` more bytes now, so that pushing them does not allocate.
+fn (b: mut string) reserve(extra: int)  // Makes room for `extra` more bytes now, so that pushing them does not allocate.
 fn (o: Option[T]) is_some() -> bool  // Whether a value is there.
 fn (o: Option[T]) is_none() -> bool  // Whether no value is there: `o == None`.
 fn (o: mut Option[T]) take() -> Option[T]  // Leaves None in the option and returns what it held: the payload moves out of a field without a flag or a copy.
@@ -646,17 +644,17 @@ fn trim_suffix(s: string, suffix: string) -> string  // s without suffix at its 
 fn starts_with(s: string, prefix: string) -> bool  // Whether s begins with the bytes of prefix; true for an empty prefix.
 fn ends_with(s: string, suffix: string) -> bool  // Whether s ends with the bytes of suffix; true for an empty suffix.
 fn contains(s: string, sub: string) -> bool  // Whether sub occurs in s; an empty sub occurs in every string.
-fn index(s: string, sub: string) -> size?  // The byte offset of the first occurrence of sub in s; 0 for an empty sub.
-fn count(s: string, sub: string) -> size  // The number of non-overlapping occurrences of sub in s; the length of s plus one for an empty sub.
+fn index(s: string, sub: string) -> int?  // The byte offset of the first occurrence of sub in s; 0 for an empty sub.
+fn count(s: string, sub: string) -> int  // The number of non-overlapping occurrences of sub in s; the length of s plus one for an empty sub.
 fn replace(s: string, old: string, new: string) -> string  // s with every occurrence of old replaced by new.
-fn repeat(s: string, n: size) -> string  // s repeated n times.
+fn repeat(s: string, n: int) -> string  // s repeated n times.
 fn to_upper(s: string) -> string  // s in upper case.
 fn to_lower(s: string) -> string  // s in lower case, by unicode.to_lower when it is not all ASCII.
 fn parse_int(s: string) -> int?  // A decimal integer with an optional sign, or None.
 fn parse_float(s: string) -> f64?  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
 fn runes(s: string) -> Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
-fn rune_count(s: string) -> size  // The number of runes in s.
-fn pad_left(s: string, width: size, pad: string) -> string  // s padded on the left with pad to width runes.
+fn rune_count(s: string) -> int  // The number of runes in s.
+fn pad_left(s: string, width: int, pad: string) -> string  // s padded on the left with pad to width runes.
 ```
 
 <!-- std os: args read_file write_file read_lines open create exists is_dir
@@ -690,7 +688,7 @@ package io
 interface Reader { ... }  // A source of bytes.
 interface Writer { ... }  // A sink of bytes.
 fn read_all[R: Reader](r: mut R) -> string!  // Reads a Reader to its end.
-fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> size!  // Copies src to dst until src ends; returns the byte count.
+fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> int!  // Copies src to dst until src ends; returns the byte count.
 fn buffered[R: Reader](r: own R) -> BufReader[R]  // Wraps a Reader for buffered and line-wise reading.
 fn (b: mut BufReader[R]) read_line() -> string?!  // The next line without its newline, or None at the end.
 fn (e: Error) message() -> string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).
@@ -831,9 +829,7 @@ pub fn words(text: string) -> Map[string, int] {
     assert(m.len() == 3, "three distinct words")
 }
 
-@test fn empty_text() {
-    assert(words("").len() == 0, "no words")
-}
+@test fn empty_text() => assert(words("").len() == 0, "no words")
 ```
 
 ```text test=reference/code/wordfreq/count
@@ -936,14 +932,14 @@ Generics are written with square brackets: `List[int]`.
 
 ```dx fails=reference/code/mistakes/angle.dx
 fn main() {
-    let xs = List<int>()
+    let xs = List < int > ()
     print(f"{xs.len()}")
 }
 ```
 
 ```text error
 reference/code/mistakes/angle.dx:2:14: List is a type, not a value
-reference/code/mistakes/angle.dx:2:19: int is a type, not a value
+reference/code/mistakes/angle.dx:2:21: int is a type, not a value
 2 error(s)
 ```
 
@@ -1011,13 +1007,11 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 There is no `fmt`: `print(f"...")` and interpolation.
 
 ```dx fails=reference/code/mistakes/println.dx
-fn main() {
-    fmt.Println("hi")
-}
+fn main() => fmt.Println("hi")
 ```
 
 ```text error
-reference/code/mistakes/println.dx:2:5: undefined: fmt
+reference/code/mistakes/println.dx:1:14: undefined: fmt
 1 error(s)
 ```
 
@@ -1068,7 +1062,7 @@ reference/code/mistakes/intsize.dx:4:17: cannot use a value of type u32 as int i
 A `mut` parameter is passed with `&`: `bump(&n)`.
 
 ```dx fails=reference/code/mistakes/ampmut.dx
-fn bump(n: mut int) { n += 1 }
+fn bump(n: mut int) => n += 1
 
 fn main() {
     let mut n = 0
@@ -1085,15 +1079,13 @@ reference/code/mistakes/ampmut.dx:5:10: parameter n of bump is mut; pass it as &
 A `Result` must be used: `discard half(4)`, `half(4)?`, or `let h = half(4) or 0`.
 
 ```dx fails=reference/code/mistakes/dropped.dx
-fn half(n: int) -> Result[int, Error] { return Ok(n / 2) }
+fn half(n: int) -> Result[int, Error] => Ok(n / 2)
 
-fn main() {
-    half(4)
-}
+fn main() => half(4)
 ```
 
 ```text error
-reference/code/mistakes/dropped.dx:4:9: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+reference/code/mistakes/dropped.dx:3:18: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
 1 error(s)
 ```
 
@@ -1115,7 +1107,7 @@ reference/code/mistakes/orprec.dx:3:24: cannot use a value of type bool as int i
 A `Result` has no `is_err`: `if let Err(e) = half(4)`, or `match`.
 
 ```dx fails=reference/code/mistakes/isresult.dx
-fn half(n: int) -> Result[int, Error] { return Ok(n / 2) }
+fn half(n: int) -> Result[int, Error] => Ok(n / 2)
 
 fn main() {
     if half(4).is_err() { print("odd") }
@@ -1132,7 +1124,7 @@ A generic type's function is `fn Stack[T].new()`, called `Stack[int].new()`.
 ```dx fails=reference/code/mistakes/genericnew.dx
 struct Stack[T] { items: List[T] }
 
-fn Stack.new[T]() -> Stack[T] { return Stack[T] { items: [T][] } }
+fn Stack.new[T]() -> Stack[T] => Stack[T]{ items: [T][] }
 
 fn main() {
     let s = Stack.new[int]()
@@ -1162,3 +1154,18 @@ fn main() {
 reference/code/mistakes/durvar.dx:5:26: a conversion is written x as time.Duration, not time.Duration(x): it is not a call
 1 error(s)
 ```
+
+## 10. Chapters
+
+What most programs never use has a chapter of its own: what the feature
+is for, its rules, an example and its errors. A compiler error about
+one of these features names its chapter.
+
+- [Arenas](chapters/arenas.md): values made together and released
+  together, with no count and no collector, for trees and graphs that
+  live and die at once.
+- [Binary layout](chapters/layout.md): `@bits`, `@wire` and `@mmio`
+  structs, whose layout is the declaration's, for hardware words,
+  network formats and device registers.
+- [Units of measure](chapters/units.md): numbers that carry a unit,
+  `f64[m/s]`, checked and then erased.

@@ -14,29 +14,17 @@ struct Vec3[U: unit] {
     z: f64[U]
 }
 
-fn (a: Vec3[U]) add(b: Vec3[U]) -> Vec3[U] {
-    return Vec3[U]{ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
-}
+fn (a: Vec3[U]) add(b: Vec3[U]) -> Vec3[U] => Vec3[U]{ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
 
-fn (a: Vec3[U]) scale(k: f64) -> Vec3[U] {
-    return Vec3[U]{ x: a.x * k, y: a.y * k, z: a.z * k }
-}
+fn (a: Vec3[U]) scale(k: f64) -> Vec3[U] => Vec3[U]{ x: a.x * k, y: a.y * k, z: a.z * k }
 
-fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] {
-    return a.x * b.x + a.y * b.y + a.z * b.z
-}
+fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] => a.x * b.x + a.y * b.y + a.z * b.z
 
-fn (a: Vec3[U]) norm() -> f64[U] {
-    return math.sqrt(a.dot(a))
-}
+fn (a: Vec3[U]) norm() -> f64[U] => math.sqrt(a.dot(a))
 
-fn (a: Vec3[U]) per(t: f64[s]) -> Vec3[U / s] {
-    return Vec3[U / s]{ x: a.x / t, y: a.y / t, z: a.z / t }
-}
+fn (a: Vec3[U]) per(t: f64[s]) -> Vec3[U / s] => Vec3[U / s]{ x: a.x / t, y: a.y / t, z: a.z / t }
 
-fn Vec3[U].zero() -> Vec3[U] {
-    return Vec3[U]{ x: 0.0, y: 0.0, z: 0.0 }
-}
+fn Vec3[U].zero() -> Vec3[U] => Vec3[U]{ x: 0.0, y: 0.0, z: 0.0 }
 
 // A body generic in U passes it on to the type.
 fn sum[U: unit](vs: []Vec3[U]) -> Vec3[U] {
@@ -53,9 +41,7 @@ struct Tagged[T, U: unit] {
     value: f64[U]
 }
 
-fn (t: Tagged[T, U]) twice() -> f64[U] {
-    return t.value + t.value
-}
+fn (t: Tagged[T, U]) twice() -> f64[U] => t.value + t.value
 
 // One step of a simulation: a position moved by a velocity for a time.
 fn step(p: Vec3[m], v: Vec3[m / s], dt: f64[s]) -> Vec3[m] {

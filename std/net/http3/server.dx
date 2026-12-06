@@ -17,9 +17,7 @@ pub struct Server {
 }
 
 /// A server with limits().
-pub fn server() -> Server {
-    return Server{ limits: limits() }
-}
+pub fn server() -> Server => Server{ limits: limits() }
 
 /// What serve_streams calls with each request, as soon as its head has
 /// arrived: the request, whose body is "", and its body to read as it
@@ -51,9 +49,7 @@ struct Plain[H: http.Handler + shareable + copyable] : Dispatch {
     h: H
 }
 
-fn (d: Plain[H]) streams() -> bool {
-    return false
-}
+fn (d: Plain[H]) streams() -> bool => false
 
 // The body whole under max_body, then the handler; a 413 past
 // max_body.
@@ -94,9 +90,7 @@ struct Streamed[H: StreamHandler + shareable + copyable] : Dispatch {
     h: H
 }
 
-fn (d: Streamed[H]) streams() -> bool {
-    return true
-}
+fn (d: Streamed[H]) streams() -> bool => true
 
 fn (d: Streamed[H]) answer(req: own http.Request, body: own Body, lim: Limits) -> Result[http.Response, u64] {
     return Ok(d.h.open(req, body))
@@ -133,10 +127,10 @@ fn (cfg: Server) serve_with[D: Dispatch + shareable + copyable](l: own quic.List
     loop {
         match l.accept() {
             Ok(c)  => {
-                let lim = cfg.limits.copy()
-                let mine = d.copy()
+                let lim = cfg.limits
+                let mine = d
                 conns.start(fn() {
-                    serve_conn_with(lim.copy(), c.copy(), mine.copy())
+                    serve_conn_with(lim, c.copy(), mine)
                 })
             }
             Err(e) => {
@@ -151,15 +145,15 @@ fn (cfg: Server) serve_with[D: Dispatch + shareable + copyable](l: own quic.List
 
 /// Serves one connection, whose handshake agreed on h3, until it ends.
 pub fn serve_conn[H: http.Handler + shareable + copyable](c: own quic.Conn, h: H) {
-    serve_conn_with(limits(), c, Plain[H]{ h: h.copy() })
+    serve_conn_with(limits(), c, Plain[H]{ h: h })
 }
 
 /// serve_conn, each request with a StreamHandler.
 pub fn serve_stream_conn[H: StreamHandler + shareable + copyable](c: own quic.Conn, h: H) {
-    serve_conn_with(limits(), c, Streamed[H]{ h: h.copy() })
+    serve_conn_with(limits(), c, Streamed[H]{ h: h })
 }
 
-fn serve_conn_with[D: Dispatch + shareable + copyable](lim: own Limits, c: own quic.Conn, d: own D) {
+fn serve_conn_with[D: Dispatch + shareable + copyable](lim: Limits, c: own quic.Conn, d: own D) {
     let p = peer(lim)
     match start(c, lim, true, p.copy()) {
         Ok(_)  => { }
@@ -174,8 +168,8 @@ fn serve_conn_with[D: Dispatch + shareable + copyable](lim: own Limits, c: own q
                 // The task's closure cannot move what it captured out,
                 // so the stream is handed over in a slot it is taken from.
                 let mut slot = Some(s)
-                let mine = d.copy()
-                let limits = lim.copy()
+                let mine = d
+                let limits = lim
                 let conn = c.copy()
                 let peer = p.copy()
                 reqs.start(fn() { request_task(&slot, mine, limits, conn, peer) })
@@ -203,7 +197,7 @@ fn request_task[D: Dispatch](slot: mut quic.Stream?, d: D, lim: Limits, c: quic.
             Ok(n)            => match n {
                 Some((kind, payload)) => {
                     if kind == frame_headers {
-                        head_block = payload.copy()
+                        head_block = payload
                         break
                     }
                     if kind == frame_data || kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
@@ -274,7 +268,7 @@ fn request_task[D: Dispatch](slot: mut quic.Stream?, d: D, lim: Limits, c: quic.
             abandon(&f, h3_message_error)
             return
         }
-        authority = host.copy()
+        authority = host
     }
     if !is_host(authority) {
         abandon(&f, h3_message_error)
@@ -301,7 +295,7 @@ fn request_task[D: Dispatch](slot: mut quic.Stream?, d: D, lim: Limits, c: quic.
     }
     let mut req = http.request_to(method, target, "")
     req.proto = "HTTP/3"
-    req.headers = head.headers.copy()
+    req.headers = head.headers
     req.headers.set("Host", authority)
     // The stream in two: the body read by whoever has it, the response
     // written here.
@@ -351,7 +345,7 @@ fn respond[W: Sender](w: mut W, resp: http.Response, head_only: bool, p: Peer, s
         Ok(_)  => { }
         Err(e) => return Err(read_failure(e))
     }
-    let mut trailers = resp.trailers.copy()
+    let mut trailers = resp.trailers
     if resp.is_streaming() && !bodiless {
         loop {
             match resp.produce(stop) {

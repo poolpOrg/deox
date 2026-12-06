@@ -113,9 +113,7 @@ fn reduce_once(a: Secret[u32]) -> Secret[u32] {
     return u32.wrapping_add(x, u32.wrapping_mul(x >> 31, q))
 }
 
-fn field_add(a: Secret[u32], b: Secret[u32]) -> Secret[u32] {
-    return reduce_once(u32.wrapping_add(a, b))
-}
+fn field_add(a: Secret[u32], b: Secret[u32]) -> Secret[u32] => reduce_once(u32.wrapping_add(a, b))
 
 fn field_sub(a: Secret[u32], b: Secret[u32]) -> Secret[u32] {
     return reduce_once(u32.wrapping_add(u32.wrapping_sub(a, b), q))
@@ -140,9 +138,7 @@ fn field_mul_sub(b: Secret[u32], a: Secret[u32], c: Secret[u32]) -> Secret[u32] 
 
 // A mask of all ones where the coefficient x, taken in (-q/2, q/2),
 // has an absolute value of b or more.
-fn at_least(x: Secret[u32], b: u32) -> Secret[u32] {
-    return (x >= b) & (x <= q - b)
-}
+fn at_least(x: Secret[u32], b: u32) -> Secret[u32] => (x >= b) & (x <= q - b)
 
 // --- Polynomials and the NTT ----------------------------------------
 
@@ -152,9 +148,7 @@ struct Poly {
     c: [256]Secret[u32]
 }
 
-fn zero() -> Poly {
-    return Poly{ c: [256]Secret[u32]{} }
-}
+fn zero() -> Poly => Poly{ c: [256]Secret[u32]{} }
 
 fn poly_of(a: [256]u32) -> Poly {
     let mut f = zero()
@@ -270,9 +264,7 @@ fn product_scalar(a: Poly, b: Poly) -> Poly {
 // Whether a byte that a rejection sampler read from a secret seed is
 // thrown away, made public: the values kept are independent of which
 // ones were thrown away, and FIPS 204 lets it be known.
-fn rejected(m: Secret[u32]) -> bool {
-    return declassify(m) != 0
-}
+fn rejected(m: Secret[u32]) -> bool => declassify(m) != 0
 
 // Algorithm 30, RejNTTPoly: a polynomial in the NTT form, uniform, from
 // SHAKE128 of the public seed and two indices, by rejecting the 23-bit
@@ -694,9 +686,7 @@ fn tau(k: int) -> int {
     return 60
 }
 
-fn beta(k: int) -> u32 {
-    return tau(k) as u32 * eta(k)
-}
+fn beta(k: int) -> u32 => tau(k) as u32 * eta(k)
 
 fn omega(k: int) -> int {
     if k == 4 { return 80 }
@@ -710,9 +700,7 @@ fn z_bits(k: int) -> int {
     return 20
 }
 
-fn gamma1(k: int) -> u32 {
-    return 1 << (z_bits(k) - 1) as u32
-}
+fn gamma1(k: int) -> u32 => 1 << (z_bits(k) - 1) as u32
 
 fn gamma2(k: int) -> u32 {
     if k == 4 { return (q - 1) / 88 }
@@ -725,21 +713,13 @@ fn w1_bits(k: int) -> int {
 }
 
 // The length of c̃, λ/4.
-fn ct_size(k: int) -> int {
-    return 8 * k
-}
+fn ct_size(k: int) -> int => 8 * k
 
-fn pk_size(k: int) -> int {
-    return 32 + 320 * k
-}
+fn pk_size(k: int) -> int => 32 + 320 * k
 
-fn sk_size(k: int, l: int) -> int {
-    return 128 + 32 * ((k + l) * eta_bits(k) + 13 * k)
-}
+fn sk_size(k: int, l: int) -> int => 128 + 32 * ((k + l) * eta_bits(k) + 13 * k)
 
-fn sig_size(k: int, l: int) -> int {
-    return ct_size(k) + 32 * l * z_bits(k) + omega(k) + k
-}
+fn sig_size(k: int, l: int) -> int => ct_size(k) + 32 * l * z_bits(k) + omega(k) + k
 
 // --- Keys, over the dimensions K and L ---------------------------------
 
@@ -777,13 +757,11 @@ fn parse_pk[K: int, L: int](b: string) -> Pk[K, L]! {
     if b.len() != pk_size(K) { return Err(KeyLength(want: pk_size(K), got: b.len())) }
     let mut rho = [32]u8{}
     for i in 0..32 as int { rho[i] = b[i] }
-    return Ok(Pk[K, L]{ rho: rho, tr: shake256_64(b), enc: b.copy() })
+    return Ok(Pk[K, L]{ rho: rho, tr: shake256_64(b), enc: b })
 }
 
 // t1 of the bytes, made public: it is half of the public key.
-fn public_t1(t1: Secret[u32]) -> u32 {
-    return declassify(t1)
-}
+fn public_t1(t1: Secret[u32]) -> u32 => declassify(t1)
 
 // t = NTT^-1(Â ∘ ŝ1) + s2, of s1 and s2 in plain form: the row i.
 fn t_row[K: int, L: int](rho: [32]u8, s1: [L]Poly, i: int, s2: Poly) -> Poly {
@@ -882,9 +860,7 @@ fn keygen[K: int, L: int](xi: [32]Secret[u8]) -> Sk[K, L] {
 }
 
 // Whether an expanded key is one key generation makes, made public.
-fn consistent(m: Secret[u32]) -> bool {
-    return declassify(m) == 0
-}
+fn consistent(m: Secret[u32]) -> bool => declassify(m) == 0
 
 // The expanded form of §7.2, checked: s1 and s2 in range, and t0 and
 // tr those that ρ, s1 and s2 give.
@@ -937,12 +913,10 @@ fn (sk: Sk[K, L]) seed() -> string? {
     return Some(reveal(sk.xi[..]))
 }
 
-fn (sk: Sk[K, L]) expanded() -> string {
-    return reveal(sk.enc[..])
-}
+fn (sk: Sk[K, L]) expanded() -> string => reveal(sk.enc[..])
 
 fn (sk: Sk[K, L]) public_key() -> Pk[K, L] {
-    return Pk[K, L]{ rho: sk.pk.rho, tr: sk.pk.tr, enc: sk.pk.enc.copy() }
+    return Pk[K, L]{ rho: sk.pk.rho, tr: sk.pk.tr, enc: sk.pk.enc }
 }
 
 // --- Signing and verifying ---------------------------------------------
@@ -973,9 +947,7 @@ fn message_hash(tr: [64]u8, mp: string) -> [64]u8 {
 
 // Whether a candidate signature is kept, made public: FIPS 204 lets
 // the count of attempts be known, since a rejected one is thrown away.
-fn accepted(m: Secret[u32]) -> bool {
-    return declassify(m) != 0
-}
+fn accepted(m: Secret[u32]) -> bool => declassify(m) != 0
 
 // The hint, made public with the signature it is part of, packed as
 // HintBitPack (Algorithm 20) appended to sb.

@@ -1238,3 +1238,99 @@ pub interface Render {
         (identifier)
         (parameters
           (mode))))))
+
+====================
+expression bodies of functions and methods
+====================
+
+fn area(r: f64) -> f64 => 3.14 * r * r
+
+fn (c: Circle) d() -> f64 => 2.0 * c.r
+
+fn log(s: string) => print(s)
+
+fn (c: mut Circle) grow(by: f64) => c.r += by
+
+fn ping(c: chan int) => c <- 1
+
+fn twice(x: int) -> int => {
+    return x * 2
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (binary_expression
+      (binary_expression
+        (float_literal)
+        (identifier))
+      (identifier)))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (binary_expression
+      (float_literal)
+      (selector_expression
+        (identifier)
+        (field_identifier))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (call_expression
+      (identifier)
+      (arguments
+        (identifier))))
+  (function_declaration
+    (receiver
+      (parameter
+        (identifier)
+        (mode)
+        (type_identifier)))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (assignment_statement
+      (selector_expression
+        (identifier)
+        (field_identifier))
+      (identifier)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (chan_type
+          (type_identifier))))
+    (send_statement
+      (identifier)
+      (integer_literal)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (block
+      (expression_statement
+        (return_expression
+          (binary_expression
+            (identifier)
+            (integer_literal)))))))

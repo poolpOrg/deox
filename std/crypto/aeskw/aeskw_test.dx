@@ -3,9 +3,7 @@
 import "encoding/hex"
 import "strings"
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("hex")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("hex")
 
 // KEK, key data, wrapped: RFC 3394, 4.1 to 4.6.
 let rfc3394: [6]string = [

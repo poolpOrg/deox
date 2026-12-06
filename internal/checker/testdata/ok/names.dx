@@ -8,13 +8,13 @@ struct Box {
     run: fn(int) -> int
 }
 
-fn (b: Box) key() -> int { return b.key + 1 }
+fn (b: Box) key() -> int => b.key + 1
 
-fn (b: Box) name() -> string { return f"<{b.name}>" }
+fn (b: Box) name() -> string => f"<{b.name}>"
 
-fn (b: Box) len() -> int { return b.name.len() }
+fn (b: Box) len() -> int => b.name.len()
 
-fn quote(s: string) -> string { return f"[{s}]" }
+fn quote(s: string) -> string => f"[{s}]"
 
 fn count(s: string, c: u8) -> int {
     let mut n = 0

@@ -88,9 +88,7 @@ let schedule: [112]u8 = [
 ]
 
 // The four bytes of s at `at` as a little-endian word.
-fn word(s: string, at: int) -> u32 {
-    return binary.u32_le(s, at)
-}
+fn word(s: string, at: int) -> u32 => binary.u32_le(s, at)
 
 // mix runs the seven rounds over a state. A round is eight applications
 // of the quarter-round G, which mixes four words of the state with two
@@ -326,9 +324,7 @@ fn key_words(key: string) -> [8]u32 {
 }
 
 /// A fresh hasher for the plain hash.
-pub fn new() -> Hasher {
-    return start(iv, 0)
-}
+pub fn new() -> Hasher => start(iv, 0)
 
 /// A fresh hasher for the keyed hash, a MAC under key, which must be
 /// exactly 32 bytes: any other length is an error.
@@ -361,9 +357,7 @@ pub fn sum(data: string) -> string {
 }
 
 /// The digest of data in lowercase hex.
-pub fn hex_sum(data: string) -> string {
-    return hex.encode(sum(data))
-}
+pub fn hex_sum(data: string) -> string => hex.encode(sum(data))
 
 /// The keyed hash of data under key, as 32 raw bytes: a MAC. The key
 /// must be exactly 32 bytes. Compare tags with `hmac.equal`.
@@ -513,9 +507,7 @@ fn (h: Hasher) root_node() -> Node {
 
 /// The digest of everything fed so far, as 32 raw bytes. The hasher
 /// is unchanged and can take more.
-pub fn (h: Hasher) sum() -> string {
-    return h.sum_len(digest_size)
-}
+pub fn (h: Hasher) sum() -> string => h.sum_len(digest_size)
 
 /// Writes the 32-byte digest of everything fed so far to the front
 /// of out and leaves the rest of out as it was, allocating nothing.
@@ -527,20 +519,14 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
 }
 
 /// sum in lowercase hex.
-pub fn (h: Hasher) hex_sum() -> string {
-    return hex.encode(h.sum())
-}
+pub fn (h: Hasher) hex_sum() -> string => hex.encode(h.sum())
 
 /// The size in bytes of the blocks the compression function works on:
 /// 64. It is what HMAC pads its key to.
-pub fn (h: Hasher) block_size() -> int {
-    return block_size
-}
+pub fn (h: Hasher) block_size() -> int => block_size
 
 /// The size in bytes of the digest `sum` returns: 32.
-pub fn (h: Hasher) digest_size() -> int {
-    return digest_size
-}
+pub fn (h: Hasher) digest_size() -> int => digest_size
 
 /// The first n bytes of the output for everything fed so far, for any
 /// n: `sum_len(32)` is `sum()`, and a shorter output is the start of a
@@ -610,17 +596,11 @@ pub fn (o: mut Output) take(n: int) -> string {
 
 /// take, as the io.Reader interface spells it: max bytes each time,
 /// never fewer before the end of the stream and never an error.
-pub fn (o: mut Output) read(max: int) -> Result[string, io.Error] {
-    return Ok(o.take(max))
-}
+pub fn (o: mut Output) read(max: int) -> Result[string, io.Error] => Ok(o.take(max))
 
 /// Moves to the byte at offset `to` from the start of the stream, so
 /// that the next read begins there. Any offset costs the same.
-pub fn (o: mut Output) seek(to: u64) {
-    o.pos = to
-}
+pub fn (o: mut Output) seek(to: u64) => o.pos = to
 
 /// The offset in the stream of the next byte to be read.
-pub fn (o: Output) position() -> u64 {
-    return o.pos
-}
+pub fn (o: Output) position() -> u64 => o.pos

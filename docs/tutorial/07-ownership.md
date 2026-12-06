@@ -26,13 +26,9 @@ struct Conn {
     name: string
 }
 
-fn (c: own Conn) drop() {
-    print(f"closed {c.name}")
-}
+fn (c: own Conn) drop() => print(f"closed {c.name}")
 
-fn finish(c: own Conn) {
-    print(f"closing {c.name}")
-}
+fn finish(c: own Conn) => print(f"closing {c.name}")
 
 fn main() {
     let c = Conn{ name: "db" }
@@ -42,7 +38,7 @@ fn main() {
 ```
 
 ```text error
-code/07_moved.dx:16:11: c was moved at line 15 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 15 instead (pass it without own), or restructure so that the move is its last use
+code/07_moved.dx:12:11: c was moved at line 11 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 11 instead (pass it without own), or restructure so that the move is its last use
 1 error(s)
 ```
 
@@ -59,9 +55,7 @@ changes its argument declares it `mut`, and the call marks the
 argument with `&` so that the change is visible where it happens.
 
 ```dx fails=code/07_mut.dx
-fn add_header(buf: mut string, key: string, value: string) {
-    buf.push(f"{key}: {value}\n")
-}
+fn add_header(buf: mut string, key: string, value: string) => buf.push(f"{key}: {value}\n")
 
 fn main() {
     let mut buf = ""
@@ -71,7 +65,7 @@ fn main() {
 ```
 
 ```text error
-code/07_mut.dx:7:16: parameter buf of add_header is mut; pass it as &buf
+code/07_mut.dx:5:16: parameter buf of add_header is mut; pass it as &buf
 1 error(s)
 ```
 
@@ -83,7 +77,7 @@ of arguments.
 ```dx file=code/07_defaults.dx
 import "path"
 
-fn banner(text: string, width: size = 20, fill: string = "-") -> string {
+fn banner(text: string, width: int = 20, fill: string = "-") -> string {
     let mut sb = ""
     sb.push(text)
     sb.push(" ")
@@ -91,7 +85,7 @@ fn banner(text: string, width: size = 20, fill: string = "-") -> string {
     return sb
 }
 
-fn longest(first: string, rest: ..string) -> size {
+fn longest(first: string, rest: ..string) -> int {
     let mut best = first.len()
     for s in rest {
         if s.len() > best { best = s.len() }
@@ -280,21 +274,17 @@ struct Conn {
 }
 
 // Borrow, the default: the function reads and the caller keeps the value.
-fn label(c: Conn) -> string { return f"{c.name} ({c.sent} sent)" }
+fn label(c: Conn) -> string => f"{c.name} ({c.sent} sent)"
 
 // mut: the function changes the caller's value. The call says so with &.
-fn send(c: mut Conn, msg: string) {
-    c.sent += msg.len() as int
-}
+fn send(c: mut Conn, msg: string) => c.sent += msg.len() as int
 
 // own: the function takes the value. The caller cannot use it afterwards.
-fn finish(c: own Conn) {
-    print(f"closing {c.name}")
-}
+fn finish(c: own Conn) => print(f"closing {c.name}")
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -> borrow string {
-    let mut best: size = 0
+    let mut best: int = 0
     for i in 0..words.len() {
         if words[i].len() > words[best].len() { best = i }
     }

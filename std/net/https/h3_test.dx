@@ -11,7 +11,7 @@ import "os"
 import "task"
 import "time"
 
-fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
+fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: Versions) {
     discard serve_all(l, q, h)
 }
 
@@ -24,8 +24,8 @@ fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
     let site = Versions{ arrived: chan int(64), release: chan ()() }
     let g = task.group()
     let mut listeners = Some((l, q))
-    let h = site.copy()
-    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h.copy()) } })
+    let h = site
+    g.start(fn() { if let Some((l, q)) = listeners.take() { serve_all_task(l, q, h) } })
     let base = f"https://localhost:{port}"
 
     // HTTP/1.1, told where HTTP/3 is.
@@ -74,7 +74,7 @@ fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
     return Ok
 }
 
-fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
+fn serve_alt(l: own tls.Listener, h: AltSvc[Versions]) {
     discard serve(l, h)
 }
 
@@ -87,10 +87,10 @@ fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
     // server's Alt-Svc names: what a network that drops UDP looks like.
     let hole = net.bind_udp("127.0.0.1:0") or panic("a UDP socket")
     let site = Versions{ arrived: chan int(64), release: chan ()() }
-    let alt = AltSvc[Versions]{ inner: site.copy(), value: alt_svc_value(hole.addr()) }
+    let alt = AltSvc[Versions]{ inner: site, value: alt_svc_value(hole.addr()) }
     let g = task.group()
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_alt(l, alt.copy()) } })
+    g.start(fn() { if let Some(l) = listener.take() { serve_alt(l, alt) } })
     let base = f"https://localhost:{port}"
     let mut c = trusting(dir)?
     c.http3_timeout = 300 * time.millisecond

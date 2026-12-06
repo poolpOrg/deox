@@ -23,11 +23,9 @@ import "time"
 
 // An entry of the test matrices, the same in every language: a residue
 // spread over [-0.5, 0.5).
-fn entry(i: size, j: size) -> f64 {
-    return ((i * 37 + j * 11 + 5) % 101) as f64 / 101.0 - 0.5
-}
+fn entry(i: int, j: int) -> f64 => ((i * 37 + j * 11 + 5) % 101) as f64 / 101.0 - 0.5
 
-fn matrix(n: size, kind: string) -> tensor.Tensor[f64] {
+fn matrix(n: int, kind: string) -> tensor.Tensor[f64] {
     let mut xs = List[f64].with_capacity(n * n)
     for i in 0..n {
         for j in 0..n {
@@ -39,7 +37,7 @@ fn matrix(n: size, kind: string) -> tensor.Tensor[f64] {
     return tensor.from_list(xs, [n, n])
 }
 
-fn vector(n: size) -> tensor.Tensor[f64] {
+fn vector(n: int) -> tensor.Tensor[f64] {
     let mut xs = List[f64].with_capacity(n)
     for i in 0..n { xs.push(entry(i, 3)) }
     return tensor.from_list(xs, [n])
@@ -131,7 +129,7 @@ struct Inputs {
     b: tensor.Tensor[f64]
 }
 
-fn inputs(name: string, n: size) -> Inputs {
+fn inputs(name: string, n: int) -> Inputs {
     if name == "gemm" { return Inputs{ a: matrix(n, ""), b: matrix(n, "t") } }
     if name == "gemv" { return Inputs{ a: matrix(n, ""), b: vector(n) } }
     if name == "solve" {
@@ -142,7 +140,7 @@ fn inputs(name: string, n: size) -> Inputs {
     return Inputs{ a: tensor.zeros[f64]([0]), b: tensor.zeros[f64]([0]) }
 }
 
-fn once(name: string, n: size, inp: Inputs) -> Run {
+fn once(name: string, n: int, inp: Inputs) -> Run {
     let mut big = ode.options()
     big.max_steps = 10000000
     if name == "gemm" {
@@ -182,18 +180,18 @@ fn once(name: string, n: size, inp: Inputs) -> Run {
         // One period of the Arenstorf orbit in n fixed steps.
         let ys = ode.rk4(arenstorf, 0.0, arenstorf_y0[..], arenstorf_t / n as f64, n as int)
         let mut out = [f64][]
-        for i in 0..4 { out.push(ys[n * 4 + i as size]) }
+        for i in 0..4 { out.push(ys[n * 4 + i as int]) }
         return Run{ out: out, steps: n as int, evals: 4 * n as int }
     }
     panic(f"no case {name}")
 }
 
-fn cases() -> List[(string, size)] {
-    let mut c = [(string, size)][]
-    for n in [64 as size, 256, 1024] { c.push(("gemm", n)) }
-    for n in [1024 as size, 4096] { c.push(("gemv", n)) }
-    for n in [256 as size, 1024] { c.push(("solve", n)) }
-    for n in [128 as size, 512] { c.push(("eigh", n)) }
+fn cases() -> List[(string, int)] {
+    let mut c = [(string, int)][]
+    for n in [64 as int, 256, 1024] { c.push(("gemm", n)) }
+    for n in [1024 as int, 4096] { c.push(("gemv", n)) }
+    for n in [256 as int, 1024] { c.push(("solve", n)) }
+    for n in [128 as int, 512] { c.push(("eigh", n)) }
     for name in ["arenstorf-6", "arenstorf-10", "lorenz", "robertson", "vdp"] { c.push((name.copy(), 0)) }
     c.push(("rk4", 200000))
     return c

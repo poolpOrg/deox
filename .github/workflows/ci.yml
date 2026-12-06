@@ -495,10 +495,14 @@ jobs:
           # interop tests; valgrind; python3; the Vulkan loader, which
           # a program that imports gpu links, and lavapipe, which runs
           # its kernels; GTK 4 and Xvfb, for the program that opens a
-          # window through gtk/gtk.h (docs/gui.md, step 5).
+          # window through gtk/gtk.h (docs/gui.md, step 5); i686's and
+          # armhf's gcc and C library, which TestAsmCompilers386 and
+          # #736's TestAsmCompilersArm compile linux/386's and linux/arm's
+          # asm blocks with (docs/asm.md, steps 7 and 8).
           - half: c
             packages: >-
               gcc clang libssl-dev openssl gzip b3sum tzdata python3 python3-venv
+              gcc-i686-linux-gnu libc6-dev-i386-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
               zstd lz4 xz-utils bzip2 zip unzip libarchive-tools curl nghttp2-client nghttp2-server
               libsqlite3-dev valgrind protobuf-compiler libvulkan-dev mesa-vulkan-drivers
               libgtk-4-dev xvfb xauth
@@ -702,121 +706,15 @@ jobs:
           retention-days: 7
 
   macos:
-    name: macOS (build, check, std tests, selftests)
-    # Billed at a multiple of a Linux minute: runs for a push to the
-    # `platforms` branch or main, or on every push once the repository variable
-    # CI_PLATFORMS is set to `on`.
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on') }}
-    runs-on: macos-15
-    # internal/testrun is two steps of up to 25 minutes each.
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/go
-        with:
-          name: macos
-      - name: What is installed
-        # OpenSSL is Homebrew's, which keeps it off the default path; the
-        # driver and the test runner ask `brew --prefix openssl@3` for it
-        # (or $DEOX_OPENSSL_DIR), so std/tls and the packages over it
-        # are built and tested here like the rest.
-        run: |
-          sw_vers
-          uname -a
-          cc --version
-          go version
-          brew --prefix openssl@3
-          ls "$(brew --prefix openssl@3)/lib"
-          # The tests start `openssl s_server` and hold it to closing a
-          # connection as TLS says. macOS has LibreSSL under that name,
-          # which need not; they are run against the OpenSSL the programs
-          # are linked with, whichever came first on the PATH before.
-          command -v openssl
-          openssl version
-          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
-          "$(brew --prefix openssl@3)/bin/openssl" version
-          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/probe.c"
-          cc -o "$RUNNER_TEMP/probe" "$RUNNER_TEMP/probe.c" -L"$(brew --prefix openssl@3)/lib" -lssl -lcrypto
-      - name: Vulkan, through MoltenVK
-        # Metal under Vulkan (docs/gpu.md, step 8): Homebrew's loader,
-        # which the driver finds under its prefix as it does OpenSSL,
-        # and MoltenVK, the driver the loader lists to an instance that
-        # enables VK_KHR_portability_enumeration.
-        run: |
-          brew install molten-vk vulkan-loader
-          ls "$(brew --prefix vulkan-loader)/lib"
-          ls "$(brew --prefix molten-vk)"/etc/vulkan/icd.d "$(brew --prefix)"/etc/vulkan/icd.d 2> /dev/null || true
-      - name: Build the driver
-        run: go build -o deox ./cmd/deox
-      - name: Check the standard library and the examples
-        run: |
-          status=0
-          # Every package of the library: std is laid out in packages
-          # under packages (crypto/sha256), so a directory of std/*/ may
-          # hold none of its own.
-          for unit in $(find std -name '*.dx' ! -name '*_test.dx' | sed 's|/[^/]*$||' | sort -u) examples/*.dx examples/hello; do
-            ./deox check "$unit" > /dev/null || { echo "deox check $unit failed"; status=1; }
-          done
-          exit $status
-      - name: Build and run hello
-        if: ${{ !cancelled() }}
-        run: |
-          ./deox build -o hello examples/hello/hello.dx
-          test "$(./hello)" = "hello, world"
-      - name: go test ./internal/testrun
-        if: ${{ !cancelled() }}
-        env:
-          CI_TEST_LOG: test-macos.log
-          # Valgrind does not run on macOS (TestCtValgrind), and no
-          # runner has Intel SDE (TestSha512UnderSDE).
-          ALLOW_SKIPS: '^TestCtValgrind: no valgrind|^TestSha512UnderSDE: DEOX_SDE names Intel SDE'
-        # TestCtMsan runs in the ct-msan job and nowhere else, as in
-        # scripts/test.sh's Linux jobs. TestStdPackagesEffects, the std
-        # tests again under the effects sanitizer, is the next step:
-        # with it, the package went past 20 minutes on this runner.
-        run: scripts/ci-test.sh ./internal/testrun -timeout 25m -skip '^(TestCtMsan|TestStdPackagesEffects)$'
-      - name: go test ./internal/testrun -run TestStdPackagesEffects
-        if: ${{ !cancelled() }}
-        env:
-          CI_TEST_LOG: test-macos-effects.log
-        run: scripts/ci-test.sh ./internal/testrun -timeout 25m -run '^TestStdPackagesEffects$'
-      - name: Kernels on MoltenVK
-        # docs/gpu.md's steps 4 to 7 on Metal: std/gpu's tests, which
-        # dispatch on gpu.open() and compare with gpu.cpu(), and the
-        # integer and workgroup programs of internal/gpugen/testdata.
-        # Its float and vector programs compute on f64, which Metal
-        # has none of; std/gpu's a_float_kernel_rounds_each_operation
-        # is the f32 one, which tells whether MoltenVK fused a * b + c.
-        if: ${{ !cancelled() }}
-        run: |
-          ./deox test std/gpu
-          go test ./internal/cgen -run 'TestPrograms$/(integers|workgroups)\.dx$' -v > programs.log 2>&1 || { cat programs.log; exit 1; }
-          grep -E -- '--- (PASS|SKIP|FAIL)' programs.log
-          # A skip here is a device that was not found.
-          ! grep -q -- '--- SKIP' programs.log
-      - name: The examples' selftests
-        if: ${{ !cancelled() }}
-        run: scripts/selftests.sh ./deox 2>&1 | tee selftests-macos.log
-      - name: SDL3's main thread and the game, in Cocoa windows
-        # Homebrew's SDL3, which the tests find under its prefix. Here
-        # the window is a real Cocoa one, which AppKit takes on the
-        # first thread only (docs/games.md).
-        if: ${{ !cancelled() }}
-        run: |
-          brew install sdl3
-          scripts/test.sh ci-job sdl
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-macos-log
-          path: |
-            test-macos.log
-            test-macos-effects.log
-            test-sdl.log
-            selftests-macos.log
-          retention-days: 7
+    name: macOS
+    # The job is in apple.yml, whose own run does it for a push to main
+    # or `platforms`; here for every other push and pull request once
+    # the repository variable CI_PLATFORMS is `on` (billed at a multiple
+    # of a Linux minute).
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) }}
+    uses: ./.github/workflows/apple.yml
+    with:
+      jobs: macos
 
   windows-cross:
     name: Windows, cross-built on Linux
@@ -1124,63 +1022,17 @@ jobs:
           retention-days: 7
 
   ios:
-    name: iOS (builds, and the tests in a simulator)
-    # docs/mobile.md, step 5: every example built for ios/arm64 and
-    # iossimulator/arm64 with the runner's Xcode, then std's tests and
-    # the examples' selftests run in an iPhone simulator. It reports
-    # without failing the workflow until it has been seen to pass.
-    # Like the macOS job, it runs on a macOS runner, of which a public
-    # repository has only a few: on every pull request it held the
-    # required check for an hour in the queue. It runs whole for a push
-    # to main or `platforms`, or everywhere once CI_PLATFORMS is `on`.
-    # For a pull request whose paths it tests (scripts/ci-changes.sh
-    # --jobs, as for Android), it builds the examples and the sample app
-    # for iOS, a few minutes, and leaves the simulator's half hour to
-    # main: the app's Swift against the library's C header is where a
-    # change to the C a library exports breaks it (#697, seen on main
-    # only, at #776). That part fails the pull request.
+    name: iOS
+    # The job is in apple.yml, whose own run does it whole for a push to
+    # main or `platforms`. Here, for a pull request whose paths it tests
+    # (scripts/ci-changes.sh --jobs, as for Android), its short build of
+    # the examples and the sample app (#780), which fails the pull
+    # request; and whole everywhere once CI_PLATFORMS is `on`.
     needs: changes
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms') || vars.CI_PLATFORMS == 'on' || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false') }}
-    runs-on: macos-15
-    timeout-minutes: 90
-    continue-on-error: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/go
-        with:
-          name: ios
-      - name: What is installed
-        run: |
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-path
-          xcrun --sdk iphonesimulator --show-sdk-path
-      - run: scripts/test.sh ci-job ios
-      - if: ${{ github.event_name == 'pull_request' && vars.CI_PLATFORMS != 'on' }}
-        run: scripts/test.sh ci-job ios-app-build
-      - name: Boot an iPhone simulator
-        if: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
-        run: |
-          set -eu
-          udid=$(xcrun simctl list devices available | grep -m1 -E '^ +iPhone' | grep -oE '[0-9A-F-]{36}')
-          echo "booting $udid"
-          xcrun simctl bootstatus "$udid" -b
-      - if: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
-        run: scripts/test.sh ci-job ios-simulator
-      # docs/mobile.md, step 6: the sample app built with xcodebuild for
-      # a device and the simulator, and its XCTest run in the simulator.
-      - if: ${{ github.event_name != 'pull_request' || vars.CI_PLATFORMS == 'on' }}
-        run: scripts/test.sh ci-job ios-app
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-ios-log
-          path: |
-            test-*.log
-            selftests-ios.log
-            examples/mobile/ios/build/derived/Logs/
-          retention-days: 7
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (vars.CI_PLATFORMS == 'on' && !(github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'platforms')) || github.event_name == 'pull_request' && needs.changes.outputs.ios != 'false') }}
+    uses: ./.github/workflows/apple.yml
+    with:
+      jobs: ios
 
   linux-arm64:
     name: Linux arm64 (all but the driver and the backends, ${{ matrix.shard }}/3)

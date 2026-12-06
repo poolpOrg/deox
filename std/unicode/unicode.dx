@@ -24,7 +24,7 @@ let none: u32 = 0xFFFFFFFF
 // Whether c is in a class table (tables.dx describes the entries).
 fn in_class(t: []u64, c: u32) -> bool {
     let x = c as u64
-    let mut lo: size = 0
+    let mut lo: int = 0
     let mut hi = t.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
@@ -45,7 +45,7 @@ fn in_class(t: []u64, c: u32) -> bool {
 // What a table of case runs maps c to, or none.
 fn find_run(t: []u64, c: u32) -> u32 {
     let x = c as u64
-    let mut lo: size = 0
+    let mut lo: int = 0
     let mut hi = t.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
@@ -114,8 +114,8 @@ pub fn title(r: rune) -> rune {
 /// the Kelvin sign U+212A, and that gives 'K'.
 pub fn simple_fold(r: rune) -> rune {
     let x = r as u32 as u64
-    let mut lo: size = 0
-    let mut hi: size = fold_orbits.len()
+    let mut lo: int = 0
+    let mut hi: int = fold_orbits.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = fold_orbits[mid]
@@ -181,30 +181,24 @@ pub fn is_space(r: rune) -> bool {
 
 /// Whether r is punctuation (category P). The symbols are not: '+',
 /// '$', '<' and '^' are in is_symbol.
-pub fn is_punct(r: rune) -> bool {
-    return in_class(punct_ranges[..], r as u32)
-}
+pub fn is_punct(r: rune) -> bool => in_class(punct_ranges[..], r as u32)
 
 /// Whether r is a symbol (category S): mathematical, currency,
 /// modifier and other symbols.
-pub fn is_symbol(r: rune) -> bool {
-    return in_class(symbol_ranges[..], r as u32)
-}
+pub fn is_symbol(r: rune) -> bool => in_class(symbol_ranges[..], r as u32)
 
 /// Whether r is a control character (category Cc).
-pub fn is_control(r: rune) -> bool {
-    return in_class(control_ranges[..], r as u32)
-}
+pub fn is_control(r: rune) -> bool => in_class(control_ranges[..], r as u32)
 
 // ---------------------------------------------------------------------
 // Strings
 
 /// The rune at byte offset i of s and its length in bytes; an invalid
 /// or truncated sequence is U+FFFD taking one byte (SPEC §5.2).
-pub fn decode_rune(s: string, i: size) -> (rune, size) {
+pub fn decode_rune(s: string, i: int) -> (rune, int) {
     let b0 = s[i] as u32
     if b0 < 0x80 { return (b0 as rune, 1) }
-    let mut need: size = 0
+    let mut need: int = 0
     let mut cp: u32 = 0
     let mut min: u32 = 0
     if b0 >= 0xC2 && b0 <= 0xDF {
@@ -278,7 +272,7 @@ let to_title_case: int = 2
 // changing case must not destroy the ones that are not text.
 fn convert(s: string, mode: int) -> string {
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let b = s[i]
         if b < 0x80 {
@@ -316,25 +310,19 @@ fn convert(s: string, mode: int) -> string {
 /// no single upper-case rune written out, so a sharp s becomes "SS"
 /// and the ligature U+FB01 becomes "FI". Bytes that are not UTF-8 pass
 /// through.
-pub fn to_upper(s: string) -> string {
-    return convert(s, to_upper_case)
-}
+pub fn to_upper(s: string) -> string => convert(s, to_upper_case)
 
 /// s in lower case: every rune mapped by lower. No mapping depends on
 /// context, so a sigma at the end of a word becomes U+03C3 like any
 /// other and not the final form U+03C2. Bytes that are not UTF-8 pass
 /// through.
-pub fn to_lower(s: string) -> string {
-    return convert(s, to_lower_case)
-}
+pub fn to_lower(s: string) -> string => convert(s, to_lower_case)
 
 /// s with every rune in title case, which is upper case except for
 /// the double letters (see title); a sharp s becomes "Ss". This maps
 /// every rune, as to_upper does; it does not find the words of s and
 /// capitalise their first letters.
-pub fn to_title(s: string) -> string {
-    return convert(s, to_title_case)
-}
+pub fn to_title(s: string) -> string => convert(s, to_title_case)
 
 // Whether two different runes are equal under simple case folding.
 fn fold_equal(a: rune, b: rune) -> bool {
@@ -357,8 +345,8 @@ fn fold_equal(a: rune, b: rune) -> bool {
 /// "STRASSE", and nothing is normalised. Bytes that are not UTF-8 are
 /// equal only to the same bytes.
 pub fn equal_fold(a: string, b: string) -> bool {
-    let mut i: size = 0
-    let mut j: size = 0
+    let mut i: int = 0
+    let mut j: int = 0
     while i < a.len() && j < b.len() {
         let x = a[i]
         let y = b[j]

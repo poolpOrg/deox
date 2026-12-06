@@ -3,13 +3,9 @@
 // answers for cases this file draws again (scripts/bigint_vectors.py).
 // internal/cgen compares random operations with a running python3.
 
-fn n(s: string) -> Int {
-    return parse(s) or panic(f"not a number: {s}")
-}
+fn n(s: string) -> Int => parse(s) or panic(f"not a number: {s}")
 
-fn h(s: string) -> Int {
-    return parse_hex(s) or panic(f"not hex: {s}")
-}
+fn h(s: string) -> Int => parse_hex(s) or panic(f"not hex: {s}")
 
 @test fn construction() {
     assert(zero().is_zero() && one().sign() == 1 && from_int(-5).sign() == -1, "signs")
@@ -96,8 +92,8 @@ fn fails(s: string, base: int) -> bool {
     assert(a.compare(b) == -1 && b.compare(a) == 1 && a.compare(a) == 0, "compare")
     assert(n("-2") < n("-1") && n("-1") < zero() && zero() < one() && one().shl(64) > one().shl(63), "the order")
     let mut m = [Int, string]{}
-    m.insert(a.copy(), "minus")
-    m.insert(b.copy(), "plus")
+    m.insert(a, "minus")
+    m.insert(b, "plus")
     m.insert(b.sub(one()).add(one()), "again")
     assert(m.len() == 2 && (m.get(b) or "") == "again" && (m.get(a) or "") == "minus", "a Map key")
     assert(a.hash() == b.neg().hash() && zero().hash() == n("-0").hash(), "equal numbers hash alike")
@@ -158,7 +154,7 @@ fn fails(s: string, base: int) -> bool {
     assert(s.len() == 9131 && s[..24] == "414935960343785408555686" && s[s.len() - 760..s.len() - 740] == "42487204249600000000", "3000! has 9131 digits")
     assert(sum_of(s) == 0x4370473f107ecdb5, "all of them Python's")
     // And down again by division.
-    let mut g = f.copy()
+    let mut g = f
     let mut i = 3000
     while i > 100 {
         let (q, r) = g.div_rem(from_int(i))
@@ -566,7 +562,7 @@ fn none[T](o: T?) -> bool {
     }
 }
 
-fn some[T](o: T?) -> bool { return !none(o) }
+fn some[T](o: T?) -> bool => !none(o)
 
 fn bad[T, E](r: Result[T, E]) -> bool {
     return match r {

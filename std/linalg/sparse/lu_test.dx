@@ -139,26 +139,20 @@ fn ramp(n: int) -> List[f64] {
     let rhs = ramp(100)
     match cg(a, rhs[..], none(), tol(1e-12, 0.0).max_iter(5)) {
         Ok(_)  => panic("five iterations converged")
-        Err(e) => {
-            assert(strings_start(e.message(), "sparse: no convergence in 5 iterations: the residual's norm is "), e.message())
-        }
+        Err(e) => assert(strings_start(e.message(), "sparse: no convergence in 5 iterations: the residual's norm is "), e.message())
     }
     let z = cg(a, zeros(100)[..], none(), tol(1e-12, 0.0)) or panic("b = 0")
     assert(z.iterations == 0 && z.x[7] == 0.0, "b = 0 is x = 0")
 }
 
-fn strings_start(s: string, p: string) -> bool {
-    return s.len() >= p.len() && s[..p.len()] == p
-}
+fn strings_start(s: string, p: string) -> bool => s.len() >= p.len() && s[..p.len()] == p
 
 // The 1-D Laplacian of n, given only by its product.
 struct Rod {
     len: int
 }
 
-fn (r: Rod) n() -> int {
-    return r.len
-}
+fn (r: Rod) n() -> int => r.len
 
 fn (r: Rod) apply(x: []f64, y: mut []f64) {
     for i in 0..r.len {

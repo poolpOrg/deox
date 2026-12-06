@@ -17,7 +17,7 @@ pub fn rational_roots(f: Poly[rational.Rational]) -> List[rational.Rational] {
     return out
 }
 
-fn q(n: int) -> rational.Rational { return rational.from_int(n) }
+fn q(n: int) -> rational.Rational => rational.from_int(n)
 
 /// The square-free part of f, with integer coefficients: the same roots,
 /// each simple.
@@ -28,9 +28,7 @@ fn simple(f: Poly[rational.Rational]) -> Poly[bigint.Int] {
     return h
 }
 
-fn eval_q(h: Poly[bigint.Int], x: rational.Rational) -> rational.Rational {
-    return to_q(h).eval(x)
-}
+fn eval_q(h: Poly[bigint.Int], x: rational.Rational) -> rational.Rational => to_q(h).eval(x)
 
 /// The number of sign changes in the coefficients of (1 + x)^n h((a + b
 /// x) / (1 + x)), which bounds, and when 0 or 1 is, the number of roots
@@ -75,7 +73,7 @@ pub fn real_roots(f: Poly[rational.Rational]) -> List[(rational.Rational, ration
     }
     let bound = m + q(1)
     let mut work = [(rational.Rational, rational.Rational)][]
-    work.push((-bound, bound.copy()))
+    work.push((-bound, bound))
     while work.len() > 0 {
         let (a, b) = work.pop() or panic("unreachable")
         let v = descartes(h, a, b)
@@ -85,8 +83,8 @@ pub fn real_roots(f: Poly[rational.Rational]) -> List[(rational.Rational, ration
             continue
         }
         let mid = (a + b) / q(2)
-        if eval_q(h, mid).is_zero() { out.push((mid.copy(), mid.copy())) }
-        work.push((a, mid.copy()))
+        if eval_q(h, mid).is_zero() { out.push((mid, mid)) }
+        work.push((a, mid))
         work.push((mid, b))
     }
     out.sort(fn(x, y) { return x.0 < y.0 })
@@ -100,11 +98,11 @@ pub fn real_roots(f: Poly[rational.Rational]) -> List[(rational.Rational, ration
 pub fn refine(f: Poly[rational.Rational], iv: (rational.Rational, rational.Rational), eps: rational.Rational) -> (rational.Rational, rational.Rational) {
     if eps.sign() <= 0 { panic(f"poly: refine needs a width above zero, not {eps}") }
     let h = simple(f)
-    let mut a = iv.0.copy()
-    let mut b = iv.1.copy()
+    let mut a = iv.0
+    let mut b = iv.1
     while b - a > eps {
         let mid = (a + b) / q(2)
-        if eval_q(h, mid).is_zero() { return (mid.copy(), mid) }
+        if eval_q(h, mid).is_zero() { return (mid, mid) }
         if descartes(h, a, mid) == 1 { b = mid } else { a = mid }
     }
     return (a, b)

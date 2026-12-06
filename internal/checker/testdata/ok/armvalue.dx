@@ -1,9 +1,7 @@
 // A block in value position that ends in an if with an else yields
 // that if's value, like one that ends in a match.
 
-fn name(n: int) -> string {
-    return f"n{n}"
-}
+fn name(n: int) -> string => f"n{n}"
 
 fn pick(o: Option[int], big: bool) -> string {
     let s = match o {

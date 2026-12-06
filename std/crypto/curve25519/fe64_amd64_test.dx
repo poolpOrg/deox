@@ -6,9 +6,7 @@
 import "internal/cpu"
 import "strings"
 
-fn has_adx() -> bool {
-    return cpu.adx() && cpu.bmi2()
-}
+fn has_adx() -> bool => cpu.adx() && cpu.bmi2()
 
 fn fe64_of(b: [32]u8) -> Fe64 {
     let mut s = [32]Secret[u8]{}
@@ -16,14 +14,10 @@ fn fe64_of(b: [32]u8) -> Fe64 {
     return fe64_from_bytes(s)
 }
 
-fn fe64_hex(f: Fe64) -> string {
-    return hex32(fe64_to_bytes(f))
-}
+fn fe64_hex(f: Fe64) -> string => hex32(fe64_to_bytes(f))
 
 // An element from four words, below 2^256: the form a sum leaves.
-fn fe64_words(w: [4]u64) -> Fe64 {
-    return Fe64{ v: [w[0], w[1], w[2], w[3]] }
-}
+fn fe64_words(w: [4]u64) -> Fe64 => Fe64{ v: [w[0], w[1], w[2], w[3]] }
 
 // The 32 bytes of u as four words, the top bit kept: a point is carried
 // in a Fe64 only for a List to hold it.
@@ -34,9 +28,7 @@ fn raw64(u: [32]u8) -> Fe64 {
 }
 
 // The same element in radix 2^51, from its canonical bytes.
-fn fe_of64(f: Fe64) -> Fe {
-    return fe_from_bytes(fe64_to_bytes(f))
-}
+fn fe_of64(f: Fe64) -> Fe => fe_from_bytes(fe64_to_bytes(f))
 
 @test fn fe64_against_python() {
     if !has_adx() { return }

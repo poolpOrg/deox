@@ -2,7 +2,7 @@ pub struct Graph {
     edges: Map[string, List[string]]
 }
 
-pub fn Graph.new() -> Graph { return Graph{ edges: [string, List[string]]{} } }
+pub fn Graph.new() -> Graph => Graph{ edges: [string, List[string]]{} }
 
 fn (g: mut Graph) add(a: string, b: string) {
     g.edges.upsert(a.copy(), [string][], fn(l) { l.push(b.copy()) })

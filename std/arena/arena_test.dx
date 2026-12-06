@@ -122,9 +122,7 @@ fn root_of(v: borrow Vertex) -> int {
     }
 }
 
-fn visit(v: borrow Vertex) {
-    v.seen += 1
-}
+fn visit(v: borrow Vertex) => v.seen += 1
 
 @test fn mut_fields_make_cycles() {
     with a = new() {

@@ -13,13 +13,9 @@ import "sync"
 import "task"
 import "time"
 
-fn hx(s: string) -> string {
-    return hex.decode(s) or panic(f"hex {s}")
-}
+fn hx(s: string) -> string => hex.decode(s) or panic(f"hex {s}")
 
-fn field(n: string, v: string) -> Field {
-    return Field{ name: n.copy(), value: v.copy() }
-}
+fn field(n: string, v: string) -> Field => Field{ name: n, value: v }
 
 @test fn rfc_9204s_section_without_a_dynamic_table_decodes() {
     // Appendix B.1: :path=/index.html as a literal with a static name.
@@ -188,9 +184,7 @@ fn start_server(t: Tls) -> (quic.Listener, Echo, task.Group) {
     return (l, h, g)
 }
 
-fn url_of(l: quic.Listener, path: string) -> string {
-    return f"https://{l.addr()}{path}"
-}
+fn url_of(l: quic.Listener, path: string) -> string => f"https://{l.addr()}{path}"
 
 @test fn requests_and_responses_between_two_ends() {
     let t = tls()
@@ -243,9 +237,7 @@ fn url_of(l: quic.Listener, path: string) -> string {
 }
 
 // A raw QUIC connection to a server, for what a peer sends wrong.
-fn raw(t: Tls, l: quic.Listener) -> quic.Conn {
-    return quic.dial(l.addr(), client_cfg(t)) or panic("dial")
-}
+fn raw(t: Tls, l: quic.Listener) -> quic.Conn => quic.dial(l.addr(), client_cfg(t)) or panic("dial")
 
 fn closed_with(c: quic.Conn, code: u64, what: string) {
     // The server's close comes in within a moment.
@@ -359,7 +351,7 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     let h = Echo{ seen: sync.atomic(0) }
     let g = task.group()
     let (sl, sh) = (l.copy(), h.copy())
-    g.start(fn() { serve_limited(sl.copy(), sh.copy(), lim.copy()) })
+    g.start(fn() { serve_limited(sl.copy(), sh.copy(), lim) })
     // :method GET, :scheme https and :path / from the static table, and
     // :authority from entry 0 of the dynamic table, which is not there yet.
     let section = hx("0200d1d7c180")
@@ -396,6 +388,6 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     l.close()
 }
 
-fn serve_limited(l: own quic.Listener, h: own Echo, lim: own Limits) {
+fn serve_limited(l: own quic.Listener, h: own Echo, lim: Limits) {
     discard Server{ limits: lim }.serve(l, h)
 }

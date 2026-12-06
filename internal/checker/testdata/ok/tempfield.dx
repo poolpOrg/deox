@@ -26,9 +26,7 @@ struct Guard {
     log: ref mut List[string]
 }
 
-fn (g: own Guard) drop() {
-    g.log.push(f"drop {g.name}")
-}
+fn (g: own Guard) drop() => g.log.push(f"drop {g.name}")
 
 fn make(n: int) -> Reply {
     return Reply{ status: 200, body: strings.repeat("x", n), extra: strings.repeat("e", n + 1) }
@@ -50,21 +48,15 @@ fn outer(n: int) -> Outer {
     return Outer{ name: strings.repeat("n", n), inner: make(n), tags: tags }
 }
 
-fn tup(n: int) -> (string, string, int) {
-    return (strings.repeat("a", n), strings.repeat("b", n + 1), 7)
-}
+fn tup(n: int) -> (string, string, int) => (strings.repeat("a", n), strings.repeat("b", n + 1), 7)
 
-fn pair[T: copyable](x: T) -> Pair[T] {
-    return Pair[T]{ left: x.copy(), right: x.copy() }
-}
+fn pair[T: copyable](x: T) -> Pair[T] => Pair[T]{ left: x.copy(), right: x.copy() }
 
-fn right_of[T: copyable](x: T) -> T {
-    return pair(x).right
-}
+fn right_of[T: copyable](x: T) -> T => pair(x).right
 
-fn of_call(n: int) -> string { return make(n).body }
+fn of_call(n: int) -> string => make(n).body
 
-fn of_try(n: int) -> Result[string, string] { return Ok(maker(n)?.body) }
+fn of_try(n: int) -> Result[string, string] => Ok(maker(n)?.body)
 
 fn of_block(n: int) -> string {
     return {
@@ -73,7 +65,7 @@ fn of_block(n: int) -> string {
     }.body
 }
 
-fn of_if(n: int, c: bool) -> string { return (if c { make(n) } else { make(n + 1) }).body }
+fn of_if(n: int, c: bool) -> string => (if c { make(n) } else { make(n + 1) }).body
 
 fn of_match(n: int) -> string {
     return (match makeo(n) {
@@ -82,17 +74,17 @@ fn of_match(n: int) -> string {
     }).extra
 }
 
-fn of_or(n: int) -> string { return (makeo(n) or make(1)).extra }
+fn of_or(n: int) -> string => (makeo(n) or make(1)).extra
 
-fn of_tuple(n: int) -> string { return tup(n).1 }
+fn of_tuple(n: int) -> string => tup(n).1
 
 fn of_literal(n: int) -> string {
     return Reply{ status: 1, body: strings.repeat("q", n), extra: "zz".copy() }.body
 }
 
-fn nested(n: int) -> string { return outer(n).inner.extra }
+fn nested(n: int) -> string => outer(n).inner.extra
 
-fn nested_tuple(n: int) -> string { return (make(n), outer(n)).1.inner.body }
+fn nested_tuple(n: int) -> string => (make(n), outer(n)).1.inner.body
 
 fn field_then_try(n: int) -> Option[string] {
     let p = Pair[Option[string]]{ left: Some(strings.repeat("l", n)), right: None }
@@ -101,7 +93,7 @@ fn field_then_try(n: int) -> Option[string] {
     return Some((if n > 0 { q } else { Pair[Option[string]]{ left: None, right: None } }).right?)
 }
 
-fn into(s: own string) -> int { return s.len() }
+fn into(s: own string) -> int => s.len()
 
 fn of_guard(log: ref mut List[string]) -> string {
     // A type with a destructor is not taken apart: its field is a

@@ -13,7 +13,7 @@ pub fn random_prime(bits: int) -> bigint.Int {
     while true {
         let mut x = bigint.random_bits(bits).with_bit(bits - 1, true)
         if bits > 2 { x = x.with_bit(0, true) }
-        if is_prime(x.copy()) { return x }
+        if is_prime(x) { return x }
     }
     return bigint.zero()
 }

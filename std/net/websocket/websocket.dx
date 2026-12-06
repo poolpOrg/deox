@@ -325,9 +325,7 @@ pub fn (s: Sender) write_text(data: string) -> ()! {
 }
 
 /// Writes a binary message.
-pub fn (s: Sender) write_binary(data: string) -> ()! {
-    return s.message(op_binary, data)
-}
+pub fn (s: Sender) write_binary(data: string) -> ()! => s.message(op_binary, data)
 
 /// Writes a message of either kind.
 pub fn (s: Sender) write(m: Message) -> ()! {
@@ -344,15 +342,11 @@ fn (s: Sender) control(opcode: u8, data: string) -> ()! {
 
 /// Sends a ping carrying data, 125 bytes at most. The peer's pong is
 /// taken in by the task that reads, and counted: Conn.pongs.
-pub fn (s: Sender) ping(data: string) -> ()! {
-    return s.control(op_ping, data)
-}
+pub fn (s: Sender) ping(data: string) -> ()! => s.control(op_ping, data)
 
 /// Sends a pong nobody asked for, which a peer may use as a sign of
 /// life. Pings are answered without this.
-pub fn (s: Sender) pong(data: string) -> ()! {
-    return s.control(op_pong, data)
-}
+pub fn (s: Sender) pong(data: string) -> ()! => s.control(op_pong, data)
 
 // Whether a close code may be given to close: what an application may
 // say, which leaves out the codes the protocol keeps for itself.
@@ -408,14 +402,10 @@ fn (s: Sender) writer(opcode: u8) -> MessageWriter! {
 }
 
 /// Starts a text message written in parts.
-pub fn (s: Sender) text_writer() -> MessageWriter! {
-    return s.writer(op_text)
-}
+pub fn (s: Sender) text_writer() -> MessageWriter! => s.writer(op_text)
 
 /// Starts a binary message written in parts.
-pub fn (s: Sender) binary_writer() -> MessageWriter! {
-    return s.writer(op_binary)
-}
+pub fn (s: Sender) binary_writer() -> MessageWriter! => s.writer(op_binary)
 
 // Sends one frame of the message; last ends it.
 fn (w: mut MessageWriter) part(data: string, last: bool) -> ()! {
@@ -425,7 +415,7 @@ fn (w: mut MessageWriter) part(data: string, last: bool) -> ()! {
     let packed = w.packed
     let tx = w.tx.copy()
     let sent = tx.box.get(fn(b) -> bool! {
-        let mut payload = data.copy()
+        let mut payload = data
         if packed {
             payload = b.packer.part(data)
             if last { payload = payload + b.packer.finish() }
@@ -442,9 +432,7 @@ fn (w: mut MessageWriter) part(data: string, last: bool) -> ()! {
 
 /// Writes the next part of the message as one frame. A text message's
 /// parts may cut a character in two; the whole must be UTF-8.
-pub fn (w: mut MessageWriter) write(data: string) -> ()! {
-    return w.part(data, false)
-}
+pub fn (w: mut MessageWriter) write(data: string) -> ()! => w.part(data, false)
 
 /// Ends the message. A writer that is dropped without it leaves the
 /// message unfinished, and the connection of no use for another.
@@ -542,7 +530,7 @@ fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed
         max_message: opts.max_message,
         max_frame: opts.max_frame,
         close_timeout: opts.close_timeout,
-        proto: proto.copy(),
+        proto: proto,
         compressed: compressed,
         buf: "",
         pos: 0,
@@ -563,60 +551,38 @@ fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed
 }
 
 /// Runs when a Conn goes out of scope: the connection is closed.
-pub fn (c: own Conn) drop() {
-    c.raw.close()
-}
+pub fn (c: own Conn) drop() => c.raw.close()
 
 /// The subprotocol the handshake agreed on; "" for none.
-pub fn (c: Conn) subprotocol() -> string {
-    return c.proto.copy()
-}
+pub fn (c: Conn) subprotocol() -> string => c.proto
 
 /// Whether the handshake agreed on permessage-deflate.
-pub fn (c: Conn) is_compressed() -> bool {
-    return c.compressed
-}
+pub fn (c: Conn) is_compressed() -> bool => c.compressed
 
 /// How many pongs the peer has sent, as far as read has seen.
-pub fn (c: Conn) pongs() -> int {
-    return c.pong_count.load()
-}
+pub fn (c: Conn) pongs() -> int => c.pong_count.load()
 
 /// The writing side as a handle of its own, for the tasks that write
 /// while this one reads.
-pub fn (c: Conn) sender() -> Sender {
-    return c.tx.copy()
-}
+pub fn (c: Conn) sender() -> Sender => c.tx.copy()
 
 /// Writes a text message: Sender.write_text.
-pub fn (c: Conn) write_text(data: string) -> ()! {
-    return c.tx.write_text(data)
-}
+pub fn (c: Conn) write_text(data: string) -> ()! => c.tx.write_text(data)
 
 /// Writes a binary message: Sender.write_binary.
-pub fn (c: Conn) write_binary(data: string) -> ()! {
-    return c.tx.write_binary(data)
-}
+pub fn (c: Conn) write_binary(data: string) -> ()! => c.tx.write_binary(data)
 
 /// Writes a message of either kind.
-pub fn (c: Conn) write(m: Message) -> ()! {
-    return c.tx.write(m)
-}
+pub fn (c: Conn) write(m: Message) -> ()! => c.tx.write(m)
 
 /// Sends a ping: Sender.ping.
-pub fn (c: Conn) ping(data: string) -> ()! {
-    return c.tx.ping(data)
-}
+pub fn (c: Conn) ping(data: string) -> ()! => c.tx.ping(data)
 
 /// Starts a text message written in parts: Sender.text_writer.
-pub fn (c: Conn) text_writer() -> MessageWriter! {
-    return c.tx.text_writer()
-}
+pub fn (c: Conn) text_writer() -> MessageWriter! => c.tx.text_writer()
 
 /// Starts a binary message written in parts: Sender.binary_writer.
-pub fn (c: Conn) binary_writer() -> MessageWriter! {
-    return c.tx.binary_writer()
-}
+pub fn (c: Conn) binary_writer() -> MessageWriter! => c.tx.binary_writer()
 
 // More bytes from the peer, behind what is not parsed yet.
 fn (c: mut Conn) fill(stop: chan ()) -> ()! {
@@ -706,7 +672,7 @@ fn (c: mut Conn) fail(e: own Error) -> Error {
     let code = code_for(e)
     if code != 0 { discard c.tx.say_close(code, "") }
     c.raw.close()
-    c.failed = Some(e.copy())
+    c.failed = Some(e)
     return e
 }
 
@@ -734,7 +700,7 @@ fn (c: mut Conn) closed_by_peer(payload: string) -> Error {
     discard c.tx.say_close(if code == no_status { normal } else { code }, "")
     c.hang_up()
     let e = Error.Closed(code: code, reason: reason)
-    c.failed = Some(e.copy())
+    c.failed = Some(e)
     return e
 }
 
@@ -789,19 +755,17 @@ fn (c: mut Conn) take(h: Header, payload: string) -> Message?! {
 /// connection with a close frame that says so. Once a read has failed
 /// for any of these, every later one fails the same way.
 pub fn (c: mut Conn) read() -> Message! {
-    let never = c.tx.never.copy()
+    let never = c.tx.never
     return c.read_until(never)
 }
 
 /// read, given up with Cancelled once ctx is done. Nothing is lost:
 /// the next read goes on where this one stopped.
-pub fn (c: mut Conn) read_ctx(ctx: context.Context) -> Message! {
-    return c.read_until(ctx.done())
-}
+pub fn (c: mut Conn) read_ctx(ctx: context.Context) -> Message! => c.read_until(ctx.done())
 
 /// read, given up with Cancelled once stop receives or closes.
 pub fn (c: mut Conn) read_until(stop: chan ()) -> Message! {
-    if let Some(e) = c.failed { return Err(e.copy()) }
+    if let Some(e) = c.failed { return Err(e) }
     loop {
         let (h, payload) = match c.next_frame(stop) {
             Ok(frame) => frame
@@ -810,7 +774,7 @@ pub fn (c: mut Conn) read_until(stop: chan ()) -> Message! {
         if h.opcode == op_close { return Err(c.closed_by_peer(payload)) }
         match c.take(h, payload) {
             Ok(done) => {
-                if let Some(m) = done { return Ok(m.copy()) }
+                if let Some(m) = done { return Ok(m) }
             }
             Err(e)   => return Err(c.fail(e))
         }
@@ -853,9 +817,7 @@ pub fn (c: own Conn) close(code: int, reason: string) -> ()! {
 let guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 // The Sec-WebSocket-Accept that answers a Sec-WebSocket-Key.
-fn accept_key(key: string) -> string {
-    return base64.encode(sha1.sum(key + guid))
-}
+fn accept_key(key: string) -> string => base64.encode(sha1.sum(key + guid))
 
 // The members of a header that is a comma-separated list, across its
 // repetitions, in lower case.
@@ -870,9 +832,7 @@ fn list_of(h: http.Headers, name: string) -> List[string] {
     return out
 }
 
-fn refused(status: int, what: string) -> Error {
-    return Handshake(status: status, what: what.copy())
-}
+fn refused(status: int, what: string) -> Error => Handshake(status: status, what: what)
 
 // Whether an Origin may open a connection: the request's own host
 // may, and whatever the options list.
@@ -884,7 +844,7 @@ fn origin_allowed(origin: string, host: string, opts: Options) -> bool {
     }
     let u = url.parse(origin) or return false
     if u.host.len() == 0 { return false }
-    let authority = if u.port == 0 { u.host.copy() } else { f"{u.host}:{u.port}" }
+    let authority = if u.port == 0 { u.host } else { f"{u.host}:{u.port}" }
     return authority == strings.to_lower(host)
 }
 
@@ -904,7 +864,7 @@ pub struct Pending {
 /// handler gives the Pending to another task and returns.
 pub fn (p: own Pending) wait() -> Conn? {
     let raw = p.taking.wait()?
-    return Some(connect(raw, true, p.opts, p.proto, p.agreed.copy()))
+    return Some(connect(raw, true, p.opts, p.proto, p.agreed))
 }
 
 /// Checks that req asks for a WebSocket connection that opts allows,
@@ -943,7 +903,7 @@ pub fn accept(req: http.Request, opts: Options) -> (http.Response, Pending)! {
     let origins = req.headers.get_all("Origin")
     if origins.len() > 1 { return Err(refused(400, "more than one Origin")) }
     if let Some(origin) = origins.get(0) {
-        if !origin_allowed(origin, req.headers.get("Host") or "", opts) { return Err(Origin(origin: origin.copy())) }
+        if !origin_allowed(origin, req.headers.get("Host") or "", opts) { return Err(Origin(origin: origin)) }
     }
     let mut resp = http.response(101, "")
     resp.headers.set("Upgrade", "websocket")
@@ -953,7 +913,7 @@ pub fn accept(req: http.Request, opts: Options) -> (http.Response, Pending)! {
     let offered = list_of_exact(req.headers, "Sec-WebSocket-Protocol")
     for mine in opts.subprotocols {
         if offered.contains(mine) {
-            proto = mine.copy()
+            proto = mine
             break
         }
     }
@@ -971,7 +931,7 @@ pub fn accept(req: http.Request, opts: Options) -> (http.Response, Pending)! {
         }
     }
     let taking = resp.take_over()
-    return Ok((resp, Pending{ taking: taking, opts: opts.copy(), proto: proto, agreed: agreed }))
+    return Ok((resp, Pending{ taking: taking, opts: opts, proto: proto, agreed: agreed }))
 }
 
 // list_of, keeping case: subprotocol names are compared as written.
@@ -986,7 +946,7 @@ fn list_of_exact(h: http.Headers, name: string) -> List[string] {
     return out
 }
 
-fn serve_with[F: fn(own Conn) + shareable + copyable](p: own Pending, f: own F) {
+fn serve_with[F: fn(own Conn) + shareable + copyable](p: Pending, f: own F) {
     let conn = p.wait() or return
     f(conn)
 }
@@ -1008,7 +968,7 @@ pub fn upgrade[F: fn(own Conn) + shareable + copyable](req: http.Request, opts: 
             let mut slot = Some(pending)
             tasks.start(fn() {
                 if held.is_cancelled() { return }
-                if let Some(p) = slot.take() { serve_with(p, f.copy()) }
+                if let Some(p) = slot.take() { serve_with(p, f) }
             })
             return resp
         }
@@ -1055,7 +1015,7 @@ fn handshake_failed(e: http.Error) -> Error {
     return match e {
         Io(err) => match err {
             Cancelled => Cancelled
-            _         => Io(err: err.copy())
+            _         => Io(err: err)
         }
         _       => Handshake(status: 0, what: e.message())
     }
@@ -1065,7 +1025,7 @@ fn handshake_failed(e: http.Error) -> Error {
 fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -> Conn! {
     // The request goes out through http, which refuses a header that
     // could be read as two.
-    let mut as_http = u.copy()
+    let mut as_http = u
     as_http.scheme = if u.scheme == "wss" { "https" } else { "http" }
     as_http.fragment = ""
     let key = base64.encode(rand.bytes(16))
@@ -1079,10 +1039,10 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
     }
     if opts.subprotocols.len() > 0 { headers.add("Sec-WebSocket-Protocol", strings.join(opts.subprotocols, ", ")) }
     if opts.compression { headers.add("Sec-WebSocket-Extensions", offer_header(opts.no_context_takeover)) }
-    let extra = opts.headers.copy()
+    let extra = opts.headers
     let mut bad = ""
     extra.each(fn(name, value) {
-        if reserved(name) { bad = name.copy() }
+        if reserved(name) { bad = name }
     })
     if bad.len() > 0 { return Err(Invalid(what: f"header {bad} belongs to the handshake")) }
     for name in header_names(extra) {
@@ -1113,7 +1073,7 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
     if protos.len() > 1 { return Err(refused(0, "more than one subprotocol")) }
     if let Some(p) = protos.get(0) {
         if !opts.subprotocols.contains(p) { return Err(refused(0, f"a subprotocol that was not offered: {p}")) }
-        proto = p.copy()
+        proto = p
     }
     let mut agreed: Agreed? = None
     let answers = parse_extensions(resp.headers.get_all("Sec-WebSocket-Extensions")) or return Err(refused(0, "bad Sec-WebSocket-Extensions"))
@@ -1148,9 +1108,7 @@ fn header_names(h: http.Headers) -> List[string] {
 /// within opts.handshake_timeout, past which it fails with Timeout. A
 /// wss:// URL is refused with an error that names the `wss` package,
 /// whose dial takes both schemes.
-pub fn dial(target: string, opts: Options) -> Conn! {
-    return dial_ctx(context.background(), target, opts)
-}
+pub fn dial(target: string, opts: Options) -> Conn! => dial_ctx(context.background(), target, opts)
 
 /// dial, given up with Cancelled once ctx is done.
 pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Conn! {

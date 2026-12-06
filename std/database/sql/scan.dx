@@ -71,4 +71,4 @@ pub fn (r: mut Rows) scan_all[T: fields[int | i64 | f64 | bool | string | dec.De
 // n as an int, which is 64 bits wide as i64 is; int is this package's
 // constructor of a Value, and the conversion is reached through a
 // type, where the name is the type's.
-fn narrow[N: numeric](n: i64) -> N { return n as N }
+fn narrow[N: numeric](n: i64) -> N => n as N

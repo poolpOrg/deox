@@ -3,10 +3,10 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn length(s: string) -> size { return s.len() }           // borrows s
-fn append(buf: mut string, s: string) { buf.push(s) }     // lent to change it
-fn consume(s: own string) -> size { return s.len() }      // moved in
-fn first(xs: []string) -> borrow string { return xs[0] }  // a borrow out of xs
+fn length(s: string) -> int => s.len()                // borrows s
+fn append(buf: mut string, s: string) => buf.push(s)  // lent to change it
+fn consume(s: own string) -> int => s.len()           // moved in
+fn first(xs: []string) -> borrow string => xs[0]      // a borrow out of xs
 
 fn main() {
     let s = "hello"

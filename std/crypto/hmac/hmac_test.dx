@@ -28,9 +28,7 @@ import "strings"
     assert(!equal(a, a[..31]), "different length")
 }
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("the vector is hex")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("the vector is hex")
 
 @test fn rfc4231_cases() {
     for i in 0..rfc4231.len() {
@@ -95,7 +93,7 @@ fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
 
 fn expected(name: string) -> string {
     for g in grids {
-        if g.name == name { return g.digest.copy() }
+        if g.name == name { return g.digest }
     }
     panic(f"no grid for {name}")
 }
@@ -134,7 +132,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
         let mut at: int = 0
         while at <= n {
             // A Mac kept after new serves any number of messages.
-            let mut m = keyed.copy()
+            let mut m = keyed
             m.update(data[..at])
             assert(m.sum() == sum(h, key, data[..at]), f"{name}: a tag mid-stream")
             m.update(data[at..n])
@@ -142,7 +140,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
             at += step
             step = if n < 2 * block { 1 } else { step * 3 % 23 + 1 }
         }
-        let mut m = keyed.copy()
+        let mut m = keyed
         m.update_bytes(raw[..n / 2])
         m.update(data[n / 2..n])
         let mut out = [64]u8{}
@@ -175,7 +173,7 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
     // A key and its zero-padded form are the same HMAC key, by the
     // construction; a key longer than the block is its digest.
     assert(sum(h, "key", "m") == sum(h, "key\x00\x00", "m"), f"{name}: zero padding of the key")
-    let mut kh = h.copy()
+    let mut kh = h
     kh.update(data[..block + 1])
     assert(sum(h, data[..block + 1], "m") == sum(h, kh.sum(), "m"), f"{name}: a long key is hashed first")
 }
@@ -194,14 +192,14 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     let mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
-    let out = c.data[c.pos..c.pos + n].copy()
+    let out = c.data[c.pos..c.pos + n]
     c.pos += n
     return Ok(out)
 }
 
 @test fn a_reader_copied_into_the_mac() -> ()! {
     let text = strings.repeat("The quick brown fox jumps over the lazy dog. ", 50)
-    let mut src = Chunks{ data: text.copy(), pos: 0 }
+    let mut src = Chunks{ data: text, pos: 0 }
     let mut m = new(s256.hash, "key")
     let n = io.copy(&m, &src)?
     assert(n == text.len() && m.sum() == sha256("key", text), "a Reader copied into the Mac")
@@ -217,7 +215,7 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     let msg = strings.repeat("x", 64)
     let keyed = new(s256.hash, "a key of some length")
     for _ in 0..n {
-        let mut m = keyed.copy()
+        let mut m = keyed
         m.update(msg)
         discard m.sum()
     }

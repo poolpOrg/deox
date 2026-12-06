@@ -15,13 +15,9 @@ fn b64(s: string) -> string {
     return base64.decode(s) or panic(f"not base64: {s}")
 }
 
-fn hashed(s: string) -> string {
-    return hex.encode(sha3.sum(s))
-}
+fn hashed(s: string) -> string => hex.encode(sha3.sum(s))
 
-fn fields(line: string) -> List[string] {
-    return strings.split(line, " ")
-}
+fn fields(line: string) -> List[string] => strings.split(line, " ")
 
 fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
@@ -256,13 +252,9 @@ fn wy_noseed_case[K: int, L: int](f: List[string]) -> ()! {
 
 // --- The arithmetic ----------------------------------------------------
 
-fn s(x: u32) -> Secret[u32] {
-    return x
-}
+fn s(x: u32) -> Secret[u32] => x
 
-fn open(x: Secret[u32]) -> u32 {
-    return declassify(x)
-}
+fn open(x: Secret[u32]) -> u32 => declassify(x)
 
 // The field's operations against the integers, over a spread of values
 // and the edges.
@@ -503,7 +495,7 @@ fn rounding_at(r: u32, g2: u32) {
     }
 }
 
-fn sign_in_a_task(sk: PrivateKey87, out: own chan string) {
+fn sign_in_a_task(sk: PrivateKey87, out: chan string) {
     out <- sk.sign("from a task", "") or "failed"
 }
 
@@ -514,8 +506,8 @@ fn sign_in_a_task(sk: PrivateKey87, out: own chan string) {
     let pk = sk.public_key()
     let done = chan string(1)
     let g = task.group()
-    let to = done.copy()
-    g.start(fn() { sign_in_a_task(sk, to.copy()) })
+    let to = done
+    g.start(fn() { sign_in_a_task(sk, to) })
     let sig = (<-done) or panic("the task sends its signature")
     assert(pk.verify("from a task", sig, ""), "the task's signature verifies")
 }

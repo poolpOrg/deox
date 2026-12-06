@@ -96,9 +96,7 @@ pub struct Once {
 }
 
 /// A Once that has not run yet. copy() hands other tasks the same one.
-pub fn once() -> Once {
-    return Once{ done: atomic(0), running: mutex(false) }
-}
+pub fn once() -> Once => Once{ done: atomic(0), running: mutex(false) }
 
 /// Runs f if no call of run on this Once has run its function yet, and
 /// returns when that function has returned: the first caller runs it,

@@ -23,9 +23,7 @@ fn (r: mut Prng) next() -> u64 {
 }
 
 // A number below n.
-fn (r: mut Prng) below(n: u64) -> u64 {
-    return r.next() % n
-}
+fn (r: mut Prng) below(n: u64) -> u64 => r.next() % n
 
 // A datagram on its way, and when it arrives.
 struct Hop {
@@ -89,7 +87,7 @@ fn lossy_net(seed: u64, f: Faults, p: Pki) -> Net {
     config.roots = roots
     let c = client_machine(config, limits(), system_random, "server:443", 0) or panic("the client")
     let mut chain = [x509.Certificate][]
-    chain.push(p.leaf.copy())
+    chain.push(p.leaf)
     let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
     let s = server_machine(sc, limits(), system_random, 0) or panic("the server")
     return Net{ c: c, s: s, now: 0, rng: prng(seed), f: f, wire: [Hop][], from_server: 0, from_client: 0 }
@@ -107,7 +105,7 @@ fn (n: mut Net) put(to_server: bool, data: string) {
     let copies = if n.rng.below(10000) < n.f.dup { 2 } else { 1 }
     for _ in 0..(copies as int) {
         let jitter = if n.f.jitter > 0 { n.rng.below(n.f.jitter as u64) as int } else { 0 }
-        n.wire.push(Hop{ at: n.now + n.f.latency + jitter, to_server: to_server, data: data.copy() })
+        n.wire.push(Hop{ at: n.now + n.f.latency + jitter, to_server: to_server, data: data })
     }
 }
 
@@ -118,7 +116,7 @@ fn (n: mut Net) step() -> bool {
     let mut kept = [Hop][]
     let mut due = [Hop][]
     for h in n.wire {
-        if h.at <= n.now { due.push(h.copy()) } else { kept.push(h.copy()) }
+        if h.at <= n.now { due.push(h) } else { kept.push(h) }
     }
     n.wire = kept
     for h in due {

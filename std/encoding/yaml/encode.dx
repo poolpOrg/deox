@@ -275,12 +275,8 @@ fn write_map(m: Mapping, indent: int, inline_first: bool, sb: mut string) {
 pub fn (v: Value) encode() -> string {
     let mut sb = ""
     match v {
-        Seq(xs)   => {
-            if xs.len() == 0 { sb.push("[]\n") } else { write_seq(xs, 0, false, &sb) }
-        }
-        Map(m)    => {
-            if m.len() == 0 { sb.push("{}\n") } else { write_map(m, 0, false, &sb) }
-        }
+        Seq(xs)   => if xs.len() == 0 { sb.push("[]\n") } else { write_seq(xs, 0, false, &sb) }
+        Map(m)    => if m.len() == 0 { sb.push("{}\n") } else { write_map(m, 0, false, &sb) }
         String(s) => {
             if literal_ok(s) {
                 write_literal(s, 2, &sb)

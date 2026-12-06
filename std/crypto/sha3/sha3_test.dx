@@ -22,10 +22,10 @@ struct Variant {
 
 fn variants() -> [4]Variant {
     return [
-        Variant{ name: "SHA3-256", fresh: new, size: 32, block: 136, fips: fips256.copy(), every: every256.copy(), big: big256.copy() },
-        Variant{ name: "SHA3-224", fresh: new224, size: 28, block: 144, fips: fips224.copy(), every: every224.copy(), big: big224.copy() },
-        Variant{ name: "SHA3-384", fresh: new384, size: 48, block: 104, fips: fips384.copy(), every: every384.copy(), big: big384.copy() },
-        Variant{ name: "SHA3-512", fresh: new512, size: 64, block: 72, fips: fips512.copy(), every: every512.copy(), big: big512.copy() },
+        Variant{ name: "SHA3-256", fresh: new, size: 32, block: 136, fips: fips256, every: every256, big: big256 },
+        Variant{ name: "SHA3-224", fresh: new224, size: 28, block: 144, fips: fips224, every: every224, big: big224 },
+        Variant{ name: "SHA3-384", fresh: new384, size: 48, block: 104, fips: fips384, every: every384, big: big384 },
+        Variant{ name: "SHA3-512", fresh: new512, size: 64, block: 72, fips: fips512, every: every512, big: big512 },
     ]
 }
 
@@ -208,27 +208,25 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     let mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
-    let out = c.data[c.pos..c.pos + n].copy()
+    let out = c.data[c.pos..c.pos + n]
     c.pos += n
     return Ok(out)
 }
 
 @test fn a_reader_copied_into_the_hasher() -> ()! {
     let text = strings.repeat("The quick brown fox jumps over the lazy dog. ", 50)
-    let mut src = Chunks{ data: text.copy(), pos: 0 }
+    let mut src = Chunks{ data: text, pos: 0 }
     let mut w = new()
     let n = io.copy(&w, &src)?
     assert(n == text.len() && w.hex_sum() == hex_sum(text), "a Reader copied into the hasher")
-    let mut again = Chunks{ data: text.copy(), pos: 0 }
+    let mut again = Chunks{ data: text, pos: 0 }
     let mut x = new_shake256()
     discard io.copy(&x, &again)?
     assert(x.sum_len(40) == shake256(text, 40), "a Reader copied into a Shake")
     return Ok
 }
 
-fn shake(bits: int) -> Shake {
-    return if bits == 128 { new_shake128() } else { new_shake256() }
-}
+fn shake(bits: int) -> Shake => if bits == 128 { new_shake128() } else { new_shake256() }
 
 fn shake_of(bits: int, data: string, n: int) -> string {
     return if bits == 128 { shake128(data, n) } else { shake256(data, n) }
@@ -248,8 +246,8 @@ fn shake_of(bits: int, data: string, n: int) -> string {
 
 @test fn shake_output_of_any_length() {
     let data = input(1000)
-    let streams = [shake128_stream.copy(), shake256_stream.copy()]
-    let longs = [shake128_long.copy(), shake256_long.copy()]
+    let streams = [shake128_stream, shake256_stream]
+    let longs = [shake128_long, shake256_long]
     let all_bits = [128, 256]
     for i in 0..2 as int {
         let bits = all_bits[i]

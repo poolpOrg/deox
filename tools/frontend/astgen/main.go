@@ -19,6 +19,8 @@ import (
 
 	"strings"
 	"unicode"
+
+	dxformat "github.com/poolpOrg/deox/internal/format"
 )
 
 func main() {
@@ -157,7 +159,10 @@ func Generate(path string) ([]byte, error) {
 		g.writeStruct(&b, n)
 	}
 	b.WriteString(dumpHelpers)
-	return b.Bytes(), nil
+	// In the style of deox fmt, which the tree is held to: the text
+	// above writes every body as a block, and the formatter decides
+	// which ones are written => x (#835).
+	return dxformat.Source("ast.dx", b.Bytes())
 }
 
 const modeDecl = `/// A parameter's passing mode (SPEC §2.9), as ast.Mode is.

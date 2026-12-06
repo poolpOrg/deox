@@ -38,7 +38,7 @@ fn keys[T](xs: []T) -> Set[T] {
 }
 
 // What dedup asks, uniq asks, through its call.
-fn uniq[T](xs: []T) -> int { return dedup(xs).len() as int }
+fn uniq[T](xs: []T) -> int => dedup(xs).len() as int
 
 // + asks ring, T() numeric.
 fn total[T](xs: []T) -> T {
@@ -55,7 +55,7 @@ fn largest[T](xs: []T) -> T {
     return m
 }
 
-fn show[T](x: T) -> string { return f"<{x}>" }
+fn show[T](x: T) -> string => f"<{x}>"
 
 // A task's capture is shareable.
 fn send[T](x: own T) -> int {
@@ -76,12 +76,10 @@ fn ping[T](n: int, x: T) -> bool {
     return pong(n - 1, x)
 }
 
-fn pong[T](n: int, x: T) -> bool { return ping(n, x) }
+fn pong[T](n: int, x: T) -> bool => ping(n, x)
 
 // A pub function states its bounds, and passes them on.
-pub fn distinct[T: hashable + equatable + copyable](xs: []T) -> int {
-    return uniq(xs)
-}
+pub fn distinct[T: hashable + equatable + copyable](xs: []T) -> int => uniq(xs)
 
 fn main() {
     let a = [3, 1, 3, 2]

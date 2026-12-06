@@ -39,18 +39,12 @@ fn normal(limbs: own List[u32]) -> Big {
     return Big{ limbs: out }
 }
 
-fn (a: Big) limb(i: size) -> u32 {
-    return a.limbs.get(i) or 0
-}
+fn (a: Big) limb(i: int) -> u32 => a.limbs.get(i) or 0
 
-fn (a: Big) is_zero() -> bool {
-    return a.limbs.len() == 0
-}
+fn (a: Big) is_zero() -> bool => a.limbs.len() == 0
 
 // equals is what == calls.
-fn (a: Big) equals(b: Big) -> bool {
-    return a.cmp(b) == 0
-}
+fn (a: Big) equals(b: Big) -> bool => a.cmp(b) == 0
 
 // cmp is -1, 0 or 1 as a is below, equal to or above b.
 fn (a: Big) cmp(b: Big) -> int {
@@ -151,7 +145,7 @@ fn (a: Big) div_small(d: u32) -> Big {
 }
 
 // pow is a to the nth by squaring.
-fn (a: Big) pow(n: size) -> Big {
+fn (a: Big) pow(n: int) -> Big {
     let mut result = big(1)
     let mut square = a.copy()
     let mut left = n
@@ -193,13 +187,13 @@ fn parse(s: string) -> Big? {
     return Some(out)
 }
 
-fn factorial(n: size) -> Big {
+fn factorial(n: int) -> Big {
     let mut out = big(1)
     for k in 2..=n { out = out.mul_small(k as u32) }
     return out
 }
 
-fn fibonacci(n: size) -> Big {
+fn fibonacci(n: int) -> Big {
     let mut a = big(0)
     let mut b = big(1)
     for _ in 0..n {
@@ -210,11 +204,11 @@ fn fibonacci(n: size) -> Big {
     return a
 }
 
-let guard: size = 10
+let guard: int = 10
 
 // fixed shows a number scaled by ten to the places + guard as a
 // decimal fraction with `places` digits, the guard digits cut off.
-fn fixed(scaled: Big, places: size) -> string {
+fn fixed(scaled: Big, places: int) -> string {
     let whole = scaled.div_small(1000000000).div_small(10).format()
     if places == 0 { return whole }
     let split = whole.len() - places
@@ -222,7 +216,7 @@ fn fixed(scaled: Big, places: size) -> string {
 }
 
 // e is the sum of 1/k!: each term is the one before divided by k.
-fn e_digits(places: size) -> string {
+fn e_digits(places: int) -> string {
     let one = big(10).pow(places + guard)
     let mut sum = one.copy()
     let mut term = one
@@ -253,16 +247,14 @@ fn atan_inv(x: u32, one: Big) -> Big {
 }
 
 // Machin: pi = 16 atan(1/5) - 4 atan(1/239).
-fn pi_digits(places: size) -> string {
+fn pi_digits(places: int) -> string {
     let one = big(10).pow(places + guard)
     let a = atan_inv(5, one).mul_small(16)
     let b = atan_inv(239, one).mul_small(4)
     return fixed(a.sub(b) or panic("pi: negative"), places)
 }
 
-fn check(name: string, ok: bool) {
-    print(f"{name}: {if ok { "ok" } else { "FAILED" }}")
-}
+fn check(name: string, ok: bool) => print(f"{name}: {if ok { "ok" } else { "FAILED" }}")
 
 fn selftest() {
     print(f"100! = {factorial(100)}")
@@ -313,11 +305,11 @@ fn main() {
         os.exit(2)
     }
     match cmd {
-        "fact" => print(f"{factorial(n as size)}")
-        "fib"  => print(f"{fibonacci(n as size)}")
-        "pow2" => print(f"{big(2).pow(n as size)}")
-        "e"    => print(e_digits(n as size))
-        "pi"   => print(pi_digits(n as size))
+        "fact" => print(f"{factorial(n as int)}")
+        "fib"  => print(f"{fibonacci(n as int)}")
+        "pow2" => print(f"{big(2).pow(n as int)}")
+        "e"    => print(e_digits(n as int))
+        "pi"   => print(pi_digits(n as int))
         _      => {
             eprint(f"big: unknown command {cmd}")
             os.exit(2)

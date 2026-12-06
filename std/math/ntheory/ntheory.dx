@@ -31,9 +31,9 @@
 
 import "math/bigint"
 
-fn big(x: u64) -> bigint.Int { return bigint.from_u64(x) }
+fn big(x: u64) -> bigint.Int => bigint.from_u64(x)
 
-fn two() -> bigint.Int { return bigint.from_u64(2) }
+fn two() -> bigint.Int => bigint.from_u64(2)
 
 /// x as a u64, when it is from 0 up to 2^64.
 fn small(x: bigint.Int) -> u64? {
@@ -58,7 +58,7 @@ pub fn crt(rs: []bigint.Int, ms: []bigint.Int) -> (bigint.Int, bigint.Int)? {
     let mut x = bigint.zero()
     let mut m = bigint.one()
     for i in 0..rs.len() {
-        let mi = ms[i].copy()
+        let mi = ms[i]
         if mi.sign() <= 0 { panic(f"ntheory: crt needs moduli above zero, not {mi}") }
         let ri = rs[i].rem_euclid(mi)
         // x + m*t == ri (mod mi): m*t == ri - x (mod mi).
@@ -86,7 +86,7 @@ pub fn crt(rs: []bigint.Int, ms: []bigint.Int) -> (bigint.Int, bigint.Int)? {
 pub fn jacobi(a: bigint.Int, n: bigint.Int) -> int {
     if n.sign() <= 0 || n.is_even() { panic(f"ntheory: jacobi needs an odd positive n, not {n}; kronecker takes any") }
     let mut x = a.rem_euclid(n)
-    let mut m = n.copy()
+    let mut m = n
     let mut t = 1
     while !x.is_zero() {
         let z = x.trailing_zeros() or 0
@@ -110,7 +110,7 @@ pub fn jacobi(a: bigint.Int, n: bigint.Int) -> int {
 pub fn kronecker(a: bigint.Int, n: bigint.Int) -> int {
     if n.is_zero() { return if a.abs() == bigint.one() { 1 } else { 0 } }
     let mut t = 1
-    let mut m = n.copy()
+    let mut m = n
     if m.sign() < 0 {
         m = m.neg()
         if a.sign() < 0 { t = -t }
@@ -130,16 +130,16 @@ pub fn kronecker(a: bigint.Int, n: bigint.Int) -> int {
 /// p, by Tonelli and Shanks. None when a is not a square modulo p.
 /// Panics when p is not prime. SymPy's `sqrt_mod(a, p)`.
 pub fn sqrt_mod(a: bigint.Int, p: bigint.Int) -> bigint.Int? {
-    if !is_prime(p.copy()) { panic(f"ntheory: sqrt_mod needs a prime modulus, and {p} is not one") }
+    if !is_prime(p) { panic(f"ntheory: sqrt_mod needs a prime modulus, and {p} is not one") }
     let x = a.rem_euclid(p)
     if x.is_zero() || p == two() { return Some(x) }
-    if jacobi(x.copy(), p.copy()) != 1 { return None }
+    if jacobi(x, p) != 1 { return None }
     let p1 = p.sub(bigint.one())
     let s = p1.trailing_zeros() or 0
     let q = p1.shr(s)
     // A non-residue z.
     let mut z = two()
-    while jacobi(z.copy(), p.copy()) != -1 { z = z.add(bigint.one()) }
+    while jacobi(z, p) != -1 { z = z.add(bigint.one()) }
     let mut m = s
     let mut c = z.mod_pow(q, p) or bigint.zero()
     let mut t = x.mod_pow(q, p) or bigint.zero()
@@ -147,12 +147,12 @@ pub fn sqrt_mod(a: bigint.Int, p: bigint.Int) -> bigint.Int? {
     while t != bigint.one() {
         // The least i with t^(2^i) == 1.
         let mut i: int = 0
-        let mut tt = t.copy()
+        let mut tt = t
         while tt != bigint.one() {
             tt = tt.mul(tt).rem(p)
             i += 1
         }
-        let mut b = c.copy()
+        let mut b = c
         for _ in 0..(m - i - 1) { b = b.mul(b).rem(p) }
         m = i
         c = b.mul(b).rem(p)

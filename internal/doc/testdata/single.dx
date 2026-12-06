@@ -1,9 +1,7 @@
 // A package of one file.
 
 /// Twice x.
-pub fn twice(x: int) -> int {
-    return 2 * x
-}
+pub fn twice(x: int) -> int => 2 * x
 
 /// A doc comment may hold markup: <script>alert(1)</script> and "quotes".
 ///
@@ -21,9 +19,9 @@ pub fn plain() { }
 pub fn detached() { }
 
 /// A default is part of the signature, and so is a variadic part.
-pub fn dial(addr: string, timeout: int = 30 * 1000, retries: int = marked_count()) -> int { return timeout }
+pub fn dial(addr: string, timeout: int = 30 * 1000, retries: int = marked_count()) -> int => timeout
 
 /// Any number of parts.
-pub fn join(first: string, rest: ..string) -> string { return first.copy() }
+pub fn join(first: string, rest: ..string) -> string => first.copy()
 
-fn marked_count() -> int { return 3 }
+fn marked_count() -> int => 3

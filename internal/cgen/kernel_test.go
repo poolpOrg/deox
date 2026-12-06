@@ -26,7 +26,7 @@ func TestKernelTraps(t *testing.T) {
 		want []string
 	}{
 		{"peek", []string{"panic: index out of range\n  in kernel main.peek (", "traps.dx:10), invocation 299\n"}},
-		{"grow", []string{"panic: integer overflow in +\n  in main.bump, in the kernel main.grow (", "traps.dx:14), invocation 2"}},
+		{"grow", []string{"panic: integer overflow in +\n  in main.bump, in the kernel main.grow (", "traps.dx:13), invocation 2"}},
 	} {
 		out, err := exec.Command(bin, tc.arg).CombinedOutput()
 		if err == nil {

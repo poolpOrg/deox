@@ -6,26 +6,18 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() {
-    print(f"drop {n.name}")
-}
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
-fn noisy(n: int) -> Noisy {
-    return Noisy{ name: f"fresh-noisy-value-{n}" }
-}
+fn noisy(n: int) -> Noisy => Noisy{ name: f"fresh-noisy-value-{n}" }
 
 struct M {
     a: Noisy
     b: Noisy
 }
 
-fn fresh(k: int) -> M {
-    return M{ a: noisy(k), b: noisy(k + 1) }
-}
+fn fresh(k: int) -> M => M{ a: noisy(k), b: noisy(k + 1) }
 
-fn look[T](x: T) -> int {
-    return 2
-}
+fn look[T](x: T) -> int => 2
 
 fn both(a: Noisy, b: Noisy) -> int {
     print(f"both {a.name} {b.name}")
@@ -43,9 +35,7 @@ fn sums(c: bool) -> int {
     return look(if c { fresh(10) } else { fresh(20) }) + look(fresh(50)) + look(if c { fresh(30) } else { fresh(40) })
 }
 
-fn second_is_if(c: bool) -> int {
-    return both(noisy(1), if c { noisy(2) } else { noisy(3) })
-}
+fn second_is_if(c: bool) -> int => both(noisy(1), if c { noisy(2) } else { noisy(3) })
 
 fn second_is_if_let(n: int) -> int {
     return both(noisy(4), if let Some(x) = maybe(n) { x } else { noisy(6) })

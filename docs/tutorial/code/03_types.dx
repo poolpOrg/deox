@@ -2,17 +2,17 @@ import "strings"
 
 type Celsius = f64  // a type of its own, stored as an f64
 
-fn twice(f: fn(int) -> int, x: int) -> int { return f(f(x)) }
+fn twice(f: fn(int) -> int, x: int) -> int => f(f(x))
 
-fn inc(x: int) -> int { return x + 1 }
+fn inc(x: int) -> int => x + 1
 
 fn main() {
     // Integers: sized ones, and four for everyday use.
     let a: i8 = -128
     let b: u16 = 65535
     let c: int = 1 << 40
-    let n: size = 3
-    let d: offset = -1
+    let n: int = 3
+    let d: int = -1
     print(f"{a} {b} {c} {n} {d}")
     print(f"a u8 holds {u8.min} to {u8.max}; i64.max is {i64.max}")
 

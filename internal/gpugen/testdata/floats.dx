@@ -33,14 +33,12 @@ fn op64(op: u32, a: f64, b: f64) -> f64 {
 
 const OPS: u32 = 18
 
-@kernel fn calc(i: size, op: u32, xs: []f64, ys: []f64, out: mut []f64) {
+@kernel fn calc(i: int, op: u32, xs: []f64, ys: []f64, out: mut []f64) {
     if i >= xs.len() || i >= ys.len() || i >= out.len() { return }
     out[i] = op64(op, xs[i], ys[i])
 }
 
-fn same(a: f64, b: f64) -> bool {
-    return f64.to_bits(a) == f64.to_bits(b) || (a != a && b != b)
-}
+fn same(a: f64, b: f64) -> bool => f64.to_bits(a) == f64.to_bits(b) || (a != a && b != b)
 
 fn main() -> Result[(), gpu.Error] {
     let dev = gpu.open_flushing()?

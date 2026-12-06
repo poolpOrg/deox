@@ -6,7 +6,7 @@ link "m"
 extern "c" fn sqrt(x: f64) -> f64
 extern "c" fn puts(s: *ffi.c_char) -> ffi.c_int
 
-let max_users: size = 64
+let max_users: int = 64
 
 struct Point {
     x: i32
@@ -32,7 +32,7 @@ enum Token {
 
 type Port = u16
 
-fn add(a: int, b: int) -> int { return a + b }
+fn add(a: int, b: int) -> int => a + b
 
 fn swap(a: mut int, b: mut int) {
     let t = a
@@ -52,14 +52,14 @@ fn checksum(data: string) -> u8 {
     return c
 }
 
-fn find(xs: []int, want: int) -> Option[size] {
+fn find(xs: []int, want: int) -> Option[int] {
     for i in 0..xs.len() {
         if xs[i] == want { return Some(i) }
     }
     return None
 }
 
-fn apply(f: fn(int) -> int, x: int) -> int { return f(x) }
+fn apply(f: fn(int) -> int, x: int) -> int => f(x)
 
 fn describe(t: Token) -> string {
     return match t {

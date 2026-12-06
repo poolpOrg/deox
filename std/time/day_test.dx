@@ -1,6 +1,4 @@
-fn must(y: int, m: int, d: int) -> Day {
-    return day(y, m, d) or panic(f"no day {y}-{m}-{d}")
-}
+fn must(y: int, m: int, d: int) -> Day => day(y, m, d) or panic(f"no day {y}-{m}-{d}")
 
 @test fn days_are_checked() {
     assert(day(2026, 2, 29) == None && day(2024, 2, 29) != None, "leap day")

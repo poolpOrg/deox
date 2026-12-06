@@ -9,9 +9,9 @@ struct Block {
     w: [16]u64
 }
 
-@inline fn rotr(x: u64, n: u64) -> u64 { return (x >> n) | (x << (64 - n)) }
+@inline fn rotr(x: u64, n: u64) -> u64 => (x >> n) | (x << (64 - n))
 
-fn mix(a: u64, b: u64) -> u64 { return rotr(u64.wrapping_add(a, b), 7) ^ b }
+fn mix(a: u64, b: u64) -> u64 => rotr(u64.wrapping_add(a, b), 7) ^ b
 
 fn round(b: Block, k: u64) -> Block {
     let mut out = b
@@ -35,7 +35,7 @@ fn chain(seed: u64) -> u64 {
     return fold(round(r2, 3))
 }
 
-@cold fn rare(n: int) -> int { return n * 2 }
+@cold fn rare(n: int) -> int => n * 2
 
 fn deep(n: int, acc: u64) -> u64 {
     // A frame of some size, then the leaves, then one level deeper.
@@ -45,7 +45,7 @@ fn deep(n: int, acc: u64) -> u64 {
     return deep(n + 1, h ^ pad[(n % 32) as int]) + 1
 }
 
-fn on_a_task(done: chan u64) { done <- deep(0, 1) }
+fn on_a_task(done: chan u64) => done <- deep(0, 1)
 
 fn main() {
     print(f"{chain(1)} {mix(1, 2)} {rotr(1, 1)} {rare(21)}")

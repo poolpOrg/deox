@@ -21,10 +21,10 @@ struct Variant {
 
 fn variants() -> [4]Variant {
     return [
-        Variant{ name: "SHA-512", fresh: new, size: 64, fips: fips512.copy(), every: every512.copy(), big: big512.copy() },
-        Variant{ name: "SHA-384", fresh: new384, size: 48, fips: fips384.copy(), every: every384.copy(), big: big384.copy() },
-        Variant{ name: "SHA-512/256", fresh: new512_256, size: 32, fips: fips512_256.copy(), every: every512_256.copy(), big: big512_256.copy() },
-        Variant{ name: "SHA-512/224", fresh: new512_224, size: 28, fips: fips512_224.copy(), every: every512_224.copy(), big: big512_224.copy() },
+        Variant{ name: "SHA-512", fresh: new, size: 64, fips: fips512, every: every512, big: big512 },
+        Variant{ name: "SHA-384", fresh: new384, size: 48, fips: fips384, every: every384, big: big384 },
+        Variant{ name: "SHA-512/256", fresh: new512_256, size: 32, fips: fips512_256, every: every512_256, big: big512_256 },
+        Variant{ name: "SHA-512/224", fresh: new512_224, size: 28, fips: fips512_224, every: every512_224, big: big512_224 },
     ]
 }
 
@@ -70,7 +70,7 @@ fn digest(v: Variant, data: string) -> string {
     assert(sum512_256("abc").len() == digest_size512_256 && sum512_224("abc").len() == digest_size512_224, "raw digest sizes")
     assert(hash.digest_size() == 64 && hash384.digest_size() == 48 && hash.block_size() == block_size, "the descriptors")
     assert(hash512_256.digest_size() == 32 && hash512_224.digest_size() == 28, "the descriptors")
-    let mut h = hash384.copy()
+    let mut h = hash384
     h.update("abc")
     assert(h.hex_sum() == fips384[1] && hash384.hex_sum() == fips384[0], "a descriptor is a fresh hasher")
 }
@@ -161,7 +161,7 @@ fn check_lengths(v: Variant, known: []Known, data: string) {
             step = step * 3 % 97 + 1
         }
         // A copy goes its own way.
-        let mut fork = h.copy()
+        let mut fork = h
         fork.update("!")
         assert(h.sum() == digest(v, data) && fork.sum() == digest(v, data + "!"), f"{v.name}: a copy is independent")
     }
@@ -204,14 +204,14 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     let mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
-    let out = c.data[c.pos..c.pos + n].copy()
+    let out = c.data[c.pos..c.pos + n]
     c.pos += n
     return Ok(out)
 }
 
 @test fn a_reader_copied_into_the_hasher() -> ()! {
     let text = strings.repeat("The quick brown fox jumps over the lazy dog. ", 50)
-    let mut src = Chunks{ data: text.copy(), pos: 0 }
+    let mut src = Chunks{ data: text, pos: 0 }
     let mut w = new()
     let n = io.copy(&w, &src)?
     assert(n == text.len() && w.hex_sum() == hex_sum(text), "a Reader copied into the hasher")

@@ -76,14 +76,12 @@ struct Plain[H: http.Handler + shareable + copyable] : Dispatch {
     h: H
 }
 
-fn (d: Plain[H]) streams() -> bool {
-    return false
-}
+fn (d: Plain[H]) streams() -> bool => false
 
 fn (d: Plain[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Body?, results: chan Out, gone: chan (), w: http.Watch) {
-    let h = d.h.copy()
-    let to = results.copy()
-    let over = gone.copy()
+    let h = d.h
+    let to = results
+    let over = gone
     let watch = w.copy()
     tasks.start(fn() { run_handler(h, id, req, to, over, watch) })
 }
@@ -96,18 +94,16 @@ struct Streamed[H: StreamHandler + shareable + copyable] : Dispatch {
     h: H
 }
 
-fn (d: Streamed[H]) streams() -> bool {
-    return true
-}
+fn (d: Streamed[H]) streams() -> bool => true
 
 fn (d: Streamed[H]) start(tasks: task.Group, id: u32, req: own http.Request, body: own Body?, results: chan Out, gone: chan (), w: http.Watch) {
     if body == None { return }
     // The task's closure cannot move what it captured out, so the body
     // is handed over in a slot it is taken from.
     let mut slot = body
-    let h = d.h.copy()
-    let to = results.copy()
-    let over = gone.copy()
+    let h = d.h
+    let to = results
+    let over = gone
     let watch = w.copy()
     tasks.start(fn() {
         if let Some(b) = slot.take() { run_stream_handler(h, id, req, b, to, over, watch) }
@@ -152,12 +148,12 @@ fn reply(resp: own http.Response, id: u32, results: chan Out, gone: chan (), w: 
     // The task that closes stop ends before reply returns.
     let tasks = task.group()
     let server = w.stop()
-    let ended = over.copy()
-    let left = gone.copy()
-    let back = returned.copy()
-    let to = stop.copy()
+    let ended = over
+    let left = gone
+    let back = returned
+    let to = stop
     tasks.start(fn() { stop_when(server, ended, left, back, to) })
-    if !tell(results, gone, w, Head(id: id, resp: resp.copy(), more: more.copy(), over: over)) { return }
+    if !tell(results, gone, w, Head(id: id, resp: resp.copy(), more: more, over: over)) { return }
     loop {
         select {
             go = <-more => {
@@ -259,13 +255,13 @@ fn wind_down(w: http.Watch, gone: chan ()) {
 /// connection that agreed on "h2"; serve does for one that opens with
 /// the preface.
 pub fn (cfg: Server) serve_conn[S: http.Stream, H: http.Handler + shareable + copyable](stream: own S, h: H, w: own http.Watch, first: string) {
-    cfg.serve_with(stream, Plain{ h: h.copy() }, w, first)
+    cfg.serve_with(stream, Plain{ h: h }, w, first)
 }
 
 /// serve_conn for a StreamHandler: each request goes to a copy of h
 /// at its head, with its body to read as it arrives.
 pub fn (cfg: Server) serve_stream_conn[S: http.Stream, H: StreamHandler + shareable + copyable](stream: own S, h: H, w: own http.Watch, first: string) {
-    cfg.serve_with(stream, Streamed{ h: h.copy() }, w, first)
+    cfg.serve_with(stream, Streamed{ h: h }, w, first)
 }
 
 // The task of one server connection, whatever its handler.
@@ -347,7 +343,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
         }
         while let Some(id) = c.hungry.pop_front() {
             if feeds.contains(id) {
-                let more = feeds[id].more.copy()
+                let more = feeds[id].more
                 select {
                     more <- () => {}
                     _          => {}
@@ -362,7 +358,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
                 let given_up = sync.atomic(0)
                 let over = chan ()(1)
                 inbound.insert(id, Inbound{ feed: feed.copy(), gone: given_up.copy() })
-                overs.insert(id, over.copy())
+                overs.insert(id, over)
                 body = Some(new_body(back.copy(), feed, given_up, w.stop(), over))
             }
             d.start(tasks, id, req, body, results, gone, w)
@@ -414,7 +410,7 @@ fn (cfg: Server) serve_with[S: http.Stream, D: Dispatch](stream: own S, d: D, w:
             if !ticking {
                 ticking = true
                 let watch = w.copy()
-                let over = gone.copy()
+                let over = gone
                 tasks.start(fn() { wind_down(watch, over) })
             }
             // The peer, a handler's response, or the next tick.
@@ -465,9 +461,7 @@ struct Inbound {
 // closes or for half a second: the system answers a close over unread
 // bytes with a reset, and a reset can overtake the GOAWAY that says
 // why.
-fn hang_up[S: http.Stream](stream: own S) {
-    http.hang_up(stream)
-}
+fn hang_up[S: http.Stream](stream: own S) => http.hang_up(stream)
 
 // ---------------------------------------------------------------------------
 // Cleartext
@@ -483,24 +477,18 @@ fn (r: mut Replay[S]) read(max: int) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if r.first.len() > 0 {
         let n = if max < r.first.len() { max } else { r.first.len() }
-        let out = r.first[..n].copy()
-        r.first = r.first[n..].copy()
+        let out = r.first[..n]
+        r.first = r.first[n..]
         return Ok(out)
     }
     return r.inner.read(max)
 }
 
-fn (r: mut Replay[S]) write(data: string) -> Result[(), io.Error] {
-    return r.inner.write(data)
-}
+fn (r: mut Replay[S]) write(data: string) -> Result[(), io.Error] => r.inner.write(data)
 
-fn (r: mut Replay[S]) set_stop(stop: chan ()) {
-    r.inner.set_stop(stop)
-}
+fn (r: mut Replay[S]) set_stop(stop: chan ()) => r.inner.set_stop(stop)
 
-fn (r: mut Replay[S]) close_write() {
-    r.inner.close_write()
-}
+fn (r: mut Replay[S]) close_write() => r.inner.close_write()
 
 fn (r: own Replay[S]) close() {
     let Replay{ first: _, inner } = r
@@ -509,7 +497,7 @@ fn (r: own Replay[S]) close() {
 
 // One cleartext connection: HTTP/2 when it opens with the preface,
 // HTTP/1.1 otherwise.
-fn cleartext[D: Dispatch](conn: own net.Conn, d: own D, cfg: own Server, w: own http.Watch) {
+fn cleartext[D: Dispatch](conn: own net.Conn, d: own D, cfg: Server, w: own http.Watch) {
     let mut c = conn
     c.set_stop(w.stop())
     // Enough of the first bytes to tell, within the time a request's
@@ -602,11 +590,11 @@ fn (cfg: Server) accept[D: Dispatch + shareable + copyable](l: own net.Listener,
         // The task's closure cannot move what it captured out, so the
         // connection is handed over in a slot it is taken from.
         let mut slot = Some(conn)
-        let dispatch = d.copy()
-        let settings = cfg.copy()
+        let dispatch = d
+        let settings = cfg
         let watch = keeper.watch()
         conns.start(fn() {
-            if let Some(c) = slot.take() { cleartext(c, dispatch.copy(), settings.copy(), watch.copy()) }
+            if let Some(c) = slot.take() { cleartext(c, dispatch, settings, watch.copy()) }
         })
     }
 }

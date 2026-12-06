@@ -18,12 +18,12 @@ import "sync"
 /// The address of a record that holds the handle's count, and the task
 /// that made it: h is not dropped, so what it points at lives until
 /// from_raw takes the count back.
-@builtin pub fn into_raw[T](h: own ref mut T) -> size
+@builtin pub fn into_raw[T](h: own ref mut T) -> int
 /// Takes back the count into_raw kept at addr, and frees the record.
 /// Unsafe: addr must come from into_raw of a ref mut T, once. It panics
 /// in a task other than the one that called into_raw, since the count
 /// of a ref mut is not atomic (SPEC §6.3).
-@builtin pub fn from_raw[T](addr: size) -> ref mut T
+@builtin pub fn from_raw[T](addr: int) -> ref mut T
 
 /// A ref mut T kept for C, which holds the number of h.ptr() as a void
 /// pointer and gives it back to a callback. Handle[T].get finds the
@@ -36,7 +36,7 @@ pub struct Handle[T] {
 
 // What a handle names: the type key and the record of into_raw. Numbers
 // alone, so the table is shareable.
-let handles = sync.mutex([u64, (u64, size)]{})
+let handles = sync.mutex([u64, (u64, int)]{})
 let next = sync.atomic(0)
 
 /// Keeps v for C and returns the handle that names it.
@@ -50,7 +50,7 @@ pub fn Handle[T].new(v: own ref mut T) -> Handle[T] {
 /// The pointer to give C: the handle's number, which is never an
 /// address.
 pub fn (h: Handle[T]) ptr() -> *c_void {
-    unsafe { return ptr_at[c_void](h.id as size) }
+    unsafe { return ptr_at[c_void](h.id as int) }
 }
 
 /// The value a pointer from ptr() names, as another count of it. It
@@ -60,7 +60,7 @@ pub fn (h: Handle[T]) ptr() -> *c_void {
 pub fn Handle[T].get(p: *c_void) -> ref mut T {
     let id = address[c_void](p) as u64
     let key = type_key[T]()
-    let found = handles.get(fn(t) -> (u64, size)? {
+    let found = handles.get(fn(t) -> (u64, int)? {
         match t.get(id) {
             Some(e) => { return Some(e) }
             None    => { return None }
@@ -85,15 +85,13 @@ pub fn Handle[T].get(p: *c_void) -> ref mut T {
 
 /// The handle a pointer from ptr() is the number of, for the toolkit's
 /// destroy notify, which is given the pointer alone.
-pub fn Handle[T].from_ptr(p: *c_void) -> Handle[T] {
-    return Handle[T]{ id: address[c_void](p) as u64 }
-}
+pub fn Handle[T].from_ptr(p: *c_void) -> Handle[T] => Handle[T]{ id: address[c_void](p) as u64 }
 
 /// Lets the value go: C must not call back with the pointer after
 /// this. A binding releases it in the toolkit's destroy notify.
 pub fn (h: Handle[T]) release() {
     let id = h.id
-    let found = handles.get(fn(t) -> (u64, size)? { return t.remove(id) })
+    let found = handles.get(fn(t) -> (u64, int)? { return t.remove(id) })
     match found {
         Some(e) => {
             let (k, raw) = e

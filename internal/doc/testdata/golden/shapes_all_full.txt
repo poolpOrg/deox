@@ -26,10 +26,10 @@ pub fn largest[T: Sized + copyable](xs: []T) -> Option[T]
 pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T
     Drains a source into a list.
 
-pub fn zeroed[N: size]() -> [N]u8
+pub fn zeroed[N: int]() -> [N]u8
     N zero bytes.
 
-pub fn pick(a: Grid[int], b: Grid[int], i: size) -> borrow Option[int] from a
+pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a
     A cell of a, never of b.
 
 pub fn fill(g: mut Grid[int], v: int, done: own chan ())
@@ -51,7 +51,7 @@ pub fn zero() -> Point
 pub extern "c" fn printf(fmt: *u8, ...) -> i32
     C's printf.
 
-pub extern "c" fn qsort(base: *mut u8, n: size, width: size, cmp: extern "c" fn(*u8, *u8) -> i32)
+pub extern "c" fn qsort(base: *mut u8, n: int, width: int, cmp: extern "c" fn(*u8, *u8) -> i32)
     C's qsort, with its callback.
 
 pub struct Point {
@@ -77,7 +77,7 @@ pub fn (p: Point) is_origin() -> bool
 @shareable
 pub struct Grid[T: copyable] : Sized {
     /// Cells per row.
-    pub width: size
+    pub width: int
     cells: List[T]
 }
     A grid of cells with a hidden store.
@@ -87,7 +87,7 @@ pub struct Grid[T: copyable] : Sized {
     g.get(0) or panic("<empty>")
     ```
 
-pub fn (g: Grid[T]) get(i: size) -> borrow Option[T]
+pub fn (g: Grid[T]) get(i: int) -> borrow Option[T]
     The cell at i, borrowed from the grid.
 
 pub fn (g: Grid[T]) area() -> f64

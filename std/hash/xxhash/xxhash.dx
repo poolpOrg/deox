@@ -27,13 +27,9 @@ let p32_3: u32 = 0xC2B2AE3D
 let p32_4: u32 = 0x27D4EB2F
 let p32_5: u32 = 0x165667B1
 
-fn rotl64(x: u64, r: u64) -> u64 {
-    return x << r | x >> (64 - r)
-}
+fn rotl64(x: u64, r: u64) -> u64 => x << r | x >> (64 - r)
 
-fn rotl32(x: u32, r: u32) -> u32 {
-    return x << r | x >> (32 - r)
-}
+fn rotl32(x: u32, r: u32) -> u32 => x << r | x >> (32 - r)
 
 fn round64(acc: u64, input: u64) -> u64 {
     return u64.wrapping_mul(rotl64(u64.wrapping_add(acc, u64.wrapping_mul(input, p64_2)), 31), p64_1)

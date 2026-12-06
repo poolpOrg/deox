@@ -57,12 +57,12 @@ enum Atom {
     Group(items: List[Arith])
 }
 
-fn Stmt.decode_peg(t: Tree, n: size, input: string) -> Stmt! { return from_choice(t, n, input) }
-fn LetStmt.decode_peg(t: Tree, n: size, input: string) -> LetStmt! { return from_node(t, n, input) }
-fn PrintStmt.decode_peg(t: Tree, n: size, input: string) -> PrintStmt! { return from_node(t, n, input) }
-fn Arith.decode_peg(t: Tree, n: size, input: string) -> Arith! { return from_node(t, n, input) }
-fn Tail.decode_peg(t: Tree, n: size, input: string) -> Tail! { return from_node(t, n, input) }
-fn Atom.decode_peg(t: Tree, n: size, input: string) -> Atom! { return from_choice(t, n, input) }
+fn Stmt.decode_peg(t: Tree, n: int, input: string) -> Stmt! => from_choice(t, n, input)
+fn LetStmt.decode_peg(t: Tree, n: int, input: string) -> LetStmt! => from_node(t, n, input)
+fn PrintStmt.decode_peg(t: Tree, n: int, input: string) -> PrintStmt! => from_node(t, n, input)
+fn Arith.decode_peg(t: Tree, n: int, input: string) -> Arith! => from_node(t, n, input)
+fn Tail.decode_peg(t: Tree, n: int, input: string) -> Tail! => from_node(t, n, input)
+fn Atom.decode_peg(t: Tree, n: int, input: string) -> Atom! => from_choice(t, n, input)
 
 // Each type held to its rule while the tests are built: a field whose
 // label the grammar lacks, or gives more often than the field takes, is
@@ -237,7 +237,7 @@ struct Term {
     num: string
 }
 
-fn Term.decode_peg(t: Tree, n: size, input: string) -> Term! { return from_node(t, n, input) }
+fn Term.decode_peg(t: Tree, n: int, input: string) -> Term! => from_node(t, n, input)
 
 @test fn a_mismatch_in_a_list_names_its_index() {
     assert(mismatch[Sum](sum, "1+2-3") == "no error", "one op each")
@@ -271,7 +271,7 @@ struct Kinded {
     kind: Kind
 }
 
-fn Kind.decode_peg(t: Tree, n: size, input: string) -> Kind! { return from_choice(t, n, input) }
+fn Kind.decode_peg(t: Tree, n: int, input: string) -> Kind! => from_choice(t, n, input)
 
 @test fn a_node_with_no_variant_lists_the_labels_it_wants() {
     let g = must(r"

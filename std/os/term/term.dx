@@ -37,9 +37,7 @@ import "strings"
 
 /// Whether the file is a terminal, and not a pipe or a file a program
 /// was redirected to.
-pub fn is_terminal(f: os.File) -> bool {
-    return rt_isatty(fd(f))
-}
+pub fn is_terminal(f: os.File) -> bool => rt_isatty(fd(f))
 
 /// The size of a terminal in characters.
 pub struct Size {
@@ -58,9 +56,7 @@ pub fn size(f: os.File) -> Result[Size, io.Error] {
 /// Sets the size of the terminal the file is. The programs in its
 /// foreground are told by SIGWINCH. This is for the master end of a
 /// pseudo-terminal (std/os/pty): a real terminal's size is its window's.
-pub fn set_size(f: os.File, s: Size) -> Result[(), io.Error] {
-    return rt_set_size(fd(f), s.rows, s.cols)
-}
+pub fn set_size(f: os.File, s: Size) -> Result[(), io.Error] => rt_set_size(fd(f), s.rows, s.cols)
 
 /// A channel that receives a value each time the window of the
 /// program's terminal changes size (SIGWINCH): read `size` again when
@@ -97,15 +93,11 @@ pub fn make_raw(f: own os.File) -> Result[Raw, io.Error] {
 
 /// Up to max bytes typed at the terminal, as they come: one key is
 /// one or a few bytes.
-pub fn (r: Raw) read(max: size) -> Result[string, io.Error] {
-    return r.file.read(max)
-}
+pub fn (r: Raw) read(max: size) -> Result[string, io.Error] => r.file.read(max)
 
 /// Writes to the terminal. In raw mode a line break is only a line
 /// feed: write "\r\n" to start a line.
-pub fn (r: Raw) write(data: string) -> Result[(), io.Error] {
-    return r.file.write(data)
-}
+pub fn (r: Raw) write(data: string) -> Result[(), io.Error] => r.file.write(data)
 
 /// Puts the terminal back as it was, now, and says whether that
 /// worked; dropping the Raw does the same without saying.
@@ -211,13 +203,13 @@ pub fn bg(c: Color) -> string {
 }
 
 /// The sequence for bold text.
-pub fn bold() -> string { return "\x1b[1m" }
+pub fn bold() -> string => "\x1b[1m"
 
 /// The sequence for underlined text.
-pub fn underline() -> string { return "\x1b[4m" }
+pub fn underline() -> string => "\x1b[4m"
 
 /// The sequence that ends every colour and style.
-pub fn reset() -> string { return "\x1b[0m" }
+pub fn reset() -> string => "\x1b[0m"
 
 /// text in the colour, when enabled is true; text as it is otherwise.
 /// Pass `colors(os.stdout())` so that output piped to a file, or read
@@ -229,32 +221,30 @@ pub fn paint(text: string, c: Color, enabled: bool) -> string {
 
 /// The sequence that moves the cursor to a row and a column, both
 /// counted from 1 at the top left.
-pub fn move_to(row: int, col: int) -> string {
-    return f"\x1b[{row};{col}H"
-}
+pub fn move_to(row: int, col: int) -> string => f"\x1b[{row};{col}H"
 
 /// The sequence that moves the cursor up n lines.
-pub fn up(n: int) -> string { return f"\x1b[{n}A" }
+pub fn up(n: int) -> string => f"\x1b[{n}A"
 
 /// The sequence that moves the cursor down n lines.
-pub fn down(n: int) -> string { return f"\x1b[{n}B" }
+pub fn down(n: int) -> string => f"\x1b[{n}B"
 
 /// The sequence that moves the cursor right n columns.
-pub fn right(n: int) -> string { return f"\x1b[{n}C" }
+pub fn right(n: int) -> string => f"\x1b[{n}C"
 
 /// The sequence that moves the cursor left n columns.
-pub fn left(n: int) -> string { return f"\x1b[{n}D" }
+pub fn left(n: int) -> string => f"\x1b[{n}D"
 
 /// The sequence that clears the screen and moves the cursor to the top
 /// left.
-pub fn clear_screen() -> string { return "\x1b[2J\x1b[H" }
+pub fn clear_screen() -> string => "\x1b[2J\x1b[H"
 
 /// The sequence that clears the line the cursor is on and moves the
 /// cursor to its start.
-pub fn clear_line() -> string { return "\x1b[2K\r" }
+pub fn clear_line() -> string => "\x1b[2K\r"
 
 /// The sequence that hides the cursor.
-pub fn hide_cursor() -> string { return "\x1b[?25l" }
+pub fn hide_cursor() -> string => "\x1b[?25l"
 
 /// The sequence that shows the cursor again.
-pub fn show_cursor() -> string { return "\x1b[?25h" }
+pub fn show_cursor() -> string => "\x1b[?25h"

@@ -16,22 +16,18 @@ struct Body {
 }
 
 // A position or a velocity: x, y, z and the lane of zero.
-fn xyz(x: f64, y: f64, z: f64) -> Simd[f64, 4] {
-    return [x, y, z, 0.0] as Simd[f64, 4]
-}
+fn xyz(x: f64, y: f64, z: f64) -> Simd[f64, 4] => [x, y, z, 0.0] as Simd[f64, 4]
 
 // The sum of the lanes, (x + y) + z: reduce_sum's tree adds x and y,
 // then z and the zero, which leaves z as it is, then the two.
-fn sum3(v: Simd[f64, 4]) -> f64 {
-    return v.reduce_sum()
-}
+fn sum3(v: Simd[f64, 4]) -> f64 => v.reduce_sum()
 let PI = 3.141592653589793
 let SOLAR_MASS = 4.0 * PI * PI
 let DAYS_PER_YEAR = 365.24
 
 fn advance(bodies: mut [5]Body, dt: f64) {
-    for i in 0..5 as size {
-        for j in (i + 1)..5 as size {
+    for i in 0..5 as int {
+        for j in (i + 1)..5 as int {
             let d = bodies[i].p - bodies[j].p
             let d2 = sum3(d * d)
             let mag = dt / (d2 * math.sqrt(d2))
@@ -42,17 +38,17 @@ fn advance(bodies: mut [5]Body, dt: f64) {
         }
     }
     let vdt = Simd[f64, 4].splat(dt)
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         bodies[i].p = bodies[i].p + vdt * bodies[i].v
     }
 }
 
 fn energy(bodies: [5]Body) -> f64 {
     let mut e = 0.0
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         let b = bodies[i]
         e += 0.5 * b.mass * sum3(b.v * b.v)
-        for j in (i + 1)..5 as size {
+        for j in (i + 1)..5 as int {
             let d = b.p - bodies[j].p
             e -= b.mass * bodies[j].mass / math.sqrt(sum3(d * d))
         }
@@ -62,7 +58,7 @@ fn energy(bodies: [5]Body) -> f64 {
 
 fn offset_momentum(bodies: mut [5]Body) {
     let mut m = Simd[f64, 4].splat(0.0)
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         m += bodies[i].v * Simd[f64, 4].splat(bodies[i].mass)
     }
     bodies[0].v = -m / Simd[f64, 4].splat(SOLAR_MASS)

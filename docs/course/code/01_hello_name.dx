@@ -1,12 +1,8 @@
 /// greeting returns the line main prints for a name.
-fn greeting(name: string) -> string {
-    return f"hello, {name}"
-}
+fn greeting(name: string) -> string => f"hello, {name}"
 
 /// seconds_in returns how many seconds there are in so many hours.
-fn seconds_in(hours: int) -> int {
-    return hours * 60 * 60
-}
+fn seconds_in(hours: int) -> int => hours * 60 * 60
 
 fn main() {
     let name = "Ada"

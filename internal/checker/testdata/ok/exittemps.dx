@@ -3,13 +3,13 @@
 // must be dropped.
 struct Tok { name: string }
 
-fn (t: own Tok) drop() { print(f"drop {t.name}") }
+fn (t: own Tok) drop() => print(f"drop {t.name}")
 
-fn tok(name: string) -> Tok { return Tok{ name: name + "!" } }
+fn tok(name: string) -> Tok => Tok{ name: name + "!" }
 
-fn label(n: int) -> string { return f"label-{n}-with-a-long-tail-so-it-allocates" }
+fn label(n: int) -> string => f"label-{n}-with-a-long-tail-so-it-allocates"
 
-fn join(a: Tok, b: int, c: string) -> int { return a.name.len() as int + b + c.len() as int }
+fn join(a: Tok, b: int, c: string) -> int => a.name.len() as int + b + c.len() as int
 
 fn half(n: int) -> Result[int, string] {
     if n % 2 != 0 { return Err(f"{n} is odd, and this message allocates") }

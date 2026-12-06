@@ -17,13 +17,13 @@ struct Inner {
     pub s: string
 }
 
-fn (x: Inner) encode_proto(w: mut protobuf.Writer) { protobuf.encode_to(x, &w) }
+fn (x: Inner) encode_proto(w: mut protobuf.Writer) => protobuf.encode_to(x, &w)
 fn Inner.decode_proto(data: string, depth: int) -> Result[Inner, protobuf.Error] { return protobuf.decode_at(data, depth) }
 
 type Color = i32
 
-fn (c: Color) proto_number() -> i32 { return c as i32 }
-fn Color.from_proto(n: i32) -> Color { return n as Color }
+fn (c: Color) proto_number() -> i32 => c as i32
+fn Color.from_proto(n: i32) -> Color => n as Color
 
 // A oneof, whose members are the variants.
 enum Body {
@@ -33,9 +33,9 @@ enum Body {
     @tag("proto", "40") Hue(Color)
 }
 
-fn (b: Body) encode_oneof(w: mut protobuf.Writer) -> u32 { return protobuf.encode_oneof(b, &w) }
+fn (b: Body) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(b, &w)
 fn Body.decode_oneof(data: string, depth: int) -> Result[Option[Body], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
-fn Body.oneof_numbers() -> List[u32] { return protobuf.oneof_numbers[Body]() }
+fn Body.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[Body]()
 
 struct M {
     @tag("proto", "1")
@@ -269,21 +269,21 @@ enum Small {
     @tag("proto", "2") A(i32)
 }
 
-fn (x: NoTagged) encode_oneof(w: mut protobuf.Writer) -> u32 { return protobuf.encode_oneof(x, &w) }
+fn (x: NoTagged) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
 fn NoTagged.decode_oneof(data: string, depth: int) -> Result[Option[NoTagged], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
-fn NoTagged.oneof_numbers() -> List[u32] { return protobuf.oneof_numbers[NoTagged]() }
-fn (x: TwoValues) encode_oneof(w: mut protobuf.Writer) -> u32 { return protobuf.encode_oneof(x, &w) }
+fn NoTagged.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[NoTagged]()
+fn (x: TwoValues) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
 fn TwoValues.decode_oneof(data: string, depth: int) -> Result[Option[TwoValues], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
-fn TwoValues.oneof_numbers() -> List[u32] { return protobuf.oneof_numbers[TwoValues]() }
-fn (x: Shared) encode_oneof(w: mut protobuf.Writer) -> u32 { return protobuf.encode_oneof(x, &w) }
+fn TwoValues.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[TwoValues]()
+fn (x: Shared) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
 fn Shared.decode_oneof(data: string, depth: int) -> Result[Option[Shared], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
-fn Shared.oneof_numbers() -> List[u32] { return protobuf.oneof_numbers[Shared]() }
-fn (x: ZigzagString) encode_oneof(w: mut protobuf.Writer) -> u32 { return protobuf.encode_oneof(x, &w) }
+fn Shared.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[Shared]()
+fn (x: ZigzagString) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
 fn ZigzagString.decode_oneof(data: string, depth: int) -> Result[Option[ZigzagString], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
-fn ZigzagString.oneof_numbers() -> List[u32] { return protobuf.oneof_numbers[ZigzagString]() }
-fn (x: Small) encode_oneof(w: mut protobuf.Writer) -> u32 { return protobuf.encode_oneof(x, &w) }
+fn ZigzagString.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[ZigzagString]()
+fn (x: Small) encode_oneof(w: mut protobuf.Writer) -> u32 => protobuf.encode_oneof(x, &w)
 fn Small.decode_oneof(data: string, depth: int) -> Result[Option[Small], protobuf.Error] { return protobuf.decode_oneof(data, depth) }
-fn Small.oneof_numbers() -> List[u32] { return protobuf.oneof_numbers[Small]() }
+fn Small.oneof_numbers() -> List[u32] => protobuf.oneof_numbers[Small]()
 
 struct VariantNoTag {
     @tag("proto", "oneof")

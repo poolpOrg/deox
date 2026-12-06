@@ -276,7 +276,7 @@ fn (f: mut Frames[S]) varint() -> Result[u64?, (u64, string)] {
         }
     }
     let (v, end) = quic.read_varint(f.buf, 0) or return Err((h3_frame_error, "an integer"))
-    f.buf = f.buf[end..].copy()
+    f.buf = f.buf[end..]
     return Ok(Some(v))
 }
 
@@ -308,8 +308,8 @@ fn (f: mut Frames[S]) payload(kind: u64, len: u64, max: int) -> Result[string, (
             return Err((h3_request_incomplete, why))
         }
     }
-    let payload = f.buf[..len as int].copy()
-    f.buf = f.buf[len as int..].copy()
+    let payload = f.buf[..len as int]
+    f.buf = f.buf[len as int..]
     return Ok(payload)
 }
 
@@ -325,21 +325,15 @@ fn (f: mut Frames[S]) next(max: int) -> Result[(u64, string)?, (u64, string)] {
 }
 
 // A channel nothing closes: a wait that only its other cases end.
-fn never() -> chan () {
-    return chan ()(1)
-}
+fn never() -> chan () => chan ()(1)
 
 // Whether a frame type is reserved (§7.2.8): 0x1f * N + 0x21, which a
 // peer sends to be passed over.
-fn reserved(kind: u64) -> bool {
-    return kind >= 0x21 && (kind - 0x21) % 0x1f == 0
-}
+fn reserved(kind: u64) -> bool => kind >= 0x21 && (kind - 0x21) % 0x1f == 0
 
 // Whether a frame type is one of HTTP/2's that HTTP/3 has none of
 // (§7.2.8): an error wherever it is.
-fn http2_only(kind: u64) -> bool {
-    return kind == 0x02 || kind == 0x06 || kind == 0x08 || kind == 0x09
-}
+fn http2_only(kind: u64) -> bool => kind == 0x02 || kind == 0x06 || kind == 0x08 || kind == 0x09
 
 // ---------------------------------------------------------------------------
 // Fields
@@ -382,7 +376,7 @@ fn regular_fields(out: mut List[Field], h: http.Headers) {
         let n = strings.to_lower(name)
         if connection_specific(n) || n == "host" { return }
         if n == "te" && strings.to_lower(value) != "trailers" { return }
-        out.push(Field{ name: n, value: value.copy() })
+        out.push(Field{ name: n, value: value })
     })
 }
 
@@ -395,7 +389,7 @@ struct Head {
 
 fn (h: Head) get(name: string) -> string? {
     for f in h.pseudo {
-        if f.name == name { return Some(f.value.copy()) }
+        if f.name == name { return Some(f.value) }
     }
     return None
 }
@@ -412,7 +406,7 @@ fn read_head(fields: List[Field], allowed: string, max_headers: int) -> Result[H
             for p in pseudo {
                 if p.name == f.name { return Err(f"pseudo-field {f.name} twice") }
             }
-            pseudo.push(f.copy())
+            pseudo.push(f)
             continue
         }
         regular = true

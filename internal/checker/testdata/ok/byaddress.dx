@@ -45,17 +45,17 @@ fn sum(s: State) -> u64 {
     return t + s.name.len() as u64
 }
 
-fn (s: State) total() -> u64 { return sum(s) }
+fn (s: State) total() -> u64 => sum(s)
 
-fn (s: State) equals(o: State) -> bool { return s.n == o.n && s.name == o.name }
+fn (s: State) equals(o: State) -> bool => s.n == o.n && s.name == o.name
 
-fn (s: State) compare(o: State) -> int { return s.n - o.n }
+fn (s: State) compare(o: State) -> int => s.n - o.n
 
-fn (s: State) hash() -> u64 { return s.n as u64 * 31 + sum(s) }
+fn (s: State) hash() -> u64 => s.n as u64 * 31 + sum(s)
 
-fn (s: State) format() -> string { return f"<{s.name} {s.n}>" }
+fn (s: State) format() -> string => f"<{s.name} {s.n}>"
 
-fn (s: State) name_of() -> borrow string { return s.name }
+fn (s: State) name_of() -> borrow string => s.name
 
 fn (b: Block) fold() -> u64 {
     let mut t: u64 = 0
@@ -71,7 +71,7 @@ fn fold_after_bump(b: Block) -> u64 {
     return b.fold()
 }
 
-fn two(a: Block, b: Block, s: State, k: u64) -> u64 { return a.fold() + b.fold() * 2 + sum(s) + k }
+fn two(a: Block, b: Block, s: State, k: u64) -> u64 => a.fold() + b.fold() * 2 + sum(s) + k
 
 fn deferred(s: State) -> u64 {
     onexit print(f"deferred {s.name}")
@@ -88,11 +88,11 @@ fn walk(s: State, depth: int) -> u64 {
     return walk(s, depth - 1) + 1
 }
 
-fn apply(f: fn(State) -> u64, s: State) -> u64 { return f(s) }
+fn apply(f: fn(State) -> u64, s: State) -> u64 => f(s)
 
-fn through(x: Summed) -> u64 { return x.total() }
+fn through(x: Summed) -> u64 => x.total()
 
-fn on_task(b: Block, out: chan u64) { out <- b.fold() }
+fn on_task(b: Block, out: chan u64) => out <- b.fold()
 
 fn main() {
     let s = state(1)

@@ -76,9 +76,7 @@ fn rms_of_values(w: []string) -> f64 {
 
 // The bound of a type's error: the DCT-IV of an odd n turns its input,
 // transforms 2n and turns again, and rounds most.
-fn dct_bound(typ: int) -> f64 {
-    return if typ == 4 { 4.0 } else { bound_radix }
-}
+fn dct_bound(typ: int) -> f64 => if typ == 4 { 4.0 } else { bound_radix }
 
 @test fn cosine_and_sine_against_scipy() {
     let mut worst = List[f64].filled(5, 0.0)

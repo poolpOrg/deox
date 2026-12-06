@@ -156,6 +156,23 @@ type FuncDecl struct {
 	From         string    // parameter the returned borrow derives from
 	Where        []*Constraint
 	Body         *Block
+	// Arrow is the => of a body written after it: `=> x`, whose Body the
+	// parser makes at Arrow as `{ return x }` in a function with a
+	// result, or as `{ x }` in one without, where x may also be one
+	// assignment or send, as in a match arm; so that it is checked and
+	// compiled as the block it stands for. Or `=> { ... }`, whose Body
+	// is the block written, opening after Arrow. It is not valid for a
+	// body written as a block alone.
+	Arrow token.Pos
+}
+
+// ArrowBody returns the one statement of d's body when it is written
+// => x: a return of x, or x as a statement.
+func (d *FuncDecl) ArrowBody() (Stmt, bool) {
+	if !d.Arrow.IsValid() || d.Body == nil || d.Body.At != d.Arrow || len(d.Body.Stmts) != 1 {
+		return nil, false
+	}
+	return d.Body.Stmts[0], true
 }
 
 // Field is a struct field or an enum variant payload field.

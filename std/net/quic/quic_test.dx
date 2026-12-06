@@ -3,9 +3,7 @@
 // each malformed case refused with its code.
 import "encoding/hex"
 
-fn hx(s: string) -> string {
-    return hex.decode(s) or "not hex"
-}
+fn hx(s: string) -> string => hex.decode(s) or "not hex"
 
 fn varint_bytes(v: u64) -> string {
     let mut sb = ""

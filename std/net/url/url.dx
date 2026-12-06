@@ -70,15 +70,15 @@ fn is_scheme_rune(r: rune, first: bool) -> bool {
 /// optional, so are the authority and every part after it.
 pub fn parse(s: string) -> Url! {
     if s.len() == 0 { return Err(Empty) }
-    let mut rest = s.copy()
+    let mut rest = s
     let mut fragment = ""
     match strings.index(rest, "#") {
-        Some(i) => { fragment = rest[i + 1..].copy(); rest = rest[..i].copy() }
+        Some(i) => { fragment = rest[i + 1..]; rest = rest[..i] }
         None    => { }
     }
     let mut query = ""
     match strings.index(rest, "?") {
-        Some(i) => { query = rest[i + 1..].copy(); rest = rest[..i].copy() }
+        Some(i) => { query = rest[i + 1..]; rest = rest[..i] }
         None    => { }
     }
     let mut scheme = ""
@@ -89,13 +89,13 @@ pub fn parse(s: string) -> Url! {
             if r == ':' {
                 if i == 0 { return Err(BadScheme("")) }
                 scheme = strings.to_lower(rest[..i])
-                rest = rest[i + 1..].copy()
+                rest = rest[i + 1..]
                 break
             }
             if r == '/' { break }
             if !is_scheme_rune(r, i == 0) {
                 if i == 0 { break }
-                return Err(BadScheme(rest[..i + 1].copy()))
+                return Err(BadScheme(rest[..i + 1]))
             }
             i += 1
         }
@@ -104,29 +104,29 @@ pub fn parse(s: string) -> Url! {
     let mut host = ""
     let mut port = 0
     if strings.starts_with(rest, "//") {
-        let mut authority = rest[2..].copy()
+        let mut authority = rest[2..]
         rest = ""
         match strings.index(authority, "/") {
-            Some(i) => { rest = authority[i..].copy(); authority = authority[..i].copy() }
+            Some(i) => { rest = authority[i..]; authority = authority[..i] }
             None    => { }
         }
         match strings.last_index(authority, "@") {
-            Some(i) => { user = unescape(authority[..i])?; authority = authority[i + 1..].copy() }
+            Some(i) => { user = unescape(authority[..i])?; authority = authority[i + 1..] }
             None    => { }
         }
         if strings.starts_with(authority, "[") {
             let close = strings.index(authority, "]") or return Err(BadPort(authority))
-            host = authority[..close + 1].copy()
+            host = authority[..close + 1]
             if !is_ipv6_literal(authority[1..close]) { return Err(BadHost(host)) }
             let tail = authority[close + 1..]
             if tail.len() > 0 {
-                if !strings.starts_with(tail, ":") { return Err(BadPort(tail.copy())) }
+                if !strings.starts_with(tail, ":") { return Err(BadPort(tail)) }
                 port = parse_port(tail[1..])?
             }
         } else {
             match strings.last_index(authority, ":") {
                 Some(i) => { host = strings.to_lower(authority[..i]); port = parse_port(authority[i + 1..])? }
-                None    => { host = strings.to_lower(authority) }
+                None    => host = strings.to_lower(authority)
             }
             // An IPv6 address without brackets: no telling its port from
             // its last group.
@@ -163,10 +163,10 @@ fn is_ipv6_literal(s: string) -> bool {
 fn parse_port(s: string) -> int! {
     if s.len() == 0 { return Ok(0) }
     for i in 0..s.len() {
-        if !strings.is_digit(s[i] as rune) { return Err(BadPort(s.copy())) }
+        if !strings.is_digit(s[i] as rune) { return Err(BadPort(s)) }
     }
-    let n = strings.parse_int(s) or return Err(BadPort(s.copy()))
-    if n > 65535 { return Err(BadPort(s.copy())) }
+    let n = strings.parse_int(s) or return Err(BadPort(s))
+    if n > 65535 { return Err(BadPort(s)) }
     return Ok(n)
 }
 
@@ -209,7 +209,7 @@ fn as_written(s: string) -> string {
     for i in 0..s.len() {
         if s[i] <= 0x20 || s[i] >= 0x7f { clean = false; break }
     }
-    if clean { return s.copy() }
+    if clean { return s }
     let mut sb = ""
     for i in 0..s.len() {
         let b = s[i]
@@ -238,9 +238,7 @@ pub fn (u: Url) effective_port() -> int {
 
 /// "host:port" for dialing, with the scheme's port when none is named;
 /// an IPv6 host is in its brackets, "[::1]:80", as net.dial wants it.
-pub fn (u: Url) host_port() -> string {
-    return f"{u.host}:{u.effective_port()}"
-}
+pub fn (u: Url) host_port() -> string => f"{u.host}:{u.effective_port()}"
 
 /// The path and query as a request line carries them: "/" at least.
 /// The path is escaped; the query is as it was written, but for
@@ -254,14 +252,12 @@ pub fn (u: Url) request_uri() -> string {
 
 /// The query's key=value pairs, decoded, in order; a key without = has
 /// an empty value.
-pub fn (u: Url) query_pairs() -> List[(string, string)] {
-    return parse_query(u.query)
-}
+pub fn (u: Url) query_pairs() -> List[(string, string)] => parse_query(u.query)
 
 /// The first value of a query key, decoded.
 pub fn (u: Url) query_get(key: string) -> string? {
     for (k, v) in parse_query(u.query) {
-        if k == key { return Some(v.copy()) }
+        if k == key { return Some(v) }
     }
     return None
 }
@@ -274,9 +270,9 @@ pub fn parse_query(q: string) -> List[(string, string)] {
     for part in strings.split(q, "&") {
         if part.len() == 0 { continue }
         let kv = strings.split_n(part, "=", 2)
-        let k = (kv.get(0) or "").copy()
-        let v = (kv.get(1) or "").copy()
-        out.push((query_unescape(k) or k.copy(), query_unescape(v) or v.copy()))
+        let k = (kv.get(0) or "")
+        let v = (kv.get(1) or "")
+        out.push((query_unescape(k) or k, query_unescape(v) or v))
     }
     return out
 }
@@ -299,21 +295,21 @@ pub fn encode_query(pairs: List[(string, string)]) -> string {
 pub fn (u: Url) resolve(reference: string) -> Url! {
     let mut out = parse(reference)?
     if out.scheme.len() > 0 { return Ok(out) }
-    out.scheme = u.scheme.copy()
+    out.scheme = u.scheme
     if out.host.len() > 0 { return Ok(out) }
-    out.user = u.user.copy()
-    out.host = u.host.copy()
+    out.user = u.user
+    out.host = u.host
     out.port = u.port
     if out.path.len() == 0 {
-        out.path = u.path.copy()
-        if out.query.len() == 0 { out.query = u.query.copy() }
+        out.path = u.path
+        if out.query.len() == 0 { out.query = u.query }
         return Ok(out)
     }
     if !strings.starts_with(out.path, "/") {
-        let mut base = u.path.copy()
+        let mut base = u.path
         match strings.last_index(base, "/") {
-            Some(i) => { base = base[..i + 1].copy() }
-            None    => { base = "/" }
+            Some(i) => base = base[..i + 1]
+            None    => base = "/"
         }
         out.path = base + out.path
     }
@@ -335,7 +331,7 @@ fn remove_dot_segments(p: string) -> string {
             if i == segs.len() - 1 { parts.push("") }
             continue
         }
-        parts.push(seg.copy())
+        parts.push(seg)
     }
     return strings.join(parts, "/")
 }
@@ -375,27 +371,19 @@ fn escape_with(s: string, keep: string, plus: bool) -> string {
 }
 
 /// Percent-encodes everything but the unreserved characters.
-pub fn escape(s: string) -> string {
-    return escape_with(s, "", false)
-}
+pub fn escape(s: string) -> string => escape_with(s, "", false)
 
 /// Percent-encodes a path, keeping / and the characters a path segment
 /// may hold.
-pub fn escape_path(s: string) -> string {
-    return escape_with(s, "/!$&'()*+,;=:@", false)
-}
+pub fn escape_path(s: string) -> string => escape_with(s, "/!$&'()*+,;=:@", false)
 
-fn escape_user(s: string) -> string {
-    return escape_with(s, "!$&'()*+,;=:", false)
-}
+fn escape_user(s: string) -> string => escape_with(s, "!$&'()*+,;=:", false)
 
 /// Percent-encodes a query key or value, with + for a space.
-pub fn query_escape(s: string) -> string {
-    return escape_with(s, "", true)
-}
+pub fn query_escape(s: string) -> string => escape_with(s, "", true)
 
 fn unescape_with(s: string, plus: bool) -> string! {
-    if !strings.contains(s, "%") && !(plus && strings.contains(s, "+")) { return Ok(s.copy()) }
+    if !strings.contains(s, "%") && !(plus && strings.contains(s, "+")) { return Ok(s) }
     let mut sb = ""
     let mut i: int = 0
     while i < s.len() {
@@ -415,11 +403,7 @@ fn unescape_with(s: string, plus: bool) -> string! {
 }
 
 /// Decodes %XX escapes.
-pub fn unescape(s: string) -> string! {
-    return unescape_with(s, false)
-}
+pub fn unescape(s: string) -> string! => unescape_with(s, false)
 
 /// Decodes a query key or value: %XX escapes and + as a space.
-pub fn query_unescape(s: string) -> string! {
-    return unescape_with(s, true)
-}
+pub fn query_unescape(s: string) -> string! => unescape_with(s, true)

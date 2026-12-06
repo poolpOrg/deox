@@ -10,7 +10,7 @@
 import "os"
 import "strings"
 
-const N: size = 4096
+const N: int = 4096
 
 fn noise(seed: u64) -> List[f32] {
     let mut s = seed
@@ -24,7 +24,7 @@ fn noise(seed: u64) -> List[f32] {
 
 fn dot_f16(a: []f16, b: []f16) -> f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i < a.len() {
         acc += (Simd[f16, 8].load(a, i) as Simd[f32, 8]) * (Simd[f16, 8].load(b, i) as Simd[f32, 8])
         i += 8
@@ -34,7 +34,7 @@ fn dot_f16(a: []f16, b: []f16) -> f32 {
 
 fn dot_bf16(a: []bf16, b: []bf16) -> f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i < a.len() {
         acc += (Simd[bf16, 8].load(a, i) as Simd[f32, 8]) * (Simd[bf16, 8].load(b, i) as Simd[f32, 8])
         i += 8
@@ -44,7 +44,7 @@ fn dot_bf16(a: []bf16, b: []bf16) -> f32 {
 
 fn dot_f32(a: []f32, b: []f32) -> f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i < a.len() {
         acc += Simd[f32, 8].load(a, i) * Simd[f32, 8].load(b, i)
         i += 8
@@ -54,7 +54,7 @@ fn dot_f32(a: []f32, b: []f32) -> f32 {
 
 fn main() {
     let args = os.args()
-    let reps = (strings.parse_int(args.get(1) or "100000") or 100000) as size
+    let reps = (strings.parse_int(args.get(1) or "100000") or 100000) as int
     let mut a32 = noise(1)
     let b32 = noise(2)
     let mut a16 = List[f16].with_capacity(N)

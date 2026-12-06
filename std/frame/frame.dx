@@ -76,9 +76,7 @@ pub fn (t: Type) name() -> string {
 }
 
 /// The name, as name returns it.
-pub fn (t: Type) format() -> string {
-    return t.name()
-}
+pub fn (t: Type) format() -> string => t.name()
 
 /// A column's name and type, as schema returns them.
 pub struct Field {
@@ -129,9 +127,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The message.
-pub fn (e: Error) format() -> string {
-    return e.message()
-}
+pub fn (e: Error) format() -> string => e.message()
 
 // The buffers of a column, shared by every view of it. One of ints,
 // floats, bits, text and coeffs holds the values, by the column's
@@ -171,24 +167,16 @@ pub struct Column {
 }
 
 /// The column's name.
-pub fn (c: Column) name() -> borrow string {
-    return c.name
-}
+pub fn (c: Column) name() -> borrow string => c.name
 
 /// The column's type.
-pub fn (c: Column) kind() -> Type {
-    return c.kind
-}
+pub fn (c: Column) kind() -> Type => c.kind
 
 /// The number of values, nulls included.
-pub fn (c: Column) len() -> int {
-    return c.len
-}
+pub fn (c: Column) len() -> int => c.len
 
 /// The number of nulls.
-pub fn (c: Column) null_count() -> int {
-    return c.nulls
-}
+pub fn (c: Column) null_count() -> int => c.nulls
 
 /// Whether the value at i is null. Panics when i is not below len.
 pub fn (c: Column) is_null(i: int) -> bool {
@@ -277,9 +265,7 @@ fn same_type(a: Type, b: Type) -> bool {
     }
 }
 
-fn bit(words: []u64, i: int) -> bool {
-    return (words[i / 64] >> (i % 64)) & 1 == 1
-}
+fn bit(words: []u64, i: int) -> bool => (words[i / 64] >> (i % 64)) & 1 == 1
 
 fn push_bit(words: mut List[u64], i: int, v: bool) {
     if i % 64 == 0 { words.push(0) }
@@ -293,19 +279,13 @@ pub struct Frame {
 }
 
 /// A frame of no columns and no rows.
-pub fn empty() -> Frame {
-    return Frame{ cols: [Column][], height: 0 }
-}
+pub fn empty() -> Frame => Frame{ cols: [Column][], height: 0 }
 
 /// The number of rows.
-pub fn (f: Frame) height() -> int {
-    return f.height
-}
+pub fn (f: Frame) height() -> int => f.height
 
 /// The number of columns.
-pub fn (f: Frame) width() -> int {
-    return f.cols.len()
-}
+pub fn (f: Frame) width() -> int => f.cols.len()
 
 /// The names of the columns, in order.
 pub fn (f: Frame) columns() -> List[string] {
@@ -380,9 +360,7 @@ pub fn (f: Frame) rename(from: string, to: string) -> Frame! {
 
 /// The first n rows, or all of them when there are fewer, sharing the
 /// buffers.
-pub fn (f: Frame) head(n: int) -> Frame {
-    return f.slice(0, n)
-}
+pub fn (f: Frame) head(n: int) -> Frame => f.slice(0, n)
 
 /// The n rows from start, or those there are, sharing the buffers.
 pub fn (f: Frame) slice(start: int, n: int) -> Frame {

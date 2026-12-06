@@ -19,10 +19,10 @@ import "strings"
 enum CsvError {
     Io(io.Error)
     Usage(flag.Error)
-    OpenQuote(line: size)
-    StrayQuote(line: size)
-    AfterQuote(line: size)
-    Ragged(record: size, want: size, got: size)
+    OpenQuote(line: int)
+    StrayQuote(line: int)
+    AfterQuote(line: int)
+    Ragged(record: int, want: int, got: int)
     Empty
     NoColumn(name: string)
     BadFilter(text: string)
@@ -56,9 +56,9 @@ fn records(text: string) -> Result[List[List[string]], CsvError] {
     let mut field = ""
     let mut quoted = false
     let mut closed = false
-    let mut line: size = 1
-    let mut opened: size = 0
-    let mut i: size = 0
+    let mut line: int = 1
+    let mut opened: int = 0
+    let mut i: int = 0
     while i < text.len() {
         let c = text[i]
         i += 1
@@ -127,20 +127,18 @@ fn parse(text: string) -> Result[Table, CsvError] {
 
 // ---- columns
 
-fn (t: Table) column(name: string) -> Result[size, CsvError] {
+fn (t: Table) column(name: string) -> Result[int, CsvError] {
     for i in 0..t.header.len() {
         if (t.header.get(i) or "") == name { return Ok(i) }
     }
     return Err(NoColumn(name.copy()))
 }
 
-fn cell(row: List[string], col: size) -> borrow string {
-    return row.get(col) or ""
-}
+fn cell(row: List[string], col: int) -> borrow string => row.get(col) or ""
 
 // numeric says every cell of the column that is not empty is a number,
 // and that there is one.
-fn (t: Table) numeric(col: size) -> bool {
+fn (t: Table) numeric(col: int) -> bool {
     let mut seen = false
     for row in t.rows {
         let s = cell(row, col)
@@ -210,7 +208,7 @@ fn count_by(t: Table, name: string) -> Result[Table, CsvError] {
 fn sort(t: mut Table, name: string, desc: bool) -> Result[(), CsvError] {
     let col = t.column(name)?
     let numeric = t.numeric(col)
-    let mut order = [size][]
+    let mut order = [int][]
     for i in 0..t.rows.len() { order.push(i) }
     order.sort(fn(i, j) {
         let a = cell(t.rows.get(i) or panic("csv: row index"), col)
@@ -225,7 +223,7 @@ fn sort(t: mut Table, name: string, desc: bool) -> Result[(), CsvError] {
 }
 
 fn pick(t: Table, names: string) -> Result[Table, CsvError] {
-    let mut cols = [size][]
+    let mut cols = [int][]
     let mut header = [string][]
     for name in strings.split(names, ",") {
         cols.push(t.column(strings.trim_space(name))?)
@@ -243,12 +241,10 @@ fn pick(t: Table, names: string) -> Result[Table, CsvError] {
 // ---- printing
 
 // shown is a cell on one line: a line break in it is written \n.
-fn shown(s: string) -> string {
-    return strings.replace(strings.replace(s, "\r", ""), "\n", "\\n")
-}
+fn shown(s: string) -> string => strings.replace(strings.replace(s, "\r", ""), "\n", "\\n")
 
 fn render(t: Table) -> string {
-    let mut widths = [size][]
+    let mut widths = [int][]
     let mut right = [bool][]
     for c in 0..t.header.len() {
         let mut w = strings.rune_count(t.header.get(c) or "")
@@ -269,7 +265,7 @@ fn render(t: Table) -> string {
     return out
 }
 
-fn render_row(out: mut string, row: List[string], widths: List[size], right: List[bool]) {
+fn render_row(out: mut string, row: List[string], widths: List[int], right: List[bool]) {
     let mut parts = [string][]
     for c in 0..row.len() {
         let w = widths.get(c) or 0

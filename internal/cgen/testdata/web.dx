@@ -41,7 +41,7 @@ fn handle(req: http.Request) -> http.Response {
         r.headers.set("X-Proto", req.proto)
         return r
     }
-    if strings.starts_with(p, "/bytes/") { return http.response(200, strings.repeat("b", (strings.parse_int(p[7..]) or 0) as size)) }
+    if strings.starts_with(p, "/bytes/") { return http.response(200, strings.repeat("b", (strings.parse_int(p[7..]) or 0) as int)) }
     return http.response(404, "no such page\n")
 }
 
@@ -54,9 +54,7 @@ fn serve() -> Result[(), Error] {
     return Ok(())
 }
 
-fn check(name: string, cond: bool) {
-    print(if cond { "ok " + name } else { "FAIL " + name })
-}
+fn check(name: string, cond: bool) => print(if cond { "ok " + name } else { "FAIL " + name })
 
 fn show(m: websocket.Message) -> string {
     return match m {

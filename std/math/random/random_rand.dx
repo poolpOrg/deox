@@ -7,13 +7,9 @@ import "crypto/rand"
 
 /// n bytes from the operating system's cryptographic generator, every
 /// one of them: `rand.bytes` as bytes.
-pub fn entropy_bytes(n: int) -> bytes {
-    return strings.to_bytes(rand.bytes(n))
-}
+pub fn entropy_bytes(n: int) -> bytes => strings.to_bytes(rand.bytes(n))
 
 /// A version 4 UUID whose 122 random bits come from the operating
 /// system's cryptographic generator: as hard to guess as a UUID can
 /// be.
-pub fn uuid() -> string {
-    return uuid_of(strings.to_bytes(rand.bytes(16)))
-}
+pub fn uuid() -> string => uuid_of(strings.to_bytes(rand.bytes(16)))

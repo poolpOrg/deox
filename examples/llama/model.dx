@@ -5,13 +5,13 @@
 import "math"
 
 struct Config {
-    vocab: size
-    embd: size
-    layers: size
-    heads: size
-    kv_heads: size
-    ff: size
-    context: size
+    vocab: int
+    embd: int
+    layers: int
+    heads: int
+    kv_heads: int
+    ff: int
+    context: int
     eps: f32
     rope_base: f32
 }
@@ -41,7 +41,7 @@ struct Model {
 struct Cache {
     keys: List[List[f32]]
     values: List[List[f32]]
-    len: size
+    len: int
 }
 
 fn load_model(g: Gguf) -> Result[Model, string] {
@@ -107,7 +107,7 @@ fn rms_norm(x: []f32, w: []f32, eps: f32) -> List[f32] {
 }
 
 // Rotates each adjacent pair of each head of x by its position.
-fn rope(x: mut List[f32], heads: size, dim: size, pos: size, base: f32) {
+fn rope(x: mut List[f32], heads: int, dim: int, pos: int, base: f32) {
     for h in 0..heads {
         for i in 0..dim / 2 {
             let theta = (pos as f64) * math.pow(base as f64, -2.0 * (i as f64) / (dim as f64))
@@ -121,10 +121,10 @@ fn rope(x: mut List[f32], heads: size, dim: size, pos: size, base: f32) {
     }
 }
 
-fn silu(x: f32) -> f32 { return x / (1.0 + math.exp(-(x as f64)) as f32) }
+fn silu(x: f32) -> f32 => x / (1.0 + math.exp(-(x as f64)) as f32)
 
 // The logits of the next token after token at the cache's position.
-fn (m: Model) step(cache: mut Cache, token: size) -> Result[List[f32], string] {
+fn (m: Model) step(cache: mut Cache, token: int) -> Result[List[f32], string] {
     let cfg = m.cfg
     if token >= cfg.vocab { return Err(f"token {token} is past the vocabulary of {cfg.vocab}") }
     if cache.len >= cfg.context { return Err(f"the context of {cfg.context} tokens is full") }

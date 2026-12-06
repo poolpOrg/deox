@@ -291,9 +291,7 @@ fn failed[T](r: own T!) -> bool {
 }
 
 // The interfaces, as a function over any distribution would take them.
-fn median_of(d: Continuous) -> f64 {
-    return d.quantile(0.5)
-}
+fn median_of(d: Continuous) -> f64 => d.quantile(0.5)
 
 @test fn interfaces() {
     assert(median_of(normal(3.0, 2.0) or panic("n")) == 3.0, "a Normal is Continuous")

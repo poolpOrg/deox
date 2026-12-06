@@ -7,7 +7,7 @@ import "strings"
 // The byte primitives under both backends. With an argument, one call
 // that must panic: its number says which.
 
-fn model(seed: string, from: size, n: size) -> string {
+fn model(seed: string, from: int, n: int) -> string {
     let mut sb = ""
     sb.push(seed)
     let mut at = from
@@ -18,10 +18,10 @@ fn model(seed: string, from: size, n: size) -> string {
     return sb
 }
 
-fn copies() -> size {
-    let mut bad: size = 0
+fn copies() -> int {
+    let mut bad: int = 0
     let mut x: u64 = 2463534242
-    for len in 1..36 as size {
+    for len in 1..36 as int {
         let mut seed = ""
         for _ in 0..len {
             x = x ^ (x << 13)
@@ -31,7 +31,7 @@ fn copies() -> size {
         }
         let s = seed
         for from in 0..len {
-            for n in 0..68 as size {
+            for n in 0..68 as int {
                 let mut sb = ""
                 sb.push(s)
                 sb.copy_within(from, n)
@@ -39,13 +39,13 @@ fn copies() -> size {
             }
         }
     }
-    for round in 0..200 as size {
+    for round in 0..200 as int {
         x = x ^ (x << 13)
         x = x ^ (x >> 7)
         x = x ^ (x << 17)
-        let len = 1 + (x % 3000) as size
-        let from = ((x >> 20) % len as u64) as size
-        let n = ((x >> 40) % 50000) as size
+        let len = 1 + (x % 3000) as int
+        let from = ((x >> 20) % len as u64) as int
+        let n = ((x >> 40) % 50000) as int
         let mut seed = ""
         for i in 0..len { seed.push_byte(u8.truncate(i as u64 * 131 + x)) }
         let s = seed
@@ -80,9 +80,7 @@ fn must_panic(which: string) {
     print("no panic")
 }
 
-fn block2() -> [4]u8 {
-    return [1, 2, 3, 4]
-}
+fn block2() -> [4]u8 => [1, 2, 3, 4]
 
 fn main() {
     let args = os.args()

@@ -21,13 +21,13 @@ struct Wire {
 fn (w: mut Wire) read(max: int) -> Result[string, io.Error] {
     let mut n = if w.step < max { w.step } else { max }
     if w.input.len() - w.pos < n { n = w.input.len() - w.pos }
-    let piece = w.input[w.pos..w.pos + n].copy()
+    let piece = w.input[w.pos..w.pos + n]
     w.pos += n
     return Ok(piece)
 }
 
 fn (w: mut Wire) write(data: string) -> Result[(), io.Error] {
-    w.out <- data.copy()
+    w.out <- data
     return Ok
 }
 
@@ -35,9 +35,7 @@ fn (w: mut Wire) set_stop(stop: chan ()) { }
 
 fn (w: mut Wire) close_write() { }
 
-fn (w: own Wire) close() {
-    close(w.out)
-}
+fn (w: own Wire) close() => close(w.out)
 
 fn echo_all(conn: own Conn) -> string {
     let mut c = conn
@@ -69,7 +67,7 @@ fn summary_with(wire: string, masked: bool, u: mut Unpacker) -> string {
             Err(what) => return "unreadable: " + what
         }
         if h.masked != masked { return "masked the wrong way round" }
-        let mut payload = wire[at + h.size..at + h.size + h.len].copy()
+        let mut payload = wire[at + h.size..at + h.size + h.len]
         if h.masked { payload = mask(payload, h.key, 0) }
         if h.rsv1 && h.fin {
             payload = match u.message(payload, 1 << 20) {
@@ -105,7 +103,7 @@ fn served(input: string, step: int, opts: Options, agreed: Agreed?) -> (string, 
         Some(a) => !a.server_no_takeover
         None    => true
     })
-    let raw = http.take(Wire{ input: input.copy(), pos: 0, step: step, out: out.copy() }, "")
+    let raw = http.take(Wire{ input: input, pos: 0, step: step, out: out }, "")
     let end = echo_all(connect(raw, true, opts, "", agreed))
     let mut wire = ""
     while let Some(piece) = <-out { wire.push(piece) }
@@ -356,7 +354,7 @@ fn expect(name: string, input: string, want: string) {
 @test fn a_client_refuses_masked_frames() {
     let out = chan string(64)
     let script = encode(op_text, true, false, "from the server", None) + encode(op_text, true, false, "masked", Some(key))
-    let raw = http.take(Wire{ input: script, pos: 0, step: 3, out: out.copy() }, "")
+    let raw = http.take(Wire{ input: script, pos: 0, step: 3, out: out }, "")
     let mut c = connect(raw, false, options(), "", None)
     match c.read() {
         Ok(m)  => assert(text_of(m) == "T:from the server", "an unmasked frame is a server's")
@@ -373,7 +371,7 @@ fn expect(name: string, input: string, want: string) {
     let mut keys = [string][]
     for _ in 0..16 {
         let f = encode(op_text, true, false, "x", (Sender{ raw: http.take(Wire{ input: "", pos: 0, step: 1, out: chan string(1) }, ""), box: no_box(), closing: no_flag(), client: true, frame_size: 0, compress_min: 0, never: chan ()() }).key())
-        let k = f[2..6].copy()
+        let k = f[2..6]
         assert(!keys.contains(k), "a mask used twice")
         keys.push(k)
     }
@@ -383,9 +381,7 @@ fn no_box() -> sync.Mutex[Outbox] {
     return sync.mutex(Outbox{ packer: packer(6, true), packing: false, streaming: false })
 }
 
-fn no_flag() -> sync.AtomicInt {
-    return sync.atomic(0)
-}
+fn no_flag() -> sync.AtomicInt => sync.atomic(0)
 
 // A compressed client frame.
 fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
@@ -401,43 +397,43 @@ fn zf(p: mut Packer, opcode: u8, payload: string) -> string {
     let bye = close_frame(1000, "")
     // RFC 7692 §7.2.3.1: "Hello" compressed, in one frame and in two.
     let hello = "\xf2\x48\xcd\xc9\xc9\x07\x00"
-    let (one, _) = served(encode(op_text, true, true, hello, Some(key)) + bye, 100, o, Some(both.copy()))
+    let (one, _) = served(encode(op_text, true, true, hello, Some(key)) + bye, 100, o, Some(both))
     assert(one == "zT:Hello|C:1000", "the RFC's compressed Hello, echoed compressed: " + one)
-    let (two, _) = served(encode(op_text, false, true, hello[..3], Some(key)) + encode(op_continuation, true, false, hello[3..], Some(key)) + bye, 100, o, Some(both.copy()))
+    let (two, _) = served(encode(op_text, false, true, hello[..3], Some(key)) + encode(op_continuation, true, false, hello[3..], Some(key)) + bye, 100, o, Some(both))
     assert(two == "zT:Hello|C:1000", "in two fragments")
     // §7.2.3.2: the second Hello reaches back into the first.
     let again = "\xf2\x00\x11\x00\x00"
-    let (shared, _) = served(encode(op_text, true, true, hello, Some(key)) + encode(op_text, true, true, again, Some(key)) + bye, 100, o, Some(both.copy()))
+    let (shared, _) = served(encode(op_text, true, true, hello, Some(key)) + encode(op_text, true, true, again, Some(key)) + bye, 100, o, Some(both))
     assert(shared == "zT:Hello|zT:Hello|C:1000", "context taken over, both ways: " + shared)
     // §7.2.3.3: a block without compression; §7.2.3.4: a final block.
-    let (stored, _) = served(encode(op_text, true, true, "\x00\x05\x00\xfa\xffHello\x00", Some(key)) + bye, 100, o, Some(both.copy()))
+    let (stored, _) = served(encode(op_text, true, true, "\x00\x05\x00\xfa\xffHello\x00", Some(key)) + bye, 100, o, Some(both))
     assert(stored == "zT:Hello|C:1000", "a stored block: " + stored)
-    let (final, _) = served(encode(op_text, true, true, "\xf3\x48\xcd\xc9\xc9\x07\x00\x00", Some(key)) + encode(op_text, true, true, hello, Some(key)) + bye, 100, o, Some(both.copy()))
+    let (final, _) = served(encode(op_text, true, true, "\xf3\x48\xcd\xc9\xc9\x07\x00\x00", Some(key)) + encode(op_text, true, true, hello, Some(key)) + bye, 100, o, Some(both))
     assert(final == "zT:Hello|zT:Hello|C:1000", "a block marked final, and the message after it: " + final)
     // Without takeover on the server's side every answer stands alone.
     let (alone, _) = served(encode(op_text, true, true, hello, Some(key)) + encode(op_text, true, true, again, Some(key)) + bye, 100, o, Some(Agreed{ server_no_takeover: true, client_no_takeover: false }))
     assert(alone == "zT:Hello|zT:Hello|C:1000", "no takeover for the server: " + alone)
     // A reserved bit where it does not belong.
-    let (cont, _) = served(encode(op_text, false, true, hello[..3], Some(key)) + encode(op_continuation, true, true, hello[3..], Some(key)), 100, o, Some(both.copy()))
+    let (cont, _) = served(encode(op_text, false, true, hello[..3], Some(key)) + encode(op_continuation, true, true, hello[3..], Some(key)), 100, o, Some(both))
     assert(cont == "C:1002", "RSV1 on a continuation: " + cont)
     let (plain, _) = served(encode(op_text, true, true, hello, Some(key)), 100, o, None)
     assert(plain == "C:1002", "RSV1 when nothing was agreed: " + plain)
-    let (ctl, _) = served(encode(op_ping, true, true, hello, Some(key)), 100, o, Some(both.copy()))
+    let (ctl, _) = served(encode(op_ping, true, true, hello, Some(key)), 100, o, Some(both))
     assert(ctl == "C:1002", "RSV1 on a ping: " + ctl)
     // What is not DEFLATE, and text that is not UTF-8 once inflated.
-    let (junk, _) = served(encode(op_text, true, true, "\xff\xff\xff\xff", Some(key)), 100, o, Some(both.copy()))
+    let (junk, _) = served(encode(op_text, true, true, "\xff\xff\xff\xff", Some(key)), 100, o, Some(both))
     assert(junk == "C:1002", "a corrupt stream: " + junk)
     let mut p = packer(6, true)
-    let (bad, _) = served(zf(&p, op_text, "\xed\xa0\x80"), 100, o, Some(both.copy()))
+    let (bad, _) = served(zf(&p, op_text, "\xed\xa0\x80"), 100, o, Some(both))
     assert(bad == "C:1007", "invalid text, compressed: " + bad)
     // A bomb: 70 bytes on the wire, 60000 once inflated, limit 5000.
     let mut q = packer(9, true)
     let bomb = zf(&q, op_binary, strings.repeat("\x00", 60000))
     assert(bomb.len() < 200, f"the bomb is {bomb.len()} bytes")
-    let (boom, end) = served(bomb, 100, o, Some(both.copy()))
+    let (boom, end) = served(bomb, 100, o, Some(both))
     assert(boom == "C:1009" && end == "websocket: message or frame longer than 5000 bytes", f"{boom}, {end}")
     let mut r = packer(9, true)
-    let (fits, _) = served(zf(&r, op_binary, strings.repeat("\x00", 5000)) + bye, 100, o, Some(both.copy()))
+    let (fits, _) = served(zf(&r, op_binary, strings.repeat("\x00", 5000)) + bye, 100, o, Some(both))
     assert(strings.starts_with(fits, "zB:") && strings.ends_with(fits, "|C:1000"), "a message at the limit")
 }
 
@@ -528,7 +524,7 @@ fn sample(r: mut random.Rng, p: mut Packer) -> string {
         let input = sb
         let step = r.between(1, 5000) as int
         let out = chan string(4096)
-        let raw = http.take(Wire{ input: input.copy(), pos: 0, step: step, out: out.copy() }, "")
+        let raw = http.take(Wire{ input: input, pos: 0, step: step, out: out }, "")
         let end = echo_all(connect(raw, true, o, "", Some(Agreed{ server_no_takeover: false, client_no_takeover: false })))
         let mut wrote: int = 0
         let mut wire = ""

@@ -31,13 +31,9 @@ fn fail(what: string, i: int) {
     bad += 1
 }
 
-fn same16(a: f16, b: f16) -> bool {
-    return (a != a && b != b) || f16.to_bits(a) == f16.to_bits(b)
-}
+fn same16(a: f16, b: f16) -> bool => (a != a && b != b) || f16.to_bits(a) == f16.to_bits(b)
 
-fn sameb(a: bf16, b: bf16) -> bool {
-    return (a != a && b != b) || bf16.to_bits(a) == bf16.to_bits(b)
-}
+fn sameb(a: bf16, b: bf16) -> bool => (a != a && b != b) || bf16.to_bits(a) == bf16.to_bits(b)
 
 /// math.fmin and math.fmax with -0.0 below 0.0, what a lane's min and
 /// max are.

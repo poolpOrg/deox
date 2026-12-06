@@ -12,7 +12,7 @@ extern "c" fn hypot(x: f64, y: f64) -> f64
 extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 extern "c" fn toupper(c: ffi.c_int) -> ffi.c_int
 extern "c" fn getenv(name: *ffi.c_char) -> *ffi.c_char
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 // A struct with C's layout, for a C function that returns one by value.
 @c struct Div {
@@ -145,13 +145,11 @@ Without the block:
 ```dx fails=code/13_unsafe.dx
 extern "c" fn getpid() -> i32
 
-fn main() {
-    print(f"{getpid()}")
-}
+fn main() => print(f"{getpid()}")
 ```
 
 ```text error
-code/13_unsafe.dx:4:20: calling the C function getpid needs an unsafe block (SPEC §9)
+code/13_unsafe.dx:3:29: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)
 ```
 

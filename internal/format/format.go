@@ -632,10 +632,85 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 		}
 		sb.WriteString(" where " + strings.Join(cs, ", "))
 	}
+	if st, ok := p.shortBody(d); ok && !inInterface {
+		// One statement, and the whole declaration on one line: the body
+		// is written => x (#835).
+		ci, last, nc := p.ci, p.lastLine, len(p.cands)
+		text := sb.String() + " => " + p.shortText(st)
+		if !strings.Contains(text, "\n") && len(p.pad())+p.width(text) <= maxWidth {
+			return text
+		}
+		p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
+		if _, written := d.ArrowBody(); written {
+			// Too long for one line: the block it stands for, opened.
+			body := p.capture(func() {
+				p.indent++
+				p.lastLine = startLine(st)
+				p.stmtItem(st)
+				p.indent--
+			})
+			sb.WriteString(" {\n" + body + p.pad() + "}")
+			return sb.String()
+		}
+	}
 	if d.Body != nil {
 		sb.WriteString(" " + p.block(d.Body))
 	}
 	return sb.String()
+}
+
+// shortBody returns the statement d's body is, when it may be written
+// => x: one return of a value, or in a function with no result one
+// call, assignment or send, the statements a match arm takes without
+// braces; with no comment inside. A body already written so is one too.
+// An empty body and a bare return keep their block.
+func (p *printer) shortBody(d *ast.FuncDecl) (ast.Stmt, bool) {
+	if st, ok := d.ArrowBody(); ok {
+		return st, true
+	}
+	b := d.Body
+	if b == nil || len(b.Stmts) != 1 || p.commentWithin(b.At, b.End) {
+		return nil, false
+	}
+	st := b.Stmts[0]
+	switch s := st.(type) {
+	case *ast.ReturnStmt:
+		return st, d.Result != nil && s.Value != nil
+	case *ast.ExprStmt:
+		_, call := s.X.(*ast.CallExpr)
+		return st, call && d.Result == nil
+	case *ast.AssignStmt, *ast.SendStmt:
+		return st, d.Result == nil
+	}
+	return nil, false
+}
+
+// shortText is what follows => for a body shortBody gave: a return's
+// value, or the statement.
+func (p *printer) shortText(st ast.Stmt) string {
+	if r, ok := st.(*ast.ReturnStmt); ok {
+		return p.expr(r.Value)
+	}
+	return p.stmt(st)
+}
+
+// shortArms turns on the rule that writes a match arm's => { x } as
+// => x (#835). It waited on the C backend running a bare arm's call
+// that returns a value in a match used as a statement (#846).
+const shortArms = true
+
+// shortArm reports whether st, the one statement of an arm's block, is
+// written without the braces: an expression, an assignment or a send,
+// what an arm takes bare.
+func shortArm(st ast.Stmt) bool {
+	if !shortArms {
+		return false
+	}
+	switch st.(type) {
+	case *ast.ExprStmt, *ast.AssignStmt, *ast.SendStmt:
+		return true
+	}
+	return false
 }
 
 func (p *printer) param(prm *ast.Param) string {
@@ -1571,9 +1646,20 @@ func (p *printer) matchExpr(e *ast.MatchExpr) string {
 	}
 	head += " {"
 	armBody := func(arm *ast.MatchArm) string {
-		if be, ok := arm.Body.(*ast.BlockExpr); ok && be.Bare && len(be.Block.Stmts) == 1 {
+		be, ok := arm.Body.(*ast.BlockExpr)
+		if ok && be.Bare && len(be.Block.Stmts) == 1 {
 			return p.stmt(be.Block.Stmts[0])
-		} else if ok {
+		}
+		if ok && len(be.Block.Stmts) == 1 && shortArm(be.Block.Stmts[0]) && !p.commentWithin(be.Block.At, be.Block.End) {
+			// pattern => { x } is written pattern => x (#835), when x
+			// prints on one line.
+			ci, last, nc := p.ci, p.lastLine, len(p.cands)
+			if text := p.stmt(be.Block.Stmts[0]); !strings.Contains(text, "\n") {
+				return text
+			}
+			p.ci, p.lastLine, p.cands = ci, last, p.cands[:nc]
+		}
+		if ok {
 			return p.block(be.Block)
 		}
 		return p.expr(arm.Body)

@@ -19,9 +19,7 @@ fn mat(rows: int, cols: int, f: fn(int, int) -> f64) -> tensor.Tensor[f64] {
 // Entries spread over [-1, 1] by a function of i and j that does not
 // separate into one of i and one of j, so that the matrix has full
 // rank: sin(7i + 3j) would have rank 2.
-fn spread(i: int, j: int) -> f64 {
-    return math.sin(((i + 1) * (j + 2) * (i + j + 3)) as f64)
-}
+fn spread(i: int, j: int) -> f64 => math.sin(((i + 1) * (j + 2) * (i + j + 3)) as f64)
 
 fn near(got: f64, want: f64, tol: f64, what: string) {
     assert(math.abs(got - want) <= tol, f"{what}: {got}, want {want} within {tol}")
@@ -87,9 +85,7 @@ fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: in
 }
 
 // The Hilbert matrix, 1 / (i + j + 1): ill conditioned, about 1.5e7 at 6.
-fn hilbert(i: int, j: int) -> f64 {
-    return 1.0 / (i + j + 1) as f64
-}
+fn hilbert(i: int, j: int) -> f64 => 1.0 / (i + j + 1) as f64
 
 @test fn solve_a_hilbert_system() {
     let n: int = 6

@@ -4,9 +4,7 @@
 import "encoding/hex"
 import "internal/cpu"
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("hex")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("hex")
 
 fn last_key(key: string, want: string) {
     if let Some(k) = keys(unhex(key)) {

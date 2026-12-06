@@ -25,7 +25,7 @@ fn (v: Versions) handle(req: http.Request) -> http.Response {
 }
 
 // serve, counting the connections it accepts.
-fn serve_counting(l: tls.Listener, h: own Versions, accepted: own sync.AtomicInt) {
+fn serve_counting(l: tls.Listener, h: Versions, accepted: own sync.AtomicInt) {
     let srv = server()
     let keeper = srv.http.keeper()
     let conns = task.group()
@@ -33,15 +33,15 @@ fn serve_counting(l: tls.Listener, h: own Versions, accepted: own sync.AtomicInt
         let accepted_conn = l.accept() or break
         let mut conn = Some(accepted_conn)
         discard accepted.add(1)
-        let (hc, sc, w) = (h.copy(), srv.copy(), keeper.watch())
-        conns.start(fn() { if let Some(c) = conn.take() { connection(c, hc.copy(), sc.copy(), w.copy()) } })
+        let (hc, sc, w) = (h, srv, keeper.watch())
+        conns.start(fn() { if let Some(c) = conn.take() { connection(c, hc, sc, w.copy()) } })
     }
     keeper.stop()
 }
 
-fn get_into(c: own Client, target: own string, out: own chan string) {
+fn get_into(c: own Client, target: string, out: chan string) {
     out <- match c.get(target) {
-        Ok(resp) => resp.body.copy()
+        Ok(resp) => resp.body
         Err(e)   => e.message()
     }
 }
@@ -54,8 +54,8 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
     let base = f"https://localhost:{port}"
     let accepted = sync.atomic(0)
     let g = task.group()
-    let (h, a) = (site.copy(), accepted.copy())
-    g.start(fn() { serve_counting(l, h.copy(), a.copy()) })
+    let (h, a) = (site, accepted.copy())
+    g.start(fn() { serve_counting(l, h, a.copy()) })
 
     // The default client and the default server agree on HTTP/2, and
     // nothing in the call says so.
@@ -68,8 +68,8 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
     // once: all reach their handler before any is answered.
     let answers = chan string(16)
     for _ in 0..10 {
-        let (cc, target, out) = (c.copy(), base + "/gate", answers.copy())
-        g.start(fn() { get_into(cc.copy(), target.copy(), out.copy()) })
+        let (cc, target, out) = (c.copy(), base + "/gate", answers)
+        g.start(fn() { get_into(cc.copy(), target, out) })
     }
     for _ in 0..10 { discard <-site.arrived }
     assert(c.head(base + "/")?.status == 200, "and another passes meanwhile")
@@ -96,8 +96,8 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
     only1.alpn.push("http/1.1")
     let l1 = listen("127.0.0.1:0", only1)?
     let base1 = f"https://localhost:{port_of(l1.addr())}"
-    let h1site = site.copy()
-    g.start(fn() { serve_counting(l1, h1site.copy(), sync.atomic(0)) })
+    let h1site = site
+    g.start(fn() { serve_counting(l1, h1site, sync.atomic(0)) })
     assert(strings.starts_with(c.get(base1 + "/")?.body, "HTTP/1.1 GET "), "the default client falls back to HTTP/1.1")
     let mut new = tls.config()
     new.roots_file = dir + "/ca.pem"
@@ -111,8 +111,8 @@ fn get_into(c: own Client, target: own string, out: own chan string) {
     // A server without ALPN at all, as an old one is: HTTP/1.1.
     let bare = tls.listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let base0 = f"https://localhost:{port_of(bare.addr())}"
-    let h0site = site.copy()
-    g.start(fn() { serve_counting(bare, h0site.copy(), sync.atomic(0)) })
+    let h0site = site
+    g.start(fn() { serve_counting(bare, h0site, sync.atomic(0)) })
     assert(strings.starts_with(c.get(base0 + "/")?.body, "HTTP/1.1 GET "), "no ALPN is HTTP/1.1")
     match h2.get(base0 + "/") {
         Ok(resp) => panic("HTTP/2 alone, to a server without ALPN: " + resp.body)

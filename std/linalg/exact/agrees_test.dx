@@ -24,7 +24,7 @@ fn (r: mut Xor) next() -> u64 {
     return s
 }
 
-fn (r: mut Xor) below(n: u64) -> u64 { return r.next() % n }
+fn (r: mut Xor) below(n: u64) -> u64 => r.next() % n
 
 /// A signed integer of up to bits bits, zero one time in four.
 fn (r: mut Xor) int(bits: int) -> bigint.Int {
@@ -43,7 +43,7 @@ fn qq_entry(r: mut Xor) -> rational.Rational {
     return rational.from_ratio(num, den) or panic("a zero denominator")
 }
 
-fn gf_entry[M: u64](r: mut Xor) -> ntheory.Mod[M] { return ntheory.of[M](r.next() % M) }
+fn gf_entry[M: u64](r: mut Xor) -> ntheory.Mod[M] => ntheory.of[M](r.next() % M)
 
 /// A matrix of 1 to maxn rows, square one time in two, else of 1 to
 /// maxn columns; one time in three with two rows or more, its last row
@@ -105,19 +105,19 @@ fn case[T: field + equatable + copyable + formattable](a: Matrix[T]) -> string {
     return strings.join(p, " | ")
 }
 
-fn qq_case(r: mut Xor) -> string { return case(draw(&r, 5, qq_entry)) }
+fn qq_case(r: mut Xor) -> string => case(draw(&r, 5, qq_entry))
 
 fn gf_case[M: u64](r: mut Xor) -> string {
     return case(draw(&r, 6, fn(x: mut Xor) -> ntheory.Mod[M] { return gf_entry[M](&x) }))
 }
 
-fn gf2_case(r: mut Xor) -> string { return gf_case[2](&r) }
+fn gf2_case(r: mut Xor) -> string => gf_case[2](&r)
 
-fn gf7_case(r: mut Xor) -> string { return gf_case[7](&r) }
+fn gf7_case(r: mut Xor) -> string => gf_case[7](&r)
 
-fn gfbig_case(r: mut Xor) -> string { return gf_case[1000000007](&r) }
+fn gfbig_case(r: mut Xor) -> string => gf_case[1000000007](&r)
 
-fn gf61_case(r: mut Xor) -> string { return gf_case[2305843009213693951](&r) }
+fn gf61_case(r: mut Xor) -> string => gf_case[2305843009213693951](&r)
 
 fn mix(h: u64, s: string) -> u64 {
     let mut v = h
@@ -147,15 +147,15 @@ fn agree(name: string, seed: u64, count: int, sums: []u64, draw_case: fn(mut Xor
     assert(bad == 0, f"{name}: {bad} blocks differ from SymPy's")
 }
 
-@test fn rationals_agree_with_sympy() { agree("qq", 0x5561, qq_count, qq_sums[..], qq_case) }
+@test fn rationals_agree_with_sympy() => agree("qq", 0x5561, qq_count, qq_sums[..], qq_case)
 
-@test fn gf2_agrees_with_sympy() { agree("gf2", 0x5562, gf2_count, gf2_sums[..], gf2_case) }
+@test fn gf2_agrees_with_sympy() => agree("gf2", 0x5562, gf2_count, gf2_sums[..], gf2_case)
 
-@test fn gf7_agrees_with_sympy() { agree("gf7", 0x5563, gf7_count, gf7_sums[..], gf7_case) }
+@test fn gf7_agrees_with_sympy() => agree("gf7", 0x5563, gf7_count, gf7_sums[..], gf7_case)
 
-@test fn gf_large_agrees_with_sympy() { agree("gfbig", 0x5564, gfbig_count, gfbig_sums[..], gfbig_case) }
+@test fn gf_large_agrees_with_sympy() => agree("gfbig", 0x5564, gfbig_count, gfbig_sums[..], gfbig_case)
 
-@test fn gf61_agrees_with_sympy() { agree("gf61", 0x5565, gf61_count, gf61_sums[..], gf61_case) }
+@test fn gf61_agrees_with_sympy() => agree("gf61", 0x5565, gf61_count, gf61_sums[..], gf61_case)
 
 // Over the integers: SymPy's det, hermite_normal_form, invariant_factors
 // and lll (with its floor made exact, scripts/exact_vectors.py), and
@@ -167,11 +167,9 @@ fn agree(name: string, seed: u64, count: int, sums: []u64, draw_case: fn(mut Xor
 
 let zz_bits: [6]int = [1, 2, 4, 8, 16, 64]
 
-fn zz_entry(r: mut Xor) -> bigint.Int { return r.int(zz_bits[r.below(6) as int]) }
+fn zz_entry(r: mut Xor) -> bigint.Int => r.int(zz_bits[r.below(6) as int])
 
-fn unimodular(u: Matrix[bigint.Int]) -> bool {
-    return det_bareiss(u).abs() == bigint.one()
-}
+fn unimodular(u: Matrix[bigint.Int]) -> bool => det_bareiss(u).abs() == bigint.one()
 
 fn ints_text(xs: List[bigint.Int]) -> string {
     let mut out = [string][]
@@ -255,6 +253,6 @@ fn zzdet_case(r: mut Xor) -> string {
     return f"{a} | {d}"
 }
 
-@test fn integers_agree_with_sympy() { agree("zz", 0x5566, zz_count, zz_sums[..], zz_case) }
+@test fn integers_agree_with_sympy() => agree("zz", 0x5566, zz_count, zz_sums[..], zz_case)
 
 @test fn large_determinants_agree_with_sympy() { agree("zzdet", 0x5567, zzdet_count, zzdet_sums[..], zzdet_case) }

@@ -18,9 +18,9 @@ interface Named {
     fn name() -> string
 }
 
-fn (p: Point) norm2() -> f64 { return p.x * p.x + p.y * p.y }
+fn (p: Point) norm2() -> f64 => p.x * p.x + p.y * p.y
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn Point.origin() -> Point { return Point{ x: 0.0, y: 0.0 } }
+fn Point.origin() -> Point => Point{ x: 0.0, y: 0.0 }
 
 fn (s: Shape) area() -> f64 {
     return match s {
@@ -38,7 +38,7 @@ fn (s: Shape) name() -> string {
     }
 }
 
-fn shout(x: Named) -> string { return strings.to_upper(x.name()) }
+fn shout(x: Named) -> string => strings.to_upper(x.name())
 
 fn largest[T: ordered + copyable](xs: []T) -> Option[T] {
     if xs.len() == 0 { return None }
@@ -64,13 +64,11 @@ fn sum(parts: ..int) -> int {
     return total
 }
 
-fn greet(name: string, greeting: string = "hello") -> string {
-    return f"{greeting}, {name}"
-}
+fn greet(name: string, greeting: string = "hello") -> string => f"{greeting}, {name}"
 
 fn main() {
     let limit = 3
-    let mut count: size = 0
+    let mut count: int = 0
     let t: Celsius = 21
     let p0 = Point.origin()
     let mut p = Point{ x: 3.0, y: 4.0 }

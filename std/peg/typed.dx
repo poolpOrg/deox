@@ -50,7 +50,7 @@
 /// field: fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }.
 pub interface Decode {
     /// The value node n of t describes, or a Mismatch whose path is from n.
-    fn Self.decode_peg(t: Tree, n: size, input: string) -> Self!
+    fn Self.decode_peg(t: Tree, n: int, input: string) -> Self!
 }
 
 /// The T that the tree's root describes: from_node at the root.
@@ -62,11 +62,11 @@ pub fn decode[T: fields[string | bool | Decode | Option[string] | List[string] |
 /// labelled with its peg tag or its own name. A child that is missing,
 /// or given more times than the field takes, is a Mismatch that names
 /// it as a path from n: "rest[1].op".
-pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -> T! {
+pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: int, input: string) -> T! {
     return Ok(T{
         for f in fields[T] {
             let key = f.tag("peg") or f.name
-            let ns = if key == "-" { [size][] } else { t.children_labelled(n, key) }
+            let ns = if key == "-" { [int][] } else { t.children_labelled(n, key) }
             let path = if key == "-" { f.name.copy() } else { key.copy() }
             f: match type f.type {
                 string            => t.text(single(t, n, path, key, ns)?, input)
@@ -111,7 +111,7 @@ pub fn from_node[T: fields[string | bool | Decode | Option[string] | List[string
 /// a named field from the child's children with its name, an unnamed
 /// one from the child itself. A node with no such child is a Mismatch
 /// that lists the labels it wants.
-pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: size, input: string) -> T! {
+pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[string] | Option[E: Decode] | List[E: Decode]]](t: Tree, n: int, input: string) -> T! {
     for c in t.children(n) {
         let l = t.label(c)
         for v in variants[T] {
@@ -120,7 +120,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
                     for p in fields[v] {
                         let unnamed = is_unnamed(p.name)
                         let path = if unnamed { v.name.copy() } else { f"{v.name}.{p.name}" }
-                        let mut ns = [size][]
+                        let mut ns = [int][]
                         if unnamed { ns.push(c) } else { ns = t.children_labelled(c, p.name) }
                         p: match type p.type {
                             string            => t.text(single(t, c, path, p.name, ns)?, input)
@@ -181,7 +181,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
 ///       if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
 ///       return Ok(Operand(peg.from_choice[Operand](t, n, input)?))
 ///   }
-pub fn from_binary[E: Decode](t: Tree, n: size, input: string) -> (E, string, E)?! {
+pub fn from_binary[E: Decode](t: Tree, n: int, input: string) -> (E, string, E)?! {
     let op = t.child(n, "op") or return Ok(None)
     let l = single(t, n, "left", "left", t.children_labelled(n, "left"))?
     let r = single(t, n, "right", "right", t.children_labelled(n, "right"))?
@@ -203,7 +203,7 @@ fn is_unnamed(name: string) -> bool {
 }
 
 // What node n is, for a message: its rule, or its label.
-fn what(t: Tree, n: size) -> string {
+fn what(t: Tree, n: int) -> string {
     let r = t.rule(n)
     if r != "" { return r }
     let l = t.label(n)
@@ -213,7 +213,7 @@ fn what(t: Tree, n: size) -> string {
 
 // The one child in ns, the children of n labelled key, for the field
 // at path that takes exactly one.
-fn single(t: Tree, n: size, path: string, key: string, ns: List[size]) -> size! {
+fn single(t: Tree, n: int, path: string, key: string, ns: List[int]) -> int! {
     if ns.len() == 1 { return Ok(ns.get(0) or 0) }
     if ns.len() == 0 {
         if key == "-" {
@@ -225,12 +225,12 @@ fn single(t: Tree, n: size, path: string, key: string, ns: List[size]) -> size! 
 }
 
 // The child in ns, if there is one, for an Option field at path.
-fn optional(t: Tree, n: size, path: string, key: string, ns: List[size]) -> size?! {
+fn optional(t: Tree, n: int, path: string, key: string, ns: List[int]) -> int?! {
     if ns.len() > 1 { return Err(many(t, n, path, key, ns)) }
     return Ok(ns.get(0))
 }
 
-fn many(t: Tree, n: size, path: string, key: string, ns: List[size]) -> Error {
+fn many(t: Tree, n: int, path: string, key: string, ns: List[int]) -> Error {
     return Mismatch(path: path.copy(), msg: f"is given {ns.len()} times: {what(t, n)} has {ns.len()} children labelled {key}, and the field takes one; make it a List")
 }
 
@@ -292,7 +292,7 @@ fn check_field(shapes: List[Shape], rule: string, field: string, key: string, ta
     if i < 0 {
         panic(f"peg: {rule} gives no child labelled {key}, which the field {field} reads; label one in the grammar, {key}:..., or tag the field @tag(\"peg\", \"-\")")
     }
-    let (lo, hi) = match shapes.get(i as size) {
+    let (lo, hi) = match shapes.get(i as int) {
         Some(s) => (s.min, s.max)
         None    => (0, 0)
     }

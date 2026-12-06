@@ -85,13 +85,9 @@ let no_application_protocol: u64 = 120
 let handshake_failure: u64 = 40
 
 /// The code of TLS's alert as a QUIC error, CRYPTO_ERROR (RFC 9001 §4.8).
-pub fn crypto_error(alert: u64) -> u64 {
-    return 0x100 + alert
-}
+pub fn crypto_error(alert: u64) -> u64 => 0x100 + alert
 
-fn alert(a: u64, reason: own string) -> Error {
-    return fail(crypto_error(a), 0, reason)
-}
+fn alert(a: u64, reason: string) -> Error => fail(crypto_error(a), 0, reason)
 
 // The handshake messages (RFC 8446 §4).
 let client_hello: u8 = 1
@@ -283,17 +279,13 @@ struct Reader {
     at: int
 }
 
-fn reader(buf: string) -> Reader {
-    return Reader{ buf: buf.copy(), at: 0 }
-}
+fn reader(buf: string) -> Reader => Reader{ buf: buf, at: 0 }
 
-fn (r: Reader) left() -> int {
-    return r.buf.len() - r.at
-}
+fn (r: Reader) left() -> int => r.buf.len() - r.at
 
 fn (r: mut Reader) bytes(n: int, what: string) -> string! {
     if n > r.left() { return Err(alert(decode_error, f"it ends inside {what}")) }
-    let s = r.buf[r.at..r.at + n].copy()
+    let s = r.buf[r.at..r.at + n]
     r.at += n
     return Ok(s)
 }
@@ -362,7 +354,7 @@ fn read_exts(block: string) -> List[Ext]! {
 
 fn find_ext(exts: List[Ext], kind: u16) -> string? {
     for e in exts {
-        if e.kind == kind { return Some(e.body.copy()) }
+        if e.kind == kind { return Some(e.body) }
     }
     return None
 }
@@ -462,7 +454,7 @@ pub struct ClientConfig {
 /// A client's configuration for a server's name, the protocols it
 /// offers and its transport parameters, trusting the system's roots.
 pub fn client_config(name: string, alpn: List[string], params: Params) -> ClientConfig {
-    return ClientConfig{ name: name.copy(), alpn: alpn.copy(), roots: x509.system_roots(), verify_at: 0, params: params.copy(), suites: suite_list(), x25519_share: true }
+    return ClientConfig{ name: name, alpn: alpn, roots: x509.system_roots(), verify_at: 0, params: params, suites: suite_list(), x25519_share: true }
 }
 
 fn suite_list() -> List[u16] {
@@ -498,7 +490,7 @@ pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], par
         Ok(k)  => k
         Err(e) => return Err(alert(internal_alert, f"the server's key: {e.message()}"))
     }
-    return Ok(ServerConfig{ chain: chain, key: key, alpn: alpn.copy(), params: params.copy() })
+    return Ok(ServerConfig{ chain: chain, key: key, alpn: alpn, params: params })
 }
 
 // What a handshake waits for next.
@@ -597,13 +589,13 @@ fn handshake(is_client: bool, params: Params) -> Handshake {
 /// A client's handshake, its ClientHello ready to poll. An Error is a
 /// configuration that cannot make one: no protocol offered, or a key
 /// share the library could not make.
-pub fn client_handshake(config: own ClientConfig) -> Handshake! {
+pub fn client_handshake(config: ClientConfig) -> Handshake! {
     if config.alpn.len() == 0 { return Err(alert(internal_alert, "a client offers at least one application protocol")) }
     let mut h = handshake(true, config.params)
-    h.name = config.name.copy()
-    h.offered_alpn = config.alpn.copy()
-    h.offered_suites = config.suites.copy()
-    h.roots = config.roots.copy()
+    h.name = config.name
+    h.offered_alpn = config.alpn
+    h.offered_suites = config.suites
+    h.roots = config.roots
     h.verify_at = config.verify_at
     let (secret, public) = x25519.generate()
     h.x25519_secret = secret
@@ -660,7 +652,7 @@ pub fn client_handshake(config: own ClientConfig) -> Handshake! {
     let mut msg = ""
     put_message(&msg, client_hello, body)
     let hello = msg
-    h.transcript = hello.copy()
+    h.transcript = hello
     h.send(Level.Initial, hello)
     return Ok(h)
 }
@@ -671,7 +663,7 @@ pub fn server_handshake(config: own ServerConfig) -> Handshake! {
     let mut h = handshake(false, config.params)
     for c in config.chain { h.chain.push(c.der()) }
     if h.chain.len() == 0 { return Err(alert(internal_alert, "a server has a certificate")) }
-    h.server_alpn = config.alpn.copy()
+    h.server_alpn = config.alpn
     let kind = match config.key.kind() {
         Ok(k)  => k
         Err(e) => return Err(alert(internal_alert, f"the server's key: {e.message()}"))
@@ -707,9 +699,7 @@ pub fn server_handshake(config: own ServerConfig) -> Handshake! {
 
 // A server's transport parameters, once the connection knows the
 // client's first destination ID: before the ClientHello is fed.
-fn (h: mut Handshake) set_params(p: Params) {
-    h.local_params = encode_params(p)
-}
+fn (h: mut Handshake) set_params(p: Params) => h.local_params = encode_params(p)
 
 fn (h: mut Handshake) send(level: Level, data: own string) {
     h.events.push(Event.Send(level: level, data: data))
@@ -725,7 +715,7 @@ pub fn (h: mut Handshake) poll() -> Event? {
     }
     let ev = h.events.get(h.next_event) or panic("quic: an event")
     h.next_event += 1
-    return Some(ev.copy())
+    return Some(ev)
 }
 
 /// Whether the handshake is complete (RFC 9001 §4.1.1).
@@ -737,43 +727,33 @@ pub fn (h: Handshake) is_complete() -> bool {
 }
 
 /// The application protocol agreed, or "" before it is.
-pub fn (h: Handshake) alpn() -> string {
-    return h.alpn.copy()
-}
+pub fn (h: Handshake) alpn() -> string => h.alpn
 
 /// The suite of the Handshake and 1-RTT keys, once agreed.
-pub fn (h: Handshake) suite() -> Suite {
-    return h.suite
-}
+pub fn (h: Handshake) suite() -> Suite => h.suite
 
 /// The peer's transport parameters, once its hello or
 /// EncryptedExtensions carried them.
-pub fn (h: Handshake) peer_params() -> Params? {
-    return h.peer_params.copy()
-}
+pub fn (h: Handshake) peer_params() -> Params? => h.peer_params
 
 /// The server's chain as it sent it, its certificate first; a
 /// client's, once the Certificate is read.
-pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] {
-    return h.peer_chain.copy()
-}
+pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] => h.peer_chain
 
 /// The name a client asked for in server_name, or "" for none; a
 /// server's.
-pub fn (h: Handshake) server_name() -> string {
-    return h.client_name.copy()
-}
+pub fn (h: Handshake) server_name() -> string => h.client_name
 
 /// What the peer's CRYPTO frames carried at a level, in order and
 /// without gaps: the connection reassembles them. Whole messages are
 /// processed as they arrive and the rest is held. An Error closes the
 /// connection with its code, and every later feed returns it again.
 pub fn (h: mut Handshake) feed(level: Level, data: string) -> ()! {
-    if let Some(e) = h.failed { return Err(e.copy()) }
+    if let Some(e) = h.failed { return Err(e) }
     match h.process(level, data) {
         Ok(_)  => return Ok(())
         Err(e) => {
-            h.failed = Some(e.copy())
+            h.failed = Some(e)
             return Err(e)
         }
     }
@@ -803,7 +783,7 @@ fn (h: mut Handshake) process(level: Level, data: string) -> ()! {
             return Err(alert(unexpected_message, f"a handshake message at the {level_name(level)} level, which waits for {level_name(h.expected_level())}"))
         }
         let kind = buf[at]
-        let msg = buf[at..at + 4 + n].copy()
+        let msg = buf[at..at + 4 + n]
         at += 4 + n
         h.message(kind, msg)?
     }
@@ -813,7 +793,7 @@ fn (h: mut Handshake) process(level: Level, data: string) -> ()! {
             return Err(alert(unexpected_message, f"handshake data at the {level_name(level)} level, which waits for {level_name(h.expected_level())}"))
         }
         discard h.inbound.remove(i)
-        h.inbound.insert(i, buf[at..].copy())
+        h.inbound.insert(i, buf[at..])
     }
     return Ok(())
 }
@@ -828,7 +808,7 @@ fn level_name(l: Level) -> string {
 
 // One whole message, its header included.
 fn (h: mut Handshake) message(kind: u8, msg: string) -> ()! {
-    let body = msg[4..].copy()
+    let body = msg[4..]
     match h.expect {
         ClientHello          => {
             if kind != client_hello { return Err(unexpected(kind, "a ClientHello")) }
@@ -934,7 +914,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
         None    => return Err(alert(no_application_protocol, "a ClientHello without ALPN, which QUIC requires"))
     }
     for p in h.server_alpn {
-        if h.alpn == "" && alpn.contains(p) { h.alpn = p.copy() }
+        if h.alpn == "" && alpn.contains(p) { h.alpn = p }
     }
     if h.alpn == "" { return Err(alert(no_application_protocol, "no application protocol in common")) }
 
@@ -1027,14 +1007,14 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     h.transcript = h.transcript + sh_msg
     h.send(Level.Initial, sh_msg)
     h.schedule = handshake_secrets(suite, shared, h.transcript)
-    h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.client_hs.copy(), write: h.schedule.server_hs.copy()))
+    h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.client_hs, write: h.schedule.server_hs))
 
     // EncryptedExtensions, Certificate, CertificateVerify and Finished,
     // at the Handshake level.
     let mut flight = ""
     let mut ee = ""
     let mut alpn_one = [string][]
-    alpn_one.push(h.alpn.copy())
+    alpn_one.push(h.alpn)
     put_ext(&ee, ext_alpn, alpn_ext(alpn_one))
     put_ext(&ee, ext_quic_params, h.local_params)
     let mut eeb = ""
@@ -1076,7 +1056,7 @@ fn (h: mut Handshake) on_client_hello(msg: string, body: string) -> ()! {
     h.push_message(&flight, finished, verify)
     h.send(Level.Handshake, flight)
     h.schedule.application(suite, h.transcript)
-    h.events.push(Event.Secrets(level: Level.Application, suite: suite, read: h.schedule.client_ap.copy(), write: h.schedule.server_ap.copy()))
+    h.events.push(Event.Secrets(level: Level.Application, suite: suite, read: h.schedule.client_ap, write: h.schedule.server_ap))
     h.expect = if h.ask_certificate { Expect.ClientCertificate } else { Expect.ClientFinished }
     return Ok(())
 }
@@ -1128,7 +1108,7 @@ fn (h: Handshake) sign(scheme: u16, content: string) -> string! {
                 Err(e)  => Err(e.message())
             }
         }
-        None    => Err("no key".copy())
+        None    => Err("no key")
     }
     return match own r {
         Ok(sig) => Ok(sig)
@@ -1199,7 +1179,7 @@ fn (h: mut Handshake) on_server_hello(msg: string, body: string) -> ()! {
     h.suite = suite
     h.transcript = h.transcript + msg
     h.schedule = handshake_secrets(suite, shared, h.transcript)
-    h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.server_hs.copy(), write: h.schedule.client_hs.copy()))
+    h.events.push(Event.Secrets(level: Level.Handshake, suite: suite, read: h.schedule.server_hs, write: h.schedule.client_hs))
     h.expect = Expect.EncryptedExtensions
     return Ok(())
 }
@@ -1214,7 +1194,7 @@ fn (h: mut Handshake) on_encrypted_extensions(msg: string, body: string) -> ()! 
             if protos.len() != 1 { return Err(alert(illegal_parameter, f"a server that chose {protos.len()} application protocols")) }
             let p = protos.get(0) or panic("quic: a protocol")
             if !h.offered_alpn.contains(p) { return Err(alert(illegal_parameter, f"application protocol {p:?}, which the client did not offer")) }
-            h.alpn = p.copy()
+            h.alpn = p
         }
         None    => return Err(alert(no_application_protocol, "a server that chose no application protocol, which QUIC requires"))
     }
@@ -1271,10 +1251,10 @@ fn (h: mut Handshake) on_certificate(msg: string, body: string) -> ()! {
             Err(e) => return Err(alert(bad_certificate, f"the server's certificate: {e.message()}"))
         }
     }
-    let leaf = chain.get(0).copy() or panic("quic: a leaf")
-    let mut options = x509.verify_options(h.roots.copy(), h.name)
+    let leaf = chain.get(0) or panic("quic: a leaf")
+    let mut options = x509.verify_options(h.roots, h.name)
     options.at = h.verify_at
-    for i in 1..chain.len() { options.intermediates.push(chain.get(i).copy() or panic("quic: a certificate")) }
+    for i in 1..chain.len() { options.intermediates.push(chain.get(i) or panic("quic: a certificate")) }
     match leaf.verify(options) {
         Ok(_)  => { }
         Err(e) => return Err(alert(verify_alert(e), f"the server's certificate: {e.message()}"))
@@ -1284,7 +1264,7 @@ fn (h: mut Handshake) on_certificate(msg: string, body: string) -> ()! {
         Err(e) => return Err(alert(unsupported_certificate, f"the server's key: {e.message()}"))
     }
     h.peer_key = Some(key)
-    h.peer_chain = chain.copy()
+    h.peer_chain = chain
     h.transcript = h.transcript + msg
     h.expect = Expect.CertificateVerify
     return Ok(())

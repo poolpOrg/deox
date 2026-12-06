@@ -12,11 +12,11 @@ struct N {
     name: string
 }
 
-fn (n: own N) drop() { print(f"drop {n.name}") }
+fn (n: own N) drop() => print(f"drop {n.name}")
 
 enum E { Bad }
 
-fn (e: E) message() -> string { return "bad" }
+fn (e: E) message() -> string => "bad"
 
 fn fails(b: bool) -> Result[int, E] {
     if b { return Err(Bad) }

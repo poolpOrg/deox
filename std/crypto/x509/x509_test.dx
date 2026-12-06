@@ -34,9 +34,7 @@ fn outcome(r: ()!) -> string {
     }
 }
 
-fn join(xs: List[string]) -> string {
-    return strings.join(xs, ",")
-}
+fn join(xs: List[string]) -> string => strings.join(xs, ",")
 
 // A small authority: a root on Ed25519, an intermediate on P-384 and a
 // server on P-256.
@@ -273,7 +271,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     for bad in [
         "",
         "junk",
-        a.leaf.der()[0..100].copy(),
+        a.leaf.der()[0..100],
         a.leaf.der() + "\x00",
         "\x30\x03\x02\x01\x00",
     ] {

@@ -106,7 +106,7 @@ fn expand(seed: string) -> (curve448.Scalar, string, string)! {
     s[56] = 0
     s[55] = s[55] | 0x80
     let a = curve448.scalar_reduce57(s)
-    return Ok((a, h[57..114].copy(), public57(curve448.base_mul(a).encode())))
+    return Ok((a, h[57..114], public57(curve448.base_mul(a).encode())))
 }
 
 // dom4(f, c) of RFC 8032, 5.2.
@@ -162,9 +162,7 @@ fn verify_variant(public: string, phflag: u8, context: string, m: string, sig: s
 
 /// The signature of msg, 114 bytes, under the 57-byte seed: Ed448 with
 /// the empty context. Constant time in the seed and the message.
-pub fn sign(seed: string, msg: string) -> string! {
-    return sign_variant(seed, 0, "", msg)
-}
+pub fn sign(seed: string, msg: string) -> string! => sign_variant(seed, 0, "", msg)
 
 /// Whether sig is a signature of msg under public, with the empty
 /// context.
@@ -218,7 +216,7 @@ pub fn private_from_der(der: string) -> string! {
     if der.len() != pkcs8_prefix.len() + seed_size || der[0..pkcs8_prefix.len()] != pkcs8_prefix {
         return Err(Encoding)
     }
-    return Ok(der[pkcs8_prefix.len()..].copy())
+    return Ok(der[pkcs8_prefix.len()..])
 }
 
 /// The public key of a SubjectPublicKeyInfo encoding.
@@ -226,18 +224,14 @@ pub fn public_from_der(der: string) -> string! {
     if der.len() != spki_prefix.len() + seed_size || der[0..spki_prefix.len()] != spki_prefix {
         return Err(Encoding)
     }
-    return Ok(der[spki_prefix.len()..].copy())
+    return Ok(der[spki_prefix.len()..])
 }
 
 /// The seed as PEM: a "PRIVATE KEY" block of `private_der`.
-pub fn private_pem(seed: string) -> string! {
-    return Ok(pem.encode("PRIVATE KEY", private_der(seed)?)?)
-}
+pub fn private_pem(seed: string) -> string! => Ok(pem.encode("PRIVATE KEY", private_der(seed)?)?)
 
 /// The public key as PEM: a "PUBLIC KEY" block of `public_der`.
-pub fn public_pem(public: string) -> string! {
-    return Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
-}
+pub fn public_pem(public: string) -> string! => Ok(pem.encode("PUBLIC KEY", public_der(public)?)?)
 
 /// The seed of the first "PRIVATE KEY" block of a PEM text.
 pub fn private_from_pem(text: string) -> string! {

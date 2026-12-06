@@ -9,7 +9,7 @@ import "math/bigint"
 let exact_pow10: i128 = 65536
 let exact_exp: i128 = 1048576
 
-fn is_digit(b: u8) -> bool { return b >= '0' && b <= '9' }
+fn is_digit(b: u8) -> bool => b >= '0' && b <= '9'
 
 fn hex_value(b: u8) -> int {
     if b >= '0' && b <= '9' { return (b - '0') as int }
@@ -166,7 +166,7 @@ fn digits_at(m: bigint.Int, e: i128, q: i128) -> (bigint.Int, bool, int) {
     let ae = if e < 0 { -e } else { e }
     if aq <= exact_pow10 && ae <= exact_exp {
         // m × 2^(e - q) × 5^(-q), as num / den.
-        let mut num = m.copy()
+        let mut num = m
         let mut den = bigint.one()
         if q >= 0 {
             den = bigint.from_int(5).pow(q as u64)
@@ -281,7 +281,7 @@ fn sci_text(n: Num, digits: int, mode: Rounding) -> string {
     }
     let mut k = decimal_exponent(n.m, n.e)
     let (d, rz, half) = digits_at(n.m, n.e, k - digits as i128)
-    let mut v = d.copy()
+    let mut v = d
     if digits_away(mode, d, rz, half, n.neg) {
         v = v.add(bigint.one())
         if v == bigint.from_int(10).pow(digits as u64 + 1) {
@@ -304,7 +304,7 @@ fn fixed_text(n: Num, digits: int, mode: Rounding) -> string {
     let mut v = bigint.zero()
     if !is_zero_k(n.kind) {
         let (d, rz, half) = digits_at(n.m, n.e, -(digits as i128))
-        v = d.copy()
+        v = d
         if digits_away(mode, d, rz, half, n.neg) { v = v.add(bigint.one()) }
     }
     let mut t = v.format()
@@ -327,7 +327,7 @@ fn short_text(n: Num, prec: int) -> string {
     // The values that round to n are those between the midpoints to its
     // neighbours, which are included when its significand is even: the
     // lower one is half as far when it is a power of two.
-    let m = n.m.copy()
+    let m = n.m
     let pow2 = m.trailing_zeros() == Some(prec - 1)
     let hi_m = m.shl(1).add(bigint.one())
     let hi_e = n.e - 1
@@ -352,15 +352,15 @@ fn short_text(n: Num, prec: int) -> string {
     let (c, f) = candidates(lo_m, lo_e, hi_m, hi_e, q, inclusive)
     // The nearest to n among them, ties to even.
     let (d, rz, half) = digits_at(m, n.e, q)
-    let mut v = d.copy()
+    let mut v = d
     if digits_away(Rounding.HalfEven, d, rz, half, false) { v = v.add(bigint.one()) }
-    if v < c { v = c.copy() }
-    if v > f { v = f.copy() }
+    if v < c { v = c }
+    if v > f { v = f }
     // Without the zeros at its end.
     let mut t = v.format()
     let mut q2 = q
     while t.len() > 1 && t[t.len() - 1] == '0' {
-        t = t[0..t.len() - 1].copy()
+        t = t[0..t.len() - 1]
         q2 += 1
     }
     let x = q2 + t.len() as i128 - 1
@@ -380,10 +380,10 @@ fn short_text(n: Num, prec: int) -> string {
 // lo_m × 2^lo_e to hi_m × 2^hi_e, its ends included or not.
 fn candidates(lo_m: bigint.Int, lo_e: i128, hi_m: bigint.Int, hi_e: i128, q: i128, inclusive: bool) -> (bigint.Int, bigint.Int) {
     let (a, a_zero, _) = digits_at(lo_m, lo_e, q)
-    let mut c = a.copy()
+    let mut c = a
     if !(a_zero && inclusive) { c = c.add(bigint.one()) }
     let (b, b_zero, _) = digits_at(hi_m, hi_e, q)
-    let mut f = b.copy()
+    let mut f = b
     if b_zero && !inclusive { f = f.sub(bigint.one()) }
     return (c, f)
 }
@@ -406,7 +406,7 @@ fn hex_text(n: Num, prec: int) -> string {
     let width = (fbits + pad) / 4
     let mut h = fr.shl(pad).to_hex()
     if h.len() < width { h = zeros(width - h.len()) + h }
-    while h[h.len() - 1] == '0' { h = h[0..h.len() - 1].copy() }
+    while h[h.len() - 1] == '0' { h = h[0..h.len() - 1] }
     return f"{sign}0x1.{h}p{es}"
 }
 
@@ -427,9 +427,7 @@ pub fn Float[P].parse_round(s: string, mode: Rounding) -> (Float[P], int)! {
 /// The shortest decimal text that parse reads back as x, the nearest
 /// to x of those, written as Python writes a float: `0.1`, `100.0`,
 /// `1e+16`, `1.5e-05`; `nan`, `inf` and `-inf`. What `{x}` writes.
-pub fn (x: Float[P]) format() -> string {
-    return short_text(x.num(), prec_of[P]())
-}
+pub fn (x: Float[P]) format() -> string => short_text(x.num(), prec_of[P]())
 
 /// x in scientific notation with digits after the point, rounded in
 /// mode, as C's "%.*e" and MPFR's "%.*R*e" write it: `3.14e+00`.
@@ -445,6 +443,4 @@ pub fn (x: Float[P]) format_fixed(digits: int, mode: Rounding) -> string {
 
 /// x exactly in hexadecimal, as C's "%a": `0x1.8p+3`, `-0x1p-2`;
 /// parse reads it back.
-pub fn (x: Float[P]) format_hex() -> string {
-    return hex_text(x.num(), prec_of[P]())
-}
+pub fn (x: Float[P]) format_hex() -> string => hex_text(x.num(), prec_of[P]())

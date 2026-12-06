@@ -19,15 +19,13 @@ struct Row {
     pub at: Option[time.Date]
 }
 
-fn dec(s: string) -> decimal.Decimal {
-    return decimal.parse(s) or panic(s)
-}
+fn dec(s: string) -> decimal.Decimal => decimal.parse(s) or panic(s)
 
 fn main() {
     let args = os.args()
     let dir = args.get(1) or panic("usage: pqwrite DIR")
     let mut rows = [Row][]
-    for i in 0..2500 as size {
+    for i in 0..2500 as int {
         let k = i as i64
         rows.push(Row{
             id: k,

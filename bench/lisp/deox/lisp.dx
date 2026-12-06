@@ -61,7 +61,7 @@ fn tokenize(src: string) -> List[string] {
     return out
 }
 
-fn parse(tokens: List[string], pos: mut size) -> ref Value {
+fn parse(tokens: List[string], pos: mut int) -> ref Value {
     let tok = match tokens.get(pos) {
         Some(t) => t.copy()
         None    => return ref Value.Fail("unexpected end of input")
@@ -78,7 +78,7 @@ fn parse(tokens: List[string], pos: mut size) -> ref Value {
 }
 
 // The items up to the closing parenthesis, as a chain of pairs.
-fn parse_list(tokens: List[string], pos: mut size) -> ref Value {
+fn parse_list(tokens: List[string], pos: mut int) -> ref Value {
     match tokens.get(pos) {
         Some(t) => { if t == ")" { pos += 1; return ref Value.Nil } }
         None    => return ref Value.Fail("missing )")
@@ -120,9 +120,7 @@ fn child_env(parent: ref mut Env) -> ref mut Env {
 
 // ---- evaluation
 
-fn fail(msg: own string) -> ref Value {
-    return ref Value.Fail(msg)
-}
+fn fail(msg: own string) -> ref Value => ref Value.Fail(msg)
 
 fn nth(v: ref Value, n: int) -> Option[ref Value] {
     let mut at = v.copy()
@@ -346,7 +344,7 @@ fn global_env() -> ref mut Env {
 fn run(src: string) -> string {
     let env = global_env()
     let tokens = tokenize(src)
-    let mut pos: size = 0
+    let mut pos: int = 0
     let mut last = ""
     while pos < tokens.len() {
         let expr = parse(tokens, &pos)

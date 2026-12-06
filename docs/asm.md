@@ -150,13 +150,13 @@ An explicit register is spelled by its full-width name, `"rax"`,
 `"x0"`, `"a0"`; the operand's type says how much of it is meant.
 
 - **Types.** A `reg` operand is a fixed-width integer of at most 64
-  bits, `int`, `uint`, `size` or `offset` (64 bits on all three
-  architectures), an `ffi` integer type, a `@bits` struct of at most 64
-  bits, a raw pointer, or a `Secret` of one of these. A float class
-  takes `f32` or `f64`. A narrower value in a wider register has its
-  upper bits unspecified going in, and taken from the low bits coming
-  out, as in Rust. A `u128`, a string, a struct or a slice is refused
-  with the edit that passes it in pieces or by pointer.
+  bits, `int` (64 bits on all three architectures), an `ffi` integer
+  type, a `@bits` struct of at most 64 bits, a raw pointer, or a
+  `Secret` of one of these. A float class takes `f32` or `f64`. A
+  narrower value in a wider register has its upper bits unspecified
+  going in, and taken from the low bits coming out, as in Rust. A
+  `u128`, a string, a struct or a slice is refused with the edit that
+  passes it in pieces or by pointer.
 - **Places.** An output is a mutable local, a field of one, or `_`.
   Not `*p`: a write through a pointer is written after the block, so
   that every write through a raw pointer is a `*p =` that grep finds.
@@ -567,8 +567,8 @@ names where it depends on one:
    instructions that load and store a register (`lw`, `ld`) do not.
    Not taken: one `riscv` block for both, which would need a placeholder
    for the word's width.
-- **4. 64-bit operands on a 32-bit CPU.** A `u64`, an `i64`, an `int`,
-   a `size` or an `offset` does not fit a 32-bit `reg`, and is refused
+- **4. 64-bit operands on a 32-bit CPU.** A `u64`, an `i64` or an `int`
+   does not fit a 32-bit `reg`, and is refused
    with the edit that passes two `u32` halves, as a `u128` is refused
    on a 64-bit CPU. Not taken: a register pair, which gcc and LLVM have on
    both (x86's `edx:eax`, Arm's `%Q` and `%R` of a 64-bit operand)
@@ -602,8 +602,8 @@ The steps:
    (decision 5), its float classes where the target has a
    floating-point unit (decision 6), and a `reg` of 32 bits. A 64-bit
    operand in a 32-bit `reg` is refused with the edit that splits it,
-   and the error names `int` and `size` in particular, since they are
-   64 bits on every target and a block written for amd64 passes them
+   and the error names `int` in particular, since it is
+   64 bits on every target and a block written for amd64 passes it
    (decision 4). `{x}` prints a register in the width of `x`'s type
    on `386`, `eax`, `ax` or `al`, through `{x:e}`, `{x:x}` and
    `{x:l}`; `arm` and `riscv32` have no width to print. Both backends

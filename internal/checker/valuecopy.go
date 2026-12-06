@@ -32,12 +32,32 @@ type copySite struct {
 }
 
 // valueCopy records the copy of the value op where it is taken.
+// markCopied records that e is copied where it is taken: what is taken
+// is the copy, owned. An if, a match or a block keeps its Borrowed mark:
+// its branches put what they yield in one temporary, which the backends
+// drop only where a branch made it, not where it borrowed.
+func (c *Checker) markCopied(e ast.Expr) {
+	c.info.ValueCopies[e] = true
+	inner := e
+	for {
+		p, ok := inner.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		inner = p.X
+	}
+	switch inner.(type) {
+	case *ast.IfExpr, *ast.MatchExpr, *ast.BlockExpr:
+	default:
+		delete(c.info.Borrowed, e)
+	}
+}
+
 func (c *Checker) valueCopy(op *operand) {
 	if op.expr == nil {
 		return
 	}
-	c.info.ValueCopies[op.expr] = true
-	delete(c.info.Borrowed, op.expr) // what is taken is the copy, owned
+	c.markCopied(op.expr)
 	v := op.v
 	if c.fn == nil || v == nil || op.field || op.borrowed || v.Pkg != nil || v.MutBind {
 		return
@@ -126,8 +146,7 @@ func (c *Checker) copyBorrow(b *activeBorrow) bool {
 	if b.init == nil || b.holder == nil || len(b.xlKeys) > 0 {
 		return false
 	}
-	c.info.ValueCopies[b.init] = true
-	delete(c.info.Borrowed, b.init)
+	c.markCopied(b.init)
 	b.holder.Borrowed = false
 	b.holder.Root = nil
 	for fs := c.fn; fs != nil; fs = fs.outer {

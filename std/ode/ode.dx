@@ -179,24 +179,16 @@ pub struct Solution {
 }
 
 /// The number of times reported: t0 and each step, or `t_eval`'s.
-pub fn (s: Solution) len() -> int {
-    return s.ts.len()
-}
+pub fn (s: Solution) len() -> int => s.ts.len()
 
 /// The number of components of the state.
-pub fn (s: Solution) dim() -> int {
-    return s.n
-}
+pub fn (s: Solution) dim() -> int => s.n
 
 /// The i-th time.
-pub fn (s: Solution) t(i: int) -> f64 {
-    return s.ts[i]
-}
+pub fn (s: Solution) t(i: int) -> f64 => s.ts[i]
 
 /// The state at the i-th time.
-pub fn (s: Solution) y(i: int) -> borrow []f64 {
-    return s.ys[i * s.n..(i + 1) * s.n]
-}
+pub fn (s: Solution) y(i: int) -> borrow []f64 => s.ys[i * s.n..(i + 1) * s.n]
 
 /// The state at the last time.
 pub fn (s: Solution) last() -> borrow []f64 {
@@ -215,9 +207,7 @@ pub fn (s: Solution) at(t: f64, out: mut []f64) {
 // A piece is t_old, h, y_old (n) and q (n * order): the interpolant
 // y(t) = y_old + sum q[i][m] x**(m+1), times h for Dormand–Prince,
 // x = (t - t_old) / h.
-fn piece_len(n: int, order: int) -> int {
-    return 2 + n + n * order
-}
+fn piece_len(n: int, order: int) -> int => 2 + n + n * order
 
 fn piece_eval(pieces: []f64, n: int, order: int, t: f64, out: mut []f64) {
     let w = piece_len(n, order)
@@ -549,9 +539,7 @@ fn run(
     return Ok(Solution{ n: n, ts: ts, ys: ys, stats: c.stats, order: if opts.dense { order } else { 0 }, pieces: pieces })
 }
 
-fn no_jac(t: f64, y: []f64, j: mut []f64) {
-    panic("ode: no Jacobian")
-}
+fn no_jac(t: f64, y: []f64, j: mut []f64) => panic("ode: no Jacobian")
 
 /// Solves dy/dt = f(t, y) from y(t0) = y0 to t1, which may be before
 /// t0. f writes the derivative at (t, y) into its third argument. With
@@ -636,24 +624,16 @@ pub fn stepper_jac(
 }
 
 /// The time reached.
-pub fn (s: Stepper) t() -> f64 {
-    return s.c.t
-}
+pub fn (s: Stepper) t() -> f64 => s.c.t
 
 /// The state at the time reached.
-pub fn (s: Stepper) y() -> borrow []f64 {
-    return s.c.y[..]
-}
+pub fn (s: Stepper) y() -> borrow []f64 => s.c.y[..]
 
 /// Whether the stepper has reached the end of its span.
-pub fn (s: Stepper) done() -> bool {
-    return s.c.dir * (s.c.t - s.c.t_bound) >= 0.0
-}
+pub fn (s: Stepper) done() -> bool => s.c.dir * (s.c.t - s.c.t_bound) >= 0.0
 
 /// What the steps so far cost.
-pub fn (s: Stepper) stats() -> Stats {
-    return s.c.stats
-}
+pub fn (s: Stepper) stats() -> Stats => s.c.stats
 
 /// Takes one step with f, the f the stepper was made with. With a
 /// Jacobian, pass the same one to `step_jac`.

@@ -1,0 +1,13 @@
+// What an expression body of a named function refuses (#835): it is
+// checked as the block it stands for, a return of the expression, or the
+// expression alone when the function has no result.
+
+fn name() -> int => "seven" // ERROR "cannot use a value of type string as int in return"
+
+fn sum(a: int, b: int) => a + b // ERROR "this value of type int is computed and never used"
+
+extern "c" fn labs(x: i64) -> i64 => x // ERROR "extern function labs cannot have a body"
+
+fn main() {
+    discard name()
+}

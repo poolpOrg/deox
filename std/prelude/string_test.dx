@@ -1,7 +1,7 @@
 // A mut string grows (#608 step 6): the pushes, and what a push must
 // leave alone in the strings that share the buffer.
 
-fn grow_model(seed: string, from: size, n: size) -> string {
+fn grow_model(seed: string, from: int, n: int) -> string {
     let mut s = seed.copy()
     let mut at = from
     for _ in 0..n {
@@ -11,7 +11,7 @@ fn grow_model(seed: string, from: size, n: size) -> string {
     return s
 }
 
-fn bytes_of(len: size, salt: u64) -> string {
+fn bytes_of(len: int, salt: u64) -> string {
     let mut s = ""
     let mut x = salt
     for _ in 0..len {
@@ -135,10 +135,10 @@ fn append_line(out: mut string, line: string) {
 }
 
 @test fn copy_within_matches_a_byte_at_a_time() {
-    for len in 1..33 as size {
+    for len in 1..33 as int {
         let seed = bytes_of(len, len as u64)
         for from in 0..len {
-            for n in 0..41 as size {
+            for n in 0..41 as int {
                 let mut a = seed.copy()
                 a.copy_within(from, n)
                 let mut b = string.with_capacity(4096)
@@ -177,6 +177,4 @@ fn built() -> string {
 
 const BUILT: string = built()
 
-@test fn pushes_at_build_time() {
-    assert(BUILT == "abC2" && built() == BUILT, BUILT)
-}
+@test fn pushes_at_build_time() => assert(BUILT == "abC2" && built() == BUILT, BUILT)

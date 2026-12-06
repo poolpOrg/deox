@@ -187,20 +187,24 @@ job_lint() {
 
 # The pushes ci.yml ignores are the pushes prose.yml runs for, and the
 # list is the one scripts/ci-changes.sh decides by: a path in one and
-# not in another is a push that nothing tests.
+# not in another is a push that nothing tests. apple.yml, which runs
+# main's macOS and iOS jobs, ignores the same pushes as ci.yml.
 check_paths() {
-	local want got f
+	local want got f n
 	want=$(scripts/ci-changes.sh --paths | LC_ALL=C sort)
-	for f in .github/workflows/ci.yml .github/workflows/prose.yml; do
+	for f in .github/workflows/ci.yml:2 .github/workflows/prose.yml:2 .github/workflows/apple.yml:1; do
 		# The items of every `paths:` and `paths-ignore:` list of the
-		# file: on push and on pull_request, so each twice.
+		# file: on push and on pull_request, so each twice, but in
+		# apple.yml, which has a push only.
+		n=${f##*:}
+		f=${f%:*}
 		got=$(awk -v quote="'" '
 			/^    paths(-ignore)?:/ { inlist = 1; next }
 			inlist && /^      - / { line = $0; sub(/^      - /, "", line); gsub(quote, "", line); print line; next }
 			inlist && !/^ *#/ { inlist = 0 }
 		' "$f" | LC_ALL=C sort)
-		if [ "$got" != "$(printf '%s\n%s\n' "$want" "$want" | LC_ALL=C sort)" ]; then
-			echo "$f: its paths are not, on push and on pull_request, those of scripts/ci-changes.sh --paths:" >&2
+		if [ "$got" != "$(for _ in $(seq "$n"); do printf '%s\n' "$want"; done | LC_ALL=C sort)" ]; then
+			echo "$f: its paths are not, on each of its events, those of scripts/ci-changes.sh --paths:" >&2
 			diff <(printf '%s\n' "$want") <(printf '%s\n' "$got" | uniq) >&2 || true
 			return 1
 		fi
@@ -392,7 +396,7 @@ android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlit
 # std's tests and the examples' selftests for android/amd64, run on the
 # device or emulator adb reaches.
 job_android_emulator() {
-	local driver status=0 dir
+	local driver status=0 dir v
 	if ! command -v adb > /dev/null 2>&1 || [ "$(adb get-state 2> /dev/null)" != device ]; then
 		echo "adb reaches no device or emulator" >&2
 		return 1
@@ -404,7 +408,13 @@ job_android_emulator() {
 			continue
 		fi
 		echo "=== $dir"
-		"$driver" test -target android/amd64 "$dir" || status=1
+		# std/audio under -v: an_input_stream_captures_or_says_it_may_not_record
+		# passes whether the emulator's microphone captured or refused,
+		# and says which on stderr, which a passing test prints only
+		# under -v.
+		v=
+		[ "$dir" = std/audio ] && v=-v
+		"$driver" test $v -target android/amd64 "$dir" || status=1
 	done
 	SELFTEST_RUN=scripts/adb-run.sh scripts/selftests.sh "$driver" -target android/amd64 2>&1 | tee selftests-android.log || status=1
 	return $status

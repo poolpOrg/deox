@@ -211,15 +211,15 @@ let json_grammar: string = r"
     _       <- [ \t\n\r]*
 "
 
-fn values_in(v: json.Value) -> size {
+fn values_in(v: json.Value) -> int {
     return match v {
         Array(items) => {
-            let mut n: size = 1
+            let mut n: int = 1
             for x in items { n += values_in(x) }
             n
         }
         Object(m)    => {
-            let mut n: size = 1
+            let mut n: int = 1
             for x in m.values() { n += values_in(x) }
             n
         }
@@ -227,8 +227,8 @@ fn values_in(v: json.Value) -> size {
     }
 }
 
-fn values_of(t: Tree) -> size {
-    let mut n: size = 0
+fn values_of(t: Tree) -> int {
+    let mut n: int = 0
     for i in 0..t.len() {
         if t.rule(i) == "Value" { n += 1 }
     }
@@ -280,9 +280,7 @@ const json_at_build = must(json_grammar)
     assert(json_at_build.rule_names() == g.rule_names(), "rule names")
 }
 
-fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) {
-    out <- matches(g, text)
-}
+fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) => out <- matches(g, text)
 
 @test fn a_grammar_serves_many_inputs_and_tasks() {
     let g = must("S <- [a-z]+ (',' [a-z]+)*")
@@ -303,7 +301,7 @@ fn match_on_a_task(g: own Grammar, text: own string, out: own chan bool) {
 // The benchmark of docs/parsers.md, step 5: the JSON grammar against
 // std/encoding/json on one document, 20 000 objects in 1.6 MB, with
 // `deox test -bench std/peg`.
-fn bench_doc(n: size) -> string {
+fn bench_doc(n: int) -> string {
     let mut sb = ""
     sb.push("[")
     for i in 0..n {
@@ -315,9 +313,9 @@ fn bench_doc(n: size) -> string {
 }
 
 // The fewest steps a parse of text takes: the budget it needs.
-fn least_steps(g: Grammar, text: string) -> size {
-    let mut lo: size = 1
-    let mut hi: size = 1000 * text.len() + 100000
+fn least_steps(g: Grammar, text: string) -> int {
+    let mut lo: int = 1
+    let mut hi: int = 1000 * text.len() + 100000
     while lo < hi {
         let mid = (lo + hi) / 2
         if let Ok(_) = g.parse(text, max_steps: mid) { hi = mid } else { lo = mid + 1 }

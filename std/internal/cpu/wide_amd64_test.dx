@@ -2,7 +2,7 @@
 // 128-bit part of a wide result is what the narrow instruction makes of
 // the same parts of the operands.
 
-fn noise8(seed: u64, n: size) -> [64]u8 {
+fn noise8(seed: u64, n: int) -> [64]u8 {
     let mut out = [64]u8{}
     let mut x = seed
     for i in 0..n {
@@ -12,35 +12,31 @@ fn noise8(seed: u64, n: size) -> [64]u8 {
     return out
 }
 
-fn part8(a: [64]u8, p: size) -> Simd[u8, 16] {
+fn part8(a: [64]u8, p: int) -> Simd[u8, 16] {
     let mut v = Simd[u8, 16].splat(0)
-    for i in 0..16 as size { v[i] = a[16 * p + i] }
+    for i in 0..16 as int { v[i] = a[16 * p + i] }
     return v
 }
 
 fn wide8_32(a: [64]u8) -> Simd[u8, 32] {
     let mut v = Simd[u8, 32].splat(0)
-    for i in 0..32 as size { v[i] = a[i] }
+    for i in 0..32 as int { v[i] = a[i] }
     return v
 }
 
-fn wide8_64(a: [64]u8) -> Simd[u8, 64] {
-    return a as Simd[u8, 64]
-}
+fn wide8_64(a: [64]u8) -> Simd[u8, 64] => a as Simd[u8, 64]
 
 fn noise64(seed: u64) -> [8]u64 {
     let mut out = [8]u64{}
     let mut x = seed
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         out[i] = x
     }
     return out
 }
 
-fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
-    return [a[2 * p], a[2 * p + 1]]
-}
+fn part64(a: [8]u64, p: int) -> Simd[u64, 2] => [a[2 * p], a[2 * p + 1]]
 
 @cpu("aes", "vaes") fn vaes256_holds() {
     for t in 0 as u64..16 {
@@ -48,10 +44,10 @@ fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
         let k = noise8(2 * t + 1, 32)
         let e = aesenc256(wide8_32(s), wide8_32(k))
         let l = aesenclast256(wide8_32(s), wide8_32(k))
-        for p in 0..2 as size {
+        for p in 0..2 as int {
             let pe = aesenc(part8(s, p), part8(k, p))
             let pl = aesenclast(part8(s, p), part8(k, p))
-            for i in 0..16 as size {
+            for i in 0..16 as int {
                 assert(e[16 * p + i] == pe[i], "aesenc256 is aesenc on each half")
                 assert(l[16 * p + i] == pl[i], "aesenclast256 is aesenclast on each half")
             }
@@ -65,10 +61,10 @@ fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
         let k = noise8(2 * t + 1, 64)
         let e = aesenc512(wide8_64(s), wide8_64(k))
         let l = aesenclast512(wide8_64(s), wide8_64(k))
-        for p in 0..4 as size {
+        for p in 0..4 as int {
             let pe = aesenc(part8(s, p), part8(k, p))
             let pl = aesenclast(part8(s, p), part8(k, p))
-            for i in 0..16 as size {
+            for i in 0..16 as int {
                 assert(e[16 * p + i] == pe[i], "aesenc512 is aesenc on each quarter")
                 assert(l[16 * p + i] == pl[i], "aesenclast512 is aesenclast on each quarter")
             }
@@ -93,14 +89,14 @@ fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
             clmul256(wa, wb, 0x10),
             clmul256(wa, wb, 0x11),
         ]
-        for p in 0..2 as size {
+        for p in 0..2 as int {
             let n = [
                 clmul64(part64(a, p), part64(b, p), 0x00),
                 clmul64(part64(a, p), part64(b, p), 0x01),
                 clmul64(part64(a, p), part64(b, p), 0x10),
                 clmul64(part64(a, p), part64(b, p), 0x11),
             ]
-            for w in 0..4 as size {
+            for w in 0..4 as int {
                 assert(r[w][2 * p] == n[w][0] && r[w][2 * p + 1] == n[w][1], "clmul256 is clmul64 on each half")
             }
         }
@@ -119,14 +115,14 @@ fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
             clmul512(wa, wb, 0x10),
             clmul512(wa, wb, 0x11),
         ]
-        for p in 0..4 as size {
+        for p in 0..4 as int {
             let n = [
                 clmul64(part64(a, p), part64(b, p), 0x00),
                 clmul64(part64(a, p), part64(b, p), 0x01),
                 clmul64(part64(a, p), part64(b, p), 0x10),
                 clmul64(part64(a, p), part64(b, p), 0x11),
             ]
-            for w in 0..4 as size {
+            for w in 0..4 as int {
                 assert(r[w][2 * p] == n[w][0] && r[w][2 * p + 1] == n[w][1], "clmul512 is clmul64 on each quarter")
             }
         }
@@ -148,7 +144,7 @@ fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
         let av: Simd[u64, 4] = [a[0], a[1], a[2], a[3]]
         let bv: Simd[u64, 4] = [b[0], b[1], b[2], b[3]]
         let r = mul32_256(av, bv)
-        for i in 0..4 as size {
+        for i in 0..4 as int {
             assert(r[i] == u64.wrapping_mul(a[i] & 0xFFFF_FFFF, b[i] & 0xFFFF_FFFF), "mul32_256 multiplies the low halves")
         }
     }
@@ -159,7 +155,7 @@ fn part64(a: [8]u64, p: size) -> Simd[u64, 2] {
         let a = noise64(2 * t)
         let b = noise64(2 * t + 1)
         let r = mul32_512(a as Simd[u64, 8], b as Simd[u64, 8])
-        for i in 0..8 as size {
+        for i in 0..8 as int {
             assert(r[i] == u64.wrapping_mul(a[i] & 0xFFFF_FFFF, b[i] & 0xFFFF_FFFF), "mul32_512 multiplies the low halves")
         }
     }

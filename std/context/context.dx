@@ -56,19 +56,13 @@ struct Node { }
 @builtin fn (n: Node) expire_at(at_ns: int)
 
 /// A context that is never done on its own: the root of a tree.
-pub fn background() -> Context {
-    return Context{ node: root(), deadline_ns: 0 }
-}
+pub fn background() -> Context => Context{ node: root(), deadline_ns: 0 }
 
 /// The channel that closes when the context is done: a select arm.
-pub fn (c: Context) done() -> chan () {
-    return c.node.stop()
-}
+pub fn (c: Context) done() -> chan () => c.node.stop()
 
 /// Whether the context is done, without waiting.
-pub fn (c: Context) is_done() -> bool {
-    return c.node.reason() != 0
-}
+pub fn (c: Context) is_done() -> bool => c.node.reason() != 0
 
 /// Why the context is done, or None while it is not.
 pub fn (c: Context) err() -> Error? {
@@ -100,9 +94,7 @@ fn (c: Context) finish(reason: int) {
 
 /// Marks the context done as Cancelled; later calls do nothing. Every
 /// child becomes done too.
-pub fn (c: Context) cancel() {
-    c.finish(1)
-}
+pub fn (c: Context) cancel() => c.finish(1)
 
 /// A child that is done when parent is, or when cancel() is called on
 /// it; its deadline is the parent's. It costs a node in the tree, and

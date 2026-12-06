@@ -1,10 +1,10 @@
 struct Bad { }
 
-fn (b: Bad) message() -> string { return "not a run-length encoding" }
+fn (b: Bad) message() -> string => "not a run-length encoding"
 
 pub fn encode(s: string) -> string {
     let mut out = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let c = s[i]
         let mut j = i
@@ -18,12 +18,12 @@ pub fn encode(s: string) -> string {
 
 pub fn decode(s: string) -> Result[string, Error] {
     let mut out = ""
-    let mut n: size = 0
+    let mut n: int = 0
     let mut digits = false
     for i in 0..s.len() {
         let c = s[i]
         if c >= '0' && c <= '9' {
-            n = n * 10 + ((c - '0') as size)
+            n = n * 10 + ((c - '0') as int)
             digits = true
             continue
         }

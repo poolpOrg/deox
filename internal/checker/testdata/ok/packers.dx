@@ -38,13 +38,9 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("bad hex")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("bad hex")
 
-fn digest(data: string) -> string {
-    return hex.encode(sha256.sum(data))
-}
+fn digest(data: string) -> string => hex.encode(sha256.sum(data))
 
 // report prints what a format decoded, and whether its Reader, fed in
 // pieces, decoded the same.

@@ -21,7 +21,7 @@ fn noise(n: int, seed: u64) -> List[f64] {
 
 // --- f32 -------------------------------------------------------------
 
-fn bits_f32(x: f32) -> u32 { return Simd[f32, 1].splat(x).to_bits()[0] }
+fn bits_f32(x: f32) -> u32 => Simd[f32, 1].splat(x).to_bits()[0]
 
 fn noise_f32(n: int, seed: u64) -> List[f32] {
     let mut out = List[f32].with_capacity(n)
@@ -64,7 +64,7 @@ fn sum_ref_f32(xs: []f32) -> f32 {
     return s
 }
 
-fn max1_f32(x: f32, y: f32) -> f32 { return Simd[f32, 1].splat(x).max(Simd[f32, 1].splat(y))[0] }
+fn max1_f32(x: f32, y: f32) -> f32 => Simd[f32, 1].splat(x).max(Simd[f32, 1].splat(y))[0]
 
 fn max_ref_f32(xs: []f32) -> f32 {
     let whole = xs.len() / 8 * 8
@@ -182,7 +182,7 @@ fn in_order_f64(a: Tensor[f64], b: Tensor[f64]) -> Tensor[f64] {
 
 // --- f64 -------------------------------------------------------------
 
-fn bits_f64(x: f64) -> u64 { return Simd[f64, 1].splat(x).to_bits()[0] }
+fn bits_f64(x: f64) -> u64 => Simd[f64, 1].splat(x).to_bits()[0]
 
 fn noise_f64(n: int, seed: u64) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
@@ -225,7 +225,7 @@ fn sum_ref_f64(xs: []f64) -> f64 {
     return s
 }
 
-fn max1_f64(x: f64, y: f64) -> f64 { return Simd[f64, 1].splat(x).max(Simd[f64, 1].splat(y))[0] }
+fn max1_f64(x: f64, y: f64) -> f64 => Simd[f64, 1].splat(x).max(Simd[f64, 1].splat(y))[0]
 
 fn max_ref_f64(xs: []f64) -> f64 {
     let whole = xs.len() / 4 * 4

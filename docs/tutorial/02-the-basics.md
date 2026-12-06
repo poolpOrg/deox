@@ -14,13 +14,9 @@ let greeting = "hello"
 /// A package-level let mut is shared by every function of the package.
 let mut calls = 0
 
-fn add(a: int, b: int) -> int {
-    return a + b
-}
+fn add(a: int, b: int) -> int => a + b
 
-fn divmod(a: int, b: int) -> (int, int) {
-    return (a / b, a % b)
-}
+fn divmod(a: int, b: int) -> (int, int) => (a / b, a % b)
 
 fn shout(text: string) {
     calls += 1

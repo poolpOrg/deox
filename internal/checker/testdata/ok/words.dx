@@ -11,9 +11,9 @@ fn width(from: int, to: int) -> int {
     return in
 }
 
-fn (s: Span) start() -> borrow int from s { return s.from }
+fn (s: Span) start() -> borrow int from s => s.from
 
-fn make_span(from: int, to: int) -> Span { return Span{ from: from, to: to } }
+fn make_span(from: int, to: int) -> Span => Span{ from: from, to: to }
 
 fn main() {
     let mut xs = [int][]

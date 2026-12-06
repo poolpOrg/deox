@@ -12,9 +12,7 @@ pub struct Drawing {
 }
 
 /// The first point of a drawing.
-pub fn first(d: Drawing) -> Option[shapes.Point] {
-    return None
-}
+pub fn first(d: Drawing) -> Option[shapes.Point] => None
 
 /// A type parameter named like a type elsewhere is not that type.
 pub fn same[Point](a: Point, b: Point) -> Drawing {

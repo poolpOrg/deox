@@ -34,20 +34,20 @@ pub struct Fields { }
 ///
 /// Example:
 ///     assert(strings.fields("  one two\tthree\n").count() == 3)
-@noalloc @noblock @builtin pub fn (it: mut Fields) count() -> size
+@noalloc @noblock @builtin pub fn (it: mut Fields) count() -> int
 
 /// The byte offset of the first occurrence of sub in s; 0 for an empty
 /// sub.
-@noalloc @noblock @builtin pub fn index(s: string, sub: string) -> size?
+@noalloc @noblock @builtin pub fn index(s: string, sub: string) -> int?
 /// Whether sub occurs in s; an empty sub occurs in every string.
 @noalloc @noblock @builtin pub fn contains(s: string, sub: string) -> bool
 /// The byte offset of the last occurrence of sub in s; the length of s
 /// for an empty sub.
-@noalloc @noblock @builtin pub fn last_index(s: string, sub: string) -> size?
+@noalloc @noblock @builtin pub fn last_index(s: string, sub: string) -> int?
 /// How many bytes a and b have in common from their start, compared
 /// eight at a time: the length of a match, for a compressor. Never
 /// more than the shorter of the two.
-@noalloc @noblock @builtin pub fn common_prefix(a: string, b: string) -> size
+@noalloc @noblock @builtin pub fn common_prefix(a: string, b: string) -> int
 /// Whether s begins with the bytes of prefix; true for an empty prefix.
 @noalloc @noblock @builtin pub fn starts_with(s: string, prefix: string) -> bool
 
@@ -69,7 +69,7 @@ pub struct Fields { }
 @noblock @builtin fn ascii_upper(s: string) -> string?
 @noblock @builtin fn ascii_lower(s: string) -> string?
 /// s repeated n times.
-@noblock @builtin pub fn repeat(s: string, n: size) -> string
+@noblock @builtin pub fn repeat(s: string, n: int) -> string
 /// A decimal integer with an optional sign, or None.
 @noalloc @noblock @builtin pub fn parse_int(s: string) -> int?
 /// An integer in a base from 2 to 36, with an optional sign and
@@ -101,21 +101,17 @@ pub struct Fields { }
 
 /// The rune at byte offset i of s and its length in bytes; an invalid
 /// or truncated sequence is U+FFFD taking one byte (SPEC §5.2).
-pub fn decode_rune(s: string, i: size) -> (rune, size) {
-    return unicode.decode_rune(s, i)
-}
+pub fn decode_rune(s: string, i: int) -> (rune, int) => unicode.decode_rune(s, i)
 
 /// The runes of a string in order, decoded from UTF-8.
 pub struct Runes {
     s: string
-    pos: size
+    pos: int
 }
 
 /// An iterator over the runes of s, as decode_rune reads them: each
 /// invalid byte comes out as U+FFFD.
-pub fn runes(s: string) -> Runes {
-    return Runes{ s: s.copy(), pos: 0 }
-}
+pub fn runes(s: string) -> Runes => Runes{ s: s.copy(), pos: 0 }
 
 /// The next rune, or None at the end of the string.
 pub fn (it: mut Runes) next() -> rune? {
@@ -126,9 +122,9 @@ pub fn (it: mut Runes) next() -> rune? {
 }
 
 /// The number of runes in s.
-pub fn rune_count(s: string) -> size {
-    let mut n: size = 0
-    let mut i: size = 0
+pub fn rune_count(s: string) -> int {
+    let mut n: int = 0
+    let mut i: int = 0
     while i < s.len() {
         let (_, w) = decode_rune(s, i)
         i += w
@@ -138,7 +134,7 @@ pub fn rune_count(s: string) -> size {
 }
 
 /// The length of r in UTF-8.
-pub fn rune_len(r: rune) -> size {
+pub fn rune_len(r: rune) -> int {
     let c = r as u32
     if c < 0x80 { return 1 }
     if c < 0x800 { return 2 }
@@ -156,14 +152,10 @@ pub fn from_runes(rs: List[rune]) -> string {
 /// s in upper case. ASCII text takes a fast path; anything else goes
 /// through unicode.to_upper, which maps every script and writes a
 /// sharp s as "SS".
-pub fn to_upper(s: string) -> string {
-    return ascii_upper(s) or unicode.to_upper(s)
-}
+pub fn to_upper(s: string) -> string => ascii_upper(s) or unicode.to_upper(s)
 
 /// s in lower case, by unicode.to_lower when it is not all ASCII.
-pub fn to_lower(s: string) -> string {
-    return ascii_lower(s) or unicode.to_lower(s)
-}
+pub fn to_lower(s: string) -> string => ascii_lower(s) or unicode.to_lower(s)
 
 // The classes and case maps answer for ASCII here and ask the unicode
 // package about everything else.
@@ -204,9 +196,7 @@ pub fn is_alpha(r: rune) -> bool {
 }
 
 /// Whether r is a letter or a decimal digit.
-pub fn is_alnum(r: rune) -> bool {
-    return is_alpha(r) || is_digit(r)
-}
+pub fn is_alnum(r: rune) -> bool => is_alpha(r) || is_digit(r)
 
 /// Whether r is punctuation or a symbol: in ASCII, every printing
 /// character that is not a letter, a digit or the space.
@@ -253,7 +243,7 @@ fn has_byte(set: string, b: u8) -> bool {
 ///     assert(strings.trim("  padded \n", " \n") == "padded", "both ends")
 ///     assert(strings.trim("xxyx", "xy") == "", "every byte is in the set")
 pub fn trim(s: string, cutset: string) -> string {
-    let mut lo: size = 0
+    let mut lo: int = 0
     let mut hi = s.len()
     while lo < hi && has_byte(cutset, s[lo]) { lo += 1 }
     while hi > lo && has_byte(cutset, s[hi - 1]) { hi -= 1 }
@@ -263,7 +253,7 @@ pub fn trim(s: string, cutset: string) -> string {
 /// s without leading bytes from cutset. cutset is a set of bytes, not
 /// a prefix: for that, trim_prefix.
 pub fn trim_left(s: string, cutset: string) -> string {
-    let mut lo: size = 0
+    let mut lo: int = 0
     while lo < s.len() && has_byte(cutset, s[lo]) { lo += 1 }
     return s[lo..].copy()
 }
@@ -299,7 +289,7 @@ pub fn trim_suffix(s: string, suffix: string) -> string {
 ///     assert(ls.len() == 2 && ls[0] == "one" && ls[1] == "two", f"{ls.len()} lines")
 pub fn lines(s: string) -> List[string] {
     let mut out = [string][]
-    let mut start: size = 0
+    let mut start: int = 0
     for i in 0..s.len() {
         if s[i] == 10 {
             let mut end = i
@@ -318,10 +308,10 @@ pub fn lines(s: string) -> List[string] {
 
 /// The number of non-overlapping occurrences of sub in s; the length
 /// of s plus one for an empty sub.
-pub fn count(s: string, sub: string) -> size {
+pub fn count(s: string, sub: string) -> int {
     if sub.len() == 0 { return s.len() + 1 }
-    let mut n: size = 0
-    let mut pos: size = 0
+    let mut n: int = 0
+    let mut pos: int = 0
     while pos <= s.len() {
         let rel = index(s[pos..], sub) or break
         n += 1
@@ -338,10 +328,10 @@ pub fn count(s: string, sub: string) -> size {
 ///
 ///     let kv = strings.split_n("key=a=b", "=", 2)
 ///     assert(kv.len() == 2 && kv[0] == "key" && kv[1] == "a=b", "the rest in the last piece")
-pub fn split_n(s: string, sep: string, n: size) -> List[string] {
+pub fn split_n(s: string, sep: string, n: int) -> List[string] {
     let mut out = [string][]
     if n == 0 { return out }
-    let mut pos: size = 0
+    let mut pos: int = 0
     if sep.len() == 0 {
         if s.len() == 0 { return out }
         while out.len() + 1 < n && pos + 1 < s.len() {
@@ -366,7 +356,7 @@ pub fn split_n(s: string, sep: string, n: size) -> List[string] {
 ///
 ///     assert(strings.pad_left("7", 3, "0") == "007", "zeros in front")
 ///     assert(strings.pad_left("long", 2, "0") == "long", "never cut")
-pub fn pad_left(s: string, width: size, pad: string) -> string {
+pub fn pad_left(s: string, width: int, pad: string) -> string {
     let have = rune_count(s)
     if have >= width || pad.len() == 0 { return s.copy() }
     let mut sb = ""
@@ -380,7 +370,7 @@ pub fn pad_left(s: string, width: size, pad: string) -> string {
 }
 
 /// s padded on the right with pad to width runes.
-pub fn pad_right(s: string, width: size, pad: string) -> string {
+pub fn pad_right(s: string, width: int, pad: string) -> string {
     let have = rune_count(s)
     if have >= width || pad.len() == 0 { return s.copy() }
     let mut sb = ""

@@ -88,9 +88,7 @@ pub struct Error {
 }
 
 /// The error as one line starting with "quic: ".
-pub fn (e: Error) message() -> string {
-    return f"quic: {code_name(e.code)}: {e.reason}"
-}
+pub fn (e: Error) message() -> string => f"quic: {code_name(e.code)}: {e.reason}"
 
 /// The name of a transport error code as RFC 9000 §20.1 spells it,
 /// CRYPTO_ERROR(n) for TLS's alert n, or the number in hex.
@@ -118,7 +116,7 @@ pub fn code_name(code: u64) -> string {
     }
 }
 
-fn fail(code: u64, frame_type: u64, reason: own string) -> Error {
+fn fail(code: u64, frame_type: u64, reason: string) -> Error {
     return Error{ code: code, frame_type: frame_type, reason: reason }
 }
 
@@ -132,9 +130,7 @@ pub fn varint_len(v: u64) -> int {
 
 /// Appends v as a variable-length integer (RFC 9000 §16) in the fewest
 /// bytes. Panics past max_varint.
-pub fn put_varint(sb: mut string, v: u64) {
-    put_varint_in(&sb, v, varint_len(v))
-}
+pub fn put_varint(sb: mut string, v: u64) => put_varint_in(&sb, v, varint_len(v))
 
 // v in n bytes, 1, 2, 4 or 8, which may be more than it needs: a
 // packet's Length is written in two so that it can be known late.
@@ -178,16 +174,12 @@ struct Cursor {
 }
 
 fn cursor(buf: string, code: u64) -> Cursor {
-    return Cursor{ buf: buf.copy(), at: 0, end: buf.len(), code: code, frame_type: 0 }
+    return Cursor{ buf: buf, at: 0, end: buf.len(), code: code, frame_type: 0 }
 }
 
-fn (c: Cursor) fail(reason: own string) -> Error {
-    return fail(c.code, c.frame_type, reason)
-}
+fn (c: Cursor) fail(reason: own string) -> Error => fail(c.code, c.frame_type, reason)
 
-fn (c: Cursor) left() -> int {
-    return c.end - c.at
-}
+fn (c: Cursor) left() -> int => c.end - c.at
 
 fn (c: mut Cursor) varint(what: string) -> u64! {
     if c.at < c.end {
@@ -210,7 +202,7 @@ fn (c: mut Cursor) byte(what: string) -> u8! {
 
 fn (c: mut Cursor) bytes(n: u64, what: string) -> string! {
     if n > c.left() as u64 { return Err(c.fail(f"{what} is longer than what is left of it")) }
-    let s = c.buf[c.at..c.at + n as int].copy()
+    let s = c.buf[c.at..c.at + n as int]
     c.at += n as int
     return Ok(s)
 }

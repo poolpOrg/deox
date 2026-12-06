@@ -42,9 +42,7 @@ fn chunk(out: mut string, table: List[u32], kind: string, data: string) {
     push_u32(&out, crc(table, b))
 }
 
-fn abs_i(x: int) -> int {
-    return if x < 0 { -x } else { x }
-}
+fn abs_i(x: int) -> int => if x < 0 { -x } else { x }
 
 // Paeth's predictor of a byte from the one to its left, above, and
 // above left.

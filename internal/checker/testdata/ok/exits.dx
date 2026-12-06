@@ -3,7 +3,7 @@
 // the statements of a loop body, and a ? among them.
 import "strings"
 
-fn label(n: int) -> string { return f"item-{n}" }
+fn label(n: int) -> string => f"item-{n}"
 
 fn pick(xs: List[string], i: int) -> Option[string] {
     return match xs.get(i) {

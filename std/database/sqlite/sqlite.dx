@@ -430,9 +430,7 @@ pub fn options() -> Options {
 
 /// Opens the database file at path, creating it when it does not
 /// exist.
-pub fn open(path: string) -> Result[sql.Conn, sql.Error] {
-    return open_with(path, options())
-}
+pub fn open(path: string) -> Result[sql.Conn, sql.Error] => open_with(path, options())
 
 /// Opens a new, empty database in memory.
 pub fn open_memory() -> Result[sql.Conn, sql.Error] {

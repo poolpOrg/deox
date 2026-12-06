@@ -15,7 +15,7 @@ the test suite compiles.
 | `x = 42` (never reassigned) | `let x = 42` |
 | `total = 0` (reassigned later) | `let mut total = 0` |
 | `ok = True and not False` | `let ok = true && !false` |
-| `def square(x: int) -> int:` | `fn square(x: int) -> int { return x * x }` |
+| `def square(x: int) -> int:` | `fn square(x: int) -> int => x * x` |
 | `def dial(addr, timeout=30):`, `dial(a, timeout=5)` | `fn dial(addr: string, timeout: int = 30)`, `dial(a, timeout: 5)` |
 | `def total(*xs):`, `total(*numbers)` | `fn total(xs: ..int) -> int`, `total(..numbers)` |
 | `xs = []` | `let mut xs = [int][]` |

@@ -1,6 +1,6 @@
 import "math"
 
-fn near(a: f64, b: f64) -> bool { return math.abs(a - b) < 1e-9 }
+fn near(a: f64, b: f64) -> bool => math.abs(a - b) < 1e-9
 
 @test fn areas() {
     assert(near(area(Circle(r: 1.0)), 3.141592653589793), "unit circle")

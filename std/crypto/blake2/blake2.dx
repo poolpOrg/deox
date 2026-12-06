@@ -111,9 +111,7 @@ pub struct Params {
 
 /// The parameters of a plain hash with a digest of n bytes: no key, no
 /// salt and no personalisation.
-pub fn params(n: int) -> Params {
-    return Params{ size: n, key: "", salt: "", person: "" }
-}
+pub fn params(n: int) -> Params => Params{ size: n, key: "", salt: "", person: "" }
 
 fn check(p: Params, digest: int, key: int, salt: int) -> ()! {
     if p.size == 0 || p.size > digest { return Err(DigestSize(got: p.size, max: digest)) }
@@ -1405,15 +1403,13 @@ fn start_b(n: int, key: string, salt: string, person: string) -> Blake2b {
 }
 
 /// A fresh BLAKE2b hasher with a digest of n bytes, 1 to 64.
-pub fn new_b(n: int) -> Blake2b! {
-    return new_b_with(params(n))
-}
+pub fn new_b(n: int) -> Blake2b! => new_b_with(params(n))
 
 /// A fresh BLAKE2b hasher in the keyed mode, a MAC with a tag of n
 /// bytes under a key of 1 to 64 bytes. An empty key gives the plain
 /// hash.
 pub fn new_b_keyed(key: string, n: int) -> Blake2b! {
-    return new_b_with(Params{ size: n, key: key.copy(), salt: "", person: "" })
+    return new_b_with(Params{ size: n, key: key, salt: "", person: "" })
 }
 
 /// A fresh BLAKE2b hasher from all of its parameters; one out of
@@ -1444,9 +1440,7 @@ pub fn sum_b(data: string) -> string {
 }
 
 /// The BLAKE2b-512 digest of data in lowercase hex.
-pub fn hex_sum_b(data: string) -> string {
-    return hex.encode(sum_b(data))
-}
+pub fn hex_sum_b(data: string) -> string => hex.encode(sum_b(data))
 
 /// The BLAKE2b digest of data with a length of 32 bytes: BLAKE2b-256,
 /// which is not the first half of `sum_b`.
@@ -1457,9 +1451,7 @@ pub fn sum_b256(data: string) -> string {
 }
 
 /// sum_b256 in lowercase hex.
-pub fn hex_sum_b256(data: string) -> string {
-    return hex.encode(sum_b256(data))
-}
+pub fn hex_sum_b256(data: string) -> string => hex.encode(sum_b256(data))
 
 /// The BLAKE2b digest of data with a length of n bytes, 1 to 64.
 pub fn sum_b_len(data: string, n: int) -> string! {
@@ -1577,19 +1569,13 @@ pub fn (h: Blake2b) sum_into(out: mut [64]u8) {
 }
 
 /// sum in lowercase hex.
-pub fn (h: Blake2b) hex_sum() -> string {
-    return hex.encode(h.sum())
-}
+pub fn (h: Blake2b) hex_sum() -> string => hex.encode(h.sum())
 
 /// The size in bytes of the blocks this hash works on: 128.
-pub fn (h: Blake2b) block_size() -> int {
-    return block_size_b
-}
+pub fn (h: Blake2b) block_size() -> int => block_size_b
 
 /// The size in bytes of the digest `sum` returns.
-pub fn (h: Blake2b) digest_size() -> int {
-    return h.out
-}
+pub fn (h: Blake2b) digest_size() -> int => h.out
 
 // ---------------------------------------------------------------- BLAKE2s
 
@@ -2668,15 +2654,13 @@ fn start_s(n: int, key: string, salt: string, person: string) -> Blake2s {
 }
 
 /// A fresh BLAKE2s hasher with a digest of n bytes, 1 to 32.
-pub fn new_s(n: int) -> Blake2s! {
-    return new_s_with(params(n))
-}
+pub fn new_s(n: int) -> Blake2s! => new_s_with(params(n))
 
 /// A fresh BLAKE2s hasher in the keyed mode, a MAC with a tag of n
 /// bytes under a key of 1 to 32 bytes. An empty key gives the plain
 /// hash.
 pub fn new_s_keyed(key: string, n: int) -> Blake2s! {
-    return new_s_with(Params{ size: n, key: key.copy(), salt: "", person: "" })
+    return new_s_with(Params{ size: n, key: key, salt: "", person: "" })
 }
 
 /// A fresh BLAKE2s hasher from all of its parameters; one out of
@@ -2701,9 +2685,7 @@ pub fn sum_s(data: string) -> string {
 }
 
 /// The BLAKE2s-256 digest of data in lowercase hex.
-pub fn hex_sum_s(data: string) -> string {
-    return hex.encode(sum_s(data))
-}
+pub fn hex_sum_s(data: string) -> string => hex.encode(sum_s(data))
 
 /// The BLAKE2s digest of data with a length of n bytes, 1 to 32.
 pub fn sum_s_len(data: string, n: int) -> string! {
@@ -2816,16 +2798,10 @@ pub fn (h: Blake2s) sum_into(out: mut [64]u8) {
 }
 
 /// sum in lowercase hex.
-pub fn (h: Blake2s) hex_sum() -> string {
-    return hex.encode(h.sum())
-}
+pub fn (h: Blake2s) hex_sum() -> string => hex.encode(h.sum())
 
 /// The size in bytes of the blocks this hash works on: 64.
-pub fn (h: Blake2s) block_size() -> int {
-    return block_size_s
-}
+pub fn (h: Blake2s) block_size() -> int => block_size_s
 
 /// The size in bytes of the digest `sum` returns.
-pub fn (h: Blake2s) digest_size() -> int {
-    return h.out
-}
+pub fn (h: Blake2s) digest_size() -> int => h.out

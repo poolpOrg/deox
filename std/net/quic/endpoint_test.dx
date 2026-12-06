@@ -12,7 +12,7 @@ import "time"
 
 fn server_cfg(p: Pki) -> ServerConfig {
     let mut chain = [x509.Certificate][]
-    chain.push(p.leaf.copy())
+    chain.push(p.leaf)
     return ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
 }
 
@@ -64,7 +64,7 @@ fn accept_and_serve(l: own Listener) {
     let conns = task.group()
     loop {
         match l.accept() {
-            Ok(c)  => { conns.start(fn() { serve_task(c.copy()) }) }
+            Ok(c)  => conns.start(fn() { serve_task(c.copy()) })
             Err(_) => return
         }
     }
@@ -177,7 +177,7 @@ fn drop_streams(l: own Listener) {
     l.close()
 }
 
-fn close_after(stop: own chan (), ms: int) {
+fn close_after(stop: chan (), ms: int) {
     time.sleep(time.milliseconds(ms))
     close(stop)
 }
@@ -195,10 +195,10 @@ fn close_after(stop: own chan (), ms: int) {
     // A wait for a stream the server never opens, ended by stop.
     let mut waiting = c.copy()
     let stop = chan ()(1)
-    waiting.set_stop(stop.copy())
+    waiting.set_stop(stop)
     let g = task.group()
-    let closer = stop.copy()
-    g.start(fn() { close_after(closer.copy(), 20) })
+    let closer = stop
+    g.start(fn() { close_after(closer, 20) })
     match waiting.accept_stream() {
         Ok(_)  => assert(false, "a stream nobody opened")
         Err(e) => assert(e.message() == "quic: cancelled", e.message())

@@ -5,13 +5,9 @@
 
 import "math"
 
-@inline fn lo(x: u128) -> u64 {
-    return u64.truncate(x)
-}
+@inline fn lo(x: u128) -> u64 => u64.truncate(x)
 
-@inline fn hi(x: u128) -> u64 {
-    return u64.truncate(x >> 64)
-}
+@inline fn hi(x: u128) -> u64 => u64.truncate(x >> 64)
 
 // a * b + c + d, which always fits: (2^64-1)^2 + 2(2^64-1) = 2^128-1.
 @inline fn muladd(a: u64, b: u64, c: u64, d: u64) -> u128 {
@@ -475,7 +471,7 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
     let k = m.n.len()
     let b = padded(base, k)
     let mut table = [List[u64]][]
-    table.push(m.one.copy())
+    table.push(m.one)
     let mut first = List[u64].filled(k, 0)
     m.mul(b, m.rr, &first)
     table.push(first)
@@ -484,7 +480,7 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
         m.mul(table[i as int - 1], table[1], &next)
         table.push(next)
     }
-    let mut acc = m.one.copy()
+    let mut acc = m.one
     let mut tmp = List[u64].filled(k, 0)
     let mut i = e.len() * 16
     while i > 0 {

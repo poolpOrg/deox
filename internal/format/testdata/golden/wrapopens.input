@@ -2,7 +2,7 @@
 // width opens, one member to a line, so that a second run prints the
 // same thing.
 
-fn inputs(name: string, n: size) -> Inputs {
+fn inputs(name: string, n: int) -> Inputs {
     if name == "solve" { return Inputs{ a: tensor.zeros[f64]([n, n]), b: tensor.from_list([1.0, 2.0, 3.0, 4.0], [n]) } }
     if name == "eigh" { return Inputs{ a: tensor.zeros[f64]([n, n]), b: tensor.zeros[f64]([0]) } }
     return Inputs{ a: tensor.zeros[f64]([0]), b: tensor.zeros[f64]([0]) }

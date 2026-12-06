@@ -38,17 +38,17 @@ fn field(s: string) -> Result[string, string] {
     }
 }
 
-fn number(s: string) -> Result[size, string] {
+fn number(s: string) -> Result[int, string] {
     let n = strings.parse_int(s) or return Err(f"{s} is not a number")
     if n < 0 { return Err(f"{s} is negative") }
-    return Ok(n as size)
+    return Ok(n as int)
 }
 
 fn run_hmac[H: hash.Hash + copyable](h: H, key: string, msg: string) -> Result[string, string] {
     let tag = hmac.sum(h, key, msg)
     let mut m = hmac.new(h, key)
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut at: int = 0
+    let mut step: int = 1
     while at < msg.len() {
         let end = if at + step > msg.len() { msg.len() } else { at + step }
         m.update(msg[at..end])

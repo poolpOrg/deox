@@ -70,7 +70,7 @@ func (c *Checker) resolveUnit(p *pkg, u *types.UnitSym) {
 		return
 	}
 	if c.unitResolving[u] {
-		c.errorf(d.At, "unit %s is defined in terms of itself; a unit is declared on its own, unit %s, or over other units", d.Name, d.Name)
+		c.chapterf(chapterUnits, d.At, "unit %s is defined in terms of itself; a unit is declared on its own, unit %s, or over other units", d.Name, d.Name)
 		u.Base = true
 		u.Vec = types.UnitVec{{Base: u, Exp: 1}}
 		return
@@ -93,7 +93,7 @@ func (c *Checker) resolveUnit(p *pkg, u *types.UnitSym) {
 		// Factor times what it is a scale of, with the scales of the
 		// units it names folded into the factor.
 		if f.Sign() <= 0 {
-			c.errorf(d.At, "the factor of unit %s is %s, and a scale is a positive number: unit %s = 1000 * m", d.Name, ratString(f), d.Name)
+			c.chapterf(chapterUnits, d.At, "the factor of unit %s is %s, and a scale is a positive number: unit %s = 1000 * m", d.Name, ratString(f), d.Name)
 			u.Base = true
 			u.Vec = types.UnitVec{{Base: u, Exp: 1}}
 			return
@@ -127,12 +127,12 @@ func (c *Checker) unitFactorVec(e ast.UnitExpr, scope *types.Scope, scaled bool)
 		return one(), types.UnitVec{}, true
 	case *ast.UnitNum:
 		if !scaled {
-			c.errorf(x.At, "a unit here holds no number but 1; a scale is declared as a unit of its own, unit km = %s * m, and named, f64[km]", x.Lit)
+			c.chapterf(chapterUnits, x.At, "a unit here holds no number but 1; a scale is declared as a unit of its own, unit km = %s * m, and named, f64[km]", x.Lit)
 			return nil, nil, false
 		}
 		r, ok := new(big.Rat).SetString(strings.ReplaceAll(x.Lit, "_", ""))
 		if !ok {
-			c.errorf(x.At, "%s is not a number a unit's factor can hold; write it in decimal, 1000 or 0.001", x.Lit)
+			c.chapterf(chapterUnits, x.At, "%s is not a number a unit's factor can hold; write it in decimal, 1000 or 0.001", x.Lit)
 			return nil, nil, false
 		}
 		return r, types.UnitVec{}, true
@@ -151,7 +151,7 @@ func (c *Checker) unitFactorVec(e ast.UnitExpr, scope *types.Scope, scaled bool)
 			return lf.Mul(lf, rf), l.Mul(r), true
 		}
 		if rf.Sign() == 0 {
-			c.errorf(x.At, "a unit's factor divides by zero")
+			c.chapterf(chapterUnits, x.At, "a unit's factor divides by zero")
 			return nil, nil, false
 		}
 		return lf.Quo(lf, rf), l.Div(r), true
@@ -170,7 +170,7 @@ func (c *Checker) unitFactorVec(e ast.UnitExpr, scope *types.Scope, scaled bool)
 		}
 		if x.N < 0 {
 			if p.Sign() == 0 {
-				c.errorf(x.At, "a unit's factor divides by zero")
+				c.chapterf(chapterUnits, x.At, "a unit's factor divides by zero")
 				return nil, nil, false
 			}
 			p.Inv(p)
@@ -188,7 +188,7 @@ func (c *Checker) unitFactorVec(e ast.UnitExpr, scope *types.Scope, scaled bool)
 		}
 		return one(), u.Vec, true
 	}
-	c.errorf(e.Pos(), "not a unit expression")
+	c.chapterf(chapterUnits, e.Pos(), "not a unit expression")
 	return nil, nil, false
 }
 
@@ -216,7 +216,7 @@ func (c *Checker) letFactor(x *ast.UnitName, scope *types.Scope) (f *big.Rat, ok
 	name := strings.Join(x.Path, ".")
 	r, why := c.letConst(v, 0)
 	if r == nil {
-		c.errorf(x.At, "%s cannot be part of a unit's factor: %s; a factor is made of number literals and package-level lets of constant numbers", name, why)
+		c.chapterf(chapterUnits, x.At, "%s cannot be part of a unit's factor: %s; a factor is made of number literals and package-level lets of constant numbers", name, why)
 		return nil, false, true
 	}
 	return r, true, true
@@ -330,24 +330,24 @@ func (c *Checker) lookupUnit(x *ast.UnitName, scope *types.Scope) *types.UnitSym
 	case 1:
 		obj = scope.Lookup(x.Path[0])
 		if obj == nil {
-			c.errorf(x.At, "undefined unit %s; a unit is declared at package level, unit %s", x.Path[0], x.Path[0])
+			c.chapterf(chapterUnits, x.At, "undefined unit %s; a unit is declared at package level, unit %s", x.Path[0], x.Path[0])
 			return nil
 		}
 	default:
 		pn, ok := scope.Lookup(x.Path[0]).(*types.PkgName)
 		if !ok {
-			c.errorf(x.At, "%s is not a package; a unit of another package is written pkg.unit", x.Path[0])
+			c.chapterf(chapterUnits, x.At, "%s is not a package; a unit of another package is written pkg.unit", x.Path[0])
 			return nil
 		}
 		obj = pn.Pkg.Scope.LookupLocal(x.Path[1])
 		if obj == nil || !isExported(obj) {
-			c.errorf(x.At, "package %s has no exported unit %s", x.Path[0], x.Path[1])
+			c.chapterf(chapterUnits, x.At, "package %s has no exported unit %s", x.Path[0], x.Path[1])
 			return nil
 		}
 	}
 	u, ok := obj.(*types.UnitSym)
 	if !ok {
-		c.errorf(x.At, "%s is not a unit: it is the %s %s; a unit is declared with unit %s", x.Path[len(x.Path)-1], kindOf(obj), c.declaredAt(obj), x.Path[len(x.Path)-1])
+		c.chapterf(chapterUnits, x.At, "%s is not a unit: it is the %s %s; a unit is declared with unit %s", x.Path[len(x.Path)-1], kindOf(obj), c.declaredAt(obj), x.Path[len(x.Path)-1])
 		return nil
 	}
 	if u.Vec == nil {
@@ -375,7 +375,7 @@ func (c *Checker) unitType(t *ast.NamedType, scope *types.Scope) types.Type {
 		b, _ = tn.Type.(*types.Basic)
 	}
 	if b == nil || !b.IsNumeric() {
-		c.errorf(t.At, "a unit goes on a built-in number, f64[m] or i64[eur_cent], and %s is not one", t.Path[0])
+		c.chapterf(chapterUnits, t.At, "a unit goes on a built-in number, f64[m] or i64[eur_cent], and %s is not one", t.Path[0])
 		return types.Typ[types.Invalid]
 	}
 	v, ok := c.unitVecOf(t.Unit, scope)
@@ -445,20 +445,20 @@ func (c *Checker) unitBinary(e *ast.BinaryExpr, x, y *operand) (*operand, bool) 
 	case xb.IsUntyped():
 		base = types.Typ[yb.Kind]
 		if !types.Representable(types.WithUnit(xb, nil), base) {
-			c.errorf(x.pos, "%s constant cannot be used as %s", types.WithUnit(xb, nil), base)
+			c.chapterf(chapterUnits, x.pos, "%s constant cannot be used as %s", types.WithUnit(xb, nil), base)
 			return c.invalidOp(e.At), true
 		}
 		c.recordType(x, types.WithUnit(base, ux))
 	case yb.IsUntyped():
 		base = types.Typ[xb.Kind]
 		if !types.Representable(types.WithUnit(yb, nil), base) {
-			c.errorf(y.pos, "%s constant cannot be used as %s", types.WithUnit(yb, nil), base)
+			c.chapterf(chapterUnits, y.pos, "%s constant cannot be used as %s", types.WithUnit(yb, nil), base)
 			return c.invalidOp(e.At), true
 		}
 		c.recordType(y, types.WithUnit(base, uy))
 	default:
 		if xb.Kind != yb.Kind {
-			c.errorf(e.At, "mismatched types %s and %s; there are no implicit conversions, convert one side explicitly", x.typ, y.typ)
+			c.chapterf(chapterUnits, e.At, "mismatched types %s and %s; there are no implicit conversions, convert one side explicitly", x.typ, y.typ)
 			return c.invalidOp(e.At), true
 		}
 		base = types.Typ[xb.Kind]
@@ -570,7 +570,7 @@ func unitOnlyHint(op *operand, want types.Type) string {
 // compiled as that string (Info.Erased); x is not evaluated.
 func (c *Checker) unitName(e *ast.CallExpr) *operand {
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
-		c.errorf(e.At, "units.name takes one number with a unit, units.name(x)")
+		c.chapterf(chapterUnits, e.At, "units.name takes one number with a unit, units.name(x)")
 		for _, a := range e.Args {
 			c.expr(a.Value, nil)
 		}
@@ -583,13 +583,13 @@ func (c *Checker) unitName(e *ast.CallExpr) *operand {
 	u := types.UnitOf(x.typ)
 	switch {
 	case x.mode != value || !isNumber(x.typ):
-		c.errorf(x.pos, "units.name of %s: it is not a number; units.name takes a number with a unit, an f64[m]", c.describe(x))
+		c.chapterf(chapterUnits, x.pos, "units.name of %s: it is not a number; units.name takes a number with a unit, an f64[m]", c.describe(x))
 		return c.invalidOp(e.At)
 	case len(u) == 0:
-		c.errorf(x.pos, "units.name of %s: it has no unit; units.name takes a number with one, an f64[m]", c.describe(x))
+		c.chapterf(chapterUnits, x.pos, "units.name of %s: it has no unit; units.name takes a number with one, an f64[m]", c.describe(x))
 		return c.invalidOp(e.At)
 	case u.HasParam():
-		c.errorf(x.pos, "units.name of %s is resolved at the call, and a function generic in units has one instance for every unit; take the name as a parameter, or ask for it where the unit is known", x.typ)
+		c.chapterf(chapterUnits, x.pos, "units.name of %s is resolved at the call, and a function generic in units has one instance for every unit; take the name as a parameter, or ask for it where the unit is known", x.typ)
 		return c.invalidOp(e.At)
 	}
 	lit := &ast.BasicLit{At: e.At, Kind: token.STRING, Lit: u.String()}
@@ -620,11 +620,11 @@ func (c *Checker) rescale(callee *operand, e *ast.CallExpr) *operand {
 	t := callee.typ
 	tb, _ := types.Underlying(t).(*types.Basic)
 	if tb == nil || !tb.IsNumeric() {
-		c.errorf(e.At, "rescale is named on a number with its unit, f64[m].rescale(x), and %s is not one", t)
+		c.chapterf(chapterUnits, e.At, "rescale is named on a number with its unit, f64[m].rescale(x), and %s is not one", t)
 		return c.invalidOp(e.At)
 	}
 	if len(e.Args) != 1 || e.Args[0].Name != "" {
-		c.errorf(e.At, "%s.rescale takes exactly one argument, the number to rescale", t)
+		c.chapterf(chapterUnits, e.At, "%s.rescale takes exactly one argument, the number to rescale", t)
 		return c.invalidOp(e.At)
 	}
 	arg := e.Args[0].Value
@@ -634,7 +634,7 @@ func (c *Checker) rescale(callee *operand, e *ast.CallExpr) *operand {
 	}
 	xb, _ := types.Underlying(x.typ).(*types.Basic)
 	if xb == nil || !xb.IsNumeric() {
-		c.errorf(x.pos, "%s.rescale takes a number, not %s", t, x.typ)
+		c.chapterf(chapterUnits, x.pos, "%s.rescale takes a number, not %s", t, x.typ)
 		return c.invalidOp(e.At)
 	}
 	if xb.IsUntyped() {
@@ -644,14 +644,14 @@ func (c *Checker) rescale(callee *operand, e *ast.CallExpr) *operand {
 		xb = types.Underlying(x.typ).(*types.Basic)
 	}
 	if xb.Kind != tb.Kind {
-		c.errorf(x.pos, "%s.rescale rescales an %s, and this is %s; rescale changes a unit's scale, not the number, so convert first, x as %s", t, types.Typ[tb.Kind], x.typ, types.WithUnit(types.Typ[tb.Kind], xb.Unit))
+		c.chapterf(chapterUnits, x.pos, "%s.rescale rescales an %s, and this is %s; rescale changes a unit's scale, not the number, so convert first, x as %s", t, types.Typ[tb.Kind], x.typ, types.WithUnit(types.Typ[tb.Kind], xb.Unit))
 		return c.invalidOp(e.At)
 	}
 	ux, ut := xb.Unit, tb.Unit
 	fx, vx := ux.Expand()
 	ft, vt := ut.Expand()
 	if !vx.Equal(vt) {
-		c.errorf(x.pos, "cannot rescale %s to %s: they are two dimensions, which differ by %s; rescale changes the scale of one dimension, km to m", x.typ, t, vx.Div(vt))
+		c.chapterf(chapterUnits, x.pos, "cannot rescale %s to %s: they are two dimensions, which differ by %s; rescale changes the scale of one dimension, km to m", x.typ, t, vx.Div(vt))
 		return c.invalidOp(e.At)
 	}
 	ratio := new(big.Rat).Quo(fx, ft)
@@ -675,12 +675,12 @@ func (c *Checker) rescale(callee *operand, e *ast.CallExpr) *operand {
 			f = Folded{Float: v, IsFloat: true}
 		} else {
 			if !ratio.IsInt() {
-				c.errorf(x.pos, "cannot rescale %s to %s on an integer: 1 %s is %s %s, and the division would drop the remainder; rescale to the smaller unit only, or divide explicitly, (x as %s) / %s", x.typ, t, ux, ratString(ratio), ut, base, ratString(new(big.Rat).Inv(ratio)))
+				c.chapterf(chapterUnits, x.pos, "cannot rescale %s to %s on an integer: 1 %s is %s %s, and the division would drop the remainder; rescale to the smaller unit only, or divide explicitly, (x as %s) / %s", x.typ, t, ux, ratString(ratio), ut, base, ratString(new(big.Rat).Inv(ratio)))
 				return c.invalidOp(e.At)
 			}
 			lo, hi := intRange(tb)
 			if ratio.Num().Cmp(lo) < 0 || ratio.Num().Cmp(hi) > 0 {
-				c.errorf(x.pos, "cannot rescale %s to %s: the factor %s does not fit in %s", x.typ, t, ratio.Num(), base)
+				c.chapterf(chapterUnits, x.pos, "cannot rescale %s to %s: the factor %s does not fit in %s", x.typ, t, ratio.Num(), base)
 				return c.invalidOp(e.At)
 			}
 			f = Folded{Int: new(big.Int).Set(ratio.Num())}
@@ -737,14 +737,14 @@ func (c *Checker) unitTypeArg(owner string, tp *types.TypeParam, a ast.Type, sco
 	case *ast.NamedType:
 		if len(x.Args) == 0 && x.Unit == nil {
 			if obj, _ := typeNamed(scope, x.Path[0]); len(x.Path) == 1 && obj != nil && scope.Lookup(x.Path[0]) == obj {
-				c.errorf(x.At, "%s is a unit parameter, and %s is a type; pass a unit, %s[m] or %s[m/s]", tp.Name, x.Path[0], owner, owner)
+				c.chapterf(chapterUnits, x.At, "%s is a unit parameter, and %s is a type; pass a unit, %s[m] or %s[m/s]", tp.Name, x.Path[0], owner, owner)
 				return nil
 			}
 			ue = &ast.UnitName{At: x.At, Path: x.Path}
 		}
 	}
 	if ue == nil {
-		c.errorf(a.Pos(), "%s is a unit parameter, and this is not a unit; pass one, %s[m] or %s[m/s]", tp.Name, owner, owner)
+		c.chapterf(chapterUnits, a.Pos(), "%s is a unit parameter, and this is not a unit; pass one, %s[m] or %s[m/s]", tp.Name, owner, owner)
 		return nil
 	}
 	v, ok := c.unitVecOf(ue, scope)
@@ -761,7 +761,7 @@ func (c *Checker) unitTypeArg(owner string, tp *types.TypeParam, a ast.Type, sco
 func (c *Checker) unitArg(tp *types.TypeParam, e ast.Expr) types.Type {
 	if id, ok := e.(*ast.Ident); ok {
 		if obj, _ := typeNamed(c.fn.scope, id.Name); obj != nil && c.fn.scope.Lookup(id.Name) == obj {
-			c.errorf(id.At, "%s is a unit parameter, and %s is a type; pass a unit, f[m] or f[m / s]", tp.Name, id.Name)
+			c.chapterf(chapterUnits, id.At, "%s is a unit parameter, and %s is a type; pass a unit, f[m] or f[m / s]", tp.Name, id.Name)
 			return nil
 		}
 	}
@@ -813,7 +813,7 @@ func (c *Checker) unitArgVec(e ast.Expr) (types.UnitVec, bool) {
 			return l.Div(r), true
 		}
 	}
-	c.errorf(e.Pos(), "a unit argument is a unit, m or si.m, or units joined with * and /, m / s")
+	c.chapterf(chapterUnits, e.Pos(), "a unit argument is a unit, m or si.m, or units joined with * and /, m / s")
 	return nil, false
 }
 

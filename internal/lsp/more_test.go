@@ -641,7 +641,7 @@ func TestHoverRendersDoc(t *testing.T) {
 }
 
 func TestRangeFormatting(t *testing.T) {
-	messy := "fn first( ) {\nprint( \"a\" )\n}\n\nfn second( ) {\nprint( \"b\" )\n      print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n}\n"
+	messy := "fn first( ) {\nprint( \"a\" )\nprint( \"a\" )\n}\n\nfn second( ) {\nprint( \"b\" )\n      print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n    print(\"e\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": messy}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -654,10 +654,10 @@ func TestRangeFormatting(t *testing.T) {
 		return applyAll(t, messy, edits)
 	}
 	// The second function only: the first stays as it was written.
-	got := format(Range{Start: Position{Line: 4}, End: Position{Line: 8}})
-	want := "fn first( ) {\nprint( \"a\" )\n}\n\nfn second() {\n    print(\"b\")\n    print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n}\n"
+	got := format(Range{Start: Position{Line: 5}, End: Position{Line: 9}})
+	want := "fn first( ) {\nprint( \"a\" )\nprint( \"a\" )\n}\n\nfn second() {\n    print(\"b\")\n    print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n    print(\"e\")\n}\n"
 	if got != want {
-		t.Errorf("formatting lines 4 to 7:\n%s\nwant:\n%s", got, want)
+		t.Errorf("formatting lines 5 to 8:\n%s\nwant:\n%s", got, want)
 	}
 	// The whole file as a range is the formatter's output.
 	whole := format(Range{End: Position{Line: 100}})
@@ -665,7 +665,7 @@ func TestRangeFormatting(t *testing.T) {
 		t.Errorf("formatting every line:\n%s", whole)
 	}
 	// Lines already in style: nothing to do.
-	if got := format(Range{Start: Position{Line: 9}, End: Position{Line: 11}}); got != messy {
+	if got := format(Range{Start: Position{Line: 10}, End: Position{Line: 13}}); got != messy {
 		t.Errorf("formatting the third function changed the file:\n%s", got)
 	}
 	c.finish()
@@ -1187,6 +1187,30 @@ fn main() { print(name(3)) }
 	start := at(t, src, "halt: u8", 0, 0)
 	if loc == nil || loc.URI != uriOf(path) || loc.Range.Start != start {
 		t.Errorf("definition of Self.halt: %+v, want the let at %+v", loc, start)
+	}
+	c.finish()
+}
+
+// TestDiagnosticChapter checks that an error about a feature with a
+// chapter of the reference (docs/core-and-chapters.md) is a diagnostic
+// with the chapter as its code and a link to it an editor can show.
+func TestDiagnosticChapter(t *testing.T) {
+	src := "import \"arena\"\n\n@arena struct Cell {\n    n: int\n}\n\nfn main() {\n    let c = Cell{ n: 1 }\n    print(f\"{c.n}\")\n}\n"
+	dir := write(t, map[string]string{"main.dx": src})
+	path := filepath.Join(dir, "main.dx")
+	c := start(t, stdRoot(t))
+	c.initialize()
+	c.open(path, src)
+	ds := c.diagnostics(path)
+	if len(ds) != 1 {
+		t.Fatalf("diagnostics %+v, want one", ds)
+	}
+	d := ds[0]
+	if d.Code != "arenas" || d.CodeDescription == nil || !strings.HasSuffix(d.CodeDescription.Href, "/docs/chapters/arenas.md") {
+		t.Errorf("diagnostic %+v, want the code arenas and a link to docs/chapters/arenas.md", d)
+	}
+	if strings.Contains(d.Message, "docs/") {
+		t.Errorf("message %q names the page as well as the link", d.Message)
 	}
 	c.finish()
 }

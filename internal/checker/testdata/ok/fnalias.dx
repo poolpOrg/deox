@@ -20,9 +20,7 @@ fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
     }
 }
 
-fn neg(x: ffi.c_int) -> ffi.c_int {
-    return -x
-}
+fn neg(x: ffi.c_int) -> ffi.c_int => -x
 
 fn pick() -> Unary {
     let f: extern "c" fn(ffi.c_int) -> ffi.c_int = neg

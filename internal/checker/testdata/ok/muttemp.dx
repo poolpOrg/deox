@@ -9,7 +9,7 @@ fn (c: mut Counter) next() -> int {
     return c.n
 }
 
-fn (c: own Counter) drop() { print(f"drop {c.name} at {c.n}") }
+fn (c: own Counter) drop() => print(f"drop {c.name} at {c.n}")
 
 struct Plain { n: int }
 
@@ -18,16 +18,16 @@ fn (p: mut Plain) twice() -> int {
     return p.n
 }
 
-fn plain(name: string) -> Counter { return Counter{ n: 0, name: name.copy() } }
+fn plain(name: string) -> Counter => Counter{ n: 0, name: name.copy() }
 
 fn make(name: string, ok: bool) -> Result[Counter, string] {
     if !ok { return Err(f"no {name}") }
     return Ok(Counter{ n: 10, name: name.copy() })
 }
 
-fn opt(name: string) -> Option[Counter] { return Some(Counter{ n: 5, name: name.copy() }) }
+fn opt(name: string) -> Option[Counter] => Some(Counter{ n: 5, name: name.copy() })
 
-fn seven() -> Plain { return Plain{ n: 7 } }
+fn seven() -> Plain => Plain{ n: 7 }
 
 fn run(ok: bool) -> Result[int, string] {
     let a = plain("a").next()

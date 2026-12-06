@@ -20,13 +20,9 @@ fn noise(seed: u64, n: int) -> string {
     return sb
 }
 
-fn tag_of(key: string, msg: string) -> string {
-    return sum(key, msg) or panic("the key is 32 bytes")
-}
+fn tag_of(key: string, msg: string) -> string => sum(key, msg) or panic("the key is 32 bytes")
 
-fn mac(key: string) -> Mac {
-    return new(key) or panic("the key is 32 bytes")
-}
+fn mac(key: string) -> Mac => new(key) or panic("the key is 32 bytes")
 
 fn check(name: string, lines: []string) {
     for i in 0..lines.len() {
@@ -53,9 +49,7 @@ fn check(name: string, lines: []string) {
 // The accumulator at the modulus, just below it and just above it, and
 // at its multiples: where a missing carry or a wrong last reduction
 // shows.
-@test fn edge_vectors_agree() {
-    check("edge", edge_vectors)
-}
+@test fn edge_vectors_agree() => check("edge", edge_vectors)
 
 // Every way of cutting a message of several blocks in two, with an
 // empty piece at the cut.

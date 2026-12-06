@@ -15,6 +15,10 @@ struct Pair {
     // Datagrams from the server dropped before they reach the client:
     // the first drop_server of them.
     drop_server: int
+    // The address the client's datagrams come from, and one whose
+    // datagrams from the server are lost ("" for none).
+    from: string
+    lost_to: string
 }
 
 fn pair_with(cl: Limits, sl: Limits) -> Pair {
@@ -25,15 +29,13 @@ fn pair_with(cl: Limits, sl: Limits) -> Pair {
     config.roots = roots
     let c = client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
     let mut chain = [x509.Certificate][]
-    chain.push(p.leaf.copy())
+    chain.push(p.leaf)
     let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
     let s = server_machine(sc, sl, system_random, 0) or panic("the server")
-    return Pair{ c: c, s: s, now: 0, drop_server: 0 }
+    return Pair{ c: c, s: s, now: 0, drop_server: 0, from: "client:5000", lost_to: "" }
 }
 
-fn pair() -> Pair {
-    return pair_with(limits(), limits())
-}
+fn pair() -> Pair => pair_with(limits(), limits())
 
 // Moves datagrams both ways until neither end has one; false when
 // nothing moved.
@@ -43,11 +45,13 @@ fn (p: mut Pair) exchange() -> bool {
         let mut any = false
         while let Some((d, to)) = p.c.poll_send(p.now) {
             assert(to == "server:443", f"sent to {to}")
-            p.s.feed(d, "client:5000", p.now)
+            p.s.feed(d, p.from, p.now)
             any = true
         }
-        while let Some((d, _)) = p.s.poll_send(p.now) {
-            if p.drop_server > 0 {
+        while let Some((d, to)) = p.s.poll_send(p.now) {
+            if to == p.lost_to {
+                // A path that does not answer.
+            } else if p.drop_server > 0 {
                 p.drop_server -= 1
             } else {
                 p.c.feed(d, "server:443", p.now)
@@ -76,9 +80,7 @@ fn both_established(p: Pair) -> bool {
     return p.c.is_established() && p.s.is_established() && p.c.confirmed
 }
 
-fn connected() -> Pair {
-    return connected_with(limits(), limits())
-}
+fn connected() -> Pair => connected_with(limits(), limits())
 
 fn connected_with(cl: Limits, sl: Limits) -> Pair {
     let mut p = pair_with(cl, sl)
@@ -378,12 +380,12 @@ fn (p: mut Pair) settle() {
 // A 1-RTT packet of from's, under its keys: what a peer that means harm
 // would send.
 fn forged(from: mut Machine, frames: List[Frame]) -> string {
-    let mut padded = frames.copy()
+    let mut padded = frames
     padded.push(Frame.Padding(n: 4))
     return from.seal(2, padded, true)
 }
 
-fn one(f: own Frame) -> List[Frame] {
+fn one(f: Frame) -> List[Frame] {
     let mut l = [Frame][]
     l.push(f)
     return l
@@ -391,7 +393,7 @@ fn one(f: own Frame) -> List[Frame] {
 
 fn many(f: Frame, n: int) -> List[Frame] {
     let mut l = [Frame][]
-    for _ in 0..n { l.push(f.copy()) }
+    for _ in 0..n { l.push(f) }
     return l
 }
 
@@ -498,7 +500,7 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     let mut sl = limits()
     sl.integrity_limit = 3
     let mut p = connected_with(limits(), sl)
-    let cid = p.s.local_cids[0].cid.copy()
+    let cid = p.s.local_cids[0].cid
     for _ in 0..(3 as int) {
         let mut sb = ""
         sb.push_byte(0x40)

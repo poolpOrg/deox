@@ -77,7 +77,7 @@ let packet: [72]u8 = [
 /// big-endian 16-bit words, an odd byte padded with zero.
 fn sum16(xs: []u8, acc: u32) -> u32 {
     let mut s = acc
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 1 < xs.len() {
         s += (xs[i] as u32) << 8 | xs[i + 1] as u32
         i += 2
@@ -87,19 +87,17 @@ fn sum16(xs: []u8, acc: u32) -> u32 {
     return s
 }
 
-fn dotted(a: [4]u8) -> string {
-    return f"{a[0]}.{a[1]}.{a[2]}.{a[3]}"
-}
+fn dotted(a: [4]u8) -> string => f"{a[0]}.{a[1]}.{a[2]}.{a[3]}"
 
 fn parse(xs: []u8) -> Option[()] {
     let ip = Ipv4Header.get(xs, 0)?
-    let hl = ip.vihl.ihl as size * 4
-    if ip.vihl.version != 4 || hl < Ipv4Header.wire_size || ip.total_len as size != xs.len() { return None }
+    let hl = ip.vihl.ihl as int * 4
+    if ip.vihl.version != 4 || hl < Ipv4Header.wire_size || ip.total_len as int != xs.len() { return None }
     print(f"ipv4 {dotted(ip.src)} > {dotted(ip.dst)} len {ip.total_len} id {ip.id} ttl {ip.ttl} proto {ip.protocol} df {ip.frag.dont} mf {ip.frag.more} off {ip.frag.offset}")
     print(f"ip checksum {ip.checksum} ok {sum16(xs[..hl], 0) == 0xFFFF}")
 
     let tcp = TcpHeader.get(xs, hl)?
-    let to = tcp.flags.data_offset as size * 4
+    let to = tcp.flags.data_offset as int * 4
     let f = tcp.flags
     print(f"tcp {tcp.src_port} > {tcp.dst_port} seq {tcp.seq} ack {tcp.ack} win {tcp.window} hdr {to} syn {f.syn} ack {f.ack} psh {f.psh} fin {f.fin}")
     let seg = xs[hl..]

@@ -3,12 +3,12 @@ pub enum Kind { Number, Ident, Op, LParen, RParen }
 pub struct Token {
     pub kind: Kind
     pub text: string
-    pub at: size
+    pub at: int
 }
 
 struct Unexpected {
     c: u8
-    at: size
+    at: int
 }
 
 fn (u: Unexpected) message() -> string {
@@ -17,12 +17,12 @@ fn (u: Unexpected) message() -> string {
     return f"unexpected '{b}' at {u.at}"
 }
 
-fn is_digit(c: u8) -> bool { return c >= '0' && c <= '9' }
-fn is_alpha(c: u8) -> bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
+fn is_digit(c: u8) -> bool => c >= '0' && c <= '9'
+fn is_alpha(c: u8) -> bool => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
 
 pub fn tokenize(src: string) -> Result[List[Token], Error] {
     let mut out = [Token][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < src.len() {
         let c = src[i]
         let start = i

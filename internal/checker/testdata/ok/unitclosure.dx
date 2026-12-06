@@ -6,9 +6,7 @@ fn twice[T](f: fn() -> T) -> T {
     return f()
 }
 
-fn apply[T, U](x: T, f: fn(T) -> U) -> U {
-    return f(x)
-}
+fn apply[T, U](x: T, f: fn(T) -> U) -> U => f(x)
 
 fn timed[T](label: string, f: fn() -> T) -> T {
     let v = f()
@@ -16,9 +14,7 @@ fn timed[T](label: string, f: fn() -> T) -> T {
     return v
 }
 
-fn log(s: string) {
-    print(s)
-}
+fn log(s: string) => print(s)
 
 fn main() {
     let mut n = 0

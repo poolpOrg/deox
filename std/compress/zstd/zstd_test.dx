@@ -18,9 +18,7 @@ let trained_dict: string = "37a430ec54ca770c1e10d85248070cc3300c832b85b43249bf53
 let by_zstd_dict: string = "28b52ffd6754ca770ce8026d0a00a3440aa85831dd4d97bfb4952ffd2044b5fbb2762fe8b9696b73b2fcf2f869dd56fcdbdd246fe6f6a6dcb60480a1b870cd31104056aa0e641d97c21a0198ed6bfdb8a3f923049eed0b4eabe8d4d2a23388b0bbd4192880d486b6e946118279ab0444bd026ff1a7b0ed2b21eee97b1be03f899216e8a704d61c65b2654252c39f6187162ffee97100bb6a84694021bd15813d2ccff62a82ad88ac35da17aebf10363fc169351de511a596712914f7e82a428a771c6ccfb78eb1af6114d78098e5b5dcec453b75f13cd07322054ab05269188247a5078c3472f26cb188185ae15811a256bbaad8078e5a72efc4b90d1c07594ed83f991e3f7f633e7f14c33eb272d3d284bf5dec817cb082c9c8e39eaae48064eca2369fb1f8efe8aabf1ff766cf9998be94458bb002bfce2b7770fdc4fe0f0cbf27167028a9a1f511c7bc225a38dfe6ea2a4cdbd836daf7a512192d8ee3f2"
 let by_zstd_raw_dict: string = "28b52ffd64e8025d0c0066102914b0a70d409a2479af10219db6d99d04d2994e1404220023002300c458b64080677332ed59f54ef7de7a56b6c36d6f3d5e4847de1b4a3341dc7cb82b09474bf0268d53452a10e81996b924be9cab8e9bf0723a4ac4b998cec1f69073d0a347ae05b1a69b742a5b4c135e7a65eb724edb7b1d194d1663daf64c96336691b2bd3d204801d6d3a33c69e3a0dc5b15ea01823d656b3d1f6f0a59cf7865eabd1349e35db2ec016aa8819d966caaf60d10146414bb3b101063a96d316407c18db1240c82f739ec7bb959efa5139b0cc34c2e143302200c06a0c2fd280cae2da0608d5ab0b6d96a4a75a3611b27c11dd8d1350f99612abaabb8e1a1b2cb26e1df4a897941ca8e7c10b91569d39a7cfbcd2bd1df0459b83d183b8abd755a57b2dcae44ef4ce4bcd8754c1534f09c0c411851a6b218a6067fa9a30fc2db480e88c07ff6ea0cf15d79608c26240db1f4377ffebe2dfeb2f1f839c6cf67166b469f09afcffc9d39af445284d8dd8582855797dca807473befc235c578810164f3360b5f4c46250aaa66f4f218902d8ee3f2"
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("bad hex in a test")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("bad hex in a test")
 
 // prose is about n bytes of words picked by a linear congruential
 // generator; the fixtures hold the same text.
@@ -53,9 +51,7 @@ fn outcome(r: string!) -> string {
     }
 }
 
-fn same(got: string, want: string) {
-    assert(got == want, got)
-}
+fn same(got: string, want: string) => assert(got == want, got)
 
 @test fn reads_frames_from_zstd() -> ()! {
     assert(decompress(unhex(by_zstd_19))? == prose(1, 3000), "level 19: Huffman literals, tables of its own")

@@ -25,7 +25,7 @@ fn kind(e: pkey.Error) -> string {
 // the width of the curve.
 fn scalar(h: string, n: int) -> string {
     let mut s = raw(h)
-    while s.len() > n && s[0] == 0 { s = s[1..].copy() }
+    while s.len() > n && s[0] == 0 { s = s[1..] }
     return strings.repeat("\x00", n - s.len()) + s
 }
 
@@ -100,7 +100,7 @@ fn scalar(h: string, n: int) -> string {
     for bad in [
         off,
         "",
-        point[0..64].copy(),
+        point[0..64],
         point + "\x00",
         other.public_key()?,
         strings.repeat("\x00", 65),

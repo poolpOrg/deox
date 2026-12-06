@@ -61,7 +61,7 @@ fn tokenize(src: string) -> List[string] {
     return out
 }
 
-fn parse(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
+fn parse(a: arena.Arena, tokens: List[string], pos: mut int) -> borrow Value {
     let tok = match tokens.get(pos) {
         Some(t) => t.copy()
         None    => return a.make(Fail("unexpected end of input"))
@@ -78,7 +78,7 @@ fn parse(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
 }
 
 // The items up to the closing parenthesis, as a chain of pairs.
-fn parse_list(a: arena.Arena, tokens: List[string], pos: mut size) -> borrow Value {
+fn parse_list(a: arena.Arena, tokens: List[string], pos: mut int) -> borrow Value {
     match tokens.get(pos) {
         Some(t) => { if t == ")" { pos += 1; return a.make(Nil) } }
         None    => return a.make(Fail("missing )"))
@@ -114,9 +114,7 @@ fn child_env(a: arena.Arena, parent: borrow Env) -> borrow Env {
 
 // ---- evaluation
 
-fn fail(a: arena.Arena, msg: own string) -> borrow Value {
-    return a.make(Fail(msg))
-}
+fn fail(a: arena.Arena, msg: own string) -> borrow Value => a.make(Fail(msg))
 
 fn nth(v: borrow Value, n: int) -> Option[borrow Value] {
     let mut at = v
@@ -315,7 +313,7 @@ fn run(src: string) -> string {
     with a = arena.new() {
         let env = global_env(a)
         let tokens = tokenize(src)
-        let mut pos: size = 0
+        let mut pos: int = 0
         let mut last = ""
         while pos < tokens.len() {
             let expr = parse(a, tokens, &pos)

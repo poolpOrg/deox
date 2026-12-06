@@ -90,19 +90,17 @@ fn prec_of[P: int]() -> int {
 
 fn (x: Float[P]) num() -> Num {
     if !is_finite_k(x.kind) { return special(x.kind, x.neg) }
-    return finite(x.neg, x.mant.copy(), x.exp as i128 - P as i128)
+    return finite(x.neg, x.mant, x.exp as i128 - P as i128)
 }
 
 fn from_num[P: int](n: Num) -> Float[P] {
     if !is_finite_k(n.kind) {
         return Float[P]{ kind: n.kind, neg: n.neg, exp: 0, mant: bigint.zero() }
     }
-    return Float[P]{ kind: Kind.Finite, neg: n.neg, exp: (n.e + P as i128) as i64, mant: n.m.copy() }
+    return Float[P]{ kind: Kind.Finite, neg: n.neg, exp: (n.e + P as i128) as i64, mant: n.m }
 }
 
-fn from_rounded[P: int](r: Rounded) -> (Float[P], int) {
-    return (from_num[P](r.num), r.t)
-}
+fn from_rounded[P: int](r: Rounded) -> (Float[P], int) => (from_num[P](r.num), r.t)
 
 // ---------------------------------------------------------------------
 // Values
@@ -132,9 +130,7 @@ pub fn Float[P].nan() -> Float[P] {
 }
 
 /// The nearest Float[P] to n.
-pub fn Float[P].from_int(n: int) -> Float[P] {
-    return Float[P].from_bigint(bigint.from_int(n))
-}
+pub fn Float[P].from_int(n: int) -> Float[P] => Float[P].from_bigint(bigint.from_int(n))
 
 /// The nearest Float[P] to n.
 pub fn Float[P].from_bigint(n: bigint.Int) -> Float[P] {
@@ -206,9 +202,7 @@ pub fn Float[P].from_literal(lit: literal.Rational) -> Float[P]! {
 // Parts and tests
 
 /// P, the bits of the significand.
-pub fn (x: Float[P]) bits() -> int {
-    return P
-}
+pub fn (x: Float[P]) bits() -> int => P
 
 /// MPFR's exponent of a finite value other than zero: x is 0.m × 2^e,
 /// with the first bit of m a one; 0 for the others.
@@ -220,21 +214,19 @@ pub fn (x: Float[P]) exponent() -> i64 {
 /// The significand of a finite value other than zero as an integer of
 /// exactly P bits, so that x is ±significand × 2^(exponent - P); zero
 /// for the others.
-pub fn (x: Float[P]) significand() -> bigint.Int {
-    return x.mant.copy()
-}
+pub fn (x: Float[P]) significand() -> bigint.Int => x.mant
 
 /// Whether x is a NaN.
-pub fn (x: Float[P]) is_nan() -> bool { return is_nan_k(x.kind) }
+pub fn (x: Float[P]) is_nan() -> bool => is_nan_k(x.kind)
 
 /// Whether x is an infinity.
-pub fn (x: Float[P]) is_inf() -> bool { return is_inf_k(x.kind) }
+pub fn (x: Float[P]) is_inf() -> bool => is_inf_k(x.kind)
 
 /// Whether x is a zero, of either sign.
-pub fn (x: Float[P]) is_zero() -> bool { return is_zero_k(x.kind) }
+pub fn (x: Float[P]) is_zero() -> bool => is_zero_k(x.kind)
 
 /// Whether x is neither a NaN nor an infinity.
-pub fn (x: Float[P]) is_finite() -> bool { return is_finite_k(x.kind) || is_zero_k(x.kind) }
+pub fn (x: Float[P]) is_finite() -> bool => is_finite_k(x.kind) || is_zero_k(x.kind)
 
 /// -1, 0 or 1 as x is below zero, a zero or a NaN, or above it.
 pub fn (x: Float[P]) sign() -> int {
@@ -244,17 +236,15 @@ pub fn (x: Float[P]) sign() -> int {
 }
 
 /// Whether the sign bit is set: true for -0 and -inf too.
-pub fn (x: Float[P]) signbit() -> bool { return x.neg }
+pub fn (x: Float[P]) signbit() -> bool => x.neg
 
 /// -x: the sign changed, exactly.
-pub fn (x: Float[P]) neg() -> Float[P] {
-    return from_num[P](negate(x.num()))
-}
+pub fn (x: Float[P]) neg() -> Float[P] => from_num[P](negate(x.num()))
 
 /// |x|.
 pub fn (x: Float[P]) abs() -> Float[P] {
     if x.neg { return x.neg() }
-    return x.copy()
+    return x
 }
 
 // ---------------------------------------------------------------------
@@ -499,7 +489,7 @@ pub fn (x: Float[P]) to_rational() -> rational.Rational! {
         Finite => { }
     }
     let e = x.exp as i128 - P as i128
-    let mut num = x.mant.copy()
+    let mut num = x.mant
     let mut den = bigint.one()
     if e >= 0 { num = num.shl(e as int) } else { den = den.shl((-e) as int) }
     if x.neg { num = num.neg() }

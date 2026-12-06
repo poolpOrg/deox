@@ -45,9 +45,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](why: own string) -> T! {
-    return Err(Corrupt(why: why))
-}
+fn corrupt[T](why: own string) -> T! => Err(Corrupt(why: why))
 
 // The length and distance codes: each stands for a base value plus
 // some extra bits (RFC 1951 §3.2.5).
@@ -79,9 +77,7 @@ let clen_order: [19]int = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2
 let window: int = 32768
 
 // The low n bits of v.
-fn low(v: u64, n: u64) -> u64 {
-    return v & ((1 as u64 << n) - 1)
-}
+fn low(v: u64, n: u64) -> u64 => v & ((1 as u64 << n) - 1)
 
 // The low n bits of code, in reverse order: Huffman codes are sent
 // from their first bit, everything else from its lowest.
@@ -211,25 +207,17 @@ pub fn (z: mut Inflater) feed(data: string) {
 
 /// Says that no more input will come, so a stream that wants more is
 /// Truncated.
-pub fn (z: mut Inflater) end_input() {
-    z.ended = true
-}
+pub fn (z: mut Inflater) end_input() => z.ended = true
 
 /// Whether the end of the stream has been decoded.
-pub fn (z: Inflater) done() -> bool {
-    return z.state == st_done
-}
+pub fn (z: Inflater) done() -> bool => z.state == st_done
 
 /// The bytes fed and used so far. Once the stream is done this is its
 /// length: it ends on a byte boundary and what follows is not touched.
-pub fn (z: Inflater) consumed() -> int {
-    return z.fed - (z.inp.len() - z.pos) - (z.nbits / 8) as int
-}
+pub fn (z: Inflater) consumed() -> int => z.fed - (z.inp.len() - z.pos) - (z.nbits / 8) as int
 
 /// What was fed beyond the end of the stream, once it is done.
-pub fn (z: Inflater) unread() -> string {
-    return z.inp[z.pos..].copy()
-}
+pub fn (z: Inflater) unread() -> string => z.inp[z.pos..].copy()
 
 /// Decodes into out until the stream ends, the input runs out, or out
 /// holds limit bytes or a few more. out must keep the last 32 KiB this
@@ -541,9 +529,7 @@ fn (z: mut Inflater) codes(out: mut string, limit: int) -> bool! {
 
 /// Decodes one DEFLATE stream, which must be all of data. The output
 /// is limited to default_max_output bytes.
-pub fn inflate(data: string) -> string! {
-    return inflate_max(data, default_max_output)
-}
+pub fn inflate(data: string) -> string! => inflate_max(data, default_max_output)
 
 /// inflate with a limit of max bytes of output, past which the result
 /// is TooLarge.
@@ -823,9 +809,7 @@ pub fn (d: mut Deflater) reset() {
 }
 
 /// The level the Deflater compresses at, 0 to 9.
-pub fn (d: Deflater) level() -> int {
-    return d.level
-}
+pub fn (d: Deflater) level() -> int => d.level
 
 fn (d: mut Deflater) tune(good: int, lazy: int, nice: int, chain: int) {
     d.good = good

@@ -14,9 +14,7 @@ fn load4(data: string, p: int) -> Simd[u32, 4] {
 }
 
 // The same of a block's sixteen words.
-fn quad(m: [16]u32, i: int) -> Simd[u32, 4] {
-    return [m[4 * i], m[4 * i + 1], m[4 * i + 2], m[4 * i + 3]]
-}
+fn quad(m: [16]u32, i: int) -> Simd[u32, 4] => [m[4 * i], m[4 * i + 1], m[4 * i + 2], m[4 * i + 3]]
 
 // blocks folds the n blocks from data[at] into st with the portable
 // compression: what the kernels are held to.

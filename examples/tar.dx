@@ -47,7 +47,7 @@ struct Head {
     f: os.File
 }
 
-fn (h: mut Head) read(max: size) -> Result[string, io.Error] {
+fn (h: mut Head) read(max: int) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if h.first.len() > 0 {
         let n = if max < h.first.len() { max } else { h.first.len() }
@@ -107,9 +107,7 @@ fn create(name: string, paths: List[string]) -> Result[(), TarError] {
     return Ok
 }
 
-fn list(name: string) -> Result[List[string], TarError] {
-    return list_with(name, false)
-}
+fn list(name: string) -> Result[List[string], TarError] => list_with(name, false)
 
 // The listing; with pinned set, of the selftest's own tree, a mode is
 // shown as the selftest set it when the archive has what the system

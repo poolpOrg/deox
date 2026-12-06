@@ -1,6 +1,4 @@
-fn add_header(buf: mut string, key: string, value: string) {
-    buf.push(f"{key}: {value}\n")
-}
+fn add_header(buf: mut string, key: string, value: string) => buf.push(f"{key}: {value}\n")
 
 fn main() {
     let mut buf = ""

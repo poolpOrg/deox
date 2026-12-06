@@ -10,7 +10,7 @@ fn mid_size() -> Expr {
     let s = sin(symbol("z"))
     let mut ts = [Expr][]
     for i in 0..10 {
-        for j in 0..10 { ts.push(integer(i + 1) / integer(j + 1) * x.pow(i as u64) * y.pow(j as u64) * s.copy()) }
+        for j in 0..10 { ts.push(integer(i + 1) / integer(j + 1) * x.pow(i as u64) * y.pow(j as u64) * s) }
     }
     return make_add(ts[..])
 }
@@ -21,11 +21,11 @@ fn nodes(e: Expr) -> int {
     return n
 }
 
-@test fn mid_size_is_890_nodes() { assert(nodes(mid_size()) == 890, f"{nodes(mid_size())} nodes") }
+@test fn mid_size_is_890_nodes() => assert(nodes(mid_size()) == 890, f"{nodes(mid_size())} nodes")
 
 @bench fn copy_mid_size(n: int) {
     let e = mid_size()
-    for _ in 0..n { discard e.copy() }
+    for _ in 0..n { discard e }
 }
 
 @bench fn add_to_mid_size(n: int) {

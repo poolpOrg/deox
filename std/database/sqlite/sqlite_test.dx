@@ -46,9 +46,7 @@ fn cleanup(path: string) {
     discard os.remove(path + "-journal")
 }
 
-@test fn the_library_is_there() {
-    assert(strings.starts_with(version(), "3."), f"SQLite {version()}")
-}
+@test fn the_library_is_there() => assert(strings.starts_with(version(), "3."), f"SQLite {version()}")
 
 @test fn every_type_both_ways() -> Result[(), sql.Error] {
     let db = open_memory()?

@@ -41,9 +41,9 @@ fn bump_box(b: ref mut Box) -> int {
     return b.n
 }
 
-fn double(x: int) -> int { return x * 2 }
+fn double(x: int) -> int => x * 2
 
-fn negate(x: int) -> int { return -x }
+fn negate(x: int) -> int => -x
 
 fn pick(name: string) -> fn(int) -> int {
     print(f"  pick {name}")
@@ -56,7 +56,7 @@ fn add_to(slot: mut int, v: int) {
     slot += v
 }
 
-fn two(a: mut int, b: mut int) { a += b }
+fn two(a: mut int, b: mut int) => a += b
 
 fn through(p: mut P) {
     p.a += bump(&p.a)
@@ -76,7 +76,7 @@ fn sum(xs: ..int) -> int {
 
 fn opt(a: int, b: int = t("default b", 7), c: int = t("default c", 8)) -> int { return a * 100 + b * 10 + c }
 
-fn (b: Box) plus(x: int) -> int { return b.n + x }
+fn (b: Box) plus(x: int) -> int => b.n + x
 
 fn make_box(name: string) -> Box {
     print(f"  box {name}")

@@ -14,10 +14,10 @@ which the test suite compiles.
 | `let x = 5;` | `let x = 5` |
 | `let mut count = 0;` | `let mut count = 0` |
 | `let ratio: f64 = 0.5;` | `let ratio: f64 = 0.5` |
-| `fn length(s: &str) -> usize` | `fn length(s: string) -> size` |
+| `fn length(s: &str) -> usize` | `fn length(s: string) -> int` |
 | `fn append(buf: &mut String, s: &str)` | `fn append(buf: mut string, s: string)` |
 | `append(&mut buf, &s)` | `append(&buf, s)` |
-| `fn consume(s: String) -> usize` | `fn consume(s: own string) -> size` |
+| `fn consume(s: String) -> usize` | `fn consume(s: own string) -> int` |
 | `fn first<'a>(xs: &'a [String]) -> &'a str` | `fn first(xs: []string) -> borrow string` |
 | a builder or `Option<Duration>` for an argument most callers leave out | `fn dial(addr: string, timeout: int = 30)` |
 | a macro, or `&[&str]`, for any number of arguments | `fn join(parts: ..string) -> string`, `join(a, b)`, `join(..list)` |

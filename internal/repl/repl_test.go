@@ -120,7 +120,7 @@ func TestSave(t *testing.T) {
 	s := newSession(t)
 	file := filepath.Join(t.TempDir(), "session.dx")
 	_, errs := run(t, s, `import "math"
-fn area(r: f64) -> f64 { return math.pi * r * r }
+fn area(r: f64) -> f64 => math.pi * r * r
 let a = area(2.0)
 a / 4.0
 let a = "s"
@@ -135,7 +135,7 @@ print(a)
 		t.Fatal(err)
 	}
 	want := `import "math"
-fn area(r: f64) -> f64 { return math.pi * r * r }
+fn area(r: f64) -> f64 => math.pi * r * r
 fn main() -> Result[(), Error] {
     let a = area(2.0)
     // a / 4.0

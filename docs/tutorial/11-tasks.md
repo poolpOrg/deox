@@ -68,9 +68,9 @@ fn main() -> Result[(), Error] {
     let mut answers: [8]int = [8]int{}
     for r in results {
         let (id, value) = r
-        answers[id as size] = value
+        answers[id as int] = value
     }
-    for id in 0..8 { print(f"fib({20 + id}) = {answers[id as size]}") }
+    for id in 0..8 { print(f"fib({20 + id}) = {answers[id as int]}") }
 
     // A task in the background, in a task group: main goes on while it
     // runs. Cancellation: the task selects on ctx.done().
@@ -170,9 +170,7 @@ struct Conn {
     name: string
 }
 
-fn (c: own Conn) drop() {
-    print(f"closed {c.name}")
-}
+fn (c: own Conn) drop() => print(f"closed {c.name}")
 
 fn main() {
     let conn = Conn{ name: "db" }
@@ -185,7 +183,7 @@ fn main() {
 ```
 
 ```text error
-code/11_borrow.dx:17:11: conn was moved at line 15 and cannot be used again; Conn cannot be copied, so conn can be used once: borrow it at line 15 instead (pass it without own), or restructure so that the move is its last use
+code/11_borrow.dx:15:11: conn was moved at line 13 and cannot be used again; Conn cannot be copied, so conn can be used once: borrow it at line 13 instead (pass it without own), or restructure so that the move is its last use
 1 error(s)
 ```
 

@@ -36,9 +36,7 @@ fn vector(n: int) -> int {
     panic(f"no vector for {n} bytes")
 }
 
-fn keyed_hasher() -> Hasher {
-    return new_keyed(vector_key) or panic("the vector key is 32 bytes")
-}
+fn keyed_hasher() -> Hasher => new_keyed(vector_key) or panic("the vector key is 32 bytes")
 
 @test fn official_vectors() {
     for i in 0..digests.len() {
@@ -272,7 +270,7 @@ fn keyed_hasher() -> Hasher {
 
 @test fn the_modes_differ() {
     let key = strings.repeat("\x00", 32)
-    let inputs: [4]string = ["", "abc", vector_key.copy(), input(1500)]
+    let inputs: [4]string = ["", "abc", vector_key, input(1500)]
     for i in 0..inputs.len() {
         let plain = sum(inputs[i])
         let tag = keyed(key, inputs[i]) or panic("32 bytes")
@@ -296,22 +294,18 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     let mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
-    let out = c.data[c.pos..c.pos + n].copy()
+    let out = c.data[c.pos..c.pos + n]
     c.pos += n
     return Ok(out)
 }
 
-fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
-    return w.write(data)
-}
+fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] => w.write(data)
 
-fn pull[R: io.Reader](r: mut R, n: int) -> Result[string, io.Error] {
-    return r.read(n)
-}
+fn pull[R: io.Reader](r: mut R, n: int) -> Result[string, io.Error] => r.read(n)
 
 @test fn a_writer_and_a_reader() -> Result[(), io.Error] {
     let data = input(5121)
-    let mut src = Chunks{ data: data.copy(), pos: 0 }
+    let mut src = Chunks{ data: data, pos: 0 }
     let mut h = new()
     let n = io.copy(&h, &src)?
     assert(n == 5121 && h.hex_sum() == digests[vector(5121)].plain, "a Reader copied into the hasher")
@@ -354,7 +348,7 @@ fn pull[R: io.Reader](r: mut R, n: int) -> Result[string, io.Error] {
         n += if n < 200 { 1 } else { 61 }
     }
     assert(hash.block_size() == block_size && hash.digest_size() == digest_size, "the descriptor's sizes")
-    let mut h = hash.copy()
+    let mut h = hash
     h.update("abc")
     assert(h.sum() == sum("abc") && hash.sum() == sum(""), "a descriptor is a fresh hasher")
 }

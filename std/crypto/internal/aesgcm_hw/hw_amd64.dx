@@ -87,9 +87,7 @@ pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -> int 
 // around, and in scalar code where it can.
 
 // The counter block hi:lo, its two words big-endian, high first.
-fn counter_block(hi: u64, lo: u64) -> Simd[u64, 2] {
-    return [swap64(hi), swap64(lo)]
-}
+fn counter_block(hi: u64, lo: u64) -> Simd[u64, 2] => [swap64(hi), swap64(lo)]
 
 // The scalar counter blocks of a group whose low word wraps: k blocks
 // from hi:lo, which move on.

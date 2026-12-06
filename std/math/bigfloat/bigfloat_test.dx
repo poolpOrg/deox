@@ -5,9 +5,7 @@
 import "math/bigint"
 import "math/rational"
 
-fn f53(s: string) -> Float[53] {
-    return Float[53].parse(s) or panic(f"parse {s}")
-}
+fn f53(s: string) -> Float[53] => Float[53].parse(s) or panic(f"parse {s}")
 
 @test fn literals_round_once() {
     let third: Float[256] = 1 / 3
@@ -197,7 +195,7 @@ fn solve[T: field + copyable](a: mut [3][4]T) -> [3]T {
     let mut i: int = 3
     while i > 0 {
         i -= 1
-        let mut s = a[i][3].copy()
+        let mut s = a[i][3]
         for k in i + 1..3 as int { s = s - a[i][k] * x[k] }
         x[i] = s / a[i][i]
     }

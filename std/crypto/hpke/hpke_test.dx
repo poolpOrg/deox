@@ -7,9 +7,7 @@ fn raw(h: string) -> string {
     return hex.decode(h) or panic(f"not hex: {h}")
 }
 
-fn hashed(s: string) -> string {
-    return hex.encode(sha3.sum(s))
-}
+fn hashed(s: string) -> string => hex.encode(sha3.sum(s))
 
 fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
@@ -85,9 +83,9 @@ fn vector(n: int) -> Vector {
 
 // The two sides of a vector's exchange.
 fn sides(v: Vector) -> (Context, Context)! {
-    let (enc, s) = sender_with(v.suite, v.pk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: v.sk_s.copy(), sender_public: "" }, v.ikm_e)?
+    let (enc, s) = sender_with(v.suite, v.pk_r, v.info, Options{ psk: v.psk, psk_id: v.psk_id, sender_private: v.sk_s, sender_public: "" }, v.ikm_e)?
     assert(enc == v.enc, "enc")
-    let r = recipient(v.suite, v.enc, v.sk_r, v.info, Options{ psk: v.psk.copy(), psk_id: v.psk_id.copy(), sender_private: "", sender_public: v.pk_s.copy() })?
+    let r = recipient(v.suite, v.enc, v.sk_r, v.info, Options{ psk: v.psk, psk_id: v.psk_id, sender_private: "", sender_public: v.pk_s })?
     return Ok((s, r))
 }
 
@@ -217,18 +215,18 @@ let all_aeads: [3]Aead = [Aead.Aes128Gcm, Aead.Aes256Gcm, Aead.ChaCha20Poly1305]
     let (sk_r, pk_r) = generate(suite.kem)?
     let (sk_s, pk_s) = generate(suite.kem)?
     let (_, other) = generate(suite.kem)?
-    let opts = Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: sk_s.copy(), sender_public: "" }
+    let opts = Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: sk_s, sender_public: "" }
     let (enc, s0) = sender(suite, pk_r, "", opts)?
     let mut s = s0
     let sealed = s.seal("", "from s")?
-    let mut r = recipient(suite, enc, sk_r, "", Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: pk_s.copy() })?
+    let mut r = recipient(suite, enc, sk_r, "", Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: pk_s })?
     assert(r.open("", sealed)? == "from s", "auth_psk")
-    let mut wrong = recipient(suite, enc, sk_r, "", Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: other.copy() })?
+    let mut wrong = recipient(suite, enc, sk_r, "", Options{ psk: "a pre-shared key of 32 bytes....", psk_id: "id", sender_private: "", sender_public: other })?
     match wrong.open("", sealed) {
         Err(Open) => { }
         _         => panic("another sender's key")
     }
-    let mut no_psk = recipient(suite, enc, sk_r, "", Options{ psk: "", psk_id: "", sender_private: "", sender_public: pk_s.copy() })?
+    let mut no_psk = recipient(suite, enc, sk_r, "", Options{ psk: "", psk_id: "", sender_private: "", sender_public: pk_s })?
     match no_psk.open("", sealed) {
         Err(Open) => { }
         _         => panic("no pre-shared key")
@@ -331,9 +329,7 @@ fn pq_sides(n: int) -> (Context, Context)! {
 }
 
 // Whether this build has the KEM of a line of hpke_pq.
-fn pq_has(n: int) -> bool {
-    return has(kem_of(strings.split(hpke_pq[n], " ")[1]))
-}
+fn pq_has(n: int) -> bool => has(kem_of(strings.split(hpke_pq[n], " ")[1]))
 
 @test fn draft_pq_key_schedules() -> ()! {
     for n in 0..hpke_pq.len() {
@@ -400,11 +396,11 @@ fn pq_has(n: int) -> bool {
 @test fn the_hybrid_refuses_auth_and_bad_lengths() -> ()! {
     let suite = Suite{ kem: Kem.MlKem768X25519, kdf: Kdf.Shake256, aead: Aead.Aes256Gcm }
     let (sk, pk) = generate(suite.kem)?
-    match sender(suite, pk, "", Options{ psk: "", psk_id: "", sender_private: sk.copy(), sender_public: "" }) {
+    match sender(suite, pk, "", Options{ psk: "", psk_id: "", sender_private: sk, sender_public: "" }) {
         Err(NoAuth(_)) => { }
         _              => panic("a sender's key with the hybrid")
     }
-    match recipient(suite, "enc", sk, "", Options{ psk: "", psk_id: "", sender_private: "", sender_public: pk.copy() }) {
+    match recipient(suite, "enc", sk, "", Options{ psk: "", psk_id: "", sender_private: "", sender_public: pk }) {
         Err(NoAuth(_)) => { }
         _              => panic("a sender's public key with the hybrid")
     }
@@ -433,7 +429,7 @@ fn pq_has(n: int) -> bool {
             let (enc, sealed) = seal(suite, pk, "info", "aad", "a message")?
             assert(enc.len() == kem.enc_size(), f"{kem.name()}: enc's size")
             assert(open(suite, enc, sk, "info", "aad", sealed)? == "a message", f"{kem.name()}: opened")
-            match sender(suite, pk, "", Options{ psk: "", psk_id: "", sender_private: sk.copy(), sender_public: "" }) {
+            match sender(suite, pk, "", Options{ psk: "", psk_id: "", sender_private: sk, sender_public: "" }) {
                 Err(NoAuth(_)) => { }
                 _              => panic(f"{kem.name()}: a sender's key")
             }

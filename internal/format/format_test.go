@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -53,6 +54,8 @@ func roundTrip(t *testing.T, path string, src []byte) []byte {
 		t.Errorf("%s: formatted output does not parse: %v\n%s", path, err, out)
 		return nil
 	}
+	canonArms(reflect.ValueOf(before))
+	canonArms(reflect.ValueOf(after))
 	if a, b := ast.Sprint(before), ast.Sprint(after); a != b {
 		t.Errorf("%s: formatting changed the tree\n--- before\n%s\n--- after\n%s\n--- output\n%s", path, a, b, out)
 		return nil
@@ -195,5 +198,39 @@ func TestTreeIsFormatted(t *testing.T) {
 	}
 	if len(stale) > 0 {
 		t.Errorf("%d files are not formatted; run `deox fmt` on:\n%s", len(stale), strings.Join(stale, "\n"))
+	}
+}
+
+// canonArms writes every match arm whose body is a block of one
+// statement as the formatter may print it, without the braces (#835): an
+// expression as itself, an assignment or a send as a bare block. The
+// two are one tree to the checker; the formatter changes the one into
+// the other.
+func canonArms(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Interface, reflect.Ptr:
+		if v.IsNil() {
+			return
+		}
+		if arm, ok := v.Interface().(*ast.MatchArm); ok {
+			if be, ok := arm.Body.(*ast.BlockExpr); ok && len(be.Block.Stmts) == 1 {
+				if es, ok := be.Block.Stmts[0].(*ast.ExprStmt); ok {
+					arm.Body = es.X
+				} else {
+					be.Bare = true
+				}
+			}
+		}
+		canonArms(v.Elem())
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).IsExported() {
+				canonArms(v.Field(i))
+			}
+		}
+	case reflect.Slice:
+		for i := 0; i < v.Len(); i++ {
+			canonArms(v.Index(i))
+		}
 	}
 }

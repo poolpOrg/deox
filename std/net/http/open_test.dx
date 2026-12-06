@@ -8,7 +8,7 @@ import "time"
 // A server of one chunked response, a line a chunk: each line is sent
 // once next has received, after a pause of pause, and the zero chunk
 // after the last.
-fn by_line(l: net.Listener, lines: List[string], next: own chan (), pause: time.Duration) {
+fn by_line(l: net.Listener, lines: List[string], next: chan (), pause: time.Duration) {
     let conn = l.accept() or return
     let mut r = io.buffered(conn)
     loop {
@@ -32,8 +32,8 @@ fn by_line(l: net.Listener, lines: List[string], next: own chan (), pause: time.
     let next = chan ()(1)
     let lines = strings.split("one two three", " ")
     let g = task.group()
-    let (sent, turn) = (lines.copy(), next.copy())
-    g.start(fn() { by_line(l, sent, turn.copy(), 200 * time.millisecond) })
+    let (sent, turn) = (lines, next)
+    g.start(fn() { by_line(l, sent, turn, 200 * time.millisecond) })
     let resp = c.open(request("GET", target, "")?)?
     assert(resp.ok() && resp.status == 200, f"{resp.status}")
     let mut body = io.buffered(resp.into_body())
@@ -54,8 +54,8 @@ fn open_canned(c: Client, reply: string) -> string {
     let l = net.listen("127.0.0.1:0") or return "listen failed"
     let target = "http://" + l.addr() + "/"
     let g = task.group()
-    let text = reply.copy()
-    g.start(fn() { canned(l, text.copy(), 0 as time.Duration) })
+    let text = reply
+    g.start(fn() { canned(l, text, 0 as time.Duration) })
     let req = request("GET", target, "") or return "request"
     let resp = match c.open(req) {
         Ok(r)  => r
@@ -125,14 +125,14 @@ fn cancelled_mid_body(c: Client) -> ()! {
     let g = task.group()
     g.start(fn() { stall(l) })
     let stop = chan ()(1)
-    let resp = c.open_until(request("GET", target, "")?, stop.copy())?
+    let resp = c.open_until(request("GET", target, "")?, stop)?
     let mut body = resp.into_body()
     let first = body.next(100)?
     assert(first == "some of it", first)
     // The read that waits now ends with the caller's stop.
     g.start(fn() {
         time.sleep(50 * time.millisecond)
-        close(stop.copy())
+        close(stop)
     })
     match body.next(100) {
         Ok(got) => panic(f"read {got} from a connection that sends nothing")

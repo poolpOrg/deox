@@ -20,13 +20,9 @@ struct Body {
     vel: f64[m / s]
 }
 
-fn speed(d: f64[m], t: f64[s]) -> f64[m / s] {
-    return d / t
-}
+fn speed(d: f64[m], t: f64[s]) -> f64[m / s] => d / t
 
-fn kinetic(mass: f64[kg], v: f64[m / s]) -> f64[J] {
-    return 0.5 * mass * v * v
-}
+fn kinetic(mass: f64[kg], v: f64[m / s]) -> f64[J] => 0.5 * mass * v * v
 
 fn step(b: mut Body, dt: f64[s], force: f64[N]) {
     let acc = force / b.mass
@@ -42,9 +38,7 @@ fn total(xs: []i64[m]) -> i64[m] {
     return sum
 }
 
-fn turn(angle: f64[rad]) -> f64 {
-    return angle as f64 * 2.0
-}
+fn turn(angle: f64[rad]) -> f64 => angle as f64 * 2.0
 
 fn main() {
     let d: f64[m] = 100.0

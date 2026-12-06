@@ -18,9 +18,9 @@ struct Tri : Shape {
     h: f64
 }
 
-fn (c: Circle) area() -> f64 { return 3.141592653589793 * c.r * c.r }
-fn (r: Rect) area() -> f64 { return r.w * r.h }
-fn (t: Tri) area() -> f64 { return 0.5 * t.b * t.h }
+fn (c: Circle) area() -> f64 => 3.141592653589793 * c.r * c.r
+fn (r: Rect) area() -> f64 => r.w * r.h
+fn (t: Tri) area() -> f64 => 0.5 * t.b * t.h
 
 fn main() {
     let args = os.args()
@@ -48,5 +48,5 @@ fn main() {
     xs.sort(fn(a, b) => a < b)
     let mut checksum = 0
     for x in xs { checksum = (checksum * 31 + x) % 1000000007 }
-    print(f"{total:.1f} {xs.get(0) or 0} {xs.get((n - 1) as size) or 0} {checksum}")
+    print(f"{total:.1f} {xs.get(0) or 0} {xs.get((n - 1) as int) or 0} {checksum}")
 }

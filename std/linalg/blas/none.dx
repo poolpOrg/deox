@@ -5,13 +5,9 @@
 
 /// Whether this build calls BLAS and LAPACK: false, a build without
 /// -with blas.
-pub fn linked() -> bool {
-    return false
-}
+pub fn linked() -> bool => false
 
-fn absent() {
-    panic("linalg/blas: this build has no BLAS; build with -with blas")
-}
+fn absent() => panic("linalg/blas: this build has no BLAS; build with -with blas")
 
 /// c = alpha op(a) op(b) + beta c; absent from this build.
 pub fn dgemm(

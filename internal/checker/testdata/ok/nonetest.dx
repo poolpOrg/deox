@@ -5,9 +5,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() {
-    print(f"drop {n.name}")
-}
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
 struct Node {
     value: int
@@ -47,9 +45,7 @@ fn length(head: ref mut Node) -> int {
     }
 }
 
-fn unset[T](o: Option[T]) -> bool {
-    return o == None
-}
+fn unset[T](o: Option[T]) -> bool => o == None
 
 fn main() {
     let tail = ref mut Node{ value: 2, next: None }

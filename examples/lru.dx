@@ -25,8 +25,8 @@ interface Cache {
 
     fn get(mut, k: Key) -> Value?
     fn put(mut, k: own Key, v: own Value)
-    fn len() -> size
-    fn evictions() -> size
+    fn len() -> int
+    fn evictions() -> int
 }
 
 struct Node[K, V] {
@@ -37,14 +37,14 @@ struct Node[K, V] {
 }
 
 struct Lru[K: hashable + equatable + copyable, V: copyable] : Cache {
-    cap: size
+    cap: int
     index: Map[K, ref mut Node[K, V]]
     newest: ref mut Node[K, V]?
     oldest: weak mut Node[K, V]?
-    evicted: size
+    evicted: int
 }
 
-fn lru[K: hashable + equatable + copyable, V: copyable](cap: size) -> Lru[K, V] {
+fn lru[K: hashable + equatable + copyable, V: copyable](cap: int) -> Lru[K, V] {
     return Lru[K, V]{ cap: cap, index: [K, ref mut Node[K, V]]{}, newest: None, oldest: None, evicted: 0 }
 }
 
@@ -65,29 +65,27 @@ fn (l: mut Lru[K, V]) unlink(node: ref mut Node[K, V]) {
     node.next = None
     node.prev = None
     match after {
-        Some(a) => { a.prev = weaken(before) }
-        None    => { l.oldest = weaken(before) }
+        Some(a) => a.prev = weaken(before)
+        None    => l.oldest = weaken(before)
     }
     match before {
-        Some(b) => { b.next = after }
-        None    => { l.newest = after }
+        Some(b) => b.next = after
+        None    => l.newest = after
     }
 }
 
 // push_front makes a node the newest.
 fn (l: mut Lru[K, V]) push_front(node: own ref mut Node[K, V]) {
     match l.newest {
-        Some(first) => { first.prev = Some(weak node) }
-        None        => { l.oldest = Some(weak node) }
+        Some(first) => first.prev = Some(weak node)
+        None        => l.oldest = Some(weak node)
     }
     node.next = l.newest.copy()
     l.newest = Some(node)
 }
 
 // find is a handle of its own on the node holding k.
-fn (l: Lru[K, V]) find(k: K) -> ref mut Node[K, V]? {
-    return Some((l.index.get(k) or return None).copy())
-}
+fn (l: Lru[K, V]) find(k: K) -> ref mut Node[K, V]? => Some((l.index.get(k) or return None).copy())
 
 fn (l: mut Lru[K, V]) get(k: K) -> V? {
     let node = l.find(k) or return None
@@ -121,13 +119,9 @@ fn (l: mut Lru[K, V]) evict() {
     l.evicted += 1
 }
 
-fn (l: Lru[K, V]) len() -> size {
-    return l.index.len()
-}
+fn (l: Lru[K, V]) len() -> int => l.index.len()
 
-fn (l: Lru[K, V]) evictions() -> size {
-    return l.evicted
-}
+fn (l: Lru[K, V]) evictions() -> int => l.evicted
 
 // keys lists the keys, newest first.
 fn (l: Lru[K, V]) keys() -> List[K] {
@@ -145,21 +139,13 @@ struct Unbounded[K: hashable + equatable + copyable, V: copyable] : Cache {
     entries: Map[K, V]
 }
 
-fn (u: mut Unbounded[K, V]) get(k: K) -> V? {
-    return Some((u.entries.get(k) or return None).copy())
-}
+fn (u: mut Unbounded[K, V]) get(k: K) -> V? => Some((u.entries.get(k) or return None).copy())
 
-fn (u: mut Unbounded[K, V]) put(k: own K, v: own V) {
-    u.entries.insert(k, v)
-}
+fn (u: mut Unbounded[K, V]) put(k: own K, v: own V) => u.entries.insert(k, v)
 
-fn (u: Unbounded[K, V]) len() -> size {
-    return u.entries.len()
-}
+fn (u: Unbounded[K, V]) len() -> int => u.entries.len()
 
-fn (u: Unbounded[K, V]) evictions() -> size {
-    return 0
-}
+fn (u: Unbounded[K, V]) evictions() -> int => 0
 
 enum Op {
     Get(key: string)
@@ -173,8 +159,8 @@ fn replay[C: Cache](cache: mut C, ops: List[Op]) -> string where C.Key == string
     for op in ops {
         match op {
             Get(key)        => match cache.get(key) {
-                Some(_) => { hits += 1 }
-                None    => { misses += 1 }
+                Some(_) => hits += 1
+                None    => misses += 1
             }
             Put(key, value) => cache.put(key.copy(), value.copy())
         }
@@ -208,19 +194,19 @@ struct Trie[V] {
 }
 
 struct TrieNode[V] {
-    kids: OrderedMap[u8, size]
+    kids: OrderedMap[u8, int]
     value: V?
 }
 
 fn trie[V]() -> Trie[V] {
     let mut nodes = [TrieNode[V]][]
-    nodes.push(TrieNode[V]{ kids: ordered_map[u8, size](), value: None })
+    nodes.push(TrieNode[V]{ kids: ordered_map[u8, int](), value: None })
     return Trie[V]{ nodes: nodes }
 }
 
 // walk follows key down from the root as far as it goes.
-fn (t: Trie[V]) walk(key: string) -> size? {
-    let mut at: size = 0
+fn (t: Trie[V]) walk(key: string) -> int? {
+    let mut at: int = 0
     for i in 0..key.len() {
         at = t.nodes[at].kids.get(key[i]) or return None
     }
@@ -228,11 +214,11 @@ fn (t: Trie[V]) walk(key: string) -> size? {
 }
 
 fn (t: mut Trie[V]) insert(key: string, value: own V) {
-    let mut at: size = 0
+    let mut at: int = 0
     for i in 0..key.len() {
         let next = t.nodes[at].kids.get(key[i]) or t.nodes.len()
         if next == t.nodes.len() {
-            t.nodes.push(TrieNode[V]{ kids: ordered_map[u8, size](), value: None })
+            t.nodes.push(TrieNode[V]{ kids: ordered_map[u8, int](), value: None })
             t.nodes[at].kids.insert(key[i], next)
         }
         at = next
@@ -246,9 +232,9 @@ fn (t: Trie[V]) get(key: string) -> borrow V? {
 }
 
 // collect appends every key at or below a node, in order.
-fn (t: Trie[V]) collect(at: size, path: mut string, out: mut List[string]) {
+fn (t: Trie[V]) collect(at: int, path: mut string, out: mut List[string]) {
     if let Some(_) = t.nodes[at].value { out.push(path.copy()) }
-    let mut kids = [(u8, size)][]
+    let mut kids = [(u8, int)][]
     t.nodes[at].kids.each(fn(byte, kid) { kids.push((byte, kid)) })
     for (byte, kid) in kids {
         let mut longer = path.copy()
@@ -275,7 +261,7 @@ struct Bloom {
     k: u64
 }
 
-fn bloom(width: size, k: u64) -> Bloom {
+fn bloom(width: int, k: u64) -> Bloom {
     let mut bits = [u64][]
     for _ in 0..(width + 63) / 64 { bits.push(0) }
     return Bloom{ bits: bits, width: width as u64, k: k }
@@ -292,14 +278,14 @@ fn (b: Bloom) bit(s: string, n: u64) -> u64 {
 fn (b: mut Bloom) add(s: string) {
     for n in 0..b.k {
         let at = b.bit(s, n)
-        b.bits[(at / 64) as size] |= 1 << (at % 64)
+        b.bits[(at / 64) as int] |= 1 << (at % 64)
     }
 }
 
 fn (b: Bloom) may_contain(s: string) -> bool {
     for n in 0..b.k {
         let at = b.bit(s, n)
-        if b.bits[(at / 64) as size] & (1 << (at % 64)) == 0 { return false }
+        if b.bits[(at / 64) as int] & (1 << (at % 64)) == 0 { return false }
     }
     return true
 }
@@ -383,7 +369,7 @@ fn main() -> ()! {
             os.exit(1)
         }
     }
-    let mut bounded = lru[string, string](cap as size)
+    let mut bounded = lru[string, string](cap as int)
     let mut all = Unbounded[string, string]{ entries: [string, string]{} }
     print(f"{cap} entries: {replay(&bounded, ops)}")
     print(f"no bound: {replay(&all, ops)}")

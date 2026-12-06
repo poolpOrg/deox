@@ -9,9 +9,7 @@ fn words(n: int) -> List[string] {
     return ws
 }
 
-fn expected(ws: List[string]) -> List[size] {
-    return ws.map(fn(w) => w.len())
-}
+fn expected(ws: List[string]) -> List[int] => ws.map(fn(w) => w.len())
 
 @test fn in_order() {
     let ws = words(200)
