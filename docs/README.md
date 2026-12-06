@@ -47,7 +47,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 |---|---|---|---|
 | [A reference for agents](agent-reference.md) | [#68](https://github.com/poolpOrg/deox/issues/68) | a sketch, being built step by step. | 3 of 6 |
 | [Arenas](arenas.md) | [#7](https://github.com/poolpOrg/deox/issues/7) | built, whose four steps are in (below, "How it would be built"), with `@arena enum` and a rule for functions that the building called for. | 4 of 4 |
-| [Inline assembly](asm.md) | [#64](https://github.com/poolpOrg/deox/issues/64) | built for the 64-bit CPUs, `linux/386` and `linux/arm`, and being built for the other 32-bit ones. | 8 of 10 |
+| [Inline assembly](asm.md) | [#64](https://github.com/poolpOrg/deox/issues/64) | done. | 10 of 10 |
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
 | [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in seven steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), a CLAP plug-in in examples/clap, output and input on Android through AAudio (#742), and examples/tone.dx, which plays on all three. | 7 of 7 |
 | [Arbitrary-precision floats](bigfloat.md) | [#555](https://github.com/poolpOrg/deox/issues/555) | built, in four steps: this page, the arithmetic, the functions and the site. | 4 of 4 |
@@ -55,11 +55,11 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
 | [Kubernetes and a cloud SDK](cloud.md) | [#740](https://github.com/poolpOrg/deox/issues/740) | a sketch, being decided. | 0 of 6 |
 | [Commands as literals](commands.md) | [#20](https://github.com/poolpOrg/deox/issues/20) | built. | 6 of 6 |
-| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | a sketch, decided, being built step by step. | 2 of 8 |
+| [Components for large front ends](components.md) | [#743](https://github.com/poolpOrg/deox/issues/743) | a sketch, decided, being built step by step. | 3 of 8 |
 | [YAML and TOML](config-formats.md) | [#458](https://github.com/poolpOrg/deox/issues/458) | built. | 4 of 4 |
 | [Compile-time evaluation](consteval.md) | [#9](https://github.com/poolpOrg/deox/issues/9) | built but for step 7. | 6 of 7, 1 deferred |
-| [The core reference and its chapters](core-and-chapters.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a sketch, not a decision. | 6 of 8 |
-| [A course with graded exercises](course.md) | [#739](https://github.com/poolpOrg/deox/issues/739) | being built. | 3 of 7 |
+| [The core reference and its chapters](core-and-chapters.md) | [#608](https://github.com/poolpOrg/deox/issues/608) | a sketch, not a decision. | 7 of 8 |
+| [A course with graded exercises](course.md) | [#739](https://github.com/poolpOrg/deox/issues/739) | being built. | 4 of 7 |
 | [Dataframes](dataframes.md) | [#75](https://github.com/poolpOrg/deox/issues/75) | built. | 10 of 10 |
 | [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
 | [Exact linear algebra](exactlinalg.md) | [#556](https://github.com/poolpOrg/deox/issues/556) | built. | 4 of 4 |

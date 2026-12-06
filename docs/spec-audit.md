@@ -50,7 +50,7 @@ stacks, modules and dependencies, build conditions, attributes,
 | Literal grammar and the escape table | §6.4.4 | Literals | Integer, rune, string literals | SYNTAX §2 |
 | Precedence of `<-`, `ref`, `weak`, `?` against unary | §6.5 | Expression precedence | Operator precedence | SYNTAX §14 |
 | Pattern grammar and its rules | — | Patterns | — | SYNTAX §8 |
-| `never`, `uint`, `bytes` in the type list | — | Never type | — | SYNTAX §4 |
+| `never`, `bytes` in the type list | — | Never type | — | SYNTAX §4 |
 | Default formatting of `{x}` | §7.21.6.1 | `Display` | `fmt` | SYNTAX §19 |
 
 Contradictions between the documents and the compiler, now fixed in

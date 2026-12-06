@@ -273,7 +273,7 @@ panics, in time linear in their length:
 
    The integer widths are settled. vmihailenco/msgpack v5's defaults
    write a sized Go integer at its type's width, so a `uint32` holding
-   7 is `ce 00 00 00 07` and an `int8` -7 is `d0 f9`. A plain `int` or
+   7 is `ce 00 00 00 07` and an `int8` -7 is `d0 f9`. Go's plain `int` or
    `uint` is written in the smallest form. So the typed encoder writes
    i8 to i64 and u8 to u64 at their width, and int in the smallest
    form. A deox struct whose fields have its Go twin's types is written

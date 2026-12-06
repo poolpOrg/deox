@@ -30,8 +30,9 @@
 // component's tree, with messages of its own, into one of its
 // parent's.
 //
-// What is here is the tree and its HTML. The diff, the loop that runs
-// a component in a page and its commands are the next steps of
+// What is here is the tree, its HTML and, in diff.dx, the difference
+// between two trees, which is the package's own for now. The loop that
+// runs a component in a page and its commands are the next steps of
 // docs/components.md.
 
 // What an event sends.
@@ -112,7 +113,7 @@ fn is_void(tag: string) -> bool {
 // Attributes
 
 fn plain[M](kind: Kind, name: string, value: string) -> Attr[M] {
-    return Attr[M]{ kind: kind, name: name.copy(), value: value.copy(), handler: None }
+    return Attr[M]{ kind: kind, name: name, value: value, handler: None }
 }
 
 /// The attribute name="value". A name is a letter, then letters,
@@ -188,7 +189,7 @@ pub fn disabled[M](on: bool) -> Attr[M] => flag("disabled", on)
 /// attribute's is.
 pub fn on[M](event: string, m: own M) -> Attr[M] {
     must_name("the event", event)
-    return Attr[M]{ kind: Kind.On, name: event.copy(), value: "", handler: Some(Handler.Send(m: m)) }
+    return Attr[M]{ kind: Kind.On, name: event, value: "", handler: Some(Handler.Send(m: m)) }
 }
 
 /// A click sends m.
@@ -208,7 +209,7 @@ pub fn on_input[M](f: own fn(string) -> M) -> Attr[M] {
 /// Pressing the key named, as the keyboard event's key names it
 /// ("Enter", "Escape", "a"), sends m.
 pub fn on_key[M](key: string, m: own M) -> Attr[M] {
-    return Attr[M]{ kind: Kind.On, name: "keydown", value: "", handler: Some(Handler.Key(key: key.copy(), m: m)) }
+    return Attr[M]{ kind: Kind.On, name: "keydown", value: "", handler: Some(Handler.Key(key: key, m: m)) }
 }
 
 /// Pressing Enter sends m.
@@ -219,7 +220,7 @@ pub fn on_enter[M](m: own M) -> Attr[M] => on_key("Enter", m)
 
 /// A text. html escapes it.
 pub fn text[M](s: string) -> Node[M] {
-    return Node[M]{ tag: "", text: s.copy(), key: None, attrs: [], children: [] }
+    return Node[M]{ tag: "", text: s, key: None, attrs: [], children: [] }
 }
 
 // The key two of children share, if two do.
@@ -227,8 +228,8 @@ fn duplicate_key[M](children: List[Node[M]]) -> Option[string] {
     let mut seen = [string]{}
     for i in 0..children.len() {
         if let Some(k) = children[i].key {
-            if seen.contains(k) { return Some(k.copy()) }
-            seen.insert(k.copy())
+            if seen.contains(k) { return Some(k) }
+            seen.insert(k)
         }
     }
     return None
@@ -250,7 +251,7 @@ pub fn el[M](tag: string, attrs: own List[Attr[M]], children: own List[Node[M]])
     must_name("the element", tag)
     if is_void(tag) && children.len() > 0 { panic(f"ui: <{tag}> holds nothing, and was given {children.len()} children") }
     if let Some(why) = key_error(tag, children) { panic(why) }
-    return Node[M]{ tag: tag.copy(), text: "", key: None, attrs: attrs, children: children }
+    return Node[M]{ tag: tag, text: "", key: None, attrs: attrs, children: children }
 }
 
 /// node, named key among its siblings: when a list changes, the child
@@ -285,11 +286,11 @@ fn map_attr[A, B](a: own Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
 
 fn map_node[A, B](node: own Node[A], lift: ref Lift[A, B]) -> Node[B] {
     let Node{ tag, text, key, attrs, children } = node
-    let mut as = List[Attr[B]].with_capacity(attrs.len())
-    for a in attrs.into_iter() { as.push(map_attr(a, lift)) }
+    let mut mapped = List[Attr[B]].with_capacity(attrs.len())
+    for a in attrs.into_iter() { mapped.push(map_attr(a, lift)) }
     let mut cs = List[Node[B]].with_capacity(children.len())
     for c in children.into_iter() { cs.push(map_node(c, lift)) }
-    return Node[B]{ tag: tag, text: text, key: key, attrs: as, children: cs }
+    return Node[B]{ tag: tag, text: text, key: key, attrs: mapped, children: cs }
 }
 
 /// node with every message its handlers send passed through f: a child
@@ -443,20 +444,20 @@ pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
 }
 
 /// An input, which holds nothing.
-pub fn input[M](attrs: own List[Attr[M]]) -> Node[M] => el("input", attrs, [Node[M]][])
+pub fn input[M](attrs: own List[Attr[M]]) -> Node[M] => el("input", attrs, [])
 
 /// An image, which holds nothing.
-pub fn img[M](attrs: own List[Attr[M]]) -> Node[M] => el("img", attrs, [Node[M]][])
+pub fn img[M](attrs: own List[Attr[M]]) -> Node[M] => el("img", attrs, [])
 
 /// A line break.
-pub fn br[M]() -> Node[M] => el("br", [Attr[M]][], [Node[M]][])
+pub fn br[M]() -> Node[M] => el("br", [], [])
 
 /// A rule between two parts.
-pub fn hr[M]() -> Node[M] => el("hr", [Attr[M]][], [Node[M]][])
+pub fn hr[M]() -> Node[M] => el("hr", [], [])
 
 /// A checkbox, ticked when on is true, whose change sends m.
 pub fn checkbox[M](on: bool, m: own M) -> Node[M] {
-    return el("input", [Attr[M]][input_type("checkbox"), checked(on), on_change(m)], [Node[M]][])
+    return el("input", [input_type("checkbox"), checked(on), on_change(m)], [])
 }
 
 // ---------------------------------------------------------------------
@@ -495,7 +496,7 @@ fn slot(ws: mut List[Written], name: string) -> int {
     for i in 0..ws.len() {
         if ws[i].name == name { return i }
     }
-    ws.push(Written{ name: name.copy(), value: "", bare: false })
+    ws.push(Written{ name: name, value: "", bare: false })
     return ws.len() - 1
 }
 
@@ -505,7 +506,7 @@ fn written[M](attrs: List[Attr[M]]) -> List[Written] {
         match attrs[i].kind {
             Plain   => {
                 let at = slot(&ws, attrs[i].name)
-                ws[at].value = attrs[i].value.copy()
+                ws[at].value = attrs[i].value
                 ws[at].bare = false
             }
             Flag    => {

@@ -1579,7 +1579,7 @@ func (ev *evaluator) conversion(x *ast.CallExpr, ci *CallInfo) *Value {
 	if len(ci.Args) != 1 {
 		return ev.fail(x, "a conversion of more than one value")
 	}
-	if ci.Conv == "rename" {
+	if ci.Conv == "rename" || ci.Conv == "view" {
 		return ev.expr(ci.Args[0], nil)
 	}
 	if r, done := ev.floatConversion(x, ci, t); done {

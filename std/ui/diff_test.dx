@@ -1,0 +1,543 @@
+// The diff against a model of a document: each kind of patch, the
+// operations of the keyed benchmark with the patches each needs, and
+// random trees, for which applying diff(a, b) to a's document must
+// give b's.
+
+import "strings"
+
+// A document's node, as a page would hold it.
+struct Dom {
+    tag: string
+    text: string
+    attrs: List[Written]
+    handlers: List[string]
+    children: List[Dom]
+}
+
+fn by_name(a: Written, b: Written) -> bool => a.name < b.name
+
+fn before(a: string, b: string) -> bool => a < b
+
+// The document that shows n. Attributes and handlers are kept in the
+// order of their names: a document has no order for them.
+fn model[M](n: Node[M]) -> Dom {
+    let mut d = Dom{ tag: n.tag, text: n.text, attrs: written(n.attrs), handlers: events(n.attrs), children: [] }
+    d.attrs.sort(by_name)
+    d.handlers.sort(before)
+    for i in 0..n.children.len() { d.children.push(model(n.children[i])) }
+    return d
+}
+
+// The document of the new tree's node at path, then child last: what
+// an Insert makes.
+fn made[M](n: Node[M], path: List[int], depth: int, last: int) -> Dom {
+    if depth == path.len() {
+        if last < 0 { return model(n) }
+        return model(n.children[last])
+    }
+    return made(n.children[path[depth]], path, depth + 1, last)
+}
+
+fn set_attr(d: mut Dom, name: string, value: string, bare: bool) {
+    let at = find(d.attrs, name)
+    if at >= 0 {
+        d.attrs[at].value = value
+        d.attrs[at].bare = bare
+        return
+    }
+    d.attrs.push(Written{ name: name, value: value, bare: bare })
+    d.attrs.sort(by_name)
+}
+
+// Applies p to the node of d at p's path, from depth on. fresh is what
+// a Replace or an Insert puts there.
+fn apply_at(d: mut Dom, path: List[int], depth: int, p: Patch, fresh: Dom) {
+    if depth < path.len() {
+        let k = path[depth]
+        assert(k >= 0 && k < d.children.len(), f"a path leads to child {k} of {d.children.len()}")
+        apply_at(&d.children[k], path, depth + 1, p, fresh)
+        return
+    }
+    match p {
+        Replace(_)                    => d = fresh
+        SetText(_, text)              => {
+            assert(d.tag == "", "SetText on an element")
+            d.text = text
+        }
+        SetAttr(_, name, value, bare) => set_attr(&d, name, value, bare)
+        RemoveAttr(_, name)           => {
+            let at = find(d.attrs, name)
+            assert(at >= 0, f"RemoveAttr of {name}, which is not there")
+            discard d.attrs.remove(at)
+        }
+        AddHandler(_, event)          => {
+            assert(!d.handlers.contains(event), f"AddHandler of {event}, already there")
+            d.handlers.push(event)
+            d.handlers.sort(before)
+        }
+        RemoveHandler(_, event)       => {
+            let at = d.handlers.index_of(event) or -1
+            assert(at >= 0, f"RemoveHandler of {event}, which is not there")
+            discard d.handlers.remove(at)
+        }
+        Clear(_)                      => {
+            assert(d.children.len() > 0, "Clear of an element with no child")
+            d.children.clear()
+        }
+        Remove(_, at)                 => {
+            assert(at >= 0 && at < d.children.len(), f"Remove of child {at} of {d.children.len()}")
+            discard d.children.remove(at)
+        }
+        Move(_, from, to)             => {
+            assert(from >= 0 && from < d.children.len(), f"Move from {from} of {d.children.len()}")
+            assert(from != to, f"Move from {from} to itself")
+            let c = d.children.remove(from)
+            assert(to >= 0 && to <= d.children.len(), f"Move to {to} of {d.children.len()}")
+            d.children.insert(to, c)
+        }
+        Insert(_, at, _)              => {
+            assert(at >= 0 && at <= d.children.len(), f"Insert at {at} of {d.children.len()}")
+            d.children.insert(at, fresh)
+        }
+    }
+}
+
+fn path_of(p: Patch) -> List[int] {
+    return match p {
+        Replace(path)          => path
+        SetText(path, _)       => path
+        SetAttr(path, _, _, _) => path
+        RemoveAttr(path, _)    => path
+        AddHandler(path, _)    => path
+        RemoveHandler(path, _) => path
+        Clear(path)            => path
+        Remove(path, _)        => path
+        Move(path, _, _)       => path
+        Insert(path, _, _)     => path
+    }
+}
+
+// The document of old after the patches, which read new for what they
+// make.
+fn patched[M](old: Node[M], patches: List[Patch], new: Node[M]) -> Dom {
+    let mut d = model(old)
+    let nothing = Dom{ tag: "", text: "", attrs: [], handlers: [], children: [] }
+    for p in patches {
+        let path = path_of(p)
+        let fresh = match p {
+            Replace(_)         => made(new, path, 0, -1)
+            Insert(_, _, node) => made(new, path, 0, node)
+            _                  => nothing
+        }
+        apply_at(&d, path, 0, p, fresh)
+    }
+    return d
+}
+
+// diff(old, new), verified: applied to old's document it gives new's.
+fn verified[M](old: Node[M], new: Node[M]) -> List[Patch] {
+    let patches = diff(old, new)
+    let got = patched(old, patches, new)
+    let want = model(new)
+    assert(got == want, f"the patches do not give the new tree\nold  {html(old)}\nnew  {html(new)}\npatches {patches}")
+    return patches
+}
+
+// How many of the patches are of each kind, as "text 1, move 2": the
+// kinds there are none of are left out, and no patch is "".
+fn tally(patches: List[Patch]) -> string {
+    let mut c = List[int].filled(10, 0)
+    for p in patches {
+        match p {
+            Replace(_)          => c[0] += 1
+            SetText(_, _)       => c[1] += 1
+            SetAttr(_, _, _, _) => c[2] += 1
+            RemoveAttr(_, _)    => c[3] += 1
+            AddHandler(_, _)    => c[4] += 1
+            RemoveHandler(_, _) => c[5] += 1
+            Clear(_)            => c[6] += 1
+            Remove(_, _)        => c[7] += 1
+            Move(_, _, _)       => c[8] += 1
+            Insert(_, _, _)     => c[9] += 1
+        }
+    }
+    let names = [
+        "replace",
+        "text",
+        "attr",
+        "unattr",
+        "handler",
+        "unhandler",
+        "clear",
+        "remove",
+        "move",
+        "insert",
+    ]
+    let mut out = ""
+    for i in 0..10 {
+        if c[i] > 0 {
+            if out != "" { out.push(", ") }
+            out.push(f"{names[i]} {c[i]}")
+        }
+    }
+    return out
+}
+
+fn t(s: string) -> Node[int] => text(s)
+
+@test fn the_same_tree_needs_no_patch() {
+    let a: Node[int] = div([class("a"), on_click(1)], [
+        t("x"),
+        ul([], [keyed(1, li([], [t("1")])), keyed(2, li([], [t("2")]))]),
+    ])
+    let b: Node[int] = div([class("a"), on_click(1)], [
+        t("x"),
+        ul([], [keyed(1, li([], [t("1")])), keyed(2, li([], [t("2")]))]),
+    ])
+    assert(verified(a, b).len() == 0, "two equal trees")
+    // A handler that sends something else for the same event is no
+    // patch: the document listens as before.
+    let c: Node[int] = div([class("a"), on_click(2)], [
+        t("x"),
+        ul([], [keyed(1, li([], [t("1")])), keyed(2, li([], [t("2")]))]),
+    ])
+    assert(verified(a, c).len() == 0, "another message for the same event")
+}
+
+@test fn a_text_that_changes_is_set() {
+    let a: Node[int] = p([], [t("a"), t("b")])
+    let b: Node[int] = p([], [t("a"), t("c")])
+    let ps = verified(a, b)
+    assert(ps == [Patch.SetText(path: [1], text: "c")], f"{ps}")
+    let root = verified(t("a"), t("b"))
+    assert(root == [Patch.SetText(path: [], text: "b")], f"{root}")
+}
+
+@test fn attributes_are_set_and_removed() {
+    let a: Node[int] = div([id("x"), title("t"), class("a"), checked(true)], [])
+    let b: Node[int] = div([id("y"), class("a"), class("b"), flag("hidden", true)], [])
+    let ps = verified(a, b)
+    assert(tally(ps) == "attr 3, unattr 2", f"{ps}")
+    assert(ps.contains(Patch.SetAttr(path: [], name: "id", value: "y", bare: false)), f"{ps}")
+    assert(ps.contains(Patch.SetAttr(path: [], name: "class", value: "a b", bare: false)), f"{ps}")
+    assert(ps.contains(Patch.SetAttr(path: [], name: "hidden", value: "", bare: true)), f"{ps}")
+    assert(ps.contains(Patch.RemoveAttr(path: [], name: "title")), f"{ps}")
+    assert(ps.contains(Patch.RemoveAttr(path: [], name: "checked")), f"{ps}")
+    // The same attributes in another order are no patch.
+    let c: Node[int] = div([class("a"), title("t"), checked(true), id("x")], [])
+    assert(verified(a, c).len() == 0, "attributes in another order")
+    // A value that becomes a flag is set.
+    let v: Node[int] = input([attr("checked", "yes")])
+    let f: Node[int] = input([checked(true)])
+    assert(verified(v, f) == [Patch.SetAttr(path: [], name: "checked", value: "", bare: true)], "a value, then a flag")
+}
+
+@test fn handlers_are_added_and_removed() {
+    let a: Node[int] = input([on_click(1), on_enter(2), on_key("Escape", 3)])
+    let b: Node[int] = input([on_enter(2), on_input(fn(s) => s.len()), on("blur", 4)])
+    let ps = verified(a, b)
+    assert(tally(ps) == "handler 2, unhandler 1", f"{ps}")
+    assert(ps.contains(Patch.AddHandler(path: [], event: "input")), f"{ps}")
+    assert(ps.contains(Patch.AddHandler(path: [], event: "blur")), f"{ps}")
+    assert(ps.contains(Patch.RemoveHandler(path: [], event: "click")), f"{ps}")
+    // Two handlers of keydown are one listener: losing one is no patch.
+    let c: Node[int] = input([on_click(1), on_enter(2)])
+    assert(verified(a, c).len() == 0, "one of two handlers of keydown")
+}
+
+@test fn a_node_of_another_kind_is_replaced() {
+    let a: Node[int] = div([], [t("x")])
+    let b: Node[int] = span([], [t("x")])
+    assert(verified(a, b) == [Patch.Replace(path: [])], "a div, then a span")
+    assert(verified(a, t("x")) == [Patch.Replace(path: [])], "an element, then a text")
+    // Below the root, it is removed and the new one inserted.
+    let c: Node[int] = div([], [t("a"), p([], [t("b")]), t("c")])
+    let d: Node[int] = div([], [t("a"), span([], [t("b")]), t("c")])
+    let ps = verified(c, d)
+    assert(ps == [Patch.Remove(path: [], at: 1), Patch.Insert(path: [], at: 1, node: 1)], f"{ps}")
+}
+
+@test fn children_without_keys_are_matched_in_order() {
+    let a: Node[int] = ul([], [li([], [t("a")]), li([], [t("b")])])
+    let b: Node[int] = ul([], [li([], [t("a")]), li([], [t("b")]), li([], [t("c")])])
+    assert(verified(a, b) == [Patch.Insert(path: [], at: 2, node: 2)], "one more")
+    assert(verified(b, a) == [Patch.Remove(path: [], at: 2)], "one fewer")
+    // Without keys, a child put first rewrites the texts after it.
+    let c: Node[int] = ul([], [li([], [t("z")]), li([], [t("a")]), li([], [t("b")])])
+    let ps = verified(a, c)
+    assert(tally(ps) == "text 2, insert 1", f"{ps}")
+}
+
+fn letters(keys: string) -> Node[int] {
+    let mut rows = [Node[int]][]
+    for i in 0..keys.len() {
+        let k = keys[i..i + 1]
+        rows.push(keyed(k, li([], [t(k)])))
+    }
+    return ul([], rows)
+}
+
+fn moves(from: string, to: string) -> string => tally(verified(letters(from), letters(to)))
+
+@test fn keyed_children_move_with_the_fewest_moves() {
+    assert(moves("abc", "abc") == "", "nothing moves")
+    // One child goes from an end to the other: one move, not two.
+    assert(moves("abc", "bca") == "move 1", "the first goes last")
+    assert(moves("abc", "cab") == "move 1", "the last goes first")
+    assert(moves("abcdef", "abdcef") == "move 1", "two neighbours swap")
+    assert(moves("abcdef", "aecdbf") == "move 2", "two apart swap")
+    assert(moves("abcdef", "fedcba") == "move 5", "reversed")
+    assert(moves("abcdef", "badcfe") == "move 3", "three pairs swap")
+    // The longest run in order stays: c d e of a b c d e, here.
+    assert(moves("abcde", "cdeab") == "move 2", "two go last")
+    assert(moves("abcde", "ebcda") == "move 2", "the ends swap")
+}
+
+@test fn keyed_children_come_go_and_move_at_once() {
+    assert(moves("abc", "abxc") == "insert 1", "one in the middle")
+    assert(moves("abc", "xabc") == "insert 1", "one first")
+    assert(moves("abc", "ac") == "remove 1", "one goes")
+    assert(moves("abc", "") == "clear 1", "all go")
+    assert(moves("", "abc") == "insert 3", "all come")
+    assert(moves("abc", "xyz") == "clear 1, insert 3", "all others")
+    assert(moves("abcd", "dxbya") == "remove 1, move 2, insert 2", "everything at once")
+    assert(moves("abcdef", "fxaeyb") == "remove 2, move 2, insert 2", "everything at once, again")
+}
+
+@test fn a_child_that_moves_is_patched_where_it_lands() {
+    let a: Node[int] = ul([], [keyed(1, li([class("x")], [t("one")])), keyed(2, li([], [t("two")]))])
+    let b: Node[int] = ul([], [keyed(2, li([], [t("two")])), keyed(1, li([class("y")], [t("uno")]))])
+    let ps = verified(a, b)
+    assert(tally(ps) == "text 1, attr 1, move 1", f"{ps}")
+    // The move comes first, and the paths are places in the new tree.
+    assert(ps.contains(Patch.SetAttr(path: [1], name: "class", value: "y", bare: false)), f"{ps}")
+    assert(ps.contains(Patch.SetText(path: [1, 0], text: "uno")), f"{ps}")
+}
+
+@test fn a_key_matches_only_a_node_that_is_alike() {
+    // The same key on another element: the old one goes, the new one
+    // is made.
+    let a: Node[int] = div([], [keyed(1, p([], [t("x")])), keyed(2, p([], [t("y")]))])
+    let b: Node[int] = div([], [keyed(1, span([], [t("x")])), keyed(2, p([], [t("y")]))])
+    assert(tally(verified(a, b)) == "remove 1, insert 1", "a key on another element")
+    // A child with a key does not match one without.
+    let c: Node[int] = div([], [p([], [t("x")])])
+    let d: Node[int] = div([], [keyed(1, p([], [t("x")]))])
+    assert(tally(verified(c, d)) == "clear 1, insert 1", "a key where there was none")
+}
+
+@test fn children_with_and_without_keys_mix() {
+    let a: Node[int] = div([], [
+        h1([], [t("title")]),
+        keyed("a", p([], [t("a")])),
+        keyed("b", p([], [t("b")])),
+        t("end"),
+    ])
+    let b: Node[int] = div([], [
+        h1([], [t("Title")]),
+        keyed("b", p([], [t("b")])),
+        keyed("a", p([], [t("a")])),
+        keyed("c", p([], [t("c")])),
+        t("end"),
+    ])
+    assert(tally(verified(a, b)) == "text 1, move 1, insert 1", "a title, two rows that swap and one more")
+}
+
+// A row of the keyed benchmark: its number and its label, with what it
+// listens to.
+fn bench_row(n: int, label: string, selected: bool) -> Node[int] {
+    return keyed(n, tr([class_if("danger", selected)], [
+        td([class("col-md-1")], [t(f"{n}")]),
+        td([class("col-md-4")], [a([on_click(n)], [t(label)])]),
+        td([class("col-md-1")], [a([on_click(-n)], [span([class("remove")], [])])]),
+    ]))
+}
+
+fn bench_rows(first: int, count: int) -> List[Node[int]] {
+    let mut rs = List[Node[int]].with_capacity(count)
+    for n in first..first + count { rs.push(bench_row(n, f"row {n}", false)) }
+    return rs
+}
+
+fn body(rs: own List[Node[int]]) -> Node[int] => table([], [tbody([], rs)])
+
+@test fn the_benchmark_creates_and_clears_rows() {
+    let empty = body(bench_rows(0, 0))
+    let thousand = body(bench_rows(1, 1000))
+    assert(tally(verified(empty, thousand)) == "insert 1000", "create 1,000 rows")
+    assert(tally(verified(thousand, empty)) == "clear 1", "clear 1,000 rows")
+    assert(tally(verified(thousand, body(bench_rows(1001, 1000)))) == "clear 1, insert 1000", "replace 1,000 rows")
+    assert(tally(verified(empty, body(bench_rows(1, 10000)))) == "insert 10000", "create 10,000 rows")
+}
+
+@test fn the_benchmark_appends_removes_and_swaps_rows() {
+    let thousand = body(bench_rows(1, 1000))
+    assert(tally(verified(thousand, body(bench_rows(1, 2000)))) == "insert 1000", "append 1,000 rows")
+    let mut gone = bench_rows(1, 1000)
+    discard gone.remove(500)
+    assert(tally(verified(thousand, body(gone))) == "remove 1", "remove one row")
+    let mut swapped = bench_rows(1, 1000)
+    swapped.swap(1, 998)
+    assert(tally(verified(thousand, body(swapped))) == "move 2", "swap two rows")
+    let mut reversed = bench_rows(1, 1000)
+    reversed.reverse()
+    assert(tally(verified(thousand, body(reversed))) == "move 999", "reverse 1,000 rows")
+}
+
+@test fn the_benchmark_updates_and_selects_rows() {
+    let thousand = body(bench_rows(1, 1000))
+    let mut tenth = List[Node[int]].with_capacity(1000)
+    for n in 1..1001 {
+        tenth.push(bench_row(n, if n % 10 == 1 { f"row {n} !!!" } else { f"row {n}" }, false))
+    }
+    assert(tally(verified(thousand, body(tenth))) == "text 100", "update every tenth row")
+    let mut one = bench_rows(1, 1000)
+    one[41] = bench_row(42, "row 42", true)
+    let selected = body(one)
+    assert(tally(verified(thousand, selected)) == "attr 1", "select a row")
+    let mut other = bench_rows(1, 1000)
+    other[6] = bench_row(7, "row 7", true)
+    assert(tally(verified(selected, body(other))) == "attr 1, unattr 1", "select another row")
+}
+
+// A stream of numbers from bytes: a tree is made of what it gives, and
+// of zeros once it runs out.
+struct Source {
+    data: string
+    at: int
+}
+
+fn (s: mut Source) next(below: int) -> int {
+    if s.at >= s.data.len() { return 0 }
+    let b = s.data[s.at] as int
+    s.at += 1
+    return b % below
+}
+
+fn some_attrs(s: mut Source) -> List[Attr[int]] {
+    let mut list = [Attr[int]][]
+    let n = s.next(4)
+    for _ in 0..n {
+        let v = f"v{s.next(3)}"
+        match s.next(8) {
+            0 => list.push(id(v))
+            1 => list.push(class(v))
+            2 => list.push(title(v))
+            3 => list.push(flag("hidden", s.next(2) == 0))
+            4 => list.push(style("color", v))
+            5 => list.push(on_click(1))
+            6 => list.push(on_enter(2))
+            _ => list.push(on_input(fn(t) => t.len()))
+        }
+    }
+    return list
+}
+
+fn some_tree(s: mut Source, depth: int) -> Node[int] {
+    let kind = s.next(6)
+    if kind == 0 || depth >= 4 { return t(f"t{s.next(4)}") }
+    let tag = if kind <= 2 { "div" } else if kind <= 4 { "p" } else { "ul" }
+    let attrs = some_attrs(&s)
+    let mut children = [Node[int]][]
+    let mut keys = [int]{}
+    let n = s.next(6)
+    for _ in 0..n {
+        let c = some_tree(&s, depth + 1)
+        // Half the children have a key, of a few, each used once.
+        let k = s.next(12)
+        if k < 6 && !keys.contains(k) {
+            keys.insert(k)
+            children.push(keyed(k, c))
+        } else {
+            children.push(c)
+        }
+    }
+    return el(tag, attrs, children)
+}
+
+// Two trees from data, the second from where the first stopped, and
+// the patches from each to the other, checked.
+fn round_trip(data: string) {
+    let mut s = Source{ data: data, at: 0 }
+    let a = some_tree(&s, 0)
+    let b = some_tree(&s, 0)
+    discard verified(a, b)
+    discard verified(b, a)
+    assert(verified(a, a).len() == 0, "a tree against itself")
+}
+
+@fuzz fn patches_of_a_diff_give_the_new_tree(data: string) => round_trip(data)
+
+@test fn random_trees_are_patched_into_each_other() {
+    // A generator of bytes, the same on every run.
+    let mut x: u64 = 0x9e3779b97f4a7c15
+    for round in 0..400 {
+        let mut data = ""
+        for _ in 0..40 + round % 200 {
+            x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+            data.push_byte(u8.truncate(x >> 33))
+        }
+        round_trip(data)
+    }
+}
+
+// Some of the letters a to j, in an order x draws.
+fn drawn(x: mut u64) -> string {
+    let mut pool = "abcdefghij"
+    let mut out = ""
+    while pool.len() > 0 {
+        x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+        let r = (x >> 33) as int
+        let at = r % pool.len()
+        if (r / 16) % 4 != 0 { out.push(pool[at..at + 1]) }
+        pool = pool[..at] + pool[at + 1..]
+    }
+    return out
+}
+
+@test fn random_lists_of_keys_are_patched_into_each_other() {
+    let mut x: u64 = 42
+    for _ in 0..2000 {
+        let from = drawn(&x)
+        let to = drawn(&x)
+        let ps = verified(letters(from), letters(to))
+        // A key in both lists is never removed nor made again.
+        let mut both = 0
+        for i in 0..from.len() {
+            if strings.contains(to, from[i..i + 1]) { both += 1 }
+        }
+        let mut removed = 0
+        let mut inserted = 0
+        let mut cleared = false
+        for p in ps {
+            match p {
+                Remove(_, _)    => removed += 1
+                Insert(_, _, _) => inserted += 1
+                Clear(_)        => cleared = true
+                _               => { }
+            }
+        }
+        if cleared {
+            assert(both == 0 && inserted == to.len(), f"{from} to {to}: {ps}")
+        } else {
+            assert(removed == from.len() - both && inserted == to.len() - both, f"{from} to {to}: {ps}")
+        }
+    }
+}
+
+@test fn the_longest_run_in_order_stays() {
+    assert(staying([0, 1, 2]) == [true, true, true], "in order")
+    assert(staying([2, 0, 1]) == [false, true, true], "the last put first")
+    assert(staying([1, 2, 0]) == [true, true, false], "the first put last")
+    assert(staying([-1, 3, -1, 1, 2]) == [false, false, false, true, true], "among children that match nothing")
+    assert(staying([-1, -1]) == [false, false], "nothing matches")
+    let none: List[int] = []
+    assert(staying(none).len() == 0, "no child")
+    // As many stay as the longest rising run is long.
+    let s = staying([5, 0, 6, 1, 7, 2, 8, 3, 4])
+    let mut n = 0
+    for b in s {
+        if b { n += 1 }
+    }
+    assert(n == 5, f"{n} of 5, 0, 6, 1, 7, 2, 8, 3, 4 stay")
+}

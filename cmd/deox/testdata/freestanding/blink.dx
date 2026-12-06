@@ -4,12 +4,79 @@
 // as an error (docs/microcontrollers.md, step 4). It prints no integer,
 // whose digits an ARMv6-M divides by libgcc's call: the M0+'s firmware
 // links without the bare-metal gcc.
+//
+// It masks interrupts around its count, in inline assembly (docs/asm.md,
+// step 10): the mask is a register that no store reaches, PRIMASK on a
+// Cortex-M and mstatus's MIE bit on RISC-V, read by mrs and csrr and
+// set by cpsid and cpsie, or csrci and csrsi.
+
+/// Whether interrupts are masked.
+fn masked() -> bool {
+    let mut m: u32
+    unsafe {
+        asm {
+            arm {
+                "mrs {m}, primask"
+                m = out(reg) m
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "csrr {m}, mstatus"
+                "srli {m}, {m}, 3"
+                "xori {m}, {m}, 1"
+                m = out(reg) m
+                options(nomem, nostack)
+            }
+        }
+    }
+    return m & 1 == 1
+}
+
+/// Masks interrupts.
+fn mask() {
+    unsafe {
+        asm {
+            arm {
+                "cpsid i"
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "csrci mstatus, 8"
+                options(nomem, nostack)
+            }
+        }
+    }
+}
+
+/// Lets interrupts through again.
+fn unmask() {
+    unsafe {
+        asm {
+            arm {
+                "cpsie i"
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "csrsi mstatus, 8"
+                options(nomem, nostack)
+            }
+        }
+    }
+}
+
 fn main() {
+    let was = masked()
+    mask()
+    let during = masked()
     let mut on = false
     for _ in 0..3 {
         on = !on
         print(f"blink {on}")
     }
+    unmask()
+    let after = masked()
+    if was { mask() }
+    print(f"masked {during} {after}")
     let mut level: u8 = 254
     for _ in 0..3 {
         level += 1

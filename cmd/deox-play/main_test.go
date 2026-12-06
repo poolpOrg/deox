@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -14,9 +16,20 @@ import (
 
 // fakeDeox stands in for the compiler: `web -o DIR main.dx` fails on a
 // program that says BAD, sleeps on one that says SLOW, and otherwise
-// writes a module of known bytes; `fmt -` echoes its input. Enough to
-// drive every answer the service gives without a toolchain.
+// writes a module of known bytes; `web -test -o DIR ex` does the same
+// over the package's files and writes the names it was given as its
+// module; `fmt -` echoes its input. Enough to drive every answer the
+// service gives without a toolchain.
 const fakeDeox = `#!/bin/sh
+case "$1 $2" in
+"web -test")
+	all=$(cat "$5"/*.dx)
+	case "$all" in *SLOW*) sleep 10 ;; esac
+	case "$all" in *BAD*) echo "$PWD/$5/greet.dx:1:1: bad exercise" >&2; exit 1 ;; esac
+	mkdir -p "$4" && (cd "$5" && ls) | tr '\n' ' ' > "$4/tests.wasm"
+	exit 0
+	;;
+esac
 case "$1" in
 web)
 	src=$(cat "$4")
@@ -231,5 +244,119 @@ func TestHtdocs(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || string(body) != "<p>site</p>" {
 		t.Errorf("static: status %d, body %q", resp.StatusCode, body)
+	}
+}
+
+// postTest posts an exercise's files to /api/test as the page does.
+func postTest(t *testing.T, srv *httptest.Server, files map[string]string) (*http.Response, string) {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"files": files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return post(t, srv, "/api/test", string(body))
+}
+
+func TestTest(t *testing.T) {
+	srv := newTestServer(t, options{})
+	files := map[string]string{"greet.dx": "fn greet() {}\n", "greet_test.dx": "@test fn greets() {}\n"}
+	resp, body := postTest(t, srv, files)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, body %q", resp.StatusCode, body)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/wasm" {
+		t.Errorf("Content-Type %q, want application/wasm", ct)
+	}
+	if body != "greet.dx greet_test.dx " {
+		t.Errorf("body %q, want the module of both files", body)
+	}
+	if c := resp.Header.Get("X-Cache"); c != "miss" {
+		t.Errorf("X-Cache %q on a first build, want miss", c)
+	}
+	if resp, _ := postTest(t, srv, files); resp.Header.Get("X-Cache") != "hit" {
+		t.Errorf("X-Cache %q on the same files, want hit", resp.Header.Get("X-Cache"))
+	}
+	// A change to either file, or the same text under another name, is
+	// another module; a program of /api/compile is never one of these.
+	for _, other := range []map[string]string{
+		{"greet.dx": "fn greet() { 1 }\n", "greet_test.dx": files["greet_test.dx"]},
+		{"greet.dx": files["greet.dx"], "greet_test.dx": "@test fn greets() { 1 }\n"},
+		{"hello.dx": files["greet.dx"], "greet_test.dx": files["greet_test.dx"]},
+	} {
+		if resp, body := postTest(t, srv, other); resp.StatusCode != http.StatusOK || resp.Header.Get("X-Cache") != "miss" {
+			t.Errorf("changed files %v: status %d, X-Cache %q, body %q", other, resp.StatusCode, resp.Header.Get("X-Cache"), body)
+		}
+	}
+}
+
+func TestTestError(t *testing.T) {
+	srv := newTestServer(t, options{})
+	resp, body := postTest(t, srv, map[string]string{"greet.dx": "BAD\n", "greet_test.dx": "@test fn greets() {}\n"})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status %d, want 422; body %q", resp.StatusCode, body)
+	}
+	// The compiler names the file by its whole path; the page is told
+	// the file's name alone.
+	if body != "greet.dx:1:1: bad exercise\n" {
+		t.Errorf("body %q, want the compiler's diagnostic with the file's name alone", body)
+	}
+}
+
+func TestTestRefused(t *testing.T) {
+	srv := newTestServer(t, options{MaxSource: 256})
+	many := map[string]string{"x_test.dx": ""}
+	for i := 0; i < maxFiles; i++ {
+		many[fmt.Sprintf("f%d.dx", i)] = ""
+	}
+	for _, c := range []struct {
+		body   string
+		status int
+		says   string
+	}{
+		{"not json", http.StatusBadRequest, "not JSON"},
+		{`{"files": {}}`, http.StatusBadRequest, "1 to 8 files"},
+		{`{"files": {"greet.dx": "fn greet() {}"}}`, http.StatusBadRequest, "has none"},
+		{`{"files": {"../greet.dx": "", "greet_test.dx": ""}}`, http.StatusBadRequest, "not a file name"},
+		{`{"files": {"Greet.dx": "", "greet_test.dx": ""}}`, http.StatusBadRequest, "not a file name"},
+		{`{"files": {"greet.txt": "", "greet_test.dx": ""}}`, http.StatusBadRequest, "not a file name"},
+		{func() string { b, _ := json.Marshal(map[string]any{"files": many}); return string(b) }(), http.StatusBadRequest, "1 to 8 files"},
+		{`{"files": {"greet_test.dx": "` + strings.Repeat("x", 300) + `"}}`, http.StatusRequestEntityTooLarge, "larger than"},
+	} {
+		resp, body := post(t, srv, "/api/test", c.body)
+		if resp.StatusCode != c.status || !strings.Contains(body, c.says) {
+			t.Errorf("%.60s: status %d, body %q; want %d saying %q", c.body, resp.StatusCode, body, c.status, c.says)
+		}
+	}
+}
+
+func TestTestTimeout(t *testing.T) {
+	srv := newTestServer(t, options{Timeout: 200 * time.Millisecond})
+	start := time.Now()
+	resp, body := postTest(t, srv, map[string]string{"greet.dx": "SLOW\n", "greet_test.dx": ""})
+	if resp.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("status %d, want 504; body %q", resp.StatusCode, body)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the timeout took %s to answer", d)
+	}
+}
+
+// TestTestsJS checks that the page's test runner is served, and the host
+// it imports beside it.
+func TestTestsJS(t *testing.T) {
+	srv := newTestServer(t, options{})
+	for path, want := range map[string]string{
+		"/api/deox_test.js": `from "./deox_host.js"`,
+		"/api/deox_host.js": "export async function run(",
+	} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/javascript") || !strings.Contains(string(body), want) {
+			t.Errorf("%s: status %d, Content-Type %q, holds %q: %v", path, resp.StatusCode, resp.Header.Get("Content-Type"), want, strings.Contains(string(body), want))
+		}
 	}
 }

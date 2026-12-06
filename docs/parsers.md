@@ -316,7 +316,7 @@ let sum: Sum = peg.decode[Sum](tree, input)?
   the label, `List[X]` is every child with it, in order, and `bool` is
   whether there is one.
 - A **nested type** joins in with `peg.Decode`, which asks for
-  `fn Self.decode_peg(t: Tree, n: size, input: string) -> Result[Self, Error]`,
+  `fn Self.decode_peg(t: Tree, n: int, input: string) -> Result[Self, Error]`,
   written as one line that calls `peg.from_node` (a struct) or
   `peg.from_choice` (an enum), as `json.Decode` calls `from_value`.
 - An **enum** is decoded from a node whose rule is a choice of labelled

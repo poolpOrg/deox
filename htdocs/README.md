@@ -20,7 +20,8 @@ Hand-written, and committed:
 - `playground.html`, `playground.js`: write a program, run it in the
   page (see The playground, below). `presets.json`: what each example
   runs with there, its arguments, files and standard input; an example
-  not in it runs with `selftest` when it has one. `data.json` is what
+  not in it runs with `selftest` when it has one. Its `first` list is
+  the programs the menu opens with, in order. `data.json` is what
   the web snippet fetches from the page.
 - `style.css`: the look (frames with a hard shadow, dithering, the pixel
   face for headings), in light and dark.
@@ -50,7 +51,9 @@ fails when it errors or touches a hand-written file.
   tutorial and the reference show (a block tied to a file by
   `file=`, `part=` or `fails=`, as `internal/tutorial` reads them),
   and each such block gets a button that opens its program in the
-  playground, with the arguments of its first `output=` block.
+  playground, with the arguments of its first `output=` block. An
+  exercise of the course (an `exercise=` block) is in the list with
+  its tests, and its button opens both.
 - `install.sh`: a copy of the installer.
 
 Nothing on the site links to GitHub for what the repository holds;
@@ -82,6 +85,20 @@ host that runs a module in the page. The module then runs in the
 browser, with files in memory and no network, as `deox web` describes.
 Without the service the pages work and the playground says it cannot
 compile.
+
+The menu opens with "Start here": the programs Go's playground offers,
+written in deox, in its order (`presets.json`, `first`). Every other
+program follows under "More examples", in the groups and the order the
+list had: the course's exercises, `examples/`, the pages' snippets, and
+the programs of the tutorial and the reference.
+
+An exercise of the course ([docs/course.md](../docs/course.md)) opens
+from the button under its block on the course's page, or from the
+list. Its starter is in the editor and its tests are in tabs of their
+own, read only, since they are what grades it. **Run the tests** sends
+both to `api/test`, which runs `deox web -test` on them, and the page
+runs each test in a fresh instance of the module with
+`api/deox_test.js`, printing what `deox test` prints.
 
 To try it locally, with a `deox` on `PATH` that can build for
 wasi/wasm32 (clang with the wasm32 target and `wasm-ld`, a wasi-libc
@@ -119,7 +136,19 @@ and checks that the examples shown as refused are still refused with the
 message the page prints. A snippet named `*_wasi.dx` is checked for
 `wasi/wasm32` alone, with the JavaScript module beside it.
 
-The samples on `index.html` and the benchmark figures on both pages are
-copied by hand from `examples/`, `docs/tutorial/` and
-`bench/RESULTS.md`; so are the figures on `security.html` and
-`performance.html`. Update them when those change.
+The samples under "A taste" on `index.html` are excerpts too, of
+`examples/` and `docs/tutorial/code/`: `data-parts` on a block says its
+runs of lines, between blank lines, are each an excerpt, so a block can
+show a few declarations of a longer file. `build.py` compares every
+excerpt with its file on each build and fails on one that has drifted,
+so a change to an example that a page shows fails the pull request that
+makes it, in the `prose` job.
+
+`check.py` also runs the programs `presets.json` lists under `first`,
+which the playground's menu opens with, and holds each to the output
+written there.
+
+The hero's terminal on `index.html` and the benchmark figures on both
+pages are copied by hand from `examples/` and `bench/RESULTS.md`; so
+are the figures on `security.html` and `performance.html`. Update them
+when those change.

@@ -1326,7 +1326,10 @@ fallback  or
   calls on the type: `i8.truncate(x)` chops bits; `u8.saturate(x)` clamps,
   and takes a float too; `x as f64` and `x as int` cross between integers
   and floats under the rules of §4.4. `b as u64` of a `bool` is 0 or 1;
-  the way back is `x != 0`.
+  the way back is `x != 0`. `xs as []f64` views a `[]float` as a
+  `[]f64`, and `xs as []i64` a `[]int`, either way and for free;
+  `&(w as []f64)` passes a mutable slice `w` to a `mut []f64`
+  parameter. No other slices convert.
 
 ## 15. Closures
 

@@ -35,6 +35,7 @@ GitHub's anchors, paragraphs, fenced and indented code, lists, tables,
 block quotes, and the inline forms.
 """
 import html
+import importlib.util
 import json
 import os
 import re
@@ -149,6 +150,9 @@ FENCE = re.compile(r"^(\s*)(`{3,})\s*(\S*)(.*)$")
 # (internal/tutorial): the whole file, a run of its lines, or a file that
 # must not check.
 TIED = re.compile(r"\b(file|part|fails)=(\S+\.dx)\b")
+# An exercise of the course (docs/course.md): the block is its starter,
+# and the playground opens the starter with the exercise's tests.
+EXERCISE = re.compile(r"\bexercise=(\S+)")
 HEAD = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 LIST = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
@@ -287,6 +291,13 @@ class Markdown:
     def run_button(self, lang, info):
         """A button under a block tied to a program the playground offers,
         which opens that program there."""
+        e = EXERCISE.search(info) if lang == "dx" else None
+        if e:
+            entry = self.site.exercises.get(os.path.normpath(os.path.join(self.srcdir, e.group(1))))
+            if not entry or not entry["wasm"]:
+                return ""
+            href = os.path.relpath("playground.html", self.outdir or ".") + "?example=" + entry["file"]
+            return f'\n<p class="actions run"><a class="btn btn-small" href="{esc(href)}">Do this exercise in the playground</a></p>'
         m = TIED.search(info) if lang == "dx" else None
         if not m:
             return ""
@@ -401,6 +412,7 @@ class Site:
         self.done = set()
         self.warnings = []
         self.programs = {}  # examples/index.json's entries by repository path
+        self.exercises = {}  # its exercises' entries by their directory
 
     def out_path(self, path):
         """Where a repository path is rendered, relative to htdocs/."""
@@ -576,7 +588,7 @@ def presets():
     shared = data.get("shared", {})
     out = {}
     for path, p in data.items():
-        if path in ("_", "shared"):
+        if path in ("_", "shared", "first"):
             continue
         files = {name: shared[name] for name in p.get("use", [])}
         files.update(p.get("files", {}))
@@ -588,6 +600,13 @@ def presets():
             preset["why"] = p.get("why", "")
         out[path] = preset
     return out
+
+
+def first_programs():
+    """presets.json's "first": the programs the playground's menu opens
+    with, in order, each with the title the menu shows."""
+    with open(os.path.join(HTDOCS, "presets.json"), encoding="utf-8") as f:
+        return {p["file"]: (n, p["title"]) for n, p in enumerate(json.load(f).get("first", []), 1)}
 
 
 def doc_programs():
@@ -632,10 +651,42 @@ def doc_programs():
     return progs
 
 
+def doc_exercises():
+    """The exercises the course's pages show (exercise= on a dx fence,
+    internal/tutorial): each directory with its page's title, its starter
+    and its tests, as repository paths."""
+    out = {}
+    for dirpath, dirs, files in os.walk(os.path.join(ROOT, "docs")):
+        dirs.sort()
+        for f in sorted(files):
+            if not f.endswith(".md"):
+                continue
+            title = None
+            with open(os.path.join(dirpath, f), encoding="utf-8") as fh:
+                for line in fh:
+                    h = HEAD.match(line)
+                    if h and len(h.group(1)) == 1 and title is None:
+                        title = re.sub(r"[`*_]", "", h.group(2))
+                    m = FENCE.match(line)
+                    if not m or m.group(3) != "dx":
+                        continue
+                    e = EXERCISE.search(m.group(4))
+                    if not e:
+                        continue
+                    d = os.path.normpath(os.path.relpath(os.path.join(dirpath, e.group(1)), ROOT))
+                    names = sorted(n for n in os.listdir(os.path.join(ROOT, d)) if n.endswith(".dx"))
+                    starters = [os.path.join(d, n) for n in names if not n.endswith("_test.dx")]
+                    tests = [os.path.join(d, n) for n in names if n.endswith("_test.dx")]
+                    if len(starters) == 1 and tests:
+                        out[d] = {"title": title or f[:-3], "file": starters[0], "tests": tests}
+    return out
+
+
 def build_examples(site):
     """examples/index.json: what the playground offers, whether each
     program builds for the browser (wasi/wasm32), and its preset."""
     given = presets()
+    first = first_programs()
     files = sorted(os.listdir(os.path.join(ROOT, "examples")))
     programs = []
     for name in files:
@@ -665,6 +716,10 @@ def build_examples(site):
                 # Shown failing to check: the playground prints the same
                 # error, which is the point of the block.
                 entry.update(wasm=True, fails=True)
+        if path in first:
+            # One of the programs the menu opens with: its place there,
+            # and the title it has there.
+            entry["first"], entry["title"] = first.pop(path)
         if path in given:
             entry["preset"] = given.pop(path)
             if entry["preset"].get("browser") is False:
@@ -677,7 +732,18 @@ def build_examples(site):
         site.programs[path] = entry
         if not path.startswith("htdocs/"):
             site.add(path)
-    for path in given:
+    for d, ex in doc_exercises().items():
+        # An exercise is built with its tests (deox web -test): what the
+        # browser must take is the package, starter and tests together.
+        r = subprocess.run([site.deox, "check", "-target", "wasi/wasm32", d], cwd=ROOT, capture_output=True, text=True)
+        entry = {"name": os.path.basename(d), "file": ex["file"], "tests": ex["tests"], "title": ex["title"],
+                 "wasm": r.returncode == 0, "kind": "exercise"}
+        index.append(entry)
+        site.programs[ex["file"]] = entry
+        site.exercises[d] = entry
+        for path in [ex["file"]] + ex["tests"]:
+            site.add(path)
+    for path in list(given) + list(first):
         site.warnings.append(f"presets.json names {path}, which is not an example")
     site.write("examples/index.json", json.dumps(index, indent=1) + "\n")
     return index
@@ -724,12 +790,20 @@ def main():
                 with open(os.path.join(dirpath, f), encoding="utf-8") as fh:
                     for m in re.finditer(re.escape(GITHUB) + r"/(?:blob|tree)/[^\"'\s)]*", fh.read()):
                         left.append(f"{os.path.relpath(os.path.join(dirpath, f), HTDOCS)}: {m.group(0)}")
+    # The code the hand-written pages show is still in the files they
+    # took it from (check.py, which this file sits beside).
+    spec = importlib.util.spec_from_file_location("check", os.path.join(HTDOCS, "check.py"))
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    drifted = check.excerpts()[0]
     for w in sorted(set(site.warnings)):
         print("WARN", w)
     for l in sorted(set(left)):
         print("LEFT", l)
     print(f"{packages} packages under std/, {len(site.done)} pages, {sum(e['wasm'] for e in examples)}/{len(examples)} programs build for the browser, "
           f"{len(set(site.warnings))} warnings, {len(set(left))} links left to GitHub")
+    if drifted:
+        sys.exit("build.py: the pages show code that is no longer in its file; update the page or the file:\n" + "\n".join(drifted))
 
 
 if __name__ == "__main__":
