@@ -7,6 +7,10 @@
 
 import "ffi"
 
+/// The backend streams run on here: "", since this system has none
+/// written; "alsa", "coreaudio" and "aaudio" are the others.
+pub fn backend() -> string => ""
+
 fn start(d: *mut Driver, cfg: Config) -> ()! {
     return Err(Error.Unsupported(why: "no audio backend on this system: ALSA on Linux, CoreAudio on macOS and AAudio on Android are the ones written"))
 }
