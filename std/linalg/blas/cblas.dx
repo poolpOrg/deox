@@ -41,9 +41,9 @@ extern "c" fn dsyev_(
     work: *mut f64, lwork: *ffi.c_int, info: *mut ffi.c_int, jobz_len: int, uplo_len: int,
 )
 extern "c" fn dgeev_(
-    jobvl: *ffi.c_char, jobvr: *ffi.c_char,   n: *ffi.c_int,    a: *mut f64,     lda: *ffi.c_int,  wr: *mut f64,
-    wi: *mut f64,       vl: *mut f64,         ldvl: *ffi.c_int, vr: *mut f64,    ldvr: *ffi.c_int, work: *mut f64,
-    lwork: *ffi.c_int,  info: *mut ffi.c_int, jobvl_len: int,  jobvr_len: int,
+    jobvl: *ffi.c_char, jobvr: *ffi.c_char,   n: *ffi.c_int,    a: *mut f64,    lda: *ffi.c_int,  wr: *mut f64,
+    wi: *mut f64,       vl: *mut f64,         ldvl: *ffi.c_int, vr: *mut f64,   ldvr: *ffi.c_int, work: *mut f64,
+    lwork: *ffi.c_int,  info: *mut ffi.c_int, jobvl_len: int,   jobvr_len: int,
 )
 
 /// Whether this build calls BLAS and LAPACK: true in a build with

@@ -155,7 +155,7 @@ fn bdf_cases() -> List[BdfCase] {
         if w[0] == "case" {
             c = BdfCase{
                 name: w[1].copy(), rtol: bnum(w[3]), atol: bnum(w[4]), t1: bnum(w[5]), n: bnum(w[6]) as int, every: bnum(w[7]) as int,
-                steps: 0,          nfev: 0,          njev: 0,          nlu: 0,         last: List[f64](),     lines: List[List[f64]](),
+                steps: 0,          nfev: 0,          njev: 0,          nlu: 0,         last: List[f64](),    lines: List[List[f64]](),
             }
         } else if w[0] == "steps" {
             c.steps = xs[0] as int
