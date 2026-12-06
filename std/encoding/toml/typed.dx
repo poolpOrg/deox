@@ -89,7 +89,7 @@ fn string_text(s: string) -> string {
     return sb
 }
 
-fn date_text(d: time.Date) -> string => Datetime{ kind: Offset, date: d.copy() }.format()
+fn date_text(d: time.Date) -> string => Datetime{ kind: Offset, date: d }.format()
 
 fn array_text(texts: List[string]) -> string {
     let mut sb = ""
@@ -105,7 +105,7 @@ fn array_text(texts: List[string]) -> string {
 // The header of the table key in the table out is in, which the lines
 // after it go into until leave.
 fn enter(out: mut Writer, key: string, aot: bool) {
-    out.path.push(key.copy())
+    out.path.push(key)
     write_header(out.path, aot, &out.out)
 }
 
@@ -201,7 +201,7 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Datetime | 
                 }
                 Value             => {
                     if is_section(f.get(v)) {
-                        out.path.push(key.copy())
+                        out.path.push(key)
                         match f.get(v) {
                             Table(sub) => {
                                 write_header(out.path, false, &out.out)
@@ -240,7 +240,7 @@ pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | tim
 /// Mismatch that names its path from v, "owner.dob", and its line.
 pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -> T! {
     let t = match v {
-        Table(t) => t.copy()
+        Table(t) => t
         _        => return Err(Mismatch(path: "", line: 0, msg: f"is {kind(v)} where a table was wanted"))
     }
     return Ok(T{
@@ -319,7 +319,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Datetime |
 // The value of key in t, or None when it has none.
 fn member(t: Table, key: string) -> Value? {
     return match t.get(key) {
-        Some(x) => Some(x.copy())
+        Some(x) => Some(x)
         None    => None
     }
 }
@@ -342,17 +342,15 @@ fn kind(v: Value) -> string {
     }
 }
 
-fn missing(path: string, line: int) -> Error {
-    return Mismatch(path: path.copy(), line: line, msg: "is missing")
-}
+fn missing(path: string, line: int) -> Error => Mismatch(path: path, line: line, msg: "is missing")
 
 fn wrong(path: string, line: int, v: Value, want: string) -> Error {
-    return Mismatch(path: path.copy(), line: line, msg: f"is {kind(v)} where {want} was wanted")
+    return Mismatch(path: path, line: line, msg: f"is {kind(v)} where {want} was wanted")
 }
 
 // The error e, met at path inside a key on line: the line the inner key
 // is on when known, else line.
-fn within(path: string, line: int, e: own Error) -> Error {
+fn within(path: string, line: int, e: Error) -> Error {
     return match own e {
         Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
         other                    => other
@@ -362,7 +360,7 @@ fn within(path: string, line: int, e: own Error) -> Error {
 fn present(raw: Value?, path: string, line: int) -> Value! {
     if path == "-" { return Err(Mismatch(path: "-", line: 0, msg: "is a field left out by its toml tag, and only an Option or a List can be decoded without a key")) }
     return match raw {
-        Some(x) => Ok(x.copy())
+        Some(x) => Ok(x)
         None    => Err(missing(path, line))
     }
 }
@@ -371,7 +369,7 @@ fn elements(raw: Value?, path: string, line: int) -> List[Value]! {
     return match raw {
         None    => Ok([Value][])
         Some(x) => match x {
-            Array(xs) => Ok(xs.copy())
+            Array(xs) => Ok(xs)
             _         => Err(wrong(path, line, x, "an array"))
         }
     }
@@ -395,7 +393,7 @@ fn want_f64(raw: Value?, path: string, line: int) -> f64! {
     return match x.as_float() {
         Some(f) => Ok(f)
         None    => match x {
-            Integer(n) => Err(Mismatch(path: path.copy(), line: line, msg: f"is {n}, which an f64 does not hold exactly"))
+            Integer(n) => Err(Mismatch(path: path, line: line, msg: f"is {n}, which an f64 does not hold exactly"))
             _          => Err(wrong(path, line, x, "a float"))
         }
     }
@@ -412,7 +410,7 @@ fn want_bool(raw: Value?, path: string, line: int) -> bool! {
 fn want_string(raw: Value?, path: string, line: int) -> string! {
     let x = present(raw, path, line)?
     return match x {
-        String(s) => Ok(s.copy())
+        String(s) => Ok(s)
         _         => Err(wrong(path, line, x, "a string"))
     }
 }
@@ -420,7 +418,7 @@ fn want_string(raw: Value?, path: string, line: int) -> string! {
 fn want_datetime(raw: Value?, path: string, line: int) -> Datetime! {
     let x = present(raw, path, line)?
     return match x {
-        Datetime(d) => Ok(d.copy())
+        Datetime(d) => Ok(d)
         _           => Err(wrong(path, line, x, "a date or a time"))
     }
 }
@@ -428,7 +426,7 @@ fn want_datetime(raw: Value?, path: string, line: int) -> Datetime! {
 fn want_date(raw: Value?, path: string, line: int) -> time.Date! {
     let d = want_datetime(raw, path, line)?
     return match d.kind {
-        Offset => Ok(d.date.copy())
+        Offset => Ok(d.date)
         _      => Err(wrong(path, line, Datetime(d), "an offset date-time"))
     }
 }

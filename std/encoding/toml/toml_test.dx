@@ -10,10 +10,10 @@ fn show(v: Value) -> string {
 
 // The value at a dotted path of keys, which must be there.
 fn dig(v: Value, path: string) -> Value {
-    let mut cur = v.copy()
+    let mut cur = v
     for k in strings.split(path, ".") {
         let next = match cur.get(k) {
-            Some(x) => x.copy()
+            Some(x) => x
             None    => panic(f"no {k} in {path}")
         }
         cur = next

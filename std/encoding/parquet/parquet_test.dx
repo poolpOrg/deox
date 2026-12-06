@@ -23,18 +23,18 @@ import "strings"
 
 fn files() -> List[(string, string)] {
     let mut out = [(string, string)][]
-    out.push(("none-v1", f_none_v1.copy()))
-    out.push(("none-v2", f_none_v2.copy()))
-    out.push(("snappy-v1", f_snappy_v1.copy()))
-    out.push(("snappy-v2", f_snappy_v2.copy()))
-    out.push(("gzip-v1", f_gzip_v1.copy()))
-    out.push(("gzip-v2", f_gzip_v2.copy()))
-    out.push(("zstd-v1", f_zstd_v1.copy()))
-    out.push(("zstd-v2", f_zstd_v2.copy()))
-    out.push(("lz4-v1", f_lz4_v1.copy()))
-    out.push(("lz4-v2", f_lz4_v2.copy()))
-    out.push(("plain-v1", f_plain_v1.copy()))
-    out.push(("plain-v2", f_plain_v2.copy()))
+    out.push(("none-v1", f_none_v1))
+    out.push(("none-v2", f_none_v2))
+    out.push(("snappy-v1", f_snappy_v1))
+    out.push(("snappy-v2", f_snappy_v2))
+    out.push(("gzip-v1", f_gzip_v1))
+    out.push(("gzip-v2", f_gzip_v2))
+    out.push(("zstd-v1", f_zstd_v1))
+    out.push(("zstd-v2", f_zstd_v2))
+    out.push(("lz4-v1", f_lz4_v1))
+    out.push(("lz4-v2", f_lz4_v2))
+    out.push(("plain-v1", f_plain_v1))
+    out.push(("plain-v2", f_plain_v2))
     return out
 }
 
@@ -98,11 +98,11 @@ fn expected() -> Map[string, List[string]] {
     for line in strings.split(values, "\n") {
         if line.len() > 0 {
             let tab = strings.index(line, "\t") or panic(line)
-            let name = line[0..tab].copy()
-            let mut v = line[tab + 1..].copy()
+            let name = line[0..tab]
+            let mut v = line[tab + 1..]
             if (name == "f32" || name == "f64") && v != "null" { v = f"{f64.to_bits(strings.parse_float(v) or panic(v))}" }
-            if !out.contains(name) { out.insert(name.copy(), [string][]) }
-            discard out.update(name, fn(xs) { xs.push(v.copy()) })
+            if !out.contains(name) { out.insert(name, [string][]) }
+            discard out.update(name, fn(xs) { xs.push(v) })
         }
     }
     return out
@@ -196,7 +196,7 @@ fn reads_without_panic(data: string) {
         }
     }
     // Every byte of a footer, and of a page, changed in turn.
-    let base = f_snappy_v2.copy()
+    let base = f_snappy_v2
     let n = base.len()
     let footer = n - 8 - (base[n - 8] as int | (base[n - 7] as int) << 8)
     let mut g = footer

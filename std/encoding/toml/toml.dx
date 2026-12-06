@@ -64,8 +64,8 @@ pub fn (t: mut Table) insert(key: string, v: own Value) {
         }
         None    => { }
     }
-    t.index.insert(key.copy(), t.names.len())
-    t.names.push(key.copy())
+    t.index.insert(key, t.names.len())
+    t.names.push(key)
     t.vals.push(v)
     t.lines.push(0)
 }
@@ -82,7 +82,7 @@ pub fn (t: Table) get(key: string) -> borrow Value? {
 pub fn (t: Table) len() -> int => t.names.len()
 
 /// The keys, in order.
-pub fn (t: Table) keys() -> List[string] => t.names.copy()
+pub fn (t: Table) keys() -> List[string] => t.names
 
 /// The line of the document that defines key, from 1; 0 when the table
 /// was not parsed or has no such key.
@@ -169,7 +169,7 @@ pub fn (v: Value) len() -> int {
 /// A copy of the text of a String; None for anything else.
 pub fn (v: Value) as_string() -> string? {
     return match v {
-        String(s) => Some(s.copy())
+        String(s) => Some(s)
         _         => None
     }
 }
@@ -203,7 +203,7 @@ pub fn (v: Value) as_bool() -> bool? {
 /// The value of a Datetime; None for anything else.
 pub fn (v: Value) as_datetime() -> Datetime? {
     return match v {
-        Datetime(d) => Some(d.copy())
+        Datetime(d) => Some(d)
         _           => None
     }
 }
@@ -231,7 +231,7 @@ fn place(s: string, at: int) -> (int, int) {
 
 fn fail[T](s: string, at: int, msg: string) -> T! {
     let (line, col) = place(s, at)
-    return Err(Syntax(line: line, column: col, at: at, msg: msg.copy()))
+    return Err(Syntax(line: line, column: col, at: at, msg: msg))
 }
 
 fn too_deep[T](s: string, at: int) -> T! {
@@ -291,8 +291,8 @@ fn child(nodes: List[Node], t: int, key: string) -> int? {
 
 fn add_child(nodes: mut List[Node], t: int, key: string, kid: int) {
     let n = nodes[t].names.len()
-    nodes[t].index.insert(key.copy(), n)
-    nodes[t].names.push(key.copy())
+    nodes[t].index.insert(key, n)
+    nodes[t].names.push(key)
     nodes[t].kids.push(kid)
 }
 
@@ -349,7 +349,7 @@ fn close(nodes: mut List[Node], i: int) {
 
 fn to_value(nodes: List[Node], i: int) -> Value {
     let n = nodes.get(i) or return Value.Bool(false)
-    if n.how == n_scalar { return n.leaf.copy() }
+    if n.how == n_scalar { return n.leaf }
     if n.how == n_aot || n.how == n_static {
         let mut xs = [Value][]
         for k in n.kids { xs.push(to_value(nodes, k)) }
@@ -359,8 +359,8 @@ fn to_value(nodes: List[Node], i: int) -> Value {
     for j in 0..n.names.len() {
         let k = n.kids.get(j) or 0
         let name = n.names.get(j) or ""
-        t.index.insert(name.copy(), j)
-        t.names.push(name.copy())
+        t.index.insert(name, j)
+        t.names.push(name)
         t.vals.push(to_value(nodes, k))
         t.lines.push(line_of(nodes, k))
     }
@@ -521,7 +521,7 @@ fn literal_string(s: string, pos: mut int) -> string! {
         let c = s[pos]
         if c == '\'' {
             pos += 1
-            return Ok(s[from..pos - 1].copy())
+            return Ok(s[from..pos - 1])
         }
         if is_control(c) { return fail(s, pos, "a control character in a literal string") }
         pos += 1
@@ -637,7 +637,7 @@ fn simple_key(s: string, pos: mut int) -> string! {
     let start = pos
     while pos < s.len() && is_bare(s[pos]) { pos += 1 }
     if pos == start { return fail(s, pos, "expected a key: letters, digits, _ and -, or a quoted string") }
-    return Ok(s[start..pos].copy())
+    return Ok(s[start..pos])
 }
 
 // A key, its parts joined by dots, with white space around the dots.
@@ -694,7 +694,7 @@ fn is_digit_of(b: u8, base: int) -> bool {
 
 // An integer or a float, the token from pos to end.
 fn number(s: string, start: int, end: int) -> Value! {
-    let tok = s[start..end].copy()
+    let tok = s[start..end]
     if tok == "inf" || tok == "+inf" { return Ok(Float(1.0 / 0.0)) }
     if tok == "-inf" { return Ok(Float(-1.0 / 0.0)) }
     if tok == "nan" || tok == "+nan" || tok == "-nan" { return Ok(Float(0.0 / 0.0)) }
@@ -713,7 +713,7 @@ fn number(s: string, start: int, end: int) -> Value! {
     let int_part = digits(s, i, j, 10) or return fail(s, start, f"{tok} is not a number TOML has")
     if int_part.len() > 1 && int_part[0] == '0' { return fail(s, start, f"{tok} has a leading zero, which TOML does not allow") }
     if j == end {
-        let text = if neg { "-" + int_part } else { int_part.copy() }
+        let text = if neg { "-" + int_part } else { int_part }
         let n = strings.parse_int(text) or return fail(s, start, f"{tok} is outside the range of a 64-bit integer")
         return Ok(Integer(n as i64))
     }
@@ -859,7 +859,7 @@ fn scalar(s: string, pos: mut int) -> Value! {
         pos += 1
     }
     if pos == start { return fail(s, pos, "expected a value") }
-    let word = s[start..pos].copy()
+    let word = s[start..pos]
     if word == "true" { return Ok(Bool(true)) }
     if word == "false" { return Ok(Bool(false)) }
     if is_digit(c) || c == '+' || c == '-' || word == "inf" || word == "nan" { return number(s, start, pos) }
@@ -1097,6 +1097,6 @@ pub fn parse(s: string) -> Value! {
 // The first n parts of a key.
 fn prefix(parts: List[string], n: int) -> List[string] {
     let mut out = [string][]
-    for i in 0..n { out.push((parts.get(i) or "").copy()) }
+    for i in 0..n { out.push((parts.get(i) or "")) }
     return out
 }

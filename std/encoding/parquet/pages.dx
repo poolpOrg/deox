@@ -58,7 +58,7 @@ fn (v: mut Vals) push_from(src: Vals, j: int, rep: int) {
     } else if rep == rep_wide {
         v.wide.push(src.wide[j])
     } else {
-        v.text.push(src.text[src.offsets[j] as int..src.offsets[j + 1] as int].copy())
+        v.text.push(src.text[src.offsets[j] as int..src.offsets[j + 1] as int])
         v.offsets.push(v.text.len() as u32)
     }
     v.n += 1
@@ -317,7 +317,7 @@ struct Sink {
 }
 
 fn sink(c: Column) -> Sink {
-    return Sink{ col: c.copy(), rep: rep_of(c), out: vals(), dict: vals(), has_dict: false, valid: [bool][], nulls: 0, n: 0 }
+    return Sink{ col: c, rep: rep_of(c), out: vals(), dict: vals(), has_dict: false, valid: [bool][], nulls: 0, n: 0 }
 }
 
 // The values of a page: defs says, for each of its rows, whether it
