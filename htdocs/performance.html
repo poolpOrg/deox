@@ -134,7 +134,7 @@
     let leaf = a.make(Node{ value: 1, left: None, right: None })
     let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
     print(f&quot;{sum(root)}&quot;)
-}  // the whole tree is released here, in one go</pre><p class="figure"><b>binarytrees over arenas</b>: 172.8 ms and 20 MiB, against 701.2 ms and 34 MiB for C. <b>A Lisp over arenas</b>: 90.4 ms against 218.4 over counted boxes, at twice the memory, 176 MiB against 78: an arena keeps every temporary until it is reset.</p><p class="src">Source: <a href="docs/arenas.html">docs/arenas.md</a> · <a href="std/arena.html">std/arena</a> · <a href="bench/RESULTS.html#2026-11-28-a-lisp-over-arenas">bench/RESULTS.md, a Lisp over arenas</a></p></li>
+}  // the whole tree is released here, in one go</pre><p class="figure"><b>binarytrees over arenas</b>: 172.8 ms and 20 MiB, against 701.2 ms and 34 MiB for C. <b>A Lisp over arenas</b>: 90.4 ms against 218.4 over counted boxes, at twice the memory, 176 MiB against 78: an arena keeps every temporary until it is reset.</p><p class="src">Source: <a href="docs/arenas.html">docs/arenas.md</a> · <a href="docs/chapters/arenas.html">the arenas chapter</a> · <a href="std/arena.html">std/arena</a> · <a href="bench/RESULTS.html#2026-11-28-a-lisp-over-arenas">bench/RESULTS.md, a Lisp over arenas</a></p></li>
   </ul>
 </section>
 
@@ -160,7 +160,7 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     while i + 8 &lt;= xs.len() &amp;&amp; i + 8 &lt;= ys.len() {
         acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
         i += 8
-    }</pre><p><code>bench/mandelbrot/simd</code> counts four pixels at once: on an Apple M5 under load, 246 ms against the scalar program's 879 under the C backend, and 4.5 times C's speed. <code>bench/nbody/simd</code> gains nothing: three coordinates in four lanes waste one, and a strict IEEE <code>sqrt</code> rules out the approximation that would win.</p><p class="src">Source: <a href="docs/simd.html">docs/simd.md</a> · <a href="bench/RESULTS.html#2026-11-29-mandelbrot-and-nbody-over-simd">bench/RESULTS.md, mandelbrot and nbody over Simd</a></p></li>
+    }</pre><p><code>bench/mandelbrot/simd</code> counts four pixels at once: on an Apple M5 under load, 246 ms against the scalar program's 879 under the C backend, and 4.5 times C's speed. <code>bench/nbody/simd</code> gains nothing: three coordinates in four lanes waste one, and a strict IEEE <code>sqrt</code> rules out the approximation that would win.</p><p class="src">Source: <a href="docs/simd.html">docs/simd.md</a> · <a href="docs/chapters/simd.html">the simd chapter</a> · <a href="bench/RESULTS.html#2026-11-29-mandelbrot-and-nbody-over-simd">bench/RESULTS.md, mandelbrot and nbody over Simd</a></p></li>
 <li class="claim"><h4>Code chosen by the CPU it runs on.</h4><p><code>-cpu=x86-64-v3</code> builds for a level of x86-64, and <code>@clones("x86-64-v2", "x86-64-v3", "x86-64-v4")</code> compiles a function for each and picks one at run time. A <code>wasi/wasm32</code> build gets <code>simd128</code>. ChaCha20 runs four blocks at once on NEON and SSE2.</p><p class="src">Source: <a href="docs/simd.html#how-it-would-be-built">docs/simd.md, steps 6 to 9</a></p></li>
 <li class="claim"><h4>A matrix product on the GPU, written in deox.</h4><p>A <code>@kernel</code> function in workgroups of 256, each a 16 by 16 block of the product through two tiles of shared memory, is compiled to SPIR-V and run through Vulkan. <code>gpu.cpu()</code> runs the same kernel as the reference: at 256 by 256 the device's product equals it bit for bit.</p><div class="tbl"><table>
 <thead><tr><th>n by n, ms</th><th>Simd, processor</th><th>Radeon 8060S</th></tr></thead>
@@ -168,7 +168,7 @@ fn dot(xs: []f32, ys: []f32) -&gt; f32 {
 <tr><td>512</td><td class="worst">37</td><td class="best">1</td></tr>
 <tr><td>1024</td><td class="worst">252</td><td class="best">12</td></tr>
 <tr><td>2048</td><td class="worst">1751</td><td class="best">94</td></tr>
-</tbody></table></div><p class="figure">2026-11-29, an AMD Ryzen AI Max and its Radeon 8060S under RADV, on Linux; the device's best of three dispatches, without the uploads, against std/tensor's <code>Simd</code> kernel.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-29-a-matrix-product-on-a-gpu-through-workgroups">bench/RESULTS.md, a matrix product on a GPU</a> · <a href="docs/gpu.html#how-it-would-be-built">docs/gpu.md, step 7</a></p></li>
+</tbody></table></div><p class="figure">2026-11-29, an AMD Ryzen AI Max and its Radeon 8060S under RADV, on Linux; the device's best of three dispatches, without the uploads, against std/tensor's <code>Simd</code> kernel.</p><p class="src">Source: <a href="bench/RESULTS.html#2026-11-29-a-matrix-product-on-a-gpu-through-workgroups">bench/RESULTS.md, a matrix product on a GPU</a> · <a href="docs/gpu.html#how-it-would-be-built">docs/gpu.md, step 7</a> · <a href="docs/chapters/kernels.html">the kernels chapter</a></p></li>
 <li class="claim"><h4>A model trained on the GPU.</h4><p><code>std/tensor/device</code> runs a tensor's element-wise operations, broadcast as the host's are, its sums and <code>matmul</code> as <code>@kernel</code> functions, and the gradient tape runs over it or over the processor's tensors. A perceptron trained 40 steps from the same weights has the host's loss at every step, within 1e-3. Small, the device loses, a step being some forty dispatches; it wins from a few million multiplications a step.</p><div class="tbl"><table>
 <thead><tr><th>batch, hidden</th><th>processor, ms a step</th><th>Radeon 8060S</th></tr></thead>
 <tbody>
@@ -205,7 +205,7 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
     frame: u40
     _: u11
     no_execute: bool
-}</pre><p class="src">Source: <a href="SPEC.html#35-bit-field-structs">SPEC §3.5</a> · <a href="docs/layout.html">docs/layout.md, steps 1 to 3</a></p></li>
+}</pre><p class="src">Source: <a href="SPEC.html#35-bit-field-structs">SPEC §3.5</a> · <a href="docs/layout.html">docs/layout.md, steps 1 to 3</a> · <a href="docs/chapters/layout.html">the layout chapter</a></p></li>
 <li class="claim"><h4>Reflection unrolled.</h4><p><code>json.decode[T]</code> and <code>rows.scan[T]()</code> loop over a struct's fields at compile time, so nothing is looked up by name when the program runs.</p><p class="src">Source: <a href="docs/reflection.html">docs/reflection.md</a></p></li>
   </ul>
 </section>
