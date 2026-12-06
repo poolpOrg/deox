@@ -13,15 +13,15 @@ fn main() {
     let c: int = 1 << 40
     let n: int = 3
     let d: int = -1
-    print(f"{a} {b} {c} {n} {d}")
-    print(f"a u8 holds {u8.min} to {u8.max}; i64.max is {i64.max}")
+    println(f"{a} {b} {c} {n} {d}")
+    println(f"a u8 holds {u8.min} to {u8.max}; i64.max is {i64.max}")
 
     // Floats, booleans and runes.
     let pi: f64 = 3.14159
     let half: f32 = 0.5
     let yes = true
     let r = 'é'
-    print(f"{pi:.2f} {half} {yes && !false} {r} is U+{r as u32:04X}")
+    println(f"{pi:.2f} {half} {yes && !false} {r} is U+{r as u32:04X}")
 
     // Text: string is immutable bytes, string builds one, bytes is not text.
     let s = "héllo"
@@ -29,18 +29,18 @@ fn main() {
     sb.push(s)
     sb.push_rune('!')
     let raw = strings.to_bytes(s)
-    print(f"{s.len()} bytes, {sb}, the first is {raw[0]}")
+    println(f"{s.len()} bytes, {sb}, the first is {raw[0]}")
 
     // Arrays, slices and tuples.
     let grid: [3]int = [1, 2, 3]
     let middle: []int = grid[1..3]
     let pair: (string, int) = ("age", 36)
-    print(f"{grid.len()} {middle.len()} {middle[0]} {pair.0}={pair.1}")
+    println(f"{grid.len()} {middle.len()} {middle[0]} {pair.0}={pair.1}")
 
     // Absence and failure are types.
     let maybe: Option[int] = None
     let parsed: Result[int, string] = Ok(7)
-    print(f"{maybe or -1} {parsed or 0}")
+    println(f"{maybe or -1} {parsed or 0}")
 
     // Collections from the prelude.
     let mut ages = [string, int]{}
@@ -48,23 +48,23 @@ fn main() {
     let mut tags = [string]{}
     discard tags.insert("math")
     let squares = List.filled(4, 0)
-    print(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
+    println(f"{ages["ada"]} {tags.contains("math")} {squares.len()}")
 
     // A counted handle: two owners of one list.
     let shared = ref List.filled(3, 1)
     let other = shared.copy()
-    print(f"{other.len()} elements, seen through two handles")
+    println(f"{other.len()} elements, seen through two handles")
 
     // Functions are values.
-    print(f"{twice(inc, 5)} {twice(fn(x) => x * 3, 2)}")
+    println(f"{twice(inc, 5)} {twice(fn(x) => x * 3, 2)}")
 
     // A named type converts both ways, and only on request.
     let t: Celsius = 21.5
-    print(f"{t as f64 + 0.5}")
+    println(f"{t as f64 + 0.5}")
 
     // Default values are asked for.
     let zero = int()
     let blank = [4]u8{}
     let nobody = [string][]
-    print(f"{zero} {blank[3]} {nobody.len()}")
+    println(f"{zero} {blank[3]} {nobody.len()}")
 }

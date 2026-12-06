@@ -10,7 +10,7 @@ fn wrap[T](v: own T) -> Option[T] {
 fn main() {
     let w: Result[int, string] = Err("fine")
     match w {
-        Err(s) => print(s)
+        Err(s) => println(s)
         Ok(_)  => { }
     }
     let q = wrap(3)
@@ -22,10 +22,10 @@ fn main() {
 // A subject or a discard whose type is said in full is not open.
 fn subjects() {
     match Some(1) {
-        Some(n) => print(f"{n}")
+        Some(n) => println(f"{n}")
         None    => { }
     }
     let r: Result[int, string] = Err("e")
-    if let Err(s) = r { print(s) }
+    if let Err(s) = r { println(s) }
     discard Some(1)
 }

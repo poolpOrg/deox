@@ -6,7 +6,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 struct M {
     a: Noisy
@@ -28,24 +28,24 @@ fn boom(n: int) -> int {
 fn work(h: ref mut M, k: ref mut M, n: int) -> int {
     onexit {
         let name = h.a.name
-        print(f"defer sees {name} {k.n}")
+        println(f"defer sees {name} {k.n}")
         for it in h.items {
-            print(f"defer item {it}")
+            println(f"defer item {it}")
         }
         match h.items.get(0) {
-            Some(s) => print(f"defer first {s}")
+            Some(s) => println(f"defer first {s}")
             None    => { }
         }
     }
     let b = k.a.name
-    print(f"work {b}")
+    println(f"work {b}")
     return boom(n)
 }
 
 fn main() {
     let h = mk(1)
     let k = mk(2)
-    print(f"{work(h, k, 0)}")
-    print(f"{work(h, h, 0)}")
-    print(f"{work(h, k, 1)}")
+    println(f"{work(h, k, 0)}")
+    println(f"{work(h, h, 0)}")
+    println(f"{work(h, k, 1)}")
 }

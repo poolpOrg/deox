@@ -4,9 +4,9 @@ fn name(i: int) -> string => f"member number {i}"
 fn main() {
     let mut kept = [string][]
     for i in 0..4 {
-        if i != 1 && name(i) == "nobody" { print("found") }
+        if i != 1 && name(i) == "nobody" { println("found") }
         kept.push(f"kept string {i}")
         kept.push(f"another one {i}")
     }
-    for k in kept { print(k) }
+    for k in kept { println(k) }
 }

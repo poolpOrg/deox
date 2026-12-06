@@ -47,10 +47,10 @@ fn main() {
     for i in 0..50 {
         sum += returned(i - 25) + bound(i - 25) + failed(i - 25)
     }
-    print(f"{sum}")
-    print(f"{returned(3)} {returned(-1)} {bound(3)} {bound(-10)}")
-    print(f"{kept(7)} {kept(-7)}")
-    print(f"{failed(4)} {failed(-4)}")
+    println(f"{sum}")
+    println(f"{returned(3)} {returned(-1)} {bound(3)} {bound(-10)}")
+    println(f"{kept(7)} {kept(-7)}")
+    println(f"{failed(4)} {failed(-4)}")
     let names = ["ab", "cde"]
-    print(f"{held(names, 1)} {held(names, 5)}")
+    println(f"{held(names, 1)} {held(names, 5)}")
 }

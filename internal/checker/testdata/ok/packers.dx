@@ -45,8 +45,8 @@ fn digest(data: string) -> string => hex.encode(sha256.sum(data))
 // report prints what a format decoded, and whether its Reader, fed in
 // pieces, decoded the same.
 fn report(name: string, whole: string, streamed: string) {
-    print(f"{name} {whole.len()} {digest(whole)}")
-    if streamed != whole { print(f"{name}: the Reader gave {streamed.len()} other bytes") }
+    println(f"{name} {whole.len()} {digest(whole)}")
+    if streamed != whole { println(f"{name}: the Reader gave {streamed.len()} other bytes") }
 }
 
 fn main() -> Result[(), Error] {
@@ -74,20 +74,20 @@ fn main() -> Result[(), Error] {
     if lz4.decompress(lz4.compress(text)).wrap("lz4 round trip")? != text { ok = false }
     if lz4.decompress(lz4.compress_with(text, alone)).wrap("lz4 round trip")? != text { ok = false }
     if lz4.decompress_block(lz4.compress_block(text), text.len()).wrap("lz4 block")? != text { ok = false }
-    print(f"round trips: {ok}; text shrinks: {zstd.compress(text, 3).len() < text.len() && lz4.compress(text).len() < text.len()}")
+    println(f"round trips: {ok}; text shrinks: {zstd.compress(text, 3).len() < text.len() && lz4.compress(text).len() < text.len()}")
 
     // A cap on the output is an error value, not a crash.
     match zstd.decompress_max(unhex(by_zstd), 100) {
-        Ok(_)  => print("no cap")
-        Err(e) => print(e.message())
+        Ok(_)  => println("no cap")
+        Err(e) => println(e.message())
     }
     match bzip2.decompress(unhex(by_bzip2)[..300]) {
-        Ok(_)  => print("no error")
-        Err(e) => print(e.message())
+        Ok(_)  => println("no error")
+        Err(e) => println(e.message())
     }
 
     let spam = "Nobody inspects the spammish repetition"
-    print(f"xxh32 {xxhash.sum32(spam, 0):08x} xxh64 {xxhash.sum64(spam, 0):016x}")
-    print(f"crc64 {hash.crc64("123456789"):016x} crc32 {hash.crc32("123456789"):08x}")
+    println(f"xxh32 {xxhash.sum32(spam, 0):08x} xxh64 {xxhash.sum64(spam, 0):016x}")
+    println(f"crc64 {hash.crc64("123456789"):016x} crc32 {hash.crc32("123456789"):08x}")
     return Ok(())
 }
