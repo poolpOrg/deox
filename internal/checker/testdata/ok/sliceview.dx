@@ -10,7 +10,7 @@ struct Box {
 }
 
 fn ints(n: int) -> List[int] {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     for i in 0..n { xs.push(i * 7) }
     return xs
 }
@@ -70,7 +70,7 @@ fn main() {
     v[0] = 99  // written through: nothing else borrows ys
     print(f"{v.len()} {v[0]} {ys[2]}")
 
-    let mut b = Box{ items: ints(3), names: List[string](), n: 0 }
+    let mut b = Box{ items: ints(3), names: [string][], n: 0 }
     let view = b.items[..]
     b.n = sum(view)  // a sibling of b.items
     b.names.push(f"n{b.n}")

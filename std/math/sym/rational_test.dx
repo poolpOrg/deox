@@ -6,7 +6,7 @@ import "math/rational"
 import "strings"
 
 @test fn expand_agrees_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     for line in rational_cases {
         let fs = strings.split(line, "\t")
         let e = parse(fs[0]) or panic(f"{fs[0]}: does not parse")
@@ -76,10 +76,10 @@ fn same_gens(a: Expr, b: Expr) -> bool {
 /// same generators makes cancel(expand(e - b)) zero, the page's
 /// promise. The share of texts that are SymPy's is printed.
 @test fn rational_functions_agree_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     let names: [4]string = ["cancel", "together", "factor", "collect"]
-    let mut same = List[size].filled(4, 0)
-    let mut other_atoms: size = 0
+    let mut same = List[int].filled(4, 0)
+    let mut other_atoms: int = 0
     for line in ratfunc_cases {
         let f = strings.split(line, "\t")
         let e = rp(f[0])
@@ -124,7 +124,7 @@ fn same_gens(a: Expr, b: Expr) -> bool {
 
 /// factor of a rational function in x alone is SymPy's, text and form.
 @test fn factor_in_one_symbol_agrees_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     for line in factor1_cases {
         let f = strings.split(line, "\t")
         let got = factor(rp(f[0]))

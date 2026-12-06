@@ -108,7 +108,7 @@ fn main() {
     print(f"{opt(0).is_none()}")
 
     // A list of them.
-    let mut xs = List[Named]()
+    let mut xs = [Named][]
     xs.push(Cat{ name: f"list{0}" })
     xs.push(Loud{ name: f"list{1}" })
     let extra = Loud{ name: f"list{2}" }

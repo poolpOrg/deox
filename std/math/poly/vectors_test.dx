@@ -19,7 +19,7 @@ let hard_roots: [6]string = [
 ]
 
 // 400 drawn zz cases, seeded with 0x5541.
-let zz_count: size = 400
+let zz_count: int = 400
 let zz_sums: [8]u64 = [
     0x2337e7ca801b0f73,
     0x6b07a0d9487dab5e,
@@ -32,7 +32,7 @@ let zz_sums: [8]u64 = [
 ]
 
 // 400 drawn qq cases, seeded with 0x5542.
-let qq_count: size = 400
+let qq_count: int = 400
 let qq_sums: [8]u64 = [
     0xccac2f68d0056167,
     0x0542c86a4e5d0f97,
@@ -45,7 +45,7 @@ let qq_sums: [8]u64 = [
 ]
 
 // 200 drawn gf2 cases, seeded with 0x5543.
-let gf2_count: size = 200
+let gf2_count: int = 200
 let gf2_sums: [4]u64 = [
     0x09fa106d3d0113ba,
     0x7177a36309e6da21,
@@ -54,7 +54,7 @@ let gf2_sums: [4]u64 = [
 ]
 
 // 200 drawn gf7 cases, seeded with 0x5544.
-let gf7_count: size = 200
+let gf7_count: int = 200
 let gf7_sums: [4]u64 = [
     0x571fad3fe52cbd5b,
     0x6f13fe3175141a81,
@@ -63,7 +63,7 @@ let gf7_sums: [4]u64 = [
 ]
 
 // 200 drawn gfbig cases, seeded with 0x5545.
-let gfbig_count: size = 200
+let gfbig_count: int = 200
 let gfbig_sums: [4]u64 = [
     0x88d7b86bc833b064,
     0xe8dd66ab302c6208,
@@ -72,7 +72,7 @@ let gfbig_sums: [4]u64 = [
 ]
 
 // 200 drawn fzz cases, seeded with 0x5546.
-let fzz_count: size = 200
+let fzz_count: int = 200
 let fzz_sums: [4]u64 = [
     0x958105a9ed319acf,
     0xedc4f12b2bb053a6,
@@ -81,7 +81,7 @@ let fzz_sums: [4]u64 = [
 ]
 
 // 200 drawn fgf2 cases, seeded with 0x5547.
-let fgf2_count: size = 200
+let fgf2_count: int = 200
 let fgf2_sums: [4]u64 = [
     0xff79832455d48092,
     0xf77c87c15c2026b2,
@@ -90,7 +90,7 @@ let fgf2_sums: [4]u64 = [
 ]
 
 // 200 drawn fgf3 cases, seeded with 0x5548.
-let fgf3_count: size = 200
+let fgf3_count: int = 200
 let fgf3_sums: [4]u64 = [
     0x8b54f7cef0d7a93d,
     0x21123d818a4522e2,
@@ -99,7 +99,7 @@ let fgf3_sums: [4]u64 = [
 ]
 
 // 200 drawn fgf7 cases, seeded with 0x5549.
-let fgf7_count: size = 200
+let fgf7_count: int = 200
 let fgf7_sums: [4]u64 = [
     0x66a87e458f8d1bb0,
     0x422f7f743d935243,
@@ -108,14 +108,14 @@ let fgf7_sums: [4]u64 = [
 ]
 
 // 100 drawn fgfbig cases, seeded with 0x554a.
-let fgfbig_count: size = 100
+let fgfbig_count: int = 100
 let fgfbig_sums: [2]u64 = [
     0x1b50304380db410c,
     0xdd29d04c01d7ebe1,
 ]
 
 // 200 drawn roots cases, seeded with 0x554b.
-let roots_count: size = 200
+let roots_count: int = 200
 let roots_sums: [4]u64 = [
     0x8b2bd747a2992a05,
     0x176006b44d3f5fc5,

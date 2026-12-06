@@ -136,7 +136,7 @@ fn mac(first: int) -> bytes {
 
 // A List of one value.
 fn one(x: own Value) -> List[Value] {
-    let mut xs = List[Value]()
+    let mut xs = [Value][]
     xs.push(x)
     return xs
 }
@@ -251,7 +251,7 @@ struct Holder {
 }
 
 @test fn a_struct_written_as_an_array() -> ()! {
-    let mut pairs = List[Pair]()
+    let mut pairs = [Pair][]
     pairs.push(Pair{ a: 2, b: "y" })
     let h = Holder{ pair: Pair{ a: 1, b: "x" }, pairs: pairs }
     let data = encode_struct(h)

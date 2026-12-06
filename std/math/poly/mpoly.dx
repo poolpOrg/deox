@@ -18,7 +18,7 @@ struct Term {
 
 /// A polynomial in n variables with rational coefficients.
 pub struct MPoly {
-    n: size
+    n: int
     ts: List[Term]
 }
 
@@ -52,7 +52,7 @@ fn same(a: []u32, b: []u32) -> bool {
 
 /// The polynomial of these terms, in any order, like terms added and
 /// zeros dropped.
-fn from_terms(n: size, ts: own List[Term]) -> MPoly {
+fn from_terms(n: int, ts: own List[Term]) -> MPoly {
     let mut v = ts
     v.sort(fn(a, b) { return before(a.e[..], b.e[..]) })
     let mut out = [Term][]
@@ -72,20 +72,20 @@ fn from_terms(n: size, ts: own List[Term]) -> MPoly {
     return MPoly{ n: n, ts: nz }
 }
 
-fn zeros(n: size) -> List[u32] { return List[u32].filled(n, 0) }
+fn zeros(n: int) -> List[u32] { return List[u32].filled(n, 0) }
 
 /// The zero polynomial in n variables.
-pub fn mzero(n: size) -> MPoly { return MPoly{ n: n, ts: [Term][] } }
+pub fn mzero(n: int) -> MPoly { return MPoly{ n: n, ts: [Term][] } }
 
 /// The constant c in n variables.
-pub fn mconst(n: size, c: rational.Rational) -> MPoly {
+pub fn mconst(n: int, c: rational.Rational) -> MPoly {
     let mut ts = [Term][]
     ts.push(Term{ e: zeros(n), c: c.copy() })
     return from_terms(n, ts)
 }
 
 /// The variable i of n.
-pub fn mvar(n: size, i: size) -> MPoly {
+pub fn mvar(n: int, i: int) -> MPoly {
     let mut e = zeros(n)
     e[i] = 1
     let mut ts = [Term][]
@@ -103,16 +103,16 @@ pub fn mterm(c: rational.Rational, e: []u32) -> MPoly {
 }
 
 /// The number of variables.
-pub fn (p: MPoly) nvars() -> size { return p.n }
+pub fn (p: MPoly) nvars() -> int { return p.n }
 
 /// Whether p is zero.
 pub fn (p: MPoly) is_zero() -> bool { return p.ts.len() == 0 }
 
 /// The number of terms.
-pub fn (p: MPoly) len() -> size { return p.ts.len() }
+pub fn (p: MPoly) len() -> int { return p.ts.len() }
 
 /// Term i, the highest first: its exponents and coefficient.
-pub fn (p: MPoly) term(i: size) -> (List[u32], rational.Rational) { return (p.ts[i].e.copy(), p.ts[i].c.copy()) }
+pub fn (p: MPoly) term(i: int) -> (List[u32], rational.Rational) { return (p.ts[i].e.copy(), p.ts[i].c.copy()) }
 
 /// The constant term.
 pub fn (p: MPoly) constant() -> rational.Rational {
@@ -128,7 +128,7 @@ pub fn (p: MPoly) lead() -> rational.Rational {
 }
 
 /// The degree in variable i, -1 for zero.
-pub fn (p: MPoly) degree(i: size) -> int {
+pub fn (p: MPoly) degree(i: int) -> int {
     let mut d = -1
     for t in p.ts {
         if (t.e[i] as int) > d { d = t.e[i] as int }
@@ -238,13 +238,13 @@ pub fn (p: MPoly) divide(d: MPoly) -> MPoly? {
 
 /// The coefficients of p as a polynomial in variable v: the i-th that of
 /// v^i, a polynomial in the same variables without v.
-fn in_var(p: MPoly, v: size) -> List[MPoly] {
+fn in_var(p: MPoly, v: int) -> List[MPoly] {
     let d = p.degree(v)
     let mut cs = [List[Term]][]
     for _ in 0..(d + 1) { cs.push([Term][]) }
     for t in p.ts {
         let mut e = t.e.copy()
-        let k = e[v] as size
+        let k = e[v] as int
         e[v] = 0
         cs[k].push(Term{ e: e, c: t.c.copy() })
     }
@@ -253,7 +253,7 @@ fn in_var(p: MPoly, v: size) -> List[MPoly] {
     return out
 }
 
-fn from_var(cs: []MPoly, v: size, n: size) -> MPoly {
+fn from_var(cs: []MPoly, v: int, n: int) -> MPoly {
     let mut ts = [Term][]
     for k in 0..cs.len() {
         for t in cs[k].ts {
@@ -289,11 +289,11 @@ pub fn (p: MPoly) primitive() -> MPoly {
     return p.scale(rational.one() / p.content())
 }
 
-fn uses(p: MPoly, v: size) -> bool { return p.degree(v) > 0 }
+fn uses(p: MPoly, v: int) -> bool { return p.degree(v) > 0 }
 
 /// The gcd of polynomials in the variables after v, as a polynomial in
 /// all of them: primitive, or zero when both are.
-fn gcd_from(a: MPoly, b: MPoly, v: size) -> MPoly {
+fn gcd_from(a: MPoly, b: MPoly, v: int) -> MPoly {
     if a.is_zero() { return b.primitive() }
     if b.is_zero() { return a.primitive() }
     // The first variable from v on that either uses.
@@ -327,7 +327,7 @@ fn gcd_from(a: MPoly, b: MPoly, v: size) -> MPoly {
 
 /// The gcd, over the variables after v, of p's coefficients as a
 /// polynomial in v.
-fn content_in(p: MPoly, v: size) -> MPoly {
+fn content_in(p: MPoly, v: int) -> MPoly {
     let cs = in_var(p, v)
     let mut g = mzero(p.n)
     for c in cs {
@@ -340,16 +340,16 @@ fn content_in(p: MPoly, v: size) -> MPoly {
 
 /// The pseudo-remainder of f by g in variable v: lc(g)^(df - dg + 1) f
 /// mod g.
-fn prem(f: MPoly, g: MPoly, v: size) -> MPoly {
+fn prem(f: MPoly, g: MPoly, v: int) -> MPoly {
     let dg = g.degree(v)
     let gs = in_var(g, v)
-    let lc = gs[dg as size].copy()
+    let lc = gs[dg as int].copy()
     let mut r = f.copy()
     let mut k = f.degree(v) - dg + 1
     while !r.is_zero() && r.degree(v) >= dg {
         let rs = in_var(r, v)
         let dr = r.degree(v)
-        let lr = rs[dr as size].copy()
+        let lr = rs[dr as int].copy()
         let mut e = zeros(f.n)
         e[v] = (dr - dg) as u32
         let shift = mterm(rational.one(), e[..])
@@ -397,7 +397,7 @@ pub fn (p: MPoly) format_in(names: []string) -> string {
 }
 
 /// The partial derivative by variable v.
-pub fn (p: MPoly) derivative(v: size) -> MPoly {
+pub fn (p: MPoly) derivative(v: int) -> MPoly {
     let mut ts = [Term][]
     for t in p.ts {
         if t.e[v] == 0 { continue }

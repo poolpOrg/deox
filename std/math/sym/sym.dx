@@ -106,7 +106,7 @@ pub struct Expr {
 pub enum Error {
     /// The text is not an expression: at this byte offset, this was
     /// expected.
-    Syntax(at: size, want: string)
+    Syntax(at: int, want: string)
     /// A literal that is no rational: its reason.
     Literal(why: string)
     /// An evaluation, by its name, met a symbol with no value.
@@ -411,7 +411,7 @@ pub fn symbol(name: string) -> Expr {
 /// The symbols of the names, separated by spaces: symbols("x y z").
 pub fn symbols(names: string) -> List[Expr] {
     let mut out = [Expr][]
-    let mut start: size = 0
+    let mut start: int = 0
     for i in 0..names.len() + 1 {
         if i == names.len() || names[i] == ' ' as u8 {
             if i > start { out.push(symbol(names[start..i])) }

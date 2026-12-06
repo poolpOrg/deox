@@ -14,7 +14,7 @@ import "math/bigint"
 import "math/poly"
 import "math/rational"
 
-fn index_of(gens: []Expr, g: Expr) -> size? { return find(gens, g) }
+fn index_of(gens: []Expr, g: Expr) -> int? { return find(gens, g) }
 
 /// The generators of e, in the order they are met.
 fn collect_gens(e: Expr, gens: mut List[Expr]) {
@@ -38,7 +38,7 @@ fn collect_gens(e: Expr, gens: mut List[Expr]) {
     if index_of(gens[..], b).is_none() { gens.push(b) }
 }
 
-fn one(n: size) -> poly.MPoly { return poly.mconst(n, q(1)) }
+fn one(n: int) -> poly.MPoly { return poly.mconst(n, q(1)) }
 
 /// e as P/Q in the generators.
 fn to_rat(e: Expr, gens: []Expr) -> (poly.MPoly, poly.MPoly) {
@@ -210,8 +210,8 @@ pub fn collect(e: Expr, x: Expr) -> Expr {
     return make_add(out[..])
 }
 
-fn node_count(e: Expr) -> size {
-    let mut n: size = 1
+fn node_count(e: Expr) -> int {
+    let mut n: int = 1
     for p in parts(e) { n += node_count(p) }
     return n
 }
@@ -252,11 +252,11 @@ fn factor_one(p: poly.MPoly) -> (rational.Rational, List[(poly.Poly[bigint.Int],
         l = l.mul(d.copy()).div_trunc(l.gcd(d))
     }
     let deg = p.degree(0)
-    let mut cs = List[bigint.Int].filled((if deg < 0 { 0 } else { deg + 1 }) as size, bigint.zero())
+    let mut cs = List[bigint.Int].filled((if deg < 0 { 0 } else { deg + 1 }) as int, bigint.zero())
     for i in 0..p.len() {
         let (e, c) = p.term(i)
         let v = c * rational.from_bigint(l.copy())
-        cs[e[0] as size] = v.num().copy()
+        cs[e[0] as int] = v.num().copy()
     }
     let f = poly.from_list(cs)
     if f.degree() < 1 { return (rational.from_bigint(f.lead()) / rational.from_bigint(l), [(poly.Poly[bigint.Int], u32)][]) }
@@ -293,7 +293,7 @@ fn sqf_multi(p: poly.MPoly) -> (rational.Rational, List[(poly.MPoly, u32)]) {
 
 fn sqf_into(f: poly.MPoly, out: mut List[(poly.MPoly, u32)]) {
     let n = f.nvars()
-    let mut v: size = 0
+    let mut v: int = 0
     while v < n && f.degree(v) <= 0 { v += 1 }
     if v == n { return }
     // The content in the variables other than v, recursively.
@@ -319,7 +319,7 @@ fn sqf_into(f: poly.MPoly, out: mut List[(poly.MPoly, u32)]) {
 }
 
 /// The gcd of f's coefficients as a polynomial in v.
-fn content_other(f: poly.MPoly, v: size) -> poly.MPoly {
+fn content_other(f: poly.MPoly, v: int) -> poly.MPoly {
     let n = f.nvars()
     let mut g = poly.mzero(n)
     let d = f.degree(v)

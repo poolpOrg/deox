@@ -352,7 +352,7 @@ pub fn parse(s: string) -> Value! {
 /// a stack known to be large enough.
 pub fn parse_depth(s: string, limit: int) -> Value! {
     let mut pos: int = 0
-    let mut open = Open{ objects: List[bool](), items: List[List[Value]](), members: List[Map[string, Value]](), keys: List[string]() }
+    let mut open = Open{ objects: [bool][], items: [List[Value]][], members: [Map[string, Value]][], keys: [string][] }
     loop {
         // A value starts here: the whole text's, an element's or a
         // member's.
@@ -367,20 +367,20 @@ pub fn parse_depth(s: string, limit: int) -> Value! {
             if c == '[' {
                 if !(pos < s.len() && s[pos] == ']') {
                     open.objects.push(false)
-                    open.items.push(List[Value]())
+                    open.items.push([Value][])
                     continue
                 }
                 pos += 1
-                done = Array(List[Value]())
+                done = Array([Value][])
             } else {
                 if !(pos < s.len() && s[pos] == '}') {
                     open.keys.push(parse_key(s, &pos)?)
                     open.objects.push(true)
-                    open.members.push(Map[string, Value]())
+                    open.members.push([string, Value]{})
                     continue
                 }
                 pos += 1
-                done = Object(Map[string, Value]())
+                done = Object([string, Value]{})
             }
         } else {
             done = parse_scalar(s, &pos)?
@@ -407,7 +407,7 @@ pub fn parse_depth(s: string, limit: int) -> Value! {
                     finished = None
                 } else if d == '}' {
                     discard open.objects.pop()
-                    finished = Some(Object(open.members.pop() or Map[string, Value]()))
+                    finished = Some(Object(open.members.pop() or [string, Value]{}))
                 } else {
                     return fail(pos - 1, "expected , or } in object")
                 }
@@ -420,7 +420,7 @@ pub fn parse_depth(s: string, limit: int) -> Value! {
                     finished = None
                 } else if d == ']' {
                     discard open.objects.pop()
-                    finished = Some(Array(open.items.pop() or List[Value]()))
+                    finished = Some(Array(open.items.pop() or [Value][]))
                 } else {
                     return fail(pos - 1, "expected , or ] in array")
                 }

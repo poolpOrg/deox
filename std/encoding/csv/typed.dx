@@ -19,7 +19,7 @@ pub fn (r: mut Reader[R]) decode[T: fields[int | i64 | f64 | bool | string | dec
 
 /// Every record that is left, each as a T, after the header.
 pub fn (r: mut Reader[R]) decode_all[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> List[T]! {
-    let mut out = List[T]()
+    let mut out = [T][]
     while let Some(v) = r.decode[T]()? { out.push(v) }
     return Ok(out)
 }
@@ -30,7 +30,7 @@ pub fn (r: mut Reader[R]) header() -> List[string]! {
     r.read_header()?
     return match r.header {
         Some(h) => Ok(h.copy())
-        None    => Ok(List[string]())
+        None    => Ok([string][])
     }
 }
 
@@ -170,7 +170,7 @@ fn from_record[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | tim
 /// Writes the header for T: each field's csv tag or name, in the
 /// order the fields are declared, those tagged "-" left out.
 pub fn (w: mut Writer[W]) write_header[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -> ()! {
-    let mut rec = List[string]()
+    let mut rec = [string][]
     for f in fields[T] {
         let name = f.tag("csv") or f.name
         if name != "-" { rec.push(name.copy()) }
@@ -181,7 +181,7 @@ pub fn (w: mut Writer[W]) write_header[T: fields[int | i64 | f64 | bool | string
 /// Writes v as one record, its fields in the order write_header names
 /// them; None is an empty field.
 pub fn (w: mut Writer[W]) encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](v: T) -> ()! {
-    let mut rec = List[string]()
+    let mut rec = [string][]
     for f in fields[T] {
         let name = f.tag("csv") or f.name
         if name != "-" {

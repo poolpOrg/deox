@@ -263,7 +263,7 @@ pub fn (v: Value) encode() -> string {
     let mut sb = ""
     match v {
         Table(t) => {
-            let mut path = List[string]()
+            let mut path = [string][]
             write_body(t, &path, &sb)
         }
         _        => write_inline(v, &sb)
@@ -274,7 +274,7 @@ pub fn (v: Value) encode() -> string {
 /// The TOML document for t.
 pub fn (t: Table) encode() -> string {
     let mut sb = ""
-    let mut path = List[string]()
+    let mut path = [string][]
     write_body(t, &path, &sb)
     return sb
 }

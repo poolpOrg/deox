@@ -111,10 +111,10 @@ fn zero() -> Every {
         i32v: 0, i64v: 0, u32v: 0, u64v: 0, s32: 0, s64: 0, f32v: 0, f64v: 0, sf32: 0, sf64: 0,
         float: 0.0, double: 0.0, flag: false, name: "", blob: strings.to_bytes(""), color: red,
         child: Test1{ a: 0 }, maybe: None, label: None, sub: None, shade: None,
-        nums: List[i32](), deltas: List[i64](), words: List[u32](), reals: List[f64](), names: List[string](),
-        kids: List[Test1](), colors: List[Color](), loose: List[u64](), attrs: Map[string, string](),
-        counts: Map[string, i64](), byid: Map[i32, Test1](), names_by: Map[u64, string](), bits: List[bool](),
-        floats: List[f32](),
+        nums: [i32][], deltas: [i64][], words: [u32][], reals: [f64][], names: [string][],
+        kids: [Test1][], colors: [Color][], loose: [u64][], attrs: [string, string]{},
+        counts: [string, i64]{}, byid: [i32, Test1]{}, names_by: [u64, string]{}, bits: [bool][],
+        floats: [f32][],
     }
 }
 
@@ -435,7 +435,7 @@ fn nested(levels: int) -> string {
 }
 
 fn list[T: copyable](xs: []T) -> List[T] {
-    let mut out = List[T]()
+    let mut out = [T][]
     for x in xs { out.push(x.copy()) }
     return out
 }

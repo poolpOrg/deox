@@ -19,7 +19,7 @@ fn column_of_chunk(ch: parquet.Chunk) -> Column! {
         Wide(xs)    => xs.len()
     }
     let valid = ch.valid.copy()
-    let ok = fn(i: size) -> bool { return valid.len() == 0 || valid[i] }
+    let ok = fn(i: int) -> bool { return valid.len() == 0 || valid[i] }
     let mut b = builder()
     let kind = match c.kind {
         Bool                => Type.Bool
@@ -40,7 +40,7 @@ fn column_of_chunk(ch: parquet.Chunk) -> Column! {
             for i in 0..n { b.float(xs[i], ok(i)) }
         }
         Text(text, offs) => {
-            for i in 0..n { b.str(text[offs[i] as size..offs[i + 1] as size], ok(i)) }
+            for i in 0..n { b.str(text[offs[i] as int..offs[i + 1] as int], ok(i)) }
         }
         Wide(xs)         => {
             for i in 0..n {
@@ -113,7 +113,7 @@ fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Frame! 
         }
         cols.push(column_of_chunk(ch)?)
     }
-    let height = if cols.len() > 0 { cols[0].len } else { f.num_rows() as size }
+    let height = if cols.len() > 0 { cols[0].len } else { f.num_rows() as int }
     return Ok(Frame{ cols: cols, height: height })
 }
 
