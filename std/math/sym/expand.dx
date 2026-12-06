@@ -16,7 +16,7 @@ pub fn expand(e: Expr) -> Expr {
     let mut expr = hint(e, true)
     expr = hint(expr, false)
     while true {
-        let was = expr.copy()
+        let was = expr
         expr = hint(expr, true)
         expr = hint(expr, false)
         if expr == was { break }
@@ -28,7 +28,7 @@ pub fn expand(e: Expr) -> Expr {
 /// again if any changed, then the node's own rule, multinomial for a
 /// power, mul for a product.
 fn hint(e: Expr, multinomial: bool) -> Expr {
-    let mut expr = e.copy()
+    let mut expr = e
     let ps = parts(e)
     if ps.len() > 0 {
         let mut v = [Expr][]
@@ -90,15 +90,15 @@ fn gaussian(e: Expr) -> (rational.Rational, rational.Rational)? {
 /// SymPy's Pow._eval_expand_multinomial.
 fn expand_multinomial(e: Expr) -> Expr {
     let ps = parts(e)
-    let base = ps[0].copy()
-    let ex = ps[1].copy()
+    let base = ps[0]
+    let ex = ps[1]
     match ex.node {
         Num(r)  => {
             if r.sign() > 0 && is_add(base) {
                 if !r.is_integer() {
                     let n = r.floor()
-                    if n.is_zero() { return e.copy() }
-                    let radical = make_pow(base, num(r - rational.from_bigint(n.copy())))
+                    if n.is_zero() { return e }
+                    let radical = make_pow(base, num(r - rational.from_bigint(n)))
                     let mut nth = make_pow(base, num(rational.from_bigint(n)))
                     if is_pow(nth) { nth = expand_multinomial(nth) }
                     let mut v = [Expr][]
@@ -113,35 +113,35 @@ fn expand_multinomial(e: Expr) -> Expr {
                 return multinomial_sum(parts(base), n)
             }
             if r.sign() < 0 && is_add(base) && r.num().abs().compare(r.den()) > 0 {
-                return make_pow(expand_multinomial(make_pow(base, num(-r.copy()))), numi(-1))
+                return make_pow(expand_multinomial(make_pow(base, num(-r))), numi(-1))
             }
-            return e.copy()
+            return e
         }
         Add(ts) => {
             // A number to a sum: its numbers' powers apart.
             match base.node {
                 Num(rb) => {
-                    if rb.is_zero() { return e.copy() }
+                    if rb.is_zero() { return e }
                     let mut v = [Expr][]
                     let mut tail = [Expr][]
                     for t in ts {
-                        if is_num(t) { v.push(make_pow(base, t)) } else { tail.push(t.copy()) }
+                        if is_num(t) { v.push(make_pow(base, t)) } else { tail.push(t) }
                     }
                     let rest = if tail.len() == 1 { tail[0].copy() } else { raw_add(tail) }
                     v.push(make_pow(base, rest))
                     return make_mul(v[..])
                 }
-                _       => return e.copy()
+                _       => return e
             }
         }
-        _       => return e.copy()
+        _       => return e
     }
 }
 
 fn add_args(e: Expr) -> List[Expr] {
     if is_add(e) { return parts(e) }
     let mut v = [Expr][]
-    v.push(e.copy())
+    v.push(e)
     return v
 }
 
@@ -154,35 +154,35 @@ fn gaussian_pow(ar: rational.Rational, br: rational.Rational, n: int) -> Expr {
     let mut b = bigint.zero()
     if !ar.is_integer() {
         if !br.is_integer() {
-            k = ar.den().mul(br.den().copy())
-            a = ar.num().mul(br.den().copy())
-            b = ar.den().mul(br.num().copy())
+            k = ar.den().mul(br.den())
+            a = ar.num().mul(br.den())
+            b = ar.den().mul(br.num())
         } else {
-            k = ar.den().copy()
-            a = ar.num().copy()
-            b = ar.den().mul(br.num().copy())
+            k = ar.den()
+            a = ar.num()
+            b = ar.den().mul(br.num())
         }
     } else if !br.is_integer() {
-        k = br.den().copy()
-        a = ar.num().mul(br.den().copy())
-        b = br.num().copy()
+        k = br.den()
+        a = ar.num().mul(br.den())
+        b = br.num()
     } else {
-        a = ar.num().copy()
-        b = br.num().copy()
+        a = ar.num()
+        b = br.num()
     }
     let mut c = bigint.one()
     let mut d = bigint.zero()
     let mut m = n
     while m > 0 {
         if m & 1 == 1 {
-            let c2 = a.mul(c.copy()).sub(b.mul(d.copy()))
-            let d2 = b.mul(c.copy()).add(a.mul(d.copy()))
+            let c2 = a.mul(c).sub(b.mul(d))
+            let d2 = b.mul(c).add(a.mul(d))
             c = c2
             d = d2
             m -= 1
         }
-        let a2 = a.mul(a.copy()).sub(b.mul(b.copy()))
-        let b2 = bigint.from_int(2).mul(a.mul(b.copy()))
+        let a2 = a.mul(a).sub(b.mul(b))
+        let b2 = bigint.from_int(2).mul(a.mul(b))
         a = a2
         b = b2
         m = m / 2
@@ -271,7 +271,7 @@ fn fraction_of(e: Expr) -> (Expr, Expr) {
                 continue
             }
             if positive_number_exp(x) {
-                top.push(t.copy())
+                top.push(t)
                 continue
             }
             if is_mul(x) {
@@ -280,20 +280,20 @@ fn fraction_of(e: Expr) -> (Expr, Expr) {
                 bottom.push(d)
                 continue
             }
-            top.push(t.copy())
+            top.push(t)
             continue
         }
         match t.node {
             Num(r) => {
                 if !r.is_integer() {
-                    if r.num() != bigint.one() { top.push(num(rational.from_bigint(r.num().copy()))) }
-                    bottom.push(num(rational.from_bigint(r.den().copy())))
+                    if r.num() != bigint.one() { top.push(num(rational.from_bigint(r.num()))) }
+                    bottom.push(num(rational.from_bigint(r.den())))
                     continue
                 }
             }
             _      => { }
         }
-        top.push(t.copy())
+        top.push(t)
     }
     let n = if top.len() == 0 { numi(1) } else { make_mul(top[..]) }
     let d = if bottom.len() == 0 { numi(1) } else { make_mul(bottom[..]) }
@@ -305,7 +305,7 @@ fn fraction_of(e: Expr) -> (Expr, Expr) {
 fn factors_with_coeff(e: Expr) -> List[Expr] {
     if is_mul(e) { return parts(e) }
     let mut v = [Expr][]
-    v.push(e.copy())
+    v.push(e)
     return v
 }
 
@@ -314,7 +314,7 @@ fn factors_with_coeff(e: Expr) -> List[Expr] {
 /// minus to take out is its own numerator.
 fn numer_denom_power(t: Expr) -> (Expr, Expr) {
     let (b, x) = base_exp(t)
-    if !minus_first(x) { return (t.copy(), numi(1)) }
+    if !minus_first(x) { return (t, numi(1)) }
     if is_func(t, Exp) { return (numi(1), make_fn(Exp, neg(x))) }
     return (numi(1), make_pow(b, neg(x)))
 }
@@ -336,7 +336,7 @@ fn expand_mul(e: Expr, deep: bool) -> Expr {
     let mut plain = [Expr][]
     let mut sums = [Expr][]
     for f in parts(expr) {
-        if is_add(f) { sums.push(f.copy()) } else { plain.push(f.copy()) }
+        if is_add(f) { sums.push(f) } else { plain.push(f) }
     }
     if sums.len() == 0 { return expr }
     let p = if plain.len() == 0 { numi(1) } else { make_mul(plain[..]) }
