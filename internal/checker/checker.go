@@ -56,6 +56,8 @@ const (
 	chapterLayout  = "layout"
 	chapterSecrets = "secrets"
 	chapterSimd    = "simd"
+	chapterKernels = "kernels"
+	chapterEffects = "effects"
 )
 
 // Config configures a check.
