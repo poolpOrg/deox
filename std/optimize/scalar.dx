@@ -8,20 +8,20 @@ import "math"
 /// or after `max_iter` iterations.
 pub struct RootScalarOptions {
     /// The absolute tolerance, 2e-12 by default, as SciPy's brentq.
-    pub xtol: f64
+    pub xtol: float
     /// The relative tolerance, 4 ε by default, and at least that.
-    pub rtol: f64
+    pub rtol: float
     /// The most iterations, 100 by default.
     pub max_iter: int
 }
 
 /// SciPy's brentq defaults.
 pub fn root_scalar_options() -> RootScalarOptions {
-    return RootScalarOptions{ xtol: 2e-12, rtol: 4.0 * f64.epsilon, max_iter: 100 }
+    return RootScalarOptions{ xtol: 2e-12, rtol: 4.0 * float.epsilon, max_iter: 100 }
 }
 
 /// The options with these tolerances.
-pub fn (o: own RootScalarOptions) with_tol(xtol: f64, rtol: f64) -> RootScalarOptions {
+pub fn (o: own RootScalarOptions) with_tol(xtol: float, rtol: float) -> RootScalarOptions {
     let mut p = o
     p.xtol = xtol
     p.rtol = rtol
@@ -39,11 +39,11 @@ pub fn (o: own RootScalarOptions) with_max_iter(n: int) -> RootScalarOptions {
 /// Brent's method, as SciPy's brentq: inverse quadratic interpolation
 /// or the secant where it is safe, bisection where not. Panics on an
 /// `xtol` at most 0 or an `rtol` below 4 ε.
-pub fn root_scalar(f: fn(f64) -> f64, a: f64, b: f64, opts: RootScalarOptions = root_scalar_options()) -> Scalar! {
+pub fn root_scalar(f: fn(float) -> float, a: float, b: float, opts: RootScalarOptions = root_scalar_options()) -> Scalar! {
     if !(opts.xtol > 0.0) {
         panic(f"optimize: an xtol of {opts.xtol}: it is above 0")
     }
-    if !(opts.rtol >= 4.0 * f64.epsilon) {
+    if !(opts.rtol >= 4.0 * float.epsilon) {
         panic(f"optimize: an rtol of {opts.rtol}: it is at least 4 ε")
     }
     let xtol = opts.xtol
@@ -126,13 +126,13 @@ pub fn root_scalar(f: fn(f64) -> f64, a: f64, b: f64, opts: RootScalarOptions = 
 // C's signbit: true for -0.0 and the negative.
 fn signbit(x: f64) -> bool => (f64.to_bits(x) >> 63) == 1
 
-fn finite(x: f64) -> bool => !math.is_nan(x) && !math.is_inf(x)
+fn finite(x: float) -> bool => !math.is_nan(x) && !math.is_inf(x)
 
 /// How `minimize_scalar` stops: when the bracket of the minimum is
 /// within about `xatol`, or after `max_evals` evaluations.
 pub struct MinScalarOptions {
     /// The absolute tolerance on x, 1e-5 by default, as SciPy's.
-    pub xatol: f64
+    pub xatol: float
     /// The most evaluations of f, 500 by default.
     pub max_evals: int
 }
@@ -143,7 +143,7 @@ pub fn minimize_scalar_options() -> MinScalarOptions {
 }
 
 /// The options with this tolerance.
-pub fn (o: own MinScalarOptions) with_xatol(xatol: f64) -> MinScalarOptions {
+pub fn (o: own MinScalarOptions) with_xatol(xatol: float) -> MinScalarOptions {
     let mut p = o
     p.xatol = xatol
     return p
@@ -160,7 +160,7 @@ pub fn (o: own MinScalarOptions) with_max_evals(n: int) -> MinScalarOptions {
 /// with parabolic steps, as SciPy's minimize_scalar with the bounded
 /// method (fminbound). Its iterations are its evaluations, as SciPy
 /// counts them. Panics on bounds not finite or a > b.
-pub fn minimize_scalar(f: fn(f64) -> f64, x1: f64, x2: f64, opts: MinScalarOptions = minimize_scalar_options()) -> Scalar! {
+pub fn minimize_scalar(f: fn(float) -> float, x1: float, x2: float, opts: MinScalarOptions = minimize_scalar_options()) -> Scalar! {
     if !finite(x1) || !finite(x2) {
         panic(f"optimize: bounds of {x1} and {x2}: they are finite")
     }
@@ -261,7 +261,7 @@ pub fn minimize_scalar(f: fn(f64) -> f64, x1: f64, x2: f64, opts: MinScalarOptio
 }
 
 // NumPy's sign(v) + (v == 0): the sign, and 1 for 0.
-fn sign1(v: f64) -> f64 {
+fn sign1(v: float) -> float {
     if v > 0.0 { return 1.0 }
     if v < 0.0 { return -1.0 }
     if v == 0.0 { return 1.0 }
