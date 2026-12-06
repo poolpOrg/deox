@@ -1098,6 +1098,37 @@ pick deoxlang yet. The user settled five choices on the issue:
     to the tolerances of step 12 where `matmul` is in the path; the
     perceptron trained as in step 12. bench/train's table is measured
     again, with the round trip gone.
+
+    *Done.* The rules of `exp`, `log` and the softmax were already the
+    backend's `mul`, `div`, `sub` and `sum_along`, so step 14 put them
+    on the device. What went to the host and back was the cross
+    entropy: `device.Backend` now takes each row's softmax with step
+    14's kernels, then `ce_kernel`, one invocation that adds
+    `-log_f32` of each row's probability at its label, the rows in
+    order, and divides by `m`; and `ce_grad_kernel`, one invocation an
+    element, the probability less 1 at its row's label, times `d / m`.
+    `grad.Host`'s cross entropy for `f32` now sums in `f32` with
+    `log_f32`, in that order, where it summed libm's `log` in `f64`; the
+    other types keep the `f64` sum. A softmax along another axis than
+    the last, `tanh`, `concat` and `slice` still run on the host.
+
+    Tested by `std/tensor/device/train_test.dx`'s
+    `the_cross_entropy_and_its_gradient_are_the_hosts`: the loss and
+    the gradient of logits of 1 by 2, 8 by 3, 64 by 10 and 300 by 17,
+    each the host's bit for bit, on `gpu.cpu()` and on a device; and
+    step 12's tests, unchanged, within their tolerances. std/tensor,
+    std/tensor/device and std/tensor/grad pass under both backends and
+    `-effects`.
+
+    bench/train, its step timed before and after steps 14 and 15, one
+    build of each run in turn, twice, on the machine of step 12 with a
+    load average of 20 to 40 from other builds: on the Radeon, 10 to 13
+    ms a step at a batch of 128, 16 to 25 at 1,024 by 256, 37 to 49 at
+    4,096 by 512 and 42 to 50 at 3,072 by 1,024, before and after
+    alike, within the noise; the losses are those of step 12. The
+    round trip was not where the time went: a step is still some forty
+    dispatches, each allocating its result and waiting for the device
+    (open questions, "Asynchrony on the device").
 16. **`f16` and `bf16` device tensors.** `device.Tensor[f16]` and
     `device.Tensor[bf16]` store their elements two to a `u32` word, in
     the host's byte order, so `upload` and `to_host` copy the bytes as
