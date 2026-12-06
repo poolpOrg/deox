@@ -142,3 +142,72 @@ fn sent_by(c: Counter, path: List[int], event: string, text: string, key: string
     assert(sent_by(c, [9, 9], "click", "", "") == [Act.Outer], "a child that is not there")
     assert(sent_by(c, [2, 2, 0, 5], "click", "", "") == [Act.More, Act.Outer], "below a text")
 }
+
+// A component inside another inside a third: each parent's message
+// carries which child it is for.
+enum Mid {
+    Leaf(at: int, msg: Act)
+    Own
+}
+
+enum Top {
+    Branch(at: int, msg: Mid)
+    Seen
+}
+
+fn mid(at: int) -> Node[Mid] {
+    let mut leaves = [Node[Mid]][]
+    for i in 0..2 {
+        let n = i
+        let leaf: Node[Act] = counter().view()
+        leaves.push(keyed(i, map(leaf, fn(m) => Leaf(at: n, msg: m))))
+    }
+    return section([id(f"mid-{at}"), on_click(Own)], leaves)
+}
+
+fn top() -> Node[Top] {
+    let mut branches = [Node[Top]][]
+    for i in 0..2 {
+        let n = i
+        branches.push(keyed(i, map(mid(i), fn(m) => Branch(at: n, msg: m))))
+    }
+    return div([on_click(Seen)], branches)
+}
+
+@test fn a_child_inside_a_child_sends_through_both_parents() {
+    let t = top()
+    let mut out = [Top][]
+    // The + button of the second leaf of the first branch: the leaf's
+    // own click and its div's, then the branch's, then the top's.
+    sends(t, [0, 1, 2, 2], 0, "click", "", "", &out)
+    assert(out == [
+        Top.Branch(at: 0, msg: Leaf(at: 1, msg: More)),
+        Top.Branch(at: 0, msg: Leaf(at: 1, msg: Outer)),
+        Top.Branch(at: 0, msg: Own),
+        Top.Seen,
+    ], f"{out}")
+    // An input's text, lifted twice, from the other branch.
+    let mut typed = [Top][]
+    sends(t, [1, 0, 1], 0, "input", "ada", "", &typed)
+    assert(typed == [Top.Branch(at: 1, msg: Leaf(at: 0, msg: Rename(text: "ada")))], f"{typed}")
+    // A key that is not the handler's is still nobody's.
+    let mut keys = [Top][]
+    sends(t, [1, 0, 1], 0, "keydown", "", "x", &keys)
+    assert(keys.len() == 0, f"{keys}")
+    // The tree is the children's, with nothing of the mapping in it.
+    assert(strings_count(html(t), "<div id=\"counter\">") == 4, "four leaves")
+}
+
+fn strings_count(s: string, part: string) -> int {
+    let mut n = 0
+    let mut i = 0
+    while i + part.len() <= s.len() {
+        if s[i..i + part.len()] == part {
+            n += 1
+            i += part.len()
+        } else {
+            i += 1
+        }
+    }
+    return n
+}
