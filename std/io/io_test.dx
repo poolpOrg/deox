@@ -4,10 +4,10 @@ import "strings"
 // A Reader that hands out fixed pieces, so lines can straddle reads.
 struct Pieces {
     parts: List[string]
-    i: size
+    i: int
 }
 
-fn (p: mut Pieces) read(max: size) -> string! {
+fn (p: mut Pieces) read(max: int) -> string! {
     if p.i >= p.parts.len() { return Ok("") }
     let s = (p.parts.get(p.i) or "").copy()
     p.i += 1
@@ -92,11 +92,11 @@ fn (p: mut Pieces) read(max: size) -> string! {
 // A Reader that counts how often it is asked.
 struct Counted {
     data: string
-    pos: size
+    pos: int
     calls: int
 }
 
-fn (c: mut Counted) read(max: size) -> string! {
+fn (c: mut Counted) read(max: int) -> string! {
     c.calls += 1
     if max == 0 { return Ok("") }
     let n = if max < c.data.len() - c.pos { max } else { c.data.len() - c.pos }
@@ -155,7 +155,7 @@ struct Loop {
     data: string
 }
 
-fn (l: mut Loop) read(max: size) -> string! {
+fn (l: mut Loop) read(max: int) -> string! {
     let mut n = l.data.len()
     if n > max { n = max }
     let out = l.data[..n].copy()
@@ -195,7 +195,7 @@ fn probe[R: ReaderAt](r: R) -> string! {
 }
 
 // Any Seeker that is a Reader: the last n bytes.
-fn tail[R: Reader + Seeker](r: mut R, n: offset) -> string! {
+fn tail[R: Reader + Seeker](r: mut R, n: int) -> string! {
     discard r.seek(-n, End)?
     return r.read(100)
 }

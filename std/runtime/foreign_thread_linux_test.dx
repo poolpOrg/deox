@@ -17,7 +17,7 @@ fn busy(n: u64, done: own chan u64) {
 
 @test fn a_task_keeps_its_thread_after_a_long_foreign_call() {
     let tasks = 64
-    let done = chan u64(tasks as size)
+    let done = chan u64(tasks as int)
     let g = task.group()
     for i in 0..tasks {
         let to = done.copy()

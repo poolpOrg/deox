@@ -99,7 +99,7 @@ fn random_text(x: mut Xor) -> string {
             assert(is_normalized(n, f), f"round {round}: the normal form is not normalised")
             assert(is_normalized(s, f) == (n == s), f"round {round}: is_normalized disagrees with normalize")
             // Cut anywhere, a Normalizer gives the same.
-            let cut = x.below(s.len() as u64 + 1) as size
+            let cut = x.below(s.len() as u64 + 1) as int
             let mut z = normalizer(f)
             let mut sb = ""
             sb.push(z.write(s[..cut]))

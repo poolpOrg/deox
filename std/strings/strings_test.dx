@@ -10,7 +10,7 @@
 }
 
 // The third field of a text that only this function holds.
-fn third_field(n: size) -> string {
+fn third_field(n: int) -> string {
     let text = repeat("alpha beta gamma delta\n", n)
     let mut it = fields(text)
     discard it.next()
@@ -38,7 +38,7 @@ fn third_field(n: size) -> string {
     let alphabet = [" ", "\t", "\x0b", "a", "\xff"]
     let mut texts = [string][]
     texts.push("")
-    let mut from: size = 0
+    let mut from: int = 0
     for _ in 0..6 {
         let upto = texts.len()
         for i in from..upto {
@@ -52,7 +52,7 @@ fn third_field(n: size) -> string {
         for _ in fields(t) { left += 1 }
         loop {
             let c = it.copy().count()
-            assert(c == left as size, f"{c} fields counted in {t.len()} bytes, {left} left")
+            assert(c == left as int, f"{c} fields counted in {t.len()} bytes, {left} left")
             if it.next().is_none() { break }
             left -= 1
         }
@@ -245,7 +245,7 @@ fn bars(l: List[string]) -> string {
 @test fn common_prefix_counts_equal_bytes() {
     assert(common_prefix("", "") == 0 && common_prefix("abc", "") == 0 && common_prefix("abc", "abd") == 2, "short ones")
     let a = repeat("0123456789", 5)
-    for k in 0..50 as size {
+    for k in 0..50 as int {
         let b = a[..k] + "x" + a[k + 1..]
         assert(common_prefix(a, b) == k && common_prefix(b, a) == k, f"differ at {k}")
         assert(common_prefix(a[..k], a) == k, f"a prefix {k} long")

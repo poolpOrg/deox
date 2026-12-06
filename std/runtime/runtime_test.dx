@@ -30,7 +30,7 @@ struct Node {
 
 // A recursion that uses its stack: every level calls the next, comes
 // back and adds one. At the bottom it notes how much stack is left.
-fn sound(n: int, low: mut size, marks: mut List[int]) -> int {
+fn sound(n: int, low: mut int, marks: mut List[int]) -> int {
     if n == 0 {
         low = stack_remaining()
         return 0
@@ -41,7 +41,7 @@ fn sound(n: int, low: mut size, marks: mut List[int]) -> int {
 }
 
 fn depth(n: int) -> int {
-    let mut low: size = 0
+    let mut low: int = 0
     let mut marks = [int][]
     return sound(n, &low, &marks)
 }
@@ -49,8 +49,8 @@ fn depth(n: int) -> int {
 // What one level of sound costs in bytes of stack, in this build: an
 // instrumented or unoptimised one spends several times what a release
 // build does, so the tests below ask instead of assuming.
-fn level_cost() -> size {
-    let mut low: size = 0
+fn level_cost() -> int {
+    let mut low: int = 0
     let mut marks = [int][]
     let before = stack_remaining()
     sound(64, &low, &marks)
@@ -59,14 +59,14 @@ fn level_cost() -> size {
 
 // The levels of sound that fit in three quarters of the stack this is
 // called on.
-fn levels_that_fit(cost: size) -> int {
+fn levels_that_fit(cost: int) -> int {
     return (stack_remaining() / 4 * 3 / cost) as int
 }
 
 @test fn stack_remaining_follows_the_stack() {
     let here = stack_remaining()
     assert(here > 65536, f"a test starts with room: {here}")
-    let mut low: size = 0
+    let mut low: int = 0
     let mut marks = [int][]
     sound(64, &low, &marks)
     assert(low < here && here - low < 65536, f"sixty-four levels down there is less, by what they cost: {here} then {low}")
@@ -83,9 +83,9 @@ fn levels_that_fit(cost: size) -> int {
     assert(deep > 4 * mine && deep > 100000, f"64 MiB hold {deep} levels of {cost} bytes, the test's own stack {mine}")
     assert(with_stack_get(64 << 20, fn() => depth(deep)) == deep, f"{deep} levels on 64 MiB")
     let mut marks = [int][]
-    let mut low: size = 0
+    let mut low: int = 0
     with_stack(64 << 20, fn() { sound(deep, &low, &marks) })
-    assert(marks.len() == (deep / 100000) as size && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
+    assert(marks.len() == (deep / 100000) as int && (marks.get(0) or 0) == 100000, "the closure wrote to a borrowed local")
     assert(depth(100) == 100, "and the task is back on its own stack")
 }
 
