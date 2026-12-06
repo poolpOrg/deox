@@ -109,15 +109,15 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#nan_quantile"><code>pub fn nan_quantile(xs: []f64, q: f64) -&gt; f64</code></a></li>
 <li><a href="#nan_quantile_with"><code>pub fn nan_quantile_with(xs: []f64, q: f64, method: Method) -&gt; f64</code></a></li>
 <li><a href="#histogram"><code>pub fn histogram(xs: []f64, bins: Bins) -&gt; Histogram!</code></a></li>
-<li><a href="#sum_along"><code>pub fn sum_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#mean_along"><code>pub fn mean_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#variance_along"><code>pub fn variance_along(t: tensor.Tensor[f64], axis: size, ddof: int) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#std_dev_along"><code>pub fn std_dev_along(t: tensor.Tensor[f64], axis: size, ddof: int) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#min_along"><code>pub fn min_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#max_along"><code>pub fn max_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#median_along"><code>pub fn median_along(t: tensor.Tensor[f64], axis: size) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#quantile_along"><code>pub fn quantile_along(t: tensor.Tensor[f64], axis: size, q: f64) -&gt; tensor.Tensor[f64]</code></a></li>
-<li><a href="#quantile_along_with"><code>pub fn quantile_along_with(t: tensor.Tensor[f64], axis: size, q: f64, method: Method) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#sum_along"><code>pub fn sum_along(t: tensor.Tensor[f64], axis: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#mean_along"><code>pub fn mean_along(t: tensor.Tensor[f64], axis: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#variance_along"><code>pub fn variance_along(t: tensor.Tensor[f64], axis: int, ddof: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#std_dev_along"><code>pub fn std_dev_along(t: tensor.Tensor[f64], axis: int, ddof: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#min_along"><code>pub fn min_along(t: tensor.Tensor[f64], axis: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#max_along"><code>pub fn max_along(t: tensor.Tensor[f64], axis: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#median_along"><code>pub fn median_along(t: tensor.Tensor[f64], axis: int) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#quantile_along"><code>pub fn quantile_along(t: tensor.Tensor[f64], axis: int, q: f64) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#quantile_along_with"><code>pub fn quantile_along_with(t: tensor.Tensor[f64], axis: int, q: f64, method: Method) -&gt; tensor.Tensor[f64]</code></a></li>
 <li><a href="#binomial"><code>pub fn binomial(n: int, p: f64) -&gt; Binomial!</code></a></li>
 <li><a href="#poisson"><code>pub fn poisson(lambda: f64) -&gt; Poisson!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -138,7 +138,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#Normal.mean"><code>pub fn (d: Normal) mean() -&gt; f64</code></a></li>
 <li><a href="#Normal.variance"><code>pub fn (d: Normal) variance() -&gt; f64</code></a></li>
 <li><a href="#Normal.sample"><code>pub fn (d: Normal) sample(r: mut random.Rng) -&gt; f64</code></a></li>
-<li><a href="#Normal.samples"><code>pub fn (d: Normal) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+<li><a href="#Normal.samples"><code>pub fn (d: Normal) samples(r: mut random.Rng, n: int) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
 <li><a href="#LogNormal"><code>pub struct LogNormal { ... }</code></a>
@@ -152,7 +152,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#LogNormal.mean"><code>pub fn (d: LogNormal) mean() -&gt; f64</code></a></li>
 <li><a href="#LogNormal.variance"><code>pub fn (d: LogNormal) variance() -&gt; f64</code></a></li>
 <li><a href="#LogNormal.sample"><code>pub fn (d: LogNormal) sample(r: mut random.Rng) -&gt; f64</code></a></li>
-<li><a href="#LogNormal.samples"><code>pub fn (d: LogNormal) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+<li><a href="#LogNormal.samples"><code>pub fn (d: LogNormal) samples(r: mut random.Rng, n: int) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
 <li><a href="#Uniform"><code>pub struct Uniform { ... }</code></a>
@@ -166,7 +166,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#Uniform.mean"><code>pub fn (d: Uniform) mean() -&gt; f64</code></a></li>
 <li><a href="#Uniform.variance"><code>pub fn (d: Uniform) variance() -&gt; f64</code></a></li>
 <li><a href="#Uniform.sample"><code>pub fn (d: Uniform) sample(r: mut random.Rng) -&gt; f64</code></a></li>
-<li><a href="#Uniform.samples"><code>pub fn (d: Uniform) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+<li><a href="#Uniform.samples"><code>pub fn (d: Uniform) samples(r: mut random.Rng, n: int) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
 <li><a href="#Exponential"><code>pub struct Exponential { ... }</code></a>
@@ -180,7 +180,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#Exponential.mean"><code>pub fn (d: Exponential) mean() -&gt; f64</code></a></li>
 <li><a href="#Exponential.variance"><code>pub fn (d: Exponential) variance() -&gt; f64</code></a></li>
 <li><a href="#Exponential.sample"><code>pub fn (d: Exponential) sample(r: mut random.Rng) -&gt; f64</code></a></li>
-<li><a href="#Exponential.samples"><code>pub fn (d: Exponential) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+<li><a href="#Exponential.samples"><code>pub fn (d: Exponential) samples(r: mut random.Rng, n: int) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
 <li><a href="#Gamma"><code>pub struct Gamma { ... }</code></a>
@@ -194,7 +194,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#Gamma.mean"><code>pub fn (d: Gamma) mean() -&gt; f64</code></a></li>
 <li><a href="#Gamma.variance"><code>pub fn (d: Gamma) variance() -&gt; f64</code></a></li>
 <li><a href="#Gamma.sample"><code>pub fn (d: Gamma) sample(r: mut random.Rng) -&gt; f64</code></a></li>
-<li><a href="#Gamma.samples"><code>pub fn (d: Gamma) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+<li><a href="#Gamma.samples"><code>pub fn (d: Gamma) samples(r: mut random.Rng, n: int) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
 <li><a href="#Beta"><code>pub struct Beta { ... }</code></a>
@@ -208,7 +208,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#Beta.mean"><code>pub fn (d: Beta) mean() -&gt; f64</code></a></li>
 <li><a href="#Beta.variance"><code>pub fn (d: Beta) variance() -&gt; f64</code></a></li>
 <li><a href="#Beta.sample"><code>pub fn (d: Beta) sample(r: mut random.Rng) -&gt; f64</code></a></li>
-<li><a href="#Beta.samples"><code>pub fn (d: Beta) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+<li><a href="#Beta.samples"><code>pub fn (d: Beta) samples(r: mut random.Rng, n: int) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
 <li><a href="#ChiSquared"><code>pub struct ChiSquared { ... }</code></a>
@@ -222,7 +222,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#ChiSquared.mean"><code>pub fn (d: ChiSquared) mean() -&gt; f64</code></a></li>
 <li><a href="#ChiSquared.variance"><code>pub fn (d: ChiSquared) variance() -&gt; f64</code></a></li>
 <li><a href="#ChiSquared.sample"><code>pub fn (d: ChiSquared) sample(r: mut random.Rng) -&gt; f64</code></a></li>
-<li><a href="#ChiSquared.samples"><code>pub fn (d: ChiSquared) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+<li><a href="#ChiSquared.samples"><code>pub fn (d: ChiSquared) samples(r: mut random.Rng, n: int) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
 <li><a href="#StudentT"><code>pub struct StudentT { ... }</code></a>
@@ -236,7 +236,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#StudentT.mean"><code>pub fn (d: StudentT) mean() -&gt; f64</code></a></li>
 <li><a href="#StudentT.variance"><code>pub fn (d: StudentT) variance() -&gt; f64</code></a></li>
 <li><a href="#StudentT.sample"><code>pub fn (d: StudentT) sample(r: mut random.Rng) -&gt; f64</code></a></li>
-<li><a href="#StudentT.samples"><code>pub fn (d: StudentT) samples(r: mut random.Rng, n: size) -&gt; List[f64]</code></a></li>
+<li><a href="#StudentT.samples"><code>pub fn (d: StudentT) samples(r: mut random.Rng, n: int) -&gt; List[f64]</code></a></li>
 </ul>
 </li>
 <li><a href="#Method"><code>pub enum Method { ... }</code></a></li>
@@ -253,7 +253,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#Binomial.mean"><code>pub fn (d: Binomial) mean() -&gt; f64</code></a></li>
 <li><a href="#Binomial.variance"><code>pub fn (d: Binomial) variance() -&gt; f64</code></a></li>
 <li><a href="#Binomial.sample"><code>pub fn (d: Binomial) sample(r: mut random.Rng) -&gt; int</code></a></li>
-<li><a href="#Binomial.samples"><code>pub fn (d: Binomial) samples(r: mut random.Rng, n: size) -&gt; List[int]</code></a></li>
+<li><a href="#Binomial.samples"><code>pub fn (d: Binomial) samples(r: mut random.Rng, n: int) -&gt; List[int]</code></a></li>
 </ul>
 </li>
 <li><a href="#Poisson"><code>pub struct Poisson { ... }</code></a>
@@ -267,7 +267,7 @@ reaches p, and −1 for p = 0, SciPy&#39;s lower bound less one.</p>
 <li><a href="#Poisson.mean"><code>pub fn (d: Poisson) mean() -&gt; f64</code></a></li>
 <li><a href="#Poisson.variance"><code>pub fn (d: Poisson) variance() -&gt; f64</code></a></li>
 <li><a href="#Poisson.sample"><code>pub fn (d: Poisson) sample(r: mut random.Rng) -&gt; int</code></a></li>
-<li><a href="#Poisson.samples"><code>pub fn (d: Poisson) samples(r: mut random.Rng, n: size) -&gt; List[int]</code></a></li>
+<li><a href="#Poisson.samples"><code>pub fn (d: Poisson) samples(r: mut random.Rng, n: int) -&gt; List[int]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -384,32 +384,32 @@ numpy.histogram&#39;s. A NaN or an infinity is not counted, where NumPy
 refuses the sample. Error.Histogram for Count(0), a width not above
 0, or edges that do not increase.</p>
 <h3 id="sum_along"><a href="#sum_along">fn sum_along</a></h3>
-<pre>pub fn sum_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn sum_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The sums along an axis, which the result does not have, each by
 Neumaier&#39;s summation. Panics when t has no such axis.</p>
 <h3 id="mean_along"><a href="#mean_along">fn mean_along</a></h3>
-<pre>pub fn mean_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn mean_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The means along an axis, which the result does not have.</p>
 <h3 id="variance_along"><a href="#variance_along">fn variance_along</a></h3>
-<pre>pub fn variance_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, ddof: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn variance_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int, ddof: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The variances along an axis, each over n − ddof.</p>
 <h3 id="std_dev_along"><a href="#std_dev_along">fn std_dev_along</a></h3>
-<pre>pub fn std_dev_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, ddof: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn std_dev_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int, ddof: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The standard deviations along an axis, each over n − ddof.</p>
 <h3 id="min_along"><a href="#min_along">fn min_along</a></h3>
-<pre>pub fn min_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn min_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The least values along an axis.</p>
 <h3 id="max_along"><a href="#max_along">fn max_along</a></h3>
-<pre>pub fn max_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn max_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The greatest values along an axis.</p>
 <h3 id="median_along"><a href="#median_along">fn median_along</a></h3>
-<pre>pub fn median_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn median_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The medians along an axis.</p>
 <h3 id="quantile_along"><a href="#quantile_along">fn quantile_along</a></h3>
-<pre>pub fn quantile_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, q: f64) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn quantile_along(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int, q: f64) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The q quantiles along an axis, by the linear method.</p>
 <h3 id="quantile_along_with"><a href="#quantile_along_with">fn quantile_along_with</a></h3>
-<pre>pub fn quantile_along_with(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: size, q: f64, method: <a href="#Method">Method</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn quantile_along_with(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], axis: int, q: f64, method: <a href="#Method">Method</a>) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
 <p>The q quantiles along an axis, by the method given.</p>
 <h3 id="binomial"><a href="#binomial">fn binomial</a></h3>
 <pre>pub fn binomial(n: int, p: f64) -&gt; <a href="#Binomial">Binomial</a>!</pre>
@@ -530,7 +530,7 @@ Neumaier&#39;s summation. Panics when t has no such axis.</p>
 </div>
 <h4 id="Normal.samples"><a href="#Normal.samples">fn (Normal) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Normal">Normal</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (d: <a href="#Normal">Normal</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples.</p>
 </div>
 <h3 id="LogNormal"><a href="#LogNormal">struct LogNormal</a></h3>
@@ -588,7 +588,7 @@ Neumaier&#39;s summation. Panics when t has no such axis.</p>
 </div>
 <h4 id="LogNormal.samples"><a href="#LogNormal.samples">fn (LogNormal) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (d: <a href="#LogNormal">LogNormal</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 <h3 id="Uniform"><a href="#Uniform">struct Uniform</a></h3>
@@ -646,7 +646,7 @@ Neumaier&#39;s summation. Panics when t has no such axis.</p>
 </div>
 <h4 id="Uniform.samples"><a href="#Uniform.samples">fn (Uniform) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Uniform">Uniform</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (d: <a href="#Uniform">Uniform</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 <h3 id="Exponential"><a href="#Exponential">struct Exponential</a></h3>
@@ -702,7 +702,7 @@ Neumaier&#39;s summation. Panics when t has no such axis.</p>
 </div>
 <h4 id="Exponential.samples"><a href="#Exponential.samples">fn (Exponential) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Exponential">Exponential</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (d: <a href="#Exponential">Exponential</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 <h3 id="Gamma"><a href="#Gamma">struct Gamma</a></h3>
@@ -761,7 +761,7 @@ x^(shape − 1)·e^(−x/scale) / (Γ(shape)·scale^shape).</p>
 </div>
 <h4 id="Gamma.samples"><a href="#Gamma.samples">fn (Gamma) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Gamma">Gamma</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (d: <a href="#Gamma">Gamma</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 <h3 id="Beta"><a href="#Beta">struct Beta</a></h3>
@@ -819,7 +819,7 @@ x^(shape − 1)·e^(−x/scale) / (Γ(shape)·scale^shape).</p>
 </div>
 <h4 id="Beta.samples"><a href="#Beta.samples">fn (Beta) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Beta">Beta</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (d: <a href="#Beta">Beta</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 <h3 id="ChiSquared"><a href="#ChiSquared">struct ChiSquared</a></h3>
@@ -876,7 +876,7 @@ shape k/2 and scale 2.</p>
 </div>
 <h4 id="ChiSquared.samples"><a href="#ChiSquared.samples">fn (ChiSquared) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (d: <a href="#ChiSquared">ChiSquared</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 <h3 id="StudentT"><a href="#StudentT">struct StudentT</a></h3>
@@ -932,7 +932,7 @@ shape k/2 and scale 2.</p>
 </div>
 <h4 id="StudentT.samples"><a href="#StudentT.samples">fn (StudentT) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#StudentT">StudentT</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (d: <a href="#StudentT">StudentT</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 <h3 id="Method"><a href="#Method">enum Method</a></h3>
@@ -979,7 +979,7 @@ Fan (1996) and four older ones.</p>
     /// Sturges&#39; width, the range over log2(n) + 1, NumPy&#39;s &#34;sturges&#34;.
     Sturges
     /// n bins of one width from the least value to the greatest.
-    Count(n: size)
+    Count(n: int)
     /// Bins of width w from the least value, the last reaching the
     /// greatest.
     Width(w: f64)
@@ -993,11 +993,11 @@ on both sides.</p>
 <h3 id="Histogram"><a href="#Histogram">struct Histogram</a></h3>
 <pre>pub struct Histogram {
     /// How many values are in each bin.
-    pub counts: <a href="prelude.html#List">List</a>[size]
+    pub counts: <a href="prelude.html#List">List</a>[int]
     /// The bins&#39; edges, in increasing order.
     pub edges: <a href="prelude.html#List">List</a>[f64]
     /// The values not counted.
-    pub dropped: size
+    pub dropped: int
 }</pre>
 <p>A histogram: the edges of its bins, one more than the counts, and
 how many values were left out, NaN or ±∞ or outside the edges.</p>
@@ -1059,7 +1059,7 @@ beta variate and which halves n at each step.</p>
 </div>
 <h4 id="Binomial.samples"><a href="#Binomial.samples">fn (Binomial) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Binomial">Binomial</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<pre>pub fn (d: <a href="#Binomial">Binomial</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 <h3 id="Poisson"><a href="#Poisson">struct Poisson</a></h3>
@@ -1117,7 +1117,7 @@ transformed rejection (PTRS) above, as NumPy&#39;s Generator does.</p>
 </div>
 <h4 id="Poisson.samples"><a href="#Poisson.samples">fn (Poisson) samples</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Poisson">Poisson</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: size) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
+<pre>pub fn (d: <a href="#Poisson">Poisson</a>) samples(r: mut <a href="math.random.html#Rng">random.Rng</a>, n: int) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
 <p>n samples, drawn with r.</p>
 </div>
 </main>

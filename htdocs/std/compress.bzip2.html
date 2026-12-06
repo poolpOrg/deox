@@ -60,10 +60,10 @@ held. decompress stops at default_max_output, 1 GiB, or at the cap
 it is given, and holds its output twice while it joins the pieces.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#default_max_output"><code>pub let default_max_output: size = 1073741824</code></a></li>
+<li><a href="#default_max_output"><code>pub let default_max_output: int = 1073741824</code></a></li>
 <li><a href="#reader"><code>pub fn reader[R: io.Reader](r: own R) -&gt; Reader[R]</code></a></li>
 <li><a href="#decompress"><code>pub fn decompress(data: string) -&gt; string!</code></a></li>
-<li><a href="#decompress_max"><code>pub fn decompress_max(data: string, max: size) -&gt; string!</code></a></li>
+<li><a href="#decompress_max"><code>pub fn decompress_max(data: string, max: int) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -72,15 +72,15 @@ it is given, and holds its output twice while it joins the pieces.</p>
 <li><a href="#Reader"><code>pub struct Reader[R: io.Reader] { ... }</code></a>
 <ul>
 <li><a href="#Reader.ignore_trailing"><code>pub fn (r: mut Reader[R]) ignore_trailing()</code></a></li>
-<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: size) -&gt; string!</code></a></li>
-<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: int) -&gt; string!</code></a></li>
+<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Reader.failure"><code>pub fn (r: Reader[R]) failure() -&gt; string</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="default_max_output"><a href="#default_max_output">let default_max_output</a></h3>
-<pre>pub let default_max_output: size = 1073741824</pre>
+<pre>pub let default_max_output: int = 1073741824</pre>
 <p>The most output decompress produces before giving up with
 TooLarge: 1 GiB.</p>
 <h2>Functions</h2>
@@ -92,7 +92,7 @@ TooLarge: 1 GiB.</p>
 <p>Decompresses a bzip2 file: every stream in it, every CRC verified.
 The output is limited to default_max_output bytes.</p>
 <h3 id="decompress_max"><a href="#decompress_max">fn decompress_max</a></h3>
-<pre>pub fn decompress_max(data: string, max: size) -&gt; string!</pre>
+<pre>pub fn decompress_max(data: string, max: int) -&gt; string!</pre>
 <p>decompress with a limit of max bytes of output in all. While the
 pieces of the output are joined at the end, the output is held
 twice.</p>
@@ -100,13 +100,13 @@ twice.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The file breaks the format at about byte `at` of the input.
-    Corrupt(at: size, why: string)
+    Corrupt(at: int, why: string)
     /// The input ends inside a stream: at is how many bytes of it there
     /// were, stream the stream it ends in, from 1, and blocks how many
     /// blocks of that stream were whole.
-    Truncated(at: size, stream: size, blocks: size)
+    Truncated(at: int, stream: int, blocks: int)
     /// The output would pass the limit.
-    TooLarge(limit: size)
+    TooLarge(limit: int)
     /// A CRC does not match: of a &#34;block&#34; or of the &#34;stream&#34;.
     Checksum(of: string)
     /// The file uses what this package does not read: randomised
@@ -138,7 +138,7 @@ damaged would otherwise vanish without a word.</p>
 </div>
 <h4 id="Reader.read_some"><a href="#Reader.read_some">fn (Reader) read_some</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: size) -&gt; string!</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: int) -&gt; string!</pre>
 <p>Up to max decompressed bytes, and an empty string at the end of
 the input, with the reason when the file is bad. A block is
 returned before the CRC of its stream has been read, so the data
@@ -147,7 +147,7 @@ reads nothing and returns &#34;&#34; at once (io.Reader).</p>
 </div>
 <h4 id="Reader.read"><a href="#Reader.read">fn (Reader) read</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>read_some as the io.Reader interface spells it. Data that is not
 what the format allows comes back as io.Error.Data with the reason,
 which failure() has as well.</p>

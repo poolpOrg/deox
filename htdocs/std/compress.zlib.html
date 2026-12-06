@@ -43,7 +43,7 @@ let data = zlib.decompress(packed)?</code></pre>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#compress"><code>pub fn compress(data: string, level: int) -&gt; string</code></a></li>
-<li><a href="#decompress"><code>pub fn decompress(data: string, max: size = flate.default_max_output) -&gt; string!</code></a></li>
+<li><a href="#decompress"><code>pub fn decompress(data: string, max: int = flate.default_max_output) -&gt; string!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -56,7 +56,7 @@ let data = zlib.decompress(packed)?</code></pre>
 <p>Compresses data into a zlib stream. Levels are flate.deflate&#39;s: 0
 stores, 9 is smallest, 6 is zlib&#39;s own default.</p>
 <h3 id="decompress"><a href="#decompress">fn decompress</a></h3>
-<pre>pub fn decompress(data: string, max: size = flate.default_max_output) -&gt; string!</pre>
+<pre>pub fn decompress(data: string, max: int = flate.default_max_output) -&gt; string!</pre>
 <p>Decompresses a zlib stream, which must be all of data, and checks
 its Adler-32. The output is limited to max bytes.</p>
 <h2>Types</h2>

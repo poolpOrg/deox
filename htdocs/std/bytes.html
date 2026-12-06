@@ -48,8 +48,8 @@ let n = bytes.common_prefix(block[0..32], block[32..64])</code></pre>
 <li><a href="#to_string"><code>pub fn to_string(xs: []u8) -&gt; string</code></a></li>
 <li><a href="#from_string"><code>pub fn from_string(dst: mut []u8, s: string)</code></a></li>
 <li><a href="#equal"><code>pub fn equal(a: []u8, b: []u8) -&gt; bool</code></a></li>
-<li><a href="#index_of"><code>pub fn index_of(hay: []u8, needle: []u8) -&gt; size?</code></a></li>
-<li><a href="#common_prefix"><code>pub fn common_prefix(a: []u8, b: []u8) -&gt; size</code></a></li>
+<li><a href="#index_of"><code>pub fn index_of(hay: []u8, needle: []u8) -&gt; int?</code></a></li>
+<li><a href="#common_prefix"><code>pub fn common_prefix(a: []u8, b: []u8) -&gt; int</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="to_string"><a href="#to_string">fn to_string</a></h3>
@@ -63,11 +63,11 @@ panics, as an index out of range does, and nothing is written.</p>
 <pre>pub fn equal(a: []u8, b: []u8) -&gt; bool</pre>
 <p>Whether a and b hold the same bytes.</p>
 <h3 id="index_of"><a href="#index_of">fn index_of</a></h3>
-<pre>pub fn index_of(hay: []u8, needle: []u8) -&gt; size?</pre>
+<pre>pub fn index_of(hay: []u8, needle: []u8) -&gt; int?</pre>
 <p>The offset of the first occurrence of needle in hay; an empty
 needle is found at 0.</p>
 <h3 id="common_prefix"><a href="#common_prefix">fn common_prefix</a></h3>
-<pre>pub fn common_prefix(a: []u8, b: []u8) -&gt; size</pre>
+<pre>pub fn common_prefix(a: []u8, b: []u8) -&gt; int</pre>
 <p>How many bytes a and b have in common from their start: the length
 of a match, for a compressor. Never more than the shorter of the
 two, and no byte past either is read.</p>

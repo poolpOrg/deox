@@ -126,7 +126,7 @@ and legibility (here always 1). A log axis takes the powers of ten.</p>
 <li><a href="#Chart.y_range"><code>pub fn (c: own Chart) y_range(lo: f64, hi: f64) -&gt; Chart</code></a></li>
 <li><a href="#Chart.resize"><code>pub fn (c: own Chart) resize(width: int, height: int) -&gt; Chart</code></a></li>
 <li><a href="#Chart.stacked"><code>pub fn (c: own Chart) stacked() -&gt; Chart</code></a></li>
-<li><a href="#Chart.dropped"><code>pub fn (c: Chart) dropped() -&gt; size</code></a></li>
+<li><a href="#Chart.dropped"><code>pub fn (c: Chart) dropped() -&gt; int</code></a></li>
 <li><a href="#Chart.format"><code>pub fn (c: Chart) format() -&gt; string</code></a></li>
 <li><a href="#Chart.svg"><code>pub fn (c: Chart) svg() -&gt; string!</code></a></li>
 <li><a href="#Chart.png"><code>pub fn (c: Chart) png() -&gt; string!</code></a></li>
@@ -239,7 +239,7 @@ in the form 1e6.</p>
     /// Freedman–Diaconis and Sturges widths.
     Auto
     /// n bins of one width from the least value to the greatest.
-    Count(n: size)
+    Count(n: int)
     /// Bins of width w from the least value.
     Width(w: f64)
     /// The bins between consecutive edges, which must increase; a
@@ -253,9 +253,9 @@ on both sides.</p>
 <pre>pub enum Error {
     /// A series whose xs and ys (or labels and values) differ in
     /// length; what is the call that made it.
-    Lengths(what: string, xs: size, ys: size)
+    Lengths(what: string, xs: int, ys: int)
     /// A value at or below zero on a log axis: the first in series.
-    LogAxis(axis: string, series: string, index: size)
+    LogAxis(axis: string, series: string, index: int)
     /// Nothing to draw: why says what is missing, the whole message.
     Empty(why: string)
     /// An argument that does not fit: why says which, and the fix,
@@ -389,7 +389,7 @@ instead of side by side.</p>
 </div>
 <h4 id="Chart.dropped"><a href="#Chart.dropped">fn (Chart) dropped</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Chart">Chart</a>) dropped() -&gt; size</pre>
+<pre>pub fn (c: <a href="#Chart">Chart</a>) dropped() -&gt; int</pre>
 <p>How many values the chart&#39;s histograms left out: NaNs, and values
 outside Bins.Edges.</p>
 </div>

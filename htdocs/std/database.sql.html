@@ -173,8 +173,8 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Conn.query_named"><code>pub fn (c: Conn) query_named(query: string, args: []Named) -&gt; Rows!</code></a></li>
 <li><a href="#Conn.query_row"><code>pub fn (c: Conn) query_row(query: string, args: []Value) -&gt; Row!</code></a></li>
 <li><a href="#Conn.prepare"><code>pub fn (c: Conn) prepare(query: string) -&gt; Stmt!</code></a></li>
-<li><a href="#Conn.set_statement_cache"><code>pub fn (c: Conn) set_statement_cache(limit: size)</code></a></li>
-<li><a href="#Conn.cached_statements"><code>pub fn (c: Conn) cached_statements() -&gt; size</code></a></li>
+<li><a href="#Conn.set_statement_cache"><code>pub fn (c: Conn) set_statement_cache(limit: int)</code></a></li>
+<li><a href="#Conn.cached_statements"><code>pub fn (c: Conn) cached_statements() -&gt; int</code></a></li>
 <li><a href="#Conn.close"><code>pub fn (c: own Conn) close()</code></a></li>
 <li><a href="#Conn.begin"><code>pub fn (c: Conn) begin() -&gt; Tx!</code></a></li>
 <li><a href="#Conn.transaction"><code>pub fn (c: Conn) transaction[T](f: fn(Tx) -&gt; T!) -&gt; T!</code></a></li>
@@ -188,7 +188,7 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Stmt.exec"><code>pub fn (s: Stmt) exec(args: []Value) -&gt; ExecResult!</code></a></li>
 <li><a href="#Stmt.exec_named"><code>pub fn (s: Stmt) exec_named(args: []Named) -&gt; ExecResult!</code></a></li>
 <li><a href="#Stmt.query"><code>pub fn (s: Stmt) query(args: []Value) -&gt; Rows!</code></a></li>
-<li><a href="#Stmt.param_count"><code>pub fn (s: Stmt) param_count() -&gt; size</code></a></li>
+<li><a href="#Stmt.param_count"><code>pub fn (s: Stmt) param_count() -&gt; int</code></a></li>
 <li><a href="#Stmt.exec_struct"><code>pub fn (s: Stmt) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -&gt; ExecResult!</code></a></li>
 <li><a href="#Stmt.query_struct"><code>pub fn (s: Stmt) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -&gt; Rows!</code></a></li>
 </ul>
@@ -204,21 +204,21 @@ a struct with any other is refused where scan is called.</p>
 </li>
 <li><a href="#Row"><code>pub struct Row { ... }</code></a>
 <ul>
-<li><a href="#Row.len"><code>pub fn (r: Row) len() -&gt; size</code></a></li>
-<li><a href="#Row.index"><code>pub fn (r: Row) index(name: string) -&gt; size?</code></a></li>
-<li><a href="#Row.value"><code>pub fn (r: Row) value(i: size) -&gt; borrow Value?</code></a></li>
-<li><a href="#Row.is_null"><code>pub fn (r: Row) is_null(i: size) -&gt; bool</code></a></li>
-<li><a href="#Row.int"><code>pub fn (r: Row) int(i: size) -&gt; i64!</code></a></li>
-<li><a href="#Row.float"><code>pub fn (r: Row) float(i: size) -&gt; f64!</code></a></li>
-<li><a href="#Row.bool"><code>pub fn (r: Row) bool(i: size) -&gt; bool!</code></a></li>
-<li><a href="#Row.text"><code>pub fn (r: Row) text(i: size) -&gt; string!</code></a></li>
-<li><a href="#Row.blob"><code>pub fn (r: Row) blob(i: size) -&gt; string!</code></a></li>
-<li><a href="#Row.decimal"><code>pub fn (r: Row) decimal(i: size) -&gt; dec.Decimal!</code></a></li>
-<li><a href="#Row.time"><code>pub fn (r: Row) time(i: size) -&gt; clock.Date!</code></a></li>
-<li><a href="#Row.opt_int"><code>pub fn (r: Row) opt_int(i: size) -&gt; i64?!</code></a></li>
-<li><a href="#Row.opt_float"><code>pub fn (r: Row) opt_float(i: size) -&gt; f64?!</code></a></li>
-<li><a href="#Row.opt_text"><code>pub fn (r: Row) opt_text(i: size) -&gt; string?!</code></a></li>
-<li><a href="#Row.opt_blob"><code>pub fn (r: Row) opt_blob(i: size) -&gt; string?!</code></a></li>
+<li><a href="#Row.len"><code>pub fn (r: Row) len() -&gt; int</code></a></li>
+<li><a href="#Row.index"><code>pub fn (r: Row) index(name: string) -&gt; int?</code></a></li>
+<li><a href="#Row.value"><code>pub fn (r: Row) value(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Row.is_null"><code>pub fn (r: Row) is_null(i: int) -&gt; bool</code></a></li>
+<li><a href="#Row.int"><code>pub fn (r: Row) int(i: int) -&gt; i64!</code></a></li>
+<li><a href="#Row.float"><code>pub fn (r: Row) float(i: int) -&gt; f64!</code></a></li>
+<li><a href="#Row.bool"><code>pub fn (r: Row) bool(i: int) -&gt; bool!</code></a></li>
+<li><a href="#Row.text"><code>pub fn (r: Row) text(i: int) -&gt; string!</code></a></li>
+<li><a href="#Row.blob"><code>pub fn (r: Row) blob(i: int) -&gt; string!</code></a></li>
+<li><a href="#Row.decimal"><code>pub fn (r: Row) decimal(i: int) -&gt; dec.Decimal!</code></a></li>
+<li><a href="#Row.time"><code>pub fn (r: Row) time(i: int) -&gt; clock.Date!</code></a></li>
+<li><a href="#Row.opt_int"><code>pub fn (r: Row) opt_int(i: int) -&gt; i64?!</code></a></li>
+<li><a href="#Row.opt_float"><code>pub fn (r: Row) opt_float(i: int) -&gt; f64?!</code></a></li>
+<li><a href="#Row.opt_text"><code>pub fn (r: Row) opt_text(i: int) -&gt; string?!</code></a></li>
+<li><a href="#Row.opt_blob"><code>pub fn (r: Row) opt_blob(i: int) -&gt; string?!</code></a></li>
 <li><a href="#Row.int_by"><code>pub fn (r: Row) int_by(name: string) -&gt; i64!</code></a></li>
 <li><a href="#Row.float_by"><code>pub fn (r: Row) float_by(name: string) -&gt; f64!</code></a></li>
 <li><a href="#Row.bool_by"><code>pub fn (r: Row) bool_by(name: string) -&gt; bool!</code></a></li>
@@ -431,21 +431,21 @@ these: it uses the Conn that the driver&#39;s <code>open</code> returns.</p>
 <h3 id="DriverStmt"><a href="#DriverStmt">interface DriverStmt</a></h3>
 <pre>pub interface DriverStmt {
     /// How many parameters the statement takes.
-    fn param_count() -&gt; size
+    fn param_count() -&gt; int
     /// The position, from 0, of the parameter with this name.
-    fn param_index(name: string) -&gt; size?
+    fn param_index(name: string) -&gt; int?
     /// Binds parameter i, from 0.
-    fn bind(mut, i: size, v: <a href="#Value">Value</a>) -&gt; ()!
+    fn bind(mut, i: int, v: <a href="#Value">Value</a>) -&gt; ()!
     /// Runs the statement to its next row: true when there is one,
     /// false when it has finished. With a context, gives up when it is
     /// done.
     fn step(mut, ctx: <a href="context.html#Context">context.Context</a>?) -&gt; bool!
     /// How many columns a row has.
-    fn column_count() -&gt; size
+    fn column_count() -&gt; int
     /// The name of column i.
-    fn column_name(i: size) -&gt; string
+    fn column_name(i: int) -&gt; string
     /// Column i of the current row.
-    fn column(i: size) -&gt; <a href="#Value">Value</a>
+    fn column(i: int) -&gt; <a href="#Value">Value</a>
     /// Makes the statement ready to run again, its parameters unbound.
     fn reset(mut)
     /// What the statement did, once step has returned false.
@@ -504,13 +504,13 @@ none.</p>
 </div>
 <h4 id="Conn.set_statement_cache"><a href="#Conn.set_statement_cache">fn (Conn) set_statement_cache</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) set_statement_cache(limit: size)</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) set_statement_cache(limit: int)</pre>
 <p>How many statements the connection keeps prepared, by their text;
 64 unless set. 0 keeps none.</p>
 </div>
 <h4 id="Conn.cached_statements"><a href="#Conn.cached_statements">fn (Conn) cached_statements</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) cached_statements() -&gt; size</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) cached_statements() -&gt; int</pre>
 <p>How many statements are kept prepared now.</p>
 </div>
 <h4 id="Conn.close"><a href="#Conn.close">fn (Conn) close</a></h4>
@@ -600,7 +600,7 @@ statement is busy until it is read to the end or dropped.</p>
 </div>
 <h4 id="Stmt.param_count"><a href="#Stmt.param_count">fn (Stmt) param_count</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stmt">Stmt</a>) param_count() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Stmt">Stmt</a>) param_count() -&gt; int</pre>
 <p>How many parameters the statement takes.</p>
 </div>
 <h4 id="Stmt.exec_struct"><a href="#Stmt.exec_struct">fn (Stmt) exec_struct</a></h4>
@@ -653,80 +653,80 @@ query.</p>
 <p>One row: its values, with the names of the columns.</p>
 <h4 id="Row.len"><a href="#Row.len">fn (Row) len</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) len() -&gt; size</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) len() -&gt; int</pre>
 <p>How many columns the row has.</p>
 </div>
 <h4 id="Row.index"><a href="#Row.index">fn (Row) index</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) index(name: string) -&gt; size?</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) index(name: string) -&gt; int?</pre>
 <p>The position of the column with this name, compared without regard
 to ASCII case, as SQL compares names.</p>
 </div>
 <h4 id="Row.value"><a href="#Row.value">fn (Row) value</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) value(i: size) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) value(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>Column i as it came, or None when there is no such column.</p>
 </div>
 <h4 id="Row.is_null"><a href="#Row.is_null">fn (Row) is_null</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) is_null(i: size) -&gt; bool</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) is_null(i: int) -&gt; bool</pre>
 <p>Whether column i is NULL. A column that does not exist is not.</p>
 </div>
 <h4 id="Row.int"><a href="#Row.int">fn (Row) int</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) int(i: size) -&gt; i64!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) int(i: int) -&gt; i64!</pre>
 <p>Column i as an integer: an integer or a boolean column.</p>
 </div>
 <h4 id="Row.float"><a href="#Row.float">fn (Row) float</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) float(i: size) -&gt; f64!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) float(i: int) -&gt; f64!</pre>
 <p>Column i as a float: a float or an integer column.</p>
 </div>
 <h4 id="Row.bool"><a href="#Row.bool">fn (Row) bool</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) bool(i: size) -&gt; bool!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) bool(i: int) -&gt; bool!</pre>
 <p>Column i as a boolean: a boolean column, or an integer that is 0 or
 1.</p>
 </div>
 <h4 id="Row.text"><a href="#Row.text">fn (Row) text</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) text(i: size) -&gt; string!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) text(i: int) -&gt; string!</pre>
 <p>Column i as text.</p>
 </div>
 <h4 id="Row.blob"><a href="#Row.blob">fn (Row) blob</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) blob(i: size) -&gt; string!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) blob(i: int) -&gt; string!</pre>
 <p>Column i as bytes: a blob, or the bytes of a text.</p>
 </div>
 <h4 id="Row.decimal"><a href="#Row.decimal">fn (Row) decimal</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) decimal(i: size) -&gt; <a href="math.decimal.html#Decimal">dec.Decimal</a>!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) decimal(i: int) -&gt; <a href="math.decimal.html#Decimal">dec.Decimal</a>!</pre>
 <p>Column i as a decimal: a decimal or an integer column, or text
 that is one, which is how SQLite keeps them exact.</p>
 </div>
 <h4 id="Row.time"><a href="#Row.time">fn (Row) time</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) time(i: size) -&gt; <a href="time.html#Date">clock.Date</a>!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) time(i: int) -&gt; <a href="time.html#Date">clock.Date</a>!</pre>
 <p>Column i as an instant: a time column, or RFC 3339 text.</p>
 </div>
 <h4 id="Row.opt_int"><a href="#Row.opt_int">fn (Row) opt_int</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) opt_int(i: size) -&gt; i64?!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) opt_int(i: int) -&gt; i64?!</pre>
 <p>Column i as an integer, or None when it is NULL.</p>
 </div>
 <h4 id="Row.opt_float"><a href="#Row.opt_float">fn (Row) opt_float</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) opt_float(i: size) -&gt; f64?!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) opt_float(i: int) -&gt; f64?!</pre>
 <p>Column i as a float, or None when it is NULL.</p>
 </div>
 <h4 id="Row.opt_text"><a href="#Row.opt_text">fn (Row) opt_text</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) opt_text(i: size) -&gt; string?!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) opt_text(i: int) -&gt; string?!</pre>
 <p>Column i as text, or None when it is NULL.</p>
 </div>
 <h4 id="Row.opt_blob"><a href="#Row.opt_blob">fn (Row) opt_blob</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) opt_blob(i: size) -&gt; string?!</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) opt_blob(i: int) -&gt; string?!</pre>
 <p>Column i as bytes, or None when it is NULL.</p>
 </div>
 <h4 id="Row.int_by"><a href="#Row.int_by">fn (Row) int_by</a></h4>

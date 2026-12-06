@@ -51,12 +51,12 @@ the reference&#39;s: a hash table of four-byte sequences over blocks of
 64 KiB, matches never reaching across one.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#default_max_output"><code>pub let default_max_output: size = 1073741824</code></a></li>
-<li><a href="#decoded_len"><code>pub fn decoded_len(data: string) -&gt; size!</code></a></li>
+<li><a href="#default_max_output"><code>pub let default_max_output: int = 1073741824</code></a></li>
+<li><a href="#decoded_len"><code>pub fn decoded_len(data: string) -&gt; int!</code></a></li>
 <li><a href="#decode"><code>pub fn decode(data: string) -&gt; string!</code></a></li>
-<li><a href="#decode_max"><code>pub fn decode_max(data: string, max: size) -&gt; string!</code></a></li>
+<li><a href="#decode_max"><code>pub fn decode_max(data: string, max: int) -&gt; string!</code></a></li>
 <li><a href="#encode"><code>pub fn encode(data: string) -&gt; string</code></a></li>
-<li><a href="#max_encoded_len"><code>pub fn max_encoded_len(n: size) -&gt; size</code></a></li>
+<li><a href="#max_encoded_len"><code>pub fn max_encoded_len(n: int) -&gt; int</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -65,19 +65,19 @@ the reference&#39;s: a hash table of four-byte sequences over blocks of
 </ul>
 <h2>Constants</h2>
 <h3 id="default_max_output"><a href="#default_max_output">let default_max_output</a></h3>
-<pre>pub let default_max_output: size = 1073741824</pre>
+<pre>pub let default_max_output: int = 1073741824</pre>
 <p>The most output decode produces before giving up with TooLarge:
 1 GiB.</p>
 <h2>Functions</h2>
 <h3 id="decoded_len"><a href="#decoded_len">fn decoded_len</a></h3>
-<pre>pub fn decoded_len(data: string) -&gt; size!</pre>
+<pre>pub fn decoded_len(data: string) -&gt; int!</pre>
 <p>The length of what a block holds, as it states it, without decoding
 it.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
 <pre>pub fn decode(data: string) -&gt; string!</pre>
 <p>The data a block holds, at most default_max_output bytes of it.</p>
 <h3 id="decode_max"><a href="#decode_max">fn decode_max</a></h3>
-<pre>pub fn decode_max(data: string, max: size) -&gt; string!</pre>
+<pre>pub fn decode_max(data: string, max: int) -&gt; string!</pre>
 <p>The data a block holds; TooLarge, before anything is allocated,
 when the block states more than max bytes.</p>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>
@@ -85,15 +85,15 @@ when the block states more than max bytes.</p>
 <p>The block that holds data: its length, then literals and copies.
 data is shorter than 4 GiB.</p>
 <h3 id="max_encoded_len"><a href="#max_encoded_len">fn max_encoded_len</a></h3>
-<pre>pub fn max_encoded_len(n: size) -&gt; size</pre>
+<pre>pub fn max_encoded_len(n: int) -&gt; int</pre>
 <p>The most bytes encode makes of n: the reference&#39;s bound.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The data breaks the format at byte at of the input.
-    Corrupt(at: size, why: string)
+    Corrupt(at: int, why: string)
     /// The block states a length past the limit.
-    TooLarge(length: u64, limit: size)
+    TooLarge(length: u64, limit: int)
 }</pre>
 <p>Why data could not be decoded.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>

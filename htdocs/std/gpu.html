@@ -86,18 +86,18 @@ the end of a process under AddressSanitizer reports it.</p>
 <li><a href="#cpu"><code>pub fn cpu() -&gt; Device</code></a></li>
 <li><a href="#fast_div"><code>pub fn fast_div[T: floating](a: T, b: T) -&gt; T</code></a></li>
 <li><a href="#fast_sqrt"><code>pub fn fast_sqrt[T: floating](x: T) -&gt; T</code></a></li>
-<li><a href="#atomic_add"><code>pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
-<li><a href="#atomic_sub"><code>pub fn atomic_sub[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
-<li><a href="#atomic_min"><code>pub fn atomic_min[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
-<li><a href="#atomic_max"><code>pub fn atomic_max[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
-<li><a href="#atomic_and"><code>pub fn atomic_and[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
-<li><a href="#atomic_or"><code>pub fn atomic_or[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
-<li><a href="#atomic_xor"><code>pub fn atomic_xor[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
-<li><a href="#atomic_exchange"><code>pub fn atomic_exchange[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</code></a></li>
-<li><a href="#atomic_load"><code>pub fn atomic_load[T: numeric](xs: mut []T, k: size) -&gt; T</code></a></li>
-<li><a href="#atomic_store"><code>pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)</code></a></li>
-<li><a href="#local_index"><code>pub fn local_index() -&gt; size</code></a></li>
-<li><a href="#group_index"><code>pub fn group_index() -&gt; size</code></a></li>
+<li><a href="#atomic_add"><code>pub fn atomic_add[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_sub"><code>pub fn atomic_sub[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_min"><code>pub fn atomic_min[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_max"><code>pub fn atomic_max[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_and"><code>pub fn atomic_and[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_or"><code>pub fn atomic_or[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_xor"><code>pub fn atomic_xor[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_exchange"><code>pub fn atomic_exchange[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</code></a></li>
+<li><a href="#atomic_load"><code>pub fn atomic_load[T: numeric](xs: mut []T, k: int) -&gt; T</code></a></li>
+<li><a href="#atomic_store"><code>pub fn atomic_store[T: numeric](xs: mut []T, k: int, v: T)</code></a></li>
+<li><a href="#local_index"><code>pub fn local_index() -&gt; int</code></a></li>
+<li><a href="#group_index"><code>pub fn group_index() -&gt; int</code></a></li>
 <li><a href="#barrier"><code>pub fn barrier()</code></a></li>
 <li><a href="#div_f32"><code>pub fn div_f32(x: f32, y: f32) -&gt; f32</code></a></li>
 <li><a href="#div_f64"><code>pub fn div_f64(x: f64, y: f64) -&gt; f64</code></a></li>
@@ -110,17 +110,17 @@ the end of a process under AddressSanitizer reports it.</p>
 </li>
 <li><a href="#Device"><code>pub struct Device { ... }</code></a>
 <ul>
-<li><a href="#Device.run"><code>pub fn (d: Device) run(kernel: fn(size), n: size) -&gt; ()!</code></a></li>
+<li><a href="#Device.run"><code>pub fn (d: Device) run(kernel: fn(int), n: int) -&gt; ()!</code></a></li>
 <li><a href="#Device.name"><code>pub fn (d: Device) name() -&gt; string</code></a></li>
 <li><a href="#Device.allocated"><code>pub fn (d: Device) allocated() -&gt; u64</code></a></li>
 <li><a href="#Device.upload"><code>pub fn (d: Device) upload[T: trivial](xs: []T) -&gt; Buffer[T]!</code></a></li>
-<li><a href="#Device.zeroed"><code>pub fn (d: Device) zeroed[T: trivial](n: size) -&gt; Buffer[T]!</code></a></li>
-<li><a href="#Device.run_spirv"><code>pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..Binding) -&gt; ()!</code></a></li>
+<li><a href="#Device.zeroed"><code>pub fn (d: Device) zeroed[T: trivial](n: int) -&gt; Buffer[T]!</code></a></li>
+<li><a href="#Device.run_spirv"><code>pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32, buffers: ..Binding) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Buffer"><code>pub struct Buffer[T: trivial] { ... }</code></a>
 <ul>
-<li><a href="#Buffer.len"><code>pub fn (b: Buffer[T]) len() -&gt; size</code></a></li>
+<li><a href="#Buffer.len"><code>pub fn (b: Buffer[T]) len() -&gt; int</code></a></li>
 <li><a href="#Buffer.read"><code>pub fn (b: Buffer[T]) read() -&gt; List[T]!</code></a></li>
 <li><a href="#Buffer.write"><code>pub fn (b: mut Buffer[T]) write(xs: []T) -&gt; ()!</code></a></li>
 <li><a href="#Buffer.binding"><code>pub fn (b: Buffer[T]) binding() -&gt; Binding</code></a></li>
@@ -167,51 +167,51 @@ what its driver makes it, faster than math.sqrt, which is correctly
 rounded there; on the processor, math.sqrt(x). T is f32 or f64.</p>
 <h3 id="atomic_add"><a href="#atomic_add">fn atomic_add</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_add[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+pub fn atomic_add[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
 <p>Adds v to xs[k]; what xs[k] was.</p>
 <h3 id="atomic_sub"><a href="#atomic_sub">fn atomic_sub</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_sub[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+pub fn atomic_sub[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
 <p>Subtracts v from xs[k]; what xs[k] was.</p>
 <h3 id="atomic_min"><a href="#atomic_min">fn atomic_min</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_min[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+pub fn atomic_min[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
 <p>The smaller of xs[k] and v into xs[k]; what xs[k] was.</p>
 <h3 id="atomic_max"><a href="#atomic_max">fn atomic_max</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_max[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+pub fn atomic_max[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
 <p>The larger of xs[k] and v into xs[k]; what xs[k] was.</p>
 <h3 id="atomic_and"><a href="#atomic_and">fn atomic_and</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_and[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+pub fn atomic_and[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
 <p>xs[k] &amp; v into xs[k]; what xs[k] was.</p>
 <h3 id="atomic_or"><a href="#atomic_or">fn atomic_or</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_or[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+pub fn atomic_or[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
 <p>xs[k] | v into xs[k]; what xs[k] was.</p>
 <h3 id="atomic_xor"><a href="#atomic_xor">fn atomic_xor</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_xor[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+pub fn atomic_xor[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
 <p>xs[k] ^ v into xs[k]; what xs[k] was.</p>
 <h3 id="atomic_exchange"><a href="#atomic_exchange">fn atomic_exchange</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_exchange[T: numeric](xs: mut []T, k: size, v: T) -&gt; T</pre>
+pub fn atomic_exchange[T: numeric](xs: mut []T, k: int, v: T) -&gt; T</pre>
 <p>v into xs[k]; what xs[k] was.</p>
 <h3 id="atomic_load"><a href="#atomic_load">fn atomic_load</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_load[T: numeric](xs: mut []T, k: size) -&gt; T</pre>
+pub fn atomic_load[T: numeric](xs: mut []T, k: int) -&gt; T</pre>
 <p>What xs[k] holds.</p>
 <h3 id="atomic_store"><a href="#atomic_store">fn atomic_store</a></h3>
 <pre>@noalloc @noblock
-pub fn atomic_store[T: numeric](xs: mut []T, k: size, v: T)</pre>
+pub fn atomic_store[T: numeric](xs: mut []T, k: int, v: T)</pre>
 <p>v into xs[k].</p>
 <h3 id="local_index"><a href="#local_index">fn local_index</a></h3>
 <pre>@noalloc @nopanic @noblock
-pub fn local_index() -&gt; size</pre>
+pub fn local_index() -&gt; int</pre>
 <p>The invocation&#39;s place in its group: from 0 to N - 1.</p>
 <h3 id="group_index"><a href="#group_index">fn group_index</a></h3>
 <pre>@noalloc @nopanic @noblock
-pub fn group_index() -&gt; size</pre>
+pub fn group_index() -&gt; int</pre>
 <p>The group&#39;s number: from 0 to n / N - 1.</p>
 <h3 id="barrier"><a href="#barrier">fn barrier</a></h3>
 <pre>@noalloc @nopanic
@@ -247,7 +247,7 @@ to the barrier, then each on to the next.</p>
     /// A buffer of no elements: Vulkan has none.
     Empty
     /// A write of a length other than the buffer&#39;s.
-    Length(want: size, got: size)
+    Length(want: int, got: int)
     /// A Vulkan call failed.
     Vulkan(call: string, result: int)
     /// The device cannot do what was asked: why, and what does.
@@ -266,7 +266,7 @@ to the barrier, then each on to the next.</p>
 <p>A Vulkan device and one of its compute queues, or gpu.cpu().</p>
 <h4 id="Device.run"><a href="#Device.run">fn (Device) run</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Device">Device</a>) run(kernel: fn(size), n: size) -&gt; ()!</pre>
+<pre>pub fn (d: <a href="#Device">Device</a>) run(kernel: fn(int), n: int) -&gt; ()!</pre>
 <p>Runs kernel, a function marked <code>@kernel</code>, n times, each invocation
 with its index first, and waits for the last. The arguments after n
 are the kernel&#39;s after the index: a number, a bool or a @c struct
@@ -291,12 +291,12 @@ parameters, which this declaration cannot say (SPEC §6.5).</p>
 </div>
 <h4 id="Device.zeroed"><a href="#Device.zeroed">fn (Device) zeroed</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Device">Device</a>) zeroed[T: trivial](n: size) -&gt; <a href="#Buffer">Buffer</a>[T]!</pre>
+<pre>pub fn (d: <a href="#Device">Device</a>) zeroed[T: trivial](n: int) -&gt; <a href="#Buffer">Buffer</a>[T]!</pre>
 <p>A buffer of n elements whose bytes are all zero.</p>
 </div>
 <h4 id="Device.run_spirv"><a href="#Device.run_spirv">fn (Device) run_spirv</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Device">Device</a>) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..<a href="#Binding">Binding</a>) -&gt; ()!</pre>
+<pre>pub fn (d: <a href="#Device">Device</a>) run_spirv(code: *u32, words: int, entry: string, groups: u32, buffers: ..<a href="#Binding">Binding</a>) -&gt; ()!</pre>
 <p>Runs the SPIR-V module of the given words at code, entry point
 entry, over groups workgroups along x, and waits for it to end.
 Buffer k is binding k of descriptor set 0, a storage buffer. Nothing
@@ -311,7 +311,7 @@ the call is made in unsafe code, whose author vouches for it.</p>
 plain value: a number, or a struct of numbers.</p>
 <h4 id="Buffer.len"><a href="#Buffer.len">fn (Buffer) len</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Buffer">Buffer</a>[T]) len() -&gt; size</pre>
+<pre>pub fn (b: <a href="#Buffer">Buffer</a>[T]) len() -&gt; int</pre>
 <p>The number of elements.</p>
 </div>
 <h4 id="Buffer.read"><a href="#Buffer.read">fn (Buffer) read</a></h4>

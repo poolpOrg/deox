@@ -58,13 +58,13 @@ itself, one instance whatever the units.</p>
 <ul class="index">
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
 <li><a href="#quad"><code>pub fn quad(f: fn(f64) -&gt; f64, a: f64, b: f64, opts: Options = options()) -&gt; Quad!</code></a></li>
-<li><a href="#gauss_legendre"><code>pub fn gauss_legendre(n: size) -&gt; Rule</code></a></li>
+<li><a href="#gauss_legendre"><code>pub fn gauss_legendre(n: int) -&gt; Rule</code></a></li>
 <li><a href="#options_in"><code>pub fn options_in[V: unit]() -&gt; OptionsIn[V]</code></a></li>
 <li><a href="#quad_in"><code>pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -&gt; f64[Y], a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -&gt; QuadIn[Y * X]!</code></a></li>
 <li><a href="#Options"><code>pub struct Options { ... }</code></a>
 <ul>
 <li><a href="#Options.with_tol"><code>pub fn (o: own Options) with_tol(epsabs: f64, epsrel: f64) -&gt; Options</code></a></li>
-<li><a href="#Options.with_limit"><code>pub fn (o: own Options) with_limit(limit: size) -&gt; Options</code></a></li>
+<li><a href="#Options.with_limit"><code>pub fn (o: own Options) with_limit(limit: int) -&gt; Options</code></a></li>
 </ul>
 </li>
 <li><a href="#Quad"><code>pub struct Quad { ... }</code></a></li>
@@ -84,7 +84,7 @@ itself, one instance whatever the units.</p>
 <li><a href="#OptionsIn"><code>pub struct OptionsIn[V: unit] { ... }</code></a>
 <ul>
 <li><a href="#OptionsIn.with_tol"><code>pub fn (o: own OptionsIn[V]) with_tol(epsabs: f64[V], epsrel: f64) -&gt; OptionsIn[V]</code></a></li>
-<li><a href="#OptionsIn.with_limit"><code>pub fn (o: own OptionsIn[V]) with_limit(limit: size) -&gt; OptionsIn[V]</code></a></li>
+<li><a href="#OptionsIn.with_limit"><code>pub fn (o: own OptionsIn[V]) with_limit(limit: int) -&gt; OptionsIn[V]</code></a></li>
 </ul>
 </li>
 <li><a href="#QuadIn"><code>pub struct QuadIn[V: unit] { ... }</code></a></li>
@@ -101,7 +101,7 @@ An interval from b to a, b &lt; a, is the integral from a to b
 negated, as SciPy&#39;s. Panics on a NaN bound, on tolerances that are
 both at most 0 or a relative one below 50 ε, and on a limit of 0.</p>
 <h3 id="gauss_legendre"><a href="#gauss_legendre">fn gauss_legendre</a></h3>
-<pre>pub fn gauss_legendre(n: size) -&gt; <a href="#Rule">Rule</a></pre>
+<pre>pub fn gauss_legendre(n: int) -&gt; <a href="#Rule">Rule</a></pre>
 <p>The Gauss–Legendre rule of n nodes, by Newton&#39;s method on the
 three-term recurrence of the Legendre polynomials from the
 asymptotic guesses cos(π (i + 3/4) / (n + 1/2)). Panics on n of 0.</p>
@@ -122,7 +122,7 @@ in Y * X, as plain numbers, as std/ode&#39;s errors carry times.</p>
     /// The relative tolerance, 1.49e-8 by default.
     pub epsrel: f64
     /// The most pieces the interval is cut into, 50 by default.
-    pub limit: size
+    pub limit: int
 }</pre>
 <p>How <code>quad</code> stops: when its error estimate is at most <code>epsabs</code> or
 <code>epsrel</code> times the integral, or when it has made <code>limit</code> pieces.</p>
@@ -133,7 +133,7 @@ in Y * X, as plain numbers, as std/ode&#39;s errors carry times.</p>
 </div>
 <h4 id="Options.with_limit"><a href="#Options.with_limit">fn (Options) with_limit</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#Options">Options</a>) with_limit(limit: size) -&gt; <a href="#Options">Options</a></pre>
+<pre>pub fn (o: own <a href="#Options">Options</a>) with_limit(limit: int) -&gt; <a href="#Options">Options</a></pre>
 <p>The options with this many pieces at most.</p>
 </div>
 <h3 id="Quad"><a href="#Quad">struct Quad</a></h3>
@@ -143,9 +143,9 @@ in Y * X, as plain numbers, as std/ode&#39;s errors carry times.</p>
     /// QUADPACK&#39;s estimate of the absolute error of `value`.
     pub error: f64
     /// The evaluations of the integrand.
-    pub evals: size
+    pub evals: int
     /// The pieces the interval was cut into.
-    pub intervals: size
+    pub intervals: int
 }</pre>
 <p>An integral.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
@@ -211,7 +211,7 @@ mapped to (b - a)(x + 1)/2 + a, and the weighted sum times
     /// The relative tolerance, a plain number, 1.49e-8 by default.
     pub epsrel: f64
     /// The most pieces the interval is cut into, 50 by default.
-    pub limit: size
+    pub limit: int
 }</pre>
 <p>How to integrate with units: as <code>Options</code>, the absolute tolerance
 in the integral&#39;s unit V.</p>
@@ -222,7 +222,7 @@ in the integral&#39;s unit V.</p>
 </div>
 <h4 id="OptionsIn.with_limit"><a href="#OptionsIn.with_limit">fn (OptionsIn) with_limit</a></h4>
 <div class="method">
-<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[V]) with_limit(limit: size) -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
+<pre>pub fn (o: own <a href="#OptionsIn">OptionsIn</a>[V]) with_limit(limit: int) -&gt; <a href="#OptionsIn">OptionsIn</a>[V]</pre>
 <p>The options with this many pieces at most.</p>
 </div>
 <h3 id="QuadIn"><a href="#QuadIn">struct QuadIn</a></h3>
@@ -232,9 +232,9 @@ in the integral&#39;s unit V.</p>
     /// QUADPACK&#39;s estimate of the absolute error of `value`.
     pub error: f64[V]
     /// The evaluations of the integrand.
-    pub evals: size
+    pub evals: int
     /// The pieces the interval was cut into.
-    pub intervals: size
+    pub intervals: int
 }</pre>
 <p>An integral with units.</p>
 </main>
