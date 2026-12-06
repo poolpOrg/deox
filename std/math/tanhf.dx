@@ -1,0 +1,114 @@
+// expm1 and tanh of an f32, written in deoxlang like exp_f32 and
+// log_f32 in expf.dx (docs/tensors.md, step 20): only + - * /, which
+// SPEC §4.3 makes correctly rounded on every target, and integer
+// operations, so the same bits on the processor, on gpu.cpu() and on a
+// Vulkan device. Both are faithful, checked over every f32 input
+// against the f64 expm1 and tanh of the C library (docs/tensors.md
+// records the run).
+//
+// expm1_f32 is fdlibm's expm1f. tanh_f32 is not fdlibm's tanhf, whose
+// -t / (t + 2) is up to 2.2 ulp off below 1: it is Cephes's odd
+// polynomial below 0.625, a polynomial about 0.8125 up to 1, and
+// 1 - 2 / (expm1(2|x|) + 2) from 1 to 9.
+//
+// The constants are written as their exact decimal values, so that
+// each is the f32 meant whatever the path from literal to f32.
+
+/// e raised to the power x, minus one, within one ulp, the same bits
+/// on every target and on a GPU. Exact for x within 2^-25 of zero;
+/// infinity past 88.72283935546875; -1 for x below -18.71497344970703125;
+/// NaN for NaN.
+@noalloc @noblock pub fn expm1_f32(x: f32) -> f32 {
+    let u = f32.to_bits(x)
+    let neg = u >> 31 != 0
+    let hx = u & 0x7fffffff
+    if hx >= 0x4195b844 {
+        // |x| >= 27 ln 2.
+        if hx > 0x7f800000 { return x + x }
+        if neg { return -1.0 }
+        if x > 88.72283935546875 { return f32.from_bits(0x7f800000) }
+    }
+    if hx < 0x33000000 { return x }
+    // x = k ln 2 + (r + c), |r| <= ln 2 / 2, c the rounding error of r.
+    let mut r = x
+    let mut c: f32 = 0.0
+    let mut k: int = 0
+    if hx > 0x3eb17218 {
+        let mut hi = x
+        let mut lo: f32 = 0.0
+        if hx < 0x3f851592 {
+            // 0.5 ln 2 < |x| < 1.5 ln 2: k is 1 or -1.
+            if neg {
+                hi = x + 0.69313812255859375
+                lo = -0.0000090580006144591607153415679931640625
+                k = -1
+            } else {
+                hi = x - 0.69313812255859375
+                lo = 0.0000090580006144591607153415679931640625
+                k = 1
+            }
+        } else {
+            let half: f32 = if neg { -0.5 } else { 0.5 }
+            k = (1.44269502162933349609375 * x + half) as int
+            let t = k as f32
+            // ln 2 in two parts, the first with few enough bits that t
+            // times it is exact.
+            hi = x - t * 0.69313812255859375
+            lo = t * 0.0000090580006144591607153415679931640625
+        }
+        r = hi - lo
+        c = (hi - r) - lo
+    }
+    let hfx = 0.5 * r
+    let hxs = r * hfx
+    let r1 = 1.0 + hxs * (-0.0333332121372222900390625 + hxs * 0.00158071704208850860595703125)
+    let t = 3.0 - r1 * hfx
+    let mut e = hxs * ((r1 - t) / (6.0 - r * t))
+    if k == 0 { return r - (r * e - hxs) }
+    e = r * (e - c) - c
+    e = e - hxs
+    if k == -1 { return 0.5 * (r - e) - 0.5 }
+    if k == 1 {
+        if r < -0.25 { return -2.0 * (e - (r + 0.5)) }
+        return 1.0 + 2.0 * (r - e)
+    }
+    if k <= -2 || k > 56 {
+        let y = 1.0 - (e - r)
+        if k == 128 { return (y * 2.0) * pow2_f32(127) - 1.0 }
+        return y * pow2_f32(k) - 1.0
+    }
+    if k < 23 {
+        // 1 - 2^-k
+        let one: u32 = 0x3f800000
+        let unit: u32 = 0x1000000
+        let one_less = f32.from_bits(one - (unit >> (k as u32)))
+        return (one_less - (e - r)) * pow2_f32(k)
+    }
+    let y = (r - (e + pow2_f32(-k))) + 1.0
+    return y * pow2_f32(k)
+}
+
+/// The hyperbolic tangent of x, within one ulp, the same bits on every
+/// target and on a GPU: x itself below 2^-12, 1 with x's sign past 9,
+/// NaN for NaN.
+@noalloc @noblock pub fn tanh_f32(x: f32) -> f32 {
+    if x != x { return x + x }
+    let neg = f32.to_bits(x) >> 31 != 0
+    let a = if neg { -x } else { x }
+    if a < 0.625 {
+        if a < 0.000244140625 { return x }
+        let s = x * x
+        return ((((-0.005704988725483417510986328125 * s + 0.0206390880048274993896484375) * s - 0.0537397153675556182861328125) * s + 0.13331441581249237060546875) * s - 0.3333328068256378173828125) * s * x + x
+    }
+    let mut z: f32 = 1.0
+    if a < 1.0 {
+        // tanh(0.8125 + d), the constant term in two parts: d is exact,
+        // and the sum rounds once.
+        let d = a - 0.8125
+        let q = ((((0.0064093363471329212188720703125 * d - 0.0617764480412006378173828125) * d + 0.079879067838191986083984375) * d + 0.064234256744384765625) * d - 0.368900001049041748046875) * d + 0.549803256988525390625
+        z = 0.67096710205078125 + (-0.000000027843906735824930365197360515594482421875 + d * q)
+    } else if a <= 9.0 {
+        z = 1.0 - 2.0 / (expm1_f32(a + a) + 2.0)
+    }
+    return if neg { -z } else { z }
+}
