@@ -306,7 +306,7 @@ computed from one.
 - *It costs* a reader of textual IR and a points-to analysis. The
   kernels take public types (`Simd[u8, 64]`, `u64`, `[5]u64`), because
   `Secret` stops at their parameters, and their keys cross the heap (the
-  `ref Keys` of `aesgcm_hw`, a `strbuf`). So secrecy has to be seeded at
+  `ref Keys` of `aesgcm_hw`, a `mut string`). So secrecy has to be seeded at
   the callers and followed through memory across functions. A pass
   that is imprecise there refuses public lengths stored beside secrets,
   and one that is precise is a large piece of work. In CI it costs a
@@ -655,7 +655,7 @@ Each step stands alone, with its own test:
    which marks it: each slot is wiped once its value is taken, and
    the buffer when the channel is freed, in both of the runtime's
    channels (deox.c and deox_tasks.c). Not wiped: a scalar secret, a parameter,
-   the pieces of a destructuring `let`, a `strbuf`, and an aggregate
+   the pieces of a destructuring `let`, a string, and an aggregate
    that also owns something to drop, whose drop would read the zeros.
    Tests: `TestSecretWipe` (internal/cgen/secret_test.go, beside the
    other tests of secrets rather than in cgen_test.go) reads the C and

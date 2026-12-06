@@ -146,6 +146,12 @@ type Info struct {
 	// unsigned type as wide (nonneg.go). The backends keep their
 	// checks; @nopanic reads them (docs/effects.md).
 	SafeOps map[ast.Node]bool
+	// IndexAdds marks the a + b, of a 64-bit signed integer, that is
+	// the index of a checked collection index with a or b at least
+	// zero (nonneg.go). It overflows only up, to below zero, which the
+	// bounds check refuses as it refuses a length's worth past the end:
+	// a backend may add without its own check.
+	IndexAdds map[*ast.BinaryExpr]bool
 	// Borrowed marks expressions whose value is a borrow (SPEC §2.9), so
 	// the generator never takes ownership of or drops them.
 	Borrowed map[ast.Expr]bool
@@ -523,6 +529,7 @@ func newInfo() *Info {
 		EffectSteps:   map[*types.Func][]EffectStep{},
 		FuncFiles:     map[*types.Func]string{},
 		SafeOps:       map[ast.Node]bool{},
+		IndexAdds:     map[*ast.BinaryExpr]bool{},
 		IfaceBoxes:    map[ast.Expr]*types.Named{},
 		Boxes:         map[ast.Expr]*types.Named{},
 		JS:            map[*types.Func]JSImport{},

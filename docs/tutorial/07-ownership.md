@@ -50,14 +50,14 @@ changes its argument declares it `mut`, and the call marks the
 argument with `&` so that the change is visible where it happens.
 
 ```dx fails=code/07_mut.dx
-fn add_header(buf: mut strbuf, key: string, value: string) {
+fn add_header(buf: mut string, key: string, value: string) {
     buf.push(f"{key}: {value}\n")
 }
 
 fn main() {
-    let mut buf = strbuf()
+    let mut buf = ""
     add_header(buf, "Host", "example.org")
-    print(buf.into_string())
+    print(buf)
 }
 ```
 
@@ -75,11 +75,11 @@ of arguments.
 import "path"
 
 fn banner(text: string, width: size = 20, fill: string = "-") -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(text)
     sb.push(" ")
     while sb.len() < width { sb.push(fill) }
-    return sb.into_string()
+    return sb
 }
 
 fn longest(first: string, rest: ..string) -> size {
