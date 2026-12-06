@@ -1,0 +1,29 @@
+// Pi from a series, each term computed by a task of its own: a task
+// sends its term on a channel and the scope's block adds them up.
+//   pi = 4 * (1 - 1/3 + 1/5 - 1/7 + ...)
+import "task"
+
+fn term(k: int) -> f64 {
+    let sign = if k % 2 == 0 { 1.0 } else { -1.0 }
+    return 4.0 * sign / (2 * k + 1) as f64
+}
+
+fn main() -> ()! {
+    let n = 2000
+    let terms = chan f64(n)
+    let mut pi = 0.0
+    // The tasks of a scope end before its block does.
+    with s = task.scope() {
+        for k in 0..n {
+            s.start(fn() {
+                terms <- term(k)
+                return Ok
+            })
+        }
+        for _ in 0..n { pi += (<-terms) or 0.0 }
+        s.wait()?
+    }
+    print(f"{n} terms: {pi:.6}")
+    print("   and pi is: 3.14159")
+    return Ok
+}

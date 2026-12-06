@@ -2901,6 +2901,17 @@ func (g *Gen) genUnary(x *ast.UnaryExpr, consume bool) string {
 	}
 	switch x.Op {
 	case token.AND:
+		if call, ok := unparen(x.X).(*ast.CallExpr); ok {
+			if ci := g.info.Calls[call]; ci != nil && ci.Kind == checker.CallConversion && ci.Conv == "view" {
+				// &(w as []f64) for a mut slice parameter: w's
+				// storage under the other name, in a temporary the
+				// callee may write through and may narrow, as
+				// &w[..] is.
+				name := g.tmp("v")
+				g.w("%s %s = %s;", g.cType(g.subst(g.typeOf(call))), name, g.genExpr(call, false))
+				return "&" + name
+			}
+		}
 		if ix, ok := unparen(x.X).(*ast.IndexExpr); ok {
 			if _, ok := ix.Index[0].(*ast.RangeExpr); ok {
 				// &xs[a..b] for a mut slice parameter: a view of
@@ -3653,6 +3664,14 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		if ci.Conv == "float_to_bits" || ci.Conv == "float_from_bits" {
 			return g.floatBits(t, g.typeOf(ci.Args[0]), g.genExpr(ci.Args[0], false), ci.Conv)
+		}
+		if ci.Conv == "view" {
+			// A slice under its elements' other name, []float as
+			// []f64: the same pointer and length, in the other
+			// slice's struct. Nothing is copied or moved.
+			src := g.tmp("v")
+			g.w("%s %s = %s;", g.cType(g.subst(g.typeOf(ci.Args[0]))), src, g.genExpr(ci.Args[0], false))
+			return fmt.Sprintf("((%s){ %s.ptr, %s.len })", g.cType(t), src, src)
 		}
 		if ci.Conv == "rename" {
 			// Between a named type and what it is declared over: the

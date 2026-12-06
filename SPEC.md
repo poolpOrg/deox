@@ -1732,6 +1732,26 @@ first. `mixedints.dx` holds both backends to the results.
   converts to a `bool`; the way back is the comparison, `x != 0`. A
   `bool` has no `truncate` or `saturate` and no conversion to a float
   or a `rune`.
+- **A slice of the default type is viewed as a slice of its sized
+  twin.** `xs as []f64` of a `[]float`, and `xs as []i64` of a `[]int`,
+  is the same slice under the other name: the same storage, the same
+  length, nothing copied and nothing checked, since a `float` is an
+  `f64` in memory and an `int` an `i64`. It goes both ways, `[]f64` to
+  `[]float` and `[]i64` to `[]int`, so that a kernel written over
+  `f64` lanes (§4.3) takes a program's floats and hands them back. The
+  elements keep their unit: `[]float[m]` is viewed as `[]f64[m]` and as
+  nothing else. No other elements convert this way, `[]float` to
+  `[]f32` least of all, since that changes every element: such a
+  conversion is written element by element, into a new list. A `List`
+  or an array is viewed whole first, `xs[..] as []f64`.
+  - *A view borrows what it views*, as `xs[a..b]` does (§2.2): the
+    source cannot change while the view lives.
+  - *A mutable view aliases the slice.* `&(w as []f64)`, of a mutable
+    slice `w` that has a name, is passed to a `mut []f64` parameter as
+    `&w[..]` is to a `mut []float` one: the callee writes `w`'s own
+    elements, and if it narrows the slice it was given it narrows the
+    view, not `w`. A view of a view, `&(xs[a..b] as []f64)`, is not
+    taken: the slice is bound first, `let mut w = xs[a..b]`.
 
 Implementation status: in. `x as T` is the trapping conversion: to an
 integer type it checks the value against the target's range in 128-bit
@@ -1742,7 +1762,9 @@ source; it refuses a float, which has no bits to keep. `T.saturate(x)`
 clamps a number to `T`'s range; for a float source NaN becomes zero and
 the infinities the bounds. Both exist for every integer `T` and nothing
 else, and both are plain C once the checker has sized them. `b as T` of
-a `bool` is a cast in C and a `zext` in the LLVM backend's IR.
+a `bool` is a cast in C and a `zext` in the LLVM backend's IR. A view
+of a slice is its pointer and its length in the other slice's header,
+in both backends.
 
 ### 4.5 Byte order
 
@@ -2347,8 +2369,10 @@ task made runnable is found by an idle worker however the two race.
 
 A foreign call that blocks takes its OS thread with it and not its
 worker. A worker is two things, as in Go: the queues its tasks are
-scheduled with, of which there are `DEOX_WORKERS` (the number of
-processors by default), and the thread that holds them and runs the
+scheduled with, of which there are `DEOX_WORKERS` (by default the
+processors the program may use: on Linux those of its affinity mask,
+and no more than its cgroup's CPU limit, as a container sets them), and
+the thread that holds them and runs the
 tasks. A thread that enters foreign code leaves its queues where a
 monitor can take them, and takes them back when the call returns: one
 compare-and-swap, about five nanoseconds a call. The monitor is the
