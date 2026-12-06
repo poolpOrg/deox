@@ -169,7 +169,7 @@ fn main() {
     }
     let mut total = 0
     for _ in 0..32 { total += <-out or 0 }
-    print(f"{total} {xs.len()} {m.len()} {xs[0]}")
+    println(f"{total} {xs.len()} {m.len()} {xs[0]}")
 }
 `
 
@@ -216,7 +216,7 @@ fn main() {
     }
     let mut total = 0
     for _ in 0..tasks { total += <-out or 0 }
-    print(f"{relayed} {total}")
+    println(f"{relayed} {total}")
 }
 `
 
@@ -232,7 +232,7 @@ fn main() {
         if c.is_done() { fired += 1 }
     }
     time.sleep(time.milliseconds(5))
-    print(f"done {fired > 0}")
+    println(f"done {fired > 0}")
 }
 `
 
@@ -274,7 +274,7 @@ fn main() {
     g.start(fn() { bump(p, gate, d2) })
     discard <-done
     discard <-done
-    print("done")
+    println("done")
 }
 `
 
@@ -301,7 +301,7 @@ fn main() {
     }
     let mut calls = 0
     for _ in 0..16 { calls += <-done or 0 }
-    print(f"{calls}")
+    println(f"{calls}")
 }
 `
 
@@ -312,6 +312,6 @@ fn main() {
     let b = sync.mutex(0)
     a.lock(fn(x: mut int) { b.lock(fn(y: mut int) { y += 1 }) })
     b.lock(fn(y: mut int) { a.lock(fn(x: mut int) { x += 1 }) })
-    print("done")
+    println("done")
 }
 `

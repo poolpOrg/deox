@@ -65,7 +65,7 @@ const scopePanicProgram = `import "task"
 import "time"
 
 struct Guard { name: string }
-fn (g: own Guard) drop() { eprint(f"dropped {g.name}") }
+fn (g: own Guard) drop() { eprintln(f"dropped {g.name}") }
 
 fn sum(xs: List[string]) -> Result[int, Error] {
     with s = task.scope() {
@@ -75,7 +75,7 @@ fn sum(xs: List[string]) -> Result[int, Error] {
                 for _ in 0..100000 {
                     for x in xs { n += x.len() as int }
                 }
-                eprint(f"task {k} read {n}")
+                eprintln(f"task {k} read {n}")
                 return Ok(n)
             })
         }
@@ -89,6 +89,6 @@ fn main() {
     let mut xs = [string][]
     for i in 0..100 { xs.push(f"item number {i}") }
     discard sum(xs)
-    eprint(g.name)
+    eprintln(g.name)
 }
 `

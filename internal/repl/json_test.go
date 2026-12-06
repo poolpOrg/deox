@@ -30,7 +30,7 @@ func TestJSON(t *testing.T) {
 		return string(b)
 	}
 	in := strings.Join([]string{
-		cell(dropper + "let d = D{n: 7}\nprint(\"hi\")\nd.n + 1\n"),
+		cell(dropper + "let d = D{n: 7}\nprintln(\"hi\")\nd.n + 1\n"),
 		cell("let x = 1 +\n"),
 		`{"command": ":type d"}`,
 		`[1]`,
