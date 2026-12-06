@@ -77,20 +77,20 @@ coverage of the data, density against the number of ticks wanted,
 and legibility (here always 1). A log axis takes the powers of ten.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#line"><code>pub fn line(xs: []f64, ys: []f64) -&gt; Chart</code></a></li>
-<li><a href="#scatter"><code>pub fn scatter(xs: []f64, ys: []f64) -&gt; Chart</code></a></li>
-<li><a href="#bar"><code>pub fn bar(labels: []string, values: []f64) -&gt; Chart</code></a></li>
-<li><a href="#histogram"><code>pub fn histogram(values: []f64, bins: Bins) -&gt; Chart</code></a></li>
+<li><a href="#line"><code>pub fn line(xs: []float, ys: []float) -&gt; Chart</code></a></li>
+<li><a href="#scatter"><code>pub fn scatter(xs: []float, ys: []float) -&gt; Chart</code></a></li>
+<li><a href="#bar"><code>pub fn bar(labels: []string, values: []float) -&gt; Chart</code></a></li>
+<li><a href="#histogram"><code>pub fn histogram(values: []float, bins: Bins) -&gt; Chart</code></a></li>
 <li><a href="#line_of"><code>pub fn line_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#scatter_of"><code>pub fn scatter_of(f: frame.Frame, x: string, y: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#bar_of"><code>pub fn bar_of(f: frame.Frame, labels: string, values: string) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#histogram_of"><code>pub fn histogram_of(f: frame.Frame, column: string, bins: Bins) -&gt; Result[Chart, frame.Error]</code></a></li>
 <li><a href="#line_of_tensor"><code>pub fn line_of_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Chart!</code></a></li>
 <li><a href="#scatter_of_tensor"><code>pub fn scatter_of_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Chart!</code></a></li>
-<li><a href="#text_width"><code>pub fn text_width(s: string, px: f64) -&gt; f64</code></a></li>
-<li><a href="#linear_ticks"><code>pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -&gt; Ticks</code></a></li>
-<li><a href="#log_ticks"><code>pub fn log_ticks(dmin: f64, dmax: f64) -&gt; Ticks</code></a></li>
-<li><a href="#fixed"><code>pub fn fixed(x: f64, d: int) -&gt; string</code></a></li>
+<li><a href="#text_width"><code>pub fn text_width(s: string, px: float) -&gt; float</code></a></li>
+<li><a href="#linear_ticks"><code>pub fn linear_ticks(dmin: float, dmax: float, m: int, inside: bool) -&gt; Ticks</code></a></li>
+<li><a href="#log_ticks"><code>pub fn log_ticks(dmin: float, dmax: float) -&gt; Ticks</code></a></li>
+<li><a href="#fixed"><code>pub fn fixed(x: float, d: int) -&gt; string</code></a></li>
 <li><a href="#linear_labels"><code>pub fn linear_labels(t: Ticks) -&gt; List[string]</code></a></li>
 <li><a href="#log_labels"><code>pub fn log_labels(t: Ticks) -&gt; List[string]</code></a></li>
 <li><a href="#Kind"><code>pub enum Kind { ... }</code></a>
@@ -109,21 +109,21 @@ and legibility (here always 1). A log axis takes the powers of ten.</p>
 <li><a href="#Series"><code>pub struct Series { ... }</code></a></li>
 <li><a href="#Chart"><code>pub struct Chart { ... }</code></a>
 <ul>
-<li><a href="#Chart.line"><code>pub fn (c: own Chart) line(xs: []f64, ys: []f64) -&gt; Chart</code></a></li>
-<li><a href="#Chart.scatter"><code>pub fn (c: own Chart) scatter(xs: []f64, ys: []f64) -&gt; Chart</code></a></li>
-<li><a href="#Chart.bar"><code>pub fn (c: own Chart) bar(labels: []string, values: []f64) -&gt; Chart</code></a></li>
-<li><a href="#Chart.histogram"><code>pub fn (c: own Chart) histogram(values: []f64, bins: Bins) -&gt; Chart</code></a></li>
+<li><a href="#Chart.line"><code>pub fn (c: own Chart) line(xs: []float, ys: []float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.scatter"><code>pub fn (c: own Chart) scatter(xs: []float, ys: []float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.bar"><code>pub fn (c: own Chart) bar(labels: []string, values: []float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.histogram"><code>pub fn (c: own Chart) histogram(values: []float, bins: Bins) -&gt; Chart</code></a></li>
 <li><a href="#Chart.name"><code>pub fn (c: own Chart) name(name: string) -&gt; Chart</code></a></li>
 <li><a href="#Chart.color"><code>pub fn (c: own Chart) color(color: string) -&gt; Chart</code></a></li>
 <li><a href="#Chart.marker"><code>pub fn (c: own Chart) marker(m: Marker) -&gt; Chart</code></a></li>
-<li><a href="#Chart.radius"><code>pub fn (c: own Chart) radius(r: f64) -&gt; Chart</code></a></li>
+<li><a href="#Chart.radius"><code>pub fn (c: own Chart) radius(r: float) -&gt; Chart</code></a></li>
 <li><a href="#Chart.title"><code>pub fn (c: own Chart) title(title: string) -&gt; Chart</code></a></li>
 <li><a href="#Chart.x_label"><code>pub fn (c: own Chart) x_label(label: string) -&gt; Chart</code></a></li>
 <li><a href="#Chart.y_label"><code>pub fn (c: own Chart) y_label(label: string) -&gt; Chart</code></a></li>
 <li><a href="#Chart.x_log"><code>pub fn (c: own Chart) x_log() -&gt; Chart</code></a></li>
 <li><a href="#Chart.y_log"><code>pub fn (c: own Chart) y_log() -&gt; Chart</code></a></li>
-<li><a href="#Chart.x_range"><code>pub fn (c: own Chart) x_range(lo: f64, hi: f64) -&gt; Chart</code></a></li>
-<li><a href="#Chart.y_range"><code>pub fn (c: own Chart) y_range(lo: f64, hi: f64) -&gt; Chart</code></a></li>
+<li><a href="#Chart.x_range"><code>pub fn (c: own Chart) x_range(lo: float, hi: float) -&gt; Chart</code></a></li>
+<li><a href="#Chart.y_range"><code>pub fn (c: own Chart) y_range(lo: float, hi: float) -&gt; Chart</code></a></li>
 <li><a href="#Chart.resize"><code>pub fn (c: own Chart) resize(width: int, height: int) -&gt; Chart</code></a></li>
 <li><a href="#Chart.stacked"><code>pub fn (c: own Chart) stacked() -&gt; Chart</code></a></li>
 <li><a href="#Chart.dropped"><code>pub fn (c: Chart) dropped() -&gt; int</code></a></li>
@@ -142,16 +142,16 @@ and legibility (here always 1). A log axis takes the powers of ten.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="line"><a href="#line">fn line</a></h3>
-<pre>pub fn line(xs: []f64, ys: []f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn line(xs: []float, ys: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>A chart of one line through the points (xs[i], ys[i]), in order.</p>
 <h3 id="scatter"><a href="#scatter">fn scatter</a></h3>
-<pre>pub fn scatter(xs: []f64, ys: []f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn scatter(xs: []float, ys: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>A chart of one marker at each point (xs[i], ys[i]).</p>
 <h3 id="bar"><a href="#bar">fn bar</a></h3>
-<pre>pub fn bar(labels: []string, values: []f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn bar(labels: []string, values: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>A chart of one bar for each label, as high as its value.</p>
 <h3 id="histogram"><a href="#histogram">fn histogram</a></h3>
-<pre>pub fn histogram(values: []f64, bins: <a href="#Bins">Bins</a>) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn histogram(values: []float, bins: <a href="#Bins">Bins</a>) -&gt; <a href="#Chart">Chart</a></pre>
 <p>A chart of the values counted into bins.</p>
 <h3 id="line_of"><a href="#line_of">fn line_of</a></h3>
 <pre>pub fn line_of(f: <a href="frame.html#Frame">frame.Frame</a>, x: string, y: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chart">Chart</a>, <a href="frame.html#Error">frame.Error</a>]</pre>
@@ -176,22 +176,22 @@ values over 0..n, and shape [n, 2] the rows as (x, y).</p>
 <p>A chart of a marker at each of a tensor&#39;s points, as line_of_tensor
 reads them.</p>
 <h3 id="text_width"><a href="#text_width">fn text_width</a></h3>
-<pre>pub fn text_width(s: string, px: f64) -&gt; f64</pre>
+<pre>pub fn text_width(s: string, px: float) -&gt; float</pre>
 <p>The width of s in pixels, set in plot&#39;s font at px pixels.</p>
 <h3 id="linear_ticks"><a href="#linear_ticks">fn linear_ticks</a></h3>
-<pre>pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -&gt; <a href="#Ticks">Ticks</a></pre>
+<pre>pub fn linear_ticks(dmin: float, dmax: float, m: int, inside: bool) -&gt; <a href="#Ticks">Ticks</a></pre>
 <p>The ticks of a linear axis over the data from dmin to dmax, about
 m of them. With inside, every tick is within [dmin, dmax], for an
 axis whose range was given; without, the ticks may reach past the
 data to round numbers, and the axis is extended to them.</p>
 <h3 id="log_ticks"><a href="#log_ticks">fn log_ticks</a></h3>
-<pre>pub fn log_ticks(dmin: f64, dmax: f64) -&gt; <a href="#Ticks">Ticks</a></pre>
+<pre>pub fn log_ticks(dmin: float, dmax: float) -&gt; <a href="#Ticks">Ticks</a></pre>
 <p>The ticks of a log axis over the data from dmin to dmax, both above
 zero: the powers of ten from the one at or below dmin to the one at
 or above dmax, with their multiples 2 and 5 when there are fewer
 than four powers.</p>
 <h3 id="fixed"><a href="#fixed">fn fixed</a></h3>
-<pre>pub fn fixed(x: f64, d: int) -&gt; string</pre>
+<pre>pub fn fixed(x: float, d: int) -&gt; string</pre>
 <p>x written with d decimals, digit by digit and not through the C
 library, and with U+2212 for its minus sign.</p>
 <h3 id="linear_labels"><a href="#linear_labels">fn linear_labels</a></h3>
@@ -241,10 +241,10 @@ in the form 1e6.</p>
     /// n bins of one width from the least value to the greatest.
     Count(n: int)
     /// Bins of width w from the least value.
-    Width(w: f64)
+    Width(w: float)
     /// The bins between consecutive edges, which must increase; a
     /// value outside them is not counted.
-    Edges(e: <a href="prelude.html#List">List</a>[f64])
+    Edges(e: <a href="prelude.html#List">List</a>[float])
 }</pre>
 <p>How a histogram&#39;s values are put into bins. A bin is closed on the
 left and open on the right, as NumPy&#39;s are, and the last is closed
@@ -293,23 +293,23 @@ scatter, bar or histogram, and add to it with the methods of the
 same names.</p>
 <h4 id="Chart.line"><a href="#Chart.line">fn (Chart) line</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) line(xs: []f64, ys: []f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: own <a href="#Chart">Chart</a>) line(xs: []float, ys: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with a line through (xs[i], ys[i]) added.</p>
 </div>
 <h4 id="Chart.scatter"><a href="#Chart.scatter">fn (Chart) scatter</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) scatter(xs: []f64, ys: []f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: own <a href="#Chart">Chart</a>) scatter(xs: []float, ys: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with a marker at each (xs[i], ys[i]) added.</p>
 </div>
 <h4 id="Chart.bar"><a href="#Chart.bar">fn (Chart) bar</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) bar(labels: []string, values: []f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: own <a href="#Chart">Chart</a>) bar(labels: []string, values: []float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with a bar for each label added: beside the bars of the
 series before it, or on them once stacked is called.</p>
 </div>
 <h4 id="Chart.histogram"><a href="#Chart.histogram">fn (Chart) histogram</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) histogram(values: []f64, bins: <a href="#Bins">Bins</a>) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: own <a href="#Chart">Chart</a>) histogram(values: []float, bins: <a href="#Bins">Bins</a>) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, with the values counted into bins added. A NaN is not
 counted, nor is a value outside Bins.Edges; dropped says how many
 were left out.</p>
@@ -333,7 +333,7 @@ series without one takes the next of the Okabe-Ito palette.</p>
 </div>
 <h4 id="Chart.radius"><a href="#Chart.radius">fn (Chart) radius</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) radius(r: f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: own <a href="#Chart">Chart</a>) radius(r: float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its last series&#39; markers r pixels in radius (3 by
 default).</p>
 </div>
@@ -366,13 +366,13 @@ on it is an error.</p>
 </div>
 <h4 id="Chart.x_range"><a href="#Chart.x_range">fn (Chart) x_range</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) x_range(lo: f64, hi: f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: own <a href="#Chart">Chart</a>) x_range(lo: float, hi: float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its x axis from lo to hi whatever the data; what falls
 outside is clipped.</p>
 </div>
 <h4 id="Chart.y_range"><a href="#Chart.y_range">fn (Chart) y_range</a></h4>
 <div class="method">
-<pre>pub fn (c: own <a href="#Chart">Chart</a>) y_range(lo: f64, hi: f64) -&gt; <a href="#Chart">Chart</a></pre>
+<pre>pub fn (c: own <a href="#Chart">Chart</a>) y_range(lo: float, hi: float) -&gt; <a href="#Chart">Chart</a></pre>
 <p>The chart, its y axis from lo to hi whatever the data; what falls
 outside is clipped.</p>
 </div>
@@ -446,9 +446,9 @@ or .png.</p>
 <h3 id="Ticks"><a href="#Ticks">struct Ticks</a></h3>
 <pre>pub struct Ticks {
     /// The values, increasing.
-    pub values: <a href="prelude.html#List">List</a>[f64]
+    pub values: <a href="prelude.html#List">List</a>[float]
     /// The step between two values, 0 on a log axis.
-    pub step: f64
+    pub step: float
 }</pre>
 <p>Ticks from lo to hi: their values, first and last included, and
 the step between them.</p>

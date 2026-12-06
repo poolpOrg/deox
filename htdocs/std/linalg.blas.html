@@ -44,13 +44,13 @@ the routines are not there to call.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#linked"><code>pub fn linked() -&gt; bool</code></a></li>
-<li><a href="#dgemm"><code>pub fn dgemm(ta: bool, tb: bool, m: int, n: int, k: int, alpha: f64, a: mut []f64, lda: int, b: mut []f64, ldb: int, beta: f64, c: mut []f64, ldc: int)</code></a></li>
+<li><a href="#dgemm"><code>pub fn dgemm(ta: bool, tb: bool, m: int, n: int, k: int, alpha: float, a: mut []float, lda: int, b: mut []float, ldb: int, beta: float, c: mut []float, ldc: int)</code></a></li>
 <li><a href="#sgemm"><code>pub fn sgemm(ta: bool, tb: bool, m: int, n: int, k: int, alpha: f32, a: mut []f32, lda: int, b: mut []f32, ldb: int, beta: f32, c: mut []f32, ldc: int)</code></a></li>
-<li><a href="#dgemv"><code>pub fn dgemv(ta: bool, m: int, n: int, alpha: f64, a: mut []f64, x: mut []f64, beta: f64, y: mut []f64)</code></a></li>
+<li><a href="#dgemv"><code>pub fn dgemv(ta: bool, m: int, n: int, alpha: float, a: mut []float, x: mut []float, beta: float, y: mut []float)</code></a></li>
 <li><a href="#sgemv"><code>pub fn sgemv(ta: bool, m: int, n: int, alpha: f32, a: mut []f32, x: mut []f32, beta: f32, y: mut []f32)</code></a></li>
-<li><a href="#dgesv"><code>pub fn dgesv(n: int, nrhs: int, a: mut []f64, b: mut []f64) -&gt; int</code></a></li>
-<li><a href="#dsyev"><code>pub fn dsyev(vectors: bool, n: int, a: mut []f64, w: mut []f64) -&gt; int</code></a></li>
-<li><a href="#dgeev"><code>pub fn dgeev(n: int, a: mut []f64, wr: mut []f64, wi: mut []f64, v: mut []f64) -&gt; int</code></a></li>
+<li><a href="#dgesv"><code>pub fn dgesv(n: int, nrhs: int, a: mut []float, b: mut []float) -&gt; int</code></a></li>
+<li><a href="#dsyev"><code>pub fn dsyev(vectors: bool, n: int, a: mut []float, w: mut []float) -&gt; int</code></a></li>
+<li><a href="#dgeev"><code>pub fn dgeev(n: int, a: mut []float, wr: mut []float, wi: mut []float, v: mut []float) -&gt; int</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="linked"><a href="#linked">fn linked</a></h3>
@@ -58,25 +58,25 @@ the routines are not there to call.</p>
 <p>Whether this build calls BLAS and LAPACK: false, a build without
 -with blas.</p>
 <h3 id="dgemm"><a href="#dgemm">fn dgemm</a></h3>
-<pre>pub fn dgemm(ta: bool, tb: bool, m: int, n: int, k: int, alpha: f64, a: mut []f64, lda: int, b: mut []f64, ldb: int, beta: f64, c: mut []f64, ldc: int)</pre>
+<pre>pub fn dgemm(ta: bool, tb: bool, m: int, n: int, k: int, alpha: float, a: mut []float, lda: int, b: mut []float, ldb: int, beta: float, c: mut []float, ldc: int)</pre>
 <p>c = alpha op(a) op(b) + beta c; absent from this build.</p>
 <h3 id="sgemm"><a href="#sgemm">fn sgemm</a></h3>
 <pre>pub fn sgemm(ta: bool, tb: bool, m: int, n: int, k: int, alpha: f32, a: mut []f32, lda: int, b: mut []f32, ldb: int, beta: f32, c: mut []f32, ldc: int)</pre>
 <p>dgemm over f32; absent from this build.</p>
 <h3 id="dgemv"><a href="#dgemv">fn dgemv</a></h3>
-<pre>pub fn dgemv(ta: bool, m: int, n: int, alpha: f64, a: mut []f64, x: mut []f64, beta: f64, y: mut []f64)</pre>
+<pre>pub fn dgemv(ta: bool, m: int, n: int, alpha: float, a: mut []float, x: mut []float, beta: float, y: mut []float)</pre>
 <p>y = alpha op(a) x + beta y; absent from this build.</p>
 <h3 id="sgemv"><a href="#sgemv">fn sgemv</a></h3>
 <pre>pub fn sgemv(ta: bool, m: int, n: int, alpha: f32, a: mut []f32, x: mut []f32, beta: f32, y: mut []f32)</pre>
 <p>dgemv over f32; absent from this build.</p>
 <h3 id="dgesv"><a href="#dgesv">fn dgesv</a></h3>
-<pre>pub fn dgesv(n: int, nrhs: int, a: mut []f64, b: mut []f64) -&gt; int</pre>
+<pre>pub fn dgesv(n: int, nrhs: int, a: mut []float, b: mut []float) -&gt; int</pre>
 <p>LAPACK&#39;s dgetrf and dgetrs; absent from this build.</p>
 <h3 id="dsyev"><a href="#dsyev">fn dsyev</a></h3>
-<pre>pub fn dsyev(vectors: bool, n: int, a: mut []f64, w: mut []f64) -&gt; int</pre>
+<pre>pub fn dsyev(vectors: bool, n: int, a: mut []float, w: mut []float) -&gt; int</pre>
 <p>LAPACK&#39;s dsyev; absent from this build.</p>
 <h3 id="dgeev"><a href="#dgeev">fn dgeev</a></h3>
-<pre>pub fn dgeev(n: int, a: mut []f64, wr: mut []f64, wi: mut []f64, v: mut []f64) -&gt; int</pre>
+<pre>pub fn dgeev(n: int, a: mut []float, wr: mut []float, wi: mut []float, v: mut []float) -&gt; int</pre>
 <p>LAPACK&#39;s dgeev; absent from this build.</p>
 </main>
 

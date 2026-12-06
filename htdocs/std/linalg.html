@@ -57,14 +57,14 @@ algorithms count down past 0.</p>
 <li><a href="#gemm"><code>pub fn gemm[T: numeric](alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T, c: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#gemm_t"><code>pub fn gemm_t[T: numeric](ta: bool, tb: bool, alpha: T, a: tensor.Tensor[T], b: tensor.Tensor[T], beta: T, c: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#gemv"><code>pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta: T, y: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
-<li><a href="#lu"><code>pub fn lu(a: tensor.Tensor[f64]) -&gt; LU!</code></a></li>
-<li><a href="#solve"><code>pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -&gt; tensor.Tensor[f64]!</code></a></li>
-<li><a href="#lu_in"><code>pub fn lu_in(a: mut []f64, piv: mut []int, n: int) -&gt; int?</code></a></li>
-<li><a href="#lu_solve_in"><code>pub fn lu_solve_in(a: []f64, piv: []int, n: int, b: mut []f64)</code></a></li>
-<li><a href="#clu_in"><code>pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []int, n: int) -&gt; int?</code></a></li>
-<li><a href="#clu_solve_in"><code>pub fn clu_solve_in(re: []f64, im: []f64, piv: []int, n: int, br: mut []f64, bi: mut []f64)</code></a></li>
-<li><a href="#eigh"><code>pub fn eigh(a: tensor.Tensor[f64]) -&gt; Eigh!</code></a></li>
-<li><a href="#eig"><code>pub fn eig(a: tensor.Tensor[f64]) -&gt; Eig!</code></a></li>
+<li><a href="#lu"><code>pub fn lu(a: tensor.Tensor[float]) -&gt; LU!</code></a></li>
+<li><a href="#solve"><code>pub fn solve(a: tensor.Tensor[float], b: tensor.Tensor[float]) -&gt; tensor.Tensor[float]!</code></a></li>
+<li><a href="#lu_in"><code>pub fn lu_in(a: mut []float, piv: mut []int, n: int) -&gt; int?</code></a></li>
+<li><a href="#lu_solve_in"><code>pub fn lu_solve_in(a: []float, piv: []int, n: int, b: mut []float)</code></a></li>
+<li><a href="#clu_in"><code>pub fn clu_in(re: mut []float, im: mut []float, piv: mut []int, n: int) -&gt; int?</code></a></li>
+<li><a href="#clu_solve_in"><code>pub fn clu_solve_in(re: []float, im: []float, piv: []int, n: int, br: mut []float, bi: mut []float)</code></a></li>
+<li><a href="#eigh"><code>pub fn eigh(a: tensor.Tensor[float]) -&gt; Eigh!</code></a></li>
+<li><a href="#eig"><code>pub fn eig(a: tensor.Tensor[float]) -&gt; Eig!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -72,13 +72,13 @@ algorithms count down past 0.</p>
 </li>
 <li><a href="#LU"><code>pub struct LU { ... }</code></a>
 <ul>
-<li><a href="#LU.solve"><code>pub fn (f: LU) solve(b: tensor.Tensor[f64]) -&gt; tensor.Tensor[f64]</code></a></li>
+<li><a href="#LU.solve"><code>pub fn (f: LU) solve(b: tensor.Tensor[float]) -&gt; tensor.Tensor[float]</code></a></li>
 </ul>
 </li>
 <li><a href="#Eigh"><code>pub struct Eigh { ... }</code></a></li>
 <li><a href="#Eig"><code>pub struct Eig { ... }</code></a>
 <ul>
-<li><a href="#Eig.vector"><code>pub fn (e: Eig) vector(k: int) -&gt; List[complex.Complex[f64]]</code></a></li>
+<li><a href="#Eig.vector"><code>pub fn (e: Eig) vector(k: int) -&gt; List[complex.Complex[float]]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -100,11 +100,11 @@ says so, as BLAS&#39;s gemm takes them.</p>
 <p>alpha a x + beta y: BLAS&#39;s gemv, on new storage. a is m by n, x of n
 and y of m.</p>
 <h3 id="lu"><a href="#lu">fn lu</a></h3>
-<pre>pub fn lu(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="#LU">LU</a>!</pre>
+<pre>pub fn lu(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[float]) -&gt; <a href="#LU">LU</a>!</pre>
 <p>The factorization of a square a, or Singular with the column whose
 pivot is zero.</p>
 <h3 id="solve"><a href="#solve">fn solve</a></h3>
-<pre>pub fn solve(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64], b: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]!</pre>
+<pre>pub fn solve(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[float], b: <a href="tensor.html#Tensor">tensor.Tensor</a>[float]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[float]!</pre>
 <p>x with a x = b, a square and b a vector or a matrix of columns: by
 LU with partial pivoting, LAPACK&#39;s dgesv in a build with -with blas.</p>
 <p>Example:
@@ -112,7 +112,7 @@ let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0], [2, 2])
 let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0], [2])) or panic(&#34;singular&#34;)
 assert(math.abs(x.at([0]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(x.at([1]) - 1.0) &lt; 1e-12, &#34;x = (1, 1)&#34;)</p>
 <h3 id="lu_in"><a href="#lu_in">fn lu_in</a></h3>
-<pre>pub fn lu_in(a: mut []f64, piv: mut []int, n: int) -&gt; int?</pre>
+<pre>pub fn lu_in(a: mut []float, piv: mut []int, n: int) -&gt; int?</pre>
 <p>Factors the n by n row-major a in place, P a = L U with L&#39;s unit
 diagonal left out, and the row swapped with row k at step k into
 piv[k]: LAPACK&#39;s getrf, unblocked. The first column whose pivot is
@@ -120,18 +120,18 @@ zero, if one is; the factorization is finished all the same. For a
 small system solved in a loop, as std/ode&#39;s Radau solves one a step:
 it allocates nothing, and gives the same bits in every build.</p>
 <h3 id="lu_solve_in"><a href="#lu_solve_in">fn lu_solve_in</a></h3>
-<pre>pub fn lu_solve_in(a: []f64, piv: []int, n: int, b: mut []f64)</pre>
+<pre>pub fn lu_solve_in(a: []float, piv: []int, n: int, b: mut []float)</pre>
 <p>Solves a x = b in place from <code>lu_in</code>&#39;s factors and pivots.</p>
 <h3 id="clu_in"><a href="#clu_in">fn clu_in</a></h3>
-<pre>pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []int, n: int) -&gt; int?</pre>
+<pre>pub fn clu_in(re: mut []float, im: mut []float, piv: mut []int, n: int) -&gt; int?</pre>
 <p><code>lu_in</code> over complex numbers, their real and imaginary parts in two
 slices, pivoting on |re| + |im| as LAPACK&#39;s zgetrf does.</p>
 <h3 id="clu_solve_in"><a href="#clu_solve_in">fn clu_solve_in</a></h3>
-<pre>pub fn clu_solve_in(re: []f64, im: []f64, piv: []int, n: int, br: mut []f64, bi: mut []f64)</pre>
+<pre>pub fn clu_solve_in(re: []float, im: []float, piv: []int, n: int, br: mut []float, bi: mut []float)</pre>
 <p>Solves a x = b in place from <code>clu_in</code>&#39;s factors, b&#39;s real and
 imaginary parts in two slices.</p>
 <h3 id="eigh"><a href="#eigh">fn eigh</a></h3>
-<pre>pub fn eigh(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="#Eigh">Eigh</a>!</pre>
+<pre>pub fn eigh(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[float]) -&gt; <a href="#Eigh">Eigh</a>!</pre>
 <p>The eigenvalues and eigenvectors of a symmetric a: LAPACK&#39;s dsyev in
 a build with -with blas. Only a&#39;s lower triangle is read by dsyev,
 and all of it by the deox code, so a should be symmetric.</p>
@@ -140,7 +140,7 @@ let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0], [2, 2])
 let e = linalg.eigh(a) or panic(&#34;eigh&#34;)
 assert(math.abs(e.values.at([0]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values.at([1]) - 3.0) &lt; 1e-12, &#34;1 and 3&#34;)</p>
 <h3 id="eig"><a href="#eig">fn eig</a></h3>
-<pre>pub fn eig(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="#Eig">Eig</a>!</pre>
+<pre>pub fn eig(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[float]) -&gt; <a href="#Eig">Eig</a>!</pre>
 <p>The eigenvalues and eigenvectors of any square a: LAPACK&#39;s dgeev in
 a build with -with blas. Each vector is of unit length; one of a
 complex eigenvalue is defined up to a complex factor, which differs
@@ -172,16 +172,16 @@ assert(math.abs(e.values[0].im - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values[1]
 with many right-hand sides.</p>
 <h4 id="LU.solve"><a href="#LU.solve">fn (LU) solve</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#LU">LU</a>) solve(b: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]</pre>
+<pre>pub fn (f: <a href="#LU">LU</a>) solve(b: <a href="tensor.html#Tensor">tensor.Tensor</a>[float]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[float]</pre>
 <p>x with a x = b, for b of rank 1, a vector, or 2, a column per
 right-hand side.</p>
 </div>
 <h3 id="Eigh"><a href="#Eigh">struct Eigh</a></h3>
 <pre>pub struct Eigh {
     /// The eigenvalues, ascending: a vector of n.
-    pub values: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]
+    pub values: <a href="tensor.html#Tensor">tensor.Tensor</a>[float]
     /// The eigenvectors, the k-th in column k: n by n.
-    pub vectors: <a href="tensor.html#Tensor">tensor.Tensor</a>[f64]
+    pub vectors: <a href="tensor.html#Tensor">tensor.Tensor</a>[float]
 }</pre>
 <p>The eigenvalues of a symmetric matrix, ascending, and its
 orthonormal eigenvectors.</p>
@@ -190,14 +190,14 @@ orthonormal eigenvectors.</p>
     /// The eigenvalues, a real one with a zero imaginary part, and a
     /// complex pair one after the other, the one with the positive
     /// imaginary part first.
-    pub values: <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[f64]]
+    pub values: <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[float]]
     // private fields omitted
 }</pre>
 <p>The eigenvalues of a square real matrix, complex in conjugate pairs,
 and its eigenvectors.</p>
 <h4 id="Eig.vector"><a href="#Eig.vector">fn (Eig) vector</a></h4>
 <div class="method">
-<pre>pub fn (e: <a href="#Eig">Eig</a>) vector(k: int) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[f64]]</pre>
+<pre>pub fn (e: <a href="#Eig">Eig</a>) vector(k: int) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[float]]</pre>
 <p>The eigenvector of the k-th eigenvalue, of unit length.</p>
 </div>
 </main>

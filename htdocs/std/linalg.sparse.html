@@ -80,12 +80,12 @@ within threshold of the largest.</p>
 <ul class="index">
 <li><a href="#builder"><code>pub fn builder[T: floating](rows: int, cols: int) -&gt; Coo[T]</code></a></li>
 <li><a href="#from_dense"><code>pub fn from_dense[T: floating](t: tensor.Tensor[T], drop: T) -&gt; Csr[T]</code></a></li>
-<li><a href="#tol"><code>pub fn tol(rtol: f64, atol: f64) -&gt; Tol</code></a></li>
+<li><a href="#tol"><code>pub fn tol(rtol: float, atol: float) -&gt; Tol</code></a></li>
 <li><a href="#none"><code>pub fn none() -&gt; Identity</code></a></li>
-<li><a href="#cg"><code>pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -&gt; Solved!</code></a></li>
-<li><a href="#gmres"><code>pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -&gt; Solved!</code></a></li>
-<li><a href="#lu"><code>pub fn lu(a: Csc[f64]) -&gt; Lu!</code></a></li>
-<li><a href="#lu_with"><code>pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -&gt; Lu!</code></a></li>
+<li><a href="#cg"><code>pub fn cg[A: Operator, M: Preconditioner](a: A, b: []float, m: M, t: Tol) -&gt; Solved!</code></a></li>
+<li><a href="#gmres"><code>pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []float, m: M, t: Tol) -&gt; Solved!</code></a></li>
+<li><a href="#lu"><code>pub fn lu(a: Csc[float]) -&gt; Lu!</code></a></li>
+<li><a href="#lu_with"><code>pub fn lu_with(a: Csc[float], ordering: Ordering, threshold: float) -&gt; Lu!</code></a></li>
 <li><a href="#Coo"><code>pub struct Coo[T: floating] { ... }</code></a>
 <ul>
 <li><a href="#Coo.push"><code>pub fn (b: mut Coo[T]) push(i: int, j: int, v: T)</code></a></li>
@@ -139,19 +139,19 @@ within threshold of the largest.</p>
 <li><a href="#Solved"><code>pub struct Solved { ... }</code></a></li>
 <li><a href="#Identity"><code>pub struct Identity { }</code></a>
 <ul>
-<li><a href="#Identity.solve"><code>pub fn (m: Identity) solve(r: []f64, z: mut []f64)</code></a></li>
+<li><a href="#Identity.solve"><code>pub fn (m: Identity) solve(r: []float, z: mut []float)</code></a></li>
 </ul>
 </li>
 <li><a href="#Jacobi"><code>pub struct Jacobi { ... }</code></a>
 <ul>
-<li><a href="#Jacobi.of"><code>pub fn Jacobi.of(a: Csr[f64]) -&gt; Jacobi!</code></a></li>
-<li><a href="#Jacobi.solve"><code>pub fn (m: Jacobi) solve(r: []f64, z: mut []f64)</code></a></li>
+<li><a href="#Jacobi.of"><code>pub fn Jacobi.of(a: Csr[float]) -&gt; Jacobi!</code></a></li>
+<li><a href="#Jacobi.solve"><code>pub fn (m: Jacobi) solve(r: []float, z: mut []float)</code></a></li>
 </ul>
 </li>
 <li><a href="#Ilu0"><code>pub struct Ilu0 { ... }</code></a>
 <ul>
-<li><a href="#Ilu0.of"><code>pub fn Ilu0.of(a: Csr[f64]) -&gt; Ilu0!</code></a></li>
-<li><a href="#Ilu0.solve"><code>pub fn (m: Ilu0) solve(r: []f64, z: mut []f64)</code></a></li>
+<li><a href="#Ilu0.of"><code>pub fn Ilu0.of(a: Csr[float]) -&gt; Ilu0!</code></a></li>
+<li><a href="#Ilu0.solve"><code>pub fn (m: Ilu0) solve(r: []float, z: mut []float)</code></a></li>
 </ul>
 </li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -165,8 +165,8 @@ within threshold of the largest.</p>
 <li><a href="#Lu.n"><code>pub fn (f: Lu) n() -&gt; int</code></a></li>
 <li><a href="#Lu.nnz"><code>pub fn (f: Lu) nnz() -&gt; int</code></a></li>
 <li><a href="#Lu.ordering"><code>pub fn (f: Lu) ordering() -&gt; borrow []int</code></a></li>
-<li><a href="#Lu.solve"><code>pub fn (f: Lu) solve(b: []f64) -&gt; List[f64]</code></a></li>
-<li><a href="#Lu.refactor"><code>pub fn (f: mut Lu) refactor(a: Csc[f64]) -&gt; ()!</code></a></li>
+<li><a href="#Lu.solve"><code>pub fn (f: Lu) solve(b: []float) -&gt; List[float]</code></a></li>
+<li><a href="#Lu.refactor"><code>pub fn (f: mut Lu) refactor(a: Csc[float]) -&gt; ()!</code></a></li>
 </ul>
 </li>
 </ul>
@@ -180,29 +180,29 @@ dimension past 4294967295, which a u32 index cannot reach.</p>
 <p>The matrix of t, a tensor of rank 2, keeping each element whose
 magnitude is above drop: every one but the zeros for a drop of 0.</p>
 <h3 id="tol"><a href="#tol">fn tol</a></h3>
-<pre>pub fn tol(rtol: f64, atol: f64) -&gt; <a href="#Tol">Tol</a></pre>
+<pre>pub fn tol(rtol: float, atol: float) -&gt; <a href="#Tol">Tol</a></pre>
 <p>A tolerance of rtol relative to ‖b‖ and atol absolute, with SciPy&#39;s
 limits on iterations and restarts.</p>
 <h3 id="none"><a href="#none">fn none</a></h3>
 <pre>pub fn none() -&gt; <a href="#Identity">Identity</a></pre>
 <p>No preconditioner.</p>
 <h3 id="cg"><a href="#cg">fn cg</a></h3>
-<pre>pub fn cg[A: <a href="#Operator">Operator</a>, M: <a href="#Preconditioner">Preconditioner</a>](a: A, b: []f64, m: M, t: <a href="#Tol">Tol</a>) -&gt; <a href="#Solved">Solved</a>!</pre>
+<pre>pub fn cg[A: <a href="#Operator">Operator</a>, M: <a href="#Preconditioner">Preconditioner</a>](a: A, b: []float, m: M, t: <a href="#Tol">Tol</a>) -&gt; <a href="#Solved">Solved</a>!</pre>
 <p>x with A x = b by preconditioned conjugate gradients, from x = 0,
 for A symmetric positive definite and M too: SciPy&#39;s cg.
 NotConverged after max_iter iterations.</p>
 <h3 id="gmres"><a href="#gmres">fn gmres</a></h3>
-<pre>pub fn gmres[A: <a href="#Operator">Operator</a>, M: <a href="#Preconditioner">Preconditioner</a>](a: A, b: []f64, m: M, t: <a href="#Tol">Tol</a>) -&gt; <a href="#Solved">Solved</a>!</pre>
+<pre>pub fn gmres[A: <a href="#Operator">Operator</a>, M: <a href="#Preconditioner">Preconditioner</a>](a: A, b: []float, m: M, t: <a href="#Tol">Tol</a>) -&gt; <a href="#Solved">Solved</a>!</pre>
 <p>x with A x = b by GMRES restarted every t.restart iterations, from x
 = 0, preconditioned on the left by M: SciPy&#39;s gmres, its Givens
 rotations and its tolerance for the inner iterations. NotConverged
 after max_iter restarts.</p>
 <h3 id="lu"><a href="#lu">fn lu</a></h3>
-<pre>pub fn lu(a: <a href="#Csc">Csc</a>[f64]) -&gt; <a href="#Lu">Lu</a>!</pre>
+<pre>pub fn lu(a: <a href="#Csc">Csc</a>[float]) -&gt; <a href="#Lu">Lu</a>!</pre>
 <p>The LU of a, square, with the columns in AMD order and a
 pivot threshold of 0.1. Panics on a matrix that is not square.</p>
 <h3 id="lu_with"><a href="#lu_with">fn lu_with</a></h3>
-<pre>pub fn lu_with(a: <a href="#Csc">Csc</a>[f64], ordering: <a href="#Ordering">Ordering</a>, threshold: f64) -&gt; <a href="#Lu">Lu</a>!</pre>
+<pre>pub fn lu_with(a: <a href="#Csc">Csc</a>[float], ordering: <a href="#Ordering">Ordering</a>, threshold: float) -&gt; <a href="#Lu">Lu</a>!</pre>
 <p>The LU of a with the given ordering and pivot threshold, from 0 to
 1: the diagonal is the pivot while its magnitude is at least
 threshold times the largest in its column, and the largest is
@@ -400,22 +400,22 @@ Csr&#39;s matvec does, to the same bits.</p>
     /// The size of the square matrix.
     fn n() -&gt; int
     /// y = A x, replacing y.
-    fn apply(x: []f64, y: mut []f64)
+    fn apply(x: []float, y: mut []float)
 }</pre>
 <p>A square linear map given by its product: a Csr, or a program&#39;s
 matrix-free one.</p>
 <h3 id="Preconditioner"><a href="#Preconditioner">interface Preconditioner</a></h3>
 <pre>pub interface Preconditioner {
     /// z = M⁻¹ r, replacing z.
-    fn solve(r: []f64, z: mut []f64)
+    fn solve(r: []float, z: mut []float)
 }</pre>
 <p>An approximate inverse of the operator: z = M⁻¹ r.</p>
 <h3 id="Tol"><a href="#Tol">struct Tol</a></h3>
 <pre>pub struct Tol {
     /// The tolerance relative to the norm of b.
-    pub rtol: f64
+    pub rtol: float
     /// The absolute tolerance.
-    pub atol: f64
+    pub atol: float
     /// The iterations allowed, 0 for SciPy&#39;s 10 n. For GMRES, its
     /// restarts, as SciPy counts them.
     pub max_iter: int
@@ -437,12 +437,12 @@ max(rtol ‖b‖, atol), SciPy&#39;s test, or after max_iter iterations.</p>
 <h3 id="Solved"><a href="#Solved">struct Solved</a></h3>
 <pre>pub struct Solved {
     /// The solution.
-    pub x: <a href="prelude.html#List">List</a>[f64]
+    pub x: <a href="prelude.html#List">List</a>[float]
     /// The iterations it took: CG&#39;s, or GMRES&#39;s inner ones, as SciPy&#39;s
     /// callback counts them.
     pub iterations: int
     /// The norm of the last residual, b - A x.
-    pub residual: f64
+    pub residual: float
 }</pre>
 <p>What an iterative solver found.</p>
 <h3 id="Identity"><a href="#Identity">struct Identity</a></h3>
@@ -450,7 +450,7 @@ max(rtol ‖b‖, atol), SciPy&#39;s test, or after max_iter iterations.</p>
 <p>No preconditioner: z = r.</p>
 <h4 id="Identity.solve"><a href="#Identity.solve">fn (Identity) solve</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Identity">Identity</a>) solve(r: []f64, z: mut []f64)</pre>
+<pre>pub fn (m: <a href="#Identity">Identity</a>) solve(r: []float, z: mut []float)</pre>
 <p>z = r.</p>
 </div>
 <h3 id="Jacobi"><a href="#Jacobi">struct Jacobi</a></h3>
@@ -460,13 +460,13 @@ max(rtol ‖b‖, atol), SciPy&#39;s test, or after max_iter iterations.</p>
 <p>Jacobi&#39;s preconditioner: z = r divided by A&#39;s diagonal.</p>
 <h4 id="Jacobi.of"><a href="#Jacobi.of">fn Jacobi.of</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Jacobi">Jacobi</a>.of(a: <a href="#Csr">Csr</a>[f64]) -&gt; <a href="#Jacobi">Jacobi</a>!</pre>
+<pre>pub fn <a href="#Jacobi">Jacobi</a>.of(a: <a href="#Csr">Csr</a>[float]) -&gt; <a href="#Jacobi">Jacobi</a>!</pre>
 <p>The diagonal of a, square. ZeroDiagonal names the first row whose
 diagonal is zero or not stored.</p>
 </div>
 <h4 id="Jacobi.solve"><a href="#Jacobi.solve">fn (Jacobi) solve</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Jacobi">Jacobi</a>) solve(r: []f64, z: mut []f64)</pre>
+<pre>pub fn (m: <a href="#Jacobi">Jacobi</a>) solve(r: []float, z: mut []float)</pre>
 <p>z = r / diag(A).</p>
 </div>
 <h3 id="Ilu0"><a href="#Ilu0">struct Ilu0</a></h3>
@@ -477,14 +477,14 @@ diagonal is zero or not stored.</p>
 is, and the fill an LU would make is dropped.</p>
 <h4 id="Ilu0.of"><a href="#Ilu0.of">fn Ilu0.of</a></h4>
 <div class="method">
-<pre>pub fn <a href="#Ilu0">Ilu0</a>.of(a: <a href="#Csr">Csr</a>[f64]) -&gt; <a href="#Ilu0">Ilu0</a>!</pre>
+<pre>pub fn <a href="#Ilu0">Ilu0</a>.of(a: <a href="#Csr">Csr</a>[float]) -&gt; <a href="#Ilu0">Ilu0</a>!</pre>
 <p>The ILU(0) of a, square, by rows (the IKJ order). ZeroDiagonal
 names the first row whose pivot is zero or whose diagonal is not
 stored.</p>
 </div>
 <h4 id="Ilu0.solve"><a href="#Ilu0.solve">fn (Ilu0) solve</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Ilu0">Ilu0</a>) solve(r: []f64, z: mut []f64)</pre>
+<pre>pub fn (m: <a href="#Ilu0">Ilu0</a>) solve(r: []float, z: mut []float)</pre>
 <p>z = U⁻¹ L⁻¹ r.</p>
 </div>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
@@ -497,7 +497,7 @@ stored.</p>
     ZeroDiagonal(row: int)
     /// An iterative solver ran its iterations out with the residual&#39;s
     /// norm still above the tolerance.
-    NotConverged(iterations: int, residual: f64)
+    NotConverged(iterations: int, residual: float)
 }</pre>
 <p>Why a solve has no answer.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
@@ -539,12 +539,12 @@ L.nnz + U.nnz: the fill.</p>
 </div>
 <h4 id="Lu.solve"><a href="#Lu.solve">fn (Lu) solve</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Lu">Lu</a>) solve(b: []f64) -&gt; <a href="prelude.html#List">List</a>[f64]</pre>
+<pre>pub fn (f: <a href="#Lu">Lu</a>) solve(b: []float) -&gt; <a href="prelude.html#List">List</a>[float]</pre>
 <p>x with A x = b. Panics on a b of another length.</p>
 </div>
 <h4 id="Lu.refactor"><a href="#Lu.refactor">fn (Lu) refactor</a></h4>
 <div class="method">
-<pre>pub fn (f: mut <a href="#Lu">Lu</a>) refactor(a: <a href="#Csc">Csc</a>[f64]) -&gt; ()!</pre>
+<pre>pub fn (f: mut <a href="#Lu">Lu</a>) refactor(a: <a href="#Csc">Csc</a>[float]) -&gt; ()!</pre>
 <p>Factors a, of the pattern and size of the matrix f is the LU of,
 again: its new values, with the same ordering, which is the work a
 new Jacobian of the same shape asks of BDF. The pivots are chosen
