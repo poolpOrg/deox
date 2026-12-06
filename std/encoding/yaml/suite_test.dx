@@ -30,7 +30,7 @@ fn cases() -> List[string] {
     for e in top {
         if e.name == "License" { continue }
         if exists(f"{suite}/{e.name}/in.yaml") {
-            out.push(e.name.copy())
+            out.push(e.name)
             continue
         }
         let subs = os.read_dir(f"{suite}/{e.name}") or continue
@@ -48,7 +48,7 @@ fn excluded() -> Map[string, string] {
     for line in strings.split(text, "\n") {
         if line == "" || strings.starts_with(line, "#") { continue }
         let sp = strings.index(line, " ") or continue
-        m.insert(line[0..sp].copy(), line[sp + 1..].copy())
+        m.insert(line[0..sp], line[sp + 1..])
     }
     return m
 }
@@ -163,7 +163,7 @@ fn differ_docs(docs: List[Value], want: List[json.Value]) -> string? {
         if refuse || rule.is_some() {
             if refuse { errors += 1 } else { out += 1 }
             match parse_all(text) {
-                Ok(docs) => failed.push(f"{label}: read, as {encode_all(docs):?}, and it should be refused{if refuse { "" } else { f" ({rule.copy() or ""})" }}")
+                Ok(docs) => failed.push(f"{label}: read, as {encode_all(docs):?}, and it should be refused{if refuse { "" } else { f" ({rule or ""})" }}")
                 Err(_)   => { }
             }
             continue

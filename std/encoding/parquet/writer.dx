@@ -29,7 +29,7 @@ pub fn column(name: string, kind: Kind, optional: bool) -> Column {
         Text | Bytes               => (6, 0)
         Decimal(_, _)              => (7, 16)
     }
-    return Column{ name: name.copy(), kind: kind, optional: optional, nested: false, physical: physical, width: width, leaf: 0 }
+    return Column{ name: name, kind: kind, optional: optional, nested: false, physical: physical, width: width, leaf: 0 }
 }
 
 // Thrift's compact protocol, written.
@@ -308,7 +308,7 @@ fn (c: Chunk) write_chunk(out: mut string, from: int, to: int, codec: Codec) -> 
                         Some(k) => k
                         None    => {
                             let k = seen.len() as u32
-                            seen.insert(s.copy(), k)
+                            seen.insert(s, k)
                             push_le(&entries, s.len() as u64, 4)
                             entries.push(s)
                             k
@@ -506,10 +506,10 @@ pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_g
 
 /// A chunk to write: the column, its values, and for each row whether
 /// it holds a value, empty when every row does.
-pub fn chunk(c: Column, values: own Values, valid: own List[bool]) -> Chunk {
+pub fn chunk(c: Column, values: Values, valid: List[bool]) -> Chunk {
     let mut nulls: int = 0
     for v in valid {
         if !v { nulls += 1 }
     }
-    return Chunk{ column: c.copy(), valid: valid, nulls: nulls, values: values }
+    return Chunk{ column: c, valid: valid, nulls: nulls, values: values }
 }

@@ -74,7 +74,7 @@ pub interface Decode {
 fn key_of(tag: string?, name: string) -> (string, bool) {
     let t = match tag {
         Some(t) => t
-        None    => return (name.copy(), false)
+        None    => return (name, false)
     }
     let parts = strings.split(t, ",")
     let k = parts.get(0) or ""
@@ -82,7 +82,7 @@ fn key_of(tag: string?, name: string) -> (string, bool) {
     for i in 1..parts.len() {
         if (parts.get(i) or "") == "omitempty" { omit = true }
     }
-    return (if k == "" { name.copy() } else { k.copy() }, omit)
+    return (if k == "" { name } else { k }, omit)
 }
 
 fn put_fixed_int(out: mut string, n: i64, w: int) {
@@ -499,7 +499,7 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
             let raw = if key == "-" { None } else {
                 i += 1
                 match v.at(i - 1) {
-                    Some(x) => Some(x.copy())
+                    Some(x) => Some(x)
                     None    => None
                 }
             }
@@ -594,7 +594,7 @@ pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | 
 // The value of the first pair whose key is the Str key, or None.
 fn member(v: Value, key: string) -> Value? {
     return match v.get(key) {
-        Some(x) => Some(x.copy())
+        Some(x) => Some(x)
         None    => None
     }
 }
@@ -602,7 +602,7 @@ fn member(v: Value, key: string) -> Value? {
 // A value that is there and not nil.
 fn present(raw: Value?) -> Value? {
     return match raw {
-        Some(x) => if x.is_nil() { None } else { Some(x.copy()) }
+        Some(x) => if x.is_nil() { None } else { Some(x) }
         None    => None
     }
 }
@@ -633,11 +633,11 @@ fn kind(v: Value) -> string {
 }
 
 fn wrong(path: string, v: Value, want: string) -> Error {
-    return Mismatch(path: path.copy(), msg: f"is {kind(v)} where {want} was wanted")
+    return Mismatch(path: path, msg: f"is {kind(v)} where {want} was wanted")
 }
 
 // The error e, met at path inside a field.
-fn within(path: string, e: own Error) -> Error {
+fn within(path: string, e: Error) -> Error {
     return match own e {
         Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, msg: msg)
         other                => other
@@ -648,7 +648,7 @@ fn elements(raw: Value?, path: string) -> List[Value]! {
     return match present(raw) {
         None    => Ok([Value][])
         Some(x) => match x {
-            Array(xs) => Ok(xs.copy())
+            Array(xs) => Ok(xs)
             _         => Err(wrong(path, x, "an array"))
         }
     }
@@ -659,12 +659,12 @@ fn want_int(raw: Value?, path: string, bits: int) -> i64! {
     let x = present(raw) or return Ok(0 as i64)
     let n = match x {
         Int(n)  => n
-        Uint(n) => return Err(Mismatch(path: path.copy(), msg: f"is {n}, beyond an i{bits}"))
+        Uint(n) => return Err(Mismatch(path: path, msg: f"is {n}, beyond an i{bits}"))
         _       => return Err(wrong(path, x, "an int"))
     }
     if bits < 64 {
         let lim = 1 << (bits - 1) as u64
-        if n < -(lim as i64) || n >= lim as i64 { return Err(Mismatch(path: path.copy(), msg: f"is {n}, beyond an i{bits}")) }
+        if n < -(lim as i64) || n >= lim as i64 { return Err(Mismatch(path: path, msg: f"is {n}, beyond an i{bits}")) }
     }
     return Ok(n)
 }
@@ -674,13 +674,13 @@ fn want_uint(raw: Value?, path: string, bits: int) -> u64! {
     let x = present(raw) or return Ok(0 as u64)
     let n = match x {
         Int(n)  => {
-            if n < 0 as i64 { return Err(Mismatch(path: path.copy(), msg: f"is {n}, below 0, for a u{bits}")) }
+            if n < 0 as i64 { return Err(Mismatch(path: path, msg: f"is {n}, below 0, for a u{bits}")) }
             n as u64
         }
         Uint(n) => n
         _       => return Err(wrong(path, x, "an int"))
     }
-    if bits < 64 && n >= (1 as u64) << bits as u64 { return Err(Mismatch(path: path.copy(), msg: f"is {n}, beyond a u{bits}")) }
+    if bits < 64 && n >= (1 as u64) << bits as u64 { return Err(Mismatch(path: path, msg: f"is {n}, beyond a u{bits}")) }
     return Ok(n)
 }
 
@@ -714,8 +714,8 @@ fn want_bool(raw: Value?, path: string) -> bool! {
 fn want_string(raw: Value?, path: string) -> string! {
     let x = present(raw) or return Ok("")
     return match x {
-        Str(s) => Ok(s.copy())
-        Bin(b) => Ok(strings.from_bytes(b.copy()))
+        Str(s) => Ok(s)
+        Bin(b) => Ok(strings.from_bytes(b))
         _      => Err(wrong(path, x, "a str"))
     }
 }
@@ -723,7 +723,7 @@ fn want_string(raw: Value?, path: string) -> string! {
 fn want_bytes(raw: Value?, path: string) -> bytes! {
     let x = present(raw) or return Ok(strings.to_bytes(""))
     return match x {
-        Bin(b) => Ok(b.copy())
+        Bin(b) => Ok(b)
         Str(s) => Ok(strings.to_bytes(s))
         _      => Err(wrong(path, x, "a bin"))
     }

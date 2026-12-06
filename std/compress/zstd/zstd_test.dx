@@ -116,8 +116,8 @@ fn inputs() -> List[string] {
     // Text with repeats inside the window and far outside a block.
     out.push(strings.repeat(prose(8, 90000) + noise(4, 3000), 3))
     // One byte over a block, and one under.
-    out.push(prose(10, 131073)[..131073].copy())
-    out.push(prose(11, 131073)[..131071].copy())
+    out.push(prose(10, 131073)[..131073])
+    out.push(prose(11, 131073)[..131071])
     return out
 }
 
@@ -149,7 +149,7 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
-    let out = s.data[s.pos..s.pos + n].copy()
+    let out = s.data[s.pos..s.pos + n]
     s.pos += n
     return Ok(out)
 }
@@ -178,7 +178,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
     let text = strings.repeat(prose(8, 90000) + noise(4, 3000), 3)
     let packed = compress(text, 3) + unhex(by_zstd_19) + compress("", 1)
     for step in [1, 13, 4096, 1 << 30] {
-        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: step as int })
+        let mut r = reader(Src{ data: packed, pos: 0, step: step as int })
         assert(read_all(&r)? == text + prose(1, 3000), f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }
@@ -189,7 +189,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
     // What is decoded comes out before more input is asked for: a
     // frame cut after its first block still gives that block.
     let two = compress(prose(12, 200000), 1)
-    let mut cut = reader(Src{ data: two[..two.len() - 20].copy(), pos: 0, step: 1 << 30 })
+    let mut cut = reader(Src{ data: two[..two.len() - 20], pos: 0, step: 1 << 30 })
     let mut got: int = 0
     let mut failed = false
     loop {
@@ -225,19 +225,19 @@ fn read_all(r: mut Reader[Src]) -> string! {
     w.flush()?
     w.close()?
     w.write("ignored")?
-    let packed = w.sink().sb.copy()
+    let packed = w.sink().sb
     assert(decompress(packed)? == text, "what a Writer wrote")
     assert(packed.len() < text.len() / 2, "and it shrank")
     // A flush makes what was written readable at once.
     let mut f = writer(Mem{ sb: "" }, 3)
     f.write("first")?
     f.flush()?
-    let mut r = reader(Src{ data: f.sink().sb.copy(), pos: 0, step: 1 << 30 })
+    let mut r = reader(Src{ data: f.sink().sb, pos: 0, step: 1 << 30 })
     assert(r.read_some(100)? == "first", "after a flush")
     // An empty Writer is an empty frame.
     let mut e = writer(Mem{ sb: "" }, 3)
     e.close()?
-    assert(decompress(e.sink().sb.copy())? == "", "nothing written")
+    assert(decompress(e.sink().sb)? == "", "nothing written")
     return Ok
 }
 
@@ -282,7 +282,7 @@ fn patched(data: string, at: int, flip: u8) -> string {
 // return, and when both succeed they must agree.
 fn survive(data: string, d: Dict) -> bool {
     let whole = decompress_with(data, 1 << 20, 1 << 23, d)
-    let mut r = reader_with(Src{ data: data.copy(), pos: 0, step: 1 << 30 }, 1 << 23, d)
+    let mut r = reader_with(Src{ data: data, pos: 0, step: 1 << 30 }, 1 << 23, d)
     let mut sb = ""
     let mut ok = true
     loop {

@@ -42,11 +42,11 @@ fn (p: mut Parser) next() {
 
 fn (p: Parser) err[T](msg: string) -> T! {
     let t = p.tok()
-    return Err(Syntax(line: t.line, column: t.column, at: t.at, msg: msg.copy()))
+    return Err(Syntax(line: t.line, column: t.column, at: t.at, msg: msg))
 }
 
 fn (p: Parser) err_at[T](t: Tok, msg: string) -> T! {
-    return Err(Syntax(line: t.line, column: t.column, at: t.at, msg: msg.copy()))
+    return Err(Syntax(line: t.line, column: t.column, at: t.at, msg: msg))
 }
 
 // s in double quotes, as a message shows a key or a scalar.
@@ -143,7 +143,7 @@ fn int_word(s: string) -> i64?? {
     if strings.starts_with(s, "0x") && all_digits(s, 2, 16) { return Some(match strings.parse_int_base(s[2..], 16) { Some(n) => Some(n as i64), None => None }) }
     let from: int = if s.len() > 0 && (s[0] == '-' || s[0] == '+') { 1 } else { 0 }
     if !all_digits(s, from, 10) { return None }
-    let digits = if s.len() > 0 && s[0] == '+' { s[1..].copy() } else { s.copy() }
+    let digits = if s.len() > 0 && s[0] == '+' { s[1..] } else { s }
     return Some(match strings.parse_int(digits) { Some(n) => Some(n as i64), None => None })
 }
 
@@ -153,7 +153,7 @@ fn float_word(s: string) -> f64? {
     let mut i: int = 0
     let neg = s.len() > 0 && s[0] == '-'
     if s.len() > 0 && (s[0] == '-' || s[0] == '+') { i = 1 }
-    let rest = s[i..].copy()
+    let rest = s[i..]
     if rest == ".inf" || rest == ".Inf" || rest == ".INF" { return Some(if neg { -1.0 / 0.0 } else { 1.0 / 0.0 }) }
     if i == 0 && (s == ".nan" || s == ".NaN" || s == ".NAN") { return Some(0.0 / 0.0) }
     let mut digits: int = 0
@@ -177,7 +177,7 @@ fn float_word(s: string) -> f64? {
         if i == from { return None }
     }
     if i != s.len() { return None }
-    let text = if s[0] == '+' { s[1..].copy() } else { s.copy() }
+    let text = if s[0] == '+' { s[1..] } else { s }
     return strings.parse_float(text)
 }
 
@@ -190,19 +190,19 @@ fn resolve(s: string) -> Value {
         Some(None)    => {
             // A decimal integer beyond an i64 is still a number.
             if let Some(x) = float_word(s) { return Float(x) }
-            return String(s.copy())
+            return String(s)
         }
         None          => { }
     }
     if let Some(x) = float_word(s) { return Float(x) }
-    return String(s.copy())
+    return String(s)
 }
 
 // The Value of a scalar token under its tag, which is "" for none.
 fn (p: Parser) scalar_value(t: Tok, tag: string) -> Value! {
     let plain = t.style == 0
-    if tag == "" { return Ok(if plain { resolve(t.text) } else { String(t.text.copy()) }) }
-    if tag == "str" { return Ok(String(t.text.copy())) }
+    if tag == "" { return Ok(if plain { resolve(t.text) } else { String(t.text) }) }
+    if tag == "str" { return Ok(String(t.text)) }
     if tag == "null" {
         if is_null_word(t.text) { return Ok(Null) }
         return p.err_at(t, f"!!null {quote(t.text)} is not null")
@@ -237,7 +237,7 @@ fn (p: mut Parser) properties() -> (Tok?, string)! {
             anchor = Some(p.tok())
             p.next()
         } else if p.is(t_tag) && tag == "" {
-            tag = p.tok().text.copy()
+            tag = p.tok().text
             p.next()
         }
     }
@@ -257,11 +257,11 @@ fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: int) -> (Valu
     let start = p.tok()
     if depth > max_depth { return Err(TooDeep(line: start.line, column: start.column, at: start.at, limit: max_depth)) }
     if p.is(t_alias) {
-        let name = p.tok().text.copy()
+        let name = p.tok().text
         p.next()
         let i = p.find_anchor(name) or return p.err_at(start, f"*{name} is an alias to no anchor before it")
         let a = match p.anchors.get(i) {
-            Some(a) => a.copy()
+            Some(a) => a
             None    => return p.err_at(start, f"*{name} is an alias to no anchor before it")
         }
         p.made(a.nodes)?
@@ -275,7 +275,7 @@ fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: int) -> (Valu
     } else if p.is(t_scalar) {
         let t = p.tok()
         p.next()
-        text = Some(t.text.copy())
+        text = Some(t.text)
         p.scalar_value(t, tag)?
     } else if p.is(t_fseq_start) {
         Value.Seq(p.flow_seq(depth)?)
@@ -298,12 +298,12 @@ fn (p: mut Parser) node_text(block: bool, indentless: bool, depth: int) -> (Valu
             if tag != "" && tag != "map" { return p.err_at(start, f"!!{tag} on a mapping") }
         }
         _      => {
-            if (tag == "seq" || tag == "map") && (text.copy() or "") != "" { return p.err_at(start, f"!!{tag} on a scalar") }
+            if (tag == "seq" || tag == "map") && (text or "") != "" { return p.err_at(start, f"!!{tag} on a scalar") }
         }
     }
     p.made(1)?
     if let Some(a) = anchor {
-        p.anchors.push(Anchor{ name: a.text.copy(), value: v.copy(), text: text.copy(), nodes: count(v) })
+        p.anchors.push(Anchor{ name: a.text, value: v, text: text, nodes: count(v) })
     }
     return Ok((v, text))
 }
@@ -324,7 +324,7 @@ fn (p: mut Parser) key(depth: int) -> (string, int)! {
                     _         => return p.err_at(start, "a key is empty: a mapping's key is a scalar before its colon")
                 }
             }
-            return Ok((x.copy(), start.line))
+            return Ok((x, start.line))
         }
         None    => return p.err_at(start, "a key is a scalar: a sequence or a mapping cannot be one")
     }
@@ -334,8 +334,8 @@ fn (p: Parser) insert_key(m: mut Mapping, key: string, line: int, v: own Value, 
     if let Some(i) = m.index.get(key) {
         return p.err_at(at, f"the key {quote(key)} is given twice in a mapping, first on line {m.lines.get(i) or 0}")
     }
-    m.index.insert(key.copy(), m.names.len())
-    m.names.push(key.copy())
+    m.index.insert(key, m.names.len())
+    m.names.push(key)
     m.vals.push(v)
     m.lines.push(line)
     return Ok
@@ -558,7 +558,7 @@ pub fn parse_all(s: string) -> List[Value]! {
         if (b < 0x20 && b != '\t' && b != '\n' && b != '\r') || b == 0x7F { return Err(syntax(s, i, "a control character; write it as an escape in a double-quoted scalar")) }
     }
     let toks = scan(s)?
-    let mut p = Parser{ s: s.copy(), toks: toks, pos: 0, anchors: [Anchor][], nodes: 0, budget: s.len() + 1024 }
+    let mut p = Parser{ s: s, toks: toks, pos: 0, anchors: [Anchor][], nodes: 0, budget: s.len() + 1024 }
     return p.documents()
 }
 
@@ -568,7 +568,7 @@ pub fn parse(s: string) -> Value! {
     let docs = parse_all(s)?
     if docs.len() > 1 { return Err(syntax(s, s.len(), f"the text has {docs.len()} documents: read them with parse_all")) }
     return match docs.get(0) {
-        Some(v) => Ok(v.copy())
+        Some(v) => Ok(v)
         None    => Ok(Value.Null)
     }
 }
