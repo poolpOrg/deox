@@ -1,5 +1,7 @@
 // Inline assembly (docs/asm.md): forms the checker accepts. Every
-// statement has a block for amd64, arm64 and riscv64.
+// statement has a block for amd64, arm64 and riscv64, and for the
+// 32-bit CPUs, 386, arm and riscv32, whose registers are 32 bits wide:
+// a u64 goes in as two u32 halves, and comes out into two u32 locals.
 
 import "ffi"
 
@@ -7,9 +9,11 @@ struct Regs { lo: u32, hi: u32 }
 
 @bits(u64) struct Flags { carry: bool, _: u63 }
 
-/// The time-stamp counter, or the virtual count.
+/// The time-stamp counter, or the virtual count, or the cycle count.
 fn ticks() -> u64 {
-    let mut t: u64
+    let mut t: u64 = 0
+    let mut lo: u32 = 0
+    let mut hi: u32 = 0
     unsafe {
         asm {
             amd64 {
@@ -30,9 +34,67 @@ fn ticks() -> u64 {
                 t = out(reg) t
                 options(nomem, nostack, preserves_flags)
             }
+            386 {
+                "rdtsc"
+                out("eax") lo
+                out("edx") hi
+                options(nomem, nostack)
+            }
+            arm {
+                "mrc p15, 0, {lo}, c9, c13, 0"
+                lo = out(reg) lo
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "1: rdtimeh {hi}; rdtime {lo}; rdtimeh {t}; bne {hi}, {t}, 1b"
+                lo = out(reg) lo
+                hi = out(reg) hi
+                t = out(reg) _
+                options(nomem, nostack, preserves_flags)
+            }
         }
     }
-    return t
+    return t | (hi as u64 << 32) | lo as u64
+}
+
+/// A u32 written by every block: assigned after the statement.
+fn word() -> u32 {
+    let mut w: u32
+    unsafe {
+        asm {
+            amd64 {
+                "mov {w:e}, 7"
+                w = out(reg) w
+                options(nomem, nostack, preserves_flags)
+            }
+            arm64 {
+                "mov {w:w}, #7"
+                w = out(reg) w
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "li {w}, 7"
+                w = out(reg) w
+                options(nomem, nostack, preserves_flags)
+            }
+            386 {
+                "mov {w}, 7"
+                w = out(reg) w
+                options(nomem, nostack, preserves_flags)
+            }
+            arm {
+                "movs {w}, #7"
+                w = out(reg) w
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "li {w}, 7"
+                w = out(reg) w
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return w
 }
 
 /// Adds in a register of each width, through every operand kind.
@@ -40,6 +102,9 @@ fn widths(a: u8, b: u16, c: u32, d: u64) -> u64 {
     let mut sum: u64 = d
     let mut r = Regs{ lo: 0, hi: 0 }
     let mut spare: u64 = 0
+    let mut low: u32 = 0
+    let mut high: u32 = 0
+    let mut spare32: u32 = 0
     unsafe {
         asm {
             amd64 {
@@ -79,14 +144,65 @@ fn widths(a: u8, b: u16, c: u32, d: u64) -> u64 {
                 inout("a1") b as u64 => spare
                 clobber("ra", "t0")
             }
+            386 {
+                "movzx {s}, {a:l}"
+                "add {s}, {dl}"
+                "mov {h}, {dh}"
+                "adc {h:x}, 0"
+                "mov {lo}, {c:e}"
+                a = in(reg) a
+                c = in(reg) c
+                dl = in(reg) d as u32
+                dh = in(reg) (d >> 32) as u32
+                s = lateout(reg) low
+                h = lateout(reg) high
+                lo = out(reg) r.lo
+                inout("ecx") b as u32 => spare32
+                out("edx") _
+                clobber("edi", "xmm0")
+            }
+            arm {
+                "adds {s}, {dl}, {a}"
+                "adc {h}, {dh}, #0"
+                "mov {lo}, {c}"
+                a = in(reg) a as u32
+                c = in(reg) c
+                dl = in(reg) d as u32
+                dh = in(reg) (d >> 32) as u32
+                s = out(reg) low
+                h = out(reg) high
+                lo = out(reg) r.lo
+                inout("r1") b as u32 => spare32
+                out("lr") _
+                clobber("r2", "r12")
+            }
+            riscv32 {
+                "add {s}, {dl}, {a}"
+                "sltu {h}, {s}, {dl}"
+                "add {h}, {h}, {dh}"
+                "mv {lo}, {c}"
+                a = in(reg) a as u32
+                c = in(reg) c
+                dl = in(reg) d as u32
+                dh = in(reg) (d >> 32) as u32
+                s = out(reg) low
+                h = out(reg) high
+                lo = out(reg) r.lo
+                inout("a1") b as u32 => spare32
+                clobber("ra", "t0")
+            }
         }
     }
-    return sum + r.lo as u64 + spare
+    return sum + r.lo as u64 + spare + (high as u64 << 32 | low as u64) + spare32 as u64
 }
 
-/// A float in a float register.
+/// A float in a float register, where the CPU has one; its bits in
+/// two halves on a core with soft floats.
 fn root(x: f64) -> f64 {
-    let mut y: f64
+    let mut y: f64 = x
+    let bits = f64.to_bits(x)
+    let mut lo: u32 = bits as u32
+    let mut hi: u32 = (bits >> 32) as u32
     unsafe {
         asm {
             amd64 {
@@ -107,8 +223,27 @@ fn root(x: f64) -> f64 {
                 y = out(freg) y
                 options(nomem, nostack, preserves_flags)
             }
+            386 {
+                "sqrtsd {y}, {x}"
+                x = in(xmm_reg) x
+                y = out(xmm_reg) y
+                options(nomem, nostack, preserves_flags)
+            }
+            arm {
+                "@ {lo} {hi}: a soft float's halves"
+                lo = inout(reg) lo
+                hi = inout(reg) hi
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "# {lo} {hi}: a soft float's halves"
+                lo = inout(reg) lo
+                hi = inout(reg) hi
+                options(nomem, nostack, preserves_flags)
+            }
         }
     }
+    if lo == 1 && hi == 1 { return x }
     return y
 }
 
@@ -143,6 +278,36 @@ fn store(p: *mut u64, v: u64, f: Flags, n: ffi.c_int) {
                 n = in(reg) n
                 options(nostack, preserves_flags)
             }
+            386 {
+                "mov dword ptr [{p}], {vl}"
+                "mov dword ptr [{p} + 4], {vh}"
+                "# {n} {{braces}}"
+                p = in(reg) p
+                vl = in(reg) v as u32
+                vh = in(reg) (v >> 32) as u32
+                n = in(reg) n
+                options(nostack, preserves_flags)
+            }
+            arm {
+                "str {vl}, [{p}]"
+                "str {vh}, [{p}, #4]"
+                "@ {n}"
+                p = in(reg) p
+                vl = in(reg) v as u32
+                vh = in(reg) (v >> 32) as u32
+                n = in(reg) n
+                options(nostack, preserves_flags)
+            }
+            riscv32 {
+                "sw {vl}, 0({p})"
+                "sw {vh}, 4({p})"
+                "# {n}"
+                p = in(reg) p
+                vl = in(reg) v as u32
+                vh = in(reg) (v >> 32) as u32
+                n = in(reg) n
+                options(nostack, preserves_flags)
+            }
         }
     }
 }
@@ -150,6 +315,7 @@ fn store(p: *mut u64, v: u64, f: Flags, n: ffi.c_int) {
 /// A numeric label, and a loop around it.
 fn spin(n: u64) {
     let mut count = n
+    let mut count32 = n as u32
     unsafe {
         asm {
             amd64 {
@@ -169,13 +335,30 @@ fn spin(n: u64) {
                 c = inout(reg) count
                 options(nomem, nostack)
             }
+            386 {
+                "1: dec {c}; jnz 1b"
+                c = inout(reg) count32
+                options(nomem, nostack)
+            }
+            arm {
+                "1: subs {c}, {c}, #1; bne 1b"
+                c = inout(reg) count32
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "1: addi {c}, {c}, -1; bnez {c}, 1b"
+                c = inout(reg) count32
+                options(nomem, nostack)
+            }
         }
     }
 }
 
-/// A secret in and a secret out.
-fn mask(k: Secret[u64]) -> Secret[u64] {
+/// A secret in and a secret out: a u64 on the 64-bit CPUs, a u32 on the
+/// 32-bit ones.
+fn mask(k: Secret[u64], k32: Secret[u32]) -> Secret[u64] {
     let mut m: Secret[u64] = 0 as u64
+    let mut m32: Secret[u32] = 0 as u32
     unsafe {
         asm {
             amd64 {
@@ -194,8 +377,25 @@ fn mask(k: Secret[u64]) -> Secret[u64] {
                 k = in(reg) k
                 m = out(reg) m
             }
+            386 {
+                "mov {m}, {k}"
+                k = in(reg) k32
+                m = out(reg) m32
+                options(nomem)
+            }
+            arm {
+                "mov {m}, {k}"
+                k = in(reg) k32
+                m = out(reg) m32
+            }
+            riscv32 {
+                "mv {m}, {k}"
+                k = in(reg) k32
+                m = out(reg) m32
+            }
         }
     }
+    discard m32
     return m
 }
 
@@ -215,15 +415,27 @@ fn halt() -> never {
                 "2: wfi; j 2b"
                 options(noreturn, nomem, nostack)
             }
+            386 {
+                "2: hlt; jmp 2b"
+                options(noreturn, nomem, nostack)
+            }
+            arm {
+                "2: wfi; b 2b"
+                options(noreturn, nomem, nostack)
+            }
+            riscv32 {
+                "2: wfi; j 2b"
+                options(noreturn, nomem, nostack)
+            }
         }
     }
 }
 
 fn main() {
-    print(f"{ticks()} {widths(1, 2, 3, 4)} {root(4.0)}")
+    print(f"{ticks()} {word()} {widths(1, 2, 3, 4)} {root(4.0)}")
     let mut x: u64 = 0
     unsafe { store(&x, 1, Flags.from_bits(0), 0 as ffi.c_int) }
     spin(3)
-    discard mask(1 as u64)
+    discard mask(1 as u64, 1 as u32)
     if x == 2 { halt() }
 }
