@@ -245,9 +245,7 @@ test file to say that something must hold for every input, such as a
 parser that never panics:
 
 ```dx fragment
-@fuzz fn make_is_bounded(text: string) {
-    assert(make(text).len() <= max_len, "longer than max_len")
-}
+@fuzz fn make_is_bounded(text: string) => assert(make(text).len() <= max_len, "longer than max_len")
 ```
 
 `deox test` runs it on the empty input and on each file of
