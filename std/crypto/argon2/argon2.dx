@@ -2178,7 +2178,7 @@ fn first_block(h0: mut [72]u8, which: size, lane: size, words: mut List[u64], at
         h0[64 + k] = a[k]
         h0[68 + k] = b[k]
     }
-    let mut bytes = List[u8]()
+    let mut bytes = [u8][]
     long_hash(h0, 1024, &bytes)
     for w in 0..128 as size {
         let mut x: u64 = 0
@@ -2194,7 +2194,7 @@ fn finish(last: mut [128]u64, n: size) -> string {
     for w in 0..128 as size {
         for k in 0..8 as size { bytes[8 * w + k] = u8.truncate(last[w] >> (8 * k) as u64) }
     }
-    let mut tag = List[u8]()
+    let mut tag = [u8][]
     long_hash(bytes, n, &tag)
     let mut out = ""
     for k in 0..n { out.push_byte(tag[k]) }

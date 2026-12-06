@@ -669,7 +669,7 @@ fn reveal(b: []Secret[u8]) -> string {
 }
 
 fn secret_bytes(s: string, at: size, n: size) -> List[Secret[u8]] {
-    let mut out = List[Secret[u8]]()
+    let mut out = [Secret[u8]][]
     for i in at..at + n { out.push(s[i]) }
     return out
 }
@@ -830,7 +830,7 @@ fn make_key[K: size, L: size](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [
     }
     let pkb = pk
     let tr = shake256_64(pkb)
-    let mut enc = List[Secret[u8]]()
+    let mut enc = [Secret[u8]][]
     for i in 0..32 as size { enc.push(rho[i]) }
     for i in 0..32 as size { enc.push(key[i]) }
     for i in 0..64 as size { enc.push(tr[i]) }
@@ -839,8 +839,8 @@ fn make_key[K: size, L: size](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [
     for i in 0..K { encode(centred(s2[i], e), eta_bits(K), &enc) }
     for i in 0..K { encode(centred(t0[i], 4096), 13, &enc) }
     let mut sk = Sk[K, L]{
-        enc: enc, s1: List[Poly](), s2: List[Poly](), t0: List[Poly](),
-        pk: Pk[K, L]{ rho: rho, tr: tr, enc: pkb }, xi: List[Secret[u8]](),
+        enc: enc, s1: [Poly][], s2: [Poly][], t0: [Poly][],
+        pk: Pk[K, L]{ rho: rho, tr: tr, enc: pkb }, xi: [Secret[u8]][],
     }
     for j in 0..L { sk.s1.push(s1m[j]) }
     for i in 0..K { sk.s2.push(ntt_montgomery(s2[i])) }
@@ -980,8 +980,8 @@ fn accepted(m: Secret[u32]) -> bool {
 // The hint, made public with the signature it is part of, packed as
 // HintBitPack (Algorithm 20) appended to sb.
 fn pack_hint(h: []Secret[u32], k: size, omega: size, sb: mut string) {
-    let mut pos = List[u8]()
-    let mut ends = List[u8]()
+    let mut pos = [u8][]
+    let mut ends = [u8][]
     for i in 0..k {
         for j in 0..256 as size {
             if declassify(h[256 * i + j]) != 0 { pos.push(u8.truncate(j)) }
@@ -1009,7 +1009,7 @@ fn (sk: Sk[K, L]) sign_mu(mu: [64]u8, rnd: [32]Secret[u8]) -> string {
         let bad = sk.attempt(mu, rhopp, kappa, &cand)
         kappa += L
         if accepted(bad == 0) {
-            let mut sig = List[Secret[u8]]()
+            let mut sig = [Secret[u8]][]
             for i in 0..ct_size(K) { sig.push(cand.ct[i]) }
             for j in 0..L { encode(centred(cand.z[j], gamma1(K)), z_bits(K), &sig) }
             let mut sb = ""
@@ -1052,7 +1052,7 @@ fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: m
     let mut yh = [L]Poly{}
     for j in 0..L { yh[j] = ntt_montgomery(y[j]) }
     let mut w = [K]Poly{}
-    let mut w1 = List[Secret[u8]]()
+    let mut w1 = [Secret[u8]][]
     for i in 0..K {
         let mut acc = zero()
         let a = row[L](sk.pk.rho, i)
@@ -1102,7 +1102,7 @@ fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: m
 // hint as K × 256 bools, or None where the encoding is not the one
 // HintBitPack writes.
 fn unpack_hint(b: string, at: size, k: size, omega: size) -> List[bool]? {
-    let mut h = List[bool]()
+    let mut h = [bool][]
     for _ in 0..256 * k { h.push(false) }
     let mut index: size = 0
     for i in 0..k {
@@ -1149,7 +1149,7 @@ fn (pk: Pk[K, L]) verify_mu(mu: [64]u8, sig: string) -> bool {
     let ct = secret_bytes(sig, 0, cs)
     let mut ch = sample_in_ball_public(sig[0..cs], tau(K))
     ntt(&ch)
-    let mut w1 = List[Secret[u8]]()
+    let mut w1 = [Secret[u8]][]
     for i in 0..K {
         let mut acc = zero()
         let a = row[L](pk.rho, i)

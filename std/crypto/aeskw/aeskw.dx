@@ -117,7 +117,7 @@ fn unwrap_words(c: aes.Cipher, a0: u64, r: mut List[u64]) -> u64 {
 }
 
 fn words(s: string, at: size) -> List[u64] {
-    let mut r = List[u64]()
+    let mut r = [u64][]
     let mut p = at
     while p < s.len() {
         r.push(binary.u64_be(s, p))
@@ -193,7 +193,7 @@ pub fn unwrap_pad(kek: string, wrapped: string) -> string! {
     let n8 = wrapped.len()
     if n8 < 16 || n8 % 8 != 0 { return Err(InputLength(got: n8)) }
     let mut a: u64 = 0
-    let mut r = List[u64]()
+    let mut r = [u64][]
     if n8 == 16 {
         let (hi, lo) = block(c, binary.u64_be(wrapped, 0), binary.u64_be(wrapped, 8), true)
         a = hi

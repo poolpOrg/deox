@@ -508,7 +508,7 @@ fn reveal(b: []Secret[u8]) -> string {
 }
 
 fn secret_bytes(s: string, at: size, n: size) -> List[Secret[u8]] {
-    let mut out = List[Secret[u8]]()
+    let mut out = [Secret[u8]][]
     for i in at..at + n { out.push(s[i]) }
     return out
 }
@@ -722,7 +722,7 @@ fn (ek: Ek[K]) encaps(m: [32]Secret[u8]) -> ([32]Secret[u8], string) {
         k[i] = kr[i]
         r[i] = kr[32 + i]
     }
-    let mut c = List[Secret[u8]]()
+    let mut c = [Secret[u8]][]
     ek.encrypt(m, r, &c)
     return (k, reveal(c[..]))
 }
@@ -753,7 +753,7 @@ fn (dk: Dk[K]) decaps(c: string) -> [32]Secret[u8] {
     let mut o = j.xof()
     let mut rejected = [32]Secret[u8]{}
     o.read_secret(&rejected[..])
-    let mut again = List[Secret[u8]]()
+    let mut again = [Secret[u8]][]
     dk.ek.encrypt(m, r, &again)
     let received = secret_bytes(c, 0, c.len())
     let same = subtle.equal_secrets(received[..], again[..])
@@ -783,14 +783,14 @@ fn from_expanded[K: size](b: string) -> Dk[K]! {
 
 fn (dk: Dk[K]) seed() -> string? {
     if !dk.seeded { return None }
-    let mut b = List[Secret[u8]]()
+    let mut b = [Secret[u8]][]
     for i in 0..32 as size { b.push(dk.d[i]) }
     for i in 0..32 as size { b.push(dk.z[i]) }
     return Some(reveal(b[..]))
 }
 
 fn (dk: Dk[K]) expanded() -> string {
-    let mut b = List[Secret[u8]]()
+    let mut b = [Secret[u8]][]
     for i in 0..K { encode(dk.s[i], 12, &b) }
     let mut sb = ""
     sb.push(reveal(b[..]))
