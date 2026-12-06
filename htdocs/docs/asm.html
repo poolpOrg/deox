@@ -34,13 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: being built. It is built for the 64-bit CPUs and for the
-32-bit ones, <code>linux/386</code>, <code>linux/arm</code>, the Cortex-Ms and
-<code>none/riscv32</code>, under both backends. Steps 1 to 9 of "How it would be
-built" are done, and their <em>Done</em> paragraphs say what was built and
-how it is tested. Step 10 is left: a firmware block on qemu's
-machines, and the persona page. The open questions at the end are
-not part of any step. It was
+<p>Status: done. It is built for the 64-bit CPUs and for the 32-bit
+ones, <code>linux/386</code>, <code>linux/arm</code>, the Cortex-Ms and <code>none/riscv32</code>,
+under both backends. The ten steps of "How it would be built" are
+done, and their <em>Done</em> paragraphs say what was built and how it is
+tested. The open questions at the end are not part of any step. It was
 written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -284,8 +282,10 @@ no arm64 inline assembly, and a unit with an <code>asm</code> goes to <code>cc</
 <p><strong>The LLVM backend</strong> emits <code>call i64 asm sideeffect
 inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&amp;{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()</code>,
 <code>${0:k}</code> for a modified placeholder, a <code>$</code> in the template as <code>$$</code>,
-<code>memory(none)</code> or <code>memory(read)</code> on the call for <code>nomem</code> and
-<code>readonly</code>, and <code>unreachable</code> after a <code>noreturn</code> one.</p>
+<code>memory(inaccessiblemem: readwrite)</code> on the call for <code>nomem</code>, and
+<code>unreachable</code> after a <code>noreturn</code> one. <code>nomem</code> is not <code>memory(none)</code>:
+LLVM merges two such calls into one, and a block that reads a
+register is not a function of its inputs (step 10).</p>
 <p><strong>Labels.</strong> A numeric label, <code>1:</code> with <code>1b</code> and <code>1f</code>, is what a block
 may define, since it may be copied wherever it is inlined or unrolled.
 In an amd64 or <code>386</code> block the lowering renames each to a local label
@@ -490,7 +490,9 @@ placeholder is <code>${N:k}</code> and its kin, by the operand's number, and a
 <code>~{dirflag},~{fpsr},~{flags}</code> on amd64, as clang does, and <code>~{cc}</code>
 on arm64; one that may write memory, <code>~{memory}</code>; <code>nomem</code> and
 <code>readonly</code> are the call's <code>memory(none)</code> and <code>memory(read)</code>, which C
-has no way to say. The outputs come back as one value or a struct,
+has no way to say (step 10 found these wrong, and changed them:
+<code>nomem</code> is <code>memory(inaccessiblemem: readwrite)</code> and <code>readonly</code> says
+nothing). The outputs come back as one value or a struct,
 are taken out of it first and stored in their places in the order
 written, a <code>@bits</code> struct as its word and a field of one into its
 bits. <code>llKeepsInC</code> no longer keeps a function for its <code>asm</code>. Tested
@@ -854,7 +856,8 @@ block for each <code>none</code> target, in place of <code>TestAsm32Refused</cod
 <p><code>TestFreestanding</code> is left as it was: <code>TestFreeAsm</code> covers each
 <code>none</code> case it would have added.</p>
 </li>
-<li><strong>A firmware block, and the persona page.</strong> The Cortex-M and
+<li>
+<p><strong>A firmware block, and the persona page.</strong> The Cortex-M and
 RISC-V firmware of docs/microcontrollers.md, step 4, reads a
 register that no store reaches: blink.dx gains a function that
 reads <code>PRIMASK</code> with <code>mrs</code> on the Cortex-Ms and <code>mstatus</code> with
@@ -865,7 +868,29 @@ reads <code>PRIMASK</code> with <code>mrs</code> on the Cortex-Ms and <code>msta
 <code>qemu-system-riscv32 -M virt</code>, under both backends, and it must
 print the mask it set. This step sets the status above to built
 and updates the system persona's "not yet a fit if" line in
-htdocs/personas.html (<code>#system-not-yet</code>), which names this gap.</li>
+htdocs/personas.html (<code>#system-not-yet</code>), which names this gap.</p>
+<p><em>Done.</em> cmd/deox/testdata/freestanding/blink.dx has three
+functions in inline assembly, each with an <code>arm</code> and a <code>riscv32</code>
+block: <code>masked</code> reads the interrupt mask, <code>PRIMASK</code> by <code>mrs</code> or
+<code>mstatus</code>'s MIE bit by <code>csrr</code>; <code>mask</code> is <code>cpsid i</code> or
+<code>csrci mstatus, 8</code>; <code>unmask</code> is <code>cpsie i</code> or <code>csrsi mstatus, 8</code>.
+Its main masks interrupts around the count, reads the mask while
+it is set and after it is lifted, puts the mask back as reset left
+it, and prints the two readings as <code>masked true false</code>. Tested by
+<code>TestCortexMBlink</code>, on <code>mps2-an505</code> for the M33 and on <code>microbit</code>
+for the M0+, and by <code>TestRV32VirtBlink</code>, on qemu's riscv32 <code>virt</code>
+machine in machine mode, each under both backends: the line must
+be among what the firmware prints.</p>
+<p><strong>A bug of step 3, found here.</strong> Under the LLVM backend the
+firmware first printed <code>masked false false</code> on the M33 and
+<code>masked true true</code> on rv32: <code>nomem</code> was the call's <code>memory(none)</code>,
+under which LLVM takes two identical calls for one, <code>sideeffect</code>
+or not, so the three reads of the mask were a single one. <code>nomem</code>
+is now <code>memory(inaccessiblemem: readwrite)</code>, and <code>readonly</code>, which
+was <code>memory(read)</code> and merged the same way, says nothing in the
+IR, as in C. Held by
+<code>TestAsmLLVMLowering</code> and by the firmware's line on every CPU.</p>
+</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
