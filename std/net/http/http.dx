@@ -121,9 +121,7 @@ pub struct Limits {
 
 /// The limits of server(): lines of 8192 bytes, 100 header fields, and
 /// a body of 1 MiB. A message at its limits is under 2 MiB held.
-pub fn limits() -> Limits {
-    return Limits{ max_line: 8192, max_headers: 100, max_body: 1048576 }
-}
+pub fn limits() -> Limits => Limits{ max_line: 8192, max_headers: 100, max_body: 1048576 }
 
 // text cut to what fits an error message.
 fn shown(text: string) -> string {
@@ -142,9 +140,7 @@ pub struct Headers {
 }
 
 /// An empty set of header fields.
-pub fn headers() -> Headers {
-    return Headers{ names: [string][], values: [string][] }
-}
+pub fn headers() -> Headers => Headers{ names: [string][], values: [string][] }
 
 fn same(a: string, b: string) -> bool {
     if a.len() != b.len() { return false }
@@ -207,9 +203,7 @@ pub fn (h: mut Headers) remove(name: string) {
 }
 
 /// The number of fields, a name that repeats counting each time.
-pub fn (h: Headers) len() -> int {
-    return h.names.len()
-}
+pub fn (h: Headers) len() -> int => h.names.len()
 
 /// Calls f with every name and value, in order.
 pub fn (h: Headers) each(f: fn(string, string)) {
@@ -353,16 +347,12 @@ pub fn streaming_request[P: Producer + shareable](method: string, target: string
 
 /// Whether the body of the request is made as it is sent
 /// (streaming_request).
-pub fn (r: Request) is_streaming() -> bool {
-    return r.producer != None
-}
+pub fn (r: Request) is_streaming() -> bool => r.producer != None
 
 /// The next piece of a streaming request's body, asked of its
 /// producer, or None at its end; None at once for a request that does
 /// not stream. Copies of the request share the producer.
-pub fn (r: Request) produce(stop: chan ()) -> string?! {
-    return (r.producer or return Ok(None)).next(stop)
-}
+pub fn (r: Request) produce(stop: chan ()) -> string?! => (r.producer or return Ok(None)).next(stop)
 
 /// The decoded path of the target.
 pub fn (r: Request) path() -> string {
@@ -371,9 +361,7 @@ pub fn (r: Request) path() -> string {
 }
 
 /// The first value of a query key.
-pub fn (r: Request) query(key: string) -> string? {
-    return r.url.query_get(key)
-}
+pub fn (r: Request) query(key: string) -> string? => r.url.query_get(key)
 
 /// A response: the status, its reason phrase, headers, the body and
 /// its trailers.
@@ -478,9 +466,7 @@ pub fn streaming[P: Producer + shareable](status: int, content_type: string, p: 
 }
 
 /// Whether the body of the response is made as it is sent (streaming).
-pub fn (r: Response) is_streaming() -> bool {
-    return r.producer != None
-}
+pub fn (r: Response) is_streaming() -> bool => r.producer != None
 
 /// The next piece of a streaming response's body, asked of its
 /// producer, or None at its end; None at once for a response that does
@@ -511,9 +497,7 @@ pub fn redirect(status: int, location: string) -> Response {
 }
 
 /// Whether the status is 2xx.
-pub fn (r: Response) ok() -> bool {
-    return r.status >= 200 && r.status < 300
-}
+pub fn (r: Response) ok() -> bool => r.status >= 200 && r.status < 300
 
 /// The standard reason phrase for a status, or "Unknown".
 pub fn reason(status: int) -> string {
@@ -579,9 +563,7 @@ fn read_line[R: io.Reader](r: mut io.BufReader[R], max: int, what: string) -> st
 
 // s without the spaces and tabs around it: the optional white space of
 // a header value, and nothing else.
-fn trim_ows(s: string) -> string {
-    return strings.trim(s, " \t")
-}
+fn trim_ows(s: string) -> string => strings.trim(s, " \t")
 
 /// Header lines up to the empty one.
 fn read_headers[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> Headers! {
@@ -762,9 +744,7 @@ pub struct Body[R: io.Reader] {
 /// Up to max bytes of the body, waiting for at least one; "" at its
 /// end. The errors are http's: Malformed for a body cut short or
 /// framed wrong, Io for the stream's own.
-pub fn (b: mut Body[R]) next(max: int) -> string! {
-    return b.at.next(&b.src, max)
-}
+pub fn (b: mut Body[R]) next(max: int) -> string! => b.at.next(&b.src, max)
 
 /// next as an io.Reader: an Io error is the stream's, any other is
 /// io.Error.Data with the message.
@@ -779,15 +759,11 @@ pub fn (b: mut Body[R]) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Whether the body has been read to its end.
-pub fn (b: Body[R]) finished() -> bool {
-    return b.at.done
-}
+pub fn (b: Body[R]) finished() -> bool => b.at.done
 
 /// The trailers that followed a chunked body, once it is finished;
 /// empty before then and for a body of any other framing.
-pub fn (b: Body[R]) trailers() -> Headers {
-    return b.at.trailers
-}
+pub fn (b: Body[R]) trailers() -> Headers => b.at.trailers
 
 /// The buffered stream the body came on. Once the body is finished,
 /// what the buffer holds is what follows it on the stream.
@@ -916,9 +892,7 @@ fn read_response_start[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Li
 // ---------------------------------------------------------------------------
 // Writing messages
 
-fn needs_body(method: string) -> bool {
-    return method == "POST" || method == "PUT" || method == "PATCH"
-}
+fn needs_body(method: string) -> bool => method == "POST" || method == "PUT" || method == "PATCH"
 
 /// The request on the wire: the request line, Host first, the headers,
 /// Content-Length when there is a body, and the body. It writes what
@@ -992,9 +966,7 @@ pub fn write_request[W: io.Writer](w: mut W, req: Request) -> ()! {
 /// writes what it is given: check_response says whether that is fit
 /// to send. Of a streaming response it is the head, chunked, and the
 /// chunks are the server's to write.
-pub fn format_response(resp: Response, head: bool) -> string {
-    return format_message(resp, head, true)
-}
+pub fn format_response(resp: Response, head: bool) -> string => format_message(resp, head, true)
 
 // format_response, for a peer that reads chunks or, when chunks is
 // false, one of HTTP/1.0 that does not: a streaming response's head
@@ -1324,9 +1296,7 @@ pub fn (c: Client) deadline(stop: own chan ()) -> Deadline {
 }
 
 /// The channel to give every connection of the call.
-pub fn (d: Deadline) stop() -> chan () {
-    return d.watched
-}
+pub fn (d: Deadline) stop() -> chan () => d.watched
 
 /// Ends the deadline, which the call must do when it is over; true
 /// when the timeout had passed, so that a Cancelled the call ended
@@ -1363,9 +1333,7 @@ fn (r: own Release) drop() {
 /// whole call ends with Timeout once the client's timeout has passed.
 /// Inside a task scope it ends with Cancelled when the scope is
 /// cancelled, by its deadline or a sibling's error (task.done()).
-pub fn (c: Client) send(req: own Request) -> Response! {
-    return c.send_until(req, task.done())
-}
+pub fn (c: Client) send(req: own Request) -> Response! => c.send_until(req, task.done())
 
 /// send, given up with Cancelled once ctx is done.
 pub fn (c: Client) send_ctx(ctx: context.Context, req: own Request) -> Response! {
@@ -1400,9 +1368,7 @@ pub struct Incoming[S: io.Reader] {
 }
 
 /// Whether the status is 2xx.
-pub fn (r: Incoming[S]) ok() -> bool {
-    return r.status >= 200 && r.status < 300
-}
+pub fn (r: Incoming[S]) ok() -> bool => r.status >= 200 && r.status < 300
 
 /// The body, to read on its own: `io.buffered(resp.into_body())`.
 pub fn (r: own Incoming[S]) into_body() -> Body[S] {
@@ -1439,9 +1405,7 @@ pub fn (r: own Incoming[S]) text() -> string! {
 /// dropped. Inside a task scope the call and a read of the body that
 /// waits end with Cancelled when the scope is cancelled, by its
 /// deadline or a sibling's error (task.done()).
-pub fn (c: Client) open(req: own Request) -> Incoming[net.Conn]! {
-    return c.open_until(req, task.done())
-}
+pub fn (c: Client) open(req: own Request) -> Incoming[net.Conn]! => c.open_until(req, task.done())
 
 /// open, given up with Cancelled once ctx is done: a read of the body
 /// that waits then ends with io.Error.Cancelled.
@@ -1475,9 +1439,7 @@ pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -> Incoming[n
 /// Sends a GET for an absolute http:// URL and follows redirects.
 /// Every call opens a connection and closes it after the response, and
 /// fails with Timeout after the client's timeout.
-pub fn (c: Client) get(target: string) -> Response! {
-    return c.send(request("GET", target, "")?)
-}
+pub fn (c: Client) get(target: string) -> Response! => c.send(request("GET", target, "")?)
 
 /// GET, given up once ctx is done.
 pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -> Response! {
@@ -1493,9 +1455,7 @@ pub fn (c: Client) post_ctx(ctx: context.Context, target: string, content_type: 
 
 /// Sends a HEAD and follows redirects: the status and headers a GET
 /// would answer with, and an empty body.
-pub fn (c: Client) head(target: string) -> Response! {
-    return c.send(request("HEAD", target, "")?)
-}
+pub fn (c: Client) head(target: string) -> Response! => c.send(request("HEAD", target, "")?)
 
 /// Sends a POST of body under the given Content-Type and follows
 /// redirects; a 301, 302 or 303 turns it into a GET without the body.
@@ -1506,9 +1466,7 @@ pub fn (c: Client) post(target: string, content_type: string, body: string) -> R
 }
 
 /// GET with the default client.
-pub fn get(target: string) -> Response! {
-    return client().get(target)
-}
+pub fn get(target: string) -> Response! => client().get(target)
 
 /// POST with the default client.
 pub fn post(target: string, content_type: string, body: string) -> Response! {
@@ -1516,9 +1474,7 @@ pub fn post(target: string, content_type: string, body: string) -> Response! {
 }
 
 /// GET with the default client, given up once ctx is done.
-pub fn get_ctx(ctx: context.Context, target: string) -> Response! {
-    return client().get_ctx(ctx, target)
-}
+pub fn get_ctx(ctx: context.Context, target: string) -> Response! => client().get_ctx(ctx, target)
 
 // ---------------------------------------------------------------------------
 // Server
@@ -1586,9 +1542,7 @@ pub struct Watch {
 /// The channel the connection must watch (set_stop) before it is
 /// served: it closes when a deadline passes or the server stops, and
 /// that is the only way either ends a wait.
-pub fn (w: Watch) stop() -> chan () {
-    return w.kick
-}
+pub fn (w: Watch) stop() -> chan () => w.kick
 
 /// The channel for a read by a task that must also wake for its own
 /// side, a response that is ready to be written say, while it waits
@@ -1597,9 +1551,7 @@ pub fn (w: Watch) stop() -> chan () {
 /// nothing about the connection: the task asks arm or disarm whether
 /// that is over. Only reads may watch it, since a write that is ended
 /// half way leaves a stream nobody can read.
-pub fn (w: Watch) reading() -> chan () {
-    return w.wake
-}
+pub fn (w: Watch) reading() -> chan () => w.wake
 
 /// Ends the read that waits on reading(), or the next one if none
 /// does now, with Cancelled. Any task may call it, at any time, also
@@ -1611,9 +1563,7 @@ pub fn (w: Watch) nudge() {
     }
 }
 
-fn watch() -> Watch {
-    return Watch{ state: sync.atomic(0), kick: chan ()(1), wake: chan ()(1) }
-}
+fn watch() -> Watch => Watch{ state: sync.atomic(0), kick: chan ()(1), wake: chan ()(1) }
 
 /// Sets a deadline d from now for what the connection does next, when
 /// it has none: once it passes, the channel of stop() closes and the
@@ -1639,14 +1589,10 @@ pub fn (w: Watch) disarm() -> bool {
 /// what serve_stream and serve_conn do themselves, and what a server
 /// that speaks another protocol on the connection must do when it is
 /// done. Later calls do nothing.
-pub fn (w: Watch) finish() {
-    w.end(-1)
-}
+pub fn (w: Watch) finish() => w.end(-1)
 
 /// Whether the connection is over because a deadline passed.
-pub fn (w: Watch) timed_out() -> bool {
-    return w.state.load() == -2
-}
+pub fn (w: Watch) timed_out() -> bool => w.state.load() == -2
 
 // Ends the connection for reason, a state below zero, unless it is
 // over already; kick is closed for -2 and -3, and a read on wake ends.
@@ -2025,9 +1971,7 @@ fn new_raw() -> Raw {
 
 // What a send on a connection that is over fails with: the system's
 // "broken pipe", which has this number wherever the runtime runs.
-fn gone() -> io.Error {
-    return io.Error.Other(code: 32)
-}
+fn gone() -> io.Error => io.Error.Other(code: 32)
 
 /// The next bytes the peer sent, as many as arrived together, 65536 at
 /// most; "" once the peer has closed its side or the connection is
@@ -2098,14 +2042,10 @@ pub fn (r: Raw) close() {
 
 /// The channel that closes when the connection is over, whoever ended
 /// it: a select arm.
-pub fn (r: Raw) done() -> chan () {
-    return r.quit
-}
+pub fn (r: Raw) done() -> chan () => r.quit
 
 /// Whether the connection is over.
-pub fn (r: Raw) is_done() -> bool {
-    return r.over.load() != 0
-}
+pub fn (r: Raw) is_done() -> bool => r.over.load() != 0
 
 /// How long the piece being written has been waiting for the peer to
 /// take it; zero when nothing is being written. What a task that
@@ -2283,9 +2223,7 @@ pub fn (r: mut Response) refuse_take_over() -> bool {
 /// waits for as long as the response is on its way, so a response
 /// that is never returned to a server is waited for without end:
 /// wait_until bounds that.
-pub fn (t: Taking) wait() -> Raw? {
-    return <-t.ch
-}
+pub fn (t: Taking) wait() -> Raw? => <-t.ch
 
 /// wait, given up with None once stop receives or closes.
 pub fn (t: Taking) wait_until(stop: chan ()) -> Raw? {
@@ -2328,9 +2266,7 @@ pub fn (k: Keeper) watch() -> Watch {
 }
 
 /// Ends the keeping: every connection's next wait ends. Call it once.
-pub fn (k: Keeper) stop() {
-    close(k.shutdown)
-}
+pub fn (k: Keeper) stop() => close(k.shutdown)
 
 // How often deadlines are looked at: an eighth of the shortest
 // timeout, between 5 ms and 250 ms; 0 when there is none to keep.
@@ -2431,9 +2367,7 @@ pub struct FnHandler[F: fn(Request) -> Response + shareable + copyable] {
 }
 
 /// Calls the function with the request.
-pub fn (h: FnHandler[F]) handle(req: Request) -> Response {
-    return (h.f)(req)
-}
+pub fn (h: FnHandler[F]) handle(req: Request) -> Response => (h.f)(req)
 
 /// A function as a Handler, for serve and serve_ctx.
 pub fn fn_handler[F: fn(Request) -> Response + shareable + copyable](f: own F) -> FnHandler[F] {

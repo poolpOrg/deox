@@ -144,9 +144,7 @@ pub struct Archive {
     pub comment: string
 }
 
-fn bad[T](at: int, why: string) -> T! {
-    return Err(Format(at: at, why: why.copy()))
-}
+fn bad[T](at: int, why: string) -> T! => Err(Format(at: at, why: why.copy()))
 
 // dos_to_unix reads a DOS date and time as UTC. Fields out of range
 // count onward, as time.Date does.
@@ -258,9 +256,7 @@ let sig_descriptor: u32 = 0x08074b50
 /// Reads the archive that data holds: finds and checks the central
 /// directory and every member's local header, and decompresses
 /// nothing yet.
-pub fn read(data: string) -> Archive! {
-    return read_from(io.string_reader(data), data.len() as u64)
-}
+pub fn read(data: string) -> Archive! => read_from(io.string_reader(data), data.len() as u64)
 
 // Exactly n bytes of src at offset `at`; an archive that ends before
 // them is broken there.
@@ -492,9 +488,7 @@ pub fn (a: Archive) find(name: string) -> int? {
 
 /// The content of the member at index i of entries, decompressed and
 /// checked against its CRC-32 and length; at most default_max bytes.
-pub fn (a: Archive) read_entry(i: int) -> string! {
-    return a.read_entry_max(i, default_max)
-}
+pub fn (a: Archive) read_entry(i: int) -> string! => a.read_entry_max(i, default_max)
 
 /// read_entry with a cap of max bytes, past which the result is
 /// Limit. Nothing is decompressed for a member whose directory entry
@@ -800,9 +794,7 @@ pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
 }
 
 /// Why the last write failed; empty when none has.
-pub fn (w: Writer[W]) failure() -> string {
-    return w.why.copy()
-}
+pub fn (w: Writer[W]) failure() -> string => w.why.copy()
 
 /// Ends the member begin started: the rest of its data, then the data
 /// descriptor.
@@ -819,9 +811,7 @@ pub fn (w: mut Writer[W]) end() -> ()! {
 
 /// The writer the archive goes to: how a program that built an
 /// archive in memory reads it back.
-pub fn (w: Writer[W]) sink() -> borrow W {
-    return w.dst
-}
+pub fn (w: Writer[W]) sink() -> borrow W => w.dst
 
 /// Ends the archive: a member still open is ended, then the central
 /// directory is written, with the ZIP64 records when a size, an offset

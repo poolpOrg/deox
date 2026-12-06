@@ -21,15 +21,11 @@ let empty: int = -1
 
 // The index that marks an absorbed element or merged node, pointing
 // at what absorbed it, and back: mark(mark(i)) == i.
-fn mark(i: int) -> int {
-    return -i - 2
-}
+fn mark(i: int) -> int => -i - 2
 
 // The columns of a, square, in AMD order: the k-th of the result is
 // the column to eliminate k-th.
-fn amd(a: Csc[f64]) -> List[int] {
-    return amd_room(a, false)
-}
+fn amd(a: Csc[f64]) -> List[int] => amd_room(a, false)
 
 // amd with room in iw, beyond the graph's lists, for the elements
 // eliminating makes: a fifth of the lists more and two a node, or the

@@ -75,9 +75,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! {
-    return Err(Corrupt(at: at, why: why.copy()))
-}
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
 
 // Decoded bytes are kept in pieces of 16 KiB: the ones that are full,
 // as strings, and the one being filled, as a string. A match that
@@ -152,9 +150,7 @@ struct Filter {
     prev: u32
 }
 
-fn msb(b: u8) -> bool {
-    return b == 0 || b == 0xFF
-}
+fn msb(b: u8) -> bool => b == 0 || b == 0xFF
 
 // x86 undoes the conversion of call and jump targets on data and
 // returns how many bytes it settled; the last four at most stay
@@ -416,9 +412,7 @@ pub struct Reader[R: io.Reader] {
 }
 
 /// Reads an .xz file from r, with the default dictionary limit.
-pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return reader_with(r, default_dict_max)
-}
+pub fn reader[R: io.Reader](r: own R) -> Reader[R] => reader_with(r, default_dict_max)
 
 /// reader with a limit on the dictionary a file may ask for.
 pub fn reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
@@ -430,9 +424,7 @@ pub fn reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
 /// Reads an .lzma file from r: the bare LZMA stream with its
 /// thirteen-byte header, as `xz --format=lzma` and the old lzma
 /// command write it.
-pub fn lzma_reader[R: io.Reader](r: own R) -> Reader[R] {
-    return lzma_reader_with(r, default_dict_max)
-}
+pub fn lzma_reader[R: io.Reader](r: own R) -> Reader[R] => lzma_reader_with(r, default_dict_max)
 
 /// lzma_reader with a limit on the dictionary a file may ask for.
 pub fn lzma_reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
@@ -463,9 +455,7 @@ fn (r: mut Reader[R]) more() -> bool! {
 }
 
 // total is the position after the last decoded byte.
-fn (r: Reader[R]) total() -> int {
-    return ((r.dropped + r.chunks.len()) << 14) + r.cur[0].len()
-}
+fn (r: Reader[R]) total() -> int => ((r.dropped + r.chunks.len()) << 14) + r.cur[0].len()
 
 // pass sends decoded bytes through the block's filters, into its
 // check, and on to ready.
@@ -984,9 +974,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Why the last read failed; empty when none has.
-pub fn (r: Reader[R]) failure() -> string {
-    return r.why.copy()
-}
+pub fn (r: Reader[R]) failure() -> string => r.why.copy()
 
 // Whole is a string as an io.Reader, handing out what is asked for.
 struct Whole {

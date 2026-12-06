@@ -160,9 +160,7 @@ pub fn grapheme_count(s: string) -> int {
 /// which is most of CJK and most emoji; 1 for the rest. Characters of
 /// ambiguous width (Greek and Cyrillic in an East Asian font, box
 /// drawing) count 1, as outside a legacy CJK locale.
-pub fn rune_width(r: rune) -> int {
-    return width_of(break_prop(r as u32))
-}
+pub fn rune_width(r: rune) -> int => width_of(break_prop(r as u32))
 
 /// The columns s takes in a terminal: the sum over its grapheme
 /// clusters, a cluster taking the sum of its runes' widths, except

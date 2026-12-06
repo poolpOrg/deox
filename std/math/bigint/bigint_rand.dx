@@ -73,6 +73,4 @@ pub fn (x: Int) is_probable_prime(rounds: int) -> bool {
 /// Whether x is prime: exact below 2^64, and above it
 /// `is_probable_prime(32)`, wrong for a composite with probability
 /// under 2^-64.
-pub fn (x: Int) is_prime() -> bool {
-    return x.is_probable_prime(32)
-}
+pub fn (x: Int) is_prime() -> bool => x.is_probable_prime(32)

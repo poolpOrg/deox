@@ -197,9 +197,7 @@ fn b64(s: string) -> string {
     return base64.decode(s) or panic(f"not base64: {s}")
 }
 
-fn hashed(s: string) -> string {
-    return hex.encode(sha3.sum(s))
-}
+fn hashed(s: string) -> string => hex.encode(sha3.sum(s))
 
 fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")

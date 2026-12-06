@@ -69,14 +69,10 @@ pub struct SolutionIn[U: unit, T: unit] {
 }
 
 /// The number of times reported.
-pub fn (s: SolutionIn[U, T]) len() -> int {
-    return s.ts.len()
-}
+pub fn (s: SolutionIn[U, T]) len() -> int => s.ts.len()
 
 /// The i-th time.
-pub fn (s: SolutionIn[U, T]) t(i: int) -> f64[T] {
-    return s.ts[i]
-}
+pub fn (s: SolutionIn[U, T]) t(i: int) -> f64[T] => s.ts[i]
 
 /// The state at the i-th time.
 pub fn (s: SolutionIn[U, T]) y(i: int) -> borrow []f64[U] {
@@ -92,9 +88,7 @@ pub fn (s: SolutionIn[U, T]) last() -> borrow []f64[U] {
 }
 
 /// What the solve cost.
-pub fn (s: SolutionIn[U, T]) stats() -> Stats {
-    return s.inner.stats
-}
+pub fn (s: SolutionIn[U, T]) stats() -> Stats => s.inner.stats
 
 /// Writes the state at t into out, from the interpolants; it panics
 /// unless the solve kept them.

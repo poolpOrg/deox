@@ -177,6 +177,4 @@ fn built() -> string {
 
 const BUILT: string = built()
 
-@test fn pushes_at_build_time() {
-    assert(BUILT == "abC2" && built() == BUILT, BUILT)
-}
+@test fn pushes_at_build_time() => assert(BUILT == "abC2" && built() == BUILT, BUILT)

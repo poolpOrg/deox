@@ -44,9 +44,7 @@ fn out(b: string) -> string {
     return f"ok {hex.encode(b)}"
 }
 
-fn truth(b: bool) -> string {
-    return if b { "ok true" } else { "ok false" }
-}
+fn truth(b: bool) -> string => if b { "ok true" } else { "ok false" }
 
 fn x_answer(r: Result[string, x25519.Error]) -> string {
     return match r {
@@ -123,9 +121,7 @@ fn run_ed25519(f: List[string]) -> Result[string, string] {
     })
 }
 
-fn name(s: string) -> string {
-    return if s == "-" { "" } else { s.copy() }
-}
+fn name(s: string) -> string => if s == "-" { "" } else { s.copy() }
 
 fn rsa_sign(f: List[string]) -> Result[string, pkey.Error] {
     if f[1] == "sign-pkcs1" { return rsa.private_from_der(bytes(f[3]) or "")?.sign_pkcs1(f[2], bytes(f[4]) or "") }

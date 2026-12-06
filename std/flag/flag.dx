@@ -167,7 +167,7 @@ pub fn (f: mut Flags) parse(args: List[string]) -> ()! {
         }
         let mut v = ""
         match value {
-            Some(given) => { v = given.copy() }
+            Some(given) => v = given.copy()
             None        => {
                 if is_bool {
                     v = "true"
@@ -214,9 +214,7 @@ fn (f: Flags) raw(name: string) -> string {
 /// The value of the bool flag declared under the full name `name`:
 /// what the arguments gave, else false. Panics on a name that was not
 /// declared.
-pub fn (f: Flags) get_bool(name: string) -> bool {
-    return f.raw(name) == "true"
-}
+pub fn (f: Flags) get_bool(name: string) -> bool => f.raw(name) == "true"
 
 /// The value of an int flag by its full name: what the arguments gave,
 /// else its default. Panics on a name that was not declared or whose
@@ -234,9 +232,7 @@ pub fn (f: Flags) get_float(name: string) -> f64 {
 /// The value of a flag by its full name as text, whatever its type:
 /// what the arguments gave, else its default. Panics on a name that was
 /// not declared.
-pub fn (f: Flags) get_string(name: string) -> string {
-    return f.raw(name)
-}
+pub fn (f: Flags) get_string(name: string) -> string => f.raw(name)
 
 /// The value of a duration flag by its full name, else its default.
 /// Panics on a name that was not declared or that holds no duration.
@@ -245,9 +241,7 @@ pub fn (f: Flags) get_duration(name: string) -> time.Duration {
 }
 
 /// The arguments that were not flags, in order.
-pub fn (f: Flags) rest() -> List[string] {
-    return f.positional.copy()
-}
+pub fn (f: Flags) rest() -> List[string] => f.positional.copy()
 
 /// The usage text: the program, its line, and every flag with its
 /// default.

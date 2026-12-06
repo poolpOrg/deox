@@ -157,9 +157,7 @@ fn with_alpn(config: tls.Config) -> tls.Config {
 }
 
 /// A client that trusts the system's roots.
-pub fn client() -> Client! {
-    return client_with(tls.config())
-}
+pub fn client() -> Client! => client_with(tls.config())
 
 /// A client with its own Config: other roots, a client certificate. The
 /// name verified is always the URL's host. "h2" and "http/1.1" are
@@ -284,9 +282,7 @@ fn (c: Client) follow(req: own http.Request, stop: chan ()) -> http.Response! {
 /// timeout has passed. Inside a task scope it ends with Cancelled when
 /// the scope is cancelled, by its deadline or a sibling's error
 /// (task.done()).
-pub fn (c: Client) send(req: own http.Request) -> http.Response! {
-    return c.send_until(req, task.done())
-}
+pub fn (c: Client) send(req: own http.Request) -> http.Response! => c.send_until(req, task.done())
 
 /// send, given up once ctx is done.
 pub fn (c: Client) send_ctx(ctx: context.Context, req: own http.Request) -> http.Response! {
@@ -306,9 +302,7 @@ pub fn (c: Client) send_until(req: own http.Request, stop: own chan ()) -> http.
 
 /// Sends a GET for an absolute URL and follows redirects. Every call
 /// opens a connection and closes it after the response.
-pub fn (c: Client) get(target: string) -> http.Response! {
-    return c.send(http.request("GET", target, "")?)
-}
+pub fn (c: Client) get(target: string) -> http.Response! => c.send(http.request("GET", target, "")?)
 
 /// GET, given up once ctx is done.
 pub fn (c: Client) get_ctx(ctx: context.Context, target: string) -> http.Response! {
@@ -459,9 +453,7 @@ pub struct Incoming {
 }
 
 /// Whether the status is 2xx.
-pub fn (r: Incoming) ok() -> bool {
-    return r.status >= 200 && r.status < 300
-}
+pub fn (r: Incoming) ok() -> bool => r.status >= 200 && r.status < 300
 
 /// The body, to read on its own: `io.buffered(resp.into_body())`.
 pub fn (r: own Incoming) into_body() -> Body {
@@ -584,9 +576,7 @@ fn (c: Client) follow_head(req: own http.Request, stop: chan ()) -> (http.Respon
 /// dropped. Inside a task scope the call and a read of the body that
 /// waits end with Cancelled when the scope is cancelled, by its
 /// deadline or a sibling's error (task.done()).
-pub fn (c: Client) open(req: own http.Request) -> Incoming! {
-    return c.open_until(req, task.done())
-}
+pub fn (c: Client) open(req: own http.Request) -> Incoming! => c.open_until(req, task.done())
 
 /// open, given up with Cancelled once ctx is done: a read of the body
 /// that waits then ends with io.Error.Cancelled.
@@ -635,9 +625,7 @@ pub struct Server {
 
 /// The settings serve uses: those of http.server() and
 /// http2.limits().
-pub fn server() -> Server {
-    return Server{ http: http.server(), http2: http2.limits() }
-}
+pub fn server() -> Server => Server{ http: http.server(), http2: http2.limits() }
 
 // One connection: the handshake, the requests in the protocol the
 // handshake agreed on, and a goodbye. The session waits on the channel

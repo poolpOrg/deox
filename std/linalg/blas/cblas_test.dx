@@ -9,9 +9,7 @@ fn near(got: f64, want: f64, what: string) {
     assert(math.abs(got - want) <= 1e-12 * (1.0 + math.abs(want)), f"{what}: {got}, want {want}")
 }
 
-@test fn a_build_with_blas_links_it() {
-    assert(linked(), "linked() in a build with -with blas")
-}
+@test fn a_build_with_blas_links_it() => assert(linked(), "linked() in a build with -with blas")
 
 @test fn gemm_and_gemv_are_row_major() {
     // [1 2 3; 4 5 6] times [1 0; 0 1; 1 1] is [4 5; 10 11].

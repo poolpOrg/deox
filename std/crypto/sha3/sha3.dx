@@ -320,9 +320,7 @@ fn (s: mut Sponge) absorb_secret(data: []Secret[u8]) {
 
 // Lane i of a state, made public: the one place the package lets its
 // state be seen, for the outputs of the public functions.
-fn public_lane(a: [25]Secret[u64], i: int) -> u64 {
-    return declassify(a[i])
-}
+fn public_lane(a: [25]Secret[u64], i: int) -> u64 => declassify(a[i])
 
 // Zeros up to the end of the block, as bytepad of SP 800-185 wants
 // after a prefix.
@@ -356,29 +354,19 @@ pub struct Hasher {
 }
 
 // The rate leaves a capacity of twice the digest.
-fn fixed(out: int) -> Hasher {
-    return Hasher{ s: sponge(200 - 2 * out, 0x06), out: out }
-}
+fn fixed(out: int) -> Hasher => Hasher{ s: sponge(200 - 2 * out, 0x06), out: out }
 
 /// A fresh SHA3-256 hasher.
-pub fn new() -> Hasher {
-    return fixed(digest_size)
-}
+pub fn new() -> Hasher => fixed(digest_size)
 
 /// A fresh SHA3-224 hasher.
-pub fn new224() -> Hasher {
-    return fixed(digest_size224)
-}
+pub fn new224() -> Hasher => fixed(digest_size224)
 
 /// A fresh SHA3-384 hasher.
-pub fn new384() -> Hasher {
-    return fixed(digest_size384)
-}
+pub fn new384() -> Hasher => fixed(digest_size384)
 
 /// A fresh SHA3-512 hasher.
-pub fn new512() -> Hasher {
-    return fixed(digest_size512)
-}
+pub fn new512() -> Hasher => fixed(digest_size512)
 
 /// SHA3-256 as a value, for the functions that take any hash:
 /// `hmac.sum(sha3.hash, key, msg)`. It is a fresh hasher, which they
@@ -402,9 +390,7 @@ pub fn sum(s: string) -> string {
 }
 
 /// The SHA3-256 digest of s in lowercase hex.
-pub fn hex_sum(s: string) -> string {
-    return hex.encode(sum(s))
-}
+pub fn hex_sum(s: string) -> string => hex.encode(sum(s))
 
 /// The SHA3-224 digest of s, as 28 raw bytes.
 pub fn sum224(s: string) -> string {
@@ -414,9 +400,7 @@ pub fn sum224(s: string) -> string {
 }
 
 /// The SHA3-224 digest of s in lowercase hex.
-pub fn hex_sum224(s: string) -> string {
-    return hex.encode(sum224(s))
-}
+pub fn hex_sum224(s: string) -> string => hex.encode(sum224(s))
 
 /// The SHA3-384 digest of s, as 48 raw bytes.
 pub fn sum384(s: string) -> string {
@@ -426,9 +410,7 @@ pub fn sum384(s: string) -> string {
 }
 
 /// The SHA3-384 digest of s in lowercase hex.
-pub fn hex_sum384(s: string) -> string {
-    return hex.encode(sum384(s))
-}
+pub fn hex_sum384(s: string) -> string => hex.encode(sum384(s))
 
 /// The SHA3-512 digest of s, as 64 raw bytes.
 pub fn sum512(s: string) -> string {
@@ -438,26 +420,18 @@ pub fn sum512(s: string) -> string {
 }
 
 /// The SHA3-512 digest of s in lowercase hex.
-pub fn hex_sum512(s: string) -> string {
-    return hex.encode(sum512(s))
-}
+pub fn hex_sum512(s: string) -> string => hex.encode(sum512(s))
 
 /// Feeds data to the hash.
-pub fn (h: mut Hasher) update(data: string) {
-    h.s.absorb(data)
-}
+pub fn (h: mut Hasher) update(data: string) => h.s.absorb(data)
 
 /// Feeds the bytes of an array or of a slice to the hash, as update
 /// feeds those of a string: for a digest or a key held in an array.
-pub fn (h: mut Hasher) update_bytes(data: []u8) {
-    h.s.absorb_bytes(data)
-}
+pub fn (h: mut Hasher) update_bytes(data: []u8) => h.s.absorb_bytes(data)
 
 /// Feeds secret bytes to the hash, as update does public ones; the
 /// two may be mixed in any order.
-pub fn (h: mut Hasher) update_secret(data: []Secret[u8]) {
-    h.s.absorb_secret(data)
-}
+pub fn (h: mut Hasher) update_secret(data: []Secret[u8]) => h.s.absorb_secret(data)
 
 /// update, as the io.Writer interface spells it.
 pub fn (h: mut Hasher) write(data: string) -> Result[(), io.Error] {
@@ -493,20 +467,14 @@ pub fn (h: Hasher) sum_secret_into(out: mut [64]Secret[u8]) {
 }
 
 /// sum in lowercase hex.
-pub fn (h: Hasher) hex_sum() -> string {
-    return hex.encode(h.sum())
-}
+pub fn (h: Hasher) hex_sum() -> string => hex.encode(h.sum())
 
 /// The size in bytes of the blocks this hash absorbs, its rate: 136
 /// for SHA3-256, 144, 104 or 72 for the others.
-pub fn (h: Hasher) block_size() -> int {
-    return h.s.rate
-}
+pub fn (h: Hasher) block_size() -> int => h.s.rate
 
 /// The size in bytes of the digest `sum` returns.
-pub fn (h: Hasher) digest_size() -> int {
-    return h.out
-}
+pub fn (h: Hasher) digest_size() -> int => h.out
 
 /// An extendable-output function in progress: SHAKE128, SHAKE256, or a
 /// cSHAKE. It is fed like a Hasher; its output is read from `xof()` or
@@ -516,14 +484,10 @@ pub struct Shake {
 }
 
 /// A fresh SHAKE128.
-pub fn new_shake128() -> Shake {
-    return Shake{ s: sponge(shake128_rate, 0x1F) }
-}
+pub fn new_shake128() -> Shake => Shake{ s: sponge(shake128_rate, 0x1F) }
 
 /// A fresh SHAKE256.
-pub fn new_shake256() -> Shake {
-    return Shake{ s: sponge(shake256_rate, 0x1F) }
-}
+pub fn new_shake256() -> Shake => Shake{ s: sponge(shake256_rate, 0x1F) }
 
 // left_encode of SP 800-185: x as big-endian bytes, as few as hold it
 // and at least one, after their count.
@@ -568,31 +532,21 @@ fn cshake(rate: int, name: string, custom: string) -> Shake {
 /// cSHAKE and is otherwise empty; `custom` is the application's: a
 /// fixed string that says what the output is for. With both empty it
 /// is SHAKE128.
-pub fn new_cshake128(name: string, custom: string) -> Shake {
-    return cshake(shake128_rate, name, custom)
-}
+pub fn new_cshake128(name: string, custom: string) -> Shake => cshake(shake128_rate, name, custom)
 
 /// A fresh cSHAKE256; see new_cshake128.
-pub fn new_cshake256(name: string, custom: string) -> Shake {
-    return cshake(shake256_rate, name, custom)
-}
+pub fn new_cshake256(name: string, custom: string) -> Shake => cshake(shake256_rate, name, custom)
 
 /// Feeds data to the function.
-pub fn (x: mut Shake) update(data: string) {
-    x.s.absorb(data)
-}
+pub fn (x: mut Shake) update(data: string) => x.s.absorb(data)
 
 /// Feeds the bytes of an array or of a slice to the function, as
 /// update feeds those of a string.
-pub fn (x: mut Shake) update_bytes(data: []u8) {
-    x.s.absorb_bytes(data)
-}
+pub fn (x: mut Shake) update_bytes(data: []u8) => x.s.absorb_bytes(data)
 
 /// Feeds secret bytes to the function, as update does public ones;
 /// the two may be mixed in any order.
-pub fn (x: mut Shake) update_secret(data: []Secret[u8]) {
-    x.s.absorb_secret(data)
-}
+pub fn (x: mut Shake) update_secret(data: []Secret[u8]) => x.s.absorb_secret(data)
 
 /// update, as the io.Writer interface spells it.
 pub fn (x: mut Shake) write(data: string) -> Result[(), io.Error] {
@@ -603,9 +557,7 @@ pub fn (x: mut Shake) write(data: string) -> Result[(), io.Error] {
 /// The output for everything fed so far, as a stream to read from. It
 /// is a snapshot: the Shake is unchanged, and what it is fed later
 /// does not reach this Output.
-pub fn (x: Shake) xof() -> Output {
-    return Output{ a: x.s.finish(), rate: x.s.rate, at: 0, pos: 0 }
-}
+pub fn (x: Shake) xof() -> Output => Output{ a: x.s.finish(), rate: x.s.rate, at: 0, pos: 0 }
 
 /// The first n bytes of the output for everything fed so far. A
 /// shorter output is the start of a longer one. The Shake is unchanged
@@ -684,9 +636,7 @@ pub fn (o: mut Output) take(n: int) -> string {
 
 /// take, as the io.Reader interface spells it: max bytes each time,
 /// never fewer and never an error.
-pub fn (o: mut Output) read(max: int) -> Result[string, io.Error] {
-    return Ok(o.take(max))
-}
+pub fn (o: mut Output) read(max: int) -> Result[string, io.Error] => Ok(o.take(max))
 
 /// The next out.len() bytes of the output, as secrets, into out: take
 /// for an output that stays secret, a key or a mask. It continues
@@ -704,9 +654,7 @@ pub fn (o: mut Output) read_secret(out: mut []Secret[u8]) {
 }
 
 /// How many bytes of the output have been read.
-pub fn (o: Output) position() -> u64 {
-    return o.pos
-}
+pub fn (o: Output) position() -> u64 => o.pos
 
 /// A KMAC in progress (SP 800-185): a MAC under a key of any length,
 /// with a tag of any length. The message is fed with update; `sum(n)`
@@ -727,20 +675,14 @@ fn kmac(rate: int, key: string, custom: string) -> Kmac {
 /// tag is for, so that tags made for one purpose are not valid for
 /// another; it may be empty. The key should be at least 16 random
 /// bytes.
-pub fn new_kmac128(key: string, custom: string) -> Kmac {
-    return kmac(shake128_rate, key, custom)
-}
+pub fn new_kmac128(key: string, custom: string) -> Kmac => kmac(shake128_rate, key, custom)
 
 /// A fresh KMAC256 under key; see new_kmac128. The key should be at
 /// least 32 random bytes.
-pub fn new_kmac256(key: string, custom: string) -> Kmac {
-    return kmac(shake256_rate, key, custom)
-}
+pub fn new_kmac256(key: string, custom: string) -> Kmac => kmac(shake256_rate, key, custom)
 
 /// Feeds a piece of the message to the MAC.
-pub fn (k: mut Kmac) update(data: string) {
-    k.x.s.absorb(data)
-}
+pub fn (k: mut Kmac) update(data: string) => k.x.s.absorb(data)
 
 /// update, as the io.Writer interface spells it.
 pub fn (k: mut Kmac) write(data: string) -> Result[(), io.Error] {

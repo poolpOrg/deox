@@ -3,9 +3,7 @@
 import "encoding/parquet"
 import "io"
 
-fn unreadable(e: parquet.Error) -> Error {
-    return Unreadable(why: e.message())
-}
+fn unreadable(e: parquet.Error) -> Error => Unreadable(why: e.message())
 
 // The column of a chunk read from a file.
 fn column_of_chunk(ch: parquet.Chunk) -> Column! {

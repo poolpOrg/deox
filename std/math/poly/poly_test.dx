@@ -9,7 +9,7 @@ import "math/random"
 import "math/rational"
 
 /// x, under a name a local x does not hide.
-fn the_x[T: ring + equatable + copyable + formattable]() -> Poly[T] { return x[T]() }
+fn the_x[T: ring + equatable + copyable + formattable]() -> Poly[T] => x[T]()
 
 fn ints(r: mut random.Rng, deg: int) -> Poly[int] {
     let mut v = [int][]

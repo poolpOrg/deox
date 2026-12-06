@@ -17,21 +17,13 @@ fn mean[U: unit](xs: []f64[U]) -> f64[U] {
     return sum / xs.len() as f64
 }
 
-fn square[U: unit](x: f64[U]) -> f64[U**2] {
-    return x * x
-}
+fn square[U: unit](x: f64[U]) -> f64[U**2] => x * x
 
-fn hypot[U: unit](a: f64[U], b: f64[U]) -> f64[U] {
-    return math.sqrt(square(a) + square(b))
-}
+fn hypot[U: unit](a: f64[U], b: f64[U]) -> f64[U] => math.sqrt(square(a) + square(b))
 
-fn zero[U: unit]() -> f64[U] {
-    return 0.0
-}
+fn zero[U: unit]() -> f64[U] => 0.0
 
-fn per[U: unit](x: f64[U], t: f64[s]) -> f64[U / s] {
-    return x / t
-}
+fn per[U: unit](x: f64[U], t: f64[s]) -> f64[U / s] => x / t
 
 fn main() {
     let ds: [3]f64[m] = [1.0, 2.0, 6.0]

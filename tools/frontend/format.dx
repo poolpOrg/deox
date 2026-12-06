@@ -91,9 +91,7 @@ struct Printer {
     forced: Map[int, bool]
 }
 
-fn (p: mut Printer) write(s: string) {
-    p.buf.push(s.copy())
-}
+fn (p: mut Printer) write(s: string) => p.buf.push(s.copy())
 
 // What was written since mark, taken out of the output.
 fn (p: mut Printer) take(mark: int) -> string {
@@ -103,13 +101,9 @@ fn (p: mut Printer) take(mark: int) -> string {
     return sb
 }
 
-fn (p: Printer) pad() -> string {
-    return strings.repeat(indent_unit, p.indent as int)
-}
+fn (p: Printer) pad() -> string => strings.repeat(indent_unit, p.indent as int)
 
-fn (p: Printer) pad_len() -> int {
-    return p.indent * 4
-}
+fn (p: Printer) pad_len() -> int => p.indent * 4
 
 // One line at the indentation, with the trailing comment of source
 // line end if there is one.
@@ -138,9 +132,7 @@ fn (p: mut Printer) open_trail(n: int, first: int) -> string {
     return p.trailing(n)
 }
 
-fn before(a: Pos, b: Pos) -> bool {
-    return a.line < b.line || (a.line == b.line && a.col < b.col)
-}
+fn before(a: Pos, b: Pos) -> bool => a.line < b.line || (a.line == b.line && a.col < b.col)
 
 // Whether a comment not yet printed is between from and to.
 fn (p: Printer) comment_within(from: Pos, to: Pos) -> bool {
@@ -212,9 +204,7 @@ fn (p: mut Printer) begin(start: int) {
     if p.last_line > 0 && start > p.last_line + 1 { p.write("\n") }
 }
 
-fn pub_word(b: bool) -> string {
-    return if b { "pub " } else { "" }
-}
+fn pub_word(b: bool) -> string => if b { "pub " } else { "" }
 
 // Whether a body with no members and no comment inside prints as { }.
 fn (p: Printer) empty_body(members: int, start: Pos, end: Pos) -> bool {
@@ -456,9 +446,7 @@ fn opt_unit(e: Option[ref UnitExpr]) -> string {
     return ""
 }
 
-fn (e: UnitExpr) text() -> string {
-    return unit_text(e)
-}
+fn (e: UnitExpr) text() -> string => unit_text(e)
 
 fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
     let mut sb = ""
@@ -507,32 +495,92 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
         sb.push(" where " + strings.join(cs, ", "))
     }
     if let Some(b) = d.body {
-        // => expr is a body the parser made at the =>, { return expr } or
-        // { expr }; => { ... } is a block written after one (#835).
-        let arrow = d.arrow.line > 0
-        let mut done = false
-        if arrow && b.at.offset == d.arrow.offset && b.stmts.len() == 1 {
-            match b.stmts[0] {
-                ReturnStmt(r) => {
-                    if let Some(v) = r.value {
-                        sb.push(" => " + v.show(&p))
-                        done = true
-                    }
+        if !in_interface {
+            if let Some(st) = p.short_body(d, b) {
+                // One statement, and the whole declaration on one line:
+                // the body is written => x (#835).
+                let ci = p.ci
+                let last = p.last_line
+                let nc = p.cands.len()
+                let text = sb + " => " + p.short_text(st)
+                if !strings.contains(text, "\n") && p.pad_len() + p.width(text) <= max_width { return text }
+                p.ci = ci
+                p.last_line = last
+                p.cands.truncate(nc)
+                if d.arrow.line > 0 && b.at.offset == d.arrow.offset {
+                    // Too long for one line: the block it stands for, opened.
+                    let mark = p.buf.len()
+                    p.indent += 1
+                    p.last_line = st.lines().first
+                    p.stmt_item(st)
+                    p.indent -= 1
+                    let body = p.take(mark)
+                    sb.push(" {\n" + body + p.pad() + "}")
+                    return sb
                 }
-                ExprStmt(e)   => {
-                    if let Some(v) = e.x {
-                        sb.push(" => " + v.show(&p))
-                        done = true
-                    }
-                }
-                _             => { }
             }
         }
-        if !done {
-            if arrow { sb.push(" => " + b.show(&p)) } else { sb.push(" " + b.show(&p)) }
-        }
+        sb.push(" " + b.show(&p))
     }
     return sb
+}
+
+// The statement d's body b is, when it may be written => x: one return
+// of a value, or in a function with no result one call, assignment or
+// send, the statements a match arm takes without braces; with no comment
+// inside. A body already written so is one too. An empty body and a bare
+// return keep their block.
+fn (p: Printer) short_body(d: FuncDecl, b: ref Block) -> Option[Stmt] {
+    if b.stmts.len() != 1 { return None }
+    let st = b.stmts[0].copy()
+    if d.arrow.line > 0 && b.at.offset == d.arrow.offset { return Some(st) }
+    if p.comment_within(b.at, b.end) { return None }
+    let mut short = false
+    match st {
+        ReturnStmt(r) => short = d.result.is_some() && r.value.is_some()
+        ExprStmt(e)   => {
+            if d.result.is_none() {
+                if let Some(x) = e.x {
+                    match x {
+                        CallExpr(_) => short = true
+                        _           => { }
+                    }
+                }
+            }
+        }
+        AssignStmt(_) => short = d.result.is_none()
+        SendStmt(_)   => short = d.result.is_none()
+        _             => { }
+    }
+    if short { return Some(st) }
+    return None
+}
+
+// What follows => for a body short_body gave: a return's value, or the
+// statement.
+fn (p: mut Printer) short_text(st: Stmt) -> string {
+    match st {
+        ReturnStmt(r) => return p.opt_expr(r.value)
+        _             => return p.stmt(st)
+    }
+}
+
+// Whether the rule that writes a match arm's => { x } as => x is on
+// (#835). It waited on the C backend running a bare arm's call that
+// returns a value in a match used as a statement (#846).
+let short_arms = true
+
+// Whether st, the one statement of an arm's block, is written without
+// the braces: an expression, an assignment or a send, what an arm takes
+// bare.
+fn short_arm(st: Stmt) -> bool {
+    if !short_arms { return false }
+    match st {
+        ExprStmt(_)   => return true
+        AssignStmt(_) => return true
+        SendStmt(_)   => return true
+        _             => return false
+    }
 }
 
 fn (p: mut Printer) param(prm: Param) -> string {
@@ -699,13 +747,9 @@ fn opt_lit_pat(l: Option[ref LitPat]) -> string {
     return ""
 }
 
-fn (l: LitPat) text() -> string {
-    return lit_pat(l)
-}
+fn (l: LitPat) text() -> string => lit_pat(l)
 
-fn (l: BasicLit) text() -> string {
-    return lit_text(l)
-}
+fn (l: BasicLit) text() -> string => lit_text(l)
 
 fn lit_text(l: BasicLit) -> string {
     return match l.kind {
@@ -1362,6 +1406,18 @@ fn (p: mut Printer) arm_body(arm: MatchArm) -> string {
         BlockExpr(be) => {
             if let Some(b) = be.block {
                 if be.bare && b.stmts.len() == 1 { return p.stmt(b.stmts[0]) }
+                if b.stmts.len() == 1 && short_arm(b.stmts[0]) && !p.comment_within(b.at, b.end) {
+                    // pattern => { x } is written pattern => x (#835), when
+                    // x prints on one line.
+                    let ci = p.ci
+                    let last = p.last_line
+                    let nc = p.cands.len()
+                    let text = p.stmt(b.stmts[0])
+                    if !strings.contains(text, "\n") { return text }
+                    p.ci = ci
+                    p.last_line = last
+                    p.cands.truncate(nc)
+                }
                 return b.show(&p)
             }
             return ""
@@ -1449,9 +1505,7 @@ fn align_columns(text: string, comment_mark: string, body_mark: string) -> strin
     return strings.join(ls, "\n")
 }
 
-fn indent_of(l: string) -> int {
-    return l.len() - strings.trim_left(l, " ").len()
-}
+fn indent_of(l: string) -> int => l.len() - strings.trim_left(l, " ").len()
 
 // Aligns one mark. A tiered column is one a long outlier must not drag;
 // an untiered one, a trailing comment's, aligns on the longest line.
@@ -1505,12 +1559,12 @@ fn columns(widths: List[int], span: int) -> List[int] {
 }
 
 // Through a handle: a method reaches a node a function taking it cannot.
-fn (t: Type) show(p: mut Printer) -> string { return p.typ(t) }
-fn (t: NamedType) show_named(p: mut Printer) -> string { return p.typ_named(t) }
-fn (e: Expr) show(p: mut Printer) -> string { return p.expr(e) }
-fn (x: Pattern) show(p: mut Printer) -> string { return p.pattern(x) }
-fn (b: Block) show(p: mut Printer) -> string { return p.block(b) }
-fn (s: Stmt) show(p: mut Printer) -> string { return p.stmt(s) }
-fn (s: IfStmt) show(p: mut Printer) -> string { return p.if_stmt(s) }
-fn (prm: Param) show(p: mut Printer) -> string { return p.param(prm) }
-fn (s: ForStmt) cloned() -> ForStmt { return s.copy() }
+fn (t: Type) show(p: mut Printer) -> string => p.typ(t)
+fn (t: NamedType) show_named(p: mut Printer) -> string => p.typ_named(t)
+fn (e: Expr) show(p: mut Printer) -> string => p.expr(e)
+fn (x: Pattern) show(p: mut Printer) -> string => p.pattern(x)
+fn (b: Block) show(p: mut Printer) -> string => p.block(b)
+fn (s: Stmt) show(p: mut Printer) -> string => p.stmt(s)
+fn (s: IfStmt) show(p: mut Printer) -> string => p.if_stmt(s)
+fn (prm: Param) show(p: mut Printer) -> string => p.param(prm)
+fn (s: ForStmt) cloned() -> ForStmt => s.copy()

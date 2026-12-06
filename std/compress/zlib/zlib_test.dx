@@ -1,9 +1,7 @@
 import "encoding/hex"
 import "strings"
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("bad hex in a test")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("bad hex in a test")
 
 fn noise(seed: u64, n: int) -> string {
     let mut state = seed

@@ -867,7 +867,7 @@ func apply(t *testing.T, text string, e TextEdit) string {
 func TestFormatting(t *testing.T) {
 	// The second function is the one out of style; the first, with
 	// non-ASCII text, and the last are left alone.
-	messy := "fn first() {\n    print(\"é𝄞\")\n}\n\nfn second( ) {\nprint( \"é𝄞\" )\n      print(\"b\")\n}\n\nfn third() {\n    print(\"c\")\n}\n"
+	messy := "fn first() {\n    print(\"é𝄞\")\n    print(\"a\")\n}\n\nfn second( ) {\nprint( \"é𝄞\" )\n      print(\"b\")\n}\n\nfn third() {\n    print(\"c\")\n    print(\"d\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": messy})
 	path := filepath.Join(dir, "main.dx")
 	want, err := format.Source(path, []byte(messy))
@@ -887,8 +887,8 @@ func TestFormatting(t *testing.T) {
 		t.Errorf("the edit gives:\n%s\nwant what deox fmt gives:\n%s", got, want)
 	}
 	// The edit is the lines that change, not the document.
-	if r := edits[0].Range; r.Start != (Position{Line: 4, Character: 0}) || r.End != (Position{Line: 7, Character: 0}) {
-		t.Errorf("edit range %+v, want lines 4 to 7", r)
+	if r := edits[0].Range; r.Start != (Position{Line: 5, Character: 0}) || r.End != (Position{Line: 8, Character: 0}) {
+		t.Errorf("edit range %+v, want lines 5 to 8", r)
 	}
 	// Canonical already: nothing to do.
 	c.change(path, 2, string(want))

@@ -4,23 +4,23 @@ interface Named {
 
 type Meters = int
 
-fn (m: Meters) title() -> string { return f"{m as int} m" }
+fn (m: Meters) title() -> string => f"{m as int} m"
 
 struct Loud {
     name: string
 }
 
-fn (l: Loud) title() -> string { return f"loud {l.name}" }
-fn (l: own Loud) drop() { print(f"drop {l.name}") }
+fn (l: Loud) title() -> string => f"loud {l.name}"
+fn (l: own Loud) drop() => print(f"drop {l.name}")
 
 struct Trip {
     far: Meters
     near: Meters
 }
 
-fn show(x: Named) -> string { return x.title() }
-fn same(x: Named) -> borrow Named { return x }
-fn longest(t: Trip) -> Named { return t.far }
+fn show(x: Named) -> string => x.title()
+fn same(x: Named) -> borrow Named => x
+fn longest(t: Trip) -> Named => t.far
 fn either(t: Trip, n: Named, pick: int) -> string {
     return show(match pick {
         0 => t.far
@@ -29,8 +29,8 @@ fn either(t: Trip, n: Named, pick: int) -> string {
     })
 }
 
-fn count(s: string) -> int { return s.len() }
-fn whole(s: string) -> borrow string { return s }
+fn count(s: string) -> int => s.len()
+fn whole(s: string) -> borrow string => s
 
 fn main() {
     let mut ms = [Meters][]

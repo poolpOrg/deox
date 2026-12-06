@@ -190,9 +190,7 @@ fn is_section(v: Value) -> bool {
     }
 }
 
-fn has_plain(t: Table) -> bool {
-    return first_section(t) > 0
-}
+fn has_plain(t: Table) -> bool => first_section(t) > 0
 
 fn write_header(path: List[string], aot: bool, sb: mut string) {
     if sb.len() > 0 { sb.push("\n") }

@@ -286,8 +286,9 @@ module.exports = grammar({
       optional($.where_clause),
       optional(choice(
         field('body', $.block),
-        // fn area(r: f64) -> f64 => 3.14 * r * r: an expression body.
-        seq('=>', field('body', $._expression)),
+        // fn area(r: f64) -> f64 => 3.14 * r * r: an expression body, or
+        // what a match arm takes, one assignment or send.
+        seq('=>', field('body', choice($._expression, $.assignment_statement, $.send_statement))),
       )),
     ),
 

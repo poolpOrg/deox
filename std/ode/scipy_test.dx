@@ -57,9 +57,7 @@ fn vdp_jac(t: f64, y: []f64, j: mut []f64) {
     j[3] = 1000.0 * (1.0 - y[0] * y[0])
 }
 
-fn num(s: string) -> f64 {
-    return strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}")
-}
+fn num(s: string) -> f64 => strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}")
 
 fn nums(words: []string) -> List[f64] {
     let mut out = [f64][]

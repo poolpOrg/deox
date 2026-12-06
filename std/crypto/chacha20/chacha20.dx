@@ -176,9 +176,7 @@ pub fn hchacha20(key: string, nonce: string) -> string! {
 }
 
 // The number of bytes of keystream left before the last block ends.
-fn (c: Cipher) left() -> u64 {
-    return (block_size - c.used) as u64 + (blocks - c.next) * block_size as u64
-}
+fn (c: Cipher) left() -> u64 => (block_size - c.used) as u64 + (blocks - c.next) * block_size as u64
 
 // Generates the next block into c.ks. The caller has checked that
 // there is one.
@@ -195,9 +193,7 @@ fn (c: mut Cipher) refill() {
 /// up. When data would pass the last block the result is
 /// `CounterOverflow` and the cipher is unchanged.
 @noblock
-pub fn (c: mut Cipher) xor(data: string) -> string! {
-    return c.xor_lanes(data, true)
-}
+pub fn (c: mut Cipher) xor(data: string) -> string! => c.xor_lanes(data, true)
 
 // xor, with whole blocks through the kernels and four at a time when
 // lanes holds, one at a time when not: the tests hold the two to each
@@ -240,9 +236,7 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> string! {
 /// The next n bytes of the keystream themselves, which is `xor` of n
 /// zero bytes.
 @noblock
-pub fn (c: mut Cipher) keystream(n: int) -> string! {
-    return c.xor(strings.repeat("\x00", n))
-}
+pub fn (c: mut Cipher) keystream(n: int) -> string! => c.xor(strings.repeat("\x00", n))
 
 /// Moves to the start of the block `counter`, so that the next byte
 /// of keystream is its first. Any block costs the same.

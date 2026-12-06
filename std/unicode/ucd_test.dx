@@ -4,10 +4,10 @@
 // and GraphemeBreakTest.txt) and the comparison of every code point
 // with Python's unicodedata run from Go, internal/unicodegen.
 
-fn nfc(s: string) -> string { return normalize(s, Nfc) }
-fn nfd(s: string) -> string { return normalize(s, Nfd) }
-fn nfkc(s: string) -> string { return normalize(s, Nfkc) }
-fn nfkd(s: string) -> string { return normalize(s, Nfkd) }
+fn nfc(s: string) -> string => normalize(s, Nfc)
+fn nfd(s: string) -> string => normalize(s, Nfd)
+fn nfkc(s: string) -> string => normalize(s, Nfkc)
+fn nfkd(s: string) -> string => normalize(s, Nfkd)
 
 @test fn normal_forms() {
     assert(nfc("e\u{301}") == "\u{E9}" && nfd("\u{E9}") == "e\u{301}", "e with acute composes and decomposes")
@@ -55,7 +55,7 @@ fn (x: mut Xor) next() -> u64 {
     return x.s
 }
 
-fn (x: mut Xor) below(n: u64) -> u64 { return x.next() % n }
+fn (x: mut Xor) below(n: u64) -> u64 => x.next() % n
 
 // Text that mixes scripts, marks, Hangul, emoji and broken bytes.
 fn random_text(x: mut Xor) -> string {

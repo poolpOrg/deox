@@ -7,9 +7,7 @@ import "time"
 
 struct Hello : http.Handler { }
 
-fn (h: Hello) handle(req: http.Request) -> http.Response {
-    return http.response(200, "hello")
-}
+fn (h: Hello) handle(req: http.Request) -> http.Response => http.response(200, "hello")
 
 fn serve_hello(l: own net.Listener, cfg: Server) {
     discard cfg.serve(l, Hello{})

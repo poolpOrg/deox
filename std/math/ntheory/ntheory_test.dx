@@ -3,9 +3,9 @@
 // and the Chinese remainder theorem. vectors_test.dx holds SymPy's
 // answers over drawn cases.
 
-fn b(s: string) -> bigint.Int { return bigint.parse(s) or panic(f"not an integer: {s}") }
+fn b(s: string) -> bigint.Int => bigint.parse(s) or panic(f"not an integer: {s}")
 
-fn i(x: int) -> bigint.Int { return bigint.from_int(x) }
+fn i(x: int) -> bigint.Int => bigint.from_int(x)
 
 fn text(fs: List[(bigint.Int, u32)]) -> string {
     let mut sb = ""

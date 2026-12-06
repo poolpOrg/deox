@@ -6,11 +6,9 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() { print(f"drop {n.name}") }
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
-fn noisy(name: string, n: int) -> Noisy {
-    return Noisy{ name: f"{name}{n}" }
-}
+fn noisy(name: string, n: int) -> Noisy => Noisy{ name: f"{name}{n}" }
 
 enum State {
     Idle

@@ -5,9 +5,9 @@ import "os"
 
 // What the optimiser cannot see through: x times the number of the
 // program's arguments, which is one.
-@noinline fn hidden(x: f64) -> f64 { return x * os.args().len() as f64 }
+@noinline fn hidden(x: f64) -> f64 => x * os.args().len() as f64
 
-@noinline fn hidden_int(n: i64) -> i64 { return n * os.args().len() as i64 }
+@noinline fn hidden_int(n: i64) -> i64 => n * os.args().len() as i64
 
 let tenth: f16 = 0.1
 let mut bad: int = 0
@@ -43,15 +43,15 @@ struct Gain {
     g: f16
 }
 
-fn (s: Gain) scale(k: f16) -> f16 { return s.g * k }
+fn (s: Gain) scale(k: f16) -> f16 => s.g * k
 
-fn twice(s: Scaled, k: f16) -> f16 { return s.scale(s.scale(k)) }
+fn twice(s: Scaled, k: f16) -> f16 => s.scale(s.scale(k))
 
-fn apply(f: fn(f16) -> bf16, x: f16) -> bf16 { return f(x) }
+fn apply(f: fn(f16) -> bf16, x: f16) -> bf16 => f(x)
 
-fn halves(x: f16) -> (f16, bf16) { return (x / 2.0, x as bf16 / 2.0) }
+fn halves(x: f16) -> (f16, bf16) => (x / 2.0, x as bf16 / 2.0)
 
-fn found(o: Option[f16]) -> f16 { return o or -1.0 }
+fn found(o: Option[f16]) -> f16 => o or -1.0
 
 fn main() {
     let h: f16 = 0.1

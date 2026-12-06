@@ -162,9 +162,7 @@ struct Reasm {
     chunks: List[Chunk]
 }
 
-fn reasm() -> Reasm {
-    return Reasm{ contig: 0, chunks: [Chunk][] }
-}
+fn reasm() -> Reasm => Reasm{ contig: 0, chunks: [Chunk][] }
 
 // Takes data at off, and returns what is now in order past contig.
 fn (r: mut Reasm) insert(off: u64, data: string) -> string {
@@ -541,19 +539,13 @@ fn (m: mut Machine) poll_event() -> ConnEvent? {
 }
 
 /// Why the connection ended, once it did.
-fn (m: Machine) closure() -> Closure? {
-    return m.closure
-}
+fn (m: Machine) closure() -> Closure? => m.closure
 
 /// Whether the handshake is complete and the connection not closing.
-fn (m: Machine) is_established() -> bool {
-    return m.state == State.Established
-}
+fn (m: Machine) is_established() -> bool => m.state == State.Established
 
 /// Whether nothing more will come in or go out.
-fn (m: Machine) is_closed() -> bool {
-    return m.state == State.Done
-}
+fn (m: Machine) is_closed() -> bool => m.state == State.Done
 
 fn (m: Machine) closing() -> bool {
     return m.state == State.Closing || m.state == State.Draining || m.state == State.Done
@@ -1535,13 +1527,9 @@ fn (m: mut Machine) on_retire_cid(seq: u64) -> ()! {
 // ---------------------------------------------------------------------------
 // Streams (§2, §3)
 
-fn (m: Machine) is_local(id: u64) -> bool {
-    return (id & 1 == 0) == m.is_client
-}
+fn (m: Machine) is_local(id: u64) -> bool => (id & 1 == 0) == m.is_client
 
-fn is_bidi(id: u64) -> bool {
-    return id & 2 == 0
-}
+fn is_bidi(id: u64) -> bool => id & 2 == 0
 
 // Whether a frame for a stream names one that is open, opening the
 // peer's up to it; Ok(false) for one that is over, whose frames are
@@ -2224,11 +2212,7 @@ fn stateless_reset(token: string, n: int, random: fn(int) -> string) -> string {
 
 /// The stateless reset token of this side's first connection ID: a
 /// server's, which its transport parameters carried.
-fn (m: Machine) reset_token() -> string {
-    return m.local_cids[0].token
-}
+fn (m: Machine) reset_token() -> string => m.local_cids[0].token
 
 /// The default source of randomness, the system's.
-fn system_random(n: int) -> string {
-    return rand.bytes(n)
-}
+fn system_random(n: int) -> string => rand.bytes(n)

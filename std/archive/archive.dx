@@ -68,9 +68,7 @@ pub fn (f: Format) name() -> string {
     }
 }
 
-fn starts(head: string, magic: string) -> bool {
-    return strings.starts_with(head, magic)
-}
+fn starts(head: string, magic: string) -> bool => strings.starts_with(head, magic)
 
 // tar_block is whether the first 512 bytes are a tar header: the
 // checksum field holds the sum of the block, counted with that field

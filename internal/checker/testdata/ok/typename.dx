@@ -6,9 +6,9 @@ struct Pair {
     hi: u64
 }
 
-fn u64() -> u64 { return 7 }
+fn u64() -> u64 => 7
 
-fn string(n: u64) -> string { return f"<{n}>" }
+fn string(n: u64) -> string => f"<{n}>"
 
 fn total(xs: List[u64]) -> u64 {
     let mut sum: u64 = 0

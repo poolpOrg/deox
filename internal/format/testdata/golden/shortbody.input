@@ -1,0 +1,61 @@
+// Which form a body takes (#835): one return of a value, or in a function
+// with no result one call, assignment or send, is written => x when the
+// whole declaration fits on one line; a longer body, one with a comment,
+// an empty one and a bare return keep their block. A match arm's
+// => { x } loses its braces.
+
+fn area(r: f64) -> f64 {
+    return 3.14159 * r * r
+}
+
+fn log(s: string) {
+    print(s)
+}
+
+fn (c: Circle) show() {
+    c.draw(1, 2)
+}
+
+fn keep(x: int) -> int {
+    // why
+    return x
+}
+
+fn empty() {
+}
+
+fn bare() {
+    return
+}
+
+fn assign(n: mut int) {
+    n += 1
+}
+
+fn ping(c: chan int) {
+    c <- 1
+}
+
+fn long_one(alpha: int, beta: int, gamma: int, delta: int) -> int {
+    return alpha * beta + gamma * delta + alpha * gamma + beta * delta + alpha
+}
+
+fn long_arrow(alpha: int, beta: int, gamma: int, delta: int) -> int => alpha * beta + gamma * delta + alpha * gamma
+fn pick(n: int) -> string => match n {
+    0 => { "none" }
+    1 => {
+        "one"
+    }
+    _ => { log("many"); "many" }
+}
+
+fn stmt(n: int) {
+    match n {
+        0 => { print("zero") }
+        _ => { x = 1 }
+    }
+}
+
+fn written() -> int => {
+    return 1
+}

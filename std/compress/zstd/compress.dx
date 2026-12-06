@@ -27,9 +27,7 @@ struct BitW {
     n: u64
 }
 
-fn bitw() -> BitW {
-    return BitW{ sb: "", acc: 0, n: 0 }
-}
+fn bitw() -> BitW => BitW{ sb: "", acc: 0, n: 0 }
 
 // add appends the low `bits` bits of v, at most 56.
 fn (w: mut BitW) add(v: u64, bits: u64) {
@@ -1165,9 +1163,7 @@ pub fn (w: mut Writer[W]) close() -> Result[(), io.Error] {
 
 /// The writer the frame goes to.
 @realtime
-pub fn (w: Writer[W]) sink() -> borrow W {
-    return w.dst
-}
+pub fn (w: Writer[W]) sink() -> borrow W => w.dst
 
 /// Runs when a Writer goes out of scope: closes it if close() was not
 /// called, discarding any error.

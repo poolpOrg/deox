@@ -40,9 +40,7 @@ pub fn gamma(x: f64) -> f64 {
     return 2.5066282746310002 * (math.pow(x, x - 0.5) / ex) * e
 }
 
-fn gamma_12(x: f64) -> f64 {
-    return cheb(gamma_12_c[..], to_unit(x, 1.0, 2.0))
-}
+fn gamma_12(x: f64) -> f64 => cheb(gamma_12_c[..], to_unit(x, 1.0, 2.0))
 
 /// log |Γ(x)|. +∞ at the poles, 0 and the negative integers.
 pub fn lgamma(x: f64) -> f64 {
@@ -73,9 +71,7 @@ pub fn lgamma(x: f64) -> f64 {
 
 // log Γ(x) on [0.5, 3]: the factors of its zeros at 1 and 2 times a
 // smooth function, so that it is accurate near them.
-fn lgamma_mid(x: f64) -> f64 {
-    return (x - 1.0) * (x - 2.0) * cheb(lgamma_mid_c[..], to_unit(x, 0.5, 3.0))
-}
+fn lgamma_mid(x: f64) -> f64 => (x - 1.0) * (x - 2.0) * cheb(lgamma_mid_c[..], to_unit(x, 0.5, 3.0))
 
 /// The sign of Γ(x), 1 or −1, which lgamma leaves out; 1 at the poles,
 /// as C's signgam.
@@ -120,9 +116,7 @@ pub fn digamma(x: f64) -> f64 {
 }
 
 // ψ on [1, 2]: the factor of its zero x0 times a smooth function.
-fn digamma_12(x: f64) -> f64 {
-    return ((x - x0_hi) - x0_lo) * cheb(digamma_12_c[..], to_unit(x, 1.0, 2.0))
-}
+fn digamma_12(x: f64) -> f64 => ((x - x0_hi) - x0_lo) * cheb(digamma_12_c[..], to_unit(x, 1.0, 2.0))
 
 /// B(a, b) = Γ(a)·Γ(b)/Γ(a + b), for a and b positive; NaN otherwise.
 pub fn beta(a: f64, b: f64) -> f64 {

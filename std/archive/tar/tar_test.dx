@@ -37,9 +37,7 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn over(data: string) -> Reader[Src] {
-    return reader(Src{ data: data.copy(), pos: 0, step: 1 << 30 })
-}
+fn over(data: string) -> Reader[Src] => reader(Src{ data: data.copy(), pos: 0, step: 1 << 30 })
 
 // Mem gathers what is written to it.
 struct Mem {
@@ -122,9 +120,7 @@ fn listing(data: string) -> string {
     return listing_of(&r)
 }
 
-fn has_line(list: string, line: string) -> bool {
-    return strings.contains("\n" + list, "\n" + line + "\n")
-}
+fn has_line(list: string, line: string) -> bool => strings.contains("\n" + list, "\n" + line + "\n")
 
 @test fn reads_gnu_tar() {
     let gnu = listing(unpack(by_gnu_gnu))
@@ -238,9 +234,7 @@ fn sample_listing() -> string {
     return Ok
 }
 
-fn same(got: string, want: string) {
-    assert(got == want, got)
-}
+fn same(got: string, want: string) => assert(got == want, got)
 
 fn refusal(r: ()!) -> string {
     return match r {

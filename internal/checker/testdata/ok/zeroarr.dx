@@ -5,9 +5,7 @@ struct Row {
     n: int
 }
 
-fn count(xs: []string) -> int {
-    return xs.len()
-}
+fn count(xs: []string) -> int => xs.len()
 
 fn total(xs: []int) -> int {
     let mut t = 0

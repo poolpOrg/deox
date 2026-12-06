@@ -26,6 +26,4 @@ fn show(ps: []string) -> string {
     assert(got == ".txt: f.txt f.txt", got)
 }
 
-@test fn none() {
-    assert(by_extension([string][]).len() == 0, "no paths")
-}
+@test fn none() => assert(by_extension([string][]).len() == 0, "no paths")

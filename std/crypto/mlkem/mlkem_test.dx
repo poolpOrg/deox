@@ -7,13 +7,9 @@ fn raw(h: string) -> string {
     return hex.decode(h) or panic(f"not hex: {h}")
 }
 
-fn hashed(s: string) -> string {
-    return hex.encode(sha3.sum(s))
-}
+fn hashed(s: string) -> string => hex.encode(sha3.sum(s))
 
-fn fields(line: string) -> List[string] {
-    return strings.split(line, " ")
-}
+fn fields(line: string) -> List[string] => strings.split(line, " ")
 
 fn secrets(s: string) -> [32]Secret[u8] {
     assert(s.len() == 32, "32 bytes")

@@ -14,7 +14,7 @@ import "math/bigint"
 import "math/poly"
 import "math/rational"
 
-fn index_of(gens: []Expr, g: Expr) -> int? { return find(gens, g) }
+fn index_of(gens: []Expr, g: Expr) -> int? => find(gens, g)
 
 /// The generators of e, in the order they are met.
 fn collect_gens(e: Expr, gens: mut List[Expr]) {
@@ -38,7 +38,7 @@ fn collect_gens(e: Expr, gens: mut List[Expr]) {
     if index_of(gens[..], b).is_none() { gens.push(b) }
 }
 
-fn one(n: int) -> poly.MPoly { return poly.mconst(n, q(1)) }
+fn one(n: int) -> poly.MPoly => poly.mconst(n, q(1))
 
 /// e as P/Q in the generators.
 fn to_rat(e: Expr, gens: []Expr) -> (poly.MPoly, poly.MPoly) {

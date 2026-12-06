@@ -42,9 +42,7 @@ fn both_valid(a: Column, b: Column, n: int) -> (List[u64], int) {
     return (out, nulls)
 }
 
-fn valid_at(valid: []u64, i: int) -> bool {
-    return valid.len() == 0 || bit(valid, i)
-}
+fn valid_at(valid: []u64, i: int) -> bool => valid.len() == 0 || bit(valid, i)
 
 // A new column of n values over buf, whose validity is valid.
 fn column_of(name: string, kind: Type, buf: own Buf, valid: own List[u64], n: int, nulls: int) -> Column {
@@ -53,13 +51,9 @@ fn column_of(name: string, kind: Type, buf: own Buf, valid: own List[u64], n: in
     return Column{ name: name.copy(), kind: kind, buf: ref b, start: 0, len: n, nulls: nulls }
 }
 
-fn (c: Column) ints_view() -> borrow []i64 {
-    return c.buf.ints[c.start..c.start + c.len]
-}
+fn (c: Column) ints_view() -> borrow []i64 => c.buf.ints[c.start..c.start + c.len]
 
-fn (c: Column) floats_view() -> borrow []f64 {
-    return c.buf.floats[c.start..c.start + c.len]
-}
+fn (c: Column) floats_view() -> borrow []f64 => c.buf.floats[c.start..c.start + c.len]
 
 // x op y on one row, None on overflow.
 fn int_lane(op: Op, x: i64, y: i64) -> i64? {

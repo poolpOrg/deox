@@ -1,9 +1,7 @@
 // xs[a..=b] ends after b, and there is nothing after the largest size:
 // the bound traps like any other arithmetic, in both backends, where
 // it once wrapped to an empty slice in one of them.
-fn upto(xs: []int, b: int) -> int {
-    return xs[0..=b].len()
-}
+fn upto(xs: []int, b: int) -> int => xs[0..=b].len()
 
 fn main() {
     let xs = [1, 2, 3]

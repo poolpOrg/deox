@@ -48,9 +48,7 @@ fn (n: mut Nibbles) swap() {
     n.hi = if lo > 7 { lo as i8 - 16 } else { lo as i8 }
 }
 
-fn (e: Pte) mapped() -> bool {
-    return e.present && e.frame != 0
-}
+fn (e: Pte) mapped() -> bool => e.present && e.frame != 0
 
 fn map(table: mut [4]Pte, i: int, phys: u64) {
     let mut e = Pte.from_bits(0)

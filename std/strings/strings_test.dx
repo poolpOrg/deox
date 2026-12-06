@@ -201,9 +201,7 @@ fn at(s: string, sub: string) -> int {
 }
 
 // The pieces of a list between bars, with their number in front.
-fn bars(l: List[string]) -> string {
-    return f"{l.len()}:{join(l, "|")}"
-}
+fn bars(l: List[string]) -> string => f"{l.len()}:{join(l, "|")}"
 
 @test fn empty_separator_splits_bytes() {
     assert(bars(split("abcd", "")) == "4:a|b|c|d", bars(split("abcd", "")))

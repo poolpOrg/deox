@@ -94,9 +94,7 @@ fn (c: Convention) year_fraction(start: time.Day, end: time.Day, maturity: time.
     }
 }
 
-fn is_leap(y: int) -> bool {
-    return time.day(y, 2, 29) != None
-}
+fn is_leap(y: int) -> bool => time.day(y, 2, 29) != None
 
 // The days of start..end in leap years over 366, plus the others over
 // 365: (366 a + 365 b) / (365 * 366), a the days of common years and b
@@ -128,9 +126,7 @@ fn thirty_e_360(start: time.Day, end: time.Day) -> (int, int) {
     return (d1, d2)
 }
 
-fn is_february_end(d: time.Day) -> bool {
-    return d.month() == 2 && d.is_month_end()
-}
+fn is_february_end(d: time.Day) -> bool => d.month() == 2 && d.is_month_end()
 
 fn thirty_e_360_isda(start: time.Day, end: time.Day, maturity: time.Day) -> (int, int) {
     let d1 = if start.day() == 31 || is_february_end(start) { 30 } else { start.day() }
@@ -195,18 +191,12 @@ pub fn ratio(num: int, den: int) -> Fraction {
 }
 
 /// The numerator, negative when the fraction is.
-pub fn (f: Fraction) numerator() -> int {
-    return f.num
-}
+pub fn (f: Fraction) numerator() -> int => f.num
 
 /// The denominator, positive.
-pub fn (f: Fraction) denominator() -> int {
-    return f.den
-}
+pub fn (f: Fraction) denominator() -> int => f.den
 
-fn (f: Fraction) neg() -> Fraction {
-    return Fraction{ num: -f.num, den: f.den }
-}
+fn (f: Fraction) neg() -> Fraction => Fraction{ num: -f.num, den: f.den }
 
 /// The sum of two fractions: the ACT/ACT (ICMA) fraction of a stub
 /// over two periods.
@@ -217,9 +207,7 @@ pub fn (f: Fraction) add(g: Fraction) -> Fraction {
 
 /// The fraction as a float, for a rate quoted as one; of keeps money
 /// exact.
-pub fn (f: Fraction) to_f64() -> f64 {
-    return f.num as f64 / f.den as f64
-}
+pub fn (f: Fraction) to_f64() -> f64 => f.num as f64 / f.den as f64
 
 /// amount times the fraction, rounded once to scale by mode: the
 /// interest on amount for the period. The product is exact before the
@@ -230,6 +218,4 @@ pub fn (f: Fraction) of(amount: decimal.Decimal, scale: u32, mode: decimal.Round
 }
 
 /// The fraction as num/den: 91/360.
-pub fn (f: Fraction) format() -> string {
-    return f"{f.num}/{f.den}"
-}
+pub fn (f: Fraction) format() -> string => f"{f.num}/{f.den}"

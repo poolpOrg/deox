@@ -19,9 +19,7 @@ fn product(xs: []int) -> int {
     return p
 }
 
-fn seeded(seed: string) -> Lcg {
-    return Lcg{ s: number(seed) as u64 }
-}
+fn seeded(seed: string) -> Lcg => Lcg{ s: number(seed) as u64 }
 
 fn complex_tensor(g: mut Lcg, shape: []int) -> ComplexTensor[f64] {
     let n = product(shape)
@@ -250,9 +248,9 @@ fn bench_groups(n: int, vector: bool, times: int) {
     for _ in 0..times { discard transform_groups(p, re[..], im[..], g, 0, 1, false) }
 }
 
-@bench fn line_4096(n: int) { bench_line(4096, true, n) }
-@bench fn line_4096_scalar(n: int) { bench_line(4096, false, n) }
-@bench fn line_6000(n: int) { bench_line(6000, true, n) }
-@bench fn line_6000_scalar(n: int) { bench_line(6000, false, n) }
-@bench fn groups_of_16_lines_of_512(n: int) { bench_groups(512, true, n) }
-@bench fn groups_of_16_lines_of_512_scalar(n: int) { bench_groups(512, false, n) }
+@bench fn line_4096(n: int) => bench_line(4096, true, n)
+@bench fn line_4096_scalar(n: int) => bench_line(4096, false, n)
+@bench fn line_6000(n: int) => bench_line(6000, true, n)
+@bench fn line_6000_scalar(n: int) => bench_line(6000, false, n)
+@bench fn groups_of_16_lines_of_512(n: int) => bench_groups(512, true, n)
+@bench fn groups_of_16_lines_of_512_scalar(n: int) => bench_groups(512, false, n)

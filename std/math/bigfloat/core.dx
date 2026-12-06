@@ -38,31 +38,25 @@ let emin: i128 = -4611686018427387902  // 2 - 2^62
 
 // The tests of a kind, by match, which the compile-time evaluator
 // runs (a literal converts through them).
-fn is_zero_k(k: Kind) -> bool { return match k { Zero => true, _ => false } }
-fn is_finite_k(k: Kind) -> bool { return match k { Finite => true, _ => false } }
-fn is_inf_k(k: Kind) -> bool { return match k { Inf => true, _ => false } }
-fn is_nan_k(k: Kind) -> bool { return match k { NaN => true, _ => false } }
+fn is_zero_k(k: Kind) -> bool => match k { Zero => true, _ => false }
+fn is_finite_k(k: Kind) -> bool => match k { Finite => true, _ => false }
+fn is_inf_k(k: Kind) -> bool => match k { Inf => true, _ => false }
+fn is_nan_k(k: Kind) -> bool => match k { NaN => true, _ => false }
 
 fn special(kind: Kind, neg: bool) -> Num {
     return Num{ kind: kind, neg: neg && !is_nan_k(kind), m: bigint.zero(), e: 0 }
 }
 
-fn nan_num() -> Num {
-    return special(Kind.NaN, false)
-}
+fn nan_num() -> Num => special(Kind.NaN, false)
 
 fn finite(neg: bool, m: bigint.Int, e: i128) -> Num {
     return Num{ kind: Kind.Finite, neg: neg, m: m, e: e }
 }
 
-fn exact(n: Num) -> Rounded {
-    return Rounded{ num: n, t: 0 }
-}
+fn exact(n: Num) -> Rounded => Rounded{ num: n, t: 0 }
 
 // The MPFR exponent of a Finite value: the bit length of m plus e.
-fn top(n: Num) -> i128 {
-    return n.m.bit_len() as i128 + n.e
-}
+fn top(n: Num) -> i128 => n.m.bit_len() as i128 + n.e
 
 // Whether a magnitude rounded towards zero by mode moves one away from
 // it, given the bit after the kept ones (half), whether any bit below
@@ -87,9 +81,7 @@ fn ternary(moved: bool, neg: bool) -> int {
 
 // A shift as the size the bigint shifts take: n is at least 0, and a
 // number of bits that fits in memory.
-fn bits(n: i128) -> int {
-    return n as int
-}
+fn bits(n: i128) -> int => n as int
 
 // m × 2^e, plus something below m's last bit when sticky, rounded to
 // prec bits in mode, with no exponent range: the significand of
@@ -270,9 +262,7 @@ fn mul_num(a: Num, b: Num, prec: int, mode: Rounding) -> Rounded {
 }
 
 // The exact product of two Finite values.
-fn product(a: Num, b: Num) -> Num {
-    return finite(a.neg != b.neg, a.m.mul(b.m), a.e + b.e)
-}
+fn product(a: Num, b: Num) -> Num => finite(a.neg != b.neg, a.m.mul(b.m), a.e + b.e)
 
 // a / b rounded: the quotient to prec + 2 bits or more, the remainder
 // as the sticky bit.

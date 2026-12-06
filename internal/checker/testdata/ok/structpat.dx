@@ -2,7 +2,7 @@ struct Res {
     name: string
 }
 
-fn (r: own Res) drop() { print(f"drop {r.name}") }
+fn (r: own Res) drop() => print(f"drop {r.name}")
 
 enum Event {
     Arrive(Res)

@@ -6,7 +6,7 @@ struct Noisy {
     name: string
 }
 
-fn mk(n: int) -> ref mut Noisy { return ref mut Noisy{ name: f"fresh-noisy-value-{n}" } }
+fn mk(n: int) -> ref mut Noisy => ref mut Noisy{ name: f"fresh-noisy-value-{n}" }
 
 fn use_both(s: string, k: ref mut Noisy) -> string {
     print("called")

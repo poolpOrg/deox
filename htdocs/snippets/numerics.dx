@@ -7,9 +7,7 @@ import "quad"
 import si "units/si"
 
 // A power in watts, decaying over seconds.
-fn power(t: f64[si.s]) -> f64[si.W] {
-    return 100.0 * si.W * math.exp(-(t / si.s))
-}
+fn power(t: f64[si.s]) -> f64[si.W] => 100.0 * si.W * math.exp(-(t / si.s))
 
 // Watts over seconds integrate to joules: QUADPACK's QAGI, as SciPy's
 // quad, with the tolerance in joules.

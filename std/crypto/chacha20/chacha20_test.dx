@@ -330,9 +330,7 @@ fn start4() -> [16]Simd[u32, 4] {
 
 // 0x7fffffff for any n a benchmark runs, which the compiler cannot
 // tell.
-fn mask31(n: int) -> Simd[u32, 4] {
-    return Simd[u32, 4].splat(0x7fffffff | (u32.truncate(n) & 0x80000000))
-}
+fn mask31(n: int) -> Simd[u32, 4] => Simd[u32, 4].splat(0x7fffffff | (u32.truncate(n) & 0x80000000))
 
 @bench fn rounds4_trapping_add(n: int) {
     let mut x = start4()

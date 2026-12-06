@@ -40,7 +40,7 @@ fn lower(c: u8) -> u8 {
     return c
 }
 
-fn is_word(c: u8) -> bool { return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' }
+fn is_word(c: u8) -> bool => c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
 ```
 
 The `//` comment that opens the file is the package's overview, and a
@@ -129,15 +129,15 @@ of the build to a commit:
 
 ```text git=deox.lock
 // Written by deox get: every git dependency of the build, direct or not, pinned to a commit.
-example.com/textkit https://git.example.com/textkit.git v0.1.0 0eaa3d76a5a3a76055a36c93491c67826e743554
+example.com/textkit https://git.example.com/textkit.git v0.1.0 913c06dad72794b6055e601c12f0114e7a8e7a67
 ```
 
 and `deox.sum` records the hash of what was fetched, the tree and its
 manifest, as `go.sum` does:
 
 ```text git=deox.sum
-example.com/textkit 0eaa3d76a5a3a76055a36c93491c67826e743554 h1:0ad27c6615022a4550af02659af2e9dabe3fb32513e444775793e046330c5d7c
-example.com/textkit 0eaa3d76a5a3a76055a36c93491c67826e743554/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
+example.com/textkit 913c06dad72794b6055e601c12f0114e7a8e7a67 h1:56820ed0879ea112d85747591095822af62917348ca6cca7fff8d18b641533e2
+example.com/textkit 913c06dad72794b6055e601c12f0114e7a8e7a67/deox.mod h1:ed5a08cc33413c46bbef708ef235918fd70a6b58d9f583de6af22d50989a879c
 ```
 
 Commit both. From then on the build uses exactly those commits, and
@@ -283,9 +283,7 @@ fn count_primes(limit: int) -> int {
     return count
 }
 
-fn main() {
-    print(f"{count_primes(3000000)} primes below 3000000")
-}
+fn main() => print(f"{count_primes(3000000)} primes below 3000000")
 ```
 
 ```sh

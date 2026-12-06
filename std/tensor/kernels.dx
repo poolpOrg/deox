@@ -25,13 +25,13 @@ import "math"
 
 // How many columns of the transposed b a block holds: 64 rows of k
 // elements stay in the cache while every row of a passes over them.
-fn block_cols() -> int { return 64 }
+fn block_cols() -> int => 64
 
 // The size of a product, m * k * n, from which matmul splits its rows
 // across tasks, and the most tasks it splits them into.
-fn parallel_work() -> int { return 1 << 21 }
+fn parallel_work() -> int => 1 << 21
 
-fn parallel_parts() -> int { return 16 }
+fn parallel_parts() -> int => 16
 
 // b, a k by n matrix in row-major order, as an n by k one.
 fn transposed[T: numeric](b: []T, k: int, n: int) -> List[T] {
@@ -52,7 +52,7 @@ fn fma_f32(x: f32, y: f32, z: f32) -> f32 {
     return Simd[f32, 1].splat(x).fma(Simd[f32, 1].splat(y), Simd[f32, 1].splat(z))[0]
 }
 
-fn fma_f64(x: f64, y: f64, z: f64) -> f64 { return math.fma(x, y, z) }
+fn fma_f64(x: f64, y: f64, z: f64) -> f64 => math.fma(x, y, z)
 
 // --- f32 -------------------------------------------------------------
 

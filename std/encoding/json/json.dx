@@ -139,17 +139,13 @@ pub fn (v: Value) is_null() -> bool {
 // ---------------------------------------------------------------------
 // Parsing
 
-fn is_space(b: u8) -> bool {
-    return b == ' ' || b == '\t' || b == '\n' || b == '\r'
-}
+fn is_space(b: u8) -> bool => b == ' ' || b == '\t' || b == '\n' || b == '\r'
 
 fn skip_space(s: string, pos: mut int) {
     while pos < s.len() && is_space(s[pos]) { pos += 1 }
 }
 
-fn fail[T](at: int, msg: string) -> T! {
-    return Err(Syntax(at: at, msg: msg.copy()))
-}
+fn fail[T](at: int, msg: string) -> T! => Err(Syntax(at: at, msg: msg.copy()))
 
 fn expect(s: string, pos: mut int, word: string) -> ()! {
     if pos + word.len() <= s.len() && s[pos..pos + word.len()] == word {
@@ -254,9 +250,7 @@ fn parse_string(s: string, pos: mut int) -> string! {
     }
 }
 
-fn is_digit(b: u8) -> bool {
-    return b >= '0' && b <= '9'
-}
+fn is_digit(b: u8) -> bool => b >= '0' && b <= '9'
 
 fn parse_number(s: string, pos: mut int) -> Value! {
     let start = pos
@@ -340,9 +334,7 @@ pub let max_depth: int = 128
 /// Parses a whole JSON text: one value, with only white space around
 /// it. Never panics, whatever the text; nesting deeper than max_depth
 /// is the error TooDeep.
-pub fn parse(s: string) -> Value! {
-    return parse_depth(s, max_depth)
-}
+pub fn parse(s: string) -> Value! => parse_depth(s, max_depth)
 
 /// parse with a nesting limit of the caller's choosing: 1 allows an
 /// array of scalars, 0 scalars only. The parser itself has no need of

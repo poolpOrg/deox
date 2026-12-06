@@ -159,9 +159,7 @@ fn (env: Env) eval(e: Expr) -> Result[Val, string] {
 
 // An operand is reached through a ref, and a method is found through
 // one: e.value(env) is env.eval(e).
-fn (e: Expr) value(env: Env) -> Result[Val, string] {
-    return env.eval(e)
-}
+fn (e: Expr) value(env: Env) -> Result[Val, string] => env.eval(e)
 
 fn (env: Env) binary(l: ref Expr, op: string, r: ref Expr) -> Result[Val, string] {
     let a = l.value(env)?
@@ -255,9 +253,7 @@ fn (env: mut Env) run(body: List[Stmt]) -> Result[(), string] {
                 }
                 env.out.push("\n")
             }
-            If(i)    => {
-                if bool_of(env.eval(i.cond)?, "if")? { env.run(i.then)? } else { env.run(i.otherwise)? }
-            }
+            If(i)    => if bool_of(env.eval(i.cond)?, "if")? { env.run(i.then)? } else { env.run(i.otherwise)? }
             While(w) => {
                 while bool_of(env.eval(w.cond)?, "while")? {
                     env.run(w.body)?

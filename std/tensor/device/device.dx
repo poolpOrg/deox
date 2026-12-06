@@ -109,24 +109,16 @@ pub fn (t: Tensor[T]) to_host() -> Result[tensor.Tensor[T], gpu.Error] {
 }
 
 // Element k of words that hold two to a word.
-fn half_bits(words: []u32, k: int) -> u16 {
-    return u16.truncate(words[k / 2] >> (16 * (k % 2) as u32))
-}
+fn half_bits(words: []u32, k: int) -> u16 => u16.truncate(words[k / 2] >> (16 * (k % 2) as u32))
 
 /// The size of each axis.
-pub fn (t: Tensor[T]) shape() -> borrow []int {
-    return t.dims[..]
-}
+pub fn (t: Tensor[T]) shape() -> borrow []int => t.dims[..]
 
 /// The shape as text, "[2, 3]".
-pub fn (t: Tensor[T]) shape_text() -> string {
-    return shape_string(t.dims[..])
-}
+pub fn (t: Tensor[T]) shape_text() -> string => shape_string(t.dims[..])
 
 /// The number of elements.
-pub fn (t: Tensor[T]) len() -> int {
-    return count(t.dims[..])
-}
+pub fn (t: Tensor[T]) len() -> int => count(t.dims[..])
 
 /// The same elements in another shape of as many, moved, not copied.
 /// Panics when the counts differ.
@@ -142,57 +134,37 @@ pub fn (t: own Tensor[T]) reshape(shape: []int) -> Tensor[T] {
 
 /// a + b, element by element, the shapes broadcast by NumPy's rule as
 /// tensor.Tensor's +. Panics when they do not broadcast.
-pub fn (a: Tensor[T]) add(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
-    return a.zip("+", b, 0)
-}
+pub fn (a: Tensor[T]) add(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] => a.zip("+", b, 0)
 
 /// a - b, broadcast as add's.
-pub fn (a: Tensor[T]) sub(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
-    return a.zip("-", b, 1)
-}
+pub fn (a: Tensor[T]) sub(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] => a.zip("-", b, 1)
 
 /// a * b, element by element, broadcast as add's.
-pub fn (a: Tensor[T]) mul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
-    return a.zip("*", b, 2)
-}
+pub fn (a: Tensor[T]) mul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] => a.zip("*", b, 2)
 
 /// a / b, broadcast as add's, each quotient correctly rounded.
-pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
-    return a.zip("/", b, 3)
-}
+pub fn (a: Tensor[T]) div(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] => a.zip("/", b, 3)
 
 /// -a, each element's sign flipped.
-pub fn (a: Tensor[T]) neg() -> Result[Tensor[T], gpu.Error] {
-    return a.unary(0, T())
-}
+pub fn (a: Tensor[T]) neg() -> Result[Tensor[T], gpu.Error] => a.unary(0, T())
 
 /// a * k: each element times k.
-pub fn (a: Tensor[T]) scale(k: T) -> Result[Tensor[T], gpu.Error] {
-    return a.unary(1, k)
-}
+pub fn (a: Tensor[T]) scale(k: T) -> Result[Tensor[T], gpu.Error] => a.unary(1, k)
 
 /// Each element, or 0 where it is below 0.
-pub fn (a: Tensor[T]) relu() -> Result[Tensor[T], gpu.Error] {
-    return a.unary(2, T())
-}
+pub fn (a: Tensor[T]) relu() -> Result[Tensor[T], gpu.Error] => a.unary(2, T())
 
 /// e to the power of each element, math.exp_f32's: tensor.Tensor's exp
 /// bit for bit, but where the device flushes a subnormal result.
-pub fn (a: Tensor[T]) exp() -> Result[Tensor[T], gpu.Error] {
-    return a.unary(4, T())
-}
+pub fn (a: Tensor[T]) exp() -> Result[Tensor[T], gpu.Error] => a.unary(4, T())
 
 /// The natural logarithm of each element, math.log_f32's, as
 /// tensor.Tensor's log.
-pub fn (a: Tensor[T]) log() -> Result[Tensor[T], gpu.Error] {
-    return a.unary(5, T())
-}
+pub fn (a: Tensor[T]) log() -> Result[Tensor[T], gpu.Error] => a.unary(5, T())
 
 /// The hyperbolic tangent of each element, math.tanh_f32's, as
 /// tensor.Tensor's tanh, bit for bit.
-pub fn (a: Tensor[T]) tanh() -> Result[Tensor[T], gpu.Error] {
-    return a.unary(6, T())
-}
+pub fn (a: Tensor[T]) tanh() -> Result[Tensor[T], gpu.Error] => a.unary(6, T())
 
 /// The softmax along the last axis, as tensor.Tensor's softmax along
 /// it, bit for bit: one invocation a line takes the line's max and the
@@ -324,9 +296,7 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
 // --- Copies and axes ------------------------------------------------
 
 /// A copy of the tensor, in a new buffer on its device.
-pub fn (t: Tensor[T]) copy() -> Result[Tensor[T], gpu.Error] {
-    return t.unary(3, T())
-}
+pub fn (t: Tensor[T]) copy() -> Result[Tensor[T], gpu.Error] => t.unary(3, T())
 
 /// The tensor with its axes reversed, as tensor.Tensor's transpose: a
 /// matrix's rows become its columns.
@@ -379,9 +349,7 @@ pub struct Backend[T: numeric] {
 }
 
 /// The backend of tensors on dev.
-pub fn backend[T: numeric](dev: gpu.Device) -> Backend[T] {
-    return Backend[T]{ dev: dev.copy() }
-}
+pub fn backend[T: numeric](dev: gpu.Device) -> Backend[T] => Backend[T]{ dev: dev.copy() }
 
 /// A copy of t on the backend's device.
 pub fn (b: Backend[T]) upload(t: tensor.Tensor[T]) -> Result[Tensor[T], gpu.Error] {
@@ -389,41 +357,41 @@ pub fn (b: Backend[T]) upload(t: tensor.Tensor[T]) -> Result[Tensor[T], gpu.Erro
 }
 
 /// The size of each axis of a.
-pub fn (b: Backend[T]) shape(a: Tensor[T]) -> List[int] { return to_list(a.dims[..]) }
+pub fn (b: Backend[T]) shape(a: Tensor[T]) -> List[int] => to_list(a.dims[..])
 /// a's shape as text, "[2, 3]".
-pub fn (b: Backend[T]) shape_text(a: Tensor[T]) -> string { return a.shape_text() }
+pub fn (b: Backend[T]) shape_text(a: Tensor[T]) -> string => a.shape_text()
 /// The number of elements of a.
-pub fn (b: Backend[T]) len(a: Tensor[T]) -> int { return a.len() }
+pub fn (b: Backend[T]) len(a: Tensor[T]) -> int => a.len()
 /// A copy of a.
-pub fn (b: Backend[T]) copy(a: Tensor[T]) -> Tensor[T]! { return Ok(a.copy()?) }
+pub fn (b: Backend[T]) copy(a: Tensor[T]) -> Tensor[T]! => Ok(a.copy()?)
 /// A new array of ones.
-pub fn (b: Backend[T]) ones(shape: []int) -> Tensor[T]! { return Ok(upload(b.dev, tensor.ones[T](shape))?) }
+pub fn (b: Backend[T]) ones(shape: []int) -> Tensor[T]! => Ok(upload(b.dev, tensor.ones[T](shape))?)
 /// A new array of zeros.
 pub fn (b: Backend[T]) zeros(shape: []int) -> Tensor[T]! { return Ok(upload(b.dev, tensor.zeros[T](shape))?) }
 /// a + b, broadcast.
-pub fn (b: Backend[T]) add(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! { return Ok(x.add(y)?) }
+pub fn (b: Backend[T]) add(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.add(y)?)
 /// a - b, broadcast.
-pub fn (b: Backend[T]) sub(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! { return Ok(x.sub(y)?) }
+pub fn (b: Backend[T]) sub(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.sub(y)?)
 /// a * b, broadcast.
-pub fn (b: Backend[T]) mul(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! { return Ok(x.mul(y)?) }
+pub fn (b: Backend[T]) mul(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.mul(y)?)
 /// a / b, broadcast.
-pub fn (b: Backend[T]) div(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! { return Ok(x.div(y)?) }
+pub fn (b: Backend[T]) div(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.div(y)?)
 /// -a.
-pub fn (b: Backend[T]) neg(a: Tensor[T]) -> Tensor[T]! { return Ok(a.neg()?) }
+pub fn (b: Backend[T]) neg(a: Tensor[T]) -> Tensor[T]! => Ok(a.neg()?)
 /// a times k.
-pub fn (b: Backend[T]) scale(a: Tensor[T], k: T) -> Tensor[T]! { return Ok(a.scale(k)?) }
+pub fn (b: Backend[T]) scale(a: Tensor[T], k: T) -> Tensor[T]! => Ok(a.scale(k)?)
 /// Each element, or zero where it is negative.
-pub fn (b: Backend[T]) relu(a: Tensor[T]) -> Tensor[T]! { return Ok(a.relu()?) }
+pub fn (b: Backend[T]) relu(a: Tensor[T]) -> Tensor[T]! => Ok(a.relu()?)
 /// The product of matrices, or of a matrix by a vector.
-pub fn (b: Backend[T]) matmul(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! { return Ok(x.matmul(y)?) }
+pub fn (b: Backend[T]) matmul(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! => Ok(x.matmul(y)?)
 /// a with its axes reversed.
-pub fn (b: Backend[T]) transpose(a: Tensor[T]) -> Tensor[T]! { return Ok(a.transpose()?) }
+pub fn (b: Backend[T]) transpose(a: Tensor[T]) -> Tensor[T]! => Ok(a.transpose()?)
 /// a in another shape of as many elements, moved.
-pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []int) -> Tensor[T] { return a.reshape(shape) }
+pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []int) -> Tensor[T] => a.reshape(shape)
 /// a summed to a shape that broadcasts to its own.
-pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []int) -> Tensor[T]! { return Ok(a.sum_to(shape)?) }
+pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []int) -> Tensor[T]! => Ok(a.sum_to(shape)?)
 /// The sums along an axis, which the result does not have.
-pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: int) -> Tensor[T]! { return Ok(a.sum_along(axis)?) }
+pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: int) -> Tensor[T]! => Ok(a.sum_along(axis)?)
 
 /// b, a vector, added to every row of x: x + b, broadcast.
 pub fn (b: Backend[T]) add_rows(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! {
@@ -434,9 +402,7 @@ pub fn (b: Backend[T]) add_rows(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! {
 }
 
 /// The sum of the elements, of shape [], in order.
-pub fn (b: Backend[T]) sum(a: Tensor[T]) -> Tensor[T]! {
-    return Ok(a.sum_to([])?)
-}
+pub fn (b: Backend[T]) sum(a: Tensor[T]) -> Tensor[T]! => Ok(a.sum_to([])?)
 
 /// The mean of the elements, of shape []: the sum, in order, divided by
 /// their count.
@@ -474,9 +440,9 @@ pub fn (b: Backend[T]) tanh(a: Tensor[T]) -> Tensor[T]! {
     }
 }
 /// e to the power of each element.
-pub fn (b: Backend[T]) exp(a: Tensor[T]) -> Tensor[T]! { return Ok(a.exp()?) }
+pub fn (b: Backend[T]) exp(a: Tensor[T]) -> Tensor[T]! => Ok(a.exp()?)
 /// The natural logarithm of each element.
-pub fn (b: Backend[T]) log(a: Tensor[T]) -> Tensor[T]! { return Ok(a.log()?) }
+pub fn (b: Backend[T]) log(a: Tensor[T]) -> Tensor[T]! => Ok(a.log()?)
 /// The softmax along an axis.
 pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: int) -> Tensor[T]! {
     // Along the last axis on the device; along another, on the host.
@@ -712,8 +678,8 @@ fn push_strides(meta: mut List[u32], s: []int, r: int) {
 // --- Kernels --------------------------------------------------------
 
 // A word's f32, and an f32's word: a tensor's buffer holds words.
-fn fv(x: u32) -> f32 { return f32.from_bits(x) }
-fn fw(x: f32) -> u32 { return f32.to_bits(x) }
+fn fv(x: u32) -> f32 => f32.from_bits(x)
+fn fw(x: f32) -> u32 => f32.to_bits(x)
 
 @kernel fn copy_words(i: int, a: []u32, out: mut []u32) {
     if i >= a.len() || i >= out.len() { return }
@@ -1013,9 +979,7 @@ fn lane_max(x: f32, y: f32) -> f32 {
 // invocation computes its element and writes the half of it that is
 // its word.
 
-fn dv(lo: u32, hi: u32) -> f64 {
-    return f64.from_bits((lo as u64) | ((hi as u64) << 32))
-}
+fn dv(lo: u32, hi: u32) -> f64 => f64.from_bits((lo as u64) | ((hi as u64) << 32))
 
 fn dw(x: f64, i: int) -> u32 {
     let b = f64.to_bits(x)

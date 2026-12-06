@@ -237,9 +237,7 @@ fn (k: Kem) nrandom() -> int {
 }
 
 /// The length of a private key: Nsk.
-pub fn (k: Kem) private_size() -> int {
-    return if k.is_mlkem() { 64 } else { 32 }
-}
+pub fn (k: Kem) private_size() -> int => if k.is_mlkem() { 64 } else { 32 }
 
 // Whether the KEM is ML-KEM alone.
 fn (k: Kem) is_mlkem() -> bool {
@@ -253,9 +251,7 @@ fn (k: Kem) is_mlkem() -> bool {
 
 // Whether the KEM has the auth modes: the DHKEMs do, the KEMs of
 // draft-ietf-hpke-pq-05 do not.
-fn (k: Kem) has_auth() -> bool {
-    return k == Kem.P256 || k == Kem.X25519
-}
+fn (k: Kem) has_auth() -> bool => k == Kem.P256 || k == Kem.X25519
 
 /// The KDF's identifier in the registry.
 pub fn (k: Kdf) id() -> u16 {
@@ -328,9 +324,7 @@ fn one(v: int) -> string {
 
 // The suite_id of a KEM, "KEM" || I2OSP(kem_id, 2), or of the whole
 // suite, "HPKE" || the three ids.
-fn kem_suite(k: Kem) -> string {
-    return "KEM" + two(k.id() as int)
-}
+fn kem_suite(k: Kem) -> string => "KEM" + two(k.id() as int)
 
 fn hpke_suite(s: Suite) -> string {
     return "HPKE" + two(s.kem.id() as int) + two(s.kdf.id() as int) + two(s.aead.id() as int)
@@ -537,9 +531,7 @@ pub struct Context {
 }
 
 // The mode: 0 base, 1 psk, 2 auth, 3 auth_psk.
-fn mode(psk: bool, auth: bool) -> int {
-    return (if psk { 1 } else { 0 }) + (if auth { 2 } else { 0 })
-}
+fn mode(psk: bool, auth: bool) -> int => (if psk { 1 } else { 0 }) + (if auth { 2 } else { 0 })
 
 fn key_schedule(s: Suite, m: int, shared: string, info: string, psk: string, psk_id: string) -> Context! {
     if (psk.len() == 0) != (psk_id.len() == 0) { return Err(PskInputs) }
@@ -592,9 +584,7 @@ pub fn recipient(s: Suite, enc: string, sk_r: string, info: string, opts: Option
 }
 
 /// The base mode's options: no pre-shared key, no sender's key.
-pub fn base() -> Options {
-    return Options{ psk: "", psk_id: "", sender_private: "", sender_public: "" }
-}
+pub fn base() -> Options => Options{ psk: "", psk_id: "", sender_private: "", sender_public: "" }
 
 /// One message opened, under the recipient's private key: the base
 /// mode's single shot.
@@ -671,6 +661,4 @@ pub fn (c: Context) export(exporter_context: string, n: int) -> string! {
 
 /// The context's sequence number: how many messages it has sealed or
 /// opened.
-pub fn (c: Context) sequence() -> u64 {
-    return c.seq
-}
+pub fn (c: Context) sequence() -> u64 => c.seq

@@ -60,9 +60,7 @@ fn same_bits_but_zero_sign(what: string, got: tensor.Tensor[f32], want: tensor.T
 }
 
 // Whether dev is the paravirtual GPU of a macOS virtual machine.
-fn paravirtual(dev: gpu.Device) -> bool {
-    return strings.contains(dev.name(), "Paravirtual")
-}
+fn paravirtual(dev: gpu.Device) -> bool => strings.contains(dev.name(), "Paravirtual")
 
 // got is want, bit for bit.
 fn same_bits(what: string, got: tensor.Tensor[f32], want: tensor.Tensor[f32]) {

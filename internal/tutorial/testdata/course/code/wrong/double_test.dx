@@ -1,3 +1,1 @@
-@test fn doubles() {
-    assert(double(2) == 4, "double(2)")
-}
+@test fn doubles() => assert(double(2) == 4, "double(2)")

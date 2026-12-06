@@ -3,24 +3,16 @@
 @build(arch != "amd64" && arch != "arm64")
 
 /// None: no wide instructions here.
-pub fn keys(key: string) -> ref Keys? {
-    return None
-}
+pub fn keys(key: string) -> ref Keys? => None
 
 /// None: no wide instructions here.
-pub fn powers(h1: u64, h0: u64) -> ref Powers? {
-    return None
-}
+pub fn powers(h1: u64, h0: u64) -> ref Powers? => None
 
 /// Nothing done.
-pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -> int {
-    return 0
-}
+pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -> int => 0
 
 /// Nothing done.
-pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: int, n: int) -> int {
-    return 0
-}
+pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: int, n: int) -> int => 0
 
 /// Nothing done.
 pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
@@ -38,6 +30,4 @@ pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, dat
 }
 
 /// false: no AES instructions here.
-pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut string) -> bool {
-    return false
-}
+pub fn ctr32le(k: ref Keys, block: string, data: string, out: mut string) -> bool => false

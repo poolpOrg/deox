@@ -4,17 +4,13 @@ struct Conn {
 }
 
 // Borrow, the default: the function reads and the caller keeps the value.
-fn label(c: Conn) -> string { return f"{c.name} ({c.sent} sent)" }
+fn label(c: Conn) -> string => f"{c.name} ({c.sent} sent)"
 
 // mut: the function changes the caller's value. The call says so with &.
-fn send(c: mut Conn, msg: string) {
-    c.sent += msg.len() as int
-}
+fn send(c: mut Conn, msg: string) => c.sent += msg.len() as int
 
 // own: the function takes the value. The caller cannot use it afterwards.
-fn finish(c: own Conn) {
-    print(f"closing {c.name}")
-}
+fn finish(c: own Conn) => print(f"closing {c.name}")
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -> borrow string {

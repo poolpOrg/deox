@@ -23,9 +23,7 @@ fn kind(e: pkey.Error) -> string {
 }
 
 // One key for the tests that need any key: making one takes a moment.
-fn test_key() -> PrivateKey {
-    return generate(2048) or panic("generating a key")
-}
+fn test_key() -> PrivateKey => generate(2048) or panic("generating a key")
 
 // Wycheproof's PKCS #1 v1.5 signatures: every valid one verifies and
 // every invalid one does not. The one "acceptable" case is a signature

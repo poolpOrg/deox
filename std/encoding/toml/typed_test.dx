@@ -10,8 +10,8 @@ struct Package {
     rust_version: string?
 }
 
-fn (p: Package) encode_toml(out: mut Writer) { encode_to(p, &out) }
-fn Package.decode_toml(v: Value) -> Package! { return from_value(v) }
+fn (p: Package) encode_toml(out: mut Writer) => encode_to(p, &out)
+fn Package.decode_toml(v: Value) -> Package! => from_value(v)
 
 struct Bin {
     name: string
@@ -21,8 +21,8 @@ struct Bin {
     test: bool?
 }
 
-fn (b: Bin) encode_toml(out: mut Writer) { encode_to(b, &out) }
-fn Bin.decode_toml(v: Value) -> Bin! { return from_value(v) }
+fn (b: Bin) encode_toml(out: mut Writer) => encode_to(b, &out)
+fn Bin.decode_toml(v: Value) -> Bin! => from_value(v)
 
 struct Cargo {
     package: Package

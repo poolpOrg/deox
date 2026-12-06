@@ -48,9 +48,7 @@ fn start_fetch(g: task.Group, cc: own ClientConn, target: string, out: chan stri
     g.start(fn() { fetch_into(cc.copy(), target, "", out) })
 }
 
-fn never() -> chan () {
-    return chan ()()
-}
+fn never() -> chan () => chan ()()
 
 fn fetch(cc: ClientConn, method: string, target: string, body: string) -> http.Response! {
     let req = http.client().outgoing(http.request(method, target, body)?)?

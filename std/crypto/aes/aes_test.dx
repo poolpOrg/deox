@@ -26,9 +26,7 @@ fn must(r: string!) -> string {
     }
 }
 
-fn cipher(key: string) -> Cipher {
-    return new(key) or panic("the key is 16, 24 or 32 bytes")
-}
+fn cipher(key: string) -> Cipher => new(key) or panic("the key is 16, 24 or 32 bytes")
 
 // The product of two elements of GF(2^8) modulo x^8 + x^4 + x^3 + x + 1,
 // the slow way.
@@ -102,13 +100,9 @@ fn check_blocks(name: string, lines: []string) {
     assert(fips197.len() == 3, "one example for each key size")
 }
 
-@test fn sp800_38a_blocks_agree() {
-    check_blocks("SP 800-38A", sp800_38a_blocks)
-}
+@test fn sp800_38a_blocks_agree() => check_blocks("SP 800-38A", sp800_38a_blocks)
 
-@test fn nist_known_answers() {
-    check_blocks("AESAVS", cavp_blocks)
-}
+@test fn nist_known_answers() => check_blocks("AESAVS", cavp_blocks)
 
 @test fn ctr_vectors_agree() {
     for i in 0..ctr_vectors.len() {
@@ -194,13 +188,9 @@ fn check_cbc(name: string, lines: []string) {
     }
 }
 
-@test fn sp800_38a_cbc_agrees() {
-    check_cbc("SP 800-38A", sp800_38a_cbc)
-}
+@test fn sp800_38a_cbc_agrees() => check_cbc("SP 800-38A", sp800_38a_cbc)
 
-@test fn nist_cbc_messages() {
-    check_cbc("AESAVS", cavp_cbc)
-}
+@test fn nist_cbc_messages() => check_cbc("AESAVS", cavp_cbc)
 
 // Every case of the Wycheproof file. A valid one encrypts to the
 // ciphertext given and decrypts to the plaintext; an invalid one, whose

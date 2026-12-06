@@ -5,7 +5,7 @@ enum Msg {
     Ping
 }
 
-fn take(s: own string) -> int { return s.len() }
+fn take(s: own string) -> int => s.len()
 
 fn reply(msg: own Msg) -> string {
     return match own msg {

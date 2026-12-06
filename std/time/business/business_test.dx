@@ -1,9 +1,7 @@
 import "strings"
 import "time"
 
-fn day(s: string) -> time.Day {
-    return time.parse_day(s) or panic(f"no day {s}")
-}
+fn day(s: string) -> time.Day => time.parse_day(s) or panic(f"no day {s}")
 
 let target_text: string = r"# TARGET, the ECB's settlement calendar
 calendar TARGET
@@ -25,9 +23,7 @@ covers 2025-06-01 2026-12-31
 2026-12-28 Boxing Day, observed
 "
 
-fn target() -> Calendar {
-    return parse(target_text) or panic("TARGET")
-}
+fn target() -> Calendar => parse(target_text) or panic("TARGET")
 
 fn err_of(text: string) -> string {
     return match parse(text) {

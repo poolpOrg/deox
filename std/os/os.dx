@@ -95,9 +95,7 @@ pub fn open_options() -> OpenOptions {
 @builtin pub fn (f: File) seek(off: int, whence: io.Whence) -> Result[u64, io.Error]
 
 /// The file's position, counted from its start.
-pub fn (f: File) tell() -> Result[u64, io.Error] {
-    return f.seek(0, io.Whence.Current)
-}
+pub fn (f: File) tell() -> Result[u64, io.Error] => f.seek(0, io.Whence.Current)
 
 /// Up to max bytes at offset, without moving the file's position, so
 /// that several tasks may read one File at once (pread). The result is
@@ -116,9 +114,7 @@ pub fn (f: File) tell() -> Result[u64, io.Error] {
 @builtin pub fn (f: File) truncate(len: u64) -> Result[(), io.Error]
 
 /// truncate under the name other libraries give it.
-pub fn (f: File) set_len(len: u64) -> Result[(), io.Error] {
-    return f.truncate(len)
-}
+pub fn (f: File) set_len(len: u64) -> Result[(), io.Error] => f.truncate(len)
 
 /// Returns once the file's data and what describes it (length, times)
 /// are on the disk, as far as the system can tell (fsync). Until then
@@ -136,9 +132,7 @@ pub fn (f: File) set_len(len: u64) -> Result[(), io.Error] {
 @builtin pub fn (f: File) stat() -> Result[FileInfo, io.Error]
 
 /// The file's length in bytes.
-pub fn (f: File) size() -> Result[u64, io.Error] {
-    return Ok(f.stat()?.size as u64)
-}
+pub fn (f: File) size() -> Result[u64, io.Error] => Ok(f.stat()?.size as u64)
 
 // flock(2) without waiting: op 0 unlocks, 1 asks for a shared lock, 2
 // for an exclusive one; false when another holder is in the way.
@@ -150,15 +144,11 @@ pub fn (f: File) size() -> Result[u64, io.Error] {
 /// against another File of the same process on the same path, and is
 /// released by unlock, by closing or dropping the File, and when the
 /// process ends, however it ends.
-pub fn (f: File) try_lock() -> Result[bool, io.Error] {
-    return f.flock(2)
-}
+pub fn (f: File) try_lock() -> Result[bool, io.Error] => f.flock(2)
 
 /// try_lock for the shared lock, which any number may hold together
 /// while nobody holds the exclusive one.
-pub fn (f: File) try_lock_shared() -> Result[bool, io.Error] {
-    return f.flock(1)
-}
+pub fn (f: File) try_lock_shared() -> Result[bool, io.Error] => f.flock(1)
 
 /// Takes the exclusive lock, waiting until it is free. The task
 /// sleeps between tries, a millisecond at first and up to fifty, so
@@ -457,9 +447,7 @@ pub fn remove_all(path: string) -> Result[(), io.Error] {
 
 /// The directory for temporary files: $TMPDIR when it is set; else
 /// /tmp, or on Windows what %TEMP% or %TMP% names.
-pub fn temp_dir() -> string {
-    return env("TMPDIR") or system_temp_dir()
-}
+pub fn temp_dir() -> string => env("TMPDIR") or system_temp_dir()
 
 // A name made from pattern: its last * replaced by sixteen hex digits
 // of the system's randomness, which are appended when it has none.
@@ -701,9 +689,7 @@ pub fn glob(pattern: string) -> Result[List[string], io.Error] {
 
 /// Whether name matches a glob pattern: * any run, ? one byte, [abc]
 /// or [a-z] a class, [!...] its complement, and \ before a literal.
-pub fn glob_match(pattern: string, name: string) -> bool {
-    return glob_at(pattern, 0, name, 0)
-}
+pub fn glob_match(pattern: string, name: string) -> bool => glob_at(pattern, 0, name, 0)
 
 fn glob_at(p: string, pi: int, s: string, si: int) -> bool {
     let mut i = pi
@@ -758,6 +744,4 @@ fn glob_at(p: string, pi: int, s: string, si: int) -> bool {
 }
 
 /// Standard input wrapped for reading by line: io.buffered(stdin()).
-pub fn stdin_lines() -> io.BufReader[File] {
-    return io.buffered(stdin())
-}
+pub fn stdin_lines() -> io.BufReader[File] => io.buffered(stdin())

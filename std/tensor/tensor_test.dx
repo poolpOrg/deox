@@ -14,9 +14,7 @@ fn eqs(got: string, want: string) {
     }
 }
 
-fn same(a: Tensor[int], b: Tensor[int]) -> bool {
-    return a == b
-}
+fn same(a: Tensor[int], b: Tensor[int]) -> bool => a == b
 
 @test fn construct() {
     let m = from[int]([1, 2, 3, 4, 5, 6], [2, 3])

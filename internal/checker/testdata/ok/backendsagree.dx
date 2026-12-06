@@ -2,7 +2,7 @@
 // an integer narrower than C's int, a slice with an inclusive upper
 // bound, a width on a bool or a rune in an f-string, and a 128-bit
 // integer handed to generic code.
-fn wide(n: u64) -> u128 { return n as u128 << 64 | n as u128 }
+fn wide(n: u64) -> u128 => n as u128 << 64 | n as u128
 
 fn first[T: copyable](xs: List[T]) -> Option[T] {
     return match xs.get(0) {

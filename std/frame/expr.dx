@@ -109,34 +109,22 @@ pub struct Expr {
     n: ref Node
 }
 
-fn mk(n: own Node) -> Expr {
-    return Expr{ n: ref n }
-}
+fn mk(n: own Node) -> Expr => Expr{ n: ref n }
 
 /// The column named name.
-pub fn col(name: string) -> Expr {
-    return mk(Col(name: name.copy()))
-}
+pub fn col(name: string) -> Expr => mk(Col(name: name.copy()))
 
 /// An I64 literal.
-pub fn lit_i64(x: i64) -> Expr {
-    return mk(Const(value: I(x: x)))
-}
+pub fn lit_i64(x: i64) -> Expr => mk(Const(value: I(x: x)))
 
 /// An F64 literal.
-pub fn lit_f64(x: f64) -> Expr {
-    return mk(Const(value: F(x: x)))
-}
+pub fn lit_f64(x: f64) -> Expr => mk(Const(value: F(x: x)))
 
 /// A Str literal.
-pub fn lit_str(x: string) -> Expr {
-    return mk(Const(value: S(x: x.copy())))
-}
+pub fn lit_str(x: string) -> Expr => mk(Const(value: S(x: x.copy())))
 
 /// A Bool literal.
-pub fn lit_bool(x: bool) -> Expr {
-    return mk(Const(value: B(x: x)))
-}
+pub fn lit_bool(x: bool) -> Expr => mk(Const(value: B(x: x)))
 
 /// A Dec literal at the scale it is written with: "10000.00" is a
 /// decimal[38,2].
@@ -147,101 +135,63 @@ pub fn lit_dec(text: string) -> Result[Expr, decimal.Error] {
 
 /// a + b: exact on I64 and Dec, an error when an integer overflows or
 /// a decimal needs more than 38 digits.
-pub fn (a: Expr) add(b: Expr) -> Expr {
-    return mk(Bin(op: Add, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) add(b: Expr) -> Expr => mk(Bin(op: Add, a: a.copy(), b: b.copy()))
 
 /// a - b.
-pub fn (a: Expr) sub(b: Expr) -> Expr {
-    return mk(Bin(op: Sub, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) sub(b: Expr) -> Expr => mk(Bin(op: Sub, a: a.copy(), b: b.copy()))
 
 /// a * b. A Dec product's scale is the sum of the two.
-pub fn (a: Expr) mul(b: Expr) -> Expr {
-    return mk(Bin(op: Mul, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) mul(b: Expr) -> Expr => mk(Bin(op: Mul, a: a.copy(), b: b.copy()))
 
 /// a / b on I64, cut towards zero, and on F64. A Dec quotient is
 /// div_dec's, since it has to be rounded.
-pub fn (a: Expr) div(b: Expr) -> Expr {
-    return mk(Bin(op: Div, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) div(b: Expr) -> Expr => mk(Bin(op: Div, a: a.copy(), b: b.copy()))
 
 /// -a.
-pub fn (a: Expr) neg() -> Expr {
-    return mk(Neg(a: a.copy()))
-}
+pub fn (a: Expr) neg() -> Expr => mk(Neg(a: a.copy()))
 
 /// Whether a equals b, row by row.
-pub fn (a: Expr) eq(b: Expr) -> Expr {
-    return mk(Bin(op: Eq, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) eq(b: Expr) -> Expr => mk(Bin(op: Eq, a: a.copy(), b: b.copy()))
 
 /// Whether a differs from b.
-pub fn (a: Expr) ne(b: Expr) -> Expr {
-    return mk(Bin(op: Ne, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) ne(b: Expr) -> Expr => mk(Bin(op: Ne, a: a.copy(), b: b.copy()))
 
 /// Whether a is below b. Text compares bytewise, floats as IEEE 754.
-pub fn (a: Expr) lt(b: Expr) -> Expr {
-    return mk(Bin(op: Lt, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) lt(b: Expr) -> Expr => mk(Bin(op: Lt, a: a.copy(), b: b.copy()))
 
 /// Whether a is at most b.
-pub fn (a: Expr) le(b: Expr) -> Expr {
-    return mk(Bin(op: Le, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) le(b: Expr) -> Expr => mk(Bin(op: Le, a: a.copy(), b: b.copy()))
 
 /// Whether a is above b.
-pub fn (a: Expr) gt(b: Expr) -> Expr {
-    return mk(Bin(op: Gt, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) gt(b: Expr) -> Expr => mk(Bin(op: Gt, a: a.copy(), b: b.copy()))
 
 /// Whether a is at least b.
-pub fn (a: Expr) ge(b: Expr) -> Expr {
-    return mk(Bin(op: Ge, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) ge(b: Expr) -> Expr => mk(Bin(op: Ge, a: a.copy(), b: b.copy()))
 
 /// Both masks true.
-pub fn (a: Expr) and(b: Expr) -> Expr {
-    return mk(Bin(op: And, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) and(b: Expr) -> Expr => mk(Bin(op: And, a: a.copy(), b: b.copy()))
 
 /// Either mask true; or is a keyword.
-pub fn (a: Expr) either(b: Expr) -> Expr {
-    return mk(Bin(op: Or, a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) either(b: Expr) -> Expr => mk(Bin(op: Or, a: a.copy(), b: b.copy()))
 
 /// The mask negated.
-pub fn (a: Expr) not() -> Expr {
-    return mk(Not(a: a.copy()))
-}
+pub fn (a: Expr) not() -> Expr => mk(Not(a: a.copy()))
 
 /// The absolute value.
-pub fn (a: Expr) abs() -> Expr {
-    return mk(Abs(a: a.copy()))
-}
+pub fn (a: Expr) abs() -> Expr => mk(Abs(a: a.copy()))
 
 /// Whether the value is null: a mask with no nulls.
-pub fn (a: Expr) is_null() -> Expr {
-    return mk(IsNull(a: a.copy()))
-}
+pub fn (a: Expr) is_null() -> Expr => mk(IsNull(a: a.copy()))
 
 /// a where it is not null, b where it is.
-pub fn (a: Expr) fill_null(b: Expr) -> Expr {
-    return mk(FillNull(a: a.copy(), b: b.copy()))
-}
+pub fn (a: Expr) fill_null(b: Expr) -> Expr => mk(FillNull(a: a.copy(), b: b.copy()))
 
 /// To I64: a float or a decimal cut towards zero, a bool as 0 or 1,
 /// an instant as its nanoseconds.
-pub fn (a: Expr) cast_i64() -> Expr {
-    return mk(CastI64(a: a.copy()))
-}
+pub fn (a: Expr) cast_i64() -> Expr => mk(CastI64(a: a.copy()))
 
 /// To F64, rounded to the nearest float.
-pub fn (a: Expr) cast_f64() -> Expr {
-    return mk(CastF64(a: a.copy()))
-}
+pub fn (a: Expr) cast_f64() -> Expr => mk(CastF64(a: a.copy()))
 
 /// To Dec of the given scale, rounded as mode says.
 pub fn (a: Expr) cast_dec(scale: u32, mode: decimal.Rounding) -> Expr {
@@ -249,9 +199,7 @@ pub fn (a: Expr) cast_dec(scale: u32, mode: decimal.Rounding) -> Expr {
 }
 
 /// To Str, each value as format prints it.
-pub fn (a: Expr) cast_str() -> Expr {
-    return mk(CastStr(a: a.copy()))
-}
+pub fn (a: Expr) cast_str() -> Expr => mk(CastStr(a: a.copy()))
 
 /// A Dec rounded to the given scale, as mode says.
 pub fn (a: Expr) round_dec(scale: u32, mode: decimal.Rounding) -> Expr {
@@ -264,38 +212,26 @@ pub fn (a: Expr) div_dec(b: Expr, scale: u32, mode: decimal.Rounding) -> Expr {
 }
 
 /// The same values under another name.
-pub fn (a: Expr) alias(name: string) -> Expr {
-    return mk(Alias(a: a.copy(), name: name.copy()))
-}
+pub fn (a: Expr) alias(name: string) -> Expr => mk(Alias(a: a.copy(), name: name.copy()))
 
 /// The number of values that are not null, in a group.
-pub fn (a: Expr) count() -> Expr {
-    return mk(Aggregate(op: Count, a: a.copy()))
-}
+pub fn (a: Expr) count() -> Expr => mk(Aggregate(op: Count, a: a.copy()))
 
 /// The sum of the values that are not null, in a group; null when
 /// there are none. An I64 sum that does not fit is Overflow, an F64
 /// one adds in the order the kernels fix.
-pub fn (a: Expr) sum() -> Expr {
-    return mk(Aggregate(op: Sum, a: a.copy()))
-}
+pub fn (a: Expr) sum() -> Expr => mk(Aggregate(op: Sum, a: a.copy()))
 
 /// The smallest value that is not null, in a group. A float NaN is
 /// skipped unless there is nothing else.
-pub fn (a: Expr) min() -> Expr {
-    return mk(Aggregate(op: Min, a: a.copy()))
-}
+pub fn (a: Expr) min() -> Expr => mk(Aggregate(op: Min, a: a.copy()))
 
 /// The largest value that is not null, in a group.
-pub fn (a: Expr) max() -> Expr {
-    return mk(Aggregate(op: Max, a: a.copy()))
-}
+pub fn (a: Expr) max() -> Expr => mk(Aggregate(op: Max, a: a.copy()))
 
 /// The mean of an I64 or F64 in a group, an F64. A decimal's is
 /// mean_dec, since it has to be rounded.
-pub fn (a: Expr) mean() -> Expr {
-    return mk(Aggregate(op: Mean, a: a.copy()))
-}
+pub fn (a: Expr) mean() -> Expr => mk(Aggregate(op: Mean, a: a.copy()))
 
 /// The mean of a Dec or I64 in a group, exact and then rounded to the
 /// given scale as mode says.
@@ -319,30 +255,20 @@ pub fn (a: Expr) std_dev(ddof: int = 1) -> Expr {
 
 /// The median of an I64 or F64 in a group, an F64: the mean of the two
 /// middle values when there is an even number of them.
-pub fn (a: Expr) median() -> Expr {
-    return mk(Statistic(op: Median, a: a.copy(), ddof: 0, q: 0.5))
-}
+pub fn (a: Expr) median() -> Expr => mk(Statistic(op: Median, a: a.copy(), ddof: 0, q: 0.5))
 
 /// The q quantile of an I64 or F64 in a group, an F64, by NumPy's
 /// linear method, stats.quantile's; null for a q outside [0, 1].
-pub fn (a: Expr) quantile(q: f64) -> Expr {
-    return mk(Statistic(op: Quantile, a: a.copy(), ddof: 0, q: q))
-}
+pub fn (a: Expr) quantile(q: f64) -> Expr => mk(Statistic(op: Quantile, a: a.copy(), ddof: 0, q: q))
 
 /// The value of the group's first row, null or not.
-pub fn (a: Expr) first() -> Expr {
-    return mk(Aggregate(op: First, a: a.copy()))
-}
+pub fn (a: Expr) first() -> Expr => mk(Aggregate(op: First, a: a.copy()))
 
 /// The value of the group's last row, null or not.
-pub fn (a: Expr) last() -> Expr {
-    return mk(Aggregate(op: Last, a: a.copy()))
-}
+pub fn (a: Expr) last() -> Expr => mk(Aggregate(op: Last, a: a.copy()))
 
 /// The number of distinct values in a group, null one of them.
-pub fn (a: Expr) n_unique() -> Expr {
-    return mk(Aggregate(op: NUnique, a: a.copy()))
-}
+pub fn (a: Expr) n_unique() -> Expr => mk(Aggregate(op: NUnique, a: a.copy()))
 
 /// The first part of when(mask).then(a).otherwise(b).
 pub struct When {
@@ -356,14 +282,10 @@ pub struct Then {
 }
 
 /// a where mask is true and b where it is false or null.
-pub fn when(mask: Expr) -> When {
-    return When{ mask: mask.copy() }
-}
+pub fn when(mask: Expr) -> When => When{ mask: mask.copy() }
 
 /// The value where the mask is true.
-pub fn (w: When) then(a: Expr) -> Then {
-    return Then{ mask: w.mask.copy(), a: a.copy() }
-}
+pub fn (w: When) then(a: Expr) -> Then => Then{ mask: w.mask.copy(), a: a.copy() }
 
 /// The value elsewhere.
 pub fn (t: Then) otherwise(b: Expr) -> Expr {
@@ -526,9 +448,7 @@ pub fn (e: Expr) output_name() -> string {
     }
 }
 
-fn mistyped(why: string) -> Error {
-    return Mistyped(why: why.copy())
-}
+fn mistyped(why: string) -> Error => Mistyped(why: why.copy())
 
 // The type of a result that may be either of a and b: the same type,
 // or a Dec of the larger scale when one is an I64.
@@ -848,9 +768,7 @@ fn floats(op: Op, x: f64, y: f64) -> bool {
     }
 }
 
-fn three_way(less: bool, equal: bool) -> int {
-    return if less { -1 } else if equal { 0 } else { 1 }
-}
+fn three_way(less: bool, equal: bool) -> int => if less { -1 } else if equal { 0 } else { 1 }
 
 fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: int) -> Column! {
     let mut out = builder()

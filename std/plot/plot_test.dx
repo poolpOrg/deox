@@ -100,9 +100,7 @@ fn line_chart() -> Chart {
     return line(xs, a).name("x²/10 − x + 3").line(xs, b).name("x/2 − 1").title("Two curves").x_label("x").y_label("y")
 }
 
-@test fn a_line_chart_is_its_golden_file() {
-    golden("line", line_chart(), line_svg, line_png)
-}
+@test fn a_line_chart_is_its_golden_file() => golden("line", line_chart(), line_svg, line_png)
 
 fn scatter_chart() -> Chart {
     let mut g = Lcg{ s: 7 }
@@ -136,9 +134,7 @@ fn bar_chart() -> Chart {
     ]).name("2026").title("Sales by month").y_label("units")
 }
 
-@test fn a_bar_chart_is_its_golden_file() {
-    golden("bar", bar_chart(), bar_svg, bar_png)
-}
+@test fn a_bar_chart_is_its_golden_file() => golden("bar", bar_chart(), bar_svg, bar_png)
 
 fn stacked_chart() -> Chart {
     let kinds = ["tea", "coffee", "water"]
@@ -174,9 +170,7 @@ fn log_chart() -> Chart {
     return line(xs, ys).y_log().title("Growth").y_label("loss")
 }
 
-@test fn a_log_axis_is_its_golden_file() {
-    golden("log", log_chart(), log_svg, log_png)
-}
+@test fn a_log_axis_is_its_golden_file() => golden("log", log_chart(), log_svg, log_png)
 
 fn gap_chart() -> Chart {
     let xs = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
@@ -184,9 +178,7 @@ fn gap_chart() -> Chart {
     return line(xs, ys).x_range(-1.0, 6.0)
 }
 
-@test fn a_nan_breaks_a_line_and_a_range_clips_it() {
-    golden("gap", gap_chart(), gap_svg, gap_png)
-}
+@test fn a_nan_breaks_a_line_and_a_range_clips_it() => golden("gap", gap_chart(), gap_svg, gap_png)
 
 // Labels too long to stand side by side turn by 45 degrees.
 fn turned_chart() -> Chart {
@@ -201,9 +193,7 @@ fn turned_chart() -> Chart {
     return bar(names, [4.2, 3.1, 5.0, 2.4, 1.1, 6.3]).resize(400, 300).y_label("share (%)")
 }
 
-@test fn turned_labels_are_their_golden_file() {
-    golden("turned", turned_chart(), turned_svg, turned_png)
-}
+@test fn turned_labels_are_their_golden_file() => golden("turned", turned_chart(), turned_svg, turned_png)
 
 @test fn ticks_are_round_numbers() {
     let cases: [6](f64, f64, string) = [

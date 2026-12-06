@@ -121,9 +121,7 @@ pub fn reset_code(e: io.Error) -> u64? {
 /// A client's configuration for dial: the application protocols it
 /// offers, and the system's roots. Its name, "" here, is the host of
 /// the address dialed unless set.
-pub fn config(alpn: List[string]) -> ClientConfig {
-    return client_config("", alpn, params())
-}
+pub fn config(alpn: List[string]) -> ClientConfig => client_config("", alpn, params())
 
 /// A server's configuration from a PEM file of its chain and one of its
 /// key, and the application protocols it serves.
@@ -191,30 +189,20 @@ pub struct Conn {
     tasks: task.Group
 }
 
-fn never() -> chan () {
-    return chan ()(1)
-}
+fn never() -> chan () => chan ()(1)
 
 /// Has every wait on this copy of the connection end with Cancelled
 /// when stop receives or closes, as net.Conn.set_stop does a read.
-pub fn (c: mut Conn) set_stop(stop: chan ()) {
-    c.stop = stop
-}
+pub fn (c: mut Conn) set_stop(stop: chan ()) => c.stop = stop
 
 /// The application protocol agreed by ALPN.
-pub fn (c: Conn) alpn() -> string {
-    return c.info.get(fn(i) -> string { return i.alpn })
-}
+pub fn (c: Conn) alpn() -> string => c.info.get(fn(i) -> string { return i.alpn })
 
 /// The peer's address.
-pub fn (c: Conn) remote_addr() -> string {
-    return c.info.get(fn(i) -> string { return i.remote })
-}
+pub fn (c: Conn) remote_addr() -> string => c.info.get(fn(i) -> string { return i.remote })
 
 /// Why the connection ended, or None while it has not.
-pub fn (c: Conn) closure() -> ConnError? {
-    return c.info.get(fn(i) -> ConnError? { return i.closure })
-}
+pub fn (c: Conn) closure() -> ConnError? => c.info.get(fn(i) -> ConnError? { return i.closure })
 
 fn (c: Conn) ended() -> ConnError {
     return c.closure() or ConnError.LocalClosed(code: no_error, reason: "", app: true)
@@ -410,15 +398,11 @@ pub struct Stream {
 }
 
 /// The stream's ID (§2.1).
-pub fn (s: Stream) id() -> u64 {
-    return s.id
-}
+pub fn (s: Stream) id() -> u64 => s.id
 
 /// Up to max bytes, waiting until at least one is there; "" at the
 /// peer's FIN. A reset stream is an error.
-pub fn (s: mut Stream) read(max: int) -> Result[string, io.Error] {
-    return s.read_until(max, chan ()(1))
-}
+pub fn (s: mut Stream) read(max: int) -> Result[string, io.Error] => s.read_until(max, chan ()(1))
 
 /// read, given up with io.Error.Cancelled once stop receives or closes
 /// while it waits; the stream is then read no more, as after
@@ -514,9 +498,7 @@ pub fn (s: own Stream) split() -> (SendStream, RecvStream) {
 /// the peer to stop with, where it is not finished: 0 unless set. A
 /// protocol on QUIC has codes of its own (HTTP/3's
 /// H3_REQUEST_CANCELLED).
-pub fn (s: mut Stream) on_drop(code: u64) {
-    s.drop_code = code
-}
+pub fn (s: mut Stream) on_drop(code: u64) => s.drop_code = code
 
 fn (s: own Stream) drop() {
     if s.read_done && s.write_done { return }
@@ -535,29 +517,19 @@ pub struct SendStream {
 }
 
 /// The stream's ID.
-pub fn (s: SendStream) id() -> u64 {
-    return s.s.id
-}
+pub fn (s: SendStream) id() -> u64 => s.s.id
 
 /// Writes all of data, as Stream.write.
-pub fn (s: mut SendStream) write(data: string) -> Result[(), io.Error] {
-    return s.s.write(data)
-}
+pub fn (s: mut SendStream) write(data: string) -> Result[(), io.Error] => s.s.write(data)
 
 /// Ends the stream: FIN.
-pub fn (s: mut SendStream) close_write() {
-    s.s.close_write()
-}
+pub fn (s: mut SendStream) close_write() => s.s.close_write()
 
 /// Abandons the stream, with a code.
-pub fn (s: mut SendStream) reset(code: u64) {
-    s.s.reset(code)
-}
+pub fn (s: mut SendStream) reset(code: u64) => s.s.reset(code)
 
 /// The code a drop resets the stream with, as Stream.on_drop.
-pub fn (s: mut SendStream) on_drop(code: u64) {
-    s.s.on_drop(code)
-}
+pub fn (s: mut SendStream) on_drop(code: u64) => s.s.on_drop(code)
 
 /// A channel closed once the stream can be sent on no more: the peer
 /// asked this side to stop (STOP_SENDING), the stream was reset or
@@ -575,14 +547,10 @@ pub struct RecvStream {
 }
 
 /// The stream's ID.
-pub fn (s: RecvStream) id() -> u64 {
-    return s.s.id
-}
+pub fn (s: RecvStream) id() -> u64 => s.s.id
 
 /// Up to max bytes, as Stream.read.
-pub fn (s: mut RecvStream) read(max: int) -> Result[string, io.Error] {
-    return s.s.read(max)
-}
+pub fn (s: mut RecvStream) read(max: int) -> Result[string, io.Error] => s.s.read(max)
 
 /// read, given up once stop receives or closes, as Stream.read_until.
 pub fn (s: mut RecvStream) read_until(max: int, stop: chan ()) -> Result[string, io.Error] {
@@ -590,14 +558,10 @@ pub fn (s: mut RecvStream) read_until(max: int, stop: chan ()) -> Result[string,
 }
 
 /// Asks the peer to stop sending, with a code.
-pub fn (s: mut RecvStream) stop_sending(code: u64) {
-    s.s.stop_sending(code)
-}
+pub fn (s: mut RecvStream) stop_sending(code: u64) => s.s.stop_sending(code)
 
 /// The code a drop stops the stream with, as Stream.on_drop.
-pub fn (s: mut RecvStream) on_drop(code: u64) {
-    s.s.on_drop(code)
-}
+pub fn (s: mut RecvStream) on_drop(code: u64) => s.s.on_drop(code)
 
 // ---------------------------------------------------------------------------
 // The tasks
@@ -609,9 +573,7 @@ struct Outlet {
     nudge: chan ()
 }
 
-fn outlet() -> Outlet {
-    return Outlet{ out: chan Dgram(1024), nudge: chan ()(1) }
-}
+fn outlet() -> Outlet => Outlet{ out: chan Dgram(1024), nudge: chan ()(1) }
 
 fn (o: Outlet) send(data: own string, to: own string) {
     select {
@@ -810,9 +772,7 @@ fn conn_task(setup: own Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gon
         while let Some(ev) = m.poll_event() {
             match ev {
                 Connected     => { }
-                Opened(id)    => {
-                    if is_bidi(id) { w.opened_bidi.push(id) } else { w.opened_uni.push(id) }
-                }
+                Opened(id)    => if is_bidi(id) { w.opened_bidi.push(id) } else { w.opened_uni.push(id) }
                 Readable(_)   => { }
                 Stopped(_, _) => { }
                 Closed        => { }
@@ -1185,14 +1145,10 @@ fn listen_with(addr: string, cfg: own ServerConfig, lim: Limits, retry_after: in
 }
 
 /// The address the listener is bound to.
-pub fn (l: Listener) addr() -> string {
-    return l.local
-}
+pub fn (l: Listener) addr() -> string => l.local
 
 /// Has accept end with Cancelled when stop receives or closes.
-pub fn (l: mut Listener) set_stop(stop: chan ()) {
-    l.stop = stop
-}
+pub fn (l: mut Listener) set_stop(stop: chan ()) => l.stop = stop
 
 /// Waits for the next connection whose handshake is done.
 pub fn (l: Listener) accept() -> Result[Conn, ConnError] {

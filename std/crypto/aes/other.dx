@@ -2,9 +2,7 @@
 // bitsliced cipher is the only one, and these are never called.
 @build(arch != "amd64" && arch != "arm64")
 
-fn hw() -> bool {
-    return false
-}
+fn hw() -> bool => false
 
 fn hw_keys(k: mut Keys, rounds: int) { }
 
