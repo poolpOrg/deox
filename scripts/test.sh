@@ -53,7 +53,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="cgen-asan prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan cross-targets prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -546,6 +546,14 @@ job_ios_app_build() {
 	examples/mobile/ios/build.sh "$driver"
 }
 
+# The standard library type-checked for every target, against the
+# failures scripts/cross-targets.txt expects (scripts/ci-cross-targets.sh).
+job_cross_targets() {
+	local driver
+	driver=$(build_driver)
+	scripts/ci-cross-targets.sh "$driver"
+}
+
 job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
 }
@@ -729,6 +737,7 @@ run_job() {
 	windows-cross) job_windows_cross ;;
 	cgen-c) job_cgen_c ;;
 	cgen-asan) job_cgen_asan ;;
+	cross-targets) job_cross_targets ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;

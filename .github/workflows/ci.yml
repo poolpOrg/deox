@@ -802,6 +802,25 @@ jobs:
         run: |
           scripts/ci-inventory.sh | sed 's/^/inventory: /'
 
+  cross-targets:
+    name: std type-checks for every target
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name != 'platforms') }}
+    # `deox check -target T` over every directory of std, for each of
+    # the 17 targets (scripts/ci-cross-targets.sh): a file built only
+    # for another target is type-checked by nobody's own machine. No
+    # compiler or system for the target: the driver alone. About two
+    # minutes at four checks at once.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/go
+        with:
+          name: cross-targets
+      - run: scripts/test.sh ci-job cross-targets
+
   sdl:
     name: SDL3 (the main thread, the game)
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (github.ref_name == 'ci') }}
@@ -1228,7 +1247,7 @@ jobs:
   all:
     name: all checks
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
-    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, asan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
+    needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, asan, cross-targets, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
     # Seconds of work, so never queued behind test shards: on GitHub's
     # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
     # local runner labelled deox-verdict, which takes no other job (not
