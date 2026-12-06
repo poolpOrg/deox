@@ -24,7 +24,7 @@ import "strings"
 
 /// The ALPN protocol of HTTP/3, for a QUIC configuration.
 pub fn alpn() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("h3")
     return l
 }
@@ -199,7 +199,7 @@ struct PeerSettings {
 // The peer's SETTINGS. An Err is the code to close with and why.
 fn read_settings(payload: string) -> Result[PeerSettings, (u64, string)] {
     let mut at: size = 0
-    let mut seen = List[u64]()
+    let mut seen = [u64][]
     let mut out = PeerSettings{ max_field_section: None, qpack_capacity: 0, qpack_blocked: 0 }
     while at < payload.len() {
         let (id, a) = quic.read_varint(payload, at) or return Err((h3_frame_error, "SETTINGS that end inside an identifier"))
@@ -353,7 +353,7 @@ fn (h: Head) get(name: string) -> string? {
 }
 
 fn read_head(fields: List[Field], allowed: string, max_headers: size) -> Result[Head, string] {
-    let mut pseudo = List[Field]()
+    let mut pseudo = [Field][]
     let mut headers = http.headers()
     let mut regular = false
     for f in fields {

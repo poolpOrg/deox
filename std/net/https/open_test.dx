@@ -101,7 +101,7 @@ fn speaking(dir: string, h2: bool) -> Client! {
         let hop = c.open(http.request("GET", base + "/hop", "")?)?
         assert((hop.headers.get("content-type") or "?") == "text/event-stream", f"{proto}: the redirect is followed")
         let mut events = sse.reader(hop.into_body())
-        let mut got = List[string]()
+        let mut got = [string][]
         loop {
             let e = (events.next() or panic(f"{proto}: an event")) or break
             if e.data == "[DONE]" { break }

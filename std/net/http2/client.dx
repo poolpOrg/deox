@@ -329,16 +329,16 @@ fn client_task[S: http.Stream](slot: mut S?, cc: ClientConn, cfg: Client) {
     let mut c = new_core(false, settings)
     // The calls that have a stream, by its number, and those that wait
     // for one.
-    let mut active = Map[u32, Call]()
+    let mut active = [u32, Call]{}
     let mut queued = Deque[Call]()
     // The streaming requests' producers, each in a task of its own, and
     // what they make.
-    let mut pulls = Map[u32, Pull]()
+    let mut pulls = [u32, Pull]{}
     let made = chan Out(16)
     let mut seen_cancels = 0
     let mut busy_at = time.now()
     // The PINGs sent and not answered yet, by payload.
-    let mut pinged = Map[string, chan ()]()
+    let mut pinged = [string, chan ()]{}
     c.start()
     loop {
         c.now = time.now()

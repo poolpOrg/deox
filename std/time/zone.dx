@@ -101,9 +101,9 @@ let max_tzif: size = 1048576
 /// A zone that is always offset seconds east of UTC and calls itself
 /// name.
 pub fn fixed_zone(name: string, offset: int) -> Zone {
-    let mut types = List[ZoneType]()
+    let mut types = [ZoneType][]
     types.push(ZoneType{ offset: offset, dst: false, abbrev: name.copy() })
-    return Zone{ id: name.copy(), trans: List[int](), idx: List[size](), types: types, rule: None }
+    return Zone{ id: name.copy(), trans: [int][], idx: [size][], types: types, rule: None }
 }
 
 /// UTC.
@@ -118,9 +118,9 @@ pub fn utc_zone() -> Zone {
 /// `M3.2.0,M11.1.0`.
 pub fn posix_zone(tz: string) -> Result[Zone, ZoneError] {
     let rule = parse_rule(tz, true) or return Err(Malformed(f"bad TZ string \"{tz}\""))
-    let mut types = List[ZoneType]()
+    let mut types = [ZoneType][]
     types.push(rule.std.copy())
-    return Ok(Zone{ id: tz.copy(), trans: List[int](), idx: List[size](), types: types, rule: Some(rule) })
+    return Ok(Zone{ id: tz.copy(), trans: [int][], idx: [size][], types: types, rule: Some(rule) })
 }
 
 fn name_byte_ok(c: u8) -> bool {
@@ -219,14 +219,14 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     if h.isstdcnt != 0 && h.isstdcnt != h.typecnt { return malformed("standard/wall count does not match the types") }
     if h.isutcnt != 0 && h.isutcnt != h.typecnt { return malformed("UT/local count does not match the types") }
 
-    let mut trans = List[int]()
+    let mut trans = [int][]
     for i in 0..h.timecnt {
         let t = if width == 8 { be_i64(data, at + i * 8) } else { be_i32(data, at + i * 4) }
         if i > 0 && t <= trans[i - 1] { return malformed("transition times are not ascending") }
         trans.push(t)
     }
     at += h.timecnt * width
-    let mut idx = List[size]()
+    let mut idx = [size][]
     for i in 0..h.timecnt {
         let k = data[at + i] as size
         if k >= h.typecnt { return malformed("transition names a type that is not there") }
@@ -234,7 +234,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     }
     at += h.timecnt
     let chars = at + h.typecnt * 6
-    let mut types = List[ZoneType]()
+    let mut types = [ZoneType][]
     for i in 0..h.typecnt {
         let rec = at + i * 6
         let offset = be_i32(data, rec)
@@ -560,7 +560,7 @@ struct Shift {
 
 /// The changes of offset after lo and up to hi, in order.
 fn (z: Zone) shifts(lo: int, hi: int) -> List[Shift] {
-    let mut whens = List[int]()
+    let mut whens = [int][]
     for i in z.passed(lo)..z.passed(hi) { whens.push(z.trans[i]) }
     if let Some(rule) = z.rule {
         if rule.has_dst {
@@ -571,7 +571,7 @@ fn (z: Zone) shifts(lo: int, hi: int) -> List[Shift] {
             }
         }
     }
-    let mut out = List[Shift]()
+    let mut out = [Shift][]
     for when in whens {
         let s = Shift{ when: when, before: z.offset_at(when - 1), after: z.offset_at(when) }
         if s.before != s.after { out.push(s) }
@@ -592,7 +592,7 @@ pub fn (z: Zone) resolve(wall: Date) -> Resolved {
     // this wall time, and every change that could hide it, is here.
     let lo = local - 172800
     let shifts = z.shifts(lo, local + 172800)
-    let mut offsets = List[int]()
+    let mut offsets = [int][]
     offsets.push(z.offset_at(lo))
     for s in shifts {
         if !offsets.contains(s.after) { offsets.push(s.after) }
