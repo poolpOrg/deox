@@ -199,10 +199,10 @@ The rules the program above follows:
 
 The keywords are `fn let mut pub if else for while loop match return
 break continue select chan onexit onerror unsafe asm extern
-own ref weak discard or true false nil`, and `var` is reserved. These are
-keywords only where a declaration or clause expects them, and names
-elsewhere: `type struct enum interface import unit with from in link
-borrow default where`.
+own ref weak discard or in as with where true false nil`, and `var` is
+reserved. These are keywords only where a declaration or clause expects
+them, and names elsewhere: `type struct enum interface import unit from
+link borrow default`.
 
 Operators, highest first; one line binds equally and associates left:
 
