@@ -5,6 +5,9 @@
 #                                   every package, the quick part of each
 #   scripts/test.sh full            every Linux job of CI, one after another
 #   scripts/test.sh ci-job NAME     one job, as .github/workflows/ci.yml runs it
+#   scripts/test.sh pkg PKG... [go test flags]
+#                                   some packages, failing on a skip
+#                                   CI would refuse: before pushing a t.Skip
 #   scripts/test.sh list            the jobs
 #
 # A CI job is a few steps of the workflow that install tools, and then
@@ -108,7 +111,7 @@ skips_cross='^TestCrossObjects/windows_arm64: clang has no usable C library head
 skips_cgen='^(TestSDLMainThread|TestGrid): no SDL3|^TestMLKEMOpenSSL: this openssl has no ML-KEM|^TestMLDSAOpenSSL: this openssl has no ML-DSA|^TestLlama/llama\.cpp: llama\.cpp is not installed|^TestLlamaCpp: no llama\.cpp|^TestHTTP3Interop/curl: curl with HTTP/3 is not installed'
 
 usage() {
-	sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+	sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 }
 
@@ -753,6 +756,30 @@ full)
 ci-job)
 	[ "$#" -eq 2 ] || usage
 	run_job "$2"
+	;;
+pkg)
+	# The packages given, held to the skips of the job that runs each
+	# in CI (TEST_STRICT=1): a new t.Skip whose reason that job does not
+	# list fails here as it would there. A skip for a tool this desk
+	# lacks fails too; the message names the tool, and CI installs it.
+	shift
+	[ "$#" -ge 1 ] || usage
+	pkgs=() flags=()
+	for a in "$@"; do
+		case "$a" in -*) flags+=("$a") ;; *) [ "${#flags[@]}" -eq 0 ] && pkgs+=("$a") || flags+=("$a") ;; esac
+	done
+	strict=1
+	status=0
+	for p in $(go list "${pkgs[@]}"); do
+		case "$p" in
+		*/cmd/deox) allowed=$skips_driver ;;
+		*/internal/cgen) allowed=$skips_cgen ;;
+		*/tools/frontend | */tools/frontend/*) allowed= ;;
+		*) allowed=$skips_fast ;;
+		esac
+		run_tests "pkg" "$allowed" "$p" "${flags[@]}" || status=1
+	done
+	exit "$status"
 	;;
 check-htdocs)
 	check_htdocs
