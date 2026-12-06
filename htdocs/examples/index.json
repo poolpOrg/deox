@@ -686,8 +686,7 @@
   "file": "docs/tutorial/code/07_keep.dx",
   "title": "7. Ownership, told by the compiler",
   "wasm": true,
-  "kind": "doc",
-  "fails": true
+  "kind": "doc"
  },
  {
   "name": "07_field",

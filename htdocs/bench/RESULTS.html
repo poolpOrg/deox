@@ -44,6 +44,24 @@ Machine: Apple M4 Pro, 64 GiB, macOS (Darwin 25.6). Toolchains: Apple clang
 <p>Compile time is a cold build (fresh <code>GOCACHE</code> for Go, single <code>rustc -O</code>
 invocation, <code>cc -O2</code>). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from <code>/usr/bin/time -l</code>.</p>
+<h2 id="2026-12-05-values-copied-implicitly"><a href="#2026-12-05-values-copied-implicitly">2026-12-05, values copied implicitly</a></h2>
+<p>#608 step 9c, on top of 9b. A value taken where ownership is
+taken is copied there, unless that is its variable's last use. The
+suite's programs were written for moves, so copies appear only where
+errors stood before: within 0.1% of 9b everywhere, and the 5% gate
+against main before 9a holds.</p>
+<table>
+<thead>
+<tr><th>program</th><th style="text-align:right">C</th><th style="text-align:right">LLVM</th></tr>
+</thead>
+<tbody>
+<tr><td>sieve</td><td style="text-align:right">+0.0%</td><td style="text-align:right">+0.0%</td></tr>
+<tr><td>hashmap</td><td style="text-align:right">+0.6%</td><td style="text-align:right">+2.6%</td></tr>
+<tr><td>dispatch</td><td style="text-align:right">+0.0%</td><td style="text-align:right">+0.3%</td></tr>
+<tr><td>lists</td><td style="text-align:right">-64.5%</td><td style="text-align:right">-65.0%</td></tr>
+<tr><td>the others</td><td style="text-align:right">within ±0.4%</td><td style="text-align:right">within ±0.1%</td></tr>
+</tbody>
+</table>
 <h2 id="2026-12-05-recursive-values-binarytrees-as-a-value"><a href="#2026-12-05-recursive-values-binarytrees-as-a-value">2026-12-05, recursive values: binarytrees as a value</a></h2>
 <p>#608 step 9f. A value type may hold itself (SPEC §11.7): each recursive
 field is a pointer to a counted cell, allocated from the box cache,

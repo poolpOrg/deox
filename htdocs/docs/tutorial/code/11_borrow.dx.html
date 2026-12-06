@@ -36,16 +36,21 @@
 <p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/tutorial/code/11_borrow.dx">Run in the playground</a> <a class="btn" href="11_borrow.dx" download>Download</a></p>
 <pre class="code source" data-lang="dx">import "task"
 
+struct Conn {
+    name: string
+}
+
+fn (c: own Conn) drop() {
+    print(f"closed {c.name}")
+}
+
 fn main() {
-    let jobs = chan int(4)
+    let conn = Conn{ name: "db" }
     let g = task.group()
     g.start(fn() {
-        for job in jobs {
-            print(f"job {job}")
-        }
+        print(f"using {conn.name}")
     })
-    jobs &lt;- 1
-    close(jobs)
+    print(conn.name)
 }
 </pre>
 </main>

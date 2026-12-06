@@ -41,12 +41,22 @@ messages. Each program below is wrong in one way, and what follows it
 is what <code>deox check</code> prints.</p>
 <p>If you know Rust, the model is the same with two differences: there are
 no lifetime annotations, because a borrow never outlives the block it
-was made in, and a copy is always written out.</p>
-<h2 id="a-value-moves-once"><a href="#a-value-moves-once">A value moves once</a></h2>
-<p>A parameter marked <code>own</code> takes the value. After the call the caller no
+was made in, and a value such as a string, a list or a struct of them
+is copied wherever it is taken, so only a resource moves.</p>
+<h2 id="a-resource-moves-once"><a href="#a-resource-moves-once">A resource moves once</a></h2>
+<p>A value is copied where it is taken: <code>let b = a</code>, a field of a
+literal, an <code>own</code> argument. For a string, a list or a map the copy
+costs a count increment, and <code>a</code> stays usable. A resource is a type
+with a destructor, such as a connection that is closed when its owner
+ends, or a type that holds one. It is never copied behind your back:
+a parameter marked <code>own</code> takes it, and after the call the caller no
 longer has it.</p>
 <pre class="code" data-lang="dx">struct Conn {
     name: string
+}
+
+fn (c: own Conn) drop() {
+    print(f"closed {c.name}")
 }
 
 fn finish(c: own Conn) {
@@ -59,13 +69,12 @@ fn main() {
     print(c.name)
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_moved.dx">See the error in the playground</a></p>
-<pre class="code">code/07_moved.dx:12:11: c was moved at line 11 and cannot be used again; call c.copy() at line 11 if both uses are needed
+<pre class="code">code/07_moved.dx:16:11: c was moved at line 15 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 15 instead (pass it without own), or restructure so that the move is its last use
 1 error(s)</pre>
-<p>The fix is in the message: <code>finish(c.copy())</code> if both uses are needed,
-or use <code>c</code> before giving it away. A plain <code>let b = a</code> moves as well.
-Numbers, booleans and other small plain values are simply copied; the
-rule is about values that own something, such as a string, a list or a
-struct holding one.</p>
+<p>The fix is in the message: use <code>c</code> before giving it away, or let
+<code>finish</code> borrow it. A plain <code>let b = a</code> moves a resource as well.
+Without the <code>drop</code> method, <code>Conn</code> would be a value, and <code>finish(c)</code>
+would take a copy.</p>
 <h2 id="parameters-borrow-unless-they-say-otherwise"><a href="#parameters-borrow-unless-they-say-otherwise">Parameters borrow unless they say otherwise</a></h2>
 <p>A parameter with no keyword is a read-only borrow: the function looks,
 the caller keeps the value and nothing is copied. A function that
@@ -149,11 +158,10 @@ what is given away.</p>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_assign.dx">See the error in the playground</a></p>
 <pre class="code">code/07_assign.dx:4:9: cannot assign to total: it was declared with let; declare it with let mut
 1 error(s)</pre>
-<h2 id="a-borrow-cannot-be-kept"><a href="#a-borrow-cannot-be-kept">A borrow cannot be kept</a></h2>
-<p>Inside <code>for w in words</code>, <code>w</code> borrows an element of the list. Storing it
-in a variable that outlives the loop body would keep a borrow alive, so
-it is refused. The compiler reports it from both sides, the variable
-and the value:</p>
+<h2 id="a-borrow-that-is-kept-becomes-a-copy"><a href="#a-borrow-that-is-kept-becomes-a-copy">A borrow that is kept becomes a copy</a></h2>
+<p>Inside <code>for w in words</code>, <code>w</code> borrows an element of the list, which
+costs nothing. Storing it in a variable that outlives the loop body
+would keep that borrow alive, so the string is copied there instead:</p>
 <pre class="code" data-lang="dx">fn longest(words: List[string]) -&gt; string {
     let mut best = ""
     for w in words {
@@ -170,13 +178,10 @@ fn main() {
     words.push("own")
     print(longest(words))
 }</pre>
-<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_keep.dx">See the error in the playground</a></p>
-<pre class="code">code/07_keep.dx:5:20: cannot store a borrow in best; call .copy() for an owned value
-code/07_keep.dx:5:20: cannot assign to best with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
-2 error(s)</pre>
-<p><code>best = w.copy()</code> makes an owned string. The same holds for a struct
-field: a struct owns what it holds, so it cannot hold a slice, which is
-a borrow of someone else's storage.</p>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/tutorial/code/07_keep.dx">Run in the playground</a></p>
+<p>A borrow that cannot be copied stays one, and cannot be kept. A
+struct owns what it holds, so it cannot hold a slice, which is a
+borrow of someone else's storage.</p>
 <pre class="code" data-lang="dx">struct View {
     window: []u8
 }
