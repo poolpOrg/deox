@@ -53,7 +53,7 @@ if [ -z "$strict" ]; then
 fi
 
 jobs="lint fast driver frontend windows-cross cgen-c cgen-llvm sdl"
-other_jobs="prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
+other_jobs="cgen-asan prose site native blas ct-msan sanitizer sanitize-thread fuzz android android-emulator android-app ios ios-simulator ios-app ios-app-build"
 
 # The tests that need the mingw-w64 cross compiler run in the
 # windows-cross job and nowhere else: one pattern, given to -run there
@@ -550,6 +550,20 @@ job_cgen_c() {
 	run_tests cgen-c "$skips_cgen" ./internal/cgen -timeout 30m -skip "TestLLVMBackend|$cgen_cross"
 }
 
+# The C backend's programs (TestPrograms) built with AddressSanitizer
+# and UndefinedBehaviorSanitizer, the runtime's C included: the
+# compiler's own tests are where a use-after-free in what it emits
+# shows first. Today's two (#967) passed every other job, std's tests
+# under ASan included, which never reached them; here nestedarms.dx
+# fails with a heap-use-after-free without #967. About 3 minutes on
+# four cores.
+job_cgen_asan() {
+	# Leaks fail it too (LeakSanitizer, on with ASan on Linux), but for
+	# what GTK keeps of its display (scripts/lsan.supp).
+	export LSAN_OPTIONS="suppressions=$PWD/scripts/lsan.supp${LSAN_OPTIONS:+ $LSAN_OPTIONS}"
+	DEOX_CFLAGS="-fsanitize=address,undefined -g" run_tests cgen-asan "$skips_cgen" ./internal/cgen -run '^TestPrograms$' -timeout 20m
+}
+
 # The LLVM backend: the programs of the suite against the C backend's
 # builds of them, then the standard library's own tests built by it,
 # then every example and tutorial program under both backends.
@@ -613,8 +627,8 @@ job_ct_msan() {
 job_sanitizer() {
 	local driver
 	driver=$(build_driver)
-	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -p 2 std/..." >&2
-	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 2 std/...
+	echo "+ DEOX_CFLAGS='-fsanitize=address,undefined' $driver test -p 4 std/..." >&2
+	DEOX_CFLAGS="-fsanitize=address,undefined" "$driver" test -p 4 std/...
 }
 
 # The packages of the standard library whose tests run tasks, under
@@ -714,6 +728,7 @@ run_job() {
 	frontend) job_frontend ;;
 	windows-cross) job_windows_cross ;;
 	cgen-c) job_cgen_c ;;
+	cgen-asan) job_cgen_asan ;;
 	cgen-llvm) job_cgen_llvm ;;
 	sdl) job_sdl ;;
 	blas) job_blas ;;

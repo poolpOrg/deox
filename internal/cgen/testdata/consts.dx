@@ -36,7 +36,7 @@ fn name(op: u8) -> string {
     }
 }
 
-fn show[T: copyable](x: T) -> T => x.copy()
+fn show[T: copyable](x: T) -> T => x
 
 fn main() {
     counter += 2

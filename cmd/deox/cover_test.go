@@ -30,7 +30,7 @@ fn main() {
     if args.len() > 1 {
         mode = args[1]
     }
-    print(f"{pick(mode)}")
+    println(f"{pick(mode)}")
 }
 `
 

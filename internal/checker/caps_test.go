@@ -449,8 +449,8 @@ fn greeted_by_name() -> string {
 }
 
 fn main() {
-    print(f"{on_disk()} {in_memory()} {in_memory_on_disk()} {cached()} {retried()} {retried_plain()}")
-    print(f"{boxed()} {boxed_plain()} {greeted()} {greeted_by_name()}")
+    println(f"{on_disk()} {in_memory()} {in_memory_on_disk()} {cached()} {retried()} {retried_plain()}")
+    println(f"{boxed()} {boxed_plain()} {greeted()} {greeted_by_name()}")
 }
 `)
 	info, errs := CheckDir(Config{StdRoot: std}, root)

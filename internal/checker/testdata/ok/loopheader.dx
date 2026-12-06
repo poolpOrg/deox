@@ -12,7 +12,7 @@ fn main() {
     rooms.insert("c", c)
     let mut seen = [int][]
     for room in ["a", "b", "c"] {
-        for other in (rooms.get(room) or continue).copy() {
+        for other in (rooms.get(room) or continue) {
             seen.push(other)
         }
         seen.push(0)
@@ -20,14 +20,14 @@ fn main() {
     println(f"{seen.len()} {seen[0]} {seen[1]} {seen[2]} {seen[3]} {seen[4]}")
     let mut n = 0
     for room in ["a", "b", "c"] {
-        for other in (rooms.get(room) or break).copy() {
+        for other in (rooms.get(room) or break) {
             n += other
         }
     }
     println(f"{n}")
     let mut keys: int = 0
     for room in ["a", "zz", "c"] {
-        for (k, _) in (if room.len() == 1 { rooms.copy() } else { continue }) {
+        for (k, _) in (if room.len() == 1 { rooms } else { continue }) {
             keys += k.len()
         }
     }

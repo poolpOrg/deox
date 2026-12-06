@@ -71,7 +71,7 @@ extern "c" fn sqlite3_bind_parameter_count(stmt: *mut sqlite3_stmt) -> ffi.c_int
 extern "c" fn sqlite3_bind_parameter_index(stmt: *mut sqlite3_stmt, name: *ffi.c_char) -> ffi.c_int
 extern "c" fn sqlite3_bind_null(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> ffi.c_int
 extern "c" fn sqlite3_bind_int64(stmt: *mut sqlite3_stmt, i: ffi.c_int, v: i64) -> ffi.c_int
-extern "c" fn sqlite3_bind_double(stmt: *mut sqlite3_stmt, i: ffi.c_int, v: f64) -> ffi.c_int
+extern "c" fn sqlite3_bind_double(stmt: *mut sqlite3_stmt, i: ffi.c_int, v: float) -> ffi.c_int
 extern "c" fn sqlite3_bind_zeroblob(stmt: *mut sqlite3_stmt, i: ffi.c_int, n: ffi.c_int) -> ffi.c_int
 
 // The last argument of these two is a pointer to a destructor, or one
@@ -85,7 +85,7 @@ extern "c" fn sqlite3_column_count(stmt: *mut sqlite3_stmt) -> ffi.c_int
 extern "c" fn sqlite3_column_name(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> *ffi.c_char
 extern "c" fn sqlite3_column_type(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> ffi.c_int
 extern "c" fn sqlite3_column_int64(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> i64
-extern "c" fn sqlite3_column_double(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> f64
+extern "c" fn sqlite3_column_double(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> float
 extern "c" fn sqlite3_column_text(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> *ffi.c_void
 extern "c" fn sqlite3_column_blob(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> *ffi.c_void
 extern "c" fn sqlite3_column_bytes(stmt: *mut sqlite3_stmt, i: ffi.c_int) -> ffi.c_int

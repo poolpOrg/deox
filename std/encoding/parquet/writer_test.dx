@@ -163,8 +163,8 @@ fn li(xs: []i64) -> List[i64] {
     return out
 }
 
-fn lf(xs: []f64) -> List[f64] {
-    let mut out = [f64][]
+fn lf(xs: []float) -> List[float] {
+    let mut out = [float][]
     for x in xs { out.push(x) }
     return out
 }

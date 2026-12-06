@@ -5,14 +5,14 @@ struct Row {
     pub id: int
     @tag("csv", "qty")
     pub quantity: i64
-    pub rate: f64
+    pub rate: float
     pub active: bool
     pub name: string
     pub price: decimal.Decimal
     pub day: time.Date
     pub n: int?
     pub big: i64?
-    pub x: f64?
+    pub x: float?
     pub flag: bool?
     pub note: string?
     pub fee: decimal.Decimal?

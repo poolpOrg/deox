@@ -81,8 +81,8 @@ func TestMLKEMAccumulated(t *testing.T) {
 	t.Parallel()
 	const n = 10000
 	root, dir := stdWithCopy(t, "crypto/mlkem")
-	long := `@test fn long768() { print(f"768 {accumulated[3](10000)}") }
-@test fn long1024() { print(f"1024 {accumulated[4](10000)}") }
+	long := `@test fn long768() { println(f"768 {accumulated[3](10000)}") }
+@test fn long1024() { println(f"1024 {accumulated[4](10000)}") }
 `
 	if err := os.WriteFile(filepath.Join(dir, "long_test.dx"), []byte(long), 0o644); err != nil {
 		t.Fatal(err)

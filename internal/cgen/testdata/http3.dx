@@ -100,7 +100,7 @@ fn (l: mut Lines) next(stop: chan ()) -> Result[string?, http.Error] {
 // stream at once.
 fn stream(cc: http3.ClientConn, target: string) {
     let turn = chan ()(1)
-    let req = http.streaming_request("POST", target, "text/plain", Lines{ turn: turn.copy(), n: 0 }) or panic("a request")
+    let req = http.streaming_request("POST", target, "text/plain", Lines{ turn: turn, n: 0 }) or panic("a request")
     let (head, body) = match cc.open(req, chan ()(1)) {
         Ok(pair) => pair
         Err(e)   => {
@@ -143,7 +143,7 @@ fn get(addr: string, ca: string, name: string) {
     let mut roots = x509.pool()
     discard roots.add_pem(pem)
     let mut cfg = quic.config(http3.alpn())
-    cfg.name = name.copy()
+    cfg.name = name
     cfg.roots = roots
     let cc = match http3.dial(addr, cfg) {
         Ok(cc) => cc

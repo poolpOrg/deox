@@ -1138,11 +1138,11 @@ fn main() {
     let slept = time.since(start) >= time.milliseconds(20)
     let a = rand.bytes(16)
     let b = rand.bytes(16)
-    print(f"args={os.args().len()} first={os.args()[1]} env={os.env("DEOX_WASI_TEST") or "none"}")
-    print(f"slept={slept} year_ok={time.now_utc().year >= 2024} random={a.len() == 16 && a != b}")
+    println(f"args={os.args().len()} first={os.args()[1]} env={os.env("DEOX_WASI_TEST") or "none"}")
+    println(f"slept={slept} year_ok={time.now_utc().year >= 2024} random={a.len() == 16 && a != b}")
     match os.read_file("/nowhere/at/all") {
-        Ok(_)  => print("read a file that is not there")
-        Err(e) => print(f"missing: {e.message()}")
+        Ok(_)  => println("read a file that is not there")
+        Err(e) => println(f"missing: {e.message()}")
     }
     os.exit(7)
 }
@@ -1276,13 +1276,13 @@ fn main() {
         v = <-quiet => { discard v }
         <-timeout => timed_out = true
     }
-    print(f"sum={sum} total={total.get(fn(n) => n)} timed_out={timed_out}")
+    println(f"sum={sum} total={total.get(fn(n) => n)} timed_out={timed_out}")
     let boom = chan ()()
     let b = boom
     tasks.start(fn() {
         let xs = [1, 2, 3]
         let i: int = 7
-        print(f"{xs[i]}")
+        println(f"{xs[i]}")
         b <- ()
     })
     discard <-boom

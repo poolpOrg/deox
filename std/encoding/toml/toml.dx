@@ -30,7 +30,7 @@ pub enum Value {
     /// An integer: TOML's are 64-bit.
     Integer(i64)
     /// A float, including inf and nan.
-    Float(f64)
+    Float(float)
     /// `true` or `false`.
     Bool(bool)
     /// One of TOML's four date and time types.
@@ -184,10 +184,10 @@ pub fn (v: Value) as_int() -> i64? {
 
 /// The value of a Float, or of an Integer that an f64 holds exactly;
 /// None for anything else.
-pub fn (v: Value) as_float() -> f64? {
+pub fn (v: Value) as_float() -> float? {
     return match v {
         Float(x)   => Some(x)
-        Integer(n) => if (n as f64) as i64 == n && n != 9223372036854775807 as i64 { Some(n as f64) } else { None }
+        Integer(n) => if (n as float) as i64 == n && n != 9223372036854775807 as i64 { Some(n as float) } else { None }
         _          => None
     }
 }
