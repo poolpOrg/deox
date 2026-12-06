@@ -50,7 +50,9 @@ fails when it errors or touches a hand-written file.
   tutorial and the reference show (a block tied to a file by
   `file=`, `part=` or `fails=`, as `internal/tutorial` reads them),
   and each such block gets a button that opens its program in the
-  playground, with the arguments of its first `output=` block.
+  playground, with the arguments of its first `output=` block. An
+  exercise of the course (an `exercise=` block) is in the list with
+  its tests, and its button opens both.
 - `install.sh`: a copy of the installer.
 
 Nothing on the site links to GitHub for what the repository holds;
@@ -82,6 +84,14 @@ host that runs a module in the page. The module then runs in the
 browser, with files in memory and no network, as `deox web` describes.
 Without the service the pages work and the playground says it cannot
 compile.
+
+An exercise of the course ([docs/course.md](../docs/course.md)) opens
+from the button under its block on the course's page, or from the
+list. Its starter is in the editor and its tests are in tabs of their
+own, read only, since they are what grades it. **Run the tests** sends
+both to `api/test`, which runs `deox web -test` on them, and the page
+runs each test in a fresh instance of the module with
+`api/deox_test.js`, printing what `deox test` prints.
 
 To try it locally, with a `deox` on `PATH` that can build for
 wasi/wasm32 (clang with the wasm32 target and `wasm-ld`, a wasi-libc

@@ -443,8 +443,7 @@ fn message[T](r: T!) -> string {
 
 // A device makes its command pool, its fence and its descriptor pool
 // at its first dispatch and keeps them (docs/tensors.md, step 21): a
-// dispatch after it makes none, but the first of a kernel with more
-// buffers than the descriptor pool holds, which makes a larger one.
+// dispatch after it makes none, whatever its kernel and its buffers.
 @test fn a_device_keeps_what_its_dispatches_record_into() -> ()! {
     let dev = open()?
     let x: List[i32] = [1, -2, 3, 40000]
@@ -462,10 +461,9 @@ fn message[T](r: T!) -> string {
         for j in 0..4 { assert(neg[j] == 0 - x[j], f"negate, element {j}: {neg[j]}") }
     }
     assert(dev.core.made == first, f"{dev.core.made - first} made again for dispatches of as many buffers")
-    // Six buffers, with the status and the arguments, where four fit.
     let mut gz = dev.zeroed[i32](4)?
     dev.run(add3, 4, gx, gx, gx, &gz)?
-    assert(dev.core.made == first + 1, f"a kernel of more buffers makes a larger descriptor pool: {dev.core.made - first}")
+    assert(dev.core.made == first, f"a kernel of more buffers makes nothing: {dev.core.made - first}")
     let sum = gz.read()?
     for j in 0..4 { assert(sum[j] == 3 * x[j], f"add3, element {j}: {sum[j]}") }
     for k in [2 as i32, 7] {
@@ -474,7 +472,90 @@ fn message[T](r: T!) -> string {
         let got = gz.read()?
         for j in 0..4 { assert(got[j] == x[j] * (k + 2), f"add3 after scale by {k}, element {j}: {got[j]}") }
     }
-    assert(dev.core.made == first + 1, "and the larger pool serves both")
+    assert(dev.core.made == first, "and neither does either after it")
+    return Ok
+}
+
+// Runs through later() are recorded and submitted together
+// (docs/tensors.md, step 21): none is submitted before a read, a write
+// or a flush, which submits them all once, in order; a buffer dropped
+// while they wait is not handed out again until they have run; the
+// sixty-fifth submits the sixty-four before it; and a run through the
+// device itself submits what was recorded, then itself.
+@test fn runs_through_later_are_submitted_together() -> ()! {
+    let dev = open()?
+    let ld = dev.later()
+    let x: List[i32] = [1, -2, 3, 40000]
+    let gx = dev.upload(x[..])?
+    let mut ga = dev.zeroed[i32](4)?
+    let mut gb = dev.zeroed[i32](4)?
+    let mut gc = dev.zeroed[i32](4)?
+    let before = dev.submissions()
+    ld.run(scale, 4, 3, gx, &ga)?
+    ld.run(negate, 4, ga, &gb)?
+    ld.run(add3, 4, gx, ga, gb, &gc)?
+    assert(dev.submissions() == before, f"{dev.submissions() - before} submissions before a read")
+    let got = gc.read()?
+    assert(dev.submissions() == before + 1, f"a read submits the three runs once: {dev.submissions() - before}")
+    for j in 0..4 { assert(got[j] == x[j], f"x + 3x - 3x, element {j}: {got[j]}") }
+    let a = ga.read()?
+    assert(dev.submissions() == before + 1, "a read with nothing recorded submits nothing")
+    for j in 0..4 { assert(a[j] == 3 * x[j], f"3x, element {j}: {a[j]}") }
+
+    // A buffer dropped while a run that reads it waits: the next buffer
+    // of its class is another, so the zeros asked for do not reach the
+    // run.
+    let ones: List[i32] = [1, 1, 1, 1]
+    let mut pooled: u64 = 0
+    {
+        let tmp = dev.upload(ones[..])?
+        ld.run(scale, 4, 7, tmp, &ga)?
+        pooled = dev.pooled()
+    }
+    assert(dev.pooled() == pooled, "a buffer a recorded run reads is not given back yet")
+    let fresh = dev.zeroed[i32](4)?
+    pooled = dev.pooled()
+    ld.flush()?
+    assert(dev.submissions() == before + 2, "flush submits")
+    assert(dev.pooled() > pooled, "and the buffers the runs held are given back")
+    let seven = ga.read()?
+    for j in 0..4 { assert(seven[j] == 7, f"7 * 1 from a dropped buffer, element {j}: {seven[j]}") }
+    let zeros = fresh.read()?
+    for j in 0..4 { assert(zeros[j] == 0, f"a zeroed buffer, element {j}: {zeros[j]}") }
+    ld.flush()?
+    assert(dev.submissions() == before + 2, "a flush with nothing recorded submits nothing")
+
+    // A write waits for the runs that read the buffer.
+    let mut gw = dev.upload(x[..])?
+    ld.run(scale, 4, 2, gw, &ga)?
+    gw.write(ones[..])?
+    assert(dev.submissions() == before + 3, "a write submits what was recorded")
+    let two = ga.read()?
+    for j in 0..4 { assert(two[j] == 2 * x[j], f"2x of what the buffer held at the run, element {j}: {two[j]}") }
+
+    // Seventy runs, each of the last one's result: sixty-four go
+    // together, and the read submits the six left.
+    let at = dev.submissions()
+    ld.run(scale, 4, 1, gx, &ga)?
+    for k in 0..69 {
+        if k % 2 == 0 {
+            ld.run(negate, 4, ga, &gb)?
+        } else {
+            ld.run(negate, 4, gb, &ga)?
+        }
+    }
+    assert(dev.submissions() == at + 1, f"sixty-four runs are one submission: {dev.submissions() - at}")
+    let last = gb.read()?
+    assert(dev.submissions() == at + 2, "and the read submits the rest")
+    for j in 0..4 { assert(last[j] == 0 - x[j], f"x negated 69 times, element {j}: {last[j]}") }
+
+    // A run through the device itself comes after those recorded.
+    let here = dev.submissions()
+    ld.run(scale, 4, 5, gx, &ga)?
+    dev.run(negate, 4, ga, &gb)?
+    assert(dev.submissions() == here + 1, "a run not recorded submits those that were, with itself")
+    let five = gb.read()?
+    for j in 0..4 { assert(five[j] == 0 - 5 * x[j], f"-5x, element {j}: {five[j]}") }
     return Ok
 }
 
@@ -502,13 +583,21 @@ fn message[T](r: T!) -> string {
         for x in z.read()? { assert(x == 0, "zeroed is zeros") }
     }
     assert(dev.pooled() == kept, "and kept again")
-    // Twelve of one class at once, dropped: eight kept.
+    // Twelve of one large class at once, dropped: eight kept. A
+    // smaller class keeps as many as a submission may hold, at most
+    // 256.
+    let small = dev.pooled()
+    {
+        let mut many: List[Buffer[u32]] = []
+        for _ in 0..12 { many.push(dev.zeroed[u32](600000)?) }
+    }
+    assert(dev.allocated() == live, "every one dropped")
+    let per = (dev.pooled() - small) / 8
+    assert(per >= 2400000 && (dev.pooled() - small) == 8 * per, f"{dev.pooled() - small} bytes kept of a class of 4 MiB, not eight buffers")
     {
         let mut many: List[Buffer[u32]] = []
         for _ in 0..12 { many.push(dev.zeroed[u32](1000)?) }
     }
-    assert(dev.allocated() == live, "every one dropped")
-    let per = kept - pooled
-    assert(dev.pooled() - pooled == 8 * per, f"{(dev.pooled() - pooled) / per} kept of one class, not 8")
+    assert(dev.pooled() - small - 8 * per == 11 * (kept - pooled), "all twelve kept of a class of 4,096, one of them kept before")
     return Ok
 }

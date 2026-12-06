@@ -128,7 +128,7 @@ struct Keyed {
 
 @test fn heaps() {
     let mut h = heap(fn(a: string, b: string) => a < b)
-    for w in ["pear", "apple", "fig"] { h.push(w.copy()) }
+    for w in ["pear", "apple", "fig"] { h.push(w) }
     assert((h.peek() or "") == "apple" && h.len() == 3, "peek")
     assert((h.pop() or "") == "apple" && (h.pop() or "") == "fig" && (h.pop() or "") == "pear", "pop in order")
     assert(h.len() == 0, "empty")
@@ -151,7 +151,7 @@ struct Keyed {
 
 @test fn ordered_maps() {
     let mut m = ordered_map[string, int]()
-    for w in ["pear", "apple", "fig", "kiwi"] { m.insert(w.copy(), w.len() as int) }
+    for w in ["pear", "apple", "fig", "kiwi"] { m.insert(w, w.len() as int) }
     m.insert("fig", 30)
     assert(m.len() == 4 && (m.get("fig") or 0) == 30 && !m.contains("plum"), "insert and get")
     let mut order = ""
@@ -203,7 +203,7 @@ struct Tally {
     assert(counts.len() == 700 && counts[0] == 8 && counts[699] == 7, "counters across growth")
     let mut words = [string, int]{}
     for w in ["to", "be", "or", "not", "to", "be"] {
-        if !words.update(w, fn(n) { n += 1 }) { words[w.copy()] = 1 }
+        if !words.update(w, fn(n) { n += 1 }) { words[w] = 1 }
     }
     assert(words["to"] == 2 && words["or"] == 1 && words.len() == 4, "update, then insert when absent")
 }
@@ -237,7 +237,7 @@ struct Tally {
     let mut m = ordered_map[string, Tally]()
     assert(!m.update("a", fn(t) { t.hits += 1 }), "update of an absent key")
     for w in ["pear", "apple", "fig", "apple", "kiwi", "apple"] {
-        m.upsert(w.copy(), Tally{ hits: 0, who: [string][] }, fn(t) {
+        m.upsert(w, Tally{ hits: 0, who: [string][] }, fn(t) {
             t.hits += 1
             t.who.push("seen")
         })
@@ -256,7 +256,7 @@ struct Tally {
 
 @test fn ordered_map_index() {
     let mut m = ordered_map[string, int]()
-    for w in ["pear", "apple", "fig"] { m.insert(w.copy(), 0) }
+    for w in ["pear", "apple", "fig"] { m.insert(w, 0) }
     m["fig"] = 7
     m["apple"] += 2
     m["apple"] += m["fig"]
@@ -271,7 +271,7 @@ struct Tally {
 @test fn list_ends_and_order() {
     let mut xs = [string][]
     assert((xs.first() or "none") == "none" && (xs.last() or "none") == "none", "ends of an empty list")
-    for w in ["a", "b", "c", "b"] { xs.push(w.copy()) }
+    for w in ["a", "b", "c", "b"] { xs.push(w) }
     assert((xs.first() or "") == "a" && (xs.last() or "") == "b", "first and last")
     assert((xs.index_of("b") or 99) == 1 && (xs.index_of("z") or 99) == 99, "index_of finds the first")
     xs.reverse()
@@ -332,32 +332,32 @@ struct Slot {
 }
 
 @test fn swap_and_replace_move_between_places() {
-    let mut a = "a".copy()
-    let mut b = "b".copy()
+    let mut a = "a"
+    let mut b = "b"
     swap(&a, &b)
     assert(a == "b" && b == "a", "swap exchanges two variables")
-    let mut s = Slot{ held: Some("x".copy()), name: "n".copy(), other: "o".copy() }
+    let mut s = Slot{ held: Some("x"), name: "n", other: "o" }
     swap(&s.name, &s.other)
     assert(s.name == "o" && s.other == "n", "swap exchanges two fields")
-    let old = replace(&s.name, "new".copy())
+    let old = replace(&s.name, "new")
     assert(old == "o" && s.name == "new", "replace returns what the place held")
     let mut xs = [string][]
-    xs.push("first".copy())
-    let was = replace(&xs[0], "second".copy())
+    xs.push("first")
+    let was = replace(&xs[0], "second")
     assert(was == "first" && xs[0] == "second", "replace on an element")
 }
 
 @test fn option_take_and_replace() {
-    let mut s = Slot{ held: Some("x".copy()), name: "n".copy(), other: "o".copy() }
+    let mut s = Slot{ held: Some("x"), name: "n", other: "o" }
     let got = s.held.take() or "none"
     assert(got == "x", "take returns the payload")
     assert(s.held == None, "take leaves None")
     assert(s.held.take() == None, "take of None is None")
-    assert(s.held.replace("y".copy()) == None, "replace of None returns None")
-    let prev = s.held.replace("z".copy()) or "none"
+    assert(s.held.replace("y") == None, "replace of None returns None")
+    let prev = s.held.replace("z") or "none"
     assert(prev == "y", "replace returns the old payload")
     assert((s.held.take() or "none") == "z", "and leaves the new one")
-    let h = ref mut Slot{ held: Some("h".copy()), name: "n".copy(), other: "o".copy() }
+    let h = ref mut Slot{ held: Some("h"), name: "n", other: "o" }
     let through = h.held.take() or "none"
     assert(through == "h" && h.held == None, "take through a ref mut handle")
 }
@@ -512,7 +512,7 @@ fn pattern(len: int, salt: u64) -> string {
             let mut sb = ""
             sb.push("0123456789abcdef0123456789abcdef")
             sb.push(text[at..at + k])
-            sb.push(text[at..at + k].copy())
+            sb.push(text[at..at + k])
             sb.push("|")
             let got = sb
             assert(got.len() == 33 + 2 * k && got[32..32 + k] == text[at..at + k] && got[32 + k..32 + 2 * k] == text[at..at + k] && got[32 + 2 * k] == 124, f"push of {k} bytes at {at}")

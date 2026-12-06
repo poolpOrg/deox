@@ -72,7 +72,7 @@ fn load_tokenizer(g: Gguf) -> Result[Tokenizer, string] {
             continue
         }
         let p = decode_piece(tokens[i], runes)?
-        if !ids.contains(p) { ids.insert(p.copy(), i) }
+        if !ids.contains(p) { ids.insert(p, i) }
         pieces.push(p)
     }
     let mut bytes = [int][]
@@ -157,14 +157,14 @@ fn words(s: string) -> List[string] {
                 end = if w < n && w - i > 1 { w - 1 } else { w }
             }
         }
-        out.push(s[i..end].copy())
+        out.push(s[i..end])
         i = end
     }
     return out
 }
 
 fn (t: Tokenizer) rank(a: int, b: int) -> int? {
-    return t.ranks.get((a as u64) * (t.pieces.len() as u64) + (b as u64)).copy()
+    return t.ranks.get((a as u64) * (t.pieces.len() as u64) + (b as u64))
 }
 
 fn (t: Tokenizer) encode(s: string) -> List[int] {
@@ -212,5 +212,5 @@ fn (t: Tokenizer) encode(s: string) -> List[int] {
 
 fn (t: Tokenizer) decode(id: int) -> string {
     if id >= t.pieces.len() || t.control[id] { return "" }
-    return t.pieces[id].copy()
+    return t.pieces[id]
 }

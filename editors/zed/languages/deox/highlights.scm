@@ -29,14 +29,14 @@
 ; The numeric and built-in types, also where they convert: u8(x), u32.max.
 ((type_identifier) @type.builtin
   (#any-of? @type.builtin
-    "int"
+    "int" "float"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
     "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes"))
 
 ((identifier) @type.builtin
   (#any-of? @type.builtin
-    "int"
+    "int" "float"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
     "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes"))
@@ -104,7 +104,7 @@
 ((call_expression
   function: (identifier) @type.builtin)
   (#any-of? @type.builtin
-    "int"
+    "int" "float"
     "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128"
     "f32" "f64" "f16" "bf16" "bool" "rune" "string" "bytes"))

@@ -1168,6 +1168,11 @@ one of these features names its chapter.
 - [Arenas](chapters/arenas.md): values made together and released
   together, with no count and no collector, for trees and graphs that
   live and die at once.
+- [Effects](chapters/effects.md): `@noalloc`, `@nopanic`, `@noblock`
+  and `@realtime`, promises checked through everything a function
+  reaches.
+- [GPU kernels](chapters/kernels.md): `@kernel` functions a GPU runs
+  over buffers, checked like any function.
 - [Binary layout](chapters/layout.md): `@bits`, `@wire` and `@mmio`
   structs, whose layout is the declaration's, for hardware words,
   network formats and device registers.

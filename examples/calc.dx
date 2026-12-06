@@ -104,10 +104,10 @@ fn lex(src: string) -> Result[List[Token], CalcError] {
                 while i < src.len() && is_digit(src[i]) { i += 1 }
             }
             let text = src[start..i]
-            Tok.Num(strings.parse_float(text) or return Err(Unexpected(pos: start, found: text.copy(), wanted: "a number")))
+            Tok.Num(strings.parse_float(text) or return Err(Unexpected(pos: start, found: text, wanted: "a number")))
         } else if is_letter(c) {
             while i < src.len() && (is_letter(src[i]) || is_digit(src[i])) { i += 1 }
-            Tok.Name(src[start..i].copy())
+            Tok.Name(src[start..i])
         } else {
             let wide = (c == '<' || c == '>' || c == '=') && i + 1 < src.len() && src[i + 1] == '='
             i += if wide { 2 } else { 1 }
@@ -127,7 +127,7 @@ fn lex(src: string) -> Result[List[Token], CalcError] {
                 _   => return Err(BadChar(pos: start, c: c))
             }
         }
-        out.push(Token{ tok: tok, pos: start, text: src[start..i].copy() })
+        out.push(Token{ tok: tok, pos: start, text: src[start..i] })
     }
     out.push(Token{ tok: End, pos: src.len(), text: "the end of the line" })
     return Ok(out)
@@ -149,7 +149,7 @@ fn (p: Parser) tok() -> borrow Tok {
 
 fn (p: Parser) unexpected(wanted: string) -> CalcError {
     let t = p.peek()
-    return Unexpected(pos: t.pos, found: t.text.copy(), wanted: wanted.copy())
+    return Unexpected(pos: t.pos, found: t.text, wanted: wanted)
 }
 
 // finish checks that the whole line was used.
@@ -171,7 +171,7 @@ fn power(op: Op) -> (int, int) {
 
 fn (p: mut Parser) primary() -> Result[ref Expr, CalcError] {
     let pos = p.peek().pos
-    let tok = p.tok().copy()
+    let tok = p.tok()
     match own tok {
         Num(v)     => { p.at += 1; return Ok(ref Num(v)) }
         // Unary minus binds tighter than * and looser than ^: -2^2 is -4.
@@ -262,7 +262,7 @@ fn builtin(name: string, args: List[f64], pos: int) -> Result[f64, CalcError]? {
         _              => return None
     }
     if args.len() != want {
-        return Some(Err(Arity(pos: pos, name: name.copy(), want: want, got: args.len())))
+        return Some(Err(Arity(pos: pos, name: name, want: want, got: args.len())))
     }
     let a = args.get(0) or 0.0
     let b = args.get(1) or 0.0
@@ -286,21 +286,21 @@ fn eval(e: ref Expr, s: Session, locals: Map[string, f64], depth: int) -> Result
         Neg(x)                 => return Ok(-eval(x, s, locals, depth)?)
         Var(name, pos)         => {
             if let Some(v) = locals.get(name) { return Ok(v) }
-            return Ok(s.vars.get(name) or return Err(Unbound(pos: pos, name: name.copy())))
+            return Ok(s.vars.get(name) or return Err(Unbound(pos: pos, name: name)))
         }
         Bin(op, lhs, rhs, pos) => return apply(op, eval(lhs, s, locals, depth)?, eval(rhs, s, locals, depth)?, pos)
         Call(name, args, pos)  => {
             let mut values = [f64][]
             for a in args { values.push(eval(a, s, locals, depth)?) }
             if let Some(r) = builtin(name, values, pos) { return r }
-            let f = s.funcs.get(name) or return Err(NoFunction(pos: pos, name: name.copy()))
+            let f = s.funcs.get(name) or return Err(NoFunction(pos: pos, name: name))
             if f.params.len() != values.len() {
-                return Err(Arity(pos: pos, name: name.copy(), want: f.params.len(), got: values.len()))
+                return Err(Arity(pos: pos, name: name, want: f.params.len(), got: values.len()))
             }
-            if depth >= max_depth { return Err(TooDeep(pos: pos, name: name.copy())) }
+            if depth >= max_depth { return Err(TooDeep(pos: pos, name: name)) }
             let mut frame = [string, f64]{}
             for i in 0..values.len() {
-                frame.insert((f.params.get(i) or "").copy(), values.get(i) or 0.0)
+                frame.insert((f.params.get(i) or ""), values.get(i) or 0.0)
             }
             return eval(f.body, s, frame, depth + 1)
         }
@@ -330,19 +330,19 @@ fn run_line(s: mut Session, line: string) -> Result[string, CalcError] {
     match head {
         Var(name, _)        => {
             let v = eval(body, s, [string, f64]{}, 0)?
-            s.vars.insert(name.copy(), v)
+            s.vars.insert(name, v)
             return Ok(f"{name} = {v:.10g}")
         }
         Call(name, args, _) => {
             let mut params = [string][]
             for a in args {
                 match a {
-                    Var(param, _) => params.push(param.copy())
+                    Var(param, _) => params.push(param)
                     _             => return Err(BadTarget(at))
                 }
             }
             let shown = f"{name}({strings.join(params, ", ")}) defined"
-            s.funcs.insert(name.copy(), Func{ params: params, body: body })
+            s.funcs.insert(name, Func{ params: params, body: body })
             return Ok(shown)
         }
         _                   => return Err(BadTarget(at))

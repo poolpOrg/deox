@@ -138,6 +138,11 @@ main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
 .term-bar i { width: 13px; height: 13px; border: var(--px) solid var(--rule); background: var(--card); display: inline-block; }
 .term-bar i:nth-child(2), .term-bar i:nth-child(3) { display: none; }
 .term-bar span { margin: 0 auto; padding: 0 10px; background: var(--card); font-weight: 600; }
+.term-bar .tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; background: none; }
+.term-bar .tabs span { display: contents; }
+.tab { font: inherit; font-weight: 600; color: var(--ink); background: var(--card); border: 0; padding: 0 10px; cursor: pointer; }
+.tab:not(.on) { color: var(--dim); font-weight: 400; text-decoration: underline dotted; }
+.tab:focus-visible { outline: 2px solid var(--accent); }
 .term-body { margin: 0; padding: 18px 20px; min-height: 250px; font-family: var(--mono); font-size: 15px; white-space: pre-wrap; overflow-x: auto; background: var(--code-bg); }
 .term-body .p { color: var(--dim); }
 .cursor { animation: blink 1.2s steps(1) infinite; }

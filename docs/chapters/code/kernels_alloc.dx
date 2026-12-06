@@ -1,0 +1,8 @@
+@kernel fn collect(i: int, xs: []f32, ys: mut []f32) {
+    let mut seen = [f32][]
+    seen.push(xs[i])
+    ys[i] = seen[0]
+}
+
+fn main() {
+}

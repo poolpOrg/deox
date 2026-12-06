@@ -24,7 +24,7 @@ struct Holiday {
 }
 
 fn on(year: int, month: int, day: int, name: string) -> Holiday {
-    return Holiday{ day: time.day(year, month, day) or panic("target: no such day"), name: name.copy() }
+    return Holiday{ day: time.day(year, month, day) or panic("target: no such day"), name: name }
 }
 
 fn holidays(year: int) -> List[Holiday] {

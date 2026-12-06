@@ -16,6 +16,13 @@
 // does not in a way a program handles. They are methods, not
 // operators, since an operator returns its value alone.
 //
+// The kernels are recorded, not waited for one by one (gpu.Device's
+// later()): the device runs them together, in order, when a tensor is
+// read, by to_host, or when 64 are recorded. An error the device has
+// while it runs them is that read's, and flush() submits them at once,
+// for a program that wants the error, or the time, at a point it
+// chose.
+//
 // f32, f16 and bf16 elements. A buffer holds words: an f32 each, or two
 // f16s or bf16s, which an operation widens to f32 exactly, computes on
 // with the f32 kernels and rounds back once, as tensor.Tensor's
@@ -79,7 +86,9 @@ pub fn upload[T: numeric](dev: gpu.Device, t: tensor.Tensor[T]) -> Result[Tensor
     }
     if words.len() == 0 { return Err(gpu.Error.Empty) }
     let buf = dev.upload(words[..])?
-    return Ok(Tensor[T]{ dims: to_list(t.shape()), buf: buf, dev: dev.copy() })
+    // The tensor's operations are recorded, and submitted together at
+    // a read (docs/tensors.md, step 21).
+    return Ok(Tensor[T]{ dims: to_list(t.shape()), buf: buf, dev: dev.later() })
 }
 
 // The bits of each of xs, two to a word, the first in the low half.
@@ -93,7 +102,13 @@ fn pack[T: numeric](words: mut List[u32], xs: []T, bits: fn(T) -> u32) {
     }
 }
 
-/// A copy of the tensor on the host.
+/// Submits the operations recorded on the tensor's device and waits for
+/// them: an error of one of them is returned here. to_host does it
+/// too.
+pub fn (t: Tensor[T]) flush() -> Result[(), gpu.Error] => t.dev.flush()
+
+/// A copy of the tensor on the host, once the operations recorded on
+/// its device have run: an error of one of them is returned here.
 pub fn (t: Tensor[T]) to_host() -> Result[tensor.Tensor[T], gpu.Error] {
     let words = t.buf.read()?
     let n = count(t.dims[..])
@@ -349,7 +364,7 @@ pub struct Backend[T: numeric] {
 }
 
 /// The backend of tensors on dev.
-pub fn backend[T: numeric](dev: gpu.Device) -> Backend[T] => Backend[T]{ dev: dev.copy() }
+pub fn backend[T: numeric](dev: gpu.Device) -> Backend[T] => Backend[T]{ dev: dev.later() }
 
 /// A copy of t on the backend's device.
 pub fn (b: Backend[T]) upload(t: tensor.Tensor[T]) -> Result[Tensor[T], gpu.Error] {

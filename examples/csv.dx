@@ -131,7 +131,7 @@ fn (t: Table) column(name: string) -> Result[int, CsvError] {
     for i in 0..t.header.len() {
         if (t.header.get(i) or "") == name { return Ok(i) }
     }
-    return Err(NoColumn(name.copy()))
+    return Err(NoColumn(name))
 }
 
 fn cell(row: List[string], col: int) -> borrow string => row.get(col) or ""
@@ -165,13 +165,13 @@ fn same(a: string, b: string, numeric: bool) -> bool {
 
 fn filter(t: mut Table, cond: string) -> Result[(), CsvError] {
     let parts = strings.split_n(cond, "=", 2)
-    if parts.len() != 2 || (parts.get(0) or "").len() == 0 { return Err(BadFilter(cond.copy())) }
+    if parts.len() != 2 || (parts.get(0) or "").len() == 0 { return Err(BadFilter(cond)) }
     let col = t.column(parts.get(0) or "")?
     let want = parts.get(1) or ""
     let numeric = t.numeric(col)
     let mut rows = [List[string]][]
     for row in t.rows {
-        if same(cell(row, col), want, numeric) { rows.push(row.copy()) }
+        if same(cell(row, col), want, numeric) { rows.push(row) }
     }
     t.rows = rows
     return Ok
@@ -186,19 +186,19 @@ fn count_by(t: Table, name: string) -> Result[Table, CsvError] {
     for row in t.rows {
         let key = cell(row, col)
         if !counts.update(key, fn(n) { n += 1 }) {
-            order.push(key.copy())
-            counts[key.copy()] = 1
+            order.push(key)
+            counts[key] = 1
         }
     }
     let mut rows = [List[string]][]
     for key in order {
         let mut row = [string][]
-        row.push(key.copy())
+        row.push(key)
         row.push(f"{counts.get(key) or 0}")
         rows.push(row)
     }
     let mut header = [string][]
-    header.push(name.copy())
+    header.push(name)
     header.push("count")
     return Ok(Table{ header: header, rows: rows })
 }
@@ -217,7 +217,7 @@ fn sort(t: mut Table, name: string, desc: bool) -> Result[(), CsvError] {
         return before(a, b, numeric) != desc
     })
     let mut rows = [List[string]][]
-    for i in order { rows.push((t.rows.get(i) or panic("csv: row index")).copy()) }
+    for i in order { rows.push((t.rows.get(i) or panic("csv: row index"))) }
     t.rows = rows
     return Ok
 }
@@ -232,7 +232,7 @@ fn pick(t: Table, names: string) -> Result[Table, CsvError] {
     let mut rows = [List[string]][]
     for row in t.rows {
         let mut picked = [string][]
-        for c in cols { picked.push(cell(row, c).copy()) }
+        for c in cols { picked.push(cell(row, c)) }
         rows.push(picked)
     }
     return Ok(Table{ header: header, rows: rows })

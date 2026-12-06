@@ -173,7 +173,7 @@ fn pos_text(src: string, at: int) -> string {
 
 fn fail[T](src: string, at: int, msg: string) -> T! {
     let (l, c) = line_col(src, at)
-    return Err(Grammar(line: l, col: c, msg: msg.copy()))
+    return Err(Grammar(line: l, col: c, msg: msg))
 }
 
 fn is_name_start(c: u8) -> bool => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
@@ -205,7 +205,7 @@ fn (p: mut Parser) name() -> string? {
     if p.at_end() || !is_name_start(p.peek()) { return None }
     let start = p.pos
     while !p.at_end() && is_name_byte(p.peek()) { p.pos += 1 }
-    return Some(p.src[start..p.pos].copy())
+    return Some(p.src[start..p.pos])
 }
 
 // Whether a rule starts at pos: a name, then `<-`.
@@ -273,7 +273,7 @@ fn (p: mut Parser) literal() -> ref Expr! {
         if c == quote { break }
         if c == '\\' { sb.push_byte(p.escape(false)?) } else { sb.push_byte(c) }
     }
-    let desc = p.src[open..p.pos].copy()
+    let desc = p.src[open..p.pos]
     return Ok(ref Lit(text: sb, desc: desc))
 }
 
@@ -308,7 +308,7 @@ fn (p: mut Parser) class() -> ref Expr! {
     if negate {
         for b in 0..bits.len() { bits[b] = !bits[b] }
     }
-    let desc = p.src[open..p.pos].copy()
+    let desc = p.src[open..p.pos]
     return Ok(ref Set(bits: bits, desc: desc))
 }
 
@@ -416,7 +416,7 @@ fn (p: mut Parser) item() -> ref Expr! {
     }
     if stacked > 1 { p.depth -= stacked - 1 }
     if let Some(n) = not { e = ref Pred(inner: e, not: n) }
-    if let Some(l) = label { e = ref Label(name: l.copy(), inner: e, at: at) }
+    if let Some(l) = label { e = ref Label(name: l, inner: e, at: at) }
     return Ok(e)
 }
 
@@ -450,7 +450,7 @@ fn (p: mut Parser) choice() -> ref Expr! {
 }
 
 fn parse_rules(src: string) -> List[Rule]! {
-    let mut p = Parser{ src: src.copy(), pos: 0, depth: 0 }
+    let mut p = Parser{ src: src, pos: 0, depth: 0 }
     let mut rules = [Rule][]
     loop {
         p.skip()
@@ -516,7 +516,7 @@ fn undefined(src: string, rules: List[Rule], name: string, at: int, caller: stri
         let d = distance(name, r.name)
         if d < best_d {
             best_d = d
-            best = r.name.copy()
+            best = r.name
         }
     }
     let fix = if best.len() > 0 { f"did you mean {best}?" } else { f"define it as {name} <- ..." }
@@ -629,7 +629,7 @@ fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr
                 return fail(src, xat, f"the operator at {pos_text(src, xat)} can match nothing; an operator of %prec must consume input")
             }
             let (text, desc) = match x {
-                Lit(t, d) => (t.copy(), d.copy())
+                Lit(t, d) => (t, d)
                 _         => ("", "")
             }
             if text == "" { continue }
@@ -656,7 +656,7 @@ fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr
 // through nested sequences and ?, not through a choice or a repetition.
 fn seq_labels(e: ref Expr, out: mut List[(string, int)]) {
     match e {
-        Label(name, _, at) => out.push((name.copy(), at))
+        Label(name, _, at) => out.push((name, at))
         Seq(items)         => { for x in items { seq_labels(x, &out) } }
         Rep(inner, op, _)  => { if op == '?' { seq_labels(inner, &out) } }
         _                  => { }
@@ -840,7 +840,7 @@ fn (c: mut Compiler) desc(d: string) -> int {
     for i in 0..c.descs.len() {
         if (c.descs.get(i) or "") == d { return i }
     }
-    c.descs.push(d.copy())
+    c.descs.push(d)
     return c.descs.len() - 1
 }
 
@@ -848,7 +848,7 @@ fn (c: mut Compiler) label(name: string) -> int {
     for i in 0..c.labels.len() {
         if (c.labels.get(i) or "") == name { return i as int }
     }
-    c.labels.push(name.copy())
+    c.labels.push(name)
     return c.labels.len() as int - 1
 }
 
@@ -865,9 +865,9 @@ fn (c: mut Compiler) call(rules: List[Rule], r: int, label: int) {
 
 fn (c: mut Compiler) compile(rules: List[Rule], e: ref Expr) {
     match e {
-        Lit(text, desc)          => { if text.len() > 0 { discard c.emit(Str(text: text.copy(), desc: c.desc(desc))) } }
+        Lit(text, desc)          => { if text.len() > 0 { discard c.emit(Str(text: text, desc: c.desc(desc))) } }
         Set(bits, desc)          => {
-            c.sets.push(bits.copy())
+            c.sets.push(bits)
             let s = c.sets.len() - 1
             discard c.emit(Set(set: s, desc: c.desc(desc)))
         }
@@ -1017,7 +1017,7 @@ pub fn compile(grammar: string) -> Grammar! {
     for r in rules { check_reps(grammar, rules, nul, r.body)? }
     check_left_recursion(grammar, rules, nul)?
     let mut names = [string][]
-    for r in rules { names.push(r.name.copy()) }
+    for r in rules { names.push(r.name) }
     let mut c = Compiler{ insts: [Inst][], labels: [string][], sets: [List[bool]][], descs: [string][], rule: 0, nrules: rules.len(), levels: [int][] }
     // The start rule's node is the root, silent or not, and the input
     // must end where it does.
@@ -1121,7 +1121,7 @@ fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[b
         }
         Label(name, _, _)   => {
             let mut xs = [Shape][]
-            xs.push(Shape{ label: name.copy(), min: 1, max: 1 })
+            xs.push(Shape{ label: name, min: 1, max: 1 })
             xs
         }
         Prec(operand, _, _) => {
@@ -1138,17 +1138,17 @@ fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[b
 
 // xs then ys: the counts add up.
 fn both(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
-    let mut out = xs.copy()
+    let mut out = xs
     for y in ys {
         let i = find_shape(out, y.label)
         if i < 0 {
-            out.push(y.copy())
+            out.push(y)
         } else {
             let (lo, hi) = match out.get(i as int) {
                 Some(x) => (x.min, x.max)
                 None    => (0, 0)
             }
-            out[i as int] = Shape{ label: y.label.copy(), min: cap(lo + y.min), max: cap(hi + y.max) }
+            out[i as int] = Shape{ label: y.label, min: cap(lo + y.min), max: cap(hi + y.max) }
         }
     }
     return out
@@ -1160,23 +1160,23 @@ fn either(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
     for x in xs {
         let j = find_shape(ys, x.label)
         if j < 0 {
-            out.push(Shape{ label: x.label.copy(), min: 0, max: x.max })
+            out.push(Shape{ label: x.label, min: 0, max: x.max })
         } else {
             let y = ys.get(j as int) or panic("shape")
             let lo = if x.min < y.min { x.min } else { y.min }
             let hi = if x.max > y.max { x.max } else { y.max }
-            out.push(Shape{ label: x.label.copy(), min: lo, max: hi })
+            out.push(Shape{ label: x.label, min: lo, max: hi })
         }
     }
     for y in ys {
-        if find_shape(xs, y.label) < 0 { out.push(Shape{ label: y.label.copy(), min: 0, max: y.max }) }
+        if find_shape(xs, y.label) < 0 { out.push(Shape{ label: y.label, min: 0, max: y.max }) }
     }
     return out
 }
 
 fn optional_shape(xs: List[Shape]) -> List[Shape] {
     let mut out = [Shape][]
-    for x in xs { out.push(Shape{ label: x.label.copy(), min: 0, max: x.max }) }
+    for x in xs { out.push(Shape{ label: x.label, min: 0, max: x.max }) }
     return out
 }
 
@@ -1184,7 +1184,7 @@ fn optional_shape(xs: List[Shape]) -> List[Shape] {
 fn repeat(xs: List[Shape], once: bool) -> List[Shape] {
     let mut out = [Shape][]
     for x in xs {
-        out.push(Shape{ label: x.label.copy(), min: if once { x.min } else { 0 }, max: if x.max > 0 { many_times } else { 0 } })
+        out.push(Shape{ label: x.label, min: if once { x.min } else { 0 }, max: if x.max > 0 { many_times } else { 0 } })
     }
     return out
 }
@@ -1193,14 +1193,14 @@ fn repeat(xs: List[Shape], once: bool) -> List[Shape] {
 // panic that lists the rules there are.
 fn (g: Grammar) shape_of(rule: string) -> List[Shape] {
     for i in 0..g.rules.len() {
-        if (g.rules.get(i) or "") == rule { return (g.shapes.get(i) or panic("shape")).copy() }
+        if (g.rules.get(i) or "") == rule { return (g.shapes.get(i) or panic("shape")) }
     }
     panic(f"peg: the grammar has no rule {rule}; check names one of {one_of(g.rules)}")
 }
 
 /// The names of the grammar's rules, in the order they are written; the
 /// first is where a parse starts.
-pub fn (g: Grammar) rule_names() -> List[string] => g.rules.copy()
+pub fn (g: Grammar) rule_names() -> List[string] => g.rules
 
 // ---------------------------------------------------------------------
 // The machine
@@ -1377,7 +1377,7 @@ pub fn (g: Grammar) parse(text: string, max_depth: int = default_depth, max_step
         if pc < 0 {
             let (line, col) = line_col(text, m.far)
             let mut expected = [string][]
-            for d in m.expected { expected.push((g.descs.get(d) or "").copy()) }
+            for d in m.expected { expected.push((g.descs.get(d) or "")) }
             return Err(Syntax(at: m.far, line: line, col: col, expected: expected, found: quoted_at(text, m.far)))
         }
     }
@@ -1438,7 +1438,7 @@ fn (g: Grammar) tree(log: List[Event]) -> Tree {
             nodes[i].end = ev.pos
         }
     }
-    return Tree{ nodes: nodes, rules: g.rules.copy(), labels: g.labels.copy() }
+    return Tree{ nodes: nodes, rules: g.rules, labels: g.labels }
 }
 
 /// The root node: the start rule's.
@@ -1452,14 +1452,14 @@ pub fn (t: Tree) len() -> int => t.nodes.len()
 pub fn (t: Tree) rule(n: int) -> string {
     let r = (t.nodes.get(n) or panic("peg: no such node")).rule
     if r < 0 { return "" }
-    return (t.rules.get(r as int) or "").copy()
+    return (t.rules.get(r as int) or "")
 }
 
 /// The label node n was given, or "".
 pub fn (t: Tree) label(n: int) -> string {
     let l = (t.nodes.get(n) or panic("peg: no such node")).label
     if l < 0 { return "" }
-    return (t.labels.get(l as int) or "").copy()
+    return (t.labels.get(l as int) or "")
 }
 
 /// The bytes of the input node n spans, as offsets: start, end.
@@ -1471,12 +1471,12 @@ pub fn (t: Tree) span(n: int) -> (int, int) {
 /// The text of the input node n spans. input is the text parsed.
 pub fn (t: Tree) text(n: int, input: string) -> string {
     let (s, e) = t.span(n)
-    return input[s..e].copy()
+    return input[s..e]
 }
 
 /// The children of node n, in the order they matched.
 pub fn (t: Tree) children(n: int) -> List[int] {
-    return (t.nodes.get(n) or panic("peg: no such node")).children.copy()
+    return (t.nodes.get(n) or panic("peg: no such node")).children
 }
 
 /// The first child of node n with the label, if there is one.

@@ -20,8 +20,8 @@ struct Wide {
     let before = live_boxes()
     let ch = chan ref Leaf(64)
     let done = chan int(1)
-    let rx = ch.copy()
-    let out = done.copy()
+    let rx = ch
+    let out = done
     g.start(fn() {
         let mut sum = 0
         for leaf in rx { sum += leaf.a + leaf.b }
