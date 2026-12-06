@@ -14,7 +14,7 @@ import "strings"
 let funcs = ["dct", "idct", "dst", "idst"]
 
 // The case's seed, as scripts/dctref.py's seed.
-fn dct_seed(func: string, typ: size, norm: string, n: size) -> u64 {
+fn dct_seed(func: string, typ: int, norm: string, n: int) -> u64 {
     let mut f: u64 = 0
     for i in 0..funcs.len() {
         if funcs[i] == func { f = i as u64 }
@@ -24,14 +24,14 @@ fn dct_seed(func: string, typ: size, norm: string, n: size) -> u64 {
     return 4398046511104 + n as u64 * 64 + code
 }
 
-fn dct_input(func: string, typ: size, norm: string, n: size) -> List[f64] {
+fn dct_input(func: string, typ: int, norm: string, n: int) -> List[f64] {
     let mut g = Lcg{ s: dct_seed(func, typ, norm, n) }
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(g.next()) }
     return out
 }
 
-fn kind_of(typ: size) -> Kind {
+fn kind_of(typ: int) -> Kind {
     if typ == 2 { return Kind.II }
     if typ == 3 { return Kind.III }
     panic(f"no type {typ} yet")
@@ -53,7 +53,7 @@ fn run_case(func: string, xs: []f64, kind: Kind, norm: Norm) -> List[f64] {
 fn rms_of_values(w: []string) -> f64 {
     let mut s = 0.0
     let mut c = 0.0
-    let mut i: size = 4
+    let mut i: int = 4
     while i < w.len() {
         let v = number(w[i + 1])
         s += v * v
@@ -80,7 +80,7 @@ fn rms_of_values(w: []string) -> f64 {
         // 32, and twelve spread over it above.
         let rms = rms_of_values(w[..])
         let scale = eps64 * (if rms == 0.0 { 1.0 } else { rms }) * logn(n)
-        let mut i: size = 4
+        let mut i: int = 4
         while i < w.len() {
             let k = int_of(w[i])
             let e = math.abs(ys[k] - number(w[i + 1])) / scale
@@ -97,10 +97,10 @@ fn rms_of_values(w: []string) -> f64 {
     print(f"dct/dst: {cases} cases, worst {worst} ({worst_at})")
 }
 
-fn lengths_to(top: size) -> List[size] {
-    let mut out = List[size]()
-    for n in (1 as size)..top { out.push(n) }
-    for n in [1000, 1009, 4096, 65537] { out.push(n as size) }
+fn lengths_to(top: int) -> List[int] {
+    let mut out = [int][]
+    for n in (1 as int)..top { out.push(n) }
+    for n in [1000, 1009, 4096, 65537] { out.push(n as int) }
     return out
 }
 
@@ -147,8 +147,8 @@ fn lengths_to(top: size) -> List[size] {
 @test fn sine_is_the_cosine_bits() {
     for n in lengths_to(130) {
         let xs = reals(n, 1)
-        let mut alt = List[f64]()
-        let mut rev = List[f64]()
+        let mut alt = [f64][]
+        let mut rev = [f64][]
         for j in 0..n {
             alt.push(if j % 2 == 1 { -xs[j] } else { xs[j] })
             rev.push(xs[n - 1 - j])
@@ -171,7 +171,7 @@ fn lengths_to(top: size) -> List[size] {
 // cosines, computed from the same roots.
 @test fn cosine_impulses() {
     let mut worst = 0.0
-    for n in (1 as size)..64 {
+    for n in (1 as int)..64 {
         for j in 0..n {
             let mut xs = List[f64].filled(n, 0.0)
             xs[j] = 1.0
@@ -193,10 +193,10 @@ fn lengths_to(top: size) -> List[size] {
 
 @test fn cosine_single_precision() {
     let mut worst = 0.0
-    for n in (1 as size)..300 {
+    for n in (1 as int)..300 {
         let xs = reals(n, 1)
-        let mut x32 = List[f32]()
-        let mut x64 = List[f64]()
+        let mut x32 = [f32][]
+        let mut x64 = [f64][]
         for x in xs {
             x32.push(x as f32)
             x64.push((x as f32) as f64)
@@ -232,9 +232,9 @@ fn lengths_to(top: size) -> List[size] {
 // every target and under both backends.
 @test fn cosine_same_bits_everywhere() {
     let mut h: u64 = 14695981039346656037
-    let mut lengths = List[size]()
-    for n in (1 as size)..65 { lengths.push(n) }
-    for n in [127, 1000, 1009, 4096, 6000] { lengths.push(n as size) }
+    let mut lengths = [int][]
+    for n in (1 as int)..65 { lengths.push(n) }
+    for n in [127, 1000, 1009, 4096, 6000] { lengths.push(n as int) }
     for n in lengths {
         let xs = reals(n, 1)
         for kind in [Kind.II, Kind.III] {
