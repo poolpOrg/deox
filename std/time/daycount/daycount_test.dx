@@ -9,7 +9,7 @@ fn show(r: Result[Fraction, DayCountError]) -> string {
 
 fn of(c: Convention, a: string, b: string) -> string => show(c.fraction(day(a), day(b)))
 
-fn near(x: f64, y: f64) -> bool {
+fn near(x: float, y: float) -> bool {
     let d = x - y
     return d < 1e-11 && d > -1e-11
 }

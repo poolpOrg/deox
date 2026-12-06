@@ -80,15 +80,15 @@ fn main() {
     let mut acct = Account{ owner: "ada", balance: 100 }
     for line in ["deposit 50", "withdraw 500", "withdraw ten", "rename grace", "audit", "close"] {
         match run(&acct, line) {
-            Ok(_)  => print(f"{line}: ok, {acct.describe()}")
-            Err(e) => print(f"{line}: {e.message()}")
+            Ok(_)  => println(f"{line}: ok, {acct.describe()}")
+            Err(e) => println(f"{line}: {e.message()}")
         }
     }
 
     let missing: Option[int] = None
     let n = missing or 7
     if let Some(v) = strings.parse_int("42") {
-        print(f"parsed {v}, default {n}")
+        println(f"parsed {v}, default {n}")
     }
 }
 ```
@@ -189,19 +189,19 @@ fn add_item(o: mut Order, price: Money) {
 }
 
 fn main() {
-    print(f"{describe(200)}, {describe(302)}, {describe(500)}, {describe(418)}")
+    println(f"{describe(200)}, {describe(302)}, {describe(500)}, {describe(418)}")
 
     let coffee = Money{ cents: 350 }
     let tip = Money{ cents: 50 }
-    print(f"{coffee + tip} and back: {coffee + tip + -tip}")
+    println(f"{coffee + tip} and back: {coffee + tip + -tip}")
 
     let mut order = Order.Cancelled
     add_item(&order, coffee)
     add_item(&order, tip)
     if let Open(items, total) = order {
-        print(f"{items} items, {total}")
+        println(f"{items} items, {total}")
     }
-    print(f"an i8 holds {i8.min} to {i8.max}")
+    println(f"an i8 holds {i8.min} to {i8.max}")
 }
 ```
 

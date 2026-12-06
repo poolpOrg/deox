@@ -8,5 +8,5 @@ fn count(n: own Names) -> int => (n as List[string]).len() as int
 fn main() {
     let empty = [string][] as Names
     let two = [string]["a", "b"] as Names
-    print(f"{count(empty)} {count(two)}")
+    println(f"{count(empty)} {count(two)}")
 }

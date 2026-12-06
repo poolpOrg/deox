@@ -26,19 +26,19 @@ struct Conn {
     name: string
 }
 
-fn (c: own Conn) drop() => print(f"closed {c.name}")
+fn (c: own Conn) drop() => println(f"closed {c.name}")
 
-fn finish(c: own Conn) => print(f"closing {c.name}")
+fn finish(c: own Conn) => println(f"closing {c.name}")
 
 fn main() {
     let c = Conn{ name: "db" }
     finish(c)
-    print(c.name)
+    println(c.name)
 }
 ```
 
 ```text error
-code/07_moved.dx:12:11: c was moved at line 11 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 11 instead (pass it without own), or restructure so that the move is its last use
+code/07_moved.dx:12:13: c was moved at line 11 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 11 instead (pass it without own), or restructure so that the move is its last use
 1 error(s)
 ```
 
@@ -60,7 +60,7 @@ fn add_header(buf: mut string, key: string, value: string) => buf.push(f"{key}: 
 fn main() {
     let mut buf = ""
     add_header(buf, "Host", "example.org")
-    print(buf)
+    println(buf)
 }
 ```
 
@@ -94,17 +94,17 @@ fn longest(first: string, rest: ..string) -> int {
 }
 
 fn main() {
-    print(banner("defaults"))
-    print(banner("narrow", 10))
-    print(banner("named", fill: "="))
+    println(banner("defaults"))
+    println(banner("narrow", 10))
+    println(banner("named", fill: "="))
 
     let home = "/home/ada"
     let project = "notes"
-    print(path.join(home, project, "todo.txt"))
-    print(f"{home} and {project} are still here")
+    println(path.join(home, project, "todo.txt"))
+    println(f"{home} and {project} are still here")
 
     let words = ["a", "list", "spread"]
-    print(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
+    println(f"{longest("one")} {longest("one", "three")} {longest("", ..words)}")
 }
 ```
 
@@ -142,7 +142,7 @@ fn main() {
     for i in 0..10 {
         total += i
     }
-    print(f"{total}")
+    println(f"{total}")
 }
 ```
 
@@ -172,7 +172,7 @@ fn main() {
     let mut words = [string][]
     words.push("borrow")
     words.push("own")
-    print(longest(words))
+    println(longest(words))
 }
 ```
 
@@ -188,7 +188,7 @@ struct View {
 fn main() {
     let data: [4]u8 = [1, 2, 3, 4]
     let v = View{ window: data[1..3] }
-    print(f"{v.window.len()}")
+    println(f"{v.window.len()}")
 }
 ```
 
@@ -215,7 +215,7 @@ fn main() {
             names.push("ada again")
         }
     }
-    print(f"{names.len()}")
+    println(f"{names.len()}")
 }
 ```
 
@@ -238,7 +238,7 @@ fn main() {
     let mut xs = [int][]
     xs.push(1)
     append_all(&xs, xs)
-    print(f"{xs.len()}")
+    println(f"{xs.len()}")
 }
 ```
 
@@ -256,7 +256,7 @@ import "os"
 
 fn main() {
     os.remove("/tmp/scratch.txt")
-    print("done")
+    println("done")
 }
 ```
 
@@ -280,7 +280,7 @@ fn label(c: Conn) -> string => f"{c.name} ({c.sent} sent)"
 fn send(c: mut Conn, msg: string) => c.sent += msg.len() as int
 
 // own: the function takes the value. The caller cannot use it afterwards.
-fn finish(c: own Conn) => print(f"closing {c.name}")
+fn finish(c: own Conn) => println(f"closing {c.name}")
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -> borrow string {
@@ -294,22 +294,22 @@ fn longest(words: List[string]) -> borrow string {
 fn main() {
     let mut c = Conn{ name: "db", sent: 0 }
     send(&c, "hello")
-    print(label(c))
+    println(label(c))
 
-    let spare = c.copy()  // an explicit copy: two values now
-    finish(c)             // c is gone
-    print(label(spare))   // spare is not
+    let spare = c.copy()   // an explicit copy: two values now
+    finish(c)              // c is gone
+    println(label(spare))  // spare is not
 
     let mut words = [string][]
     words.push("borrow")
     words.push("own")
     {
         let w = longest(words)  // a borrow of words, until the block ends
-        print(w)
+        println(w)
     }
     let kept = longest(words).copy()  // an owned string
     words.push("mut")                 // fine: nothing borrows words any more
-    print(f"{kept} is still here; {words.len()} words")
+    println(f"{kept} is still here; {words.len()} words")
 }
 ```
 

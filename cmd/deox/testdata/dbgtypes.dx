@@ -111,12 +111,12 @@ fn values() -> int {
     return sum + (half as f32 + brain as f32) as int + names.len() as int + shared2.x + node.value + p.x + pair.0 + (s.len() + empty.len() + sb.len()) as int
 }
 
-fn sender(c: own chan int) {
+fn sender(c: chan int) {
     c <- 1
     c <- 2  // blocks: nobody receives the second
 }
 
-fn receiver(c: own chan int) {
+fn receiver(c: chan int) {
     let v = <-c or 0
     println(f"{v}")
 }
@@ -125,7 +125,7 @@ fn sleeper() {
     time.sleep(time.seconds(3600))
 }
 
-fn chooser(a: own chan int, b: own chan int) {
+fn chooser(a: chan int, b: chan int) {
     select {
         v = <-a => println(f"a {v or 0}")
         v = <-b => println(f"b {v or 0}")
@@ -141,15 +141,15 @@ fn tasks() -> task.Group {
     // main drops main's copy without joining the tasks, which a core
     // file then shows parked.
     let g = task.group()
-    let f = full.copy()
+    let f = full
     let hold = g.copy()
-    g.start(fn() { if !hold.is_cancelled() { sender(f.copy()) } })
-    let q = quiet.copy()
-    g.start(fn() { receiver(q.copy()) })
+    g.start(fn() { if !hold.is_cancelled() { sender(f) } })
+    let q = quiet
+    g.start(fn() { receiver(q) })
     g.start(fn() { sleeper() })
-    let ca = a.copy()
-    let cb = b.copy()
-    g.start(fn() { chooser(ca.copy(), cb.copy()) })
+    let ca = a
+    let cb = b
+    g.start(fn() { chooser(ca, cb) })
     g.start(fn() {
         let held = <-quiet or 0
         println(f"{held}")

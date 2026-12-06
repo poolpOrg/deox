@@ -14,10 +14,10 @@ import "strings"
 let bn: int = 500
 let balpha = 0.02
 
-fn bk() -> f64 => balpha * ((bn + 1) * (bn + 1)) as f64
+fn bk() -> float => balpha * ((bn + 1) * (bn + 1)) as float
 
 // u at 2i, v at 2i + 1; u = 1 and v = 3 past both ends.
-fn bruss(t: f64, y: []f64, dy: mut []f64) {
+fn bruss(t: float, y: []float, dy: mut []float) {
     let k = bk()
     for i in 0..bn {
         let u = y[2 * i]
@@ -33,9 +33,9 @@ fn bruss(t: f64, y: []f64, dy: mut []f64) {
 
 // The pattern: row 2i has columns 2i - 2, 2i, 2i + 1 and 2i + 2, row
 // 2i + 1 columns 2i - 1, 2i, 2i + 1 and 2i + 3, those inside.
-fn bruss_pattern() -> sparse.Csr[f64] {
+fn bruss_pattern() -> sparse.Csr[float] {
     let n = 2 * bn
-    let mut b = sparse.builder[f64](n, n)
+    let mut b = sparse.builder[float](n, n)
     for i in 0..bn {
         if i > 0 { b.push(2 * i, 2 * i - 2, 1.0) }
         b.push(2 * i, 2 * i, 1.0)
@@ -50,7 +50,7 @@ fn bruss_pattern() -> sparse.Csr[f64] {
 }
 
 // The Jacobian's elements in the pattern's order, row by row.
-fn bruss_jac(t: f64, y: []f64, j: mut []f64) {
+fn bruss_jac(t: float, y: []float, j: mut []float) {
     let k = bk()
     let mut p: int = 0
     for i in 0..bn {
@@ -81,23 +81,23 @@ fn bruss_jac(t: f64, y: []f64, j: mut []f64) {
     }
 }
 
-fn bruss_y0() -> List[f64] {
-    let mut y = [f64][]
+fn bruss_y0() -> List[float] {
+    let mut y = [float][]
     for i in 0..bn {
-        let x = (i + 1) as f64 / (bn + 1) as f64
+        let x = (i + 1) as float / (bn + 1) as float
         y.push(1.0 + math.sin(2.0 * math.pi * x))
         y.push(3.0)
     }
     return y
 }
 
-fn rob(t: f64, y: []f64, dy: mut []f64) {
+fn rob(t: float, y: []float, dy: mut []float) {
     dy[0] = -0.04 * y[0] + 1e4 * y[1] * y[2]
     dy[1] = 0.04 * y[0] - 1e4 * y[1] * y[2] - 3e7 * y[1] * y[1]
     dy[2] = 3e7 * y[1] * y[1]
 }
 
-fn rob_jac(t: f64, y: []f64, j: mut []f64) {
+fn rob_jac(t: float, y: []float, j: mut []float) {
     j[0] = -0.04
     j[1] = 1e4 * y[2]
     j[2] = 1e4 * y[1]
@@ -109,12 +109,12 @@ fn rob_jac(t: f64, y: []f64, j: mut []f64) {
     j[8] = 0.0
 }
 
-fn van(t: f64, y: []f64, dy: mut []f64) {
+fn van(t: float, y: []float, dy: mut []float) {
     dy[0] = y[1]
     dy[1] = 1000.0 * (1.0 - y[0] * y[0]) * y[1] - y[0]
 }
 
-fn van_jac(t: f64, y: []f64, j: mut []f64) {
+fn van_jac(t: float, y: []float, j: mut []float) {
     j[0] = 0.0
     j[1] = 1.0
     j[2] = -2000.0 * y[0] * y[1] - 1.0
@@ -123,35 +123,35 @@ fn van_jac(t: f64, y: []f64, j: mut []f64) {
 
 struct BdfCase {
     name: string
-    rtol: f64
-    atol: f64
-    t1: f64
+    rtol: float
+    atol: float
+    t1: float
     n: int
     every: int
     steps: int
     nfev: int
     njev: int
     nlu: int
-    last: List[f64]
-    lines: List[List[f64]]
+    last: List[float]
+    lines: List[List[float]]
 }
 
-fn bnum(s: string) -> f64 => strings.parse_float(s) or panic(f"bdf.txt: not a number: {s}")
+fn bnum(s: string) -> float => strings.parse_float(s) or panic(f"bdf.txt: not a number: {s}")
 
 fn bdf_cases() -> List[BdfCase] {
     let mut out = [BdfCase][]
-    let mut c = BdfCase{ name: "", rtol: 0.0, atol: 0.0, t1: 0.0, n: 0, every: 1, steps: 0, nfev: 0, njev: 0, nlu: 0, last: [f64][], lines: [List[f64]][] }
+    let mut c = BdfCase{ name: "", rtol: 0.0, atol: 0.0, t1: 0.0, n: 0, every: 1, steps: 0, nfev: 0, njev: 0, nlu: 0, last: [float][], lines: [List[float]][] }
     for line in strings.lines(bdf_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
-        let mut xs = [f64][]
+        let mut xs = [float][]
         if w[0] != "case" {
             for s in w[1..] { xs.push(bnum(s)) }
         }
         if w[0] == "case" {
             c = BdfCase{
                 name: w[1], rtol: bnum(w[3]), atol: bnum(w[4]), t1: bnum(w[5]), n: bnum(w[6]) as int, every: bnum(w[7]) as int,
-                steps: 0,   nfev: 0,          njev: 0,          nlu: 0,         last: [f64][],        lines: [List[f64]][],
+                steps: 0,   nfev: 0,          njev: 0,          nlu: 0,         last: [float][],      lines: [List[float]][],
             }
         } else if w[0] == "steps" {
             c.steps = xs[0] as int
@@ -184,7 +184,7 @@ fn run_bdf(c: BdfCase) -> Solution! {
 
 // Within two tolerances of SciPy's value, taken at the state's largest
 // component, as scipy_test.dx's.
-fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
+fn bagrees(got: float, want: float, state: []float, c: BdfCase) -> bool {
     let mut big = 0.0
     for v in state {
         if math.abs(v) > big { big = math.abs(v) }
@@ -219,7 +219,7 @@ fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
             i += c.every
             k += 1
         }
-        let mut out = List[f64].filled(c.n, 0.0)
+        let mut out = List[float].filled(c.n, 0.0)
         for row in c.lines {
             sol.at(row[0], &out[..])
             let mut m: int = 0
@@ -260,7 +260,7 @@ fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
     let sol = solve_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0], opts) or panic("solve")
     let mut s = stepper_jac(rob, rob_jac, 0.0, 100.0, [1.0, 0.0, 0.0], options().bdf().tol(1e-6, 1e-9)) or panic("stepper")
     let mut i: int = 0
-    let mut mid = List[f64].filled(3, 0.0)
+    let mut mid = List[float].filled(3, 0.0)
     while !s.done() {
         s.step_jac(rob, rob_jac) or panic("step")
         i += 1
@@ -274,7 +274,7 @@ fn bagrees(got: f64, want: f64, state: []f64, c: BdfCase) -> bool {
 }
 
 @test fn a_pattern_of_the_wrong_size() {
-    let small = sparse.builder[f64](2, 2).to_csr()
+    let small = sparse.builder[float](2, 2).to_csr()
     match solve(rob, 0.0, 1.0, [1.0, 0.0, 0.0], options().bdf().sparse_jac(small)) {
         Err(e) => assert(e.message() == "ode: sparse_jac's pattern is 2 by 2 for 3 components", e.message())
         Ok(_)  => panic("a 2 by 2 pattern for 3 components")

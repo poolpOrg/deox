@@ -45,20 +45,20 @@ fn env(name: string) -> Option[string] {
 
 fn main() {
     unsafe {
-        print(f"hypot(3, 4) = {hypot(3.0, 4.0)}")
+        println(f"hypot(3, 4) = {hypot(3.0, 4.0)}")
 
         let text = ffi.to_cstring("hello")  // owned, NUL-terminated
-        print(f"strlen = {strlen(text.ptr())}")
-        print(f"toupper('a') = {toupper(97)}")
+        println(f"strlen = {strlen(text.ptr())}")
+        println(f"toupper('a') = {toupper(97)}")
 
         let d = div(17, 5)
-        print(f"17 / 5 = {d.quot} remainder {d.rem}")
+        println(f"17 / 5 = {d.quot} remainder {d.rem}")
 
         let mut xs: [5]ffi.c_int = [3, 1, 4, 1, 5]  // a literal adapts to the named type
         qsort(ffi.as_void[ffi.c_int](&xs[0]), 5, 4, descending)
-        print(f"sorted by C: {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]}")
+        println(f"sorted by C: {xs[0]} {xs[1]} {xs[2]} {xs[3]} {xs[4]}")
     }
-    print(f"NO_SUCH_VARIABLE is set: {if let Some(_) = env("NO_SUCH_VARIABLE") { "yes" } else { "no" }}")
+    println(f"NO_SUCH_VARIABLE is set: {if let Some(_) = env("NO_SUCH_VARIABLE") { "yes" } else { "no" }}")
 }
 ```
 
@@ -145,11 +145,11 @@ Without the block:
 ```dx fails=code/13_unsafe.dx
 extern "c" fn getpid() -> i32
 
-fn main() => print(f"{getpid()}")
+fn main() => println(f"{getpid()}")
 ```
 
 ```text error
-code/13_unsafe.dx:3:29: calling the C function getpid needs an unsafe block (SPEC §9)
+code/13_unsafe.dx:3:31: calling the C function getpid needs an unsafe block (SPEC §9)
 1 error(s)
 ```
 

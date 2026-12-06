@@ -19,5 +19,5 @@ fn main() {
     let mut bare = [Till][]
     bare.push(Till{ line: [int][] })
     bare[0].line.push(3)
-    print(f"{s.tills[0].line.len()} {bare[0].line.len()}")
+    println(f"{s.tills[0].line.len()} {bare[0].line.len()}")
 }

@@ -13,7 +13,7 @@ struct Loud {
 }
 
 fn (l: Loud) title() -> string => f"loud {l.name}"
-fn (l: own Loud) drop() => print(f"drop {l.name}")
+fn (l: own Loud) drop() => println(f"drop {l.name}")
 
 struct Pair {
     a: Named
@@ -50,62 +50,62 @@ fn main() {
     // Borrowed arguments: a place, a temporary, twice, then the original.
     let c = Cat{ name: f"tim{1}" }
     let l = Loud{ name: f"lou{1}" }
-    print(show(c))
-    print(show(c))
-    print(show(l))
-    print(show(Cat{ name: f"tmp{1}" }))
-    print(show(Loud{ name: f"tmp{2}" }))
-    print(show2(c, c))
-    print(show2(c, l))
-    print(show2(l, Loud{ name: f"tmp{3}" }))
-    print(pass(c))
-    print(pass(l))
-    print(through(c))
-    print(c.name)
-    print(l.name)
+    println(show(c))
+    println(show(c))
+    println(show(l))
+    println(show(Cat{ name: f"tmp{1}" }))
+    println(show(Loud{ name: f"tmp{2}" }))
+    println(show2(c, c))
+    println(show2(c, l))
+    println(show2(l, Loud{ name: f"tmp{3}" }))
+    println(pass(c))
+    println(pass(l))
+    println(through(c))
+    println(c.name)
+    println(l.name)
 
     // Variadic and default arguments.
-    print(all("v", c, l, Cat{ name: f"tmp{4}" }, Loud{ name: f"tmp{5}" }))
-    print(all("none"))
-    print(dflt())
-    print(dflt(l))
+    println(all("v", c, l, Cat{ name: f"tmp{4}" }, Loud{ name: f"tmp{5}" }))
+    println(all("none"))
+    println(dflt())
+    println(dflt(l))
 
     // Owned: a parameter, a let, a mut and its assignment, a return.
-    print(keep(Cat{ name: f"own{1}" }))
+    println(keep(Cat{ name: f"own{1}" }))
     let moved = Loud{ name: f"own{2}" }
-    print(keep(moved))
+    println(keep(moved))
     let n: Named = Cat{ name: f"let{1}" }
-    print(n.title())
-    print(show(n))
+    println(n.title())
+    println(show(n))
     let mut v: Named = Loud{ name: f"var{1}" }
-    print(v.title())
+    println(v.title())
     v = Cat{ name: f"var{2}" }
-    print(v.title())
+    println(v.title())
     v = Loud{ name: f"var{3}" }
-    print(show(v))
+    println(show(v))
     let g = give(1)
-    print(g.title())
-    print(give(2).title())
-    print(pick(true, 1).title())
-    print(pick(false, 2).title())
+    println(g.title())
+    println(give(2).title())
+    println(pick(true, 1).title())
+    println(pick(false, 2).title())
 
     // Inside a literal: a struct, a tuple, an array, a variant, an Option.
     let p = Pair{ a: Cat{ name: f"pa{1}" }, b: Loud{ name: f"pb{1}" } }
-    print(show2(p.a, p.b))
+    println(show2(p.a, p.b))
     let t: (Named, int) = (Loud{ name: f"tup{1}" }, 3)
-    print(t.0.title())
+    println(t.0.title())
     let arr: [2]Named = [Cat{ name: f"arr{0}" }, Loud{ name: f"arr{1}" }]
-    for a in arr { print(a.title()) }
+    for a in arr { println(a.title()) }
     let sv = Loud{ name: f"slot{1}" }
     let s = Slot.Full(sv)
     match s {
-        Full(x) => print(x.title())
-        Empty   => print("empty")
+        Full(x) => println(x.title())
+        Empty   => println("empty")
     }
     let o: Option[Named] = Some(Loud{ name: f"some{1}" })
-    if let Some(x) = o { print(x.title()) }
-    if let Some(x) = opt(4) { print(x.title()) }
-    print(f"{opt(0).is_none()}")
+    if let Some(x) = o { println(x.title()) }
+    if let Some(x) = opt(4) { println(x.title()) }
+    println(f"{opt(0).is_none()}")
 
     // A list of them.
     let mut xs = [Named][]
@@ -113,6 +113,6 @@ fn main() {
     xs.push(Loud{ name: f"list{1}" })
     let extra = Loud{ name: f"list{2}" }
     xs.push(extra)
-    for x in xs { print(show(x)) }
-    print("end")
+    for x in xs { println(show(x)) }
+    println("end")
 }

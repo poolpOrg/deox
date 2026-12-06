@@ -30,18 +30,18 @@ fn count(xs: List[string], n: int) -> int {
 }
 
 fn main() {
-    print(pick(3))
-    print(pick(0))
-    print(chain(1, 2))
-    print(chain(0, 2))
-    print(chain(0, 0))
+    println(pick(3))
+    println(pick(0))
+    println(chain(1, 2))
+    println(chain(0, 2))
+    println(chain(0, 0))
     let mut xs = [string][]
     xs.push("four")
-    print(f"{count(xs, 0)} {count(xs, 5)}")
+    println(f"{count(xs, 0)} {count(xs, 5)}")
     let p = f"statement-{xs.len()}"
     if let Some(p) = make(0) {
-        print(p)
+        println(p)
     } else {
-        print(p)
+        println(p)
     }
 }

@@ -29,10 +29,10 @@ fn count_of(s: string, c: u8) -> int {
 
 fn main() {
     let name = "grace brewster hopper"
-    print(f"{name} is {name.len()} bytes long, with {count_of(name, 'r')} r's")
-    print(f"initials: {initials(name)}")
-    print(f"the first word is {name[0..5]}")
-    print(strings.to_upper(name) + "!")
+    println(f"{name} is {name.len()} bytes long, with {count_of(name, 'r')} r's")
+    println(f"initials: {initials(name)}")
+    println(f"the first word is {name[0..5]}")
+    println(strings.to_upper(name) + "!")
 }
 ```
 

@@ -17,14 +17,14 @@ fn mk(n: int) -> P { return P{ name: f"p{n}", items: strs(n) } }
 fn first(xs: List[string]) -> borrow string { return xs[0] }
 
 fn reach(xs: List[string], p: P, c: bool) {
-    let whole = if c { xs } else { strs(3) }                 // ERROR "one branch yields a borrow and another a new value"
-    let a = (if c { xs } else { strs(3) })[0]                // ERROR "this borrows a temporary"
-    let b = (if c { p } else { mk(3) }).name                 // ERROR "this borrows a temporary"
-    let d = first(if c { xs } else { strs(3) })              // ERROR "this borrows a temporary"
-    let e = (if c { p } else { mk(3) }).items[1]             // ERROR "this borrows a temporary"
+    let whole = if c { xs } else { strs(3) }                 // a value: the let takes a copy (ok/mixedarms.dx)
+    let a = (if c { xs } else { strs(3) })[0]                // a value: a copy, not a borrow (ok/tempowner.dx)
+    let b = (if c { p } else { mk(3) }).name                 // a value: a copy, not a borrow (ok/tempowner.dx)
+    let d = first(if c { xs } else { strs(3) })              // a value: a copy, not a borrow (ok/tempowner.dx)
+    let e = (if c { p } else { mk(3) }).items[1]             // a value: a copy, not a borrow (ok/tempowner.dx)
     let f = (if c { xs } else { strs(3) })[1..]              // ERROR "this borrows a temporary"
-    let g = (if c { xs } else { strs(3) }).get(0) or return  // ERROR "this borrows a temporary"
-    let h = match c {                                        // ERROR "this borrows a temporary"
+    let g = (if c { xs } else { strs(3) }).get(0) or return  // a value: a copy, not a borrow (ok/tempowner.dx)
+    let h = match c {                                        // a value: a copy, not a borrow (ok/tempowner.dx)
         true  => p
         false => mk(3)
     }.items

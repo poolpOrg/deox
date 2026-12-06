@@ -3,8 +3,9 @@
 Status: a sketch, decided, being built step by step. Step 1, this page
 and the answers to its design questions, step 2, the nodes and
 their HTML in `std/ui`, step 3, the diff, step 4, the runtime that
-runs a component in a page, and step 5, components inside components,
-are done; steps 6 to 8 are not started. It was written to find out what a front end of many
+runs a component in a page, step 5, components inside components, and
+step 6, the to-do list of examples/todo, are done; steps 7 and 8 are
+not started. It was written to find out what a front end of many
 screens needs above `std/dom`, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.
@@ -186,20 +187,19 @@ that the runtime starts as a task, and whose result comes back as a
 message:
 
 ```
-fn load(url: string) -> Msg => Loaded(r: web.get(url))
-
-Load => return ui.task_for("/todos.json", load)
+Load => return ui.task(fn() => Loaded(r: web.get(url)))
 ```
 
-`ui.task(f)` runs `f` as a task and sends what it returns, and
-`ui.task_for(arg, f)` runs `f` on a text of the state's: an address, an
-id. `ui.after(ms, m)` sends `m` later, `ui.batch(cmds)` runs several,
-and `ui.stop()` ends the loop. `f` is a function by its name: the
-checker holds a closure written in a `@noblock` function to
-`@noblock` too, whatever is done with it, so
-`ui.task(fn() => Loaded(r: web.get(url)))` in an update is refused
-today. The user chose to keep it so for now and to change the checker
-later (see "Open questions").
+`ui.task(f)` runs `f` as a task and sends what it returns;
+`ui.after(ms, m)` sends `m` later, `ui.on_window(event, f)` sends
+`f()` each time the window has an event, `ui.batch(cmds)` runs
+several, and `ui.stop()` ends the loop. The closure waits and `update`
+does not: a closure written as the argument of a parameter that keeps
+it is handed over, not called, and is not counted against the function
+that wrote it (docs/effects.md, "A closure that is handed over",
+#918). It takes what it needs of the state with it, by copy. A closure
+bound to a name first is still counted, so it is written where it is
+passed.
 
 ### Components inside components
 
@@ -353,8 +353,9 @@ Each step is one pull request with its tests.
    stops handling an event changes nothing of the document. A form
    whose `submit` is handled is not also sent by the browser.
 
-   Commands are `ui.none`, `ui.task`, `ui.task_for`, `ui.after`,
-   `ui.batch` and `ui.stop`. A task runs as a task of the page's, as a
+   Commands are `ui.none`, `ui.task`, `ui.after`, `ui.batch` and
+   `ui.stop` (and, until #918, a `ui.task_for` that ran a function by
+   its name on a text, since a closure in an update was refused). A task runs as a task of the page's, as a
    promise's function does, and its message joins the queue.
 
    `std/dom` gained what this needed: `create_text`, `len`, `child`,
@@ -404,6 +405,38 @@ Each step is one pull request with its tests.
    (add, edit, toggle, toggle all, filter by the address's fragment,
    clear completed, storage in `localStorage`), with a native test of
    its update and view and a browser test of the page.
+
+   *Done.* examples/todo is the list: it adds a todo (trimmed, nothing
+   for an empty one), ticks one and all, removes one, clears the done
+   ones, edits a title after a double click (Enter or leaving the
+   field keeps the change, Escape drops it, an empty title removes
+   the todo), shows all, the active or the completed ones by the
+   address's fragment, counts what is left, and keeps the list in
+   `localStorage`. `todo.dx` is the component, which touches no page;
+   `page_wasi.dx` is what its commands call in one and `main`. It has
+   no style sheet: TodoMVC's is another project's file, and the
+   elements carry its class names for whoever adds one.
+
+   Three things were added to `std/ui` for it. `ui.start(mount, state,
+   first)` is `run` with a command to begin with. `ui.on_window(event,
+   f)` is a command that sends `f()` each time the window has an
+   event, which is how the list hears `hashchange`. And
+   `Cmd.is_none()` tells a test that an update asked for nothing.
+   Saving is a command, `ui.task(fn() => save(text))`, since it is the
+   page's to do; the focus of the field being edited is one too,
+   run after the render that makes the field.
+
+   Tested natively by `todo_test.dx`, which `TestTodoExample` runs:
+   each behaviour above through `update`, with the state and the HTML
+   of the view checked, the list written and read back, and which
+   messages ask to save. Tested in a headless Chromium by
+   `TestTodoBrowser`: opened with `?arg=selftest`, a task of the page
+   types, presses Enter and Escape, clicks, double-clicks, leaves a
+   field and changes the address, checks the list shown, the count,
+   the field that has the focus and what `localStorage` holds after
+   each, and writes its verdict below the component. It is the first
+   test of an event that does not rise, `blur`, which the mount's
+   listener hears on its way down.
 7. **The comparison.** The keyed operations of
    js-framework-benchmark (create 1,000 rows, replace them, update
    every tenth, select one, swap two, remove one, create 10,000,
@@ -488,15 +521,13 @@ The user's answers to the questions this page first left open:
     n log n if step 7's timings ask for it.
 - **Decided in step 4, for review.**
   - **A closure in an update.** The page's example was
-    `ui.task(fn() => Loaded(r: web.get(url)))`. The effects checker
-    counts a closure's body as its function's, so a `@noblock` update
-    cannot write a closure that waits, even to hand it to the runtime.
-    The user decided (2026-12-06): `update` stays `@noblock`, and
-    commands take a function by its name for now, with
-    `ui.task_for(arg, f)` for one text argument; later the effects
-    checker is to leave out of a function's reach a closure that is
-    only stored, passed to an `own fn` parameter and never called
-    there, and the example above will then be accepted as written.
+    `ui.task(fn() => Loaded(r: web.get(url)))`, and the effects checker
+    counted a closure's body as its function's, so a `@noblock` update
+    could not write it. The user decided (2026-12-06) to keep `update`
+    `@noblock` and to change the checker: since #918 a closure written
+    as the argument of an `own fn` parameter is not counted against
+    the function that wrote it, the example is accepted as written,
+    and `ui.task_for`, which stood in for it, is removed.
   - `ui.stop()` ends the loop and `run` returns the state. A task that
     is still running then is left to end, and what it sends is
     dropped: the page's tasks are started as a promise's are, outside
@@ -514,5 +545,17 @@ The user's answers to the questions this page first left open:
   - `run` replaces what the mount held, and nothing else may change
     the mount's contents while it runs: a patch that does not find its
     node is a panic that says so.
+- **Decided in step 6, for review.**
+  - `ui.start(mount, state, first)` takes the first command; `ui.run`
+    is `start` with none. An `init` method of `App` was the other
+    way, and would have every component write one.
+  - `ui.on_window(event, f)` hears the window for as long as the
+    component runs: there is no command yet to stop hearing, and none
+    for an event of the document or of an element outside the mount.
+  - A message a command sends only to say it is done (`Saved`,
+    `Focused`) is the price of commands that are functions returning
+    a message: a command with no message would spare them.
+  - examples/todo has no style sheet, and its test does not compare
+    it with TodoMVC's own test suite, which is a download.
 - **Desktop.** Whether the same `ui.Node` could drive deox-gtk's
   widgets, as Dioxus renders to more than the DOM.

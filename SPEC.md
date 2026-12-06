@@ -1,7 +1,7 @@
 # deox — design specification
 
 Status: draft. Inner workings here; syntax in SYNTAX.md.
-Author: Gilles Chehade. Last updated: 2026-11-28.
+Author: Gilles Chehade. Last updated: 2026-12-06.
 
 ## 1. Goals
 
@@ -66,8 +66,13 @@ through a shared one. Values are copied implicitly where they are
 taken, a last use moves, a `let` of an element or a field no longer
 freezes its source, and a closure keeps a copy of the values it
 captures, and a `for` walks its collection as it was when it began
-(step 9c). What remains: `.copy()` and `own` are still written, until
-steps 9d and 9e remove them.
+(step 9c), and a `let` of a value read through a handle, from a
+temporary or from a block is a copy from the start. `.copy()` and `own`
+are gone from the standard library, the examples and the tools where
+the type is a value (step 9d). What remains: the checker still accepts
+both on a value, until step 9e refuses them, and `own` is still written
+for a resource a function keeps, and on methods, until step 10 infers
+it.
 
 ### 2.1 Values, resources and shared objects
 
@@ -1423,7 +1428,11 @@ a type in the checker and both backends, an `f64` in all it does and
 distinct from it: the two convert with `as`, exactly. It is no lane of
 a `Simd`, no field of a `@wire` struct, and `float[m]` carries a unit.
 Not yet: a float literal with no type wanted is still an `f64`, and
-std's functions still take and return `f64`.
+std's functions still take and return `f64`. While std is moved to
+`float`, package by package (step 5e), `float` is `f64` itself to the
+checker, as `size` was `int` in step 5b, so that a package moved and
+one not yet moved still meet; it is distinct again when the step
+closes.
 
 ### 4.2 Literals
 
@@ -2277,7 +2286,8 @@ function of another package, a builtin or a C function keeps the
 effect only when its declaration says `@noblock`, whatever its body
 does, so that a change to a dependency breaks its own package and not
 its users. A closure written in the body is part of the function's
-reach, called or not; what `s.start` starts is not. The drop of a
+reach, called or not, unless it is handed over (below); what `s.start`
+starts is not. The drop of a
 value the function owns is a call of its type's `drop`. A generic
 function is checked once, where it is written, so what it does with a
 `T` keeps an effect only when `T`'s bounds say so: the effects are
@@ -2291,7 +2301,20 @@ keeps what the interface declares on it, `@realtime fn run(...)`, and a
 type used as the interface must keep it in its method. A borrowed
 parameter of a plain `fn` type is transparent: a call of it keeps every
 effect, and each call of the function is checked with what it passes,
-since a borrowed function value cannot be stored (§2.9). A C function
+since a borrowed function value cannot be stored (§2.9). A closure
+written as the argument of an `own` parameter of plain `fn` type is
+handed over, and is not in the reach of the function that writes it:
+`ui.task(fn() => Loaded(r: web.get(url)))` in a `@noblock` function
+does not wait, the closure does, when it is run. What happens during
+the call is what the callee does, and a callee that calls a function
+value it owns, or passes it on to one that does, keeps no effect, so
+the caller keeps none either; only a callee that stores it keeps its
+own. This holds for a closure written at the call, given to a function
+or a method written in deox. A closure bound to a name first, one put
+into a field or a variant, sent or returned, and one given to a builtin
+or to a C function, stay in their writer's reach, as does making the
+closure: one that captures and outlives the call is boxed, which
+`@noalloc` refuses. A C function
 pointer type keeps what is written on it, `@noblock extern "c"
 fn(...)`: a call through a value of the type keeps those effects, a
 promise about C as a C function's declaration is, and a function
@@ -4546,6 +4569,19 @@ of the code a built program runs. `deox test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
 
+`deox test -json DIR` writes, in place of the report, one JSON object
+a line and nothing else. Each test has one, written when it has ended:
+`Action` is `"pass"` or `"fail"`, `Package` the directory as it was
+given, `Test` the test's name, `Elapsed` its time in seconds, and
+`Output`, present when the test failed or under `-v`, what it printed.
+The last object of a package has no `Test` and is the package's own:
+it fails when a test did or when the package does not build, in which
+case its `Output` holds the compiler's errors, and it is `"skip"` when
+no test was run. The names and the values of `Action` are those of
+`go test -json`. With `DIR/...` the objects of each package follow
+those of the one before, in the order of the directories. The exit
+status is what it is without `-json`.
+
 A fuzz function is a `@fuzz` function with one `string` parameter, the
 input, and no result; it fails by panicking. The tests run it on the
 empty input and on each file of its corpus, the package's
@@ -6258,7 +6294,7 @@ waits for its tasks. Written before it, it runs after that wait.
 
 An `onexit` or `onerror` statement is run as it is written when the
 scope exits: its operands are read then, not when the `onexit` is
-reached, so `let mut x = 1; onexit print(f"{x}"); x = 2` prints 2. This is
+reached, so `let mut x = 1; onexit println(f"{x}"); x = 2` prints 2. This is
 where deox departs from Go. What a pending `onexit` names is borrowed by
 it until it runs: such a variable may be assigned but not moved from.
 

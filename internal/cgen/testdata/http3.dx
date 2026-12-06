@@ -56,10 +56,10 @@ fn (c: mut Count) next(stop: chan ()) -> Result[string?, http.Error] {
 fn serve(addr: string, cert: string, key: string) {
     let cfg = quic.load_server_config(cert, key, http3.alpn()) or panic("the server's certificate")
     let l = quic.listen(addr, cfg) or panic("listen")
-    print(f"listening {l.addr()}")
+    println(f"listening {l.addr()}")
     match http3.serve_streams(l, Answer{}) {
         Ok(_)  => { }
-        Err(e) => print(f"FAIL serve: {e.message()}")
+        Err(e) => println(f"FAIL serve: {e.message()}")
     }
 }
 
@@ -68,12 +68,12 @@ fn check(cc: http3.ClientConn, method: string, target: string, body: string, wan
     match cc.send(req) {
         Ok(resp) => {
             if resp.status == 200 && resp.body == want {
-                print(f"ok {method}")
+                println(f"ok {method}")
             } else {
-                print(f"FAIL {method}: {resp.status} {resp.body.len()} bytes")
+                println(f"FAIL {method}: {resp.status} {resp.body.len()} bytes")
             }
         }
-        Err(e)   => print(f"FAIL {method}: {e.message()}")
+        Err(e)   => println(f"FAIL {method}: {e.message()}")
     }
 }
 
@@ -104,12 +104,12 @@ fn stream(cc: http3.ClientConn, target: string) {
     let (head, body) = match cc.open(req, chan ()(1)) {
         Ok(pair) => pair
         Err(e)   => {
-            print(f"FAIL STREAM: {e.message()}")
+            println(f"FAIL STREAM: {e.message()}")
             return
         }
     }
     if head.status != 200 {
-        print(f"FAIL STREAM: {head.status}")
+        println(f"FAIL STREAM: {head.status}")
         return
     }
     let mut b = body
@@ -120,7 +120,7 @@ fn stream(cc: http3.ClientConn, target: string) {
             let piece = match b.next(100) {
                 Ok(p)  => p
                 Err(e) => {
-                    print(f"FAIL STREAM: {e.message()}")
+                    println(f"FAIL STREAM: {e.message()}")
                     return
                 }
             }
@@ -128,13 +128,13 @@ fn stream(cc: http3.ClientConn, target: string) {
             got.push(piece)
         }
         if got != f"line {i}\n" {
-            print(f"FAIL STREAM: line {i} came back as {got:?}")
+            println(f"FAIL STREAM: line {i} came back as {got:?}")
             return
         }
     }
     match b.next(100) {
-        Ok(p)  => if p.len() == 0 { print("ok STREAM") } else { print(f"FAIL STREAM: {p.len()} bytes after the end") }
-        Err(e) => print(f"FAIL STREAM: {e.message()}")
+        Ok(p)  => if p.len() == 0 { println("ok STREAM") } else { println(f"FAIL STREAM: {p.len()} bytes after the end") }
+        Err(e) => println(f"FAIL STREAM: {e.message()}")
     }
 }
 
@@ -148,7 +148,7 @@ fn get(addr: string, ca: string, name: string) {
     let cc = match http3.dial(addr, cfg) {
         Ok(cc) => cc
         Err(e) => {
-            print(f"FAIL dial: {e.message()}")
+            println(f"FAIL dial: {e.message()}")
             os.exit(1)
         }
     }
@@ -168,7 +168,7 @@ fn main() {
     } else if args.len() == 5 && args[1] == "get" {
         get(args[2], args[3], args[4])
     } else {
-        print("usage: http3 serve ADDR CERT KEY | http3 get ADDR CA NAME")
+        println("usage: http3 serve ADDR CERT KEY | http3 get ADDR CA NAME")
         os.exit(2)
     }
 }

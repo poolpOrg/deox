@@ -4,7 +4,7 @@
 import "math"
 import "math/complex"
 
-fn func_f64(f: Func, z: f64) -> f64 {
+fn func_f64(f: Func, z: float) -> float {
     return match f {
         Exp   => math.exp(z)
         Log   => math.log(z)
@@ -24,7 +24,7 @@ fn func_f64(f: Func, z: f64) -> f64 {
 }
 
 /// b**x in f64: a square root by sqrt, an integer power by pow.
-fn pow_f64(b: f64, x: f64) -> f64 {
+fn pow_f64(b: float, x: float) -> float {
     if x == 0.5 { return math.sqrt(b) }
     if x == -0.5 { return 1.0 / math.sqrt(b) }
     return math.pow(b, x)
@@ -35,7 +35,7 @@ fn pow_f64(b: f64, x: f64) -> f64 {
 /// functions by std/math. A symbol env has no value for, and i, which
 /// needs eval_c64, are errors; a real power or function of a value
 /// outside its domain is NaN.
-pub fn eval_f64(e: Expr, env: Map[string, f64]) -> f64! {
+pub fn eval_f64(e: Expr, env: Map[string, float]) -> float! {
     match e.node {
         Num(r)   => return Ok(r.to_f64())
         Sym(n)   => {
@@ -66,7 +66,7 @@ pub fn eval_f64(e: Expr, env: Map[string, f64]) -> f64! {
     }
 }
 
-fn func_c64(f: Func, z: complex.Complex[f64]) -> complex.Complex[f64] {
+fn func_c64(f: Func, z: complex.Complex[float]) -> complex.Complex[float] {
     return match f {
         Exp   => complex.exp(z)
         Log   => complex.log(z)
@@ -89,7 +89,7 @@ fn func_c64(f: Func, z: complex.Complex[f64]) -> complex.Complex[f64] {
 /// functions on their principal branches by std/math/complex, and on a
 /// cut along the real axis on the side SymPy takes. A symbol env has no
 /// value for is an error.
-pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -> complex.Complex[f64]! {
+pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[float]]) -> complex.Complex[float]! {
     match e.node {
         Num(r)   => return Ok(complex.of(r.to_f64(), 0.0))
         Sym(n)   => {
@@ -140,7 +140,7 @@ pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -> complex.Comp
 // lambdify
 
 enum Op {
-    Push(f64)
+    Push(float)
     Var(int)
     Sum(int)
     Prod(int)
@@ -187,8 +187,8 @@ fn compile(e: Expr, vars: []string, out: mut List[Op]) {
     }
 }
 
-fn run(ops: []Op, xs: []f64) -> f64 {
-    let mut st = [f64][]
+fn run(ops: []Op, xs: []float) -> float {
+    let mut st = [float][]
     for op in ops {
         match op {
             Push(v) => st.push(v)
@@ -226,11 +226,11 @@ fn run(ops: []Op, xs: []f64) -> f64 {
 /// flattened once into a stack program, which evaluates as eval_f64
 /// does, to the same bits, without walking the tree. Panics on a
 /// symbol not among vars, and on i.
-pub fn lambdify(e: Expr, vars: []string) -> fn([]f64) -> f64 {
+pub fn lambdify(e: Expr, vars: []string) -> fn([]float) -> float {
     let mut ops = [Op][]
     compile(e, vars, &ops)
     let n = vars.len()
-    return fn(xs: []f64) -> f64 {
+    return fn(xs: []float) -> float {
         if xs.len() != n { panic(f"sym: a function of {n} variables called with {xs.len()}") }
         return run(ops[..], xs)
     }

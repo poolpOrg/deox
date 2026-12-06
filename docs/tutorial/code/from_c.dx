@@ -107,15 +107,15 @@ fn main() -> Result[(), Error] {
 
     let twice = apply(fn(v) => v * 2, x)
     let mask = (x & 0x0f) | (1 << 4) ^ ~0
-    print(f"{add(x, y)} {low} {c} {port} {total} {where_} {q.x} {op as int} {names.len()} {shout} {twice} {mask} {checksum(line)} {max_users}")
-    print(describe(Word(text: "hi")))
+    println(f"{add(x, y)} {low} {c} {port} {total} {where_} {q.x} {op as int} {names.len()} {shout} {twice} {mask} {checksum(line)} {max_users}")
+    println(describe(Word(text: "hi")))
 
     unsafe {
         let msg = ffi.to_cstring("from C's puts")
         discard puts(msg.ptr())
         let mut tv = Timeval{ sec: 0, usec: 0 }
         let ptr = &tv
-        print(f"{sqrt(2.0):.3f} {ptr != nil}")
+        println(f"{sqrt(2.0):.3f} {ptr != nil}")
     }
     return Ok
 }

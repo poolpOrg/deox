@@ -9,7 +9,7 @@ fn (c: mut Counter) next() -> int {
     return c.n
 }
 
-fn (c: own Counter) drop() => print(f"drop {c.name} at {c.n}")
+fn (c: own Counter) drop() => println(f"drop {c.name} at {c.n}")
 
 struct Plain { n: int }
 
@@ -34,18 +34,18 @@ fn run(ok: bool) -> Result[int, string] {
     let b = make("b", true)?.next()
     let c = (opt("c") or plain("c2")).next()
     let d = seven().twice() + Plain{ n: 4 }.twice()
-    print(f"{a} {b} {c} {d}")
+    println(f"{a} {b} {c} {d}")
     let e = make("e", true)?.next() + make("f", ok)?.next()
     return Ok(e)
 }
 
 fn main() {
     match run(true) {
-        Ok(n)  => print(f"{n}")
-        Err(e) => print(e)
+        Ok(n)  => println(f"{n}")
+        Err(e) => println(e)
     }
     match run(false) {
-        Ok(n)  => print(f"{n}")
-        Err(e) => print(e)
+        Ok(n)  => println(f"{n}")
+        Err(e) => println(e)
     }
 }

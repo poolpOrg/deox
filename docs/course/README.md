@@ -34,6 +34,77 @@ To grade an answer, put the student's files in place of the starter
 and run `deox test` in that directory: the last line gives the tests
 that passed and the tests there are.
 
+## Grading a class
+
+Collect the answers in a directory a student, and a directory an
+exercise below it. Beside each answer put the exercise's test file,
+your copy and not the student's, so that the tests that grade are the
+ones you handed out:
+
+```text fragment
+answers/
+  ada/01_greet/greet.dx          Ada's answer
+  ada/01_greet/greet_test.dx     the exercise's tests
+  bob/01_greet/greet.dx
+  bob/01_greet/greet_test.dx
+  carol/01_greet/greet.dx
+  carol/01_greet/greet_test.dx
+```
+
+`deox test answers/...` runs the tests of every directory below
+`answers`, each test in a process of its own, and writes a line a
+directory, which is a grade sheet to read:
+
+```text fragment
+ok    answers/ada/01_greet    3 passed
+FAIL  answers/bob/01_greet    1 passed, 2 failed
+FAIL  answers/carol/01_greet  the build failed
+FAIL: 2 of 3 packages failed, 4 tests passed, 2 failed
+```
+
+Above each `FAIL` line is what the tests of that answer printed, or
+the compiler's errors for an answer that does not compile.
+
+For a grade sheet a program keeps, ask for the same run as JSON:
+
+```text fragment
+deox test -json answers/...
+```
+
+It writes one object a line, and nothing else. There is one for each
+test when it has ended, and after a directory's tests one for the
+directory itself, with no `Test`:
+
+```text fragment
+{"Action":"pass","Package":"answers/ada/01_greet","Test":"greets_a_name","Elapsed":0.001}
+{"Action":"pass","Package":"answers/ada/01_greet","Test":"greets_the_world","Elapsed":0.001}
+{"Action":"pass","Package":"answers/ada/01_greet","Test":"keeps_the_name_as_written","Elapsed":0.001}
+{"Action":"pass","Package":"answers/ada/01_greet","Elapsed":0.412}
+{"Action":"pass","Package":"answers/bob/01_greet","Test":"greets_a_name","Elapsed":0.001}
+{"Action":"fail","Package":"answers/bob/01_greet","Test":"greets_the_world","Elapsed":0.001,"Output":"panic: world\n  at assert\n  at main.greets_the_world\n"}
+```
+
+- `Action` is `pass` or `fail`. A directory's own object fails when
+  one of its tests did, or when the answer does not compile; it is
+  `skip` for a directory with no tests.
+- `Package` is the directory, so the student and the exercise are in
+  it.
+- `Test` is the test's name. A point a test: a student's grade for an
+  exercise is the number of objects with their directory, a `Test`
+  and `"Action":"pass"`.
+- `Elapsed` is in seconds.
+- `Output` is what a failing test printed. In a directory's own
+  object it holds the compiler's errors when the answer did not
+  compile, which is how to tell that case from an answer that is
+  wrong: it has no test objects at all.
+
+The names are those of `go test -json`, so a tool that reads the one
+reads the other. The command ends with status 1 when any test failed
+or any answer did not compile, and 0 when the whole class passed.
+
+A test that never ends is stopped after a minute and fails, so one
+answer with an endless loop does not hold the class.
+
 ## The chapters
 
 1. [Values, functions and printing](01-values-and-functions.md)
@@ -68,7 +139,7 @@ fn double(n: int) -> int {
     n * 2
 }
 
-fn main() => print(f"{double(21)}")
+fn main() => println(f"{double(21)}")
 ```
 
 ```text error
@@ -93,7 +164,7 @@ compiler says what to write instead:
 fn main() {
     let count = 0
     count += 1
-    print(f"{count}")
+    println(f"{count}")
 }
 ```
 
@@ -119,7 +190,7 @@ of one letter, so it is compared with `'h'` and not with `"h"`:
 ```dx fails=code/03_byte.dx
 fn main() {
     let word = "hello"
-    if word[0] == "h" { print("it starts with an h") }
+    if word[0] == "h" { println("it starts with an h") }
 }
 ```
 
@@ -144,7 +215,7 @@ reason a number bound with `let` cannot change:
 fn main() {
     let scores = [int][]
     scores.push(12)
-    print(f"{scores.len()}")
+    println(f"{scores.len()}")
 }
 ```
 

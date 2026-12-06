@@ -23,20 +23,20 @@ enum Slot {
 
 fn main() {
     let t = make()
-    print(f"{sum(t)}")
+    println(f"{sum(t)}")
     // A temporary handle as the subject lives for the match.
     let n = match make() {
         Node(l, _) => sum(l)
         Leaf(v)    => v
     }
-    print(f"{n}")
+    println(f"{n}")
     let s = ref mut Slot.Full(name: "pear")
-    if let Full(name) = s { print(f"full of {name}") }
+    if let Full(name) = s { println(f"full of {name}") }
     let label = match s {
         Empty      => "empty"
         Full(name) => f"holding {name}"
     }
-    print(label)
+    println(label)
     // Walking down the left spine through handles: the next handle is
     // copied out before the current one is replaced.
     let mut cur = make()
@@ -51,5 +51,5 @@ fn main() {
             None    => break
         }
     }
-    if let Leaf(v) = cur { print(f"leaf {v} at depth {depth}") }
+    if let Leaf(v) = cur { println(f"leaf {v} at depth {depth}") }
 }

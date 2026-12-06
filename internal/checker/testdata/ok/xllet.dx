@@ -29,11 +29,11 @@ fn main() {
     bump(other)
     other.value = "assigned"
     other.tags.clear()
-    print(f"{value} {tags.len()} {v} {n} {head}")
-    print(f"{node.value} {node.hits} {node.tags.len()}")
+    println(f"{value} {tags.len()} {v} {n} {head}")
+    println(f"{node.value} {node.hits} {node.tags.len()}")
     let mut all = ""
     for k in 0..50 {
         all = first(node)
     }
-    print(f"{all} {node.hits}")
+    println(f"{all} {node.hits}")
 }

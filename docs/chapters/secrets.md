@@ -75,12 +75,12 @@ fn main() {
     let mine = tag(key, msg[..])
     let theirs = tag(key, msg[..])
     let same = subtle.equal_secrets(mine[..], theirs[..])
-    print(f"tags match: {declassify(same) != 0}")
+    println(f"tags match: {declassify(same) != 0}")
 
     let mut a: Secret[u64] = 5
     let mut b: Secret[u64] = 9
     cswap(&a, &b, 0xFFFF_FFFF_FFFF_FFFF)
-    print(f"{declassify(a)} {declassify(b)}")
+    println(f"{declassify(a)} {declassify(b)}")
 }
 ```
 
@@ -101,7 +101,7 @@ fn pick(a: Secret[u64], b: Secret[u64]) -> Secret[u64] {
     return b
 }
 
-fn main() => print(f"{declassify(pick(1, 2))}")
+fn main() => println(f"{declassify(pick(1, 2))}")
 ```
 
 ```text error
@@ -114,7 +114,7 @@ A trapping addition of secrets:
 ```dx fails=code/secrets_add.dx
 fn sum(a: Secret[u64], b: Secret[u64]) -> Secret[u64] => a + b
 
-fn main() => print(f"{declassify(sum(1, 2))}")
+fn main() => println(f"{declassify(sum(1, 2))}")
 ```
 
 ```text error
@@ -129,7 +129,7 @@ fn lookup(table: [16]u8, i: Secret[int]) -> u8 => table[i]
 
 fn main() {
     let t: [16]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
-    print(f"{lookup(t, 3)}")
+    println(f"{lookup(t, 3)}")
 }
 ```
 

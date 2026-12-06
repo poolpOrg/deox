@@ -20,17 +20,17 @@ fn divmod(a: int, b: int) -> (int, int) => (a / b, a % b)
 
 fn shout(text: string) {
     calls += 1
-    print(f"{text}!")
+    println(f"{text}!")
 }
 
 fn main() {
     let x = 40     // let: bound once
     let mut y = 1  // let mut: may be assigned again
     y = y + 1
-    print(f"{greeting}: {add(x, y)}")
+    println(f"{greeting}: {add(x, y)}")
 
     let (q, r) = divmod(17, 5)
-    print(f"17 = 5 * {q} + {r}")
+    println(f"17 = 5 * {q} + {r}")
 
     let mut size_word: string  // declared here, assigned on every path below
     if x > 10 {
@@ -38,18 +38,18 @@ fn main() {
     } else {
         size_word = "small"
     }
-    print(size_word)
+    println(size_word)
 
     let n = 1
     {
         let n = "inner"  // hides the outer n until the block ends
-        print(n)
+        println(n)
     }
-    print(f"{n}")
+    println(f"{n}")
 
     shout("hey")
     shout("ho")
-    print(f"shout ran {calls} times")
+    println(f"shout ran {calls} times")
 }
 ```
 
@@ -116,7 +116,7 @@ the same name:
 fn main() {
     let total = 10
     let total = total + 1
-    print(f"{total}")
+    println(f"{total}")
 }
 ```
 
@@ -154,7 +154,7 @@ caller keeps them. Chapter 7 covers the two other modes, `mut` and
 `eprintln(s)` writes them to standard error. `print(s)` and
 `eprint(s)` do today what those two do, and will soon write the string
 alone (#899). All four take a string, so
-anything else goes through an f-string: `print(f"{n}")`. The braces
+anything else goes through an f-string: `println(f"{n}")`. The braces
 hold any expression, followed by a format after a colon if you want
 one: `{x:.2f}`, `{n:08b}`, `{s:-10}`.
 

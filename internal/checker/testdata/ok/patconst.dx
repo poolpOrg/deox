@@ -23,22 +23,22 @@ fn op(o: Op) -> u8 {
 }
 
 fn main() {
-    print(f"{name(3)} {name(7)} {name(9)} {op(Halt)}")
+    println(f"{name(3)} {name(7)} {name(9)} {op(Halt)}")
     let word = "hi"
-    if let Self.greeting = word { print("greeted") }
+    if let Self.greeting = word { println("greeted") }
     match (jump, "x") {
-        (Self.halt, _) => print("no")
-        (Self.jump, s) => print(f"jump {s}")
-        _              => print("neither")
+        (Self.halt, _) => println("no")
+        (Self.jump, s) => println(f"jump {s}")
+        _              => println("neither")
     }
     // A bare name binds, even where a package-level value has its name;
     // used in its arm, it is no catch-all by mistake.
     match 5 {
-        counter => print(f"bound {counter}")
+        counter => println(f"bound {counter}")
     }
     // Read in the guard only is read.
     match 6 {
-        n if n > 5 => print("big")
-        _          => print("small")
+        n if n > 5 => println("big")
+        _          => println("small")
     }
 }

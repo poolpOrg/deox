@@ -1,5 +1,5 @@
 fn main() {
     let xs = [1, 2, 3]
     let i: u32 = 1
-    print(f"{xs[i]}")
+    println(f"{xs[i]}")
 }

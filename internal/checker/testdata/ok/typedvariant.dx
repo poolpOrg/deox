@@ -14,5 +14,5 @@ fn main() {
         Yes(c) => c
         No     => "-"
     }
-    print(s + t)
+    println(s + t)
 }

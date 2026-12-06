@@ -12,7 +12,7 @@ let mut bad: int = 0
 
 fn same(name: string, folded: f64, computed: f64) {
     if folded == computed { return }
-    print(f"{name}: {folded} with a constant argument, {computed} without")
+    println(f"{name}: {folded} with a constant argument, {computed} without")
     bad += 1
 }
 
@@ -60,7 +60,7 @@ fn same_bits(name: string, built: [28]f64, run: [28]f64) {
         let x = built[i]
         let y = run[i]
         if f64.to_bits(x) == f64.to_bits(y) || (x != x && y != y) { continue }
-        print(f"{name} {i}: {x:.17g} by the compiler, {y:.17g} at run time")
+        println(f"{name} {i}: {x:.17g} by the compiler, {y:.17g} at run time")
         bad += 1
     }
 }
@@ -81,11 +81,11 @@ fn main() {
     exact_at_run_time("inf", exact_inf, math.inf(), 2.0)
     exact_at_run_time("nan", exact_nan, math.nan(), -math.inf())
     if f64.to_bits(root2) != f64.to_bits(math.sqrt(hidden(2.0))) {
-        print("root2 differs")
+        println("root2 differs")
         bad += 1
     }
     if f32.to_bits(third32) != f32.to_bits(third(hidden(1.0) as f32)) {
-        print("third32 differs")
+        println("third32 differs")
         bad += 1
     }
     same("cbrt 27", math.cbrt(27.0), math.cbrt(hidden(27.0)))
@@ -125,16 +125,16 @@ fn main() {
     same("floor", math.floor(-2.7), math.floor(hidden(-2.7)))
     same("fmod", math.fmod(7.5, 2.0), math.fmod(hidden(7.5), hidden(2.0)))
     same("fma", math.fma(0.1, 10.0, -1.0), math.fma(hidden(0.1), hidden(10.0), hidden(-1.0)))
-    print(f"{bad} differ")
+    println(f"{bad} differ")
     // Where a fused multiply-add and two roundings differ: the
     // operators round each step, under either backend and on every
     // target, and math.fma rounds once. x is 1 + 2^-27, so x * x is
     // 1 + 2^-26 + 2^-54, whose last term only a fused form keeps.
     let x = hidden(1.0 + 1.0 / 134217728.0)
     let y = hidden(1.0)
-    print(f"{x * x - y * y:.17g} {x * x - y:.17g} {y - x * x:.17g}")
-    print(f"{math.fma(x, x, -(y * y)):.17g} {math.fma(x, x, -y):.17g}")
+    println(f"{x * x - y * y:.17g} {x * x - y:.17g} {y - x * x:.17g}")
+    println(f"{math.fma(x, x, -(y * y)):.17g} {math.fma(x, x, -y):.17g}")
     let a = hidden(0.1)
     let b = hidden(10.0)
-    print(f"{a * b - 1.0:.17g} {math.fma(a, b, -1.0):.17g}")
+    println(f"{a * b - 1.0:.17g} {math.fma(a, b, -1.0):.17g}")
 }

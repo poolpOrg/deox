@@ -44,5 +44,5 @@ fn main() {
     let (b, hb) = plain(xs[..], 7)
     let mut c = Counter{ n: 0 }
     for i in 0..10 { c.bump(i) }
-    print(f"{a} {ha} {a == b && ha == hb} {c.n}")
+    println(f"{a} {ha} {a == b && ha == hb} {c.n}")
 }

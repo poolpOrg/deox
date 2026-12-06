@@ -4,21 +4,21 @@ struct Guard {
     name: string
 }
 
-fn (g: own Guard) drop() => print(f"drop {g.name}")
+fn (g: own Guard) drop() => println(f"drop {g.name}")
 
 fn inner(n: int) -> int {
     let g = Guard{ name: "inner" }
-    onexit print("inner deferred")
+    onexit println("inner deferred")
     if n > 2 { panic(f"too big: {n}") }
     return n
 }
 
 fn outer(n: int) -> int {
     let g = Guard{ name: "outer" }
-    onexit print("outer deferred")
+    onexit println("outer deferred")
     {
         let h = Guard{ name: "block" }
-        print(f"block {h.name}")
+        println(f"block {h.name}")
     }
     let dead = Guard{ name: "moved" }
     let kept = dead
@@ -26,8 +26,8 @@ fn outer(n: int) -> int {
 }
 
 fn main() {
-    onexit print("main deferred")
-    print(f"{outer(1)}")
-    print(f"{outer(3)}")
-    print("unreachable")
+    onexit println("main deferred")
+    println(f"{outer(1)}")
+    println(f"{outer(3)}")
+    println("unreachable")
 }

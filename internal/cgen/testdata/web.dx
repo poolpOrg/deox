@@ -47,14 +47,14 @@ fn handle(req: http.Request) -> http.Response {
 
 fn serve() -> Result[(), Error] {
     let l = net.listen("127.0.0.1:0")?
-    print(f"listening {l.addr()}")
+    println(f"listening {l.addr()}")
     let mut cfg = http2.server()
     cfg.http.limits.max_body = 8 << 20
     cfg.serve(l, http.fn_handler(handle))?
     return Ok(())
 }
 
-fn check(name: string, cond: bool) => print(if cond { "ok " + name } else { "FAIL " + name })
+fn check(name: string, cond: bool) => println(if cond { "ok " + name } else { "FAIL " + name })
 
 fn show(m: websocket.Message) -> string {
     return match m {
@@ -118,7 +118,7 @@ fn h2(addr: string) -> Result[(), Error] {
     check("a small file", small.status == 200 && small.body == "hello from the other side\n")
     let big = fetch(cc, base + "/big.bin")?
     check("a big file", big.status == 200)
-    print("digest " + sha256.hex_sum(big.body))
+    println("digest " + sha256.hex_sum(big.body))
     check("404", fetch(cc, base + "/missing")?.status == 404)
     let wg = sync.wait_group()
     let bad = sync.atomic(0)

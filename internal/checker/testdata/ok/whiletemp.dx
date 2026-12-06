@@ -6,17 +6,17 @@ struct Probe {
     name: string
 }
 
-fn (p: own Probe) drop() => print(f"drop {p.name}")
+fn (p: own Probe) drop() => println(f"drop {p.name}")
 
 fn make(n: int) -> Probe => Probe{ name: f"p{n}" }
 
 fn done(p: Probe, n: int) -> bool {
-    print(f"read {p.name}")
+    println(f"read {p.name}")
     return n >= 2
 }
 
 fn main() {
     let mut n = 0
     while !done(make(n), n) { n += 1 }
-    print(f"rounds {n}")
+    println(f"rounds {n}")
 }

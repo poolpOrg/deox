@@ -26,7 +26,7 @@ fn main() {
     }
     head <- 0
     let v = <-tail or panic("chain closed")
-    print(f"{v}")
+    println(f"{v}")
 
     let sink = chan int(16)
     for id in 0..10 {
@@ -38,7 +38,7 @@ fn main() {
         let x = <-sink or panic("sink closed")
         sum += x
     }
-    print(f"{sum}")
+    println(f"{sum}")
 
     let a = chan int(1)
     let b = chan int(1)
@@ -56,5 +56,5 @@ fn main() {
             }
         }
     }
-    print(f"{got}")
+    println(f"{got}")
 }

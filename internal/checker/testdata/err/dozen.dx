@@ -13,7 +13,7 @@ struct Pair {
 }
 
 fn fresh_or_borrowed(s: string, c: bool) -> int {
-    let t = if c { s } else { f"{s}!" }             // ERROR "would not outlive this statement"
+    let t = if c { s } else { f"{s}!" }             // a value: the let takes a copy (ok/mixedarms.dx)
     return t.len()
 }
 

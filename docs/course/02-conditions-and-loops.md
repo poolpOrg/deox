@@ -39,15 +39,17 @@ fn halvings(n: int) -> int {
 }
 
 fn main() {
-    for t in [-5, 10, 20, 30] { print(f"{t} degrees is {describe(t)}") }
-    print(f"1 to 100 add up to {total(100)}")
-    print(f"1000 is halved {halvings(1000)} times")
+    for t in [-5, 10, 20, 30] { println(f"{t} degrees is {describe(t)}") }
+    println(f"1 to 100 add up to {total(100)}")
+    println(f"1000 is halved {halvings(1000)} times")
 }
 ```
 
 - `if celsius < 0 { ... } else if ... { ... }` tries each condition
-  in turn and runs the first block whose condition holds. The braces
-  are always written, and the condition has no parentheses around it.
+  in turn and runs the first block whose condition holds. The
+  condition has no parentheses around it. A body of one statement may
+  go after `=>` in place of the braces, `if n < 0 => return 0`; this
+  course writes the braces.
 - A condition is a `bool`, `true` or `false`. `<`, `<=`, `==`, `!=`,
   `>=` and `>` compare; `&&` is and, `||` is or, `!` is not.
 - `let mut sum = 0` binds a name that can change. A plain `let` cannot:

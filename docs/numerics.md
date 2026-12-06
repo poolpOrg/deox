@@ -143,8 +143,8 @@ fn vdp(mu: f64) -> fn(f64, []f64, mut []f64) {
 
 let sol = ode.solve(vdp(1000.0), 0.0, 3000.0, [2.0, 0.0],
                     ode.Options{ method: ode.Method.Radau, rtol: 1e-6, atol: 1e-9 })?
-print(f"{sol.len()} steps, y(3000) = {sol.last()[0]}")
-print(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")
+println(f"{sol.len()} steps, y(3000) = {sol.last()[0]}")
+println(f"{sol.stats.f_evals} evaluations, {sol.stats.lu} LU")
 ```
 
 - **The right-hand side writes into a slice.** `f(t, y, dy)` fills
@@ -517,7 +517,7 @@ let f = sparse.lu(a.to_csc())?           // AMD ordering, then LU
 let x = f.solve(b[..])?
 let r = sparse.cg(a, b[..], sparse.Jacobi.of(a), sparse.tol(1e-10, 0.0))?
 let g = sparse.gmres(a, b[..], sparse.Ilu0.of(a)?, sparse.tol(1e-8, 0.0).restart(30))?
-print(f"{r.iterations} iterations, residual {r.residual}")
+println(f"{r.iterations} iterations, residual {r.residual}")
 ```
 
 - **A direct LU**, `sparse.lu(a)` on a `Csc`, left-looking with
@@ -630,7 +630,7 @@ is SciPy's `integrate` without its ODE half, which std/ode already is.
 import "quad"
 
 let r = quad.quad(fn(x: f64) => math.exp(-x * x), 0.0, math.inf())?
-print(f"{r.value} ± {r.error} in {r.evals} evaluations")   // √π / 2
+println(f"{r.value} ± {r.error} in {r.evals} evaluations")   // √π / 2
 
 let g = quad.gauss_legendre(8)
 let s = g.integrate(fn(x: f64) => x * x * x * x, -1.0, 1.0)  // 2/5, to rounding
@@ -677,7 +677,7 @@ let r = optimize.root_scalar(fn(x: f64) => math.cos(x) - x, 0.0, 1.0)?
 
 // A minimum of Rosenbrock's function from (-1.2, 1), by BFGS.
 let m = optimize.minimize(rosen, [-1.2, 1.0], optimize.bfgs().grad(rosen_grad))?
-print(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")
+println(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")
 ```
 
 - **One variable.** `root_scalar(f, a, b, opts)` is Brent's method on
@@ -727,7 +727,7 @@ print(f"{m.x[0]}, {m.x[1]}: f = {m.f} after {m.iterations} iterations")
 import "interp"
 
 let s = interp.cubic(xs[..], ys[..], interp.Bc.NotAKnot)?
-print(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
+println(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
 let p = interp.pchip(xs[..], ys[..])?          // no overshoot
 let l = interp.linear(xs[..], ys[..])?
 ```

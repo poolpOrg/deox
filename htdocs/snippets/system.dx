@@ -14,4 +14,4 @@ fn add_ten(a: u8) -> (u8, u8) {
     return (wrapped, checked)
 }
 
-fn main() => print(f"{add_ten(5).0} {zlib_version()}")
+fn main() => println(f"{add_ten(5).0} {zlib_version()}")

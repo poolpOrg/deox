@@ -258,10 +258,32 @@ func (ef *effectFunc) release(pos token.Pos, what, fix string) {
 	ef.sources = append(ef.sources, effectSource{pos: pos, breaks: NoAlloc | NoPanic | Realtime, what: what, fix: fix, release: true})
 }
 
+// handsOver reports whether argument i of the call is given to an own
+// parameter of plain fn type of a function written in deox: the callee
+// owns the function value from there. A builtin and a C function have
+// no body that shows they do not call it at once, and a parameter of a
+// type parameter's type is checked against its bound.
+func handsOver(ci *CallInfo, i int) bool {
+	if ci.Fn == nil || ci.Fn.Builtin || ci.Fn.Extern != "" || ci.Sig == nil || i >= len(ci.Sig.Params) {
+		return false
+	}
+	p := ci.Sig.Params[i]
+	if p.Mode != ast.Own {
+		return false
+	}
+	// The parameter as declared: one of type F is not a plain fn.
+	if d := ci.Fn.Sig; d != nil && i < len(d.Params) {
+		p = d.Params[i]
+	}
+	_, ok := p.Type.(*types.Signature)
+	return ok
+}
+
 // collect walks a function's body for the calls it makes, the
 // operations that park and the ones that allocate or free. A closure
 // written in the body is part of its reach, whether or not the body
-// calls it; what a spawn starts runs on another task and is not.
+// calls it, but for one it hands over; what a spawn starts runs on
+// another task and is not.
 func (e *effectsPass) collect(ef *effectFunc) {
 	c := e.c
 	spawned := map[ast.Expr]bool{}
@@ -326,9 +348,14 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 		}
 	}
-	// What js.promise and std/js's run are given, and what a task
-	// scope's or a group's start is given, runs as a task of its own:
-	// it is not this function's reach.
+	// A closure written as the argument of an own parameter of fn type
+	// is handed over: the function that takes it owns it from there,
+	// and it is not this function's reach (docs/effects.md, "A closure
+	// that is handed over"). What runs during the call is what the
+	// callee does, which the call below adds: a callee that calls a
+	// function value it owns keeps nothing, so one that keeps an
+	// effect only stores it. std/js's run is a builtin, with no body
+	// to say so, and is known to run what it is given as a task.
 	detached := map[*ast.FuncLit]bool{}
 	walkChildren(ef.body(), func(n any) bool {
 		if fl, ok := n.(*ast.FuncLit); ok && detached[fl] {
@@ -336,10 +363,17 @@ func (e *effectsPass) collect(ef *effectFunc) {
 		}
 		switch x := n.(type) {
 		case *ast.CallExpr:
-			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil && ci.Fn.Pkg != nil && (ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && (ci.Fn.Name() == "promise" || ci.Fn.Name() == "run") || isTaskSpawn(ci.Fn) || isGroupStart(ci.Fn)) {
-				for _, a := range ci.Args {
-					if fl, ok := unparenExpr(a).(*ast.FuncLit); ok {
-						detached[fl] = true
+			if ci := c.info.Calls[x]; ci != nil && ci.Fn != nil {
+				jsRun := ci.Fn.Pkg != nil && ci.Fn.Pkg.Path == "js" && ci.Fn.Recv == nil && ci.Fn.Name() == "run"
+				for i, a := range ci.Args {
+					fl, ok := unparenExpr(a).(*ast.FuncLit)
+					if !ok || !(jsRun || handsOver(ci, i)) {
+						continue
+					}
+					detached[fl] = true
+					// Making it is this function's all the same.
+					if cl := c.info.Closures[fl]; cl != nil && cl.Escapes && len(cl.Captures) > 0 {
+						ef.add(fl.At, NoAlloc, "makes a closure that outlives the call, whose captures are boxed", "capture nothing, or pass a named function")
 					}
 				}
 			}

@@ -1,0 +1,64 @@
+// A value read from a temporary that owns more than values, a handle a
+// call returned or a struct with a destructor, is a copy as well: the
+// temporary is dropped with the statement, its destructor run, and the
+// copy stays.
+struct Noisy {
+    name: string
+    items: List[string]
+}
+
+struct Guard {
+    name: string
+    fd: int
+}
+
+fn (g: own Guard) drop() => println(f"closed {g.fd}")
+
+fn mk(n: int) -> ref mut Noisy {
+    return ref mut Noisy{ name: f"noisy-{n}", items: [f"item {n}", "second"] }
+}
+
+fn imk(n: int) -> ref Noisy => ref Noisy{ name: f"plain-{n}", items: [string][] }
+
+fn guard(n: int) -> Guard => Guard{ name: f"guard {n}", fd: n }
+
+fn fresh(n: int) -> List[string] => [f"fresh {n}", "y"]
+
+fn first(xs: []string) -> borrow string => xs[0]
+
+fn upgraded(n: int) -> string {
+    let h = imk(n)
+    let w = weak h
+    let b = (w.upgrade() or return "gone").name
+    return b
+}
+
+fn block(n: int) -> string {
+    let a = {
+        let h = mk(n)
+        h.name
+    }
+    return a
+}
+
+fn element(n: int) -> string {
+    let r = {
+        let mut t = [string][]
+        t.push(f"pushed {n}")
+        t.get(0) or return "none"
+    }
+    return r
+}
+
+fn main() {
+    let mut total = 0
+    for i in 0..40 {
+        let a = mk(i).name
+        let e = mk(i).items[0]
+        let g = first(fresh(i))
+        total += a.len() + e.len() + g.len() + upgraded(i).len() + block(i).len() + element(i).len()
+    }
+    let d = guard(7).name
+    println(f"{d} after the guard")
+    println(f"{total} {upgraded(3)} {block(4)} {element(5)}")
+}

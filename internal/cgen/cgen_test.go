@@ -147,6 +147,7 @@ const floatWant = "4.375 0.666667 -1.5 true true 2.25\n" +
 	"{\"a\": 1} 2 Some(1.5) (1.5, 2.25)\n" +
 	"2 [1, 2, 3]\n" +
 	"12.5 12.5 12.5\n" +
+	"1500\n" +
 	"0.5\n"
 
 func TestPrograms(t *testing.T) {
@@ -189,6 +190,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "arrowstmt.dx",
 			wantOut: "even 2\neven 4\nfive\neven 6\n1\n3\n4\ngot 7 14\nHEY\nneg zero pos 21 3 big 3 yes 5 16 0\nboth a only none some none\nboth none not a\n",
+		},
+		{
+			file:    "handover.dx",
+			wantOut: "nothing to do\n/todos.json: 3 items\n",
 		},
 		{
 			file:    "shortforms.dx",
@@ -1277,6 +1282,27 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			// A let of a value reached inside a temporary is a copy.
+			file:    "tempelem.dx",
+			wantOut: "2630 two\n",
+		},
+		{
+			// A value read from a temporary handle or resource is a copy.
+			file:    "tempowner.dx",
+			wantOut: "closed 7\nguard 7 after the guard\n1860 plain-3 noisy-4 pushed 5\n",
+		},
+		{
+			// A block's value read from a block local is a copy.
+			file:    "blockvalue.dx",
+			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
+		},
+		{
+			// A match one arm of which borrows a value and another
+			// makes one is copied where it is taken.
+			file:    "mixedarms.dx",
+			wantOut: "4 2 2\n1247\nkept! new 7 kept! other 2 p0 n3\nkept! p0 2\n",
+		},
+		{
 			// Cases that each hold several values of their own enum:
 			// the compiler once took exponential time to size it.
 			file:    "recwide.dx",
@@ -1984,6 +2010,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
+		{file: "../checker/testdata/ok/handover.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
@@ -2017,6 +2044,10 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/xlok.dx", must: true},
 		{file: "../checker/testdata/ok/recwide.dx", must: true},
 		{file: "../checker/testdata/ok/xllet.dx", must: true},
+		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
+		{file: "../checker/testdata/ok/tempelem.dx", must: true},
+		{file: "../checker/testdata/ok/tempowner.dx", must: true},
+		{file: "../checker/testdata/ok/blockvalue.dx", must: true},
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},

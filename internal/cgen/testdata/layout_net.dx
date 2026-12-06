@@ -93,19 +93,19 @@ fn parse(xs: []u8) -> Option[()] {
     let ip = Ipv4Header.get(xs, 0)?
     let hl = ip.vihl.ihl as int * 4
     if ip.vihl.version != 4 || hl < Ipv4Header.wire_size || ip.total_len as int != xs.len() { return None }
-    print(f"ipv4 {dotted(ip.src)} > {dotted(ip.dst)} len {ip.total_len} id {ip.id} ttl {ip.ttl} proto {ip.protocol} df {ip.frag.dont} mf {ip.frag.more} off {ip.frag.offset}")
-    print(f"ip checksum {ip.checksum} ok {sum16(xs[..hl], 0) == 0xFFFF}")
+    println(f"ipv4 {dotted(ip.src)} > {dotted(ip.dst)} len {ip.total_len} id {ip.id} ttl {ip.ttl} proto {ip.protocol} df {ip.frag.dont} mf {ip.frag.more} off {ip.frag.offset}")
+    println(f"ip checksum {ip.checksum} ok {sum16(xs[..hl], 0) == 0xFFFF}")
 
     let tcp = TcpHeader.get(xs, hl)?
     let to = tcp.flags.data_offset as int * 4
     let f = tcp.flags
-    print(f"tcp {tcp.src_port} > {tcp.dst_port} seq {tcp.seq} ack {tcp.ack} win {tcp.window} hdr {to} syn {f.syn} ack {f.ack} psh {f.psh} fin {f.fin}")
+    println(f"tcp {tcp.src_port} > {tcp.dst_port} seq {tcp.seq} ack {tcp.ack} win {tcp.window} hdr {to} syn {f.syn} ack {f.ack} psh {f.psh} fin {f.fin}")
     let seg = xs[hl..]
     let ph = Pseudo{ src: ip.src, dst: ip.dst, zero: 0, protocol: ip.protocol, tcp_len: seg.len() as u16 }
     let mut sb = ""
     ph.push(&sb)
-    print(f"tcp checksum {tcp.checksum} ok {sum16(seg, sum16(sb.as_bytes(), 0)) == 0xFFFF}")
-    print(f"payload {xs[hl + to..].len()} bytes")
+    println(f"tcp checksum {tcp.checksum} ok {sum16(seg, sum16(sb.as_bytes(), 0)) == 0xFFFF}")
+    println(f"payload {xs[hl + to..].len()} bytes")
 
     // Back to bytes: the headers pushed, then what follows them, and
     // put into a copy of the packet with its checksum cleared.
@@ -114,13 +114,13 @@ fn parse(xs: []u8) -> Option[()] {
     out.push_bytes(xs[Ipv4Header.wire_size..hl])
     tcp.push(&out)
     out.push_bytes(xs[hl + TcpHeader.wire_size..])
-    print(f"pushed {out.len()} bytes, same {bytes.equal(out.as_bytes(), xs)}")
+    println(f"pushed {out.len()} bytes, same {bytes.equal(out.as_bytes(), xs)}")
     let mut copy = packet
     copy[10] = 0
     copy[11] = 0
     ip.put(&copy[..], 0)
     tcp.put(&copy[..], hl)
-    print(f"put same {copy == packet}")
+    println(f"put same {copy == packet}")
 
     // A changed field, written and read back.
     let mut moved = tcp
@@ -129,7 +129,7 @@ fn parse(xs: []u8) -> Option[()] {
     moved.put(&copy[..], hl)
     let back = TcpHeader.read("nineteen bytes long", 0)
     let again = TcpHeader.get(copy[..], hl)?
-    print(f"moved {again.dst_port} fin {again.flags.fin} {again == moved} short {back.is_none()} {TcpHeader.get(xs, xs.len() - 19).is_none()} {TcpHeader.get(xs, xs.len() + 1).is_none()}")
+    println(f"moved {again.dst_port} fin {again.flags.fin} {again == moved} short {back.is_none()} {TcpHeader.get(xs, xs.len() - 19).is_none()} {TcpHeader.get(xs, xs.len() + 1).is_none()}")
     return Some(())
 }
 
@@ -142,5 +142,5 @@ fn main() {
         }
         return
     }
-    if parse(packet[..]).is_none() { print("not a packet") }
+    if parse(packet[..]).is_none() { println("not a packet") }
 }

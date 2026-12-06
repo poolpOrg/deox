@@ -61,11 +61,11 @@ fn main() -> ()! {
     let fallible: int! = steps.first("5")
     let wrapped = some_of[int!](Ok(3))
     let pair = some_of[(int, string?)]((1, None))
-    print(f"{show(b)} {back?} {show(nested(3)?)} {ys.len()} {show(some_of[int](7))} {show(cfg.port)} {show(f(6))}")
-    print(f"{wrapped.is_some()} {pair.is_some()} {c.is_none()} {fallible?} {steps.count}")
+    println(f"{show(b)} {back?} {show(nested(3)?)} {ys.len()} {show(some_of[int](7))} {show(cfg.port)} {show(f(6))}")
+    println(f"{wrapped.is_some()} {pair.is_some()} {c.is_none()} {fallible?} {steps.count}")
     match parse("x") {
-        Ok(_)  => print("ok")
-        Err(e) => print(f"err: {e.message()}")
+        Ok(_)  => println("ok")
+        Err(e) => println(f"err: {e.message()}")
     }
     return Ok
 }
