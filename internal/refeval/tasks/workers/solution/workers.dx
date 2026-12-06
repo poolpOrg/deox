@@ -1,16 +1,16 @@
 import "task"
 
 struct Job {
-    index: size
+    index: int
     word: string
 }
 
-pub fn word_lengths(words: List[string], workers: int) -> List[size] {
+pub fn word_lengths(words: List[string], workers: int) -> List[int] {
     let n = words.len()
     let jobs = chan Job(16)
-    let results = chan (size, size)(16)
+    let results = chan (int, int)(16)
     let count = if workers < 1 { 1 } else { workers }
-    let mut out = List.filled(n, 0 as size)
+    let mut out = List.filled(n, 0 as int)
     with s = task.scope() {
         for _ in 0..count {
             s.start(fn() {
@@ -19,7 +19,7 @@ pub fn word_lengths(words: List[string], workers: int) -> List[size] {
             })
         }
         s.start(fn() {
-            let mut i: size = 0
+            let mut i: int = 0
             for w in words {
                 jobs <- Job{ index: i, word: w.copy() }
                 i += 1

@@ -6,7 +6,7 @@ fn fail(msg: string) -> Error { return Fail{ msg: msg.copy() } }
 
 struct Parser {
     src: string
-    i: size
+    i: int
 }
 
 fn (p: mut Parser) skip() {

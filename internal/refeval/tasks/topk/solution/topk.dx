@@ -3,7 +3,7 @@ fn before(a: (string, int), b: (string, int)) -> bool {
     return a.0 < b.0
 }
 
-pub fn top(words: List[string], k: size) -> List[(string, int)] {
+pub fn top(words: List[string], k: int) -> List[(string, int)] {
     let mut counts = [string, int]{}
     for w in words { counts.upsert(w.copy(), 0, fn(n) { n += 1 }) }
     let mut h = heap[(string, int)](fn(a, b) => before(a, b))
