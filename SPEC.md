@@ -514,7 +514,11 @@ equal, and `xs.swap(i, j)` is what exchanges two elements.
 A function, method or closure whose body is written `=> e` is the one
 whose body is `{ return e }`, or `{ e }` when it has no result: it is
 checked, compiled and debugged as that block, and nothing else differs
-(SYNTAX §3).
+(SYNTAX §3). The same holds for the body of an `if`, an `else`, a `for`
+or a `while` written `=> s`, which is the block `{ s }`: `s` is an
+expression, an assignment or a send, an `if` so written is a value
+where one is wanted, as its braced form is, and an `else` belongs to
+the nearest `if` (SYNTAX §8).
 
 #### Closures
 

@@ -671,3 +671,93 @@ fn f() {
                 (identifier)))
             (field_identifier))
           (arguments))))))
+
+====================
+a body of one statement after =>
+====================
+
+fn main() {
+    for x in xs => total += x
+    while n > 0 => n -= 1
+    if a => f() else if b => g() else => h()
+    if a => if b => f() else => g()
+    if done => out <- 1
+    else => return
+    let v = if c => 1 else => 2
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (for_statement
+        (binding_pattern)
+        (identifier)
+        (arrow_body
+          (assignment_statement
+            (identifier)
+            (identifier))))
+      (while_statement
+        (binary_expression
+          (identifier)
+          (integer_literal))
+        (arrow_body
+          (assignment_statement
+            (identifier)
+            (integer_literal))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (arrow_body
+            (call_expression
+              (identifier)
+              (arguments)))
+          (else_clause
+            (if_expression
+              (identifier)
+              (arrow_body
+                (call_expression
+                  (identifier)
+                  (arguments)))
+              (else_clause
+                (arrow_body
+                  (call_expression
+                    (identifier)
+                    (arguments))))))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (arrow_body
+            (if_expression
+              (identifier)
+              (arrow_body
+                (call_expression
+                  (identifier)
+                  (arguments)))
+              (else_clause
+                (arrow_body
+                  (call_expression
+                    (identifier)
+                    (arguments))))))))
+      (expression_statement
+        (if_expression
+          (identifier)
+          (arrow_body
+            (send_statement
+              (identifier)
+              (integer_literal)))
+          (else_clause
+            (arrow_body
+              (return_expression)))))
+      (let_declaration
+        (binding_pattern)
+        (if_expression
+          (identifier)
+          (arrow_body
+            (integer_literal))
+          (else_clause
+            (arrow_body
+              (integer_literal))))))))

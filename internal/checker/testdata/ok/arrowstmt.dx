@@ -1,0 +1,56 @@
+// An if, an else, a for and a while take `=> stmt` for a body of one
+// statement, the block of that statement (#900): what follows => is
+// what a match arm takes, an expression, an assignment or a send.
+
+fn sign(n: int) -> string {
+    if n < 0 => return "neg"
+    else if n == 0 => return "zero"
+    else => return "pos"
+}
+
+// An else belongs to the nearest if: the inner one here.
+fn nearest(a: bool, b: bool) -> string {
+    let mut out = "none"
+    if a => if b => out = "both" else => out = "a only"
+    return out
+}
+
+// An if after a function's => is the statement it is in a block.
+fn shout(loud: bool) => if loud => print("HEY")
+
+fn pick(n: int) -> string => if n > 0 => "some" else => "none"
+
+fn main() {
+    let xs = [1, 2, 3, 4, 5, 6]
+    let mut total = 0
+    for x in xs => total += x
+    let mut i = 0
+    while i < 3 => i += 1
+    for x in xs => if x % 2 == 0 => print(f"even {x}") else => if x == 5 => print("five")
+    let v = if total > 10 => "big" else => "small"
+    let w = if i == 0 => 1 else if i == 3 => 3 else => 9
+    for x in xs {
+        if x == 2 => continue
+        if x == 5 => break
+        print(f"{x}")
+    }
+    let mut hits = 0
+    outer:
+    for x in xs {
+        for y in xs => if x * y == 6 => break outer else => hits += 1
+    }
+    let ch = chan int(1)
+    if true => ch <- 7
+    let d = match total {
+        21 => if i == 3 => "yes" else => "no"
+        _  => "other"
+    }
+    close(ch)
+    let twice = if i == 3 => fn(n: int) => n * 2 else => fn(n: int) => n
+    while let Some(n) = <-ch => print(f"got {n} {twice(n)}")
+    shout(false)
+    shout(true)
+    if false => print("no")
+    else => print(f"{sign(-1)} {sign(0)} {sign(1)} {total} {i} {v} {w} {d} {hits}")
+    print(f"{nearest(true, true)} {nearest(true, false)} {nearest(false, true)} {pick(1)} {pick(0)}")
+}

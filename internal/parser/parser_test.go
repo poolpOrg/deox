@@ -307,6 +307,86 @@ func TestReservedWords(t *testing.T) {
 	parseOK(t, "fn f(a: u64) {\n    unsafe {\n        asm {\n            amd64 {\n                \"nop\"\n                in(reg) a\n                d = in(reg) a\n            }\n        }\n    }\n}")
 }
 
+// TestArrowBodies: an if, an else, a for and a while take `=> stmt`, the
+// block of that one statement (#900).
+func TestArrowBodies(t *testing.T) {
+	body := func(src string) []ast.Stmt {
+		t.Helper()
+		return parseOK(t, "fn f() {\n"+src+"\n}").Decls[0].(*ast.FuncDecl).Body.Stmts
+	}
+	arrow := func(b *ast.Block) ast.Stmt {
+		t.Helper()
+		if b == nil || !b.Arrow || len(b.Stmts) != 1 {
+			t.Fatalf("not a => body of one statement: %s", ast.Sprint(b))
+		}
+		return b.Stmts[0]
+	}
+	if _, ok := arrow(body("for x in xs => total += x")[0].(*ast.ForStmt).Body).(*ast.AssignStmt); !ok {
+		t.Error("for: the body should be the assignment")
+	}
+	if _, ok := arrow(body("while n > 0 => n -= 1")[0].(*ast.WhileStmt).Body).(*ast.AssignStmt); !ok {
+		t.Error("while: the body should be the assignment")
+	}
+	if _, ok := arrow(body("while let Some(v) = <-ch => out <- v")[0].(*ast.WhileStmt).Body).(*ast.SendStmt); !ok {
+		t.Error("while let: the body should be the send")
+	}
+	// if, else if and else, the else on a line of its own too.
+	for _, src := range []string{"if a => f() else if b => g() else => h()", "if a => f()\nelse if b => g()\nelse => h()"} {
+		s := body(src)[0].(*ast.IfStmt)
+		arrow(s.Then)
+		elif := s.Else.(*ast.IfStmt)
+		arrow(elif.Then)
+		arrow(elif.Else.(*ast.Block))
+	}
+	// The two forms mix, and after =>, a { opens a block.
+	s := body("if a { f() } else => g()")[0].(*ast.IfStmt)
+	if s.Then.Arrow {
+		t.Error("a braced branch is not a => body")
+	}
+	arrow(s.Else.(*ast.Block))
+	if b := body("for x in xs => { f(x) }")[0].(*ast.ForStmt).Body; b.Arrow {
+		t.Error("=> { ... } is the block")
+	}
+	// An else belongs to the nearest if.
+	outer := body("if a => if b => f() else => g()")[0].(*ast.IfStmt)
+	inner, ok := arrow(outer.Then).(*ast.IfStmt)
+	if !ok || outer.Else != nil || inner.Else == nil {
+		t.Fatalf("the else should be the inner if's: %s", ast.Sprint(outer))
+	}
+	// A guard is not a body: p if c => x is an arm with a guard, and an
+	// arm's body may be an if written with =>.
+	m := body("match v {\n    n if n > 0 => if n > 9 => big() else => small()\n    _ => none()\n}")[0].(*ast.ExprStmt).X.(*ast.MatchExpr)
+	if len(m.Arms) != 2 || m.Arms[0].Guard == nil {
+		t.Fatalf("match: %s", ast.Sprint(m))
+	}
+	if _, ok := m.Arms[0].Body.(*ast.IfExpr); !ok {
+		t.Fatalf("the arm's body should be the if: %s", ast.Sprint(m.Arms[0].Body))
+	}
+	// As a value, and with a closure as the statement: the closure's
+	// body ends at the else.
+	v := body("let v = if c => fn(x) => x * 2 else => fn(x) => x")[0].(*ast.LetStmt).Value.(*ast.IfExpr).If
+	if _, ok := arrow(v.Then).(*ast.ExprStmt).X.(*ast.FuncLit); !ok || v.Else == nil {
+		t.Fatalf("if as a value: %s", ast.Sprint(v))
+	}
+	// break, continue and return are what an arm takes.
+	loop := body("for x in xs {\n    if x == 0 => continue\n    if x > 9 => break\n    if x == 5 => return\n}")[0].(*ast.ForStmt)
+	for _, st := range loop.Body.Stmts {
+		arrow(st.(*ast.IfStmt).Then)
+	}
+	// A loop is not: it is written in a block.
+	for src, want := range map[string]string{
+		"fn f() {\n    for x in xs => for y in ys => g(x, y)\n}": "a loop does not follow =>",
+		"fn f() {\n    if a => while b { }\n}":                   "a loop does not follow =>",
+		"fn f() {\n    if a =>\n}":                               "expected expression",
+		"fn f() {\n    if a => let x = 1\n}":                     "expected expression",
+	} {
+		_, err := ParseFile("test.dx", []byte(src))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", src, want, err)
+		}
+	}
+}
+
 // TestRecoveryAdvances: an error at the top level whose token is one
 // recovery stops at, a field named type after a dot, is reported once
 // and the parser goes on; it used to report it until memory ran out.

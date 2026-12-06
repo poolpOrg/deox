@@ -150,7 +150,7 @@ The rules the program above follows:
 - **`name: Type` order** everywhere: `let x: int`, `fn f(a: int) -> int`,
   fields `x: f64`. No arrow means the function returns nothing.
 - **A body** is a block or `=> expr`: `fn sq(x: int) -> int => x * x`
-  is `{ return x * x }`. SYNTAX §3.
+  is `{ return x * x }`; `if`, `for`, `while` too. SYNTAX §3, §8.
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
   `fn f[T: ordered](xs: []T)`. Never `<T>`.
 - **`let` is immutable, `let mut` changes.** There is no `var` and no
