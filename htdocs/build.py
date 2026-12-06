@@ -58,7 +58,7 @@ SEEDS = ["README.md", "SPEC.md", "SYNTAX.md", "CONTRIBUTING.md", "LICENSE", "doc
          "bench/RESULTS.md", "editors"]
 
 NAV = [("index.html#features", "Features"), ("personas.html", "Who for"),
-       ("for-you.html", "Your job"), ("playground.html", "Playground"),
+       ("playground.html", "Playground"),
        ("security.html", "Security"), ("performance.html", "Performance"),
        ("targets.html", "Targets"), ("compare.html", "Compare"),
        ("docs/README.html", "Docs"), ("std/index.html", "Std")]
