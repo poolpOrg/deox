@@ -70,17 +70,18 @@ subtle.lookup(table, 5, index, &amp;point)         // row index of five limbs</c
 see that it is all ones or zero and make a branch of it.</p>
 <p><code>wipe</code> erases a secret a program is done with: it overwrites an
 array, a struct of numbers, the elements of a List or the bytes of a
-strbuf with zeros, through the runtime, which makes the store one no
-compiler may drop even when the buffer is never read again.</p>
+<code>mut</code> string with zeros, through the runtime, which makes the store
+one no compiler may drop even when the buffer is never read again.</p>
 <pre><code>let mut key = [32]u8{}
 derive(&amp;key)
 use(key)
 subtle.wipe(&amp;key)</code></pre>
-<p>What cannot be wiped is a <code>string</code>: it is immutable and may be
-shared, so the bytes of a password that arrived as a string, or of a
-key returned as one, stay in memory until the allocator reuses them.
+<p>What cannot be wiped is a string&#39;s shared buffer: a string that
+shares its bytes with a copy, a piece or a literal is given zeros of
+its own, and the bytes the others hold stay in memory until the
+allocator reuses them.
 Nor does wiping reach the copies the program made along the way: a
-value passed or returned by value, a register, a strbuf or List
+value passed or returned by value, a register, a string or List
 that grew and left its smaller buffer behind. It narrows the window
 in which a memory dump or a later bug shows the secret; it does not
 close it.</p>
@@ -105,7 +106,6 @@ the slot of a channel of secrets once its value is received.</p>
 <li><a href="#wipe"><code>pub fn wipe[T: trivial](x: mut T)</code></a></li>
 <li><a href="#wipe_list"><code>pub fn wipe_list[T: trivial](xs: mut List[T])</code></a></li>
 <li><a href="#wipe_bytes"><code>pub fn wipe_bytes(buf: mut []u8)</code></a></li>
-<li><a href="#wipe_strbuf"><code>pub fn wipe_strbuf(buf: mut strbuf)</code></a></li>
 <li><a href="#wipe_string"><code>pub fn wipe_string(buf: mut string)</code></a></li>
 </ul>
 <h2>Functions</h2>
@@ -198,12 +198,6 @@ capacity when it is dropped, by itself.</p>
 array or of a List of bytes that the caller may change, passed as
 <code>subtle.wipe_bytes(&amp;key[..])</code> or <code>subtle.wipe_bytes(&amp;block[16..32])</code>.
 What lies outside the view is untouched.</p>
-<h3 id="wipe_strbuf"><a href="#wipe_strbuf">fn wipe_strbuf</a></h3>
-<pre>pub fn wipe_strbuf(buf: mut <a href="prelude.html#strbuf">strbuf</a>)</pre>
-<p>Overwrites the bytes of buf with zeros, as wipe does; its length is
-unchanged. A strbuf that grew has left smaller buffers behind, and
-<code>into_string</code> copies: wipe before, and nothing of the string that
-was taken is erased.</p>
 <h3 id="wipe_string"><a href="#wipe_string">fn wipe_string</a></h3>
 <pre>pub fn wipe_string(buf: mut string)</pre>
 <p>Overwrites the bytes of buf with zeros, as wipe does; its length is

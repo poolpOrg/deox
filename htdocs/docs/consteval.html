@@ -575,27 +575,26 @@ Files: <code>internal/checker/eval.go</code>, <code>internal/cgen/static.go</cod
 <code>const</code> list read, copied and iterated at run time under the leak
 checker; a <code>Map</code> in a result refused; a map iterated during an
 evaluation refused.</p>
-<p><em>Done.</em> The evaluator holds strings, <code>strbuf</code>, <code>List[T]</code>, <code>Map[K, V]</code>
-and <code>ref T</code> (<code>internal/checker/evalheap.go</code>). A string or a builder
-is its bytes; a list its items, as an array is; a map its entries,
-keyed by an encoding of the key's value; a <code>ref x</code> a box that the
-copies of the handle share. They are made by literals, f-strings
-(strings, integers, bools and runes, without a spec), <code>+</code>, the
-defaults, <code>List.with_capacity</code> and <code>List.filled</code>, and read and
+<p><em>Done.</em> The evaluator holds strings, <code>List[T]</code>, <code>Map[K, V]</code> and
+<code>ref T</code> (<code>internal/checker/evalheap.go</code>). A string is its bytes,
+which its pushes append to; a list its items, as an array is; a map
+its entries, keyed by an encoding of the key's value; a <code>ref x</code> a box
+that the copies of the handle share. They are made by literals,
+f-strings (strings, integers, bools and runes, without a spec), <code>+</code>,
+the defaults, <code>List.with_capacity</code> and <code>List.filled</code>, and read and
 changed by indexing (a string's byte or its slice, a list's item,
-<code>m[k]</code> as a place, <code>m[k] = v</code>), the comparisons of strings, <code>len</code>
-and <code>copy</code>, a loop over a list, fields and methods through a <code>ref</code>,
-and the builtin methods of the three: <code>push</code>, <code>pop</code>, <code>get</code>,
-<code>remove</code>, <code>swap</code>, <code>extend</code>, <code>clear</code>, <code>contains</code> and <code>index_of</code> on a
-list of plain values; <code>insert</code>, <code>get</code>, <code>contains</code>, <code>remove</code>, <code>len</code>
-and <code>clear</code> on a map keyed by one; <code>push</code>, <code>push_byte</code>,
-<code>push_rune</code>, <code>push_repeat</code>, <code>get</code>, <code>truncate</code>, <code>substring</code>,
-<code>copy_within</code>, <code>remove_front</code> and <code>into_string</code> on a builder. A
-loop over a <code>Map</code> or a <code>Set</code>, and <code>keys()</code> and <code>values()</code>, are
-refused, as their order is the table's, and so is a result that
-holds a <code>Map</code>, with the sorted array as the fix. What takes a
-closure (<code>sort</code>, <code>map</code>, <code>update</code>), a <code>ref mut</code> and a format spec are
-left for later and say so.</p>
+<code>m[k]</code> as a place, <code>m[k] = v</code>), the comparisons of strings, <code>len</code> and
+<code>copy</code>, a loop over a list, fields and methods through a <code>ref</code>, and
+the builtin methods of the three: <code>push</code>, <code>pop</code>, <code>get</code>, <code>remove</code>,
+<code>swap</code>, <code>extend</code>, <code>clear</code>, <code>contains</code> and <code>index_of</code> on a list of
+plain values; <code>insert</code>, <code>get</code>, <code>contains</code>, <code>remove</code>, <code>len</code> and
+<code>clear</code> on a map keyed by one; <code>push</code>, <code>push_byte</code>, <code>push_rune</code>,
+<code>push_repeat</code>, <code>get</code>, <code>truncate</code>, <code>copy_within</code> and <code>remove_front</code> on
+a <code>mut</code> string. A loop over a <code>Map</code> or a <code>Set</code>, and <code>keys()</code> and
+<code>values()</code>, are refused, as their order is the table's, and so is a
+result that holds a <code>Map</code>, with the sorted array as the fix. What
+takes a closure (<code>sort</code>, <code>map</code>, <code>update</code>), a <code>ref mut</code> and a format
+spec are left for later and say so.</p>
 <p>A result is frozen into static data by <code>Gen.constValue</code>: a string
 as a literal's immortal buffer, a list as an array of its items in
 read-only data with the list <code>{ items, len, len }</code> over it, which

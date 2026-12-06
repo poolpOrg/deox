@@ -163,25 +163,6 @@ target has, and to a loop over the lanes where it has none.</p>
 <li><a href="#Map.upsert"><code>pub fn (m: mut Map[K, V]) upsert(k: own K, init: own V, f: fn(mut V))</code></a></li>
 </ul>
 </li>
-<li><a href="#strbuf"><code>pub struct strbuf { }</code></a>
-<ul>
-<li><a href="#strbuf.push"><code>pub fn (b: mut strbuf) push(s: string)</code></a></li>
-<li><a href="#strbuf.push_byte"><code>pub fn (b: mut strbuf) push_byte(x: u8)</code></a></li>
-<li><a href="#strbuf.push_rune"><code>pub fn (b: mut strbuf) push_rune(r: rune)</code></a></li>
-<li><a href="#strbuf.len"><code>pub fn (b: strbuf) len() -&gt; size</code></a></li>
-<li><a href="#strbuf.get"><code>pub fn (b: strbuf) get(i: size) -&gt; Option[u8]</code></a></li>
-<li><a href="#strbuf.into_string"><code>pub fn (b: own strbuf) into_string() -&gt; string</code></a></li>
-<li><a href="#strbuf.push_bytes"><code>pub fn (b: mut strbuf) push_bytes(xs: []u8)</code></a></li>
-<li><a href="#strbuf.copy_within"><code>pub fn (b: mut strbuf) copy_within(from: size, n: size)</code></a></li>
-<li><a href="#strbuf.push_repeat"><code>pub fn (b: mut strbuf) push_repeat(x: u8, n: size)</code></a></li>
-<li><a href="#strbuf.truncate"><code>pub fn (b: mut strbuf) truncate(n: size)</code></a></li>
-<li><a href="#strbuf.reserve"><code>pub fn (b: mut strbuf) reserve(extra: size)</code></a></li>
-<li><a href="#strbuf.with_capacity"><code>pub fn strbuf.with_capacity(n: size) -&gt; strbuf</code></a></li>
-<li><a href="#strbuf.remove_front"><code>pub fn (b: mut strbuf) remove_front(n: size)</code></a></li>
-<li><a href="#strbuf.substring"><code>pub fn (b: strbuf) substring(lo: size, hi: size) -&gt; string</code></a></li>
-<li><a href="#strbuf.as_bytes"><code>pub fn (b: strbuf) as_bytes() -&gt; borrow []u8</code></a></li>
-</ul>
-</li>
 <li><a href="#Set"><code>pub struct Set[T: hashable + equatable] { ... }</code></a>
 <ul>
 <li><a href="#Set.with_capacity"><code>pub fn Set[T].with_capacity(n: size) -&gt; Set[T]</code></a></li>
@@ -356,7 +337,7 @@ pub fn replace[T](place: mut T, v: own T) -&gt; T</pre>
 <p>Puts v in a place and returns what was there, which the caller now
 owns: the way to move a value out of a field, or of the object
 behind a <code>ref mut</code> handle, where a plain move would leave nothing.</p>
-<pre><code>let old = replace(&amp;conn.buffer, strbuf())</code></pre>
+<pre><code>let old = replace(&amp;conn.buffer, &#34;&#34;)</code></pre>
 <h3 id="range"><a href="#range">fn range</a></h3>
 <pre>pub fn range(lo: int, hi: int) -&gt; <a href="#RangeIter">RangeIter</a></pre>
 <p>An iterator over lo, lo + 1, and so on up to hi - 1; none at all
@@ -785,113 +766,6 @@ cannot reach the map: the call holds it.</p>
 <p>Inserts init under k when k is absent, then runs f on the value of
 k, in place. A key that is there keeps its value, and k and init
 are dropped.</p>
-</div>
-<h3 id="strbuf"><a href="#strbuf">struct strbuf</a></h3>
-<pre>@shareable @copyable
-pub struct strbuf { }</pre>
-<p>A growable string builder (SPEC §5.1).</p>
-<h4 id="strbuf.push"><a href="#strbuf.push">fn (strbuf) push</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) push(s: string)</pre>
-<p>Appends the bytes of s.</p>
-</div>
-<h4 id="strbuf.push_byte"><a href="#strbuf.push_byte">fn (strbuf) push_byte</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) push_byte(x: u8)</pre>
-<p>Appends one byte.</p>
-</div>
-<h4 id="strbuf.push_rune"><a href="#strbuf.push_rune">fn (strbuf) push_rune</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) push_rune(r: rune)</pre>
-<p>Appends a rune as UTF-8.</p>
-</div>
-<h4 id="strbuf.len"><a href="#strbuf.len">fn (strbuf) len</a></h4>
-<div class="method">
-<pre>@noalloc @nopanic @noblock @realtime
-pub fn (b: <a href="#strbuf">strbuf</a>) len() -&gt; size</pre>
-<p>The bytes so far.</p>
-</div>
-<h4 id="strbuf.get"><a href="#strbuf.get">fn (strbuf) get</a></h4>
-<div class="method">
-<pre>@noalloc @nopanic @noblock @realtime
-pub fn (b: <a href="#strbuf">strbuf</a>) get(i: size) -&gt; <a href="#Option">Option</a>[u8]</pre>
-<p>The byte at i of what has been pushed so far, or None past the end.</p>
-</div>
-<h4 id="strbuf.into_string"><a href="#strbuf.into_string">fn (strbuf) into_string</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: own <a href="#strbuf">strbuf</a>) into_string() -&gt; string</pre>
-<p>Everything pushed, as a string. The builder is consumed: start a
-new strbuf() for more.</p>
-</div>
-<h4 id="strbuf.push_bytes"><a href="#strbuf.push_bytes">fn (strbuf) push_bytes</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) push_bytes(xs: []u8)</pre>
-<p>Appends the bytes of xs, an array, a List or a slice of bytes, in
-one copy.</p>
-</div>
-<h4 id="strbuf.copy_within"><a href="#strbuf.copy_within">fn (strbuf) copy_within</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) copy_within(from: size, n: size)</pre>
-<p>Appends n bytes read from the builder itself, starting at offset
-<code>from</code>, as if one byte at a time: when from + n passes the end, the
-bytes just appended are read in turn, so the last len() - from
-bytes repeat. This is the match copy of an LZ77 decoder, at the
-cost of a memory copy. <code>from</code> must be below len(), or equal to it
-when n is 0; anything else panics as an index out of range does.</p>
-</div>
-<h4 id="strbuf.push_repeat"><a href="#strbuf.push_repeat">fn (strbuf) push_repeat</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) push_repeat(x: u8, n: size)</pre>
-<p>Appends the byte x, n times.</p>
-</div>
-<h4 id="strbuf.truncate"><a href="#strbuf.truncate">fn (strbuf) truncate</a></h4>
-<div class="method">
-<pre>@noalloc @noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) truncate(n: size)</pre>
-<p>Drops the bytes from offset n on; a builder of n bytes or fewer is
-left alone. The memory is kept for what is pushed next.</p>
-</div>
-<h4 id="strbuf.reserve"><a href="#strbuf.reserve">fn (strbuf) reserve</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) reserve(extra: size)</pre>
-<p>Makes room for <code>extra</code> more bytes now, so that pushing them does
-not allocate.</p>
-</div>
-<h4 id="strbuf.with_capacity"><a href="#strbuf.with_capacity">fn strbuf.with_capacity</a></h4>
-<div class="method">
-<pre>pub fn <a href="#strbuf">strbuf</a>.with_capacity(n: size) -&gt; <a href="#strbuf">strbuf</a></pre>
-<p>An empty buffer with room for n bytes: the pushes that fit in them
-allocate nothing, and the buffer grows as any other past them.</p>
-<pre><code>let mut out = strbuf.with_capacity(input.len())</code></pre>
-</div>
-<h4 id="strbuf.remove_front"><a href="#strbuf.remove_front">fn (strbuf) remove_front</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: mut <a href="#strbuf">strbuf</a>) remove_front(n: size)</pre>
-<p>Removes the first n bytes and moves the rest down; n above len()
-panics.</p>
-</div>
-<h4 id="strbuf.substring"><a href="#strbuf.substring">fn (strbuf) substring</a></h4>
-<div class="method">
-<pre>@noblock
-pub fn (b: <a href="#strbuf">strbuf</a>) substring(lo: size, hi: size) -&gt; string</pre>
-<p>A copy of the bytes from lo up to hi, as a string; the builder is
-left as it is. Bounds are checked as a slice&#39;s are.</p>
-</div>
-<h4 id="strbuf.as_bytes"><a href="#strbuf.as_bytes">fn (strbuf) as_bytes</a></h4>
-<div class="method">
-<pre>@noalloc @nopanic @noblock @realtime
-pub fn (b: <a href="#strbuf">strbuf</a>) as_bytes() -&gt; borrow []u8</pre>
-<p>The bytes so far as a slice, without a copy. The slice borrows the
-builder: nothing can be pushed while it is in use.</p>
 </div>
 <h3 id="Set"><a href="#Set">struct Set</a></h3>
 <pre>pub struct Set[T: hashable + equatable] {
