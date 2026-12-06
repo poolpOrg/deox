@@ -42,13 +42,13 @@ fn parse_extensions(values: List[string]) -> List[Extension]? {
             let mut params = [(string, string)][]
             for i in 1..parts.len() {
                 let p = strings.trim(parts.get(i) or "", " \t")
-                let mut key = p.copy()
+                let mut key = p
                 let mut val = ""
                 if let Some(eq) = strings.index(p, "=") {
                     key = strings.trim(p[..eq], " \t")
                     val = strings.trim(p[eq + 1..], " \t")
                     // A value may be a token in quotes.
-                    if val.len() >= 2 && val[0] == '"' && val[val.len() - 1] == '"' { val = val[1..val.len() - 1].copy() }
+                    if val.len() >= 2 && val[0] == '"' && val[val.len() - 1] == '"' { val = val[1..val.len() - 1] }
                     if !is_token(val) { return None }
                 }
                 key = strings.to_lower(key)
@@ -94,7 +94,7 @@ fn accept_offer(offer: Extension, no_takeover: bool) -> Agreed? {
     let mut seen = [string][]
     for (key, val) in offer.params {
         if seen.contains(key) { return None }
-        seen.push(key.copy())
+        seen.push(key)
         if key == "server_no_context_takeover" {
             if val.len() > 0 { return None }
             agreed.server_no_takeover = true
@@ -114,7 +114,7 @@ fn accept_offer(offer: Extension, no_takeover: bool) -> Agreed? {
 
 // The extension as the server's response names it.
 fn (a: Agreed) header() -> string {
-    let mut out = extension_name.copy()
+    let mut out = extension_name
     if a.server_no_takeover { out = out + "; server_no_context_takeover" }
     if a.client_no_takeover { out = out + "; client_no_context_takeover" }
     return out
@@ -124,7 +124,7 @@ fn (a: Agreed) header() -> string {
 // a server could then ask for a window this side cannot keep to.
 fn offer_header(no_takeover: bool) -> string {
     if no_takeover { return extension_name + "; client_no_context_takeover; server_no_context_takeover" }
-    return extension_name.copy()
+    return extension_name
 }
 
 // What a client makes of the server's answer to its offer, or what is
@@ -134,7 +134,7 @@ fn check_answer(answer: Extension, asked_no_takeover: bool) -> Result[Agreed, st
     let mut seen = [string][]
     for (key, val) in answer.params {
         if seen.contains(key) { return Err(f"extension parameter {key} twice") }
-        seen.push(key.copy())
+        seen.push(key)
         if key == "server_no_context_takeover" && val.len() == 0 {
             agreed.server_no_takeover = true
         } else if key == "client_no_context_takeover" && val.len() == 0 {
@@ -175,7 +175,7 @@ fn (p: mut Packer) finish() -> string {
     p.d.sync(&out)
     let all = out
     if !p.takeover { p.d = flate.deflater(p.level) }
-    return all[..all.len() - flush_tail.len()].copy()
+    return all[..all.len() - flush_tail.len()]
 }
 
 // A whole message compressed.

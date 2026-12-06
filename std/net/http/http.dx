@@ -127,8 +127,8 @@ pub fn limits() -> Limits {
 
 // text cut to what fits an error message.
 fn shown(text: string) -> string {
-    if text.len() <= 60 { return text.copy() }
-    return text[..60].copy() + "..."
+    if text.len() <= 60 { return text }
+    return text[..60] + "..."
 }
 
 // ---------------------------------------------------------------------------
@@ -157,7 +157,7 @@ fn same(a: string, b: string) -> bool {
 /// The first value under name.
 pub fn (h: Headers) get(name: string) -> string? {
     for i in 0..h.names.len() {
-        if same(h.names.get(i) or "", name) { return Some((h.values.get(i) or "").copy()) }
+        if same(h.names.get(i) or "", name) { return Some((h.values.get(i) or "")) }
     }
     return None
 }
@@ -166,7 +166,7 @@ pub fn (h: Headers) get(name: string) -> string? {
 pub fn (h: Headers) get_all(name: string) -> List[string] {
     let mut out = [string][]
     for i in 0..h.names.len() {
-        if same(h.names.get(i) or "", name) { out.push((h.values.get(i) or "").copy()) }
+        if same(h.names.get(i) or "", name) { out.push((h.values.get(i) or "")) }
     }
     return out
 }
@@ -183,8 +183,8 @@ pub fn (h: Headers) contains(name: string) -> bool {
 /// checked here: a name or a value that cannot go on the wire is an
 /// error when the message is written.
 pub fn (h: mut Headers) add(name: string, value: string) {
-    h.names.push(name.copy())
-    h.values.push(value.copy())
+    h.names.push(name)
+    h.values.push(value)
 }
 
 /// Replaces every field under name with one.
@@ -333,7 +333,7 @@ pub fn request(method: string, target: string, body: string) -> Request! {
 /// A request of method to u, as a server reads one or a client builds
 /// it from a URL it has: proto "HTTP/1.1", no headers.
 pub fn request_to(method: string, u: url.Url, body: string) -> Request {
-    return Request{ method: method.copy(), url: u.copy(), proto: "HTTP/1.1", headers: headers(), body: body.copy(), producer: None }
+    return Request{ method: method, url: u, proto: "HTTP/1.1", headers: headers(), body: body, producer: None }
 }
 
 /// A request whose body p makes as it is sent, for as long as it
@@ -367,7 +367,7 @@ pub fn (r: Request) produce(stop: chan ()) -> string?! {
 /// The decoded path of the target.
 pub fn (r: Request) path() -> string {
     if r.url.path.len() == 0 { return "/" }
-    return r.url.path.copy()
+    return r.url.path
 }
 
 /// The first value of a query key.
@@ -493,7 +493,7 @@ pub fn (r: Response) produce(stop: chan ()) -> string?! {
 
 /// A response with the standard reason phrase for the status.
 pub fn response(status: int, body: string) -> Response {
-    return Response{ status: status, reason: reason(status), headers: headers(), body: body.copy(), trailers: headers(), taker: None, producer: None }
+    return Response{ status: status, reason: reason(status), headers: headers(), body: body, trailers: headers(), taker: None, producer: None }
 }
 
 /// A response carrying a Content-Type.
@@ -572,7 +572,7 @@ fn read_line[R: io.Reader](r: mut io.BufReader[R], max: int, what: string) -> st
     if text.len() == 0 || text[text.len() - 1] != '\r' {
         return Err(Malformed(what: f"{what}: line ending without a carriage return"))
     }
-    let line = text[..text.len() - 1].copy()
+    let line = text[..text.len() - 1]
     if !is_text(line) { return Err(Malformed(what: f"{what}: control character")) }
     return Ok(Some(line))
 }
@@ -654,7 +654,7 @@ fn cursor(f: Framing, lim: Limits, cap: int) -> Cursor {
         Length(n) => (n, n == 0)
         _         => (0 as int, false)
     }
-    return Cursor{ framing: f, left: left, crlf: false, taken: 0, cap: cap, done: done, lim: lim.copy(), trailers: headers() }
+    return Cursor{ framing: f, left: left, crlf: false, taken: 0, cap: cap, done: done, lim: lim, trailers: headers() }
 }
 
 // Up to max bytes of the body, "" at its end; never more than the
@@ -702,7 +702,7 @@ fn (c: mut Cursor) next_chunked[R: io.Reader](r: mut io.BufReader[R], max: int) 
         // space may stand before the semicolon and nowhere else.
         let size_text = match strings.index(line, ";") {
             Some(i) => strings.trim_right(line[..i], " \t")
-            None    => line.copy()
+            None    => line
         }
         let n = parse_chunk_size(size_text) or return Err(Malformed(what: f"chunk size {shown(line)}"))
         if n == 0 {
@@ -712,7 +712,7 @@ fn (c: mut Cursor) next_chunked[R: io.Reader](r: mut io.BufReader[R], max: int) 
             c.trailers = match read_headers(&r, c.lim) {
                 Ok(got) => got
                 Err(e)  => return Err(match e {
-                    Malformed(what) => if what == "headers: unexpected end" { Malformed(what: "chunked body ended early") } else { Malformed(what: what.copy()) }
+                    Malformed(what) => if what == "headers: unexpected end" { Malformed(what: "chunked body ended early") } else { Malformed(what: what) }
                     _               => e
                 })
             }
@@ -740,7 +740,7 @@ fn read_framed[R: io.Reader](r: mut io.BufReader[R], f: Framing, lim: Limits, tr
         if piece.len() == 0 { break }
         sb.push(piece)
     }
-    trailers = c.trailers.copy()
+    trailers = c.trailers
     return Ok(sb)
 }
 
@@ -786,7 +786,7 @@ pub fn (b: Body[R]) finished() -> bool {
 /// The trailers that followed a chunked body, once it is finished;
 /// empty before then and for a body of any other framing.
 pub fn (b: Body[R]) trailers() -> Headers {
-    return b.at.trailers.copy()
+    return b.at.trailers
 }
 
 /// The buffered stream the body came on. Once the body is finished,
@@ -823,9 +823,9 @@ fn read_request_head[R: io.Reader](r: mut io.BufReader[R], lim: Limits) -> (Requ
     // second space is a fourth word.
     let words = strings.split(first, " ")
     if words.len() != 3 || strings.contains(first, "\t") { return Err(Malformed(what: f"request line {shown(first)}")) }
-    let method = (words.get(0) or "").copy()
+    let method = (words.get(0) or "")
     let target = words.get(1) or ""
-    let proto = (words.get(2) or "").copy()
+    let proto = (words.get(2) or "")
     if !is_token(method) { return Err(Malformed(what: f"request line {shown(first)}")) }
     if proto != "HTTP/1.1" && proto != "HTTP/1.0" { return Err(Malformed(what: f"protocol {shown(proto)}")) }
     let u = url.parse(target)?
@@ -904,7 +904,7 @@ fn read_response_start[R: io.Reader](r: mut io.BufReader[R], head: bool, lim: Li
         return Err(Malformed(what: f"status line {shown(first)}"))
     }
     let status = (parse_length(code) or return Err(Malformed(what: f"status line {shown(first)}"))) as int
-    let phrase = (words.get(2) or "").copy()
+    let phrase = (words.get(2) or "")
     let h = read_headers(&r, lim)?
     let mut f = Framing.Empty
     if !head && status != 204 && status != 304 && !(status >= 100 && status < 200) {
@@ -1325,7 +1325,7 @@ pub fn (c: Client) deadline(stop: own chan ()) -> Deadline {
 
 /// The channel to give every connection of the call.
 pub fn (d: Deadline) stop() -> chan () {
-    return d.watched.copy()
+    return d.watched
 }
 
 /// Ends the deadline, which the call must do when it is over; true
@@ -1463,7 +1463,7 @@ pub fn (c: Client) open_until(req: own Request, stop: own chan ()) -> Incoming[n
             }
             let mut b = body
             b.end = Some(Release{ limit: limit })
-            return Ok(Incoming[net.Conn]{ status: resp.status, reason: resp.reason.copy(), headers: resp.headers.copy(), body: b, max_body: c.limits.max_body })
+            return Ok(Incoming[net.Conn]{ status: resp.status, reason: resp.reason, headers: resp.headers, body: b, max_body: c.limits.max_body })
         }
         Err(e)   => {
             let late = limit.finish()
@@ -1587,7 +1587,7 @@ pub struct Watch {
 /// served: it closes when a deadline passes or the server stops, and
 /// that is the only way either ends a wait.
 pub fn (w: Watch) stop() -> chan () {
-    return w.kick.copy()
+    return w.kick
 }
 
 /// The channel for a read by a task that must also wake for its own
@@ -1598,7 +1598,7 @@ pub fn (w: Watch) stop() -> chan () {
 /// that is over. Only reads may watch it, since a write that is ended
 /// half way leaves a stream nobody can read.
 pub fn (w: Watch) reading() -> chan () {
-    return w.wake.copy()
+    return w.wake
 }
 
 /// Ends the read that waits on reading(), or the next one if none
@@ -1823,7 +1823,7 @@ fn serve_one[S: io.Reader + io.Writer, H: Handler](r: mut io.BufReader[S], h: H,
             discard resp.refuse_take_over()
             return Done
         }
-        if let Some(to) = resp.taker { return Taken(to: to.copy()) }
+        if let Some(to) = resp.taker { return Taken(to: to) }
     }
     if !written { return Done }
     if streams && !stream_body(&r, resp, cfg, w, !old) { return Done }
@@ -1931,7 +1931,7 @@ pub fn (s: Server) serve_conn[S: Stream, H: Handler](stream: own S, h: H, w: own
     r.into_source().close()
 }
 
-fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H, cfg: own Server, w: own Watch) {
+fn connection[H: Handler + shareable + copyable](conn: own net.Conn, h: own H, cfg: Server, w: own Watch) {
     let mut c = conn
     // The connection waits on its own channel: the server's keeper of
     // deadlines closes it when a deadline passes or the server stops.
@@ -2058,7 +2058,7 @@ pub fn (r: Raw) send(data: string, stop: chan ()) -> Result[(), io.Error] {
     if r.over.load() != 0 { return Err(gone()) }
     let done = chan Result[(), io.Error](1)
     select {
-        r.outgoing <- Outgoing{ data: data.copy(), done: done.copy() } => {}
+        r.outgoing <- Outgoing{ data: data, done: done } => {}
         <-r.quit => {
             return Err(gone())
         }
@@ -2099,7 +2099,7 @@ pub fn (r: Raw) close() {
 /// The channel that closes when the connection is over, whoever ended
 /// it: a select arm.
 pub fn (r: Raw) done() -> chan () {
-    return r.quit.copy()
+    return r.quit
 }
 
 /// Whether the connection is over.
@@ -2136,7 +2136,7 @@ fn (r: Raw) put[S: Stream](s: mut S, o: own Outgoing) -> bool {
 // stream's stop channel is the kick while it reads and the end of the
 // connection while it writes, so a kick never cuts a write short.
 // first is what was read from the stream before the Raw was made.
-fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
+fn pump[S: Stream](stream: own S, first: string, r: own Raw) {
     let mut s = stream
     let mut held = first
     let mut open = true
@@ -2145,7 +2145,7 @@ fn pump[S: Stream](stream: own S, first: own string, r: own Raw) {
         if held.len() > 0 {
             // The reader may be slow; the writers are served meanwhile.
             select {
-                r.incoming <- Ok(held.copy()) => {
+                r.incoming <- Ok(held) => {
                     held = ""
                 }
                 o = <-r.outgoing => {
@@ -2227,10 +2227,10 @@ pub fn take[S: Stream + shareable](stream: own S, first: string) -> Raw {
     // The task's closure cannot move what it captured out, so the
     // stream is handed over in a slot it is taken from.
     let mut slot = Some(stream)
-    let held = first.copy()
+    let held = first
     let mine = r.copy()
     r.tasks.start(fn() {
-        if let Some(s) = slot.take() { pump(s, held.copy(), mine.copy()) }
+        if let Some(s) = slot.take() { pump(s, held, mine.copy()) }
     })
     return r
 }
@@ -2252,9 +2252,9 @@ pub struct Taking {
 /// over. Elsewhere the response is replaced by a 500 and wait()
 /// returns None.
 pub fn (r: mut Response) take_over() -> Taking {
-    if let Some(ch) = r.taker { return Taking{ ch: ch.copy() } }
+    if let Some(ch) = r.taker { return Taking{ ch: ch } }
     let ch = chan Raw(1)
-    r.taker = Some(ch.copy())
+    r.taker = Some(ch)
     return Taking{ ch: ch }
 }
 
@@ -2271,7 +2271,7 @@ pub fn (r: Response) wants_take_over() -> bool {
 /// a server that cannot hand its connection over, which then answers
 /// with something else.
 pub fn (r: mut Response) refuse_take_over() -> bool {
-    let ch = (r.taker or return false).copy()
+    let ch = (r.taker or return false)
     r.taker = None
     close(ch)
     return true
@@ -2313,8 +2313,8 @@ pub struct Keeper {
 /// and calls its stop() when accepting ends.
 pub fn (s: Server) keeper() -> Keeper {
     let k = Keeper{ incoming: chan Watch(64), shutdown: chan ()(1), tasks: task.group() }
-    let incoming = k.incoming.copy()
-    let shutdown = k.shutdown.copy()
+    let incoming = k.incoming
+    let shutdown = k.shutdown
     let tick = s.tick()
     k.tasks.start(fn() { reap(incoming, shutdown, tick) })
     return k
@@ -2386,7 +2386,7 @@ pub fn (s: Server) serve[H: Handler + shareable + copyable](l: own net.Listener,
             // server, nor the other connections, down.
             conns.start(fn() -> Result[(), prelude.Error] {
                 let c = held.swap(None) or return Ok
-                connection(c, h.copy(), s.copy(), watch.copy())
+                connection(c, h, s, watch.copy())
                 return Ok
             })
         }

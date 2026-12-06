@@ -25,12 +25,12 @@ fn (w: Waiter) open(req: http.Request, body: own Body) -> http.Response {
     }
     if req.path() == "/after" {
         let (ended, heard) = (body.ended(), w.heard.copy())
-        w.tasks.start(fn() { count_end(ended.copy(), heard.copy()) })
+        w.tasks.start(fn() { count_end(ended, heard.copy()) })
     }
     return http.response(200, "ok")
 }
 
-fn count_end(ended: own chan (), heard: own sync.AtomicInt) {
+fn count_end(ended: chan (), heard: own sync.AtomicInt) {
     select {
         <-ended                        => discard heard.add(1)
         <-time.after(30 * time.second) => {}
@@ -61,7 +61,7 @@ fn heard_within(w: Waiter, n: int, within: time.Duration) -> bool {
     return w.heard.load() >= n
 }
 
-fn stop_after(stop: own chan (), d: time.Duration) {
+fn stop_after(stop: chan (), d: time.Duration) {
     time.sleep(d)
     close(stop)
 }
@@ -73,8 +73,8 @@ fn stop_after(stop: own chan (), d: time.Duration) {
     // The client gives up on a request whose handler has not answered:
     // the stream is reset, and the handler hears of it at once.
     let stop = chan ()(1)
-    let stopper = stop.copy()
-    server.start(fn() { stop_after(stopper.copy(), 50 * time.millisecond) })
+    let stopper = stop
+    server.start(fn() { stop_after(stopper, 50 * time.millisecond) })
     let began = time.now()
     match cc.send(waiter_req(base, "/wait"), stop) {
         Ok(_)  => panic("a cancelled request was answered")

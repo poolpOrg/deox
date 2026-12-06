@@ -39,7 +39,7 @@ fn (m: mut Maker) next(stop: chan ()) -> Result[string?, http.Error] {
 }
 
 fn maker(kind: string, size: int, count: int) -> Maker {
-    return Maker{ kind: kind.copy(), size: size, count: count, turn: chan ()(1), made: sync.atomic(0) }
+    return Maker{ kind: kind, size: size, count: count, turn: chan ()(1), made: sync.atomic(0) }
 }
 
 // What a server's producer does with the request's body: it answers
@@ -52,8 +52,8 @@ struct Echo : http.Producer {
 fn (e: mut Echo) next(stop: chan ()) -> Result[string?, http.Error] {
     loop {
         if let Some(i) = strings.index(e.held, "\n") {
-            let line = e.held[..i].copy()
-            e.held = e.held[i + 1..].copy()
+            let line = e.held[..i]
+            e.held = e.held[i + 1..]
             return Ok(Some(strings.replace(line, "ping", "pong") + "\n"))
         }
         let piece = match e.body.next(65536) {
@@ -116,8 +116,8 @@ fn start_streams() -> (ClientConn, string, Seen, task.Group) {
     let seen = Seen{ out: chan string(16), gate: chan ()(1) }
     let g = task.group()
     let mut listener = Some(l)
-    let h = Reader{ seen: seen.copy() }
-    g.start(fn() { if let Some(l) = listener.take() { discard serve_streams(l, h.copy()) } })
+    let h = Reader{ seen: seen }
+    g.start(fn() { if let Some(l) = listener.take() { discard serve_streams(l, h) } })
     let cc = connect(net.dial(addr) or panic("dial"), client())
     return (cc, f"http://{addr}", seen, g)
 }
@@ -187,9 +187,9 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
+fn send_into(cc: own ClientConn, req: own http.Request, out: chan string) {
     out <- match cc.send(req, chan ()(1)) {
-        Ok(resp) => resp.body.copy()
+        Ok(resp) => resp.body
         Err(e)   => e.message()
     }
 }
@@ -212,8 +212,8 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
     let out = chan string(1)
     let cut_req = streaming(base, "/count", lines.copy())
     let mut cutting = Some(cut_req)
-    let (c, s, o) = (cc.copy(), stop.copy(), out.copy())
-    server.start(fn() { if let Some(req) = cutting.take() { send_until(c.copy(), req, s.copy(), o.copy()) } })
+    let (c, s, o) = (cc.copy(), stop, out)
+    server.start(fn() { if let Some(req) = cutting.take() { send_until(c.copy(), req, s, o) } })
     lines.turn <- ()
     time.sleep(100 * time.millisecond)
     close(stop)
@@ -237,9 +237,9 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
     return Ok
 }
 
-fn send_until(cc: own ClientConn, req: own http.Request, stop: own chan (), out: own chan string) {
+fn send_until(cc: own ClientConn, req: own http.Request, stop: chan (), out: chan string) {
     out <- match cc.send(req, stop) {
-        Ok(resp) => resp.body.copy()
+        Ok(resp) => resp.body
         Err(e)   => e.message()
     }
 }
