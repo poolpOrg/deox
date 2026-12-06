@@ -164,7 +164,7 @@ fn main() -> Result[(), Error] {
     let text = report(checks, true).encode()
     let out = flags.get_string("out")
     if out.len() == 0 {
-        print(text)
+        println(text)
     } else {
         os.write_file(out, text + "\n").wrap(f"writing {out}")?
     }
@@ -260,10 +260,10 @@ fn selftest() -> Result[(), Error] {
             Some(s) => f"{(s.as_number() or 0.0) as int}"
             None    => (row.get("error") or break).as_string() or ""
         }
-        print(f"{url}: {verdict}")
+        println(f"{url}: {verdict}")
     }
     let failed = ((v.get("failed") or return Err(ReportError.Missing(field: "failed"))).as_number() or 0.0) as int
-    print(f"{results.len()} checked, {failed} failed")
+    println(f"{results.len()} checked, {failed} failed")
     return Ok
 }
 ```

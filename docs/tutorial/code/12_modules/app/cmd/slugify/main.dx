@@ -8,6 +8,6 @@ fn main() {
         os.exit(2)
     }
     for i in 1..args.len() {
-        print(slug.make(args[i]))
+        println(slug.make(args[i]))
     }
 }

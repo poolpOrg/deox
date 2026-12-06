@@ -86,7 +86,7 @@ fn main() {
         os.exit(2)
     }
     for i in 1..args.len() {
-        print(slug.make(args[i]))
+        println(slug.make(args[i]))
     }
 }
 ```
@@ -183,7 +183,7 @@ deox test slug
 ```
 
 ```text test=code/12_modules/textkit/slug
-ok   plain_words (1ms)
+ok   plain_words (2ms)
 ok   is_bounded (1ms)
 ok: 2 passed
 ```
@@ -283,7 +283,7 @@ fn count_primes(limit: int) -> int {
     return count
 }
 
-fn main() => print(f"{count_primes(3000000)} primes below 3000000")
+fn main() => println(f"{count_primes(3000000)} primes below 3000000")
 ```
 
 ```sh
