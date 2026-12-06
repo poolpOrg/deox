@@ -81,7 +81,7 @@ fn store(cmds: own chan Cmd) {
                         data.insert(key, Entry{ val: f"{n + 1}", expires: 0 })
                         reply <- Int(n + 1)
                     }
-                    None    => { reply <- Err("value is not an integer") }
+                    None    => reply <- Err("value is not an integer")
                 }
             }
             Expire(key, ms, reply) => {
@@ -89,7 +89,7 @@ fn store(cmds: own chan Cmd) {
                 let known = data.update(key, fn(e) { e.expires = at })
                 reply <- Int(if known { 1 } else { 0 })
             }
-            Stats(reply)           => { reply <- Str(f"keys={data.len()} ops={ops}") }
+            Stats(reply)           => reply <- Str(f"keys={data.len()} ops={ops}")
             Sweep                  => {
                 ops -= 1
                 for k in data.keys() {
@@ -252,7 +252,7 @@ fn load_test(addr: string, workers: int, rounds: int) -> ()! {
         for _ in 0..workers {
             let r = <-done or break
             match r {
-                Ok(n)  => { good += n }
+                Ok(n)  => good += n
                 Err(m) => { return Err(Failure{ msg: m.copy() }) }
             }
         }

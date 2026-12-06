@@ -2,9 +2,7 @@
 // with no result one call, assignment or send, is written => x when the
 // whole declaration fits on one line; a longer body, one with a comment,
 // an empty one and a bare return keep their block. A match arm's
-// => { x } is to lose its braces, a rule written but switched off
-// (shortArms) until the C backend emits a bare arm's call as it does a
-// braced one: the arms below keep theirs for now.
+// => { x } loses its braces.
 
 fn area(r: f64) -> f64 => 3.14159 * r * r
 
@@ -37,18 +35,16 @@ fn long_arrow(alpha: int, beta: int, gamma: int, delta: int) -> int {
 }
 fn pick(n: int) -> string {
     return match n {
-        0 => { "none" }
-        1 => {
-            "one"
-        }
+        0 => "none"
+        1 => "one"
         _ => { log("many"); "many" }
     }
 }
 
 fn stmt(n: int) {
     match n {
-        0 => { print("zero") }
-        _ => { x = 1 }
+        0 => print("zero")
+        _ => x = 1
     }
 }
 

@@ -72,9 +72,7 @@ fn scratch(name: string) -> string => os.temp_dir() + f"/deox_process_{os.pid()}
     stages.push(command("cat", [string][]))
     match pipeline(stages).run() {
         Ok(_)  => panic("a stage failed and the pipeline succeeded")
-        Err(Exit(program, status, stderr)) => {
-            assert(program == "sh" && status == 3 && stderr == "broken\n", f"{program} {status} {stderr}")
-        }
+        Err(Exit(program, status, stderr)) => assert(program == "sh" && status == 3 && stderr == "broken\n", f"{program} {status} {stderr}")
         Err(e) => panic(e.message())
     }
     let mut again = [Command][]

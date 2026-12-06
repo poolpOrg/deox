@@ -128,7 +128,7 @@ fn trace(from: List[int?], goal: int) -> List[int] {
     loop {
         path.push(at)
         match from[at] {
-            Some(prev) => { at = prev }
+            Some(prev) => at = prev
             None       => break
         }
     }

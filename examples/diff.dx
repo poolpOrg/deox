@@ -141,8 +141,8 @@ fn hunks(script: List[Edit], context: int) -> List[Hunk] {
                 line_a += 1
                 line_b += 1
             }
-            Del(_)  => { line_a += 1 }
-            Add(_)  => { line_b += 1 }
+            Del(_)  => line_a += 1
+            Add(_)  => line_b += 1
         }
     }
     if let Some(h) = own open { out.push(h) }

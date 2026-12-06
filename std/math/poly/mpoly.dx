@@ -112,7 +112,7 @@ pub fn (p: MPoly) is_zero() -> bool => p.ts.len() == 0
 pub fn (p: MPoly) len() -> int => p.ts.len()
 
 /// Term i, the highest first: its exponents and coefficient.
-pub fn (p: MPoly) term(i: int) -> (List[u32], rational.Rational) { return (p.ts[i].e, p.ts[i].c) }
+pub fn (p: MPoly) term(i: int) -> (List[u32], rational.Rational) => (p.ts[i].e, p.ts[i].c)
 
 /// The constant term.
 pub fn (p: MPoly) constant() -> rational.Rational {

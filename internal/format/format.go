@@ -695,11 +695,9 @@ func (p *printer) shortText(st ast.Stmt) string {
 }
 
 // shortArms turns on the rule that writes a match arm's => { x } as
-// => x (#835). It is off until the C backend emits a bare arm's call
-// that returns a value in a match used as a statement: there it
-// discarded `Ok(v) => out.swap(Some(v))` unrun, where the braced
-// `Ok(v) => { out.swap(Some(v)) }` runs.
-const shortArms = false
+// => x (#835). It waited on the C backend running a bare arm's call
+// that returns a value in a match used as a statement (#846).
+const shortArms = true
 
 // shortArm reports whether st, the one statement of an arm's block, is
 // written without the braces: an expression, an assignment or a send,

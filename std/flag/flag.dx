@@ -167,7 +167,7 @@ pub fn (f: mut Flags) parse(args: List[string]) -> ()! {
         }
         let mut v = ""
         match value {
-            Some(given) => { v = given.copy() }
+            Some(given) => v = given.copy()
             None        => {
                 if is_bool {
                     v = "true"

@@ -62,7 +62,7 @@ fn main() {
     // A match holds its subject; an arm that binds nothing may replace it.
     match h.state {
         Running(job) => print(job)
-        Idle         => { h.state = State.Running(job: "restarted") }
+        Idle         => h.state = State.Running(job: "restarted")
     }
     if let Running(job) = h.state {
         h.hits += 10

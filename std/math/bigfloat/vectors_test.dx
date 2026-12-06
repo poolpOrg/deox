@@ -90,8 +90,8 @@ fn draw[P: int](r: mut Rng) -> Float[P] {
     m = m.rem(low)
     m = m.with_bit(P - 1, true)
     match r.next() % 4 {
-        1 => { m = m.shr(P / 2).shl(P / 2) }
-        2 => { m = m.bit_or(bigint.one().shl(P / 2).sub(bigint.one())) }
+        1 => m = m.shr(P / 2).shl(P / 2)
+        2 => m = m.bit_or(bigint.one().shl(P / 2).sub(bigint.one()))
         3 => {
             m = bigint.one().shl(P - 1).add(bigint.from_u64(r.next() % 4)).rem(low)
             m = m.with_bit(P - 1, true)

@@ -158,9 +158,7 @@ pub fn (s: Scope[E]) start[T](f: own fn() -> Result[T, E]) -> Handle[T] {
     s.sh.running.add(1)
     launch(s.sh.running, s.sh.node, fn() {
         match f() {
-            Ok(v)  => {
-                out.swap(Some(v))
-            }
+            Ok(v)  => out.swap(Some(v))
             Err(e) => {
                 if node.cancel(1) { first.swap(Some(e)) }
             }

@@ -100,7 +100,7 @@ fn fuzz(seed: u64, count: int, file: string) -> Result[(), Error] {
                 if data != original { return Err(Problem{ why: f"damage at byte {at} was accepted as other data" }) }
                 unchanged += 1
             }
-            Err(_)   => { rejected += 1 }
+            Err(_)   => rejected += 1
         }
         match streamed(damaged, 997) {
             Ok(data) => {

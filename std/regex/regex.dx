@@ -159,14 +159,12 @@ fn (p: mut Parser) parse_class() -> Node! {
             match class_escape(e) {
                 Some(n) => {
                     match n {
-                        Class(rs, neg) => {
-                            if neg { push_complement(&ranges, rs) } else { for r in rs { ranges.push(r) } }
-                        }
+                        Class(rs, neg) => if neg { push_complement(&ranges, rs) } else { for r in rs { ranges.push(r) } }
                         _              => { }
                     }
                     continue
                 }
-                None    => { lo = e }
+                None    => lo = e
             }
         }
         let mut hi = lo

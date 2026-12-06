@@ -772,9 +772,7 @@ fn conn_task(setup: own Setup, o: Outlet, inbox: chan Dgram, reqs: chan Req, gon
         while let Some(ev) = m.poll_event() {
             match ev {
                 Connected     => { }
-                Opened(id)    => {
-                    if is_bidi(id) { w.opened_bidi.push(id) } else { w.opened_uni.push(id) }
-                }
+                Opened(id)    => if is_bidi(id) { w.opened_bidi.push(id) } else { w.opened_uni.push(id) }
                 Readable(_)   => { }
                 Stopped(_, _) => { }
                 Closed        => { }

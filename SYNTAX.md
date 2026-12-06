@@ -1917,9 +1917,8 @@ function with no result one call, assignment or send, is written `=> x`
 when the whole declaration then fits in 100 columns; any other body is a
 block, and an expression body too long for one line opens into the
 block it stands for (§3). A comment inside the block keeps it. A
-`match` arm's `=> { expr }` is to lose its braces when the expression
-prints on one line; that rule waits on a fix to how a bare arm's call
-is compiled (#835).
+`match` arm's `=> { x }`, with `x` an expression, an assignment or a
+send, loses its braces when `x` prints on one line.
 
 ```
 fn area(r: f64) -> f64 => 3.14159 * r * r

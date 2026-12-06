@@ -180,7 +180,7 @@ fn (p: mut Parser) primary() -> Result[ref Expr, CalcError] {
             p.at += 1
             let inner = p.expr(0)?
             match p.tok() {
-                Close => { p.at += 1 }
+                Close => p.at += 1
                 _     => return Err(p.unexpected(")"))
             }
             return Ok(inner)
@@ -196,7 +196,7 @@ fn (p: mut Parser) primary() -> Result[ref Expr, CalcError] {
             loop {
                 match p.tok() {
                     Close => break
-                    Comma => { if args.len() == 0 { return Err(p.unexpected("an argument")) } else { p.at += 1 } }
+                    Comma => if args.len() == 0 { return Err(p.unexpected("an argument")) } else { p.at += 1 }
                     _     => { if args.len() > 0 { return Err(p.unexpected(", or )")) } }
                 }
                 args.push(p.expr(0)?)

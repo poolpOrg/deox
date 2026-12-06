@@ -65,20 +65,20 @@ fn (l: mut Lru[K, V]) unlink(node: ref mut Node[K, V]) {
     node.next = None
     node.prev = None
     match after {
-        Some(a) => { a.prev = weaken(before) }
-        None    => { l.oldest = weaken(before) }
+        Some(a) => a.prev = weaken(before)
+        None    => l.oldest = weaken(before)
     }
     match before {
-        Some(b) => { b.next = after }
-        None    => { l.newest = after }
+        Some(b) => b.next = after
+        None    => l.newest = after
     }
 }
 
 // push_front makes a node the newest.
 fn (l: mut Lru[K, V]) push_front(node: own ref mut Node[K, V]) {
     match l.newest {
-        Some(first) => { first.prev = Some(weak node) }
-        None        => { l.oldest = Some(weak node) }
+        Some(first) => first.prev = Some(weak node)
+        None        => l.oldest = Some(weak node)
     }
     node.next = l.newest.copy()
     l.newest = Some(node)
@@ -159,8 +159,8 @@ fn replay[C: Cache](cache: mut C, ops: List[Op]) -> string where C.Key == string
     for op in ops {
         match op {
             Get(key)        => match cache.get(key) {
-                Some(_) => { hits += 1 }
-                None    => { misses += 1 }
+                Some(_) => hits += 1
+                None    => misses += 1
             }
             Put(key, value) => cache.put(key.copy(), value.copy())
         }

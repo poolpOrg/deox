@@ -624,15 +624,11 @@ fn build(config: Config, server: bool) -> Context! {
 }
 
 /// A Config made ready for clients.
-pub fn client_context(config: Config) -> Context! {
-    return build(config, false)
-}
+pub fn client_context(config: Config) -> Context! => build(config, false)
 
 /// A Config made ready for a server: it must name a certificate and
 /// its key.
-pub fn server_context(config: Config) -> Context! {
-    return build(config, true)
-}
+pub fn server_context(config: Config) -> Context! => build(config, true)
 
 // ---------------------------------------------------------------------------
 // Connections
@@ -756,9 +752,7 @@ pub fn client(conn: own net.Conn, config: Config, server_name: string) -> Conn! 
 /// A server's session over an accepted conn: server_context(config),
 /// then its server(). For many connections make the context once, or
 /// listen().
-pub fn server(conn: own net.Conn, config: Config) -> Conn! {
-    return server_context(config)?.server(conn)
-}
+pub fn server(conn: own net.Conn, config: Config) -> Conn! => server_context(config)?.server(conn)
 
 // The host of "host:port", an IPv6 address without its brackets; ""
 // for what net.dial refuses anyway.
@@ -1025,9 +1019,7 @@ pub fn (c: Conn) last_error() -> Error? {
 
 /// From now on a handshake, read or write that would wait fails with
 /// Io(Cancelled) once stop receives or closes.
-pub fn (c: mut Conn) set_stop(stop: chan ()) {
-    c.conn.set_stop(stop)
-}
+pub fn (c: mut Conn) set_stop(stop: chan ()) => c.conn.set_stop(stop)
 
 /// Changes this side's traffic keys and asks the peer to change its
 /// own, which TLS 1.3 does without a new handshake. Fails with
@@ -1279,9 +1271,7 @@ pub fn listen(addr: string, config: Config) -> Listener! {
 }
 
 /// A net.Listener as a TLS one.
-pub fn (ctx: Context) listener(l: own net.Listener) -> Listener {
-    return Listener{ l: l, ctx: ctx.copy() }
-}
+pub fn (ctx: Context) listener(l: own net.Listener) -> Listener => Listener{ l: l, ctx: ctx.copy() }
 
 /// Waits for a connection. The handshake is not done here but by the
 /// connection's handshake(), or its first read or write, so that the
@@ -1293,12 +1283,8 @@ pub fn (l: Listener) accept() -> Conn! {
 }
 
 /// The address the listener is bound to, as net's addr().
-pub fn (l: Listener) addr() -> string {
-    return l.l.addr()
-}
+pub fn (l: Listener) addr() -> string => l.l.addr()
 
 /// From now on accept() fails with Io(Cancelled) once stop receives or
 /// closes; accepted connections watch it too.
-pub fn (l: mut Listener) set_stop(stop: chan ()) {
-    l.l.set_stop(stop)
-}
+pub fn (l: mut Listener) set_stop(stop: chan ()) => l.l.set_stop(stop)

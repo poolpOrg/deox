@@ -174,10 +174,10 @@ fn assemble(source: string) -> Result[string, AsmError] {
         let mut imm: u16 = 0
         match shape {
             Bare   => { }
-            Reg    => { a = register(line, 1)? }
+            Reg    => a = register(line, 1)?
             RegReg => { a = register(line, 1)?; b = register(line, 2)? }
             RegImm => { a = register(line, 1)?; imm = immediate(line, 2)? }
-            Target => { imm = target(line, labels, lines.len())? }
+            Target => imm = target(line, labels, lines.len())?
         }
         code.push_byte(opcode)
         code.push_byte(a << 4 | b)
@@ -271,26 +271,26 @@ fn (m: mut Machine) step() -> Result[(), string] {
     let y = m.reg[ins.b]
     let mut next = m.pc + 1
     match ins.op {
-        Halt  => { m.halted = true }
-        Li    => { m.reg[ins.a] = u32.truncate(i16.truncate(ins.imm)) }
-        Addi  => { m.reg[ins.a] = u32.wrapping_add(x, u32.truncate(i16.truncate(ins.imm))) }
-        Mov   => { m.reg[ins.a] = y }
-        Add   => { m.reg[ins.a] = u32.wrapping_add(x, y) }
-        Sub   => { m.reg[ins.a] = u32.wrapping_sub(x, y) }
-        Mul   => { m.reg[ins.a] = u32.wrapping_mul(x, y) }
+        Halt  => m.halted = true
+        Li    => m.reg[ins.a] = u32.truncate(i16.truncate(ins.imm))
+        Addi  => m.reg[ins.a] = u32.wrapping_add(x, u32.truncate(i16.truncate(ins.imm)))
+        Mov   => m.reg[ins.a] = y
+        Add   => m.reg[ins.a] = u32.wrapping_add(x, y)
+        Sub   => m.reg[ins.a] = u32.wrapping_sub(x, y)
+        Mul   => m.reg[ins.a] = u32.wrapping_mul(x, y)
         Div   => { if y == 0 { return Err("division by zero") }; m.reg[ins.a] = x / y }
         Cmp   => { m.equal = x == y; m.below = x < y }
-        Jmp   => { next = ins.imm as int }
+        Jmp   => next = ins.imm as int
         Jne   => { if !m.equal { next = ins.imm as int } }
         Jlt   => { if m.below { next = ins.imm as int } }
         Jge   => { if !m.below { next = ins.imm as int } }
         Call  => { m.push(next as u32)?; next = ins.imm as int }
-        Ret   => { next = m.pop()? as int }
-        Push  => { m.push(x)? }
-        Pop   => { m.reg[ins.a] = m.pop()? }
-        Load  => { m.reg[ins.a] = m.mem[address(y)?] }
-        Store => { m.mem[address(y)?] = x }
-        Print => { m.printed.push(f"{x}") }
+        Ret   => next = m.pop()? as int
+        Push  => m.push(x)?
+        Pop   => m.reg[ins.a] = m.pop()?
+        Load  => m.reg[ins.a] = m.mem[address(y)?]
+        Store => m.mem[address(y)?] = x
+        Print => m.printed.push(f"{x}")
     }
     m.pc = next
     return Ok

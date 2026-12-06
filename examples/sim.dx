@@ -175,7 +175,7 @@ fn (s: mut Shop) finish(till: int, c: own Customer, took: time.Duration) {
     s.log(f"customer {c.id} pays {money(paid)} at till {till + 1} and leaves")
     match s.tills[till].line.pop_front() {
         Some(next) => s.serve(till, next)
-        None       => { s.tills[till].busy = false }
+        None       => s.tills[till].busy = false
     }
 }
 

@@ -253,9 +253,7 @@ fn (env: mut Env) run(body: List[Stmt]) -> Result[(), string] {
                 }
                 env.out.push("\n")
             }
-            If(i)    => {
-                if bool_of(env.eval(i.cond)?, "if")? { env.run(i.then)? } else { env.run(i.otherwise)? }
-            }
+            If(i)    => if bool_of(env.eval(i.cond)?, "if")? { env.run(i.then)? } else { env.run(i.otherwise)? }
             While(w) => {
                 while bool_of(env.eval(w.cond)?, "while")? {
                     env.run(w.body)?
