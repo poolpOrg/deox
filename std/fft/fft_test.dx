@@ -22,14 +22,14 @@ struct Lcg {
 
 fn lcg(n: int, kind: u64) -> Lcg => Lcg{ s: u64.wrapping_add(u64.wrapping_mul(n as u64, 4), kind) }
 
-fn (g: mut Lcg) next() -> f64 {
+fn (g: mut Lcg) next() -> float {
     g.s = u64.wrapping_add(u64.wrapping_mul(g.s, 6364136223846793005), 1442695040888963407)
-    return (g.s >> 11) as f64 / 4503599627370496.0 - 1.0
+    return (g.s >> 11) as float / 4503599627370496.0 - 1.0
 }
 
-fn complexes(n: int, kind: u64) -> List[complex.Complex[f64]] {
+fn complexes(n: int, kind: u64) -> List[complex.Complex[float]] {
     let mut g = lcg(n, kind)
-    let mut out = List[complex.Complex[f64]].with_capacity(n)
+    let mut out = List[complex.Complex[float]].with_capacity(n)
     for _ in 0..n {
         let re = g.next()
         out.push(complex.of(re, g.next()))
@@ -37,14 +37,14 @@ fn complexes(n: int, kind: u64) -> List[complex.Complex[f64]] {
     return out
 }
 
-fn reals(n: int, kind: u64) -> List[f64] {
+fn reals(n: int, kind: u64) -> List[float] {
     let mut g = lcg(n, kind)
-    let mut out = List[f64].with_capacity(n)
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(g.next()) }
     return out
 }
 
-fn number(s: string) -> f64 {
+fn number(s: string) -> float {
     match strings.parse_float(s) {
         Some(x) => return x
         None    => panic(f"not a number: {s}")
@@ -53,21 +53,21 @@ fn number(s: string) -> f64 {
 
 fn int_of(s: string) -> int => number(s) as int
 
-fn norm2(xs: []complex.Complex[f64]) -> f64 {
+fn norm2(xs: []complex.Complex[float]) -> float {
     let mut s = 0.0
     for i in 0..xs.len() { s += xs[i].re * xs[i].re + xs[i].im * xs[i].im }
     return math.sqrt(s)
 }
 
-fn rms_real(xs: []f64) -> f64 {
+fn rms_real(xs: []float) -> float {
     let mut s = 0.0
     for i in 0..xs.len() { s += xs[i] * xs[i] }
-    return math.sqrt(s / xs.len() as f64)
+    return math.sqrt(s / xs.len() as float)
 }
 
-fn logn(n: int) -> f64 => math.fmax(1.0, math.log2(n as f64))
+fn logn(n: int) -> float => math.fmax(1.0, math.log2(n as float))
 
-fn dist(a: complex.Complex[f64], b: complex.Complex[f64]) -> f64 {
+fn dist(a: complex.Complex[float], b: complex.Complex[float]) -> float {
     let dr = a.re - b.re
     let di = a.im - b.im
     return math.sqrt(dr * dr + di * di)
@@ -82,7 +82,7 @@ let eps32 = 5.960464477539063e-08
 let bound_radix = 3.0
 let bound_bluestein = 3.0
 
-fn bound(n: int) -> f64 => if Plan[f64].new(n).blue { bound_bluestein } else { bound_radix }
+fn bound(n: int) -> float => if Plan[float].new(n).blue { bound_bluestein } else { bound_radix }
 
 fn vector_lines(kind: string) -> List[List[string]] {
     let mut out = [List[string]][]
@@ -112,7 +112,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         }
         let b = bound(n)
         assert(worst <= b, f"fft of {n}: an error of {worst} over the bound {b}")
-        if Plan[f64].new(n).blue { worst_blue = math.fmax(worst_blue, worst) } else { worst_radix = math.fmax(worst_radix, worst) }
+        if Plan[float].new(n).blue { worst_blue = math.fmax(worst_blue, worst) } else { worst_radix = math.fmax(worst_radix, worst) }
         cases += 1
     }
     assert(cases > 150, f"only {cases} lengths in testdata/fft.txt")
@@ -126,7 +126,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         let xs = reals(n, 1)
         let ys = forward_real(xs[..])
         assert(ys.len() == n / 2 + 1, f"rfft of {n}: {ys.len()} bins")
-        let scale = eps64 * rms_real(xs[..]) * math.sqrt(n as f64) * logn(n)
+        let scale = eps64 * rms_real(xs[..]) * math.sqrt(n as float) * logn(n)
         let mut worst = 0.0
         let mut i: int = 2
         while i < w.len() {
@@ -186,16 +186,16 @@ fn vector_lines(kind: string) -> List[List[string]] {
         let na = int_of(w[1])
         let nb = int_of(w[2])
         let mut g = lcg(na * 1000 + nb, 3)
-        let mut a = [f64][]
+        let mut a = [float][]
         for _ in 0..na { a.push(g.next()) }
-        let mut b = [f64][]
+        let mut b = [float][]
         for _ in 0..nb { b.push(g.next()) }
         let c = convolve(a[..], b[..])
         assert(c.len() == na + nb - 1, f"convolve {na} {nb}: {c.len()} values")
         // Each value is a sum of at most min(na, nb) products of numbers
         // under 1, computed through transforms of good_size(na + nb − 1).
         let n = good_size(na + nb - 1)
-        let scale = eps64 * rms_real(a[..]) * rms_real(b[..]) * math.sqrt(n as f64) * logn(n)
+        let scale = eps64 * rms_real(a[..]) * rms_real(b[..]) * math.sqrt(n as float) * logn(n)
         let mut i: int = 3
         while i < w.len() {
             let k = int_of(w[i])
@@ -213,18 +213,18 @@ fn vector_lines(kind: string) -> List[List[string]] {
     for n in (1 as int)..300 {
         let xs = complexes(n, 0)
         let mut x32 = [complex.Complex[f32]][]
-        let mut x64 = [complex.Complex[f64]][]
+        let mut x64 = [complex.Complex[float]][]
         for x in xs {
             let r = x.re as f32
             let m = x.im as f32
             x32.push(complex.of(r, m))
-            x64.push(complex.of(r as f64, m as f64))
+            x64.push(complex.of(r as float, m as float))
         }
         let y32 = forward(x32[..])
         let y64 = forward(x64[..])
         let scale = eps32 * norm2(x64[..]) * logn(n)
         for k in 0..n {
-            let y = complex.of(y32[k].re as f64, y32[k].im as f64)
+            let y = complex.of(y32[k].re as float, y32[k].im as float)
             worst = math.fmax(worst, dist(y, y64[k]) / scale)
         }
     }
@@ -240,7 +240,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
     for n in lengths {
         let xs = complexes(n, 0)
         let back = inverse(forward(xs[..])[..])
-        let scale = eps64 * norm2(xs[..]) / math.sqrt(n as f64) * logn(n)
+        let scale = eps64 * norm2(xs[..]) / math.sqrt(n as float) * logn(n)
         for k in 0..n { worst = math.fmax(worst, dist(back[k], xs[k]) / scale) }
         let rs = reals(n, 1)
         let rback = inverse_real(forward_real(rs[..])[..], n)
@@ -259,9 +259,9 @@ fn vector_lines(kind: string) -> List[List[string]] {
         let ys = forward(xs[..])
         let ex = norm2(xs[..])
         let ey = norm2(ys[..])
-        let rel = math.abs(ey * ey - n as f64 * ex * ex) / (n as f64 * ex * ex)
+        let rel = math.abs(ey * ey - n as float * ex * ex) / (n as float * ex * ex)
         assert(rel <= 4.0 * bound_bluestein * eps64 * logn(n), f"Parseval at {n}: {rel}")
-        let mut cs = [complex.Complex[f64]][]
+        let mut cs = [complex.Complex[float]][]
         for x in xs { cs.push(x.conj()) }
         let fc = forward(cs[..])
         let inv = inverse_norm(xs[..], Norm.Forward)
@@ -276,7 +276,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
 @test fn impulses_and_tones() {
     for n in (1 as int)..200 {
         let j0 = (n * 7 / 11) % n
-        let mut xs = List[complex.Complex[f64]].filled(n, complex.of(0.0, 0.0))
+        let mut xs = List[complex.Complex[float]].filled(n, complex.of(0.0, 0.0))
         xs[j0] = complex.of(1.0, 0.0)
         let ys = forward(xs[..])
         for k in 0..n {
@@ -284,12 +284,12 @@ fn vector_lines(kind: string) -> List[List[string]] {
             assert(dist(ys[k], want) <= 4.0 * eps64 * logn(n), f"an impulse at {j0} of {n}: bin {k} is {ys[k]}, not {want}")
         }
         let k0 = (n * 3 / 7) % n
-        let mut tone = [complex.Complex[f64]][]
+        let mut tone = [complex.Complex[float]][]
         for j in 0..n { tone.push(root(((n - k0 * j % n) % n) as u64, n as u64)) }
         let ts = forward(tone[..])
         for k in 0..n {
-            let want = if k == k0 { n as f64 } else { 0.0 }
-            assert(dist(ts[k], complex.of(want, 0.0)) <= 8.0 * eps64 * n as f64 * logn(n), f"a tone at {k0} of {n}: bin {k} is {ts[k]}")
+            let want = if k == k0 { n as float } else { 0.0 }
+            assert(dist(ts[k], complex.of(want, 0.0)) <= 8.0 * eps64 * n as float * logn(n), f"a tone at {k0} of {n}: bin {k} is {ts[k]}")
         }
     }
 }
@@ -305,7 +305,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
     for n in [3 as int, 5, 7, 12, 100, 1009, 65536] {
         for k in 0..n {
             let w = root(k as u64, n as u64)
-            let a = 2.0 * math.pi * k as f64 / n as f64
+            let a = 2.0 * math.pi * k as float / n as float
             let m = complex.of(math.cos(a), -math.sin(a))
             assert(dist(w, m) <= (4.0 + 2.0 * a) * eps64, f"twiddle {k} of {n}: {w.re} {w.im}, math's {m.re} {m.im}")
         }
@@ -326,20 +326,20 @@ fn vector_lines(kind: string) -> List[List[string]] {
     for k in (0 as int)..12 { assert(dist(back[k], xs[k]) < 1.0e-15, "ortho round trip") }
     // A plan used twice, with a scratch of its own, gives the free
     // function's bits.
-    let p = Plan[f64].new(12)
+    let p = Plan[float].new(12)
     assert(p.len() == 12 && p.scratch_len() == 48, "a plan of 12")
-    let mut scratch = List[f64].filled(p.scratch_len(), 0.0)
+    let mut scratch = List[float].filled(p.scratch_len(), 0.0)
     for _ in 0..2 {
         let mut buf = xs
         p.forward_with(&buf[..], &scratch[..])
         for k in (0 as int)..12 { assert(buf[k] == ys[k], "a plan, reused") }
     }
-    let rp = RealPlan[f64].new(9).normalized(Norm.Ortho)
+    let rp = RealPlan[float].new(9).normalized(Norm.Ortho)
     assert(rp.len() == 9 && rp.bins() == 5, "a real plan of 9")
     let rs = reals(9, 1)
-    let mut bins = List[complex.Complex[f64]].filled(5, complex.of(0.0, 0.0))
+    let mut bins = List[complex.Complex[float]].filled(5, complex.of(0.0, 0.0))
     rp.forward(rs[..], &bins[..])
-    let mut out = List[f64].filled(9, 0.0)
+    let mut out = List[float].filled(9, 0.0)
     rp.inverse(bins[..], &out[..])
     for j in (0 as int)..9 { assert(math.abs(out[j] - rs[j]) < 1.0e-15, "ortho real round trip") }
 }
@@ -381,9 +381,9 @@ fn vector_lines(kind: string) -> List[List[string]] {
         let rs = forward_real(reals(n, 1)[..])
         let back = inverse_real(rs[..], n)
         let mut words = [u64][]
-        for y in ys { words.push(f64.to_bits(y.re)); words.push(f64.to_bits(y.im)) }
-        for y in rs { words.push(f64.to_bits(y.re)); words.push(f64.to_bits(y.im)) }
-        for x in back { words.push(f64.to_bits(x)) }
+        for y in ys { words.push(float.to_bits(y.re)); words.push(float.to_bits(y.im)) }
+        for y in rs { words.push(float.to_bits(y.re)); words.push(float.to_bits(y.im)) }
+        for x in back { words.push(float.to_bits(x)) }
         for w in words {
             h = u64.wrapping_mul(h ^ w, 1099511628211)
         }

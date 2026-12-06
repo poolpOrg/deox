@@ -52,7 +52,7 @@ fn fma_f32(x: f32, y: f32, z: f32) -> f32 {
     return Simd[f32, 1].splat(x).fma(Simd[f32, 1].splat(y), Simd[f32, 1].splat(z))[0]
 }
 
-fn fma_f64(x: f64, y: f64, z: f64) -> f64 => math.fma(x, y, z)
+fn fma_f64(x: float, y: float, z: float) -> float => math.fma(x, y, z)
 
 // --- f32 -------------------------------------------------------------
 
@@ -216,15 +216,15 @@ fn softmax_f32(xs: []f32, n: int) -> List[f32] {
 
 // --- f64 -------------------------------------------------------------
 
-fn dot_f64(a: []f64, b: []f64) -> f64 {
+fn dot_f64(a: []float, b: []float) -> float {
     let n = a.len()
     let mut acc = Simd[f64, 4].splat(0.0)
     let mut i: int = 0
     while i + 4 <= n {
-        acc = Simd[f64, 4].load(a, i).fma(Simd[f64, 4].load(b, i), acc)
+        acc = Simd[f64, 4].load(a as []f64, i).fma(Simd[f64, 4].load(b as []f64, i), acc)
         i += 4
     }
-    let mut s = acc.reduce_sum()
+    let mut s = acc.reduce_sum() as float
     while i < n {
         s = fma_f64(a[i], b[i], s)
         i += 1
@@ -234,24 +234,24 @@ fn dot_f64(a: []f64, b: []f64) -> f64 {
 
 // The dot products of a by the four rows of bt at off, off + k, off +
 // 2k and off + 3k, each in the order of dot_f64: a is read once for four.
-fn dot4_f64(a: []f64, bt: []f64, off: int, k: int) -> (f64, f64, f64, f64) {
+fn dot4_f64(a: []float, bt: []float, off: int, k: int) -> (float, float, float, float) {
     let mut c0 = Simd[f64, 4].splat(0.0)
     let mut c1 = Simd[f64, 4].splat(0.0)
     let mut c2 = Simd[f64, 4].splat(0.0)
     let mut c3 = Simd[f64, 4].splat(0.0)
     let mut i: int = 0
     while i + 4 <= k {
-        let x = Simd[f64, 4].load(a, i)
-        c0 = x.fma(Simd[f64, 4].load(bt, off + i), c0)
-        c1 = x.fma(Simd[f64, 4].load(bt, off + k + i), c1)
-        c2 = x.fma(Simd[f64, 4].load(bt, off + 2 * k + i), c2)
-        c3 = x.fma(Simd[f64, 4].load(bt, off + 3 * k + i), c3)
+        let x = Simd[f64, 4].load(a as []f64, i)
+        c0 = x.fma(Simd[f64, 4].load(bt as []f64, off + i), c0)
+        c1 = x.fma(Simd[f64, 4].load(bt as []f64, off + k + i), c1)
+        c2 = x.fma(Simd[f64, 4].load(bt as []f64, off + 2 * k + i), c2)
+        c3 = x.fma(Simd[f64, 4].load(bt as []f64, off + 3 * k + i), c3)
         i += 4
     }
-    let mut s0 = c0.reduce_sum()
-    let mut s1 = c1.reduce_sum()
-    let mut s2 = c2.reduce_sum()
-    let mut s3 = c3.reduce_sum()
+    let mut s0 = c0.reduce_sum() as float
+    let mut s1 = c1.reduce_sum() as float
+    let mut s2 = c2.reduce_sum() as float
+    let mut s3 = c3.reduce_sum() as float
     while i < k {
         s0 = fma_f64(a[i], bt[off + i], s0)
         s1 = fma_f64(a[i], bt[off + k + i], s1)
@@ -264,8 +264,8 @@ fn dot4_f64(a: []f64, bt: []f64, off: int, k: int) -> (f64, f64, f64, f64) {
 
 // Rows lo to hi of the product of a, m by k, by bt, the n by k
 // transpose of b: (hi - lo) * n elements.
-fn rows_f64(a: []f64, bt: []f64, k: int, n: int, lo: int, hi: int) -> List[f64] {
-    let mut out = List[f64].with_capacity((hi - lo) * n)
+fn rows_f64(a: []float, bt: []float, k: int, n: int, lo: int, hi: int) -> List[float] {
+    let mut out = List[float].with_capacity((hi - lo) * n)
     for _ in 0..(hi - lo) * n { out.push(0.0) }
     let mut jb: int = 0
     while jb < n {
@@ -294,7 +294,7 @@ fn rows_f64(a: []f64, bt: []f64, k: int, n: int, lo: int, hi: int) -> List[f64] 
 
 // The product of a, m by k, by b, k by n or a vector of k, as matmul
 // gives it: its elements, m * n of them.
-fn matmul_f64(a: []f64, b: []f64, m: int, k: int, n: int, vector: bool) -> List[f64] {
+fn matmul_f64(a: []float, b: []float, m: int, k: int, n: int, vector: bool) -> List[float] {
     let bt = if vector { copied(b) } else { transposed(b, k, n) }
     let parts = if m < parallel_parts() { m } else { parallel_parts() }
     if m * k * n < parallel_work() || parts < 2 {
@@ -303,15 +303,15 @@ fn matmul_f64(a: []f64, b: []f64, m: int, k: int, n: int, vector: bool) -> List[
     return split_rows_f64(a, bt, k, n, m, parts)
 }
 
-fn sum_f64(xs: []f64) -> f64 {
+fn sum_f64(xs: []float) -> float {
     let n = xs.len()
     let mut acc = Simd[f64, 4].splat(0.0)
     let mut i: int = 0
     while i + 4 <= n {
-        acc = acc + Simd[f64, 4].load(xs, i)
+        acc = acc + Simd[f64, 4].load(xs as []f64, i)
         i += 4
     }
-    let mut s = acc.reduce_sum()
+    let mut s = acc.reduce_sum() as float
     while i < n {
         s = s + xs[i]
         i += 1
@@ -323,23 +323,23 @@ fn sum_f64(xs: []f64) -> f64 {
 // the whole vectors, reduced as reduce_max does, then the max of one
 // lane with each element of the tail, so that a NaN and -0.0 are as
 // the lanes take them everywhere.
-fn max_f64(xs: []f64) -> f64 {
+fn max_f64(xs: []float) -> float {
     let n = xs.len()
     let mut i: int = 0
     let mut top = xs[0]
     if n >= 4 {
-        let mut acc = Simd[f64, 4].load(xs, 0)
+        let mut acc = Simd[f64, 4].load(xs as []f64, 0)
         i = 4
         while i + 4 <= n {
-            acc = acc.max(Simd[f64, 4].load(xs, i))
+            acc = acc.max(Simd[f64, 4].load(xs as []f64, i))
             i += 4
         }
-        top = acc.reduce_max()
+        top = acc.reduce_max() as float
     } else {
         i = 1
     }
     while i < n {
-        top = Simd[f64, 1].splat(top).max(Simd[f64, 1].splat(xs[i]))[0]
+        top = Simd[f64, 1].splat(top as f64).max(Simd[f64, 1].splat(xs[i] as f64))[0] as float
         i += 1
     }
     return top
@@ -348,8 +348,8 @@ fn max_f64(xs: []f64) -> f64 {
 // The softmax of each line of n elements of xs, which holds lines of n
 // one after the other: the exponentials of the elements less the
 // line's max_f64, computed in f64 and rounded, over their sum_f64.
-fn softmax_f64(xs: []f64, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(xs.len())
+fn softmax_f64(xs: []float, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(xs.len())
     for _ in 0..xs.len() { out.push(0.0) }
     if n == 0 { return out }
     let mut o: int = 0
@@ -358,11 +358,15 @@ fn softmax_f64(xs: []f64, n: int) -> List[f64] {
         let top = max_f64(line)
         for k in 0..n { out[o + k] = math.exp(line[k] - top) }
         let s = sum_f64(out[o..o + n])
-        let d = Simd[f64, 4].splat(s)
+        let d = Simd[f64, 4].splat(s as f64)
         let mut i: int = 0
-        while i + 4 <= n {
-            (Simd[f64, 4].load(out[..], o + i) / d).store(&out[..], o + i)
-            i += 4
+        {
+            // The line's floats, viewed as the f64 lanes they are.
+            let mut lanes = out[..]
+            while i + 4 <= n {
+                (Simd[f64, 4].load(lanes as []f64, o + i) / d).store(&(lanes as []f64), o + i)
+                i += 4
+            }
         }
         while i < n {
             out[o + i] = out[o + i] / s

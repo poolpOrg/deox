@@ -37,9 +37,9 @@ fn split_rows_f32(a: []f32, bt: List[f32], k: int, n: int, m: int, parts: int) -
 }
 
 // Rows 0 to m of the product, in parts rows_f64 computes one task each.
-fn split_rows_f64(a: []f64, bt: List[f64], k: int, n: int, m: int, parts: int) -> List[f64] {
-    let ops = ref Operands[f64]{ a: copied(a), bt: bt }
-    let mut hs = [task.Handle[List[f64]]][]
+fn split_rows_f64(a: []float, bt: List[float], k: int, n: int, m: int, parts: int) -> List[float] {
+    let ops = ref Operands[float]{ a: copied(a), bt: bt }
+    let mut hs = [task.Handle[List[float]]][]
     with s = task.scope() {
         for p in 0..parts {
             let lo = m * p / parts
@@ -52,7 +52,7 @@ fn split_rows_f64(a: []f64, bt: List[f64], k: int, n: int, m: int, parts: int) -
             Err(e) => panic(f"matmul: a task of the product failed: {e}")
         }
     }
-    let mut out = List[f64].with_capacity(m * n)
+    let mut out = List[float].with_capacity(m * n)
     for h in hs.into_iter() {
         for x in h.take() { out.push(x) }
     }
