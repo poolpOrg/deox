@@ -317,6 +317,13 @@ every target's does, and costs no instruction (docs/simd.md,
   megabyte in 517 pieces 24 ms where it took 72 ms. A release build's
   kernels were faster than the portable code all along: 1.6 ms against
   2.2 ms for the megabyte, 2.0 ms against 3.6 ms for 20 verifications.
+  `TestCpuKernels` runs each package's whole tests under
+  each mask in a release build, the kernels as they ship, and one
+  short test of the package, with its fuzz functions' corpora, in the
+  fast build, so that every kernel still runs unoptimised under every
+  mask: on a Ryzen AI Max 395 ML-DSA's two masks take 9 s to 13 s each
+  where they took 94 s, and SHA-512's about 6 s as before, since a
+  release build costs more to compile than a short test saves.
 
 ## Benchmarks
 
