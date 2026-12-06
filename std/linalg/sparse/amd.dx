@@ -25,13 +25,13 @@ fn mark(i: int) -> int => -i - 2
 
 // The columns of a, square, in AMD order: the k-th of the result is
 // the column to eliminate k-th.
-fn amd(a: Csc[f64]) -> List[int] => amd_room(a, false)
+fn amd(a: Csc[float]) -> List[int] => amd_room(a, false)
 
 // amd with room in iw, beyond the graph's lists, for the elements
 // eliminating makes: a fifth of the lists more and two a node, or the
 // least AMD runs in, a node, if tight. Garbage collection compacts iw
 // when it runs out, which the tests make it do by tight.
-fn amd_room(a: Csc[f64], tight: bool) -> List[int] {
+fn amd_room(a: Csc[float], tight: bool) -> List[int] {
     let (nn, _) = a.shape()
     let n = nn as int
     let ap = a.indptr()
@@ -113,7 +113,7 @@ fn amd_order(n: int, pe: mut List[int], len: mut List[int], iw: mut List[int], p
     let mut lemax: int = 0
     // The rows of more than 10 √n neighbours, and 16 at least, come
     // last, as AMD's default dense threshold.
-    let mut dense = (10.0 * math.sqrt(n as f64)) as int
+    let mut dense = (10.0 * math.sqrt(n as float)) as int
     if dense < 16 { dense = 16 }
     if dense > n { dense = n }
     for i in 0..nn {

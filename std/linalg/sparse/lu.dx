@@ -17,7 +17,7 @@ pub enum Error {
     ZeroDiagonal(row: int)
     /// An iterative solver ran its iterations out with the residual's
     /// norm still above the tolerance.
-    NotConverged(iterations: int, residual: f64)
+    NotConverged(iterations: int, residual: float)
 }
 
 /// The error as a sentence.
@@ -49,23 +49,23 @@ pub struct Lu {
     pinv: List[int]
     lp: List[int]
     li: List[int]
-    lx: List[f64]
+    lx: List[float]
     up: List[int]
     ui: List[int]
-    ux: List[f64]
-    threshold: f64
+    ux: List[float]
+    threshold: float
 }
 
 /// The LU of a, square, with the columns in AMD order and a
 /// pivot threshold of 0.1. Panics on a matrix that is not square.
-pub fn lu(a: Csc[f64]) -> Lu! => lu_with(a, Ordering.Amd, 0.1)
+pub fn lu(a: Csc[float]) -> Lu! => lu_with(a, Ordering.Amd, 0.1)
 
 /// The LU of a with the given ordering and pivot threshold, from 0 to
 /// 1: the diagonal is the pivot while its magnitude is at least
 /// threshold times the largest in its column, and the largest is
 /// otherwise. 1 is partial pivoting, 0 the diagonal while it is not
 /// zero.
-pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Lu! {
+pub fn lu_with(a: Csc[float], ordering: Ordering, threshold: float) -> Lu! {
     let (rows, cols) = a.shape()
     if rows != cols {
         panic(f"sparse: lu of a matrix of {rows} by {cols}: it factors a square one")
@@ -81,7 +81,7 @@ pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Lu! {
             l
         }
     }
-    let mut f = Lu{ n: rows, q: q, pinv: [int][], lp: [int][], li: [int][], lx: [f64][], up: [int][], ui: [int][], ux: [f64][], threshold: threshold }
+    let mut f = Lu{ n: rows, q: q, pinv: [int][], lp: [int][], li: [int][], lx: [float][], up: [int][], ui: [int][], ux: [float][], threshold: threshold }
     f.factor(a)?
     return Ok(f)
 }
@@ -97,11 +97,11 @@ pub fn (f: Lu) nnz() -> int => f.lx.len() + f.ux.len()
 pub fn (f: Lu) ordering() -> borrow []int => f.q[..]
 
 /// x with A x = b. Panics on a b of another length.
-pub fn (f: Lu) solve(b: []f64) -> List[f64] {
+pub fn (f: Lu) solve(b: []float) -> List[float] {
     if b.len() != f.n {
         panic(f"sparse: solve with an LU of {f.n} and b of {b.len()}")
     }
-    let mut y = List[f64].with_capacity(f.n)
+    let mut y = List[float].with_capacity(f.n)
     for _ in 0..f.n { y.push(0.0) }
     for i in 0..f.n { y[f.pinv[i]] = b[i] }
     // L y = P b, L unit lower, its diagonal first in each column.
@@ -122,7 +122,7 @@ pub fn (f: Lu) solve(b: []f64) -> List[f64] {
             y[f.ui[p]] = y[f.ui[p]] - f.ux[p] * yj
         }
     }
-    let mut x = List[f64].with_capacity(f.n)
+    let mut x = List[float].with_capacity(f.n)
     for _ in 0..f.n { x.push(0.0) }
     for k in 0..f.n { x[f.q[k]] = y[k] }
     return x
@@ -132,7 +132,7 @@ pub fn (f: Lu) solve(b: []f64) -> List[f64] {
 /// again: its new values, with the same ordering, which is the work a
 /// new Jacobian of the same shape asks of BDF. The pivots are chosen
 /// again by the threshold.
-pub fn (f: mut Lu) refactor(a: Csc[f64]) -> ()! {
+pub fn (f: mut Lu) refactor(a: Csc[float]) -> ()! {
     let (rows, cols) = a.shape()
     if rows != f.n || cols != f.n {
         panic(f"sparse: refactor of an LU of {f.n} with a matrix of {rows} by {cols}")
@@ -141,7 +141,7 @@ pub fn (f: mut Lu) refactor(a: Csc[f64]) -> ()! {
 }
 
 // CSparse's cs_lu over a's columns in the order q.
-fn (f: mut Lu) factor(a: Csc[f64]) -> ()! {
+fn (f: mut Lu) factor(a: Csc[float]) -> ()! {
     let n = f.n
     let ap = a.indptr()
     let ai = a.indices()
@@ -155,7 +155,7 @@ fn (f: mut Lu) factor(a: Csc[f64]) -> ()! {
     f.ui.clear()
     f.ux.clear()
     for _ in 0..n { f.pinv.push(none) }
-    let mut x = List[f64].with_capacity(n)
+    let mut x = List[float].with_capacity(n)
     let mut xi = List[int].with_capacity(2 * n)
     let mut marked = List[bool].with_capacity(n)
     for _ in 0..n {

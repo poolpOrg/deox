@@ -11,21 +11,21 @@ import "strings"
 struct System {
     name: string
     n: int
-    lines: Map[string, List[f64]]
+    lines: Map[string, List[float]]
 }
 
 fn systems() -> List[System] {
     let mut out = [System][]
-    let mut c = System{ name: "", n: 0, lines: [string, List[f64]]{} }
+    let mut c = System{ name: "", n: 0, lines: [string, List[float]]{} }
     for line in strings.lines(solve_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            c = System{ name: w[1], n: (strings.parse_int(w[2]) or 0) as int, lines: [string, List[f64]]{} }
+            c = System{ name: w[1], n: (strings.parse_int(w[2]) or 0) as int, lines: [string, List[float]]{} }
         } else if w[0] == "end" {
             out.push(c)
         } else {
-            let mut xs = [f64][]
+            let mut xs = [float][]
             for s in w[1..] {
                 xs.push(strings.parse_float(s) or panic(f"solve.txt: not a number: {s}"))
             }
@@ -35,18 +35,18 @@ fn systems() -> List[System] {
     return out
 }
 
-fn (c: System) get(key: string) -> borrow List[f64] {
+fn (c: System) get(key: string) -> borrow List[float] {
     match c.lines.get(key) {
         Some(xs) => return xs
         None     => panic(f"solve.txt: case {c.name} has no {key}")
     }
 }
 
-fn (c: System) matrix() -> Csr[f64] {
+fn (c: System) matrix() -> Csr[float] {
     let ptr = c.get("a_ptr")
     let idx = c.get("a_idx")
     let val = c.get("a_val")
-    let mut b = builder[f64](c.n, c.n)
+    let mut b = builder[float](c.n, c.n)
     for i in 0..c.n {
         for p in (ptr[i] as int)..(ptr[i + 1] as int) { b.push(i, idx[p] as int, val[p]) }
     }
@@ -54,7 +54,7 @@ fn (c: System) matrix() -> Csr[f64] {
 }
 
 // got is want within rel times the larger of 1 and want's largest.
-fn close(what: string, got: []f64, want: []f64, rel: f64) {
+fn close(what: string, got: []float, want: []float, rel: float) {
     let mut big = 1.0
     for v in want { big = math.fmax(big, math.abs(v)) }
     for i in 0..want.len() {
@@ -64,7 +64,7 @@ fn close(what: string, got: []f64, want: []f64, rel: f64) {
     }
 }
 
-fn iterations(what: string, got: int, want: f64) {
+fn iterations(what: string, got: int, want: float) {
     let w = want as int
     let g = got as int
     if g != w {

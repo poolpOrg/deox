@@ -4,8 +4,8 @@
 import "tensor"
 
 // [[0, 2, 0], [1, 0, 3]], with a repeat and an explicit zero.
-fn small() -> Coo[f64] {
-    let mut b = builder[f64](2, 3)
+fn small() -> Coo[float] {
+    let mut b = builder[float](2, 3)
     b.push(1, 2, 1.0)
     b.push(0, 1, 2.0)
     b.push(1, 0, 1.0)
@@ -40,7 +40,7 @@ fn small() -> Coo[f64] {
     assert(back.nnz() == 3, "from_dense keeps the elements that are not zero")
     let few = from_dense(d, 1.5)
     assert(few.nnz() == 2 && few.get(1, 0) == 0.0, "and above drop")
-    let neg = from_dense(tensor.from[f64]([-2.0, 0.5], [1, 2]), 1.0)
+    let neg = from_dense(tensor.from[float]([-2.0, 0.5], [1, 2]), 1.0)
     assert(neg.nnz() == 1 && neg.get(0, 0) == -2.0, "by magnitude")
     let cd = small().to_csc().to_dense()
     assert(cd.at([1, 2]) == 3.0, "Csc.to_dense")
@@ -56,7 +56,7 @@ fn small() -> Coo[f64] {
     let p = a.matmul(a.transpose())
     // [[4, 0], [0, 10]]: the off-diagonal sums are 0 + 0, never stored.
     assert(p.shape() == (2, 2) && p.get(0, 0) == 4.0 && p.get(1, 1) == 10.0, "matmul")
-    let v = a.matmul_dense(tensor.from[f64]([1.0, 1.0, 1.0], [3]))
+    let v = a.matmul_dense(tensor.from[float]([1.0, 1.0, 1.0], [3]))
     assert(v.shape_text() == "[2]" && v.at([1]) == 4.0, "matmul_dense of a vector")
 }
 
@@ -70,11 +70,11 @@ fn small() -> Coo[f64] {
 }
 
 @test fn empty_matrices() {
-    let z = builder[f64](3, 4).to_csr()
+    let z = builder[float](3, 4).to_csr()
     assert(z.nnz() == 0 && z.indptr().len() == 4, "no elements")
     let y = z.matvec([1.0, 2.0, 3.0, 4.0])
     assert(y.len() == 3 && y[2] == 0.0, "a zero product")
     assert(z.transpose().shape() == (4, 3), "transpose of nothing")
-    let none = builder[f64](0, 0).to_csr()
+    let none = builder[float](0, 0).to_csr()
     assert(none.matvec([]).len() == 0 && none.to_dense().len() == 0, "0 by 0")
 }
