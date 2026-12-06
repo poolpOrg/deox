@@ -1281,11 +1281,55 @@ assembly**, by name, where it is declared, and goes on without it:
 each input is a unit of its own, and each would define the
 function again. <code>TestRepl</code> holds it.</p>
 </li>
-<li>**<code>sym</code> and <code>const</code>.** Test: an entry that calls its handler by
+<li>
+<p>**<code>sym</code> and <code>const</code>.** Test: an entry that calls its handler by
 <code>sym</code>; a <code>sym</code> of a function without a C symbol refused; a <code>const</code>
 that is not a constant refused. If choice 3's second half is
 taken, the switch's offsets come from its struct here, tested by
-moving a field.</li>
+moving a field.</p>
+<p><em>Done</em>, without the offsets, which the user's answer left out of
+#963. A block of a function written in assembly may end with
+<code>name = sym(f)</code> and <code>name = const(e)</code> lines, and its template names
+them as <code>{name}</code>; the build prints the symbol or the number in its
+place. Both parsers, both formatters and the grammar read the two
+lines; <code>const</code> is a keyword and is taken here as <code>in</code> is.</p>
+<ul>
+<li>**<code>sym</code>** takes a name, of the package or of an imported one: a
+function or a package-level value that <code>@export</code> names, whose
+symbol is the exported name and not the deox one; or an
+<code>extern "c"</code> or <code>extern "interrupt"</code> function, whose symbol is
+its own name, a function written in assembly among them. Anything
+else is refused, saying that a deox function is compiled under a
+name of the compiler's making and that <code>@export</code> gives it one.
+The symbol is printed as the C compiler spells it, with the
+leading underscore of Apple's systems.</li>
+<li>**<code>const</code>** takes an integer the build knows: an expression of
+numbers, folded exactly, or the name of a <code>const</code> of a package,
+computed as an array's length is. An expression that mixes the
+two is not taken; a <code>const</code> of the package says it. The number is
+printed in decimal.</li>
+<li><strong>Checked:</strong> each line has a name, a name is given once in a
+block, every <code>{name}</code> of the template is one of them and each is
+used, and a <code>{name:w}</code> is refused, a modifier being a register's
+width. A block inside a function still takes neither, and says
+where they belong.</li>
+</ul>
+<p>Tested by cmd/deox/testdata/freestanding/symconst.dx in
+<code>TestFreestanding</code>, under both backends, natively on amd64 and
+under user-mode QEMU on arm64: a function in assembly that calls a
+handler written in deox by its exported name, one that reads an
+exported value, and one that jumps to another function written in
+assembly, with a number from a <code>const</code> and one from an expression.
+internal/checker/testdata/err/asmfunc.dx holds each refusal,
+<code>TestAsmFunc</code> the parse, and the formatter's golden pair and the
+grammar's corpus the two lines. The program is freestanding, the
+setting #963 is about and where the suite runs arm64. Built as a
+hosted program it prints the same on amd64, which no test holds:
+an exported function is entered there as a callback is (SPEC §9),
+and what that entry does when it is reached from a task's stack,
+by a function in assembly called directly, and not from C on the
+thread's, has not been read through.</p>
+</li>
 <li>**<code>"interrupt"</code>, and the boot test without its <code>.S</code> files.** The
 boot test's entry and its early stack are written in deox; the
 three <code>.S</code> files go. It gains a timer and an entry for it, which no
@@ -1361,7 +1405,9 @@ prologue; Go's is <code>.s</code> files; C's is a top-level <code>__asm__</code>
 section above, "A whole function in assembly", proposes one.</li>
 <li>**<code>sym</code> and <code>const</code> operands**, Rust's names of a function or a
 constant in the template. <code>sym</code> would let a block call deox
-code, which would cost the effects above their certainty.</li>
+code, which would cost the effects above their certainty. A whole
+function in assembly has both (the section above, step 3); a block
+inside a function does not.</li>
 <li>**<code>clobber_abi("C")</code>**, for a block that calls a C function, would
 come with <code>sym</code>.</li>
 <li><strong>Vectors in registers</strong>: <code>Simd[T, N]</code> in <code>xmm_reg</code> and <code>vreg</code>,
