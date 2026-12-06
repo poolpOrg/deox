@@ -88,7 +88,7 @@ pub fn (f: mut Flags) int(name: string, short: string, default_: int, help: stri
 
 /// A flag holding a number as strings.parse_float reads it; short may
 /// be "".
-pub fn (f: mut Flags) float(name: string, short: string, default_: f64, help: string) {
+pub fn (f: mut Flags) float(name: string, short: string, default_: float, help: string) {
     f.declare(name, short, Float, f"{default_}", help)
 }
 
@@ -199,8 +199,8 @@ pub fn (f: mut Flags) parse_or_exit(args: List[string]) {
                 os.exit(0)
             }
             _    => {
-                eprint(f"{f.program}: {e.message()}")
-                eprint(f.usage())
+                eprintln(f"{f.program}: {e.message()}")
+                eprintln(f.usage())
                 os.exit(2)
             }
         }
@@ -225,7 +225,7 @@ pub fn (f: Flags) get_int(name: string) -> int {
 
 /// The value of a float flag by its full name, else its default.
 /// Panics on a name that was not declared or that holds no number.
-pub fn (f: Flags) get_float(name: string) -> f64 {
+pub fn (f: Flags) get_float(name: string) -> float {
     return strings.parse_float(f.raw(name)) or panic(f"flag {name} holds no number")
 }
 

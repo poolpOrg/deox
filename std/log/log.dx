@@ -114,7 +114,7 @@ pub fn log(level: Level, msg: string) {
     if level.rank() < threshold { return }
     let line = format(level, "", msg, stamps)
     // eprint ends the line itself.
-    eprint(line[0..line.len() - 1])
+    eprintln(line[0..line.len() - 1])
 }
 
 /// Logs msg to stderr at Debug, which the package drops until

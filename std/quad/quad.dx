@@ -20,9 +20,9 @@ import "math"
 /// `epsrel` times the integral, or when it has made `limit` pieces.
 pub struct Options {
     /// The absolute tolerance, 1.49e-8 by default, as SciPy's.
-    pub epsabs: f64
+    pub epsabs: float
     /// The relative tolerance, 1.49e-8 by default.
-    pub epsrel: f64
+    pub epsrel: float
     /// The most pieces the interval is cut into, 50 by default.
     pub limit: int
 }
@@ -31,7 +31,7 @@ pub struct Options {
 pub fn options() -> Options => Options{ epsabs: 1.49e-8, epsrel: 1.49e-8, limit: 50 }
 
 /// The options with these tolerances.
-pub fn (o: own Options) with_tol(epsabs: f64, epsrel: f64) -> Options {
+pub fn (o: own Options) with_tol(epsabs: float, epsrel: float) -> Options {
     let mut p = o
     p.epsabs = epsabs
     p.epsrel = epsrel
@@ -48,9 +48,9 @@ pub fn (o: own Options) with_limit(limit: int) -> Options {
 /// An integral.
 pub struct Quad {
     /// The integral.
-    pub value: f64
+    pub value: float
     /// QUADPACK's estimate of the absolute error of `value`.
-    pub error: f64
+    pub error: float
     /// The evaluations of the integrand.
     pub evals: int
     /// The pieces the interval was cut into.
@@ -64,20 +64,20 @@ pub enum Error {
     /// `limit` pieces were not enough (QUADPACK's ier 1): a singularity
     /// or a discontinuity inside the interval, or a tolerance too
     /// tight; more pieces, or splitting the interval there, may help.
-    Subdivisions(value: f64, error: f64)
+    Subdivisions(value: float, error: float)
     /// Rounding stopped the error from falling to the tolerance (ier
     /// 2): it is as small as it gets.
-    RoundOff(value: f64, error: f64)
+    RoundOff(value: float, error: float)
     /// The integrand behaves too badly at some point to resolve (ier
     /// 3).
-    BadIntegrand(value: f64, error: f64)
+    BadIntegrand(value: float, error: float)
     /// The extrapolation does not converge (ier 4): rounding in its
     /// table.
-    NoConvergence(value: f64, error: f64)
+    NoConvergence(value: float, error: float)
     /// The integral diverges, or converges too slowly to tell (ier 5).
-    Divergent(value: f64, error: f64)
+    Divergent(value: float, error: float)
     /// The integrand is NaN or infinite at this point.
-    NotFinite(x: f64)
+    NotFinite(x: float)
 }
 
 /// The error as a sentence.
@@ -97,11 +97,11 @@ pub fn (e: Error) message() -> string {
 /// An interval from b to a, b < a, is the integral from a to b
 /// negated, as SciPy's. Panics on a NaN bound, on tolerances that are
 /// both at most 0 or a relative one below 50 ε, and on a limit of 0.
-pub fn quad(f: fn(f64) -> f64, a: f64, b: f64, opts: Options = options()) -> Quad! {
+pub fn quad(f: fn(float) -> float, a: float, b: float, opts: Options = options()) -> Quad! {
     if math.is_nan(a) || math.is_nan(b) {
         panic(f"quad: an interval from {a} to {b}")
     }
-    let eps = f64.epsilon
+    let eps = float.epsilon
     if opts.epsabs <= 0.0 && opts.epsrel < math.fmax(50.0 * eps, 0.5e-28) {
         panic(f"quad: tolerances of {opts.epsabs} and {opts.epsrel}: one must be above 0, and the relative one at least 50 ε")
     }
@@ -115,7 +115,7 @@ pub fn quad(f: fn(f64) -> f64, a: f64, b: f64, opts: Options = options()) -> Qua
         }
     }
     let inf = math.inf()
-    let mut k = Kernel{ infinite: false, boun: 0.0, inf: 0, fv1: [f64][], fv2: [f64][], bad: false, at: 0.0 }
+    let mut k = Kernel{ infinite: false, boun: 0.0, inf: 0, fv1: [float][], fv2: [float][], bad: false, at: 0.0 }
     for _ in 0..10 {
         k.fv1.push(0.0)
         k.fv2.push(0.0)
@@ -156,12 +156,12 @@ fn negated(e: Error) -> Error {
 // --- The rules ------------------------------------------------------
 
 // The least normal f64, QUADPACK's uflow, d1mach(1).
-let tiny: f64 = 2.2250738585072014e-308
+let tiny: float = 2.2250738585072014e-308
 
 // The 21-point Kronrod rule's abscissae on [0, 1], descending, the
 // even ones (counted from 1) the 10-point Gauss rule's, and its
 // weights; the Gauss rule's weights. QUADPACK's dqk21.
-let xgk21: [11]f64 = [
+let xgk21: [11]float = [
     0.995657163025808080735527280689003, 0.973906528517171720077964012084452,
     0.930157491355708226001207180059508, 0.865063366688984510732096688423493,
     0.780817726586416897063717578345042, 0.679409568299024406234327365114874,
@@ -169,7 +169,7 @@ let xgk21: [11]f64 = [
     0.294392862701460198131126603103866, 0.148874338981631210884826001129720,
     0.0,
 ]
-let wgk21: [11]f64 = [
+let wgk21: [11]float = [
     0.011694638867371874278064396062192, 0.032558162307964727478818972459390,
     0.054755896574351996031381300244580, 0.075039674810919952767043140916190,
     0.093125454583697605535065465083366, 0.109387158802297641899210590325805,
@@ -177,7 +177,7 @@ let wgk21: [11]f64 = [
     0.142775938577060080797094273138717, 0.147739104901338491374841515972068,
     0.149445554002916905664936468389821,
 ]
-let wg10: [5]f64 = [
+let wg10: [5]float = [
     0.066671344308688137593568809893332, 0.149451349150580593145776339657697,
     0.219086362515982043995534934228163, 0.269266719309996355091226921569469,
     0.295524224714752870173892994651338,
@@ -185,19 +185,19 @@ let wg10: [5]f64 = [
 
 // The 15-point Kronrod rule and the 7-point Gauss rule within it, the
 // Gauss weights 0 at the Kronrod-only abscissae. QUADPACK's dqk15i.
-let xgk15: [8]f64 = [
+let xgk15: [8]float = [
     0.991455371120812639206854697526329, 0.949107912342758524526189684047851,
     0.864864423359769072789712788640926, 0.741531185599394439863864773280788,
     0.586087235467691130294144845693013, 0.405845151377397166906606412076961,
     0.207784955007898467600689403773245, 0.0,
 ]
-let wgk15: [8]f64 = [
+let wgk15: [8]float = [
     0.022935322010529224963732008058970, 0.063092092629978553290700663189204,
     0.104790010322250183839876322541518, 0.140653259715525918745189590510238,
     0.169004726639267902826583426598550, 0.190350578064785409913256402421014,
     0.204432940075298892414161999234649, 0.209482141084727828012999174891714,
 ]
-let wg7: [8]f64 = [
+let wg7: [8]float = [
     0.0, 0.129484966168869693270611432679082,
     0.0, 0.279705391489276667901467771423780,
     0.0, 0.381830050505118944950369775488975,
@@ -211,24 +211,24 @@ let wg7: [8]f64 = [
 // not finite.
 struct Kernel {
     infinite: bool
-    boun: f64
+    boun: float
     inf: int
-    fv1: List[f64]
-    fv2: List[f64]
+    fv1: List[float]
+    fv2: List[float]
     bad: bool
-    at: f64
+    at: float
 }
 
 // One rule's estimate on [a, b]: QUADPACK's result, abserr, resabs
 // and resasc.
 struct Est {
-    result: f64
-    abserr: f64
-    resabs: f64
-    resasc: f64
+    result: float
+    abserr: float
+    resabs: float
+    resasc: float
 }
 
-fn (k: mut Kernel) call(f: fn(f64) -> f64, x: f64) -> f64 {
+fn (k: mut Kernel) call(f: fn(float) -> float, x: float) -> float {
     let y = f(x)
     if !k.bad && (math.is_nan(y) || math.is_inf(y)) {
         k.bad = true
@@ -237,14 +237,14 @@ fn (k: mut Kernel) call(f: fn(f64) -> f64, x: f64) -> f64 {
     return y
 }
 
-fn (k: mut Kernel) rule(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
+fn (k: mut Kernel) rule(f: fn(float) -> float, a: float, b: float) -> Est {
     if k.infinite { return k.qk15i(f, a, b) }
     return k.qk21(f, a, b)
 }
 
 // The error estimate both rules finish with, QUADPACK's.
-fn finish(resk: f64, resg: f64, hlgth: f64, resabs: f64, resasc: f64) -> Est {
-    let epmach = f64.epsilon
+fn finish(resk: float, resg: float, hlgth: float, resabs: float, resasc: float) -> Est {
+    let epmach = float.epsilon
     let uflow = tiny
     let mut abserr = math.abs((resk - resg) * hlgth)
     if resasc != 0.0 && abserr != 0.0 {
@@ -257,7 +257,7 @@ fn finish(resk: f64, resg: f64, hlgth: f64, resabs: f64, resasc: f64) -> Est {
 }
 
 // QUADPACK's dqk21.
-fn (k: mut Kernel) qk21(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
+fn (k: mut Kernel) qk21(f: fn(float) -> float, a: float, b: float) -> Est {
     let centr = 0.5 * (a + b)
     let hlgth = 0.5 * (b - a)
     let dhlgth = math.abs(hlgth)
@@ -298,8 +298,8 @@ fn (k: mut Kernel) qk21(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
 
 // QUADPACK's dqk15i: the 15-point pair on [a, b] within (0, 1], each
 // t standing for x = boun + dinf (1 - t) / t, and for inf 2 for -x too.
-fn (k: mut Kernel) qk15i(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
-    let dinf = if k.inf < 1 { k.inf as f64 } else { 1.0 }
+fn (k: mut Kernel) qk15i(f: fn(float) -> float, a: float, b: float) -> Est {
+    let dinf = if k.inf < 1 { k.inf as float } else { 1.0 }
     let centr = 0.5 * (a + b)
     let hlgth = 0.5 * (b - a)
     let tabsc1 = k.boun + dinf * (1.0 - centr) / centr
@@ -342,17 +342,17 @@ fn (k: mut Kernel) qk15i(f: fn(f64) -> f64, a: f64, b: f64) -> Est {
 // its dqagie, which differs from it in nothing else but the count of
 // evaluations. The lists are numbered from 1, as QUADPACK's, slot 0
 // unused, so that the code reads as the Fortran does.
-fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Quad! {
-    let epmach = f64.epsilon
+fn qags(f: fn(float) -> float, k: mut Kernel, a: float, b: float, opts: Options) -> Quad! {
+    let epmach = float.epsilon
     let uflow = tiny
-    let oflow = f64.max
+    let oflow = float.max
     let epsabs = opts.epsabs
     let epsrel = opts.epsrel
     let limit = opts.limit
-    let mut alist = List[f64].with_capacity(limit + 1)
-    let mut blist = List[f64].with_capacity(limit + 1)
-    let mut rlist = List[f64].with_capacity(limit + 1)
-    let mut elist = List[f64].with_capacity(limit + 1)
+    let mut alist = List[float].with_capacity(limit + 1)
+    let mut blist = List[float].with_capacity(limit + 1)
+    let mut rlist = List[float].with_capacity(limit + 1)
+    let mut elist = List[float].with_capacity(limit + 1)
     let mut iord = List[int].with_capacity(limit + 1)
     for _ in 0..(limit + 1) {
         alist.push(0.0)
@@ -361,9 +361,9 @@ fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Quad
         elist.push(0.0)
         iord.push(0)
     }
-    let mut rlist2 = List[f64].with_capacity(53)
+    let mut rlist2 = List[float].with_capacity(53)
     for _ in 0..53 { rlist2.push(0.0) }
-    let mut res3la: [4]f64 = [0.0, 0.0, 0.0, 0.0]
+    let mut res3la: [4]float = [0.0, 0.0, 0.0, 0.0]
     let mut ier: int = 0
     alist[1] = a
     blist[1] = b
@@ -587,7 +587,7 @@ fn qags(f: fn(f64) -> f64, k: mut Kernel, a: f64, b: f64, opts: Options) -> Quad
 
 // The result, with QUADPACK's ier, shifted down past 2 as its label
 // 130 does, as an Error.
-fn done(k: Kernel, ier0: int, result: f64, abserr: f64, last: int) -> Quad! {
+fn done(k: Kernel, ier0: int, result: float, abserr: float, last: int) -> Quad! {
     let mut evals = 42 * last - 21
     if k.infinite {
         evals = 30 * last - 15
@@ -608,7 +608,7 @@ fn done(k: Kernel, ier0: int, result: f64, abserr: f64, last: int) -> Quad! {
 // of error, as far as the pieces that can still be bisected before
 // the limit, after piece maxerr's error fell and piece last was
 // added. Returns the new maxerr, its error, and nrmax.
-fn qpsrt(limit: int, last: int, maxerr0: int, nrmax0: int, elist: []f64, iord: mut List[int]) -> (int, f64, int) {
+fn qpsrt(limit: int, last: int, maxerr0: int, nrmax0: int, elist: []float, iord: mut List[int]) -> (int, float, int) {
     let mut nrmax = nrmax0
     if last <= 2 {
         iord[1] = 1
@@ -672,16 +672,16 @@ fn qpsrt(limit: int, last: int, maxerr0: int, nrmax0: int, elist: []f64, iord: m
 struct Elg {
     n: int
     nres: int
-    result: f64
-    abserr: f64
+    result: float
+    abserr: float
 }
 
 // QUADPACK's dqelg: Wynn's epsilon algorithm on the sums
 // epstab[1..n], the table kept in epstab and the last three results
 // in res3la[1..3].
-fn qelg(n0: int, epstab: mut List[f64], res3la: mut [4]f64, nres0: int) -> Elg {
-    let epmach = f64.epsilon
-    let oflow = f64.max
+fn qelg(n0: int, epstab: mut List[float], res3la: mut [4]float, nres0: int) -> Elg {
+    let epmach = float.epsilon
+    let oflow = float.max
     let mut n = n0
     let nres = nres0 + 1
     let mut abserr = oflow

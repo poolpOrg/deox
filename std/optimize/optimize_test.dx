@@ -4,44 +4,44 @@ import "math"
 import "units/si"
 
 @test fn a_root_at_an_end_is_found_without_iterating() -> ()! {
-    let r = root_scalar(fn(x: f64) => x - 1.0, 1.0, 3.0)?
+    let r = root_scalar(fn(x: float) => x - 1.0, 1.0, 3.0)?
     assert(r.x == 1.0 && r.iterations == 0 && r.f_evals == 2, f"{r.x} {r.iterations}")
     return Ok(())
 }
 
 @test fn a_closure_reads_its_parameters() -> ()! {
     let c = 2.0
-    let r = root_scalar(fn(x: f64) => x * x - c, 0.0, 2.0)?
+    let r = root_scalar(fn(x: float) => x * x - c, 0.0, 2.0)?
     assert(math.abs(r.x - math.sqrt(2.0)) < 1e-12, f"{r.x}")
-    let m = minimize(fn(x: []f64) => (x[0] - c) * (x[0] - c) + x[1] * x[1], [0.0, 1.0], bfgs())?
+    let m = minimize(fn(x: []float) => (x[0] - c) * (x[0] - c) + x[1] * x[1], [0.0, 1.0], bfgs())?
     assert(math.abs(m.x[0] - c) < 1e-6 && math.abs(m.x[1]) < 1e-6, f"{m.x[0]} {m.x[1]}")
     return Ok(())
 }
 
 @test fn no_bracket_no_root() {
-    match root_scalar(fn(x: f64) => x * x + 1.0, -1.0, 1.0) {
+    match root_scalar(fn(x: float) => x * x + 1.0, -1.0, 1.0) {
         Err(Error.NoBracket(fa, fb)) => assert(fa == 2.0 && fb == 2.0, f"{fa} {fb}")
         _ => panic("a root of x² + 1")
     }
 }
 
 @test fn nan_is_not_finite() {
-    match root_scalar(fn(x: f64) => if x > 0.5 { math.nan() } else { x - 0.25 }, 0.0, 1.0) {
+    match root_scalar(fn(x: float) => if x > 0.5 { math.nan() } else { x - 0.25 }, 0.0, 1.0) {
         Err(Error.NotFinite(x)) => assert(x[0] == 1.0, f"at {x[0]}")
         _                       => panic("NaN at 1")
     }
-    match minimize(fn(x: []f64) => if x[0] > 1.0 { math.nan() } else { x[0] * x[0] }, [1.0]) {
+    match minimize(fn(x: []float) => if x[0] > 1.0 { math.nan() } else { x[0] * x[0] }, [1.0]) {
         Err(Error.NotFinite(x)) => assert(x[0] > 1.0, f"at {x[0]}")
         _                       => panic("NaN beyond 1")
     }
-    match root(fn(x: []f64, r: mut []f64) { r[0] = math.log(x[0]) }, [-1.0]) {
+    match root(fn(x: []float, r: mut []float) { r[0] = math.log(x[0]) }, [-1.0]) {
         Err(Error.NotFinite(x)) => assert(x[0] == -1.0, f"at {x[0]}")
         _                       => panic("log of -1")
     }
 }
 
 @test fn a_singular_newton_system_says_so() {
-    let f = fn(x: []f64, r: mut []f64) {
+    let f = fn(x: []float, r: mut []float) {
         r[0] = x[0] + x[1] - 1.0
         r[1] = 2.0 * x[0] + 2.0 * x[1] - 3.0
     }
@@ -71,18 +71,18 @@ import "units/si"
 
 // A ball thrown up at 20 m/s: where it lands, in seconds, and its
 // highest point, in metres; the same steps as without units.
-fn height(t: f64[si.s]) -> f64[si.m] {
+fn height(t: float[si.s]) -> float[si.m] {
     return 20.0 * si.m / si.s * t - 0.5 * 9.81 * si.m / si.s / si.s * t * t
 }
 
 @test fn units_carry_through() -> ()! {
     let r = root_scalar_in(height, 1.0 * si.s, 10.0 * si.s, 1e-12 * si.s)?
-    let t: f64[si.s] = r.x
+    let t: float[si.s] = r.x
     assert(math.abs(t / si.s - 40.0 / 9.81) < 1e-12, f"{t / si.s} s")
-    let plain = root_scalar(fn(t: f64) => 20.0 * t - 0.5 * 9.81 * t * t, 1.0, 10.0, root_scalar_options().with_tol(1e-12, 4.0 * f64.epsilon))?
+    let plain = root_scalar(fn(t: float) => 20.0 * t - 0.5 * 9.81 * t * t, 1.0, 10.0, root_scalar_options().with_tol(1e-12, 4.0 * float.epsilon))?
     assert(r.iterations == plain.iterations && r.f_evals == plain.f_evals, f"{r.iterations} and {plain.iterations}")
-    let m = minimize_scalar_in(fn(t: f64[si.s]) -> f64[si.m] { return -height(t) }, 0.0 * si.s, 5.0 * si.s, 1e-8 * si.s)?
-    let top: f64[si.m] = -m.f
+    let m = minimize_scalar_in(fn(t: float[si.s]) -> float[si.m] { return -height(t) }, 0.0 * si.s, 5.0 * si.s, 1e-8 * si.s)?
+    let top: float[si.m] = -m.f
     assert(math.abs(m.x / si.s - 20.0 / 9.81) < 1e-6 && math.abs(top / si.m - 200.0 / 9.81) < 1e-9, f"{m.x / si.s} s, {top / si.m} m")
     return Ok(())
 }
