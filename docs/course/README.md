@@ -40,6 +40,10 @@ that passed and the tests there are.
 2. [Conditions and loops](02-conditions-and-loops.md)
 3. [Strings and text](03-strings-and-text.md)
 4. [Lists and maps](04-lists-and-maps.md)
+5. [Structs and methods](05-structs-and-methods.md)
+6. [Enums and match](06-enums-and-match.md)
+7. [Errors](07-errors.md)
+8. [Ownership: who may change what](08-ownership.md)
 
 The plan has twelve chapters, ending with an expression calculator;
 the rest come in later steps of docs/course.md.
@@ -152,3 +156,132 @@ the result is an `int?`.
 **For discussion.** `unique` looks through its result for every
 number. How long does that take for a list of a million numbers, and
 what would a map change?
+
+### Chapter 5: structs and methods
+
+**What it is for.** Values that belong together, and the functions
+that belong to them. A method that reads and a method that changes.
+Two sessions of about an hour.
+
+**What students meet.** A struct is made whole: a field left out is
+refused, so no value has a field nobody set.
+
+```dx fails=code/05_missing_field.dx
+struct Point {
+    x: int
+    y: int
+}
+
+fn main() {
+    let p = Point{ x: 3 }
+    println(f"{p}")
+}
+```
+
+```text error
+code/05_missing_field.dx:7:18: missing field y in Point literal; every field must be given
+1 error(s)
+```
+
+They also call a `mut` method on a value bound with `let`, and get the
+message chapter 4 showed for `push`.
+
+**For discussion.** `moved` returns a new point and `click` changes
+its counter. When would you write a method each way?
+
+### Chapter 6: enums and match
+
+**What it is for.** A type that is one of a few cases, and code that
+has an answer for each. Two sessions of about an hour.
+
+**What students meet.** A `match` that forgets a case does not
+compile, and the message names the case:
+
+```dx fails=code/06_missing_case.dx
+enum Light {
+    Red
+    Amber
+    Green
+}
+
+fn may_go(l: Light) -> bool {
+    return match l {
+        Red   => false
+        Green => true
+    }
+}
+
+fn main() => println(f"{may_go(Light.Amber)}")
+```
+
+```text error
+code/06_missing_case.dx:8:12: match is not exhaustive: Amber not covered; add an arm for it, or a wildcard arm
+1 error(s)
+```
+
+Have them add a case to `Day` or `Move` and watch which functions the
+compiler points at.
+
+**For discussion.** `is_weekend` can end with `_ => false`. What do
+you lose when a `match` has a `_`, the day someone adds a case?
+
+### Chapter 7: errors
+
+**What it is for.** A failure as a value the caller has to look at,
+and the three ways to look: `match`, `or` and `?`. Two sessions of
+about an hour; the second for `sum` and `find`.
+
+**What students meet.** A result nobody looks at is refused, with the
+ways to look at it:
+
+```dx fails=code/07_dropped.dx
+import "strings"
+
+fn age(text: string) -> Result[int, string] {
+    let n = strings.parse_int(text) or return Err("not a number")
+    return Ok(n)
+}
+
+fn main() {
+    age("forty")
+    println("done")
+}
+```
+
+```text error
+code/07_dropped.dx:9:8: this Result is unused; propagate it with ?, match on it, use or, or write discard in front of it
+1 error(s)
+```
+
+**For discussion.** `port_or` hides which error it was. When is that
+the right thing for a program to do, and when is it a bug waiting?
+
+### Chapter 8: ownership
+
+**What it is for.** Reading a call and knowing what it can change. A
+borrow, a `mut` parameter with its `&`, and a copy. One session of an
+hour and a half. Resources, the values that move and are not copied,
+are left to the tutorial's chapter 7.
+
+**What students meet.** A `mut` parameter needs its `&` at the call,
+and the compiler writes the call for them:
+
+```dx fails=code/08_no_amp.dx
+fn add_bonus(scores: mut List[int], bonus: int) {
+    for i in 0..scores.len() { scores[i] += bonus }
+}
+
+fn main() {
+    let mut scores = [12, 18, 9]
+    add_bonus(scores, 2)
+    println(f"{scores}")
+}
+```
+
+```text error
+code/08_no_amp.dx:7:15: parameter scores of add_bonus is mut; pass it as &scores
+1 error(s)
+```
+
+**For discussion.** `add_title` and `titled` do the same work. Which
+would you rather call from a program of ten thousand lines, and why?
