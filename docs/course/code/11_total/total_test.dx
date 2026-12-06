@@ -1,0 +1,20 @@
+@test fn sums_a_list() => assert(sum([1, 2, 3, 4]) == 10, f"{sum([1, 2, 3, 4])}")
+
+@test fn totals_the_parts() -> ()! {
+    let parts = [[1, 2, 3], [10, 20], [100]]
+    assert(total(parts)? == 136, f"{total(parts)?}")
+    return Ok
+}
+
+@test fn an_empty_part_adds_nothing() -> ()! {
+    let parts = [[5], [int][], [6]]
+    assert(total(parts)? == 11, f"{total(parts)?}")
+    return Ok
+}
+
+@test fn totals_many_parts() -> ()! {
+    let mut parts = [List[int]][]
+    for i in 0..50 { parts.push([i, i, i]) }
+    assert(total(parts)? == 3675, f"{total(parts)?}")
+    return Ok
+}

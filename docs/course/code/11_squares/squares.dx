@@ -1,0 +1,7 @@
+import "task"
+
+/// squares returns the square of each number of xs, in order. A task
+/// computes them and sends them on a channel, and squares collects.
+fn squares(xs: []int) -> List[int]! {
+    panic("todo: squares")
+}

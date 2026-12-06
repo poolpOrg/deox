@@ -1,0 +1,18 @@
+/// position returns where wanted first is in xs, counting from 0, and
+/// None when it is not there.
+fn position[T: equatable](xs: []T, wanted: T) -> int? {
+    for i in 0..xs.len() {
+        if xs[i] == wanted { return Some(i) }
+    }
+    return None
+}
+
+/// last_position returns where wanted last is in xs, and None when it
+/// is not there.
+fn last_position[T: equatable](xs: []T, wanted: T) -> int? {
+    let mut found: int? = None
+    for i in 0..xs.len() {
+        if xs[i] == wanted { found = Some(i) }
+    }
+    return found
+}

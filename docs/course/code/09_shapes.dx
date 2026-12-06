@@ -1,0 +1,59 @@
+/// Anything with an area and a name is a Shape. A type does not have to
+/// say that it is one: it only needs the methods.
+interface Shape {
+    fn area() -> int
+    fn name() -> string
+}
+
+struct Square {
+    side: int
+}
+
+fn (s: Square) area() -> int => s.side * s.side
+fn (s: Square) name() -> string => "square"
+
+struct Rect {
+    width: int
+    height: int
+}
+
+fn (r: Rect) area() -> int => r.width * r.height
+fn (r: Rect) name() -> string => "rectangle"
+
+/// describe is written once, for every type that is a Shape.
+fn describe[T: Shape](s: T) -> string => f"a {s.name()} of area {s.area()}"
+
+/// position is written once, for a list of any type whose values can be
+/// compared with ==, which the bound equatable says.
+fn position[T: equatable](xs: []T, wanted: T) -> int? {
+    for i in 0..xs.len() {
+        if xs[i] == wanted { return Some(i) }
+    }
+    return None
+}
+
+/// largest compares with >, so it asks for an order. It hands back a
+/// value of its own, so it asks that a T can be copied, and copies it.
+fn largest[T: ordered + copyable](xs: []T) -> T? {
+    if xs.len() == 0 { return None }
+    let mut best = xs[0].copy()
+    for x in xs {
+        if x > best { best = x.copy() }
+    }
+    return Some(best)
+}
+
+fn main() {
+    println(describe(Square{ side: 3 }))
+    println(describe(Rect{ width: 2, height: 5 }))
+    println(f"9 is at {position([7, 8, 9], 9) or -1}, fig is at {position(["pear", "fig"], "fig") or -1}")
+    println(f"the largest are {largest([3, 9, 4]) or 0} and {largest(["pear", "fig"]) or ""}")
+
+    // An interface is a type too: a list of shapes of different types.
+    let mut all = [Shape][]
+    all.push(Square{ side: 2 })
+    all.push(Rect{ width: 1, height: 6 })
+    let mut total = 0
+    for s in all { total += s.area() }
+    println(f"{all.len()} shapes, of total area {total}")
+}

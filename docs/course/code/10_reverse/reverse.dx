@@ -1,0 +1,6 @@
+/// checks_reverse tests a function that should return a string written
+/// backwards: "abc" gives "cba". It returns true when the function
+/// passes every test you gave it, and false when it fails one.
+fn checks_reverse(reverse: fn(string) -> string) -> bool {
+    panic("todo: checks_reverse")
+}

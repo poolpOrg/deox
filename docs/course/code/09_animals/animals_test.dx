@@ -1,0 +1,15 @@
+@test fn a_dog_has_its_name_and_its_sound() {
+    let d = Dog{ name: "Rex" }
+    assert(d.name() == "Rex" && d.sound() == "woof", f"{d.name()}, {d.sound()}")
+}
+
+@test fn a_cow_has_its_name_and_its_sound() {
+    let c = Cow{ name: "Daisy" }
+    assert(c.name() == "Daisy" && c.sound() == "moo", f"{c.name()}, {c.sound()}")
+}
+
+@test fn a_dog_speaks() => assert(speak(Dog{ name: "Rex" }) == "Rex says woof", speak(Dog{ name: "Rex" }))
+
+@test fn a_cow_speaks() {
+    assert(speak(Cow{ name: "Daisy" }) == "Daisy says moo", speak(Cow{ name: "Daisy" }))
+}

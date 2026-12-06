@@ -1,0 +1,12 @@
+/// count returns how many values of xs are equal to wanted.
+fn count[T: equatable](xs: []T, wanted: T) -> int {
+    let mut n = 0
+    for x in xs {
+        if x == wanted { n += 1 }
+    }
+    return n
+}
+
+/// all_same says whether every value of xs is equal to the others. An
+/// empty list has no two that differ.
+fn all_same[T: equatable](xs: []T) -> bool => xs.len() == 0 || count(xs, xs[0]) == xs.len()
