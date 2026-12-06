@@ -183,7 +183,7 @@ enum Operand {
     Group(inner: List[Ast])
 }
 
-fn Ast.decode_peg(t: Tree, n: size, input: string) -> Result[Ast, Error] {
+fn Ast.decode_peg(t: Tree, n: size, input: string) -> Ast! {
     if let Some((l, op, r)) = from_binary[Ast](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
     return Ok(Leaf(from_choice[Operand](t, n, input)?))
 }

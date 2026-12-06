@@ -20,7 +20,7 @@ struct Maker : http.Producer {
     made: sync.AtomicInt
 }
 
-fn (m: mut Maker) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (m: mut Maker) next(stop: chan ()) -> Result[string?, http.Error] {
     let n = m.made.add(1)
     if n > m.count {
         if m.kind == "fail" { return Err(http.Error.Malformed(what: "test producer")) }
@@ -49,7 +49,7 @@ struct Echo : http.Producer {
     held: string
 }
 
-fn (e: mut Echo) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (e: mut Echo) next(stop: chan ()) -> Result[string?, http.Error] {
     loop {
         if let Some(i) = strings.index(e.held, "\n") {
             let line = e.held[..i].copy()
@@ -127,7 +127,7 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return http.client().outgoing(req) or panic("outgoing")
 }
 
-@test fn a_request_streams_to_its_handler() -> Result[(), Error] {
+@test fn a_request_streams_to_its_handler() -> ()! {
     let (cc, base, seen, server) = start_streams()
     // Sixteen windows up: the handler's reading gives the window back.
     let big = maker("pieces", 16384, 64)
@@ -146,7 +146,7 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-@test fn a_message_is_answered_with_a_message() -> Result[(), Error] {
+@test fn a_message_is_answered_with_a_message() -> ()! {
     let (cc, base, _, server) = start_streams()
     let pings = maker("lines", 0, 3)
     let (head, body) = cc.open(streaming(base, "/echo", pings.copy()), time.after(5 * time.second))?
@@ -166,7 +166,7 @@ fn streaming(base: string, path: string, m: own Maker) -> http.Request {
     return Ok
 }
 
-@test fn a_slow_reader_holds_only_its_stream() -> Result[(), Error] {
+@test fn a_slow_reader_holds_only_its_stream() -> ()! {
     let (cc, base, seen, server) = start_streams()
     // /stall reads nothing until the gate opens: its client's producer
     // is held at the stream's window.
@@ -194,7 +194,7 @@ fn send_into(cc: own ClientConn, req: own http.Request, out: own chan string) {
     }
 }
 
-@test fn a_request_ends_short() -> Result[(), Error] {
+@test fn a_request_ends_short() -> ()! {
     let (cc, base, seen, server) = start_streams()
     // A failing producer resets the stream: the handler reads an
     // error, and the caller gets the reset.

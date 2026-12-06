@@ -41,7 +41,7 @@ fn (h: Header) is_control() -> bool {
 // from the header alone is told here, and as early as the bytes allow:
 // a reserved bit or opcode from the first byte, a control frame that
 // is fragmented or too long from the second.
-fn parse_header(buf: string, at: size) -> Result[Option[Header], string] {
+fn parse_header(buf: string, at: size) -> Result[Header?, string] {
     if at >= buf.len() { return Ok(None) }
     let avail = buf.len() - at
     let b0 = buf[at]
@@ -97,7 +97,7 @@ fn mask(data: string, key: [4]u8, offset: size) -> string {
 
 // One frame on the wire. key is the mask of a client's frame, which
 // must be fresh from rand for each; None for a server's.
-fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: Option[[4]u8]) -> string {
+fn encode(opcode: u8, fin: bool, rsv1: bool, payload: string, key: [4]u8?) -> string {
     let mut sb = ""
     let mut b0 = opcode
     if fin { b0 |= 0x80 }
@@ -210,7 +210,7 @@ fn close_payload(code: int, reason: string) -> string {
 // The code and the reason of a close frame's payload, or the error the
 // payload is: one byte, a code that may not be sent, a reason that is
 // not UTF-8.
-fn parse_close(payload: string) -> Result[(int, string), Error] {
+fn parse_close(payload: string) -> (int, string)! {
     if payload.len() == 0 { return Ok((no_status, "")) }
     if payload.len() == 1 { return Err(Protocol(what: "close frame of one byte")) }
     let code = binary.u16_be(payload, 0) as int

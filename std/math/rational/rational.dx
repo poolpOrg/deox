@@ -119,14 +119,14 @@ pub fn from_bigint(n: bigint.Int) -> Rational {
 }
 
 /// num / den in lowest terms; None when den is zero.
-pub fn from_ratio(num: bigint.Int, den: bigint.Int) -> Option[Rational] {
+pub fn from_ratio(num: bigint.Int, den: bigint.Int) -> Rational? {
     if den.is_zero() { return None }
     return Some(reduce(num, den))
 }
 
 /// The exact value of the double x, as Python's Fraction(x): 0.1 is
 /// 3602879701896397/36028797018963968. None for a NaN or an infinity.
-pub fn from_f64(x: f64) -> Option[Rational] {
+pub fn from_f64(x: f64) -> Rational? {
     if math.is_nan(x) || math.is_inf(x) { return None }
     // Doubling a double is exact, and after at most 1074 of them it is
     // an integer.
@@ -142,7 +142,7 @@ pub fn from_f64(x: f64) -> Option[Rational] {
 
 /// A literal of a Rational: `let x: Rational = 1/3` is a third
 /// (docs/literals.md).
-pub fn Rational.from_literal(lit: literal.Rational) -> Result[Rational, Error] {
+pub fn Rational.from_literal(lit: literal.Rational) -> Rational! {
     let n = bigint.parse(lit.num) or return Err(Syntax(0))
     let d = bigint.parse(lit.den) or return Err(Syntax(0))
     if d.is_zero() { return Err(ZeroDenominator) }
@@ -169,7 +169,7 @@ fn digits_end(s: string, i: size) -> size {
 /// or a decimal with an optional exponent, "1.25", ".5", "5.", "1e-3",
 /// "-2.5E10". There are no spaces and no `_`, and the exponent is at
 /// most max_exponent either way.
-pub fn parse(s: string) -> Result[Rational, Error] {
+pub fn parse(s: string) -> Rational! {
     let n = s.len()
     let mut i: size = 0
     let mut neg = false
@@ -323,7 +323,7 @@ pub fn (r: Rational) mul(s: Rational) -> Rational {
 }
 
 /// 1 / r; None when r is zero.
-pub fn (r: Rational) checked_recip() -> Option[Rational] {
+pub fn (r: Rational) checked_recip() -> Rational? {
     if r.num.is_zero() { return None }
     if r.num.is_negative() { return Some(make(r.den.neg(), r.num.neg())) }
     return Some(make(r.den.copy(), r.num.copy()))
@@ -335,7 +335,7 @@ pub fn (r: Rational) recip() -> Rational {
 }
 
 /// r / s; None when s is zero.
-pub fn (r: Rational) checked_div(s: Rational) -> Option[Rational] {
+pub fn (r: Rational) checked_div(s: Rational) -> Rational? {
     let inv = s.checked_recip()?
     return Some(r.mul(inv))
 }

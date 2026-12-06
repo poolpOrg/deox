@@ -25,7 +25,7 @@ fn openssl(dir: string, line: string) {
 // A directory with ca.pem, an authority made for the test, and
 // server.pem and server.key for localhost; None, with a line saying
 // so, when there is no openssl command to make them.
-fn pki() -> Option[string] {
+fn pki() -> string? {
     match process.run("openssl", strings.split("version", " ")) {
         Ok(out) => {
             if out.status != 0 {
@@ -88,7 +88,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     wg.done()
 }
 
-@test fn wss_is_websocket_over_tls() -> Result[(), Error] {
+@test fn wss_is_websocket_over_tls() -> ()! {
     let dir = pki() or return Ok
     let l = match https.listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key")) {
         Ok(l)  => l
@@ -159,7 +159,7 @@ fn send_numbers(tx: own websocket.Sender, n: int, wg: own sync.WaitGroup) {
     return Ok
 }
 
-@test fn one_dial_takes_both_schemes() -> Result[(), Error] {
+@test fn one_dial_takes_both_schemes() -> ()! {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let ctx = context.with_cancel(context.background())

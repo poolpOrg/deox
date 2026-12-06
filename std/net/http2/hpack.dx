@@ -30,7 +30,7 @@ fn table(max: size) -> Table {
 }
 
 // The entry at position i, 0 being the newest.
-fn (t: Table) get(i: size) -> borrow Option[Field] {
+fn (t: Table) get(i: size) -> borrow Field? {
     return t.entries.get(i)
 }
 

@@ -3,13 +3,13 @@
 import "math"
 import "units/si"
 
-@test fn a_root_at_an_end_is_found_without_iterating() -> Result[(), Error] {
+@test fn a_root_at_an_end_is_found_without_iterating() -> ()! {
     let r = root_scalar(fn(x: f64) => x - 1.0, 1.0, 3.0)?
     assert(r.x == 1.0 && r.iterations == 0 && r.f_evals == 2, f"{r.x} {r.iterations}")
     return Ok(())
 }
 
-@test fn a_closure_reads_its_parameters() -> Result[(), Error] {
+@test fn a_closure_reads_its_parameters() -> ()! {
     let c = 2.0
     let r = root_scalar(fn(x: f64) => x * x - c, 0.0, 2.0)?
     assert(math.abs(r.x - math.sqrt(2.0)) < 1e-12, f"{r.x}")
@@ -75,7 +75,7 @@ fn height(t: f64[si.s]) -> f64[si.m] {
     return 20.0 * si.m / si.s * t - 0.5 * 9.81 * si.m / si.s / si.s * t * t
 }
 
-@test fn units_carry_through() -> Result[(), Error] {
+@test fn units_carry_through() -> ()! {
     let r = root_scalar_in(height, 1.0 * si.s, 10.0 * si.s, 1e-12 * si.s)?
     let t: f64[si.s] = r.x
     assert(math.abs(t / si.s - 40.0 / 9.81) < 1e-12, f"{t / si.s} s")

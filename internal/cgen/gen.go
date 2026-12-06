@@ -1413,8 +1413,6 @@ func (g *Gen) opaqueDef(n *types.Named, name string) string {
 			fmt.Fprintf(&g.typeDefs, "struct %s { %s key; %s val; };\n", ent, g.cType(k), g.cType(v))
 		})
 		return fmt.Sprintf("typedef struct %s %s;\nstruct %s { %s *ents; uint8_t *used; dx_size len; dx_size cap; };\n", ent, ent, name, ent)
-	case "strbuf":
-		return fmt.Sprintf("struct %s { dx_sb sb; };\n", name)
 	case "Mutex":
 		// A handle to a counted cell holding the lock and the value.
 		cell := name + "_cell"
@@ -1734,8 +1732,6 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				// header in front of them (dx_list_alloc).
 				fmt.Fprintf(sb, "\tif (dx_list_dec(%s.ents)) {\n\tfor (dx_size i = 0; i < %s.cap; i++) { if (%s.used[i]) { %s %s } }\n\tdx_list_free(%s.ents); free(%s.used);\n\t}\n",
 					path, path, path, g.dropStmt(x.Args[0], path+".ents[i].key"), g.dropStmt(x.Args[1], path+".ents[i].val"), path, path)
-			case "strbuf":
-				fmt.Fprintf(sb, "\tdx_sb_drop(&%s.sb);\n", path)
 			case "Mutex":
 				fmt.Fprintf(sb, "\tif (dx_dec(&%s.p->hdr)) { %s dx_mutex_destroy(&%s.p->mu); free(%s.p); }\n", path, g.dropStmt(x.Args[0], path+".p->val"), path, path)
 			case "AtomicInt":
@@ -1903,8 +1899,6 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 					break
 				}
 				fmt.Fprintf(sb, "\t%s(&%s);\n", g.mapCloneFn(x), dst)
-			case "strbuf":
-				fmt.Fprintf(sb, "\t%s.sb = dx_sb_copy(&%s.sb);\n", dst, src)
 			case "Mutex", "AtomicInt", "WaitGroup":
 				fmt.Fprintf(sb, "\t%s.p = %s.p; dx_inc(&%s.p->hdr);\n", dst, src, src)
 			case "Node":

@@ -124,7 +124,7 @@ fn against(what: string, got: (f64, f64, int, size, size), same: bool, v: f64, e
 }
 
 // The estimate and QUADPACK's ier of a result, 0 for Ok.
-fn outcome(r: Result[Quad, Error]) -> (f64, f64, int, size, size) {
+fn outcome(r: Quad!) -> (f64, f64, int, size, size) {
     match r {
         Ok(q)                         => return (q.value, q.error, 0, q.evals, q.intervals)
         Err(Error.Subdivisions(v, e)) => return (v, e, 1, 0, 0)

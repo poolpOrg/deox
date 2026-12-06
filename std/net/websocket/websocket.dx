@@ -277,7 +277,7 @@ pub struct Sender {
     never: chan ()
 }
 
-fn (s: Sender) key() -> Option[[4]u8] {
+fn (s: Sender) key() -> [4]u8? {
     if !s.client { return None }
     let mut k = [4]u8{}
     rand.fill(&k)
@@ -285,7 +285,7 @@ fn (s: Sender) key() -> Option[[4]u8] {
 }
 
 // Writes one frame.
-fn (s: Sender) frame(opcode: u8, fin: bool, rsv1: bool, payload: string) -> Result[(), Error] {
+fn (s: Sender) frame(opcode: u8, fin: bool, rsv1: bool, payload: string) -> ()! {
     return match s.raw.send(encode(opcode, fin, rsv1, payload, s.key()), s.never) {
         Ok(_)  => Ok
         Err(e) => Err(Io(err: e))
@@ -294,7 +294,7 @@ fn (s: Sender) frame(opcode: u8, fin: bool, rsv1: bool, payload: string) -> Resu
 
 // Writes a message whose payload is ready, in as many frames as
 // frame_size asks for.
-fn (s: Sender) frames(opcode: u8, rsv1: bool, payload: string) -> Result[(), Error] {
+fn (s: Sender) frames(opcode: u8, rsv1: bool, payload: string) -> ()! {
     if s.frame_size == 0 || payload.len() <= s.frame_size { return s.frame(opcode, true, rsv1, payload) }
     let mut at: size = 0
     while at < payload.len() {
@@ -305,7 +305,7 @@ fn (s: Sender) frames(opcode: u8, rsv1: bool, payload: string) -> Result[(), Err
     return Ok
 }
 
-fn (s: Sender) message(opcode: u8, data: string) -> Result[(), Error] {
+fn (s: Sender) message(opcode: u8, data: string) -> ()! {
     if s.closing.load() != 0 { return Err(Closing) }
     return s.box.get(fn(b) {
         if b.streaming { return Err(Invalid(what: "a message is being written in parts")) }
@@ -319,38 +319,38 @@ fn (s: Sender) message(opcode: u8, data: string) -> Result[(), Error] {
 
 /// Writes a text message; InvalidUtf8, and nothing written, when data
 /// is not UTF-8.
-pub fn (s: Sender) write_text(data: string) -> Result[(), Error] {
+pub fn (s: Sender) write_text(data: string) -> ()! {
     if !valid_utf8(data) { return Err(InvalidUtf8) }
     return s.message(op_text, data)
 }
 
 /// Writes a binary message.
-pub fn (s: Sender) write_binary(data: string) -> Result[(), Error] {
+pub fn (s: Sender) write_binary(data: string) -> ()! {
     return s.message(op_binary, data)
 }
 
 /// Writes a message of either kind.
-pub fn (s: Sender) write(m: Message) -> Result[(), Error] {
+pub fn (s: Sender) write(m: Message) -> ()! {
     return match m {
         Text(data)   => s.write_text(data)
         Binary(data) => s.write_binary(data)
     }
 }
 
-fn (s: Sender) control(opcode: u8, data: string) -> Result[(), Error] {
+fn (s: Sender) control(opcode: u8, data: string) -> ()! {
     if data.len() > control_max { return Err(Invalid(what: "control frame longer than 125 bytes")) }
     return s.frame(opcode, true, false, data)
 }
 
 /// Sends a ping carrying data, 125 bytes at most. The peer's pong is
 /// taken in by the task that reads, and counted: Conn.pongs.
-pub fn (s: Sender) ping(data: string) -> Result[(), Error] {
+pub fn (s: Sender) ping(data: string) -> ()! {
     return s.control(op_ping, data)
 }
 
 /// Sends a pong nobody asked for, which a peer may use as a sign of
 /// life. Pings are answered without this.
-pub fn (s: Sender) pong(data: string) -> Result[(), Error] {
+pub fn (s: Sender) pong(data: string) -> ()! {
     return s.control(op_pong, data)
 }
 
@@ -360,7 +360,7 @@ fn sendable(code: int) -> bool {
     return code == no_status || code == 1000 || code == 1001 || code == 1002 || code == 1003 || (code >= 1007 && code <= 1014) || (code >= 3000 && code <= 4999)
 }
 
-fn check_close(code: int, reason: string) -> Result[(), Error] {
+fn check_close(code: int, reason: string) -> ()! {
     if !sendable(code) { return Err(Invalid(what: f"close code {code}")) }
     if reason.len() > control_max - 2 { return Err(Invalid(what: "close reason longer than 123 bytes")) }
     if code == no_status && reason.len() > 0 { return Err(Invalid(what: "a close reason without a code")) }
@@ -369,7 +369,7 @@ fn check_close(code: int, reason: string) -> Result[(), Error] {
 }
 
 // Sends the close frame unless one went out already.
-fn (s: Sender) say_close(code: int, reason: string) -> Result[(), Error] {
+fn (s: Sender) say_close(code: int, reason: string) -> ()! {
     if !s.closing.compare_swap(0, 1) { return Ok }
     return s.frame(op_close, true, false, close_payload(code, reason))
 }
@@ -380,7 +380,7 @@ fn (s: Sender) say_close(code: int, reason: string) -> Result[(), Error] {
 /// there. code is normal, going_away, another code an endpoint may
 /// send, one of 3000 to 4999, or no_status for a frame without one;
 /// reason is UTF-8 of 123 bytes at most. A second call does nothing.
-pub fn (s: Sender) close(code: int, reason: string) -> Result[(), Error] {
+pub fn (s: Sender) close(code: int, reason: string) -> ()! {
     check_close(code, reason)?
     return s.say_close(code, reason)
 }
@@ -397,9 +397,9 @@ pub struct MessageWriter {
     text: Utf8
 }
 
-fn (s: Sender) writer(opcode: u8) -> Result[MessageWriter, Error] {
+fn (s: Sender) writer(opcode: u8) -> MessageWriter! {
     if s.closing.load() != 0 { return Err(Closing) }
-    let packed = s.box.get(fn(b) -> Result[bool, Error] {
+    let packed = s.box.get(fn(b) -> bool! {
         if b.streaming { return Err(Invalid(what: "a message is being written in parts")) }
         b.streaming = true
         return Ok(b.packing)
@@ -408,23 +408,23 @@ fn (s: Sender) writer(opcode: u8) -> Result[MessageWriter, Error] {
 }
 
 /// Starts a text message written in parts.
-pub fn (s: Sender) text_writer() -> Result[MessageWriter, Error] {
+pub fn (s: Sender) text_writer() -> MessageWriter! {
     return s.writer(op_text)
 }
 
 /// Starts a binary message written in parts.
-pub fn (s: Sender) binary_writer() -> Result[MessageWriter, Error] {
+pub fn (s: Sender) binary_writer() -> MessageWriter! {
     return s.writer(op_binary)
 }
 
 // Sends one frame of the message; last ends it.
-fn (w: mut MessageWriter) part(data: string, last: bool) -> Result[(), Error] {
+fn (w: mut MessageWriter) part(data: string, last: bool) -> ()! {
     if w.opcode == op_text && (!w.text.feed(data) || (last && !w.text.complete())) { return Err(InvalidUtf8) }
     let opcode = if w.started { op_continuation } else { w.opcode }
     let rsv1 = w.packed && !w.started
     let packed = w.packed
     let tx = w.tx.copy()
-    let sent = tx.box.get(fn(b) -> Result[bool, Error] {
+    let sent = tx.box.get(fn(b) -> bool! {
         let mut payload = data.copy()
         if packed {
             payload = b.packer.part(data)
@@ -442,13 +442,13 @@ fn (w: mut MessageWriter) part(data: string, last: bool) -> Result[(), Error] {
 
 /// Writes the next part of the message as one frame. A text message's
 /// parts may cut a character in two; the whole must be UTF-8.
-pub fn (w: mut MessageWriter) write(data: string) -> Result[(), Error] {
+pub fn (w: mut MessageWriter) write(data: string) -> ()! {
     return w.part(data, false)
 }
 
 /// Ends the message. A writer that is dropped without it leaves the
 /// message unfinished, and the connection of no use for another.
-pub fn (w: own MessageWriter) close() -> Result[(), Error] {
+pub fn (w: own MessageWriter) close() -> ()! {
     let mut last = w
     return last.part("", true)
 }
@@ -488,7 +488,7 @@ pub struct Conn {
     text: Utf8
     unpacker: Unpacker
     // Why the connection is over, once it is.
-    failed: Option[Error]
+    failed: Error?
     pong_count: sync.AtomicInt
     // The task that keeps the write timeout, cancelled and joined when
     // the connection is dropped.
@@ -511,7 +511,7 @@ fn watchdog(raw: http.Raw, limit: time.Duration) {
 }
 
 // A connection over raw, the handshake done.
-fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed: Option[Agreed]) -> Conn {
+fn connect(raw: own http.Raw, server: bool, opts: Options, proto: string, agreed: Agreed?) -> Conn {
     let mut pack = packer(opts.compression_level, true)
     let mut unpack = unpacker(true)
     let mut compressed = false
@@ -589,37 +589,37 @@ pub fn (c: Conn) sender() -> Sender {
 }
 
 /// Writes a text message: Sender.write_text.
-pub fn (c: Conn) write_text(data: string) -> Result[(), Error] {
+pub fn (c: Conn) write_text(data: string) -> ()! {
     return c.tx.write_text(data)
 }
 
 /// Writes a binary message: Sender.write_binary.
-pub fn (c: Conn) write_binary(data: string) -> Result[(), Error] {
+pub fn (c: Conn) write_binary(data: string) -> ()! {
     return c.tx.write_binary(data)
 }
 
 /// Writes a message of either kind.
-pub fn (c: Conn) write(m: Message) -> Result[(), Error] {
+pub fn (c: Conn) write(m: Message) -> ()! {
     return c.tx.write(m)
 }
 
 /// Sends a ping: Sender.ping.
-pub fn (c: Conn) ping(data: string) -> Result[(), Error] {
+pub fn (c: Conn) ping(data: string) -> ()! {
     return c.tx.ping(data)
 }
 
 /// Starts a text message written in parts: Sender.text_writer.
-pub fn (c: Conn) text_writer() -> Result[MessageWriter, Error] {
+pub fn (c: Conn) text_writer() -> MessageWriter! {
     return c.tx.text_writer()
 }
 
 /// Starts a binary message written in parts: Sender.binary_writer.
-pub fn (c: Conn) binary_writer() -> Result[MessageWriter, Error] {
+pub fn (c: Conn) binary_writer() -> MessageWriter! {
     return c.tx.binary_writer()
 }
 
 // More bytes from the peer, behind what is not parsed yet.
-fn (c: mut Conn) fill(stop: chan ()) -> Result[(), Error] {
+fn (c: mut Conn) fill(stop: chan ()) -> ()! {
     let chunk = match c.raw.recv(stop) {
         Ok(chunk) => chunk
         Err(e)    => return Err(match e {
@@ -640,7 +640,7 @@ fn (c: mut Conn) fill(stop: chan ()) -> Result[(), Error] {
 // The next frame, whole and unmasked. Its length is checked against
 // the limits before a byte of its payload is kept. A stop leaves what
 // was read so far in place, and the next call goes on from there.
-fn (c: mut Conn) next_frame(stop: chan ()) -> Result[(Header, string), Error] {
+fn (c: mut Conn) next_frame(stop: chan ()) -> (Header, string)! {
     if !c.reading {
         loop {
             match parse_header(c.buf, c.pos) {
@@ -740,7 +740,7 @@ fn (c: mut Conn) closed_by_peer(payload: string) -> Error {
 
 // One frame taken into the message in progress; the message when the
 // frame completes one.
-fn (c: mut Conn) take(h: Header, payload: string) -> Result[Option[Message], Error] {
+fn (c: mut Conn) take(h: Header, payload: string) -> Message?! {
     if h.opcode == op_ping {
         // A pong that cannot be sent shows at the next read.
         discard c.tx.control(op_pong, payload)
@@ -788,19 +788,19 @@ fn (c: mut Conn) take(h: Header, payload: string) -> Result[Option[Message], Err
 /// abnormal. What breaks the protocol or the limits ends the
 /// connection with a close frame that says so. Once a read has failed
 /// for any of these, every later one fails the same way.
-pub fn (c: mut Conn) read() -> Result[Message, Error] {
+pub fn (c: mut Conn) read() -> Message! {
     let never = c.tx.never.copy()
     return c.read_until(never)
 }
 
 /// read, given up with Cancelled once ctx is done. Nothing is lost:
 /// the next read goes on where this one stopped.
-pub fn (c: mut Conn) read_ctx(ctx: context.Context) -> Result[Message, Error] {
+pub fn (c: mut Conn) read_ctx(ctx: context.Context) -> Message! {
     return c.read_until(ctx.done())
 }
 
 /// read, given up with Cancelled once stop receives or closes.
-pub fn (c: mut Conn) read_until(stop: chan ()) -> Result[Message, Error] {
+pub fn (c: mut Conn) read_until(stop: chan ()) -> Message! {
     if let Some(e) = c.failed { return Err(e.copy()) }
     loop {
         let (h, payload) = match c.next_frame(stop) {
@@ -823,7 +823,7 @@ pub fn (c: mut Conn) read_until(stop: chan ()) -> Result[Message, Error] {
 /// before it, and closes the connection. Ok when the peer answered;
 /// Timeout when it did not in time; the connection is closed either
 /// way. On a connection that is over already it does nothing.
-pub fn (c: own Conn) close(code: int, reason: string) -> Result[(), Error] {
+pub fn (c: own Conn) close(code: int, reason: string) -> ()! {
     let mut conn = c
     match conn.failed {
         Some(_) => return Ok
@@ -894,7 +894,7 @@ pub struct Pending {
     taking: http.Taking
     opts: Options
     proto: string
-    agreed: Option[Agreed]
+    agreed: Agreed?
 }
 
 /// The connection, once the server has sent the response accept made;
@@ -902,7 +902,7 @@ pub struct Pending {
 /// one that hands connections over (http.Response.take_over). It
 /// waits for the response to be returned from the handler, so the
 /// handler gives the Pending to another task and returns.
-pub fn (p: own Pending) wait() -> Option[Conn] {
+pub fn (p: own Pending) wait() -> Conn? {
     let raw = p.taking.wait()?
     return Some(connect(raw, true, p.opts, p.proto, p.agreed.copy()))
 }
@@ -925,7 +925,7 @@ pub fn (p: own Pending) wait() -> Option[Conn] {
 /// allowed; the errors are Handshake and Origin, whose response() is
 /// the answer to give instead. The subprotocol is the first of
 /// opts.subprotocols that the client offers.
-pub fn accept(req: http.Request, opts: Options) -> Result[(http.Response, Pending), Error] {
+pub fn accept(req: http.Request, opts: Options) -> (http.Response, Pending)! {
     if req.method != "GET" { return Err(refused(400, "a WebSocket handshake is a GET")) }
     if req.proto != "HTTP/1.1" { return Err(refused(400, "a WebSocket handshake needs HTTP/1.1")) }
     if !list_of(req.headers, "Upgrade").contains("websocket") || !list_of(req.headers, "Connection").contains("upgrade") {
@@ -958,7 +958,7 @@ pub fn accept(req: http.Request, opts: Options) -> Result[(http.Response, Pendin
         }
     }
     if proto.len() > 0 { resp.headers.set("Sec-WebSocket-Protocol", proto) }
-    let mut agreed: Option[Agreed] = None
+    let mut agreed: Agreed? = None
     if opts.compression {
         let offers = parse_extensions(req.headers.get_all("Sec-WebSocket-Extensions")) or return Err(refused(400, "bad Sec-WebSocket-Extensions"))
         for offer in offers {
@@ -1029,13 +1029,13 @@ fn reserved(name: string) -> bool {
 /// target is the ws:// or wss:// URL, of which the host and the path
 /// are sent. The stream's own stop channel bounds the handshake, and
 /// opts.handshake_timeout does not.
-pub fn client[S: http.Stream + shareable](stream: own S, target: string, opts: Options) -> Result[Conn, Error] {
+pub fn client[S: http.Stream + shareable](stream: own S, target: string, opts: Options) -> Conn! {
     let u = parse_target(target)?
     return shake(stream, u, opts)
 }
 
 // The target as a URL, its scheme checked.
-fn parse_target(target: string) -> Result[url.Url, Error] {
+fn parse_target(target: string) -> url.Url! {
     let u = match url.parse(target) {
         Ok(u)  => u
         Err(e) => return Err(Url(what: e.message()))
@@ -1062,7 +1062,7 @@ fn handshake_failed(e: http.Error) -> Error {
 }
 
 // The opening handshake of a client on stream, and the connection.
-fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -> Result[Conn, Error] {
+fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -> Conn! {
     // The request goes out through http, which refuses a header that
     // could be read as two.
     let mut as_http = u.copy()
@@ -1115,7 +1115,7 @@ fn shake[S: http.Stream + shareable](stream: own S, u: url.Url, opts: Options) -
         if !opts.subprotocols.contains(p) { return Err(refused(0, f"a subprotocol that was not offered: {p}")) }
         proto = p.copy()
     }
-    let mut agreed: Option[Agreed] = None
+    let mut agreed: Agreed? = None
     let answers = parse_extensions(resp.headers.get_all("Sec-WebSocket-Extensions")) or return Err(refused(0, "bad Sec-WebSocket-Extensions"))
     for answer in answers {
         let fresh = match agreed {
@@ -1148,12 +1148,12 @@ fn header_names(h: http.Headers) -> List[string] {
 /// within opts.handshake_timeout, past which it fails with Timeout. A
 /// wss:// URL is refused with an error that names the `wss` package,
 /// whose dial takes both schemes.
-pub fn dial(target: string, opts: Options) -> Result[Conn, Error] {
+pub fn dial(target: string, opts: Options) -> Conn! {
     return dial_ctx(context.background(), target, opts)
 }
 
 /// dial, given up with Cancelled once ctx is done.
-pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Result[Conn, Error] {
+pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Conn! {
     let u = parse_target(target)?
     if u.scheme == "wss" { return Err(Url(what: "scheme wss: the wss package dials it")) }
     // Whose deadline comes first: the handshake's own is reported as
@@ -1182,7 +1182,7 @@ pub fn dial_ctx(ctx: context.Context, target: string, opts: Options) -> Result[C
     }
 }
 
-fn dial_within(limit: context.Context, u: url.Url, opts: Options) -> Result[Conn, Error] {
+fn dial_within(limit: context.Context, u: url.Url, opts: Options) -> Conn! {
     let addr = f"{u.host}:{port_of(u)}"
     let tcp = match net.dial_until(addr, limit.done()) {
         Ok(tcp) => tcp

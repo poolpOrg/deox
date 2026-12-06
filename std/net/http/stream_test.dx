@@ -28,7 +28,7 @@ struct Pieces : Producer {
     rig: Rig
 }
 
-fn (p: mut Pieces) next(stop: chan ()) -> Result[Option[string], Error] {
+fn (p: mut Pieces) next(stop: chan ()) -> string?! {
     discard p.rig.asked.add(1)
     p.made = p.made + 1
     match p.path {
@@ -80,7 +80,7 @@ fn (s: Streams) handle(req: Request) -> Response {
 
 // A server of Streams under cfg, its address, its rig, and the group it
 // runs in, which stops it when it is dropped.
-fn start(cfg: own Server) -> Result[(string, Rig, task.Group), Error] {
+fn start(cfg: own Server) -> (string, Rig, task.Group)! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let r = rig()
@@ -91,7 +91,7 @@ fn start(cfg: own Server) -> Result[(string, Rig, task.Group), Error] {
     return Ok((addr, r, g))
 }
 
-@test fn each_piece_is_read_before_the_next_is_made() -> Result[(), Error] {
+@test fn each_piece_is_read_before_the_next_is_made() -> ()! {
     let (addr, r, server_tasks) = start(server())?
     // A server that held the body back would leave this read waiting
     // for a turn it is not given: the stop bounds that.
@@ -110,7 +110,7 @@ fn start(cfg: own Server) -> Result[(string, Rig, task.Group), Error] {
     return Ok
 }
 
-@test fn a_stream_frames_for_its_peer() -> Result[(), Error] {
+@test fn a_stream_frames_for_its_peer() -> ()! {
     let (addr, r, server_tasks) = start(server())?
     // HTTP/1.1, twice on one connection: chunks, an empty piece sent as
     // nothing, the trailers after the last chunk, and the connection
@@ -139,7 +139,7 @@ fn start(cfg: own Server) -> Result[(string, Rig, task.Group), Error] {
     return Ok
 }
 
-@test fn a_peer_that_stops_reading_is_let_go() -> Result[(), Error] {
+@test fn a_peer_that_stops_reading_is_let_go() -> ()! {
     let mut cfg = server()
     cfg.write_timeout = 200 * time.millisecond
     let (addr, r, server_tasks) = start(cfg)?
@@ -160,7 +160,7 @@ fn start(cfg: own Server) -> Result[(string, Rig, task.Group), Error] {
     return Ok
 }
 
-@test fn a_producer_that_fails_cuts_the_body_short() -> Result[(), Error] {
+@test fn a_producer_that_fails_cuts_the_body_short() -> ()! {
     let (addr, _, server_tasks) = start(server())?
     let resp = client().open(request("GET", f"http://{addr}/fail", "")?)?
     match resp.text() {
@@ -170,7 +170,7 @@ fn start(cfg: own Server) -> Result[(string, Rig, task.Group), Error] {
     return Ok
 }
 
-@test fn a_stream_that_waits_ends_with_its_server() -> Result[(), Error] {
+@test fn a_stream_that_waits_ends_with_its_server() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let r = rig()
@@ -204,7 +204,7 @@ fn start(cfg: own Server) -> Result[(string, Rig, task.Group), Error] {
     return Ok
 }
 
-@test fn what_cannot_stream_is_refused() -> Result[(), Error] {
+@test fn what_cannot_stream_is_refused() -> ()! {
     let r = rig()
     let make = fn() => streaming(200, "text/plain", Pieces{ path: "/flat", made: 0, rig: r.copy() })
     check_response(make())?
@@ -233,7 +233,7 @@ struct Counted : Trailing {
     made: int
 }
 
-fn (c: mut Counted) next(stop: chan ()) -> Result[Option[string], Error] {
+fn (c: mut Counted) next(stop: chan ()) -> string?! {
     if c.made == 3 { return Ok(None) }
     c.made = c.made + 1
     return Ok(Some(f"piece {c.made}\n"))
@@ -253,7 +253,7 @@ fn (t: Trailed) handle(req: Request) -> Response {
     return resp
 }
 
-@test fn a_producer_gives_the_trailers_at_the_end() -> Result[(), Error] {
+@test fn a_producer_gives_the_trailers_at_the_end() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let g = task.group()

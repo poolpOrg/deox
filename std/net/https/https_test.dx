@@ -25,7 +25,7 @@ fn openssl(dir: string, line: string) {
 // and server.key for localhost and 127.0.0.1, and other.pem, the same
 // key certified for other.example only; None, with a line saying so,
 // when there is no openssl command to make them.
-fn pki() -> Option[string] {
+fn pki() -> string? {
     match process.run("openssl", strings.split("version", " ")) {
         Ok(out) => {
             if out.status != 0 {
@@ -71,7 +71,7 @@ fn pki() -> Option[string] {
     return Some(dir)
 }
 
-fn trusting(dir: string) -> Result[Client, Error] {
+fn trusting(dir: string) -> Client! {
     let mut cfg = tls.config()
     cfg.roots_file = dir + "/ca.pem"
     return client_with(cfg)
@@ -144,7 +144,7 @@ fn start_mute(g: task.Group, l: own net.Listener, stop: own chan ()) {
     g.start(fn() { if let Some(l) = listener.take() { mute(l, stop.copy()) } })
 }
 
-@test fn client_and_server_talk() -> Result[(), Error] {
+@test fn client_and_server_talk() -> ()! {
     let dir = pki() or return Ok
     let plain = net.listen("127.0.0.1:0") or panic("listen")
     let plain_base = "http://" + plain.addr()
@@ -223,7 +223,7 @@ fn start_mute(g: task.Group, l: own net.Listener, stop: own chan ()) {
     return Ok
 }
 
-@test fn certificates_are_verified_by_default() -> Result[(), Error] {
+@test fn certificates_are_verified_by_default() -> ()! {
     let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())
@@ -292,11 +292,11 @@ fn serve_until(l: own tls.Listener, ctx: own context.Context, done: own chan str
     }
 }
 
-fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> Result[(), Error] {
+fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> ()! {
     return serve_ctx(l, http.fn_handler(hello), ctx)
 }
 
-@test fn contexts_end_servers_and_requests() -> Result[(), Error] {
+@test fn contexts_end_servers_and_requests() -> ()! {
     let dir = pki() or return Ok
     let c = trusting(dir)?
 
@@ -332,7 +332,7 @@ fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> Result[(), Err
 // Fetches / from an `openssl s_server -www` started on a free port;
 // None when the server did not start, as when another test took the
 // port between its choice and its use.
-fn fetch_from_s_server(dir: string, c: Client) -> Option[Result[http.Response, Error]] {
+fn fetch_from_s_server(dir: string, c: Client) -> http.Response!? {
     let mut addr = ""
     {
         let probe = net.listen("127.0.0.1:0") or panic("listen")
@@ -350,17 +350,17 @@ fn fetch_from_s_server(dir: string, c: Client) -> Option[Result[http.Response, E
         if chunk.len() == 0 { break }
         seen = seen + chunk
     }
-    let mut page: Option[Result[http.Response, Error]] = None
+    let mut page: http.Response!? = None
     if strings.contains(seen, "ACCEPT") { page = Some(c.get(f"https://localhost:{port_of(addr)}/")) }
     discard child.kill()
     discard child.wait()
     return page
 }
 
-@test fn fetches_from_openssl_s_server() -> Result[(), Error] {
+@test fn fetches_from_openssl_s_server() -> ()! {
     let dir = pki() or return Ok
     let c = trusting(dir)?
-    let mut page: Option[Result[http.Response, Error]] = None
+    let mut page: http.Response!? = None
     for _ in 0..3 {
         page = fetch_from_s_server(dir, c)
         if let Some(_) = page { break }
@@ -380,7 +380,7 @@ fn rest_of(c: mut tls.Conn) -> string {
     return io.read_all(&c) or ""
 }
 
-@test fn the_servers_limits_and_timeouts_hold_over_tls() -> Result[(), Error] {
+@test fn the_servers_limits_and_timeouts_hold_over_tls() -> ()! {
     let dir = pki() or return Ok
     // One server that is short of patience and one that is short of
     // room, so that no client of the second is hurried by the first's
@@ -448,7 +448,7 @@ fn rest_of(c: mut tls.Conn) -> string {
     return Ok
 }
 
-@test fn the_clients_limits_and_timeout_hold_over_tls() -> Result[(), Error] {
+@test fn the_clients_limits_and_timeout_hold_over_tls() -> ()! {
     let dir = pki() or return Ok
     let l = listen("127.0.0.1:0", tls.server_config(dir + "/server.pem", dir + "/server.key"))?
     let port = port_of(l.addr())

@@ -79,7 +79,7 @@ fn series_name(c: Chart, i: size) -> string {
 }
 
 // The first value at or below zero of xs, as an index.
-fn first_nonpositive(xs: List[f64]) -> Option[size] {
+fn first_nonpositive(xs: List[f64]) -> size? {
     for i in 0..xs.len() {
         let v = xs[i]
         if !math.is_nan(v) && v <= 0.0 { return Some(i) }
@@ -94,7 +94,7 @@ fn padded(s: Span) -> Span {
 
 // The axis over span: ticks from the data, extended to them, or from
 // the range given.
-fn make_axis(span: Span, log: bool, limits: Option[(f64, f64)]) -> Axis {
+fn make_axis(span: Span, log: bool, limits: (f64, f64)?) -> Axis {
     match limits {
         Some((lo, hi)) => {
             if log {
@@ -128,7 +128,7 @@ fn make_axis(span: Span, log: bool, limits: Option[(f64, f64)]) -> Axis {
 }
 
 // The chart's SVG, or why it cannot be drawn.
-fn render(c: Chart) -> Result[string, Error] {
+fn render(c: Chart) -> string! {
     match c.err {
         Some(e) => return Err(e.copy())
         None    => { }

@@ -11,10 +11,10 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// The compile-time heap (docs/consteval.md, step 5): strings, string
-// builders, lists, maps and boxes during an evaluation. A string or a
-// strbuf is its bytes in Value.S; a List is its items in Value.Elems,
-// as an array is; a Map is Value.Map; a ref is Value.Ref, the box,
+// The compile-time heap (docs/consteval.md, step 5): strings, lists,
+// maps and boxes during an evaluation. A string is its bytes in
+// Value.S, which its pushes append to; a List is its items in
+// Value.Elems, as an array is; a Map is Value.Map; a ref is Value.Ref, the box,
 // which every copy of the handle shares. Moves are copies, as for the
 // rest of the evaluator, since the checker has proven a moved value is
 // not read again.
@@ -68,7 +68,7 @@ func keyOf(v *Value) string {
 }
 
 // opaqueName is the name of the prelude's builtin type t is an
-// instance of, "List", "Map" or "strbuf", "" for any other type.
+// instance of, "List" or "Map", "" for any other type.
 func opaqueName(t types.Type) string {
 	if t == nil {
 		return ""
@@ -321,13 +321,13 @@ func (ev *evaluator) deref(n ast.Node, v *Value, derefs int) *Value {
 }
 
 // preludeMethod calls a builtin method of the prelude's List, Map or
-// strbuf, or one of their builtin constructors.
+// string, or one of their builtin constructors.
 func (ev *evaluator) preludeMethod(x *ast.CallExpr, ci *CallInfo, fn *types.Func) *Value {
 	kind := ""
 	if fn.Recv != nil {
 		kind = opaqueName(fn.Recv)
 	} else if fn.Sig != nil && fn.Sig.Recv != nil {
-		// A string's pushes, which a strbuf's are, on the same bytes.
+		// A string's pushes.
 		if b, ok := fn.Sig.Recv.Type.(*types.Basic); ok && b.Kind == types.String && fn.Name() != "as_bytes" {
 			kind = "string"
 		}
@@ -339,7 +339,7 @@ func (ev *evaluator) preludeMethod(x *ast.CallExpr, ci *CallInfo, fn *types.Func
 		rt = ev.typeOf(ci.Recv, nil)
 	}
 	elem := ev.typeArg(rt, 0)
-	if kind == "" || (kind != "List" && kind != "Map" && kind != "strbuf" && kind != "string") {
+	if kind == "" || (kind != "List" && kind != "Map" && kind != "string") {
 		return ev.fail(x, "%s is a builtin, which is not evaluated at build time yet", evalFuncName(fn))
 	}
 	arg := func(i int, t types.Type) *Value {
@@ -402,7 +402,7 @@ func (ev *evaluator) preludeMethod(x *ast.CallExpr, ci *CallInfo, fn *types.Func
 	case "Map":
 		return ev.mapMethod(x, ci, name, r, rt, arg)
 	}
-	return ev.strbufMethod(x, name, r, arg)
+	return ev.stringMethod(x, name, r, arg)
 }
 
 func (ev *evaluator) listMethod(x *ast.CallExpr, ci *CallInfo, name string, l *Value, elem types.Type, arg func(int, types.Type) *Value) *Value {
@@ -604,7 +604,9 @@ func (ev *evaluator) mapMethod(x *ast.CallExpr, ci *CallInfo, name string, m *Va
 	return ev.fail(x, "Map.%s is not evaluated at build time yet", name)
 }
 
-func (ev *evaluator) strbufMethod(x *ast.CallExpr, name string, b *Value, arg func(int, types.Type) *Value) *Value {
+// stringMethod runs a push of a mut string, or one of its other
+// builtin methods, on the bytes in b.S.
+func (ev *evaluator) stringMethod(x *ast.CallExpr, name string, b *Value, arg func(int, types.Type) *Value) *Value {
 	size := types.Typ[types.Size]
 	grow := func(n int) bool {
 		return ev.alloc(x, (n+31)/32) != nil || n == 0
@@ -656,8 +658,6 @@ func (ev *evaluator) strbufMethod(x *ast.CallExpr, name string, b *Value, arg fu
 			return ev.checkedOption(x, nil, false)
 		}
 		return ev.checkedOption(x, &Value{Bits: uint64(b.S[i.Bits])}, true)
-	case "into_string":
-		return &Value{S: b.S}
 	case "truncate":
 		n := arg(0, size)
 		if n == nil {
@@ -672,7 +672,7 @@ func (ev *evaluator) strbufMethod(x *ast.CallExpr, name string, b *Value, arg fu
 			return nil
 		}
 		return &Value{}
-	case "substring", "copy_within", "remove_front":
+	case "copy_within", "remove_front":
 		lo := arg(0, size)
 		if lo == nil {
 			return nil
@@ -688,23 +688,23 @@ func (ev *evaluator) strbufMethod(x *ast.CallExpr, name string, b *Value, arg fu
 		if hi == nil {
 			return nil
 		}
-		from, to := lo.Bits, hi.Bits
-		if name == "copy_within" {
-			to = from + hi.Bits
-		}
-		if from > to || to > uint64(len(b.S)) {
+		// As if one byte at a time: past the end, the bytes just
+		// appended are read in turn (an LZ77 match).
+		from, n := lo.Bits, hi.Bits
+		if from > uint64(len(b.S)) || (from == uint64(len(b.S)) && n != 0) {
 			return ev.failAs(EvalTrap, x, "an index out of bounds")
 		}
-		if name == "substring" {
-			return &Value{S: b.S[from:to]}
+		if n > evalMaxMem || !grow(int(n)) {
+			return ev.failAs(EvalLimit, x, "the evaluation used more than %d bytes", evalMaxMem)
 		}
-		if !grow(int(hi.Bits)) {
-			return nil
+		out := []byte(b.S)
+		for i := uint64(0); i < n; i++ {
+			out = append(out, out[from+i])
 		}
-		b.S += b.S[from:to]
+		b.S = string(out)
 		return &Value{}
 	}
-	return ev.fail(x, "strbuf.%s is not evaluated at build time yet", name)
+	return ev.fail(x, "string.%s is not evaluated at build time yet", name)
 }
 
 // heapFree reports why v, a result of type t, cannot be frozen into
