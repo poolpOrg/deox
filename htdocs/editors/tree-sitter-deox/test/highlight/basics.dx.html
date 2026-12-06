@@ -69,7 +69,7 @@ fn (p: Point) norm(k: own f64) -&gt; f64 {
     return match shape {
     // &lt;- keyword.return
     //     ^ keyword.conditional
-        Circle(r) if r &gt; 0.0 =&gt; r as u8 + size.max
+        Circle(r) if r &gt; 0.0 =&gt; r as u8 + int.max
         // &lt;- constructor
         //     ^ variable
         //        ^ keyword.conditional
