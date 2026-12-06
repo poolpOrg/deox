@@ -469,8 +469,16 @@ __attribute__((noreturn)) void dx_panic(struct dx_string msg);
 #define DX_CHECK_FN static inline
 #endif
 
+/* The most elements a collection holds: no address space has room for
+ * more, so every length is at most this, and an index past a check is
+ * below it. Telling the C compiler so lets it see that two indices add
+ * without overflowing an int (j += i in a sieve), as two of the
+ * unsigned sizes of before did. */
+#define DX_LEN_MAX ((uint64_t)1 << 62)
+
 DX_CHECK_FN void dx_bounds(dx_size i, dx_size len) {
 	if (__builtin_expect((uint64_t)i >= (uint64_t)len, 0)) dx_panic_cstr("index out of range");
+	if ((uint64_t)len > DX_LEN_MAX) __builtin_unreachable();
 }
 
 /* A length, a capacity or a count is an int, and below zero is none. */

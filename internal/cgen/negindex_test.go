@@ -53,6 +53,12 @@ func TestNegativeIndices(t *testing.T) {
 		{"wire-read", "match Pair.read(\"abcdefgh\", n) { None => print(\"ok\"), Some(p) => print(f\"{p.a}\") }", ""},
 		{"wire-put", "let mut xs: [8]u8 = [1, 2, 3, 4, 5, 6, 7, 8]\n    Pair{ a: 1, b: 2 }.put(&xs[..], n)", oob},
 		{"slices-fill", "let mut xs = three()\n    slices.fill(&xs[n..], 0)", slice},
+		// An index a + b with b at least zero is added without a check
+		// of its own (Info.IndexAdds): past int.max it wraps below
+		// zero, and the bounds check refuses it.
+		{"index-add-overflow", "let big = n + 9223372036854775807 + 1\n    let xs = three()\n    print(f\"{xs[big + 1]}\")", oob},
+		{"index-add-negative", "let xs = three()\n    print(f\"{xs[n + 0]}\")", oob},
+		{"add-overflow", "let big = n + 9223372036854775807 + 1\n    print(f\"{big + 1}\")", "integer overflow in +"},
 	}
 	for _, tc := range cases {
 		for _, backend := range []string{"c", "llvm"} {
