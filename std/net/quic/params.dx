@@ -59,6 +59,11 @@ pub struct Params {
     pub initial_scid: string?
     /// The source ID of the server's Retry; a server's only, after one.
     pub retry_scid: string?
+    /// max_datagram_frame_size (RFC 9221): the largest DATAGRAM frame
+    /// this end takes, 0 for none, which turns datagrams off. Of a
+    /// ClientConfig's or a ServerConfig's params, this is the one a
+    /// connection reads: set it to take datagrams (Conn.send_datagram).
+    pub max_datagram_frame_size: u64
 }
 
 /// The parameters of an end that sets no limit of its own: §18.2's
@@ -82,6 +87,7 @@ pub fn params() -> Params {
         active_connection_id_limit: 2,
         initial_scid: None,
         retry_scid: None,
+        max_datagram_frame_size: 0,
     }
 }
 
@@ -153,6 +159,7 @@ pub fn encode_params(p: Params) -> string {
     put_int_param(&sb, 0x0e, p.active_connection_id_limit, 2)
     put_cid_param(&sb, 0x0f, p.initial_scid)
     put_cid_param(&sb, 0x10, p.retry_scid)
+    put_int_param(&sb, 0x20, p.max_datagram_frame_size, 0)
     return sb
 }
 
@@ -229,6 +236,8 @@ pub fn decode_params(ext: string, from_server: bool) -> Params! {
             p.initial_scid = cid_value(value, id)?
         } else if id == 0x10 {
             p.retry_scid = cid_value(value, id)?
+        } else if id == 0x20 {
+            p.max_datagram_frame_size = int_value(value, id)?
         }
     }
     return Ok(p)

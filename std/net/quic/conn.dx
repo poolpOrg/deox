@@ -67,6 +67,9 @@ struct Limits {
     /// §6.6's limits for AEAD_AES_128_GCM unless set lower.
     key_update_after: u64
     integrity_limit: u64
+    /// The largest DATAGRAM frame taken (max_datagram_frame_size), 0
+    /// for none: datagrams off (RFC 9221).
+    max_datagram: u64
 }
 
 /// The limits of a connection that serves a few hundred streams.
@@ -84,6 +87,7 @@ fn limits() -> Limits {
         idle_timeout: 30000,
         key_update_after: 1 << 23,
         integrity_limit: 1 << 52,
+        max_datagram: 0,
     }
 }
 
@@ -443,6 +447,11 @@ struct Machine {
     flood_start: int
     challenges: int
     empties: int
+    // Datagrams (RFC 9221): those queued to send and those received and
+    // not yet taken, each at most max_queued_datagrams, the oldest
+    // dropped past it.
+    dgram_out: List[string]
+    dgram_in: List[string]
 }
 
 fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(int) -> string, now: int) -> Machine {
@@ -463,7 +472,7 @@ fn machine(is_client: bool, lim: Limits, hs: own Handshake, random: own fn(int) 
         phase: false, read_prev: None, phase_sent: 0, phase_first_pn: 0, phase_acked: false, failures: 0,
         rtt: rtt(), cc: newreno(datagram_size as u64), pacer: Pacer{ tokens: 10 * datagram_size as u64, last: now },
         paced_until: 0, in_flight: 0, pto_count: 0, probes: 0, peer_max_ack_delay: ack_delay, first_sample_at: 0, stats: stats(),
-        flood_start: now, challenges: 0, empties: 0,
+        flood_start: now, challenges: 0, empties: 0, dgram_out: [string][], dgram_in: [string][],
     }
 }
 
@@ -481,14 +490,17 @@ fn local_params(lim: Limits, scid: string) -> Params {
     p.active_connection_id_limit = lim.active_cid_limit
     p.initial_scid = Some(scid.copy())
     p.disable_active_migration = true
+    p.max_datagram_frame_size = lim.max_datagram
     return p
 }
 
 /// A client's end, which dials peer: its first Initial is ready to
 /// poll_send.
-fn client_machine(config: own ClientConfig, lim: Limits, random: own fn(int) -> string, peer: string, now: int) -> Machine! {
+fn client_machine(config: own ClientConfig, lim_in: Limits, random: own fn(int) -> string, peer: string, now: int) -> Machine! {
     let scid = random(local_cid_len)
     let odcid = random(8)
+    let mut lim = lim_in
+    if config.params.max_datagram_frame_size > 0 { lim.max_datagram = config.params.max_datagram_frame_size }
     let mut c = config
     c.params = local_params(lim, scid)
     let hs = client_handshake(c)?
@@ -508,7 +520,9 @@ fn client_machine(config: own ClientConfig, lim: Limits, random: own fn(int) -> 
 }
 
 /// A server's end, which waits for a client's first Initial.
-fn server_machine(config: own ServerConfig, lim: Limits, random: own fn(int) -> string, now: int) -> Machine! {
+fn server_machine(config: own ServerConfig, lim_in: Limits, random: own fn(int) -> string, now: int) -> Machine! {
+    let mut lim = lim_in
+    if config.params.max_datagram_frame_size > 0 { lim.max_datagram = config.params.max_datagram_frame_size }
     let hs = server_handshake(config)?
     let mut m = machine(false, lim, hs, random, now)
     m.idle_deadline = now + m.idle_timeout
@@ -611,7 +625,7 @@ fn (m: Machine) wants_to_send() -> bool {
         if sp.resend.len() > 0 || sp.crypto_out.len() > 0 || sp.ping { return true }
     }
     if !m.spaces[2].write.is_some() { return false }
-    if m.control.len() > 0 || m.max_data_pending || m.max_streams_pending || m.blocked_pending { return true }
+    if m.control.len() > 0 || m.dgram_out.len() > 0 || m.max_data_pending || m.max_streams_pending || m.blocked_pending { return true }
     for id in m.streams.keys() {
         let s = m.streams[id].copy()
         if s.max_pending { return true }
@@ -738,6 +752,7 @@ fn (m: mut Machine) on_timeout(now: int) {
 // unlike requeue, its own packet keeps its count.
 fn (m: mut Machine) probe_copy(i: int, f: Frame) {
     match f {
+        Datagram(_)         => { }
         Padding(_)          => { }
         Ping                => { }
         Ack(_, _, _, _, _)  => { }
@@ -811,6 +826,7 @@ fn (m: Machine) persistent_duration() -> int {
 // something.
 fn (m: mut Machine) requeue(i: int, f: Frame) {
     match f {
+        Datagram(_)           => { }
         Padding(_)            => { }
         Ping                  => { }
         Ack(_, _, _, _, _)    => { }
@@ -1141,6 +1157,7 @@ fn (m: mut Machine) frame(i: int, f: Frame) -> ()! {
         PathResponse(_)             => { }
         ConnectionClose(code, ft, reason)        => m.drain(Closure.Peer(code: code, frame_type: ft, reason: reason.copy(), app: false))
         ApplicationClose(code, reason)           => m.drain(Closure.Peer(code: code, frame_type: 0, reason: reason.copy(), app: true))
+        Datagram(data)              => m.on_datagram(f, data)?
         HandshakeDone               => {
             if !m.is_client { return Err(fail(protocol_violation, 0x1e, "a HANDSHAKE_DONE from a client")) }
             if !m.confirmed {
@@ -1852,6 +1869,7 @@ fn (m: mut Machine) gather(i: int, room: int, data_ok: bool) -> List[Frame] {
     }
     if data_ok && (i == 2 && m.complete || i == 2 && !m.is_client) {
         m.gather_control(&out, &left)
+        m.gather_datagrams(&out, &left)
         if out.len() > 0 { eliciting = true }
         if m.complete || !m.is_client { m.gather_streams(&out, &left) }
         if out.len() > 0 { eliciting = true }
@@ -1911,6 +1929,80 @@ fn (m: mut Machine) gather_control(out: mut List[Frame], left: mut int) {
         left -= n
         out.push(f)
     }
+}
+
+// DATAGRAM frames, oldest first, as many as fit; one that does not
+// waits for the next packet, which it fits, as send_datagram checked.
+fn (m: mut Machine) gather_datagrams(out: mut List[Frame], left: mut int) {
+    while m.dgram_out.len() > 0 {
+        let f = Frame.Datagram(data: m.dgram_out[0].copy())
+        let n = frame_len(f)
+        if n > left { return }
+        discard m.dgram_out.remove(0)
+        left -= n
+        out.push(f)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Datagrams (RFC 9221)
+
+// How many datagrams wait each way, past which the oldest is dropped.
+let max_queued_datagrams: int = 64
+
+// Why a datagram is not sent.
+enum DatagramRefusal {
+    // The peer takes none, or the handshake has not said yet.
+    Off
+    // Past the largest the peer takes, or one packet holds: that size.
+    Long(max: int)
+    // The connection is closing.
+    Over
+}
+
+/// The largest datagram send_datagram takes now: within the peer's
+/// max_datagram_frame_size and one packet; 0 when the peer takes none.
+fn (m: Machine) max_datagram_out() -> int {
+    let p = match m.peer_params {
+        Some(p) => p
+        None    => return 0
+    }
+    if p.max_datagram_frame_size == 0 { return 0 }
+    // The frame's type and length, and a packet's header and tag.
+    let room = datagram_size - m.header_len(2) - seal_len - 1 - 2
+    let mut max = room
+    if p.max_datagram_frame_size < (max + 3) as u64 { max = p.max_datagram_frame_size as int - 3 }
+    return if max > 0 { max } else { 0 }
+}
+
+/// Queues a datagram to send: refused when the peer takes none, or
+/// takes none this long; dropped, the oldest first, when
+/// max_queued_datagrams wait. It goes once, and is not sent again if
+/// it is lost.
+fn (m: mut Machine) send_datagram(data: string) -> Result[(), DatagramRefusal] {
+    if m.closing() { return Err(DatagramRefusal.Over) }
+    let max = m.max_datagram_out()
+    if max == 0 { return Err(DatagramRefusal.Off) }
+    if data.len() > max { return Err(DatagramRefusal.Long(max: max)) }
+    m.dgram_out.push(data.copy())
+    if m.dgram_out.len() > max_queued_datagrams { discard m.dgram_out.remove(0) }
+    return Ok(())
+}
+
+/// The oldest datagram received and not yet taken.
+fn (m: mut Machine) recv_datagram() -> string? {
+    if m.dgram_in.len() == 0 { return None }
+    return Some(m.dgram_in.remove(0))
+}
+
+// A DATAGRAM frame: refused when this side takes none or none this
+// long (RFC 9221 §3), else kept, the oldest dropped past the queue.
+fn (m: mut Machine) on_datagram(f: Frame, data: string) -> ()! {
+    if m.lim.max_datagram == 0 { return Err(fail(protocol_violation, f.kind(), "a DATAGRAM, which this side does not take")) }
+    if frame_len(f) as u64 > m.lim.max_datagram { return Err(fail(protocol_violation, f.kind(), f"a DATAGRAM frame of {frame_len(f)} bytes, past the {m.lim.max_datagram} this side takes")) }
+    m.dgram_in.push(data.copy())
+    if m.dgram_in.len() > max_queued_datagrams { discard m.dgram_in.remove(0) }
+    return Ok(())
 }
 
 // STREAM frames, the streams taken in turn, as the windows allow.

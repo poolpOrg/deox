@@ -18,12 +18,13 @@ import (
 	"time"
 )
 
-// aioquic's echo server: every stream sent back whole once it ends.
+// aioquic's echo server: every stream sent back whole once it ends,
+// and every datagram as it comes.
 const aioquicServerPy = `
 import asyncio, sys
 from aioquic.asyncio import serve, QuicConnectionProtocol
 from aioquic.quic.configuration import QuicConfiguration
-from aioquic.quic.events import StreamDataReceived
+from aioquic.quic.events import StreamDataReceived, DatagramFrameReceived
 
 class Echo(QuicConnectionProtocol):
     def __init__(self, *args, **kwargs):
@@ -36,9 +37,12 @@ class Echo(QuicConnectionProtocol):
             if event.end_stream:
                 self._quic.send_stream_data(event.stream_id, bytes(buf), end_stream=True)
                 self.transmit()
+        if isinstance(event, DatagramFrameReceived):
+            self._quic.send_datagram_frame(event.data)
+            self.transmit()
 
 async def main():
-    cfg = QuicConfiguration(is_client=False, alpn_protocols=["deox-test"])
+    cfg = QuicConfiguration(is_client=False, alpn_protocols=["deox-test"], max_datagram_frame_size=65536)
     cfg.load_cert_chain(sys.argv[2], sys.argv[3])
     await serve("127.0.0.1", int(sys.argv[1]), configuration=cfg, create_protocol=Echo)
     print("ready", flush=True)
@@ -47,16 +51,27 @@ async def main():
 asyncio.run(main())
 `
 
-// aioquic's client: four streams through the server, each checked.
+// aioquic's client: four streams through the server, each checked, and
+// a datagram that comes back.
 const aioquicClientPy = `
 import asyncio, sys
-from aioquic.asyncio import connect
+from aioquic.asyncio import connect, QuicConnectionProtocol
 from aioquic.quic.configuration import QuicConfiguration
+from aioquic.quic.events import DatagramFrameReceived
+
+class Client(QuicConnectionProtocol):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.datagrams = asyncio.Queue()
+    def quic_event_received(self, event):
+        if isinstance(event, DatagramFrameReceived):
+            self.datagrams.put_nowait(event.data)
+        super().quic_event_received(event)
 
 async def main():
-    cfg = QuicConfiguration(is_client=True, alpn_protocols=["deox-test"], server_name="localhost")
+    cfg = QuicConfiguration(is_client=True, alpn_protocols=["deox-test"], server_name="localhost", max_datagram_frame_size=65536)
     cfg.load_verify_locations(sys.argv[3])
-    async with connect(sys.argv[1], int(sys.argv[2]), configuration=cfg) as client:
+    async with connect(sys.argv[1], int(sys.argv[2]), configuration=cfg, create_protocol=Client) as client:
         async def one(i):
             reader, writer = await client.create_stream()
             msg = bytes((j * 7 + i) % 251 for j in range(20000 + 1000 * i))
@@ -65,6 +80,12 @@ async def main():
             back = await reader.read()
             assert back == msg, (i, len(back), len(msg))
         await asyncio.wait_for(asyncio.gather(*(one(i) for i in range(4))), 30)
+        # Datagrams may be lost: a few go, and one back will do.
+        for _ in range(5):
+            client._quic.send_datagram_frame(b"a datagram")
+        client.transmit()
+        back = await asyncio.wait_for(client.datagrams.get(), 10)
+        assert back == b"a datagram", back
     print("ok", flush=True)
 
 asyncio.run(main())
@@ -121,7 +142,7 @@ func TestQuicInterop(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(out, "FAIL") || strings.Count(out, "ok ") != 4 {
+		if strings.Contains(out, "FAIL") || strings.Count(out, "ok ") != 5 {
 			t.Errorf("the client against aioquic's server:\n%s", out)
 		}
 	})

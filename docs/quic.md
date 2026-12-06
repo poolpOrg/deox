@@ -858,6 +858,31 @@ each way, and aioquic speaks every one of them.
     between this library's two ends, the refusals, and under the
     simulator with loss, where some are lost and none is sent twice;
     aioquic both ways.
+
+    *Done.* The max_datagram_frame_size parameter (0x20) and the
+    DATAGRAM frame, written with its length (0x31) and read either
+    way. A connection's Limits carry the largest DATAGRAM frame it
+    takes, 0 for none, and it announces that; a ClientConfig's or a
+    ServerConfig's `params.max_datagram_frame_size` sets it, the one
+    parameter of a config's a connection reads, where the plan said a
+    `Config.max_datagram`. `Conn.send_datagram(data)` queues one and
+    returns: `Unsupported` when the peer takes none, `TooLong(max)`
+    past what the peer takes or one packet of 1200 bytes holds;
+    `Conn.recv_datagram()` waits for one. A DATAGRAM to an end that
+    takes none, or past its size, closes with PROTOCOL_VIOLATION.
+    Datagrams go in 1-RTT packets after the control frames and before
+    the streams, so they are counted by congestion control and paced,
+    and a lost one is not sent again. Each way at most 64 wait, the
+    oldest dropped past them. Tested by `std/net/quic/datagram_test.dx`:
+    the parameter and both frame types; two machines that send each
+    way, the longest that goes, the refusals of a peer that takes none
+    or a smaller size and the PROTOCOL_VIOLATION of one sent anyway,
+    three lost and not sent again, the queues' 64 each way; two ends
+    over the loopback; and under the simulator, twenty seeds of a
+    network that loses a fifth, where some of a hundred arrive and
+    none twice. `TestQuicInterop`'s program and aioquic's client and
+    server each echo a datagram the other sends.
+
 15. **Connection migration** (RFC 9000 §9). A server accepts a known
     connection ID from a new address: it validates the path with
     PATH_CHALLENGE, sends at most three times what it received there
