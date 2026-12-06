@@ -21,16 +21,16 @@ fn xyz(x: f64, y: f64, z: f64) -> Simd[f64, 4] => [x, y, z, 0.0] as Simd[f64, 4]
 // The sum of the lanes, (x + y) + z: reduce_sum's tree adds x and y,
 // then z and the zero, which leaves z as it is, then the two.
 fn sum3(v: Simd[f64, 4]) -> f64 => v.reduce_sum()
-let PI = 3.141592653589793
-let SOLAR_MASS = 4.0 * PI * PI
-let DAYS_PER_YEAR = 365.24
+let PI: f64 = 3.141592653589793
+let SOLAR_MASS: f64 = 4.0 * PI * PI
+let DAYS_PER_YEAR: f64 = 365.24
 
 fn advance(bodies: mut [5]Body, dt: f64) {
     for i in 0..5 as int {
         for j in (i + 1)..5 as int {
             let d = bodies[i].p - bodies[j].p
             let d2 = sum3(d * d)
-            let mag = dt / (d2 * math.sqrt(d2))
+            let mag = dt / (d2 * math.sqrt(d2 as float) as f64)
             let mj = bodies[j].mass * mag
             let mi = bodies[i].mass * mag
             bodies[i].v = bodies[i].v - d * Simd[f64, 4].splat(mj)
@@ -44,13 +44,13 @@ fn advance(bodies: mut [5]Body, dt: f64) {
 }
 
 fn energy(bodies: [5]Body) -> f64 {
-    let mut e = 0.0
+    let mut e: f64 = 0.0
     for i in 0..5 as int {
         let b = bodies[i]
         e += 0.5 * b.mass * sum3(b.v * b.v)
         for j in (i + 1)..5 as int {
             let d = b.p - bodies[j].p
-            e -= b.mass * bodies[j].mass / math.sqrt(sum3(d * d))
+            e -= b.mass * bodies[j].mass / (math.sqrt(sum3(d * d) as float) as f64)
         }
     }
     return e
