@@ -1,0 +1,475 @@
+// Checkpoints: named tensors and a few strings in one file, written
+// and read back bit for bit (docs/tensors.md, step 23).
+//
+//   let mut c = checkpoint.new()
+//   c.put("w", g.value(w))?
+//   c.set("epoch", "12")
+//   checkpoint.save("model.safetensors", c)?
+//
+//   let c = checkpoint.load("model.safetensors")?
+//   let w = c.tensor[f32]("w")?
+//
+// The file's layout is the one of safetensors, so that the tools that
+// read that format read these files:
+//
+//   - eight bytes: n, the length of the header, little-endian;
+//   - n bytes: the header, a JSON object in UTF-8. Each member but one
+//     is a tensor, by its name: {"dtype": "F32", "shape": [2, 3],
+//     "data_offsets": [0, 24]}, the element type, the size of each
+//     axis and where its bytes begin and end in what follows the
+//     header. The member "__metadata__", if there is one, is an object
+//     of strings. The header may end in spaces, and save pads it with
+//     them so that the elements begin at a multiple of eight bytes;
+//   - the elements of every tensor, row-major, each little-endian, one
+//     tensor after another with no gap, in the order of their offsets.
+//
+// A tensor's elements are read as F32, F64, F16 and BF16, which are
+// tensor.Tensor's f32, f64, f16 and bf16. A file may hold the format's
+// other types, I8 to I64, U8 to U64 and BOOL: decode checks them and
+// names() and kind() show them, and tensor refuses to read them.
+//
+// A tape on the processor and its optimiser are put and taken whole:
+//
+//   c.put_tape(g)?                 // "param.0", "param.1", ...
+//   c.put_adam(g, opt)?            // "adam.m.0", "adam.v.0", ..., "adam.rates"
+//   ...
+//   c.take_tape(&g)?               // into a tape with the same parameters
+//   c.take_adam(g, &opt)?
+//
+// and training goes on from the bits it stopped at. A tape on a device
+// puts each g.value(v).to_host() and takes with g.set_value(v,
+// upload(t)), since a device's tensor is another type.
+//
+// decode trusts nothing of a file: a length, an offset, a shape or a
+// type that does not fit what is there is an Error, never a panic.
+
+@build(os != "none")
+
+import "encoding/binary"
+import "encoding/json"
+import "io"
+import "os"
+import "strings"
+import "tensor"
+import "tensor/grad"
+
+/// Why a checkpoint was not written or read.
+pub enum Error {
+    /// The file could not be read or written.
+    Io(io.Error)
+    /// The bytes are not a checkpoint: what is wrong with them.
+    Format(msg: string)
+    /// The checkpoint has no tensor of that name.
+    Missing(name: string)
+    /// The tensor's elements are of another type than the one asked for.
+    Kind(name: string, has: string, want: string)
+    /// A tensor of that name is already in the checkpoint.
+    Duplicate(name: string)
+}
+
+/// The error as one line.
+pub fn (e: Error) message() -> string {
+    return match e {
+        Io(err)               => f"checkpoint: {err.message()}"
+        Format(msg)           => f"checkpoint: {msg}"
+        Missing(name)         => f"checkpoint: no tensor named {name}"
+        Kind(name, has, want) => f"checkpoint: {name} holds {has} elements, not {want}"
+        Duplicate(name)       => f"checkpoint: {name} is already in the checkpoint: a name is used once"
+    }
+}
+
+// A tensor of a checkpoint: where its bytes are in the buffer.
+struct Entry {
+    name: string
+    kind: string
+    shape: List[int]
+    begin: int
+    end: int
+}
+
+/// Named tensors, in the order of their bytes, and strings by key.
+pub struct Checkpoint {
+    entries: List[Entry]
+    // The elements of every tensor, one after another.
+    data: string
+    meta: Map[string, string]
+}
+
+/// An empty checkpoint, to put tensors in.
+pub fn new() -> Checkpoint => Checkpoint{ entries: [Entry][], data: "", meta: [string, string]{} }
+
+// The format's name of T's elements, or "" for a type put and tensor
+// do not handle.
+fn kind_of[T: numeric]() -> string {
+    match type T {
+        f32  => return "F32"
+        f64  => return "F64"
+        f16  => return "F16"
+        bf16 => return "BF16"
+        _    => return ""
+    }
+}
+
+// The bytes of one element of a type of the format, or 0 for a name
+// the format does not have.
+fn width(kind: string) -> int {
+    if kind == "F64" || kind == "I64" || kind == "U64" { return 8 }
+    if kind == "F32" || kind == "I32" || kind == "U32" { return 4 }
+    if kind == "F16" || kind == "BF16" || kind == "I16" || kind == "U16" { return 2 }
+    if kind == "I8" || kind == "U8" || kind == "BOOL" { return 1 }
+    return 0
+}
+
+// Where the entry of a name is.
+fn (c: Checkpoint) find(name: string) -> int? {
+    for i in 0..c.entries.len() {
+        if c.entries[i].name == name { return Some(i) }
+    }
+    return None
+}
+
+/// Adds a tensor under a name, after those already there. An Error for
+/// a name already used, or for elements other than f32, f64, f16 and
+/// bf16.
+pub fn (c: mut Checkpoint) put[T: numeric](name: string, t: tensor.Tensor[T]) -> Result[(), Error] {
+    let kind = kind_of[T]()
+    if kind == "" {
+        return Err(Error.Format(msg: f"{name}: a checkpoint holds f32, f64, f16 and bf16 tensors"))
+    }
+    if name == "__metadata__" {
+        return Err(Error.Format(msg: "__metadata__ is the name of the strings, set(key, value), and not a tensor's"))
+    }
+    if c.find(name) != None { return Err(Error.Duplicate(name: name)) }
+    let begin = c.data.len()
+    match type T {
+        f32  => { for x in t.data() { binary.push_u32_le(&c.data, f32.to_bits(x as f32)) } }
+        f64  => { for x in t.data() { binary.push_u64_le(&c.data, f64.to_bits(x as f64)) } }
+        f16  => { for x in t.data() { binary.push_u16_le(&c.data, f16.to_bits(x as f16)) } }
+        bf16 => { for x in t.data() { binary.push_u16_le(&c.data, bf16.to_bits(x as bf16)) } }
+        _    => { }
+    }
+    let mut shape = [int][]
+    for n in t.shape() { shape.push(n) }
+    c.entries.push(Entry{ name: name, kind: kind, shape: shape, begin: begin, end: c.data.len() })
+    return Ok(())
+}
+
+/// Sets a string of the checkpoint, replacing the one of that key.
+pub fn (c: mut Checkpoint) set(key: string, value: string) => c.meta.insert(key, value)
+
+/// The string of a key, or None.
+pub fn (c: Checkpoint) get(key: string) -> string? {
+    match c.meta.get(key) {
+        Some(v) => return Some(v)
+        None    => return None
+    }
+}
+
+/// The names of the tensors, in the order of their bytes.
+pub fn (c: Checkpoint) names() -> List[string] {
+    let mut out = [string][]
+    for e in c.entries { out.push(e.name) }
+    return out
+}
+
+/// The element type of a tensor as the format names it, "F32", or None
+/// for a name the checkpoint does not have.
+pub fn (c: Checkpoint) kind(name: string) -> string? {
+    match c.find(name) {
+        Some(i) => return Some(c.entries[i].kind)
+        None    => return None
+    }
+}
+
+/// The size of each axis of a tensor, or None for a name the checkpoint
+/// does not have.
+pub fn (c: Checkpoint) shape(name: string) -> List[int]? {
+    match c.find(name) {
+        Some(i) => return Some(c.entries[i].shape)
+        None    => return None
+    }
+}
+
+/// The tensor of a name, its elements as they were put. An Error for a
+/// name the checkpoint does not have, or whose elements are not T.
+pub fn (c: Checkpoint) tensor[T: numeric](name: string) -> Result[tensor.Tensor[T], Error] {
+    let i = c.find(name) or return Err(Error.Missing(name: name))
+    let want = kind_of[T]()
+    let kind = c.entries[i].kind
+    if want == "" || kind != want {
+        let asked = if want == "" { "a type a checkpoint does not read" } else { want }
+        return Err(Error.Kind(name: name, has: kind, want: asked))
+    }
+    let (begin, end) = (c.entries[i].begin, c.entries[i].end)
+    let n = (end - begin) / width(kind)
+    let mut elems = List[T].with_capacity(n)
+    match type T {
+        f32  => { for k in 0..n { elems.push(f32.from_bits(binary.u32_le(c.data, begin + 4 * k)) as T) } }
+        f64  => { for k in 0..n { elems.push(f64.from_bits(binary.u64_le(c.data, begin + 8 * k)) as T) } }
+        f16  => { for k in 0..n { elems.push(f16.from_bits(binary.u16_le(c.data, begin + 2 * k)) as T) } }
+        bf16 => { for k in 0..n { elems.push(bf16.from_bits(binary.u16_le(c.data, begin + 2 * k)) as T) } }
+        _    => { }
+    }
+    return Ok(tensor.from_list(elems, c.entries[i].shape[..]))
+}
+
+/// The checkpoint as the bytes of a file.
+pub fn (c: Checkpoint) encode() -> string {
+    let mut header = "{"
+    let mut first = true
+    let mut keys = c.meta.keys()
+    keys.sort(fn(a: string, b: string) -> bool => a < b)
+    if keys.len() > 0 {
+        header += "\"__metadata__\":{"
+        for k in 0..keys.len() {
+            if k > 0 { header += "," }
+            let value = c.meta.get(keys[k]) or ""
+            header += f"{json.Value.String(keys[k]).encode()}:{json.Value.String(value).encode()}"
+        }
+        header += "}"
+        first = false
+    }
+    for e in c.entries {
+        if !first { header += "," }
+        first = false
+        header += f"{json.Value.String(e.name).encode()}:{{\"dtype\":\"{e.kind}\",\"shape\":["
+        for k in 0..e.shape.len() {
+            if k > 0 { header += "," }
+            header += f"{e.shape[k]}"
+        }
+        header += f"],\"data_offsets\":[{e.begin},{e.end}]}}"
+    }
+    header += "}"
+    while (8 + header.len()) % 8 != 0 { header += " " }
+    let mut out = ""
+    binary.push_u64_le(&out, header.len() as u64)
+    out += header
+    out += c.data
+    return out
+}
+
+// v as an index or a count: a whole number that is not negative and
+// that a float holds exactly.
+fn whole(v: json.Value) -> int? {
+    let x = v.as_number() or return None
+    if x < 0.0 || x > 9007199254740992.0 { return None }
+    let n = x as int
+    if n as float != x { return None }
+    return Some(n)
+}
+
+fn bad(msg: string) -> Result[Checkpoint, Error] => Err(Error.Format(msg: msg))
+
+/// The checkpoint a file's bytes are. An Error for bytes that are not
+/// one: a length past the end, a header that is not the object the
+/// format asks for, a tensor whose type is unknown, whose bytes are
+/// not as many as its shape and type say, or whose bytes leave a gap
+/// or overlap another's.
+pub fn decode(data: string) -> Result[Checkpoint, Error] {
+    if data.len() < 8 { return bad(f"{data.len()} bytes, fewer than the 8 of a header's length") }
+    let stated = binary.u64_le(data, 0)
+    if stated > (data.len() - 8) as u64 {
+        return bad(f"a header of {stated} bytes in a file that has {data.len() - 8} after the length")
+    }
+    let n = stated as int
+    let root = match json.parse(data[8..8 + n]) {
+        Ok(v)  => v
+        Err(e) => return bad(f"the header is not JSON: {e.message()}")
+    }
+    let members = match root {
+        Object(m) => m
+        _         => return bad("the header is not a JSON object")
+    }
+    let size = data.len() - 8 - n
+    let mut c = new()
+    let mut names = members.keys()
+    names.sort(fn(a: string, b: string) -> bool => a < b)
+    for name in names {
+        let v = members.get(name) or continue
+        if name == "__metadata__" {
+            let strings = match v {
+                Object(m) => m
+                _         => return bad("__metadata__ is not an object")
+            }
+            for key in strings.keys() {
+                let s = strings.get(key) or continue
+                let text = s.as_string() or return bad(f"__metadata__'s {key} is not a string")
+                c.meta.insert(key, text)
+            }
+            continue
+        }
+        let dtype = v.get("dtype") or return bad(f"{name} has no dtype")
+        let kind = dtype.as_string() or return bad(f"{name}'s dtype is not a string")
+        let w = width(kind)
+        if w == 0 { return bad(f"{name}'s dtype is {kind}, which the format does not have") }
+        let dims = v.get("shape") or return bad(f"{name} has no shape")
+        let mut shape = [int][]
+        let mut count = 1
+        match dims {
+            Array(xs) => {
+                for x in xs {
+                    let d = whole(x) or return bad(f"{name}'s shape holds something other than a size")
+                    if d != 0 && count > size / d { return bad(f"{name}'s shape asks for more elements than the file has bytes") }
+                    count = count * d
+                    shape.push(d)
+                }
+            }
+            _         => return bad(f"{name}'s shape is not an array")
+        }
+        let offsets = v.get("data_offsets") or return bad(f"{name} has no data_offsets")
+        if offsets.len() != 2 { return bad(f"{name}'s data_offsets are not a begin and an end") }
+        let b = offsets.at(0) or return bad(f"{name}'s data_offsets are not a begin and an end")
+        let e = offsets.at(1) or return bad(f"{name}'s data_offsets are not a begin and an end")
+        let begin = whole(b) or return bad(f"{name}'s begin is not an offset")
+        let end = whole(e) or return bad(f"{name}'s end is not an offset")
+        if begin > end || end > size {
+            return bad(f"{name}'s bytes are {begin} to {end}, in {size} bytes of elements")
+        }
+        if count > size / w || end - begin != count * w {
+            return bad(f"{name} has {end - begin} bytes, and its shape and type ask for {count} elements of {w}")
+        }
+        c.entries.push(Entry{ name: name, kind: kind, shape: shape, begin: begin, end: end })
+    }
+    // In the order of their bytes, which must follow one another from
+    // the first byte to the last.
+    c.entries.sort(fn(x: Entry, y: Entry) -> bool => x.begin < y.begin || (x.begin == y.begin && x.end < y.end))
+    let mut at = 0
+    for e in c.entries {
+        if e.begin != at {
+            return bad(f"{e.name}'s bytes begin at {e.begin}, and the tensor before it ends at {at}: the tensors follow one another")
+        }
+        at = e.end
+    }
+    if at != size { return bad(f"the tensors end at byte {at} of {size}: bytes no tensor has") }
+    c.data = data[8 + n..]
+    return Ok(c)
+}
+
+/// Writes the checkpoint to a file, which is whole or not there: it is
+/// written beside its place and moved into it.
+pub fn save(path: string, c: Checkpoint) -> Result[(), Error] {
+    match os.write_file_atomic(path, c.encode()) {
+        Ok(_)  => return Ok(())
+        Err(e) => return Err(Error.Io(e))
+    }
+}
+
+/// The checkpoint of a file.
+pub fn load(path: string) -> Result[Checkpoint, Error] {
+    match os.read_file(path) {
+        Ok(data) => return decode(data)
+        Err(e)   => return Err(Error.Io(e))
+    }
+}
+
+// --- A tape and its optimiser ---------------------------------------
+
+/// Adds the parameters of a tape on the processor, in the order they
+/// were made, as "param.0", "param.1" and so on.
+pub fn (c: mut Checkpoint) put_tape[T: numeric](g: grad.Tape[grad.Host[T]]) -> Result[(), Error] {
+    let ps = g.params()
+    for k in 0..ps.len() { c.put(f"param.{k}", g.value(ps[k]))? }
+    return Ok(())
+}
+
+// The tensor of a name, which must have the shape of like.
+fn (c: Checkpoint) shaped[T: numeric](name: string, like: tensor.Tensor[T]) -> Result[tensor.Tensor[T], Error] {
+    let t = c.tensor[T](name)?
+    if t.shape_text() != like.shape_text() {
+        return Err(Error.Format(msg: f"{name} is {t.shape_text()} in the checkpoint and {like.shape_text()} on the tape"))
+    }
+    return Ok(t)
+}
+
+/// Gives each parameter of a tape on the processor the value put_tape
+/// saved for it. The tape has the parameters of the one saved, made in
+/// the same order: an Error for one the checkpoint lacks, or of
+/// another shape or type, before any is changed.
+pub fn (c: Checkpoint) take_tape[T: numeric](g: mut grad.Tape[grad.Host[T]]) -> Result[(), Error] {
+    let ps = g.params()
+    let mut values = [tensor.Tensor[T]][]
+    for k in 0..ps.len() { values.push(c.shaped(f"param.{k}", g.value(ps[k]))?) }
+    for k in 0..ps.len() { g.set_value(ps[k], values[k]) }
+    return Ok(())
+}
+
+/// Adds what a momentum optimiser keeps: "sgd.rates", its rate and its
+/// momentum, and the velocity of each parameter that has one, as
+/// "sgd.velocity.0" and so on, numbered as put_tape numbers them.
+pub fn (c: mut Checkpoint) put_sgd[T: numeric](g: grad.Tape[grad.Host[T]], opt: grad.Sgd[grad.Host[T]]) -> Result[(), Error] {
+    c.put("sgd.rates", tensor.from[f64]([opt.lr as f64, opt.momentum as f64], [2]))?
+    let ps = g.params()
+    for k in 0..ps.len() {
+        match opt.velocity_of(ps[k]) {
+            Some(v) => c.put(f"sgd.velocity.{k}", v)?
+            None    => { }
+        }
+    }
+    return Ok(())
+}
+
+/// Gives a momentum optimiser what put_sgd saved: its rates, and each
+/// parameter's velocity.
+pub fn (c: Checkpoint) take_sgd[T: numeric](g: grad.Tape[grad.Host[T]], opt: mut grad.Sgd[grad.Host[T]]) -> Result[(), Error] {
+    let rates = c.tensor[f64]("sgd.rates")?
+    if rates.len() != 2 { return Err(Error.Format(msg: f"sgd.rates has {rates.len()} numbers, not a rate and a momentum")) }
+    let ps = g.params()
+    let mut kept = [(int, tensor.Tensor[T])][]
+    for k in 0..ps.len() {
+        if c.find(f"sgd.velocity.{k}") == None { continue }
+        kept.push((k, c.shaped(f"sgd.velocity.{k}", g.value(ps[k]))?))
+    }
+    opt.lr = rates.data()[0] as float
+    opt.momentum = rates.data()[1] as float
+    for (k, v) in kept { opt.set_velocity(ps[k], v) }
+    return Ok(())
+}
+
+/// Adds what Adam keeps: "adam.rates", its rate, its two decays and
+/// its eps; the string "adam.steps"; and the two moments of each
+/// parameter that has them, as "adam.m.0" and "adam.v.0" and so on,
+/// numbered as put_tape numbers them.
+pub fn (c: mut Checkpoint) put_adam[T: numeric](g: grad.Tape[grad.Host[T]], opt: grad.Adam[grad.Host[T]]) -> Result[(), Error] {
+    c.put("adam.rates", tensor.from[f64]([
+        opt.lr as f64,
+        opt.beta1 as f64,
+        opt.beta2 as f64,
+        opt.eps as f64,
+    ], [4]))?
+    c.set("adam.steps", f"{opt.steps()}")
+    let ps = g.params()
+    for k in 0..ps.len() {
+        match opt.first_moment(ps[k]) {
+            Some(m) => c.put(f"adam.m.{k}", m)?
+            None    => continue
+        }
+        match opt.second_moment(ps[k]) {
+            Some(v) => c.put(f"adam.v.{k}", v)?
+            None    => { }
+        }
+    }
+    return Ok(())
+}
+
+/// Gives an Adam optimiser what put_adam saved: its rates, its count
+/// of steps and each parameter's two moments.
+pub fn (c: Checkpoint) take_adam[T: numeric](g: grad.Tape[grad.Host[T]], opt: mut grad.Adam[grad.Host[T]]) -> Result[(), Error] {
+    let rates = c.tensor[f64]("adam.rates")?
+    if rates.len() != 4 { return Err(Error.Format(msg: f"adam.rates has {rates.len()} numbers, not a rate, two decays and an eps")) }
+    let text = c.get("adam.steps") or return Err(Error.Format(msg: "no adam.steps among the strings"))
+    let steps = strings.parse_int(text) or return Err(Error.Format(msg: f"adam.steps is {text}, not a count"))
+    if steps < 0 { return Err(Error.Format(msg: f"adam.steps is {text}, not a count")) }
+    let ps = g.params()
+    let mut kept = [(int, tensor.Tensor[T], tensor.Tensor[T])][]
+    for k in 0..ps.len() {
+        if c.find(f"adam.m.{k}") == None { continue }
+        kept.push((k, c.shaped(f"adam.m.{k}", g.value(ps[k]))?, c.shaped(f"adam.v.{k}", g.value(ps[k]))?))
+    }
+    opt.lr = rates.data()[0] as float
+    opt.beta1 = rates.data()[1] as float
+    opt.beta2 = rates.data()[2] as float
+    opt.eps = rates.data()[3] as float
+    opt.set_steps(steps)
+    for (k, m, v) in kept { opt.set_moments(ps[k], m, v) }
+    return Ok(())
+}
