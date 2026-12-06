@@ -1036,6 +1036,14 @@
                       }
                     }
                   ]
+                },
+                {
+                  "type": "FIELD",
+                  "name": "body",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "asm_statement"
+                  }
                 }
               ]
             },

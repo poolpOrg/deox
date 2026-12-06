@@ -26,7 +26,7 @@ func TestNoinlineInUnits(t *testing.T) {
 @cold fn rare(n: int) -> int { return step(n, 1) }
 
 fn main() {
-    print(f"{kept(10) + kept(20) + rare(1)}")
+    println(f"{kept(10) + kept(20) + rare(1)}")
 }
 `
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "units.dx", []byte(src))

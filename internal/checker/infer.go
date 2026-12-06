@@ -160,7 +160,7 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 	c.inferInit()
 	c.infer.checkedLog = append(c.infer.checkedLog, fd)
 	params := c.inferredParams(p, fd)
-	if len(params) == 0 {
+	if len(params) == 0 && !c.infersModes(fd) {
 		c.checkBodyOnce(p, fd)
 		return
 	}
@@ -176,7 +176,11 @@ func (c *Checker) checkBody(p *pkg, fd *funcDecl) {
 	for {
 		m := c.markState()
 		c.checkBodyOnce(p, fd)
-		if !c.learn(fd, params, m.errors) {
+		learned := c.learn(fd, params, m.errors)
+		if c.learnModes(fd, m.errors) {
+			learned = true
+		}
+		if !learned {
 			return
 		}
 		c.rollback(m, fd)

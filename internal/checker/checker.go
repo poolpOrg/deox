@@ -35,6 +35,9 @@ type Error struct {
 	// needs are the markers a type parameter whose bounds are being
 	// inferred lacked for the check that failed (infer.go).
 	needs *needs
+	// keeps is the parameter the body would keep, when the check
+	// failed because it is still a borrow (modes.go).
+	keeps *keep
 }
 
 func (e *Error) Error() string {
@@ -164,6 +167,7 @@ type Checker struct {
 	// recvLearned where a method's body asks what it was inferred to
 	// need of its receiver type's parameters.
 	infer       inferState
+	modes       modeState
 	recvLearned map[*types.Func]map[string]*boundOrigin
 	// catchAlls are the bindings that are a whole match arm's pattern
 	// while their arms are checked, each true once it is read
@@ -848,13 +852,20 @@ func (c *Checker) checkPackage(p *pkg) {
 		c.checkValuePlacement(vd)
 	}
 	c.checkTraps(p)
-	// Pass 5: bodies.
-	for _, fd := range p.funcs {
-		c.file = fd.file
-		if !fd.checked {
-			fd.checked, fd.checking = true, true
-			c.checkBody(p, fd)
-			fd.checking = false
+	// Pass 5: bodies. A body checked again for what it learned (its
+	// bounds, its modes) undoes the bodies it had reached, which are
+	// checked again when reached; one that is not reached again is
+	// checked here, so the pass runs until none is left.
+	for again := true; again; {
+		again = false
+		for _, fd := range p.funcs {
+			c.file = fd.file
+			if !fd.checked {
+				fd.checked, fd.checking = true, true
+				c.checkBody(p, fd)
+				fd.checking = false
+				again = true
+			}
 		}
 	}
 	c.checkRecursive()

@@ -34,19 +34,19 @@ fn main() {
     let n: int = 3
     let w: u32 = 4000000000
     let mid: i32 = -70000
-    print(f"{yes(low < big)} {yes(big > low)} {yes(neg < n)} {yes(n > neg)} {yes(neg == big)} {yes(neg != n)}")
-    print(f"{yes(small < w)} {yes(w > small)} {yes(mid < w)} {yes(small <= mid)} {yes(w >= big)} {yes(n <= w)}")
+    println(f"{yes(low < big)} {yes(big > low)} {yes(neg < n)} {yes(n > neg)} {yes(neg == big)} {yes(neg != n)}")
+    println(f"{yes(small < w)} {yes(w > small)} {yes(mid < w)} {yes(small <= mid)} {yes(w >= big)} {yes(n <= w)}")
     let fits: i64 = 255
     let top: u64 = 9223372036854775807
     let pos: i64 = 65535
-    print(f"{fits as u8} {top as i64} {pos as u64} {pos as u16} {neg as i8} {w as i64}")
-    print(f"{u8.saturate(low)} {u8.saturate(big)} {i8.saturate(big)} {i8.saturate(low)} {u64.saturate(neg)} {i64.saturate(big)} {i16.saturate(mid)} {u32.saturate(mid)}")
+    println(f"{fits as u8} {top as i64} {pos as u64} {pos as u16} {neg as i8} {w as i64}")
+    println(f"{u8.saturate(low)} {u8.saturate(big)} {i8.saturate(big)} {i8.saturate(low)} {u64.saturate(neg)} {i64.saturate(big)} {i16.saturate(mid)} {u32.saturate(mid)}")
     // The float parser's wide arithmetic: hexadecimal, a long decimal,
     // and a subnormal.
     let x = strings.parse_float("0x1.fffffffffffffp1023") or 0.0
     let y = strings.parse_float("3.14159265358979323846264338327950288") or 0.0
     let z = strings.parse_float("4.9406564584124654e-324") or 0.0
-    print(f"{yes(x == 1.7976931348623157e308)} {yes(y == 3.141592653589793)} {yes(z == 5e-324)} {yes(z > 0.0)}")
+    println(f"{yes(x == 1.7976931348623157e308)} {yes(y == 3.141592653589793)} {yes(z == 5e-324)} {yes(z > 0.0)}")
 }
 `
 

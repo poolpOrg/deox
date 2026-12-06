@@ -37,10 +37,10 @@ fn main() -> Result[(), http.Error] {
     server.start(fn() {
         if let Some(l) = slot.take() { serve(l) }
     })
-    print(http.get(base + "/")?.body)
+    println(http.get(base + "/")?.body)
     match http.get("https://localhost/") {
-        Ok(_)  => print("spoke https")
-        Err(e) => print(e.message())
+        Ok(_)  => println("spoke https")
+        Err(e) => println(e.message())
     }
     return Ok(())
 }
@@ -90,8 +90,8 @@ fn main() -> Result[(), http.Error] {
 
 fn main() {
     match https.get("https://localhost/") {
-        Ok(resp) => print(resp.body)
-        Err(e)   => print(e.message())
+        Ok(resp) => println(resp.body)
+        Err(e)   => println(e.message())
     }
 }
 `)

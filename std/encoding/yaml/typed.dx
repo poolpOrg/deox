@@ -143,7 +143,7 @@ pub fn decode[T: fields[int | i64 | float | bool | string | Value | Decode | Opt
 /// Mismatch that names its path from v, "spec.replicas", and its line.
 pub fn from_value[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: Value) -> T! {
     let m = match v {
-        Map(m) => m.copy()
+        Map(m) => m
         _      => return Err(Mismatch(path: "", line: 0, msg: f"is {kind(v)} where a mapping was wanted"))
     }
     return Ok(T{
@@ -160,7 +160,7 @@ pub fn from_value[T: fields[int | i64 | float | bool | string | Value | Decode |
                 Value             => {
                     if key == "-" { present(None, key, line)? } else {
                         match raw {
-                            Some(x) => x.copy()
+                            Some(x) => x
                             None    => Value.Null
                         }
                     }
@@ -250,7 +250,7 @@ fn wrong(path: string, line: int, v: Value, want: string) -> Error {
 // is on when known, else line.
 fn within(path: string, line: int, e: Error) -> Error {
     return match own e {
-        Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
+        Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
         other                    => other
     }
 }
