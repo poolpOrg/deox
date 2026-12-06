@@ -2,7 +2,7 @@
 // declares it: the fields move out and the destructor does not run.
 struct Sink { name: string, lines: List[string] }
 
-fn (s: own Sink) drop() => print(f"drop sink {s.name} with {s.lines.len()}")
+fn (s: own Sink) drop() => println(f"drop sink {s.name} with {s.lines.len()}")
 
 struct Writer {
     sink: Sink
@@ -26,7 +26,7 @@ fn (w: mut Writer) flush() {
 
 fn (w: own Writer) drop() {
     if w.closed { return }
-    print(f"drop writer {w.label}")
+    println(f"drop writer {w.label}")
     let mut last = w
     last.closed = true
     last.flush()
@@ -54,9 +54,9 @@ fn peek(w: Writer) -> int {
 fn main() {
     let mut w = writer(Sink{ name: "a", lines: [] }, "first")
     w.write("one")
-    print(f"{peek(w)}")
+    println(f"{peek(w)}")
     let sink = w.into_inner()
-    print(f"got {sink.name} with {sink.lines.len()}")
+    println(f"got {sink.name} with {sink.lines.len()}")
     let mut again = writer(sink, "second")
     again.write("two")
     if true {
@@ -66,6 +66,6 @@ fn main() {
     let mut p = writer(Sink{ name: "c", lines: [] }, "fourth")
     p.write("12345")
     let (label, n) = p.parts()
-    print(f"{label} {n}")
-    print("end")
+    println(f"{label} {n}")
+    println("end")
 }

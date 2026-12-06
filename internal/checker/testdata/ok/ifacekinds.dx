@@ -86,59 +86,59 @@ fn describe(e: Error) -> string => e.message()
 fn main() {
     // A scalar, a struct of no size, an enum, a generic struct.
     let m: Meters = 12
-    print(show(m))
-    print(keep(m).title())
+    println(show(m))
+    println(keep(m).title())
     let n = Nothing{}
-    print(show(n))
-    print(keep(n).title())
+    println(show(n))
+    println(keep(n).title())
     let dot = Shape.Dot
     let line = Shape.Line(len: 3, label: f"l{1}")
-    print(show(dot))
-    print(show(line))
-    print(keep(line).title())
+    println(show(dot))
+    println(show(line))
+    println(keep(line).title())
     let w = Wrap[List[string]]{ inner: [string][], label: f"w{1}" }
-    print(show(w))
-    print(keep(w).title())
+    println(show(w))
+    println(keep(w).title())
 
     // Handles inside the value.
     let tail = ref mut Link{ name: f"tail{1}", next: None }
     let head = Link{ name: f"head{1}", next: Some(tail.copy()) }
-    print(show(head))
+    println(show(head))
     let kept = keep(head)
-    print(kept.title())
+    println(kept.title())
     let boxed: Named = Link{ name: f"boxed{1}", next: Some(tail.copy()) }
-    print(show(boxed))
+    println(show(boxed))
     let items = ref mut [string][]
     items.push(f"item{1}")
     let sh = Shared{ items: items.copy(), tag: f"s{1}" }
-    print(show(sh))
+    println(show(sh))
     let sk = keep(sh)
     items.push(f"item{2}")
-    print(sk.title())
-    print(show(sh))
+    println(sk.title())
+    println(show(sh))
 
     // An interface value changed in place.
     let mut k: Counter = Tally{ n: 5, tag: f"t{1}" }
     twice(&k)
-    print(f"{k.get()} {count(k)}")
+    println(f"{k.get()} {count(k)}")
     let t = Tally{ n: 1, tag: f"t{2}" }
-    print(f"{count(t)} {t.n}")
+    println(f"{count(t)} {t.n}")
 
     // Errors: boxed by a return, by ?, and lent.
     match parse("") {
-        Ok(v)  => print(f"ok {v}")
-        Err(e) => print(describe(e))
+        Ok(v)  => println(f"ok {v}")
+        Err(e) => println(describe(e))
     }
     match outer("") {
-        Ok(v)  => print(f"ok {v}")
-        Err(e) => print(f"outer: {e.message()}")
+        Ok(v)  => println(f"ok {v}")
+        Err(e) => println(f"outer: {e.message()}")
     }
     match outer("abc") {
-        Ok(v)  => print(f"ok {v}")
-        Err(e) => print(describe(e))
+        Ok(v)  => println(f"ok {v}")
+        Err(e) => println(describe(e))
     }
     let bad = BadInput{ what: f"lent{1}" }
-    print(describe(bad))
-    print(bad.what)
-    print("end")
+    println(describe(bad))
+    println(bad.what)
+    println("end")
 }

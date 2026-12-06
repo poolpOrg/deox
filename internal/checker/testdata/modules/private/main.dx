@@ -2,11 +2,11 @@ import "example.com/private/box"
 
 fn main() {
     let mut b = box.make()
-    print(f"{b.shown()} {b.n}")
-    print(f"{b.hidden()}")
+    println(f"{b.shown()} {b.n}")
+    println(f"{b.hidden()}")
     b.bump()
-    print(f"{box.Kind.A.code()}")
+    println(f"{box.Kind.A.code()}")
     let c = box.Box.inner()
     let box.Guard{ n } = box.guard()
-    print(f"{box.guard().into_n()}")
+    println(f"{box.guard().into_n()}")
 }
