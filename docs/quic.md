@@ -899,6 +899,34 @@ each way, and aioquic speaks every one of them.
     the test against this library's server. This step also updates
     the persona page's "not yet a fit if" line for the network.
 
+    *Done.* A server whose handshake is done takes a known connection
+    ID from a new address: when the packet is the newest, and carries
+    more than the frames that probe a path, it sends there, with a
+    spare connection ID of the peer's when it has one, at most three
+    times what came from there, and a PATH_CHALLENGE; the PATH_RESPONSE
+    validates the path. Congestion control and the RTT estimate start
+    again unless only the port changed. A path that does not answer
+    within three probe timeouts, 100 ms at least, is given up for the
+    old one. A NAT that rebinds a client's port is this same move.
+    `Conn.migrate()` gives a client a new socket, which its socket task
+    takes in place of the old one before it sends what the move
+    queued, another of the server's connection IDs, with the old one
+    retired, and a PATH_CHALLENGE; it is refused with
+    `ConnError.Refused` on a server's connection, before the handshake
+    is confirmed, when the server disabled active migration or issued
+    no spare connection ID. disable_active_migration is no longer
+    sent. Tested by `std/net/quic/migration_test.dx`: a client that
+    moves halfway through a transfer between two machines, a NAT
+    rebinding, a path whose answers never arrive, given up for the old
+    one while the server keeps to three times what it received there,
+    and the refusals; a migration over the loopback halfway through a
+    stream; and under the simulator, twenty seeds of a client that
+    moves halfway through a stream. In `TestQuicInterop`, this
+    library's client moves to a new socket and sends a stream through
+    aioquic's server, and aioquic's client, rebound to a new socket by
+    the test, sends one through this library's server. The persona
+    page's line is the site's to change.
+
 Later, each its own step once the above is used: QUIC version 2 (RFC
 9369), CUBIC, ECN, and the socket options for segmentation offload and
 the don't-fragment bit that path MTU discovery needs, which `net.Udp`

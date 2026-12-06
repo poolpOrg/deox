@@ -51,8 +51,9 @@ async def main():
 asyncio.run(main())
 `
 
-// aioquic's client: four streams through the server, each checked, and
-// a datagram that comes back.
+// aioquic's client: four streams through the server, each checked, a
+// datagram that comes back, and a stream after the client is rebound to
+// a new socket, as a NAT would rebind it, which the server follows.
 const aioquicClientPy = `
 import asyncio, sys
 from aioquic.asyncio import connect, QuicConnectionProtocol
@@ -86,6 +87,10 @@ async def main():
         client.transmit()
         back = await asyncio.wait_for(client.datagrams.get(), 10)
         assert back == b"a datagram", back
+        # Rebound to a new socket: the server sees a new address.
+        loop = asyncio.get_running_loop()
+        await loop.create_datagram_endpoint(lambda: client, local_addr=("127.0.0.1", 0))
+        await asyncio.wait_for(one(4), 30)
     print("ok", flush=True)
 
 asyncio.run(main())
@@ -142,7 +147,7 @@ func TestQuicInterop(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(out, "FAIL") || strings.Count(out, "ok ") != 5 {
+		if strings.Contains(out, "FAIL") || strings.Count(out, "ok ") != 6 {
 			t.Errorf("the client against aioquic's server:\n%s", out)
 		}
 	})
