@@ -121,7 +121,7 @@ fn run_ed25519(f: List[string]) -> Result[string, string] {
     })
 }
 
-fn name(s: string) -> string => if s == "-" { "" } else { s.copy() }
+fn name(s: string) -> string => if s == "-" { "" } else { s }
 
 fn rsa_sign(f: List[string]) -> Result[string, pkey.Error] {
     if f[1] == "sign-pkcs1" { return rsa.private_from_der(bytes(f[3]) or "")?.sign_pkcs1(f[2], bytes(f[4]) or "") }
@@ -183,7 +183,7 @@ fn dh_curve(s: string) -> ecdh.Curve {
 
 fn opt(o: Option[string]) -> Result[string, pkey.Error] {
     return match o {
-        Some(s) => Ok(s.copy())
+        Some(s) => Ok(s)
         None    => Err(pkey.Error.Input(what: "not a signature"))
     }
 }
@@ -260,9 +260,9 @@ fn list(s: string) -> List[string] {
 // What a certificate says, as one line of fields joined by |.
 fn describe(c: x509.Certificate) -> string {
     let fields = [
-        c.serial.copy(),
-        c.subject.copy(),
-        c.issuer.copy(),
+        c.serial,
+        c.subject,
+        c.issuer,
         f"{c.not_before.unix()}",
         f"{c.not_after.unix()}",
         c.fingerprint_hex(),
@@ -274,7 +274,7 @@ fn describe(c: x509.Certificate) -> string {
         f"{c.path_length}",
         strings.join(c.key_usage, ","),
         strings.join(c.ext_key_usage, ","),
-        c.signature_algorithm.copy(),
+        c.signature_algorithm,
         hex.encode(c.public_key_der()),
         f"{c.version}",
     ]

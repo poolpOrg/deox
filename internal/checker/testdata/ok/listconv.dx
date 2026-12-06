@@ -3,7 +3,7 @@
 // converted, not an array of arrays.
 type Names = List[string]
 
-fn count(n: own Names) -> int => (n as List[string]).len() as int
+fn count(n: Names) -> int => (n as List[string]).len() as int
 
 fn main() {
     let empty = [string][] as Names

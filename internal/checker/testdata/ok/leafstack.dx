@@ -52,7 +52,7 @@ fn main() {
     // On a task's stack, the smallest there is.
     let done = chan u64(1)
     let tasks = task.group()
-    let d = done.copy()
+    let d = done
     tasks.start(fn() { on_a_task(d) })
     println(f"{<-done or 0}")
 }

@@ -34,13 +34,13 @@ struct Problem {
     why: string
 }
 
-fn problem[T](why: own string) -> Result[T, Problem] => Err(Problem{ why: why })
+fn problem[T](why: string) -> Result[T, Problem] => Err(Problem{ why: why })
 
 // The lines for one hash: its digest, and what is built on it.
 fn lines[H: hash.Hash + copyable](h: H, name: string, data: string, key: string) -> Result[(), Problem] {
-    let mut whole = h.copy()
+    let mut whole = h
     whole.update(data)
-    let mut pieces = h.copy()
+    let mut pieces = h
     let mut mac = hmac.new(h, key)
     let mut at: int = 0
     let mut step: int = 1

@@ -18,7 +18,7 @@ struct Problem {
     why: string
 }
 
-fn (p: Problem) message() -> string => p.why.copy()
+fn (p: Problem) message() -> string => p.why
 
 struct Pieces {
     data: string
@@ -30,13 +30,13 @@ fn (p: mut Pieces) read(max: int) -> Result[string, io.Error] {
     if p.pos >= p.data.len() { return Ok("") }
     let mut n = if max < p.step { max } else { p.step }
     if p.pos + n > p.data.len() { n = p.data.len() - p.pos }
-    let out = p.data[p.pos..p.pos + n].copy()
+    let out = p.data[p.pos..p.pos + n]
     p.pos += n
     return Ok(out)
 }
 
 fn streamed(file: string, step: int) -> Result[string, gzip.Error] {
-    let mut r = gzip.reader(Pieces{ data: file.copy(), pos: 0, step: step })
+    let mut r = gzip.reader(Pieces{ data: file, pos: 0, step: step })
     let mut sb = ""
     loop {
         let piece = r.read_some(50000)?
@@ -119,7 +119,7 @@ fn fuzz(seed: u64, count: int, file: string) -> Result[(), Error] {
 }
 
 fn run(args: List[string]) -> Result[(), Error] {
-    let cmd = (args.get(1) or "").copy()
+    let cmd = (args.get(1) or "")
     if cmd == "pack" && args.len() == 6 {
         let level = strings.parse_int(args.get(3) or "") or return Err(Problem{ why: "the level is not a number" })
         let data = os.read_file(args.get(4) or "")?
