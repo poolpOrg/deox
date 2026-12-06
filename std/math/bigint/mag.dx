@@ -166,7 +166,7 @@ fn divrem_small(a: []u64, d: u64) -> (List[u64], u64) {
 }
 
 fn shl_mag(a: []u64, bits: size) -> List[u64] {
-    if a.len() == 0 { return List[u64]() }
+    if a.len() == 0 { return [u64][] }
     let words = bits / 64
     let s = (bits % 64) as u64
     let mut r = List[u64].filled(words, 0)
@@ -185,7 +185,7 @@ fn shl_mag(a: []u64, bits: size) -> List[u64] {
 
 fn shr_mag(a: []u64, bits: size) -> List[u64] {
     let words = bits / 64
-    if words >= a.len() { return List[u64]() }
+    if words >= a.len() { return [u64][] }
     let s = (bits % 64) as u64
     let mut r = List[u64].with_capacity(a.len() - words)
     for i in words..a.len() {
@@ -243,7 +243,7 @@ let karatsuba_limbs: size = 40
 // a * b, trimmed.
 fn mul_mag(a: []u64, b: []u64) -> List[u64] {
     if a.len() < b.len() { return mul_mag(b, a) }
-    if b.len() == 0 { return List[u64]() }
+    if b.len() == 0 { return [u64][] }
     if b.len() < karatsuba_limbs {
         let mut r = mul_school(a, b)
         trim(&r)
@@ -295,10 +295,10 @@ let max64: u64 = 0xFFFFFFFFFFFFFFFF
 // Long division by Knuth's algorithm D (TAOCP 4.3.1) on limbs of 64
 // bits.
 fn divrem_mag(a: []u64, b: []u64) -> (List[u64], List[u64]) {
-    if cmp_mag(a, b) < 0 { return (List[u64](), copy_mag(a)) }
+    if cmp_mag(a, b) < 0 { return ([u64][], copy_mag(a)) }
     if b.len() == 1 {
         let (q, r) = divrem_small(a, b[0])
-        let mut rm = List[u64]()
+        let mut rm = [u64][]
         if r != 0 { rm.push(r) }
         return (q, rm)
     }
@@ -371,7 +371,7 @@ fn rem_mag(a: []u64, b: []u64) -> List[u64] {
 
 // base^e by squaring.
 fn pow_mag(base: []u64, e: u64) -> List[u64] {
-    let mut result = List[u64]()
+    let mut result = [u64][]
     result.push(1)
     if e == 0 { return result }
     let mut b = copy_mag(base)
@@ -474,7 +474,7 @@ fn (m: Mont) mul(a: []u64, b: []u64, out: mut List[u64]) {
 fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
     let k = m.n.len()
     let b = padded(base, k)
-    let mut table = List[List[u64]]()
+    let mut table = [List[u64]][]
     table.push(m.one.copy())
     let mut first = List[u64].filled(k, 0)
     m.mul(b, m.rr, &first)

@@ -18,7 +18,7 @@ pub fn content(p: Poly[bigint.Int]) -> bigint.Int {
 pub fn primitive_part(p: Poly[bigint.Int]) -> Poly[bigint.Int] {
     let g = content(p)
     if g.is_zero() || g == bigint.one() { return p.copy() }
-    let mut v = List[bigint.Int]()
+    let mut v = [bigint.Int][]
     for c in p.cs { v.push(c.div_trunc(g)) }
     return from_list(v)
 }
@@ -54,7 +54,7 @@ pub fn gcd_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -> Poly[bigint.Int] {
             return constant(c)
         }
         let d = g.mul(h.pow(delta))
-        let mut v = List[bigint.Int]()
+        let mut v = [bigint.Int][]
         for k in r.cs { v.push(k.div_trunc(d)) }
         x = y
         y = from_list(v)

@@ -42,7 +42,7 @@ fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
     if strings.starts_with(query, "syntax") { return Err(Error{ kind: Database, code: 1, state: "42601", text: "syntax error" }) }
     c.log.prepared += 1
     let mut names = List[string]()
-    let mut i: size = 0
+    let mut i: int = 0
     while i < query.len() {
         if query[i] == '?' {
             names.push("")
@@ -70,16 +70,16 @@ fn (c: FakeConn) split(text: string) -> List[string]! {
     return Ok(out)
 }
 
-fn (s: FakeStmt) param_count() -> size { return s.names.len() }
+fn (s: FakeStmt) param_count() -> int { return s.names.len() }
 
-fn (s: FakeStmt) param_index(name: string) -> size? {
+fn (s: FakeStmt) param_index(name: string) -> int? {
     for i in 0..s.names.len() {
         if s.names[i] == name { return Some(i) }
     }
     return None
 }
 
-fn (s: mut FakeStmt) bind(i: size, v: Value) -> ()! {
+fn (s: mut FakeStmt) bind(i: int, v: Value) -> ()! {
     s.bound[i] = v.copy()
     return Ok
 }
@@ -116,18 +116,18 @@ fn (s: mut FakeStmt) step(ctx: context.Context?) -> bool! {
     return Ok(false)
 }
 
-fn (s: FakeStmt) column_count() -> size {
+fn (s: FakeStmt) column_count() -> int {
     if strings.starts_with(s.query, "echo") { return s.bound.len() }
     if s.total > 0 { return 1 }
     return 0
 }
 
-fn (s: FakeStmt) column_name(i: size) -> string {
+fn (s: FakeStmt) column_name(i: int) -> string {
     if strings.starts_with(s.query, "echo") && s.names[i].len() > 0 { return s.names[i].copy() }
     return f"C{i}"
 }
 
-fn (s: FakeStmt) column(i: size) -> Value {
+fn (s: FakeStmt) column(i: int) -> Value {
     if strings.starts_with(s.query, "echo") { return s.bound[i].copy() }
     return Int(s.at as i64)
 }
@@ -277,7 +277,7 @@ fn transfer(db: Conn, fail: bool) -> int! {
     })
 }
 
-fn nested_count(db: Conn) -> size! {
+fn nested_count(db: Conn) -> int! {
     // Neither call says its result type: each closure's Ok fixes it.
     let n = db.transaction(fn(tx) {
         let inner = tx.nested(fn(sp) {

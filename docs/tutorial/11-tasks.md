@@ -146,48 +146,55 @@ and `time.sleep` returns early. A loop that never parks asks
 ## Channels
 
 `chan Job(8)` makes a channel of `Job` with room for eight. `chan int()`
-has no buffer: a send waits for its receiver. `ch <- v` sends and moves
-`v` into the channel. `<-ch` receives an `Option`: `Some(v)`, or `None`
-once the channel is closed and empty, so `while let Some(n) = <-beats`
-and `for job in jobs` both end when the sender calls `close`.
+has no buffer: a send waits for its receiver. `ch <- v` sends `v`: a
+value is copied into the channel, and a resource is moved. `<-ch`
+receives an `Option`: `Some(v)`, or `None` once the channel is closed
+and empty, so `while let Some(n) = <-beats` and `for job in jobs` both
+end when the sender calls `close`.
 
-A channel is a handle. `jobs.copy()` is another end of the same
-channel, and that is how several tasks share one.
+A channel is a handle. A copy of it, `let mine = jobs`, is another
+end of the same channel, and that is how several tasks share one.
 
 ## What a task may capture
 
-A group's task may outlive the code that started it, so its closure
-captures by move: what it uses is its own, until it ends. Here the
-task takes `jobs`, and `main` no longer has it:
+A group's task may outlive the code that started it, so what its
+closure uses is its own, until it ends. A value it captures, such as
+a channel, a string or a list, is copied, and the code that started it
+keeps its own. A resource is moved into the task. Here the task takes
+`conn`, and `main` no longer has it:
 
 ```dx fails=code/11_borrow.dx
 import "task"
 
+struct Conn {
+    name: string
+}
+
+fn (c: own Conn) drop() {
+    print(f"closed {c.name}")
+}
+
 fn main() {
-    let jobs = chan int(4)
+    let conn = Conn{ name: "db" }
     let g = task.group()
     g.start(fn() {
-        for job in jobs {
-            print(f"job {job}")
-        }
+        print(f"using {conn.name}")
     })
-    jobs <- 1
-    close(jobs)
+    print(conn.name)
 }
 ```
 
 ```text error
-code/11_borrow.dx:11:5: jobs was moved at line 7 and cannot be used again; call jobs.copy() at line 7 if both uses are needed
-code/11_borrow.dx:12:11: jobs was moved at line 7 and cannot be used again; call jobs.copy() at line 7 if both uses are needed
-2 error(s)
+code/11_borrow.dx:17:11: conn was moved at line 15 and cannot be used again; Conn cannot be copied, so conn can be used once: borrow it at line 15 instead (pass it without own), or restructure so that the move is its last use
+1 error(s)
 ```
 
-The fix is a copy of the handle made before the start,
-`let mine = jobs.copy()`, which the closure uses. A closure that
-moves what it captured out, to a function that takes it `own`, is
-refused too, since a task may not give away what it holds: pass a
-copy, or hand the value over in an `Option` the task takes it from
-(`let mut slot = Some(conn)`, then `slot.take()` in the closure).
+The fix is to finish with `conn` before the start, or to lend it to a
+scope's task, below. A closure that moves a resource it captured out,
+to a function that takes it `own`, is refused too, since a task may
+not give away what it holds: hand the resource over in an `Option`
+the task takes it from (`let mut slot = Some(conn)`, then
+`slot.take()` in the closure).
 
 A scope's task borrows instead, and the scope keeps the borrow honest.
 A variable one of its tasks changes is that task's alone until the

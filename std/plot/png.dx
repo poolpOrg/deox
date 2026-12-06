@@ -20,7 +20,7 @@ fn crc_table() -> List[u32] {
 fn crc(table: List[u32], data: string) -> u32 {
     let mut c: u32 = 0xffffffff
     for i in 0..data.len() {
-        c = table[((c ^ data[i] as u32) & 0xff) as size] ^ (c >> 8)
+        c = table[((c ^ data[i] as u32) & 0xff) as int] ^ (c >> 8)
     }
     return c ^ 0xffffffff
 }
@@ -62,9 +62,9 @@ fn paeth(a: int, b: int, c: int) -> int {
 // row after row from the top.
 fn encode_png(w: int, h: int, rgb: List[u8]) -> string {
     let table = crc_table()
-    let stride = (w * 3) as size
+    let stride = (w * 3) as int
     let mut raw = ""
-    for y in 0..h as size {
+    for y in 0..h as int {
         raw.push_byte(4)
         for i in 0..stride {
             let x = rgb[y * stride + i] as int

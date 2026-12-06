@@ -1,6 +1,6 @@
 // An error dropped on the floor. htdocs/check.py expects this file to
 // FAIL `deox check` with the message shown on personas.html.
-fn save(name: string) -> Result[(), Error] {
+fn save(name: string) -> ()! {
     return Ok
 }
 

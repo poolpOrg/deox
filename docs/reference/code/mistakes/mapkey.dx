@@ -1,7 +1,0 @@
-fn count(words: []string) -> Map[string, int] {
-    let mut m = [string, int]{}
-    for w in words { m[w] = (m.get(w) or 0) + 1 }
-    return m
-}
-
-fn main() { print(f"{count(["a", "a"]).len()}") }

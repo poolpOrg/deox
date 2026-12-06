@@ -68,7 +68,7 @@ fn golden(name: string, c: Chart, want: string, want_png: string) {
         // The first line that differs, so the failure says where.
         let a = strings.lines(got)
         let b = strings.lines(want)
-        let mut i: size = 0
+        let mut i: int = 0
         while i < a.len() && i < b.len() && a[i] == b[i] { i += 1 }
         let ga = if i < a.len() { a[i].copy() } else { "(the end)" }
         let wb = if i < b.len() { b[i].copy() } else { "(the end)" }
@@ -79,7 +79,7 @@ fn golden(name: string, c: Chart, want: string, want_png: string) {
         Err(e) => panic(f"{name}: {e.message()}")
     }
     if png != want_png {
-        let mut k: size = 0
+        let mut k: int = 0
         while k < png.len() && k < want_png.len() && png[k] == want_png[k] { k += 1 }
         panic(f"{name}.png differs from byte {k} ({png.len()} bytes, want {want_png.len()}): run PLOT_UPDATE=$PWD/std/plot/testdata deox test std/plot, and look at the images before committing them")
     }

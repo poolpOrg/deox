@@ -34,24 +34,24 @@ import "strings"
 
 /// The most output decompress produces before giving up with
 /// TooLarge: 1 GiB.
-pub let default_max_output: size = 1073741824
+pub let default_max_output: int = 1073741824
 
 /// The largest dictionary a file may ask for before it is refused
 /// with Dictionary: 128 MiB.
-pub let default_dict_max: size = 134217728
+pub let default_dict_max: int = 134217728
 
 /// Why a file could not be decoded.
 pub enum Error {
     /// The file breaks the format at about byte `at` of the input.
-    Corrupt(at: size, why: string)
+    Corrupt(at: int, why: string)
     /// The input ends inside the file: at is how many bytes of it there
     /// were, stream the stream it ends in, from 1, and blocks how many
     /// blocks of that stream were whole.
-    Truncated(at: size, stream: size, blocks: size)
+    Truncated(at: int, stream: int, blocks: int)
     /// The output would pass the limit.
-    TooLarge(limit: size)
+    TooLarge(limit: int)
     /// The file needs a dictionary of `need` bytes, over the limit.
-    Dictionary(need: size, limit: size)
+    Dictionary(need: int, limit: int)
     /// A check does not match: the "CRC32", "CRC64" or "SHA-256" of a
     /// block, or the CRC32 of the "header", a "block header", the
     /// "index" or the "footer".
@@ -75,7 +75,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: size, why: string) -> T! {
+fn corrupt[T](at: int, why: string) -> T! {
     return Err(Corrupt(at: at, why: why.copy()))
 }
 
@@ -92,7 +92,7 @@ fn corrupt[T](at: size, why: string) -> T! {
 // emit appends data to the pieces.
 fn emit(cur0: own string, chunks: mut List[string], data: string) -> string {
     let mut cur = cur0
-    let mut at: size = 0
+    let mut at: int = 0
     while at < data.len() {
         let mut n = data.len() - at
         if n > 16384 - cur.len() { n = 16384 - cur.len() }
@@ -106,16 +106,16 @@ fn emit(cur0: own string, chunks: mut List[string], data: string) -> string {
     return cur
 }
 
-fn u32_at(s: string, at: size) -> u32 {
+fn u32_at(s: string, at: int) -> u32 {
     return s[at] as u32 | s[at + 1] as u32 << 8 | s[at + 2] as u32 << 16 | s[at + 3] as u32 << 24
 }
 
 // vli reads a number of up to nine bytes, seven bits each, at
 // data[at..end]: the value and its length. None when data ends inside
 // it, and (0, 0) when it is malformed.
-fn vli(data: string, at: size, end: size) -> (u64, size)? {
+fn vli(data: string, at: int, end: int) -> (u64, int)? {
     let mut v: u64 = 0
-    for i in 0..9 as size {
+    for i in 0..9 as int {
         if at + i >= end { return None }
         let b = data[at + i]
         if b == 0 && i > 0 { return Some((0, 0)) }
@@ -140,7 +140,7 @@ struct Filter {
     id: int
     /// How far back the delta filter looks, and the last 256 bytes it
     /// gave.
-    dist: size
+    dist: int
     ring: List[u8]
     /// The position in the stream of the first byte of `held`.
     pos: u32
@@ -159,7 +159,7 @@ fn msb(b: u8) -> bool {
 // x86 undoes the conversion of call and jump targets on data and
 // returns how many bytes it settled; the last four at most stay
 // unsettled until more follows.
-fn (f: mut Filter) x86(out: mut string, data: string) -> size {
+fn (f: mut Filter) x86(out: mut string, data: string) -> int {
     let n = data.len()
     if n < 5 { return 0 }
     let mut mask = f.mask
@@ -167,8 +167,8 @@ fn (f: mut Filter) x86(out: mut string, data: string) -> size {
     let now = f.pos
     if u32.wrapping_sub(now, prev) > 5 { prev = u32.wrapping_sub(now, 5) }
     let limit = n - 5
-    let mut at: size = 0
-    let mut from: size = 0
+    let mut at: int = 0
+    let mut from: int = 0
     while at <= limit {
         let b = data[at]
         if b != 0xE8 && b != 0xE9 {
@@ -218,11 +218,11 @@ fn (f: mut Filter) x86(out: mut string, data: string) -> size {
 
 // words undoes a converter that works on aligned instructions of four
 // bytes (two for ARM Thumb) and returns how many bytes it settled.
-fn (f: mut Filter) words(out: mut string, data: string) -> size {
+fn (f: mut Filter) words(out: mut string, data: string) -> int {
     let n = data.len()
-    let mut at: size = 0
-    let mut from: size = 0
-    let step: size = if f.id == f_armthumb { 2 } else { 4 }
+    let mut at: int = 0
+    let mut from: int = 0
+    let step: int = if f.id == f_armthumb { 2 } else { 4 }
     while at + 4 <= n {
         let b0 = data[at] as u32
         let b1 = data[at + 1] as u32
@@ -308,7 +308,7 @@ fn (f: mut Filter) words(out: mut string, data: string) -> size {
 fn (f: mut Filter) apply(data: string, last: bool) -> string {
     let mut out = ""
     if f.id == f_delta {
-        let mut at = f.pos as size
+        let mut at = f.pos as int
         for i in 0..data.len() {
             let b = u8.wrapping_add(data[i], f.ring[(at + 256 - f.dist) & 255])
             f.ring[at & 255] = b
@@ -350,26 +350,26 @@ pub struct Reader[R: io.Reader] {
     /// Input read and not yet decoded, from `pos`; `taken` is how many
     /// bytes of input lie before buf.
     buf: string
-    pos: size
-    taken: size
+    pos: int
+    taken: int
     state: int
     alone: bool
-    dict_max: size
+    dict_max: int
     z: Lzma
     /// The dictionary the block asks for.
-    dict: size
+    dict: int
     /// The decoded bytes matches may still reach: full pieces, of
     /// which `dropped` have been let go and `dead` emptied, and the
     /// piece being filled, held in a list so that it can be taken out
     /// and put back.
     chunks: List[string]
-    dropped: size
-    dead: size
+    dropped: int
+    dead: int
     cur: List[string]
     /// The position of the first byte since the dictionary was reset,
     /// and of the first byte not yet passed on.
-    floor: size
-    given: size
+    floor: int
+    given: int
     /// The filters of the block, in the order they are undone.
     filters: List[Filter]
     /// The check of the stream: 0 none, 1 CRC32, 4 CRC64, 10 SHA-256.
@@ -381,13 +381,13 @@ pub struct Reader[R: io.Reader] {
     flags: string
     /// Where the block's header started and its compressed data, and
     /// the sizes its header announces; all ones for none.
-    block_at: size
-    data_at: size
-    head_len: size
+    block_at: int
+    data_at: int
+    head_len: int
     want_packed: u64
     want_size: u64
     /// Bytes the block has given, after its filters.
-    block_size: size
+    block_size: int
     /// Whether the block's first chunk has been seen, and whether a
     /// chunk has set the coder's properties.
     first: bool
@@ -397,11 +397,11 @@ pub struct Reader[R: io.Reader] {
     blocks: List[(u64, u64)]
     /// The index as it is read: where it started, the records left,
     /// the CRC32 so far.
-    index_at: size
+    index_at: int
     index_left: u64
-    index_seen: size
+    index_seen: int
     index_crc: u32
-    index_size: size
+    index_size: int
     /// For an .lzma file, the bytes still to come; all ones when the
     /// header does not say.
     left: u64
@@ -410,8 +410,8 @@ pub struct Reader[R: io.Reader] {
     tail: bool
     /// Decoded and not yet returned, from the piece at ready_at on.
     ready: List[string]
-    ready_at: size
-    streams: size
+    ready_at: int
+    streams: int
     why: string
 }
 
@@ -421,7 +421,7 @@ pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
 }
 
 /// reader with a limit on the dictionary a file may ask for.
-pub fn reader_with[R: io.Reader](r: own R, dict_max: size) -> Reader[R] {
+pub fn reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
     let mut cur = List[string]()
     cur.push("")
     return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, state: s_header, alone: false, dict_max: dict_max, z: lzma(), dict: 0, chunks: List[string](), dropped: 0, dead: 0, cur: cur, floor: 0, given: 0, filters: List[Filter](), check: 0, crc32: 0, crc64: 0, sha: sha256.new(), flags: "", block_at: 0, data_at: 0, head_len: 0, want_packed: 0, want_size: 0, block_size: 0, first: true, has_props: false, blocks: List[(u64, u64)](), index_at: 0, index_left: 0, index_seen: 0, index_crc: 0, index_size: 0, left: 0, tail: false, ready: List[string](), ready_at: 0, streams: 0, why: "" }
@@ -435,7 +435,7 @@ pub fn lzma_reader[R: io.Reader](r: own R) -> Reader[R] {
 }
 
 /// lzma_reader with a limit on the dictionary a file may ask for.
-pub fn lzma_reader_with[R: io.Reader](r: own R, dict_max: size) -> Reader[R] {
+pub fn lzma_reader_with[R: io.Reader](r: own R, dict_max: int) -> Reader[R] {
     let mut out = reader_with(r, dict_max)
     out.alone = true
     out.state = s_alone
@@ -463,7 +463,7 @@ fn (r: mut Reader[R]) more() -> bool! {
 }
 
 // total is the position after the last decoded byte.
-fn (r: Reader[R]) total() -> size {
+fn (r: Reader[R]) total() -> int {
     return ((r.dropped + r.chunks.len()) << 14) + r.cur[0].len()
 }
 
@@ -528,20 +528,20 @@ fn (r: mut Reader[R]) collect(all: bool, last: bool) {
 
 // oldest is the first position a match may reach: since the
 // dictionary was reset, and within the pieces still held.
-fn (r: Reader[R]) oldest() -> size {
+fn (r: Reader[R]) oldest() -> int {
     let kept = (r.dropped + r.dead) << 14
     return if r.floor > kept { r.floor } else { kept }
 }
 
 // block_header reads the header at buf[pos..pos + len], which is all
 // there, and sets the block up.
-fn (r: mut Reader[R]) block_header(len: size, here: size) -> ()! {
+fn (r: mut Reader[R]) block_header(len: int, here: int) -> ()! {
     let h = r.buf[r.pos..r.pos + len]
     if hash.crc32(h[..len - 4]) != u32_at(h, len - 4) { return Err(Checksum(of: "CRC32 of a block header")) }
     let flags = h[1]
     if flags & 0x3C != 0 { return corrupt(here, "reserved bits in a block header") }
     let end = len - 4
-    let mut q: size = 2
+    let mut q: int = 2
     r.want_packed = 0xFFFFFFFFFFFFFFFF
     r.want_size = 0xFFFFFFFFFFFFFFFF
     if flags & 0x40 != 0 {
@@ -557,7 +557,7 @@ fn (r: mut Reader[R]) block_header(len: size, here: size) -> ()! {
         q += n
     }
     r.filters.clear()
-    let count = (flags & 3) as size + 1
+    let count = (flags & 3) as int + 1
     let mut has_lzma2 = false
     for i in 0..count {
         let (id, n) = vli(h, q, end) or (0, 0)
@@ -566,14 +566,14 @@ fn (r: mut Reader[R]) block_header(len: size, here: size) -> ()! {
         let (plen, m) = vli(h, q, end) or (0, 0)
         if m == 0 || plen > (end - q - m) as u64 { return corrupt(here, "a bad filter in a block header") }
         q += m
-        let props = h[q..q + plen as size]
-        q += plen as size
+        let props = h[q..q + plen as int]
+        q += plen as int
         if id == 0x21 {
             if i + 1 != count || props.len() != 1 || props[0] > 40 { return corrupt(here, "a bad LZMA2 filter in a block header") }
             let b = props[0] as u64
             let need: u64 = if b == 40 { 0xFFFFFFFF } else { (2 | (b & 1)) << (b / 2 + 11) }
-            if need > r.dict_max as u64 { return Err(Dictionary(need: need as size, limit: r.dict_max)) }
-            r.dict = need as size
+            if need > r.dict_max as u64 { return Err(Dictionary(need: need as int, limit: r.dict_max)) }
+            r.dict = need as int
             has_lzma2 = true
             continue
         }
@@ -581,7 +581,7 @@ fn (r: mut Reader[R]) block_header(len: size, here: size) -> ()! {
         let mut f = Filter{ id: (id & 0xFF) as int, dist: 0, ring: List[u8](), pos: 0, held: "", mask: 0, prev: 0xFFFFFFFB }
         if id == 3 {
             if props.len() != 1 { return corrupt(here, "a bad delta filter in a block header") }
-            f.dist = props[0] as size + 1
+            f.dist = props[0] as int + 1
             for _ in 0..256 { f.ring.push(0) }
         } else if id == 4 || id == 5 || id == 7 || id == 8 || id == 9 || id == 10 {
             if props.len() == 4 {
@@ -617,7 +617,7 @@ fn (r: mut Reader[R]) block_header(len: size, here: size) -> ()! {
     return Ok
 }
 
-fn check_len(check: int) -> size {
+fn check_len(check: int) -> int {
     return match check {
         0 => 0
         1 => 4
@@ -628,10 +628,10 @@ fn check_len(check: int) -> size {
 
 // chunk decodes the LZMA2 chunk at buf[pos..]; false when the input
 // read so far does not hold it whole.
-fn (r: mut Reader[R]) chunk(here: size) -> bool! {
+fn (r: mut Reader[R]) chunk(here: int) -> bool! {
     let have = r.buf.len() - r.pos
     if have < 1 { return Ok(false) }
-    let control = r.buf[r.pos] as size
+    let control = r.buf[r.pos] as int
     if control == 0 {
         r.pos += 1
         r.collect(true, true)
@@ -641,7 +641,7 @@ fn (r: mut Reader[R]) chunk(here: size) -> bool! {
     if control < 0x80 {
         if control > 2 { return corrupt(here, "an unknown LZMA2 chunk") }
         if have < 3 { return Ok(false) }
-        let len = (r.buf[r.pos + 1] as size << 8 | r.buf[r.pos + 2] as size) + 1
+        let len = (r.buf[r.pos + 1] as int << 8 | r.buf[r.pos + 2] as int) + 1
         if have < 3 + len { return Ok(false) }
         if control == 1 {
             // A new dictionary also wants new properties before the
@@ -661,10 +661,10 @@ fn (r: mut Reader[R]) chunk(here: size) -> bool! {
         r.collect(false, false)
         return Ok(true)
     }
-    let head: size = if control >= 0xC0 { 6 } else { 5 }
+    let head: int = if control >= 0xC0 { 6 } else { 5 }
     if have < head { return Ok(false) }
-    let unpacked = ((control & 31) << 16 | r.buf[r.pos + 1] as size << 8 | r.buf[r.pos + 2] as size) + 1
-    let packed = (r.buf[r.pos + 3] as size << 8 | r.buf[r.pos + 4] as size) + 1
+    let unpacked = ((control & 31) << 16 | r.buf[r.pos + 1] as int << 8 | r.buf[r.pos + 2] as int) + 1
+    let packed = (r.buf[r.pos + 3] as int << 8 | r.buf[r.pos + 4] as int) + 1
     if have < head + packed { return Ok(false) }
     if control >= 0xE0 {
         r.floor = r.total()
@@ -727,7 +727,7 @@ fn (r: mut Reader[R]) step() -> ()! {
         if have >= 6 && r.buf[r.pos..r.pos + 6] != "\xfd7zXZ\x00" { return corrupt(here, "not an xz file") }
     } else if r.state == s_block {
         if have >= 1 {
-            let first = r.buf[r.pos] as size
+            let first = r.buf[r.pos] as int
             if first == 0 {
                 r.index_at = here
                 r.index_crc = hash.crc32_update(0, "\x00")
@@ -810,7 +810,7 @@ fn (r: mut Reader[R]) step() -> ()! {
             if f[10] != 'Y' || f[11] != 'Z' { return corrupt(here, "a stream without its footer") }
             if hash.crc32(f[4..10]) != u32_at(f, 0) { return Err(Checksum(of: "CRC32 of the footer")) }
             if f[8..10] != r.flags { return corrupt(here, "a footer whose flags are not the header's") }
-            if (u32_at(f, 4) as size + 1) * 4 != r.index_size { return corrupt(here, "a footer that does not point at the index") }
+            if (u32_at(f, 4) as int + 1) * 4 != r.index_size { return corrupt(here, "a footer that does not point at the index") }
             r.pos += 12
             r.streams += 1
             r.state = s_padding
@@ -834,7 +834,7 @@ fn (r: mut Reader[R]) step() -> ()! {
     } else if r.state == s_alone {
         if have >= 13 {
             if !r.z.set_props(r.buf[r.pos], false) { return corrupt(here, "not an lzma file") }
-            let need = u32_at(r.buf, r.pos + 1) as size
+            let need = u32_at(r.buf, r.pos + 1) as int
             if need > r.dict_max { return Err(Dictionary(need: need, limit: r.dict_max)) }
             r.dict = if need < 4096 { 4096 } else { need }
             r.left = u32_at(r.buf, r.pos + 5) as u64 | u32_at(r.buf, r.pos + 9) as u64 << 32
@@ -900,7 +900,7 @@ fn (r: mut Reader[R]) step() -> ()! {
                 return Ok
             }
             // Sixty-four kilobytes at a time.
-            let hard: size = if !known { 1 << 62 } else if r.left > 1 << 62 { 1 << 62 } else { r.left as size }
+            let hard: int = if !known { 1 << 62 } else if r.left > 1 << 62 { 1 << 62 } else { r.left as int }
             let cur = r.cur.pop() or ""
             let (left, code, ip, made) = run(&r.z.probs, &r.z.c, cur, &r.chunks, r.dropped, r.oldest(), r.dict, r.buf, r.pos, r.src_ended, 65536, hard)
             r.cur.push(left)
@@ -942,7 +942,7 @@ fn (r: mut Reader[R]) at_source_end() -> bool! {
 /// a block may be returned before its check has been read, so the
 /// data is known to be good only once the end has been reached. A max
 /// of 0 reads nothing and returns "" at once (io.Reader).
-pub fn (r: mut Reader[R]) read_some(max: size) -> string! {
+pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
     if max == 0 { return Ok("") }
     loop {
         if r.ready_at < r.ready.len() {
@@ -970,7 +970,7 @@ pub fn (r: mut Reader[R]) read_some(max: size) -> string! {
 /// read_some as the io.Reader interface spells it. Data that is not
 /// what the format allows comes back as io.Error.Data with the reason,
 /// which failure() has as well.
-pub fn (r: mut Reader[R]) read(max: size) -> Result[string, io.Error] {
+pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
     return match r.read_some(max) {
         Ok(s)  => Ok(s)
         Err(e) => {
@@ -991,10 +991,10 @@ pub fn (r: Reader[R]) failure() -> string {
 // Whole is a string as an io.Reader, handing out what is asked for.
 struct Whole {
     data: string
-    pos: size
+    pos: int
 }
 
-fn (w: mut Whole) read(max: size) -> Result[string, io.Error] {
+fn (w: mut Whole) read(max: int) -> Result[string, io.Error] {
     let mut n = w.data.len() - w.pos
     if n > max { n = max }
     let out = w.data[w.pos..w.pos + n].copy()
@@ -1002,9 +1002,9 @@ fn (w: mut Whole) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn drain(r: mut Reader[Whole], max: size) -> string! {
+fn drain(r: mut Reader[Whole], max: int) -> string! {
     let mut parts = List[string]()
-    let mut total: size = 0
+    let mut total: int = 0
     loop {
         let piece = r.read_some(1 << 30)?
         if piece.len() == 0 { break }
@@ -1024,13 +1024,13 @@ pub fn decompress(data: string) -> string! {
 }
 
 /// decompress with a limit of max bytes of output in all.
-pub fn decompress_max(data: string, max: size) -> string! {
+pub fn decompress_max(data: string, max: int) -> string! {
     return decompress_with(data, max, default_dict_max)
 }
 
 /// decompress with both limits: at most max bytes of output, and a
 /// file refused when it asks for a dictionary over dict_max.
-pub fn decompress_with(data: string, max: size, dict_max: size) -> string! {
+pub fn decompress_with(data: string, max: int, dict_max: int) -> string! {
     let mut r = reader_with(Whole{ data: data.copy(), pos: 0 }, dict_max)
     return drain(&r, max)
 }
@@ -1042,7 +1042,7 @@ pub fn decompress_lzma(data: string) -> string! {
 }
 
 /// decompress_lzma with both limits.
-pub fn decompress_lzma_with(data: string, max: size, dict_max: size) -> string! {
+pub fn decompress_lzma_with(data: string, max: int, dict_max: int) -> string! {
     let mut r = lzma_reader_with(Whole{ data: data.copy(), pos: 0 }, dict_max)
     return drain(&r, max)
 }

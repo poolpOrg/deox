@@ -8,13 +8,13 @@ import "math/ntheory"
 import "math/rational"
 
 fn z(cs: []int) -> Poly[bigint.Int] {
-    let mut v = List[bigint.Int]()
+    let mut v = [bigint.Int][]
     for c in cs { v.push(bigint.from_int(c)) }
     return from_list(v)
 }
 
 fn qz(cs: []int) -> Poly[rational.Rational] {
-    let mut v = List[rational.Rational]()
+    let mut v = [rational.Rational][]
     for c in cs { v.push(rational.from_int(c)) }
     return from_list(v)
 }

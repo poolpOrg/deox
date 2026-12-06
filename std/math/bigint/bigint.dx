@@ -81,7 +81,7 @@ fn make(neg: bool, mag: own List[u64]) -> Int {
 
 /// Zero.
 pub fn zero() -> Int {
-    return Int{ neg: false, mag: List[u64]() }
+    return Int{ neg: false, mag: [u64][] }
 }
 
 /// One.
@@ -102,14 +102,14 @@ pub fn Int.one() -> Int {
 
 /// The Int of a u64.
 pub fn from_u64(x: u64) -> Int {
-    let mut m = List[u64]()
+    let mut m = [u64][]
     if x != 0 { m.push(x) }
     return Int{ neg: false, mag: m }
 }
 
 /// The Int of a u128.
 pub fn from_u128(x: u128) -> Int {
-    let mut m = List[u64]()
+    let mut m = [u64][]
     m.push(lo(x))
     m.push(hi(x))
     trim(&m)
@@ -195,7 +195,7 @@ fn digit_value(b: u8) -> u64 {
 // long ones by halves, so that the cost is that of multiplying.
 fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: size) -> List[u64]! {
     if to - from <= per * 32 {
-        let mut m = List[u64]()
+        let mut m = [u64][]
         let mut at = from
         // The first chunk takes what does not fill one.
         let mut take = (to - from) % per
@@ -220,7 +220,7 @@ fn parse_digits(s: string, from: size, to: size, base: u64, chunk: u64, per: siz
     let low = ((to - from) / 2 / per) * per
     let high = parse_digits(s, from, to - low, base, chunk, per)?
     let rest = parse_digits(s, to - low, to, base, chunk, per)?
-    let mut b = List[u64]()
+    let mut b = [u64][]
     b.push(chunk)
     return Ok(add_mag(mul_mag(high, pow_mag(b, (low / per) as u64)), rest))
 }
@@ -665,7 +665,7 @@ pub fn (x: Int) shl(n: size) -> Int {
 pub fn (x: Int) shr(n: size) -> Int {
     let q = shr_mag(x.mag, n)
     if x.neg && any_low_bits(x.mag, n) {
-        let mut b = List[u64]()
+        let mut b = [u64][]
         b.push(1)
         return make(true, add_mag(q, b))
     }
@@ -687,7 +687,7 @@ fn twos_limb(neg: bool, m: []u64, i: size) -> u64 {
 // negative.
 fn (x: Int) twos_base() -> List[u64] {
     if !x.neg { return x.mag.copy() }
-    let mut b = List[u64]()
+    let mut b = [u64][]
     b.push(1)
     return sub_mag(x.mag, b)
 }
@@ -719,7 +719,7 @@ fn bit_op(x: Int, y: Int, op: int) -> Int {
     // Back from two's complement: invert, add one.
     for i in 0..n { r[i] = ~r[i] }
     trim(&r)
-    let mut unit = List[u64]()
+    let mut unit = [u64][]
     unit.push(1)
     return make(true, add_mag(r, unit))
 }

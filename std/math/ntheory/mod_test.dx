@@ -79,7 +79,7 @@ fn laws[M: u64](prime: bool) {
     assert(from_bigint[7](bigint.from_int(-15)) == of[7](6), "from_bigint reduces a negative")
     assert(from_bigint[9223372036854775783](bigint.from_int(1).shl(100)) == of[9223372036854775783](0) ** 0 * of[9223372036854775783](powmod(2, 100, 9223372036854775783)), "from_bigint of 2^100")
     assert(of[7](3).modulus() == 7 && f"{of[7](10)}" == "3", "modulus and text")
-    let m = Map[Mod[7], string]()
+    let m = [Mod[7], string]{}
     assert(m.len() == 0 && hash.of(of[7](3)) == hash.of(of[7](10)), "a Map key")
 }
 
@@ -96,7 +96,7 @@ fn laws[M: u64](prime: bool) {
 /// std/math/rational's gauss_test.dx writes it.
 fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> List[T]? {
     let n = b.len()
-    let mut m = List[List[T]]()
+    let mut m = [List[T]][]
     for i in 0..n {
         let mut row = a[i].copy()
         row.push(b[i].copy())
@@ -119,7 +119,7 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> List[
             }
         }
     }
-    let mut x = List[T]()
+    let mut x = [T][]
     for _ in 0..n { x.push(T.zero()) }
     for step in 0..n {
         let i = n - 1 - step
@@ -135,15 +135,15 @@ fn solve[T: field + equatable + copyable](a: List[List[T]], b: List[T]) -> List[
     let mut solved = 0
     for _ in 0..200 {
         let n = (r.below(6) + 1) as size
-        let mut a = List[List[Mod[1000000007]]]()
+        let mut a = [List[Mod[1000000007]]][]
         for _ in 0..n {
-            let mut row = List[Mod[1000000007]]()
+            let mut row = [Mod[1000000007]][]
             for _ in 0..n { row.push(of[1000000007](r.next())) }
             a.push(row)
         }
-        let mut x = List[Mod[1000000007]]()
+        let mut x = [Mod[1000000007]][]
         for _ in 0..n { x.push(of[1000000007](r.next())) }
-        let mut b = List[Mod[1000000007]]()
+        let mut b = [Mod[1000000007]][]
         for i in 0..n {
             let mut s = Mod[1000000007].zero()
             for j in 0..n { s = s + a[i][j] * x[j] }

@@ -62,7 +62,7 @@ fn in_a_local() {
     xs.push(3)    // ERROR "cannot call push on xs while s borrows from it"
     grow(&xs)     // ERROR "cannot borrow mutably xs while s borrows from it"
     xs = ints(5)  // ERROR "cannot assign to xs while s borrows from it"
-    eat(xs)       // ERROR "cannot move xs while s borrows from it"
+    eat(xs)
     print(f"{s[0]}")
 }
 

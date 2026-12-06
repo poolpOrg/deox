@@ -5,7 +5,7 @@
 //
 //   let out = process.run("git", args)?
 //   if out.status != 0 { eprint(out.stderr) }
-//   let mut child = process.start("cat", List[string]())?
+//   let mut child = process.start("cat", [string][])?
 //   let head = process.pipeline(stages).output()?
 
 @build(os != "none" && os != "wasi")
@@ -92,7 +92,7 @@ pub struct Command {
 /// instead: a Pipeline whose text is split into words when the program
 /// is compiled (docs/commands.md).
 pub fn command(cmd: string, args: own List[string]) -> Command {
-    return Command{ cmd: cmd.copy(), args: args, dir: "", env: List[string](), stdin: Pipe, stdout: Pipe, stderr: Pipe }
+    return Command{ cmd: cmd.copy(), args: args, dir: "", env: [string][], stdin: Pipe, stdout: Pipe, stderr: Pipe }
 }
 
 /// Starts the command, its streams where its fields say. A file is
@@ -339,7 +339,7 @@ pub struct Pipeline {
 
 /// A Pipeline of the commands, in order.
 pub fn pipeline(stages: own List[Command]) -> Pipeline {
-    return Pipeline{ stages: stages, text: None, workdir: "", vars: List[string](), limit: None }
+    return Pipeline{ stages: stages, text: None, workdir: "", vars: [string][], limit: None }
 }
 
 /// The pipeline, with c as its last stage.
@@ -472,8 +472,8 @@ let tail_size: size = 4096
 fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
     let n = p.stages.len()
     if n == 0 { return Err(Io(program: "", err: io.Error.data("a pipeline with no stages"))) }
-    let mut kids = List[Child]()
-    let mut pids = List[int]()
+    let mut kids = [Child][]
+    let mut pids = [int][]
     let mut prev: os.File? = None
     for i in 0..n {
         let s = p.stages[i]
@@ -519,7 +519,7 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
     // exec returns, however it returns.
     let tasks = task.group()
     let outs = chan string(1)
-    let mut errs = List[chan string]()
+    let mut errs = [chan string][]
     for i in 0..n {
         let s = p.stages[i]
         if i == 0 && is_pipe(s.stdin) {
@@ -553,23 +553,23 @@ fn (p: Pipeline) exec(keep_out: bool, tee: bool) -> Ran! {
     let to_done = done.copy()
     let mut all = kids
     tasks.start(fn() { await_all(&all, to_done) })
-    let mut results = List[Result[int, io.Error]]()
+    let mut results = [Result[int, io.Error]][]
     match p.limit {
         Some(limit) => {
             select {
-                r = <-done => results = r or List[Result[int, io.Error]]()
+                r = <-done => results = r or [Result[int, io.Error]][]
                 <-time.after(limit) => {
                     stop_all(pids)
-                    results = <-done or List[Result[int, io.Error]]()
+                    results = <-done or [Result[int, io.Error]][]
                 }
             }
         }
-        None        => results = <-done or List[Result[int, io.Error]]()
+        None        => results = <-done or [Result[int, io.Error]][]
     }
     let stdout = <-outs or ""
-    let mut stderrs = List[string]()
+    let mut stderrs = [string][]
     for ch in errs { stderrs.push(<-ch or "") }
-    let mut statuses = List[int]()
+    let mut statuses = [int][]
     for i in 0..n {
         match results[i] {
             Ok(st)   => statuses.push(st)
@@ -693,7 +693,7 @@ fn drain_err(f: mut os.File, tee: bool, out: chan string) {
 
 // Waits for every stage, in order.
 fn await_all(kids: mut List[Child], out: chan List[Result[int, io.Error]]) {
-    let mut rs = List[Result[int, io.Error]]()
+    let mut rs = [Result[int, io.Error]][]
     // pop takes the last; the results are put back in order.
     while let Some(k) = kids.pop() { rs.push(k.wait()) }
     rs.reverse()

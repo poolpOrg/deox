@@ -170,13 +170,13 @@ pub fn prev_prime(n: bigint.Int) -> bigint.Int? {
 /// Eratosthenes over the odd numbers, in segments of 2^15 so the
 /// memory it touches is the segment's and the list's.
 pub fn primes_below(n: u64) -> List[u64] {
-    let mut out = List[u64]()
+    let mut out = [u64][]
     if n <= 2 { return out }
     out.push(2)
     // The sieving primes, up to the square root of n.
     let mut root: u64 = 1
     while (root + 1) * (root + 1) < n { root += 1 }
-    let mut base = List[u64]()
+    let mut base = [u64][]
     for p in small_primes {
         if p > root { break }
         if p > 2 { base.push(p) }

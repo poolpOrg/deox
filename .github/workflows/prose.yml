@@ -60,7 +60,10 @@ jobs:
   prose:
     name: prose and editor support
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    # Seconds to two minutes of work: on GitHub's runners, never queued
+    # behind the local runners' test shards. A fork's pull request
+    # always ran it there.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       heavy: ${{ steps.changes.outputs.heavy }}
@@ -135,7 +138,9 @@ jobs:
     name: ${{ needs.prose.outputs.heavy == 'true' && 'prose gate (ci.yml decides)' || 'all checks' }}
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
     needs: [prose]
-    runs-on: ${{ (vars.LOCAL_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
+    # Seconds of work, and the required check: on GitHub's runners,
+    # never queued behind the local runners' test shards.
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: The prose job passed
