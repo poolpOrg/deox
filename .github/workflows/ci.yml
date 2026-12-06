@@ -53,12 +53,17 @@ on:
     types: [checks_requested]
 
 # A newer push to the same branch or pull request makes the older run
-# pointless, and so does a newer merge to main: only main's newest
-# commit needs its run, since each pull request was tested on its merge
-# ref. Merges that stacked a full run each kept the runners busy.
+# pointless, and it is cancelled. Not on main: a pull request need not
+# be up to date to merge, so main's run is the only one that tests the
+# merges together, and when each merge cancelled the run before it, no
+# run on main finished while merges came faster than a run takes.
+# Main's run in progress always finishes. Merges that land meanwhile
+# queue one run, of main's newest commit (GitHub replaces a pending run
+# of the group with the newer one), so at most one run of main runs and
+# one waits.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
