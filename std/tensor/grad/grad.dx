@@ -210,7 +210,7 @@ pub struct Tape[B: Backend] {
 
 /// A new, empty tape over b's arrays.
 pub fn on[B: Backend](b: own B) -> Tape[B] {
-    return Tape[B]{ id: tapes.add(1) as u64, epoch: 0, b: b, nodes: List[Node[B]](), err: None }
+    return Tape[B]{ id: tapes.add(1) as u64, epoch: 0, b: b, nodes: [Node[B]][], err: None }
 }
 
 /// A new, empty tape over tensor.Tensor[T] on the processor.
@@ -228,12 +228,12 @@ pub fn (g: Tape[B]) backend() -> borrow B {
 /// A parameter: a node whose value step_sgd changes, made before
 /// mark() so that rewind keeps it.
 pub fn (g: mut Tape[B]) param(value: own B.Array) -> Var {
-    return g.push(Some(value), Op.Param, List[int]())
+    return g.push(Some(value), Op.Param, [int][])
 }
 
 /// An input: a node with no gradient wanted, a batch or a target.
 pub fn (g: mut Tape[B]) input(value: own B.Array) -> Var {
-    return g.push(Some(value), Op.Input, List[int]())
+    return g.push(Some(value), Op.Input, [int][])
 }
 
 /// The place after the last node, for rewind.
@@ -461,7 +461,7 @@ pub fn (g: mut Tape[B]) transpose(a: Var) -> Var {
 
 /// The values joined along an axis, as tensor.concat.
 pub fn (g: mut Tape[B]) concat(vs: []Var, axis: int) -> Var {
-    let mut inputs = List[int]()
+    let mut inputs = [int][]
     let mut all = true
     for v in vs {
         let i = g.check(v, "concat")
@@ -484,7 +484,7 @@ pub fn (g: mut Tape[B]) concat(vs: []Var, axis: int) -> Var {
 /// from the inputs' values, the value and its gradient, one array per
 /// input, each of its input's shape.
 pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -> B.Array, backward: own Backward[B.Array]) -> Var {
-    let mut idx = List[int]()
+    let mut idx = [int][]
     let mut all = true
     for v in inputs {
         let i = g.check(v, "custom")
@@ -539,7 +539,7 @@ pub fn (g: mut Tape[B]) backward(loss: Var) -> ()! {
 fn (g: Tape[B]) rule(i: int, d: B.Array) -> List[(int, B.Array)]! {
     let b = g.b
     let n = g.nodes[i]
-    let mut out: List[(int, B.Array)] = List()
+    let mut out: List[(int, B.Array)] = []
     let y = g.at(i)
     match n.op {
         Op.Param | Op.Input => { }
@@ -613,7 +613,7 @@ fn (g: Tape[B]) rule(i: int, d: B.Array) -> List[(int, B.Array)]! {
             // dx = y * (d - the sum along the axis of d * y), the sum
             // kept as an axis of 1 and broadcast back.
             let shape = b.shape(y)
-            let mut kept = List[int]()
+            let mut kept = [int][]
             for a in 0..shape.len() { kept.push(if a == n.axis { 1 } else { shape[a] }) }
             let s = b.reshape(b.sum_along(b.mul(d, y)?, n.axis)?, kept[..])
             out.push((n.inputs[0], b.mul(y, b.sub(d, s)?)?))
@@ -675,7 +675,7 @@ fn loss_message(shape: string) -> string {
 
 fn (g: mut Tape[B]) push(value: own B.Array?, op: Op, inputs: own List[int]) -> Var {
     let i = g.nodes.len()
-    g.nodes.push(Node[B]{ value: value, grad: None, op: op, inputs: inputs, k: None, axis: 0, labels: List[int](), rule: None, epoch: g.epoch })
+    g.nodes.push(Node[B]{ value: value, grad: None, op: op, inputs: inputs, k: None, axis: 0, labels: [int][], rule: None, epoch: g.epoch })
     return Var{ tape: g.id, index: i, epoch: g.epoch }
 }
 
@@ -695,13 +695,13 @@ fn (g: mut Tape[B]) done(r: own B.Array!?, op: Op, inputs: own List[int]) -> Var
 }
 
 fn ins1(i: int) -> List[int] {
-    let mut l = List[int]()
+    let mut l = [int][]
     l.push(i)
     return l
 }
 
 fn ins2(i: int, j: int) -> List[int] {
-    let mut l = List[int]()
+    let mut l = [int][]
     l.push(i)
     l.push(j)
     return l
@@ -722,7 +722,7 @@ fn (g: Tape[B]) at(i: int) -> borrow B.Array {
 
 // Copies of the values of nodes is.
 fn (g: Tape[B]) copies(is: []int) -> List[B.Array]! {
-    let mut ts: List[B.Array] = List()
+    let mut ts: List[B.Array] = []
     for i in is { ts.push(g.b.copy(g.at(i))?) }
     return Ok(ts)
 }
@@ -773,7 +773,7 @@ pub struct Host[T: numeric] { }
 
 /// The size of each axis of a.
 pub fn (h: Host[T]) shape(a: tensor.Tensor[T]) -> List[int] {
-    let mut l = List[int]()
+    let mut l = [int][]
     for d in a.shape() { l.push(d) }
     return l
 }

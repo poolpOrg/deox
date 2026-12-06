@@ -43,7 +43,7 @@ fn amd_room(a: Csc[f64], tight: bool) -> List[int] {
     // The pattern of Aᵀ + A, without the diagonal or repeats, each
     // node's neighbours ascending.
     let mut adj = List[List[u32]].with_capacity(nn)
-    for _ in 0..nn { adj.push(List[u32]()) }
+    for _ in 0..nn { adj.push([u32][]) }
     for j in 0..nn {
         for p in ap[j]..ap[j + 1] {
             let i = ai[p] as int
@@ -57,7 +57,7 @@ fn amd_room(a: Csc[f64], tight: bool) -> List[int] {
     let mut nz: int = 0
     for i in 0..nn {
         adj[i].sort(fn(x: u32, y: u32) => x < y)
-        let mut l = List[u32]()
+        let mut l = [u32][]
         for v in adj[i] {
             if seen[v as int] != i {
                 seen[v as int] = i

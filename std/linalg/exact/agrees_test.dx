@@ -51,7 +51,7 @@ fn gf_entry[M: u64](r: mut Xor) -> ntheory.Mod[M] { return ntheory.of[M](r.next(
 fn draw[T: ring + equatable + copyable + formattable](r: mut Xor, maxn: u64, entry: fn(mut Xor) -> T) -> Matrix[T] {
     let nr = (1 + r.below(maxn)) as int
     let nc = if r.below(2) == 0 { nr } else { (1 + r.below(maxn)) as int }
-    let mut es = List[T]()
+    let mut es = [T][]
     for _ in 0..nr * nc { es.push(entry(&r)) }
     if nr >= 2 && r.below(3) == 0 {
         let a = entry(&r)
@@ -67,7 +67,7 @@ fn draw[T: ring + equatable + copyable + formattable](r: mut Xor, maxn: u64, ent
 }
 
 fn case[T: field + equatable + copyable + formattable](a: Matrix[T]) -> string {
-    let mut p = List[string]()
+    let mut p = [string][]
     p.push(f"{a}")
     if a.is_square() {
         let d = det(a)
@@ -78,12 +78,12 @@ fn case[T: field + equatable + copyable + formattable](a: Matrix[T]) -> string {
     let (r, pivots) = rref(a)
     p.push(f"{pivots.len()}")
     p.push(f"{r}")
-    let mut ps = List[string]()
+    let mut ps = [string][]
     for c in pivots { ps.push(f"{c}") }
     p.push(strings.join(ps, " "))
     let ns = nullspace(a)
     assert(pivots.len() + ns.len() == a.cols(), f"{a}: rank and nullity")
-    let mut vs = List[string]()
+    let mut vs = [string][]
     for v in ns {
         assert((a * v).is_zero(), f"{a}: times {v} is not zero")
         vs.push(f"{v}")
@@ -174,14 +174,14 @@ fn unimodular(u: Matrix[bigint.Int]) -> bool {
 }
 
 fn ints_text(xs: List[bigint.Int]) -> string {
-    let mut out = List[string]()
+    let mut out = [string][]
     for x in xs { out.push(f"{x}") }
     return strings.join(out, " ")
 }
 
 fn zz_case(r: mut Xor) -> string {
     let a = draw(&r, 5, zz_entry)
-    let mut p = List[string]()
+    let mut p = [string][]
     p.push(f"{a}")
     if a.is_square() {
         let d = det_int(a)
@@ -247,7 +247,7 @@ fn zz_case(r: mut Xor) -> string {
 fn zzdet_case(r: mut Xor) -> string {
     let n = (12 + r.below(5)) as int
     let bits = zz_bits[r.below(6) as int]
-    let mut es = List[bigint.Int]()
+    let mut es = [bigint.Int][]
     for _ in 0..n * n { es.push(r.int(bits)) }
     let a = from_list(n, n, es)
     let d = det_int(a)

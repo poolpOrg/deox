@@ -84,7 +84,7 @@ fn bruss_jac(t: f64, y: []f64, j: mut []f64) {
 }
 
 fn bruss_y0() -> List[f64] {
-    let mut y = List[f64]()
+    let mut y = [f64][]
     for i in 0..bn {
         let x = (i + 1) as f64 / (bn + 1) as f64
         y.push(1.0 + math.sin(2.0 * math.pi * x))
@@ -143,19 +143,19 @@ fn bnum(s: string) -> f64 {
 }
 
 fn bdf_cases() -> List[BdfCase] {
-    let mut out = List[BdfCase]()
-    let mut c = BdfCase{ name: "", rtol: 0.0, atol: 0.0, t1: 0.0, n: 0, every: 1, steps: 0, nfev: 0, njev: 0, nlu: 0, last: List[f64](), lines: List[List[f64]]() }
+    let mut out = [BdfCase][]
+    let mut c = BdfCase{ name: "", rtol: 0.0, atol: 0.0, t1: 0.0, n: 0, every: 1, steps: 0, nfev: 0, njev: 0, nlu: 0, last: [f64][], lines: [List[f64]][] }
     for line in strings.lines(bdf_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
-        let mut xs = List[f64]()
+        let mut xs = [f64][]
         if w[0] != "case" {
             for s in w[1..] { xs.push(bnum(s)) }
         }
         if w[0] == "case" {
             c = BdfCase{
                 name: w[1].copy(), rtol: bnum(w[3]), atol: bnum(w[4]), t1: bnum(w[5]), n: bnum(w[6]) as int, every: bnum(w[7]) as int,
-                steps: 0,          nfev: 0,          njev: 0,          nlu: 0,         last: List[f64](),    lines: List[List[f64]](),
+                steps: 0,          nfev: 0,          njev: 0,          nlu: 0,         last: [f64][],        lines: [List[f64]][],
             }
         } else if w[0] == "steps" {
             c.steps = xs[0] as int

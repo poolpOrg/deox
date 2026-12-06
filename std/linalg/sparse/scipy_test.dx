@@ -18,17 +18,17 @@ struct Case {
 }
 
 fn cases() -> List[Case] {
-    let mut out = List[Case]()
-    let mut c = Case{ name: "", rows: 0, cols: 0, bcols: 0, lines: Map[string, List[f64]]() }
+    let mut out = [Case][]
+    let mut c = Case{ name: "", rows: 0, cols: 0, bcols: 0, lines: [string, List[f64]]{} }
     for line in strings.lines(scipy_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            c = Case{ name: w[1].copy(), rows: count(w[2]), cols: count(w[3]), bcols: count(w[4]), lines: Map[string, List[f64]]() }
+            c = Case{ name: w[1].copy(), rows: count(w[2]), cols: count(w[3]), bcols: count(w[4]), lines: [string, List[f64]]{} }
         } else if w[0] == "end" {
             out.push(c.copy())
         } else {
-            let mut xs = List[f64]()
+            let mut xs = [f64][]
             for s in w[1..] {
                 xs.push(strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}"))
             }
@@ -70,13 +70,13 @@ fn same(what: string, got: []f64, want: []f64) {
 }
 
 fn sizes(xs: []int) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     for x in xs { out.push(x as f64) }
     return out
 }
 
 fn indices(xs: []u32) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     for x in xs { out.push(x as f64) }
     return out
 }

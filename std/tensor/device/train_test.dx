@@ -44,7 +44,7 @@ fn every[B: grad.Backend](g: mut grad.Tape[B], a: grad.Var, b: grad.Var, c: grad
 }
 
 fn values() -> List[tensor.Tensor[f32]] {
-    let mut l = List[tensor.Tensor[f32]]()
+    let mut l = [tensor.Tensor[f32]][]
     l.push(tensor.from_list(positive(12, 3), [4, 3]))
     l.push(tensor.from_list(positive(3, 4), [3]))
     l.push(tensor.from_list(positive(6, 5), [3, 2]))
@@ -105,7 +105,7 @@ fn points(n: int) -> (tensor.Tensor[f32], List[int]) {
 // The weights of a perceptron of 2 inputs, a hidden layer of width
 // and 3 classes: w1 [2, width], b1 [width], w2 [width, 3], b2 [3].
 fn weights(width: int) -> List[tensor.Tensor[f32]] {
-    let mut l = List[tensor.Tensor[f32]]()
+    let mut l = [tensor.Tensor[f32]][]
     l.push(random([2, width], 31) * 0.1)
     l.push(tensor.zeros[f32]([width]))
     l.push(random([width, 3], 32) * (0.3 / (width as f32)))
@@ -124,9 +124,9 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
     let (xs, labels) = points(64)
     let ws = weights(16)
     let steps: int = 40
-    let mut want = List[f32]()
+    let mut want = [f32][]
     let mut h = grad.host[f32]()
-    let mut hp = List[grad.Var]()
+    let mut hp = [grad.Var][]
     for w in ws { hp.push(h.param(w.copy())) }
     let hstart = h.mark()
     for _ in 0..steps {
@@ -141,10 +141,10 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
     for dev in devices()? {
         let back = backend[f32](dev)
         let ux = back.upload(xs)?
-        let mut up = List[Tensor[f32]]()
+        let mut up = [Tensor[f32]][]
         for w in ws { up.push(back.upload(w)?) }
         let mut g = grad.on(back)
-        let mut p = List[grad.Var]()
+        let mut p = [grad.Var][]
         for w in up.into_iter() { p.push(g.param(w)) }
         let start = g.mark()
         for s in 0..steps {

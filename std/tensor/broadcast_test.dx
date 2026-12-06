@@ -25,7 +25,7 @@ struct Case {
 
 fn shape_of(s: string) -> List[int] {
     let inner = s[1..s.len() - 1]
-    let mut out = List[int]()
+    let mut out = [int][]
     if inner == "" { return out }
     for p in strings.split(inner, ",") {
         match strings.parse_int(p) {
@@ -37,12 +37,12 @@ fn shape_of(s: string) -> List[int] {
 }
 
 fn cases() -> List[Case] {
-    let mut out = List[Case]()
+    let mut out = [Case][]
     for line in strings.lines(numpy_txt) {
         if line == "" || strings.starts_with(line, "#") || line == "end" { continue }
         let f = strings.split(line, " ")
         if f[0] == "case" {
-            out.push(Case{ a: shape_of(f[1]), b: shape_of(f[2]), refused: false, arrays: List[Named]() })
+            out.push(Case{ a: shape_of(f[1]), b: shape_of(f[2]), refused: false, arrays: [Named][] })
             continue
         }
         let last = out.len() - 1
@@ -50,7 +50,7 @@ fn cases() -> List[Case] {
             out[last].refused = true
             continue
         }
-        let mut vals = List[f64]()
+        let mut vals = [f64][]
         for i in 2..f.len() {
             // An array of no elements has nothing after its shape.
             if f[i] == "" { continue }
