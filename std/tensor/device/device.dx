@@ -413,16 +413,56 @@ pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: int) -> Tensor[T]! {
     return Ok(b.upload(tensor.concat(ts[..], axis))?)
 }
 
-/// The mean cross entropy of logits [m, c] with a class per row, of shape [].
+/// The mean cross entropy of logits [m, c] with a class per row, of
+/// shape []: the softmax of each row on the device, then one invocation
+/// that sums -log of each row's at its label in order and divides by
+/// m, grad.Host's f32 cross entropy bit for bit.
 pub fn (b: Backend[T]) cross_entropy(z: Tensor[T], labels: []int) -> Tensor[T]! {
-    let h = grad.Host[T]{}
-    return Ok(b.upload(h.cross_entropy(z.to_host()?, labels)?)?)
+    let (m, c) = ce_shape(z.dims[..], labels)
+    let p = z.softmax(1)?
+    let gl = b.dev.upload(label_words(labels)[..])?
+    let mut out = b.dev.zeroed[T](1)?
+    match type T {
+        f32 => b.dev.run(ce_kernel, 1, m, c, p.buf, gl, &out)?
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: List[int](), buf: out, dev: b.dev.copy() })
 }
 
-/// The gradient of the cross entropy at z, times d, of shape [].
+/// The gradient of the cross entropy at z, times d, of shape []: each
+/// row's softmax less 1 at its label, times d over m, on the device,
+/// grad.Host's bit for bit.
 pub fn (b: Backend[T]) cross_entropy_grad(z: Tensor[T], labels: []int, d: Tensor[T]) -> Tensor[T]! {
-    let h = grad.Host[T]{}
-    return Ok(b.upload(h.cross_entropy_grad(z.to_host()?, labels, d.to_host()?)?)?)
+    let (m, c) = ce_shape(z.dims[..], labels)
+    let p = z.softmax(1)?
+    let gl = b.dev.upload(label_words(labels)[..])?
+    let mut out = b.dev.zeroed[T](m * c)?
+    match type T {
+        f32 => b.dev.run(ce_grad_kernel, m * c, m, c, p.buf, gl, d.buf, &out)?
+        _   => unsupported()
+    }
+    return Ok(Tensor[T]{ dims: to_list([m, c]), buf: out, dev: b.dev.copy() })
+}
+
+// The rows and classes of logits of shape dims with labels, which must
+// be one a row and each below the classes, as grad.Host's checks.
+fn ce_shape(dims: []int, labels: []int) -> (int, int) {
+    if dims.len() != 2 || dims[0] != labels.len() {
+        panic(f"cross_entropy of logits of shape {shape_string(dims)} with {labels.len()} labels: it wants logits [m, c] and a class for each of the m rows")
+    }
+    let (m, c) = (dims[0], dims[1])
+    for i in 0..m {
+        if labels[i] >= c {
+            panic(f"cross_entropy: the label of row {i} is {labels[i]}, and the logits have {c} classes, 0 to {c - 1}")
+        }
+    }
+    return (m, c)
+}
+
+fn label_words(labels: []int) -> List[u32] {
+    let mut l: List[u32] = []
+    for x in labels { l.push(x as u32) }
+    return l
 }
 
 /// sum's gradient: d, of shape [], repeated to shape.
@@ -598,6 +638,26 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
     }
     tops[i] = top
     sums[i] = s
+}
+
+// The mean of -log p at each row's label, the rows in order, in one
+// invocation: grad.Host's f32 cross entropy.
+@kernel fn ce_kernel(i: int, m: int, c: int, p: []f32, labels: []u32, out: mut []f32) {
+    if i != 0 || i >= out.len() || labels.len() < m || p.len() < m * c { return }
+    let mut t: f32 = 0.0
+    for r in 0..m { t = t - math.log_f32(p[r * c + labels[r] as int]) }
+    out[i] = t / (m as f32)
+}
+
+// Element i of the cross entropy's gradient: p less 1 at its row's
+// label, times d over m, as grad.Host's.
+@kernel fn ce_grad_kernel(i: int, m: int, c: int, p: []f32, labels: []u32, d: []f32, out: mut []f32) {
+    if i >= out.len() || i >= p.len() || d.len() == 0 { return }
+    let r = i / c
+    if r >= labels.len() { return }
+    let k = d[0] / (m as f32)
+    let x = if i % c == labels[r] as int { p[i] - 1.0 } else { p[i] }
+    out[i] = x * k
 }
 
 // Element i of the softmax: its exponential less its line's max, over
