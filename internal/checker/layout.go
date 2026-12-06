@@ -77,11 +77,11 @@ func attrOf(attrs []*ast.Attr, name string) *ast.Attr {
 func (c *Checker) checkAlignArg(a *ast.Attr) int64 {
 	n := AttrAlign([]*ast.Attr{a})
 	if n == 0 {
-		c.errorf(a.At, "@align takes an alignment in bytes, an integer literal: @align(4096)")
+		c.chapterf(chapterLayout, a.At, "@align takes an alignment in bytes, an integer literal: @align(4096)")
 		return 0
 	}
 	if n&(n-1) != 0 || n > maxAlign {
-		c.errorf(a.At, "@align(%d) is not an alignment: write a power of two from 1 to %d", n, maxAlign)
+		c.chapterf(chapterLayout, a.At, "@align(%d) is not an alignment: write a power of two from 1 to %d", n, maxAlign)
 		return 0
 	}
 	return n
@@ -92,7 +92,7 @@ func (c *Checker) checkAlignArg(a *ast.Attr) int64 {
 func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
 	s, ok := AttrString([]*ast.Attr{a}, a.Name)
 	if !ok {
-		c.errorf(a.At, "@%s takes a name, as a string literal: @%s(%q)", a.Name, a.Name, map[bool]string{true: "kernel_main", false: ".text.boot"}[ident])
+		c.chapterf(chapterLayout, a.At, "@%s takes a name, as a string literal: @%s(%q)", a.Name, a.Name, map[bool]string{true: "kernel_main", false: ".text.boot"}[ident])
 		return "", false
 	}
 	valid := s != ""
@@ -110,14 +110,14 @@ func (c *Checker) checkNameArg(a *ast.Attr, ident bool) (string, bool) {
 	}
 	if !valid {
 		if ident {
-			c.errorf(a.At, "@export(%q) is not a C name: write letters, digits and _, not starting with a digit", s)
+			c.chapterf(chapterLayout, a.At, "@export(%q) is not a C name: write letters, digits and _, not starting with a digit", s)
 		} else {
-			c.errorf(a.At, "@section(%q) is not a section name: write letters, digits, '.', '_', '$' and '-'", s)
+			c.chapterf(chapterLayout, a.At, "@section(%q) is not a section name: write letters, digits, '.', '_', '$' and '-'", s)
 		}
 		return "", false
 	}
 	if ident && (len(s) >= 2 && s[:2] == "dx" || s == "main") {
-		c.errorf(a.At, "@export(%q) would take a name the runtime defines: names starting with dx and main are its own; choose another", s)
+		c.chapterf(chapterLayout, a.At, "@export(%q) would take a name the runtime defines: names starting with dx and main are its own; choose another", s)
 		return "", false
 	}
 	return s, true
@@ -130,7 +130,7 @@ func (c *Checker) checkExportName(a *ast.Attr, name string) {
 		c.exports = map[string]token.Pos{}
 	}
 	if prev, ok := c.exports[name]; ok {
-		c.errorf(a.At, "@export(%q) is also written at %s: a C symbol names one thing; rename one", name, prev)
+		c.chapterf(chapterLayout, a.At, "@export(%q) is also written at %s: a C symbol names one thing; rename one", name, prev)
 		return
 	}
 	c.exports[name] = a.At
@@ -165,16 +165,16 @@ func (c *Checker) checkStructLayout(p *pkg, d *ast.StructDecl) {
 		if a == nil {
 			a = align
 		}
-		c.errorf(a.At, "@%s lays out a C struct: write @c @%s struct %s", a.Name, a.Name, d.Name)
+		c.chapterf(chapterLayout, a.At, "@%s lays out a C struct: write @c @%s struct %s", a.Name, a.Name, d.Name)
 		return
 	}
 	if packed != nil && len(packed.Args) > 0 {
-		c.errorf(packed.At, "@packed takes nothing: every field is placed at the next byte; @align(n) raises the struct's own alignment")
+		c.chapterf(chapterLayout, packed.At, "@packed takes nothing: every field is placed at the next byte; @align(n) raises the struct's own alignment")
 	}
 	if packed != nil {
 		for i, f := range st.Fields {
 			if !packedField(f.Type) {
-				c.errorf(d.Fields[i].Type.Pos(), "field %s of the @packed struct %s is %s, which may lie at any address there and would be reached through a misaligned pointer: a field of a packed struct is a number, a bool, a raw pointer, or a @packed struct or an array of bytes", f.Name, d.Name, f.Type)
+				c.chapterf(chapterLayout, d.Fields[i].Type.Pos(), "field %s of the @packed struct %s is %s, which may lie at any address there and would be reached through a misaligned pointer: a field of a packed struct is a number, a bool, a raw pointer, or a @packed struct or an array of bytes", f.Name, d.Name, f.Type)
 			}
 		}
 	}
@@ -187,7 +187,7 @@ func (c *Checker) checkStructLayout(p *pkg, d *ast.StructDecl) {
 	}
 	if packed == nil {
 		if nat := naturalAlign(n, c.cfg.Target.PointerBits(), c.cfg.Target.MaxScalarAlign()); want < nat {
-			c.errorf(align.At, "@align(%d) is below the %d bytes %s needs, and @align only raises an alignment: write @align(%d) or more, or @packed to place the fields at any byte", want, nat, d.Name, nat)
+			c.chapterf(chapterLayout, align.At, "@align(%d) is below the %d bytes %s needs, and @align only raises an alignment: write @align(%d) or more, or @packed to place the fields at any byte", want, nat, d.Name, nat)
 			return
 		}
 	}
@@ -232,13 +232,13 @@ func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
 	if bl := n.Bits; bl != nil {
 		// A @bits struct is its integer.
 		for _, a := range offsets {
-			c.errorf(a.At, "@offset states a byte offset, and a field of a @bits struct is placed at a bit, after the fields before it; remove it")
+			c.chapterf(chapterLayout, a.At, "@offset states a byte offset, and a field of a @bits struct is placed at a bit, after the fields before it; remove it")
 		}
 		bytes := int64(types.BitsBacking(bl.Backing) / 8)
 		if want, ok := attrInt(size); size != nil && !ok {
-			c.errorf(size.At, "@size takes a size in bytes, an integer literal: @size(%d)", bytes)
+			c.chapterf(chapterLayout, size.At, "@size takes a size in bytes, an integer literal: @size(%d)", bytes)
 		} else if size != nil && want != bytes {
-			c.errorf(size.At, "%s is %d bytes, its @bits(%s), and @size(%d) says %d; correct @size, or @bits", d.Name, bytes, bl.Backing, want, want)
+			c.chapterf(chapterLayout, size.At, "%s is %d bytes, its @bits(%s), and @size(%d) says %d; correct @size, or @bits", d.Name, bytes, bl.Backing, want, want)
 		}
 		return
 	}
@@ -251,12 +251,12 @@ func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
 		if a == nil {
 			a = offsets[0]
 		}
-		c.errorf(a.At, "@%s states the C layout of a @c struct, and %s has none: write @c @size(n) struct %s, or remove it", a.Name, d.Name, d.Name)
+		c.chapterf(chapterLayout, a.At, "@%s states the C layout of a @c struct, and %s has none: write @c @size(n) struct %s, or remove it", a.Name, d.Name, d.Name)
 		return
 	}
 	lo, err := types.LayoutForABI(n, c.cfg.Target.PointerBits(), c.cfg.Target.MaxScalarAlign())
 	if err != nil {
-		c.errorf(d.At, "the layout of %s cannot be computed: %v", d.Name, err)
+		c.chapterf(chapterLayout, d.At, "the layout of %s cannot be computed: %v", d.Name, err)
 		return
 	}
 	figures := func() string {
@@ -271,9 +271,9 @@ func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
 	}
 	if size != nil {
 		if want, ok := attrInt(size); !ok {
-			c.errorf(size.At, "@size takes a size in bytes, an integer literal: @size(%d)", lo.Size)
+			c.chapterf(chapterLayout, size.At, "@size takes a size in bytes, an integer literal: @size(%d)", lo.Size)
 		} else if want != lo.Size {
-			c.errorf(size.At, "%s is %d bytes as C lays it out, and @size(%d) says %d; %s: remove the field that does not belong, or correct @size", d.Name, lo.Size, want, want, figures())
+			c.chapterf(chapterLayout, size.At, "%s is %d bytes as C lays it out, and @size(%d) says %d; %s: remove the field that does not belong, or correct @size", d.Name, lo.Size, want, want, figures())
 		}
 	}
 	for i, f := range d.Fields {
@@ -282,9 +282,9 @@ func (c *Checker) checkSizeOffset(d *ast.StructDecl, n *types.Named) {
 			continue
 		}
 		if want, ok := attrInt(a); !ok {
-			c.errorf(a.At, "@offset takes an offset in bytes, an integer literal: @offset(%d)", lo.Fields[i].Off)
+			c.chapterf(chapterLayout, a.At, "@offset takes an offset in bytes, an integer literal: @offset(%d)", lo.Fields[i].Off)
 		} else if want != lo.Fields[i].Off {
-			c.errorf(a.At, "field %s of %s is at byte %d as C lays it out, and @offset(%d) says %d; %s: correct @offset, or the fields before it", f.Name, d.Name, lo.Fields[i].Off, want, want, figures())
+			c.chapterf(chapterLayout, a.At, "field %s of %s is at byte %d as C lays it out, and @offset(%d) says %d; %s: correct @offset, or the fields before it", f.Name, d.Name, lo.Fields[i].Off, want, want, figures())
 		}
 	}
 }
@@ -337,7 +337,7 @@ func naturalAlign(t types.Type, ptrBits int, maxAlign int64) int64 {
 func (c *Checker) checkSectionArg(a *ast.Attr) {
 	s, ok := c.checkNameArg(a, false)
 	if ok && c.cfg.Target.Family() == "darwin" {
-		c.errorf(a.At, "@section(%q) names an ELF section, and %s makes Mach-O objects, which name a section by its segment as well: @section is for ELF targets, so leave darwin out of this file's @build condition", s, c.cfg.Target)
+		c.chapterf(chapterLayout, a.At, "@section(%q) names an ELF section, and %s makes Mach-O objects, which name a section by its segment as well: @section is for ELF targets, so leave darwin out of this file's @build condition", s, c.cfg.Target)
 	}
 }
 
@@ -360,16 +360,16 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 	}
 	switch {
 	case d.Receiver != nil || d.Owner != nil:
-		c.errorf(a.At, "@export names a top-level function for C, and %s is a method: export a function that calls it", d.Name)
+		c.chapterf(chapterLayout, a.At, "@export names a top-level function for C, and %s is a method: export a function that calls it", d.Name)
 		return
 	case len(d.TypeParams) > 0:
-		c.errorf(a.At, "@export names one function for C, and %s is generic: export a function that calls one instance of it", d.Name)
+		c.chapterf(chapterLayout, a.At, "@export names one function for C, and %s is generic: export a function that calls one instance of it", d.Name)
 		return
 	case f.Extern != "" || f.Builtin:
-		c.errorf(a.At, "@export names a function written here, and %s is not: remove it", d.Name)
+		c.chapterf(chapterLayout, a.At, "@export names a function written here, and %s is not: remove it", d.Name)
 		return
 	case hasAttr(d.Attrs, "test") || hasAttr(d.Attrs, "bench") || hasAttr(d.Attrs, "fuzz") || hasAttr(d.Attrs, "ct_test"):
-		c.errorf(a.At, "@export names a function for C, and a test is the test runner's: remove it")
+		c.chapterf(chapterLayout, a.At, "@export names a function for C, and a test is the test runner's: remove it")
 		return
 	}
 	if c.cfg.Target.IsWasm() && f.Sig != nil && jsCrosses(f.Sig) {
@@ -379,12 +379,12 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 	if sig := f.Sig; sig != nil {
 		for _, p := range sig.Params {
 			if p.Mode == ast.Mut {
-				c.errorf(a.At, "@export: parameter %s of %s is mut, and C passes by value: take a raw pointer, *mut T", p.Name, d.Name)
+				c.chapterf(chapterLayout, a.At, "@export: parameter %s of %s is mut, and C passes by value: take a raw pointer, *mut T", p.Name, d.Name)
 				return
 			}
 			c.refuseHalfInC(a.At, p.Type, "parameter "+p.Name)
 			if !types.IsTrivial(p.Type) {
-				c.errorf(a.At, "@export: parameter %s of %s is %s, which C cannot hold: a parameter has C's representation, a number, a raw pointer or a @c struct%s", p.Name, d.Name, p.Type, recursiveInC(p.Type))
+				c.chapterf(chapterLayout, a.At, "@export: parameter %s of %s is %s, which C cannot hold: a parameter has C's representation, a number, a raw pointer or a @c struct%s", p.Name, d.Name, p.Type, recursiveInC(p.Type))
 				return
 			}
 		}
@@ -392,7 +392,7 @@ func (c *Checker) checkFuncPlacement(fd *funcDecl) {
 			c.refuseHalfInC(a.At, sig.Result, "the result")
 		}
 		if sig.Result != nil && (!types.IsTrivial(sig.Result) || sig.ResultBorrow) {
-			c.errorf(a.At, "@export: %s returns %s, which C cannot hold: return a value with C's representation%s", d.Name, sig.Result, recursiveInC(sig.Result))
+			c.chapterf(chapterLayout, a.At, "@export: %s returns %s, which C cannot hold: return a value with C's representation%s", d.Name, sig.Result, recursiveInC(sig.Result))
 			return
 		}
 	}
@@ -423,7 +423,7 @@ func (c *Checker) checkValuePlacement(vd *valueDecl) {
 	}
 	for _, name := range []string{"align", "section", "export"} {
 		if a := attrOf(d.Attrs, name); a != nil && !types.IsTrivial(v.Type) {
-			c.errorf(a.At, "@%s places %s in the object as C sees it, and %s has no C representation: a number, an array, a raw pointer or a @c struct", name, d.Name, v.Type)
+			c.chapterf(chapterLayout, a.At, "@%s places %s in the object as C sees it, and %s has no C representation: a number, an array, a raw pointer or a @c struct", name, d.Name, v.Type)
 			return
 		}
 	}
@@ -457,5 +457,5 @@ func (c *Checker) checkPackedAddr(e ast.Expr, at token.Pos) {
 	if !ok || !n.Origin().Attrs["packed"] || alignOne(s.Field.Type) {
 		return
 	}
-	c.errorf(at, "%s is a field of the @packed struct %s and may lie at any address: a pointer to it would be misaligned. Copy it out, let v = %s, and store it back", exprString(sel), n, exprString(sel))
+	c.chapterf(chapterLayout, at, "%s is a field of the @packed struct %s and may lie at any address: a pointer to it would be misaligned. Copy it out, let v = %s, and store it back", exprString(sel), n, exprString(sel))
 }

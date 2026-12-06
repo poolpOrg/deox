@@ -1894,7 +1894,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 					return y.typ, true
 				}
 			} else if len(xb.Unit) > 0 && types.IsNumeric(y.typ) {
-				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+				c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
 				c.errorf(x.pos, "%s constant cannot be used as %s%s", xb, y.typ, hint)
 			}
@@ -1909,7 +1909,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 					return x.typ, true
 				}
 			} else if len(yb.Unit) > 0 && types.IsNumeric(x.typ) {
-				c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+				c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			} else {
 				c.errorf(y.pos, "%s constant cannot be used as %s%s", yb, x.typ, hint)
 			}
@@ -1922,7 +1922,7 @@ func (c *Checker) sameType(x, y *operand, e *ast.BinaryExpr) (types.Type, bool) 
 		xb, _ := types.Underlying(x.typ).(*types.Basic)
 		yb, _ := types.Underlying(y.typ).(*types.Basic)
 		if xb != nil && yb != nil && xb.Kind == yb.Kind {
-			c.errorf(e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
+			c.chapterf(chapterUnits, e.At, "%s", c.unitMismatch(e.Op, x.typ, y.typ))
 			return nil, false
 		}
 	}
@@ -3426,7 +3426,7 @@ func (c *Checker) conversion(callee *operand, e *ast.CallExpr, want types.Type) 
 			c.errorf(x.pos, "cannot convert %s to %s: a conversion does not change a scale, and %s", x.typ, t, hint)
 			return c.invalidOp(e.At)
 		}
-		c.errorf(x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as %s (docs/units.md)", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
+		c.chapterf(chapterUnits, x.pos, "cannot convert %s to %s: the units differ by %s; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as %s", x.typ, t, ux.Div(ut), types.WithUnit(types.Underlying(x.typ).(*types.Basic), nil))
 		return c.invalidOp(e.At)
 	}
 	switch {
