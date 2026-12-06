@@ -58,7 +58,7 @@ fn main() {
     let input = match os.stdin().read_all() {
         Ok(text) => text
         Err(e)   => {
-            eprint(f"mlkem: {e.message()}")
+            eprintln(f"mlkem: {e.message()}")
             os.exit(1)
         }
     }

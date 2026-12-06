@@ -95,7 +95,7 @@ fn main() {
         r = rawpanic()
     }
     if let Err(e) = r {
-        eprint(e.message())
+        eprintln(e.message())
         os.exit(1)
     }
 }
