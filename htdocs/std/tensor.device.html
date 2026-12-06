@@ -438,12 +438,17 @@ zero, d times zero elsewhere.</p>
 <h4 id="Backend.cross_entropy"><a href="#Backend.cross_entropy">fn (Backend) cross_entropy</a></h4>
 <div class="method">
 <pre>pub fn (b: <a href="#Backend">Backend</a>[T]) cross_entropy(z: <a href="#Tensor">Tensor</a>[T], labels: []int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
-<p>The mean cross entropy of logits [m, c] with a class per row, of shape [].</p>
+<p>The mean cross entropy of logits [m, c] with a class per row, of
+shape []: the softmax of each row on the device, then one invocation
+that sums -log of each row&#39;s at its label in order and divides by
+m, grad.Host&#39;s f32 cross entropy bit for bit.</p>
 </div>
 <h4 id="Backend.cross_entropy_grad"><a href="#Backend.cross_entropy_grad">fn (Backend) cross_entropy_grad</a></h4>
 <div class="method">
 <pre>pub fn (b: <a href="#Backend">Backend</a>[T]) cross_entropy_grad(z: <a href="#Tensor">Tensor</a>[T], labels: []int, d: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
-<p>The gradient of the cross entropy at z, times d, of shape [].</p>
+<p>The gradient of the cross entropy at z, times d, of shape []: each
+row&#39;s softmax less 1 at its label, times d over m, on the device,
+grad.Host&#39;s bit for bit.</p>
 </div>
 <h4 id="Backend.sum_grad"><a href="#Backend.sum_grad">fn (Backend) sum_grad</a></h4>
 <div class="method">

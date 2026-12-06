@@ -1083,7 +1083,8 @@ five runs, three times, on a machine whose load average was near
 50 from other builds: 7.7 to 8.6 ms on the processor, 2.5 to 4.0 ms
 on the Radeon 8060S, the upload and the read back excluded.</p>
 </li>
-<li><strong>Their gradients, and the cross entropy, on the device.</strong>
+<li>
+<p><strong>Their gradients, and the cross entropy, on the device.</strong>
 <code>device.Backend[f32]</code> runs the rules of <code>exp</code> (the gradient times
 the result, kept from the forward pass), of <code>log</code> (the gradient
 over the input, through <code>div_f32</code>) and of the softmax (per row,
@@ -1094,7 +1095,36 @@ train_test.dx's loss and gradients through every operation, now
 held to the host bit for bit where both use the same kernels and
 to the tolerances of step 12 where <code>matmul</code> is in the path; the
 perceptron trained as in step 12. bench/train's table is measured
-again, with the round trip gone.</li>
+again, with the round trip gone.</p>
+<p><em>Done.</em> The rules of <code>exp</code>, <code>log</code> and the softmax were already the
+backend's <code>mul</code>, <code>div</code>, <code>sub</code> and <code>sum_along</code>, so step 14 put them
+on the device. What went to the host and back was the cross
+entropy: <code>device.Backend</code> now takes each row's softmax with step
+14's kernels, then <code>ce_kernel</code>, one invocation that adds
+<code>-log_f32</code> of each row's probability at its label, the rows in
+order, and divides by <code>m</code>; and <code>ce_grad_kernel</code>, one invocation an
+element, the probability less 1 at its row's label, times <code>d / m</code>.
+<code>grad.Host</code>'s cross entropy for <code>f32</code> now sums in <code>f32</code> with
+<code>log_f32</code>, in that order, where it summed libm's <code>log</code> in <code>f64</code>; the
+other types keep the <code>f64</code> sum. A softmax along another axis than
+the last, <code>tanh</code>, <code>concat</code> and <code>slice</code> still run on the host.</p>
+<p>Tested by <code>std/tensor/device/train_test.dx</code>'s
+<code>the_cross_entropy_and_its_gradient_are_the_hosts</code>: the loss and
+the gradient of logits of 1 by 2, 8 by 3, 64 by 10 and 300 by 17,
+each the host's bit for bit, on <code>gpu.cpu()</code> and on a device; and
+step 12's tests, unchanged, within their tolerances. std/tensor,
+std/tensor/device and std/tensor/grad pass under both backends and
+<code>-effects</code>.</p>
+<p>bench/train, its step timed before and after steps 14 and 15, one
+build of each run in turn, twice, on the machine of step 12 with a
+load average of 20 to 40 from other builds: on the Radeon, 10 to 13
+ms a step at a batch of 128, 16 to 25 at 1,024 by 256, 37 to 49 at
+4,096 by 512 and 42 to 50 at 3,072 by 1,024, before and after
+alike, within the noise; the losses are those of step 12. The
+round trip was not where the time went: a step is still some forty
+dispatches, each allocating its result and waiting for the device
+(open questions, "Asynchrony on the device").</p>
+</li>
 <li>**<code>f16</code> and <code>bf16</code> device tensors.** <code>device.Tensor[f16]</code> and
 <code>device.Tensor[bf16]</code> store their elements two to a <code>u32</code> word, in
 the host's byte order, so <code>upload</code> and <code>to_host</code> copy the bytes as
