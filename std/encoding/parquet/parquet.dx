@@ -50,7 +50,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why))
 
 /// What a column's values are.
 pub enum Kind {
@@ -217,7 +217,7 @@ fn schema_of(elems: []Tv, at: int) -> (List[Column], int)! {
     let mut recs = [Rec][]
     for e in elems {
         match e {
-            Rec(r) => recs.push(r.copy())
+            Rec(r) => recs.push(r)
             _      => return corrupt(at, "a schema element that is not a struct")
         }
     }
@@ -329,7 +329,7 @@ pub fn (f: File[R]) columns() -> borrow List[Column] => f.cols
 
 fn (f: File[R]) names() -> string {
     let mut ns = [string][]
-    for c in f.cols { ns.push(c.name.copy()) }
+    for c in f.cols { ns.push(c.name) }
     return strings.join(ns, ", ")
 }
 
@@ -337,9 +337,9 @@ fn (f: File[R]) names() -> string {
 pub fn (f: File[R]) read_column(name: string) -> Chunk! {
     let mut found: Column? = None
     for c in f.cols {
-        if c.name == name && found.is_none() { found = Some(c.copy()) }
+        if c.name == name && found.is_none() { found = Some(c) }
     }
-    let col = found or return Err(NoColumn(name: name.copy(), columns: f.names()))
+    let col = found or return Err(NoColumn(name: name, columns: f.names()))
     if col.nested { return Err(Unsupported(why: f"column \"{name}\" is nested (a list or a group); only flat columns are read")) }
     let mut out = sink(col)
     for g in 0..f.groups.len() {

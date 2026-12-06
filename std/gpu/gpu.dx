@@ -118,6 +118,17 @@ struct Core {
     // the bytes they hold, which allocated does not count.
     spares: List[Spare]
     pooled: u64
+    // What every dispatch records into and waits on, made at the first
+    // and kept (docs/tensors.md, step 21): a command pool and its one
+    // buffer, a fence, and a descriptor pool of one set of at most
+    // sets_cap buffers, made again larger for a module of more. made
+    // counts the times any of them was made.
+    cmd_pool: *mut VkCommandPool_T
+    cmd: *mut VkCommandBuffer_T
+    fence: *mut VkFence_T
+    sets: *mut VkDescriptorPool_T
+    sets_cap: u32
+    made: int
 }
 
 // A buffer kept by its device: its handle, its memory, mapped, and the
@@ -156,6 +167,9 @@ struct Pipe {
 fn (c: own Core) drop() {
     unsafe {
         for (_, p) in c.pipes { destroy_pipe(c.device, p.copy()) }
+        if c.fence != nil { vkDestroyFence(c.device, c.fence, nil) }
+        if c.cmd_pool != nil { vkDestroyCommandPool(c.device, c.cmd_pool, nil) }
+        if c.sets != nil { vkDestroyDescriptorPool(c.device, c.sets, nil) }
         for sp in c.spares {
             if sp.data != 0 { vkUnmapMemory(c.device, sp.mem) }
             vkFreeMemory(c.device, sp.mem, nil)
@@ -182,7 +196,7 @@ struct Candidate {
 // A Core of an instance and nothing else yet.
 fn core_of(inst: *mut VkInstance_T) -> Core {
     unsafe {
-        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false, float64: false, flushing: false, pipes: [u64, Pipe]{}, built: 0, spares: [Spare][], pooled: 0 }
+        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false, float64: false, flushing: false, pipes: [u64, Pipe]{}, built: 0, spares: [Spare][], pooled: 0, cmd_pool: nil, cmd: nil, fence: nil, sets: nil, sets_cap: 0, made: 0 }
     }
 }
 
@@ -713,23 +727,6 @@ pub fn (b: Buffer[T]) binding() -> Binding => Binding{ raw: b.raw, bytes: b.used
 // ---------------------------------------------------------------------
 // Running a module
 
-// What one dispatch makes, destroyed when it ends, whichever way. Its
-// pipeline is the device's, kept (Pipe).
-struct Dispatch {
-    device: *mut VkDevice_T
-    pool: *mut VkDescriptorPool_T
-    cmd_pool: *mut VkCommandPool_T
-    fence: *mut VkFence_T
-}
-
-fn (x: own Dispatch) drop() {
-    unsafe {
-        if x.fence != nil { vkDestroyFence(x.device, x.fence, nil) }
-        if x.cmd_pool != nil { vkDestroyCommandPool(x.device, x.cmd_pool, nil) }
-        if x.pool != nil { vkDestroyDescriptorPool(x.device, x.pool, nil) }
-    }
-}
-
 fn check(call: string, r: ffi.c_int) -> ()! {
     if r != VK_SUCCESS { return Err(failed(call, r)) }
     return Ok(())
@@ -745,25 +742,17 @@ pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32,
     let device = d.core.device
     let count = buffers.len() as u32
     unsafe {
-        let mut x = Dispatch{ device: device, pool: nil, cmd_pool: nil, fence: nil }
         let mut pipe = d.pipe(code, words, entry, count)?
+        d.scaffold(count)?
         let storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
         let mut set: *mut VkDescriptorSet_T = nil
         if count > 0 {
-            let mut pool_size = VkDescriptorPoolSize{ type: storage, descriptorCount: count }
-            let mut dpci = VkDescriptorPoolCreateInfo{
-                sType: VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-                pNext: nil,
-                flags: 0,
-                maxSets: 1,
-                poolSizeCount: 1,
-                pPoolSizes: &pool_size,
-            }
-            check("vkCreateDescriptorPool", vkCreateDescriptorPool(device, &dpci, nil, &x.pool))?
+            // The last dispatch's set goes: it was waited for.
+            check("vkResetDescriptorPool", vkResetDescriptorPool(device, d.core.sets, 0))?
             let mut dsai = VkDescriptorSetAllocateInfo{
                 sType: VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                 pNext: nil,
-                descriptorPool: x.pool,
+                descriptorPool: d.core.sets,
                 descriptorSetCount: 1,
                 pSetLayouts: &pipe.set_layout,
             }
@@ -786,22 +775,8 @@ pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32,
             }
         }
 
-        let mut cpi = VkCommandPoolCreateInfo{
-            sType: VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-            pNext: nil,
-            flags: 0,
-            queueFamilyIndex: d.core.family,
-        }
-        check("vkCreateCommandPool", vkCreateCommandPool(device, &cpi, nil, &x.cmd_pool))?
-        let mut cbai = VkCommandBufferAllocateInfo{
-            sType: VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            pNext: nil,
-            commandPool: x.cmd_pool,
-            level: VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            commandBufferCount: 1,
-        }
-        let mut cmd: *mut VkCommandBuffer_T = nil
-        check("vkAllocateCommandBuffers", vkAllocateCommandBuffers(device, &cbai, &cmd))?
+        // Beginning the command buffer resets it: its pool lets it.
+        let mut cmd = d.core.cmd
         let mut cbbi = VkCommandBufferBeginInfo{
             sType: VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
             pNext: nil,
@@ -826,8 +801,8 @@ pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32,
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT as u32, VK_PIPELINE_STAGE_HOST_BIT as u32, 0, 1, &barrier, 0, nil, 0, nil)
         check("vkEndCommandBuffer", vkEndCommandBuffer(cmd))?
 
-        let mut fci = VkFenceCreateInfo{ sType: VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, pNext: nil, flags: 0 }
-        check("vkCreateFence", vkCreateFence(device, &fci, nil, &x.fence))?
+        let mut fence = d.core.fence
+        check("vkResetFences", vkResetFences(device, 1, &fence))?
         let mut si = VkSubmitInfo{
             sType: VK_STRUCTURE_TYPE_SUBMIT_INFO,
             pNext: nil,
@@ -839,8 +814,74 @@ pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32,
             signalSemaphoreCount: 0,
             pSignalSemaphores: nil,
         }
-        check("vkQueueSubmit", vkQueueSubmit(d.core.queue, 1, &si, x.fence))?
-        check("vkWaitForFences", vkWaitForFences(device, 1, &x.fence, 1, 0xFFFF_FFFF_FFFF_FFFF))?
+        check("vkQueueSubmit", vkQueueSubmit(d.core.queue, 1, &si, fence))?
+        check("vkWaitForFences", vkWaitForFences(device, 1, &fence, 1, 0xFFFF_FFFF_FFFF_FFFF))?
+    }
+    return Ok(())
+}
+
+// Makes what a dispatch of count buffers records into and waits on and
+// the device does not have yet: the command pool, whose buffer a
+// begin resets, the buffer, the fence, and a descriptor pool of one
+// set of at least count buffers, a power of two from 4. The device
+// keeps them and destroys them when it is dropped.
+fn (d: Device) scaffold(count: u32) -> ()! {
+    let device = d.core.device
+    unsafe {
+        if d.core.cmd_pool == nil {
+            let mut cpi = VkCommandPoolCreateInfo{
+                sType: VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+                pNext: nil,
+                flags: VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT as u32,
+                queueFamilyIndex: d.core.family,
+            }
+            let mut pool: *mut VkCommandPool_T = nil
+            check("vkCreateCommandPool", vkCreateCommandPool(device, &cpi, nil, &pool))?
+            d.core.cmd_pool = pool
+            d.core.made = d.core.made + 1
+        }
+        if d.core.cmd == nil {
+            let mut cbai = VkCommandBufferAllocateInfo{
+                sType: VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                pNext: nil,
+                commandPool: d.core.cmd_pool,
+                level: VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+                commandBufferCount: 1,
+            }
+            let mut cmd: *mut VkCommandBuffer_T = nil
+            check("vkAllocateCommandBuffers", vkAllocateCommandBuffers(device, &cbai, &cmd))?
+            d.core.cmd = cmd
+        }
+        if d.core.fence == nil {
+            let mut fci = VkFenceCreateInfo{ sType: VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, pNext: nil, flags: 0 }
+            let mut fence: *mut VkFence_T = nil
+            check("vkCreateFence", vkCreateFence(device, &fci, nil, &fence))?
+            d.core.fence = fence
+            d.core.made = d.core.made + 1
+        }
+        if count > d.core.sets_cap {
+            if d.core.sets != nil {
+                vkDestroyDescriptorPool(device, d.core.sets, nil)
+                d.core.sets = nil
+                d.core.sets_cap = 0
+            }
+            let mut cap: u32 = 4
+            while cap < count { cap = cap * 2 }
+            let mut pool_size = VkDescriptorPoolSize{ type: VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, descriptorCount: cap }
+            let mut dpci = VkDescriptorPoolCreateInfo{
+                sType: VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+                pNext: nil,
+                flags: 0,
+                maxSets: 1,
+                poolSizeCount: 1,
+                pPoolSizes: &pool_size,
+            }
+            let mut pool: *mut VkDescriptorPool_T = nil
+            check("vkCreateDescriptorPool", vkCreateDescriptorPool(device, &dpci, nil, &pool))?
+            d.core.sets = pool
+            d.core.sets_cap = cap
+            d.core.made = d.core.made + 1
+        }
     }
     return Ok(())
 }

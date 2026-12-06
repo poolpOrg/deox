@@ -100,7 +100,7 @@ fn valid_label(label: string) -> bool {
 /// The PEM text of data under a label: the two boundary lines around
 /// base64 in lines of 64 characters, every line ended by a line feed.
 pub fn encode(label: string, data: string) -> string! {
-    if !valid_label(label) { return Err(Label(label: label.copy())) }
+    if !valid_label(label) { return Err(Label(label: label)) }
     let b64 = base64.encode(data)
     let mut sb = ""
     sb.push(f"-----BEGIN {label}-----\n")
@@ -122,7 +122,7 @@ fn boundary(line: string, open: string) -> string? {
     if !strings.ends_with(line, "-----") || line.len() < open.len() + 5 { return None }
     let label = line[open.len()..line.len() - 5]
     if !valid_label(label) { return None }
-    return Some(label.copy())
+    return Some(label)
 }
 
 fn is_base64(line: string) -> bool {
@@ -191,7 +191,7 @@ pub fn decode(text: string) -> Block! {
 pub fn find(text: string, label: string) -> string?! {
     let all = decode_all(text)?
     for b in all {
-        if b.label == label { return Ok(Some(b.data.copy())) }
+        if b.label == label { return Ok(Some(b.data)) }
     }
     return Ok(None)
 }

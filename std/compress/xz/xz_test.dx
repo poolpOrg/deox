@@ -103,7 +103,7 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
-    let out = s.data[s.pos..s.pos + n].copy()
+    let out = s.data[s.pos..s.pos + n]
     s.pos += n
     return Ok(out)
 }
@@ -122,7 +122,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
     let text = prose(1, 1500)
     let packed = unhex(by_xz_blocks) + unhex(by_xz_x86_delta) + "\0\0\0\0" + unhex(by_xz_sha256)
     for step in [1, 7, 4096, 1 << 30] {
-        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: step as int })
+        let mut r = reader(Src{ data: packed, pos: 0, step: step as int })
         assert(read_all(&r)? == text + mixed() + text, f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
         let mut l = lzma_reader(Src{ data: unhex(by_xz_lzma), pos: 0, step: step as int })
@@ -134,7 +134,7 @@ fn read_all(r: mut Reader[Src]) -> string! {
     // What is decoded comes out before more input is asked for: the
     // first blocks of a file cut in its last one are still given.
     let blocks = unhex(by_xz_blocks)
-    let mut cut = reader(Src{ data: blocks[..blocks.len() * 2 / 3].copy(), pos: 0, step: 1 << 30 })
+    let mut cut = reader(Src{ data: blocks[..blocks.len() * 2 / 3], pos: 0, step: 1 << 30 })
     let mut got = ""
     let mut failed = false
     loop {

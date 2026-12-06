@@ -62,7 +62,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why))
 
 // The CRC of bzip2: the polynomial of CRC-32 taken from the top bit
 // down.
@@ -141,7 +141,7 @@ fn parse_message(code: int) -> string {
 // block, its start pointer and its CRC (for p_end, the stream's CRC).
 // p_more means buf ended first and nothing was decided.
 fn parse(buf: string, bit0: int, tt: mut List[u32], most: int) -> (int, int, int, int, u32) {
-    let mut b = Bits{ data: buf.copy(), at: bit0 / 8, acc: 0, have: 0, short: false }
+    let mut b = Bits{ data: buf, at: bit0 / 8, acc: 0, have: 0, short: false }
     discard b.take((bit0 % 8) as u64)
     let magic = b.take(24) << 24 | b.take(24)
     let crc = b.take(32) as u32
@@ -264,7 +264,7 @@ fn parse(buf: string, bit0: int, tt: mut List[u32], most: int) -> (int, int, int
     let mut table: int = 0
     let mut run: int = 0
     let mut weight: int = 1
-    let data = b.data.copy()
+    let data = b.data
     let n = data.len()
     let mut at = b.at
     let mut acc = b.acc
@@ -479,8 +479,8 @@ pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
     loop {
         if r.ready.len() > 0 {
             let n = if max < r.ready.len() { max } else { r.ready.len() }
-            let out = r.ready[..n].copy()
-            r.ready = r.ready[n..].copy()
+            let out = r.ready[..n]
+            r.ready = r.ready[n..]
             return Ok(out)
         }
         let have = r.buf.len() - r.bit / 8
@@ -574,7 +574,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
         Err(e) => {
             r.why = e.message()
             match e {
-                Io(inner) => Err(inner.copy())
+                Io(inner) => Err(inner)
                 _         => Err(io.Error.Data(why: e.message()))
             }
         }
@@ -582,7 +582,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Why the last read failed; empty when none has.
-pub fn (r: Reader[R]) failure() -> string => r.why.copy()
+pub fn (r: Reader[R]) failure() -> string => r.why
 
 // Whole is a string as an io.Reader, handing out what is asked for.
 struct Whole {
@@ -593,7 +593,7 @@ struct Whole {
 fn (w: mut Whole) read(max: int) -> Result[string, io.Error] {
     let mut n = w.data.len() - w.pos
     if n > max { n = max }
-    let out = w.data[w.pos..w.pos + n].copy()
+    let out = w.data[w.pos..w.pos + n]
     w.pos += n
     return Ok(out)
 }
@@ -606,7 +606,7 @@ pub fn decompress(data: string) -> string! => decompress_max(data, default_max_o
 /// pieces of the output are joined at the end, the output is held
 /// twice.
 pub fn decompress_max(data: string, max: int) -> string! {
-    let mut r = reader(Whole{ data: data.copy(), pos: 0 })
+    let mut r = reader(Whole{ data: data, pos: 0 })
     let mut parts = [string][]
     let mut total: int = 0
     loop {

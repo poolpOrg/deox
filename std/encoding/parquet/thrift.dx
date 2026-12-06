@@ -27,7 +27,7 @@ struct Rec {
 
 fn (r: Rec) find(id: i64) -> Tv? {
     for f in r.fields {
-        if f.id == id { return Some(f.v.copy()) }
+        if f.id == id { return Some(f.v) }
     }
     return None
 }
@@ -117,7 +117,7 @@ fn (t: mut Thrift) value(kind: u8) -> Tv! {
         8         => {
             let n = t.varint()?
             if n > (t.data.len() - t.pos) as u64 { return t.bad("has a string longer than the bytes left") }
-            let s = t.data[t.pos..t.pos + n as int].copy()
+            let s = t.data[t.pos..t.pos + n as int]
             t.pos += n as int
             Ok(Bin(x: s))
         }
@@ -189,7 +189,7 @@ fn (t: mut Thrift) record() -> Rec! {
 // The struct at the start of data, and the bytes it took; base is
 // where data is in the file, for the errors.
 fn read_struct(data: string, base: int) -> (Rec, int)! {
-    let mut t = Thrift{ data: data.copy(), pos: 0, base: base, depth: 0 }
+    let mut t = Thrift{ data: data, pos: 0, base: base, depth: 0 }
     let r = t.record()?
     return Ok((r, t.pos))
 }

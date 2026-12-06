@@ -11,7 +11,7 @@ struct Trickle {
 fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if max == 0 || t.at >= t.text.len() { return Ok("") }
     t.at += 1
-    return Ok(t.text[t.at - 1..t.at].copy())
+    return Ok(t.text[t.at - 1..t.at])
 }
 
 fn kind(e: Error) -> string {
@@ -81,7 +81,7 @@ fn run_records[R: io.Reader](src: own R, o: Opts) -> string {
         match r.read_record(&rec) {
             Ok(true)  => {
                 let mut fields = [string][]
-                for i in 0..rec.len() { fields.push(rec.field(i).copy()) }
+                for i in 0..rec.len() { fields.push(rec.field(i)) }
                 recs.push(fields)
             }
             Ok(false) => break
@@ -96,11 +96,11 @@ fn run_records[R: io.Reader](src: own R, o: Opts) -> string {
 fn reads(text: string, o: Opts, want: string) {
     let whole = run(io.string_reader(text), o)
     assert(whole == want, f"{whole}, wanted {want}: {text}")
-    let trickled = run(Trickle{ text: text.copy(), at: 0 }, o)
+    let trickled = run(Trickle{ text: text, at: 0 }, o)
     assert(trickled == want, f"{trickled} a byte at a time, wanted {want}: {text}")
     let recs = run_records(io.string_reader(text), o)
     assert(recs == want, f"{recs} by read_record, wanted {want}: {text}")
-    let trickled_recs = run_records(Trickle{ text: text.copy(), at: 0 }, o)
+    let trickled_recs = run_records(Trickle{ text: text, at: 0 }, o)
     assert(trickled_recs == want, f"{trickled_recs} by read_record a byte at a time, wanted {want}: {text}")
 }
 

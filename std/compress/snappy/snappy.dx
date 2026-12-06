@@ -39,7 +39,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why))
 
 // The varint at the start of data and the bytes it takes.
 fn preamble(data: string) -> (u64, int)! {
