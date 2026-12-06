@@ -9,7 +9,7 @@ let mut counter = 0
 let greeting = "hi"
 
 fn main() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(3)
     xs.push(1)
     xs.push(2)
@@ -19,7 +19,7 @@ fn main() {
     for d in doubled { line.push(f"{d} ") }
     print(line)
 
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     m.insert("a", 1)
     m.insert("b", 2)
     m.insert("a", 3)
@@ -27,7 +27,7 @@ fn main() {
     let c = m.get("c") or -1
     print(f"{a} {c} {m.len()}")
 
-    let mut big = Map[int, string]()
+    let mut big = [int, string]{}
     for i in 0..1000 { big.insert(i, f"v{i}") }
     let hit = big.get(777) or "none"
     print(f"{big.len()} {hit}")
@@ -43,7 +43,7 @@ fn main() {
     counter += 1
     print(f"{counter}")
 
-    let mut names = List[string]()
+    let mut names = [string][]
     names.push("pear")
     names.push("apple")
     names.push("fig")

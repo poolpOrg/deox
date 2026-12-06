@@ -76,7 +76,7 @@ fn whole(m: mut Machine, y: own Machine) {
 }
 
 fn moved() {
-    let mut m = Machine{ state: State.Idle, other: Noisy{ name: "o" }, inner: Inner{ field: Noisy{ name: "f" }, hits: 0 }, list: List[Noisy](), nums: List[int](), other_nums: List[int](), count: 0 }
+    let mut m = Machine{ state: State.Idle, other: Noisy{ name: "o" }, inner: Inner{ field: Noisy{ name: "f" }, hits: 0 }, list: [Noisy][], nums: [int][], other_nums: [int][], count: 0 }
     let n = m.list.get(0) or return
     m.count += 1
     eat(m)
@@ -89,7 +89,7 @@ fn element(m: mut Machine) {
     m.count += 1
     m.list.push(Noisy{ name: "more" })
     m.list[1].name = "x"
-    m.list = List[Noisy]()
+    m.list = [Noisy][]
     print(e.name)
     let f = m.list[0].name
     m.list.clear()
@@ -155,7 +155,7 @@ fn leaves(m: mut Machine) {
 
 fn local() {
     let r = {
-        let mut t = List[string]()
+        let mut t = [string][]
         t.push("a")
         t.get(0) or return  // ERROR "this value borrows from t, which is destroyed at the end of this block"
     }
@@ -228,7 +228,7 @@ fn calls(m: mut Machine) {
 fn maps(t: mut Table) {
     let row = t.rows["a"]
     t.seen.push(1)
-    t.rows["b"] = List[int]()
+    t.rows["b"] = [int][]
     t.rows.clear()
     t.rows["a"].push(1)
     print(f"{row.len()}")
@@ -236,7 +236,7 @@ fn maps(t: mut Table) {
 
 // A closure handed to a call uses what it captures.
 fn closures() {
-    let mut xs = List[Noisy]()
+    let mut xs = [Noisy][]
     xs.push(Noisy{ name: "a" })
     run(&xs, fn() => wipe(&xs))          // ERROR "this closure uses xs, which the call holds by mut"
     run(&xs, fn() => xs.len())           // ERROR "this closure uses xs, which the call holds by mut"
@@ -247,9 +247,9 @@ fn closures() {
 }
 
 fn consumed() {
-    let xs = List[Noisy]()
+    let xs = [Noisy][]
     keep(xs, fn() => xs.len())
-    let ys = List[Noisy]()
+    let ys = [Noisy][]
     drain(ys, ys[0])
 }
 

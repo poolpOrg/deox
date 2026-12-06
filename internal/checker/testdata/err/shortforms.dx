@@ -24,6 +24,6 @@ fn main() {
     let d: chan Option[int]? = None
     let w: int = c  // ERROR "cannot use a value of type chan int? as int"
     let k: int = d  // ERROR "cannot use a value of type chan Option[int]? as int"
-    let l: List[int?!] = List[int?!]()
+    let l: List[int?!] = [int?!][]
     let v: int = l  // ERROR "cannot use a value of type List[Result[int?, Error]] as int"
 }

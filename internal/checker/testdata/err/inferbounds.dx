@@ -40,7 +40,7 @@ fn first[T](xs: []T) -> T {
 }
 
 fn set_of[T](x: T) -> Set[T] {
-    let mut s = Set[T]()
+    let mut s = [T]{}
     s.insert(x.copy())
     return s
 }
@@ -66,15 +66,15 @@ pub fn bare[T](a: T, b: T) -> bool {
 fn main() {
     let c = Conn{ fd: 1 }
     let o = Opaque{ f: fn() -> int { return 1 } }
-    let bags = [Bag{ xs: List[int]() }]
+    let bags = [Bag{ xs: [int][] }]
     discard twice(c)                                // ERROR "twice asks T: copyable at inferbounds.dx:30, and Conn does not satisfy copyable"
     discard pair(Conn{ fd: 2 })                     // ERROR "pair asks T: copyable at inferbounds.dx:53, passing it to twice, which asks it at inferbounds.dx:30, and Conn does not satisfy copyable"
     discard same(o, o)                              // ERROR "same asks T: equatable at inferbounds.dx:32, and Opaque does not satisfy equatable"
     discard first(bags[..])                         // ERROR "first asks T: ordered at inferbounds.dx:37, and Bag does not satisfy ordered"
-    discard set_of(Bag{ xs: List[int]() })          // ERROR "set_of asks T: hashable at inferbounds.dx:42"
+    discard set_of(Bag{ xs: [int][] })          // ERROR "set_of asks T: hashable at inferbounds.dx:42"
     discard sum("a", "b")                           // ERROR "sum asks T: ring at inferbounds.dx:48"
     discard shown(o)                                // ERROR "shown asks T: formattable at inferbounds.dx:50"
-    let mut items = List[Opaque]()
+    let mut items = [Opaque][]
     let b = Box[Opaque]{ items: items }
     discard b.has(o)                                // ERROR "Box.has is declared only where T: equatable (its body asks T: equatable at inferbounds.dx:25)"
 }
