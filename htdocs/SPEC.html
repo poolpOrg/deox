@@ -3023,6 +3023,7 @@ with the first sentence of its documentation:</p>
 <li><code>sync</code>: Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.</li>
 <li><code>task</code>: Task scopes: tasks that end before the block that started them (docs/scopes.md).</li>
 <li><code>tensor</code>: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.</li>
+<li><code>tensor/checkpoint</code>: Checkpoints: named tensors and a few strings in one file, written and read back bit for bit (docs/tensors.md, step 23).</li>
 <li><code>tensor/device</code>: Tensors on a GPU (docs/tensors.md, "On a device"): a device.Tensor[T] is a shape and a gpu.Buffer[T] on one device, row-major and contiguous as a tensor.Tensor[T] is on the host.</li>
 <li><code>tensor/grad</code>: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").</li>
 <li><code>time</code>: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).</li>

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tensor/checkpoint · deox std</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html" aria-current="page">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav><a href="index.html">Packages</a></nav>
+<main>
+<h1>package checkpoint</h1>
+<p><code>import &quot;tensor/checkpoint&quot;</code></p>
+<p>Checkpoints: named tensors and a few strings in one file, written
+and read back bit for bit (docs/tensors.md, step 23).</p>
+<pre><code>let mut c = checkpoint.new()
+c.put(&#34;w&#34;, g.value(w))?
+c.set(&#34;epoch&#34;, &#34;12&#34;)
+checkpoint.save(&#34;model.safetensors&#34;, c)?
+
+let c = checkpoint.load(&#34;model.safetensors&#34;)?
+let w = c.tensor[f32](&#34;w&#34;)?</code></pre>
+<p>The file&#39;s layout is the one of safetensors, so that the tools that
+read that format read these files:</p>
+<pre><code>- eight bytes: n, the length of the header, little-endian;
+- n bytes: the header, a JSON object in UTF-8. Each member but one
+  is a tensor, by its name: {&#34;dtype&#34;: &#34;F32&#34;, &#34;shape&#34;: [2, 3],
+  &#34;data_offsets&#34;: [0, 24]}, the element type, the size of each
+  axis and where its bytes begin and end in what follows the
+  header. The member &#34;__metadata__&#34;, if there is one, is an object
+  of strings. The header may end in spaces, and save pads it with
+  them so that the elements begin at a multiple of eight bytes;
+- the elements of every tensor, row-major, each little-endian, one
+  tensor after another with no gap, in the order of their offsets.</code></pre>
+<p>A tensor&#39;s elements are read as F32, F64, F16 and BF16, which are
+tensor.Tensor&#39;s f32, f64, f16 and bf16. A file may hold the format&#39;s
+other types, I8 to I64, U8 to U64 and BOOL: decode checks them and
+names() and kind() show them, and tensor refuses to read them.</p>
+<p>A tape on the processor and its optimiser are put and taken whole:</p>
+<pre><code>c.put_tape(g)?                 // &#34;param.0&#34;, &#34;param.1&#34;, ...
+c.put_adam(g, opt)?            // &#34;adam.m.0&#34;, &#34;adam.v.0&#34;, ..., &#34;adam.rates&#34;
+...
+c.take_tape(&amp;g)?               // into a tape with the same parameters
+c.take_adam(g, &amp;opt)?</code></pre>
+<p>and training goes on from the bits it stopped at. A tape on a device
+puts each g.value(v).to_host() and takes with g.set_value(v,
+upload(t)), since a device&#39;s tensor is another type.</p>
+<p>decode trusts nothing of a file: a length, an offset, a shape or a
+type that does not fit what is there is an Error, never a panic.</p>
+<h2>Index</h2>
+<ul class="index">
+<li><a href="#new"><code>pub fn new() -&gt; Checkpoint</code></a></li>
+<li><a href="#decode"><code>pub fn decode(data: string) -&gt; Result[Checkpoint, Error]</code></a></li>
+<li><a href="#save"><code>pub fn save(path: string, c: Checkpoint) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#load"><code>pub fn load(path: string) -&gt; Result[Checkpoint, Error]</code></a></li>
+<li><a href="#Error"><code>pub enum Error { ... }</code></a>
+<ul>
+<li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
+</ul>
+</li>
+<li><a href="#Checkpoint"><code>pub struct Checkpoint { ... }</code></a>
+<ul>
+<li><a href="#Checkpoint.put"><code>pub fn (c: mut Checkpoint) put[T: numeric](name: string, t: tensor.Tensor[T]) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Checkpoint.set"><code>pub fn (c: mut Checkpoint) set(key: string, value: string)</code></a></li>
+<li><a href="#Checkpoint.get"><code>pub fn (c: Checkpoint) get(key: string) -&gt; string?</code></a></li>
+<li><a href="#Checkpoint.names"><code>pub fn (c: Checkpoint) names() -&gt; List[string]</code></a></li>
+<li><a href="#Checkpoint.kind"><code>pub fn (c: Checkpoint) kind(name: string) -&gt; string?</code></a></li>
+<li><a href="#Checkpoint.shape"><code>pub fn (c: Checkpoint) shape(name: string) -&gt; List[int]?</code></a></li>
+<li><a href="#Checkpoint.tensor"><code>pub fn (c: Checkpoint) tensor[T: numeric](name: string) -&gt; Result[tensor.Tensor[T], Error]</code></a></li>
+<li><a href="#Checkpoint.encode"><code>pub fn (c: Checkpoint) encode() -&gt; string</code></a></li>
+<li><a href="#Checkpoint.put_tape"><code>pub fn (c: mut Checkpoint) put_tape[T: numeric](g: grad.Tape[grad.Host[T]]) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Checkpoint.take_tape"><code>pub fn (c: Checkpoint) take_tape[T: numeric](g: mut grad.Tape[grad.Host[T]]) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Checkpoint.put_sgd"><code>pub fn (c: mut Checkpoint) put_sgd[T: numeric](g: grad.Tape[grad.Host[T]], opt: grad.Sgd[grad.Host[T]]) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Checkpoint.take_sgd"><code>pub fn (c: Checkpoint) take_sgd[T: numeric](g: grad.Tape[grad.Host[T]], opt: mut grad.Sgd[grad.Host[T]]) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Checkpoint.put_adam"><code>pub fn (c: mut Checkpoint) put_adam[T: numeric](g: grad.Tape[grad.Host[T]], opt: grad.Adam[grad.Host[T]]) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Checkpoint.take_adam"><code>pub fn (c: Checkpoint) take_adam[T: numeric](g: grad.Tape[grad.Host[T]], opt: mut grad.Adam[grad.Host[T]]) -&gt; Result[(), Error]</code></a></li>
+</ul>
+</li>
+</ul>
+<h2>Functions</h2>
+<h3 id="new"><a href="#new">fn new</a></h3>
+<pre>pub fn new() -&gt; <a href="#Checkpoint">Checkpoint</a></pre>
+<p>An empty checkpoint, to put tensors in.</p>
+<h3 id="decode"><a href="#decode">fn decode</a></h3>
+<pre>pub fn decode(data: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Checkpoint">Checkpoint</a>, <a href="#Error">Error</a>]</pre>
+<p>The checkpoint a file&#39;s bytes are. An Error for bytes that are not
+one: a length past the end, a header that is not the object the
+format asks for, a tensor whose type is unknown, whose bytes are
+not as many as its shape and type say, or whose bytes leave a gap
+or overlap another&#39;s.</p>
+<h3 id="save"><a href="#save">fn save</a></h3>
+<pre>pub fn save(path: string, c: <a href="#Checkpoint">Checkpoint</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Writes the checkpoint to a file, which is whole or not there: it is
+written beside its place and moved into it.</p>
+<h3 id="load"><a href="#load">fn load</a></h3>
+<pre>pub fn load(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Checkpoint">Checkpoint</a>, <a href="#Error">Error</a>]</pre>
+<p>The checkpoint of a file.</p>
+<h2>Types</h2>
+<h3 id="Error"><a href="#Error">enum Error</a></h3>
+<pre>pub enum Error {
+    /// The file could not be read or written.
+    Io(<a href="io.html#Error">io.Error</a>)
+    /// The bytes are not a checkpoint: what is wrong with them.
+    Format(msg: string)
+    /// The checkpoint has no tensor of that name.
+    Missing(name: string)
+    /// The tensor&#39;s elements are of another type than the one asked for.
+    Kind(name: string, has: string, want: string)
+    /// A tensor of that name is already in the checkpoint.
+    Duplicate(name: string)
+}</pre>
+<p>Why a checkpoint was not written or read.</p>
+<h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
+<div class="method">
+<pre>pub fn (e: <a href="#Error">Error</a>) message() -&gt; string</pre>
+<p>The error as one line.</p>
+</div>
+<h3 id="Checkpoint"><a href="#Checkpoint">struct Checkpoint</a></h3>
+<pre>pub struct Checkpoint {
+    // private fields omitted
+}</pre>
+<p>Named tensors, in the order of their bytes, and strings by key.</p>
+<h4 id="Checkpoint.put"><a href="#Checkpoint.put">fn (Checkpoint) put</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Checkpoint">Checkpoint</a>) put[T: numeric](name: string, t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Adds a tensor under a name, after those already there. An Error for
+a name already used, or for elements other than f32, f64, f16 and
+bf16.</p>
+</div>
+<h4 id="Checkpoint.set"><a href="#Checkpoint.set">fn (Checkpoint) set</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Checkpoint">Checkpoint</a>) set(key: string, value: string)</pre>
+<p>Sets a string of the checkpoint, replacing the one of that key.</p>
+</div>
+<h4 id="Checkpoint.get"><a href="#Checkpoint.get">fn (Checkpoint) get</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) get(key: string) -&gt; string?</pre>
+<p>The string of a key, or None.</p>
+</div>
+<h4 id="Checkpoint.names"><a href="#Checkpoint.names">fn (Checkpoint) names</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) names() -&gt; <a href="prelude.html#List">List</a>[string]</pre>
+<p>The names of the tensors, in the order of their bytes.</p>
+</div>
+<h4 id="Checkpoint.kind"><a href="#Checkpoint.kind">fn (Checkpoint) kind</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) kind(name: string) -&gt; string?</pre>
+<p>The element type of a tensor as the format names it, &#34;F32&#34;, or None
+for a name the checkpoint does not have.</p>
+</div>
+<h4 id="Checkpoint.shape"><a href="#Checkpoint.shape">fn (Checkpoint) shape</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) shape(name: string) -&gt; <a href="prelude.html#List">List</a>[int]?</pre>
+<p>The size of each axis of a tensor, or None for a name the checkpoint
+does not have.</p>
+</div>
+<h4 id="Checkpoint.tensor"><a href="#Checkpoint.tensor">fn (Checkpoint) tensor</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) tensor[T: numeric](name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="tensor.html#Tensor">tensor.Tensor</a>[T], <a href="#Error">Error</a>]</pre>
+<p>The tensor of a name, its elements as they were put. An Error for a
+name the checkpoint does not have, or whose elements are not T.</p>
+</div>
+<h4 id="Checkpoint.encode"><a href="#Checkpoint.encode">fn (Checkpoint) encode</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) encode() -&gt; string</pre>
+<p>The checkpoint as the bytes of a file.</p>
+</div>
+<h4 id="Checkpoint.put_tape"><a href="#Checkpoint.put_tape">fn (Checkpoint) put_tape</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Checkpoint">Checkpoint</a>) put_tape[T: numeric](g: <a href="tensor.grad.html#Tape">grad.Tape</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Adds the parameters of a tape on the processor, in the order they
+were made, as &#34;param.0&#34;, &#34;param.1&#34; and so on.</p>
+</div>
+<h4 id="Checkpoint.take_tape"><a href="#Checkpoint.take_tape">fn (Checkpoint) take_tape</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) take_tape[T: numeric](g: mut <a href="tensor.grad.html#Tape">grad.Tape</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Gives each parameter of a tape on the processor the value put_tape
+saved for it. The tape has the parameters of the one saved, made in
+the same order: an Error for one the checkpoint lacks, or of
+another shape or type, before any is changed.</p>
+</div>
+<h4 id="Checkpoint.put_sgd"><a href="#Checkpoint.put_sgd">fn (Checkpoint) put_sgd</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Checkpoint">Checkpoint</a>) put_sgd[T: numeric](g: <a href="tensor.grad.html#Tape">grad.Tape</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]], opt: <a href="tensor.grad.html#Sgd">grad.Sgd</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Adds what a momentum optimiser keeps: &#34;sgd.rates&#34;, its rate and its
+momentum, and the velocity of each parameter that has one, as
+&#34;sgd.velocity.0&#34; and so on, numbered as put_tape numbers them.</p>
+</div>
+<h4 id="Checkpoint.take_sgd"><a href="#Checkpoint.take_sgd">fn (Checkpoint) take_sgd</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) take_sgd[T: numeric](g: <a href="tensor.grad.html#Tape">grad.Tape</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]], opt: mut <a href="tensor.grad.html#Sgd">grad.Sgd</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Gives a momentum optimiser what put_sgd saved: its rates, and each
+parameter&#39;s velocity.</p>
+</div>
+<h4 id="Checkpoint.put_adam"><a href="#Checkpoint.put_adam">fn (Checkpoint) put_adam</a></h4>
+<div class="method">
+<pre>pub fn (c: mut <a href="#Checkpoint">Checkpoint</a>) put_adam[T: numeric](g: <a href="tensor.grad.html#Tape">grad.Tape</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]], opt: <a href="tensor.grad.html#Adam">grad.Adam</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Adds what Adam keeps: &#34;adam.rates&#34;, its rate, its two decays and
+its eps; the string &#34;adam.steps&#34;; and the two moments of each
+parameter that has them, as &#34;adam.m.0&#34; and &#34;adam.v.0&#34; and so on,
+numbered as put_tape numbers them.</p>
+</div>
+<h4 id="Checkpoint.take_adam"><a href="#Checkpoint.take_adam">fn (Checkpoint) take_adam</a></h4>
+<div class="method">
+<pre>pub fn (c: <a href="#Checkpoint">Checkpoint</a>) take_adam[T: numeric](g: <a href="tensor.grad.html#Tape">grad.Tape</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]], opt: mut <a href="tensor.grad.html#Adam">grad.Adam</a>[<a href="tensor.grad.html#Host">grad.Host</a>[T]]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<p>Gives an Adam optimiser what put_adam saved: its rates, its count
+of steps and each parameter&#39;s two moments.</p>
+</div>
+</main>
+
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

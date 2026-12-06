@@ -38,7 +38,7 @@
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; steps 22 to 26 are the plan of
 <a href="https://github.com/poolpOrg/deox/issues/965">#965</a>, training beyond
-SGD, of which step 22 is done; steps 9 to 12 added broadcasting, tensors on the GPU and a
+SGD, of which steps 22 and 23 are done; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>). It was written
 to find out what deox needs to give a machine-learning programmer
@@ -1525,7 +1525,8 @@ under both backends, and std/tensor/grad under <code>-effects</code>.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Checkpoints.</strong> <code>std/tensor/checkpoint</code> writes named tensors to
+<li>
+<p><strong>Checkpoints.</strong> <code>std/tensor/checkpoint</code> writes named tensors to
 a file and reads them back: a model's parameters, and an
 optimiser's state, which is tensors too and a few numbers. The
 format is the one of safetensors, which this page then documents
@@ -1546,7 +1547,52 @@ the tensors they say; what is saved loads bit for bit, for <code>f32</code>,
 shape or an element type is an error and not a panic; and a
 training run stopped after ten steps, saved, loaded and continued
 for ten gives the bits of twenty steps run at once, with SGD,
-momentum and Adam.</li>
+momentum and Adam.</p>
+<p><em>Done.</em> std/tensor/checkpoint. A <code>Checkpoint</code> is named tensors, in
+the order of their bytes, and strings by key: <code>c.put(name, t)</code>
+and <code>c.set(key, value)</code> fill one, <code>c.tensor[T](name)</code>, <code>c.get</code>,
+<code>names</code>, <code>kind</code> and <code>shape</code> read it, <code>encode</code> and <code>decode</code> are
+the file's bytes, and <code>save</code> and <code>load</code> the file, written beside
+its place and moved into it. The layout is in the package's
+comment, byte by byte: the header's length, the header, padded
+with spaces so that the elements begin at a multiple of eight
+bytes, and the elements. A file may hold the format's integer
+types and <code>BOOL</code>, which <code>decode</code> checks and <code>tensor</code> does not
+read. <code>decode</code> trusts nothing: a length past the end, a header
+that is not the object asked for, a type the format lacks, a
+shape whose product is not the bytes there are, or would not fit
+an <code>int</code>, and tensors that overlap or leave a gap are each an
+<code>Error</code> that says which.</p>
+<p>A tape and its optimiser are put and taken whole, on the
+processor: <code>c.put_tape(g)</code> writes the parameters as <code>param.0</code>,
+<code>param.1</code>, in the order they were made, and <code>c.take_tape(&amp;g)</code>
+gives them to a tape with the same parameters, checking every
+shape and type before it changes one; <code>put_sgd</code> and <code>put_adam</code>
+add the velocities or the two moments, numbered alike, the rates
+as an <code>F64</code> tensor, exact, and Adam's count of steps among the
+strings; <code>take_sgd</code> and <code>take_adam</code> give them back, rates
+included. For these <code>grad.Tape</code> gains <code>params()</code> and
+<code>set_value(v, a)</code>, and the optimisers <code>set_velocity</code>,
+<code>set_moments</code> and <code>set_steps</code>, where the plan wrote <code>values()</code>,
+<code>set_values()</code>, <code>state()</code> and <code>restore()</code>: one parameter at a
+time, so that a tape on a device saves through <code>to_host</code> and
+loads through <code>upload</code> with the same calls.</p>
+<p>Tested by std/tensor/checkpoint's checkpoint_test.dx: a file
+spelled out byte by byte loads as its two tensors and its string,
+and <code>encode</code> writes those bytes; NaNs with a payload, a negative
+zero, a subnormal and an infinity come back bit for bit in <code>f32</code>,
+<code>f64</code>, <code>f16</code> and <code>bf16</code>, with a tensor of no elements among them
+and a string JSON escapes; twenty files that lie, each refused by
+its message; a network trained twenty steps against one stopped
+at ten, saved, and taken by a new tape and a new optimiser made
+with other rates, the same bits, with <code>step_sgd</code>, momentum and
+Adam, and a run of nineteen steps differs, so the comparison
+sees a step; a checkpoint of another shape or type refused before
+the tape changes; and a file saved, loaded and gone. It passes
+under both backends and <code>-effects</code>. No file was read by another
+tool: checking one against the Python library is a download that
+was not asked for.</p>
+</li>
 </ol>
 <ol>
 <li><strong>A data loader.</strong> <code>std/tensor/data</code> cuts a dataset into batches:

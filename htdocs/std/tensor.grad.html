@@ -112,6 +112,8 @@ given to the backend as an element where an operation takes one.</p>
 <li><a href="#Tape.input"><code>pub fn (g: mut Tape[B]) input(value: own B.Array) -&gt; Var</code></a></li>
 <li><a href="#Tape.mark"><code>pub fn (g: Tape[B]) mark() -&gt; Mark</code></a></li>
 <li><a href="#Tape.rewind"><code>pub fn (g: mut Tape[B]) rewind(m: Mark)</code></a></li>
+<li><a href="#Tape.params"><code>pub fn (g: Tape[B]) params() -&gt; List[Var]</code></a></li>
+<li><a href="#Tape.set_value"><code>pub fn (g: mut Tape[B]) set_value(v: Var, value: own B.Array)</code></a></li>
 <li><a href="#Tape.value"><code>pub fn (g: Tape[B]) value(v: Var) -&gt; borrow B.Array</code></a></li>
 <li><a href="#Tape.grad"><code>pub fn (g: Tape[B]) grad(v: Var) -&gt; borrow B.Array</code></a></li>
 <li><a href="#Tape.step_sgd"><code>pub fn (g: mut Tape[B]) step_sgd(lr: B.Elem) -&gt; ()!</code></a></li>
@@ -187,6 +189,7 @@ given to the backend as an element where an operation takes one.</p>
 <ul>
 <li><a href="#Sgd.step"><code>pub fn (o: mut Sgd[B]) step(g: mut Tape[B]) -&gt; ()!</code></a></li>
 <li><a href="#Sgd.velocity_of"><code>pub fn (o: Sgd[B]) velocity_of(v: Var) -&gt; borrow B.Array?</code></a></li>
+<li><a href="#Sgd.set_velocity"><code>pub fn (o: mut Sgd[B]) set_velocity(v: Var, velocity: own B.Array)</code></a></li>
 </ul>
 </li>
 <li><a href="#Adam"><code>pub struct Adam[B: Backend] { ... }</code></a>
@@ -195,6 +198,8 @@ given to the backend as an element where an operation takes one.</p>
 <li><a href="#Adam.steps"><code>pub fn (o: Adam[B]) steps() -&gt; int</code></a></li>
 <li><a href="#Adam.first_moment"><code>pub fn (o: Adam[B]) first_moment(v: Var) -&gt; borrow B.Array?</code></a></li>
 <li><a href="#Adam.second_moment"><code>pub fn (o: Adam[B]) second_moment(v: Var) -&gt; borrow B.Array?</code></a></li>
+<li><a href="#Adam.set_moments"><code>pub fn (o: mut Adam[B]) set_moments(v: Var, first: own B.Array, second: own B.Array)</code></a></li>
+<li><a href="#Adam.set_steps"><code>pub fn (o: mut Adam[B]) set_steps(n: int)</code></a></li>
 </ul>
 </li>
 </ul>
@@ -336,6 +341,18 @@ mark() so that rewind keeps it.</p>
 <p>Drops the nodes after the mark, every gradient and the error kept.
 A Var of a dropped node panics if used again. Panics on a mark of
 another tape or past the nodes there are.</p>
+</div>
+<h4 id="Tape.params"><a href="#Tape.params">fn (Tape) params</a></h4>
+<div class="method">
+<pre>pub fn (g: <a href="#Tape">Tape</a>[B]) params() -&gt; <a href="prelude.html#List">List</a>[<a href="#Var">Var</a>]</pre>
+<p>The parameters, in the order they were made.</p>
+</div>
+<h4 id="Tape.set_value"><a href="#Tape.set_value">fn (Tape) set_value</a></h4>
+<div class="method">
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) set_value(v: <a href="#Var">Var</a>, value: own B.Array)</pre>
+<p>Gives a parameter another value of its shape, a checkpoint&#39;s.
+Panics for a Var that is not a parameter of this tape, or for a
+value of another shape.</p>
 </div>
 <h4 id="Tape.value"><a href="#Tape.value">fn (Tape) value</a></h4>
 <div class="method">
@@ -710,6 +727,11 @@ made the optimiser.</p>
 <p>The velocity kept for a parameter, or None before its first step
 with a momentum.</p>
 </div>
+<h4 id="Sgd.set_velocity"><a href="#Sgd.set_velocity">fn (Sgd) set_velocity</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Sgd">Sgd</a>[B]) set_velocity(v: <a href="#Var">Var</a>, velocity: own B.Array)</pre>
+<p>Gives a parameter the velocity a checkpoint kept for it.</p>
+</div>
 <h3 id="Adam"><a href="#Adam">struct Adam</a></h3>
 <pre>pub struct Adam[B: <a href="#Backend">Backend</a>] {
     /// The learning rate. A program may change it between steps.
@@ -749,6 +771,16 @@ step.</p>
 <pre>pub fn (o: <a href="#Adam">Adam</a>[B]) second_moment(v: <a href="#Var">Var</a>) -&gt; borrow B.Array?</pre>
 <p>The second moment kept for a parameter, or None before its first
 step.</p>
+</div>
+<h4 id="Adam.set_moments"><a href="#Adam.set_moments">fn (Adam) set_moments</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Adam">Adam</a>[B]) set_moments(v: <a href="#Var">Var</a>, first: own B.Array, second: own B.Array)</pre>
+<p>Gives a parameter the two moments a checkpoint kept for it.</p>
+</div>
+<h4 id="Adam.set_steps"><a href="#Adam.set_steps">fn (Adam) set_steps</a></h4>
+<div class="method">
+<pre>pub fn (o: mut <a href="#Adam">Adam</a>[B]) set_steps(n: int)</pre>
+<p>Sets the steps taken, a checkpoint&#39;s.</p>
 </div>
 </main>
 
