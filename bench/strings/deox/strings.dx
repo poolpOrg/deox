@@ -9,7 +9,7 @@ fn main() {
     for i in 0..n { buf.push(f"{i},") }
     let text = buf
     let parts = strings.split(text, ",")
-    let mut total: size = 0
+    let mut total: int = 0
     for p in parts { total += p.len() }
     let joined = strings.join(parts, ";")
     let upper = strings.to_upper(joined)

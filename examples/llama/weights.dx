@@ -11,11 +11,11 @@ const Q8_0: u32 = 8
 
 // Q8_0 stores a row in blocks of 32 values: an f16 scale and 32 i8s,
 // each value the scale times its i8.
-const BLOCK: size = 32
+const BLOCK: int = 32
 
 struct Q8 {
-    rows: size
-    cols: size
+    rows: int
+    cols: int
     // A scale per block, rows * cols / 32 of them, row by row.
     scales: List[f32]
     quants: List[i8]
@@ -35,13 +35,13 @@ fn (g: Gguf) info(name: string) -> Result[TensorInfo, string] {
 
 // The rows of a tensor, the product of every dim past the first, and
 // its columns, the first.
-fn shape2(t: TensorInfo) -> (size, size) {
-    let mut rows: size = 1
+fn shape2(t: TensorInfo) -> (int, int) {
+    let mut rows: int = 1
     for i in 1..t.dims.len() { rows *= t.dims[i] }
     return (rows, if t.dims.len() == 0 { 1 } else { t.dims[0] })
 }
 
-fn (g: Gguf) span(name: string, t: TensorInfo, n: size) -> Result[size, string] {
+fn (g: Gguf) span(name: string, t: TensorInfo, n: int) -> Result[int, string] {
     let at = g.data + t.offset
     if at > g.file.len() || n > g.file.len() - at {
         return Err(f"tensor {name} runs past the end of the file")
@@ -94,7 +94,7 @@ fn (g: Gguf) weight(name: string) -> Result[Weight, string] {
     return Ok(Dense(tensor.from_list(g.floats(name)?, [rows, cols])))
 }
 
-fn (q: Q8) row(r: size) -> List[f32] {
+fn (q: Q8) row(r: int) -> List[f32] {
     let mut out = List[f32].with_capacity(q.cols)
     let nb = q.cols / BLOCK
     for b in 0..nb {
@@ -104,7 +104,7 @@ fn (q: Q8) row(r: size) -> List[f32] {
     return out
 }
 
-fn (w: Weight) rows() -> size {
+fn (w: Weight) rows() -> int {
     return match w {
         Dense(t)     => t.shape()[0]
         Quantized(q) => q.rows
@@ -112,7 +112,7 @@ fn (w: Weight) rows() -> size {
 }
 
 // Row r, the embedding of token r.
-fn (w: Weight) row(r: size) -> List[f32] {
+fn (w: Weight) row(r: int) -> List[f32] {
     return match w {
         Dense(t)     => {
             let n = t.shape()[1]

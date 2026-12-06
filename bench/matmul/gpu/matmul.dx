@@ -11,7 +11,7 @@ import "strings"
 import "tensor"
 import "time"
 
-@kernel(workgroup: 256) fn matmul(i: size, n: size, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
+@kernel(workgroup: 256) fn matmul(i: int, n: int, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
     let l = gpu.local_index()
     let g = gpu.group_index()
     let blocks = n / 16
@@ -23,7 +23,7 @@ import "time"
         tb[l] = b[(t * 16 + l / 16) * n + col]
         gpu.barrier()
         for k in 0..16 {
-            let kk = k as size
+            let kk = k as int
             acc = acc + ta[(l / 16) * 16 + kk] * tb[kk * 16 + l % 16]
         }
         gpu.barrier()
@@ -31,7 +31,7 @@ import "time"
     out[i] = acc
 }
 
-fn noise(n: size, seed: u64) -> List[f32] {
+fn noise(n: int, seed: u64) -> List[f32] {
     let mut s = seed
     let mut out = List[f32].with_capacity(n)
     for _ in 0..n {
@@ -43,7 +43,7 @@ fn noise(n: size, seed: u64) -> List[f32] {
 
 // The kernel on dev: its product, row by row, and the milliseconds of
 // the best of three dispatches.
-fn on(dev: gpu.Device, n: size, a: List[f32], b: List[f32]) -> Result[(List[f32], f64), gpu.Error] {
+fn on(dev: gpu.Device, n: int, a: List[f32], b: List[f32]) -> Result[(List[f32], f64), gpu.Error] {
     let ba = dev.upload(a[..])?
     let bb = dev.upload(b[..])?
     let mut out = dev.zeroed[f32](n * n)?
@@ -68,7 +68,7 @@ fn on(dev: gpu.Device, n: size, a: List[f32], b: List[f32]) -> Result[(List[f32]
 
 fn main() -> Result[(), gpu.Error] {
     let args = os.args()
-    let n = (strings.parse_int(args.get(1) or "1024") or 1024) as size
+    let n = (strings.parse_int(args.get(1) or "1024") or 1024) as int
     if n % 16 != 0 { panic("n is a multiple of 16") }
     let a = noise(n * n, 1)
     let b = noise(n * n, 2)
