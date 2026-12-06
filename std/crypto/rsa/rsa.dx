@@ -177,7 +177,7 @@ pub fn public_from_pem(text: string) -> Result[PublicKey, pkey.Error] {
 
 // A positive INTEGER of big-endian bytes.
 fn integer(bytes: string) -> string {
-    let mut from: size = 0
+    let mut from: int = 0
     while from + 1 < bytes.len() && bytes[from] == 0 { from += 1 }
     let body = bytes[from..]
     if body.len() == 0 { return pkey.der(0x02, "\x00") }
@@ -242,7 +242,7 @@ pub fn (k: PublicKey) bits() -> Result[int, pkey.Error] {
 
 /// The size in bytes of a signature and of a ciphertext under the
 /// key.
-pub fn (k: PublicKey) size() -> Result[size, pkey.Error] {
+pub fn (k: PublicKey) size() -> Result[int, pkey.Error] {
     return Ok(k.modulus()?.len())
 }
 
