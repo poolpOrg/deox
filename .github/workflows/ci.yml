@@ -1005,7 +1005,7 @@ jobs:
         if: ${{ !cancelled() }}
         # Not a test: what a panic looks like here, for the log.
         run: |
-          printf 'fn boom(n: int) -> int {\n    if n == 0 { panic("boom") }\n    return boom(n - 1) + 1\n}\n\nfn main() {\n    print(f"{boom(3)}")\n}\n' > boom.dx
+          printf 'fn boom(n: int) -> int {\n    if n == 0 { panic("boom") }\n    return boom(n - 1) + 1\n}\n\nfn main() {\n    println(f"{boom(3)}")\n}\n' > boom.dx
           ./deox.exe build -o boom.exe boom.dx
           status=0; ./boom.exe || status=$?
           echo "exit status $status"
