@@ -126,7 +126,7 @@ fn (l: Lru[K, V]) find(k: K) -&gt; ref mut Node[K, V]? =&gt; Some((l.index.get(k
 fn (l: mut Lru[K, V]) get(k: K) -&gt; V? {
     let node = l.find(k) or return None
     l.unlink(node)
-    let value = node.value.copy()
+    let value = node.value
     l.push_front(node)
     return Some(value)
 }
@@ -139,7 +139,7 @@ fn (l: mut Lru[K, V]) put(k: own K, v: own V) {
         return
     }
     if l.index.len() &gt;= l.cap { l.evict() }
-    let node = ref mut Node[K, V]{ key: k.copy(), value: v, next: None, prev: None }
+    let node = ref mut Node[K, V]{ key: k, value: v, next: None, prev: None }
     l.index.insert(k, node.copy())
     l.push_front(node)
 }
@@ -164,7 +164,7 @@ fn (l: Lru[K, V]) keys() -&gt; List[K] {
     let mut out = [K][]
     let mut at = l.newest.copy()
     while let Some(node) = own at {
-        out.push(node.key.copy())
+        out.push(node.key)
         at = node.next.copy()
     }
     return out
@@ -175,7 +175,7 @@ struct Unbounded[K: hashable + equatable + copyable, V: copyable] : Cache {
     entries: Map[K, V]
 }
 
-fn (u: mut Unbounded[K, V]) get(k: K) -&gt; V? =&gt; Some((u.entries.get(k) or return None).copy())
+fn (u: mut Unbounded[K, V]) get(k: K) -&gt; V? =&gt; Some((u.entries.get(k) or return None))
 
 fn (u: mut Unbounded[K, V]) put(k: own K, v: own V) =&gt; u.entries.insert(k, v)
 
@@ -198,7 +198,7 @@ fn replay[C: Cache](cache: mut C, ops: List[Op]) -&gt; string where C.Key == str
                 Some(_) =&gt; hits += 1
                 None    =&gt; misses += 1
             }
-            Put(key, value) =&gt; cache.put(key.copy(), value.copy())
+            Put(key, value) =&gt; cache.put(key, value)
         }
     }
     return f"{hits} hits, {misses} misses, {cache.evictions()} evictions, {cache.len()} entries"
@@ -213,9 +213,9 @@ fn parse_trace(text: string) -&gt; Result[List[Op], string] {
         if words.len() == 0 { continue }
         let verb = words.get(0) or ""
         if verb == "get" &amp;&amp; words.len() == 2 {
-            ops.push(Get(key: (words.get(1) or "").copy()))
+            ops.push(Get(key: (words.get(1) or "")))
         } else if verb == "put" &amp;&amp; words.len() == 3 {
-            ops.push(Put(key: (words.get(1) or "").copy(), value: (words.get(2) or "").copy()))
+            ops.push(Put(key: (words.get(1) or ""), value: (words.get(2) or "")))
         } else {
             return Err(f"line {i + 1}: want `get KEY` or `put KEY VALUE`, found `{line}`")
         }
@@ -269,11 +269,11 @@ fn (t: Trie[V]) get(key: string) -&gt; borrow V? {
 
 // collect appends every key at or below a node, in order.
 fn (t: Trie[V]) collect(at: int, path: mut string, out: mut List[string]) {
-    if let Some(_) = t.nodes[at].value { out.push(path.copy()) }
+    if let Some(_) = t.nodes[at].value { out.push(path) }
     let mut kids = [(u8, int)][]
     t.nodes[at].kids.each(fn(byte, kid) { kids.push((byte, kid)) })
     for (byte, kid) in kids {
-        let mut longer = path.copy()
+        let mut longer = path
         longer.push_byte(byte)
         t.collect(kid, &amp;longer, &amp;out)
     }
