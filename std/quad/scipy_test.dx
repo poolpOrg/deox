@@ -20,40 +20,40 @@ import "strings"
 @embed("testdata/scipy/quad.txt") let quad_txt: string
 
 // The integrands of quad.py's F, the same way.
-fn integrand(name: string) -> fn(f64) -> f64 {
-    if name == "poly" { return fn(x: f64) => x * x * x * x - 2.0 * x }
-    if name == "exp" { return fn(x: f64) => math.exp(x) }
-    if name == "osc" { return fn(x: f64) => math.cos(30.0 * x) }
-    if name == "peak" { return fn(x: f64) => 1.0 / ((x - 0.3) * (x - 0.3) + 1e-4) }
-    if name == "invsqrt" { return fn(x: f64) => 1.0 / math.sqrt(x) }
-    if name == "log" { return fn(x: f64) => math.log(x) }
-    if name == "pow09" { return fn(x: f64) => math.pow(x, -0.9) }
-    if name == "pow099" { return fn(x: f64) => math.pow(x, -0.99) }
-    if name == "pow15" { return fn(x: f64) => math.pow(x, -1.5) }
-    if name == "gauss" { return fn(x: f64) => math.exp(-x * x) }
-    if name == "lorentz" { return fn(x: f64) => 1.0 / (1.0 + x * x) }
-    if name == "decay" { return fn(x: f64) => math.exp(-x) }
-    if name == "square" { return fn(x: f64) => x * x }
-    if name == "inv" { return fn(x: f64) => 1.0 / x }
-    if name == "heavy" { return fn(x: f64) => 1.0 / math.abs(x - 1.0 / 3.0) }
+fn integrand(name: string) -> fn(float) -> float {
+    if name == "poly" { return fn(x: float) => x * x * x * x - 2.0 * x }
+    if name == "exp" { return fn(x: float) => math.exp(x) }
+    if name == "osc" { return fn(x: float) => math.cos(30.0 * x) }
+    if name == "peak" { return fn(x: float) => 1.0 / ((x - 0.3) * (x - 0.3) + 1e-4) }
+    if name == "invsqrt" { return fn(x: float) => 1.0 / math.sqrt(x) }
+    if name == "log" { return fn(x: float) => math.log(x) }
+    if name == "pow09" { return fn(x: float) => math.pow(x, -0.9) }
+    if name == "pow099" { return fn(x: float) => math.pow(x, -0.99) }
+    if name == "pow15" { return fn(x: float) => math.pow(x, -1.5) }
+    if name == "gauss" { return fn(x: float) => math.exp(-x * x) }
+    if name == "lorentz" { return fn(x: float) => 1.0 / (1.0 + x * x) }
+    if name == "decay" { return fn(x: float) => math.exp(-x) }
+    if name == "square" { return fn(x: float) => x * x }
+    if name == "inv" { return fn(x: float) => 1.0 / x }
+    if name == "heavy" { return fn(x: float) => 1.0 / math.abs(x - 1.0 / 3.0) }
     panic(f"quad.txt: no integrand {name}")
 }
 
 // The sweep's families of quad.py's family(), the same way.
-fn family(name: string, p: f64) -> fn(f64) -> f64 {
-    if name == "pow" { return fn(x: f64) => math.pow(x, p) }
-    if name == "logpow" { return fn(x: f64) => math.pow(x, p) * math.log(x) }
-    if name == "osc" { return fn(x: f64) => math.cos(p * x) }
-    if name == "sym" { return fn(x: f64) => math.cos(p * (x - 0.5)) }
-    if name == "peak" { return fn(x: f64) => 1.0 / ((x - p) * (x - p) + 1e-4) }
-    if name == "invabs" { return fn(x: f64) => 1.0 / math.sqrt(math.abs(x - p)) }
-    if name == "decay" { return fn(x: f64) => math.exp(-p * x) / math.sqrt(x) }
-    if name == "lorentz" { return fn(x: f64) => 1.0 / (1.0 + (p * x) * (p * x)) }
-    if name == "sinc" { return fn(x: f64) => math.sin(p * x) / x }
+fn family(name: string, p: float) -> fn(float) -> float {
+    if name == "pow" { return fn(x: float) => math.pow(x, p) }
+    if name == "logpow" { return fn(x: float) => math.pow(x, p) * math.log(x) }
+    if name == "osc" { return fn(x: float) => math.cos(p * x) }
+    if name == "sym" { return fn(x: float) => math.cos(p * (x - 0.5)) }
+    if name == "peak" { return fn(x: float) => 1.0 / ((x - p) * (x - p) + 1e-4) }
+    if name == "invabs" { return fn(x: float) => 1.0 / math.sqrt(math.abs(x - p)) }
+    if name == "decay" { return fn(x: float) => math.exp(-p * x) / math.sqrt(x) }
+    if name == "lorentz" { return fn(x: float) => 1.0 / (1.0 + (p * x) * (p * x)) }
+    if name == "sinc" { return fn(x: float) => math.sin(p * x) / x }
     panic(f"quad.txt: no family {name}")
 }
 
-fn num(s: string) -> f64 {
+fn num(s: string) -> float {
     if s == "inf" { return math.inf() }
     if s == "-inf" { return -math.inf() }
     return strings.parse_float(s) or panic(f"quad.txt: not a number: {s}")
@@ -69,12 +69,12 @@ fn hash_of(s: string) -> u64 {
 fn count(s: string) -> int => (strings.parse_int(s) or panic(f"quad.txt: not a count: {s}")) as int
 
 // Within rel of the larger, or abs.
-fn near(got: f64, want: f64, rel: f64, abs: f64) -> bool {
+fn near(got: float, want: float, rel: float, abs: float) -> bool {
     return math.abs(got - want) <= math.fmax(abs, rel * math.fmax(math.abs(got), math.abs(want)))
 }
 
 // splitmix64's finalizer of an f64's bits, as quad.py's mix.
-fn mix(v: f64) -> u64 {
+fn mix(v: float) -> u64 {
     let mut z = u64.wrapping_add(f64.to_bits(v), 0x9E3779B97F4A7C15)
     z = u64.wrapping_mul(z ^ (z >> 30), 0xBF58476D1CE4E5B9)
     z = u64.wrapping_mul(z ^ (z >> 27), 0x94D049BB133111EB)
@@ -82,9 +82,9 @@ fn mix(v: f64) -> u64 {
 }
 
 // quad of f, and the sum mod 2^64 of mix() of every value f gave.
-fn hashed(f: fn(f64) -> f64, a: f64, b: f64, opts: Options) -> ((f64, f64, int, int, int), u64) {
+fn hashed(f: fn(float) -> float, a: float, b: float, opts: Options) -> ((float, float, int, int, int), u64) {
     let mut h: u64 = 0
-    let r = quad(fn(x: f64) -> f64 {
+    let r = quad(fn(x: float) -> float {
         let y = f(x)
         h = u64.wrapping_add(h, mix(y))
         return y
@@ -105,7 +105,7 @@ fn rounding(a: int, b: int) -> bool {
 // got against SciPy's: exactly where the integrand's values were
 // SciPy's bit for bit (same), and otherwise the outcome, or two that
 // rounding decides, and both values within their estimates.
-fn against(what: string, got: (f64, f64, int, int, int), same: bool, v: f64, e: f64, evals: int, pieces: int, ier: int) {
+fn against(what: string, got: (float, float, int, int, int), same: bool, v: float, e: float, evals: int, pieces: int, ier: int) {
     if same {
         assert(got.2 == ier, f"{what}: ier {got.2}, and SciPy's {ier}")
         assert(near(got.0, v, 1e-13, 1e-15), f"{what}: {got.0}, and SciPy's {v}")
@@ -122,7 +122,7 @@ fn against(what: string, got: (f64, f64, int, int, int), same: bool, v: f64, e: 
 }
 
 // The estimate and QUADPACK's ier of a result, 0 for Ok.
-fn outcome(r: Quad!) -> (f64, f64, int, int, int) {
+fn outcome(r: Quad!) -> (float, float, int, int, int) {
     match r {
         Ok(q)                         => return (q.value, q.error, 0, q.evals, q.intervals)
         Err(Error.Subdivisions(v, e)) => return (v, e, 1, 0, 0)
@@ -164,7 +164,7 @@ fn outcome(r: Quad!) -> (f64, f64, int, int, int) {
         } else if w[0] == "exact" {
             let x = num(w[1])
             // The error estimate bounds the error, or rounding does.
-            assert(math.abs(got.0 - x) <= math.fmax(got.1, 4.0 * f64.epsilon * math.abs(x)), f"{name}: {got.0}, {math.abs(got.0 - x)} from {x}, over the estimate {got.1}")
+            assert(math.abs(got.0 - x) <= math.fmax(got.1, 4.0 * float.epsilon * math.abs(x)), f"{name}: {got.0}, {math.abs(got.0 - x)} from {x}, over the estimate {got.1}")
         }
     }
     assert(cases == 26, f"{cases} cases in quad.txt")
@@ -207,7 +207,7 @@ fn outcome(r: Quad!) -> (f64, f64, int, int, int) {
             assert(w.len() == n + 1, f"rule {n}: {w.len() - 1} numbers")
             for i in 0..n {
                 let want = num(w[i + 1])
-                assert(near(got[i], want, 4.0 * f64.epsilon, 2.0 * f64.epsilon), f"rule {n}: {w[0]}[{i}] is {got[i]}, and SciPy's {want}")
+                assert(near(got[i], want, 4.0 * float.epsilon, 2.0 * float.epsilon), f"rule {n}: {w[0]}[{i}] is {got[i]}, and SciPy's {want}")
             }
         } else if w[0] == "fixed" {
             let f = integrand(w[1])

@@ -12,31 +12,31 @@ pub struct OptionsIn[U: unit, T: unit] {
     /// The method, `Method.Dopri5` by default.
     pub method: Method
     /// The relative tolerance, a plain number, 1e-3 by default.
-    pub rtol: f64
+    pub rtol: float
     /// The absolute tolerance, in the state's unit.
-    pub atol: f64[U]
+    pub atol: float[U]
     /// The largest step, infinity by default.
-    pub max_step: f64[T]
+    pub max_step: float[T]
     /// The most steps a solve takes, 100000 by default.
     pub max_steps: int
     /// Keep each step's interpolant, for `SolutionIn.at`.
     pub dense: bool
     /// The times to report the states at, in place of each step's.
-    pub t_eval: List[f64[T]]
+    pub t_eval: List[float[T]]
 }
 
 /// The default options with this absolute tolerance, whose unit is the
 /// state's; the time's unit is written, `ode.options_in[si.m, si.s](1e-9 * si.m)`,
 /// or taken from where the options are passed.
-pub fn options_in[U: unit, T: unit](atol: f64[U]) -> OptionsIn[U, T] {
+pub fn options_in[U: unit, T: unit](atol: float[U]) -> OptionsIn[U, T] {
     return OptionsIn[U, T]{
         method: Method.Dopri5,
         rtol: 1e-3,
         atol: atol,
-        max_step: math.inf() as f64[T],
+        max_step: math.inf() as float[T],
         max_steps: 100000,
         dense: false,
-        t_eval: [f64[T]][],
+        t_eval: [float[T]][],
     }
 }
 
@@ -48,7 +48,7 @@ pub fn (o: own OptionsIn[U, T]) radau() -> OptionsIn[U, T] {
 }
 
 /// The options with this relative tolerance.
-pub fn (o: own OptionsIn[U, T]) with_rtol(rtol: f64) -> OptionsIn[U, T] {
+pub fn (o: own OptionsIn[U, T]) with_rtol(rtol: float) -> OptionsIn[U, T] {
     let mut p = o
     p.rtol = rtol
     return p
@@ -64,24 +64,24 @@ pub fn (o: own OptionsIn[U, T]) dense_output() -> OptionsIn[U, T] {
 /// The result of a solve with units.
 pub struct SolutionIn[U: unit, T: unit] {
     inner: Solution
-    ts: List[f64[T]]
-    ys: List[f64[U]]
+    ts: List[float[T]]
+    ys: List[float[U]]
 }
 
 /// The number of times reported.
 pub fn (s: SolutionIn[U, T]) len() -> int => s.ts.len()
 
 /// The i-th time.
-pub fn (s: SolutionIn[U, T]) t(i: int) -> f64[T] => s.ts[i]
+pub fn (s: SolutionIn[U, T]) t(i: int) -> float[T] => s.ts[i]
 
 /// The state at the i-th time.
-pub fn (s: SolutionIn[U, T]) y(i: int) -> borrow []f64[U] {
+pub fn (s: SolutionIn[U, T]) y(i: int) -> borrow []float[U] {
     let n = s.inner.n
     return s.ys[i * n..(i + 1) * n]
 }
 
 /// The state at the last time.
-pub fn (s: SolutionIn[U, T]) last() -> borrow []f64[U] {
+pub fn (s: SolutionIn[U, T]) last() -> borrow []float[U] {
     let n = s.inner.n
     let i = s.ts.len() - 1
     return s.ys[i * n..(i + 1) * n]
@@ -92,10 +92,10 @@ pub fn (s: SolutionIn[U, T]) stats() -> Stats => s.inner.stats
 
 /// Writes the state at t into out, from the interpolants; it panics
 /// unless the solve kept them.
-pub fn (s: SolutionIn[U, T]) at(t: f64[T], out: mut []f64[U]) {
-    let mut plain = List[f64].filled(s.inner.n, 0.0)
-    s.inner.at(t as f64, &plain[..])
-    for i in 0..s.inner.n { out[i] = plain[i] as f64[U] }
+pub fn (s: SolutionIn[U, T]) at(t: float[T], out: mut []float[U]) {
+    let mut plain = List[float].filled(s.inner.n, 0.0)
+    s.inner.at(t as float, &plain[..])
+    for i in 0..s.inner.n { out[i] = plain[i] as float[U] }
 }
 
 /// Solves dy/dt = f(t, y) as `solve` does, over a state in the unit U
@@ -115,30 +115,30 @@ pub fn (s: SolutionIn[U, T]) at(t: f64[T], out: mut []f64[U]) {
 ///     let want = 10.0 * si.m - 0.5 * si.g0 * (1.0 * si.s) * (1.0 * si.s)
 ///     assert(math.abs((sol.last()[0] - want) as f64) < 1e-9, "the height after a second")
 pub fn solve_in[U: unit, T: unit](
-    f: fn(f64[T], []f64[U], mut []f64[U / T]), t0: f64[T], t1: f64[T],
-    y0: []f64[U], opts: OptionsIn[U, T],
+    f: fn(float[T], []float[U], mut []float[U / T]), t0: float[T], t1: float[T],
+    y0: []float[U], opts: OptionsIn[U, T],
 ) -> SolutionIn[U, T]! {
     let n = y0.len()
-    let mut yu = List[f64[U]].filled(n, 0.0)
-    let mut du = List[f64[U / T]].filled(n, 0.0)
-    let mut plain = List[f64].filled(n, 0.0)
-    for i in 0..n { plain[i] = y0[i] as f64 }
+    let mut yu = List[float[U]].filled(n, 0.0)
+    let mut du = List[float[U / T]].filled(n, 0.0)
+    let mut plain = List[float].filled(n, 0.0)
+    for i in 0..n { plain[i] = y0[i] as float }
     let mut o = options()
     o.method = opts.method
     o.rtol = opts.rtol
-    o.atol = opts.atol as f64
-    o.max_step = opts.max_step as f64
+    o.atol = opts.atol as float
+    o.max_step = opts.max_step as float
     o.max_steps = opts.max_steps
     o.dense = opts.dense
-    for te in opts.t_eval { o.t_eval.push(te as f64) }
-    let sol = solve(fn(t: f64, y: []f64, dy: mut []f64) {
-        for i in 0..n { yu[i] = y[i] as f64[U] }
-        f(t as f64[T], yu[..], &du[..])
-        for i in 0..n { dy[i] = du[i] as f64 }
-    }, t0 as f64, t1 as f64, plain[..], o)?
-    let mut ts = List[f64[T]].with_capacity(sol.ts.len())
-    for t in sol.ts { ts.push(t as f64[T]) }
-    let mut ys = List[f64[U]].with_capacity(sol.ys.len())
-    for y in sol.ys { ys.push(y as f64[U]) }
+    for te in opts.t_eval { o.t_eval.push(te as float) }
+    let sol = solve(fn(t: float, y: []float, dy: mut []float) {
+        for i in 0..n { yu[i] = y[i] as float[U] }
+        f(t as float[T], yu[..], &du[..])
+        for i in 0..n { dy[i] = du[i] as float }
+    }, t0 as float, t1 as float, plain[..], o)?
+    let mut ts = List[float[T]].with_capacity(sol.ts.len())
+    for t in sol.ts { ts.push(t as float[T]) }
+    let mut ys = List[float[U]].with_capacity(sol.ys.len())
+    for y in sol.ys { ys.push(y as float[U]) }
     return Ok(SolutionIn[U, T]{ inner: sol, ts: ts, ys: ys })
 }

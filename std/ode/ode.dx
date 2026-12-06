@@ -36,11 +36,11 @@ pub enum Method {
 pub enum Error {
     /// The step size fell below what an f64 can step from t: the
     /// problem may be stiff, or singular at t.
-    StepTooSmall(t: f64, h: f64)
+    StepTooSmall(t: float, h: float)
     /// More steps than `Options.max_steps` were taken, reaching t.
-    TooManySteps(t: f64, n: int)
+    TooManySteps(t: float, n: int)
     /// f wrote a NaN or an infinity at t.
-    NotFinite(t: f64)
+    NotFinite(t: float)
     /// The arguments are not a problem: a negative tolerance, an
     /// `atol_each` of the wrong length, a `t_eval` outside the span.
     BadInput(msg: string)
@@ -76,27 +76,27 @@ pub struct Options {
     /// The method, `Method.Dopri5` by default.
     pub method: Method
     /// The relative tolerance, 1e-3 by default.
-    pub rtol: f64
+    pub rtol: float
     /// The absolute tolerance of every component, 1e-6 by default.
-    pub atol: f64
+    pub atol: float
     /// One absolute tolerance per component, if not empty.
-    pub atol_each: List[f64]
+    pub atol_each: List[float]
     /// The largest step, infinity by default.
-    pub max_step: f64
+    pub max_step: float
     /// The most steps a solve takes, 100000 by default.
     pub max_steps: int
     /// The first step's size, chosen by Hairer's rule if 0.
-    pub first_step: f64
+    pub first_step: float
     /// Keep each step's interpolant, for `Solution.at`.
     pub dense: bool
     /// The times to report the states at, in order, in place of each
     /// step's; from the interpolants.
-    pub t_eval: List[f64]
+    pub t_eval: List[float]
     /// The pattern of the Jacobian, for BDF: its values are ignored. A
     /// Jacobian the program gives writes the pattern's elements in its
     /// CSR order; without one, they are found by differences in groups
     /// of columns that share no row.
-    pub jac_pattern: sparse.Csr[f64]?
+    pub jac_pattern: sparse.Csr[float]?
 }
 
 /// The default options: Dormand–Prince, rtol 1e-3, atol 1e-6.
@@ -105,12 +105,12 @@ pub fn options() -> Options {
         method: Method.Dopri5,
         rtol: 1e-3,
         atol: 1e-6,
-        atol_each: [f64][],
+        atol_each: [float][],
         max_step: math.inf(),
         max_steps: 100000,
         first_step: 0.0,
         dense: false,
-        t_eval: [f64][],
+        t_eval: [float][],
         jac_pattern: None,
     }
 }
@@ -123,7 +123,7 @@ pub fn (o: own Options) bdf() -> Options {
 }
 
 /// The options with BDF's Jacobian sparse, of pattern's pattern.
-pub fn (o: own Options) sparse_jac(pattern: own sparse.Csr[f64]) -> Options {
+pub fn (o: own Options) sparse_jac(pattern: own sparse.Csr[float]) -> Options {
     let mut p = o
     p.jac_pattern = Some(pattern)
     return p
@@ -137,7 +137,7 @@ pub fn (o: own Options) radau() -> Options {
 }
 
 /// The options with these tolerances.
-pub fn (o: own Options) tol(rtol: f64, atol: f64) -> Options {
+pub fn (o: own Options) tol(rtol: float, atol: float) -> Options {
     let mut p = o
     p.rtol = rtol
     p.atol = atol
@@ -152,7 +152,7 @@ pub fn (o: own Options) dense_output() -> Options {
 }
 
 /// The options with the states reported at these times.
-pub fn (o: own Options) at_times(ts: []f64) -> Options {
+pub fn (o: own Options) at_times(ts: []float) -> Options {
     let mut p = o
     p.t_eval.clear()
     for t in ts { p.t_eval.push(t) }
@@ -160,7 +160,7 @@ pub fn (o: own Options) at_times(ts: []f64) -> Options {
 }
 
 /// The options with this largest step.
-pub fn (o: own Options) with_max_step(h: f64) -> Options {
+pub fn (o: own Options) with_max_step(h: float) -> Options {
     let mut p = o
     p.max_step = h
     return p
@@ -170,12 +170,12 @@ pub fn (o: own Options) with_max_step(h: f64) -> Options {
 /// with `Options.dense` the interpolants.
 pub struct Solution {
     n: int
-    ts: List[f64]
-    ys: List[f64]
+    ts: List[float]
+    ys: List[float]
     /// What the solve cost.
     pub stats: Stats
     order: int
-    pieces: List[f64]
+    pieces: List[float]
 }
 
 /// The number of times reported: t0 and each step, or `t_eval`'s.
@@ -185,13 +185,13 @@ pub fn (s: Solution) len() -> int => s.ts.len()
 pub fn (s: Solution) dim() -> int => s.n
 
 /// The i-th time.
-pub fn (s: Solution) t(i: int) -> f64 => s.ts[i]
+pub fn (s: Solution) t(i: int) -> float => s.ts[i]
 
 /// The state at the i-th time.
-pub fn (s: Solution) y(i: int) -> borrow []f64 => s.ys[i * s.n..(i + 1) * s.n]
+pub fn (s: Solution) y(i: int) -> borrow []float => s.ys[i * s.n..(i + 1) * s.n]
 
 /// The state at the last time.
-pub fn (s: Solution) last() -> borrow []f64 {
+pub fn (s: Solution) last() -> borrow []float {
     let i = s.ts.len() - 1
     return s.ys[i * s.n..(i + 1) * s.n]
 }
@@ -199,7 +199,7 @@ pub fn (s: Solution) last() -> borrow []f64 {
 /// Writes the state at t, any time in the span, into out, from the
 /// interpolant of the step that holds t. It panics unless the solve
 /// kept them, `Options.dense`.
-pub fn (s: Solution) at(t: f64, out: mut []f64) {
+pub fn (s: Solution) at(t: float, out: mut []float) {
     assert(s.order > 0, "ode: Solution.at needs Options.dense")
     piece_eval(s.pieces[..], s.n, s.order, t, &out)
 }
@@ -209,7 +209,7 @@ pub fn (s: Solution) at(t: f64, out: mut []f64) {
 // x = (t - t_old) / h.
 fn piece_len(n: int, order: int) -> int => 2 + n + n * order
 
-fn piece_eval(pieces: []f64, n: int, order: int, t: f64, out: mut []f64) {
+fn piece_eval(pieces: []float, n: int, order: int, t: float, out: mut []float) {
     let w = piece_len(n, order)
     let count = pieces.len() / w
     assert(count > 0, "ode: Solution.at: no steps")
@@ -243,61 +243,61 @@ fn piece_eval(pieces: []f64, n: int, order: int, t: f64, out: mut []f64) {
 struct Core {
     method: Method
     n: int
-    t: f64
-    t_bound: f64
-    dir: f64
-    y: List[f64]
-    fy: List[f64]
-    h_abs: f64
-    rtol: f64
-    atol: List[f64]
-    max_step: f64
+    t: float
+    t_bound: float
+    dir: float
+    y: List[float]
+    fy: List[float]
+    h_abs: float
+    rtol: float
+    atol: List[float]
+    max_step: float
     stats: Stats
-    t_old: f64
-    y_old: List[f64]
-    q: List[f64]
+    t_old: float
+    y_old: List[float]
+    q: List[float]
     stepped: bool
     // Dormand–Prince
-    k: List[f64]
-    y_new: List[f64]
-    tmp: List[f64]
+    k: List[float]
+    y_new: List[float]
+    tmp: List[float]
     // Radau
     has_jac: bool
-    jac: List[f64]
+    jac: List[float]
     current_jac: bool
     have_lu: bool
-    lu_re: List[f64]
+    lu_re: List[float]
     piv_re: List[int]
-    lu_c_re: List[f64]
-    lu_c_im: List[f64]
+    lu_c_re: List[float]
+    lu_c_im: List[float]
     piv_c: List[int]
     have_h_old: bool
-    h_abs_old: f64
+    h_abs_old: float
     have_err_old: bool
-    err_old: f64
-    newton_tol: f64
-    z: List[f64]
-    w: List[f64]
-    dw: List[f64]
-    ff: List[f64]
-    vre: List[f64]
-    vim: List[f64]
-    sc: List[f64]
+    err_old: float
+    newton_tol: float
+    z: List[float]
+    w: List[float]
+    dw: List[float]
+    ff: List[float]
+    vre: List[float]
+    vim: List[float]
+    sc: List[float]
     // BDF
-    dd: List[f64]
+    dd: List[float]
     order: int
     n_eq: int
-    q0: List[f64]
-    yp: List[f64]
-    psi: List[f64]
-    dvec: List[f64]
-    dy: List[f64]
-    fb: List[f64]
+    q0: List[float]
+    yp: List[float]
+    psi: List[float]
+    dvec: List[float]
+    dy: List[float]
+    fb: List[float]
     lu_bad: bool
     sparse: bool
     jptr: List[int]
     jidx: List[int]
-    jval: List[f64]
+    jval: List[float]
     mptr: List[int]
     midx: List[int]
     mmap: List[int]
@@ -314,39 +314,39 @@ fn core_new(method: Method, n: int) -> Core {
     let r = if method == Method.Radau { n } else { 0 }
     return Core{
         method: method, n: n, t: 0.0, t_bound: 0.0, dir: 1.0,
-        y: List[f64].filled(n, 0.0), fy: List[f64].filled(n, 0.0),
-        h_abs: 0.0, rtol: 0.0, atol: List[f64].filled(n, 0.0), max_step: 0.0,
+        y: List[float].filled(n, 0.0), fy: List[float].filled(n, 0.0),
+        h_abs: 0.0, rtol: 0.0, atol: List[float].filled(n, 0.0), max_step: 0.0,
         stats: Stats{ f_evals: 0, jac_evals: 0, lu: 0, steps: 0, rejected: 0 },
-        t_old: 0.0, y_old: List[f64].filled(n, 0.0),
-        q: List[f64].filled(if method == Method.Dopri5 { 4 * n } else { 3 * n }, 0.0),
+        t_old: 0.0, y_old: List[float].filled(n, 0.0),
+        q: List[float].filled(if method == Method.Dopri5 { 4 * n } else { 3 * n }, 0.0),
         stepped: false,
-        k: List[f64].filled(k, 0.0), y_new: List[f64].filled(n, 0.0), tmp: List[f64].filled(n, 0.0),
-        has_jac: false, jac: List[f64].filled(r * r, 0.0), current_jac: false, have_lu: false,
-        lu_re: List[f64].filled(r * r, 0.0), piv_re: List[int].filled(r, 0),
-        lu_c_re: List[f64].filled(r * r, 0.0), lu_c_im: List[f64].filled(r * r, 0.0),
+        k: List[float].filled(k, 0.0), y_new: List[float].filled(n, 0.0), tmp: List[float].filled(n, 0.0),
+        has_jac: false, jac: List[float].filled(r * r, 0.0), current_jac: false, have_lu: false,
+        lu_re: List[float].filled(r * r, 0.0), piv_re: List[int].filled(r, 0),
+        lu_c_re: List[float].filled(r * r, 0.0), lu_c_im: List[float].filled(r * r, 0.0),
         piv_c: List[int].filled(r, 0),
         have_h_old: false, h_abs_old: 0.0, have_err_old: false, err_old: 0.0, newton_tol: 0.0,
-        z: List[f64].filled(3 * r, 0.0), w: List[f64].filled(3 * r, 0.0),
-        dw: List[f64].filled(3 * r, 0.0), ff: List[f64].filled(3 * r, 0.0),
-        vre: List[f64].filled(r, 0.0), vim: List[f64].filled(r, 0.0), sc: List[f64].filled(r, 0.0),
-        dd: [f64][], order: 0, n_eq: 0, q0: [f64][], yp: [f64][], psi: [f64][],
-        dvec: [f64][], dy: [f64][], fb: [f64][], lu_bad: false, sparse: false,
-        jptr: [int][], jidx: [int][], jval: [f64][], mptr: [int][], midx: [int][],
+        z: List[float].filled(3 * r, 0.0), w: List[float].filled(3 * r, 0.0),
+        dw: List[float].filled(3 * r, 0.0), ff: List[float].filled(3 * r, 0.0),
+        vre: List[float].filled(r, 0.0), vim: List[float].filled(r, 0.0), sc: List[float].filled(r, 0.0),
+        dd: [float][], order: 0, n_eq: 0, q0: [float][], yp: [float][], psi: [float][],
+        dvec: [float][], dy: [float][], fb: [float][], lu_bad: false, sparse: false,
+        jptr: [int][], jidx: [int][], jval: [float][], mptr: [int][], midx: [int][],
         mmap: [int][], cptr: [int][], crow: [int][], cpos: [int][], group: [int][],
         ngroups: 0, slu: None,
     }
 }
 
 // The root mean square of v, SciPy's norm.
-fn rms(v: []f64) -> f64 {
+fn rms(v: []float) -> float {
     if v.len() == 0 { return 0.0 }
     let mut s = 0.0
     for x in v { s = s + x * x }
-    return math.sqrt(s / v.len() as f64)
+    return math.sqrt(s / v.len() as float)
 }
 
 // The distance from t to the next f64 in the direction dir.
-fn spacing(t: f64, dir: f64) -> f64 {
+fn spacing(t: float, dir: float) -> float {
     if t == 0.0 { return f64.from_bits(1 as u64) }
     let b = f64.to_bits(t)
     let up = (t > 0.0) == (dir > 0.0)
@@ -354,14 +354,14 @@ fn spacing(t: f64, dir: f64) -> f64 {
     return math.abs(f64.from_bits(nb) - t)
 }
 
-fn finite(v: []f64) -> bool {
+fn finite(v: []float) -> bool {
     for x in v {
         if math.is_nan(x) || math.is_inf(x) { return false }
     }
     return true
 }
 
-fn check(t0: f64, t1: f64, y0: []f64, opts: Options) -> ()! {
+fn check(t0: float, t1: float, y0: []float, opts: Options) -> ()! {
     if opts.rtol < 0.0 || opts.atol < 0.0 { return Err(Error.BadInput("a tolerance is negative")) }
     if opts.atol_each.len() != 0 && opts.atol_each.len() != y0.len() {
         return Err(Error.BadInput(f"atol_each has {opts.atol_each.len()} tolerances for {y0.len()} components"))
@@ -381,7 +381,7 @@ fn check(t0: f64, t1: f64, y0: []f64, opts: Options) -> ()! {
 }
 
 // The first step, Hairer's rule as SciPy's select_initial_step has it.
-fn first_step(c: mut Core, f: fn(f64, []f64, mut []f64), order: f64) -> f64 {
+fn first_step(c: mut Core, f: fn(float, []float, mut []float), order: float) -> float {
     let n = c.n
     if n == 0 { return math.inf() }
     let span = math.abs(c.t_bound - c.t)
@@ -393,13 +393,13 @@ fn first_step(c: mut Core, f: fn(f64, []f64, mut []f64), order: f64) -> f64 {
         d0 = d0 + (c.y[i] / sc) * (c.y[i] / sc)
         d1 = d1 + (c.fy[i] / sc) * (c.fy[i] / sc)
     }
-    d0 = math.sqrt(d0 / n as f64)
-    d1 = math.sqrt(d1 / n as f64)
+    d0 = math.sqrt(d0 / n as float)
+    d1 = math.sqrt(d1 / n as float)
     let mut h0 = if d0 < 1e-5 || d1 < 1e-5 { 1e-6 } else { 0.01 * d0 / d1 }
     if h0 > span { h0 = span }
-    let mut y1 = List[f64].filled(n, 0.0)
+    let mut y1 = List[float].filled(n, 0.0)
     for i in 0..n { y1[i] = c.y[i] + h0 * c.dir * c.fy[i] }
-    let mut f1 = List[f64].filled(n, 0.0)
+    let mut f1 = List[float].filled(n, 0.0)
     f(c.t + h0 * c.dir, y1[..], &f1[..])
     c.stats.f_evals += 1
     let mut d2 = 0.0
@@ -408,7 +408,7 @@ fn first_step(c: mut Core, f: fn(f64, []f64, mut []f64), order: f64) -> f64 {
         let v = (f1[i] - c.fy[i]) / sc
         d2 = d2 + v * v
     }
-    d2 = math.sqrt(d2 / n as f64) / h0
+    d2 = math.sqrt(d2 / n as float) / h0
     let h1 = if d1 <= 1e-15 && d2 <= 1e-15 {
         if h0 * 1e-3 > 1e-6 { h0 * 1e-3 } else { 1e-6 }
     } else {
@@ -422,8 +422,8 @@ fn first_step(c: mut Core, f: fn(f64, []f64, mut []f64), order: f64) -> f64 {
 }
 
 fn core_start(
-    c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool,
-    t0: f64,     t1: f64,                      y0: []f64,                      opts: Options,
+    c: mut Core, f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), has_jac: bool,
+    t0: float,   t1: float,                          y0: []float,                          opts: Options,
 ) -> ()! {
     check(t0, t1, y0, opts)?
     let n = c.n
@@ -454,7 +454,7 @@ fn core_start(
     return Ok(())
 }
 
-fn core_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> ()! {
+fn core_step(c: mut Core, f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float)) -> ()! {
     match c.method {
         Method.Dopri5 => return rk_step(&c, f)
         Method.Radau  => return radau_step(&c, f, jac)
@@ -463,7 +463,7 @@ fn core_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut 
 }
 
 // The order of a method's error estimate, for the first step.
-fn method_order(m: Method) -> f64 {
+fn method_order(m: Method) -> float {
     match m {
         Method.Dopri5 => return 4.0
         Method.Radau  => return 3.0
@@ -481,7 +481,7 @@ fn piece_order(m: Method) -> int {
 }
 
 // Appends the last step's interpolant.
-fn keep_piece(c: Core, pieces: mut List[f64]) {
+fn keep_piece(c: Core, pieces: mut List[float]) {
     let n = c.n
     pieces.push(c.t_old)
     pieces.push(c.t - c.t_old)
@@ -494,19 +494,19 @@ fn keep_piece(c: Core, pieces: mut List[f64]) {
 }
 
 fn run(
-    f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool,
-    t0: f64, t1: f64, y0: []f64, opts: Options,
+    f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), has_jac: bool,
+    t0: float, t1: float, y0: []float, opts: Options,
 ) -> Solution! {
     let n = y0.len()
     let mut c = core_new(opts.method, n)
     core_start(&c, f, jac, has_jac, t0, t1, y0, opts)?
     let order = piece_order(opts.method)
     let keep = opts.dense || opts.t_eval.len() > 0
-    let mut pieces = [f64][]
-    let mut ts = [f64][]
-    let mut ys = [f64][]
+    let mut pieces = [float][]
+    let mut ts = [float][]
+    let mut ys = [float][]
     let mut next: int = 0
-    let mut out = List[f64].filled(n, 0.0)
+    let mut out = List[float].filled(n, 0.0)
     if opts.t_eval.len() == 0 {
         ts.push(t0)
         for v in y0 { ys.push(v) }
@@ -539,7 +539,7 @@ fn run(
     return Ok(Solution{ n: n, ts: ts, ys: ys, stats: c.stats, order: if opts.dense { order } else { 0 }, pieces: pieces })
 }
 
-fn no_jac(t: f64, y: []f64, j: mut []f64) => panic("ode: no Jacobian")
+fn no_jac(t: float, y: []float, j: mut []float) => panic("ode: no Jacobian")
 
 /// Solves dy/dt = f(t, y) from y(t0) = y0 to t1, which may be before
 /// t0. f writes the derivative at (t, y) into its third argument. With
@@ -550,7 +550,7 @@ fn no_jac(t: f64, y: []f64, j: mut []f64) => panic("ode: no Jacobian")
 ///     let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = y[1]; dy[1] = 0.0 - y[0] }
 ///     let sol = ode.solve(f, 0.0, math.pi, [0.0, 1.0], ode.options().tol(1e-9, 1e-12)) or panic("solve")
 ///     assert(math.abs(sol.last()[0]) < 1e-8, "sin(pi) is 0")
-pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Solution! {
+pub fn solve(f: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: Options = options()) -> Solution! {
     return run(f, no_jac, false, t0, t1, y0, opts)
 }
 
@@ -558,7 +558,7 @@ pub fn solve(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Op
 /// at (t, y) into its third argument, row by row, n * n numbers.
 /// Dormand–Prince does not call it.
 pub fn solve_jac(
-    f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64,
+    f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), t0: float, t1: float, y0: []float,
     opts: Options = options(),
 ) -> Solution! {
     return run(f, jac, true, t0, t1, y0, opts)
@@ -567,19 +567,19 @@ pub fn solve_jac(
 /// n steps of the classical fourth-order Runge–Kutta method of size h
 /// from y(t0) = y0, with no error control: the n + 1 states, n of
 /// y0's length each, y0 first.
-pub fn rk4(f: fn(f64, []f64, mut []f64), t0: f64, y0: []f64, h: f64, n: int) -> List[f64] {
+pub fn rk4(f: fn(float, []float, mut []float), t0: float, y0: []float, h: float, n: int) -> List[float] {
     let m = y0.len()
-    let mut out = List[f64].with_capacity(m * (n as int + 1))
-    let mut y = List[f64].filled(m, 0.0)
+    let mut out = List[float].with_capacity(m * (n as int + 1))
+    let mut y = List[float].filled(m, 0.0)
     for i in 0..m {
         y[i] = y0[i]
         out.push(y0[i])
     }
-    let mut k1 = List[f64].filled(m, 0.0)
-    let mut k2 = List[f64].filled(m, 0.0)
-    let mut k3 = List[f64].filled(m, 0.0)
-    let mut k4 = List[f64].filled(m, 0.0)
-    let mut tmp = List[f64].filled(m, 0.0)
+    let mut k1 = List[float].filled(m, 0.0)
+    let mut k2 = List[float].filled(m, 0.0)
+    let mut k3 = List[float].filled(m, 0.0)
+    let mut k4 = List[float].filled(m, 0.0)
+    let mut tmp = List[float].filled(m, 0.0)
     let mut t = t0
     for s in 0..n {
         f(t, y[..], &k1[..])
@@ -593,7 +593,7 @@ pub fn rk4(f: fn(f64, []f64, mut []f64), t0: f64, y0: []f64, h: f64, n: int) -> 
             y[i] = y[i] + h / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i])
             out.push(y[i])
         }
-        t = t0 + (s + 1) as f64 * h
+        t = t0 + (s + 1) as float * h
     }
     return out
 }
@@ -607,7 +607,7 @@ pub struct Stepper {
 /// A stepper from y(t0) = y0 towards t1. f is called once for the
 /// derivative at t0 and once more to choose the first step, and with
 /// Radau n times more for the Jacobian by differences.
-pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: Options = options()) -> Stepper! {
+pub fn stepper(f: fn(float, []float, mut []float), t0: float, t1: float, y0: []float, opts: Options = options()) -> Stepper! {
     let mut c = core_new(opts.method, y0.len())
     core_start(&c, f, no_jac, false, t0, t1, y0, opts)?
     return Ok(Stepper{ c: c })
@@ -615,7 +615,7 @@ pub fn stepper(f: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64, opts: 
 
 /// As `stepper`, with the Jacobian of f for Radau.
 pub fn stepper_jac(
-    f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t0: f64, t1: f64, y0: []f64,
+    f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), t0: float, t1: float, y0: []float,
     opts: Options = options(),
 ) -> Stepper! {
     let mut c = core_new(opts.method, y0.len())
@@ -624,10 +624,10 @@ pub fn stepper_jac(
 }
 
 /// The time reached.
-pub fn (s: Stepper) t() -> f64 => s.c.t
+pub fn (s: Stepper) t() -> float => s.c.t
 
 /// The state at the time reached.
-pub fn (s: Stepper) y() -> borrow []f64 => s.c.y[..]
+pub fn (s: Stepper) y() -> borrow []float => s.c.y[..]
 
 /// Whether the stepper has reached the end of its span.
 pub fn (s: Stepper) done() -> bool => s.c.dir * (s.c.t - s.c.t_bound) >= 0.0
@@ -637,22 +637,22 @@ pub fn (s: Stepper) stats() -> Stats => s.c.stats
 
 /// Takes one step with f, the f the stepper was made with. With a
 /// Jacobian, pass the same one to `step_jac`.
-pub fn (s: mut Stepper) step(f: fn(f64, []f64, mut []f64)) -> ()! {
+pub fn (s: mut Stepper) step(f: fn(float, []float, mut []float)) -> ()! {
     if s.done() { return Ok(()) }
     return core_step(&s.c, f, no_jac)
 }
 
 /// Takes one step with f and its Jacobian.
-pub fn (s: mut Stepper) step_jac(f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> ()! {
+pub fn (s: mut Stepper) step_jac(f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float)) -> ()! {
     if s.done() { return Ok(()) }
     return core_step(&s.c, f, jac)
 }
 
 /// Writes the state at t, within the last step, into out, from that
 /// step's interpolant.
-pub fn (s: Stepper) at(t: f64, out: mut []f64) {
+pub fn (s: Stepper) at(t: float, out: mut []float) {
     assert(s.c.stepped, "ode: Stepper.at before a step")
-    let mut piece = [f64][]
+    let mut piece = [float][]
     keep_piece(s.c, &piece)
     piece_eval(piece[..], s.c.n, piece_order(s.c.method), t, &out)
 }

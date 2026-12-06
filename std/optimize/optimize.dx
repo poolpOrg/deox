@@ -16,19 +16,19 @@
 /// Why there is no root or minimum.
 pub enum Error {
     /// f(a) and f(b) have the same sign, so [a, b] brackets no root.
-    NoBracket(fa: f64, fb: f64)
+    NoBracket(fa: float, fb: float)
     /// The limit of iterations or evaluations was reached; x is the
     /// last point, or the best.
-    NotConverged(evals: int, x: List[f64])
+    NotConverged(evals: int, x: List[float])
     /// The method stopped making progress before the tolerance, after
     /// this many evaluations: the line search found no step, or the
     /// hybrid method's steps no longer reduce the residuals. x is the
     /// last point.
-    NoProgress(evals: int, x: List[f64])
+    NoProgress(evals: int, x: List[float])
     /// Newton's linear system was singular at this iteration.
     Singular(iteration: int)
     /// f was NaN or infinite at x.
-    NotFinite(x: List[f64])
+    NotFinite(x: List[float])
 }
 
 /// The error as a sentence.
@@ -42,7 +42,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn point(x: []f64) -> string {
+fn point(x: []float) -> string {
     if x.len() == 1 { return f"{x[0]}" }
     let mut s = "["
     for i in 0..x.len() {
@@ -52,8 +52,8 @@ fn point(x: []f64) -> string {
     return s + "]"
 }
 
-fn one(x: f64) -> List[f64] {
-    let mut l = [f64][]
+fn one(x: float) -> List[float] {
+    let mut l = [float][]
     l.push(x)
     return l
 }
@@ -61,9 +61,9 @@ fn one(x: f64) -> List[f64] {
 /// A root or a minimum of a function of one variable.
 pub struct Scalar {
     /// The point.
-    pub x: f64
+    pub x: float
     /// f at it.
-    pub f: f64
+    pub f: float
     /// The iterations taken.
     pub iterations: int
     /// The evaluations of f.

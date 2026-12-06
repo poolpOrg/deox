@@ -42,15 +42,15 @@ fn rp(s: string) -> Expr => parse(s) or panic(f"parse {s}")
     }
 }
 
-fn zpoint() -> Map[string, complex.Complex[f64]] {
-    let mut m = [string, complex.Complex[f64]]{}
+fn zpoint() -> Map[string, complex.Complex[float]] {
+    let mut m = [string, complex.Complex[float]]{}
     m["x"] = complex.of(0.3, 0.7)
     m["y"] = complex.of(-1.1, 0.4)
     m["z"] = complex.of(0.6, -1.3)
     return m
 }
 
-fn cval(s: string) -> complex.Complex[f64] {
+fn cval(s: string) -> complex.Complex[float] {
     let w = strings.split(s, " ")
     return complex.of((rational.parse(w[0]) or panic("re")).to_f64(), (rational.parse(w[1]) or panic("im")).to_f64())
 }
