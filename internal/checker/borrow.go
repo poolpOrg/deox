@@ -448,7 +448,7 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 			c.scopeUse(p.root, pos, true)
 		}
 		b, q := c.borrowedBy(p)
-		for b != nil && c.copyBorrow(b) {
+		for b != nil && (c.copyBorrow(b) || c.copyVia(q)) {
 			b, q = c.borrowedBy(p)
 		}
 		if b == nil {
@@ -464,6 +464,49 @@ func (c *Checker) checkMutablePlaces(places []borrowPlace, what string, pos toke
 		return false
 	}
 	return true
+}
+
+// copyVia makes a copy of the let a place was reached through, when the
+// let bound a value: let x = h.f, then a match of x whose arm changes
+// h. The binding of the match borrows from x, and x does not freeze
+// h.f (SPEC §2.9): x becomes a copy from its let on (copyBorrow), and
+// what was borrowed through it now borrows from x itself. It reports
+// whether it did.
+func (c *Checker) copyVia(q borrowPlace) bool {
+	for _, v := range q.via {
+		var let *activeBorrow
+		for fs := c.fn; fs != nil && let == nil; fs = fs.outer {
+			for i := range fs.borrows {
+				if fs.borrows[i].holder == v && fs.borrows[i].init != nil {
+					let = &fs.borrows[i]
+					break
+				}
+			}
+		}
+		if let == nil || !c.copyBorrow(let) {
+			continue
+		}
+		for fs := c.fn; fs != nil; fs = fs.outer {
+			for i := range fs.borrows {
+				ps := fs.borrows[i].places
+				for j := range ps {
+					if viaHolder(ps[j], v) {
+						ps[j] = borrowPlace{root: v}
+					}
+				}
+			}
+			for h, ps := range fs.sources {
+				for j := range ps {
+					if viaHolder(ps[j], v) {
+						ps[j] = borrowPlace{root: v}
+					}
+				}
+				fs.sources[h] = ps
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // noteMutated records that the closure being checked mutates or moves a
