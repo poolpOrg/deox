@@ -83,15 +83,56 @@ func (g *Gen) asmFuncs() string {
 					continue
 				}
 				for _, line := range strings.Split(it.Text.Lit, "\n") {
-					// {{ and }} are a template's braces.
-					line = strings.NewReplacer("{{", "{", "}}", "}").Replace(line)
-					fmt.Fprintf(&sb, "\t%s\n", cString("\t"+line+"\n"))
+					fmt.Fprintf(&sb, "\t%s\n", g.asmFuncLine(block, "\t"+line+"\n"))
 				}
 			}
 			sb.WriteString(");\n")
 		}
 	}
 	return sb.String()
+}
+
+// asmFuncLine is a template line of a function in assembly as C
+// writes it: string literals, with the symbol of each {name} that is a
+// sym between them, spelled as the C compiler spells it, and the
+// number of each that is a const. {{ and }} are a template's braces.
+func (g *Gen) asmFuncLine(b *ast.AsmBlock, line string) string {
+	args := map[string]*ast.AsmItem{}
+	for _, it := range b.Items {
+		if it.Kind == ast.AsmOperand && it.Name != "" {
+			args[it.Name] = it
+		}
+	}
+	var parts []string
+	var text strings.Builder
+	for i := 0; i < len(line); i++ {
+		switch {
+		case strings.HasPrefix(line[i:], "{{"), strings.HasPrefix(line[i:], "}}"):
+			text.WriteByte(line[i])
+			i++
+		case line[i] == '{':
+			end := strings.IndexByte(line[i:], '}')
+			if end < 0 {
+				text.WriteString(line[i:]) // refused by the checker
+				i = len(line)
+				break
+			}
+			it := args[line[i+1:i+end]]
+			i += end
+			switch {
+			case it == nil:
+			case it.Dir == "sym":
+				parts = append(parts, cString(text.String()), "DX_FN_SYM("+g.info.AsmFuncArgs[it]+")")
+				text.Reset()
+			default:
+				text.WriteString(g.info.AsmFuncArgs[it])
+			}
+		default:
+			text.WriteByte(line[i])
+		}
+	}
+	parts = append(parts, cString(text.String()))
+	return strings.Join(parts, " ")
 }
 
 // isAsmFunc reports whether fn is a function written in assembly.

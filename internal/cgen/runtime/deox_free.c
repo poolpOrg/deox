@@ -182,15 +182,18 @@ __attribute__((noreturn)) void dx_xl_panic(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* print and eprint: a line each, the newline included. */
+/* println and eprintln: a line each, the newline included. print and
+ * eprint: the text alone. */
 
-static void dx_print_to(int fd, dx_string s) {
+static void dx_print_to(int fd, dx_string s, bool line) {
 	dx_host_write(fd, dx_str_data(s), s.len);
-	dx_host_write(fd, "\n", 1);
+	if (line) dx_host_write(fd, "\n", 1);
 }
 
-void dx_print(dx_string s) { dx_print_to(1, s); }
-void dx_eprint(dx_string s) { dx_print_to(2, s); }
+void dx_print(dx_string s) { dx_print_to(1, s, true); }
+void dx_eprint(dx_string s) { dx_print_to(2, s, true); }
+void dx_print_text(dx_string s) { dx_print_to(1, s, false); }
+void dx_eprint_text(dx_string s) { dx_print_to(2, s, false); }
 
 /* Floats to text and back, exactly, as glibc's printf and strtod. */
 #if !defined(DX_GENERAL_REGS_ONLY)

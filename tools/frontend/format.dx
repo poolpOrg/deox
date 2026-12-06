@@ -941,6 +941,8 @@ fn (p: mut Printer) asm_item(it: AsmItem) -> string {
     }
     let mut out = if it.name.len() > 0 { it.name + " = " } else { "" }
     out = out + it.dir + "("
+    // sym(f), const(e)
+    if it.reg.is_none() && it.class.is_none() { return out + p.opt_expr(it.x) + ")" }
     if let Some(r) = it.reg {
         out = out + "\"" + r.lit + "\""
     } else if let Some(c) = it.class {

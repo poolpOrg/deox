@@ -4519,7 +4519,13 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 				// An array or a List borrowed as a slice (SPEC §3).
 				bound[i] = whole
 			} else {
-				c.assignTo(op, p.Type, "argument "+p.Name+" of "+name, op.pos)
+				what := "argument " + p.Name + " of " + name
+				if sel, ok := e.Fun.(*ast.SelectorExpr); ok && c.printDests[sel] {
+					// print(x, to: w) is w.write(x): x is what is
+					// printed, to the one who wrote it.
+					what = "what is printed: write an f-string for anything but a string"
+				}
+				c.assignTo(op, p.Type, what, op.pos)
 			}
 			if c.spawning && (!types.IsTrivial(p.Type) || isView(p.Type)) {
 				// A slice copies freely and is a borrow all the same.

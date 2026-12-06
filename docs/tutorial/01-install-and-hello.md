@@ -55,10 +55,8 @@ deox build -o hello hello.dx
 hello, world
 ```
 
-`println` writes a line: its text and a newline. There is a `print`
-too, which today does the same; it is about to stop adding the newline
-(#899), so that `print("a")` then `print("b")` writes `ab`. This
-tutorial writes `println` for a line.
+`println` writes a line: its text and a newline. `print` writes the
+text alone, so that `print("a")` then `print("b")` writes `ab`.
 
 `deox build` writes a native executable. The first build takes a few
 seconds, because the runtime and the standard packages you import are

@@ -438,6 +438,17 @@ func TestAsmFunc(t *testing.T) {
 	}
 	if d = f.Decls[3].(*ast.FuncDecl); d.Asm != nil || d.Body == nil {
 		t.Fatalf("after: %s", ast.Sprint(d))
+	} // What a template names: a symbol and a constant, neither in a
+	// register.
+	f = parseOK(t, "extern \"c\" fn entry() asm {\n    amd64 {\n        \"call {h}\"\n        h = sym(on_timer)\n        n = const(8 * 5)\n    }\n}\n")
+	items := f.Decls[0].(*ast.FuncDecl).Asm.Blocks[0].Items
+	if len(items) != 3 {
+		t.Fatalf("%d items, want 3", len(items))
+	}
+	for i, dir := range []string{"sym", "const"} {
+		if it := items[i+1]; it.Kind != ast.AsmOperand || it.Dir != dir || it.Name == "" || it.X == nil || it.Reg != nil || it.Class != nil {
+			t.Fatalf("item %d: %+v", i+1, it)
+		}
 	}
 }
 

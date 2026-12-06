@@ -661,7 +661,7 @@ type AsmItemKind int
 
 const (
 	AsmTemplate AsmItemKind = iota // "instructions"
-	AsmOperand                     // [name =] dir(class or "reg") expr [=> place]
+	AsmOperand                     // [name =] dir(class or "reg") expr [=> place], or name = sym(f), name = const(e)
 	AsmClobber                     // clobber("rcx", ...)
 	AsmOptions                     // options(nomem, ...)
 )
@@ -676,7 +676,8 @@ type AsmWord struct {
 // AsmItem is one line of an asm block. A template line has Text; an
 // operand has Dir (in, out, lateout or inout), Class or Reg, X (the
 // input, or the place written) and, for `inout(R) e => p`, Out; a
-// clobber has Regs; an options line has Opts.
+// clobber has Regs; an options line has Opts. With Dir sym or const,
+// an operand names a symbol or a constant, X, and has no register.
 type AsmItem struct {
 	At     token.Pos
 	Kind   AsmItemKind
