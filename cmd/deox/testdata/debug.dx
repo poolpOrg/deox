@@ -32,7 +32,7 @@ fn outer(n: int) -> int {
     return r + 1
 }
 
-fn worker(c: chan int, n: int) {
+@noinline fn worker(c: chan int, n: int) {
     let v = outer(n)
     c <- v
 }
