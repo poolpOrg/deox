@@ -86,14 +86,14 @@ exact arithmetic reaches in reasonable memory, 10^65536 or 2^(2^20),
 is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_bits"><code>pub let max_bits: size = 2147483647</code></a></li>
+<li><a href="#max_bits"><code>pub let max_bits: int = 2147483647</code></a></li>
 <li><a href="#Rounding"><code>pub enum Rounding { ... }</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
 </ul>
 </li>
-<li><a href="#Float"><code>pub struct Float[P: size] { ... }</code></a>
+<li><a href="#Float"><code>pub struct Float[P: int] { ... }</code></a>
 <ul>
 <li><a href="#Float.zero"><code>pub fn Float[P].zero() -&gt; Float[P]</code></a></li>
 <li><a href="#Float.one"><code>pub fn Float[P].one() -&gt; Float[P]</code></a></li>
@@ -107,7 +107,7 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.from_f64"><code>pub fn Float[P].from_f64(x: f64) -&gt; Float[P]</code></a></li>
 <li><a href="#Float.from_f64_round"><code>pub fn Float[P].from_f64_round(x: f64, mode: Rounding) -&gt; (Float[P], int)</code></a></li>
 <li><a href="#Float.from_literal"><code>pub fn Float[P].from_literal(lit: literal.Rational) -&gt; Float[P]!</code></a></li>
-<li><a href="#Float.bits"><code>pub fn (x: Float[P]) bits() -&gt; size</code></a></li>
+<li><a href="#Float.bits"><code>pub fn (x: Float[P]) bits() -&gt; int</code></a></li>
 <li><a href="#Float.exponent"><code>pub fn (x: Float[P]) exponent() -&gt; i64</code></a></li>
 <li><a href="#Float.significand"><code>pub fn (x: Float[P]) significand() -&gt; bigint.Int</code></a></li>
 <li><a href="#Float.is_nan"><code>pub fn (x: Float[P]) is_nan() -&gt; bool</code></a></li>
@@ -132,8 +132,8 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.fma_round"><code>pub fn (x: Float[P]) fma_round(y: Float[P], z: Float[P], mode: Rounding) -&gt; (Float[P], int)</code></a></li>
 <li><a href="#Float.pow"><code>pub fn (x: Float[P]) pow(n: u64) -&gt; Float[P]</code></a></li>
 <li><a href="#Float.pow_round"><code>pub fn (x: Float[P]) pow_round(n: u64, mode: Rounding) -&gt; (Float[P], int)</code></a></li>
-<li><a href="#Float.at"><code>pub fn (x: Float[P]) at[Q: size]() -&gt; Float[Q]</code></a></li>
-<li><a href="#Float.at_round"><code>pub fn (x: Float[P]) at_round[Q: size](mode: Rounding) -&gt; (Float[Q], int)</code></a></li>
+<li><a href="#Float.at"><code>pub fn (x: Float[P]) at[Q: int]() -&gt; Float[Q]</code></a></li>
+<li><a href="#Float.at_round"><code>pub fn (x: Float[P]) at_round[Q: int](mode: Rounding) -&gt; (Float[Q], int)</code></a></li>
 <li><a href="#Float.equals"><code>pub fn (x: Float[P]) equals(y: Float[P]) -&gt; bool</code></a></li>
 <li><a href="#Float.compare"><code>pub fn (x: Float[P]) compare(y: Float[P]) -&gt; int</code></a></li>
 <li><a href="#Float.total_compare"><code>pub fn (x: Float[P]) total_compare(y: Float[P]) -&gt; int</code></a></li>
@@ -165,15 +165,15 @@ is found by Ziv&#39;s strategy over bounds of the power of ten.</p>
 <li><a href="#Float.parse"><code>pub fn Float[P].parse(s: string) -&gt; Float[P]!</code></a></li>
 <li><a href="#Float.parse_round"><code>pub fn Float[P].parse_round(s: string, mode: Rounding) -&gt; (Float[P], int)!</code></a></li>
 <li><a href="#Float.format"><code>pub fn (x: Float[P]) format() -&gt; string</code></a></li>
-<li><a href="#Float.format_sci"><code>pub fn (x: Float[P]) format_sci(digits: size, mode: Rounding) -&gt; string</code></a></li>
-<li><a href="#Float.format_fixed"><code>pub fn (x: Float[P]) format_fixed(digits: size, mode: Rounding) -&gt; string</code></a></li>
+<li><a href="#Float.format_sci"><code>pub fn (x: Float[P]) format_sci(digits: int, mode: Rounding) -&gt; string</code></a></li>
+<li><a href="#Float.format_fixed"><code>pub fn (x: Float[P]) format_fixed(digits: int, mode: Rounding) -&gt; string</code></a></li>
 <li><a href="#Float.format_hex"><code>pub fn (x: Float[P]) format_hex() -&gt; string</code></a></li>
 </ul>
 </li>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_bits"><a href="#max_bits">let max_bits</a></h3>
-<pre>pub let max_bits: size = 2147483647</pre>
+<pre>pub let max_bits: int = 2147483647</pre>
 <p>The most bits a Float may have.</p>
 <h2>Types</h2>
 <h3 id="Rounding"><a href="#Rounding">enum Rounding</a></h3>
@@ -197,7 +197,7 @@ names and meanings are decimal.Rounding&#39;s.</p>
 <pre>pub enum Error {
     /// The text is not a number; at is the offset of the byte that is
     /// wrong, or the length of the text when it ends too soon.
-    Syntax(at: size)
+    Syntax(at: int)
     /// A NaN or an infinity, which has no integer or rational value.
     NotFinite
 }</pre>
@@ -208,7 +208,7 @@ names and meanings are decimal.Rounding&#39;s.</p>
 <p>The error as one line.</p>
 </div>
 <h3 id="Float"><a href="#Float">struct Float</a></h3>
-<pre>pub struct Float[P: size] {
+<pre>pub struct Float[P: int] {
     // private fields omitted
 }</pre>
 <p>A float of P bits of significand: see the package overview.</p>
@@ -276,7 +276,7 @@ bits when the program is built (docs/literals.md).</p>
 </div>
 <h4 id="Float.bits"><a href="#Float.bits">fn (Float) bits</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) bits() -&gt; size</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) bits() -&gt; int</pre>
 <p>P, the bits of the significand.</p>
 </div>
 <h4 id="Float.exponent"><a href="#Float.exponent">fn (Float) exponent</a></h4>
@@ -405,12 +405,12 @@ calls; x ** 0 is 1, of a NaN too.</p>
 </div>
 <h4 id="Float.at"><a href="#Float.at">fn (Float) at</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) at[Q: size]() -&gt; <a href="#Float">Float</a>[Q]</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) at[Q: int]() -&gt; <a href="#Float">Float</a>[Q]</pre>
 <p>x at Q bits, rounded to nearest: exact when Q is at least P.</p>
 </div>
 <h4 id="Float.at_round"><a href="#Float.at_round">fn (Float) at_round</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) at_round[Q: size](mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[Q], int)</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) at_round[Q: int](mode: <a href="#Rounding">Rounding</a>) -&gt; (<a href="#Float">Float</a>[Q], int)</pre>
 <p>x rounded to Q bits in mode, and the ternary value.</p>
 </div>
 <h4 id="Float.equals"><a href="#Float.equals">fn (Float) equals</a></h4>
@@ -585,13 +585,13 @@ to x of those, written as Python writes a float: <code>0.1</code>, <code>100.0</
 </div>
 <h4 id="Float.format_sci"><a href="#Float.format_sci">fn (Float) format_sci</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) format_sci(digits: size, mode: <a href="#Rounding">Rounding</a>) -&gt; string</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) format_sci(digits: int, mode: <a href="#Rounding">Rounding</a>) -&gt; string</pre>
 <p>x in scientific notation with digits after the point, rounded in
 mode, as C&#39;s &#34;%.*e&#34; and MPFR&#39;s &#34;%.*R*e&#34; write it: <code>3.14e+00</code>.</p>
 </div>
 <h4 id="Float.format_fixed"><a href="#Float.format_fixed">fn (Float) format_fixed</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Float">Float</a>[P]) format_fixed(digits: size, mode: <a href="#Rounding">Rounding</a>) -&gt; string</pre>
+<pre>pub fn (x: <a href="#Float">Float</a>[P]) format_fixed(digits: int, mode: <a href="#Rounding">Rounding</a>) -&gt; string</pre>
 <p>x with digits after the point, rounded in mode, as C&#39;s &#34;%.*f&#34;:
 <code>3.14</code>, <code>-0.00</code>.</p>
 </div>

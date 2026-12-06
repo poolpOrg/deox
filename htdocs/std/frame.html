@@ -117,7 +117,7 @@ overview says what a field may be.</p>
 <li><a href="#empty"><code>pub fn empty() -&gt; Frame</code></a></li>
 <li><a href="#concat"><code>pub fn concat(frames: []Frame) -&gt; Frame!</code></a></li>
 <li><a href="#read_csv"><code>pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
-<li><a href="#read_csv_infer"><code>pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
+<li><a href="#read_csv_infer"><code>pub fn read_csv_infer[R: io.Reader](src: own R, rows: int = 1000, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
 <li><a href="#col"><code>pub fn col(name: string) -&gt; Expr</code></a></li>
 <li><a href="#lit_i64"><code>pub fn lit_i64(x: i64) -&gt; Expr</code></a></li>
 <li><a href="#lit_f64"><code>pub fn lit_f64(x: f64) -&gt; Expr</code></a></li>
@@ -146,29 +146,29 @@ overview says what a field may be.</p>
 <ul>
 <li><a href="#Column.name"><code>pub fn (c: Column) name() -&gt; borrow string</code></a></li>
 <li><a href="#Column.kind"><code>pub fn (c: Column) kind() -&gt; Type</code></a></li>
-<li><a href="#Column.len"><code>pub fn (c: Column) len() -&gt; size</code></a></li>
-<li><a href="#Column.null_count"><code>pub fn (c: Column) null_count() -&gt; size</code></a></li>
-<li><a href="#Column.is_null"><code>pub fn (c: Column) is_null(i: size) -&gt; bool</code></a></li>
+<li><a href="#Column.len"><code>pub fn (c: Column) len() -&gt; int</code></a></li>
+<li><a href="#Column.null_count"><code>pub fn (c: Column) null_count() -&gt; int</code></a></li>
+<li><a href="#Column.is_null"><code>pub fn (c: Column) is_null(i: int) -&gt; bool</code></a></li>
 <li><a href="#Column.i64s"><code>pub fn (c: Column) i64s() -&gt; borrow []i64</code></a></li>
 <li><a href="#Column.f64s"><code>pub fn (c: Column) f64s() -&gt; borrow []f64</code></a></li>
 <li><a href="#Column.coefficients"><code>pub fn (c: Column) coefficients() -&gt; borrow []i128</code></a></li>
 <li><a href="#Column.nanos"><code>pub fn (c: Column) nanos() -&gt; borrow []i64</code></a></li>
-<li><a href="#Column.bool_at"><code>pub fn (c: Column) bool_at(i: size) -&gt; bool</code></a></li>
-<li><a href="#Column.str_at"><code>pub fn (c: Column) str_at(i: size) -&gt; borrow string</code></a></li>
+<li><a href="#Column.bool_at"><code>pub fn (c: Column) bool_at(i: int) -&gt; bool</code></a></li>
+<li><a href="#Column.str_at"><code>pub fn (c: Column) str_at(i: int) -&gt; borrow string</code></a></li>
 </ul>
 </li>
 <li><a href="#Frame"><code>pub struct Frame { ... }</code></a>
 <ul>
-<li><a href="#Frame.height"><code>pub fn (f: Frame) height() -&gt; size</code></a></li>
-<li><a href="#Frame.width"><code>pub fn (f: Frame) width() -&gt; size</code></a></li>
+<li><a href="#Frame.height"><code>pub fn (f: Frame) height() -&gt; int</code></a></li>
+<li><a href="#Frame.width"><code>pub fn (f: Frame) width() -&gt; int</code></a></li>
 <li><a href="#Frame.columns"><code>pub fn (f: Frame) columns() -&gt; List[string]</code></a></li>
 <li><a href="#Frame.schema"><code>pub fn (f: Frame) schema() -&gt; List[Field]</code></a></li>
 <li><a href="#Frame.column"><code>pub fn (f: Frame) column(name: string) -&gt; Column!</code></a></li>
 <li><a href="#Frame.pick"><code>pub fn (f: Frame) pick(names: []string) -&gt; Frame!</code></a></li>
 <li><a href="#Frame.without"><code>pub fn (f: Frame) without(names: []string) -&gt; Frame!</code></a></li>
 <li><a href="#Frame.rename"><code>pub fn (f: Frame) rename(from: string, to: string) -&gt; Frame!</code></a></li>
-<li><a href="#Frame.head"><code>pub fn (f: Frame) head(n: size) -&gt; Frame</code></a></li>
-<li><a href="#Frame.slice"><code>pub fn (f: Frame) slice(start: size, n: size) -&gt; Frame</code></a></li>
+<li><a href="#Frame.head"><code>pub fn (f: Frame) head(n: int) -&gt; Frame</code></a></li>
+<li><a href="#Frame.slice"><code>pub fn (f: Frame) slice(start: int, n: int) -&gt; Frame</code></a></li>
 <li><a href="#Frame.format"><code>pub fn (f: Frame) format() -&gt; string</code></a></li>
 <li><a href="#Frame.to_csv"><code>pub fn (f: Frame) to_csv() -&gt; string</code></a></li>
 <li><a href="#Frame.write_csv"><code>pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -&gt; ()!</code></a></li>
@@ -262,7 +262,7 @@ of its values; one of another scale refuses a value with more
 digits. A Time is what time.parse reads. A field that does not fit
 is Unreadable, with its line and column.</p>
 <h3 id="read_csv_infer"><a href="#read_csv_infer">fn read_csv_infer</a></h3>
-<pre>pub fn read_csv_infer[R: <a href="io.html#Reader">io.Reader</a>](src: own R, rows: size = 1000, delimiter: u8 = &#39;,&#39;) -&gt; <a href="#Frame">Frame</a>!</pre>
+<pre>pub fn read_csv_infer[R: <a href="io.html#Reader">io.Reader</a>](src: own R, rows: int = 1000, delimiter: u8 = &#39;,&#39;) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of the CSV that src reads, with the types guessed from
 the first rows: an integer is I64; a number with a point and no
 exponent a Dec, of the largest scale seen, and never an F64, since
@@ -368,12 +368,12 @@ decimal[38,2], datetime[ns, UTC].</p>
     /// The value of the column at row does not fit: a decimal past
     /// 38 digits at the column&#39;s scale, a date outside the years 1677
     /// to 2262, or an integer too large for a narrow field.
-    Overflow(column: string, row: size)
+    Overflow(column: string, row: int)
     /// An expression does not fit the frame&#39;s types: why says what
     /// it is and the edit that fixes it.
     Mistyped(why: string)
     /// An integer or decimal division by zero in column at row.
-    Divide(column: string, row: size)
+    Divide(column: string, row: int)
     /// A text read as a frame is not one: why says where, and what to
     /// change.
     Unreadable(why: string)
@@ -407,17 +407,17 @@ other columns may share.</p>
 </div>
 <h4 id="Column.len"><a href="#Column.len">fn (Column) len</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) len() -&gt; size</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) len() -&gt; int</pre>
 <p>The number of values, nulls included.</p>
 </div>
 <h4 id="Column.null_count"><a href="#Column.null_count">fn (Column) null_count</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) null_count() -&gt; size</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) null_count() -&gt; int</pre>
 <p>The number of nulls.</p>
 </div>
 <h4 id="Column.is_null"><a href="#Column.is_null">fn (Column) is_null</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) is_null(i: size) -&gt; bool</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) is_null(i: int) -&gt; bool</pre>
 <p>Whether the value at i is null. Panics when i is not below len.</p>
 </div>
 <h4 id="Column.i64s"><a href="#Column.i64s">fn (Column) i64s</a></h4>
@@ -447,13 +447,13 @@ null&#39;s slot zero. Panics on a column of another type.</p>
 </div>
 <h4 id="Column.bool_at"><a href="#Column.bool_at">fn (Column) bool_at</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) bool_at(i: size) -&gt; bool</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) bool_at(i: int) -&gt; bool</pre>
 <p>The value at i of a Bool column, false for a null. Panics on a
 column of another type, or when i is not below len.</p>
 </div>
 <h4 id="Column.str_at"><a href="#Column.str_at">fn (Column) str_at</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Column">Column</a>) str_at(i: size) -&gt; borrow string</pre>
+<pre>pub fn (c: <a href="#Column">Column</a>) str_at(i: int) -&gt; borrow string</pre>
 <p>The value at i of a Str column, empty for a null. Panics on a
 column of another type, or when i is not below len.</p>
 </div>
@@ -464,12 +464,12 @@ column of another type, or when i is not below len.</p>
 <p>A table of named columns of one length.</p>
 <h4 id="Frame.height"><a href="#Frame.height">fn (Frame) height</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) height() -&gt; size</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) height() -&gt; int</pre>
 <p>The number of rows.</p>
 </div>
 <h4 id="Frame.width"><a href="#Frame.width">fn (Frame) width</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) width() -&gt; size</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) width() -&gt; int</pre>
 <p>The number of columns.</p>
 </div>
 <h4 id="Frame.columns"><a href="#Frame.columns">fn (Frame) columns</a></h4>
@@ -504,13 +504,13 @@ column of another type, or when i is not below len.</p>
 </div>
 <h4 id="Frame.head"><a href="#Frame.head">fn (Frame) head</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) head(n: size) -&gt; <a href="#Frame">Frame</a></pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) head(n: int) -&gt; <a href="#Frame">Frame</a></pre>
 <p>The first n rows, or all of them when there are fewer, sharing the
 buffers.</p>
 </div>
 <h4 id="Frame.slice"><a href="#Frame.slice">fn (Frame) slice</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) slice(start: size, n: size) -&gt; <a href="#Frame">Frame</a></pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) slice(start: int, n: int) -&gt; <a href="#Frame">Frame</a></pre>
 <p>The n rows from start, or those there are, sharing the buffers.</p>
 </div>
 <h4 id="Frame.format"><a href="#Frame.format">fn (Frame) format</a></h4>

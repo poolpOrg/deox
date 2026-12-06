@@ -84,7 +84,7 @@ nothing yet parks the task instead.</p>
 <li><a href="#symlink"><code>pub fn symlink(target: string, path: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#read_link"><code>pub fn read_link(path: string) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#hard_link"><code>pub fn hard_link(src: string, dst: string) -&gt; Result[(), io.Error]</code></a></li>
-<li><a href="#truncate"><code>pub fn truncate(path: string, size: size) -&gt; Result[(), io.Error]</code></a></li>
+<li><a href="#truncate"><code>pub fn truncate(path: string, size: int) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#chown"><code>pub fn chown(path: string, uid: int, gid: int) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#lchown"><code>pub fn lchown(path: string, uid: int, gid: int) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#mkfifo"><code>pub fn mkfifo(path: string, mode: int) -&gt; Result[(), io.Error]</code></a></li>
@@ -108,7 +108,7 @@ nothing yet parks the task instead.</p>
 <li><a href="#is_dir"><code>pub fn is_dir(path: string) -&gt; bool</code></a></li>
 <li><a href="#is_file"><code>pub fn is_file(path: string) -&gt; bool</code></a></li>
 <li><a href="#walk"><code>pub fn walk(root: string) -&gt; Result[List[string], io.Error]</code></a></li>
-<li><a href="#copy_file"><code>pub fn copy_file(src: string, dst: string) -&gt; Result[size, io.Error]</code></a></li>
+<li><a href="#copy_file"><code>pub fn copy_file(src: string, dst: string) -&gt; Result[int, io.Error]</code></a></li>
 <li><a href="#read_lines"><code>pub fn read_lines(path: string) -&gt; Result[List[string], io.Error]</code></a></li>
 <li><a href="#write_lines"><code>pub fn write_lines(path: string, lines: List[string]) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#glob"><code>pub fn glob(pattern: string) -&gt; Result[List[string], io.Error]</code></a></li>
@@ -118,11 +118,11 @@ nothing yet parks the task instead.</p>
 <li><a href="#File"><code>pub struct File { }</code></a>
 <ul>
 <li><a href="#File.read_all"><code>pub fn (f: File) read_all() -&gt; Result[string, io.Error]</code></a></li>
-<li><a href="#File.read"><code>pub fn (f: File) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#File.read"><code>pub fn (f: File) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#File.close"><code>pub fn (f: own File) close()</code></a></li>
-<li><a href="#File.seek"><code>pub fn (f: File) seek(off: offset, whence: io.Whence) -&gt; Result[u64, io.Error]</code></a></li>
+<li><a href="#File.seek"><code>pub fn (f: File) seek(off: int, whence: io.Whence) -&gt; Result[u64, io.Error]</code></a></li>
 <li><a href="#File.tell"><code>pub fn (f: File) tell() -&gt; Result[u64, io.Error]</code></a></li>
-<li><a href="#File.read_at"><code>pub fn (f: File) read_at(max: size, offset: u64) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#File.read_at"><code>pub fn (f: File) read_at(max: int, offset: u64) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#File.write_at"><code>pub fn (f: File) write_at(data: string, offset: u64) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#File.truncate"><code>pub fn (f: File) truncate(len: u64) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#File.set_len"><code>pub fn (f: File) set_len(len: u64) -&gt; Result[(), io.Error]</code></a></li>
@@ -240,7 +240,7 @@ written and need not exist.</p>
 <pre>pub fn hard_link(src: string, dst: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>Creates dst as another name for the file src: a hard link, link(2).</p>
 <h3 id="truncate"><a href="#truncate">fn truncate</a></h3>
-<pre>pub fn truncate(path: string, size: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn truncate(path: string, size: int) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
 <p>Cuts a file to size bytes, or extends it with zeros.</p>
 <h3 id="chown"><a href="#chown">fn chown</a></h3>
 <pre>pub fn chown(path: string, uid: int, gid: int) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]</pre>
@@ -363,7 +363,7 @@ when nothing is there.</p>
 order, root itself excluded. A symbolic link is listed and not
 followed, so the walk stays under root and ends.</p>
 <h3 id="copy_file"><a href="#copy_file">fn copy_file</a></h3>
-<pre>pub fn copy_file(src: string, dst: string) -&gt; <a href="prelude.html#Result">Result</a>[size, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn copy_file(src: string, dst: string) -&gt; <a href="prelude.html#Result">Result</a>[int, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Copies a file&#39;s contents to dst, created or truncated.</p>
 <h3 id="read_lines"><a href="#read_lines">fn read_lines</a></h3>
 <pre>pub fn read_lines(path: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="io.html#Error">io.Error</a>]</pre>
@@ -402,7 +402,7 @@ On a pipe or a socket the task parks until the other side closes.</p>
 </div>
 <h4 id="File.read"><a href="#File.read">fn (File) read</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#File">File</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (f: <a href="#File">File</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Up to max bytes from the file&#39;s position; an empty string means end
 of file. A max of 0 reads nothing and returns &#34;&#34; at once, at the
 end or not (io.Reader).</p>
@@ -414,7 +414,7 @@ end or not (io.Reader).</p>
 </div>
 <h4 id="File.seek"><a href="#File.seek">fn (File) seek</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#File">File</a>) seek(off: offset, whence: <a href="io.html#Whence">io.Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (f: <a href="#File">File</a>) seek(off: int, whence: <a href="io.html#Whence">io.Whence</a>) -&gt; <a href="prelude.html#Result">Result</a>[u64, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Moves the file&#39;s position: off bytes from its start, from where
 it is, or from its end (io.Whence), and returns the new position
 counted from the start. A position past the end is allowed: a
@@ -428,7 +428,7 @@ has no position and fails.</p>
 </div>
 <h4 id="File.read_at"><a href="#File.read_at">fn (File) read_at</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#File">File</a>) read_at(max: size, offset: u64) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (f: <a href="#File">File</a>) read_at(max: int, offset: u64) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Up to max bytes at offset, without moving the file&#39;s position, so
 that several tasks may read one File at once (pread). The result is
 shorter than max only when the file ends there, and &#34;&#34; at or past
@@ -572,7 +572,7 @@ with everything off.</p>
 <h3 id="FileInfo"><a href="#FileInfo">struct FileInfo</a></h3>
 <pre>pub struct FileInfo {
     /// The length in bytes.
-    pub size: size
+    pub size: int
     /// Whether it is a directory.
     pub is_dir: bool
     /// Whether it is a regular file: false for a directory, a device, a
@@ -606,7 +606,7 @@ with everything off.</p>
     pub block_size: int
     /// The storage the file takes, in bytes: less than size for a
     /// file with holes.
-    pub allocated: size
+    pub allocated: int
 }</pre>
 <p>What stat reports about a path.</p>
 <h3 id="EntryKind"><a href="#EntryKind">enum EntryKind</a></h3>

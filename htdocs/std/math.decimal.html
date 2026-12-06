@@ -73,7 +73,7 @@ their scales: they print as written. Text is plain digits with a
 point, never a comma, whatever the locale.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_digits"><code>pub let max_digits: size = 38</code></a></li>
+<li><a href="#max_digits"><code>pub let max_digits: int = 38</code></a></li>
 <li><a href="#zero"><code>pub fn zero() -&gt; Decimal</code></a></li>
 <li><a href="#one"><code>pub fn one() -&gt; Decimal</code></a></li>
 <li><a href="#from_int"><code>pub fn from_int(x: int) -&gt; Decimal</code></a></li>
@@ -128,7 +128,7 @@ point, never a comma, whatever the locale.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_digits"><a href="#max_digits">let max_digits</a></h3>
-<pre>pub let max_digits: size = 38</pre>
+<pre>pub let max_digits: int = 38</pre>
 <p>The most digits a coefficient holds, and the largest scale.</p>
 <h2>Functions</h2>
 <h3 id="zero"><a href="#zero">fn zero</a></h3>
@@ -200,7 +200,7 @@ no comma for the point, no &#34;inf&#34; or &#34;nan&#34;.</p>
 <pre>pub enum Error {
     /// The text is not a number; at is the offset of the byte that is
     /// wrong, or the length of the text when it ends too soon.
-    Syntax(at: size)
+    Syntax(at: int)
     /// The exact result needs more than 38 digits, or a scale above 38.
     Overflow
     /// The divisor is zero.

@@ -61,7 +61,7 @@ the input that was written to it.</p>
 <li><a href="#Master"><code>pub struct Master { ... }</code></a>
 <ul>
 <li><a href="#Master.slave_name"><code>pub fn (m: Master) slave_name() -&gt; string</code></a></li>
-<li><a href="#Master.read"><code>pub fn (m: Master) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Master.read"><code>pub fn (m: Master) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Master.write"><code>pub fn (m: Master) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Master.set_stop"><code>pub fn (m: mut Master) set_stop(stop: chan ())</code></a></li>
 <li><a href="#Master.size"><code>pub fn (m: Master) size() -&gt; Result[term.Size, io.Error]</code></a></li>
@@ -72,7 +72,7 @@ the input that was written to it.</p>
 <li><a href="#Session"><code>pub struct Session { ... }</code></a>
 <ul>
 <li><a href="#Session.pid"><code>pub fn (s: Session) pid() -&gt; int</code></a></li>
-<li><a href="#Session.read"><code>pub fn (s: Session) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Session.read"><code>pub fn (s: Session) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Session.read_all"><code>pub fn (s: Session) read_all() -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Session.write"><code>pub fn (s: Session) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Session.resize"><code>pub fn (s: Session) resize(dims: term.Size) -&gt; Result[(), io.Error]</code></a></li>
@@ -113,7 +113,7 @@ opens to be on the terminal.</p>
 </div>
 <h4 id="Master.read"><a href="#Master.read">fn (Master) read</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Master">Master</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (m: <a href="#Master">Master</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Up to max bytes of what was written to the slave; the task parks
 until there is something. An empty string is the end: every program
 that had the slave open is gone.</p>
@@ -158,7 +158,7 @@ says the program&#39;s own window changed.</p>
 </div>
 <h4 id="Session.read"><a href="#Session.read">fn (Session) read</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Session">Session</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (s: <a href="#Session">Session</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Up to max bytes of the child&#39;s output; &#34;&#34; once it has exited and
 everything it wrote was read.</p>
 </div>

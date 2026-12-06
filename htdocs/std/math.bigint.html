@@ -89,7 +89,7 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#from_i64"><code>pub fn from_i64(x: i64) -&gt; Int</code></a></li>
 <li><a href="#from_int"><code>pub fn from_int(x: int) -&gt; Int</code></a></li>
 <li><a href="#from_uint"><code>pub fn from_uint(x: uint) -&gt; Int</code></a></li>
-<li><a href="#from_size"><code>pub fn from_size(x: size) -&gt; Int</code></a></li>
+<li><a href="#from_size"><code>pub fn from_size(x: int) -&gt; Int</code></a></li>
 <li><a href="#from_i32"><code>pub fn from_i32(x: i32) -&gt; Int</code></a></li>
 <li><a href="#from_i16"><code>pub fn from_i16(x: i16) -&gt; Int</code></a></li>
 <li><a href="#from_i8"><code>pub fn from_i8(x: i8) -&gt; Int</code></a></li>
@@ -102,7 +102,7 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#parse_hex"><code>pub fn parse_hex(s: string) -&gt; Int!</code></a></li>
 <li><a href="#from_bytes_be"><code>pub fn from_bytes_be(b: string) -&gt; Int</code></a></li>
 <li><a href="#from_bytes_le"><code>pub fn from_bytes_le(b: string) -&gt; Int</code></a></li>
-<li><a href="#random_bits"><code>pub fn random_bits(bits: size) -&gt; Int</code></a></li>
+<li><a href="#random_bits"><code>pub fn random_bits(bits: int) -&gt; Int</code></a></li>
 <li><a href="#random_below"><code>pub fn random_below(n: Int) -&gt; Int?</code></a></li>
 <li><a href="#random_range"><code>pub fn random_range(lo: Int, hi: Int) -&gt; Int?</code></a></li>
 <li><a href="#Int"><code>pub struct Int { ... }</code></a>
@@ -115,7 +115,7 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.to_hex"><code>pub fn (x: Int) to_hex() -&gt; string</code></a></li>
 <li><a href="#Int.to_bytes_be"><code>pub fn (x: Int) to_bytes_be() -&gt; string</code></a></li>
 <li><a href="#Int.to_bytes_le"><code>pub fn (x: Int) to_bytes_le() -&gt; string</code></a></li>
-<li><a href="#Int.to_bytes_be_padded"><code>pub fn (x: Int) to_bytes_be_padded(n: size) -&gt; string!</code></a></li>
+<li><a href="#Int.to_bytes_be_padded"><code>pub fn (x: Int) to_bytes_be_padded(n: int) -&gt; string!</code></a></li>
 <li><a href="#Int.to_u128"><code>pub fn (x: Int) to_u128() -&gt; u128!</code></a></li>
 <li><a href="#Int.to_i128"><code>pub fn (x: Int) to_i128() -&gt; i128!</code></a></li>
 <li><a href="#Int.to_i64"><code>pub fn (x: Int) to_i64() -&gt; i64!</code></a></li>
@@ -125,7 +125,7 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.to_i8"><code>pub fn (x: Int) to_i8() -&gt; i8!</code></a></li>
 <li><a href="#Int.to_u64"><code>pub fn (x: Int) to_u64() -&gt; u64!</code></a></li>
 <li><a href="#Int.to_uint"><code>pub fn (x: Int) to_uint() -&gt; uint!</code></a></li>
-<li><a href="#Int.to_size"><code>pub fn (x: Int) to_size() -&gt; size!</code></a></li>
+<li><a href="#Int.to_size"><code>pub fn (x: Int) to_size() -&gt; int!</code></a></li>
 <li><a href="#Int.to_u32"><code>pub fn (x: Int) to_u32() -&gt; u32!</code></a></li>
 <li><a href="#Int.to_u16"><code>pub fn (x: Int) to_u16() -&gt; u16!</code></a></li>
 <li><a href="#Int.to_u8"><code>pub fn (x: Int) to_u8() -&gt; u8!</code></a></li>
@@ -135,7 +135,7 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.is_negative"><code>pub fn (x: Int) is_negative() -&gt; bool</code></a></li>
 <li><a href="#Int.is_even"><code>pub fn (x: Int) is_even() -&gt; bool</code></a></li>
 <li><a href="#Int.is_odd"><code>pub fn (x: Int) is_odd() -&gt; bool</code></a></li>
-<li><a href="#Int.bit_len"><code>pub fn (x: Int) bit_len() -&gt; size</code></a></li>
+<li><a href="#Int.bit_len"><code>pub fn (x: Int) bit_len() -&gt; int</code></a></li>
 <li><a href="#Int.compare"><code>pub fn (x: Int) compare(y: Int) -&gt; int</code></a></li>
 <li><a href="#Int.equals"><code>pub fn (x: Int) equals(y: Int) -&gt; bool</code></a></li>
 <li><a href="#Int.hash"><code>pub fn (x: Int) hash() -&gt; u64</code></a></li>
@@ -156,15 +156,15 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.rem_euclid"><code>pub fn (x: Int) rem_euclid(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.div_ceil"><code>pub fn (x: Int) div_ceil(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.pow"><code>pub fn (x: Int) pow(e: u64) -&gt; Int</code></a></li>
-<li><a href="#Int.shl"><code>pub fn (x: Int) shl(n: size) -&gt; Int</code></a></li>
-<li><a href="#Int.shr"><code>pub fn (x: Int) shr(n: size) -&gt; Int</code></a></li>
+<li><a href="#Int.shl"><code>pub fn (x: Int) shl(n: int) -&gt; Int</code></a></li>
+<li><a href="#Int.shr"><code>pub fn (x: Int) shr(n: int) -&gt; Int</code></a></li>
 <li><a href="#Int.bit_and"><code>pub fn (x: Int) bit_and(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.bit_or"><code>pub fn (x: Int) bit_or(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.bit_xor"><code>pub fn (x: Int) bit_xor(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.bit_not"><code>pub fn (x: Int) bit_not() -&gt; Int</code></a></li>
-<li><a href="#Int.bit"><code>pub fn (x: Int) bit(i: size) -&gt; bool</code></a></li>
-<li><a href="#Int.with_bit"><code>pub fn (x: Int) with_bit(i: size, v: bool) -&gt; Int</code></a></li>
-<li><a href="#Int.trailing_zeros"><code>pub fn (x: Int) trailing_zeros() -&gt; size?</code></a></li>
+<li><a href="#Int.bit"><code>pub fn (x: Int) bit(i: int) -&gt; bool</code></a></li>
+<li><a href="#Int.with_bit"><code>pub fn (x: Int) with_bit(i: int, v: bool) -&gt; Int</code></a></li>
+<li><a href="#Int.trailing_zeros"><code>pub fn (x: Int) trailing_zeros() -&gt; int?</code></a></li>
 <li><a href="#Int.gcd"><code>pub fn (x: Int) gcd(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.lcm"><code>pub fn (x: Int) lcm(y: Int) -&gt; Int</code></a></li>
 <li><a href="#Int.ext_gcd"><code>pub fn (x: Int) ext_gcd(y: Int) -&gt; (Int, Int, Int)</code></a></li>
@@ -209,7 +209,7 @@ Products of two limbs are formed in 128 bits.</p>
 <pre>pub fn from_uint(x: uint) -&gt; <a href="#Int">Int</a></pre>
 <p>The Int of a uint.</p>
 <h3 id="from_size"><a href="#from_size">fn from_size</a></h3>
-<pre>pub fn from_size(x: size) -&gt; <a href="#Int">Int</a></pre>
+<pre>pub fn from_size(x: int) -&gt; <a href="#Int">Int</a></pre>
 <p>The Int of a size.</p>
 <h3 id="from_i32"><a href="#from_i32">fn from_i32</a></h3>
 <pre>pub fn from_i32(x: i32) -&gt; <a href="#Int">Int</a></pre>
@@ -251,7 +251,7 @@ is zero.</p>
 <pre>pub fn from_bytes_le(b: string) -&gt; <a href="#Int">Int</a></pre>
 <p>The non-negative Int whose little-endian bytes are b.</p>
 <h3 id="random_bits"><a href="#random_bits">fn random_bits</a></h3>
-<pre>pub fn random_bits(bits: size) -&gt; <a href="#Int">Int</a></pre>
+<pre>pub fn random_bits(bits: int) -&gt; <a href="#Int">Int</a></pre>
 <p>A uniformly random Int from 0 up to 2^bits, from the operating
 system&#39;s generator.</p>
 <h3 id="random_below"><a href="#random_below">fn random_below</a></h3>
@@ -317,7 +317,7 @@ zero. The sign is not written.</p>
 </div>
 <h4 id="Int.to_bytes_be_padded"><a href="#Int.to_bytes_be_padded">fn (Int) to_bytes_be_padded</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_bytes_be_padded(n: size) -&gt; string!</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_bytes_be_padded(n: int) -&gt; string!</pre>
 <p>The magnitude of x in exactly n big-endian bytes, zeros in front;
 an error when it needs more.</p>
 </div>
@@ -368,7 +368,7 @@ an error when it needs more.</p>
 </div>
 <h4 id="Int.to_size"><a href="#Int.to_size">fn (Int) to_size</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_size() -&gt; size!</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) to_size() -&gt; int!</pre>
 <p>x as a size, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_u32"><a href="#Int.to_u32">fn (Int) to_u32</a></h4>
@@ -419,7 +419,7 @@ the largest float. Lossy above 2^53.</p>
 </div>
 <h4 id="Int.bit_len"><a href="#Int.bit_len">fn (Int) bit_len</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) bit_len() -&gt; size</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) bit_len() -&gt; int</pre>
 <p>The number of bits in the magnitude of x: 0 for zero, 1 for 1 and
 for -1, 9 for 256.</p>
 </div>
@@ -543,12 +543,12 @@ y is zero.</p>
 </div>
 <h4 id="Int.shl"><a href="#Int.shl">fn (Int) shl</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) shl(n: size) -&gt; <a href="#Int">Int</a></pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) shl(n: int) -&gt; <a href="#Int">Int</a></pre>
 <p>x shifted left by n bits: x * 2^n.</p>
 </div>
 <h4 id="Int.shr"><a href="#Int.shr">fn (Int) shr</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) shr(n: size) -&gt; <a href="#Int">Int</a></pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) shr(n: int) -&gt; <a href="#Int">Int</a></pre>
 <p>x shifted right by n bits, rounding down, as an arithmetic shift
 does: <code>from_int(-5).shr(1)</code> is -3.</p>
 </div>
@@ -574,18 +574,18 @@ does: <code>from_int(-5).shr(1)</code> is -3.</p>
 </div>
 <h4 id="Int.bit"><a href="#Int.bit">fn (Int) bit</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) bit(i: size) -&gt; bool</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) bit(i: int) -&gt; bool</pre>
 <p>Bit i of x, counted from the least significant; a negative number
 has ones without end at the top.</p>
 </div>
 <h4 id="Int.with_bit"><a href="#Int.with_bit">fn (Int) with_bit</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) with_bit(i: size, v: bool) -&gt; <a href="#Int">Int</a></pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) with_bit(i: int, v: bool) -&gt; <a href="#Int">Int</a></pre>
 <p>x with bit i set to v.</p>
 </div>
 <h4 id="Int.trailing_zeros"><a href="#Int.trailing_zeros">fn (Int) trailing_zeros</a></h4>
 <div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) trailing_zeros() -&gt; size?</pre>
+<pre>pub fn (x: <a href="#Int">Int</a>) trailing_zeros() -&gt; int?</pre>
 <p>The number of zero bits below the lowest set bit of x; None for
 zero.</p>
 </div>
@@ -661,7 +661,7 @@ under 2^-64.</p>
 <pre>pub enum Error {
     /// The text is empty, or the byte at offset at is not a digit of
     /// the base.
-    Syntax(at: size)
+    Syntax(at: int)
     /// The base is not between 2 and 36.
     Base(base: int)
     /// The value does not fit the type asked for.
