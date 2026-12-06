@@ -151,6 +151,8 @@ typedef int64_t dx_size;
 typedef int64_t dx_offset;
 typedef float dx_f32;
 typedef double dx_f64;
+/* float, the default float (SPEC §4.1): an f64, as an int is an i64. */
+typedef double dx_float;
 /* The 16-bit floats are their bits (docs/f16.md), in a struct so that
  * C's own operators, which would compute on the integer, do not apply.
  * Every operation goes through f32 and is rounded back, which is the

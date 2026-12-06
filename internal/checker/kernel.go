@@ -59,7 +59,7 @@ func (c *Checker) checkGPUFast(fn *types.Func, binds map[*types.TypeParam]types.
 		return
 	}
 	t := binds[fn.Sig.TypeParams[0]]
-	if b, ok := t.(*types.Basic); ok && (b.Kind == types.F32 || b.Kind == types.F64) {
+	if b, ok := t.(*types.Basic); ok && (b.Kind == types.F32 || b.IsDouble()) {
 		return
 	}
 	if t != nil {

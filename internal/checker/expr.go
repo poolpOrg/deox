@@ -2951,7 +2951,7 @@ func (c *Checker) typeLimit(t types.Type, e *ast.SelectorExpr) *operand {
 		text, neg = lo.Add(lo, big.NewInt(1)).String(), true
 	case b.IsFloat() && (e.Sel == "max" || e.Sel == "min" || e.Sel == "epsilon"):
 		kind = token.FLOAT
-		wide := b.Kind == types.F64
+		wide := b.IsDouble()
 		switch {
 		case b.IsHalf() && e.Sel == "epsilon":
 			text = strconv.FormatFloat(types.HalfEpsilon(b.Kind), 'g', -1, 64)
@@ -6831,6 +6831,10 @@ func floatHint(op *operand, want types.Type) string {
 		return ""
 	}
 	x := exprString(op.expr)
+	if from == 64 && to == 64 {
+		// float and f64: the same number, under two names.
+		return fmt.Sprintf("; write %s as %s, which is exact", x, want)
+	}
 	if from < to {
 		return fmt.Sprintf("; write %s as %s, which is exact, and convert the result back with as %s where one is wanted", x, want, op.typ)
 	}
@@ -6849,6 +6853,10 @@ func floatPairHint(x, y *operand, op token.Kind) string {
 		narrow, wide = y, x
 	}
 	nx, wn := exprString(narrow.expr), exprString(wide.expr)
+	if wx == 64 && wy == 64 {
+		// float and f64: either conversion is exact.
+		return fmt.Sprintf("write %s as %s %s %s, or %s %s %s as %s: both are exact", exprString(x.expr), y.typ, op, exprString(y.expr), exprString(x.expr), op, exprString(y.expr), x.typ)
+	}
 	if narrow == x {
 		return fmt.Sprintf("write %s as %s %s %s to compute in %s, exactly, or %s %s %s as %s to round %s first", nx, wide.typ, op, wn, wide.typ, nx, op, wn, narrow.typ, wn)
 	}

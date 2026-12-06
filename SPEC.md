@@ -1403,7 +1403,12 @@ are `int` in the checker, both backends and the runtime: an index
 below zero traps, `get` gives `None` for one, and a length, a capacity
 or a count below zero traps. `size`, `offset` and `uint` are gone: the
 checker refuses each by name and says what to write, `int` for a
-length, an index, a count or an offset, and `u64` for bits.
+length, an index, a count or an offset, and `u64` for bits. `float` is
+a type in the checker and both backends, an `f64` in all it does and
+distinct from it: the two convert with `as`, exactly. It is no lane of
+a `Simd`, no field of a `@wire` struct, and `float[m]` carries a unit.
+Not yet: a float literal with no type wanted is still an `f64`, and
+std's functions still take and return `f64`.
 
 ### 4.2 Literals
 

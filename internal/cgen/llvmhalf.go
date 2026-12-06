@@ -155,7 +155,7 @@ func (l *llGen) halfConvert(v llVal, to types.Type) (llVal, bool) {
 		return llVal{t: to, v: l.halfFromF32(tb, l.halfToF32(fb, v.v))}, true
 	case fb.IsHalf() && tb.Kind == types.F32:
 		return llVal{t: to, v: l.halfToF32(fb, v.v)}, true
-	case fb.IsHalf() && tb.Kind == types.F64:
+	case fb.IsHalf() && tb.IsDouble():
 		return llVal{t: to, v: l.halfToF64(fb, v.v)}, true
 	case fb.IsHalf():
 		return llVal{}, false

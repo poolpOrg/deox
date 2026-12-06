@@ -133,6 +133,22 @@ func TestWordcount(t *testing.T) {
 
 // TestPrograms compiles the checker's clean test programs and compares
 // their output with what they must print.
+// floatWant is what ok/float.dx prints: what it prints with f64 written
+// for float (#608 step 5d).
+const floatWant = "4.375 0.666667 -1.5 true true 2.25\n" +
+	"1.79769e+308 -1.79769e+308 2.22045e-16\n" +
+	"true true\n" +
+	"4609434218613702656 1.5 true\n" +
+	"4.375 4.375 4 4.375 7 3 1.5 1.5 1 4 255\n" +
+	"4.38        4.4| 4.375000e+00\n" +
+	"P{x: 1.5, y: 2.25} true\n" +
+	"6.75 [1, 2.5, 3.25] 4.5 3.75\n" +
+	"false nan inf 6.75 3.375\n" +
+	"{\"a\": 1} 2 Some(1.5) (1.5, 2.25)\n" +
+	"2 [1, 2, 3]\n" +
+	"12.5 12.5 12.5\n" +
+	"0.5\n"
+
 func TestPrograms(t *testing.T) {
 	needCC(t)
 	cases := []struct {
@@ -442,6 +458,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "half.dx",
 			wantOut: halfWant,
+		},
+		{
+			file:    "float.dx",
+			wantOut: floatWant,
 		},
 		{
 			file:    "simdhalf.dx",
@@ -1898,6 +1918,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/inlineasm.dx", must: true},
 		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
+		{file: "../checker/testdata/ok/float.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},

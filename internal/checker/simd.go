@@ -24,6 +24,8 @@ func laneInstead(b *types.Basic) string {
 		return "i64"
 	case types.Uint, types.Size:
 		return "u64"
+	case types.Float:
+		return "f64"
 	case types.I128:
 		return "i64"
 	case types.U128:
