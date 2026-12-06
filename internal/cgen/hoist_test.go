@@ -16,7 +16,7 @@ func TestHoistedListTests(t *testing.T) {
 	src := []byte(`fn keep(xs: List[int]) -> int { return xs.len() as int }
 
 fn main() {
-    let mut fill = List[bool]()
+    let mut fill = [bool][]
     for _ in 0..100 { fill.push(false) }
     let mut j: size = 0
     while j < 100 {

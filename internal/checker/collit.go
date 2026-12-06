@@ -38,6 +38,9 @@ import (
 
 // collectionLit checks a collection literal through its lowered block.
 func (c *Checker) collectionLit(e *ast.CollectionLit, want types.Type) *operand {
+	if len(e.Elems) == 0 {
+		return c.emptyCollection(e, want)
+	}
 	block, ok := c.info.Erased[e].(*ast.BlockExpr)
 	if !ok {
 		if block = c.lowerCollection(e, want); block == nil {
@@ -52,6 +55,36 @@ func (c *Checker) collectionLit(e *ast.CollectionLit, want types.Type) *operand 
 	}
 	if len(c.errors) == n {
 		c.duplicateKeys(e)
+	}
+	return &operand{mode: value, typ: op.typ, pos: e.At}
+}
+
+// emptyCollection checks [T][], [T]{} or [K, V]{}: the collection's
+// default value, which allocates nothing until something is added,
+// compiled as the call of the type that only the checker can write.
+func (c *Checker) emptyCollection(e *ast.CollectionLit, want types.Type) *operand {
+	call, ok := c.info.Erased[e].(*ast.CallExpr)
+	if !ok {
+		if c.collOrigin(e.Kind) == nil {
+			c.errorf(e.At, "a %s literal needs the prelude", collKindName(e.Kind))
+			return c.invalidOp(e.At)
+		}
+		typ := c.collType(e, want)
+		if typ == nil {
+			c.errorf(e.At, "an empty %s says what it holds: write %s", collKindName(e.Kind), [...]string{ast.ListColl: "[T][]", ast.SetColl: "[T]{}", ast.MapColl: "[K, V]{}"}[e.Kind])
+			return c.invalidOp(e.At)
+		}
+		kt := &ast.KnownType{At: e.At}
+		if c.knownTypes == nil {
+			c.knownTypes = map[*ast.KnownType]func() types.Type{}
+		}
+		c.knownTypes[kt] = typ
+		call = &ast.CallExpr{At: e.At, Fun: &ast.TypeExpr{T: kt}, End: e.End}
+		c.info.Erased[e] = call
+	}
+	op := c.expr(call, nil)
+	if op.mode == invalid {
+		return op
 	}
 	return &operand{mode: value, typ: op.typ, pos: e.At}
 }
