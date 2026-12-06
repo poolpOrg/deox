@@ -47,12 +47,15 @@
 <li><a href="errors.dx.html">errors.dx</a><span>An enum per layer, ?, or, wrap, onexit and onerror, and a labelled loop.</span></li>
 <li><a href="fetch.dx.html">fetch.dx</a><span>Check a list of URLs over HTTP, several at a time, and print a table of what each one answered.</span></li>
 <li><a href="ffi.dx.html">ffi.dx</a><span>Calling C: libm, libc, a struct returned by value, a struct passed by pointer, C strings, and a variadic function.</span></li>
+<li><a href="fib.dx.html">fib.dx</a><span>A closure keeps what it captured between calls: fib returns a function that gives the next Fibonacci number each time it is called.</span></li>
 <li><a href="grid/index.html">grid/</a></li>
 <li><a href="gtk/index.html">gtk/</a></li>
 <li><a href="gz.dx.html">gz.dx</a><span>Gzip files, written and read by the standard library.</span></li>
 <li><a href="hello/index.html">hello/</a></li>
 <li><a href="http.dx.html">http.dx</a><span>An HTTP server and a client for it, in one program.</span></li>
+<li><a href="index.dx.html">index.dx</a><span>A generic function: index works for a slice of any type whose values can be compared, and is compiled once for each type it is used with.</span></li>
 <li><a href="kv.dx.html">kv.dx</a><span>A key-value server with a line protocol over persistent connections, and a client load test of it in the same program.</span></li>
+<li><a href="life.dx.html">life.dx</a><span>Conway&#x27;s Game of Life on a small board whose edges meet: a glider crosses it, one cell down and one across every four generations.</span></li>
 <li><a href="lisp.dx.html">lisp.dx</a><span>A small Lisp: numbers, symbols, lists, define, lambda, if, quote, and a few builtins, all of it in an arena (docs/arenas.md): the code as it is read, the values it computes and the environments, whose bindings are added after they are made.</span></li>
 <li><a href="llama/index.html">llama/</a></li>
 <li><a href="llamacpp/index.html">llamacpp/</a></li>
@@ -64,15 +67,20 @@
 <li><a href="mobile/README.html">mobile/</a></li>
 <li><a href="orbit.dx.html">orbit.dx</a><span>A satellite around the Earth and a stone thrown on it, with the unit of every quantity checked by the compiler (docs/units.md).</span></li>
 <li><a href="pack.dx.html">pack.dx</a><span>A file compressor, LZ77 matches followed by Huffman coding.</span></li>
+<li><a href="peano.dx.html">peano.dx</a><span>Peano&#x27;s integers: a number is zero, or the one after a number.</span></li>
+<li><a href="pi.dx.html">pi.dx</a><span>Pi from a series, each term computed by a task of its own: a task sends its term on a channel and the scope&#x27;s block adds them up.</span></li>
 <li><a href="pipe.dx.html">pipe.dx</a><span>A staged pipeline that tests numbers for primality and buckets the primes by their last digit.</span></li>
 <li><a href="rx.dx.html">rx.dx</a><span>A grep built on the regex package.</span></li>
 <li><a href="shapes.dx.html">shapes.dx</a><span>Structs, an enum, methods in the three receiver modes, an interface and generic functions.</span></li>
+<li><a href="sieve.dx.html">sieve.dx</a><span>A prime sieve made of tasks: one sends the numbers from 2, and each prime found adds a task that lets through what it does not divide.</span></li>
 <li><a href="sim.dx.html">sim.dx</a><span>A discrete-event simulation of a shop with several tills.</span></li>
+<li><a href="solitaire.dx.html">solitaire.dx</a><span>Peg solitaire, solved by trying every jump and taking back the ones that lead nowhere.</span></li>
 <li><a href="sum.dx.html">sum.dx</a><span>SHA-256 of every file under the given paths, hashed by a pool of tasks and printed in path order.</span></li>
 <li><a href="tar.dx.html">tar.dx</a><span>An archiver over std/archive/tar.</span></li>
 <li><a href="target.dx.html">target.dx</a><span>The holiday file of TARGET, the euro&#x27;s settlement calendar, written from its six rules for a range of years, in the form std/time/business reads.</span></li>
 <li><a href="tone.dx.html">tone.dx</a><span>A sine on the default audio output, at a frequency the main task sets while the audio thread plays it.</span></li>
 <li><a href="tpl.dx.html">tpl.dx</a><span>Fill a text template from a JSON document.</span></li>
+<li><a href="tree.dx.html">tree.dx</a><span>Two binary trees hold the same numbers when a walk of each, left to right, gives the same sequence, whatever their shapes.</span></li>
 <li><a href="web/index.html">web/</a></li>
 <li><a href="wordcount.dx.html">wordcount.dx</a><span>A concurrent word counter over files: a task per file, in a task scope (docs/scopes.md).</span></li>
 </ul>

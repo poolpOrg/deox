@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/life.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>life.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/life.dx">Run in the playground</a> <a class="btn" href="life.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// Conway's Game of Life on a small board whose edges meet: a glider
+// crosses it, one cell down and one across every four generations.
+const width = 16
+const height = 8
+
+struct Board {
+    cells: [128]bool
+}
+
+// The edges meet: the cell left of the first column is in the last.
+fn (b: Board) alive(x: int, y: int) -&gt; bool {
+    return b.cells[(y + height) % height * width + (x + width) % width]
+}
+
+fn (b: Board) neighbours(x: int, y: int) -&gt; int {
+    let mut n = 0
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if (dx != 0 || dy != 0) &amp;&amp; b.alive(x + dx, y + dy) { n += 1 }
+        }
+    }
+    return n
+}
+
+// A live cell stays with two or three neighbours, and a dead one is
+// born with three.
+fn (b: Board) next() -&gt; Board {
+    let mut after = Board{ cells: [128]bool{} }
+    for y in 0..height {
+        for x in 0..width {
+            let n = b.neighbours(x, y)
+            after.cells[y * width + x] = n == 3 || (n == 2 &amp;&amp; b.alive(x, y))
+        }
+    }
+    return after
+}
+
+fn (b: Board) show() {
+    for y in 0..height {
+        let mut line = ""
+        for x in 0..width { line.push(if b.alive(x, y) { "#" } else { "." }) }
+        print(line)
+    }
+}
+
+fn main() {
+    let mut board = Board{ cells: [128]bool{} }
+    for (x, y) in [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)] { board.cells[y * width + x] = true }
+    for generation in 0..=8 {
+        if generation % 4 == 0 {
+            print(f"generation {generation}")
+            board.show()
+        }
+        board = board.next()
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

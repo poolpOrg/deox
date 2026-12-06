@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/tree.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>tree.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/tree.dx">Run in the playground</a> <a class="btn" href="tree.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// Two binary trees hold the same numbers when a walk of each, left to
+// right, gives the same sequence, whatever their shapes. A task walks
+// each tree and sends what it finds; the comparison reads both.
+import "task"
+
+enum Tree {
+    Empty
+    Node(left: Tree, value: int, right: Tree)
+}
+
+// insert returns the tree with value in its place: smaller to the left.
+fn insert(t: Tree, value: int) -&gt; Tree {
+    return match t {
+        Empty                =&gt; Node(left: Empty, value: value, right: Empty)
+        Node(left, v, right) =&gt; if value &lt; v {
+            Node(left: insert(left, value), value: v, right: right)
+        } else {
+            Node(left: left, value: v, right: insert(right, value))
+        }
+    }
+}
+
+fn build(values: []int) -&gt; Tree {
+    let mut t = Tree.Empty
+    for v in values { t = insert(t, v) }
+    return t
+}
+
+// walk sends the values in order.
+fn walk(t: Tree, out: chan int) {
+    if let Node(left, value, right) = t {
+        walk(left, out)
+        out &lt;- value
+        walk(right, out)
+    }
+}
+
+fn same(a: Tree, b: Tree) -&gt; bool! {
+    let (xs, ys) = (chan int(), chan int())
+    let mut equal = true
+    with s = task.scope() {
+        s.start(fn() {
+            walk(a, xs)
+            close(xs)
+            return Ok
+        })
+        s.start(fn() {
+            walk(b, ys)
+            close(ys)
+            return Ok
+        })
+        loop {
+            let (x, y) = (&lt;-xs, &lt;-ys)
+            if x != y { equal = false }
+            if x == None &amp;&amp; y == None { break }
+        }
+        s.wait()?
+    }
+    return Ok(equal)
+}
+
+fn main() -&gt; ()! {
+    let a = build([4, 2, 6, 1, 3, 5, 7])
+    let b = build([1, 2, 3, 4, 5, 6, 7])
+    let c = build([4, 2, 6, 1, 3, 5, 8])
+    print(f"a balanced tree and a chain of 1 to 7: {same(a, b)?}")
+    print(f"the same with an 8 for the 7: {same(a, c)?}")
+    return Ok
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

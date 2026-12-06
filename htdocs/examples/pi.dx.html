@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>examples/pi.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › examples › <b>pi.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../playground.html?example=examples/pi.dx">Run in the playground</a> <a class="btn" href="pi.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">// Pi from a series, each term computed by a task of its own: a task
+// sends its term on a channel and the scope's block adds them up.
+//   pi = 4 * (1 - 1/3 + 1/5 - 1/7 + ...)
+import "task"
+
+fn term(k: int) -&gt; f64 {
+    let sign = if k % 2 == 0 { 1.0 } else { -1.0 }
+    return 4.0 * sign / (2 * k + 1) as f64
+}
+
+fn main() -&gt; ()! {
+    let n = 2000
+    let terms = chan f64(n)
+    let mut pi = 0.0
+    // The tasks of a scope end before its block does.
+    with s = task.scope() {
+        for k in 0..n {
+            s.start(fn() {
+                terms &lt;- term(k)
+                return Ok
+            })
+        }
+        for _ in 0..n { pi += (&lt;-terms) or 0.0 }
+        s.wait()?
+    }
+    print(f"{n} terms: {pi:.6}")
+    print("   and pi is: 3.14159")
+    return Ok
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>

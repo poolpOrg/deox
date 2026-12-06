@@ -124,6 +124,14 @@
   "kind": "example"
  },
  {
+  "name": "fib",
+  "file": "examples/fib.dx",
+  "title": "Fibonacci closure",
+  "wasm": true,
+  "kind": "example",
+  "first": 3
+ },
+ {
   "name": "main",
   "file": "examples/grid/main.dx",
   "title": "A snake on a grid, drawn with SDL3 (docs/games.md, step 4).",
@@ -153,9 +161,10 @@
  {
   "name": "hello",
   "file": "examples/hello/hello.dx",
-  "title": "",
+  "title": "Hello, world",
   "wasm": true,
-  "kind": "example"
+  "kind": "example",
+  "first": 1
  },
  {
   "name": "http",
@@ -165,11 +174,27 @@
   "kind": "example"
  },
  {
+  "name": "index",
+  "file": "examples/index.dx",
+  "title": "Generic index",
+  "wasm": true,
+  "kind": "example",
+  "first": 9
+ },
+ {
   "name": "kv",
   "file": "examples/kv.dx",
   "title": "A key-value server with a line protocol over persistent connections, and a client load test of it in the same program.",
   "wasm": false,
   "kind": "example"
+ },
+ {
+  "name": "life",
+  "file": "examples/life.dx",
+  "title": "Conway's Game of Life",
+  "wasm": true,
+  "kind": "example",
+  "first": 2
  },
  {
   "name": "lisp",
@@ -286,6 +311,22 @@
   }
  },
  {
+  "name": "peano",
+  "file": "examples/peano.dx",
+  "title": "Peano integers",
+  "wasm": true,
+  "kind": "example",
+  "first": 4
+ },
+ {
+  "name": "pi",
+  "file": "examples/pi.dx",
+  "title": "Concurrent pi",
+  "wasm": true,
+  "kind": "example",
+  "first": 5
+ },
+ {
   "name": "pipe",
   "file": "examples/pipe.dx",
   "title": "A staged pipeline that tests numbers for primality and buckets the primes by their last digit.",
@@ -318,6 +359,14 @@
   "kind": "example"
  },
  {
+  "name": "sieve",
+  "file": "examples/sieve.dx",
+  "title": "Concurrent prime sieve",
+  "wasm": true,
+  "kind": "example",
+  "first": 6
+ },
+ {
   "name": "sim",
   "file": "examples/sim.dx",
   "title": "A discrete-event simulation of a shop with several tills.",
@@ -327,6 +376,14 @@
    "args": "-tills 2 -customers 12 -seed 3 -v",
    "files": {}
   }
+ },
+ {
+  "name": "solitaire",
+  "file": "examples/solitaire.dx",
+  "title": "Peg solitaire solver",
+  "wasm": true,
+  "kind": "example",
+  "first": 7
  },
  {
   "name": "sum",
@@ -383,6 +440,14 @@
     "data.json": "{\n  \"site\": \"deox\",\n  \"user\": {\"name\": \"Ada\", \"admin\": true, \"langs\": [\"en\", \"fr\"]},\n  \"total\": 41.5,\n  \"orders\": [\n    {\"id\": 7, \"items\": [{\"what\": \"tea\", \"n\": 2}, {\"what\": \"cup\", \"n\": 1}], \"paid\": true},\n    {\"id\": 8, \"items\": [], \"paid\": false}\n  ]\n}\n"
    }
   }
+ },
+ {
+  "name": "tree",
+  "file": "examples/tree.dx",
+  "title": "Tree comparison",
+  "wasm": true,
+  "kind": "example",
+  "first": 8
  },
  {
   "name": "page",
