@@ -35,8 +35,9 @@
 <main>
 <h1 id="components-for-large-front-ends-a-design-sketch"><a href="#components-for-large-front-ends-a-design-sketch">Components for large front ends: a design sketch</a></h1>
 <p>Status: a sketch, decided, being built step by step. Step 1, this page
-and the answers to its design questions, and step 2, the nodes and
-their HTML in <code>std/ui</code>, are done; steps 3 to 8 are not started. It was written to find out what a front end of many
+and the answers to its design questions, step 2, the nodes and
+their HTML in <code>std/ui</code>, and step 3, the diff, are done; steps 4 to 8
+are not started. It was written to find out what a front end of many
 screens needs above <code>std/dom</code>, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.</p>
@@ -286,14 +287,41 @@ siblings share and the message <code>el</code> panics with for it. What the
 page above left open and this step decided is listed for review in
 "Open questions".</p>
 </li>
-<li><strong>The diff.</strong> A function from two trees to a list of patches
+<li>
+<p><strong>The diff.</strong> A function from two trees to a list of patches
 (create, remove, move, set text, set or remove an attribute, add or
 remove a handler), keyed children matched by key with the fewest
 moves. Native, so it is tested without a browser. Tests: each
 patch kind; the operations of the benchmark below (append 1,000,
 swap two, remove one, reverse, clear) applied to a model of the DOM
 in the test, with the count of patches each needs checked; a fuzz
-test that applying the patches of <code>diff(a, b)</code> to <code>a</code> gives <code>b</code>.</li>
+test that applying the patches of <code>diff(a, b)</code> to <code>a</code> gives <code>b</code>.</p>
+<p><em>Done.</em> <code>std/ui</code>'s <code>diff(old, new)</code> gives a list of <code>Patch</code>, both
+the package's own until the runtime of step 4 uses them. A patch
+names its node by a path, the index of each child from the root
+down, and an element's children are removed, moved and inserted
+before any of them is entered, so a path is always the node's place
+in the new tree. The patches are <code>Replace</code>, <code>SetText</code>, <code>SetAttr</code>,
+<code>RemoveAttr</code>, <code>AddHandler</code>, <code>RemoveHandler</code>, <code>Clear</code>, <code>Remove</code>,
+<code>Move</code> and <code>Insert</code>; an <code>Insert</code> or a <code>Replace</code> names the node of
+the new tree to make. Children match by key where they have one and
+in order where they have none, and only when both are texts or the
+same element. Of those that match, the longest run already in order
+stays (found in n log n) and the others move, the fewest there can
+be. A handler is a patch only when its event is new to the element
+or gone from it: what an event sends is read from the tree when it
+comes, so a view that builds a new closure each time costs nothing.
+The tests apply the patches to a model of a document and compare it
+with the new tree's, for each kind of patch, for keyed lists moved
+in every way, and for the benchmark's operations, whose patches are
+counted: 1,000 inserts to create or append 1,000 rows, one <code>Clear</code>
+to clear them, a <code>Clear</code> and 1,000 inserts to replace them, one
+<code>Remove</code> to remove one, two moves to swap two, 999 to reverse
+1,000, 100 texts to update every tenth, and one or two attributes
+to select a row. 2,000 random lists of keys and 400 pairs of random
+trees are patched into each other on every run, and a fuzz test
+does the same from its input.</p>
+</li>
 <li><strong>The page runtime.</strong> <code>ui.run</code> in a page: the first render, the
 message loop, patches applied through std/dom at the next frame,
 handlers through <code>js.events</code> or <code>js.func</code>, and <code>ui.Cmd</code>. What
@@ -376,6 +404,26 @@ through the function that finds the key and writes the message
 type is wanted: a <code>return</code>, an annotated <code>let</code>, an argument of
 another builder. <code>let n = ui.div([], [])</code> alone names no message
 type and is refused.</li>
+</ul>
+</li>
+<li>
+<p><strong>Decided in step 3, for review.</strong></p>
+<ul>
+<li>A node of another kind (another element, or a text for an
+element) is not patched: it is removed and the new one made, and
+at the root replaced.</li>
+<li>A child with a key matches only an old child with that key, and
+one without only an old child without, in order.</li>
+<li><code>Clear</code> empties an element in one patch when none of its children
+is kept, which is what clearing or replacing a table does.</li>
+<li>A handler whose message or function changes for the same event is
+no patch; the runtime of step 4 must find an event's handler in
+the tree it last rendered.</li>
+<li>Placing the children that move or are new searches the list of
+children for each, so a list where many move at once costs their
+number times its length: 999 moves among 1,000 rows take a
+fraction of a second natively. A tree of positions would make it
+n log n if step 7's timings ask for it.</li>
 </ul>
 </li>
 <li><strong>Desktop.</strong> Whether the same <code>ui.Node</code> could drive deox-gtk's

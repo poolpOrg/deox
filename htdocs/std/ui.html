@@ -64,9 +64,27 @@ of it. keyed names a child among its siblings, for the diff that
 moves a row instead of rewriting it, and map turns a child
 component&#39;s tree, with messages of its own, into one of its
 parent&#39;s.</p>
-<p>What is here is the tree and its HTML. The diff, the loop that runs
-a component in a page and its commands are the next steps of
+<p>What is here is the tree, its HTML and, in diff.dx, the difference
+between two trees, which is the package&#39;s own for now. The loop that
+runs a component in a page and its commands are the next steps of
 docs/components.md.</p>
+<p>The difference between two trees, as the changes that make a
+document showing the first show the second (docs/components.md,
+step 3). The page&#39;s runtime renders a view after each message and
+applies diff(last, next) to the document; nothing here touches one,
+so it is tested natively against a model of a document.</p>
+<p>A node is found by its path: the index of each child to take, from
+the root down. The patches of an element come before those of its
+children, and an element&#39;s own children are removed, moved and
+inserted before any of them is entered, so a path is always the
+node&#39;s place in the new tree.</p>
+<p>Children are matched by key where they have one, and in order where
+they have none; two nodes match when both are texts or both are the
+same element. A child that matches keeps its node and is patched; one
+that does not is removed, or inserted whole from the new tree. Among
+the children that match, the longest run already in order stays
+where it is and the others move, which is the fewest moves there
+can be.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#attr"><code>pub fn attr[M](name: string, value: string) -&gt; Attr[M]</code></a></li>
