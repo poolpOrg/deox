@@ -8,8 +8,8 @@ fn main() -> Result[(), Error] {
     let results = chan int(10)
     let g = task.group()  // its tasks end when g is dropped
     for _ in 0..3 {
-        let jobs = jobs.copy()
-        let results = results.copy()
+        let jobs = jobs
+        let results = results
         g.start(fn() {  // captures by move
             while let Some(j) = <-jobs { results <- j * 10 }
         })

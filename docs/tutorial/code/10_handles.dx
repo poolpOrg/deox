@@ -34,7 +34,7 @@ fn path(f: ref mut Folder) -> string {
     }
     return match up {
         Some(p) => f"{path(p)}/{f.name}"
-        None    => f.name.copy()
+        None    => f.name
     }
 }
 
