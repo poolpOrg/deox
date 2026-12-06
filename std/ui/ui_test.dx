@@ -1,0 +1,278 @@
+// Trees built with every builder and the HTML each is written as,
+// what is escaped, a child component's tree mapped to its parent's
+// messages, and the keys of siblings.
+
+enum Msg {
+    Add
+    Edit(text: string)
+    Toggle(id: int)
+    Remove(id: int)
+}
+
+// A parent's message that carries a row's.
+enum Outer {
+    Row(id: int, msg: Msg)
+}
+
+fn same(got: string, want: string) => assert(got == want, f"got  {got}\nwant {want}")
+
+// The view of docs/components.md's example.
+struct Todo {
+    id: int
+    title: string
+    done: bool
+}
+
+fn todos(draft: string, items: List[Todo]) -> Node[Msg] {
+    let mut rows = [Node[Msg]][]
+    for t in items {
+        rows.push(keyed(t.id, li([class_if("done", t.done)], [
+            checkbox(t.done, Toggle(id: t.id)),
+            text(t.title),
+            button([on_click(Remove(id: t.id))], [text("×")]),
+        ])))
+    }
+    return div([class("todos")], [
+        input([value(draft), on_input(fn(s) => Edit(text: s)), on_enter(Add)]),
+        ul([], rows),
+    ])
+}
+
+@test fn the_example_of_the_design_renders() {
+    let items = [
+        Todo{ id: 1, title: "milk", done: false },
+        Todo{ id: 2, title: "bread & <butter>", done: true },
+    ]
+    same(html(todos("eggs", items)), "<div class=\"todos\"><input value=\"eggs\"><ul>" + "<li><input type=\"checkbox\">milk<button>×</button></li>" + "<li class=\"done\"><input type=\"checkbox\" checked>bread &amp; &lt;butter&gt;<button>×</button></li>" + "</ul></div>")
+    same(html(todos("", [Todo][])), "<div class=\"todos\"><input value=\"\"><ul></ul></div>")
+}
+
+fn one(n: Node[Msg]) -> string => html(n)
+
+@test fn every_element_builder_writes_its_tag() {
+    same(one(div([], [text("x")])), "<div>x</div>")
+    same(one(span([], [text("x")])), "<span>x</span>")
+    same(one(p([], [text("x")])), "<p>x</p>")
+    same(one(a([href("/a?b=1&c=2")], [text("x")])), "<a href=\"/a?b=1&amp;c=2\">x</a>")
+    same(one(button([], [text("x")])), "<button>x</button>")
+    same(one(ul([], [li([], [text("x")])])), "<ul><li>x</li></ul>")
+    same(one(ol([], [li([], [text("x")])])), "<ol><li>x</li></ol>")
+    same(one(h1([], [text("x")])), "<h1>x</h1>")
+    same(one(h2([], [text("x")])), "<h2>x</h2>")
+    same(one(h3([], [text("x")])), "<h3>x</h3>")
+    same(one(section([], [text("x")])), "<section>x</section>")
+    same(one(header([], [text("x")])), "<header>x</header>")
+    same(one(footer([], [text("x")])), "<footer>x</footer>")
+    same(one(nav([], [text("x")])), "<nav>x</nav>")
+    same(one(form([], [text("x")])), "<form>x</form>")
+    same(one(label([label_for("n")], [text("x")])), "<label for=\"n\">x</label>")
+    same(one(textarea([], [text("x")])), "<textarea>x</textarea>")
+    same(one(table([], [
+        thead([], [tr([], [th([], [text("h")])])]),
+        tbody([], [tr([], [td([], [text("d")])])]),
+    ])), "<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>d</td></tr></tbody></table>")
+    same(one(pre([], [code([], [text("x")])])), "<pre><code>x</code></pre>")
+    same(one(strong([], [em([], [text("x")])])), "<strong><em>x</em></strong>")
+    same(one(el("article", [], [text("x")])), "<article>x</article>")
+    same(one(text("x")), "x")
+}
+
+@test fn an_element_that_holds_nothing_has_no_end_tag() {
+    same(one(input([input_type("text"), name("q"), placeholder("search")])), "<input type=\"text\" name=\"q\" placeholder=\"search\">")
+    same(one(img([src("a.png"), alt("an a"), title("A")])), "<img src=\"a.png\" alt=\"an a\" title=\"A\">")
+    same(one(br()), "<br>")
+    same(one(hr()), "<hr>")
+    same(one(p([], [text("a"), br(), text("b")])), "<p>a<br>b</p>")
+    same(one(el("meta", [attr("charset", "utf-8")], [])), "<meta charset=\"utf-8\">")
+    same(one(checkbox(true, Add)), "<input type=\"checkbox\" checked>")
+    same(one(checkbox(false, Add)), "<input type=\"checkbox\">")
+}
+
+@test fn every_attribute_builder_writes_its_attribute() {
+    same(one(div([attr("data-n", "1"), id("top"), title("t")], [])), "<div data-n=\"1\" id=\"top\" title=\"t\"></div>")
+    same(one(button([disabled(true), flag("hidden", true), flag("autofocus", false)], [])), "<button disabled hidden></button>")
+    same(one(button([disabled(false)], [])), "<button></button>")
+    same(one(input([checked(true), value("v")])), "<input checked value=\"v\">")
+}
+
+@test fn classes_and_styles_are_joined() {
+    same(one(div([
+        class("a"),
+        id("x"),
+        class("b"),
+        class_if("c", false),
+        class_if("d", true),
+        attr("class", "e f"),
+    ], [])), "<div class=\"a b d e f\" id=\"x\"></div>")
+    same(one(div([
+        style("color", "red"),
+        id("x"),
+        style("margin", "0 auto"),
+        attr("style", "top: 0"),
+    ], [])), "<div style=\"color: red; margin: 0 auto; top: 0\" id=\"x\"></div>")
+    // Nothing to say: no attribute.
+    same(one(div([class_if("a", false), class("")], [])), "<div></div>")
+}
+
+@test fn a_name_given_twice_keeps_its_last_value_at_its_first_place() {
+    same(one(div([id("a"), title("t"), id("b")], [])), "<div id=\"b\" title=\"t\"></div>")
+    same(one(input([flag("checked", true), attr("checked", "yes")])), "<input checked=\"yes\">")
+    same(one(input([attr("checked", "yes"), checked(true)])), "<input checked>")
+}
+
+@test fn handlers_and_keys_are_not_written() {
+    let n: Node[Msg] = keyed("k", form([
+        on_submit(Add),
+        on("focus", Add),
+        on_key("Escape", Add),
+        on_change(Add),
+    ], [
+        input([on_input(fn(s) => Edit(text: s)), on_enter(Add)]),
+        keyed(3, button([on_click(Add)], [text("go")])),
+    ]))
+    same(html(n), "<form><input><button>go</button></form>")
+}
+
+@test fn text_is_escaped() {
+    same(one(p([], [text("a < b && c > d")])), "<p>a &lt; b &amp;&amp; c &gt; d</p>")
+    // Quotes end nothing in a text.
+    same(one(p([], [text("\"it's\"")])), "<p>\"it's\"</p>")
+    same(one(text("</p><script>alert(1)</script>")), "&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;")
+    // A reference already written is text like any other.
+    same(one(text("&amp;")), "&amp;amp;")
+    same(one(el("script", [], [text("if (a < b && c) {}")])), "<script>if (a &lt; b &amp;&amp; c) {}</script>")
+    same(one(text("été ×")), "été ×")
+}
+
+@test fn attributes_are_escaped() {
+    same(one(div([title("\"a\" & 'b' <c>")], [])), "<div title=\"&quot;a&quot; &amp; &#39;b&#39; &lt;c&gt;\"></div>")
+    same(one(input([value("\" onfocus=\"alert(1)")])), "<input value=\"&quot; onfocus=&quot;alert(1)\">")
+    same(one(div([class("a\"b"), style("content", "'<'")], [])), "<div class=\"a&quot;b\" style=\"content: &#39;&lt;&#39;\"></div>")
+}
+
+@test fn a_name_is_letters_digits_and_a_few_signs() {
+    for good in ["div", "h1", "my-element", "data-x", "xlink:href", "v.1", "a_b", "A"] {
+        assert(is_name(good), good)
+    }
+    for bad in ["", "1a", "-a", "a b", "a>", "a=\"b\"", "a/b", "é", "on click", "a\n"] {
+        assert(!is_name(bad), bad)
+    }
+}
+
+@test fn the_elements_that_hold_nothing() {
+    for tag in [
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+        "track",
+        "wbr",
+    ] {
+        assert(is_void(tag), tag)
+    }
+    for tag in ["div", "p", "textarea", "script", "button", ""] {
+        assert(!is_void(tag), tag)
+    }
+}
+
+fn row(n: int) -> Node[Msg] => li([], [text(f"{n}")])
+
+@test fn a_key_two_children_share_is_found() {
+    // el panics with the key duplicate_key gives it.
+    let none: List[Node[Msg]] = [row(1), row(2)]
+    assert(duplicate_key(none) == None, "children without keys share none")
+    let apart: List[Node[Msg]] = [keyed(1, row(1)), row(0), keyed(2, row(2)), keyed("a", row(3))]
+    assert(duplicate_key(apart) == None, "keys 1, 2 and a are apart")
+    let twice: List[Node[Msg]] = [keyed(1, row(1)), keyed(2, row(2)), keyed(1, row(3))]
+    assert(duplicate_key(twice) == Some("1"), "key 1 is given twice")
+    // A key is its text: the number 7 and the string "7" are one.
+    let mixed: List[Node[Msg]] = [keyed(7, row(1)), keyed("7", row(2))]
+    assert(duplicate_key(mixed) == Some("7"), "7 and \"7\" are one key")
+    // What el panics with names the key and the element.
+    assert(key_error("ul", twice) == Some("ui: two children of <ul> have the key \"1\""), "the panic's message")
+    assert(key_error("ul", apart) == None, "no panic for keys apart")
+    let words: List[Node[Msg]] = [keyed("a b", row(1)), keyed("a", row(2)), keyed("a b", row(3))]
+    assert(duplicate_key(words) == Some("a b"), "a key of two words")
+}
+
+@test fn keys_are_unique_among_siblings_only() {
+    // The same key under two parents is two keys.
+    let n: Node[Msg] = div([], [
+        ul([], [keyed(1, row(1)), keyed(2, row(2))]),
+        ul([], [keyed(1, row(1)), keyed(2, row(2))]),
+    ])
+    same(html(n), "<div><ul><li>1</li><li>2</li></ul><ul><li>1</li><li>2</li></ul></div>")
+    // The last key given to a node is its key.
+    let again: List[Node[Msg]] = [keyed("b", keyed("a", row(1))), keyed("a", row(2))]
+    assert(duplicate_key(again) == None, "a node keyed twice keeps the last")
+}
+
+// What a handler of n's first attribute sends for an event that holds
+// text, on the key named.
+fn sent[M](n: Node[M], at: int, text: string, key: string) -> Option[M] {
+    match n.attrs[at].handler {
+        Some(Send(m))   => return Some(m.copy())
+        Some(Text(f))   => return Some(f(text))
+        Some(Key(k, m)) => {
+            if k == key { return Some(m.copy()) }
+            return None
+        }
+        None            => return None
+    }
+}
+
+@test fn handlers_send_their_messages() {
+    let n: Node[Msg] = input([
+        value("v"),
+        on_click(Add),
+        on_input(fn(s) => Edit(text: s)),
+        on_enter(Remove(id: 3)),
+        on("blur", Toggle(id: 4)),
+    ])
+    assert(sent(n, 0, "", "") == None, "an attribute sends nothing")
+    assert(sent(n, 1, "", "") == Some(Msg.Add), "a click sends Add")
+    assert(sent(n, 2, "typed", "") == Some(Msg.Edit(text: "typed")), "an input sends its text")
+    assert(sent(n, 3, "", "Enter") == Some(Msg.Remove(id: 3)), "Enter sends Remove")
+    assert(sent(n, 3, "", "a") == None, "another key sends nothing")
+    assert(sent(n, 4, "", "") == Some(Msg.Toggle(id: 4)), "an event by name")
+    assert(n.attrs[1].name == "click" && n.attrs[2].name == "input" && n.attrs[3].name == "keydown" && n.attrs[4].name == "blur", "the events' names")
+}
+
+@test fn map_lifts_every_message_and_keeps_the_tree() {
+    let child: Node[Msg] = keyed("row", li([class("r"), on_click(Toggle(id: 1))], [
+        input([value("v"), on_input(fn(s) => Edit(text: s)), on_enter(Add)]),
+        text("a & b"),
+    ]))
+    let before = html(child)
+    let id = 7
+    let n: Node[Outer] = map(child, fn(m) => Row(id: id, msg: m))
+    same(html(n), before)
+    assert(n.key == Some("row"), "the key is kept")
+    assert(sent(n, 1, "", "") == Some(Outer.Row(id: 7, msg: Toggle(id: 1))), "a click, lifted")
+    assert(sent(n.children[0], 1, "typed", "") == Some(Outer.Row(id: 7, msg: Edit(text: "typed"))), "an input's text, lifted")
+    assert(sent(n.children[0], 2, "", "Enter") == Some(Outer.Row(id: 7, msg: Add)), "Enter, lifted")
+    assert(sent(n.children[0], 2, "", "x") == None, "another key still sends nothing")
+    // A parent's list of rows, each mapped with its own id.
+    let mut rows = [Node[Outer]][]
+    for i in 0..3 {
+        let r: Node[Msg] = li([on_click(Add)], [text(f"row {i}")])
+        rows.push(keyed(i, map(r, fn(m) => Row(id: i, msg: m))))
+    }
+    let list: Node[Outer] = ul([], rows)
+    same(html(list), "<ul><li>row 0</li><li>row 1</li><li>row 2</li></ul>")
+    assert(sent(list.children[2], 0, "", "") == Some(Outer.Row(id: 2, msg: Add)), "the third row's click carries its id")
+}
+
+@test fn a_deep_tree_renders() {
+    let mut n: Node[Msg] = text("leaf")
+    for i in 0..200 { n = div([], [n]) }
+    let out = html(n)
+    assert(out.len() == 200 * 11 + 4, f"{out.len()} bytes")
+}

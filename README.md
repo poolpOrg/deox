@@ -181,8 +181,9 @@ it, and `deox doc -html -o site std` builds a site of all of it.
   `time/business` (holiday calendars, from data), `context`, `sync`,
   `task` (task scopes),
   and `atomic` and `volatile` for unsafe code; `js` for a page's
-  JavaScript, called from a program built for WebAssembly, and `dom`
-  for its document.
+  JavaScript, called from a program built for WebAssembly, `dom`
+  for its document, and `ui` for a view as a tree of nodes and its
+  HTML.
 - **Network:** TCP and UDP, HTTP/1.1, HTTP/2, HTTP/3, TLS (through
   OpenSSL 3), WebSocket, and QUIC; gRPC is a module of its own,
   [deox-grpc](https://github.com/poolpOrg/deox-grpc).

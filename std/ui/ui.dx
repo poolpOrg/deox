@@ -1,0 +1,573 @@
+// Components for a front end (docs/components.md): a view describes
+// the document for a state as a tree of nodes, whose handlers say which
+// message of the program's each event sends.
+//
+//   enum Msg {
+//       Add
+//       Edit(text: string)
+//   }
+//
+//   fn view(draft: string, items: List[string]) -> ui.Node[Msg] {
+//       let mut rows = [ui.Node[Msg]][]
+//       for i in 0..items.len() {
+//           rows.push(ui.keyed(i, ui.li([], [ui.text(items[i])])))
+//       }
+//       return ui.div([ui.class("todos")], [
+//           ui.input([ui.value(draft), ui.on_input(fn(s) => Edit(text: s)), ui.on_enter(Add)]),
+//           ui.ul([], rows),
+//       ])
+//   }
+//
+//   ui.html(view("milk", ["bread"]))
+//   // <div class="todos"><input value="milk"><ul><li>bread</li></ul></div>
+//
+// A Node[M] is a value: building one touches no document, so a view is
+// tested with deox test and rendered by a server as well as in a page.
+// M is the program's message type. html writes a tree as HTML, with
+// its text and its attributes escaped; handlers and keys are not part
+// of it. keyed names a child among its siblings, for the diff that
+// moves a row instead of rewriting it, and map turns a child
+// component's tree, with messages of its own, into one of its
+// parent's.
+//
+// What is here is the tree and its HTML. The diff, the loop that runs
+// a component in a page and its commands are the next steps of
+// docs/components.md.
+
+// What an event sends.
+enum Handler[M] {
+    // The message, whatever the event holds.
+    Send(m: M)
+    // What f makes of the target's text: an input's value.
+    Text(f: fn(string) -> M)
+    // The message, when the event is of this key of the keyboard.
+    Key(key: string, m: M)
+}
+
+enum Kind {
+    // name="value".
+    Plain
+    // The bare name.
+    Flag
+    // One class of the element's class attribute.
+    Class
+    // One declaration of the element's style attribute.
+    Style
+    // A handler of the event named.
+    On
+    // Nothing: a class or a flag whose condition is false.
+    Nothing
+}
+
+/// An attribute of an element or a handler of one of its events, made
+/// by attr, class, style, on and the functions named after the common
+/// ones.
+pub struct Attr[M] {
+    kind: Kind
+    name: string
+    value: string
+    handler: Option[Handler[M]]
+}
+
+/// A node of a view's tree: an element with its attributes, its
+/// handlers and its children, or a text. M is the type of the messages
+/// its handlers send.
+pub struct Node[M] {
+    // The element's name, or "" for a text.
+    tag: string
+    text: string
+    key: Option[string]
+    attrs: List[Attr[M]]
+    children: List[Node[M]]
+}
+
+// ---------------------------------------------------------------------
+// Names
+
+fn letter(c: u8) -> bool => (c >= 'a' as u8 && c <= 'z' as u8) || (c >= 'A' as u8 && c <= 'Z' as u8)
+
+fn digit(c: u8) -> bool => c >= '0' as u8 && c <= '9' as u8
+
+// Whether s can be an element's or an attribute's name with nothing to
+// escape: a letter, then letters, digits, '-', '_', ':' and '.'.
+fn is_name(s: string) -> bool {
+    if s.len() == 0 || !letter(s[0]) { return false }
+    for i in 1..s.len() {
+        let c = s[i]
+        if !letter(c) && !digit(c) && c != '-' as u8 && c != '_' as u8 && c != ':' as u8 && c != '.' as u8 { return false }
+    }
+    return true
+}
+
+fn must_name(what: string, s: string) {
+    if !is_name(s) { panic(f"ui: {what} \"{s}\" is not a name: a letter, then letters, digits, - _ : and .") }
+}
+
+// The elements that hold nothing and have no end tag.
+fn is_void(tag: string) -> bool {
+    return tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed" || tag == "hr" || tag == "img" || tag == "input" || tag == "link" || tag == "meta" || tag == "source" || tag == "track" || tag == "wbr"
+}
+
+// ---------------------------------------------------------------------
+// Attributes
+
+fn plain[M](kind: Kind, name: string, value: string) -> Attr[M] {
+    return Attr[M]{ kind: kind, name: name.copy(), value: value.copy(), handler: None }
+}
+
+/// The attribute name="value". A name is a letter, then letters,
+/// digits, '-', '_', ':' and '.'; another is a panic. "class" and
+/// "style" join what class and style give the element.
+pub fn attr[M](name: string, value: string) -> Attr[M] {
+    must_name("the attribute", name)
+    if name == "class" { return plain(Kind.Class, name, value) }
+    if name == "style" { return plain(Kind.Style, "", value) }
+    return plain(Kind.Plain, name, value)
+}
+
+/// The attribute name with no value, as checked and disabled are, when
+/// on is true, and nothing when it is false.
+pub fn flag[M](name: string, on: bool) -> Attr[M] {
+    must_name("the attribute", name)
+    if !on { return plain(Kind.Nothing, "", "") }
+    return plain(Kind.Flag, name, "")
+}
+
+/// A class of the element. An element's classes are joined, in order,
+/// into one class attribute.
+pub fn class[M](name: string) -> Attr[M] => plain(Kind.Class, "class", name)
+
+/// The class name when on is true, and nothing when it is false.
+pub fn class_if[M](name: string, on: bool) -> Attr[M] {
+    if !on { return plain(Kind.Nothing, "", "") }
+    return plain(Kind.Class, "class", name)
+}
+
+/// A declaration of the element's style, property: value. An element's
+/// declarations are joined, in order, into one style attribute.
+pub fn style[M](property: string, value: string) -> Attr[M] => plain(Kind.Style, property, value)
+
+/// The id attribute.
+pub fn id[M](value: string) -> Attr[M] => plain(Kind.Plain, "id", value)
+
+/// The href attribute, of a link.
+pub fn href[M](url: string) -> Attr[M] => plain(Kind.Plain, "href", url)
+
+/// The src attribute, of an image.
+pub fn src[M](url: string) -> Attr[M] => plain(Kind.Plain, "src", url)
+
+/// The alt attribute, an image's text.
+pub fn alt[M](text: string) -> Attr[M] => plain(Kind.Plain, "alt", text)
+
+/// The title attribute.
+pub fn title[M](text: string) -> Attr[M] => plain(Kind.Plain, "title", text)
+
+/// The name attribute, of a form's control.
+pub fn name[M](value: string) -> Attr[M] => plain(Kind.Plain, "name", value)
+
+/// The type attribute of an input or a button: "text", "checkbox",
+/// "submit".
+pub fn input_type[M](value: string) -> Attr[M] => plain(Kind.Plain, "type", value)
+
+/// The value attribute, an input's text.
+pub fn value[M](text: string) -> Attr[M] => plain(Kind.Plain, "value", text)
+
+/// The placeholder attribute, what an empty input shows.
+pub fn placeholder[M](text: string) -> Attr[M] => plain(Kind.Plain, "placeholder", text)
+
+/// The for attribute of a label: the id of its control.
+pub fn label_for[M](id: string) -> Attr[M] => plain(Kind.Plain, "for", id)
+
+/// The checked flag of a checkbox, when on is true.
+pub fn checked[M](on: bool) -> Attr[M] => flag("checked", on)
+
+/// The disabled flag of a control, when on is true.
+pub fn disabled[M](on: bool) -> Attr[M] => flag("disabled", on)
+
+/// A handler: the event named sends m. An event's name is a name as an
+/// attribute's is.
+pub fn on[M](event: string, m: own M) -> Attr[M] {
+    must_name("the event", event)
+    return Attr[M]{ kind: Kind.On, name: event.copy(), value: "", handler: Some(Handler.Send(m: m)) }
+}
+
+/// A click sends m.
+pub fn on_click[M](m: own M) -> Attr[M] => on("click", m)
+
+/// A change of a checkbox, or of an input once it is left, sends m.
+pub fn on_change[M](m: own M) -> Attr[M] => on("change", m)
+
+/// The form's submission sends m.
+pub fn on_submit[M](m: own M) -> Attr[M] => on("submit", m)
+
+/// Each change of an input's text sends what f makes of the text.
+pub fn on_input[M](f: own fn(string) -> M) -> Attr[M] {
+    return Attr[M]{ kind: Kind.On, name: "input", value: "", handler: Some(Handler.Text(f: f)) }
+}
+
+/// Pressing the key named, as the keyboard event's key names it
+/// ("Enter", "Escape", "a"), sends m.
+pub fn on_key[M](key: string, m: own M) -> Attr[M] {
+    return Attr[M]{ kind: Kind.On, name: "keydown", value: "", handler: Some(Handler.Key(key: key.copy(), m: m)) }
+}
+
+/// Pressing Enter sends m.
+pub fn on_enter[M](m: own M) -> Attr[M] => on_key("Enter", m)
+
+// ---------------------------------------------------------------------
+// Nodes
+
+/// A text. html escapes it.
+pub fn text[M](s: string) -> Node[M] {
+    return Node[M]{ tag: "", text: s.copy(), key: None, attrs: [], children: [] }
+}
+
+// The key two of children share, if two do.
+fn duplicate_key[M](children: List[Node[M]]) -> Option[string] {
+    let mut seen = [string]{}
+    for i in 0..children.len() {
+        if let Some(k) = children[i].key {
+            if seen.contains(k) { return Some(k.copy()) }
+            seen.insert(k.copy())
+        }
+    }
+    return None
+}
+
+// What el panics with when two of children share a key.
+fn key_error[M](tag: string, children: List[Node[M]]) -> Option[string] {
+    if let Some(k) = duplicate_key(children) { return Some(f"ui: two children of <{tag}> have the key \"{k}\"") }
+    return None
+}
+
+/// The element tag with its attributes and handlers and its children.
+/// The functions named after the common elements call it. A tag is a
+/// name as an attribute's is. It is a panic for an element that holds
+/// nothing (br, hr, img, input and the like) to be given a child, and
+/// for two children to have the same key: the message names the key
+/// and the element.
+pub fn el[M](tag: string, attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    must_name("the element", tag)
+    if is_void(tag) && children.len() > 0 { panic(f"ui: <{tag}> holds nothing, and was given {children.len()} children") }
+    if let Some(why) = key_error(tag, children) { panic(why) }
+    return Node[M]{ tag: tag.copy(), text: "", key: None, attrs: attrs, children: children }
+}
+
+/// node, named key among its siblings: when a list changes, the child
+/// of a key keeps its element, wherever it moves. A key is written as
+/// an f-string writes it, so 7 and "7" are one key. Keys are unique
+/// among the children of an element.
+pub fn keyed[K: formattable, M](key: K, node: own Node[M]) -> Node[M] {
+    let mut n = node
+    n.key = Some(f"{key}")
+    return n
+}
+
+// The function a map applies, held once for every handler under the
+// node.
+struct Lift[A, B] {
+    f: fn(A) -> B
+}
+
+fn map_attr[A, B](a: own Attr[A], lift: ref Lift[A, B]) -> Attr[B] {
+    let Attr{ kind, name, value, handler } = a
+    let h: Option[Handler[B]] = match own handler {
+        Some(Send(m))   => Some(Handler.Send(m: lift.f(m)))
+        Some(Text(g))   => {
+            let l = lift.copy()
+            Some(Handler.Text(f: fn(s: string) => l.f(g(s))))
+        }
+        Some(Key(k, m)) => Some(Handler.Key(key: k, m: lift.f(m)))
+        None            => None
+    }
+    return Attr[B]{ kind: kind, name: name, value: value, handler: h }
+}
+
+fn map_node[A, B](node: own Node[A], lift: ref Lift[A, B]) -> Node[B] {
+    let Node{ tag, text, key, attrs, children } = node
+    let mut as = List[Attr[B]].with_capacity(attrs.len())
+    for a in attrs.into_iter() { as.push(map_attr(a, lift)) }
+    let mut cs = List[Node[B]].with_capacity(children.len())
+    for c in children.into_iter() { cs.push(map_node(c, lift)) }
+    return Node[B]{ tag: tag, text: text, key: key, attrs: as, children: cs }
+}
+
+/// node with every message its handlers send passed through f: a child
+/// component's tree, of messages of its own, made one of its parent's.
+/// The elements, attributes, texts and keys are node's.
+pub fn map[A, B](node: own Node[A], f: own fn(A) -> B) -> Node[B] {
+    return map_node(node, ref Lift[A, B]{ f: f })
+}
+
+// ---------------------------------------------------------------------
+// The common elements
+
+/// A div.
+pub fn div[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("div", attrs, children)
+}
+
+/// A span.
+pub fn span[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("span", attrs, children)
+}
+
+/// A paragraph.
+pub fn p[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("p", attrs, children)
+}
+
+/// A link.
+pub fn a[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("a", attrs, children)
+}
+
+/// A button.
+pub fn button[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("button", attrs, children)
+}
+
+/// A list without an order.
+pub fn ul[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("ul", attrs, children)
+}
+
+/// A list in order.
+pub fn ol[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("ol", attrs, children)
+}
+
+/// An item of a list.
+pub fn li[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("li", attrs, children)
+}
+
+/// A heading of the first level.
+pub fn h1[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("h1", attrs, children)
+}
+
+/// A heading of the second level.
+pub fn h2[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("h2", attrs, children)
+}
+
+/// A heading of the third level.
+pub fn h3[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("h3", attrs, children)
+}
+
+/// A section.
+pub fn section[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("section", attrs, children)
+}
+
+/// A header.
+pub fn header[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("header", attrs, children)
+}
+
+/// A footer.
+pub fn footer[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("footer", attrs, children)
+}
+
+/// A navigation block.
+pub fn nav[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("nav", attrs, children)
+}
+
+/// A form.
+pub fn form[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("form", attrs, children)
+}
+
+/// A label.
+pub fn label[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("label", attrs, children)
+}
+
+/// A text area; its text is its child.
+pub fn textarea[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("textarea", attrs, children)
+}
+
+/// A table.
+pub fn table[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("table", attrs, children)
+}
+
+/// A table's head.
+pub fn thead[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("thead", attrs, children)
+}
+
+/// A table's body.
+pub fn tbody[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("tbody", attrs, children)
+}
+
+/// A table's row.
+pub fn tr[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("tr", attrs, children)
+}
+
+/// A heading cell of a table.
+pub fn th[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("th", attrs, children)
+}
+
+/// A cell of a table.
+pub fn td[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("td", attrs, children)
+}
+
+/// Text kept as written, spaces and lines.
+pub fn pre[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("pre", attrs, children)
+}
+
+/// Code.
+pub fn code[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("code", attrs, children)
+}
+
+/// Strong importance.
+pub fn strong[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("strong", attrs, children)
+}
+
+/// Emphasis.
+pub fn em[M](attrs: own List[Attr[M]], children: own List[Node[M]]) -> Node[M] {
+    return el("em", attrs, children)
+}
+
+/// An input, which holds nothing.
+pub fn input[M](attrs: own List[Attr[M]]) -> Node[M] => el("input", attrs, [Node[M]][])
+
+/// An image, which holds nothing.
+pub fn img[M](attrs: own List[Attr[M]]) -> Node[M] => el("img", attrs, [Node[M]][])
+
+/// A line break.
+pub fn br[M]() -> Node[M] => el("br", [Attr[M]][], [Node[M]][])
+
+/// A rule between two parts.
+pub fn hr[M]() -> Node[M] => el("hr", [Attr[M]][], [Node[M]][])
+
+/// A checkbox, ticked when on is true, whose change sends m.
+pub fn checkbox[M](on: bool, m: own M) -> Node[M] {
+    return el("input", [Attr[M]][input_type("checkbox"), checked(on), on_change(m)], [Node[M]][])
+}
+
+// ---------------------------------------------------------------------
+// HTML
+
+// Appends s with what would end a text or start a tag or a reference
+// written as a reference: & < and >, and both quotes in an attribute.
+fn escape(out: mut string, s: string, attribute: bool) {
+    for i in 0..s.len() {
+        let c = s[i]
+        if c == '&' as u8 {
+            out.push("&amp;")
+        } else if c == '<' as u8 {
+            out.push("&lt;")
+        } else if c == '>' as u8 {
+            out.push("&gt;")
+        } else if attribute && c == '"' as u8 {
+            out.push("&quot;")
+        } else if attribute && c == '\'' as u8 {
+            out.push("&#39;")
+        } else {
+            out.push_byte(c)
+        }
+    }
+}
+
+// An attribute as html writes it: the last value given to a name, at
+// the place the name was first given.
+struct Written {
+    name: string
+    value: string
+    bare: bool
+}
+
+fn slot(ws: mut List[Written], name: string) -> int {
+    for i in 0..ws.len() {
+        if ws[i].name == name { return i }
+    }
+    ws.push(Written{ name: name.copy(), value: "", bare: false })
+    return ws.len() - 1
+}
+
+fn written[M](attrs: List[Attr[M]]) -> List[Written] {
+    let mut ws = [Written][]
+    for i in 0..attrs.len() {
+        match attrs[i].kind {
+            Plain   => {
+                let at = slot(&ws, attrs[i].name)
+                ws[at].value = attrs[i].value.copy()
+                ws[at].bare = false
+            }
+            Flag    => {
+                let at = slot(&ws, attrs[i].name)
+                ws[at].value = ""
+                ws[at].bare = true
+            }
+            Class   => {
+                if attrs[i].value != "" {
+                    let at = slot(&ws, "class")
+                    if ws[at].value != "" { ws[at].value.push(" ") }
+                    ws[at].value.push(attrs[i].value)
+                }
+            }
+            Style   => {
+                let at = slot(&ws, "style")
+                if ws[at].value != "" { ws[at].value.push("; ") }
+                if attrs[i].name != "" { ws[at].value.push(f"{attrs[i].name}: ") }
+                ws[at].value.push(attrs[i].value)
+            }
+            On      => { }
+            Nothing => { }
+        }
+    }
+    return ws
+}
+
+fn write[M](out: mut string, n: Node[M]) {
+    if n.tag == "" {
+        escape(&out, n.text, false)
+        return
+    }
+    out.push("<")
+    out.push(n.tag)
+    for w in written(n.attrs) {
+        out.push(" ")
+        out.push(w.name)
+        if !w.bare {
+            out.push("=\"")
+            escape(&out, w.value, true)
+            out.push("\"")
+        }
+    }
+    out.push(">")
+    if is_void(n.tag) { return }
+    for i in 0..n.children.len() { write(&out, n.children[i]) }
+    out.push("</")
+    out.push(n.tag)
+    out.push(">")
+}
+
+/// The tree as HTML, in a page or on a server. A text has its &, < and
+/// > written as references, and an attribute's value its quotes too,
+/// so that neither ends where it stands nor starts a tag: this holds
+/// for the text of a script or a style element as well, which a
+/// browser would then not run as written. An element's classes are
+/// one class attribute and its style declarations one style attribute,
+/// each where the first stood; a name given twice keeps its last value
+/// at its first place. An element that holds nothing has no end tag.
+/// Handlers and keys are not written.
+pub fn html[M](node: Node[M]) -> string {
+    let mut out = ""
+    write(&out, node)
+    return out
+}
