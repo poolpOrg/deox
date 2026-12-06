@@ -45,7 +45,7 @@ fn (g: Grid[T]) row_sum(i: int) -> T {
 
 fn send_sum[T: numeric](xs: List[T], out: chan T) => out <- sum(xs)
 
-fn sum_in_task[T: numeric](xs: own List[T]) -> T {
+fn sum_in_task[T: numeric](xs: List[T]) -> T {
     let out = chan T(1)
     with s = task.scope() {
         s.start(fn() {

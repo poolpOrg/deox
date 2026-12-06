@@ -52,7 +52,7 @@ fn Big.of(n: u64, tag: string) -> Big {
         digits.push((rest % 10) as u8)
         rest /= 10
     }
-    return Big{ digits: digits, tag: tag.copy() }
+    return Big{ digits: digits, tag: tag }
 }
 
 fn (a: Big) add(b: Big) -> Big {
@@ -241,7 +241,7 @@ fn main() {
     println("indexing")
     let m = Matrix.of(3, 3, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.5])
     println(f"{trace(m)} {m[0, 2]} {m[at("i", 2), at("j", 1)]}")
-    let g = Grid{ cols: 2, data: m.data.copy() }
+    let g = Grid{ cols: 2, data: m.data }
     let row = g[1]
     println(f"{row.len()} {row[0]} {g[2][1]} {g[at("r", 0)][1]}")
     let mut ns = [string][]

@@ -36,7 +36,7 @@ fn main() {
             let text = match os.read_file(strings.trim_prefix(arg, "-script=")) {
                 Ok(t)  => t
                 Err(e) => {
-                    eprint(f"grid: {e}")
+                    eprintln(f"grid: {e}")
                     os.exit(1)
                 }
             }
@@ -46,7 +46,7 @@ fn main() {
             }
             script = Some(inputs)
         } else {
-            eprint("usage: grid [-script=FILE]")
+            eprintln("usage: grid [-script=FILE]")
             os.exit(2)
         }
     }

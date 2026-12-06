@@ -55,7 +55,7 @@ fn classify(p: Pair) -> string {
     }
 }
 
-fn make(n: int, s: string) -> Pair => (n, s.copy())
+fn make(n: int, s: string) -> Pair => (n, s)
 
 fn swap(q: Quad) -> Quad => [q[3], q[2], q[1], q[0]]
 
@@ -63,7 +63,7 @@ fn apply(f: Step, x: int) -> int => f(x)
 
 fn longest(names: Names) -> int {
     let mut best: int = 0
-    for n in names.copy() as List[string] {
+    for n in names as List[string] {
         if n.len() > best { best = n.len() }
     }
     return best
@@ -80,7 +80,7 @@ fn main() {
     // The way back is the same conversion, or taking it apart.
     let plain = b as (int, string)
     let (pn, ps) = plain
-    let (n, s) = c.copy()
+    let (n, s) = c
     println(f"{pn} {ps} {n} {s}")
 
     let q: Quad = [1, 2, 3, 4]
@@ -115,7 +115,7 @@ fn main() {
     for slot in slots {
         match slot {
             Full(p) => {
-                seen.insert(p.copy(), first(p))
+                seen.insert(p, first(p))
                 println(p.describe())
             }
             Empty   => println("empty")
@@ -131,6 +131,6 @@ fn main() {
     let mut by_len = [Sized, int]{}
     by_len.insert("abc", 1)
     println(f"{x == "xyz"} {x != "abcd"} {by_len.get("xyz") or 0} {by_len.get("wxyz") or 0}")
-    let copied = a.copy()
+    let copied = a
     println(f"{copied == a} {copied != c}")
 }

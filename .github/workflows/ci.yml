@@ -147,6 +147,10 @@ jobs:
 
   lint:
     name: gofmt, vet, shellcheck
+    permissions:
+      contents: read
+      # The pull request's commits, for scripts/ci-at-words.sh.
+      pull-requests: read
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ (vars.LOCAL_RUNNER == '1' && vars.LOCAL_RUNNER_ALL == '1' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-local"]') || 'ubuntu-24.04' }}
     timeout-minutes: 10
@@ -160,6 +164,16 @@ jobs:
       - name: shellcheck, if the runner has none
         run: command -v shellcheck || scripts/ci-apt.sh shellcheck
       - run: scripts/test.sh ci-job lint
+      # A pull request's title and commit messages (a squash merge's
+      # commit is made of them): a word starting with an at-sign in
+      # backticks, as everywhere on GitHub, where a bare one notifies
+      # that account.
+      - name: At-sign words in backticks (title, commit messages)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/ci-at-words.sh "$PR"
       # What this runner had, in the log, for scripts/ci-pools.sh
       # (pools.yml), which compares GitHub's runners with the local ones.
       - name: What this runner has

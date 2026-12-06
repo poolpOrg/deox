@@ -38,7 +38,7 @@ fn keeps(s: string, k: ref mut M) -> int {
 
 fn set_read(x: mut Noisy, s: string) -> string {
     x = noisy(90)
-    return s.copy()
+    return s
 }
 
 fn set_look(x: mut Noisy, k: ref mut M) -> int {
@@ -71,7 +71,7 @@ fn (n: Node) depth() -> int {
     }
 }
 
-fn rename(n: ref mut Node, s: string) => n.name = s.copy()
+fn rename(n: ref mut Node, s: string) => n.name = s
 
 fn main() {
     let h = mk(1)

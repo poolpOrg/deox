@@ -142,7 +142,7 @@ fn main() {
     let input = match os.stdin().read_all() {
         Ok(text) => text
         Err(e)   => {
-            eprint(f"macs: {e.message()}")
+            eprintln(f"macs: {e.message()}")
             os.exit(1)
         }
     }
@@ -155,7 +155,7 @@ fn main() {
                 out.push("\n")
             }
             Err(why) => {
-                eprint(f"macs: {why}")
+                eprintln(f"macs: {why}")
                 os.exit(1)
             }
         }
@@ -163,7 +163,7 @@ fn main() {
     match os.stdout().write(out) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"macs: {e.message()}")
+            eprintln(f"macs: {e.message()}")
             os.exit(1)
         }
     }
