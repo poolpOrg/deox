@@ -24,7 +24,7 @@ fn number(s: string) -> float {
 // The distance from |v| to the next double up.
 fn ulp(v: float) -> float {
     let a = math.abs(v)
-    return f64.from_bits(f64.to_bits(a) + 1) - a
+    return float.from_bits(float.to_bits(a) + 1) - a
 }
 
 fn eval(name: string, a: []float) -> float {

@@ -215,7 +215,7 @@ fn main() -> ()! {
     flags.parse_or_exit(args)
     let workers = flags.get_int("jobs")
     if workers < 1 {
-        eprint("sum: -j needs at least 1")
+        eprintln("sum: -j needs at least 1")
         os.exit(2)
     }
     let name = flags.get_string("algorithm")
@@ -223,7 +223,7 @@ fn main() -> ()! {
     if name == "blake3" {
         algo = Blake3
     } else if name != "sha256" {
-        eprint(f"sum: -a takes sha256 or blake3, not {name}")
+        eprintln(f"sum: -a takes sha256 or blake3, not {name}")
         os.exit(2)
     }
     let list = flags.get_string("check")
@@ -232,7 +232,7 @@ fn main() -> ()! {
         return Ok
     }
     if flags.rest().len() == 0 {
-        eprint(flags.usage())
+        eprintln(flags.usage())
         os.exit(2)
     }
     if !report(hash_all(expand(flags.rest())?, workers, algo)) { os.exit(1) }

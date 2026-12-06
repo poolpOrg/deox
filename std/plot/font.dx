@@ -59,7 +59,7 @@ fn advance(r: rune) -> u16 {
 }
 
 /// The width of s in pixels, set in plot's font at px pixels.
-pub fn text_width(s: string, px: f64) -> f64 {
+pub fn text_width(s: string, px: float) -> float {
     let mut units: u64 = 0
     let mut it = strings.runes(s)
     while true {
@@ -68,5 +68,5 @@ pub fn text_width(s: string, px: f64) -> f64 {
             None    => break
         }
     }
-    return units as f64 * px / 2048.0
+    return units as float * px / 2048.0
 }

@@ -26,7 +26,7 @@ struct Owner {
     fd: int
 }
 
-fn (o: own Owner) drop() { print(f"owner {o.fd}") }
+fn (o: own Owner) drop() { println(f"owner {o.fd}") }
 
 fn owner() -> Owner { return Owner{ inner: guard(), fd: 4 } }
 

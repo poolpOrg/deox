@@ -7,7 +7,7 @@ struct Every {
     pub c: i32
     pub d: i16
     pub e: i8
-    pub x: f64
+    pub x: float
     pub y: f32
     pub ok: bool
     pub name: string
@@ -21,7 +21,7 @@ struct Maybe {
     pub c: i32?
     pub d: i16?
     pub e: i8?
-    pub x: f64?
+    pub x: float?
     pub y: f32?
     pub ok: bool?
     pub name: string?
@@ -145,7 +145,7 @@ fn same_every(a: Every, b: Every) -> bool {
 
 struct Wrong {
     pub a: string
-    pub price: f64
+    pub price: float
     pub name: i64?
     @tag("frame", "-")
     pub gone: int
@@ -155,7 +155,7 @@ struct Wrong {
     let f = from_rows[Every](every())?
     match f.rows[Wrong]() {
         Ok(_)  => panic("Wrong read")
-        Err(e) => assert(e.message() == "frame: the frame does not fit the struct:\ncolumn \"a\" is i64 where field a is string; declare the field i64\ncolumn \"price\" is decimal[38,3] where field price is f64; declare the field decimal.Decimal\ncolumn \"name\" is str where field name is Option[i64]; declare the field Option[string]\nfield gone is tagged \"-\", which leaves out only an Option; declare it Option[int]", e.message())
+        Err(e) => assert(e.message() == "frame: the frame does not fit the struct:\ncolumn \"a\" is i64 where field a is string; declare the field i64\ncolumn \"price\" is decimal[38,3] where field price is float; declare the field decimal.Decimal\ncolumn \"name\" is str where field name is Option[i64]; declare the field Option[string]\nfield gone is tagged \"-\", which leaves out only an Option; declare it Option[int]", e.message())
     }
     return Ok(())
 }

@@ -13,22 +13,22 @@ pub interface Operator {
     /// The size of the square matrix.
     fn n() -> int
     /// y = A x, replacing y.
-    fn apply(x: []f64, y: mut []f64)
+    fn apply(x: []float, y: mut []float)
 }
 
 /// An approximate inverse of the operator: z = M⁻¹ r.
 pub interface Preconditioner {
     /// z = M⁻¹ r, replacing z.
-    fn solve(r: []f64, z: mut []f64)
+    fn solve(r: []float, z: mut []float)
 }
 
 /// When an iterative solver stops: once the residual's norm is at most
 /// max(rtol ‖b‖, atol), SciPy's test, or after max_iter iterations.
 pub struct Tol {
     /// The tolerance relative to the norm of b.
-    pub rtol: f64
+    pub rtol: float
     /// The absolute tolerance.
-    pub atol: f64
+    pub atol: float
     /// The iterations allowed, 0 for SciPy's 10 n. For GMRES, its
     /// restarts, as SciPy counts them.
     pub max_iter: int
@@ -39,17 +39,17 @@ pub struct Tol {
 /// What an iterative solver found.
 pub struct Solved {
     /// The solution.
-    pub x: List[f64]
+    pub x: List[float]
     /// The iterations it took: CG's, or GMRES's inner ones, as SciPy's
     /// callback counts them.
     pub iterations: int
     /// The norm of the last residual, b - A x.
-    pub residual: f64
+    pub residual: float
 }
 
 /// A tolerance of rtol relative to ‖b‖ and atol absolute, with SciPy's
 /// limits on iterations and restarts.
-pub fn tol(rtol: f64, atol: f64) -> Tol {
+pub fn tol(rtol: float, atol: float) -> Tol {
     if !(rtol >= 0.0) || !(atol >= 0.0) {
         panic(f"sparse: a tolerance of rtol {rtol} and atol {atol}: both are 0 or more")
     }
@@ -76,20 +76,20 @@ pub struct Identity { }
 pub fn none() -> Identity => Identity{}
 
 /// z = r.
-pub fn (m: Identity) solve(r: []f64, z: mut []f64) {
+pub fn (m: Identity) solve(r: []float, z: mut []float) {
     for i in 0..r.len() { z[i] = r[i] }
 }
 
 /// Jacobi's preconditioner: z = r divided by A's diagonal.
 pub struct Jacobi {
-    d: List[f64]
+    d: List[float]
 }
 
 /// The diagonal of a, square. ZeroDiagonal names the first row whose
 /// diagonal is zero or not stored.
-pub fn Jacobi.of(a: Csr[f64]) -> Jacobi! {
+pub fn Jacobi.of(a: Csr[float]) -> Jacobi! {
     let n = square(a, "Jacobi.of")
-    let mut d = List[f64].with_capacity(n)
+    let mut d = List[float].with_capacity(n)
     for i in 0..n {
         let x = a.get(i, i)
         if x == 0.0 { return Err(Error.ZeroDiagonal(i)) }
@@ -99,7 +99,7 @@ pub fn Jacobi.of(a: Csr[f64]) -> Jacobi! {
 }
 
 /// z = r / diag(A).
-pub fn (m: Jacobi) solve(r: []f64, z: mut []f64) {
+pub fn (m: Jacobi) solve(r: []float, z: mut []float) {
     for i in 0..r.len() { z[i] = r[i] / m.d[i] }
 }
 
@@ -110,18 +110,18 @@ pub struct Ilu0 {
     ptr: List[int]
     idx: List[u32]
     // L's below the diagonal, unit diagonal implied, and U's from it.
-    val: List[f64]
+    val: List[float]
     diag: List[int]
 }
 
 /// The ILU(0) of a, square, by rows (the IKJ order). ZeroDiagonal
 /// names the first row whose pivot is zero or whose diagonal is not
 /// stored.
-pub fn Ilu0.of(a: Csr[f64]) -> Ilu0! {
+pub fn Ilu0.of(a: Csr[float]) -> Ilu0! {
     let n = square(a, "Ilu0.of")
     let ptr = a.indptr()
     let idx = a.indices()
-    let mut val = List[f64].with_capacity(a.nnz())
+    let mut val = List[float].with_capacity(a.nnz())
     for v in a.values() { val.push(v) }
     let mut diag = List[int].with_capacity(n)
     for i in 0..n {
@@ -161,7 +161,7 @@ pub fn Ilu0.of(a: Csr[f64]) -> Ilu0! {
 }
 
 /// z = U⁻¹ L⁻¹ r.
-pub fn (m: Ilu0) solve(r: []f64, z: mut []f64) {
+pub fn (m: Ilu0) solve(r: []float, z: mut []float) {
     for i in 0..m.n {
         let mut s = r[i]
         for p in m.ptr[i]..m.diag[i] {
@@ -180,7 +180,7 @@ pub fn (m: Ilu0) solve(r: []f64, z: mut []f64) {
     }
 }
 
-fn square(a: Csr[f64], what: string) -> int {
+fn square(a: Csr[float], what: string) -> int {
     let (rows, cols) = a.shape()
     if rows != cols {
         panic(f"sparse: {what} of a matrix of {rows} by {cols}: it takes a square one")
@@ -193,7 +193,7 @@ fn square(a: Csr[f64], what: string) -> int {
 /// x with A x = b by preconditioned conjugate gradients, from x = 0,
 /// for A symmetric positive definite and M too: SciPy's cg.
 /// NotConverged after max_iter iterations.
-pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Solved! {
+pub fn cg[A: Operator, M: Preconditioner](a: A, b: []float, m: M, t: Tol) -> Solved! {
     let n = a.n()
     want_len(n, b.len(), "cg")
     let bnrm2 = norm(b)
@@ -203,7 +203,7 @@ pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Solve
         return Ok(Solved{ x: x, iterations: 0, residual: 0.0 })
     }
     let max_iter = if t.max_iter == 0 { 10 * n } else { t.max_iter }
-    let mut r = List[f64].with_capacity(n)
+    let mut r = List[float].with_capacity(n)
     for v in b { r.push(v) }
     let mut z = zeros(n)
     let mut p = zeros(n)
@@ -237,7 +237,7 @@ pub fn cg[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Solve
 /// = 0, preconditioned on the left by M: SciPy's gmres, its Givens
 /// rotations and its tolerance for the inner iterations. NotConverged
 /// after max_iter restarts.
-pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> Solved! {
+pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []float, m: M, t: Tol) -> Solved! {
     let n = a.n()
     want_len(n, b.len(), "gmres")
     let bnrm2 = norm(b)
@@ -255,7 +255,7 @@ pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> So
     let mut ptol = norm(mb[..]) * math.fmin(ptol_max_factor, atol / bnrm2)
     let mut presid = 0.0
     // v's rows, h's columns of restart + 1, givens' pairs.
-    let mut v = List[List[f64]].with_capacity(restart + 1)
+    let mut v = List[List[float]].with_capacity(restart + 1)
     for _ in 0..restart + 1 { v.push(zeros(n)) }
     let mut h = zeros(restart * (restart + 1))
     let mut gc = zeros(restart)
@@ -263,7 +263,7 @@ pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> So
     let mut s = zeros(restart + 1)
     let mut w = zeros(n)
     let mut av = zeros(n)
-    let mut r = List[f64].with_capacity(n)
+    let mut r = List[float].with_capacity(n)
     for x0 in b { r.push(x0) }
     if norm(r[..]) < atol {
         return Ok(Solved{ x: x, iterations: 0, residual: norm(r[..]) })
@@ -355,7 +355,7 @@ pub fn gmres[A: Operator, M: Preconditioner](a: A, b: []f64, m: M, t: Tol) -> So
 
 // LAPACK's dlartg: c, s and r with [c s; -s c] [f; g] = [r; 0], r of
 // f's sign.
-fn lartg(f: f64, g: f64) -> (f64, f64, f64) {
+fn lartg(f: float, g: float) -> (float, float, float) {
     if g == 0.0 {
         return (1.0, 0.0, f)
     }
@@ -374,16 +374,16 @@ fn want_len(n: int, got: int, what: string) {
     }
 }
 
-fn zeros(n: int) -> List[f64] {
-    let mut l = List[f64].with_capacity(n)
+fn zeros(n: int) -> List[float] {
+    let mut l = List[float].with_capacity(n)
     for _ in 0..n { l.push(0.0) }
     return l
 }
 
-fn dot(x: []f64, y: []f64) -> f64 {
+fn dot(x: []float, y: []float) -> float {
     let mut s = 0.0
     for i in 0..x.len() { s = s + x[i] * y[i] }
     return s
 }
 
-fn norm(x: []f64) -> f64 => math.sqrt(dot(x, x))
+fn norm(x: []float) -> float => math.sqrt(dot(x, x))

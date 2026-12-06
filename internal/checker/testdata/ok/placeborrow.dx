@@ -79,7 +79,7 @@ fn sibling(m: mut Machine) {
 fn element(m: mut Machine) {
     let first = m.list.get(0) or return
     m.count += 10
-    m.log.push(first.name.copy())
+    m.log.push(first.name)
     println(f"element {first.name} {m.count}")
 }
 
@@ -107,7 +107,7 @@ fn rename(a: mut Noisy, b: mut Noisy, n: int) {
 
 fn bump(count: mut int, log: mut List[string], what: string) {
     count += 1
-    log.push(what.copy())
+    log.push(what)
 }
 
 // Two disjoint fields of one variable may be passed by & together, and
@@ -146,7 +146,7 @@ fn fields(m: mut Machine) {
 fn loops(m: mut Machine) {
     for item in m.list {
         m.count += 1
-        m.log.push(item.name.copy())
+        m.log.push(item.name)
     }
     for i in 0..2 {
         {

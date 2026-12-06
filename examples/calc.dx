@@ -377,7 +377,7 @@ fn main() -> ()! {
         return Ok
     }
     if args.len() > 1 {
-        eprint("usage: calc | calc selftest")
+        eprintln("usage: calc | calc selftest")
         os.exit(2)
     }
     let mut s = Session{ vars: [string, float]{}, funcs: [string, Func]{} }

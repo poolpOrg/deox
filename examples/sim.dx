@@ -269,7 +269,7 @@ fn main() {
     let customers = flags.get_int("customers")
     let gap = flags.get_int("gap")
     if tills < 1 || tills > 100 || customers < 0 || customers > 1000000 || gap < 1 || gap > 86400 || flags.get_int("seed") < 0 {
-        eprint("sim: need 1 to 100 tills, up to a million customers, a gap of 1 to 86400 seconds, a seed of 0 or more")
+        eprintln("sim: need 1 to 100 tills, up to a million customers, a gap of 1 to 86400 seconds, a seed of 0 or more")
         os.exit(2)
     }
     simulate(Config{ tills: tills as int, customers: customers, seed: flags.get_int("seed") as u64, gap: gap, verbose: flags.get_bool("verbose") })

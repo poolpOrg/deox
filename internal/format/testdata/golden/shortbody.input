@@ -9,7 +9,7 @@ fn area(r: f64) -> f64 {
 }
 
 fn log(s: string) {
-    print(s)
+    println(s)
 }
 
 fn (c: Circle) show() {
@@ -51,7 +51,7 @@ fn pick(n: int) -> string => match n {
 
 fn stmt(n: int) {
     match n {
-        0 => { print("zero") }
+        0 => { println("zero") }
         _ => { x = 1 }
     }
 }

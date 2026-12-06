@@ -12,7 +12,7 @@
     assert(padded("ab", fill: "--") == 8, "padded")
     assert(count_of() == 0 && count_of("a", "b") == 2, "count_of")
     if clamp(101) != 100 {
-        print("not counted")
+        println("not counted")
     }
 }
 

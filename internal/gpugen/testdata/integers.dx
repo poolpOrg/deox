@@ -79,7 +79,7 @@ fn main() -> Result[(), gpu.Error] {
     let dev = gpu.open()?
     let sizes: [5]int = [1, 63, 64, 65, 1000]
     for n in sizes {
-        print(f"{n}: {run_both(dev, n)?}")
+        println(f"{n}: {run_both(dev, n)?}")
     }
     return Ok(())
 }

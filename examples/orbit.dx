@@ -119,7 +119,7 @@ fn throw(speed: float[si.m / si.s], angle: float[si.deg]) {
 fn main() {
     let args = os.args()
     if args.len() > 2 || (args.len() == 2 && (args.get(1) or "") != "selftest") {
-        eprint("usage: orbit [selftest]")
+        eprintln("usage: orbit [selftest]")
         os.exit(2)
     }
     orbit(408.0 * si.km)

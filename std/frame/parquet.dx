@@ -133,7 +133,7 @@ fn (c: Column) chunk() -> parquet.Chunk {
             (parquet.Kind.Timestamp(unit: 1, utc: true), parquet.Values.Ints(xs: xs))
         }
         F64    => {
-            let mut xs = List[f64].with_capacity(c.len)
+            let mut xs = List[float].with_capacity(c.len)
             for i in 0..c.len { xs.push(c.fval(i)) }
             (parquet.Kind.Double, parquet.Values.Floats(xs: xs))
         }

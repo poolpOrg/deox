@@ -8,9 +8,9 @@ fn ulps(got: f32, want: float) -> float {
     let w = want as f32
     let a = f32.to_bits(w) & 0x7fffffff
     // 2^-149 for a subnormal, else 2^(its exponent - 23).
-    let mut ulp = f64.from_bits(((1023 - 149) as u64) << 52)
+    let mut ulp = float.from_bits(((1023 - 149) as u64) << 52)
     if a >= 0x00800000 {
-        ulp = f64.from_bits((((a >> 23) as u64) + 1023 - 127 - 23) << 52)
+        ulp = float.from_bits((((a >> 23) as u64) + 1023 - 127 - 23) << 52)
     }
     let d = got as float - want
     return if d < 0.0 { 0.0 - d / ulp } else { d / ulp }

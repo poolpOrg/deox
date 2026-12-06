@@ -13,7 +13,7 @@ import "tensor"
 struct Named {
     name: string
     shape: List[int]
-    vals: List[f64]
+    vals: List[float]
 }
 
 struct Case {
@@ -48,7 +48,7 @@ fn cases() -> List[Case] {
             out[last].refused = true
             continue
         }
-        let mut vals = [f64][]
+        let mut vals = [float][]
         for i in 2..f.len() {
             if f[i] == "" { continue }
             match strings.parse_float(f[i]) {
@@ -61,7 +61,7 @@ fn cases() -> List[Case] {
     return out
 }
 
-fn (c: Case) get(name: string) -> tensor.Tensor[f64] {
+fn (c: Case) get(name: string) -> tensor.Tensor[float] {
     for n in c.arrays {
         if n.name == name { return tensor.from(n.vals[..], n.shape[..]) }
     }
@@ -70,8 +70,8 @@ fn (c: Case) get(name: string) -> tensor.Tensor[f64] {
 
 // The gradients of a and b through op, where the loss is the sum of the
 // result times d, so that the result's gradient is d.
-fn grads(op: string, a: tensor.Tensor[f64], b: tensor.Tensor[f64], d: tensor.Tensor[f64]) -> (tensor.Tensor[f64], tensor.Tensor[f64]) {
-    let mut g = host[f64]()
+fn grads(op: string, a: tensor.Tensor[float], b: tensor.Tensor[float], d: tensor.Tensor[float]) -> (tensor.Tensor[float], tensor.Tensor[float]) {
+    let mut g = host[float]()
     let va = g.param(a)
     let vb = g.param(b)
     let y = match op {
@@ -87,14 +87,14 @@ fn grads(op: string, a: tensor.Tensor[f64], b: tensor.Tensor[f64], d: tensor.Ten
 
 // got against NumPy's want: bit for bit when exact, else to a relative
 // 1e-12, for the quotients' sums, whose order NumPy chooses.
-fn close(what: string, got: tensor.Tensor[f64], want: tensor.Tensor[f64], exact: bool) {
+fn close(what: string, got: tensor.Tensor[float], want: tensor.Tensor[float], exact: bool) {
     if got.shape_text() != want.shape_text() {
         panic(f"{what}: the shape is {got.shape_text()}, and NumPy's {want.shape_text()}")
     }
     for i in 0..want.len() {
         let x = got.data()[i]
         let y = want.data()[i]
-        let ok = if exact { f64.to_bits(x) == f64.to_bits(y) } else { math.abs(x - y) <= 1e-12 * (1.0 + math.abs(y)) }
+        let ok = if exact { float.to_bits(x) == float.to_bits(y) } else { math.abs(x - y) <= 1e-12 * (1.0 + math.abs(y)) }
         if !ok {
             panic(f"{what}: element {i} is {x}, and NumPy's {y}")
         }
@@ -123,7 +123,7 @@ fn close(what: string, got: tensor.Tensor[f64], want: tensor.Tensor[f64], exact:
     let ops = ["add", "sub", "mul", "div"]
     for name in ops {
         let op = name
-        let build = fn(g: mut Tape[Host[f64]], vs: []Var) -> Var {
+        let build = fn(g: mut Tape[Host[float]], vs: []Var) -> Var {
             match op {
                 "add" => return g.add(vs[0], vs[1])
                 "sub" => return g.sub(vs[0], vs[1])
@@ -140,12 +140,12 @@ fn close(what: string, got: tensor.Tensor[f64], want: tensor.Tensor[f64], exact:
 }
 
 @test fn mse_takes_leading_axes_of_one() {
-    let mut g = host[f64]()
-    let p = g.param(tensor.from[f64]([1.0, 2.0, 3.0], [1, 3]))
-    let t = g.input(tensor.from[f64]([1.0, 0.0, 5.0], [3]))
+    let mut g = host[float]()
+    let p = g.param(tensor.from[float]([1.0, 2.0, 3.0], [1, 3]))
+    let t = g.input(tensor.from[float]([1.0, 0.0, 5.0], [3]))
     let loss = g.mse(p, t)
     assert(g.value(loss).data()[0] == 8.0 / 3.0, f"the mean of 0, 4 and 4 is {g.value(loss).data()[0]}")
     must(g.backward(loss))
-    assert(g.grad(p) == tensor.from[f64]([0.0, 4.0 / 3.0, -4.0 / 3.0], [1, 3]), f"the gradient is {g.grad(p)}")
+    assert(g.grad(p) == tensor.from[float]([0.0, 4.0 / 3.0, -4.0 / 3.0], [1, 3]), f"the gradient is {g.grad(p)}")
     assert(unpadded([1, 1, 3]).len() == 1 && unpadded([3, 1]).len() == 2, "only leading axes of 1 go")
 }

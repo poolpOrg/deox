@@ -230,7 +230,7 @@ fn main() -> ()! {
         return Ok
     }
     if args.len() > 2 {
-        eprint("usage: md [FILE] | md selftest")
+        eprintln("usage: md [FILE] | md selftest")
         os.exit(2)
     }
     let text = if args.len() == 2 {

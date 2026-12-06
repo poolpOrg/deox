@@ -321,10 +321,10 @@ fn main() -> ()! {
         for line in list(args.get(2) or "")? { println(line) }
     } else if cmd == "x" && args.len() == 4 {
         let rep = extract(args.get(2) or "", args.get(3) or "")?
-        for f in rep.failed { eprint(f"tar: {f.name}: {f.why}") }
+        for f in rep.failed { eprintln(f"tar: {f.name}: {f.why}") }
         if rep.failed.len() > 0 { os.exit(1) }
     } else {
-        eprint("usage: tar c ARCHIVE PATH... | tar t ARCHIVE | tar x ARCHIVE DIR | tar selftest")
+        eprintln("usage: tar c ARCHIVE PATH... | tar t ARCHIVE | tar x ARCHIVE DIR | tar selftest")
         os.exit(2)
     }
     return Ok
