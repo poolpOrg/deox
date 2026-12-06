@@ -1,0 +1,20 @@
+interface Shape {
+    fn area() -> int
+}
+
+struct Square {
+    side: int
+}
+
+fn (s: Square) area() -> int => s.side * s.side
+
+struct Circle {
+    radius: int
+}
+
+fn describe[T: Shape](s: T) -> string => f"area {s.area()}"
+
+fn main() {
+    println(describe(Square{ side: 3 }))
+    println(describe(Circle{ radius: 2 }))
+}

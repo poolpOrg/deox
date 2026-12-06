@@ -1,0 +1,27 @@
+import "task"
+
+/// sum adds up the numbers of a list.
+fn sum(xs: []int) -> int {
+    let mut n = 0
+    for x in xs { n += x }
+    return n
+}
+
+/// total adds up the numbers of every list of parts, each list summed
+/// by a task of its own, which sends its sum on a channel.
+fn total(parts: []List[int]) -> int! {
+    let sums = chan int(parts.len())
+    let mut all = 0
+    with s = task.scope() {
+        for part in parts {
+            s.start(fn() {
+                sums <- sum(part)
+                return Ok
+            })
+        }
+        s.wait()?
+    }
+    close(sums)
+    for n in sums { all += n }
+    return Ok(all)
+}

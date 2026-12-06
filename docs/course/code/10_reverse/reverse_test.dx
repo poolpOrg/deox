@@ -1,0 +1,31 @@
+import "strings"
+
+fn right(s: string) -> string => strings.reverse(s)
+fn unchanged(s: string) -> string => f"{s}"
+fn nothing(s: string) -> string => ""
+fn without_the_last(s: string) -> string {
+    return if s.len() == 0 { "" } else { strings.reverse(s[..s.len() - 1]) }
+}
+fn two_swapped(s: string) -> string {
+    if s.len() < 2 { return s }
+    return strings.reverse(s[..2]) + s[2..]
+}
+
+@test fn accepts_the_right_one() => assert(checks_reverse(right), "the right function was refused")
+
+// A word that reads the same both ways cannot catch this one.
+@test fn catches_one_that_changes_nothing() {
+    assert(!checks_reverse(unchanged), "reverse(s) = s was accepted")
+}
+
+@test fn catches_one_that_returns_nothing() {
+    assert(!checks_reverse(nothing), "reverse(s) = \"\" was accepted")
+}
+
+@test fn catches_one_that_loses_a_letter() {
+    assert(!checks_reverse(without_the_last), "a reverse that drops the last letter was accepted")
+}
+
+@test fn catches_one_that_swaps_only_two() {
+    assert(!checks_reverse(two_swapped), "a reverse of the first two letters alone was accepted")
+}

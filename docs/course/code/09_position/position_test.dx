@@ -1,0 +1,20 @@
+@test fn finds_a_number() => assert(position([7, 8, 9, 8], 8) == Some(1), "position of 8 in 7, 8, 9, 8")
+
+@test fn finds_the_last_of_a_number() {
+    assert(last_position([7, 8, 9, 8], 8) == Some(3), "last position of 8 in 7, 8, 9, 8")
+}
+
+@test fn the_same_functions_take_strings() {
+    assert(position(["pear", "fig", "pear"], "pear") == Some(0), "position of pear")
+    assert(last_position(["pear", "fig", "pear"], "pear") == Some(2), "last position of pear")
+}
+
+@test fn one_that_is_there_once_is_first_and_last() {
+    assert(position([true, false], false) == Some(1), "position of false")
+    assert(last_position([true, false], false) == Some(1), "last position of false")
+}
+
+@test fn what_is_not_there_has_no_position() {
+    assert(position([1, 2, 3], 9) == None, "position of 9 in 1, 2, 3")
+    assert(last_position([string][], "x") == None, "last position in nothing")
+}

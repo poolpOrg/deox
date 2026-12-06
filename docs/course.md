@@ -1,9 +1,10 @@
 # A course with graded exercises: a design sketch
 
-Status: being built. Steps 1 to 4 are done: docs/course/ holds the
-course's README and chapter 1 with two exercises, which
-internal/tutorial checks, `deox web -test` runs a package's tests
-in a page, and the playground opens an exercise and runs its tests.
+Status: being built. Steps 1 to 5 are done: docs/course/ holds the
+course's README and its twelve chapters with forty-five exercises,
+which internal/tutorial checks, `deox web -test` runs a package's
+tests in a page, and the playground opens an exercise and runs its
+tests. Steps 6 and 7 are left: grading a class, and the site's line.
 The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with `deox test`, each opening in the playground, all of it kept
@@ -278,6 +279,18 @@ Each step stands alone, with its own test.
    to the tutorial. Chapter 8 is who may change what: a borrow, a
    `mut` parameter with its `&`, and a copy; resources and moves are
    left to the tutorial.
+
+   *Chapters 9 to 12 are done,* the third, and the step with them:
+   interfaces and generics, tests, tasks and channels, and the
+   project, fifteen exercises more and forty-five in all. Chapter 10's
+   exercises have the student write a checker, a function that is
+   handed an implementation and says whether it works, which the
+   grader runs against one that is right and several that are wrong.
+   The project is three exercises, the tokens, the tree and the value,
+   each starter holding the answers of the ones before it. Its tree
+   has one case for the four operations, `Binary(op, left, right,
+   at)`: with a case for each, the compiler's code generator did not
+   end when this was written.
 
 6. **Grading a class.** `deox test -json` and a page of
    docs/course/README.md that grades a directory of answers. Test:
