@@ -4,20 +4,20 @@ import "strings"
 import "math"
 
 struct Body {
-    x: f64
-    y: f64
-    z: f64
-    vx: f64
-    vy: f64
-    vz: f64
-    mass: f64
+    x: float
+    y: float
+    z: float
+    vx: float
+    vy: float
+    vz: float
+    mass: float
 }
 
 let PI = 3.141592653589793
 let SOLAR_MASS = 4.0 * PI * PI
 let DAYS_PER_YEAR = 365.24
 
-fn advance(bodies: mut [5]Body, dt: f64) {
+fn advance(bodies: mut [5]Body, dt: float) {
     for i in 0..5 as int {
         for j in (i + 1)..5 as int {
             let dx = bodies[i].x - bodies[j].x
@@ -42,7 +42,7 @@ fn advance(bodies: mut [5]Body, dt: f64) {
     }
 }
 
-fn energy(bodies: [5]Body) -> f64 {
+fn energy(bodies: [5]Body) -> float {
     let mut e = 0.0
     for i in 0..5 as int {
         let b = bodies[i]

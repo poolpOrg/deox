@@ -3,31 +3,31 @@ import "os"
 import "strings"
 
 interface Shape {
-    fn area() -> f64
+    fn area() -> float
 }
 
 struct Circle : Shape {
-    r: f64
+    r: float
 }
 struct Rect : Shape {
-    w: f64
-    h: f64
+    w: float
+    h: float
 }
 struct Tri : Shape {
-    b: f64
-    h: f64
+    b: float
+    h: float
 }
 
-fn (c: Circle) area() -> f64 => 3.141592653589793 * c.r * c.r
-fn (r: Rect) area() -> f64 => r.w * r.h
-fn (t: Tri) area() -> f64 => 0.5 * t.b * t.h
+fn (c: Circle) area() -> float => 3.141592653589793 * c.r * c.r
+fn (r: Rect) area() -> float => r.w * r.h
+fn (t: Tri) area() -> float => 0.5 * t.b * t.h
 
 fn main() {
     let args = os.args()
     let n = strings.parse_int(args.get(1) or "1000000") or 1000000
     let mut shapes = [Shape][]
     for i in 0..n {
-        let k = (i % 100) as f64
+        let k = (i % 100) as float
         let s: Shape = match i % 3 {
             0 => Circle{ r: k }
             1 => Rect{ w: k, h: 2.0 }

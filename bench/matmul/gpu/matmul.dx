@@ -43,15 +43,15 @@ fn noise(n: int, seed: u64) -> List[f32] {
 
 // The kernel on dev: its product, row by row, and the milliseconds of
 // the best of three dispatches.
-fn on(dev: gpu.Device, n: int, a: List[f32], b: List[f32]) -> Result[(List[f32], f64), gpu.Error] {
+fn on(dev: gpu.Device, n: int, a: List[f32], b: List[f32]) -> Result[(List[f32], float), gpu.Error] {
     let ba = dev.upload(a[..])?
     let bb = dev.upload(b[..])?
     let mut out = dev.zeroed[f32](n * n)?
-    let mut best: f64 = 0.0
+    let mut best: float = 0.0
     for round in 0..3 {
         let t0 = time.now()
         dev.run(matmul, n * n, n, ba, bb, &out)?
-        let ms = time.millis(time.now() - t0) as f64
+        let ms = time.millis(time.now() - t0) as float
         if round == 0 || ms < best { best = ms }
     }
     let blocked = out.read()?

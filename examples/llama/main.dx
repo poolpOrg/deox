@@ -19,7 +19,7 @@ struct Options {
     model: string
     prompt: string
     count: int
-    temp: f64
+    temp: float
     seed: u64
     logits: bool
 }
@@ -71,12 +71,12 @@ fn argmax(xs: []f32) -> int {
 }
 
 // A token drawn from the softmax of the logits over temp.
-fn sample(xs: []f32, temp: f64, rng: mut random.Rng) -> int {
-    let top = xs[argmax(xs)] as f64
-    let mut ps = List[f64].with_capacity(xs.len())
+fn sample(xs: []f32, temp: float, rng: mut random.Rng) -> int {
+    let top = xs[argmax(xs)] as float
+    let mut ps = List[float].with_capacity(xs.len())
     let mut total = 0.0
     for x in xs {
-        let p = math.exp((x as f64 - top) / temp)
+        let p = math.exp((x as float - top) / temp)
         ps.push(p)
         total += p
     }
