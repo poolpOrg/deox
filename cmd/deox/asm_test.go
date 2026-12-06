@@ -77,6 +77,36 @@ func TestAsmFuncSwitch(t *testing.T) {
 	}
 }
 
+// TestAsmFuncSym builds testdata/asmsym.dx as a hosted program under
+// both backends and runs it: a function written in assembly calls a
+// function of the program by its exported name (docs/asm.md, #963). It
+// is called where its caller runs, so the exported function is entered
+// on the task's stack with no C in between, and runs there; the second
+// half does it from a callback of qsort's, where a foreign call is open
+// underneath and the entry used to take the call for one from C, and
+// run it over the callback's own frames: the array came out unsorted.
+func TestAsmFuncSym(t *testing.T) {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skipf("a function written in assembly is compiled for amd64 and arm64, not %s", runtime.GOARCH)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the program's assembly reads its arguments where the System V convention puts them")
+	}
+	t.Parallel()
+	cache, dir := sharedCache(t), t.TempDir()
+	const want = "tick 15, ticks 15\nsorted 1 2 3 4 5 6 7 8, one tick a comparison: true\n"
+	for _, backend := range []string{"c", "llvm"} {
+		bin := filepath.Join(dir, "sym-"+backend)
+		if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-o", bin, "testdata/asmsym.dx"); err != nil {
+			t.Fatalf("build (%s backend): %v\n%s", backend, err, out)
+		}
+		out, err := exec.Command(bin).CombinedOutput()
+		if err != nil || string(out) != want {
+			t.Errorf("%s backend: %v\n%s\nwant\n%s", backend, err, out, want)
+		}
+	}
+}
+
 // TestAsmTrap386 builds testdata/asmtrap.dx for linux/386 (docs/asm.md,
 // step 7) under both backends, and runs it as TestCrossBuildRuns runs
 // what it builds for 386: ud2 must end it by a signal.

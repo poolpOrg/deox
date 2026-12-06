@@ -386,10 +386,9 @@ func newGen(info *checker.Info) *Gen {
 	if bits := info.Target.SizeBits(); bits != 64 {
 		g.errs = append(g.errs, fmt.Sprintf("cannot generate code for %s: the code generators assume a 64-bit size, and this target has %d", info.Target, bits))
 	}
-	// A function written in assembly is emitted for C's convention on
-	// amd64 and arm64 (asmfunc.go). What is not emitted yet, an
-	// interrupt entry, another architecture, is refused here by name
-	// rather than left out of the program.
+	// A function written in assembly is emitted on amd64, arm64 and
+	// riscv64 (asmfunc.go). On another architecture it is refused
+	// here by name rather than left out of the program.
 	for _, p := range info.Packages {
 		for _, d := range info.Decls[p] {
 			if fd, ok := d.Decl.(*ast.FuncDecl); ok && fd.Asm != nil {
