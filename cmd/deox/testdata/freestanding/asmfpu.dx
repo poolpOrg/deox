@@ -1,0 +1,39 @@
+// Inline assembly on a Cortex-M's floating-point unit (docs/asm.md,
+// step 9): the M4's and the M33's are single-precision, so an arm block
+// there has sreg and the s registers, and no dreg. The sums are
+// compared, so that no digit needs printing.
+
+/// A float in a register of the class.
+fn twice(x: f32) -> f32 {
+    let mut y: f32 = 0.0
+    unsafe {
+        asm {
+            arm {
+                "vadd.f32 {t}, {t}, {t}"
+                t = inout(sreg) x => y
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return y
+}
+
+/// Floats in registers named, and one lost.
+fn thrice(x: f32) -> f32 {
+    let mut y: f32
+    unsafe {
+        asm {
+            arm {
+                "vadd.f32 s3, s1, s1"
+                "vadd.f32 s2, s3, s1"
+                in("s1") x
+                out("s2") y
+                out("s3") _
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return y
+}
+
+fn main() => print(f"asmfpu {twice(1.5) == 3.0} {thrice(0.25) == 0.75}")

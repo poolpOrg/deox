@@ -4,6 +4,10 @@
 // with the files of the panel under / and the arguments of the box.
 // Examples come from examples/index.json, which build.py writes with each
 // one's preset from presets.json: its arguments, files and standard input.
+// An exercise of the course (docs/course.md) opens its starter with its
+// tests in tabs of their own, read only; the service builds them with
+// deox web -test (api/test), and deox_test.js runs each test in a fresh
+// instance of the module.
 
 const API = "api";
 const DEFAULT = "examples/hello/hello.dx";
@@ -13,10 +17,14 @@ const $ = (id) => document.getElementById(id);
 const src = $("src"), out = $("out"), status = $("status"), args = $("args"), stdin = $("stdin");
 const select = $("example"), runButton = $("run"), fmtButton = $("fmt"), shareButton = $("share");
 const filesBox = $("files"), filesSummary = $("files-summary");
+const testsArea = $("tests"), testTabs = $("test-tabs"), srcTab = $("src-name");
 
 let examples = [];
 let host = null;
+let tester = null;
 let running = false;
+// The exercise open, { tests: [{ name, text }] }, or null for a program.
+let exercise = null;
 // The files under /: name -> { text } or { bytes }, and whether the last run wrote it.
 const files = new Map();
 const written = new Set();
@@ -37,6 +45,35 @@ function setSource(text, name) {
   try { localStorage.setItem("playground.src", text); localStorage.setItem("playground.name", name); } catch {}
 }
 
+// ---- an exercise: the starter in the editor, its tests in tabs ----
+
+function showTab(i) {
+  // -1 is the starter; otherwise the test file at i, read only.
+  src.hidden = i >= 0;
+  testsArea.hidden = i < 0;
+  if (i >= 0) testsArea.value = exercise.tests[i].text;
+  const tabs = [srcTab, ...testTabs.children];
+  tabs.forEach((b, k) => { b.classList.toggle("on", k - 1 === i); b.setAttribute("aria-selected", String(k - 1 === i)); });
+}
+
+function setExercise(ex) {
+  exercise = ex && ex.tests && ex.tests.length ? ex : null;
+  testTabs.textContent = "";
+  runButton.textContent = exercise ? "Run the tests" : "Run";
+  for (const [i, t] of (exercise ? exercise.tests : []).entries()) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "tab";
+    b.setAttribute("role", "tab");
+    b.textContent = t.name;
+    b.title = "The tests that grade the exercise: read only";
+    b.addEventListener("click", () => showTab(i));
+    testTabs.append(b);
+  }
+  showTab(-1);
+  try { localStorage.setItem("playground.exercise", exercise ? JSON.stringify(exercise) : ""); } catch {}
+}
+
 function applyPreset(e) {
   const p = (e && e.preset) || {};
   args.value = p.args ?? (e && /\bselftest\b/.test(src.value) ? "selftest" : "");
@@ -50,8 +87,21 @@ function applyPreset(e) {
 async function loadExample(file) {
   const r = await fetch(file);
   if (!r.ok) throw new Error(`${file}: ${r.status}`);
-  setSource(await r.text(), file.split("/").pop());
-  applyPreset(examples.find((e) => e.file === file));
+  const text = await r.text();
+  const entry = examples.find((e) => e.file === file);
+  let ex = null;
+  if (entry && entry.kind === "exercise") {
+    const tests = [];
+    for (const t of entry.tests) {
+      const tr = await fetch(t);
+      if (!tr.ok) throw new Error(`${t}: ${tr.status}`);
+      tests.push({ name: t.split("/").pop(), text: await tr.text() });
+    }
+    ex = { tests };
+  }
+  setSource(text, file.split("/").pop());
+  setExercise(ex);
+  applyPreset(entry);
   const url = new URL(location);
   url.searchParams.set("example", file);
   url.hash = "";
@@ -66,8 +116,8 @@ async function loadExamples() {
     return;
   }
   select.innerHTML = "";
-  const labels = { example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
-  for (const kind of ["example", "snippet", "doc"]) {
+  const labels = { example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference", exercise: "exercises of the course" };
+  for (const kind of ["exercise", "example", "snippet", "doc"]) {
     const group = document.createElement("optgroup");
     group.label = labels[kind];
     for (const e of examples.filter((e) => e.kind === kind)) {
@@ -92,6 +142,7 @@ async function initialSource() {
     try {
       const s = JSON.parse(b64.decode(hash.get("state")));
       setSource(s.src || "", s.name || "shared.dx");
+      setExercise(s.tests ? { tests: s.tests } : null);
       args.value = s.args || "";
       stdin.value = s.stdin || "";
       files.clear();
@@ -111,6 +162,9 @@ async function initialSource() {
     let name = "main.dx";
     try { name = localStorage.getItem("playground.name") || name; } catch {}
     setSource(saved, name);
+    let ex = null;
+    try { ex = JSON.parse(localStorage.getItem("playground.exercise") || "null"); } catch {}
+    setExercise(ex);
     applyPreset(examples.find((e) => e.file.endsWith("/" + name)));
     select.value = "";
     return;
@@ -236,11 +290,11 @@ function say(text, isError) {
 
 // ---- compile and run ----
 
-async function compile(source) {
+async function compile(source, route = "compile", type = "text/plain") {
   const t0 = performance.now();
   let r;
   try {
-    r = await fetch(`${API}/compile`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: source });
+    r = await fetch(`${API}/${route}`, { method: "POST", headers: { "Content-Type": type }, body: source });
   } catch (e) {
     throw new Error("the playground service is not reachable; the program cannot be compiled here");
   }
@@ -250,6 +304,27 @@ async function compile(source) {
   return { wasm: await r.arrayBuffer(), ms, cached: r.headers.get("X-Cache") === "hit" };
 }
 
+// runTests builds the exercise, the starter as edited and its tests, and
+// runs each test in a fresh instance, printing what deox test prints.
+async function runTests() {
+  const body = { files: { [srcTab.textContent]: src.value } };
+  for (const t of exercise.tests) body.files[t.name] = t.text;
+  const c = await compile(JSON.stringify(body), "test", "application/json");
+  if (c.errors) {
+    append(c.errors, "err");
+    say(`the compiler refused it (${c.ms} ms)`, true);
+    return;
+  }
+  if (!tester) tester = await import(`./${API}/deox_test.js`);
+  say(`compiled in ${c.ms} ms${c.cached ? ", cached" : ""}; running the tests…`);
+  const r = await tester.runTests(c.wasm, {
+    stdout: (t) => append(t, t.startsWith("FAIL") || t.startsWith("     ") ? "err" : ""),
+  });
+  const total = r.names.length;
+  say(`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}; ${r.passed} of ${total} test${total === 1 ? "" : "s"} pass` +
+    (r.failed === 0 ? ": the exercise is done" : ""), r.failed > 0);
+}
+
 async function run() {
   if (running) return;
   running = true;
@@ -257,6 +332,10 @@ async function run() {
   clear();
   say("compiling…");
   try {
+    if (exercise) {
+      await runTests();
+      return;
+    }
     const c = await compile(src.value);
     if (c.errors) {
       append(c.errors, "err");
@@ -315,6 +394,7 @@ async function format() {
 
 async function share() {
   const state = { src: src.value, name: $("src-name").textContent, args: args.value, stdin: stdin.value, files: {} };
+  if (exercise) state.tests = exercise.tests;
   for (const [n, f] of files) if (f.text !== undefined) state.files[n] = f.text;
   const url = new URL(location);
   url.search = "";
@@ -334,8 +414,9 @@ runButton.addEventListener("click", run);
 fmtButton.addEventListener("click", format);
 shareButton.addEventListener("click", share);
 $("add-file").addEventListener("click", addFile);
+srcTab.addEventListener("click", () => showTab(-1));
 select.addEventListener("change", async () => {
-  if (!select.value) return;
+  if (!select.value) { setExercise(null); return; }
   try { await loadExample(select.value); clear(); say("loaded, with its arguments and files; run it"); } catch (e) { say(String(e), true); }
 });
 src.addEventListener("input", () => {

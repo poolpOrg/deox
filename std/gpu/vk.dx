@@ -123,6 +123,8 @@ let VK_PIPELINE_BIND_POINT_COMPUTE: ffi.c_int = 1
 
 let VK_COMMAND_BUFFER_LEVEL_PRIMARY: ffi.c_int = 0
 
+let VK_ACCESS_SHADER_READ_BIT: ffi.c_int = 32
+
 let VK_ACCESS_SHADER_WRITE_BIT: ffi.c_int = 64
 
 let VK_ACCESS_HOST_READ_BIT: ffi.c_int = 8192

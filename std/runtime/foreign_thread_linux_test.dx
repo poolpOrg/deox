@@ -9,7 +9,7 @@ import "task"
 
 // Computes without parking for a while, so that runnable tasks wait in
 // the queues while the test's task is in C.
-fn busy(n: u64, done: own chan u64) {
+fn busy(n: u64, done: chan u64) {
     let mut x: u64 = n
     for i in 0..20000000 as u64 { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), i) }
     done <- x
@@ -20,8 +20,8 @@ fn busy(n: u64, done: own chan u64) {
     let done = chan u64(tasks as int)
     let g = task.group()
     for i in 0..tasks {
-        let to = done.copy()
-        g.start(fn() { busy(i as u64, to.copy()) })
+        let to = done
+        g.start(fn() { busy(i as u64, to) })
     }
     let mut moved = 0
     for _ in 0..10 {

@@ -21,7 +21,7 @@ fn count_words(path: string) -> Result[int, CountError] {
     let f = os.open(path)?
     onexit f.close()
     let text = f.read_all()?
-    if text.len() == 0 { return Err(Empty(path.copy())) }
+    if text.len() == 0 { return Err(Empty(path)) }
     let mut n: int = 0
     for _ in strings.fields(text) { n += 1 }
     return Ok(n)
@@ -32,12 +32,12 @@ fn main() -> ()! {
     let mut counts = [task.Handle[(string, Result[int, CountError])]][]
     with s = task.scope() {
         for p in args[1..] {
-            let path = p.copy()
+            let path = p
             // A file that cannot be counted is a line of the report,
             // not a failure of the scope: its Result is the task's value.
             counts.push(s.start(fn() {
                 let n = count_words(path)
-                return Ok((path.copy(), n))
+                return Ok((path, n))
             }))
         }
         s.wait()?

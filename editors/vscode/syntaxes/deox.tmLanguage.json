@@ -416,7 +416,7 @@
       "patterns": [
         {
           "name": "support.type.primitive.deox",
-          "match": "\\b(?:int|i8|i16|i32|i64|i128|u8|u16|u32|u64|u128|f32|f64|f16|bf16|bool|rune|string|bytes|never)\\b"
+          "match": "\\b(?:int|float|i8|i16|i32|i64|i128|u8|u16|u32|u64|u128|f32|f64|f16|bf16|bool|rune|string|bytes|never)\\b"
         },
         {
           "name": "support.constant.deox",

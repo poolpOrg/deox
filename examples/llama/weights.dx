@@ -28,7 +28,7 @@ enum Weight {
 
 fn (g: Gguf) info(name: string) -> Result[TensorInfo, string] {
     return match g.tensors.get(name) {
-        Some(t) => Ok(TensorInfo{ dims: t.dims.copy(), kind: t.kind, offset: t.offset })
+        Some(t) => Ok(TensorInfo{ dims: t.dims, kind: t.kind, offset: t.offset })
         None    => Err(f"the file has no tensor {name}")
     }
 }

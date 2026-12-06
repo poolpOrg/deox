@@ -1,0 +1,588 @@
+// Inline assembly on the microcontrollers (docs/asm.md, step 9): the
+// blocks of internal/cgen/testdata/inlineasm.dx that hold no float, for
+// the Cortex-Ms and for rv32, printing what that program prints.
+//
+// One arm block serves every core, so these are written in what
+// ARMv6-M has, the Cortex-M0+'s Thumb: the instructions that set the
+// flags (movs, adds, ands), no clz, no umull and no it, which the M4
+// and the M33 assemble as well. So clz and popcount loop, and mul32
+// shifts and adds. rv32imac has no byte reversal, leading zeros or
+// population count either, and no flags: its carries are sltu's.
+//
+// A register holds 32 bits, so a u64 goes in as two halves and comes
+// out into two u32 locals.
+
+@bits(u64) struct Flags { carry: bool, zero: bool, _: u62 }
+
+struct Pair { lo: u32, hi: u32 }
+
+/// The bytes of a word reversed: each half, and the halves crossed.
+fn swap64(x: u64) -> u64 {
+    let mut v: u64 = 0
+    let mut lo: u32 = 0
+    let mut hi: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "rev {l}, {l}"
+                "rev {h}, {h}"
+                l = inout(reg) u32.truncate(x) => hi
+                h = inout(reg) (x >> 32) as u32 => lo
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "li {t}, 0"
+                "li {n}, 4"
+                "1:"
+                "slli {t}, {t}, 8"
+                "andi {b}, {l}, 255"
+                "or {t}, {t}, {b}"
+                "srli {l}, {l}, 8"
+                "addi {n}, {n}, -1"
+                "bnez {n}, 1b"
+                "mv {l}, {t}"
+                "li {t}, 0"
+                "li {n}, 4"
+                "2:"
+                "slli {t}, {t}, 8"
+                "andi {b}, {h}, 255"
+                "or {t}, {t}, {b}"
+                "srli {h}, {h}, 8"
+                "addi {n}, {n}, -1"
+                "bnez {n}, 2b"
+                "mv {h}, {t}"
+                l = inout(reg) u32.truncate(x) => hi
+                h = inout(reg) (x >> 32) as u32 => lo
+                t = out(reg) _
+                n = out(reg) _
+                b = out(reg) _
+                options(nomem, nostack)
+            }
+        }
+    }
+    return v | (hi as u64 << 32) | lo as u64
+}
+
+/// The same in 32 bits.
+fn swap32(x: u32) -> u32 {
+    let mut v: u32
+    unsafe {
+        asm {
+            arm {
+                "rev {v}, {v}"
+                v = inout(reg) x => v
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv32 {
+                "li {t}, 0"
+                "li {n}, 4"
+                "1:"
+                "slli {t}, {t}, 8"
+                "andi {b}, {v}, 255"
+                "or {t}, {t}, {b}"
+                "srli {v}, {v}, 8"
+                "addi {n}, {n}, -1"
+                "bnez {n}, 1b"
+                "mv {v}, {t}"
+                v = inout(reg) x => v
+                t = out(reg) _
+                n = out(reg) _
+                b = out(reg) _
+                options(nomem, nostack)
+            }
+        }
+    }
+    return v
+}
+
+/// The leading zeros of a word that is not zero.
+fn clz(x: u64) -> u64 {
+    let mut n: u64 = 0
+    let mut n32: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "movs {n}, #0"
+                "cmp {h}, #0"
+                "bne 1f"
+                "movs {n}, #32"
+                "mov {h}, {l}"
+                "1:"
+                "cmp {h}, #0"
+                "blt 2f"
+                "lsls {h}, {h}, #1"
+                "adds {n}, {n}, #1"
+                "b 1b"
+                "2:"
+                l = in(reg) u32.truncate(x)
+                h = inout(reg) (x >> 32) as u32 => _
+                n = out(reg) n32
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "li {n}, 0"
+                "bnez {h}, 1f"
+                "li {n}, 32"
+                "mv {h}, {l}"
+                "1:"
+                "bltz {h}, 2f"
+                "slli {h}, {h}, 1"
+                "addi {n}, {n}, 1"
+                "j 1b"
+                "2:"
+                l = in(reg) u32.truncate(x)
+                h = inout(reg) (x >> 32) as u32 => _
+                n = out(reg) n32
+                options(nomem, nostack)
+            }
+        }
+    }
+    return n | n32 as u64
+}
+
+/// The bits set in a word: the lowest one cleared until none is left.
+fn popcount(x: u64) -> u64 {
+    let mut n: u64 = 0
+    let mut n32: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "movs {n}, #0"
+                "1:"
+                "cmp {l}, #0"
+                "beq 2f"
+                "subs {b}, {l}, #1"
+                "ands {l}, {b}"
+                "adds {n}, {n}, #1"
+                "b 1b"
+                "2:"
+                "cmp {h}, #0"
+                "beq 3f"
+                "subs {b}, {h}, #1"
+                "ands {h}, {b}"
+                "adds {n}, {n}, #1"
+                "b 2b"
+                "3:"
+                l = inout(reg) u32.truncate(x) => _
+                h = inout(reg) (x >> 32) as u32 => _
+                n = out(reg) n32
+                b = out(reg) _
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "li {n}, 0"
+                "1:"
+                "beqz {l}, 2f"
+                "addi {b}, {l}, -1"
+                "and {l}, {l}, {b}"
+                "addi {n}, {n}, 1"
+                "j 1b"
+                "2:"
+                "beqz {h}, 3f"
+                "addi {b}, {h}, -1"
+                "and {h}, {h}, {b}"
+                "addi {n}, {n}, 1"
+                "j 2b"
+                "3:"
+                l = inout(reg) u32.truncate(x) => _
+                h = inout(reg) (x >> 32) as u32 => _
+                n = out(reg) n32
+                b = out(reg) _
+                options(nomem, nostack)
+            }
+        }
+    }
+    return n | n32 as u64
+}
+
+/// An add in each width: a register holds a u8 or a u16 in its low bits.
+fn add8(a: u8, b: u8) -> u8 {
+    let mut s = a
+    unsafe {
+        asm {
+            arm {
+                "adds {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+        }
+    }
+    return s
+}
+
+fn add16(a: u16, b: u16) -> u16 {
+    let mut s = a
+    unsafe {
+        asm {
+            arm {
+                "adds {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+        }
+    }
+    return s
+}
+
+fn add32(a: u32, b: u32) -> u32 {
+    let mut s = a
+    unsafe {
+        asm {
+            arm {
+                "adds {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+        }
+    }
+    return s
+}
+
+/// The halves through an add and an add with carry, which rv32 takes
+/// from sltu.
+fn add64(a: u64, b: u64) -> u64 {
+    let mut s: u64 = 0
+    let mut lo: u32 = 0
+    let mut hi: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "adds {sl}, {sl}, {bl}"
+                "adcs {sh}, {bh}"
+                sl = inout(reg) u32.truncate(a) => lo
+                sh = inout(reg) (a >> 32) as u32 => hi
+                bl = in(reg) u32.truncate(b)
+                bh = in(reg) (b >> 32) as u32
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "add {sl}, {sl}, {bl}"
+                "sltu {c}, {sl}, {bl}"
+                "add {sh}, {sh}, {bh}"
+                "add {sh}, {sh}, {c}"
+                sl = inout(reg) u32.truncate(a) => lo
+                sh = inout(reg) (a >> 32) as u32 => hi
+                bl = in(reg) u32.truncate(b)
+                bh = in(reg) (b >> 32) as u32
+                c = out(reg) _
+                options(nomem, nostack)
+            }
+        }
+    }
+    return s | (hi as u64 << 32) | lo as u64
+}
+
+/// The 32-bit sum, its low 16 bits, and the high half through a carry:
+/// what inlineasm.dx's modifiers gives on a 32-bit CPU.
+fn modifiers(a: u64, b: u64) -> u64 {
+    let mut lo8: u64 = 0
+    let mut lo16: u64 = 0
+    let mut lo32: u64 = 0
+    let mut all: u64 = 0
+    let mut s32: u32 = 0
+    let mut w16: u32 = 0
+    let mut hi32: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "adds {s}, {s}, {bl}"
+                "adcs {ah}, {bh}"
+                "uxth {bh}, {s}"
+                s = inout(reg) u32.truncate(a) => s32
+                bl = in(reg) u32.truncate(b)
+                ah = inout(reg) (a >> 32) as u32 => hi32
+                bh = inout(reg) (b >> 32) as u32 => w16
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "add {ah}, {ah}, {bh}"
+                "add {s}, {s}, {bl}"
+                "sltu {bh}, {s}, {bl}"
+                "add {ah}, {ah}, {bh}"
+                "slli {bh}, {s}, 16"
+                "srli {bh}, {bh}, 16"
+                s = inout(reg) u32.truncate(a) => s32
+                bl = in(reg) u32.truncate(b)
+                ah = inout(reg) (a >> 32) as u32 => hi32
+                bh = inout(reg) (b >> 32) as u32 => w16
+                options(nomem, nostack)
+            }
+        }
+    }
+    let low = s32 as u64
+    return lo8 + lo16 + lo32 + all + (low & 0xff) + w16 as u64 + low + ((hi32 as u64 << 32) | low)
+}
+
+/// The product of two u32s: ARMv6-M has no umull, so its block shifts
+/// and adds; rv32 has mulhu.
+fn mul32(x: u32, y: u32) -> u64 {
+    let mut p: u64 = 0
+    let mut lo: u32 = 0
+    let mut hi: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "movs {l}, #0"
+                "movs {h}, #0"
+                "movs {xh}, #0"
+                "1:"
+                "lsrs {y}, {y}, #1"
+                "bcc 2f"
+                "adds {l}, {l}, {xl}"
+                "adcs {h}, {xh}"
+                "2:"
+                "adds {xl}, {xl}, {xl}"
+                "adcs {xh}, {xh}"
+                "cmp {y}, #0"
+                "bne 1b"
+                xl = inout(reg) x => _
+                y = inout(reg) y => _
+                l = out(reg) lo
+                h = out(reg) hi
+                xh = out(reg) _
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "mulhu {h}, {l}, {q}"
+                "mul {l}, {l}, {q}"
+                l = inout(reg) x => lo
+                h = out(reg) hi
+                q = in(reg) y
+                options(nomem, nostack)
+            }
+        }
+    }
+    return p | (hi as u64 << 32) | lo as u64
+}
+
+/// The high word of a product: no 64-bit multiply here, and the block
+/// says so, through an explicit register beside a class one, and a
+/// register lost. The four products of halves are mul32's.
+fn mulhi(a: u64, b: u64) -> u64 {
+    let mut hi: u64 = 0
+    let mut halves: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "movs r1, #1"
+                "mov {h}, r1"
+                h = out(reg) halves
+                out("r1") _
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "li t0, 1"
+                "mv {h}, t0"
+                h = out(reg) halves
+                out("t0") _
+                options(nomem, nostack)
+            }
+        }
+    }
+    if halves == 1 {
+        let a0 = u32.truncate(a)
+        let a1 = (a >> 32) as u32
+        let b0 = u32.truncate(b)
+        let b1 = (b >> 32) as u32
+        let p01 = mul32(a0, b1)
+        let p10 = mul32(a1, b0)
+        let mid = (mul32(a0, b0) >> 32) + (p01 & 0xffffffff) + (p10 & 0xffffffff)
+        return mul32(a1, b1) + (p01 >> 32) + (p10 >> 32) + (mid >> 32)
+    }
+    return hi
+}
+
+/// A store through a pointer operand: the block writes memory.
+fn store(p: *mut u64, v: u64) {
+    unsafe {
+        asm {
+            arm {
+                "str {l}, [{p}]"
+                "str {h}, [{p}, #4]"
+                p = in(reg) p
+                l = in(reg) u32.truncate(v)
+                h = in(reg) (v >> 32) as u32
+                options(nostack, preserves_flags)
+            }
+            riscv32 {
+                "sw {l}, 0({p})"
+                "sw {h}, 4({p})"
+                p = in(reg) p
+                l = in(reg) u32.truncate(v)
+                h = in(reg) (v >> 32) as u32
+                options(nostack)
+            }
+        }
+    }
+}
+
+/// A @bits struct's low word, whose two flags are in it, through its
+/// bits, and a field of a local.
+fn bits(f: Flags) -> u64 {
+    let mut g = Flags.from_bits(0)
+    let mut low: u32 = 0
+    let mut p = Pair{ lo: 0, hi: 0 }
+    unsafe {
+        asm {
+            arm {
+                "movs {lo}, #3"
+                "eors {g}, {lo}"
+                "movs {lo}, #7"
+                g = inout(reg) u32.truncate(f.bits()) => low
+                lo = out(reg) p.lo
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "xori {g}, {g}, 3"
+                "li {lo}, 7"
+                g = inout(reg) u32.truncate(f.bits()) => low
+                lo = out(reg) p.lo
+                options(nomem, nostack)
+            }
+        }
+    }
+    g = Flags.from_bits(g.bits() | low as u64 | (f.bits() >> 32 << 32))
+    let mut n: u64 = 0
+    if g.carry { n = n + 1 }
+    if g.zero { n = n + 10 }
+    return n + p.lo as u64 * 100
+}
+
+/// A secret in, and so a secret out.
+fn next(k: Secret[u64]) -> Secret[u64] {
+    let mut m: Secret[u64] = 0 as u64
+    let mut lo: Secret[u32] = 0 as u32
+    let mut hi: Secret[u32] = 0 as u32
+    unsafe {
+        asm {
+            arm {
+                "movs {z}, #0"
+                "adds {l}, {l}, #1"
+                "adcs {h}, {z}"
+                l = inout(reg) u32.truncate(k) => lo
+                h = inout(reg) u32.truncate(k >> 32) => hi
+                z = out(reg) _
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "addi {l}, {l}, 1"
+                "seqz {c}, {l}"
+                "add {h}, {h}, {c}"
+                l = inout(reg) u32.truncate(k) => lo
+                h = inout(reg) u32.truncate(k >> 32) => hi
+                c = out(reg) _
+                options(nomem, nostack)
+            }
+        }
+    }
+    return m | (hi as u64 << 32) | lo as u64
+}
+
+/// A host reads something only the machine knows; an unprivileged
+/// Cortex-M or rv32 has no such register, and the blocks write 1, on
+/// arm through lr, which a block may write and not read.
+fn machine() -> bool {
+    let mut b: u64 = 0
+    let mut c: u64 = 0
+    let mut d: u64 = 0
+    let mut b32: u32 = 0
+    let mut c32: u32 = 0
+    let mut d32: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "movs {b}, #1"
+                "mov {c}, {b}"
+                "mov lr, {b}"
+                b = out(reg) b32
+                c = out(reg) c32
+                out("lr") d32
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "li {b}, 1"
+                "mv {c}, {b}"
+                "mv {d}, {b}"
+                b = out(reg) b32
+                c = out(reg) c32
+                d = out(reg) d32
+                options(nomem, nostack)
+            }
+        }
+    }
+    return (b | b32 as u64) != 0 && (c | c32 as u64) != 0 && (d | d32 as u64) != 0
+}
+
+/// Numeric labels, backward and forward, 1 defined twice, in a block
+/// copied wherever it is inlined.
+fn countdown(n: u32) -> u32 {
+    let mut steps: u32 = 0
+    let mut c = n
+    unsafe {
+        asm {
+            arm {
+                "cmp {c}, #0"
+                "beq 2f"
+                "1: adds {s}, {s}, #1"
+                "subs {c}, {c}, #1"
+                "bne 1b"
+                "2:"
+                "1: adds {s}, {s}, #100; b 3f"
+                "3:"
+                c = inout(reg) c
+                s = inout(reg) steps
+                options(nomem, nostack)
+            }
+            riscv32 {
+                "beqz {c}, 2f"
+                "1: addi {s}, {s}, 1"
+                "addi {c}, {c}, -1"
+                "bnez {c}, 1b"
+                "2:"
+                "1: addi {s}, {s}, 100; j 3f"
+                "3:"
+                c = inout(reg) c
+                s = inout(reg) steps
+                options(nomem, nostack)
+            }
+        }
+    }
+    return steps
+}
+
+fn main() {
+    print(f"swap64 {swap64(0x0102030405060708)}")
+    print(f"swap32 {swap32(0x01020304)}")
+    print(f"clz {clz(1)} {clz(0xff)} {clz(1 << 63)}")
+    print(f"popcount {popcount(0)} {popcount(0xff00ff)} {popcount(0xffffffffffffffff)}")
+    print(f"add {add8(250, 10)} {add16(65530, 10)} {add32(4294967290, 10)} {add64(1 << 63, 1 << 63)}")
+    print(f"modifiers {modifiers(0x1_0000_00ff, 0x1_0000_ff01)}")
+    print(f"mulhi {mulhi(1 << 63, 6)} {mulhi(0xffffffffffffffff, 0xffffffffffffffff)}")
+    let mut x: u64 = 0
+    unsafe { store(&x, 42) }
+    print(f"store {x}")
+    print(f"bits {bits(Flags.from_bits(1))} {declassify(next(41 as u64))}")
+    print(f"machine {machine()}")
+    print(f"labels {countdown(5)} {countdown(0)} {countdown(3)}")
+}
