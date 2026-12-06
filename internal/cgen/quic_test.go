@@ -87,13 +87,19 @@ async def main():
         client.transmit()
         back = await asyncio.wait_for(client.datagrams.get(), 10)
         assert back == b"a datagram", back
-        # Rebound to a new socket, bound as connect binds its own (IPv6,
-        # dual-stack, since the addresses it sends to are IPv6's): the
-        # server sees a new address.
+        # Rebound to a new socket, of the family of connect's own: aioquic
+        # before 1.9 binds an IPv6 dual-stack socket and sends to IPv6
+        # addresses, 1.9 and later an IPv4 one for an IPv4 host, and a
+        # socket of the other family sends nothing. The server sees a new
+        # address.
         loop = asyncio.get_running_loop()
-        sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
-        sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-        sock.bind(("::", 0))
+        family = client._transport.get_extra_info("socket").family
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        if family == socket.AF_INET6:
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            sock.bind(("::", 0))
+        else:
+            sock.bind(("127.0.0.1", 0))
         await loop.create_datagram_endpoint(lambda: client, sock=sock)
         await asyncio.wait_for(one(4), 30)
     print("ok", flush=True)
