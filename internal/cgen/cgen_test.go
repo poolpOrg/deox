@@ -1277,6 +1277,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			// A match one arm of which borrows a value and another
+			// makes one is copied where it is taken.
+			file:    "mixedarms.dx",
+			wantOut: "4 2 2\n1247\nkept! new 7 kept! other 2 p0 n3\nkept! p0 2\n",
+		},
+		{
 			// Cases that each hold several values of their own enum:
 			// the compiler once took exponential time to size it.
 			file:    "recwide.dx",
@@ -2017,6 +2023,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/xlok.dx", must: true},
 		{file: "../checker/testdata/ok/recwide.dx", must: true},
 		{file: "../checker/testdata/ok/xllet.dx", must: true},
+		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},
