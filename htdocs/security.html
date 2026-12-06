@@ -71,7 +71,7 @@ fn port_of(c: Config) -&gt; u16 {
   <span class="tag strong">Today</span>
   <ul class="claims">
 <li class="claim"><h4>Overflow, bounds and empty Options trap, in every build.</h4><p>Integer overflow, an index out of range, a map key that is not there and a forced unwrap of nothing each stop the program with a defined trap. No build flag turns them off: deox takes Swift's stance, and rejects Nim's <code>-d:danger</code> and the wrapping overflow of Rust's release builds. Wrapping, saturating and checked arithmetic are functions called by name.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/security.dx">// Every index is checked, and a check the loop proves is left out.
-fn sum(xs: []u64) -&gt; Option[u64] {
+fn sum(xs: []u64) -&gt; u64? {
     let mut t: u64 = 0
     for i in 0..xs.len() {
         t = u64.checked_add(t, xs[i])?  // None, not a wrapped total
