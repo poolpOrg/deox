@@ -162,7 +162,7 @@ fn checker(url: own string, opts: own Options, slots: own chan (), gauge: own Ga
 // check_all checks every URL with at most opts.jobs in flight and
 // returns the rows sorted by URL, with the most that were in flight.
 fn check_all(urls: List[string], opts: Options) -&gt; (List[Row], int) {
-    let slots = chan ()(opts.jobs as size)
+    let slots = chan ()(opts.jobs as int)
     let rows = chan Row(urls.len())
     let gauge = Gauge{ now: sync.atomic(0), peak: sync.atomic(0) }
     let mut out = [Row][]
@@ -186,8 +186,8 @@ fn check_all(urls: List[string], opts: Options) -&gt; (List[Row], int) {
 
 // table renders the rows in columns as wide as their widest cell.
 fn table(rows: List[Row]) -&gt; List[string] {
-    let mut w_url: size = 3
-    let mut w_result: size = 6
+    let mut w_url: int = 3
+    let mut w_result: int = 6
     for r in rows {
         if r.url.len() &gt; w_url { w_url = r.url.len() }
         let result = r.verdict.format()

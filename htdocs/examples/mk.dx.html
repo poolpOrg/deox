@@ -251,7 +251,7 @@ fn run_task(dir: string, t: Task, shared: sync.Mutex[Shared], done: chan Report)
     let stderr = &lt;-errs or ""
     let status = child.wait() or -1
     shared.lock(fn(s) {
-        let mut i: size = 0
+        let mut i: int = 0
         while i &lt; s.pids.len() {
             if (s.pids.get(i) or 0) == pid { discard s.pids.remove(i) } else { i += 1 }
         }

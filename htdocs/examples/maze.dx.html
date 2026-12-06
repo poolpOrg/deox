@@ -52,9 +52,9 @@ struct Rng {
     state: u64
 }
 
-fn (r: mut Rng) below(n: size) -&gt; size {
+fn (r: mut Rng) below(n: int) -&gt; int {
     r.state = u64.wrapping_add(u64.wrapping_mul(r.state, 6364136223846793005), 1442695040888963407)
-    return ((r.state &gt;&gt; 33) % n as u64) as size
+    return ((r.state &gt;&gt; 33) % n as u64) as int
 }
 
 enum Dir {
@@ -88,12 +88,12 @@ fn dirs() -&gt; [4]Dir {
 
 // A Maze holds, per cell, the directions that are open.
 struct Maze {
-    w: size
-    h: size
+    w: int
+    h: int
     open: List[u8]
 }
 
-fn (m: Maze) step(cell: size, d: Dir) -&gt; size? {
+fn (m: Maze) step(cell: int, d: Dir) -&gt; int? {
     let x = cell % m.w
     let y = cell / m.w
     return match d {
@@ -104,17 +104,17 @@ fn (m: Maze) step(cell: size, d: Dir) -&gt; size? {
     }
 }
 
-fn (m: Maze) is_open(cell: size, d: Dir) -&gt; bool {
+fn (m: Maze) is_open(cell: int, d: Dir) -&gt; bool {
     return m.open[cell] &amp; d.bit() != 0
 }
 
-fn (m: mut Maze) knock(cell: size, d: Dir) {
+fn (m: mut Maze) knock(cell: int, d: Dir) {
     let next = m.step(cell, d) or return
     m.open[cell] |= d.bit()
     m.open[next] |= d.back().bit()
 }
 
-fn carve(w: size, h: size, seed: u64, extra: size) -&gt; Maze {
+fn carve(w: int, h: int, seed: u64, extra: int) -&gt; Maze {
     let mut m = Maze{ w: w, h: h, open: [u8][] }
     let mut seen = [bool][]
     for _ in 0..w * h {
@@ -122,7 +122,7 @@ fn carve(w: size, h: size, seed: u64, extra: size) -&gt; Maze {
         seen.push(false)
     }
     let mut rng = Rng{ state: seed }
-    let mut stack = [size][]
+    let mut stack = [int][]
     stack.push(0)
     seen[0] = true
     while let Some(cell) = stack.pop() {
@@ -150,20 +150,20 @@ fn carve(w: size, h: size, seed: u64, extra: size) -&gt; Maze {
 }
 
 struct Visit {
-    cell: size
-    cost: size  // steps from the start
-    rank: size  // cost plus the distance still to go, at best
+    cell: int
+    cost: int  // steps from the start
+    rank: int  // cost plus the distance still to go, at best
 }
 
-fn (m: Maze) ahead(cell: size, goal: size) -&gt; size {
+fn (m: Maze) ahead(cell: int, goal: int) -&gt; int {
     let dx = if cell % m.w &gt; goal % m.w { cell % m.w - goal % m.w } else { goal % m.w - cell % m.w }
     let dy = if cell / m.w &gt; goal / m.w { cell / m.w - goal / m.w } else { goal / m.w - cell / m.w }
     return dx + dy
 }
 
 // trace walks the came-from links back from the goal.
-fn trace(from: List[size?], goal: size) -&gt; List[size] {
-    let mut path = [size][]
+fn trace(from: List[int?], goal: int) -&gt; List[int] {
+    let mut path = [int][]
     let mut at = goal
     loop {
         path.push(at)
@@ -172,7 +172,7 @@ fn trace(from: List[size?], goal: size) -&gt; List[size] {
             None       =&gt; break
         }
     }
-    let mut i: size = 0
+    let mut i: int = 0
     let mut j = path.len() - 1
     while i &lt; j {
         path.swap(i, j)
@@ -184,10 +184,10 @@ fn trace(from: List[size?], goal: size) -&gt; List[size] {
 
 // astar returns the cells of a shortest path and how many cells it
 // took off the heap to find it.
-fn astar(m: Maze, start: size, goal: size) -&gt; (List[size], size)? {
+fn astar(m: Maze, start: int, goal: int) -&gt; (List[int], int)? {
     let unreached = m.w * m.h + 1
-    let mut best = [size][]
-    let mut from = [Option[size]][]
+    let mut best = [int][]
+    let mut from = [Option[int]][]
     for _ in 0..m.w * m.h {
         best.push(unreached)
         from.push(None)
@@ -195,7 +195,7 @@ fn astar(m: Maze, start: size, goal: size) -&gt; (List[size], size)? {
     let mut queue = heap(fn(a: Visit, b: Visit) =&gt; a.rank &lt; b.rank || (a.rank == b.rank &amp;&amp; a.cost &gt; b.cost))
     queue.push(Visit{ cell: start, cost: 0, rank: m.ahead(start, goal) })
     best[start] = 0
-    let mut taken: size = 0
+    let mut taken: int = 0
     while let Some(v) = queue.pop() {
         if v.cost &gt; best[v.cell] {
             continue  // a stale entry: a shorter way was found since
@@ -216,10 +216,10 @@ fn astar(m: Maze, start: size, goal: size) -&gt; (List[size], size)? {
 }
 
 // bfs returns the number of steps on a shortest path.
-fn bfs(m: Maze, start: size, goal: size) -&gt; size? {
-    let mut dist = [Option[size]][]
+fn bfs(m: Maze, start: int, goal: int) -&gt; int? {
+    let mut dist = [Option[int]][]
     for _ in 0..m.w * m.h { dist.push(None) }
-    let mut queue = Deque[size]()
+    let mut queue = Deque[int]()
     queue.push_back(start)
     dist[start] = Some(0)
     while let Some(cell) = queue.pop_front() {
@@ -236,7 +236,7 @@ fn bfs(m: Maze, start: size, goal: size) -&gt; size? {
     return None
 }
 
-fn draw(m: Maze, path: List[size]) -&gt; string {
+fn draw(m: Maze, path: List[int]) -&gt; string {
     let mut on = [bool][]
     for _ in 0..m.w * m.h { on.push(false) }
     for cell in path { on[cell] = true }
@@ -262,7 +262,7 @@ fn draw(m: Maze, path: List[size]) -&gt; string {
     return out
 }
 
-fn solve(w: size, h: size, seed: u64) {
+fn solve(w: int, h: int, seed: u64) {
     let m = carve(w, h, seed, w * h / 10)
     let goal = w * h - 1
     match astar(m, 0, goal) {
@@ -275,14 +275,14 @@ fn solve(w: size, h: size, seed: u64) {
     }
 }
 
-fn number(args: List[string], i: size, default_: size) -&gt; size {
+fn number(args: List[string], i: int, default_: int) -&gt; int {
     let text = args.get(i) or return default_
     let n = strings.parse_int(text) or 0
     if n &lt; 1 || n &gt; 200 {
         eprint(f"maze: {text} is not a size between 1 and 200")
         os.exit(2)
     }
-    return n as size
+    return n as int
 }
 
 fn main() {

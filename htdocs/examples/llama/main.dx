@@ -18,7 +18,7 @@ import "strings"
 struct Options {
     model: string
     prompt: string
-    count: size
+    count: int
     temp: f64
     seed: u64
     logits: bool
@@ -31,7 +31,7 @@ fn usage() -> string {
 fn parse(args: []string) -> Result[Options, string] {
     let mut o = Options{ model: "", prompt: "", count: 16, temp: 0.0, seed: 1, logits: false }
     let mut plain = [string][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < args.len() {
         let a = args[i]
         if a == "-logits" {
@@ -51,7 +51,7 @@ fn parse(args: []string) -> Result[Options, string] {
                     None    => -1
                 }
                 if n < 0 { return Err(f"{a} {v} is not a count") }
-                if a == "-n" { o.count = n as size } else { o.seed = n as u64 }
+                if a == "-n" { o.count = n as int } else { o.seed = n as u64 }
             }
         } else {
             plain.push(a.copy())
@@ -64,8 +64,8 @@ fn parse(args: []string) -> Result[Options, string] {
     return Ok(o)
 }
 
-fn argmax(xs: []f32) -> size {
-    let mut best: size = 0
+fn argmax(xs: []f32) -> int {
+    let mut best: int = 0
     for i in 1..xs.len() {
         if xs[i] > xs[best] { best = i }
     }
@@ -73,7 +73,7 @@ fn argmax(xs: []f32) -> size {
 }
 
 // A token drawn from the softmax of the logits over temp.
-fn sample(xs: []f32, temp: f64, rng: mut random.Rng) -> size {
+fn sample(xs: []f32, temp: f64, rng: mut random.Rng) -> int {
     let top = xs[argmax(xs)] as f64
     let mut ps = List[f64].with_capacity(xs.len())
     let mut total = 0.0
@@ -104,14 +104,14 @@ fn escaped(s: string) -> string {
         } else {
             let digits = "0123456789abcdef"
             sb.push("\\x")
-            sb.push_byte(digits[(c >> 4) as size])
-            sb.push_byte(digits[(c & 15) as size])
+            sb.push_byte(digits[(c >> 4) as int])
+            sb.push_byte(digits[(c & 15) as int])
         }
     }
     return sb
 }
 
-fn ids(xs: []size) -> string {
+fn ids(xs: []int) -> string {
     let mut sb = ""
     for i in 0..xs.len() {
         if i > 0 { sb.push(" ") }
@@ -134,7 +134,7 @@ fn generate(o: Options) -> Result[(), string] {
     let mut rng = random.seed(o.seed)
     let mut logits = [f32][]
     for t in prompt { logits = model.step(&cache, t)? }
-    let mut made = [size][]
+    let mut made = [int][]
     let mut text = ""
     for _ in 0..o.count {
         if o.logits {

@@ -48,7 +48,7 @@ import "os"
 import "strings"
 
 enum Block {
-    Heading(level: size, text: string)
+    Heading(level: int, text: string)
     Para(string)
     Code(lang: string, body: string)
     Items(ordered: bool, items: List[string])
@@ -73,7 +73,7 @@ fn escape(s: string) -&gt; string {
 }
 
 // find returns the offset of `mark` in s at or after `from`.
-fn find(s: string, mark: string, from: size) -&gt; size? {
+fn find(s: string, mark: string, from: int) -&gt; int? {
     if from &gt; s.len() { return None }
     let at = strings.index(s[from..], mark) or return None
     return Some(from + at)
@@ -82,7 +82,7 @@ fn find(s: string, mark: string, from: size) -&gt; size? {
 // inline renders the markup inside a line of text.
 fn inline(s: string) -&gt; string {
     let mut out = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i &lt; s.len() {
         let c = s[i]
         if c == '\\' &amp;&amp; i + 1 &lt; s.len() {
@@ -134,7 +134,7 @@ fn item(line: string) -&gt; (bool, string)? {
     if strings.starts_with(line, "- ") || strings.starts_with(line, "* ") {
         return Some((false, strings.trim_space(line[2..])))
     }
-    let mut i: size = 0
+    let mut i: int = 0
     while i &lt; line.len() &amp;&amp; line[i] &gt;= '0' &amp;&amp; line[i] &lt;= '9' { i += 1 }
     if i &gt; 0 &amp;&amp; i + 1 &lt; line.len() &amp;&amp; line[i] == '.' &amp;&amp; line[i + 1] == ' ' {
         return Some((true, strings.trim_space(line[i + 2..])))
@@ -143,7 +143,7 @@ fn item(line: string) -&gt; (bool, string)? {
 }
 
 fn heading(line: string) -&gt; Block? {
-    let mut level: size = 0
+    let mut level: int = 0
     while level &lt; line.len() &amp;&amp; line[level] == '#' { level += 1 }
     if level == 0 || level &gt; 6 || level &gt;= line.len() || line[level] != ' ' { return None }
     return Some(Heading(level: level, text: strings.trim_space(line[level..])))
@@ -162,7 +162,7 @@ fn starts_block(line: string) -&gt; bool {
 fn parse(text: string) -&gt; List[Block] {
     let lines = strings.lines(text)
     let mut out = [Block][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i &lt; lines.len() {
         let raw = lines.get(i) or break
         let line = strings.trim_right(raw, " \t\r")

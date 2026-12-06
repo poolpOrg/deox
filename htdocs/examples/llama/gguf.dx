@@ -14,25 +14,25 @@ enum Value {
 
 struct TensorInfo {
     // ne, the fastest-varying first, as GGUF lists them.
-    dims: List[size]
+    dims: List[int]
     kind: u32
     // From the start of the data.
-    offset: size
+    offset: int
 }
 
 struct Gguf {
     file: string
     kv: Map[string, Value]
     tensors: Map[string, TensorInfo]
-    data: size
+    data: int
 }
 
 struct Cursor {
     s: string
-    at: size
+    at: int
 }
 
-fn (c: mut Cursor) take(n: size) -> Result[size, string] {
+fn (c: mut Cursor) take(n: int) -> Result[int, string] {
     if n > c.s.len() || c.at > c.s.len() - n {
         return Err(f"the file ends at byte {c.s.len()}, inside a field at {c.at}")
     }
@@ -51,10 +51,10 @@ fn (c: mut Cursor) u64() -> Result[u64, string] {
     return Ok(binary.u64_le(c.s, at))
 }
 
-fn (c: mut Cursor) count() -> Result[size, string] {
+fn (c: mut Cursor) count() -> Result[int, string] {
     let n = c.u64()?
     if n > c.s.len() as u64 { return Err(f"a count of {n} at byte {c.at - 8}, past the end of the file") }
-    return Ok(n as size)
+    return Ok(n as int)
 }
 
 fn (c: mut Cursor) text() -> Result[string, string] {
@@ -114,16 +114,16 @@ fn read_gguf(file: own string) -> Result[Gguf, string] {
         let v = c.value(kind)?
         kv.insert(key, v)
     }
-    let mut align: size = 32
+    let mut align: int = 32
     match kv.get("general.alignment") {
-        Some(Int(a)) => { if a > 0 { align = a as size } }
+        Some(Int(a)) => { if a > 0 { align = a as int } }
         _            => { }
     }
     let mut tensors = [string, TensorInfo]{}
     for _ in 0..ntensors {
         let name = c.text()?
         let rank = c.u32()?
-        let mut dims = [size][]
+        let mut dims = [int][]
         for _ in 0..rank { dims.push(c.count()?) }
         let kind = c.u32()?
         let offset = c.count()?
@@ -134,9 +134,9 @@ fn read_gguf(file: own string) -> Result[Gguf, string] {
     return Ok(Gguf{ file: s, kv: kv, tensors: tensors, data: data })
 }
 
-fn (g: Gguf) int(key: string) -> Result[size, string] {
+fn (g: Gguf) int(key: string) -> Result[int, string] {
     return match g.kv.get(key) {
-        Some(Int(v)) => if v >= 0 { Ok(v as size) } else { Err(f"{key} is {v}, below zero") }
+        Some(Int(v)) => if v >= 0 { Ok(v as int) } else { Err(f"{key} is {v}, below zero") }
         Some(_)      => Err(f"{key} is not an integer")
         None         => Err(f"the file has no {key}")
     }

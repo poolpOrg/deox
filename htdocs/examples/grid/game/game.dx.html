@@ -40,8 +40,8 @@
 // seed and the same inputs always give the same game.
 
 /// The grid's width and height, in cells.
-pub let width: size = 16
-pub let height: size = 12
+pub let width: int = 16
+pub let height: int = 12
 
 /// What the player asks for at a tick.
 pub enum Input {
@@ -54,8 +54,8 @@ pub enum Input {
 
 /// A cell of the grid.
 pub struct Cell {
-    pub x: size
-    pub y: size
+    pub x: int
+    pub y: int
 }
 
 /// A game: the snake, head first, the way it goes, the food, the score.
@@ -72,7 +72,7 @@ pub struct State {
 /// right, and the food placed from seed.
 pub fn start(seed: u64) -&gt; State {
     let mut s = State{ snake: [Cell][], food: Cell{ x: 0, y: 0 }, score: 0, alive: true, going: Right, rng: seed }
-    for i in 0..(3 as size) {
+    for i in 0..(3 as int) {
         s.snake.push(Cell{ x: width / 2 - i, y: height / 2 })
     }
     s.place()
@@ -139,7 +139,7 @@ fn (s: mut State) place() {
         return
     }
     s.rng = u64.wrapping_add(u64.wrapping_mul(s.rng, 6364136223846793005), 1442695040888963407)
-    let mut n = ((s.rng &gt;&gt; 33) % free as u64) as size
+    let mut n = ((s.rng &gt;&gt; 33) % free as u64) as int
     for y in 0..height {
         for x in 0..width {
             let c = Cell{ x: x, y: y }

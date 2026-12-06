@@ -43,12 +43,12 @@ link "m"
 extern "c" fn cos(x: f64) -&gt; f64
 extern "c" fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
 extern "c" fn getpid() -&gt; ffi.c_int
-extern "c" fn malloc(n: size) -&gt; *ffi.c_void
+extern "c" fn malloc(n: int) -&gt; *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
-extern "c" fn memset(p: *ffi.c_void, c: ffi.c_int, n: size) -&gt; *ffi.c_void
+extern "c" fn memset(p: *ffi.c_void, c: ffi.c_int, n: int) -&gt; *ffi.c_void
 extern "c" fn div(a: ffi.c_int, b: ffi.c_int) -&gt; Div
 extern "c" fn gettimeofday(tv: *mut Timeval, tz: *ffi.c_void) -&gt; ffi.c_int
-extern "c" fn snprintf(buf: *mut ffi.c_char, n: size, fmt: *ffi.c_char, ...) -&gt; ffi.c_int
+extern "c" fn snprintf(buf: *mut ffi.c_char, n: int, fmt: *ffi.c_char, ...) -&gt; ffi.c_int
 
 @c struct Div {
     quot: ffi.c_int

@@ -275,7 +275,7 @@ fn run_worker(id: int, addr: string, rounds: int) -&gt; int! {
 }
 
 fn load_test(addr: string, workers: int, rounds: int) -&gt; ()! {
-    let done = chan Result[int, string](workers as size)
+    let done = chan Result[int, string](workers as int)
     let t0 = time.now()
     let mut good = 0
     with s = task.scope() {

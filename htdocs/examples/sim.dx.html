@@ -78,7 +78,7 @@ struct Customer {
 
 enum Event {
     Arrive(Customer)
-    Finish(till: size, customer: Customer, took: time.Duration)
+    Finish(till: int, customer: Customer, took: time.Duration)
 }
 
 struct Till {
@@ -90,11 +90,11 @@ struct TillStats {
     served: int
     busy: time.Duration
     takings: int
-    longest: size  // the longest its line ever was
+    longest: int  // the longest its line ever was
 }
 
 struct Config {
-    tills: size
+    tills: int
     customers: int
     seed: u64
     gap: int  // mean seconds between arrivals
@@ -109,7 +109,7 @@ struct Shop {
     now: time.Duration  // since the doors opened
     opened: time.Date
     tills: List[Till]
-    stats: OrderedMap[size, TillStats]
+    stats: OrderedMap[int, TillStats]
     waits: List[time.Duration]
     made: int
 }
@@ -124,7 +124,7 @@ fn sooner(a: (time.Duration, u64, Event), b: (time.Duration, u64, Event)) -&gt; 
 
 fn open_shop(cfg: own Config) -&gt; Shop {
     let mut tills = [Till][]
-    let mut stats = ordered_map[size, TillStats]()
+    let mut stats = ordered_map[int, TillStats]()
     for i in 0..cfg.tills {
         tills.push(Till{ line: Deque[Customer](), busy: false })
         stats.insert(i + 1, TillStats{ served: 0, busy: time.seconds(0), takings: 0, longest: 0 })
@@ -162,8 +162,8 @@ fn (s: mut Shop) next_arrival() {
 
 // shortest is the till a customer joins: an idle one if there is one,
 // else the shortest line, the lowest number among equals.
-fn (s: Shop) shortest() -&gt; size {
-    let mut best: size = 0
+fn (s: Shop) shortest() -&gt; int {
+    let mut best: int = 0
     let mut best_len = s.tills.len() * 1000000
     for i in 0..s.tills.len() {
         let t = s.tills.get(i) or continue
@@ -176,7 +176,7 @@ fn (s: Shop) shortest() -&gt; size {
     return best
 }
 
-fn (s: mut Shop) serve(till: size, c: own Customer) {
+fn (s: mut Shop) serve(till: int, c: own Customer) {
     s.waits.push(s.now - c.arrived)
     let took = time.seconds(20 + 4 * c.basket.len() as int + s.rng.between(0, 20))
     s.tills[till].busy = true
@@ -201,7 +201,7 @@ fn (s: mut Shop) arrive(c: own Customer) {
     s.next_arrival()
 }
 
-fn (s: mut Shop) finish(till: size, c: own Customer, took: time.Duration) {
+fn (s: mut Shop) finish(till: int, c: own Customer, took: time.Duration) {
     let mut paid = 0
     for price in c.basket { paid += price }
     let known = s.stats.update(till + 1, fn(st) {
@@ -236,13 +236,13 @@ fn money(pence: int) -&gt; string {
 // forty wide.
 fn histogram(waits: List[time.Duration]) {
     let edges = [0, 30, 60, 120, 300, 600]
-    let mut counts = [7]size{}
+    let mut counts = [7]int{}
     for w in waits {
-        let mut band: size = 0
+        let mut band: int = 0
         while band &lt; edges.len() &amp;&amp; w &gt; time.seconds(edges[band]) { band += 1 }
         counts[band] += 1
     }
-    let mut most: size = 1
+    let mut most: int = 1
     for n in counts {
         if n &gt; most { most = n }
     }
@@ -312,7 +312,7 @@ fn main() {
         eprint("sim: need 1 to 100 tills, up to a million customers, a gap of 1 to 86400 seconds, a seed of 0 or more")
         os.exit(2)
     }
-    simulate(Config{ tills: tills as size, customers: customers, seed: flags.get_int("seed") as u64, gap: gap, verbose: flags.get_bool("verbose") })
+    simulate(Config{ tills: tills as int, customers: customers, seed: flags.get_int("seed") as u64, gap: gap, verbose: flags.get_bool("verbose") })
 }
 </pre>
 </main>

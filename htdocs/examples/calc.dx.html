@@ -79,31 +79,31 @@ enum Tok {
 
 struct Token {
     tok: Tok
-    pos: size
+    pos: int
     text: string
 }
 
 enum Expr {
     Num(f64)
-    Var(name: string, pos: size)
+    Var(name: string, pos: int)
     Neg(ref Expr)
-    Bin(op: Op, lhs: ref Expr, rhs: ref Expr, pos: size)
-    Call(name: string, args: List[ref Expr], pos: size)
+    Bin(op: Op, lhs: ref Expr, rhs: ref Expr, pos: int)
+    Call(name: string, args: List[ref Expr], pos: int)
 }
 
 enum CalcError {
-    BadChar(pos: size, c: u8)
-    Unexpected(pos: size, found: string, wanted: string)
-    Unbound(pos: size, name: string)
-    NoFunction(pos: size, name: string)
-    Arity(pos: size, name: string, want: size, got: size)
-    DivideByZero(pos: size)
-    TooDeep(pos: size, name: string)
-    BadTarget(pos: size)
+    BadChar(pos: int, c: u8)
+    Unexpected(pos: int, found: string, wanted: string)
+    Unbound(pos: int, name: string)
+    NoFunction(pos: int, name: string)
+    Arity(pos: int, name: string, want: int, got: int)
+    DivideByZero(pos: int)
+    TooDeep(pos: int, name: string)
+    BadTarget(pos: int)
 }
 
 // describe returns where the mistake is and what to say about it.
-fn (e: CalcError) describe() -&gt; (size, string) {
+fn (e: CalcError) describe() -&gt; (int, string) {
     return match e {
         BadChar(pos, c)                =&gt; (pos, f"unexpected character 0x{c:02x}")
         Unexpected(pos, found, wanted) =&gt; (pos, f"found {found} where {wanted} was expected")
@@ -128,7 +128,7 @@ fn is_letter(c: u8) -&gt; bool {
 
 fn lex(src: string) -&gt; Result[List[Token], CalcError] {
     let mut out = [Token][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i &lt; src.len() {
         let c = src[i]
         let start = i
@@ -177,7 +177,7 @@ fn lex(src: string) -&gt; Result[List[Token], CalcError] {
 
 struct Parser {
     toks: List[Token]
-    at: size
+    at: int
 }
 
 fn (p: Parser) peek() -&gt; borrow Token {
@@ -283,7 +283,7 @@ fn truth(b: bool) -&gt; f64 {
     return if b { 1.0 } else { 0.0 }
 }
 
-fn apply(op: Op, a: f64, b: f64, pos: size) -&gt; Result[f64, CalcError] {
+fn apply(op: Op, a: f64, b: f64, pos: int) -&gt; Result[f64, CalcError] {
     return match op {
         Add =&gt; Ok(a + b)
         Sub =&gt; Ok(a - b)
@@ -299,8 +299,8 @@ fn apply(op: Op, a: f64, b: f64, pos: size) -&gt; Result[f64, CalcError] {
     }
 }
 
-fn builtin(name: string, args: List[f64], pos: size) -&gt; Result[f64, CalcError]? {
-    let want: size = match name {
+fn builtin(name: string, args: List[f64], pos: int) -&gt; Result[f64, CalcError]? {
+    let want: int = match name {
         "sqrt" | "abs" =&gt; 1
         "min" | "max"  =&gt; 2
         _              =&gt; return None

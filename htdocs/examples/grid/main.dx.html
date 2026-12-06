@@ -60,7 +60,7 @@ link "SDL3"
 
 // The side of a cell, in pixels, and the milliseconds a tick lasts
 // when played.
-let cell: size = 8
+let cell: int = 8
 let tick: u32 = 120
 
 fn main() {
@@ -123,7 +123,7 @@ fn play(script: List[game.Input]?) {
     let scripted = script.is_some()
     let (window, r) = open(scripted)
     let mut s = game.start(1)
-    let mut t: size = 0
+    let mut t: int = 0
     let mut quit = false
     while !quit {
         let mut input = game.Input.Idle
@@ -233,9 +233,9 @@ fn frame(r: *mut SDL.SDL_Renderer) -&gt; string {
         }
         let mut h = sha256.new()
         let base = ffi.address[ffi.c_void]((*px).pixels)
-        let row = (*px).w as size * 4
-        for y in 0..(*px).h as size {
-            let p = ffi.ptr_at[ffi.c_void](base + y * (*px).pitch as size)
+        let row = (*px).w as int * 4
+        for y in 0..(*px).h as int {
+            let p = ffi.ptr_at[ffi.c_void](base + y * (*px).pitch as int)
             h.update(ffi.string_from(p, row))
         }
         SDL.SDL_DestroySurface(px)

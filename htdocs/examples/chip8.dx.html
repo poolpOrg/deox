@@ -55,7 +55,7 @@ struct Chip8 {
     i: u16
     pc: u16
     stack: [16]u16
-    sp: size
+    sp: int
     delay: u8
     sound: u8
     display: [2048]bool  // 64 x 32, row-major
@@ -81,7 +81,7 @@ fn new_machine(seed: u64) -&gt; Chip8 {
         delay: 0, sound: 0, display: [2048]bool{}, keys: [16]bool{},
         rng: random.seed(seed), halted: false,
     }
-    for k in 0..80 as size { m.mem[0x50 + k] = font[k] }
+    for k in 0..80 as int { m.mem[0x50 + k] = font[k] }
     return m
 }
 
@@ -96,12 +96,12 @@ fn wrap8(n: int) -&gt; u8 { return u8.truncate(n) }
 
 fn (m: mut Chip8) draw(x0: u8, y0: u8, n: u8) {
     m.v[15] = 0
-    for row in 0..n as size {
-        let sprite = m.mem[m.i as size + row]
-        let y = (y0 as size + row) % 32
-        for col in 0..8 as size {
+    for row in 0..n as int {
+        let sprite = m.mem[m.i as int + row]
+        let y = (y0 as int + row) % 32
+        for col in 0..8 as int {
             if (sprite &gt;&gt; (7 - col) as u8) &amp; 1 == 0 { continue }
-            let x = (x0 as size + col) % 64
+            let x = (x0 as int + col) % 64
             let at = y * 64 + x
             if m.display[at] { m.v[15] = 1 }
             m.display[at] = !m.display[at]
@@ -112,12 +112,12 @@ fn (m: mut Chip8) draw(x0: u8, y0: u8, n: u8) {
 /// Executes one instruction.
 fn (m: mut Chip8) step() {
     if m.halted { return }
-    let hi = m.mem[m.pc as size]
-    let lo = m.mem[m.pc as size + 1]
+    let hi = m.mem[m.pc as int]
+    let lo = m.mem[m.pc as int + 1]
     let op = (hi as u16 &lt;&lt; 8) | lo as u16
     m.pc = u16.truncate(m.pc as int + 2)
-    let x = ((op &gt;&gt; 8) &amp; 0xF) as size
-    let y = ((op &gt;&gt; 4) &amp; 0xF) as size
+    let x = ((op &gt;&gt; 8) &amp; 0xF) as int
+    let y = ((op &gt;&gt; 4) &amp; 0xF) as int
     let n = u8.truncate(op &amp; 0xF)
     let nn = u8.truncate(op &amp; 0xFF)
     let nnn = op &amp; 0xFFF
@@ -183,8 +183,8 @@ fn (m: mut Chip8) step() {
         0xC =&gt; { m.v[x] = u8.truncate(m.rng.next()) &amp; nn }
         0xD =&gt; { m.draw(vx, vy, n) }
         0xE =&gt; {
-            if nn == 0x9E &amp;&amp; m.keys[(vx &amp; 0xF) as size] { m.pc += 2 }
-            if nn == 0xA1 &amp;&amp; !m.keys[(vx &amp; 0xF) as size] { m.pc += 2 }
+            if nn == 0x9E &amp;&amp; m.keys[(vx &amp; 0xF) as int] { m.pc += 2 }
+            if nn == 0xA1 &amp;&amp; !m.keys[(vx &amp; 0xF) as int] { m.pc += 2 }
         }
         0xF =&gt; {
             match nn {
@@ -195,12 +195,12 @@ fn (m: mut Chip8) step() {
                 0x1E =&gt; { m.i = u16.truncate(m.i as int + vx as int) }
                 0x29 =&gt; { m.i = (0x50 + 5 * (vx &amp; 0xF) as int) as u16 }
                 0x33 =&gt; {
-                    m.mem[m.i as size] = vx / 100
-                    m.mem[m.i as size + 1] = (vx / 10) % 10
-                    m.mem[m.i as size + 2] = vx % 10
+                    m.mem[m.i as int] = vx / 100
+                    m.mem[m.i as int + 1] = (vx / 10) % 10
+                    m.mem[m.i as int + 2] = vx % 10
                 }
-                0x55 =&gt; { for k in 0..=x { m.mem[m.i as size + k] = m.v[k] } }
-                0x65 =&gt; { for k in 0..=x { m.v[k] = m.mem[m.i as size + k] } }
+                0x55 =&gt; { for k in 0..=x { m.mem[m.i as int + k] = m.v[k] } }
+                0x65 =&gt; { for k in 0..=x { m.v[k] = m.mem[m.i as int + k] } }
                 _    =&gt; { m.halted = true }
             }
         }
@@ -224,8 +224,8 @@ fn (m: mut Chip8) run(cycles: int) -&gt; int {
 
 fn (m: Chip8) screen() -&gt; string {
     let mut sb = ""
-    for y in 0..32 as size {
-        for x in 0..64 as size {
+    for y in 0..32 as int {
+        for x in 0..64 as int {
             sb.push(if m.display[y * 64 + x] { "#" } else { "." })
         }
         sb.push("\n")
@@ -235,7 +235,7 @@ fn (m: Chip8) screen() -&gt; string {
 
 fn (m: Chip8) registers() -&gt; string {
     let mut sb = ""
-    for k in 0..16 as size { sb.push(f"V{k:X}={m.v[k]:02X} ") }
+    for k in 0..16 as int { sb.push(f"V{k:X}={m.v[k]:02X} ") }
     sb.push(f"I={m.i:03X} PC={m.pc:03X} SP={m.sp} DT={m.delay} ST={m.sound}")
     return sb
 }

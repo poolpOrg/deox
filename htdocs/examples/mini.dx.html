@@ -116,14 +116,14 @@ enum Operand {
     Group(inner: List[Expr])
 }
 
-fn Stmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Stmt, peg.Error] { return peg.from_choice(t, n, input) }
-fn LetStmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[LetStmt, peg.Error] { return peg.from_node(t, n, input) }
-fn PrintStmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[PrintStmt, peg.Error] { return peg.from_node(t, n, input) }
-fn IfStmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[IfStmt, peg.Error] { return peg.from_node(t, n, input) }
-fn WhileStmt.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[WhileStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn Stmt.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[Stmt, peg.Error] { return peg.from_choice(t, n, input) }
+fn LetStmt.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[LetStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn PrintStmt.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[PrintStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn IfStmt.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[IfStmt, peg.Error] { return peg.from_node(t, n, input) }
+fn WhileStmt.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[WhileStmt, peg.Error] { return peg.from_node(t, n, input) }
 
 // An operator's node, or an operand.
-fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Expr, peg.Error] {
+fn Expr.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[Expr, peg.Error] {
     if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
     return Ok(Leaf(peg.from_choice[Operand](t, n, input)?))
 }
@@ -169,7 +169,7 @@ struct Env {
     vars: Map[string, Val]
     out: string
     // A budget of statements, so that a program that loops forever ends.
-    steps: size
+    steps: int
 }
 
 fn int_of(v: Val, what: string) -&gt; Result[int, string] {
@@ -282,7 +282,7 @@ fn (env: mut Env) run(body: List[Stmt]) -&gt; Result[(), string] {
                 env.vars.insert(l.name.copy(), v)
             }
             Print(p) =&gt; {
-                let mut i: size = 0
+                let mut i: int = 0
                 for a in p.args {
                     if i &gt; 0 { env.out.push(" ") }
                     let v = env.eval(a)?

@@ -61,8 +61,8 @@ import "strings"
 import "sync"
 import "task"
 
-let queue_len: size = 32
-let max_line: size = 1024
+let queue_len: int = 32
+let max_line: int = 1024
 
 enum Cmd {
     Attach(id: int, out: chan string, ctx: context.Context)
@@ -381,11 +381,11 @@ fn connect(addr: string, name: string) -&gt; Result[Client, io.Error] {
 }
 
 // play runs a script: each step is a client's number and its command.
-fn play[N: size](clients: mut List[Client], script: [N](int, string)) -&gt; Result[(), io.Error] {
+fn play[N: int](clients: mut List[Client], script: [N](int, string)) -&gt; Result[(), io.Error] {
     for (who, line) in script {
-        let mut c = clients.remove(who as size)
+        let mut c = clients.remove(who as int)
         c.call(line)?
-        clients.insert(who as size, c)
+        clients.insert(who as int, c)
     }
     return Ok
 }

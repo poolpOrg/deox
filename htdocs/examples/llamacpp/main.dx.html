@@ -115,7 +115,7 @@ fn tokenize(m: Model, text: string) -&gt; Result[List[i32], string] {
         let n = -llama.llama_tokenize(vocab, ctext.ptr(), text.len() as i32, nil, 0, true, false)
         if n &lt;= 0 { return Err(f"llama.cpp could not tokenize {text}") }
         let mut toks = [i32][]
-        for _ in 0..n as size { toks.push(0) }
+        for _ in 0..n as int { toks.push(0) }
         if llama.llama_tokenize(vocab, ctext.ptr(), text.len() as i32, &amp;toks[0], n, true, false) != n {
             return Err(f"llama.cpp could not tokenize {text}")
         }
@@ -129,7 +129,7 @@ fn piece(m: Model, token: i32) -&gt; string {
         let mut buf = [64]ffi.c_char{}
         let n = llama.llama_token_to_piece(vocab, token, &amp;buf[0], 64, 0, false)
         if n &lt;= 0 { return "" }
-        return ffi.string_from(ffi.as_void[ffi.c_char](&amp;buf[0]), n as size)
+        return ffi.string_from(ffi.as_void[ffi.c_char](&amp;buf[0]), n as int)
     }
 }
 
@@ -139,7 +139,7 @@ fn decode(c: Context, m: Model, toks: mut List[i32]) -&gt; Result[List[f32], str
     unsafe {
         let batch = llama.llama_batch_get_one(&amp;toks[0], toks.len() as i32)
         if llama.llama_decode(c.raw, batch) != 0 { return Err("llama.cpp could not decode") }
-        let n = llama.llama_vocab_n_tokens(llama.llama_model_get_vocab(m.raw)) as size
+        let n = llama.llama_vocab_n_tokens(llama.llama_model_get_vocab(m.raw)) as int
         let p = llama.llama_get_logits_ith(c.raw, -1)
         let mut out = List[f32].with_capacity(n)
         for i in 0..n { out.push(*ffi.ptr_at[f32](ffi.address[ffi.c_float](p) + i * 4) as f32) }
@@ -147,8 +147,8 @@ fn decode(c: Context, m: Model, toks: mut List[i32]) -&gt; Result[List[f32], str
     }
 }
 
-fn argmax(xs: []f32) -&gt; size {
-    let mut best: size = 0
+fn argmax(xs: []f32) -&gt; int {
+    let mut best: int = 0
     for i in 1..xs.len() {
         if xs[i] &gt; xs[best] { best = i }
     }
@@ -170,8 +170,8 @@ fn escaped(s: string) -&gt; string {
         } else {
             let digits = "0123456789abcdef"
             sb.push("\\x")
-            sb.push_byte(digits[(c &gt;&gt; 4) as size])
-            sb.push_byte(digits[(c &amp; 15) as size])
+            sb.push_byte(digits[(c &gt;&gt; 4) as int])
+            sb.push_byte(digits[(c &amp; 15) as int])
         }
     }
     return sb
@@ -186,7 +186,7 @@ fn ids(xs: []i32) -&gt; string {
     return sb
 }
 
-fn generate(path: string, prompt: string, count: size) -&gt; Result[(), string] {
+fn generate(path: string, prompt: string, count: int) -&gt; Result[(), string] {
     unsafe {
         llama.llama_log_set(quiet, nil)
         llama.llama_backend_init()
@@ -216,14 +216,14 @@ fn generate(path: string, prompt: string, count: size) -&gt; Result[(), string] 
 
 fn main() {
     let args = os.args()
-    let mut count: size = 16
+    let mut count: int = 16
     let mut plain = [string][]
-    let mut i: size = 1
+    let mut i: int = 1
     while i &lt; args.len() {
         if args[i] == "-n" &amp;&amp; i + 1 &lt; args.len() {
             match strings.parse_int(args[i + 1]) {
                 Some(n) =&gt; {
-                    if n &gt; 0 { count = n as size }
+                    if n &gt; 0 { count = n as int }
                 }
                 None    =&gt; { }
             }

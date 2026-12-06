@@ -127,7 +127,7 @@ let mut params = Params{
 // The descriptor holds pointers, which a constant does not: entry_init
 // writes it into memory of C's, which the library keeps until it is
 // unloaded, as CLAP asks. Its address is kept as a number.
-let mut descriptor: size = 0
+let mut descriptor: int = 0
 
 fn entry_init(path: *ffi.c_char) -&gt; bool {
     if descriptor != 0 {
@@ -313,12 +313,12 @@ fn scale(input: *AudioBuffer, output: *mut AudioBuffer, channels: u32, from: u32
         let ins = ffi.address[*mut f32](input.data32)
         let outs = ffi.address[*mut f32](output.data32)
         let k = gain as f32
-        for c in 0..channels as size {
-            let src = ffi.address[f32](*ffi.ptr_at[*mut f32](size.wrapping_add(ins, size.wrapping_mul(c, 8))))
-            let dst = ffi.address[f32](*ffi.ptr_at[*mut f32](size.wrapping_add(outs, size.wrapping_mul(c, 8))))
-            for i in from as size..to as size {
-                let at = size.wrapping_mul(i, 4)
-                *ffi.ptr_at[f32](size.wrapping_add(dst, at)) = *ffi.ptr_at[f32](size.wrapping_add(src, at)) * k
+        for c in 0..channels as int {
+            let src = ffi.address[f32](*ffi.ptr_at[*mut f32](int.wrapping_add(ins, int.wrapping_mul(c, 8))))
+            let dst = ffi.address[f32](*ffi.ptr_at[*mut f32](int.wrapping_add(outs, int.wrapping_mul(c, 8))))
+            for i in from as int..to as int {
+                let at = int.wrapping_mul(i, 4)
+                *ffi.ptr_at[f32](int.wrapping_add(dst, at)) = *ffi.ptr_at[f32](int.wrapping_add(src, at)) * k
             }
         }
     }
@@ -382,7 +382,7 @@ fn params_to_text(p: *Plugin, id: u32, value: f64, out: *mut ffi.c_char, capacit
     }
     let text = f"{value}\0"
     unsafe {
-        if out == nil || text.len() &gt; capacity as size {
+        if out == nil || text.len() &gt; capacity as int {
             return false
         }
         discard memcpy(ffi.as_ptr[ffi.c_void](ffi.as_void[ffi.c_char](out)), ffi.string_data(text), text.len() as ffi.c_size_t)

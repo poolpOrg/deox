@@ -54,21 +54,21 @@ import "strings"
 
 enum Node {
     Text(string)
-    Print(path: List[string], filters: List[string], line: size)
+    Print(path: List[string], filters: List[string], line: int)
     If(cond: List[string], then: List[Node], otherwise: List[Node])
-    For(item: string, list: List[string], body: List[Node], line: size)
+    For(item: string, list: List[string], body: List[Node], line: int)
 }
 
 enum TplError {
     Io(io.Error)
     Data(json.Error)
-    Unclosed(line: size, open: string)
-    BadTag(line: size, tag: string)
-    Stray(line: size, tag: string)
-    NoEnd(line: size, tag: string)
-    Missing(line: size, path: string)
-    NotAList(line: size, path: string)
-    NoFilter(line: size, name: string)
+    Unclosed(line: int, open: string)
+    BadTag(line: int, tag: string)
+    Stray(line: int, tag: string)
+    NoEnd(line: int, tag: string)
+    Missing(line: int, path: string)
+    NotAList(line: int, path: string)
+    NoFilter(line: int, name: string)
 }
 
 fn (e: TplError) message() -&gt; string {
@@ -89,8 +89,8 @@ fn (e: TplError) message() -&gt; string {
 
 enum Piece {
     Text(string)
-    Expr(src: string, line: size)
-    Tag(src: string, line: size)
+    Expr(src: string, line: int)
+    Tag(src: string, line: int)
 }
 
 fn is_blank(c: u8) -&gt; bool {
@@ -99,7 +99,7 @@ fn is_blank(c: u8) -&gt; bool {
 
 // alone says the tag at src[open..close] has its line to itself, and
 // returns where that line starts and where the next one does.
-fn alone(src: string, open: size, close: size) -&gt; (size, size)? {
+fn alone(src: string, open: int, close: int) -&gt; (int, int)? {
     let mut a = open
     while a &gt; 0 &amp;&amp; is_blank(src[a - 1]) { a -= 1 }
     if a &gt; 0 &amp;&amp; src[a - 1] != '\n' { return None }
@@ -112,9 +112,9 @@ fn alone(src: string, open: size, close: size) -&gt; (size, size)? {
 
 fn pieces(src: string) -&gt; Result[List[Piece], TplError] {
     let mut out = [Piece][]
-    let mut line: size = 1
-    let mut from: size = 0
-    let mut i: size = 0
+    let mut line: int = 1
+    let mut from: int = 0
+    let mut i: int = 0
     while i + 1 &lt; src.len() {
         if src[i] != '{' || (src[i + 1] != '{' &amp;&amp; src[i + 1] != '%') {
             if src[i] == '\n' { line += 1 }
@@ -147,14 +147,14 @@ fn pieces(src: string) -&gt; Result[List[Piece], TplError] {
 
 // What ended a run of nodes.
 enum Stop {
-    Else(line: size)
-    End(line: size)
+    Else(line: int)
+    End(line: int)
     Eof
 }
 
 struct Parser {
     pieces: List[Piece]
-    at: size
+    at: int
 }
 
 fn path_of(s: string) -&gt; List[string] {
@@ -202,7 +202,7 @@ fn (p: mut Parser) nodes() -&gt; Result[(List[Node], Stop), TplError] {
 }
 
 // rest parses up to the end tag of the block opened on `line`.
-fn (p: mut Parser) rest(line: size, tag: string) -&gt; Result[List[Node], TplError] {
+fn (p: mut Parser) rest(line: int, tag: string) -&gt; Result[List[Node], TplError] {
     let (body, stop) = p.nodes()?
     match stop {
         End(_)   =&gt; return Ok(body)
@@ -245,7 +245,7 @@ fn (s: Scope) named(name: string) -&gt; json.Value? {
 fn member(v: json.Value, key: string) -&gt; json.Value? {
     if let Some(n) = strings.parse_int(key) {
         if n &lt; 0 { return None }
-        return Some((v.at(n as size) or return None).copy())
+        return Some((v.at(n as int) or return None).copy())
     }
     return Some((v.get(key) or return None).copy())
 }
@@ -274,7 +274,7 @@ fn text_of(v: json.Value) -&gt; string {
     }
 }
 
-fn apply(name: string, v: own json.Value, line: size) -&gt; Result[json.Value, TplError] {
+fn apply(name: string, v: own json.Value, line: int) -&gt; Result[json.Value, TplError] {
     return match name {
         "upper"  =&gt; Ok(json.Value.String(strings.to_upper(text_of(v))))
         "lower"  =&gt; Ok(json.Value.String(strings.to_lower(text_of(v))))

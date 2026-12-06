@@ -137,7 +137,7 @@ struct Line {
 
 // first_pass strips comments, records each label with the index of
 // the instruction it precedes, and keeps the instructions.
-fn first_pass(source: string, labels: mut Map[string, size]) -&gt; Result[List[Line], AsmError] {
+fn first_pass(source: string, labels: mut Map[string, int]) -&gt; Result[List[Line], AsmError] {
     let mut lines = [Line][]
     let mut number = 0
     for raw in strings.split(source, "\n") {
@@ -161,25 +161,25 @@ fn first_pass(source: string, labels: mut Map[string, size]) -&gt; Result[List[L
     return Ok(lines)
 }
 
-fn register(line: Line, at: size) -&gt; Result[u8, AsmError] {
+fn register(line: Line, at: int) -&gt; Result[u8, AsmError] {
     let w = line.words.get(at) or ""
     if w.len() == 2 &amp;&amp; w[0] == 'r' &amp;&amp; w[1] &gt;= '0' &amp;&amp; w[1] &lt;= '7' { return Ok(w[1] - '0') }
     return fail(line.number, f"expected a register r0..r7, found {w}")
 }
 
-fn immediate(line: Line, at: size) -&gt; Result[u16, AsmError] {
+fn immediate(line: Line, at: int) -&gt; Result[u16, AsmError] {
     let w = line.words.get(at) or ""
     let n = strings.parse_int(w) or return fail(line.number, f"expected a number, found {w}")
     if n &lt; -32768 || n &gt; 32767 { return fail(line.number, f"immediate {n} does not fit in 16 bits") }
     return Ok(u16.truncate(n))
 }
 
-fn target(line: Line, labels: Map[string, size], count: size) -&gt; Result[u16, AsmError] {
+fn target(line: Line, labels: Map[string, int], count: int) -&gt; Result[u16, AsmError] {
     let w = line.words.get(1) or ""
     let at = match strings.parse_int(w) {
         Some(n) =&gt; {
             if n &lt; 0 || n &gt;= count as int { return fail(line.number, f"target {n} is outside the program") }
-            n as size
+            n as int
         }
         None    =&gt; labels.get(w) or return fail(line.number, f"undefined label {w}")
     }
@@ -188,7 +188,7 @@ fn target(line: Line, labels: Map[string, size], count: size) -&gt; Result[u16, 
 
 /// Assembles a program into four bytes per instruction.
 fn assemble(source: string) -&gt; Result[string, AsmError] {
-    let mut labels = [string, size]{}
+    let mut labels = [string, int]{}
     let lines = first_pass(source, &amp;labels)?
     if lines.len() &gt; 65535 { return fail(0, "program too long") }
     let mut code = ""
@@ -201,7 +201,7 @@ fn assemble(source: string) -&gt; Result[string, AsmError] {
             if mnemonic == name { found = Some((op as u8, shape)) }
         }
         let (opcode, shape) = found or return fail(line.number, f"unknown instruction {name}")
-        let want: size = match shape {
+        let want: int = match shape {
             Bare            =&gt; 0
             Reg | Target    =&gt; 1
             RegReg | RegImm =&gt; 2
@@ -228,19 +228,19 @@ fn assemble(source: string) -&gt; Result[string, AsmError] {
 // A decoded instruction; `text` is its assembly.
 struct Ins {
     op: Op
-    a: size
-    b: size
+    a: int
+    b: int
     imm: u16
     text: string
 }
 
-fn decode(code: string, pc: size) -&gt; Result[Ins, string] {
+fn decode(code: string, pc: int) -&gt; Result[Ins, string] {
     let at = pc * 4
     if at + 4 &gt; code.len() { return Err("ran off the end of the program") }
     let op = Op.from_ordinal(code[at]) or return Err(f"invalid opcode {code[at]:02x}")
     let (name, shape) = spec(op)
-    let a = (code[at + 1] &gt;&gt; 4) as size
-    let b = (code[at + 1] &amp; 0x0F) as size
+    let a = (code[at + 1] &gt;&gt; 4) as int
+    let b = (code[at + 1] &amp; 0x0F) as int
     let imm = code[at + 2] as u16 &lt;&lt; 8 | code[at + 3] as u16
     if a &gt; 7 || b &gt; 7 { return Err(f"invalid register in {code[at + 1]:02x}") }
     let text = match shape {
@@ -271,8 +271,8 @@ struct Machine {
     reg: [8]u32
     mem: [1024]u32
     stack: [64]u32
-    sp: size
-    pc: size
+    sp: int
+    pc: int
     equal: bool
     below: bool
     halted: bool
@@ -296,9 +296,9 @@ fn (m: mut Machine) pop() -&gt; Result[u32, string] {
     return Ok(m.stack[m.sp])
 }
 
-fn address(v: u32) -&gt; Result[size, string] {
+fn address(v: u32) -&gt; Result[int, string] {
     if v &gt;= 1024 { return Err(f"address {v} is outside memory") }
-    return Ok(v as size)
+    return Ok(v as int)
 }
 
 // step runs one instruction. The registers are u32 and every result
@@ -318,12 +318,12 @@ fn (m: mut Machine) step() -&gt; Result[(), string] {
         Mul   =&gt; { m.reg[ins.a] = u32.wrapping_mul(x, y) }
         Div   =&gt; { if y == 0 { return Err("division by zero") }; m.reg[ins.a] = x / y }
         Cmp   =&gt; { m.equal = x == y; m.below = x &lt; y }
-        Jmp   =&gt; { next = ins.imm as size }
-        Jne   =&gt; { if !m.equal { next = ins.imm as size } }
-        Jlt   =&gt; { if m.below { next = ins.imm as size } }
-        Jge   =&gt; { if !m.below { next = ins.imm as size } }
-        Call  =&gt; { m.push(next as u32)?; next = ins.imm as size }
-        Ret   =&gt; { next = m.pop()? as size }
+        Jmp   =&gt; { next = ins.imm as int }
+        Jne   =&gt; { if !m.equal { next = ins.imm as int } }
+        Jlt   =&gt; { if m.below { next = ins.imm as int } }
+        Jge   =&gt; { if !m.below { next = ins.imm as int } }
+        Call  =&gt; { m.push(next as u32)?; next = ins.imm as int }
+        Ret   =&gt; { next = m.pop()? as int }
         Push  =&gt; { m.push(x)? }
         Pop   =&gt; { m.reg[ins.a] = m.pop()? }
         Load  =&gt; { m.reg[ins.a] = m.mem[address(y)?] }
