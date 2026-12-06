@@ -51,5 +51,5 @@ fn main() {
     check(f"{Tree.Node(kids)}", "Node([Leaf(1), Node([])])")
     check(f"[{Point{ x: 1, y: 2 }:20}]", "[   Point{x: 1, y: 2}]")
     check(f"{"bare"}", "bare")
-    print("derived format: ok")
+    println("derived format: ok")
 }

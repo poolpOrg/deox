@@ -16,7 +16,7 @@ fn Circle.unit() -> Circle => Circle{ r: 1.0 }
 
 fn first[T: numeric](xs: []T) -> T => xs[0]
 
-fn log(s: string) => print(s)
+fn log(s: string) => println(s)
 
 fn half(n: int) -> Result[int, string] => if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 
@@ -39,7 +39,7 @@ fn main() {
     let xs: [3]int = [4, 5, 6]
     log(f"{area(1.0)} {c.diameter()} {first(xs[..])} {twice(21)} {pick(1)}")
     match half(7) {
-        Ok(h)  => print(f"{h}")
-        Err(e) => print(e)
+        Ok(h)  => println(f"{h}")
+        Err(e) => println(e)
     }
 }

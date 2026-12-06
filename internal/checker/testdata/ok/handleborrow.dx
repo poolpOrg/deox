@@ -9,7 +9,7 @@ struct Noisy {
     hits: int
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 fn (n: Noisy) label() -> borrow string => n.name
 
@@ -65,30 +65,30 @@ fn main() {
     {
         let a = h.name
         let first = h.items[0]
-        print(f"in scope: {a} {first} {h.hits}")
+        println(f"in scope: {a} {first} {h.hits}")
     }
     {
         let l = h.label()  // may point anywhere in the object
-        print(f"label: {l}")
+        println(f"label: {l}")
     }
     h.hit()
     h = mk(2)  // the borrows are gone
     let copied = h.name.copy()
     let count = h.items.len()
     h = mk(3)
-    print(f"{copied} {count} {h.name}")
+    println(f"{copied} {count} {h.name}")
 
     let mut s = Holder{ h: mk(4), other: mk(5), n: 0 }
     bump(&s.h.hits, s.h.name)  // two fields of one object
     let a = s.h.name
     s.other = mk(6)  // a sibling place
     s.n = 7
-    print(f"{a} {s.other.name} {s.n} {s.h.hits}")
+    println(f"{a} {s.other.name} {s.n} {s.h.hits}")
 
     let head = node(1, Some(node(2, Some(node(3, None)))))
     rename_next(head, "second")
-    print(last(head))
-    if let Some(n) = head.next { print(n.name) }
+    println(last(head))
+    if let Some(n) = head.next { println(n.name) }
 
     let mut all = [ref mut Noisy][]
     all.push(mk(8))
@@ -96,13 +96,13 @@ fn main() {
     for x in all {
         x.hit()
         let name = x.name
-        print(f"{name} {x.hits}")
+        println(f"{name} {x.hits}")
     }
     {
         let found = all.get(1) or return
         found.hit()  // through the binding, which is a handle
-        print(f"{found.hits}")
+        println(f"{found.hits}")
     }
     all.clear()
-    print("end")
+    println("end")
 }
