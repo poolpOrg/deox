@@ -149,10 +149,8 @@ The rules the program above follows:
   operator. `;` joins two statements on one line. SYNTAX §2.
 - **`name: Type` order** everywhere: `let x: int`, `fn f(a: int) -> int`,
   fields `x: f64`. No arrow means the function returns nothing.
-- **A body** is a block, where `return` is always written, or
-  `=> expr` for one expression: `fn sq(x: int) -> int => x * x` is
-  `{ return x * x }`. `deox fmt` writes a one-line body that way.
-  SYNTAX §3.
+- **A body** is a block or `=> expr`: `fn sq(x: int) -> int => x * x`
+  is `{ return x * x }`. SYNTAX §3.
 - **Generics in square brackets**: `List[int]`, `Map[string, int]`,
   `fn f[T: ordered](xs: []T)`. Never `<T>`.
 - **`let` is immutable, `let mut` changes.** There is no `var` and no
@@ -232,17 +230,16 @@ Attributes stand before a declaration; the set is closed:
 `@cold`, `@deprecated("why")`, `@nonexhaustive` (an enum callers must
 match with `_`), `@embed("file")` (a `let` holding a file's bytes),
 `@tag("json", "id")` (on a field, for reflective code), `@c`,
-`@packed`, `@align(n)`, `@size(n)`, `@offset(n)`, `@bits(u64)`,
-`@wire(be)`, `@be`, `@le`, `@mmio`, `@ro`, `@wo`, `@rw` (C, bit, byte and
-register layouts), `@section("name")`, `@export("name")`, `@arena`,
-`@noblock`, `@noalloc`, `@nopanic`, `@realtime` (checked effects),
+`@packed`, `@align(n)`, `@size(n)`, `@offset(n)` (C layout),
+`@section("name")`, `@export("name")`,
 `@cpu("aes")` (compiled for CPU features, docs/hwcrypto.md),
 `@clones("x86-64-v3")` (also compiled for that level, chosen at start, docs/simd.md),
-`@kernel` (a function a device runs, docs/gpu.md),
 `@trap` (an operator's method that returns a `Result`: the operator panics on `Err`, SPEC §3.1),
 `@bound(n)` (before a loop, at most `n` rounds; before a function, at most `n` calls of itself deep: what `@realtime` asks of a `while` or a recursion, SPEC §6.1),
 `@steps(n)` (a `const`'s budget of evaluation), and
 `@build(os == "linux")` at the top of a file, and `@build(with("blas"))` for a build run with `-with blas` (SPEC §8.5). SYNTAX §16.
+The layout attributes, `@arena`, the effects and `@kernel` are taught
+in their chapters (section 10).
 
 ## 2. Types and ownership
 
@@ -1161,8 +1158,8 @@ reference/code/mistakes/durvar.dx:5:26: a conversion is written x as time.Durati
 ## 10. Chapters
 
 What most programs never use has a chapter of its own: what the feature
-is for, its rules, an example and its errors. A compiler error about
-one of these features names its chapter.
+is for, its rules, an example and its errors, and the attributes it
+adds. A compiler error about one of these features names its chapter.
 
 - [Arenas](chapters/arenas.md): values made together and released
   together, with no count and no collector, for trees and graphs that

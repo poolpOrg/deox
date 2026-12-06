@@ -3,7 +3,7 @@
 Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-Steps 1 to 6 of "How it would be built" are done; their *Done*
+Steps 1 to 7 of "How it would be built" are done; their *Done*
 paragraphs say what was built and how it is tested.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
@@ -46,7 +46,7 @@ newcomer, or a model, reads first decides how quick that is.
   uses. Syntax, values and resources, collections and strings, errors,
   tasks, the library most programs call, modules and tests, `unsafe`
   and C, and the mistakes from other languages. Its budget drops to
-  45,000 bytes, about 15 printed pages, enforced by the test that
+  50,000 bytes, about 15 printed pages, enforced by the test that
   enforces today's budget. It ends with a list of the chapters, one
   line each: what the feature is for, and when a program needs it.
 - **Chapters** are new pages under docs/chapters/, one per feature
@@ -87,7 +87,7 @@ for them (see the open questions).
 
 ### The tests that keep it true
 
-- The core's byte budget, `TestReferenceBudget`, at 45,000.
+- The core's byte budget, `TestReferenceBudget`, at 50,000.
 - A chapter's budget, and the reference test's other checks, run over
   every chapter: each `dx` block is compiled, each `dx fails=` block's
   error is the one the compiler prints, and each pointer to SPEC or
@@ -234,6 +234,20 @@ Each step is one pull request, with its tests.
    Tests: `TestReferenceBudget` at the new budget; the closed-set test
    (`TestReferenceClosedSets`) told which attributes are taught in a
    chapter rather than the core.
+
+   *Done*, at 50,000 bytes rather than 45,000. Once the chapters were
+   written, what the core said of their features came to a few hundred
+   bytes: their attributes, and a line each in the list of chapters.
+   The rest of the core's 50,000 bytes is what every program uses, so
+   reaching 45,000 would have meant cutting the core itself, which is
+   not this step's to decide. The budget is 50,000, down from 52,000,
+   about 15 pages at 3,300 bytes a page, and the core is under it. The
+   core's paragraph of attributes keeps those every program may meet
+   and says that the layout attributes, `@arena`, the effects and
+   `@kernel` are taught in their chapters. `TestReferenceClosedSets`
+   accepts an attribute named in code by a chapter rather than the
+   core, and still requires the core to name every keyword.
+
 8. **#608 step 16 ticked.** The persona and site pages that point at
    the sketches for these features point at the chapters instead
    (the rest of the site is step 17).
@@ -250,8 +264,9 @@ so that the work could go on; each is the user's to change.
 3. **Seven chapters,** exactly #608's list, `@realtime` inside
    effects, and bit-field, wire and register structs in one layout
    chapter.
-4. **"About 15 pages" is 45,000 bytes** of the core, measured as
-   today's budget is; a chapter's budget is 12,000 bytes.
+4. **"About 15 pages" is 50,000 bytes** of the core, measured as
+   today's budget is; a chapter's budget is 12,000 bytes. (The plan
+   first said 45,000; step 7 says why it became 50,000.)
 5. **An error links by a field, not by text:** `Error.Chapter`, shown
    by the command line and the language server. Links point
    at paths in the repository, not at the website.
