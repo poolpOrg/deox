@@ -112,11 +112,11 @@ types between the brackets of an expression
 ====================
 
 fn f() {
-    let a = List[ref mut Node]()
-    let b = List[fn(string) -> string]()
+    let a = List[ref mut Node].with_capacity(1)
+    let b = List[fn(string) -> string].with_capacity(1)
     let c = Map[string, []u8].with_capacity(10)
     let d = ffi.as_ptr[*ffi.c_int](p)
-    let e = List[chan int]()
+    let e = List[chan int].with_capacity(1)
 }
 
 ---
@@ -129,21 +129,27 @@ fn f() {
       (let_declaration
         (binding_pattern)
         (call_expression
-          (index_expression
-            (identifier)
-            (ref_type
-              (type_identifier)))
-          (arguments)))
+          (selector_expression
+            (index_expression
+              (identifier)
+              (ref_type
+                (type_identifier)))
+            (field_identifier))
+          (arguments
+            (integer_literal))))
       (let_declaration
         (binding_pattern)
         (call_expression
-          (index_expression
-            (identifier)
-            (function_type
-              (function_type_parameter
-                (type_identifier))
-              (type_identifier)))
-          (arguments)))
+          (selector_expression
+            (index_expression
+              (identifier)
+              (function_type
+                (function_type_parameter
+                  (type_identifier))
+                (type_identifier)))
+            (field_identifier))
+          (arguments
+            (integer_literal))))
       (let_declaration
         (binding_pattern)
         (call_expression
@@ -172,11 +178,14 @@ fn f() {
       (let_declaration
         (binding_pattern)
         (call_expression
-          (index_expression
-            (identifier)
-            (chan_type
-              (type_identifier)))
-          (arguments))))))
+          (selector_expression
+            (index_expression
+              (identifier)
+              (chan_type
+                (type_identifier)))
+            (field_identifier))
+          (arguments
+            (integer_literal)))))))
 
 ================================================================================
 Optional and fallible types

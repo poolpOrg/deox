@@ -28,15 +28,15 @@ pub fn format_source(name: string, src: string) -> Result[string, string] {
     if errs.len() > 0 { return Err(errs[0].text(name)) }
     let (comment_mark, body_mark) = pick_marks(src) or return Err(f"{name}: cannot format a file that uses nearly every control character")
     let mut p = Printer{
-        buf: List[string](),
+        buf: [string][],
         indent: 0,
         comments: comments,
         ci: 0,
         last_line: 0,
         mk_comment: comment_mark,
         mk_body: body_mark,
-        cands: List[Cand](),
-        forced: Map[int, bool](),
+        cands: [Cand][],
+        forced: [int, bool]{},
     }
     p.file(f)
     while p.ci < p.comments.len() { p.flush_comments_before(1 << 30) }
@@ -49,7 +49,7 @@ pub fn format_source(name: string, src: string) -> Result[string, string] {
 // Two control characters the source does not hold, which mark in the
 // output where a trailing comment and a case's body are to be aligned.
 fn pick_marks(src: string) -> Option[(string, string)] {
-    let mut free = List[string]()
+    let mut free = [string][]
     let mut b: u32 = 1
     while b < 0x20 && free.len() < 2 {
         let c = b as u8
@@ -249,7 +249,7 @@ fn (p: mut Printer) file(f: File) {
 fn (p: mut Printer) attr(a: Attr) -> string {
     let s = "@" + a.name
     if a.arg_names.len() > 0 {
-        let mut parts = List[string]()
+        let mut parts = [string][]
         for i in 0..a.args.len() {
             let x = p.expr(a.args[i])
             parts.push(if a.arg_names[i].len() > 0 { a.arg_names[i] + ": " + x } else { x })
@@ -264,7 +264,7 @@ fn (p: mut Printer) attr(a: Attr) -> string {
 // decl_line, printed as they were grouped; the text of those on the
 // declaration's line, to prefix it.
 fn (p: mut Printer) attrs(attrs: List[Attr], decl_line: int) -> string {
-    let mut inline = List[string]()
+    let mut inline = [string][]
     let mut i: int = 0
     while i < attrs.len() {
         let a = attrs[i].copy()
@@ -273,7 +273,7 @@ fn (p: mut Printer) attrs(attrs: List[Attr], decl_line: int) -> string {
             i += 1
             continue
         }
-        let mut group = List[string]()
+        let mut group = [string][]
         let mut j = i
         while j < attrs.len() && attrs[j].at.line == a.at.line {
             group.push(p.attr(attrs[j]))
@@ -295,7 +295,7 @@ fn (p: mut Printer) field_text(f: Field) -> string {
 fn (p: mut Printer) variant_text(v: Variant) -> string {
     let mut t = p.attrs(v.attrs, v.at.line) + v.name
     if v.fields.len() > 0 {
-        let mut fs = List[string]()
+        let mut fs = [string][]
         for f in v.fields { fs.push(if f.name.len() > 0 { f.name + ": " + p.opt_type(f.type) } else { p.opt_type(f.type) }) }
         t = t + "(" + strings.join(fs, ", ") + ")"
     }
@@ -358,7 +358,7 @@ fn (p: mut Printer) struct_decl(d: StructDecl) {
         return
     }
     if p.one_line(d.at, d.end) {
-        let mut parts = List[string]()
+        let mut parts = [string][]
         for f in d.fields { parts.push(p.field_text(f)) }
         p.line(s + " { " + strings.join(parts, ", ") + " }", end)
         return
@@ -387,7 +387,7 @@ fn (p: mut Printer) enum_decl(d: EnumDecl) {
         return
     }
     if p.one_line(d.at, d.end) {
-        let mut parts = List[string]()
+        let mut parts = [string][]
         for v in d.variants { parts.push(p.variant_text(v)) }
         p.line(s + " { " + strings.join(parts, ", ") + " }", end)
         return
@@ -465,7 +465,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
     if !in_interface { sb.push(pub_word(d.pub_)) }
     if d.extern_.len() > 0 { sb.push("extern " + go_quote(d.extern_) + " ") }
     sb.push("fn ")
-    let mut params = List[Elem]()
+    let mut params = [Elem][]
     let mut last = d.at.line
     if let Some(r) = d.receiver {
         if in_interface || r.type == None {
@@ -496,7 +496,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
         if d.from.len() > 0 { sb.push(" from " + d.from) }
     }
     if d.where.len() > 0 {
-        let mut cs = List[string]()
+        let mut cs = [string][]
         for c in d.where {
             if let Some(eq) = c.equal {
                 cs.push(p.opt_type(c.left) + " == " + eq.show(&p))
@@ -527,7 +527,7 @@ fn (p: mut Printer) param(prm: Param) -> string {
 
 fn (p: mut Printer) type_params(tps: List[TypeParam]) -> string {
     if tps.len() == 0 { return "" }
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for tp in tps {
         let mut s = tp.name.copy()
         if tp.bounds.len() > 0 { s = s + ": " + p.bound_list(tp.bounds) }
@@ -537,13 +537,13 @@ fn (p: mut Printer) type_params(tps: List[TypeParam]) -> string {
 }
 
 fn (p: mut Printer) bound_list(ts: List[Type]) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for t in ts { parts.push(p.typ(t)) }
     return strings.join(parts, " + ")
 }
 
 fn (p: mut Printer) type_list(ts: List[Type]) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for t in ts { parts.push(p.typ(t)) }
     return strings.join(parts, ", ")
 }
@@ -568,7 +568,7 @@ fn (p: mut Printer) typ(t: Type) -> string {
         BorrowType(x)   => "borrow " + p.opt_type(x.elem)
         BoundParam(x)   => x.name + ": " + p.bound_list(x.bounds)
         BoundSet(x)     => {
-            let mut alts = List[string]()
+            let mut alts = [string][]
             for alt in x.alts { alts.push(p.bound_list(alt)) }
             strings.join(alts, " | ")
         }
@@ -593,7 +593,7 @@ fn (p: mut Printer) func_type(t: FuncType) -> string {
     let mut sb = ""
     for a in t.attrs { sb.push(p.attr(a) + " ") }
     if t.extern_.len() > 0 { sb.push("extern " + go_quote(t.extern_) + " ") }
-    let mut params = List[string]()
+    let mut params = [string][]
     for prm in t.params { params.push(p.param(prm)) }
     if t.variadic { params.push("...") }
     sb.push("fn(" + strings.join(params, ", ") + ")")
@@ -613,7 +613,7 @@ fn (p: mut Printer) pattern(pt: Pattern) -> string {
     return match pt {
         WildcardPat(_) => "_"
         TypePat(x)     => {
-            let mut ts = List[string]()
+            let mut ts = [string][]
             for t in x.types { ts.push(p.typ(t)) }
             strings.join(ts, " | ")
         }
@@ -624,12 +624,12 @@ fn (p: mut Printer) pattern(pt: Pattern) -> string {
             opt_lit_pat(x.lo) + op + opt_lit_pat(x.hi)
         }
         TuplePat(x)    => {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             for e in x.elems { parts.push(p.pattern(e)) }
             "(" + strings.join(parts, ", ") + ")"
         }
         StructPat(x)   => {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             for f in x.fields {
                 let mut short = false
                 if let Some(fp) = f.pat {
@@ -645,14 +645,14 @@ fn (p: mut Printer) pattern(pt: Pattern) -> string {
         VariantPat(x)  => {
             let mut s = strings.join(x.path, ".")
             if x.args.len() > 0 {
-                let mut parts = List[string]()
+                let mut parts = [string][]
                 for a in x.args { parts.push(p.pattern(a)) }
                 s = s + "(" + strings.join(parts, ", ") + ")"
             }
             s
         }
         OrPat(x)       => {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             for a in x.alts { parts.push(p.pattern(a)) }
             strings.join(parts, " | ")
         }
@@ -703,7 +703,7 @@ fn (p: mut Printer) block(b: Block) -> string {
         let ci = p.ci
         let last = p.last_line
         let nc = p.cands.len()
-        let mut parts = List[string]()
+        let mut parts = [string][]
         for s in b.stmts { parts.push(p.stmt(s)) }
         let text = "{ " + strings.join(parts, "; ") + " }"
         if !strings.contains(text, "\n") { return text }
@@ -738,7 +738,7 @@ fn (p: mut Printer) stmt_item(s: Stmt) {
 // What a loop's keyword follows: its attributes, on its line, then its
 // label, on a line of its own.
 fn (p: mut Printer) loop_head(attrs: List[Attr], label: string) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for a in attrs { parts.push(p.attr(a)) }
     let out = strings.join(parts, " ")
     if out.len() > 0 && label.len() > 0 { return out + "\n" + p.pad() + p.label(label) }
@@ -793,7 +793,7 @@ fn (p: mut Printer) stmt(s: Stmt) -> string {
         ExitStmt(x)     => (if x.on_err { "onerror " } else { "onexit " }) + p.opt_stmt(x.stmt)
         DiscardStmt(x)  => "discard " + p.opt_expr(x.x)
         WithStmt(x)     => {
-            let mut bs = List[string]()
+            let mut bs = [string][]
             for b in x.bindings { bs.push(b.name + " = " + p.opt_expr(b.value)) }
             "with " + strings.join(bs, ", ") + " " + p.opt_block(x.body)
         }
@@ -839,12 +839,12 @@ fn (p: mut Printer) asm_item(it: AsmItem) -> string {
         return "\"" + lit + "\""
     }
     if it.kind == 2 {
-        let mut regs = List[string]()
+        let mut regs = [string][]
         for r in it.regs { regs.push("\"" + r.lit + "\"") }
         return "clobber(" + strings.join(regs, ", ") + ")"
     }
     if it.kind == 3 {
-        let mut opts = List[string]()
+        let mut opts = [string][]
         for o in it.opts { opts.push(o.name.copy()) }
         return "options(" + strings.join(opts, ", ") + ")"
     }
@@ -940,7 +940,7 @@ fn (p: mut Printer) fit_stmt(s: Stmt) -> string {
     loop {
         let ci = p.ci
         let last = p.last_line
-        p.cands = List[Cand]()
+        p.cands = [Cand][]
         let text = p.stmt(s)
         let k = p.widest(text) or {
             p.cands = outer
@@ -957,7 +957,7 @@ fn (p: mut Printer) fit_value(d: ValueDecl, pre: string, kw: string) -> string {
     loop {
         let ci = p.ci
         let last = p.last_line
-        p.cands = List[Cand]()
+        p.cands = [Cand][]
         let text = p.value_text(d, pre, kw)
         let k = p.widest(text) or {
             p.cands = outer
@@ -978,7 +978,7 @@ fn (p: mut Printer) opt_expr(e: Option[ref Expr]) -> string {
 }
 
 fn (p: mut Printer) expr_list(xs: List[Expr]) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for x in xs { parts.push(p.expr(x)) }
     return strings.join(parts, ", ")
 }
@@ -1080,7 +1080,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             t + p.struct_fields(x)
         }
         TupleLit(x)      => {
-            let mut elems = List[Elem]()
+            let mut elems = [Elem][]
             for v in x.elems {
                 let sp = v.lines()
                 elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v.copy()) })
@@ -1094,7 +1094,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             }
         }
         ArrayLit(x)      => {
-            let mut elems = List[Elem]()
+            let mut elems = [Elem][]
             for v in x.elems {
                 let sp = v.lines()
                 elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Expr(v.copy()) })
@@ -1111,7 +1111,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
             }
         }
         CollectionLit(x) => {
-            let mut elems = List[Elem]()
+            let mut elems = [Elem][]
             let mut i: int = 0
             while i < x.elems.len() {
                 let v = x.elems[i]
@@ -1124,7 +1124,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
                 }
                 i += 1
             }
-            let mut ts = List[string]()
+            let mut ts = [string][]
             for t in x.types { ts.push(t.show(&p)) }
             let head = "[" + strings.join(ts, ", ") + "]"
             if x.kind == 0 {
@@ -1135,7 +1135,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
         }
         ParenExpr(x)     => "(" + p.opt_expr(x.x) + ")"
         FuncLit(x)       => {
-            let mut params = List[string]()
+            let mut params = [string][]
             for prm in x.params { params.push(p.param(prm)) }
             let mut s = "fn(" + strings.join(params, ", ") + ")"
             if let Some(r) = x.result { s = s + " -> " + r.show(&p) }
@@ -1164,7 +1164,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
 }
 
 fn (p: mut Printer) args(c: CallExpr) -> string {
-    let mut elems = List[Elem]()
+    let mut elems = [Elem][]
     for a in c.args {
         let sp = a.lines()
         elems.push(Elem{ first: sp.first, last: sp.last, what: Render.Arg(a.copy()) })
@@ -1187,7 +1187,7 @@ fn (p: mut Printer) struct_fields(e: StructLit) -> string {
         return "{\n" + body + p.pad() + "}"
     }
     if e.fields.len() == 0 { return "{}" }
-    let mut elems = List[Elem]()
+    let mut elems = [Elem][]
     for f in e.fields {
         let sp = f.lines()
         elems.push(Elem{ first: sp.first, last: sp.last, what: Render.FieldInit(f.copy()) })
@@ -1248,13 +1248,13 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
         i += 1
     }
     if !broken && !forced {
-        let mut parts = List[string]()
+        let mut parts = [string][]
         for e in elems { parts.push(p.render(e.what)) }
         let text = if spaced { open + " " + strings.join(parts, ", ") + " " + close } else { open + strings.join(parts, ", ") + close }
         if key != -1 && !strings.contains(text, "\n") { p.cands.push(Cand{ key: key, text: text.copy() }) }
         return text
     }
-    let mut rows = List[Row]()
+    let mut rows = [Row][]
     let mut sb = ""
     sb.push(open)
     if !forced { sb.push(p.open_trail(open_line, elems[0].first)) }
@@ -1265,7 +1265,7 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
     while i < elems.len() {
         let mut j = i + 1
         while !forced && j < elems.len() && elems[j].first <= elems[j - 1].last { j += 1 }
-        let mut r = Row{ lead: "", cells: List[string](), trail: "" }
+        let mut r = Row{ lead: "", cells: [string][], trail: "" }
         if !forced {
             let mark = p.buf.len()
             p.begin(elems[i].first)
@@ -1301,7 +1301,7 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
             if strings.contains(c, "\n") { table = false }
         }
     }
-    let mut widths = List[int]()
+    let mut widths = [int][]
     for _ in 0..cols { widths.push(0) }
     if table {
         for r in rows {
@@ -1370,7 +1370,7 @@ fn (p: mut Printer) match_expr(e: MatchExpr) -> string {
         let ci = p.ci
         let last = p.last_line
         let nc = p.cands.len()
-        let mut arms = List[string]()
+        let mut arms = [string][]
         for arm in e.arms {
             let h = p.arm_head(arm)
             arms.push(h + " => " + p.arm_body(arm))
@@ -1387,8 +1387,8 @@ fn (p: mut Printer) match_expr(e: MatchExpr) -> string {
     let first = if e.arms.len() > 0 { e.arms[0].at.line } else { 0 }
     head = head + p.open_trail(open, first)
     // One arm to a line, the arrows aligned, a much longer pattern apart.
-    let mut pats = List[string]()
-    let mut widths = List[int]()
+    let mut pats = [string][]
+    let mut widths = [int][]
     for arm in e.arms {
         let h = p.arm_head(arm)
         widths.push(strings.rune_count(h) as int)
@@ -1439,7 +1439,7 @@ fn align_runs(ls: mut List[string], mark: string, sep: string, tiered: bool) {
         }
         let mut j = i + 1
         while j < ls.len() && strings.contains(ls[j], mark) && indent_of(ls[j]) == indent_of(ls[i]) { j += 1 }
-        let mut widths = List[int]()
+        let mut widths = [int][]
         for k in i..j {
             let at = strings.index(ls[k], mark) or 0
             widths.push(strings.rune_count(ls[k][..at]) as int)
@@ -1458,14 +1458,14 @@ fn align_runs(ls: mut List[string], mark: string, sep: string, tiered: bool) {
 // The column each width is padded to: the widest of its tier, the
 // widths within span of the narrowest of a run, sorted stably.
 fn columns(widths: List[int], span: int) -> List[int] {
-    let mut order = List[int]()
+    let mut order = [int][]
     for i in 0..widths.len() {
         // A stable insertion by width.
         let mut at = order.len()
         while at > 0 && widths[order[at - 1]] > widths[i] { at -= 1 }
         order.insert(at, i)
     }
-    let mut out = List[int]()
+    let mut out = [int][]
     for _ in 0..widths.len() { out.push(0) }
     let mut i: int = 0
     while i < order.len() {
