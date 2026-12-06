@@ -198,7 +198,8 @@ and `ui.stop()` ends the loop. `f` is a function by its name: the
 checker holds a closure written in a `@noblock` function to
 `@noblock` too, whatever is done with it, so
 `ui.task(fn() => Loaded(r: web.get(url)))` in an update is refused
-today (see "Open questions").
+today. The user chose to keep it so for now and to change the checker
+later (see "Open questions").
 
 ### Components inside components
 
@@ -490,12 +491,12 @@ The user's answers to the questions this page first left open:
     `ui.task(fn() => Loaded(r: web.get(url)))`. The effects checker
     counts a closure's body as its function's, so a `@noblock` update
     cannot write a closure that waits, even to hand it to the runtime.
-    Step 4 keeps `update` `@noblock`, as decided, and gives commands a
-    function by its name, with `ui.task_for(arg, f)` for one text
-    argument. The other ways out are the user's to choose: let the
-    checker leave out of a function's reach a closure it only stores
-    (a question for the effects' design), or drop `@noblock` from
-    `update`.
+    The user decided (2026-12-06): `update` stays `@noblock`, and
+    commands take a function by its name for now, with
+    `ui.task_for(arg, f)` for one text argument; later the effects
+    checker is to leave out of a function's reach a closure that is
+    only stored, passed to an `own fn` parameter and never called
+    there, and the example above will then be accepted as written.
   - `ui.stop()` ends the loop and `run` returns the state. A task that
     is still running then is left to end, and what it sends is
     dropped: the page's tasks are started as a promise's are, outside
