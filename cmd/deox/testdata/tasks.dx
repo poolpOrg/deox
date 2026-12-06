@@ -30,10 +30,10 @@ fn main() -> Result[(), Error] {
     // waits for.
     let tasks = task.group()
     for _ in 0..4 {
-        let (js, to) = (jobs.copy(), out.copy())
+        let (js, to) = (jobs, out)
         tasks.start(fn() { square(js, to) })
     }
-    let feed = jobs.copy()
+    let feed = jobs
     tasks.start(fn() {
         for n in 1..=40 { feed <- n }
         close(feed)
@@ -64,7 +64,7 @@ fn main() -> Result[(), Error] {
 
     if mode == "exit" {
         // A task that will never be woken is still there at the end.
-        let unwoken = never.copy()
+        let unwoken = never
         tasks.start(fn() {
             discard <-unwoken
         })
