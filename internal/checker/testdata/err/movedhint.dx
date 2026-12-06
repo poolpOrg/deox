@@ -8,7 +8,7 @@ struct Guard {
 }
 
 fn (g: own Guard) drop() {
-    print(g.name)
+    println(g.name)
 }
 
 struct Pair {

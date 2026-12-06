@@ -57,7 +57,7 @@ fn main() {
         let p = &gd.base                            // ERROR "gd.base is a field of the @packed struct Gdt and may lie at any address"
     }
     bump(&gd.limit)                                 // ERROR "gd.limit is a field of the @packed struct Gdt"
-    print(f"{lim}")
+    println(f"{lim}")
 }
 
 fn bump(x: mut u16) { x += 1 }

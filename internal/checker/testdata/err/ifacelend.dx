@@ -37,41 +37,41 @@ fn either(cats: List[Cat], n: int) -> string {
 
 fn main() {
     let c = Cat{ name: "tim" }
-    print(keep(c))
-    print(show(c))
+    println(keep(c))
+    println(show(c))
     let d = Cat{ name: "tom" }
     let n: Named = d
-    print(d.name)
-    print(n.title())
+    println(d.name)
+    println(n.title())
     let e = Cat{ name: "tam" }
     let o: Option[Named] = Some(e)
-    print(e.name)
+    println(e.name)
     let mut f = Cat{ name: "tum" }
     twice(&f)                            // ERROR "cannot pass &f of type Cat as mut Counter"
     let g = Cat{ name: "tem" }
     let xs: [1]Named = [g]
-    print(show(g))
-    print(show(xs[0]))
+    println(show(g))
+    println(show(xs[0]))
     let h = Cat{ name: "tym" }
     let s = Slot.Full(h)
-    print(h.name)
+    println(h.name)
     let i = Cat{ name: "tom" }
     let t: (Named, int) = (i, 1)
-    print(i.name)
+    println(i.name)
     let mut v: Named = Cat{ name: "tem" }
     let j = Cat{ name: "tim" }
     v = j
-    print(j.name)
+    println(j.name)
     let mut cats = [Cat][]
     cats.push(Cat{ name: "tum" })
     let k: Named = cats[0]               // ERROR "cannot use a borrowed Cat as the value of this let"
     let m: Named = if cats.len() > 1 { same(v) } else { Cat{ name: "new" } }  // ERROR "one branch yields a borrow and another a new value"
-    print(k.title())
-    print(m.title())
-    print(inner(cats).title())
-    print(either(cats, 1))
-    if let Some(x) = o { print(x.title()) }
-    if let Full(x) = s { print(x.title()) }
-    print(t.0.title())
-    print(v.title())
+    println(k.title())
+    println(m.title())
+    println(inner(cats).title())
+    println(either(cats, 1))
+    if let Some(x) = o { println(x.title()) }
+    if let Full(x) = s { println(x.title()) }
+    println(t.0.title())
+    println(v.title())
 }

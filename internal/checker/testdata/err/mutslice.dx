@@ -33,12 +33,12 @@ fn main() {
     if a[0] == 0 {
         let view = a[2..]
         zero(&a[..2])  // ERROR "cannot borrow mutably a while view borrows from it"
-        print(f"{view[0]}")
+        println(f"{view[0]}")
     }
     // Allowed: an array of numbers may be changed by a loop over it.
     for x in a {
         zero(&a[..])
-        print(f"{x}")
+        println(f"{x}")
     }
     // Allowed: a number is read first, another array is another place.
     let mut b = [4]u8{}

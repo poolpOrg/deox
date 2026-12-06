@@ -36,5 +36,5 @@ let mut later: List[string]                                          // ERROR "p
 
 fn main() {
     count += limit
-    print(f"{name} {table[0]} {words.len()} {frozen.n} {count}")
+    println(f"{name} {table[0]} {words.len()} {frozen.n} {count}")
 }
