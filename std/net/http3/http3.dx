@@ -8,6 +8,12 @@
 //   let cc = http3.dial("example.com:443", quic.config(http3.alpn()))?
 //   let resp = cc.send(http.request("GET", "https://example.com/", "")?)?
 //
+// Bodies stream both ways (body.dx): ClientConn.open returns at the
+// response's head with a Body to read as it arrives, a streaming
+// request goes out as its producer makes it, a StreamHandler
+// (serve_streams) reads a request's body as it arrives, and a
+// streaming response goes out as its producer makes it.
+//
 // A connection has a control stream each way, which carries SETTINGS
 // first and GOAWAY when a side goes away; each request is a
 // bidirectional stream of a HEADERS frame, DATA frames and the
@@ -216,21 +222,30 @@ fn read_settings(payload: string) -> Result[PeerSettings, (u64, string)] {
     return Ok(out)
 }
 
-// A reader of frames from a stream: what came and is not yet a frame.
-struct Frames[S: io.Reader] {
+// What frames are read from: one of quic's streams, read until a stop.
+interface Source {
+    fn read_until(mut, max: size, stop: chan ()) -> Result[string, io.Error]
+}
+
+// A reader of frames from a stream: what came and is not yet a frame,
+// and the channel that gives up a read that waits.
+struct Frames[S: Source] {
     s: S
     buf: string
     ended: bool
+    stop: chan ()
+    // The failure of the read behind an H3_REQUEST_INCOMPLETE.
+    cause: io.Error?
 }
 
-fn frames[S: io.Reader](s: own S) -> Frames[S] {
-    return Frames[S]{ s: s, buf: "", ended: false }
+fn frames[S: Source](s: own S) -> Frames[S] {
+    return Frames[S]{ s: s, buf: "", ended: false, stop: never(), cause: None }
 }
 
 // Reads until buf holds n bytes, or the stream ends: false then.
 fn (f: mut Frames[S]) fill(n: size) -> Result[bool, io.Error] {
     while f.buf.len() < n && !f.ended {
-        let more = f.s.read(65536)?
+        let more = f.s.read_until(65536, f.stop)?
         if more.len() == 0 { f.ended = true } else { f.buf = f.buf + more }
     }
     return Ok(f.buf.len() >= n)
@@ -243,24 +258,31 @@ fn (f: mut Frames[S]) varint() -> Result[u64?, (u64, string)] {
         Ok(got) => {
             if !got { return Ok(None) }
         }
-        Err(e)  => return Err((h3_request_incomplete, e.message()))
+        Err(e)  => {
+            let why = e.message()
+            f.cause = Some(e)
+            return Err((h3_request_incomplete, why))
+        }
     }
     let n = (1 as size) << (f.buf[0] >> 6) as size
     match f.fill(n) {
         Ok(got) => {
             if !got { return Err((h3_frame_error, "a stream that ends inside an integer")) }
         }
-        Err(e)  => return Err((h3_request_incomplete, e.message()))
+        Err(e)  => {
+            let why = e.message()
+            f.cause = Some(e)
+            return Err((h3_request_incomplete, why))
+        }
     }
     let (v, end) = quic.read_varint(f.buf, 0) or return Err((h3_frame_error, "an integer"))
     f.buf = f.buf[end..].copy()
     return Ok(Some(v))
 }
 
-// The next frame, its type and payload, or None at the end of the
-// stream. A payload past max is H3_EXCESSIVE_LOAD; one cut short by
-// the end, H3_FRAME_ERROR.
-fn (f: mut Frames[S]) next(max: size) -> Result[(u64, string)?, (u64, string)] {
+// The next frame's type and the length of its payload, or None at the
+// end of the stream.
+fn (f: mut Frames[S]) head() -> Result[(u64, u64)?, (u64, string)] {
     let kind = match f.varint()? {
         Some(k) => k
         None    => return Ok(None)
@@ -269,16 +291,42 @@ fn (f: mut Frames[S]) next(max: size) -> Result[(u64, string)?, (u64, string)] {
         Some(n) => n
         None    => return Err((h3_frame_error, "a stream that ends inside a frame header"))
     }
+    return Ok(Some((kind, len)))
+}
+
+// The payload of a frame of kind, len bytes: past max is
+// H3_EXCESSIVE_LOAD, cut short by the end H3_FRAME_ERROR.
+fn (f: mut Frames[S]) payload(kind: u64, len: u64, max: size) -> Result[string, (u64, string)] {
     if len > max as u64 { return Err((h3_excessive_load, f"a frame of type 0x{kind:x} of {len} bytes, past {max}")) }
     match f.fill(len as size) {
         Ok(got) => {
             if !got { return Err((h3_frame_error, f"a stream that ends inside a frame of type 0x{kind:x}")) }
         }
-        Err(e)  => return Err((h3_request_incomplete, e.message()))
+        Err(e)  => {
+            let why = e.message()
+            f.cause = Some(e)
+            return Err((h3_request_incomplete, why))
+        }
     }
     let payload = f.buf[..len as size].copy()
     f.buf = f.buf[len as size..].copy()
-    return Ok(Some((kind, payload)))
+    return Ok(payload)
+}
+
+// The next frame, its type and payload, or None at the end of the
+// stream. A payload past max is H3_EXCESSIVE_LOAD; one cut short by
+// the end, H3_FRAME_ERROR.
+fn (f: mut Frames[S]) next(max: size) -> Result[(u64, string)?, (u64, string)] {
+    let (kind, len) = match f.head()? {
+        Some(h) => h
+        None    => return Ok(None)
+    }
+    return Ok(Some((kind, f.payload(kind, len, max)?)))
+}
+
+// A channel nothing closes: a wait that only its other cases end.
+fn never() -> chan () {
+    return chan ()(1)
 }
 
 // Whether a frame type is reserved (§7.2.8): 0x1f * N + 0x21, which a

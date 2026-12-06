@@ -3,6 +3,7 @@
 
 @build(os != "none" && os != "wasi")
 
+import "io"
 import "net/http"
 import "net/quic"
 import "net/url"
@@ -20,6 +21,87 @@ pub fn server() -> Server {
     return Server{ limits: limits() }
 }
 
+/// What serve_streams calls with each request, as soon as its head has
+/// arrived: the request, whose body is "", and its body to read as it
+/// arrives. QUIC's window comes back as the handler reads, so a client
+/// sends no more than a window ahead of it, and the body is not held to
+/// max_body. The response may go before the body has ended: a streaming
+/// response whose producer owns the body answers a message with a
+/// message, and a handler that reads and writes at once reads in a task
+/// of its own. Dropping the body before its end stops the request's
+/// stream with H3_REQUEST_CANCELLED, and lets the rest go unread.
+pub interface StreamHandler {
+    /// The response to req, whose body arrives in body. The server
+    /// calls it from a task per request, on its own copy of the
+    /// handler, so several calls may run at once.
+    fn open(req: http.Request, body: own Body) -> http.Response
+}
+
+// What a request's task does with a request whose head is in: a
+// Handler's reads the body whole first, a StreamHandler's hands it
+// over.
+interface Dispatch {
+    fn streams() -> bool
+    // The response, or the code to reset it with when the body failed
+    // and stopped its stream.
+    fn answer(req: own http.Request, body: own Body, lim: Limits) -> Result[http.Response, u64]
+}
+
+struct Plain[H: http.Handler + shareable + copyable] : Dispatch {
+    h: H
+}
+
+fn (d: Plain[H]) streams() -> bool {
+    return false
+}
+
+// The body whole under max_body, then the handler; a 413 past
+// max_body.
+fn (d: Plain[H]) answer(req: own http.Request, body: own Body, lim: Limits) -> Result[http.Response, u64] {
+    let mut b = body
+    let whole = match own read_whole(&b, lim.http.max_body) {
+        Ok(w)    => w
+        Err(why) => return match why {
+            Some(code) => Err(code)
+            None       => Ok(plain(413))
+        }
+    }
+    let mut r = req
+    r.body = whole
+    return Ok(d.h.handle(r))
+}
+
+// A request's body whole: Err(Some(code)) when it failed, with the
+// code it stopped its stream with, Err(None) past max, which stops it
+// with H3_REQUEST_REJECTED.
+fn read_whole(b: mut Body, max: size) -> Result[string, u64?] {
+    let mut whole = ""
+    loop {
+        let piece = match b.next(65536) {
+            Ok(pc) => pc
+            Err(_) => return Err(Some(b.code))
+        }
+        if piece.len() == 0 { return Ok(whole) }
+        if whole.len() + piece.len() > max {
+            b.give_up(h3_request_rejected)
+            return Err(None)
+        }
+        whole.push(piece)
+    }
+}
+
+struct Streamed[H: StreamHandler + shareable + copyable] : Dispatch {
+    h: H
+}
+
+fn (d: Streamed[H]) streams() -> bool {
+    return true
+}
+
+fn (d: Streamed[H]) answer(req: own http.Request, body: own Body, lim: Limits) -> Result[http.Response, u64] {
+    return Ok(d.h.open(req, body))
+}
+
 /// Serves the connections of a listener whose ALPN is alpn(), each
 /// request with h, until the listener fails.
 pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
@@ -32,12 +114,27 @@ pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: ow
 /// before it returns, and cancelling the scope serve is called in
 /// cancels them.
 pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
+    return cfg.serve_with(l, Plain[H]{ h: h })
+}
+
+/// Serves the connections of a listener as serve does, each request
+/// with h as soon as its head has arrived, its body read as it comes.
+pub fn serve_streams[H: StreamHandler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
+    return server().serve_streams(l, h)
+}
+
+/// serve_streams with this server's limits.
+pub fn (cfg: Server) serve_streams[H: StreamHandler + shareable + copyable](l: own quic.Listener, h: own H) -> ()! {
+    return cfg.serve_with(l, Streamed[H]{ h: h })
+}
+
+fn (cfg: Server) serve_with[D: Dispatch + shareable + copyable](l: own quic.Listener, d: own D) -> ()! {
     let conns = task.group()
     loop {
         match l.accept() {
             Ok(c)  => {
                 let lim = cfg.limits.copy()
-                let mine = h.copy()
+                let mine = d.copy()
                 conns.start(fn() {
                     serve_conn_with(lim.copy(), c.copy(), mine.copy())
                 })
@@ -54,10 +151,15 @@ pub fn (cfg: Server) serve[H: http.Handler + shareable + copyable](l: own quic.L
 
 /// Serves one connection, whose handshake agreed on h3, until it ends.
 pub fn serve_conn[H: http.Handler + shareable + copyable](c: own quic.Conn, h: H) {
-    serve_conn_with(limits(), c, h.copy())
+    serve_conn_with(limits(), c, Plain[H]{ h: h.copy() })
 }
 
-fn serve_conn_with[H: http.Handler + shareable + copyable](lim: own Limits, c: own quic.Conn, h: own H) {
+/// serve_conn, each request with a StreamHandler.
+pub fn serve_stream_conn[H: StreamHandler + shareable + copyable](c: own quic.Conn, h: H) {
+    serve_conn_with(limits(), c, Streamed[H]{ h: h.copy() })
+}
+
+fn serve_conn_with[D: Dispatch + shareable + copyable](lim: own Limits, c: own quic.Conn, d: own D) {
     let p = peer(lim)
     match start(c, lim, true, p.copy()) {
         Ok(_)  => { }
@@ -72,7 +174,7 @@ fn serve_conn_with[H: http.Handler + shareable + copyable](lim: own Limits, c: o
                 // The task's closure cannot move what it captured out,
                 // so the stream is handed over in a slot it is taken from.
                 let mut slot = Some(s)
-                let mine = h.copy()
+                let mine = d.copy()
                 let limits = lim.copy()
                 let conn = c.copy()
                 let peer = p.copy()
@@ -88,17 +190,16 @@ fn plain(status: int) -> http.Response {
     return http.response(status, strings.to_lower(http.reason(status)) + "\n")
 }
 
-// One request stream: its message read, the handler called, its
-// response written.
+// One request stream: its head read, the handler given the request and
+// its body, its response written.
 // The stream is taken out of slot.
-fn request_task[H: http.Handler](slot: mut quic.Stream?, h: H, lim: Limits, c: quic.Conn, p: Peer) {
+fn request_task[D: Dispatch](slot: mut quic.Stream?, d: D, lim: Limits, c: quic.Conn, p: Peer) {
     let mut f = frames(slot.take() or return)
-    let largest = if lim.max_field_section > lim.http.max_body { lim.max_field_section } else { lim.http.max_body }
     // The HEADERS frame first; reserved and unknown frames are passed
     // over (§4.1).
     let mut head_block = ""
     loop {
-        match f.next(largest + 16) {
+        match f.next(lim.max_field_section + 16) {
             Ok(n)            => match n {
                 Some((kind, payload)) => {
                     if kind == frame_headers {
@@ -148,7 +249,7 @@ fn request_task[H: http.Handler](slot: mut quic.Stream?, h: H, lim: Limits, c: q
     }
     // CONNECT has another shape, and is not served.
     if method == "CONNECT" {
-        discard respond(&f, plain(501), false, p)
+        discard respond(&f.s, plain(501), false, p, never())
         return
     }
     if scheme.len() == 0 || path.len() == 0 || (!strings.starts_with(path, "/") && !(path == "*" && method == "OPTIONS")) {
@@ -193,76 +294,49 @@ fn request_task[H: http.Handler](slot: mut quic.Stream?, h: H, lim: Limits, c: q
             return
         }
     }
-    if declared > lim.http.max_body as int {
+    if declared > lim.http.max_body as int && !d.streams() {
         f.s.stop_sending(h3_request_rejected)
-        discard respond(&f, plain(413), false, p)
+        discard respond(&f.s, plain(413), false, p, never())
         return
     }
-    // DATA, then the trailers' HEADERS and the end (§4.1).
-    let mut body = ""
-    let mut trailed = false
-    loop {
-        match f.next(largest + 16) {
-            Ok(n)            => match n {
-                Some((kind, payload)) => {
-                    if trailed {
-                        c.close(h3_frame_unexpected, "a frame after a request's trailers")
-                        return
-                    }
-                    if kind == frame_data {
-                        body.push(payload)
-                        if body.len() > lim.http.max_body {
-                            f.s.stop_sending(h3_request_rejected)
-                            discard respond(&f, plain(413), false, p)
-                            return
-                        }
-                    } else if kind == frame_headers {
-                        match p.q.decode(c, f.s.id(), payload, lim.max_field_section) {
-                            Ok(ts)   => {
-                                for t in ts {
-                                    if strings.starts_with(t.name, ":") || !valid_name(t.name) {
-                                        abandon(&f, h3_message_error)
-                                        return
-                                    }
-                                }
-                            }
-                            Err(why) => {
-                                c.close(qpack_decompression_failed, why)
-                                return
-                            }
-                        }
-                        trailed = true
-                    } else if kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
-                        c.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} in a request")
-                        return
-                    }
-                }
-                None                  => break
-            }
-            Err((code, why)) => {
-                if code == h3_request_incomplete {
-                    abandon(&f, code)
-                } else {
-                    c.close(code, why)
-                }
-                return
-            }
-        }
-    }
-    if declared >= 0 && declared != body.len() as int {
-        abandon(&f, h3_message_error)
-        return
-    }
-    let mut req = http.request_to(method, target, body)
+    let mut req = http.request_to(method, target, "")
     req.proto = "HTTP/3"
     req.headers = head.headers.copy()
     req.headers.set("Host", authority)
-    let resp = h.handle(req)
-    discard respond(&f, resp, method == "HEAD", p)
+    // The stream in two: the body read by whoever has it, the response
+    // written here.
+    let Frames{ s: whole, buf, ended, stop: _, cause: _ } = f
+    let (send, recv) = whole.split()
+    let mut out = send
+    out.on_drop(h3_request_cancelled)
+    // Closed once the response is over, or the client stopped it: the
+    // body's ended(), and the stop of a streaming response's producer.
+    let gone = out.stopped()
+    let body = new_body(Frames[quic.RecvStream]{ s: recv, buf: buf, ended: ended, stop: never(), cause: None }, c, p, lim, declared, gone, never())
+    let resp = match own d.answer(req, body, lim) {
+        Ok(r)     => r
+        Err(code) => {
+            // The body failed and stopped its stream: the response goes
+            // too.
+            out.reset(code)
+            return
+        }
+    }
+    discard respond(&out, resp, method == "HEAD", p, gone)
 }
 
-// Writes a response on a request's stream and ends it.
-fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: Peer) -> ()! {
+// What respond writes on: a whole stream, or the half of one that
+// sends.
+interface Sender {
+    fn write(mut, data: string) -> Result[(), io.Error]
+    fn reset(mut, code: u64)
+    fn close_write(mut)
+}
+
+// Writes a response on a request's stream and ends it. stop is what a
+// streaming response's producer is given: closed when the client stops
+// the stream.
+fn respond[W: Sender](w: mut W, resp: http.Response, head_only: bool, p: Peer, stop: chan ()) -> ()! {
     let mut fields = [Field][]
     fields.push(Field{ name: ":status", value: f"{resp.status}" })
     regular_fields(&fields, resp.headers)
@@ -273,27 +347,29 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
     let mut out = ""
     put_frame(&out, frame_headers, p.q.encode(fields))
     if !bodiless && resp.body.len() > 0 { put_data(&out, resp.body) }
-    match f.s.write(out) {
+    match w.write(out) {
         Ok(_)  => { }
         Err(e) => return Err(read_failure(e))
     }
     let mut trailers = resp.trailers.copy()
     if resp.is_streaming() && !bodiless {
         loop {
-            match resp.produce(never()) {
+            match resp.produce(stop) {
                 Ok(piece) => match piece {
                     Some(d) => {
-                        let mut sb = ""
-                        put_data(&sb, d)
-                        match f.s.write(sb) {
-                            Ok(_)  => { }
-                            Err(e) => return Err(read_failure(e))
+                        if d.len() > 0 {
+                            let mut sb = ""
+                            put_data(&sb, d)
+                            match w.write(sb) {
+                                Ok(_)  => { }
+                                Err(e) => return Err(read_failure(e))
+                            }
                         }
                     }
                     None    => break
                 }
                 Err(_)    => {
-                    f.s.reset(h3_internal_error)
+                    w.reset(h3_internal_error)
                     return Ok(())
                 }
             }
@@ -304,12 +380,12 @@ fn respond(f: mut Frames[quic.Stream], resp: http.Response, head_only: bool, p: 
     if trailers.len() > 0 && !bodiless {
         let mut tf = [Field][]
         regular_fields(&tf, trailers)
-        match f.s.write(frame(frame_headers, p.q.encode(tf))) {
+        match w.write(frame(frame_headers, p.q.encode(tf))) {
             Ok(_)  => { }
             Err(e) => return Err(read_failure(e))
         }
     }
-    f.s.close_write()
+    w.close_write()
     return Ok(())
 }
 
@@ -321,8 +397,4 @@ fn put_data(sb: mut string, body: string) {
         put_frame(&sb, frame_data, body[at..at + n])
         at += n
     }
-}
-
-fn never() -> chan () {
-    return chan ()(1)
 }
