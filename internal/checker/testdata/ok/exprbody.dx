@@ -1,6 +1,7 @@
 // Expression bodies of named functions and methods (#835): after a
 // signature, `=> expr` is the block { return expr }, or { expr } for a
-// function with no result, and `=> { ... }` a block.
+// function with no result, which may also be one assignment or send, as
+// a match arm's body; and `=> { ... }` is a block.
 
 struct Circle {
     r: f64
@@ -10,9 +11,9 @@ fn area(r: f64) -> f64 => 3.14159 * r * r
 
 fn (c: Circle) diameter() -> f64 => 2.0 * c.r
 
-fn (c: mut Circle) grow(by: f64) {
-    c.r += by
-}
+fn (c: mut Circle) grow(by: f64) => c.r += by
+
+fn ping(c: chan int) => c <- 1
 
 fn Circle.unit() -> Circle => Circle{ r: 1.0 }
 
@@ -22,15 +23,17 @@ fn log(s: string) => print(s)
 
 fn half(n: int) -> Result[int, string] => if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
 
-fn twice(x: int) -> int => {
+fn twice(x: int) -> int {
     let y = x * 2
     return y
 }
 
-fn pick(n: int) -> string => match n {
-    0 => "none"
-    1 => "one"
-    _ => "many"
+fn pick(n: int) -> string {
+    return match n {
+        0 => "none"
+        1 => "one"
+        _ => "many"
+    }
 }
 
 fn main() {
@@ -38,6 +41,9 @@ fn main() {
     c.grow(1.0)
     let xs: [3]int = [4, 5, 6]
     log(f"{area(1.0)} {c.diameter()} {first(xs[..])} {twice(21)} {pick(1)}")
+    let ch = chan int(1)
+    ping(ch)
+    print(f"{<-ch}")
     match half(7) {
         Ok(h)  => print(f"{h}")
         Err(e) => print(e)

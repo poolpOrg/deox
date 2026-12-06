@@ -32,9 +32,7 @@ pub struct ParseError {
 }
 
 /// "file:line:col: msg", as parser.Error prints it.
-pub fn (e: ParseError) text(file: string) -> string {
-    return f"{file}:{e.pos.text()}: {e.msg}"
-}
+pub fn (e: ParseError) text(file: string) -> string => f"{file}:{e.pos.text()}: {e.msg}"
 
 /// The parser's state over one file.
 pub struct Parser {
@@ -94,9 +92,7 @@ fn (p: mut Parser) peek(n: int) -> Token {
     return p.ahead[n - 1].copy()
 }
 
-fn (p: Parser) is(k: Kind) -> bool {
-    return p.tok.kind == k
-}
+fn (p: Parser) is(k: Kind) -> bool => p.tok.kind == k
 
 // A ** where a type or an operand begins is two stars: a pointer to a
 // pointer, or two dereferences.
@@ -116,9 +112,7 @@ fn (p: mut Parser) got(k: Kind) -> bool {
 }
 
 // Whether the token is the identifier w: a contextual keyword.
-fn (p: Parser) is_word(w: string) -> bool {
-    return p.tok.kind == Kind.Ident && p.tok.lit == w
-}
+fn (p: Parser) is_word(w: string) -> bool => p.tok.kind == Kind.Ident && p.tok.lit == w
 
 // The token's kind as a declaration reads it: the words that open a
 // declaration are identifiers to the lexer.
@@ -156,9 +150,7 @@ fn unit_call_name(name: string) -> bool {
     }
 }
 
-fn bail[T]() -> Result[T, Bail] {
-    return Err(Bail{})
-}
+fn bail[T]() -> Result[T, Bail] => Err(Bail{})
 
 fn (p: mut Parser) error(pos: Pos, msg: string) {
     p.errors.push(ParseError{ pos: pos, msg: msg.copy(), fix: None })
@@ -284,9 +276,7 @@ fn kinds(ks: [7]Kind) -> List[Kind] {
 }
 
 // Children behind a ref.
-fn some_type(t: own Type) -> Option[ref Type] {
-    return Some(ref t)
-}
+fn some_type(t: own Type) -> Option[ref Type] => Some(ref t)
 
 // Whether x is a selector .command, before a command literal's (.
 fn is_command_sel(x: Expr) -> bool {
@@ -296,13 +286,9 @@ fn is_command_sel(x: Expr) -> bool {
     }
 }
 
-fn some_expr(e: own Expr) -> Option[ref Expr] {
-    return Some(ref e)
-}
+fn some_expr(e: own Expr) -> Option[ref Expr] => Some(ref e)
 
-fn some_unit(u: own UnitExpr) -> Option[ref UnitExpr] {
-    return Some(ref u)
-}
+fn some_unit(u: own UnitExpr) -> Option[ref UnitExpr] => Some(ref u)
 
 fn named(at: Pos, name: string) -> NamedType {
     let mut t = NamedType.empty()
@@ -712,16 +698,26 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
         if p.is(Kind.Lbrace) {
             d.body = Some(ref p.parse_block()?)
         } else {
+            // What a match arm takes: an expression, or one assignment
+            // or send, which a function with no result may be.
             let old = p.expr_level
             p.expr_level = 0
+            let at = p.tok.pos
             let x = p.parse_expr()?
-            p.expr_level = old
             let mut stmts = [Stmt][]
-            if d.result.is_some() {
+            if p.tok.kind.is_assign_op() {
+                let op = p.tok.kind
+                p.next()
+                stmts.push(Stmt.AssignStmt(AssignStmt{ at: at, op: op, lhs: some_expr(x), rhs: some_expr(p.parse_expr()?) }))
+            } else if p.is(Kind.Larrow) {
+                p.next()
+                stmts.push(Stmt.SendStmt(SendStmt{ at: at, chan_: some_expr(x), value: some_expr(p.parse_expr()?) }))
+            } else if d.result.is_some() {
                 stmts.push(Stmt.ReturnStmt(ReturnStmt{ at: x.pos(), value: some_expr(x) }))
             } else {
                 stmts.push(Stmt.ExprStmt(ExprStmt{ x: some_expr(x) }))
             }
+            p.expr_level = old
             d.body = Some(ref Block{ at: d.arrow, stmts: stmts, end: p.prev })
         }
     }
@@ -1198,17 +1194,11 @@ fn (p: mut Parser) starts_type_only() -> bool {
     return false
 }
 
-fn some_stmt(s: own Stmt) -> Option[ref Stmt] {
-    return Some(ref s)
-}
+fn some_stmt(s: own Stmt) -> Option[ref Stmt] => Some(ref s)
 
-fn some_pat(x: own Pattern) -> Option[ref Pattern] {
-    return Some(ref x)
-}
+fn some_pat(x: own Pattern) -> Option[ref Pattern] => Some(ref x)
 
-fn some_block(b: own Block) -> Option[ref Block] {
-    return Some(ref b)
-}
+fn some_block(b: own Block) -> Option[ref Block] => Some(ref b)
 
 // ---------------------------------------------------------------------
 // Statements
@@ -1506,9 +1496,7 @@ fn (p: mut Parser) parse_select() -> Result[SelectStmt, Bail] {
 // ---------------------------------------------------------------------
 // Expressions
 
-fn (p: mut Parser) parse_expr() -> Result[Expr, Bail] {
-    return p.parse_binary(1)
-}
+fn (p: mut Parser) parse_expr() -> Result[Expr, Bail] => p.parse_binary(1)
 
 fn (p: mut Parser) parse_binary(min_prec: int) -> Result[Expr, Bail] {
     let start = p.tok.pos
@@ -1887,13 +1875,9 @@ fn (e: Expr) int_lit() -> Option[Type] {
 }
 
 // The type behind a ref, as a value of its own.
-fn (t: Type) cloned() -> Type {
-    return t.copy()
-}
+fn (t: Type) cloned() -> Type => t.copy()
 
-fn is_type_like(x: Expr) -> bool {
-    return x.type_like()
-}
+fn is_type_like(x: Expr) -> bool => x.type_like()
 
 fn (x: Expr) type_like() -> bool {
     return match x {
@@ -1905,9 +1889,7 @@ fn (x: Expr) type_like() -> bool {
 }
 
 // The block behind a ref, as a value of its own.
-fn (b: Block) cloned() -> Block {
-    return b.copy()
-}
+fn (b: Block) cloned() -> Block => b.copy()
 
 // A block in value position, which yields its last expression: a last
 // if with an else on every path is the expression it is there.
@@ -1928,9 +1910,7 @@ fn value_block(b: own Block) -> Block {
 }
 
 // An if in value position: its branches are value blocks.
-fn value_if(s: own IfStmt) -> IfExpr {
-    return IfExpr{ if_: Some(ref value_if_stmt(s)) }
-}
+fn value_if(s: own IfStmt) -> IfExpr => IfExpr{ if_: Some(ref value_if_stmt(s)) }
 
 fn value_if_stmt(s: own IfStmt) -> IfStmt {
     let mut out = s
@@ -2257,9 +2237,7 @@ fn (p: mut Parser) parse_collection_body(pos: Pos, c: mut CollectionLit) -> Resu
 
 // What a '[' right after a one-element [x] begins: the element type of
 // a typed literal, [2][3]u8{...}, or the elements of a list, [x][0].
-fn (p: mut Parser) array_type_ahead() -> bool {
-    return p.array_type_at(0)
-}
+fn (p: mut Parser) array_type_ahead() -> bool => p.array_type_at(0)
 
 // Whether the '[' i tokens ahead begins the rest of an array type.
 fn (p: mut Parser) array_type_at(start: int) -> bool {

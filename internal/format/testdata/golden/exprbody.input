@@ -1,6 +1,6 @@
-// An expression body (#835) is printed as it is written: `=> expr`
-// stays, and so does `=> { ... }`. Which form a one-expression body
-// takes is not the formatter's to decide yet.
+// Expression bodies as written (#835): `=> expr` stays when the whole
+// declaration fits on one line, and opens into its block when it does
+// not; `=> { ... }` is written as a block, or as `=> expr` when it is one.
 
 /// The area of a circle.
 fn area(r: f64) -> f64 => 3.14159 * r * r  // pi r squared
