@@ -214,8 +214,8 @@ fn new_core(server: bool, cfg: Server) -> Core {
     return Core{
         server: server,
         stream_requests: false,
-        http: cfg.http.limits.copy(),
-        lim: cfg.limits.copy(),
+        http: cfg.http.limits,
+        lim: cfg.limits,
         header_timeout: cfg.http.header_timeout,
         body_timeout: cfg.http.body_timeout,
         write_timeout: cfg.http.write_timeout,
@@ -293,7 +293,7 @@ fn (c: mut Core) take_output() -> string {
 // The first bytes of a connection: a client's preface, the settings
 // of this side, and a connection window of lim.window.
 fn (c: mut Core) start() {
-    if !c.server { c.put(preface.copy()) }
+    if !c.server { c.put(preface) }
     let mut pairs = [(u16, u32)][]
     pairs.push((setting_enable_push, 0))
     if c.server { pairs.push((setting_max_concurrent_streams, c.lim.max_streams as u32)) }
@@ -320,10 +320,10 @@ fn (c: mut Core) fail(code: int, why: string) {
     if c.dead { return }
     c.dead = true
     c.dead_code = code
-    c.dead_why = why.copy()
+    c.dead_why = why
     for id in c.streams.keys() {
         let open_body = c.streams[id].streamed && !c.streams[id].recv_closed
-        if !c.server || open_body { c.done.push_back((id, Err(Closed(code: code, what: why.copy())))) }
+        if !c.server || open_body { c.done.push_back((id, Err(Closed(code: code, what: why)))) }
         if c.streams[id].feeding { c.starved.push_back(id) }
         if c.server { c.ended.push_back(id) }
     }
@@ -440,7 +440,7 @@ fn push_headers(fields: mut List[Field], h: http.Headers) {
     h.each(fn(name, value) {
         let low = strings.to_lower(name)
         if !hop_by_hop(low) && low != "host" && !(low == "te" && strings.to_lower(value) != "trailers") {
-            fields.push(Field{ name: low.copy(), value: value.copy(), sensitive: sensitive(low, value) })
+            fields.push(Field{ name: low, value: value, sensitive: sensitive(low, value) })
         }
     })
 }
@@ -532,7 +532,7 @@ fn (c: mut Core) sent_all(st: own Stream) {
 fn (c: mut Core) feed(data: string) {
     if c.dead { return }
     if c.inpos >= c.inbuf.len() {
-        c.inbuf = data.copy()
+        c.inbuf = data
     } else {
         c.inbuf = c.inbuf[c.inpos..] + data
     }
@@ -564,7 +564,7 @@ fn (c: mut Core) feed(data: string) {
         let kind = c.inbuf[at + 3]
         let flags = c.inbuf[at + 4]
         let id = binary.u32_be(c.inbuf, at + 5) & 0x7fffffff
-        let payload = c.inbuf[at + frame_head..at + frame_head + length].copy()
+        let payload = c.inbuf[at + frame_head..at + frame_head + length]
         c.inpos = at + frame_head + length
         c.handle(kind, flags, id, payload)
     }
@@ -631,13 +631,13 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
     }
     c.conn_avail -= n
     c.conn_credit += n
-    let mut data = payload.copy()
+    let mut data = payload
     if flags & flag_padded != 0 {
         if payload.len() == 0 || payload[0] as int >= payload.len() {
             c.die(protocol_error, "padding longer than its frame")
             return
         }
-        data = payload[1..payload.len() - payload[0] as int].copy()
+        data = payload[1..payload.len() - payload[0] as int]
     }
     let end = flags & flag_end_stream != 0
     let mut st = match c.streams.remove(id) {
@@ -678,7 +678,7 @@ fn (c: mut Core) on_data(flags: u8, id: u32, payload: string) {
     if data.len() == 0 && !end { c.count(2) }
     if st.streamed && !st.dropped {
         st.body_len += data.len()
-        if data.len() > 0 { c.pieces.push_back((id, data.copy())) }
+        if data.len() > 0 { c.pieces.push_back((id, data)) }
     } else if !st.dropped {
         if st.body_len + data.len() > c.http.max_body {
             if c.server {
@@ -761,7 +761,7 @@ fn (c: mut Core) message_end(st: own Stream) {
 fn request_of(s: Stream, body: string) -> http.Request {
     let mut req = http.request_to(s.method, s.target, body)
     req.proto = "HTTP/2"
-    req.headers = s.headers.copy()
+    req.headers = s.headers
     return req
 }
 
@@ -824,7 +824,7 @@ fn (c: mut Core) fragment(piece: string, last: bool) {
         c.die(enhance_your_calm, f"a header block of more than {c.lim.max_header_list} bytes")
         return
     }
-    c.cont_parts.push(piece.copy())
+    c.cont_parts.push(piece)
     if !last { return }
     let id = c.cont_stream
     c.cont_stream = 0
@@ -950,7 +950,7 @@ fn (c: mut Core) on_ping(flags: u8, id: u32, payload: string) {
         return
     }
     if flags & flag_ack != 0 {
-        c.ping_acks.push_back(payload.copy())
+        c.ping_acks.push_back(payload)
         return
     }
     c.count(1)
@@ -1096,7 +1096,7 @@ fn read_head(fields: List[Field], lim: http.Limits, allowed: string) -> Result[H
             if regular { return Err(f"{f.name} after a header field") }
             if !strings.contains(allowed, " " + f.name + " ") { return Err(f"pseudo-header {f.name}") }
             if pseudo.contains(f.name) { return Err(f"{f.name} twice") }
-            pseudo.insert(f.name.copy(), f.value.copy())
+            pseudo.insert(f.name, f.value)
             continue
         }
         regular = true
@@ -1110,7 +1110,7 @@ fn read_head(fields: List[Field], lim: http.Limits, allowed: string) -> Result[H
         if f.name == "cookie" {
             // Cookies may come a crumb to a field, and go to a handler
             // as the one field HTTP/1.1 has (§8.2.3).
-            cookies.push(f.value.copy())
+            cookies.push(f.value)
             continue
         }
         if h.len() >= lim.max_headers { return Err("too many header fields") }
@@ -1224,7 +1224,7 @@ fn (c: mut Core) request_head(id: u32, fields: List[Field], end: bool, overflow:
 // Sets a stream's request from its head. An Err is the status to
 // answer with, or 0 for a request that is malformed and gets none.
 fn fill_request(st: mut Stream, head: Head) -> Result[(), int] {
-    let method = (head.pseudo.get(":method") or "").copy()
+    let method = (head.pseudo.get(":method") or "")
     if !valid_name(strings.to_lower(method)) { return Err(0) }
     // CONNECT has another shape, and is not served.
     if method == "CONNECT" { return Err(501) }
@@ -1238,16 +1238,16 @@ fn fill_request(st: mut Stream, head: Head) -> Result[(), int] {
     // Which host is asked for must not depend on which field is read.
     let hosts = head.headers.get_all("host")
     if hosts.len() > 1 { return Err(0) }
-    let mut authority = (head.pseudo.get(":authority") or "").copy()
+    let mut authority = (head.pseudo.get(":authority") or "")
     if let Some(host) = hosts.get(0) {
         if authority.len() > 0 && strings.to_lower(authority) != strings.to_lower(host) { return Err(0) }
-        authority = host.copy()
+        authority = host
     }
     if !is_host(authority) { return Err(0) }
     st.head_only = method == "HEAD"
     st.method = method
     st.target = url.parse(path) or return Err(0)
-    st.headers = head.headers.copy()
+    st.headers = head.headers
     st.headers.set("Host", authority)
     st.declared = head.declared
     return Ok
@@ -1324,11 +1324,11 @@ fn (c: mut Core) response_head(id: u32, fields: List[Field], end: bool, overflow
     }
     st.got_head = true
     st.status = status
-    st.headers = head.headers.copy()
+    st.headers = head.headers
     st.declared = head.declared
     if st.streamed {
         let mut resp = http.response(status, "")
-        resp.headers = head.headers.copy()
+        resp.headers = head.headers
         c.heads.push_back((id, resp))
     }
     if st.declared > 0 && st.declared as int > c.http.max_body && !st.head_only && !st.streamed {
@@ -1377,7 +1377,7 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
         return
     }
     s.out_trailers = trailers
-    s.out = r.body.copy()
+    s.out = r.body
     s.out_pos = 0
     if c.write_timeout > 0 as time.Duration { s.send_deadline = c.now + c.write_timeout.nanos() }
     c.sendq.push(s.id)
@@ -1419,7 +1419,7 @@ fn (c: mut Core) give(id: u32, piece: string) -> bool {
         c.streams.insert(id, st)
         return true
     }
-    st.out = piece.copy()
+    st.out = piece
     st.out_pos = 0
     if c.write_timeout > 0 as time.Duration { st.send_deadline = c.now + c.write_timeout.nanos() }
     c.sendq.push(id)

@@ -33,8 +33,8 @@ fn pairs_of(spec: string) -> List[Field] {
     let mut out = [Field][]
     for item in strings.split(spec, "|") {
         let eq = strings.index(item, "=") or item.len()
-        let value = if eq < item.len() { item[eq + 1..].copy() } else { "" }
-        out.push(Field{ name: item[..eq].copy(), value: value, sensitive: false })
+        let value = if eq < item.len() { item[eq + 1..] } else { "" }
+        out.push(Field{ name: item[..eq], value: value, sensitive: false })
     }
     return out
 }

@@ -80,7 +80,7 @@ fn (s: Streams) handle(req: Request) -> Response {
 
 // A server of Streams under cfg, its address, its rig, and the group it
 // runs in, which stops it when it is dropped.
-fn start(cfg: own Server) -> (string, Rig, task.Group)! {
+fn start(cfg: Server) -> (string, Rig, task.Group)! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let r = rig()
