@@ -21,4 +21,4 @@ fn is_zero(x: u32) -> u32 {
     return r
 }
 
-fn main() => print(f"thumb {is_zero(0)} {is_zero(7)}")
+fn main() => println(f"thumb {is_zero(0)} {is_zero(7)}")

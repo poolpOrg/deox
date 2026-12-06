@@ -47,7 +47,7 @@ fn main() {
         }
     } else if mode == "code" {
         g.start(fn() {
-            print("leaving")
+            println("leaving")
             os.exit(7)
         })
         discard <-ready
@@ -57,5 +57,5 @@ fn main() {
     }
     // Long enough for the tasks to be where they will stay.
     time.sleep(20 * time.millisecond)
-    print("main returns")
+    println("main returns")
 }

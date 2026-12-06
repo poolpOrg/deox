@@ -24,10 +24,10 @@ struct Guard {
 }
 
 fn (g: own Guard) drop() {
-    print(f"cleanup: {g.name}")
+    println(f"cleanup: {g.name}")
 }
 
-// A destination of the program's own for print(x, to: w), which is one
+// A destination of the program's own for println(x, to: w), which is one
 // call of its write: a UART would send the bytes; this one counts them.
 struct Log {
     lines: int
@@ -46,24 +46,24 @@ fn main() {
         let n = counts.get(w) or 0
         counts[w] = n + 1
     }
-    print(f"a={counts.get("a") or 0} b={counts.get("b") or 0} n={counts.len()}")
+    println(f"a={counts.get("a") or 0} b={counts.get("b") or 0} n={counts.len()}")
     let mut xs = [int][]
     for i in 0..10 { xs.push(i * i) }
-    print(f"len={xs.len()} last={xs[9]}")
+    println(f"len={xs.len()} last={xs[9]}")
     let v = json.parse("{\"name\": \"deox\", \"tags\": [\"a\", \"b\"], \"n\": 42.5}") or panic("bad json")
     let name = (v.get("name") or panic("no name")).as_string() or ""
     let n = (v.get("n") or panic("no n")).as_number() or 0.0
-    print(f"name={name} tags={(v.get("tags") or panic("no tags")).len()} n_is_42_5={n == 42.5}")
-    print((v.get("tags") or panic("no tags")).encode())
-    print(v.encode())
-    print(f"{n} {n / 3.0:.4f} {1.0e-7} {6.02214076e23:e} {math.sqrt(2.0):.17g}")
-    print(f"{math.floor(-2.5) == -3.0} {math.fmod(7.5, 2.0) == 1.5} {math.sqrt(16.0) == 4.0}")
+    println(f"name={name} tags={(v.get("tags") or panic("no tags")).len()} n_is_42_5={n == 42.5}")
+    println((v.get("tags") or panic("no tags")).encode())
+    println(v.encode())
+    println(f"{n} {n / 3.0:.4f} {1.0e-7} {6.02214076e23:e} {math.sqrt(2.0):.17g}")
+    println(f"{math.floor(-2.5) == -3.0} {math.fmod(7.5, 2.0) == 1.5} {math.sqrt(16.0) == 4.0}")
     let mut log = Log{ lines: 0, bytes: 0 }
-    print("boot", to: &log)
-    print(f"n is {n}", to: &log)
-    print(f"log: {log.lines} lines, {log.bytes} bytes")
+    println("boot", to: &log)
+    println(f"n is {n}", to: &log)
+    println(f"log: {log.lines} lines, {log.bytes} bytes")
     let g = Guard{ name: "the guard" }
     let mut big = 9223372036854775807
     big += g.name.len() as int
-    print(f"{big}")
+    println(f"{big}")
 }
