@@ -294,7 +294,7 @@ max 1000 is 355/113. Panics when max is below 1.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The byte at offset at is not where a rational can have it.
-    Syntax(at: size)
+    Syntax(at: int)
     /// The text is a fraction over zero: &#34;3/0&#34;.
     ZeroDenominator
     /// The exponent of a decimal text is beyond what is taken, plus or

@@ -489,7 +489,7 @@ Jupyter kernel call it for a shown value, as they call a chart&#39;s
 <pre>pub enum Error {
     /// The text is not an expression: at this byte offset, this was
     /// expected.
-    Syntax(at: size, want: string)
+    Syntax(at: int, want: string)
     /// A literal that is no rational: its reason.
     Literal(why: string)
     /// An evaluation, by its name, met a symbol with no value.

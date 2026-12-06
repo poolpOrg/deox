@@ -98,7 +98,7 @@ trailing zero.</p>
 <li><a href="#from_list"><code>pub fn from_list[T: ring + equatable + copyable + formattable](cs: own List[T]) -&gt; Poly[T]</code></a></li>
 <li><a href="#x"><code>pub fn x[T: ring + equatable + copyable + formattable]() -&gt; Poly[T]</code></a></li>
 <li><a href="#constant"><code>pub fn constant[T: ring + equatable + copyable + formattable](c: T) -&gt; Poly[T]</code></a></li>
-<li><a href="#monomial"><code>pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: size) -&gt; Poly[T]</code></a></li>
+<li><a href="#monomial"><code>pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: int) -&gt; Poly[T]</code></a></li>
 <li><a href="#from_roots"><code>pub fn from_roots[T: ring + equatable + copyable + formattable](rs: []T) -&gt; Poly[T]</code></a></li>
 <li><a href="#div_rem"><code>pub fn div_rem[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -&gt; (Poly[T], Poly[T])</code></a></li>
 <li><a href="#div_rem_monic"><code>pub fn div_rem_monic[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -&gt; (Poly[T], Poly[T])</code></a></li>
@@ -119,9 +119,9 @@ trailing zero.</p>
 <li><a href="#gcd_int"><code>pub fn gcd_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -&gt; Poly[bigint.Int]</code></a></li>
 <li><a href="#resultant_int"><code>pub fn resultant_int(a: Poly[bigint.Int], b: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
 <li><a href="#discriminant_int"><code>pub fn discriminant_int(p: Poly[bigint.Int]) -&gt; bigint.Int</code></a></li>
-<li><a href="#mzero"><code>pub fn mzero(n: size) -&gt; MPoly</code></a></li>
-<li><a href="#mconst"><code>pub fn mconst(n: size, c: rational.Rational) -&gt; MPoly</code></a></li>
-<li><a href="#mvar"><code>pub fn mvar(n: size, i: size) -&gt; MPoly</code></a></li>
+<li><a href="#mzero"><code>pub fn mzero(n: int) -&gt; MPoly</code></a></li>
+<li><a href="#mconst"><code>pub fn mconst(n: int, c: rational.Rational) -&gt; MPoly</code></a></li>
+<li><a href="#mvar"><code>pub fn mvar(n: int, i: int) -&gt; MPoly</code></a></li>
 <li><a href="#mterm"><code>pub fn mterm(c: rational.Rational, e: []u32) -&gt; MPoly</code></a></li>
 <li><a href="#mgcd"><code>pub fn mgcd(a: MPoly, b: MPoly) -&gt; MPoly</code></a></li>
 <li><a href="#rational_roots"><code>pub fn rational_roots(f: Poly[rational.Rational]) -&gt; List[rational.Rational]</code></a></li>
@@ -132,7 +132,7 @@ trailing zero.</p>
 <li><a href="#Poly.zero"><code>pub fn Poly[T].zero() -&gt; Poly[T]</code></a></li>
 <li><a href="#Poly.one"><code>pub fn Poly[T].one() -&gt; Poly[T]</code></a></li>
 <li><a href="#Poly.degree"><code>pub fn (p: Poly[T]) degree() -&gt; int</code></a></li>
-<li><a href="#Poly.coeff"><code>pub fn (p: Poly[T]) coeff(i: size) -&gt; T</code></a></li>
+<li><a href="#Poly.coeff"><code>pub fn (p: Poly[T]) coeff(i: int) -&gt; T</code></a></li>
 <li><a href="#Poly.coeffs"><code>pub fn (p: Poly[T]) coeffs() -&gt; borrow []T</code></a></li>
 <li><a href="#Poly.lead"><code>pub fn (p: Poly[T]) lead() -&gt; T</code></a></li>
 <li><a href="#Poly.is_zero"><code>pub fn (p: Poly[T]) is_zero() -&gt; bool</code></a></li>
@@ -153,13 +153,13 @@ trailing zero.</p>
 </li>
 <li><a href="#MPoly"><code>pub struct MPoly { ... }</code></a>
 <ul>
-<li><a href="#MPoly.nvars"><code>pub fn (p: MPoly) nvars() -&gt; size</code></a></li>
+<li><a href="#MPoly.nvars"><code>pub fn (p: MPoly) nvars() -&gt; int</code></a></li>
 <li><a href="#MPoly.is_zero"><code>pub fn (p: MPoly) is_zero() -&gt; bool</code></a></li>
-<li><a href="#MPoly.len"><code>pub fn (p: MPoly) len() -&gt; size</code></a></li>
-<li><a href="#MPoly.term"><code>pub fn (p: MPoly) term(i: size) -&gt; (List[u32], rational.Rational)</code></a></li>
+<li><a href="#MPoly.len"><code>pub fn (p: MPoly) len() -&gt; int</code></a></li>
+<li><a href="#MPoly.term"><code>pub fn (p: MPoly) term(i: int) -&gt; (List[u32], rational.Rational)</code></a></li>
 <li><a href="#MPoly.constant"><code>pub fn (p: MPoly) constant() -&gt; rational.Rational</code></a></li>
 <li><a href="#MPoly.lead"><code>pub fn (p: MPoly) lead() -&gt; rational.Rational</code></a></li>
-<li><a href="#MPoly.degree"><code>pub fn (p: MPoly) degree(i: size) -&gt; int</code></a></li>
+<li><a href="#MPoly.degree"><code>pub fn (p: MPoly) degree(i: int) -&gt; int</code></a></li>
 <li><a href="#MPoly.add"><code>pub fn (p: MPoly) add(q: MPoly) -&gt; MPoly</code></a></li>
 <li><a href="#MPoly.neg"><code>pub fn (p: MPoly) neg() -&gt; MPoly</code></a></li>
 <li><a href="#MPoly.sub"><code>pub fn (p: MPoly) sub(q: MPoly) -&gt; MPoly</code></a></li>
@@ -171,7 +171,7 @@ trailing zero.</p>
 <li><a href="#MPoly.content"><code>pub fn (p: MPoly) content() -&gt; rational.Rational</code></a></li>
 <li><a href="#MPoly.primitive"><code>pub fn (p: MPoly) primitive() -&gt; MPoly</code></a></li>
 <li><a href="#MPoly.format_in"><code>pub fn (p: MPoly) format_in(names: []string) -&gt; string</code></a></li>
-<li><a href="#MPoly.derivative"><code>pub fn (p: MPoly) derivative(v: size) -&gt; MPoly</code></a></li>
+<li><a href="#MPoly.derivative"><code>pub fn (p: MPoly) derivative(v: int) -&gt; MPoly</code></a></li>
 </ul>
 </li>
 </ul>
@@ -190,7 +190,7 @@ trailing zeros are dropped.</p>
 <pre>pub fn constant[T: ring + equatable + copyable + formattable](c: T) -&gt; <a href="#Poly">Poly</a>[T]</pre>
 <p>The constant polynomial c.</p>
 <h3 id="monomial"><a href="#monomial">fn monomial</a></h3>
-<pre>pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: size) -&gt; <a href="#Poly">Poly</a>[T]</pre>
+<pre>pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: int) -&gt; <a href="#Poly">Poly</a>[T]</pre>
 <p>c x^n.</p>
 <h3 id="from_roots"><a href="#from_roots">fn from_roots</a></h3>
 <pre>pub fn from_roots[T: ring + equatable + copyable + formattable](rs: []T) -&gt; <a href="#Poly">Poly</a>[T]</pre>
@@ -298,13 +298,13 @@ over the rationals, where every quotient is exact.</p>
 <pre>pub fn discriminant_int(p: <a href="#Poly">Poly</a>[<a href="math.bigint.html#Int">bigint.Int</a>]) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
 <p>The discriminant of p over the integers, an integer.</p>
 <h3 id="mzero"><a href="#mzero">fn mzero</a></h3>
-<pre>pub fn mzero(n: size) -&gt; <a href="#MPoly">MPoly</a></pre>
+<pre>pub fn mzero(n: int) -&gt; <a href="#MPoly">MPoly</a></pre>
 <p>The zero polynomial in n variables.</p>
 <h3 id="mconst"><a href="#mconst">fn mconst</a></h3>
-<pre>pub fn mconst(n: size, c: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="#MPoly">MPoly</a></pre>
+<pre>pub fn mconst(n: int, c: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="#MPoly">MPoly</a></pre>
 <p>The constant c in n variables.</p>
 <h3 id="mvar"><a href="#mvar">fn mvar</a></h3>
-<pre>pub fn mvar(n: size, i: size) -&gt; <a href="#MPoly">MPoly</a></pre>
+<pre>pub fn mvar(n: int, i: int) -&gt; <a href="#MPoly">MPoly</a></pre>
 <p>The variable i of n.</p>
 <h3 id="mterm"><a href="#mterm">fn mterm</a></h3>
 <pre>pub fn mterm(c: <a href="math.rational.html#Rational">rational.Rational</a>, e: []u32) -&gt; <a href="#MPoly">MPoly</a></pre>
@@ -353,7 +353,7 @@ zero.</p>
 </div>
 <h4 id="Poly.coeff"><a href="#Poly.coeff">fn (Poly) coeff</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) coeff(i: size) -&gt; T</pre>
+<pre>pub fn (p: <a href="#Poly">Poly</a>[T]) coeff(i: int) -&gt; T</pre>
 <p>The coefficient of x^i, zero past the degree.</p>
 </div>
 <h4 id="Poly.coeffs"><a href="#Poly.coeffs">fn (Poly) coeffs</a></h4>
@@ -450,7 +450,7 @@ first character, a complex number or a polynomial, in parentheses.</p>
 <p>A polynomial in n variables with rational coefficients.</p>
 <h4 id="MPoly.nvars"><a href="#MPoly.nvars">fn (MPoly) nvars</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#MPoly">MPoly</a>) nvars() -&gt; size</pre>
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) nvars() -&gt; int</pre>
 <p>The number of variables.</p>
 </div>
 <h4 id="MPoly.is_zero"><a href="#MPoly.is_zero">fn (MPoly) is_zero</a></h4>
@@ -460,12 +460,12 @@ first character, a complex number or a polynomial, in parentheses.</p>
 </div>
 <h4 id="MPoly.len"><a href="#MPoly.len">fn (MPoly) len</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#MPoly">MPoly</a>) len() -&gt; size</pre>
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) len() -&gt; int</pre>
 <p>The number of terms.</p>
 </div>
 <h4 id="MPoly.term"><a href="#MPoly.term">fn (MPoly) term</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#MPoly">MPoly</a>) term(i: size) -&gt; (<a href="prelude.html#List">List</a>[u32], <a href="math.rational.html#Rational">rational.Rational</a>)</pre>
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) term(i: int) -&gt; (<a href="prelude.html#List">List</a>[u32], <a href="math.rational.html#Rational">rational.Rational</a>)</pre>
 <p>Term i, the highest first: its exponents and coefficient.</p>
 </div>
 <h4 id="MPoly.constant"><a href="#MPoly.constant">fn (MPoly) constant</a></h4>
@@ -481,7 +481,7 @@ for zero.</p>
 </div>
 <h4 id="MPoly.degree"><a href="#MPoly.degree">fn (MPoly) degree</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#MPoly">MPoly</a>) degree(i: size) -&gt; int</pre>
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) degree(i: int) -&gt; int</pre>
 <p>The degree in variable i, -1 for zero.</p>
 </div>
 <h4 id="MPoly.add"><a href="#MPoly.add">fn (MPoly) add</a></h4>
@@ -547,7 +547,7 @@ positive.</p>
 </div>
 <h4 id="MPoly.derivative"><a href="#MPoly.derivative">fn (MPoly) derivative</a></h4>
 <div class="method">
-<pre>pub fn (p: <a href="#MPoly">MPoly</a>) derivative(v: size) -&gt; <a href="#MPoly">MPoly</a></pre>
+<pre>pub fn (p: <a href="#MPoly">MPoly</a>) derivative(v: int) -&gt; <a href="#MPoly">MPoly</a></pre>
 <p>The partial derivative by variable v.</p>
 </div>
 </main>

@@ -53,7 +53,7 @@ generator, <code>uuid</code> and <code>entropy_bytes</code>, do the same.</p>
 <li><a href="#entropy"><code>pub fn entropy() -&gt; u64</code></a></li>
 <li><a href="#seed"><code>pub fn seed(s: u64) -&gt; Rng</code></a></li>
 <li><a href="#new"><code>pub fn new() -&gt; Rng</code></a></li>
-<li><a href="#entropy_bytes"><code>pub fn entropy_bytes(n: size) -&gt; bytes</code></a></li>
+<li><a href="#entropy_bytes"><code>pub fn entropy_bytes(n: int) -&gt; bytes</code></a></li>
 <li><a href="#uuid"><code>pub fn uuid() -&gt; string</code></a></li>
 <li><a href="#Rng"><code>pub struct Rng { ... }</code></a>
 <ul>
@@ -65,7 +65,7 @@ generator, <code>uuid</code> and <code>entropy_bytes</code>, do the same.</p>
 <li><a href="#Rng.shuffle"><code>pub fn (r: mut Rng) shuffle[T](xs: mut List[T])</code></a></li>
 <li><a href="#Rng.pick"><code>pub fn (r: mut Rng) pick[T](xs: List[T]) -&gt; borrow T? from xs</code></a></li>
 <li><a href="#Rng.gaussian"><code>pub fn (r: mut Rng) gaussian() -&gt; f64</code></a></li>
-<li><a href="#Rng.bytes"><code>pub fn (r: mut Rng) bytes(n: size) -&gt; bytes</code></a></li>
+<li><a href="#Rng.bytes"><code>pub fn (r: mut Rng) bytes(n: int) -&gt; bytes</code></a></li>
 <li><a href="#Rng.uuid"><code>pub fn (r: mut Rng) uuid() -&gt; string</code></a></li>
 </ul>
 </li>
@@ -82,7 +82,7 @@ the program ends with the reason if the system gives none.</p>
 <pre>pub fn new() -&gt; <a href="#Rng">Rng</a></pre>
 <p>A generator seeded from the operating system.</p>
 <h3 id="entropy_bytes"><a href="#entropy_bytes">fn entropy_bytes</a></h3>
-<pre>pub fn entropy_bytes(n: size) -&gt; bytes</pre>
+<pre>pub fn entropy_bytes(n: int) -&gt; bytes</pre>
 <p>n bytes from the operating system&#39;s cryptographic generator, every
 one of them: <code>rand.bytes</code> as bytes.</p>
 <h3 id="uuid"><a href="#uuid">fn uuid</a></h3>
@@ -139,7 +139,7 @@ pub struct Rng {
 </div>
 <h4 id="Rng.bytes"><a href="#Rng.bytes">fn (Rng) bytes</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rng">Rng</a>) bytes(n: size) -&gt; bytes</pre>
+<pre>pub fn (r: mut <a href="#Rng">Rng</a>) bytes(n: int) -&gt; bytes</pre>
 <p>n random bytes from the generator.</p>
 </div>
 <h4 id="Rng.uuid"><a href="#Rng.uuid">fn (Rng) uuid</a></h4>

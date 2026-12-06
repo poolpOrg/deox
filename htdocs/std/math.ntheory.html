@@ -85,7 +85,7 @@ segmented sieve of Eratosthenes.</p>
 <li><a href="#next_prime"><code>pub fn next_prime(n: bigint.Int) -&gt; bigint.Int</code></a></li>
 <li><a href="#prev_prime"><code>pub fn prev_prime(n: bigint.Int) -&gt; bigint.Int?</code></a></li>
 <li><a href="#primes_below"><code>pub fn primes_below(n: u64) -&gt; List[u64]</code></a></li>
-<li><a href="#random_prime"><code>pub fn random_prime(bits: size) -&gt; bigint.Int</code></a></li>
+<li><a href="#random_prime"><code>pub fn random_prime(bits: int) -&gt; bigint.Int</code></a></li>
 <li><a href="#Mod"><code>pub struct Mod[M: u64] { ... }</code></a>
 <ul>
 <li><a href="#Mod.from_literal"><code>pub fn Mod[M].from_literal(lit: literal.Integer) -&gt; Mod[M]!</code></a></li>
@@ -200,7 +200,7 @@ prime.</p>
 Eratosthenes over the odd numbers, in segments of 2^15 so the
 memory it touches is the segment&#39;s and the list&#39;s.</p>
 <h3 id="random_prime"><a href="#random_prime">fn random_prime</a></h3>
-<pre>pub fn random_prime(bits: size) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
+<pre>pub fn random_prime(bits: int) -&gt; <a href="math.bigint.html#Int">bigint.Int</a></pre>
 <p>A prime of exactly <code>bits</code> bits, drawn uniformly among the odd
 numbers of that size by the operating system&#39;s generator until
 is_prime says yes. Panics when bits is below 2.</p>
