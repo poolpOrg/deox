@@ -37,7 +37,7 @@ fn swap64(x: u64) -> u64 {
                 "bswap {l}"
                 "bswap {h}"
                 "xchg {l}, {h}"
-                l = inout(reg) x as u32 => lo
+                l = inout(reg) u32.truncate(x) => lo
                 h = inout(reg) (x >> 32) as u32 => hi
                 options(nomem, nostack, preserves_flags)
             }
@@ -124,7 +124,7 @@ fn clz(x: u64) -> u64 {
                 "lea {t}, [{t} + 32]"
                 "cmovnz {n}, {t}"
                 "xor {n}, 63"
-                l = in(reg) x as u32
+                l = in(reg) u32.truncate(x)
                 h = in(reg) (x >> 32) as u32
                 n = out(reg) n32
                 t = out(reg) _
@@ -200,7 +200,7 @@ fn popcount(x: u64) -> u64 {
                 "imul {h}, {h}, 0x01010101"
                 "shr {h}, 24"
                 "add {t}, {h}"
-                t = inout(reg) x as u32 => n32
+                t = inout(reg) u32.truncate(x) => n32
                 h = inout(reg) (x >> 32) as u32 => _
                 b = out(reg) _
                 options(nomem, nostack)
@@ -366,9 +366,9 @@ fn add64(a: u64, b: u64) -> u64 {
             386 {
                 "add {sl}, {bl}"
                 "adc {sh}, {bh}"
-                sl = inout(reg) a as u32 => lo
+                sl = inout(reg) u32.truncate(a) => lo
                 sh = inout(reg) (a >> 32) as u32 => hi
-                bl = in(reg) b as u32
+                bl = in(reg) u32.truncate(b)
                 bh = in(reg) (b >> 32) as u32
                 options(nomem, nostack)
             }
@@ -446,8 +446,8 @@ fn modifiers(a: u64, b: u64) -> u64 {
                 "add {s:e}, {bl:e}"
                 "adc {ah}, {bh}"
                 "movzx {bh:e}, {s:x}"
-                s = inout(reg) a as u32 => s32
-                bl = in(reg) b as u32
+                s = inout(reg) u32.truncate(a) => s32
+                bl = in(reg) u32.truncate(b)
                 ah = inout(reg) (a >> 32) as u32 => hi32
                 bh = inout(reg) (b >> 32) as u32 => w16
                 options(nomem, nostack)
@@ -534,9 +534,9 @@ fn mulhi(a: u64, b: u64) -> u64 {
         }
     }
     if halves == 1 {
-        let a0 = a as u32
+        let a0 = u32.truncate(a)
         let a1 = (a >> 32) as u32
-        let b0 = b as u32
+        let b0 = u32.truncate(b)
         let b1 = (b >> 32) as u32
         let p01 = mul32(a0, b1)
         let p10 = mul32(a1, b0)
@@ -635,7 +635,7 @@ fn store(p: *mut u64, v: u64) {
                 "mov dword ptr [{p}], {l}"
                 "mov dword ptr [{p} + 4], {h}"
                 p = in(reg) p
-                l = in(reg) v as u32
+                l = in(reg) u32.truncate(v)
                 h = in(reg) (v >> 32) as u32
                 options(nostack, preserves_flags)
             }
@@ -688,7 +688,7 @@ fn bits(f: Flags) -> u64 {
             386 {
                 "xor {g}, 3"
                 "mov {lo}, 7"
-                g = inout(reg) f.bits() as u32 => low
+                g = inout(reg) u32.truncate(f.bits()) => low
                 lo = out(reg) p.lo
                 options(nomem, nostack)
             }
