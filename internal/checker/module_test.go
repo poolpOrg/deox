@@ -156,9 +156,9 @@ func TestStdInternal(t *testing.T) {
 func TestPrivateMethods(t *testing.T) {
 	_, errs := CheckDir(Config{StdRoot: stdRoot}, "testdata/modules/private")
 	want := []string{
-		"6:15: method hidden of box.Box is not exported by package box",
+		"6:17: method hidden of box.Box is not exported by package box",
 		"7:6: method bump of box.Box is not exported by package box",
-		"8:24: method code of box.Kind is not exported by package box",
+		"8:26: method code of box.Kind is not exported by package box",
 		"9:20: Box.inner is not exported by package box",
 		"10:9: box.Guard has a destructor and is taken apart only in package box, which declares it",
 	}

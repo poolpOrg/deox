@@ -18,16 +18,16 @@ fn same[T: equatable](a: T, b: T) -> bool { return a == b }
 fn main() {
     let a = Fd{ n: 1 }
     let b = Fd{ n: 1 }
-    print(f"{a == b}")  // ERROR "cannot compare values of type Fd with ==; give Fd an equals(other) -> bool method"
-    print(f"{a < b}")   // ERROR "cannot order values of type Fd with <: Fd is a resource, which derives no order"
+    println(f"{a == b}")  // ERROR "cannot compare values of type Fd with ==; give Fd an equals(other) -> bool method"
+    println(f"{a < b}")   // ERROR "cannot order values of type Fd with <: Fd is a resource, which derives no order"
     let c = Conn{ fd: Fd{ n: 2 }, name: "x" }
-    print(f"{c == c}")  // ERROR "cannot compare values of type Conn with =="
-    print(f"{c < c}")   // ERROR "its field fd: Fd is a resource, which derives no order"
+    println(f"{c == c}")  // ERROR "cannot compare values of type Conn with =="
+    println(f"{c < c}")   // ERROR "its field fd: Fd is a resource, which derives no order"
     let u = Slot.Used(Fd{ n: 3 })
-    print(f"{u == u}")        // ERROR "cannot compare values of type Slot with =="
-    print(f"{same(a, b)}")    // ERROR "Fd does not satisfy equatable"
+    println(f"{u == u}")        // ERROR "cannot compare values of type Slot with =="
+    println(f"{same(a, b)}")    // ERROR "Fd does not satisfy equatable"
     let mut keys = [Fd]{}  // ERROR "Fd cannot be hashed: it is a resource"
     let k = Key{ n: 1 }
     let j = Key{ n: 2 }
-    print(f"{k == j} {k < j}")
+    println(f"{k == j} {k < j}")
 }
