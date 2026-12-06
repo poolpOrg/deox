@@ -155,3 +155,46 @@ fn main() {
 		}
 	})
 }
+
+// TestCpuZeroUpper: on amd64 a @cpu function of the wide registers
+// (avx2, avx512, vaes, vclmul, sha512) begins with DX_CPU_ZEROUPPER,
+// whose cleanup is vzeroupper in a build that is not optimised, where
+// gcc writes none itself (deox_core.h): std/crypto/sha512's kernels
+// have it, but for the one that returns vectors, whose upper halves are
+// its result; std/crypto/sha256's, on xmm registers alone, have none,
+// and neither has arm64's unit.
+func TestCpuZeroUpper(t *testing.T) {
+	unit := func(pkg string, tg target.Target) string {
+		dir, err := filepath.Abs("../../std/crypto/" + pkg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Target: tg, Test: true}, dir)
+		if len(errs) > 0 {
+			t.Fatalf("check %s for %s: %v", pkg, tg, errs[0])
+		}
+		c, err := GenerateTests(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	amd64 := target.Target{OS: "linux", Arch: "amd64"}
+	c := unit("sha512", amd64)
+	for name, want := range map[string]bool{"blocks_avx2": true, "compress_avx2": true, "blocks_ni": true, "compress_ni": true, "rounds_ni": false} {
+		b := cBody(c, name)
+		if b == "" {
+			t.Errorf("no %s in sha512's C", name)
+			continue
+		}
+		if got := strings.Contains(b, "\tDX_CPU_ZEROUPPER;\n"); got != want {
+			t.Errorf("%s: DX_CPU_ZEROUPPER %v, want %v", name, got, want)
+		}
+	}
+	if strings.Contains(unit("sha256", amd64), "DX_CPU_ZEROUPPER;") {
+		t.Errorf("sha256's kernels, on xmm registers, zero the upper halves")
+	}
+	if strings.Contains(unit("sha512", target.Target{OS: "linux", Arch: "arm64"}), "DX_CPU_ZEROUPPER;") {
+		t.Errorf("arm64's kernels zero upper halves they do not have")
+	}
+}
