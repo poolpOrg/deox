@@ -31,7 +31,7 @@ fn hint(e: Expr, multinomial: bool) -> Expr {
     let mut expr = e.copy()
     let ps = parts(e)
     if ps.len() > 0 {
-        let mut v = List[Expr]()
+        let mut v = [Expr][]
         let mut hit = false
         for p in ps {
             let r = hint(p, multinomial)
@@ -101,7 +101,7 @@ fn expand_multinomial(e: Expr) -> Expr {
                     let radical = make_pow(base, num(r - rational.from_bigint(n.copy())))
                     let mut nth = make_pow(base, num(rational.from_bigint(n)))
                     if is_pow(nth) { nth = expand_multinomial(nth) }
-                    let mut v = List[Expr]()
+                    let mut v = [Expr][]
                     for t in add_args(nth) { v.push(mul2(t, radical)) }
                     return make_add(v[..])
                 }
@@ -122,8 +122,8 @@ fn expand_multinomial(e: Expr) -> Expr {
             match base.node {
                 Num(rb) => {
                     if rb.is_zero() { return e.copy() }
-                    let mut v = List[Expr]()
-                    let mut tail = List[Expr]()
+                    let mut v = [Expr][]
+                    let mut tail = [Expr][]
                     for t in ts {
                         if is_num(t) { v.push(make_pow(base, t)) } else { tail.push(t.copy()) }
                     }
@@ -140,7 +140,7 @@ fn expand_multinomial(e: Expr) -> Expr {
 
 fn add_args(e: Expr) -> List[Expr] {
     if is_add(e) { return parts(e) }
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(e.copy())
     return v
 }
@@ -200,9 +200,9 @@ fn multinomial_sum(ps: List[Expr], n: int) -> Expr {
     let m = ps.len()
     let mut ks = List[int].filled(m, 0)
     ks[m - 1] = n
-    let mut terms = List[Expr]()
+    let mut terms = [Expr][]
     while true {
-        let mut v = List[Expr]()
+        let mut v = [Expr][]
         v.push(num(rational.from_bigint(multinomial_big(n, ks[..]))))
         for i in 0..m {
             if ks[i] > 0 { v.push(make_pow(ps[i], integer(ks[i]))) }
@@ -261,8 +261,8 @@ fn positive_number_exp(x: Expr) -> bool {
 /// SymPy's fraction(e, exact=False): the numerator and the denominator
 /// of a product, each formed as one product.
 fn fraction_of(e: Expr) -> (Expr, Expr) {
-    let mut top = List[Expr]()
-    let mut bottom = List[Expr]()
+    let mut top = [Expr][]
+    let mut bottom = [Expr][]
     for t in factors_with_coeff(e) {
         if is_pow(t) || is_func(t, Exp) {
             let (b, x) = base_exp(t)
@@ -304,7 +304,7 @@ fn fraction_of(e: Expr) -> (Expr, Expr) {
 /// anything else.
 fn factors_with_coeff(e: Expr) -> List[Expr] {
     if is_mul(e) { return parts(e) }
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(e.copy())
     return v
 }
@@ -333,14 +333,14 @@ fn expand_mul(e: Expr, deep: bool) -> Expr {
     }
     let expr = mul2(n, make_pow(d, numi(-1)))
     if !is_mul(expr) { return expr }
-    let mut plain = List[Expr]()
-    let mut sums = List[Expr]()
+    let mut plain = [Expr][]
+    let mut sums = [Expr][]
     for f in parts(expr) {
         if is_add(f) { sums.push(f.copy()) } else { plain.push(f.copy()) }
     }
     if sums.len() == 0 { return expr }
     let p = if plain.len() == 0 { numi(1) } else { make_mul(plain[..]) }
-    let mut args = List[Expr]()
+    let mut args = [Expr][]
     for term in expand_sums(sums[..]) {
         let mut t = mul2(p, term)
         if deep && is_mul(t) {
@@ -360,7 +360,7 @@ fn expand_sums(sums: []Expr) -> List[Expr] {
     if l == 1 { return parts(sums[0]) }
     let left = expand_sums(sums[..l / 2])
     let right = expand_sums(sums[l / 2..])
-    let mut terms = List[Expr]()
+    let mut terms = [Expr][]
     for a in left {
         for b in right { terms.push(mul2(a, b)) }
     }
