@@ -37,7 +37,7 @@ var msanFrame = regexp.MustCompile(`#\d+ 0x[0-9a-f]+ in \S+ (\S+\.dx):(\d+)`)
 
 // ctMsan runs the tests of the package at dir whose names match run,
 // built with clang under MemorySanitizer at the release level, with
-// lines. It returns, for each test, the place in deoxlang source of
+// lines. It returns, for each test, the place in deox source of
 // each report (the innermost frame that is one, or "" when none is),
 // and the tests that failed.
 func ctMsan(t *testing.T, std, dir, run string) (map[string][]string, []string) {

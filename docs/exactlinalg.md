@@ -27,7 +27,7 @@ of a matrix over GF(2), and a lattice's reduced basis. A float
 elimination gives a rank that depends on a tolerance, and a determinant
 of 10^30 to sixteen digits.
 
-Today a deoxlang program does this by hand. std/math/rational's
+Today a deox program does this by hand. std/math/rational's
 gauss_test.dx is one Gaussian elimination written once over `field`,
 which solves the same systems over `Rational`, `f64` and `Complex[f64]`.
 So the generic code works, but it is a test, over lists of lists, with

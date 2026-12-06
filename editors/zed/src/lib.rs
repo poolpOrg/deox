@@ -1,4 +1,4 @@
-//! The Zed extension for deoxlang. All it has to say is how the
+//! The Zed extension for deox. All it has to say is how the
 //! language server is started: `deox lsp`, with the `deox` found on
 //! the PATH of the worktree's shell, or the one named in the settings:
 //!

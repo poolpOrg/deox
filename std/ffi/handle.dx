@@ -1,5 +1,5 @@
 // Handles for C's user_data (docs/gui.md): an opaque pointer that names
-// a deoxlang value, never its address, as Go's cgo.Handle.
+// a deox value, never its address, as Go's cgo.Handle.
 //
 //   let h = ffi.Handle[Counter].new(ref mut Counter{ n: 0 })
 //   g_signal_connect_data(button, "clicked", on_click, h.ptr(), ...)

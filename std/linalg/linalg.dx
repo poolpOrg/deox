@@ -1,13 +1,13 @@
 // Linear algebra over tensors of rank 2: the products gemm and gemv, a
 // linear system by LU, and the eigenvalues of a symmetric or any square
-// matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas
+// matrix, in deox, or on BLAS and LAPACK in a build with -with blas
 // (docs/numerics.md).
 //
 //   let a = tensor.from[f64]([4.0, 1.0, 1.0, 3.0], [2, 2])
 //   let x = linalg.solve(a, tensor.from[f64]([1.0, 2.0], [2]))?
 //
 // A matrix is a row-major Tensor of rank 2, a vector one of rank 1. The
-// deoxlang code gives the same bits on every target and under both
+// deox code gives the same bits on every target and under both
 // backends; a build with -with blas gives BLAS's, which differ in the
 // last places from one library or processor to the next. LU and the
 // eigenvalues are over f64, as LAPACK's d routines are.
@@ -103,7 +103,7 @@ pub fn gemm_t[T: numeric](
     return portable_gemm(ta, tb, alpha, a, b, beta, c)
 }
 
-// The deoxlang gemm: std/tensor's matmul, whose kernels are the vector
+// The deox gemm: std/tensor's matmul, whose kernels are the vector
 // ones of docs/tensors.md, between the transposes, then alpha and beta.
 // A build with -with blas comes here only for an element type BLAS does
 // not have.
@@ -159,7 +159,7 @@ pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta
     return portable_gemv(alpha, a, x, beta, y)
 }
 
-// The deoxlang gemv: a dot product per row, summed in order.
+// The deox gemv: a dot product per row, summed in order.
 fn portable_gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta: T, y: tensor.Tensor[T]) -> tensor.Tensor[T] {
     let m = a.shape()[0]
     let n = a.shape()[1]

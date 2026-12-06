@@ -5,7 +5,7 @@
 // while Newton converges; the error estimate, the step size predicted
 // from the last two errors, and the collocation polynomial as the
 // dense output. The LU factorizations are std/linalg's lu_in and
-// clu_in, the deoxlang ones in every build, so a solve gives the same
+// clu_in, the deox ones in every build, so a solve gives the same
 // bits with -with blas as without.
 
 import "linalg"

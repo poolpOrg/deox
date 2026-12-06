@@ -14,7 +14,7 @@ Issue: [#146](https://github.com/poolpOrg/deox/issues/146).
 
 ## Why
 
-Safe deoxlang code cannot overrun a buffer or read freed memory (SPEC
+Safe deox code cannot overrun a buffer or read freed memory (SPEC
 §1, §2.6). The C under it can: the runtime (internal/cgen/runtime),
 every C library reached through `extern "c"` and `link` (SPEC §9), and
 the generated C itself where an `unsafe` block is. A memory error
@@ -233,7 +233,7 @@ runtime the strong one, and the cost is gone.
 | seccomp | **not taken**: tied to libc's choice of calls |
 | mimmutable, mseal | **the runtime's own tables**, if any survive measurement (step 7) |
 | warnings on dangerous C functions | **in `deox bind`** (step 8) |
-| `-ftrivial-auto-var-init=zero` | **not by default**: deoxlang initialises everything; the runtime's C is what it would cover |
+| `-ftrivial-auto-var-init=zero` | **not by default**: deox initialises everything; the runtime's C is what it would cover |
 | random relinking | **not taken** |
 
 ### The default flags
@@ -362,7 +362,7 @@ calls itself.
   Landlock says what is meant, by path and port.
 - **RETGUARD itself.** It is in OpenBSD's clang, which a native build
   there uses already.
-- **`-ftrivial-auto-var-init=zero` by default.** deoxlang leaves no
+- **`-ftrivial-auto-var-init=zero` by default.** deox leaves no
   variable uninitialised (SPEC §2.6); the runtime's C is reviewed, and
   the flag stays one `$DEOX_CFLAGS` away.
 
@@ -394,7 +394,7 @@ Each step stands alone, with its own test:
    binarytrees 13% slower and strings and lisp 4 to 5%. The units of
    the program are compiled with `-fstack-protector` instead, the one
    for arrays (`unitProtector`), and the runtime keeps the strong one:
-   deoxlang's own accesses are checked, and what canaries are left to
+   deox's own accesses are checked, and what canaries are left to
    catch is C writing past an array. Then every program of `bench/`
    is within 2% of `-hardening=off`, run interleaved ten times on
    Linux arm64 under Docker, and its stripped size is 800 bytes

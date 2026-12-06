@@ -94,7 +94,7 @@ returned from C by value.
 
 For a library with more than a few functions, `deox bind` writes the
 declarations for you. clang reads the header, and what it declares
-comes out as deoxlang:
+comes out as deox:
 
 ```sh
 deox bind -l z -o zlib.dx /usr/include/zlib.h
@@ -108,7 +108,7 @@ C's typedefs become the types under them, as they are in C. Enums
 become `ffi.c_int` constants, and macros whose value is a number or a
 string become constants too. A union becomes its bytes, and each
 run of bit-fields a `@bits` struct, one integer whose fields are bit
-ranges. A struct whose layout deoxlang cannot write, such as one with
+ranges. A struct whose layout deox cannot write, such as one with
 a bit-field that no such integer can hold, becomes an opaque
 `@c struct { }` that you use through pointers. A comment says why, and
 another names each function that is left out, such as one returning

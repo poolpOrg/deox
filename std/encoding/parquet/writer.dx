@@ -486,7 +486,7 @@ pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: int = 1048576) -> s
         w.int64(3, n as i64)
         w.end()
     }
-    w.bin(6, "deoxlang std/encoding/parquet")
+    w.bin(6, "deox std/encoding/parquet")
     w.out.push_byte(0)
     let footer = w.text()
     out.push(footer)

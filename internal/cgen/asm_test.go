@@ -27,7 +27,7 @@ machine true
 
 // TestAsmCompilers builds testdata/inlineasm.dx with gcc and with clang, each
 // that this machine has, and runs it: the two read the same extended
-// asm, and each must print what deoxlang can check. TestPrograms runs
+// asm, and each must print what deox can check. TestPrograms runs
 // it with the host's cc, and cmd/deox under qemu for the other
 // architecture.
 func TestAsmCompilers(t *testing.T) {

@@ -89,12 +89,12 @@ variables as polynomials of polynomials, as PARI and SymPy's `dmp_` do;
 BPSW as the primality test whose answer is the same on every machine;
 SymPy's and PARI's results as the references. What does not: a
 modulus that lives in a global (NTL) or only in values (PARI, Nemo),
-since deoxlang's `ring` asks for `T.zero()` and `T.one()`, which have
+since deox's `ring` asks for `T.zero()` and `T.one()`, which have
 no value to read a modulus from.
 
 ## The design
 
-Two new packages, written in deoxlang over bigint, with no compiler
+Two new packages, written in deox over bigint, with no compiler
 change foreseen:
 
 - `std/math/ntheory`: the integers modulo n, `Mod[M]`, and the number
@@ -250,7 +250,7 @@ over `bigint.Int`, `x^3` over `Rational`, and `x^2` over `Poly[int]`.
   subresultant remainder sequence, whose divisions are exact; a modular
   gcd if step 3 finds the subresultants too slow. `resultant` and
   `discriminant` from the same sequence.
-- `format()` writes `x**3 - 2*x + 1`: deoxlang's `**`, as SymPy's `str`
+- `format()` writes `x**3 - 2*x + 1`: deox's `**`, as SymPy's `str`
   writes it, so a printed polynomial pastes back into a program.
   `format_in(var: string)` names the variable. The coefficients are
   written with their own `format`. One whose text starts with `-` gives
@@ -325,7 +325,7 @@ poly: factor_mod needs a prime modulus, and 15 is not one
 - **Binding PARI or FLINT through the FFI.** PARI is GPL and FLINT
   LGPL, both assume a C toolchain and GMP on every target, and the
   results would not be the same bits under both backends and on every
-  target. std's other numbers are deoxlang; these are too.
+  target. std's other numbers are deox; these are too.
 - **A sparse univariate type.** It wins for `x^1000000 + 1`, which is
   rare outside cryptography, whose rings Z_q[x]/(x^n + 1) are dense
   anyway. Several variables are `Poly[Poly[T]]`, or `MPoly`, the

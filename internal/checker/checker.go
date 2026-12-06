@@ -1,4 +1,4 @@
-// Package checker resolves names and types for deoxlang packages and
+// Package checker resolves names and types for deox packages and
 // enforces the ownership rules of SPEC.md §2: moves, borrows that stay in
 // scope, explicit copies, and what may cross a task boundary.
 //

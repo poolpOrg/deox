@@ -5,7 +5,7 @@ done, and their *Done* paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
 ([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
-to find out what deoxlang needs to give a machine-learning programmer
+to find out what deox needs to give a machine-learning programmer
 a first answer: an n-dimensional array that runs at the speed of its
 instructions, gradients of a program over such arrays, and a small
 language model run from its weights file. Steps 9 to 12 ask the next
@@ -137,7 +137,7 @@ print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
 - **The shape is a value.** `t.shape()` is a `[]size`, its length the
   rank. Shapes come from files and from arguments, so a shape in the
   type would only move the check to a conversion (Julia's rank in the
-  type buys dispatch, which deoxlang does not have). A mismatch panics,
+  type buys dispatch, which deox does not have). A mismatch panics,
   as an index out of range does (§2.6), with both shapes and the call
   to write in the message.
 - **Contiguous and row-major, always.** The elements are a `List[T]`
@@ -162,7 +162,7 @@ print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
 Operators come from the methods of docs/operators.md, with the shapes
 it fixes: `+`, `-`, `*` and `/` element by element (`*` is the
 element-wise product, as in NumPy), unary `-`, `t * k`, `k * t` and
-`t / k` by a `T`. The product of matrices is `a.matmul(b)`: deoxlang
+`t / k` by a `T`. The product of matrices is `a.matmul(b)`: deox
 has no `@` operator, `@` begins an attribute, and one more fixed method
 shape for one operator is not worth the token. Each operator allocates
 its result, as any method returning a new value does, and the in-place
@@ -963,8 +963,8 @@ Each step stands alone, with its own test:
 Steps 13 to 17 are #744's: device tensors beyond `f32`, and `exp`,
 `log` and the softmax, with their gradients, as kernels. The persona
 page gives them as the reason the machine-learning persona would not
-pick deoxlang yet. The user settled five choices on the issue:
-- `exp` and `log` are one faithful deoxlang implementation, used by the
+pick deox yet. The user settled five choices on the issue:
+- `exp` and `log` are one faithful deox implementation, used by the
   processor's `f32` kernels as well as the device's, rather than
   correctly rounded `f32` or the hardware's functions, which are named
   `fast_exp` and `fast_log`;
@@ -978,7 +978,7 @@ pick deoxlang yet. The user settled five choices on the issue:
   so does the cross entropy, through the log of the softmax.
 
 13. **`exp` and `log` written once, for the processor and the device.**
-    `math.exp_f32` and `math.log_f32`, deoxlang functions that use only
+    `math.exp_f32` and `math.log_f32`, deox functions that use only
     `+ - *` and integer operations: a range reduction by `ln 2` in two
     parts, a polynomial, and the exponent put back by its bits. A kernel
     may call them, since a function whose signature holds only a

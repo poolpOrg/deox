@@ -3,7 +3,7 @@
 Status: built. Steps 1 to 6 of "How it would be built" are done; each
 *Done* paragraph says
 what was built and how it is tested. It is written to find out what a mathematician
-needs from deoxlang's numbers beyond the built-in ones and the two
+needs from deox's numbers beyond the built-in ones and the two
 exact types std already has, `bigint.Int` and `decimal.Decimal`, and
 how much of that the operators and literals sketches already give.
 
@@ -79,7 +79,7 @@ SPEC §3 refuses.
 ## The design
 
 Two packages, `std/math/rational` and `std/math/complex`, written in
-deoxlang, with no compiler support beyond what the operators and
+deox, with no compiler support beyond what the operators and
 literals sketches add for every user type.
 
 ### `rational.Rational`
@@ -221,7 +221,7 @@ come from: `+` on a `Complex[bool]` is the bound's error, `x: Rational
   every function and leave `Complex[Rational]`, exact complex numbers,
   out. With generics over `numeric` and `float` they are not needed.
 - **A mutable rational**, Go's `z.Add(x, y)`, to reuse buffers. Every
-  other number type in deoxlang is a value, and operators need the
+  other number type in deox is a value, and operators need the
   value form. A hot loop over rationals is a case for a later
   `add_assign` with a `mut` receiver, if profiles ask.
 - **Mixing in one operator**, `r + 1` with `r` a `Rational` and `1` an

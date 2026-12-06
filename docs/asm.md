@@ -8,7 +8,7 @@ compile `386`'s, and they refuse `arm`'s and `riscv32`'s until steps
 8 and 9 compile them. Steps 8 to 10 bring inline assembly to
 `linux/arm`, `none/arm` and `none/riscv32` under both backends, as "Decided for the 32-bit CPUs"
 says. The open questions at the end are not part of any step. It was
-written to find out whether deoxlang can let unsafe code write a few
+written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
 backends lower it, and `unsafe` still says where to look.
@@ -36,7 +36,7 @@ with memory. They do not reach what is not memory:
 - **Identification and time**: `cpuid`, `rdtsc`, `mrs cntvct_el0`,
   `rdtime`.
 - **Crypto instructions** that the compilers expose as intrinsics,
-  and deoxlang does not: issue #72 needs SHA-NI, AES-NI and the
+  and deox does not: issue #72 needs SHA-NI, AES-NI and the
   ARMv8 crypto extensions, and names this sketch as one way in.
 
 Today each of these is a C or assembly file beside the program and an
@@ -65,7 +65,7 @@ The ways other languages offer this:
 - **D's `asm { }`**: the compiler parses the instructions itself, for
   x86 alone.
 
-deoxlang is placed for Rust's model. Both backends lower through
+deox is placed for Rust's model. Both backends lower through
 compilers that have extended asm (`__asm__` for the C backend, `asm`
 calls in IR for the LLVM one, which is what Rust lowers to), and the
 model's operands are exactly what the checker needs to know: which
@@ -410,7 +410,7 @@ Each step stands alone, with its own test:
    LLVM keeps as a base pointer in a function that realigns its stack:
    a `cpuid`, which writes `rbx`, must work in both backends, or the
    checker refuses the register and says to save it by hand. Test: in
-   `TestPrograms`, a program whose blocks compute what deoxlang can
+   `TestPrograms`, a program whose blocks compute what deox can
    check (`bswap`, `popcnt`, `rev`, `clz`, an `add` of each width
    through each modifier, an `inout`, a `lateout` that shares a
    register, an explicit register beside a class one, a write to
@@ -478,9 +478,9 @@ Each step stands alone, with its own test:
    above for both; by `TestAsmTrap`, now built with each backend; and by `TestCrossBuildRuns`, which builds the
    program with `-backend=llvm` for the other Linux architecture and
    runs it under qemu.
-4. **The boot test in deoxlang.** `port_in8` and `port_out8` leave
+4. **The boot test in deox.** `port_in8` and `port_out8` leave
    boot_amd64.S for an `asm` with `in al, dx` and `out dx, al` in the
-   kernel's deoxlang half, and the arm64 kernel's `isb` and `dsb sy`
+   kernel's deox half, and the arm64 kernel's `isb` and `dsb sy`
    follow. Test: `TestBoot` boots both kernels as today, and the
    linked x86-64 kernel has no `port_out8` symbol.
 
@@ -493,7 +493,7 @@ Each step stands alone, with its own test:
    `ttbr0_el1`, `dsb sy`, `isb`, `tlbi vmalle1` and `sctlr_el1`,
    left boot_arm64.S for `mmu_on` in boot_arm64.dx, which the boot
    code calls before `host_main`. The `isb` after `cpacr_el1` stays
-   in the boot code: deoxlang may use the vector registers that it
+   in the boot code: deox may use the vector registers that it
    turns on, as `mmu_on` does to fill the table. The step found that
    a freestanding build did not pass `-masm=intel` to the unit with an
    `asm` (cmd/deox/freecmd.go), which it now does. Tested by
@@ -763,13 +763,13 @@ The steps:
 
 - **Whole functions in assembly.** A context switch, an interrupt
   entry or a boot stub owns the stack and the frame, which a block
-  inside a deoxlang function cannot. Rust's answer is
+  inside a deox function cannot. Rust's answer is
   `#[unsafe(naked)]`, a function whose body is one `asm` with no
   prologue; Go's is `.s` files; C's is a top-level `__asm__`. Which,
   if any, is a design of its own, and none of the steps above needs
   it.
 - **`sym` and `const` operands**, Rust's names of a function or a
-  constant in the template. `sym` would let a block call deoxlang
+  constant in the template. `sym` would let a block call deox
   code, which would cost the effects above their certainty.
 - **`clobber_abi("C")`**, for a block that calls a C function, would
   come with `sym`.

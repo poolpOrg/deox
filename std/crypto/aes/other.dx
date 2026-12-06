@@ -1,4 +1,4 @@
-// Where the CPU has no AES instructions deoxlang compiles for, the
+// Where the CPU has no AES instructions deox compiles for, the
 // bitsliced cipher is the only one, and these are never called.
 @build(arch != "amd64" && arch != "arm64")
 
