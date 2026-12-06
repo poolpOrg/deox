@@ -59,7 +59,7 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
 
 // steps steps of SGD on g, whose parameters are p, over the batch x:
 // the loss Var of the last and the milliseconds of a step.
-fn train[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: B.Array, labels: []int, steps: int, lr: B.Elem) -> Result[(grad.Var, f64), Error] {
+fn train[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: B.Array, labels: []int, steps: int, lr: B.Elem) -> Result[(grad.Var, float), Error] {
     let start = g.mark()
     let t0 = time.now()
     let mut loss = p[0]
@@ -72,10 +72,10 @@ fn train[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: B.Array, labels
         g.step_sgd(lr)?
     }
     let ns = time.now() - t0
-    return Ok((loss, (ns as f64) / 1e6 / (steps as f64)))
+    return Ok((loss, (ns as float) / 1e6 / (steps as float)))
 }
 
-fn on_device(dev: gpu.Device, xs: tensor.Tensor[f32], labels: []int, ws: []tensor.Tensor[f32], steps: int) -> Result[(f32, f64), Error] {
+fn on_device(dev: gpu.Device, xs: tensor.Tensor[f32], labels: []int, ws: []tensor.Tensor[f32], steps: int) -> Result[(f32, float), Error] {
     let back = device.backend[f32](dev)
     let ux = back.upload(xs)?
     let mut up = [device.Tensor[f32]][]
@@ -89,12 +89,12 @@ fn on_device(dev: gpu.Device, xs: tensor.Tensor[f32], labels: []int, ws: []tenso
     let t0 = time.now()
     let (loss, _) = train(&g, p[..], ux, labels, steps, 0.5)?
     dev.flush()?
-    let ms = ((time.now() - t0) as f64) / 1e6 / (steps as f64)
+    let ms = ((time.now() - t0) as float) / 1e6 / (steps as float)
     return Ok((g.value(loss).to_host()?.data()[0], ms))
 }
 
 // Milliseconds to two decimals.
-fn ms(x: f64) -> string {
+fn ms(x: float) -> string {
     let c = (x * 100.0 + 0.5) as int
     let frac = c % 100
     return if frac < 10 { f"{c / 100}.0{frac}" } else { f"{c / 100}.{frac}" }
