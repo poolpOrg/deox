@@ -3,7 +3,7 @@
 Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-Steps 1 to 5 of "How it would be built" are done; their *Done*
+Steps 1 to 6 of "How it would be built" are done; their *Done*
 paragraphs say what was built and how it is tested.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
@@ -218,6 +218,16 @@ Each step is one pull request, with its tests.
 
 6. **Kernels, and effects.** The same for kernel.go, effects.go and
    nopanic.go, `@realtime` in the effects chapter.
+
+   *Done.* docs/chapters/kernels.md (the index parameter, buffers, the
+   rules against races, what a kernel may not do, floats, workgroups,
+   and `gpu.cpu()` as the reference device) and docs/chapters/effects.md
+   (the four effects, what each refuses and allows, inference, and
+   `deox check -why`), each with a program and its errors. The errors
+   of kernel.go and effects.go, 25, are made by `chapterf`, the effects
+   pass's report of the chain of calls among them. A kernel's group
+   memory is written `shared [N]T` until step 12 renames it `group`.
+
 7. **The core at 45,000 bytes.** What is left of the specialised
    features in the core moves to its chapter, the core's list of
    chapters is complete, and the budget drops from 52,000 to 45,000.
