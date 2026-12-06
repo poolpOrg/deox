@@ -207,7 +207,7 @@ pub fn (f: Fraction) add(g: Fraction) -> Fraction {
 
 /// The fraction as a float, for a rate quoted as one; of keeps money
 /// exact.
-pub fn (f: Fraction) to_f64() -> f64 => f.num as f64 / f.den as f64
+pub fn (f: Fraction) to_f64() -> float => f.num as float / f.den as float
 
 /// amount times the fraction, rounded once to scale by mode: the
 /// interest on amount for the period. The product is exact before the

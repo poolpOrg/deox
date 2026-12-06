@@ -55,12 +55,12 @@ fn main() {
     let q = step(p, v, dt)
     let n: f64[m] = p.norm()
     let a: f64[m**2] = p.dot(q)
-    print(f"{q.x} {q.y} {q.z} {n} {a}")
+    println(f"{q.x} {q.y} {q.z} {n} {a}")
     let w: Vec3[m / s] = q.per(2.0 * s)
     let total: Vec3[m] = sum([p, q])
     let none = Vec3[kg].zero()
-    print(f"{w.x} {total.z} {none.norm()}")
+    println(f"{w.x} {total.z} {none.norm()}")
     let t = Tagged[string, s]{ tag: "dt", value: dt }
     let tt: f64[s] = t.twice()
-    print(f"{t.tag} {tt}")
+    println(f"{t.tag} {tt}")
 }

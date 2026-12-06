@@ -7,7 +7,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 struct Reply {
     status: int
@@ -64,20 +64,20 @@ fn shorter(a: string, b: string) -> int {
 
 fn main() {
     let a = apart(1)
-    print(f"got {a.name}")
+    println(f"got {a.name}")
     let b = apart(-1)
-    print(f"got {b.name}")
-    print(copied(2))
-    print(copied(-2))
-    print(title(3))
-    print(title(-3))
+    println(f"got {b.name}")
+    println(copied(2))
+    println(copied(-2))
+    println(title(3))
+    println(title(-3))
     let w = whole(4)
-    print(f"whole {w.status} {w.body.name}")
-    print(longer(f"one-{w.status}", f"three-{w.status}"))
-    print(f"{shorter("ab", "abc")}")
+    println(f"whole {w.status} {w.body.name}")
+    println(longer(f"one-{w.status}", f"three-{w.status}"))
+    println(f"{shorter("ab", "abc")}")
     let made = {
         let n = Noisy{ name: f"block-{w.status}" }
         n
     }
-    print(f"made {made.name}")
+    println(f"made {made.name}")
 }

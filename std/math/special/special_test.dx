@@ -14,7 +14,7 @@ import "strings"
 
 @embed("testdata/special.txt") let vectors: string
 
-fn number(s: string) -> f64 {
+fn number(s: string) -> float {
     match strings.parse_float(s) {
         Some(x) => return x
         None    => panic(f"not a number: {s}")
@@ -22,12 +22,12 @@ fn number(s: string) -> f64 {
 }
 
 // The distance from |v| to the next double up.
-fn ulp(v: f64) -> f64 {
+fn ulp(v: float) -> float {
     let a = math.abs(v)
     return f64.from_bits(f64.to_bits(a) + 1) - a
 }
 
-fn eval(name: string, a: []f64) -> f64 {
+fn eval(name: string, a: []float) -> float {
     if name == "gamma" { return gamma(a[0]) }
     if name == "lgamma" { return lgamma(a[0]) }
     if name == "digamma" { return digamma(a[0]) }
@@ -55,7 +55,7 @@ fn eval(name: string, a: []f64) -> f64 {
     panic(f"no function {name}")
 }
 
-fn floor_of(name: string, a: []f64) -> f64 {
+fn floor_of(name: string, a: []float) -> float {
     if name == "lgamma" || name == "digamma" { return 1.0 }
     if (name == "bessel_j" || name == "bessel_y") && a[1] > a[0] {
         return math.sqrt(2.0 / (math.pi * a[1]))
@@ -88,7 +88,7 @@ fn per_log(name: string) -> bool {
 // The bounds in ulps, by function: docs/special.md's table, the
 // largest error measured here with room for another C library's exp,
 // log and pow.
-fn bound(name: string) -> f64 {
+fn bound(name: string) -> float {
     let table = [
         ("gamma", 4.0), ("lgamma", 2.0), ("digamma", 8.0), ("beta", 5.0), ("lbeta", 4.0),
         ("erf", 2.0), ("erfc", 4.0), ("erfinv", 3.0), ("erfcinv", 1.0),
@@ -127,14 +127,14 @@ fn bound(name: string) -> f64 {
 
 @test fn against_mpmath() {
     let mut names = [string][]
-    let mut worst = [string, f64]{}
+    let mut worst = [string, float]{}
     let mut lines = [string, string]{}
     let mut count = [string, int]{}
     for line in strings.lines(vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
         let words = strings.split(line, " ")
         let name = words[0]
-        let mut args = [f64][]
+        let mut args = [float][]
         for i in 1..words.len() - 1 { args.push(number(words[i])) }
         let want = number(words[words.len() - 1])
         let got = eval(name, args[..])

@@ -23,7 +23,7 @@ import "math/special"
 /// Why a distribution or a histogram cannot be made.
 pub enum Error {
     /// The parameter named is outside its range.
-    Parameter(name: string, value: f64)
+    Parameter(name: string, value: float)
     /// A histogram's bins cannot be made; why says what to change.
     Histogram(why: string)
 }
@@ -39,56 +39,56 @@ pub fn (e: Error) message() -> string {
 /// A continuous distribution over f64.
 pub interface Continuous {
     /// The probability density at x, 0 outside the support.
-    fn pdf(x: f64) -> f64
+    fn pdf(x: float) -> float
     /// The logarithm of the density at x, −∞ outside the support.
-    fn log_pdf(x: f64) -> f64
+    fn log_pdf(x: float) -> float
     /// P(X ≤ x).
-    fn cdf(x: f64) -> f64
+    fn cdf(x: float) -> float
     /// P(X > x), computed as itself rather than as 1 − cdf.
-    fn sf(x: f64) -> f64
+    fn sf(x: float) -> float
     /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-    fn quantile(p: f64) -> f64
+    fn quantile(p: float) -> float
     /// The x where sf(x) = q; NaN for a q outside [0, 1].
-    fn quantile_sf(q: f64) -> f64
+    fn quantile_sf(q: float) -> float
     /// The mean.
-    fn mean() -> f64
+    fn mean() -> float
     /// The variance.
-    fn variance() -> f64
+    fn variance() -> float
     /// A sample, drawn with r.
-    fn sample(r: mut random.Rng) -> f64
+    fn sample(r: mut random.Rng) -> float
 }
 
 /// A discrete distribution over int.
 pub interface Discrete {
     /// P(X = k), 0 outside the support.
-    fn pmf(k: int) -> f64
+    fn pmf(k: int) -> float
     /// log P(X = k), −∞ outside the support.
-    fn log_pmf(k: int) -> f64
+    fn log_pmf(k: int) -> float
     /// P(X ≤ k).
-    fn cdf(k: int) -> f64
+    fn cdf(k: int) -> float
     /// P(X > k), computed as itself rather than as 1 − cdf.
-    fn sf(k: int) -> f64
+    fn sf(k: int) -> float
     /// The smallest k whose cdf reaches p.
-    fn quantile(p: f64) -> int
+    fn quantile(p: float) -> int
     /// The smallest k whose sf is at most q.
-    fn quantile_sf(q: f64) -> int
+    fn quantile_sf(q: float) -> int
     /// The mean.
-    fn mean() -> f64
+    fn mean() -> float
     /// The variance.
-    fn variance() -> f64
+    fn variance() -> float
     /// A sample, drawn with r.
     fn sample(r: mut random.Rng) -> int
 }
 
-let sqrt2: f64 = 1.4142135623730951
-let ln_sqrt_2pi: f64 = 0.9189385332046728
+let sqrt2: float = 1.4142135623730951
+let ln_sqrt_2pi: float = 0.9189385332046728
 
-fn bad(name: string, value: f64) -> Error => Error.Parameter(name, value)
+fn bad(name: string, value: float) -> Error => Error.Parameter(name, value)
 
-fn is_prob(p: f64) -> bool => p >= 0.0 && p <= 1.0
+fn is_prob(p: float) -> bool => p >= 0.0 && p <= 1.0
 
 // A uniform number in (0, 1), never 0, so that its logarithm is finite.
-fn open01(r: mut random.Rng) -> f64 {
+fn open01(r: mut random.Rng) -> float {
     let mut u = r.float()
     while u == 0.0 { u = r.float() }
     return u
@@ -99,60 +99,60 @@ fn open01(r: mut random.Rng) -> f64 {
 /// The normal distribution of mean mu and deviation sigma.
 pub struct Normal {
     /// The mean.
-    pub mu: f64
+    pub mu: float
     /// The standard deviation.
-    pub sigma: f64
+    pub sigma: float
 }
 
 /// The normal distribution; sigma must be positive and both finite.
-pub fn normal(mu: f64, sigma: f64) -> Normal! {
+pub fn normal(mu: float, sigma: float) -> Normal! {
     if !(mu > -math.inf() && mu < math.inf()) { return Err(bad("mu", mu)) }
     if !(sigma > 0.0 && sigma < math.inf()) { return Err(bad("sigma", sigma)) }
     return Ok(Normal{ mu: mu, sigma: sigma })
 }
 
 /// The probability density at x, 0 outside the support.
-pub fn (d: Normal) pdf(x: f64) -> f64 {
+pub fn (d: Normal) pdf(x: float) -> float {
     let z = (x - d.mu) / d.sigma
     return math.exp(-0.5 * z * z) / (d.sigma * 2.5066282746310002)
 }
 
 /// The logarithm of the density at x, −∞ outside the support.
-pub fn (d: Normal) log_pdf(x: f64) -> f64 {
+pub fn (d: Normal) log_pdf(x: float) -> float {
     let z = (x - d.mu) / d.sigma
     return -0.5 * z * z - math.log(d.sigma) - ln_sqrt_2pi
 }
 
 /// P(X ≤ x).
-pub fn (d: Normal) cdf(x: f64) -> f64 => 0.5 * special.erfc(-(x - d.mu) / d.sigma / sqrt2)
+pub fn (d: Normal) cdf(x: float) -> float => 0.5 * special.erfc(-(x - d.mu) / d.sigma / sqrt2)
 
 /// P(X > x), computed as itself rather than as 1 − cdf.
-pub fn (d: Normal) sf(x: f64) -> f64 => 0.5 * special.erfc((x - d.mu) / d.sigma / sqrt2)
+pub fn (d: Normal) sf(x: float) -> float => 0.5 * special.erfc((x - d.mu) / d.sigma / sqrt2)
 
 /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-pub fn (d: Normal) quantile(p: f64) -> f64 {
+pub fn (d: Normal) quantile(p: float) -> float {
     if !is_prob(p) { return math.nan() }
     return d.mu - d.sigma * sqrt2 * special.erfcinv(2.0 * p)
 }
 
 /// The x where sf(x) = q; NaN for a q outside [0, 1].
-pub fn (d: Normal) quantile_sf(q: f64) -> f64 {
+pub fn (d: Normal) quantile_sf(q: float) -> float {
     if !is_prob(q) { return math.nan() }
     return d.mu + d.sigma * sqrt2 * special.erfcinv(2.0 * q)
 }
 
 /// The mean.
-pub fn (d: Normal) mean() -> f64 => d.mu
+pub fn (d: Normal) mean() -> float => d.mu
 
 /// The variance.
-pub fn (d: Normal) variance() -> f64 => d.sigma * d.sigma
+pub fn (d: Normal) variance() -> float => d.sigma * d.sigma
 
 /// A sample, drawn with r.
-pub fn (d: Normal) sample(r: mut random.Rng) -> f64 => d.mu + d.sigma * r.gaussian()
+pub fn (d: Normal) sample(r: mut random.Rng) -> float => d.mu + d.sigma * r.gaussian()
 
 /// n samples.
-pub fn (d: Normal) samples(r: mut random.Rng, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
+pub fn (d: Normal) samples(r: mut random.Rng, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
 }
@@ -162,13 +162,13 @@ pub fn (d: Normal) samples(r: mut random.Rng, n: int) -> List[f64] {
 /// The distribution of e^X for X normal of mean mu and deviation sigma.
 pub struct LogNormal {
     /// The mean of the logarithm.
-    pub mu: f64
+    pub mu: float
     /// The standard deviation of the logarithm.
-    pub sigma: f64
+    pub sigma: float
 }
 
 /// The log-normal distribution; sigma must be positive and both finite.
-pub fn log_normal(mu: f64, sigma: f64) -> LogNormal! {
+pub fn log_normal(mu: float, sigma: float) -> LogNormal! {
     let n = normal(mu, sigma)?
     return Ok(LogNormal{ mu: n.mu, sigma: n.sigma })
 }
@@ -176,51 +176,51 @@ pub fn log_normal(mu: f64, sigma: f64) -> LogNormal! {
 fn (d: LogNormal) under() -> Normal => Normal{ mu: d.mu, sigma: d.sigma }
 
 /// The probability density at x, 0 outside the support.
-pub fn (d: LogNormal) pdf(x: f64) -> f64 {
+pub fn (d: LogNormal) pdf(x: float) -> float {
     if !(x > 0.0) { return 0.0 }
     return d.under().pdf(math.log(x)) / x
 }
 
 /// The logarithm of the density at x, −∞ outside the support.
-pub fn (d: LogNormal) log_pdf(x: f64) -> f64 {
+pub fn (d: LogNormal) log_pdf(x: float) -> float {
     if !(x > 0.0) { return -math.inf() }
     let l = math.log(x)
     return d.under().log_pdf(l) - l
 }
 
 /// P(X ≤ x).
-pub fn (d: LogNormal) cdf(x: f64) -> f64 {
+pub fn (d: LogNormal) cdf(x: float) -> float {
     if !(x > 0.0) { return 0.0 }
     return d.under().cdf(math.log(x))
 }
 
 /// P(X > x), computed as itself rather than as 1 − cdf.
-pub fn (d: LogNormal) sf(x: f64) -> f64 {
+pub fn (d: LogNormal) sf(x: float) -> float {
     if !(x > 0.0) { return 1.0 }
     return d.under().sf(math.log(x))
 }
 
 /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-pub fn (d: LogNormal) quantile(p: f64) -> f64 => math.exp(d.under().quantile(p))
+pub fn (d: LogNormal) quantile(p: float) -> float => math.exp(d.under().quantile(p))
 
 /// The x where sf(x) = q; NaN for a q outside [0, 1].
-pub fn (d: LogNormal) quantile_sf(q: f64) -> f64 => math.exp(d.under().quantile_sf(q))
+pub fn (d: LogNormal) quantile_sf(q: float) -> float => math.exp(d.under().quantile_sf(q))
 
 /// The mean.
-pub fn (d: LogNormal) mean() -> f64 => math.exp(d.mu + 0.5 * d.sigma * d.sigma)
+pub fn (d: LogNormal) mean() -> float => math.exp(d.mu + 0.5 * d.sigma * d.sigma)
 
 /// The variance.
-pub fn (d: LogNormal) variance() -> f64 {
+pub fn (d: LogNormal) variance() -> float {
     let s2 = d.sigma * d.sigma
     return math.expm1(s2) * math.exp(2.0 * d.mu + s2)
 }
 
 /// A sample, drawn with r.
-pub fn (d: LogNormal) sample(r: mut random.Rng) -> f64 => math.exp(d.under().sample(&r))
+pub fn (d: LogNormal) sample(r: mut random.Rng) -> float => math.exp(d.under().sample(&r))
 
 /// n samples, drawn with r.
-pub fn (d: LogNormal) samples(r: mut random.Rng, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
+pub fn (d: LogNormal) samples(r: mut random.Rng, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
 }
@@ -230,71 +230,71 @@ pub fn (d: LogNormal) samples(r: mut random.Rng, n: int) -> List[f64] {
 /// The uniform distribution on [lo, hi].
 pub struct Uniform {
     /// The lower end.
-    pub lo: f64
+    pub lo: float
     /// The upper end.
-    pub hi: f64
+    pub hi: float
 }
 
 /// The uniform distribution; lo must be below hi and both finite.
-pub fn uniform(lo: f64, hi: f64) -> Uniform! {
+pub fn uniform(lo: float, hi: float) -> Uniform! {
     if !(lo > -math.inf() && lo < math.inf()) { return Err(bad("lo", lo)) }
     if !(hi > lo && hi < math.inf()) { return Err(bad("hi", hi)) }
     return Ok(Uniform{ lo: lo, hi: hi })
 }
 
 /// The probability density at x, 0 outside the support.
-pub fn (d: Uniform) pdf(x: f64) -> f64 {
+pub fn (d: Uniform) pdf(x: float) -> float {
     if x < d.lo || x > d.hi || math.is_nan(x) { return 0.0 }
     return 1.0 / (d.hi - d.lo)
 }
 
 /// The logarithm of the density at x, −∞ outside the support.
-pub fn (d: Uniform) log_pdf(x: f64) -> f64 {
+pub fn (d: Uniform) log_pdf(x: float) -> float {
     if x < d.lo || x > d.hi || math.is_nan(x) { return -math.inf() }
     return -math.log(d.hi - d.lo)
 }
 
 /// P(X ≤ x).
-pub fn (d: Uniform) cdf(x: f64) -> f64 {
+pub fn (d: Uniform) cdf(x: float) -> float {
     if x <= d.lo { return 0.0 }
     if x >= d.hi { return 1.0 }
     return (x - d.lo) / (d.hi - d.lo)
 }
 
 /// P(X > x), computed as itself rather than as 1 − cdf.
-pub fn (d: Uniform) sf(x: f64) -> f64 {
+pub fn (d: Uniform) sf(x: float) -> float {
     if x <= d.lo { return 1.0 }
     if x >= d.hi { return 0.0 }
     return (d.hi - x) / (d.hi - d.lo)
 }
 
 /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-pub fn (d: Uniform) quantile(p: f64) -> f64 {
+pub fn (d: Uniform) quantile(p: float) -> float {
     if !is_prob(p) { return math.nan() }
     return d.lo + p * (d.hi - d.lo)
 }
 
 /// The x where sf(x) = q; NaN for a q outside [0, 1].
-pub fn (d: Uniform) quantile_sf(q: f64) -> f64 {
+pub fn (d: Uniform) quantile_sf(q: float) -> float {
     if !is_prob(q) { return math.nan() }
     return d.hi - q * (d.hi - d.lo)
 }
 
 /// The mean.
-pub fn (d: Uniform) mean() -> f64 => 0.5 * (d.lo + d.hi)
+pub fn (d: Uniform) mean() -> float => 0.5 * (d.lo + d.hi)
 
 /// The variance.
-pub fn (d: Uniform) variance() -> f64 {
+pub fn (d: Uniform) variance() -> float {
     let w = d.hi - d.lo
     return w * w / 12.0
 }
 
 /// A sample, drawn with r.
-pub fn (d: Uniform) sample(r: mut random.Rng) -> f64 => d.lo + r.float() * (d.hi - d.lo)
+pub fn (d: Uniform) sample(r: mut random.Rng) -> float => d.lo + r.float() * (d.hi - d.lo)
 
 /// n samples, drawn with r.
-pub fn (d: Uniform) samples(r: mut random.Rng, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
+pub fn (d: Uniform) samples(r: mut random.Rng, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
 }
@@ -304,63 +304,63 @@ pub fn (d: Uniform) samples(r: mut random.Rng, n: int) -> List[f64] {
 /// The exponential distribution of the given rate, of mean 1/rate.
 pub struct Exponential {
     /// The rate, the reciprocal of the mean.
-    pub rate: f64
+    pub rate: float
 }
 
 /// The exponential distribution; rate must be positive and finite.
-pub fn exponential(rate: f64) -> Exponential! {
+pub fn exponential(rate: float) -> Exponential! {
     if !(rate > 0.0 && rate < math.inf()) { return Err(bad("rate", rate)) }
     return Ok(Exponential{ rate: rate })
 }
 
 /// The probability density at x, 0 outside the support.
-pub fn (d: Exponential) pdf(x: f64) -> f64 {
+pub fn (d: Exponential) pdf(x: float) -> float {
     if x < 0.0 || math.is_nan(x) { return 0.0 }
     return d.rate * math.exp(-d.rate * x)
 }
 
 /// The logarithm of the density at x, −∞ outside the support.
-pub fn (d: Exponential) log_pdf(x: f64) -> f64 {
+pub fn (d: Exponential) log_pdf(x: float) -> float {
     if x < 0.0 || math.is_nan(x) { return -math.inf() }
     return math.log(d.rate) - d.rate * x
 }
 
 /// P(X ≤ x).
-pub fn (d: Exponential) cdf(x: f64) -> f64 {
+pub fn (d: Exponential) cdf(x: float) -> float {
     if x <= 0.0 { return 0.0 }
     return -math.expm1(-d.rate * x)
 }
 
 /// P(X > x), computed as itself rather than as 1 − cdf.
-pub fn (d: Exponential) sf(x: f64) -> f64 {
+pub fn (d: Exponential) sf(x: float) -> float {
     if x <= 0.0 { return 1.0 }
     return math.exp(-d.rate * x)
 }
 
 /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-pub fn (d: Exponential) quantile(p: f64) -> f64 {
+pub fn (d: Exponential) quantile(p: float) -> float {
     if !is_prob(p) { return math.nan() }
     return -math.log1p(-p) / d.rate
 }
 
 /// The x where sf(x) = q; NaN for a q outside [0, 1].
-pub fn (d: Exponential) quantile_sf(q: f64) -> f64 {
+pub fn (d: Exponential) quantile_sf(q: float) -> float {
     if !is_prob(q) { return math.nan() }
     return -math.log(q) / d.rate
 }
 
 /// The mean.
-pub fn (d: Exponential) mean() -> f64 => 1.0 / d.rate
+pub fn (d: Exponential) mean() -> float => 1.0 / d.rate
 
 /// The variance.
-pub fn (d: Exponential) variance() -> f64 => 1.0 / (d.rate * d.rate)
+pub fn (d: Exponential) variance() -> float => 1.0 / (d.rate * d.rate)
 
 /// A sample, drawn with r.
-pub fn (d: Exponential) sample(r: mut random.Rng) -> f64 => -math.log(open01(&r)) / d.rate
+pub fn (d: Exponential) sample(r: mut random.Rng) -> float => -math.log(open01(&r)) / d.rate
 
 /// n samples, drawn with r.
-pub fn (d: Exponential) samples(r: mut random.Rng, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
+pub fn (d: Exponential) samples(r: mut random.Rng, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
 }
@@ -371,13 +371,13 @@ pub fn (d: Exponential) samples(r: mut random.Rng, n: int) -> List[f64] {
 /// x^(shape − 1)·e^(−x/scale) / (Γ(shape)·scale^shape).
 pub struct Gamma {
     /// The shape, k.
-    pub shape: f64
+    pub shape: float
     /// The scale, θ.
-    pub scale: f64
+    pub scale: float
 }
 
 /// The gamma distribution; shape and scale must be positive and finite.
-pub fn gamma(shape: f64, scale: f64) -> Gamma! {
+pub fn gamma(shape: float, scale: float) -> Gamma! {
     if !(shape > 0.0 && shape < math.inf()) { return Err(bad("shape", shape)) }
     if !(scale > 0.0 && scale < math.inf()) { return Err(bad("scale", scale)) }
     return Ok(Gamma{ shape: shape, scale: scale })
@@ -386,13 +386,13 @@ pub fn gamma(shape: f64, scale: f64) -> Gamma! {
 // The density is special.gamma_p_derivative, which keeps the digits
 // that e^((k − 1)·log y − y − log Γ(k)) would lose to its large terms.
 /// The probability density at x, 0 outside the support.
-pub fn (d: Gamma) pdf(x: f64) -> f64 {
+pub fn (d: Gamma) pdf(x: float) -> float {
     if x < 0.0 || math.is_nan(x) { return 0.0 }
     return special.gamma_p_derivative(d.shape, x / d.scale) / d.scale
 }
 
 /// The logarithm of the density at x, −∞ outside the support.
-pub fn (d: Gamma) log_pdf(x: f64) -> f64 {
+pub fn (d: Gamma) log_pdf(x: float) -> float {
     if x < 0.0 || math.is_nan(x) { return -math.inf() }
     let p = d.pdf(x)
     if p > 1.0e-300 && !math.is_inf(p) { return math.log(p) }
@@ -401,42 +401,42 @@ pub fn (d: Gamma) log_pdf(x: f64) -> f64 {
 }
 
 /// P(X ≤ x).
-pub fn (d: Gamma) cdf(x: f64) -> f64 {
+pub fn (d: Gamma) cdf(x: float) -> float {
     if x <= 0.0 { return 0.0 }
     return special.gamma_p(d.shape, x / d.scale)
 }
 
 /// P(X > x), computed as itself rather than as 1 − cdf.
-pub fn (d: Gamma) sf(x: f64) -> f64 {
+pub fn (d: Gamma) sf(x: float) -> float {
     if x <= 0.0 { return 1.0 }
     return special.gamma_q(d.shape, x / d.scale)
 }
 
 /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-pub fn (d: Gamma) quantile(p: f64) -> f64 => d.scale * special.gamma_p_inv(d.shape, p)
+pub fn (d: Gamma) quantile(p: float) -> float => d.scale * special.gamma_p_inv(d.shape, p)
 
 /// The x where sf(x) = q; NaN for a q outside [0, 1].
-pub fn (d: Gamma) quantile_sf(q: f64) -> f64 => d.scale * special.gamma_q_inv(d.shape, q)
+pub fn (d: Gamma) quantile_sf(q: float) -> float => d.scale * special.gamma_q_inv(d.shape, q)
 
 /// The mean.
-pub fn (d: Gamma) mean() -> f64 => d.shape * d.scale
+pub fn (d: Gamma) mean() -> float => d.shape * d.scale
 
 /// The variance.
-pub fn (d: Gamma) variance() -> f64 => d.shape * d.scale * d.scale
+pub fn (d: Gamma) variance() -> float => d.shape * d.scale * d.scale
 
 /// A sample, drawn with r.
-pub fn (d: Gamma) sample(r: mut random.Rng) -> f64 => d.scale * standard_gamma(&r, d.shape)
+pub fn (d: Gamma) sample(r: mut random.Rng) -> float => d.scale * standard_gamma(&r, d.shape)
 
 /// n samples, drawn with r.
-pub fn (d: Gamma) samples(r: mut random.Rng, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
+pub fn (d: Gamma) samples(r: mut random.Rng, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
 }
 
 // A gamma variate of the given shape and scale 1, by Marsaglia and
 // Tsang's method, and for a shape below 1 one of shape + 1 times U^(1/shape).
-fn standard_gamma(r: mut random.Rng, shape: f64) -> f64 {
+fn standard_gamma(r: mut random.Rng, shape: float) -> float {
     if shape < 1.0 {
         let g = standard_gamma(&r, shape + 1.0)
         return g * math.pow(open01(&r), 1.0 / shape)
@@ -460,13 +460,13 @@ fn standard_gamma(r: mut random.Rng, shape: f64) -> f64 {
 /// The beta distribution on [0, 1]: the density x^(a − 1)·(1 − x)^(b − 1)/B(a, b).
 pub struct Beta {
     /// The first shape, a.
-    pub a: f64
+    pub a: float
     /// The second shape, b.
-    pub b: f64
+    pub b: float
 }
 
 /// The beta distribution; a and b must be positive and finite.
-pub fn beta(a: f64, b: f64) -> Beta! {
+pub fn beta(a: float, b: float) -> Beta! {
     if !(a > 0.0 && a < math.inf()) { return Err(bad("a", a)) }
     if !(b > 0.0 && b < math.inf()) { return Err(bad("b", b)) }
     return Ok(Beta{ a: a, b: b })
@@ -475,13 +475,13 @@ pub fn beta(a: f64, b: f64) -> Beta! {
 // The density is special.beta_inc_derivative, for the same reason as
 // the gamma's.
 /// The probability density at x, 0 outside the support.
-pub fn (d: Beta) pdf(x: f64) -> f64 {
+pub fn (d: Beta) pdf(x: float) -> float {
     if x < 0.0 || x > 1.0 || math.is_nan(x) { return 0.0 }
     return special.beta_inc_derivative(d.a, d.b, x)
 }
 
 /// The logarithm of the density at x, −∞ outside the support.
-pub fn (d: Beta) log_pdf(x: f64) -> f64 {
+pub fn (d: Beta) log_pdf(x: float) -> float {
     if x < 0.0 || x > 1.0 || math.is_nan(x) { return -math.inf() }
     let p = d.pdf(x)
     if p > 1.0e-300 && !math.is_inf(p) { return math.log(p) }
@@ -489,24 +489,24 @@ pub fn (d: Beta) log_pdf(x: f64) -> f64 {
 }
 
 /// P(X ≤ x).
-pub fn (d: Beta) cdf(x: f64) -> f64 {
+pub fn (d: Beta) cdf(x: float) -> float {
     if x <= 0.0 { return 0.0 }
     if x >= 1.0 { return 1.0 }
     return special.beta_inc(d.a, d.b, x)
 }
 
 /// P(X > x), computed as itself rather than as 1 − cdf.
-pub fn (d: Beta) sf(x: f64) -> f64 {
+pub fn (d: Beta) sf(x: float) -> float {
     if x <= 0.0 { return 1.0 }
     if x >= 1.0 { return 0.0 }
     return special.beta_inc_c(d.a, d.b, x)
 }
 
 /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-pub fn (d: Beta) quantile(p: f64) -> f64 => special.beta_inc_inv(d.a, d.b, p)
+pub fn (d: Beta) quantile(p: float) -> float => special.beta_inc_inv(d.a, d.b, p)
 
 /// The x where sf(x) = q; NaN for a q outside [0, 1].
-pub fn (d: Beta) quantile_sf(q: f64) -> f64 {
+pub fn (d: Beta) quantile_sf(q: float) -> float {
     if !is_prob(q) { return math.nan() }
     // sf(x) = q is cdf(x) = 1 − q, exact for q above 1/2; below, sf(x) =
     // I_(1−x)(b, a) = q, and 1 − x is the small one.
@@ -515,24 +515,24 @@ pub fn (d: Beta) quantile_sf(q: f64) -> f64 {
 }
 
 /// The mean.
-pub fn (d: Beta) mean() -> f64 => d.a / (d.a + d.b)
+pub fn (d: Beta) mean() -> float => d.a / (d.a + d.b)
 
 /// The variance.
-pub fn (d: Beta) variance() -> f64 {
+pub fn (d: Beta) variance() -> float {
     let s = d.a + d.b
     return d.a * d.b / (s * s * (s + 1.0))
 }
 
 /// A sample, drawn with r.
-pub fn (d: Beta) sample(r: mut random.Rng) -> f64 {
+pub fn (d: Beta) sample(r: mut random.Rng) -> float {
     let x = standard_gamma(&r, d.a)
     let y = standard_gamma(&r, d.b)
     return x / (x + y)
 }
 
 /// n samples, drawn with r.
-pub fn (d: Beta) samples(r: mut random.Rng, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
+pub fn (d: Beta) samples(r: mut random.Rng, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
 }
@@ -543,11 +543,11 @@ pub fn (d: Beta) samples(r: mut random.Rng, n: int) -> List[f64] {
 /// shape k/2 and scale 2.
 pub struct ChiSquared {
     /// The degrees of freedom.
-    pub k: f64
+    pub k: float
 }
 
 /// The chi-squared distribution; k must be positive and finite.
-pub fn chi_squared(k: f64) -> ChiSquared! {
+pub fn chi_squared(k: float) -> ChiSquared! {
     if !(k > 0.0 && k < math.inf()) { return Err(bad("k", k)) }
     return Ok(ChiSquared{ k: k })
 }
@@ -555,35 +555,35 @@ pub fn chi_squared(k: f64) -> ChiSquared! {
 fn (d: ChiSquared) under() -> Gamma => Gamma{ shape: d.k / 2.0, scale: 2.0 }
 
 /// The probability density at x, 0 outside the support.
-pub fn (d: ChiSquared) pdf(x: f64) -> f64 => d.under().pdf(x)
+pub fn (d: ChiSquared) pdf(x: float) -> float => d.under().pdf(x)
 
 /// The logarithm of the density at x, −∞ outside the support.
-pub fn (d: ChiSquared) log_pdf(x: f64) -> f64 => d.under().log_pdf(x)
+pub fn (d: ChiSquared) log_pdf(x: float) -> float => d.under().log_pdf(x)
 
 /// P(X ≤ x).
-pub fn (d: ChiSquared) cdf(x: f64) -> f64 => d.under().cdf(x)
+pub fn (d: ChiSquared) cdf(x: float) -> float => d.under().cdf(x)
 
 /// P(X > x), computed as itself rather than as 1 − cdf.
-pub fn (d: ChiSquared) sf(x: f64) -> f64 => d.under().sf(x)
+pub fn (d: ChiSquared) sf(x: float) -> float => d.under().sf(x)
 
 /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-pub fn (d: ChiSquared) quantile(p: f64) -> f64 => d.under().quantile(p)
+pub fn (d: ChiSquared) quantile(p: float) -> float => d.under().quantile(p)
 
 /// The x where sf(x) = q; NaN for a q outside [0, 1].
-pub fn (d: ChiSquared) quantile_sf(q: f64) -> f64 => d.under().quantile_sf(q)
+pub fn (d: ChiSquared) quantile_sf(q: float) -> float => d.under().quantile_sf(q)
 
 /// The mean.
-pub fn (d: ChiSquared) mean() -> f64 => d.k
+pub fn (d: ChiSquared) mean() -> float => d.k
 
 /// The variance.
-pub fn (d: ChiSquared) variance() -> f64 => 2.0 * d.k
+pub fn (d: ChiSquared) variance() -> float => 2.0 * d.k
 
 /// A sample, drawn with r.
-pub fn (d: ChiSquared) sample(r: mut random.Rng) -> f64 => d.under().sample(&r)
+pub fn (d: ChiSquared) sample(r: mut random.Rng) -> float => d.under().sample(&r)
 
 /// n samples, drawn with r.
-pub fn (d: ChiSquared) samples(r: mut random.Rng, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
+pub fn (d: ChiSquared) samples(r: mut random.Rng, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
 }
@@ -593,20 +593,20 @@ pub fn (d: ChiSquared) samples(r: mut random.Rng, n: int) -> List[f64] {
 /// Student's t distribution of nu degrees of freedom.
 pub struct StudentT {
     /// The degrees of freedom, ν.
-    pub nu: f64
+    pub nu: float
 }
 
 /// Student's t distribution; nu must be positive and finite.
-pub fn student_t(nu: f64) -> StudentT! {
+pub fn student_t(nu: float) -> StudentT! {
     if !(nu > 0.0 && nu < math.inf()) { return Err(bad("nu", nu)) }
     return Ok(StudentT{ nu: nu })
 }
 
 /// The probability density at x, 0 outside the support.
-pub fn (d: StudentT) pdf(t: f64) -> f64 => math.exp(d.log_pdf(t))
+pub fn (d: StudentT) pdf(t: float) -> float => math.exp(d.log_pdf(t))
 
 /// The logarithm of the density at x, −∞ outside the support.
-pub fn (d: StudentT) log_pdf(t: f64) -> f64 {
+pub fn (d: StudentT) log_pdf(t: float) -> float {
     let n = d.nu
     return -special.lbeta(0.5 * n, 0.5) - 0.5 * math.log(n) - 0.5 * (n + 1.0) * math.log1p(t * t / n)
 }
@@ -615,7 +615,7 @@ pub fn (d: StudentT) log_pdf(t: f64) -> f64 {
 // the probability of |T| < |t|, and I_(ν/(ν+t²))(ν/2, 1/2) in the
 // tails, where it is twice the tail's.
 /// P(X ≤ x).
-pub fn (d: StudentT) cdf(t: f64) -> f64 {
+pub fn (d: StudentT) cdf(t: float) -> float {
     if math.is_nan(t) { return t }
     let n = d.nu
     let t2 = t * t
@@ -628,10 +628,10 @@ pub fn (d: StudentT) cdf(t: f64) -> f64 {
 }
 
 /// P(X > x), computed as itself rather than as 1 − cdf.
-pub fn (d: StudentT) sf(t: f64) -> f64 => d.cdf(-t)
+pub fn (d: StudentT) sf(t: float) -> float => d.cdf(-t)
 
 /// The x where cdf(x) = p; NaN for a p outside [0, 1].
-pub fn (d: StudentT) quantile(p: f64) -> f64 {
+pub fn (d: StudentT) quantile(p: float) -> float {
     if !is_prob(p) { return math.nan() }
     if p == 0.5 { return 0.0 }
     if p > 0.5 { return -d.quantile(1.0 - p) }
@@ -648,27 +648,27 @@ pub fn (d: StudentT) quantile(p: f64) -> f64 {
 }
 
 /// The x where sf(x) = q; NaN for a q outside [0, 1].
-pub fn (d: StudentT) quantile_sf(q: f64) -> f64 => -d.quantile(q)
+pub fn (d: StudentT) quantile_sf(q: float) -> float => -d.quantile(q)
 
 /// 0, or +∞ for ν ≤ 1, where it has no mean, as SciPy says.
-pub fn (d: StudentT) mean() -> f64 => if d.nu > 1.0 { 0.0 } else { math.inf() }
+pub fn (d: StudentT) mean() -> float => if d.nu > 1.0 { 0.0 } else { math.inf() }
 
 /// ν/(ν − 2), +∞ for 1 < ν ≤ 2 and NaN for ν ≤ 1.
-pub fn (d: StudentT) variance() -> f64 {
+pub fn (d: StudentT) variance() -> float {
     if d.nu > 2.0 { return d.nu / (d.nu - 2.0) }
     return if d.nu > 1.0 { math.inf() } else { math.nan() }
 }
 
 /// A sample, drawn with r.
-pub fn (d: StudentT) sample(r: mut random.Rng) -> f64 {
+pub fn (d: StudentT) sample(r: mut random.Rng) -> float {
     let z = r.gaussian()
     let v = 2.0 * standard_gamma(&r, 0.5 * d.nu)
     return z / math.sqrt(v / d.nu)
 }
 
 /// n samples, drawn with r.
-pub fn (d: StudentT) samples(r: mut random.Rng, n: int) -> List[f64] {
-    let mut out = List[f64].with_capacity(n)
+pub fn (d: StudentT) samples(r: mut random.Rng, n: int) -> List[float] {
+    let mut out = List[float].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
 }

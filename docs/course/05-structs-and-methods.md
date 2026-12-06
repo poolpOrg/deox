@@ -51,8 +51,6 @@ fn main() {
 - `{room}` in a string writes a struct with its fields, which is
   enough to see what a test compared. Two structs are equal, `==`,
   when their fields are.
-- `println` writes a line. From here on the course writes it where
-  the earlier chapters wrote `print`.
 
 Built and run, it prints:
 

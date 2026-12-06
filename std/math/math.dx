@@ -8,104 +8,104 @@
 
 /// The square root of x; NaN for a negative x. It keeps units: the
 /// root of an f64[m**2] is an f64[m], and of an f64 an f64.
-@noalloc @nopanic @noblock @realtime @builtin pub fn sqrt[U: unit](x: f64[U**2]) -> f64[U]
-/// x raised to the power y. pow(x, 0.0) is 1 for every x, and a
+@noalloc @nopanic @noblock @realtime @builtin pub fn sqrt[U: unit](x: float[U**2]) -> float[U]
+/// x to the power y. pow(x, 0.0) is 1 for every x, and a
 /// negative x with a y that is not a whole number gives NaN.
-@noalloc @nopanic @noblock @realtime @builtin pub fn pow(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn pow(x: float, y: float) -> float
 /// x without its sign. For an int, iabs.
-@noalloc @nopanic @noblock @realtime @builtin pub fn abs(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn abs(x: float) -> float
 /// The largest whole number not above x: floor(-2.7) is -3.
-@noalloc @nopanic @noblock @realtime @builtin pub fn floor(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn floor(x: float) -> float
 /// The smallest whole number not below x: ceil(-2.7) is -2.
-@noalloc @nopanic @noblock @realtime @builtin pub fn ceil(x: f64) -> f64
-/// The whole number nearest x, halves away from zero: round(2.5) is 3
-/// and round(-2.5) is -3.
-@noalloc @nopanic @noblock @realtime @builtin pub fn round(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn ceil(x: float) -> float
+/// The whole number nearest x, halves away from zero: round(-2.5) is
+/// -3.
+@noalloc @nopanic @noblock @realtime @builtin pub fn round(x: float) -> float
 /// The sine of x, x in radians.
-@noalloc @nopanic @noblock @realtime @builtin pub fn sin(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn sin(x: float) -> float
 /// The cosine of x, x in radians.
-@noalloc @nopanic @noblock @realtime @builtin pub fn cos(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn cos(x: float) -> float
 /// The tangent of x, x in radians.
-@noalloc @nopanic @noblock @realtime @builtin pub fn tan(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn tan(x: float) -> float
 /// The angle in radians of the point (x, y) from the positive x axis,
 /// within -pi..=pi. The first argument is y.
-@noalloc @nopanic @noblock @realtime @builtin pub fn atan2(y: f64, x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn atan2(y: float, x: float) -> float
 /// e raised to the power x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn exp(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn exp(x: float) -> float
 /// The natural logarithm of x; negative infinity for 0, NaN for a
 /// negative x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn log(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn log(x: float) -> float
 /// The base-2 logarithm of x; negative infinity for 0, NaN for a
 /// negative x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn log2(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn log2(x: float) -> float
 /// The smaller of x and y; when one is NaN, the other. For ints, imin.
-@noalloc @nopanic @noblock @realtime @builtin pub fn fmin(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn fmin(x: float, y: float) -> float
 /// The larger of x and y; when one is NaN, the other. For ints, imax.
-@noalloc @nopanic @noblock @realtime @builtin pub fn fmax(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn fmax(x: float, y: float) -> float
 /// x without its fraction, rounding toward zero: trunc(-2.7) is -2.
-@noalloc @nopanic @noblock @realtime @builtin pub fn trunc(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn trunc(x: float) -> float
 /// The cube root of x, defined for a negative x too: cbrt(-8.0) is -2.
-@noalloc @nopanic @noblock @realtime @builtin pub fn cbrt(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn cbrt(x: float) -> float
 /// The square root of x*x + y*y, computed without overflowing in the
 /// squares.
-@noalloc @nopanic @noblock @realtime @builtin pub fn hypot(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn hypot(x: float, y: float) -> float
 /// The remainder of x / y with the sign of x, as C's fmod; `%` is for integers.
-@noalloc @nopanic @noblock @realtime @builtin pub fn fmod(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn fmod(x: float, y: float) -> float
 /// x * y + z rounded once, as C's fma: the fused multiply-add, which
 /// `x * y + z` never is (SPEC §4.3), since that rounds twice.
-@noalloc @nopanic @noblock @realtime @builtin pub fn fma(x: f64, y: f64, z: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn fma(x: float, y: float, z: float) -> float
 /// The angle in radians whose sine is x, within -pi/2..=pi/2; NaN for
 /// x outside -1..=1.
-@noalloc @nopanic @noblock @realtime @builtin pub fn asin(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn asin(x: float) -> float
 /// The angle in radians whose cosine is x, within 0..=pi; NaN for x
 /// outside -1..=1.
-@noalloc @nopanic @noblock @realtime @builtin pub fn acos(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn acos(x: float) -> float
 /// The angle in radians whose tangent is x, within -pi/2..=pi/2.
-@noalloc @nopanic @noblock @realtime @builtin pub fn atan(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn atan(x: float) -> float
 /// The hyperbolic sine of x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn sinh(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn sinh(x: float) -> float
 /// The hyperbolic cosine of x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn cosh(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn cosh(x: float) -> float
 /// The hyperbolic tangent of x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn tanh(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn tanh(x: float) -> float
 /// The base-10 logarithm of x; negative infinity for 0, NaN for a
 /// negative x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn log10(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn log10(x: float) -> float
 /// 2 raised to the power x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn exp2(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn exp2(x: float) -> float
 /// The natural logarithm of 1 + x, accurate for an x near 0, where
 /// log(1.0 + x) loses the digits of x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn log1p(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn log1p(x: float) -> float
 /// e raised to the power x, less 1, accurate for an x near 0.
-@noalloc @nopanic @noblock @realtime @builtin pub fn expm1(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn expm1(x: float) -> float
 /// The inverse hyperbolic sine of x.
-@noalloc @nopanic @noblock @realtime @builtin pub fn asinh(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn asinh(x: float) -> float
 /// The inverse hyperbolic cosine of x, at least 0; NaN for x below 1.
-@noalloc @nopanic @noblock @realtime @builtin pub fn acosh(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn acosh(x: float) -> float
 /// The inverse hyperbolic tangent of x; an infinity for -1 and 1, NaN
 /// for x outside -1..=1.
-@noalloc @nopanic @noblock @realtime @builtin pub fn atanh(x: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn atanh(x: float) -> float
 /// x with the sign of y: copysign(2.0, -0.0) is -2. It reads the sign
 /// bit, so it tells -0.0 from 0.0 and works on a NaN.
-@noalloc @nopanic @noblock @realtime @builtin pub fn copysign(x: f64, y: f64) -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn copysign(x: float, y: float) -> float
 /// A not-a-number value. It is unequal to everything, itself included:
 /// test for one with is_nan.
-@noalloc @nopanic @noblock @realtime @builtin pub fn nan() -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn nan() -> float
 /// Positive infinity; 0.0 - inf() is the negative one.
-@noalloc @nopanic @noblock @realtime @builtin pub fn inf() -> f64
+@noalloc @nopanic @noblock @realtime @builtin pub fn inf() -> float
 /// The ratio of a circle's circumference to its diameter.
 pub let pi = 3.141592653589793
 /// The base of the natural logarithm.
 pub let e = 2.718281828459045
 
 /// Whether x is not a number.
-pub fn is_nan(x: f64) -> bool => x != x
+pub fn is_nan(x: float) -> bool => x != x
 
 /// Whether x is positive or negative infinity.
-pub fn is_inf(x: f64) -> bool => x == inf() || x == 0.0 - inf()
+pub fn is_inf(x: float) -> bool => x == inf() || x == 0.0 - inf()
 
 /// x held within lo..=hi.
-pub fn fclamp(x: f64, lo: f64, hi: f64) -> f64 => fmin(fmax(x, lo), hi)
+pub fn fclamp(x: float, lo: float, hi: float) -> float => fmin(fmax(x, lo), hi)
 
 // Integers.
 

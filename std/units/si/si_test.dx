@@ -4,9 +4,9 @@
 import "units"
 
 @test fn derived_units_are_their_definitions() {
-    let force: f64[N] = 2.0 * kg * 3.0 * m / (s * s)
-    let work: f64[J] = force * 4.0 * m
-    let power: f64[W] = work / (2.0 * s)
+    let force: float[N] = 2.0 * kg * 3.0 * m / (s * s)
+    let work: float[J] = force * 4.0 * m
+    let power: float[W] = work / (2.0 * s)
     assert(power == 12.0 * W)
     assert(units.name(force) == "kg*m/s**2")
     assert(units.name(power) == "kg*m**2/s**3")
@@ -14,20 +14,20 @@ import "units"
 }
 
 @test fn scales_are_rescaled_not_mixed() {
-    let d: f64[km] = 1.5
-    assert(f64[m].rescale(d) == 1500.0 * m)
-    let t: f64[h] = 2.0
-    assert(f64[min].rescale(t) == 120.0 * min)
-    let mass: f64[g] = 250.0
-    assert(f64[kg].rescale(mass) == 0.25 * kg)
+    let d: float[km] = 1.5
+    assert(float[m].rescale(d) == 1500.0 * m)
+    let t: float[h] = 2.0
+    assert(float[min].rescale(t) == 120.0 * min)
+    let mass: float[g] = 250.0
+    assert(float[kg].rescale(mass) == 0.25 * kg)
     assert(units.name(d) == "km")
 }
 
 @test fn constants_carry_their_units() {
-    let fall: f64[m] = 0.5 * g0 * (2.0 * s) * (2.0 * s)
+    let fall: float[m] = 0.5 * g0 * (2.0 * s) * (2.0 * s)
     assert(fall > 19.6 * m && fall < 19.7 * m)
     let year = 365.25 * 24.0 * 3600.0 * s
-    let ly: f64[m] = c * year
+    let ly: float[m] = c * year
     assert(ly > 9.46e15 * m && ly < 9.47e15 * m)
     assert(units.name(G) == "m**3/(kg*s**2)")
 }

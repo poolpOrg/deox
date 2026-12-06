@@ -88,7 +88,8 @@ for them (see the open questions).
 
 ### The tests that keep it true
 
-- The core's byte budget, `TestReferenceBudget`, at 50,000.
+- The core's byte budget, `TestReferenceBudget`, at 50,000 (52,000
+  while the page is being renamed: step 7).
 - A chapter's budget, and the reference test's other checks, run over
   every chapter: each `dx` block is compiled, each `dx fails=` block's
   error is the one the compiler prints, and each pointer to SPEC or
@@ -236,7 +237,8 @@ Each step is one pull request, with its tests.
    (`TestReferenceClosedSets`) told which attributes are taught in a
    chapter rather than the core.
 
-   *Done*, at 50,000 bytes rather than 45,000. Once the chapters were
+   *Done*, at 50,000 bytes rather than 45,000, and at 52,000 for the
+   time being (see the end of this paragraph). Once the chapters were
    written, what the core said of their features came to a few hundred
    bytes: their attributes, and a line each in the list of chapters.
    The rest of the core's 50,000 bytes is what every program uses, so
@@ -248,6 +250,16 @@ Each step is one pull request, with its tests.
    `@kernel` are taught in their chapters. `TestReferenceClosedSets`
    accepts an attribute named in code by a chapter rather than the
    core, and still requires the core to name every keyword.
+
+   **52,000 for now** (the user, 2026-12-06). Two renames are rewriting
+   the page's programs and signatures, `print` to `println` (#899) and
+   `f64` to `float` (#608 step 5e), and each adds bytes the page did
+   not choose: the first took it 81 over, and was fitted by cutting 82
+   bytes of the introduction (#942), which are back. The budget is
+   52,000 until both are done; then the page is trimmed once, on
+   purpose, with the cut shown to the user, and the budget returns to
+   50,000. The list of names always in scope gains `println` and
+   `eprintln`, and the contextual keywords `const`, which had no room.
 
 8. **#608 step 16 ticked.** The persona and site pages that point at
    the sketches for these features point at the chapters instead

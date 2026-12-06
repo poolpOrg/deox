@@ -46,9 +46,9 @@ pub fn nanoseconds(n: int) -> Duration => n as Duration
 /// The duration as a count of nanoseconds.
 pub fn (d: Duration) nanos() -> int => d as int
 /// The duration in minutes, with its fraction: 1.5 for 90 seconds.
-pub fn (d: Duration) minutes() -> f64 => d as f64 / 60000000000.0
+pub fn (d: Duration) minutes() -> float => d as float / 60000000000.0
 /// The duration in hours, with its fraction.
-pub fn (d: Duration) hours() -> f64 => d as f64 / 3600000000000.0
+pub fn (d: Duration) hours() -> float => d as float / 3600000000000.0
 
 /// A duration written as a signed sequence of numbers with units,
 /// such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
@@ -64,7 +64,7 @@ pub fn parse_duration(s: string) -> Duration? {
         let mut num = 0.0
         let mut digits = 0
         while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
-            num = num * 10.0 + (s[pos] - 48) as f64
+            num = num * 10.0 + (s[pos] - 48) as float
             pos += 1
             digits += 1
         }
@@ -72,7 +72,7 @@ pub fn parse_duration(s: string) -> Duration? {
             pos += 1
             let mut scale = 0.1
             while pos < s.len() && s[pos] >= 48 && s[pos] <= 57 {
-                num += (s[pos] - 48) as f64 * scale
+                num += (s[pos] - 48) as float * scale
                 scale /= 10.0
                 pos += 1
                 digits += 1
@@ -97,7 +97,7 @@ pub fn parse_duration(s: string) -> Duration? {
 pub fn (d: Duration) millis() -> int => d as int / 1000000
 
 /// The duration in seconds, with its fraction: 1.5 for 1500ms.
-pub fn (d: Duration) seconds() -> f64 => d as f64 / 1000000000.0
+pub fn (d: Duration) seconds() -> float => d as float / 1000000000.0
 
 /// 1h30m, 2m5s, 1.5s, 20ms, 300us or 7ns: hours, minutes and whole
 /// seconds from a minute up, three significant digits below; what an

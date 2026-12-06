@@ -55,7 +55,7 @@ fn counter() -> fn() -> int {
 @test fn numbers_take_the_element_type() {
     let xs = [u8][1, 255]
     assert(xs[1] == 255, "u8")
-    let fs = [f64][1, 2.5]
+    let fs = [float][1, 2.5]
     assert(fs[0] == 1.0 && fs[1] == 2.5, "f64")
     let s: Set[i16] = []{-1, 300}
     assert(s.contains(-1) && s.contains(300), "the type wanted")
