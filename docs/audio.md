@@ -471,13 +471,34 @@ thread is no task of the plug-in's.
    low-latency path where the device grants it. A device by name is
    `Unsupported` for now. A disconnected stream is closed and opened
    again by a thread of std's, with the same configuration and
-   `Render`. Tested by `stream_test_android.dx`, in
-   CI's emulator, once the Android job starts it with audio: an output
-   stream renders blocks until stopped, one stops when dropped, every
-   block has `Config.frames` frames, and a device by name is refused; the test also runs under
-   `deox test -effects`, so an allocation or a lock reached from the
-   callback aborts it. `TestAndroidExamples` keeps building the package
-   for both Android targets.
+   `Render`. Tested by `stream_test_android.dx`, in CI's emulator,
+   once the Android job starts it with audio: an output stream renders
+   blocks until stopped, one stops when dropped, every block has
+   `Config.frames` frames, and a device by name is refused; the test
+   also runs under `deox test -effects`, so an allocation or a lock
+   reached from the callback aborts it. `TestAndroidExamples` keeps
+   building the package for both Android targets.
+
+   *Written; its first run is CI's.* `aaudio_android.dx` declares the
+   part of `aaudio/AAudio.h` it calls, as `alsa_linux.dx` does ALSA's,
+   with AAudio's documented values for its constants. `output` builds a
+   stream of `f32`, shared, in low-latency mode, with `Config.frames`
+   frames per data callback, and starts it. The data callback copies out
+   of the last block rendered, as CoreAudio's does, and on its first
+   block records whether its thread is `SCHED_FIFO`. Stopping requests a
+   stop, waits up to a second for the stream to be stopped, and closes
+   it. The error callback hands a disconnected stream to a detached
+   thread of std's, which closes it and opens another with the same
+   rate, channels and frames on the same `Driver`; stopping waits for
+   such a thread first. The backend's state (the stream, its rate,
+   whether it is being reopened) is a `@c` struct in C's memory, freed
+   when the stream stops. Input and a device by name return
+   `Unsupported`, and `none_other.dx` no longer builds for Android.
+   `stream_test_android.dx` also checks that input is refused until
+   step 6. The package and its tests type-check for `android/amd64` and
+   `android/arm64`; this machine has no NDK to build them, so the
+   Android job, with the emulator started with audio, is where they
+   first run.
 
 6. **Input on Android through AAudio:** `input` opens an AAudio input
    stream and calls `Capture` with each block, as on Linux. Recording
