@@ -4,8 +4,8 @@
 fn main() {
     let a = [1, 2, 3, 4] as Simd[i32, 4]
     let b = Simd[i32, 4].splat(10)
-    print(f"{a + b} {a * b} {(a << 2) - a} {a.lt(b).count()}")
+    println(f"{a + b} {a * b} {(a << 2) - a} {a.lt(b).count()}")
     let xs = List.filled(8, 7 as u8)
     let v = Simd[u8, 8].load(xs[..], 0)
-    print(f"{Simd[u8, 8].wrapping_mul(v, v)} {v.reduce_sum()} {v.eq(v).all()}")
+    println(f"{Simd[u8, 8].wrapping_mul(v, v)} {v.reduce_sum()} {v.eq(v).all()}")
 }

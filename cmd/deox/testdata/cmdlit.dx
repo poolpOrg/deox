@@ -19,23 +19,23 @@ fn main() -> Result[(), Error] {
     process.command("printf '<%s>\n' --opt={x} {..args[2..]}").run()?
     // A pipe, the output kept, and a redirection to a file.
     let up = process.command("printf %s {x} | tr a-z A-Z").output()?
-    print(f"[{up}]")
+    println(f"[{up}]")
     let path = f"{os.temp_dir()}/cmdlit-{os.pid()}.txt"
     process.command("printf %s {x} > {path}").run()?
     process.command("cat {path}").run()?
-    print("")
+    println("")
     os.remove(path)?
     // A failing stage is the error, with the end of its standard error.
     match process.command("sh -c 'echo nope >&2; exit 3' 2>/dev/null | cat").run() {
-        Ok(_)  => print("no error")
-        Err(e) => print(e.message())
+        Ok(_)  => println("no error")
+        Err(e) => println(e.message())
     }
     match process.command("sh -c 'echo nope >&2; exit 3'").run() {
-        Ok(_)  => print("no error")
-        Err(e) => print(e.message())
+        Ok(_)  => println("no error")
+        Err(e) => println(e.message())
     }
     let sh = Shell{ name: "sh" }
-    print(sh.command("echo {x} 'y' \\ \"z\""))
-    print(sh.command("select {a b}"))
+    println(sh.command("echo {x} 'y' \\ \"z\""))
+    println(sh.command("select {a b}"))
     return Ok
 }

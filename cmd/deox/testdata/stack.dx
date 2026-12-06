@@ -60,30 +60,30 @@ fn main() {
     let mode = args.get(1) or ""
     let n = strings.parse_int(args.get(2) or "0") or 0
     if mode == "main" {
-        print(f"{down(n)}")
+        println(f"{down(n)}")
     } else if mode == "args" {
-        print(f"{deep(n, 1, 2, 3, 4, 5, 0.5, 0.25):.2f}")
+        println(f"{deep(n, 1, 2, 3, 4, 5, 0.5, 0.25):.2f}")
     } else if mode == "spawn" {
         let done = chan int()
         let d = done.copy()
         let g = task.group()
         g.start(fn() { d <- down(n) })
-        print(f"{<-done or -1}")
+        println(f"{<-done or -1}")
     } else if mode == "big" {
         // A task that asks for 64 MiB.
         let done = chan int()
         let d = done.copy()
         let g = task.group()
         g.start(fn() { d <- runtime.with_stack_get(64 << 20, fn() => down(n)) })
-        print(f"{<-done or -1}")
+        println(f"{<-done or -1}")
     } else if mode == "small" {
         // A request below the default gets the default.
-        print(f"{runtime.with_stack_get(1, fn() => down(n))}")
+        println(f"{runtime.with_stack_get(1, fn() => down(n))}")
     } else if mode == "borrow" {
         // The closure borrows a local of the frame that called it.
         let mut out = [int][]
         runtime.with_stack(32 << 20, fn() { out.push(down(n)) })
-        print(f"{out.get(0) or -1} {down(100)}")
+        println(f"{out.get(0) or -1} {down(100)}")
     } else if mode == "park" {
         // The task waits on a channel while it runs on the other stack,
         // and is resumed there, on whichever thread takes it.
@@ -103,7 +103,7 @@ fn main() {
             for v in work { sum += v + down(n) }
             return sum
         })
-        print(f"{total}")
+        println(f"{total}")
     } else if mode == "mixed" {
         // n rounds; the mapping is measured once the pools are warm and
         // again at the end.
@@ -111,7 +111,7 @@ fn main() {
         for _ in 0..8 { sum += round(64, 8000) }
         let warm = mapped_pages()
         for _ in 0..n { sum += round(64, 8000) }
-        print(f"{sum} {warm} {mapped_pages()}")
+        println(f"{sum} {warm} {mapped_pages()}")
     } else {
         eprint("usage: stack main|args|spawn|big|small|borrow|park|mixed N")
         os.exit(2)
