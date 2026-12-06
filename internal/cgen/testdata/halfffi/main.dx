@@ -21,13 +21,13 @@ fn neg(x: bf16, y: f32) -> bf16 => -x + y as bf16
 fn main() {
     unsafe {
         let s = Half_Scale(0.1, 3.0)
-        print(f"scale {s} {f16.to_bits(s):x}")
+        println(f"scale {s} {f16.to_bits(s):x}")
         let m = Half_Mix(1.5, 0.25, 4 as ffi.c_int, 0.125)
-        print(f"mix {m} {bf16.to_bits(m):x}")
+        println(f"mix {m} {bf16.to_bits(m):x}")
         let n = Half_Many(1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.5, 2.0)
-        print(f"many {n}")
+        println(f"many {n}")
         let a = Half_Apply(blend, 3.0)
-        print(f"apply {a}")
-        print(f"exports {Half_CallExports()}")
+        println(f"apply {a}")
+        println(f"exports {Half_CallExports()}")
     }
 }

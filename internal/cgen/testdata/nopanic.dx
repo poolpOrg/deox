@@ -50,8 +50,8 @@ fn huge(seed: u64) -> u64 {
 fn main() {
     let mut f = Biquad{ b0: 0.5, b1: 0.25, b2: 0.125, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
     let mut buf: [4]f32 = [1.0, 2.0, 3.0, 4.0]
-    print(f"{mix(&f, &buf[..])}")
+    println(f"{mix(&f, &buf[..])}")
     let big = runtime.with_stack_get(16 << 20, fn() => huge(3))
-    print(f"{big}")
-    print(f"{runtime.with_stack_get(256 << 10, fn() => huge(5))}")
+    println(f"{big}")
+    println(f"{runtime.with_stack_get(256 << 10, fn() => huge(5))}")
 }
