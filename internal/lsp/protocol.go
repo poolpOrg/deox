@@ -24,10 +24,19 @@ type Location struct {
 
 // Diagnostic is one error shown in the editor.
 type Diagnostic struct {
-	Range    Range  `json:"range"`
-	Severity int    `json:"severity"`
-	Source   string `json:"source"`
-	Message  string `json:"message"`
+	Range    Range `json:"range"`
+	Severity int   `json:"severity"`
+	// Code names the chapter of the reference the error links to, and
+	// CodeDescription is where it is read (docs/core-and-chapters.md).
+	Code            string           `json:"code,omitempty"`
+	CodeDescription *CodeDescription `json:"codeDescription,omitempty"`
+	Source          string           `json:"source"`
+	Message         string           `json:"message"`
+}
+
+// CodeDescription is a link an editor shows with a diagnostic.
+type CodeDescription struct {
+	Href string `json:"href"`
 }
 
 // PublishDiagnosticsParams is the payload of
