@@ -2,7 +2,7 @@
 
 @test fn panics() {
     let xs = [int][]
-    let i: size = 3
+    let i: int = 3
     print(f"{xs[i]}")
 }
 
