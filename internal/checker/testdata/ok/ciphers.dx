@@ -18,8 +18,8 @@ fn count(from: int, n: int) -> string {
 
 fn show(what: string, r: Result[string, aead.Error]) {
     match r {
-        Ok(out) => print(f"{what}: {hex.encode(out)}")
-        Err(e)  => print(f"{what}: {e.message()}")
+        Ok(out) => println(f"{what}: {hex.encode(out)}")
+        Err(e)  => println(f"{what}: {e.message()}")
     }
 }
 
@@ -29,22 +29,22 @@ fn main() -> Result[(), Error] {
     // RFC 8439 §2.3.2, the block function, and §2.6.2, the Poly1305 key
     // that is the start of block 0.
     let block = chacha20.block(count(0, 32), hex.decode("000000090000004a00000000") or "", 1) or ""
-    print(hex.encode(block))
+    println(hex.encode(block))
     let key = count(0x80, 32)
     let one_time = chacha20.block(key, hex.decode("000000000001020304050607") or "", 0) or ""
-    print(hex.encode(one_time[..32]))
-    print(hex.encode(poly1305.sum(one_time[..32], text) or ""))
+    println(hex.encode(one_time[..32]))
+    println(hex.encode(poly1305.sum(one_time[..32], text) or ""))
     match chacha20.xor(key, "short", 0, text) {
-        Ok(_)  => print("a five-byte nonce went through")
-        Err(e) => print(e.message())
+        Ok(_)  => println("a five-byte nonce went through")
+        Err(e) => println(e.message())
     }
 
     // §2.8.2, the AEAD, and the same message under XChaCha20.
     let nonce = hex.decode("070000004041424344454647") or ""
     let header = hex.decode("50515253c0c1c2c3c4c5c6c7") or ""
     let sealed = chacha20poly1305.seal(key, nonce, text, header)?
-    print(hex.encode(sealed))
-    print(chacha20poly1305.open(key, nonce, sealed, header)?)
+    println(hex.encode(sealed))
+    println(chacha20poly1305.open(key, nonce, sealed, header)?)
     show("another header", chacha20poly1305.open(key, nonce, sealed, "other"))
     show("a short key", chacha20poly1305.seal("short", nonce, text, header))
     show("half a tag", chacha20poly1305.open(key, nonce, sealed[..8], header))
@@ -52,15 +52,15 @@ fn main() -> Result[(), Error] {
 
     // AES: one block of FIPS 197, then CTR and CBC over the text.
     let c = aes.new(count(0, 32)) or panic("a 32-byte key")
-    print(hex.encode(c.encrypt_block(hex.decode("00112233445566778899aabbccddeeff") or "") or ""))
+    println(hex.encode(c.encrypt_block(hex.decode("00112233445566778899aabbccddeeff") or "") or ""))
     let iv = count(0xf0, 16)
-    print(hex.encode(c.ctr(iv, text[..40]) or ""))
+    println(hex.encode(c.ctr(iv, text[..40]) or ""))
     let cbc = c.cbc_encrypt(iv, text[..40]) or ""
-    print(hex.encode(cbc))
-    print(c.cbc_decrypt(iv, cbc) or "")
+    println(hex.encode(cbc))
+    println(c.cbc_decrypt(iv, cbc) or "")
     match c.cbc_decrypt(iv, cbc[..32]) {
-        Ok(_)  => print("a ciphertext without its last block went through")
-        Err(e) => print(e.message())
+        Ok(_)  => println("a ciphertext without its last block went through")
+        Err(e) => println(e.message())
     }
 
     // AES-GCM, with each key size.
@@ -81,7 +81,7 @@ fn main() -> Result[(), Error] {
         let k = count(1, a.key_size as int)
         let n = count(2, a.nonce_size as int)
         let s = a.seal(k, n, "hello", "")?
-        print(f"{a.name}: key {a.key_size}, nonce {a.nonce_size}, +{a.overhead}: {hex.encode(s)} {a.open(k, n, s, "")?}")
+        println(f"{a.name}: key {a.key_size}, nonce {a.nonce_size}, +{a.overhead}: {hex.encode(s)} {a.open(k, n, s, "")?}")
     }
     return Ok(())
 }

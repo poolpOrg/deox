@@ -23,31 +23,31 @@ fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {
 }
 
 fn main() -> Result[(), io.Error] {
-    print(blake3.hex_sum(""))
-    print(blake3.hex_sum("abc"))
+    println(blake3.hex_sum(""))
+    println(blake3.hex_sum("abc"))
     let key = "whats the Elvish word for friend"
     match blake3.keyed(key, "abc") {
-        Ok(tag) => print(hex.encode(tag))
-        Err(e)  => print(e.message())
+        Ok(tag) => println(hex.encode(tag))
+        Err(e)  => println(e.message())
     }
     match blake3.keyed("too short", "abc") {
-        Ok(tag) => print(hex.encode(tag))
-        Err(e)  => print(e.message())
+        Ok(tag) => println(hex.encode(tag))
+        Err(e)  => println(e.message())
     }
-    print(hex.encode(blake3.derive_key("example.com 2026 session key", "abc")))
+    println(hex.encode(blake3.derive_key("example.com 2026 session key", "abc")))
 
     let data = input(102400)
     let mut h = blake3.new()
     feed(&h, data[..2049])?
-    print(hex.encode(h.sum_len(40)))
+    println(hex.encode(h.sum_len(40)))
     feed(&h, data[2049..])?
-    print(f"{h.hex_sum()} {h.sum() == blake3.sum(data)}")
+    println(f"{h.hex_sum()} {h.sum() == blake3.sum(data)}")
 
     let mut abc = blake3.new()
     abc.update("abc")
     let mut out = abc.xof()
     let head = out.take(7) + out.take(25)
     out.seek(1 << 40)
-    print(f"{head == abc.sum()} {out.position()} {hex.encode(out.take(40))}")
+    println(f"{head == abc.sum()} {out.position()} {hex.encode(out.take(40))}")
     return Ok(())
 }

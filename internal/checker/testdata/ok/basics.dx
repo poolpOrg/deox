@@ -65,11 +65,11 @@ fn values() {
     let flag = n > 1.0 && label.len() > 0
     let bits = (1 << 4) | 0xf0 ^ ~0
     let s = f"{p.x} and {label} and {flag} and {bits}"
-    print(s)
+    println(s)
 }
 
 fn main() {
     values()
-    print(classify(200))
+    println(classify(200))
     discard loops(3)
 }

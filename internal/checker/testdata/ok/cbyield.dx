@@ -40,8 +40,8 @@ fn main() {
     tasks.start(fn() { mark(d) })
     let mut xs: [8]ffi.c_int = [3, 1, 2, 8, 5, 7, 4, 6]
     unsafe { qsort(ffi.as_void[ffi.c_int](&xs[0]), 8, 4, cmp) }
-    print(f"inside the callbacks: {inside}")
+    println(f"inside the callbacks: {inside}")
     done.wait()
-    print(f"after the wait: {ran}")
-    print(f"{xs[0] as int} {xs[1] as int} {xs[6] as int} {xs[7] as int}")
+    println(f"after the wait: {ran}")
+    println(f"{xs[0] as int} {xs[1] as int} {xs[6] as int} {xs[7] as int}")
 }

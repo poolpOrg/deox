@@ -28,7 +28,7 @@ fn bump(xs: mut List[int], n: int) {
 fn show(name: string, xs: List[int]) {
     let mut out = f"{name}:"
     for x in xs { out = f"{out} {x}" }
-    print(out)
+    println(out)
 }
 
 fn showm(name: string, m: Map[string, int]) {
@@ -36,7 +36,7 @@ fn showm(name: string, m: Map[string, int]) {
     ks.sort(fn(a, b) { return a < b })
     let mut out = f"{name}:"
     for k in ks { out = f"{out} {k}={m[k]}" }
-    print(out)
+    println(out)
 }
 
 fn lists() {
@@ -81,12 +81,12 @@ fn lists() {
     let mut by = Box{ xs: bx.xs.copy() }
     by.xs[0] = "changed"
     by.xs.push("z")
-    print(f"{bx.xs[0]} {bx.xs.len()} {by.xs[0]} {by.xs.len()}")
+    println(f"{bx.xs[0]} {bx.xs.len()} {by.xs[0]} {by.xs.len()}")
     let mut grid = [List[int]][[int][1], [int][2]]
     let grid2 = grid.copy()
     grid[0].push(5)
     grid[1][0] = 6
-    print(f"{grid[0].len()} {grid2[0].len()} {grid[1][0]} {grid2[1][0]}")
+    println(f"{grid[0].len()} {grid2[0].len()} {grid[1][0]} {grid2[1][0]}")
 }
 
 fn maps() {
@@ -111,17 +111,17 @@ fn maps() {
     let mut big = a.copy()
     for i in 0..100 { big.insert(f"k{i}", i) }
     showm("a4", a)
-    print(f"big {big.len()}")
+    println(f"big {big.len()}")
     let mut s = [int]{}
     let _ = s.insert(1)
     let mut t = s.copy()
     let _ = t.insert(2)
-    print(f"sets {s.len()} {t.len()}")
+    println(f"sets {s.len()} {t.len()}")
     let mut nested = [string, List[int]]{}
     nested.insert("a", [int][1])
     let n2 = nested.copy()
     nested["a"].push(2)
-    print(f"nested {nested["a"].len()} {n2["a"].len()}")
+    println(f"nested {nested["a"].len()} {n2["a"].len()}")
 }
 
 // A list of handles the collector traces is copied whole, never
@@ -137,11 +137,11 @@ fn cycles() {
     let mut more = nodes.copy()
     more.push(ref mut Node{ value: 99, next: None })
     runtime.collect_cycles()
-    print(f"cycles {nodes.len()} {more.len()} {runtime.live_boxes()}")
+    println(f"cycles {nodes.len()} {more.len()} {runtime.live_boxes()}")
     more.clear()
     nodes.clear()
     runtime.collect_cycles()
-    print(f"cycles {runtime.live_boxes()}")
+    println(f"cycles {runtime.live_boxes()}")
 }
 
 // Loops test a list's count once, before them, when nothing in them

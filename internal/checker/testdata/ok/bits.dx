@@ -68,8 +68,8 @@ fn main() {
     map(&table, 1, 0x7654_3000)
     table[2].frame = 0xff_ffff_ffff
     table[2].mode = Mode.Both
-    print(f"{table[1].present} {table[1].writable} {table[1].frame} {table[1].bits()} {table[1].mapped()} {table[0].mapped()}")
-    print(f"{table[2].frame} {table[2].bits()} {table[2].mode == Mode.Both}")
+    println(f"{table[1].present} {table[1].writable} {table[1].frame} {table[1].bits()} {table[1].mapped()} {table[0].mapped()}")
+    println(f"{table[2].frame} {table[2].bits()} {table[2].mode == Mode.Both}")
 
     // Bits a device set in the gaps are kept by every write, and are
     // part of equality.
@@ -77,39 +77,39 @@ fn main() {
     flip(&e)
     flip(&e)
     e.pair = Nibbles{ lo: 9, hi: -8 }
-    print(f"{e.user} {e.avail} {e.bits()} {e.pair.lo} {e.pair.hi} {e.pair.bits()}")
+    println(f"{e.user} {e.avail} {e.bits()} {e.pair.lo} {e.pair.hi} {e.pair.bits()}")
     let same = Pte.from_bits(e.bits())
-    print(f"{same == e} {Pte.from_bits(e.bits() ^ (1 << 3)) == e}")
+    println(f"{same == e} {Pte.from_bits(e.bits() ^ (1 << 3)) == e}")
 
     let lit = Pte{ present: true, writable: false, user: true, avail: 7, frame: 1, mode: Mode.Read, pair: Nibbles{ lo: 0, hi: -1 }, no_execute: true }
-    print(f"{lit.bits()} {lit.pair.hi} {lit.mode == Mode.Read}")
+    println(f"{lit.bits()} {lit.pair.hi} {lit.mode == Mode.Read}")
 
     let mut n = Nibbles.from_bits(0x80)
-    print(f"{n.hi} {n.lo}")
+    println(f"{n.hi} {n.lo}")
     n.hi = 7
     n.lo = 15
-    print(f"{n.hi} {n.lo} {n.bits()}")
+    println(f"{n.hi} {n.lo} {n.bits()}")
     n.swap()
-    print(f"{n.hi} {n.lo} {n.bits()}")
+    println(f"{n.hi} {n.lo} {n.bits()}")
 
     let mut w = Wide{ low: 1 << 99, delta: -67108864, flag: true }
-    print(f"{w.low} {w.delta} {w.flag}")
+    println(f"{w.low} {w.delta} {w.flag}")
     w.delta = 67108863
     w.low -= 1
-    print(f"{w.delta} {w.low} {w.bits() >> 100}")
+    println(f"{w.delta} {w.low} {w.bits() >> 100}")
 
     let r = ref mut lit.copy()
     r.frame = 0x1234
-    print(f"{r.frame} {r.present}")
+    println(f"{r.frame} {r.present}")
 
     let mut slot = Slot{ entry: Pte.from_bits(0), count: 2 }
     slot.entry.frame = 5
     unsafe {
         let p: *mut Slot = &slot
         p.entry.writable = true
-        print(f"{p.entry.frame} {p.entry.writable} {slot.count}")
+        println(f"{p.entry.frame} {p.entry.writable} {slot.count}")
     }
     let mut t = Table{ name: "root", first: Pte.from_bits(1) }
     t.first.no_execute = true
-    print(f"{t.name} {t.first.present} {t.first.no_execute} {t.first.bits()}")
+    println(f"{t.name} {t.first.present} {t.first.no_execute} {t.first.bits()}")
 }

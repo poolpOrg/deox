@@ -17,7 +17,7 @@ fn main() {
     let doubled = xs.map(fn(x) => x * 2)
     let mut line = ""
     for d in doubled { line.push(f"{d} ") }
-    print(line)
+    println(line)
 
     let mut m = [string, int]{}
     m.insert("a", 1)
@@ -25,12 +25,12 @@ fn main() {
     m.insert("a", 3)
     let a = m.get("a") or 0
     let c = m.get("c") or -1
-    print(f"{a} {c} {m.len()}")
+    println(f"{a} {c} {m.len()}")
 
     let mut big = [int, string]{}
     for i in 0..1000 { big.insert(i, f"v{i}") }
     let hit = big.get(777) or "none"
-    print(f"{big.len()} {hit}")
+    println(f"{big.len()} {hit}")
 
     let p = P{ x: 1, y: 2 }
     let q = P{ x: 1, y: 2 }
@@ -38,10 +38,10 @@ fn main() {
     let diff = p != q
     let pair = (1, "x") == (1, "x")
     let opt = Some(2) == Some(2)
-    print(f"{same} {diff} {pair} {opt} {limit} {greeting}")
+    println(f"{same} {diff} {pair} {opt} {limit} {greeting}")
     counter += limit
     counter += 1
-    print(f"{counter}")
+    println(f"{counter}")
 
     let mut names = [string][]
     names.push("pear")
@@ -49,5 +49,5 @@ fn main() {
     names.push("fig")
     names.sort(fn(a, b) => a < b)
     let first = names.get(0) or "?"
-    print(f"{first} {names.len()}")
+    println(f"{first} {names.len()}")
 }
