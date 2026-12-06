@@ -53,7 +53,7 @@ fn point(x: []f64) -> string {
 }
 
 fn one(x: f64) -> List[f64] {
-    let mut l = List[f64]()
+    let mut l = [f64][]
     l.push(x)
     return l
 }

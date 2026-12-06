@@ -54,7 +54,7 @@ pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Mat
     let nr = a.nr
     let nc = a.nc
     let mut m = a.es.copy()
-    let mut pivots = List[int]()
+    let mut pivots = [int][]
     let mut r: int = 0
     for c in 0..nc {
         if r == nr { break }
@@ -97,7 +97,7 @@ pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -> int 
 /// column rank.
 pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) -> List[Matrix[T]] {
     let (r, pivots) = rref(a)
-    let mut out = List[Matrix[T]]()
+    let mut out = [Matrix[T]][]
     let mut next: int = 0
     for f in 0..a.nc {
         if next < pivots.len() && pivots[next] == f {
