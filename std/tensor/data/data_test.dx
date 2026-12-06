@@ -1,0 +1,258 @@
+// The batches of a dataset: their order from a seed, every example
+// once an epoch, the short last batch, what a frame gives and what it
+// refuses, and a perceptron trained from a CSV file's rows.
+
+import "frame"
+import "io"
+import "math/random"
+import "tensor"
+import "tensor/grad"
+
+fn must[T](r: own Result[T, Error]) -> T {
+    match own r {
+        Ok(v)  => return v
+        Err(e) => panic(e.message())
+    }
+}
+
+fn refusal[T](r: own Result[T, Error]) -> string {
+    match own r {
+        Ok(_)  => return "accepted"
+        Err(e) => return e.message()
+    }
+}
+
+// n examples: features [n, 2], i and 10 i, and labels [n], 100 + i.
+fn numbered(n: int) -> (tensor.Tensor[f32], tensor.Tensor[f32]) {
+    let mut xs = [f32][]
+    let mut ys = [f32][]
+    for i in 0..n {
+        xs.push(i as f32)
+        xs.push((10 * i) as f32)
+        ys.push((100 + i) as f32)
+    }
+    return (tensor.from_list(xs, [n, 2]), tensor.from_list(ys, [n]))
+}
+
+// The examples an epoch gives, in order, by the number each carries;
+// every batch is checked to hold whole rows, and its labels the rows'.
+fn epoch(l: mut Loader[f32], sizes: mut List[int]) -> List[int] {
+    let mut seen = [int][]
+    while let Some((x, y)) = l.next() {
+        let b = y.len()
+        assert(x.shape_text() == f"[{b}, 2]" && y.shape_text() == f"[{b}]", f"a batch of {x.shape_text()} and {y.shape_text()}")
+        sizes.push(b)
+        for k in 0..b {
+            let i = x.data()[2 * k] as int
+            assert(x.data()[2 * k + 1] == (10 * i) as f32, "a row keeps its second feature")
+            assert(y.data()[k] == (100 + i) as f32, "a row keeps its label")
+            seen.push(i)
+        }
+    }
+    return seen
+}
+
+@test fn batches_in_the_datasets_order() {
+    let (xs, ys) = numbered(10)
+    let mut l = must(loader(xs, ys, 4))
+    assert(l.len() == 10 && l.batches() == 3, f"{l.len()} examples in {l.batches()} batches")
+    let mut sizes = [int][]
+    let seen = epoch(&l, &sizes)
+    assert(sizes.len() == 3 && sizes[0] == 4 && sizes[1] == 4 && sizes[2] == 2, "batches of 4, 4 and 2")
+    for i in 0..10 { assert(seen[i] == i, f"example {i} is {seen[i]}") }
+    assert(l.next() == None, "the epoch is over")
+    l.restart()
+    let mut again = [int][]
+    let second = epoch(&l, &again)
+    assert(second.len() == 10 && second[0] == 0 && second[9] == 9, "restart gives the same epoch")
+
+    l.drop_last()
+    l.restart()
+    let mut kept = [int][]
+    let short = epoch(&l, &kept)
+    assert(l.batches() == 2 && kept.len() == 2 && short.len() == 8, f"drop_last: {kept.len()} batches, {short.len()} examples")
+
+    // A whole number of batches drops nothing.
+    let (xs8, ys8) = numbered(8)
+    let mut even = must(loader(xs8, ys8, 4))
+    even.drop_last()
+    let mut s8 = [int][]
+    assert(epoch(&even, &s8).len() == 8 && even.batches() == 2, "eight examples in two batches of four")
+}
+
+@test fn a_seed_gives_its_order() {
+    let (xs, ys) = numbered(50)
+    let mut a = must(loader(xs, ys, 8))
+    let mut b = must(loader(xs, ys, 8))
+    let mut c = must(loader(xs, ys, 8))
+    let mut ra = random.seed(7)
+    let mut rb = random.seed(7)
+    let mut rc = random.seed(8)
+    let mut sizes = [int][]
+    for round in 0..3 {
+        a.shuffle(&ra)
+        b.shuffle(&rb)
+        c.shuffle(&rc)
+        let ea = epoch(&a, &sizes)
+        let eb = epoch(&b, &sizes)
+        let ec = epoch(&c, &sizes)
+        let mut same = true
+        let mut differs = false
+        let mut in_place = 0
+        let mut count = [int][]
+        for _ in 0..50 { count.push(0) }
+        for i in 0..50 {
+            if ea[i] != eb[i] { same = false }
+            if ea[i] != ec[i] { differs = true }
+            if ea[i] == i { in_place += 1 }
+            count[ea[i]] += 1
+        }
+        assert(same, f"epoch {round}: one seed, two orders")
+        assert(differs, f"epoch {round}: two seeds, one order")
+        assert(in_place < 25, f"epoch {round}: {in_place} of 50 examples where they were")
+        for i in 0..50 { assert(count[i] == 1, f"epoch {round}: example {i} was given {count[i]} times") }
+    }
+    // Each epoch has an order of its own: the second is not the first.
+    let mut r = random.seed(7)
+    let mut d = must(loader(xs, ys, 8))
+    d.shuffle(&r)
+    let first = epoch(&d, &sizes)
+    d.shuffle(&r)
+    let second = epoch(&d, &sizes)
+    let mut moved = false
+    for i in 0..50 {
+        if first[i] != second[i] { moved = true }
+    }
+    assert(moved, "a second shuffle gives another order")
+    assert(d.order().len() == 50 && d.order()[0] == second[0], "order() is the epoch's")
+}
+
+@test fn rows_of_any_rank() {
+    let xs = tensor.from[f64]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0], [
+        3,
+        2,
+        2,
+    ])
+    let ys = tensor.from[f64]([0.0, 1.0, 1.0, 0.0, 0.5, 0.5], [3, 2])
+    let mut l = must(loader(xs, ys, 2))
+    let (x, y) = l.next() or panic("no batch")
+    assert(x.shape_text() == "[2, 2, 2]" && y.shape_text() == "[2, 2]", f"{x.shape_text()} and {y.shape_text()}")
+    assert(x.data()[7] == 8.0 && y.data()[3] == 0.0, "the first two examples")
+    let (x2, y2) = l.next() or panic("no second batch")
+    assert(x2.shape_text() == "[1, 2, 2]" && x2.data()[0] == 9.0 && y2.data()[1] == 0.5, "the last one")
+    let cls = classes(tensor.from[f32]([0.0, 2.0, 1.0, 2.9999], [4, 1]))
+    assert(cls.len() == 4 && cls[0] == 0 && cls[1] == 2 && cls[2] == 1 && cls[3] == 3, "classes rounds to the nearest")
+}
+
+@test fn what_is_not_a_dataset_is_refused() {
+    let (xs, ys) = numbered(4)
+    let (_, ys5) = numbered(5)
+    assert(refusal(loader(xs, ys5, 2)) == "data: 4 examples of features, [4, 2], and 5 of labels, [5]", refusal(loader(xs, ys5, 2)))
+    assert(refusal(loader(xs, ys, 0)) == "data: a batch of 0 examples: a batch has at least one", refusal(loader(xs, ys, 0)))
+    let scalar = tensor.from[f32]([1.0], [])
+    assert(refusal(loader(scalar, ys, 1)) == "data: the features are [] and the labels [4]: the first axis of each is the examples", refusal(loader(scalar, ys, 1)))
+    // More in a batch than there are: one short batch, or none.
+    let mut big = must(loader(xs, ys, 9))
+    let mut sizes = [int][]
+    assert(epoch(&big, &sizes).len() == 4 && big.batches() == 1, "a batch larger than the dataset is the dataset")
+    big.drop_last()
+    big.restart()
+    assert(big.next() == None && big.batches() == 0, "and is dropped when short batches are")
+}
+
+fn table(text: string) -> frame.Frame {
+    match frame.read_csv_infer(io.string_reader(text)) {
+        Ok(f)  => return f
+        Err(e) => panic(e.message())
+    }
+}
+
+@test fn a_frame_gives_a_dataset() {
+    let f = table("width,height,heavy,name,class\n1.5,2,true,a,0\n2.5,4,false,b,1\n3.5,6,true,c,1\n")
+    let (xs, ys) = must(from_frame[f32](f, ["width", "height", "heavy"], "class"))
+    assert(xs.shape_text() == "[3, 3]" && ys.shape_text() == "[3]", f"{xs.shape_text()} and {ys.shape_text()}")
+    let want: List[f32] = [1.5, 2.0, 1.0, 2.5, 4.0, 0.0, 3.5, 6.0, 1.0]
+    for i in 0..9 { assert(xs.data()[i] == want[i], f"feature {i} is {xs.data()[i]}, want {want[i]}") }
+    assert(ys.data()[0] == 0.0 && ys.data()[1] == 1.0 && ys.data()[2] == 1.0, "the labels")
+    assert(refusal(from_frame[f32](f, [
+        "width",
+        "name",
+    ], "class")) == "data: column name is str, not numbers: f64, i64, decimal and bool columns are", refusal(from_frame[f32](f, [
+        "width",
+        "name",
+    ], "class")))
+    assert(refusal(from_frame[f32](f, [
+        "width",
+        "depth",
+    ], "class")) == "data: the frame has no column depth", refusal(from_frame[f32](f, [
+        "width",
+        "depth",
+    ], "class")))
+    assert(refusal(from_frame[f32](f, [
+        "width",
+    ], "label")) == "data: the frame has no column label", refusal(from_frame[f32](f, ["width"], "label")))
+    let holes = table("a,b\n1.0,2.0\n,3.0\n4.0,\n")
+    assert(refusal(from_frame[f64](holes, [
+        "a",
+    ], "b")) == "data: column a has 1 nulls: drop or fill them first", refusal(from_frame[f64](holes, [
+        "a",
+    ], "b")))
+}
+
+// Forty points of two classes, a line apart, as a CSV file's text.
+fn points_csv() -> string {
+    let mut rng = random.seed(3)
+    let mut text = "x,y,class\n"
+    for i in 0..40 {
+        let class = i % 2
+        let cx = if class == 0 { -1.0 } else { 1.0 }
+        let x = cx + (rng.float() - 0.5)
+        let y = -cx + (rng.float() - 0.5)
+        text += f"{x},{y},{class}\n"
+    }
+    return text
+}
+
+// A perceptron of 2-4-2 learns the two classes from the file's rows,
+// in batches of eight shuffled each epoch.
+@test fn a_perceptron_trains_from_a_csv_file() {
+    let (xs, ys) = must(from_frame[f32](table(points_csv()), ["x", "y"], "class"))
+    let mut batches = must(loader(xs, ys, 8))
+    let mut rng = random.seed(11)
+    let mut g = grad.host[f32]()
+    let w1 = g.param(tensor.randn[f32]([2, 4], &rng))
+    let b1 = g.param(tensor.zeros[f32]([4]))
+    let w2 = g.param(tensor.randn[f32]([4, 2], &rng))
+    let b2 = g.param(tensor.zeros[f32]([2]))
+    let mut opt = g.adam(0.05)
+    let start = g.mark()
+    let mut first: f32 = 0.0
+    let mut last: f32 = 0.0
+    for epoch in 0..30 {
+        batches.shuffle(&rng)
+        let mut total: f32 = 0.0
+        let mut n = 0
+        while let Some((x, y)) = batches.next() {
+            g.rewind(start)
+            let h = g.tanh(g.add_rows(g.matmul(g.input(x), w1), b1))
+            let out = g.add_rows(g.matmul(h, w2), b2)
+            let loss = g.cross_entropy(out, classes(y)[..])
+            assert(ok(g.backward(loss)) && ok(opt.step(&g)), "a step")
+            total += g.value(loss).data()[0]
+            n += 1
+        }
+        assert(n == 5, f"{n} batches of an epoch of 40 examples by 8")
+        last = total / n as f32
+        if epoch == 0 { first = last }
+    }
+    assert(last < 0.1 && last < first / 4.0, f"the loss went from {first} to {last}")
+}
+
+// Whether a step of the tape went through; its error is the
+// prelude's, which this package's own Error hides by name.
+fn ok[E](r: own Result[(), E]) -> bool {
+    match own r {
+        Ok(_)  => return true
+        Err(_) => return false
+    }
+}

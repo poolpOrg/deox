@@ -3254,6 +3254,7 @@ with the first sentence of its documentation:
 - `task`: Task scopes: tasks that end before the block that started them (docs/scopes.md).
 - `tensor`: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.
 - `tensor/checkpoint`: Checkpoints: named tensors and a few strings in one file, written and read back bit for bit (docs/tensors.md, step 23).
+- `tensor/data`: Batches of a dataset, in an order a seed gives (docs/tensors.md, step 24).
 - `tensor/device`: Tensors on a GPU (docs/tensors.md, "On a device"): a device.Tensor[T] is a shape and a gpu.Buffer[T] on one device, row-major and contiguous as a tensor.Tensor[T] is on the host.
 - `tensor/grad`: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").
 - `time`: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).
