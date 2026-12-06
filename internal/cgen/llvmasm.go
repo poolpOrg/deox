@@ -10,7 +10,7 @@ import (
 
 // Inline assembly in the IR (docs/asm.md, step 3): the block of the
 // target's architecture is a call of an asm value, sideeffect, in
-// Intel's dialect on amd64. Its constraints are the outputs, then the
+// Intel's dialect on amd64 and 386. Its constraints are the outputs, then the
 // inputs, then for each inout an input tied to its output; the outputs
 // come back as one value or a struct of them, and are stored in their
 // places in the order written, after all are taken out.
@@ -76,7 +76,7 @@ func (l *llGen) asmStmt(s *ast.AsmStmt) {
 	if !p.opts["preserves_flags"] {
 		// RISC-V has no flags.
 		switch p.arch {
-		case "amd64":
+		case "amd64", "386":
 			cons = append(cons, "~{dirflag}", "~{fpsr}", "~{flags}")
 		case "arm64":
 			cons = append(cons, "~{cc}")
@@ -106,7 +106,7 @@ func (l *llGen) asmStmt(s *ast.AsmStmt) {
 		ret = "{ " + strings.Join(results, ", ") + " }"
 	}
 	dialect := ""
-	if p.arch == "amd64" {
+	if p.arch == "amd64" || p.arch == "386" {
 		dialect = "inteldialect "
 	}
 	attrs := "nounwind"
@@ -167,6 +167,9 @@ func (l *llGen) asmCode(op *asmOp, arch string) string {
 // asmIR is the IR type of an operand's register.
 func (l *llGen) asmIR(op *asmOp) string {
 	if op.t == nil {
+		if l.g.info.Target.Resolve().Arch == "386" {
+			return "i32"
+		}
 		return "i64"
 	}
 	return l.scalar(asmRegType(op.t))

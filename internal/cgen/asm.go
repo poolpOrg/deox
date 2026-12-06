@@ -24,13 +24,13 @@ import (
 const AsmMark = "/* deox:asm */"
 
 // AsmFlags are the flags a C unit's compiler needs for the asm in it:
-// on amd64, -masm=intel, the dialect of the templates. Directives in
+// on amd64 and 386, -masm=intel, the dialect of the templates. Directives in
 // the template cannot say it instead: gcc prints an operand as %rax
 // whatever the assembler is told, clang's Intel parser refuses the %,
 // and a .att_syntax after the block would undo gcc's -masm=intel for
 // the rest of the unit. The runtime's own asm is in both dialects.
 func AsmFlags(t target.Target, c string) []string {
-	if t.Resolve().Arch == "amd64" && strings.Contains(c, AsmMark) {
+	if a := t.Resolve().Arch; (a == "amd64" || a == "386") && strings.Contains(c, AsmMark) {
 		return []string{"-masm=intel"}
 	}
 	return nil
@@ -236,7 +236,7 @@ func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 	if it.Reg != nil {
 		r := unescape(it.Reg.Lit)
 		switch arch {
-		case "amd64":
+		case "amd64", "386":
 			op.float = strings.HasPrefix(r, "xmm")
 		case "arm64":
 			op.float = strings.HasPrefix(r, "v")
@@ -248,6 +248,10 @@ func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 	}
 	op.constraint = asmClass(op, arch)
 	op.reg = "dx_u64"
+	if arch == "386" {
+		// _ in a register of 32 bits.
+		op.reg = "dx_u32"
+	}
 	if op.t != nil {
 		op.reg = g.cType(asmRegType(op.t))
 	}
@@ -263,7 +267,7 @@ func asmClass(op *asmOp, arch string) string {
 	switch {
 	case !op.float:
 		return "r"
-	case arch == "amd64":
+	case arch == "amd64" || arch == "386":
 		return "x"
 	case arch == "riscv64":
 		return "f"
@@ -336,7 +340,7 @@ func isBlank(e ast.Expr) bool {
 func asmCName(name string) string { return "o_" + name }
 
 // asmTemplate is the block's lines as C's template: joined, a % in the
-// text doubled, a brace on amd64 escaped (C reads {a|b} there as a
+// text doubled, a brace on amd64 and 386 escaped (C reads {a|b} there as a
 // choice of dialects), and each placeholder the operand's register in
 // the width of its type or its modifier's.
 func (g *Gen) asmTemplate(p *asmPlan) string {
@@ -346,7 +350,7 @@ func (g *Gen) asmTemplate(p *asmPlan) string {
 			return "%%"
 		case c == '\n':
 			return "\n\t"
-		case p.arch == "amd64" && (c == '|' || c == '{' || c == '}'):
+		case (p.arch == "amd64" || p.arch == "386") && (c == '|' || c == '{' || c == '}'):
 			return "%" + string(c)
 		}
 		return string(c)
@@ -397,6 +401,20 @@ func asmModifier(op *asmOp, mod, arch string) string {
 			return m
 		}
 		return map[int]string{8: "b", 16: "w", 32: "k", 64: "q"}[bits]
+	case "386":
+		// x and e of Rust's x86 modifiers (the checker refuses l, h and
+		// a byte in reg, which esi and edi cannot hold), and a register
+		// of 32 bits for a pointer and for _.
+		if float {
+			return ""
+		}
+		if m, ok := map[string]string{"x": "w", "e": "k"}[mod]; ok {
+			return m
+		}
+		if bits == 16 {
+			return "w"
+		}
+		return "k"
 	case "arm64":
 		if mod == "v" {
 			return ""
@@ -437,8 +455,6 @@ func asmBits(t types.Type) int {
 // for the target, or "" for a target whose blocks are compiled.
 func asm32Step(t target.Target) string {
 	switch t = t.Resolve(); {
-	case t.Arch == "386":
-		return "7"
 	case t.Arch == "arm" && t.OS == "linux":
 		return "8"
 	case t.Arch == "arm" || t.Arch == "riscv32":

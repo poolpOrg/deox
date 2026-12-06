@@ -145,12 +145,12 @@ fn widths(a: u8, b: u16, c: u32, d: u64) -> u64 {
                 clobber("ra", "t0")
             }
             386 {
-                "movzx {s}, {a:l}"
+                "movzx {s}, {a:x}"
                 "add {s}, {dl}"
                 "mov {h}, {dh}"
                 "adc {h:x}, 0"
                 "mov {lo}, {c:e}"
-                a = in(reg) a
+                a = in(reg) a as u32
                 c = in(reg) c
                 dl = in(reg) d as u32
                 dh = in(reg) (d >> 32) as u32

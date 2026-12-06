@@ -1,7 +1,16 @@
-// Inline assembly (docs/asm.md, steps 2 and 5): blocks whose results
-// deoxlang can check, the same on amd64, arm64 and riscv64. RV64GC has
-// no byte reversal, leading zeros or population count (they are Zbb's),
-// so its blocks loop, through numeric labels.
+// Inline assembly (docs/asm.md, steps 2, 5 and 7): blocks whose results
+// deoxlang can check, the same on amd64, arm64, riscv64 and 386. RV64GC
+// has no byte reversal, leading zeros or population count (they are
+// Zbb's), so its blocks loop, through numeric labels.
+//
+// A register of 386 holds 32 bits, so a u64 goes into its block as two
+// halves and comes out into two u32 locals. The 64-bit blocks leave
+// those at 0 and the 386 block leaves the u64 at 0, so a function
+// returns the two ORed, whichever block ran. A block for 386 has about
+// five registers: eax, ecx, edx, esi and edi, since ebx holds the global
+// offset table and ebp the frame. Its blocks jump to no numeric label
+// backwards: LLVM's Intel syntax reads 1b as the binary number 1, so
+// they count bits with arithmetic and take leading zeros with cmov.
 
 @bits(u64) struct Flags { carry: bool, zero: bool, _: u62 }
 
@@ -9,17 +18,27 @@ struct Pair { lo: u32, hi: u32 }
 
 /// The bytes of a word reversed: an inout.
 fn swap64(x: u64) -> u64 {
-    let mut v = x
+    let mut v: u64 = 0
+    let mut lo: u32 = 0
+    let mut hi: u32 = 0
     unsafe {
         asm {
             amd64 {
                 "bswap {v}"
-                v = inout(reg) v
+                v = inout(reg) x => v
                 options(nomem, nostack, preserves_flags)
             }
             arm64 {
                 "rev {v}, {v}"
-                v = inout(reg) v
+                v = inout(reg) x => v
+                options(nomem, nostack, preserves_flags)
+            }
+            386 {
+                "bswap {l}"
+                "bswap {h}"
+                "xchg {l}, {h}"
+                l = inout(reg) x as u32 => lo
+                h = inout(reg) (x >> 32) as u32 => hi
                 options(nomem, nostack, preserves_flags)
             }
             riscv64 {
@@ -33,7 +52,7 @@ fn swap64(x: u64) -> u64 {
                 "addi {n}, {n}, -1"
                 "bnez {n}, 1b"
                 "mv {v}, {t}"
-                v = inout(reg) v
+                v = inout(reg) x => v
                 t = out(reg) _
                 n = out(reg) _
                 b = out(reg) _
@@ -41,7 +60,7 @@ fn swap64(x: u64) -> u64 {
             }
         }
     }
-    return v
+    return v | (hi as u64 << 32) | lo as u64
 }
 
 /// The same in 32 bits: the placeholder is the register's low half.
@@ -56,6 +75,11 @@ fn swap32(x: u32) -> u32 {
             }
             arm64 {
                 "rev {v}, {v}"
+                v = inout(reg) x => v
+                options(nomem, nostack, preserves_flags)
+            }
+            386 {
+                "bswap {v}"
                 v = inout(reg) x => v
                 options(nomem, nostack, preserves_flags)
             }
@@ -83,7 +107,8 @@ fn swap32(x: u32) -> u32 {
 
 /// The leading zeros of a word that is not zero.
 fn clz(x: u64) -> u64 {
-    let mut n: u64
+    let mut n: u64 = 0
+    let mut n32: u32 = 0
     unsafe {
         asm {
             amd64 {
@@ -91,6 +116,18 @@ fn clz(x: u64) -> u64 {
                 "xor {n}, 63"
                 x = in(reg) x
                 n = out(reg) n
+                options(nomem, nostack)
+            }
+            386 {
+                "bsr {n}, {l}"
+                "bsr {t}, {h}"
+                "lea {t}, [{t} + 32]"
+                "cmovnz {n}, {t}"
+                "xor {n}, 63"
+                l = in(reg) x as u32
+                h = in(reg) (x >> 32) as u32
+                n = out(reg) n32
+                t = out(reg) _
                 options(nomem, nostack)
             }
             arm64 {
@@ -115,19 +152,57 @@ fn clz(x: u64) -> u64 {
             }
         }
     }
-    return n
+    return n | n32 as u64
 }
 
 /// The bits set in a word: arm64 counts them in a vector register it
 /// clobbers, riscv64 clears the lowest one until none is left.
 fn popcount(x: u64) -> u64 {
-    let mut n: u64
+    let mut n: u64 = 0
+    let mut n32: u32 = 0
     unsafe {
         asm {
             amd64 {
                 "popcnt {n}, {x}"
                 x = in(reg) x
                 n = out(reg) n
+                options(nomem, nostack)
+            }
+            386 {
+                "mov {b}, {t}"
+                "shr {b}, 1"
+                "and {b}, 0x55555555"
+                "sub {t}, {b}"
+                "mov {b}, {t}"
+                "shr {b}, 2"
+                "and {b}, 0x33333333"
+                "and {t}, 0x33333333"
+                "add {t}, {b}"
+                "mov {b}, {t}"
+                "shr {b}, 4"
+                "add {t}, {b}"
+                "and {t}, 0x0f0f0f0f"
+                "imul {t}, {t}, 0x01010101"
+                "shr {t}, 24"
+                "mov {b}, {h}"
+                "shr {b}, 1"
+                "and {b}, 0x55555555"
+                "sub {h}, {b}"
+                "mov {b}, {h}"
+                "shr {b}, 2"
+                "and {b}, 0x33333333"
+                "and {h}, 0x33333333"
+                "add {h}, {b}"
+                "mov {b}, {h}"
+                "shr {b}, 4"
+                "add {h}, {b}"
+                "and {h}, 0x0f0f0f0f"
+                "imul {h}, {h}, 0x01010101"
+                "shr {h}, 24"
+                "add {t}, {h}"
+                t = inout(reg) x as u32 => n32
+                h = inout(reg) (x >> 32) as u32 => _
+                b = out(reg) _
                 options(nomem, nostack)
             }
             arm64 {
@@ -158,10 +233,12 @@ fn popcount(x: u64) -> u64 {
             }
         }
     }
-    return n
+    return n | n32 as u64
 }
 
 /// An add in each width, each placeholder printed as wide as its type.
+/// On 386 a byte is in a register named, one of eax to edx, which
+/// alone have a byte register.
 fn add8(a: u8, b: u8) -> u8 {
     let mut s = a
     unsafe {
@@ -170,6 +247,12 @@ fn add8(a: u8, b: u8) -> u8 {
                 "add {s}, {b}"
                 s = inout(reg) s
                 b = in(reg) b
+                options(nomem, nostack)
+            }
+            386 {
+                "add al, cl"
+                inout("eax") s
+                in("ecx") b
                 options(nomem, nostack)
             }
             arm64 {
@@ -194,6 +277,12 @@ fn add16(a: u16, b: u16) -> u16 {
     unsafe {
         asm {
             amd64 {
+                "add {s}, {b}"
+                s = inout(reg) s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            386 {
                 "add {s}, {b}"
                 s = inout(reg) s
                 b = in(reg) b
@@ -226,28 +315,7 @@ fn add32(a: u32, b: u32) -> u32 {
                 b = in(reg) b
                 options(nomem, nostack)
             }
-            arm64 {
-                "add {s}, {s}, {b}"
-                s = inout(reg) s
-                b = in(reg) b
-                options(nomem, nostack, preserves_flags)
-            }
-            riscv64 {
-                "add {s}, {s}, {b}"
-                s = inout(reg) s
-                b = in(reg) b
-                options(nomem, nostack)
-            }
-        }
-    }
-    return s
-}
-
-fn add64(a: u64, b: u64) -> u64 {
-    let mut s = a
-    unsafe {
-        asm {
-            amd64 {
+            386 {
                 "add {s}, {b}"
                 s = inout(reg) s
                 b = in(reg) b
@@ -270,14 +338,57 @@ fn add64(a: u64, b: u64) -> u64 {
     return s
 }
 
+/// On 386, the halves through an add and an add with carry.
+fn add64(a: u64, b: u64) -> u64 {
+    let mut s: u64 = 0
+    let mut lo: u32 = 0
+    let mut hi: u32 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "add {s}, {b}"
+                s = inout(reg) a => s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            arm64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) a => s
+                b = in(reg) b
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "add {s}, {s}, {b}"
+                s = inout(reg) a => s
+                b = in(reg) b
+                options(nomem, nostack)
+            }
+            386 {
+                "add {sl}, {bl}"
+                "adc {sh}, {bh}"
+                sl = inout(reg) a as u32 => lo
+                sh = inout(reg) (a >> 32) as u32 => hi
+                bl = in(reg) b as u32
+                bh = in(reg) (b >> 32) as u32
+                options(nomem, nostack)
+            }
+        }
+    }
+    return s | (hi as u64 << 32) | lo as u64
+}
+
 /// Through the modifiers: the low byte, the low 16 and 32 bits and the
 /// whole register of 64-bit operands, into a lateout that may share an
-/// input's register.
+/// input's register. 386 has x and e: its 32-bit sum and its low 16
+/// bits, and the high half through a carry.
 fn modifiers(a: u64, b: u64) -> u64 {
     let mut lo8: u64 = 0
     let mut lo16: u64 = 0
-    let mut lo32: u64
-    let mut all: u64
+    let mut lo32: u64 = 0
+    let mut all: u64 = 0
+    let mut s32: u32 = 0
+    let mut w16: u32 = 0
+    let mut hi32: u32 = 0
     unsafe {
         asm {
             amd64 {
@@ -331,15 +442,65 @@ fn modifiers(a: u64, b: u64) -> u64 {
                 all = lateout(reg) all
                 options(nomem, nostack)
             }
+            386 {
+                "add {s:e}, {bl:e}"
+                "adc {ah}, {bh}"
+                "movzx {bh:e}, {s:x}"
+                s = inout(reg) a as u32 => s32
+                bl = in(reg) b as u32
+                ah = inout(reg) (a >> 32) as u32 => hi32
+                bh = inout(reg) (b >> 32) as u32 => w16
+                options(nomem, nostack)
+            }
         }
     }
-    return lo8 + lo16 + lo32 + all
+    let low = s32 as u64
+    return lo8 + lo16 + lo32 + all + (low & 0xff) + w16 as u64 + low + ((hi32 as u64 << 32) | low)
+}
+
+/// The product of two u32s, in edx and eax on 386.
+fn mul32(x: u32, y: u32) -> u64 {
+    let mut p: u64 = 0
+    let mut lo: u32 = 0
+    let mut hi: u32 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "imul {p}, {q}"
+                p = inout(reg) x as u64 => p
+                q = in(reg) y as u64
+                options(nomem, nostack)
+            }
+            arm64 {
+                "mul {p}, {p}, {q}"
+                p = inout(reg) x as u64 => p
+                q = in(reg) y as u64
+                options(nomem, nostack, preserves_flags)
+            }
+            riscv64 {
+                "mul {p}, {p}, {q}"
+                p = inout(reg) x as u64 => p
+                q = in(reg) y as u64
+                options(nomem, nostack)
+            }
+            386 {
+                "mul {q}"
+                inout("eax") x => lo
+                out("edx") hi
+                q = in(reg) y
+                options(nomem, nostack)
+            }
+        }
+    }
+    return p | (hi as u64 << 32) | lo as u64
 }
 
 /// The high word of a product: an explicit register beside a class
-/// one, and a register lost.
+/// one, and a register lost. 386 has no 64-bit multiply, and says so:
+/// its four products of halves are mul32's.
 fn mulhi(a: u64, b: u64) -> u64 {
-    let mut hi: u64
+    let mut hi: u64 = 0
+    let mut halves: u32 = 0
     unsafe {
         asm {
             amd64 {
@@ -365,7 +526,22 @@ fn mulhi(a: u64, b: u64) -> u64 {
                 out("t0") _
                 options(nomem, nostack)
             }
+            386 {
+                "mov {h}, 1"
+                h = out(reg) halves
+                options(nomem, nostack, preserves_flags)
+            }
         }
+    }
+    if halves == 1 {
+        let a0 = a as u32
+        let a1 = (a >> 32) as u32
+        let b0 = b as u32
+        let b1 = (b >> 32) as u32
+        let p01 = mul32(a0, b1)
+        let p10 = mul32(a1, b0)
+        let mid = (mul32(a0, b0) >> 32) + (p01 & 0xffffffff) + (p10 & 0xffffffff)
+        return mul32(a1, b1) + (p01 >> 32) + (p10 >> 32) + (mid >> 32)
     }
     return hi
 }
@@ -377,6 +553,13 @@ fn fadd(a: f64, b: f32) -> f64 {
     unsafe {
         asm {
             amd64 {
+                "addsd {s}, {s}"
+                "addss {t}, {t}"
+                s = inout(xmm_reg) s
+                t = inout(xmm_reg) t
+                options(nomem, nostack, preserves_flags)
+            }
+            386 {
                 "addsd {s}, {s}"
                 "addss {t}, {t}"
                 s = inout(xmm_reg) s
@@ -414,6 +597,13 @@ fn twice(x: f64) -> f64 {
                 out("xmm2") y
                 options(nomem, nostack, preserves_flags)
             }
+            386 {
+                "movsd xmm2, xmm1"
+                "addsd xmm2, xmm1"
+                in("xmm1") x
+                out("xmm2") y
+                options(nomem, nostack, preserves_flags)
+            }
             arm64 {
                 "fadd d2, d1, d1"
                 in("v1") x
@@ -441,6 +631,14 @@ fn store(p: *mut u64, v: u64) {
                 v = in(reg) v
                 options(preserves_flags)
             }
+            386 {
+                "mov dword ptr [{p}], {l}"
+                "mov dword ptr [{p} + 4], {h}"
+                p = in(reg) p
+                l = in(reg) v as u32
+                h = in(reg) (v >> 32) as u32
+                options(nostack, preserves_flags)
+            }
             arm64 {
                 "str {v}, [{p}]"
                 p = in(reg) p
@@ -458,34 +656,45 @@ fn store(p: *mut u64, v: u64) {
 }
 
 /// A @bits struct and a field of a local, in and out.
+/// On 386 the struct's low word, whose two flags are in it, through
+/// its bits.
 fn bits(f: Flags) -> u64 {
-    let mut g = f
+    let mut g = Flags.from_bits(0)
+    let mut low: u32 = 0
     let mut p = Pair{ lo: 0, hi: 0 }
     unsafe {
         asm {
             amd64 {
                 "xor {g}, 3"
                 "mov {lo}, 7"
-                g = inout(reg) g
+                g = inout(reg) f => g
                 lo = out(reg) p.lo
                 options(nomem, nostack)
             }
             arm64 {
                 "eor {g}, {g}, #3"
                 "mov {lo}, #7"
-                g = inout(reg) g
+                g = inout(reg) f => g
                 lo = out(reg) p.lo
                 options(nomem, nostack, preserves_flags)
             }
             riscv64 {
                 "xori {g}, {g}, 3"
                 "li {lo}, 7"
-                g = inout(reg) g
+                g = inout(reg) f => g
+                lo = out(reg) p.lo
+                options(nomem, nostack)
+            }
+            386 {
+                "xor {g}, 3"
+                "mov {lo}, 7"
+                g = inout(reg) f.bits() as u32 => low
                 lo = out(reg) p.lo
                 options(nomem, nostack)
             }
         }
     }
+    g = Flags.from_bits(g.bits() | low as u64 | (f.bits() >> 32 << 32))
     let mut n: u64 = 0
     if g.carry { n = n + 1 }
     if g.zero { n = n + 10 }
@@ -495,6 +704,8 @@ fn bits(f: Flags) -> u64 {
 /// A secret in, and so a secret out.
 fn next(k: Secret[u64]) -> Secret[u64] {
     let mut m: Secret[u64] = 0 as u64
+    let mut lo: Secret[u32] = 0 as u32
+    let mut hi: Secret[u32] = 0 as u32
     unsafe {
         asm {
             amd64 {
@@ -515,18 +726,28 @@ fn next(k: Secret[u64]) -> Secret[u64] {
                 m = out(reg) m
                 options(nomem, nostack)
             }
+            386 {
+                "add {l}, 1"
+                "adc {h}, 0"
+                l = inout(reg) u32.truncate(k) => lo
+                h = inout(reg) u32.truncate(k >> 32) => hi
+                options(nomem, nostack)
+            }
         }
     }
-    return m
+    return m | (hi as u64 << 32) | lo as u64
 }
 
 /// Something only the machine knows: cpuid leaf 0's vendor, which
-/// writes rbx and so saves it by hand, arm64's counter frequency, and
-/// riscv64's time.
+/// writes rbx (ebx on 386) and so saves it by hand, arm64's counter
+/// frequency, and riscv64's time.
 fn machine() -> bool {
     let mut b: u64 = 0
     let mut c: u64 = 0
     let mut d: u64 = 0
+    let mut b32: u32 = 0
+    let mut c32: u32 = 0
+    let mut d32: u32 = 0
     unsafe {
         asm {
             amd64 {
@@ -537,6 +758,16 @@ fn machine() -> bool {
                 inout("rax") 0 as u64 => _
                 out("rcx") c
                 out("rdx") d
+                options(nomem)
+            }
+            386 {
+                "mov {t}, ebx"
+                "cpuid"
+                "xchg {t}, ebx"
+                t = out(reg) b32
+                inout("eax") 0 as u32 => _
+                out("ecx") c32
+                out("edx") d32
                 options(nomem)
             }
             arm64 {
@@ -559,7 +790,7 @@ fn machine() -> bool {
             }
         }
     }
-    return b != 0 && c != 0 && d != 0
+    return (b | b32 as u64) != 0 && (c | c32 as u64) != 0 && (d | d32 as u64) != 0
 }
 
 fn main() {
