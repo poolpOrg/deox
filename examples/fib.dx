@@ -13,5 +13,5 @@ fn fib() -> fn() -> int {
 
 fn main() {
     let next = fib()
-    for _ in 0..10 { print(f"{next()}") }
+    for _ in 0..10 { println(f"{next()}") }
 }

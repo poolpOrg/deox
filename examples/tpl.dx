@@ -292,8 +292,8 @@ fn expand(template: string, data: string) -> Result[string, TplError] {
 
 fn show(template: string, data: string) {
     match expand(template, data) {
-        Ok(text) => print(strings.trim_right(text, "\n"))
-        Err(e)   => print(f"tpl: {e.message()}")
+        Ok(text) => println(strings.trim_right(text, "\n"))
+        Err(e)   => println(f"tpl: {e.message()}")
     }
 }
 
