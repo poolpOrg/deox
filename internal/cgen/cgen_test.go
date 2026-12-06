@@ -464,6 +464,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: floatWant,
 		},
 		{
+			file:    "sliceas.dx",
+			wantOut: "8 6.5\n[3, 5, 8] 16\n[3, 10, 8]\n50 [2, 3, 4, 41]\n0.75 3\n3 8 13\n3 [1, -1, 3]\n",
+		},
+		{
 			file:    "simdhalf.dx",
 			wantOut: simdHalfWant,
 		},
@@ -1919,6 +1923,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "testdata/clones.dx", must: true},
 		{file: "../checker/testdata/ok/half.dx", must: true},
 		{file: "../checker/testdata/ok/float.dx", must: true},
+		{file: "../checker/testdata/ok/sliceas.dx", must: true},
 		{file: "../checker/testdata/ok/simdhalf.dx", must: true},
 		{file: "../checker/testdata/ok/simdsecret.dx", must: true},
 		{file: "../checker/testdata/ok/halfparse.dx", must: true},

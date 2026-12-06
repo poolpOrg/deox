@@ -4382,6 +4382,17 @@ func (l *llGen) call(x *ast.CallExpr, want types.Type) llVal {
 		if ci.Conv == "rename" {
 			return l.rename(ci.Args[0], t)
 		}
+		if ci.Conv == "view" {
+			// A slice under its elements' other name: the same
+			// pointer and length, copied to a header of its own, so
+			// that a callee that narrows &(w as []f64) narrows the
+			// view and not w.
+			from := l.g.subst(l.typeOf(ci.Args[0]))
+			v := l.expr(ci.Args[0], from)
+			p := l.allocaFor(t, "view")
+			l.memcpy(p, v.v, from)
+			return llVal{t: t, v: p}
+		}
 		if ci.Conv == "shuffle" {
 			return l.simdShuffle(ci, t)
 		}

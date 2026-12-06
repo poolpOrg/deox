@@ -1433,9 +1433,9 @@ and are listed in the open questions for the user's review.
   checkpoints, data loaders, and data-parallel training across tasks.
   None is needed to answer the persona; each is a library.
 - **`math` on the device.** Steps 13 to 15 bring `exp`, `log` and the
-  softmax. `tanh`, `concat` and `slice` still go to the host and back
-  in `device.Backend`; `tanh` would be built from `exp_f32` as the
-  others are.
+  softmax, and step 20 `tanh`. `concat`, `slice` and a softmax along
+  another axis than the last still go to the host and back in
+  `device.Backend`.
 - **`fma` on the device.** The processor's `f32` product uses it and
   the device's cannot, so the two agree to a tolerance. A software
   `fma` would make them agree bit for bit at a cost per product that
