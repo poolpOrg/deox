@@ -213,7 +213,7 @@ extern "c" fn BIO_s_mem() -> *ffi.c_void
 extern "c" fn BIO_new(method: *ffi.c_void) -> *mut BIO
 extern "c" fn BIO_free(bio: *mut BIO) -> ffi.c_int
 extern "c" fn BIO_read(bio: *mut BIO, buf: *ffi.c_void, n: ffi.c_int) -> ffi.c_int
-extern "c" fn malloc(n: size) -> *ffi.c_void
+extern "c" fn malloc(n: int) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
 
 // XN_FLAG_RFC2253: a name as "CN=host,O=org", most specific first.
@@ -441,7 +441,7 @@ fn (b: MemBio) take() -> string {
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 256)
             if n <= 0 as ffi.c_int { break }
-            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as size))
+            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as int))
         }
         ERR_clear_error()
     }
@@ -498,7 +498,7 @@ fn asn1_bytes(s: *ASN1_STRING) -> string {
         if s == nil { return "" }
         let n = ASN1_STRING_length(s)
         if n <= 0 as ffi.c_int { return "" }
-        return ffi.string_from(ASN1_STRING_get0_data(s), n as size)
+        return ffi.string_from(ASN1_STRING_get0_data(s), n as int)
     }
 }
 
@@ -535,7 +535,7 @@ fn name_attributes(name: *mut X509_NAME) -> List[Attribute] {
             let len = ASN1_STRING_to_UTF8(&utf8, X509_NAME_ENTRY_get_data(entry))
             let mut value = ""
             if utf8 != nil {
-                if len > 0 as ffi.c_int { value = ffi.string_from(utf8, len as size) }
+                if len > 0 as ffi.c_int { value = ffi.string_from(utf8, len as int) }
                 CRYPTO_free(utf8, ffi.to_cstring("x509").ptr(), 0 as ffi.c_int)
             }
             out.push(Attribute{ kind: kind, value: value })
@@ -575,7 +575,7 @@ fn build_name(attributes: List[Attribute]) -> NameHandle! {
 fn ip_text(raw: string) -> string {
     if raw.len() == 4 { return f"{raw[0]}.{raw[1]}.{raw[2]}.{raw[3]}" }
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 1 < raw.len() {
         if i > 0 { sb.push(":") }
         sb.push(f"{raw[i] as int << 8 | raw[i + 1] as int:x}")
@@ -796,14 +796,14 @@ pub fn parse(der: string) -> Certificate! {
         let mut usage = [string][]
         if flags & exflag_kusage != 0 {
             let bits = X509_get_key_usage(x)
-            for i in 0..9 as size {
+            for i in 0..9 as int {
                 if bits & key_usage_bits[i] != 0 { usage.push(key_usage_names[i].copy()) }
             }
         }
         let mut ext_usage = [string][]
         if flags & exflag_xkusage != 0 {
             let bits = X509_get_extended_key_usage(x)
-            for i in 0..7 as size {
+            for i in 0..7 as int {
                 if bits & ext_key_usage_bits[i] != 0 { ext_usage.push(ext_key_usage_names[i].copy()) }
             }
         }
@@ -817,11 +817,11 @@ pub fn parse(der: string) -> Certificate! {
         let pubkey = X509_get_X509_PUBKEY(x)
         let n = i2d_X509_PUBKEY(pubkey, nil)
         if n <= 0 as ffi.c_int { return Err(library("reading the public key")) }
-        let b = Buf{ p: malloc(n as size) }
+        let b = Buf{ p: malloc(n as int) }
         if b.p == nil { return Err(library("out of memory")) }
         let mut p = b.p
         if i2d_X509_PUBKEY(pubkey, &p) != n { return Err(library("reading the public key")) }
-        let spki = ffi.string_from(b.p, n as size)
+        let spki = ffi.string_from(b.p, n as int)
         let out = Certificate{
             version: X509_get_version(x) as int + 1,
             serial: serial_text,
@@ -968,7 +968,7 @@ pub fn (p: mut Pool) add(cert: Certificate) {
 
 /// Adds every certificate of a PEM text, and says how many there
 /// were.
-pub fn (p: mut Pool) add_pem(text: string) -> size! {
+pub fn (p: mut Pool) add_pem(text: string) -> int! {
     let all = parse_pem_all(text)?
     for c in all { p.certs.push(c.raw.copy()) }
     return Ok(all.len())
@@ -1227,7 +1227,7 @@ fn usage_extensions(t: Template) -> List[Extension]! {
         let mut bits: u32 = 0
         for name in t.key_usage {
             let mut known = false
-            for i in 0..9 as size {
+            for i in 0..9 as int {
                 if key_usage_names[i] == name {
                     bits = bits | key_usage_bits[i]
                     known = true
@@ -1346,7 +1346,7 @@ fn issue(t: Template, subject: List[Attribute], alt: Extension?, public: pkey.Ke
         sb.push(r[1..])
         serial = sb
     }
-    let mut from: size = 0
+    let mut from: int = 0
     while from + 1 < serial.len() && serial[from] == 0 { from += 1 }
     serial = serial[from..].copy()
     if t.not_after.unix() < t.not_before.unix() { return Err(Input(what: "a validity that ends before it starts")) }
@@ -1389,11 +1389,11 @@ fn issue(t: Template, subject: List[Attribute], alt: Extension?, public: pkey.Ke
         if X509_sign(x, ffi.as_ptr[EVP_PKEY](issuer_key.handle()), md) <= 0 as ffi.c_int { return Err(library("signing the certificate")) }
         let n = i2d_X509(x, nil)
         if n <= 0 as ffi.c_int { return Err(library("encoding the certificate")) }
-        let b = Buf{ p: malloc(n as size) }
+        let b = Buf{ p: malloc(n as int) }
         if b.p == nil { return Err(library("out of memory")) }
         let mut p = b.p
         if i2d_X509(x, &p) != n { return Err(library("encoding the certificate")) }
-        return parse(ffi.string_from(b.p, n as size))
+        return parse(ffi.string_from(b.p, n as int))
     }
 }
 
@@ -1437,11 +1437,11 @@ fn request_der(req: *mut X509_REQ) -> string! {
     unsafe {
         let n = i2d_X509_REQ(req, nil)
         if n <= 0 as ffi.c_int { return Err(library("encoding the request")) }
-        let b = Buf{ p: malloc(n as size) }
+        let b = Buf{ p: malloc(n as int) }
         if b.p == nil { return Err(library("out of memory")) }
         let mut p = b.p
         if i2d_X509_REQ(req, &p) != n { return Err(library("encoding the request")) }
-        return Ok(ffi.string_from(b.p, n as size))
+        return Ok(ffi.string_from(b.p, n as int))
     }
 }
 

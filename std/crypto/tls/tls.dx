@@ -137,7 +137,7 @@ extern "c" fn GENERAL_NAMES_free(names: *ffi.c_void)
 extern "c" fn ASN1_STRING_get0_data(s: *ffi.c_void) -> *ffi.c_void
 extern "c" fn ASN1_STRING_length(s: *ffi.c_void) -> ffi.c_int
 
-extern "c" fn malloc(n: size) -> *ffi.c_void
+extern "c" fn malloc(n: int) -> *ffi.c_void
 extern "c" fn free(p: *ffi.c_void)
 extern "c" fn strlen(s: *ffi.c_void) -> ffi.c_size_t
 
@@ -175,8 +175,8 @@ let ssl_tlsext_err_alert_fatal = 2
 // One TLS record carries at most 16384 bytes; the scratch buffer holds
 // two, so one read of the socket's side drains a full record with its
 // framing.
-let record_max: size = 16384
-let scratch_size: size = 32768
+let record_max: int = 16384
+let scratch_size: int = 32768
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -317,7 +317,7 @@ fn (b: MemBio) take() -> string {
         loop {
             let n = BIO_read(b.raw, ffi.as_void[u8](&buf[0]), 256)
             if n <= 0 as ffi.c_int { break }
-            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as size))
+            out.push(ffi.string_from(ffi.as_void[u8](&buf[0]), n as int))
         }
     }
     return out
@@ -814,7 +814,7 @@ fn (c: mut Conn) flush() -> ()! {
             if BIO_ctrl_pending(c.ssl.wbio) == 0 as ffi.c_size_t { break }
             let n = BIO_read(c.ssl.wbio, c.buf.p, scratch_size as ffi.c_int)
             if n <= 0 as ffi.c_int { break }
-            data = ffi.string_from(c.buf.p, n as size)
+            data = ffi.string_from(c.buf.p, n as int)
         }
         match c.conn.write(data) {
             Ok(_)  => { }
@@ -937,7 +937,7 @@ pub fn (c: mut Conn) handshake() -> ()! {
 /// made again. A max of 0 reads nothing: "" at once, whatever state
 /// the session is in, without a handshake and without touching the
 /// connection.
-pub fn (c: mut Conn) recv(max: size) -> string! {
+pub fn (c: mut Conn) recv(max: int) -> string! {
     if max == 0 { return Ok("") }
     c.handshake()?
     if c.eof { return Ok("") }
@@ -950,7 +950,7 @@ pub fn (c: mut Conn) recv(max: size) -> string! {
             ERR_clear_error()
             rc = SSL_read(c.ssl.raw, c.buf.p, want as ffi.c_int)
             if rc > 0 as ffi.c_int {
-                data = ffi.string_from(c.buf.p, rc as size)
+                data = ffi.string_from(c.buf.p, rc as int)
                 pending = BIO_ctrl_pending(c.ssl.wbio) != 0 as ffi.c_size_t
             }
         }
@@ -972,17 +972,17 @@ pub fn (c: mut Conn) recv(max: size) -> string! {
 pub fn (c: mut Conn) send(data: string) -> ()! {
     c.handshake()?
     if let Some(e) = c.werr { return Err(e.copy()) }
-    let mut off: size = 0
+    let mut off: int = 0
     while off < data.len() {
         let mut n = data.len() - off
         if n > record_max { n = record_max }
         loop {
             let mut rc = 0 as ffi.c_int
-            let mut pending: size = 0
+            let mut pending: int = 0
             unsafe {
                 ERR_clear_error()
                 rc = SSL_write(c.ssl.raw, ffi.string_data(data[off..off + n]), n as ffi.c_int)
-                pending = BIO_ctrl_pending(c.ssl.wbio) as size
+                pending = BIO_ctrl_pending(c.ssl.wbio) as int
             }
             if rc > 0 as ffi.c_int {
                 // A few records go out in one write to the socket.
@@ -1000,7 +1000,7 @@ pub fn (c: mut Conn) send(data: string) -> ()! {
 /// the system's "connection reset", any other failure of TLS its
 /// "protocol error", and last_error() has the whole of it. As for
 /// every Reader, a max of 0 is "" at once.
-pub fn (c: mut Conn) read(max: size) -> Result[string, io.Error] {
+pub fn (c: mut Conn) read(max: int) -> Result[string, io.Error] {
     return match c.recv(max) {
         Ok(data) => Ok(data)
         Err(e)   => Err(e.as_io())
@@ -1151,7 +1151,7 @@ pub fn (c: Conn) alpn() -> string? {
         let mut n = 0 as ffi.c_uint
         SSL_get0_alpn_selected(c.ssl.raw, &data, &n)
         if data == nil || n == 0 as ffi.c_uint { return None }
-        return Some(ffi.string_from(data, n as size))
+        return Some(ffi.string_from(data, n as int))
     }
 }
 
@@ -1212,7 +1212,7 @@ fn time_text(t: *ASN1_TIME) -> string {
 fn ip_text(raw: string) -> string {
     if raw.len() == 4 { return f"{raw[0]}.{raw[1]}.{raw[2]}.{raw[3]}" }
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 1 < raw.len() {
         if i > 0 { sb.push(":") }
         sb.push(f"{raw[i] as int << 8 | raw[i + 1] as int:x}")
@@ -1248,7 +1248,7 @@ pub fn (c: Conn) peer_certificate() -> Certificate? {
                 let value = GENERAL_NAME_get0_value(OPENSSL_sk_value(names.raw, i as ffi.c_int), &kind)
                 if value == nil { continue }
                 if kind as int != gen_dns && kind as int != gen_ipadd { continue }
-                let text = ffi.string_from(ASN1_STRING_get0_data(value), ASN1_STRING_length(value) as size)
+                let text = ffi.string_from(ASN1_STRING_get0_data(value), ASN1_STRING_length(value) as int)
                 if kind as int == gen_dns {
                     out.dns_names.push(text)
                 } else {
