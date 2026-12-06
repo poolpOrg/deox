@@ -1,0 +1,19 @@
+// The collections' constructor calls are gone (#608 step 8c): an
+// empty collection is its literal, and the error names the one to
+// write, with the types as the call spelled them.
+
+struct Bag {
+    items: List[string]
+    seen: Set[int]
+    ages: Map[string, int]
+}
+
+fn main() {
+    let a = List[int]()               // ERROR "List[int]() is gone: an empty list is written [int][]"
+    let b = Set[string]()             // ERROR "Set[string]() is gone: an empty set is written [string]{}"
+    let c = Map[string, List[u8]]()   // ERROR "Map[string, List[u8]]() is gone: an empty map is written [string, List[u8]]{}"
+    let d: List[u8] = List()          // ERROR "List() is gone: an empty list is written []"
+    let e = Bag{ items: List(), seen: [int]{}, ages: Map() }  // ERROR "List() is gone: an empty list is written []" ERROR "Map() is gone: an empty map is written [string, int]{}"
+    let f = List[int].with_capacity(4)
+    discard (a, b, c, d, e, f)
+}
