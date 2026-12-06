@@ -1389,7 +1389,10 @@ func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, pos token.Po
 		if b.Kind == types.Invalid {
 			return // reported where it was named
 		}
-		if !b.IsInteger() {
+		switch {
+		case b.Kind == types.Float && len(b.Unit) == 0:
+			c.errorf(pos, "float is a type, not a bound: the bound of the float types is floating, [%s: floating]", tp.Name)
+		case !b.IsInteger():
 			c.errorf(pos, "a constant parameter must have an integer type, not %s", b)
 		}
 		if len(tp.Bounds) > 1 {
@@ -1707,8 +1710,6 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 		if obj == nil {
 			if hidden != nil {
 				c.errorf(t.At, "%s is not a type: it is the %s %s", t.Path[0], kindOf(hidden), c.declaredAt(hidden))
-			} else if t.Path[0] == "float" {
-				c.errorf(t.At, "undefined type float: the bound of the float types is floating, [T: floating]")
 			} else if t.Path[0] == "strbuf" {
 				c.errorf(t.At, "undefined type strbuf: %s", strbufGone)
 			} else if why := intGone[t.Path[0]]; why != "" {

@@ -1,6 +1,6 @@
-// The bound of the float types is floating (#608 step 5); float is not
-// a bound.
-fn half[T: float](x: T) -> int {  // ERROR "undefined type float: the bound of the float types is floating, [T: floating]"
+// The bound of the float types is floating (#608 step 5); float is a
+// type, the default float, and not a bound.
+fn half[T: float](x: T) -> int {  // ERROR "float is a type, not a bound: the bound of the float types is floating, [T: floating]"
     return 0
 }
 
