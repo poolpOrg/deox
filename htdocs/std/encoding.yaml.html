@@ -106,10 +106,10 @@ for are ignored. An error names the key&#39;s path and its line.</p>
 <li><a href="#encode_all"><code>pub fn encode_all(docs: List[Value]) -&gt; string</code></a></li>
 <li><a href="#parse_all"><code>pub fn parse_all(s: string) -&gt; List[Value]!</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Value!</code></a></li>
-<li><a href="#encode"><code>pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -&gt; string</code></a></li>
-<li><a href="#to_value"><code>pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -&gt; Value</code></a></li>
-<li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -&gt; T!</code></a></li>
-<li><a href="#from_value"><code>pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -&gt; T!</code></a></li>
+<li><a href="#encode"><code>pub fn encode[T: fields[int | i64 | float | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: T) -&gt; string</code></a></li>
+<li><a href="#to_value"><code>pub fn to_value[T: fields[int | i64 | float | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: T) -&gt; Value</code></a></li>
+<li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string) -&gt; T!</code></a></li>
+<li><a href="#from_value"><code>pub fn from_value[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: Value) -&gt; T!</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
 <li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
@@ -117,7 +117,7 @@ for are ignored. An error names the key&#39;s path and its line.</p>
 <li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; int</code></a></li>
 <li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; string?</code></a></li>
 <li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; i64?</code></a></li>
-<li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; f64?</code></a></li>
+<li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; float?</code></a></li>
 <li><a href="#Value.as_bool"><code>pub fn (v: Value) as_bool() -&gt; bool?</code></a></li>
 <li><a href="#Value.is_null"><code>pub fn (v: Value) is_null() -&gt; bool</code></a></li>
 <li><a href="#Value.encode"><code>pub fn (v: Value) encode() -&gt; string</code></a></li>
@@ -162,18 +162,18 @@ text.</p>
 <p>Parses a YAML text of one document: null for a text with none, and
 an error for one with more, which parse_all reads.</p>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>
-<pre>pub fn encode[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T) -&gt; string</pre>
+<pre>pub fn encode[T: fields[int | i64 | float | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[float] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T) -&gt; string</pre>
 <p>The YAML document for v: its fields as keys, in declaration order,
 each named by its yaml tag or its own name, a tag of &#34;-&#34; leaving it
 out.</p>
 <h3 id="to_value"><a href="#to_value">fn to_value</a></h3>
-<pre>pub fn to_value[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T) -&gt; <a href="#Value">Value</a></pre>
+<pre>pub fn to_value[T: fields[int | i64 | float | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[float] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T) -&gt; <a href="#Value">Value</a></pre>
 <p>v as a Map: its fields as keys, as encode writes them.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
-<pre>pub fn decode[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](text: string) -&gt; T!</pre>
+<pre>pub fn decode[T: fields[int | i64 | float | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[float] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](text: string) -&gt; T!</pre>
 <p>The T that the YAML document text describes: parse, then from_value.</p>
 <h3 id="from_value"><a href="#from_value">fn from_value</a></h3>
-<pre>pub fn from_value[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: <a href="#Value">Value</a>) -&gt; T!</pre>
+<pre>pub fn from_value[T: fields[int | i64 | float | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[float] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[float] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: <a href="#Value">Value</a>) -&gt; T!</pre>
 <p>The T that a Map describes, each field from the key its yaml tag or
 its own name names. A key that is missing or of another type is a
 Mismatch that names its path from v, &#34;spec.replicas&#34;, and its line.</p>
@@ -187,7 +187,7 @@ Mismatch that names its path from v, &#34;spec.replicas&#34;, and its line.</p>
     /// An integer that an i64 holds.
     Int(i64)
     /// A float, including .inf and .nan.
-    Float(f64)
+    Float(float)
     /// A string: a quoted or block scalar, or a plain one that is no
     /// other type. Parsed, it is valid UTF-8.
     String(string)
@@ -226,7 +226,7 @@ included.</p>
 </div>
 <h4 id="Value.as_float"><a href="#Value.as_float">fn (Value) as_float</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_float() -&gt; f64?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_float() -&gt; float?</pre>
 <p>The value of a Float, or of an Int that an f64 holds exactly; None
 for anything else.</p>
 </div>
