@@ -11,7 +11,7 @@ struct Node[M] {
     by_name: Map[string, M]
 }
 
-fn el[M](tag: string, attrs: own List[string], kids: own List[Node[M]], by_name: own Map[string, M]) -> Node[M] {
+fn el[M](tag: string, attrs: List[string], kids: own List[Node[M]], by_name: own Map[string, M]) -> Node[M] {
     return Node[M]{ tag: tag, attrs: attrs, kids: kids, by_name: by_name }
 }
 

@@ -17,9 +17,9 @@ fn main() {
     let none: [0]string = []
     let ints: [0]int = []
     let row = Row{ cells: [], n: 3 }
-    print(f"{count(none)} {total(ints)} {count(row.cells)} {row.n} {count([])}")
-    for s in none { print(s) }
-    print("/a/../??/a ??= ??( ??) ??< ??> ??! ??' ??- ???")
+    println(f"{count(none)} {total(ints)} {count(row.cells)} {row.n} {count([])}")
+    for s in none { println(s) }
+    println("/a/../??/a ??= ??( ??) ??< ??> ??! ??' ??- ???")
     let q = "what??/"
-    print(f"{q} {q.len()}")
+    println(f"{q} {q.len()}")
 }

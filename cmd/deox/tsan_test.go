@@ -147,12 +147,12 @@ fn main() {
     let out = chan int(8)
     let g = task.group()
     for t in 0..32 {
-        let mine = xs.copy()
-        let table = m.copy()
-        let to = out.copy()
+        let mine = xs
+        let table = m
+        let to = out
         g.start(fn() {
-            let mut a = mine.copy()
-            let mut b = table.copy()
+            let mut a = mine
+            let mut b = table
             if t % 2 == 0 {
                 a.push("more")
                 a[0] = "changed"
@@ -190,15 +190,15 @@ fn worker(id: int, n: int, out: chan int) {
 
 fn main() {
     let first = chan int()
-    let mut last = first.copy()
+    let mut last = first
     let g = task.group()
     for _ in 0..20 {
         let next = chan int()
-        let (from, to) = (last.copy(), next.copy())
+        let (from, to) = (last, next)
         g.start(fn() { relay(from, to) })
         last = next
     }
-    let feed = first.copy()
+    let feed = first
     g.start(fn() {
         for i in 0..200 {
             feed <- i
@@ -211,7 +211,7 @@ fn main() {
     let tasks = 200
     let out = chan int(4)
     for i in 0..tasks {
-        let to = out.copy()
+        let to = out
         g.start(fn() { worker(i, 1000, to) })
     }
     let mut total = 0
@@ -269,7 +269,7 @@ fn main() {
     let gate = cell()
     let done = chan ()(2)
     let g = task.group()
-    let (d1, d2) = (done.copy(), done.copy())
+    let (d1, d2) = (done, done)
     g.start(fn() { bump(p, gate, d1) })
     g.start(fn() { bump(p, gate, d2) })
     discard <-done
@@ -296,7 +296,7 @@ fn main() {
     let done = chan int(16)
     let g = task.group()
     for _ in 0..16 {
-        let d = done.copy()
+        let d = done
         g.start(fn() { caller(300, d) })
     }
     let mut calls = 0

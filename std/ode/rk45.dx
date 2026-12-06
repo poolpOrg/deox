@@ -9,10 +9,10 @@ let four: int = 4
 let six: int = 6
 let seven: int = 7
 
-let rk_c: [6]f64 = [0.0, 0.2, 0.3, 0.8, 8.0 / 9.0, 1.0]
+let rk_c: [6]float = [0.0, 0.2, 0.3, 0.8, 8.0 / 9.0, 1.0]
 
 // The rows of A below the diagonal, row s holding s entries.
-let rk_a: [15]f64 = [
+let rk_a: [15]float = [
     0.2,
     3.0 / 40.0, 9.0 / 40.0,
     44.0 / 45.0, -56.0 / 15.0, 32.0 / 9.0,
@@ -20,9 +20,16 @@ let rk_a: [15]f64 = [
     9017.0 / 3168.0, -355.0 / 33.0, 46732.0 / 5247.0, 49.0 / 176.0, -5103.0 / 18656.0,
 ]
 
-let rk_b: [6]f64 = [35.0 / 384.0, 0.0, 500.0 / 1113.0, 125.0 / 192.0, -2187.0 / 6784.0, 11.0 / 84.0]
+let rk_b: [6]float = [
+    35.0 / 384.0,
+    0.0,
+    500.0 / 1113.0,
+    125.0 / 192.0,
+    -2187.0 / 6784.0,
+    11.0 / 84.0,
+]
 
-let rk_e: [7]f64 = [
+let rk_e: [7]float = [
     -71.0 / 57600.0,
     0.0,
     71.0 / 16695.0,
@@ -33,7 +40,7 @@ let rk_e: [7]f64 = [
 ]
 
 // The dense output's 7 by 4 matrix, row by row.
-let rk_p: [28]f64 = [
+let rk_p: [28]float = [
     1.0, -8048581381.0 / 2820520608.0,   8663915743.0 / 2820520608.0,     -12715105075.0 / 11282082432.0,
     0.0, 0.0,                            0.0,                             0.0,
     0.0, 131558114200.0 / 32700410799.0, -68118460800.0 / 10900136933.0,  87487479700.0 / 32700410799.0,
@@ -45,7 +52,7 @@ let rk_p: [28]f64 = [
 
 // One try of a step of size h: the stages into c.k, the new state into
 // c.y_new, and f there into the last stage.
-fn rk_try(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) {
+fn rk_try(c: mut Core, f: fn(float, []float, mut []float), h: float) {
     let n = c.n
     for i in 0..n { c.k[i] = c.fy[i] }
     let mut a: int = 0
@@ -67,7 +74,7 @@ fn rk_try(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) {
     c.stats.f_evals += 6
 }
 
-fn rk_step(c: mut Core, f: fn(f64, []f64, mut []f64)) -> ()! {
+fn rk_step(c: mut Core, f: fn(float, []float, mut []float)) -> ()! {
     let n = c.n
     let min_step = 10.0 * spacing(c.t, c.dir)
     let mut h_abs = c.h_abs
@@ -92,7 +99,7 @@ fn rk_step(c: mut Core, f: fn(f64, []f64, mut []f64)) -> ()! {
             let v = e * h / (c.atol[i] + y_big * c.rtol)
             s = s + v * v
         }
-        let err = if n == 0 { 0.0 } else { math.sqrt(s / n as f64) }
+        let err = if n == 0 { 0.0 } else { math.sqrt(s / n as float) }
         if err < 1.0 {
             let mut factor = if err == 0.0 { 10.0 } else { 0.9 * math.pow(err, -0.2) }
             if factor > 10.0 { factor = 10.0 }

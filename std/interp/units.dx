@@ -8,39 +8,39 @@ pub struct PiecewiseIn[X: unit, Y: unit] {
     inner: Piecewise
 }
 
-fn plain_of[U: unit](xs: []f64[U]) -> List[f64] {
-    let mut out = List[f64].with_capacity(xs.len())
-    for v in xs { out.push(v as f64) }
+fn plain_of[U: unit](xs: []float[U]) -> List[float] {
+    let mut out = List[float].with_capacity(xs.len())
+    for v in xs { out.push(v as float) }
     return out
 }
 
 /// `linear` over units.
-pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> PiecewiseIn[X, Y]! {
+pub fn linear_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -> PiecewiseIn[X, Y]! {
     let p = linear(plain_of(xs)[..], plain_of(ys)[..])?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
 /// `pchip` over units.
-pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> PiecewiseIn[X, Y]! {
+pub fn pchip_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -> PiecewiseIn[X, Y]! {
     let p = pchip(plain_of(xs)[..], plain_of(ys)[..])?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
 /// `cubic` over units, with not-a-knot ends.
-pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> PiecewiseIn[X, Y]! {
+pub fn cubic_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -> PiecewiseIn[X, Y]! {
     let p = cubic(plain_of(xs)[..], plain_of(ys)[..])?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
 /// `cubic` over units with natural ends.
-pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> PiecewiseIn[X, Y]! {
+pub fn natural_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y]) -> PiecewiseIn[X, Y]! {
     let p = cubic(plain_of(xs)[..], plain_of(ys)[..], Bc.Natural)?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
 /// `cubic` over units with the slopes d0 and dn at the ends, in Y / X.
-pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -> PiecewiseIn[X, Y]! {
-    let p = cubic(plain_of(xs)[..], plain_of(ys)[..], Bc.Clamped(d0 as f64, dn as f64))?
+pub fn clamped_in[X: unit, Y: unit](xs: []float[X], ys: []float[Y], d0: float[Y / X], dn: float[Y / X]) -> PiecewiseIn[X, Y]! {
+    let p = cubic(plain_of(xs)[..], plain_of(ys)[..], Bc.Clamped(d0 as float, dn as float))?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
@@ -48,26 +48,26 @@ pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], 
 pub fn (p: PiecewiseIn[X, Y]) plain() -> borrow Piecewise => p.inner
 
 /// The value at x.
-pub fn (p: PiecewiseIn[X, Y]) at(x: f64[X]) -> f64[Y] => p.inner.at(x as f64) as f64[Y]
+pub fn (p: PiecewiseIn[X, Y]) at(x: float[X]) -> float[Y] => p.inner.at(x as float) as float[Y]
 
 /// The slope at x.
-pub fn (p: PiecewiseIn[X, Y]) deriv(x: f64[X]) -> f64[Y / X] {
-    return p.inner.deriv(x as f64) as f64[Y / X]
+pub fn (p: PiecewiseIn[X, Y]) deriv(x: float[X]) -> float[Y / X] {
+    return p.inner.deriv(x as float) as float[Y / X]
 }
 
 /// The curvature at x.
-pub fn (p: PiecewiseIn[X, Y]) deriv2(x: f64[X]) -> f64[Y / X / X] {
-    return p.inner.deriv2(x as f64) as f64[Y / X / X]
+pub fn (p: PiecewiseIn[X, Y]) deriv2(x: float[X]) -> float[Y / X / X] {
+    return p.inner.deriv2(x as float) as float[Y / X / X]
 }
 
 /// The integral from a to b.
-pub fn (p: PiecewiseIn[X, Y]) integral(a: f64[X], b: f64[X]) -> f64[Y * X] {
-    return p.inner.integral(a as f64, b as f64) as f64[Y * X]
+pub fn (p: PiecewiseIn[X, Y]) integral(a: float[X], b: float[X]) -> float[Y * X] {
+    return p.inner.integral(a as float, b as float) as float[Y * X]
 }
 
 /// The xs where it is 0.
-pub fn (p: PiecewiseIn[X, Y]) roots() -> List[f64[X]] {
-    let mut out = [f64[X]][]
-    for r in p.inner.roots() { out.push(r as f64[X]) }
+pub fn (p: PiecewiseIn[X, Y]) roots() -> List[float[X]] {
+    let mut out = [float[X]][]
+    for r in p.inner.roots() { out.push(r as float[X]) }
     return out
 }

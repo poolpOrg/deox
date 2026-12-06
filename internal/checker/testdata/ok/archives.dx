@@ -38,7 +38,7 @@ struct Src {
 fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
-    let out = s.data[s.pos..s.pos + n].copy()
+    let out = s.data[s.pos..s.pos + n]
     s.pos += n
     return Ok(out)
 }
@@ -46,7 +46,7 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
 fn digest(data: string) -> string => hex.encode(sha256.sum(data))
 
 fn list_tar(data: string) -> Result[(), Error] {
-    let mut r = tar.reader(Src{ data: data.copy(), pos: 0 })
+    let mut r = tar.reader(Src{ data: data, pos: 0 })
     while let Some(h) = r.next().wrap("reading the archive")? {
         let name = strings.trim_right(h.name, "/")
         match h.kind {
@@ -88,7 +88,7 @@ fn main() -> Result[(), Error] {
     // the ones above, so they are not printed twice, only compared.
     let mut tw = tar.writer(Mem{ sb: "" })
     let mut zw = zip.writer(Mem{ sb: "" })
-    let mut tr = tar.reader(Src{ data: tarball.copy(), pos: 0 })
+    let mut tr = tar.reader(Src{ data: tarball, pos: 0 })
     let mut files = 0
     while let Some(h) = tr.next().wrap("reading the archive")? {
         let content = io.read_all(&tr).wrap("reading a member")?
@@ -107,11 +107,11 @@ fn main() -> Result[(), Error] {
     }
     tw.close().wrap("closing tar")?
     zw.close().wrap("closing zip")?
-    let again = tw.sink().sb.copy()
+    let again = tw.sink().sb
     let mut names = ""
-    let mut back = tar.reader(Src{ data: again.copy(), pos: 0 })
+    let mut back = tar.reader(Src{ data: again, pos: 0 })
     while let Some(h) = back.next().wrap("reading what was written")? { names.push(f"{h.name} ") }
-    let rezipped = zip.read(zw.sink().sb.copy()).wrap("reading what was written")?
+    let rezipped = zip.read(zw.sink().sb).wrap("reading what was written")?
     println(f"written and read back: {files} files; tar {again.len()} bytes in whole blocks: {again.len() % 512 == 0}; zip members: {rezipped.entries.len()}")
     println(strings.trim_space(names)[..40])
 

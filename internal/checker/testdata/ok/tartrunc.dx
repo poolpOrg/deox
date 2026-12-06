@@ -41,12 +41,12 @@ fn list(packed: string) -> string {
 fn main() {
     let plain = archive() or panic("archive")
     let packed = zstd.compress(plain, 3)
-    print(list(packed))
-    print(list(packed[..packed.len() / 2]))
-    print(list(packed[..packed.len() - 3]))
+    println(list(packed))
+    println(list(packed[..packed.len() / 2]))
+    println(list(packed[..packed.len() - 3]))
     let mut gz = gzip.reader(io.string_reader(gzip.compress(plain, 6)[..200]))
     match io.read_all(&gz) {
-        Ok(_)  => print("gzip ok")
-        Err(e) => print(e.message())
+        Ok(_)  => println("gzip ok")
+        Err(e) => println(e.message())
     }
 }

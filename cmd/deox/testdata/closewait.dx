@@ -32,7 +32,7 @@ fn main() -> Result[(), Error] {
     let near = ref l.accept()?
     let got = chan string(1)
     let readers = task.group()
-    let (c1, to1) = (near.copy(), got.copy())
+    let (c1, to1) = (near.copy(), got)
     readers.start(fn() { reader(c1, to1) })
     time.sleep(100 * time.millisecond)
     unsafe { dx_rt_close((low + 2) as ffi.c_int) }
@@ -50,7 +50,7 @@ fn main() -> Result[(), Error] {
     let again = ref net.dial(l.addr())?
     let peer = l.accept()?
     let got2 = chan string(1)
-    let (c2, to2) = (again.copy(), got2.copy())
+    let (c2, to2) = (again.copy(), got2)
     readers.start(fn() { reader(c2, to2) })
     discard far.write("to the closed one")
     select {

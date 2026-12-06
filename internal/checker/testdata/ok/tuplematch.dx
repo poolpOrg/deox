@@ -4,7 +4,7 @@ struct Res {
     name: string
 }
 
-fn (r: own Res) drop() => print(f"drop {r.name}")
+fn (r: own Res) drop() => println(f"drop {r.name}")
 
 enum Outcome {
     Digest(string)
@@ -40,18 +40,18 @@ fn main() {
     let c = Done{ name: "c", outcome: Outcome.Failed("gone") }
     let h = Done{ name: "h", outcome: Outcome.Held(Res{ name: "one" }) }
     let k = Done{ name: "k", outcome: Outcome.Held(Res{ name: "two" }) }
-    print(f"{agree(a, a)} | {agree(a, b)} | {agree(c, a)} | {agree(a, c)} | {agree(h, k)} | {agree(a, h)}")
-    print(f"{first_digest(a, b)} {first_digest(a, c)}")
+    println(f"{agree(a, a)} | {agree(a, b)} | {agree(c, a)} | {agree(a, c)} | {agree(h, k)} | {agree(a, h)}")
+    println(f"{first_digest(a, b)} {first_digest(a, c)}")
     // Owned locals beside a borrow are borrowed too, and still there after.
     let mine = Outcome.Held(Res{ name: "mine" })
     let n = 7
     match (mine, h.outcome, n) {
-        (Held(r), Held(s), 7) => print(f"{r.name} and {s.name}")
-        _                     => print("other")
+        (Held(r), Held(s), 7) => println(f"{r.name} and {s.name}")
+        _                     => println("other")
     }
     match mine {
-        Held(r) => print(f"still {r.name}")
-        _       => print("gone")
+        Held(r) => println(f"still {r.name}")
+        _       => println("gone")
     }
-    print("end")
+    println("end")
 }

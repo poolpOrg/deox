@@ -29,5 +29,5 @@ fn main() {
     let mut xs = [u64][]
     xs.push(p.lo)
     xs.push(p.hi)
-    print(f"{name} {total(xs)} {p.hi} {yes}")
+    println(f"{name} {total(xs)} {p.hi} {yes}")
 }

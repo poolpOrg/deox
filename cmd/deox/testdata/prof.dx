@@ -211,13 +211,13 @@ fn heap(path: string) {
     }
 }
 
-fn left(mine: own chan int, theirs: own chan int, wg: own sync.WaitGroup) {
+fn left(mine: chan int, theirs: chan int, wg: own sync.WaitGroup) {
     let v = <-theirs or 0
     mine <- v
     wg.done()
 }
 
-fn right(mine: own chan int, theirs: own chan int, wg: own sync.WaitGroup) {
+fn right(mine: chan int, theirs: chan int, wg: own sync.WaitGroup) {
     let v = <-theirs or 0
     mine <- v
     wg.done()
@@ -240,10 +240,10 @@ fn deadlock(dump: bool) {
     let m = sync.mutex(0)
     wg.add(2)
     let g = task.group()
-    let (la, lb, lw) = (a.copy(), b.copy(), wg.copy())
-    g.start(fn() { left(la.copy(), lb.copy(), lw.copy()) })
-    let (ra, rb, rw) = (b.copy(), a.copy(), wg.copy())
-    g.start(fn() { right(ra.copy(), rb.copy(), rw.copy()) })
+    let (la, lb, lw) = (a, b, wg.copy())
+    g.start(fn() { left(la, lb, lw.copy()) })
+    let (ra, rb, rw) = (b, a, wg.copy())
+    g.start(fn() { right(ra, rb, rw.copy()) })
     g.start(fn() { sleeper() })
     let held = m.copy()
     m.lock(fn(v) {

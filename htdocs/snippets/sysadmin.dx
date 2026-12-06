@@ -12,7 +12,7 @@ fn head() -> string! {
     args.push("--short")
     args.push("HEAD")
     let out = process.run("git", args)?  // no shell: each argument is one argument
-    if out.status != 0 { eprint(out.stderr) }
+    if out.status != 0 { eprintln(out.stderr) }
     return Ok(out.stdout)
 }
 
@@ -52,7 +52,7 @@ fn argv(xs: []string) -> List[string] {
 }
 
 fn main() -> ()! {
-    print(head()?)
+    println(head()?)
     unpack("backup.tar")?
     errors_today()?
     return Ok

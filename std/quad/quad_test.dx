@@ -6,15 +6,15 @@ import "units/si"
 
 @test fn a_closure_reads_its_parameters() -> ()! {
     let k = 3.0
-    let r = quad(fn(x: f64) => math.exp(-k * x), 0.0, math.inf())?
+    let r = quad(fn(x: float) => math.exp(-k * x), 0.0, math.inf())?
     assert(math.abs(r.value - 1.0 / k) < 1e-12, f"{r.value}")
     return Ok(())
 }
 
 @test fn an_empty_interval_is_zero() -> ()! {
-    let r = quad(fn(x: f64) => x, 2.0, 2.0)?
+    let r = quad(fn(x: float) => x, 2.0, 2.0)?
     assert(r.value == 0.0 && r.error == 0.0 && r.evals == 21 && r.intervals == 1, f"{r.value} {r.error} {r.evals}")
-    let s = quad(fn(x: f64) => 1.0, math.inf(), math.inf())?
+    let s = quad(fn(x: float) => 1.0, math.inf(), math.inf())?
     assert(s.value == 0.0 && s.evals == 0, f"{s.value} {s.evals}")
     return Ok(())
 }
@@ -22,11 +22,11 @@ import "units/si"
 // From b to a is the integral from a to b negated, in the same steps,
 // as SciPy's quad flips it; finite and infinite.
 @test fn a_reversed_interval_negates() -> ()! {
-    let f = fn(x: f64) => 1.0 / math.sqrt(x)
+    let f = fn(x: float) => 1.0 / math.sqrt(x)
     let r = quad(f, 0.0, 1.0)?
     let s = quad(f, 1.0, 0.0)?
     assert(s.value == -r.value && s.error == r.error && s.evals == r.evals, f"{s.value} {r.value}")
-    let g = fn(x: f64) => math.exp(x)
+    let g = fn(x: float) => math.exp(x)
     let t = quad(g, -math.inf(), 0.0)?
     let u = quad(g, 0.0, -math.inf())?
     assert(u.value == -t.value && u.evals == t.evals, f"{u.value} {t.value}")
@@ -35,18 +35,18 @@ import "units/si"
 
 @test fn a_pole_is_not_finite() {
     // The 21-point rule's centre on [-1, 1] is 0.
-    match quad(fn(x: f64) => 1.0 / x, -1.0, 1.0) {
+    match quad(fn(x: float) => 1.0 / x, -1.0, 1.0) {
         Err(Error.NotFinite(x)) => assert(x == 0.0, f"at {x}")
         _                       => panic("1/x on [-1, 1] integrated")
     }
-    match quad(fn(x: f64) => math.log(x), 0.0, 1.0) {
+    match quad(fn(x: float) => math.log(x), 0.0, 1.0) {
         Ok(q)  => assert(math.abs(q.value + 1.0) < 1e-12, f"{q.value}")
         Err(e) => panic(e.message())
     }
 }
 
 @test fn one_piece_is_too_few_for_a_peak() {
-    let peak = fn(x: f64) => 1.0 / ((x - 0.3) * (x - 0.3) + 1e-4)
+    let peak = fn(x: float) => 1.0 / ((x - 0.3) * (x - 0.3) + 1e-4)
     match quad(peak, 0.0, 1.0, options().with_limit(1)) {
         Err(Error.Subdivisions(v, e)) => assert(v > 0.0 && e > 0.0, f"{v} ± {e}")
         _ => panic("the peak in one piece")
@@ -71,18 +71,18 @@ import "units/si"
     }
 }
 
-fn power(t: f64[si.s]) -> f64[si.W] => 100.0 * si.W * math.exp(-(t / si.s))
+fn power(t: float[si.s]) -> float[si.W] => 100.0 * si.W * math.exp(-(t / si.s))
 
 // Watts over seconds integrate to joules, and the tolerance is in
 // joules; the result is quad's, the units erased.
 @test fn units_carry_through() -> ()! {
-    let e = quad_in(power, 0.0 * si.s, math.inf() as f64[si.s], options_in[si.J]().with_tol(1e-10 * si.J, 0.0))?
-    let j: f64[si.J] = e.value
+    let e = quad_in(power, 0.0 * si.s, math.inf() as float[si.s], options_in[si.J]().with_tol(1e-10 * si.J, 0.0))?
+    let j: float[si.J] = e.value
     assert(math.abs(j / si.J - 100.0) < 1e-8, f"{j / si.J} J")
-    let plain = quad(fn(t: f64) => 100.0 * math.exp(-t), 0.0, math.inf(), options().with_tol(1e-10, 0.0))?
+    let plain = quad(fn(t: float) => 100.0 * math.exp(-t), 0.0, math.inf(), options().with_tol(1e-10, 0.0))?
     assert(e.value / si.J == plain.value && e.evals == plain.evals, f"{e.value / si.J} and {plain.value}")
     let g = gauss_legendre(10)
-    let k: f64[si.J] = g.integrate_in(power, 0.0 * si.s, 1.0 * si.s)
+    let k: float[si.J] = g.integrate_in(power, 0.0 * si.s, 1.0 * si.s)
     assert(math.abs(k / si.J - 100.0 * (1.0 - math.exp(-1.0))) < 1e-12, f"{k / si.J}")
     return Ok(())
 }
@@ -95,14 +95,14 @@ fn power(t: f64[si.s]) -> f64[si.W] => 100.0 * si.W * math.exp(-(t / si.s))
     for n in 1..(30 as int) {
         let g = gauss_legendre(n)
         let d = 2 * n - 1
-        let mono = fn(x: f64) => math.pow(x, d as f64) + math.pow(x, (d - 1) as f64)
+        let mono = fn(x: float) => math.pow(x, d as float) + math.pow(x, (d - 1) as float)
         let got = g.integrate(mono, -1.0, 1.0)
-        let want = 2.0 / (d as f64)
+        let want = 2.0 / (d as float)
         assert(math.abs(got - want) < 1e-14, f"n {n}: {got}, not {want}")
         // The error at degree 2n is about π / 4ⁿ, 3e-9 at n of 15.
         if n <= 15 {
-            let next = g.integrate(fn(x: f64) => math.pow(x, (2 * n) as f64), -1.0, 1.0)
-            assert(math.abs(next - 2.0 / ((2 * n + 1) as f64)) > 1e-10, f"n {n} integrates degree {2 * n}")
+            let next = g.integrate(fn(x: float) => math.pow(x, (2 * n) as float), -1.0, 1.0)
+            assert(math.abs(next - 2.0 / ((2 * n + 1) as float)) > 1e-10, f"n {n} integrates degree {2 * n}")
         }
         let mut sum = 0.0
         for w in g.weights() { sum += w }

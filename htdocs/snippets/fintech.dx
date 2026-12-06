@@ -36,12 +36,12 @@ fn in_cents(price: i64[EUR]) -> i64[eur_cent] {
 
 fn main() -> ()! {
     let total = decimal.parse("100.00")?
-    print(f"{split(total, 3)?}")  // 33.33
-    print(f"{cents(5, 7) or 0}")
+    println(f"{split(total, 3)?}")  // 33.33
+    println(f"{cents(5, 7) or 0}")
     let big = bigint.parse("123456789012345678901234567890")?.pow(3)
-    print(f"{big}")
+    println(f"{big}")
     let price: i64[EUR] = 12
-    print(f"{in_cents(price)}")
+    println(f"{in_cents(price)}")
     return Ok
 }
 

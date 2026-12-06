@@ -83,7 +83,7 @@ fn laws[T: ring + equatable + copyable + formattable](name: string, a: Poly[T], 
     assert(p.compose(x + constant(1)).eval(1) == p.eval(2), "p(x + 1) at 1")
     assert(from_roots([1, 2, 3]) == of([-6, 11, -6, 1]), "from the roots")
     assert(Poly[int].zero().degree() == -1 && p.degree() == 3 && p.lead() == 1 && p.coeff(9) == 0, "degree and coefficients")
-    let m = x.map(fn(c: int) -> f64 { return c as f64 })
+    let m = x.map(fn(c: int) -> float { return c as float })
     assert(m.eval(0.5) == 0.5, "mapped to f64")
     // Over GF(7), the derivative of x^7 vanishes.
     let y = the_x[ntheory.Mod[7]]()

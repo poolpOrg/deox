@@ -27,7 +27,7 @@ fn misc(body: string) -> ()! {
     let v = json.parse(body)?
     let paris = time.load_zone("Europe/Paris")?
     let price = decimal.parse("19.99")?
-    print(f"{v.encode()} {time.in_zone(time.now(), paris).format()} {price}")
+    println(f"{v.encode()} {time.in_zone(time.now(), paris).format()} {price}")
     return Ok
 }
 

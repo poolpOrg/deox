@@ -18,9 +18,9 @@ fn main() {
     // would be a copy (SPEC §2.3).
     match k.list[0].name {
         b => {
-            print("assigning")
+            println("assigning")
             h.list[0].name = f"renamed-{b.len()}"  // changes the object through h: trap
-            print(b)
+            println(b)
         }
     }
 }

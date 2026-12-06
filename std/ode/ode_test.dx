@@ -1,14 +1,14 @@
 import "math"
 
-fn decay(t: f64, y: []f64, dy: mut []f64) => dy[0] = -2.0 * y[0]
+fn decay(t: float, y: []float, dy: mut []float) => dy[0] = -2.0 * y[0]
 
-fn oscillator(t: f64, y: []f64, dy: mut []f64) {
+fn oscillator(t: float, y: []float, dy: mut []float) {
     dy[0] = y[1]
     dy[1] = 0.0 - y[0]
 }
 
 // The two-body problem in the plane, with GM = 1: x, y, vx, vy.
-fn kepler(t: f64, s: []f64, ds: mut []f64) {
+fn kepler(t: float, s: []float, ds: mut []float) {
     let r = math.sqrt(s[0] * s[0] + s[1] * s[1])
     let r3 = r * r * r
     ds[0] = s[2]
@@ -19,11 +19,13 @@ fn kepler(t: f64, s: []f64, ds: mut []f64) {
 
 // y' = -1000 (y - cos t) - sin t, whose solution from y(0) = 1 is cos t:
 // stiff, with a slow solution and a fast mode that dies at once.
-fn stiff(t: f64, y: []f64, dy: mut []f64) => dy[0] = -1000.0 * (y[0] - math.cos(t)) - math.sin(t)
+fn stiff(t: float, y: []float, dy: mut []float) {
+    dy[0] = -1000.0 * (y[0] - math.cos(t)) - math.sin(t)
+}
 
-fn stiff_jac(t: f64, y: []f64, j: mut []f64) => j[0] = -1000.0
+fn stiff_jac(t: float, y: []float, j: mut []float) => j[0] = -1000.0
 
-fn close(got: f64, want: f64, tol: f64, what: string) {
+fn close(got: float, want: float, tol: float, what: string) {
     assert(math.abs(got - want) <= tol, f"{what}: {got}, want {want} within {tol}")
 }
 
@@ -129,9 +131,11 @@ fn close(got: f64, want: f64, tol: f64, what: string) {
     assert(s.stats().steps == sol.stats.steps, "the same count")
 }
 
-fn blows_up(t: f64, y: []f64, dy: mut []f64) => dy[0] = y[0] * y[0]
+fn blows_up(t: float, y: []float, dy: mut []float) => dy[0] = y[0] * y[0]
 
-fn writes_nan(t: f64, y: []f64, dy: mut []f64) => dy[0] = if t > 0.5 { 0.0 / 0.0 } else { 1.0 }
+fn writes_nan(t: float, y: []float, dy: mut []float) {
+    dy[0] = if t > 0.5 { 0.0 / 0.0 } else { 1.0 }
+}
 
 @test fn errors_say_what_stopped_the_solve() {
     let mut few = options()

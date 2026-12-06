@@ -8,8 +8,8 @@ import "math"
 
 // A point, in pixels.
 struct Pt {
-    x: f64
-    y: f64
+    x: float
+    y: float
 }
 
 // An image: w by h pixels, three bytes each, row after row.
@@ -54,7 +54,7 @@ struct Cross {
     dir: i64
 }
 
-fn sub(v: f64) -> i64 => math.round(v * 16.0) as i64
+fn sub(v: float) -> i64 => math.round(v * 16.0) as i64
 
 // a / b rounded down, b above zero.
 fn floor_div(a: i64, b: i64) -> i64 {
@@ -161,7 +161,7 @@ fn blend(dst: u8, src: int, a: int) -> u8 => ((src * a + dst as int * (255 - a) 
 // The cosines of the first quarter of a circle in 32 steps; the rest
 // follow by symmetry. Written out, so that no libm stands between a
 // marker and its pixels.
-let quarter: [9]f64 = [
+let quarter: [9]float = [
     1.0,
     0.9807852804032304,
     0.9238795325112867,
@@ -173,7 +173,7 @@ let quarter: [9]f64 = [
     0.0,
 ]
 
-fn cos32(i: int) -> f64 {
+fn cos32(i: int) -> float {
     let k = i % 32
     if k <= 8 { return quarter[k] }
     if k <= 16 { return -quarter[16 - k] }
@@ -181,11 +181,11 @@ fn cos32(i: int) -> f64 {
     return quarter[32 - k]
 }
 
-fn sin32(i: int) -> f64 => cos32(i + 24)
+fn sin32(i: int) -> float => cos32(i + 24)
 
 // A circle of radius r at (x, y), in n steps (a divisor of 32),
 // counterclockwise on the screen.
-fn circle(x: f64, y: f64, r: f64, n: int) -> List[Pt] {
+fn circle(x: float, y: float, r: float, n: int) -> List[Pt] {
     let step = 32 / n
     let mut c = [Pt][]
     for i in 0..n {
@@ -196,7 +196,7 @@ fn circle(x: f64, y: f64, r: f64, n: int) -> List[Pt] {
 
 // Twice the signed area of a contour, positive counterclockwise on
 // the screen.
-fn area2(c: List[Pt]) -> f64 {
+fn area2(c: List[Pt]) -> float {
     let mut a = 0.0
     for i in 0..c.len() {
         let p = c[i]
@@ -220,7 +220,7 @@ fn oriented(c: List[Pt]) -> List[Pt] {
 // The outlines of a polyline of width w: a quadrilateral for each
 // segment, and with round a circle at each point, all turning the
 // same way so that the nonzero rule unites them.
-fn stroke(pts: List[Pt], w: f64, round: bool) -> List[List[Pt]] {
+fn stroke(pts: List[Pt], w: float, round: bool) -> List[List[Pt]] {
     let h = w / 2.0
     let mut out = [List[Pt]][]
     let steps: int = if h < 1.0 { 8 } else if h < 3.0 { 16 } else { 32 }

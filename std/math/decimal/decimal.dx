@@ -522,10 +522,10 @@ pub fn (d: Decimal) to_int() -> int! => Ok(d.to_i64()? as int)
 
 /// The float nearest to d. Lossy: most decimal fractions have no
 /// exact float.
-pub fn (d: Decimal) to_f64() -> f64 => strings.parse_float(d.to_scientific()) or 0.0
+pub fn (d: Decimal) to_f64() -> float => strings.parse_float(d.to_scientific()) or 0.0
 
 // x with p digits after the first, in scientific notation.
-fn float_digits(x: f64, p: int) -> string {
+fn float_digits(x: float, p: int) -> string {
     return match p {
         0  => f"{x:.0e}"
         1  => f"{x:.1e}"
@@ -553,7 +553,7 @@ fn float_digits(x: f64, p: int) -> string {
 /// it came here, and money should never have been one. A value with
 /// digits beyond the 38th place after the point is rounded there, to
 /// even. NotFinite for a NaN or an infinity; Overflow from 10^38 up.
-pub fn from_f64(x: f64) -> Decimal! {
+pub fn from_f64(x: float) -> Decimal! {
     if math.is_nan(x) || math.is_inf(x) { return Err(NotFinite) }
     let mut text = float_digits(x, 16)
     for p in 0..16 {
