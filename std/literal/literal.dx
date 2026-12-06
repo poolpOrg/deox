@@ -29,7 +29,7 @@ pub fn (i: Integer) format() -> string {
     if i.neg {
         return "-" + i.digits
     }
-    return i.digits.copy()
+    return i.digits
 }
 
 /// A constant with an ending decimal expansion: the value is digits

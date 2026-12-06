@@ -178,7 +178,7 @@ fn value(e: borrow Expr, x: int) -> int {
 }
 
 fn names(e: borrow Expr) -> string {
-    if let Var(name) = e { return name.copy() }
+    if let Var(name) = e { return name }
     if let Add(l, r) = e { return names(l) + names(r) }
     if let Mul(l, r) = e { return names(l) + names(r) }
     return ""

@@ -47,7 +47,7 @@ fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
         } else if query[i] == ':' {
             let mut j = i + 1
             while j < query.len() && query[j] >= 'a' && query[j] <= 'z' { j += 1 }
-            names.push(query[i + 1..j].copy())
+            names.push(query[i + 1..j])
         }
         i += 1
     }
@@ -56,14 +56,14 @@ fn (c: mut FakeConn) prepare(query: string) -> DriverStmt! {
     if strings.starts_with(query, "count ") { total = strings.parse_int(query[6..]) or 0 }
     let mut bound = [Value][]
     for _ in 0..names.len() { bound.push(Null) }
-    return Ok(FakeStmt{ log: c.log.copy(), query: query.copy(), names: names, bound: bound, at: 0, total: total, started: false })
+    return Ok(FakeStmt{ log: c.log.copy(), query: query, names: names, bound: bound, at: 0, total: total, started: false })
 }
 
 fn (c: FakeConn) split(text: string) -> List[string]! {
     let mut out = [string][]
     for piece in strings.split(text, ";") {
         let t = strings.trim(piece, " \t\n")
-        if t.len() > 0 { out.push(t.copy()) }
+        if t.len() > 0 { out.push(t) }
     }
     return Ok(out)
 }
@@ -78,7 +78,7 @@ fn (s: FakeStmt) param_index(name: string) -> int? {
 }
 
 fn (s: mut FakeStmt) bind(i: int, v: Value) -> ()! {
-    s.bound[i] = v.copy()
+    s.bound[i] = v
     return Ok
 }
 
@@ -121,12 +121,12 @@ fn (s: FakeStmt) column_count() -> int {
 }
 
 fn (s: FakeStmt) column_name(i: int) -> string {
-    if strings.starts_with(s.query, "echo") && s.names[i].len() > 0 { return s.names[i].copy() }
+    if strings.starts_with(s.query, "echo") && s.names[i].len() > 0 { return s.names[i] }
     return f"C{i}"
 }
 
 fn (s: FakeStmt) column(i: int) -> Value {
-    if strings.starts_with(s.query, "echo") { return s.bound[i].copy() }
+    if strings.starts_with(s.query, "echo") { return s.bound[i] }
     return Int(s.at as i64)
 }
 

@@ -39,7 +39,7 @@ fn build(kind: string, x: []f64, y: []f64) -> Piecewise {
         panic(f"interp.txt: no kind {kind}")
     }
     match r {
-        Ok(p)  => return p.copy()
+        Ok(p)  => return p
         Err(e) => panic(e.message())
     }
 }
@@ -68,13 +68,13 @@ fn same(what: string, got: f64, want: f64) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "data" {
-            data = w[1].copy()
+            data = w[1]
         } else if w[0] == "x" {
             x = rest(w)
         } else if w[0] == "y" {
             y = rest(w)
         } else if w[0] == "kind" {
-            kind = w[1].copy()
+            kind = w[1]
             p = build(kind, x[..], y[..])
             kinds += 1
         } else if w[0] == "at" {
