@@ -573,6 +573,15 @@ the mount's contents while it runs: a patch that does not find its
 node is a panic that says so.</li>
 </ul>
 </li>
+<li><strong>Found by step 7's page, and fixed.</strong> A page whose only task was
+<code>ui.run</code> stopped as soon as it was shown: the loop waited on a queue
+that the page's callbacks fill, and with no promise pending the
+program had nothing it could be seen to wait for. The pages of
+steps 4 to 6 each had a task of their own driving them, so their
+tests did not see it; examples/todo opened without <code>?arg=selftest</code>
+did stop. The loop now waits on a promise when its queue is empty,
+which the listeners and the commands resolve, and <code>TestUIBench</code>'s
+page, which has no other task, is the test.</li>
 <li>
 <p><strong>Decided in step 6, for review.</strong></p>
 <ul>
