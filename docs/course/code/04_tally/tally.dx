@@ -1,0 +1,4 @@
+/// tally counts how many times each word is in words.
+fn tally(words: []string) -> Map[string, int] {
+    panic("todo: tally")
+}

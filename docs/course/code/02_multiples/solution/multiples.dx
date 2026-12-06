@@ -1,0 +1,9 @@
+/// sum_of_multiples adds the numbers from 1 up to, and not including,
+/// limit that are multiples of 3 or of 5.
+fn sum_of_multiples(limit: int) -> int {
+    let mut sum = 0
+    for n in 1..limit {
+        if n % 3 == 0 || n % 5 == 0 { sum += n }
+    }
+    return sum
+}
