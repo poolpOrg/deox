@@ -10,9 +10,9 @@ pub struct ScalarIn[X: unit, Y: unit] {
     /// f at it.
     pub f: f64[Y]
     /// The iterations taken.
-    pub iterations: size
+    pub iterations: int
     /// The evaluations of f.
-    pub f_evals: size
+    pub f_evals: int
 }
 
 /// `root_scalar` over units: a root of f in [a, b], the tolerance

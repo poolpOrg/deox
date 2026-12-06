@@ -6,13 +6,13 @@ import "math"
 import "math/random"
 import "tensor"
 
-fn noise(shape: []size, seed: u64) -> tensor.Tensor[f64] {
+fn noise(shape: []int, seed: u64) -> tensor.Tensor[f64] {
     let mut rng = random.seed(seed)
     return tensor.randn[f64](shape, &rng)
 }
 
 // Positive numbers, for log and div.
-fn positive(shape: []size, seed: u64) -> tensor.Tensor[f64] {
+fn positive(shape: []int, seed: u64) -> tensor.Tensor[f64] {
     let t = noise(shape, seed)
     return t.map(fn(x) => math.abs(x) + 0.5)
 }

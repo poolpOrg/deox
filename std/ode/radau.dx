@@ -47,7 +47,7 @@ let rd_p: [9]f64 = [
 
 let newton_maxiter = 6
 
-let three: size = 3
+let three: int = 3
 
 // The Jacobian at (c.t, c.y): the program's, or forward differences of
 // f with Hairer's increments.

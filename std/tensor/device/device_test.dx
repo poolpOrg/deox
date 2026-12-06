@@ -12,7 +12,7 @@ import "strings"
 import "tensor"
 
 // n pseudo-random f32s between -10 and 10, none of them 0.
-fn noise(n: size, seed: u64) -> List[f32] {
+fn noise(n: int, seed: u64) -> List[f32] {
     let mut s = seed
     let mut out = List[f32].with_capacity(n)
     for _ in 0..n {
@@ -23,15 +23,15 @@ fn noise(n: size, seed: u64) -> List[f32] {
     return out
 }
 
-fn random(shape: []size, seed: u64) -> tensor.Tensor[f32] {
-    let mut n: size = 1
+fn random(shape: []int, seed: u64) -> tensor.Tensor[f32] {
+    let mut n: int = 1
     for d in shape { n *= d }
     return tensor.from_list(noise(n, seed), shape)
 }
 
 // A shape, its literal typed as one.
-fn sh(xs: []size) -> List[size] {
-    let mut l = List[size]()
+fn sh(xs: []int) -> List[int] {
+    let mut l = List[int]()
     for x in xs { l.push(x) }
     return l
 }
@@ -167,7 +167,7 @@ fn same_bits(what: string, got: tensor.Tensor[f32], want: tensor.Tensor[f32]) {
         }
         same_bits(f"{what} to itself", g.sum_to([4, 3, 5])?.to_host()?, t.copy())
         for k in 0..3 {
-            let axis = k as size
+            let axis = k as int
             same_bits(f"{what} along {axis}", g.sum_along(axis)?.to_host()?, t.sum_along(axis))
         }
     }

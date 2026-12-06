@@ -12,7 +12,7 @@ pub struct RootScalarOptions {
     /// The relative tolerance, 4 ε by default, and at least that.
     pub rtol: f64
     /// The most iterations, 100 by default.
-    pub max_iter: size
+    pub max_iter: int
 }
 
 /// SciPy's brentq defaults.
@@ -29,7 +29,7 @@ pub fn (o: own RootScalarOptions) with_tol(xtol: f64, rtol: f64) -> RootScalarOp
 }
 
 /// The options with this many iterations at most.
-pub fn (o: own RootScalarOptions) with_max_iter(n: size) -> RootScalarOptions {
+pub fn (o: own RootScalarOptions) with_max_iter(n: int) -> RootScalarOptions {
     let mut p = o
     p.max_iter = n
     return p
@@ -56,7 +56,7 @@ pub fn root_scalar(f: fn(f64) -> f64, a: f64, b: f64, opts: RootScalarOptions = 
     let mut scur = 0.0
     let mut fpre = f(xpre)
     let mut fcur = f(xcur)
-    let mut calls: size = 2
+    let mut calls: int = 2
     if !finite(fpre) { return Err(Error.NotFinite(one(xpre))) }
     if !finite(fcur) { return Err(Error.NotFinite(one(xcur))) }
     if fpre == 0.0 { return Ok(Scalar{ x: xpre, f: fpre, iterations: 0, f_evals: calls }) }
@@ -64,7 +64,7 @@ pub fn root_scalar(f: fn(f64) -> f64, a: f64, b: f64, opts: RootScalarOptions = 
     if signbit(fpre) == signbit(fcur) {
         return Err(Error.NoBracket(fpre, fcur))
     }
-    let mut iterations: size = 0
+    let mut iterations: int = 0
     for _ in 0..opts.max_iter {
         iterations += 1
         if fpre != 0.0 && fcur != 0.0 && signbit(fpre) != signbit(fcur) {
@@ -138,7 +138,7 @@ pub struct MinScalarOptions {
     /// The absolute tolerance on x, 1e-5 by default, as SciPy's.
     pub xatol: f64
     /// The most evaluations of f, 500 by default.
-    pub max_evals: size
+    pub max_evals: int
 }
 
 /// SciPy's bounded defaults.
@@ -154,7 +154,7 @@ pub fn (o: own MinScalarOptions) with_xatol(xatol: f64) -> MinScalarOptions {
 }
 
 /// The options with this many evaluations at most.
-pub fn (o: own MinScalarOptions) with_max_evals(n: size) -> MinScalarOptions {
+pub fn (o: own MinScalarOptions) with_max_evals(n: int) -> MinScalarOptions {
     let mut p = o
     p.max_evals = n
     return p
@@ -184,7 +184,7 @@ pub fn minimize_scalar(f: fn(f64) -> f64, x1: f64, x2: f64, opts: MinScalarOptio
     let mut e = 0.0
     let mut x = xf
     let mut fx = f(x)
-    let mut num: size = 1
+    let mut num: int = 1
     let mut fu = math.inf()
     let mut ffulc = fx
     let mut fnfc = fx

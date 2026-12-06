@@ -13,7 +13,7 @@ import "linalg"
 import "linalg/sparse"
 import "math"
 
-let max_order: size = 5
+let max_order: int = 5
 let bdf_newton_maxiter = 4
 let min_factor = 0.2
 let max_factor = 10.0
@@ -22,17 +22,17 @@ let kappa: [6]f64 = [0.0, -0.1850, -1.0 / 9.0, -0.0823, -0.0415, 0.0]
 
 // gamma[k] = 1 + 1/2 + ... + 1/k, alpha[k] = (1 - kappa[k]) gamma[k],
 // error_const[k] = kappa[k] gamma[k] + 1 / (k + 1).
-fn gamma_of(k: size) -> f64 {
+fn gamma_of(k: int) -> f64 {
     let mut s = 0.0
     for i in 1..k + 1 { s = s + 1.0 / i as f64 }
     return s
 }
 
-fn alpha_of(k: size) -> f64 {
+fn alpha_of(k: int) -> f64 {
     return (1.0 - kappa[k]) * gamma_of(k)
 }
 
-fn error_const_of(k: size) -> f64 {
+fn error_const_of(k: int) -> f64 {
     return kappa[k] * gamma_of(k) + 1.0 / (k + 1) as f64
 }
 
@@ -73,7 +73,7 @@ fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut 
             c.sparse = false
             c.jac = List[f64].filled(n * n, 0.0)
             c.lu_re = List[f64].filled(n * n, 0.0)
-            c.piv_re = List[size].filled(n, 0)
+            c.piv_re = List[int].filled(n, 0)
             c.vre = List[f64].filled(n, 0.0)
         }
     }
@@ -91,7 +91,7 @@ fn sparse_setup(c: mut Core, p: sparse.Csr[f64]) {
     c.jptr.clear()
     c.jidx.clear()
     for x in p.indptr() { c.jptr.push(x) }
-    for x in p.indices() { c.jidx.push(x as size) }
+    for x in p.indices() { c.jidx.push(x as int) }
     let nnz = c.jidx.len()
     c.jval = List[f64].filled(nnz, 0.0)
     // I - c J: J's pattern and the diagonal, by rows.
@@ -119,12 +119,12 @@ fn sparse_setup(c: mut Core, p: sparse.Csr[f64]) {
         c.mptr.push(c.midx.len())
     }
     // J's columns: for column j, its rows and their places in jval.
-    let mut count = List[size].filled(n + 1, 0)
+    let mut count = List[int].filled(n + 1, 0)
     for q in 0..nnz { count[c.jidx[q] + 1] += 1 }
     for j in 0..n { count[j + 1] += count[j] }
     c.cptr = count.copy()
-    c.crow = List[size].filled(nnz, 0)
-    c.cpos = List[size].filled(nnz, 0)
+    c.crow = List[int].filled(nnz, 0)
+    c.cpos = List[int].filled(nnz, 0)
     let mut at = count.copy()
     for i in 0..n {
         for q in c.jptr[i]..c.jptr[i + 1] {
@@ -136,9 +136,9 @@ fn sparse_setup(c: mut Core, p: sparse.Csr[f64]) {
     }
     // Groups of columns that share no row, greedily in column order.
     let none = n + 1
-    c.group = List[size].filled(n, none)
-    let mut mark = List[size].filled(n, none)
-    let mut g: size = 0
+    c.group = List[int].filled(n, none)
+    let mut mark = List[int].filled(n, none)
+    let mut g: int = 0
     let mut left = n
     while left > 0 {
         for j in 0..n {
@@ -281,7 +281,7 @@ fn bdf_solve(c: mut Core) {
 // SciPy's compute_R: the (order + 1) square matrix of the cumulative
 // products down the columns of M, M[0] all ones and
 // M[i][j] = (i - 1 - factor j) / i.
-fn compute_r(order: size, factor: f64) -> List[f64] {
+fn compute_r(order: int, factor: f64) -> List[f64] {
     let k = order + 1
     let mut r = List[f64].filled(k * k, 0.0)
     for j in 0..k { r[j] = 1.0 }
@@ -297,7 +297,7 @@ fn compute_r(order: size, factor: f64) -> List[f64] {
 // D[:order + 1] = (R U)ᵀ D[:order + 1], R for factor and U for 1:
 // the differences of the same polynomial over steps factor times as
 // long.
-fn change_d(c: mut Core, order: size, factor: f64) {
+fn change_d(c: mut Core, order: int, factor: f64) {
     let n = c.n
     let k = order + 1
     let r = compute_r(order, factor)
@@ -365,7 +365,7 @@ fn bdf_newton(c: mut Core, f: fn(f64, []f64, mut []f64), t_new: f64, cc: f64) ->
 }
 
 // The rms of c.dd's row k times e, over c.sc.
-fn row_norm(c: Core, k: size, e: f64) -> f64 {
+fn row_norm(c: Core, k: int, e: f64) -> f64 {
     let n = c.n
     if n == 0 { return 0.0 }
     let mut s = 0.0
@@ -487,13 +487,13 @@ fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut [
         let error_m_norm = if order > 1 { row_norm(c, order, error_const_of(order - 1)) } else { inf }
         let error_p_norm = if order < max_order { row_norm(c, order + 2, error_const_of(order + 1)) } else { inf }
         let norms: [3]f64 = [error_m_norm, error_norm, error_p_norm]
-        let mut best: size = 0
+        let mut best: int = 0
         let mut big = -1.0
         for m in 0..3 {
-            let fm = math.pow(norms[m as size], -1.0 / (order + m as size) as f64)
+            let fm = math.pow(norms[m as int], -1.0 / (order + m as int) as f64)
             if fm > big {
                 big = fm
-                best = m as size
+                best = m as int
             }
         }
         let new_order = order + best - 1
