@@ -38,7 +38,7 @@
 <p>JSON: a Value tree, a parser that accepts exactly RFC 8259, and an
 encoder that writes object keys in sorted order so output is stable.</p>
 <pre><code>let v = json.parse(text)?
-if let Some(name) = v.get(&#34;name&#34;) { print(name.as_string() or &#34;&#34;) }
+if let Some(name) = v.get(&#34;name&#34;) { println(name.as_string() or &#34;&#34;) }
 let out = v.encode()</code></pre>
 <p>The parser is meant for text from anywhere. Whatever the input, it
 returns a Value or an Error and never panics, and it keeps no more

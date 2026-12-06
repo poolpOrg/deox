@@ -40,7 +40,7 @@ not-a-knot, natural or clamped ends, and PCHIP, each a piecewise
 polynomial with its value, derivatives, integral and roots, over f64
 or over numbers with units (docs/numerics.md).</p>
 <pre><code>let s = interp.cubic(xs[..], ys[..])?
-print(f&#34;{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}&#34;)</code></pre>
+println(f&#34;{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}&#34;)</code></pre>
 <p>The interpolants are SciPy&#39;s: CubicSpline, its tridiagonal system
 solved by LAPACK&#39;s dgtsv as SciPy&#39;s solve_banded calls it, and
 PchipInterpolator, each held as SciPy&#39;s PPoly holds it, the

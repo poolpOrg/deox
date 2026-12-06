@@ -45,8 +45,8 @@ JavaScript value (js_wasi.dx).</p>
 <pre><code>extern &#34;js&#34; fn parse(s: string) -&gt; Result[f64, js.Error]
 
 match unsafe { parse(text) } {
-    Ok(x)  =&gt; print(f&#34;{x}&#34;)
-    Err(e) =&gt; print(e.message())   // &#34;SyntaxError: ...&#34;
+    Ok(x)  =&gt; println(f&#34;{x}&#34;)
+    Err(e) =&gt; println(e.message())   // &#34;SyntaxError: ...&#34;
 }</code></pre>
 <p>A function whose result is not a Result panics with the exception&#39;s
 message instead.</p>

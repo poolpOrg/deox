@@ -45,7 +45,7 @@ take only the choices that make sense for it; and before those,
 does meet from here is <code>pkey.Error</code>, the error of all four packages:</p>
 <pre><code>match rsa.generate(1024) {
     Ok(key) =&gt; ...
-    Err(e)  =&gt; print(e.message())      // &#34;rsa keys below 2048 bits are refused; 1024 asked&#34;
+    Err(e)  =&gt; println(e.message())      // &#34;rsa keys below 2048 bits are refused; 1024 asked&#34;
 }</code></pre>
 <p>A Key owns one EVP_PKEY and frees it when it is dropped. Every call
 into the library that fails becomes an Error that carries the

@@ -38,7 +38,7 @@
 <p>Parquet, the columnar file format of Spark, pyarrow, DuckDB and
 Polars: reading flat files, a column at a time.</p>
 <pre><code>let mut f = parquet.open(os.open(&#34;trades.parquet&#34;)?, size)?
-for c in f.columns() { print(f&#34;{c.name} {c.kind}&#34;) }
+for c in f.columns() { println(f&#34;{c.name} {c.kind}&#34;) }
 let qty = f.read_column(&#34;qty&#34;)?</code></pre>
 <p>A file is read from an io.ReaderAt: the footer first, then only the
 column chunks asked for. A schema is flat: each column REQUIRED or

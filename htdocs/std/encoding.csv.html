@@ -39,7 +39,7 @@
 fields, one record a line, read from an io.Reader and written to an
 io.Writer, and records as structs through the fields of a type.</p>
 <pre><code>let mut r = csv.reader(os.open(&#34;trades.csv&#34;)?)
-while let Some(rec) = r.read()? { print(rec.get(0) or &#34;&#34;) }
+while let Some(rec) = r.read()? { println(rec.get(0) or &#34;&#34;) }
 
 let mut w = csv.writer(io.buffered_writer(out))
 w.write([&#34;account&#34;, &#34;total&#34;])?</code></pre>

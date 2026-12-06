@@ -117,7 +117,7 @@ struct (docs/reflection.md).</p>
 }
 
 let mut rows = db.query(&#34;SELECT user_id, name, email FROM users&#34;, &amp;[])?
-while let Some(u) = rows.scan[User]()? { print(u.name) }
+while let Some(u) = rows.scan[User]()? { println(u.name) }
 let all = db.query(&#34;SELECT * FROM users&#34;, &amp;[])?.scan_all[User]()?</code></pre>
 <p>A column is found by name, compared without regard to ASCII case as
 SQL compares names, so the order of the columns does not matter and

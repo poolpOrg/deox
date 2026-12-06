@@ -43,7 +43,7 @@ long is 32; c_size_t and its kin are the pointer&#39;s width, 32 bits on
 wasm32, where size stays 64 (docs/targets.md).</p>
 <pre><code>extern &#34;c&#34; fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
 let c = ffi.to_cstring(&#34;hello&#34;)
-unsafe { print(f&#34;{strlen(c.ptr())}&#34;) }</code></pre>
+unsafe { println(f&#34;{strlen(c.ptr())}&#34;) }</code></pre>
 <p>Handles for C&#39;s user_data (docs/gui.md): an opaque pointer that names
 a deox value, never its address, as Go&#39;s cgo.Handle.</p>
 <pre><code>let h = ffi.Handle[Counter].new(ref mut Counter{ n: 0 })
