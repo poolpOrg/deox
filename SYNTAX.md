@@ -732,6 +732,11 @@ loop { break }
 if let Some(v) = lookup(key) { use(v) } else { }
 while let Some(x) = it.next() { consume(x) }
 
+for x in xs => total += x              // a body of one statement
+while n > 0 => n -= 1
+if n < 0 => return "neg" else if n == 0 => return "zero" else => return "pos"
+let size = if total > 10 => "big" else => "small"
+
 match code {
     200 | 204         => ok()
     400..=499         => client_error(code)
@@ -740,6 +745,19 @@ match code {
     _                 => other()
 }
 ```
+
+The body of an `if`, an `else`, a `for` or a `while` is a block or
+`=> statement`, as a function's is (§3): the block of that one
+statement, checked and compiled as it. What follows `=>` is what a
+`match` arm takes, an expression (a call, a `return`, a `break`, a
+`continue`), one assignment or one send, or a statement that has a
+body of its own, an `if`, a `for`, a `while` or a `loop`:
+`for x in xs => for y in ys => f(x, y)`. A `let` does not follow `=>`:
+it is written in a block, and after `=>`, a `{` opens one. A function's
+`=>` and an arm's take what they took, and so no loop. The two forms mix, `if c { ... } else => x`, and an
+`else` may begin the next line after either. An `else` belongs to the
+nearest `if` that has none: in `if a => if b => x else => y`, the inner
+one, and braces give it to the outer, `if a { if b => x } else => y`. `loop`, `with` and `unsafe` take a block only.
 
 An arm may carry a guard, `pattern if cond =>`: the arm is taken when
 the pattern matches and the condition holds, and the arms below are
@@ -1929,7 +1947,9 @@ when the whole declaration then fits in 100 columns; any other body is a
 block, and an expression body too long for one line opens into the
 block it stands for (§3). A comment inside the block keeps it. A
 `match` arm's `=> { x }`, with `x` an expression, an assignment or a
-send, loses its braces when `x` prints on one line.
+send, loses its braces when `x` prints on one line. The body of an
+`if`, an `else`, a `for` or a `while` stays in the form it was written
+in, a block or `=> statement` (§8): neither is rewritten into the other.
 
 ```
 fn area(r: f64) -> f64 => 3.14159 * r * r

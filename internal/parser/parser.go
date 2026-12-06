@@ -722,31 +722,74 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		if p.is(token.LBRACE) {
 			d.Body = p.parseBlock()
 		} else {
-			// What a match arm takes: an expression, or one assignment
-			// or send, which a function with no result may be.
-			old := p.exprLevel
-			p.exprLevel = 0
-			at := p.tok.Pos
-			x := p.parseExpr()
-			var st ast.Stmt
-			switch {
-			case p.tok.Kind.IsAssignOp():
-				op := p.tok.Kind
-				p.next()
-				st = &ast.AssignStmt{At: at, Op: op, LHS: x, RHS: p.parseExpr()}
-			case p.is(token.LARROW):
-				p.next()
-				st = &ast.SendStmt{At: at, Chan: x, Value: p.parseExpr()}
-			case d.Result != nil:
-				st = &ast.ReturnStmt{At: x.Pos(), Value: x}
-			default:
-				st = &ast.ExprStmt{X: x}
-			}
-			p.exprLevel = old
+			st := p.parseArrowStmt(d.Result != nil)
 			d.Body = &ast.Block{At: d.Arrow, Stmts: []ast.Stmt{st}, End: p.prev}
 		}
 	}
 	return d
+}
+
+// parseArrowStmt reads the statement written after a body's =>, what a
+// match arm takes: an expression, or one assignment or send. In a
+// function with a result the expression is what it returns.
+func (p *Parser) parseArrowStmt(result bool) ast.Stmt {
+	old := p.exprLevel
+	p.exprLevel = 0
+	defer func() { p.exprLevel = old }()
+	at := p.tok.Pos
+	switch p.tok.Kind {
+	case token.FOR, token.WHILE, token.LOOP:
+		// A loop is a statement and not an expression, so not what a
+		// function's => or an arm's takes; a loop's and an if's do
+		// (parseBody).
+		p.errorf(at, "a loop does not follow a function's =>, which takes an expression, an assignment or a send: write it in a block, { %s ... }", p.tok.Kind)
+		panic(bailout{})
+	case token.IF:
+		// The statement it is in a block, which needs no else; where a
+		// value is wanted, valueBlock makes it one.
+		s := p.parseIf()
+		if result {
+			return &ast.ReturnStmt{At: at, Value: valueIf(s)}
+		}
+		return s
+	}
+	x := p.parseExpr()
+	switch {
+	case p.tok.Kind.IsAssignOp():
+		op := p.tok.Kind
+		p.next()
+		return &ast.AssignStmt{At: at, Op: op, LHS: x, RHS: p.parseExpr()}
+	case p.is(token.LARROW):
+		p.next()
+		return &ast.SendStmt{At: at, Chan: x, Value: p.parseExpr()}
+	case result:
+		return &ast.ReturnStmt{At: x.Pos(), Value: x}
+	}
+	return &ast.ExprStmt{X: x}
+}
+
+// parseBody reads the body of an if, an else, a for or a while: a
+// block, or `=> stmt`, the block of that one statement (SYNTAX §8).
+// The statement is what a match arm takes, or a loop, which is a
+// statement as an if is: for x in xs => for y in ys => f(x, y). After
+// =>, a { opens a block, as in a match arm.
+func (p *Parser) parseBody() *ast.Block {
+	if !p.is(token.FATARROW) {
+		return p.parseBlock()
+	}
+	arrow := p.tok.Pos
+	p.next()
+	if p.is(token.LBRACE) {
+		return p.parseBlock()
+	}
+	var st ast.Stmt
+	switch p.tok.Kind {
+	case token.FOR, token.WHILE, token.LOOP:
+		st = p.parseLoop("", token.Pos{})
+	default:
+		st = p.parseArrowStmt(false)
+	}
+	return &ast.Block{At: arrow, Stmts: []ast.Stmt{st}, End: p.prev, Arrow: true}
 }
 
 func (p *Parser) parseParam() *ast.Param {
@@ -1477,7 +1520,7 @@ func (p *Parser) parseIf() *ast.IfStmt {
 		s.Mut = !s.Own && p.got(token.MUT)
 	}
 	s.Cond = p.parseHeaderExpr()
-	s.Then = p.parseBlock()
+	s.Then = p.parseBody()
 	// An else may start the next line.
 	if p.is(token.NEWLINE) && p.peek(1).Kind == token.ELSE {
 		p.next()
@@ -1486,7 +1529,7 @@ func (p *Parser) parseIf() *ast.IfStmt {
 		if p.is(token.IF) {
 			s.Else = p.parseIf()
 		} else {
-			s.Else = p.parseBlock()
+			s.Else = p.parseBody()
 		}
 	}
 	return s
@@ -1500,7 +1543,7 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 		s := &ast.ForStmt{At: pos, Label: label, LabelAt: labelAt, Pattern: p.parsePattern()}
 		p.expect(token.IN)
 		s.Iter = p.parseHeaderExpr()
-		s.Body = p.parseBlock()
+		s.Body = p.parseBody()
 		return s
 	case token.WHILE:
 		p.next()
@@ -1512,7 +1555,7 @@ func (p *Parser) parseLoop(label string, labelAt token.Pos) ast.Stmt {
 			s.Mut = !s.Own && p.got(token.MUT)
 		}
 		s.Cond = p.parseHeaderExpr()
-		s.Body = p.parseBlock()
+		s.Body = p.parseBody()
 		return s
 	default:
 		p.expect(token.LOOP)

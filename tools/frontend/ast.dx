@@ -2610,6 +2610,7 @@ pub struct Block {
     pub at: Pos
     pub stmts: List[Stmt]
     pub end: Pos
+    pub arrow: bool
 }
 
 /// A Block whose fields are all zero, nil or empty, for the parser to
@@ -2619,6 +2620,7 @@ pub fn Block.empty() -> Block {
         at: Pos{ line: 0, col: 0, offset: 0 },
         stmts: [Stmt][],
         end: Pos{ line: 0, col: 0, offset: 0 },
+        arrow: false,
     }
 }
 
@@ -2650,6 +2652,7 @@ fn (n: Block) dump(depth: int, sb: mut string) {
         }
         sb.push("]")
     }
+    if n.arrow { sb.push(" Arrow=true") }
     sb.push(")")
 }
 
