@@ -477,7 +477,8 @@ clap-validator, which is not installed here, and a GUI.</p>
 </li>
 </ol>
 <ol>
-<li><strong>Output on Android through AAudio:</strong> <code>aaudio_android.dx</code>, built
+<li>
+<p><strong>Output on Android through AAudio:</strong> <code>aaudio_android.dx</code>, built
 <code>os == "android"</code>, which <code>none_other.dx</code> then leaves out: <code>output</code>
 opens an AAudio output stream of <code>f32</code> at the configuration's
 channels, rate and frames per callback, in low-latency mode, and the
@@ -487,13 +488,36 @@ whether AAudio's callback thread is <code>SCHED_FIFO</code>, which it is on the
 low-latency path where the device grants it. A device by name is
 <code>Unsupported</code> for now. A disconnected stream is closed and opened
 again by a thread of std's, with the same configuration and
-<code>Render</code>. Tested by <code>stream_test_android.dx</code>, in
-CI's emulator, once the Android job starts it with audio: an output
-stream renders blocks until stopped, one stops when dropped, every
-block has <code>Config.frames</code> frames, and a device by name is refused; the test also runs under
-<code>deox test -effects</code>, so an allocation or a lock reached from the
-callback aborts it. <code>TestAndroidExamples</code> keeps building the package
-for both Android targets.</li>
+<code>Render</code>. Tested by <code>stream_test_android.dx</code>, in CI's emulator,
+once the Android job starts it with audio: an output stream renders
+blocks until stopped, one stops when dropped, every block has
+<code>Config.frames</code> frames, and a device by name is refused; the test
+also runs under <code>deox test -effects</code>, so an allocation or a lock
+reached from the callback aborts it. <code>TestAndroidExamples</code> keeps
+building the package for both Android targets.</p>
+<p><em>Done.</em> <code>aaudio_android.dx</code> declares the
+part of <code>aaudio/AAudio.h</code> it calls, as <code>alsa_linux.dx</code> does ALSA's,
+with AAudio's documented values for its constants. <code>output</code> builds a
+stream of <code>f32</code>, shared, in low-latency mode, with <code>Config.frames</code>
+frames per data callback, and starts it. The data callback copies out
+of the last block rendered, as CoreAudio's does, and on its first
+block records whether its thread is <code>SCHED_FIFO</code>. Stopping requests a
+stop, waits up to a second for the stream to be stopped, and closes
+it. The error callback hands a disconnected stream to a detached
+thread of std's, which closes it and opens another with the same
+rate, channels and frames on the same <code>Driver</code>; stopping waits for
+such a thread first. The backend's state (the stream, its rate,
+whether it is being reopened) is a <code>@c</code> struct in C's memory, freed
+when the stream stops. Input and a device by name return
+<code>Unsupported</code>, and <code>none_other.dx</code> no longer builds for Android.
+<code>stream_test_android.dx</code> also checks that input is refused until
+step 6. The package and its tests type-check for <code>android/amd64</code> and
+<code>android/arm64</code>, and they pass in CI's Android emulator, which has
+a sound card since #759: on #774's run, the output stream rendered
+its blocks in 149 ms. <code>internal/checker</code>'s table of std's roots lists
+AAudio's functions under no capability, as ALSA's and CoreAudio's
+are: a sound device is the system's.</p>
+</li>
 </ol>
 <ol>
 <li><strong>Input on Android through AAudio:</strong> <code>input</code> opens an AAudio input
