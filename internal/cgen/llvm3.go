@@ -384,6 +384,7 @@ func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 	isSome := l.tmp()
 	l.emit("%s = icmp ne ptr %s, null", isSome, xv.v)
 	some, els, done := l.label("some"), l.label("none"), l.label("endor")
+	mark, made := l.fn.body.Len(), len(l.fn.temps)
 	l.emit("br i1 %s, label %%%s, label %%%s", isSome, some, els)
 	l.block(some)
 	l.emit("store ptr %s, ptr %s", xv.v, res)
@@ -396,6 +397,7 @@ func (l *llGen) orNiche(x *ast.OrExpr, xv llVal, inner types.Type) llVal {
 		} else if fv.tmp != nil {
 			l.condTemp(fv.tmp, fb)
 		}
+		l.pathTemps(mark, made)
 		l.store(inner, res, l.coerce(fv, inner).v)
 		l.emit("br label %%%s", done)
 	}
@@ -418,6 +420,58 @@ func (l *llGen) fallbackFlag(owned bool) string {
 	fb := l.alloca("i8", 1, "fb")
 	l.emit("store i8 0, ptr %s", fb)
 	return fb
+}
+
+// pathTemps makes the temporaries a path built, those of the list from
+// made on, drop only when that path was taken: an or's fallback, which
+// builds a string for a parameter that only reads it, leaves it to the
+// end of the statement, which the other path reaches too. Each gets a
+// flag of its own, cleared at mark, before the paths part, and set
+// here. The flag is a fresh slot, since a slot given back since mark
+// may have been holding something there.
+func (l *llGen) pathTemps(mark, made int) {
+	if made > len(l.fn.temps) {
+		return
+	}
+	var clear strings.Builder
+	for _, t := range l.fn.temps[made:] {
+		if !t.live {
+			continue
+		}
+		flag := l.freshFlag("path")
+		fmt.Fprintf(&clear, "\tstore i8 0, ptr %s\n", flag)
+		if t.cond == "" {
+			l.emit("store i8 1, ptr %s", flag)
+		} else {
+			was := l.tmp()
+			l.emit("%s = load i8, ptr %s", was, t.cond)
+			l.emit("store i8 %s, ptr %s", was, flag)
+			l.recycle(t.cond)
+		}
+		t.cond = flag
+	}
+	if clear.Len() == 0 {
+		return
+	}
+	text := l.fn.body.String()
+	l.fn.body.Reset()
+	l.fn.body.WriteString(text[:mark])
+	l.fn.body.WriteString(clear.String())
+	l.fn.body.WriteString(text[mark:])
+}
+
+// freshFlag reserves a flag in a slot nothing has used before.
+func (l *llGen) freshFlag(what string) string {
+	const key = "i8/1"
+	var free []string
+	if l.fn.pool != nil {
+		free, l.fn.pool[key] = l.fn.pool[key], nil
+	}
+	flag := l.alloca("i8", 1, what)
+	if free != nil {
+		l.fn.pool[key] = free
+	}
+	return flag
 }
 
 // condTemp makes a temporary built on one path only drop on that path:

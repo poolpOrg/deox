@@ -1,0 +1,56 @@
+// What an `or`'s fallback makes and does not hand over, such as a
+// string built for a parameter that only reads it, lives until the
+// statement ends, on the path that made it and on no other.
+fn size(msg: string) -> int => msg.len()
+
+fn keep(msg: string) -> string => msg
+
+fn find(x: int) -> int? {
+    if x > 0 {
+        return Some(x)
+    }
+    return None
+}
+
+fn name(x: int) -> string? {
+    if x > 0 {
+        return Some(f"n{x}")
+    }
+    return None
+}
+
+fn parse(x: int) -> Result[int, string] {
+    if x > 0 {
+        return Ok(x)
+    }
+    return Err(f"bad {x}")
+}
+
+fn returned(x: int) -> int => find(x) or size(f"no value {x}")
+
+fn bound(x: int) -> int {
+    let n = find(x) or size(f"none for {x}")
+    return n + 1
+}
+
+fn kept(x: int) -> string => name(x) or keep(f"nobody {x}")
+
+fn failed(x: int) -> int => parse(x) or size(f"failed on {x}")
+
+fn held(names: List[string], i: int) -> int {
+    let n = names.get(i) or keep(f"missing {i}")
+    return n.len()
+}
+
+fn main() {
+    let mut sum = 0
+    for i in 0..50 {
+        sum += returned(i - 25) + bound(i - 25) + failed(i - 25)
+    }
+    print(f"{sum}")
+    print(f"{returned(3)} {returned(-1)} {bound(3)} {bound(-10)}")
+    print(f"{kept(7)} {kept(-7)}")
+    print(f"{failed(4)} {failed(-4)}")
+    let names = ["ab", "cde"]
+    print(f"{held(names, 1)} {held(names, 5)}")
+}
