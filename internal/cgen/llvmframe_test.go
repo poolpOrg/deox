@@ -55,7 +55,7 @@ fn fail(msg: own string) -> int { return msg.len() as int }
 }
 
 fn main() {
-    let mut xs = List[ref Box]()
+    let mut xs = [ref Box][]
     for i in 0..3 { xs.push(ref Box{ n: i }) }
     print(f"{pick("word3", xs)} {pick("other", xs)}")
 }

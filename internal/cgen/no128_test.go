@@ -119,13 +119,13 @@ fn main() {
     let mut total: i128 = 0
     for i in (-3 as i128)..(4 as i128) { total += i * i }
     print(f"{total} {pick(0)} {pick(-5)} {pick(9)}")
-    let mut xs = List[i128]()
+    let mut xs = [i128][]
     xs.push(170141183460469231731687303715884105727)
     xs.push(-170141183460469231731687303715884105728)
     xs.push(42)
     xs.sort(fn(a, b) => a < b)
     print(f"{xs[0]} {xs[1]} {xs[2]} {xs.contains(42)}")
-    let mut m = Map[u128, string]()
+    let mut m = [u128, string]{}
     m[340282366920938463463374607431768211455] = "max"
     m[18446744073709551616] = "2^64"
     print(f"{m[18446744073709551616]} {m.len()} {m.contains(1)}")
