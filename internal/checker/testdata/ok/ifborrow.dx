@@ -20,6 +20,6 @@ fn main() {
     then.push(Node.Text("yes"))
     let mut tree = [Node][]
     tree.push(Node.If(then: then, otherwise: [Node][]))
-    print(f"{count(tree)}")
-    print(f"{count(tree)}")
+    println(f"{count(tree)}")
+    println(f"{count(tree)}")
 }

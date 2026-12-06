@@ -27,22 +27,22 @@ fn main() {
     let mut a = [8]u8{ 1, 2, 3 }
     zero(&a[..])
     discard fill(&a[2..4], 7)
-    print(f"{a[0]} {a[2]} {a[3]} {a[4]}")
+    println(f"{a[0]} {a[2]} {a[3]} {a[4]}")
     let mut l = [u8][]
     for i in 0..6 { l.push(i as u8) }
     discard fill(&l[1..3], 9)
-    print(f"{sum(l)}")
+    println(f"{sum(l)}")
     let mut s = S{ data: [1, 2, 3, 4], list: [] }
     s.list.push(5)
     discard fill(&s.data[..2], 8)
     discard fill(&s.list[..], 6)
-    print(f"{sum(s.data)} {sum(s.list)}")
+    println(f"{sum(s.data)} {sum(s.list)}")
     let mut v = a[..]
     skip(&v)
     discard fill(&v, 1)
     discard fill(&v[5..], 2)
-    print(f"{sum(a)} {v.len()}")
+    println(f"{sum(a)} {v.len()}")
     let h = ref mut S{ data: [1, 1, 1, 1], list: [] }
     discard fill(&h.data[1..], 3)
-    print(f"{sum(h.data)}")
+    println(f"{sum(h.data)}")
 }

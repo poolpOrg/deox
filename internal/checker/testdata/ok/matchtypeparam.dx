@@ -57,15 +57,15 @@ fn (p: Pair[T]) describe() -> string {
 }
 
 fn main() {
-    print(kind(1.5 as f32))
-    print(kind(7 as i64))
-    print(kind(-2 as i32))
-    print(kind(3.25 as Meters))
-    print(kind(9 as u8))
+    println(kind(1.5 as f32))
+    println(kind(7 as i64))
+    println(kind(-2 as i32))
+    println(kind(3.25 as Meters))
+    println(kind(9 as u8))
     let fs = scale([3.0 as f32, 5.0])
     let ns = scale([10 as i64, 7])
-    print(f"{fs[0]} {fs[1]} {ns[0]} {ns[1]}")
-    print(f"{width[f64]()} {width[f32]()} {width[Meters]() as f64}")
-    print(Pair[i64]{ a: 2, b: 40 }.describe())
-    print(Pair[f32]{ a: 1.0, b: 2.0 }.describe())
+    println(f"{fs[0]} {fs[1]} {ns[0]} {ns[1]}")
+    println(f"{width[f64]()} {width[f32]()} {width[Meters]() as f64}")
+    println(Pair[i64]{ a: 2, b: 40 }.describe())
+    println(Pair[f32]{ a: 1.0, b: 2.0 }.describe())
 }

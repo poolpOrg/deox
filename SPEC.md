@@ -514,7 +514,18 @@ equal, and `xs.swap(i, j)` is what exchanges two elements.
 A function, method or closure whose body is written `=> e` is the one
 whose body is `{ return e }`, or `{ e }` when it has no result: it is
 checked, compiled and debugged as that block, and nothing else differs
-(SYNTAX §3).
+(SYNTAX §3). The same holds for the body of an `if`, an `else`, a `for`
+or a `while` written `=> s`, which is the block `{ s }`: `s` is an
+expression, an assignment or a send, or a statement with a body of its
+own, an `if` or a loop, in either form, so that a loop in a loop, an
+`if` in a loop and a loop in an `if` each take one `=>` after another.
+An `if` so written is a value where one is wanted, as its braced form
+is. An `else` belongs to the nearest `if` that has none:
+`if a => if b => x else => y` is `if a { if b { x } else { y } }`, and
+the outer `if` takes it when the inner one is in braces,
+`if a { if b => x } else => y` (SYNTAX §8). A loop is
+not an expression, so it does not follow a function's `=>` or a `match`
+arm's.
 
 #### Closures
 
@@ -4534,6 +4545,19 @@ compiled as `deox build` compiles a program, so that a figure is that
 of the code a built program runs. `deox test -cover DIR`
 also reports the share of the package's statements the tests ran
 (§10).
+
+`deox test -json DIR` writes, in place of the report, one JSON object
+a line and nothing else. Each test has one, written when it has ended:
+`Action` is `"pass"` or `"fail"`, `Package` the directory as it was
+given, `Test` the test's name, `Elapsed` its time in seconds, and
+`Output`, present when the test failed or under `-v`, what it printed.
+The last object of a package has no `Test` and is the package's own:
+it fails when a test did or when the package does not build, in which
+case its `Output` holds the compiler's errors, and it is `"skip"` when
+no test was run. The names and the values of `Action` are those of
+`go test -json`. With `DIR/...` the objects of each package follow
+those of the one before, in the order of the directories. The exit
+status is what it is without `-json`.
 
 A fuzz function is a `@fuzz` function with one `string` parameter, the
 input, and no result; it fails by panicking. The tests run it on the

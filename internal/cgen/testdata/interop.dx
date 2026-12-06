@@ -114,7 +114,7 @@ fn fuzz(seed: u64, count: int, file: string) -> Result[(), Error] {
             discard zlib.decompress("\x78\x9c" + body + damaged[damaged.len() - 4..], original.len() * 4 + 1000)
         }
     }
-    print(f"{count} damaged files: {rejected} rejected, {unchanged} accepted with the data intact; raw inflate rejected {raw_rejected}")
+    println(f"{count} damaged files: {rejected} rejected, {unchanged} accepted with the data intact; raw inflate rejected {raw_rejected}")
     return Ok(())
 }
 

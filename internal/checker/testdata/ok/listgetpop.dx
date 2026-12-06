@@ -6,7 +6,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 enum Shape {
     Dot
@@ -26,25 +26,25 @@ fn main() {
     xs.push(Noisy{ name: "b" })
     for i in 0..3 {
         match xs.get(i as int) {
-            Some(n) => print(f"get {i} {n.name}")
-            None    => print(f"get {i} none")
+            Some(n) => println(f"get {i} {n.name}")
+            None    => println(f"get {i} none")
         }
     }
-    print(f"{xs.get(1).is_some()} {xs.get(2).is_none()} {xs.len()}")
+    println(f"{xs.get(1).is_some()} {xs.get(2).is_none()} {xs.len()}")
 
     let mut hs = [ref Noisy][]
     hs.push(ref Noisy{ name: "r0" })
     hs.push(ref Noisy{ name: "r1" })
     match hs.get(1) {
-        Some(h) => print(f"ref {h.name}")
-        None    => print("ref none")
+        Some(h) => println(f"ref {h.name}")
+        None    => println("ref none")
     }
-    print(f"ref past {hs.get(9).is_none()}")
+    println(f"ref past {hs.get(9).is_none()}")
 
     let mut bs = [bool][]
     bs.push(true)
     bs.push(false)
-    print(f"bool {bs.get(0) or false} {bs.get(1) or true} {bs.get(2) or true}")
+    println(f"bool {bs.get(0) or false} {bs.get(1) or true} {bs.get(2) or true}")
 
     let mut ss = [Shape][]
     ss.push(Shape.Dot)
@@ -53,30 +53,30 @@ fn main() {
     ss.push(Shape.Line(pts, true))
     for i in 0..3 {
         match ss.get(i as int) {
-            Some(s) => print(describe(s))
-            None    => print("no shape")
+            Some(s) => println(describe(s))
+            None    => println("no shape")
         }
     }
 
     match xs.pop() {
-        Some(n) => print(f"popped {n.name}")
-        None    => print("empty")
+        Some(n) => println(f"popped {n.name}")
+        None    => println("empty")
     }
-    print(f"left {xs.len()}")
+    println(f"left {xs.len()}")
     while let Some(n) = xs.pop() {
-        print(f"loop {n.name}")
+        println(f"loop {n.name}")
     }
-    print(f"pop empty {xs.pop().is_none()}")
+    println(f"pop empty {xs.pop().is_none()}")
 
     while let Some(h) = hs.pop() {
-        print(f"ref popped {h.name}")
+        println(f"ref popped {h.name}")
     }
-    print(f"refs empty {hs.pop().is_none()}")
+    println(f"refs empty {hs.pop().is_none()}")
 
     let mut ns = [int][]
     for i in 0..4 { ns.push(i * 10) }
     let mut sum = 0
     while let Some(v) = ns.pop() { sum += v }
-    print(f"sum {sum} {ns.len()}")
-    print("end")
+    println(f"sum {sum} {ns.len()}")
+    println("end")
 }

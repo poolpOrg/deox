@@ -7,15 +7,15 @@ struct Loud {
 }
 
 fn (l: Loud) title() -> string => f"loud {l.name}"
-fn (l: own Loud) drop() => print(f"drop {l.name}")
+fn (l: own Loud) drop() => println(f"drop {l.name}")
 
 fn keep(x: Named) -> Named => x.copy()
 
 fn main() {
     let owned: Named = Loud{ name: f"owned{1}" }
     let shared = keep(owned)
-    print(shared.title())
+    println(shared.title())
     let l = Loud{ name: f"lou{1}" }
     let k = keep(l)
-    print(k.title())
+    println(k.title())
 }

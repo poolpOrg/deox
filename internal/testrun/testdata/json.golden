@@ -1,0 +1,4 @@
+{"Action":"pass","Package":"testdata/json","Test":"passes","Elapsed":0}
+{"Action":"fail","Package":"testdata/json","Test":"fails","Elapsed":0,"Output":"panic: one and one are not three\n"}
+{"Action":"fail","Package":"testdata/json","Test":"panics","Elapsed":0,"Output":"panic: index out of range\n"}
+{"Action":"fail","Package":"testdata/json","Elapsed":0}

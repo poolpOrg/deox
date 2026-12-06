@@ -4,7 +4,7 @@ fn main() {
     let mut ages = [string, int]{}
     ages["ann"] = 30
     ages["ann"] += 1
-    print(f"{ages["ann"]} {ages.get("bob") or -1}")
+    println(f"{ages["ann"]} {ages.get("bob") or -1}")
     ages["bob"] += 1
-    print("not reached")
+    println("not reached")
 }

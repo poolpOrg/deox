@@ -5,7 +5,7 @@
 fn main() {
     let x = Err("e")                    // ERROR "cannot infer the T of Err(...) here; annotate the variable, let x: Result[T, string] = ..."
     match x {
-        Err(s) => print(s)
+        Err(s) => println(s)
         _ => {}
     }
     let y = None                        // ERROR "cannot infer the T of None here; annotate the variable, let y: T? = ..."
@@ -23,10 +23,10 @@ fn main() {
 // Nor does a match, an if let, a while let or a discard of one.
 fn subjects() {
     match Err("e") {                       // ERROR "cannot infer the T of Err(...) here; bind it to a variable with a type first, let x: Result[T, string] = ..."
-        Err(s) => print(s)
+        Err(s) => println(s)
         _ => {}
     }
-    if let Err(s) = Err("e") { print(s) }  // ERROR "cannot infer the T of Err(...) here; bind it to a variable with a type first"
+    if let Err(s) = Err("e") { println(s) }  // ERROR "cannot infer the T of Err(...) here; bind it to a variable with a type first"
     while let Some(n) = None { discard n } // ERROR "cannot infer the T of None here; bind it to a variable with a type first, let x: T? = ..."
     discard Ok(1)                          // ERROR "cannot infer the E of Ok(...) here; bind it to a variable with a type first, let x: Result[int, E] = ..."
 }

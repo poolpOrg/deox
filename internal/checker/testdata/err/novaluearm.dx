@@ -2,7 +2,7 @@
 // error is at the arm that yields none, and says what the arm is.
 
 fn log(s: string) {
-    print(s)
+    println(s)
 }
 
 fn main() {

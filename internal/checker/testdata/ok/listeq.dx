@@ -10,6 +10,6 @@ fn main() {
     x.push(1)
     let mut y = [u32][]
     y.push(1)
-    print(f"{x == y}")
-    print(f"{Big{ limbs: x } == Big{ limbs: y }}")
+    println(f"{x == y}")
+    println(f"{Big{ limbs: x } == Big{ limbs: y }}")
 }

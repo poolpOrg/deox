@@ -77,7 +77,7 @@ fn must_panic(which: string) {
         "11" => { discard binary.u16_le(s, 9223372036854775807) }
         _    => { }
     }
-    print("no panic")
+    println("no panic")
 }
 
 fn block2() -> [4]u8 => [1, 2, 3, 4]
@@ -110,8 +110,8 @@ fn main() {
     slices.fill(&words[1..], 513)
     let two: [2]u16 = [7, 8]
     slices.copy(&words[..], two)
-    print(f"{s} {mid} {s.len()}")
-    print(f"{bytes.to_string(block[0..11])} {binary.get_u64_le(block, 3)} {binary.u16_be(s, 3)} {binary.u64_le(s, 8)}")
-    print(f"{words[0]} {words[1]} {words[2]} {words[3]} {bytes.equal(block[4..9], block[4..9])} {bytes.index_of(block, block[6..8]) or 99} {bytes.common_prefix(block[6..7], block[7..8])} {strings.common_prefix(s, s[0..7])}")
-    print(f"{copies()}")
+    println(f"{s} {mid} {s.len()}")
+    println(f"{bytes.to_string(block[0..11])} {binary.get_u64_le(block, 3)} {binary.u16_be(s, 3)} {binary.u64_le(s, 8)}")
+    println(f"{words[0]} {words[1]} {words[2]} {words[3]} {bytes.equal(block[4..9], block[4..9])} {bytes.index_of(block, block[6..8]) or 99} {bytes.common_prefix(block[6..7], block[7..8])} {strings.common_prefix(s, s[0..7])}")
+    println(f"{copies()}")
 }

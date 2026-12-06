@@ -65,8 +65,8 @@ fn main() {
     for line in strings.split(input, "\n") {
         if line == "" { continue }
         match run(strings.split(line, " ")) {
-            Ok(a)  => print(f"ok {a}")
-            Err(e) => print(f"err {e.message()}")
+            Ok(a)  => println(f"ok {a}")
+            Err(e) => println(f"err {e.message()}")
         }
     }
 }

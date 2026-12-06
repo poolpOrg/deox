@@ -187,6 +187,10 @@ func TestPrograms(t *testing.T) {
 			wantOut: "e\n3\nnone\n0.5\n",
 		},
 		{
+			file:    "arrowstmt.dx",
+			wantOut: "even 2\neven 4\nfive\neven 6\n1\n3\n4\ngot 7 14\nHEY\nneg zero pos 21 3 big 3 yes 5 16 0\nboth a only none some none\nboth none not a\n",
+		},
+		{
 			file:    "shortforms.dx",
 			wantOut: "2 12 none 2 7 none 3\ntrue true true 5 2\nerr: not a number\n",
 		},
@@ -1273,6 +1277,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			// A match one arm of which borrows a value and another
+			// makes one is copied where it is taken.
+			file:    "mixedarms.dx",
+			wantOut: "4 2 2\n1247\nkept! new 7 kept! other 2 p0 n3\nkept! p0 2\n",
+		},
+		{
 			// Cases that each hold several values of their own enum:
 			// the compiler once took exponential time to size it.
 			file:    "recwide.dx",
@@ -1980,6 +1990,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
+		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
 		{file: "../checker/testdata/ok/mutslice.dx", must: true},
 		{file: "../checker/testdata/ok/arrayloop.dx", must: true},
@@ -2012,6 +2023,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/xlok.dx", must: true},
 		{file: "../checker/testdata/ok/recwide.dx", must: true},
 		{file: "../checker/testdata/ok/xllet.dx", must: true},
+		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},

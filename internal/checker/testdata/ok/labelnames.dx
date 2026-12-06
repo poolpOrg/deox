@@ -44,7 +44,7 @@ fn main() {
     let mut xs = [int][]
     for i in 1..8 { xs.push(i) }
     match count(xs) {
-        Ok(n)  => print(f"{n}")
-        Err(e) => print(e)
+        Ok(n)  => println(f"{n}")
+        Err(e) => println(e)
     }
 }
