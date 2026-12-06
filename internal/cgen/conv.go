@@ -197,11 +197,29 @@ func sizeAtLeast(t types.Type) int64 {
 }
 
 func sizeAlign(t types.Type, depth int) (size, align int64) {
+	return sizeAlignIn(t, depth, nil)
+}
+
+// sizeAlignIn is sizeAlign within the named types being sized,
+// outermost first: a value type may contain itself (an enum Expr with a
+// case Add(Expr, Expr)), and a type met again inside itself is not
+// sized again. Without it the walk visited every path to the depth
+// limit: two cases of two such fields each made four billion of them,
+// and the compiler did not return.
+func sizeAlignIn(t types.Type, depth int, within []*types.Named) (size, align int64) {
 	if t == nil || depth > 32 {
 		return 0, 1
 	}
 	switch u := t.(type) {
 	case *types.Named:
+		for _, w := range within {
+			if w == u {
+				// A value that contains itself is past the threshold,
+				// as the walk to the depth limit found it to be.
+				return ptrThreshold + 8, 8
+			}
+		}
+		within = append(within[:len(within):len(within)], u)
 		if u.Obj != nil {
 			switch u.Obj.Name() {
 			case "List":
@@ -213,7 +231,7 @@ func sizeAlign(t types.Type, depth int) (size, align int64) {
 				return 8, 8 // the niche: a null handle is None
 			}
 		}
-		return sizeAlign(u.Underlying(), depth+1)
+		return sizeAlignIn(u.Underlying(), depth+1, within)
 	case *types.Basic:
 		switch u.Kind {
 		case types.Bool, types.I8, types.U8:
@@ -240,16 +258,16 @@ func sizeAlign(t types.Type, depth int) (size, align int64) {
 	case *types.Interface:
 		return 16, 8
 	case *types.Array:
-		s, a := sizeAlign(u.Elem, depth+1)
+		s, a := sizeAlignIn(u.Elem, depth+1, within)
 		return s * u.Len, a
 	case *types.Tuple:
-		return recordSize(u.Elems, depth)
+		return recordSize(u.Elems, depth, within)
 	case *types.Struct:
 		ts := make([]types.Type, len(u.Fields))
 		for i, f := range u.Fields {
 			ts[i] = f.Type
 		}
-		return recordSize(ts, depth)
+		return recordSize(ts, depth, within)
 	case *types.Enum:
 		var most, align int64 = 0, 4
 		for _, v := range u.Variants {
@@ -257,7 +275,7 @@ func sizeAlign(t types.Type, depth int) (size, align int64) {
 			for i, f := range v.Fields {
 				ts[i] = f.Type
 			}
-			s, a := recordSize(ts, depth)
+			s, a := recordSize(ts, depth, within)
 			if s > most {
 				most = s
 			}
@@ -275,10 +293,10 @@ func sizeAlign(t types.Type, depth int) (size, align int64) {
 	return 0, 1
 }
 
-func recordSize(ts []types.Type, depth int) (size, align int64) {
+func recordSize(ts []types.Type, depth int, within []*types.Named) (size, align int64) {
 	align = 1
 	for _, t := range ts {
-		s, a := sizeAlign(t, depth+1)
+		s, a := sizeAlignIn(t, depth+1, within)
 		if a < 1 {
 			a = 1
 		}
