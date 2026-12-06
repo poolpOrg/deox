@@ -242,7 +242,7 @@ fn (s: Statement) param_count() -> size {
     }
 }
 
-fn (s: Statement) param_index(name: string) -> Option[size] {
+fn (s: Statement) param_index(name: string) -> size? {
     if has_nul(name) { return None }
     let prefixes = ":@$"
     for k in 0..prefixes.len() {
@@ -318,7 +318,7 @@ fn on_progress(arg: *ffi.c_void) -> ffi.c_int {
     return 0 as ffi.c_int
 }
 
-fn (s: mut Statement) step(ctx: Option[context.Context]) -> Result[bool, sql.Error] {
+fn (s: mut Statement) step(ctx: context.Context?) -> Result[bool, sql.Error] {
     let mut rc = 0
     match ctx {
         Some(c) => {

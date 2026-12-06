@@ -1,25 +1,25 @@
 import "strings"
 
 struct Step {
-    name: Option[string]
-    uses: Option[string]
-    run: Option[string]
+    name: string?
+    uses: string?
+    run: string?
     with: Value
 }
 
 fn (s: Step) to_yaml() -> Value { return to_value(s) }
-fn Step.decode_yaml(v: Value) -> Result[Step, Error] { return from_value(v) }
+fn Step.decode_yaml(v: Value) -> Step! { return from_value(v) }
 
 struct Job {
     @tag("yaml", "runs-on")
     runs_on: string
     @tag("yaml", "timeout-minutes")
-    timeout: Option[int]
+    timeout: int?
     steps: List[Step]
 }
 
 fn (j: Job) to_yaml() -> Value { return to_value(j) }
-fn Job.decode_yaml(v: Value) -> Result[Job, Error] { return from_value(v) }
+fn Job.decode_yaml(v: Value) -> Job! { return from_value(v) }
 
 struct Workflow {
     name: string
@@ -27,7 +27,7 @@ struct Workflow {
     on: Value
     jobs: Value
     @tag("yaml", "-")
-    path: Option[string]
+    path: string?
 }
 
 let workflow = r"
@@ -47,7 +47,7 @@ jobs:
           go test ./...
 "
 
-@test fn a_github_actions_workflow() -> Result[(), Error] {
+@test fn a_github_actions_workflow() -> ()! {
     let w = decode[Workflow](workflow)?
     assert(w.name == "ci" && w.path.is_none(), "the name, and a field the tag leaves out")
     let branches = match w.on.get("push") {
@@ -66,7 +66,7 @@ jobs:
     return Ok
 }
 
-@test fn a_struct_is_written_and_read_back() -> Result[(), Error] {
+@test fn a_struct_is_written_and_read_back() -> ()! {
     let mut steps = List[Step]()
     steps.push(Step{ name: Some("lint"), uses: None, run: Some("make lint\n"), with: Value.Null })
     steps.push(Step{ name: None, uses: Some("actions/cache@v4"), run: None, with: parse("path: ~/.cache\nkey: 'on'")? })
@@ -99,7 +99,7 @@ fn mismatch[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[
     }
 }
 
-@test fn an_error_names_the_key_and_its_line() -> Result[(), Error] {
+@test fn an_error_names_the_key_and_its_line() -> ()! {
     let l = decode[Limits]("cpu: 2\nreplicas: 3\nnames: [a]\nenabled: true")?
     assert(l.cpu == 2.0 && l.replicas == 3 as i64, "an Int is taken as an f64")
     mismatch[Limits]("cpu: 1.5\nreplicas: 2.5\nnames: []\nenabled: true", "yaml: line 2: replicas is a float where an integer was wanted")

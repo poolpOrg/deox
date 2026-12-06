@@ -77,7 +77,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// The member of an object, or None for anything else.
-pub fn (v: Value) get(key: string) -> borrow Option[Value] {
+pub fn (v: Value) get(key: string) -> borrow Value? {
     return match v {
         Object(m) => m.get(key)
         _         => None
@@ -85,7 +85,7 @@ pub fn (v: Value) get(key: string) -> borrow Option[Value] {
 }
 
 /// The element of an array, or None for anything else.
-pub fn (v: Value) at(i: size) -> borrow Option[Value] {
+pub fn (v: Value) at(i: size) -> borrow Value? {
     return match v {
         Array(xs) => xs.get(i)
         _         => None
@@ -103,7 +103,7 @@ pub fn (v: Value) len() -> size {
 
 /// A copy of the text of a String; None for any other kind of value,
 /// numbers included.
-pub fn (v: Value) as_string() -> Option[string] {
+pub fn (v: Value) as_string() -> string? {
     return match v {
         String(s) => Some(s.copy())
         _         => None
@@ -112,7 +112,7 @@ pub fn (v: Value) as_string() -> Option[string] {
 
 /// The value of a Number; None for any other kind, including a String
 /// that holds digits.
-pub fn (v: Value) as_number() -> Option[f64] {
+pub fn (v: Value) as_number() -> f64? {
     return match v {
         Number(n) => Some(n)
         _         => None
@@ -120,7 +120,7 @@ pub fn (v: Value) as_number() -> Option[f64] {
 }
 
 /// The value of a Bool; None for any other kind.
-pub fn (v: Value) as_bool() -> Option[bool] {
+pub fn (v: Value) as_bool() -> bool? {
     return match v {
         Bool(b) => Some(b)
         _       => None
@@ -147,11 +147,11 @@ fn skip_space(s: string, pos: mut size) {
     while pos < s.len() && is_space(s[pos]) { pos += 1 }
 }
 
-fn fail[T](at: size, msg: string) -> Result[T, Error] {
+fn fail[T](at: size, msg: string) -> T! {
     return Err(Syntax(at: at, msg: msg.copy()))
 }
 
-fn expect(s: string, pos: mut size, word: string) -> Result[(), Error] {
+fn expect(s: string, pos: mut size, word: string) -> ()! {
     if pos + word.len() <= s.len() && s[pos..pos + word.len()] == word {
         pos += word.len()
         return Ok
@@ -184,7 +184,7 @@ fn push_utf8(sb: mut string, code: int) {
     }
 }
 
-fn parse_hex4(s: string, pos: mut size) -> Result[int, Error] {
+fn parse_hex4(s: string, pos: mut size) -> int! {
     if pos + 4 > s.len() { return fail(pos, "truncated \\u escape") }
     let mut code = 0
     for k in 0..4 as size {
@@ -196,7 +196,7 @@ fn parse_hex4(s: string, pos: mut size) -> Result[int, Error] {
     return Ok(code)
 }
 
-fn parse_string(s: string, pos: mut size) -> Result[string, Error] {
+fn parse_string(s: string, pos: mut size) -> string! {
     pos += 1
     let mut sb = ""
     loop {
@@ -258,7 +258,7 @@ fn is_digit(b: u8) -> bool {
     return b >= '0' && b <= '9'
 }
 
-fn parse_number(s: string, pos: mut size) -> Result[Value, Error] {
+fn parse_number(s: string, pos: mut size) -> Value! {
     let start = pos
     if pos < s.len() && s[pos] == '-' { pos += 1 }
     if pos >= s.len() || !is_digit(s[pos]) { return fail(pos, "expected a digit") }
@@ -299,7 +299,7 @@ struct Open {
 }
 
 // The key of an object's member and the colon after it.
-fn parse_key(s: string, pos: mut size) -> Result[string, Error] {
+fn parse_key(s: string, pos: mut size) -> string! {
     skip_space(s, &pos)
     if pos >= s.len() || s[pos] != '"' { return fail(pos, "expected a string key") }
     let key = parse_string(s, &pos)?
@@ -309,7 +309,7 @@ fn parse_key(s: string, pos: mut size) -> Result[string, Error] {
 }
 
 // A value that is not an array or an object, starting at pos.
-fn parse_scalar(s: string, pos: mut size) -> Result[Value, Error] {
+fn parse_scalar(s: string, pos: mut size) -> Value! {
     let c = s[pos]
     if c == '"' {
         let str = parse_string(s, &pos)?
@@ -340,7 +340,7 @@ pub let max_depth: size = 128
 /// Parses a whole JSON text: one value, with only white space around
 /// it. Never panics, whatever the text; nesting deeper than max_depth
 /// is the error TooDeep.
-pub fn parse(s: string) -> Result[Value, Error] {
+pub fn parse(s: string) -> Value! {
     return parse_depth(s, max_depth)
 }
 
@@ -350,7 +350,7 @@ pub fn parse(s: string) -> Result[Value, Error] {
 /// whoever drops, copies or encodes it, and a task's stack holds a few
 /// hundred of encode's, so raise the limit only for a Value handled on
 /// a stack known to be large enough.
-pub fn parse_depth(s: string, limit: size) -> Result[Value, Error] {
+pub fn parse_depth(s: string, limit: size) -> Value! {
     let mut pos: size = 0
     let mut open = Open{ objects: List[bool](), items: List[List[Value]](), members: List[Map[string, Value]](), keys: List[string]() }
     loop {

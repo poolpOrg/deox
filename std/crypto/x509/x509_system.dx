@@ -7,7 +7,7 @@ import "time"
 
 // Sixteen random bytes for a serial number the template leaves empty,
 // from the system's generator.
-fn serial_bytes() -> Result[string, Error] {
+fn serial_bytes() -> string! {
     return Ok(rand.bytes(16))
 }
 
@@ -49,7 +49,7 @@ pub fn ca_template(common_name: string, days: int) -> Template {
 /// the template's, whose own subject and names are not looked at. It
 /// is the caller's to decide that the requester may have those names:
 /// nothing here checks it.
-pub fn sign_request(r: Request, t: Template, issuer: Certificate, issuer_key: pkey.Key) -> Result[Certificate, Error] {
+pub fn sign_request(r: Request, t: Template, issuer: Certificate, issuer_key: pkey.Key) -> Certificate! {
     let mut names = template("", 0)
     for n in r.dns_names { names.dns_names.push(n.copy()) }
     for n in r.email_addresses { names.email_addresses.push(n.copy()) }

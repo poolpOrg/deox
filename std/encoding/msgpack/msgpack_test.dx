@@ -158,7 +158,7 @@ fn refuses(h: string, want: string) {
     reads("df 00 00 00 01 a1 6b 01", "{str 1 k: 1}", "81 a1 6b 01")
 }
 
-@test fn collections() -> Result[(), Error] {
+@test fn collections() -> ()! {
     reads("90", "[]", "")
     reads("80", "{}", "")
     reads("93 01 a1 61 c0", "[1, str 1 a, nil]", "")
@@ -229,7 +229,7 @@ fn refuses(h: string, want: string) {
     }
 }
 
-@test fn a_stream_is_read_value_by_value() -> Result[(), Error] {
+@test fn a_stream_is_read_value_by_value() -> ()! {
     let data = hx("01 a1 61 92 c3 c2 c0")
     let mut pos: size = 0
     let mut seen = List[string]()
@@ -242,7 +242,7 @@ fn refuses(h: string, want: string) {
     return Ok
 }
 
-@test fn encode_writes_what_decode_reads_back() -> Result[(), Error] {
+@test fn encode_writes_what_decode_reads_back() -> ()! {
     let mut keys = List[Value]()
     let mut vals = List[Value]()
     keys.push(Str("version"))

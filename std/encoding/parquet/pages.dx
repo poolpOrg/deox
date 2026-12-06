@@ -39,7 +39,7 @@ fn vals() -> Vals {
     return Vals{ bools: List[bool](), ints: List[i64](), floats: List[f64](), text: "", offsets: offsets, wide: List[i128](), n: 0 }
 }
 
-fn (v: mut Vals) push_bytes(s: string, at: size) -> Result[(), Error] {
+fn (v: mut Vals) push_bytes(s: string, at: size) -> ()! {
     v.text.push(s)
     if v.text.len() > 0xFFFFFFFF { return Err(Unsupported(why: "a column of more than 4 GiB of bytes in one file")) }
     v.offsets.push(v.text.len() as u32)
@@ -81,7 +81,7 @@ fn (v: mut Vals) push_zero(rep: int) {
 }
 
 // A big-endian two's complement integer of at most 16 bytes.
-fn wide_of(s: string, at: size) -> Result[i128, Error] {
+fn wide_of(s: string, at: size) -> i128! {
     if s.len() == 0 { return Ok(0) }
     if s.len() > 16 { return corrupt(at, f"a decimal of {s.len()} bytes, past 16") }
     let mut x: i128 = if s[0] >= 128 { -1 } else { 0 }
@@ -96,7 +96,7 @@ fn le(s: string, at: size, k: size) -> u64 {
 }
 
 // count values of column c, PLAIN, from data, onto v.
-fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: size, at: size) -> Result[(), Error] {
+fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: size, at: size) -> ()! {
     let n = data.len()
     match c.physical {
         0             => {
@@ -174,7 +174,7 @@ fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: size, at: size)
 
 // count values of the RLE and bit-packed hybrid, of width bits, from
 // data, onto out.
-fn hybrid(data: string, width: u32, count: size, at: size, out: mut List[u32]) -> Result[(), Error] {
+fn hybrid(data: string, width: u32, count: size, at: size, out: mut List[u32]) -> ()! {
     if width > 32 { return corrupt(at, f"a bit width of {width}") }
     let n = data.len()
     let bytes = ((width + 7) / 8) as size
@@ -224,7 +224,7 @@ fn hybrid(data: string, width: u32, count: size, at: size, out: mut List[u32]) -
 }
 
 // The page body as it was before compression, exactly n bytes.
-fn inflate(codec: i64, body: string, n: i64, at: size) -> Result[string, Error] {
+fn inflate(codec: i64, body: string, n: i64, at: size) -> string! {
     if n < 0 || n > max_page { return corrupt(at, f"a page of {n} bytes") }
     let want = n as size
     let out = match codec {
@@ -254,7 +254,7 @@ fn inflate(codec: i64, body: string, n: i64, at: size) -> Result[string, Error] 
 
 // The old LZ4 codec: Hadoop's frames of a big-endian decompressed and
 // compressed size, or a bare block as some writers made it.
-fn hadoop_lz4(body: string, want: size, at: size) -> Result[string, Error] {
+fn hadoop_lz4(body: string, want: size, at: size) -> string! {
     let mut out = ""
     let mut p: size = 0
     let mut framed = true
@@ -322,7 +322,7 @@ fn sink(c: Column) -> Sink {
 
 // The values of a page: defs says, for each of its rows, whether it
 // has one, and data holds those it has, in encoding.
-fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: size) -> Result[(), Error] {
+fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: size) -> ()! {
     let mut present: size = 0
     for d in defs {
         if d == 1 { present += 1 }
@@ -370,7 +370,7 @@ fn (s: mut Sink) page(defs: []u32, encoding: i64, data: string, at: size) -> Res
 }
 
 // The definition levels of n rows: all 1 for a required column.
-fn (s: Sink) levels(data: string, n: size, at: size) -> Result[List[u32], Error] {
+fn (s: Sink) levels(data: string, n: size, at: size) -> List[u32]! {
     let mut defs = List[u32]()
     if !s.col.optional {
         for _ in 0..n { defs.push(1) }
@@ -384,7 +384,7 @@ fn (s: Sink) levels(data: string, n: size, at: size) -> Result[List[u32], Error]
 }
 
 // Reads the pages of one column chunk.
-fn (s: mut Sink) read_chunk(data: string, base: size, codec: i64, values: i64) -> Result[(), Error] {
+fn (s: mut Sink) read_chunk(data: string, base: size, codec: i64, values: i64) -> ()! {
     let mut p: size = 0
     let mut seen: i64 = 0
     while seen < values {

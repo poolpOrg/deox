@@ -7,14 +7,14 @@ struct Pieces {
     i: size
 }
 
-fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
+fn (p: mut Pieces) read(max: size) -> string! {
     if p.i >= p.parts.len() { return Ok("") }
     let s = (p.parts.get(p.i) or "").copy()
     p.i += 1
     return Ok(s)
 }
 
-@test fn lines_across_chunks() -> Result[(), Error] {
+@test fn lines_across_chunks() -> ()! {
     let mut parts = List[string]()
     parts.push("one\ntw")
     parts.push("o\n\nthr")
@@ -28,7 +28,7 @@ fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
     return Ok
 }
 
-@test fn buffered_read_and_rest() -> Result[(), Error] {
+@test fn buffered_read_and_rest() -> ()! {
     let mut parts = List[string]()
     parts.push("abcdef")
     parts.push("ghi")
@@ -40,7 +40,7 @@ fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
     return Ok
 }
 
-@test fn files_stream_and_copy() -> Result[(), Error] {
+@test fn files_stream_and_copy() -> ()! {
     let tmp = os.env("TMPDIR") or "/tmp"
     let src = tmp + f"/deox_io_src_{os.pid()}.txt"
     let dst = tmp + f"/deox_io_dst_{os.pid()}.txt"
@@ -67,7 +67,7 @@ fn (p: mut Pieces) read(max: size) -> Result[string, Error] {
     return Ok
 }
 
-@test fn buffered_writer_gathers_and_flushes() -> Result[(), Error] {
+@test fn buffered_writer_gathers_and_flushes() -> ()! {
     let path = (os.env("TMPDIR") or "/tmp") + f"/deox_io_bufw_{os.pid()}.txt"
     {
         let mut w = buffered_writer(os.create(path)?)
@@ -96,7 +96,7 @@ struct Counted {
     calls: int
 }
 
-fn (c: mut Counted) read(max: size) -> Result[string, Error] {
+fn (c: mut Counted) read(max: size) -> string! {
     c.calls += 1
     if max == 0 { return Ok("") }
     let n = if max < c.data.len() - c.pos { max } else { c.data.len() - c.pos }
@@ -105,7 +105,7 @@ fn (c: mut Counted) read(max: size) -> Result[string, Error] {
     return Ok(out)
 }
 
-@test fn a_read_of_nothing_is_empty_and_is_not_the_end() -> Result[(), Error] {
+@test fn a_read_of_nothing_is_empty_and_is_not_the_end() -> ()! {
     let path = (os.env("TMPDIR") or "/tmp") + f"/deox_io_zero_{os.pid()}.txt"
     os.write_file(path, "data")?
     let mut f = os.open(path)?
@@ -124,7 +124,7 @@ fn (c: mut Counted) read(max: size) -> Result[string, Error] {
     return Ok
 }
 
-@test fn read_until_stops_at_the_delimiter_or_the_limit() -> Result[(), Error] {
+@test fn read_until_stops_at_the_delimiter_or_the_limit() -> ()! {
     let mut parts = List[string]()
     parts.push("one\ntw")
     parts.push("o\n")
@@ -155,7 +155,7 @@ struct Loop {
     data: string
 }
 
-fn (l: mut Loop) read(max: size) -> Result[string, Error] {
+fn (l: mut Loop) read(max: size) -> string! {
     let mut n = l.data.len()
     if n > max { n = max }
     let out = l.data[..n].copy()
@@ -163,12 +163,12 @@ fn (l: mut Loop) read(max: size) -> Result[string, Error] {
     return Ok(out)
 }
 
-fn (l: mut Loop) write(data: string) -> Result[(), Error] {
+fn (l: mut Loop) write(data: string) -> ()! {
     l.data = l.data + data
     return Ok
 }
 
-@test fn buffer_gives_its_source_back() -> Result[(), Error] {
+@test fn buffer_gives_its_source_back() -> ()! {
     let mut r = buffered(Loop{ data: "first\n" })
     assert((r.read_line()? or "?") == "first", "a line through the buffer")
     write_source(&r, "second\n")?
@@ -179,7 +179,7 @@ fn (l: mut Loop) write(data: string) -> Result[(), Error] {
     return Ok
 }
 
-@test fn buffer_says_what_it_holds_unread() -> Result[(), Error] {
+@test fn buffer_says_what_it_holds_unread() -> ()! {
     let mut r = buffered(Loop{ data: "head\nrest of it" })
     assert(r.buffered() == "", "nothing before the first read")
     assert((r.read_line()? or "?") == "head", "a line")
@@ -190,17 +190,17 @@ fn (l: mut Loop) write(data: string) -> Result[(), Error] {
 }
 
 // Any ReaderAt, read at a few offsets.
-fn probe[R: ReaderAt](r: R) -> Result[string, Error] {
+fn probe[R: ReaderAt](r: R) -> string! {
     return Ok(r.read_at(3, 2)? + "|" + r.read_at(100, 8)? + "|" + r.read_at(5, 10)? + "|" + r.read_at(0, 0)?)
 }
 
 // Any Seeker that is a Reader: the last n bytes.
-fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
+fn tail[R: Reader + Seeker](r: mut R, n: offset) -> string! {
     discard r.seek(-n, End)?
     return r.read(100)
 }
 
-@test fn a_string_and_a_file_are_read_at_offsets() -> Result[(), Error] {
+@test fn a_string_and_a_file_are_read_at_offsets() -> ()! {
     assert(probe(string_reader("0123456789"))? == "234|89||", "a string")
     let path = os.temp_dir() + f"/deox_io_at_{os.pid()}"
     os.write_file(path, "0123456789")?
@@ -219,7 +219,7 @@ fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
     return Ok
 }
 
-@test fn a_section_is_a_source_of_its_own() -> Result[(), Error] {
+@test fn a_section_is_a_source_of_its_own() -> ()! {
     let mut sec = section(string_reader("0123456789abcdef"), 4, 6)
     assert(sec.size() == 6 && sec.read(4)? == "4567" && sec.read(4)? == "89" && sec.read(4)? == "", "read stops at the end of the window")
     assert(sec.read_at(10, 0)? == "456789" && sec.read_at(2, 5)? == "9" && sec.read_at(2, 6)? == "" && sec.read_at(2, 600)? == "", "read_at stays inside the window")
@@ -237,7 +237,7 @@ fn tail[R: Reader + Seeker](r: mut R, n: offset) -> Result[string, Error] {
     return Ok
 }
 
-@test fn limit_tee_multi_and_discard() -> Result[(), Error] {
+@test fn limit_tee_multi_and_discard() -> ()! {
     let mut l = limit(string_reader("0123456789"), 4)
     assert(l.read(3)? == "012" && l.remaining() == 1 && l.read(3)? == "3" && l.read(3)? == "" && l.read(0)? == "", "limit ends the stream")
     let mut rest = l.into_source()

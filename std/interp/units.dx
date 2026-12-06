@@ -15,31 +15,31 @@ fn plain_of[U: unit](xs: []f64[U]) -> List[f64] {
 }
 
 /// `linear` over units.
-pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> Result[PiecewiseIn[X, Y], Error] {
+pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> PiecewiseIn[X, Y]! {
     let p = linear(plain_of(xs)[..], plain_of(ys)[..])?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
 /// `pchip` over units.
-pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> Result[PiecewiseIn[X, Y], Error] {
+pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> PiecewiseIn[X, Y]! {
     let p = pchip(plain_of(xs)[..], plain_of(ys)[..])?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
 /// `cubic` over units, with not-a-knot ends.
-pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> Result[PiecewiseIn[X, Y], Error] {
+pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> PiecewiseIn[X, Y]! {
     let p = cubic(plain_of(xs)[..], plain_of(ys)[..])?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
 /// `cubic` over units with natural ends.
-pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> Result[PiecewiseIn[X, Y], Error] {
+pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -> PiecewiseIn[X, Y]! {
     let p = cubic(plain_of(xs)[..], plain_of(ys)[..], Bc.Natural)?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }
 
 /// `cubic` over units with the slopes d0 and dn at the ends, in Y / X.
-pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -> Result[PiecewiseIn[X, Y], Error] {
+pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -> PiecewiseIn[X, Y]! {
     let p = cubic(plain_of(xs)[..], plain_of(ys)[..], Bc.Clamped(d0 as f64, dn as f64))?
     return Ok(PiecewiseIn[X, Y]{ inner: p })
 }

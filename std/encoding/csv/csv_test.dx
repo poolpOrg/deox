@@ -44,7 +44,7 @@ fn show(recs: []List[string]) -> string {
 
 struct Opts {
     delimiter: u8
-    comment: Option[u8]
+    comment: u8?
     fields: Fields
     trim: bool
     lazy: bool
@@ -211,7 +211,7 @@ fn any_count() -> Opts {
     reads("a,b,c\n", o, "field count 1 2 3")
 }
 
-@test fn line_is_where_a_record_begins() -> Result[(), Error] {
+@test fn line_is_where_a_record_begins() -> ()! {
     let mut r = reader(io.string_reader("a\n\n\"b\nc\",d\ne\n"))
     r.fields = Fields.Any
     assert(r.line() == 0, f"{r.line()}")
@@ -286,7 +286,7 @@ fn writes(text: string, want: string) {
     assert(written(recs, ',', false) == "options", "an empty record")
 }
 
-@test fn parse_and_format_round_trip() -> Result[(), Error] {
+@test fn parse_and_format_round_trip() -> ()! {
     let text = "id,name,note\n1,\"Smith, J.\",\"said \"\"hi\"\"\"\n2,Doe,\"two\nlines\"\n"
     let recs = parse(text)?
     assert(format(recs) == text, format(recs))

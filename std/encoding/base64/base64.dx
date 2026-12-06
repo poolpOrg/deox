@@ -45,7 +45,7 @@ fn value(b: u8) -> int {
 
 /// The bytes of a base64 string; None when the text is not valid,
 /// including a length that is not a multiple of four.
-pub fn decode(s: string) -> Option[string] {
+pub fn decode(s: string) -> string? {
     if s.len() % 4 != 0 { return None }
     let mut sb = ""
     let mut i: size = 0

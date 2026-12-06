@@ -24,7 +24,7 @@
     out[i] = tile[(l + 1) % 8]
 }
 
-fn sums(dev: Device) -> Result[List[u32], Error] {
+fn sums(dev: Device) -> List[u32]! {
     let mut v = List[u32]()
     for k in 0..128 { v.push(k as u32 % 10) }
     let xs = dev.upload(v[..])?
@@ -33,7 +33,7 @@ fn sums(dev: Device) -> Result[List[u32], Error] {
     return out.read()
 }
 
-fn rotated(dev: Device) -> Result[List[u32], Error] {
+fn rotated(dev: Device) -> List[u32]! {
     let mut v = List[u32]()
     for k in 0..64 { v.push(k as u32) }
     let xs = dev.upload(v[..])?
@@ -42,7 +42,7 @@ fn rotated(dev: Device) -> Result[List[u32], Error] {
     return out.read()
 }
 
-@test fn a_group_sums_through_its_tile() -> Result[(), Error] {
+@test fn a_group_sums_through_its_tile() -> ()! {
     for dev in [cpu(), open()?] {
         let got = sums(dev)?
         for k in 0..got.len() {
@@ -55,7 +55,7 @@ fn rotated(dev: Device) -> Result[List[u32], Error] {
     return Ok
 }
 
-@test fn a_barrier_shows_the_others_writes() -> Result[(), Error] {
+@test fn a_barrier_shows_the_others_writes() -> ()! {
     for dev in [cpu(), open()?] {
         let got = rotated(dev)?
         for k in 0..got.len() {
@@ -66,7 +66,7 @@ fn rotated(dev: Device) -> Result[List[u32], Error] {
     return Ok
 }
 
-@test fn run_asks_for_whole_groups() -> Result[(), Error] {
+@test fn run_asks_for_whole_groups() -> ()! {
     for dev in [cpu(), open()?] {
         let xs = dev.zeroed[u32](10)?
         let mut out = dev.zeroed[u32](10)?
@@ -79,7 +79,7 @@ fn rotated(dev: Device) -> Result[List[u32], Error] {
 // A kernel declared after the function that runs it, whose body the
 // checker has not reached at the run: gpu.cpu() still runs its group
 // as tasks that wait at the barrier.
-fn rotated_later(dev: Device) -> Result[List[u32], Error] {
+fn rotated_later(dev: Device) -> List[u32]! {
     let mut v = List[u32]()
     for k in 0..64 { v.push(k as u32) }
     let xs = dev.upload(v[..])?
@@ -95,7 +95,7 @@ fn rotated_later(dev: Device) -> Result[List[u32], Error] {
     out[i] = tile[(l + 1) % 8]
 }
 
-@test fn a_barrier_holds_in_a_kernel_declared_later() -> Result[(), Error] {
+@test fn a_barrier_holds_in_a_kernel_declared_later() -> ()! {
     for dev in [cpu(), open()?] {
         let got = rotated_later(dev)?
         for k in 0..got.len() {

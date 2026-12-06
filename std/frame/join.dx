@@ -23,7 +23,7 @@ pub enum How {
 /// the same scale. The rows come in f's order, and for each in other's.
 /// The result has f's columns, then other's that are not keys, a name f
 /// has as well taking "_right"; Semi and Anti keep f's alone.
-pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Result[Frame, Error] {
+pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
     if on.len() == 0 { return Err(mistyped("a join on no columns; name the key columns in on")) }
     let mut mine = List[Column]()
     let mut theirs = List[Column]()

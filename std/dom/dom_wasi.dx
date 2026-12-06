@@ -7,7 +7,7 @@ pub struct Element {
 
 /// The document's element called this, as js.Value calls it, its
 /// result kept when it is not null or undefined.
-fn element(r: Result[js.Value, js.Error]) -> Option[Element] {
+fn element(r: Result[js.Value, js.Error]) -> Element? {
     match r {
         Ok(v)  => {
             let k = v.kind()
@@ -31,14 +31,14 @@ fn element(r: Result[js.Value, js.Error]) -> Option[Element] {
 }
 
 /// The element whose id is id, or None.
-pub fn by_id(id: string) -> Option[Element] {
+pub fn by_id(id: string) -> Element? {
     let args = text_value(id)
     return element(document().call("getElementById", args[..]))
 }
 
 /// The first element the CSS selector sel matches, or None, as when sel
 /// is not a selector.
-pub fn query(sel: string) -> Option[Element] {
+pub fn query(sel: string) -> Element? {
     let args = text_value(sel)
     return element(document().call("querySelector", args[..]))
 }
@@ -65,7 +65,7 @@ pub fn (e: Element) set_text(s: string) {
 }
 
 /// The element's attribute name, or None when it has none.
-pub fn (e: Element) attr(name: string) -> Option[string] {
+pub fn (e: Element) attr(name: string) -> string? {
     let args = text_value(name)
     match e.v.call("getAttribute", args[..]) {
         Ok(v)  => return v.as_string()
@@ -127,7 +127,7 @@ pub fn storage() -> Storage {
 }
 
 /// The value stored under key, or None.
-pub fn (s: Storage) get(key: string) -> Option[string] {
+pub fn (s: Storage) get(key: string) -> string? {
     let args = text_value(key)
     match s.v.call("getItem", args[..]) {
         Ok(v)  => return v.as_string()

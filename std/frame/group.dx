@@ -196,7 +196,7 @@ pub fn (f: Frame) group_by(keys: []string) -> GroupBy {
 /// output_name. Each expression is an aggregate, aliased or not, of an
 /// expression over the frame: col("qty").sum(), (col("qty") *
 /// col("price")).sum().alias("notional").
-pub fn (g: GroupBy) agg(exprs: []Expr) -> Result[Frame, Error] {
+pub fn (g: GroupBy) agg(exprs: []Expr) -> Frame! {
     let f = g.frame
     let mut keys = List[Column]()
     let mut names = List[string]()
@@ -227,7 +227,7 @@ pub fn (g: GroupBy) agg(exprs: []Expr) -> Result[Frame, Error] {
 }
 
 // The type an aggregate gives over f, or why it is not one.
-fn (e: Expr) agg_kind(f: Frame) -> Result[Type, Error] {
+fn (e: Expr) agg_kind(f: Frame) -> Type! {
     return match e.n {
         Alias(a, _)            => a.agg_kind(f)
         Aggregate(op, a)       => {
@@ -271,7 +271,7 @@ fn (e: Expr) agg_kind(f: Frame) -> Result[Type, Error] {
 }
 
 // The column of the aggregate e, a row for each group.
-fn (e: Expr) aggregate(f: Frame, groups: []List[size], kind: Type) -> Result[Column, Error] {
+fn (e: Expr) aggregate(f: Frame, groups: []List[size], kind: Type) -> Column! {
     let name = e.output_name()
     return match e.n {
         Alias(a, _)            => Ok(a.aggregate(f, groups, kind)?.named(name))
@@ -326,7 +326,7 @@ fn (e: Expr) aggregate(f: Frame, groups: []List[size], kind: Type) -> Result[Col
     }
 }
 
-fn reduce(op: Agg, c: Column, groups: []List[size], kind: Type, name: string) -> Result[Column, Error] {
+fn reduce(op: Agg, c: Column, groups: []List[size], kind: Type, name: string) -> Column! {
     let mut b = builder()
     match op {
         Count     => {
@@ -410,7 +410,7 @@ fn reduce(op: Agg, c: Column, groups: []List[size], kind: Type, name: string) ->
                 _   => false
             }
             for rows in groups {
-                let mut best: Option[size] = None
+                let mut best: size? = None
                 for i in rows {
                     if !c.null(i) {
                         best = match best {
@@ -470,7 +470,7 @@ fn (c: Column) order(i: size, j: size) -> int {
 /// next breaking ties, rows equal in all of them kept in their order.
 /// A float NaN comes after every number; nulls come last, or first
 /// when nulls_last is false, whichever way the rows are ordered.
-pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -> Result[Frame, Error] {
+pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -> Frame! {
     let mut cols = List[Column]()
     for k in keys {
         let i = f.index_of(k) or return Err(f.no_column(k))

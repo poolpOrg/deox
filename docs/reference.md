@@ -690,10 +690,10 @@ Error.message -->
 package io
 interface Reader { ... }  // A source of bytes.
 interface Writer { ... }  // A sink of bytes.
-fn read_all[R: Reader](r: mut R) -> Result[string, Error]  // Reads a Reader to its end.
-fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> Result[size, Error]  // Copies src to dst until src ends; returns the byte count.
+fn read_all[R: Reader](r: mut R) -> string!  // Reads a Reader to its end.
+fn copy[W: Writer, R: Reader](dst: mut W, src: mut R) -> size!  // Copies src to dst until src ends; returns the byte count.
 fn buffered[R: Reader](r: own R) -> BufReader[R]  // Wraps a Reader for buffered and line-wise reading.
-fn (b: mut BufReader[R]) read_line() -> Result[Option[string], Error]  // The next line without its newline, or None at the end.
+fn (b: mut BufReader[R]) read_line() -> string?!  // The next line without its newline, or None at the end.
 fn (e: Error) message() -> string  // The error as lowercase text for NotFound, Permission and Cancelled, and as the system words it for the rest: describe(code).
 ```
 
@@ -741,14 +741,14 @@ fn parse_duration(s: string) -> Option[Duration]  // A duration written as a sig
 Value.encode encode decode -->
 ```text
 package json // import "encoding/json"
-fn parse(s: string) -> Result[Value, Error]  // Parses a whole JSON text: one value, with only white space around it.
-fn (v: Value) get(key: string) -> borrow Option[Value]  // The member of an object, or None for anything else.
-fn (v: Value) at(i: size) -> borrow Option[Value]  // The element of an array, or None for anything else.
-fn (v: Value) as_string() -> Option[string]  // A copy of the text of a String; None for any other kind of value, numbers included.
-fn (v: Value) as_number() -> Option[f64]  // The value of a Number; None for any other kind, including a String that holds digits.
+fn parse(s: string) -> Value!  // Parses a whole JSON text: one value, with only white space around it.
+fn (v: Value) get(key: string) -> borrow Value?  // The member of an object, or None for anything else.
+fn (v: Value) at(i: size) -> borrow Value?  // The element of an array, or None for anything else.
+fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
+fn (v: Value) as_number() -> f64?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
 fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string  // The JSON object for v: its fields as members, in declaration order, each named by its json tag or its own name, a tag of "-" leaving it out.
-fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> Result[T, Error]  // The T that the JSON object text describes: parse, then from_value.
+fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> T!  // The T that the JSON object text describes: parse, then from_value.
 ```
 
 <!-- std net/http: get post response listen_and_serve_fn Request.path Request.query

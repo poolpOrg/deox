@@ -185,7 +185,7 @@ pub struct LU {
 
 /// The factorization of a square a, or Singular with the column whose
 /// pivot is zero.
-pub fn lu(a: tensor.Tensor[f64]) -> Result[LU, Error] {
+pub fn lu(a: tensor.Tensor[f64]) -> LU! {
     let n = want_square(a, "lu's a")
     let mut f = LU{ n: n, lu: a.copy().into_list(), piv: List[size].filled(n, 0) }
     match lu_in(&f.lu[..], &f.piv[..], n) {
@@ -219,7 +219,7 @@ pub fn (f: LU) solve(b: tensor.Tensor[f64]) -> tensor.Tensor[f64] {
 ///     let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0], [2, 2])
 ///     let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0], [2])) or panic("singular")
 ///     assert(math.abs(x.at([0]) - 1.0) < 1e-12 && math.abs(x.at([1]) - 1.0) < 1e-12, "x = (1, 1)")
-pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> Result[tensor.Tensor[f64], Error] {
+pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tensor[f64]! {
     let n = want_square(a, "solve's a")
     if b.rank() < 1 || b.rank() > 2 || b.shape()[0] != n {
         panic(f"linalg: solve: a is {a.shape_text()} and b is {b.shape_text()}")
@@ -242,8 +242,8 @@ pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> Result[tensor.Tens
 /// zero, if one is; the factorization is finished all the same. For a
 /// small system solved in a loop, as std/ode's Radau solves one a step:
 /// it allocates nothing, and gives the same bits in every build.
-pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -> Option[size] {
-    let mut zero: Option[size] = None
+pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -> size? {
+    let mut zero: size? = None
     for k in 0..n {
         let mut p = k
         let mut best = math.abs(a[k * n + k])
@@ -316,8 +316,8 @@ fn cdiv(ar: f64, ai: f64, br: f64, bi: f64) -> (f64, f64) {
 
 /// `lu_in` over complex numbers, their real and imaginary parts in two
 /// slices, pivoting on |re| + |im| as LAPACK's zgetrf does.
-pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -> Option[size] {
-    let mut zero: Option[size] = None
+pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -> size? {
+    let mut zero: size? = None
     for k in 0..n {
         let mut p = k
         let mut best = math.abs(re[k * n + k]) + math.abs(im[k * n + k])

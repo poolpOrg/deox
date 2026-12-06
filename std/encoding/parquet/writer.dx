@@ -179,7 +179,7 @@ fn (c: Chunk) rows() -> size {
 }
 
 // The PLAIN bytes of the values of rows from..to that are not null.
-fn (c: Chunk) plain_values(from: size, to: size) -> Result[string, Error] {
+fn (c: Chunk) plain_values(from: size, to: size) -> string! {
     let mut out = ""
     match c.values {
         Bools(xs)        => {
@@ -275,7 +275,7 @@ fn page(out: mut string, kind: i64, body: string, codec: Codec, n: size, encodin
 
 struct Written {
     start: size
-    dict: Option[size]
+    dict: size?
     data: size
     compressed: size
     uncompressed: size
@@ -283,7 +283,7 @@ struct Written {
 }
 
 // Rows from..to of c as a column chunk at the end of out.
-fn (c: Chunk) write_chunk(out: mut string, from: size, to: size, codec: Codec) -> Result[Written, Error] {
+fn (c: Chunk) write_chunk(out: mut string, from: size, to: size, codec: Codec) -> Written! {
     let start = out.len()
     let mut uncompressed: size = 0
     let n = to - from
@@ -296,7 +296,7 @@ fn (c: Chunk) write_chunk(out: mut string, from: size, to: size, codec: Codec) -
         push_le(&body, levels.len() as u64, 4)
         body.push(levels)
     }
-    let mut dict: Option[size] = None
+    let mut dict: size? = None
     let mut encoding: i64 = 0
     let mut keyed = false
     match c.values {
@@ -413,7 +413,7 @@ fn (c: Column) element(w: mut Tw) {
 
 /// The file of the chunks, columns of one length, rows_per_group rows
 /// to a row group.
-pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> Result[string, Error] {
+pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> string! {
     let rows = if chunks.len() > 0 { chunks[0].rows() } else { 0 }
     for c in chunks {
         if c.rows() != rows { return Err(Unsupported(why: f"column \"{c.column.name}\" has {c.rows()} rows where the first has {rows}; give every column one length")) }
@@ -504,7 +504,7 @@ pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> 
 }
 
 /// Writes the file of the chunks to dst, as encode makes it.
-pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> Result[(), Error] {
+pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -> ()! {
     let data = encode(chunks, codec, rows_per_group)?
     return match dst.write(data) {
         Ok(_)  => Ok(())

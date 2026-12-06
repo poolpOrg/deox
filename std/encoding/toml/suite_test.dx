@@ -9,7 +9,7 @@ import "strings"
 let suite = "testdata/toml-test"
 
 // A tagged scalar of toml-test's JSON: {"type": T, "value": V}.
-fn tagged(j: json.Value) -> Option[(string, string)] {
+fn tagged(j: json.Value) -> (string, string)? {
     if j.len() != 2 { return None }
     let t = match j.get("type") {
         Some(x) => x.as_string() or return None
@@ -50,7 +50,7 @@ fn same_datetime(d: Datetime, typ: string, text: string) -> bool {
 }
 
 // Why v is not the value j describes, at path, or None when it is.
-fn differ(v: Value, j: json.Value, path: string) -> Option[string] {
+fn differ(v: Value, j: json.Value, path: string) -> string? {
     match v {
         Table(t)  => {
             match j {

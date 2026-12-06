@@ -180,7 +180,7 @@ fn (r: Reader) malformed(at: size, msg: string) -> Error {
 
 /// The next field's number and wire type. A number of 0, a tag past 32
 /// bits and the wire types 6 and 7 are Malformed.
-pub fn (r: mut Reader) tag() -> Result[(u32, Wire), Error] {
+pub fn (r: mut Reader) tag() -> (u32, Wire)! {
     let start = r.at
     let v = r.varint()?
     if v > 0xFFFFFFFF { return Err(r.malformed(start, "a tag past 32 bits")) }
@@ -200,7 +200,7 @@ pub fn (r: mut Reader) tag() -> Result[(u32, Wire), Error] {
 
 /// The next varint. One of more than ten bytes, or whose tenth byte
 /// carries bits past 64, is Malformed.
-pub fn (r: mut Reader) varint() -> Result[u64, Error] {
+pub fn (r: mut Reader) varint() -> u64! {
     let start = r.at
     let mut v: u64 = 0
     let mut shift: u64 = 0
@@ -217,7 +217,7 @@ pub fn (r: mut Reader) varint() -> Result[u64, Error] {
 }
 
 /// The next four bytes, little-endian.
-pub fn (r: mut Reader) fixed32() -> Result[u32, Error] {
+pub fn (r: mut Reader) fixed32() -> u32! {
     if r.data.len() - r.at < 4 { return Err(r.malformed(r.at, "a fixed32 cut short")) }
     let v = binary.u32_le(r.data, r.at)
     r.at += 4
@@ -225,7 +225,7 @@ pub fn (r: mut Reader) fixed32() -> Result[u32, Error] {
 }
 
 /// The next eight bytes, little-endian.
-pub fn (r: mut Reader) fixed64() -> Result[u64, Error] {
+pub fn (r: mut Reader) fixed64() -> u64! {
     if r.data.len() - r.at < 8 { return Err(r.malformed(r.at, "a fixed64 cut short")) }
     let v = binary.u64_le(r.data, r.at)
     r.at += 8
@@ -234,7 +234,7 @@ pub fn (r: mut Reader) fixed64() -> Result[u64, Error] {
 
 /// The next length and the bytes it counts. A length past what is
 /// left is Malformed, before anything is copied.
-pub fn (r: mut Reader) bytes() -> Result[string, Error] {
+pub fn (r: mut Reader) bytes() -> string! {
     let start = r.at
     let n = r.varint()?
     if n > (r.data.len() - r.at) as u64 { return Err(r.malformed(start, f"a length of {n} past the end")) }
@@ -246,7 +246,7 @@ pub fn (r: mut Reader) bytes() -> Result[string, Error] {
 /// Skips a value of wire type t, the one the tag just read gave. A
 /// group is skipped to its end, with the groups inside it, at most 100
 /// deep; an EndGroup with no group open is Malformed.
-pub fn (r: mut Reader) skip(t: Wire) -> Result[(), Error] {
+pub fn (r: mut Reader) skip(t: Wire) -> ()! {
     let mut open = 0
     let mut next = t
     while true {
