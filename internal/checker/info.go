@@ -22,6 +22,10 @@ type Info struct {
 	Embeds map[string]bool
 	// Types gives the type of every value expression.
 	Types map[ast.Expr]types.Type
+	// AsmFuncArgs is what the build prints for each sym or const of a
+	// function written in assembly: the C symbol, or the number
+	// (asmfunc.go).
+	AsmFuncArgs map[*ast.AsmItem]string
 	// Consts holds the folded value of each untyped constant expression
 	// that took a type, other than a bare literal: what the backends
 	// emit in place of its arithmetic (SPEC §4.2).
@@ -497,6 +501,7 @@ func newInfo() *Info {
 	return &Info{
 		Types:         map[ast.Expr]types.Type{},
 		Consts:        map[ast.Expr]*Folded{},
+		AsmFuncArgs:   map[*ast.AsmItem]string{},
 		Values:        map[ast.Expr]*Value{},
 		Literals:      map[ast.Expr]*Literal{},
 		Uses:          map[*ast.Ident]types.Object{},

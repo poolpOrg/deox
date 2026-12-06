@@ -1,7 +1,6 @@
-// print and println with a destination: println(x, to: w) writes the
-// line to w, anything with a write method, by one call of it. Without
-// one they print to standard output. print still adds a newline, as
-// println does, until #899 is done.
+// println writes a line and print the text alone, to standard output
+// or, with to: w, to w, anything with a write method, by one call of
+// it. eprintln and eprint are the same pair for standard error.
 import "io"
 import "net"
 import "os"
@@ -34,18 +33,18 @@ struct Shout {
 }
 
 fn (s: Shout) write(data: string) -> Result[(), string] {
-    print(f"{s.name}: {data.len()} bytes")
+    println(f"{s.name}: {data.len()} bytes")
     return Ok(())
 }
 
-fn report(to: mut Lines, n: int) => print(f"report {n}", to: &to)
+fn report(to: mut Lines, n: int) => println(f"report {n}", to: &to)
 
 fn over_a_socket() -> string! {
     let l = net.listen("127.0.0.1:0")?
     let client = net.dial(l.addr())?
     let server = l.accept()?
-    print("over the wire", to: client)
-    print(f"and {1 + 1} lines", to: client)
+    println("over the wire", to: client)
+    println(f"and {1 + 1} lines", to: client)
     let mut got = ""
     while got.len() < 26 {
         let chunk = server.read(64)?
@@ -57,8 +56,8 @@ fn over_a_socket() -> string! {
 
 fn to_a_file() -> string! {
     let (f, path) = os.create_temp("", "printto-*")?
-    print("kept", to: f)
-    print("in a file", to: f)
+    println("kept", to: f)
+    println("in a file", to: f)
     f.close()
     let text = os.read_file(path)?
     os.remove(path)?
@@ -68,57 +67,68 @@ fn to_a_file() -> string! {
 // The destination is evaluated before what is printed, as the receiver
 // of the write it is.
 fn where_to() -> os.File {
-    print("the destination")
+    println("the destination")
     return os.stdout()
 }
 
 fn what() -> string {
-    print("then the text")
+    println("then the text")
     return "in that order"
 }
 
 fn main() {
-    print("plain")
+    println("plain")
     let mut lines = Lines{ text: "", writes: 0 }
-    print("one", to: &lines)
-    print(f"two {1 + 1}", to: &lines)
+    println("one", to: &lines)
+    println(f"two {1 + 1}", to: &lines)
     report(&lines, 3)
     // One write a line, with its newline.
-    print(f"{lines.writes} writes: {lines.text.len()} bytes")
-    print(lines.text)
+    println(f"{lines.writes} writes: {lines.text.len()} bytes")
+    println(lines.text)
     // A write that fails is dropped: the program goes on.
     let mut broken = Broken{ tried: 0 }
-    print("lost", to: &broken)
-    print("lost again", to: &broken)
-    print(f"tried {broken.tried} times")
-    print("hello", to: Shout{ name: "shout" })
+    println("lost", to: &broken)
+    println("lost again", to: &broken)
+    println(f"tried {broken.tried} times")
+    println("hello", to: Shout{ name: "shout" })
     let out = os.stdout()
-    print("to standard output, by name", to: out)
-    print("to standard error", to: os.stderr())
-    // eprintln is println for standard error; eprint still adds its
-    // newline too, as print does, until #899 is done.
+    println("to standard output, by name", to: out)
+    println("to standard error", to: os.stderr())
+    // eprintln is println for standard error, and eprint is print.
     eprintln("a line for standard error")
-    eprint("and eprint's, for now")
+    eprint("and two eprints ")
+    eprint("on one")
+    eprintln("")
     match over_a_socket() {
-        Ok(text) => print(f"the socket read: {text}")
-        Err(e)   => print(f"the socket failed: {e.message()}")
+        Ok(text) => println(f"the socket read: {text}")
+        Err(e)   => println(f"the socket failed: {e.message()}")
     }
     match to_a_file() {
-        Ok(text) => print(f"the file holds: {text}")
-        Err(e)   => print(f"the file failed: {e.message()}")
+        Ok(text) => println(f"the file holds: {text}")
+        Err(e)   => println(f"the file failed: {e.message()}")
     }
-    print(what(), to: where_to())
-    // println is print's other name for a line.
-    println("a line")
-    println("a line for the buffer", to: &lines)
-    println("a line for standard output", to: os.stdout())
+    println(what(), to: where_to())
+    // print writes the text alone: three calls are one line.
+    print("one ")
+    print(f"line of {1 + 2}")
+    print("\n")
+    // To a destination too: one write each, and no newline.
+    let mut bare = Lines{ text: "", writes: 0 }
+    print("a", to: &bare)
+    print("b", to: &bare)
+    println("c", to: &bare)
+    println(f"{bare.writes} writes: {bare.text.len()} bytes")
+    print(bare.text)
+    print("to standard output, without a newline", to: os.stdout())
+    println("", to: os.stdout())
+    print("")
     println(f"{lines.writes} writes")
     // In a closure, an arm and, above, an expression body.
-    let say = fn(s: string) { print(s, to: os.stdout()) }
+    let say = fn(s: string) { println(s, to: os.stdout()) }
     say("from a closure")
     let n = 2
     match n {
-        2 => print("from an arm", to: os.stdout())
-        _ => print("never")
+        2 => println("from an arm", to: os.stdout())
+        _ => println("never")
     }
 }

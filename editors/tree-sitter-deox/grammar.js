@@ -638,9 +638,11 @@ module.exports = grammar({
 
     asm_operand: $ => seq(
       optional(seq(field('name', $.identifier), '=')),
-      field('kind', $.identifier),
+      // in, out, lateout, inout; sym and const in a whole function,
+      // whose argument is an expression and which take no value.
+      field('kind', choice($.identifier, alias('const', $.identifier))),
       '(',
-      commaSep(choice($.identifier, $.string_literal)),
+      commaSep($._expression),
       ')',
       optional(seq(
         field('value', $._expression),

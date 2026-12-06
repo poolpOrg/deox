@@ -2837,15 +2837,22 @@ fn (p: mut Parser) parse_asm_item() -> Result[AsmItem, Bail] {
         it.name_at = p.tok.pos
         p.next()
         p.next()
-        if !p.is(Kind.Ident) && !p.is(Kind.In) {
-            p.error_expected("in, out, lateout or inout")
+        if !p.is(Kind.Ident) && !p.is(Kind.In) && !p.is(Kind.Const) {
+            p.error_expected("in, out, lateout or inout, or sym or const")
             return bail()
         }
     }
-    // in is a keyword, and an operand's direction here.
-    it.dir = if p.is(Kind.In) { "in" } else { p.tok.lit }
+    // in and const are keywords, and an operand's kind here.
+    it.dir = if p.is(Kind.In) { "in" } else if p.is(Kind.Const) { "const" } else { p.tok.lit }
     p.next()
     discard p.expect(Kind.Lparen)?
+    if it.dir == "sym" || it.dir == "const" {
+        // name = sym(f), name = const(e): what a function written in
+        // assembly names in its template, neither in a register.
+        it.x = some_expr(p.parse_expr()?)
+        discard p.expect(Kind.Rparen)?
+        return Ok(it)
+    }
     if p.is(Kind.String) {
         it.reg = Some(ref p.string_lit())
     } else if p.is(Kind.Ident) {

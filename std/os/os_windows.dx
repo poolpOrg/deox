@@ -3,10 +3,10 @@
 // of the Windows directory.
 fn system_temp_dir() -> string {
     if let Some(dir) = env("TEMP") {
-        if dir.len() > 0 { return dir.copy() }
+        if dir.len() > 0 { return dir }
     }
     if let Some(dir) = env("TMP") {
-        if dir.len() > 0 { return dir.copy() }
+        if dir.len() > 0 { return dir }
     }
     return (env("SystemRoot") or "C:\\Windows") + "\\Temp"
 }
