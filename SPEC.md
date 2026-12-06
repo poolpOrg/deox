@@ -3141,6 +3141,7 @@ with the first sentence of its documentation:
 - `time`: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).
 - `time/business`: Business-day calendars: which days of the week are not business days, which holidays a market or a country closes on, and the range of days those holidays are known for; and the arithmetic of business days over them.
 - `time/daycount`: Day count conventions: the fraction of a year between two days that interest accrues for, as ISDA's 2006 definitions (§4.16) fix it.
+- `ui`: Components for a front end (docs/components.md): a view describes the document for a state as a tree of nodes, whose handlers say which message of the program's each event sends.
 - `unicode`: Unicode character classes and case mappings, for every code point.
 - `units`: What a program says of its units (docs/units.md).
 - `units/si`: The International System of Units (docs/units.md): the seven base units, the derived units with names of their own, and the scales and units outside the system that programs use most.
@@ -3391,7 +3392,12 @@ released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 a JavaScript function of a closure; and `js.events`, the events of an
 `EventTarget` a for loop receives); `dom` (a page's document over
 `js`: elements found, made, changed and listened to, the page's
-address, its localStorage and its animation frames);
+address, its localStorage and its animation frames); `ui` (a view as
+a tree of nodes whose handlers send the program's messages:
+`Node[M]` and `Attr[M]`, builders for the common elements and
+attributes, `keyed`, `map` for a child component's tree, and `html`,
+which writes a tree as escaped HTML, natively as in a page;
+docs/components.md);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
 which take no generator and every byte from the system's); `rand`
