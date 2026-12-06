@@ -1448,6 +1448,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "5 there 2 bytes pong\n",
 		},
 		{
+			// A bare statement arm's call is made, its value dropped.
+			file:    "armcall.dx",
+			wantOut: "Some(5)\n3\n",
+		},
+		{
 			file:    "letown.dx",
 			wantOut: "5 0\ndrop unmatched\n0\ndrop held\nheld\nnone\ndrop else\nnot text\nafter if\nrun job 2\ndrop job\nrun job' 1\ndrop job'\nrun job'' 0\ndrop job''\nran\n3\ndrop loop\ndrop again\nend\n",
 		},
@@ -1950,6 +1955,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/stdio.dx", stdin: "first\nsecond\nlast", must: true},
 		{file: "../checker/testdata/ok/ownership.dx", files: map[string]string{"a": "line one\n", "b": "bee\n", "c": "cee\n"}, must: true},
 		{file: "../checker/testdata/ok/matchown.dx", must: true},
+		{file: "../checker/testdata/ok/armcall.dx", must: true},
 		{file: "../checker/testdata/ok/letown.dx", must: true},
 		{file: "../checker/testdata/ok/unmatched.dx", must: true},
 		{file: "../checker/testdata/ok/xlok.dx", must: true},
