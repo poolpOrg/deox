@@ -179,13 +179,13 @@ fn instance() -> *mut VkInstance_T! {
 // The extensions the loader offers an instance, or none when it does not
 // say.
 fn instance_extensions() -> List[VkExtensionProperties] {
-    let mut out = List[VkExtensionProperties]()
+    let mut out = [VkExtensionProperties][]
     unsafe {
         let mut n: u32 = 0
         if vkEnumerateInstanceExtensionProperties(nil, &n, nil) != VK_SUCCESS || n == 0 { return out }
         for _ in 0..n { out.push(VkExtensionProperties()) }
         let r = vkEnumerateInstanceExtensionProperties(nil, &n, &out[0])
-        if r != VK_SUCCESS && r != VK_INCOMPLETE { return List[VkExtensionProperties]() }
+        if r != VK_SUCCESS && r != VK_INCOMPLETE { return [VkExtensionProperties][] }
         while out.len() > n as int { discard out.pop() }
     }
     return out
@@ -193,13 +193,13 @@ fn instance_extensions() -> List[VkExtensionProperties] {
 
 // The extensions a physical device offers, or none when it does not say.
 fn device_extensions(phys: *mut VkPhysicalDevice_T) -> List[VkExtensionProperties] {
-    let mut out = List[VkExtensionProperties]()
+    let mut out = [VkExtensionProperties][]
     unsafe {
         let mut n: u32 = 0
         if vkEnumerateDeviceExtensionProperties(phys, nil, &n, nil) != VK_SUCCESS || n == 0 { return out }
         for _ in 0..n { out.push(VkExtensionProperties()) }
         let r = vkEnumerateDeviceExtensionProperties(phys, nil, &n, &out[0])
-        if r != VK_SUCCESS && r != VK_INCOMPLETE { return List[VkExtensionProperties]() }
+        if r != VK_SUCCESS && r != VK_INCOMPLETE { return [VkExtensionProperties][] }
         while out.len() > n as int { discard out.pop() }
     }
     return out
@@ -219,13 +219,13 @@ fn offered(props: []VkExtensionProperties, name: string) -> bool {
 // The physical devices of an instance, each with its first queue family
 // that computes.
 fn candidates(inst: *mut VkInstance_T) -> List[Candidate]! {
-    let mut out = List[Candidate]()
+    let mut out = [Candidate][]
     unsafe {
         let mut count: u32 = 0
         let r = vkEnumeratePhysicalDevices(inst, &count, nil)
         if r != VK_SUCCESS { return Err(failed("vkEnumeratePhysicalDevices", r)) }
         if count == 0 { return Err(Error.NoDriver) }
-        let mut physs = List[*mut VkPhysicalDevice_T]()
+        let mut physs = [*mut VkPhysicalDevice_T][]
         for _ in 0..count { physs.push(nil) }
         let r2 = vkEnumeratePhysicalDevices(inst, &count, &physs[0])
         if r2 != VK_SUCCESS && r2 != VK_INCOMPLETE { return Err(failed("vkEnumeratePhysicalDevices", r2)) }
@@ -235,7 +235,7 @@ fn candidates(inst: *mut VkInstance_T) -> List[Candidate]! {
             vkGetPhysicalDeviceProperties(phys, &props)
             let mut nfam: u32 = 0
             vkGetPhysicalDeviceQueueFamilyProperties(phys, &nfam, nil)
-            let mut families = List[VkQueueFamilyProperties]()
+            let mut families = [VkQueueFamilyProperties][]
             for _ in 0..nfam { families.push(VkQueueFamilyProperties()) }
             let mut family: u32? = None
             if nfam > 0 {
@@ -283,7 +283,7 @@ fn choose(cands: []Candidate, name: string?) -> int! {
 /// The names of the Vulkan devices, in the loader's order.
 pub fn devices() -> List[string]! {
     let core = core_of(instance()?)
-    let mut names = List[string]()
+    let mut names = [string][]
     for c in candidates(core.instance)? { names.push(c.name.copy()) }
     return Ok(names)
 }
@@ -425,7 +425,7 @@ fn (d: Device) kernel_dispatch(code: *u32, words: int, args: *u8, nargs: int, n:
     unsafe {
         discard memcpy(ffi.ptr_at[ffi.c_void](argbuf.data), ffi.as_void[u8](args), nargs as ffi.c_size_t)
     }
-    let mut all = List[Binding]()
+    let mut all = [Binding][]
     all.push(status.binding())
     all.push(argbuf.binding())
     for b in buffers { all.push(Binding{ raw: b.raw, bytes: b.bytes }) }
@@ -463,6 +463,13 @@ fn (d: Device) kernel_unsupported(why: string) -> ()! {
 /// The device's name, as the driver gives it.
 pub fn (d: Device) name() -> string {
     return d.core.name.copy()
+}
+
+/// Whether a kernel on f64s runs on the device: gpu.cpu() always, a
+/// Vulkan device when it has shaderFloat64, which Metal under MoltenVK
+/// and many phones' GPUs do not.
+pub fn (d: Device) has_f64() -> bool {
+    return d.is_cpu() || d.core.float64
 }
 
 /// The bytes of device memory the device's live buffers hold.
@@ -603,7 +610,7 @@ pub fn (b: Buffer[T]) len() -> int {
 
 /// A copy of the elements.
 pub fn (b: Buffer[T]) read() -> List[T]! {
-    let mut out = List[T]()
+    let mut out = [T][]
     unsafe {
         let step = size_of[T](ffi.ptr_at[T](0))
         for i in 0..b.n {
@@ -684,7 +691,7 @@ pub fn (d: Device) run_spirv(code: *u32, words: int, entry: string, groups: u32,
 
         let storage = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
         let stage = VK_SHADER_STAGE_COMPUTE_BIT as u32
-        let mut bindings = List[VkDescriptorSetLayoutBinding]()
+        let mut bindings = [VkDescriptorSetLayoutBinding][]
         for k in 0..count {
             bindings.push(VkDescriptorSetLayoutBinding{ binding: k, descriptorType: storage, descriptorCount: 1, stageFlags: stage, pImmutableSamplers: nil })
         }

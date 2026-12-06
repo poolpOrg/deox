@@ -576,8 +576,8 @@ fn x25519_adx(scalar: [32]Secret[u8], u: [32]Secret[u8], out: mut [32]Secret[u8]
     let mut v = z2
     let mut m = z2
     let mut swap: Secret[u64] = 0
-    for i in 0..255 as size {
-        let n = size.wrapping_sub(254, i)
+    for i in 0..255 as int {
+        let n = int.wrapping_sub(254, i)
         let bit = (k[(n >> 3) & 31] >> (u8.truncate(n) & 7)) as u64 & 1
         swap = swap ^ bit
         let mut mask = subtle.barrier(u64.wrapping_sub(0, swap))

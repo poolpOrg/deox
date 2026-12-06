@@ -6,7 +6,7 @@ fn raw(h: string) -> string {
     return hex.decode(h) or panic(f"not hex: {h}")
 }
 
-fn flipped(s: string, at: size) -> string {
+fn flipped(s: string, at: int) -> string {
     let mut sb = ""
     for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ 1 } else { s[i] }) }
     return sb
@@ -77,7 +77,7 @@ fn flipped(s: string, at: size) -> string {
     let l = raw("f34458ab92c27823558fc58d72c26c219036d6ae49db4ec4e923ca7cffffffffffffffffffffffffffffffffffffffffffffffffffffff3f00")
     let mut s_plus_l = ""
     let mut carry: u32 = 0
-    for i in 0..57 as size {
+    for i in 0..57 as int {
         let t = sig[57 + i] as u32 + l[i] as u32 + carry
         s_plus_l.push_byte(u8.truncate(t))
         carry = t >> 8

@@ -8,7 +8,7 @@ fn unhex(s: string) -> string {
 }
 
 // n bytes that depend on the seed, the same on every run.
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut x = seed * 2 + 1
     let mut sb = ""
     for _ in 0..n {
@@ -140,18 +140,18 @@ fn check_blocks(name: string, lines: []string) {
     for i in 0..starts.len() {
         let stream = must(c.ctr(unhex(starts[i]), zeros))
         let mut counter = unhex(starts[i])
-        for b in 0..6 as size {
+        for b in 0..6 as int {
             assert(stream[16 * b..16 * b + 16] == must(c.encrypt_block(counter)), f"block {b} from {starts[i]}")
             // Add one, by hand, a byte at a time from the right.
             let mut next = [16]u8{}
             let mut carry: u32 = 1
-            for j in 0..16 as size {
+            for j in 0..16 as int {
                 let v = counter[15 - j] as u32 + carry
                 next[15 - j] = u8.truncate(v)
                 carry = v >> 8
             }
             let mut sb = ""
-            for j in 0..16 as size { sb.push_byte(next[j]) }
+            for j in 0..16 as int { sb.push_byte(next[j]) }
             counter = sb
         }
     }
@@ -159,12 +159,12 @@ fn check_blocks(name: string, lines: []string) {
 
 @test fn ctr_of_every_length() {
     let iv = noise(2, 16)
-    let key_sizes: [3]size = [16, 24, 32]
+    let key_sizes: [3]int = [16, 24, 32]
     for k in 0..key_sizes.len() {
         let c = cipher(noise(3, key_sizes[k]))
         let all = noise(4, 300)
         let whole = must(c.ctr(iv, all))
-        for n in 0..301 as size {
+        for n in 0..301 as int {
             let ct = must(c.ctr(iv, all[..n]))
             assert(ct.len() == n, f"{n} bytes in, {ct.len()} out")
             assert(ct == whole[..n], f"{n} bytes are a prefix of the stream")
@@ -237,10 +237,10 @@ fn check_cbc(name: string, lines: []string) {
 
 @test fn cbc_of_every_length() {
     let iv = noise(7, 16)
-    let key_sizes: [3]size = [16, 24, 32]
+    let key_sizes: [3]int = [16, 24, 32]
     for k in 0..key_sizes.len() {
         let c = cipher(noise(8, key_sizes[k]))
-        for n in 0..301 as size {
+        for n in 0..301 as int {
             let msg = noise(n as u64 + 9, n)
             let ct = must(c.cbc_encrypt(iv, msg))
             assert(ct.len() == (n / 16 + 1) * 16, f"{n} bytes pad to {ct.len()}")
@@ -275,9 +275,9 @@ fn check_cbc(name: string, lines: []string) {
         // CBC by hand: each block XORed with the one before, encrypted.
         let mut prev = iv.copy()
         let mut ct = ""
-        for b in 0..2 as size {
+        for b in 0..2 as int {
             let mut x = ""
-            for j in 0..16 as size { x.push_byte(plain[16 * b + j] ^ prev[j]) }
+            for j in 0..16 as int { x.push_byte(plain[16 * b + j] ^ prev[j]) }
             prev = must(c.encrypt_block(x))
             ct.push(prev)
         }
@@ -288,14 +288,14 @@ fn check_cbc(name: string, lines: []string) {
         }
     }
     // And the right ones are taken off: one byte to a whole block.
-    for p in 1..17 as size {
+    for p in 1..17 as int {
         let msg = noise(p as u64, 32 - p)
         assert(must(c.cbc_decrypt(iv, must(c.cbc_encrypt(iv, msg)))) == msg, f"{p} bytes of padding")
     }
 }
 
 @test fn wrong_lengths_are_errors() {
-    let key_lengths: [7]size = [0, 1, 15, 17, 31, 33, 64]
+    let key_lengths: [7]int = [0, 1, 15, 17, 31, 33, 64]
     for i in 0..key_lengths.len() {
         let n = key_lengths[i]
         match new(noise(14, n)) {
@@ -316,7 +316,7 @@ fn check_cbc(name: string, lines: []string) {
         }
     }
     let c = cipher(noise(17, 16))
-    let iv_lengths: [5]size = [0, 12, 15, 17, 32]
+    let iv_lengths: [5]int = [0, 12, 15, 17, 32]
     for i in 0..iv_lengths.len() {
         let n = iv_lengths[i]
         match c.ctr(noise(18, n), "data") {
@@ -332,7 +332,7 @@ fn check_cbc(name: string, lines: []string) {
             _                => panic(f"an IV of {n} bytes must be IvLength")
         }
     }
-    let block_lengths: [5]size = [0, 1, 15, 17, 32]
+    let block_lengths: [5]int = [0, 1, 15, 17, 32]
     for i in 0..block_lengths.len() {
         let n = block_lengths[i]
         match c.encrypt_block(noise(20, n)) {
@@ -344,7 +344,7 @@ fn check_cbc(name: string, lines: []string) {
             _                   => panic(f"{n} bytes are not a block")
         }
     }
-    let ct_lengths: [5]size = [0, 1, 15, 17, 47]
+    let ct_lengths: [5]int = [0, 1, 15, 17, 47]
     for i in 0..ct_lengths.len() {
         let n = ct_lengths[i]
         match c.cbc_decrypt(noise(21, 16), noise(22, n)) {
@@ -364,7 +364,7 @@ fn check_cbc(name: string, lines: []string) {
     let c = cipher(noise(23, 24))
     let iv = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
     let stream = must(c.ctr(iv, strings.repeat("\x00", 16 * 9)))
-    for b in 0..9 as size {
+    for b in 0..9 as int {
         let mut counter = ""
         for _ in 0..15 { counter.push_byte(0) }
         counter.push_byte(u8.truncate(b))

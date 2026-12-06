@@ -34,7 +34,7 @@ fn num_c(s: string) -> f64 { return (rational.parse(s) or panic(f"not a number: 
 /// Each case's series agrees with SymPy's: the same order, and at each
 /// power below it a coefficient of the same value at y = -5/4, z = 5/2.
 @test fn series_agree_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     for line in series_cases {
         let fs = strings.split(line, "\t")
         let e = pp(fs[0])

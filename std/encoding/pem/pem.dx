@@ -139,7 +139,7 @@ fn is_base64(line: string) -> bool {
 /// ignored; a text without any block is `NoBlock`, and one malformed
 /// block is the error for the whole text.
 pub fn decode_all(text: string) -> List[Block]! {
-    let mut out = List[Block]()
+    let mut out = [Block][]
     let lines = strings.split(text, "\n")
     let mut i: int = 0
     while i < lines.len() {

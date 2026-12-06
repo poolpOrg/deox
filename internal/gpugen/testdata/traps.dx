@@ -23,7 +23,7 @@ fn bump(x: u32) -> u32 {
 
 fn main() -> Result[(), gpu.Error] {
     let dev = gpu.open()?
-    let mut v = List[u32]()
+    let mut v = [u32][]
     for k in 0..300 { v.push(k as u32) }
     let xs = dev.upload(v[..])?
     let mut ys = dev.zeroed[u32](300)?

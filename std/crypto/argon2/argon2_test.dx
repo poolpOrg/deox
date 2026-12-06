@@ -4,7 +4,7 @@ import "strings"
 
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
-fn input(n: size) -> string {
+fn input(n: int) -> string {
     let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
@@ -26,7 +26,7 @@ fn unhex(s: string) -> string {
     return hex.decode(s) or panic("hex in the vectors")
 }
 
-fn tag_of(p: Params, password: string, salt: string, n: size) -> string {
+fn tag_of(p: Params, password: string, salt: string, n: int) -> string {
     return match derive(p, password, salt, n) {
         Ok(tag) => tag
         Err(e)  => panic(e.message())
@@ -48,8 +48,8 @@ fn tag_of(p: Params, password: string, salt: string, n: size) -> string {
 // A List of the numbers: a loop over one is a loop in the program,
 // where one over an array of a few elements is unrolled, and six of
 // those nested are a thousand copies of the body.
-fn list(xs: []size) -> List[size] {
-    let mut out = [size][]
+fn list(xs: []int) -> List[int] {
+    let mut out = [int][]
     for x in xs { out.push(x) }
     return out
 }
@@ -63,7 +63,7 @@ fn grid(kind: Kind, tasks: bool, data: string) -> string {
     let passes = list([1, 2, 3])
     let extras = list([0, 1])
     let mut acc = sha256.new()
-    let mut i: size = 0
+    let mut i: int = 0
     for t in passes {
         for mem in memories {
             for l in lanes {
@@ -126,7 +126,7 @@ fn grid(kind: Kind, tasks: bool, data: string) -> string {
     assert(hex.encode(i(password, salt, 1, 1024, 1, 32) or "") == cases[9].tag, "argon2.i")
     assert(hex.encode(id(password, salt, 1, 1024, 1, 32) or "") == cases[15].tag, "argon2.id")
     assert(Kind.Id.name() == "argon2id" && Kind.I.name() == "argon2i" && Kind.D.name() == "argon2d", "the names")
-    assert(Kind.D as size == 0 && Kind.I as size == 1 && Kind.Id as size == 2, "the type numbers of the RFC")
+    assert(Kind.D as int == 0 && Kind.I as int == 1 && Kind.Id as int == 2, "the type numbers of the RFC")
 }
 
 @test fn tasks_and_turns_agree_again_and_again() {

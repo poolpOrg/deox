@@ -26,13 +26,13 @@
 pub enum Error {
     /// The key does not have the length the algorithm takes; `got` is
     /// its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The nonce does not have the length the algorithm takes; `got`
     /// is its length.
-    NonceLength(got: size)
+    NonceLength(got: int)
     /// What was given to `open` is shorter than a tag, so it is not
     /// something `seal` returned; `got` is its length.
-    TooShort(got: size)
+    TooShort(got: int)
     /// The message is longer than the algorithm can encrypt under one
     /// key and nonce.
     TooLong
@@ -58,12 +58,12 @@ pub struct Aead {
     /// The name of the algorithm, such as "ChaCha20-Poly1305".
     pub name: string
     /// The size of a key in bytes.
-    pub key_size: size
+    pub key_size: int
     /// The size of a nonce in bytes.
-    pub nonce_size: size
+    pub nonce_size: int
     /// How many bytes longer than the plaintext a sealed message is:
     /// the size of the tag.
-    pub overhead: size
+    pub overhead: int
     sealer: fn(string, string, string, string) -> string!
     opener: fn(string, string, string, string) -> string!
 }
@@ -73,9 +73,9 @@ pub struct Aead {
 /// data, in that order.
 pub fn new(
     name: string,
-    key_size: size,
-    nonce_size: size,
-    overhead: size,
+    key_size: int,
+    nonce_size: int,
+    overhead: int,
     seal: own fn(string, string, string, string) -> string!,
     open: own fn(string, string, string, string) -> string!,
 ) -> Aead {

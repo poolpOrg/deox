@@ -349,8 +349,8 @@ fn parse(src: own io.ReaderAt, n: int) -> Archive! {
     // the byte at p of cd is the byte at cd_start + p of the file.
     let cd = bytes_at(src, cd_start, cd_end - cd_start)?
     let cd_len = cd.len()
-    let mut entries = List[Entry]()
-    let mut spans = List[(int, int)]()
+    let mut entries = [Entry][]
+    let mut spans = [(int, int)][]
     let mut p: int = 0
     for _ in 0..count {
         let h = CentralHeader.read(cd, p) or return bad(cd_start + p, "a directory entry is missing or cut short")
@@ -600,7 +600,7 @@ fn central(m: Member, kind: int) -> Central {
 
 /// Writes a zip archive to w.
 pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
-    return Writer[W]{ dst: w, at: 0, done: List[Central](), open: false, cur: central(member(""), 0), d: flate.deflater(6), pending: List[string](), held: 0, closed: false, why: "", comment: "" }
+    return Writer[W]{ dst: w, at: 0, done: [Central][], open: false, cur: central(member(""), 0), d: flate.deflater(6), pending: [string][], held: 0, closed: false, why: "", comment: "" }
 }
 
 fn check(m: Member) -> ()! {

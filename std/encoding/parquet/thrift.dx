@@ -63,7 +63,7 @@ fn (r: Rec) rec(id: i64) -> Rec? {
 fn (r: Rec) seq(id: i64) -> List[Tv] {
     return match r.find(id) {
         Some(Seq(xs)) => xs
-        _             => List[Tv]()
+        _             => [Tv][]
     }
 }
 
@@ -126,7 +126,7 @@ fn (t: mut Thrift) value(kind: u8) -> Tv! {
             // A map is read and kept as a list of keys and values.
             let n = t.varint()?
             if n > (t.data.len() - t.pos) as u64 { return t.bad("has a map longer than the bytes left") }
-            let mut xs = List[Tv]()
+            let mut xs = [Tv][]
             if n > 0 {
                 let kv = t.byte()?
                 t.nest()?
@@ -157,7 +157,7 @@ fn (t: mut Thrift) list() -> Tv! {
     // Every element takes a byte at least, but a bool in a list.
     if n > (t.data.len() - t.pos) as u64 { return t.bad("has a list longer than the bytes left") }
     t.nest()?
-    let mut xs = List[Tv]()
+    let mut xs = [Tv][]
     for _ in 0..n {
         if kind == 1 || kind == 2 {
             xs.push(Flag(x: t.byte()? == 1))
@@ -171,7 +171,7 @@ fn (t: mut Thrift) list() -> Tv! {
 
 fn (t: mut Thrift) record() -> Rec! {
     t.nest()?
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     let mut last: i64 = 0
     loop {
         let h = t.byte()?

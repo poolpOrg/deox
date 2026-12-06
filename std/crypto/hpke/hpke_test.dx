@@ -11,9 +11,9 @@ fn hashed(s: string) -> string {
     return hex.encode(sha3.sum(s))
 }
 
-fn num(s: string) -> size {
+fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
-    return n as size
+    return n as int
 }
 
 fn kem_of(s: string) -> Kem {
@@ -71,7 +71,7 @@ struct Vector {
     exporter: string
 }
 
-fn vector(n: size) -> Vector {
+fn vector(n: int) -> Vector {
     let f = strings.split(rfc9180[n], " ")
     return Vector{
         suite: Suite{ kem: kem_of(f[1]), kdf: kdf_of(f[2]), aead: aead_of(f[3]) },
@@ -313,7 +313,7 @@ fn recipient_takes_the_same_time_whatever_the_key(sk: string) -> ()! {
 
 // The two sides of a line of hpke_pq, after its checks of the key pair,
 // enc and the key schedule.
-fn pq_sides(n: size) -> (Context, Context)! {
+fn pq_sides(n: int) -> (Context, Context)! {
     let f = strings.split(hpke_pq[n], " ")
     let suite = Suite{ kem: kem_of(f[1]), kdf: kdf_of(f[2]), aead: aead_of(f[3]) }
     let what = f"draft-ietf-hpke-pq vector {n}, {suite.kem.name()}"
@@ -331,7 +331,7 @@ fn pq_sides(n: size) -> (Context, Context)! {
 }
 
 // Whether this build has the KEM of a line of hpke_pq.
-fn pq_has(n: size) -> bool {
+fn pq_has(n: int) -> bool {
     return has(kem_of(strings.split(hpke_pq[n], " ")[1]))
 }
 

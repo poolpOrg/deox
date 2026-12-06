@@ -8,7 +8,7 @@ fn arr32(h: string) -> [32]u8 {
     let raw = hex.decode(h) or panic(f"not hex: {h}")
     assert(raw.len() == 32, f"{raw.len()} bytes, not 32")
     let mut out = [32]u8{}
-    for i in 0..32 as size { out[i] = raw[i] }
+    for i in 0..32 as int { out[i] = raw[i] }
     return out
 }
 
@@ -16,14 +16,14 @@ fn arr64(h: string) -> [64]u8 {
     let raw = hex.decode(h) or panic(f"not hex: {h}")
     assert(raw.len() == 64, f"{raw.len()} bytes, not 64")
     let mut out = [64]u8{}
-    for i in 0..64 as size { out[i] = raw[i] }
+    for i in 0..64 as int { out[i] = raw[i] }
     return out
 }
 
 // Public bytes are taken as secrets here, and let out to be shown.
 fn hex32(b: [32]Secret[u8]) -> string {
     let mut sb = ""
-    for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
+    for i in 0..32 as int { sb.push_byte(declassify(b[i])) }
     return hex.encode(sb)
 }
 
@@ -167,7 +167,7 @@ fn scalar(h: string) -> Scalar {
 
 @bench fn double_base_multiplication(n: int) {
     let mut wide = [64]u8{}
-    for i in 0..64 as size { wide[i] = u8.truncate(3 * i + 1) }
+    for i in 0..64 as int { wide[i] = u8.truncate(3 * i + 1) }
     let a = scalar_reduce(wide)
     wide[0] = 99
     let b = scalar_reduce(wide)
@@ -177,13 +177,13 @@ fn scalar(h: string) -> Scalar {
 
 fn secret_bytes32(s: string) -> [32]Secret[u8] {
     let mut out = [32]Secret[u8]{}
-    for i in 0..32 as size { out[i] = s[i] }
+    for i in 0..32 as int { out[i] = s[i] }
     return out
 }
 
 fn secret_bytes64(s: string) -> [64]Secret[u8] {
     let mut out = [64]Secret[u8]{}
-    for i in 0..64 as size { out[i] = s[i] }
+    for i in 0..64 as int { out[i] = s[i] }
     return out
 }
 
@@ -215,7 +215,7 @@ fn x25519_base_takes_the_same_time(k: string) {
 @ct_test(64)
 fn base_mul_takes_the_same_time(wide: string) {
     let mut w = secret_bytes64(wide)
-    for i in 0..64 as size { w[i] = w[i] ^ 0x5a }
+    for i in 0..64 as int { w[i] = w[i] ^ 0x5a }
     let s = scalar_reduce(w)
     discard base_mul(s).encode()
     discard s.bytes()

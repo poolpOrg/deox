@@ -76,11 +76,11 @@ fn run_records[R: io.Reader](src: own R, o: Opts) -> string {
     r.trim_leading_space = o.trim
     r.lazy_quotes = o.lazy
     let mut rec = record()
-    let mut recs = List[List[string]]()
+    let mut recs = [List[string]][]
     loop {
         match r.read_record(&rec) {
             Ok(true)  => {
-                let mut fields = List[string]()
+                let mut fields = [string][]
                 for i in 0..rec.len() { fields.push(rec.field(i).copy()) }
                 recs.push(fields)
             }
@@ -244,7 +244,7 @@ fn written(recs: []List[string], d: u8, crlf: bool) -> string {
 
 // Records from a spec: records split by /, fields by |.
 fn spec(text: string) -> List[List[string]] {
-    let mut out = List[List[string]]()
+    let mut out = [List[string]][]
     for rec in strings.split(text, "/") { out.push(strings.split(rec, "|")) }
     return out
 }
@@ -282,7 +282,7 @@ fn writes(text: string, want: string) {
     let mut recs = spec("a|b;c")
     assert(written(recs, ';', true) == "a;\"b;c\"\r\n", written(recs, ';', true))
     assert(written(recs, '\n', false) == "options", "a line feed as delimiter")
-    recs.push(List[string]())
+    recs.push([string][])
     assert(written(recs, ',', false) == "options", "an empty record")
 }
 

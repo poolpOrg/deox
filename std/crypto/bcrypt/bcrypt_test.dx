@@ -3,7 +3,7 @@ import "strings"
 
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
-fn input(n: size) -> string {
+fn input(n: int) -> string {
     let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
@@ -32,7 +32,7 @@ fn refuses[T](r: T!, want: string) -> bool {
 }
 
 @test fn published_hashes() {
-    let mut long: size = 0
+    let mut long: int = 0
     for v in published {
         let password = unhex(v.password)
         if password.len() > max_password {
@@ -60,7 +60,7 @@ fn refuses[T](r: T!, want: string) -> bool {
 @test fn costs_and_lengths() {
     let data = input(3000)
     let mut sb = ""
-    for i in 1000..1072 as size { sb.push_byte(if data[i] == 0 { 0x80 } else { data[i] }) }
+    for i in 1000..1072 as int { sb.push_byte(if data[i] == 0 { 0x80 } else { data[i] }) }
     let passwords = sb
     for c in grid {
         let password = passwords[..c.password]

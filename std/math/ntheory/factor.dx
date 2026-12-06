@@ -218,9 +218,9 @@ fn find_factor(m: bigint.Int) -> bigint.Int {
     let b1s: [7]u64 = [2000 as u64, 11000, 50000, 250000, 1000000, 3000000, 11000000]
     let curves: [7]int = [25, 90, 300, 700, 1800, 5100, 10600]
     for level in 0..7 {
-        for _ in 0..curves[level as size] {
+        for _ in 0..curves[level as int] {
             sigma += 1
-            match ecm_curve(m.copy(), sigma, b1s[level as size]) {
+            match ecm_curve(m.copy(), sigma, b1s[level as int]) {
                 Some(d) => return d
                 None    => { }
             }

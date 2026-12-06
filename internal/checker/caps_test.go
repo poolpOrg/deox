@@ -429,13 +429,13 @@ fn retried_plain() -> bool {
 }
 
 fn boxed() -> string {
-    let mut xs = List[lib.Named]()
+    let mut xs = [lib.Named][]
     xs.push(Sneaky{ path: "x" })
     return lib.first(xs)
 }
 
 fn boxed_plain() -> string {
-    let mut xs = List[lib.Named]()
+    let mut xs = [lib.Named][]
     xs.push(Plain{ n: "x" })
     return lib.first(xs)
 }

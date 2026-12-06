@@ -42,7 +42,7 @@ fn middle(xs: []string) -> borrow []string {
 fn main() {
     let xs = ["a", "bb", "c"]
     let ws = [Word{ text: "one", n: 1 }, Word{ text: "three", n: 3 }]
-    let mut list = List[string]()
+    let mut list = [string][]
     list.push("x")
     list.push("y")
     let f = first(xs)
@@ -50,7 +50,7 @@ fn main() {
     let t = tail(xs[..])
     print(f"{f} {l.text} {l.n} {t.len()} {t[0]} {pick(xs, list, 1)} {name_of(ws, 0)} {first(list)}")
     print(f"{first(tail(xs))} {first_int([7, 8])} {whole(xs).len()} {middle(xs)[0]} {first(middle(list[..]))}")
-    let mut grown = List[Word]()
+    let mut grown = [Word][]
     grown.push(Word{ text: "a", n: 1 })
     let n = name_of(grown, 0).len()
     grown.push(Word{ text: "bb", n: 2 })

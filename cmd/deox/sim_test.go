@@ -430,7 +430,7 @@ func TestSimRefusesPipes(t *testing.T) {
 	bin := buildSim(t, `import "os/process"
 
 fn main() -> Result[(), Error] {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("5")
     let mut child = process.start("sleep", args)?
     let out = child.stdout()
@@ -714,7 +714,7 @@ func TestSimRandomness(t *testing.T) {
 import "math/random"
 
 fn main() {
-    let mut m = Map[string, int]()
+    let mut m = [string, int]{}
     for i in 0..16 { m.insert(f"k{i}", i) }
     let mut order = ""
     for (k, _) in m { order = order + k + " " }
@@ -766,7 +766,7 @@ import "task"
 import "time"
 
 fn alpn() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("sim")
     return l
 }
@@ -786,7 +786,7 @@ fn serve_conn(c: mut quic.Conn) {
 }
 
 fn server(leaf: string, key: string, ready: chan string) {
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     chain.push(x509.parse(leaf) or panic("the certificate"))
     let k = pkey.private_from_der(key) or panic("the key")
     let cfg = quic.ServerConfig{ chain: chain, key: k, alpn: alpn(), params: quic.params() }

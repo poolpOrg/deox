@@ -45,7 +45,7 @@ pub struct Lexer {
 
 /// A lexer over src.
 pub fn lexer(src: string) -> Lexer {
-    return Lexer{ src: src.copy(), off: 0, line: 1, col: 1, last: Kind.Newline, k0: Kind.Newline, k1: Kind.Newline, k2: Kind.Newline, k3: Kind.Newline, named2: false, named3: false, errors: List[LexError](), comments: List[Comment](), base: 0 }
+    return Lexer{ src: src.copy(), off: 0, line: 1, col: 1, last: Kind.Newline, k0: Kind.Newline, k1: Kind.Newline, k2: Kind.Newline, k3: Kind.Newline, named2: false, named3: false, errors: [LexError][], comments: [Comment][], base: 0 }
 }
 
 /// A lexer over src, part of a larger file, whose positions start at
@@ -602,7 +602,7 @@ fn (l: mut Lexer) illegal(pos: Pos) -> Token {
 /// Every token of src up to and including EOF, and the lexer's errors.
 pub fn tokens(src: string) -> (List[Token], List[LexError]) {
     let mut l = lexer(src)
-    let mut toks = List[Token]()
+    let mut toks = [Token][]
     loop {
         let t = l.next()
         let end = t.kind == Kind.Eof

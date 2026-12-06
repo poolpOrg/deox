@@ -16,13 +16,13 @@ struct Ser {
 
 fn coeff_of(s: Ser, k: int) -> Expr {
     if k < s.v || k >= s.v + (s.cs.len() as int) { return numi(0) }
-    return s.cs[(k - s.v) as size].copy()
+    return s.cs[(k - s.v) as int].copy()
 }
 
 /// The series with its leading zero coefficients dropped.
 fn norm(s: own Ser) -> Ser {
     let mut v = s.v
-    let mut start: size = 0
+    let mut start: int = 0
     while start < s.cs.len() && is_numi(s.cs[start], 0) {
         start += 1
         v += 1
@@ -77,7 +77,7 @@ fn smul(a: Ser, b: Ser) -> Ser {
         let mut terms = [Expr][]
         for i in 0..a.cs.len() {
             let kb = k - a.v - (i as int)
-            if kb >= b.v && kb < b.v + (b.cs.len() as int) { terms.push(mul2(a.cs[i], b.cs[(kb - b.v) as size])) }
+            if kb >= b.v && kb < b.v + (b.cs.len() as int) { terms.push(mul2(a.cs[i], b.cs[(kb - b.v) as int])) }
         }
         cs.push(if terms.len() == 0 { numi(0) } else { make_add(terms[..]) })
         k += 1
@@ -99,7 +99,7 @@ fn sinv(a: Ser) -> Ser! {
         }
         let mut terms = [Expr][]
         for j in 1..k + 1 {
-            if (j as size) < a.cs.len() { terms.push(mul2(a.cs[j as size], bs[(k - j) as size])) }
+            if (j as int) < a.cs.len() { terms.push(mul2(a.cs[j as int], bs[(k - j) as int])) }
         }
         let s = if terms.len() == 0 { numi(0) } else { make_add(terms[..]) }
         bs.push(neg(mul2(ic, s)))
@@ -263,7 +263,7 @@ pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Series! {
 pub fn (s: Series) coeff(k: int) -> Expr {
     if k >= s.order { panic(f"sym: the coefficient of power {k} of a series of order {s.order}") }
     if k < s.low || k >= s.low + (s.cs.len() as int) { return numi(0) }
-    return s.cs[(k - s.low) as size].copy()
+    return s.cs[(k - s.low) as int].copy()
 }
 
 /// The power of the O term.

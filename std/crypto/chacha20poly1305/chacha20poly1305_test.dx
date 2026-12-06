@@ -10,7 +10,7 @@ fn unhex(s: string) -> string {
 }
 
 // n bytes that depend on the seed, the same on every run.
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut x = seed * 2 + 1
     let mut sb = ""
     for _ in 0..n {
@@ -22,7 +22,7 @@ fn noise(seed: u64, n: size) -> string {
 }
 
 // s with one bit flipped.
-fn flip(s: string, bit: size) -> string {
+fn flip(s: string, bit: int) -> string {
     let mut sb = ""
     for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
     return sb
@@ -121,7 +121,7 @@ fn run_wycheproof(cases: []string, x: bool) -> (int, int) {
 let key = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f"
 
 @test fn every_length_round_trips() {
-    for n in 0..301 as size {
+    for n in 0..301 as int {
         let msg = noise(n as u64, n)
         let aad = noise(n as u64 + 1000, n % 37)
         for v in 0..2 {
@@ -138,14 +138,14 @@ let key = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\
 // Around the boundaries of the blocks of both primitives, 16 and 64
 // bytes, up to a few megabytes.
 @test fn block_boundaries_round_trip() {
-    let around: [9]size = [
+    let around: [9]int = [
         1 << 10, 1 << 12, 1 << 14, 1 << 16, 1 << 17,
         1 << 18, 1 << 20, 1 << 21, 3 << 20,
     ]
     let all = noise(77, (3 << 20) + 2)
     let aad = noise(78, 21)
     for i in 0..around.len() {
-        for d in 0..3 as size {
+        for d in 0..3 as int {
             let n = around[i] + d - 1
             let x = (i + d) % 2 == 0
             let nonce = noise(n as u64, if x { nonce_size_x } else { nonce_size })
@@ -192,7 +192,7 @@ let key = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\
     let nonce = noise(4, nonce_size)
     let nonce_x = noise(4, nonce_size_x)
     let sealed = must(seal(key, nonce, "attack at dawn", "header"))
-    let key_lengths: [5]size = [0, 16, 31, 33, 64]
+    let key_lengths: [5]int = [0, 16, 31, 33, 64]
     for i in 0..key_lengths.len() {
         let n = key_lengths[i]
         match seal(noise(5, n), nonce, "text", "") {
@@ -212,7 +212,7 @@ let key = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\
             _                 => panic(f"a key of {n} bytes must be KeyLength")
         }
     }
-    let nonce_lengths: [6]size = [0, 8, 11, 13, 16, 32]
+    let nonce_lengths: [6]int = [0, 8, 11, 13, 16, 32]
     for i in 0..nonce_lengths.len() {
         let n = nonce_lengths[i]
         match seal(key, noise(6, n), "text", "") {
@@ -339,7 +339,7 @@ fn a_long_seal_takes_the_same_time(k: string) {
     let key = noise(5, 32)
     let nonce = noise(6, 12)
     let st = state_of(key, nonce) or panic("state")
-    let lengths: [9]size = [16385, 65472, 65535, 65536, 65537, 65600, 131071, 131072, 200001]
+    let lengths: [9]int = [16385, 65472, 65535, 65536, 65537, 65600, 131071, 131072, 200001]
     for n in lengths {
         let pt = noise(n as u64, n)
         let aad = noise(n as u64 + 1, n % 37)

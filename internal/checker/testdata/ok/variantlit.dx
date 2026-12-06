@@ -12,12 +12,12 @@ fn nested(n: u8) -> Option[Option[u8]] {
 }
 
 fn main() {
-    let mut bytes = List[u8]()
+    let mut bytes = [u8][]
     bytes.push(65)
     bytes.push(200)
-    let mut floats = List[f32]()
+    let mut floats = [f32][]
     floats.push(1.5)
-    let mut wide = List[i64]()
+    let mut wide = [i64][]
     wide.push(-3)
 
     print(f"{bytes.get(0) == Some(65)} {bytes.get(1) == Some(65)} {bytes.get(1) != Some(200)}")

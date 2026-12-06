@@ -66,7 +66,7 @@ fn same_bf16(got: bf16, want: bf16, what: string) {
 // either side of it, which round each way: the lanes round as the
 // scalar does. For bf16, the same of a sample of its neighbours.
 @test fn f32_to_f16_rounds_as_the_scalar() {
-    let mut xs = List[f32]()
+    let mut xs = [f32][]
     for u in 0..(0x7c00 as u32) {
         let lo = f16.from_bits(u as u16) as f64
         let hi = f16.from_bits((u + 1) as u16) as f64
@@ -80,7 +80,7 @@ fn same_bf16(got: bf16, want: bf16, what: string) {
     let t = from(xs[..], [xs.len()])
     let h = t.to[f16]()
     for i in 0..xs.len() { same_f16(h.data()[i], xs[i] as f16, f"{xs[i]} to f16") }
-    let mut ys = List[f32]()
+    let mut ys = [f32][]
     for u in 0..(0x7f80 as u32) {
         if u % 7 != 0 { continue }
         let lo = bf16.from_bits(u as u16) as f64

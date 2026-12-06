@@ -15,8 +15,8 @@ fn mid_size() -> Expr {
     return make_add(ts[..])
 }
 
-fn nodes(e: Expr) -> size {
-    let mut n: size = 1
+fn nodes(e: Expr) -> int {
+    let mut n: int = 1
     for p in parts(e) { n += nodes(p) }
     return n
 }

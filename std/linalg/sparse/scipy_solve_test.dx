@@ -15,17 +15,17 @@ struct System {
 }
 
 fn systems() -> List[System] {
-    let mut out = List[System]()
-    let mut c = System{ name: "", n: 0, lines: Map[string, List[f64]]() }
+    let mut out = [System][]
+    let mut c = System{ name: "", n: 0, lines: [string, List[f64]]{} }
     for line in strings.lines(solve_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            c = System{ name: w[1].copy(), n: (strings.parse_int(w[2]) or 0) as int, lines: Map[string, List[f64]]() }
+            c = System{ name: w[1].copy(), n: (strings.parse_int(w[2]) or 0) as int, lines: [string, List[f64]]{} }
         } else if w[0] == "end" {
             out.push(c.copy())
         } else {
-            let mut xs = List[f64]()
+            let mut xs = [f64][]
             for s in w[1..] {
                 xs.push(strings.parse_float(s) or panic(f"solve.txt: not a number: {s}"))
             }

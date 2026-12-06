@@ -92,8 +92,8 @@ pub fn det_multimodular(a: Matrix[bigint.Int]) -> bigint.Int {
         h2 = h2.mul(s)
     }
     let need = h2.shl(2)
-    let mut rs = List[bigint.Int]()
-    let mut ms = List[bigint.Int]()
+    let mut rs = [bigint.Int][]
+    let mut ms = [bigint.Int][]
     let mut prod = bigint.one()
     let mut p: u64 = (1 << 62) - 1
     while prod.mul(prod).compare(need) <= 0 {
@@ -169,9 +169,9 @@ fn det_mod(a: Matrix[bigint.Int], p: u64) -> u64 {
 
 // The rows of a matrix, to work on in place.
 fn rows_of(a: Matrix[bigint.Int]) -> List[List[bigint.Int]] {
-    let mut out = List[List[bigint.Int]]()
+    let mut out = [List[bigint.Int]][]
     for i in 0..a.nr {
-        let mut r = List[bigint.Int]()
+        let mut r = [bigint.Int][]
         for j in 0..a.nc { r.push(a.es[i * a.nc + j].copy()) }
         out.push(r)
     }
@@ -179,7 +179,7 @@ fn rows_of(a: Matrix[bigint.Int]) -> List[List[bigint.Int]] {
 }
 
 fn matrix_of(rows: List[List[bigint.Int]], nc: int) -> Matrix[bigint.Int] {
-    let mut es = List[bigint.Int]()
+    let mut es = [bigint.Int][]
     for r in rows {
         for e in r { es.push(e.copy()) }
     }
@@ -187,9 +187,9 @@ fn matrix_of(rows: List[List[bigint.Int]], nc: int) -> Matrix[bigint.Int] {
 }
 
 fn ident_rows(n: int) -> List[List[bigint.Int]] {
-    let mut out = List[List[bigint.Int]]()
+    let mut out = [List[bigint.Int]][]
     for i in 0..n {
-        let mut r = List[bigint.Int]()
+        let mut r = [bigint.Int][]
         for j in 0..n { r.push(if i == j { bigint.one() } else { bigint.zero() }) }
         out.push(r)
     }
@@ -268,7 +268,7 @@ fn hnf_rows(a: Matrix[bigint.Int], u: mut List[List[bigint.Int]], track: bool) -
 
 // The columns from k on.
 fn columns_from(x: List[List[bigint.Int]], k: int, n: int) -> Matrix[bigint.Int] {
-    let mut es = List[bigint.Int]()
+    let mut es = [bigint.Int][]
     for r in x {
         for j in k..n { es.push(r[j].copy()) }
     }
@@ -286,7 +286,7 @@ pub fn hnf(a: Matrix[bigint.Int]) -> Matrix[bigint.Int] {
         let d = det_int(a)
         if !d.is_zero() { return hnf_modulo(a, d.abs()) }
     }
-    let mut none = List[List[bigint.Int]]()
+    let mut none = [List[bigint.Int]][]
     let (x, k) = hnf_rows(a, &none, false)
     return columns_from(x, k, a.nc)
 }
@@ -325,7 +325,7 @@ pub fn hnf_modulo(a: Matrix[bigint.Int], d: bigint.Int) -> Matrix[bigint.Int] {
     if n < m { panic(f"exact: hnf_modulo of a {a.shape_text()} matrix; it needs at least as many columns as rows") }
     if d.sign() <= 0 { panic(f"exact: hnf_modulo by {d}; the modulus is a positive multiple of the lattice's determinant") }
     let mut x = rows_of(a)
-    let mut w = List[List[bigint.Int]]()
+    let mut w = [List[bigint.Int]][]
     for _ in 0..m { w.push(List[bigint.Int].filled(m, bigint.zero())) }
     let mut k = n
     let mut r = d.copy()
@@ -368,7 +368,7 @@ pub fn hnf_modulo(a: Matrix[bigint.Int], d: bigint.Int) -> Matrix[bigint.Int] {
 fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (List[bigint.Int], List[List[bigint.Int]], List[List[bigint.Int]]) {
     let mut s = ident_rows(rows)
     let mut t = ident_rows(cols)
-    let none = List[bigint.Int]()
+    let none = [bigint.Int][]
     if rows == 0 || cols == 0 { return (none, s, t) }
     // A pivot that is not zero in the first column, else the first row.
     let mut found = false
@@ -444,11 +444,11 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
             for k in 0..rows { s[0][k] = s[0][k].neg() }
         }
     }
-    let mut invs = List[bigint.Int]()
+    let mut invs = [bigint.Int][]
     if rows > 1 && cols > 1 {
-        let mut lower = List[List[bigint.Int]]()
+        let mut lower = [List[bigint.Int]][]
         for i in 1..rows {
-            let mut r = List[bigint.Int]()
+            let mut r = [bigint.Int][]
             for j in 1..cols { r.push(m[i][j].copy()) }
             lower.push(r)
         }
@@ -456,10 +456,10 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
         invs = iv
         if full {
             // s = [[1, 0], [0, ss]] · s and t = t · [[1, 0], [0, ts]].
-            let mut ns = List[List[bigint.Int]]()
+            let mut ns = [List[bigint.Int]][]
             ns.push(s[0].copy())
             for i in 0..rows - 1 {
-                let mut r = List[bigint.Int]()
+                let mut r = [bigint.Int][]
                 for k in 0..rows {
                     let mut acc = bigint.zero()
                     for l in 0..rows - 1 { acc = acc.add(ss[i][l].mul(s[l + 1][k])) }
@@ -468,9 +468,9 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
                 ns.push(r)
             }
             s = ns
-            let mut nt = List[List[bigint.Int]]()
+            let mut nt = [List[bigint.Int]][]
             for i in 0..cols {
-                let mut r = List[bigint.Int]()
+                let mut r = [bigint.Int][]
                 r.push(t[i][0].copy())
                 for k in 0..cols - 1 {
                     let mut acc = bigint.zero()
@@ -482,7 +482,7 @@ fn smith(m: mut List[List[bigint.Int]], rows: int, cols: int, full: bool) -> (Li
             t = nt
         }
     }
-    let mut result = List[bigint.Int]()
+    let mut result = [bigint.Int][]
     if !m[0][0].is_zero() {
         result.push(m[0][0].copy())
         for v in invs { result.push(v.copy()) }
@@ -574,12 +574,12 @@ pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -> (M
     if m > n { panic(f"exact: lll of a {a.shape_text()} matrix; a basis has no more rows than columns") }
     let mut y = rows_of(a)
     let mut tr = ident_rows(m)
-    let mut ystar = List[List[rational.Rational]]()
-    let mut mu = List[List[rational.Rational]]()
-    let mut gstar = List[rational.Rational]()
+    let mut ystar = [List[rational.Rational]][]
+    let mut mu = [List[rational.Rational]][]
+    let mut gstar = [rational.Rational][]
     for _ in 0..m { mu.push(List[rational.Rational].filled(m, rational.zero())) }
     for i in 0..m {
-        let mut v = List[rational.Rational]()
+        let mut v = [rational.Rational][]
         for z in 0..n { v.push(rational.from_bigint(y[i][z])) }
         for j in 0..i {
             let mut dot = rational.zero()

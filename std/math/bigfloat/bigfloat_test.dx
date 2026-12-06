@@ -71,7 +71,7 @@ fn f53(s: string) -> Float[53] {
 // The drawn values of vectors_test.dx at P bits: format reads back
 // exactly, and no decimal with one digit fewer does, which the digits
 // on either side of x at that length, from format_sci, would be.
-fn shortest_holds[P: size](seed: int) {
+fn shortest_holds[P: int](seed: int) {
     let mut r = seeded(99, P, seed)
     for _ in 0..200 {
         let x = draw[P](&r)
@@ -81,8 +81,8 @@ fn shortest_holds[P: size](seed: int) {
         assert(y.total_compare(x) == 0, f"{s} reads back as {y.format_hex()}, not {x.format_hex()}")
         if x.is_zero() { continue }
         // The significant digits of s.
-        let mut n: size = 0
-        let mut tail: size = 0
+        let mut n: int = 0
+        let mut tail: int = 0
         let mut seen = false
         for i in 0..s.len() {
             let b = s[i]
@@ -114,7 +114,7 @@ fn shortest_holds[P: size](seed: int) {
     shortest_holds[1000](7)
 }
 
-fn hex_holds[P: size](seed: int) {
+fn hex_holds[P: int](seed: int) {
     let mut r = seeded(98, P, seed)
     for _ in 0..200 {
         let x = draw[P](&r)
@@ -187,18 +187,18 @@ fn hex_holds[P: size](seed: int) {
 // std/math/rational's gauss_test.dx does: the system's exact solution
 // is (1, -2, 3/7), whose third part is rounded once in each step.
 fn solve[T: field + copyable](a: mut [3][4]T) -> [3]T {
-    for c in 0..3 as size {
-        for r in c + 1..3 as size {
+    for c in 0..3 as int {
+        for r in c + 1..3 as int {
             let f = a[r][c] / a[c][c]
-            for k in c..4 as size { a[r][k] = a[r][k] - f * a[c][k] }
+            for k in c..4 as int { a[r][k] = a[r][k] - f * a[c][k] }
         }
     }
     let mut x: [3]T = [T.zero(), T.zero(), T.zero()]
-    let mut i: size = 3
+    let mut i: int = 3
     while i > 0 {
         i -= 1
         let mut s = a[i][3].copy()
-        for k in i + 1..3 as size { s = s - a[i][k] * x[k] }
+        for k in i + 1..3 as int { s = s - a[i][k] * x[k] }
         x[i] = s / a[i][i]
     }
     return x
@@ -213,7 +213,7 @@ fn solve[T: field + copyable](a: mut [3][4]T) -> [3]T {
     ]
     let x = solve(&a)
     let want: [3]Float[256] = [1, -2, 3 / 7]
-    for i in 0..3 as size {
+    for i in 0..3 as int {
         let err = (x[i] - want[i]).abs()
         assert(err < (Float[256].parse("1e-70") or panic("p")), f"part {i}: {x[i]} against {want[i]}")
     }

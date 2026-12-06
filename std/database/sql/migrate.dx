@@ -65,7 +65,7 @@ pub fn migrate(db: Conn, list: []Migration) -> ()! {
 
 // The versions the database has had, each checked against the list.
 fn applied_versions(db: Conn, list: []Migration) -> Set[int]! {
-    let mut out = Set[int]()
+    let mut out = [int]{}
     let mut rows = db.query("select version, name, sum from deox_migrations order by version", [])?
     while let Some(row) = rows.next()? {
         let version = row.int(0)? as int

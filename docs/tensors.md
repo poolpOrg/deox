@@ -1,19 +1,18 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: being built. Steps 1 to 12 of "How it would be built" are
-done, and their *Done* paragraphs say what was built and how it is
-tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
-training run on either
-([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
-to find out what deoxlang needs to give a machine-learning programmer
-a first answer: an n-dimensional array that runs at the speed of its
-instructions, gradients of a program over such arrays, and a small
-language model run from its weights file. Steps 9 to 12 ask the next
-question, whether a small model trains, on the processor and on the
-GPU of #78. Steps 13 to 17 are planned
-([#744](https://github.com/poolpOrg/deox/issues/744)): device tensors
-of `f16`, `bf16` and `f64`, and `exp`, `log` and the softmax on the
-device.
+Status: built. Steps 1 to 17 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; steps
+9 to 12 added broadcasting, tensors on the GPU and a training run on
+either ([#459](https://github.com/poolpOrg/deox/issues/459)). It was
+written to find out what deoxlang needs to give a machine-learning
+programmer a first answer: an n-dimensional array that runs at the
+speed of its instructions, gradients of a program over such arrays,
+and a small language model run from its weights file. Steps 9 to 12
+ask the next question, whether a small model trains, on the processor
+and on the GPU of #78. Steps 13 to 17
+([#744](https://github.com/poolpOrg/deox/issues/744)) added device
+tensors of `f16`, `bf16` and `f64`, and `exp`, `log`, the softmax and
+the cross entropy on the device.
 
 Issue: [#86](https://github.com/poolpOrg/deox/issues/86).
 
@@ -391,8 +390,9 @@ let back = y.to_host()?                   // a tensor.Tensor[f32], a copy
 - **The operations return a `Result`**, since a device runs out of
   memory and a host's array does not in a way a program handles; they
   are methods and not operators, as an operator returns its value
-  alone. `T` is `f32` first: `f64` needs `shaderFloat64`, which the
-  device may not have, and `f16` waits on docs/gpu.md's open question.
+  alone. `T` is `f32`, `f16` or `bf16`, the last two kept two to a
+  word and computed in `f32` (step 16); `f64` needs `shaderFloat64`,
+  which the device may not have (step 17).
 - **The kernels** are `@kernel` functions of the package, one
   invocation an element of the result: the elementwise operations
   with broadcasting, the strides of each operand passed in a small
@@ -1146,6 +1146,39 @@ pick deoxlang yet. The user settled five choices on the issue:
     against a scalar product of the `f32` conversions in the device's
     order, and to a tolerance against the host's `fma` kernel, as in
     step 11; on lavapipe, `gpu.cpu()` and the macOS runner.
+
+    *Done.* A device tensor's buffer now holds `u32` words for every
+    element type, since a kernel cannot take a buffer of 16-bit floats:
+    an `f32` each, its bits, which every kernel reads with
+    `f32.from_bits` and writes with `f32.to_bits`, free in SPIR-V; or two
+    `f16`s or `bf16`s, the first in the low half, packed by `upload` and
+    unpacked by `to_host`. An operation on an `f16` or `bf16` tensor
+    widens it to an `f32` tensor with `widen_kernel`, exactly, runs the
+    `f32` operation, and rounds the result with `narrow_kernel`, one
+    invocation a word, to nearest even; both are the runtime's
+    `dx_f16_to_f32`, `dx_f16_from_f32` and their `bf16` kin, written in
+    integers. That is `tensor.Tensor`'s rule for these types, an
+    operation computed in `f32` and rounded once, but for `sum_to`,
+    whose host loop adds in `T`, rounding each sum: `sum_kernel` takes
+    a kind and rounds its sum to it after each addition. A copy moves
+    the words as they are; a transpose widens and narrows, so a
+    signalling NaN comes back quiet, where the host's moves its bits.
+    `upload` refuses any other type than `f32`, `f16` and `bf16`. The
+    cross entropy's kernels are `f32` only, so a tape trains on `f32`
+    device tensors.
+
+    Tested by `f16_and_bf16_tensors_are_the_processors` in
+    `std/tensor/device/device_test.dx`, on `gpu.cpu()` and on a device:
+    every bit pattern of `f16` and of `bf16`, and an odd count, through
+    `upload` and `to_host` unchanged; for each type, `+ - * /` over
+    four pairs of shapes, broadcast or not, `neg`, `scale`, `relu`,
+    `exp`, `log`, the softmax, `sum_to` both ways, `transpose` and a
+    copy, each `tensor.Tensor`'s bit for bit, a NaN for a NaN; and
+    `matmul` bit for bit against the `f32` scalar product of the
+    conversions in the device's order, rounded once, and within 1% of
+    `tensor.Tensor`'s. std/tensor, std/tensor/device and
+    std/tensor/grad pass under both backends and `-effects` on a
+    Radeon 8060S (RADV) here, and on lavapipe in CI.
 17. **`f64` device tensors.** On a device with `shaderFloat64`, which
     lavapipe and RADV have, `device.Tensor[f64]` runs the `f64`
     kernels gpugen already writes (docs/gpu.md, step 5). On one
@@ -1158,6 +1191,32 @@ pick deoxlang yet. The user settled five choices on the issue:
     on lavapipe; the refusal on the macOS runner. This step also
     updates the persona page's "not yet a fit if" line for machine
     learning.
+
+    *Done.* An `f64` element is two words of the buffer, the low one
+    first. `upload` refuses an `f64` tensor with
+    `gpu.Error.Unsupported` on a device for which std/gpu's new
+    `Device.has_f64()` is false, which is a Vulkan device without
+    `shaderFloat64`, and says to keep the tensor on the processor or
+    convert it; `gpu.cpu()` has them. The element-wise operations, the
+    broadcast ones, `neg`, `scale`, `relu`, `sum_to`, `transpose`, a
+    copy and `matmul` have `f64` kernels, each invocation computing its
+    element and writing the half of it that is its word, since a kernel
+    writes its own index alone; `matmul` is a plain loop of its `k`
+    products in order, not the tiled kernel. `exp`, `log` and the
+    softmax of an `f64` device tensor panic and say to take them on the
+    processor, as the user decided on #744. The persona page's line is
+    the site's to change (htdocs), and is left to it.
+
+    Tested by `f64_tensors_are_the_processors_or_refused`: on a device
+    without `f64`, the refusal and its message; on one with, `+ - * /`
+    over three pairs of shapes, `neg`, `scale`, `relu`, `sum_to` both
+    ways, `transpose`, a copy and the round trip, each
+    `tensor.Tensor[f64]`'s bit for bit, and `matmul` of a matrix and
+    of a vector bit for bit against a scalar product in order and
+    within `1e-12` of `tensor.Tensor`'s. `gpu.cpu()` and the Radeon
+    8060S have `f64`; the refusal runs on the macOS runner in CI.
+    std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
+    under both backends and `-effects`.
 
 ## Open questions
 

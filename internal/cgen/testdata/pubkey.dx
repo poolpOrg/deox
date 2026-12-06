@@ -255,7 +255,7 @@ fn ecdh_run(f: List[string]) -> Result[string, pkey.Error] {
 }
 
 fn list(s: string) -> List[string] {
-    let mut items = List[string]()
+    let mut items = [string][]
     if s == "-" { return items }
     for part in strings.split(s, ",") { items.push(bytes(part) or "") }
     return items

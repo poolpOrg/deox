@@ -60,7 +60,7 @@ pub struct Mapping {
 
 /// An empty Mapping.
 pub fn mapping() -> Mapping {
-    return Mapping{ names: List[string](), vals: List[Value](), lines: List[int](), index: Map[string, int]() }
+    return Mapping{ names: [string][], vals: [Value][], lines: [int][], index: [string, int]{} }
 }
 
 /// Sets key to v: in its place when the mapping has it, else last.
@@ -985,7 +985,7 @@ fn (sc: mut Scanner) plain() {
 
 // The whole text as tokens, or the first error.
 fn scan(s: string) -> List[Tok]! {
-    let mut sc = Scanner{ s: s.copy(), pos: 0, line: 0, column: 0, flow: 0, indent: -1, indents: List[int](), allow_key: true, keys: List[SimpleKey](), toks: List[Tok](), json_like: false, lead: 0, tab_lead: false, fresh: true, flows: List[bool](), err: None }
+    let mut sc = Scanner{ s: s.copy(), pos: 0, line: 0, column: 0, flow: 0, indent: -1, indents: [int][], allow_key: true, keys: [SimpleKey][], toks: [Tok][], json_like: false, lead: 0, tab_lead: false, fresh: true, flows: [bool][], err: None }
     loop {
         sc.next_token()
         if let Some(e) = sc.err.copy() { return Err(e) }

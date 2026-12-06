@@ -41,7 +41,7 @@ struct User {
 
 // One struct, read from JSON and from a row by code the compiler unrolls.
 fn load(body: string, db: sql.Conn) -> List[User]! {
-    let mut users = List[User]()
+    let mut users = [User][]
     users.push(json.decode[User](body)?)
     let mut rows = db.query("select user_id, name, email from users", [])?
     while let Some(u) = rows.scan[User]()? { users.push(u) }

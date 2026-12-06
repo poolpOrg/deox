@@ -3,7 +3,7 @@
 // under every key size. Where the CPU has none, or under
 // DEOX_CPU=-aes, hw() says so and there is nothing to compare.
 
-fn bytes_of(seed: u32, n: size) -> string {
+fn bytes_of(seed: u32, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -16,19 +16,19 @@ fn bytes_of(seed: u32, n: size) -> string {
 // The bitsliced cipher on the four blocks at the start of data.
 fn portable_blocks(c: Cipher, data: string, decrypt: bool) -> string {
     let mut w = [16]Secret[u32]{}
-    for i in 0..16 as size { w[i] = word(data, 4 * i) }
+    for i in 0..16 as int { w[i] = word(data, 4 * i) }
     if decrypt { c.decrypt_words(&w) } else { c.encrypt_words(&w) }
     let mut out = ""
-    for i in 0..16 as size { push_word(&out, w[i]) }
+    for i in 0..16 as int { push_word(&out, w[i]) }
     return out
 }
 
 fn hw_blocks(c: Cipher, data: string, decrypt: bool) -> string {
     let mut b = [8]Simd[Secret[u8], 16]{}
-    for i in 0..4 as size { b[i] = load16(data, 16 * i) }
+    for i in 0..4 as int { b[i] = load16(data, 16 * i) }
     if decrypt { hw_dec(c, &b, 4) } else { hw_enc(c, &b, 4) }
     let mut out = ""
-    for i in 0..4 as size { push16(&out, b[i]) }
+    for i in 0..4 as int { push16(&out, b[i]) }
     return out
 }
 
@@ -54,8 +54,8 @@ fn agree(key: string, data: string, iv: string) {
 @test fn paths_agree_at_every_size() {
     if !hw() { return }
     let iv = bytes_of(1, 16)
-    let lens: [8]size = [0, 1, 16, 17, 127, 128, 129, 1000]
-    let sizes: [3]size = [16, 24, 32]
+    let lens: [8]int = [0, 1, 16, 17, 127, 128, 129, 1000]
+    let sizes: [3]int = [16, 24, 32]
     for kl in sizes {
         let key = bytes_of(u32.truncate(kl), kl)
         for len in lens { agree(key, bytes_of(u32.truncate(len), len), iv) }

@@ -22,7 +22,15 @@ mpmath at 40 digits. Each line is
 F the function (dct, idct, dst or idst), T its type, N the norm (b for
 "backward", o for "ortho", f for "forward"), n the length, then each
 value checked and its truth: every one up to a length of 32, and
-fftref.py's sample of them above. A last line, "scipy", gives scipy's
+fftref.py's sample of them above. Then the transforms along the axes
+of tensors (step 7):
+
+    T F T N seed shape axes k y ...
+
+scipy.fft's dctn, idctn, dstn or idstn of a tensor of the given shape
+from an LCG of the given seed, along the axes given, the shape and the
+axes written as numbers joined by commas, with every element up to 256
+and fftref.py's sample of the flat indices above. A last line, "scipy", gives scipy's
 own error in double for each case of norm b, measured as the tests
 measure std/fft's, for docs/fft.md.
 """
@@ -34,7 +42,7 @@ import numpy as np
 import scipy
 import scipy.fft
 
-from fftref import Lcg, sample, text, MPMATH, NUMPY
+from fftref import Lcg, flat_sample, joined, sample, text, MPMATH, NUMPY
 
 SCIPY = "1.16.3"
 
@@ -50,6 +58,17 @@ LENGTHS = (list(range(1, 129))
 NORM_LENGTHS = list(range(1, 34)) + [127, 128, 1000, 4099]
 
 SEED = 1 << 42
+
+# Transforms along axes: function, type, norm, shape, axes.
+TENSORS = [
+    ("dct", 2, "b", [8, 6], [0, 1]), ("dct", 2, "o", [5, 7, 9], [0, 1, 2]),
+    ("dct", 3, "b", [4, 1, 10], [2, 0]), ("dct", 1, "f", [6, 8], [1]),
+    ("dct", 4, "o", [7, 5], [0, 1]), ("idct", 2, "b", [8, 6], [0, 1]),
+    ("idct", 4, "f", [3, 4, 7], [1, 2]), ("dst", 2, "b", [9, 4], [0, 1]),
+    ("dst", 1, "o", [5, 6, 3], [2, 1, 0]), ("dst", 4, "b", [64, 50], [1]),
+    ("idst", 3, "o", [6, 5], [0]), ("idst", 1, "b", [33, 40], [0, 1]),
+]
+TENSOR_SEED = 1 << 43
 
 
 def seed(func, typ, norm, n):
@@ -162,6 +181,15 @@ def main():
                     if norm == "b" and func in ("dct", "dst"):
                         continue
                     case(w, func, typ, norm, n, errors)
+    for i, (func, typ, norm, shape, axes) in enumerate(TENSORS):
+        g = Lcg(0, "c", TENSOR_SEED + i)
+        count = int(np.prod(shape))
+        x = np.array([g.next() for _ in range(count)], dtype=np.longdouble).reshape(shape)
+        f = getattr(scipy.fft, func + "n")
+        t = f(x, type=typ, axes=axes, norm=NORMS[norm]).reshape(-1)
+        parts = [f"T {func} {typ} {norm} {TENSOR_SEED + i} {joined(shape)} {joined(axes)}"]
+        parts += [f"{k} {text(t[k])}" for k in flat_sample(t.size)]
+        w(" ".join(parts) + "\n")
     w("scipy " + " ".join(errors) + "\n")
 
 

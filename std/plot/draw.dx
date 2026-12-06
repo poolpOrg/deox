@@ -99,7 +99,7 @@ fn unescape(s: string) -> string {
 
 // The elements of svg, in order.
 fn elements(svg: string) -> List[Elem] {
-    let mut out = List[Elem]()
+    let mut out = [Elem][]
     let mut i: int = 0
     let n = svg.len()
     while i < n {
@@ -112,7 +112,7 @@ fn elements(svg: string) -> List[Elem] {
         let start = j
         while j < n && svg[j] != ' ' && svg[j] != '>' && svg[j] != '/' { j += 1 }
         let name = svg[start..j].copy()
-        let mut attrs = Map[string, string]()
+        let mut attrs = [string, string]{}
         // name="value" pairs, to the end of the tag.
         while j < n && svg[j] != '>' && !(svg[j] == '/' && j + 1 < n && svg[j + 1] == '>') {
             if svg[j] == ' ' {
@@ -198,8 +198,8 @@ fn draw_stroke(img: mut Image, pts: List[Pt], s: Style) {
 
 // The subpaths of an SVG path of M, L and Z, and whether each closes.
 fn path_points(d: string) -> List[(List[Pt], bool)] {
-    let mut out = List[(List[Pt], bool)]()
-    let mut cur = List[Pt]()
+    let mut out = [(List[Pt], bool)][]
+    let mut cur = [Pt][]
     let words = strings.split(d, " ")
     let mut i: int = 0
     while i < words.len() {
@@ -226,9 +226,9 @@ fn path_points(d: string) -> List[(List[Pt], bool)] {
 fn rasterize(svg: string, w: int, h: int) -> Image {
     let mut img = new_image(w, h)
     let full = Box{ x0: 0, y0: 0, x1: w as i64 * 16, y1: h as i64 * 16 }
-    let mut stack = List[Style]()
+    let mut stack = [Style][]
     stack.push(Style{ fill: Some(Rgb{ r: 0, g: 0, b: 0 }), fill_alpha: 255, stroke: None, stroke_width: 1.0, round: false, font_px: 16.0, clip: full })
-    let mut clips = Map[string, Box]()
+    let mut clips = [string, Box]{}
     let mut clip_id = ""
     let els = elements(svg)
     let glyphs = load_glyphs()
@@ -259,7 +259,7 @@ fn rasterize(svg: string, w: int, h: int) -> Image {
             }
             match s.fill {
                 Some(c) => {
-                    let mut cs = List[List[Pt]]()
+                    let mut cs = [List[Pt]][]
                     cs.push(rect_pts(x, y, rw, rh))
                     fill(&img, cs, c, s.fill_alpha, s.clip)
                 }
@@ -271,7 +271,7 @@ fn rasterize(svg: string, w: int, h: int) -> Image {
                     // turning the other way: a hole under the nonzero
                     // rule.
                     let hw = s.stroke_width / 2.0
-                    let mut cs = List[List[Pt]]()
+                    let mut cs = [List[Pt]][]
                     cs.push(oriented(rect_pts(x - hw, y - hw, rw + 2.0 * hw, rh + 2.0 * hw)))
                     let mut inner = oriented(rect_pts(x + hw, y + hw, rw - 2.0 * hw, rh - 2.0 * hw))
                     inner.reverse()
@@ -293,14 +293,14 @@ fn rasterize(svg: string, w: int, h: int) -> Image {
                 y1 = snap(y1, s.stroke_width)
                 y2 = y1
             }
-            let mut pts = List[Pt]()
+            let mut pts = [Pt][]
             pts.push(Pt{ x: x1, y: y1 })
             pts.push(Pt{ x: x2, y: y2 })
             draw_stroke(&img, pts, Style{ fill: s.fill, fill_alpha: s.fill_alpha, stroke: s.stroke, stroke_width: s.stroke_width, round: false, font_px: s.font_px, clip: s.clip })
         } else if e.name == "circle" {
             match s.fill {
                 Some(c) => {
-                    let mut cs = List[List[Pt]]()
+                    let mut cs = [List[Pt]][]
                     cs.push(circle(num_attr(e, "cx"), num_attr(e, "cy"), num_attr(e, "r"), 32))
                     fill(&img, cs, c, s.fill_alpha, s.clip)
                 }
@@ -310,7 +310,7 @@ fn rasterize(svg: string, w: int, h: int) -> Image {
             let subs = path_points(attr(e, "d"))
             match s.fill {
                 Some(c) => {
-                    let mut cs = List[List[Pt]]()
+                    let mut cs = [List[Pt]][]
                     for (pts, _) in subs { cs.push(pts.copy()) }
                     fill(&img, cs, c, s.fill_alpha, s.clip)
                 }
@@ -318,7 +318,7 @@ fn rasterize(svg: string, w: int, h: int) -> Image {
             }
             match s.stroke {
                 Some(c) => {
-                    let mut cs = List[List[Pt]]()
+                    let mut cs = [List[Pt]][]
                     for (pts, closed) in subs {
                         let mut p = pts.copy()
                         if closed && p.len() > 0 {
@@ -342,7 +342,7 @@ fn rasterize(svg: string, w: int, h: int) -> Image {
 }
 
 fn rect_pts(x: f64, y: f64, w: f64, h: f64) -> List[Pt] {
-    let mut c = List[Pt]()
+    let mut c = [Pt][]
     c.push(Pt{ x: x, y: y })
     c.push(Pt{ x: x, y: y + h })
     c.push(Pt{ x: x + w, y: y + h })

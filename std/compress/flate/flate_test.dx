@@ -312,7 +312,7 @@ fn round_trip(name: string, data: string) -> int {
     // process: flip, drop and add bytes all over valid streams.
     let mut state: u64 = 99
     let mut refused: int = 0
-    let mut streams = List[string]()
+    let mut streams = [string][]
     streams.push(deflate(prose(31, 3000), 6))
     streams.push(deflate(prose(32, 3000), 1))
     streams.push(deflate(noise(33, 600) + strings.repeat("ab", 400), 9))

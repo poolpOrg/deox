@@ -13,6 +13,54 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-06, the DCT and DST: std/fft against SciPy
+
+#741 step 5 (docs/fft.md, step 8). `bench/fft/run.py` gains the cosine
+and sine transforms of steps 5 to 7, beside the FFT's cases of
+2026-11-30, which it reran. NumPy has no DCT, so these cases are checked
+against SciPy's `scipy.fft` (pocketfft's C++, within 1e-9 of the
+largest output) and timed in a table of their own, against SciPy on one
+worker and on all 32. A one-dimensional case uses a `DctPlan` or
+`DstPlan` made before the clock starts; `dct2n` is
+`fft.dct_axes(x, [0, 1], Kind.II)`, which makes its plans in the call
+and splits its lines across tasks. The inputs are those of the FFT's
+cases.
+
+`python3 bench/fft/run.py --runs 5 --ms 300 --python VENV/bin/python`,
+AMD Ryzen AI Max+ 395 (16 cores, 32 threads), Arch Linux, kernel 7.2.8,
+gcc 16.2.1. NumPy 2.3.5 and SciPy 1.16.3 on Python 3.12.14. The load
+average was 26 to 36 (other sessions building and testing), so a time
+can be off by tens of percent; the FFT's rows are within that of
+2026-11-30's.
+
+| case | size | deox | deox, LLVM | SciPy | SciPy, all cores | deox / SciPy |
+|---|---:|---:|---:|---:|---:|---:|
+| dct2 | 4096 | 31.2 µs | 47.1 µs | 13.0 µs | 13.9 µs | 2.40× |
+| dct2 | 1048576 | 12.33 ms | 16.43 ms | 4.99 ms | 5.09 ms | 2.47× |
+| dct4 | 4096 | 16.5 µs | 15.6 µs | 14.5 µs | 14.9 µs | 1.14× |
+| dct4 | 4095 | 151.9 µs | 138.7 µs | 18.5 µs | 19.8 µs | 8.21× |
+| dst2 | 4096 | 31.1 µs | 48.1 µs | 14.3 µs | 15.0 µs | 2.18× |
+| dct2n | 512x512 | 2.95 ms | 2.89 ms | 2.13 ms | 262.7 µs | 1.39× |
+
+What the table shows:
+
+- **The DCT-IV of an even length is level with SciPy** (1.14×): a
+  complex transform of n/2 between two turns, with no separating pass.
+- **The DCT-II and DST-II take 2.2 to 2.5 times SciPy's time.** Each
+  is the real transform of #558, the slowest of the FFT's cases at 1.6
+  and 2.3 times NumPy, plus Makhoul's reordering and turn, in scalar
+  code. The DST adds two exact passes and costs the same. The FFT's open
+  question on dedicated real radices would speed these up too.
+- **The DCT-IV of an odd length is 8 times slower.** It transforms 2n
+  complex values, and 8190 is 2·3²·5·7·13, whose 7 and 13 go through
+  the generic butterfly. pocketfft's permuted real transform of n is
+  the open question docs/fft.md lists for it.
+- **Along the axes of a 512×512 tensor, the DCT-II takes 1.4 times
+  SciPy's single worker**, its lines one at a time across tasks; SciPy
+  on all 32 workers is 11 times faster.
+- **The LLVM backend is a third slower on the DCT-II and DST-II** in
+  one dimension, and level elsewhere.
+
 ## 2026-12-05, values copied implicitly
 
 #608 step 9c, on top of 9b. A value taken where ownership is
