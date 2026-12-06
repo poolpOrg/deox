@@ -1,7 +1,7 @@
 // @bound(n) under deox test -effects (SPEC §6.1): a loop that runs a
 // round past its bound and a function that calls itself deeper than
 // its own abort the test, naming them; within their bounds they run.
-const most: size = 8
+const most: int = 8
 
 @realtime
 fn settle(x: f32) -> f32 {

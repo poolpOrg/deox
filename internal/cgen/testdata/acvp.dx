@@ -47,10 +47,10 @@ fn field(s: string) -> Result[string, string] {
     }
 }
 
-fn number(s: string) -> Result[size, string] {
+fn number(s: string) -> Result[int, string] {
     let n = strings.parse_int(s) or return Err(f"{s} is not a number")
     if n < 0 { return Err(f"{s} is negative") }
-    return Ok(n as size)
+    return Ok(n as int)
 }
 
 fn digest[H: hash.Hash + copyable](h: H, msg: string) -> string {
@@ -62,8 +62,8 @@ fn digest[H: hash.Hash + copyable](h: H, msg: string) -> string {
 fn hash_answer[H: hash.Hash + copyable](h: H, msg: string) -> Result[string, string] {
     let md = digest(h, msg)
     let mut pieces = h.copy()
-    let mut at: size = 0
-    let mut step: size = 1
+    let mut at: int = 0
+    let mut step: int = 1
     while at < msg.len() {
         let end = if at + step > msg.len() { msg.len() } else { at + step }
         pieces.update(msg[at..end])
@@ -119,7 +119,7 @@ fn mct_sha3[H: hash.Hash + copyable](h: H, seed: own string) -> string {
 
 // The large data test: CONTENT repeated to `total` bytes, fed a mebibyte
 // at a time.
-fn ldt[H: hash.Hash + copyable](h: H, content: string, total: size) -> Result[string, string] {
+fn ldt[H: hash.Hash + copyable](h: H, content: string, total: int) -> Result[string, string] {
     if content.len() == 0 || (1 << 20) % content.len() != 0 { return Err("the content does not divide a mebibyte") }
     let chunk = strings.repeat(content, (1 << 20) / content.len())
     let mut x = h.copy()
@@ -156,7 +156,7 @@ fn new_shake(op: string) -> sha3.Shake {
     return if strings.starts_with(op, "shake128") { sha3.new_shake128() } else { sha3.new_shake256() }
 }
 
-fn shake_sum(op: string, msg: string, n: size) -> string {
+fn shake_sum(op: string, msg: string, n: int) -> string {
     let mut x = new_shake(op)
     x.update(msg)
     return x.sum_len(n)
@@ -165,7 +165,7 @@ fn shake_sum(op: string, msg: string, n: size) -> string {
 // The Monte Carlo test of SHAKE: each message the first 16 bytes of the
 // output before it, padded with zeros, and each output's length taken
 // from the last two bytes of the one before, between MIN and MAX.
-fn mct_shake(op: string, seed: own string, min: size, max: size) -> string {
+fn mct_shake(op: string, seed: own string, min: int, max: int) -> string {
     let range = max - min + 1
     let mut n = max
     let mut out = [string][]
@@ -176,7 +176,7 @@ fn mct_shake(op: string, seed: own string, min: size, max: size) -> string {
             m.push(if md.len() > 16 { md[..16] } else { md })
             while m.len() < 16 { m.push_byte(0) }
             md = shake_sum(op, m, n)
-            let last = (md[md.len() - 2] as size << 8) | md[md.len() - 1] as size
+            let last = (md[md.len() - 2] as int << 8) | md[md.len() - 1] as int
             n = min + last % range
         }
         out.push(hex.encode(md))
@@ -216,7 +216,7 @@ fn cbc_decrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Er
 fn ecb(c: aes.Cipher, encrypting: bool, data: string) -> Result[string, aes.Error] {
     if data.len() % aes.block_size != 0 { return Err(BlockLength(got: data.len())) }
     let mut out = ""
-    let mut at: size = 0
+    let mut at: int = 0
     while at < data.len() {
         let block = data[at..at + aes.block_size]
         out.push(if encrypting { c.encrypt_block(block)? } else { c.decrypt_block(block)? })
@@ -276,7 +276,7 @@ fn run_aes(f: List[string]) -> Result[string, string] {
     let encrypting = strings.ends_with(op, "encrypt")
     let mode = if strings.starts_with(op, "ecb") { "ecb" } else { "cbc" }
     let mct = strings.contains(op, "-mct-")
-    let want: size = if mode == "ecb" { 3 } else { 4 }
+    let want: int = if mode == "ecb" { 3 } else { 4 }
     if f.len() != want { return Err(f"{op} takes {want} fields") }
     let key = field(f.get(1) or "")?
     let iv = if mode == "ecb" { "" } else { field(f.get(2) or "")? }

@@ -22,7 +22,7 @@ fn by_value(a: *ffi.c_void, b: *ffi.c_void) -> ffi.c_int {
 }
 
 extern "c" fn abs(x: ffi.c_int) -> ffi.c_int
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int)
 
 // A toolkit's click: C passes back the user_data it was given.
 struct Clicks {

@@ -93,7 +93,7 @@ fn greet(name: string, greeting: string = "hello") -> string {
 
 fn main() {
     let limit = 3
-    let mut count: size = 0
+    let mut count: int = 0
     let t: Celsius = 21
     let p0 = Point.origin()
     let mut p = Point{ x: 3.0, y: 4.0 }
@@ -301,9 +301,9 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn length(s: string) -> size { return s.len() }           // borrows s
+fn length(s: string) -> int { return s.len() }            // borrows s
 fn append(buf: mut string, s: string) { buf.push(s) }     // lent to change it
-fn consume(s: own string) -> size { return s.len() }      // moved in
+fn consume(s: own string) -> int { return s.len() }       // moved in
 fn first(xs: []string) -> borrow string { return xs[0] }  // a borrow out of xs
 
 fn main() {
@@ -1162,3 +1162,13 @@ fn main() {
 reference/code/mistakes/durvar.dx:5:26: a conversion is written x as time.Duration, not time.Duration(x): it is not a call
 1 error(s)
 ```
+
+## 10. Chapters
+
+What most programs never use has a chapter of its own: what the feature
+is for, its rules, an example and its errors. A compiler error about
+one of these features names its chapter.
+
+- [Arenas](chapters/arenas.md): values made together and released
+  together, with no count and no collector, for trees and graphs that
+  live and die at once.

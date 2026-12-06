@@ -74,7 +74,15 @@ func TestReferenceClosedSets(t *testing.T) {
 // TestReferencePointers checks that every "SPEC §n" and "SYNTAX §n" of
 // the page names a heading of that document.
 func TestReferencePointers(t *testing.T) {
-	page := readReference(t)
+	if checkPointers(t, referencePage, readReference(t)) == 0 {
+		t.Errorf("%s points at no section of SPEC or SYNTAX: the pattern no longer matches", referencePage)
+	}
+}
+
+// specHeadings are the section numbers of SPEC.md's and SYNTAX.md's
+// headings, by document.
+func specHeadings(t *testing.T) map[string]map[string]bool {
+	t.Helper()
 	headings := map[string]map[string]bool{}
 	for _, doc := range []string{"SPEC", "SYNTAX"} {
 		data, err := os.ReadFile("../../" + doc + ".md")
@@ -92,15 +100,67 @@ func TestReferencePointers(t *testing.T) {
 			}
 		}
 	}
+	return headings
+}
+
+// checkPointers reports each "SPEC §n" or "SYNTAX §n" of a page that
+// names no heading, and returns how many the page has.
+func checkPointers(t *testing.T, name, page string) int {
+	t.Helper()
+	headings := specHeadings(t)
 	n := 0
 	for _, m := range specPoint.FindAllStringSubmatch(page, -1) {
 		n++
 		if !headings[m[1]][m[2]] {
-			t.Errorf("%s points at %s, which %s.md has no heading for", referencePage, m[0], m[1])
+			t.Errorf("%s points at %s, which %s.md has no heading for", name, m[0], m[1])
 		}
 	}
-	if n == 0 {
-		t.Errorf("%s points at no section of SPEC or SYNTAX: the pattern no longer matches", referencePage)
+	return n
+}
+
+// chapterBudget is a chapter's size in bytes (docs/core-and-chapters.md):
+// a page a user reads when they first meet the feature.
+const chapterBudget = 12_000
+
+// chapterLink is a link from the core to a chapter.
+var chapterLink = regexp.MustCompile(`\(chapters/([a-z0-9-]+)\.md\)`)
+
+// TestChapters holds each chapter under docs/chapters/ to its budget
+// and to pointers that name a section, and the core to listing every
+// chapter that exists and no other. The chapters' programs and errors
+// are checked with every other page's, by TestBlocks.
+func TestChapters(t *testing.T) {
+	files, err := filepath.Glob(docsRoot + "/chapters/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("no chapter under %s/chapters", docsRoot)
+	}
+	listed := map[string]bool{}
+	for _, m := range chapterLink.FindAllStringSubmatch(readReference(t), -1) {
+		listed[m[1]] = true
+	}
+	exists := map[string]bool{}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".md")
+		exists[name] = true
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(data); n > chapterBudget {
+			t.Errorf("%s is %d bytes, over a chapter's budget of %d", f, n, chapterBudget)
+		}
+		checkPointers(t, f, string(data))
+		if !listed[name] {
+			t.Errorf("%s is not listed in %s: add a line (chapters/%s.md) to its list of chapters", f, referencePage, name)
+		}
+	}
+	for name := range listed {
+		if !exists[name] {
+			t.Errorf("%s lists chapters/%s.md, which does not exist", referencePage, name)
+		}
 	}
 }
 

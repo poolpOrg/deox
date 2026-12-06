@@ -33,7 +33,7 @@ fn bad[T](why: own string) -> Result[T, PackError] {
 
 fn crc_table() -> [256]u32 {
     let mut table = [256]u32{}
-    for n in 0..256 as size {
+    for n in 0..256 as int {
         let mut c = n as u32
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         table[n] = c
@@ -45,13 +45,13 @@ let crc_of: [256]u32 = crc_table()
 
 fn crc32(data: string) -> u32 {
     let mut crc: u32 = 0xFFFF_FFFF
-    for i in 0..data.len() { crc = crc_of[((crc ^ data[i] as u32) & 0xFF) as size] ^ (crc >> 8) }
+    for i in 0..data.len() { crc = crc_of[((crc ^ data[i] as u32) & 0xFF) as int] ^ (crc >> 8) }
     return ~crc
 }
 
 // literals writes a stretch of bytes as runs of at most 128.
 fn literals(out: mut string, run: string) {
-    let mut at: size = 0
+    let mut at: int = 0
     while at < run.len() {
         let n = if run.len() - at > 128 { 128 } else { run.len() - at }
         out.push_byte((n - 1) as u8)
@@ -65,13 +65,13 @@ fn literals(out: mut string, run: string) {
 fn lz_pack(data: string) -> string {
     let n = data.len()
     let mut out = ""
-    let mut seen = [u32, size]{}
+    let mut seen = [u32, int]{}
     // Where the literals not yet written begin.
-    let mut pending: size = 0
-    let mut i: size = 0
+    let mut pending: int = 0
+    let mut i: int = 0
     while i < n {
-        let mut len: size = 0
-        let mut dist: size = 0
+        let mut len: int = 0
+        let mut dist: int = 0
         if i + 3 <= n {
             let key = data[i] as u32 << 16 | data[i + 1] as u32 << 8 | data[i + 2] as u32
             if let Some(p) = seen.get(key) {
@@ -98,9 +98,9 @@ fn lz_pack(data: string) -> string {
 
 fn lz_unpack(packed: string) -> Result[string, PackError] {
     let mut out = [u8][]
-    let mut i: size = 0
+    let mut i: int = 0
     while i < packed.len() {
-        let control = packed[i] as size
+        let control = packed[i] as int
         if control < 128 {
             if i + 2 + control > packed.len() { return bad("a literal run passes the end") }
             for k in 0..=control { out.push(packed[i + 1 + k]) }
@@ -108,7 +108,7 @@ fn lz_unpack(packed: string) -> Result[string, PackError] {
             continue
         }
         if i + 3 > packed.len() { return bad("a match passes the end") }
-        let dist = binary.u16_le(packed, i + 1) as size
+        let dist = binary.u16_le(packed, i + 1) as int
         if dist == 0 || dist > out.len() { return bad("a match reaches before the start") }
         for _ in 0..control - 125 { out.push(out[out.len() - dist]) }
         i += 3
@@ -121,21 +121,21 @@ fn lz_unpack(packed: string) -> Result[string, PackError] {
 // A subtree waiting in the heap: ids below 256 are byte values, the
 // rest index the list of internal nodes.
 struct Tree {
-    weight: size
-    id: size
+    weight: int
+    id: int
 }
 
 // code_lengths builds the Huffman tree of the bytes of data and
 // returns the depth of each byte value in it, 0 for an absent one.
 fn code_lengths(data: string) -> [256]u8 {
-    let mut count = [256]size{}
-    for i in 0..data.len() { count[data[i] as size] += 1 }
+    let mut count = [256]int{}
+    for i in 0..data.len() { count[data[i] as int] += 1 }
     let mut trees = heap(fn(a: Tree, b: Tree) => a.weight < b.weight || (a.weight == b.weight && a.id < b.id))
-    for s in 0..256 as size {
+    for s in 0..256 as int {
         if count[s] > 0 { trees.push(Tree{ weight: count[s], id: s }) }
     }
     let mut lengths = [256]u8{}
-    let mut inner = [(size, size)][]
+    let mut inner = [(int, int)][]
     while trees.len() > 1 {
         let a = trees.pop() or break
         let b = trees.pop() or break
@@ -145,7 +145,7 @@ fn code_lengths(data: string) -> [256]u8 {
     let root = trees.pop() or return lengths
     // One distinct byte still needs a bit.
     if root.id < 256 { lengths[root.id] = 1 }
-    let mut todo = [(size, u8)][]
+    let mut todo = [(int, u8)][]
     todo.push((root.id, 0))
     while let Some((id, depth)) = todo.pop() {
         if id < 256 {
@@ -169,19 +169,19 @@ struct Code {
     /// Per length: its first code, where its symbols begin in
     /// `symbols`, and how many there are.
     first: [64]u64
-    start: [64]size
+    start: [64]int
     count: [64]u64
 }
 
 fn canonical(lengths: [256]u8) -> Result[Code, PackError] {
-    let mut c = Code{ lengths: lengths, codes: [256]u64{}, symbols: [u8][], first: [64]u64{}, start: [64]size{}, count: [64]u64{} }
+    let mut c = Code{ lengths: lengths, codes: [256]u64{}, symbols: [u8][], first: [64]u64{}, start: [64]int{}, count: [64]u64{} }
     let mut next: u64 = 0
-    for len in 1..57 as size {
+    for len in 1..57 as int {
         next <<= 1
         c.first[len] = next
         c.start[len] = c.symbols.len()
-        for s in 0..256 as size {
-            if lengths[s] as size != len { continue }
+        for s in 0..256 as int {
+            if lengths[s] as int != len { continue }
             c.codes[s] = next
             c.symbols.push(s as u8)
             next += 1
@@ -189,7 +189,7 @@ fn canonical(lengths: [256]u8) -> Result[Code, PackError] {
         c.count[len] = next - c.first[len]
         if next > 1 << len as u64 { return bad("the code lengths describe no code") }
     }
-    for s in 0..256 as size {
+    for s in 0..256 as int {
         if lengths[s] > 56 { return bad("a code is longer than 56 bits") }
     }
     return Ok(c)
@@ -221,7 +221,7 @@ fn (w: BitWriter) finish(out: mut string) {
 struct BitReader {
     data: string
     /// The position, in bits.
-    at: size
+    at: int
 }
 
 fn (r: mut BitReader) bit() -> u64? {
@@ -235,10 +235,10 @@ fn (r: mut BitReader) bit() -> u64? {
 // when they fall among that length's consecutive codes.
 fn (r: mut BitReader) symbol(c: Code) -> Result[u8, PackError] {
     let mut code: u64 = 0
-    for len in 1..57 as size {
+    for len in 1..57 as int {
         code = code << 1 | (r.bit() or return bad("the bit stream ends early"))
         if code >= c.first[len] && code - c.first[len] < c.count[len] {
-            return Ok(c.symbols[c.start[len] + (code - c.first[len]) as size])
+            return Ok(c.symbols[c.start[len] + (code - c.first[len]) as int])
         }
     }
     return bad("the bit stream holds no code")
@@ -253,19 +253,19 @@ fn compress(data: string) -> Result[string, PackError] {
     binary.push_u32_le(&out, data.len() as u32)
     binary.push_u32_le(&out, crc32(data))
     binary.push_u32_le(&out, staged.len() as u32)
-    for s in 0..256 as size { out.push_byte(code.lengths[s]) }
+    for s in 0..256 as int { out.push_byte(code.lengths[s]) }
     let mut bits = BitWriter{ acc: 0, used: 0 }
-    for i in 0..staged.len() { bits.write(&out, code.codes[staged[i] as size], code.lengths[staged[i] as size]) }
+    for i in 0..staged.len() { bits.write(&out, code.codes[staged[i] as int], code.lengths[staged[i] as int]) }
     bits.finish(&out)
     return Ok(out)
 }
 
 fn decompress(file: string) -> Result[string, PackError] {
     if file.len() < 272 || file[..4] != "DXPK" { return bad("not a pack file") }
-    let length = binary.u32_le(file, 4) as size
-    let staged_length = binary.u32_le(file, 12) as size
+    let length = binary.u32_le(file, 4) as int
+    let staged_length = binary.u32_le(file, 12) as int
     let mut lengths = [256]u8{}
-    for s in 0..256 as size { lengths[s] = file[16 + s] }
+    for s in 0..256 as int { lengths[s] = file[16 + s] }
     let code = canonical(lengths)?
     // Every code is at least a bit long, which bounds what a header may claim.
     if staged_length > (file.len() - 272) * 8 { return bad("the bit stream ends early") }
@@ -279,7 +279,7 @@ fn decompress(file: string) -> Result[string, PackError] {
 }
 
 // noise is n bytes from a linear congruential generator.
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut state = seed
     let mut sb = ""
     for _ in 0..n {

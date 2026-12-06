@@ -41,7 +41,7 @@ fn unpack(src: string, dst: string) -> Result[(), gzip.Error] {
 }
 
 // noise is n bytes from a linear congruential generator.
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut state = seed
     let mut sb = ""
     for _ in 0..n {
@@ -52,13 +52,13 @@ fn noise(seed: u64, n: size) -> string {
 }
 
 // prose is about n bytes of words picked by the same generator.
-fn prose(seed: u64, n: size) -> string {
+fn prose(seed: u64, n: int) -> string {
     let words = strings.split("it was the best of times worst age wisdom foolishness epoch belief incredulity season light darkness spring hope winter despair we had everything before us nothing", " ")
     let mut state = seed
     let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[(state >> 33) as size % words.len()])
+        sb.push(words[(state >> 33) as int % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
     return sb

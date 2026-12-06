@@ -47,7 +47,7 @@ struct Head {
     f: os.File
 }
 
-fn (h: mut Head) read(max: size) -> Result[string, io.Error] {
+fn (h: mut Head) read(max: int) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if h.first.len() > 0 {
         let n = if max < h.first.len() { max } else { h.first.len() }

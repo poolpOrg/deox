@@ -10,6 +10,6 @@ pub fn (s: mut Stack[T]) pop() -> Option[T] { return s.items.pop() }
 
 pub fn (s: Stack[T]) peek() -> borrow Option[T] { return s.items.last() }
 
-pub fn (s: Stack[T]) len() -> size { return s.items.len() }
+pub fn (s: Stack[T]) len() -> int { return s.items.len() }
 
 pub fn (s: Stack[T]) is_empty() -> bool { return s.items.len() == 0 }

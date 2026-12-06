@@ -8,7 +8,7 @@
 import "os"
 import "strings"
 
-const N: size = 4096
+const N: int = 4096
 
 fn noise(seed: u64) -> List[f32] {
     let mut s = seed
@@ -40,7 +40,7 @@ fn dot_f32(a: []f32, b: []f32) -> f32 {
 
 fn main() {
     let args = os.args()
-    let reps = (strings.parse_int(args.get(1) or "100000") or 100000) as size
+    let reps = (strings.parse_int(args.get(1) or "100000") or 100000) as int
     let mut a32 = noise(1)
     let b32 = noise(2)
     let mut a16 = List[f16].with_capacity(N)

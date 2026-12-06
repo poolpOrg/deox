@@ -10,7 +10,7 @@ import "time"
 
 type Plain = f32
 
-fn noise(n: size, seed: u64) -> List[f32] {
+fn noise(n: int, seed: u64) -> List[f32] {
     let mut s = seed
     let mut out = List[f32].with_capacity(n)
     for _ in 0..n {
@@ -28,7 +28,7 @@ fn plain(xs: []f32) -> List[Plain] {
 
 fn main() {
     let args = os.args()
-    let n = (strings.parse_int(args.get(1) or "512") or 512) as size
+    let n = (strings.parse_int(args.get(1) or "512") or 512) as int
     let a = noise(n * n, 1)
     let b = noise(n * n, 2)
     let ta = tensor.from(a[..], [n, n])

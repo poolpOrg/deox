@@ -1,8 +1,8 @@
 import "task"
 import "time"
 
-pub fn first_done(delays_ms: List[int], timeout_ms: int) -> Option[size] {
-    let done = chan size(delays_ms.len() + 1)
+pub fn first_done(delays_ms: List[int], timeout_ms: int) -> Option[int] {
+    let done = chan int(delays_ms.len() + 1)
     // The tasks still asleep when the function returns are cancelled
     // and joined as the group is dropped.
     let g = task.group()

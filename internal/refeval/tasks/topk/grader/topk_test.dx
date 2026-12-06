@@ -1,6 +1,6 @@
 import "strings"
 
-fn show(text: string, k: size) -> string {
+fn show(text: string, k: int) -> string {
     let mut ws = [string][]
     for w in strings.fields(text) { ws.push(w.copy()) }
     let mut parts = [string][]

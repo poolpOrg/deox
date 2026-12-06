@@ -46,7 +46,7 @@ pub fn (e: Env) string(s: *ffi.c_void) -> string {
         let t = e.table()
         let n = (*t).get_string_utf_length(e.p, s)
         let p = (*t).get_string_utf_chars(e.p, s, ffi.ptr_at[u8](0))
-        let out = ffi.string_from(p, n as size)
+        let out = ffi.string_from(p, n as int)
         (*t).release_string_utf_chars(e.p, s, p)
         return out
     }
