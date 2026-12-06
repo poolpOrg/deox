@@ -70,9 +70,12 @@ captures, and a `for` walks its collection as it was when it began
 temporary or from a block is a copy from the start. `.copy()` and `own`
 are gone from the standard library, the examples and the tools where
 the type is a value (step 9d). What remains: the checker still accepts
-both on a value, until step 9e refuses them, and `own` is still written
-for a resource a function keeps, and on methods, until step 10 infers
-it.
+both on a value, until step 9e refuses them. Step 10 is under way: a
+plain function's mode for a resource is inferred from its body, as
+§2.9 says, where none is written; `own` is still written on a method
+and its receiver, on a closure's parameter, for a function value and
+for a parameter of a type parameter's type, and still accepted
+everywhere, until the step's later parts.
 
 ### 2.1 Values, resources and shared objects
 
