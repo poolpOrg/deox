@@ -271,7 +271,7 @@ pub fn read_csv_infer[R: io.Reader](src: own R, rows: int = 1000, delimiter: u8 
 }
 
 // The shortest text of x that reads back as x.
-fn float_field(x: f64) -> string {
+fn float_field(x: float) -> string {
     if x != x { return "NaN" }
     if x == 1.0 / 0.0 { return "inf" }
     if x == -1.0 / 0.0 { return "-inf" }

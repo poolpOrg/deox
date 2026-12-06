@@ -12,10 +12,10 @@ import "math/decimal"
 import "stats"
 
 // The value of a float as a key: -0.0 is 0.0, and every NaN one NaN.
-fn float_key(x: f64) -> u64 {
+fn float_key(x: float) -> u64 {
     if x != x { return 0x7FF8000000000000 }
     if x == 0.0 { return 0 }
-    return f64.to_bits(x)
+    return float.to_bits(x)
 }
 
 // A number for each row of c, the same for rows of the same value, in
@@ -301,9 +301,9 @@ fn (e: Expr) aggregate(f: Frame, groups: []List[int], kind: Type) -> Column! {
             let c = a.eval(f)?
             let mut b = builder()
             for rows in groups {
-                let mut xs = [f64][]
+                let mut xs = [float][]
                 for i in rows {
-                    if !c.null(i) { xs.push(if same_kind(c.kind, F64) { c.fval(i) } else { c.ival(i) as f64 }) }
+                    if !c.null(i) { xs.push(if same_kind(c.kind, F64) { c.fval(i) } else { c.ival(i) as float }) }
                 }
                 let v = match op {
                     Variance => stats.variance(xs[..], d)
@@ -374,7 +374,7 @@ fn reduce(op: Agg, c: Column, groups: []List[int], kind: Type, name: string) -> 
                         b.int(s, xs.len() > 0)
                     }
                     F64 => {
-                        let mut xs = [f64][]
+                        let mut xs = [float][]
                         for i in rows {
                             if !c.null(i) { xs.push(c.fval(i)) }
                         }
@@ -397,11 +397,11 @@ fn reduce(op: Agg, c: Column, groups: []List[int], kind: Type, name: string) -> 
         }
         Mean      => {
             for rows in groups {
-                let mut xs = [f64][]
+                let mut xs = [float][]
                 for i in rows {
-                    if !c.null(i) { xs.push(if same_kind(c.kind, F64) { c.fval(i) } else { c.ival(i) as f64 }) }
+                    if !c.null(i) { xs.push(if same_kind(c.kind, F64) { c.fval(i) } else { c.ival(i) as float }) }
                 }
-                b.float(if xs.len() > 0 { sum_f64(xs) / xs.len() as f64 } else { 0.0 }, xs.len() > 0)
+                b.float(if xs.len() > 0 { sum_f64(xs) / xs.len() as float } else { 0.0 }, xs.len() > 0)
             }
         }
         Min | Max => {
