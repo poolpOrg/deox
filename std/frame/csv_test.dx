@@ -35,7 +35,7 @@ fn ledger() -> List[Ledger] {
     let text = f.to_csv()
     let mut sink = Sink{ sb: "" }
     f.write_csv(&sink)?
-    assert(sink.sb.copy() == text, "write_csv writes to_csv")
+    assert(sink.sb == text, "write_csv writes to_csv")
     let g = read_csv(io.string_reader(text), schema[Ledger]())?
     let back = g.rows[Ledger]()?
     assert(back.len() == rows.len(), f"{back.len()} rows")

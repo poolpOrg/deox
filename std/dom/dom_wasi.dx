@@ -20,6 +20,10 @@ fn element(r: Result[js.Value, js.Error]) -> Element? {
     }
 }
 
+/// The node of the document that v is: an event's target, say. A value
+/// that is no node is a node whose every method fails.
+@noblock pub fn Element.of(v: own js.Value) -> Element => Element{ v: v }
+
 @noblock fn document() -> js.Value => js.global().get("document")
 
 @noblock fn text_value(s: string) -> List[js.Value] {
@@ -90,6 +94,93 @@ pub fn (e: Element) append(child: Element) {
 pub fn (e: Element) remove() {
     let none = [js.Value][]
     let _ = e.v.call("remove", none[..])
+}
+
+/// A new text node holding s, in no place of the document yet. It is
+/// an Element here as a node of the document is: append and insert
+/// take it, text and set_text read and change it, and it has neither
+/// attributes nor children.
+pub fn create_text(s: string) -> Element {
+    let args = text_value(s)
+    return element(document().call("createTextNode", args[..])) or panic("dom: no text node can be made")
+}
+
+/// How many nodes the element holds: its child elements and the texts
+/// between them.
+pub fn (e: Element) len() -> int => (e.v.get("childNodes").get("length").as_f64() or 0.0) as int
+
+/// The element's node at index at, an element or a text, or None when
+/// it holds fewer.
+pub fn (e: Element) child(at: int) -> Element? {
+    if at < 0 { return None }
+    let v = e.v.get("childNodes").index(at)
+    let k = v.kind()
+    if k == "null" || k == "undefined" { return None }
+    return Some(Element{ v: v })
+}
+
+/// Puts child in the element so that it is its node at index at,
+/// moving it from where it was; last when the element holds no more
+/// than at nodes.
+pub fn (e: Element) insert(at: int, child: Element) {
+    let mut args = [js.Value][]
+    args.push(child.v.copy())
+    match e.child(at) {
+        Some(next) => args.push(next.v.copy())
+        None       => args.push(js.null())
+    }
+    match e.v.call("insertBefore", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: insert: {err.message()}")
+    }
+}
+
+/// Takes every node out of the element.
+pub fn (e: Element) clear() {
+    let none = [js.Value][]
+    let _ = e.v.call("replaceChildren", none[..])
+}
+
+/// Puts other where the element is, and takes the element out.
+pub fn (e: Element) replace_with(other: Element) {
+    let mut args = [js.Value][]
+    args.push(other.v.copy())
+    match e.v.call("replaceWith", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"dom: replace_with: {err.message()}")
+    }
+}
+
+/// Removes the element's attribute name; nothing when it has none.
+pub fn (e: Element) remove_attr(name: string) {
+    let args = text_value(name)
+    let _ = e.v.call("removeAttribute", args[..])
+}
+
+/// The element's property name, as JavaScript reads it: e[name]. An
+/// input's value and a checkbox's checked are properties: what the
+/// page shows now, where the attribute is what the document began
+/// with.
+pub fn (e: Element) property(name: string) -> js.Value => e.v.get(name)
+
+/// Sets the element's property name: e[name] = value.
+pub fn (e: Element) set_property(name: string, value: js.Value) => e.v.set(name, value)
+
+@noblock extern "js" fn path_to(root: js.Value, node: js.Value) -> js.Value
+
+/// The way from the element down to node, a node of the document: the
+/// index of each node to take, as child takes it, the empty list when
+/// node is the element itself, and None when node is not in it. An
+/// event's target is found in a tree of the program's own by it.
+@noblock pub fn (e: Element) path_to(node: js.Value) -> List[int]? {
+    let mut path = [int][]
+    unsafe {
+        let p = path_to(e.v, node)
+        if p.kind() != "array" { return None }
+        let n = (p.get("length").as_f64() or 0.0) as int
+        for i in 0..n { path.push((p.index(i).as_f64() or 0.0) as int) }
+    }
+    return Some(path)
 }
 
 /// The element's events named name, as js.events receives them: up to

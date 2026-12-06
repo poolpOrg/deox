@@ -117,6 +117,7 @@ const (
 	ORKW // or
 	IN
 	WHERE
+	AS
 	TRUE
 	FALSE
 	NIL
@@ -146,7 +147,7 @@ var names = [...]string{
 	CHAN: "chan", WITH: "with",
 	ONEXIT: "onexit", ONERROR: "onerror", UNSAFE: "unsafe", ASM: "asm", EXTERN: "extern",
 	LINK: "link", OWN: "own", BORROW: "borrow", REF: "ref", MUT: "mut", WEAK: "weak",
-	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where",
+	FROM: "from", DISCARD: "discard", ORKW: "or", IN: "in", WHERE: "where", AS: "as",
 	TRUE: "true", FALSE: "false", NIL: "nil",
 }
 
@@ -163,11 +164,13 @@ func init() {
 	keywords = make(map[string]Kind)
 	for k := keywordBeg + 1; k < keywordEnd; k++ {
 		switch k {
-		case WITH, FROM, IN, LINK, BORROW, WHERE:
+		case FROM, LINK, BORROW:
 			// Contextual: the parser recognises the word where the
 			// grammar expects it, and it is an identifier elsewhere.
 			// Each is wanted in one position only, and no name can
-			// stand there (SYNTAX §2).
+			// stand there (SYNTAX §2). with, in, where and as were
+			// contextual too, and are reserved (#901): `for in in xs`
+			// read as a loop over a variable named in.
 			continue
 		case TYPE, STRUCT, ENUM, INTERFACE, IMPORT, UNIT, CONST:
 			// Contextual as well: each only opens a declaration, at

@@ -1,0 +1,2 @@
+/// double_all doubles every number of the caller's list, in place.
+fn double_all(xs: mut List[int]) => panic("todo: double_all")

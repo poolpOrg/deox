@@ -278,9 +278,42 @@ func TestAs(t *testing.T) {
 	for _, src := range []string{"let x = n as time.Duration", "let x = p as (int, string)", "let x = q as [4]u8"} {
 		conv(value(src))
 	}
-	// as stays a name where no operand comes before it.
-	if _, ok := value("let x = as + 1").(*ast.BinaryExpr); !ok {
-		t.Fatal("as should be a name in operand position")
+}
+
+// in, as, with and where are reserved (#901): each is refused as a name
+// with the message every keyword gets, and each still does its work.
+func TestReservedWords(t *testing.T) {
+	for src, word := range map[string]string{
+		"fn f() {\n    for in in 0..3 { }\n}":                "in",
+		"fn f(as: int) { }":                                  "as",
+		"fn f() {\n    let with = 1\n}":                      "with",
+		"fn f(where: int) { }":                               "where",
+		"struct S {\n    in: int\n}":                         "in",
+		"fn f() -> int {\n    return as\n}":                  "as",
+		"fn f(s: S) -> int => s.with":                        "with",
+		"fn f() {\n    g(where: 1)\n}":                       "where",
+		"fn f() {\n    where:\n    loop { }\n}":              "where",
+		"fn f() {\n    match x {\n        as => 1\n    }\n}": "as",
+	} {
+		want := word + " is a keyword and cannot be used as a name; pick another"
+		_, err := ParseFile("test.dx", []byte(src))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: want %q, got %v", src, want, err)
+		}
+	}
+	parseOK(t, "fn f[T](xs: List[T]) -> int where T: ordered {\n    with a = arena.new() {\n        for x in xs { g(x as int) }\n    }\n    return 0\n}")
+	// A build condition's with("name"), and an asm operand's in(reg).
+	parseOK(t, "@build(os == \"linux\" && with(\"blas\"))\nfn f() { }")
+	parseOK(t, "fn f(a: u64) {\n    unsafe {\n        asm {\n            amd64 {\n                \"nop\"\n                in(reg) a\n                d = in(reg) a\n            }\n        }\n    }\n}")
+}
+
+// TestRecoveryAdvances: an error at the top level whose token is one
+// recovery stops at, a field named type after a dot, is reported once
+// and the parser goes on; it used to report it until memory ran out.
+func TestRecoveryAdvances(t *testing.T) {
+	f, err := ParseFile("test.dx", []byte("if let Some(t) = x.type {\n}\nfn f() { }\n"))
+	if err == nil || len(f.Decls) != 1 {
+		t.Fatalf("want an error and the function after it, got %v and %d declarations", err, len(f.Decls))
 	}
 }
 
@@ -411,7 +444,7 @@ func TestNewlineBeforeCloser(t *testing.T) {
 // link, borrow, default and where are keywords only where the grammar
 // wants them, and names anywhere else.
 func TestContextualKeywords(t *testing.T) {
-	f := parseOK(t, "link \"m\"\nfn link(borrow: int, default: int, where: int) -> borrow int from borrow where T: X { return link }")
+	f := parseOK(t, "link \"m\"\nfn link(borrow: int, default: int, from: int) -> borrow int from borrow where T: X { return link }")
 	if _, ok := f.Decls[0].(*ast.LinkDecl); !ok {
 		t.Fatalf("link \"m\" is not a link declaration: %s", ast.Sprint(f.Decls[0]))
 	}

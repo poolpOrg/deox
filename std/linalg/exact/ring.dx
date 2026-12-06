@@ -18,9 +18,9 @@ fn berkowitz[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> List
         // A^i col for i from 0 up to k - 1.
         let mut t = [T][]
         t.push(T.one())
-        t.push(-a.es[k * n + k].copy())
+        t.push(-a.es[k * n + k])
         let mut w = [T][]
-        for i in 0..k { w.push(a.es[i * n + k].copy()) }
+        for i in 0..k { w.push(a.es[i * n + k]) }
         for i in 0..k {
             let mut s = T.zero()
             for j in 0..k { s = s + a.es[k * n + j] * w[j] }
@@ -58,7 +58,7 @@ pub fn charpoly[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> p
     let mut i = c.len()
     while i > 0 {
         i -= 1
-        low.push(c[i].copy())
+        low.push(c[i])
     }
     return poly.from_list(low)
 }

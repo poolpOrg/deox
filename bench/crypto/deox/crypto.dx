@@ -151,7 +151,7 @@ fn op(name: string, k: Keys, check: bool) -> string {
         return mldsa.generate65().public_key().bytes()
     }
     if name == "mldsa65sign" {
-        if check { return k.dsig.copy() }
+        if check { return k.dsig }
         return k.sk.sign(k.msg, "") or panic("mldsa sign")
     }
     return if k.pk.verify(k.msg, k.dsig, "") { "\x01" } else { "\x00" }

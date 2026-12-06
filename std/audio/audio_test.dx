@@ -115,7 +115,7 @@ struct Note {
 @test fn a_ring_crosses_tasks() {
     let (tx, rx) = ring[u64](16)
     let done = chan u64(1)
-    let send = done.copy()
+    let send = done
     let g = task.group()
     g.start(fn() {
         let mut sum: u64 = 0
