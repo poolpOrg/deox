@@ -9,14 +9,14 @@ fn index[T: equatable](xs: []T, wanted: T) -> int? {
 
 fn main() {
     let numbers = [10, 20, 15, -10]
-    print(f"15 is at {index(numbers, 15) or -1}")
+    println(f"15 is at {index(numbers, 15) or -1}")
 
     let words = ["foo", "bar", "baz"]
-    print(f"baz is at {index(words, "baz") or -1}")
+    println(f"baz is at {index(words, "baz") or -1}")
 
     // An absent answer is a None, which a match has to name.
     match index(words, "hello") {
-        Some(i) => print(f"hello is at {i}")
-        None    => print("hello is not there")
+        Some(i) => println(f"hello is at {i}")
+        None    => println("hello is not there")
     }
 }

@@ -388,13 +388,13 @@ fn run_line(s: mut Session, line: string) -&gt; Result[string, CalcError] {
 // report prints a line's result, or its mistake under a caret.
 fn report(s: mut Session, line: string, echo: bool) {
     if strings.trim_space(line).len() == 0 { return }
-    if echo { print(f"&gt; {line}") }
+    if echo { println(f"&gt; {line}") }
     match run_line(&amp;s, line) {
-        Ok(text) =&gt; print(text)
+        Ok(text) =&gt; println(text)
         Err(e)   =&gt; {
             let (pos, what) = e.describe()
-            if echo { print(f"  {strings.repeat(" ", pos)}^") }
-            print(f"error at column {pos + 1}: {what}")
+            if echo { println(f"  {strings.repeat(" ", pos)}^") }
+            println(f"error at column {pos + 1}: {what}")
         }
     }
 }

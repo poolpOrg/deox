@@ -75,7 +75,7 @@ fn (b: Board) show() {
     for y in 0..height {
         let mut line = ""
         for x in 0..width { line.push(if b.alive(x, y) { "#" } else { "." }) }
-        print(line)
+        println(line)
     }
 }
 
@@ -84,7 +84,7 @@ fn main() {
     for (x, y) in [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)] { board.cells[y * width + x] = true }
     for generation in 0..=8 {
         if generation % 4 == 0 {
-            print(f"generation {generation}")
+            println(f"generation {generation}")
             board.show()
         }
         board = board.next()

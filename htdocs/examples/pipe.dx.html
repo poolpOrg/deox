@@ -307,7 +307,7 @@ fn run(src: Source, opts: Options, parent: context.Context) -&gt; Outcome {
 
 fn print_buckets(out: Outcome) {
     for d in 0..out.by_digit.len() {
-        if out.by_digit[d] &gt; 0 { print(f"  ending in {d}: {out.by_digit[d]}") }
+        if out.by_digit[d] &gt; 0 { println(f"  ending in {d}: {out.by_digit[d]}") }
     }
 }
 
@@ -316,28 +316,28 @@ fn selftest() {
     let grace = time.seconds(2)
 
     let full = run(Count(limit: 20000), Options{ workers: 4, stop_after: 0, grace: grace }, root)
-    print(f"full run: {full.ended.message()}, {full.primes} primes in {full.counted}")
+    println(f"full run: {full.ended.message()}, {full.primes} primes in {full.counted}")
     print_buckets(full)
-    print(f"  stages: generated {full.generated}, tested {full.tested}, merged {full.merged}, counted {full.counted}; drained: {full.drained}")
+    println(f"  stages: generated {full.generated}, tested {full.tested}, merged {full.merged}, counted {full.counted}; drained: {full.drained}")
     let single = run(Count(limit: 20000), Options{ workers: 1, stop_after: 0, grace: grace }, root)
-    print(f"  one worker agrees: {single.primes == full.primes &amp;&amp; single.by_digit == full.by_digit}")
+    println(f"  one worker agrees: {single.primes == full.primes &amp;&amp; single.by_digit == full.by_digit}")
 
     let cut = run(Count(limit: 50000000), Options{ workers: 4, stop_after: 500, grace: grace }, root)
-    print(f"cancelled run: {cut.ended.message()}")
-    print(f"  stopped early: {cut.counted &gt;= 500 &amp;&amp; cut.generated &lt; 50000000}; drained: {cut.drained}")
-    print(f"  no stage ran ahead of the one before it: {cut.counted &lt;= cut.merged &amp;&amp; cut.merged &lt;= cut.tested &amp;&amp; cut.tested &lt;= cut.generated}")
+    println(f"cancelled run: {cut.ended.message()}")
+    println(f"  stopped early: {cut.counted &gt;= 500 &amp;&amp; cut.generated &lt; 50000000}; drained: {cut.drained}")
+    println(f"  no stage ran ahead of the one before it: {cut.counted &lt;= cut.merged &amp;&amp; cut.merged &lt;= cut.tested &amp;&amp; cut.tested &lt;= cut.generated}")
 
     let timed = context.with_timeout(root, 40 * time.millisecond)
     let late = run(Count(limit: 2000000000), Options{ workers: 4, stop_after: 0, grace: grace }, timed)
-    print(f"run past its deadline: {late.ended.message()}")
-    print(f"  stopped early: {late.counted &lt; 2000000000}; drained: {late.drained}")
+    println(f"run past its deadline: {late.ended.message()}")
+    println(f"  stopped early: {late.counted &lt; 2000000000}; drained: {late.drained}")
 
     let mut lines = [string][]
     for n in 1..=4000 { lines.push(if n == 2500 { "25oo" } else { f" {n} " }) }
     let bad = run(Lines(lines: lines), Options{ workers: 4, stop_after: 0, grace: grace }, root)
-    print(f"run with a bad line: {bad.ended.message()}")
-    print(f"  stopped early: {bad.counted &lt; 4000}; drained: {bad.drained}")
-    print(f"  the caller's context is untouched: {!root.is_done()}")
+    println(f"run with a bad line: {bad.ended.message()}")
+    println(f"  stopped early: {bad.counted &lt; 4000}; drained: {bad.drained}")
+    println(f"  the caller's context is untouched: {!root.is_done()}")
 }
 
 fn main() -&gt; ()! {
@@ -363,9 +363,9 @@ fn main() -&gt; ()! {
     let mut ctx = context.background()
     if flags.get_duration("deadline") &gt; time.seconds(0) { ctx = context.with_timeout(ctx, flags.get_duration("deadline")) }
     let out = run(src, Options{ workers: workers, stop_after: 0, grace: time.seconds(2) }, ctx)
-    print(f"{out.primes} primes in {out.counted} numbers, {workers} workers")
+    println(f"{out.primes} primes in {out.counted} numbers, {workers} workers")
     print_buckets(out)
-    print(f"stages: generated {out.generated}, tested {out.tested}, merged {out.merged}, counted {out.counted}")
+    println(f"stages: generated {out.generated}, tested {out.tested}, merged {out.merged}, counted {out.counted}")
     match out.ended {
         Complete =&gt; { }
         _        =&gt; {

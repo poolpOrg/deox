@@ -324,7 +324,7 @@ fn noise(seed: u64, n: int) -&gt; string {
 fn round_trip(name: string, data: string) -&gt; Result[string, PackError] {
     let packed = compress(data)?
     let back = decompress(packed)?
-    print(f"{name:-14} {data.len():6} -&gt; {packed.len():6}  crc {crc32(data):08x}  exact: {back == data}")
+    println(f"{name:-14} {data.len():6} -&gt; {packed.len():6}  crc {crc32(data):08x}  exact: {back == data}")
     return Ok(packed)
 }
 
@@ -336,7 +336,7 @@ fn verdict(file: string) -&gt; string {
 }
 
 fn selftest() -&gt; Result[(), PackError] {
-    print(f"crc32 of 123456789: {crc32("123456789"):08x}")
+    println(f"crc32 of 123456789: {crc32("123456789"):08x}")
     let text = strings.repeat("It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness.\n", 20)
     let mut every = ""
     for b in 0..256 { every.push_byte(b as u8) }
@@ -349,13 +349,13 @@ fn selftest() -&gt; Result[(), PackError] {
     discard round_trip("text and noise", text + noise(7, 3000) + text)?
 
     let last = packed.len() - 1
-    print(f"a flipped bit in the stream: {verdict(packed[..300] + "\x55" + packed[301..])}")
-    print(f"a wrong checksum: {verdict(packed[..8] + "\0\0\0\0" + packed[12..])}")
-    print(f"cut short: {verdict(packed[..last - 20])}")
-    print(f"header only: {verdict(packed[..100])}")
-    print(f"wrong magic: {verdict("PK" + packed[2..])}")
-    print(f"too many short codes: {verdict(packed[..16] + "\x01\x01\x01" + packed[19..])}")
-    print(f"a longer original claimed: {verdict(packed[..4] + "\xff" + packed[5..])}")
+    println(f"a flipped bit in the stream: {verdict(packed[..300] + "\x55" + packed[301..])}")
+    println(f"a wrong checksum: {verdict(packed[..8] + "\0\0\0\0" + packed[12..])}")
+    println(f"cut short: {verdict(packed[..last - 20])}")
+    println(f"header only: {verdict(packed[..100])}")
+    println(f"wrong magic: {verdict("PK" + packed[2..])}")
+    println(f"too many short codes: {verdict(packed[..16] + "\x01\x01\x01" + packed[19..])}")
+    println(f"a longer original claimed: {verdict(packed[..4] + "\xff" + packed[5..])}")
     return Ok
 }
 

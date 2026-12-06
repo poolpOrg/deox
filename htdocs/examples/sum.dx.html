@@ -148,9 +148,9 @@ fn report(done: List[Done]) -&gt; bool {
     let mut ok = true
     for d in done {
         match d.outcome {
-            Digest(hex) =&gt; print(f"{hex}  {d.name}")
+            Digest(hex) =&gt; println(f"{hex}  {d.name}")
             Failed(why) =&gt; {
-                print(f"sum: {d.name}: {why}", to: os.stderr())
+                println(f"sum: {d.name}: {why}", to: os.stderr())
                 ok = false
             }
         }
@@ -177,7 +177,7 @@ fn check(list: string, workers: int, quiet: bool, algo: Algo) -&gt; Result[bool,
             Failed(_)   =&gt; "MISSING"
         }
         if verdict != "OK" { ok = false }
-        if verdict != "OK" || !quiet { print(f"{d.name}: {verdict}") }
+        if verdict != "OK" || !quiet { println(f"{d.name}: {verdict}") }
     }
     return Ok(ok)
 }
@@ -198,15 +198,15 @@ fn selftest() -&gt; Result[(), io.Error] {
     roots.push("empty")
     roots.push("sub")
     let done = hash_all(expand(roots)?, 8, Sha256)
-    print(f"{done.len()} files")
+    println(f"{done.len()} files")
     let mut lines = [string][]
     for d in done {
         match d.outcome {
             Digest(hex) =&gt; {
                 lines.push(f"{hex}  {d.name}")
-                if !strings.starts_with(d.name, "sub/deep/") { print(f"{hex}  {d.name}") }
+                if !strings.starts_with(d.name, "sub/deep/") { println(f"{hex}  {d.name}") }
             }
-            Failed(why) =&gt; print(f"{d.name}: {why}")
+            Failed(why) =&gt; println(f"{d.name}: {why}")
         }
     }
     // One worker must find what eight did.
@@ -220,19 +220,19 @@ fn selftest() -&gt; Result[(), io.Error] {
             _                      =&gt; same = false
         }
     }
-    print(f"one worker agrees: {same}")
+    println(f"one worker agrees: {same}")
     os.write_lines("list", lines)?
-    print(f"clean: {check("list", 4, true, Sha256)?}")
+    println(f"clean: {check("list", 4, true, Sha256)?}")
     // The same tree under BLAKE3.
     for d in hash_all(expand(roots)?, 8, Blake3) {
         match d.outcome {
-            Digest(hex) =&gt; { if !strings.starts_with(d.name, "sub/deep/") { print(f"blake3 {hex}  {d.name}") } }
-            Failed(why) =&gt; print(f"{d.name}: {why}")
+            Digest(hex) =&gt; { if !strings.starts_with(d.name, "sub/deep/") { println(f"blake3 {hex}  {d.name}") } }
+            Failed(why) =&gt; println(f"{d.name}: {why}")
         }
     }
     os.write_file("sub/deep/f07", "changed")?
     os.remove("sub/deep/f31")?
-    print(f"after a change and a removal: {check("list", 4, true, Sha256)?}")
+    println(f"after a change and a removal: {check("list", 4, true, Sha256)?}")
     os.chdir("/")?
     os.remove_all(dir)?
     return Ok

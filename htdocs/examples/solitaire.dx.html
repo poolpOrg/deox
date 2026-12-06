@@ -108,14 +108,14 @@ fn main() {
         }
     }
     if !g.solve() {
-        print("no solution")
+        println("no solution")
         return
     }
-    print(f"solved in {g.jumps.len()} jumps, after {g.tried} dead ends:")
+    println(f"solved in {g.jumps.len()} jumps, after {g.tried} dead ends:")
     let mut n = 0
     while let Some(j) = g.jumps.pop() {
         n += 1
-        print(f"{n:2}. {j}")
+        println(f"{n:2}. {j}")
     }
 }
 </pre>

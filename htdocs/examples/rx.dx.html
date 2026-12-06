@@ -48,7 +48,7 @@ fn grep(re: regex.Regex, lines: mut io.BufReader[os.File], label: string) -&gt; 
     while let Some(line) = lines.read_line()? {
         if re.is_match(line) {
             hits += 1
-            if label.len() &gt; 0 { print(f"{label}:{line}") } else { print(line) }
+            if label.len() &gt; 0 { println(f"{label}:{line}") } else { println(line) }
         }
     }
     return Ok(hits)
@@ -100,8 +100,8 @@ fn selftest() -&gt; ()! {
     for c in cases {
         let (pat, text) = c
         match regex.compile(pat) {
-            Ok(re) =&gt; print(f"{pat} ~ {text}: {show(re, text)}")
-            Err(e) =&gt; print(f"{pat} ~ {text}: {e.message()}")
+            Ok(re) =&gt; println(f"{pat} ~ {text}: {show(re, text)}")
+            Err(e) =&gt; println(f"{pat} ~ {text}: {e.message()}")
         }
     }
     let mut bad = [string][]
@@ -112,8 +112,8 @@ fn selftest() -&gt; ()! {
     bad.push("a\\")
     for pat in bad {
         match regex.compile(pat) {
-            Ok(_)  =&gt; print(f"{pat}: accepted")
-            Err(e) =&gt; print(f"{pat}: {e.message()}")
+            Ok(_)  =&gt; println(f"{pat}: accepted")
+            Err(e) =&gt; println(f"{pat}: {e.message()}")
         }
     }
     return Ok

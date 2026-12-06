@@ -256,9 +256,9 @@ fn selftest() -&gt; ()! {
     // The port differs from run to run; the table is printed without it.
     let mut shown = [Row][]
     for r in rows { shown.push(Row{ url: strings.replace(r.url, base, "http://site"), verdict: r.verdict, tries: r.tries }) }
-    for line in table(shown) { print(line) }
-    print(f"all ok: {all_ok(rows)}")
-    print(f"3 at a time: never more than 3 in flight: {peak &gt;= 1 &amp;&amp; peak &lt;= 3}, /flaky was asked {site.flaky.load()} times")
+    for line in table(shown) { println(line) }
+    println(f"all ok: {all_ok(rows)}")
+    println(f"3 at a time: never more than 3 in flight: {peak &gt;= 1 &amp;&amp; peak &lt;= 3}, /flaky was asked {site.flaky.load()} times")
 
     // One at a time must find the same, and never overlap.
     site.flaky.store(0)
@@ -270,14 +270,14 @@ fn selftest() -&gt; ()! {
         let verdicts_agree = a.verdict.format() == b.verdict.format()
         if a.url != b.url || a.tries != b.tries || !verdicts_agree { same = false }
     }
-    print(f"1 at a time: the same table: {same}, most in flight: {alone}")
+    println(f"1 at a time: the same table: {same}, most in flight: {alone}")
 
     // Two tries are not enough for /flaky, and nothing is retried when one is all there is.
     site.flaky.store(0)
     let mut one = [string][]
     one.push(base + "/flaky")
     let (short, _) = check_all(one, Options{ jobs: 1, timeout: opts.timeout, tries: 2, backoff: opts.backoff })
-    for r in short { print(f"/flaky with 2 tries: {r.verdict.format()} after {r.tries}") }
+    for r in short { println(f"/flaky with 2 tries: {r.verdict.format()} after {r.tries}") }
     ctx.cancel()
     return Ok
 }
@@ -297,7 +297,7 @@ fn main() -&gt; ()! {
         os.exit(2)
     }
     let (rows, _) = check_all(flags.rest(), opts)
-    for line in table(rows) { print(line) }
+    for line in table(rows) { println(line) }
     if !all_ok(rows) { os.exit(1) }
     return Ok
 }

@@ -190,8 +190,8 @@ fn hunks(script: List[Edit], context: int) -&gt; List[Hunk] {
 fn show(old: string, new: string, context: int) -&gt; bool {
     let found = hunks(edits(strings.lines(old), strings.lines(new)), context)
     for h in found {
-        print(h.header())
-        for l in h.lines { print(l) }
+        println(h.header())
+        for l in h.lines { println(l) }
     }
     return found.len() &gt; 0
 }
@@ -199,16 +199,16 @@ fn show(old: string, new: string, context: int) -&gt; bool {
 fn selftest() {
     let old = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\n"
     let new = "one\ntwo\n3\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\n"
-    print("== a change and an addition")
-    print(f"differ: {show(old, new, 1)}")
-    print("== the same text")
-    print(f"differ: {show(old, old, 3)}")
-    print("== everything removed")
-    print(f"differ: {show("a\nb\n", "", 3)}")
-    print("== everything added")
-    print(f"differ: {show("", "a\nb\n", 3)}")
-    print("== moved and repeated lines, context joins the hunks")
-    print(f"differ: {show("a\nb\nc\nd\ne\nf\ng\n", "b\na\nc\nd\ne\ng\ng\n", 2)}")
+    println("== a change and an addition")
+    println(f"differ: {show(old, new, 1)}")
+    println("== the same text")
+    println(f"differ: {show(old, old, 3)}")
+    println("== everything removed")
+    println(f"differ: {show("a\nb\n", "", 3)}")
+    println("== everything added")
+    println(f"differ: {show("", "a\nb\n", 3)}")
+    println("== moved and repeated lines, context joins the hunks")
+    println(f"differ: {show("a\nb\nc\nd\ne\nf\ng\n", "b\na\nc\nd\ne\ng\ng\n", 2)}")
 }
 
 fn main() -&gt; ()! {

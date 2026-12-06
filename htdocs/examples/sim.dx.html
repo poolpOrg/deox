@@ -143,7 +143,7 @@ fn (s: Shop) clock() -&gt; string {
 }
 
 fn (s: Shop) log(what: string) {
-    if s.cfg.verbose { print(f"{s.clock()}  {what}") }
+    if s.cfg.verbose { println(f"{s.clock()}  {what}") }
 }
 
 // next_arrival schedules the next customer through the door, if any
@@ -247,22 +247,22 @@ fn histogram(waits: List[time.Duration]) {
         else if i == edges.len() { f"over {time.seconds(edges[i - 1])}" }
         else { f"up to {time.seconds(edges[i])}" }
         let bar = strings.repeat("#", (counts[i] * 40 + most - 1) / most)
-        print(f"  {label:-10} {counts[i]:4} {bar}")
+        println(f"  {label:-10} {counts[i]:4} {bar}")
     }
 }
 
 fn (s: Shop) report() {
     let c = s.cfg
-    print(f"{c.tills} tills, {c.customers} customers about {time.seconds(c.gap)} apart, seed {c.seed}")
-    print(f"  doors opened {s.opened}, last customer left at {s.clock()} after {s.now}")
+    println(f"{c.tills} tills, {c.customers} customers about {time.seconds(c.gap)} apart, seed {c.seed}")
+    println(f"  doors opened {s.opened}, last customer left at {s.clock()} after {s.now}")
     let mut total = 0
     let day = s.now
     s.stats.each(fn(number, st) {
         total += st.takings
         let share = if day &gt; time.seconds(0) { st.busy as int * 100 / day as int } else { 0 }
-        print(f"  till {number}: served {st.served:3}, busy {share:3}%, longest line {st.longest}, took {money(st.takings)}")
+        println(f"  till {number}: served {st.served:3}, busy {share:3}%, longest line {st.longest}, took {money(st.takings)}")
     })
-    print(f"  takings {money(total)}")
+    println(f"  takings {money(total)}")
     let mut sorted = s.waits
     sorted.sort(fn(a, b) =&gt; a &lt; b)
     let mut sum = time.seconds(0)
@@ -274,7 +274,7 @@ fn (s: Shop) report() {
     let n = sorted.len()
     if n == 0 { return }
     let mean = (sum as int / n as int) as time.Duration
-    print(f"  waited: {waited} of {n}; mean {mean}, median {sorted[n / 2]}, nine in ten under {sorted[n * 9 / 10]}, longest {sorted[n - 1]}")
+    println(f"  waited: {waited} of {n}; mean {mean}, median {sorted[n / 2]}, nine in ten under {sorted[n * 9 / 10]}, longest {sorted[n - 1]}")
     histogram(sorted)
 }
 
@@ -288,9 +288,9 @@ fn main() {
     let args = os.args()
     if args.len() == 2 &amp;&amp; (args.get(1) or "") == "selftest" {
         simulate(Config{ tills: 2, customers: 8, seed: 7, gap: 40, verbose: true })
-        print("")
+        println("")
         simulate(Config{ tills: 4, customers: 500, seed: 2026, gap: 25, verbose: false })
-        print("")
+        println("")
         simulate(Config{ tills: 3, customers: 500, seed: 2026, gap: 25, verbose: false })
         return
     }

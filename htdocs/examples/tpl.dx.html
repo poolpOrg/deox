@@ -328,8 +328,8 @@ fn expand(template: string, data: string) -&gt; Result[string, TplError] {
 
 fn show(template: string, data: string) {
     match expand(template, data) {
-        Ok(text) =&gt; print(strings.trim_right(text, "\n"))
-        Err(e)   =&gt; print(f"tpl: {e.message()}")
+        Ok(text) =&gt; println(strings.trim_right(text, "\n"))
+        Err(e)   =&gt; println(f"tpl: {e.message()}")
     }
 }
 

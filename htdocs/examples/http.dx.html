@@ -102,10 +102,10 @@ fn main() -&gt; ()! {
 
     for path in ["/", "/echo/ping", "/nope", "/stats"] {
         let r = http.get(base + path)?
-        print(f"{r.status} {r.reason}: {r.body}")
+        println(f"{r.status} {r.reason}: {r.body}")
     }
     let r = http.post(base + "/shout", "text/plain", "quiet words")?
-    print(f"{r.status} {r.reason}: {r.body} ({r.headers.get("content-type") or "?"})")
+    println(f"{r.status} {r.reason}: {r.body} ({r.headers.get("content-type") or "?"})")
     return Ok
 }
 </pre>

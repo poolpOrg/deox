@@ -298,15 +298,15 @@ fn load_test(addr: string, workers: int, rounds: int) -&gt; ()! {
     let mut c = connect(addr)?
     let counter = c.call("GET counter")?
     let stats = c.call("STATS")?
-    print(f"{workers} workers x {rounds} rounds: {good} of {workers * rounds * 3} answers right, counter {counter}, {stats}")
+    println(f"{workers} workers x {rounds} rounds: {good} of {workers * rounds * 3} answers right, counter {counter}, {stats}")
     // Expiry: a key with a short life is gone after the sweeper passes.
     discard c.call("SET short lived")?
     discard c.call("EXPIRE short 10")?
     time.sleep(60 * time.millisecond)
-    print(f"expired key reads as {c.call("GET short")?}")
-    print(f"missing key reads as {c.call("GET nothing")?}, bad command reads as {c.call("FROB x")?}")
+    println(f"expired key reads as {c.call("GET short")?}")
+    println(f"missing key reads as {c.call("GET nothing")?}, bad command reads as {c.call("FROB x")?}")
     discard c.call("QUIT")
-    print(f"{workers * rounds * 3} commands in {ms} ms")
+    println(f"{workers * rounds * 3} commands in {ms} ms")
     return Ok
 }
 
@@ -323,7 +323,7 @@ fn main() -&gt; ()! {
     g.start(fn() { sweeper(sweep_cmds) })
     if args.len() == 3 &amp;&amp; (args.get(1) or "") == "serve" {
         let l = net.listen(f"127.0.0.1:{args.get(2) or "0"}")?
-        print(f"serving on {l.addr()}")
+        println(f"serving on {l.addr()}")
         serve(l, cmds)
         return Ok
     }

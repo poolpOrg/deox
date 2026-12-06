@@ -163,7 +163,7 @@ fn generate(o: Options) -&gt; Result[(), string] {
     let model = load_model(g)?
     let tok = load_tokenizer(g)?
     let prompt = tok.encode(o.prompt)
-    print(f"prompt: {ids(prompt[..])}")
+    println(f"prompt: {ids(prompt[..])}")
     let mut cache = new_cache(model)
     let mut rng = random.seed(o.seed)
     let mut logits = [f32][]
@@ -177,7 +177,7 @@ fn generate(o: Options) -&gt; Result[(), string] {
                 if i &gt; 0 { sb.push(" ") }
                 sb.push(f"{logits[i]}")
             }
-            print(f"logits: {sb}")
+            println(f"logits: {sb}")
         }
         let next = if o.temp &gt; 0.0 { sample(logits[..], o.temp, &amp;rng) } else { argmax(logits[..]) }
         made.push(next)
@@ -185,8 +185,8 @@ fn generate(o: Options) -&gt; Result[(), string] {
         if tok.eos == Some(next) || cache.len == model.cfg.context { break }
         logits = model.step(&amp;cache, next)?
     }
-    print(f"tokens: {ids(made[..])}")
-    print(f"text: {escaped(text)}")
+    println(f"tokens: {ids(made[..])}")
+    println(f"text: {escaped(text)}")
     return Ok(())
 }
 

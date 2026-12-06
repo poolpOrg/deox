@@ -256,7 +256,7 @@ fn render(blocks: List[Block]) -&gt; string {
 
 fn selftest() {
     let doc = "# md, a *small* converter\n\nA paragraph that runs\nover two lines, with `a &lt; b` in code,\n**strong *and nested* text** and a [link](https://example.org/?a=1&amp;b=2).\n\n## Lists\n- one\n- two with **weight**\n* three\n1. first\n2. second\n\n&gt; quoted &amp; escaped,\n&gt; on two lines\n\n```dx\nfn main() { print(\"&lt;hi&gt;\") }\n```\n---\n\\*Escaped\\* stars stay, as does one * alone and a [broken link(.\n####### seven hashes is a paragraph\n"
-    print(render(parse(doc)))
+    println(render(parse(doc)))
 }
 
 fn main() -&gt; ()! {

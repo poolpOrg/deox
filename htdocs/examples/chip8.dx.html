@@ -283,9 +283,9 @@ fn selftest() {
     let mut m = new_machine(7)
     m.load(assemble(ops))
     let ran = m.run(10000)
-    print(m.screen())
-    print(m.registers())
-    print(f"halted after {ran} instructions: {m.halted}")
+    println(m.screen())
+    println(m.registers())
+    println(f"halted after {ran} instructions: {m.halted}")
 }
 
 fn main() -&gt; ()! {
@@ -304,9 +304,9 @@ fn main() -&gt; ()! {
     let mut m = new_machine(random.entropy())
     m.load(rom)
     let ran = m.run(cycles)
-    print(m.screen())
-    print(m.registers())
-    print(f"ran {ran} instructions")
+    println(m.screen())
+    println(m.registers())
+    println(f"ran {ran} instructions")
     return Ok
 }
 </pre>

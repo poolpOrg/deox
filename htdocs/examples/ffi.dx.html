@@ -80,7 +80,7 @@ fn main() {
         let len = snprintf(buf, 64, fmt.ptr(), cs.ptr(), 42 as ffi.c_int, 2.5, 1 &lt;&lt; 40)
         let formatted = ffi.from_cstring(buf)
         free(ffi.as_void[ffi.c_char](buf))
-        print(f"{c} {n} {d.quot} {d.rem} {back} {getpid() &gt; 0 as ffi.c_int} {rc} {recent} {formatted} {len}")
+        println(f"{c} {n} {d.quot} {d.rem} {back} {getpid() &gt; 0 as ffi.c_int} {rc} {recent} {formatted} {len}")
     }
 }
 </pre>

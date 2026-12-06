@@ -290,22 +290,22 @@ fn pi_digits(places: int) -&gt; string {
     return fixed(a.sub(b) or panic("pi: negative"), places)
 }
 
-fn check(name: string, ok: bool) =&gt; print(f"{name}: {if ok { "ok" } else { "FAILED" }}")
+fn check(name: string, ok: bool) =&gt; println(f"{name}: {if ok { "ok" } else { "FAILED" }}")
 
 fn selftest() {
-    print(f"100! = {factorial(100)}")
-    print(f"fib(300) = {fibonacci(300)}")
-    print(f"2^512 = {big(2).pow(512)}")
-    print(f"e = {e_digits(60)}")
-    print(f"pi = {pi_digits(60)}")
+    println(f"100! = {factorial(100)}")
+    println(f"fib(300) = {fibonacci(300)}")
+    println(f"2^512 = {big(2).pow(512)}")
+    println(f"e = {e_digits(60)}")
+    println(f"pi = {pi_digits(60)}")
     let a = parse("123456789012345678901234567890123456789") or panic("parse a")
     let b = parse("987654321098765432109876543210") or panic("parse b")
     let c = big(4294967295)
-    print(f"a = {a}")
-    print(f"a + b = {a.add(b)}")
-    print(f"a * b = {a.mul(b)}")
+    println(f"a = {a}")
+    println(f"a + b = {a.add(b)}")
+    println(f"a * b = {a.mul(b)}")
     let (q, r) = a.divmod_small(1000003)
-    print(f"a / 1000003 = {q} remainder {r}")
+    println(f"a / 1000003 = {q} remainder {r}")
     check("(a + b) - b == a", (a.add(b).sub(b) or big(0)) == a)
     check("b - a is refused", match b.sub(a) {
         Some(_) =&gt; false
@@ -341,11 +341,11 @@ fn main() {
         os.exit(2)
     }
     match cmd {
-        "fact" =&gt; print(f"{factorial(n as int)}")
-        "fib"  =&gt; print(f"{fibonacci(n as int)}")
-        "pow2" =&gt; print(f"{big(2).pow(n as int)}")
-        "e"    =&gt; print(e_digits(n as int))
-        "pi"   =&gt; print(pi_digits(n as int))
+        "fact" =&gt; println(f"{factorial(n as int)}")
+        "fib"  =&gt; println(f"{fibonacci(n as int)}")
+        "pow2" =&gt; println(f"{big(2).pow(n as int)}")
+        "e"    =&gt; println(e_digits(n as int))
+        "pi"   =&gt; println(pi_digits(n as int))
         _      =&gt; {
             eprint(f"big: unknown command {cmd}")
             os.exit(2)

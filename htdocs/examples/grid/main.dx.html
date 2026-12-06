@@ -153,9 +153,9 @@ fn play(script: List[game.Input]?) {
             unsafe { SDL.SDL_Delay(tick) }
         }
     }
-    print(f"score {s.score} ticks {t} alive {s.alive}")
+    println(f"score {s.score} ticks {t} alive {s.alive}")
     if scripted {
-        print(f"frame {frame(r)}")
+        println(f"frame {frame(r)}")
     }
     unsafe {
         SDL.SDL_DestroyRenderer(r)

@@ -80,5 +80,5 @@ fn main() {
         Err(e) => panic(e.message())
     }
     let n = (cal.holidays(cal.first(), cal.last()) or panic("covered")).len()
-    print(f"{text}# {n} holidays from {cal.first()} to {cal.last()}")
+    println(f"{text}# {n} holidays from {cal.first()} to {cal.last()}")
 }
