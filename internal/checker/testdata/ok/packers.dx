@@ -26,10 +26,10 @@ let by_bzip2: string = "425a683931415926535970be707b0003855180001040013f67dfa050
 // deliver it.
 struct Src {
     data: string
-    pos: size
+    pos: int
 }
 
-fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > 7 { n = 7 }

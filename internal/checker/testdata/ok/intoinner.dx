@@ -40,13 +40,13 @@ fn (w: own Writer) into_inner() -> Sink {
     return sink
 }
 
-fn (w: own Writer) parts() -> (string, size) {
+fn (w: own Writer) parts() -> (string, int) {
     return match own w {
         Writer{ sink: _, pending, label, closed: _ } => (label, pending.len())
     }
 }
 
-fn peek(w: Writer) -> size {
+fn peek(w: Writer) -> int {
     let Writer{ sink, pending, label: _, closed: _ } = w
     return sink.lines.len() + pending.len()
 }

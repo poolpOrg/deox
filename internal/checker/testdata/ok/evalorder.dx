@@ -29,7 +29,7 @@ fn bump(n: mut int) -> int {
     return n
 }
 
-fn grow(xs: mut List[int]) -> size {
+fn grow(xs: mut List[int]) -> int {
     xs.push(xs.len() as int * 100)
     return xs.len() - 1
 }
@@ -105,12 +105,12 @@ fn main() {
     let mut xs = [int][]
     xs.push(7)
     xs.push(8)
-    print(f"{xs[t("i", 0) as size] + xs[t("j", 1) as size]}")
+    print(f"{xs[t("i", 0) as int] + xs[t("j", 1) as int]}")
     print(f"{xs.len() + grow(&xs)}")
     print(f"{grow(&xs) + xs.len()}")
     print(f"{xs[0] + grow(&xs) as int}")
     let mut grid = [[1, 2], [3, 4]]
-    print(f"{grid[t("row", 1) as size][t("col", 0) as size]}")
+    print(f"{grid[t("row", 1) as int][t("col", 0) as int]}")
     print("conditions")
     if n < bump(&n) { print("then") } else { print("else") }
     if t("a", 1) == t("b", 1) { print("eq") }
@@ -126,11 +126,11 @@ fn main() {
     }
     print("ranges and slices")
     for i in t("lo", 0)..t("hi", 2) { print(f"{i}") }
-    print(f"{xs[(t("from", 1) as size)..t("to", 3) as size].len()}")
+    print(f"{xs[(t("from", 1) as int)..t("to", 3) as int].len()}")
     print("assignment")
     let mut ys = [int][]
     ys.push(1)
-    ys[t("target", 0) as size] = t("value", 5)
+    ys[t("target", 0) as int] = t("value", 5)
     print(f"{ys[0]}")
     ys[0] = grow(&ys) as int + ys[0]
     print(f"{ys.len()} {ys[0]}")
@@ -141,11 +141,11 @@ fn main() {
     print(f"{q.a}")
     n += bump(&n)
     print(f"{n}")
-    ys[t("ct", 0) as size] += t("cv", 1)
+    ys[t("ct", 0) as int] += t("cv", 1)
     print(f"{ys[0]}")
     print("or and short circuit")
     print(f"{t("a", 0) > 0 && t("b", 1) > 0} {t("c", 1) > 0 || t("d", 1) > 0}")
-    print(f"{xs.get(t("k", 99) as size) or t("fallback", -1)}")
+    print(f"{xs.get(t("k", 99) as int) or t("fallback", -1)}")
     print("a change before a read, and reads that are copies")
     let mut names = [string][]
     names.push(f"first-{n}")
@@ -157,5 +157,5 @@ fn main() {
     let mut pr = Pair{ name: f"pair-{n}", count: 0 }
     print(f"{pr.name == count_up(&pr.count)}")
     print("nested")
-    print(f"{three(t("a", 1) + t("b", 2), ([t("c", 3), t("d", 4)])[t("e", 1) as size], t("f", 5) * n)}")
+    print(f"{three(t("a", 1) + t("b", 2), ([t("c", 3), t("d", 4)])[t("e", 1) as int], t("f", 5) * n)}")
 }

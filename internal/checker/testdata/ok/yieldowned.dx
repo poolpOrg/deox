@@ -59,7 +59,7 @@ fn longer(a: own string, b: own string) -> string {
     return if a.len() > b.len() { a } else { b }
 }
 
-fn shorter(a: string, b: string) -> size {
+fn shorter(a: string, b: string) -> int {
     let pick = if a.len() < b.len() { a } else { b }
     return pick.len()
 }

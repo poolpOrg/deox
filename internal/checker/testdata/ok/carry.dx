@@ -9,7 +9,7 @@ let folded32: (u32, u32) = u32.sub_borrow(0, 0, 3)
 fn add256(a: [4]u64, b: [4]u64) -> ([4]u64, u64) {
     let mut r = [4]u64{}
     let mut c: u64 = 0
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         let (s, o) = u64.add_carry(a[i], b[i], c)
         r[i] = s
         c = o
@@ -20,7 +20,7 @@ fn add256(a: [4]u64, b: [4]u64) -> ([4]u64, u64) {
 fn sub256(a: [4]u64, b: [4]u64) -> ([4]u64, u64) {
     let mut r = [4]u64{}
     let mut c: u64 = 0
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         let (s, o) = u64.sub_borrow(a[i], b[i], c)
         r[i] = s
         c = o

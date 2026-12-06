@@ -6,7 +6,7 @@ import "math"
 
 fn same_f32(v: Simd[f32, 4], want: [4]f32) -> bool {
     let got = v as [4]f32
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         if !(got[i] == want[i]) {
             return false
         }
@@ -26,14 +26,14 @@ fn same_u8(v: Simd[u8, 16], want: [16]u8) -> bool {
 /// at a time: every load proven within its slice.
 fn dot(xs: []f32, ys: []f32) -> f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= xs.len() && i + 8 <= ys.len() {
         acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
         i += 8
     }
     let lanes = acc as [8]f32
     let mut total: f32 = 0.0
-    for k in 0 as size..8 {
+    for k in 0 as int..8 {
         total += lanes[k]
     }
     while i < xs.len() && i < ys.len() {
@@ -48,15 +48,15 @@ fn dot(xs: []f32, ys: []f32) -> f32 {
 fn dot_scalar(xs: []f32, ys: []f32) -> f32 {
     let n = if xs.len() < ys.len() { xs.len() } else { ys.len() }
     let mut lanes: [8]f32 = [8]f32{}
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 <= n {
-        for k in 0 as size..8 {
+        for k in 0 as int..8 {
             lanes[k] += xs[i + k] * ys[i + k]
         }
         i += 8
     }
     let mut total: f32 = 0.0
-    for k in 0 as size..8 {
+    for k in 0 as int..8 {
         total += lanes[k]
     }
     while i < n {
@@ -70,7 +70,7 @@ fn dot_scalar(xs: []f32, ys: []f32) -> f32 {
 /// are: which NaN an operation makes is the target's.
 fn same_f64(v: Simd[f64, 4], want: [4]f64) -> bool {
     let got = v as [4]f64
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         if !(got[i] != got[i] && want[i] != want[i]) && f64.to_bits(got[i]) != f64.to_bits(want[i]) {
             return false
         }
@@ -104,7 +104,7 @@ fn lane_functions() {
     let big: Simd[f32, 4] = [100000000.0, 1.0, -100000000.0, 1.0]
     let bl = big as [4]f32
     let mut seq: f32 = 0.0
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         seq += bl[i]
     }
     print(f"{big.reduce_sum()} {big.reduce_sum() == (bl[0] + bl[1]) + (bl[2] + bl[3])} {seq}")
@@ -121,7 +121,7 @@ fn lane_functions() {
     let mut lo: [4]f64 = [4]f64{}
     let mut hi: [4]f64 = [4]f64{}
     let mut fused: [4]f64 = [4]f64{}
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         lo[i] = math.fmin(pf[i], qf[i])
         hi[i] = math.fmax(pf[i], qf[i])
         fused[i] = math.fma(pf[i], qf[i], pf[i])
@@ -145,7 +145,7 @@ fn lane_functions() {
     let w: Simd[f64, 4] = [-2.5, 2.5, -0.0, 0.0 - 1.0]
     let wf = w as [4]f64
     let mut want: [6][4]f64 = [6][4]f64{}
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         want[0][i] = math.abs(wf[i])
         want[1][i] = math.sqrt(wf[i])
         want[2][i] = math.floor(wf[i])
@@ -159,7 +159,7 @@ fn lane_functions() {
     let sf = s as [4]f32
     let root = s.sqrt() as [4]f32
     let mut roots = true
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         roots = roots && root[i] == math.sqrt(sf[i] as f64) as f32
     }
     print(f"{s.sqrt()} {roots} {s.to_bits()} {Simd[f32, 4].from_bits(s.to_bits()) == s} {f32.to_bits(sf[2]) == (s.to_bits() as [4]u32)[2]}")
@@ -174,7 +174,7 @@ fn lane_functions() {
     let jl = j as [8]i16
     let mut lanes_ok = true
     let mut total: int = 0
-    for k in 0 as size..8 {
+    for k in 0 as int..8 {
         let m = i.min(j) as [8]i16
         let n = i.max(j) as [8]i16
         lanes_ok = lanes_ok && m[k] == (if il[k] < jl[k] { il[k] } else { jl[k] }) && n[k] == (if il[k] > jl[k] { il[k] } else { jl[k] })
@@ -195,12 +195,12 @@ fn main() {
     let af = a as [4]f32
     let bf = b as [4]f32
     let mut want: [4]f32 = [0.0, 0.0, 0.0, 0.0]
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         want[i] = af[i] * bf[i] + af[i]
     }
     print(f"{c} {same_f32(c, want)} {c[2]}")
     let d = a / b - a
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         want[i] = af[i] / bf[i] - af[i]
     }
     print(f"{d} {same_f32(d, want)} {-a}")
@@ -225,7 +225,7 @@ fn main() {
     let sat = Simd[u8, 16].saturating_add(p, q)
     let mut wsat: [16]u8 = [16]u8{}
     let pa = p as [16]u8
-    for i in 0 as size..16 {
+    for i in 0 as int..16 {
         wsat[i] = u8.saturating_add(pa[i], 10)
     }
     print(f"{sat} {same_u8(sat, wsat)}")
@@ -252,7 +252,7 @@ fn main() {
 
     let mut xs = List.filled(0, 0.0 as f32)
     let mut ys = List.filled(0, 0.0 as f32)
-    for i in 0 as size..19 {
+    for i in 0 as int..19 {
         xs.push(0.1 * (i as f32) + 1.0)
         ys.push(3.0 - 0.7 * (i as f32))
     }

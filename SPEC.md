@@ -339,14 +339,19 @@ block writes it, a block that reads a `Secret` writes only secrets
 (§4.6), and a build for an architecture with no block is an error.
 What the instructions do is the author's, as a C function's is.
 A block may not name the stack, frame and instruction pointers, nor
-the registers LLVM keeps as a base pointer, `rbx` on amd64 and `x19`
-on arm64: a block that writes one, as `cpuid` writes `rbx`, saves it
-by hand in a register of its own. Without `options(nomem)` the
+the registers LLVM keeps as a base pointer, `rbx` on amd64, `x19`
+on arm64, `esi` on 386 and `r6` on arm, nor `ebx`, which
+position-independent code keeps on 386: a block that writes one, as
+`cpuid` writes `rbx`, saves it by hand in a register of its own. A
+register of the 32-bit CPUs, `386`, `arm` and `riscv32`, holds 32 bits:
+a 64-bit integer, `int` among them, goes in as two `u32` halves. Without `options(nomem)` the
 compilers write memory back before the block and read it again after;
 without `preserves_flags` the flags are lost; without `nostack` an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a `volatile` access or an atomic.
-Both backends compile the amd64, arm64 and riscv64 blocks.
+Both backends compile the amd64, arm64 and riscv64 blocks; the checker
+takes the `386`, `arm` and `riscv32` ones, which the backends refuse
+until docs/asm.md steps 7 to 9 compile them.
 
 ### 2.8 Deterministic cleanup
 
@@ -1122,7 +1127,7 @@ declaration and neither part of a function's type.
 argument out**, `fn connect(addr: string, timeout: Duration = 30 *
 time.second)`. It is not restricted to constants, and it is not
 evaluated once. A constant-only rule would refuse `time.second * 30`
-in a package that computes its durations, an empty `List[T]()`, a
+in a package that computes its durations, an empty `[T][]`, a
 `string.with_capacity(n)` or a configuration read from the environment, and would
 need a definition of "constant" that the language otherwise does
 without; a value computed once and shared by every call is Python's
@@ -1465,9 +1470,9 @@ with its type, `[3]int{1, 2, 3}`, and `[4]u8{}` is zeroed.
 `Map[K, V].with_capacity(n)` and `string.with_capacity(n)` make room
 for n elements or bytes without growing.
 
-Implementation status: #608 step 8. Every form above is in; the
-constructor calls `List[T]()`, `Set[T]()` and `Map[K, V]()` still
-work until step 8c removes them.
+Implementation status: #608 step 8 is done. The constructor calls
+`List[T]()`, `Set[T]()` and `Map[K, V]()` are gone, and the compiler's
+refusal of one carries the literal that replaces it.
 
 **A type of the program's own takes literals through one function on
 the type**, `fn T.from_literal(lit: K) -> Result[T, E]` (docs/literals.md).

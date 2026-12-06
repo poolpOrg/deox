@@ -527,6 +527,8 @@ fn f() {
                 options(nomem, nostack)
             }
             arm64 { "yield" }
+            386 { "pause" }
+            riscv32 { "nop" }
         }
     }
 }
@@ -571,6 +573,14 @@ fn f() {
                 (identifier)
                 (identifier)
                 (identifier)))
+            (asm_block
+              (identifier)
+              (string_literal
+                (string_content)))
+            (asm_block
+              (integer_literal)
+              (string_literal
+                (string_content)))
             (asm_block
               (identifier)
               (string_literal

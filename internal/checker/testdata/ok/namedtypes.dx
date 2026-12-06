@@ -73,8 +73,8 @@ fn apply(f: Step, x: int) -> int {
     return f(x)
 }
 
-fn longest(names: Names) -> size {
-    let mut best: size = 0
+fn longest(names: Names) -> int {
+    let mut best: int = 0
     for n in names.copy() as List[string] {
         if n.len() > best { best = n.len() }
     }

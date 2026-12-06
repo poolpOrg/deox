@@ -30,7 +30,7 @@ fn main() {
     l.lines += "!"
     print(l.lines)
     let mut w = string.with_capacity(2)
-    for i in 0..30 as size { w.push_byte(u8.truncate(97 + i % 26)) }
+    for i in 0..30 as int { w.push_byte(u8.truncate(97 + i % 26)) }
     let piece = w[25..].copy()
     w.remove_front(20)
     w.truncate(3)

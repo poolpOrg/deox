@@ -52,7 +52,7 @@ fn (e: Pte) mapped() -> bool {
     return e.present && e.frame != 0
 }
 
-fn map(table: mut [4]Pte, i: size, phys: u64) {
+fn map(table: mut [4]Pte, i: int, phys: u64) {
     let mut e = Pte.from_bits(0)
     e.present = true
     e.writable = true

@@ -26,7 +26,22 @@ const (
 
 // asmArch is one architecture's registers.
 type asmArch struct {
+	// name is the block's, and word the width of a general register.
+	name string
+	word int
+	// floatClass is the first float class, for the messages; classes
+	// are all of them, each with the float it holds: 32 or 64 bits, or
+	// 0 for either. noFloat says why there is none.
 	floatClass string
+	classes    map[string]int
+	noFloat    string
+	// floatBits is the float an explicit register holds, where it is
+	// one width only: arm's s0 and d0.
+	floatBits map[string]int
+	// synonyms are other names of a whole register, arm's ip for r12;
+	// hint follows an unknown register's error.
+	synonyms map[string]string
+	hint     string
 	// regs are the registers an operand or a clobber may name, by
 	// their whole names.
 	regs map[string]asmFamily
@@ -46,12 +61,15 @@ var asmArches = map[string]*asmArch{
 	"amd64":   amd64Regs(),
 	"arm64":   arm64Regs(),
 	"riscv64": riscv64Regs(),
+	"386":     i386Regs(),
+	"arm":     armRegs(),
+	"riscv32": riscv32Regs(),
 }
 
-func asmArchNames() string { return "amd64, arm64 and riscv64" }
+func asmArchNames() string { return "amd64, arm64, riscv64, 386, arm and riscv32" }
 
 func amd64Regs() *asmArch {
-	a := &asmArch{floatClass: "xmm_reg", regs: map[string]asmFamily{}, aliases: map[string]string{},
+	a := &asmArch{name: "amd64", word: 64, floatClass: "xmm_reg", classes: map[string]int{"xmm_reg": 0}, regs: map[string]asmFamily{}, aliases: map[string]string{},
 		reserved: map[string]string{
 			"rsp": "the stack pointer, which the block may push to and pop from unless options(nostack) says not",
 			"rbp": "the frame pointer, which debuggers and profiles walk",
@@ -98,7 +116,7 @@ func amd64Regs() *asmArch {
 }
 
 func arm64Regs() *asmArch {
-	a := &asmArch{floatClass: "vreg", regs: map[string]asmFamily{}, aliases: map[string]string{},
+	a := &asmArch{name: "arm64", word: 64, floatClass: "vreg", classes: map[string]int{"vreg": 0}, regs: map[string]asmFamily{}, aliases: map[string]string{},
 		reserved: map[string]string{
 			"sp":  "the stack pointer, which the block may push to and pop from unless options(nostack) says not",
 			"xzr": "the zero register, which holds no value",
@@ -133,7 +151,7 @@ func arm64Regs() *asmArch {
 }
 
 func riscv64Regs() *asmArch {
-	a := &asmArch{floatClass: "freg", regs: map[string]asmFamily{}, aliases: map[string]string{},
+	a := &asmArch{name: "riscv64", word: 64, floatClass: "freg", classes: map[string]int{"freg": 0}, regs: map[string]asmFamily{}, aliases: map[string]string{},
 		reserved: map[string]string{
 			"zero": "the zero register, which holds no value",
 			"sp":   "the stack pointer, which the block may push to and pop from unless options(nostack) says not",
@@ -157,6 +175,158 @@ func riscv64Regs() *asmArch {
 		a.regs[fmt.Sprintf("f%d", i)] = asmFloat
 	}
 	return a
+}
+
+// i386Regs are linux/386's, i686 with SSE2 (docs/asm.md, decisions 1, 5
+// and 6): 32-bit registers, xmm0 to xmm7, and the registers LLVM keeps,
+// esi as a base pointer and ebx for position-independent code's global
+// offset table.
+func i386Regs() *asmArch {
+	a := &asmArch{name: "386", word: 32, floatClass: "xmm_reg", classes: map[string]int{"xmm_reg": 0}, regs: map[string]asmFamily{}, aliases: map[string]string{},
+		reserved: map[string]string{
+			"esp": "the stack pointer, which the block may push to and pop from unless options(nostack) says not",
+			"ebp": "the frame pointer, which debuggers and profiles walk",
+			"eip": "the instruction pointer",
+			"esi": "the base pointer that LLVM keeps in a function that realigns its stack",
+			"ebx": "the register that position-independent code keeps for the global offset table",
+		},
+		fixes: map[string]string{
+			"ebx": "save it by hand around the instruction that writes it: tmp = out(reg) v, then \"mov {tmp}, ebx\", \"cpuid\", \"xchg {tmp}, ebx\"",
+			"esi": "name another register, eax, ecx, edx or edi, or let the compiler choose one, reg",
+		},
+		hint:    "; its general registers are eax, ecx, edx and edi, of 32 bits",
+		mods:    map[asmFamily]string{asmGeneral: "lhxe"},
+		noInput: map[string]string{}}
+	for _, r := range []string{"eax", "ecx", "edx", "edi"} {
+		a.regs[r] = asmGeneral
+	}
+	for _, r := range []string{"ax", "bx", "cx", "dx"} {
+		whole := "e" + r
+		a.aliases[r] = whole
+		a.aliases[r[:1]+"l"] = whole
+		a.aliases[r[:1]+"h"] = whole
+	}
+	for _, r := range []string{"si", "di", "sp", "bp"} {
+		a.aliases[r] = "e" + r
+	}
+	for i := 0; i <= 7; i++ {
+		a.regs[fmt.Sprintf("xmm%d", i)] = asmFloat
+	}
+	return a
+}
+
+// armRegs are the 32-bit Arms': linux/arm's ARMv7-A in Thumb-2 with
+// VFPv3-D16, and the Cortex-Ms, in one block written in the unified
+// syntax (decision 2). Which float registers a core has is the
+// target's: asmArmFloat.
+func armRegs() *asmArch {
+	a := &asmArch{name: "arm", word: 32, floatClass: "sreg", classes: map[string]int{"sreg": 32, "dreg": 64}, floatBits: map[string]int{},
+		regs: map[string]asmFamily{}, aliases: map[string]string{}, synonyms: map[string]string{},
+		reserved: map[string]string{
+			"sp": "the stack pointer, which the block may push to and pop from unless options(nostack) says not",
+			"pc": "the program counter",
+			"r7": "the frame pointer of Thumb code, which debuggers and profiles walk",
+			"r6": "the base pointer that LLVM keeps in a function that realigns its stack",
+			"r9": "the platform register, which some systems keep for themselves",
+		},
+		fixes: map[string]string{
+			"r6": "name another register, r0 to r5, r8 or r10 to r12, or let the compiler choose one, reg",
+		},
+		hint:    "; its registers are r0 to r12, lr, s0 to s31 and d0 to d15",
+		mods:    map[asmFamily]string{},
+		noInput: map[string]string{"lr": "the link register, which the block may lose but not be handed"}}
+	for i := 0; i <= 12; i++ {
+		r := fmt.Sprintf("r%d", i)
+		if _, ok := a.reserved[r]; !ok {
+			a.regs[r] = asmGeneral
+		}
+	}
+	a.regs["lr"] = asmGeneral
+	a.synonyms["r13"] = "sp"
+	a.synonyms["r14"] = "lr"
+	a.synonyms["r15"] = "pc"
+	for i := 1; i <= 4; i++ {
+		a.synonyms[fmt.Sprintf("a%d", i)] = fmt.Sprintf("r%d", i-1)
+	}
+	for i := 1; i <= 8; i++ {
+		a.synonyms[fmt.Sprintf("v%d", i)] = fmt.Sprintf("r%d", i+3)
+	}
+	a.synonyms["sb"] = "r9"
+	a.synonyms["sl"] = "r10"
+	a.synonyms["fp"] = "r11"
+	a.synonyms["ip"] = "r12"
+	for i := 0; i <= 31; i++ {
+		r := fmt.Sprintf("s%d", i)
+		a.regs[r] = asmFloat
+		a.floatBits[r] = 32
+	}
+	for i := 0; i <= 15; i++ {
+		r := fmt.Sprintf("d%d", i)
+		a.regs[r] = asmFloat
+		a.floatBits[r] = 64
+	}
+	return a
+}
+
+// riscv32Regs are none/riscv32's, rv32imac and the ESP32-C3's rv32imc:
+// riscv64's registers at 32 bits (decision 3), and no float registers,
+// since both have soft floats (decision 6).
+func riscv32Regs() *asmArch {
+	a := riscv64Regs()
+	a.name, a.word = "riscv32", 32
+	a.floatClass, a.classes = "", map[string]int{}
+	a.noFloat = "rv32imac has soft floats: pass an f32's bits, x.to_bits(), in reg, or an f64's in two u32 halves"
+	for i := 0; i <= 31; i++ {
+		delete(a.regs, fmt.Sprintf("f%d", i))
+	}
+	return a
+}
+
+// asmArmFloat checks a float operand of an arm block, of the class or
+// register name and of bits (32 or 64), against the target's core,
+// when the target is an Arm: linux/arm's VFPv3-D16 has both widths,
+// the M4's and the M33's units single precision, and the M0+ none.
+func (c *Checker) asmArmFloat(pos token.Pos, name string, bits int) bool {
+	t := c.cfg.Target.Resolve()
+	if t.Arch != "arm" || t.OS == "linux" {
+		return true
+	}
+	switch {
+	case t.Board == "cortexm0p":
+		c.errorf(pos, "%s: the Cortex-M0+ (%s) has no floating-point unit; pass an f32's bits, x.to_bits(), in reg, or an f64's in two u32 halves", name, t)
+		return false
+	case bits == 64:
+		core := "Cortex-M4"
+		if t.Board == "cortexm33" {
+			core = "Cortex-M33"
+		}
+		c.errorf(pos, "%s: the floating-point unit of the %s (%s) is single-precision, with no d registers; use sreg for an f32, or pass an f64's bits in two u32 halves", name, core, t)
+		return false
+	}
+	return true
+}
+
+// asmWide is the error for an integer of 64 bits in a 32-bit register.
+func asmWide(t types.Type, b *types.Basic, arch *asmArch) string {
+	article := "a"
+	if name := t.String(); strings.HasPrefix(name, "i") || strings.HasPrefix(name, "o") {
+		article = "an"
+	}
+	msg := fmt.Sprintf("%s %s is 64 bits, and a register of %s is 32: pass it as two u32 halves, x as u32 and (x >> 32) as u32, and join an output's after the block", article, t, arch.name)
+	switch b.Kind {
+	case types.Int, types.Uint, types.Size, types.Offset:
+		msg += fmt.Sprintf("; %s is 64 bits on every target, so a block written for amd64 passes it in one register where a %s block needs two", t, arch.name)
+	}
+	return msg
+}
+
+// asmIs64 reports whether a basic integer is 64 bits wide.
+func asmIs64(b *types.Basic) bool {
+	switch b.Kind {
+	case types.Int, types.Uint, types.Size, types.Offset, types.I64, types.U64:
+		return true
+	}
+	return false
 }
 
 // asmOptions are the options a block may give, and what each says.
@@ -380,6 +550,12 @@ func (c *Checker) asmRegister(r *ast.BasicLit, arch *asmArch, archName string) (
 	if reserved(name) {
 		return "", 0, false
 	}
+	if whole, ok := arch.synonyms[name]; ok {
+		if !reserved(whole) {
+			c.errorf(r.At, "%q is another name of %s's %q: name it %q", name, archName, whole, whole)
+		}
+		return "", 0, false
+	}
 	if whole, ok := arch.aliases[name]; ok {
 		if !reserved(whole) {
 			c.errorf(r.At, "%s has no register %q to name: name the whole register, %q, and give the operand a type as wide as the part meant", archName, name, whole)
@@ -388,7 +564,14 @@ func (c *Checker) asmRegister(r *ast.BasicLit, arch *asmArch, archName string) (
 	}
 	fam, ok := arch.regs[name]
 	if !ok {
-		c.errorf(r.At, "%s has no register %q", archName, name)
+		if arch.noFloat != "" && asmFloatRegName(name) {
+			c.errorf(r.At, "%s has no float register %q: %s", archName, name, arch.noFloat)
+		} else {
+			c.errorf(r.At, "%s has no register %q%s", archName, name, arch.hint)
+		}
+		return "", 0, false
+	}
+	if fam == asmFloat && archName == "arm" && !c.asmArmFloat(r.At, strconv.Quote(name), arch.floatBits[name]) {
 		return "", 0, false
 	}
 	return name, fam, true
@@ -400,9 +583,21 @@ func (c *Checker) asmRegister(r *ast.BasicLit, arch *asmArch, archName string) (
 func (c *Checker) asmOperand(it *ast.AsmItem, arch *asmArch, archName string, writes map[*types.Var]bool) *asmOperand {
 	op := &asmOperand{item: it}
 	ok := true
+	fb := asmFloatUse{}
+	isClass := false
+	if it.Class != nil {
+		_, isClass = arch.classes[it.Class.Name]
+	}
 	switch {
 	case it.Reg != nil:
 		op.reg, op.family, ok = c.asmRegister(it.Reg, arch, archName)
+		fb = asmFloatUse{bits: arch.floatBits[op.reg], name: strconv.Quote(op.reg)}
+		if fam, known := arch.regs[it.Reg.Lit]; !ok && (known && fam == asmFloat || arch.noFloat != "" && asmFloatRegName(it.Reg.Lit)) {
+			// A float register the core has not: its value is not
+			// held to a general register's types as well.
+			c.asmRefused(it)
+			return nil
+		}
 		if ok && it.Name != "" {
 			c.errorf(it.NameAt, "an operand in an explicit register has no name: the register is in the text already, write %s there", op.reg)
 		}
@@ -411,10 +606,24 @@ func (c *Checker) asmOperand(it *ast.AsmItem, arch *asmArch, archName string, wr
 		}
 	case it.Class.Name == "reg":
 		op.family = asmGeneral
-	case it.Class.Name == arch.floatClass:
+	case isClass:
 		op.family = asmFloat
+		fb = asmFloatUse{bits: arch.classes[it.Class.Name], name: it.Class.Name}
+		if archName == "arm" && !c.asmArmFloat(it.Class.At, it.Class.Name, fb.bits) {
+			// The operand keeps its name for the template, as one of an
+			// unknown class does.
+			c.asmRefused(it)
+			return op
+		}
 	default:
-		c.errorf(it.Class.At, "%s is not a register class of %s; the classes are reg and %s, or a register, \"%s\"", it.Class.Name, archName, arch.floatClass, firstReg(arch))
+		switch {
+		case arch.noFloat != "" && asmFloatClasses[it.Class.Name]:
+			c.errorf(it.Class.At, "%s has no float class %s: %s", archName, it.Class.Name, arch.noFloat)
+		case len(arch.classes) == 2:
+			c.errorf(it.Class.At, "%s is not a register class of %s; the classes are reg, sreg for an f32 and dreg for an f64, or a register, \"%s\"", it.Class.Name, archName, firstReg(arch))
+		default:
+			c.errorf(it.Class.At, "%s is not a register class of %s; the classes are reg and %s, or a register, \"%s\"", it.Class.Name, archName, arch.floatClass, firstReg(arch))
+		}
 		// The operand keeps its name for the template, and its
 		// expressions are checked as expressions.
 		c.expr(it.X, nil)
@@ -428,18 +637,18 @@ func (c *Checker) asmOperand(it *ast.AsmItem, arch *asmArch, archName string, wr
 	}
 	switch it.Dir {
 	case "in":
-		op.in = c.asmInput(it.X, op.family, arch)
+		op.in = c.asmInput(it.X, op.family, fb, arch)
 	case "out", "lateout":
-		op.out = c.asmPlace(it.X, op.family, arch, writes, true)
+		op.out = c.asmPlace(it.X, op.family, fb, arch, writes, true)
 	case "inout":
 		if it.Out != nil {
-			op.in = c.asmInput(it.X, op.family, arch)
-			op.out = c.asmPlace(it.Out, op.family, arch, writes, true)
+			op.in = c.asmInput(it.X, op.family, fb, arch)
+			op.out = c.asmPlace(it.Out, op.family, fb, arch, writes, true)
 			if op.in != nil && op.out != nil && !types.Identical(op.in, op.out) {
 				c.errorf(it.Out.Pos(), "inout reads a %s and writes a %s; one register holds both, so they are of one type", op.in, op.out)
 			}
 		} else {
-			op.out = c.asmPlace(it.X, op.family, arch, writes, false)
+			op.out = c.asmPlace(it.X, op.family, fb, arch, writes, false)
 			op.in = op.out
 		}
 	default:
@@ -453,9 +662,20 @@ func (c *Checker) asmOperand(it *ast.AsmItem, arch *asmArch, archName string, wr
 	return op
 }
 
+// asmRefused checks the expressions of an operand whose register or
+// class was refused, as expressions, but for _.
+func (c *Checker) asmRefused(it *ast.AsmItem) {
+	for _, e := range []ast.Expr{it.X, it.Out} {
+		if id, ok := e.(*ast.Ident); e == nil || ok && id.Name == "_" {
+			continue
+		}
+		c.expr(e, nil)
+	}
+}
+
 // firstReg is the register an error shows as an example.
 func firstReg(arch *asmArch) string {
-	for _, n := range []string{"rax", "x0", "a0"} {
+	for _, n := range []string{"rax", "x0", "a0", "eax", "r0"} {
 		if _, ok := arch.regs[n]; ok {
 			return n
 		}
@@ -464,7 +684,7 @@ func firstReg(arch *asmArch) string {
 }
 
 // asmInput checks a value an operand reads, and returns its type.
-func (c *Checker) asmInput(e ast.Expr, fam asmFamily, arch *asmArch) types.Type {
+func (c *Checker) asmInput(e ast.Expr, fam asmFamily, fb asmFloatUse, arch *asmArch) types.Type {
 	if id, ok := e.(*ast.Ident); ok && id.Name == "_" {
 		c.errorf(e.Pos(), "_ is no value: an input reads one; write the value, or make the operand out(...) _")
 		return nil
@@ -478,14 +698,17 @@ func (c *Checker) asmInput(e ast.Expr, fam asmFamily, arch *asmArch) types.Type 
 		return nil
 	}
 	if b, ok := op.typ.(*types.Basic); ok && b.IsUntyped() {
-		what := "u64"
+		what := fmt.Sprintf("u%d", arch.word)
 		if b.Kind == types.UntypedFloat {
 			what = "f64"
+			if fb.bits == 32 {
+				what = "f32"
+			}
 		}
 		c.errorf(e.Pos(), "this input has no type yet, and the register needs one: write it as %s, (... as %s)", what, what)
 		return nil
 	}
-	if !c.asmType(e.Pos(), op.typ, fam, arch) {
+	if !c.asmType(e.Pos(), op.typ, fam, fb, arch) {
 		return nil
 	}
 	return op.typ
@@ -495,7 +718,7 @@ func (c *Checker) asmInput(e ast.Expr, fam asmFamily, arch *asmArch) types.Type 
 // of one, or _ when whole is true. It returns the place's type, or nil
 // for _ and for a place in error. A local written whole goes into
 // writes.
-func (c *Checker) asmPlace(e ast.Expr, fam asmFamily, arch *asmArch, writes map[*types.Var]bool, whole bool) types.Type {
+func (c *Checker) asmPlace(e ast.Expr, fam asmFamily, fb asmFloatUse, arch *asmArch, writes map[*types.Var]bool, whole bool) types.Type {
 	if id, ok := e.(*ast.Ident); ok && id.Name == "_" {
 		if !whole {
 			c.errorf(e.Pos(), "inout(...) _ reads nothing: write out(...) _ for a register the block loses")
@@ -539,7 +762,7 @@ func (c *Checker) asmPlace(e ast.Expr, fam asmFamily, arch *asmArch, writes map[
 		if !whole {
 			c.checkNotMoved(v, id.At)
 		}
-		if !c.asmType(e.Pos(), v.Type, fam, arch) {
+		if !c.asmType(e.Pos(), v.Type, fam, fb, arch) {
 			return nil
 		}
 		writes[v] = true
@@ -561,31 +784,66 @@ func (c *Checker) asmPlace(e ast.Expr, fam asmFamily, arch *asmArch, writes map[
 	}
 	c.checkMutableOp(lhs, "write", e.Pos())
 	c.changeThrough(lhs)
-	if !c.asmType(e.Pos(), lhs.typ, fam, arch) {
+	if !c.asmType(e.Pos(), lhs.typ, fam, fb, arch) {
 		return nil
 	}
 	return lhs.typ
 }
 
+// asmFloatUse is what a float operand's class or register holds: an
+// f32 or an f64 (bits 32 or 64), or either (0), and its name for the
+// messages.
+type asmFloatUse struct {
+	bits int
+	name string
+}
+
+// asmFloatClasses are the float classes of every architecture, which a
+// block with none is told it has not.
+var asmFloatClasses = map[string]bool{"xmm_reg": true, "vreg": true, "freg": true, "sreg": true, "dreg": true}
+
+// asmFloatRegName reports whether name is a float register of RISC-V,
+// f0 to f31.
+func asmFloatRegName(name string) bool {
+	n, err := strconv.Atoi(strings.TrimPrefix(name, "f"))
+	return strings.HasPrefix(name, "f") && err == nil && n >= 0 && n <= 31
+}
+
 // asmType reports whether a value of type t goes in a register of the
 // family, and says what to write when it does not.
-func (c *Checker) asmType(pos token.Pos, t types.Type, fam asmFamily, arch *asmArch) bool {
+func (c *Checker) asmType(pos token.Pos, t types.Type, fam asmFamily, fb asmFloatUse, arch *asmArch) bool {
 	inner := t
 	if el := types.SecretElem(t); el != nil {
 		inner = el
 	}
 	if fam == asmFloat {
-		if b, ok := types.Underlying(inner).(*types.Basic); ok && (b.Kind == types.F32 || b.Kind == types.F64) {
+		b, ok := types.Underlying(inner).(*types.Basic)
+		switch {
+		case ok && fb.bits != 64 && b.Kind == types.F32, ok && fb.bits != 32 && b.Kind == types.F64:
 			return true
+		case ok && fb.bits == 32 && b.Kind == types.F64:
+			c.errorf(pos, "%s holds an f32, not an f64; use dreg, or a d register, for an f64", fb.name)
+		case ok && fb.bits == 64 && b.Kind == types.F32:
+			c.errorf(pos, "%s holds an f64, not an f32; use sreg, or an s register, for an f32", fb.name)
+		case fb.bits == 32:
+			c.errorf(pos, "%s holds an f32, not a %s; use reg for an integer", fb.name, t)
+		case fb.bits == 64:
+			c.errorf(pos, "%s holds an f64, not a %s; use reg for an integer", fb.name, t)
+		default:
+			c.errorf(pos, "a %s holds an f32 or an f64, not a %s; use reg for an integer", arch.floatClass, t)
 		}
-		c.errorf(pos, "a %s holds an f32 or an f64, not a %s; use reg for an integer", arch.floatClass, t)
 		return false
 	}
 	if lo := types.BitsOf(inner); lo != nil {
-		if types.BitsBacking(lo.Backing) <= 64 {
+		n := types.BitsBacking(lo.Backing)
+		if n <= arch.word {
 			return true
 		}
-		c.errorf(pos, "%s is a @bits struct of 128 bits, which is two registers: pass x.bits() as u64 and (x.bits() >> 64) as u64", t)
+		if arch.word == 32 {
+			c.errorf(pos, "%s is a @bits struct of %d bits, and a register of %s is 32: pass x.bits() as u32 and (x.bits() >> 32) as u32", t, n, arch.name)
+		} else {
+			c.errorf(pos, "%s is a @bits struct of 128 bits, which is two registers: pass x.bits() as u64 and (x.bits() >> 64) as u64", t)
+		}
 		return false
 	}
 	switch u := types.Underlying(inner).(type) {
@@ -593,8 +851,14 @@ func (c *Checker) asmType(pos token.Pos, t types.Type, fam asmFamily, arch *asmA
 		return true
 	case *types.Basic:
 		switch {
+		case (u.Kind == types.I128 || u.Kind == types.U128) && arch.word == 32:
+			c.errorf(pos, "a %s is four registers of %s: pass it in u32 pieces, x as u32, (x >> 32) as u32 and so on", t, arch.name)
+			return false
 		case u.Kind == types.I128 || u.Kind == types.U128:
 			c.errorf(pos, "a %s is two registers: pass x as u64 and (x >> 64) as u64", t)
+			return false
+		case u.IsInteger() && arch.word == 32 && asmIs64(u):
+			c.errorf(pos, "%s", asmWide(t, u, arch))
 			return false
 		case u.IsInteger():
 			return true
@@ -606,7 +870,7 @@ func (c *Checker) asmType(pos token.Pos, t types.Type, fam asmFamily, arch *asmA
 			return false
 		}
 	}
-	c.errorf(pos, "a %s does not fit in a register: an asm operand is an integer of at most 64 bits, a raw pointer or a float; pass a pointer to it, &x, instead", t)
+	c.errorf(pos, "a %s does not fit in a register: an asm operand is an integer of at most %d bits, a raw pointer or a float; pass a pointer to it, &x, instead", t, arch.word)
 	return false
 }
 

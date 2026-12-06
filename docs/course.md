@@ -1,7 +1,8 @@
 # A course with graded exercises: a design sketch
 
-Status: sketched. Step 1, this page, is done; nothing past it exists
-yet. The page finds out what a teacher needs in order to hand
+Status: being built. Steps 1 and 2 are done: docs/course/ holds the
+course's README and chapter 1 with two exercises, which
+internal/tutorial checks. The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with `deox test`, each opening in the playground, all of it kept
 working by the same checks that keep the tutorial working.
@@ -187,6 +188,18 @@ Each step stands alone, with its own test.
    starter, a test that passes on the starter, a solution that fails
    and an exercise no page shows each fail it, each on a copy under
    testdata.
+
+   *Done.* [docs/course/](course/README.md) holds the README, with the
+   teacher's note for chapter 1, and chapter 1, whose exercises are
+   `01_greet` and `01_clock`. An exercise has one starter file; a
+   chapter of several files can widen that when the project needs it.
+   The pages show each exercise's tests with `file=` beside its
+   starter. TestExercises runs every exercise under the C and LLVM
+   backends; TestExerciseChecks runs the same check on a course under
+   internal/tutorial/testdata/course, where a starter that does not
+   check, a test that passes on the starter, a solution that fails, a
+   solution under another file name and an exercise no page shows are
+   each reported, and the correct exercise is not.
 
 3. **Tests in a page.** `deox web -test DIR` builds a package's tests
    into a page that runs each in a fresh module instance and prints

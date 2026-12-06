@@ -15,16 +15,16 @@ fn choose(pick: bool, a: u64, b: u64) -> u64 {
     return (a & m) | (b & ~m)
 }
 
-fn count(xs: []int, limit: int) -> size {
-    let mut n: size = 0
-    for x in xs { n += (x > limit) as size }
+fn count(xs: []int, limit: int) -> int {
+    let mut n: int = 0
+    for x in xs { n += (x > limit) as int }
     return n
 }
 
 fn main() {
     let yes = 3 > 2
     let no = !yes
-    print(f"{yes as u8} {no as u8} {yes as i8} {no as int} {yes as u128} {yes as i128} {yes as size}")
+    print(f"{yes as u8} {no as u8} {yes as i8} {no as int} {yes as u128} {yes as i128} {yes as int}")
     print(f"{mask(yes):x} {mask(no):x} {choose(yes, 7, 9)} {choose(no, 7, 9)}")
     print(f"{count([1, 5, 9, 2, 8], 4)} {yes as Flag as u16} {yes as u64 as Mask == 1 as Mask} {true as u32 + false as u32}")
     print(f"{yes as int != 0} {(1 > 2) as u8 != 0}")

@@ -5,7 +5,7 @@ fn main() {
     let mut ms = [string][]
     ms.push(f"first-string-long-enough-{1}")
     ms.push(f"second-string-long-enough-{2}")
-    let f = fn() -> size {
+    let f = fn() -> int {
         discard ms.pop()
         for i in 0..40 { ms.push(f"pushed-string-long-enough-{i}") }
         return ms.len()

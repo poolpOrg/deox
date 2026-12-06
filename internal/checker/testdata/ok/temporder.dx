@@ -23,11 +23,11 @@ fn fresh(k: int) -> M {
     return M{ a: noisy(k), b: noisy(k + 1) }
 }
 
-fn look[T](x: T) -> size {
+fn look[T](x: T) -> int {
     return 2
 }
 
-fn both(a: Noisy, b: Noisy) -> size {
+fn both(a: Noisy, b: Noisy) -> int {
     print(f"both {a.name} {b.name}")
     return a.name.len() + b.name.len()
 }
@@ -39,26 +39,26 @@ fn maybe(n: int) -> Option[Noisy] {
     return Some(noisy(n))
 }
 
-fn sums(c: bool) -> size {
+fn sums(c: bool) -> int {
     return look(if c { fresh(10) } else { fresh(20) }) + look(fresh(50)) + look(if c { fresh(30) } else { fresh(40) })
 }
 
-fn second_is_if(c: bool) -> size {
+fn second_is_if(c: bool) -> int {
     return both(noisy(1), if c { noisy(2) } else { noisy(3) })
 }
 
-fn second_is_if_let(n: int) -> size {
+fn second_is_if_let(n: int) -> int {
     return both(noisy(4), if let Some(x) = maybe(n) { x } else { noisy(6) })
 }
 
-fn second_is_match(n: int) -> size {
+fn second_is_match(n: int) -> int {
     return both(noisy(7), match maybe(n) {
         Some(x) => x
         None    => noisy(9)
     })
 }
 
-fn cond_has_temp(n: int) -> size {
+fn cond_has_temp(n: int) -> int {
     return both(noisy(11), if noisy(n).name.len() > 3 { noisy(12) } else { noisy(13) })
 }
 
@@ -70,7 +70,7 @@ fn cond_statement(n: int) {
         print("else then")
     }
     let mut rounds = 0
-    while noisy(n + 2).name.len() > rounds as size {
+    while noisy(n + 2).name.len() > rounds as int {
         print("round")
         rounds += 100
     }

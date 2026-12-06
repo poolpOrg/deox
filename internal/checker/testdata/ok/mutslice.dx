@@ -5,7 +5,7 @@ fn zero(buf: mut []u8) {
     for i in 0..buf.len() { buf[i] = 0 }
 }
 
-fn fill(buf: mut []u8, v: u8) -> size {
+fn fill(buf: mut []u8, v: u8) -> int {
     for i in 0..buf.len() { buf[i] = v }
     return buf.len()
 }
