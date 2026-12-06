@@ -3426,6 +3426,7 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 		l.consume(xv, x.X)
 	}
 	fb := l.fallbackFlag(owned)
+	mark, made := l.fn.body.Len(), len(l.fn.temps)
 	l.emit("br i1 %s, label %%%s, label %%%s", isSome, some, els)
 	var res string
 	if l.isScalar(inner) {
@@ -3454,6 +3455,7 @@ func (l *llGen) orExpr(x *ast.OrExpr, want types.Type) llVal {
 		} else if fv.tmp != nil {
 			l.condTemp(fv.tmp, fb)
 		}
+		l.pathTemps(mark, made)
 		if l.isScalar(inner) {
 			l.store(inner, res, l.coerce(fv, inner).v)
 		} else {

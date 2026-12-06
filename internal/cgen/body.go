@@ -4293,6 +4293,8 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 		fbFlag = g.tmp("fb")
 		g.w("bool %s = 0;", fbFlag)
 	}
+	mark := g.fn.body.Len()
+	var hoisted []string
 	g.w("if %s { %s = %s; } else {", isSome, res, payload)
 	g.fn.indent++
 	if fbFlag != "" {
@@ -4327,12 +4329,38 @@ func (g *Gen) genOr(x *ast.OrExpr, consume bool) string {
 			g.genExpr(fb, false)
 			g.fn.temps = saved
 		} else {
+			before := len(g.fn.temps)
 			fv := g.coerce(g.genExpr(fb, true), g.typeOf(fb), inner)
 			g.w("%s = %s;", res, fv)
+			// What the fallback made and did not hand over, such as
+			// a string built for a parameter that only reads it, is
+			// declared in this block but dropped with the statement,
+			// since the result may still read it. Each moves to a
+			// slot declared before the test, with a flag that says
+			// this path was taken.
+			for _, cv := range g.fn.temps[before:] {
+				slot, flag := g.tmp("h"), g.tmp("hf")
+				hoisted = append(hoisted, fmt.Sprintf("%s %s; bool %s = 0;", g.cType(cv.typ), slot, flag))
+				set := "1"
+				if cv.cond != "" {
+					set = cv.cond
+				}
+				g.w("%s = %s; %s = %s;", slot, cv.name, flag, set)
+				cv.name, cv.cond = slot, flag
+			}
 		}
 	}
 	g.fn.indent--
 	g.w("}")
+	if len(hoisted) > 0 {
+		text := g.fn.body.String()
+		g.fn.body.Reset()
+		g.fn.body.WriteString(text[:mark])
+		for _, d := range hoisted {
+			g.fn.body.WriteString(strings.Repeat("\t", g.fn.indent) + d + "\n")
+		}
+		g.fn.body.WriteString(text[mark:])
+	}
 	if borrowed {
 		if fbFlag != "" && !consume {
 			g.fn.temps = append(g.fn.temps, &cvar{name: res, typ: inner, owned: true, cond: fbFlag})
