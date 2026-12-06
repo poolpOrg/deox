@@ -219,7 +219,7 @@ lacks is a way to choose the groups and to see the outcome:
 let mut cfg = tls.config()
 cfg.groups = ["X25519MLKEM768", "X25519"]   // OpenSSL's names, in order
 let conn = tls.dial("example.com:443", cfg)?
-print(conn.group())                          // "X25519MLKEM768"
+println(conn.group())                          // "X25519MLKEM768"
 ```
 
 `groups` empty means the library's default, as today.

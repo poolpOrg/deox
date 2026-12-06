@@ -114,7 +114,7 @@ pub fn (r: own Incoming[S]) text() -> Result[string, Error]   // the body whole,
 let resp = http.client().open(http.request("GET", url, "")?)?
 if !resp.ok() { return Err(Status(resp.status)) }
 let mut lines = io.buffered(resp.into_body())
-while let Some(line) = lines.read_line()? { print(line) }
+while let Some(line) = lines.read_line()? { println(line) }
 ```
 
 - **Redirects** are followed as `send` follows them; the body of a

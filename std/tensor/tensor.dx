@@ -5,7 +5,7 @@
 //   let w = tensor.full[f32]([3, 2], 0.5)
 //   let y = x.matmul(w)                     // [2, 2]
 //   let z = (y + y) * 0.5 - y               // element by element, all zeros
-//   print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
+//   println(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
 //
 // The elements are contiguous and row-major, in C's order, and a
 // tensor is a value: it moves, it is copied by copy() only, and every
