@@ -4,7 +4,7 @@ Status: built. Steps 1 to 6 of "How it would be built" are done, and
 their *Done* paragraphs say what was built; step 6, the optional
 SLH-DSA, was built for #562. It is
 written to find out whether ML-KEM (FIPS 203) and ML-DSA (FIPS 204)
-can be written in deoxlang under `Secret[T]` (docs/secrets.md), so that
+can be written in deox under `Secret[T]` (docs/secrets.md), so that
 the checker holds them to constant time, and checked against NIST's
 own vectors, as the library's other cryptography is checked against
 published answers (issue #71).
@@ -33,7 +33,7 @@ ML-DSA is in its FIPS module. Rust has the RustCrypto `ml-kem` and
 carry their own C; liboqs collects every candidate for experiments.
 Python's `cryptography` reaches them through OpenSSL.
 
-A cryptographer looking at deoxlang today finds the classical
+A cryptographer looking at deox today finds the classical
 algorithms and none of these: `htdocs/personas.html` says so in its
 "Not yet a fit" list.
 
@@ -54,11 +54,11 @@ Binding OpenSSL's instead, through `pkey`, would be less code and is
 the wrong trade. It needs OpenSSL 3.5, which no LTS distribution
 shipped until 2025 and LibreSSL does not have; it makes a program
 that only wants a KEM link libcrypto; and it gives up the one thing
-deoxlang can offer that the others cannot, a constant-time promise
+deox can offer that the others cannot, a constant-time promise
 the compiler checks. OpenSSL remains the reference the tests compare
 with.
 
-So: `std/crypto/mlkem` and `std/crypto/mldsa`, in deoxlang, beside
+So: `std/crypto/mlkem` and `std/crypto/mldsa`, in deox, beside
 `x25519` and `ed25519`. The hybrid in TLS is OpenSSL's, since `tls`
 is OpenSSL's; what `tls` needs is a way to name groups and to say
 which one was used. SLH-DSA came later, as step 6.
@@ -279,7 +279,7 @@ commit:
   older systems.
 - **Generate the code** from the reference C or from a verified
   implementation (libcrux's, extracted from F*). It would bring
-  proofs, but of the C or Rust it was extracted to, not of deoxlang;
+  proofs, but of the C or Rust it was extracted to, not of deox;
   the checker's rules are the proof here, and vectors the rest.
 - **Kyber and Dilithium as submitted.** The round-3 versions differ
   from the standards in their hashing and their encodings, and

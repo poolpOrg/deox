@@ -534,7 +534,7 @@ func TestScriptCache(t *testing.T) {
 		t.Fatal("no unpacked prelude in the cache")
 	}
 	for _, p := range preludes {
-		if err := os.WriteFile(p, []byte("this is not deoxlang\n"), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte("this is not deox\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -572,7 +572,7 @@ func TestScriptCache(t *testing.T) {
 			t.Fatalf("deox run s.dx with $DEOX_STD: exit %d\n%s%s", code, out, errs)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(std, "prelude", "prelude.dx"), []byte("this is not deoxlang\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(std, "prelude", "prelude.dx"), []byte("this is not deox\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out, errs, code := run(env, "s.dx"); code == 0 || !strings.Contains(errs, "prelude") {

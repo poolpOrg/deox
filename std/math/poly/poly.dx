@@ -28,7 +28,7 @@
 // the integers. The tests compare them with SymPy's
 // (scripts/poly_vectors.py).
 //
-// format writes deoxlang's syntax, x**3 - 2*x + 1, which is SymPy's
+// format writes deox's syntax, x**3 - 2*x + 1, which is SymPy's
 // str for integer coefficients.
 //
 // Factoring: square_free (Yun's, over the rationals or the floats),
@@ -307,10 +307,10 @@ pub fn (p: Poly[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -
 // ---------------------------------------------------------------------
 // Text
 
-/// The polynomial in deoxlang's syntax, x**3 - 2*x + 1.
+/// The polynomial in deox's syntax, x**3 - 2*x + 1.
 pub fn (p: Poly[T]) format() -> string => p.format_in("x")
 
-/// The polynomial in deoxlang's syntax with the variable named v,
+/// The polynomial in deox's syntax with the variable named v,
 /// highest degree first: each coefficient as its own format writes it,
 /// a one left out and a leading minus written as subtraction, so no
 /// order on T is needed; a coefficient whose text has a sign past its

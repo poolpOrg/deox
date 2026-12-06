@@ -1,4 +1,4 @@
-// Where the CPU has none of the wide instructions deoxlang compiles for,
+// Where the CPU has none of the wide instructions deox compiles for,
 // there are no kernels: no keys and no powers, and nothing done.
 @build(arch != "amd64" && arch != "arm64")
 

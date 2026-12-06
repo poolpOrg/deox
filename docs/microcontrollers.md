@@ -4,7 +4,7 @@ Status: being built. Steps 1 to 3 of "How it would be built" are
 done: the LLVM backend builds for every 32-bit target the C backend
 builds for, and for every `none/ARCH`. Each step's *Done* paragraph
 says what was built and how it is tested. It is written to find out
-what deoxlang needs to be a fit for more microcontrollers than the
+what deox needs to be a fit for more microcontrollers than the
 Cortex-M4 and the `rv32imac` it builds for today, and for the LLVM
 backend to build for every 32-bit target the C backend builds for.
 

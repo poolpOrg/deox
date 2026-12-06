@@ -4,7 +4,7 @@ Status: a sketch, being built step by step. Steps 1 to 3 are done,
 step 4 but for its first baseline, and step 6 is begun; the paid runs
 are postponed;
 their *Done* paragraphs say what was built and how it is tested. It is
-written to find out whether deoxlang can keep one of the promises of
+written to find out whether deox can keep one of the promises of
 SPEC §1, goal 5, "a single reference document that fits in a context
 window", in a form that cannot drift from the language and whose
 usefulness is measured rather than assumed. Issue #68.
@@ -13,7 +13,7 @@ Issue: [#68](https://github.com/poolpOrg/deox/issues/68).
 
 ## Why
 
-An agent that writes deoxlang has never seen it. Today it is pointed at
+An agent that writes deox has never seen it. Today it is pointed at
 SPEC.md (some 280 KB, seventy thousand tokens), SYNTAX.md (63 KB, sixteen
 thousand), the tutorial and the library's sources, and it reads what it
 guesses it needs. Most of what it reads is not what it needs: SPEC
@@ -36,9 +36,9 @@ measures whether a model given the page writes better code than a
 model given nothing.
 
 The agent-efficiency eval (docs/eval/agent-cdc.md, being written by a
-sibling session) ports a real Go library to deoxlang, Go and Rust and
+sibling session) ports a real Go library to deox, Go and Rust and
 counts tokens, turns and errors. It answers "how much does writing
-deoxlang cost an agent today", on one large task. This sketch is the
+deox cost an agent today", on one large task. This sketch is the
 other half: a small, fixed context, and many small tasks, run often
 enough to catch a regression.
 
@@ -66,7 +66,7 @@ thousand tokens, that covers:
    iterators, `strings`, `os`, `io`, `path`, `flag`, `time`,
    `encoding/json`, `net/http`, `task`, and the test framework.
 6. **Mistakes from other languages**: a table of what an agent writes
-   from Go, Rust, Python or C, and what it is in deoxlang, with the
+   from Go, Rust, Python or C, and what it is in deox, with the
    checker's error for each.
 7. **The toolchain**: `deox check`, `build`, `test`, `fmt`, `doc`, the
    module file, and which command to run when.

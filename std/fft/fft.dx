@@ -642,7 +642,7 @@ pub fn real_freqs[T: floating](n: int, d: T) -> List[T] {
 pub fn shift[T](xs: []T) -> List[T] where T: copyable {
     let n = xs.len()
     let mut out = List[T].with_capacity(n)
-    for j in 0..n { out.push(xs[(j + n - n / 2) % n].copy()) }
+    for j in 0..n { out.push(xs[(j + n - n / 2) % n]) }
     return out
 }
 
@@ -650,7 +650,7 @@ pub fn shift[T](xs: []T) -> List[T] where T: copyable {
 pub fn unshift[T](xs: []T) -> List[T] where T: copyable {
     let n = xs.len()
     let mut out = List[T].with_capacity(n)
-    for j in 0..n { out.push(xs[(j + n / 2) % n].copy()) }
+    for j in 0..n { out.push(xs[(j + n / 2) % n]) }
     return out
 }
 

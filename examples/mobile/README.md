@@ -1,6 +1,6 @@
-# Two phone apps over one deoxlang library
+# Two phone apps over one deox library
 
-`greet/` is a deoxlang package built as a library, and `ios/` and
+`greet/` is a deox package built as a library, and `ios/` and
 `android/` are an app each over it, whose interfaces are SwiftUI's and
 Android's views (docs/mobile.md, step 6). The library computes what the
 apps show: a greeting for a name typed in, and a sum that four of its

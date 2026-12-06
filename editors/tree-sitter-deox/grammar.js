@@ -1,5 +1,5 @@
 /**
- * Tree-sitter grammar for deoxlang, written from internal/lexer,
+ * Tree-sitter grammar for deox, written from internal/lexer,
  * internal/parser and SYNTAX.md.
  *
  * Statement terminators. The compiler's lexer inserts a terminator at a
@@ -15,7 +15,7 @@
  * The grammar is more lenient than the compiler where leniency costs
  * nothing: an editor's tree should survive what the compiler refuses.
  *
- * @file deoxlang grammar for tree-sitter
+ * @file deox grammar for tree-sitter
  * @license ISC
  */
 

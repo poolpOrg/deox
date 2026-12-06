@@ -299,14 +299,14 @@ fn walked(weekend: []int) -> Walked {
 
 @test fn arithmetic_against_numpy() {
     let mut cals = [string, Calendar]{}
-    for text in [target_vectors_text.copy(), drawn_vectors_text.copy()] {
+    for text in [target_vectors_text, drawn_vectors_text] {
         let c = parse(text) or panic("the vectors' calendar")
         cals.insert(c.name(), c)
     }
     let mut cases = 0
     for line in strings.lines(busday_vectors) {
         let mut f = [string][]
-        for w in strings.fields(line) { f.push(w.copy()) }
+        for w in strings.fields(line) { f.push(w) }
         if f.len() != 5 { continue }
         let c = cals[f[1]]
         let a = day(f[2])

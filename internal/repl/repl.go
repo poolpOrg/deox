@@ -26,7 +26,7 @@ import (
 )
 
 // showFunc borrows the value of an input that is an expression. The
-// name cannot be a user's: no deoxlang name starts with two
+// name cannot be a user's: no deox name starts with two
 // underscores in the standard library, and a session that declares it
 // is told so.
 const showFunc = "__repl_show"

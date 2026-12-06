@@ -7789,7 +7789,7 @@ static void dx_random_fill(unsigned char *buf, size_t n) {
 #elif defined(DX_OS_RANDOM)
 	dx_os_random(buf, n);
 #else
-#error "deoxlang runtime: no cryptographic random source for this system (getrandom on Linux, arc4random_buf on macOS and the BSDs)"
+#error "deox runtime: no cryptographic random source for this system (getrandom on Linux, arc4random_buf on macOS and the BSDs)"
 #endif
 }
 

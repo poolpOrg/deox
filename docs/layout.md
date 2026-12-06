@@ -5,7 +5,7 @@ the *Done* paragraphs say what was built and how it is tested. What it
 builds on is: `@c @packed`, `@c @align(n)`, `@section`, `@export`,
 `volatile` and `atomic` are docs/freestanding.md's step 4, and SYNTAX
 §16 and SPEC §2.7 say what they are. It is written to find out how much hand-written shifting, masking
-and byte swapping deoxlang can replace with declarations the checker
+and byte swapping deox can replace with declarations the checker
 reads, and what that costs the type system.
 
 Issue: [#14](https://github.com/poolpOrg/deox/issues/14).
@@ -36,7 +36,7 @@ order is a call at each use. Erlang's bit syntax is a pattern language
 of its own. Go's `encoding/binary.Read` goes through reflection, a
 field at a time.
 
-deoxlang is placed to do better because a struct's layout is already
+deox is placed to do better because a struct's layout is already
 the compiler's to decide and check, the checker can evaluate sizes and
 offsets at the declaration (docs/consteval.md), and docs/reflection.md
 gives a way to derive code per field. What is missing is a way to say
@@ -311,7 +311,7 @@ With this sketch, bind asks clang for the layout it reads
 (`-Xclang -fdump-record-layouts`, for the target), and:
 
 - writes `@size(n)` on every struct it binds and `@offset(n)` on every
-  field, so a layout deoxlang would get wrong is a compile error, not
+  field, so a layout deox would get wrong is a compile error, not
   a silent mismatch (step 1 does this);
 - writes each run of bit-fields that clang places in one unit as a
   `@bits` struct of that unit's width, at the unit's offset: `struct
@@ -407,7 +407,7 @@ In order, each step shipping on its own:
    WASI, where there is no host to define `host_pte`.
 3. **bind's bit-fields.** Units from clang's layout written as `@bits`
    structs. Test: `bind_ext_test.go`'s `demo_flags` is no longer
-   opaque; a C harness sets fields in C and reads them in deoxlang, and
+   opaque; a C harness sets fields in C and reads them in deox, and
    the other way.
 
    *Done.* clang's record layout gives each bit-field a byte and a
@@ -434,7 +434,7 @@ In order, each step shipping on its own:
    alignment and each opaque case, the bindings checking; and by
    `TestBitFieldHeader` in internal/cgen, which imports
    testdata/bitfields/flags.h under both backends and links its C:
-   deoxlang reads what C set, C reads what deoxlang set, and a struct
+   deox reads what C set, C reads what deox set, and a struct
    of bit-fields is passed by value each way.
 4. **`@wire` structs and their derived functions.** Files:
    `internal/checker/layout.go`; the functions generated as C beside

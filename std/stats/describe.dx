@@ -443,7 +443,7 @@ fn edges_of(xs: []f64, bins: Bins) -> List[f64]! {
             for k in 1..e.len() {
                 if !(e[k] > e[k - 1]) { return Err(Error.Histogram(f"edge {k} is {e[k]}, not above edge {k - 1}, {e[k - 1]}: edges must increase")) }
             }
-            return Ok(e.copy())
+            return Ok(e)
         }
         _        => { }
     }

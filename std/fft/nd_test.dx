@@ -85,7 +85,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
                 assert(z.shape()[last] == shape[last] / 2 + 1, f"rfftn of {w[2]}: {z.shape()[last]} bins")
                 worst = worst_complex(z, w[..], 3, n)
             } else {
-                let mut bshape = shape.copy()
+                let mut bshape = shape
                 let last = shape.len() - 1
                 bshape[last] = shape[last] / 2 + 1
                 let x = complex_tensor(&g, bshape[..])
@@ -151,7 +151,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
         let n = sh[0] * sh[1]
         let mut data = [f64][]
         for _ in 0..n { data.push(g.next()) }
-        let x = tensor.from_list[f64](data.copy(), sh[..])
+        let x = tensor.from_list[f64](data, sh[..])
         let z = forward_real_axes(x, [1])
         let bins = sh[1] / 2 + 1
         for k in 0..sh[0] {
@@ -181,8 +181,8 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
         let xs = complexes(n, 0)
         let v = Plan[f64].new(n)
         let s = Plan[f64].new(n).scalar()
-        let mut a = xs.copy()
-        let mut b = xs.copy()
+        let mut a = xs
+        let mut b = xs
         v.forward(&a[..])
         s.forward(&b[..])
         for k in 0..n {
@@ -190,7 +190,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
         }
         let mut a32 = [complex.Complex[f32]][]
         for x in xs { a32.push(complex.of(x.re as f32, x.im as f32)) }
-        let mut b32 = a32.copy()
+        let mut b32 = a32
         Plan[f32].new(n).forward(&a32[..])
         Plan[f32].new(n).scalar().forward(&b32[..])
         for k in 0..n {
@@ -206,7 +206,7 @@ fn worst_complex(z: ComplexTensor[f64], w: []string, at: int, len: int) -> f64 {
     for i in 0..x.re.len() {
         assert(math.abs(back.re.data()[i] - x.re.data()[i]) < 1.0e-14 && math.abs(back.im.data()[i] - x.im.data()[i]) < 1.0e-14, "fftn round trip")
     }
-    let r = x.re.copy()
+    let r = x.re
     let k = forward_real_n(r)
     let rb = inverse_real_n(k, [6, 10, 7])
     for i in 0..r.len() { assert(math.abs(rb.data()[i] - r.data()[i]) < 1.0e-14, "rfftn round trip") }

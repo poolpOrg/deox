@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  // --- a small highlighter for deoxlang, enough for the samples ---
+  // --- a small highlighter for deox, enough for the samples ---
   const KW = new Set("fn let mut pub if else for while loop match return break continue select chan onexit onerror unsafe asm extern own ref weak discard or true false nil import struct enum interface type in with from where borrow link unit const".split(" "));
   const TY = /^(int|uint|size|u8|u16|u32|u64|i8|i16|i32|i64|f32|f64|bool|string|rune|Option|Result|Error|Ok|Err|Some|None|[A-Z][A-Za-z0-9_]*)$/;
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

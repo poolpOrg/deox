@@ -1,4 +1,4 @@
-# deoxlang on macOS
+# deox on macOS
 
 Programs build for macOS on Apple silicon (`darwin/arm64`), on the
 machine itself. This page says what to install and what is different

@@ -272,8 +272,8 @@ fn kind(e: Error) -> string {
 
 fn last_x(e: Error) -> List[f64] {
     match e {
-        Error.NotConverged(_, x) => return x.copy()
-        Error.NoProgress(_, x)   => return x.copy()
+        Error.NotConverged(_, x) => return x
+        Error.NoProgress(_, x)   => return x
         _                        => return [f64][]
     }
 }
@@ -284,9 +284,9 @@ fn last_x(e: Error) -> List[f64] {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         let what = f"{w[0]} {w[1]} {w[2]} {w[3]}"
-        let tag = w[0].copy()
+        let tag = w[0]
         let n0 = seen.get(tag) or 0
-        seen.insert(tag.copy(), n0 + 1)
+        seen.insert(tag, n0 + 1)
         if w[0] == "brentq" {
             let o = root_scalar_options().with_tol(num(w[4]), 4.0 * f64.epsilon).with_max_iter(count(w[5]))
             let sf = scalar(w[1])

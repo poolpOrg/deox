@@ -221,7 +221,7 @@ while let Some(e) = events.next()? {
 
 ## What the checker says
 
-Nothing new. Every piece is library code in deoxlang over interfaces
+Nothing new. Every piece is library code in deox over interfaces
 and generics the checker already knows; no step adds a checker error,
 and so none adds a checker test.
 

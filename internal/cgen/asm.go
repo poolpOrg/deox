@@ -2,6 +2,8 @@ package cgen
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
@@ -102,7 +104,74 @@ func (g *Gen) asmPlan(s *ast.AsmStmt) (*asmPlan, string) {
 			}
 		}
 	}
+	if p.arch == "amd64" || p.arch == "386" {
+		p.lines = asmLocalLabels(p.lines)
+	}
 	return p, ""
+}
+
+// asmUID stands in a template for a number unique to the copy of the
+// block, which C prints as %= and the IR as ${:uid}.
+const asmUID = "\x00"
+
+var (
+	asmLabelDef = regexp.MustCompile(`^(\s*)([0-9]+):`)
+	asmLabelRef = regexp.MustCompile(`(^|[^0-9A-Za-z_.$])([0-9]+)([bf])\b`)
+)
+
+// asmLocalLabels renames the numeric labels of an Intel-syntax block,
+// N: and the references Nb and Nf, to local labels of their own: LLVM's
+// Intel parser, which clang's assembler shares, reads 1b as the binary
+// number 1 (#823). Each name ends in asmUID, so that a block inlined or
+// unrolled twice defines two labels. A reference with no label to go to
+// is left as written.
+func asmLocalLabels(lines []string) []string {
+	total := map[string]int{}
+	for _, line := range lines {
+		for _, st := range strings.Split(line, ";") {
+			if m := asmLabelDef.FindStringSubmatch(st); m != nil {
+				total[m[2]]++
+			}
+		}
+	}
+	if len(total) == 0 {
+		return lines
+	}
+	name := func(n string, k int) string { return ".Ldx" + n + "_" + strconv.Itoa(k) + "_" + asmUID }
+	seen := map[string]int{}
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		sts := strings.Split(line, ";")
+		for j, st := range sts {
+			if m := asmLabelDef.FindStringSubmatchIndex(st); m != nil {
+				n := st[m[4]:m[5]]
+				st = st[:m[2]] + st[m[2]:m[3]] + name(n, seen[n]) + ":" + st[m[1]:]
+				seen[n]++
+			}
+			var sb strings.Builder
+			last := 0
+			for _, r := range asmLabelRef.FindAllStringSubmatchIndex(st, -1) {
+				n, dir := st[r[4]:r[5]], st[r[6]:r[7]]
+				k := -1
+				switch {
+				case dir == "b" && seen[n] > 0:
+					k = seen[n] - 1
+				case dir == "f" && seen[n] < total[n]:
+					k = seen[n]
+				}
+				if k < 0 {
+					continue
+				}
+				sb.WriteString(st[last:r[4]])
+				sb.WriteString(name(n, k))
+				last = r[7]
+			}
+			sb.WriteString(st[last:])
+			sts[j] = sb.String()
+		}
+		out[i] = strings.Join(sts, ";")
+	}
+	return out
 }
 
 // redZone wraps an amd64 template that may push in the step over the
@@ -346,6 +415,8 @@ func asmCName(name string) string { return "o_" + name }
 func (g *Gen) asmTemplate(p *asmPlan) string {
 	return asmText(p, func(c byte) string {
 		switch {
+		case c == 0:
+			return "%="
 		case c == '%':
 			return "%%"
 		case c == '\n':

@@ -3,7 +3,7 @@
 Status: built. The six steps of "How it would be built", streams
 and pipelines in the library, the literal, script mode, the script
 cache, reaping without polling and the lint for shells within, are
-done; what is left is under "Open questions". It is written to find out whether deoxlang can
+done; what is left is under "Open questions". It is written to find out whether deox can
 replace a shell script for the work shell scripts are used for,
 running other programs and wiring them together, with shell injection
 impossible by construction and a failed command an error that `?` can
@@ -21,7 +21,7 @@ command when it reaches `sh -c`, and a failure in the middle of a
 pipeline is ignored unless `set -euo pipefail` is remembered and its
 exceptions are known.
 
-In deoxlang today it is safe and long: `std/os/process` takes the
+In deox today it is safe and long: `std/os/process` takes the
 arguments as a `List`, and no literal makes one (SPEC §4.2):
 
 ```dx fragment
@@ -58,7 +58,7 @@ What other languages do:
 - **Perl**'s backticks go through `/bin/sh`; `system` with a list does
   not. The status is left in `$?`, to be checked.
 
-deoxlang is placed to do better. The lexer already reads prefixed
+deox is placed to do better. The lexer already reads prefixed
 literals, `r"..."` and `f"..."` (SYNTAX.md §2), and the checker sees a
 literal's text and the types of its interpolations, so the split into
 arguments can happen at compile time, where an error can say how to
@@ -222,7 +222,7 @@ backup.dx:16:5: process.command("...") is a command literal, a process.Pipeline;
 
 Each of `;`, `&`, `||`, `(`, `)`, `` ` ``, `?`, `[`, and `~` or `#` at
 the start of a word, gets the same kind of error: what sh would do with
-it, and the deoxlang that does that.
+it, and the deox that does that.
 
 ## What "impossible by construction" covers
 
@@ -370,7 +370,7 @@ Each step stands alone, with its own test:
    descriptors instead of always making three pipes (`dx_rt_spawn` in
    internal/cgen/runtime/deox_os_posix.c, its Windows twin, and the
    glue in internal/cgen/builtins.go). `Pipeline`, `Error` and the
-   methods above are deoxlang in process.dx. Its tests write
+   methods above are deox in process.dx. Its tests write
    `Result[(), Error]`, which `Error` then names, and become
    `prelude.Error`. Test: in process_test.dx and posix_test.dx, `yes |
    head -1` succeeds, a failing middle stage is the error with its
@@ -381,7 +381,7 @@ Each step stands alone, with its own test:
    `process.Stream`: `Pipe` (what `command()` gives, so `start()` and
    `run()` are as before), `Inherit`, `Null`, `File(path)`,
    `Append(path)`, and `Stdout` for standard error, `2>&1`.
-   `Command.start` opens the files in deoxlang and hands the runtime
+   `Command.start` opens the files in deox and hands the runtime
    three codes: `dx_rt_spawn` (deox_os_posix.c and deox_os_windows.c,
    declared in deox_sys.h with the `DX_STREAM_*` codes) makes a pipe
    only where asked, dups a descriptor it is given, opens the null
@@ -393,7 +393,7 @@ Each step stands alone, with its own test:
    ends yes with an error of its own, not the signal. `dx_rt_pipe`
    makes the blocking pipe two stages share. `Pipeline` (`pipeline(stages)`,
    `pipe`, `input`, `dir`, `env`, `timeout`) and `Error` (`NotFound`,
-   `Io`, `Exit`, with `message()`) are deoxlang in process.dx, with
+   `Io`, `Exit`, with `message()`) are deox in process.dx, with
    `run`, `output`, `lines`, `status` and `capture`. A stage's stream
    left `Pipe` goes where the pipeline puts it: the next or previous
    stage, the input text, the kept output, or this program's own
@@ -560,7 +560,7 @@ Each step stands alone, with its own test:
    after it. An interpolation in such a word is the warning, which
    names `process.quote` with the interpolation as written, unless
    it is a call of `process.quote` or an f-string whose
-   interpolations all are. `process.quote` is deoxlang in process.dx:
+   interpolations all are. `process.quote` is deox in process.dx:
    the value in single quotes, each `'` in it written `'\''`. Tests:
    `TestCmdShellLint` (internal/checker) has the warning and its
    position for `sh -c {x}`, `bash -ec`, `sudo -u app sh -c`, `ssh {h}
