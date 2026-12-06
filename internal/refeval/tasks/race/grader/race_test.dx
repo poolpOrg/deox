@@ -1,7 +1,7 @@
 import "time"
 
 fn list(xs: []int) -> List[int] {
-    let mut l = List[int]()
+    let mut l = [int][]
     for x in xs { l.push(x) }
     return l
 }
@@ -19,5 +19,5 @@ fn list(xs: []int) -> List[int] {
 }
 
 @test fn nothing_to_wait_for() {
-    assert(first_done(List[int](), 20).is_none(), "no tasks")
+    assert(first_done([int][], 20).is_none(), "no tasks")
 }
