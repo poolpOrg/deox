@@ -66,13 +66,14 @@ async function loadExamples() {
     return;
   }
   select.innerHTML = "";
-  for (const kind of ["example", "snippet"]) {
+  const labels = { example: "examples/", snippet: "from the pages", doc: "from the tutorial and the reference" };
+  for (const kind of ["example", "snippet", "doc"]) {
     const group = document.createElement("optgroup");
-    group.label = kind === "example" ? "examples/" : "from the pages";
+    group.label = labels[kind];
     for (const e of examples.filter((e) => e.kind === kind)) {
       const o = document.createElement("option");
       o.value = e.file;
-      o.textContent = e.wasm ? (e.title ? `${e.name} — ${e.title}` : e.name) : `${e.name} (not for the browser${e.why ? ": " + e.why : ""})`;
+      o.textContent = e.wasm ? (e.title ? `${e.name} — ${e.title}` : e.name) + (e.fails ? " (does not compile, on purpose)" : "") : `${e.name} (not for the browser${e.why ? ": " + e.why : ""})`;
       o.disabled = !e.wasm;
       group.append(o);
     }

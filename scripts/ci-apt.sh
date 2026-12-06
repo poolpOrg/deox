@@ -55,6 +55,16 @@ if [ -n "$archives" ]; then
 fi
 export DEBIAN_FRONTEND=noninteractive
 
+# A self-hosted runner keeps its system between jobs, and a job
+# cancelled while apt was unpacking leaves dpkg half-configured: every
+# apt-get after it fails with "dpkg was interrupted" until someone runs
+# `dpkg --configure -a`. Finish what that job left before installing.
+if [ -n "$($sudo dpkg --audit 2>/dev/null)" ]; then
+	echo "dpkg was left half-configured by an earlier job; finishing it" >&2
+	$sudo dpkg --configure -a
+	$sudo apt-get "${opts[@]}" install -f -y -q
+fi
+
 install() {
 	$sudo apt-get "${opts[@]}" install -y -q "$@"
 }
