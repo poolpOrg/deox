@@ -504,3 +504,33 @@ fn scalar_matmul64(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -> tensor.Tenso
     }
     return Ok(())
 }
+
+// A tensor's operations are recorded and submitted together at a read
+// (docs/tensors.md, step 21): five operations and a to_host are one
+// submission, whose results are the processor's; flush submits what is
+// recorded, and nothing when nothing is.
+@test fn operations_are_submitted_together_at_a_read() -> Result[(), gpu.Error] {
+    let dev = gpu.open_flushing()?
+    let a = random(sh([8, 5]), 21)
+    let b = random(sh([8, 5]), 22)
+    let c = random(sh([5]), 23)
+    let ga = upload(dev, a)?
+    let gb = upload(dev, b)?
+    let gc = upload(dev, c)?
+    let before = dev.submissions()
+    let got = ga.add(gb)?.mul(gc)?.relu()?.sub(ga)?.scale(0.5)?
+    assert(dev.submissions() == before, f"{dev.submissions() - before} submissions before a read")
+    let back = got.to_host()?
+    assert(dev.submissions() == before + 1, f"five operations and a read are one submission: {dev.submissions() - before}")
+    same_bits_but_zero_sign("add, mul, relu, sub and scale together", back, ((a + b) * c).relu().sub(a).scale(0.5))
+    let again = got.to_host()?
+    assert(dev.submissions() == before + 1, "a second read submits nothing")
+    same_bits("read again", again, back)
+    let sum = ga.add(gb)?
+    sum.flush()?
+    assert(dev.submissions() == before + 2, "flush submits what is recorded")
+    sum.flush()?
+    assert(dev.submissions() == before + 2, "and nothing when nothing is")
+    same_bits("add, flushed", sum.to_host()?, a + b)
+    return Ok(())
+}

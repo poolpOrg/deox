@@ -676,9 +676,13 @@ Each step stands alone, with its own test:
 
 ## Open questions
 
-- **Asynchrony.** `run` waits. Overlapping uploads with dispatches, or
-  two dispatches, wants a queue whose submissions are values the
-  program waits on, which may be tasks of a scope (docs/scopes.md).
+- **Asynchrony.** `run` waits, and a run through `dev.later()` is
+  recorded and waited for with the others at the next read, write or
+  `flush()` (docs/tensors.md, step 21; the user's choice, 2026-12-06:
+  implicit, with `flush()`). The program still waits there.
+  Overlapping uploads with dispatches, or two submissions, wants a
+  queue whose submissions are values the program waits on, which may
+  be tasks of a scope (docs/scopes.md).
 - **Two and three dimensions.** `i: size` is one dimension; an image
   filter wants `(x, y)`. A `gpu.Index2` first parameter would be the
   same rule with two components.
