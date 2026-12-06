@@ -146,7 +146,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "prelude.string.push_rune":
 		body = "dx_str_push_rune(self, p_r);"
 	case "prelude.string.get":
-		body = fmt.Sprintf("if (p_i >= self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)dx_str_data(self)[p_i]"))
+		body = fmt.Sprintf("if ((uint64_t)p_i >= (uint64_t)self.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)dx_str_data(self)[p_i]"))
 	case "prelude.string.push_bytes":
 		body = "dx_str_push_bytes(self, p_xs.ptr, p_xs.len);"
 	case "prelude.string.copy_within":
@@ -161,34 +161,6 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_str_remove_front(self, p_n);"
 	case "prelude.string.as_bytes":
 		body = fmt.Sprintf("return (%s){ (dx_u8 *)dx_str_data(self), self.len };", g.cType(sig.Result))
-	case "prelude.strbuf.push":
-		body = "dx_sb_push_str(&self->sb, p_s);"
-	case "prelude.strbuf.push_byte":
-		body = "dx_sb_push_byte(&self->sb, (char)p_x);"
-	case "prelude.strbuf.push_rune":
-		body = "dx_sb_push_rune(&self->sb, p_r);"
-	case "prelude.strbuf.len":
-		body = "return self.sb.len;"
-	case "prelude.strbuf.get":
-		body = fmt.Sprintf("if ((uint64_t)p_i >= (uint64_t)self.sb.len) return %s;\n\treturn %s;", g.optNone(sig.Result), g.optSome(sig.Result, "(dx_u8)self.sb.data[p_i]"))
-	case "prelude.strbuf.into_string":
-		body = "return dx_sb_into_string(&self.sb);"
-	case "prelude.strbuf.push_bytes":
-		body = "dx_sb_push_data(&self->sb, p_xs.ptr, p_xs.len);"
-	case "prelude.strbuf.copy_within":
-		body = "dx_sb_copy_within(&self->sb, p_from, p_n);"
-	case "prelude.strbuf.push_repeat":
-		body = "dx_sb_push_repeat(&self->sb, p_x, p_n);"
-	case "prelude.strbuf.truncate":
-		body = "if (p_n < self->sb.len) self->sb.len = p_n;"
-	case "prelude.strbuf.reserve":
-		body = "dx_sb_reserve(&self->sb, p_extra);"
-	case "prelude.strbuf.remove_front":
-		body = "dx_span_bounds(0, p_n, self->sb.len);\n\tif (p_n == 0) return;\n\tmemmove(self->sb.data, self->sb.data + p_n, self->sb.len - p_n);\n\tself->sb.len -= p_n;"
-	case "prelude.strbuf.substring":
-		body = "dx_slice_bounds(p_lo, p_hi, self.sb.len);\n\treturn dx_str_from(self.sb.data ? self.sb.data + p_lo : \"\", p_hi - p_lo);"
-	case "prelude.strbuf.as_bytes":
-		body = fmt.Sprintf("return (%s){ (dx_u8 *)self.sb.data, self.sb.len };", g.cType(sig.Result))
 	case "binary..u16_le", "binary..u32_le", "binary..u64_le", "binary..u16_be", "binary..u32_be", "binary..u64_be":
 		body = fmt.Sprintf("dx_span_bounds(p_at, sizeof(%s), p_s.len);\n\treturn dx_load_%s(dx_str_data(p_s) + p_at);", g.cType(sig.Result), fn.Name())
 	case "binary..get_u16_le", "binary..get_u32_le", "binary..get_u64_le", "binary..get_u16_be", "binary..get_u32_be", "binary..get_u64_be":
@@ -196,12 +168,7 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "binary..put_u16_le", "binary..put_u32_le", "binary..put_u64_le", "binary..put_u16_be", "binary..put_u32_be", "binary..put_u64_be":
 		body = fmt.Sprintf("dx_span_bounds(p_at, sizeof p_v, p_xs->len);\n\tdx_store_%s(p_xs->ptr + p_at, p_v);", strings.TrimPrefix(fn.Name(), "put_"))
 	case "binary..push_u16_le", "binary..push_u32_le", "binary..push_u64_le", "binary..push_u16_be", "binary..push_u32_be", "binary..push_u64_be":
-		if isStringParam(sig.Params[0]) {
-			// Into a mut string (#608 step 6).
-			body = fmt.Sprintf("dx_store_%s(dx_str_room(p_sb, sizeof p_v), p_v);\n\tdx_str_grew(p_sb, sizeof p_v);", strings.TrimPrefix(fn.Name(), "push_"))
-		} else {
-			body = fmt.Sprintf("dx_sb_%s(&p_sb->sb, p_v);", fn.Name())
-		}
+		body = fmt.Sprintf("dx_store_%s(dx_str_room(p_sb, sizeof p_v), p_v);\n\tdx_str_grew(p_sb, sizeof p_v);", strings.TrimPrefix(fn.Name(), "push_"))
 	case "bytes..to_string":
 		body = "return dx_str_from(p_xs.len ? (const char *)p_xs.ptr : \"\", p_xs.len);"
 	case "bytes..from_string":
@@ -411,8 +378,6 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 		body = "dx_rt_wipe(p_buf->ptr, p_buf->len);"
 	case "subtle..wipe_string":
 		body = "dx_str_wipe(p_buf);"
-	case "subtle..wipe_strbuf":
-		body = "dx_rt_wipe(p_buf->sb.data, p_buf->sb.cap);"
 	case "random..seed":
 		body = fmt.Sprintf("dx_u64 st = p_s; %s r; r.m_s0 = dx_rt_splitmix(&st); r.m_s1 = dx_rt_splitmix(&st); r.m_s2 = dx_rt_splitmix(&st); r.m_s3 = dx_rt_splitmix(&st); return r;", g.cType(sig.Result))
 	case "random.Rng.next":
@@ -1041,11 +1006,11 @@ var lengthParams = map[string][]string{
 	"prelude.List.with_capacity":  {"n"},
 	"prelude.List.filled":         {"n"},
 	"prelude.Map.with_capacity":   {"n"},
-	"prelude.strbuf.copy_within":  {"n"},
-	"prelude.strbuf.push_repeat":  {"n"},
-	"prelude.strbuf.truncate":     {"n"},
-	"prelude.strbuf.reserve":      {"extra"},
-	"prelude.strbuf.remove_front": {"n"},
+	"prelude.string.copy_within":  {"n"},
+	"prelude.string.push_repeat":  {"n"},
+	"prelude.string.truncate":     {"n"},
+	"prelude.string.reserve":      {"extra"},
+	"prelude.string.remove_front": {"n"},
 	"strings..repeat":             {"n"},
 	"rand..bytes":                 {"n"},
 	"os.File.read":                {"max"},
@@ -1256,13 +1221,6 @@ func (g *Gen) ioErrorExpr(t types.Type, errnoVar string) string {
 	ct := g.cType(n)
 	return fmt.Sprintf("(%s == ENOENT ? (%s){ .tag = %d } : (%s == EACCES || %s == EPERM) ? (%s){ .tag = %d } : %s == ECANCELED ? (%s){ .tag = %d } : (%s){ .tag = %d, .u.v_Other = { .m_code = (dx_int)%s } })",
 		errnoVar, ct, notFound, errnoVar, errnoVar, ct, perm, errnoVar, ct, cancelled, ct, other, errnoVar)
-}
-
-// isStringParam reports whether p is a string, as a pushed-to buffer is
-// once it is no longer a strbuf (#608 step 6).
-func isStringParam(p *types.Param) bool {
-	b, ok := p.Type.(*types.Basic)
-	return ok && b.Kind == types.String
 }
 
 // listGrowFn is the runtime's growth of a List of elem: one that wipes

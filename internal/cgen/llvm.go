@@ -3156,8 +3156,8 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 }
 
 // fstringInto appends the pieces of an f-string to the dx_sb at sb:
-// a temporary of fstring's, or a strbuf's own for buf.push(f"..."), as
-// the C backend's genFStringInto.
+// a temporary of fstring's, or the one a string lends for
+// s.push(f"..."), as the C backend's genFStringInto.
 func (l *llGen) fstringInto(x *ast.FString, sb string) {
 	sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
 	l.declare("dx_sb_push_bytes", "declare void @dx_sb_push_bytes(ptr, ptr, i64)")
@@ -4458,15 +4458,6 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			n := l.tmp()
 			l.emit("%s = load i64, ptr %s", n, l.gep(base, l.lenOff()))
 			return llVal{t: types.Typ[types.Size], v: n}
-		}
-	}
-	// buf.push(f"...") formats straight into buf, as the C backend's
-	// does: no temporary buffer, no counted string built, pushed and
-	// freed per call. A strbuf is its dx_sb.
-	if xlField == nil && fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Recv != nil && fn.Recv.Obj.Name() == "strbuf" && fn.Name() == "push" && ci.Derefs == 0 {
-		if fs, ok := ci.Args[0].(*ast.FString); ok {
-			l.fstringInto(fs, l.place(stripAnd(ci.Recv)))
-			return llVal{t: types.Unit, v: "undef"}
 		}
 	}
 	// s.push(f"...") on a string formats into s's buffer, as the C

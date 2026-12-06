@@ -58,7 +58,7 @@ import) are names anywhere else and are matched where they stand.")
 (defconst deox-builtin-types
   '("int" "uint" "size" "offset" "i8" "i16" "i32" "i64" "i128"
     "u8" "u16" "u32" "u64" "u128" "f32" "f64" "f16" "bf16"
-    "bool" "rune" "string" "bytes" "strbuf" "never")
+    "bool" "rune" "string" "bytes" "never")
   "The types that have a name of their own in the language.")
 
 (defvar deox-mode-syntax-table

@@ -1685,6 +1685,8 @@ func (c *Checker) namedTypeOf(t *ast.NamedType, scope *types.Scope) types.Type {
 				c.errorf(t.At, "%s is not a type: it is the %s %s", t.Path[0], kindOf(hidden), c.declaredAt(hidden))
 			} else if t.Path[0] == "float" {
 				c.errorf(t.At, "undefined type float: the bound of the float types is floating, [T: floating]")
+			} else if t.Path[0] == "strbuf" {
+				c.errorf(t.At, "undefined type strbuf: %s", strbufGone)
 			} else if !c.checkWidthType(t) {
 				c.errorf(t.At, "undefined type %s", t.Path[0])
 			}
@@ -2956,3 +2958,7 @@ func (c *Checker) refuseHalfInC(pos token.Pos, t types.Type, what string) {
 	}
 	c.errorf(pos, "%s of a C function is %s by value, which C on %s cannot pass, having no _Float16 or __bf16 there: pass %s.to_bits(x), a u16, and take a uint16_t in C", what, map[types.BasicKind]string{types.F16: "an f16", types.BF16: "a bf16"}[b.Kind], c.cfg.Target.Resolve(), b)
 }
+
+// strbufGone is the hint for a strbuf, the builder #608 step 6 merged
+// into string.
+const strbufGone = "strbuf is gone, a mut string grows: `let mut s = \"\"` then s.push(t), s += t, s.push_byte(b); string.with_capacity(n) reserves room"

@@ -364,44 +364,44 @@ struct Slot {
 
 // What copy_within must do, one byte at a time.
 fn copy_model(seed: string, from: size, n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(seed)
     let mut at = from
     for _ in 0..n {
         sb.push_byte(sb.get(at) or 0)
         at += 1
     }
-    return sb.into_string()
+    return sb
 }
 
 fn pattern(len: size, salt: u64) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = salt
     for _ in 0..len {
         x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
         sb.push_byte(u8.truncate(x >> 33))
     }
-    return sb.into_string()
+    return sb
 }
 
-@test fn strbuf_copy_within_matches_a_byte_at_a_time() {
-    // Every start and length over every short builder: distances
+@test fn string_copy_within_matches_a_byte_at_a_time() {
+    // Every start and length over every short string: distances
     // below, at and above the sixteen bytes the fast path copies, with
-    // and without overlap, on a fresh builder and on one with room.
+    // and without overlap, on a fresh string and on one with room.
     for len in 1..41 as size {
         let seed = pattern(len, len as u64)
         for from in 0..len {
             for n in 0..71 as size {
-                let mut a = strbuf()
+                let mut a = ""
                 a.push(seed)
                 a.copy_within(from, n)
-                let mut b = strbuf()
+                let mut b = ""
                 b.reserve(4096)
                 b.push(seed)
                 b.copy_within(from, n)
                 let want = copy_model(seed, from, n)
-                assert(a.into_string() == want, f"copy_within({from}, {n}) on {len} bytes")
-                assert(b.into_string() == want, f"copy_within({from}, {n}) on {len} bytes, with room")
+                assert(a == want, f"copy_within({from}, {n}) on {len} bytes")
+                assert(b == want, f"copy_within({from}, {n}) on {len} bytes, with room")
             }
         }
     }
@@ -415,14 +415,14 @@ fn pattern(len: size, salt: u64) -> string {
         let from = ((x >> 16) % len as u64) as size
         let n = ((x >> 32) % 70000) as size
         let seed = pattern(len, x)
-        let mut a = strbuf()
+        let mut a = ""
         a.push(seed)
         a.copy_within(from, n)
-        assert(a.into_string() == copy_model(seed, from, n), f"round {round}: copy_within({from}, {n}) on {len} bytes")
+        assert(a == copy_model(seed, from, n), f"round {round}: copy_within({from}, {n}) on {len} bytes")
     }
     // Chained, as a decoder does: each copy reads what the last wrote.
-    let mut c = strbuf()
-    let mut m = strbuf()
+    let mut c = ""
+    let mut m = ""
     c.push("abc")
     m.push("abc")
     for i in 0..2000 as size {
@@ -435,26 +435,26 @@ fn pattern(len: size, salt: u64) -> string {
             at += 1
         }
     }
-    assert(c.into_string() == m.into_string(), "chained copies")
-    let mut e = strbuf()
+    assert(c == m, "chained copies")
+    let mut e = ""
     e.copy_within(0, 0)
-    assert(e.len() == 0, "nothing from an empty builder")
+    assert(e.len() == 0, "nothing from an empty string")
 }
 
-@test fn strbuf_with_capacity_is_empty_and_grows() {
-    let mut b = strbuf.with_capacity(16)
+@test fn string_with_capacity_is_empty_and_grows() {
+    let mut b = string.with_capacity(16)
     assert(b.len() == 0, "empty")
     for i in 0..40 { b.push_byte((65 + i % 26) as u8) }
     assert(b.len() == 40 && (b.get(0) or 0) == 65 && (b.get(39) or 0) == 78, "grows past its capacity")
-    let none = strbuf.with_capacity(0)
-    assert(none.into_string() == "", "of nothing")
-    let mut wide = strbuf.with_capacity(1 << 16)
+    let none = string.with_capacity(0)
+    assert(none == "", "of nothing")
+    let mut wide = string.with_capacity(1 << 16)
     wide.push("x")
-    assert(wide.into_string() == "x", "room is not content")
+    assert(wide == "x", "room is not content")
 }
 
-@test fn strbuf_bulk_bytes() {
-    let mut sb = strbuf()
+@test fn string_bulk_bytes() {
+    let mut sb = ""
     let block: [5]u8 = [104, 101, 108, 108, 111]
     sb.push_bytes(block)
     sb.push_bytes(block[1..3])
@@ -462,10 +462,10 @@ fn pattern(len: size, salt: u64) -> string {
     let mut list = List[u8]()
     list.push(33)
     sb.push_bytes(list)
-    assert(sb.substring(0, sb.len()) == "helloel!", "push_bytes of an array, a view and a list")
+    assert(sb == "helloel!", "push_bytes of an array, a view and a list")
     sb.push_repeat('-', 3)
     sb.push_repeat('x', 0)
-    assert(sb.substring(8, 11) == "---" && sb.substring(3, 3) == "", "push_repeat and substring")
+    assert(sb[8..11] == "---" && sb[3..3] == "", "push_repeat and slices")
     if sb.len() == 11 {
         let view = sb.as_bytes()
         assert(view.len() == 11 && view[0] == 104 && view[10] == 45, "as_bytes is the bytes so far")
@@ -478,27 +478,27 @@ fn pattern(len: size, salt: u64) -> string {
     assert(sb.len() == 3, "truncate and remove_front")
     sb.reserve(1000)
     sb.push("!")
-    assert(sb.into_string() == "llo!", "what is left")
-    let mut empty = strbuf()
-    assert(empty.as_bytes().len() == 0 && empty.substring(0, 0) == "", "an empty builder")
-    // Nothing pushed onto a builder that has no memory yet.
+    assert(sb == "llo!", "what is left")
+    let mut empty = ""
+    assert(empty.as_bytes().len() == 0 && empty[0..0] == "", "an empty string")
+    // Nothing pushed onto a string that has no memory of its own yet.
     empty.push("")
     empty.push_bytes(block[2..2])
     empty.push_repeat(0, 0)
     assert(empty.len() == 0, "still empty")
     empty.truncate(0)
     empty.remove_front(0)
-    assert(empty.into_string() == "", "and its string")
+    assert(empty == "", "and still equal to the empty literal")
 }
 
-@test fn strbuf_into_string_keeps_every_byte() {
-    // The builder's block becomes the string: at every length around
-    // the sizes it grows by, the string is what was pushed.
+@test fn string_pushes_keep_every_byte() {
+    // At every length around the sizes it grows by, the string is
+    // what was pushed.
     for n in 0..300 as size {
         let want = pattern(n, 7)
-        let mut sb = strbuf()
+        let mut sb = ""
         for i in 0..n { sb.push_byte(want[i]) }
-        let got = sb.into_string()
+        let got = sb
         assert(got == want && got.len() == n, f"{n} bytes")
         let again = got + got
         assert(again.len() == 2 * n && again[n..] == want, f"{n} bytes, joined")
@@ -509,12 +509,12 @@ fn pattern(len: size, salt: u64) -> string {
     for at in 0..100 as size {
         for k in 0..20 as size {
             if at + k > 100 { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.push("0123456789abcdef0123456789abcdef")
             sb.push(text[at..at + k])
             sb.push(text[at..at + k].copy())
             sb.push("|")
-            let got = sb.into_string()
+            let got = sb
             assert(got.len() == 33 + 2 * k && got[32..32 + k] == text[at..at + k] && got[32 + k..32 + 2 * k] == text[at..at + k] && got[32 + 2 * k] == 124, f"push of {k} bytes at {at}")
         }
     }

@@ -300,8 +300,6 @@ func (l *layouter) fill(t Type, lo *Layout) error {
 				return l.record(lo, []nf{{"items", ptrT}, {"len", sizeT}, {"cap", sizeT}})
 			case "Map":
 				return l.record(lo, []nf{{"ents", ptrT}, {"used", ptrT}, {"len", sizeT}, {"cap", sizeT}})
-			case "strbuf":
-				return l.record(lo, []nf{{"sb", &Tuple{Elems: []Type{ptrT, sizeT, sizeT}}}})
 			case "File", "Listener", "Conn", "Udp":
 				return l.record(lo, []nf{{"fd", Typ[I32]}, {"stop", ptrT}})
 			case "Fields":
