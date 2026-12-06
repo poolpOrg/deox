@@ -32,9 +32,20 @@ fn dct_input(func: string, typ: int, norm: string, n: int) -> List[f64] {
 }
 
 fn kind_of(typ: int) -> Kind {
+    if typ == 1 { return Kind.I }
     if typ == 2 { return Kind.II }
     if typ == 3 { return Kind.III }
-    panic(f"no type {typ} yet")
+    return Kind.IV
+}
+
+let kinds = [Kind.I, Kind.II, Kind.III, Kind.IV]
+
+// Whether a DCT of kind is defined at n: the DCT-I needs 2.
+fn defined(kind: Kind, n: int) -> bool {
+    match kind {
+        Kind.I => return n >= 2
+        _      => return true
+    }
 }
 
 fn norm_of(s: string) -> Norm {
@@ -63,9 +74,15 @@ fn rms_of_values(w: []string) -> f64 {
     return math.sqrt(s / c)
 }
 
+// The bound of a type's error: the DCT-IV of an odd n turns its input,
+// transforms 2n and turns again, and rounds most.
+fn dct_bound(typ: int) -> f64 {
+    return if typ == 4 { 4.0 } else { bound_radix }
+}
+
 @test fn cosine_and_sine_against_scipy() {
-    let mut worst = 0.0
-    let mut worst_at = ""
+    let mut worst = List[f64].filled(5, 0.0)
+    let mut worst_at = List[string].filled(5, "")
     let mut cases = 0
     for line in strings.lines(dct_vectors) {
         let w = strings.split(line, " ")
@@ -84,17 +101,20 @@ fn rms_of_values(w: []string) -> f64 {
         while i < w.len() {
             let k = int_of(w[i])
             let e = math.abs(ys[k] - number(w[i + 1])) / scale
-            if e > worst {
-                worst = e
-                worst_at = f"{func} {typ} {w[2]} {n} at {k}"
+            if e > worst[typ] {
+                worst[typ] = e
+                worst_at[typ] = f"{func} {typ} {w[2]} {n} at {k}"
             }
             i += 2
         }
         cases += 1
     }
-    assert(cases > 1300, f"only {cases} cases in testdata/dct.txt")
-    assert(worst <= bound_radix, f"an error of {worst} over the bound, {worst_at}")
-    print(f"dct/dst: {cases} cases, worst {worst} ({worst_at})")
+    assert(cases > 2600, f"only {cases} cases in testdata/dct.txt")
+    for typ in (1 as int)..5 {
+        assert(worst[typ] <= dct_bound(typ), f"an error of {worst[typ]} over the bound, {worst_at[typ]}")
+        print(f"type {typ}: worst {worst[typ]} ({worst_at[typ]})")
+    }
+    print(f"dct/dst: {cases} cases")
 }
 
 fn lengths_to(top: int) -> List[int] {
@@ -109,14 +129,13 @@ fn lengths_to(top: int) -> List[int] {
     for n in lengths_to(257) {
         let xs = reals(n, 1)
         let scale = eps64 * rms_real(xs[..]) * logn(n)
-        for kind in [Kind.II, Kind.III] {
+        for kind in kinds {
             for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
-                let a = idct_norm(dct_norm(xs[..], kind, norm)[..], kind, norm)
                 let b = idst_norm(dst_norm(xs[..], kind, norm)[..], kind, norm)
-                for k in 0..n {
-                    worst = math.fmax(worst, math.abs(a[k] - xs[k]) / scale)
-                    worst = math.fmax(worst, math.abs(b[k] - xs[k]) / scale)
-                }
+                for k in 0..n { worst = math.fmax(worst, math.abs(b[k] - xs[k]) / scale) }
+                if !defined(kind, n) { continue }
+                let a = idct_norm(dct_norm(xs[..], kind, norm)[..], kind, norm)
+                for k in 0..n { worst = math.fmax(worst, math.abs(a[k] - xs[k]) / scale) }
             }
         }
     }
@@ -131,8 +150,10 @@ fn lengths_to(top: int) -> List[int] {
         let xs = reals(n, 1)
         let mut ex = 0.0
         for x in xs { ex += x * x }
-        for kind in [Kind.II, Kind.III] {
-            for ys in [dct_norm(xs[..], kind, Norm.Ortho), dst_norm(xs[..], kind, Norm.Ortho)] {
+        for kind in kinds {
+            let mut outs = [dst_norm(xs[..], kind, Norm.Ortho)]
+            if defined(kind, n) { outs.push(dct_norm(xs[..], kind, Norm.Ortho)) }
+            for ys in outs {
                 let mut ey = 0.0
                 for y in ys { ey += y * y }
                 worst = math.fmax(worst, math.abs(ey - ex) / (ex * eps64 * logn(n)))
@@ -158,10 +179,14 @@ fn lengths_to(top: int) -> List[int] {
             let c2 = dct_norm(alt[..], Kind.II, norm)
             let s3 = dst_norm(xs[..], Kind.III, norm)
             let c3 = dct_norm(rev[..], Kind.III, norm)
+            let s4 = dst_norm(xs[..], Kind.IV, norm)
+            let c4 = dct_norm(rev[..], Kind.IV, norm)
             for k in 0..n {
                 assert(f64.to_bits(s2[k]) == f64.to_bits(c2[n - 1 - k]), f"dst-ii of {n} at {k}")
                 let c = if k % 2 == 1 { -c3[k] } else { c3[k] }
                 assert(f64.to_bits(s3[k]) == f64.to_bits(c), f"dst-iii of {n} at {k}")
+                let d = if k % 2 == 1 { -c4[k] } else { c4[k] }
+                assert(f64.to_bits(s4[k]) == f64.to_bits(d), f"dst-iv of {n} at {k}")
             }
         }
     }
@@ -177,7 +202,11 @@ fn lengths_to(top: int) -> List[int] {
             xs[j] = 1.0
             let y2 = dct(xs[..], Kind.II)
             let y3 = dct(xs[..], Kind.III)
+            let y4 = dct(xs[..], Kind.IV)
             for k in 0..n {
+                // cos(π·(2j + 1)·(2k + 1) / 4n) = Re e^(−2πi·(2j + 1)·(2k + 1) / 8n)
+                let c4 = root(((2 * j + 1) * (2 * k + 1)) as u64 % (8 * n) as u64, 8 * n as u64).re
+                worst = math.fmax(worst, math.abs(y4[k] - 2.0 * c4) / eps64)
                 // cos(π·k·(2j + 1) / 2n) = Re e^(−2πi·k·(2j + 1) / 4n)
                 let c2 = root((k * (2 * j + 1)) as u64 % (4 * n) as u64, 4 * n as u64).re
                 let c3 = root((j * (2 * k + 1)) as u64 % (4 * n) as u64, 4 * n as u64).re
@@ -201,7 +230,8 @@ fn lengths_to(top: int) -> List[int] {
             x32.push(x as f32)
             x64.push((x as f32) as f64)
         }
-        for kind in [Kind.II, Kind.III] {
+        for kind in kinds {
+            if !defined(kind, n) { continue }
             let y32 = dct(x32[..], kind)
             let y64 = dct(x64[..], kind)
             let scale = eps32 * rms_real(y64[..]) * logn(n)
@@ -246,4 +276,25 @@ fn lengths_to(top: int) -> List[int] {
     }
     print(f"dct bits: {h}")
     assert(h == 5394734634807620861, f"the cosine transforms' bits hash to {h}")
+}
+
+// The bits of types I and IV, every norm, as one FNV-1a hash.
+@test fn cosine_i_and_iv_same_bits_everywhere() {
+    let mut h: u64 = 14695981039346656037
+    let mut lengths = [int][]
+    for n in (1 as int)..65 { lengths.push(n) }
+    for n in [127, 1000, 1009, 4096, 6000] { lengths.push(n as int) }
+    for n in lengths {
+        let xs = reals(n, 1)
+        for kind in [Kind.I, Kind.IV] {
+            for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
+                if defined(kind, n) {
+                    for y in dct_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ f64.to_bits(y), 1099511628211) }
+                }
+                for y in idst_norm(xs[..], kind, norm) { h = u64.wrapping_mul(h ^ f64.to_bits(y), 1099511628211) }
+            }
+        }
+    }
+    print(f"dct i/iv bits: {h}")
+    assert(h == 8247401554893286971, f"the types I and IV's bits hash to {h}")
 }

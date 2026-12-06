@@ -1,4 +1,4 @@
-// The discrete cosine and sine transforms of types II and III, over the
+// The discrete cosine and sine transforms of types I to IV, over the
 // FFT (docs/fft.md, "The DCT and the DST").
 //
 //   let ys = fft.dct(xs[..], fft.Kind.II)       // scipy.fft.dct(x, type=2)
@@ -9,21 +9,32 @@
 // y[k] = x[0] + 2 Σ_(j ≥ 1) x[j]·cos(π·j·(2k + 1) / 2n); each undoes the
 // other up to 2n. The DST-II and III are the DCTs of the same type with
 // the input's odd values negated, or the input reversed, and the output
-// the other way, which is exact, so a DST is the bits of its DCT.
+// the other way, which is exact, so a DST is the bits of its DCT. The
+// DST-IV is the DCT-IV's so too.
 //
 // The DCT-II is Makhoul's: the real transform of the even values, then
 // the odd ones backwards, and a pass that turns bin k by e^(−πi·k / 2n).
 // The real transform is the package's own: for an even n a complex
 // transform of n/2 and a pass that separates its halves, for an odd n a
 // complex transform of n. The DCT-III is all of that run backwards.
+//
+// The DCT-I and DST-I are the real transforms of the input's even
+// extension, of 2(n − 1), and of its odd one, of 2(n + 1). The DCT-IV of
+// an even n is a complex transform of n/2 of x[2j] + i·x[n − 1 − 2j]
+// between two turns; of an odd n, a complex transform of 2n of the input
+// turned and padded with zeros.
 
 /// The type of a discrete cosine or sine transform, as scipy.fft's
 /// `type`.
 pub enum Kind {
+    /// The DCT-I, of n ≥ 2, and the DST-I: each undoes itself.
+    I
     /// The DCT-II, scipy's default and JPEG's; the DCT-III undoes it.
     II
     /// The DCT-III, which undoes the II.
     III
+    /// The DCT-IV and DST-IV: each undoes itself.
+    IV
 }
 
 /// A plan for the discrete cosine transforms of n real values of type
@@ -40,26 +51,72 @@ pub struct DctPlan[T: floating] {
     n: int
     kind: Kind
     norm: Norm
-    // The complex transform of n/2 for an even n, of n for an odd one.
+    // For the I, the DST-I rather than the DCT-I: DstPlan's.
+    sine: bool
+    // The complex transform: for II and III, of n/2 for an even n and of
+    // n for an odd one; for I, of n − 1 (n + 1 for the sine); for IV, of
+    // n/2 for an even n and of 2n for an odd one.
     inner: Plan[T]
-    // e^(−2πi·k/n) for k ≤ n/2, for an even n: the separating pass.
+    // Whether inner is the half of a real transform of even length,
+    // whose bins the separating pass makes.
+    halved: bool
+    // e^(−2πi·k/m) for k ≤ m/2, m the real transform's length: the
+    // separating pass.
     tw: List[complex.Complex[T]]
-    // e^(−πi·k / 2n) for k ≤ n/2: Makhoul's turn.
+    // e^(−πi·k / 2n) for k ≤ n/2: Makhoul's turn, for II and III.
     sh: List[complex.Complex[T]]
+    // The DCT-IV's turns, before and after its transform.
+    pre: List[complex.Complex[T]]
+    post: List[complex.Complex[T]]
 }
 
 /// The plan for discrete cosine transforms of type kind and length n,
-/// scaled as Norm.Backward. A length of zero panics.
+/// scaled as Norm.Backward. A length of zero panics, and a DCT-I of
+/// length 1, which is not defined.
 pub fn DctPlan[T].new(n: int, kind: Kind) -> DctPlan[T] {
     if n == 0 { panic("fft: a cosine transform of length 0") }
-    let mut tw = [complex.Complex[T]][]
-    let mut sh = [complex.Complex[T]][]
-    for k in 0..n / 2 + 1 { sh.push(root_t[T](k as u64, 4 * n as u64)) }
-    if n % 2 == 0 {
-        for k in 0..n / 2 + 1 { tw.push(root_t[T](k as u64, n as u64)) }
-        return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, inner: Plan[T].new(n / 2), tw: tw, sh: sh }
+    return cos_plan[T](n, kind, false)
+}
+
+// The twiddles e^(−2πi·k/d) for k from from below to, by step.
+fn roots[T: floating](from: int, to: int, step: int, d: int) -> List[complex.Complex[T]] {
+    let mut out = [complex.Complex[T]][]
+    let mut k = from
+    while k < to {
+        out.push(root_t[T]((k % d) as u64, d as u64))
+        k += step
     }
-    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, inner: Plan[T].new(n), tw: tw, sh: sh }
+    return out
+}
+
+fn cos_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
+    match kind {
+        Kind.I   => {
+            if !sine && n < 2 { panic(f"fft: a DCT-I of length {n}, which needs 2 or more") }
+            // The half of the even extension, of 2(n − 1), or of the odd
+            // one, of 2(n + 1).
+            let h = if sine { n + 1 } else { n - 1 }
+            return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(h), halved: true, tw: roots[T](0, h + 1, 1, 2 * h), sh: [complex.Complex[T]][], pre: [complex.Complex[T]][], post: [complex.Complex[T]][] }
+        }
+        Kind.IV  => {
+            if n % 2 == 0 {
+                // e^(−πi·j/n) before, e^(−πi·(4k + 1)/4n) after.
+                return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: roots[T](0, n / 2, 1, 2 * n), post: roots[T](1, 2 * n, 4, 8 * n) }
+            }
+            // e^(−πi·j/2n) before, e^(−πi·(2k + 1)/4n) after.
+            return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(2 * n), halved: false, tw: [complex.Complex[T]][], sh: [complex.Complex[T]][], pre: roots[T](0, n, 1, 4 * n), post: roots[T](1, 2 * n, 2, 8 * n) }
+        }
+        Kind.II  => return makhoul_plan[T](n, kind, sine)
+        Kind.III => return makhoul_plan[T](n, kind, sine)
+    }
+}
+
+fn makhoul_plan[T: floating](n: int, kind: Kind, sine: bool) -> DctPlan[T] {
+    let sh = roots[T](0, n / 2 + 1, 1, 4 * n)
+    if n % 2 == 0 {
+        return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n / 2), halved: true, tw: roots[T](0, n / 2 + 1, 1, n), sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][] }
+    }
+    return DctPlan[T]{ n: n, kind: kind, norm: Norm.Backward, sine: sine, inner: Plan[T].new(n), halved: false, tw: [complex.Complex[T]][], sh: sh, pre: [complex.Complex[T]][], post: [complex.Complex[T]][] }
 }
 
 /// The plan, scaled as norm: `Ortho` is scipy's `norm="ortho"` with
@@ -110,6 +167,27 @@ fn computes_ii(kind: Kind, inverse: bool) -> bool {
     match kind {
         Kind.II  => return !inverse
         Kind.III => return inverse
+        Kind.I   => return false
+        Kind.IV  => return false
+    }
+}
+
+// The factor of a transform that undoes itself up to m: Backward scales
+// the inverse by 1/m, Forward the forward one, and Ortho both by 1/√m.
+fn self_factor[T: floating](norm: Norm, m: int, inverse: bool) -> T {
+    let one = lit[T](1.0)
+    match norm {
+        Norm.Ortho    => return (1.0 / math.sqrt(m as f64)) as T
+        Norm.Backward => return if inverse { one / m as T } else { one }
+        Norm.Forward  => return if inverse { one } else { one / m as T }
+    }
+}
+
+fn is_ortho(norm: Norm) -> bool {
+    match norm {
+        Norm.Ortho    => return true
+        Norm.Backward => return false
+        Norm.Forward  => return false
     }
 }
 
@@ -171,14 +249,15 @@ fn (p: DctPlan[T]) ii(buf: mut []T, scratch: mut []T, s: Scales[T]) {
     }
 }
 
-// Bin k ≤ n/2 of the real transform whose complex transform is in the
-// scratch, as RealPlan.forward_with separates it.
+// Bin k of the real transform whose complex transform is in the
+// scratch, k up to half its length, as RealPlan.forward_with separates
+// it.
 fn (p: DctPlan[T]) bin(scratch: []T, k: int) -> complex.Complex[T] {
     let im = p.inner.im_at(1)
-    if p.n % 2 == 1 {
+    if !p.halved {
         return complex.Complex[T]{ re: scratch[k], im: scratch[im + k] }
     }
-    let h = p.n / 2
+    let h = p.inner.n
     let a = complex.Complex[T]{ re: scratch[k % h], im: scratch[im + k % h] }
     let j = (h - k) % h
     let b = complex.Complex[T]{ re: scratch[j], im: -scratch[im + j] }
@@ -241,9 +320,113 @@ fn (p: DctPlan[T]) iii(buf: mut []T, scratch: mut []T, s: Scales[T]) {
 
 fn (p: DctPlan[T]) apply(buf: mut []T, scratch: mut []T, inverse: bool) {
     p.check(buf, scratch)
+    match p.kind {
+        Kind.I   => {
+            if p.sine { p.sine_i(&buf, &scratch, inverse) } else { p.cos_i(&buf, &scratch, inverse) }
+            return
+        }
+        Kind.IV  => {
+            p.iv(&buf, &scratch, inverse)
+            return
+        }
+        Kind.II  => { }
+        Kind.III => { }
+    }
     let ii = computes_ii(p.kind, inverse)
     let s = scales[T](p.norm, p.n, ii, inverse)
     if ii { p.ii(&buf, &scratch, s) } else { p.iii(&buf, &scratch, s) }
+}
+
+// The DCT-I of buf, in place: the real transform of the even extension
+// e of 2(n − 1), e[j] = x[j] and e[2(n − 1) − j] = x[j], whose bin k is
+// y[k]. Under Ortho, x[0] and x[n − 1] are multiplied by √2 before and
+// y[0] and y[n − 1] divided by √2 after, as scipy's orthogonalize.
+fn (p: DctPlan[T]) cos_i(buf: mut []T, scratch: mut []T, inverse: bool) {
+    let n = p.n
+    let h = n - 1
+    let im = p.inner.im_at(1)
+    let ortho = is_ortho(p.norm)
+    let f = self_factor[T](p.norm, 2 * h, inverse)
+    let r2 = math.sqrt(2.0) as T
+    let ends = if ortho { (1.0 / math.sqrt(4.0 * h as f64)) as T } else { f }
+    for j in 0..h {
+        let a = 2 * j
+        let b = 2 * j + 1
+        let ea = if a < n { buf[a] } else { buf[2 * h - a] }
+        let eb = if b < n { buf[b] } else { buf[2 * h - b] }
+        scratch[j] = if ortho && (a == 0 || a == h) { ea * r2 } else { ea }
+        scratch[im + j] = if ortho && b == h { eb * r2 } else { eb }
+    }
+    p.inner.raw(&scratch, 1)
+    for k in 0..n {
+        buf[k] = p.bin(scratch, k).re * (if k == 0 || k == h { ends } else { f })
+    }
+}
+
+// The DST-I of buf, in place: the real transform of the odd extension o
+// of 2(n + 1), o[j + 1] = x[j] and o[2(n + 1) − 1 − j] = −x[j], whose bin
+// k + 1 is −i·y[k].
+fn (p: DctPlan[T]) sine_i(buf: mut []T, scratch: mut []T, inverse: bool) {
+    let n = p.n
+    let h = n + 1
+    let m = 2 * h
+    let im = p.inner.im_at(1)
+    let f = self_factor[T](p.norm, m, inverse)
+    for j in 0..h {
+        scratch[j] = odd_ext(buf, 2 * j, n, m)
+        scratch[im + j] = odd_ext(buf, 2 * j + 1, n, m)
+    }
+    p.inner.raw(&scratch, 1)
+    for k in 0..n {
+        buf[k] = -p.bin(scratch, k + 1).im * f
+    }
+}
+
+fn odd_ext[T: floating](buf: []T, j: int, n: int, m: int) -> T {
+    if j == 0 || j == n + 1 { return T() }
+    if j <= n { return buf[j - 1] }
+    return -buf[m - 1 - j]
+}
+
+// The DCT-IV of buf, in place. For an even n, w[j] = x[2j] + i·x[n−1−2j]
+// turned by e^(−πi·j/n) and transformed, of n/2, then turned by
+// e^(−πi·(4k + 1)/4n): y[2k] = 2·Re and y[n − 1 − 2k] = −2·Im. For an odd
+// n, x turned by e^(−πi·j/2n), padded to 2n and transformed, then turned
+// by e^(−πi·(2k + 1)/4n): y[k] = 2·Re.
+fn (p: DctPlan[T]) iv(buf: mut []T, scratch: mut []T, inverse: bool) {
+    let n = p.n
+    let im = p.inner.im_at(1)
+    let f = lit[T](2.0) * self_factor[T](p.norm, 2 * n, inverse)
+    if n % 2 == 0 {
+        let h = n / 2
+        for j in 0..h {
+            let w = mul(complex.Complex[T]{ re: buf[2 * j], im: buf[n - 1 - 2 * j] }, p.pre[j])
+            scratch[j] = w.re
+            scratch[im + j] = w.im
+        }
+        p.inner.raw(&scratch, 1)
+        for k in 0..h {
+            let t = mul(complex.Complex[T]{ re: scratch[k], im: scratch[im + k] }, p.post[k])
+            buf[2 * k] = t.re * f
+            buf[n - 1 - 2 * k] = -t.im * f
+        }
+        return
+    }
+    for j in 0..2 * n {
+        if j < n {
+            let w = p.pre[j]
+            scratch[j] = buf[j] * w.re
+            scratch[im + j] = buf[j] * w.im
+        } else {
+            scratch[j] = T()
+            scratch[im + j] = T()
+        }
+    }
+    p.inner.raw(&scratch, 1)
+    for k in 0..n {
+        let t = mul(complex.Complex[T]{ re: scratch[k], im: scratch[im + k] }, p.post[k])
+        buf[k] = t.re * f
+    }
 }
 
 /// The transform of buf, in place, with scratch of at least
@@ -254,8 +437,8 @@ pub fn (p: DctPlan[T]) forward_with(buf: mut []T, scratch: mut []T) {
 }
 
 /// The transform that undoes the plan's, in place, with scratch of at
-/// least `scratch_len()` elements: the DCT-III for a DCT-II and the II
-/// for a III, scaled as scipy's `idct`.
+/// least `scratch_len()` elements: the DCT-III for a DCT-II, the II for a
+/// III, and the same type for I and IV, scaled as scipy's `idct`.
 pub fn (p: DctPlan[T]) inverse_with(buf: mut []T, scratch: mut []T) {
     p.apply(&buf, &scratch, true)
 }
@@ -273,10 +456,11 @@ pub fn (p: DctPlan[T]) inverse(buf: mut []T) {
 }
 
 /// A plan for the discrete sine transforms of n real values of type T,
-/// of one type: the DCT of that type with the input's odd values negated
-/// (II) or the input reversed (III), and the output reversed (II) or its
-/// odd values negated (III), as scipy.fft's `dst`. Those steps are exact,
-/// so a DST is the bits of its DCT.
+/// of one type, as scipy.fft's `dst`. The DST-I is its own transform; the
+/// others are the DCT of their type with the input's odd values negated
+/// (II) or the input reversed (III, IV), and the output reversed (II) or
+/// its odd values negated (III, IV). Those steps are exact, so such a DST
+/// is the bits of its DCT.
 pub struct DstPlan[T: floating] {
     dct: DctPlan[T]
 }
@@ -285,7 +469,7 @@ pub struct DstPlan[T: floating] {
 /// scaled as Norm.Backward. A length of zero panics.
 pub fn DstPlan[T].new(n: int, kind: Kind) -> DstPlan[T] {
     if n == 0 { panic("fft: a sine transform of length 0") }
-    return DstPlan[T]{ dct: DctPlan[T].new(n, kind) }
+    return DstPlan[T]{ dct: cos_plan[T](n, kind, true) }
 }
 
 /// The plan, scaled as norm.
@@ -330,6 +514,20 @@ fn reverse[T: floating](buf: mut []T) {
 
 fn (p: DstPlan[T]) apply(buf: mut []T, scratch: mut []T, inverse: bool) {
     p.dct.check(buf, scratch)
+    match p.dct.kind {
+        Kind.I   => {
+            p.dct.apply(&buf, &scratch, inverse)
+            return
+        }
+        Kind.IV  => {
+            reverse(&buf)
+            p.dct.apply(&buf, &scratch, inverse)
+            negate_odd(&buf)
+            return
+        }
+        Kind.II  => { }
+        Kind.III => { }
+    }
     let ii = computes_ii(p.dct.kind, inverse)
     if ii { negate_odd(&buf) } else { reverse(&buf) }
     p.dct.apply(&buf, &scratch, inverse)
