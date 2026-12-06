@@ -100,7 +100,7 @@ fn new_cache(m: Model) -> Cache {
 fn rms_norm(x: []f32, w: []f32, eps: f32) -> List[f32] {
     let mut s: f32 = 0.0
     for v in x { s += v * v }
-    let scale = (1.0 / math.sqrt((s / (x.len() as f32) + eps) as f64)) as f32
+    let scale = (1.0 / math.sqrt((s / (x.len() as f32) + eps) as float)) as f32
     let mut out = List[f32].with_capacity(x.len())
     for i in 0..x.len() { out.push(x[i] * scale * w[i]) }
     return out
@@ -110,7 +110,7 @@ fn rms_norm(x: []f32, w: []f32, eps: f32) -> List[f32] {
 fn rope(x: mut List[f32], heads: int, dim: int, pos: int, base: f32) {
     for h in 0..heads {
         for i in 0..dim / 2 {
-            let theta = (pos as f64) * math.pow(base as f64, -2.0 * (i as f64) / (dim as f64))
+            let theta = (pos as float) * math.pow(base as float, -2.0 * (i as float) / (dim as float))
             let c = math.cos(theta) as f32
             let s = math.sin(theta) as f32
             let a = x[h * dim + 2 * i]
@@ -121,7 +121,7 @@ fn rope(x: mut List[f32], heads: int, dim: int, pos: int, base: f32) {
     }
 }
 
-fn silu(x: f32) -> f32 => x / (1.0 + math.exp(-(x as f64)) as f32)
+fn silu(x: f32) -> f32 => x / (1.0 + math.exp(-(x as float)) as f32)
 
 // The logits of the next token after token at the cache's position.
 fn (m: Model) step(cache: mut Cache, token: int) -> Result[List[f32], string] {
@@ -145,7 +145,7 @@ fn (m: Model) step(cache: mut Cache, token: int) -> Result[List[f32], string] {
         for e in v { cache.values[l].push(e) }
         let mut att = List[f32].with_capacity(cfg.embd)
         for _ in 0..cfg.embd { att.push(0.0) }
-        let scale = (1.0 / math.sqrt(dim as f64)) as f32
+        let scale = (1.0 / math.sqrt(dim as float)) as f32
         for hd in 0..cfg.heads {
             let kh = hd / group
             let mut scores = List[f32].with_capacity(pos + 1)
@@ -159,7 +159,7 @@ fn (m: Model) step(cache: mut Cache, token: int) -> Result[List[f32], string] {
             }
             let mut total: f32 = 0.0
             for t in 0..pos + 1 {
-                scores[t] = math.exp((scores[t] - top) as f64) as f32
+                scores[t] = math.exp((scores[t] - top) as float) as f32
                 total += scores[t]
             }
             for t in 0..pos + 1 {

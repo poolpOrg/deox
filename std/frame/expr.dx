@@ -74,7 +74,7 @@ fn (s: Stat) name() -> string {
 
 enum Lit {
     I(x: i64)
-    F(x: f64)
+    F(x: float)
     S(x: string)
     B(x: bool)
     D(coeff: i128, scale: u32)
@@ -99,7 +99,7 @@ enum Node {
     Alias(a: Expr, name: string)
     Aggregate(op: Agg, a: Expr)
     MeanDec(a: Expr, scale: u32, mode: decimal.Rounding)
-    Statistic(op: Stat, a: Expr, ddof: int, q: f64)
+    Statistic(op: Stat, a: Expr, ddof: int, q: float)
 }
 
 /// An expression over the columns of a frame. + - * / and unary - are
@@ -118,7 +118,7 @@ pub fn col(name: string) -> Expr => mk(Col(name: name))
 pub fn lit_i64(x: i64) -> Expr => mk(Const(value: I(x: x)))
 
 /// An F64 literal.
-pub fn lit_f64(x: f64) -> Expr => mk(Const(value: F(x: x)))
+pub fn lit_f64(x: float) -> Expr => mk(Const(value: F(x: x)))
 
 /// A Str literal.
 pub fn lit_str(x: string) -> Expr => mk(Const(value: S(x: x)))
@@ -259,7 +259,9 @@ pub fn (a: Expr) median() -> Expr => mk(Statistic(op: Median, a: a.copy(), ddof:
 
 /// The q quantile of an I64 or F64 in a group, an F64, by NumPy's
 /// linear method, stats.quantile's; null for a q outside [0, 1].
-pub fn (a: Expr) quantile(q: f64) -> Expr => mk(Statistic(op: Quantile, a: a.copy(), ddof: 0, q: q))
+pub fn (a: Expr) quantile(q: float) -> Expr {
+    return mk(Statistic(op: Quantile, a: a.copy(), ddof: 0, q: q))
+}
 
 /// The value of the group's first row, null or not.
 pub fn (a: Expr) first() -> Expr => mk(Aggregate(op: First, a: a.copy()))
@@ -663,7 +665,7 @@ fn (e: Expr) eval(f: Frame) -> Column! {
                 let ok = !c.null(i)
                 let x = if !ok { 0.0 } else {
                     match c.kind {
-                        I64    => c.ival(i) as f64
+                        I64    => c.ival(i) as float
                         F64    => c.fval(i)
                         Bool   => if c.bval(i) { 1.0 } else { 0.0 }
                         Dec(_) => c.dec_at(i, name)?.to_f64()
@@ -756,7 +758,7 @@ fn ordered(op: Op, c: int) -> bool {
     }
 }
 
-fn floats(op: Op, x: f64, y: f64) -> bool {
+fn floats(op: Op, x: float, y: float) -> bool {
     return match op {
         Eq => x == y
         Ne => x != y

@@ -149,7 +149,7 @@ fn int_word(s: string) -> i64?? {
 
 // A float by the core schema: [-+]?(.d+|d+(.d*)?)([eE][-+]?d+)?, and
 // .inf, -.inf and .nan in their three spellings.
-fn float_word(s: string) -> f64? {
+fn float_word(s: string) -> float? {
     let mut i: int = 0
     let neg = s.len() > 0 && s[0] == '-'
     if s.len() > 0 && (s[0] == '-' || s[0] == '+') { i = 1 }

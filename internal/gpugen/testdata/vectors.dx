@@ -90,7 +90,7 @@ fn histograms(dev: gpu.Device, host: gpu.Device) -> Result[bool, gpu.Error] {
 fn main() -> Result[(), gpu.Error] {
     let dev = gpu.open_flushing()?
     let host = gpu.cpu()
-    print(f"histogram: {histograms(dev, host)?}")
+    println(f"histogram: {histograms(dev, host)?}")
 
     let mut xs = [Simd[f32, 4]][]
     let mut ys = [Simd[f32, 4]][]
@@ -125,7 +125,7 @@ fn main() -> Result[(), gpu.Error] {
         for i in 0..n {
             for l in 0..(4 as int) {
                 if !same(d[i][l], h[i][l]) {
-                    if bad < 10 { print(f"op {op}, element {i}, lane {l}: {d[i][l]} on the device, {h[i][l]} on the processor") }
+                    if bad < 10 { println(f"op {op}, element {i}, lane {l}: {d[i][l]} on the device, {h[i][l]} on the processor") }
                     bad += 1
                 }
             }
@@ -158,6 +158,6 @@ fn main() -> Result[(), gpu.Error] {
             if !(f64.to_bits(x) == f64.to_bits(y) || (x != x && y != y)) || c[i][l] != d[i][l] { bad += 1 }
         }
     }
-    print(f"{OPS4} operations of 4 lanes over {n} pairs, 2 of 2 lanes over {ws.len()}: {bad} differ")
+    println(f"{OPS4} operations of 4 lanes over {n} pairs, 2 of 2 lanes over {ws.len()}: {bad} differ")
     return Ok(())
 }

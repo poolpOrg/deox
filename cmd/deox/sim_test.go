@@ -29,8 +29,8 @@ fn produce(id: int, out: chan int, wg: sync.WaitGroup) {
 fn consume(id: int, a: chan int, b: chan int, wg: sync.WaitGroup) {
     for _ in 0..3 {
         select {
-            v = <-a => print(f"consumer {id} took {v or -1} from a")
-            v = <-b => print(f"consumer {id} took {v or -1} from b")
+            v = <-a => println(f"consumer {id} took {v or -1} from a")
+            v = <-b => println(f"consumer {id} took {v or -1} from b")
         }
     }
     wg.done()
@@ -40,7 +40,7 @@ fn count(id: int, cell: sync.Mutex[int], wg: sync.WaitGroup) {
     for _ in 0..5 {
         cell.lock(fn(n) {
             n += 1
-            print(f"counter {id} saw {n}")
+            println(f"counter {id} saw {n}")
         })
     }
     wg.done()
@@ -80,7 +80,7 @@ fn main() {
         wg.wait()
         s.wait() or panic("a task failed")
     }
-    print(f"total {cell.get(fn(n) => n)}")
+    println(f"total {cell.get(fn(n) => n)}")
 }
 `
 
@@ -180,23 +180,23 @@ fn serve(l: mut net.Listener) {
 fn main() -> Result[(), Error] {
     sim.network().latency(5 * time.millisecond, 5 * time.millisecond)
     let l = net.listen("a:7000")?
-    print(f"listening on {l.addr()}")
+    println(f"listening on {l.addr()}")
     let server = task.group()
     let mut listener = l
     server.start(fn() { serve(&listener) })
     let t0 = time.now()
     let c = net.dial("a:7000")?
-    print(f"dialed after {time.since(t0).millis()} ms")
+    println(f"dialed after {time.since(t0).millis()} ms")
     c.write("hello")?
     let got = c.read(64)?
-    print(f"{got} after {time.since(t0).millis()} ms")
+    println(f"{got} after {time.since(t0).millis()} ms")
     match net.dial("93.184.216.34:80") {
         Ok(_)  => panic("dialed out of the process")
-        Err(e) => print(f"93.184.216.34:80: {e.message()}")
+        Err(e) => println(f"93.184.216.34:80: {e.message()}")
     }
     match net.dial("example.com:80") {
         Ok(_)  => panic("dialed a name nobody bound")
-        Err(e) => print(f"example.com:80: {e.message()}")
+        Err(e) => println(f"example.com:80: {e.message()}")
     }
     return Ok
 }
@@ -236,13 +236,13 @@ fn serve(l: mut net.Listener, t0: int) {
     loop {
         let msg = c.read(64) or break
         if msg.len() == 0 { break }
-        print(f"a got {msg} at {(time.now() - t0) / 1000000} ms")
+        println(f"a got {msg} at {(time.now() - t0) / 1000000} ms")
     }
 }
 
 fn client(t0: int, done: chan ()) {
     let c = net.dial("a:7000") or panic("dial")
-    print(f"b dialed a at {(time.now() - t0) / 1000000} ms")
+    println(f"b dialed a at {(time.now() - t0) / 1000000} ms")
     discard c.write("one")
     time.sleep(100 * time.millisecond)
     discard c.write("two")
@@ -259,7 +259,7 @@ fn main() {
     let tasks = task.group()
     sim.host("a", fn() {
         let mut l = net.listen(":7000") or panic("listen")
-        print(f"a listens on {l.addr()}")
+        println(f"a listens on {l.addr()}")
         tasks.start(fn() { serve(&l, t0) })
     })
     let done = chan ()()
@@ -271,7 +271,7 @@ fn main() {
     nw.partition("a", "b")
     time.sleep(500 * time.millisecond)
     nw.heal()
-    print(f"healed at {(time.now() - t0) / 1000000} ms")
+    println(f"healed at {(time.now() - t0) / 1000000} ms")
     discard <-done
 }
 `
@@ -314,24 +314,24 @@ fn main() -> Result[(), Error] {
     c.write("abcdef")?
     time.sleep(10 * time.millisecond)
     let part = srv.read(64)?
-    print(f"a partial read: {part.len() < 6 && part.len() > 0}")
+    println(f"a partial read: {part.len() < 6 && part.len() > 0}")
     nw.faults(sim.NetFaults{ reset: 1.0, partial_read: 0.0, loss: 0.0 })
     c.write("lost")?
     time.sleep(10 * time.millisecond)
     discard srv.read(64)  // what the partial read left
     match srv.read(64) {
-        Ok(s)  => print(f"read {s.len()} bytes after a reset")
-        Err(e) => print(f"after a reset: {e.message()}")
+        Ok(s)  => println(f"read {s.len()} bytes after a reset")
+        Err(e) => println(f"after a reset: {e.message()}")
     }
     match c.write("more") {
-        Ok(_)  => print("wrote after a reset")
-        Err(e) => print(f"and a write: {e.message()}")
+        Ok(_)  => println("wrote after a reset")
+        Err(e) => println(f"and a write: {e.message()}")
     }
     let mut taken = 0
     for _ in 0..1000 {
         if sim.buggify() { taken += 1 }
     }
-    print(f"buggify: {taken}")
+    println(f"buggify: {taken}")
     os.exit(1)
 }
 `
@@ -434,7 +434,7 @@ fn main() -> Result[(), Error] {
     args.push("5")
     let mut child = process.start("sleep", args)?
     let out = child.stdout()
-    print(f"read {out.read(16)?}")
+    println(f"read {out.read(16)?}")
     return Ok
 }
 `)
@@ -506,7 +506,7 @@ fn main() {
     let t = time.tick(1 * time.second)
     for _ in 0..3600 { let _ = <-t.c }
     t.stop()
-    print(f"{(time.now() - start) / 1000000000} s from {wall}, now {time.unix()}")
+    println(f"{(time.now() - start) / 1000000000} s from {wall}, now {time.unix()}")
 }
 `)
 	cmd := exec.Command(bin)
@@ -539,7 +539,7 @@ func TestSimReports(t *testing.T) {
 		{"deadlock", `import "task"
 
 fn wait_on(c: chan int) {
-    print(f"{<-c or -1}")
+    println(f"{<-c or -1}")
 }
 
 fn main() {
@@ -547,7 +547,7 @@ fn main() {
     let g = task.group()
     let w = c
     g.start(fn() { wait_on(w) })
-    print(f"{<-c or -1}")
+    println(f"{<-c or -1}")
 }
 `, true, []string{
 			"task dump: 2 tasks, 1 worker\n",
@@ -561,7 +561,7 @@ fn main() {
 fn main() {
     let start = time.now()
     while time.now() - start < 1000000 { }
-    print("a millisecond passed")
+    println("a millisecond passed")
 }
 `, true, []string{
 			"panic: this task reads the clock 10000 times without parking; under simulation time moves only when every task waits: sleep, or wait on a channel or a timer (DEOX_SCHED=12)\n",
@@ -576,7 +576,7 @@ fn main() {
         for _ in 0..100 { n += (time.now() - start) % 2 }
         time.sleep(1 * time.second)
     }
-    print(f"an hour passed, {n}")
+    println(f"an hour passed, {n}")
 }
 `, false, []string{"an hour passed, 0\n"}},
 		{"dump_tasks", `import "runtime"
@@ -585,7 +585,7 @@ import "time"
 
 fn napper() {
     time.sleep(10 * time.second)
-    print("woke")
+    println("woke")
 }
 
 fn main() {
@@ -593,7 +593,7 @@ fn main() {
     g.start(fn() { napper() })
     time.sleep(1 * time.millisecond)
     runtime.dump_tasks()
-    print("after the dump")
+    println("after the dump")
 }
 `, false, []string{
 			// Which frames of the sleeper are left depends on the C
@@ -606,7 +606,7 @@ fn main() {
 		{"host", `import "runtime/sim"
 
 fn main() {
-    sim.host("a:7000", fn() { print("ran") })
+    sim.host("a:7000", fn() { println("ran") })
 }
 `, true, []string{
 			"panic: sim.host: \"a:7000\" is not a host; give a name (\"a\") or an IPv4 address (\"10.0.0.1\")\n",
@@ -718,12 +718,12 @@ fn main() {
     for i in 0..16 { m.insert(f"k{i}", i) }
     let mut order = ""
     for (k, _) in m { order = order + k + " " }
-    print(order)
-    print(f"{random.entropy()}")
+    println(order)
+    println(f"{random.entropy()}")
     let b = rand.bytes(16)
     let mut bytes = ""
     for i in 0..b.len() { bytes = bytes + f"{b[i]} " }
-    print(bytes)
+    println(bytes)
 }
 `)
 	run := func(seed string, env ...string) []string {
@@ -807,7 +807,7 @@ fn client(addr: string, root: string, t0: int, done: chan ()) {
     cfg.roots = roots
     cfg.verify_at = time.unix()
     let c = quic.dial(addr, cfg) or panic("dial")
-    print(f"connected after {(time.now() - t0) / 1000} us")
+    println(f"connected after {(time.now() - t0) / 1000} us")
     for k in 0..6 {
         let mut s = c.open_stream() or panic("a stream")
         let mut sb = ""
@@ -817,7 +817,7 @@ fn client(addr: string, root: string, t0: int, done: chan ()) {
         s.close_write()
         let back = io.read_all(&s) or panic("read")
         assert(back == msg, "echoed whole")
-        print(f"stream {k}: {back.len()} bytes back after {(time.now() - t0) / 1000} us")
+        println(f"stream {k}: {back.len()} bytes back after {(time.now() - t0) / 1000} us")
     }
     c.close(0, "done")
     close(done)
@@ -853,7 +853,7 @@ fn main() {
     time.sleep(2 * time.second)
     nw.heal()
     discard <-done
-    print("done")
+    println("done")
 }
 `
 

@@ -161,8 +161,8 @@ func TestStamp(t *testing.T) {
 	}
 }
 
-const unformatted = "fn main() {\nprint(\"hi\")\n        return\n}\n"
-const formatted = "fn main() {\n    print(\"hi\")\n    return\n}\n"
+const unformatted = "fn main() {\nprintln(\"hi\")\n        return\n}\n"
+const formatted = "fn main() {\n    println(\"hi\")\n    return\n}\n"
 
 // TestFmtStdin checks `deox fmt -`: the formatted text and nothing
 // else on standard output, and for a file that does not parse the error
@@ -193,11 +193,11 @@ func TestFmtCheckAndDiff(t *testing.T) {
 	good, bad := filepath.Join(dir, "good.dx"), filepath.Join(dir, "bad.dx")
 	// Changes far apart, to make more than one hunk.
 	var long strings.Builder
-	long.WriteString("fn main() {\nprint(\"first\")\n")
+	long.WriteString("fn main() {\nprintln(\"first\")\n")
 	for i := 0; i < 30; i++ {
-		long.WriteString("    print(\"middle\")\n")
+		long.WriteString("    println(\"middle\")\n")
 	}
-	long.WriteString("  print(\"last\")\n    return\n}")
+	long.WriteString("  println(\"last\")\n    return\n}")
 	for path, text := range map[string]string{good: formatted, bad: long.String()} {
 		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -214,7 +214,7 @@ func TestFmtCheckAndDiff(t *testing.T) {
 	}
 	diff, _, code := cli(t, cache, dir, "", "fmt", "-d", "bad.dx")
 	if code != 1 || !strings.HasPrefix(diff, "--- bad.dx.orig\n+++ bad.dx\n@@ -1,5 +1,5 @@\n") || strings.Count(diff, "\n@@ ") != 2 ||
-		!strings.Contains(diff, "-print(\"first\")\n+    print(\"first\")\n") || !strings.Contains(diff, "\\ No newline at end of file") {
+		!strings.Contains(diff, "-println(\"first\")\n+    println(\"first\")\n") || !strings.Contains(diff, "\\ No newline at end of file") {
 		t.Errorf("deox fmt -d bad.dx: exit %d\n%s", code, diff)
 	}
 	if now, _ := os.ReadFile(bad); string(now) != long.String() {
@@ -339,12 +339,12 @@ import "strings"
 fn main() -> Result[(), io.Error] {
     let args = os.args()
     for i in 1..args.len() {
-        print(args[i])
+        println(args[i])
     }
     let mut input = os.stdin()
     let text = io.read_all(&input)?
     if text.len() > 0 {
-        print(strings.trim(text, "\n"))
+        println(strings.trim(text, "\n"))
     }
     if args.len() > 1 && args[1] == "fail" {
         os.exit(7)
@@ -388,10 +388,10 @@ func TestRunInPlace(t *testing.T) {
 import "os"
 
 fn main() -> Result[(), io.Error] {
-    print("ready")
+    println("ready")
     let mut input = os.stdin()
     let text = io.read_all(&input)?
-    print(text)
+    println(text)
     return Ok(())
 }
 `
@@ -512,10 +512,10 @@ func TestScriptCache(t *testing.T) {
 		}
 		return n
 	}
-	write("s.dx", "fn main() {\n    print(\"hi\")\n}\n")
+	write("s.dx", "fn main() {\n    println(\"hi\")\n}\n")
 	write("own/deox.mod", "module example.com/own\n")
 	write("own/lib/lib.dx", "pub fn word() -> string {\n    return \"own\"\n}\n")
-	write("own/main.dx", "import \"example.com/own/lib\"\n\nfn main() {\n    print(lib.word())\n}\n")
+	write("own/main.dx", "import \"example.com/own/lib\"\n\nfn main() {\n    println(lib.word())\n}\n")
 	for range 2 {
 		if out, errs, code := run(nil, "s.dx"); code != 0 || out != "hi\n" {
 			t.Fatalf("deox run s.dx: exit %d\n%s%s", code, out, errs)
@@ -555,7 +555,7 @@ func TestScriptCache(t *testing.T) {
 			t.Errorf("deox run with %s: exit %d, want the front end to run and fail on the prelude\n%s%s", c.what, code, out, errs)
 		}
 	}
-	write("s.dx", "fn main() {\n    print(\"hi again\")\n}\n")
+	write("s.dx", "fn main() {\n    println(\"hi again\")\n}\n")
 	if out, errs, code := run(nil, "s.dx"); code == 0 || !strings.Contains(errs, "prelude") {
 		t.Errorf("deox run s.dx, edited: exit %d, want the front end to run and fail on the prelude\n%s%s", code, out, errs)
 	}
@@ -565,7 +565,7 @@ func TestScriptCache(t *testing.T) {
 	if err := os.CopyFS(std, os.DirFS(filepath.Join("..", "..", "std"))); err != nil {
 		t.Fatal(err)
 	}
-	write("s.dx", "fn main() {\n    print(\"hi\")\n}\n")
+	write("s.dx", "fn main() {\n    println(\"hi\")\n}\n")
 	env := []string{"DEOX_STD=" + std}
 	for range 2 {
 		if out, errs, code := run(env, "s.dx"); code != 0 || out != "hi\n" {
@@ -672,8 +672,8 @@ func TestUnusedTablesAreDropped(t *testing.T) {
 	dir, cache := t.TempDir(), t.TempDir()
 	plain := filepath.Join(dir, "plain.dx")
 	uni := filepath.Join(dir, "uni.dx")
-	os.WriteFile(plain, []byte("fn main() {\n    print(\"hello\")\n}\n"), 0o644)
-	os.WriteFile(uni, []byte("import \"unicode\"\n\nfn main() {\n    print(f\"hello {unicode.is_letter('a')}\")\n}\n"), 0o644)
+	os.WriteFile(plain, []byte("fn main() {\n    println(\"hello\")\n}\n"), 0o644)
+	os.WriteFile(uni, []byte("import \"unicode\"\n\nfn main() {\n    println(f\"hello {unicode.is_letter('a')}\")\n}\n"), 0o644)
 	size := func(src string, flags ...string) int64 {
 		t.Helper()
 		bin := filepath.Join(dir, "bin")
@@ -859,7 +859,7 @@ fn down(n: int, low: mut int) -> int {
 fn wait_long(names: List[string], done: sync.WaitGroup) {
     done.done()
     time.sleep(time.hour)
-    print(names.get(0) or "")
+    println(names.get(0) or "")
 }
 
 @test fn a_task_parked_at_the_end_leaks_nothing() {

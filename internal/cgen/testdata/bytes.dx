@@ -67,7 +67,7 @@ fn must_panic(which: string) {
         "1"  => sb.copy_within(8, 1)
         "2"  => sb.copy_within(9, 0)
         "3"  => sb.remove_front(9)
-        "4"  => { discard sb[4..9].copy() }
+        "4"  => { discard sb[4..9] }
         "5"  => { discard binary.u32_le(s, 5) }
         "6"  => { discard binary.u64_be(s, 1) }
         "7"  => { discard binary.get_u16_le(block, 7) }
@@ -100,7 +100,7 @@ fn main() {
     binary.push_u64_be(&sb, 0x3031323334353637)
     sb.remove_front(1)
     sb.truncate(sb.len() - 1)
-    let mid = sb[2..6].copy()
+    let mid = sb[2..6]
     let s = sb
     let mut block: [16]u8 = [16]u8{}
     bytes.from_string(&block[4..], "hello")

@@ -58,7 +58,7 @@ fn main() {
                     I64    => f"{col.i64s()[i]}"
                     F64    => f"{f64.to_bits(col.f64s()[i])}"
                     Bool   => if col.bool_at(i) { "true" } else { "false" }
-                    Str    => col.str_at(i).copy()
+                    Str    => col.str_at(i)
                     Dec(s) => (decimal.from_parts(col.coefficients()[i], s) or panic("dec")).format()
                     Time   => f"{col.nanos()[i]}"
                 }

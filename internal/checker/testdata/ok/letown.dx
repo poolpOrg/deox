@@ -24,9 +24,9 @@ fn (j: own Job) run() -> Option[Job] {
     return Some(Job{ res: Res{ name: f"{j.res.name}'" }, left: j.left - 1 })
 }
 
-fn take(s: own string) -> int => s.len()
+fn take(s: string) -> int => s.len()
 
-fn keep(r: own Res) -> string => r.name.copy()
+fn keep(r: own Res) -> string => r.name
 
 fn text_len(m: own Msg) -> int {
     if let Text(s) = own m {
@@ -57,7 +57,7 @@ fn main() {
     }
     println("ran")
 
-    let mut o: Option[string] = Some("opt".copy())
+    let mut o: Option[string] = Some("opt")
     if let Some(s) = own o {
         println(f"{take(s)}")
     }

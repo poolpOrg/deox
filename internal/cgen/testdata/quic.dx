@@ -95,7 +95,7 @@ fn client(addr: string, ca: string, name: string) {
     let mut roots = x509.pool()
     discard roots.add_pem(pem)
     let mut cfg = quic.config(alpn())
-    cfg.name = name.copy()
+    cfg.name = name
     cfg.roots = roots
     cfg.params.max_datagram_frame_size = 1200
     let c = match quic.dial(addr, cfg) {

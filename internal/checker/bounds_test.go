@@ -148,7 +148,7 @@ fn slices(xs: []int, i: int) -> int {
 fn deferred(xs: List[int], i: int) -> int {
     if i < 0 { return 0 }
     if i < xs.len() {
-        onexit print(f"{xs[i]}")                 // checked
+        onexit println(f"{xs[i]}")                 // checked
         return 1
     }
     return 0
@@ -472,18 +472,18 @@ func TestBoundsErrors(t *testing.T) {
 	src := `fn main() {
     let a: [3]int = [1, 2, 3]
     let xs = List.filled(3, 0)
-    print(f"{a[3]}")
-    for i in (0 as int)..5 { print(f"{a[i]}") }
-    for i in 0..=xs.len() { print(f"{xs[i]}") }
+    println(f"{a[3]}")
+    for i in (0 as int)..5 { println(f"{a[i]}") }
+    for i in 0..=xs.len() { println(f"{xs[i]}") }
     let s = a[1..5]
     let mut j: int = 0
-    if j >= xs.len() { print(f"{xs[j]}") }
-    if j > 3 { print(f"{a[j]}") }
-    for i in (0 as int)..5 { if i < 3 { print(f"{a[i]}") } }
-    for i in 0..=xs.len() { print(f"{xs.get(i) or 0}") }
+    if j >= xs.len() { println(f"{xs[j]}") }
+    if j > 3 { println(f"{a[j]}") }
+    for i in (0 as int)..5 { if i < 3 { println(f"{a[i]}") } }
+    for i in 0..=xs.len() { println(f"{xs.get(i) or 0}") }
     for i in (0 as int)..5 {
         if i == 4 { break }
-        print(f"{a[i]}")
+        println(f"{a[i]}")
     }
     j = 7
 }

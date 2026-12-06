@@ -98,6 +98,6 @@ fn log1pmx(u: float) -> float {
 // e^(−x²), with x² split so that no digits of the exponent are lost:
 // hi² is exact for the high half of x.
 fn exp_neg_sq(x: float) -> float {
-    let hi = f64.from_bits(f64.to_bits(x) & 0xffffffff00000000)
+    let hi = float.from_bits(float.to_bits(x) & 0xffffffff00000000)
     return math.exp(-hi * hi) * math.exp(-(x - hi) * (x + hi))
 }

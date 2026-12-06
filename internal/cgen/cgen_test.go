@@ -66,6 +66,7 @@ func compileC(t *testing.T, c string, libs ...string) string {
 	flags := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
 	flags = append(flags, host.CFlags()...)
 	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
+	flags = append(flags, envCFlags()...)
 	key := sharedKey("c", cc, strings.Join(flags, " "), strings.Join(libs, " "), c)
 	return sharedBuild(t, key, func(dir, bin string) string {
 		rtObj, include, fail := sharedRuntimeObject(cc, flags)
@@ -96,6 +97,12 @@ func compileC(t *testing.T, c string, libs ...string) string {
 		return ""
 	})
 }
+
+// envCFlags are the flags $DEOX_CFLAGS adds to every C compilation of
+// these tests, the runtime's included, as it does to the driver's: a
+// run with DEOX_CFLAGS="-fsanitize=address,undefined" puts the programs
+// the tests build under the sanitizers.
+func envCFlags() []string { return strings.Fields(os.Getenv("DEOX_CFLAGS")) }
 
 func needCC(t *testing.T) {
 	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {

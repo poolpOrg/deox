@@ -78,7 +78,7 @@ func setup(t *testing.T) (app string, libURL, libCommit, utilURL, utilCommit str
 	}, "v1.0.0")
 	app = filepath.Join(root, "app")
 	write(t, filepath.Join(app, "deox.mod"), "module example.com/app\nrequire example.com/lib "+libURL+" v1.0.0\n")
-	write(t, filepath.Join(app, "cmd", "app", "main.dx"), "import \"example.com/lib/greet\"\nfn main() { print(greet.hello(21)) }\n")
+	write(t, filepath.Join(app, "cmd", "app", "main.dx"), "import \"example.com/lib/greet\"\nfn main() { println(greet.hello(21)) }\n")
 	return filepath.Join(app, "cmd", "app"), libURL, libCommit, utilURL, utilCommit
 }
 

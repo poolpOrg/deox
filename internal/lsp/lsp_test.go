@@ -347,8 +347,8 @@ func TestExitWithoutShutdown(t *testing.T) {
 
 // The line with the error carries a two-byte and a four-byte character
 // before it: 28 bytes precede `nope`, which are 25 UTF-16 code units.
-const broken = "fn main() {\n    let s = \"é𝄞\"; print(nope)\n    print(s)\n}\n"
-const fixed = "fn main() {\n    let s = \"é𝄞\"; print(\"ok\")\n    print(s)\n}\n"
+const broken = "fn main() {\n    let s = \"é𝄞\"; println(nope)\n    println(s)\n}\n"
+const fixed = "fn main() {\n    let s = \"é𝄞\"; println(\"ok\")\n    println(s)\n}\n"
 
 func TestDiagnostics(t *testing.T) {
 	dir := write(t, map[string]string{"main.dx": broken})
@@ -361,7 +361,7 @@ func TestDiagnostics(t *testing.T) {
 	if len(ds) != 1 {
 		t.Fatalf("diagnostics %+v, want one", ds)
 	}
-	want := Range{Start: Position{Line: 1, Character: 25}, End: Position{Line: 1, Character: 29}}
+	want := Range{Start: Position{Line: 1, Character: 27}, End: Position{Line: 1, Character: 31}}
 	if ds[0].Range != want {
 		t.Errorf("range %+v, want %+v: columns are UTF-16 code units", ds[0].Range, want)
 	}
@@ -431,7 +431,7 @@ func TestConcurrentSessions(t *testing.T) {
 // another, which is cleared when the change is undone.
 func TestPackageDiagnostics(t *testing.T) {
 	util := "fn helper() -> int {\n    return 1\n}\n"
-	main := "fn main() {\n    print(f\"{helper()}\")\n}\n"
+	main := "fn main() {\n    println(f\"{helper()}\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": main, "util.dx": util})
 	mainPath, utilPath := filepath.Join(dir, "main.dx"), filepath.Join(dir, "util.dx")
 	c := start(t, stdRoot(t))
@@ -502,11 +502,11 @@ fn main() {
     let s = Shape.Circle(r: 2.0)
     let h = hex.encode("é𝄞")
     let pair = (d, "one")
-    print(f"é𝄞 {p.norm2()} {d} {h}")
-    print(f"{pair.1} {Point.origin().x} {u8.max}")
+    println(f"é𝄞 {p.norm2()} {d} {h}")
+    println(f"{pair.1} {Point.origin().x} {u8.max}")
     match s {
-        Circle(r) => print(f"{r}")
-        Empty => print("none")
+        Circle(r) => println(f"{r}")
+        Empty => println("none")
     }
 }
 `
@@ -741,7 +741,7 @@ func TestCompletion(t *testing.T) {
 	// complete inserts a line after `let h = ...` and asks at its end.
 	complete := func(line string) map[string]CompletionItem {
 		t.Helper()
-		anchor := "    print(f"
+		anchor := "    println(f"
 		text := strings.Replace(prog, anchor, line+"\n"+anchor, 1)
 		c.change(mainPath, 2, text)
 		var list CompletionList
@@ -814,7 +814,7 @@ func TestCompletion(t *testing.T) {
 
 	// Inside a match arm the arm's binding is in scope; a local declared
 	// further down is not.
-	text := strings.Replace(prog, `print(f"{r}")`, "{\n            let q = r\n            print(f\"{q}\")\n        }", 1)
+	text := strings.Replace(prog, `println(f"{r}")`, "{\n            let q = r\n            println(f\"{q}\")\n        }", 1)
 	text = strings.Replace(text, "let d = double(21)", "let d = double(21)\n    let early = d", 1)
 	c.change(mainPath, 3, text)
 	var list CompletionList
@@ -867,7 +867,7 @@ func apply(t *testing.T, text string, e TextEdit) string {
 func TestFormatting(t *testing.T) {
 	// The second function is the one out of style; the first, with
 	// non-ASCII text, and the last are left alone.
-	messy := "fn first() {\n    print(\"é𝄞\")\n    print(\"a\")\n}\n\nfn second( ) {\nprint( \"é𝄞\" )\n      print(\"b\")\n}\n\nfn third() {\n    print(\"c\")\n    print(\"d\")\n}\n"
+	messy := "fn first() {\n    println(\"é𝄞\")\n    println(\"a\")\n}\n\nfn second( ) {\nprintln( \"é𝄞\" )\n      println(\"b\")\n}\n\nfn third() {\n    println(\"c\")\n    println(\"d\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": messy})
 	path := filepath.Join(dir, "main.dx")
 	want, err := format.Source(path, []byte(messy))
@@ -897,7 +897,7 @@ func TestFormatting(t *testing.T) {
 		t.Errorf("edits for a canonical file %+v, want an empty list", edits)
 	}
 	// A syntax error: no edit, and no error either.
-	c.change(path, 3, "fn second( {\nprint( \"a\" )\n}\n")
+	c.change(path, 3, "fn second( {\nprintln( \"a\" )\n}\n")
 	c.must("textDocument/formatting", params, &edits)
 	if edits == nil || len(edits) != 0 {
 		t.Errorf("edits for a file with a syntax error %+v, want an empty list", edits)
@@ -1049,8 +1049,8 @@ func TestPanicRecovery(t *testing.T) {
 // TestOneFilePrograms checks that a directory of independent programs,
 // each with its own main, is not taken for one package.
 func TestOneFilePrograms(t *testing.T) {
-	a := "fn helper() -> int {\n    return 1\n}\n\nfn main() {\n    print(f\"{helper()}\")\n}\n"
-	b := "fn helper() -> string {\n    return \"b\"\n}\n\nfn main() {\n    print(helper())\n}\n"
+	a := "fn helper() -> int {\n    return 1\n}\n\nfn main() {\n    println(f\"{helper()}\")\n}\n"
+	b := "fn helper() -> string {\n    return \"b\"\n}\n\nfn main() {\n    println(helper())\n}\n"
 	dir := write(t, map[string]string{"a.dx": a, "b.dx": b})
 	path := filepath.Join(dir, "a.dx")
 	c := start(t, stdRoot(t))
@@ -1113,7 +1113,7 @@ func isBoundary(s string, off int) bool {
 // silence the rest of the file: only the syntax error is reported, and
 // the functions that parse still answer.
 func TestBrokenFile(t *testing.T) {
-	src := "fn half( {\n}\n\nfn double(n: int) -> int {\n    return n * 2\n}\n\nfn main() {\n    let d = double(21)\n    print(f\"{d}\")\n}\n"
+	src := "fn half( {\n}\n\nfn double(n: int) -> int {\n    return n * 2\n}\n\nfn main() {\n    let d = double(21)\n    println(f\"{d}\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": src})
 	path := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
@@ -1154,7 +1154,7 @@ fn main() {
         Ok(s) => s
         Err(_) => ""
     }
-    print(f"{home()} {os.args().len()} {text}")
+    println(f"{home()} {os.args().len()} {text}")
 }
 `
 	dir := write(t, map[string]string{"main.dx": src})

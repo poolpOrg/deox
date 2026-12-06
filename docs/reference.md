@@ -651,7 +651,7 @@ fn repeat(s: string, n: int) -> string  // s repeated n times.
 fn to_upper(s: string) -> string  // s in upper case.
 fn to_lower(s: string) -> string  // s in lower case, by unicode.to_lower when it is not all ASCII.
 fn parse_int(s: string) -> int?  // A decimal integer with an optional sign, or None.
-fn parse_float(s: string) -> float?  // A float in the usual syntax, with exponents, inf and nan; the whole string must be the number.
+fn parse_float(s: string) -> float?  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
 fn runes(s: string) -> Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
 fn rune_count(s: string) -> int  // The number of runes in s.
 fn pad_left(s: string, width: int, pad: string) -> string  // s padded on the left with pad to width runes.
@@ -742,10 +742,10 @@ fn parse(s: string) -> Value!  // Parses a whole JSON text: one value, with only
 fn (v: Value) get(key: string) -> borrow Value?  // The member of an object, or None for anything else.
 fn (v: Value) at(i: int) -> borrow Value?  // The element of an array, or None for anything else.
 fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
-fn (v: Value) as_number() -> f64?  // The value of a Number; None for any other kind, including a String that holds digits.
+fn (v: Value) as_number() -> float?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.
-fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string  // The JSON object for v: its fields as members, in declaration order, each named by its json tag or its own name, a tag of "-" leaving it out.
-fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> T!  // The T that the JSON object text describes: parse, then from_value.
+fn encode[T: fields[int | i64 | float | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: T) -> string  // The JSON object for v: its fields as members, in declaration order, each named by its json tag or its own name, a tag of "-" leaving it out.
+fn decode[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string) -> T!  // The T that the JSON object text describes: parse, then from_value.
 ```
 
 <!-- std net/http: get post response listen_and_serve_fn Request.path Request.query
@@ -784,11 +784,11 @@ fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U  // Like lock, returning what f 
 ```text
 package math
 fn sqrt[U: unit](x: float[U**2]) -> float[U]  // The square root of x; NaN for a negative x.
-fn pow(x: float, y: float) -> float  // x to the power y.
+fn pow(x: float, y: float) -> float  // x raised to the power y.
 fn abs(x: float) -> float  // x without its sign.
 fn floor(x: float) -> float  // The largest whole number not above x: floor(-2.7) is -3.
 fn ceil(x: float) -> float  // The smallest whole number not below x: ceil(-2.7) is -2.
-fn round(x: float) -> float  // The whole number nearest x, halves away from zero: round(-2.5) is -3.
+fn round(x: float) -> float  // The whole number nearest x, halves away from zero: round(2.5) is 3 and round(-2.5) is -3.
 fn fmin(x: float, y: float) -> float  // The smaller of x and y; when one is NaN, the other.
 fn fmax(x: float, y: float) -> float  // The larger of x and y; when one is NaN, the other.
 fn imin(a: int, b: int) -> int  // The smaller of a and b.

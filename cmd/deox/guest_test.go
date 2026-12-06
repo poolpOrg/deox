@@ -75,6 +75,6 @@ fn main() {
             discard pthread_join(t, nil)
         }
     }
-    print("joined 8")
+    println("joined 8")
 }
 `

@@ -29,7 +29,7 @@ fn main() {
     bump(c)
     let xs: List[int] = []
     let s = strings.trim("  x  ", " ")
-    print(f"{a} {xs.len()} {s}")
+    println(f"{a} {xs.len()} {s}")
 }
 `
 	const after = `import "strings"
@@ -45,7 +45,7 @@ fn main() {
     bump(&c)
     let xs: List[int] = []
     let s = strings.trim("  x  ", " ")
-    print(f"{a} {xs.len()} {s}")
+    println(f"{a} {xs.len()} {s}")
 }
 `
 	const notes = `main.dx:2: Remove the unused import "math"
@@ -85,7 +85,7 @@ main.dx:12: Pass it as a mutable borrow: add &
 // inside an f-string is not taken for an unused import.
 func TestFixKeepsImportsUsedInFStrings(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
-	src := "import \"strings\"\n\nfn main() {\n    print(f\"{strings.trim(\"  x  \", \" \")} {{ }}\")\n}\n"
+	src := "import \"strings\"\n\nfn main() {\n    println(f\"{strings.trim(\"  x  \", \" \")} {{ }}\")\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestScript(t *testing.T) {
 		t.Skip("no #! on Windows")
 	}
 	cache, dir := t.TempDir(), t.TempDir()
-	src := "#!/usr/bin/env deox\n// greet says hello to each argument.\n\nimport \"os\"\n\nfn main() {\n    for a in os.args()[1..] {\n        print(f\"hello, {a}\")\n    }\n}\n"
+	src := "#!/usr/bin/env deox\n// greet says hello to each argument.\n\nimport \"os\"\n\nfn main() {\n    for a in os.args()[1..] {\n        println(f\"hello, {a}\")\n    }\n}\n"
 	path := filepath.Join(dir, "greet.dx")
 	if err := os.WriteFile(path, []byte(src), 0o755); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestScript(t *testing.T) {
 // top-level let is refused with what to do instead.
 func testScriptStatements(t *testing.T, cache string) {
 	dir, bin := t.TempDir(), t.TempDir()
-	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string => f\"{s}!\"\n\nlet argv = os.args()\nfor a in argv[1..] {\n    print(shout(a))\n}\nprocess.command(\"true\").run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprint(text)\n"
+	src := "#!/usr/bin/env deox\nimport \"os\"\nimport \"os/process\"\n\nfn shout(s: string) -> string => f\"{s}!\"\n\nlet argv = os.args()\nfor a in argv[1..] {\n    println(shout(a))\n}\nprocess.command(\"true\").run()?\nif argv.len() > 2 {\n    return Ok\n}\nlet text = os.read_file(\"/nonexistent/x\")?\nprintln(text)\n"
 	if err := os.WriteFile(filepath.Join(bin, "shout"), []byte(src), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -170,11 +170,11 @@ func testScriptStatements(t *testing.T, cache string) {
 	if out, _, code := cli(t, cache, dir, "", "fmt", "-l", filepath.Join(bin, "shout")); code != 0 || out != "" {
 		t.Errorf("deox fmt -l shout: exit %d %s", code, out)
 	}
-	bad := "#!/usr/bin/env deox\nlet name = \"ada\"\n\nfn greet() {\n    print(name)\n}\n\ngreet()\n"
+	bad := "#!/usr/bin/env deox\nlet name = \"ada\"\n\nfn greet() {\n    println(name)\n}\n\ngreet()\n"
 	if err := os.WriteFile(filepath.Join(dir, "bad"), []byte(bad), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, errs, code := cli(t, cache, dir, "", "./bad"); code != 1 || !strings.Contains(errs, "bad:5:11: name is a let of the script's top level") || !strings.Contains(errs, "pass it to the function as a parameter") {
+	if _, errs, code := cli(t, cache, dir, "", "./bad"); code != 1 || !strings.Contains(errs, "bad:5:13: name is a let of the script's top level") || !strings.Contains(errs, "pass it to the function as a parameter") {
 		t.Errorf("deox ./bad: exit %d\n%s", code, errs)
 	}
 }
@@ -195,7 +195,7 @@ func TestEmbed(t *testing.T) {
 		}
 	}
 	write("data/blob.bin", "\x00\x01\xff\\x41\"{")
-	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    let mut sb = \"\"\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    print(sb)\n}\n")
+	write("main.dx", "@embed(\"data/blob.bin\")\nlet blob: string\n\nfn main() {\n    let mut sb = \"\"\n    for i in 0..blob.len() {\n        sb.push(f\"{blob[i]} \")\n    }\n    println(sb)\n}\n")
 	const want = "0 1 255 92 120 52 49 34 123 \n"
 	backends := []string{"-backend=c"}
 	if _, err := exec.LookPath("clang"); err == nil {
@@ -339,10 +339,10 @@ struct Pair[A, B] {
 
 fn main() {
     let p = Point{ x: 1, y: 2, label: "origin" }
-    print(describe(p))
-    print(f"{differs(p, Point{ x: 1, y: 3, label: "origin" }) or "none"} {differs(p, p) or "none"}")
-    print(until_stop(Pair[int, string]{ a: 7, b: "bee", c: 0.5, stop: true, d: 9 }))
-    print(f"{describe(shape.square())} {shape.count[shape.Shape]()} {shape.own_count()}")
+    println(describe(p))
+    println(f"{differs(p, Point{ x: 1, y: 3, label: "origin" }) or "none"} {differs(p, p) or "none"}")
+    println(until_stop(Pair[int, string]{ a: 7, b: "bee", c: 0.5, stop: true, d: 9 }))
+    println(f"{describe(shape.square())} {shape.count[shape.Shape]()} {shape.own_count()}")
 }
 `,
 	}
@@ -456,8 +456,8 @@ struct Pair { a: int, b: string }
 fn main() {
     let mut out = ""
     encode(Place{ name: "home", at: Point{ x: 1.5, y: -2.0 }, visits: 3, open: true }, &out)
-    print(out)
-    print(f"{size_of_field(Pair{ a: 40, b: "ab" })}")
+    println(out)
+    println(f"{size_of_field(Pair{ a: 40, b: "ab" })}")
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -512,7 +512,7 @@ fn keys[T: fields[formattable]](v: T, key: string) -> string {
 }
 
 fn main() {
-    print(keys(User{ id: 7, password_hash: "x", name: "bob" }, ","))
+    println(keys(User{ id: 7, password_hash: "x", name: "bob" }, ","))
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -591,8 +591,8 @@ struct Place {
 fn show(text: string) {
     let raw = json.parse(text) or panic("bad json")
     match decode[Place](raw) {
-        Ok(p)  => print(f"{p.name} ({p.at.x}, {p.at.y}) {p.visits}")
-        Err(e) => print(f"error: {e}")
+        Ok(p)  => println(f"{p.name} ({p.at.x}, {p.at.y}) {p.visits}")
+        Err(e) => println(f"error: {e}")
     }
 }
 
@@ -671,7 +671,7 @@ const made: (Point, Shape, [3]bool) = make()
 let later: int = 3
 
 fn main() {
-    print(made.0.name)
+    println(made.0.name)
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -703,7 +703,7 @@ fn main() {
 	if code != 0 || !strings.HasPrefix(out, "const crc32_of: [256]u32 = [\n    0, 1996959894, 3993919788,") || !strings.Contains(out, " 755167117,\n]\n") {
 		t.Fatalf("deox expand std/hash crc32_of: exit %d\n%.300s%s", code, out, errs)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(out+"\nfn main() {\n    print(f\"{crc32_of[255]}\")\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(out+"\nfn main() {\n    println(f\"{crc32_of[255]}\")\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got, errs, code := cli(t, cache, dir, "", "run", "main.dx"); code != 0 || got != "755167117\n" {
@@ -806,17 +806,17 @@ fn make[T: variants[int | string]](name: string, n: int) -> Option[T] {
 }
 
 fn main() {
-    print(describe(Shape.Circle(r: 2)))
-    print(describe(Shape.Rect(w: 3, h: 4)))
-    print(describe(Shape.Label("hi")))
-    print(describe(Shape.Empty))
+    println(describe(Shape.Circle(r: 2)))
+    println(describe(Shape.Rect(w: 3, h: 4)))
+    println(describe(Shape.Label("hi")))
+    println(describe(Shape.Empty))
     for name in ["Circle", "Rect", "Label", "Empty", "Nope"] {
         match make[Shape](name, 10) {
-            Some(s) => print(describe(s))
-            None    => print("none")
+            Some(s) => println(describe(s))
+            None    => println("none")
         }
     }
-    print(describe(Some(3)))
+    println(describe(Some(3)))
 }
 `
 	wrong := `enum Shape {
@@ -830,7 +830,7 @@ fn sum[T: variants[int]](x: T) -> int {
     }
     return n
 }
-fn main() { print(f"{sum(Shape.Circle(r: 2))}") }
+fn main() { println(f"{sum(Shape.Circle(r: 2))}") }
 `
 	for name, text := range map[string]string{"main.dx": src, "wrong.dx": wrong} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -896,10 +896,10 @@ fn number_of[T: variants[string | bytes]](x: T) -> string {
 const table: string = numbers[Body]()
 
 fn main() {
-    print(numbers[Body]())
-    print(table)
-    print(number_of(Body.Text("x")))
-    print(number_of(Body.Empty))
+    println(numbers[Body]())
+    println(table)
+    println(number_of(Body.Text("x")))
+    println(number_of(Body.Empty))
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -954,12 +954,12 @@ fn main() {
     let a = N{ v: 40 }
     let mut s = a + a
     s += N{ v: 1 }
-    print(f"{s.v} {(-a).v} {(a * N{ v: 2 }).v} {seven.v}")
+    println(f"{s.v} {(-a).v} {(a * N{ v: 2 }).v} {seven.v}")
     match a.mul(a) {
-        Ok(_)  => print("ok")
-        Err(e) => print(e.message())
+        Ok(_)  => println("ok")
+        Err(e) => println(e.message())
     }
-    print(f"{(a * a).v}")
+    println(f"{(a * a).v}")
 }
 `
 	bad := `enum Oops { Big }
@@ -970,7 +970,7 @@ struct N { v: int }
     return Ok(N{ v: a.v + b.v })
 }
 const big: N = N{ v: 99 } + N{ v: 2 }
-fn main() { print(f"{big.v}") }
+fn main() { println(f"{big.v}") }
 `
 	for name, text := range map[string]string{"main.dx": src, "bad.dx": bad} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -999,10 +999,10 @@ fn main() { print(f"{big.v}") }
 func TestDecimalOperatorsPanic(t *testing.T) {
 	cache, dir := t.TempDir(), t.TempDir()
 	progs := map[string]string{
-		"add.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    print(f\"{most + 1}\")\n}\n",
-		"sub.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    print(f\"{-most - 1}\")\n}\n",
-		"mul.dx":   "import \"math/decimal\"\nfn main() {\n    let x: decimal.Decimal = 0.0000000000000000000001\n    let mut y = x\n    y *= x\n    print(f\"{y}\")\n}\n",
-		"const.dx": "import \"math/decimal\"\nconst most: decimal.Decimal = 99999999999999999999999999999999999999\nconst over: decimal.Decimal = most * 2\nfn main() { print(f\"{over}\") }\n",
+		"add.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    println(f\"{most + 1}\")\n}\n",
+		"sub.dx":   "import \"math/decimal\"\nfn main() {\n    let most: decimal.Decimal = 99999999999999999999999999999999999999\n    println(f\"{-most - 1}\")\n}\n",
+		"mul.dx":   "import \"math/decimal\"\nfn main() {\n    let x: decimal.Decimal = 0.0000000000000000000001\n    let mut y = x\n    y *= x\n    println(f\"{y}\")\n}\n",
+		"const.dx": "import \"math/decimal\"\nconst most: decimal.Decimal = 99999999999999999999999999999999999999\nconst over: decimal.Decimal = most * 2\nfn main() { println(f\"{over}\") }\n",
 	}
 	for name, text := range progs {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
@@ -1064,8 +1064,8 @@ struct Place {
 
 fn show(text: string) {
     match json.decode[Place](text) {
-        Ok(p)  => print(json.encode(p))
-        Err(e) => print(e.message())
+        Ok(p)  => println(json.encode(p))
+        Err(e) => println(e.message())
     }
 }
 
@@ -1078,7 +1078,7 @@ fn main() {
     let p = Place{ name: "home", at: Point{ x: 1, y: -2 }, path: path, home: None, visits: 3, rating: 4.5, open: true,
         note: Some("hi"), tags: tags, secret: Some("pw"), extra: json.Value.Null }
     let text = json.encode(p)
-    print(text)
+    println(text)
     show(text)
     show("{\"title\": \"x\", \"at\": {\"x\": 1, \"y\": 2}, \"path\": [{\"x\": 1, \"y\": 2}, {\"x\": 1}], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": [1]}")
     show("{\"title\": \"x\", \"at\": {\"x\": 1.5, \"y\": 2}, \"path\": [], \"visits\": 1, \"rating\": 1, \"open\": false, \"tags\": [], \"extra\": 1}")
@@ -1149,9 +1149,9 @@ link "m"
 
 fn main() {
     unsafe {
-        print(f"{c.abs(-42 as ffi.c_int)} {cm.sqrt(4.0)}")
-        print(f"{ffi.from_cstring(zlib.zlibVersion()).len() > 0}")
-        print(f"{zlib.crc32(0, nil, 0)}")
+        println(f"{c.abs(-42 as ffi.c_int)} {cm.sqrt(4.0)}")
+        println(f"{ffi.from_cstring(zlib.zlibVersion()).len() > 0}")
+        println(f"{zlib.crc32(0, nil, 0)}")
     }
 }
 `
@@ -1202,7 +1202,7 @@ func TestLinkPkgConfig(t *testing.T) {
 link "pkg-config:fake"
 
 fn main() {
-    unsafe { print(f"{fake.fake_answer()}") }
+    unsafe { println(f"{fake.fake_answer()}") }
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
@@ -1233,7 +1233,7 @@ link "framework:Foundation"
 extern "c" fn NSHomeDirectory() -> *ffi.c_void
 
 fn main() {
-    unsafe { print(f"{NSHomeDirectory() != nil}") }
+    unsafe { println(f"{NSHomeDirectory() != nil}") }
 }
 `
 	if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {

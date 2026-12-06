@@ -70,10 +70,10 @@ fn Point.origin() -> Result[Point, prelude.Error] {
     //                ^ variable.parameter
     //                             ^ keyword.operator
     //                                       ^ constructor
-    print(r"raw", true)
+    println(r"raw", true)
     // <- function.builtin
-    //     ^ string
-    //            ^ boolean
+    //       ^ string
+    //              ^ boolean
 }
 
 fn half(x: float) -> float {

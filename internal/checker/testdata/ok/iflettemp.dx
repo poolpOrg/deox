@@ -4,7 +4,7 @@
 // brace, where its name no longer exists.
 fn check(s: string) -> Result[string, string] {
     if s.len() > 3 { return Err("long") }
-    return Ok(s.copy())
+    return Ok(s)
 }
 
 fn first(s: string) -> Option[u8] {

@@ -240,7 +240,7 @@ func TestBuildConditionWith(t *testing.T) {
 // definition, the right one.
 func TestWithSelectsPackageFiles(t *testing.T) {
 	dir := writePkg(t, map[string]string{
-		"main.dx":     "fn main() {\n\tprint(how())\n}\n",
+		"main.dx":     "fn main() {\n\tprintln(how())\n}\n",
 		"blas.dx":     "@build(with(\"blas\"))\n\nfn how() -> string { return \"blas\" }\n",
 		"portable.dx": "@build(!with(\"blas\"))\n\nfn how() -> string { return \"portable\" }\n",
 	})
@@ -310,7 +310,7 @@ func writePkg(t *testing.T, files map[string]string) string {
 // right one.
 func TestTargetSelectsPackageFiles(t *testing.T) {
 	dir := writePkg(t, map[string]string{
-		"main.dx":         "fn main() {\n\tprint(platform())\n\tprint(word())\n}\n",
+		"main.dx":         "fn main() {\n\tprintln(platform())\n\tprintln(word())\n}\n",
 		"plat_linux.dx":   "fn platform() -> string { return \"linux\" }\n",
 		"plat_darwin.dx":  "fn platform() -> string { return \"darwin\" }\n",
 		"plat_bsd.dx":     "@build(os == \"openbsd\" || os == \"freebsd\" || os == \"netbsd\")\n\nfn platform() -> string { return \"bsd\" }\n",
@@ -450,7 +450,7 @@ func TestBuildConditionInPackage(t *testing.T) {
 // platform-specific corners of the standard library (std/ffi's C types)
 // for every target that has them.
 func TestStdChecksForEveryTarget(t *testing.T) {
-	src := []byte("import \"ffi\"\n\nfn main() {\n\tlet x: ffi.c_suseconds_t = 0\n\tprint(f\"{x}\")\n}\n")
+	src := []byte("import \"ffi\"\n\nfn main() {\n\tlet x: ffi.c_suseconds_t = 0\n\tprintln(f\"{x}\")\n}\n")
 	for _, tg := range target.All() {
 		_, errs := Check(Config{StdRoot: stdRoot, Target: tg}, "m.dx", src)
 		for _, e := range errs {
