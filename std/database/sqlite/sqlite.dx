@@ -228,11 +228,11 @@ fn (c: Connection) split(text: string) -> Result[List[string], sql.Error] {
             complete = sqlite3_complete(raw.ptr()) as int != 0
         }
         if complete {
-            if !only_trivia(piece) { out.push(text[start..i].copy()) }
+            if !only_trivia(piece) { out.push(text[start..i]) }
             start = i + 1
         }
     }
-    if !only_trivia(text[start..]) { out.push(text[start..].copy()) }
+    if !only_trivia(text[start..]) { out.push(text[start..]) }
     return Ok(out)
 }
 

@@ -111,7 +111,7 @@ pub struct Runes {
 
 /// An iterator over the runes of s, as decode_rune reads them: each
 /// invalid byte comes out as U+FFFD.
-pub fn runes(s: string) -> Runes => Runes{ s: s.copy(), pos: 0 }
+pub fn runes(s: string) -> Runes => Runes{ s: s, pos: 0 }
 
 /// The next rune, or None at the end of the string.
 pub fn (it: mut Runes) next() -> rune? {
@@ -247,7 +247,7 @@ pub fn trim(s: string, cutset: string) -> string {
     let mut hi = s.len()
     while lo < hi && has_byte(cutset, s[lo]) { lo += 1 }
     while hi > lo && has_byte(cutset, s[hi - 1]) { hi -= 1 }
-    return s[lo..hi].copy()
+    return s[lo..hi]
 }
 
 /// s without leading bytes from cutset. cutset is a set of bytes, not
@@ -255,7 +255,7 @@ pub fn trim(s: string, cutset: string) -> string {
 pub fn trim_left(s: string, cutset: string) -> string {
     let mut lo: int = 0
     while lo < s.len() && has_byte(cutset, s[lo]) { lo += 1 }
-    return s[lo..].copy()
+    return s[lo..]
 }
 
 /// s without trailing bytes from cutset. cutset is a set of bytes, not
@@ -263,20 +263,20 @@ pub fn trim_left(s: string, cutset: string) -> string {
 pub fn trim_right(s: string, cutset: string) -> string {
     let mut hi = s.len()
     while hi > 0 && has_byte(cutset, s[hi - 1]) { hi -= 1 }
-    return s[..hi].copy()
+    return s[..hi]
 }
 
 /// s without prefix at its start, or s; an empty prefix removes
 /// nothing.
 pub fn trim_prefix(s: string, prefix: string) -> string {
-    if starts_with(s, prefix) { return s[prefix.len()..].copy() }
-    return s.copy()
+    if starts_with(s, prefix) { return s[prefix.len()..] }
+    return s
 }
 
 /// s without suffix at its end, or s; an empty suffix removes nothing.
 pub fn trim_suffix(s: string, suffix: string) -> string {
-    if ends_with(s, suffix) { return s[..s.len() - suffix.len()].copy() }
-    return s.copy()
+    if ends_with(s, suffix) { return s[..s.len() - suffix.len()] }
+    return s
 }
 
 /// The lines of s, split on newlines, each without its newline and a
@@ -294,14 +294,14 @@ pub fn lines(s: string) -> List[string] {
         if s[i] == 10 {
             let mut end = i
             if end > start && s[end - 1] == 13 { end -= 1 }
-            out.push(s[start..end].copy())
+            out.push(s[start..end])
             start = i + 1
         }
     }
     if start < s.len() {
         let mut end = s.len()
         if end > start && s[end - 1] == 13 { end -= 1 }
-        out.push(s[start..end].copy())
+        out.push(s[start..end])
     }
     return out
 }
@@ -335,18 +335,18 @@ pub fn split_n(s: string, sep: string, n: int) -> List[string] {
     if sep.len() == 0 {
         if s.len() == 0 { return out }
         while out.len() + 1 < n && pos + 1 < s.len() {
-            out.push(s[pos..pos + 1].copy())
+            out.push(s[pos..pos + 1])
             pos += 1
         }
-        out.push(s[pos..].copy())
+        out.push(s[pos..])
         return out
     }
     while out.len() + 1 < n {
         let rel = index(s[pos..], sep) or break
-        out.push(s[pos..pos + rel].copy())
+        out.push(s[pos..pos + rel])
         pos += rel + sep.len()
     }
-    out.push(s[pos..].copy())
+    out.push(s[pos..])
     return out
 }
 
@@ -358,7 +358,7 @@ pub fn split_n(s: string, sep: string, n: int) -> List[string] {
 ///     assert(strings.pad_left("long", 2, "0") == "long", "never cut")
 pub fn pad_left(s: string, width: int, pad: string) -> string {
     let have = rune_count(s)
-    if have >= width || pad.len() == 0 { return s.copy() }
+    if have >= width || pad.len() == 0 { return s }
     let mut sb = ""
     let mut n = have
     while n < width {
@@ -372,7 +372,7 @@ pub fn pad_left(s: string, width: int, pad: string) -> string {
 /// s padded on the right with pad to width runes.
 pub fn pad_right(s: string, width: int, pad: string) -> string {
     let have = rune_count(s)
-    if have >= width || pad.len() == 0 { return s.copy() }
+    if have >= width || pad.len() == 0 { return s }
     let mut sb = ""
     sb.push(s)
     let mut n = have

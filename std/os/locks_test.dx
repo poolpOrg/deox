@@ -22,7 +22,7 @@ import "task"
     // lock waits for the holder, which is another task here.
     let released = chan bool(1)
     let holder = a
-    let done = released.copy()
+    let done = released
     let g = task.group()
     g.start(fn() {
         pause_ns(30000000)

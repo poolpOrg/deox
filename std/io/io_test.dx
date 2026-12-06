@@ -9,7 +9,7 @@ struct Pieces {
 
 fn (p: mut Pieces) read(max: int) -> string! {
     if p.i >= p.parts.len() { return Ok("") }
-    let s = (p.parts.get(p.i) or "").copy()
+    let s = (p.parts.get(p.i) or "")
     p.i += 1
     return Ok(s)
 }
@@ -100,7 +100,7 @@ fn (c: mut Counted) read(max: int) -> string! {
     c.calls += 1
     if max == 0 { return Ok("") }
     let n = if max < c.data.len() - c.pos { max } else { c.data.len() - c.pos }
-    let out = c.data[c.pos..c.pos + n].copy()
+    let out = c.data[c.pos..c.pos + n]
     c.pos += n
     return Ok(out)
 }
@@ -158,8 +158,8 @@ struct Loop {
 fn (l: mut Loop) read(max: int) -> string! {
     let mut n = l.data.len()
     if n > max { n = max }
-    let out = l.data[..n].copy()
-    l.data = l.data[n..].copy()
+    let out = l.data[..n]
+    l.data = l.data[n..]
     return Ok(out)
 }
 

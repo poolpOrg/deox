@@ -1,0 +1,24 @@
+// The state an arm block is assembled in on linux/arm (docs/asm.md,
+// step 8): cbz is Thumb-2's, which Arm state has not, so this builds
+// only where a backend compiles the function as Thumb. cbz takes one of
+// r0 to r7, so its register is named.
+
+fn is_zero(x: u32) -> u32 {
+    let mut r: u32 = 0
+    unsafe {
+        asm {
+            arm {
+                "mov r1, #1"
+                "cbz r0, 1f"
+                "mov r1, #0"
+                "1:"
+                in("r0") x
+                out("r1") r
+                options(nomem, nostack, preserves_flags)
+            }
+        }
+    }
+    return r
+}
+
+fn main() => print(f"thumb {is_zero(0)} {is_zero(7)}")

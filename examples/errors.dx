@@ -48,9 +48,9 @@ fn number(s: string) -> Result[int, NumError] {
     if s.len() == 0 { return Err(Empty) }
     let mut n = 0
     for i in 0..s.len() {
-        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s.copy())) }
+        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s)) }
         n = n * 10 + (s[i] - '0') as int
-        if n > 65535 { return Err(TooLarge(text: s.copy())) }
+        if n > 65535 { return Err(TooLarge(text: s)) }
     }
     return Ok(n)
 }
@@ -67,12 +67,12 @@ fn load(text: string) -> Result[Config, LoadError] {
         let eq = strings.index(line, "=") or return Err(Syntax(line: n))
         let value = line[eq + 1..]
         match line[..eq] {
-            "host"    => host = Some(value.copy())
+            "host"    => host = Some(value)
             // The ? lifts a NumError into LoadError.Num: the variant
             // whose payload is that type.
             "port"    => port = Some(number(value)?)
             "retries" => retries = Some(number(value)?)
-            other     => return Err(Unknown(key: other.copy()))
+            other     => return Err(Unknown(key: other))
         }
     }
     return Ok(Config{

@@ -44,6 +44,7 @@ type asmOp struct {
 	item  *ast.AsmItem
 	t     types.Type // the operand's type, or nil for _
 	float bool       // in a float register
+	wide  bool       // on arm, in a d register, not an s one
 	// The C's.
 	reg        string // the C type held in the register
 	local      string // the C local the register is bound to
@@ -311,18 +312,20 @@ func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 			op.float = strings.HasPrefix(r, "v")
 		case "riscv64":
 			op.float = strings.HasPrefix(r, "f")
+		case "arm":
+			// s0 to s31 and d0 to d15: the checker refuses sp.
+			op.float = strings.HasPrefix(r, "s") || strings.HasPrefix(r, "d")
+			op.wide = strings.HasPrefix(r, "d")
 		}
 	} else {
 		op.float = it.Class.Name != "reg"
+		op.wide = it.Class.Name == "dreg"
 	}
 	op.constraint = asmClass(op, arch)
-	op.reg = "dx_u64"
-	if arch == "386" {
-		// _ in a register of 32 bits.
-		op.reg = "dx_u32"
-	}
 	if op.t != nil {
 		op.reg = g.cType(asmRegType(op.t))
+	} else {
+		op.reg = g.cType(asmBlankType(op, arch))
 	}
 	if it.Dir == "in" || it.Dir == "inout" {
 		op.tmp = g.tmp("ai")
@@ -331,7 +334,8 @@ func (g *Gen) asmOperand(it *ast.AsmItem, arch string) *asmOp {
 }
 
 // asmClass is the constraint letter of an operand's register class,
-// which C and the IR spell alike.
+// which C and the IR spell alike. On arm, t is the s registers and w
+// the d ones.
 func asmClass(op *asmOp, arch string) string {
 	switch {
 	case !op.float:
@@ -340,8 +344,24 @@ func asmClass(op *asmOp, arch string) string {
 		return "x"
 	case arch == "riscv64":
 		return "f"
+	case arch == "arm" && !op.wide:
+		return "t"
 	}
 	return "w"
+}
+
+// asmBlankType is the type of the register that _ loses: a word of
+// the architecture, or on arm the float of an s or a d register.
+func asmBlankType(op *asmOp, arch string) types.Type {
+	switch {
+	case arch == "arm" && op.float && op.wide:
+		return types.Typ[types.F64]
+	case arch == "arm" && op.float:
+		return types.Typ[types.F32]
+	case arch == "386" || arch == "arm":
+		return types.Typ[types.U32]
+	}
+	return types.Typ[types.U64]
 }
 
 // asmPlaceType is the type of an output's place: the checker records
@@ -503,6 +523,12 @@ func asmModifier(op *asmOp, mod, arch string) string {
 			return "w"
 		}
 		return "x"
+	case "arm":
+		// A d register by its own name: without P, gcc and LLVM print
+		// the s register it begins with.
+		if op.wide {
+			return "P"
+		}
 	}
 	return ""
 }
@@ -527,7 +553,7 @@ func asmBits(t types.Type) int {
 func asm32Step(t target.Target) string {
 	switch t = t.Resolve(); {
 	case t.Arch == "arm" && t.OS == "linux":
-		return "8"
+		return ""
 	case t.Arch == "arm" || t.Arch == "riscv32":
 		return "9"
 	}

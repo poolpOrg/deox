@@ -43,13 +43,13 @@ import "time"
 fn sh(script: string) -> Command {
     let mut args = [string][]
     args.push("-c")
-    args.push(script.copy())
+    args.push(script)
     return command("sh", args)
 }
 
 fn cmd1(name: string, arg: string) -> Command {
     let mut args = [string][]
-    args.push(arg.copy())
+    args.push(arg)
     return command(name, args)
 }
 
@@ -96,7 +96,7 @@ fn scratch(name: string) -> string => os.temp_dir() + f"/deox_process_{os.pid()}
 @test fn redirections_reach_their_files() -> Result[(), prelude.Error] {
     let both = scratch("both")
     let mut c = sh("echo out; echo err >&2")
-    c.stdout = File(path: both.copy())
+    c.stdout = File(path: both)
     c.stderr = Stdout
     let mut one = [Command][]
     one.push(c)
@@ -105,14 +105,14 @@ fn scratch(name: string) -> string => os.temp_dir() + f"/deox_process_{os.pid()}
     let log = scratch("log")
     for i in 0..2 {
         let mut a = sh(f"echo line {i} >&2")
-        a.stderr = Append(path: log.copy())
+        a.stderr = Append(path: log)
         let mut st = [Command][]
         st.push(a)
         pipeline(st).run()?
     }
     assert(os.read_file(log)? == "line 0\nline 1\n", "2>> f appends")
     let mut r = command("cat", [string][])
-    r.stdin = File(path: both.copy())
+    r.stdin = File(path: both)
     let mut rs = [Command][]
     rs.push(r)
     assert(pipeline(rs).output()? == "out\nerr", "< f reads the file")
@@ -145,7 +145,7 @@ fn scratch(name: string) -> string => os.temp_dir() + f"/deox_process_{os.pid()}
     let mut grep = [string][]
     grep.push("-q")
     grep.push("needle")
-    found.push(command("grep", grep.copy()))
+    found.push(command("grep", grep))
     assert(pipeline(found).status()? == 0, "grep -q found it")
     let mut missing = [Command][]
     missing.push(cmd1("echo", "hay"))

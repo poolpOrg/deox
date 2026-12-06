@@ -94,7 +94,7 @@ fn place(a: Archive, i: int, dest: string, o: Options, rep: mut Report, dirs: mu
     rep.bytes += content.len()
     if o.atomic {
         discard touched.insert(match strings.last_index(target, "/") {
-            Some(k) => if k == 0 { "/" } else { target[..k].copy() }
+            Some(k) => if k == 0 { "/" } else { target[..k] }
             None    => "."
         })
     }
@@ -132,12 +132,12 @@ pub fn extract(a: Archive, dest: string, o: Options) -> Report! {
         if why.len() == 0 {
             rep.entries += 1
         } else {
-            rep.failed.push(Failure{ name: a.entries[i].name.copy(), why: why })
+            rep.failed.push(Failure{ name: a.entries[i].name, why: why })
         }
     }
     while let Some((d, mode, when)) = dirs.pop() {
         if let Err(e) = os.chmod(d, mode) {
-            rep.failed.push(Failure{ name: d.copy(), why: f"cannot set the mode: {e.message()}" })
+            rep.failed.push(Failure{ name: d, why: f"cannot set the mode: {e.message()}" })
             continue
         }
         if o.set_times { discard os.set_modified(d, when) }

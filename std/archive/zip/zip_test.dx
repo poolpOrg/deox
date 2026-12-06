@@ -28,7 +28,7 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
     return Ok
 }
 
-fn built(w: Writer[Mem]) -> string => w.sink().sb.copy()
+fn built(w: Writer[Mem]) -> string => w.sink().sb
 
 fn same(got: string, want: string) => assert(got == want, got)
 
@@ -443,13 +443,13 @@ fn summary(a: Archive) -> string {
     // from memory through read: the same members with the same bytes.
     let dir = os.mkdir_temp("", "deox-zip-*")?
     let all = [
-        by_zip.copy(),
-        by_zip_stored.copy(),
-        by_zip_zip64.copy(),
-        by_zip_streamed.copy(),
-        by_zip_encrypted.copy(),
-        by_python.copy(),
-        with_prefix.copy(),
+        by_zip,
+        by_zip_stored,
+        by_zip_zip64,
+        by_zip_streamed,
+        by_zip_encrypted,
+        by_python,
+        with_prefix,
     ]
     for i in 0..all.len() {
         let data = unhex(all[i])

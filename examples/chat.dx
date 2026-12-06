@@ -51,7 +51,7 @@ struct Broker {
 fn (b: mut Broker) send(id: int, line: string) {
     let m = b.members.get(id) or return
     select {
-        m.out <- line.copy() => {}
+        m.out <- line => {}
         _ => {
             // m borrows b.members only, so b.slow is free to change.
             if !b.slow.contains(id) { b.slow.push(id) }
@@ -60,13 +60,13 @@ fn (b: mut Broker) send(id: int, line: string) {
 }
 
 fn (b: mut Broker) broadcast(room: string, line: string) {
-    let ids = (b.rooms.get(room) or return).copy()
+    let ids = (b.rooms.get(room) or return)
     for id in ids { b.send(id, line) }
 }
 
 fn (b: Broker) nick(id: int) -> string {
     return match b.members.get(id) {
-        Some(m) => m.nick.copy()
+        Some(m) => m.nick
         None    => "?"
     }
 }
@@ -82,7 +82,7 @@ fn (b: Broker) in_room(id: int, room: string) -> bool {
 fn (b: Broker) rooms_of(id: int) -> List[string] {
     let mut out = [string][]
     for room in b.rooms.keys() {
-        if b.in_room(id, room) { out.push(room.copy()) }
+        if b.in_room(id, room) { out.push(room) }
     }
     out.sort(fn(x, y) => x < y)
     return out
@@ -95,7 +95,7 @@ fn (b: mut Broker) leave(id: int, room: string) {
     for m in members {
         if m != id { kept.push(m) }
     }
-    if kept.len() > 0 { b.rooms.insert(room.copy(), kept) }
+    if kept.len() > 0 { b.rooms.insert(room, kept) }
 }
 
 // remove forgets a member and tells its rooms. Closing the queue lets the
@@ -128,12 +128,12 @@ fn (b: mut Broker) rename(id: int, name: string) -> string {
         if b.nick(other) == name { return f"ERR nick {name} is taken" }
     }
     let m = b.members.remove(id) or return "ERR not attached"
-    let old = m.nick.copy()
-    b.members.insert(id, Member{ nick: name.copy(), out: m.out.copy(), ctx: m.ctx.copy() })
+    let old = m.nick
+    b.members.insert(id, Member{ nick: name, out: m.out, ctx: m.ctx.copy() })
     // Everyone who shares a room hears of it, once.
     let mut told = [int][]
     for room in b.rooms_of(id) {
-        for other in (b.rooms.get(room) or continue).copy() {
+        for other in (b.rooms.get(room) or continue) {
             if !told.contains(other) { told.push(other) }
         }
     }
@@ -154,7 +154,7 @@ fn (b: mut Broker) run(id: int, line: string) -> string {
             if b.in_room(id, arg) { return f"ERR already in {arg}" }
             let mut members = b.rooms.remove(arg) or [int][]
             members.push(id)
-            b.rooms.insert(arg.copy(), members)
+            b.rooms.insert(arg, members)
             b.broadcast(arg, f"JOIN {arg} {b.nick(id)}")
             return f"OK joined {arg}"
         }
@@ -234,8 +234,8 @@ fn reader(id: int, conn: ref net.Conn, cmds: chan Cmd, ctx: context.Context, wg:
         pending = pending + chunk
         loop {
             let nl = strings.index(pending, "\n") or break
-            let line = pending[..nl].copy()
-            pending = pending[nl + 1..].copy()
+            let line = pending[..nl]
+            pending = pending[nl + 1..]
             if !post(cmds, Line(id: id, text: line), ctx) { break more }
         }
         if pending.len() > max_line { break }
@@ -285,10 +285,10 @@ fn accept_loop(l: mut net.Listener, cmds: chan Cmd, ctx: context.Context, wg: sy
         let mine = context.with_cancel(ctx)
         conn.set_stop(mine.done())
         let out = chan string(queue_len)
-        if !post(cmds, Attach(id: id, out: out.copy(), ctx: mine.copy()), ctx) { break }
+        if !post(cmds, Attach(id: id, out: out, ctx: mine.copy()), ctx) { break }
         wg.add(2)
         let shared = ref conn
-        let (rc, rcmds, rctx, rwg) = (shared.copy(), cmds.copy(), mine.copy(), wg.copy())
+        let (rc, rcmds, rctx, rwg) = (shared.copy(), cmds, mine.copy(), wg.copy())
         conns.start(fn() { reader(id, rc, rcmds, rctx, rwg) })
         let wwg = wg.copy()
         conns.start(fn() { writer(shared, out, mine, wwg) })
@@ -305,9 +305,9 @@ fn start(tasks: task.Group, l: own net.Listener, ctx: context.Context) -> (chan 
     let mut stopping = l
     stopping.set_stop(ctx.done())
     wg.add(2)
-    let (bcmds, bctx, bwg) = (cmds.copy(), ctx.copy(), wg.copy())
+    let (bcmds, bctx, bwg) = (cmds, ctx.copy(), wg.copy())
     tasks.start(fn() { broker(bcmds, bctx, bwg) })
-    let (acmds, actx, awg) = (cmds.copy(), ctx.copy(), wg.copy())
+    let (acmds, actx, awg) = (cmds, ctx.copy(), wg.copy())
     tasks.start(fn() { accept_loop(&stopping, acmds, actx, awg) })
     return (cmds, wg)
 }
@@ -338,7 +338,7 @@ fn (c: mut Client) call(line: string) -> Result[(), io.Error] {
 }
 
 fn connect(addr: string, name: string) -> Result[Client, io.Error] {
-    let mut c = Client{ name: name.copy(), conn: io.buffered(net.dial(addr)?), got: [string][] }
+    let mut c = Client{ name: name, conn: io.buffered(net.dial(addr)?), got: [string][] }
     c.listen()
     c.call(f"NICK {name}")?
     return Ok(c)
@@ -365,7 +365,7 @@ fn selftest() -> ()! {
     // Nobody reads for this member: the fifth line due overflows its queue.
     let mute_ctx = context.with_cancel(ctx)
     let mute = chan string(4)
-    cmds <- Attach(id: 99, out: mute.copy(), ctx: mute_ctx.copy())
+    cmds <- Attach(id: 99, out: mute, ctx: mute_ctx.copy())
     cmds <- Line(id: 99, text: "JOIN lobby")
     play(&clients, [
         (1, "JOIN lobby"),
@@ -412,7 +412,7 @@ fn selftest() -> ()! {
 
 fn main() -> ()! {
     let args = os.args()
-    let mode = (args.get(1) or "").copy()
+    let mode = (args.get(1) or "")
     if args.len() == 2 && mode == "selftest" { return selftest() }
     if args.len() != 3 || mode != "serve" {
         eprint("usage: chat serve PORT | chat selftest")

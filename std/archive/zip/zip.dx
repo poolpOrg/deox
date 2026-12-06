@@ -144,7 +144,7 @@ pub struct Archive {
     pub comment: string
 }
 
-fn bad[T](at: int, why: string) -> T! => Err(Format(at: at, why: why.copy()))
+fn bad[T](at: int, why: string) -> T! => Err(Format(at: at, why: why))
 
 // dos_to_unix reads a DOS date and time as UTC. Fields out of range
 // count onward, as time.Date does.
@@ -310,7 +310,7 @@ fn parse(src: own io.ReaderAt, n: int) -> Archive! {
     let mut cd_size = rec.cd_size as int
     let mut cd_off = rec.cd_off as int
     let mut disks = rec.disk != 0 || rec.cd_disk != 0 || rec.disk_count != rec.count
-    let comment = data[e + EndRecord.wire_size..e + EndRecord.wire_size + rec.comment_len as int].copy()
+    let comment = data[e + EndRecord.wire_size..e + EndRecord.wire_size + rec.comment_len as int]
     // Where the directory is expected to end.
     let mut end = eocd
     // The ZIP64 locator, when there is one, is just before it.
@@ -445,8 +445,8 @@ fn parse(src: own io.ReaderAt, n: int) -> Archive! {
             mode = if is_dir { 0o755 } else if ext & 1 != 0 { 0o444 } else { 0o644 }
         }
         entries.push(Entry{
-            name: name.copy(),
-            comment: cd[p + hw + nlen + xlen..p + hw + nlen + xlen + clen].copy(),
+            name: name,
+            comment: cd[p + hw + nlen + xlen..p + hw + nlen + xlen + clen],
             method: method,
             crc32: h.crc,
             compressed_size: csize,
@@ -497,28 +497,28 @@ pub fn (a: Archive) read_entry(i: int) -> string! => a.read_entry_max(i, default
 pub fn (a: Archive) read_entry_max(i: int, max: int) -> string! {
     if i >= a.entries.len() { return Err(Entry(why: f"no member at index {i}")) }
     let e = a.entries[i]
-    if e.encrypted { return Err(Unsupported(name: e.name.copy(), why: "the member is encrypted")) }
+    if e.encrypted { return Err(Unsupported(name: e.name, why: "the member is encrypted")) }
     if e.size > max { return Err(Limit(why: f"{e.name} is {e.size} bytes, over the limit of {max}")) }
     let raw = a.src.read_at(e.compressed_size, e.data_at as u64)?
-    if raw.len() != e.compressed_size { return Err(Corrupt(name: e.name.copy(), why: "the file ends inside the member")) }
+    if raw.len() != e.compressed_size { return Err(Corrupt(name: e.name, why: "the file ends inside the member")) }
     let mut content = ""
     if e.method == stored {
-        if e.compressed_size != e.size { return Err(Corrupt(name: e.name.copy(), why: "a stored member whose two sizes differ")) }
+        if e.compressed_size != e.size { return Err(Corrupt(name: e.name, why: "a stored member whose two sizes differ")) }
         content = raw
     } else if e.method == deflated {
         let mut out = ""
         match flate.inflate_into(&out, raw, e.size) {
             Ok(_)             => { }
-            Err(TooLarge(_))  => return Err(Corrupt(name: e.name.copy(), why: f"more data than the {e.size} bytes the directory announces"))
-            Err(Truncated(_)) => return Err(Corrupt(name: e.name.copy(), why: "the compressed data ends early"))
-            Err(Corrupt(why)) => return Err(Corrupt(name: e.name.copy(), why: why.copy()))
+            Err(TooLarge(_))  => return Err(Corrupt(name: e.name, why: f"more data than the {e.size} bytes the directory announces"))
+            Err(Truncated(_)) => return Err(Corrupt(name: e.name, why: "the compressed data ends early"))
+            Err(Corrupt(why)) => return Err(Corrupt(name: e.name, why: why))
         }
         content = out
     } else {
-        return Err(Unsupported(name: e.name.copy(), why: f"compression method {e.method}"))
+        return Err(Unsupported(name: e.name, why: f"compression method {e.method}"))
     }
-    if content.len() != e.size { return Err(Corrupt(name: e.name.copy(), why: f"{content.len()} bytes where the directory announces {e.size}")) }
-    if hash.crc32(content) != e.crc32 { return Err(Checksum(name: e.name.copy())) }
+    if content.len() != e.size { return Err(Corrupt(name: e.name, why: f"{content.len()} bytes where the directory announces {e.size}")) }
+    if hash.crc32(content) != e.crc32 { return Err(Checksum(name: e.name)) }
     return Ok(content)
 }
 
@@ -543,7 +543,7 @@ pub struct Member {
 
 /// A member called name: deflated at level 6, mode 0644, no time.
 pub fn member(name: string) -> Member {
-    return Member{ name: name.copy(), comment: "", method: deflated, level: 6, mode: 0o644, modified: 0 }
+    return Member{ name: name, comment: "", method: deflated, level: 6, mode: 0o644, modified: 0 }
 }
 
 // What the central directory will say about a member written.
@@ -589,7 +589,7 @@ fn central(m: Member, kind: int) -> Central {
     for i in 0..m.comment.len() {
         if m.comment[i] >= 128 { flags = 0x800 }
     }
-    return Central{ name: m.name.copy(), comment: m.comment.copy(), flags: flags, method: m.method as u16, crc: 0, csize: 0, usize: 0, offset: 0, ext: (kind | (m.mode & 0o7777)) as u32 << 16 | (if kind == 0o040000 { 0x10 } else { 0 }), modified: m.modified }
+    return Central{ name: m.name, comment: m.comment, flags: flags, method: m.method as u16, crc: 0, csize: 0, usize: 0, offset: 0, ext: (kind | (m.mode & 0o7777)) as u32 << 16 | (if kind == 0o040000 { 0x10 } else { 0 }), modified: m.modified }
 }
 
 /// Writes a zip archive to w.
@@ -680,7 +680,7 @@ pub fn (w: mut Writer[W]) add(m: Member, data: string) -> ()! {
     c.offset = w.at
     c.crc = hash.crc32(data)
     c.usize = data.len()
-    let mut body = data.copy()
+    let mut body = data
     if m.method == deflated && data.len() > 0 {
         w.fresh(m.level)
         let mut out = ""
@@ -703,7 +703,7 @@ pub fn (w: mut Writer[W]) add(m: Member, data: string) -> ()! {
 pub fn (w: mut Writer[W]) add_dir(m: Member) -> ()! {
     w.ready()?
     check(m)?
-    let mut named = m.copy()
+    let mut named = m
     if !strings.ends_with(named.name, "/") { named.name = named.name + "/" }
     if named.mode == 0o644 { named.mode = 0o755 }
     let mut c = central(named, 0o040000)
@@ -719,7 +719,7 @@ pub fn (w: mut Writer[W]) add_dir(m: Member) -> ()! {
 pub fn (w: mut Writer[W]) add_symlink(m: Member, target: string) -> ()! {
     w.ready()?
     check(m)?
-    let mut linked = m.copy()
+    let mut linked = m
     linked.mode = 0o777
     let mut c = central(linked, 0o120000)
     c.offset = w.at
@@ -772,7 +772,7 @@ pub fn (w: mut Writer[W]) write_some(data: string) -> ()! {
     if data.len() == 0 { return Ok }
     w.cur.crc = hash.crc32_update(w.cur.crc, data)
     w.cur.usize += data.len()
-    w.pending.push(data.copy())
+    w.pending.push(data)
     w.held += data.len()
     if w.held >= gather { w.emit(false)? }
     return Ok
@@ -786,7 +786,7 @@ pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
         Err(e) => {
             w.why = e.message()
             match e {
-                Io(inner) => Err(inner.copy())
+                Io(inner) => Err(inner)
                 _         => Err(io.Error.Data(why: e.message()))
             }
         }
@@ -794,7 +794,7 @@ pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
 }
 
 /// Why the last write failed; empty when none has.
-pub fn (w: Writer[W]) failure() -> string => w.why.copy()
+pub fn (w: Writer[W]) failure() -> string => w.why
 
 /// Ends the member begin started: the rest of its data, then the data
 /// descriptor.
@@ -804,7 +804,7 @@ pub fn (w: mut Writer[W]) end() -> ()! {
     let mut sb = ""
     Descriptor64{ sig: sig_descriptor, crc: w.cur.crc, csize: w.cur.csize as u64, usize: w.cur.usize as u64 }.push(&sb)
     w.put(sb)?
-    w.done.push(w.cur.copy())
+    w.done.push(w.cur)
     w.open = false
     return Ok
 }

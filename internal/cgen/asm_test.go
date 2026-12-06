@@ -180,7 +180,7 @@ func TestAsmInIR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, arch := range []string{"amd64", "arm64", "riscv64"} {
+	for _, arch := range []string{"amd64", "arm64", "riscv64", "386", "arm"} {
 		t.Run(arch, func(t *testing.T) {
 			cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: arch}}
 			info, errs := checker.Check(cfg, "inlineasm.dx", src)
@@ -314,9 +314,10 @@ fn main() { discard f(1, 2) }
 	}
 }
 
-// TestAsm32Refused: until docs/asm.md steps 8 and 9, both backends
-// refuse an arm or riscv32 block, which the checker accepts, naming the
-// step that compiles it. 386's is compiled since step 7.
+// TestAsm32Refused: until docs/asm.md step 9, both backends refuse a
+// Cortex-M's arm block and a riscv32 one, which the checker accepts,
+// naming the step that compiles it. 386's is compiled since step 7,
+// and linux/arm's since step 8.
 func TestAsm32Refused(t *testing.T) {
 	src := `fn pause() {
     unsafe {
@@ -334,7 +335,7 @@ fn main() { pause() }
 		tg   target.Target
 		want string
 	}{
-		{target.Target{OS: "linux", Arch: "arm"}, "asm is not compiled for linux/arm yet: its arm block is checked, and docs/asm.md step 8 compiles it (#736)"},
+		{target.Target{OS: "none", Arch: "arm"}, "asm is not compiled for none/arm yet: its arm block is checked, and docs/asm.md step 9 compiles it (#736)"},
 		{target.Target{OS: "none", Arch: "arm", Board: "cortexm0p"}, "asm is not compiled for none-cortexm0p/arm yet: its arm block is checked, and docs/asm.md step 9 compiles it (#736)"},
 		{target.Target{OS: "none", Arch: "riscv32"}, "asm is not compiled for none/riscv32 yet: its riscv32 block is checked, and docs/asm.md step 9 compiles it (#736)"},
 	} {
@@ -358,11 +359,33 @@ fn main() { pause() }
 // constraints within what i686 has. TestCrossBuildRuns runs the
 // program under both backends.
 func TestAsmCompilers386(t *testing.T) {
+	tg := target.Target{OS: "linux", Arch: "386"}
+	c := asmCrossCompilers(t, tg, "i686-linux-gnu")
+	if got := AsmFlags(tg, c); len(got) != 1 || got[0] != "-masm=intel" {
+		t.Errorf("AsmFlags for linux/386: %v", got)
+	}
+}
+
+// TestAsmCompilersArm: the same for linux/arm (step 8), by
+// arm-linux-gnueabihf-gcc and by clang for armv7: the unified syntax in
+// Thumb-2, the s and d registers' constraints, and a d register printed
+// by its own name.
+func TestAsmCompilersArm(t *testing.T) {
+	tg := target.Target{OS: "linux", Arch: "arm"}
+	c := asmCrossCompilers(t, tg, "arm-linux-gnueabihf")
+	if got := AsmFlags(tg, c); len(got) != 0 {
+		t.Errorf("AsmFlags for linux/arm: %v", got)
+	}
+}
+
+// asmCrossCompilers compiles the C of testdata/inlineasm.dx for tg to
+// an object with TRIPLE-gcc and with clang --target=TRIPLE, each that
+// is installed with the target's C library, and returns the C.
+func asmCrossCompilers(t *testing.T, tg target.Target, triple string) string {
 	src, err := os.ReadFile("testdata/inlineasm.dx")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tg := target.Target{OS: "linux", Arch: "386"}
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: tg}, "inlineasm.dx", src)
 	if len(errs) > 0 {
 		t.Fatalf("check: %v", errs[0])
@@ -370,9 +393,6 @@ func TestAsmCompilers386(t *testing.T) {
 	c, err := Generate(info)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if got := AsmFlags(tg, c); len(got) != 1 || got[0] != "-masm=intel" {
-		t.Errorf("AsmFlags for linux/386: %v", got)
 	}
 	dir := t.TempDir()
 	h, _ := Runtime()
@@ -386,7 +406,7 @@ func TestAsmCompilers386(t *testing.T) {
 	flags := append([]string{"-std=gnu11", "-O1", "-c", "-Wno-unused", "-Wno-parentheses-equality"}, tg.CFlags()...)
 	flags = append(flags, AsmFlags(tg, c)...)
 	ran := 0
-	for _, cc := range [][]string{{"i686-linux-gnu-gcc"}, {"clang", "--target=i686-linux-gnu"}} {
+	for _, cc := range [][]string{{triple + "-gcc"}, {"clang", "--target=" + triple}} {
 		if _, err := exec.LookPath(cc[0]); err != nil {
 			continue
 		}
@@ -394,7 +414,7 @@ func TestAsmCompilers386(t *testing.T) {
 		out, err := exec.Command(cc[0], args...).CombinedOutput()
 		if err != nil {
 			if strings.Contains(string(out), ".h' file not found") || strings.Contains(string(out), ".h: No such file") {
-				t.Logf("%s: no C library for i686 here", strings.Join(cc, " "))
+				t.Logf("%s: no C library for %s here", strings.Join(cc, " "), tg)
 				continue
 			}
 			t.Errorf("%s: %v\n%s", strings.Join(cc, " "), err, out)
@@ -402,8 +422,9 @@ func TestAsmCompilers386(t *testing.T) {
 		ran++
 	}
 	if ran == 0 {
-		t.Skip("no C compiler for i686 with its C library is installed")
+		t.Skipf("no C compiler for %s with its C library is installed", tg)
 	}
+	return c
 }
 
 // TestAsm386Lowering: a 386 block as both backends lower it (docs/asm.md,
@@ -469,6 +490,86 @@ fn main() {
 	} {
 		if !strings.Contains(ll, w) {
 			t.Errorf("the IR has no %s", w)
+		}
+	}
+}
+
+// TestAsmArmLowering: an arm block as both backends lower it for
+// linux/arm (docs/asm.md, step 8): a placeholder with no width to
+// print, but a d register by its own name (P); the s registers as t and
+// the d ones as w; an explicit register, lr among them; _ in a word, an
+// s or a d register; the flags as cc in C and cpsr in the IR; no step
+// over a red zone and no dialect.
+func TestAsmArmLowering(t *testing.T) {
+	src := `fn f(a: u32, b: u16, p: *mut u32, x: f64, w: f32) -> u32 {
+    let mut s: u32 = 0
+    let mut y: f64 = 0.0
+    let mut v: f32 = 0.0
+    unsafe {
+        asm {
+            arm {
+                "op {s} {b} {p} {y} {v} {t} {u} {{}}"
+                s = inout(reg) a => s
+                b = in(reg) b
+                p = in(reg) p
+                y = out(dreg) y
+                v = inout(sreg) w => v
+                in("d1") x
+                inout("r0") 1 as u32 => _
+                t = out(reg) _
+                u = out(dreg) _
+                out("s4") _
+                clobber("lr")
+            }
+        }
+    }
+    return s + y as u32 + v as u32
+}
+
+fn main() {
+    let mut cell: u32 = 0
+    unsafe { discard f(1, 2, &cell, 1.0, 2.0) }
+}
+`
+	cfg := checker.Config{StdRoot: "../../std", Target: target.Target{OS: "linux", Arch: "arm"}}
+	info, errs := checker.Check(cfg, "f.dx", []byte(src))
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	c, err := Generate(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`"op %[o_s] %[o_b] %[o_p] %P[o_y] %[o_v] %[o_t] %P[o_u] {}"`,
+		`[o_y] "=&w"(`, `[o_v] "+t"(`, `__asm__("d1")`, `"w"(`, `__asm__("r0")`, `[o_t] "=&r"(`, `[o_u] "=&w"(`,
+		`: "s4", "lr", "memory", "cc");`,
+	} {
+		if !strings.Contains(c, w) {
+			t.Errorf("the C has no %s", w)
+		}
+	}
+	if strings.Contains(c, "sp - 128") || strings.Contains(c, "-masm") {
+		t.Errorf("the C steps over a red zone or names a dialect on arm")
+	}
+	_, ll, err := GenerateLLVM(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{
+		`asm sideeffect "op ${0} ${6} ${7} ${1:P} ${2} ${4} ${5:P} {}"`,
+		`=r,=&w,=t,={r0},=&r,=&w,r,r,{d1},0,2,3,~{s4},~{lr},~{memory},~{cpsr}`,
+		`{ i32, double, float, i32, i32, double }`,
+	} {
+		if !strings.Contains(ll, w) {
+			t.Errorf("the IR has no %s", w)
+		}
+	}
+	if t.Failed() {
+		for _, l := range strings.Split(c+ll, "\n") {
+			if strings.Contains(l, "asm") && strings.Contains(l, "op ") {
+				t.Log(l)
+			}
 		}
 	}
 }

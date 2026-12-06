@@ -6,7 +6,7 @@ fn secret() -> string => bytes(7, 32)
 
 @test fn marks_change_no_value() {
     let s = secret()
-    let before = s.copy()
+    let before = s
     poison(s)
     let n = s.len()
     unpoison(s)

@@ -98,7 +98,7 @@ fn emit[T: shareable](out: chan T, v: own T, ctx: context.Context) -> bool {
     return sent
 }
 
-fn generator(src: own Source, out: chan string, ctx: context.Context, c: Counters, wg: sync.WaitGroup) {
+fn generator(src: Source, out: chan string, ctx: context.Context, c: Counters, wg: sync.WaitGroup) {
     match src {
         Count(limit) => {
             for n in 1..=limit {
@@ -108,7 +108,7 @@ fn generator(src: own Source, out: chan string, ctx: context.Context, c: Counter
         }
         Lines(lines) => {
             for line in lines {
-                if !emit(out, line.copy(), ctx) { break }
+                if !emit(out, line, ctx) { break }
                 c.generated.add(1)
             }
         }
@@ -180,7 +180,7 @@ fn signal_drained(wg: sync.WaitGroup, drained: chan ()) {
 // run builds the pipeline under a child of parent, aggregates in the
 // calling task, and returns once every stage has stopped or the grace
 // period has passed.
-fn run(src: own Source, opts: Options, parent: context.Context) -> Outcome {
+fn run(src: Source, opts: Options, parent: context.Context) -> Outcome {
     let ctx = context.with_cancel(parent)
     let c = Counters{ generated: sync.atomic(0), tested: sync.atomic(0), merged: sync.atomic(0) }
     let wg = sync.wait_group()
@@ -198,20 +198,20 @@ fn run(src: own Source, opts: Options, parent: context.Context) -> Outcome {
         // The closure cannot move what it captured out, so the source
         // is handed over in a slot it is taken from.
         let mut slot = Some(src)
-        let (out, x, cs, w) = (jobs.copy(), ctx.copy(), c.copy(), wg.copy())
+        let (out, x, cs, w) = (jobs, ctx.copy(), c.copy(), wg.copy())
         stages.start(fn() {
             if let Some(src) = slot.take() { generator(src, out, x, cs, w) }
         })
     }
     for _ in 0..opts.workers {
         let results = chan Tested(4)
-        let (js, rs, es, x, cs, w) = (jobs.copy(), results.copy(), errs.copy(), ctx.copy(), c.copy(), wg.copy())
+        let (js, rs, es, x, cs, w) = (jobs, results, errs, ctx.copy(), c.copy(), wg.copy())
         stages.start(fn() { worker(js, rs, es, x, cs, w) })
-        let (ms, x2, cs2, fs, w2) = (merged.copy(), ctx.copy(), c.copy(), forwarders.copy(), wg.copy())
+        let (ms, x2, cs2, fs, w2) = (merged, ctx.copy(), c.copy(), forwarders.copy(), wg.copy())
         stages.start(fn() { forward(results, ms, x2, cs2, fs, w2) })
     }
     {
-        let (fs, ms, w) = (forwarders.copy(), merged.copy(), wg.copy())
+        let (fs, ms, w) = (forwarders.copy(), merged, wg.copy())
         stages.start(fn() { close_after(fs, ms, w) })
     }
 
@@ -253,7 +253,7 @@ fn run(src: own Source, opts: Options, parent: context.Context) -> Outcome {
     }
     ctx.cancel()
     let drained = chan ()(1)
-    let signal = drained.copy()
+    let signal = drained
     stages.start(fn() { signal_drained(wg, signal) })
     select {
         <-drained => {

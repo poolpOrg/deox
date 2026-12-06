@@ -391,7 +391,7 @@ pub fn read_dir(path: string) -> Result[List[DirEntry], io.Error] {
     let (names, kinds) = read_dir_raw(path)?
     let mut out = List[DirEntry].with_capacity(names.len())
     for i in 0..names.len() {
-        out.push(DirEntry{ name: names[i].copy(), kind: EntryKind.from_ordinal(kinds[i]) or Unknown })
+        out.push(DirEntry{ name: names[i], kind: EntryKind.from_ordinal(kinds[i]) or Unknown })
     }
     return Ok(out)
 }
@@ -469,7 +469,7 @@ fn temp_name(pattern: string) -> string {
 
 fn temp_parent(dir: string) -> string {
     if dir.len() == 0 { return temp_dir() }
-    return dir.copy()
+    return dir
 }
 
 fn is_exists(e: io.Error) -> bool {
@@ -528,7 +528,7 @@ pub fn mkdir_temp(dir: string, pattern: string) -> Result[string, io.Error] {
 // The directory part of a path, "." when it has none.
 fn dir_of(path: string) -> string {
     return match strings.last_index(path, "/") {
-        Some(i) => if i == 0 { "/" } else { path[..i].copy() }
+        Some(i) => if i == 0 { "/" } else { path[..i] }
         None    => "."
     }
 }
@@ -556,8 +556,8 @@ pub fn write_file_atomic(path: string, data: string) -> Result[(), io.Error] {
 pub fn write_file_atomic_mode(path: string, data: string, mode: int) -> Result[(), io.Error] {
     let dir = dir_of(path)
     let base = match strings.last_index(path, "/") {
-        Some(i) => path[i + 1..].copy()
-        None    => path.copy()
+        Some(i) => path[i + 1..]
+        None    => path
     }
     let (f, tmp) = create_temp(dir, "." + base + ".*.tmp")?
     let mut want = mode
@@ -633,7 +633,7 @@ pub fn walk(root: string) -> Result[List[string], io.Error] {
 fn walk_into(dir: string, out: mut List[string]) -> Result[(), io.Error] {
     for name in list_dir(dir)? {
         let p = dir + "/" + name
-        out.push(p.copy())
+        out.push(p)
         let descend = match lstat(p) {
             Ok(info) => info.is_dir
             Err(_)   => false
@@ -670,11 +670,11 @@ pub fn write_lines(path: string, lines: List[string]) -> Result[(), io.Error] {
 /// * for any run, ? for one byte and [a-z] for a class (path.match).
 pub fn glob(pattern: string) -> Result[List[string], io.Error] {
     let mut dir = "."
-    let mut name = pattern.copy()
+    let mut name = pattern
     match strings.last_index(pattern, "/") {
         Some(i) => {
-            dir = if i == 0 { "/" } else { pattern[..i].copy() }
-            name = pattern[i + 1..].copy()
+            dir = if i == 0 { "/" } else { pattern[..i] }
+            name = pattern[i + 1..]
         }
         None    => { }
     }

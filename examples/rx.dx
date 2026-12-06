@@ -102,7 +102,7 @@ fn main() -> ()! {
         for i in 2..args.len() {
             let name = args.get(i) or ""
             let mut lines = io.buffered(os.open(name)?)
-            hits += grep(re, &lines, if args.len() > 3 { name.copy() } else { "" })?
+            hits += grep(re, &lines, if args.len() > 3 { name } else { "" })?
         }
     }
     if hits == 0 { os.exit(1) }

@@ -286,7 +286,7 @@ fn leaves_early(db: sql.Conn) -> Result[(), sql.Error] {
 
 // Ticks every 2 ms until stopped, counting into ticks; says it is done
 // on over.
-fn tick_until(stop: own sync.AtomicInt, ticks: own sync.AtomicInt, over: own chan ()) {
+fn tick_until(stop: own sync.AtomicInt, ticks: own sync.AtomicInt, over: chan ()) {
     while stop.load() == 0 {
         time.sleep(time.milliseconds(2))
         discard ticks.add(1)
@@ -306,8 +306,8 @@ fn tick_until(stop: own sync.AtomicInt, ticks: own sync.AtomicInt, over: own cha
     let ticks = sync.atomic(0)
     let over = chan ()(1)
     let g = task.group()
-    let (s, t, o) = (stop.copy(), ticks.copy(), over.copy())
-    g.start(fn() { tick_until(s.copy(), t.copy(), o.copy()) })
+    let (s, t, o) = (stop.copy(), ticks.copy(), over)
+    g.start(fn() { tick_until(s.copy(), t.copy(), o) })
     let ctx = context.with_timeout(context.background(), time.milliseconds(300))
     let started = time.now()
     let mut rows = db.query_ctx(ctx, slow, [])?
@@ -341,7 +341,7 @@ struct Account {
     let mut rows = db.query("select visits, open, balance, email, name, account_id, 'x' as other from accounts order by account_id", [])?
     let a = rows.scan[Account]()? or panic("a first row")
     assert(a.id == 1 && a.name == "ann" && a.balance == 2.5 && a.open && a.visits == Some(7), "the first row")
-    assert((a.email.copy() or "") == "ann@example.com", "an Option that is there")
+    assert((a.email or "") == "ann@example.com", "an Option that is there")
     let b = rows.scan[Account]()? or panic("a second row")
     assert(b.id == 2 && b.email == None && b.visits == None && !b.open, "NULL is None")
     assert(rows.scan[Account]()? == None, "no third row")
@@ -392,7 +392,7 @@ struct NewAccount {
     discard db.exec_struct("insert into accounts (name, email, balance, open, visits) values (:name, :email, :balance, :open, :visits)", bob)?
     let mut rows = db.query("select * from accounts order by account_id", [])?
     let a = rows.scan[Account]()? or panic("a first row")
-    assert(a.id == 1 && a.name == "ann" && a.balance == 2.5 && a.open && a.visits == Some(7) && (a.email.copy() or "") == "ann@example.com", "the first row, read back")
+    assert(a.id == 1 && a.name == "ann" && a.balance == 2.5 && a.open && a.visits == Some(7) && (a.email or "") == "ann@example.com", "the first row, read back")
     let b = rows.scan[Account]()? or panic("a second row")
     assert(b.id == 2 && b.email == None && b.visits == None && !b.open, "None is NULL")
     // The tag names the parameter, and one struct serves the update.
@@ -417,7 +417,7 @@ struct NewAccount {
     assert(n == 1, "inside the transaction")
     let st = db.prepare("insert into accounts (name, balance, open) values (:name, :balance, :open)")?
     for name in ["bob", "cy"] {
-        discard st.exec_struct(NewAccount{ id: 0, name: name.copy(), email: None, balance: 0.0, open: false, visits: None })?
+        discard st.exec_struct(NewAccount{ id: 0, name: name, email: None, balance: 0.0, open: false, visits: None })?
     }
     let q = db.prepare("select * from accounts where open = :open order by account_id")?
     let mut closed = q.query_struct(NewAccount{ id: 0, name: "", email: None, balance: 0.0, open: false, visits: None })?
