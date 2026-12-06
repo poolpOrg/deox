@@ -34,19 +34,22 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>tensors.md</b></nav>
 <main>
 <h1 id="tensors-autodiff-and-inference-a-design-sketch"><a href="#tensors-autodiff-and-inference-a-design-sketch">Tensors, autodiff and inference: a design sketch</a></h1>
-<p>Status: built. Steps 1 to 17 of "How it would be built" are done, and
-their <em>Done</em> paragraphs say what was built and how it is tested; steps
-9 to 12 added broadcasting, tensors on the GPU and a training run on
-either (<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>). It was
-written to find out what deoxlang needs to give a machine-learning
-programmer a first answer: an n-dimensional array that runs at the
-speed of its instructions, gradients of a program over such arrays,
-and a small language model run from its weights file. Steps 9 to 12
-ask the next question, whether a small model trains, on the processor
-and on the GPU of #78. Steps 13 to 17
+<p>Status: being built. Steps 1 to 18 of "How it would be built" are
+done, and their <em>Done</em> paragraphs say what was built and how it is
+tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
+training run on either
+(<a href="https://github.com/poolpOrg/deox/issues/459">#459</a>). It was written
+to find out what deoxlang needs to give a machine-learning programmer
+a first answer: an n-dimensional array that runs at the speed of its
+instructions, gradients of a program over such arrays, and a small
+language model run from its weights file. Steps 9 to 12 ask the next
+question, whether a small model trains, on the processor and on the
+GPU of #78. Steps 13 to 17
 (<a href="https://github.com/poolpOrg/deox/issues/744">#744</a>) added device
 tensors of <code>f16</code>, <code>bf16</code> and <code>f64</code>, and <code>exp</code>, <code>log</code>, the softmax and
-the cross entropy on the device.</p>
+the cross entropy on the device; steps 18 to 21
+(<a href="https://github.com/poolpOrg/deox/issues/798">#798</a>) make a training
+step on the device cheaper.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/86">#86</a>.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>The website's list of personas says of machine learning: not covered
@@ -1214,8 +1217,98 @@ std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
 under both backends and <code>-effects</code>.</p>
 </li>
 </ol>
+<p>Steps 18 to 21 are <a href="https://github.com/poolpOrg/deox/issues/798">#798</a>'s:
+step 15 found that a training step on the device costs its dispatches,
+some forty, each built and waited for, and not the trips to the host.
+Each is measured with bench/train before and after. The user was away
+when they were planned; their design choices were made by the author
+and are listed in the open questions for the user's review.</p>
+<ol>
+<li>
+<p><strong>Pipelines kept per device.</strong> std/gpu's <code>run</code> built a shader
+module, its two layouts and a compute pipeline for every dispatch
+and destroyed them after it (docs/gpu.md, step 4, left this for a
+benchmark). The device now keeps them, by the module's words, its
+entry point and its bindings, until it is dropped; nothing in the
+API changes. Test: a kernel run again builds nothing and another
+builds its own, each still computing what it did; std/gpu's and
+std/tensor/device's tests; bench/train before and after.</p>
+<p><em>Done.</em> <code>gpu.Device</code>'s core holds a map from a hash of a module's
+words, entry point and binding count to its <code>Pipe</code>: the shader
+module, the descriptor set layout, the pipeline layout and the
+pipeline, and the words, entry and count they were built from,
+which a hit is compared with, so that two modules never share one;
+a pipeline whose hash another's has is built, used and not kept.
+<code>run_spirv</code>, which every kernel's dispatch goes through, looks the
+pipeline up and builds it on a miss, destroying what it built if a
+call fails; the descriptor pool, command pool and fence are still a
+dispatch's own. The core destroys the pipelines before the device.
+A device stays in one task (a <code>ref mut</code>), so the map needs no lock.</p>
+<p>Tested by std/gpu's <code>a_device_keeps_the_pipelines_it_built</code>: a
+kernel run four times with different arguments builds its pipeline
+once, another kernel builds one more and keeps it, and every result
+is right; std/gpu and std/tensor/device pass under both backends
+and <code>-effects</code>, on a Radeon 8060S (RADV) here and on lavapipe in CI.</p>
+<p>bench/train on the Radeon, the milliseconds of a step, before and
+after, each build run in turn, twice, on a machine with a load
+average near 20 from other builds, so the spread is wide:</p>
+<table>
+<thead>
+<tr><th>batch</th><th>hidden</th><th>before</th><th>after</th></tr>
+</thead>
+<tbody>
+<tr><td>128</td><td>32</td><td>27 to 66</td><td>11 to 13</td></tr>
+<tr><td>1024</td><td>256</td><td>18 to 29</td><td>15</td></tr>
+<tr><td>4096</td><td>512</td><td>51 to 64</td><td>32 to 40</td></tr>
+<tr><td>3072</td><td>1024</td><td>46 to 55</td><td>36 to 47</td></tr>
+</tbody>
+</table>
+<p>The processor's times did not change, and the losses are the same.
+What remains of a dispatch is its descriptor pool, command pool,
+fence, the two small buffers of its status and arguments, and the
+wait; steps 19 and 21 take those.</p>
+</li>
+<li><strong>Result buffers reused.</strong> Each operation allocates its result
+with <code>vkAllocateMemory</code>, and each dispatch two small buffers more.
+A device keeps the buffers that were dropped, by size class, and
+hands them out again, zeroed where <code>zeroed</code> is asked for. Test:
+<code>allocated()</code> back to what it was once every tensor is dropped;
+buffers of each size class reused; std/gpu's and std/tensor/device's
+tests; bench/train.</li>
+<li>**<code>tanh</code> on the device.** <code>math.tanh_f32</code>, written as <code>exp_f32</code>
+is, faithful over every <code>f32</code> input, which <code>tensor.Tensor[f32]</code>'s
+<code>tanh</code> switches to, and a code of the map kernel, so that
+<code>device.Backend</code> sends only <code>concat</code>, <code>slice</code> and a softmax along
+another axis than the last to the host. Test: as step 13's, every
+input against libm's <code>f64</code> <code>tanh</code> rounded, a sample pinned, the
+edges; the device's bit for bit against the processor's.</li>
+<li><strong>Several dispatches in one submission.</strong> std/tensor/device records
+its operations into the device's open command buffer, with a
+barrier between each, and submits and waits only when the program
+reads a result, by <code>to_host</code> or a buffer's <code>read</code>, so that a
+training step is one wait, not forty. Test: a step's results bit
+for bit those of one dispatch at a time; an error of any dispatch
+reported at the read; bench/train.</li>
+</ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
 <ul>
+<li>
+<p><strong>Steps 18 to 21, decided while the user was away (#798).</strong> For the
+user's review; the steps change if an answer differs.</p>
+<ul>
+<li><em>Where the pipelines are kept</em>: in the device, for its life, and
+not in a cache a program builds and passes, nor on disk with
+Vulkan's pipeline cache, which would make a module's build at
+start-up cheaper and is left for later.</li>
+<li><em>Buffers</em>: reused by size class within a device, rather than one
+arena per training step that the program frees.</li>
+<li><em>The shape of step 21</em>: recording is implicit in std/tensor/device,
+flushed at a read, rather than an explicit <code>gpu.Batch</code> that the
+program opens and submits. An explicit form says where the waits
+are; the implicit one changes no program. This is the question
+docs/gpu.md lists as "Asynchrony", and it stays open for the user.</li>
+</ul>
+</li>
 <li>**<code>f16</code> arithmetic on the device.** Step 16 computes <code>f16</code> and
 <code>bf16</code> in <code>f32</code>, which every device can. <code>shaderFloat16</code> arithmetic
 where the device has it would be faster on some GPUs, with other
