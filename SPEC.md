@@ -2281,7 +2281,8 @@ function of another package, a builtin or a C function keeps the
 effect only when its declaration says `@noblock`, whatever its body
 does, so that a change to a dependency breaks its own package and not
 its users. A closure written in the body is part of the function's
-reach, called or not; what `s.start` starts is not. The drop of a
+reach, called or not, unless it is handed over (below); what `s.start`
+starts is not. The drop of a
 value the function owns is a call of its type's `drop`. A generic
 function is checked once, where it is written, so what it does with a
 `T` keeps an effect only when `T`'s bounds say so: the effects are
@@ -2295,7 +2296,20 @@ keeps what the interface declares on it, `@realtime fn run(...)`, and a
 type used as the interface must keep it in its method. A borrowed
 parameter of a plain `fn` type is transparent: a call of it keeps every
 effect, and each call of the function is checked with what it passes,
-since a borrowed function value cannot be stored (§2.9). A C function
+since a borrowed function value cannot be stored (§2.9). A closure
+written as the argument of an `own` parameter of plain `fn` type is
+handed over, and is not in the reach of the function that writes it:
+`ui.task(fn() => Loaded(r: web.get(url)))` in a `@noblock` function
+does not wait, the closure does, when it is run. What happens during
+the call is what the callee does, and a callee that calls a function
+value it owns, or passes it on to one that does, keeps no effect, so
+the caller keeps none either; only a callee that stores it keeps its
+own. This holds for a closure written at the call, given to a function
+or a method written in deox. A closure bound to a name first, one put
+into a field or a variant, sent or returned, and one given to a builtin
+or to a C function, stay in their writer's reach, as does making the
+closure: one that captures and outlives the call is boxed, which
+`@noalloc` refuses. A C function
 pointer type keeps what is written on it, `@noblock extern "c"
 fn(...)`: a call through a value of the type keeps those effects, a
 promise about C as a C function's declaration is, and a function
