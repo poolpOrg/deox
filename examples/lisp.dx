@@ -33,7 +33,7 @@ import "strings"
 fn show(v: borrow Value) -> string {
     return match v {
         Num(n)          => f"{n}"
-        Sym(s)          => s.copy()
+        Sym(s)          => s
         Bool(b)         => if b { "#t" } else { "#f" }
         Nil             => "()"
         Pair(_, _)      => {
