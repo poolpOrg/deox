@@ -22,7 +22,7 @@ fn main() {
     discard d - f                                   // ERROR "cannot subtract f64[m] and f64[kg*m/s**2]: the units differ by s**2/kg; - needs one unit on both sides"
     discard d < t                                   // ERROR "cannot compare f64[m] and f64[s]: the units differ by m/s; < needs one unit on both sides"
     discard d == 3.0 * s                            // ERROR "cannot compare f64[m] and untyped float[s]: the units differ by m/s; == needs one unit on both sides"
-    discard t as f64[m]                              // ERROR "cannot convert f64[s] to f64[m]: the units differ by s/m; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as f64 (docs/units.md)"
+    discard t as f64[m]                              // ERROR "cannot convert f64[s] to f64[m]: the units differ by s/m; a conversion keeps a unit or attaches one to a plain number, so strip it first, x as f64"
     discard d + n                                   // ERROR "mismatched types f64[m] and i64[m]; there are no implicit conversions, convert one side explicitly"
     discard d * n                                   // ERROR "mismatched types f64[m] and i64[m]; there are no implicit conversions, convert one side explicitly"
     discard n << n                                  // ERROR "a shift count has no unit, and this one is i64[m]; strip it with n as i64"

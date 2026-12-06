@@ -52,6 +52,8 @@ func ChapterPath(name string) string { return "docs/chapters/" + name + ".md" }
 // their page under docs/chapters/.
 const (
 	chapterArenas = "arenas"
+	chapterUnits  = "units"
+	chapterLayout = "layout"
 )
 
 // Config configures a check.
@@ -1919,7 +1921,7 @@ func (c *Checker) checkTypeArg(tp *types.TypeParam, arg types.Type, pos token.Po
 			}
 			c.errorf(pos, "gpu.Buffer[T] holds plain values: %s is not one; %s", arg, fix)
 		case marker == "floating" && types.HasUnit(arg):
-			c.errorf(pos, "%s%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s (docs/units.md)", asked, arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
+			c.chapterf(chapterUnits, pos, "%s%s does not satisfy floating: a number with a unit is not floating, as it is not numeric; strip the unit, x as %s", asked, arg, types.WithUnit(types.Underlying(arg).(*types.Basic), nil))
 		case marker == "floating":
 			c.errorf(pos, "%s%s does not satisfy floating: floating is f16, bf16, f32, f64 and the types declared over them; convert the argument, x as f64, or write a constant with a point, 3.0", asked, arg)
 		default:

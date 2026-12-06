@@ -3,7 +3,7 @@
 Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-Steps 1 to 3 of "How it would be built" are done; their *Done*
+Steps 1 to 4 of "How it would be built" are done; their *Done*
 paragraphs say what was built and how it is tested.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
@@ -189,6 +189,19 @@ Each step is one pull request, with its tests.
 4. **Units, and layout.** The two chapters, their errors moved to
    `chapterf`, the core's paragraphs on them moved out. Tests: as in
    step 2 and 3, for units.go, bits.go, layout.go and mmio.go.
+
+   *Done.* docs/chapters/units.md (declaring units, the arithmetic,
+   literals, `as` and `rescale`, unit parameters, and that a plain-number
+   library takes no unit) and docs/chapters/layout.md (`@bits`, `@wire`,
+   `@mmio`, and checked sizes and offsets), each with a program and the
+   errors a newcomer meets. The errors of units.go, and of bits.go,
+   layout.go, mmio.go and wire.go, which the plan had missed, 143 in
+   all, are made by `chapterf`, as are the unit mismatches of `+`, `-`
+   and the comparisons in expr.go and the units errors elsewhere that
+   pointed at docs/units.md. The core lists both chapters. Its
+   paragraph of attributes keeps naming `@bits`, `@wire` and `@mmio`,
+   since the closed-set test asks it to name every attribute; step 7
+   moves the rest.
 5. **Secrets, and SIMD.** The same for secret.go, ctinstr.go and
    simd.go.
 6. **Kernels, and effects.** The same for kernel.go, effects.go and

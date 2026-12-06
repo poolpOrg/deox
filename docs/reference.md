@@ -837,8 +837,8 @@ pub fn words(text: string) -> Map[string, int] {
 ```
 
 ```text test=reference/code/wordfreq/count
-ok   counts_repeats (1ms)
-ok   empty_text (1ms)
+ok   counts_repeats (2ms)
+ok   empty_text (2ms)
 ok: 2 passed
 ```
 
@@ -1172,3 +1172,8 @@ one of these features names its chapter.
 - [Arenas](chapters/arenas.md): values made together and released
   together, with no count and no collector, for trees and graphs that
   live and die at once.
+- [Binary layout](chapters/layout.md): `@bits`, `@wire` and `@mmio`
+  structs, whose layout is the declaration's, for hardware words,
+  network formats and device registers.
+- [Units of measure](chapters/units.md): numbers that carry a unit,
+  `f64[m/s]`, checked and then erased.
