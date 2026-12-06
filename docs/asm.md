@@ -1,14 +1,20 @@
 # Inline assembly: a design sketch
 
-Status: built. The five steps of "How it would be built" are done,
-and their *Done* paragraphs say what was built and how it is tested;
-the open questions at the end are not. It was written to find out
+Status: built for the 64-bit CPUs, and planned for the 32-bit ones.
+Steps 1 to 5 of "How it would be built" are done, and their *Done*
+paragraphs say what was built and how it is tested. Steps 6 to 10
+bring inline assembly to `linux/386`, `linux/arm`, `none/arm` and
+`none/riscv32` under both backends; they wait on the questions of
+"For the 32-bit CPUs" at the end. The other open questions there are
+not part of any step. It was written to find out
 whether deoxlang can let unsafe code write a few instructions in
 place, with every register it reads and writes named and typed, so
 that the checker knows what the block touches, both backends lower
 it, and `unsafe` still says where to look.
 
 Issue: [#64](https://github.com/poolpOrg/deox/issues/64).
+
+The 32-bit CPUs are [#736](https://github.com/poolpOrg/deox/issues/736).
 
 ## Why
 
@@ -506,7 +512,146 @@ Each step stands alone, with its own test:
    riscv64; and by testdata/asmtrap.dx's `ebreak`, which `TestAsmTrap`
    runs where the host is riscv64.
 
+Steps 6 to 10 bring the 32-bit CPUs that docs/targets.md and
+docs/microcontrollers.md build for: `linux/386` (i686 with SSE2),
+`linux/arm` (ARMv7-A with VFPv3-D16, in Thumb-2), `none/arm` (the
+Cortex-M4, and the boards `cortexm33` and `cortexm0p`) and
+`none/riscv32` (`rv32imac`, and the ESP32 chips). Every 32-bit target
+builds with both backends already (docs/microcontrollers.md, steps 1
+to 3), and the lowering of steps 2, 3 and 5 is written once for both
+(`asmPlan`), so each step below takes an architecture through both
+backends at once. They follow the answers to "For the 32-bit CPUs",
+below; each step names the answer it depends on.
+
+6. **The checker for the 32-bit CPUs.** internal/checker/asm.go gains
+   the blocks `386`, `arm` and `riscv32` (questions 1 to 3), each
+   with its register table, the registers no block may name
+   (question 5), its float classes where the target has a
+   floating-point unit (question 6), and a `reg` of 32 bits. A 64-bit
+   operand in a 32-bit `reg` is refused with the edit that splits it,
+   and the error names `int` and `size` in particular, since they are
+   64 bits on every target and a block written for amd64 passes them
+   (question 4). `{x}` prints a register in the width of `x`'s type
+   on `386`, `eax`, `ax` or `al`, through `{x:e}`, `{x:x}` and
+   `{x:l}`; `arm` and `riscv32` have no width to print. Both backends
+   refuse a 32-bit block with a message that names step 7, 8 or 9.
+   Tests: err/asm.dx gains each new error (a named register, a 64-bit
+   operand, a float class on a core with no floating-point unit, an
+   `arm` register alias); ok/asm.dx gains a block for each new
+   architecture; `TestAsmTargets` checks it for `linux/386`,
+   `linux/arm`, `none/arm`, `none-cortexm33/arm`, `none-cortexm0p/arm`
+   and `none/riscv32`, and that a target with no block of its own
+   still gets the error that says what to add; the formatter's golden
+   pair and the tree-sitter corpus take the new block names.
+7. **`linux/386`, both backends.** The lowering takes the `386` block
+   as it takes the `amd64` one: Intel syntax (`-masm=intel` on the
+   unit, `inteldialect` in the IR), the flags clobbered as on amd64,
+   and no red zone, which the i386 psABI does not have. Test:
+   internal/cgen/testdata/inlineasm.dx gains a `386` block in every
+   function, in 32-bit registers: a `u64` passes as two halves where
+   the function takes one (`swap64`, `add64`, `mulhi`), and `machine`
+   reads `cpuid`'s vendor, saving `ebx` by hand if question 5 refuses
+   it. `TestCrossBuildRuns` already builds and runs the program for
+   `linux/386` with both backends; the output must equal the host's.
+   `TestAsmLowering`, `TestAsmLLVMLowering` and `TestAsmInIR` gain the
+   C and the IR for `386`, `TestAsmCompilers` builds it with each of
+   gcc and clang that is installed, and testdata/asmtrap.dx's `ud2`
+   runs in `TestAsmTrap` for `linux/386`.
+8. **`linux/arm`, both backends.** The `arm` block is written in the
+   unified syntax, which assembles as Thumb or as Arm. The C unit for
+   `linux/arm` is Thumb-2 (`-mthumb`), and the step checks that the
+   LLVM backend's code is in the same state, so that a block means
+   the same under both. Explicit registers by their names `r0` to
+   `r12`, `s0` to `s31` and `d0` to `d15`; the flags are `~{cpsr}`
+   in the IR and `"cc"` in C. Test: inlineasm.dx gains an `arm`
+   block in every function (`rev`, `clz`, the `adds`/`adc` pair for a
+   `u64`, `umull` for `mulhi`, `vadd.f64` and `vadd.f32`). `machine`
+   has no identification register to read from user mode on armv7,
+   and returns true. `TestCrossBuildRuns` runs it under
+   qemu-arm with both backends, against the host's output; the
+   lowering tests and `TestAsmCompilers` gain `arm`, and asmtrap.dx's
+   `udf #0` runs in `TestAsmTrap`.
+9. **The Cortex-Ms and `none/riscv32`, both backends.** `none/arm`
+   takes the `arm` block of step 8 for each core (question 2), and the
+   float classes the core has: `s0` to `s31` for f32 on the M4 and the
+   M33, none on the M0+, where a block in the classes refused by step
+   6 never reaches the backend. ARMv6-M has no `clz`, no `umull` and
+   only the registers `r0` to `r7` for most instructions, so the
+   program's blocks for the M0+ loop instead, as the riscv64 ones do
+   for Zbb. `none/riscv32` takes a `riscv32` block: the riscv64 rules
+   on 32-bit registers, and no `freg`, since `rv32imac` has soft
+   floats. Test: inlineasm.dx, with its `arm` and `riscv32` blocks,
+   built by both backends for each core and for `none/riscv32`, prints
+   what the host prints, under `qemu-arm -cpu cortex-m4`, `cortex-m33`
+   and `cortex-m0` and under `qemu-riscv32`, as `TestArmAtomics` runs
+   atomics.dx; the M0+'s run needs libgcc's division, so it is CI's.
+   `TestFreestanding` gains the program for each `none` case.
+10. **A firmware block, and the persona page.** The Cortex-M and
+    RISC-V firmware of docs/microcontrollers.md, step 4, reads a
+    register that no store reaches: blink.dx gains a function that
+    reads `PRIMASK` with `mrs` on the Cortex-Ms and `mstatus` with
+    `csrr` on the C3, and masks interrupts around its count with
+    `cpsid i` and `cpsie i`, or `csrci` and `csrsi`. Test:
+    `TestCortexMBlink` and `TestRV32VirtBlink` run it on
+    `qemu-system-arm` (`mps2-an505`, `microbit`) and
+    `qemu-system-riscv32 -M virt`, under both backends, and it must
+    print the mask it set. This step sets the status above to built
+    and updates the system persona's "not yet a fit if" line in
+    htdocs/personas.html (`#system-not-yet`), which names this gap.
+
 ## Open questions
+
+### For the 32-bit CPUs
+
+Steps 6 to 10 wait on these. Each has the answer the steps above are
+written for, then what else could be done.
+
+1. **The block names.** `386`, `arm` and `riscv32`: the words of the
+   file suffixes and of `@build` (SPEC §8.5), so that a file
+   `cpu_386.dx` holds a `386` block. The parser takes the number `386`
+   as a block's name. Else `x86` or `i386`, which reads as a word and
+   is what Rust and LLVM call it.
+2. **One `arm` block for every 32-bit Arm.** `linux/arm` is ARMv7-A
+   in Thumb-2, the M4 and the M33 are Thumb-2, and the M0+ is ARMv6-M,
+   a subset of Thumb. `@build` cannot tell the cores apart (a board's
+   program is `none/arm`'s), so one `arm` block is written for all of
+   them, in Thumb's unified syntax, and an instruction the core lacks
+   is the assembler's error, which the driver passes on with the core
+   named. Else a block per core inside the `arm` one, which would also
+   need `@build` to see the board.
+3. **`riscv32` apart from `riscv64`.** Separate blocks, as the
+   suffixes are: the registers have the same names, and the
+   instructions that load and store a register (`lw`, `ld`) do not.
+   Else one `riscv` block for both, which would need a placeholder
+   for the word's width.
+4. **64-bit operands on a 32-bit CPU.** A `u64`, an `i64`, an `int`,
+   a `size` or an `offset` does not fit a 32-bit `reg`, and is refused
+   with the edit that passes two `u32` halves, as a `u128` is refused
+   on a 64-bit CPU. Else a register pair, which gcc and LLVM have on
+   both (x86's `edx:eax`, Arm's `%Q` and `%R` of a 64-bit operand)
+   and which would need a rule for which half a placeholder names.
+5. **Registers no block may name.** LLVM's reservations, settled in
+   the step that compiles each architecture with a test, as step 2
+   settled `rbx` and `x19`. On `386`: `esp`, `ebp`, `esi`, which LLVM
+   keeps as a base pointer, and likely `ebx`, which position-
+   independent code keeps for the global offset table; `cpuid` then
+   saves `ebx` by hand. On `arm`: `sp`, `pc`, `lr` as an input, `r7`,
+   Thumb's frame pointer, `r6`, LLVM's base pointer, and `r9`, the
+   platform's register. On `riscv32`: those of `riscv64`.
+6. **Float classes where the core has a floating-point unit.**
+   `xmm_reg` on `386` (SSE2, `xmm0` to `xmm7`); `dreg` for an `f64`
+   and `sreg` for an `f32` on `linux/arm` (VFPv3-D16); `sreg` alone on
+   the M4 and the M33, whose units are single-precision; none on the
+   M0+ or on `rv32imac`, which have soft floats.
+7. **How the steps are tested.** As above: `TestCrossBuildRuns` for
+   the two Linux targets, under qemu-i386 and qemu-arm; the
+   user-mode runs of `TestArmAtomics` for each Cortex-M core and
+   qemu-riscv32 for `none/riscv32`; and, in step 10, the firmware on
+   qemu-system's machines that `TestCortexMBlink` and
+   `TestRV32VirtBlink` use. The M0+ runs that need the bare-metal
+   libgcc are CI's. Nothing new to install.
+
+### The rest
 
 - **Whole functions in assembly.** A context switch, an interrupt
   entry or a boot stub owns the stack and the frame, which a block
