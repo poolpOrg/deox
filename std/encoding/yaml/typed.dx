@@ -242,20 +242,20 @@ fn kind(v: Value) -> string {
     }
 }
 
-fn wrong(path: string, line: size, v: Value, want: string) -> Error {
+fn wrong(path: string, line: int, v: Value, want: string) -> Error {
     return Mismatch(path: path.copy(), line: line, msg: f"is {kind(v)} where {want} was wanted")
 }
 
 // The error e, met at path inside a key on line: the line the inner key
 // is on when known, else line.
-fn within(path: string, line: size, e: own Error) -> Error {
+fn within(path: string, line: int, e: own Error) -> Error {
     return match own e {
         Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
         other                    => other
     }
 }
 
-fn present(raw: Value?, path: string, line: size) -> Value! {
+fn present(raw: Value?, path: string, line: int) -> Value! {
     if path == "-" { return Err(Mismatch(path: "-", line: 0, msg: "is a field left out by its yaml tag, and only an Option or a List can be decoded without a key")) }
     return match raw {
         Some(x) => Ok(x.copy())
@@ -263,7 +263,7 @@ fn present(raw: Value?, path: string, line: size) -> Value! {
     }
 }
 
-fn elements(raw: Value?, path: string, line: size) -> List[Value]! {
+fn elements(raw: Value?, path: string, line: int) -> List[Value]! {
     return match raw {
         None    => Ok(List[Value]())
         Some(x) => match x {
@@ -273,7 +273,7 @@ fn elements(raw: Value?, path: string, line: size) -> List[Value]! {
     }
 }
 
-fn want_i64(raw: Value?, path: string, line: size) -> i64! {
+fn want_i64(raw: Value?, path: string, line: int) -> i64! {
     let x = present(raw, path, line)?
     return match x {
         Int(n) => Ok(n)
@@ -281,12 +281,12 @@ fn want_i64(raw: Value?, path: string, line: size) -> i64! {
     }
 }
 
-fn want_int(raw: Value?, path: string, line: size) -> int! {
+fn want_int(raw: Value?, path: string, line: int) -> int! {
     let n = want_i64(raw, path, line)?
     return Ok(n as int)
 }
 
-fn want_f64(raw: Value?, path: string, line: size) -> f64! {
+fn want_f64(raw: Value?, path: string, line: int) -> f64! {
     let x = present(raw, path, line)?
     return match x.as_float() {
         Some(f) => Ok(f)
@@ -297,7 +297,7 @@ fn want_f64(raw: Value?, path: string, line: size) -> f64! {
     }
 }
 
-fn want_bool(raw: Value?, path: string, line: size) -> bool! {
+fn want_bool(raw: Value?, path: string, line: int) -> bool! {
     let x = present(raw, path, line)?
     return match x {
         Bool(b) => Ok(b)
@@ -305,7 +305,7 @@ fn want_bool(raw: Value?, path: string, line: size) -> bool! {
     }
 }
 
-fn want_string(raw: Value?, path: string, line: size) -> string! {
+fn want_string(raw: Value?, path: string, line: int) -> string! {
     let x = present(raw, path, line)?
     return match x {
         String(s) => Ok(s.copy())

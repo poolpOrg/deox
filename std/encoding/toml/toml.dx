@@ -46,13 +46,13 @@ pub enum Value {
 pub struct Table {
     names: List[string]
     vals: List[Value]
-    lines: List[size]
-    index: Map[string, size]
+    lines: List[int]
+    index: Map[string, int]
 }
 
 /// An empty Table.
 pub fn table() -> Table {
-    return Table{ names: List[string](), vals: List[Value](), lines: List[size](), index: Map[string, size]() }
+    return Table{ names: List[string](), vals: List[Value](), lines: List[int](), index: Map[string, int]() }
 }
 
 /// Sets key to v: in its place when the table has it, else last.
@@ -79,7 +79,7 @@ pub fn (t: Table) get(key: string) -> borrow Value? {
 }
 
 /// The number of keys.
-pub fn (t: Table) len() -> size {
+pub fn (t: Table) len() -> int {
     return t.names.len()
 }
 
@@ -90,7 +90,7 @@ pub fn (t: Table) keys() -> List[string] {
 
 /// The line of the document that defines key, from 1; 0 when the table
 /// was not parsed or has no such key.
-pub fn (t: Table) line(key: string) -> size {
+pub fn (t: Table) line(key: string) -> int {
     return match t.index.get(key) {
         Some(i) => t.lines.get(i) or 0
         None    => 0
@@ -123,14 +123,14 @@ pub struct Datetime {
 pub enum Error {
     /// What was wrong, and where it was noticed: the line and the column
     /// from 1, the column in characters, and the byte offset.
-    Syntax(line: size, column: size, at: size, msg: string)
+    Syntax(line: int, column: int, at: int, msg: string)
     /// An array or a table at that place would be nested deeper than
     /// limit.
-    TooDeep(line: size, column: size, at: size, limit: size)
+    TooDeep(line: int, column: int, at: int, limit: int)
     /// The text is TOML, and not of the type decode wants: the path of
     /// the key, "servers[1].port", the line it is defined on (0 when not
     /// known), and what is wrong.
-    Mismatch(path: string, line: size, msg: string)
+    Mismatch(path: string, line: int, msg: string)
 }
 
 /// The error as one line: "toml: line 3, column 7: MSG".
@@ -154,7 +154,7 @@ pub fn (v: Value) get(key: string) -> borrow Value? {
 }
 
 /// The element of an Array, or None for anything else.
-pub fn (v: Value) at(i: size) -> borrow Value? {
+pub fn (v: Value) at(i: int) -> borrow Value? {
     return match v {
         Array(xs) => xs.get(i)
         _         => None
@@ -162,7 +162,7 @@ pub fn (v: Value) at(i: size) -> borrow Value? {
 }
 
 /// The number of elements or keys; 0 for anything else.
-pub fn (v: Value) len() -> size {
+pub fn (v: Value) len() -> int {
     return match v {
         Array(xs) => xs.len()
         Table(t)  => t.len()
@@ -217,9 +217,9 @@ pub fn (v: Value) as_datetime() -> Datetime? {
 
 // The line and the column, from 1, of the byte at, the column in
 // characters.
-fn place(s: string, at: size) -> (size, size) {
-    let mut line: size = 1
-    let mut col: size = 1
+fn place(s: string, at: int) -> (int, int) {
+    let mut line: int = 1
+    let mut col: int = 1
     let end = if at < s.len() { at } else { s.len() }
     for i in 0..end {
         let b = s[i]
@@ -233,12 +233,12 @@ fn place(s: string, at: size) -> (size, size) {
     return (line, col)
 }
 
-fn fail[T](s: string, at: size, msg: string) -> T! {
+fn fail[T](s: string, at: int, msg: string) -> T! {
     let (line, col) = place(s, at)
     return Err(Syntax(line: line, column: col, at: at, msg: msg.copy()))
 }
 
-fn too_deep[T](s: string, at: size) -> T! {
+fn too_deep[T](s: string, at: int) -> T! {
     let (line, col) = place(s, at)
     return Err(TooDeep(line: line, column: col, at: at, limit: max_depth))
 }
@@ -247,7 +247,7 @@ fn too_deep[T](s: string, at: size) -> T! {
 /// document itself counting as 0. Far more than configuration has, and
 /// shallow enough for the recursion that drops, copies and encodes a
 /// Value.
-pub let max_depth: size = 128
+pub let max_depth: int = 128
 
 // ---------------------------------------------------------------------
 // The document as it is read: a tree of nodes in a list, which a key
@@ -274,18 +274,18 @@ struct Node {
     how: int
     leaf: Value
     names: List[string]
-    kids: List[size]
-    index: Map[string, size]
-    line: size
-    depth: size
+    kids: List[int]
+    index: Map[string, int]
+    line: int
+    depth: int
 }
 
-fn new_node(nodes: mut List[Node], how: int, line: size, depth: size) -> size {
-    nodes.push(Node{ how: how, leaf: Value.Bool(false), names: List[string](), kids: List[size](), index: Map[string, size](), line: line, depth: depth })
+fn new_node(nodes: mut List[Node], how: int, line: int, depth: int) -> int {
+    nodes.push(Node{ how: how, leaf: Value.Bool(false), names: List[string](), kids: List[int](), index: Map[string, int](), line: line, depth: depth })
     return nodes.len() - 1
 }
 
-fn child(nodes: List[Node], t: size, key: string) -> size? {
+fn child(nodes: List[Node], t: int, key: string) -> int? {
     let n = nodes.get(t) or return None
     return match n.index.get(key) {
         Some(j) => n.kids.get(j)
@@ -293,35 +293,35 @@ fn child(nodes: List[Node], t: size, key: string) -> size? {
     }
 }
 
-fn add_child(nodes: mut List[Node], t: size, key: string, kid: size) {
+fn add_child(nodes: mut List[Node], t: int, key: string, kid: int) {
     let n = nodes[t].names.len()
     nodes[t].index.insert(key.copy(), n)
     nodes[t].names.push(key.copy())
     nodes[t].kids.push(kid)
 }
 
-fn how_of(nodes: List[Node], i: size) -> int {
+fn how_of(nodes: List[Node], i: int) -> int {
     return match nodes.get(i) {
         Some(n) => n.how
         None    => n_scalar
     }
 }
 
-fn depth_of(nodes: List[Node], i: size) -> size {
+fn depth_of(nodes: List[Node], i: int) -> int {
     return match nodes.get(i) {
         Some(n) => n.depth
         None    => 0
     }
 }
 
-fn line_of(nodes: List[Node], i: size) -> size {
+fn line_of(nodes: List[Node], i: int) -> int {
     return match nodes.get(i) {
         Some(n) => n.line
         None    => 0
     }
 }
 
-fn last_kid(nodes: List[Node], i: size) -> size {
+fn last_kid(nodes: List[Node], i: int) -> int {
     let n = nodes.get(i) or return 0
     return n.kids.get(n.kids.len() - 1) or 0
 }
@@ -340,18 +340,18 @@ fn is_table(how: int) -> bool {
 }
 
 // An inline table is closed once written: so is every table in it.
-fn close(nodes: mut List[Node], i: size) {
+fn close(nodes: mut List[Node], i: int) {
     let how = how_of(nodes, i)
     if how == n_scalar { return }
     if is_table(how) { nodes[i].how = n_inline }
     let kids = match nodes.get(i) {
         Some(n) => n.kids.copy()
-        None    => List[size]()
+        None    => List[int]()
     }
     for k in kids { close(&nodes, k) }
 }
 
-fn to_value(nodes: List[Node], i: size) -> Value {
+fn to_value(nodes: List[Node], i: int) -> Value {
     let n = nodes.get(i) or return Value.Bool(false)
     if n.how == n_scalar { return n.leaf.copy() }
     if n.how == n_aot || n.how == n_static {
@@ -378,7 +378,7 @@ fn is_ws(b: u8) -> bool {
     return b == ' ' || b == '\t'
 }
 
-fn skip_ws(s: string, pos: mut size) {
+fn skip_ws(s: string, pos: mut int) {
     while pos < s.len() && is_ws(s[pos]) { pos += 1 }
 }
 
@@ -398,14 +398,14 @@ fn is_control(b: u8) -> bool {
 }
 
 // A newline at pos, LF or CRLF: its length, or 0.
-fn newline_at(s: string, pos: size) -> size {
+fn newline_at(s: string, pos: int) -> int {
     if pos < s.len() && s[pos] == '\n' { return 1 }
     if pos + 1 < s.len() && s[pos] == '\r' && s[pos + 1] == '\n' { return 2 }
     return 0
 }
 
 // A comment from its #, up to the newline that ends it.
-fn skip_comment(s: string, pos: mut size) -> ()! {
+fn skip_comment(s: string, pos: mut int) -> ()! {
     pos += 1
     while pos < s.len() && s[pos] != '\n' {
         if s[pos] == '\r' && newline_at(s, pos) == 2 { return Ok }
@@ -417,7 +417,7 @@ fn skip_comment(s: string, pos: mut size) -> ()! {
 
 // White space, an optional comment, and the end of the line or of the
 // text: what must follow a key's value and a header.
-fn end_of_line(s: string, pos: mut size) -> ()! {
+fn end_of_line(s: string, pos: mut int) -> ()! {
     skip_ws(s, &pos)
     if pos < s.len() && s[pos] == '#' { skip_comment(s, &pos)? }
     if pos >= s.len() { return Ok }
@@ -429,7 +429,7 @@ fn end_of_line(s: string, pos: mut size) -> ()! {
 
 // White space, newlines and comments, as an array may have between its
 // elements.
-fn skip_wsnc(s: string, pos: mut size) -> ()! {
+fn skip_wsnc(s: string, pos: mut int) -> ()! {
     loop {
         skip_ws(s, &pos)
         if pos >= s.len() { return Ok }
@@ -472,7 +472,7 @@ fn push_utf8(sb: mut string, code: int) {
 // Strings
 
 // An escape after its backslash, in a basic string.
-fn escape(s: string, pos: mut size, sb: mut string) -> ()! {
+fn escape(s: string, pos: mut int, sb: mut string) -> ()! {
     if pos >= s.len() { return fail(s, pos, "a string is not closed") }
     let e = s[pos]
     pos += 1
@@ -484,7 +484,7 @@ fn escape(s: string, pos: mut size, sb: mut string) -> ()! {
     else if e == '"' { sb.push_byte('"') }
     else if e == '\\' { sb.push_byte('\\') }
     else if e == 'u' || e == 'U' {
-        let n: size = if e == 'u' { 4 } else { 8 }
+        let n: int = if e == 'u' { 4 } else { 8 }
         if pos + n > s.len() { return fail(s, pos - 2, f"a \\{e as rune} escape needs {n} hex digits") }
         let mut code = 0
         for k in 0..n {
@@ -500,7 +500,7 @@ fn escape(s: string, pos: mut size, sb: mut string) -> ()! {
     return Ok
 }
 
-fn basic_string(s: string, pos: mut size) -> string! {
+fn basic_string(s: string, pos: mut int) -> string! {
     let start = pos
     pos += 1
     let mut sb = ""
@@ -522,7 +522,7 @@ fn basic_string(s: string, pos: mut size) -> string! {
     }
 }
 
-fn literal_string(s: string, pos: mut size) -> string! {
+fn literal_string(s: string, pos: mut int) -> string! {
     let start = pos
     pos += 1
     let from = pos
@@ -540,13 +540,13 @@ fn literal_string(s: string, pos: mut size) -> string! {
 
 // The quotes at the end of a multi-line string, q of them at pos, three
 // or more: three close it, and up to two more before them are content.
-fn closing_quotes(s: string, pos: size, q: u8) -> size {
-    let mut n: size = 0
+fn closing_quotes(s: string, pos: int, q: u8) -> int {
+    let mut n: int = 0
     while pos + n < s.len() && s[pos + n] == q { n += 1 }
     return n
 }
 
-fn multi_basic(s: string, pos: mut size) -> string! {
+fn multi_basic(s: string, pos: mut int) -> string! {
     let start = pos
     pos += 3
     pos += newline_at(s, pos)
@@ -597,7 +597,7 @@ fn multi_basic(s: string, pos: mut size) -> string! {
     }
 }
 
-fn multi_literal(s: string, pos: mut size) -> string! {
+fn multi_literal(s: string, pos: mut int) -> string! {
     let start = pos
     pos += 3
     pos += newline_at(s, pos)
@@ -633,7 +633,7 @@ fn multi_literal(s: string, pos: mut size) -> string! {
 // Keys
 
 // One part of a key: bare, or a basic or a literal string on one line.
-fn simple_key(s: string, pos: mut size) -> string! {
+fn simple_key(s: string, pos: mut int) -> string! {
     if pos >= s.len() { return fail(s, pos, "expected a key") }
     let c = s[pos]
     if c == '"' {
@@ -651,7 +651,7 @@ fn simple_key(s: string, pos: mut size) -> string! {
 }
 
 // A key, its parts joined by dots, with white space around the dots.
-fn key(s: string, pos: mut size) -> List[string]! {
+fn key(s: string, pos: mut int) -> List[string]! {
     let mut parts = List[string]()
     loop {
         skip_ws(s, &pos)
@@ -679,7 +679,7 @@ fn dotted(parts: List[string]) -> string {
 
 // The digits in base from pos to end, at least one, with each
 // underscore between two of them; the digits, without the underscores.
-fn digits(s: string, from: size, end: size, base: int) -> string? {
+fn digits(s: string, from: int, end: int, base: int) -> string? {
     if from >= end { return None }
     let mut sb = ""
     let mut i = from
@@ -703,7 +703,7 @@ fn is_digit_of(b: u8, base: int) -> bool {
 }
 
 // An integer or a float, the token from pos to end.
-fn number(s: string, start: size, end: size) -> Value! {
+fn number(s: string, start: int, end: int) -> Value! {
     let tok = s[start..end].copy()
     if tok == "inf" || tok == "+inf" { return Ok(Float(1.0 / 0.0)) }
     if tok == "-inf" { return Ok(Float(-1.0 / 0.0)) }
@@ -757,7 +757,7 @@ fn number(s: string, start: size, end: size) -> Value! {
 }
 
 // n digits at pos, as a number, or -1.
-fn fixed(s: string, pos: size, n: size) -> int {
+fn fixed(s: string, pos: int, n: int) -> int {
     if pos + n > s.len() { return -1 }
     let mut v = 0
     for k in 0..n {
@@ -768,7 +768,7 @@ fn fixed(s: string, pos: size, n: size) -> int {
 }
 
 // HH:MM:SS with an optional fraction, into d.
-fn time_part(s: string, pos: mut size, d: mut time.Date) -> ()! {
+fn time_part(s: string, pos: mut int, d: mut time.Date) -> ()! {
     let start = pos
     let h = fixed(s, pos, 2)
     if h < 0 || pos + 2 >= s.len() || s[pos + 2] != ':' { return fail(s, start, "a time is HH:MM:SS") }
@@ -802,7 +802,7 @@ fn time_part(s: string, pos: mut size, d: mut time.Date) -> ()! {
 }
 
 // A date, a date and a time, or either with an offset, at pos.
-fn datetime(s: string, pos: mut size) -> Value! {
+fn datetime(s: string, pos: mut int) -> Value! {
     let start = pos
     let mut d = time.Date{ year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0, nanos: 0, offset: 0 }
     if fixed(s, pos, 2) >= 0 && pos + 2 < s.len() && s[pos + 2] == ':' {
@@ -842,7 +842,7 @@ fn datetime(s: string, pos: mut size) -> Value! {
 
 // Whether what starts at pos is a date or a time: four digits and a
 // dash, or two and a colon.
-fn is_datetime(s: string, pos: size) -> bool {
+fn is_datetime(s: string, pos: int) -> bool {
     if fixed(s, pos, 4) >= 0 && pos + 4 < s.len() && s[pos + 4] == '-' { return true }
     return fixed(s, pos, 2) >= 0 && pos + 2 < s.len() && s[pos + 2] == ':'
 }
@@ -850,7 +850,7 @@ fn is_datetime(s: string, pos: size) -> bool {
 // ---------------------------------------------------------------------
 // Values
 
-fn scalar(s: string, pos: mut size) -> Value! {
+fn scalar(s: string, pos: mut int) -> Value! {
     let c = s[pos]
     if c == '"' {
         if pos + 2 < s.len() && s[pos + 1] == '"' && s[pos + 2] == '"' { return Ok(String(multi_basic(s, &pos)?)) }
@@ -877,7 +877,7 @@ fn scalar(s: string, pos: mut size) -> Value! {
 }
 
 // A value at pos, as a new node at depth.
-fn value(s: string, pos: mut size, nodes: mut List[Node], depth: size) -> size! {
+fn value(s: string, pos: mut int, nodes: mut List[Node], depth: int) -> int! {
     if pos >= s.len() { return fail(s, pos, "expected a value") }
     let (line, _) = place(s, pos)
     let c = s[pos]
@@ -939,7 +939,7 @@ fn value(s: string, pos: mut size, nodes: mut List[Node], depth: size) -> size! 
 }
 
 // key = value, into the table t.
-fn keyval(s: string, pos: mut size, nodes: mut List[Node], t: size) -> ()! {
+fn keyval(s: string, pos: mut int, nodes: mut List[Node], t: int) -> ()! {
     let at = pos
     let parts = key(s, &pos)?
     if pos >= s.len() || s[pos] != '=' { return fail(s, pos, "expected = after the key") }
@@ -982,7 +982,7 @@ fn keyval(s: string, pos: mut size, nodes: mut List[Node], t: size) -> ()! {
 
 // A header, [a.b] or [[a.b]], from its first bracket: the table that
 // the lines after it go into.
-fn header(s: string, pos: mut size, nodes: mut List[Node]) -> size! {
+fn header(s: string, pos: mut int, nodes: mut List[Node]) -> int! {
     let at = pos
     let (line, _) = place(s, at)
     let aot = pos + 1 < s.len() && s[pos + 1] == '['
@@ -996,7 +996,7 @@ fn header(s: string, pos: mut size, nodes: mut List[Node]) -> size! {
         pos += 1
     }
     end_of_line(s, &pos)?
-    let mut cur: size = 0
+    let mut cur: int = 0
     for i in 0..parts.len() - 1 {
         let k = parts.get(i) or ""
         match child(nodes, cur, k) {
@@ -1057,8 +1057,8 @@ fn header(s: string, pos: mut size, nodes: mut List[Node]) -> size! {
 
 // The whole text must be UTF-8: the offset of the first byte that is
 // part of no sequence, or None.
-fn bad_utf8(s: string) -> size? {
-    let mut i: size = 0
+fn bad_utf8(s: string) -> int? {
+    let mut i: int = 0
     while i < s.len() {
         if s[i] < 0x80 {
             i += 1
@@ -1077,8 +1077,8 @@ pub fn parse(s: string) -> Value! {
     if let Some(at) = bad_utf8(s) { return fail(s, at, "the text is not UTF-8") }
     let mut nodes = List[Node]()
     discard new_node(&nodes, n_header, 1, 0)
-    let mut cur: size = 0
-    let mut pos: size = 0
+    let mut cur: int = 0
+    let mut pos: int = 0
     loop {
         skip_ws(s, &pos)
         if pos >= s.len() { break }
@@ -1105,7 +1105,7 @@ pub fn parse(s: string) -> Value! {
 }
 
 // The first n parts of a key.
-fn prefix(parts: List[string], n: size) -> List[string] {
+fn prefix(parts: List[string], n: int) -> List[string] {
     let mut out = List[string]()
     for i in 0..n { out.push((parts.get(i) or "").copy()) }
     return out

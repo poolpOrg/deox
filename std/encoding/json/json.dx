@@ -57,10 +57,10 @@ pub enum Value {
 /// Why a text is not JSON, or not JSON this parser will take.
 pub enum Error {
     /// What was wrong and the byte offset in the text where it was noticed.
-    Syntax(at: size, msg: string)
+    Syntax(at: int, msg: string)
     /// The array or object opening at byte at would be nested deeper than
     /// limit, counting the outermost as 1.
-    TooDeep(at: size, limit: size)
+    TooDeep(at: int, limit: int)
     /// The text is JSON, and not of the type decode was asked for: what
     /// is wrong with the member at path, "at.y", "tags[2]", or "" for
     /// the value itself.
@@ -85,7 +85,7 @@ pub fn (v: Value) get(key: string) -> borrow Value? {
 }
 
 /// The element of an array, or None for anything else.
-pub fn (v: Value) at(i: size) -> borrow Value? {
+pub fn (v: Value) at(i: int) -> borrow Value? {
     return match v {
         Array(xs) => xs.get(i)
         _         => None
@@ -93,7 +93,7 @@ pub fn (v: Value) at(i: size) -> borrow Value? {
 }
 
 /// The number of elements or members; 0 for anything else.
-pub fn (v: Value) len() -> size {
+pub fn (v: Value) len() -> int {
     return match v {
         Array(xs) => xs.len()
         Object(m) => m.len()
@@ -143,15 +143,15 @@ fn is_space(b: u8) -> bool {
     return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
-fn skip_space(s: string, pos: mut size) {
+fn skip_space(s: string, pos: mut int) {
     while pos < s.len() && is_space(s[pos]) { pos += 1 }
 }
 
-fn fail[T](at: size, msg: string) -> T! {
+fn fail[T](at: int, msg: string) -> T! {
     return Err(Syntax(at: at, msg: msg.copy()))
 }
 
-fn expect(s: string, pos: mut size, word: string) -> ()! {
+fn expect(s: string, pos: mut int, word: string) -> ()! {
     if pos + word.len() <= s.len() && s[pos..pos + word.len()] == word {
         pos += word.len()
         return Ok
@@ -184,10 +184,10 @@ fn push_utf8(sb: mut string, code: int) {
     }
 }
 
-fn parse_hex4(s: string, pos: mut size) -> int! {
+fn parse_hex4(s: string, pos: mut int) -> int! {
     if pos + 4 > s.len() { return fail(pos, "truncated \\u escape") }
     let mut code = 0
-    for k in 0..4 as size {
+    for k in 0..4 as int {
         let d = hex_digit(s[pos + k])
         if d < 0 { return fail(pos + k, "bad hex digit in \\u escape") }
         code = code * 16 + d
@@ -196,7 +196,7 @@ fn parse_hex4(s: string, pos: mut size) -> int! {
     return Ok(code)
 }
 
-fn parse_string(s: string, pos: mut size) -> string! {
+fn parse_string(s: string, pos: mut int) -> string! {
     pos += 1
     let mut sb = ""
     loop {
@@ -258,7 +258,7 @@ fn is_digit(b: u8) -> bool {
     return b >= '0' && b <= '9'
 }
 
-fn parse_number(s: string, pos: mut size) -> Value! {
+fn parse_number(s: string, pos: mut int) -> Value! {
     let start = pos
     if pos < s.len() && s[pos] == '-' { pos += 1 }
     if pos >= s.len() || !is_digit(s[pos]) { return fail(pos, "expected a digit") }
@@ -299,7 +299,7 @@ struct Open {
 }
 
 // The key of an object's member and the colon after it.
-fn parse_key(s: string, pos: mut size) -> string! {
+fn parse_key(s: string, pos: mut int) -> string! {
     skip_space(s, &pos)
     if pos >= s.len() || s[pos] != '"' { return fail(pos, "expected a string key") }
     let key = parse_string(s, &pos)?
@@ -309,7 +309,7 @@ fn parse_key(s: string, pos: mut size) -> string! {
 }
 
 // A value that is not an array or an object, starting at pos.
-fn parse_scalar(s: string, pos: mut size) -> Value! {
+fn parse_scalar(s: string, pos: mut int) -> Value! {
     let c = s[pos]
     if c == '"' {
         let str = parse_string(s, &pos)?
@@ -335,7 +335,7 @@ fn parse_scalar(s: string, pos: mut size) -> Value! {
 /// outermost counting as 1. Far more than data has, and shallow enough
 /// that a parsed Value can be dropped, copied and encoded, which all
 /// recurse, in well under half of a task's stack.
-pub let max_depth: size = 128
+pub let max_depth: int = 128
 
 /// Parses a whole JSON text: one value, with only white space around
 /// it. Never panics, whatever the text; nesting deeper than max_depth
@@ -350,8 +350,8 @@ pub fn parse(s: string) -> Value! {
 /// whoever drops, copies or encodes it, and a task's stack holds a few
 /// hundred of encode's, so raise the limit only for a Value handled on
 /// a stack known to be large enough.
-pub fn parse_depth(s: string, limit: size) -> Value! {
-    let mut pos: size = 0
+pub fn parse_depth(s: string, limit: int) -> Value! {
+    let mut pos: int = 0
     let mut open = Open{ objects: List[bool](), items: List[List[Value]](), members: List[Map[string, Value]](), keys: List[string]() }
     loop {
         // A value starts here: the whole text's, an element's or a
@@ -439,7 +439,7 @@ let hex_digits = "0123456789abcdef"
 // JSON whatever the string held.
 fn write_string(s: string, sb: mut string) {
     sb.push_byte('"')
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let b = s[i]
         if b >= 0x80 {
@@ -455,8 +455,8 @@ fn write_string(s: string, sb: mut string) {
         else if b == '\t' { sb.push("\\t") }
         else if b < 32 {
             sb.push("\\u00")
-            sb.push_byte(hex_digits[(b >> 4) as size])
-            sb.push_byte(hex_digits[(b & 15) as size])
+            sb.push_byte(hex_digits[(b >> 4) as int])
+            sb.push_byte(hex_digits[(b & 15) as int])
         }
         else { sb.push_byte(b) }
         i += 1

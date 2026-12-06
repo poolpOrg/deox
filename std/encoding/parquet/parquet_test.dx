@@ -49,14 +49,14 @@ fn hex(s: string) -> string {
     let digits = "0123456789abcdef"
     let mut sb = ""
     for i in 0..s.len() {
-        sb.push(digits[(s[i] >> 4) as size..(s[i] >> 4) as size + 1])
-        sb.push(digits[(s[i] & 15) as size..(s[i] & 15) as size + 1])
+        sb.push(digits[(s[i] >> 4) as int..(s[i] >> 4) as int + 1])
+        sb.push(digits[(s[i] & 15) as int..(s[i] & 15) as int + 1])
     }
     return sb
 }
 
 // Row i of a chunk as values.txt writes it.
-fn text_at(c: Chunk, i: size) -> string {
+fn text_at(c: Chunk, i: int) -> string {
     if c.valid.len() > 0 && !c.valid[i] { return "null" }
     let unit: i64 = match c.column.kind {
         Date            => 86400000000000
@@ -71,7 +71,7 @@ fn text_at(c: Chunk, i: size) -> string {
         }
         Floats(xs)       => f"{f64.to_bits(xs[i])}"
         Text(text, offs) => {
-            let s = text[offs[i] as size..offs[i + 1] as size]
+            let s = text[offs[i] as int..offs[i + 1] as int]
             match c.column.kind {
                 Text => s.copy()
                 _    => hex(s)
@@ -152,7 +152,7 @@ fn expected() -> Map[string, List[string]] {
     let f = must_open(f_int96)
     let c = f.read_column("at")?
     let want: [5]string = ["0", "1", "-1", "1700000000123456789", "null"]
-    for i in 0..5 as size {
+    for i in 0..5 as int {
         assert(text_at(c, i) == want[i], f"row {i}: {text_at(c, i)}")
     }
     return Ok(())
@@ -198,7 +198,7 @@ fn reads_without_panic(data: string) {
     // Every byte of a footer, and of a page, changed in turn.
     let base = f_snappy_v2.copy()
     let n = base.len()
-    let footer = n - 8 - (base[n - 8] as size | (base[n - 7] as size) << 8)
+    let footer = n - 8 - (base[n - 8] as int | (base[n - 7] as int) << 8)
     let mut g = footer
     while g < n {
         let mut sb = ""
@@ -208,7 +208,7 @@ fn reads_without_panic(data: string) {
         reads_without_panic(sb)
         g += 1
     }
-    for k in 4..600 as size {
+    for k in 4..600 as int {
         let mut sb = ""
         sb.push(base[0..k])
         sb.push_byte(base[k] ^ 0xff)
@@ -216,7 +216,7 @@ fn reads_without_panic(data: string) {
         reads_without_panic(sb)
     }
     // Cut short anywhere.
-    for k in 0..200 as size { reads_without_panic(base[0..n - 1 - k * 7]) }
+    for k in 0..200 as int { reads_without_panic(base[0..n - 1 - k * 7]) }
 }
 
 @fuzz fn footer_never_panics(data: string) {

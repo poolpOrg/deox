@@ -45,22 +45,22 @@ pub enum Error {
     /// The BEGIN or END line at `line` (counted from 1) is malformed:
     /// a label with a character it may not have, or text after the
     /// closing dashes.
-    Boundary(line: size)
+    Boundary(line: int)
     /// The block that begins at `line` never ends.
-    Unterminated(line: size)
+    Unterminated(line: int)
     /// The END line at `line` does not carry the label of its BEGIN
     /// line, which is `label`.
-    Mismatch(line: size, label: string)
+    Mismatch(line: int, label: string)
     /// The line at `line` is not base64 as a block holds it: a
     /// character outside the alphabet, a space, a blank line, a line
     /// longer than 64 characters or a short line that is not the last.
-    Line(line: size)
+    Line(line: int)
     /// The base64 that ends at `line` is not the encoding of any
     /// bytes: wrong padding, or stray bits under it.
-    Base64(line: size)
+    Base64(line: int)
     /// The block that begins at `line` has the headers of RFC 1421: a
     /// private key encrypted in OpenSSL's legacy format.
-    LegacyEncryption(line: size)
+    LegacyEncryption(line: int)
     /// A label given to `encode` is not one a BEGIN line may carry.
     Label(label: string)
 }
@@ -104,7 +104,7 @@ pub fn encode(label: string, data: string) -> string! {
     let b64 = base64.encode(data)
     let mut sb = ""
     sb.push(f"-----BEGIN {label}-----\n")
-    let mut at: size = 0
+    let mut at: int = 0
     while at < b64.len() {
         let end = if at + 64 < b64.len() { at + 64 } else { b64.len() }
         sb.push(b64[at..end])
@@ -141,7 +141,7 @@ fn is_base64(line: string) -> bool {
 pub fn decode_all(text: string) -> List[Block]! {
     let mut out = List[Block]()
     let lines = strings.split(text, "\n")
-    let mut i: size = 0
+    let mut i: int = 0
     while i < lines.len() {
         let first = strings.trim_suffix(lines[i], "\r")
         i += 1
