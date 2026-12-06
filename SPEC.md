@@ -62,8 +62,12 @@ checker and the backends still implement the earlier one, with `own`,
 steps 9 to 12. Where this section and the code disagree, this section
 is the target and the code is the debt. Lists and maps already keep
 their buffers as §2.2 says, counted and copied on the first change
-through a shared one, so a `.copy()` of either costs an increment;
-assigning one still moves it, until step 9c.
+through a shared one. Values are copied implicitly where they are
+taken, a last use moves, a `let` of an element or a field no longer
+freezes its source, and a closure keeps a copy of the values it
+captures (step 9c). What remains: a `for` still borrows the collection
+it walks, and `.copy()` and `own` are still written, until steps 9d
+and 9e remove them.
 
 ### 2.1 Values, resources and shared objects
 
@@ -3143,9 +3147,8 @@ and push_bytes; copy_within, which appends bytes read from the string
 itself and repeats them when the range passes the end, the match copy
 of an LZ77 decoder; push_repeat, truncate, reserve and
 `string.with_capacity`, remove_front, get, and as_bytes, a borrowed view
-that keeps the string from growing while it lives), and strbuf, the
-builder they replace, which #608 step 6 removes once std pushes to
-strings,
+that keeps the string from growing while it lives; strbuf, the builder
+they replaced, is gone and refused with a hint),
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's

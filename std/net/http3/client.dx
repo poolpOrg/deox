@@ -18,7 +18,7 @@ pub struct ClientConn {
 
 /// Dials an HTTP/3 server at "host:port": cfg's ALPN is alpn() when it
 /// names none.
-pub fn dial(addr: string, cfg: own quic.ClientConfig) -> Result[ClientConn, Error] {
+pub fn dial(addr: string, cfg: own quic.ClientConfig) -> ClientConn! {
     let mut c = cfg
     if c.alpn.len() == 0 { c.alpn = alpn() }
     let conn = match quic.dial(addr, c) {
@@ -29,7 +29,7 @@ pub fn dial(addr: string, cfg: own quic.ClientConfig) -> Result[ClientConn, Erro
 }
 
 /// HTTP/3 over a connection whose handshake agreed on h3.
-pub fn connect(conn: own quic.Conn) -> Result[ClientConn, Error] {
+pub fn connect(conn: own quic.Conn) -> ClientConn! {
     let lim = limits()
     let p = peer(lim)
     match start(conn, lim, false, p.copy()) {
@@ -48,13 +48,13 @@ pub fn (cc: ClientConn) close() {
 /// headers, body and trailers. Interim responses are passed over. A
 /// request on a connection the server is going away from fails with
 /// Reset(H3_REQUEST_REJECTED) without being sent.
-pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] {
+pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! {
     if cc.p.goaway.load() >= 0 { return Err(Error.Reset(code: h3_request_rejected, reason: "the server is going away")) }
     let mut s = match cc.conn.open_stream() {
         Ok(s)  => s
         Err(e) => return Err(Error.Quic(err: e))
     }
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: ":method", value: req.method.copy() })
     fields.push(Field{ name: ":scheme", value: if req.url.scheme.len() > 0 { req.url.scheme.copy() } else { "https" } })
     let authority = req.headers.get("Host") or req.url.host_port()
@@ -75,7 +75,7 @@ pub fn (cc: ClientConn) send(req: http.Request) -> Result[http.Response, Error] 
     let largest = if cc.lim.max_field_section > cc.lim.http.max_body { cc.lim.max_field_section } else { cc.lim.http.max_body }
     // The final response's HEADERS, after any interim one.
     let mut status = 0
-    let mut final_head: Option[Head] = None
+    let mut final_head: Head? = None
     loop {
         let (kind, payload) = match f.next(largest + 16) {
             Ok(n)            => match own n {
@@ -186,7 +186,7 @@ fn (cc: ClientConn) failed(f: mut Frames[quic.Stream], code: u64, why: string) -
     return Error.Protocol(code: code, reason: why.copy())
 }
 
-fn quic_reset(why: string) -> Option[u64] {
+fn quic_reset(why: string) -> u64? {
     return quic.reset_code(io.Error.data(why))
 }
 

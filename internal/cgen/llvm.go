@@ -1605,6 +1605,21 @@ func (l *llGen) consume(v llVal, e ast.Expr) llVal {
 	if v.t == nil || isTrivial(v.t) {
 		return v
 	}
+	if e != nil && l.g.valueCopy(e) && v.tmp == nil && v.part == nil {
+		// A value taken where its source stays: a copy of its own
+		// (checker.Info.ValueCopies).
+		src := v.v
+		if l.isScalar(v.t) {
+			src = l.allocaFor(v.t, "vcsrc")
+			l.store(v.t, src, v.v)
+		}
+		out := l.allocaFor(v.t, "vc")
+		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(v.t), out, src)
+		if l.isScalar(v.t) {
+			return llVal{t: v.t, v: l.load(v.t, out)}
+		}
+		return llVal{t: v.t, v: out}
+	}
 	if v.tmp != nil {
 		v.tmp.live = false
 		return v
@@ -3213,8 +3228,8 @@ func (l *llGen) fstring(x *ast.FString) llVal {
 }
 
 // fstringInto appends the pieces of an f-string to the dx_sb at sb:
-// a temporary of fstring's, or a strbuf's own for buf.push(f"..."), as
-// the C backend's genFStringInto.
+// a temporary of fstring's, or the one a string lends for
+// s.push(f"..."), as the C backend's genFStringInto.
 func (l *llGen) fstringInto(x *ast.FString, sb string) {
 	sbT := &types.Tuple{Elems: []types.Type{&types.Ptr{Elem: types.Typ[types.U8]}, types.Typ[types.Size], types.Typ[types.Size]}}
 	l.declare("dx_sb_push_bytes", "declare void @dx_sb_push_bytes(ptr, ptr, i64)")
@@ -4522,15 +4537,6 @@ func (l *llGen) funcCall(x *ast.CallExpr, ci *checker.CallInfo) llVal {
 			n := l.tmp()
 			l.emit("%s = load i64, ptr %s", n, l.gep(base, l.lenOff()))
 			return llVal{t: types.Typ[types.Size], v: n}
-		}
-	}
-	// buf.push(f"...") formats straight into buf, as the C backend's
-	// does: no temporary buffer, no counted string built, pushed and
-	// freed per call. A strbuf is its dx_sb.
-	if xlField == nil && fn.Builtin && fn.Pkg != nil && fn.Pkg.Name == "prelude" && fn.Recv != nil && fn.Recv.Obj.Name() == "strbuf" && fn.Name() == "push" && ci.Derefs == 0 {
-		if fs, ok := ci.Args[0].(*ast.FString); ok {
-			l.fstringInto(fs, l.place(stripAnd(ci.Recv)))
-			return llVal{t: types.Unit, v: "undef"}
 		}
 	}
 	// s.push(f"...") on a string formats into s's buffer, as the C

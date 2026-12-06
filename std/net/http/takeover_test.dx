@@ -54,7 +54,7 @@ fn serve_then_tell(l: own net.Listener, ctx: own context.Context, over: own chan
     over <- ()
 }
 
-@test fn a_handler_takes_the_connection_over() -> Result[(), Error] {
+@test fn a_handler_takes_the_connection_over() -> ()! {
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
@@ -133,7 +133,7 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
     wg.done()
 }
 
-@test fn one_task_receives_while_others_send() -> Result[(), Error] {
+@test fn one_task_receives_while_others_send() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
     let far = chan net.Conn(1)
@@ -205,7 +205,7 @@ fn send_many(r: own Raw, word: own string, wg: own sync.WaitGroup) {
 // task behind a Raw waits in a read, where it once looked at the
 // stream now and then, less often the longer nothing had happened,
 // and answered up to an eighth of the silence late.
-@test fn what_comes_after_a_silence_is_read_at_once() -> Result[(), Error] {
+@test fn what_comes_after_a_silence_is_read_at_once() -> ()! {
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()

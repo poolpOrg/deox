@@ -1,6 +1,6 @@
 import "strings"
 
-@test fn file_round_trip() -> Result[(), Error] {
+@test fn file_round_trip() -> ()! {
     let tmp = env("TMPDIR") or "/tmp"
     let path = tmp + f"/deox_os_test_{pid()}.txt"
     write_file(path, "one\ntwo\n")?
@@ -24,7 +24,7 @@ import "strings"
     }
 }
 
-@test fn directories() -> Result[(), Error] {
+@test fn directories() -> ()! {
     let root = temp_dir() + "/deox_os_dirs"
     remove_all(root)?
     mkdir_all(root + "/a/b")?
@@ -64,7 +64,7 @@ import "strings"
     assert((all.get(4) or "") == root + "/sub/deep", "the nested directory")
     let lines = read_lines(root + "/a.txt")?
     assert(lines.len() == 2 && (lines.get(1) or "") == "two", "read_lines strips the newlines")
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push("x")
     out.push("y")
     write_lines(root + "/l.txt", out)?
@@ -81,7 +81,7 @@ import "strings"
     return Ok
 }
 
-@test fn times_sizes_and_links() -> Result[(), Error] {
+@test fn times_sizes_and_links() -> ()! {
     let root = temp_dir() + f"/deox_os_meta_{pid()}"
     remove_all(root)?
     mkdir_all(root + "/tree/sub")?

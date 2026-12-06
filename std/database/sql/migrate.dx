@@ -80,7 +80,7 @@ fn applied_versions(db: Conn, list: []Migration) -> Set[int]! {
     return Ok(out)
 }
 
-fn find(list: []Migration, version: int) -> size? {
+fn find(list: []Migration, version: int) -> int? {
     for i in 0..list.len() {
         if list[i].version == version { return Some(i) }
     }

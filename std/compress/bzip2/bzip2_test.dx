@@ -19,19 +19,19 @@ fn unhex(s: string) -> string {
 
 // prose is about n bytes of words picked by a linear congruential
 // generator; the fixtures hold the same text.
-fn prose(seed: u64, n: size) -> string {
+fn prose(seed: u64, n: int) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state = seed
     let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[(state >> 33) as size % words.len()])
+        sb.push(words[(state >> 33) as int % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
     return sb
 }
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut state = seed
     let mut sb = ""
     for _ in 0..n {
@@ -81,11 +81,11 @@ fn same(got: string, want: string) {
 // Src reads a string in pieces of at most `step` bytes.
 struct Src {
     data: string
-    pos: size
-    step: size
+    pos: int
+    step: int
 }
 
-fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
+fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
@@ -94,7 +94,7 @@ fn (s: mut Src) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn read_all(r: mut Reader[Src], piece: size) -> string! {
+fn read_all(r: mut Reader[Src], piece: int) -> string! {
     let mut sb = ""
     loop {
         let got = r.read_some(piece)?
@@ -110,7 +110,7 @@ fn read_all(r: mut Reader[Src], piece: size) -> string! {
     let packed = unhex(by_bzip2_blocks) + unhex(by_bzip2_runs) + unhex(by_bzip2_9)
     let want = strings.repeat(prose(3, 500), 500) + runs() + text
     for step in [1, 7, 4096, 1 << 30] {
-        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: step as size })
+        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: step as int })
         assert(read_all(&r, 3000)? == want, f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }
@@ -124,7 +124,7 @@ fn read_all(r: mut Reader[Src], piece: size) -> string! {
 }
 
 // patched is data with the byte at `at` changed.
-fn patched(data: string, at: size, flip: u8) -> string {
+fn patched(data: string, at: int, flip: u8) -> string {
     let mut sb = ""
     sb.push(data[..at])
     sb.push_byte(data[at] ^ flip)
@@ -196,8 +196,8 @@ fn fuzz_inputs() -> List[string] {
 }
 
 @test fn every_smashed_byte_and_every_truncation_is_survived() {
-    let mut runs: size = 0
-    let mut accepted: size = 0
+    let mut runs: int = 0
+    let mut accepted: int = 0
     for good in fuzz_inputs() {
         assert(survive(good), "the input itself decodes")
         for i in 0..good.len() {
@@ -221,9 +221,9 @@ struct Rng {
     state: u64
 }
 
-fn (g: mut Rng) next(n: size) -> size {
+fn (g: mut Rng) next(n: int) -> int {
     g.state = u64.wrapping_add(u64.wrapping_mul(g.state, 6364136223846793005), 1442695040888963407)
-    return (g.state >> 33) as size % n
+    return (g.state >> 33) as int % n
 }
 
 // mutate changes a few bytes of good, or cuts or repeats a piece.

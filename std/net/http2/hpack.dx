@@ -30,7 +30,7 @@ fn table(max: size) -> Table {
 }
 
 // The entry at position i, 0 being the newest.
-fn (t: Table) get(i: size) -> borrow Option[Field] {
+fn (t: Table) get(i: size) -> borrow Field? {
     return t.entries.get(i)
 }
 
@@ -73,7 +73,7 @@ struct Huffman {
 }
 
 fn huffman() -> Huffman {
-    let mut tree = List[i32]()
+    let mut tree = [i32][]
     tree.push(0)
     tree.push(0)
     for sym in 0..257 as size {
@@ -94,7 +94,7 @@ fn huffman() -> Huffman {
             }
         }
     }
-    let mut fast = List[u16]()
+    let mut fast = [u16][]
     for _ in 0..256 { fast.push(0xffff) }
     for sym in 0..256 as size {
         let n = huff_lens[sym] as size
@@ -270,7 +270,7 @@ fn (d: Decoder) lookup(index: size) -> Result[(string, string), string] {
 // a block that cannot be decoded, after which the tables no longer
 // agree and the connection is over.
 fn (d: mut Decoder) decode(block: string, max_list: size) -> Result[List[Field], string] {
-    let mut out = List[Field]()
+    let mut out = [Field][]
     let mut listed: size = 0
     let mut at: size = 0
     let mut fields = false

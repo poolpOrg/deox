@@ -17,7 +17,7 @@ struct Rig {
 fn rig_with(cfg: Server) -> Rig {
     let mut r = Rig{ c: new_core(true, cfg), enc: encoder(4096), dec: decoder(4096) }
     r.c.start()
-    r.c.feed(preface + settings_frame(List[(u16, u32)]()))
+    r.c.feed(preface + settings_frame([(u16, u32)][]))
     let hello = said(&r)
     assert(hello == "SETTINGS[2=0,3=100,6=65536]|WINDOW(0,983041)|SETTINGS+ACK" || strings.starts_with(hello, "SETTINGS["), hello)
     return r
@@ -30,7 +30,7 @@ fn rig() -> Rig {
 // The fields a test writes as one string: fields separated by |, a
 // name from its value by the first =.
 fn pairs_of(spec: string) -> List[Field] {
-    let mut out = List[Field]()
+    let mut out = [Field][]
     for item in strings.split(spec, "|") {
         let eq = strings.index(item, "=") or item.len()
         let value = if eq < item.len() { item[eq + 1..].copy() } else { "" }
@@ -59,7 +59,7 @@ fn data(id: u32, body: string, end: bool) -> string {
 // What the machine wrote since the last call, a word per frame.
 fn said(r: mut Rig) -> string {
     let wire = r.c.take_output()
-    let mut parts = List[string]()
+    let mut parts = [string][]
     let mut at: size = 0
     while at + 9 <= wire.len() {
         let n = wire[at] as size << 16 | wire[at + 1] as size << 8 | wire[at + 2] as size
@@ -73,7 +73,7 @@ fn said(r: mut Rig) -> string {
             parts.push(f"DATA({id},{n}){end}")
         } else if kind == frame_headers {
             let fields = r.dec.decode(payload, 1 << 20) or panic("the server's header block does not decode")
-            let mut shown = List[string]()
+            let mut shown = [string][]
             for f in fields { shown.push(f.name + "=" + f.value) }
             parts.push(f"HEADERS({id})[" + strings.join(shown, ",") + "]" + end)
         } else if kind == frame_rst_stream {
@@ -82,7 +82,7 @@ fn said(r: mut Rig) -> string {
             if flags & flag_ack != 0 {
                 parts.push("SETTINGS+ACK")
             } else {
-                let mut shown = List[string]()
+                let mut shown = [string][]
                 let mut k: size = 0
                 while k < n {
                     shown.push(f"{binary.u16_be(payload, k)}={binary.u32_be(payload, k + 2)}")
@@ -194,7 +194,7 @@ fn feed_and_serve(r: mut Rig, wire: string) -> string {
 // A producer of a body without end.
 struct Never : http.Producer { }
 
-fn (n: mut Never) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (n: mut Never) next(stop: chan ()) -> Result[string?, http.Error] {
     return Ok(Some("more"))
 }
 
@@ -785,7 +785,7 @@ fn answer(r: mut Rig, id: u32, pairs: string, end: bool) -> string {
 
 // A SETTINGS frame of one setting.
 fn setting(id: u16, value: u32) -> string {
-    let mut pairs = List[(u16, u32)]()
+    let mut pairs = [(u16, u32)][]
     pairs.push((id, value))
     return settings_frame(pairs)
 }

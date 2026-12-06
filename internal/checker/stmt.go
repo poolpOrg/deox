@@ -73,6 +73,7 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	if d.Name == "main" && p.IsMain && sig.Recv == nil {
 		c.checkMain(d, sig)
 	}
+	c.lastUses(fs)
 	c.fn = nil
 }
 
@@ -391,6 +392,13 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 	if op.borrowed && op.tempRef && !op.mixed {
 		c.errorf(s.At, "this borrows a temporary that is destroyed at the end of the statement; bind the owner to a name first, then borrow from it")
 	}
+	if op.borrowed && s.Mutable && types.IsValue(op.typ) && !op.mixed && !isView(t) {
+		// A value bound to a variable that changes is copied: the
+		// variable owns its copy (valuecopy.go). Bound to a let, it
+		// stays a borrow until something would change what it reads
+		// (copyBorrow).
+		c.consume(op, "bind")
+	}
 	bp, isBind := s.Pattern.(*ast.BindPat)
 	if isBind {
 		// Binding a borrow makes a borrow local; binding an owned value
@@ -424,7 +432,11 @@ func (c *Checker) letStmt(s *ast.LetStmt) {
 		c.fn.varLoop[v] = c.fn.loopDepth
 		c.info.Defs[bp] = v
 		c.scopeHandle(v, s.Value)
+		n := len(c.fn.borrows)
 		c.recordBorrow(v, op, bp.At)
+		if len(c.fn.borrows) > n && types.IsValue(t) && !isView(t) && !op.mixed {
+			c.fn.borrows[n].init = s.Value // a value: may become a copy
+		}
 		if v.Borrowed {
 			c.keepXl(s, v, op)
 		}
@@ -556,6 +568,9 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			rhs := c.valueExpr(s.RHS, v.Type, "assignment")
 			c.fixOpen(rhs, v.Type)
 			c.assignTo(rhs, v.Type, "assignment to "+id.Name, rhs.pos)
+			if rhs.borrowed && !v.Borrowed && types.IsValue(v.Type) {
+				c.consume(rhs, "assign to "+id.Name) // copied
+			}
 			if rhs.borrowed && !types.IsTrivial(v.Type) && !v.Borrowed {
 				c.errorf(rhs.pos, "cannot store a borrow in %s; call .copy() for an owned value", id.Name)
 			}
@@ -713,6 +728,9 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 	if sel := c.bitsSelection(s.LHS); sel != nil {
 		c.checkBitsConst(s.RHS, sel.Bits, sel.Recv)
 	}
+	if rhs.borrowed && types.IsValue(lhs.typ) {
+		c.consume(rhs, "assign") // copied
+	}
 	if rhs.borrowed && !types.IsTrivial(lhs.typ) {
 		c.errorf(rhs.pos, "cannot store a borrow; call .copy() for an owned value")
 	}
@@ -737,6 +755,9 @@ func (c *Checker) sendStmt(s *ast.SendStmt) {
 	}
 	c.fixOpen(v, ct.Elem)
 	c.assignTo(v, ct.Elem, "send", v.pos)
+	if v.borrowed && types.IsValue(ct.Elem) {
+		c.consume(v, "send") // copied
+	}
 	if v.borrowed && !types.IsTrivial(ct.Elem) {
 		c.errorf(v.pos, "cannot send a borrow; the receiver would outlive it. Send an owned value, copying with .copy() if needed")
 		return
@@ -818,6 +839,10 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 		return
 	}
 	if !sig.ResultBorrow {
+		if op.borrowed && types.IsValue(op.typ) {
+			c.consume(op, "return") // copied
+			return
+		}
 		if op.borrowed {
 			if op.v != nil && op.v.IsParam {
 				c.errorf(pos, "cannot return a borrow of parameter %s as an owned value; declare the result '-> borrow %s', or return %s.copy()", op.v.Name(), sig.Result, op.v.Name())
@@ -1064,6 +1089,7 @@ func (c *Checker) exitLoop(f *loopFrame, mayskip bool) {
 		}
 	}
 	c.fn.moved = after
+	c.loopCopies(f)
 	c.fn.loops = c.fn.loops[:len(c.fn.loops)-1]
 	c.fn.loopDepth--
 	if f.label != "" {
@@ -1339,7 +1365,9 @@ func hasBreakExpr(e ast.Expr, depth int, label string) bool {
 func (c *Checker) deferStmt(s *ast.ExitStmt) {
 	// A deferred statement runs at block exit, so its moves happen then.
 	saved := c.snapshot()
+	c.fn.inDefer++
 	c.stmt(s.Stmt)
+	c.fn.inDefer--
 	for v, p := range c.fn.moved {
 		if _, was := saved.moved[v]; !was {
 			c.fn.deferMoved[v] = p

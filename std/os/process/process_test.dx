@@ -4,11 +4,11 @@ import "time"
 import "task"
 
 @test fn run_captures_output_and_status() -> Result[(), prelude.Error] {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("hello")
     let out = run("echo", args)?
     assert(out.status == 0 && out.stdout == "hello\n" && out.stderr == "", f"echo gave {out.status} {out.stdout}")
-    let mut sh = List[string]()
+    let mut sh = [string][]
     sh.push("-c")
     sh.push("echo oops 1>&2; exit 3")
     let failed = run("sh", sh)?
@@ -17,14 +17,14 @@ import "task"
 }
 
 @test fn missing_command_is_an_error() {
-    match run("deox-surely-missing-command", List[string]()) {
+    match run("deox-surely-missing-command", [string][]) {
         Ok(out) => assert(out.status != 0, "a missing command cannot succeed")
         Err(_)  => { }
     }
 }
 
 @test fn spawn_and_talk() -> Result[(), prelude.Error] {
-    let mut child = start("cat", List[string]())?
+    let mut child = start("cat", [string][])?
     assert(child.pid() > 0, "has a pid")
     let input = child.stdin()
     input.write("first line\nsecond\n")?
@@ -38,7 +38,7 @@ import "task"
 }
 
 @test fn kill_ends_the_child() -> Result[(), prelude.Error] {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("30")
     let child = start("sleep", args)?
     child.kill()?
@@ -48,13 +48,13 @@ import "task"
 }
 
 @test fn run_timeout_kills_a_slow_child() -> Result[(), prelude.Error] {
-    let mut sleeper = List[string]()
+    let mut sleeper = [string][]
     sleeper.push("5")
     let before = time.now()
     let out = command("sleep", sleeper).run_timeout(100 * time.millisecond)?
     assert(out.status != 0, "the child did not exit on its own")
     assert(time.since(before) < 3 * time.second, "it was stopped early")
-    let mut echo = List[string]()
+    let mut echo = [string][]
     echo.push("hi")
     let quick = command("echo", echo).run_timeout(5 * time.second)?
     assert(quick.status == 0 && quick.stdout == "hi\n", "a quick child runs to completion")
@@ -71,12 +71,12 @@ fn cancel_soon(ctx: own context.Context) {
     let g = task.group()
     let canceller = ctx.copy()
     g.start(fn() { cancel_soon(canceller.copy()) })
-    let mut sleeper = List[string]()
+    let mut sleeper = [string][]
     sleeper.push("5")
     let before = time.now()
     let out = command("sleep", sleeper).run_ctx(ctx)?
     assert(out.status != 0 && time.since(before) < 3 * time.second, "stopped when the context was cancelled")
-    let mut echo = List[string]()
+    let mut echo = [string][]
     echo.push("hi")
     let fine = command("echo", echo).run_ctx(context.background())?
     assert(fine.status == 0 && fine.stdout == "hi\n", "a background context never interferes")
@@ -98,7 +98,7 @@ fn pattern(n: size) -> string {
 @test fn a_large_write_waits_for_a_slow_child() -> Result[(), prelude.Error] {
     // Three MiB into a pipe that holds 64 KiB, to a child that starts
     // reading late: the write parks until the child takes it all.
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("-c")
     args.push("sleep 0.2; cat")
     let mut child = start("sh", args)?
@@ -123,7 +123,7 @@ fn close_soon(stop: own chan ()) {
 }
 
 @test fn a_blocked_write_is_cancelled_by_its_stop_channel() -> Result[(), prelude.Error] {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("30")
     let mut child = start("sleep", args)?
     let mut input = child.stdin()
@@ -145,7 +145,7 @@ fn close_soon(stop: own chan ()) {
 }
 
 @test fn a_write_to_a_child_that_left_is_a_broken_pipe() -> Result[(), prelude.Error] {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("-c")
     args.push("exec <&-; sleep 0.1")
     let mut child = start("sh", args)?
@@ -160,7 +160,7 @@ fn close_soon(stop: own chan ()) {
 }
 
 @test fn read_all_waits_for_a_slow_child() -> Result[(), prelude.Error] {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("-c")
     args.push("echo early; sleep 0.2; echo late")
     let mut child = start("sh", args)?

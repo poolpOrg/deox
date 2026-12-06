@@ -3,20 +3,20 @@ import "strings"
 
 // n bytes of a 32-bit linear congruential generator.
 fn noise(n: size, seed: u32) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut x = seed
     for _ in 0..n {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
-    return sb.into_string()
+    return sb
 }
 
 // s with one bit of one byte flipped.
 fn flipped(s: string, at: size, bit: u8) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ (1 as u8 << bit) } else { s[i] }) }
-    return sb.into_string()
+    return sb
 }
 
 fn refused(o: string?) -> bool {
@@ -143,19 +143,6 @@ struct State {
     let mut empty = List[u8]()
     wipe_list(&empty)
     assert(empty.len() == 0, "an empty list")
-}
-
-@test fn wipe_strbuf_keeps_the_length() {
-    let mut sb = strbuf()
-    sb.push("a secret of some length")
-    wipe_strbuf(&sb)
-    assert(sb.len() == 23, "the length is unchanged")
-    for i in 0..sb.len() { assert((sb.get(i) or 1) == 0, "a byte of a wiped strbuf") }
-    sb.push_byte('x')
-    assert(sb.into_string()[23] == 'x', "a wiped strbuf is still a strbuf")
-    let mut empty = strbuf()
-    wipe_strbuf(&empty)
-    assert(empty.len() == 0, "an empty strbuf")
 }
 
 @test fn wipe_string_keeps_the_length() {

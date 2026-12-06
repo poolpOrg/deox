@@ -58,7 +58,7 @@ pub struct Header {
 }
 
 fn header(kind: PacketType, first: u8, start: size) -> Header {
-    return Header{ kind: kind, first: first, version: 0, dcid: "", scid: "", token: "", versions: List[u32](), tag: "", start: start, pn_offset: 0, end: 0 }
+    return Header{ kind: kind, first: first, version: 0, dcid: "", scid: "", token: "", versions: [u32][], tag: "", start: start, pn_offset: 0, end: 0 }
 }
 
 fn type_bits(kind: PacketType) -> u8 {
@@ -75,7 +75,7 @@ fn type_bits(kind: PacketType) -> u8 {
 /// say how long its destination connection ID is: short_cid_len is
 /// the length of the IDs this endpoint issued. Every Error is a reason
 /// to drop the datagram from at on, not to answer it.
-pub fn parse_header(datagram: string, at: size, short_cid_len: size) -> Result[Header, Error] {
+pub fn parse_header(datagram: string, at: size, short_cid_len: size) -> Header! {
     let mut c = cursor(datagram, protocol_violation)
     c.at = at
     let first = c.byte("the first byte")?

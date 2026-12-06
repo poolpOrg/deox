@@ -13,7 +13,7 @@ fn split_coeff(e: Expr) -> (rational.Rational, Expr) {
             match fs[0].node {
                 Num(c) => {
                     if fs.len() == 2 { return (c.copy(), fs[1].copy()) }
-                    let mut rest = List[Expr]()
+                    let mut rest = [Expr][]
                     for k in 1..fs.len() { rest.push(fs[k].copy()) }
                     return (c.copy(), raw_mul(rest))
                 }
@@ -29,7 +29,7 @@ fn scaled(k: rational.Rational, rest: Expr) -> Expr {
     if k.is_zero() { return numi(0) }
     if is_numi(rest, 1) { return num(k) }
     if k == q(1) { return rest.copy() }
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(num(k))
     match rest.node {
         Mul(fs) => {
@@ -40,7 +40,7 @@ fn scaled(k: rational.Rational, rest: Expr) -> Expr {
     return raw_mul(v)
 }
 
-fn find(xs: []Expr, x: Expr) -> Option[size] {
+fn find(xs: []Expr, x: Expr) -> size? {
     for i in 0..xs.len() {
         if xs[i] == x { return Some(i) }
     }
@@ -53,9 +53,9 @@ fn find(xs: []Expr, x: Expr) -> Option[size] {
 /// The sum of xs: flattened, like terms collected by their rational
 /// coefficients, zero terms dropped, a sum of one term that term.
 fn make_add(xs: []Expr) -> Expr {
-    let mut rests = List[Expr]()
-    let mut ks = List[rational.Rational]()
-    let mut flat = List[Expr]()
+    let mut rests = [Expr][]
+    let mut ks = [rational.Rational][]
+    let mut flat = [Expr][]
     for x in xs {
         match x.node {
             Add(ts) => {
@@ -77,7 +77,7 @@ fn make_add(xs: []Expr) -> Expr {
             }
         }
     }
-    let mut out = List[Expr]()
+    let mut out = [Expr][]
     for i in 0..rests.len() {
         if !ks[i].is_zero() { out.push(scaled(ks[i], rests[i])) }
     }
@@ -118,7 +118,7 @@ fn positive_num(e: Expr) -> bool {
 /// of positive rationals to one exponent multiplied, sqrt(2)*sqrt(3)
 /// being sqrt(6); and a rational times a sum distributed over it.
 fn make_mul(xs: []Expr) -> Expr {
-    let mut flat = List[Expr]()
+    let mut flat = [Expr][]
     for x in xs {
         match x.node {
             Mul(fs) => {
@@ -128,9 +128,9 @@ fn make_mul(xs: []Expr) -> Expr {
         }
     }
     let mut c = q(1)
-    let mut bases = List[Expr]()
-    let mut terms = List[Expr]()
-    let mut ks = List[rational.Rational]()
+    let mut bases = [Expr][]
+    let mut terms = [Expr][]
+    let mut ks = [rational.Rational][]
     for f in flat {
         match f.node {
             Num(r) => {
@@ -141,7 +141,7 @@ fn make_mul(xs: []Expr) -> Expr {
         }
         let (b, ex) = base_exp(f)
         let (k, t) = split_coeff(ex)
-        let mut at: Option[size] = None
+        let mut at: size? = None
         for j in 0..bases.len() {
             if bases[j] == b && terms[j] == t {
                 at = Some(j)
@@ -161,14 +161,14 @@ fn make_mul(xs: []Expr) -> Expr {
         }
     }
     if c.is_zero() { return numi(0) }
-    let mut powers = List[Expr]()
+    let mut powers = [Expr][]
     for j in 0..bases.len() {
         if ks[j].is_zero() { continue }
         let ex = if is_numi(terms[j], 1) { num(ks[j]) } else if ks[j] == q(1) { terms[j].copy() } else { make_mul(pair(num(ks[j]), terms[j])[..]) }
         powers.push(make_pow(bases[j], ex))
     }
     // Powers of positive rationals to one exponent, multiplied.
-    let mut merged = List[Expr]()
+    let mut merged = [Expr][]
     let mut used = List[bool].filled(powers.len(), false)
     for j in 0..powers.len() {
         if used[j] { continue }
@@ -190,7 +190,7 @@ fn make_mul(xs: []Expr) -> Expr {
         }
         if many { merged.push(make_pow(num(prod), ex)) } else { merged.push(powers[j].copy()) }
     }
-    let mut out = List[Expr]()
+    let mut out = [Expr][]
     let mut again = false
     for p in merged {
         match p.node {
@@ -215,14 +215,14 @@ fn make_mul(xs: []Expr) -> Expr {
     if out.len() == 1 {
         if c == q(1) { return out[0].copy() }
         if is_add(out[0]) {
-            let mut ts = List[Expr]()
+            let mut ts = [Expr][]
             for t in parts(out[0]) { ts.push(make_mul(pair(num(c), t)[..])) }
             return make_add(ts[..])
         }
     }
     let sorted = sort_factors(out[..])
     if c == q(1) { return raw_mul(sorted) }
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(num(c))
     for f in sorted { v.push(f.copy()) }
     return raw_mul(v)
@@ -271,7 +271,7 @@ fn make_pow(b: Expr, ex: Expr) -> Expr {
         }
         Mul(fs)  => {
             if int_ex {
-                let mut v = List[Expr]()
+                let mut v = [Expr][]
                 for f in fs { v.push(make_pow(f, ex)) }
                 return make_mul(v[..])
             }
@@ -325,8 +325,8 @@ fn num_pow(rb: rational.Rational, re: rational.Rational) -> Expr {
     let d = f.den().to_i64() or panic(f"sym: the exponent {re} is too large")
     let fs = factor_small(rb.num().copy())
     let mut out = bigint.one()
-    let mut primes = List[bigint.Int]()
-    let mut rems = List[i64]()
+    let mut primes = [bigint.Int][]
+    let mut rems = [i64][]
     for (p, v) in fs {
         let t = v * a
         out = out.mul(p.pow((t / d) as u64))
@@ -370,7 +370,7 @@ fn gcd64(a: i64, b: i64) -> i64 {
 /// division up to 2^20; what remains above that is taken as a prime,
 /// which can leave a square of a large prime under a root.
 fn factor_small(n: bigint.Int) -> List[(bigint.Int, i64)] {
-    let mut out = List[(bigint.Int, i64)]()
+    let mut out = [(bigint.Int, i64)][]
     let mut m = n.copy()
     let mut p: u64 = 2
     while p < (1 << 20) {
@@ -419,7 +419,7 @@ fn minus_first(e: Expr) -> bool {
 }
 
 /// q with e == q pi, for zero, pi and a rational multiple of it.
-fn pi_coeff(e: Expr) -> Option[rational.Rational] {
+fn pi_coeff(e: Expr) -> rational.Rational? {
     if is_numi(e, 0) { return Some(q(0)) }
     if is_const(e, Pi) { return Some(q(1)) }
     let (c, rest) = split_coeff(e)
@@ -435,7 +435,7 @@ fn surd(k: int, n: int, d: int) -> Expr { return make_mul(pair(num(qq(k, d)), sq
 fn pi_times(n: int, d: int) -> Expr { return make_mul(pair(num(qq(n, d)), cst(Pi))[..]) }
 
 /// sin(q pi) for q with denominator 1, 2, 3, 4 or 6.
-fn sin_pi(qv: rational.Rational) -> Option[Expr] {
+fn sin_pi(qv: rational.Rational) -> Expr? {
     let two = q(2)
     let mut r = qv - two * rational.from_bigint((qv / two).floor())
     let mut negate = false
@@ -448,7 +448,7 @@ fn sin_pi(qv: rational.Rational) -> Option[Expr] {
     return Some(if negate { neg(v) } else { v })
 }
 
-fn tan_pi(qv: rational.Rational) -> Option[Expr] {
+fn tan_pi(qv: rational.Rational) -> Expr? {
     let r = qv - rational.from_bigint(qv.floor())
     if r.is_zero() { return Some(numi(0)) }
     if r == qq(1, 6) { return Some(surd(1, 3, 3)) }
@@ -462,7 +462,7 @@ fn tan_pi(qv: rational.Rational) -> Option[Expr] {
 }
 
 /// The angle in [0, pi/2] whose sine is v, for the special values.
-fn asin_value(v: Expr) -> Option[Expr] {
+fn asin_value(v: Expr) -> Expr? {
     if is_numi(v, 0) { return Some(numi(0)) }
     if is_numi(v, 1) { return Some(pi_times(1, 2)) }
     if v == num(qq(1, 2)) { return Some(pi_times(1, 6)) }

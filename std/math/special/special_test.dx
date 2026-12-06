@@ -126,15 +126,15 @@ fn bound(name: string) -> f64 {
 }
 
 @test fn against_mpmath() {
-    let mut names = List[string]()
-    let mut worst = Map[string, f64]()
-    let mut where = Map[string, string]()
-    let mut count = Map[string, int]()
+    let mut names = [string][]
+    let mut worst = [string, f64]{}
+    let mut where = [string, string]{}
+    let mut count = [string, int]{}
     for line in strings.lines(vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
         let words = strings.split(line, " ")
         let name = words[0].copy()
-        let mut args = List[f64]()
+        let mut args = [f64][]
         for i in 1..words.len() - 1 { args.push(number(words[i])) }
         let want = number(words[words.len() - 1])
         let got = eval(name, args[..])

@@ -69,6 +69,16 @@ type funcState struct {
 	// checked: borrows until the guard holds.
 	guardVars map[*types.Var]bool
 	inGuard   bool
+	// The copies of values (#608 step 9c) that may be the last use of
+	// their variable, which the backends then move: copies are the
+	// candidates, lastUse the furthest use of each variable seen, and
+	// pinned the variables an onexit or onerror reads, at an exit
+	// after any of them. inDefer counts the deferred statements being
+	// checked (valuecopy.go).
+	copies  []*copySite
+	lastUse map[*types.Var]int
+	pinned  map[*types.Var]bool
+	inDefer int
 }
 
 func newFuncState(outer *funcState, sig *types.Signature, scope *types.Scope, fn *types.Func) *funcState {
@@ -219,6 +229,14 @@ func (op *operand) isUntyped() bool {
 // borrowed values and fields cannot be moved.
 func (c *Checker) consume(op *operand, what string) {
 	if op.mode != value || op.typ == nil || types.IsTrivial(op.typ) {
+		return
+	}
+	if types.IsValue(op.typ) && (op.borrowed || op.v != nil) && !op.mixed {
+		// A value is copied where it is taken (valuecopy.go), and what
+		// is taken is the copy, owned as a temporary is.
+		c.valueCopy(op)
+		op.borrowed, op.tempRef, op.v, op.field = false, false, nil, false
+		op.path, op.closed, op.srcs, op.roots = nil, false, nil, nil
 		return
 	}
 	if op.borrowed {
@@ -389,6 +407,7 @@ func (c *Checker) secondUse(v *types.Var, at string) string {
 
 // checkNotMoved reports a use after move.
 func (c *Checker) checkNotMoved(v *types.Var, pos token.Pos) {
+	c.noteValueUse(v, pos)
 	if mp, ok := c.fn.moved[v]; ok {
 		c.errorf(pos, "%s was moved at line %d and cannot be used again; %s", v.Name(), mp.Line, c.secondUse(v, fmt.Sprintf("at line %d", mp.Line)))
 		return
@@ -956,6 +975,10 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 		return c.invalidOp(e.At)
 	}
 	if obj == nil {
+		if e.Name == "strbuf" {
+			c.errorf(e.At, "undefined: strbuf: %s", strbufGone)
+			return c.invalidOp(e.At)
+		}
 		c.errorf(e.At, "undefined: %s", e.Name)
 		return c.invalidOp(e.At)
 	}
@@ -5596,6 +5619,7 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			sig.Result = types.Unit
 		}
 	}
+	c.lastUses(fs)
 	c.fn = outer
 	ci := &ClosureInfo{Sig: sig, Escapes: escaping, Task: spawning, mutated: fs.mutated}
 	for _, v := range fs.captureOrder {
@@ -5616,6 +5640,18 @@ func (c *Checker) funcLit(e *ast.FuncLit, want types.Type) *operand {
 			continue
 		}
 		if startingTask && startScope != nil && c.scopeBorrow(ci, startScope, v, pos, fs.mutated[v], startInLoop, outer.depth) {
+			continue
+		}
+		if !types.IsTrivial(v.Type) && types.IsValue(v.Type) && !isView(v.Type) {
+			// A value: the closure keeps a copy, and v stays.
+			c.checkNotMoved(v, pos)
+			if spawning && !types.IsShareable(v.Type) {
+				c.errorf(pos, "a task started in a scope or group captures %s, of type %s, which is not shareable (SPEC §6.3): tasks run on other threads at once", v.Name(), v.Type)
+			}
+			if ci.Copies == nil {
+				ci.Copies = map[*types.Var]bool{}
+			}
+			ci.Copies[v] = true
 			continue
 		}
 		if v.Borrowed || (v.IsParam && v.Mode != ast.Own && !types.IsTrivial(v.Type)) {

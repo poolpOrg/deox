@@ -51,7 +51,7 @@ xs
 xs
 let ys = xs
 xs
-`, "xs: List[int]\nList[int]\nList[int]\nys: List[int]\n", "[5]:1:1: xs was moved at [4]:1 and cannot be used again; call xs.copy() at [4]:1 if both uses are needed\n"},
+`, "xs: List[int]\nList[int]\nList[int]\nys: List[int]\nList[int]\n", ""},
 		{"a statement with no value shows nothing", `print("hi")
 `, "", ""},
 		{"an input with an error changes nothing", `let a = 1

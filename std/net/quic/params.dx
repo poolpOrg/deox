@@ -26,11 +26,11 @@ pub struct PreferredAddress {
 /// the defaults of §18.2. Times are in milliseconds, sizes in bytes.
 pub struct Params {
     /// The destination ID of the client's first Initial; a server's only.
-    pub original_dcid: Option[string]
+    pub original_dcid: string?
     /// 0 for no idle timeout.
     pub max_idle_timeout: u64
     /// A server's only, 16 bytes.
-    pub stateless_reset_token: Option[string]
+    pub stateless_reset_token: string?
     /// 65527 by default, and never below 1200.
     pub max_udp_payload_size: u64
     /// How much the peer may send on the connection.
@@ -52,13 +52,13 @@ pub struct Params {
     /// The sender does not move to another address on its own.
     pub disable_active_migration: bool
     /// A server's only.
-    pub preferred_address: Option[PreferredAddress]
+    pub preferred_address: PreferredAddress?
     /// 2 by default, and never below.
     pub active_connection_id_limit: u64
     /// The source ID of the sender's first packet; required of both.
-    pub initial_scid: Option[string]
+    pub initial_scid: string?
     /// The source ID of the server's Retry; a server's only, after one.
-    pub retry_scid: Option[string]
+    pub retry_scid: string?
 }
 
 /// The parameters of an end that sets no limit of its own: §18.2's
@@ -98,7 +98,7 @@ fn put_int_param(sb: mut string, id: u64, v: u64, default: u64) {
     put_param(&sb, id, b)
 }
 
-fn put_cid_param(sb: mut string, id: u64, cid: Option[string]) {
+fn put_cid_param(sb: mut string, id: u64, cid: string?) {
     match cid {
         Some(c) => {
             if c.len() > max_cid_len { panic(f"quic: a connection ID of {c.len()} bytes, past 20") }
@@ -157,7 +157,7 @@ pub fn encode_params(p: Params) -> string {
 }
 
 // The one integer a parameter's value holds, filling it.
-fn int_value(value: string, id: u64) -> Result[u64, Error] {
+fn int_value(value: string, id: u64) -> u64! {
     match read_varint(value, 0) {
         Some((v, end)) => {
             if end == value.len() { return Ok(v) }
@@ -167,7 +167,7 @@ fn int_value(value: string, id: u64) -> Result[u64, Error] {
     return Err(fail(transport_parameter_error, 0, f"parameter 0x{id:x} is not one variable-length integer"))
 }
 
-fn cid_value(value: string, id: u64) -> Result[Option[string], Error] {
+fn cid_value(value: string, id: u64) -> string?! {
     if value.len() > max_cid_len { return Err(fail(transport_parameter_error, 0, f"parameter 0x{id:x} is a connection ID of {value.len()} bytes, past 20")) }
     return Ok(Some(value.copy()))
 }
@@ -177,10 +177,10 @@ fn cid_value(value: string, id: u64) -> Result[Option[string], Error] {
 /// a parameter that does not parse, one given twice, a value out of
 /// §18.2's range, and one of a server's from a client. A parameter
 /// this package does not know is passed over, as §18.1 says.
-pub fn decode_params(ext: string, from_server: bool) -> Result[Params, Error] {
+pub fn decode_params(ext: string, from_server: bool) -> Params! {
     let mut c = cursor(ext, transport_parameter_error)
     let mut p = params()
-    let mut seen = Set[u64]()
+    let mut seen = [u64]{}
     while c.left() > 0 {
         let id = c.varint("a parameter's ID")?
         let n = c.varint(f"the length of parameter 0x{id:x}")?
@@ -234,7 +234,7 @@ pub fn decode_params(ext: string, from_server: bool) -> Result[Params, Error] {
     return Ok(p)
 }
 
-fn preferred_address(value: string) -> Result[PreferredAddress, Error] {
+fn preferred_address(value: string) -> PreferredAddress! {
     let mut c = cursor(value, transport_parameter_error)
     let ipv4 = c.bytes(4, "the IPv4 address")?
     if c.left() < 2 { return Err(c.fail("it ends inside the IPv4 port")) }

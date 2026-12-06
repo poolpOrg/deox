@@ -8,7 +8,7 @@ fn d(s: string) -> Decimal {
     return parse(s) or panic(f"not a number: {s}")
 }
 
-fn show(r: Result[Decimal, Error]) -> string {
+fn show(r: Decimal!) -> string {
     return match r {
         Ok(v)  => f"{v}"
         Err(e) => word(e)
@@ -137,7 +137,7 @@ fn word(e: Error) -> string {
     assert(d("1.5") < d("1.51") && d("-2") < d("-1.99") && d("-1") < d("0.000") && d("10") > d("9.99999"), "the order")
     assert(d("1e37").compare(d("0.00000000000000000000000000000000000001")) == 1, "the two ends against each other")
     assert(d("99999999999999999999999999999999999999") > d("9999999999999999999999999999999999999.9"), "38 digits against 38 digits at another scale")
-    let mut m = Map[Decimal, string]()
+    let mut m = [Decimal, string]{}
     m.insert(d("1.50"), "a")
     m.insert(d("1.5"), "b")
     m.insert(d("-1.5"), "c")
@@ -161,7 +161,7 @@ fn word(e: Error) -> string {
     assert(show(from_f64(1.0e38)) == "error: overflow" && show(from_f64(0.0 / 0.0)) == "error: notfinite" && show(from_f64(1.0e308 * 10.0)) == "error: notfinite", "what does not fit")
 }
 
-fn bad[T](r: Result[T, Error]) -> bool {
+fn bad[T](r: T!) -> bool {
     return match r {
         Ok(_)  => false
         Err(_) => true
@@ -211,7 +211,7 @@ fn draw(r: mut Xor) -> Decimal {
     return make(neg, coeff, scale)
 }
 
-fn pair(r: Result[(Decimal, Decimal), Error]) -> string {
+fn pair(r: (Decimal, Decimal)!) -> string {
     return match r {
         Ok(v)  => f"{v.0} {v.1}"
         Err(e) => word(e)
@@ -244,7 +244,7 @@ fn case_text(a: Decimal, b: Decimal, mode: Rounding, scale: u32) -> string {
 // Where the method has a value, the operator has the same one, digit
 // for digit and at the same scale; where it fails the operator would
 // panic, which the overflow test of cmd/deox holds.
-fn same(r: Result[Decimal, Error], op: fn() -> Decimal, what: string) {
+fn same(r: Decimal!, op: fn() -> Decimal, what: string) {
     if let Ok(v) = r {
         let w = op()
         assert(w == v && w.scale() == v.scale() && f"{w}" == f"{v}", f"a {what} b is {w}, and the method says {v}")

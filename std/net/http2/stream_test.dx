@@ -24,7 +24,7 @@ struct Pieces : http.Producer {
     rig: Rig2
 }
 
-fn (p: mut Pieces) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (p: mut Pieces) next(stop: chan ()) -> Result[string?, http.Error] {
     discard p.rig.asked.add(1)
     p.made = p.made + 1
     return match p.path {
@@ -65,7 +65,7 @@ fn (s: Streams) handle(req: http.Request) -> http.Response {
 
 // A cleartext HTTP/2 server of Streams, a connection to it, and the
 // group the server runs in, which stops it when it is dropped.
-fn start() -> Result[(ClientConn, string, Rig2, task.Group), Error] {
+fn start() -> (ClientConn, string, Rig2, task.Group)! {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let rig = Rig2{ turn: chan ()(1), asked: sync.atomic(0), stopped: sync.atomic(0) }
@@ -87,7 +87,7 @@ fn req_for(base: string, path: string) -> http.Request {
 }
 
 // The rest of a body, by next.
-fn rest(b: mut Body) -> Result[string, Error] {
+fn rest(b: mut Body) -> string! {
     let mut sb = ""
     loop {
         let piece = b.next(65536)?
@@ -99,7 +99,7 @@ fn rest(b: mut Body) -> Result[string, Error] {
 
 // Opens path, takes one byte of its body, waits, and drops the body:
 // how many pieces were made meanwhile.
-fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> Result[int, Error] {
+fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> int! {
     let before = rig.asked.load()
     let (_, slow) = cc.open(req_for(base, path), chan ()(1))?
     let mut s = slow
@@ -108,7 +108,7 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
     return Ok(rig.asked.load() - before)
 }
 
-@test fn a_streamed_body_is_read_as_it_is_made() -> Result[(), Error] {
+@test fn a_streamed_body_is_read_as_it_is_made() -> ()! {
     let (cc, base, rig, server) = start()?
     let (head, body) = cc.open(req_for(base, "/lines"), time.after(5 * time.second))?
     assert(head.status == 200 && head.body == "" && head.headers.get("content-length").is_none(), f"{head.status}")
@@ -126,7 +126,7 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
     return Ok
 }
 
-@test fn a_body_of_many_windows_comes_as_it_is_read() -> Result[(), Error] {
+@test fn a_body_of_many_windows_comes_as_it_is_read() -> ()! {
     let (cc, base, rig, server) = start()?
     let (_, body) = cc.open(req_for(base, "/big"), chan ()(1))?
     // Sixteen windows: the stream would stall at the first without
@@ -154,7 +154,7 @@ fn one_byte_then_drop(cc: ClientConn, base: string, path: string, rig: Rig2) -> 
     return Ok
 }
 
-@test fn a_stream_ends_short_or_not_at_all() -> Result[(), Error] {
+@test fn a_stream_ends_short_or_not_at_all() -> ()! {
     let (cc, base, rig, server) = start()?
     // A failing producer resets its stream.
     let (_, failing) = cc.open(req_for(base, "/fail"), chan ()(1))?
@@ -196,7 +196,7 @@ struct Counted : http.Trailing {
     made: int
 }
 
-fn (c: mut Counted) next(stop: chan ()) -> Result[Option[string], http.Error] {
+fn (c: mut Counted) next(stop: chan ()) -> Result[string?, http.Error] {
     if c.made == 3 { return Ok(None) }
     c.made = c.made + 1
     return Ok(Some(f"piece {c.made}\n"))
@@ -216,7 +216,7 @@ fn (t: Trailed) handle(req: http.Request) -> http.Response {
     return resp
 }
 
-@test fn a_producer_gives_the_trailers_at_the_end() -> Result[(), Error] {
+@test fn a_producer_gives_the_trailers_at_the_end() -> ()! {
     let l = net.listen("127.0.0.1:0") or panic("listen")
     let addr = l.addr()
     let g = task.group()
@@ -233,7 +233,7 @@ fn (t: Trailed) handle(req: http.Request) -> http.Response {
 
 // Opens path, reads n bytes, and drops the body, which resets the
 // stream.
-fn read_then_drop(cc: ClientConn, base: string, path: string, n: size) -> Result[(), Error] {
+fn read_then_drop(cc: ClientConn, base: string, path: string, n: size) -> ()! {
     let (_, body) = cc.open(req_for(base, path), chan ()(1))?
     let mut b = body
     discard b.next(n)?
@@ -244,7 +244,7 @@ fn read_then_drop(cc: ClientConn, base: string, path: string, n: size) -> Result
 // piece stops that producer: its stop closes, rather than the
 // server's alone, so a handler that waits for what to send next hears
 // that nobody wants it any more.
-@test fn a_reset_stops_a_producer_that_waits() -> Result[(), Error] {
+@test fn a_reset_stops_a_producer_that_waits() -> ()! {
     let (cc, base, rig, server) = start()?
     read_then_drop(cc, base, "/wait", 3)?
     let began = time.now()

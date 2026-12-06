@@ -33,7 +33,7 @@ fn ulp(v: f64) -> f64 {
     return f64.from_bits(f64.to_bits(a) + 1) - a
 }
 
-fn params_of(name: string) -> size {
+fn params_of(name: string) -> int {
     if name == "exponential" || name == "chi_squared" || name == "student_t" || name == "poisson" { return 1 }
     return 2
 }
@@ -180,7 +180,7 @@ fn ks(xs: List[f64], d: Continuous) -> f64 {
 // under 2.2/√n, which a correct sampler exceeds once in ten thousand
 // seeds.
 @test fn continuous_samples() {
-    let n: size = 20000
+    let n: int = 20000
     let cases = [
         ("normal", [0.0, 1.0]), ("normal", [-3.0, 0.25]), ("log_normal", [0.5, 0.75]), ("uniform", [
             -2.0,
@@ -222,7 +222,7 @@ fn ks(xs: List[f64], d: Continuous) -> f64 {
 // The counts of each k against n·pmf(k), within five deviations, for
 // every k expected five times or more.
 @test fn discrete_samples() {
-    let n: size = 20000
+    let n: int = 20000
     let cases = [
         ("binomial", [20.0, 0.3]),
         ("binomial", [1000.0, 0.4]),
@@ -260,7 +260,7 @@ fn ks(xs: List[f64], d: Continuous) -> f64 {
     }
 }
 
-fn failed[T](r: own Result[T, Error]) -> bool {
+fn failed[T](r: own T!) -> bool {
     match r {
         Ok(_)  => return false
         Err(_) => return true

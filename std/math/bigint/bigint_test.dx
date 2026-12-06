@@ -95,7 +95,7 @@ fn fails(s: string, base: int) -> bool {
     assert(a < b && b > a && a <= a && a != b && a == b.neg(), "the operators go through compare and equals")
     assert(a.compare(b) == -1 && b.compare(a) == 1 && a.compare(a) == 0, "compare")
     assert(n("-2") < n("-1") && n("-1") < zero() && zero() < one() && one().shl(64) > one().shl(63), "the order")
-    let mut m = Map[Int, string]()
+    let mut m = [Int, string]{}
     m.insert(a.copy(), "minus")
     m.insert(b.copy(), "plus")
     m.insert(b.sub(one()).add(one()), "again")
@@ -268,7 +268,7 @@ fn sum_of(s: string) -> u64 {
 @test fn random_numbers() {
     assert(none(random_below(zero())) && none(random_below(from_int(-3))) && random_below(one()) == Some(zero()), "the bound")
     let bound = from_int(10).pow(40)
-    let mut seen = Set[Int]()
+    let mut seen = [Int]{}
     for _ in 0..200 {
         let r = random_below(bound) or panic("a bound above zero")
         assert(r.sign() >= 0 && r < bound, "below the bound")
@@ -323,7 +323,7 @@ let sizes: [22]size = [
 // The operand generator of scripts/bigint_vectors.py.
 fn draw(r: mut Xor) -> Int {
     let count = sizes[(r.next() % 22) as size]
-    let mut m = List[u64]()
+    let mut m = [u64][]
     for _ in 0..count {
         let k = r.next() % 6
         if k == 0 {
@@ -398,7 +398,7 @@ fn mix(x: u64, s: string) -> u64 {
 }
 
 @test fn agrees_with_python() {
-    let mut edges = List[Int]()
+    let mut edges = [Int][]
     for i in 0..edge_values.len() { edges.push(h(edge_values[i])) }
     let mut sum: u64 = 0xcbf29ce484222325
     let mut count: size = 0
@@ -451,8 +451,8 @@ fn mix(x: u64, s: string) -> u64 {
     let mut r = Xor{ s: 77 }
     for la in karatsuba_limbs - 2..karatsuba_limbs + 3 {
         for lb in karatsuba_limbs - 2..2 * karatsuba_limbs + 3 {
-            let mut a = List[u64]()
-            let mut b = List[u64]()
+            let mut a = [u64][]
+            let mut b = [u64][]
             for _ in 0..la { a.push(r.next() | 1) }
             for _ in 0..lb { b.push(r.next() | 1) }
             let mut want = mul_school(a, b)
@@ -461,8 +461,8 @@ fn mix(x: u64, s: string) -> u64 {
         }
     }
     // And far above it, with operands of very different sizes.
-    let mut a = List[u64]()
-    let mut b = List[u64]()
+    let mut a = [u64][]
+    let mut b = [u64][]
     for _ in 0..1000 { a.push(r.next() | 1) }
     for _ in 0..77 { b.push(r.next() | 1) }
     let mut want = mul_school(a, b)
@@ -559,14 +559,14 @@ fn mix(x: u64, s: string) -> u64 {
     for _ in 0..n { discard b.mod_pow(e, m) }
 }
 
-fn none[T](o: Option[T]) -> bool {
+fn none[T](o: T?) -> bool {
     return match o {
         Some(_) => false
         None    => true
     }
 }
 
-fn some[T](o: Option[T]) -> bool { return !none(o) }
+fn some[T](o: T?) -> bool { return !none(o) }
 
 fn bad[T, E](r: Result[T, E]) -> bool {
     return match r {

@@ -1,12 +1,15 @@
 # QUIC and HTTP/3: a design sketch
 
-Status: built. Steps 1 to 10 of "How it would be built" are done, and
-their *Done* paragraphs say what was built and how it is tested; what
-comes later is listed after them. It is
-written to decide how deoxlang should get QUIC (RFC 9000, 9001, 9002)
-and HTTP/3 (RFC 9114, with QPACK, RFC 9204): written in the language
-or bound from C, how its streams meet tasks and `io`, and how its loss
-recovery is tested so that a failure can be replayed.
+Status: being built. Steps 1 to 10 of "How it would be built" are
+done, and their *Done* paragraphs say what was built and how it is
+tested; steps 11 to 15, 0-RTT, migration, datagrams and HTTP/3 bodies
+that stream, are planned
+([#737](https://github.com/poolpOrg/deox/issues/737)), and what comes
+later is listed after them. It is written to decide how deoxlang
+should get QUIC (RFC 9000, 9001, 9002) and HTTP/3 (RFC 9114, with
+QPACK, RFC 9204): written in the language or bound from C, how its
+streams meet tasks and `io`, and how its loss recovery is tested so
+that a failure can be replayed.
 
 Issue: [#66](https://github.com/poolpOrg/deox/issues/66).
 
@@ -762,14 +765,112 @@ Each step stands alone, with its own test:
     which waits out 300 ms once, answers over HTTP/2, and does not try
     again; and Alt-Svc values read.
 
-Later, each its own step once the above is used: 0-RTT and session
-resumption, connection migration and path validation (§9), datagrams
-(RFC 9221), QUIC version 2 (RFC 9369), CUBIC, ECN, and the socket
-options for segmentation offload and the don't-fragment bit that path
-MTU discovery needs, which `net.Udp` does not set today.
+Steps 11 to 15 are #737's: what the network persona needs of QUIC
+that step 10 left, 0-RTT, migration and datagrams, and HTTP/3 bodies
+that stream, so that `Client.open` need not stay on TCP. Each is tested
+against aioquic as steps 6 to 10 are: `TestQuicInterop` gains a case
+each way, and aioquic speaks every one of them.
+
+11. **HTTP/3 bodies that stream.** What HTTP/2 has (docs/streaming.md),
+    over `std/net/http3`: a streaming response's producer sent as
+    DATA frames as it makes them; a streaming request's the same from
+    the client; a `StreamHandler` given the request's body as it
+    arrives, an `io.Reader` over the DATA frames of its stream; and
+    the response's body to a client the same, so that `https.Client`'s
+    `open` speaks HTTP/3 to an origin that advertised it, as `send`
+    does. A body dropped before its end stops the stream with
+    H3_REQUEST_CANCELLED, as HTTP/2 resets it. Test: http2's
+    stream_test.dx cases over HTTP/3, a body of 64 MB in pieces that
+    neither end holds whole, and a reader that stops halfway; `open`
+    through an Alt-Svc origin over HTTP/3 and through a blocked one
+    over TCP; aioquic's HTTP/3 client sending a streamed POST and
+    reading a streamed response, and the other way; curl where it has
+    HTTP/3.
+12. **Session resumption.** The handshake's server sends a
+    NewSessionTicket once the handshake is done: the resumption
+    secret and the transport parameters 0-RTT needs, sealed with a
+    key of the listener's, random unless `ServerConfig.ticket_keys`
+    gives several to rotate through, good for a day. A client keeps
+    the last ticket of each server name in its `ClientConfig`, offers
+    it as a PSK with psk_dhe_ke, so a fresh ECDHE always runs, and
+    falls back to a full handshake when the server declines. Test:
+    RFC 8448's resumed handshake, its messages and secrets from the
+    trace, if the user approves its download; a resumption between this library's two ends, the
+    certificate not sent the second time; a ticket from a key that
+    rotated out declined and the full handshake done; aioquic's client
+    resuming against this library's server and the other way.
+13. **0-RTT.** A client with a ticket that allows it, and
+    `ClientConfig.early_data` set, sends STREAM frames in 0-RTT
+    packets before the handshake ends; a server with
+    `ServerConfig.early_data` set accepts them once a ticket, keeping
+    the tickets it has taken early data on until they expire, and
+    declines the rest, which the client then sends again in 1-RTT.
+    Both are off by default (RFC 8446 §8). `std/net/http3` hands a
+    handler an early request only for GET, HEAD and OPTIONS; any other
+    waits for the handshake to complete (RFC 8470). Test: RFC 8448's
+    0-RTT trace, with the same approval; a request answered in one round trip, counted on the
+    simulator's clock; the same ticket's early data offered twice and
+    refused the second time; a POST sent early held until the
+    handshake ends; aioquic both ways, with its 0-RTT on.
+14. **Datagrams** (RFC 9221). The max_datagram_frame_size transport
+    parameter, set from `Config.max_datagram`, off unless it is, and
+    the DATAGRAM frame. `Conn.send_datagram(s)` sends one, refused
+    when it is longer than the peer allows or the peer did not offer
+    them, never retransmitted, counted by congestion control;
+    `Conn.recv_datagram()` waits for one. Each direction queues at
+    most 64, and a full queue drops its oldest. Test: datagrams
+    between this library's two ends, the refusals, and under the
+    simulator with loss, where some are lost and none is sent twice;
+    aioquic both ways.
+15. **Connection migration** (RFC 9000 §9). A server accepts a known
+    connection ID from a new address: it validates the path with
+    PATH_CHALLENGE, sends at most three times what it received there
+    until it is validated, moves to the new path once it is, and
+    resets congestion control and the RTT estimate. A NAT that
+    rebinds a client's port is handled the same way on either end.
+    `Conn.migrate()` moves a client to a new socket, with a new
+    connection ID. disable_active_migration is no longer sent. Test: a
+    transfer that migrates halfway between this library's two ends,
+    over the loopback and under the simulator, where a host's address
+    changes; a path that never answers its challenge, the connection
+    staying on the old one; aioquic's server with this library's
+    client migrating, and aioquic's client rebound to a new socket by
+    the test against this library's server. This step also updates
+    the persona page's "not yet a fit if" line for the network.
+
+Later, each its own step once the above is used: QUIC version 2 (RFC
+9369), CUBIC, ECN, and the socket options for segmentation offload and
+the don't-fragment bit that path MTU discovery needs, which `net.Udp`
+does not set today.
 
 ## Open questions
 
+- **Steps 11 to 15, recommended, awaiting the user (#737).** The
+  steps are written to these; each changes if the answer differs.
+  - *Order*: streamed bodies first, which need no new wire format and
+    close `Client.open`'s gap, then resumption, 0-RTT, which needs it,
+    datagrams and migration; rather than the issue's order.
+  - *Tickets*: sealed with a random key per listener, so they die with
+    the process, unless `ServerConfig.ticket_keys` gives keys to
+    rotate; good for a day, where RFC 8446 allows seven; psk_dhe_ke
+    only, never a resumption without a fresh ECDHE.
+  - *0-RTT*: off on both ends unless `early_data` is set; a ticket's
+    early data accepted once, the server keeping the tickets it took
+    early data on until they expire; HTTP/3 early requests only for
+    GET, HEAD and OPTIONS, the rest held until the handshake is done.
+    Rather than single-use tickets alone with an Early-Data header for
+    the handler to judge, or 0-RTT on by default.
+  - *Migration*: always accepted by a server, explicit on a client
+    with `Conn.migrate()`, since std has no events for a network that
+    changes; a server's preferred_address left for later.
+  - *Datagrams*: off unless `Config.max_datagram` is set; queues of 64
+    each way that drop their oldest when full, rather than a send that
+    waits while congestion control is blocked; HTTP Datagrams (RFC
+    9297) and WebTransport left for later.
+  - *Test vectors*: RFC 8448's resumed and 0-RTT traces, kept in
+    testdata as RFC 9001's are, which is a download the user has not
+    approved yet; without it steps 12 and 13 test between this
+    library's two ends and against aioquic alone.
 - ~~**Where the handshake comes from**~~: settled, a TLS 1.3
   handshake in deoxlang (see "The handshake").
 - **The AEAD's speed.** Every packet is sealed and opened, and

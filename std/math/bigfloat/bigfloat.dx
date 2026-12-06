@@ -193,7 +193,7 @@ pub fn Float[P].from_f64_round(x: f64, mode: Rounding) -> (Float[P], int) {
 
 /// A literal of a Float: the constant rounded once to nearest at P
 /// bits when the program is built (docs/literals.md).
-pub fn Float[P].from_literal(lit: literal.Rational) -> Result[Float[P], Error] {
+pub fn Float[P].from_literal(lit: literal.Rational) -> Float[P]! {
     let p = prec_of[P]()
     let n = bigint.parse(lit.num) or return Err(Syntax(0))
     let d = bigint.parse(lit.den) or return Err(Syntax(0))
@@ -477,7 +477,7 @@ pub fn (x: Float[P]) to_f64_round(mode: Rounding) -> (f64, int) {
 }
 
 /// x rounded to an integer in mode; None for a NaN or an infinity.
-pub fn (x: Float[P]) to_bigint(mode: Rounding) -> Option[bigint.Int] {
+pub fn (x: Float[P]) to_bigint(mode: Rounding) -> bigint.Int? {
     match x.kind {
         NaN    => { return None }
         Inf    => { return None }
@@ -491,7 +491,7 @@ pub fn (x: Float[P]) to_bigint(mode: Rounding) -> Option[bigint.Int] {
 
 /// The exact value of x as a rational; NotFinite for a NaN or an
 /// infinity.
-pub fn (x: Float[P]) to_rational() -> Result[rational.Rational, Error] {
+pub fn (x: Float[P]) to_rational() -> rational.Rational! {
     match x.kind {
         NaN    => { return Err(NotFinite) }
         Inf    => { return Err(NotFinite) }

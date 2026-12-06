@@ -68,7 +68,7 @@ fn golden(name: string, c: Chart, want: string, want_png: string) {
         // The first line that differs, so the failure says where.
         let a = strings.lines(got)
         let b = strings.lines(want)
-        let mut i: size = 0
+        let mut i: int = 0
         while i < a.len() && i < b.len() && a[i] == b[i] { i += 1 }
         let ga = if i < a.len() { a[i].copy() } else { "(the end)" }
         let wb = if i < b.len() { b[i].copy() } else { "(the end)" }
@@ -79,7 +79,7 @@ fn golden(name: string, c: Chart, want: string, want_png: string) {
         Err(e) => panic(f"{name}: {e.message()}")
     }
     if png != want_png {
-        let mut k: size = 0
+        let mut k: int = 0
         while k < png.len() && k < want_png.len() && png[k] == want_png[k] { k += 1 }
         panic(f"{name}.png differs from byte {k} ({png.len()} bytes, want {want_png.len()}): run PLOT_UPDATE=$PWD/std/plot/testdata deox test std/plot, and look at the images before committing them")
     }
@@ -247,7 +247,7 @@ fn turned_chart() -> Chart {
     assert(text_width("\u{4e2d}", 2048.0) == 1536.0, "a character outside the table is the missing glyph's width")
 }
 
-@test fn a_histogram_counts_left_closed_bins() -> Result[(), Error] {
+@test fn a_histogram_counts_left_closed_bins() -> ()! {
     let b = count_bins([0.0, 1.0, 1.0, 2.0, 3.0, 4.0, math.nan()], Bins.Count(4))?
     assert(b.counts == to_list([1.0, 2.0, 1.0, 2.0]), "the last bin is closed on the right")
     assert(b.dropped == 1, "the NaN is dropped")
@@ -301,7 +301,7 @@ fn message_of(c: Chart) -> string {
     return Ok(())
 }
 
-@test fn tensors_of_each_shape_are_plotted() -> Result[(), Error] {
+@test fn tensors_of_each_shape_are_plotted() -> ()! {
     let ys = tensor.from([1.0, 4.0, 9.0], [3])
     let c = line_of_tensor(ys)?
     assert(c.series[0].xs == to_list([0.0, 1.0, 2.0]), "a vector is drawn over 0..n")

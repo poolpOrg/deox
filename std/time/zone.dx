@@ -73,7 +73,7 @@ pub struct Zone {
     /// Never empty; the first serves every instant before trans[0].
     types: List[ZoneType]
     /// Serves every instant from the last transition on.
-    rule: Option[Rule]
+    rule: Rule?
 }
 
 /// What serves an instant: a type of the table, or a side of the rule.
@@ -101,9 +101,9 @@ let max_tzif: size = 1048576
 /// A zone that is always offset seconds east of UTC and calls itself
 /// name.
 pub fn fixed_zone(name: string, offset: int) -> Zone {
-    let mut types = List[ZoneType]()
+    let mut types = [ZoneType][]
     types.push(ZoneType{ offset: offset, dst: false, abbrev: name.copy() })
-    return Zone{ id: name.copy(), trans: List[int](), idx: List[size](), types: types, rule: None }
+    return Zone{ id: name.copy(), trans: [int][], idx: [size][], types: types, rule: None }
 }
 
 /// UTC.
@@ -118,9 +118,9 @@ pub fn utc_zone() -> Zone {
 /// `M3.2.0,M11.1.0`.
 pub fn posix_zone(tz: string) -> Result[Zone, ZoneError] {
     let rule = parse_rule(tz, true) or return Err(Malformed(f"bad TZ string \"{tz}\""))
-    let mut types = List[ZoneType]()
+    let mut types = [ZoneType][]
     types.push(rule.std.copy())
-    return Ok(Zone{ id: tz.copy(), trans: List[int](), idx: List[size](), types: types, rule: Some(rule) })
+    return Ok(Zone{ id: tz.copy(), trans: [int][], idx: [size][], types: types, rule: Some(rule) })
 }
 
 fn name_byte_ok(c: u8) -> bool {
@@ -219,14 +219,14 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     if h.isstdcnt != 0 && h.isstdcnt != h.typecnt { return malformed("standard/wall count does not match the types") }
     if h.isutcnt != 0 && h.isutcnt != h.typecnt { return malformed("UT/local count does not match the types") }
 
-    let mut trans = List[int]()
+    let mut trans = [int][]
     for i in 0..h.timecnt {
         let t = if width == 8 { be_i64(data, at + i * 8) } else { be_i32(data, at + i * 4) }
         if i > 0 && t <= trans[i - 1] { return malformed("transition times are not ascending") }
         trans.push(t)
     }
     at += h.timecnt * width
-    let mut idx = List[size]()
+    let mut idx = [size][]
     for i in 0..h.timecnt {
         let k = data[at + i] as size
         if k >= h.typecnt { return malformed("transition names a type that is not there") }
@@ -234,7 +234,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     }
     at += h.timecnt
     let chars = at + h.typecnt * 6
-    let mut types = List[ZoneType]()
+    let mut types = [ZoneType][]
     for i in 0..h.typecnt {
         let rec = at + i * 6
         let offset = be_i32(data, rec)
@@ -253,7 +253,7 @@ pub fn parse_tzif(name: string, data: string) -> Result[Zone, ZoneError] {
     }
     at += h.isstdcnt + h.isutcnt
 
-    let mut rule: Option[Rule] = None
+    let mut rule: Rule? = None
     if h.version != 0 {
         if at >= data.len() || data[at] != '\n' { return malformed("no footer") }
         let mut end = at + 1
@@ -281,7 +281,7 @@ fn is_digit(c: u8) -> bool {
 
 /// A zone abbreviation at pos: three or more letters, or `<...>`
 /// around three or more letters, digits and signs.
-fn tz_name(s: string, pos: mut size) -> Option[string] {
+fn tz_name(s: string, pos: mut size) -> string? {
     if pos < s.len() && s[pos] == '<' {
         let start = pos + 1
         let mut end = start
@@ -297,7 +297,7 @@ fn tz_name(s: string, pos: mut size) -> Option[string] {
 }
 
 /// One to digits decimal digits at pos, no more than max.
-fn tz_number(s: string, pos: mut size, digits: size, max: int) -> Option[int] {
+fn tz_number(s: string, pos: mut size, digits: size, max: int) -> int? {
     let start = pos
     let mut v = 0
     while pos < s.len() && is_digit(s[pos]) && pos - start < digits {
@@ -310,7 +310,7 @@ fn tz_number(s: string, pos: mut size, digits: size, max: int) -> Option[int] {
 
 /// `[+-]hh[:mm[:ss]]` at pos, in seconds; a sign only when signed, and
 /// no more hours than max_hours.
-fn tz_time(s: string, pos: mut size, signed: bool, max_hours: int) -> Option[int] {
+fn tz_time(s: string, pos: mut size, signed: bool, max_hours: int) -> int? {
     let mut sign = 1
     if signed && pos < s.len() && (s[pos] == '+' || s[pos] == '-') {
         if s[pos] == '-' { sign = -1 }
@@ -330,7 +330,7 @@ fn tz_time(s: string, pos: mut size, signed: bool, max_hours: int) -> Option[int
 
 /// `Jn`, `n` or `Mm.w.d` at pos, then an optional `/time`, which is
 /// 02:00:00 when absent. ext admits the times of TZif version 3.
-fn tz_change(s: string, pos: mut size, ext: bool) -> Option[Change] {
+fn tz_change(s: string, pos: mut size, ext: bool) -> Change? {
     if pos >= s.len() { return None }
     let mut on = RuleDay.Counted(n: 0)
     if s[pos] == 'J' {
@@ -361,7 +361,7 @@ fn tz_change(s: string, pos: mut size, ext: bool) -> Option[Change] {
 
 /// The rule a whole POSIX TZ string spells, or None. The offsets in
 /// the string count west of UTC and are stored east of it.
-fn parse_rule(s: string, ext: bool) -> Option[Rule] {
+fn parse_rule(s: string, ext: bool) -> Rule? {
     let mut pos: size = 0
     let std_name = tz_name(s, &pos) or return None
     let std_off = 0 - (tz_time(s, &pos, true, 24) or return None)
@@ -560,7 +560,7 @@ struct Shift {
 
 /// The changes of offset after lo and up to hi, in order.
 fn (z: Zone) shifts(lo: int, hi: int) -> List[Shift] {
-    let mut whens = List[int]()
+    let mut whens = [int][]
     for i in z.passed(lo)..z.passed(hi) { whens.push(z.trans[i]) }
     if let Some(rule) = z.rule {
         if rule.has_dst {
@@ -571,7 +571,7 @@ fn (z: Zone) shifts(lo: int, hi: int) -> List[Shift] {
             }
         }
     }
-    let mut out = List[Shift]()
+    let mut out = [Shift][]
     for when in whens {
         let s = Shift{ when: when, before: z.offset_at(when - 1), after: z.offset_at(when) }
         if s.before != s.after { out.push(s) }
@@ -592,7 +592,7 @@ pub fn (z: Zone) resolve(wall: Date) -> Resolved {
     // this wall time, and every change that could hide it, is here.
     let lo = local - 172800
     let shifts = z.shifts(lo, local + 172800)
-    let mut offsets = List[int]()
+    let mut offsets = [int][]
     offsets.push(z.offset_at(lo))
     for s in shifts {
         if !offsets.contains(s.after) { offsets.push(s.after) }

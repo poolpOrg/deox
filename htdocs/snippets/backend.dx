@@ -14,7 +14,7 @@ fn (a: Api) handle(req: http.Request) -> http.Response {
     return http.response(404, "not found")
 }
 
-fn rename(db: mut sql.Conn, id: int, name: string) -> Result[(), Error] {
+fn rename(db: mut sql.Conn, id: int, name: string) -> ()! {
     db.transaction(fn(tx) {
         // ? binds name and id by type: they never become query text.
         discard tx.exec("update item set name = ? where id = ?", [sql.text(name), sql.int(id)])?
@@ -23,7 +23,7 @@ fn rename(db: mut sql.Conn, id: int, name: string) -> Result[(), Error] {
     return Ok
 }
 
-fn misc(body: string) -> Result[(), Error] {
+fn misc(body: string) -> ()! {
     let v = json.parse(body)?
     let paris = time.load_zone("Europe/Paris")?
     let price = decimal.parse("19.99")?
@@ -36,11 +36,11 @@ struct User {
     @tag("sql", "user_id")
     pub id: int
     pub name: string
-    pub email: Option[string]
+    pub email: string?
 }
 
 // One struct, read from JSON and from a row by code the compiler unrolls.
-fn load(body: string, db: sql.Conn) -> Result[List[User], Error] {
+fn load(body: string, db: sql.Conn) -> List[User]! {
     let mut users = List[User]()
     users.push(json.decode[User](body)?)
     let mut rows = db.query("select user_id, name, email from users", [])?
@@ -48,7 +48,7 @@ fn load(body: string, db: sql.Conn) -> Result[List[User], Error] {
     return Ok(users)
 }
 
-fn main() -> Result[(), Error] {
+fn main() -> ()! {
     let mut lite = sqlite.open("app.db")?
     rename(&lite, 1, "widget")?
     return Ok
@@ -60,7 +60,7 @@ struct Item {
 }
 
 // :name and :id are the struct's fields, each bound by its type.
-fn save(db: sql.Conn, it: Item) -> Result[(), Error] {
+fn save(db: sql.Conn, it: Item) -> ()! {
     discard db.exec_struct("update item set name = :name where id = :id", it)?
     return Ok
 }

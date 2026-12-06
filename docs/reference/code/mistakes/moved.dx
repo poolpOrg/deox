@@ -1,7 +1,0 @@
-fn keep(s: own string) -> size { return s.len() }
-
-fn main() {
-    let s = "hi"
-    let n = keep(s)
-    print(f"{s} {n}")
-}

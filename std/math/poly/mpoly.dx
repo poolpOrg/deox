@@ -55,7 +55,7 @@ fn same(a: []u32, b: []u32) -> bool {
 fn from_terms(n: size, ts: own List[Term]) -> MPoly {
     let mut v = ts
     v.sort(fn(a, b) { return before(a.e[..], b.e[..]) })
-    let mut out = List[Term]()
+    let mut out = [Term][]
     for t in v {
         if out.len() > 0 && same(out[out.len() - 1].e[..], t.e[..]) {
             let k = out.len() - 1
@@ -65,7 +65,7 @@ fn from_terms(n: size, ts: own List[Term]) -> MPoly {
             out.push(t.copy())
         }
     }
-    let mut nz = List[Term]()
+    let mut nz = [Term][]
     for t in out {
         if !t.c.is_zero() { nz.push(t.copy()) }
     }
@@ -75,11 +75,11 @@ fn from_terms(n: size, ts: own List[Term]) -> MPoly {
 fn zeros(n: size) -> List[u32] { return List[u32].filled(n, 0) }
 
 /// The zero polynomial in n variables.
-pub fn mzero(n: size) -> MPoly { return MPoly{ n: n, ts: List[Term]() } }
+pub fn mzero(n: size) -> MPoly { return MPoly{ n: n, ts: [Term][] } }
 
 /// The constant c in n variables.
 pub fn mconst(n: size, c: rational.Rational) -> MPoly {
-    let mut ts = List[Term]()
+    let mut ts = [Term][]
     ts.push(Term{ e: zeros(n), c: c.copy() })
     return from_terms(n, ts)
 }
@@ -88,16 +88,16 @@ pub fn mconst(n: size, c: rational.Rational) -> MPoly {
 pub fn mvar(n: size, i: size) -> MPoly {
     let mut e = zeros(n)
     e[i] = 1
-    let mut ts = List[Term]()
+    let mut ts = [Term][]
     ts.push(Term{ e: e, c: rational.one() })
     return MPoly{ n: n, ts: ts }
 }
 
 /// The monomial c x^e.
 pub fn mterm(c: rational.Rational, e: []u32) -> MPoly {
-    let mut v = List[u32]()
+    let mut v = [u32][]
     for x in e { v.push(x) }
-    let mut ts = List[Term]()
+    let mut ts = [Term][]
     ts.push(Term{ e: v, c: c.copy() })
     return from_terms(e.len(), ts)
 }
@@ -150,7 +150,7 @@ pub fn (p: MPoly) add(q: MPoly) -> MPoly {
 
 /// -p.
 pub fn (p: MPoly) neg() -> MPoly {
-    let mut ts = List[Term]()
+    let mut ts = [Term][]
     for t in p.ts { ts.push(Term{ e: t.e.copy(), c: -t.c.copy() }) }
     return MPoly{ n: p.n, ts: ts }
 }
@@ -161,7 +161,7 @@ pub fn (p: MPoly) sub(q: MPoly) -> MPoly { return p.add(q.neg()) }
 /// p times the rational k.
 pub fn (p: MPoly) scale(k: rational.Rational) -> MPoly {
     if k.is_zero() { return mzero(p.n) }
-    let mut ts = List[Term]()
+    let mut ts = [Term][]
     for t in p.ts { ts.push(Term{ e: t.e.copy(), c: t.c * k }) }
     return MPoly{ n: p.n, ts: ts }
 }
@@ -169,7 +169,7 @@ pub fn (p: MPoly) scale(k: rational.Rational) -> MPoly {
 /// p q.
 pub fn (p: MPoly) mul(q: MPoly) -> MPoly {
     check(p, q)
-    let mut ts = List[Term]()
+    let mut ts = [Term][]
     for a in p.ts {
         for b in q.ts {
             let mut e = zeros(p.n)
@@ -198,8 +198,8 @@ pub fn (p: MPoly) pow(k: u64) -> MPoly {
 pub fn (p: MPoly) div_rem(d: MPoly) -> (MPoly, MPoly) {
     check(p, d)
     if d.is_zero() { panic("poly: division by the zero polynomial") }
-    let mut q = List[Term]()
-    let mut r = List[Term]()
+    let mut q = [Term][]
+    let mut r = [Term][]
     let mut rest = p.copy()
     let le = d.ts[0].e.copy()
     let lc = d.ts[0].c.copy()
@@ -211,7 +211,7 @@ pub fn (p: MPoly) div_rem(d: MPoly) -> (MPoly, MPoly) {
         }
         if !divides {
             r.push(t.copy())
-            let mut tail = List[Term]()
+            let mut tail = [Term][]
             for i in 1..rest.ts.len() { tail.push(rest.ts[i].copy()) }
             rest = MPoly{ n: p.n, ts: tail }
             continue
@@ -227,7 +227,7 @@ pub fn (p: MPoly) div_rem(d: MPoly) -> (MPoly, MPoly) {
 }
 
 /// p / d when d divides p exactly, else None.
-pub fn (p: MPoly) divide(d: MPoly) -> Option[MPoly] {
+pub fn (p: MPoly) divide(d: MPoly) -> MPoly? {
     let (q, r) = p.div_rem(d)
     if !r.is_zero() { return None }
     return Some(q)
@@ -240,21 +240,21 @@ pub fn (p: MPoly) divide(d: MPoly) -> Option[MPoly] {
 /// v^i, a polynomial in the same variables without v.
 fn in_var(p: MPoly, v: size) -> List[MPoly] {
     let d = p.degree(v)
-    let mut cs = List[List[Term]]()
-    for _ in 0..(d + 1) { cs.push(List[Term]()) }
+    let mut cs = [List[Term]][]
+    for _ in 0..(d + 1) { cs.push([Term][]) }
     for t in p.ts {
         let mut e = t.e.copy()
         let k = e[v] as size
         e[v] = 0
         cs[k].push(Term{ e: e, c: t.c.copy() })
     }
-    let mut out = List[MPoly]()
+    let mut out = [MPoly][]
     for c in cs { out.push(from_terms(p.n, c.copy())) }
     return out
 }
 
 fn from_var(cs: []MPoly, v: size, n: size) -> MPoly {
-    let mut ts = List[Term]()
+    let mut ts = [Term][]
     for k in 0..cs.len() {
         for t in cs[k].ts {
             let mut e = t.e.copy()
@@ -379,7 +379,7 @@ pub fn (p: MPoly) format_in(names: []string) -> string {
     let mut out = ""
     for i in 0..p.ts.len() {
         let t = p.ts[i].copy()
-        let mut parts = List[string]()
+        let mut parts = [string][]
         let c = t.c.abs()
         let mono = degree_of(t.e[..]) > 0
         if c != rational.one() || !mono { parts.push(f"{c}") }
@@ -398,7 +398,7 @@ pub fn (p: MPoly) format_in(names: []string) -> string {
 
 /// The partial derivative by variable v.
 pub fn (p: MPoly) derivative(v: size) -> MPoly {
-    let mut ts = List[Term]()
+    let mut ts = [Term][]
     for t in p.ts {
         if t.e[v] == 0 { continue }
         let mut e = t.e.copy()

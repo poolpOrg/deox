@@ -26,7 +26,7 @@ pub struct Fields { }
 @noalloc @noblock @builtin pub fn fields(s: string) -> Fields
 /// The next field, sharing the buffer of the string iterated, or None
 /// after the last.
-@noalloc @noblock @builtin pub fn (it: mut Fields) next() -> Option[string]
+@noalloc @noblock @builtin pub fn (it: mut Fields) next() -> string?
 /// How many fields are left, which it then has none of: the fields are
 /// counted where they start, a byte that is not white space after one
 /// that is, with no branch per field, several times as fast as a loop
@@ -38,12 +38,12 @@ pub struct Fields { }
 
 /// The byte offset of the first occurrence of sub in s; 0 for an empty
 /// sub.
-@noalloc @noblock @builtin pub fn index(s: string, sub: string) -> Option[size]
+@noalloc @noblock @builtin pub fn index(s: string, sub: string) -> size?
 /// Whether sub occurs in s; an empty sub occurs in every string.
 @noalloc @noblock @builtin pub fn contains(s: string, sub: string) -> bool
 /// The byte offset of the last occurrence of sub in s; the length of s
 /// for an empty sub.
-@noalloc @noblock @builtin pub fn last_index(s: string, sub: string) -> Option[size]
+@noalloc @noblock @builtin pub fn last_index(s: string, sub: string) -> size?
 /// How many bytes a and b have in common from their start, compared
 /// eight at a time: the length of a match, for a compressor. Never
 /// more than the shorter of the two.
@@ -66,28 +66,28 @@ pub struct Fields { }
 @noblock @builtin pub fn replace(s: string, old: string, new: string) -> string
 // The case of an all-ASCII string changed sixteen bytes at a time, or
 // None when a byte of s is not ASCII.
-@noblock @builtin fn ascii_upper(s: string) -> Option[string]
-@noblock @builtin fn ascii_lower(s: string) -> Option[string]
+@noblock @builtin fn ascii_upper(s: string) -> string?
+@noblock @builtin fn ascii_lower(s: string) -> string?
 /// s repeated n times.
 @noblock @builtin pub fn repeat(s: string, n: size) -> string
 /// A decimal integer with an optional sign, or None.
-@noalloc @noblock @builtin pub fn parse_int(s: string) -> Option[int]
+@noalloc @noblock @builtin pub fn parse_int(s: string) -> int?
 /// An integer in a base from 2 to 36, with an optional sign and
 /// underscores between digits; base 0 reads a 0x, 0o or 0b prefix and
 /// is otherwise 10.
-@noalloc @noblock @builtin pub fn parse_int_base(s: string, base: int) -> Option[int]
+@noalloc @noblock @builtin pub fn parse_int_base(s: string, base: int) -> int?
 /// A float in the usual syntax, including exponents, inf and nan; the
 /// whole string must be the number.
-@noblock @builtin pub fn parse_float(s: string) -> Option[f64]
+@noblock @builtin pub fn parse_float(s: string) -> f64?
 /// A float in parse_float's syntax rounded once into an f16, to
 /// nearest even: `parse_float(s)? as f16` rounds twice, to an f64 and
 /// then to 11 bits, and is one unit off for a decimal just past a
 /// halfway point of f16 (docs/f16.md).
-@noalloc @noblock @builtin pub fn parse_f16(s: string) -> Option[f16]
+@noalloc @noblock @builtin pub fn parse_f16(s: string) -> f16?
 /// A float in parse_float's syntax rounded once into a bf16.
-@noalloc @noblock @builtin pub fn parse_bf16(s: string) -> Option[bf16]
+@noalloc @noblock @builtin pub fn parse_bf16(s: string) -> bf16?
 /// A float in parse_float's syntax rounded once into an f32.
-@noalloc @noblock @builtin pub fn parse_f32(s: string) -> Option[f32]
+@noalloc @noblock @builtin pub fn parse_f32(s: string) -> f32?
 
 /// The bytes of s as bytes: the same representation, so the result
 /// shares the buffer of s and nothing is copied (SPEC §5.2).
@@ -118,7 +118,7 @@ pub fn runes(s: string) -> Runes {
 }
 
 /// The next rune, or None at the end of the string.
-pub fn (it: mut Runes) next() -> Option[rune] {
+pub fn (it: mut Runes) next() -> rune? {
     if it.pos >= it.s.len() { return None }
     let (r, n) = decode_rune(it.s, it.pos)
     it.pos += n

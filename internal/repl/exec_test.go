@@ -136,11 +136,16 @@ total
 let x = 1
 print(f"two {x}")
 `, "one\nx: int = 1\ntwo 1\n", ""},
-		// ys is moved: it is shown with no value and not passed on.
-		{"a value moved in its own input is not passed on", `let xs = [1, 2]
+		// b is moved: it is shown with no value, not passed on, and dropped once.
+		{"a resource moved in its own input is not passed on", dropper + `let a = D{n: 1}
+let b = D{n: 2}; let c = b
+c.n
+`, "struct D\nfn (d: own D) drop()\na: D = D{n: 1}\nb: D\nc: D = D{n: 2}\nint = 2\ndrop 2\ndrop 1\n", ""},
+		// A list is a value: zs is a copy, and ys is passed on too.
+		{"a value copied in its own input is passed on", `let xs = [1, 2]
 let ys = List[int](); let zs = ys
 zs
-`, "xs: List[int] = [1, 2]\nys: List[int]\nzs: List[int] = []\nList[int] = []\n", ""},
+`, "xs: List[int] = [1, 2]\nys: List[int] = []\nzs: List[int] = []\nList[int] = []\n", ""},
 		{"a let mut changed through a function", `fn bump(n: mut int) { n += 1 }
 let mut n = 1
 bump(&n)

@@ -2154,6 +2154,21 @@ func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 	if lit := g.info.Literals[e]; lit != nil {
 		return g.genLiteral(lit, consume)
 	}
+	if consume && g.valueCopy(e) {
+		// A value taken where its source stays: read, then copied.
+		t := g.typeOf(e)
+		v := g.genExpr(e, false)
+		if isTrivial(t) {
+			return v
+		}
+		// Copied now, into a value of its own: what follows, as the
+		// drop of an assignment's old value (x = x), may free the
+		// source.
+		c, d := g.tmp("vc"), g.tmp("vd")
+		g.w("%s %s = %s;", g.cType(t), c, v)
+		g.w("%s %s = %s(&%s);", g.cType(t), d, g.copyFn(t), c)
+		return d
+	}
 	if g.fn.reading > 0 {
 		// An operand inside a place that is read is its own
 		// expression: what it changes is checked.
@@ -3699,18 +3714,9 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		return g.ownedTemp(sig.Result, call, consume)
 	}
-	// buf.push(f"...") formats straight into buf: no temporary buffer,
-	// no counted string built, pushed and freed per call.
-	if ci.Kind == checker.CallMethod && ci.Fn != nil && ci.Fn.Builtin && ci.Fn.Recv != nil && ci.Fn.Pkg != nil &&
-		ci.Fn.Pkg.Name == "prelude" && ci.Fn.Recv.Obj.Name() == "strbuf" && ci.Fn.Name() == "push" && ci.Derefs == 0 {
-		if fs, ok := ci.Args[0].(*ast.FString); ok {
-			g.genFStringInto(fs, g.genPlace(ci.Recv)+".sb")
-			return ""
-		}
-	}
-	// s.push(f"...") on a string formats straight into s's buffer, as a
-	// builder's, unless the f-string reads s, whose buffer the pushes
-	// may move.
+	// s.push(f"...") on a string formats straight into s's buffer, with
+	// no temporary string built, pushed and freed per call, unless the
+	// f-string reads s, whose buffer the pushes may move.
 	if g.stringPushFString(ci) != nil {
 		fs := ci.Args[0].(*ast.FString)
 		place := g.genPlace(ci.Recv)
@@ -4068,12 +4074,6 @@ func (g *Gen) zeroValueAt(t types.Type, depth int) string {
 	case *types.Enum:
 		if n, ok := t.(*types.Named); ok && n.Origin() == g.optionType {
 			return g.optNone(t)
-		}
-	case *types.Opaque:
-		n := t.(*types.Named)
-		switch n.Obj.Name() {
-		case "strbuf":
-			return fmt.Sprintf("(%s){ dx_sb_new() }", g.cType(t))
 		}
 	}
 	return fmt.Sprintf("(%s){ 0 }", g.cType(t))
@@ -4750,9 +4750,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		if c.src.ptr {
 			src = "(*" + src + ")"
 		}
-		g.w("%s->%s = %s;", e, c.name, src)
-		if c.src.owned && !c.v.Borrowed {
-			g.w("%s = 0;", c.src.live)
+		if ci.Copies[c.v] {
+			// A value: the closure's own copy, and the variable stays.
+			g.w("%s->%s = %s(&%s);", e, c.name, g.copyFn(c.t), src)
+		} else {
+			g.w("%s->%s = %s;", e, c.name, src)
+			if c.src.owned && !c.v.Borrowed {
+				g.w("%s = 0;", c.src.live)
+			}
 		}
 		if fn := g.shareFn(c.t); fn != "" && ci.Task {
 			// The body of a task of a scope: what it captures, and a
@@ -4774,7 +4779,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 				}
 				continue
 			}
-			if !c.v.Borrowed {
+			if !c.v.Borrowed || ci.Copies[c.v] {
 				if ds := g.dropStmt(c.t, "env->"+c.name); ds != "" {
 					d.WriteString(" " + ds)
 				}

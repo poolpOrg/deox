@@ -110,7 +110,7 @@ fn is_malformed(r: Result[Zone, ZoneError]) -> bool {
 }
 
 /// A zone of the system's database, or None where there is none.
-fn system_zone(name: string) -> Option[Zone] {
+fn system_zone(name: string) -> Zone? {
     return match load_zone(name) {
         Ok(z)            => Some(z)
         Err(NotFound(_)) => None

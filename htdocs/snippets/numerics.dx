@@ -13,14 +13,14 @@ fn power(t: f64[si.s]) -> f64[si.W] {
 
 // Watts over seconds integrate to joules: QUADPACK's QAGI, as SciPy's
 // quad, with the tolerance in joules.
-fn energy() -> Result[f64[si.J], Error] {
+fn energy() -> f64[si.J]! {
     let e = quad.quad_in(power, 0.0 * si.s, math.inf() as f64[si.s], quad.options_in[si.J]())?
     return Ok(e.value)
 }
 
 // A spline through heights over time: its slope is in m/s, its
 // curvature in m/s², the area under it in m·s.
-fn speed(ts: []f64[si.s], hs: []f64[si.m], t: f64[si.s]) -> Result[f64[si.m / si.s], Error] {
+fn speed(ts: []f64[si.s], hs: []f64[si.m], t: f64[si.s]) -> f64[si.m / si.s]! {
     let s = interp.cubic_in(ts, hs)?
     return Ok(s.deriv(t))
 }

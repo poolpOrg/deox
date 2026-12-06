@@ -76,22 +76,22 @@ struct Parser {
 }
 
 // One level deeper, for the group or the repeat at byte at.
-fn (p: mut Parser) enter(at: size) -> Result[(), Error] {
+fn (p: mut Parser) enter(at: size) -> ()! {
     if p.depth >= max_nesting { return Err(TooDeep(at: at, limit: max_nesting)) }
     p.depth += 1
     return Ok
 }
 
-fn fail[T](at: size, msg: string) -> Result[T, Error] {
+fn fail[T](at: size, msg: string) -> T! {
     return Err(Syntax(at: at, msg: msg.copy()))
 }
 
-fn (p: Parser) peek() -> Option[u8] {
+fn (p: Parser) peek() -> u8? {
     if p.pos < p.pat.len() { return Some(p.pat[p.pos]) }
     return None
 }
 
-fn class_escape(c: u8) -> Option[Node] {
+fn class_escape(c: u8) -> Node? {
     let mut ranges = List[(u8, u8)]()
     if c == 100 || c == 68 {
         // d D
@@ -133,7 +133,7 @@ fn push_complement(ranges: mut List[(u8, u8)], rs: List[(u8, u8)]) {
     if start >= 0 { ranges.push((u8.truncate(start), 255)) }
 }
 
-fn (p: mut Parser) parse_class() -> Result[Node, Error] {
+fn (p: mut Parser) parse_class() -> Node! {
     let open = p.pos
     p.pos += 1
     let mut negate = false
@@ -183,7 +183,7 @@ fn (p: mut Parser) parse_class() -> Result[Node, Error] {
     return Ok(Class(ranges: ranges, negate: negate))
 }
 
-fn (p: mut Parser) parse_atom() -> Result[Node, Error] {
+fn (p: mut Parser) parse_atom() -> Node! {
     let c = p.peek() or return fail(p.pos, "expected an atom")
     if c == 40 {
         // (
@@ -202,7 +202,7 @@ fn (p: mut Parser) parse_atom() -> Result[Node, Error] {
 
 // An atom that is not a group: it holds no other node, so its frame
 // is not one the nesting multiplies.
-fn (p: mut Parser) parse_leaf(c: u8) -> Result[Node, Error] {
+fn (p: mut Parser) parse_leaf(c: u8) -> Node! {
     if c == 91 { return p.parse_class() }
     p.pos += 1
     if c == 46 { return Ok(Any) }
@@ -220,7 +220,7 @@ fn (p: mut Parser) parse_leaf(c: u8) -> Result[Node, Error] {
     return Ok(Lit(byte: c))
 }
 
-fn (p: mut Parser) parse_repeat() -> Result[Node, Error] {
+fn (p: mut Parser) parse_repeat() -> Node! {
     let mut node = p.parse_atom()?
     // The first operator repeats the atom; each one after it repeats a
     // repeat, a level deeper for the compiler and for the tree's drop.
@@ -239,7 +239,7 @@ fn (p: mut Parser) parse_repeat() -> Result[Node, Error] {
     return Ok(node)
 }
 
-fn (p: mut Parser) parse_concat() -> Result[Node, Error] {
+fn (p: mut Parser) parse_concat() -> Node! {
     let mut parts = List[Node]()
     loop {
         let c = p.peek() or 0
@@ -250,7 +250,7 @@ fn (p: mut Parser) parse_concat() -> Result[Node, Error] {
     return Ok(Concat(parts: parts))
 }
 
-fn (p: mut Parser) parse_alt() -> Result[Node, Error] {
+fn (p: mut Parser) parse_alt() -> Node! {
     let mut parts = List[Node]()
     parts.push(p.parse_concat()?)
     while (p.peek() or 0) == 124 {
@@ -262,7 +262,7 @@ fn (p: mut Parser) parse_alt() -> Result[Node, Error] {
     return Ok(Alt(parts: parts))
 }
 
-fn parse(pat: string) -> Result[(Node, int), Error] {
+fn parse(pat: string) -> (Node, int)! {
     let mut p = Parser{ pat: pat.copy(), pos: 0, groups: 0, depth: 0 }
     let node = p.parse_alt()?
     if p.pos < pat.len() { return fail(p.pos, "unmatched )") }
@@ -403,7 +403,7 @@ pub struct Regex {
 /// keep the Regex: matching does not compile again. Any pattern gives a
 /// Regex or an Error, never a panic: one nested deeper than max_nesting
 /// is TooDeep.
-pub fn compile(pat: string) -> Result[Regex, Error] {
+pub fn compile(pat: string) -> Regex! {
     let (node, groups) = parse(pat)?
     let mut prog = Program{ insts: List[Inst](), slots: 2 * (groups + 1) }
     discard prog.emit(Save(slot: 0))
@@ -471,7 +471,7 @@ fn first_bytes(prog: Program, first: mut List[bool]) -> bool {
 // skip is where a match can next start, at pos or after it, or None
 // when none can: the next occurrence of the prefix, or the next byte
 // a match can begin with. Only for a Regex whose filter is on.
-fn (re: Regex) skip(text: string, pos: size) -> Option[size] {
+fn (re: Regex) skip(text: string, pos: size) -> size? {
     if re.prefix.len() > 0 {
         return match strings.index(text[pos..], re.prefix) {
             Some(i) => Some(pos + i)
@@ -598,7 +598,7 @@ fn add(prog: Program, ts: mut Threads, step: int, start: int, src: List[int], at
 // pos, and those it is go on into nxt at pos + 1. The captures of the
 // first thread to match, if one does; the threads after it are dropped,
 // having lower priority.
-fn (re: Regex) step(cur: Threads, nxt: mut Threads, step: int, text: string, pos: size) -> Option[List[int]] {
+fn (re: Regex) step(cur: Threads, nxt: mut Threads, step: int, text: string, pos: size) -> List[int]? {
     for t in cur.list {
         match re.prog.insts.get(t.pc as size) or Match {
             Byte(b)        => { if pos < text.len() && text[pos] == b { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
@@ -619,8 +619,8 @@ fn (re: Regex) step(cur: Threads, nxt: mut Threads, step: int, text: string, pos
 // are empty before and after, with step counting on from the last
 // search so that seen never needs resetting: find_all keeps one pair
 // over all its matches. empty is a set of slots -1s.
-fn (re: Regex) run_in(a: mut Threads, b: mut Threads, step: mut int, empty: List[int], text: string, from: size) -> Option[List[int]] {
-    let mut best: Option[List[int]] = None
+fn (re: Regex) run_in(a: mut Threads, b: mut Threads, step: mut int, empty: List[int], text: string, from: size) -> List[int]? {
+    let mut best: List[int]? = None
     let mut pos = from
     let mut flip = false  // whether b holds the current threads and a the next
     loop {
@@ -659,7 +659,7 @@ fn (re: Regex) run_in(a: mut Threads, b: mut Threads, step: mut int, empty: List
 /// The leftmost match in text from `from` on, as capture offsets: slot
 /// 2i and 2i+1 bound group i, group 0 being the whole match; -1 for a
 /// group that did not take part.
-fn (re: Regex) run_from(text: string, from: size) -> Option[List[int]] {
+fn (re: Regex) run_from(text: string, from: size) -> List[int]? {
     let n = re.prog.insts.len()
     let mut a = threads(n)
     let mut b = threads(n)
@@ -668,7 +668,7 @@ fn (re: Regex) run_from(text: string, from: size) -> Option[List[int]] {
     return re.run_in(&a, &b, &step, empty, text, from)
 }
 
-fn (re: Regex) run(text: string) -> Option[List[int]] {
+fn (re: Regex) run(text: string) -> List[int]? {
     return re.run_from(text, 0)
 }
 
@@ -750,7 +750,7 @@ pub fn (re: Regex) is_match(text: string) -> bool {
 pub struct Match {
     start: size
     end: size
-    groups: List[Option[(size, size)]]
+    groups: List[(size, size)?]
 }
 
 /// The offsets of the whole match.
@@ -770,7 +770,7 @@ pub fn (m: Match) group_count() -> size {
 
 /// The offsets of group i, counted from 1; None when it did not take
 /// part in the match.
-pub fn (m: Match) group(i: size) -> Option[(size, size)] {
+pub fn (m: Match) group(i: size) -> (size, size)? {
     if i == 0 { return Some((m.start, m.end)) }
     return match m.groups.get(i - 1) {
         Some(g) => g.copy()
@@ -779,7 +779,7 @@ pub fn (m: Match) group(i: size) -> Option[(size, size)] {
 }
 
 /// The text of group i, or None.
-pub fn (m: Match) group_text(s: string, i: size) -> Option[string] {
+pub fn (m: Match) group_text(s: string, i: size) -> string? {
     return match m.group(i) {
         Some(span) => {
             let (a, b) = span
@@ -805,7 +805,7 @@ fn (re: Regex) to_match(caps: List[int]) -> Match {
 }
 
 /// The leftmost match in text, if any.
-pub fn (re: Regex) find(text: string) -> Option[Match] {
+pub fn (re: Regex) find(text: string) -> Match? {
     return match re.run_from(text, 0) {
         Some(caps) => Some(re.to_match(caps))
         None       => None
@@ -813,7 +813,7 @@ pub fn (re: Regex) find(text: string) -> Option[Match] {
 }
 
 /// The leftmost match starting at or after byte offset from.
-pub fn (re: Regex) find_from(text: string, from: size) -> Option[Match] {
+pub fn (re: Regex) find_from(text: string, from: size) -> Match? {
     if from > text.len() { return None }
     return match re.run_from(text, from) {
         Some(caps) => Some(re.to_match(caps))

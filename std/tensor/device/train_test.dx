@@ -62,7 +62,7 @@ fn positive(n: size, seed: u64) -> List[f32] {
     return out
 }
 
-@test fn every_operations_gradient_is_the_processors() -> Result[(), Error] {
+@test fn every_operations_gradient_is_the_processors() -> ()! {
     let vs = values()
     let mut h = grad.host[f32]()
     let (ha, hb, hc) = (h.param(vs[0].copy()), h.param(vs[1].copy()), h.param(vs[2].copy()))
@@ -120,7 +120,7 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
     return g.cross_entropy(g.add_rows(g.matmul(h, p[2]), p[3]), labels)
 }
 
-@test fn a_perceptron_trains_to_the_processors_losses() -> Result[(), Error] {
+@test fn a_perceptron_trains_to_the_processors_losses() -> ()! {
     let (xs, labels) = points(64)
     let ws = weights(16)
     let steps: size = 40

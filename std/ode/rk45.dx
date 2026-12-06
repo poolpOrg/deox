@@ -67,7 +67,7 @@ fn rk_try(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) {
     c.stats.f_evals += 6
 }
 
-fn rk_step(c: mut Core, f: fn(f64, []f64, mut []f64)) -> Result[(), Error] {
+fn rk_step(c: mut Core, f: fn(f64, []f64, mut []f64)) -> ()! {
     let n = c.n
     let min_step = 10.0 * spacing(c.t, c.dir)
     let mut h_abs = c.h_abs
