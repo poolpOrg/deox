@@ -117,7 +117,8 @@ they are, the cheapest useful pointer there is, until a chapter exists
 for them (see the open questions).</p>
 <h3 id="the-tests-that-keep-it-true"><a href="#the-tests-that-keep-it-true">The tests that keep it true</a></h3>
 <ul>
-<li>The core's byte budget, <code>TestReferenceBudget</code>, at 50,000.</li>
+<li>The core's byte budget, <code>TestReferenceBudget</code>, at 50,000 (52,000
+while the page is being renamed: step 7).</li>
 <li>A chapter's budget, and the reference test's other checks, run over
 every chapter: each <code>dx</code> block is compiled, each <code>dx fails=</code> block's
 error is the one the compiler prints, and each pointer to SPEC or
@@ -272,7 +273,8 @@ chapters is complete, and the budget drops from 52,000 to 45,000.
 Tests: <code>TestReferenceBudget</code> at the new budget; the closed-set test
 (<code>TestReferenceClosedSets</code>) told which attributes are taught in a
 chapter rather than the core.</p>
-<p><em>Done</em>, at 50,000 bytes rather than 45,000. Once the chapters were
+<p><em>Done</em>, at 50,000 bytes rather than 45,000, and at 52,000 for the
+time being (see the end of this paragraph). Once the chapters were
 written, what the core said of their features came to a few hundred
 bytes: their attributes, and a line each in the list of chapters.
 The rest of the core's 50,000 bytes is what every program uses, so
@@ -284,6 +286,15 @@ and says that the layout attributes, <code>@arena</code>, the effects and
 <code>@kernel</code> are taught in their chapters. <code>TestReferenceClosedSets</code>
 accepts an attribute named in code by a chapter rather than the
 core, and still requires the core to name every keyword.</p>
+<p><strong>52,000 for now</strong> (the user, 2026-12-06). Two renames are rewriting
+the page's programs and signatures, <code>print</code> to <code>println</code> (#899) and
+<code>f64</code> to <code>float</code> (#608 step 5e), and each adds bytes the page did
+not choose: the first took it 81 over, and was fitted by cutting 82
+bytes of the introduction (#942), which are back. The budget is
+52,000 until both are done; then the page is trimmed once, on
+purpose, with the cut shown to the user, and the budget returns to
+50,000. The list of names always in scope gains <code>println</code> and
+<code>eprintln</code>, and the contextual keywords <code>const</code>, which had no room.</p>
 </li>
 </ol>
 <ol>

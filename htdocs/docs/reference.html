@@ -37,14 +37,15 @@
 <p>This page is what an agent needs to write deox: the
 syntax, the types and ownership, errors, concurrency, the library
 functions most programs call, the toolchain, and the mistakes that
-come from Go, Rust, Python and C. SPEC.md (semantics) and SYNTAX.md
-(spelling) are the full texts; a pointer such as SPEC §2.9 names the
-section that says more. Every program here is compiled and run by the
-tests, and every error shown is the compiler's.</p>
+come from Go, Rust, Python and C. It is a reference, not a tutorial.
+SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
+pointer such as SPEC §2.9 names the section that says more. Every
+program here is compiled and run by the test suite, and every error
+shown is the compiler's.</p>
 <p>Work in a loop: write the file, run <code>deox check</code>, and apply the fix
 the error states. Errors are written as instructions, most with the
-edit that fixes them, and <code>deox fix PATH</code> applies them. <code>deox fmt</code>
-formats.</p>
+edit that fixes them, and <code>deox fix PATH</code> applies those edits. <code>deox
+fmt</code> formats; it has no options.</p>
 <h2 id="1-a-program"><a href="#1-a-program">1. A program</a></h2>
 <p>A file is a package's source, UTF-8, ending in <code>.dx</code>. <code>fn main()</code> is
 the entry point; <code>fn main() -&gt; Result[(), Error]</code> may fail, and then
@@ -222,8 +223,8 @@ suffix: its type comes from where it stands. SPEC §4.2.</li>
 break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or in as with where true false nil</code>, and <code>var</code> is
 reserved. These are keywords only where a declaration or clause expects
-them, and names elsewhere: <code>type struct enum interface import unit from
-link borrow default</code>.</p>
+them, and names elsewhere: <code>type struct enum interface import unit
+const from link borrow default</code>.</p>
 <p>Operators, highest first; one line binds equally and associates left:</p>
 <pre class="code">postfix   x.f  t.0  x[i]  f(x)  x?
 unary     -x  !x  ~x  &amp;x  *p  &lt;-ch  ref x  ref mut x  weak h
@@ -547,8 +548,8 @@ tasks changing one list does not compile.</li>
 <p>A package is imported by path, <code>import "encoding/json"</code>, and used by
 its last element, <code>json.parse</code>. <code>deox doc PKG</code> prints a package's
 documentation and <code>deox doc PKG NAME</code> one declaration; <code>deox doc std</code>
-lists the packages. Always in scope (the prelude): <code>print</code>, <code>eprint</code>,
-<code>panic</code>, <code>assert</code>, <code>replace</code>, <code>swap</code>, <code>close</code>, the collections, <code>Option</code>,
+lists the packages. Always in scope (the prelude): <code>println</code>, <code>print</code>,
+<code>eprintln</code>, <code>eprint</code>, <code>panic</code>, <code>assert</code>, <code>replace</code>, <code>swap</code>, <code>close</code>, the collections, <code>Option</code>,
 <code>Result</code>, <code>Error</code>, a <code>mut</code> string's pushes, and the iterator functions.</p>
 <p>Beyond what the signatures say: <code>m[k] = v</code> sets a key, <code>opt or default</code>
 and <code>r or default</code> unwrap with a fallback, <code>r?</code> returns the error. The
