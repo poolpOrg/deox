@@ -204,12 +204,14 @@ code/07_field.dx:7:31: a slice is a borrow of the storage it views and cannot be
 2 error(s)
 ```
 
-## What is borrowed cannot change underneath
+## A loop walks what it began with
 
-While `n` borrows from `names`, the list is read-only. A `push` could
-move its storage and leave `n` pointing nowhere.
+`for n in names` walks `names` as it was when the loop began. While
+the body only reads, `n` borrows each element for free. When the body
+changes `names`, the loop walks a copy instead, taken when it began:
+the `push` is not walked, and it is seen after the loop.
 
-```dx fails=code/07_loop.dx
+```dx file=code/07_loop.dx
 fn main() {
     let mut names = List[string]()
     names.push("ada")
@@ -223,16 +225,13 @@ fn main() {
 }
 ```
 
-```text error
-code/07_loop.dx:7:13: cannot call push on names while n borrows from it (declared at line 5); names is read-only until n goes out of scope
-1 error(s)
+```text output=code/07_loop.dx
+3
 ```
 
-Collect what to add in a second list and append after the loop, or
-loop over indices.
-
-The same rule covers one call: a value cannot be passed both to change
-and to read.
+What cannot be copied stays borrowed, and is read-only while the
+borrow lasts: a list of resources, a slice, an array. The same rule
+covers one call: a value cannot be passed both to change and to read.
 
 ```dx fails=code/07_alias.dx
 fn append_all(dst: mut List[int], src: List[int]) {

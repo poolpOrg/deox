@@ -1229,6 +1229,20 @@ func (g *Gen) branchResult(res string, t types.Type, flag string, consume bool) 
 	return res
 }
 
+// forCopy is the collection coll a for loop walks: a copy of it, owned
+// by the loop statement and dropped when it ends, when the body changes
+// the collection (checker.Info.ForCopies), so that the loop walks it as
+// it was when it began; coll itself otherwise.
+func (g *Gen) forCopy(s *ast.ForStmt, coll string) string {
+	if !g.info.ForCopies[s] {
+		return coll
+	}
+	t := g.typeOf(s.Iter)
+	src := g.tmp("fs")
+	g.w("%s %s = %s;", g.cType(t), src, coll)
+	return g.ownedTemp(t, fmt.Sprintf("%s(&%s)", g.copyFn(t), src), false)
+}
+
 func (g *Gen) genFor(s *ast.ForStmt) {
 	ii := g.info.Iters[s]
 	if ii == nil {
@@ -1284,7 +1298,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterSlice, checker.IterArray, checker.IterList:
-		coll := g.genExpr(s.Iter, false)
+		coll := g.forCopy(s, g.genExpr(s.Iter, false))
 		ct := g.tmp("c")
 		if ii.Kind == checker.IterArray && (g.isPlace(s.Iter) || g.throughHandle(s.Iter)) && !strings.Contains(coll, "({") {
 			// An array that has a place is walked where it lies: each
@@ -1320,7 +1334,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.popScope()
 	case checker.IterMap, checker.IterSet:
 		// Every used slot of the table; a set is its map's keys.
-		coll := g.genExpr(s.Iter, false)
+		coll := g.forCopy(s, g.genExpr(s.Iter, false))
 		ct := g.tmp("c")
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.Iter)), ct, coll)
 		m := ct
