@@ -231,11 +231,14 @@ func (c *Checker) consume(op *operand, what string) {
 	if op.mode != value || op.typ == nil || types.IsTrivial(op.typ) {
 		return
 	}
-	if types.IsValue(op.typ) && (op.borrowed || op.v != nil) && !op.mixed {
+	if types.IsValue(op.typ) && (op.borrowed || op.v != nil) && (!op.mixed || !isView(op.typ)) {
 		// A value is copied where it is taken (valuecopy.go), and what
-		// is taken is the copy, owned as a temporary is.
+		// is taken is the copy, owned as a temporary is. So is the
+		// value of an if or a match one branch of which borrows and
+		// another makes: the copy is taken, and the statement drops
+		// what the branch made.
 		c.valueCopy(op)
-		op.borrowed, op.tempRef, op.v, op.field = false, false, nil, false
+		op.borrowed, op.tempRef, op.v, op.field, op.mixed = false, false, nil, false, false
 		op.path, op.closed, op.srcs, op.roots = nil, false, nil, nil
 		return
 	}

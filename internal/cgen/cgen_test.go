@@ -1262,6 +1262,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "hits 2\nfirst 10\nsecond 11\n",
 		},
 		{
+			// A match one arm of which borrows a value and another
+			// makes one is copied where it is taken.
+			file:    "mixedarms.dx",
+			wantOut: "4 2 2\n1247\nkept! new 7 kept! other 2 p0 n3\nkept! p0 2\n",
+		},
+		{
 			file:    "xlcount.dx",
 			wantOut: "noisy-1 item-1-a 1\nitem-1-a 2\nitem-1-b 3\nnoisy-1\nrestarted 13\nrenamed 14 2\nx\ny\nrestarted renamed 15\nindex asked 1\nnoisy-2\nnoisy-4 1\nnoisy-5\n",
 		},
@@ -1987,6 +1993,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/letown.dx", must: true},
 		{file: "../checker/testdata/ok/unmatched.dx", must: true},
 		{file: "../checker/testdata/ok/xlok.dx", must: true},
+		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
 		{file: "../checker/testdata/ok/cycles.dx", must: true},
 		{file: "../checker/testdata/ok/refmatch.dx", must: true},
 		{file: "../checker/testdata/ok/cbwait.dx", must: true},
