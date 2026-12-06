@@ -115,6 +115,12 @@ type Checker struct {
 	// writes for an operator whose method is `@trap` (trap.go), a
 	// function no program names.
 	trapIdents map[*ast.Ident]bool
+	// printCalls name the prelude's printed in the calls print(x, to:
+	// w) becomes, and printDests are those calls' w.write; printAmps
+	// are those whose w was written &w (printto.go).
+	printCalls map[*ast.Ident]bool
+	printDests map[*ast.SelectorExpr]bool
+	printAmps  map[*ast.SelectorExpr]bool
 	// fills are the loops filling a struct literal whose bodies are
 	// being checked, innermost last; builds the type parameters such a
 	// literal makes, with the function that makes them; fieldArgs the
@@ -387,6 +393,9 @@ func newChecker(cfg Config) *Checker {
 	c.universe = types.NewScope(nil)
 	c.fieldNarrow = map[*types.Var]types.Type{}
 	c.trapIdents = map[*ast.Ident]bool{}
+	c.printCalls = map[*ast.Ident]bool{}
+	c.printDests = map[*ast.SelectorExpr]bool{}
+	c.printAmps = map[*ast.SelectorExpr]bool{}
 	c.builds = map[*types.TypeParam]builder{}
 	c.declareUniverse()
 	return c

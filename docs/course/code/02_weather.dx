@@ -1,0 +1,35 @@
+/// describe says how a temperature in degrees Celsius feels.
+fn describe(celsius: int) -> string {
+    if celsius < 0 {
+        return "freezing"
+    } else if celsius < 15 {
+        return "cold"
+    } else if celsius < 25 {
+        return "mild"
+    }
+    return "hot"
+}
+
+/// total adds the whole numbers from 1 to n.
+fn total(n: int) -> int {
+    let mut sum = 0
+    for i in 1..=n { sum += i }
+    return sum
+}
+
+/// halvings counts how many times n is halved before it reaches 1.
+fn halvings(n: int) -> int {
+    let mut left = n
+    let mut count = 0
+    while left > 1 {
+        left = left / 2
+        count += 1
+    }
+    return count
+}
+
+fn main() {
+    for t in [-5, 10, 20, 30] { print(f"{t} degrees is {describe(t)}") }
+    print(f"1 to 100 add up to {total(100)}")
+    print(f"1000 is halved {halvings(1000)} times")
+}

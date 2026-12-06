@@ -167,6 +167,13 @@ func TestPrograms(t *testing.T) {
 		gtk       bool // the program imports gtk/gtk.h, and is skipped without GTK 4 or a display
 	}{
 		{
+			// print(x, to: w): a buffer, a failing writer, a handle,
+			// standard output and error, a socket and a file.
+			file:    "printto.dx",
+			wantOut: "plain\n3 writes: 19 bytes\none\ntwo 2\nreport 3\n\ntried 2 times\nshout: 6 bytes\nto standard output, by name\nthe socket read: over the wire\nand 2 lines\n\nthe file holds: kept\nin a file\n\nthe destination\nthen the text\nin that order\na line\na line for standard output\n4 writes\nfrom a closure\nfrom an arm\n",
+			wantErr: "to standard error\n",
+		},
+		{
 			file:    "guards.dx",
 			wantOut: "zero\nnegative\ndigit 7\nround 20\neven\nodd\nempty\n!bang-with-a-long-tail\ntext plain\ndrop second\ndrop first\nfirst\ndrop one\ndrop a-long-name\nlong a-long-name\ndrop y\ndrop x\nx+y\nbig\nnum 5\nstop\n42 99 4 0\nnone\ndrop made-1\ngot made-1\ndrop made-2\nanother\nmade-7\n6\nend\ndrop made-7\n",
 		},
@@ -2044,6 +2051,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/fmtpad.dx", must: true},
 		{file: "../checker/testdata/ok/structpat.dx", must: true},
 		{file: "../checker/testdata/ok/placeborrow.dx", must: true},
+		{file: "../checker/testdata/ok/printto.dx", must: true},
 		{file: "../checker/testdata/ok/branchborrow.dx", must: true},
 		{file: "../checker/testdata/ok/ifborrow.dx", must: true},
 		{file: "../checker/testdata/ok/letifborrow.dx", must: true},

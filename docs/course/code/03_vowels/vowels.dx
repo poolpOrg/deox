@@ -1,0 +1,4 @@
+/// vowels counts the letters a, e, i, o and u in s, small or capital.
+fn vowels(s: string) -> int {
+    panic("todo: vowels")
+}

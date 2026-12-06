@@ -1,0 +1,84 @@
+// Peg solitaire, solved by trying every jump and taking back the ones
+// that lead nowhere. A peg jumps over its neighbour into a hole, and the
+// neighbour is removed; the game is won with one peg left, in the centre.
+const side = 11
+
+// The board, with a border two cells wide so that a jump never leaves it.
+const start = [
+    "...........",
+    "...........",
+    "....###....",
+    "....###....",
+    "..#######..",
+    "..###o###..",
+    "..#######..",
+    "....###....",
+    "....###....",
+    "...........",
+    "...........",
+]
+
+struct Game {
+    cells: [121]u8  // '#' a peg, 'o' a hole, '.' off the board
+    centre: int
+    jumps: List[string]  // the solution, last jump first
+    tried: int
+}
+
+// jump moves the peg at from over its neighbour, if the rules allow it.
+fn (g: mut Game) jump(from: int, step: int) -> bool {
+    if g.cells[from] != '#' || g.cells[from + step] != '#' || g.cells[from + 2 * step] != 'o' { return false }
+    g.cells[from] = 'o'
+    g.cells[from + step] = 'o'
+    g.cells[from + 2 * step] = '#'
+    return true
+}
+
+fn (g: mut Game) undo(from: int, step: int) {
+    g.cells[from] = '#'
+    g.cells[from + step] = '#'
+    g.cells[from + 2 * step] = 'o'
+}
+
+// solve tries every jump of every peg, and each position that follows.
+fn (g: mut Game) solve() -> bool {
+    let mut pegs = 0
+    let mut last = 0
+    for at in 0..g.cells.len() {
+        if g.cells[at] != '#' { continue }
+        for step in [-1, -side, 1, side] {
+            if !g.jump(at, step) { continue }
+            if g.solve() {
+                g.undo(at, step)
+                g.jumps.push(f"{at % side - 1},{at / side - 1} to {(at + 2 * step) % side - 1},{(at + 2 * step) / side - 1}")
+                return true
+            }
+            g.undo(at, step)
+        }
+        pegs += 1
+        last = at
+    }
+    if pegs == 1 && last == g.centre { return true }
+    g.tried += 1
+    return false
+}
+
+fn main() {
+    let mut g = Game{ cells: [121]u8{}, centre: 0, jumps: [string][], tried: 0 }
+    for y in 0..side {
+        for x in 0..side {
+            g.cells[y * side + x] = start[y][x]
+            if start[y][x] == 'o' { g.centre = y * side + x }
+        }
+    }
+    if !g.solve() {
+        print("no solution")
+        return
+    }
+    print(f"solved in {g.jumps.len()} jumps, after {g.tried} dead ends:")
+    let mut n = 0
+    while let Some(j) = g.jumps.pop() {
+        n += 1
+        print(f"{n:2}. {j}")
+    }
+}
