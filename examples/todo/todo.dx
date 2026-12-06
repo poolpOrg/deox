@@ -106,9 +106,13 @@ fn (a: mut App) remove(id: int) {
     }
 }
 
-// The list changed: it is saved, which waits and so is a command.
+// The list changed: it is saved, which is the page's to do and so is a
+// command, a closure that takes the list's text with it.
 @noblock
-fn (a: App) save() -> ui.Cmd[Msg] => ui.task_for(encode(a.todos), save)
+fn (a: App) save() -> ui.Cmd[Msg] {
+    let text = encode(a.todos)
+    return ui.task(fn() => save(text))
+}
 
 @noblock
 fn (a: mut App) update(m: Msg) -> ui.Cmd[Msg] {
@@ -153,7 +157,7 @@ fn (a: mut App) update(m: Msg) -> ui.Cmd[Msg] {
                     a.text = t.title
                     // The field is made by the next render: the focus
                     // goes to it after, by a command.
-                    return ui.task_for(f"edit-{id}", focus)
+                    return ui.task(fn() => focus(f"edit-{id}"))
                 }
             }
         }

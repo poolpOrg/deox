@@ -46,12 +46,12 @@ struct Token {
 }
 
 fn main() {
-    print(f"{eval(ref Add(left: ref Num(value: 2), right: ref Neg(inner: ref Num(value: 1))))}")
-    print(describe(Token{ kind: "ident", line: 3 }))
+    println(f"{eval(ref Add(left: ref Num(value: 2), right: ref Neg(inner: ref Num(value: 1))))}")
+    println(describe(Token{ kind: "ident", line: 3 }))
     with a = arena.new() {
         let leaf = a.make(Node{ value: 1, left: None, right: None })
         let root = a.make(Node{ value: 2, left: Some(leaf), right: None })
-        print(f"{sum(root)}")
+        println(f"{sum(root)}")
     }  // the whole tree is released here, in one go
 }
 
