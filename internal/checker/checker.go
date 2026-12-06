@@ -51,9 +51,11 @@ func ChapterPath(name string) string { return "docs/chapters/" + name + ".md" }
 // The chapters of the reference that errors link to, by the name of
 // their page under docs/chapters/.
 const (
-	chapterArenas = "arenas"
-	chapterUnits  = "units"
-	chapterLayout = "layout"
+	chapterArenas  = "arenas"
+	chapterUnits   = "units"
+	chapterLayout  = "layout"
+	chapterSecrets = "secrets"
+	chapterSimd    = "simd"
 )
 
 // Config configures a check.
