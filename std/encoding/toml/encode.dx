@@ -92,7 +92,7 @@ fn write_time(d: time.Date, sb: mut string) {
     sb.push(f"{d.hour:02}:{d.minute:02}:{d.second:02}")
     if d.nanos > 0 {
         let mut frac = f"{d.nanos:09}"
-        while frac.len() > 1 && frac[frac.len() - 1] == '0' { frac = frac[0..frac.len() - 1].copy() }
+        while frac.len() > 1 && frac[frac.len() - 1] == '0' { frac = frac[0..frac.len() - 1] }
         sb.push(".")
         sb.push(frac)
     }
@@ -229,7 +229,7 @@ fn write_body(t: Table, path: mut List[string], sb: mut string) {
     }
     for i in from..t.len() {
         let v = t.vals.get(i) or continue
-        path.push((t.names.get(i) or "").copy())
+        path.push((t.names.get(i) or ""))
         match v {
             Table(sub) => {
                 // A table with plain keys, or with nothing, needs its

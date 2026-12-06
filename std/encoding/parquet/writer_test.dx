@@ -50,36 +50,36 @@ fn texts(c: Chunk) -> List[string] {
         0,
         7,
         1,
-    ])), v.copy()))
+    ])), v))
     chunks.push(chunk(column("i32", Kind.Int32(signed: true), false), Values.Ints(xs: li([
         -2147483648 as i64,
         2147483647,
         0,
         -1,
     ])), [bool][]))
-    chunks.push(chunk(column("f", Kind.Float, true), Values.Floats(xs: lf([0.5, 0.0, -1.25, 3.0e38])), v.copy()))
-    chunks.push(chunk(column("day", Kind.Date, true), Values.Ints(xs: li([0 as i64, 0, -1, 20000])), v.copy()))
+    chunks.push(chunk(column("f", Kind.Float, true), Values.Floats(xs: lf([0.5, 0.0, -1.25, 3.0e38])), v))
+    chunks.push(chunk(column("day", Kind.Date, true), Values.Ints(xs: li([0 as i64, 0, -1, 20000])), v))
     chunks.push(chunk(column("ms", Kind.Timestamp(unit: 1000000, utc: true), true), Values.Ints(xs: li([
         1 as i64,
         0,
         -1,
         1700000000000,
-    ])), v.copy()))
+    ])), v))
     chunks.push(chunk(column("us", Kind.Timestamp(unit: 1000, utc: false), true), Values.Ints(xs: li([
         1 as i64,
         0,
         -1,
         5,
-    ])), v.copy()))
+    ])), v))
     chunks.push(chunk(column("raw", Kind.Bytes, true), Values.Text(text: "ab\x00\xff", offsets: lu([
         0 as u32,
         2,
         2,
         3,
         4,
-    ])), v.copy()))
-    chunks.push(chunk(column("d", Kind.Decimal(precision: 38, scale: 2), true), Values.Wide(xs: lw(extremes)), v.copy()))
-    chunks.push(chunk(column("b", Kind.Bool, true), Values.Bools(xs: lb([true, false, false, true])), v.copy()))
+    ])), v))
+    chunks.push(chunk(column("d", Kind.Decimal(precision: 38, scale: 2), true), Values.Wide(xs: lw(extremes)), v))
+    chunks.push(chunk(column("b", Kind.Bool, true), Values.Bools(xs: lb([true, false, false, true])), v))
     let text = encode(chunks, Codec.Zstd)?
     let f = must_open(text)
     let want: [9]string = [
@@ -189,6 +189,6 @@ fn lu(xs: []u32) -> List[u32] {
 
 fn cl(xs: []Chunk) -> List[Chunk] {
     let mut out = [Chunk][]
-    for x in xs { out.push(x.copy()) }
+    for x in xs { out.push(x) }
     return out
 }

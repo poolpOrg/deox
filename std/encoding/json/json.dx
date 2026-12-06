@@ -105,7 +105,7 @@ pub fn (v: Value) len() -> int {
 /// numbers included.
 pub fn (v: Value) as_string() -> string? {
     return match v {
-        String(s) => Some(s.copy())
+        String(s) => Some(s)
         _         => None
     }
 }
@@ -145,7 +145,7 @@ fn skip_space(s: string, pos: mut int) {
     while pos < s.len() && is_space(s[pos]) { pos += 1 }
 }
 
-fn fail[T](at: int, msg: string) -> T! => Err(Syntax(at: at, msg: msg.copy()))
+fn fail[T](at: int, msg: string) -> T! => Err(Syntax(at: at, msg: msg))
 
 fn expect(s: string, pos: mut int, word: string) -> ()! {
     if pos + word.len() <= s.len() && s[pos..pos + word.len()] == word {

@@ -248,19 +248,19 @@ fn kind(v: Value) -> string {
     }
 }
 
-fn missing(path: string) -> Error => Mismatch(path: path.copy(), msg: "is missing")
+fn missing(path: string) -> Error => Mismatch(path: path, msg: "is missing")
 
 fn skipped(path: string) -> Error {
-    return Mismatch(path: path.copy(), msg: "is left out by its json tag, and only an Option or a List can be decoded without a value")
+    return Mismatch(path: path, msg: "is left out by its json tag, and only an Option or a List can be decoded without a value")
 }
 
 fn wrong(path: string, v: Value, want: string) -> Error {
     if v.is_null() { return missing(path) }
-    return Mismatch(path: path.copy(), msg: f"is {kind(v)} where {want} was wanted")
+    return Mismatch(path: path, msg: f"is {kind(v)} where {want} was wanted")
 }
 
 // The error e, met at path inside a member.
-fn within(path: string, e: own Error) -> Error {
+fn within(path: string, e: Error) -> Error {
     return match own e {
         Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, msg: msg)
         other                => other
@@ -269,12 +269,12 @@ fn within(path: string, e: own Error) -> Error {
 
 fn present(v: Value, path: string) -> Value! {
     if v.is_null() { return Err(missing(path)) }
-    return Ok(v.copy())
+    return Ok(v)
 }
 
 fn elements(v: Value, path: string) -> List[Value]! {
     return match v {
-        Array(xs) => Ok(xs.copy())
+        Array(xs) => Ok(xs)
         Null      => Ok([Value][])
         _         => Err(wrong(path, v, "an array"))
     }
@@ -292,7 +292,7 @@ fn want_i64(v: Value, path: string) -> i64! {
     // -2^63 is the least an i64 holds and 2^63 the first it does not;
     // within them a number is an integer when it converts back to itself.
     if !(n >= -9223372036854775808.0 && n < 9223372036854775808.0) || i64.saturate(n) as f64 != n {
-        return Err(Mismatch(path: path.copy(), msg: f"is {n}, which is not an integer an i64 holds"))
+        return Err(Mismatch(path: path, msg: f"is {n}, which is not an integer an i64 holds"))
     }
     return Ok(i64.saturate(n))
 }
@@ -311,7 +311,7 @@ fn want_bool(v: Value, path: string) -> bool! {
 
 fn want_string(v: Value, path: string) -> string! {
     return match v {
-        String(s) => Ok(s.copy())
+        String(s) => Ok(s)
         _         => Err(wrong(path, v, "a string"))
     }
 }

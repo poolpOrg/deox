@@ -28,15 +28,15 @@ fn refuses(text: string, want: string) {
 
 // The value at a dotted path of keys and indexes, which must be there.
 fn dig(v: Value, path: string) -> Value {
-    let mut cur = v.copy()
+    let mut cur = v
     for k in strings.split(path, ".") {
         let next = match strings.parse_int(k) {
             Some(i) => match cur.at(i as int) {
-                Some(x) => x.copy()
+                Some(x) => x
                 None    => panic(f"no {k} in {path}")
             }
             None    => match cur.get(k) {
-                Some(x) => x.copy()
+                Some(x) => x
                 None    => panic(f"no {k} in {path}")
             }
         }
@@ -129,10 +129,10 @@ spec:
     let mut sb = ""
     sb.push("a: &a [x, x, x, x, x, x, x, x, x]\n")
     let names = ["b", "c", "d", "e", "f", "g", "h", "i"]
-    let mut prev = "a".copy()
+    let mut prev = "a"
     for n in names {
         sb.push(f"{n}: &{n} [*{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}]\n")
-        prev = n.copy()
+        prev = n
     }
     refuses(sb, "the aliases expand to more than")
 }

@@ -144,7 +144,7 @@ pub fn (v: Value) as_float() -> f64? {
 /// A copy of the bytes of a Str; None for anything else.
 pub fn (v: Value) as_str() -> string? {
     return match v {
-        Str(s) => Some(s.copy())
+        Str(s) => Some(s)
         _      => None
     }
 }
@@ -152,7 +152,7 @@ pub fn (v: Value) as_str() -> string? {
 /// A copy of the bytes of a Bin; None for anything else.
 pub fn (v: Value) as_bin() -> bytes? {
     return match v {
-        Bin(b) => Some(b.copy())
+        Bin(b) => Some(b)
         _      => None
     }
 }
@@ -181,7 +181,7 @@ pub let max_depth: int = 128
 // ---------------------------------------------------------------------
 // Decoding
 
-fn fail[T](at: int, msg: string) -> T! => Err(Malformed(at: at, msg: msg.copy()))
+fn fail[T](at: int, msg: string) -> T! => Err(Malformed(at: at, msg: msg))
 
 // The n bytes at pos, big-endian, as a u64, after checking they are
 // there.
@@ -210,7 +210,7 @@ fn check_len(data: bytes, at: int, pos: int, n: u64, each: int, what: string) ->
 }
 
 fn ext_value(at: int, kind: i8, data: bytes) -> Value! {
-    if kind != -1 as i8 { return Ok(Ext(kind: kind, data: data.copy())) }
+    if kind != -1 as i8 { return Ok(Ext(kind: kind, data: data)) }
     if data.len() == 4 {
         let s = (data[0] as u64 << 24) | (data[1] as u64 << 16) | (data[2] as u64 << 8) | data[3] as u64
         return Ok(Timestamp(seconds: s as i64, nanos: 0 as u32))
@@ -267,7 +267,7 @@ fn item(data: bytes, pos: mut int) -> (Value?, bool, int)! {
         let kind = be(data, pos, 1, "an ext type")?
         pos += 1
         let len = check_len(data, at, pos, n, 1, "an ext of length")?
-        let d = data[pos..pos + len].copy()
+        let d = data[pos..pos + len]
         pos += len
         return Ok((Some(ext_value(at, i8.truncate(kind), d)?), false, 0))
     }
@@ -318,7 +318,7 @@ fn item(data: bytes, pos: mut int) -> (Value?, bool, int)! {
 // A str or a bin of n bytes at pos.
 fn chunk(data: bytes, at: int, pos: mut int, n: u64, str: bool) -> (Value?, bool, int)! {
     let len = check_len(data, at, pos, n, 1, if str { "a str of length" } else { "a bin of length" })?
-    let b = data[pos..pos + len].copy()
+    let b = data[pos..pos + len]
     pos += len
     if str { return Ok((Some(Str(strings.from_bytes(b))), false, 0)) }
     return Ok((Some(Bin(b)), false, 0))

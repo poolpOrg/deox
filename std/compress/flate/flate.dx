@@ -45,7 +45,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](why: own string) -> T! => Err(Corrupt(why: why))
+fn corrupt[T](why: string) -> T! => Err(Corrupt(why: why))
 
 // The length and distance codes: each stands for a base value plus
 // some extra bits (RFC 1951 §3.2.5).
@@ -198,7 +198,7 @@ pub fn inflater() -> Inflater {
 pub fn (z: mut Inflater) feed(data: string) {
     z.fed += data.len()
     if z.pos >= z.inp.len() {
-        z.inp = data.copy()
+        z.inp = data
     } else {
         z.inp = z.inp[z.pos..] + data
     }
@@ -217,7 +217,7 @@ pub fn (z: Inflater) done() -> bool => z.state == st_done
 pub fn (z: Inflater) consumed() -> int => z.fed - (z.inp.len() - z.pos) - (z.nbits / 8) as int
 
 /// What was fed beyond the end of the stream, once it is done.
-pub fn (z: Inflater) unread() -> string => z.inp[z.pos..].copy()
+pub fn (z: Inflater) unread() -> string => z.inp[z.pos..]
 
 /// Decodes into out until the stream ends, the input runs out, or out
 /// holds limit bytes or a few more. out must keep the last 32 KiB this
@@ -395,7 +395,7 @@ fn (z: mut Inflater) copy_stored(out: mut string, limit: int) -> bool {
 // bits, so only the end of the input can leave a symbol incomplete;
 // the decoder then stays at that symbol's first bit.
 fn (z: mut Inflater) codes(out: mut string, limit: int) -> bool! {
-    let inp = z.inp.copy()
+    let inp = z.inp
     let n = inp.len()
     let mut pos = z.pos
     let mut bits = z.bits
