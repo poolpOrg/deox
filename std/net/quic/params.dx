@@ -176,7 +176,7 @@ fn int_value(value: string, id: u64) -> u64! {
 
 fn cid_value(value: string, id: u64) -> string?! {
     if value.len() > max_cid_len { return Err(fail(transport_parameter_error, 0, f"parameter 0x{id:x} is a connection ID of {value.len()} bytes, past 20")) }
-    return Ok(Some(value.copy()))
+    return Ok(Some(value))
 }
 
 /// The parameters of the extension's bytes, from a server's end if
@@ -202,7 +202,7 @@ pub fn decode_params(ext: string, from_server: bool) -> Params! {
             p.max_idle_timeout = int_value(value, id)?
         } else if id == 0x02 {
             if value.len() != 16 { return Err(c.fail(f"a stateless reset token of {value.len()} bytes, not 16")) }
-            p.stateless_reset_token = Some(value.copy())
+            p.stateless_reset_token = Some(value)
         } else if id == 0x03 {
             p.max_udp_payload_size = int_value(value, id)?
             if p.max_udp_payload_size < 1200 { return Err(c.fail(f"max_udp_payload_size {p.max_udp_payload_size}, below 1200")) }

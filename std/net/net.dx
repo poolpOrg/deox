@@ -36,14 +36,14 @@ pub fn split_host_port(addr: string) -> (string, string)? {
     let mut port = ""
     if strings.starts_with(addr, "[") {
         let end = strings.index(addr, "]")?
-        host = addr[1..end].copy()
+        host = addr[1..end]
         if end + 1 >= addr.len() || addr[end + 1] != ':' { return None }
-        port = addr[end + 2..].copy()
+        port = addr[end + 2..]
         if !strings.contains(host, ":") { return None }
     } else {
         let colon = strings.last_index(addr, ":")?
-        host = addr[..colon].copy()
-        port = addr[colon + 1..].copy()
+        host = addr[..colon]
+        port = addr[colon + 1..]
         if strings.contains(host, ":") { return None }
     }
     if strings.contains(host, "[") || strings.contains(host, "]") { return None }

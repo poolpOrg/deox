@@ -45,8 +45,8 @@ fn (a: AltSvc[H]) handle(req: http.Request) -> http.Response {
 
 fn alt_svc_value(quic_addr: string) -> string {
     let port = match strings.last_index(quic_addr, ":") {
-        Some(i) => quic_addr[i + 1..].copy()
-        None    => quic_addr.copy()
+        Some(i) => quic_addr[i + 1..]
+        None    => quic_addr
     }
     return f"h3=\":{port}\"; ma=86400"
 }
@@ -59,13 +59,13 @@ fn alt_svc_value(quic_addr: string) -> string {
 pub fn (s: Server) serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q: own quic.Listener, h: own H) -> ()! {
     let value = alt_svc_value(q.addr())
     let mut lim = http3.limits()
-    lim.http = s.http.limits.copy()
+    lim.http = s.http.limits
     let h3 = task.group()
     let srv = http3.Server{ limits: lim }
     let mut slot = Some(q)
-    let mine = h.copy()
+    let mine = h
     h3.start(fn() {
-        if let Some(ql) = slot.take() { discard srv.serve(ql, mine.copy()) }
+        if let Some(ql) = slot.take() { discard srv.serve(ql, mine) }
     })
     return s.serve(l, AltSvc[H]{ inner: h, value: value })
 }
@@ -125,7 +125,7 @@ fn quic_config(config: tls.Config) -> quic.ClientConfig? {
 // it holds; "clear" is an empty authority with a lifetime of 0.
 fn parse_alt_svc(value: string) -> (string, int)? {
     let v = strings.trim(value, " \t")
-    if v == "clear" { return Some(("".copy(), 0)) }
+    if v == "clear" { return Some(("", 0)) }
     for entry in strings.split(v, ",") {
         let parts = strings.split(strings.trim(entry, " \t"), ";")
         let first = strings.trim(parts.get(0) or "", " \t")
@@ -168,9 +168,9 @@ fn (c: Client) note_alt(origin: string, host: string, resp: http.Response) {
         if let Some(old) = alts.get(origin) {
             if old.broken && old.until > now { return }
         }
-        let mut target = authority.copy()
+        let mut target = authority
         if strings.starts_with(target, ":") { target = host + target }
-        alts.insert(origin.copy(), Alt{ authority: target, until: now + ma * 1000000000, broken: false })
+        alts.insert(origin, Alt{ authority: target, until: now + ma * 1000000000, broken: false })
     })
 }
 
@@ -179,24 +179,24 @@ fn (c: Client) note_alt(origin: string, host: string, resp: http.Response) {
 fn (c: Client) alt_for(origin: string) -> string? {
     let now = time.now()
     return c.alts.get(fn(alts) -> string? {
-        let a = (alts.get(origin) or return None).copy()
+        let a = (alts.get(origin) or return None)
         if a.until <= now {
             discard alts.remove(origin)
             return None
         }
         if a.broken { return None }
-        return Some(a.authority.copy())
+        return Some(a.authority)
     })
 }
 
 fn (c: Client) mark_broken(origin: string) {
     c.alts.lock(fn(alts) {
-        let found = alts.get(origin).copy()
+        let found = alts.get(origin)
         match own found {
             Some(a) => {
                 let mut b = a
                 b.broken = true
-                alts.insert(origin.copy(), b)
+                alts.insert(origin, b)
             }
             None    => { }
         }
@@ -209,12 +209,12 @@ fn (c: Client) mark_broken(origin: string) {
 // origin on TCP.
 fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
     if !c.http3 { return None }
-    let qcfg = (c.quic or return None).copy()
+    let qcfg = (c.quic or return None)
     let authority = c.alt_for(origin) or return None
     let pooled = c.h3pool.get(fn(open) -> http3.ClientConn? { return open.get(origin).copy() })
     if let Some(cc) = pooled { return Some(cc.copy()) }
     let mut cfg = qcfg
-    cfg.name = host.copy()
+    cfg.name = host
     let stop = time.after(c.http3_timeout)
     let conn = match quic.dial_until(authority, cfg, stop) {
         Ok(conn) => conn
@@ -231,7 +231,7 @@ fn (c: Client) h3_conn(origin: string, host: string) -> http3.ClientConn? {
         }
     }
     let fresh = cc.copy()
-    c.h3pool.lock(fn(open) { open.insert(origin.copy(), fresh.copy()) })
+    c.h3pool.lock(fn(open) { open.insert(origin, fresh.copy()) })
     return Some(cc)
 }
 

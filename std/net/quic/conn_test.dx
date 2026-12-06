@@ -29,7 +29,7 @@ fn pair_with(cl: Limits, sl: Limits) -> Pair {
     config.roots = roots
     let c = client_machine(config, cl, system_random, "server:443", 0) or panic("the client")
     let mut chain = [x509.Certificate][]
-    chain.push(p.leaf.copy())
+    chain.push(p.leaf)
     let sc = ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
     let s = server_machine(sc, sl, system_random, 0) or panic("the server")
     return Pair{ c: c, s: s, now: 0, drop_server: 0, from: "client:5000", lost_to: "" }
@@ -384,12 +384,12 @@ fn (p: mut Pair) settle() {
 // A 1-RTT packet of from's, under its keys: what a peer that means harm
 // would send.
 fn forged(from: mut Machine, frames: List[Frame]) -> string {
-    let mut padded = frames.copy()
+    let mut padded = frames
     padded.push(Frame.Padding(n: 4))
     return from.seal(2, padded, true)
 }
 
-fn one(f: own Frame) -> List[Frame] {
+fn one(f: Frame) -> List[Frame] {
     let mut l = [Frame][]
     l.push(f)
     return l
@@ -397,7 +397,7 @@ fn one(f: own Frame) -> List[Frame] {
 
 fn many(f: Frame, n: int) -> List[Frame] {
     let mut l = [Frame][]
-    for _ in 0..n { l.push(f.copy()) }
+    for _ in 0..n { l.push(f) }
     return l
 }
 
@@ -504,7 +504,7 @@ fn closes(sl: Limits, frames: List[Frame], code: u64, what: string) {
     let mut sl = limits()
     sl.integrity_limit = 3
     let mut p = connected_with(limits(), sl)
-    let cid = p.s.local_cids[0].cid.copy()
+    let cid = p.s.local_cids[0].cid
     for _ in 0..(3 as int) {
         let mut sb = ""
         sb.push_byte(0x40)

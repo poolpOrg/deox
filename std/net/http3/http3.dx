@@ -276,7 +276,7 @@ fn (f: mut Frames[S]) varint() -> Result[u64?, (u64, string)] {
         }
     }
     let (v, end) = quic.read_varint(f.buf, 0) or return Err((h3_frame_error, "an integer"))
-    f.buf = f.buf[end..].copy()
+    f.buf = f.buf[end..]
     return Ok(Some(v))
 }
 
@@ -308,8 +308,8 @@ fn (f: mut Frames[S]) payload(kind: u64, len: u64, max: int) -> Result[string, (
             return Err((h3_request_incomplete, why))
         }
     }
-    let payload = f.buf[..len as int].copy()
-    f.buf = f.buf[len as int..].copy()
+    let payload = f.buf[..len as int]
+    f.buf = f.buf[len as int..]
     return Ok(payload)
 }
 
@@ -382,7 +382,7 @@ fn regular_fields(out: mut List[Field], h: http.Headers) {
         let n = strings.to_lower(name)
         if connection_specific(n) || n == "host" { return }
         if n == "te" && strings.to_lower(value) != "trailers" { return }
-        out.push(Field{ name: n, value: value.copy() })
+        out.push(Field{ name: n, value: value })
     })
 }
 
@@ -395,7 +395,7 @@ struct Head {
 
 fn (h: Head) get(name: string) -> string? {
     for f in h.pseudo {
-        if f.name == name { return Some(f.value.copy()) }
+        if f.name == name { return Some(f.value) }
     }
     return None
 }
@@ -412,7 +412,7 @@ fn read_head(fields: List[Field], allowed: string, max_headers: int) -> Result[H
             for p in pseudo {
                 if p.name == f.name { return Err(f"pseudo-field {f.name} twice") }
             }
-            pseudo.push(f.copy())
+            pseudo.push(f)
             continue
         }
         regular = true

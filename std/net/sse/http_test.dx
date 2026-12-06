@@ -28,7 +28,7 @@ struct Events : http.Handler {
 }
 
 fn (h: Events) handle(req: http.Request) -> http.Response {
-    return http.streaming(200, "text/event-stream", Tokens{ sent: 0, turn: h.turn.copy() })
+    return http.streaming(200, "text/event-stream", Tokens{ sent: 0, turn: h.turn })
 }
 
 @test fn events_stream_from_a_server_to_a_client() -> ()! {
@@ -37,8 +37,8 @@ fn (h: Events) handle(req: http.Request) -> http.Response {
     let turn = chan ()(1)
     let g = task.group()
     let mut listener = Some(l)
-    let h = Events{ turn: turn.copy() }
-    g.start(fn() { if let Some(l) = listener.take() { discard http.serve(l, h.copy()) } })
+    let h = Events{ turn: turn }
+    g.start(fn() { if let Some(l) = listener.take() { discard http.serve(l, h) } })
     let req = http.request("GET", f"http://{addr}/stream", "") or panic("request")
     let resp = http.client().open_until(req, time.after(5 * time.second)) or panic("open")
     assert((resp.headers.get("content-type") or "?") == "text/event-stream", "the type")
@@ -46,7 +46,7 @@ fn (h: Events) handle(req: http.Request) -> http.Response {
     let mut got = [string][]
     while let Some(e) = events.next()? {
         if e.data == "[DONE]" { break }
-        got.push(e.data.copy())
+        got.push(e.data)
         // The next event is made only now: each was read as it came.
         turn <- ()
     }

@@ -77,7 +77,7 @@ pub struct Event {
 
 /// A "message" event of data, with no id and no retry.
 pub fn event(data: string) -> Event {
-    return Event{ event: "message", data: data.copy(), id: None, retry: None }
+    return Event{ event: "message", data: data, id: None, retry: None }
 }
 
 /// Reads events from a stream.
@@ -165,7 +165,7 @@ pub fn (r: mut Reader[R]) next() -> Event?! {
         let mut line = r.line()? or return Ok(None)
         if !r.started {
             r.started = true
-            if strings.starts_with(line, "\xEF\xBB\xBF") { line = line[3..].copy() }
+            if strings.starts_with(line, "\xEF\xBB\xBF") { line = line[3..] }
         }
         if line.len() == 0 {
             if !any {
@@ -177,7 +177,7 @@ pub fn (r: mut Reader[R]) next() -> Event?! {
             let text = data
             return Ok(Some(Event{
                 event: if kind.len() == 0 { "message" } else { kind },
-                data: text[..text.len() - 1].copy(),
+                data: text[..text.len() - 1],
                 id: id,
                 retry: retry,
             }))
@@ -186,9 +186,9 @@ pub fn (r: mut Reader[R]) next() -> Event?! {
         let (field, value) = match strings.index(line, ":") {
             Some(i) => {
                 let rest = line[i + 1..]
-                (line[..i].copy(), if strings.starts_with(rest, " ") { rest[1..].copy() } else { rest.copy() })
+                (line[..i], if strings.starts_with(rest, " ") { rest[1..] } else { rest })
             }
-            None    => (line.copy(), "")
+            None    => (line, "")
         }
         match field {
             "event" => kind = value
@@ -200,7 +200,7 @@ pub fn (r: mut Reader[R]) next() -> Event?! {
             }
             "id"    => {
                 if !strings.contains(value, "\x00") {
-                    r.last = value.copy()
+                    r.last = value
                     id = Some(value)
                 }
             }
@@ -218,7 +218,7 @@ pub fn (r: mut Reader[R]) next() -> Event?! {
 /// The last id the stream set, "" if none: what a client that
 /// reconnects sends as Last-Event-ID.
 pub fn (r: Reader[R]) last_id() -> string {
-    return r.last.copy()
+    return r.last
 }
 
 /// The last reconnection time the stream set, if it set one.
@@ -244,13 +244,13 @@ fn split_breaks(s: string) -> List[string] {
     let mut i: int = 0
     while i < n {
         if s[i] == '\n' || s[i] == '\r' {
-            out.push(s[start..i].copy())
+            out.push(s[start..i])
             if s[i] == '\r' && i + 1 < n && s[i + 1] == '\n' { i += 1 }
             start = i + 1
         }
         i += 1
     }
-    out.push(s[start..].copy())
+    out.push(s[start..])
     return out
 }
 

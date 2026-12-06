@@ -14,7 +14,7 @@ import "crypto/tls"
 
 fn openssl(dir: string, line: string) {
     let mut cmd = process.command("openssl", strings.split(line, " "))
-    cmd.dir = dir.copy()
+    cmd.dir = dir
     match cmd.run() {
         Ok(out) => assert(out.status == 0, f"openssl {line}: {out.stderr}")
         Err(e)  => panic(f"openssl {line}: {e.message()}")
@@ -79,7 +79,7 @@ fn trusting(dir: string) -> Client! {
 
 fn port_of(addr: string) -> string {
     return match strings.last_index(addr, ":") {
-        Some(i) => addr[i + 1..].copy()
+        Some(i) => addr[i + 1..]
         None    => panic("no port in " + addr)
     }
 }
@@ -124,24 +124,24 @@ fn (d: Door) handle(req: http.Request) -> http.Response {
     return http.response(404, "nothing here")
 }
 
-fn serve_site(l: own tls.Listener, site: own Site) {
+fn serve_site(l: own tls.Listener, site: Site) {
     discard serve(l, site)
 }
 
-fn serve_door(l: own net.Listener, door: own Door) {
+fn serve_door(l: own net.Listener, door: Door) {
     discard http.serve(l, door)
 }
 
 // Runs serve_site on l as a task of g.
-fn start_site(g: task.Group, l: own tls.Listener, site: own Site) {
+fn start_site(g: task.Group, l: own tls.Listener, site: Site) {
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site.copy()) } })
+    g.start(fn() { if let Some(l) = listener.take() { serve_site(l, site) } })
 }
 
 // Runs mute on l as a task of g, until stop is closed.
-fn start_mute(g: task.Group, l: own net.Listener, stop: own chan ()) {
+fn start_mute(g: task.Group, l: own net.Listener, stop: chan ()) {
     let mut listener = Some(l)
-    g.start(fn() { if let Some(l) = listener.take() { mute(l, stop.copy()) } })
+    g.start(fn() { if let Some(l) = listener.take() { mute(l, stop) } })
 }
 
 @test fn client_and_server_talk() -> ()! {
@@ -153,10 +153,10 @@ fn start_mute(g: task.Group, l: own net.Listener, stop: own chan ()) {
     let port = port_of(addr)
     let base = f"https://localhost:{port}"
     let g = task.group()
-    start_site(g, l, Site{ plain: plain_base.copy(), other: f"https://127.0.0.1:{port}" })
+    start_site(g, l, Site{ plain: plain_base, other: f"https://127.0.0.1:{port}" })
     let mut door = Some(plain)
-    let secure = base.copy()
-    g.start(fn() { if let Some(l) = door.take() { serve_door(l, Door{ secure: secure.copy() }) } })
+    let secure = base
+    g.start(fn() { if let Some(l) = door.take() { serve_door(l, Door{ secure: secure }) } })
 
     let c = trusting(dir)?
     let home = c.get(base + "/")?
@@ -269,7 +269,7 @@ fn start_mute(g: task.Group, l: own net.Listener, stop: own chan ()) {
 }
 
 // Accepts connections and says nothing, until told to stop.
-fn mute(l: own net.Listener, stop: own chan ()) {
+fn mute(l: own net.Listener, stop: chan ()) {
     let mut held = [net.Conn][]
     let mut listening = l
     listening.set_stop(stop)
@@ -285,7 +285,7 @@ fn hello(req: http.Request) -> http.Response {
     return http.response(200, "hello from a function")
 }
 
-fn serve_until(l: own tls.Listener, ctx: own context.Context, done: own chan string) {
+fn serve_until(l: own tls.Listener, ctx: own context.Context, done: chan string) {
     match serve_fn_ctx(l, ctx) {
         Ok(_)  => done <- "stopped"
         Err(e) => done <- e.message()
@@ -306,8 +306,8 @@ fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> ()! {
     let done = chan string(1)
     let g = task.group()
     let mut listener = Some(l)
-    let (cx, d) = (ctx.copy(), done.copy())
-    g.start(fn() { if let Some(l) = listener.take() { serve_until(l, cx.copy(), d.copy()) } })
+    let (cx, d) = (ctx.copy(), done)
+    g.start(fn() { if let Some(l) = listener.take() { serve_until(l, cx.copy(), d) } })
     assert(c.get(f"https://localhost:{port}/")?.body == "hello from a function", "a function serves")
     ctx.cancel()
     assert((<-done or "nothing") == "stopped", "serve_ctx returned Ok when its context ended")
@@ -316,7 +316,7 @@ fn serve_fn_ctx(l: own tls.Listener, ctx: own context.Context) -> ()! {
     let stop = chan ()(1)
     let silent = net.listen("127.0.0.1:0") or panic("listen")
     let silent_port = port_of(silent.addr())
-    start_mute(g, silent, stop.copy())
+    start_mute(g, silent, stop)
     let before = time.now()
     let hurry = context.with_timeout(context.background(), 50 * time.millisecond)
     match c.get_ctx(hurry, f"https://localhost:{silent_port}/") {
@@ -341,7 +341,7 @@ fn fetch_from_s_server(dir: string, c: Client) -> http.Response!? {
     // -www answers any request with a status page, HTTP/1.0 and no
     // length: the body ends where the session does.
     let mut cmd = process.command("openssl", strings.split(f"s_server -accept {addr} -cert server.pem -key server.key -www", " "))
-    cmd.dir = dir.copy()
+    cmd.dir = dir
     let mut child = cmd.start() or panic("starting openssl s_server")
     let mut out = child.stdout()
     let mut seen = ""
@@ -371,7 +371,7 @@ fn fetch_from_s_server(dir: string, c: Client) -> http.Response!? {
     return Ok
 }
 
-fn serve_strict(l: own tls.Listener, srv: own Server) {
+fn serve_strict(l: own tls.Listener, srv: Server) {
     discard srv.serve(l, Site{ plain: "", other: "" })
 }
 
@@ -391,7 +391,7 @@ fn rest_of(c: mut tls.Conn) -> string {
     let addr = lh.addr()
     let g = task.group()
     let mut hasty_listener = Some(lh)
-    g.start(fn() { if let Some(l) = hasty_listener.take() { serve_strict(l, hasty.copy()) } })
+    g.start(fn() { if let Some(l) = hasty_listener.take() { serve_strict(l, hasty) } })
     let mut srv = server()
     srv.http.limits.max_line = 256
     srv.http.limits.max_body = 16
@@ -399,7 +399,7 @@ fn rest_of(c: mut tls.Conn) -> string {
     let strict_addr = l.addr()
     let port = port_of(strict_addr)
     let mut strict_listener = Some(l)
-    g.start(fn() { if let Some(l) = strict_listener.take() { serve_strict(l, srv.copy()) } })
+    g.start(fn() { if let Some(l) = strict_listener.take() { serve_strict(l, srv) } })
     let mut cfg = tls.config()
     cfg.roots_file = dir + "/ca.pem"
     let ctx = tls.client_context(cfg)?
@@ -473,7 +473,7 @@ fn rest_of(c: mut tls.Conn) -> string {
     let stop = chan ()(1)
     let silent = net.listen("127.0.0.1:0") or panic("listen")
     let silent_port = port_of(silent.addr())
-    start_mute(g, silent, stop.copy())
+    start_mute(g, silent, stop)
     c.http.timeout = 100 * time.millisecond
     let before = time.now()
     match c.get(f"https://localhost:{silent_port}/") {
