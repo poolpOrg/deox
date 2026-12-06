@@ -110,7 +110,7 @@ pub enum Error {
     InvalidUtf8
     /// A message or a frame is longer than limit bytes; the connection
     /// was closed with 1009.
-    TooLarge(limit: size)
+    TooLarge(limit: int)
     /// The connection is closed. code and reason are the peer's close
     /// frame's: no_status when it held none, abnormal when the
     /// connection ended without one.
@@ -203,16 +203,16 @@ pub struct Options {
     /// The level messages are compressed at, as flate.deflater takes it.
     pub compression_level: int
     /// Messages shorter than this go out uncompressed.
-    pub compress_min: size
+    pub compress_min: int
     /// The longest message read, after decompression; past it the
     /// connection ends with TooLarge.
-    pub max_message: size
+    pub max_message: int
     /// The longest frame read; past it the connection ends with
     /// TooLarge. A message may still come in any number of frames.
-    pub max_frame: size
+    pub max_frame: int
     /// A message longer than this is written as several frames of this
     /// size; 0 writes every message as one frame.
-    pub frame_size: size
+    pub frame_size: int
     /// How long the peer may take to accept what is written before the
     /// connection is closed. Zero or less is no limit.
     pub write_timeout: time.Duration
@@ -271,8 +271,8 @@ pub struct Sender {
     closing: sync.AtomicInt
     // Whether frames are masked: a client's are.
     client: bool
-    frame_size: size
-    compress_min: size
+    frame_size: int
+    compress_min: int
     // A channel nothing is ever sent on, for sends without a stop.
     never: chan ()
 }
@@ -296,7 +296,7 @@ fn (s: Sender) frame(opcode: u8, fin: bool, rsv1: bool, payload: string) -> ()! 
 // frame_size asks for.
 fn (s: Sender) frames(opcode: u8, rsv1: bool, payload: string) -> ()! {
     if s.frame_size == 0 || payload.len() <= s.frame_size { return s.frame(opcode, true, rsv1, payload) }
-    let mut at: size = 0
+    let mut at: int = 0
     while at < payload.len() {
         let end = if payload.len() - at > s.frame_size { at + s.frame_size } else { payload.len() }
         s.frame(if at == 0 { opcode } else { op_continuation }, end == payload.len(), rsv1 && at == 0, payload[at..end])?
@@ -465,26 +465,26 @@ pub struct Conn {
     tx: Sender
     // Whether this is the server's end: it reads masked frames.
     server: bool
-    max_message: size
-    max_frame: size
+    max_message: int
+    max_frame: int
     close_timeout: time.Duration
     proto: string
     compressed: bool
     // Bytes received and not yet parsed, from pos on.
     buf: string
-    pos: size
+    pos: int
     // The frame whose payload is being read, when reading is true: its
     // header, and its payload so far.
     reading: bool
     head: Header
     pieces: List[string]
-    got: size
+    got: int
     // The message being put together: its opcode, 0 between messages,
     // whether it is compressed, its frames so far.
     kind: u8
     packed: bool
     frags: List[string]
-    held: size
+    held: int
     text: Utf8
     unpacker: Unpacker
     // Why the connection is over, once it is.

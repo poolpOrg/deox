@@ -46,7 +46,7 @@ fn field(n: string, v: string) -> Field {
         assert(back[i].name == fs[i].name && back[i].value == fs[i].value, f"field {i}: {back[i].name}: {back[i].value}")
     }
     // Every entry of the static table by itself.
-    for i in 0..(99 as size) {
+    for i in 0..(99 as int) {
         let mut one = [Field][]
         one.push(field(static_names[i], static_values[i]))
         let b = encode_section(one)
@@ -58,7 +58,7 @@ fn field(n: string, v: string) -> Field {
 @test fn huffman_round_trips_every_byte() {
     let h = huffman()
     let mut sb = ""
-    for i in 0..(256 as size) { sb.push_byte(i as u8) }
+    for i in 0..(256 as int) { sb.push_byte(i as u8) }
     let all = sb
     let mut enc = ""
     huffman_encode(&enc, all)
@@ -67,7 +67,7 @@ fn field(n: string, v: string) -> Field {
     assert((h.decode(coded) or "") == all, "every byte back")
 }
 
-fn refused(block: string, max: size, what: string) {
+fn refused(block: string, max: int, what: string) {
     match decode_section(huffman(), block, max) {
         Ok(_)  => assert(false, f"{what}: decoded")
         Err(_) => { }
@@ -92,7 +92,7 @@ fn refused(block: string, max: size, what: string) {
     let f = settings_frame(limits())
     let (kind, a) = quic.read_varint(f, 0) or panic("type")
     let (len, b) = quic.read_varint(f, a) or panic("length")
-    assert(kind == frame_settings && len as size == f.len() - b, "a SETTINGS frame")
+    assert(kind == frame_settings && len as int == f.len() - b, "a SETTINGS frame")
     let ps = read_settings(f[b..]) or panic("this side's SETTINGS")
     assert(ps.max_field_section == Some(65536) && ps.qpack_capacity == 4096 && ps.qpack_blocked == 16, "the field section limit and the dynamic table")
     let mut twice = ""
@@ -165,7 +165,7 @@ fn (e: Echo) handle(req: http.Request) -> http.Response {
     if req.url.path == "/missing" { return http.response(404, "not here\n") }
     if req.url.path == "/big" {
         let mut sb = ""
-        for i in 0..(500000 as size) { sb.push_byte(u8.truncate(i * 31)) }
+        for i in 0..(500000 as int) { sb.push_byte(u8.truncate(i * 31)) }
         return http.typed(200, "application/octet-stream", sb)
     }
     let mut resp = http.typed(200, "text/plain", f"{req.method} {req.url.request_uri()} {req.proto} host={req.headers.get("host") or ""} x={req.headers.get("x-test") or ""} body={req.body}")

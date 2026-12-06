@@ -92,7 +92,7 @@ fn fast_half(h: f16) -> f16 {
 
 // The subset.
 @kernel fn allocates(i: size, ys: mut []f32) {
-    let mut tmp = List[f32]()                                  // ERROR "a kernel cannot allocate: List[f32] is a heap value; pass a mut []f32 buffer and write into it"
+    let mut tmp = [f32][]                                  // ERROR "a kernel cannot allocate: List[f32] is a heap value; pass a mut []f32 buffer and write into it"
 }
 fn blur(i: size, n: int) -> int {
     if n == 0 { return 0 }

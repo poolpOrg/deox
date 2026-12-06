@@ -25,7 +25,7 @@ struct Stack[T] {
 }
 
 fn Stack[T].with_limit(limit: size) -> Stack[T] {
-    return Stack[T]{ items: List[T](), limit: limit }
+    return Stack[T]{ items: [T][], limit: limit }
 }
 
 fn Stack[T].of(x: own T) -> Stack[T] {
@@ -98,7 +98,7 @@ fn main() {
     let b: Stack[string] = Stack.with_limit(2)
     let c = Stack.of("inferred")
     let d = Stack.repeat(1.5, 3)
-    let mut words = List[string]()
+    let mut words = [string][]
     words.push("one")
     words.push("three")
     let e = Stack[size].mapped(words, fn(w) => w.len())

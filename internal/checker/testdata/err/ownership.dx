@@ -33,7 +33,7 @@ fn main() {
     }
     let args = os.args()
     let view = args[1..]
-    let stored: List[string] = List()
+    let stored: List[string] = []
     let tmp = os.args()[1..]                        // ERROR "borrows a temporary"
     let mut buf = ""
     grow(buf)                                       // ERROR "pass it as &buf"

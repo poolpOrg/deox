@@ -39,7 +39,7 @@ struct Qpack {
     enc: sync.Mutex[QEncoder]
     enc_out: chan string
     dec_out: chan string
-    mine: size
+    mine: int
 }
 
 fn qpack(lim: Limits) -> Qpack {
@@ -68,7 +68,7 @@ fn (q: Qpack) encode(fields: List[Field]) -> string {
 // The fields of a section on a stream, waiting while it is blocked on
 // insertions that have not come (§2.1.2). An Err closes the connection
 // with QPACK_DECOMPRESSION_FAILED.
-fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: size) -> Result[List[Field], string] {
+fn (q: Qpack) decode(c: quic.Conn, stream_id: u64, block: string, max: int) -> Result[List[Field], string] {
     loop {
         let out = q.dec_out.copy()
         let (outcome, wake) = q.dec.get(fn(d) -> (Result[List[Field]?, string], chan ()?) {
@@ -345,7 +345,7 @@ fn qpack_stream(c: quic.Conn, fr: mut Frames[quic.RecvStream], encoder: bool, q:
                 held = ""
             } else {
                 let data = held.copy()
-                let (used, failed) = q.enc.get(fn(e) -> (size, string) {
+                let (used, failed) = q.enc.get(fn(e) -> (int, string) {
                     match e.on_decoder(data) {
                         Ok(n)    => return (n, "")
                         Err(why) => return (0, why)

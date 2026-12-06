@@ -12,7 +12,7 @@ struct Bag {
 }
 
 fn strs(n: int) -> List[string] {
-    let mut xs = List[string]()
+    let mut xs = [string][]
     for i in 0..n { xs.push(f"s{i}") }
     return xs
 }
@@ -59,7 +59,7 @@ fn main() {
     print(xs[reset(&xs)])               // ERROR "xs is changed here while the collection being indexed"
     print(f"{xs[reset(&xs)..].len()}")  // ERROR "xs is changed here while the collection being indexed"
     xs[reset(&xs)] = "target"           // ERROR "xs is changed here while the collection being indexed"
-    let mut m = Map[string, List[string]]()
+    let mut m = [string, List[string]]{}
     m.insert("k", strs(1))
     print(f"{m["k"][reset(&m["k"])]}")  // ERROR "m is changed here while the collection being indexed"
     match (xs.get(0), reset(&xs)) {     // ERROR "xs is changed here while an earlier element of the tuple"

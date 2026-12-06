@@ -22,17 +22,17 @@ fn more(xs: mut List[int]) -> int {
 }
 
 fn main() {
-    let mut t = Table{ rows: List[string](), calls: 0 }
+    let mut t = Table{ rows: [string][], calls: 0 }
     t.rows.push("zero")
     t.rows[0] = t.grow()
     print(f"{t.rows[0]} {t.rows.len()}")
 
-    let mut xs = List[int]()
+    let mut xs = [int][]
     xs.push(1)
     xs[0] += more(&xs)
     print(f"{xs[0]} {xs.len()}")
 
-    let mut counts = List[int]()
+    let mut counts = [int][]
     for _ in 0..4 { counts.push(0) }
     counts[t.next()] += 10
     counts[t.next()] = 7

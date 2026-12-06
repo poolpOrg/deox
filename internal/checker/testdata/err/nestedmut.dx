@@ -9,7 +9,7 @@ fn (b: mut Bag) each_first(f: fn(mut List[int])) {
 }
 
 fn grow(xs: mut List[List[int]]) -> int {
-    for _ in 0..100 { xs.push(List[int]()) }
+    for _ in 0..100 { xs.push([int][]) }
     return 1
 }
 
@@ -18,10 +18,10 @@ fn total(row: List[int], extra: int) -> int { return row.len() as int + extra }
 fn bump(x: mut int, f: fn(mut int)) { f(&x) }
 
 fn main() {
-    let mut b = Bag{ items: List[List[int]]() }
-    b.items.push(List[int]())
+    let mut b = Bag{ items: [List[int]][] }
+    b.items.push([int][])
     b.each_first(fn(row) {
-        b.items.push(List[int]())  // ERROR "this closure uses b, which the call holds by mut"
+        b.items.push([int][])  // ERROR "this closure uses b, which the call holds by mut"
     })
     b.each_first(fn(row) {
         row.push(b.items.len() as int)  // ERROR "this closure uses b, which the call holds by mut"
@@ -33,15 +33,15 @@ fn main() {
         x += n  // ERROR "this closure uses n, which the call holds by mut"
     })
 
-    let mut xs = List[List[int]]()
-    xs.push(List[int]())
+    let mut xs = [List[int]][]
+    xs.push([int][])
     xs[0].push(grow(&xs))  // ERROR "xs is changed here while another operand of the same call borrows from it"
     print(f"{total(xs[0], grow(&xs))}")  // ERROR "xs is changed here while another operand of the same call borrows from it"
     xs[grow(&xs) as size].push(1)  // ERROR "xs is changed here while the collection being indexed, evaluated before it, still reads from it"
 
     // The arguments of a call on a plain variable are evaluated before
     // the call: this is fine.
-    let mut ys = List[int]()
+    let mut ys = [int][]
     ys.push(1)
     ys.push(ys.pop() or 0)
     ys.push(ys.len() as int)

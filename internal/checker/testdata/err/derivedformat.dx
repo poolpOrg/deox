@@ -12,7 +12,7 @@ fn main() {
     let j = Job{ name: "a", run: one }
     print(f"{j}")                         // ERROR "cannot format a value of type Job in an f-string: its field run: fn() -> int does not format; give Job a format() -> string method"
     print(f"{Step.Plain(1)}")             // ERROR "its variant Call's field 0: fn() -> int does not format"
-    print(f"{Jobs{ all: List[Job]() }}")  // ERROR "its field all: element type: its field run"
+    print(f"{Jobs{ all: [Job][] }}")  // ERROR "its field all: element type: its field run"
     print(f"{(1, one)}")                  // ERROR "element 1: fn() -> int does not format; format its elements one by one"
     print(show(j))                        // ERROR "Job does not satisfy formattable"
 }

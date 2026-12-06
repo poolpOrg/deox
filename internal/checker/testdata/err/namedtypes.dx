@@ -40,9 +40,9 @@ fn main() {
     let l = length(s)                               // ERROR "cannot use a value of type string as Text in argument t of length"
     let m = length("literal") + length(s.copy() as Text)
     let n = two as Point                              // ERROR "cannot convert (int, int) to Point; a struct is built from its fields: Point{ ... }"
-    let o = List[int]() as Names                      // ERROR "cannot convert List[int] to Names: x as Names takes a value of the type Names is declared over, List[string]"
+    let o = [int][] as Names                      // ERROR "cannot convert List[int] to Names: x as Names takes a value of the type Names is declared over, List[string]"
     let p = arr as (int, string)                    // ERROR "cannot convert [4]u8 to (int, string)"
-    let names = List[string]() as Names
+    let names = [string][] as Names
     names.push("x")                                 // ERROR "Names has no method push"
     print(f"{b} {l} {m} {first(f as Pair)}")
 }
