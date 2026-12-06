@@ -113,7 +113,7 @@ fn passed(n: int) -> int {
     }
     return 0
 }
-fn bump(i: mut size) { i += 1 }
+fn bump(i: mut int) { i += 1 }
 fn closure(xs: List[int]) -> int {
     let mut i: int = 0
     let f = fn() { i += 100 }
@@ -165,7 +165,7 @@ fn or_then_changed(xs: List[int], i: int) -> int {
     if j >= xs.len() || bumped(&j) { return 0 }
     return xs[j]                                // checked
 }
-fn bumped(i: mut size) -> bool {
+fn bumped(i: mut int) -> bool {
     i += 1
     return false
 }

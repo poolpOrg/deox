@@ -169,47 +169,47 @@ pub fn open[R: io.ReaderAt](src: own R, size: u64) -> File[R]! {
     let head = read_exactly(src, 0, 4)?
     if head != "PAR1" { return corrupt(0, "the file does not start with PAR1") }
     let tail = read_exactly(src, size - 8, 8)?
-    if tail[4..8] != "PAR1" { return corrupt(size as size - 4, "the file does not end with PAR1; an encrypted footer (PARE) is not read") }
+    if tail[4..8] != "PAR1" { return corrupt(size as int - 4, "the file does not end with PAR1; an encrypted footer (PARE) is not read") }
     let n = u32_at(tail, 0) as u64
-    if n > size - 12 { return corrupt(size as size - 8, f"a footer of {n} bytes in a file of {size}") }
+    if n > size - 12 { return corrupt(size as int - 8, f"a footer of {n} bytes in a file of {size}") }
     let at = size - 8 - n
-    let footer = read_exactly(src, at, n as size)?
-    let (meta, _) = read_struct(footer, at as size)?
-    let (cols, leaves) = schema_of(meta.seq(2), at as size)?
-    let rows = meta.int(3) or return corrupt(at as size, "the footer has no row count")
+    let footer = read_exactly(src, at, n as int)?
+    let (meta, _) = read_struct(footer, at as int)?
+    let (cols, leaves) = schema_of(meta.seq(2), at as int)?
+    let rows = meta.int(3) or return corrupt(at as int, "the footer has no row count")
     let mut groups = [List[Chunkmeta]][]
     let mut group_rows = [i64][]
     let mut total: i64 = 0
     for g in meta.seq(4) {
         let rg = match g {
             Rec(r) => r
-            _      => return corrupt(at as size, "a row group that is not a struct")
+            _      => return corrupt(at as int, "a row group that is not a struct")
         }
-        let gr = rg.int(3) or return corrupt(at as size, "a row group without a row count")
-        if gr < 0 || gr > 2147483648 { return corrupt(at as size, f"a row group of {gr} rows; a row group holds 0 to 2^31") }
+        let gr = rg.int(3) or return corrupt(at as int, "a row group without a row count")
+        if gr < 0 || gr > 2147483648 { return corrupt(at as int, f"a row group of {gr} rows; a row group holds 0 to 2^31") }
         let mut chunks = [Chunkmeta][]
         for c in rg.seq(1) {
             let cc = match c {
                 Rec(r) => r
-                _      => return corrupt(at as size, "a column chunk that is not a struct")
+                _      => return corrupt(at as int, "a column chunk that is not a struct")
             }
             if (cc.bin(1) or "") != "" { return Err(Unsupported(why: "a column chunk in another file is not read")) }
-            let md = cc.rec(3) or return corrupt(at as size, "a column chunk without its metadata")
+            let md = cc.rec(3) or return corrupt(at as int, "a column chunk without its metadata")
             let codec = md.int(4) or 0
             let values = md.int(5) or 0
-            let data = md.int(9) or return corrupt(at as size, "a column chunk without a data page offset")
+            let data = md.int(9) or return corrupt(at as int, "a column chunk without a data page offset")
             let dict = md.int(11) or 0
-            let length = md.int(7) or return corrupt(at as size, "a column chunk without its size")
+            let length = md.int(7) or return corrupt(at as int, "a column chunk without its size")
             let start = if dict > 0 && dict < data { dict } else { data }
-            if start < 4 || length < 0 || start as u64 + length as u64 > at { return corrupt(at as size, f"a column chunk at {start}, of {length} bytes, outside the data") }
+            if start < 4 || length < 0 || start as u64 + length as u64 > at { return corrupt(at as int, f"a column chunk at {start}, of {length} bytes, outside the data") }
             chunks.push(Chunkmeta{ codec: codec, values: values, start: start as u64, length: length as u64 })
         }
-        if chunks.len() != leaves { return corrupt(at as size, f"a row group of {chunks.len()} column chunks where the schema has {leaves} columns") }
+        if chunks.len() != leaves { return corrupt(at as int, f"a row group of {chunks.len()} column chunks where the schema has {leaves} columns") }
         groups.push(chunks)
         group_rows.push(gr)
         total += gr
     }
-    if total != rows { return corrupt(at as size, f"row groups of {total} rows where the file says {rows}") }
+    if total != rows { return corrupt(at as int, f"row groups of {total} rows where the file says {rows}") }
     return Ok(File[R]{ src: src, size: size, rows: rows, cols: cols, groups: groups, group_rows: group_rows })
 }
 

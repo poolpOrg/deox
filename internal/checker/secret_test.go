@@ -107,8 +107,8 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: int, x: Secret[i32], k: 
         (_, 0) => {}
         _ => {}
     }`, "this pattern compares a Secret[u64], and which arm runs shows in the time taken; compute a mask with == and pick with subtle.choose_secret, or match on declassify(...) where the outcome is public"},
-		{"for bound", `for i in 0..n as Secret[size] { }`, "a range bound of Secret[int] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret"},
-		{"index by secret", `let r = tab[n as Secret[int]]`, "tab[n as Secret[size]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does"},
+		{"for bound", `for i in 0..n as Secret[int] { }`, "a range bound of Secret[int] is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret"},
+		{"index by secret", `let r = tab[n as Secret[int]]`, "tab[n as Secret[int]] is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does"},
 		{"array equality", `let r = k == j`, "k == j compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known"},
 		{"struct equality", `let r = fe != ge`, "fe != ge compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known"},
 		{"to public", `let r: u64 = a`, "a is a Secret[u64], and a secret is not given where a public u64 is wanted (let); declassify(a) lets it out, where that is meant"},

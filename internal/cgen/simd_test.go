@@ -156,7 +156,7 @@ func TestSimdTraps(t *testing.T) {
 		{"shift", "let a = Simd[u32, 4].splat(1)\n    let n = 32\n    print(f\"{a << n}\")", "shift count out of range"},
 		{"lane", "let a = Simd[f64, 2].splat(1.0)\n    let i: int = 2\n    print(f\"{a[i]}\")", "index out of range"},
 		{"load", "let xs = List.filled(7, 1 as u8)\n    print(f\"{Simd[u8, 4].load(xs[..], 4)}\")", "index out of range"},
-		{"load-wrap", "let xs = List.filled(7, 1 as u8)\n    let i = size.wrapping_sub(0, 1)\n    print(f\"{Simd[u8, 4].load(xs[..], i)}\")", "index out of range"},
+		{"load-wrap", "let xs = List.filled(7, 1 as u8)\n    let i = int.wrapping_sub(0, 1)\n    print(f\"{Simd[u8, 4].load(xs[..], i)}\")", "index out of range"},
 		{"abs", "let a = [-32768, 1] as Simd[i16, 2]\n    print(f\"{a.abs()}\")", "integer overflow in -"},
 		{"sum", "let a = Simd[i8, 4].splat(-60)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
 		{"sum-unsigned", "let a = Simd[u64, 2].splat(9223372036854775808)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
