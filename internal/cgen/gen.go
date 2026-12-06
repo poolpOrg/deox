@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// cpuHelpers are the @inline functions a wide @cpu function
+	// reaches (cpuHelper), nil until first asked.
+	cpuHelpers map[*types.Func]bool
 	// fxPre is a statement the next effects entry (entryC) runs before
 	// its frame is entered: a builtin's copy of a shared buffer.
 	fxPre string
@@ -2416,6 +2419,12 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		return "__attribute__((noinline)) "
 	case inst.fn == nil:
 		return ""
+	case inst.fn.Builtin && (strings.HasPrefix(inst.name, "dxf_Simd_") || strings.HasPrefix(inst.name, "dxf_Mask_")):
+		// A lane operation is its caller's code at every level: out of
+		// line it is compiled without the caller's @cpu features, and
+		// in a kernel on the wide registers its SSE instructions would
+		// run between the 256-bit ones (#971).
+		return "DX_INLINE_KERNEL "
 	case fnAttr(inst.fn, "cold"):
 		return "__attribute__((cold, noinline)) "
 	case fnAttr(inst.fn, "noinline"):
@@ -2424,6 +2433,8 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		return ""
 	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
 		return "inline "
+	case fnAttr(inst.fn, "inline") && g.cpuHelper(inst.fn):
+		return "DX_INLINE_KERNEL "
 	case fnAttr(inst.fn, "inline"):
 		return "DX_INLINE "
 	}
