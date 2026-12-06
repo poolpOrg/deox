@@ -1,0 +1,7 @@
+import "strings"
+
+/// longest returns the longest word of text, and the first of them when
+/// several are as long. Words are separated by spaces.
+fn longest(text: string) -> string {
+    panic("todo: longest")
+}

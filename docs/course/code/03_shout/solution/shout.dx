@@ -1,0 +1,4 @@
+import "strings"
+
+/// shout returns s in capitals, with an exclamation mark after it.
+fn shout(s: string) -> string => strings.to_upper(s) + "!"

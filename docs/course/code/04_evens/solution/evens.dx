@@ -1,0 +1,8 @@
+/// evens returns the even numbers of xs, in the order they are in.
+fn evens(xs: []int) -> List[int] {
+    let mut out = [int][]
+    for x in xs {
+        if x % 2 == 0 { out.push(x) }
+    }
+    return out
+}
