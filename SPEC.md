@@ -349,9 +349,11 @@ compilers write memory back before the block and read it again after;
 without `preserves_flags` the flags are lost; without `nostack` an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a `volatile` access or an atomic.
-Both backends compile the amd64, arm64 and riscv64 blocks; the checker
-takes the `386`, `arm` and `riscv32` ones, which the backends refuse
-until docs/asm.md steps 7 to 9 compile them.
+Both backends compile the amd64, arm64, riscv64 and `386` blocks; the
+checker takes the `arm` and `riscv32` ones, which the backends refuse
+until docs/asm.md steps 8 and 9 compile them. On `386` a byte is
+passed in a named register, `eax` to `edx`, since `reg` may be one
+with no byte part.
 
 ### 2.8 Deterministic cleanup
 

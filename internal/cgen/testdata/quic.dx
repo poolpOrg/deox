@@ -3,7 +3,8 @@
 // checks one.
 //
 //   quic serve ADDR CERT KEY     echoes every stream and datagram; prints "listening ADDR"
-//   quic echo ADDR CA NAME       four streams and a datagram through a server; "ok ..." each
+//   quic echo ADDR CA NAME       four streams, a datagram, and a stream after moving
+//                                to a new socket, through a server; "ok ..." each
 
 import "crypto/x509"
 import "io"
@@ -122,6 +123,14 @@ fn client(addr: string, ca: string, name: string) {
     match w.recv_datagram() {
         Ok(d)  => if d == "a datagram" { print("ok datagram") } else { print(f"FAIL datagram: {d:?}") }
         Err(e) => print(f"FAIL datagram: {e.message()}")
+    }
+    // To a new socket, and one more stream from there.
+    match c.migrate() {
+        Ok(_)  => match one(c, 4) {
+            Ok(n)  => print(f"ok migrated {n}")
+            Err(e) => print(f"FAIL stream after the move: {e.message()}")
+        }
+        Err(e) => print(f"FAIL migrate: {e.message()}")
     }
     c.close(0, "done")
 }
