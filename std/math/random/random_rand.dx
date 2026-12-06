@@ -7,7 +7,7 @@ import "crypto/rand"
 
 /// n bytes from the operating system's cryptographic generator, every
 /// one of them: `rand.bytes` as bytes.
-pub fn entropy_bytes(n: size) -> bytes {
+pub fn entropy_bytes(n: int) -> bytes {
     return strings.to_bytes(rand.bytes(n))
 }
 

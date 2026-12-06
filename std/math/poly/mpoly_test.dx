@@ -49,7 +49,7 @@ fn read(s: string) -> MPoly {
 /// primitive, over the rationals, and positive in graded reverse
 /// lexicographic order. And it divides both exactly.
 @test fn mpoly_gcd_agrees_with_sympy() {
-    let mut bad: size = 0
+    let mut bad: int = 0
     for line in mpoly_cases {
         let f = strings.split(line, "\t")
         let a = read(f[0])

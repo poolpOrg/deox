@@ -53,7 +53,7 @@ pub fn pseudo_div_rem[T: ring + equatable + copyable + formattable](a: Poly[T], 
     let mut r = a.copy()
     let mut n = a.degree() - db + 1
     while r.degree() >= db {
-        let t = monomial(r.lead(), (r.degree() - db) as size)
+        let t = monomial(r.lead(), (r.degree() - db) as int)
         q = q.scale(lc.copy()).add(t)
         r = r.scale(lc.copy()).sub(t.mul(b))
         n -= 1

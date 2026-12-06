@@ -17,15 +17,15 @@ fn (r: mut Xor) next() -> u64 {
 }
 
 /// A number of exactly b bits: its top bit set.
-fn (r: mut Xor) bits(b: size) -> bigint.Int {
+fn (r: mut Xor) bits(b: int) -> bigint.Int {
     let mut x = bigint.zero()
     for _ in 0..(b + 63) / 64 { x = x.shl(64).add(bigint.from_u64(r.next())) }
     let mask = bigint.one().shl(b).sub(bigint.one())
     return x.bit_and(mask).with_bit(b - 1, true)
 }
 
-fn (r: mut Xor) pick(xs: []size) -> size {
-    return xs[(r.next() % xs.len() as u64) as size]
+fn (r: mut Xor) pick(xs: []int) -> int {
+    return xs[(r.next() % xs.len() as u64) as int]
 }
 
 fn (r: mut Xor) signed(x: own bigint.Int) -> bigint.Int {
@@ -51,7 +51,7 @@ fn opt(x: bigint.Int?) -> string {
     }
 }
 
-let prime_bits: [22]size = [
+let prime_bits: [22]int = [
     2,
     3,
     5,
@@ -75,10 +75,10 @@ let prime_bits: [22]size = [
     160,
     200,
 ]
-let symbol_bits: [11]size = [1, 2, 3, 8, 32, 63, 64, 65, 100, 128, 200]
-let sqrt_bits: [13]size = [2, 3, 4, 8, 16, 31, 32, 33, 61, 64, 65, 96, 128]
-let crt_bits: [10]size = [1, 2, 3, 8, 16, 32, 63, 64, 65, 80]
-let factor_bits: [15]size = [1, 2, 8, 16, 24, 32, 40, 48, 56, 63, 64, 65, 72, 80, 90]
+let symbol_bits: [11]int = [1, 2, 3, 8, 32, 63, 64, 65, 100, 128, 200]
+let sqrt_bits: [13]int = [2, 3, 4, 8, 16, 31, 32, 33, 61, 64, 65, 96, 128]
+let crt_bits: [10]int = [1, 2, 3, 8, 16, 32, 63, 64, 65, 80]
+let factor_bits: [15]int = [1, 2, 8, 16, 24, 32, 40, 48, 56, 63, 64, 65, 72, 80, 90]
 
 fn prime_case(r: mut Xor) -> string {
     let b = r.pick(prime_bits[..])
@@ -113,8 +113,8 @@ fn sqrt_case(r: mut Xor) -> string {
 }
 
 fn crt_case(r: mut Xor) -> string {
-    let k = 1 + (r.next() % 4) as size
-    let common = if r.next() % 3 == 0 { r.bits(1 + (r.next() % 8) as size) } else { bigint.one() }
+    let k = 1 + (r.next() % 4) as int
+    let common = if r.next() % 3 == 0 { r.bits(1 + (r.next() % 8) as int) } else { bigint.one() }
     let mut ms = [bigint.Int][]
     for _ in 0..k { ms.push(r.bits(r.pick(crt_bits[..])).mul(common)) }
     let mut rs = [bigint.Int][]
@@ -164,11 +164,11 @@ fn mix(h: u64, s: string) -> u64 {
 
 /// Draws count cases of one kind from seed and compares the checksum of
 /// each block of 50 with SymPy's.
-fn agree(name: string, seed: u64, count: size, sums: []u64, draw: fn(mut Xor) -> string) {
+fn agree(name: string, seed: u64, count: int, sums: []u64, draw: fn(mut Xor) -> string) {
     let mut r = Xor{ s: seed }
     let mut h: u64 = 0xcbf29ce484222325
-    let mut block: size = 0
-    let mut bad: size = 0
+    let mut block: int = 0
+    let mut bad: int = 0
     for i in 0..count {
         h = mix(h, draw(&r) + "\n")
         if (i + 1) % 50 == 0 || i + 1 == count {

@@ -191,11 +191,11 @@ fn (x: mut Xor) next() -> u64 {
     return x.s
 }
 
-let sizes: [8]size = [0, 1, 1, 1, 2, 2, 3, 4]
+let sizes: [8]int = [0, 1, 1, 1, 2, 2, 3, 4]
 
 // The generators of scripts/fractions_vectors.py.
 fn draw_int(r: mut Xor) -> bigint.Int {
-    let count = sizes[(r.next() % 8) as size]
+    let count = sizes[(r.next() % 8) as int]
     let mut v = bigint.zero()
     for i in 0..count {
         let k = r.next() % 6
@@ -286,9 +286,9 @@ fn mix(x: u64, s: string) -> u64 {
     let mut edges = [Rational][]
     for i in 0..edge_values.len() { edges.push(q(edge_values[i])) }
     let mut sum: u64 = 0xcbf29ce484222325
-    let mut count: size = 0
-    let mut block: size = 0
-    let mut bad: size = 0
+    let mut count: int = 0
+    let mut block: int = 0
+    let mut bad: int = 0
     let e = edges.len()
     let mut r = Xor{ s: 0x9E3779B97F4A7C15 }
     while count < case_count {
