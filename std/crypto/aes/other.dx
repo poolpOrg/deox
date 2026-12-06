@@ -6,8 +6,8 @@ fn hw() -> bool {
     return false
 }
 
-fn hw_keys(k: mut Keys, rounds: size) { }
+fn hw_keys(k: mut Keys, rounds: int) { }
 
-fn hw_enc(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: size) { }
+fn hw_enc(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: int) { }
 
-fn hw_dec(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: size) { }
+fn hw_dec(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: int) { }

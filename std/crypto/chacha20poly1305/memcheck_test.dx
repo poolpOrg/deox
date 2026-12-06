@@ -11,7 +11,7 @@ import "internal/ct"
             let a = if v == 0 { algorithm() } else { algorithm_x() }
             let key = ct.bytes(1, a.key_size)
             let nonce = ct.bytes(2, a.nonce_size)
-            let msg = ct.bytes(3, n as size)
+            let msg = ct.bytes(3, n as int)
             let aad = ct.bytes(4, 13)
             ct.poison(key)
             ct.poison(msg)

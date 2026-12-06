@@ -63,7 +63,7 @@ import "crypto/blake2"
 import "crypto/subtle"
 
 /// The version of Argon2 this computes: 0x13, which is 1.3.
-pub let version: size = 0x13
+pub let version: int = 0x13
 
 /// The three kinds of Argon2. The ordinal of each is the type number
 /// of the RFC.
@@ -89,17 +89,17 @@ pub fn (k: Kind) name() -> string {
 /// What can be wrong with a request.
 pub enum Error {
     /// A pass count of zero, or above 2^32 - 1.
-    Time(got: size)
+    Time(got: int)
     /// Fewer than 8 KiB of memory per lane, or more than 2^32 - 1 KiB:
     /// `got` was asked for with `lanes` lanes.
-    Memory(got: size, lanes: size)
+    Memory(got: int, lanes: int)
     /// No lanes, or more than 2^24 - 1.
-    Parallelism(got: size)
+    Parallelism(got: int)
     /// A tag shorter than 4 bytes or longer than 2^32 - 1.
-    TagLength(got: size)
+    TagLength(got: int)
     /// A password, salt, secret or associated data longer than
     /// 2^32 - 1 bytes; `what` names it.
-    InputTooLong(what: string, got: size)
+    InputTooLong(what: string, got: int)
 }
 
 /// The error as one line.
@@ -119,12 +119,12 @@ pub struct Params {
     /// Which Argon2.
     pub kind: Kind
     /// The number of passes over the memory, at least 1.
-    pub time: size
+    pub time: int
     /// The memory to fill, in KiB: at least 8 per lane. It is rounded
     /// down to a multiple of four blocks per lane.
-    pub memory_kib: size
+    pub memory_kib: int
     /// The number of lanes, at least 1.
-    pub parallelism: size
+    pub parallelism: int
     /// A secret key mixed in, a pepper kept apart from the stored
     /// hashes; empty for none.
     pub secret: string
@@ -137,35 +137,35 @@ pub struct Params {
 
 /// Parameters with no secret and no associated data, and the lanes
 /// computed by tasks.
-pub fn params(kind: Kind, time: size, memory_kib: size, parallelism: size) -> Params {
+pub fn params(kind: Kind, time: int, memory_kib: int, parallelism: int) -> Params {
     return Params{ kind: kind, time: time, memory_kib: memory_kib, parallelism: parallelism, secret: "", data: "", tasks: true }
 }
 
 /// n bytes of Argon2id from password and salt, by `time` passes over
 /// `memory_kib` KiB in `parallelism` lanes: `argon2.id(password, salt,
 /// 3, 65536, 4, 32)`. A parameter out of range is an error.
-pub fn id(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> string! {
+pub fn id(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -> string! {
     return derive(params(Id, time, memory_kib, parallelism), password, salt, n)
 }
 
 /// n bytes of Argon2i, whose memory accesses never depend on the
 /// password. Use `id` unless something names this one.
-pub fn i(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> string! {
+pub fn i(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -> string! {
     return derive(params(I, time, memory_kib, parallelism), password, salt, n)
 }
 
 /// n bytes of Argon2d, whose memory accesses depend on the password
 /// throughout. Use `id` unless something names this one.
-pub fn d(password: string, salt: string, time: size, memory_kib: size, parallelism: size, n: size) -> string! {
+pub fn d(password: string, salt: string, time: int, memory_kib: int, parallelism: int, n: int) -> string! {
     return derive(params(D, time, memory_kib, parallelism), password, salt, n)
 }
 
 // The largest value of the 32-bit fields of the RFC.
-let max32: size = 0xFFFF_FFFF
+let max32: int = 0xFFFF_FFFF
 
 /// Whether p and a tag of n bytes are within the ranges of the RFC,
 /// without computing anything: what `derive` checks first.
-pub fn check(p: Params, n: size) -> ()! {
+pub fn check(p: Params, n: int) -> ()! {
     if p.time < 1 || p.time > max32 { return Err(Time(got: p.time)) }
     if p.parallelism < 1 || p.parallelism > 0xFF_FFFF { return Err(Parallelism(got: p.parallelism)) }
     if p.memory_kib < 8 * p.parallelism || p.memory_kib > max32 {
@@ -180,20 +180,20 @@ pub fn check(p: Params, n: size) -> ()! {
 // The geometry of a call: the memory is `lanes` rows of `q` blocks,
 // each row cut into four slices of `seg` blocks.
 struct Shape {
-    kind: size
-    passes: size
-    lanes: size
-    q: size
-    seg: size
-    blocks: size
+    kind: int
+    passes: int
+    lanes: int
+    q: int
+    seg: int
+    blocks: int
 }
 
 // The four little-endian bytes of x.
-fn le32(x: size) -> [4]u8 {
+fn le32(x: int) -> [4]u8 {
     return [u8.truncate(x), u8.truncate(x >> 8), u8.truncate(x >> 16), u8.truncate(x >> 24)]
 }
 
-fn blake(n: size) -> blake2.Blake2b {
+fn blake(n: int) -> blake2.Blake2b {
     return blake2.new_b(n) or panic("argon2: a BLAKE2b digest of 1 to 64 bytes")
 }
 
@@ -201,7 +201,7 @@ fn blake(n: size) -> blake2.Blake2b {
 // appended to out. Up to 64 bytes it is BLAKE2b of that length over
 // the length and the input; beyond, a chain of BLAKE2b-512 each
 // giving 32 bytes, and a last one giving what is left.
-fn long_hash(input: []u8, n: size, out: mut List[u8]) {
+fn long_hash(input: []u8, n: int, out: mut List[u8]) {
     let mut v = [64]u8{}
     let mut h = blake(if n <= 64 { n } else { 64 })
     h.update_bytes(le32(n))
@@ -213,13 +213,13 @@ fn long_hash(input: []u8, n: size, out: mut List[u8]) {
         subtle.wipe(&v)
         return
     }
-    for k in 0..32 as size { out.push(v[k]) }
+    for k in 0..32 as int { out.push(v[k]) }
     let mut left = n - 32
     while left > 64 {
         let mut next = blake2.hash_b512.copy()
         next.update_bytes(v)
         next.sum_into(&v)
-        for k in 0..32 as size { out.push(v[k]) }
+        for k in 0..32 as int { out.push(v[k]) }
         left -= 32
     }
     let mut last = blake(left)
@@ -2056,14 +2056,14 @@ fn permute(b: mut [128]u64) {
 // the block at cur, all three offsets in words into m: G(X, Y) is
 // P(X xor Y) xor X xor Y. From the second pass on the result is xored
 // over what the block held, which is what version 1.3 added.
-fn mix(m: mut List[u64], prev: size, other: size, cur: size, over: bool) {
+fn mix(m: mut List[u64], prev: int, other: int, cur: int, over: bool) {
     let mut r = [128]u64{}
-    for k in 0..128 as size { r[k] = m[prev + k] ^ m[other + k] }
+    for k in 0..128 as int { r[k] = m[prev + k] ^ m[other + k] }
     permute(&r)
     if over {
-        for k in 0..128 as size { m[cur + k] = m[cur + k] ^ r[k] ^ m[prev + k] ^ m[other + k] }
+        for k in 0..128 as int { m[cur + k] = m[cur + k] ^ r[k] ^ m[prev + k] ^ m[other + k] }
     } else {
-        for k in 0..128 as size { m[cur + k] = r[k] ^ m[prev + k] ^ m[other + k] }
+        for k in 0..128 as int { m[cur + k] = r[k] ^ m[prev + k] ^ m[other + k] }
     }
     subtle.wipe(&r)
 }
@@ -2075,14 +2075,14 @@ fn next_addresses(input: mut [128]u64, addr: mut [128]u64) {
     input[6] += 1
     addr = input
     permute(&addr)
-    for k in 0..128 as size { addr[k] = addr[k] ^ input[k] }
+    for k in 0..128 as int { addr[k] = addr[k] ^ input[k] }
     let mut first = addr
     permute(&addr)
-    for k in 0..128 as size { addr[k] = addr[k] ^ first[k] }
+    for k in 0..128 as int { addr[k] = addr[k] ^ first[k] }
 }
 
 // The input of the address blocks of a segment, its counter at zero.
-fn address_input(s: Shape, pass: size, lane: size, slice: size) -> [128]u64 {
+fn address_input(s: Shape, pass: int, lane: int, slice: int) -> [128]u64 {
     let mut input = [128]u64{}
     input[0] = pass as u64
     input[1] = lane as u64
@@ -2096,16 +2096,16 @@ fn address_input(s: Shape, pass: size, lane: size, slice: size) -> [128]u64 {
 // Whether the addresses of a segment come from the counter and not
 // from the memory: always for Argon2i, and for Argon2id in the first
 // two slices of the first pass.
-fn independent(s: Shape, pass: size, slice: size) -> bool {
+fn independent(s: Shape, pass: int, slice: int) -> bool {
     return s.kind == 1 || (s.kind == 2 && pass == 0 && slice < 2)
 }
 
 // The lane a block refers to, from the high half of its 64 bits of
 // address: its own in the first slice of the first pass, when no
 // other lane has anything yet.
-fn reference_lane(s: Shape, pass: size, slice: size, lane: size, j: u64) -> size {
+fn reference_lane(s: Shape, pass: int, slice: int, lane: int, j: u64) -> int {
     if pass == 0 && slice == 0 { return lane }
-    return ((j >> 32) % s.lanes as u64) as size
+    return ((j >> 32) % s.lanes as u64) as int
 }
 
 // The column of the block that block `idx` of a segment refers to,
@@ -2114,8 +2114,8 @@ fn reference_lane(s: Shape, pass: size, slice: size, lane: size, j: u64) -> size
 // now: in its own lane, everything up to the block before the
 // previous one; in another lane, the slices that are complete. The
 // low bits pick one of them, nearer blocks more often.
-fn reference_column(s: Shape, pass: size, slice: size, idx: size, same: bool, j: u64) -> size {
-    let mut area: size = 0
+fn reference_column(s: Shape, pass: int, slice: int, idx: int, same: bool, j: u64) -> int {
+    let mut area: int = 0
     if pass == 0 {
         if slice == 0 {
             area = idx - 1
@@ -2132,19 +2132,19 @@ fn reference_column(s: Shape, pass: size, slice: size, idx: size, same: bool, j:
     let j1 = j & 0xFFFF_FFFF
     let x = (j1 * j1) >> 32
     let y = (area as u64 * x) >> 32
-    let rel = area - 1 - y as size
-    let mut start: size = 0
+    let rel = area - 1 - y as int
+    let mut start: int = 0
     if pass != 0 && slice != 3 { start = (slice + 1) * s.seg }
     return (start + rel) % s.q
 }
 
 // fill_segment computes one slice of one lane in the flat memory,
 // where block (lane, column) is at word 128 * (lane * q + column).
-fn fill_segment(m: mut List[u64], s: Shape, pass: size, slice: size, lane: size) {
+fn fill_segment(m: mut List[u64], s: Shape, pass: int, slice: int, lane: int) {
     let counted = independent(s, pass, slice)
     let mut input = address_input(s, pass, lane, slice)
     let mut addr = [128]u64{}
-    let mut start: size = 0
+    let mut start: int = 0
     if pass == 0 && slice == 0 {
         // The first two blocks of a lane come from the first hash.
         start = 2
@@ -2171,28 +2171,28 @@ fn fill_segment(m: mut List[u64], s: Shape, pass: size, slice: size, lane: size)
 // The first block or the second of a lane, as the 128 words of words
 // from at on: H' of the first hash, the number of the block and the
 // lane.
-fn first_block(h0: mut [72]u8, which: size, lane: size, words: mut List[u64], at: size) {
+fn first_block(h0: mut [72]u8, which: int, lane: int, words: mut List[u64], at: int) {
     let a = le32(which)
     let b = le32(lane)
-    for k in 0..4 as size {
+    for k in 0..4 as int {
         h0[64 + k] = a[k]
         h0[68 + k] = b[k]
     }
     let mut bytes = [u8][]
     long_hash(h0, 1024, &bytes)
-    for w in 0..128 as size {
+    for w in 0..128 as int {
         let mut x: u64 = 0
-        for k in 0..8 as size { x = x | (bytes[8 * w + k] as u64 << (8 * k) as u64) }
+        for k in 0..8 as int { x = x | (bytes[8 * w + k] as u64 << (8 * k) as u64) }
         words[at + w] = x
     }
     subtle.wipe_list(&bytes)
 }
 
 // The tag: H' of the last blocks of the lanes xored together.
-fn finish(last: mut [128]u64, n: size) -> string {
+fn finish(last: mut [128]u64, n: int) -> string {
     let mut bytes = [1024]u8{}
-    for w in 0..128 as size {
-        for k in 0..8 as size { bytes[8 * w + k] = u8.truncate(last[w] >> (8 * k) as u64) }
+    for w in 0..128 as int {
+        for k in 0..8 as int { bytes[8 * w + k] = u8.truncate(last[w] >> (8 * k) as u64) }
     }
     let mut tag = [u8][]
     long_hash(bytes, n, &tag)
@@ -2205,7 +2205,7 @@ fn finish(last: mut [128]u64, n: size) -> string {
 }
 
 // The lanes in turn, in one buffer.
-fn run_flat(s: Shape, h0: mut [72]u8, n: size) -> string {
+fn run_flat(s: Shape, h0: mut [72]u8, n: int) -> string {
     // All of it at once, as zeros the system has not written yet: a
     // list that grows to this size holds twice as much on the way.
     let mut m = List.filled(128 * s.q * s.lanes, 0 as u64)
@@ -2214,14 +2214,14 @@ fn run_flat(s: Shape, h0: mut [72]u8, n: size) -> string {
         first_block(&h0, 1, lane, &m, 128 * s.q * lane + 128)
     }
     for pass in 0..s.passes {
-        for slice in 0..4 as size {
+        for slice in 0..4 as int {
             for lane in 0..s.lanes { fill_segment(&m, s, pass, slice, lane) }
         }
     }
     let mut last = [128]u64{}
     for lane in 0..s.lanes {
         let at = 128 * (lane * s.q + s.q - 1)
-        for k in 0..128 as size { last[k] = last[k] ^ m[at + k] }
+        for k in 0..128 as int { last[k] = last[k] ^ m[at + k] }
     }
     subtle.wipe_list(&m)
     return finish(&last, n)
@@ -2231,13 +2231,13 @@ fn run_flat(s: Shape, h0: mut [72]u8, n: size) -> string {
 /// the tag, as raw bytes. A parameter out of the ranges of the RFC is
 /// an error, and nothing is computed. The call fills `p.memory_kib`
 /// KiB of memory and wipes it before it returns.
-pub fn derive(p: Params, password: string, salt: string, n: size) -> string! {
+pub fn derive(p: Params, password: string, salt: string, n: int) -> string! {
     check(p, n)?
     if password.len() > max32 { return Err(InputTooLong(what: "password", got: password.len())) }
     if salt.len() > max32 { return Err(InputTooLong(what: "salt", got: salt.len())) }
     let lanes = p.parallelism
     let seg = p.memory_kib / (4 * lanes)
-    let s = Shape{ kind: p.kind as size, passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }
+    let s = Shape{ kind: p.kind as int, passes: p.time, lanes: lanes, q: 4 * seg, seg: seg, blocks: 4 * seg * lanes }
     // H0: BLAKE2b-512 of every parameter and every input, each input
     // behind its length.
     let mut h = blake2.hash_b512.copy()
@@ -2259,7 +2259,7 @@ pub fn derive(p: Params, password: string, salt: string, n: size) -> string! {
     h.sum_into(&d)
     subtle.wipe(&h)
     let mut h0 = [72]u8{}
-    for k in 0..64 as size { h0[k] = d[k] }
+    for k in 0..64 as int { h0[k] = d[k] }
     subtle.wipe(&d)
     let tag = if lanes > 1 && p.tasks { run_tasks(s, &h0, n) } else { run_flat(s, &h0, n) }
     subtle.wipe(&h0)
