@@ -55,7 +55,7 @@ asyncio.run(main())
 // datagram that comes back, and a stream after the client is rebound to
 // a new socket, as a NAT would rebind it, which the server follows.
 const aioquicClientPy = `
-import asyncio, sys
+import asyncio, socket, sys
 from aioquic.asyncio import connect, QuicConnectionProtocol
 from aioquic.quic.configuration import QuicConfiguration
 from aioquic.quic.events import DatagramFrameReceived
@@ -87,9 +87,14 @@ async def main():
         client.transmit()
         back = await asyncio.wait_for(client.datagrams.get(), 10)
         assert back == b"a datagram", back
-        # Rebound to a new socket: the server sees a new address.
+        # Rebound to a new socket, bound as connect binds its own (IPv6,
+        # dual-stack, since the addresses it sends to are IPv6's): the
+        # server sees a new address.
         loop = asyncio.get_running_loop()
-        await loop.create_datagram_endpoint(lambda: client, local_addr=("127.0.0.1", 0))
+        sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        sock.bind(("::", 0))
+        await loop.create_datagram_endpoint(lambda: client, sock=sock)
         await asyncio.wait_for(one(4), 30)
     print("ok", flush=True)
 
