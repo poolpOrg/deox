@@ -159,6 +159,13 @@ loop or recursion that nothing bounds ("Bounded time" below). It
 allows explicit atomics (<code>AtomicInt</code>, and the orders of
 docs/freestanding.md), which a lock-free queue between the audio
 thread and the rest is built on.</p>
+<p>A copy moves a count whether or not it is written. A value is copied
+where it is taken (SPEC §2.1): a <code>return c.name</code>, a <code>let mut</code> of a
+string, an argument a function keeps. The checker records each one
+(<code>Info.ValueCopies</code>), and <code>@realtime</code> refuses them as it refuses a
+written <code>.copy()</code>, with the same message. A copy that is the last use
+of its variable is a move and costs nothing; a <code>let</code> that only reads
+borrows and copies nothing.</p>
 <h2 id="nopanic-and-the-checks-that-cannot-be-disabled"><a href="#nopanic-and-the-checks-that-cannot-be-disabled"><code>@nopanic</code> and the checks that cannot be disabled</a></h2>
 <p>SPEC §2.6 is not weakened. No check is turned off, and no build flag
 appears. <code>@nopanic</code> asks instead that every check in its reach be one
