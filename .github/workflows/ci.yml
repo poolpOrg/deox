@@ -1061,6 +1061,10 @@ jobs:
           # avdmanager and the emulator look for the AVD in different
           # places unless told the one.
           ANDROID_AVD_HOME: /home/runner/.android/avd
+          # The emulated sound card stays, for AAudio to have an output
+          # device (#742), and plays into nothing: the runner has no
+          # sound server for the emulator's default backend.
+          QEMU_AUDIO_DRV: none
         run: |
           set -eu
           # The emulator wants /dev/kvm, which the runner's user may not open.
@@ -1073,7 +1077,7 @@ jobs:
           "$sdk/sdkmanager" platform-tools emulator "$image" > /dev/null
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n deox -k "$image" --force
-          nohup "$ANDROID_HOME/emulator/emulator" -avd deox -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd deox -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           adb="$ANDROID_HOME/platform-tools/adb"
           ls "$ANDROID_AVD_HOME"
           timeout 600 "$adb" wait-for-device
@@ -1082,6 +1086,8 @@ jobs:
             sleep 5
           done
           "$adb" shell getprop sys.boot_completed
+          # The sound devices the guest sees, for the log.
+          "$adb" shell ls /dev/snd || true
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: scripts/test.sh ci-job android-emulator
       # docs/mobile.md, step 6: the sample app built with Gradle and its
