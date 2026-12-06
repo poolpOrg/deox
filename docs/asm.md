@@ -4,13 +4,12 @@ Status: built for the 64-bit CPUs, and planned for the 32-bit ones.
 Steps 1 to 5 of "How it would be built" are done, and their *Done*
 paragraphs say what was built and how it is tested. Steps 6 to 10
 bring inline assembly to `linux/386`, `linux/arm`, `none/arm` and
-`none/riscv32` under both backends; they wait on the questions of
-"For the 32-bit CPUs" at the end. The other open questions there are
-not part of any step. It was written to find out
-whether deoxlang can let unsafe code write a few instructions in
-place, with every register it reads and writes named and typed, so
-that the checker knows what the block touches, both backends lower
-it, and `unsafe` still says where to look.
+`none/riscv32` under both backends, as "Decided for the 32-bit CPUs"
+says. The open questions at the end are not part of any step. It was
+written to find out whether deoxlang can let unsafe code write a few
+instructions in place, with every register it reads and writes named
+and typed, so that the checker knows what the block touches, both
+backends lower it, and `unsafe` still says where to look.
 
 Issue: [#64](https://github.com/poolpOrg/deox/issues/64).
 
@@ -520,18 +519,67 @@ Cortex-M4, and the boards `cortexm33` and `cortexm0p`) and
 builds with both backends already (docs/microcontrollers.md, steps 1
 to 3), and the lowering of steps 2, 3 and 5 is written once for both
 (`asmPlan`), so each step below takes an architecture through both
-backends at once. They follow the answers to "For the 32-bit CPUs",
-below; each step names the answer it depends on.
+backends at once.
+
+**Decided for the 32-bit CPUs** (issue #736), which each step below
+names where it depends on one:
+
+- **1. The block names.** `386`, `arm` and `riscv32`: the words of the
+   file suffixes and of `@build` (SPEC §8.5), so that a file
+   `cpu_386.dx` holds a `386` block. The parser takes the number `386`
+   as a block's name. Not taken: `x86` or `i386`, which reads as a word and
+   is what Rust and LLVM call it.
+- **2. One `arm` block for every 32-bit Arm.** `linux/arm` is ARMv7-A
+   in Thumb-2, the M4 and the M33 are Thumb-2, and the M0+ is ARMv6-M,
+   a subset of Thumb. `@build` cannot tell the cores apart (a board's
+   program is `none/arm`'s), so one `arm` block is written for all of
+   them, in Thumb's unified syntax, and an instruction the core lacks
+   is the assembler's error, which the driver passes on with the core
+   named. Not taken: a block per core inside the `arm` one, which would also
+   need `@build` to see the board.
+- **3. `riscv32` apart from `riscv64`.** Separate blocks, as the
+   suffixes are: the registers have the same names, and the
+   instructions that load and store a register (`lw`, `ld`) do not.
+   Not taken: one `riscv` block for both, which would need a placeholder
+   for the word's width.
+- **4. 64-bit operands on a 32-bit CPU.** A `u64`, an `i64`, an `int`,
+   a `size` or an `offset` does not fit a 32-bit `reg`, and is refused
+   with the edit that passes two `u32` halves, as a `u128` is refused
+   on a 64-bit CPU. Not taken: a register pair, which gcc and LLVM have on
+   both (x86's `edx:eax`, Arm's `%Q` and `%R` of a 64-bit operand)
+   and which would need a rule for which half a placeholder names.
+- **5. Registers no block may name.** LLVM's reservations, settled in
+   the step that compiles each architecture with a test, as step 2
+   settled `rbx` and `x19`. On `386`: `esp`, `ebp`, `esi`, which LLVM
+   keeps as a base pointer, and `ebx`, which position-independent
+   code keeps for the global offset table; `cpuid` saves `ebx` by
+   hand, as it saves `rbx` on amd64. On `arm`: `sp`, `pc`, `lr` as an input, `r7`,
+   Thumb's frame pointer, `r6`, LLVM's base pointer, and `r9`, the
+   platform's register. On `riscv32`: those of `riscv64`.
+- **6. Float classes where the core has a floating-point unit.**
+   `xmm_reg` on `386` (SSE2, `xmm0` to `xmm7`); `dreg` for an `f64`
+   and `sreg` for an `f32` on `linux/arm` (VFPv3-D16); `sreg` alone on
+   the M4 and the M33, whose units are single-precision; none on the
+   M0+ or on `rv32imac`, which have soft floats.
+- **7. How the steps are tested.** As the steps below say:
+   `TestCrossBuildRuns` for the two Linux targets, under qemu-i386 and
+   qemu-arm; the user-mode runs of `TestArmAtomics` for each Cortex-M
+   core and qemu-riscv32 for `none/riscv32`; and, in step 10, the
+   firmware on qemu-system's machines that `TestCortexMBlink` and
+   `TestRV32VirtBlink` use. The M0+ runs that need the bare-metal
+   libgcc are CI's. Nothing new to install.
+
+The steps:
 
 6. **The checker for the 32-bit CPUs.** internal/checker/asm.go gains
-   the blocks `386`, `arm` and `riscv32` (questions 1 to 3), each
+   the blocks `386`, `arm` and `riscv32` (decisions 1 to 3), each
    with its register table, the registers no block may name
-   (question 5), its float classes where the target has a
-   floating-point unit (question 6), and a `reg` of 32 bits. A 64-bit
+   (decision 5), its float classes where the target has a
+   floating-point unit (decision 6), and a `reg` of 32 bits. A 64-bit
    operand in a 32-bit `reg` is refused with the edit that splits it,
    and the error names `int` and `size` in particular, since they are
    64 bits on every target and a block written for amd64 passes them
-   (question 4). `{x}` prints a register in the width of `x`'s type
+   (decision 4). `{x}` prints a register in the width of `x`'s type
    on `386`, `eax`, `ax` or `al`, through `{x:e}`, `{x:x}` and
    `{x:l}`; `arm` and `riscv32` have no width to print. Both backends
    refuse a 32-bit block with a message that names step 7, 8 or 9.
@@ -550,7 +598,7 @@ below; each step names the answer it depends on.
    internal/cgen/testdata/inlineasm.dx gains a `386` block in every
    function, in 32-bit registers: a `u64` passes as two halves where
    the function takes one (`swap64`, `add64`, `mulhi`), and `machine`
-   reads `cpuid`'s vendor, saving `ebx` by hand if question 5 refuses
+   reads `cpuid`'s vendor, saving `ebx` by hand since decision 5 refuses
    it. `TestCrossBuildRuns` already builds and runs the program for
    `linux/386` with both backends; the output must equal the host's.
    `TestAsmLowering`, `TestAsmLLVMLowering` and `TestAsmInIR` gain the
@@ -572,7 +620,7 @@ below; each step names the answer it depends on.
    lowering tests and `TestAsmCompilers` gain `arm`, and asmtrap.dx's
    `udf #0` runs in `TestAsmTrap`.
 9. **The Cortex-Ms and `none/riscv32`, both backends.** `none/arm`
-   takes the `arm` block of step 8 for each core (question 2), and the
+   takes the `arm` block of step 8 for each core (decision 2), and the
    float classes the core has: `s0` to `s31` for f32 on the M4 and the
    M33, none on the M0+, where a block in the classes refused by step
    6 never reaches the backend. ARMv6-M has no `clz`, no `umull` and
@@ -600,58 +648,6 @@ below; each step names the answer it depends on.
     htdocs/personas.html (`#system-not-yet`), which names this gap.
 
 ## Open questions
-
-### For the 32-bit CPUs
-
-Steps 6 to 10 wait on these. Each has the answer the steps above are
-written for, then what else could be done.
-
-1. **The block names.** `386`, `arm` and `riscv32`: the words of the
-   file suffixes and of `@build` (SPEC §8.5), so that a file
-   `cpu_386.dx` holds a `386` block. The parser takes the number `386`
-   as a block's name. Else `x86` or `i386`, which reads as a word and
-   is what Rust and LLVM call it.
-2. **One `arm` block for every 32-bit Arm.** `linux/arm` is ARMv7-A
-   in Thumb-2, the M4 and the M33 are Thumb-2, and the M0+ is ARMv6-M,
-   a subset of Thumb. `@build` cannot tell the cores apart (a board's
-   program is `none/arm`'s), so one `arm` block is written for all of
-   them, in Thumb's unified syntax, and an instruction the core lacks
-   is the assembler's error, which the driver passes on with the core
-   named. Else a block per core inside the `arm` one, which would also
-   need `@build` to see the board.
-3. **`riscv32` apart from `riscv64`.** Separate blocks, as the
-   suffixes are: the registers have the same names, and the
-   instructions that load and store a register (`lw`, `ld`) do not.
-   Else one `riscv` block for both, which would need a placeholder
-   for the word's width.
-4. **64-bit operands on a 32-bit CPU.** A `u64`, an `i64`, an `int`,
-   a `size` or an `offset` does not fit a 32-bit `reg`, and is refused
-   with the edit that passes two `u32` halves, as a `u128` is refused
-   on a 64-bit CPU. Else a register pair, which gcc and LLVM have on
-   both (x86's `edx:eax`, Arm's `%Q` and `%R` of a 64-bit operand)
-   and which would need a rule for which half a placeholder names.
-5. **Registers no block may name.** LLVM's reservations, settled in
-   the step that compiles each architecture with a test, as step 2
-   settled `rbx` and `x19`. On `386`: `esp`, `ebp`, `esi`, which LLVM
-   keeps as a base pointer, and likely `ebx`, which position-
-   independent code keeps for the global offset table; `cpuid` then
-   saves `ebx` by hand. On `arm`: `sp`, `pc`, `lr` as an input, `r7`,
-   Thumb's frame pointer, `r6`, LLVM's base pointer, and `r9`, the
-   platform's register. On `riscv32`: those of `riscv64`.
-6. **Float classes where the core has a floating-point unit.**
-   `xmm_reg` on `386` (SSE2, `xmm0` to `xmm7`); `dreg` for an `f64`
-   and `sreg` for an `f32` on `linux/arm` (VFPv3-D16); `sreg` alone on
-   the M4 and the M33, whose units are single-precision; none on the
-   M0+ or on `rv32imac`, which have soft floats.
-7. **How the steps are tested.** As above: `TestCrossBuildRuns` for
-   the two Linux targets, under qemu-i386 and qemu-arm; the
-   user-mode runs of `TestArmAtomics` for each Cortex-M core and
-   qemu-riscv32 for `none/riscv32`; and, in step 10, the firmware on
-   qemu-system's machines that `TestCortexMBlink` and
-   `TestRV32VirtBlink` use. The M0+ runs that need the bare-metal
-   libgcc are CI's. Nothing new to install.
-
-### The rest
 
 - **Whole functions in assembly.** A context switch, an interrupt
   entry or a boot stub owns the stack and the frame, which a block
