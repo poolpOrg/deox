@@ -1284,6 +1284,48 @@ Each step is one pull request, with its tests.
    that is not a constant refused. If choice 3's second half is
    taken, the switch's offsets come from its struct here, tested by
    moving a field.
+
+   *Done*, without the offsets, which the user's answer left out of
+   #963. A block of a function written in assembly may end with
+   `name = sym(f)` and `name = const(e)` lines, and its template names
+   them as `{name}`; the build prints the symbol or the number in its
+   place. Both parsers, both formatters and the grammar read the two
+   lines; `const` is a keyword and is taken here as `in` is.
+   - **`sym`** takes a name, of the package or of an imported one: a
+     function or a package-level value that `@export` names, whose
+     symbol is the exported name and not the deox one; or an
+     `extern "c"` or `extern "interrupt"` function, whose symbol is
+     its own name, a function written in assembly among them. Anything
+     else is refused, saying that a deox function is compiled under a
+     name of the compiler's making and that `@export` gives it one.
+     The symbol is printed as the C compiler spells it, with the
+     leading underscore of Apple's systems.
+   - **`const`** takes an integer the build knows: an expression of
+     numbers, folded exactly, or the name of a `const` of a package,
+     computed as an array's length is. An expression that mixes the
+     two is not taken; a `const` of the package says it. The number is
+     printed in decimal.
+   - **Checked:** each line has a name, a name is given once in a
+     block, every `{name}` of the template is one of them and each is
+     used, and a `{name:w}` is refused, a modifier being a register's
+     width. A block inside a function still takes neither, and says
+     where they belong.
+
+   Tested by cmd/deox/testdata/freestanding/symconst.dx in
+   `TestFreestanding`, under both backends, natively on amd64 and
+   under user-mode QEMU on arm64: a function in assembly that calls a
+   handler written in deox by its exported name, one that reads an
+   exported value, and one that jumps to another function written in
+   assembly, with a number from a `const` and one from an expression.
+   internal/checker/testdata/err/asmfunc.dx holds each refusal,
+   `TestAsmFunc` the parse, and the formatter's golden pair and the
+   grammar's corpus the two lines. The program is freestanding, the
+   setting #963 is about and where the suite runs arm64. Built as a
+   hosted program it prints the same on amd64, which no test holds:
+   an exported function is entered there as a callback is (SPEC §9),
+   and what that entry does when it is reached from a task's stack,
+   by a function in assembly called directly, and not from C on the
+   thread's, has not been read through.
 4. **`"interrupt"`, and the boot test without its `.S` files.** The
    boot test's entry and its early stack are written in deox; the
    three `.S` files go. It gains a timer and an entry for it, which no
@@ -1359,7 +1401,9 @@ each.
   section above, "A whole function in assembly", proposes one.
 - **`sym` and `const` operands**, Rust's names of a function or a
   constant in the template. `sym` would let a block call deox
-  code, which would cost the effects above their certainty.
+  code, which would cost the effects above their certainty. A whole
+  function in assembly has both (the section above, step 3); a block
+  inside a function does not.
 - **`clobber_abi("C")`**, for a block that calls a C function, would
   come with `sym`.
 - **Vectors in registers**: `Simd[T, N]` in `xmm_reg` and `vreg`,

@@ -40,8 +40,11 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	}
 	var body string
 	switch key {
-	case "prelude..print", "prelude..println":
+	case "prelude..println":
 		body = "dx_print(p_s);"
+	case "prelude..print":
+		// The text alone: println adds the newline (SPEC §5.5).
+		body = "dx_print_text(p_s);"
 	case "prelude..panic":
 		body = "dx_panic(p_msg);"
 	case "prelude..close":
@@ -213,8 +216,10 @@ func (g *Gen) emitBuiltin(inst *fnInst) {
 	case "os..append":
 		rt := sig.Result.(*types.Named)
 		body = fmt.Sprintf("int fd; int e = dx_rt_append(p_path, &fd);\n\tif (e != 0) return (%s){ .tag = 1, .u.v_Err = { ._0 = %s } };\n\treturn (%s){ .tag = 0, .u.v_Ok = { ._0 = (%s){ fd } } };", g.cType(rt), g.ioError(rt.Args[1], "e"), g.cType(rt), g.cType(rt.Args[0]))
-	case "prelude..eprint", "prelude..eprintln":
+	case "prelude..eprintln":
 		body = "dx_eprint(p_s);"
+	case "prelude..eprint":
+		body = "dx_eprint_text(p_s);"
 	case "os..pid":
 		body = "return (dx_int)getpid();"
 	case "os..notify":

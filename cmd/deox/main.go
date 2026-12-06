@@ -4,7 +4,7 @@
 //
 //	deox tokens FILE                 print the token stream
 //	deox parse FILE                  print the syntax tree
-//	deox check PATH                  type-check the package at PATH (a file or a directory)
+//	deox check PATH                  type-check the package at PATH (a file or a directory); DIR/... for every package below DIR
 //	deox emit PATH                   print the generated C
 //	deox build PATH                  compile the package at PATH to an executable (-o NAME; -g for a debugger; -profile for exact profiles)
 //	                                 check, emit and build take -target OS/ARCH to work for another platform
@@ -1477,6 +1477,9 @@ func main() {
 	if flags.sched != "" && flags.fuzz != "" {
 		fmt.Fprintln(os.Stderr, "deox test: -fuzz and -sched do not go together: -sched runs the tests under the simulator, -fuzz runs one @fuzz function under the fuzzer; give one")
 		os.Exit(2)
+	}
+	if root, tree := treePattern(name); cmd == "check" && tree {
+		os.Exit(checkTree(root, os.Stdout, os.Stderr))
 	}
 	if root, tree := treePattern(name); cmd == "test" && tree {
 		if flags.fuzz != "" {

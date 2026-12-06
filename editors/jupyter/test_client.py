@@ -40,7 +40,7 @@ class ClientTest(unittest.TestCase):
         self.s.close()
 
     def test_cell(self):
-        r = self.s.run('fn area(r: f64) -> f64 { return 3.0 * r * r }\nlet a = area(2.0)\nprint(f"a is {a}")\na / 4.0\n')
+        r = self.s.run('fn area(r: f64) -> f64 { return 3.0 * r * r }\nlet a = area(2.0)\nprintln(f"a is {a}")\na / 4.0\n')
         self.assertEqual(kinds(r, "shown"), ["fn area(r: f64) -> f64", "a: f64 = 12", "f64 = 3"])
         self.assertEqual(kinds(r, "text"), ["a is 12\n"])
         self.assertTrue(r[-1]["done"])
@@ -90,7 +90,7 @@ class ClientTest(unittest.TestCase):
         self.assertIn("n: int = 3", "".join(kinds(r, "text")))
 
     def test_drops_at_the_end(self):
-        self.s.run('struct D { n: int }\nfn (d: own D) drop() { print(f"drop {d.n}") }\nlet d = D{n: 7}\n')
+        self.s.run('struct D { n: int }\nfn (d: own D) drop() { println(f"drop {d.n}") }\nlet d = D{n: 7}\n')
         end = self.s.close()
         self.assertIn({"stream": "stdout", "text": "drop 7\n"}, end)
         self.s = Session()
@@ -121,7 +121,7 @@ class KernelTest(unittest.TestCase):
         try:
             kc.wait_for_ready(timeout=60)
             outputs = []
-            reply = kc.execute_interactive("let a = 2\nprint(\"hi\")\na * 21\n", output_hook=outputs.append, timeout=120)
+            reply = kc.execute_interactive("let a = 2\nprintln(\"hi\")\na * 21\n", output_hook=outputs.append, timeout=120)
             self.assertEqual(reply["content"]["status"], "ok")
             texts = [m["content"].get("text") for m in outputs if m["msg_type"] == "stream"]
             results = [m["content"]["data"]["text/plain"] for m in outputs if m["msg_type"] == "execute_result"]

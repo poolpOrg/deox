@@ -6,16 +6,14 @@ import (
 	"github.com/poolpOrg/deox/internal/types"
 )
 
-// print(x, to: w) and println(x, to: w) write the line to w, which is
-// anything with a write(data: string) method that returns a Result, as
-// an io.Writer has: a file, a socket, standard error, a buffer (SPEC
-// §5.5). Each is the call
+// println(x, to: w) and print(x, to: w) write to w, which is anything
+// with a write(data: string) method that returns a Result, as an
+// io.Writer has: a file, a socket, standard error, a buffer (SPEC
+// §5.5). println adds the newline and print does not, as on standard
+// output: they are the calls
 //
 //	printed(w.write(x + "\n"))
-//
-// println adds the newline for good. print adds it for now, as it
-// does to standard output, until it stops adding one anywhere (#899):
-// printNewline is the one place that says so.
+//	printed(w.write(x))
 //
 // where the prelude's printed takes the write's Result and drops it,
 // so a failed write is dropped as one to standard output is. The call
@@ -30,11 +28,6 @@ import (
 // destination, and reports whether it was: the caller then checks e as
 // the call it has become. A second argument that is not named is
 // refused here, with the name it needs.
-// printNewline says whether print, like println, adds a newline. It
-// does until #899's last step, which sets it to false with the
-// runtime's print.
-const printNewline = true
-
 func (c *Checker) printTo(e *ast.CallExpr) bool {
 	id, ok := e.Fun.(*ast.Ident)
 	if !ok || (id.Name != "print" && id.Name != "println") || len(e.Args) < 2 || c.trapIdents[id] {
@@ -98,7 +91,7 @@ func (c *Checker) printTo(e *ast.CallExpr) bool {
 	}
 	at := e.At
 	var line ast.Expr = text.Value
-	if name == "println" || printNewline {
+	if name == "println" {
 		line = &ast.BinaryExpr{At: text.At, Op: token.ADD, X: text.Value, Y: &ast.BasicLit{At: text.At, Kind: token.RAWSTRING, Lit: "\n"}}
 	}
 	write := &ast.CallExpr{
