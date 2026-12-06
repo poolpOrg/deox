@@ -1,0 +1,28 @@
+/// best reads the list it is given. A parameter borrows: the function
+/// looks, and the caller keeps its list.
+fn best(scores: []int) -> int {
+    let mut top = 0
+    for s in scores {
+        if s > top { top = s }
+    }
+    return top
+}
+
+/// add_bonus changes the caller's list, which mut says here and & says
+/// at the call.
+fn add_bonus(scores: mut List[int], bonus: int) {
+    for i in 0..scores.len() { scores[i] += bonus }
+}
+
+fn main() {
+    let mut scores = [12, 18, 9]
+    println(f"the best of {scores} is {best(scores)}")
+
+    add_bonus(&scores, 2)
+    println(f"with a bonus: {scores}")
+
+    // A value is copied where it is taken: before is a list of its own.
+    let before = scores
+    scores.push(20)
+    println(f"{before.len()} scores before, {scores.len()} now")
+}

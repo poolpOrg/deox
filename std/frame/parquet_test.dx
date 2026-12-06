@@ -97,7 +97,7 @@ fn strings_join(xs: []string) -> string {
         assert(g.format() == f.format() && g.width() == f.width(), g.format())
         let back = g.rows[Maybe]()?
         for i in 0..rows.len() {
-            let (a, b) = (rows[i].copy(), back[i].copy())
+            let (a, b) = (rows[i], back[i])
             assert(a.a == b.a && a.b == b.b && a.x == b.x && a.ok == b.ok && a.name == b.name, f"row {i}")
             assert(match (a.price, b.price) {
                 (Some(p), Some(q)) => p.equals(q)
@@ -118,6 +118,6 @@ fn strings_join(xs: []string) -> string {
     assert(u.format() == t.format(), u.format())
     let mut sink = Sink{ sb: "" }
     t.write_parquet(&sink)?
-    assert(sink.sb.copy() == again, "write_parquet writes to_parquet")
+    assert(sink.sb == again, "write_parquet writes to_parquet")
     return Ok(())
 }

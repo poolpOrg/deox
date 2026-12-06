@@ -116,7 +116,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         cases += 1
     }
     assert(cases > 150, f"only {cases} lengths in testdata/fft.txt")
-    print(f"complex: {cases} lengths, worst {worst_radix} (mixed radix), {worst_blue} (Bluestein)")
+    println(f"complex: {cases} lengths, worst {worst_radix} (mixed radix), {worst_blue} (Bluestein)")
 }
 
 @test fn real_against_numpy() {
@@ -139,7 +139,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         assert(worst <= b, f"rfft of {n}: an error of {worst} over the bound {b}")
         worst_all = math.fmax(worst_all, worst)
     }
-    print(f"real: worst {worst_all}")
+    println(f"real: worst {worst_all}")
 }
 
 @test fn real_inverse_against_numpy() {
@@ -161,7 +161,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         assert(worst <= 2.0 * b, f"irfft to {n}: an error of {worst} over the bound {2.0 * b}")
         worst_all = math.fmax(worst_all, worst)
     }
-    print(f"real inverse: worst {worst_all}")
+    println(f"real inverse: worst {worst_all}")
 }
 
 @test fn freqs_against_numpy() {
@@ -229,7 +229,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         }
     }
     assert(worst <= bound_bluestein, f"f32: an error of {worst}")
-    print(f"f32: worst {worst}")
+    println(f"f32: worst {worst}")
 }
 
 @test fn round_trips() {
@@ -248,7 +248,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         for k in 0..n { worst = math.fmax(worst, math.abs(rback[k] - rs[k]) / rscale) }
     }
     assert(worst <= 2.0 * bound_bluestein, f"a round trip off by {worst}")
-    print(f"round trips: worst {worst}")
+    println(f"round trips: worst {worst}")
 }
 
 // Σ|y|² = n·Σ|x|², and the inverse is exactly the conjugate of the
@@ -388,6 +388,6 @@ fn vector_lines(kind: string) -> List[List[string]] {
             h = u64.wrapping_mul(h ^ w, 1099511628211)
         }
     }
-    print(f"bits: {h}")
+    println(f"bits: {h}")
     assert(h == 6846298700391229321, f"the transforms' bits hash to {h}")
 }

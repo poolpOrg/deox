@@ -85,7 +85,7 @@ fn input(name: string, shape: []int) -> Input {
         if name == "complex" { cs.push(complex.of(re_at(j), im_at(j))) }
     }
     let t = tensor.from[f64](rs[..], shape)
-    let z = fft.of_parts(t.copy(), tensor.from_list[f64](ims, shape))
+    let z = fft.of_parts(t, tensor.from_list[f64](ims, shape))
     let one = if name == "complex" || name == "real" { n } else { 1 }
     let trig = if name == "dct2" || name == "dct4" || name == "dst2" { n } else { 1 }
     let kind = if name == "dct4" { fft.Kind.IV } else { fft.Kind.II }
@@ -97,7 +97,7 @@ fn once(name: string, shape: []int, inp: Input) -> (List[f64], List[f64]) {
     let mut re = [f64][]
     let mut im = [f64][]
     if name == "complex" {
-        let mut ys = inp.cs.copy()
+        let mut ys = inp.cs
         let mut scratch = List[f64].filled(inp.cp.scratch_len(), 0.0)
         inp.cp.forward_with(&ys[..], &scratch[..])
         for y in ys {
@@ -150,7 +150,7 @@ fn main() {
             let (re, im) = once(name, shape[..], inp)
             let mut line = key
             for k in [1, re.len() / 3, re.len() - 1] { line = line + f" {re[k]:.17g} {im[k]:.17g}" }
-            print(line)
+            println(line)
             continue
         }
         let mut iters = 0
@@ -163,6 +163,6 @@ fn main() {
             if dt < best { best = dt }
             iters += 1
         }
-        print(f"{key} {best:.6g}")
+        println(f"{key} {best:.6g}")
     }
 }

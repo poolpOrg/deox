@@ -234,7 +234,7 @@ fn slow_or_quick(req: Request) -> Response {
     let l = match net.listen("[::1]:0") {
         Ok(l)  => l
         Err(_) => {
-            print("skipped: no IPv6 loopback on this machine")
+            println("skipped: no IPv6 loopback on this machine")
             return Ok
         }
     }

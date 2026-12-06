@@ -1,0 +1,10 @@
+@test fn finds_the_largest() => assert(largest([3, 9, 4]) == Some(9), "largest([3, 9, 4])")
+
+@test fn the_largest_can_be_first_or_last() {
+    assert(largest([8, 2, 5]) == Some(8), "largest([8, 2, 5])")
+    assert(largest([1, 2, 30]) == Some(30), "largest([1, 2, 30])")
+}
+
+@test fn works_below_zero() => assert(largest([-7, -3, -9]) == Some(-3), "largest([-7, -3, -9])")
+
+@test fn an_empty_list_has_none() => assert(largest([int][]) == None, "largest of an empty list")

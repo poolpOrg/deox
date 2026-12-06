@@ -110,9 +110,9 @@ fn dct_bound(typ: int) -> f64 => if typ == 4 { 4.0 } else { bound_radix }
     assert(cases > 2600, f"only {cases} cases in testdata/dct.txt")
     for typ in (1 as int)..5 {
         assert(worst[typ] <= dct_bound(typ), f"an error of {worst[typ]} over the bound, {worst_at[typ]}")
-        print(f"type {typ}: worst {worst[typ]} ({worst_at[typ]})")
+        println(f"type {typ}: worst {worst[typ]} ({worst_at[typ]})")
     }
-    print(f"dct/dst: {cases} cases")
+    println(f"dct/dst: {cases} cases")
 }
 
 fn lengths_to(top: int) -> List[int] {
@@ -138,7 +138,7 @@ fn lengths_to(top: int) -> List[int] {
         }
     }
     assert(worst <= 2.0 * bound_radix, f"a round trip off by {worst}")
-    print(f"dct round trips: worst {worst}")
+    println(f"dct round trips: worst {worst}")
 }
 
 // Under Ortho the matrix is orthogonal: the sum of squares is kept.
@@ -159,7 +159,7 @@ fn lengths_to(top: int) -> List[int] {
         }
     }
     assert(worst <= 4.0 * bound_radix, f"the energy off by {worst}")
-    print(f"ortho energy: worst {worst}")
+    println(f"ortho energy: worst {worst}")
 }
 
 // A DST is its DCT of the changed input, bit for bit.
@@ -215,7 +215,7 @@ fn lengths_to(top: int) -> List[int] {
         }
     }
     assert(worst <= 64.0, f"an impulse off by {worst} ε")
-    print(f"impulses: worst {worst} ε")
+    println(f"impulses: worst {worst} ε")
 }
 
 @test fn cosine_single_precision() {
@@ -239,7 +239,7 @@ fn lengths_to(top: int) -> List[int] {
     // Makhoul's turn and the separating pass round twice more than the
     // FFT, which shows in f32: 3.65 here.
     assert(worst <= 4.0, f"f32: an error of {worst}")
-    print(f"dct f32: worst {worst}")
+    println(f"dct f32: worst {worst}")
 }
 
 @test fn cosine_plans() {
@@ -272,7 +272,7 @@ fn lengths_to(top: int) -> List[int] {
             }
         }
     }
-    print(f"dct bits: {h}")
+    println(f"dct bits: {h}")
     assert(h == 5394734634807620861, f"the cosine transforms' bits hash to {h}")
 }
 
@@ -293,6 +293,6 @@ fn lengths_to(top: int) -> List[int] {
             }
         }
     }
-    print(f"dct i/iv bits: {h}")
+    println(f"dct i/iv bits: {h}")
     assert(h == 8247401554893286971, f"the types I and IV's bits hash to {h}")
 }

@@ -2,7 +2,7 @@
 // Polars: reading flat files, a column at a time.
 //
 //   let mut f = parquet.open(os.open("trades.parquet")?, size)?
-//   for c in f.columns() { print(f"{c.name} {c.kind}") }
+//   for c in f.columns() { println(f"{c.name} {c.kind}") }
 //   let qty = f.read_column("qty")?
 //
 // A file is read from an io.ReaderAt: the footer first, then only the

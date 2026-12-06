@@ -11,7 +11,7 @@
 //       _   <- [ \t\n]*
 //   ")?
 //   let tree = g.parse("1 + 22 - 3")?
-//   for n in tree.children(tree.root()) { print(f"{tree.rule(n)} {tree.text(n, input)}") }
+//   for n in tree.children(tree.root()) { println(f"{tree.rule(n)} {tree.text(n, input)}") }
 //
 // Notation: `Name <- e` is a rule, and the first rule is where a parse
 // starts. `e1 e2` is a sequence, `e1 / e2` an ordered choice, `e*`,

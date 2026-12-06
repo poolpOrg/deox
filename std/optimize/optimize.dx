@@ -5,7 +5,7 @@
 // in one variable, over numbers with units (docs/numerics.md).
 //
 //   let r = optimize.root_scalar(fn(x: f64) => math.cos(x) - x, 0.0, 1.0)?
-//   print(f"{r.x}")                            // 0.739085...
+//   println(f"{r.x}")                            // 0.739085...
 //
 // Each method is SciPy's code line for line, so it takes SciPy's
 // iterations and evaluations: brentq, fminbound, MINPACK's hybrd and

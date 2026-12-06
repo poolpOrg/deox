@@ -375,7 +375,7 @@ fn outcome_of(r: Certificate!) -> string {
     let text = match os.read_file("/etc/ssl/certs/ca-certificates.crt") {
         Ok(t)  => t
         Err(_) => {
-            print("skipped: no /etc/ssl/certs/ca-certificates.crt")
+            println("skipped: no /etc/ssl/certs/ca-certificates.crt")
             return Ok
         }
     }

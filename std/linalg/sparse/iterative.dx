@@ -133,24 +133,24 @@ pub fn Ilu0.of(a: Csr[f64]) -> Ilu0! {
         diag.push(at)
     }
     // Where each column of row i is, for the updates.
-    let mut where = List[int].with_capacity(n)
+    let mut slot = List[int].with_capacity(n)
     let none = a.nnz()
-    for _ in 0..n { where.push(none) }
+    for _ in 0..n { slot.push(none) }
     for i in 0..n {
-        for p in ptr[i]..ptr[i + 1] { where[idx[p] as int] = p }
+        for p in ptr[i]..ptr[i + 1] { slot[idx[p] as int] = p }
         for p in ptr[i]..diag[i] {
             let k = idx[p] as int
             if val[diag[k]] == 0.0 { return Err(Error.ZeroDiagonal(k)) }
             val[p] = val[p] / val[diag[k]]
             let lik = val[p]
             for q in diag[k] + 1..ptr[k + 1] {
-                let w = where[idx[q] as int]
+                let w = slot[idx[q] as int]
                 if w != none {
                     val[w] = val[w] - lik * val[q]
                 }
             }
         }
-        for p in ptr[i]..ptr[i + 1] { where[idx[p] as int] = none }
+        for p in ptr[i]..ptr[i + 1] { slot[idx[p] as int] = none }
         if val[diag[i]] == 0.0 { return Err(Error.ZeroDiagonal(i)) }
     }
     let mut ps = [int][]

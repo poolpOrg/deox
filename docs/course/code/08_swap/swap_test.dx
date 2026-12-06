@@ -1,0 +1,22 @@
+@test fn swaps_two_numbers() {
+    let mut a = 1
+    let mut b = 2
+    swap(&a, &b)
+    assert(a == 2 && b == 1, f"a is {a}, b is {b}")
+}
+
+@test fn puts_the_smaller_first() {
+    let mut a = 9
+    let mut b = 4
+    in_order(&a, &b)
+    assert(a == 4 && b == 9, f"a is {a}, b is {b}")
+}
+
+@test fn leaves_two_in_order_as_they_are() {
+    let mut a = 3
+    let mut b = 8
+    in_order(&a, &b)
+    assert(a == 3 && b == 8, f"a is {a}, b is {b}")
+    swap(&a, &b)
+    assert(a == 8 && b == 3, f"after a swap, a is {a}, b is {b}")
+}

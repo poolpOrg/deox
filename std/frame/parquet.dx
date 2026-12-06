@@ -16,7 +16,7 @@ fn column_of_chunk(ch: parquet.Chunk) -> Column! {
         Text(_, os) => os.len() - 1
         Wide(xs)    => xs.len()
     }
-    let valid = ch.valid.copy()
+    let valid = ch.valid
     let ok = fn(i: int) -> bool { return valid.len() == 0 || valid[i] }
     let mut b = builder()
     let kind = match c.kind {
@@ -42,7 +42,7 @@ fn column_of_chunk(ch: parquet.Chunk) -> Column! {
         }
         Wide(xs)         => {
             for i in 0..n {
-                if xs[i] > dec_limit || xs[i] < -dec_limit { return Err(Overflow(column: name.copy(), row: i)) }
+                if xs[i] > dec_limit || xs[i] < -dec_limit { return Err(Overflow(column: name, row: i)) }
                 b.coeff(xs[i], ok(i))
             }
         }
@@ -60,7 +60,7 @@ fn column_of_chunk(ch: parquet.Chunk) -> Column! {
                         b.int(xs[i], ok(i))
                     }
                     _             => {
-                        let v = i64.checked_mul(xs[i], unit) or return Err(Overflow(column: name.copy(), row: i))
+                        let v = i64.checked_mul(xs[i], unit) or return Err(Overflow(column: name, row: i))
                         b.int(v, ok(i))
                     }
                 }
@@ -83,7 +83,7 @@ pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -> Frame! {
         Err(e) => return Err(unreadable(e))
     }
     let mut names = [string][]
-    for c in f.columns() { names.push(c.name.copy()) }
+    for c in f.columns() { names.push(c.name) }
     return frame_of_file(f, names)
 }
 
@@ -95,7 +95,7 @@ pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []st
         Err(e) => return Err(unreadable(e))
     }
     let mut names = [string][]
-    for c in columns { names.push(c.copy()) }
+    for c in columns { names.push(c) }
     return frame_of_file(f, names)
 }
 
@@ -103,7 +103,7 @@ fn frame_of_file[R: io.ReaderAt](f: parquet.File[R], names: []string) -> Frame! 
     let mut cols = [Column][]
     for n in names {
         for c in cols {
-            if c.name == n { return Err(Duplicate(name: n.copy())) }
+            if c.name == n { return Err(Duplicate(name: n)) }
         }
         let ch = match f.read_column(n) {
             Ok(ch) => ch

@@ -10,7 +10,7 @@
 //
 //   match rsa.generate(1024) {
 //       Ok(key) => ...
-//       Err(e)  => print(e.message())      // "rsa keys below 2048 bits are refused; 1024 asked"
+//       Err(e)  => println(e.message())      // "rsa keys below 2048 bits are refused; 1024 asked"
 //   }
 //
 // A Key owns one EVP_PKEY and frees it when it is dropped. Every call

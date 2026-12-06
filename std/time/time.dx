@@ -6,8 +6,8 @@
 //
 //   let start = time.now()
 //   time.sleep(time.milliseconds(250))
-//   print(f"took {time.since(start)}")
-//   print(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z
+//   println(f"took {time.since(start)}")
+//   println(time.now_utc().format())     // 2026-11-18T12:34:56.789012345Z
 
 /// A span of time in nanoseconds. A distinct type, so a count of
 /// milliseconds cannot be passed where a Duration is wanted.

@@ -264,6 +264,21 @@ Each step stands alone, with its own test.
    exercise with its starter, grader and solution, and the teacher's
    notes. Test: internal/tutorial, as in step 2.
 
+   *Chapters 2 to 4 are done,* the first of the three: conditions and
+   loops, strings and text, lists and maps. Each has a worked example
+   whose output the page shows, four exercises, and a teacher's note
+   with a compiler error the students meet, shown with the program
+   that gets it. With chapter 1 that is fourteen exercises.
+
+   *Chapters 5 to 8 are done,* the second: structs and methods, enums
+   and match, errors, and ownership, in the same shape, sixteen
+   exercises more. They print with `println`. Chapter 7 teaches
+   `Result` with an error enum of the program's own, `?` and `or`,
+   and `T?` for an answer that may be absent; the boxed `T!` is left
+   to the tutorial. Chapter 8 is who may change what: a borrow, a
+   `mut` parameter with its `&`, and a copy; resources and moves are
+   left to the tutorial.
+
 6. **Grading a class.** `deox test -json` and a page of
    docs/course/README.md that grades a directory of answers. Test:
    internal/testrun holds the JSON of a passing, a failing and a
