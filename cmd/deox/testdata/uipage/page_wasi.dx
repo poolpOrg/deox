@@ -1,0 +1,220 @@
+// A component run in a page, and a task that uses it as a person
+// would (cmd/deox's TestUIBrowser, docs/components.md step 4): it
+// types, presses Enter, clicks, and reads the document after each
+// frame. What it finds goes to the component as its last message, and
+// the page's final document is what the test compares.
+
+import "dom"
+import "js"
+import "strings"
+import "ui"
+import "web"
+
+struct Row {
+    id: int
+    label: string
+}
+
+struct Page {
+    rows: List[Row]
+    next: int
+    draft: string
+    greeting: string
+    ticks: int
+    verdict: string
+}
+
+enum Msg {
+    Edit(text: string)
+    Add
+    Remove(id: int)
+    Reverse
+    Load
+    Loaded(text: string)
+    Tick
+    Verdict(text: string)
+}
+
+fn fetched(url: string) -> Msg {
+    match web.get(url) {
+        Ok(r)  => return Loaded(text: strings.trim_space(r.body))
+        Err(e) => return Loaded(text: f"no greeting: {e.message()}")
+    }
+}
+
+@noblock
+fn (p: mut Page) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Edit(text)    => p.draft = text
+        Add           => {
+            p.rows.push(Row{ id: p.next, label: p.draft })
+            p.next += 1
+            p.draft = ""
+        }
+        Remove(id)    => {
+            for i in 0..p.rows.len() {
+                if p.rows[i].id == id {
+                    discard p.rows.remove(i)
+                    break
+                }
+            }
+        }
+        Reverse       => p.rows.reverse()
+        // A request waits, which update may not: it is a command, a
+        // function by its name with the address it fetches, and its
+        // answer comes back as a message. A second command sends one a
+        // little later.
+        Load          => return ui.batch([ui.task_for("greeting.txt", fetched), ui.after(5, Tick)])
+        Loaded(text)  => p.greeting = text
+        Tick          => p.ticks += 1
+        Verdict(text) => {
+            p.verdict = text
+            return ui.stop()
+        }
+    }
+    return ui.none()
+}
+
+fn (p: Page) view() -> ui.Node[Msg] {
+    let mut rows = [ui.Node[Msg]][]
+    for r in p.rows {
+        let id = r.id
+        rows.push(ui.keyed(id, ui.li([ui.id(f"row-{id}")], [
+            ui.span([], [ui.text(r.label)]),
+            // An input the component does not listen to: its text is
+            // the element's own, and must move with its row.
+            ui.input([ui.id(f"note-{id}")]),
+            ui.button([ui.id(f"remove-{id}"), ui.on_click(Remove(id: id))], [ui.text("×")]),
+        ])))
+    }
+    return ui.el("main", [ui.id("app")], [
+        ui.input([
+            ui.id("draft"),
+            ui.value(p.draft),
+            ui.on_input(fn(s) => Edit(text: s)),
+            ui.on_enter(Add),
+        ]),
+        ui.button([ui.id("add"), ui.on_click(Add), ui.disabled(p.draft == "")], [ui.text("add")]),
+        ui.button([ui.id("reverse"), ui.on_click(Reverse)], [ui.text("reverse")]),
+        ui.button([ui.id("load"), ui.on_click(Load)], [ui.text("load")]),
+        ui.p([ui.id("greeting")], [ui.text(p.greeting)]),
+        ui.p([ui.id("ticks")], [ui.text(f"{p.ticks}")]),
+        ui.ul([ui.id("rows"), ui.class_if("many", p.rows.len() > 2)], rows),
+        ui.input([ui.id("verdict"), ui.on_input(fn(s) => Verdict(text: s))]),
+        ui.p([ui.id("report")], [ui.text(p.verdict)]),
+    ])
+}
+
+fn element(id: string) -> dom.Element => dom.by_id(id) or panic(f"the page has no #{id}")
+
+// Two animation frames: the one the component renders at, and one
+// more, so that what is read is what was patched.
+fn settle() {
+    discard dom.frame().wait()
+    discard dom.frame().wait()
+}
+
+fn event(kind: string, name: string, key: string) -> js.Value {
+    let init = js.global().get("Object").new([js.Value][][..]) or panic("no Object")
+    init.set("bubbles", js.Value.from_bool(true))
+    if key != "" { init.set("key", js.Value.from_string(key)) }
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(init)
+    return js.global().get(kind).new(args[..]) or panic(f"no {kind}")
+}
+
+fn dispatch(id: string, ev: js.Value) {
+    let mut args = [js.Value][]
+    args.push(ev.copy())
+    let _ = element(id).value().call("dispatchEvent", args[..])
+}
+
+// Types text in the input #id, as a person does: the element's value
+// changes, then its input event is heard.
+fn type_in(id: string, text: string) {
+    element(id).set_property("value", js.Value.from_string(text))
+    dispatch(id, event("Event", "input", ""))
+    settle()
+}
+
+fn click(id: string) {
+    let none = [js.Value][]
+    let _ = element(id).value().call("click", none[..])
+    settle()
+}
+
+fn value_of(id: string) -> string => element(id).property("value").as_string() or "?"
+
+// The ids of the rows, in the document's order.
+fn order() -> string {
+    let rows = element("rows")
+    let mut ids = [string][]
+    for i in 0..rows.len() {
+        match rows.child(i) {
+            Some(li) => ids.push(li.attr("id") or "?")
+            None     => ids.push("?")
+        }
+    }
+    return strings.join(ids, " ")
+}
+
+// Uses the page, and returns what was not as it should be, or "ok".
+fn use_the_page() -> string {
+    let mut wrong = [string][]
+    settle()
+    if !(element("add").property("disabled").as_bool() or false) { wrong.push("add is not disabled while the draft is empty") }
+    type_in("draft", "milk")
+    if element("add").property("disabled").as_bool() or true { wrong.push("add is still disabled once the draft has text") }
+    dispatch("draft", event("KeyboardEvent", "keydown", "a"))
+    settle()
+    if order() != "" { wrong.push(f"a key that is not Enter added a row: {order()}") }
+    dispatch("draft", event("KeyboardEvent", "keydown", "Enter"))
+    settle()
+    if value_of("draft") != "" { wrong.push(f"the draft still reads {value_of("draft")} after Enter") }
+    type_in("draft", "bread")
+    click("add")
+    type_in("draft", "eggs")
+    click("add")
+    if order() != "row-0 row-1 row-2" { wrong.push(f"three rows added are {order()}") }
+    // A text typed in a row's own input, and a mark on the row's
+    // element, which only that element has.
+    element("note-1").set_property("value", js.Value.from_string("typed"))
+    element("row-1").set_property("mark", js.Value.from_string("kept"))
+    element("row-2").set_property("mark", js.Value.from_string("last"))
+    click("reverse")
+    if order() != "row-2 row-1 row-0" { wrong.push(f"reversed, the rows are {order()}") }
+    if value_of("note-1") != "typed" { wrong.push(f"the moved row's input reads {value_of("note-1")}") }
+    if (element("row-1").property("mark").as_string() or "") != "kept" { wrong.push("the moved row is another element") }
+    if (element("row-2").property("mark").as_string() or "") != "last" { wrong.push("the row put first is another element") }
+    click("remove-2")
+    if order() != "row-1 row-0" { wrong.push(f"one row removed, the rows are {order()}") }
+    if value_of("note-1") != "typed" { wrong.push("the input lost its text when a row above it went") }
+    // The request's answer and the later message come after the click.
+    click("load")
+    let mut waited = 0
+    while (element("greeting").text() == "" || element("ticks").text() == "0") && waited < 600 {
+        discard dom.frame().wait()
+        waited += 1
+    }
+    if element("greeting").text() != "hello from the server" { wrong.push(f"the greeting is {element("greeting").text()}") }
+    if element("ticks").text() != "1" { wrong.push(f"the ticks are {element("ticks").text()}") }
+    if wrong.len() == 0 { return "ok" }
+    return strings.join(wrong, "; ")
+}
+
+fn main() {
+    let mount = dom.create("div")
+    mount.set_attr("id", "mount")
+    dom.body().append(mount)
+    // The user of the page is a task beside the component's loop: its
+    // last act is to type its verdict where the component hears it.
+    discard js.promise(fn() -> Result[(), Error] {
+        let verdict = use_the_page()
+        element("verdict").set_property("value", js.Value.from_string(verdict))
+        dispatch("verdict", event("Event", "input", ""))
+        return Ok(())
+    })
+    let page = ui.run(mount, Page{ rows: [], next: 0, draft: "", greeting: "", ticks: 0, verdict: "" })
+    println(f"the component stopped with {page.rows.len()} rows: {page.verdict}")
+}

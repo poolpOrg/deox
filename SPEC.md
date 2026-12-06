@@ -3469,12 +3469,16 @@ released by its drop, with `global()`, `get`, `set`, `index`, `call`,
 `js.promise(f)`, a promise that f, run as a task, settles; `js.func(f)`,
 a JavaScript function of a closure; and `js.events`, the events of an
 `EventTarget` a for loop receives); `dom` (a page's document over
-`js`: elements found, made, changed and listened to, the page's
-address, its localStorage and its animation frames); `ui` (a view as
-a tree of nodes whose handlers send the program's messages:
-`Node[M]` and `Attr[M]`, builders for the common elements and
-attributes, `keyed`, `map` for a child component's tree, and `html`,
-which writes a tree as escaped HTML, natively as in a page;
+`js`: elements and text nodes found, made, changed, moved and
+listened to, their attributes and properties, the page's address, its
+localStorage and its animation frames); `ui` (components for a front
+end: a view as a tree of nodes whose handlers send the program's
+messages, `Node[M]` and `Attr[M]`, builders for the common elements
+and attributes, `keyed`, `map` for a child component's tree, and
+`html`, which writes a tree as escaped HTML, natively as in a page;
+`App`, a state with a `@noblock` `update` that returns a `Cmd[M]` and
+a `view`; and in a page `run`, which shows a component in an element
+and patches the document with what each render changes;
 docs/components.md);
 `random` (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and `uuid()` and `entropy_bytes(n)`,
