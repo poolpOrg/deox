@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/poolpOrg/deox/internal/ast"
+	"github.com/poolpOrg/deox/internal/types"
 )
 
 // A whole function in assembly (docs/asm.md, #963):
@@ -91,4 +92,32 @@ func (g *Gen) asmFuncs() string {
 		}
 	}
 	return sb.String()
+}
+
+// isAsmFunc reports whether fn is a function written in assembly.
+func isAsmFunc(fn *types.Func) bool {
+	return fn != nil && fn.Decl != nil && fn.Decl.Asm != nil
+}
+
+// asmDirectCall is a call of a function written in assembly: a plain
+// call, on the stack the caller runs on. A C function is reached
+// through dx_foreign_call, on the thread's stack, since nobody knows
+// what stack it needs or whether it blocks; a function written in
+// assembly is the program's own code, and one that switches stacks
+// must leave from the stack its caller runs on to come back to it. Its
+// author answers for the stack it uses and for not blocking (#963).
+// A call through a pointer to it is a call through a C pointer.
+func asmDirectCall(inst *fnInst, args []string) string {
+	pass := make([]string, len(args))
+	for i, a := range args {
+		pass[i] = a
+		if i < len(inst.sig.Params) {
+			pass[i] = toCABI(inst.sig.Params[i].Type, a)
+		}
+	}
+	call := fmt.Sprintf("%s(%s)", inst.name, strings.Join(pass, ", "))
+	if inst.sig.Result != nil {
+		call = fromCABI(inst.sig.Result, call)
+	}
+	return call
 }
