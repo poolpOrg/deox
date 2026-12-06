@@ -1,11 +1,11 @@
 # The FFT: a design sketch
 
-Status: being built. Steps 1 to 4 of "How it would be built" are
-done (#558): `std/fft` has the transforms of any length, in one
-dimension and over the axes of tensors, with `Simd` passes and a benchmark against NumPy. Each
-step's *Done* paragraph says how it is tested. Steps 5 to 8 are the
-discrete cosine and sine transforms: steps 5 and 6, the four types,
-are done. It is written to find out what deoxlang needs so that a physicist or an
+Status: built. Every step of "How it would be built" is done: `std/fft`
+has the transforms of any length, in one dimension and over the axes
+of tensors, with `Simd` passes and a benchmark against NumPy (#558),
+and the discrete cosine and sine transforms of the four types, in one
+dimension and along the axes of tensors, timed against SciPy (#741).
+Each step's *Done* paragraph says how it is tested. It is written to find out what deoxlang needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.
@@ -380,9 +380,9 @@ lengths, Bluestein, `Simd` passes and accuracy:
 
 **In several dimensions**, `fft.dct_axes(x, [0, 1], kind)` and the
 like transform a `Tensor[T]` along the axes named, a separable
-transform: the one-dimensional plan applied to each line, gathered in
-groups of sixteen as the FFT's lines are. A real tensor in, a real
-tensor out, so no `ComplexTensor` is needed.
+transform: the one-dimensional plan applied to each line, one line at
+a time as the real FFTs along an axis are (step 7, below). A real
+tensor in, a real tensor out, so no `ComplexTensor` is needed.
 
 **Decided** by the user for #741 (2026-12-06), as recommended:
 
@@ -617,10 +617,44 @@ Each step stands alone, with its own test, and is one pull request:
    plan's transform of that line, the split case included; scipy's
    `dctn` and `dstn` of a handful
    of tensors; round trips.
+
+   *Done.* std/fft/dct_nd.dx has `dct_axes`, `idct_axes`, `dst_axes`
+   and `idst_axes` over a `Tensor[T]`, with `_norm` forms, since a
+   norm costs nothing here. Each axis named, in turn, has its lines
+   transformed by one plan of its length, and a large tensor splits its
+   lines across the tasks of a scope, as `forward_real_axes` does
+   (std/fft/nd_tasks.dx, and nd_flat.dx without tasks).
+   scripts/dctref.py adds twelve tensors, of two to four axes, every
+   function and type and the three norms, from scipy's `dctn`,
+   `idctn`, `dstn` and `idstn` in long double, and leaves the
+   one-dimensional lines of testdata/dct.txt unchanged. The tests
+   (std/fft/dct_nd_test.dx): those twelve, whose worst c is 1.92;
+   every line of every axis of five shapes, for every type, the cosine
+   and the sine, forward and inverse, held bit for bit to the
+   one-dimensional transform of that line, 64·64·32 being split across
+   tasks; and round trips along three axes under every type and norm,
+   within 18 ε·rms. All of them run under both backends, with and
+   without -O.
+
+   One thing differs from the plan: the lines are transformed one at a
+   time, not in the FFT's groups of sixteen, which would need the
+   cosine's passes over several lines at once. That is an open
+   question below.
 8. **The site and the benchmark.** bench/fft times the DCT-II and IV
    beside scipy.fft's, and
    bench/RESULTS.md has the table. personas.html and for-you.html drop
    the DCT and DST from their "Not yet", and #741 closes.
+
+   *Done.* bench/fft/run.py has six cosine and sine cases: the DCT-II
+   of 4096 and 2^20, the DCT-IV of 4096 and of the odd 4095, the DST-II
+   of 4096, and the DCT-II along both axes of a 512×512 tensor. NumPy has
+   no DCT, so they are checked against SciPy and timed in a table of
+   their own (bench/RESULTS.md, 2026-12-06). The even DCT-IV is level
+   with SciPy, the DCT-II and DST-II take 2.2 to 2.5 times its time, the
+   tensor 1.4 times its single worker, and the odd DCT-IV 8 times,
+   which the open questions below take up. personas.html's physicist
+   no longer names the DCT and DST under "Not yet", and names the speed
+   instead; for-you.html did not name them.
 
 ## Open questions
 
@@ -641,7 +675,14 @@ Each step stands alone, with its own test, and is one pull request:
   when not, which is NumPy's convention and confuses everyone; this
   waits for a user who asks.
 - **A faster DCT-IV of odd length.** It transforms 2n complex values;
-  pocketfft permutes the indices into a real transform of n. Worth it
-  when a benchmark of odd lengths asks (step 8).
+  pocketfft permutes the indices into a real transform of n. Step 8's
+  benchmark has the odd 4095 at 8 times SciPy's time, against 1.1 for
+  the even 4096, so this is the DCT's first thing to make faster.
+- **The DCT's lines in groups.** Along an axis the cosine and sine
+  transforms take their lines one at a time. The FFT's groups of
+  sixteen, with their `Simd` passes, would need the pre- and
+  post-passes over several lines at once. Step 8's 512×512 DCT-II takes
+  1.4 times SciPy's single worker, so this comes after the real
+  radices, which the DCT-II also waits on.
 - **Half precision.** `f16` and `bf16` would compute in `f32`, as
   std/tensor's half kernels do; nobody has asked.

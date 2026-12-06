@@ -34,10 +34,10 @@ import "io"
 
 /// n bytes from the operating system's cryptographic generator, as a
 /// string of exactly n bytes: any byte values, not text.
-@builtin pub fn bytes(n: size) -> string
+@builtin pub fn bytes(n: int) -> string
 
 /// Fills an array of bytes of any length with random bytes.
-pub fn fill[N: size](buf: mut [N]u8) {
+pub fn fill[N: int](buf: mut [N]u8) {
     let b = bytes(buf.len())
     for i in 0..buf.len() { buf[i] = b[i] }
 }
@@ -63,7 +63,7 @@ pub fn below(n: u64) -> u64 {
         // Several draws at once: one is enough nearly always, and
         // never fewer than half are kept.
         let b = bytes(32)
-        for i in 0..4 as size {
+        for i in 0..4 as int {
             let x = word(b[8 * i..8 * i + 8])
             if x >= extra { return x % n }
         }
@@ -72,13 +72,13 @@ pub fn below(n: u64) -> u64 {
 
 /// n random bytes as 2n lowercase hex digits: a token that is safe
 /// to print, put in a URL or use as a file name.
-pub fn hex(n: size) -> string {
+pub fn hex(n: int) -> string {
     let digits = "0123456789abcdef"
     let b = bytes(n)
     let mut sb = ""
     for i in 0..n {
-        sb.push_byte(digits[(b[i] >> 4) as size])
-        sb.push_byte(digits[(b[i] & 15) as size])
+        sb.push_byte(digits[(b[i] >> 4) as int])
+        sb.push_byte(digits[(b[i] & 15) as int])
     }
     return sb
 }
@@ -96,7 +96,7 @@ pub fn reader() -> Reader {
 }
 
 /// max random bytes, as the io.Reader interface spells it.
-pub fn (r: mut Reader) read(max: size) -> Result[string, io.Error] {
+pub fn (r: mut Reader) read(max: int) -> Result[string, io.Error] {
     return Ok(bytes(max))
 }
 
@@ -111,6 +111,6 @@ fn surplus(n: u64) -> u64 {
 // The eight bytes of b as a number.
 fn word(b: string) -> u64 {
     let mut x: u64 = 0
-    for i in 0..8 as size { x = (x << 8) | b[i] as u64 }
+    for i in 0..8 as int { x = (x << 8) | b[i] as u64 }
     return x
 }

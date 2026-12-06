@@ -72,7 +72,7 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
     m ^= p
     m &= b
     m >>= 3`, ""},
-		{"collections hold secrets", `let mut l = List[Secret[u8]]()
+		{"collections hold secrets", `let mut l = [Secret[u8]][]
     l.push(k[0])
     let o: Option[Secret[u64]] = Some(a)`, ""},
 		{"package-level secret", `let r: Secret[u64] = ks == 5`, ""},
@@ -124,7 +124,7 @@ fn f(a: Secret[u64], b: Secret[u64], p: u64, q: u32, n: size, x: Secret[i32], k:
 		{"formatting", `print(f"{a}")`, "a is a Secret[u64], and formatting it writes the secret out; declassify(a) first, where it is meant to be seen"},
 		{"numeric bound", `let r = widen(a)`, "Secret[u64] does not satisfy numeric: it is not numeric"},
 		{"equatable bound", `let r = same(a, b)`, "Secret[u64] does not satisfy equatable: it is not equatable"},
-		{"map key", `let r = Map[Secret[u8], int]()`, "Secret[u8] cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public"},
+		{"map key", `let r = [Secret[u8], int]{}`, "Secret[u8] cannot be hashed: it holds secrets, and a table finds a key by comparing it, which shows the secret in the time taken; key by a public value, or declassify where the key is meant to be public"},
 		{"not an integer", `let r: Secret[string] = "k"`, "Secret takes an integer type, not string: a secret is a number whose bits the checker keeps out of the program's timing; hold other secret data in an array of them, as [32]Secret[u8]"},
 	}
 	for _, tc := range cases {

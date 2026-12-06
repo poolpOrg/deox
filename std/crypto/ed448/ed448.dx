@@ -48,21 +48,21 @@ import "crypto/sha3"
 import "encoding/pem"
 
 /// The size in bytes of a seed, the private key.
-pub let seed_size: size = 57
+pub let seed_size: int = 57
 
 /// The size in bytes of a public key.
-pub let public_key_size: size = 57
+pub let public_key_size: int = 57
 
 /// The size in bytes of a signature.
-pub let signature_size: size = 114
+pub let signature_size: int = 114
 
 /// What can be wrong with a key or a context.
 pub enum Error {
     /// A seed or a public key is not 57 bytes long; `got` is its
     /// length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// A context is longer than 255 bytes; `got` is its length.
-    ContextLength(got: size)
+    ContextLength(got: int)
     /// The bytes are not the encoding of an Ed448 key that this package
     /// reads: PKCS #8 without attributes for a seed,
     /// SubjectPublicKeyInfo for a public key.
@@ -84,13 +84,13 @@ pub fn (e: Error) message() -> string {
 
 fn wide(s: string) -> [114]Secret[u8] {
     let mut out = [114]Secret[u8]{}
-    for i in 0..114 as size { out[i] = s[i] }
+    for i in 0..114 as int { out[i] = s[i] }
     return out
 }
 
 fn public57(b: [57]u8) -> string {
     let mut sb = ""
-    for i in 0..57 as size { sb.push_byte(b[i]) }
+    for i in 0..57 as int { sb.push_byte(b[i]) }
     return sb
 }
 
@@ -101,7 +101,7 @@ fn expand(seed: string) -> (curve448.Scalar, string, string)! {
     if seed.len() != seed_size { return Err(KeyLength(got: seed.len())) }
     let h = sha3.shake256(seed, 114)
     let mut s = [57]Secret[u8]{}
-    for i in 0..57 as size { s[i] = h[i] }
+    for i in 0..57 as int { s[i] = h[i] }
     s[0] = s[0] & 0xFC
     s[56] = 0
     s[55] = s[55] | 0x80
@@ -136,7 +136,7 @@ fn sign_variant(seed: string, phflag: u8, context: string, m: string) -> string!
     let s = curve448.scalar_mul_add(k, a, r).bytes()
     let mut sb = ""
     sb.push(big_r)
-    for i in 0..57 as size { sb.push_byte(declassify(s[i])) }
+    for i in 0..57 as int { sb.push_byte(declassify(s[i])) }
     return Ok(sb)
 }
 
@@ -147,7 +147,7 @@ fn verify_variant(public: string, phflag: u8, context: string, m: string, sig: s
     let mut ab = [57]u8{}
     let mut rb = [57]u8{}
     let mut sbytes = [57]u8{}
-    for i in 0..57 as size {
+    for i in 0..57 as int {
         ab[i] = public[i]
         rb[i] = sig[i]
         sbytes[i] = sig[57 + i]

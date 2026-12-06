@@ -48,12 +48,12 @@ import "encoding/binary"
 
 /// The size of a key in bytes for AES-256-GCM-SIV; `seal` and `new`
 /// also take keys of 16 bytes, for AES-128-GCM-SIV.
-pub let key_size: size = 32
+pub let key_size: int = 32
 /// The size of a nonce in bytes.
-pub let nonce_size: size = 12
+pub let nonce_size: int = 12
 /// How many bytes longer than the plaintext a sealed message is: the
 /// size of the tag.
-pub let overhead: size = 16
+pub let overhead: int = 16
 
 // The longest plaintext, and the longest associated data: 2^36 bytes.
 let max_length: u64 = 1 << 36
@@ -68,7 +68,7 @@ pub struct Cipher {
     kgk_hw: ref aesgcm_hw.Keys?
     // 16 or 32: the length of the encryption keys derived, AES-128's or
     // AES-256's.
-    key_len: size
+    key_len: int
 }
 
 /// The cipher under a key-generating key of 16 or 32 bytes.
@@ -92,7 +92,7 @@ let zeros = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 // Those blocks are ctr32le's counter blocks from 0 and the nonce, so on
 // the instructions one call over zero bytes encrypts them all.
 fn (c: Cipher) derive(nonce: string) -> (string, string) {
-    let blocks = if c.key_len == 32 { 6 } else { 4 } as size
+    let blocks = if c.key_len == 32 { 6 } else { 4 } as int
     let mut stream = ""
     let mut zero = ""
     for _ in 0..blocks { zero.push(zeros) }
@@ -151,7 +151,7 @@ fn tag(auth: string, enc: Enc, nonce: string, plaintext: string, aad: string) ->
     p.absorb_block(aad.len() as u64 << 3, plaintext.len() as u64 << 3)
     let s = p.sum()
     let mut b = ""
-    for i in 0..16 as size {
+    for i in 0..16 as int {
         let n = if i < 12 { nonce[i] } else { 0 }
         let x = s[i] ^ n
         b.push_byte(if i == 15 { x & 0x7F } else { x })
@@ -190,7 +190,7 @@ fn ctr_blocks(enc: aes.Cipher, tag: string, data: string, out: mut string) {
     rest.push(tag[4..15])
     rest.push_byte(tag[15] | 0x80)
     let tail = rest
-    let mut at: size = 0
+    let mut at: int = 0
     while at < data.len() {
         let mut b = ""
         binary.push_u32_le(&b, first)
@@ -253,12 +253,12 @@ pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[s
     return c.open(nonce, sealed, aad)
 }
 
-fn seal_exact(want: size, key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+fn seal_exact(want: int, key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
     if key.len() != want { return Err(aead.Error.KeyLength(got: key.len())) }
     return seal(key, nonce, plaintext, aad)
 }
 
-fn open_exact(want: size, key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+fn open_exact(want: int, key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
     if key.len() != want { return Err(aead.Error.KeyLength(got: key.len())) }
     return open(key, nonce, sealed, aad)
 }

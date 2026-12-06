@@ -22,7 +22,7 @@ def kinds(replies, key):
 PICTURE = (
     "struct Pic { n: int }\n"
     "fn (p: Pic) mime_bundle() -> Map[string, string] {\n"
-    "    let mut m = Map[string, string]()\n"
+    "    let mut m = [string, string]{}\n"
     "    m.insert(\"image/svg+xml\", f\"<svg n=\\\"{p.n}\\\"/>\")\n"
     "    return m\n"
     "}\n"

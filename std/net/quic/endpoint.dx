@@ -154,7 +154,10 @@ enum Req {
     CloseWrite(id: u64)
     Reset(id: u64, code: u64)
     StopSending(id: u64, code: u64)
-    Release(id: u64)
+    Release(id: u64, code: u64)
+    ReleaseSend(id: u64, code: u64)
+    ReleaseRecv(id: u64, code: u64)
+    Watch(id: u64, reply: chan ())
     Close(code: u64, reason: string)
 }
 
@@ -255,14 +258,14 @@ fn (c: Conn) ask_u64(r: own Req, reply: chan Result[u64, ConnError]) -> Result[u
 pub fn (c: Conn) open_stream() -> Result[Stream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
     let id = c.ask_u64(Req.Open(bidi: true, reply: reply.copy()), reply)?
-    return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false })
+    return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false, half: false, drop_code: 0 })
 }
 
 /// Opens a stream this side only sends on.
 pub fn (c: Conn) open_uni() -> Result[SendStream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
     let id = c.ask_u64(Req.Open(bidi: false, reply: reply.copy()), reply)?
-    return Ok(SendStream{ s: Stream{ id: id, conn: c.copy(), read_done: true, write_done: false } })
+    return Ok(SendStream{ s: Stream{ id: id, conn: c.copy(), read_done: true, write_done: false, half: false, drop_code: 0 } })
 }
 
 /// Waits for a bidirectional stream the peer opened; an Error once the
@@ -270,14 +273,14 @@ pub fn (c: Conn) open_uni() -> Result[SendStream, ConnError] {
 pub fn (c: Conn) accept_stream() -> Result[Stream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
     let id = c.ask_u64(Req.Accept(bidi: true, reply: reply.copy()), reply)?
-    return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false })
+    return Ok(Stream{ id: id, conn: c.copy(), read_done: false, write_done: false, half: false, drop_code: 0 })
 }
 
 /// Waits for a stream the peer opened and only it sends on.
 pub fn (c: Conn) accept_uni() -> Result[RecvStream, ConnError] {
     let reply = chan Result[u64, ConnError](1)
     let id = c.ask_u64(Req.Accept(bidi: false, reply: reply.copy()), reply)?
-    return Ok(RecvStream{ s: Stream{ id: id, conn: c.copy(), read_done: false, write_done: true } })
+    return Ok(RecvStream{ s: Stream{ id: id, conn: c.copy(), read_done: false, write_done: true, half: false, drop_code: 0 } })
 }
 
 /// Closes the connection with the application's code and a reason
@@ -298,6 +301,11 @@ pub struct Stream {
     conn: Conn
     read_done: bool
     write_done: bool
+    // A half of a split stream lets go of its own direction alone when
+    // it is dropped, the other half having the other.
+    half: bool
+    // The code a drop resets and stops the stream with.
+    drop_code: u64
 }
 
 /// The stream's ID (§2.1).
@@ -308,11 +316,18 @@ pub fn (s: Stream) id() -> u64 {
 /// Up to max bytes, waiting until at least one is there; "" at the
 /// peer's FIN. A reset stream is an error.
 pub fn (s: mut Stream) read(max: int) -> Result[string, io.Error] {
+    return s.read_until(max, chan ()(1))
+}
+
+/// read, given up with io.Error.Cancelled once stop receives or closes
+/// while it waits; the stream is then read no more, as after
+/// stop_sending.
+pub fn (s: mut Stream) read_until(max: int, stop: chan ()) -> Result[string, io.Error] {
     if max == 0 { return Ok("") }
     if s.read_done { return Ok("") }
     let reply = chan Result[string, io.Error](1)
     if !s.conn.post(Req.Read(id: s.id, max: max, reply: reply.copy())) { return Err(s.conn.ended_io()) }
-    let got = s.conn.wait_io(reply)
+    let got = s.conn.wait_io_until(reply, stop)
     match got {
         Ok(d)  => {
             if d.len() == 0 { s.read_done = true }
@@ -323,11 +338,18 @@ pub fn (s: mut Stream) read(max: int) -> Result[string, io.Error] {
 }
 
 fn (c: Conn) wait_io[T](reply: chan Result[T, io.Error]) -> Result[T, io.Error] {
+    return c.wait_io_until(reply, chan ()(1))
+}
+
+fn (c: Conn) wait_io_until[T](reply: chan Result[T, io.Error], stop: chan ()) -> Result[T, io.Error] {
     select {
         got = <-reply => {
             return got or Err(c.ended_io())
         }
         <-c.stop => {
+            return Err(io.Error.Cancelled)
+        }
+        <-stop => {
             return Err(io.Error.Cancelled)
         }
         <-c.gone => {
@@ -373,9 +395,37 @@ pub fn (s: mut Stream) stop_sending(code: u64) {
     discard s.conn.post(Req.StopSending(id: s.id, code: code))
 }
 
+/// The stream as two halves, the one that sends and the one that
+/// reads, which may go to different tasks: a response written while
+/// its request is still read. Each half dropped before its direction
+/// is finished lets go of that direction alone, as a whole stream
+/// lets go of both: what it sends is reset, what it reads is stopped.
+pub fn (s: own Stream) split() -> (SendStream, RecvStream) {
+    let mut whole = s
+    let send = Stream{ id: whole.id, conn: whole.conn.copy(), read_done: true, write_done: whole.write_done, half: true, drop_code: whole.drop_code }
+    let recv = Stream{ id: whole.id, conn: whole.conn.copy(), read_done: whole.read_done, write_done: true, half: true, drop_code: whole.drop_code }
+    whole.read_done = true
+    whole.write_done = true
+    return (SendStream{ s: send }, RecvStream{ s: recv })
+}
+
+/// Sets the application's code that a drop resets the stream and asks
+/// the peer to stop with, where it is not finished: 0 unless set. A
+/// protocol on QUIC has codes of its own (HTTP/3's
+/// H3_REQUEST_CANCELLED).
+pub fn (s: mut Stream) on_drop(code: u64) {
+    s.drop_code = code
+}
+
 fn (s: own Stream) drop() {
     if s.read_done && s.write_done { return }
-    discard s.conn.post(Req.Release(id: s.id))
+    if !s.half {
+        discard s.conn.post(Req.Release(id: s.id, code: s.drop_code))
+    } else if s.read_done {
+        discard s.conn.post(Req.ReleaseSend(id: s.id, code: s.drop_code))
+    } else {
+        discard s.conn.post(Req.ReleaseRecv(id: s.id, code: s.drop_code))
+    }
 }
 
 /// A stream this side only sends on: an io.Writer.
@@ -403,6 +453,21 @@ pub fn (s: mut SendStream) reset(code: u64) {
     s.s.reset(code)
 }
 
+/// The code a drop resets the stream with, as Stream.on_drop.
+pub fn (s: mut SendStream) on_drop(code: u64) {
+    s.s.on_drop(code)
+}
+
+/// A channel closed once the stream can be sent on no more: the peer
+/// asked this side to stop (STOP_SENDING), the stream was reset or
+/// ended, or the connection is over. What waits to make the next piece
+/// of what it sends waits on it too, to hear that nobody reads it.
+pub fn (s: SendStream) stopped() -> chan () {
+    let ch = chan ()(1)
+    if !s.s.conn.post(Req.Watch(id: s.s.id, reply: ch.copy())) { close(ch) }
+    return ch
+}
+
 /// A stream only the peer sends on: an io.Reader.
 pub struct RecvStream {
     s: Stream
@@ -418,9 +483,19 @@ pub fn (s: mut RecvStream) read(max: int) -> Result[string, io.Error] {
     return s.s.read(max)
 }
 
+/// read, given up once stop receives or closes, as Stream.read_until.
+pub fn (s: mut RecvStream) read_until(max: int, stop: chan ()) -> Result[string, io.Error] {
+    return s.s.read_until(max, stop)
+}
+
 /// Asks the peer to stop sending, with a code.
 pub fn (s: mut RecvStream) stop_sending(code: u64) {
     s.s.stop_sending(code)
+}
+
+/// The code a drop stops the stream with, as Stream.on_drop.
+pub fn (s: mut RecvStream) on_drop(code: u64) {
+    s.s.on_drop(code)
 }
 
 // ---------------------------------------------------------------------------
@@ -525,6 +600,8 @@ struct Waits {
     accepts: List[StreamWait]
     opened_bidi: List[u64]
     opened_uni: List[u64]
+    // The channels closed once a stream can be sent on no more.
+    stops: Map[u64, chan ()]
 }
 
 fn waits() -> Waits {
@@ -535,6 +612,7 @@ fn waits() -> Waits {
         accepts: [StreamWait][],
         opened_bidi: [u64][],
         opened_uni: [u64][],
+        stops: [u64, chan ()]{},
     }
 }
 
@@ -724,7 +802,10 @@ fn take_req(m: mut Machine, w: mut Waits, r: own Req) {
         CloseWrite(id)         => { discard m.close_write(id) }
         Reset(id, code)        => { discard m.reset(id, code) }
         StopSending(id, code)  => { discard m.stop_sending(id, code) }
-        Release(id)            => m.release(id)
+        Release(id, code)      => m.release(id, code)
+        ReleaseSend(id, code)  => m.release_send(id, code)
+        ReleaseRecv(id, code)  => m.release_recv(id, code)
+        Watch(id, reply)       => w.stops.insert(id, reply)
         Close(code, reason)    => m.close(code, reason)
     }
 }
@@ -799,6 +880,16 @@ fn serve(m: mut Machine, w: mut Waits) {
         }
     }
     w.accepts = waiting
+    for id in w.stops.keys() {
+        match m.check_send(id) {
+            Ok(_)  => { }
+            Err(_) => {
+                let reply = w.stops[id].copy()
+                discard w.stops.remove(id)
+                close(reply)
+            }
+        }
+    }
 }
 
 fn fail_all(w: mut Waits, why: ConnError) {
@@ -818,10 +909,12 @@ fn fail_all(w: mut Waits, why: ConnError) {
         let reply = sw.reply.copy()
         reply <- Err(why.copy())
     }
+    for id in w.stops.keys() { close(w.stops[id]) }
     w.reads.clear()
     w.writes.clear()
     w.opens.clear()
     w.accepts.clear()
+    w.stops.clear()
 }
 
 fn new_conn() -> (Conn, chan Req, chan (), chan (), sync.Mutex[Info]) {

@@ -141,7 +141,7 @@ pub fn xor(a: string, b: string) -> string? {
 /// bits it is all ones or zero still. m is what a comparison of
 /// secrets of size gives, `i == j` on an index; another value is
 /// carried as its sign-extended low bits.
-@realtime @builtin pub fn mask_of[T](m: Secret[size]) -> Secret[T]
+@realtime @builtin pub fn mask_of[T](m: Secret[int]) -> Secret[T]
 
 /// a where the mask m is all ones and b where it is zero, without a
 /// branch: (m & a) | (~m & b), with m through a barrier. A bit of m
@@ -178,7 +178,7 @@ pub fn equal_secrets[T](a: []Secret[T], b: []Secret[T]) -> Secret[T] {
 ///
 ///   let mut p: [15]Secret[u64] = [15]Secret[u64]{}
 ///   subtle.lookup(base_table[..], 15, i, &p[..])
-pub fn lookup[T](table: []Secret[T], width: size, i: Secret[size], out: mut []Secret[T]) {
+pub fn lookup[T](table: []Secret[T], width: int, i: Secret[int], out: mut []Secret[T]) {
     assert(width > 0 && out.len() == width && table.len() % width == 0, "lookup: out holds one row, and the table whole rows of it")
     for k in 0..width { out[k] = 0 }
     for r in 0..table.len() / width {

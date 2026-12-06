@@ -751,8 +751,8 @@ Each step stands alone, with its own test:
     for as long as the advertisement holds, which is what a network
     that drops UDP gets; `Client.http3` turns it off. A Config whose
     roots QUIC cannot read, a directory of them, or that carries a
-    client certificate, stays on TCP. `Client.open` stays on TCP too:
-    its body is read as it arrives, and HTTP/3's is whole. The client's
+    client certificate, stays on TCP. `Client.open` stayed on TCP
+    until step 11 streamed HTTP/3's bodies. The client's
     calls now use `random`, which a QUIC connection's IDs and handshake
     need. `net.Udp.send_to` now takes, of the addresses a name
     resolves to, the first of the socket's own family, where it took
@@ -786,6 +786,42 @@ each way, and aioquic speaks every one of them.
     over TCP; aioquic's HTTP/3 client sending a streamed POST and
     reading a streamed response, and the other way; curl where it has
     HTTP/3.
+
+    *Done.* `std/net/http3/body.dx`. `Body` reads one stream's DATA
+    frames as the caller reads, a frame a piece at a time, so neither
+    end holds a body whole and QUIC's stream window is the
+    back-pressure; it is an `io.Reader`, with `next`, `finished`,
+    `trailers` and, for a request's, `ended`. `ClientConn.open(req,
+    stop)` returns at the response's head with its Body, and `send` is
+    `open` read whole under `max_body`. A streaming request
+    (`http.streaming_request`) is sent from a task of the connection's,
+    each piece once the one before is written; a producer that fails
+    resets the request with H3_REQUEST_CANCELLED and fails the call. A
+    `StreamHandler` (`serve_streams`, `Server.serve_streams`,
+    `serve_stream_conn`) is given the request at its head and its Body;
+    a Handler's body is that Body read whole. A streaming response's
+    producer is given a stop that closes when the client stops the
+    stream, so a producer that waits hears it. A Body dropped before its
+    end stops its stream with H3_REQUEST_CANCELLED, and a response's
+    also resets what its request had left to send. `https.Client.open`
+    speaks HTTP/3 to an origin that advertised it, as `send` does, and
+    learns Alt-Svc as `send` does. Under them, `quic.Stream.split()`
+    makes a stream two halves, one that sends and one that reads, each
+    of which lets go of its own direction alone when dropped;
+    `on_drop(code)` says the code it does that with, `read_until(max,
+    stop)` gives up a read on a channel, and `SendStream.stopped()` is
+    a channel closed once the peer sent STOP_SENDING or the stream is
+    over. Tested by `std/net/http3/stream_test.dx`: http2's
+    stream_test and request_stream_test over HTTP/3, a body of 64 MiB
+    in pieces with the server never more than a few windows ahead of
+    its reader, a reader that takes one byte and drops the body, a
+    producer that waits stopped by the client, a message answered with
+    a message, a slow reader that holds only its stream, and a request
+    that ends short; by `TestHTTP3Interop`, where aioquic's client
+    sends a streamed POST a line at a time and reads each back before
+    sending the next, this client does the same against aioquic's
+    server, and curl reads a streamed body.
+
 12. **Session resumption.** The handshake's server sends a
     NewSessionTicket once the handshake is done: the resumption
     secret and the transport parameters 0-RTT needs, sealed with a

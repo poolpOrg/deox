@@ -1,5 +1,6 @@
 // std/fft's cases for bench/fft/run.py: in check mode, a few bins of
-// each, to compare with NumPy's; in bench mode, the best time of one
+// each, to compare with NumPy's, or SciPy's for the cosine and sine
+// transforms, which NumPy has not; in bench mode, the best time of one
 // transform over a budget of milliseconds. The inputs are residues, the
 // same numbers bench/fft/py/fft.py makes. A one-dimensional case
 // transforms with a plan made before the clock starts, as NumPy and
@@ -48,6 +49,18 @@ fn cases() -> List[(string, List[int])] {
     d.push(64)
     d.push(64)
     c.push(("complex3", d))
+    // The cosine and sine transforms (docs/fft.md, step 8): an odd
+    // DCT-IV takes the path of 2n.
+    for (name, n) in [
+        ("dct2", 4096),
+        ("dct2", 1048576),
+        ("dct4", 4096),
+        ("dct4", 4095),
+        ("dst2", 4096),
+    ] {
+        c.push((name, [int][n]))
+    }
+    c.push(("dct2n", [int][512, 512]))
     return c
 }
 
@@ -60,6 +73,8 @@ struct Input {
     t: tensor.Tensor[f64]
     cp: fft.Plan[f64]
     rp: fft.RealPlan[f64]
+    dp: fft.DctPlan[f64]
+    sp: fft.DstPlan[f64]
 }
 
 fn input(name: string, shape: []int) -> Input {
@@ -76,7 +91,9 @@ fn input(name: string, shape: []int) -> Input {
     let t = tensor.from[f64](rs[..], shape)
     let z = fft.of_parts(t.copy(), tensor.from_list[f64](ims, shape))
     let one = if name == "complex" || name == "real" { n } else { 1 }
-    return Input{ cs: cs, rs: rs, z: z, t: t, cp: fft.Plan[f64].new(one), rp: fft.RealPlan[f64].new(one) }
+    let trig = if name == "dct2" || name == "dct4" || name == "dst2" { n } else { 1 }
+    let kind = if name == "dct4" { fft.Kind.IV } else { fft.Kind.II }
+    return Input{ cs: cs, rs: rs, z: z, t: t, cp: fft.Plan[f64].new(one), rp: fft.RealPlan[f64].new(one), dp: fft.DctPlan[f64].new(trig, kind), sp: fft.DstPlan[f64].new(trig, kind) }
 }
 
 // The transform of a case, as (re, im) of every output.
@@ -99,6 +116,15 @@ fn once(name: string, shape: []int, inp: Input) -> (List[f64], List[f64]) {
             re.push(y.re)
             im.push(y.im)
         }
+    } else if name == "dct2" || name == "dct4" || name == "dst2" {
+        let mut ys = inp.rs
+        let mut scratch = List[f64].filled(inp.dp.scratch_len(), 0.0)
+        if name == "dst2" { inp.sp.forward_with(&ys[..], &scratch[..]) } else { inp.dp.forward_with(&ys[..], &scratch[..]) }
+        im = List[f64].filled(ys.len(), 0.0)
+        re = ys
+    } else if name == "dct2n" {
+        re = fft.dct_axes(inp.t, [int][0, 1][..], fft.Kind.II).into_list()
+        im = List[f64].filled(re.len(), 0.0)
     } else if name == "real2" {
         let fft.ComplexTensor{ re: zr, im: zi } = fft.forward_real_n(inp.t)
         re = zr.into_list()

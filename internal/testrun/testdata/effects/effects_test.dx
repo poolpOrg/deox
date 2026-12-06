@@ -28,7 +28,7 @@ fn keep(xs: mut List[int]) -> bool {
 }
 
 @test fn a_lying_builtin_aborts() {
-    let mut xs = List[int]()
+    let mut xs = [int][]
     fill(&xs)
 }
 

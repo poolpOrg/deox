@@ -80,7 +80,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
     let mut part1 = false
     // The code points Part 1 lists; every other one is its own normal
     // form in all four.
-    let mut listed = Set[u32]()
+    let mut listed = [u32]{}
     let mut number: size = 0
     for raw in strings.lines(file) {
         number += 1
@@ -93,7 +93,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         if strings.trim_space(line).len() == 0 { continue }
         let cols = strings.split(line, ";")
         assert(cols.len() >= 5, f"line {number}: fewer than five columns")
-        let mut c = List[string]()
+        let mut c = [string][]
         for k in 0..5 { c.push(text_of(cols[k as size])) }
         if part1 {
             let (r, _) = unicode.decode_rune(c[0], 0)
@@ -146,7 +146,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         let line = halves[0]
         if strings.trim_space(line).len() == 0 { continue }
         let mut sb = ""
-        let mut want = List[string]()
+        let mut want = [string][]
         let mut cluster = ""
         let mut it = strings.fields(line)
         while let Some(w) = it.next() {

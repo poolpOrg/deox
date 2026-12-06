@@ -551,10 +551,10 @@ pub struct File {
 pub fn File.empty() -> File {
     return File{
         name: "",
-        attrs: List[Attr](),
-        decls: List[Decl](),
+        attrs: [Attr][],
+        decls: [Decl][],
         script: false,
-        stmts: List[Stmt](),
+        stmts: [Stmt][],
     }
 }
 
@@ -630,8 +630,8 @@ pub fn Attr.empty() -> Attr {
     return Attr{
         at: Pos{ line: 0, col: 0, offset: 0 },
         name: "",
-        args: List[Expr](),
-        arg_names: List[string](),
+        args: [Expr][],
+        arg_names: [string][],
     }
 }
 
@@ -786,7 +786,7 @@ pub struct ValueDecl {
 pub fn ValueDecl.empty() -> ValueDecl {
     return ValueDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         mutable: false,
         const: false,
@@ -933,7 +933,7 @@ pub fn TypeParam.empty() -> TypeParam {
     return TypeParam{
         at: Pos{ line: 0, col: 0, offset: 0 },
         name: "",
-        bounds: List[Type](),
+        bounds: [Type][],
     }
 }
 
@@ -982,7 +982,7 @@ pub fn Constraint.empty() -> Constraint {
     return Constraint{
         at: Pos{ line: 0, col: 0, offset: 0 },
         left: None,
-        bounds: List[Type](),
+        bounds: [Type][],
         equal: None,
     }
 }
@@ -1054,22 +1054,22 @@ pub struct FuncDecl {
 pub fn FuncDecl.empty() -> FuncDecl {
     return FuncDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         extern_: "",
         receiver: None,
         owner: None,
         name: "",
-        type_params: List[TypeParam](),
+        type_params: [TypeParam][],
         params_at: Pos{ line: 0, col: 0, offset: 0 },
-        params: List[Param](),
+        params: [Param][],
         variadic: false,
         params_end: Pos{ line: 0, col: 0, offset: 0 },
         result: None,
         result_borrow: false,
         result_mut: false,
         from: "",
-        where: List[Constraint](),
+        where: [Constraint][],
         body: None,
     }
 }
@@ -1196,7 +1196,7 @@ pub struct Field {
 pub fn Field.empty() -> Field {
     return Field{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         mut_: false,
         name: "",
@@ -1260,12 +1260,12 @@ pub struct StructDecl {
 pub fn StructDecl.empty() -> StructDecl {
     return StructDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         name: "",
-        type_params: List[TypeParam](),
-        implements: List[Type](),
-        fields: List[Field](),
+        type_params: [TypeParam][],
+        implements: [Type][],
+        fields: [Field][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -1355,9 +1355,9 @@ pub struct Variant {
 pub fn Variant.empty() -> Variant {
     return Variant{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         name: "",
-        fields: List[Field](),
+        fields: [Field][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -1421,11 +1421,11 @@ pub struct EnumDecl {
 pub fn EnumDecl.empty() -> EnumDecl {
     return EnumDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         name: "",
-        type_params: List[TypeParam](),
-        variants: List[Variant](),
+        type_params: [TypeParam][],
+        variants: [Variant][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -1507,12 +1507,12 @@ pub struct InterfaceDecl {
 pub fn InterfaceDecl.empty() -> InterfaceDecl {
     return InterfaceDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         name: "",
-        type_params: List[TypeParam](),
-        assoc_types: List[string](),
-        methods: List[FuncDecl](),
+        type_params: [TypeParam][],
+        assoc_types: [string][],
+        methods: [FuncDecl][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -1602,10 +1602,10 @@ pub struct TypeDecl {
 pub fn TypeDecl.empty() -> TypeDecl {
     return TypeDecl{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         pub_: false,
         name: "",
-        type_params: List[TypeParam](),
+        type_params: [TypeParam][],
         type: None,
     }
 }
@@ -1728,7 +1728,7 @@ pub struct UnitName {
 pub fn UnitName.empty() -> UnitName {
     return UnitName{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        path: List[string](),
+        path: [string][],
     }
 }
 
@@ -2094,8 +2094,8 @@ pub struct NamedType {
 pub fn NamedType.empty() -> NamedType {
     return NamedType{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        path: List[string](),
-        args: List[Type](),
+        path: [string][],
+        args: [Type][],
         unit: None,
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
@@ -2290,7 +2290,7 @@ pub struct TupleType {
 pub fn TupleType.empty() -> TupleType {
     return TupleType{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        elems: List[Type](),
+        elems: [Type][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -2478,9 +2478,9 @@ pub struct FuncType {
 pub fn FuncType.empty() -> FuncType {
     return FuncType{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         extern_: "",
-        params: List[Param](),
+        params: [Param][],
         variadic: false,
         params_end: Pos{ line: 0, col: 0, offset: 0 },
         result: None,
@@ -2688,7 +2688,7 @@ pub struct Block {
 pub fn Block.empty() -> Block {
     return Block{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        stmts: List[Stmt](),
+        stmts: [Stmt][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -3193,7 +3193,7 @@ pub struct ForStmt {
 pub fn ForStmt.empty() -> ForStmt {
     return ForStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         pattern: None,
@@ -3275,7 +3275,7 @@ pub struct WhileStmt {
 pub fn WhileStmt.empty() -> WhileStmt {
     return WhileStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         let_: None,
@@ -3357,7 +3357,7 @@ pub struct LoopStmt {
 pub fn LoopStmt.empty() -> LoopStmt {
     return LoopStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        attrs: List[Attr](),
+        attrs: [Attr][],
         label: "",
         label_at: Pos{ line: 0, col: 0, offset: 0 },
         body: None,
@@ -3554,7 +3554,7 @@ pub struct WithStmt {
 pub fn WithStmt.empty() -> WithStmt {
     return WithStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        bindings: List[WithBinding](),
+        bindings: [WithBinding][],
         body: None,
     }
 }
@@ -3652,7 +3652,7 @@ pub struct AsmStmt {
 pub fn AsmStmt.empty() -> AsmStmt {
     return AsmStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        blocks: List[AsmBlock](),
+        blocks: [AsmBlock][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -3705,7 +3705,7 @@ pub fn AsmBlock.empty() -> AsmBlock {
     return AsmBlock{
         at: Pos{ line: 0, col: 0, offset: 0 },
         arch: "",
-        items: List[AsmItem](),
+        items: [AsmItem][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -3811,8 +3811,8 @@ pub fn AsmItem.empty() -> AsmItem {
         reg: None,
         x: None,
         out: None,
-        regs: List[BasicLit](),
-        opts: List[AsmWord](),
+        regs: [BasicLit][],
+        opts: [AsmWord][],
     }
 }
 
@@ -3915,7 +3915,7 @@ pub fn SelectCase.empty() -> SelectCase {
         bind: None,
         recv: None,
         send: None,
-        body: List[Stmt](),
+        body: [Stmt][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -3979,7 +3979,7 @@ pub struct SelectStmt {
 pub fn SelectStmt.empty() -> SelectStmt {
     return SelectStmt{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        cases: List[SelectCase](),
+        cases: [SelectCase][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -4161,7 +4161,7 @@ pub struct FString {
 pub fn FString.empty() -> FString {
     return FString{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        parts: List[FStringPart](),
+        parts: [FStringPart][],
     }
 }
 
@@ -4277,7 +4277,7 @@ pub fn CmdLit.empty() -> CmdLit {
         recv: None,
         at: Pos{ line: 0, col: 0, offset: 0 },
         raw: "",
-        parts: List[CmdPart](),
+        parts: [CmdPart][],
         end: Pos{ line: 0, col: 0, offset: 0 },
         call: None,
     }
@@ -4553,10 +4553,10 @@ pub fn CallExpr.empty() -> CallExpr {
     return CallExpr{
         at: Pos{ line: 0, col: 0, offset: 0 },
         fun: None,
-        args: List[Arg](),
+        args: [Arg][],
         end: Pos{ line: 0, col: 0, offset: 0 },
         as: false,
-        defaults: List[Expr](),
+        defaults: [Expr][],
     }
 }
 
@@ -4627,7 +4627,7 @@ pub fn IndexExpr.empty() -> IndexExpr {
     return IndexExpr{
         at: Pos{ line: 0, col: 0, offset: 0 },
         x: None,
-        index: List[Expr](),
+        index: [Expr][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -4777,7 +4777,7 @@ pub fn StructLit.empty() -> StructLit {
     return StructLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
         type: None,
-        fields: List[FieldInit](),
+        fields: [FieldInit][],
         fill: None,
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
@@ -4840,7 +4840,7 @@ pub struct TupleLit {
 pub fn TupleLit.empty() -> TupleLit {
     return TupleLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        elems: List[Expr](),
+        elems: [Expr][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -4893,7 +4893,7 @@ pub fn ArrayLit.empty() -> ArrayLit {
     return ArrayLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
         type: None,
-        elems: List[Expr](),
+        elems: [Expr][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -4957,9 +4957,9 @@ pub fn CollectionLit.empty() -> CollectionLit {
     return CollectionLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
         kind: 0,
-        types: List[Type](),
-        elems: List[Expr](),
-        values: List[Expr](),
+        types: [Type][],
+        elems: [Expr][],
+        values: [Expr][],
         open: Pos{ line: 0, col: 0, offset: 0 },
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
@@ -5082,7 +5082,7 @@ pub struct FuncLit {
 pub fn FuncLit.empty() -> FuncLit {
     return FuncLit{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        params: List[Param](),
+        params: [Param][],
         params_end: Pos{ line: 0, col: 0, offset: 0 },
         result: None,
         body: None,
@@ -5256,7 +5256,7 @@ pub fn MatchExpr.empty() -> MatchExpr {
         type: false,
         param: false,
         subject: None,
-        arms: List[MatchArm](),
+        arms: [MatchArm][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -5720,7 +5720,7 @@ pub struct TypePat {
 pub fn TypePat.empty() -> TypePat {
     return TypePat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        types: List[Type](),
+        types: [Type][],
     }
 }
 
@@ -5811,7 +5811,7 @@ pub struct BoundSet {
 pub fn BoundSet.empty() -> BoundSet {
     return BoundSet{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        alts: List[List[Type]](),
+        alts: [List[Type]][],
     }
 }
 
@@ -5869,7 +5869,7 @@ pub fn BoundParam.empty() -> BoundParam {
     return BoundParam{
         at: Pos{ line: 0, col: 0, offset: 0 },
         name: "",
-        bounds: List[Type](),
+        bounds: [Type][],
     }
 }
 
@@ -6059,7 +6059,7 @@ pub struct TuplePat {
 pub fn TuplePat.empty() -> TuplePat {
     return TuplePat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        elems: List[Pattern](),
+        elems: [Pattern][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -6114,8 +6114,8 @@ pub struct VariantPat {
 pub fn VariantPat.empty() -> VariantPat {
     return VariantPat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        path: List[string](),
-        args: List[Pattern](),
+        path: [string][],
+        args: [Pattern][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -6177,8 +6177,8 @@ pub struct StructPat {
 pub fn StructPat.empty() -> StructPat {
     return StructPat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        path: List[string](),
-        fields: List[FieldPat](),
+        path: [string][],
+        fields: [FieldPat][],
         end: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -6281,7 +6281,7 @@ pub struct OrPat {
 pub fn OrPat.empty() -> OrPat {
     return OrPat{
         at: Pos{ line: 0, col: 0, offset: 0 },
-        alts: List[Pattern](),
+        alts: [Pattern][],
     }
 }
 

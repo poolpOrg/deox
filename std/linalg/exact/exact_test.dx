@@ -6,13 +6,13 @@ import "tensor"
 fn q(n: int) -> rational.Rational { return rational.from_int(n) }
 
 fn qm(rows: int, cols: int, es: []int) -> Matrix[rational.Rational] {
-    let mut v = List[rational.Rational]()
+    let mut v = [rational.Rational][]
     for e in es { v.push(q(e)) }
     return from_list(rows, cols, v)
 }
 
 fn gf7(rows: int, cols: int, es: []u64) -> Matrix[ntheory.Mod[7]] {
-    let mut v = List[ntheory.Mod[7]]()
+    let mut v = [ntheory.Mod[7]][]
     for e in es { v.push(ntheory.of[7](e)) }
     return from_list(rows, cols, v)
 }
@@ -27,11 +27,11 @@ fn gf7(rows: int, cols: int, es: []u64) -> Matrix[ntheory.Mod[7]] {
     assert(f"{identity[int](2)}" == "[[1, 0], [0, 1]]", "identity")
     assert(f"{diagonal[int]([2, 3])}" == "[[2, 0], [0, 3]]", "diagonal")
     assert(f"{zeros[int](0, 0)}" == "[]" && f"{zeros[int](2, 0)}" == "[[], []]", "empty")
-    let mut rs = List[List[int]]()
-    let mut r0 = List[int]()
+    let mut rs = [List[int]][]
+    let mut r0 = [int][]
     r0.push(1)
     r0.push(2)
-    let mut r1 = List[int]()
+    let mut r1 = [int][]
     r1.push(3)
     r1.push(4)
     rs.push(r0)
@@ -87,7 +87,7 @@ fn gf7(rows: int, cols: int, es: []u64) -> Matrix[ntheory.Mod[7]] {
 
 /// The Hilbert matrix of order n, 1 / (i + j + 1).
 fn hilbert(n: int) -> Matrix[rational.Rational] {
-    let mut v = List[rational.Rational]()
+    let mut v = [rational.Rational][]
     for i in 0..n {
         for j in 0..n { v.push(q(1) / q((i + j + 1) as int)) }
     }

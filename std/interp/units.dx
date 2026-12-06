@@ -71,7 +71,7 @@ pub fn (p: PiecewiseIn[X, Y]) integral(a: f64[X], b: f64[X]) -> f64[Y * X] {
 
 /// The xs where it is 0.
 pub fn (p: PiecewiseIn[X, Y]) roots() -> List[f64[X]] {
-    let mut out = List[f64[X]]()
+    let mut out = [f64[X]][]
     for r in p.inner.roots() { out.push(r as f64[X]) }
     return out
 }

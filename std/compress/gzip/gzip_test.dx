@@ -71,7 +71,7 @@ fn refused(data: string) -> string {
 @test fn round_trips() -> ()! {
     let mut every = ""
     for b in 0..256 { every.push_byte(b as u8) }
-    let mut inputs = List[string]()
+    let mut inputs = [string][]
     inputs.push("")
     inputs.push("x")
     inputs.push(strings.repeat("run ", 50000))

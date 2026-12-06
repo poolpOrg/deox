@@ -6,7 +6,7 @@
 // machine that has them all.
 import "encoding/binary"
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -16,7 +16,7 @@ fn noise(seed: u64, n: size) -> string {
     return sb
 }
 
-fn agree(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size) {
+fn agree(st: [16]Secret[u32], counter: u64, data: string, at: int, n: int) {
     let mut fast = [1024]u8{}
     let mut slow = [1024]u8{}
     xor_group(st, counter, data, at, n, &fast[..], true)
@@ -29,8 +29,8 @@ fn agree(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size) {
 @test fn paths_agree_on_every_group() {
     let st = state(noise(1, 32), 0, noise(2, 12), 0)
     let data = noise(3, 1100)
-    let ats: [3]size = [0, 1, 7]
-    for n in 1..17 as size {
+    let ats: [3]int = [0, 1, 7]
+    for n in 1..17 as int {
         let counters: [3]u64 = [0, 1, (1 << 32) - n as u64]
         for at in ats {
             for counter in counters { agree(st, counter, data, at, n) }
@@ -53,7 +53,7 @@ fn agree(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size) {
 // key, nonce and counter 1, from zeros.
 @test fn a_group_is_the_block_function() {
     let mut key = ""
-    for i in 0..32 as size { key.push_byte(u8.truncate(i)) }
+    for i in 0..32 as int { key.push_byte(u8.truncate(i)) }
     let nonce = "\x00\x00\x00\x09\x00\x00\x00\x4a\x00\x00\x00\x00"
     let st = state(key, 0, nonce, 0)
     let zeros = strings_of_zeros(1024)
@@ -77,10 +77,10 @@ fn agree(st: [16]Secret[u32], counter: u64, data: string, at: size, n: size) {
         0x71,
         0xc4,
     ]
-    for i in 0..16 as size { assert(blk[i] == want[i], "the first block is RFC 8439's") }
+    for i in 0..16 as int { assert(blk[i] == want[i], "the first block is RFC 8439's") }
 }
 
-fn strings_of_zeros(n: size) -> string {
+fn strings_of_zeros(n: int) -> string {
     let mut sb = ""
     for _ in 0..n { sb.push_byte(0) }
     return sb

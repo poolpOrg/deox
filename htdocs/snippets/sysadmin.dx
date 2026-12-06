@@ -7,7 +7,7 @@ import "os"
 import "os/process"
 
 fn head() -> string! {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("rev-parse")
     args.push("--short")
     args.push("HEAD")
@@ -34,7 +34,7 @@ fn unpack(path: string) -> ()! {
 // journalctl -u app | grep -c ERROR > count.txt, with no shell: a stage
 // that fails is the error, its status and its last line of stderr.
 fn errors_today() -> ()! {
-    let mut stages = List[process.Command]()
+    let mut stages = [process.Command][]
     stages.push(process.command("journalctl", argv(["-u", "app", "--since", "today"])))
     let mut grep = process.command("grep", argv(["-c", "ERROR"]))
     grep.stdout = process.Stream.File("count.txt")
@@ -44,7 +44,7 @@ fn errors_today() -> ()! {
 }
 
 fn argv(xs: []string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for x in xs {
         out.push(x.copy())
     }
@@ -75,7 +75,7 @@ fn server(path: string) -> Server! {
 // The kind of each document of a manifest, as kubectl apply reads them.
 // YAML 1.2's core schema: yes, on and NO are strings, not booleans.
 fn kinds(text: string) -> List[string]! {
-    let mut out = List[string]()
+    let mut out = [string][]
     for doc in yaml.parse_all(text)? {
         match doc.get("kind") {
             Some(k) => out.push(k.as_string() or "?")

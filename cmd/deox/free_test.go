@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"debug/elf"
 	"encoding/binary"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -181,9 +183,11 @@ func TestFreestanding(t *testing.T) {
 					buildErrs = errs
 					if re := noAtomicInsns[c.name]; re != nil {
 						// No instruction of the atomics the core lacks.
-						objdump := "riscv64-unknown-elf-objdump"
-						if p, err := exec.LookPath("llvm-objdump"); err == nil {
-							objdump = p
+						// A skip, not a log: scripts/test.sh fails the
+						// driver job on a skip it does not list.
+						objdump := objdumpFor(arch)
+						if objdump == "" {
+							t.Skipf("no objdump for %s to look for the atomics %s lacks", arch, c.name)
 						}
 						dis, err := exec.Command(objdump, "-d", obj).Output()
 						if err != nil {
@@ -311,6 +315,35 @@ func wasmReady(t *testing.T) {
 	}
 }
 
+// llvmObjdump is the path of llvm-objdump, or of the newest
+// llvm-objdump-N where only the versioned name is installed, as on
+// GitHub's Ubuntu runners with the llvm-20 package; "" without either.
+func llvmObjdump() string {
+	if p, err := exec.LookPath("llvm-objdump"); err == nil {
+		return p
+	}
+	for v := 30; v >= 14; v-- {
+		if p, err := exec.LookPath("llvm-objdump-" + strconv.Itoa(v)); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// objdumpFor is a disassembler for objects of arch: llvm-objdump,
+// else the bare-metal binutils' of the architecture, which
+// TestFreestanding's 32-bit cases install for libgcc; "" without
+// either.
+func objdumpFor(arch string) string {
+	if p := llvmObjdump(); p != "" {
+		return p
+	}
+	if p, err := exec.LookPath(map[string]string{"arm": "arm-none-eabi-objdump", "riscv32": "riscv64-unknown-elf-objdump"}[arch]); err == nil {
+		return p
+	}
+	return ""
+}
+
 // noAtomicInsns are the atomic instructions a chip or core lacks, which
 // its objects must not hold: the ESP32-C3's rv32imc has no A extension
 // (AMO, LR, SC), the Cortex-M0+'s ARMv6-M no exclusive access.
@@ -364,7 +397,7 @@ func TestRV32Atomics(t *testing.T) {
 					t.Fatalf("deox build -target %s: exit %d\n%s%s", isa.target, code, out, errs)
 				}
 				if isa.name == "esp32c3" {
-					if p, err := exec.LookPath("llvm-objdump"); err == nil {
+					if p := objdumpFor("riscv32"); p != "" {
 						dis, err := exec.Command(p, "-d", obj).Output()
 						if err != nil {
 							t.Fatal(err)
@@ -436,9 +469,9 @@ func TestArmAtomics(t *testing.T) {
 					t.Fatalf("deox build -target %s: exit %d\n%s%s", core.target, code, out, errs)
 				}
 				if re := noAtomicInsns[core.name]; re != nil {
-					p, err := exec.LookPath("llvm-objdump")
-					if err != nil {
-						t.Skip("no llvm-objdump")
+					p := objdumpFor("arm")
+					if p == "" {
+						t.Skip("no objdump for arm")
 					}
 					dis, err := exec.Command(p, "-d", obj).Output()
 					if err != nil {
@@ -1212,7 +1245,7 @@ func TestLoop32(t *testing.T) {
 			t.Fatalf("deox build -target none/%s: exit %d\n%s%s", arch, code, out, errs)
 		}
 		for _, fn := range []string{"sum_size", "sum_u32"} {
-			out, err := exec.Command("llvm-objdump", "-d", "--no-show-raw-insn", "--disassemble-symbols="+fn, obj).Output()
+			out, err := exec.Command(cmp.Or(llvmObjdump(), "llvm-objdump"), "-d", "--no-show-raw-insn", "--disassemble-symbols="+fn, obj).Output()
 			if err != nil {
 				t.Logf("no llvm-objdump to count %s's instructions: %v", fn, err)
 				break

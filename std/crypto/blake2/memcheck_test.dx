@@ -4,7 +4,7 @@ import "internal/ct"
 
 @test fn memcheck_digests() {
     for n in [0, 1, 64, 65, 128, 129, 300] {
-        let msg = ct.bytes(3, n as size)
+        let msg = ct.bytes(3, n as int)
         let key = ct.bytes(1, 32)
         ct.poison(msg)
         ct.poison(key)

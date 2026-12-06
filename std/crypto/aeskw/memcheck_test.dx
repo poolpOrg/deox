@@ -6,8 +6,8 @@ import "internal/ct"
 @test fn memcheck_wrap_and_unwrap() {
     for k in [16, 24, 32] {
         for n in [1, 7, 8, 16, 20, 32] {
-            let kek = ct.bytes(1, k as size)
-            let secret = ct.bytes(2, n as size)
+            let kek = ct.bytes(1, k as int)
+            let secret = ct.bytes(2, n as int)
             ct.poison(kek)
             ct.poison(secret)
             let p = wrap_pad(kek, secret) or panic("wrap_pad")

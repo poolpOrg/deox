@@ -46,13 +46,13 @@ import "crypto/subtle"
 
 /// The size in bytes of a secret, of a public key and of a shared
 /// secret.
-pub let key_size: size = 32
+pub let key_size: int = 32
 
 /// What can be wrong with a key.
 pub enum Error {
     /// A secret or a public key is not 32 bytes long; `got` is its
     /// length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The shared secret is all zeros: the peer's public key is a
     /// point of low order, not a key.
     LowOrder
@@ -78,7 +78,7 @@ pub fn (e: Error) message() -> string {
 fn array(s: string) -> [32]Secret[u8]! {
     if s.len() != key_size { return Err(KeyLength(got: s.len())) }
     let mut out = [32]Secret[u8]{}
-    for i in 0..32 as size { out[i] = s[i] }
+    for i in 0..32 as int { out[i] = s[i] }
     return Ok(out)
 }
 
@@ -86,7 +86,7 @@ fn array(s: string) -> [32]Secret[u8]! {
 // is the caller's to keep.
 fn text(b: [32]Secret[u8]) -> string {
     let mut sb = ""
-    for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
+    for i in 0..32 as int { sb.push_byte(declassify(b[i])) }
     return sb
 }
 

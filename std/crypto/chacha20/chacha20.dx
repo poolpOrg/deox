@@ -54,22 +54,22 @@ import "encoding/binary"
 import "strings"
 
 /// The size of a key in bytes.
-pub let key_size: size = 32
+pub let key_size: int = 32
 /// The size of a nonce in bytes.
-pub let nonce_size: size = 12
+pub let nonce_size: int = 12
 /// The size in bytes of the longer nonce of XChaCha20, that `new_x` and
 /// `xor_x` take.
-pub let nonce_size_x: size = 24
+pub let nonce_size_x: int = 24
 /// The size in bytes of a block of the keystream.
-pub let block_size: size = 64
+pub let block_size: int = 64
 
 /// What can be wrong with a call.
 pub enum Error {
     /// The key is not 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The nonce does not have the length the function takes; `got` is
     /// its length.
-    NonceLength(got: size)
+    NonceLength(got: int)
     /// The data would pass the last of the 2^32 blocks of keystream
     /// that one key and nonce give.
     CounterOverflow
@@ -104,7 +104,7 @@ pub struct Cipher {
     next: u64
     // The block generated last, and how many of its bytes are used.
     ks: [16]Secret[u32]
-    used: size
+    used: int
 }
 
 /// A cipher under a 32-byte key and a 12-byte nonce, whose keystream
@@ -170,8 +170,8 @@ pub fn hchacha20(key: string, nonce: string) -> string! {
     chacha.rounds(&s)
     // The first and the last row, without the addition of the state.
     let mut out = ""
-    for i in 0..4 as size { push_word(&out, s[i]) }
-    for i in 12..16 as size { push_word(&out, s[i]) }
+    for i in 0..4 as int { push_word(&out, s[i]) }
+    for i in 12..16 as int { push_word(&out, s[i]) }
     return Ok(out)
 }
 
@@ -206,7 +206,7 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> string! {
     let n = data.len()
     if n as u64 > c.left() { return Err(CounterOverflow) }
     let mut out = ""
-    let mut at: size = 0
+    let mut at: int = 0
     // What is left of the block in hand.
     while c.used < block_size && at < n {
         out.push_byte(declassify(data[at] ^ u8.truncate(c.ks[c.used / 4] >> (8 * (c.used % 4)) as u32)))
@@ -240,7 +240,7 @@ fn (c: mut Cipher) xor_lanes(data: string, lanes: bool) -> string! {
 /// The next n bytes of the keystream themselves, which is `xor` of n
 /// zero bytes.
 @noblock
-pub fn (c: mut Cipher) keystream(n: size) -> string! {
+pub fn (c: mut Cipher) keystream(n: int) -> string! {
     return c.xor(strings.repeat("\x00", n))
 }
 

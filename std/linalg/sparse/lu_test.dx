@@ -26,7 +26,7 @@ fn residual(a: Csr[f64], x: []f64, b: []f64) -> f64 {
 }
 
 fn ramp(n: int) -> List[f64] {
-    let mut b = List[f64]()
+    let mut b = [f64][]
     for i in 0..n { b.push(((i * 7) % 11) as f64 - 5.0) }
     return b
 }
@@ -183,7 +183,7 @@ fn (r: Rod) apply(x: []f64, y: mut []f64) {
 
 fn is_permutation(p: []int, n: int) -> bool {
     if p.len() != n { return false }
-    let mut seen = List[bool]()
+    let mut seen = [bool][]
     for _ in 0..n { seen.push(false) }
     for k in p {
         if k >= n || seen[k] { return false }

@@ -39,7 +39,7 @@ fn lanes_mul_avx2(a: Simd[Secret[u64], 4], b: Simd[Secret[u64], 4]) -> Simd[Secr
 }
 
 @cpu("avx2") @inline @nopanic
-fn ct_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], i: size, j: size, z: Simd[u64, 4]) {
+fn ct_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], i: int, j: int, z: Simd[u64, 4]) {
     if i < 0 || i >= 32 || j < 0 || j >= 32 { return }
     let te = lanes_mul_avx2(e[j], z)
     let ae = e[i]
@@ -52,7 +52,7 @@ fn ct_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 
 }
 
 @cpu("avx2") @inline @nopanic
-fn gs_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], i: size, j: size, z: Simd[u64, 4]) {
+fn gs_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], i: int, j: int, z: Simd[u64, 4]) {
     if i < 0 || i >= 32 || j < 0 || j >= 32 { return }
     let ae = e[i]
     let be = e[j]
@@ -66,22 +66,22 @@ fn gs_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 
 
 @cpu("avx2") @inline @nopanic
 fn ntt_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4]) {
-    for level in 0..5 as size {
-        let d = (16 as size) >> level
-        let blocks = (1 as size) << level
+    for level in 0..5 as int {
+        let d = (16 as int) >> level
+        let blocks = (1 as int) << level
         for b in 0..blocks {
-            let z = Simd[u64, 4].splat(zetas[size.wrapping_add(blocks, b) & 255] as u64)
-            let start = size.wrapping_mul(b, d << 1)
+            let z = Simd[u64, 4].splat(zetas[int.wrapping_add(blocks, b) & 255] as u64)
+            let start = int.wrapping_mul(b, d << 1)
             for i in 0..d {
-                let g = size.wrapping_add(start, i)
-                ct_groups_avx2(&e, &o, g, size.wrapping_add(g, d), z)
+                let g = int.wrapping_add(start, i)
+                ct_groups_avx2(&e, &o, g, int.wrapping_add(g, d), z)
             }
         }
     }
-    for g in 0..32 as size {
+    for g in 0..32 as int {
         let l = e[g].shuffle_with(o[g], [0, 1, 4, 5])
         let h = e[g].shuffle_with(o[g], [2, 3, 6, 7])
-        let th = lanes_mul_avx2(h, Simd[u64, 4].splat(zetas[size.wrapping_add(32, g) & 255] as u64))
+        let th = lanes_mul_avx2(h, Simd[u64, 4].splat(zetas[int.wrapping_add(32, g) & 255] as u64))
         let l1 = lanes_add(l, th)
         let h1 = lanes_sub(l, th)
         let x = l1.shuffle_with(h1, [0, 2, 4, 6])
@@ -99,7 +99,7 @@ fn ntt_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64],
 
 @cpu("avx2") @inline @nopanic
 fn inverse_ntt_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4]) {
-    for g in 0..32 as size {
+    for g in 0..32 as int {
         let p = lanes_add(e[g], o[g])
         let q = lanes_mul_avx2(vsub(vadd(o[g], Simd[u64, 4].splat(8380417)), e[g]), zetas_inv1[g])
         let x = p.shuffle_with(q, [0, 4, 2, 6])
@@ -109,24 +109,24 @@ fn inverse_ntt_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secr
         let l = x1.shuffle_with(y1, [0, 4, 1, 5])
         let h = x1.shuffle_with(y1, [2, 6, 3, 7])
         let l1 = lanes_add(l, h)
-        let h1 = lanes_mul_avx2(vsub(vadd(h, Simd[u64, 4].splat(8380417)), l), Simd[u64, 4].splat(zetas[size.wrapping_sub(63, g) & 255] as u64))
+        let h1 = lanes_mul_avx2(vsub(vadd(h, Simd[u64, 4].splat(8380417)), l), Simd[u64, 4].splat(zetas[int.wrapping_sub(63, g) & 255] as u64))
         e[g] = l1.shuffle_with(h1, [0, 1, 4, 5])
         o[g] = l1.shuffle_with(h1, [2, 3, 6, 7])
     }
-    for level in 0..5 as size {
-        let d = (1 as size) << level
-        let blocks = (16 as size) >> level
+    for level in 0..5 as int {
+        let d = (1 as int) << level
+        let blocks = (16 as int) >> level
         for b in 0..blocks {
             // The factors run down from 31 at length 8 to 1 at 128.
-            let z = Simd[u64, 4].splat(zetas[size.wrapping_sub(size.wrapping_sub(blocks << 1, 1), b) & 255] as u64)
-            let start = size.wrapping_mul(b, d << 1)
+            let z = Simd[u64, 4].splat(zetas[int.wrapping_sub(int.wrapping_sub(blocks << 1, 1), b) & 255] as u64)
+            let start = int.wrapping_mul(b, d << 1)
             for i in 0..d {
-                let g = size.wrapping_add(start, i)
-                gs_groups_avx2(&e, &o, g, size.wrapping_add(g, d), z)
+                let g = int.wrapping_add(start, i)
+                gs_groups_avx2(&e, &o, g, int.wrapping_add(g, d), z)
             }
         }
     }
-    for g in 0..32 as size {
+    for g in 0..32 as int {
         e[g] = lanes_mul_avx2(e[g], Simd[u64, 4].splat(inverse_degree as u64))
         o[g] = lanes_mul_avx2(o[g], Simd[u64, 4].splat(inverse_degree as u64))
     }
@@ -134,7 +134,7 @@ fn inverse_ntt_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secr
 
 @cpu("avx2") @inline @nopanic
 fn mul_acc_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], ae: [32]Simd[Secret[u64], 4], ao: [32]Simd[Secret[u64], 4], be: [32]Simd[Secret[u64], 4], bo: [32]Simd[Secret[u64], 4]) {
-    for g in 0..32 as size {
+    for g in 0..32 as int {
         e[g] = lanes_add(e[g], lanes_mul_avx2(ae[g], be[g]))
         o[g] = lanes_add(o[g], lanes_mul_avx2(ao[g], bo[g]))
     }
@@ -142,7 +142,7 @@ fn mul_acc_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u
 
 @cpu("avx2") @inline @nopanic
 fn product_groups_avx2(e: mut [32]Simd[Secret[u64], 4], o: mut [32]Simd[Secret[u64], 4], be: [32]Simd[Secret[u64], 4], bo: [32]Simd[Secret[u64], 4]) {
-    for g in 0..32 as size {
+    for g in 0..32 as int {
         e[g] = lanes_mul_avx2(e[g], be[g])
         o[g] = lanes_mul_avx2(o[g], bo[g])
     }

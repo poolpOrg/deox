@@ -48,7 +48,7 @@ fn md_of(name: string) -> *EVP_MD {
     return digest(name) or panic(f"libcrypto has no {name}")
 }
 
-fn out_buf(n: size) -> Buf {
+fn out_buf(n: int) -> Buf {
     return buf(n) or panic("out of memory")
 }
 
@@ -56,7 +56,7 @@ fn out_buf(n: size) -> Buf {
 fn halves(data: string) -> (string, string) {
     if data.len() == 0 { return ("", "") }
     let rest = data[1..]
-    let n = data[0] as size % (rest.len() + 1)
+    let n = data[0] as int % (rest.len() + 1)
     return (rest[..n].copy(), rest[n..].copy())
 }
 
@@ -71,7 +71,7 @@ fn lib_digest(name: string, data: string) -> string {
         if EVP_Digest(ffi.string_data(data), data.len() as ffi.c_size_t, b.p, &n, md_of(name), nil) != 1 as ffi.c_int {
             panic(f"libcrypto's {name} failed")
         }
-        return ffi.string_from(b.p, n as size)
+        return ffi.string_from(b.p, n as int)
     }
 }
 
@@ -96,7 +96,7 @@ fn lib_hmac(name: string, key: string, msg: string) -> string {
         if HMAC(md_of(name), ffi.string_data(key), key.len() as ffi.c_int, ffi.string_data(msg), msg.len() as ffi.c_size_t, b.p, &n) == nil {
             panic(f"libcrypto's HMAC over {name} failed")
         }
-        return ffi.string_from(b.p, n as size)
+        return ffi.string_from(b.p, n as int)
     }
 }
 
@@ -110,7 +110,7 @@ fn lib_hmac(name: string, key: string, msg: string) -> string {
     differ("HMAC-SHA3-256", hmac.sum(sha3.hash, key, msg), lib_hmac("SHA3-256", key, msg))
 }
 
-fn lib_hkdf(name: string, ikm: string, salt: string, info: string, n: size) -> string {
+fn lib_hkdf(name: string, ikm: string, salt: string, info: string, n: int) -> string {
     let b = out_buf(n)
     unsafe {
         let ctx = EVP_PKEY_CTX_new_id(nid_hkdf, nil)
@@ -124,7 +124,7 @@ fn lib_hkdf(name: string, ikm: string, salt: string, info: string, n: size) -> s
             EVP_PKEY_derive(ctx, b.p, &len) == 1 as ffi.c_int
         EVP_PKEY_CTX_free(ctx)
         if !ok { panic(f"libcrypto's HKDF over {name} failed") }
-        return ffi.string_from(b.p, len as size)
+        return ffi.string_from(b.p, len as int)
     }
 }
 
@@ -132,7 +132,7 @@ fn lib_hkdf(name: string, ikm: string, salt: string, info: string, n: size) -> s
 // salt and the info, cut where the input says.
 @fuzz fn hkdf_agrees(data: string) {
     if data.len() < 2 { return }
-    let n = data[0] as size % 160 + 1
+    let n = data[0] as int % 160 + 1
     let (ikm, rest) = halves(data[1..])
     let (salt, info) = halves(rest)
     // libcrypto refuses a key of no bytes; std derives from it.
@@ -143,7 +143,7 @@ fn lib_hkdf(name: string, ikm: string, salt: string, info: string, n: size) -> s
     differ("HKDF-SHA-512", ours512, lib_hkdf("SHA512", ikm, salt, info, n))
 }
 
-fn lib_pbkdf2(name: string, password: string, salt: string, iterations: size, n: size) -> string {
+fn lib_pbkdf2(name: string, password: string, salt: string, iterations: int, n: int) -> string {
     let b = out_buf(n)
     unsafe {
         if PKCS5_PBKDF2_HMAC(
@@ -160,8 +160,8 @@ fn lib_pbkdf2(name: string, password: string, salt: string, iterations: size, n:
 // then the password and the salt.
 @fuzz fn pbkdf2_agrees(data: string) {
     if data.len() < 3 { return }
-    let iterations = data[0] as size % 4 + 1
-    let n = data[1] as size % 100 + 1
+    let iterations = data[0] as int % 4 + 1
+    let n = data[1] as int % 100 + 1
     let (password, salt) = halves(data[2..])
     let ours = pbkdf2.derive(sha256.hash, password, salt, iterations, n) or panic("PBKDF2-SHA-256")
     differ("PBKDF2-SHA-256", ours, lib_pbkdf2("SHA256", password, salt, iterations, n))
@@ -228,7 +228,7 @@ fn raw_public(k: Key) -> string {
     let mut n = 32 as ffi.c_size_t
     unsafe {
         if EVP_PKEY_get_raw_public_key(k.raw, b.p, &n) != 1 as ffi.c_int { panic("libcrypto gives no public key") }
-        return ffi.string_from(b.p, n as size)
+        return ffi.string_from(b.p, n as int)
     }
 }
 
@@ -259,7 +259,7 @@ fn lib_ed25519_sign(k: Key, msg: string) -> string {
             EVP_DigestSign(ctx.raw, b.p, &n, ffi.string_data(msg), msg.len() as ffi.c_size_t) != 1 as ffi.c_int {
             panic("libcrypto's Ed25519 failed")
         }
-        return ffi.string_from(b.p, n as size)
+        return ffi.string_from(b.p, n as int)
     }
 }
 

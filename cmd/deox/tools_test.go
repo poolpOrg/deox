@@ -299,7 +299,7 @@ pub fn square() -> Shape { return Shape{ name: "square", sides: 4 } }
 import "example.com/m/shape"
 
 fn describe[T: fields[formattable]](v: T) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
@@ -498,7 +498,7 @@ struct User {
 }
 
 fn keys[T: fields[formattable]](v: T, key: string) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields[T] {
         let k = f.tag("json") or f.name
         if k == "-" { continue }
@@ -781,7 +781,7 @@ enum Shape {
 fn describe[T: variants[formattable]](x: T) -> string {
     for v in variants[T] {
         if v.is(x) {
-            let mut parts = List[string]()
+            let mut parts = [string][]
             for p in fields[v] { parts.push(f"{p.name}={p.get(x)}") }
             return f"{v.name}#{v.index}({strings.join(parts, ", ")})"
         }
@@ -1070,10 +1070,10 @@ fn show(text: string) {
 }
 
 fn main() {
-    let mut path = List[Point]()
+    let mut path = [Point][]
     path.push(Point{ x: 1, y: 2 })
     path.push(Point{ x: 3, y: 4 })
-    let mut tags = List[string]()
+    let mut tags = [string][]
     tags.push("a\"b")
     let p = Place{ name: "home", at: Point{ x: 1, y: -2 }, path: path, home: None, visits: 3, rating: 4.5, open: true,
         note: Some("hi"), tags: tags, secret: Some("pw"), extra: json.Value.Null }

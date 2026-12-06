@@ -3,10 +3,10 @@
 // whose first byte is even.
 fn pieces_of(data: string) -> List[string] {
     let mut out = [string][]
-    let mut at: size = 0
+    let mut at: int = 0
     while at < data.len() {
         if data[at] % 2 == 0 { out.push("") }
-        let end = if at + data[at] as size + 1 < data.len() { at + data[at] as size + 1 } else { data.len() }
+        let end = if at + data[at] as int + 1 < data.len() { at + data[at] as int + 1 } else { data.len() }
         out.push(data[at..end].copy())
         at = end
     }
@@ -14,7 +14,7 @@ fn pieces_of(data: string) -> List[string] {
 }
 
 @fuzz fn pieces_hash_as_one(data: string) {
-    let n = if data.len() > 0 { data[0] as size % 64 + 1 } else { 64 }
+    let n = if data.len() > 0 { data[0] as int % 64 + 1 } else { 64 }
     let mut b = new_b(64) or panic("BLAKE2b-512")
     let mut s = new_s(32) or panic("BLAKE2s-256")
     let mut kb = new_b_keyed("key", n) or panic(f"BLAKE2b keyed, {n} bytes")
