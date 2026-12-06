@@ -33,7 +33,7 @@ fn op64(op: u32, a: f64, b: f64) -> f64 {
 
 const OPS: u32 = 18
 
-@kernel fn calc(i: size, op: u32, xs: []f64, ys: []f64, out: mut []f64) {
+@kernel fn calc(i: int, op: u32, xs: []f64, ys: []f64, out: mut []f64) {
     if i >= xs.len() || i >= ys.len() || i >= out.len() { return }
     out[i] = op64(op, xs[i], ys[i])
 }

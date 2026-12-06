@@ -53,15 +53,15 @@ if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
 <li><a href="#undocumented"><code>pub fn undocumented(a: int, b: int) -&gt; int</code></a></li>
 <li><a href="#largest"><code>pub fn largest[T: Sized + copyable](xs: []T) -&gt; Option[T]</code></a></li>
 <li><a href="#collect_all"><code>pub fn collect_all[S, T](it: own S) -&gt; List[T] where S: Source, S.Item == T</code></a></li>
-<li><a href="#zeroed"><code>pub fn zeroed[N: size]() -&gt; [N]u8</code></a></li>
-<li><a href="#pick"><code>pub fn pick(a: Grid[int], b: Grid[int], i: size) -&gt; borrow Option[int] from a</code></a></li>
+<li><a href="#zeroed"><code>pub fn zeroed[N: int]() -&gt; [N]u8</code></a></li>
+<li><a href="#pick"><code>pub fn pick(a: Grid[int], b: Grid[int], i: int) -&gt; borrow Option[int] from a</code></a></li>
 <li><a href="#fill"><code>pub fn fill(g: mut Grid[int], v: int, done: own chan ())</code></a></li>
 <li><a href="#apply"><code>pub fn apply[F: fn(Point) -&gt; Point + shareable + copyable](f: own F, p: Point) -&gt; Point</code></a></li>
 <li><a href="#handles"><code>pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -&gt; (ref Point, bool)</code></a></li>
 <li><a href="#write_to"><code>pub fn write_to[W: io.Writer](w: mut W, s: Shape) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#zero"><code>pub fn zero() -&gt; Point</code></a></li>
 <li><a href="#printf"><code>pub extern &#34;c&#34; fn printf(fmt: *u8, ...) -&gt; i32</code></a></li>
-<li><a href="#qsort"><code>pub extern &#34;c&#34; fn qsort(base: *mut u8, n: size, width: size, cmp: extern &#34;c&#34; fn(*u8, *u8) -&gt; i32)</code></a></li>
+<li><a href="#qsort"><code>pub extern &#34;c&#34; fn qsort(base: *mut u8, n: int, width: int, cmp: extern &#34;c&#34; fn(*u8, *u8) -&gt; i32)</code></a></li>
 <li><a href="#Point"><code>pub struct Point { ... }</code></a>
 <ul>
 <li><a href="#Point.norm2"><code>pub fn (p: Point) norm2() -&gt; f64</code></a></li>
@@ -72,7 +72,7 @@ if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
 </li>
 <li><a href="#Grid"><code>pub struct Grid[T: copyable] : Sized { ... }</code></a>
 <ul>
-<li><a href="#Grid.get"><code>pub fn (g: Grid[T]) get(i: size) -&gt; borrow Option[T]</code></a></li>
+<li><a href="#Grid.get"><code>pub fn (g: Grid[T]) get(i: int) -&gt; borrow Option[T]</code></a></li>
 <li><a href="#Grid.area"><code>pub fn (g: Grid[T]) area() -&gt; f64</code></a></li>
 <li><a href="#Grid.reshape"><code>pub fn (g: Grid[T]) reshape[U: copyable](f: fn(T) -&gt; U) -&gt; Grid[U]</code></a></li>
 </ul>
@@ -116,10 +116,10 @@ if p.x &lt; 1.0 { print(&#34;&lt;left&gt;&#34;) }</code></pre>
 <pre>pub fn collect_all[S, T](it: own S) -&gt; List[T] where S: <a href="#Source">Source</a>, S.Item == T</pre>
 <p>Drains a source into a list.</p>
 <h3 id="zeroed"><a href="#zeroed">fn zeroed</a></h3>
-<pre>pub fn zeroed[N: size]() -&gt; [N]u8</pre>
+<pre>pub fn zeroed[N: int]() -&gt; [N]u8</pre>
 <p>N zero bytes.</p>
 <h3 id="pick"><a href="#pick">fn pick</a></h3>
-<pre>pub fn pick(a: <a href="#Grid">Grid</a>[int], b: <a href="#Grid">Grid</a>[int], i: size) -&gt; borrow Option[int] from a</pre>
+<pre>pub fn pick(a: <a href="#Grid">Grid</a>[int], b: <a href="#Grid">Grid</a>[int], i: int) -&gt; borrow Option[int] from a</pre>
 <p>A cell of a, never of b.</p>
 <h3 id="fill"><a href="#fill">fn fill</a></h3>
 <pre>pub fn fill(g: mut <a href="#Grid">Grid</a>[int], v: int, done: own chan ())</pre>
@@ -141,7 +141,7 @@ pub fn zero() -&gt; <a href="#Point">Point</a></pre>
 <pre>pub extern &#34;c&#34; fn printf(fmt: *u8, ...) -&gt; i32</pre>
 <p>C&#39;s printf.</p>
 <h3 id="qsort"><a href="#qsort">fn qsort</a></h3>
-<pre>pub extern &#34;c&#34; fn qsort(base: *mut u8, n: size, width: size, cmp: extern &#34;c&#34; fn(*u8, *u8) -&gt; i32)</pre>
+<pre>pub extern &#34;c&#34; fn qsort(base: *mut u8, n: int, width: int, cmp: extern &#34;c&#34; fn(*u8, *u8) -&gt; i32)</pre>
 <p>C&#39;s qsort, with its callback.</p>
 <h2>Types</h2>
 <h3 id="Point"><a href="#Point">struct Point</a></h3>
@@ -174,7 +174,7 @@ pub fn zero() -&gt; <a href="#Point">Point</a></pre>
 <pre>@shareable
 pub struct Grid[T: copyable] : <a href="#Sized">Sized</a> {
     /// Cells per row.
-    pub width: size
+    pub width: int
     // private fields omitted
 }</pre>
 <p>A grid of cells with a hidden store.</p>
@@ -182,7 +182,7 @@ pub struct Grid[T: copyable] : <a href="#Sized">Sized</a> {
 g.get(0) or panic(&#34;&lt;empty&gt;&#34;)</code></pre>
 <h4 id="Grid.get"><a href="#Grid.get">fn (Grid) get</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#Grid">Grid</a>[T]) get(i: size) -&gt; borrow Option[T]</pre>
+<pre>pub fn (g: <a href="#Grid">Grid</a>[T]) get(i: int) -&gt; borrow Option[T]</pre>
 <p>The cell at i, borrowed from the grid.</p>
 </div>
 <h4 id="Grid.area"><a href="#Grid.area">fn (Grid) area</a></h4>

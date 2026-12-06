@@ -40,7 +40,7 @@ let typed = [3]u8{ 1, 2, 3 }
 let empty: [4]u8 = [4]u8{}
 
 // Too long for one line: one element per line.
-let len_base: [29]size = [
+let len_base: [29]int = [
     3,
     4,
     5,
