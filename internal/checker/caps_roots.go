@@ -163,8 +163,9 @@ var stdRoots = map[string]map[Cap]string{
 			sqlite3_reset sqlite3_step`,
 	},
 	"dom": {
-		// Through std/js's global, which is charged ffi.
-		0: `next_frame`,
+		// Through std/js's global, which is charged ffi. path_to reads
+		// the two nodes it is given, which came through it too.
+		0: `next_frame path_to`,
 	},
 	"encoding/binary": {
 		0: `get_u16_be get_u16_le get_u32_be get_u32_le get_u64_be

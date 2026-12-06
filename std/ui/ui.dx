@@ -30,10 +30,14 @@
 // component's tree, with messages of its own, into one of its
 // parent's.
 //
-// What is here is the tree, its HTML and, in diff.dx, the difference
-// between two trees, which is the package's own for now. The loop that
-// runs a component in a page and its commands are the next steps of
-// docs/components.md.
+// A component is a state with an update and a view, an App (app.dx),
+// and in a page run shows it and keeps the document as its view says,
+// patching it with the difference between two renders (diff.dx):
+//
+//   ui.run(dom.by_id("app") or panic("no #app"), Counter{ n: 0 })
+//
+// The tree, its HTML and a component's update and view are for every
+// target; run is the page's.
 
 // What an event sends.
 enum Handler[M] {
