@@ -69,6 +69,15 @@ shared count, or loop that nothing bounds. Explicit atomics are
 allowed, which is what a lock-free queue to the rest of the program
 is built on.</li>
 </ul>
+<p>A closure counts against the function it is written in, called there
+or lent to what calls it, <code>xs.sort(fn(a, b) =&gt; a &lt; b)</code>. One handed
+over does not: written as the argument of an <code>own fn</code> parameter, it
+belongs to the function that takes it, which may only store it if it
+is to keep an effect itself.</p>
+<pre class="code" data-lang="dx">@noblock
+fn (p: Page) update(m: Msg) -&gt; Cmd {
+    return task(fn() =&gt; Loaded(r: fetch(p.url)))  // waits later, in the task
+}</pre>
 <p>Within a package effects are inferred from the bodies; across packages
 only what is written counts, so a <code>pub</code> function's effects are part of
 its API. <code>deox check -why noalloc PATH NAME</code> prints everything in a

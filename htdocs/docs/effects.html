@@ -40,9 +40,8 @@ the attributes with the inference of <code>@noblock</code>, <code>@noalloc</code
 <code>@nopanic</code> and <code>@realtime</code>, the sanitizer, generics, function values
 and interfaces, foreign functions, <code>deox check -why</code> with <code>deox fix
 -effects</code>, and the standard library's computation packages annotated.
-The open questions below remain open, and a change to how a closure
-counts, "A closure that is handed over" (#918), is proposed below and
-not built: it waits for the user's review. It is
+The open questions below remain open. A later change to how a closure
+counts, "A closure that is handed over" (#918), is built too. It is
 written to find out whether a function can promise not to allocate,
 not to panic, not to block, or all three and more, and have the
 checker hold it to that through every call it makes, including the
@@ -688,9 +687,10 @@ annotated packages' tests pass, under <code>-effects</code> too.</p>
 </li>
 </ol>
 <h2 id="a-closure-that-is-handed-over"><a href="#a-closure-that-is-handed-over">A closure that is handed over</a></h2>
-<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/918">#918</a>, step 1.
-Proposed, not built: this section is the design, for the user's review
-before any code. Its choices are listed at its end.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/918">#918</a>. Designed
+here first, for the user's review; the user took every recommendation
+of "Choices for the user" below (2026-12-06), and the rule is built as
+"What was built" at the end says.</p>
 <h3 id="what-is-wrong-today"><a href="#what-is-wrong-today">What is wrong today</a></h3>
 <p>A closure written in a function is part of that function's reach,
 "whether or not the body calls it" (step 1). So a function that only
@@ -775,10 +775,12 @@ says, and the closure stays the writer's.</li>
 <li><strong>what making the closure costs.</strong> A closure that outlives the call
 and captures is boxed: "makes a closure that outlives the call, whose
 captures are boxed" stays an error under <code>@noalloc</code>, <code>@nopanic</code> and
-<code>@realtime</code>. Handing a closure over is free under <code>@noblock</code> and
-never under the three others, unless it captures nothing. So std/ui's
-<code>update</code> gains from this and an audio callback does not, which is as
-it should be: a callback that queues work allocates.</li>
+<code>@realtime</code>. In practice the rule serves <code>@noblock</code> alone: a function
+that owns a function value is itself refused under the three others
+("owns a fn() in f, and dropping it may free it"), so nothing that
+takes an <code>own fn</code> keeps them, and its caller cannot either. So
+std/ui's <code>update</code> gains from this and an audio callback does not,
+which is as it should be: a callback that queues work allocates.</li>
 </ul>
 <p>Not decided by the rule, and listed as choices below: a closure put
 straight into a field or a variant, sent on a channel, or returned.
@@ -799,9 +801,9 @@ check.</p>
 <p>The stack bound of a <code>@nopanic</code> function (see "Stacks") is taken over
 its reach, so a handed-over closure leaves it too. That is right for
 the same reason: it runs on another call's stack.</p>
-<p><code>deox check -why</code> gains a line for the case, so that a reader sees
-where the effect went: "the closure is handed to task, which owns it:
-it is not counted here".</p>
+<p><code>deox check -why</code> is unchanged: it lists what breaks an effect in a
+function's reach, and a closure that is handed over is no longer in
+it, so there is nothing to list.</p>
 <h3 id="how-stdui-then-reads"><a href="#how-stdui-then-reads">How std/ui then reads</a></h3>
 <p><code>update</code> stays <code>@noblock</code>, as the user decided, and the page's first
 example is accepted as written:</p>
@@ -824,6 +826,8 @@ refused under choice 1's recommendation; a capturing closure handed
 over under <code>@noalloc</code>, refused for its box. And std/ui's example with
 a closure, run under <code>-effects</code>.</p>
 <h3 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h3>
+<p>The user's answer (2026-12-06): "Yes, all five", the recommendation of
+each.</p>
 <ol>
 <li>
 <p><strong>Which places hand a closure over.</strong></p>
@@ -861,6 +865,26 @@ fewer; or kept as a shorthand for the case of one text argument.</li>
 and the cases above, and docs/chapters/effects.md a paragraph and an
 example, in the PR that builds it.</li>
 </ol>
+<h3 id="what-was-built"><a href="#what-was-built">What was built</a></h3>
+<p><code>handsOver</code> (internal/checker/effects.go) says whether an argument of
+a call is given to an <code>own</code> parameter of plain <code>fn</code> type of a function
+written in deox, and <code>collect</code> leaves a closure written there out of
+the reach it walks, while still counting its box against <code>@noalloc</code>.
+<code>js.promise</code> and a scope's and a group's <code>start</code> are no longer named in
+the pass: the rule covers them. std/js's <code>run</code>, a builtin, stays named.
+Nothing else in the pass changed, and neither backend.</p>
+<p>Tested by internal/checker/testdata/err/fneffects.dx: a closure that
+waits, handed to a function that stores it, accepted under <code>@noblock</code>;
+handed to a function that calls it, and to one that passes it on to
+that function, refused with the chain through the callee; lent to a
+borrowed parameter, bound to a local first, and put straight into a
+field, each refused as before. internal/checker/testdata/ok/handover.dx
+is std/ui's shape in small, a <code>@noblock</code> update that returns a command
+around a closure that waits: it runs under both backends
+(internal/cgen's <code>TestPrograms</code> and <code>TestLLVMBackend</code>). SPEC's effects
+section and docs/chapters/effects.md state the rule. std/ui's own
+change, <code>ui.task</code> given a closure in an update and <code>ui.task_for</code>
+removed, is the main lane's, on the files of #743.</p>
 <h2 id="bounded-time"><a href="#bounded-time">Bounded time</a></h2>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/464">#464</a>, step 3.
 What the four effects refuse makes the time of each operation
