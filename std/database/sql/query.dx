@@ -107,9 +107,9 @@ pub struct Checker {
 
 /// The check of the query, to run with others by check_all.
 pub fn (q: Query[P, R]) checker() -> Checker {
-    let mut params = List[(string, string)]()
+    let mut params = [(string, string)][]
     for f in fields[P] { params.push((f.name.copy(), (f.tag("sql") or f.name).copy())) }
-    let mut columns = List[(string, string)]()
+    let mut columns = [(string, string)][]
     for f in fields[R] { columns.push((f.name.copy(), (f.tag("sql") or f.name).copy())) }
     return Checker{ text: q.text.copy(), params: params, columns: columns }
 }
@@ -133,7 +133,7 @@ pub fn (c: Checker) run(db: Db) -> ()! {
         }
     }
     let mut kind = Kind.Arguments
-    let mut lines = List[string]()
+    let mut lines = [string][]
     let want = st.cached.stmt.param_count()
     let mut given = List[bool].filled(want, false)
     for (_, name) in c.params {
@@ -164,7 +164,7 @@ pub fn (c: Checker) run(db: Db) -> ()! {
 /// Runs every check on db and reports every failure, in one error: for
 /// the one test a program has for its queries.
 pub fn check_all(db: Db, checks: []Checker) -> ()! {
-    let mut failures = List[string]()
+    let mut failures = [string][]
     let mut kind = Kind.Arguments
     for c in checks {
         match c.run(db) {

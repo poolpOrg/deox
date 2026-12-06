@@ -64,7 +64,7 @@ fn bins_of(label: string) -> Bins {
     if label == "fd" { return Bins.FreedmanDiaconis }
     if label == "sturges" { return Bins.Sturges }
     if strings.starts_with(label, "edges:") {
-        let mut e = List[f64]()
+        let mut e = [f64][]
         for s in strings.split(strings.trim_prefix(label, "edges:"), ",") { e.push(number(s)) }
         return Bins.Edges(e)
     }
@@ -94,11 +94,11 @@ fn describe_bound(what: string) -> f64 {
 }
 
 @test fn against_numpy() {
-    let mut names = List[string]()
-    let mut samples = List[List[f64]]()
-    let mut keys = List[string]()
-    let mut worst = Map[string, f64]()
-    let mut at = Map[string, string]()
+    let mut names = [string][]
+    let mut samples = [List[f64]][]
+    let mut keys = [string][]
+    let mut worst = [string, f64]{}
+    let mut at = [string, string]{}
     for line in strings.lines(describe_vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
@@ -122,7 +122,7 @@ fn describe_bound(what: string) -> f64 {
         if what == "hist" {
             let h = histogram(xs, bins_of(w[2])) or panic(f"{line}: refused")
             let mut k: int = 3
-            let mut counts = List[int]()
+            let mut counts = [int][]
             while w[k] != "|" {
                 counts.push(number(w[k]) as int)
                 k += 1
@@ -187,7 +187,7 @@ fn describe_bound(what: string) -> f64 {
 }
 
 @test fn edges_of_the_statistics() {
-    let none = List[f64]()
+    let none = [f64][]
     let e = none[..]
     assert(sum(e) == 0.0 && math.is_nan(mean(e)) && math.is_nan(variance(e, 0)), "empty")
     assert(math.is_nan(min(e)) && math.is_nan(max(e)) && math.is_nan(median(e)) && math.is_nan(quantile(e, 0.5)), "empty order statistics")
@@ -237,7 +237,7 @@ fn describe_bound(what: string) -> f64 {
             min_along(t, axis),                              max_along(t, axis),  median_along(t, axis),      quantile_along(t, axis, 0.3),
             quantile_along_with(t, axis, 0.3, Method.Hazen),
         ]
-        let mut dims = List[int]()
+        let mut dims = [int][]
         for k in (0 as int)..3 {
             if k != axis { dims.push(shape[k]) }
         }
@@ -246,9 +246,9 @@ fn describe_bound(what: string) -> f64 {
         }
         for a in 0..dims[0] {
             for b in 0..dims[1] {
-                let mut line = List[f64]()
+                let mut line = [f64][]
                 for k in 0..shape[axis] {
-                    let mut ix = List[int]()
+                    let mut ix = [int][]
                     let mut j: int = 0
                     for d in (0 as int)..3 {
                         if d == axis {
@@ -278,10 +278,10 @@ fn describe_bound(what: string) -> f64 {
     assert(h.counts[0] == 1 && h.counts[1] == 1 && h.counts[2] == 3 && h.dropped == 2, "width counts")
     let c = histogram([4.0, 4.0], Bins.Count(2)) or panic("a point")
     assert(c.edges[0] == 3.5 && c.edges[2] == 4.5 && c.counts[1] == 2, "a point widened by 1/2")
-    let none = List[f64]()
+    let none = [f64][]
     let z = histogram(none[..], Bins.Auto) or panic("empty")
     assert(z.counts.len() == 1 && z.edges[0] == 0.0 && z.edges[1] == 1.0, "empty is [0, 1]")
-    let mut one_edge = List[f64]()
+    let mut one_edge = [f64][]
     one_edge.push(1.0)
     let mut flat_edges = one_edge.copy()
     flat_edges.push(1.0)

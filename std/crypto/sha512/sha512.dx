@@ -38,15 +38,15 @@ import "encoding/hex"
 import "io"
 
 /// The size of a SHA-512 digest in bytes.
-pub let digest_size: size = 64
+pub let digest_size: int = 64
 /// The size of a SHA-384 digest in bytes.
-pub let digest_size384: size = 48
+pub let digest_size384: int = 48
 /// The size of a SHA-512/256 digest in bytes.
-pub let digest_size512_256: size = 32
+pub let digest_size512_256: int = 32
 /// The size of a SHA-512/224 digest in bytes.
-pub let digest_size512_224: size = 28
+pub let digest_size512_224: int = 28
 /// The size in bytes of the blocks the hash works on, which HMAC needs.
-pub let block_size: size = 128
+pub let block_size: int = 128
 
 /// A hash in progress, any of the four. It holds no pointers: a copy
 /// is an independent hash from the same point.
@@ -54,14 +54,14 @@ pub struct Hasher {
     h: [8]u64
     // The bytes not yet compressed: fewer than a block.
     buf: [128]u8
-    held: size
+    held: int
     // The length of everything fed, in bytes.
     total: u64
     // The length of the digest in bytes.
-    out: size
+    out: int
 }
 
-fn start(h: [8]u64, out: size) -> Hasher {
+fn start(h: [8]u64, out: int) -> Hasher {
     return Hasher{ h: h, buf: [128]u8{}, held: 0, total: 0, out: out }
 }
 
@@ -519,7 +519,7 @@ fn compress(st: mut [8]u64, m: [16]u64) {
 // The sixteen big-endian words of a buffered block.
 fn words(b: [128]u8) -> [16]u64 {
     let mut m = [16]u64{}
-    for i in 0..16 as size { m[i] = binary.get_u64_be(b, 8 * i) }
+    for i in 0..16 as int { m[i] = binary.get_u64_be(b, 8 * i) }
     return m
 }
 
@@ -527,7 +527,7 @@ fn words(b: [128]u8) -> [16]u64 {
 pub fn (h: mut Hasher) update(data: string) {
     let n = data.len()
     h.total = u64.wrapping_add(h.total, n as u64)
-    let mut at: size = 0
+    let mut at: int = 0
     if h.held > 0 {
         while h.held < 128 && at < n {
             h.buf[h.held] = data[at]
@@ -614,16 +614,16 @@ pub fn (h: Hasher) sum_into(out: mut [64]u8) {
     let mut st = h.h
     let mut block = h.buf
     block[h.held] = 0x80
-    for i in h.held + 1..128 as size { block[i] = 0 }
+    for i in h.held + 1..128 as int { block[i] = 0 }
     if h.held >= 112 {
         compress1(&st, words(block))
-        for i in 0..128 as size { block[i] = 0 }
+        for i in 0..128 as int { block[i] = 0 }
     }
     // The length in bytes is kept in 64 bits, so its top three bits
     // are all that reaches the upper half of the length in bits.
     block[119] = u8.truncate(h.total >> 61)
     let bits = h.total << 3
-    for i in 0..8 as size { block[120 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
+    for i in 0..8 as int { block[120 + i] = u8.truncate(bits >> (56 - 8 * i) as u64) }
     compress1(&st, words(block))
     for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> (56 - 8 * (i % 8)) as u64) }
 }
@@ -634,11 +634,11 @@ pub fn (h: Hasher) hex_sum() -> string {
 }
 
 /// The size in bytes of the blocks this hash works on: 128.
-pub fn (h: Hasher) block_size() -> size {
+pub fn (h: Hasher) block_size() -> int {
     return block_size
 }
 
 /// The size in bytes of the digest `sum` returns.
-pub fn (h: Hasher) digest_size() -> size {
+pub fn (h: Hasher) digest_size() -> int {
     return h.out
 }

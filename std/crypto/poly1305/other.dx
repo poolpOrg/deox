@@ -2,10 +2,10 @@
 // takes every block.
 @build(arch != "amd64")
 
-fn wide_ok(n: size) -> bool {
+fn wide_ok(n: int) -> bool {
     return false
 }
 
-fn blocks_wide(m: mut Mac, data: []u8, at: size, n: size) -> size {
+fn blocks_wide(m: mut Mac, data: []u8, at: int, n: int) -> int {
     return 0
 }

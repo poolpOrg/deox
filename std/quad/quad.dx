@@ -117,7 +117,7 @@ pub fn quad(f: fn(f64) -> f64, a: f64, b: f64, opts: Options = options()) -> Qua
         }
     }
     let inf = math.inf()
-    let mut k = Kernel{ infinite: false, boun: 0.0, inf: 0, fv1: List[f64](), fv2: List[f64](), bad: false, at: 0.0 }
+    let mut k = Kernel{ infinite: false, boun: 0.0, inf: 0, fv1: [f64][], fv2: [f64][], bad: false, at: 0.0 }
     for _ in 0..10 {
         k.fv1.push(0.0)
         k.fv2.push(0.0)

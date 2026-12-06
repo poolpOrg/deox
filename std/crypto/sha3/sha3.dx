@@ -52,26 +52,26 @@ import "encoding/hex"
 import "io"
 
 /// The size of a SHA3-256 digest in bytes.
-pub let digest_size: size = 32
+pub let digest_size: int = 32
 /// The size of a SHA3-224 digest in bytes.
-pub let digest_size224: size = 28
+pub let digest_size224: int = 28
 /// The size of a SHA3-384 digest in bytes.
-pub let digest_size384: size = 48
+pub let digest_size384: int = 48
 /// The size of a SHA3-512 digest in bytes.
-pub let digest_size512: size = 64
+pub let digest_size512: int = 64
 /// The size in bytes of the blocks SHA3-256 absorbs, its rate, which
 /// is the block size HMAC needs.
-pub let block_size: size = 136
+pub let block_size: int = 136
 /// The rate of SHA3-224 in bytes.
-pub let block_size224: size = 144
+pub let block_size224: int = 144
 /// The rate of SHA3-384 in bytes.
-pub let block_size384: size = 104
+pub let block_size384: int = 104
 /// The rate of SHA3-512 in bytes.
-pub let block_size512: size = 72
+pub let block_size512: int = 72
 /// The rate of SHAKE128 in bytes.
-pub let shake128_rate: size = 168
+pub let shake128_rate: int = 168
 /// The rate of SHAKE256 in bytes.
-pub let shake256_rate: size = 136
+pub let shake256_rate: int = 136
 
 // The constant xored into the first lane at the end of each round.
 let round_constants: [24]u64 = [
@@ -240,22 +240,22 @@ struct Sponge {
     a: [25]Secret[u64]
     // Fewer than rate bytes; 168 is the largest rate, SHAKE128's.
     buf: [168]Secret[u8]
-    held: size
-    rate: size
+    held: int
+    rate: int
     // The byte that follows the message: the bits that tell the
     // functions apart, then the first bit of the padding.
     suffix: u8
 }
 
-fn sponge(rate: size, suffix: u8) -> Sponge {
+fn sponge(rate: int, suffix: u8) -> Sponge {
     return Sponge{ a: [25]Secret[u64]{}, buf: [168]Secret[u8]{}, held: 0, rate: rate, suffix: suffix }
 }
 
 // Xors a block of rate bytes into the state, as little-endian lanes.
-fn xor_block(a: mut [25]Secret[u64], b: [168]Secret[u8], rate: size) {
+fn xor_block(a: mut [25]Secret[u64], b: [168]Secret[u8], rate: int) {
     for i in 0..rate / 8 {
         let mut w: Secret[u64] = 0
-        for j in 0..8 as size { w = w | (b[8 * i + j] as u64 << (8 * j) as u64) }
+        for j in 0..8 as int { w = w | (b[8 * i + j] as u64 << (8 * j) as u64) }
         a[i] = a[i] ^ w
     }
 }
@@ -263,7 +263,7 @@ fn xor_block(a: mut [25]Secret[u64], b: [168]Secret[u8], rate: size) {
 fn (s: mut Sponge) absorb(data: string) {
     let n = data.len()
     let rate = s.rate
-    let mut at: size = 0
+    let mut at: int = 0
     if s.held > 0 {
         while s.held < rate && at < n {
             s.buf[s.held] = data[at]
@@ -320,7 +320,7 @@ fn (s: mut Sponge) absorb_secret(data: []Secret[u8]) {
 
 // Lane i of a state, made public: the one place the package lets its
 // state be seen, for the outputs of the public functions.
-fn public_lane(a: [25]Secret[u64], i: size) -> u64 {
+fn public_lane(a: [25]Secret[u64], i: int) -> u64 {
     return declassify(a[i])
 }
 
@@ -352,11 +352,11 @@ fn (s: Sponge) finish() -> [25]Secret[u64] {
 pub struct Hasher {
     s: Sponge
     // The length of the digest in bytes.
-    out: size
+    out: int
 }
 
 // The rate leaves a capacity of twice the digest.
-fn fixed(out: size) -> Hasher {
+fn fixed(out: int) -> Hasher {
     return Hasher{ s: sponge(200 - 2 * out, 0x06), out: out }
 }
 
@@ -499,12 +499,12 @@ pub fn (h: Hasher) hex_sum() -> string {
 
 /// The size in bytes of the blocks this hash absorbs, its rate: 136
 /// for SHA3-256, 144, 104 or 72 for the others.
-pub fn (h: Hasher) block_size() -> size {
+pub fn (h: Hasher) block_size() -> int {
     return h.s.rate
 }
 
 /// The size in bytes of the digest `sum` returns.
-pub fn (h: Hasher) digest_size() -> size {
+pub fn (h: Hasher) digest_size() -> int {
     return h.out
 }
 
@@ -528,7 +528,7 @@ pub fn new_shake256() -> Shake {
 // left_encode of SP 800-185: x as big-endian bytes, as few as hold it
 // and at least one, after their count.
 fn left_encode(x: u64) -> string {
-    let mut n: size = 1
+    let mut n: int = 1
     while n < 8 && x >> (8 * n) as u64 != 0 { n += 1 }
     let mut sb = ""
     sb.push_byte(u8.truncate(n))
@@ -538,7 +538,7 @@ fn left_encode(x: u64) -> string {
 
 // right_encode: the same bytes before their count.
 fn right_encode(x: u64) -> string {
-    let mut n: size = 1
+    let mut n: int = 1
     while n < 8 && x >> (8 * n) as u64 != 0 { n += 1 }
     let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate(x >> (8 * (n - 1 - i)) as u64)) }
@@ -552,7 +552,7 @@ fn (s: mut Sponge) absorb_string(text: string) {
     s.absorb(text)
 }
 
-fn cshake(rate: size, name: string, custom: string) -> Shake {
+fn cshake(rate: int, name: string, custom: string) -> Shake {
     // With neither string, cSHAKE is defined to be SHAKE.
     if name.len() == 0 && custom.len() == 0 { return Shake{ s: sponge(rate, 0x1F) } }
     let mut s = sponge(rate, 0x04)
@@ -610,20 +610,20 @@ pub fn (x: Shake) xof() -> Output {
 /// The first n bytes of the output for everything fed so far. A
 /// shorter output is the start of a longer one. The Shake is unchanged
 /// and can take more.
-pub fn (x: Shake) sum_len(n: size) -> string {
+pub fn (x: Shake) sum_len(n: int) -> string {
     let mut out = x.xof()
     return out.take(n)
 }
 
 /// The first n bytes of SHAKE128 over data.
-pub fn shake128(data: string, n: size) -> string {
+pub fn shake128(data: string, n: int) -> string {
     let mut x = new_shake128()
     x.update(data)
     return x.sum_len(n)
 }
 
 /// The first n bytes of SHAKE256 over data.
-pub fn shake256(data: string, n: size) -> string {
+pub fn shake256(data: string, n: int) -> string {
     let mut x = new_shake256()
     x.update(data)
     return x.sum_len(n)
@@ -631,14 +631,14 @@ pub fn shake256(data: string, n: size) -> string {
 
 /// The first n bytes of cSHAKE128 over data, under a function name
 /// and a customisation string; see new_cshake128.
-pub fn cshake128(data: string, n: size, name: string, custom: string) -> string {
+pub fn cshake128(data: string, n: int, name: string, custom: string) -> string {
     let mut x = new_cshake128(name, custom)
     x.update(data)
     return x.sum_len(n)
 }
 
 /// The first n bytes of cSHAKE256 over data; see new_cshake128.
-pub fn cshake256(data: string, n: size, name: string, custom: string) -> string {
+pub fn cshake256(data: string, n: int, name: string, custom: string) -> string {
     let mut x = new_cshake256(name, custom)
     x.update(data)
     return x.sum_len(n)
@@ -650,14 +650,14 @@ pub fn cshake256(data: string, n: size, name: string, custom: string) -> string 
 /// of bytes from it and do not hand it to `io.read_all`.
 pub struct Output {
     a: [25]Secret[u64]
-    rate: size
+    rate: int
     // How many bytes of the block the state now holds are read.
-    at: size
+    at: int
     pos: u64
 }
 
 /// The next n bytes of the output.
-pub fn (o: mut Output) take(n: size) -> string {
+pub fn (o: mut Output) take(n: int) -> string {
     let mut out = ""
     out.reserve(n)
     let mut left = n
@@ -684,7 +684,7 @@ pub fn (o: mut Output) take(n: size) -> string {
 
 /// take, as the io.Reader interface spells it: max bytes each time,
 /// never fewer and never an error.
-pub fn (o: mut Output) read(max: size) -> Result[string, io.Error] {
+pub fn (o: mut Output) read(max: int) -> Result[string, io.Error] {
     return Ok(o.take(max))
 }
 
@@ -715,7 +715,7 @@ pub struct Kmac {
     x: Shake
 }
 
-fn kmac(rate: size, key: string, custom: string) -> Kmac {
+fn kmac(rate: int, key: string, custom: string) -> Kmac {
     let mut x = cshake(rate, "KMAC", custom)
     x.s.absorb(left_encode(rate as u64))
     x.s.absorb_string(key)
@@ -752,7 +752,7 @@ pub fn (k: mut Kmac) write(data: string) -> Result[(), io.Error] {
 /// of what is authenticated: a tag of 16 bytes is not the start of the
 /// tag of 32. The Kmac is unchanged and can take more. Compare tags
 /// with `subtle.equal`.
-pub fn (k: Kmac) sum(n: size) -> string {
+pub fn (k: Kmac) sum(n: int) -> string {
     let mut x = k.x
     x.s.absorb(right_encode(n as u64 * 8))
     return x.sum_len(n)
@@ -768,7 +768,7 @@ pub fn (k: Kmac) xof() -> Output {
 
 /// KMAC128 of msg under key: a tag of n bytes, bound to the string
 /// custom. See new_kmac128.
-pub fn kmac128(key: string, msg: string, n: size, custom: string) -> string {
+pub fn kmac128(key: string, msg: string, n: int, custom: string) -> string {
     let mut k = new_kmac128(key, custom)
     k.update(msg)
     return k.sum(n)
@@ -776,7 +776,7 @@ pub fn kmac128(key: string, msg: string, n: size, custom: string) -> string {
 
 /// KMAC256 of msg under key: a tag of n bytes, bound to the string
 /// custom. See new_kmac128.
-pub fn kmac256(key: string, msg: string, n: size, custom: string) -> string {
+pub fn kmac256(key: string, msg: string, n: int, custom: string) -> string {
     let mut k = new_kmac256(key, custom)
     k.update(msg)
     return k.sum(n)

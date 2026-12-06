@@ -6,7 +6,7 @@ import "compress/zlib"
 
 // The table of the CRC-32 of ISO 3309, which PNG's chunks end with.
 fn crc_table() -> List[u32] {
-    let mut t = List[u32]()
+    let mut t = [u32][]
     for n in 0..256 {
         let mut c = n as u32
         for _ in 0..8 {

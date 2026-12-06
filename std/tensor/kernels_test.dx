@@ -41,7 +41,7 @@ fn tree_f32(lanes: own List[f32]) -> f32 {
 }
 
 fn zero_lanes_f32() -> List[f32] {
-    let mut l = List[f32]()
+    let mut l = [f32][]
     for _ in 0..(8 as int) { l.push(0.0) }
     return l
 }
@@ -73,7 +73,7 @@ fn max_ref_f32(xs: []f32) -> f32 {
         for i in 1..xs.len() { m = max1_f32(m, xs[i]) }
         return m
     }
-    let mut lanes = List[f32]()
+    let mut lanes = [f32][]
     for l in 0..(8 as int) { lanes.push(xs[l]) }
     for i in 8..whole { lanes[i % 8] = max1_f32(lanes[i % 8], xs[i]) }
     let mut m = lanes[0]
@@ -172,7 +172,7 @@ fn in_order_f64(a: Tensor[f64], b: Tensor[f64]) -> Tensor[f64] {
         for o in 0..(3 as int) {
             let line = xs[o * n..o * n + n]
             let top = max_ref_f32(line)
-            let mut e = List[f32]()
+            let mut e = [f32][]
             for x in line { e.push(math.exp_f32(x - top)) }
             let total = sum_ref_f32(e[..])
             for k in 0..n { same_f32(s.data()[o * n + k], e[k] / total, f"softmax [{o}, {k}] of {n}") }
@@ -202,7 +202,7 @@ fn tree_f64(lanes: own List[f64]) -> f64 {
 }
 
 fn zero_lanes_f64() -> List[f64] {
-    let mut l = List[f64]()
+    let mut l = [f64][]
     for _ in 0..(4 as int) { l.push(0.0) }
     return l
 }
@@ -234,7 +234,7 @@ fn max_ref_f64(xs: []f64) -> f64 {
         for i in 1..xs.len() { m = max1_f64(m, xs[i]) }
         return m
     }
-    let mut lanes = List[f64]()
+    let mut lanes = [f64][]
     for l in 0..(4 as int) { lanes.push(xs[l]) }
     for i in 4..whole { lanes[i % 4] = max1_f64(lanes[i % 4], xs[i]) }
     let mut m = lanes[0]
@@ -318,7 +318,7 @@ fn same_f64(got: f64, want: f64, what: string) {
         for o in 0..(3 as int) {
             let line = xs[o * n..o * n + n]
             let top = max_ref_f64(line)
-            let mut e = List[f64]()
+            let mut e = [f64][]
             for x in line { e.push(math.exp(x - top)) }
             let total = sum_ref_f64(e[..])
             for k in 0..n { same_f64(s.data()[o * n + k], e[k] / total, f"softmax [{o}, {k}] of {n}") }

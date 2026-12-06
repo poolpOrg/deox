@@ -216,7 +216,7 @@ fn check_axes(rank: size, axes: []size) {
 }
 
 fn all_axes(rank: size) -> List[size] {
-    let mut out = List[size]()
+    let mut out = [size][]
     for i in 0..rank { out.push(i) }
     return out
 }
@@ -304,7 +304,7 @@ pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []size) -> Comp
     let shape = x.shape()
     let g = lines_of(shape, last)
     let bins = g.l / 2 + 1
-    let mut oshape = List[size]()
+    let mut oshape = [size][]
     for i in 0..shape.len() { oshape.push(if i == last { bins } else { shape[i] }) }
     let o = Lines{ l: bins, inner: g.inner, count: g.count }
     let mut ore = List[T].filled(g.count * bins, T())
@@ -312,7 +312,7 @@ pub fn forward_real_axes[T: floating](x: tensor.Tensor[T], axes: []size) -> Comp
     let p = RealPlan[T].new(g.l)
     let parts = line_parts(g)
     let outs = if parts == 1 {
-        let mut one = List[List[T]]()
+        let mut one = [List[T]][]
         one.push(real_lines(p, x.data(), g, 0, g.count))
         one
     } else {
@@ -351,14 +351,14 @@ pub fn inverse_real_axes[T: floating](x: ComplexTensor[T], axes: []size, n: size
     for i in 0..axes.len() - 1 { z = along(z, axes[i], true) }
     let shape = z.shape()
     let g = lines_of(shape, last)
-    let mut oshape = List[size]()
+    let mut oshape = [size][]
     for i in 0..shape.len() { oshape.push(if i == last { n } else { shape[i] }) }
     let o = Lines{ l: n, inner: g.inner, count: g.count }
     let mut out = List[T].filled(g.count * n, T())
     let p = RealPlan[T].new(n)
     let parts = line_parts(o)
     let outs = if parts == 1 {
-        let mut one = List[List[T]]()
+        let mut one = [List[T]][]
         one.push(real_inverse_lines(p, z.re.data(), z.im.data(), g, 0, g.count))
         one
     } else {

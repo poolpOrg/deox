@@ -107,7 +107,7 @@ fn dict_fails(r: Dict!) -> bool {
 fn inputs() -> List[string] {
     let mut every = ""
     for i in 0..768 { every.push_byte(u8.truncate(i)) }
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push("")
     out.push("A")
     out.push("abc")
@@ -314,7 +314,7 @@ fn survive(data: string, d: Dict) -> bool {
 }
 
 fn fuzz_inputs() -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     out.push(unhex(by_zstd_19))
     out.push(unhex(by_zstd_1))
     out.push(unhex(by_zstd_noise))
@@ -394,7 +394,7 @@ fn mutate(g: mut Rng, good: string) -> string {
             sb.push(good[a..])
         }
         _ => {
-            let mut bytes = List[u8]()
+            let mut bytes = [u8][]
             for i in 0..n { bytes.push(good[i]) }
             for _ in 0..1 + g.next(4) {
                 // The headers and tables are at the front: aim there

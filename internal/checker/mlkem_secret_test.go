@@ -28,8 +28,8 @@ func TestSecretsMLKEM(t *testing.T) {
 			"    let dividend = x as u32 << d as u32\n    return u16.truncate((u32.wrapping_add(dividend, 1664) / 3329) & ((1 << d as u32) - 1))\n",
 			"u32.wrapping_add(dividend, 1664) / 3329 divides a secret, and a division takes a time that depends on its operands on most processors, which is how KyberSlash read keys; a division by a constant power of two is a shift and its remainder a mask, and anything else is computed by multiplication"},
 		{"selection by a branch",
-			"    for i in 0..32 as size { out[i] = subtle.choose_secret(same, kr[i], rejected[i]) }\n",
-			"    if same == 0xff {\n        for i in 0..32 as size { out[i] = kr[i] }\n    } else {\n        out = rejected\n    }\n",
+			"    for i in 0..32 as int { out[i] = subtle.choose_secret(same, kr[i], rejected[i]) }\n",
+			"    if same == 0xff {\n        for i in 0..32 as int { out[i] = kr[i] }\n    } else {\n        out = rejected\n    }\n",
 			"if takes a bool, and same == 0xff is a Secret[u8]: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(same == 0xff) != 0, where the outcome is public"},
 	}
 	for _, tc := range cases {

@@ -36,7 +36,7 @@ pub fn options_in[U: unit, T: unit](atol: f64[U]) -> OptionsIn[U, T] {
         max_step: math.inf() as f64[T],
         max_steps: 100000,
         dense: false,
-        t_eval: List[f64[T]](),
+        t_eval: [f64[T]][],
     }
 }
 
