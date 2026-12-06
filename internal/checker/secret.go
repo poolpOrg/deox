@@ -39,7 +39,7 @@ func (c *Checker) checkSecretArg(arg types.Type, pos token.Pos) {
 			return
 		}
 	}
-	c.errorf(pos, "Secret takes an integer type, not %s: a secret is a number whose bits the checker keeps out of the program's timing; hold other secret data in an array of them, as [32]Secret[u8]", arg)
+	c.chapterf(chapterSecrets, pos, "Secret takes an integer type, not %s: a secret is a number whose bits the checker keeps out of the program's timing; hold other secret data in an array of them, as [32]Secret[u8]", arg)
 }
 
 // wideningOf reports whether every value of the integer type from is a
@@ -102,13 +102,13 @@ func (c *Checker) secretOperands(x, y *operand, e *ast.BinaryExpr) (types.Type, 
 	case other.isUntyped():
 		b := other.typ.(*types.Basic)
 		if !c.secretConstFits(other, st) {
-			c.errorf(other.pos, "%s constant cannot be used as %s%s", b, st, secretGenericHint(st))
+			c.chapterf(chapterSecrets, other.pos, "%s constant cannot be used as %s%s", b, st, secretGenericHint(st))
 			return nil, false
 		}
 		c.recordType(other, st)
 	case types.Identical(other.typ, st), types.Identical(other.typ, elem):
 	default:
-		c.errorf(e.At, "mismatched types %s and %s; beside a %s only another one, a %s, which is taken as secret, or a constant can stand", x.typ, y.typ, st, elem)
+		c.chapterf(chapterSecrets, e.At, "mismatched types %s and %s; beside a %s only another one, a %s, which is taken as secret, or a constant can stand", x.typ, y.typ, st, elem)
 		return nil, false
 	}
 	return st, true
@@ -131,13 +131,13 @@ func (c *Checker) secretBinary(e *ast.BinaryExpr, x, y *operand) *operand {
 		// takes.
 	case token.ADD, token.SUB, token.MUL:
 		name := map[token.Kind]string{token.ADD: "add", token.SUB: "sub", token.MUL: "mul"}[e.Op]
-		c.errorf(e.At, "%s traps on overflow, and the trap is a branch on secrets; write %s.wrapping_%s(%s, %s)", text, elem, name, secretText(e.X), secretText(e.Y))
+		c.chapterf(chapterSecrets, e.At, "%s traps on overflow, and the trap is a branch on secrets; write %s.wrapping_%s(%s, %s)", text, elem, name, secretText(e.X), secretText(e.Y))
 		return c.invalidOp(e.At)
 	case token.QUO, token.REM:
-		c.errorf(e.At, "%s divides a secret, and a division takes a time that depends on its operands on most processors, which is how KyberSlash read keys; a division by a constant power of two is a shift and its remainder a mask, and anything else is computed by multiplication", text)
+		c.chapterf(chapterSecrets, e.At, "%s divides a secret, and a division takes a time that depends on its operands on most processors, which is how KyberSlash read keys; a division by a constant power of two is a shift and its remainder a mask, and anything else is computed by multiplication", text)
 		return c.invalidOp(e.At)
 	default:
-		c.errorf(e.At, "%s cannot be applied to a secret", e.Op)
+		c.chapterf(chapterSecrets, e.At, "%s cannot be applied to a secret", e.Op)
 		return c.invalidOp(e.At)
 	}
 	return &operand{mode: value, typ: st, pos: e.At}
@@ -155,11 +155,11 @@ func secretGenericHint(st types.Type) string {
 // secretShift checks x << n and x >> n with a secret on either side.
 func (c *Checker) secretShift(e *ast.BinaryExpr, x, y *operand) *operand {
 	if types.IsSecret(y.typ) {
-		c.errorf(y.pos, "%s shifts by a secret count, and the check of the count is a branch on it; shift by a public count, or compute the shifts and choose with subtle.choose_secret", secretText(e))
+		c.chapterf(chapterSecrets, y.pos, "%s shifts by a secret count, and the check of the count is a branch on it; shift by a public count, or compute the shifts and choose with subtle.choose_secret", secretText(e))
 		return c.invalidOp(e.At)
 	}
 	if !types.IsInteger(y.typ) {
-		c.errorf(y.pos, "shift count must be an integer, not %s", y.typ)
+		c.chapterf(chapterSecrets, y.pos, "shift count must be an integer, not %s", y.typ)
 	}
 	return &operand{mode: value, typ: x.typ, pos: e.At}
 }
@@ -169,7 +169,7 @@ func (c *Checker) secretShift(e *ast.BinaryExpr, x, y *operand) *operand {
 func (c *Checker) secretUnary(e *ast.UnaryExpr, x *operand) *operand {
 	switch e.Op {
 	case token.SUB:
-		c.errorf(e.At, "-%s traps on the smallest value, and the trap is a branch on a secret; write %s.wrapping_sub(0, %s)", secretText(e.X), types.SecretElem(x.typ), secretText(e.X))
+		c.chapterf(chapterSecrets, e.At, "-%s traps on the smallest value, and the trap is a branch on a secret; write %s.wrapping_sub(0, %s)", secretText(e.X), types.SecretElem(x.typ), secretText(e.X))
 		return c.invalidOp(e.At)
 	case token.NOT:
 		c.secretBranch(x, "!")
@@ -190,7 +190,7 @@ func (c *Checker) secretBranch(op *operand, what string) bool {
 	if text == "" {
 		text = "the condition"
 	}
-	c.errorf(op.pos, "%s takes a bool, and %s is a %s: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(%s) != 0, where the outcome is public", what, text, op.typ, text)
+	c.chapterf(chapterSecrets, op.pos, "%s takes a bool, and %s is a %s: a branch on a secret shows in the time taken. Keep both results and pick one with subtle.choose_secret(m, a, b), where m is the comparison itself; or declassify(%s) != 0, where the outcome is public", what, text, op.typ, text)
 	return true
 }
 
@@ -200,7 +200,7 @@ func (c *Checker) secretPattern(pos token.Pos, t types.Type) bool {
 	if !types.IsSecret(t) {
 		return false
 	}
-	c.errorf(pos, "this pattern compares a %s, and which arm runs shows in the time taken; compute a mask with == and pick with subtle.choose_secret, or match on declassify(...) where the outcome is public", t)
+	c.chapterf(chapterSecrets, pos, "this pattern compares a %s, and which arm runs shows in the time taken; compute a mask with == and pick with subtle.choose_secret, or match on declassify(...) where the outcome is public", t)
 	return true
 }
 
@@ -213,7 +213,7 @@ func (c *Checker) secretIndex(e *ast.IndexExpr, ix *operand) bool {
 	if !secret {
 		return false
 	}
-	c.errorf(ix.pos, "%s is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does", secretText(e))
+	c.chapterf(chapterSecrets, ix.pos, "%s is indexed by a secret, and which entry is read shows in the cache; read every entry and keep one with a mask, as subtle.lookup(table, width, i, &out) does", secretText(e))
 	return true
 }
 
@@ -223,7 +223,7 @@ func (c *Checker) secretRangeBound(b *operand) bool {
 	if !types.IsSecret(b.typ) {
 		return false
 	}
-	c.errorf(b.pos, "a range bound of %s is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret", b.typ)
+	c.chapterf(chapterSecrets, b.pos, "a range bound of %s is a branch on a secret at every step, which shows in the time taken; loop to a public bound and keep what each step gives with subtle.choose_secret", b.typ)
 	return true
 }
 
@@ -234,7 +234,7 @@ func (c *Checker) secretCompare(e *ast.BinaryExpr, t types.Type) bool {
 	if types.IsSecret(t) || !types.HoldsSecret(t) {
 		return false
 	}
-	c.errorf(e.At, "%s compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known", secretText(e))
+	c.chapterf(chapterSecrets, e.At, "%s compares secrets and stops at the first difference, which shows in the time taken; write subtle.equal_secrets(a, b), a mask, and declassify it where the answer is meant to be known", secretText(e))
 	return true
 }
 
@@ -249,10 +249,10 @@ func (c *Checker) secretOutOf(op *operand, want types.Type, what string, pos tok
 		text = "the value"
 	}
 	if elem := types.SecretElem(op.typ); elem != nil && types.Identical(elem, want) {
-		c.errorf(pos, "%s is a %s, and a secret is not given where a public %s is wanted (%s); declassify(%s) lets it out, where that is meant", text, op.typ, want, what, text)
+		c.chapterf(chapterSecrets, pos, "%s is a %s, and a secret is not given where a public %s is wanted (%s); declassify(%s) lets it out, where that is meant", text, op.typ, want, what, text)
 		return true
 	}
-	c.errorf(pos, "cannot use %s, which holds secrets, as %s in %s; a secret becomes public only through declassify", text, want, what)
+	c.chapterf(chapterSecrets, pos, "cannot use %s, which holds secrets, as %s in %s; a secret becomes public only through declassify", text, want, what)
 	return true
 }
 
@@ -271,21 +271,21 @@ func (c *Checker) secretConversion(callee *operand, e *ast.CallExpr, x *operand)
 	to, ok := target.(*types.Basic)
 	text := secretText(e.Args[0].Value)
 	if !ok || !to.IsInteger() || from == nil {
-		c.errorf(x.pos, "cannot convert %s to %s; a secret converts to the integer types only, and stays secret", x.typ, t)
+		c.chapterf(chapterSecrets, x.pos, "cannot convert %s to %s; a secret converts to the integer types only, and stays secret", x.typ, t)
 		return c.invalidOp(e.At)
 	}
 	switch callee.conv {
 	case "saturate":
-		c.errorf(x.pos, "%s.saturate(%s) clamps by comparing, a branch on a secret; write %s.truncate(%s), or pick with subtle.choose_secret", t, text, t, text)
+		c.chapterf(chapterSecrets, x.pos, "%s.saturate(%s) clamps by comparing, a branch on a secret; write %s.truncate(%s), or pick with subtle.choose_secret", t, text, t, text)
 		return c.invalidOp(e.At)
 	case "truncate":
 	default:
 		if !types.IsSecret(t) && types.Identical(from, to) {
-			c.errorf(x.pos, "%s as %s would make a public %s of a secret; declassify(%s) lets a secret out, where that is meant", text, t, to, text)
+			c.chapterf(chapterSecrets, x.pos, "%s as %s would make a public %s of a secret; declassify(%s) lets a secret out, where that is meant", text, t, to, text)
 			return c.invalidOp(e.At)
 		}
 		if !wideningOf(from, to) {
-			c.errorf(x.pos, "%s as %s traps when the value does not fit, and the trap is a branch on a secret; write %s.truncate(%s), which keeps the low bits", text, t, to, text)
+			c.chapterf(chapterSecrets, x.pos, "%s as %s traps when the value does not fit, and the trap is a branch on a secret; write %s.truncate(%s), which keeps the low bits", text, t, to, text)
 			return c.invalidOp(e.At)
 		}
 	}
@@ -303,11 +303,11 @@ func (c *Checker) secretIntOp(callee *operand, e *ast.CallExpr, mode string, x *
 	}
 	t := callee.typ
 	if mode != "wrapping" {
-		c.errorf(x.pos, "%s.%s tests the result, a branch on a secret; write %s.wrapping_%s", t, callee.conv, t, callee.conv[len(mode)+1:])
+		c.chapterf(chapterSecrets, x.pos, "%s.%s tests the result, a branch on a secret; write %s.wrapping_%s", t, callee.conv, t, callee.conv[len(mode)+1:])
 		return false
 	}
 	if !types.Identical(types.SecretElem(x.typ), t) {
-		c.errorf(x.pos, "cannot use %s as an operand of %s.%s: both operands are %s, or %s", x.typ, t, callee.conv, t, c.secretOf(t))
+		c.chapterf(chapterSecrets, x.pos, "cannot use %s as an operand of %s.%s: both operands are %s, or %s", x.typ, t, callee.conv, t, c.secretOf(t))
 		return false
 	}
 	return true
@@ -326,12 +326,12 @@ func (c *Checker) secretAssignOp(s *ast.AssignStmt, lhs, rhs *operand) {
 			elem = types.SecretElem(rhs.typ)
 		}
 		name := map[token.Kind]string{token.ADD: "add", token.SUB: "sub", token.MUL: "mul"}[op]
-		c.errorf(s.At, "%s %s %s traps on overflow, and the trap is a branch on secrets; write %s = %s.wrapping_%s(%s, %s)", target, s.Op, secretText(s.RHS), target, elem, name, target, secretText(s.RHS))
+		c.chapterf(chapterSecrets, s.At, "%s %s %s traps on overflow, and the trap is a branch on secrets; write %s = %s.wrapping_%s(%s, %s)", target, s.Op, secretText(s.RHS), target, elem, name, target, secretText(s.RHS))
 	case token.QUO_ASSIGN, token.REM_ASSIGN:
-		c.errorf(s.At, "%s %s %s divides a secret, and a division takes a time that depends on its operands on most processors; a division by a constant power of two is a shift and its remainder a mask", target, s.Op, secretText(s.RHS))
+		c.chapterf(chapterSecrets, s.At, "%s %s %s divides a secret, and a division takes a time that depends on its operands on most processors; a division by a constant power of two is a shift and its remainder a mask", target, s.Op, secretText(s.RHS))
 	case token.SHL_ASSIGN, token.SHR_ASSIGN:
 		if types.IsSecret(rhs.typ) {
-			c.errorf(rhs.pos, "%s %s %s shifts by a secret count, and the check of the count is a branch on it; shift by a public count", target, s.Op, secretText(s.RHS))
+			c.chapterf(chapterSecrets, rhs.pos, "%s %s %s shifts by a secret count, and the check of the count is a branch on it; shift by a public count", target, s.Op, secretText(s.RHS))
 		} else if !types.IsSecret(lhs.typ) {
 			c.secretOutOf(rhs, lhs.typ, "a compound assignment", rhs.pos)
 		}
@@ -339,7 +339,7 @@ func (c *Checker) secretAssignOp(s *ast.AssignStmt, lhs, rhs *operand) {
 		if !types.IsSecret(lhs.typ) {
 			c.secretOutOf(rhs, lhs.typ, "a compound assignment", rhs.pos)
 		} else if !c.assignable(rhs, lhs.typ) {
-			c.errorf(rhs.pos, "cannot use %s with %s of type %s", c.describe(rhs), s.Op, lhs.typ)
+			c.chapterf(chapterSecrets, rhs.pos, "cannot use %s with %s of type %s", c.describe(rhs), s.Op, lhs.typ)
 		} else if rhs.isUntyped() {
 			c.recordType(rhs, lhs.typ)
 		}
@@ -352,7 +352,7 @@ func (c *Checker) secretMatch(subj *operand) bool {
 	if !types.IsSecret(subj.typ) {
 		return false
 	}
-	c.errorf(subj.pos, "match on %s, a %s, is a branch on a secret, and which arm runs shows in the time taken; compute each result and pick with subtle.choose_secret", fmt.Sprint(secretText(subj.expr)), subj.typ)
+	c.chapterf(chapterSecrets, subj.pos, "match on %s, a %s, is a branch on a secret, and which arm runs shows in the time taken; compute each result and pick with subtle.choose_secret", fmt.Sprint(secretText(subj.expr)), subj.typ)
 	return true
 }
 
@@ -449,6 +449,6 @@ func (c *Checker) secretVoid(fn *types.Func, sig *types.Signature, e *ast.CallEx
 	if !ok || !types.HoldsSecret(p.Elem) {
 		return false
 	}
-	c.errorf(e.At, "ffi.as_void(%s) makes the %s it points at readable as plain bytes; declare the C function with a %s parameter, which C is trusted with as its signature is, or declassify the values first, where they are meant to be seen", secretText(e.Args[0].Value), p.Elem, p)
+	c.chapterf(chapterSecrets, e.At, "ffi.as_void(%s) makes the %s it points at readable as plain bytes; declare the C function with a %s parameter, which C is trusted with as its signature is, or declassify the values first, where they are meant to be seen", secretText(e.Args[0].Value), p.Elem, p)
 	return true
 }

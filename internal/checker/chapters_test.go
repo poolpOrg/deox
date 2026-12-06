@@ -12,12 +12,15 @@ import (
 // with a chapter of the reference (docs/core-and-chapters.md), and the
 // chapter: every error they make links to it.
 var chapteredFiles = map[string]string{
-	"arena.go":  chapterArenas,
-	"units.go":  chapterUnits,
-	"bits.go":   chapterLayout,
-	"layout.go": chapterLayout,
-	"mmio.go":   chapterLayout,
-	"wire.go":   chapterLayout,
+	"arena.go":   chapterArenas,
+	"units.go":   chapterUnits,
+	"bits.go":    chapterLayout,
+	"layout.go":  chapterLayout,
+	"mmio.go":    chapterLayout,
+	"wire.go":    chapterLayout,
+	"secret.go":  chapterSecrets,
+	"ctinstr.go": chapterSecrets,
+	"simd.go":    chapterSimd,
 }
 
 // TestErrorChapter checks that an error about a chaptered feature names
@@ -56,9 +59,11 @@ var (
 // chapter the checker names to existing.
 func TestChapteredSources(t *testing.T) {
 	sketches := map[string]string{
-		chapterArenas: "docs/arenas.md",
-		chapterUnits:  "docs/units.md",
-		chapterLayout: "docs/layout.md",
+		chapterArenas:  "docs/arenas.md",
+		chapterUnits:   "docs/units.md",
+		chapterLayout:  "docs/layout.md",
+		chapterSecrets: "docs/secrets.md",
+		chapterSimd:    "docs/simd.md",
 	}
 	for file, chapter := range chapteredFiles {
 		data, err := os.ReadFile(file)
