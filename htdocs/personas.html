@@ -930,7 +930,7 @@ extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href=
 <li>A llama model run from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp: <code>examples/llama</code>; and <code>examples/llamacpp</code>, which runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html#how-it-would-be-built">docs/tensors.md, steps 7 and 8</a>).</li>
 <li>GPU kernels in deox, and tensors that train on the GPU: <a href="#games-gpu-kernels-written-deox"><code>@kernel</code></a>, <a href="performance.html#simd">a model trained on the GPU</a>.</li>
   </ul>
-  <p class="notfit" id="ml-not-yet"><b>Not yet a fit if</b> you train at scale: a training step is many small dispatches, each waiting for the device, tanh still goes to the host, and an f64 device tensor needs a GPU with shaderFloat64 <a href="docs/tensors.html#open-questions">(docs/tensors.md)</a>.</p>
+  <p class="notfit" id="ml-not-yet"><b>Not yet a fit if</b> you train at scale: the optimiser is SGD alone, with no checkpoints and no data loaders; <code>concat</code>, <code>slice</code> and a softmax along an axis other than the last still go to the host and back; an element-wise operation on the device stops at 4,194,240 elements; and an f64 device tensor needs a GPU with shaderFloat64 <a href="docs/tensors.html#open-questions">(docs/tensors.md)</a>. A step's dispatches now go to the device together, and tanh runs there: a step of a small perceptron went from 27 to 66 ms to 2 to 4 (<a href="docs/tensors.html#how-it-would-be-built">steps 18 to 21</a>).</p>
   </div>
   <p class="starthere"><b>Start here:</b> <a href="docs/tensors.html">docs/tensors.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a> · <a href="#jobs">↑ All jobs</a></p>
