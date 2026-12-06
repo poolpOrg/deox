@@ -447,7 +447,7 @@ fn main() {}
 	}
 }
 
-// TestEvalSizeParam evaluates a constant parameter, N in [N: size], as
+// TestEvalSizeParam evaluates a constant parameter, N in [N: int], as
 // the number the instance binds it to: in a generic function called
 // with it, and in a from_literal of a type generic over it (the
 // digits of 1234 times 5), which is how std/math/bigfloat's Float[P]
