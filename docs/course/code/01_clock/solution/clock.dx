@@ -1,0 +1,11 @@
+/// split returns the whole minutes in seconds, and the seconds left over.
+fn split(seconds: int) -> (int, int) {
+    return (seconds / 60, seconds % 60)
+}
+
+/// clock says how long seconds is in minutes and seconds: 125 is
+/// "2 min 5 s".
+fn clock(seconds: int) -> string {
+    let (m, s) = split(seconds)
+    return f"{m} min {s} s"
+}
