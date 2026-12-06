@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/03_names.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../security.html">Security</a>
+    <a href="../../../performance.html">Performance</a>
+    <a href="../../../targets.html">Targets</a>
+    <a href="../../../compare.html">Compare</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › course › code › <b>03_names.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/course/code/03_names.dx">Run in the playground</a> <a class="btn" href="03_names.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">import "strings"
+
+/// initials returns the first letter of each word, in capitals.
+fn initials(name: string) -&gt; string {
+    let mut out = ""
+    for word in strings.fields(name) { out.push(strings.to_upper(word[0..1])) }
+    return out
+}
+
+/// count_of counts how many times the byte c is in s.
+fn count_of(s: string, c: u8) -&gt; int {
+    let mut n = 0
+    for i in 0..s.len() {
+        if s[i] == c { n += 1 }
+    }
+    return n
+}
+
+fn main() {
+    let name = "grace brewster hopper"
+    print(f"{name} is {name.len()} bytes long, with {count_of(name, 'r')} r's")
+    print(f"initials: {initials(name)}")
+    print(f"the first word is {name[0..5]}")
+    print(strings.to_upper(name) + "!")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

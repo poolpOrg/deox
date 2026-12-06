@@ -840,8 +840,53 @@
   "kind": "doc"
  },
  {
+  "name": "02_weather",
+  "file": "docs/course/code/02_weather.dx",
+  "title": "2. Conditions and loops",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "03_names",
+  "file": "docs/course/code/03_names.dx",
+  "title": "3. Strings and text",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "04_basket",
+  "file": "docs/course/code/04_basket.dx",
+  "title": "4. Lists and maps",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
   "name": "01_returns_nothing",
   "file": "docs/course/code/01_returns_nothing.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "02_not_mut",
+  "file": "docs/course/code/02_not_mut.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "03_byte",
+  "file": "docs/course/code/03_byte.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "04_not_mut",
+  "file": "docs/course/code/04_not_mut.dx",
   "title": "A course with graded exercises",
   "wasm": true,
   "kind": "doc",
@@ -1128,6 +1173,126 @@
    "docs/course/code/01_clock/clock_test.dx"
   ],
   "title": "1. Values, functions and printing",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "02_sign",
+  "file": "docs/course/code/02_sign/sign.dx",
+  "tests": [
+   "docs/course/code/02_sign/sign_test.dx"
+  ],
+  "title": "2. Conditions and loops",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "02_fizzbuzz",
+  "file": "docs/course/code/02_fizzbuzz/fizzbuzz.dx",
+  "tests": [
+   "docs/course/code/02_fizzbuzz/fizzbuzz_test.dx"
+  ],
+  "title": "2. Conditions and loops",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "02_multiples",
+  "file": "docs/course/code/02_multiples/multiples.dx",
+  "tests": [
+   "docs/course/code/02_multiples/multiples_test.dx"
+  ],
+  "title": "2. Conditions and loops",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "02_collatz",
+  "file": "docs/course/code/02_collatz/collatz.dx",
+  "tests": [
+   "docs/course/code/02_collatz/collatz_test.dx"
+  ],
+  "title": "2. Conditions and loops",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "03_shout",
+  "file": "docs/course/code/03_shout/shout.dx",
+  "tests": [
+   "docs/course/code/03_shout/shout_test.dx"
+  ],
+  "title": "3. Strings and text",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "03_vowels",
+  "file": "docs/course/code/03_vowels/vowels.dx",
+  "tests": [
+   "docs/course/code/03_vowels/vowels_test.dx"
+  ],
+  "title": "3. Strings and text",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "03_palindrome",
+  "file": "docs/course/code/03_palindrome/palindrome.dx",
+  "tests": [
+   "docs/course/code/03_palindrome/palindrome_test.dx"
+  ],
+  "title": "3. Strings and text",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "03_longest",
+  "file": "docs/course/code/03_longest/longest.dx",
+  "tests": [
+   "docs/course/code/03_longest/longest_test.dx"
+  ],
+  "title": "3. Strings and text",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "04_largest",
+  "file": "docs/course/code/04_largest/largest.dx",
+  "tests": [
+   "docs/course/code/04_largest/largest_test.dx"
+  ],
+  "title": "4. Lists and maps",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "04_evens",
+  "file": "docs/course/code/04_evens/evens.dx",
+  "tests": [
+   "docs/course/code/04_evens/evens_test.dx"
+  ],
+  "title": "4. Lists and maps",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "04_tally",
+  "file": "docs/course/code/04_tally/tally.dx",
+  "tests": [
+   "docs/course/code/04_tally/tally_test.dx"
+  ],
+  "title": "4. Lists and maps",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "04_unique",
+  "file": "docs/course/code/04_unique/unique.dx",
+  "tests": [
+   "docs/course/code/04_unique/unique_test.dx"
+  ],
+  "title": "4. Lists and maps",
   "wasm": true,
   "kind": "exercise"
  }

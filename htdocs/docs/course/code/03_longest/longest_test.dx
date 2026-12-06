@@ -1,0 +1,11 @@
+@test fn finds_the_longest_word() {
+    assert(longest("a quick brown fox") == "quick", longest("a quick brown fox"))
+}
+
+@test fn the_first_of_equals_wins() => assert(longest("one two six") == "one", longest("one two six"))
+
+@test fn the_last_word_can_win() {
+    assert(longest("to be continued") == "continued", longest("to be continued"))
+}
+
+@test fn one_word_is_the_longest() => assert(longest("alone") == "alone", longest("alone"))

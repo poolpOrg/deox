@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/02_weather.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../security.html">Security</a>
+    <a href="../../../performance.html">Performance</a>
+    <a href="../../../targets.html">Targets</a>
+    <a href="../../../compare.html">Compare</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › course › code › <b>02_weather.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/course/code/02_weather.dx">Run in the playground</a> <a class="btn" href="02_weather.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">/// describe says how a temperature in degrees Celsius feels.
+fn describe(celsius: int) -&gt; string {
+    if celsius &lt; 0 {
+        return "freezing"
+    } else if celsius &lt; 15 {
+        return "cold"
+    } else if celsius &lt; 25 {
+        return "mild"
+    }
+    return "hot"
+}
+
+/// total adds the whole numbers from 1 to n.
+fn total(n: int) -&gt; int {
+    let mut sum = 0
+    for i in 1..=n { sum += i }
+    return sum
+}
+
+/// halvings counts how many times n is halved before it reaches 1.
+fn halvings(n: int) -&gt; int {
+    let mut left = n
+    let mut count = 0
+    while left &gt; 1 {
+        left = left / 2
+        count += 1
+    }
+    return count
+}
+
+fn main() {
+    for t in [-5, 10, 20, 30] { print(f"{t} degrees is {describe(t)}") }
+    print(f"1 to 100 add up to {total(100)}")
+    print(f"1000 is halved {halvings(1000)} times")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

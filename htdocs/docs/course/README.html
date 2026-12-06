@@ -64,6 +64,9 @@ that passed and the tests there are.</p>
 <h2 id="the-chapters"><a href="#the-chapters">The chapters</a></h2>
 <ol>
 <li><a href="01-values-and-functions.html">Values, functions and printing</a></li>
+<li><a href="02-conditions-and-loops.html">Conditions and loops</a></li>
+<li><a href="03-strings-and-text.html">Strings and text</a></li>
+<li><a href="04-lists-and-maps.html">Lists and maps</a></li>
 </ol>
 <p>The plan has twelve chapters, ending with an expression calculator;
 the rest come in later steps of docs/course.md.</p>
@@ -85,6 +88,58 @@ code/01_returns_nothing.dx:3:1: double must return a int on every path; add a re
 2 error(s)</pre>
 <p><strong>For discussion.</strong> Why do the exercises return a string instead of
 printing it?</p>
+<h3 id="chapter-2-conditions-and-loops"><a href="#chapter-2-conditions-and-loops">Chapter 2: conditions and loops</a></h3>
+<p><strong>What it is for.</strong> A decision and a repetition, and a value that
+changes as a loop goes round. Two sessions of about an hour: the
+first up to fizzbuzz, the second for the two loops.</p>
+<p><strong>What students meet.</strong> A name bound with <code>let</code> does not change. The
+compiler says what to write instead:</p>
+<pre class="code" data-lang="dx">fn main() {
+    let count = 0
+    count += 1
+    print(f"{count}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/02_not_mut.dx">See the error in the playground</a></p>
+<pre class="code">code/02_not_mut.dx:3:5: cannot assign to count: it was declared with let; declare it with let mut
+1 error(s)</pre>
+<p>They also write fizzbuzz with the test for 3 first, and 15 comes out
+as "fizz": the test that fails names the case.</p>
+<p><strong>For discussion.</strong> <code>steps</code> ends for every number anyone has tried.
+How would you know whether a loop you wrote always ends?</p>
+<h3 id="chapter-3-strings-and-text"><a href="#chapter-3-strings-and-text">Chapter 3: strings and text</a></h3>
+<p><strong>What it is for.</strong> Text as something a program measures, reads byte
+by byte and builds. One session of about an hour and a half.</p>
+<p><strong>What students meet.</strong> A byte of a string is a number, not a string
+of one letter, so it is compared with <code>'h'</code> and not with <code>"h"</code>:</p>
+<pre class="code" data-lang="dx">fn main() {
+    let word = "hello"
+    if word[0] == "h" { print("it starts with an h") }
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/03_byte.dx">See the error in the playground</a></p>
+<pre class="code">code/03_byte.dx:3:16: mismatched types u8 and string; there are no implicit conversions, convert one side explicitly
+1 error(s)</pre>
+<p><strong>For discussion.</strong> <code>"café".len()</code> is 5. What does that say about
+<code>is_palindrome</code> and a word like "été"?</p>
+<h3 id="chapter-4-lists-and-maps"><a href="#chapter-4-lists-and-maps">Chapter 4: lists and maps</a></h3>
+<p><strong>What it is for.</strong> Many values under one name: in order, in a list,
+and by key, in a map. An answer that may not be there, <code>int?</code>. Two
+sessions of about an hour.</p>
+<p><strong>What students meet.</strong> A list bound with <code>let</code> cannot grow, for the
+reason a number bound with <code>let</code> cannot change:</p>
+<pre class="code" data-lang="dx">fn main() {
+    let scores = [int][]
+    scores.push(12)
+    print(f"{scores.len()}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/04_not_mut.dx">See the error in the playground</a></p>
+<pre class="code">code/04_not_mut.dx:3:5: cannot call push on scores: the method takes its receiver by mut and scores is immutable; declare it with let mut
+1 error(s)</pre>
+<p>They also read <code>xs[0]</code> of an empty list in <code>largest</code>, and the test for
+the empty list stops with an index out of range: the place to say why
+the result is an <code>int?</code>.</p>
+<p><strong>For discussion.</strong> <code>unique</code> looks through its result for every
+number. How long does that take for a list of a million numbers, and
+what would a map change?</p>
 </main>
 </div>
 

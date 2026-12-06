@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Lists and maps · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › course › <b>04-lists-and-maps.md</b></nav>
+<main>
+<h1 id="4-lists-and-maps"><a href="#4-lists-and-maps">4. Lists and maps</a></h1>
+<p>A program seldom has one value: it has a basket of items, a class of
+students, a count for each word. A list keeps values in order, and a
+map finds a value by its key. The tutorial's chapter
+<a href="../tutorial/08-collections.html">8</a> tells the full story.</p>
+<h2 id="a-worked-example"><a href="#a-worked-example">A worked example</a></h2>
+<pre class="code" data-lang="dx">/// total adds up the prices of a list, in cents.
+fn total(prices: []int) -&gt; int {
+    let mut sum = 0
+    for p in prices { sum += p }
+    return sum
+}
+
+fn main() {
+    // A list grows: push adds at the end.
+    let mut basket = [string][]
+    basket.push("pear")
+    basket.push("fig")
+    basket.push("pear")
+    print(f"{basket.len()} items, the first is a {basket[0]}")
+
+    // A map finds a value by its key.
+    let mut price = [string, int]{}
+    price["pear"] = 40
+    price["fig"] = 65
+
+    let mut prices = [int][]
+    for item in basket { prices.push(price.get(item) or 0) }
+    print(f"to pay: {total(prices)} cents")
+
+    // get answers with a value or with nothing, and or gives the default.
+    print(f"a plum costs {price.get("plum") or 0} cents here")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/04_basket.dx">Run in the playground</a></p>
+<ul>
+<li><code>[string][]</code> is an empty list of strings, and <code>[3, 9, 4]</code> is a list
+of three numbers. <code>List[string]</code> is how the type is written in a
+function's result.</li>
+<li><code>basket.push(x)</code> adds a value at the end, <code>basket.len()</code> is how many
+there are, and <code>basket[0]</code> is the first. An index past the end stops
+the program.</li>
+<li><code>for item in basket</code> runs its block once for each value, in order.</li>
+<li>A parameter written <code>prices: []int</code> takes any run of numbers, a
+whole list or a part of one, to read.</li>
+<li><code>[string, int]{}</code> is an empty map from strings to numbers.
+<code>price["pear"] = 40</code> puts a value under a key, and replaces the one
+that was there.</li>
+<li><code>price.get("plum")</code> answers with the value, or with nothing when the
+key is not there. <code>or 0</code> says what to take when there is nothing.
+<code>price.contains(key)</code> says whether a key is there.</li>
+</ul>
+<p>Built and run, it prints:</p>
+<pre class="code">3 items, the first is a pear
+to pay: 145 cents
+a plum costs 0 cents here</pre>
+<h2 id="exercises"><a href="#exercises">Exercises</a></h2>
+<h3 id="exercise-1-largest"><a href="#exercise-1-largest">Exercise 1: largest</a></h3>
+<p>Write <code>largest</code>, which returns the largest number of a list. An empty
+list has no largest number, so the result is an <code>int?</code>: <code>Some(9)</code> when
+there is an answer and <code>None</code> when there is not.</p>
+<pre class="code" data-lang="dx">/// largest returns the largest number of xs, and None when xs is empty.
+fn largest(xs: []int) -&gt; int? {
+    panic("todo: largest")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/04_largest/largest.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn finds_the_largest() =&gt; assert(largest([3, 9, 4]) == Some(9), "largest([3, 9, 4])")
+
+@test fn the_largest_can_be_first_or_last() {
+    assert(largest([8, 2, 5]) == Some(8), "largest([8, 2, 5])")
+    assert(largest([1, 2, 30]) == Some(30), "largest([1, 2, 30])")
+}
+
+@test fn works_below_zero() =&gt; assert(largest([-7, -3, -9]) == Some(-3), "largest([-7, -3, -9])")
+
+@test fn an_empty_list_has_none() =&gt; assert(largest([int][]) == None, "largest of an empty list")</pre>
+<h3 id="exercise-2-evens"><a href="#exercise-2-evens">Exercise 2: evens</a></h3>
+<p>Write <code>evens</code>, which returns a new list with the even numbers of the
+one it is given, in the same order.</p>
+<pre class="code" data-lang="dx">/// evens returns the even numbers of xs, in the order they are in.
+fn evens(xs: []int) -&gt; List[int] {
+    panic("todo: evens")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/04_evens/evens.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn keeps_the_even_numbers() {
+    assert(evens([1, 2, 3, 4, 5, 6]) == [2, 4, 6], "evens([1, 2, 3, 4, 5, 6])")
+}
+
+@test fn keeps_their_order() =&gt; assert(evens([8, 3, 2, 10]) == [8, 2, 10], "evens([8, 3, 2, 10])")
+
+@test fn zero_is_even() =&gt; assert(evens([0, 1]) == [0], "evens([0, 1])")
+
+@test fn none_of_odd_numbers() =&gt; assert(evens([1, 3, 5]).len() == 0, "evens([1, 3, 5])")</pre>
+<h3 id="exercise-3-tally"><a href="#exercise-3-tally">Exercise 3: tally</a></h3>
+<p>Write <code>tally</code>, which counts how many times each word is in a list. The
+result is a map from each word to its count, a <code>Map[string, int]</code>.</p>
+<p>The first time a word is met it is not in the map yet: <code>contains</code>
+says so. <code>count[w] += 1</code> adds one to a count that is there.</p>
+<pre class="code" data-lang="dx">/// tally counts how many times each word is in words.
+fn tally(words: []string) -&gt; Map[string, int] {
+    panic("todo: tally")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/04_tally/tally.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn counts_each_word() {
+    let t = tally(["tea", "milk", "tea", "tea"])
+    assert((t.get("tea") or 0) == 3, f"tea: {t.get("tea") or 0}")
+    assert((t.get("milk") or 0) == 1, f"milk: {t.get("milk") or 0}")
+}
+
+@test fn has_one_key_a_word() {
+    let t = tally(["a", "b", "a", "c", "b", "a"])
+    assert(t.len() == 3, f"{t.len()} keys")
+}
+
+@test fn a_word_not_there_is_not_a_key() {
+    let t = tally(["tea"])
+    assert(!t.contains("coffee"), "coffee is a key")
+    assert(t.contains("tea"), "tea is not a key")
+}</pre>
+<h3 id="exercise-4-unique"><a href="#exercise-4-unique">Exercise 4: unique</a></h3>
+<p>Write <code>unique</code>, which returns a list without its repeats: each number
+once, in the place where it first was. <code>out.contains(x)</code> says whether
+a list already holds a value.</p>
+<pre class="code" data-lang="dx">/// unique returns the numbers of xs without the repeats: each number
+/// once, where it first is.
+fn unique(xs: []int) -&gt; List[int] {
+    panic("todo: unique")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/04_unique/unique.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn drops_the_repeats() =&gt; assert(unique([3, 1, 3, 2, 1]) == [3, 1, 2], "unique([3, 1, 3, 2, 1])")
+
+@test fn keeps_a_list_without_repeats() =&gt; assert(unique([5, 6, 7]) == [5, 6, 7], "unique([5, 6, 7])")
+
+@test fn one_of_many_the_same() =&gt; assert(unique([4, 4, 4, 4]) == [4], "unique([4, 4, 4, 4])")
+
+@test fn nothing_of_nothing() =&gt; assert(unique([int][]).len() == 0, "unique of an empty list")</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

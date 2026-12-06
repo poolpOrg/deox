@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3. Strings and text · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › course › <b>03-strings-and-text.md</b></nav>
+<main>
+<h1 id="3-strings-and-text"><a href="#3-strings-and-text">3. Strings and text</a></h1>
+<p>A <code>string</code> is text: a run of bytes. This chapter measures strings,
+looks at their bytes, cuts them up and builds new ones. The package
+<code>strings</code> of the standard library has the functions that the string
+itself does not. The tutorial's chapter
+<a href="../tutorial/08-collections.html">8</a> tells the full story.</p>
+<h2 id="a-worked-example"><a href="#a-worked-example">A worked example</a></h2>
+<pre class="code" data-lang="dx">import "strings"
+
+/// initials returns the first letter of each word, in capitals.
+fn initials(name: string) -&gt; string {
+    let mut out = ""
+    for word in strings.fields(name) { out.push(strings.to_upper(word[0..1])) }
+    return out
+}
+
+/// count_of counts how many times the byte c is in s.
+fn count_of(s: string, c: u8) -&gt; int {
+    let mut n = 0
+    for i in 0..s.len() {
+        if s[i] == c { n += 1 }
+    }
+    return n
+}
+
+fn main() {
+    let name = "grace brewster hopper"
+    print(f"{name} is {name.len()} bytes long, with {count_of(name, 'r')} r's")
+    print(f"initials: {initials(name)}")
+    print(f"the first word is {name[0..5]}")
+    print(strings.to_upper(name) + "!")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/03_names.dx">Run in the playground</a></p>
+<ul>
+<li><code>import "strings"</code> makes the package's functions available:
+<code>strings.to_upper(s)</code>, <code>strings.fields(s)</code>, and others.</li>
+<li><code>s.len()</code> is the length of a string in bytes. A letter of the
+English alphabet is one byte; an accented letter is more.</li>
+<li><code>s[i]</code> is the byte at position <code>i</code>, counting from 0. It is a number,
+a <code>u8</code>, and <code>'r'</code>, in single quotes, is the number of the letter r.</li>
+<li><code>name[0..5]</code> is a part of the string: from position 0 up to, and not
+including, position 5.</li>
+<li><code>strings.fields(name)</code> gives the words of a string, cut at its
+spaces, one after the other in a <code>for</code>.</li>
+<li><code>let mut out = ""</code> starts with an empty string, and <code>out.push(s)</code>
+adds a string to its end.</li>
+<li><code>a + b</code> puts two strings together into a new one.</li>
+</ul>
+<p>Built and run, it prints:</p>
+<pre class="code">grace brewster hopper is 21 bytes long, with 4 r's
+initials: GBH
+the first word is grace
+GRACE BREWSTER HOPPER!</pre>
+<h2 id="exercises"><a href="#exercises">Exercises</a></h2>
+<h3 id="exercise-1-shout"><a href="#exercise-1-shout">Exercise 1: shout</a></h3>
+<p>Write <code>shout</code>, which returns its string in capitals with an
+exclamation mark after it: <code>shout("hello")</code> is <code>"HELLO!"</code>.</p>
+<pre class="code" data-lang="dx">import "strings"
+
+/// shout returns s in capitals, with an exclamation mark after it.
+fn shout(s: string) -&gt; string {
+    panic("todo: shout")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/03_shout/shout.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn shouts_a_word() =&gt; assert(shout("hello") == "HELLO!", shout("hello"))
+
+@test fn shouts_a_sentence() =&gt; assert(shout("mind the gap") == "MIND THE GAP!", shout("mind the gap"))
+
+@test fn capitals_stay_capitals() =&gt; assert(shout("Stop") == "STOP!", shout("Stop"))</pre>
+<h3 id="exercise-2-vowels"><a href="#exercise-2-vowels">Exercise 2: vowels</a></h3>
+<p>Write <code>vowels</code>, which counts the vowels of a string: the letters a, e,
+i, o and u, small or capital. Look at each byte in turn, as <code>count_of</code>
+does above.</p>
+<pre class="code" data-lang="dx">/// vowels counts the letters a, e, i, o and u in s, small or capital.
+fn vowels(s: string) -&gt; int {
+    panic("todo: vowels")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/03_vowels/vowels.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn counts_small_vowels() =&gt; assert(vowels("education") == 5, f"{vowels("education")}")
+
+@test fn counts_capital_vowels() {
+    assert(vowels("AEIOU and sometimes y") == 10, f"{vowels("AEIOU and sometimes y")}")
+}
+
+@test fn a_word_without_vowels_has_none() =&gt; assert(vowels("rhythm") == 0, f"{vowels("rhythm")}")
+
+@test fn the_empty_string_has_none() =&gt; assert(vowels("") == 0, f"{vowels("")}")</pre>
+<h3 id="exercise-3-palindrome"><a href="#exercise-3-palindrome">Exercise 3: palindrome</a></h3>
+<p>A palindrome reads the same from both ends: "level", "noon". Write
+<code>is_palindrome</code>, which says whether a string is one. A capital letter
+and its small one count as the same, so "Racecar" is one too:
+<code>strings.to_lower(s)</code> gives the string in small letters.</p>
+<p>Compare the first byte with the last, the second with the one before
+the last, and so on to the middle.</p>
+<pre class="code" data-lang="dx">import "strings"
+
+/// is_palindrome says whether s reads the same from both ends, taking a
+/// capital letter and its small one as the same.
+fn is_palindrome(s: string) -&gt; bool {
+    panic("todo: is_palindrome")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/03_palindrome/palindrome.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn a_palindrome_is_one() {
+    assert(is_palindrome("level"), "level")
+    assert(is_palindrome("noon"), "noon")
+}
+
+@test fn capitals_do_not_matter() =&gt; assert(is_palindrome("Racecar"), "Racecar")
+
+@test fn another_word_is_not() {
+    assert(!is_palindrome("lever"), "lever")
+    assert(!is_palindrome("deox"), "deox")
+}
+
+@test fn one_letter_and_none_are() {
+    assert(is_palindrome("x"), "x")
+    assert(is_palindrome(""), "the empty string")
+}</pre>
+<h3 id="exercise-4-longest"><a href="#exercise-4-longest">Exercise 4: longest</a></h3>
+<p>Write <code>longest</code>, which returns the longest word of a text. When
+several words are as long, it returns the first of them.</p>
+<pre class="code" data-lang="dx">import "strings"
+
+/// longest returns the longest word of text, and the first of them when
+/// several are as long. Words are separated by spaces.
+fn longest(text: string) -&gt; string {
+    panic("todo: longest")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/03_longest/longest.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn finds_the_longest_word() {
+    assert(longest("a quick brown fox") == "quick", longest("a quick brown fox"))
+}
+
+@test fn the_first_of_equals_wins() =&gt; assert(longest("one two six") == "one", longest("one two six"))
+
+@test fn the_last_word_can_win() {
+    assert(longest("to be continued") == "continued", longest("to be continued"))
+}
+
+@test fn one_word_is_the_longest() =&gt; assert(longest("alone") == "alone", longest("alone"))</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

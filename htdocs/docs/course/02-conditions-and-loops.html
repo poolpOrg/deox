@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. Conditions and loops · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › course › <b>02-conditions-and-loops.md</b></nav>
+<main>
+<h1 id="2-conditions-and-loops"><a href="#2-conditions-and-loops">2. Conditions and loops</a></h1>
+<p>A program decides and repeats. <code>if</code> runs a block when a condition
+holds, <code>for</code> runs one for each value of a range or a list, and <code>while</code>
+runs one for as long as a condition holds. The tutorial's chapter
+<a href="../tutorial/05-control-flow.html">5</a> tells the full story.</p>
+<h2 id="a-worked-example"><a href="#a-worked-example">A worked example</a></h2>
+<pre class="code" data-lang="dx">/// describe says how a temperature in degrees Celsius feels.
+fn describe(celsius: int) -&gt; string {
+    if celsius &lt; 0 {
+        return "freezing"
+    } else if celsius &lt; 15 {
+        return "cold"
+    } else if celsius &lt; 25 {
+        return "mild"
+    }
+    return "hot"
+}
+
+/// total adds the whole numbers from 1 to n.
+fn total(n: int) -&gt; int {
+    let mut sum = 0
+    for i in 1..=n { sum += i }
+    return sum
+}
+
+/// halvings counts how many times n is halved before it reaches 1.
+fn halvings(n: int) -&gt; int {
+    let mut left = n
+    let mut count = 0
+    while left &gt; 1 {
+        left = left / 2
+        count += 1
+    }
+    return count
+}
+
+fn main() {
+    for t in [-5, 10, 20, 30] { print(f"{t} degrees is {describe(t)}") }
+    print(f"1 to 100 add up to {total(100)}")
+    print(f"1000 is halved {halvings(1000)} times")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/02_weather.dx">Run in the playground</a></p>
+<ul>
+<li><code>if celsius &lt; 0 { ... } else if ... { ... }</code> tries each condition
+in turn and runs the first block whose condition holds. The braces
+are always written, and the condition has no parentheses around it.</li>
+<li>A condition is a <code>bool</code>, <code>true</code> or <code>false</code>. <code>&lt;</code>, <code>&lt;=</code>, <code>==</code>, <code>!=</code>,
+<code>&gt;=</code> and <code>&gt;</code> compare; <code>&amp;&amp;</code> is and, <code>||</code> is or, <code>!</code> is not.</li>
+<li><code>let mut sum = 0</code> binds a name that can change. A plain <code>let</code> cannot:
+the compiler refuses an assignment to it.</li>
+<li><code>for i in 1..=n</code> runs its block with <code>i</code> at 1, 2 and so on up to
+<code>n</code>. <code>1..n</code> stops one short, before <code>n</code>.</li>
+<li><code>sum += i</code> adds <code>i</code> to <code>sum</code>. <code>-=</code>, <code>*=</code> and <code>/=</code> do the same with
+their operation.</li>
+<li><code>while left &gt; 1</code> runs its block again and again until the condition
+no longer holds.</li>
+<li><code>for t in [-5, 10, 20, 30]</code> runs its block once for each value of a
+list, which chapter 4 comes back to.</li>
+</ul>
+<p>Built and run, it prints:</p>
+<pre class="code">-5 degrees is freezing
+10 degrees is cold
+20 degrees is mild
+30 degrees is hot
+1 to 100 add up to 5050
+1000 is halved 9 times</pre>
+<h2 id="exercises"><a href="#exercises">Exercises</a></h2>
+<h3 id="exercise-1-sign"><a href="#exercise-1-sign">Exercise 1: sign</a></h3>
+<p>Write <code>sign</code>, which says whether a number is <code>"negative"</code>, <code>"zero"</code>
+or <code>"positive"</code>.</p>
+<pre class="code" data-lang="dx">/// sign says whether n is "negative", "zero" or "positive".
+fn sign(n: int) -&gt; string {
+    panic("todo: sign")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/02_sign/sign.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn below_zero_is_negative() =&gt; assert(sign(-7) == "negative", sign(-7))
+
+@test fn zero_is_zero() =&gt; assert(sign(0) == "zero", sign(0))
+
+@test fn above_zero_is_positive() =&gt; assert(sign(12) == "positive", sign(12))</pre>
+<h3 id="exercise-2-fizzbuzz"><a href="#exercise-2-fizzbuzz">Exercise 2: fizzbuzz</a></h3>
+<p>Write <code>fizzbuzz</code>. For a multiple of 3 it returns <code>"fizz"</code>, for a
+multiple of 5 <code>"buzz"</code>, for a multiple of both <code>"fizzbuzz"</code>, and for
+any other number the number itself, as a string: <code>f"{n}"</code>.</p>
+<p><code>n % 3</code> is what is left when <code>n</code> is divided by 3, so <code>n % 3 == 0</code>
+holds for a multiple of 3. Mind the order of the conditions: 15 is a
+multiple of 3, too.</p>
+<pre class="code" data-lang="dx">/// fizzbuzz returns "fizz" for a multiple of 3, "buzz" for a multiple of
+/// 5, "fizzbuzz" for a multiple of both, and the number itself otherwise.
+fn fizzbuzz(n: int) -&gt; string {
+    panic("todo: fizzbuzz")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/02_fizzbuzz/fizzbuzz.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn a_multiple_of_three_is_fizz() {
+    assert(fizzbuzz(3) == "fizz", fizzbuzz(3))
+    assert(fizzbuzz(9) == "fizz", fizzbuzz(9))
+}
+
+@test fn a_multiple_of_five_is_buzz() {
+    assert(fizzbuzz(5) == "buzz", fizzbuzz(5))
+    assert(fizzbuzz(20) == "buzz", fizzbuzz(20))
+}
+
+@test fn a_multiple_of_both_is_fizzbuzz() {
+    assert(fizzbuzz(15) == "fizzbuzz", fizzbuzz(15))
+    assert(fizzbuzz(60) == "fizzbuzz", fizzbuzz(60))
+}
+
+@test fn any_other_number_is_itself() {
+    assert(fizzbuzz(1) == "1", fizzbuzz(1))
+    assert(fizzbuzz(22) == "22", fizzbuzz(22))
+}</pre>
+<h3 id="exercise-3-multiples"><a href="#exercise-3-multiples">Exercise 3: multiples</a></h3>
+<p>Write <code>sum_of_multiples</code>, which adds every number from 1 up to a
+limit, the limit left out, that is a multiple of 3 or of 5. Below 10
+those are 3, 5, 6 and 9, which add up to 23.</p>
+<pre class="code" data-lang="dx">/// sum_of_multiples adds the numbers from 1 up to, and not including,
+/// limit that are multiples of 3 or of 5.
+fn sum_of_multiples(limit: int) -&gt; int {
+    panic("todo: sum_of_multiples")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/02_multiples/multiples.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn below_ten_is_23() =&gt; assert(sum_of_multiples(10) == 23, f"{sum_of_multiples(10)}")
+
+@test fn the_limit_is_left_out() =&gt; assert(sum_of_multiples(16) == 60, f"{sum_of_multiples(16)}")
+
+@test fn a_multiple_of_both_counts_once() {
+    assert(sum_of_multiples(31) == 225, f"{sum_of_multiples(31)}")
+}
+
+@test fn nothing_below_three() =&gt; assert(sum_of_multiples(3) == 0, f"{sum_of_multiples(3)}")</pre>
+<h3 id="exercise-4-collatz"><a href="#exercise-4-collatz">Exercise 4: collatz</a></h3>
+<p>Take a number. If it is even, halve it; if it is odd, multiply it by 3
+and add 1. Do it again with the result, and again, until you reach 1.
+From 6 the numbers are 3, 10, 5, 16, 8, 4, 2 and 1: eight steps.
+Nobody has proved that every number gets to 1, and nobody has found
+one that does not.</p>
+<p>Write <code>steps</code>, which counts the steps from a number down to 1.</p>
+<pre class="code" data-lang="dx">/// steps counts the steps from n down to 1, where a step halves an even
+/// number and turns an odd number n into 3 * n + 1.
+fn steps(n: int) -&gt; int {
+    panic("todo: steps")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/02_collatz/collatz.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn one_is_there_already() =&gt; assert(steps(1) == 0, f"{steps(1)}")
+
+@test fn a_power_of_two_only_halves() =&gt; assert(steps(16) == 4, f"{steps(16)}")
+
+@test fn six_takes_eight_steps() =&gt; assert(steps(6) == 8, f"{steps(6)}")
+
+@test fn twenty_seven_takes_a_while() =&gt; assert(steps(27) == 111, f"{steps(27)}")</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>
