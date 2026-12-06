@@ -101,7 +101,7 @@ Float or an Int an f64 holds exactly. Keys the struct has no field
 for are ignored. An error names the key&#39;s path and its line.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
+<li><a href="#max_depth"><code>pub let max_depth: int = 128</code></a></li>
 <li><a href="#mapping"><code>pub fn mapping() -&gt; Mapping</code></a></li>
 <li><a href="#encode_all"><code>pub fn encode_all(docs: List[Value]) -&gt; string</code></a></li>
 <li><a href="#parse_all"><code>pub fn parse_all(s: string) -&gt; List[Value]!</code></a></li>
@@ -113,8 +113,8 @@ for are ignored. An error names the key&#39;s path and its line.</p>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
 <li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; size</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; int</code></a></li>
 <li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; string?</code></a></li>
 <li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; i64?</code></a></li>
 <li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; f64?</code></a></li>
@@ -127,9 +127,9 @@ for are ignored. An error names the key&#39;s path and its line.</p>
 <ul>
 <li><a href="#Mapping.insert"><code>pub fn (m: mut Mapping) insert(key: string, v: own Value)</code></a></li>
 <li><a href="#Mapping.get"><code>pub fn (m: Mapping) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Mapping.len"><code>pub fn (m: Mapping) len() -&gt; size</code></a></li>
+<li><a href="#Mapping.len"><code>pub fn (m: Mapping) len() -&gt; int</code></a></li>
 <li><a href="#Mapping.keys"><code>pub fn (m: Mapping) keys() -&gt; List[string]</code></a></li>
-<li><a href="#Mapping.line"><code>pub fn (m: Mapping) line(key: string) -&gt; size</code></a></li>
+<li><a href="#Mapping.line"><code>pub fn (m: Mapping) line(key: string) -&gt; int</code></a></li>
 </ul>
 </li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -142,7 +142,7 @@ for are ignored. An error names the key&#39;s path and its line.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_depth"><a href="#max_depth">let max_depth</a></h3>
-<pre>pub let max_depth: size = 128</pre>
+<pre>pub let max_depth: int = 128</pre>
 <p>The deepest nesting of collections that parse accepts, the document
 counting as 0. Far more than configuration has, and shallow enough for
 the recursion that drops, copies and encodes a Value.</p>
@@ -205,12 +205,12 @@ Mismatch that names its path from v, &#34;spec.replicas&#34;, and its line.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>The entry of a Seq, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; size</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; int</pre>
 <p>The number of entries or keys; 0 for anything else.</p>
 </div>
 <h4 id="Value.as_string"><a href="#Value.as_string">fn (Value) as_string</a></h4>
@@ -266,7 +266,7 @@ key. A key is the text of a scalar after its quoting is undone, so
 </div>
 <h4 id="Mapping.len"><a href="#Mapping.len">fn (Mapping) len</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Mapping">Mapping</a>) len() -&gt; size</pre>
+<pre>pub fn (m: <a href="#Mapping">Mapping</a>) len() -&gt; int</pre>
 <p>The number of keys.</p>
 </div>
 <h4 id="Mapping.keys"><a href="#Mapping.keys">fn (Mapping) keys</a></h4>
@@ -276,7 +276,7 @@ key. A key is the text of a scalar after its quoting is undone, so
 </div>
 <h4 id="Mapping.line"><a href="#Mapping.line">fn (Mapping) line</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Mapping">Mapping</a>) line(key: string) -&gt; size</pre>
+<pre>pub fn (m: <a href="#Mapping">Mapping</a>) line(key: string) -&gt; int</pre>
 <p>The line of the document that key is on, from 1; 0 when the mapping
 was not parsed or has no such key.</p>
 </div>
@@ -284,13 +284,13 @@ was not parsed or has no such key.</p>
 <pre>pub enum Error {
     /// What was wrong, and where it was noticed: the line and the column
     /// from 1, the column in characters, and the byte offset.
-    Syntax(line: size, column: size, at: size, msg: string)
+    Syntax(line: int, column: int, at: int, msg: string)
     /// A collection at that place would be nested deeper than limit.
-    TooDeep(line: size, column: size, at: size, limit: size)
+    TooDeep(line: int, column: int, at: int, limit: int)
     /// The text is YAML, and not of the type decode wants: the path of
     /// the key, &#34;spec.containers[0].image&#34;, the line it is on (0 when
     /// not known), and what is wrong.
-    Mismatch(path: string, line: size, msg: string)
+    Mismatch(path: string, line: int, msg: string)
 }</pre>
 <p>Why a text is not YAML that this package reads, or not the type
 decode was asked for.</p>

@@ -69,8 +69,8 @@ bytes written (decompression bombs) end the extraction with an
 Error.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#meta_max"><code>pub let meta_max: size = 1048576</code></a></li>
-<li><a href="#file"><code>pub fn file(name: string, size: size) -&gt; Header</code></a></li>
+<li><a href="#meta_max"><code>pub let meta_max: int = 1048576</code></a></li>
+<li><a href="#file"><code>pub fn file(name: string, size: int) -&gt; Header</code></a></li>
 <li><a href="#dir"><code>pub fn dir(name: string) -&gt; Header</code></a></li>
 <li><a href="#symlink"><code>pub fn symlink(name: string, target: string) -&gt; Header</code></a></li>
 <li><a href="#hardlink"><code>pub fn hardlink(name: string, target: string) -&gt; Header</code></a></li>
@@ -78,7 +78,7 @@ Error.</p>
 <li><a href="#writer"><code>pub fn writer[W: io.Writer](w: own W) -&gt; Writer[W]</code></a></li>
 <li><a href="#create_options"><code>pub fn create_options() -&gt; CreateOptions</code></a></li>
 <li><a href="#options"><code>pub fn options() -&gt; Options</code></a></li>
-<li><a href="#create"><code>pub fn create[W: io.Writer](w: mut Writer[W], dir: string, o: CreateOptions) -&gt; size!</code></a></li>
+<li><a href="#create"><code>pub fn create[W: io.Writer](w: mut Writer[W], dir: string, o: CreateOptions) -&gt; int!</code></a></li>
 <li><a href="#extract"><code>pub fn extract[R: io.Reader](r: mut Reader[R], dest: string, o: Options) -&gt; Report!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -90,8 +90,8 @@ Error.</p>
 <li><a href="#Reader"><code>pub struct Reader[R: io.Reader] { ... }</code></a>
 <ul>
 <li><a href="#Reader.next"><code>pub fn (r: mut Reader[R]) next() -&gt; Header?!</code></a></li>
-<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: size) -&gt; string!</code></a></li>
-<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Reader.read_some"><code>pub fn (r: mut Reader[R]) read_some(max: int) -&gt; string!</code></a></li>
+<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Reader.failure"><code>pub fn (r: Reader[R]) failure() -&gt; string</code></a></li>
 </ul>
 </li>
@@ -106,7 +106,7 @@ Error.</p>
 <li><a href="#Writer.close"><code>pub fn (w: mut Writer[W]) close() -&gt; ()!</code></a></li>
 <li><a href="#Writer.into_inner"><code>pub fn (w: own Writer[W]) into_inner() -&gt; W!</code></a></li>
 <li><a href="#Writer.drop"><code>pub fn (w: own Writer[W]) drop()</code></a></li>
-<li><a href="#Writer.add_tree"><code>pub fn (w: mut Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -&gt; size!</code></a></li>
+<li><a href="#Writer.add_tree"><code>pub fn (w: mut Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -&gt; int!</code></a></li>
 </ul>
 </li>
 <li><a href="#CreateOptions"><code>pub struct CreateOptions { ... }</code></a></li>
@@ -116,12 +116,12 @@ Error.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="meta_max"><a href="#meta_max">let meta_max</a></h3>
-<pre>pub let meta_max: size = 1048576</pre>
+<pre>pub let meta_max: int = 1048576</pre>
 <p>The largest PAX header, GNU long name or sparse map a Reader
 accepts, in bytes: 1 MiB.</p>
 <h2>Functions</h2>
 <h3 id="file"><a href="#file">fn file</a></h3>
-<pre>pub fn file(name: string, size: size) -&gt; <a href="#Header">Header</a></pre>
+<pre>pub fn file(name: string, size: int) -&gt; <a href="#Header">Header</a></pre>
 <p>A header for a regular file of the given size, mode 0644, owned by
 0:0 and last modified at the epoch.</p>
 <h3 id="dir"><a href="#dir">fn dir</a></h3>
@@ -151,7 +151,7 @@ order of their names.</p>
 no setuid, setgid or sticky bits, times restored, owners left
 alone, files written in place.</p>
 <h3 id="create"><a href="#create">fn create</a></h3>
-<pre>pub fn create[W: <a href="io.html#Writer">io.Writer</a>](w: mut <a href="#Writer">Writer</a>[W], dir: string, o: <a href="#CreateOptions">CreateOptions</a>) -&gt; size!</pre>
+<pre>pub fn create[W: <a href="io.html#Writer">io.Writer</a>](w: mut <a href="#Writer">Writer</a>[W], dir: string, o: <a href="#CreateOptions">CreateOptions</a>) -&gt; int!</pre>
 <p>Archives everything below the directory dir, named relative to it,
 and returns how many members were written. dir itself is not a
 member. The archive is not closed.</p>
@@ -179,9 +179,9 @@ was written before stays.</p>
     /// The source or the sink failed.
     Io(<a href="io.html#Error">io.Error</a>)
     /// The header that starts at byte `at` of the archive is malformed.
-    Header(at: size, why: string)
+    Header(at: int, why: string)
     /// The archive ends at byte `at`, inside a header or a member.
-    Truncated(at: size)
+    Truncated(at: int)
     /// A cap was passed: meta_max, or one of extract&#39;s.
     Limit(why: string)
     /// A header that cannot be written, or a Writer used out of order.
@@ -238,7 +238,7 @@ was written before stays.</p>
     pub gname: string
     /// The length of the member&#39;s bytes; for a sparse member, of its
     /// logical content.
-    pub size: size
+    pub size: int
     /// Last modification, in seconds since the Unix epoch.
     pub mtime: int
     /// The nanoseconds beyond mtime, 0 to 999999999.
@@ -269,13 +269,13 @@ one, and returns its header; None at the end of the archive.</p>
 </div>
 <h4 id="Reader.read_some"><a href="#Reader.read_some">fn (Reader) read_some</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: size) -&gt; string!</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_some(max: int) -&gt; string!</pre>
 <p>Up to max bytes of the current member, and an empty string at its
 end. A max of 0 reads nothing and returns &#34;&#34; at once (io.Reader).</p>
 </div>
 <h4 id="Reader.read"><a href="#Reader.read">fn (Reader) read</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>read_some as the io.Reader interface spells it. Data that is not
 what the format allows comes back as io.Error.Data with the reason,
 which failure() has as well.</p>
@@ -354,7 +354,7 @@ called, discarding any error.</p>
 </div>
 <h4 id="Writer.add_tree"><a href="#Writer.add_tree">fn (Writer) add_tree</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_tree(path: string, name: string, o: <a href="#CreateOptions">CreateOptions</a>) -&gt; size!</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) add_tree(path: string, name: string, o: <a href="#CreateOptions">CreateOptions</a>) -&gt; int!</pre>
 <p>Adds what is at path under the member name <code>name</code>: a file, a
 symbolic link (stored as a link, never followed), or a directory
 with everything below it, each directory&#39;s names in byte order. A
@@ -392,9 +392,9 @@ error too, and leaves the archive unfinished.</p>
 <pre>pub struct Options {
     /// The most bytes of file content written in all before the
     /// extraction ends with Limit.
-    pub max_bytes: size
+    pub max_bytes: int
     /// The most members read before it ends with Limit.
-    pub max_entries: size
+    pub max_entries: int
     /// Permission bits taken away from every mode, as a umask.
     pub umask: int
     /// Whether setuid, setgid and sticky bits are applied; they are
@@ -426,9 +426,9 @@ error too, and leaves the archive unfinished.</p>
 <h3 id="Report"><a href="#Report">struct Report</a></h3>
 <pre>pub struct Report {
     /// Members written.
-    pub entries: size
+    pub entries: int
     /// Bytes of file content written.
-    pub bytes: size
+    pub bytes: int
     /// Members refused or failed, in the archive&#39;s order.
     pub failed: <a href="prelude.html#List">List</a>[<a href="#Failure">Failure</a>]
 }</pre>

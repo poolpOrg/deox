@@ -58,8 +58,8 @@ how hmac, hkdf and pbkdf2 take any of them:</p>
 fingerprint(sha256.hash, parts)</code></pre>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_digest_size"><code>pub let max_digest_size: size = 64</code></a></li>
-<li><a href="#max_block_size"><code>pub let max_block_size: size = 256</code></a></li>
+<li><a href="#max_digest_size"><code>pub let max_digest_size: int = 64</code></a></li>
+<li><a href="#max_block_size"><code>pub let max_block_size: int = 256</code></a></li>
 <li><a href="#fnv64"><code>pub fn fnv64(s: string) -&gt; u64</code></a></li>
 <li><a href="#of"><code>pub fn of[T: hashable](x: T) -&gt; u64</code></a></li>
 <li><a href="#crc32"><code>pub fn crc32(s: string) -&gt; u32</code></a></li>
@@ -72,11 +72,11 @@ fingerprint(sha256.hash, parts)</code></pre>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_digest_size"><a href="#max_digest_size">let max_digest_size</a></h3>
-<pre>pub let max_digest_size: size = 64</pre>
+<pre>pub let max_digest_size: int = 64</pre>
 <p>The longest digest a Hash may have, in bytes: what <code>sum_into</code>
 writes into.</p>
 <h3 id="max_block_size"><a href="#max_block_size">let max_block_size</a></h3>
-<pre>pub let max_block_size: size = 256</pre>
+<pre>pub let max_block_size: int = 256</pre>
 <p>The largest block a Hash may work on, in bytes.</p>
 <h2>Functions</h2>
 <h3 id="fnv64"><a href="#fnv64">fn fnv64</a></h3>
@@ -127,9 +127,9 @@ is adler32(a + b), and 1 is the sum of nothing.</p>
     fn sum_into(out: mut [64]u8)
     /// The size in bytes of the blocks the hash works on, at most
     /// max_block_size. HMAC pads its key to it.
-    fn block_size() -&gt; size
+    fn block_size() -&gt; int
     /// The size of the digest in bytes, at most max_digest_size.
-    fn digest_size() -&gt; size
+    fn digest_size() -&gt; int
 }</pre>
 <p>A cryptographic hash in progress, as the code that works over any
 hash sees it: HMAC, HKDF, PBKDF2, signatures. The Hasher of each

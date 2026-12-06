@@ -100,7 +100,7 @@ f64 a Float or an Integer an f64 holds exactly. Keys the struct has
 no field for are ignored. An error names the key&#39;s path and its line.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
+<li><a href="#max_depth"><code>pub let max_depth: int = 128</code></a></li>
 <li><a href="#table"><code>pub fn table() -&gt; Table</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Value!</code></a></li>
 <li><a href="#encode"><code>pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Datetime | time.Date | time.Day | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[time.Date] | Option[time.Day] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -&gt; string</code></a></li>
@@ -110,8 +110,8 @@ no field for are ignored. An error names the key&#39;s path and its line.</p>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
 <li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; size</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; int</code></a></li>
 <li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; string?</code></a></li>
 <li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; i64?</code></a></li>
 <li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; f64?</code></a></li>
@@ -124,9 +124,9 @@ no field for are ignored. An error names the key&#39;s path and its line.</p>
 <ul>
 <li><a href="#Table.insert"><code>pub fn (t: mut Table) insert(key: string, v: own Value)</code></a></li>
 <li><a href="#Table.get"><code>pub fn (t: Table) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Table.len"><code>pub fn (t: Table) len() -&gt; size</code></a></li>
+<li><a href="#Table.len"><code>pub fn (t: Table) len() -&gt; int</code></a></li>
 <li><a href="#Table.keys"><code>pub fn (t: Table) keys() -&gt; List[string]</code></a></li>
-<li><a href="#Table.line"><code>pub fn (t: Table) line(key: string) -&gt; size</code></a></li>
+<li><a href="#Table.line"><code>pub fn (t: Table) line(key: string) -&gt; int</code></a></li>
 <li><a href="#Table.encode"><code>pub fn (t: Table) encode() -&gt; string</code></a></li>
 </ul>
 </li>
@@ -147,7 +147,7 @@ no field for are ignored. An error names the key&#39;s path and its line.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_depth"><a href="#max_depth">let max_depth</a></h3>
-<pre>pub let max_depth: size = 128</pre>
+<pre>pub let max_depth: int = 128</pre>
 <p>The deepest nesting of tables and arrays that parse accepts, the
 document itself counting as 0. Far more than configuration has, and
 shallow enough for the recursion that drops, copies and encodes a
@@ -201,12 +201,12 @@ Mismatch that names its path from v, &#34;owner.dob&#34;, and its line.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>The element of an Array, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; size</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; int</pre>
 <p>The number of elements or keys; 0 for anything else.</p>
 </div>
 <h4 id="Value.as_string"><a href="#Value.as_string">fn (Value) as_string</a></h4>
@@ -260,7 +260,7 @@ key. Build one with table() and insert().</p>
 </div>
 <h4 id="Table.len"><a href="#Table.len">fn (Table) len</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Table">Table</a>) len() -&gt; size</pre>
+<pre>pub fn (t: <a href="#Table">Table</a>) len() -&gt; int</pre>
 <p>The number of keys.</p>
 </div>
 <h4 id="Table.keys"><a href="#Table.keys">fn (Table) keys</a></h4>
@@ -270,7 +270,7 @@ key. Build one with table() and insert().</p>
 </div>
 <h4 id="Table.line"><a href="#Table.line">fn (Table) line</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Table">Table</a>) line(key: string) -&gt; size</pre>
+<pre>pub fn (t: <a href="#Table">Table</a>) line(key: string) -&gt; int</pre>
 <p>The line of the document that defines key, from 1; 0 when the table
 was not parsed or has no such key.</p>
 </div>
@@ -311,14 +311,14 @@ date, 1979-05-27.</p>
 <pre>pub enum Error {
     /// What was wrong, and where it was noticed: the line and the column
     /// from 1, the column in characters, and the byte offset.
-    Syntax(line: size, column: size, at: size, msg: string)
+    Syntax(line: int, column: int, at: int, msg: string)
     /// An array or a table at that place would be nested deeper than
     /// limit.
-    TooDeep(line: size, column: size, at: size, limit: size)
+    TooDeep(line: int, column: int, at: int, limit: int)
     /// The text is TOML, and not of the type decode wants: the path of
     /// the key, &#34;servers[1].port&#34;, the line it is defined on (0 when not
     /// known), and what is wrong.
-    Mismatch(path: string, line: size, msg: string)
+    Mismatch(path: string, line: int, msg: string)
 }</pre>
 <p>Why a text is not TOML, or not the type decode was asked for.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>

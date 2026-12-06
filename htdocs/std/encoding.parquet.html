@@ -69,8 +69,8 @@ of each row group, under no codec, SNAPPY or ZSTD.</p>
 <ul class="index">
 <li><a href="#open"><code>pub fn open[R: io.ReaderAt](src: own R, size: u64) -&gt; File[R]!</code></a></li>
 <li><a href="#column"><code>pub fn column(name: string, kind: Kind, optional: bool) -&gt; Column</code></a></li>
-<li><a href="#encode"><code>pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -&gt; string!</code></a></li>
-<li><a href="#write"><code>pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -&gt; ()!</code></a></li>
+<li><a href="#encode"><code>pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: int = 1048576) -&gt; string!</code></a></li>
+<li><a href="#write"><code>pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_group: int = 1048576) -&gt; ()!</code></a></li>
 <li><a href="#chunk"><code>pub fn chunk(c: Column, values: own Values, valid: own List[bool]) -&gt; Chunk</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -100,11 +100,11 @@ checked, and nothing else yet.</p>
 <p>A column to write: name, kind and whether it may be null. Every
 kind but Int96, which nothing writes any more.</p>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>
-<pre>pub fn encode(chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: size = 1048576) -&gt; string!</pre>
+<pre>pub fn encode(chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: int = 1048576) -&gt; string!</pre>
 <p>The file of the chunks, columns of one length, rows_per_group rows
 to a row group.</p>
 <h3 id="write"><a href="#write">fn write</a></h3>
-<pre>pub fn write[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W, chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: size = 1048576) -&gt; ()!</pre>
+<pre>pub fn write[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W, chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: int = 1048576) -&gt; ()!</pre>
 <p>Writes the file of the chunks to dst, as encode makes it.</p>
 <h3 id="chunk"><a href="#chunk">fn chunk</a></h3>
 <pre>pub fn chunk(c: <a href="#Column">Column</a>, values: own <a href="#Values">Values</a>, valid: own <a href="prelude.html#List">List</a>[bool]) -&gt; <a href="#Chunk">Chunk</a></pre>
@@ -114,7 +114,7 @@ it holds a value, empty when every row does.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// The file breaks the format at about byte at: why says how.
-    Corrupt(at: size, why: string)
+    Corrupt(at: int, why: string)
     /// The file uses what is not read here: why names it.
     Unsupported(why: string)
     /// The file has no column name; columns lists those it has.
@@ -193,7 +193,7 @@ it holds a value, empty when every row does.</p>
     /// does.
     pub valid: <a href="prelude.html#List">List</a>[bool]
     /// The number of nulls.
-    pub nulls: size
+    pub nulls: int
     /// The values.
     pub values: <a href="#Values">Values</a>
 }</pre>

@@ -100,8 +100,8 @@ that is absent decodes from Nil, which from_value and from_array take
 as a struct of zero values.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
-<li><a href="#decode_prefix"><code>pub fn decode_prefix(data: bytes, from: size) -&gt; (Value, size)!</code></a></li>
+<li><a href="#max_depth"><code>pub let max_depth: int = 128</code></a></li>
+<li><a href="#decode_prefix"><code>pub fn decode_prefix(data: bytes, from: int) -&gt; (Value, int)!</code></a></li>
 <li><a href="#decode"><code>pub fn decode(data: bytes) -&gt; Value!</code></a></li>
 <li><a href="#encode"><code>pub fn encode(v: Value) -&gt; bytes</code></a></li>
 <li><a href="#encode_struct"><code>pub fn encode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: T) -&gt; bytes</code></a></li>
@@ -113,8 +113,8 @@ as a struct of zero values.</p>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
 <li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; size</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; int</code></a></li>
 <li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; i64?</code></a></li>
 <li><a href="#Value.as_uint"><code>pub fn (v: Value) as_uint() -&gt; u64?</code></a></li>
 <li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; f64?</code></a></li>
@@ -135,13 +135,13 @@ as a struct of zero values.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_depth"><a href="#max_depth">let max_depth</a></h3>
-<pre>pub let max_depth: size = 128</pre>
+<pre>pub let max_depth: int = 128</pre>
 <p>The deepest nesting of arrays and maps that decode accepts, the
 outermost counting as 1. Far more than data has, and shallow enough
 for the recursion that drops, copies and encodes a Value.</p>
 <h2>Functions</h2>
 <h3 id="decode_prefix"><a href="#decode_prefix">fn decode_prefix</a></h3>
-<pre>pub fn decode_prefix(data: bytes, from: size) -&gt; (<a href="#Value">Value</a>, size)!</pre>
+<pre>pub fn decode_prefix(data: bytes, from: int) -&gt; (<a href="#Value">Value</a>, int)!</pre>
 <p>The value at the start of data and the offset just past it: what a
 stream of values, one after another, is read with. Never panics.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
@@ -222,12 +222,12 @@ None for anything else.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>The element of an Array, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; size</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; int</pre>
 <p>The number of elements or pairs; 0 for anything else.</p>
 </div>
 <h4 id="Value.as_int"><a href="#Value.as_int">fn (Value) as_int</a></h4>
@@ -270,10 +270,10 @@ exactly; None for anything else.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// What was wrong, at the byte offset where it was noticed.
-    Malformed(at: size, msg: string)
+    Malformed(at: int, msg: string)
     /// An array or a map at that offset would be nested deeper than
     /// limit.
-    TooDeep(at: size, limit: size)
+    TooDeep(at: int, limit: int)
     /// The bytes are MessagePack, and not of the type decode wants: the
     /// path of the member, &#34;file_info.size&#34;, and what is wrong.
     Mismatch(path: string, msg: string)

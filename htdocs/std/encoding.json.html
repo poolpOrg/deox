@@ -99,9 +99,9 @@ None or as an empty List, and a field of any other type cannot be
 left out of a struct that is decoded: decoding it is an error.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
+<li><a href="#max_depth"><code>pub let max_depth: int = 128</code></a></li>
 <li><a href="#parse"><code>pub fn parse(s: string) -&gt; Value!</code></a></li>
-<li><a href="#parse_depth"><code>pub fn parse_depth(s: string, limit: size) -&gt; Value!</code></a></li>
+<li><a href="#parse_depth"><code>pub fn parse_depth(s: string, limit: int) -&gt; Value!</code></a></li>
 <li><a href="#encode"><code>pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -&gt; string</code></a></li>
 <li><a href="#encode_to"><code>pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut string)</code></a></li>
 <li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -&gt; T!</code></a></li>
@@ -109,8 +109,8 @@ left out of a struct that is decoded: decoding it is an error.</p>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
 <li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Value?</code></a></li>
-<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; size</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: int) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; int</code></a></li>
 <li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; string?</code></a></li>
 <li><a href="#Value.as_number"><code>pub fn (v: Value) as_number() -&gt; f64?</code></a></li>
 <li><a href="#Value.as_bool"><code>pub fn (v: Value) as_bool() -&gt; bool?</code></a></li>
@@ -128,7 +128,7 @@ left out of a struct that is decoded: decoding it is an error.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="max_depth"><a href="#max_depth">let max_depth</a></h3>
-<pre>pub let max_depth: size = 128</pre>
+<pre>pub let max_depth: int = 128</pre>
 <p>The deepest nesting of arrays and objects that parse accepts, the
 outermost counting as 1. Far more than data has, and shallow enough
 that a parsed Value can be dropped, copied and encoded, which all
@@ -140,7 +140,7 @@ recurse, in well under half of a task&#39;s stack.</p>
 it. Never panics, whatever the text; nesting deeper than max_depth
 is the error TooDeep.</p>
 <h3 id="parse_depth"><a href="#parse_depth">fn parse_depth</a></h3>
-<pre>pub fn parse_depth(s: string, limit: size) -&gt; <a href="#Value">Value</a>!</pre>
+<pre>pub fn parse_depth(s: string, limit: int) -&gt; <a href="#Value">Value</a>!</pre>
 <p>parse with a nesting limit of the caller&#39;s choosing: 1 allows an
 array of scalars, 0 scalars only. The parser itself has no need of
 a limit, but the Value has: every level is a frame on the stack of
@@ -191,12 +191,12 @@ or with get, at and the as_ methods.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="#Value">Value</a>?</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: int) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>The element of an array, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; size</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) len() -&gt; int</pre>
 <p>The number of elements or members; 0 for anything else.</p>
 </div>
 <h4 id="Value.as_string"><a href="#Value.as_string">fn (Value) as_string</a></h4>
@@ -233,10 +233,10 @@ which a Value from parse keeps within max_depth.</p>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
 <pre>pub enum Error {
     /// What was wrong and the byte offset in the text where it was noticed.
-    Syntax(at: size, msg: string)
+    Syntax(at: int, msg: string)
     /// The array or object opening at byte at would be nested deeper than
     /// limit, counting the outermost as 1.
-    TooDeep(at: size, limit: size)
+    TooDeep(at: int, limit: int)
     /// The text is JSON, and not of the type decode was asked for: what
     /// is wrong with the member at path, &#34;at.y&#34;, &#34;tags[2]&#34;, or &#34;&#34; for
     /// the value itself.

@@ -76,7 +76,7 @@ members, on the bytes written in all, and on the ratio of a member&#39;s
 size to its compressed size.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#default_max"><code>pub let default_max: size = 1073741824</code></a></li>
+<li><a href="#default_max"><code>pub let default_max: int = 1073741824</code></a></li>
 <li><a href="#stored"><code>pub let stored: int = 0</code></a></li>
 <li><a href="#deflated"><code>pub let deflated: int = 8</code></a></li>
 <li><a href="#read"><code>pub fn read(data: string) -&gt; Archive!</code></a></li>
@@ -94,9 +94,9 @@ size to its compressed size.</p>
 <li><a href="#Entry"><code>pub struct Entry { ... }</code></a></li>
 <li><a href="#Archive"><code>pub struct Archive { ... }</code></a>
 <ul>
-<li><a href="#Archive.find"><code>pub fn (a: Archive) find(name: string) -&gt; size?</code></a></li>
-<li><a href="#Archive.read_entry"><code>pub fn (a: Archive) read_entry(i: size) -&gt; string!</code></a></li>
-<li><a href="#Archive.read_entry_max"><code>pub fn (a: Archive) read_entry_max(i: size, max: size) -&gt; string!</code></a></li>
+<li><a href="#Archive.find"><code>pub fn (a: Archive) find(name: string) -&gt; int?</code></a></li>
+<li><a href="#Archive.read_entry"><code>pub fn (a: Archive) read_entry(i: int) -&gt; string!</code></a></li>
+<li><a href="#Archive.read_entry_max"><code>pub fn (a: Archive) read_entry_max(i: int, max: int) -&gt; string!</code></a></li>
 </ul>
 </li>
 <li><a href="#Member"><code>pub struct Member { ... }</code></a></li>
@@ -121,7 +121,7 @@ size to its compressed size.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="default_max"><a href="#default_max">let default_max</a></h3>
-<pre>pub let default_max: size = 1073741824</pre>
+<pre>pub let default_max: int = 1073741824</pre>
 <p>The most bytes read_entry gives back for one member: 1 GiB.</p>
 <h3 id="stored"><a href="#stored">let stored</a></h3>
 <pre>pub let stored: int = 0</pre>
@@ -179,7 +179,7 @@ the Report with the reason, and the extraction goes on.</p>
     Io(<a href="io.html#Error">io.Error</a>)
     /// The file is not a zip archive, or its structure is broken at
     /// byte `at`.
-    Format(at: size, why: string)
+    Format(at: int, why: string)
     /// The archive or the member `name` uses what this package does
     /// not read: encryption, another compression method, several
     /// disks.
@@ -213,9 +213,9 @@ the Report with the reason, and the extraction goes on.</p>
     /// The CRC-32 of the content.
     pub crc32: u32
     /// The length of the compressed data.
-    pub compressed_size: size
+    pub compressed_size: int
     /// The length of the content.
-    pub size: size
+    pub size: int
     /// Last modification in Unix seconds: the extended timestamp when
     /// the member has one, otherwise its DOS date and time read as UTC.
     pub modified: int
@@ -254,20 +254,20 @@ from when they are asked for. An archive opened from a path keeps
 the file open until it is dropped.</p>
 <h4 id="Archive.find"><a href="#Archive.find">fn (Archive) find</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Archive">Archive</a>) find(name: string) -&gt; size?</pre>
+<pre>pub fn (a: <a href="#Archive">Archive</a>) find(name: string) -&gt; int?</pre>
 <p>The index in entries of the member called name: the last one, when
 several share it, as that is the one an extraction leaves. None
 when there is none.</p>
 </div>
 <h4 id="Archive.read_entry"><a href="#Archive.read_entry">fn (Archive) read_entry</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry(i: size) -&gt; string!</pre>
+<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry(i: int) -&gt; string!</pre>
 <p>The content of the member at index i of entries, decompressed and
 checked against its CRC-32 and length; at most default_max bytes.</p>
 </div>
 <h4 id="Archive.read_entry_max"><a href="#Archive.read_entry_max">fn (Archive) read_entry_max</a></h4>
 <div class="method">
-<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry_max(i: size, max: size) -&gt; string!</pre>
+<pre>pub fn (a: <a href="#Archive">Archive</a>) read_entry_max(i: int, max: int) -&gt; string!</pre>
 <p>read_entry with a cap of max bytes, past which the result is
 Limit. Nothing is decompressed for a member whose directory entry
 announces more, and a member that inflates past what its entry
@@ -372,12 +372,12 @@ called, discarding any error.</p>
 <pre>pub struct Options {
     /// The most bytes of content the archive may announce in all;
     /// beyond it nothing is written and the result is Limit.
-    pub max_bytes: size
+    pub max_bytes: int
     /// The most members the archive may have.
-    pub max_entries: size
+    pub max_entries: int
     /// The most a member may expand: its size over its compressed
     /// size. 0 sets no cap; DEFLATE itself cannot pass 1032.
-    pub max_ratio: size
+    pub max_ratio: int
     /// Permission bits taken away from every mode, as a umask.
     pub umask: int
     /// Whether setuid, setgid and sticky bits are applied; they are
@@ -409,9 +409,9 @@ called, discarding any error.</p>
 <h3 id="Report"><a href="#Report">struct Report</a></h3>
 <pre>pub struct Report {
     /// Members written.
-    pub entries: size
+    pub entries: int
     /// Bytes of file content written.
-    pub bytes: size
+    pub bytes: int
     /// Members refused or failed, in the archive&#39;s order.
     pub failed: <a href="prelude.html#List">List</a>[<a href="#Failure">Failure</a>]
 }</pre>
