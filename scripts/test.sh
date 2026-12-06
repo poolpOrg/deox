@@ -396,7 +396,7 @@ android_emulator_skip='crypto/(ecdh|ecdsa|pkey|rsa|tls|x509)|database/(sql|sqlit
 # std's tests and the examples' selftests for android/amd64, run on the
 # device or emulator adb reaches.
 job_android_emulator() {
-	local driver status=0 dir
+	local driver status=0 dir v
 	if ! command -v adb > /dev/null 2>&1 || [ "$(adb get-state 2> /dev/null)" != device ]; then
 		echo "adb reaches no device or emulator" >&2
 		return 1
@@ -408,7 +408,13 @@ job_android_emulator() {
 			continue
 		fi
 		echo "=== $dir"
-		"$driver" test -target android/amd64 "$dir" || status=1
+		# std/audio under -v: an_input_stream_captures_or_says_it_may_not_record
+		# passes whether the emulator's microphone captured or refused,
+		# and says which on stderr, which a passing test prints only
+		# under -v.
+		v=
+		[ "$dir" = std/audio ] && v=-v
+		"$driver" test $v -target android/amd64 "$dir" || status=1
 	done
 	SELFTEST_RUN=scripts/adb-run.sh scripts/selftests.sh "$driver" -target android/amd64 2>&1 | tee selftests-android.log || status=1
 	return $status

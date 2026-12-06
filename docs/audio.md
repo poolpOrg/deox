@@ -524,8 +524,14 @@ thread is no task of the plug-in's.
    A device by name is `Unsupported`, as for output.
    `stream_test_android.dx`'s input test takes either outcome: a stream
    that captures at least four blocks of `Config.frames` frames, or
-   that error. It prints which, so that CI's log of the emulator's run
-   shows whether the shell may record there.
+   that error. In CI's emulator the shell may not record: on #831's
+   run, the test took 19 ms, against 17 ms for each test that opens no
+   stream and 149 ms for the output stream's four blocks. So the
+   capture test is the sample app's: examples/mobile's library exports
+   `record` on Android, which captures blocks from `input` and counts
+   them, the app's manifest declares `RECORD_AUDIO`, and its
+   instrumented test grants it through the shell, puts the activity in
+   front and asserts that four blocks are captured.
 
 7. **A tone everywhere, and the persona's line:** the example that
    plays a tone, step 2's "not done", as `examples/tone`: a sine at a
