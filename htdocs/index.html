@@ -36,7 +36,7 @@
 </header>
 
 <div class="ticker" aria-label="Latest">
-  <p><b>Latest</b> A gamma function, a Student's t quantile or a column's variance, each with its worst error written down and tested, against mpmath and NumPy. Before that: no <code>spawn</code>, every task in a scope or a group, and <code>select</code> written as a <code>match</code>. <a href="personas.html">Who they are for →</a></p>
+  <p><b>Latest</b> A body of one expression is <code>fn main() =&gt; print("hi")</code>, and <code>deox fmt</code> writes it so. One <code>int</code> for lengths and indexes, <code>float</code> beside it; <code>size</code>, <code>offset</code> and <code>uint</code> are gone. Values are copied where they are taken, and <code>.copy()</code> and <code>own</code> are leaving std. Before that: no <code>spawn</code>, and <code>select</code> written as a <code>match</code>. <a href="SYNTAX.html">The syntax →</a></p>
 </div>
 
 <main id="top">
@@ -73,9 +73,7 @@
   <div class="term" role="img" aria-label="A terminal building and running hello.dx">
     <div class="term-bar"><i></i><i></i><i></i><span>~/hello — deox</span></div>
     <pre class="term-body" id="term"><span class="p">$</span> cat hello.dx
-<span class="kw">fn</span> <span class="fn">main</span>() {
-    <span class="fn">print</span>(<span class="str">"hello, world"</span>)
-}
+<span class="kw">fn</span> <span class="fn">main</span>() =&gt; <span class="fn">print</span>(<span class="str">"hello, world"</span>)
 <span class="p">$</span> deox build hello.dx
 <span class="p">$</span> ./hello
 hello, world
@@ -172,9 +170,9 @@ fn number(s: string) -> Result[int, NumError] {
     if s.len() == 0 { return Err(Empty) }
     let mut n = 0
     for i in 0..s.len() {
-        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s.copy())) }
+        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s)) }
         n = n * 10 + (s[i] - '0') as int
-        if n > 65535 { return Err(TooLarge(text: s.copy())) }
+        if n > 65535 { return Err(TooLarge(text: s)) }
     }
     return Ok(n)
 }
@@ -202,10 +200,10 @@ fn worker(jobs: chan Job, results: chan (int, int)) {
     }
 }
 
-fn main() {
+fn main() -> Result[(), Error] {
     let jobs = chan Job(8)  // buffered
     let results = chan (int, int)(8)
-    // The workers are tasks of a scope: they end before its block does.
+    // Three workers in a task scope: the block ends when all of them have.
     with s = task.scope() {
         for _ in 0..3 {
             s.start(fn() {
@@ -217,9 +215,10 @@ fn main() {
             jobs <- Job{ id: id, n: 20 + id }
         }
         close(jobs)
-        s.wait() or panic("a worker failed")
+        s.wait()?
     }
     close(results)
+    return Ok
 }</pre>
 <pre role="tabpanel" id="s-shapes" aria-labelledby="t-shapes" class="code" data-lang="dx" hidden>struct Point {
     x: f64
@@ -228,7 +227,7 @@ fn main() {
 
 // A borrowed receiver reads, a mut receiver changes the caller's
 // value, an own receiver consumes it.
-fn (p: Point) norm() -> f64 { return math.sqrt(p.x * p.x + p.y * p.y) }
+fn (p: Point) norm() -> f64 => math.sqrt(p.x * p.x + p.y * p.y)
 
 fn (p: mut Point) scale(k: f64) {
     p.x *= k
