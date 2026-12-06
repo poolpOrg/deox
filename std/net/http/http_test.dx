@@ -614,7 +614,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
 // A server that sends the start of a response and then holds the
 // connection without a word.
 fn stall(l: net.Listener) {
-    let mut held = List[net.Conn]()
+    let mut held = [net.Conn][]
     loop {
         let conn = l.accept() or return
         discard conn.write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nsome of it")

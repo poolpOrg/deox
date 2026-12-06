@@ -13,7 +13,7 @@ import "strings"
 
 // The fields of one case, in order.
 fn case_headers(c: json.Value) -> List[Field] {
-    let mut out = List[Field]()
+    let mut out = [Field][]
     let headers = c.get("headers") or return out
     for i in 0..headers.len() {
         let one = headers.at(i) or break
@@ -99,7 +99,7 @@ fn story(path: string) -> json.Value {
         let list = s.get("cases") or panic("no cases")
         let mut e = encoder(4096)
         let mut d = decoder(4096)
-        let mut lines = List[string]()
+        let mut lines = [string][]
         for i in 0..list.len() {
             let want = case_headers(list.at(i) or break)
             let wire = e.encode(want)

@@ -87,14 +87,14 @@ fn new_stream(id: u32, send_window: int) -> Stream {
         target: url.Url{ scheme: "", user: "", host: "", port: 0, path: "", query: "", fragment: "" },
         status: 0,
         headers: http.headers(),
-        body: List[string](),
+        body: [string][],
         body_len: 0,
         declared: -1,
         trailers: http.headers(),
         dropped: false,
         out: "",
         out_pos: 0,
-        out_trailers: List[Field](),
+        out_trailers: [Field][],
         handling: false,
         head_only: false,
         streamed: false,
@@ -224,7 +224,7 @@ fn new_core(server: bool, cfg: Server) -> Core {
         inpos: 0,
         preface_left: if server { preface.len() } else { 0 },
         got_settings: false,
-        outq: List[string](),
+        outq: [string][],
         out_bytes: 0,
         dec: decoder(default_table_size),
         enc: encoder(default_table_size),
@@ -234,15 +234,15 @@ fn new_core(server: bool, cfg: Server) -> Core {
         send_window: default_window,
         conn_avail: default_window,
         conn_credit: 0,
-        streams: Map[u32, Stream](),
+        streams: [u32, Stream]{},
         last_peer: 0,
         next_id: 1,
         lingering: 0,
-        closed: Map[u32, bool](),
+        closed: [u32, bool]{},
         closed_order: Deque[u32](),
-        sendq: List[u32](),
+        sendq: [u32][],
         cont_stream: 0,
-        cont_parts: List[string](),
+        cont_parts: [string][],
         cont_len: 0,
         cont_end: false,
         cont_selfish: false,
@@ -294,7 +294,7 @@ fn (c: mut Core) take_output() -> string {
 // of this side, and a connection window of lim.window.
 fn (c: mut Core) start() {
     if !c.server { c.put(preface.copy()) }
-    let mut pairs = List[(u16, u32)]()
+    let mut pairs = [(u16, u32)][]
     pairs.push((setting_enable_push, 0))
     if c.server { pairs.push((setting_max_concurrent_streams, c.lim.max_streams as u32)) }
     pairs.push((setting_max_header_list_size, c.lim.max_header_list as u32))
@@ -1083,10 +1083,10 @@ struct Head {
 
 fn read_head(fields: List[Field], lim: http.Limits, allowed: string) -> Result[Head, string] {
     let mut h = http.headers()
-    let mut pseudo = Map[string, string]()
+    let mut pseudo = [string, string]{}
     let mut declared = -1
     let mut regular = false
-    let mut cookies = List[string]()
+    let mut cookies = [string][]
     for f in fields {
         if f.name.len() + f.value.len() > lim.max_line { return Err("a header field longer than a line may be") }
         if !valid_value(f.value) { return Err(f"the value of {f.name}") }
@@ -1361,13 +1361,13 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
         c.answer_fed(s, r, bodiless)
         return
     }
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })
     push_headers(&fields, r.headers)
     if !r.headers.contains("Content-Length") && !bodiless { fields.push(Field{ name: "content-length", value: f"{r.body.len()}", sensitive: false }) }
     if r.body.len() > 0 && !r.headers.contains("Content-Type") { fields.push(Field{ name: "content-type", value: "text/plain; charset=utf-8", sensitive: false }) }
     // Trailers follow a body, so a HEAD, a 204 and a 304 go without.
-    let mut trailers = List[Field]()
+    let mut trailers = [Field][]
     if !bodiless && !s.head_only { push_headers(&trailers, r.trailers) }
     let empty = r.body.len() == 0 || bodiless || s.head_only
     c.send_headers(s.id, fields, empty && trailers.len() == 0)
@@ -1392,7 +1392,7 @@ fn (c: mut Core) answer(st: own Stream, resp: http.Response) {
 // (starved).
 fn (c: mut Core) answer_fed(st: own Stream, r: http.Response, bodiless: bool) {
     let mut s = st
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: ":status", value: f"{r.status}", sensitive: false })
     push_headers(&fields, r.headers)
     if bodiless || s.head_only {
@@ -1507,7 +1507,7 @@ fn (c: mut Core) open_stream(req: http.Request, streamed: bool) -> u32! {
         let standard = (req.url.scheme == "http" && req.url.port == 80) || (req.url.scheme == "https" && req.url.port == 443)
         authority = if req.url.port != 0 && !standard { f"{req.url.host}:{req.url.port}" } else { req.url.host.copy() }
     }
-    let mut fields = List[Field]()
+    let mut fields = [Field][]
     fields.push(Field{ name: ":method", value: req.method.copy(), sensitive: false })
     fields.push(Field{ name: ":scheme", value: if req.url.scheme == "http" { "http" } else { "https" }, sensitive: false })
     fields.push(Field{ name: ":authority", value: authority, sensitive: false })

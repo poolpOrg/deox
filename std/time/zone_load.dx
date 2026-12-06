@@ -37,7 +37,7 @@ fn read_bounded(path: string) -> Result[string, ZoneError] {
 pub fn load_zone(name: string) -> Result[Zone, ZoneError] {
     if !zone_name_ok(name) { return Err(BadName(name.copy())) }
     if name == "UTC" { return Ok(utc_zone()) }
-    let mut dirs = List[string]()
+    let mut dirs = [string][]
     if let Some(dir) = os.env("DEOX_ZONEINFO") {
         if dir.len() > 0 { dirs.push(dir.copy()) }
     }

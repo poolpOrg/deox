@@ -143,7 +143,7 @@ pub struct Headers {
 
 /// An empty set of header fields.
 pub fn headers() -> Headers {
-    return Headers{ names: List[string](), values: List[string]() }
+    return Headers{ names: [string][], values: [string][] }
 }
 
 fn same(a: string, b: string) -> bool {
@@ -164,7 +164,7 @@ pub fn (h: Headers) get(name: string) -> string? {
 
 /// Every value under name, in order.
 pub fn (h: Headers) get_all(name: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     for i in 0..h.names.len() {
         if same(h.names.get(i) or "", name) { out.push((h.values.get(i) or "").copy()) }
     }
@@ -1668,7 +1668,7 @@ fn (w: Watch) end(reason: int) {
 // are over, and returns the channel of the next tick.
 fn sweep(watches: mut List[Watch], tick: time.Duration) -> chan () {
     let now = time.now()
-    let mut live = List[Watch]()
+    let mut live = [Watch][]
     for w in watches {
         let v = w.state.load()
         if v > 0 && v <= now && w.state.compare_swap(v, -2) {
@@ -1685,7 +1685,7 @@ fn sweep(watches: mut List[Watch], tick: time.Duration) -> chan () {
 // learns of each connection from incoming, sweeps them every tick, and
 // ends them all when shutdown closes.
 fn reap(incoming: chan Watch, shutdown: chan (), tick: time.Duration) {
-    let mut watches = List[Watch]()
+    let mut watches = [Watch][]
     // Without a timeout there is nothing to tick for.
     let mut timer = if tick > 0 as time.Duration { time.after(tick) } else { chan ()() }
     loop {

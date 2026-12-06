@@ -424,6 +424,9 @@ func (e *effectsPass) collect(ef *effectFunc) {
 			}
 			ef.add(x.At, NoAlloc, "builds a command literal's Pipeline, which allocates its lists", "build it outside the function")
 		case *ast.CollectionLit:
+			if len(x.Elems) == 0 {
+				break // empty, it allocates nothing until it grows
+			}
 			ef.add(x.At, NoAlloc, "builds a collection literal, which allocates", "build it outside the function")
 		case *ast.TryExpr:
 			if cv := c.info.Conversions[x]; cv != nil && cv.Kind == ConvBox {

@@ -43,7 +43,7 @@ fn (h: Events) handle(req: http.Request) -> http.Response {
     let resp = http.client().open_until(req, time.after(5 * time.second)) or panic("open")
     assert((resp.headers.get("content-type") or "?") == "text/event-stream", "the type")
     let mut events = reader(resp.into_body())
-    let mut got = List[string]()
+    let mut got = [string][]
     while let Some(e) = events.next()? {
         if e.data == "[DONE]" { break }
         got.push(e.data.copy())
