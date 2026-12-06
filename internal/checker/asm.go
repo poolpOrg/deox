@@ -842,9 +842,9 @@ func (c *Checker) asmType(pos token.Pos, t types.Type, fam asmFamily, fb asmFloa
 	if fam == asmFloat {
 		b, ok := types.Underlying(inner).(*types.Basic)
 		switch {
-		case ok && fb.bits != 64 && b.Kind == types.F32, ok && fb.bits != 32 && b.Kind == types.F64:
+		case ok && fb.bits != 64 && b.Kind == types.F32, ok && fb.bits != 32 && b.IsDouble():
 			return true
-		case ok && fb.bits == 32 && b.Kind == types.F64:
+		case ok && fb.bits == 32 && b.IsDouble():
 			c.errorf(pos, "%s holds an f32, not an f64; use dreg, or a d register, for an f64", fb.name)
 		case ok && fb.bits == 64 && b.Kind == types.F32:
 			c.errorf(pos, "%s holds an f64, not an f32; use sreg, or an s register, for an f32", fb.name)
@@ -885,7 +885,7 @@ func (c *Checker) asmType(pos token.Pos, t types.Type, fam asmFamily, fb asmFloa
 			return false
 		case u.IsInteger():
 			return true
-		case u.Kind == types.F32 || u.Kind == types.F64:
+		case u.Kind == types.F32 || u.IsDouble():
 			c.errorf(pos, "a %s goes in a float register: write %s, or pass its bits, x.to_bits(), in reg", t, arch.floatClass)
 			return false
 		case u.Kind == types.Bool:
