@@ -4,7 +4,10 @@ Status: done. It is built for the 64-bit CPUs and for the 32-bit
 ones, `linux/386`, `linux/arm`, the Cortex-Ms and `none/riscv32`,
 under both backends. The ten steps of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
-tested. The open questions at the end are not part of any step. It was
+tested. The open questions at the end are not part of any step. A
+further design, "A whole function in assembly" (#963), is at the end:
+the user took its recommendations, and it is being built step by
+step. It was
 written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -869,6 +872,379 @@ The steps:
     IR, as in C. Held by
     `TestAsmLLVMLowering` and by the firmware's line on every CPU.
 
+## A whole function in assembly
+
+Issue: [#963](https://github.com/poolpOrg/deox/issues/963). Designed
+here first, for the user's review. The user took every recommendation
+of "Choices for the user" at its end (2026-12-06), so what this section
+proposes is what is being built, in the steps of its "How it would be
+built".
+
+### Why a block is not enough
+
+An `asm` block sits inside a function the compiler wrote: there is a
+frame around it, registers it saved on the way in, a return it will
+make on the way out. Three things cannot be written that way, because
+they are about the frame itself:
+
+- **A context switch.** It saves the registers the calling convention
+  says a function keeps, into one context, loads another's, and
+  returns on a different stack to a different caller. A compiler's
+  prologue would save some of them first, to a frame that is about to
+  be left.
+- **An interrupt entry.** The CPU jumps there with whatever the
+  interrupted code had in every register, on whatever stack. It must
+  save all of them before one is touched, call the handler, restore
+  them, and leave with `iretq`, `eret` or `mret`, not `ret`.
+- **A boot stub**, which runs before there is a stack.
+
+The standard library's runtime has all three kinds, in C's top-level
+`__asm__` (`dx_ctx_switch` in internal/cgen/runtime), and the boot
+test has them in `.S` files beside its deox
+(cmd/deox/testdata/freestanding/boot: 95 lines for amd64, 27 for
+arm64, 38 for riscv64). docs/freestanding.md lists it under what is
+missing: "No interrupt calling convention. The entry stub is assembly
+that saves the frame and calls a deox function". A program in deox
+that needs one of these today writes a `.S` file, in AT&T syntax on
+amd64 where its `asm` blocks are Intel's, declares the function
+`extern "c"`, and nothing checks the two against each other.
+
+### The idea
+
+A function declared with a calling convention and no deox body, whose
+body is `asm` blocks:
+
+```
+/// What a C function keeps, on amd64. The offsets are asserted: the
+/// compiler refuses the struct if its layout is another.
+@c @size(56) struct Ctx {
+    @offset(0) rsp: u64
+    @offset(8) rbx: u64
+    @offset(16) rbp: u64
+    @offset(24) r12: u64
+    @offset(32) r13: u64
+    @offset(40) r14: u64
+    @offset(48) r15: u64
+}
+
+/// Saves the registers a C function keeps into from, loads to's, and
+/// returns on to's stack.
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi + 0], rsp"
+        "mov [rdi + 8], rbx"
+        "mov [rdi + 16], rbp"
+        "mov [rdi + 24], r12"
+        "mov [rdi + 32], r13"
+        "mov [rdi + 40], r14"
+        "mov [rdi + 48], r15"
+        "mov r15, [rsi + 48]"
+        "mov r14, [rsi + 40]"
+        "mov r13, [rsi + 32]"
+        "mov r12, [rsi + 24]"
+        "mov rbp, [rsi + 16]"
+        "mov rbx, [rsi + 8]"
+        "mov rsp, [rsi + 0]"
+        "ret"
+        options(switches)
+    }
+    arm64 { ... }
+}
+
+/// The timer's entry: every register saved, the handler called, every
+/// register restored.
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "push rax"
+        ...
+        "call {handler}"
+        ...
+        "pop rax"
+        "iretq"
+        handler = sym(on_timer)
+    }
+}
+
+@export("on_timer") fn on_timer() { ticks += 1 }
+```
+
+- **The spelling is `extern "CONVENTION" fn ... asm { blocks }`.**
+  `extern "c" fn` already declares a function whose body is elsewhere
+  and whose convention is C's; this is the same declaration with the
+  body given, in assembly. A deox body after `extern` stays refused, as
+  it is. The convention is the first thing the declaration says, which
+  is what #963 asks ("its own calling convention stated").
+- **Two conventions.** `"c"`: the target's C ABI, so the function is
+  called from deox as any `extern "c"` function is, inside `unsafe`,
+  and from C. `"interrupt"`: entered by the CPU, with no parameters
+  and no result; it is not called, only named (below), and it ends as
+  the architecture ends an interrupt.
+- **The blocks** are an `asm` statement's: one per architecture, each
+  at most once, every block checked whatever the target and the
+  target's compiled, the same error for a target with no block.
+  Templates are Intel syntax on amd64, as in a block.
+- **No operands.** `in(reg) x` and `out(reg) y` ask the compiler to
+  move values in and out around the block, and here there is nothing
+  around it. The parameters are where the convention puts them, and
+  the template names registers itself.
+- **Two kinds of placeholder,** both resolved when the program is
+  built, neither a register: `name = sym(f)` is the symbol of a
+  function or a package-level value that has a C symbol (`@export`),
+  and `name = const(e)` a constant expression of an integer type: a
+  `const` of the package, a size of a table. An entry cannot do
+  without the first: it must call its handler. (Both are open
+  questions for blocks, above; this would settle them for whole
+  functions only.)
+- **Offsets.** A switch must agree with a struct on where each
+  register is kept. deox has no expression for a field's offset today;
+  what it has is the assertion, `@offset(n)` on a field of a `@c`
+  struct, which the compiler checks against the layout it computes
+  (docs/layout.md). So the struct states its offsets, the template
+  writes the same numbers, and a field that moves is an error at the
+  struct. An expression for a field's offset, usable in `const`, would
+  let the template take them from the struct instead; it is choice 3's
+  second half.
+
+### What the compiler emits, and what it does not
+
+For such a function the compiler emits its symbol, with what the
+attributes on it say (`@export("name")`, `@section(".text.boot")`,
+`@align(n)`), and the template. Nothing else:
+
+- no prologue and no epilogue, no frame, no saved register;
+- no `ret`: the template ends the function, or does not;
+- no stack check, and no step over the red zone;
+- no landing pad for control-flow enforcement (`endbr64`, `bti c`):
+  a function that is reached by an indirect call writes its own;
+- no copy of a parameter and no drop: its parameters are of types
+  with C's representation, which own nothing.
+
+It is never inlined and never removed, and both backends emit the same
+bytes for it.
+
+### What the checker checks
+
+It cannot read instructions. It checks what the declaration says:
+
+- **The signature**, under `"c"`: every parameter and the result have
+  C's representation, as `extern "c"` and `@export` already ask.
+  Under `"interrupt"`: no parameters, no result.
+- **The blocks**: an architecture named twice, an unknown one, a
+  target with none, as for a block.
+- **`sym`**: the name is a function or a package-level value with a C
+  symbol; a function named so is one with C's representation.
+  **`const`**: the expression is a constant of an integer type.
+  Every placeholder in a template is one of them, and each is used.
+- **Clobbers against the convention.** A block may state
+  `clobber("rax", "rcx", "r11")`, as an `asm` block does. Under `"c"`
+  each must be a register the C ABI lets a function change; one it
+  must keep (`rbx`, `x19`, `s1`) is refused, with the registers it may
+  change listed. Under `"interrupt"` there is none: an entry keeps
+  every register. A context switch changes the kept registers on
+  purpose, to those of another context; it states so with
+  `options(switches)`, and the checker then refuses a `clobber` of a
+  kept register no more than it can check the rest. The list is a
+  statement of intent that the author can be wrong about; it is what a
+  reader, and a reviewer, has to hold the template to.
+- **Options**: `noreturn` for a function that does not come back (a
+  boot stub's jump to the kernel), `switches` as above. The options of
+  a block that are about the code around it (`nomem`, `readonly`,
+  `nostack`, `preserves_flags`) mean nothing here and are refused.
+- **Effects** are what is written on the declaration, as for any
+  `extern "c"` function: a promise, kept by the author. One effect
+  needs more than a promise: a `@nopanic` function has a bound on its
+  stack, summed over what it calls, and the stack a function with no
+  frame uses is not known to the compiler. Until it is stated
+  (choice 7) such a function is refused under `@nopanic`.
+- **Registers.** The checker's tables of each architecture's
+  registers, with their other names and the float classes each core
+  has, serve for a clobber list as they do for a block. What a block
+  may not name does not carry over: `rbx`, `x19`, `r7` and the stack
+  pointer are refused in a block because the compiled function around
+  it keeps them, and a function with no frame names all of them, the
+  stack pointer first.
+- **Use.** A `"c"` function is called inside `unsafe`. An
+  `"interrupt"` function cannot be called; `sym` names it, a table of
+  vectors holds its address as a C function pointer, and `@export`
+  gives it a name the linker script can use.
+
+Labels in such a template may be named: the function is never
+inlined or duplicated, which is what made a named label unsafe in a
+block. A named label is local, printed with the assembler's local
+prefix (`.L`) so that it stays out of the symbol table. A numeric one,
+`1:` and `jnz 1b`, is renamed as in a block, since LLVM's Intel reader
+takes `1b` for a binary number (#823); a block's copies are told apart
+by a number the compilers supply, which a top-level assembly has no
+way to print, so here the name comes from the function's symbol.
+
+### What is refused
+
+A generic function, a method, a closure; a deox body beside the
+blocks; operands; a parameter or a result without C's representation;
+`@inline`; a call of an `"interrupt"` function; a convention other
+than the two; and, as for blocks, a build for WebAssembly, which has
+no registers to name.
+
+### Targets
+
+Each architecture inline assembly has: `amd64`, `arm64`, `riscv64`,
+`386`, `arm` (on `linux/arm`, and in Thumb on the Cortex-Ms) and
+`riscv32`. `"interrupt"` means, on each, what the architecture's own
+entry is: an `iretq` frame on amd64 and an `iretd` one on 386,
+`eret` on arm64, `mret` or `sret` on RISC-V, and on 32-bit Arm the
+banked-register entry of the A profile. A Cortex-M needs none: its
+CPU stacks the registers itself and a handler there is an ordinary C
+function, so on `none/arm` `"interrupt"` is refused with that
+sentence, and the example is the context switch a PendSV handler
+makes, under `"c"`.
+
+### Lowering
+
+As the asm lane, which built both backends' blocks, would write it:
+
+- **The C backend** writes a top-level `__asm__` in the package's
+  unit, as the runtime does for its own switch: the symbol's
+  directives, the template, and a C prototype for callers. Not
+  `__attribute__((naked))`: clang has it on all seven targets, gcc on
+  x86, arm and riscv and, to verify, not on aarch64, where it is
+  ignored with a warning; and a naked function may still be given
+  code by the compiler when it does not optimise. A top-level
+  assembly holds with both compilers on every target, and the function
+  is exactly what was written.
+- **The LLVM backend** writes module-level assembly and a declaration.
+- **`sym`** prints the C symbol, and only an exported one has a symbol
+  the assembler can see: a deox function is otherwise a `static` C
+  function under a name of the compiler's making, with a suffix per
+  instance, and another name again in the IR. So `sym` takes what
+  `@export` names. **`const`** prints the number.
+
+What the lowering has to get right, each a trap met in #736 or in the
+runtime:
+
+- **Intel syntax.** `-masm=intel` is a flag on the whole C unit, set
+  when the unit holds an `asm` block, and it changes how a top-level
+  assembly is read too: a unit with a whole function gets the flag.
+  LLVM's module assembly is AT&T unless the text switches with
+  `.intel_syntax noprefix` and back, which is safe there since no
+  operand is printed into it.
+- **Thumb.** The units for `linux/arm` and the Cortex-Ms are compiled
+  with `-mthumb`, and the IR names no triple. The emitted text states
+  `.syntax unified`, `.thumb`, `.thumb_func` and the symbol's
+  `%function` type itself: without them the symbol's low bit is clear,
+  and a vector-table entry, or a `bx` to it, faults. One `arm` body
+  for every core stays in the subset the M0+ assembles (ARMv6-M: the
+  flag-setting forms, no `cbz`, no `it`), as the blocks' test does.
+- **The stack check.** The generator puts its check first in every
+  function it cannot prove needs none. A function with no frame gets
+  none.
+- **The red zone.** A function called normally owns the zone below
+  its own stack pointer. An interrupt entry needs the code it
+  interrupts to have been built without one, which is the
+  freestanding targets' flag, not this function's.
+- **No debug information.** No `#line`, `.loc` or `.cfi` reaches a
+  top-level assembly; a debugger sees the symbol and no source lines
+  unless the template writes the directives.
+- **Wide vector registers.** gcc clears the upper halves of `ymm`
+  registers for the code it compiles only when it optimises (#974); a
+  template that uses them clears them itself.
+
+### Alternatives not taken
+
+- **An attribute on an ordinary function**, Rust's
+  `#[unsafe(naked)]`: `@naked fn f(...) { unsafe { asm { ... } } }`.
+  It reuses the statement, and it leaves a deox function body in
+  which exactly one statement is allowed and its operands are not,
+  with the calling convention implied rather than stated.
+- **Assembly files only**, Go's way and today's. They work. They are a
+  second language in a second syntax, their symbols and offsets are
+  kept in step by hand, and they are the persona's gap as #963 words
+  it.
+- **An `"interrupt"` convention for deox functions**, as Rust's
+  `extern "x86-interrupt"` is: the compiler would write the entry.
+  It asks both backends for a per-target frame and LLVM for an ABI
+  the C backend has no word for; the stub in assembly calling an
+  ordinary function is twenty lines and is what kernels do.
+
+### How it would be built
+
+Each step is one pull request, with its tests.
+
+1. **Syntax and the checker**, in both front ends and the editors'
+   grammar: `extern "c" fn ... asm { }` and `extern "interrupt" fn`,
+   the checks above but `sym` and `const`. Tests: an err file with
+   each refusal; the two front ends agree; `deox fmt` prints it.
+2. **Both backends, amd64 and arm64, `"c"`.** Test: a program that
+   runs two contexts on two stacks, each switching to the other a
+   thousand times, with every kept register holding a value it checks
+   after each switch; natively on amd64, and on arm64 where the
+   suite already runs it. The C compilers for `386` and 32-bit Arm
+   exist only in CI, so those two are tested there (step 5).
+3. **`sym` and `const`.** Test: an entry that calls its handler by
+   `sym`; a `sym` of a function without a C symbol refused; a `const`
+   that is not a constant refused. If choice 3's second half is
+   taken, the switch's offsets come from its struct here, tested by
+   moving a field.
+4. **`"interrupt"`, and the boot test without its `.S` files.** The
+   boot test's entry and its early stack are written in deox; the
+   three `.S` files go. It gains a timer and an entry for it, which no
+   test has today (the firmware tests only mask interrupts): the
+   machines it boots have a LAPIC, the generic timer and a CLINT, and
+   nothing sets them up yet, so this step writes that too. Test: the
+   kernel boots under QEMU on amd64, arm64 and riscv64 as it does
+   today, takes timer interrupts through an entry written in deox, and
+   counts them. No download is needed for any of it, to verify for the
+   timers.
+5. **riscv64, `386`, `arm` and `riscv32`**, and the Cortex-Ms'
+   switch. The step-2 program on each: `linux/386` and `linux/arm`
+   under the user-mode QEMU the 32-bit steps use. A PendSV switch,
+   driven by SysTick, on the two Cortex-M machines the firmware tests
+   boot (`mps2-an505`, an M33, and `microbit`, an M0+), and a
+   timer-driven one on `qemu-system-riscv32 -M virt`. The M4 and
+   `none/riscv32` run only under user-mode QEMU in the suite, where
+   there are no interrupts: there the step-2 program alone.
+6. **The persona page and the docs.** SPEC §9 and §12, SYNTAX §12,
+   docs/freestanding.md's "No interrupt calling convention", the
+   systems persona's "not yet a fit if" line, and #963 closed.
+
+### Choices for the user
+
+The user's answer (2026-12-06): "Yes, all seven", the recommendation of
+each.
+
+1. **The spelling.** (A, recommended) `extern "c" fn f(...) asm
+   { blocks }`: the convention is stated first, and it is `extern`'s
+   own meaning, a function whose body is not deox. (B) an attribute,
+   `@naked`, on a function whose body is one `asm` statement. (C)
+   nothing new: assembly files stay the way.
+2. **The conventions.** (A, recommended) `"c"` and `"interrupt"`.
+   (B) `"c"` only, an entry being a `"c"` function of no parameters
+   that the author ends with `iretq`: one word fewer, and nothing then
+   refuses a call of it or a clobber in it.
+3. **`sym` and `const` in a whole function** (recommended): without
+   `sym` a template writes its handler's name as text and nothing ties
+   it to the program. And, separately: **an expression for a field's
+   offset** (`Ctx.rbx.offset`, or a builtin), so that a template takes
+   its offsets from the struct. It is new surface that the language
+   does not have; without it the struct asserts its offsets with
+   `@offset` and the template repeats the numbers. Recommended: not in
+   #963, and an issue of its own if the repeated numbers prove a
+   nuisance.
+4. **Clobbers checked against the convention** (recommended), with
+   `options(switches)` for a context switch. The alternative trusts
+   the template entirely, as a `.S` file is trusted.
+5. **The boot test loses its `.S` files** (recommended) as the proof
+   that the feature is enough for a kernel's first instructions, or
+   keeps them and a smaller test is written.
+6. **Nothing emitted but the symbol and the template** (recommended),
+   landing pads included; or the compiler writes the landing pad when
+   the build enforces control flow, which is one instruction that is
+   easy to forget and wrong to add to an interrupt entry.
+7. **Under `@nopanic`.** A function with no frame is refused there
+   (recommended), since the bound on a `@nopanic` function's stack
+   cannot include what the compiler cannot see. Or it states its stack
+   use, with a new attribute such as `@stack(64)`, which the author
+   can get wrong and nothing checks.
+
 ## Open questions
 
 - **A class of byte registers on `386`**, Rust's `reg_byte` (`eax` to
@@ -879,9 +1255,8 @@ The steps:
   entry or a boot stub owns the stack and the frame, which a block
   inside a deox function cannot. Rust's answer is
   `#[unsafe(naked)]`, a function whose body is one `asm` with no
-  prologue; Go's is `.s` files; C's is a top-level `__asm__`. Which,
-  if any, is a design of its own, and none of the steps above needs
-  it.
+  prologue; Go's is `.s` files; C's is a top-level `__asm__`. The
+  section above, "A whole function in assembly", proposes one.
 - **`sym` and `const` operands**, Rust's names of a function or a
   constant in the template. `sym` would let a block call deox
   code, which would cost the effects above their certainty.

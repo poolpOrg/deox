@@ -132,7 +132,7 @@ func TestEvalLeftToStartup(t *testing.T) {
 
 fn grow(n: u8) -> u8 { return n * 2 }
 fn noisy(n: int) -> int {
-    print("hi")
+    println("hi")
     return n
 }
 fn spin(n: u64) -> u64 {
@@ -173,7 +173,7 @@ fn main() {}
 	}
 	for name, want := range map[string]string{
 		"trapped": "a multiplication overflows",
-		"effect":  "it calls print, which asks the running program",
+		"effect":  "it calls println, which asks the running program",
 		"slow":    "more than 100000 steps",
 		"mutable": "it reads counter, a package-level let mut",
 		"outside": "an index out of bounds",

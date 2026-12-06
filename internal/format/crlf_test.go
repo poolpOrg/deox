@@ -10,7 +10,7 @@ import (
 // the same program, and formatting it writes LF: every line end, in
 // code, in comments of each kind and inside a block comment.
 func TestCRLF(t *testing.T) {
-	lf := "// A program.\n\n/// The entry.\nfn main() {\n    let s = \"a\" // tail\n    /* a block\n       of two lines */\n    print(s)\n}\n"
+	lf := "// A program.\n\n/// The entry.\nfn main() {\n    let s = \"a\" // tail\n    /* a block\n       of two lines */\n    println(s)\n}\n"
 	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
 	want, err := Source("x.dx", []byte(lf))
 	if err != nil {

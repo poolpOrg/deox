@@ -61,7 +61,7 @@ fn main() {
     // same slot: the second is the variable's alone to drop.
     let a = f"first{1}"
     println(f"{count(if ms.len() > 5 { whole(a) } else { f"made{2}" })}")
-    let b: string = if ms.len() > 5 { a.copy() } else { f"made{3}" }
+    let b: string = if ms.len() > 5 { a } else { f"made{3}" }
     let mut c = f"made{4}"
     c = c + "!"
     println(f"{b} {c}")

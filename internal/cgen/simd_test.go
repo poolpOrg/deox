@@ -246,6 +246,7 @@ func compileCWith(t *testing.T, cc string, extra []string, c string) string {
 	flags := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
 	flags = append(flags, host.CFlags()...)
 	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
+	flags = append(flags, envCFlags()...)
 	flags = append(flags, extra...)
 	key := sharedKey("c", cc, strings.Join(flags, " "), c)
 	return sharedBuild(t, key, func(dir, bin string) string {

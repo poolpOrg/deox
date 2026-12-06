@@ -87,7 +87,7 @@ func TestHeaderPkgConfig(t *testing.T) {
 		_, errs := Check(Config{StdRoot: stdRoot}, path, []byte(src))
 		return errs
 	}
-	if errs := check("import \"fake/fake.h\"\n\nlink \"pkg-config:fake\"\n\nfn main() {\n\tprint(f\"{fake.FAKE_ANSWER}\")\n\tunsafe { discard fake.fake_answer() }\n}\n"); len(errs) != 0 {
+	if errs := check("import \"fake/fake.h\"\n\nlink \"pkg-config:fake\"\n\nfn main() {\n\tprintln(f\"{fake.FAKE_ANSWER}\")\n\tunsafe { discard fake.fake_answer() }\n}\n"); len(errs) != 0 {
 		t.Errorf("%v", errs)
 	}
 	if errs := check("import \"fake/fake.h\"\n\nfn main() {}\n"); len(errs) == 0 {

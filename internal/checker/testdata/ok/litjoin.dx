@@ -19,7 +19,7 @@ fn pick(n: int, key: [2]u8) -> [2]u8 {
 }
 
 fn label(t: Text, short: bool) -> Text {
-    let l = if short { "s" } else { t.copy() }
+    let l = if short { "s" } else { t }
     return l
 }
 
@@ -54,7 +54,7 @@ fn main() {
     // Tuples too.
     let t: (u8, i64) = (1, 2)
     let p: Pair = (5, "five")
-    let q = if w[0] == 1 { (6, "six") } else { p.copy() }
+    let q = if w[0] == 1 { (6, "six") } else { p }
     let (qn, qs) = q
     let sum: u8 = qn + 1
     println(f"{t == (1, 2)} {(1, 3) == t} {sum} {qs} {label("long", false)} {label("long", true)}")

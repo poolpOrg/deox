@@ -47,7 +47,7 @@ fn main() {
         let n = Node{ next: nil, val: 1 as ffi.c_int, wide: 2 }
         let b = Buf{ data: nil, len: 3 as ffi.c_size_t, cap: 4, done: done, flags: 5 }
         let p = Pair{ a: nil, b: nil }
-        print(f"{n.val} {b.len} {p.a == nil}")
+        println(f"{n.val} {b.len} {p.a == nil}")
     }
 }
 `
@@ -100,7 +100,7 @@ const layout386Src = `import "ffi"
 
 fn main() {
     let s = Stamp{ tag: 1, when: 2, scale: 0.5 }
-    print(f"{s.tag} {s.when} {s.scale}")
+    println(f"{s.tag} {s.when} {s.scale}")
 }
 `
 

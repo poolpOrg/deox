@@ -18,14 +18,14 @@ fn (p: mut Plain) twice() -> int {
     return p.n
 }
 
-fn plain(name: string) -> Counter => Counter{ n: 0, name: name.copy() }
+fn plain(name: string) -> Counter => Counter{ n: 0, name: name }
 
 fn make(name: string, ok: bool) -> Result[Counter, string] {
     if !ok { return Err(f"no {name}") }
-    return Ok(Counter{ n: 10, name: name.copy() })
+    return Ok(Counter{ n: 10, name: name })
 }
 
-fn opt(name: string) -> Option[Counter] => Some(Counter{ n: 5, name: name.copy() })
+fn opt(name: string) -> Option[Counter] => Some(Counter{ n: 5, name: name })
 
 fn seven() -> Plain => Plain{ n: 7 }
 
