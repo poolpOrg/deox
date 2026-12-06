@@ -194,6 +194,9 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
     ...
 }
 
+fn area(r: f64) -&gt; f64 =&gt; 3.14159 * r * r   // an expression body
+fn greet(name: string) =&gt; print(f"hello, {name}")
+
 pub type Port = u16               // distinct named type, not an alias
 
 pub unit m                        // a base unit: a dimension of its own (docs/units.md)
@@ -201,6 +204,12 @@ pub unit N = kg * m / s**2        // an alias of a unit expression
 unit rad = 1                      // an alias of no unit at all
 unit km = 1000 * m                // a scaled unit: a symbol of its own, 1000 m
 unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants</pre>
+<p>After a function's or a method's signature, the body is a block or
+<code>=&gt; expression</code>, as a closure's is (§15). <code>=&gt; e</code> is the block
+<code>{ return e }</code>, or <code>{ e }</code> in a function with no result, and is checked
+and compiled as that block; after <code>=&gt;</code>, a <code>{</code> opens a block, as in a
+<code>match</code> arm. An assignment is a statement, not an expression, so a
+body that assigns is a block.</p>
 <p>A binding is declared with <code>let</code>, and one that changes with <code>let mut</code>:
 <code>mut</code> is the word for a place that changes in a <code>mut</code> parameter and
 <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
@@ -1120,7 +1129,7 @@ the way back is <code>x != 0</code>.</li>
 </ul>
 <h2 id="15-closures"><a href="#15-closures">15. Closures</a></h2>
 <p>One form, Go's <code>fn</code> literal, with an expression-bodied short form that
-reuses <code>=&gt;</code> from <code>match</code>:</p>
+reuses <code>=&gt;</code> from <code>match</code>, as a named function's body may (§3):</p>
 <pre class="code">xs.sort(fn(a, b) { return a.key &lt; b.key })
 xs.map(fn(x) =&gt; x * 2)
 s.start(fn() { return worker(jobs) })</pre>

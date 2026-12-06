@@ -468,6 +468,11 @@ prefix of the other's. <code>f(&amp;x.a, &amp;x.b)</code> is allowed; <code>f(&a
 <code>f(&amp;x, x.a)</code> are not. Sibling fields never conflict, and an index ends
 the path: <code>f(&amp;xs[i], &amp;xs[j])</code> is refused, since <code>i</code> and <code>j</code> may be
 equal, and <code>xs.swap(i, j)</code> is what exchanges two elements.</p>
+<h4 id="expression-bodies"><a href="#expression-bodies">Expression bodies</a></h4>
+<p>A function, method or closure whose body is written <code>=&gt; e</code> is the one
+whose body is <code>{ return e }</code>, or <code>{ e }</code> when it has no result: it is
+checked, compiled and debugged as that block, and nothing else differs
+(SYNTAX §3).</p>
 <h4 id="closures"><a href="#closures">Closures</a></h4>
 <p>A closure captures values by copy and resources by move, and a
 capture is never visible outside the closure once it is made. A
