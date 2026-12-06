@@ -113,6 +113,32 @@ struct Core {
     // is dropped (docs/tensors.md, step 18); and how many it built.
     pipes: Map[u64, Pipe]
     built: int
+    // Buffers dropped and kept to be handed out again, at most
+    // spare_limit of each size class (docs/tensors.md, step 19), and
+    // the bytes they hold, which allocated does not count.
+    spares: List[Spare]
+    pooled: u64
+}
+
+// A buffer kept by its device: its handle, its memory, mapped, and the
+// size class it was made for, the VkBuffer's size.
+struct Spare {
+    raw: *mut VkBuffer_T
+    mem: *mut VkDeviceMemory_T
+    data: int
+    bytes: u64
+    class: int
+}
+
+// The most buffers a device keeps of one size class.
+let spare_limit: int = 8
+
+// The size a buffer of used bytes is made at, a power of two from 256,
+// so that a buffer dropped serves the next of its class.
+fn size_class(used: u64) -> int {
+    let mut c: int = 256
+    while (c as u64) < used { c = c * 2 }
+    return c
 }
 
 // A module's shader module, layouts and compute pipeline, and what
@@ -130,6 +156,11 @@ struct Pipe {
 fn (c: own Core) drop() {
     unsafe {
         for (_, p) in c.pipes { destroy_pipe(c.device, p.copy()) }
+        for sp in c.spares {
+            if sp.data != 0 { vkUnmapMemory(c.device, sp.mem) }
+            vkFreeMemory(c.device, sp.mem, nil)
+            vkDestroyBuffer(c.device, sp.raw, nil)
+        }
         if c.device != nil { vkDestroyDevice(c.device, nil) }
         if c.instance != nil { vkDestroyInstance(c.instance, nil) }
     }
@@ -151,7 +182,7 @@ struct Candidate {
 // A Core of an instance and nothing else yet.
 fn core_of(inst: *mut VkInstance_T) -> Core {
     unsafe {
-        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false, float64: false, flushing: false, pipes: [u64, Pipe]{}, built: 0 }
+        return Core{ instance: inst, phys: nil, device: nil, queue: nil, family: 0, name: "", memory: VkPhysicalDeviceMemoryProperties(), allocated: 0, int64: false, float64: false, flushing: false, pipes: [u64, Pipe]{}, built: 0, spares: [Spare][], pooled: 0 }
     }
 }
 
@@ -490,6 +521,13 @@ pub fn (d: Device) has_f64() -> bool {
     return d.is_cpu() || d.core.float64
 }
 
+/// The bytes of device memory the device keeps in buffers that were
+/// dropped, to hand out again to buffers of their size: at most eight
+/// of each power of two, freed when the device is dropped.
+pub fn (d: Device) pooled() -> u64 {
+    return d.core.pooled
+}
+
 /// The bytes of device memory the device's live buffers hold.
 pub fn (d: Device) allocated() -> u64 {
     return d.core.allocated
@@ -528,6 +566,21 @@ fn (b: own Buffer[T]) drop() {
             b.core.allocated = b.core.allocated - b.bytes
             return
         }
+        if b.raw != nil && b.mem != nil && b.data != 0 {
+            // Kept for the next buffer of its class, unless the device
+            // has enough of them.
+            let class = size_class(b.used)
+            let mut have: int = 0
+            for sp in b.core.spares {
+                if sp.class == class { have += 1 }
+            }
+            if have < spare_limit {
+                b.core.spares.push(Spare{ raw: b.raw, mem: b.mem, data: b.data, bytes: b.bytes, class: class })
+                b.core.allocated = b.core.allocated - b.bytes
+                b.core.pooled = b.core.pooled + b.bytes
+                return
+            }
+        }
         if b.data != 0 { vkUnmapMemory(b.core.device, b.mem) }
         if b.mem != nil {
             vkFreeMemory(b.core.device, b.mem, nil)
@@ -558,11 +611,32 @@ fn (d: Device) alloc[T: trivial](n: int) -> Buffer[T]! {
             b.core.allocated = b.core.allocated + used
             return Ok(b)
         }
+        // A buffer of its class that was dropped, if the device kept one.
+        let class = size_class(used)
+        let spares = b.core.spares.len()
+        for k in 0..spares {
+            if b.core.spares[k].class == class {
+                let last = b.core.spares.len() - 1
+                if k != last { b.core.spares.swap(k, last) }
+                match b.core.spares.pop() {
+                    Some(sp) => {
+                        b.raw = sp.raw
+                        b.mem = sp.mem
+                        b.data = sp.data
+                        b.bytes = sp.bytes
+                        b.core.pooled = b.core.pooled - sp.bytes
+                        b.core.allocated = b.core.allocated + sp.bytes
+                        return Ok(b)
+                    }
+                    None     => { }
+                }
+            }
+        }
         let mut bci = VkBufferCreateInfo{
             sType: VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
             pNext: nil,
             flags: 0,
-            size: used,
+            size: class as u64,
             usage: VK_BUFFER_USAGE_STORAGE_BUFFER_BIT as u32,
             sharingMode: VK_SHARING_MODE_EXCLUSIVE,
             queueFamilyIndexCount: 0,

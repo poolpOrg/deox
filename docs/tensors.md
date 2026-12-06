@@ -1,6 +1,6 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: being built. Steps 1 to 18 of "How it would be built" are
+Status: being built. Steps 1 to 19 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
@@ -1277,6 +1277,38 @@ and are listed in the open questions for the user's review.
     `allocated()` back to what it was once every tensor is dropped;
     buffers of each size class reused; std/gpu's and std/tensor/device's
     tests; bench/train.
+
+    *Done.* A Vulkan buffer is made at its size class, a power of two
+    from 256 bytes, and bound at its own size, so a kernel's `len()` is
+    unchanged. When it is dropped its device keeps it, mapped, unless
+    it already keeps eight of its class, and `alloc` hands out a kept
+    one of the class before making one: so do a dispatch's status and
+    argument buffers, which come and go with each `run`. `allocated()`
+    counts the live buffers alone, and the new `pooled()` the kept
+    ones, which the device frees when it is dropped. `zeroed` zeroes a
+    reused buffer as it does a new one. `gpu.cpu()`'s buffers, host
+    memory from `calloc`, are not kept.
+
+    Tested by std/gpu's `a_device_reuses_the_buffers_dropped`: a buffer
+    dropped leaves `allocated()` where it was and `pooled()` higher; a
+    buffer of the same class takes it back, `zeroed` reading zeros where
+    the last owner wrote ones; twelve of one class dropped together
+    leave eight kept. std/gpu, std/tensor/device and std/tensor/grad
+    pass under both backends and `-effects` on the Radeon 8060S.
+
+    bench/train on the Radeon, the milliseconds of a step, before and
+    after, each run in turn, twice, at a load average near 25:
+
+    | batch | hidden | before | after |
+    |---|---|---|---|
+    | 128 | 32 | 6.7 to 7.9 | 4.6 to 5.0 |
+    | 1024 | 256 | 11.8 to 12.6 | 9.6 to 11.9 |
+    | 4096 | 512 | 41.0 to 41.4 | 27.3 to 28.8 |
+    | 3072 | 1024 | 41.0 to 44.9 | 27.5 to 27.8 |
+
+    The losses are the same. Once the first step has run, a step's
+    dispatches allocate no device memory; each still makes its
+    descriptor pool, command pool and fence, which step 21 takes.
 20. **`tanh` on the device.** `math.tanh_f32`, written as `exp_f32`
     is, faithful over every `f32` input, which `tensor.Tensor[f32]`'s
     `tanh` switches to, and a code of the map kernel, so that
