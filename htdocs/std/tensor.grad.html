@@ -108,24 +108,24 @@ target without a system (os = &#34;none&#34;).</p>
 <li><a href="#Tape.tanh"><code>pub fn (g: mut Tape[B]) tanh(a: Var) -&gt; Var</code></a></li>
 <li><a href="#Tape.exp"><code>pub fn (g: mut Tape[B]) exp(a: Var) -&gt; Var</code></a></li>
 <li><a href="#Tape.log"><code>pub fn (g: mut Tape[B]) log(a: Var) -&gt; Var</code></a></li>
-<li><a href="#Tape.softmax"><code>pub fn (g: mut Tape[B]) softmax(a: Var, axis: size) -&gt; Var</code></a></li>
-<li><a href="#Tape.cross_entropy"><code>pub fn (g: mut Tape[B]) cross_entropy(logits: Var, labels: []size) -&gt; Var</code></a></li>
+<li><a href="#Tape.softmax"><code>pub fn (g: mut Tape[B]) softmax(a: Var, axis: int) -&gt; Var</code></a></li>
+<li><a href="#Tape.cross_entropy"><code>pub fn (g: mut Tape[B]) cross_entropy(logits: Var, labels: []int) -&gt; Var</code></a></li>
 <li><a href="#Tape.mse"><code>pub fn (g: mut Tape[B]) mse(pred: Var, target: Var) -&gt; Var</code></a></li>
-<li><a href="#Tape.reshape"><code>pub fn (g: mut Tape[B]) reshape(a: Var, shape: []size) -&gt; Var</code></a></li>
+<li><a href="#Tape.reshape"><code>pub fn (g: mut Tape[B]) reshape(a: Var, shape: []int) -&gt; Var</code></a></li>
 <li><a href="#Tape.transpose"><code>pub fn (g: mut Tape[B]) transpose(a: Var) -&gt; Var</code></a></li>
-<li><a href="#Tape.concat"><code>pub fn (g: mut Tape[B]) concat(vs: []Var, axis: size) -&gt; Var</code></a></li>
+<li><a href="#Tape.concat"><code>pub fn (g: mut Tape[B]) concat(vs: []Var, axis: int) -&gt; Var</code></a></li>
 <li><a href="#Tape.custom"><code>pub fn (g: mut Tape[B]) custom(inputs: []Var, forward: fn([]B.Array) -&gt; B.Array, backward: own Backward[B.Array]) -&gt; Var</code></a></li>
 <li><a href="#Tape.backward"><code>pub fn (g: mut Tape[B]) backward(loss: Var) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Host"><code>pub struct Host[T: numeric] { }</code></a>
 <ul>
-<li><a href="#Host.shape"><code>pub fn (h: Host[T]) shape(a: tensor.Tensor[T]) -&gt; List[size]</code></a></li>
+<li><a href="#Host.shape"><code>pub fn (h: Host[T]) shape(a: tensor.Tensor[T]) -&gt; List[int]</code></a></li>
 <li><a href="#Host.shape_text"><code>pub fn (h: Host[T]) shape_text(a: tensor.Tensor[T]) -&gt; string</code></a></li>
-<li><a href="#Host.len"><code>pub fn (h: Host[T]) len(a: tensor.Tensor[T]) -&gt; size</code></a></li>
+<li><a href="#Host.len"><code>pub fn (h: Host[T]) len(a: tensor.Tensor[T]) -&gt; int</code></a></li>
 <li><a href="#Host.copy"><code>pub fn (h: Host[T]) copy(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.ones"><code>pub fn (h: Host[T]) ones(shape: []size) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.zeros"><code>pub fn (h: Host[T]) zeros(shape: []size) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.ones"><code>pub fn (h: Host[T]) ones(shape: []int) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.zeros"><code>pub fn (h: Host[T]) zeros(shape: []int) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.add"><code>pub fn (h: Host[T]) add(a: tensor.Tensor[T], b: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.sub"><code>pub fn (h: Host[T]) sub(a: tensor.Tensor[T], b: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.mul"><code>pub fn (h: Host[T]) mul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
@@ -136,21 +136,21 @@ target without a system (os = &#34;none&#34;).</p>
 <li><a href="#Host.tanh"><code>pub fn (h: Host[T]) tanh(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.exp"><code>pub fn (h: Host[T]) exp(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.log"><code>pub fn (h: Host[T]) log(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.softmax"><code>pub fn (h: Host[T]) softmax(a: tensor.Tensor[T], axis: size) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.softmax"><code>pub fn (h: Host[T]) softmax(a: tensor.Tensor[T], axis: int) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.matmul"><code>pub fn (h: Host[T]) matmul(a: tensor.Tensor[T], b: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.add_rows"><code>pub fn (h: Host[T]) add_rows(a: tensor.Tensor[T], b: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.transpose"><code>pub fn (h: Host[T]) transpose(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.reshape"><code>pub fn (h: Host[T]) reshape(a: own tensor.Tensor[T], shape: []size) -&gt; tensor.Tensor[T]</code></a></li>
-<li><a href="#Host.concat"><code>pub fn (h: Host[T]) concat(xs: []tensor.Tensor[T], axis: size) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.slice"><code>pub fn (h: Host[T]) slice(a: tensor.Tensor[T], axis: size, start: size, end: size) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.reshape"><code>pub fn (h: Host[T]) reshape(a: own tensor.Tensor[T], shape: []int) -&gt; tensor.Tensor[T]</code></a></li>
+<li><a href="#Host.concat"><code>pub fn (h: Host[T]) concat(xs: []tensor.Tensor[T], axis: int) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.slice"><code>pub fn (h: Host[T]) slice(a: tensor.Tensor[T], axis: int, start: int, end: int) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.sum"><code>pub fn (h: Host[T]) sum(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.mean"><code>pub fn (h: Host[T]) mean(a: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.sum_to"><code>pub fn (h: Host[T]) sum_to(a: tensor.Tensor[T], shape: []size) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.sum_along"><code>pub fn (h: Host[T]) sum_along(a: tensor.Tensor[T], axis: size) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.cross_entropy"><code>pub fn (h: Host[T]) cross_entropy(z: tensor.Tensor[T], labels: []size) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.cross_entropy_grad"><code>pub fn (h: Host[T]) cross_entropy_grad(z: tensor.Tensor[T], labels: []size, d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.sum_grad"><code>pub fn (h: Host[T]) sum_grad(shape: []size, d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
-<li><a href="#Host.mean_grad"><code>pub fn (h: Host[T]) mean_grad(shape: []size, d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.sum_to"><code>pub fn (h: Host[T]) sum_to(a: tensor.Tensor[T], shape: []int) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.sum_along"><code>pub fn (h: Host[T]) sum_along(a: tensor.Tensor[T], axis: int) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.cross_entropy"><code>pub fn (h: Host[T]) cross_entropy(z: tensor.Tensor[T], labels: []int) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.cross_entropy_grad"><code>pub fn (h: Host[T]) cross_entropy_grad(z: tensor.Tensor[T], labels: []int, d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.sum_grad"><code>pub fn (h: Host[T]) sum_grad(shape: []int, d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
+<li><a href="#Host.mean_grad"><code>pub fn (h: Host[T]) mean_grad(shape: []int, d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.mse_grad"><code>pub fn (h: Host[T]) mse_grad(diff: tensor.Tensor[T], d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.relu_grad"><code>pub fn (h: Host[T]) relu_grad(a: tensor.Tensor[T], d: tensor.Tensor[T]) -&gt; tensor.Tensor[T]!</code></a></li>
 <li><a href="#Host.add_into"><code>pub fn (h: Host[T]) add_into(acc: mut tensor.Tensor[T], t: own tensor.Tensor[T]) -&gt; ()!</code></a></li>
@@ -182,17 +182,17 @@ the node, which rewind ends. Trivial, so it is copied freely.</p>
     type Elem
     type Array
     /// The size of each axis of a.
-    fn shape(a: Array) -&gt; <a href="prelude.html#List">List</a>[size]
+    fn shape(a: Array) -&gt; <a href="prelude.html#List">List</a>[int]
     /// a&#39;s shape as text, &#34;[2, 3]&#34;.
     fn shape_text(a: Array) -&gt; string
     /// The number of elements of a.
-    fn len(a: Array) -&gt; size
+    fn len(a: Array) -&gt; int
     /// A copy of a.
     fn copy(a: Array) -&gt; Array!
     /// A new array of ones.
-    fn ones(shape: []size) -&gt; Array!
+    fn ones(shape: []int) -&gt; Array!
     /// A new array of zeros.
-    fn zeros(shape: []size) -&gt; Array!
+    fn zeros(shape: []int) -&gt; Array!
     /// a + b, broadcast as tensor.Tensor&#39;s.
     fn add(a: Array, b: Array) -&gt; Array!
     /// a - b, broadcast.
@@ -214,7 +214,7 @@ the node, which rewind ends. Trivial, so it is copied freely.</p>
     /// The natural logarithm of each element.
     fn log(a: Array) -&gt; Array!
     /// The softmax along an axis.
-    fn softmax(a: Array, axis: size) -&gt; Array!
+    fn softmax(a: Array, axis: int) -&gt; Array!
     /// The product of matrices, or of a matrix by a vector.
     fn matmul(a: Array, b: Array) -&gt; Array!
     /// b, a vector, added to every row of a.
@@ -222,27 +222,27 @@ the node, which rewind ends. Trivial, so it is copied freely.</p>
     /// a with its axes reversed.
     fn transpose(a: Array) -&gt; Array!
     /// The elements in another shape of as many, moved.
-    fn reshape(a: own Array, shape: []size) -&gt; Array
+    fn reshape(a: own Array, shape: []int) -&gt; Array
     /// The arrays joined along an axis.
-    fn concat(xs: []Array, axis: size) -&gt; Array!
+    fn concat(xs: []Array, axis: int) -&gt; Array!
     /// The part of a from start to end along an axis.
-    fn slice(a: Array, axis: size, start: size, end: size) -&gt; Array!
+    fn slice(a: Array, axis: int, start: int, end: int) -&gt; Array!
     /// The sum of the elements, of shape [].
     fn sum(a: Array) -&gt; Array!
     /// The mean of the elements, of shape [].
     fn mean(a: Array) -&gt; Array!
     /// a summed to a shape that broadcasts to its own.
-    fn sum_to(a: Array, shape: []size) -&gt; Array!
+    fn sum_to(a: Array, shape: []int) -&gt; Array!
     /// The sums along an axis, which the result does not have.
-    fn sum_along(a: Array, axis: size) -&gt; Array!
+    fn sum_along(a: Array, axis: int) -&gt; Array!
     /// The mean cross entropy of logits [m, c] with a class per row, of shape [].
-    fn cross_entropy(z: Array, labels: []size) -&gt; Array!
+    fn cross_entropy(z: Array, labels: []int) -&gt; Array!
     /// The gradient of the cross entropy at z, times d, of shape [].
-    fn cross_entropy_grad(z: Array, labels: []size, d: Array) -&gt; Array!
+    fn cross_entropy_grad(z: Array, labels: []int, d: Array) -&gt; Array!
     /// sum&#39;s gradient: d, of shape [], repeated to shape.
-    fn sum_grad(shape: []size, d: Array) -&gt; Array!
+    fn sum_grad(shape: []int, d: Array) -&gt; Array!
     /// mean&#39;s gradient: d, of shape [], over the count of shape, repeated to it.
-    fn mean_grad(shape: []size, d: Array) -&gt; Array!
+    fn mean_grad(shape: []int, d: Array) -&gt; Array!
     /// mse&#39;s gradient from diff, pred - target, and d of shape []: diff * 2d / n.
     fn mse_grad(diff: Array, d: Array) -&gt; Array!
     /// relu&#39;s gradient at a from d: d where a is above zero, d times zero elsewhere.
@@ -384,12 +384,12 @@ tensor.matmul.</p>
 </div>
 <h4 id="Tape.softmax"><a href="#Tape.softmax">fn (Tape) softmax</a></h4>
 <div class="method">
-<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) softmax(a: <a href="#Var">Var</a>, axis: size) -&gt; <a href="#Var">Var</a></pre>
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) softmax(a: <a href="#Var">Var</a>, axis: int) -&gt; <a href="#Var">Var</a></pre>
 <p>The softmax along an axis, as tensor.softmax.</p>
 </div>
 <h4 id="Tape.cross_entropy"><a href="#Tape.cross_entropy">fn (Tape) cross_entropy</a></h4>
 <div class="method">
-<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) cross_entropy(logits: <a href="#Var">Var</a>, labels: []size) -&gt; <a href="#Var">Var</a></pre>
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) cross_entropy(logits: <a href="#Var">Var</a>, labels: []int) -&gt; <a href="#Var">Var</a></pre>
 <p>The mean over the rows of logits, [m, c], of the cross entropy of
 each row&#39;s softmax with its class in labels: -log of the softmax at
 the class. A tensor of shape []. Panics unless there is a class in
@@ -405,7 +405,7 @@ broadcasting them further would average over an outer product, a
 </div>
 <h4 id="Tape.reshape"><a href="#Tape.reshape">fn (Tape) reshape</a></h4>
 <div class="method">
-<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) reshape(a: <a href="#Var">Var</a>, shape: []size) -&gt; <a href="#Var">Var</a></pre>
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) reshape(a: <a href="#Var">Var</a>, shape: []int) -&gt; <a href="#Var">Var</a></pre>
 <p>a in another shape of as many elements, as tensor.reshape.</p>
 </div>
 <h4 id="Tape.transpose"><a href="#Tape.transpose">fn (Tape) transpose</a></h4>
@@ -415,7 +415,7 @@ broadcasting them further would average over an outer product, a
 </div>
 <h4 id="Tape.concat"><a href="#Tape.concat">fn (Tape) concat</a></h4>
 <div class="method">
-<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) concat(vs: []<a href="#Var">Var</a>, axis: size) -&gt; <a href="#Var">Var</a></pre>
+<pre>pub fn (g: mut <a href="#Tape">Tape</a>[B]) concat(vs: []<a href="#Var">Var</a>, axis: int) -&gt; <a href="#Var">Var</a></pre>
 <p>The values joined along an axis, as tensor.concat.</p>
 </div>
 <h4 id="Tape.custom"><a href="#Tape.custom">fn (Tape) custom</a></h4>
@@ -440,7 +440,7 @@ Panics on a loss of more than one element.</p>
 tensor.Tensor&#39;s, and none fails.</p>
 <h4 id="Host.shape"><a href="#Host.shape">fn (Host) shape</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) shape(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#List">List</a>[size]</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) shape(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
 <p>The size of each axis of a.</p>
 </div>
 <h4 id="Host.shape_text"><a href="#Host.shape_text">fn (Host) shape_text</a></h4>
@@ -450,7 +450,7 @@ tensor.Tensor&#39;s, and none fails.</p>
 </div>
 <h4 id="Host.len"><a href="#Host.len">fn (Host) len</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) len(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; size</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) len(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; int</pre>
 <p>The number of elements of a.</p>
 </div>
 <h4 id="Host.copy"><a href="#Host.copy">fn (Host) copy</a></h4>
@@ -460,12 +460,12 @@ tensor.Tensor&#39;s, and none fails.</p>
 </div>
 <h4 id="Host.ones"><a href="#Host.ones">fn (Host) ones</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) ones(shape: []size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) ones(shape: []int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>A new array of ones.</p>
 </div>
 <h4 id="Host.zeros"><a href="#Host.zeros">fn (Host) zeros</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) zeros(shape: []size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) zeros(shape: []int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>A new array of zeros.</p>
 </div>
 <h4 id="Host.add"><a href="#Host.add">fn (Host) add</a></h4>
@@ -520,7 +520,7 @@ tensor.Tensor&#39;s, and none fails.</p>
 </div>
 <h4 id="Host.softmax"><a href="#Host.softmax">fn (Host) softmax</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) softmax(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) softmax(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axis: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>The softmax along an axis.</p>
 </div>
 <h4 id="Host.matmul"><a href="#Host.matmul">fn (Host) matmul</a></h4>
@@ -540,17 +540,17 @@ tensor.Tensor&#39;s, and none fails.</p>
 </div>
 <h4 id="Host.reshape"><a href="#Host.reshape">fn (Host) reshape</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) reshape(a: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T], shape: []size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) reshape(a: own <a href="tensor.html#Tensor">tensor.Tensor</a>[T], shape: []int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]</pre>
 <p>a in another shape of as many elements, moved.</p>
 </div>
 <h4 id="Host.concat"><a href="#Host.concat">fn (Host) concat</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) concat(xs: []<a href="tensor.html#Tensor">tensor.Tensor</a>[T], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) concat(xs: []<a href="tensor.html#Tensor">tensor.Tensor</a>[T], axis: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>The arrays joined along an axis.</p>
 </div>
 <h4 id="Host.slice"><a href="#Host.slice">fn (Host) slice</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) slice(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axis: size, start: size, end: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) slice(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axis: int, start: int, end: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>The part of a from start to end along an axis.</p>
 </div>
 <h4 id="Host.sum"><a href="#Host.sum">fn (Host) sum</a></h4>
@@ -565,32 +565,32 @@ tensor.Tensor&#39;s, and none fails.</p>
 </div>
 <h4 id="Host.sum_to"><a href="#Host.sum_to">fn (Host) sum_to</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) sum_to(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], shape: []size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) sum_to(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], shape: []int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>a summed to a shape that broadcasts to its own.</p>
 </div>
 <h4 id="Host.sum_along"><a href="#Host.sum_along">fn (Host) sum_along</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) sum_along(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axis: size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) sum_along(a: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], axis: int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>The sums along an axis, which the result does not have.</p>
 </div>
 <h4 id="Host.cross_entropy"><a href="#Host.cross_entropy">fn (Host) cross_entropy</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) cross_entropy(z: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], labels: []size) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) cross_entropy(z: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], labels: []int) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>The mean cross entropy of logits [m, c] with a class per row, of shape [].</p>
 </div>
 <h4 id="Host.cross_entropy_grad"><a href="#Host.cross_entropy_grad">fn (Host) cross_entropy_grad</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) cross_entropy_grad(z: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], labels: []size, d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) cross_entropy_grad(z: <a href="tensor.html#Tensor">tensor.Tensor</a>[T], labels: []int, d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>The gradient of the cross entropy at z, times d, of shape [].</p>
 </div>
 <h4 id="Host.sum_grad"><a href="#Host.sum_grad">fn (Host) sum_grad</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) sum_grad(shape: []size, d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) sum_grad(shape: []int, d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>sum&#39;s gradient: d, of shape [], repeated to shape.</p>
 </div>
 <h4 id="Host.mean_grad"><a href="#Host.mean_grad">fn (Host) mean_grad</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Host">Host</a>[T]) mean_grad(shape: []size, d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
+<pre>pub fn (h: <a href="#Host">Host</a>[T]) mean_grad(shape: []int, d: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="tensor.html#Tensor">tensor.Tensor</a>[T]!</pre>
 <p>mean&#39;s gradient: d, of shape [], over the count of shape, repeated to it.</p>
 </div>
 <h4 id="Host.mse_grad"><a href="#Host.mse_grad">fn (Host) mse_grad</a></h4>

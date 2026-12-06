@@ -59,10 +59,10 @@ algorithms count down past 0.</p>
 <li><a href="#gemv"><code>pub fn gemv[T: numeric](alpha: T, a: tensor.Tensor[T], x: tensor.Tensor[T], beta: T, y: tensor.Tensor[T]) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#lu"><code>pub fn lu(a: tensor.Tensor[f64]) -&gt; LU!</code></a></li>
 <li><a href="#solve"><code>pub fn solve(a: tensor.Tensor[f64], b: tensor.Tensor[f64]) -&gt; tensor.Tensor[f64]!</code></a></li>
-<li><a href="#lu_in"><code>pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -&gt; size?</code></a></li>
-<li><a href="#lu_solve_in"><code>pub fn lu_solve_in(a: []f64, piv: []size, n: size, b: mut []f64)</code></a></li>
-<li><a href="#clu_in"><code>pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -&gt; size?</code></a></li>
-<li><a href="#clu_solve_in"><code>pub fn clu_solve_in(re: []f64, im: []f64, piv: []size, n: size, br: mut []f64, bi: mut []f64)</code></a></li>
+<li><a href="#lu_in"><code>pub fn lu_in(a: mut []f64, piv: mut []int, n: int) -&gt; int?</code></a></li>
+<li><a href="#lu_solve_in"><code>pub fn lu_solve_in(a: []f64, piv: []int, n: int, b: mut []f64)</code></a></li>
+<li><a href="#clu_in"><code>pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []int, n: int) -&gt; int?</code></a></li>
+<li><a href="#clu_solve_in"><code>pub fn clu_solve_in(re: []f64, im: []f64, piv: []int, n: int, br: mut []f64, bi: mut []f64)</code></a></li>
 <li><a href="#eigh"><code>pub fn eigh(a: tensor.Tensor[f64]) -&gt; Eigh!</code></a></li>
 <li><a href="#eig"><code>pub fn eig(a: tensor.Tensor[f64]) -&gt; Eig!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
@@ -78,7 +78,7 @@ algorithms count down past 0.</p>
 <li><a href="#Eigh"><code>pub struct Eigh { ... }</code></a></li>
 <li><a href="#Eig"><code>pub struct Eig { ... }</code></a>
 <ul>
-<li><a href="#Eig.vector"><code>pub fn (e: Eig) vector(k: size) -&gt; List[complex.Complex[f64]]</code></a></li>
+<li><a href="#Eig.vector"><code>pub fn (e: Eig) vector(k: int) -&gt; List[complex.Complex[f64]]</code></a></li>
 </ul>
 </li>
 </ul>
@@ -112,7 +112,7 @@ let a = tensor.from[f64]([2.0, 1.0, 1.0, 3.0], [2, 2])
 let x = linalg.solve(a, tensor.from[f64]([3.0, 4.0], [2])) or panic(&#34;singular&#34;)
 assert(math.abs(x.at([0]) - 1.0) &lt; 1e-12 &amp;&amp; math.abs(x.at([1]) - 1.0) &lt; 1e-12, &#34;x = (1, 1)&#34;)</p>
 <h3 id="lu_in"><a href="#lu_in">fn lu_in</a></h3>
-<pre>pub fn lu_in(a: mut []f64, piv: mut []size, n: size) -&gt; size?</pre>
+<pre>pub fn lu_in(a: mut []f64, piv: mut []int, n: int) -&gt; int?</pre>
 <p>Factors the n by n row-major a in place, P a = L U with L&#39;s unit
 diagonal left out, and the row swapped with row k at step k into
 piv[k]: LAPACK&#39;s getrf, unblocked. The first column whose pivot is
@@ -120,14 +120,14 @@ zero, if one is; the factorization is finished all the same. For a
 small system solved in a loop, as std/ode&#39;s Radau solves one a step:
 it allocates nothing, and gives the same bits in every build.</p>
 <h3 id="lu_solve_in"><a href="#lu_solve_in">fn lu_solve_in</a></h3>
-<pre>pub fn lu_solve_in(a: []f64, piv: []size, n: size, b: mut []f64)</pre>
+<pre>pub fn lu_solve_in(a: []f64, piv: []int, n: int, b: mut []f64)</pre>
 <p>Solves a x = b in place from <code>lu_in</code>&#39;s factors and pivots.</p>
 <h3 id="clu_in"><a href="#clu_in">fn clu_in</a></h3>
-<pre>pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []size, n: size) -&gt; size?</pre>
+<pre>pub fn clu_in(re: mut []f64, im: mut []f64, piv: mut []int, n: int) -&gt; int?</pre>
 <p><code>lu_in</code> over complex numbers, their real and imaginary parts in two
 slices, pivoting on |re| + |im| as LAPACK&#39;s zgetrf does.</p>
 <h3 id="clu_solve_in"><a href="#clu_solve_in">fn clu_solve_in</a></h3>
-<pre>pub fn clu_solve_in(re: []f64, im: []f64, piv: []size, n: size, br: mut []f64, bi: mut []f64)</pre>
+<pre>pub fn clu_solve_in(re: []f64, im: []f64, piv: []int, n: int, br: mut []f64, bi: mut []f64)</pre>
 <p>Solves a x = b in place from <code>clu_in</code>&#39;s factors, b&#39;s real and
 imaginary parts in two slices.</p>
 <h3 id="eigh"><a href="#eigh">fn eigh</a></h3>
@@ -154,7 +154,7 @@ assert(math.abs(e.values[0].im - 1.0) &lt; 1e-12 &amp;&amp; math.abs(e.values[1]
 <pre>pub enum Error {
     /// The matrix is singular: the pivot of this column, counted from 0,
     /// is zero.
-    Singular(pivot: size)
+    Singular(pivot: int)
     /// The QR iteration did not converge in its bound of sweeps.
     NotConverged(sweeps: int)
 }</pre>
@@ -197,7 +197,7 @@ orthonormal eigenvectors.</p>
 and its eigenvectors.</p>
 <h4 id="Eig.vector"><a href="#Eig.vector">fn (Eig) vector</a></h4>
 <div class="method">
-<pre>pub fn (e: <a href="#Eig">Eig</a>) vector(k: size) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[f64]]</pre>
+<pre>pub fn (e: <a href="#Eig">Eig</a>) vector(k: int) -&gt; <a href="prelude.html#List">List</a>[<a href="math.complex.html#Complex">complex.Complex</a>[f64]]</pre>
 <p>The eigenvector of the k-th eigenvalue, of unit length.</p>
 </div>
 </main>

@@ -105,10 +105,10 @@ of f and calls <code>solve</code>.</p>
 </li>
 <li><a href="#Solution"><code>pub struct Solution { ... }</code></a>
 <ul>
-<li><a href="#Solution.len"><code>pub fn (s: Solution) len() -&gt; size</code></a></li>
-<li><a href="#Solution.dim"><code>pub fn (s: Solution) dim() -&gt; size</code></a></li>
-<li><a href="#Solution.t"><code>pub fn (s: Solution) t(i: size) -&gt; f64</code></a></li>
-<li><a href="#Solution.y"><code>pub fn (s: Solution) y(i: size) -&gt; borrow []f64</code></a></li>
+<li><a href="#Solution.len"><code>pub fn (s: Solution) len() -&gt; int</code></a></li>
+<li><a href="#Solution.dim"><code>pub fn (s: Solution) dim() -&gt; int</code></a></li>
+<li><a href="#Solution.t"><code>pub fn (s: Solution) t(i: int) -&gt; f64</code></a></li>
+<li><a href="#Solution.y"><code>pub fn (s: Solution) y(i: int) -&gt; borrow []f64</code></a></li>
 <li><a href="#Solution.last"><code>pub fn (s: Solution) last() -&gt; borrow []f64</code></a></li>
 <li><a href="#Solution.at"><code>pub fn (s: Solution) at(t: f64, out: mut []f64)</code></a></li>
 </ul>
@@ -133,9 +133,9 @@ of f and calls <code>solve</code>.</p>
 </li>
 <li><a href="#SolutionIn"><code>pub struct SolutionIn[U: unit, T: unit] { ... }</code></a>
 <ul>
-<li><a href="#SolutionIn.len"><code>pub fn (s: SolutionIn[U, T]) len() -&gt; size</code></a></li>
-<li><a href="#SolutionIn.t"><code>pub fn (s: SolutionIn[U, T]) t(i: size) -&gt; f64[T]</code></a></li>
-<li><a href="#SolutionIn.y"><code>pub fn (s: SolutionIn[U, T]) y(i: size) -&gt; borrow []f64[U]</code></a></li>
+<li><a href="#SolutionIn.len"><code>pub fn (s: SolutionIn[U, T]) len() -&gt; int</code></a></li>
+<li><a href="#SolutionIn.t"><code>pub fn (s: SolutionIn[U, T]) t(i: int) -&gt; f64[T]</code></a></li>
+<li><a href="#SolutionIn.y"><code>pub fn (s: SolutionIn[U, T]) y(i: int) -&gt; borrow []f64[U]</code></a></li>
 <li><a href="#SolutionIn.last"><code>pub fn (s: SolutionIn[U, T]) last() -&gt; borrow []f64[U]</code></a></li>
 <li><a href="#SolutionIn.stats"><code>pub fn (s: SolutionIn[U, T]) stats() -&gt; Stats</code></a></li>
 <li><a href="#SolutionIn.at"><code>pub fn (s: SolutionIn[U, T]) at(t: f64[T], out: mut []f64[U])</code></a></li>
@@ -319,22 +319,22 @@ assert(math.abs((sol.last()[0] - want) as f64) &lt; 1e-9, &#34;the height after 
 with <code>Options.dense</code> the interpolants.</p>
 <h4 id="Solution.len"><a href="#Solution.len">fn (Solution) len</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) len() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) len() -&gt; int</pre>
 <p>The number of times reported: t0 and each step, or <code>t_eval</code>&#39;s.</p>
 </div>
 <h4 id="Solution.dim"><a href="#Solution.dim">fn (Solution) dim</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) dim() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) dim() -&gt; int</pre>
 <p>The number of components of the state.</p>
 </div>
 <h4 id="Solution.t"><a href="#Solution.t">fn (Solution) t</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) t(i: size) -&gt; f64</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) t(i: int) -&gt; f64</pre>
 <p>The i-th time.</p>
 </div>
 <h4 id="Solution.y"><a href="#Solution.y">fn (Solution) y</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Solution">Solution</a>) y(i: size) -&gt; borrow []f64</pre>
+<pre>pub fn (s: <a href="#Solution">Solution</a>) y(i: int) -&gt; borrow []f64</pre>
 <p>The state at the i-th time.</p>
 </div>
 <h4 id="Solution.last"><a href="#Solution.last">fn (Solution) last</a></h4>
@@ -433,17 +433,17 @@ in the state&#39;s unit and the times in the time&#39;s.</p>
 <p>The result of a solve with units.</p>
 <h4 id="SolutionIn.len"><a href="#SolutionIn.len">fn (SolutionIn) len</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) len() -&gt; size</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) len() -&gt; int</pre>
 <p>The number of times reported.</p>
 </div>
 <h4 id="SolutionIn.t"><a href="#SolutionIn.t">fn (SolutionIn) t</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) t(i: size) -&gt; f64[T]</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) t(i: int) -&gt; f64[T]</pre>
 <p>The i-th time.</p>
 </div>
 <h4 id="SolutionIn.y"><a href="#SolutionIn.y">fn (SolutionIn) y</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) y(i: size) -&gt; borrow []f64[U]</pre>
+<pre>pub fn (s: <a href="#SolutionIn">SolutionIn</a>[U, T]) y(i: int) -&gt; borrow []f64[U]</pre>
 <p>The state at the i-th time.</p>
 </div>
 <h4 id="SolutionIn.last"><a href="#SolutionIn.last">fn (SolutionIn) last</a></h4>

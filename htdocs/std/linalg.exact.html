@@ -84,17 +84,17 @@ characteristic polynomial and so the determinant of a matrix over
 polynomials, over residues modulo a composite, or over the integers.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#from"><code>pub fn from[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: []T) -&gt; Matrix[T]</code></a></li>
-<li><a href="#from_list"><code>pub fn from_list[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: own List[T]) -&gt; Matrix[T]</code></a></li>
+<li><a href="#from"><code>pub fn from[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: []T) -&gt; Matrix[T]</code></a></li>
+<li><a href="#from_list"><code>pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: own List[T]) -&gt; Matrix[T]</code></a></li>
 <li><a href="#from_rows"><code>pub fn from_rows[T: ring + equatable + copyable + formattable](rs: List[List[T]]) -&gt; Matrix[T]</code></a></li>
-<li><a href="#zeros"><code>pub fn zeros[T: ring + equatable + copyable + formattable](rows: size, cols: size) -&gt; Matrix[T]</code></a></li>
-<li><a href="#identity"><code>pub fn identity[T: ring + equatable + copyable + formattable](n: size) -&gt; Matrix[T]</code></a></li>
+<li><a href="#zeros"><code>pub fn zeros[T: ring + equatable + copyable + formattable](rows: int, cols: int) -&gt; Matrix[T]</code></a></li>
+<li><a href="#identity"><code>pub fn identity[T: ring + equatable + copyable + formattable](n: int) -&gt; Matrix[T]</code></a></li>
 <li><a href="#diagonal"><code>pub fn diagonal[T: ring + equatable + copyable + formattable](ds: []T) -&gt; Matrix[T]</code></a></li>
 <li><a href="#from_tensor"><code>pub fn from_tensor[T: numeric](t: tensor.Tensor[T]) -&gt; Matrix[T]</code></a></li>
 <li><a href="#to_tensor"><code>pub fn to_tensor[T: numeric](m: Matrix[T]) -&gt; tensor.Tensor[T]</code></a></li>
 <li><a href="#det"><code>pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; T</code></a></li>
-<li><a href="#rref"><code>pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; (Matrix[T], List[size])</code></a></li>
-<li><a href="#rank"><code>pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; size</code></a></li>
+<li><a href="#rref"><code>pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; (Matrix[T], List[int])</code></a></li>
+<li><a href="#rank"><code>pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; int</code></a></li>
 <li><a href="#nullspace"><code>pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; List[Matrix[T]]</code></a></li>
 <li><a href="#inverse"><code>pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; Matrix[T]?</code></a></li>
 <li><a href="#solve"><code>pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -&gt; Matrix[T]?</code></a></li>
@@ -112,17 +112,17 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <li><a href="#det_ring"><code>pub fn det_ring[T: ring + equatable + copyable + formattable](a: Matrix[T]) -&gt; T</code></a></li>
 <li><a href="#Matrix"><code>pub struct Matrix[T: ring + equatable + copyable + formattable] { ... }</code></a>
 <ul>
-<li><a href="#Matrix.rows"><code>pub fn (m: Matrix[T]) rows() -&gt; size</code></a></li>
-<li><a href="#Matrix.cols"><code>pub fn (m: Matrix[T]) cols() -&gt; size</code></a></li>
+<li><a href="#Matrix.rows"><code>pub fn (m: Matrix[T]) rows() -&gt; int</code></a></li>
+<li><a href="#Matrix.cols"><code>pub fn (m: Matrix[T]) cols() -&gt; int</code></a></li>
 <li><a href="#Matrix.is_square"><code>pub fn (m: Matrix[T]) is_square() -&gt; bool</code></a></li>
 <li><a href="#Matrix.shape_text"><code>pub fn (m: Matrix[T]) shape_text() -&gt; string</code></a></li>
-<li><a href="#Matrix.at"><code>pub fn (m: Matrix[T]) at(i: size, j: size) -&gt; T</code></a></li>
-<li><a href="#Matrix.set"><code>pub fn (m: mut Matrix[T]) set(i: size, j: size, x: T)</code></a></li>
+<li><a href="#Matrix.at"><code>pub fn (m: Matrix[T]) at(i: int, j: int) -&gt; T</code></a></li>
+<li><a href="#Matrix.set"><code>pub fn (m: mut Matrix[T]) set(i: int, j: int, x: T)</code></a></li>
 <li><a href="#Matrix.entries"><code>pub fn (m: Matrix[T]) entries() -&gt; borrow []T</code></a></li>
-<li><a href="#Matrix.row"><code>pub fn (m: Matrix[T]) row(i: size) -&gt; Matrix[T]</code></a></li>
-<li><a href="#Matrix.col"><code>pub fn (m: Matrix[T]) col(j: size) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.row"><code>pub fn (m: Matrix[T]) row(i: int) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.col"><code>pub fn (m: Matrix[T]) col(j: int) -&gt; Matrix[T]</code></a></li>
 <li><a href="#Matrix.transpose"><code>pub fn (m: Matrix[T]) transpose() -&gt; Matrix[T]</code></a></li>
-<li><a href="#Matrix.submatrix"><code>pub fn (m: Matrix[T]) submatrix(rs: []size, cs: []size) -&gt; Matrix[T]</code></a></li>
+<li><a href="#Matrix.submatrix"><code>pub fn (m: Matrix[T]) submatrix(rs: []int, cs: []int) -&gt; Matrix[T]</code></a></li>
 <li><a href="#Matrix.map"><code>pub fn (m: Matrix[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -&gt; U) -&gt; Matrix[U]</code></a></li>
 <li><a href="#Matrix.is_zero"><code>pub fn (m: Matrix[T]) is_zero() -&gt; bool</code></a></li>
 <li><a href="#Matrix.add"><code>pub fn (m: Matrix[T]) add(o: Matrix[T]) -&gt; Matrix[T]</code></a></li>
@@ -138,21 +138,21 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="from"><a href="#from">fn from</a></h3>
-<pre>pub fn from[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: []T) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<pre>pub fn from[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: []T) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>The rows x cols matrix with these entries, row by row. Panics when
 there are not rows * cols of them.</p>
 <h3 id="from_list"><a href="#from_list">fn from_list</a></h3>
-<pre>pub fn from_list[T: ring + equatable + copyable + formattable](rows: size, cols: size, es: own <a href="prelude.html#List">List</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<pre>pub fn from_list[T: ring + equatable + copyable + formattable](rows: int, cols: int, es: own <a href="prelude.html#List">List</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>The rows x cols matrix over these entries, row by row, taken. Panics
 when there are not rows * cols of them.</p>
 <h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>
 <pre>pub fn from_rows[T: ring + equatable + copyable + formattable](rs: <a href="prelude.html#List">List</a>[<a href="prelude.html#List">List</a>[T]]) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>The matrix with these rows. Panics when they are not all as long.</p>
 <h3 id="zeros"><a href="#zeros">fn zeros</a></h3>
-<pre>pub fn zeros[T: ring + equatable + copyable + formattable](rows: size, cols: size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<pre>pub fn zeros[T: ring + equatable + copyable + formattable](rows: int, cols: int) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>The rows x cols matrix of zeros.</p>
 <h3 id="identity"><a href="#identity">fn identity</a></h3>
-<pre>pub fn identity[T: ring + equatable + copyable + formattable](n: size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<pre>pub fn identity[T: ring + equatable + copyable + formattable](n: int) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>The n x n identity.</p>
 <h3 id="diagonal"><a href="#diagonal">fn diagonal</a></h3>
 <pre>pub fn diagonal[T: ring + equatable + copyable + formattable](ds: []T) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
@@ -170,14 +170,14 @@ elimination with a row swap for a zero pivot: each step&#39;s division,
 by the previous pivot, is exact, so over the rationals the entries
 grow as the minors do and no more. The 0 x 0 determinant is one.</p>
 <h3 id="rref"><a href="#rref">fn rref</a></h3>
-<pre>pub fn rref[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; (<a href="#Matrix">Matrix</a>[T], <a href="prelude.html#List">List</a>[size])</pre>
+<pre>pub fn rref[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; (<a href="#Matrix">Matrix</a>[T], <a href="prelude.html#List">List</a>[int])</pre>
 <p>The reduced row echelon form of a and its pivot columns, in
 increasing order: each pivot is one, the only entry not zero in its
 column, and each row&#39;s lies right of the row above&#39;s. Gauss and
 Jordan&#39;s elimination, the first entry not zero in a column its
 pivot. The form is unique, so it is SymPy&#39;s rref&#39;s.</p>
 <h3 id="rank"><a href="#rank">fn rank</a></h3>
-<pre>pub fn rank[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; size</pre>
+<pre>pub fn rank[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; int</pre>
 <p>The rank: the number of pivots of the reduced row echelon form.</p>
 <h3 id="nullspace"><a href="#nullspace">fn nullspace</a></h3>
 <pre>pub fn nullspace[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="prelude.html#List">List</a>[<a href="#Matrix">Matrix</a>[T]]</pre>
@@ -270,12 +270,12 @@ over a field, takes O(n^3). The 0 x 0 determinant is one.</p>
 <p>A matrix with entries in T, row-major.</p>
 <h4 id="Matrix.rows"><a href="#Matrix.rows">fn (Matrix) rows</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) rows() -&gt; size</pre>
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) rows() -&gt; int</pre>
 <p>The number of rows.</p>
 </div>
 <h4 id="Matrix.cols"><a href="#Matrix.cols">fn (Matrix) cols</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) cols() -&gt; size</pre>
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) cols() -&gt; int</pre>
 <p>The number of columns.</p>
 </div>
 <h4 id="Matrix.is_square"><a href="#Matrix.is_square">fn (Matrix) is_square</a></h4>
@@ -290,12 +290,12 @@ over a field, takes O(n^3). The 0 x 0 determinant is one.</p>
 </div>
 <h4 id="Matrix.at"><a href="#Matrix.at">fn (Matrix) at</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) at(i: size, j: size) -&gt; T</pre>
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) at(i: int, j: int) -&gt; T</pre>
 <p>The entry in row i and column j, counted from 0.</p>
 </div>
 <h4 id="Matrix.set"><a href="#Matrix.set">fn (Matrix) set</a></h4>
 <div class="method">
-<pre>pub fn (m: mut <a href="#Matrix">Matrix</a>[T]) set(i: size, j: size, x: T)</pre>
+<pre>pub fn (m: mut <a href="#Matrix">Matrix</a>[T]) set(i: int, j: int, x: T)</pre>
 <p>Sets the entry in row i and column j to x.</p>
 </div>
 <h4 id="Matrix.entries"><a href="#Matrix.entries">fn (Matrix) entries</a></h4>
@@ -305,12 +305,12 @@ over a field, takes O(n^3). The 0 x 0 determinant is one.</p>
 </div>
 <h4 id="Matrix.row"><a href="#Matrix.row">fn (Matrix) row</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) row(i: size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) row(i: int) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>Row i, as a 1 x cols matrix.</p>
 </div>
 <h4 id="Matrix.col"><a href="#Matrix.col">fn (Matrix) col</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) col(j: size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) col(j: int) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>Column j, as a rows x 1 matrix.</p>
 </div>
 <h4 id="Matrix.transpose"><a href="#Matrix.transpose">fn (Matrix) transpose</a></h4>
@@ -320,7 +320,7 @@ over a field, takes O(n^3). The 0 x 0 determinant is one.</p>
 </div>
 <h4 id="Matrix.submatrix"><a href="#Matrix.submatrix">fn (Matrix) submatrix</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) submatrix(rs: []size, cs: []size) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) submatrix(rs: []int, cs: []int) -&gt; <a href="#Matrix">Matrix</a>[T]</pre>
 <p>The matrix of the rows rs and the columns cs, in their order.</p>
 </div>
 <h4 id="Matrix.map"><a href="#Matrix.map">fn (Matrix) map</a></h4>

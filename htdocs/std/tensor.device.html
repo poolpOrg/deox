@@ -73,10 +73,10 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Tensor"><code>pub struct Tensor[T: numeric] { ... }</code></a>
 <ul>
 <li><a href="#Tensor.to_host"><code>pub fn (t: Tensor[T]) to_host() -&gt; Result[tensor.Tensor[T], gpu.Error]</code></a></li>
-<li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; borrow []size</code></a></li>
+<li><a href="#Tensor.shape"><code>pub fn (t: Tensor[T]) shape() -&gt; borrow []int</code></a></li>
 <li><a href="#Tensor.shape_text"><code>pub fn (t: Tensor[T]) shape_text() -&gt; string</code></a></li>
-<li><a href="#Tensor.len"><code>pub fn (t: Tensor[T]) len() -&gt; size</code></a></li>
-<li><a href="#Tensor.reshape"><code>pub fn (t: own Tensor[T]) reshape(shape: []size) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Tensor.len"><code>pub fn (t: Tensor[T]) len() -&gt; int</code></a></li>
+<li><a href="#Tensor.reshape"><code>pub fn (t: own Tensor[T]) reshape(shape: []int) -&gt; Tensor[T]</code></a></li>
 <li><a href="#Tensor.add"><code>pub fn (a: Tensor[T]) add(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.sub"><code>pub fn (a: Tensor[T]) sub(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.mul"><code>pub fn (a: Tensor[T]) mul(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
@@ -84,8 +84,8 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Tensor.neg"><code>pub fn (a: Tensor[T]) neg() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.scale"><code>pub fn (a: Tensor[T]) scale(k: T) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.relu"><code>pub fn (a: Tensor[T]) relu() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
-<li><a href="#Tensor.sum_to"><code>pub fn (t: Tensor[T]) sum_to(shape: []size) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
-<li><a href="#Tensor.sum_along"><code>pub fn (t: Tensor[T]) sum_along(axis: size) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.sum_to"><code>pub fn (t: Tensor[T]) sum_to(shape: []int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.sum_along"><code>pub fn (t: Tensor[T]) sum_along(axis: int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.matmul"><code>pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.copy"><code>pub fn (t: Tensor[T]) copy() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.transpose"><code>pub fn (t: Tensor[T]) transpose() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
@@ -94,12 +94,12 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Backend"><code>pub struct Backend[T: numeric] { ... }</code></a>
 <ul>
 <li><a href="#Backend.upload"><code>pub fn (b: Backend[T]) upload(t: tensor.Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
-<li><a href="#Backend.shape"><code>pub fn (b: Backend[T]) shape(a: Tensor[T]) -&gt; List[size]</code></a></li>
+<li><a href="#Backend.shape"><code>pub fn (b: Backend[T]) shape(a: Tensor[T]) -&gt; List[int]</code></a></li>
 <li><a href="#Backend.shape_text"><code>pub fn (b: Backend[T]) shape_text(a: Tensor[T]) -&gt; string</code></a></li>
-<li><a href="#Backend.len"><code>pub fn (b: Backend[T]) len(a: Tensor[T]) -&gt; size</code></a></li>
+<li><a href="#Backend.len"><code>pub fn (b: Backend[T]) len(a: Tensor[T]) -&gt; int</code></a></li>
 <li><a href="#Backend.copy"><code>pub fn (b: Backend[T]) copy(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.ones"><code>pub fn (b: Backend[T]) ones(shape: []size) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.zeros"><code>pub fn (b: Backend[T]) zeros(shape: []size) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.ones"><code>pub fn (b: Backend[T]) ones(shape: []int) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.zeros"><code>pub fn (b: Backend[T]) zeros(shape: []int) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.add"><code>pub fn (b: Backend[T]) add(x: Tensor[T], y: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.sub"><code>pub fn (b: Backend[T]) sub(x: Tensor[T], y: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.mul"><code>pub fn (b: Backend[T]) mul(x: Tensor[T], y: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
@@ -109,9 +109,9 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Backend.relu"><code>pub fn (b: Backend[T]) relu(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.matmul"><code>pub fn (b: Backend[T]) matmul(x: Tensor[T], y: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.transpose"><code>pub fn (b: Backend[T]) transpose(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.reshape"><code>pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []size) -&gt; Tensor[T]</code></a></li>
-<li><a href="#Backend.sum_to"><code>pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []size) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.sum_along"><code>pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: size) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.reshape"><code>pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []int) -&gt; Tensor[T]</code></a></li>
+<li><a href="#Backend.sum_to"><code>pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []int) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.sum_along"><code>pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: int) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.add_rows"><code>pub fn (b: Backend[T]) add_rows(x: Tensor[T], y: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.sum"><code>pub fn (b: Backend[T]) sum(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.mean"><code>pub fn (b: Backend[T]) mean(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
@@ -121,13 +121,13 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Backend.tanh"><code>pub fn (b: Backend[T]) tanh(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.exp"><code>pub fn (b: Backend[T]) exp(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.log"><code>pub fn (b: Backend[T]) log(a: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.softmax"><code>pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: size) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.slice"><code>pub fn (b: Backend[T]) slice(a: Tensor[T], axis: size, start: size, end: size) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.concat"><code>pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: size) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.cross_entropy"><code>pub fn (b: Backend[T]) cross_entropy(z: Tensor[T], labels: []size) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.cross_entropy_grad"><code>pub fn (b: Backend[T]) cross_entropy_grad(z: Tensor[T], labels: []size, d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.sum_grad"><code>pub fn (b: Backend[T]) sum_grad(shape: []size, d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
-<li><a href="#Backend.mean_grad"><code>pub fn (b: Backend[T]) mean_grad(shape: []size, d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.softmax"><code>pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: int) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.slice"><code>pub fn (b: Backend[T]) slice(a: Tensor[T], axis: int, start: int, end: int) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.concat"><code>pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: int) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.cross_entropy"><code>pub fn (b: Backend[T]) cross_entropy(z: Tensor[T], labels: []int) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.cross_entropy_grad"><code>pub fn (b: Backend[T]) cross_entropy_grad(z: Tensor[T], labels: []int, d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.sum_grad"><code>pub fn (b: Backend[T]) sum_grad(shape: []int, d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
+<li><a href="#Backend.mean_grad"><code>pub fn (b: Backend[T]) mean_grad(shape: []int, d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 <li><a href="#Backend.mse_grad"><code>pub fn (b: Backend[T]) mse_grad(diff: Tensor[T], d: Tensor[T]) -&gt; Tensor[T]!</code></a></li>
 </ul>
 </li>
@@ -153,7 +153,7 @@ has no elements, which a buffer cannot hold, or when T is not f32.</p>
 </div>
 <h4 id="Tensor.shape"><a href="#Tensor.shape">fn (Tensor) shape</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) shape() -&gt; borrow []size</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) shape() -&gt; borrow []int</pre>
 <p>The size of each axis.</p>
 </div>
 <h4 id="Tensor.shape_text"><a href="#Tensor.shape_text">fn (Tensor) shape_text</a></h4>
@@ -163,12 +163,12 @@ has no elements, which a buffer cannot hold, or when T is not f32.</p>
 </div>
 <h4 id="Tensor.len"><a href="#Tensor.len">fn (Tensor) len</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) len() -&gt; size</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) len() -&gt; int</pre>
 <p>The number of elements.</p>
 </div>
 <h4 id="Tensor.reshape"><a href="#Tensor.reshape">fn (Tensor) reshape</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#Tensor">Tensor</a>[T]) reshape(shape: []size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<pre>pub fn (t: own <a href="#Tensor">Tensor</a>[T]) reshape(shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>The same elements in another shape of as many, moved, not copied.
 Panics when the counts differ.</p>
 </div>
@@ -210,14 +210,14 @@ tensor.Tensor&#39;s +. Panics when they do not broadcast.</p>
 </div>
 <h4 id="Tensor.sum_to"><a href="#Tensor.sum_to">fn (Tensor) sum_to</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_to(shape: []size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_to(shape: []int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
 <p>The sums of t over the axes it has beyond shape, and over each axis
 where shape has 1 and t more, as tensor.Tensor&#39;s sum_to, in its
 order. Panics when shape does not broadcast to t&#39;s shape.</p>
 </div>
 <h4 id="Tensor.sum_along"><a href="#Tensor.sum_along">fn (Tensor) sum_along</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_along(axis: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_along(axis: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
 <p>The sums along an axis, which the result does not have, as
 tensor.Tensor&#39;s sum_along, in its order.</p>
 </div>
@@ -259,7 +259,7 @@ mean and mse.</p>
 </div>
 <h4 id="Backend.shape"><a href="#Backend.shape">fn (Backend) shape</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) shape(a: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="prelude.html#List">List</a>[size]</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) shape(a: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="prelude.html#List">List</a>[int]</pre>
 <p>The size of each axis of a.</p>
 </div>
 <h4 id="Backend.shape_text"><a href="#Backend.shape_text">fn (Backend) shape_text</a></h4>
@@ -269,7 +269,7 @@ mean and mse.</p>
 </div>
 <h4 id="Backend.len"><a href="#Backend.len">fn (Backend) len</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) len(a: <a href="#Tensor">Tensor</a>[T]) -&gt; size</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) len(a: <a href="#Tensor">Tensor</a>[T]) -&gt; int</pre>
 <p>The number of elements of a.</p>
 </div>
 <h4 id="Backend.copy"><a href="#Backend.copy">fn (Backend) copy</a></h4>
@@ -279,12 +279,12 @@ mean and mse.</p>
 </div>
 <h4 id="Backend.ones"><a href="#Backend.ones">fn (Backend) ones</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) ones(shape: []size) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) ones(shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>A new array of ones.</p>
 </div>
 <h4 id="Backend.zeros"><a href="#Backend.zeros">fn (Backend) zeros</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) zeros(shape: []size) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) zeros(shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>A new array of zeros.</p>
 </div>
 <h4 id="Backend.add"><a href="#Backend.add">fn (Backend) add</a></h4>
@@ -334,17 +334,17 @@ mean and mse.</p>
 </div>
 <h4 id="Backend.reshape"><a href="#Backend.reshape">fn (Backend) reshape</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) reshape(a: own <a href="#Tensor">Tensor</a>[T], shape: []size) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) reshape(a: own <a href="#Tensor">Tensor</a>[T], shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
 <p>a in another shape of as many elements, moved.</p>
 </div>
 <h4 id="Backend.sum_to"><a href="#Backend.sum_to">fn (Backend) sum_to</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) sum_to(a: <a href="#Tensor">Tensor</a>[T], shape: []size) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) sum_to(a: <a href="#Tensor">Tensor</a>[T], shape: []int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>a summed to a shape that broadcasts to its own.</p>
 </div>
 <h4 id="Backend.sum_along"><a href="#Backend.sum_along">fn (Backend) sum_along</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) sum_along(a: <a href="#Tensor">Tensor</a>[T], axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) sum_along(a: <a href="#Tensor">Tensor</a>[T], axis: int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>The sums along an axis, which the result does not have.</p>
 </div>
 <h4 id="Backend.add_rows"><a href="#Backend.add_rows">fn (Backend) add_rows</a></h4>
@@ -396,37 +396,37 @@ zero, d times zero elsewhere.</p>
 </div>
 <h4 id="Backend.softmax"><a href="#Backend.softmax">fn (Backend) softmax</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) softmax(a: <a href="#Tensor">Tensor</a>[T], axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) softmax(a: <a href="#Tensor">Tensor</a>[T], axis: int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>The softmax along an axis.</p>
 </div>
 <h4 id="Backend.slice"><a href="#Backend.slice">fn (Backend) slice</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) slice(a: <a href="#Tensor">Tensor</a>[T], axis: size, start: size, end: size) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) slice(a: <a href="#Tensor">Tensor</a>[T], axis: int, start: int, end: int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>The part of a from start to end along an axis.</p>
 </div>
 <h4 id="Backend.concat"><a href="#Backend.concat">fn (Backend) concat</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) concat(xs: []<a href="#Tensor">Tensor</a>[T], axis: size) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) concat(xs: []<a href="#Tensor">Tensor</a>[T], axis: int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>The arrays joined along an axis.</p>
 </div>
 <h4 id="Backend.cross_entropy"><a href="#Backend.cross_entropy">fn (Backend) cross_entropy</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) cross_entropy(z: <a href="#Tensor">Tensor</a>[T], labels: []size) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) cross_entropy(z: <a href="#Tensor">Tensor</a>[T], labels: []int) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>The mean cross entropy of logits [m, c] with a class per row, of shape [].</p>
 </div>
 <h4 id="Backend.cross_entropy_grad"><a href="#Backend.cross_entropy_grad">fn (Backend) cross_entropy_grad</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) cross_entropy_grad(z: <a href="#Tensor">Tensor</a>[T], labels: []size, d: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) cross_entropy_grad(z: <a href="#Tensor">Tensor</a>[T], labels: []int, d: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>The gradient of the cross entropy at z, times d, of shape [].</p>
 </div>
 <h4 id="Backend.sum_grad"><a href="#Backend.sum_grad">fn (Backend) sum_grad</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) sum_grad(shape: []size, d: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) sum_grad(shape: []int, d: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>sum&#39;s gradient: d, of shape [], repeated to shape.</p>
 </div>
 <h4 id="Backend.mean_grad"><a href="#Backend.mean_grad">fn (Backend) mean_grad</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) mean_grad(shape: []size, d: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
+<pre>pub fn (b: <a href="#Backend">Backend</a>[T]) mean_grad(shape: []int, d: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
 <p>mean&#39;s gradient: d, of shape [], over the count of shape, repeated to it.</p>
 </div>
 <h4 id="Backend.mse_grad"><a href="#Backend.mse_grad">fn (Backend) mse_grad</a></h4>
