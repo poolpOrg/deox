@@ -35,6 +35,7 @@ GitHub's anchors, paragraphs, fenced and indented code, lists, tables,
 block quotes, and the inline forms.
 """
 import html
+import importlib.util
 import json
 import os
 import re
@@ -587,7 +588,7 @@ def presets():
     shared = data.get("shared", {})
     out = {}
     for path, p in data.items():
-        if path in ("_", "shared"):
+        if path in ("_", "shared", "first"):
             continue
         files = {name: shared[name] for name in p.get("use", [])}
         files.update(p.get("files", {}))
@@ -599,6 +600,13 @@ def presets():
             preset["why"] = p.get("why", "")
         out[path] = preset
     return out
+
+
+def first_programs():
+    """presets.json's "first": the programs the playground's menu opens
+    with, in order, each with the title the menu shows."""
+    with open(os.path.join(HTDOCS, "presets.json"), encoding="utf-8") as f:
+        return {p["file"]: (n, p["title"]) for n, p in enumerate(json.load(f).get("first", []), 1)}
 
 
 def doc_programs():
@@ -678,6 +686,7 @@ def build_examples(site):
     """examples/index.json: what the playground offers, whether each
     program builds for the browser (wasi/wasm32), and its preset."""
     given = presets()
+    first = first_programs()
     files = sorted(os.listdir(os.path.join(ROOT, "examples")))
     programs = []
     for name in files:
@@ -707,6 +716,10 @@ def build_examples(site):
                 # Shown failing to check: the playground prints the same
                 # error, which is the point of the block.
                 entry.update(wasm=True, fails=True)
+        if path in first:
+            # One of the programs the menu opens with: its place there,
+            # and the title it has there.
+            entry["first"], entry["title"] = first.pop(path)
         if path in given:
             entry["preset"] = given.pop(path)
             if entry["preset"].get("browser") is False:
@@ -730,7 +743,7 @@ def build_examples(site):
         site.exercises[d] = entry
         for path in [ex["file"]] + ex["tests"]:
             site.add(path)
-    for path in given:
+    for path in list(given) + list(first):
         site.warnings.append(f"presets.json names {path}, which is not an example")
     site.write("examples/index.json", json.dumps(index, indent=1) + "\n")
     return index
@@ -777,12 +790,20 @@ def main():
                 with open(os.path.join(dirpath, f), encoding="utf-8") as fh:
                     for m in re.finditer(re.escape(GITHUB) + r"/(?:blob|tree)/[^\"'\s)]*", fh.read()):
                         left.append(f"{os.path.relpath(os.path.join(dirpath, f), HTDOCS)}: {m.group(0)}")
+    # The code the hand-written pages show is still in the files they
+    # took it from (check.py, which this file sits beside).
+    spec = importlib.util.spec_from_file_location("check", os.path.join(HTDOCS, "check.py"))
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    drifted = check.excerpts()[0]
     for w in sorted(set(site.warnings)):
         print("WARN", w)
     for l in sorted(set(left)):
         print("LEFT", l)
     print(f"{packages} packages under std/, {len(site.done)} pages, {sum(e['wasm'] for e in examples)}/{len(examples)} programs build for the browser, "
           f"{len(set(site.warnings))} warnings, {len(set(left))} links left to GitHub")
+    if drifted:
+        sys.exit("build.py: the pages show code that is no longer in its file; update the page or the file:\n" + "\n".join(drifted))
 
 
 if __name__ == "__main__":

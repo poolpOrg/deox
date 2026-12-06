@@ -159,7 +159,7 @@ hello, world
     <button role="tab" aria-selected="false" aria-controls="s-shapes" id="t-shapes" tabindex="-1">SHAPES</button>
   </div>
   <div class="screen">
-<pre role="tabpanel" id="s-errors" aria-labelledby="t-errors" class="code" data-lang="dx">/// What reading a number can fail with.
+<pre role="tabpanel" id="s-errors" aria-labelledby="t-errors" class="code" data-lang="dx" data-from="examples/errors.dx" data-parts>/// What reading a number can fail with.
 enum NumError {
     Empty
     BadDigit(text: string)
@@ -170,14 +170,15 @@ fn number(s: string) -> Result[int, NumError] {
     if s.len() == 0 { return Err(Empty) }
     let mut n = 0
     for i in 0..s.len() {
-        if s[i] < '0' || s[i] > '9' { return Err(BadDigit(text: s)) }
+        if s[i] &lt; '0' || s[i] > '9' { return Err(BadDigit(text: s)) }
         n = n * 10 + (s[i] - '0') as int
         if n > 65535 { return Err(TooLarge(text: s)) }
     }
     return Ok(n)
 }
 
-// wrap attaches a sentence and boxes, ? propagates.
+// The caller that does not care which error it was returns the boxed
+// Error: wrap attaches a sentence and boxes, ? propagates.
 fn report(name: string, text: string) -> string! {
     onexit print(f"  {name}: done")
     onerror print(f"  {name}: giving up")
@@ -186,7 +187,7 @@ fn report(name: string, text: string) -> string! {
     let retries = cfg.retries or 3
     return Ok(f"{cfg.host}:{cfg.port}, {retries} retries")
 }</pre>
-<pre role="tabpanel" id="s-tasks" aria-labelledby="t-tasks" class="code" data-lang="dx" hidden>import "task"
+<pre role="tabpanel" id="s-tasks" aria-labelledby="t-tasks" class="code" data-lang="dx" data-from="docs/tutorial/code/11_tasks.dx" data-parts hidden>import "task"
 
 struct Job {
     id: int
@@ -196,7 +197,7 @@ struct Job {
 // A worker receives jobs until the channel is closed.
 fn worker(jobs: chan Job, results: chan (int, int)) {
     for job in jobs {
-        results <- (job.id, fib(job.n))
+        results &lt;- (job.id, fib(job.n))
     }
 }
 
@@ -212,15 +213,16 @@ fn main() -> Result[(), Error] {
             })
         }
         for id in 0..8 {
-            jobs <- Job{ id: id, n: 20 + id }
+            jobs &lt;- Job{ id: id, n: 20 + id }
         }
         close(jobs)
         s.wait()?
     }
     close(results)
+
     return Ok
 }</pre>
-<pre role="tabpanel" id="s-shapes" aria-labelledby="t-shapes" class="code" data-lang="dx" hidden>struct Point {
+<pre role="tabpanel" id="s-shapes" aria-labelledby="t-shapes" class="code" data-lang="dx" data-from="examples/shapes.dx" data-parts hidden>struct Point {
     x: f64
     y: f64
 }
@@ -234,7 +236,8 @@ fn (p: mut Point) scale(k: f64) {
     p.y *= k
 }
 
-/// Structural: a type with these methods satisfies it, claimed or not.
+/// What the generic functions below ask of a type. It is structural: a
+/// type with these methods satisfies it, claimed or not.
 interface Shape {
     fn area() -> f64
     fn name() -> string

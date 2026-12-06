@@ -1,5 +1,52 @@
 {
-  "_": "What the playground runs each example, or each program the docs show, with: its arguments, the files it finds under /, and its standard input. build.py folds this into examples/index.json. The files named in \"shared\" are given to every example that lists them in \"use\". \"browser\": false keeps an example out of the browser when `deox check` passes but `deox web` cannot build it, with \"why\".",
+  "_": "What the playground runs each example, or each program the docs show, with: its arguments, the files it finds under /, and its standard input. build.py folds this into examples/index.json. The files named in \"shared\" are given to every example that lists them in \"use\". \"browser\": false keeps an example out of the browser when `deox check` passes but `deox web` cannot build it, with \"why\". \"first\" lists, in order, the programs the playground's menu opens with: each with the title the menu shows and what it prints, which check.py holds it to.",
+  "first": [
+    {
+      "file": "examples/hello/hello.dx",
+      "title": "Hello, world",
+      "prints": "hello, world\n"
+    },
+    {
+      "file": "examples/life.dx",
+      "title": "Conway's Game of Life",
+      "prints": "generation 0\n.#..............\n..#.............\n###.............\n................\n................\n................\n................\n................\ngeneration 4\n................\n..#.............\n...#............\n.###............\n................\n................\n................\n................\ngeneration 8\n................\n................\n...#............\n....#...........\n..###...........\n................\n................\n................\n"
+    },
+    {
+      "file": "examples/fib.dx",
+      "title": "Fibonacci closure",
+      "prints": "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n"
+    },
+    {
+      "file": "examples/peano.dx",
+      "title": "Peano integers",
+      "prints": "0! = 1\n1! = 1\n2! = 2\n3! = 6\n4! = 24\n5! = 120\n6! = 720\n"
+    },
+    {
+      "file": "examples/pi.dx",
+      "title": "Concurrent pi",
+      "prints": "2000 terms: 3.14109\n   and pi is: 3.14159\n"
+    },
+    {
+      "file": "examples/sieve.dx",
+      "title": "Concurrent prime sieve",
+      "prints": "2\n3\n5\n7\n11\n13\n17\n19\n23\n29\n31\n37\n41\n43\n47\n53\n59\n61\n67\n71\n73\n79\n83\n89\n97\n"
+    },
+    {
+      "file": "examples/solitaire.dx",
+      "title": "Peg solitaire solver",
+      "prints": "solved in 31 jumps, after 20245 dead ends:\n 1. 4,2 to 4,4\n 2. 2,3 to 4,3\n 3. 3,1 to 3,3\n 4. 5,1 to 3,1\n 5. 4,3 to 2,3\n 6. 1,3 to 3,3\n 7. 5,3 to 5,1\n 8. 7,3 to 5,3\n 9. 3,4 to 3,2\n10. 3,1 to 3,3\n11. 1,4 to 3,4\n12. 3,4 to 3,2\n13. 5,4 to 3,4\n14. 7,4 to 5,4\n15. 5,4 to 5,2\n16. 5,1 to 5,3\n17. 3,5 to 3,3\n18. 3,2 to 3,4\n19. 1,5 to 3,5\n20. 4,5 to 2,5\n21. 5,6 to 5,4\n22. 7,5 to 5,5\n23. 3,7 to 3,5\n24. 3,4 to 3,6\n25. 5,7 to 3,7\n26. 3,7 to 3,5\n27. 2,5 to 4,5\n28. 4,5 to 6,5\n29. 5,3 to 5,5\n30. 6,5 to 4,5\n31. 4,6 to 4,4\n"
+    },
+    {
+      "file": "examples/tree.dx",
+      "title": "Tree comparison",
+      "prints": "a balanced tree and a chain of 1 to 7: true\nthe same with an 8 for the 7: false\n"
+    },
+    {
+      "file": "examples/index.dx",
+      "title": "Generic index",
+      "prints": "15 is at 2\nbaz is at 2\nhello is not there\n"
+    }
+  ],
   "shared": {
     "poem.txt": "The platypus, when evening falls,\nputs down the laptop, leaves the halls,\nand swims a while, and thinks of none\nof all the builds it has begun.\n\nThe river does not run a test.\nThe river does not know the rest.\nIt only carries, cold and wide,\nwhatever floats along its side.\n",
     "notes.txt": "deox notes\n\n- a value has one owner, and the owner drops it at the end of its scope\n- a ref borrows, a weak may be gone, an own moves\n- a task is cheap: spawn one per connection, per file, per job\n- errors are values; a Result cannot be dropped on the floor\n- no tracing collector, so nothing waits to be freed\n"
