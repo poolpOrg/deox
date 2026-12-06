@@ -272,9 +272,11 @@ There is no garbage collector and no lifetime annotation:
 
 - **A value is copied where it is taken.** A number, a string, a list,
   a map, a struct of them: `let b = a`, an argument that is kept, a
-  field, a return each copy it, for a count, and `a` stays.
+  field, a return each copy it, which costs a count and not the
+  bytes, and `a` stays.
 - **A resource has one owner.** A type with a destructor moves:
-  `let b = a` or an `own` parameter takes it, and `a` is gone.
+  `let b = a` or an `own` parameter takes it, and `a` cannot be used
+  afterwards.
 - **A parameter borrows by default.** `mut` lends it to be changed and
   the call says `&x`; `own` takes a resource. A receiver takes the
   same modes.
@@ -283,8 +285,8 @@ There is no garbage collector and no lifetime annotation:
   (a substring shares the buffer, so this is cheap). A function returns
   a borrow only when it says so, `-> borrow T`.
 - **Bindings of `match`, `if let` and `for` borrow.** A `let` of one
-  keeps a copy; `match own x` moves the payloads out instead, and
-  `match mut x` changes them in place.
+  that is a value keeps a copy; `match own x` moves the payloads out
+  instead, and `match mut x` changes them in place.
 - **A field is not moved out of its struct.** Exchange it:
   `opt.take()`, `opt.replace(v)`, `replace(&s.f, new)`, `swap(&a, &b)`.
 - **Shared ownership** is a handle: `ref x` makes a `ref T`, `ref mut x`
@@ -512,9 +514,7 @@ fn main() -> Result[(), Error] {
     let results = chan int(10)
     let g = task.group()  // its tasks end when g is dropped
     for _ in 0..3 {
-        let jobs = jobs
-        let results = results
-        g.start(fn() {  // captures by move
+        g.start(fn() {  // each task captures an end of its own
             while let Some(j) = <-jobs { results <- j * 10 }
         })
     }
