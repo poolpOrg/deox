@@ -1160,9 +1160,15 @@ jobs:
     name: all checks
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
     needs: [changes, lint, fast, frontend, site, driver, safari, backends, blas, ct-msan, sdl, macos, windows-cross, windows, linux-arm64, android, ios]
-    # Seconds of work: on GitHub's runners, never queued behind the
-    # local runners' test shards.
-    runs-on: ubuntu-24.04
+    # Seconds of work, so never queued behind test shards: on GitHub's
+    # runners, or, with the variable VERDICT_RUNNER set to 1, on the one
+    # local runner labelled deox-verdict, which takes no other job (not
+    # for a fork's pull request, as the other local jobs). In a
+    # burst of pull requests GitHub's runners queue too (27 jobs waiting
+    # on 6 December), and a PR whose jobs had all passed waited minutes
+    # for its verdict. Unset VERDICT_RUNNER if that runner is down: a
+    # job for a missing label waits for it until GitHub gives up.
+    runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - name: Every job passed or was skipped

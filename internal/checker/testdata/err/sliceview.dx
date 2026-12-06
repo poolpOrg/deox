@@ -63,7 +63,7 @@ fn in_a_local() {
     grow(&xs)     // ERROR "cannot borrow mutably xs while s borrows from it"
     xs = ints(5)  // ERROR "cannot assign to xs while s borrows from it"
     eat(xs)
-    print(f"{s[0]}")
+    println(f"{s[0]}")
 }
 
 fn of_a_field() {
@@ -72,7 +72,7 @@ fn of_a_field() {
     let t = b.view()
     b.items.push(3)                  // ERROR "cannot call push on b.items while"
     b = Box{ items: ints(1), n: 1 }  // ERROR "cannot assign to b while"
-    print(f"{s[0]} {t[0]}")
+    println(f"{s[0]} {t[0]}")
 }
 
 fn of_a_slice() {
@@ -81,7 +81,7 @@ fn of_a_slice() {
     let t = tail(s)
     let u = t[1..]
     xs.clear()  // ERROR "cannot call clear on xs while"
-    print(f"{u[0]}")
+    println(f"{u[0]}")
 }
 
 fn reassigned() {
@@ -94,7 +94,7 @@ fn reassigned() {
     let mut late: []int
     late = xs[1..]
     xs.clear()  // ERROR "cannot call clear on xs while"
-    print(f"{s[0]} {late.len()}")
+    println(f"{s[0]} {late.len()}")
 }
 
 fn outlived() {
@@ -114,7 +114,7 @@ fn outlived() {
         let a = [1, 2, 3]
         a[..]  // ERROR "this value borrows from a, which is destroyed at the end of this block"
     }
-    print(f"{s.len()} {t.len()} {u.len()}")
+    println(f"{s.len()} {t.len()} {u.len()}")
 }
 
 fn joined() {
@@ -155,7 +155,7 @@ fn spawned() {
 fn from_closure() {
     let xs = ints(4)
     let f = fn(v: []int) -> []int { return v[1..] }  // ERROR "cannot return a borrow of parameter v as an owned value"
-    print(f"{f(xs[..]).len()}")
+    println(f"{f(xs[..]).len()}")
 }
 
 fn main() {
@@ -172,5 +172,5 @@ fn main() {
     let mut s = xs[..]
     let zs = ints(2)
     repoint(&s, zs[..])
-    print(f"{owned().len()} {of_a_local(2).len()} {not_from_it(xs).len()} {captured()()}")
+    println(f"{owned().len()} {of_a_local(2).len()} {not_from_it(xs).len()} {captured()()}")
 }
