@@ -169,32 +169,32 @@ pub fn (o: own Options) with_max_step(h: f64) -> Options {
 /// The result of a solve: the times and the states, the counts, and
 /// with `Options.dense` the interpolants.
 pub struct Solution {
-    n: size
+    n: int
     ts: List[f64]
     ys: List[f64]
     /// What the solve cost.
     pub stats: Stats
-    order: size
+    order: int
     pieces: List[f64]
 }
 
 /// The number of times reported: t0 and each step, or `t_eval`'s.
-pub fn (s: Solution) len() -> size {
+pub fn (s: Solution) len() -> int {
     return s.ts.len()
 }
 
 /// The number of components of the state.
-pub fn (s: Solution) dim() -> size {
+pub fn (s: Solution) dim() -> int {
     return s.n
 }
 
 /// The i-th time.
-pub fn (s: Solution) t(i: size) -> f64 {
+pub fn (s: Solution) t(i: int) -> f64 {
     return s.ts[i]
 }
 
 /// The state at the i-th time.
-pub fn (s: Solution) y(i: size) -> borrow []f64 {
+pub fn (s: Solution) y(i: int) -> borrow []f64 {
     return s.ys[i * s.n..(i + 1) * s.n]
 }
 
@@ -215,19 +215,19 @@ pub fn (s: Solution) at(t: f64, out: mut []f64) {
 // A piece is t_old, h, y_old (n) and q (n * order): the interpolant
 // y(t) = y_old + sum q[i][m] x**(m+1), times h for Dormand–Prince,
 // x = (t - t_old) / h.
-fn piece_len(n: size, order: size) -> size {
+fn piece_len(n: int, order: int) -> int {
     return 2 + n + n * order
 }
 
-fn piece_eval(pieces: []f64, n: size, order: size, t: f64, out: mut []f64) {
+fn piece_eval(pieces: []f64, n: int, order: int, t: f64, out: mut []f64) {
     let w = piece_len(n, order)
     let count = pieces.len() / w
     assert(count > 0, "ode: Solution.at: no steps")
     // The piece whose span holds t: the last whose t_old is at or before
     // it, in the direction of the solve.
     let dir = if pieces[1] >= 0.0 { 1.0 } else { -1.0 }
-    let mut lo: size = 0
-    let mut hi: size = count
+    let mut lo: int = 0
+    let mut hi: int = count
     while hi - lo > 1 {
         let mid = (lo + hi) / 2
         if dir * (t - pieces[mid * w]) >= 0.0 { lo = mid } else { hi = mid }
@@ -252,7 +252,7 @@ fn piece_eval(pieces: []f64, n: size, order: size, t: f64, out: mut []f64) {
 // The state of a solve between steps, for both methods.
 struct Core {
     method: Method
-    n: size
+    n: int
     t: f64
     t_bound: f64
     dir: f64
@@ -277,10 +277,10 @@ struct Core {
     current_jac: bool
     have_lu: bool
     lu_re: List[f64]
-    piv_re: List[size]
+    piv_re: List[int]
     lu_c_re: List[f64]
     lu_c_im: List[f64]
-    piv_c: List[size]
+    piv_c: List[int]
     have_h_old: bool
     h_abs_old: f64
     have_err_old: bool
@@ -295,8 +295,8 @@ struct Core {
     sc: List[f64]
     // BDF
     dd: List[f64]
-    order: size
-    n_eq: size
+    order: int
+    n_eq: int
     q0: List[f64]
     yp: List[f64]
     psi: List[f64]
@@ -305,21 +305,21 @@ struct Core {
     fb: List[f64]
     lu_bad: bool
     sparse: bool
-    jptr: List[size]
-    jidx: List[size]
+    jptr: List[int]
+    jidx: List[int]
     jval: List[f64]
-    mptr: List[size]
-    midx: List[size]
-    mmap: List[size]
-    cptr: List[size]
-    crow: List[size]
-    cpos: List[size]
-    group: List[size]
-    ngroups: size
+    mptr: List[int]
+    midx: List[int]
+    mmap: List[int]
+    cptr: List[int]
+    crow: List[int]
+    cpos: List[int]
+    group: List[int]
+    ngroups: int
     slu: sparse.Lu?
 }
 
-fn core_new(method: Method, n: size) -> Core {
+fn core_new(method: Method, n: int) -> Core {
     let k = if method == Method.Dopri5 { 7 * n } else { 0 }
     let r = if method == Method.Radau { n } else { 0 }
     return Core{
@@ -332,17 +332,17 @@ fn core_new(method: Method, n: size) -> Core {
         stepped: false,
         k: List[f64].filled(k, 0.0), y_new: List[f64].filled(n, 0.0), tmp: List[f64].filled(n, 0.0),
         has_jac: false, jac: List[f64].filled(r * r, 0.0), current_jac: false, have_lu: false,
-        lu_re: List[f64].filled(r * r, 0.0), piv_re: List[size].filled(r, 0),
+        lu_re: List[f64].filled(r * r, 0.0), piv_re: List[int].filled(r, 0),
         lu_c_re: List[f64].filled(r * r, 0.0), lu_c_im: List[f64].filled(r * r, 0.0),
-        piv_c: List[size].filled(r, 0),
+        piv_c: List[int].filled(r, 0),
         have_h_old: false, h_abs_old: 0.0, have_err_old: false, err_old: 0.0, newton_tol: 0.0,
         z: List[f64].filled(3 * r, 0.0), w: List[f64].filled(3 * r, 0.0),
         dw: List[f64].filled(3 * r, 0.0), ff: List[f64].filled(3 * r, 0.0),
         vre: List[f64].filled(r, 0.0), vim: List[f64].filled(r, 0.0), sc: List[f64].filled(r, 0.0),
         dd: List[f64](), order: 0, n_eq: 0, q0: List[f64](), yp: List[f64](), psi: List[f64](),
         dvec: List[f64](), dy: List[f64](), fb: List[f64](), lu_bad: false, sparse: false,
-        jptr: List[size](), jidx: List[size](), jval: List[f64](), mptr: List[size](), midx: List[size](),
-        mmap: List[size](), cptr: List[size](), crow: List[size](), cpos: List[size](), group: List[size](),
+        jptr: List[int](), jidx: List[int](), jval: List[f64](), mptr: List[int](), midx: List[int](),
+        mmap: List[int](), cptr: List[int](), crow: List[int](), cpos: List[int](), group: List[int](),
         ngroups: 0, slu: None,
     }
 }
@@ -482,7 +482,7 @@ fn method_order(m: Method) -> f64 {
 }
 
 // The degree of a method's interpolant, the q of a piece.
-fn piece_order(m: Method) -> size {
+fn piece_order(m: Method) -> int {
     match m {
         Method.Dopri5 => return 4
         Method.Radau  => return 3
@@ -515,7 +515,7 @@ fn run(
     let mut pieces = List[f64]()
     let mut ts = List[f64]()
     let mut ys = List[f64]()
-    let mut next: size = 0
+    let mut next: int = 0
     let mut out = List[f64].filled(n, 0.0)
     if opts.t_eval.len() == 0 {
         ts.push(t0)
@@ -581,7 +581,7 @@ pub fn solve_jac(
 /// y0's length each, y0 first.
 pub fn rk4(f: fn(f64, []f64, mut []f64), t0: f64, y0: []f64, h: f64, n: int) -> List[f64] {
     let m = y0.len()
-    let mut out = List[f64].with_capacity(m * (n as size + 1))
+    let mut out = List[f64].with_capacity(m * (n as int + 1))
     let mut y = List[f64].filled(m, 0.0)
     for i in 0..m {
         y[i] = y0[i]

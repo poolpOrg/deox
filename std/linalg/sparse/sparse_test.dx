@@ -62,7 +62,7 @@ fn small() -> Coo[f64] {
 
 @test fn f32_elements() {
     let mut b = builder[f32](3, 3)
-    for i in 0..3 { b.push(i as size, i as size, 0.5) }
+    for i in 0..3 { b.push(i as int, i as int, 0.5) }
     b.push(0, 2, 1.0)
     let a = b.to_csr()
     let y = a.matvec([2.0, 4.0, 6.0])

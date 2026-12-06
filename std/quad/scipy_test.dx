@@ -66,8 +66,8 @@ fn hash_of(s: string) -> u64 {
     return ((i + int.max + 1) as u64) + (1 as u64 << 63)
 }
 
-fn count(s: string) -> size {
-    return (strings.parse_int(s) or panic(f"quad.txt: not a count: {s}")) as size
+fn count(s: string) -> int {
+    return (strings.parse_int(s) or panic(f"quad.txt: not a count: {s}")) as int
 }
 
 // Within rel of the larger, or abs.
@@ -84,7 +84,7 @@ fn mix(v: f64) -> u64 {
 }
 
 // quad of f, and the sum mod 2^64 of mix() of every value f gave.
-fn hashed(f: fn(f64) -> f64, a: f64, b: f64, opts: Options) -> ((f64, f64, int, size, size), u64) {
+fn hashed(f: fn(f64) -> f64, a: f64, b: f64, opts: Options) -> ((f64, f64, int, int, int), u64) {
     let mut h: u64 = 0
     let r = quad(fn(x: f64) -> f64 {
         let y = f(x)
@@ -107,7 +107,7 @@ fn rounding(a: int, b: int) -> bool {
 // got against SciPy's: exactly where the integrand's values were
 // SciPy's bit for bit (same), and otherwise the outcome, or two that
 // rounding decides, and both values within their estimates.
-fn against(what: string, got: (f64, f64, int, size, size), same: bool, v: f64, e: f64, evals: size, pieces: size, ier: int) {
+fn against(what: string, got: (f64, f64, int, int, int), same: bool, v: f64, e: f64, evals: int, pieces: int, ier: int) {
     if same {
         assert(got.2 == ier, f"{what}: ier {got.2}, and SciPy's {ier}")
         assert(near(got.0, v, 1e-13, 1e-15), f"{what}: {got.0}, and SciPy's {v}")
@@ -124,7 +124,7 @@ fn against(what: string, got: (f64, f64, int, size, size), same: bool, v: f64, e
 }
 
 // The estimate and QUADPACK's ier of a result, 0 for Ok.
-fn outcome(r: Quad!) -> (f64, f64, int, size, size) {
+fn outcome(r: Quad!) -> (f64, f64, int, int, int) {
     match r {
         Ok(q)                         => return (q.value, q.error, 0, q.evals, q.intervals)
         Err(Error.Subdivisions(v, e)) => return (v, e, 1, 0, 0)
@@ -137,14 +137,14 @@ fn outcome(r: Quad!) -> (f64, f64, int, size, size) {
 }
 
 @test fn as_scipy_integrates() {
-    let mut cases: size = 0
+    let mut cases: int = 0
     let mut iers = List[int]()
     let mut name = ""
     let mut fname = ""
     let mut a = 0.0
     let mut b = 0.0
     let mut opts = options()
-    let mut got = (0.0, 0.0, 0, 0 as size, 0 as size)
+    let mut got = (0.0, 0.0, 0, 0 as int, 0 as int)
     let mut hash: u64 = 0
     for line in strings.lines(quad_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
@@ -178,7 +178,7 @@ fn outcome(r: Quad!) -> (f64, f64, int, size, size) {
 // Families of integrands over parameters, tolerances and limits: the
 // ier, the counts and the numbers, as above, on 194 integrals.
 @test fn as_scipy_sweeps() {
-    let mut n: size = 0
+    let mut n: int = 0
     for line in strings.lines(quad_txt) {
         let w = strings.split(line, " ")
         if w[0] != "sweep" { continue }
@@ -194,10 +194,10 @@ fn outcome(r: Quad!) -> (f64, f64, int, size, size) {
 }
 
 @test fn as_scipy_rules() {
-    let mut n: size = 0
+    let mut n: int = 0
     let mut rule = gauss_legendre(1)
-    let mut rules: size = 0
-    let mut fixed: size = 0
+    let mut rules: int = 0
+    let mut fixed: int = 0
     for line in strings.lines(quad_txt) {
         let w = strings.split(line, " ")
         if w[0] == "rule" {
@@ -213,8 +213,8 @@ fn outcome(r: Quad!) -> (f64, f64, int, size, size) {
             }
         } else if w[0] == "fixed" {
             let f = integrand(w[1])
-            let ns: [5]size = [1, 5, 10, 20, 50]
-            for k in 0..(5 as size) {
+            let ns: [5]int = [1, 5, 10, 20, 50]
+            for k in 0..(5 as int) {
                 let want = num(w[4 + k])
                 let got = gauss_legendre(ns[k]).integrate(f, num(w[2]), num(w[3]))
                 // SciPy's weights are 1e-12 off at n = 50 (quad.py).

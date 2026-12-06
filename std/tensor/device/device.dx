@@ -43,7 +43,7 @@ import "tensor/grad"
 
 /// A tensor whose elements are in a buffer of a GPU, or of gpu.cpu().
 pub struct Tensor[T: numeric] {
-    dims: List[size]
+    dims: List[int]
     buf: gpu.Buffer[T]
     dev: gpu.Device
 }
@@ -66,7 +66,7 @@ pub fn (t: Tensor[T]) to_host() -> Result[tensor.Tensor[T], gpu.Error] {
 }
 
 /// The size of each axis.
-pub fn (t: Tensor[T]) shape() -> borrow []size {
+pub fn (t: Tensor[T]) shape() -> borrow []int {
     return t.dims[..]
 }
 
@@ -76,13 +76,13 @@ pub fn (t: Tensor[T]) shape_text() -> string {
 }
 
 /// The number of elements.
-pub fn (t: Tensor[T]) len() -> size {
+pub fn (t: Tensor[T]) len() -> int {
     return t.buf.len()
 }
 
 /// The same elements in another shape of as many, moved, not copied.
 /// Panics when the counts differ.
-pub fn (t: own Tensor[T]) reshape(shape: []size) -> Tensor[T] {
+pub fn (t: own Tensor[T]) reshape(shape: []int) -> Tensor[T] {
     if count(shape) != count(t.dims[..]) {
         panic(f"reshape of {shape_string(t.dims[..])} ({count(t.dims[..])} elements) to {shape_string(shape)} ({count(shape)} elements)")
     }
@@ -133,7 +133,7 @@ pub fn (a: Tensor[T]) relu() -> Result[Tensor[T], gpu.Error] {
 /// The sums of t over the axes it has beyond shape, and over each axis
 /// where shape has 1 and t more, as tensor.Tensor's sum_to, in its
 /// order. Panics when shape does not broadcast to t's shape.
-pub fn (t: Tensor[T]) sum_to(shape: []size) -> Result[Tensor[T], gpu.Error] {
+pub fn (t: Tensor[T]) sum_to(shape: []int) -> Result[Tensor[T], gpu.Error] {
     if !fits(shape, t.dims[..]) {
         panic(f"sum_to of {shape_string(t.dims[..])} to {shape_string(shape)}: the target must broadcast to the tensor's shape, matched from the last axis, each axis the tensor's or 1")
     }
@@ -160,13 +160,13 @@ pub fn (t: Tensor[T]) sum_to(shape: []size) -> Result[Tensor[T], gpu.Error] {
 
 /// The sums along an axis, which the result does not have, as
 /// tensor.Tensor's sum_along, in its order.
-pub fn (t: Tensor[T]) sum_along(axis: size) -> Result[Tensor[T], gpu.Error] {
+pub fn (t: Tensor[T]) sum_along(axis: int) -> Result[Tensor[T], gpu.Error] {
     if axis >= t.dims.len() {
         panic(f"sum_along along axis {axis} of a tensor of rank {t.dims.len()}: the axes are 0 to {t.dims.len() as int - 1}")
     }
     let mut keep = to_list(t.dims[..])
     keep[axis] = 1
-    let mut drop = List[size]()
+    let mut drop = List[int]()
     for k in 0..t.dims.len() {
         if k != axis { drop.push(t.dims[k]) }
     }
@@ -203,7 +203,7 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
         }
         _   => unsupported()
     }
-    let mut dims = List[size]()
+    let mut dims = List[int]()
     dims.push(m)
     if !vector { dims.push(n) }
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
@@ -225,15 +225,15 @@ pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
     }
     // The result's dims, then the stride in t of each of the result's
     // axes, t's axes reversed.
-    let mut st = List[size]()
-    let mut acc: size = 1
+    let mut st = List[int]()
+    let mut acc: int = 1
     let mut k = r
     while k > 0 {
         k -= 1
         st.push(acc)
         acc *= t.dims[k]
     }
-    let mut dims = List[size]()
+    let mut dims = List[int]()
     let mut meta = List[u32]()
     for ax in 0..r { dims.push(t.dims[r - 1 - ax]) }
     for d in dims { meta.push(d as u32) }
@@ -275,17 +275,17 @@ pub fn (b: Backend[T]) upload(t: tensor.Tensor[T]) -> Result[Tensor[T], gpu.Erro
 }
 
 /// The size of each axis of a.
-pub fn (b: Backend[T]) shape(a: Tensor[T]) -> List[size] { return to_list(a.dims[..]) }
+pub fn (b: Backend[T]) shape(a: Tensor[T]) -> List[int] { return to_list(a.dims[..]) }
 /// a's shape as text, "[2, 3]".
 pub fn (b: Backend[T]) shape_text(a: Tensor[T]) -> string { return a.shape_text() }
 /// The number of elements of a.
-pub fn (b: Backend[T]) len(a: Tensor[T]) -> size { return a.len() }
+pub fn (b: Backend[T]) len(a: Tensor[T]) -> int { return a.len() }
 /// A copy of a.
 pub fn (b: Backend[T]) copy(a: Tensor[T]) -> Tensor[T]! { return Ok(a.copy()?) }
 /// A new array of ones.
-pub fn (b: Backend[T]) ones(shape: []size) -> Tensor[T]! { return Ok(upload(b.dev, tensor.ones[T](shape))?) }
+pub fn (b: Backend[T]) ones(shape: []int) -> Tensor[T]! { return Ok(upload(b.dev, tensor.ones[T](shape))?) }
 /// A new array of zeros.
-pub fn (b: Backend[T]) zeros(shape: []size) -> Tensor[T]! { return Ok(upload(b.dev, tensor.zeros[T](shape))?) }
+pub fn (b: Backend[T]) zeros(shape: []int) -> Tensor[T]! { return Ok(upload(b.dev, tensor.zeros[T](shape))?) }
 /// a + b, broadcast.
 pub fn (b: Backend[T]) add(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! { return Ok(x.add(y)?) }
 /// a - b, broadcast.
@@ -305,11 +305,11 @@ pub fn (b: Backend[T]) matmul(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! { return
 /// a with its axes reversed.
 pub fn (b: Backend[T]) transpose(a: Tensor[T]) -> Tensor[T]! { return Ok(a.transpose()?) }
 /// a in another shape of as many elements, moved.
-pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []size) -> Tensor[T] { return a.reshape(shape) }
+pub fn (b: Backend[T]) reshape(a: own Tensor[T], shape: []int) -> Tensor[T] { return a.reshape(shape) }
 /// a summed to a shape that broadcasts to its own.
-pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []size) -> Tensor[T]! { return Ok(a.sum_to(shape)?) }
+pub fn (b: Backend[T]) sum_to(a: Tensor[T], shape: []int) -> Tensor[T]! { return Ok(a.sum_to(shape)?) }
 /// The sums along an axis, which the result does not have.
-pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: size) -> Tensor[T]! { return Ok(a.sum_along(axis)?) }
+pub fn (b: Backend[T]) sum_along(a: Tensor[T], axis: int) -> Tensor[T]! { return Ok(a.sum_along(axis)?) }
 
 /// b, a vector, added to every row of x: x + b, broadcast.
 pub fn (b: Backend[T]) add_rows(x: Tensor[T], y: Tensor[T]) -> Tensor[T]! {
@@ -358,37 +358,37 @@ pub fn (b: Backend[T]) exp(a: Tensor[T]) -> Tensor[T]! { return Ok(b.upload(a.to
 /// The natural logarithm of each element.
 pub fn (b: Backend[T]) log(a: Tensor[T]) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.log())?) }
 /// The softmax along an axis.
-pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: size) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.softmax(axis))?) }
+pub fn (b: Backend[T]) softmax(a: Tensor[T], axis: int) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.softmax(axis))?) }
 /// The part of a from start to end along an axis.
-pub fn (b: Backend[T]) slice(a: Tensor[T], axis: size, start: size, end: size) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.slice(axis, start, end))?) }
+pub fn (b: Backend[T]) slice(a: Tensor[T], axis: int, start: int, end: int) -> Tensor[T]! { return Ok(b.upload(a.to_host()?.slice(axis, start, end))?) }
 
 /// The arrays joined along an axis.
-pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: size) -> Tensor[T]! {
+pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: int) -> Tensor[T]! {
     let mut ts = List[tensor.Tensor[T]]()
     for x in xs { ts.push(x.to_host()?) }
     return Ok(b.upload(tensor.concat(ts[..], axis))?)
 }
 
 /// The mean cross entropy of logits [m, c] with a class per row, of shape [].
-pub fn (b: Backend[T]) cross_entropy(z: Tensor[T], labels: []size) -> Tensor[T]! {
+pub fn (b: Backend[T]) cross_entropy(z: Tensor[T], labels: []int) -> Tensor[T]! {
     let h = grad.Host[T]{}
     return Ok(b.upload(h.cross_entropy(z.to_host()?, labels)?)?)
 }
 
 /// The gradient of the cross entropy at z, times d, of shape [].
-pub fn (b: Backend[T]) cross_entropy_grad(z: Tensor[T], labels: []size, d: Tensor[T]) -> Tensor[T]! {
+pub fn (b: Backend[T]) cross_entropy_grad(z: Tensor[T], labels: []int, d: Tensor[T]) -> Tensor[T]! {
     let h = grad.Host[T]{}
     return Ok(b.upload(h.cross_entropy_grad(z.to_host()?, labels, d.to_host()?)?)?)
 }
 
 /// sum's gradient: d, of shape [], repeated to shape.
-pub fn (b: Backend[T]) sum_grad(shape: []size, d: Tensor[T]) -> Tensor[T]! {
+pub fn (b: Backend[T]) sum_grad(shape: []int, d: Tensor[T]) -> Tensor[T]! {
     let h = grad.Host[T]{}
     return Ok(b.upload(h.sum_grad(shape, d.to_host()?)?)?)
 }
 
 /// mean's gradient: d, of shape [], over the count of shape, repeated to it.
-pub fn (b: Backend[T]) mean_grad(shape: []size, d: Tensor[T]) -> Tensor[T]! {
+pub fn (b: Backend[T]) mean_grad(shape: []int, d: Tensor[T]) -> Tensor[T]! {
     let h = grad.Host[T]{}
     return Ok(b.upload(h.mean_grad(shape, d.to_host()?)?)?)
 }
@@ -451,9 +451,9 @@ fn unsupported() {
 }
 
 // The strides of an operand of shape s, broadcast to rank r.
-fn push_strides(meta: mut List[u32], s: []size, r: size) {
+fn push_strides(meta: mut List[u32], s: []int, r: int) {
     let mut st = List[u32]()
-    let mut acc: size = 1
+    let mut acc: int = 1
     let mut k = s.len()
     while k > 0 {
         k -= 1
@@ -471,24 +471,24 @@ fn push_strides(meta: mut List[u32], s: []size, r: size) {
 
 // --- Kernels --------------------------------------------------------
 
-@kernel fn zip_same(i: size, code: u32, a: []f32, b: []f32, out: mut []f32) {
+@kernel fn zip_same(i: int, code: u32, a: []f32, b: []f32, out: mut []f32) {
     if i >= out.len() || i >= a.len() || i >= b.len() { return }
     out[i] = apply(code, a[i], b[i])
 }
 
 // meta: the result's r dims, then a's r strides, then b's.
-@kernel fn zip_broadcast(i: size, code: u32, r: size, meta: []u32, a: []f32, b: []f32, out: mut []f32) {
+@kernel fn zip_broadcast(i: int, code: u32, r: int, meta: []u32, a: []f32, b: []f32, out: mut []f32) {
     if i >= out.len() { return }
     let mut rem = i
-    let mut ka: size = 0
-    let mut kb: size = 0
+    let mut ka: int = 0
+    let mut kb: int = 0
     for j in 0..r {
         let ax = r - 1 - j
-        let d = meta[ax] as size
+        let d = meta[ax] as int
         let idx = rem % d
         rem = rem / d
-        ka = ka + idx * (meta[r + ax] as size)
-        kb = kb + idx * (meta[2 * r + ax] as size)
+        ka = ka + idx * (meta[r + ax] as int)
+        kb = kb + idx * (meta[2 * r + ax] as int)
     }
     out[i] = apply(code, a[ka], b[kb])
 }
@@ -505,7 +505,7 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
     }
 }
 
-@kernel fn map_kernel(i: size, code: u32, k: f32, a: []f32, out: mut []f32) {
+@kernel fn map_kernel(i: int, code: u32, k: f32, a: []f32, out: mut []f32) {
     if i >= out.len() || i >= a.len() { return }
     let x = a[i]
     match code {
@@ -519,19 +519,19 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
 // meta: the tensor's r dims, then the target's padded to r. Each
 // invocation sums the elements that fall on its element of the target,
 // in the tensor's order.
-@kernel fn sum_kernel(i: size, r: size, meta: []u32, t: []f32, out: mut []f32) {
+@kernel fn sum_kernel(i: int, r: int, meta: []u32, t: []f32, out: mut []f32) {
     if i >= out.len() { return }
     // The target's index on each axis, from i, and how many elements of
     // the tensor fall on it: the product of the axes the target has as
     // 1 and the tensor more.
     let mut rem = i
-    let mut base: size = 0
-    let mut many: size = 1
-    let mut stride: size = 1
+    let mut base: int = 0
+    let mut many: int = 1
+    let mut stride: int = 1
     for j in 0..r {
         let ax = r - 1 - j
-        let d = meta[ax] as size
-        let o = meta[r + ax] as size
+        let d = meta[ax] as int
+        let o = meta[r + ax] as int
         if o == d {
             base = base + (rem % o) * stride
             rem = rem / o
@@ -546,11 +546,11 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
         // the tensor's order.
         let mut q = e
         let mut off = base
-        let mut st: size = 1
+        let mut st: int = 1
         for j in 0..r {
             let ax = r - 1 - j
-            let d = meta[ax] as size
-            let o = meta[r + ax] as size
+            let d = meta[ax] as int
+            let o = meta[r + ax] as int
             if o != d {
                 off = off + (q % d) * st
                 q = q / d
@@ -565,7 +565,7 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
 // One block of 16 by 16 of the product a group: invocation l of group g
 // computes the element at row (g / cols) * 16 + l / 16 and column
 // (g % cols) * 16 + l % 16, and writes it at its own index.
-@kernel(workgroup: 256) fn matmul_blocks(i: size, m: size, k: size, n: size, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
+@kernel(workgroup: 256) fn matmul_blocks(i: int, m: int, k: int, n: int, a: []f32, b: []f32, out: mut []f32, ta: shared [256]f32, tb: shared [256]f32) {
     let l = gpu.local_index()
     let g = gpu.group_index()
     let cols = (n + 15) / 16
@@ -579,7 +579,7 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
         tb[l] = if kb < k && col < n { b[kb * n + col] } else { 0.0 }
         gpu.barrier()
         for j in 0..16 {
-            let jj = j as size
+            let jj = j as int
             acc = acc + ta[(l / 16) * 16 + jj] * tb[jj * 16 + l % 16]
         }
         gpu.barrier()
@@ -589,7 +589,7 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
 
 // The element at row-major index i of the [?, n] product, from the
 // blocks of matmul_blocks, cols of them a row of blocks.
-@kernel fn unblock(i: size, n: size, cols: size, blocked: []f32, out: mut []f32) {
+@kernel fn unblock(i: int, n: int, cols: int, blocked: []f32, out: mut []f32) {
     if i >= out.len() { return }
     let row = i / n
     let col = i % n
@@ -599,14 +599,14 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
 
 // meta: the result's r dims, then the stride in the source of each of
 // the result's axes.
-@kernel fn transpose_kernel(i: size, r: size, meta: []u32, t: []f32, out: mut []f32) {
+@kernel fn transpose_kernel(i: int, r: int, meta: []u32, t: []f32, out: mut []f32) {
     if i >= out.len() { return }
     let mut rem = i
-    let mut off: size = 0
+    let mut off: int = 0
     for j in 0..r {
         let ax = r - 1 - j
-        let d = meta[ax] as size
-        off = off + (rem % d) * (meta[r + ax] as size)
+        let d = meta[ax] as int
+        off = off + (rem % d) * (meta[r + ax] as int)
         rem = rem / d
     }
     out[i] = t[off]
@@ -614,20 +614,20 @@ fn apply(code: u32, x: f32, y: f32) -> f32 {
 
 // --- Shapes ---------------------------------------------------------
 
-fn count(shape: []size) -> size {
-    let mut n: size = 1
+fn count(shape: []int) -> int {
+    let mut n: int = 1
     for d in shape { n *= d }
     return n
 }
 
-fn to_list(shape: []size) -> List[size] {
-    let mut l = List[size].with_capacity(shape.len())
+fn to_list(shape: []int) -> List[int] {
+    let mut l = List[int].with_capacity(shape.len())
     for d in shape { l.push(d) }
     return l
 }
 
 // Whether s broadcasts to out without growing it.
-fn fits(s: []size, out: []size) -> bool {
+fn fits(s: []int, out: []int) -> bool {
     if s.len() > out.len() { return false }
     for k in 1..s.len() + 1 {
         let x = s[s.len() - k]
@@ -636,7 +636,7 @@ fn fits(s: []size, out: []size) -> bool {
     return true
 }
 
-fn shape_string(shape: []size) -> string {
+fn shape_string(shape: []int) -> string {
     let mut s = ""
     s.push("[")
     for i in 0..shape.len() {

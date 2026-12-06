@@ -20,7 +20,7 @@ fn (g: mut Lcg) next() -> u64 {
 
 fn wide(n: size) -> List[Wide] {
     let mut g = Lcg{ s: 75 }
-    let mut out = List[Wide]()
+    let mut out = [Wide][]
     for k in 0..n {
         let r = g.next()
         let i = (r % 2000000) as i64 - 1000000
@@ -131,7 +131,7 @@ struct Pair {
 // A null's slot holds zero, and 0 - i64.min overflows: the chunk is
 // done again row by row, and only a row that is not null is an error.
 @test fn a_null_never_overflows() -> ()! {
-    let mut rows = List[Pair]()
+    let mut rows = [Pair][]
     for k in 0..9 as size {
         rows.push(Pair{ a: if k == 2 { None } else { Some(1) }, b: if k == 2 { i64.min } else { k as i64 } })
     }
@@ -164,7 +164,7 @@ fn sum_by_hand(xs: []f64) -> f64 {
 }
 
 @test fn float_sums_have_one_order() {
-    let mut xs = List[f64]()
+    let mut xs = [f64][]
     let mut g = Lcg{ s: 1 }
     // 1e16 + 1 rounds back to 1e16, so the ones survive in their own
     // lanes and not added one after another.
@@ -175,7 +175,7 @@ fn sum_by_hand(xs: []f64) -> f64 {
     for x in xs { seq += x }
     assert(seq != s, "a sum whose sequential order differs, so that the test sees the order")
     // Nulls add nothing, -0.0 included.
-    let mut ws = List[Wide]()
+    let mut ws = [Wide][]
     ws.push(Wide{ i: None, j: 0, x: Some(-0.0), y: 0.0, d: None })
     ws.push(Wide{ i: None, j: 0, x: None, y: 0.0, d: None })
     let f = match from_rows[Wide](ws) {

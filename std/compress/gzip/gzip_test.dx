@@ -15,19 +15,19 @@ fn unhex(s: string) -> string {
 
 // prose is about n bytes of words picked by a linear congruential
 // generator.
-fn prose(seed: u64, n: size) -> string {
+fn prose(seed: u64, n: int) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state = seed
     let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
-        sb.push(words[(state >> 33) as size % words.len()])
+        sb.push(words[(state >> 33) as int % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
     return sb
 }
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut state = seed
     let mut sb = ""
     for _ in 0..n {
@@ -141,7 +141,7 @@ fn refused(data: string) -> string {
     assert(strings.starts_with(refused(good[..10] + "\x07" + good[11..]), "gzip: corrupt deflate stream"), refused(good[..10] + "\x07" + good[11..]))
     // A flipped bit anywhere in the body is caught, by the decoder or
     // by the checksum.
-    let mut at: size = 10
+    let mut at: int = 10
     while at < n {
         let mut sb = ""
         sb.push(good[..at])
@@ -178,11 +178,11 @@ fn refused(data: string) -> string {
 // A source that hands out a few bytes at a time, as a socket might.
 struct Trickle {
     data: string
-    pos: size
-    step: size
+    pos: int
+    step: int
 }
 
-fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
+fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if t.pos >= t.data.len() { return Ok("") }
     let mut n = if max < t.step { max } else { t.step }
     if t.pos + n > t.data.len() { n = t.data.len() - t.pos }
@@ -191,7 +191,7 @@ fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
     return Ok(out)
 }
 
-fn through_reader(file: string, step: size, ask: size) -> string! {
+fn through_reader(file: string, step: int, ask: int) -> string! {
     let mut r = reader(Trickle{ data: file.copy(), pos: 0, step: step })
     let mut sb = ""
     loop {
@@ -273,8 +273,8 @@ fn through_reader(file: string, step: size, ask: size) -> string! {
     let text = prose(9, 700000)
     {
         let mut w = writer(os.create(path)?, 6)
-        let mut at: size = 0
-        let mut step: size = 1
+        let mut at: int = 0
+        let mut step: int = 1
         while at < text.len() {
             let end = if at + step > text.len() { text.len() } else { at + step }
             w.write(text[at..end])?

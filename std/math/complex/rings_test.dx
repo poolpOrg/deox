@@ -23,17 +23,17 @@ fn gaussian(re: int, im: int) -> Complex[int] {
 
 @test fn a_ring() {
     // x² + 1 vanishes at ±i, and 2x² - 3x + 1 at 1 + i is -1 + i.
-    let mut p = List[Complex[int]]()
+    let mut p = [Complex[int]][]
     p.push(gaussian(1, 0))
     p.push(gaussian(0, 0))
     p.push(gaussian(1, 0))
     assert(horner(p, gaussian(0, 1)) == Complex[int].zero() && horner(p, gaussian(0, -1)) == Complex[int].zero(), "x² + 1 at ±i")
-    let mut q = List[Complex[int]]()
+    let mut q = [Complex[int]][]
     q.push(gaussian(2, 0))
     q.push(gaussian(-3, 0))
     q.push(gaussian(1, 0))
     assert(horner(q, gaussian(1, 1)) == gaussian(-2, 1), "2x² - 3x + 1 at 1 + i")
-    let mut r = List[Complex[f64]]()
+    let mut r = [Complex[f64]][]
     r.push(of(1.0, 0.0))
     r.push(of(0.0, 0.0))
     r.push(of(1.0, 0.0))

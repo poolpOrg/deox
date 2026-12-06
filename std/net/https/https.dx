@@ -167,8 +167,8 @@ pub fn client_with(config: tls.Config) -> Client! {
     let offered = with_alpn(config)
     let ctx = tls.client_context(offered)?
     return Ok(Client{
-        http: http.client(),       ctx: ctx,                   pool: sync.mutex(Map[string, http2.ClientConn]()), http1: offered.alpn.contains("http/1.1"),
-        http3: true,               http3_timeout: time.second, alts: sync.mutex(Map[string, Alt]()),              h3pool: sync.mutex(Map[string, http3.ClientConn]()),
+        http: http.client(),       ctx: ctx,                   pool: sync.mutex([string, http2.ClientConn]{}), http1: offered.alpn.contains("http/1.1"),
+        http3: true,               http3_timeout: time.second, alts: sync.mutex([string, Alt]{}),              h3pool: sync.mutex([string, http3.ClientConn]{}),
         quic: quic_config(config),
     })
 }
@@ -181,9 +181,9 @@ pub fn (c: Client) close() {
     // outside Map.clear, which is @noblock: the last copy of a
     // connection holds the group of its tasks, whose drop waits for
     // them.
-    let open = c.pool.swap(Map[string, http2.ClientConn]())
+    let open = c.pool.swap([string, http2.ClientConn]{})
     for (_, cc) in open { cc.close() }
-    let open3 = c.h3pool.swap(Map[string, http3.ClientConn]())
+    let open3 = c.h3pool.swap([string, http3.ClientConn]{})
     for (_, cc) in open3 { cc.close() }
 }
 

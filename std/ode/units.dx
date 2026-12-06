@@ -69,17 +69,17 @@ pub struct SolutionIn[U: unit, T: unit] {
 }
 
 /// The number of times reported.
-pub fn (s: SolutionIn[U, T]) len() -> size {
+pub fn (s: SolutionIn[U, T]) len() -> int {
     return s.ts.len()
 }
 
 /// The i-th time.
-pub fn (s: SolutionIn[U, T]) t(i: size) -> f64[T] {
+pub fn (s: SolutionIn[U, T]) t(i: int) -> f64[T] {
     return s.ts[i]
 }
 
 /// The state at the i-th time.
-pub fn (s: SolutionIn[U, T]) y(i: size) -> borrow []f64[U] {
+pub fn (s: SolutionIn[U, T]) y(i: int) -> borrow []f64[U] {
     let n = s.inner.n
     return s.ys[i * n..(i + 1) * n]
 }

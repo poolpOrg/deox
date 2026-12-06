@@ -66,7 +66,7 @@ fn b(n: int) -> bigint.Int {
     assert(t == q("10/11"), "a telescoping sum")
     assert(a < q("1/2") && q("-1/2") < a && a <= a && c > zero() && a != c, "order")
     assert(a.compare(q("2/6")) == 0 && q("-7/2").abs() == q("7/2") && q("-7/2").sign() == -1 && zero().sign() == 0, "compare, abs and sign")
-    let mut m = Map[Rational, int]()
+    let mut m = [Rational, int]{}
     m[q("2/4")] = 1
     assert(m.get(q("1/2")) == Some(1), "equal numbers are one key")
 }
@@ -283,7 +283,7 @@ fn mix(x: u64, s: string) -> u64 {
 }
 
 @test fn agrees_with_python() {
-    let mut edges = List[Rational]()
+    let mut edges = [Rational][]
     for i in 0..edge_values.len() { edges.push(q(edge_values[i])) }
     let mut sum: u64 = 0xcbf29ce484222325
     let mut count: size = 0

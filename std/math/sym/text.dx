@@ -78,9 +78,9 @@ fn str_mul(e: Expr) -> string {
     let (c0, rest) = split_coeff(e)
     let sign = if c0.sign() < 0 { "-" } else { "" }
     let c = c0.abs()
-    let mut a = List[string]()
-    let mut b = List[string]()
-    let mut items = List[Expr]()
+    let mut a = [string][]
+    let mut b = [string][]
+    let mut items = [Expr][]
     if c != q(1) { items.push(num(c)) }
     for f in factors(rest) { items.push(f.copy()) }
     for it in items {
@@ -120,7 +120,7 @@ pub fn (e: Expr) latex() -> string { return tex(e) }
 /// Jupyter kernel call it for a shown value, as they call a chart's
 /// (docs/plotting.md, step 4), and show its text beside it.
 pub fn (e: Expr) mime_bundle() -> Map[string, string] {
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     m.insert("text/latex", "$$" + tex(e) + "$$")
     return m
 }
@@ -274,8 +274,8 @@ fn tex_mul(e: Expr) -> string {
 fn tex_mul_body(e: Expr) -> string {
     let fs = if is_mul(e) { parts(e) } else { factors(e) }
     // SymPy's fraction(exact=True): numerators and denominators.
-    let mut top = List[Expr]()
-    let mut bottom = List[Expr]()
+    let mut top = [Expr][]
+    let mut bottom = [Expr][]
     for f in fs {
         match f.node {
             Num(r) => {
@@ -360,7 +360,7 @@ fn func_named(name: string) -> Func? {
 /// The terms of a sum, each the list of its factors, not yet
 /// multiplied: term (('+' | '-') term)*.
 fn (p: mut Parser) terms() -> List[List[Expr]]! {
-    let mut ts = List[List[Expr]]()
+    let mut ts = [List[Expr]][]
     ts.push(p.factors(false)?)
     while true {
         if p.eat("+") {
@@ -383,7 +383,7 @@ fn product(fs: []Expr) -> Expr {
 /// once, and the terms added at once.
 fn (p: mut Parser) expr() -> Expr! {
     let ts = p.terms()?
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     for fs in ts { v.push(product(fs[..])) }
     if v.len() == 1 { return Ok(v[0].copy()) }
     return Ok(make_add(v[..]))
@@ -405,7 +405,7 @@ fn (p: mut Parser) factors(minus: bool) -> List[Expr]! {
             break
         }
     }
-    let mut fs = List[Expr]()
+    let mut fs = [Expr][]
     if negative { fs.push(numi(-1)) }
     fs.push(p.power()?)
     while true {

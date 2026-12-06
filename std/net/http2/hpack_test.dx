@@ -7,7 +7,7 @@ fn field(name: string, value: string) -> Field {
 }
 
 fn show(fields: List[Field]) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields { parts.push(f.name + "=" + f.value + if f.sensitive { "!" } else { "" }) }
     return strings.join(parts, "&")
 }
@@ -217,7 +217,7 @@ fn bytes(digits: string) -> string {
         "x-long",
     ]
     for round in 0..300 {
-        let mut fields = List[Field]()
+        let mut fields = [Field][]
         for _ in 0..r.between(1, 12) {
             let name = names[r.below(10) as size]
             let mut value = ""

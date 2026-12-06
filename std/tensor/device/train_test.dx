@@ -52,7 +52,7 @@ fn values() -> List[tensor.Tensor[f32]] {
 }
 
 // n f32s between 0.25 and 1.25.
-fn positive(n: size, seed: u64) -> List[f32] {
+fn positive(n: int, seed: u64) -> List[f32] {
     let mut s = seed
     let mut out = List[f32].with_capacity(n)
     for _ in 0..n {
@@ -88,10 +88,10 @@ fn positive(n: size, seed: u64) -> List[f32] {
 
 // A dataset made here: n points of the square [-1, 1]², each of class
 // 0 within 0.6 of the centre, else 1 on the right and 2 on the left.
-fn points(n: size) -> (tensor.Tensor[f32], List[size]) {
+fn points(n: int) -> (tensor.Tensor[f32], List[int]) {
     let xy = noise(2 * n, 7)
     let mut xs = List[f32].with_capacity(2 * n)
-    let mut labels = List[size].with_capacity(n)
+    let mut labels = List[int].with_capacity(n)
     for i in 0..n {
         let x = xy[2 * i] / 10.0
         let y = xy[2 * i + 1] / 10.0
@@ -104,7 +104,7 @@ fn points(n: size) -> (tensor.Tensor[f32], List[size]) {
 
 // The weights of a perceptron of 2 inputs, a hidden layer of width
 // and 3 classes: w1 [2, width], b1 [width], w2 [width, 3], b2 [3].
-fn weights(width: size) -> List[tensor.Tensor[f32]] {
+fn weights(width: int) -> List[tensor.Tensor[f32]] {
     let mut l = List[tensor.Tensor[f32]]()
     l.push(random([2, width], 31) * 0.1)
     l.push(tensor.zeros[f32]([width]))
@@ -115,7 +115,7 @@ fn weights(width: size) -> List[tensor.Tensor[f32]] {
 
 // The loss of one step: the cross entropy of the perceptron's logits
 // on the batch x.
-fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels: []size) -> grad.Var {
+fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels: []int) -> grad.Var {
     let h = g.relu(g.add_rows(g.matmul(x, p[0]), p[1]))
     return g.cross_entropy(g.add_rows(g.matmul(h, p[2]), p[3]), labels)
 }
@@ -123,7 +123,7 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
 @test fn a_perceptron_trains_to_the_processors_losses() -> ()! {
     let (xs, labels) = points(64)
     let ws = weights(16)
-    let steps: size = 40
+    let steps: int = 40
     let mut want = List[f32]()
     let mut h = grad.host[f32]()
     let mut hp = List[grad.Var]()
@@ -158,7 +158,7 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
             g.step_sgd(1.0)?
         }
         for j in 0..4 {
-            let k = j as size
+            let k = j as int
             near(f"{dev.name()}: weights {k} after training", g.value(p[k]).to_host()?, h.value(hp[k]).copy(), 1e-3)
         }
     }

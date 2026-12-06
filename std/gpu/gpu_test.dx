@@ -228,12 +228,12 @@ fn message[T](r: T!) -> string {
 // ---------------------------------------------------------------------
 // Kernels, on gpu.cpu()
 
-@kernel fn scale(i: size, k: i32, xs: []i32, ys: mut []i32) {
+@kernel fn scale(i: int, k: i32, xs: []i32, ys: mut []i32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = k * xs[i]
 }
 
-@kernel fn atomics(i: size, xs: mut []u32, ys: mut []i32) {
+@kernel fn atomics(i: int, xs: mut []u32, ys: mut []i32) {
     if i != 0 { return }
     discard atomic_add(&xs, 0, 5)
     discard atomic_sub(&xs, 1, 1)
@@ -315,7 +315,7 @@ fn message[T](r: T!) -> string {
     return Ok
 }
 
-@kernel fn quick(i: size, xs: []f64, ys: mut []f64) {
+@kernel fn quick(i: int, xs: []f64, ys: mut []f64) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = fast_div(xs[i], 3.0) + fast_sqrt(xs[i]) - xs[i] / 3.0
 }
@@ -340,7 +340,7 @@ fn message[T](r: T!) -> string {
     return Ok
 }
 
-@kernel fn halve(i: size, xs: []f32, ys: mut []f32) {
+@kernel fn halve(i: int, xs: []f32, ys: mut []f32) {
     if i >= xs.len() || i >= ys.len() { return }
     ys[i] = xs[i] / 2.0
 }
@@ -360,7 +360,7 @@ fn message[T](r: T!) -> string {
     return Ok
 }
 
-@kernel fn mul_add(i: size, xs: []f32, ys: []f32, zs: []f32, out: mut []f32) {
+@kernel fn mul_add(i: int, xs: []f32, ys: []f32, zs: []f32, out: mut []f32) {
     if i >= out.len() { return }
     out[i] = xs[i] * ys[i] + zs[i]
 }

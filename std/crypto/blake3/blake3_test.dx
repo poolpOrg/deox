@@ -328,7 +328,7 @@ fn pull[R: io.Reader](r: mut R, n: size) -> Result[string, io.Error] {
 
 @test fn arrays_in_and_out_and_the_descriptor() {
     let data = input(2 * chunk_size + 70)
-    let mut raw = List[u8]()
+    let mut raw = [u8][]
     for i in 0..data.len() { raw.push(data[i]) }
     let mut n: size = 0
     while n <= data.len() {

@@ -34,7 +34,7 @@ fn p256_key() -> pkey.Key {
 }
 
 fn h3() -> List[string] {
-    let mut l = List[string]()
+    let mut l = [string][]
     l.push("h3")
     return l
 }
@@ -63,7 +63,7 @@ fn client_for(p: Pki, name: string) -> Handshake {
 }
 
 fn server_for(p: Pki, alpn: List[string]) -> Handshake {
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     chain.push(p.leaf.copy())
     let config = ServerConfig{ chain: chain, key: p.key.clone(), alpn: alpn.copy(), params: server_params() }
     return server_handshake(config) or panic("the server")
@@ -187,7 +187,7 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
     roots.add(p.root)
     let mut config = client_config("www.example.test", h3(), client_params())
     config.roots = roots
-    config.suites = List[u16]()
+    config.suites = [u16][]
     config.suites.push(suite)
     config.x25519_share = x25519_share
     let mut c = client_handshake(config) or panic("the client")
@@ -216,7 +216,7 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
     roots.add(p.root)
     let mut config = client_config("www.example.test", h3(), client_params())
     config.roots = roots
-    config.suites = List[u16]()
+    config.suites = [u16][]
     config.suites.push(0x1304)
     let (at_c, code) = refused(client_handshake(config) or panic("the client"), server_for(p, h3()), keep)
     assert(!at_c && code == crypto_error(handshake_failure), f"no suite in common: {code_name(code)}")
@@ -226,7 +226,7 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
     let p = pki(p256_key(), "www.example.test", 30)
     let mut c = client_for(p, "www.example.test")
     let mut s = server_for(p, h3())
-    let mut flights = List[Event]()
+    let mut flights = [Event][]
     let hello = match c.poll() {
         Some(ev) => match ev {
             Send(level, data) => {
@@ -319,11 +319,11 @@ fn refused(c: own Handshake, s: own Handshake, tamper: fn(Level, string) -> stri
 
 @test fn no_application_protocol_in_common_is_refused() {
     let p = pki(p256_key(), "www.example.test", 30)
-    let mut other = List[string]()
+    let mut other = [string][]
     other.push("hq-interop")
     let (at_c, code) = refused(client_for(p, "www.example.test"), server_for(p, other), keep)
     assert(!at_c && code == crypto_error(no_application_protocol), f"no ALPN in common: {code_name(code)}")
-    match client_handshake(client_config("www.example.test", List[string](), client_params())) {
+    match client_handshake(client_config("www.example.test", [string][], client_params())) {
         Ok(_)  => assert(false, "a client that offers no protocol")
         Err(e) => assert(e.code == crypto_error(internal_alert), e.message())
     }
@@ -331,7 +331,7 @@ fn refused(c: own Handshake, s: own Handshake, tamper: fn(Level, string) -> stri
 
 // The messages of a flight, each with its header.
 fn messages(flight: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut at: size = 0
     while at + 4 <= flight.len() {
         let n = (flight[at + 1] as size << 16) | (flight[at + 2] as size << 8) | flight[at + 3] as size

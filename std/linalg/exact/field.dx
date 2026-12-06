@@ -37,7 +37,7 @@ pub fn det[T: field + equatable + copyable + formattable](a: Matrix[T]) -> T {
     return if negate { -d } else { d }
 }
 
-fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols: size, a: size, b: size) {
+fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols: int, a: int, b: int) {
     for j in 0..cols {
         let t = m[a * cols + j].copy()
         m[a * cols + j] = m[b * cols + j].copy()
@@ -50,12 +50,12 @@ fn swap_rows[T: ring + equatable + copyable + formattable](m: mut List[T], cols:
 /// column, and each row's lies right of the row above's. Gauss and
 /// Jordan's elimination, the first entry not zero in a column its
 /// pivot. The form is unique, so it is SymPy's rref's.
-pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Matrix[T], List[size]) {
+pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Matrix[T], List[int]) {
     let nr = a.nr
     let nc = a.nc
     let mut m = a.es.copy()
-    let mut pivots = List[size]()
-    let mut r: size = 0
+    let mut pivots = List[int]()
+    let mut r: int = 0
     for c in 0..nc {
         if r == nr { break }
         let mut p = r
@@ -85,7 +85,7 @@ pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -> (Mat
 }
 
 /// The rank: the number of pivots of the reduced row echelon form.
-pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -> size {
+pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -> int {
     let (_, pivots) = rref(a)
     return pivots.len()
 }
@@ -98,7 +98,7 @@ pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -> size
 pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) -> List[Matrix[T]] {
     let (r, pivots) = rref(a)
     let mut out = List[Matrix[T]]()
-    let mut next: size = 0
+    let mut next: int = 0
     for f in 0..a.nc {
         if next < pivots.len() && pivots[next] == f {
             next += 1
