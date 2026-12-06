@@ -38,6 +38,19 @@ that makes the promise is restricted.
   allowed, which is what a lock-free queue to the rest of the program
   is built on.
 
+A closure counts against the function it is written in, called there
+or lent to what calls it, `xs.sort(fn(a, b) => a < b)`. One handed
+over does not: written as the argument of an `own fn` parameter, it
+belongs to the function that takes it, which may only store it if it
+is to keep an effect itself.
+
+```dx fragment
+@noblock
+fn (p: Page) update(m: Msg) -> Cmd {
+    return task(fn() => Loaded(r: fetch(p.url)))  // waits later, in the task
+}
+```
+
 Within a package effects are inferred from the bodies; across packages
 only what is written counts, so a `pub` function's effects are part of
 its API. `deox check -why noalloc PATH NAME` prints everything in a
@@ -89,9 +102,9 @@ fn main() {
     let mut f = Biquad{ b0: 0.5, b1: 0.5, b2: 0.0, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
     let mut buf: [6]f32 = [1.0, 1.0, 0.0, 0.0, 2.0, 2.0]
     f.run(&buf[..])
-    print(f"{buf}")
+    println(f"{buf}")
     let data: [4]u8 = [200, 100, 50, 25]
-    print(f"{checksum(data[..])}")
+    println(f"{checksum(data[..])}")
 }
 ```
 
@@ -128,7 +141,7 @@ An operator that can overflow under `@nopanic`:
 @nopanic
 fn total(a: i32, b: i32) -> i32 => a + b
 
-fn main() => print(f"{total(1, 2)}")
+fn main() => println(f"{total(1, 2)}")
 ```
 
 ```text error
@@ -139,7 +152,7 @@ code/effects_overflow.dx:2:38: total is @nopanic, but it computes a + b, which m
 A `print`, through another function, under `@noblock`:
 
 ```dx fails=code/effects_print.dx
-fn report(n: int) => print(f"{n}")
+fn report(n: int) => println(f"{n}")
 
 @noblock
 fn tick(n: int) => report(n)
@@ -148,6 +161,6 @@ fn main() => tick(1)
 ```
 
 ```text error
-code/effects_print.dx:1:27: tick is @noblock, but it calls report (line 4), which calls print, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock; see docs/chapters/effects.md
+code/effects_print.dx:1:29: tick is @noblock, but it calls report (line 4), which calls println, a builtin that is not declared @noblock; use what the runtime declares @noblock, or remove @noblock; see docs/chapters/effects.md
 1 error(s)
 ```

@@ -52,7 +52,7 @@ let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]     // an array literal adapts
 let b = Simd[f32, 4].splat(0.5)
 let c = a * b + a                              // lane by lane, two roundings
 let x = c[2]                                   // a lane, as an array's element
-print(f"{c}")                                  // [1.5, 3, 4.5, 6]
+println(f"{c}")                                  // [1.5, 3, 4.5, 6]
 ```
 
 - **Lanes.** `T` is a fixed-width number: `i8` to `i64`, `u8` to `u64`,

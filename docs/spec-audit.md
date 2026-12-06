@@ -89,7 +89,7 @@ code.
    is false. (SPEC §11.2)
 3. **Use after free through `defer`.** The deferred statement is
    checked where it is written and nothing stops a later move:
-   `let s = ...; defer print(s); take(s)` compiles, and the defer reads
+   `let s = ...; defer println(s); take(s)` compiles, and the defer reads
    the string `take` dropped. (SPEC §11.14)
 4. **Frames larger than the stack margin.** The prologue tests the
    frame address against the limit plus `DX_STACK_MARGIN` (64 KiB) and
