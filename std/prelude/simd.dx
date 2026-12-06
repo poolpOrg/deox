@@ -20,12 +20,12 @@
 /// unsigned integers of their width, and `Simd[f32, 4].from_bits(u)`
 /// the floats back.
 @builtin @shareable @copyable
-pub struct Simd[T, N: size] { }
+pub struct Simd[T, N: int] { }
 
 /// One bool per lane of a Simd[T, N], what a lane comparison gives and
 /// what choose takes: `a.lt(b).choose(a, b)` is the lesser of each pair.
 @builtin @shareable @copyable
-pub struct Mask[T, N: size] { }
+pub struct Mask[T, N: int] { }
 
 /// A vector with every lane x.
 @noalloc @nopanic @noblock @builtin pub fn Simd[T, N].splat(x: T) -> Simd[T, N]
@@ -33,11 +33,11 @@ pub struct Mask[T, N: size] { }
 /// The N elements of xs from i, xs[i..i + N], as a vector: one bounds
 /// check for all of them, `i + N <= xs.len()`, which goes where the
 /// source proves it, as for an index. An array is borrowed as a slice.
-@noalloc @noblock @builtin pub fn Simd[T, N].load(xs: []T, i: size) -> Simd[T, N]
+@noalloc @noblock @builtin pub fn Simd[T, N].load(xs: []T, i: int) -> Simd[T, N]
 /// Writes the lanes to ys[i..i + N], with one bounds check, as load
 /// reads them: `v.store(&ys, i)`, or `v.store(&arr[..], i)` for an
 /// array or a List.
-@noalloc @noblock @builtin pub fn (v: Simd[T, N]) store(ys: mut []T, i: size)
+@noalloc @noblock @builtin pub fn (v: Simd[T, N]) store(ys: mut []T, i: int)
 
 /// Lane by lane a + b: what `a + b` calls. An integer lane that
 /// overflows traps.
@@ -157,11 +157,11 @@ pub struct Mask[T, N: size] { }
 /// Whether every lane is set.
 @noalloc @noblock @builtin pub fn (m: Mask[T, N]) all() -> bool
 /// The number of lanes set.
-@noalloc @noblock @builtin pub fn (m: Mask[T, N]) count() -> size
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) count() -> int
 /// A bit per lane, lane 0 the lowest.
 @noalloc @noblock @builtin pub fn (m: Mask[T, N]) bits() -> u64
 /// The lowest lane set, or None.
-@noalloc @noblock @builtin pub fn (m: Mask[T, N]) first() -> Option[size]
+@noalloc @noblock @builtin pub fn (m: Mask[T, N]) first() -> Option[int]
 /// Lane by lane m & n: what `m & n` calls.
 @noalloc @noblock @builtin pub fn (m: Mask[T, N]) bitand(n: Mask[T, N]) -> Mask[T, N]
 /// Lane by lane m | n: what `m | n` calls.

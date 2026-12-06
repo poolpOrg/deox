@@ -39,7 +39,7 @@
 // 0, c, d, g and h in cdgh's, with wk's lanes 0 and 1.
 fn sha256_two(cdgh: Simd[u32, 4], abef: Simd[u32, 4], wk: Simd[u32, 4]) -> Simd[u32, 4] {
     let mut s: [8]u32 = [abef[3], abef[2], cdgh[3], cdgh[2], abef[1], abef[0], cdgh[1], cdgh[0]]
-    for i in 0 as size..2 {
+    for i in 0 as int..2 {
         let t = add(add(add(s[7], big1(s[4])), ch(s[4], s[5], s[6])), wk[i])
         let a = add(add(t, big0(s[0])), maj(s[0], s[1], s[2]))
         s = [a, s[0], s[1], s[2], add(s[3], t), s[4], s[5], s[6]]
@@ -69,7 +69,7 @@ fn sha256_two(cdgh: Simd[u32, 4], abef: Simd[u32, 4], wk: Simd[u32, 4]) -> Simd[
 // to the first.
 fn sha1_four(group: u8, abcd: Simd[u32, 4], we: Simd[u32, 4]) -> Simd[u32, 4] {
     let mut s: [5]u32 = [abcd[3], abcd[2], abcd[1], abcd[0], 0]
-    for i in 0 as size..4 {
+    for i in 0 as int..4 {
         let a = add(add(add(add(sha1f(group, s[1], s[2], s[3]), rotl(s[0], 5)), we[3 - i]), s[4]), sha1k(group))
         s = [a, s[0], rotl(s[1], 30), s[2], s[3]]
     }
@@ -102,7 +102,7 @@ fn sha1_four(group: u8, abcd: Simd[u32, 4], we: Simd[u32, 4]) -> Simd[u32, 4] {
 // and 0, c, d, g and h in cdgh's, with wk's lanes 0 and 1.
 fn sha512_two(cdgh: Simd[u64, 4], abef: Simd[u64, 4], wk: Simd[u64, 2]) -> Simd[u64, 4] {
     let mut s: [8]u64 = [abef[3], abef[2], cdgh[3], cdgh[2], abef[1], abef[0], cdgh[1], cdgh[0]]
-    for i in 0 as size..2 {
+    for i in 0 as int..2 {
         let ch = (s[4] & s[5]) ^ (~s[4] & s[6])
         let maj = (s[0] & s[1]) ^ (s[0] & s[2]) ^ (s[1] & s[2])
         let t = add64(add64(add64(s[7], big1_64(s[4])), ch), wk[i])

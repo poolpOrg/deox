@@ -57,7 +57,7 @@
 pub enum Error {
     /// What is wrong, at a line and a column of the grammar, counted
     /// from 1 in bytes: msg says what and how to fix it.
-    Grammar(line: size, col: size, msg: string)
+    Grammar(line: int, col: int, msg: string)
     /// The field at path, "rest[1].op" from the node decoded, or ""
     /// for that node, is not what the tree gives: msg says why, and
     /// what to change.
@@ -78,11 +78,11 @@ pub enum ParseError {
     /// column; what would have continued the parse there, as written in
     /// the grammar; and what was there instead, quoted, or "the end of
     /// the input".
-    Syntax(at: size, line: size, col: size, expected: List[string], found: string)
+    Syntax(at: int, line: int, col: int, expected: List[string], found: string)
     /// The parse called rules more than limit deep, at byte at.
-    TooDeep(at: size, limit: size)
+    TooDeep(at: int, limit: int)
     /// The parse ran more than limit steps, at byte at.
-    TooLong(at: size, limit: size)
+    TooLong(at: int, limit: int)
 }
 
 /// The error as one line: "peg: LINE:COL: expected A, B or C, found X".
@@ -109,10 +109,10 @@ fn one_of(xs: List[string]) -> string {
 /// How deep parentheses and stacked repetitions may nest in a grammar.
 /// The grammar's parser and compiler recurse once per level, and this
 /// keeps them to a fraction of a task's stack.
-pub let max_nesting: size = 64
+pub let max_nesting: int = 64
 
 /// How deep a parse may call rules, unless parse is given another limit.
-pub let default_depth: size = 10000
+pub let default_depth: int = 10000
 
 // ---------------------------------------------------------------------
 // The grammar's tree
@@ -121,16 +121,16 @@ enum Expr {
     Lit(text: string, desc: string)
     Set(bits: List[bool], desc: string)
     Any
-    Ref(name: string, at: size)
+    Ref(name: string, at: int)
     Seq(items: List[ref Expr])
     Choice(alts: List[ref Expr])
     // op is '*', '+' or '?'; at is where the operator is written.
-    Rep(inner: ref Expr, op: u8, at: size)
+    Rep(inner: ref Expr, op: u8, at: int)
     Pred(inner: ref Expr, not: bool)
-    Label(name: string, inner: ref Expr, at: size)
+    Label(name: string, inner: ref Expr, at: int)
     // %prec(operand; level; level...): binary operators by precedence,
     // the loosest level first.
-    Prec(operand: ref Expr, levels: List[Level], at: size)
+    Prec(operand: ref Expr, levels: List[Level], at: int)
 }
 
 // One level of a %prec: its operators, in the order they are tried,
@@ -138,24 +138,24 @@ enum Expr {
 struct Level {
     right: bool
     ops: List[ref Expr]
-    ats: List[size]
+    ats: List[int]
 }
 
 struct Rule {
     name: string
-    at: size
+    at: int
     body: ref Expr
 }
 
 struct Parser {
     src: string
-    pos: size
-    depth: size
+    pos: int
+    depth: int
 }
 
-fn line_col(src: string, at: size) -> (size, size) {
-    let mut line: size = 1
-    let mut start: size = 0
+fn line_col(src: string, at: int) -> (int, int) {
+    let mut line: int = 1
+    let mut start: int = 0
     for i in 0..at {
         if i < src.len() && src[i] == '\n' {
             line += 1
@@ -166,12 +166,12 @@ fn line_col(src: string, at: size) -> (size, size) {
 }
 
 // pos_text is "L:C" for a byte of the grammar.
-fn pos_text(src: string, at: size) -> string {
+fn pos_text(src: string, at: int) -> string {
     let (l, c) = line_col(src, at)
     return f"{l}:{c}"
 }
 
-fn fail[T](src: string, at: size, msg: string) -> T! {
+fn fail[T](src: string, at: int, msg: string) -> T! {
     let (l, c) = line_col(src, at)
     return Err(Grammar(line: l, col: c, msg: msg.copy()))
 }
@@ -226,7 +226,7 @@ fn (p: mut Parser) rule_starts() -> bool {
     return yes
 }
 
-fn (p: mut Parser) enter(at: size) -> ()! {
+fn (p: mut Parser) enter(at: int) -> ()! {
     if p.depth >= max_nesting { return fail(p.src, at, f"the grammar nests deeper than {max_nesting} at {pos_text(p.src, at)}; move the inner part into a rule of its own") }
     p.depth += 1
     return Ok
@@ -309,7 +309,7 @@ fn (p: mut Parser) class() -> ref Expr! {
             hi = if d == '\\' { p.escape(true)? } else { d }
             if hi < lo { return fail(p.src, dash, f"the range at {pos_text(p.src, dash)} is out of order; write the smaller byte first") }
         }
-        for b in lo as size..=hi as size { bits[b] = true }
+        for b in lo as int..=hi as int { bits[b] = true }
     }
     if negate {
         for b in 0..bits.len() { bits[b] = !bits[b] }
@@ -366,7 +366,7 @@ fn (p: mut Parser) prec() -> ref Expr! {
             if k == "right" && p.peek() != ':' { right = true } else { p.pos = lat }
         }
         let mut ops = [ref Expr][]
-        let mut ats = [size][]
+        let mut ats = [int][]
         loop {
             p.skip()
             let c = p.peek()
@@ -411,7 +411,7 @@ fn (p: mut Parser) item() -> ref Expr! {
         p.skip()
     }
     let mut e = p.primary()?
-    let mut stacked: size = 0
+    let mut stacked: int = 0
     loop {
         let c = p.peek()
         if c != '*' && c != '+' && c != '?' { break }
@@ -494,14 +494,14 @@ fn rule_index(rules: List[Rule], name: string) -> int {
     return -1
 }
 
-fn distance(a: string, b: string) -> size {
-    let mut prev = [size][]
+fn distance(a: string, b: string) -> int {
+    let mut prev = [int][]
     for j in 0..=b.len() { prev.push(j) }
     for i in 1..=a.len() {
-        let mut cur = [size][]
+        let mut cur = [int][]
         cur.push(i)
         for j in 1..=b.len() {
-            let cost: size = if a[i - 1] == b[j - 1] { 0 } else { 1 }
+            let cost: int = if a[i - 1] == b[j - 1] { 0 } else { 1 }
             let del = (prev.get(j) or 0) + 1
             let ins = (cur.get(j - 1) or 0) + 1
             let sub = (prev.get(j - 1) or 0) + cost
@@ -515,9 +515,9 @@ fn distance(a: string, b: string) -> size {
     return prev.get(b.len()) or 0
 }
 
-fn undefined(src: string, rules: List[Rule], name: string, at: size, caller: string) -> ()! {
+fn undefined(src: string, rules: List[Rule], name: string, at: int, caller: string) -> ()! {
     let mut best = ""
-    let mut best_d: size = 3
+    let mut best_d: int = 3
     for r in rules {
         let d = distance(name, r.name)
         if d < best_d {
@@ -554,7 +554,7 @@ fn nullable(rules: List[Rule], nul: List[bool], e: ref Expr) -> bool {
         Lit(text, _)        => text.len() == 0
         Set(_, _)           => false
         Any                 => false
-        Ref(name, _)        => nul.get(rule_index(rules, name) as size) or false
+        Ref(name, _)        => nul.get(rule_index(rules, name) as int) or false
         Seq(items)          => {
             let mut all = true
             for x in items {
@@ -618,14 +618,14 @@ fn check_reps(src: string, rules: List[Rule], nul: List[bool], e: ref Expr) -> (
 // A %prec whose operand or an operator can match nothing would loop
 // forever, and an operator that another one before it starts, or that
 // two levels give, would never be reached.
-fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr, levels: List[Level], at: size) -> ()! {
+fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr, levels: List[Level], at: int) -> ()! {
     if nullable(rules, nul, operand) {
         return fail(src, at, f"the operand of the %prec at {pos_text(src, at)} can match nothing, so its operators could repeat forever; make it consume input")
     }
     // The literal operators met so far, as text and as written.
     let mut texts = [string][]
     let mut descs = [string][]
-    let mut ats = [size][]
+    let mut ats = [int][]
     for l in levels {
         let first = texts.len()
         for i in 0..l.ops.len() {
@@ -660,7 +660,7 @@ fn check_prec(src: string, rules: List[Rule], nul: List[bool], operand: ref Expr
 
 // The labels a sequence gives its children once each: its items',
 // through nested sequences and ?, not through a choice or a repetition.
-fn seq_labels(e: ref Expr, out: mut List[(string, size)]) {
+fn seq_labels(e: ref Expr, out: mut List[(string, int)]) {
     match e {
         Label(name, _, at) => out.push((name.copy(), at))
         Seq(items)         => { for x in items { seq_labels(x, &out) } }
@@ -672,7 +672,7 @@ fn seq_labels(e: ref Expr, out: mut List[(string, size)]) {
 fn check_labels(src: string, e: ref Expr) -> ()! {
     match e {
         Seq(items)               => {
-            let mut seen = [(string, size)][]
+            let mut seen = [(string, int)][]
             seq_labels(e, &seen)
             for i in 0..seen.len() {
                 let (name, at) = seen.get(i) or panic("label")
@@ -701,9 +701,9 @@ fn check_labels(src: string, e: ref Expr) -> ()! {
 }
 
 // The rules e can call before it has consumed anything.
-fn first_calls(rules: List[Rule], nul: List[bool], e: ref Expr, out: mut List[size]) {
+fn first_calls(rules: List[Rule], nul: List[bool], e: ref Expr, out: mut List[int]) {
     match e {
-        Ref(name, _)        => out.push(rule_index(rules, name) as size)
+        Ref(name, _)        => out.push(rule_index(rules, name) as int)
         Seq(items)          => {
             for x in items {
                 first_calls(rules, nul, x, &out)
@@ -720,9 +720,9 @@ fn first_calls(rules: List[Rule], nul: List[bool], e: ref Expr, out: mut List[si
 }
 
 fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> ()! {
-    let mut firsts = [List[size]][]
+    let mut firsts = [List[int]][]
     for r in rules {
-        let mut out = [size][]
+        let mut out = [int][]
         first_calls(rules, nul, r.body, &out)
         firsts.push(out)
     }
@@ -730,10 +730,10 @@ fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> ()! 
         // A search for a path from start back to start; from[i] is the
         // rule the search reached i from, or -1.
         let mut from = List.filled(rules.len(), -1)
-        let mut work = [size][]
+        let mut work = [int][]
         work.push(start)
         let mut found = false
-        let mut last: size = 0
+        let mut last: int = 0
         while let Some(i) = work.pop() {
             for j in firsts.get(i) or panic("firsts") {
                 if j == start {
@@ -749,11 +749,11 @@ fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> ()! 
             if found { break }
         }
         if found {
-            let mut path = [size][]
+            let mut path = [int][]
             let mut k = last
             while k != start {
                 path.push(k)
-                k = from[k] as size
+                k = from[k] as int
             }
             path.reverse()
             let r = rules.get(start) or panic("rule")
@@ -775,9 +775,9 @@ fn check_left_recursion(src: string, rules: List[Rule], nul: List[bool]) -> ()! 
 enum Inst {
     // A literal, a class (an index into sets) and any byte, each with
     // what it is called in an error (an index into descs).
-    Str(text: string, desc: size)
-    Set(set: size, desc: size)
-    Any(desc: size)
+    Str(text: string, desc: int)
+    Set(set: int, desc: int)
+    Any(desc: int)
     // Push a backtrack entry that resumes at alt.
     Choice(alt: int)
     // Pop the entry and jump.
@@ -790,7 +790,7 @@ enum Inst {
     // instead, or -1.
     FailTwice(desc: int)
     Fail
-    Call(rule: size)
+    Call(rule: int)
     Ret
     // Inside a look-ahead: failures there say nothing of what was expected.
     Quiet
@@ -831,7 +831,7 @@ struct Compiler {
     // instruction of each routine of a %prec level, numbered from the
     // number of rules.
     rule: int
-    nrules: size
+    nrules: int
     levels: List[int]
 }
 
@@ -844,7 +844,7 @@ fn (c: Compiler) here() -> int {
     return c.insts.len() as int
 }
 
-fn (c: mut Compiler) desc(d: string) -> size {
+fn (c: mut Compiler) desc(d: string) -> int {
     for i in 0..c.descs.len() {
         if (c.descs.get(i) or "") == d { return i }
     }
@@ -861,13 +861,13 @@ fn (c: mut Compiler) label(name: string) -> int {
 }
 
 fn (c: mut Compiler) call(rules: List[Rule], r: int, label: int) {
-    let silent = (rules.get(r as size) or panic("rule")).name[0] == '_'
+    let silent = (rules.get(r as int) or panic("rule")).name[0] == '_'
     if silent && label < 0 {
-        discard c.emit(Call(rule: r as size))
+        discard c.emit(Call(rule: r as int))
         return
     }
     discard c.emit(Open(rule: r, label: label))
-    discard c.emit(Call(rule: r as size))
+    discard c.emit(Call(rule: r as int))
     discard c.emit(Close)
 }
 
@@ -925,18 +925,18 @@ fn (c: mut Compiler) compile_prec(rules: List[Rule], operand: ref Expr, levels: 
         discard c.emit(Close)
         if l.right {
             let cm = c.emit(Commit(to: 0))
-            c.insts[cm as size] = Commit(to: c.here())
+            c.insts[cm as int] = Commit(to: c.here())
         } else {
             discard c.emit(PartialCommit(to: body))
         }
-        c.insts[ch as size] = Choice(alt: c.here())
+        c.insts[ch as int] = Choice(alt: c.here())
         discard c.emit(Unmark)
         discard c.emit(Ret)
     }
-    c.insts[jump as size] = Jump(to: c.here())
+    c.insts[jump as int] = Jump(to: c.here())
 }
 
-fn (c: mut Compiler) prec_operand(rules: List[Rule], base: size, i: size, n: size, operand: ref Expr) {
+fn (c: mut Compiler) prec_operand(rules: List[Rule], base: int, i: int, n: int, operand: ref Expr) {
     if i + 1 < n {
         discard c.emit(Call(rule: base + i + 1))
     } else {
@@ -952,13 +952,13 @@ fn (c: mut Compiler) compile_choice(rules: List[Rule], alts: List[ref Expr]) {
             let ch = c.emit(Choice(alt: 0))
             c.compile(rules, x)
             commits.push(c.emit(Commit(to: 0)))
-            c.insts[ch as size] = Choice(alt: c.here())
+            c.insts[ch as int] = Choice(alt: c.here())
         } else {
             c.compile(rules, x)
         }
     }
     let end = c.here()
-    for j in commits { c.insts[j as size] = Commit(to: end) }
+    for j in commits { c.insts[j as int] = Commit(to: end) }
 }
 
 fn (c: mut Compiler) compile_rep(rules: List[Rule], inner: ref Expr, op: u8) {
@@ -967,8 +967,8 @@ fn (c: mut Compiler) compile_rep(rules: List[Rule], inner: ref Expr, op: u8) {
         let ch = c.emit(Choice(alt: 0))
         c.compile(rules, inner)
         let cm = c.emit(Commit(to: 0))
-        c.insts[ch as size] = Choice(alt: c.here())
-        c.insts[cm as size] = Commit(to: c.here())
+        c.insts[ch as int] = Choice(alt: c.here())
+        c.insts[cm as int] = Commit(to: c.here())
         return
     }
     if op == '+' { c.compile(rules, inner) }
@@ -977,7 +977,7 @@ fn (c: mut Compiler) compile_rep(rules: List[Rule], inner: ref Expr, op: u8) {
     let body = c.here()
     c.compile(rules, inner)
     discard c.emit(PartialCommit(to: body))
-    c.insts[ch as size] = Choice(alt: c.here())
+    c.insts[ch as int] = Choice(alt: c.here())
 }
 
 fn (c: mut Compiler) compile_pred(rules: List[Rule], inner: ref Expr, not: bool) {
@@ -991,14 +991,14 @@ fn (c: mut Compiler) compile_pred(rules: List[Rule], inner: ref Expr, not: bool)
             _   => -1
         }
         discard c.emit(FailTwice(desc: desc))
-        c.insts[ch as size] = Choice(alt: c.here())
+        c.insts[ch as int] = Choice(alt: c.here())
         return
     }
     // Choice L1; Quiet; e; BackCommit L2; L1: Fail; L2:
     let bc = c.emit(BackCommit(to: 0))
-    c.insts[ch as size] = Choice(alt: c.here())
+    c.insts[ch as int] = Choice(alt: c.here())
     discard c.emit(Fail)
-    c.insts[bc as size] = BackCommit(to: c.here())
+    c.insts[bc as int] = BackCommit(to: c.here())
 }
 
 fn (c: mut Compiler) compile_label(rules: List[Rule], name: string, inner: ref Expr) {
@@ -1036,7 +1036,7 @@ pub fn compile(grammar: string) -> Grammar! {
     discard c.emit(Quiet)
     discard c.emit(Any(desc: c.desc("any byte")))
     discard c.emit(FailTwice(desc: c.desc("the end of the input") as int))
-    c.insts[ch as size] = Choice(alt: c.here())
+    c.insts[ch as int] = Choice(alt: c.here())
     discard c.emit(End)
     let mut entry = [int][]
     for i in 0..rules.len() {
@@ -1073,11 +1073,11 @@ pub fn must(grammar: string) -> Grammar {
 // a max of many_times is any number more than one.
 struct Shape {
     label: string
-    min: size
-    max: size
+    min: int
+    max: int
 }
 
-let many_times: size = 2
+let many_times: int = 2
 
 fn find_shape(xs: List[Shape], label: string) -> int {
     for i in 0..xs.len() {
@@ -1086,7 +1086,7 @@ fn find_shape(xs: List[Shape], label: string) -> int {
     return -1
 }
 
-fn cap(n: size) -> size {
+fn cap(n: int) -> int {
     return if n > many_times { many_times } else { n }
 }
 
@@ -1098,16 +1098,16 @@ fn shape(rules: List[Rule], e: ref Expr, busy: mut List[bool], again: mut List[b
         Ref(name, _)        => {
             let i = rule_index(rules, name)
             if i < 0 { return [Shape][] }
-            let r = rules.get(i as size) or panic("rule")
+            let r = rules.get(i as int) or panic("rule")
             if r.name[0] != '_' { return [Shape][] }
-            if busy[i as size] {
-                again[i as size] = true
+            if busy[i as int] {
+                again[i as int] = true
                 return [Shape][]
             }
-            busy[i as size] = true
+            busy[i as int] = true
             let mut xs = shape(rules, r.body, &busy, &again)
-            busy[i as size] = false
-            if again[i as size] { xs = repeat(xs, false) }
+            busy[i as int] = false
+            if again[i as int] { xs = repeat(xs, false) }
             xs
         }
         Seq(items)          => {
@@ -1154,11 +1154,11 @@ fn both(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
         if i < 0 {
             out.push(y.copy())
         } else {
-            let (lo, hi) = match out.get(i as size) {
+            let (lo, hi) = match out.get(i as int) {
                 Some(x) => (x.min, x.max)
                 None    => (0, 0)
             }
-            out[i as size] = Shape{ label: y.label.copy(), min: cap(lo + y.min), max: cap(hi + y.max) }
+            out[i as int] = Shape{ label: y.label.copy(), min: cap(lo + y.min), max: cap(hi + y.max) }
         }
     }
     return out
@@ -1172,7 +1172,7 @@ fn either(xs: List[Shape], ys: List[Shape]) -> List[Shape] {
         if j < 0 {
             out.push(Shape{ label: x.label.copy(), min: 0, max: x.max })
         } else {
-            let y = ys.get(j as size) or panic("shape")
+            let y = ys.get(j as int) or panic("shape")
             let lo = if x.min < y.min { x.min } else { y.min }
             let hi = if x.max > y.max { x.max } else { y.max }
             out.push(Shape{ label: x.label.copy(), min: lo, max: hi })
@@ -1223,9 +1223,9 @@ struct Frame {
     ret: bool
     mark: bool
     pc: int
-    pos: size
-    log: size
-    quiet: size
+    pos: int
+    log: int
+    quiet: int
 }
 
 // A node opening or closing, in the order the parse made them; a
@@ -1234,22 +1234,22 @@ struct Event {
     open: bool
     rule: int
     label: int
-    pos: size
+    pos: int
     // For a Wrap, the log's length and the position at its Mark.
     from: int
-    start: size
+    start: int
 }
 
 struct Machine {
     stack: List[Frame]
     log: List[Event]
-    calls: size
-    quiet: size
-    far: size
-    expected: List[size]
+    calls: int
+    quiet: int
+    far: int
+    expected: List[int]
 }
 
-fn (m: mut Machine) expect(pos: size, desc: size) {
+fn (m: mut Machine) expect(pos: int, desc: int) {
     if m.quiet > 0 { return }
     if pos > m.far {
         m.far = pos
@@ -1259,7 +1259,7 @@ fn (m: mut Machine) expect(pos: size, desc: size) {
 }
 
 // Back to the latest backtrack entry: its pc, or -1 when there is none.
-fn (m: mut Machine) backtrack(pos: mut size) -> int {
+fn (m: mut Machine) backtrack(pos: mut int) -> int {
     while let Some(f) = m.stack.pop() {
         if f.ret {
             m.calls -= 1
@@ -1274,7 +1274,7 @@ fn (m: mut Machine) backtrack(pos: mut size) -> int {
     return -1
 }
 
-fn has_at(text: string, pos: size, lit: string) -> bool {
+fn has_at(text: string, pos: int, lit: string) -> bool {
     if pos + lit.len() > text.len() { return false }
     for i in 0..lit.len() {
         if text[pos + i] != lit[i] { return false }
@@ -1282,7 +1282,7 @@ fn has_at(text: string, pos: size, lit: string) -> bool {
     return true
 }
 
-fn quoted_at(text: string, pos: size) -> string {
+fn quoted_at(text: string, pos: int) -> string {
     if pos >= text.len() { return "the end of the input" }
     return quote(text[pos..pos + 1])
 }
@@ -1292,17 +1292,17 @@ fn quoted_at(text: string, pos: size) -> string {
 /// instructions, by default a thousand per byte of text and a hundred
 /// thousand more, so that any input gives a Tree or a ParseError in
 /// bounded time and memory.
-pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_steps: size = 0) -> Result[Tree, ParseError] {
+pub fn (g: Grammar) parse(text: string, max_depth: int = default_depth, max_steps: int = 0) -> Result[Tree, ParseError] {
     let budget = if max_steps > 0 { max_steps } else { 1000 * text.len() + 100000 }
-    let mut m = Machine{ stack: [Frame][], log: [Event][], calls: 0, quiet: 0, far: 0, expected: [size][] }
+    let mut m = Machine{ stack: [Frame][], log: [Event][], calls: 0, quiet: 0, far: 0, expected: [int][] }
     let mut pc: int = 0
-    let mut pos: size = 0
-    let mut steps: size = 0
+    let mut pos: int = 0
+    let mut steps: int = 0
     loop {
         steps += 1
         if steps > budget { return Err(TooLong(at: pos, limit: budget)) }
         let mut ok = true
-        match g.insts.get(pc as size) or End {
+        match g.insts.get(pc as int) or End {
             Str(lit, desc)    => {
                 if has_at(text, pos, lit) { pos += lit.len() } else {
                     m.expect(pos, desc)
@@ -1310,7 +1310,7 @@ pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_ste
                 }
             }
             Set(s, desc)      => {
-                if pos < text.len() && ((g.sets.get(s) or panic("set")).get(text[pos] as size) or false) { pos += 1 } else {
+                if pos < text.len() && ((g.sets.get(s) or panic("set")).get(text[pos] as int) or false) { pos += 1 } else {
                     m.expect(pos, desc)
                     ok = false
                 }
@@ -1345,7 +1345,7 @@ pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_ste
             FailTwice(desc)   => {
                 let f = m.stack.pop() or panic("peg: no entry")
                 m.quiet = f.quiet
-                if desc >= 0 { m.expect(f.pos, desc as size) }
+                if desc >= 0 { m.expect(f.pos, desc as int) }
                 ok = false
             }
             Fail              => ok = false
@@ -1401,9 +1401,9 @@ pub fn (g: Grammar) parse(text: string, max_depth: size = default_depth, max_ste
 struct Node {
     rule: int
     label: int
-    start: size
-    end: size
-    children: List[size]
+    start: int
+    end: int
+    children: List[int]
 }
 
 /// A successful parse. Nodes are numbered from 0, in the order they
@@ -1418,9 +1418,9 @@ pub struct Tree {
 
 fn (g: Grammar) tree(log: List[Event]) -> Tree {
     let mut nodes = [Node][]
-    let mut open = [size][]
+    let mut open = [int][]
     // The index in the log of the event that made each node.
-    let mut made = [size][]
+    let mut made = [int][]
     for k in 0..log.len() {
         let ev = log.get(k) or panic("peg: event")
         if ev.open && ev.from >= 0 {
@@ -1429,21 +1429,21 @@ fn (g: Grammar) tree(log: List[Event]) -> Tree {
             let parent = open.last() or panic("peg: a wrap outside a node")
             let n = nodes[parent].children.len()
             let mut cut = n
-            while cut > 0 && (made.get(nodes[parent].children[cut - 1]) or 0) >= ev.from as size { cut -= 1 }
-            let mut kids = [size][]
+            while cut > 0 && (made.get(nodes[parent].children[cut - 1]) or 0) >= ev.from as int { cut -= 1 }
+            let mut kids = [int][]
             for j in cut..n { kids.push(nodes[parent].children[j]) }
             nodes[parent].children.truncate(cut)
             let i = nodes.len()
             nodes[parent].children.push(i)
             nodes.push(Node{ rule: ev.rule, label: ev.label, start: ev.start, end: ev.pos, children: kids })
-            made.push(ev.from as size)
+            made.push(ev.from as int)
             continue
         }
         if ev.open {
             made.push(k)
             let i = nodes.len()
             if let Some(parent) = open.last() { nodes[parent].children.push(i) }
-            nodes.push(Node{ rule: ev.rule, label: ev.label, start: ev.pos, end: ev.pos, children: [size][] })
+            nodes.push(Node{ rule: ev.rule, label: ev.label, start: ev.pos, end: ev.pos, children: [int][] })
             open.push(i)
         } else {
             let i = open.pop() or panic("peg: close without open")
@@ -1454,49 +1454,49 @@ fn (g: Grammar) tree(log: List[Event]) -> Tree {
 }
 
 /// The root node: the start rule's.
-pub fn (t: Tree) root() -> size {
+pub fn (t: Tree) root() -> int {
     return 0
 }
 
 /// How many nodes the tree has.
-pub fn (t: Tree) len() -> size {
+pub fn (t: Tree) len() -> int {
     return t.nodes.len()
 }
 
 /// The name of the rule node n is, or "" for a labelled expression that
 /// is not a rule.
-pub fn (t: Tree) rule(n: size) -> string {
+pub fn (t: Tree) rule(n: int) -> string {
     let r = (t.nodes.get(n) or panic("peg: no such node")).rule
     if r < 0 { return "" }
-    return (t.rules.get(r as size) or "").copy()
+    return (t.rules.get(r as int) or "").copy()
 }
 
 /// The label node n was given, or "".
-pub fn (t: Tree) label(n: size) -> string {
+pub fn (t: Tree) label(n: int) -> string {
     let l = (t.nodes.get(n) or panic("peg: no such node")).label
     if l < 0 { return "" }
-    return (t.labels.get(l as size) or "").copy()
+    return (t.labels.get(l as int) or "").copy()
 }
 
 /// The bytes of the input node n spans, as offsets: start, end.
-pub fn (t: Tree) span(n: size) -> (size, size) {
+pub fn (t: Tree) span(n: int) -> (int, int) {
     let node = t.nodes.get(n) or panic("peg: no such node")
     return (node.start, node.end)
 }
 
 /// The text of the input node n spans. input is the text parsed.
-pub fn (t: Tree) text(n: size, input: string) -> string {
+pub fn (t: Tree) text(n: int, input: string) -> string {
     let (s, e) = t.span(n)
     return input[s..e].copy()
 }
 
 /// The children of node n, in the order they matched.
-pub fn (t: Tree) children(n: size) -> List[size] {
+pub fn (t: Tree) children(n: int) -> List[int] {
     return (t.nodes.get(n) or panic("peg: no such node")).children.copy()
 }
 
 /// The first child of node n with the label, if there is one.
-pub fn (t: Tree) child(n: size, label: string) -> size? {
+pub fn (t: Tree) child(n: int, label: string) -> int? {
     for c in (t.nodes.get(n) or panic("peg: no such node")).children {
         if t.label(c) == label { return Some(c) }
     }
@@ -1504,8 +1504,8 @@ pub fn (t: Tree) child(n: size, label: string) -> size? {
 }
 
 /// Every child of node n with the label, in order.
-pub fn (t: Tree) children_labelled(n: size, label: string) -> List[size] {
-    let mut out = [size][]
+pub fn (t: Tree) children_labelled(n: int, label: string) -> List[int] {
+    let mut out = [int][]
     for c in (t.nodes.get(n) or panic("peg: no such node")).children {
         if t.label(c) == label { out.push(c) }
     }
@@ -1517,7 +1517,7 @@ pub fn (t: Tree) children_labelled(n: size, label: string) -> List[size] {
 /// tests and for reading a grammar's output.
 pub fn (t: Tree) dump(input: string) -> string {
     let mut sb = ""
-    let mut work = [(size, size)][]
+    let mut work = [(int, int)][]
     work.push((0, 0))
     while let Some((n, depth)) = work.pop() {
         for _ in 0..depth { sb.push("  ") }
@@ -1554,8 +1554,8 @@ fn quote(s: string) -> string {
             sb.push("\\r")
         } else if c < 32 || c == 127 {
             sb.push("\\x")
-            sb.push_byte(digits[(c >> 4) as size])
-            sb.push_byte(digits[(c & 15) as size])
+            sb.push_byte(digits[(c >> 4) as int])
+            sb.push_byte(digits[(c & 15) as int])
         } else {
             sb.push_byte(c)
         }

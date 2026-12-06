@@ -92,7 +92,7 @@ fn clmul_model(a: u64, b: u64) -> Simd[u64, 2] {
 // A block of 16 bytes written in hex, as FIPS 197 writes them.
 fn block(h: string) -> Simd[u8, 16] {
     let mut b = [16]u8{}
-    for i in 0 as size..16 {
+    for i in 0 as int..16 {
         b[i] = (nibble(h[2 * i]) << 4) | nibble(h[2 * i + 1])
     }
     return b as Simd[u8, 16]
