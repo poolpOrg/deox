@@ -444,6 +444,13 @@ pub fn (b: Backend[T]) step(v: mut Tensor[T], d: Tensor[T], lr: T) -> ()! {
     return Ok(())
 }
 
+/// The square root of each element: on the host, a copy each way,
+/// until docs/tensors.md's step 25.
+pub fn (b: Backend[T]) sqrt(a: Tensor[T]) -> Tensor[T]! => Ok(b.upload(a.to_host()?.sqrt())?)
+
+/// x as an element, rounded to it.
+pub fn (b: Backend[T]) elem(x: float) -> T => x as T
+
 // On the host, with tensor.Tensor's and grad.Host's own.
 
 /// The hyperbolic tangent of each element: on the device, but an f64

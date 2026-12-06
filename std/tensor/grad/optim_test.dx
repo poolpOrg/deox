@@ -1,0 +1,236 @@
+// The optimisers against numbers worked from their formulas, three
+// steps each on a parameter of four elements whose loss is the sum of
+// its squares, so that its gradient is twice the parameter; momentum 0
+// against step_sgd; an optimiser on another tape; and a network that
+// learns XOR in fewer steps with each than with plain descent.
+
+import "math"
+import "math/random"
+import "tensor"
+
+// The parameter the worked numbers start from.
+fn start_f64() -> tensor.Tensor[f64] => tensor.from[f64]([1.0, -2.0, 0.5, 3.0], [4])
+
+fn start_f32() -> tensor.Tensor[f32] => tensor.from[f32]([1.0, -2.0, 0.5, 3.0], [4])
+
+// got against want, each element to a relative tol.
+fn near(what: string, got: []f64, want: []f64, tol: f64) {
+    assert(got.len() == want.len(), f"{what}: {got.len()} elements, want {want.len()}")
+    for i in 0..got.len() {
+        let scale = if math.abs(want[i] as float) > 1.0 { math.abs(want[i] as float) as f64 } else { 1.0 }
+        let diff = got[i] - want[i]
+        let off = if diff < 0.0 { -diff } else { diff }
+        assert(off <= tol * scale, f"{what}[{i}] is {got[i]}, want {want[i]}")
+    }
+}
+
+fn widen(xs: []f32) -> List[f64] {
+    let mut out = [f64][]
+    for x in xs { out.push(x as f64) }
+    return out
+}
+
+// v = 0.9 v + g, p -= 0.1 v, with g = 2p: after one step 0.8 p, and
+// the velocity after three is what the three gradients add up to.
+@test fn momentum_follows_its_formula() {
+    let want = [
+        0.06199999999999989,
+        -0.12399999999999978,
+        0.030999999999999944,
+        0.18599999999999994,
+    ]
+    let want_v = [3.9800000000000004, -7.960000000000001, 1.9900000000000002, 11.94]
+    let mut g = host[f64]()
+    let p = g.param(start_f64())
+    let mut opt = g.sgd(0.1, 0.9)
+    assert(opt.velocity_of(p) == None, "no velocity before a step")
+    let m = g.mark()
+    for step in 0..3 {
+        g.rewind(m)
+        let loss = g.sum(g.mul(p, p))
+        must(g.backward(loss))
+        must(opt.step(&g))
+        if step == 0 { near("one step", g.value(p).data(), [0.8, -1.6, 0.4, 2.4], 1e-15) }
+    }
+    near("momentum, f64", g.value(p).data(), want[..], 1e-15)
+    match opt.velocity_of(p) {
+        Some(v) => near("the velocity", v.data(), want_v[..], 1e-15)
+        None    => panic("no velocity after three steps")
+    }
+
+    let mut h = host[f32]()
+    let q = h.param(start_f32())
+    let mut o32 = h.sgd(0.1, 0.9)
+    let hm = h.mark()
+    for _ in 0..3 {
+        h.rewind(hm)
+        let loss = h.sum(h.mul(q, q))
+        must(h.backward(loss))
+        must(o32.step(&h))
+    }
+    near("momentum, f32", widen(h.value(q).data())[..], want[..], 1e-5)
+}
+
+// Kingma and Ba's Algorithm 1 with its defaults and a rate of 0.1.
+// The first step moves each element by the rate, whatever its
+// gradient's size: m_hat / sqrt(v_hat) is the gradient's sign.
+@test fn adam_follows_its_formula() {
+    let want = [0.7015862729460302, -1.700623392046465, 0.2048712525602996, 2.7003815234507473]
+    let want_m = [0.4840824458283584, -1.0260332972681399, 0.2132374845118333, 1.5680205415129573]
+    let want_v = [
+        0.00979140294695386,
+        0.043355973514732846,
+        0.002000216455059589,
+        0.1008966966921494,
+    ]
+    let mut g = host[f64]()
+    let p = g.param(start_f64())
+    let mut opt = g.adam(0.1)
+    assert(opt.steps() == 0 && opt.first_moment(p) == None, "nothing kept before a step")
+    let m = g.mark()
+    for step in 0..3 {
+        g.rewind(m)
+        let loss = g.sum(g.mul(p, p))
+        must(g.backward(loss))
+        must(opt.step(&g))
+        if step == 0 {
+            near("one step", g.value(p).data(), [
+                0.9000000005,
+                -1.90000000025,
+                0.400000001,
+                2.9000000001666666,
+            ], 1e-14)
+        }
+    }
+    assert(opt.steps() == 3, f"{opt.steps()} steps, want 3")
+    near("adam, f64", g.value(p).data(), want[..], 1e-14)
+    match opt.first_moment(p) {
+        Some(t) => near("the first moment", t.data(), want_m[..], 1e-14)
+        None    => panic("no first moment after three steps")
+    }
+    match opt.second_moment(p) {
+        Some(t) => near("the second moment", t.data(), want_v[..], 1e-14)
+        None    => panic("no second moment after three steps")
+    }
+
+    let mut h = host[f32]()
+    let q = h.param(start_f32())
+    let mut o32 = h.adam(0.1)
+    let hm = h.mark()
+    for _ in 0..3 {
+        h.rewind(hm)
+        let loss = h.sum(h.mul(q, q))
+        must(h.backward(loss))
+        must(o32.step(&h))
+    }
+    near("adam, f32", widen(h.value(q).data())[..], want[..], 1e-5)
+}
+
+// With a momentum of 0 the optimiser keeps nothing and is step_sgd,
+// bit for bit.
+@test fn momentum_zero_is_step_sgd() {
+    let mut rng = random.seed(7)
+    let init = tensor.randn[f32]([3, 5], &rng)
+    let mut a = host[f32]()
+    let mut b = host[f32]()
+    let pa = a.param(init)
+    let pb = b.param(init)
+    let mut opt = a.sgd(0.05, 0.0)
+    let ma = a.mark()
+    let mb = b.mark()
+    for _ in 0..5 {
+        a.rewind(ma)
+        b.rewind(mb)
+        let la = a.sum(a.mul(a.tanh(pa), pa))
+        let lb = b.sum(b.mul(b.tanh(pb), pb))
+        must(a.backward(la))
+        must(b.backward(lb))
+        must(opt.step(&a))
+        must(b.step_sgd(0.05))
+    }
+    let x = a.value(pa).data()
+    let y = b.value(pb).data()
+    for i in 0..x.len() {
+        assert(f32.to_bits(x[i]) == f32.to_bits(y[i]), f"element {i}: {x[i]} with the optimiser, {y[i]} with step_sgd")
+    }
+    assert(opt.velocity_of(pa) == None, "a momentum of 0 keeps no velocity")
+}
+
+// A parameter the loss does not reach keeps its value and gets no
+// state, and one made after the first step gets its own.
+@test fn parameters_come_and_go() {
+    let mut g = host[f64]()
+    let p = g.param(start_f64())
+    let idle = g.param(start_f64())
+    let mut opt = g.adam(0.1)
+    let m = g.mark()
+    let loss = g.sum(g.mul(p, p))
+    must(g.backward(loss))
+    must(opt.step(&g))
+    near("an unreached parameter moved by zeros", g.value(idle).data(), [1.0, -2.0, 0.5, 3.0], 0.0)
+    g.rewind(m)
+    let late = g.param(start_f64())
+    let both = g.sum(g.add(g.mul(p, p), g.mul(late, late)))
+    must(g.backward(both))
+    must(opt.step(&g))
+    assert(opt.first_moment(late) != None, "a parameter made later has its moments")
+    assert(g.value(late).data()[0] < 1.0, "and moved")
+}
+
+@test fn an_optimiser_steps_its_own_tape() {
+    let mut g = host[f64]()
+    let h = host[f64]()
+    let opt = g.sgd(0.1, 0.9)
+    let ad = g.adam(0.1)
+    assert(g.other_tape(opt.tape, "sgd") == None && g.other_tape(ad.tape, "adam") == None, "its own tape")
+    match h.other_tape(opt.tape, "sgd") {
+        Some(msg) => assert(msg == "sgd.step of another tape: an optimiser steps the tape that made it, g.sgd(...)", msg)
+        None      => panic("no refusal")
+    }
+    match h.other_tape(ad.tape, "adam") {
+        Some(msg) => assert(msg == "adam.step of another tape: an optimiser steps the tape that made it, g.adam(...)", msg)
+        None      => panic("no refusal")
+    }
+}
+
+// The steps a network of 2-8-1 takes to learn XOR to a loss of 0.01,
+// from one seed, with a rule: at most `limit`.
+fn xor_steps(rule: string, limit: int) -> int {
+    let mut rng = random.seed(42)
+    let mut g = host[f32]()
+    let w1 = g.param(tensor.randn[f32]([2, 8], &rng))
+    let b1 = g.param(tensor.zeros[f32]([8]))
+    let w2 = g.param(tensor.randn[f32]([8, 1], &rng))
+    let b2 = g.param(tensor.zeros[f32]([1]))
+    let xs = tensor.from[f32]([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], [4, 2])
+    let ys = tensor.from[f32]([0.0, 1.0, 1.0, 0.0], [4, 1])
+    let mut mom = g.sgd(0.2, 0.9)
+    let mut adam = g.adam(0.05)
+    let start = g.mark()
+    for step in 0..limit {
+        g.rewind(start)
+        let x = g.input(xs)
+        let h = g.tanh(g.add_rows(g.matmul(x, w1), b1))
+        let out = g.add_rows(g.matmul(h, w2), b2)
+        let loss = g.mse(out, g.input(ys))
+        must(g.backward(loss))
+        if g.value(loss).data()[0] < 0.01 { return step }
+        if rule == "sgd" {
+            must(g.step_sgd(0.2))
+        } else if rule == "momentum" {
+            must(mom.step(&g))
+        } else {
+            must(adam.step(&g))
+        }
+    }
+    return limit
+}
+
+@test fn each_learns_xor_sooner_than_plain_descent() {
+    let plain = xor_steps("sgd", 4000)
+    let momentum = xor_steps("momentum", 4000)
+    let adam = xor_steps("adam", 4000)
+    assert(plain < 4000, "plain descent learns XOR")
+    assert(momentum < plain, f"momentum took {momentum} steps, plain descent {plain}")
+    assert(adam < plain, f"adam took {adam} steps, plain descent {plain}")
+}
