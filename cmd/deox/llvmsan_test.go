@@ -94,6 +94,6 @@ fn main() {
     let p = cells(2)
     poke(p, 1)
     poke(p, 2)
-    print("written")
+    println("written")
 }
 `

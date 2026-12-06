@@ -25,7 +25,7 @@ fn shout(s: string) -> string {
 
 fn main() {
     let args = os.args()
-    print(shout(args.get(1) or ""))
+    println(shout(args.get(1) or ""))
 }
 `
 

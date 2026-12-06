@@ -52,7 +52,7 @@ xs
 let ys = xs
 xs
 `, "xs: List[int]\nList[int]\nList[int]\nys: List[int]\nList[int]\n", ""},
-		{"a statement with no value shows nothing", `print("hi")
+		{"a statement with no value shows nothing", `println("hi")
 `, "", ""},
 		{"an input with an error changes nothing", `let a = 1
 let b = a + "s"
@@ -92,7 +92,7 @@ Shape.Disc(p.x)
 		{":type keeps nothing", `let s = "abc"
 :type s.len() + 1
 :type nope
-:type print(s)
+:type println(s)
 s
 `, "s: string\nint\n()\nstring\n", "[2]:1:1: undefined: nope\n"},
 		{"commands", `:frob
@@ -124,7 +124,7 @@ fn area(r: f64) -> f64 => math.pi * r * r
 let a = area(2.0)
 a / 4.0
 let a = "s"
-print(a)
+println(a)
 :save `+file+`
 `)
 	if errs != "" {
@@ -141,7 +141,7 @@ fn main() -> Result[(), Error] {
     // a / 4.0
     {
         let a = "s"
-        print(a)
+        println(a)
     }
     return Ok
 }
