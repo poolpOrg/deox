@@ -247,6 +247,9 @@ func (c *Checker) consume(op *operand, what string) {
 			c.errorf(op.pos, "cannot %s in a guard: the arm owns %s only once its guard holds, and until then it is a borrow; call %s.copy(), or do this in the arm's body", what, op.v.Name(), op.v.Name())
 		} else if op.v != nil {
 			c.errorf(op.pos, "cannot %s with a borrow of %s; call %s.copy() to get an owned value, or pass ownership of %s with own", what, op.v.Name(), op.v.Name(), op.v.Name())
+			if !op.field {
+				c.keeps(op.v)
+			}
 		} else {
 			c.errorf(op.pos, "cannot %s with a borrowed value; call .copy() to get an owned one", what)
 		}
@@ -369,6 +372,7 @@ func (c *Checker) capture(v *types.Var, pos token.Pos) {
 func (c *Checker) markMoved(v *types.Var, pos token.Pos) {
 	if v.Mode == ast.Borrow && v.IsParam {
 		c.errorf(pos, "%s is a borrowed parameter and cannot be moved; declare it 'own %s' to take ownership, or call %s.copy()", v.Name(), v.Name(), v.Name())
+		c.keeps(v)
 		return
 	}
 	if v.MutBind {
@@ -1045,6 +1049,8 @@ func (c *Checker) ident(e *ast.Ident, want types.Type) *operand {
 			borrowed: o.Borrowed || (o.IsParam && o.Mode != ast.Own && !types.IsTrivial(o.Type)),
 			derefs:   c.fn.varDerefs[o]}
 	case *types.Func:
+		// What uses the function reads its modes: its body says them.
+		c.ensureModes(o)
 		return &operand{mode: funcref, fn: o, sig: o.Sig, typ: o.Sig, pos: e.At}
 	case *types.TypeName:
 		if tp, ok := o.Type.(*types.TypeParam); ok && tp.IsConst() {
@@ -4091,7 +4097,9 @@ func (c *Checker) callSig(callee *operand, e *ast.CallExpr, want types.Type) *op
 		}
 		recvChg[1] = c.xlMark()
 	}
-	if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
+	if callee.fn != nil && callee.fn.Extern == "interrupt" {
+		c.errorf(e.At, "%s is an interrupt entry: the CPU enters it, and nothing calls it; name it in a vector table instead", name)
+	} else if callee.fn != nil && callee.fn.Extern != "" && c.fn.unsafe == 0 {
 		if callee.fn.Extern == "js" {
 			c.errorf(e.At, "calling the JavaScript function %s needs an unsafe block: its JS can reach the whole of the program's memory (docs/js.md)", name)
 		} else {

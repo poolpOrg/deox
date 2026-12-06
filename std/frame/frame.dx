@@ -562,7 +562,7 @@ fn (c: Column) text_at(i: int) -> string {
         I64    => f"{c.buf.ints[j]}"
         F64    => float_text(c.buf.floats[j])
         Bool   => if bit(c.buf.bits, j) { "true" } else { "false" }
-        Str    => c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int].copy()
+        Str    => c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int]
         Dec(s) => match decimal.from_parts(c.buf.coeffs[j], s) {
             Ok(d)  => d.format()
             Err(_) => "?"
@@ -585,7 +585,7 @@ fn float_text(x: float) -> string {
     if k < s.len() && (s[k..k + 1] == "+" || neg) { k += 1 }
     while k + 1 < s.len() && s[k..k + 1] == "0" { k += 1 }
     let exp = s[k..]
-    let mant = if strings.contains(m, ".") { m.copy() } else { f"{m}.0" }
+    let mant = if strings.contains(m, ".") { m } else { f"{m}.0" }
     let sign = if neg { "-" } else { "" }
     return f"{mant}e{sign}{exp}"
 }

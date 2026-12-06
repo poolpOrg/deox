@@ -352,7 +352,7 @@ fn wrong(path: string, line: int, v: Value, want: string) -> Error {
 // is on when known, else line.
 fn within(path: string, line: int, e: Error) -> Error {
     return match own e {
-        Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
+        Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
         other                    => other
     }
 }

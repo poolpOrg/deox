@@ -22,7 +22,7 @@ struct Parser {
 
 fn (p: Parser) tok() -> Tok {
     return match p.toks.get(p.pos) {
-        Some(t) => t.copy()
+        Some(t) => t
         None    => Tok{ kind: t_stream_end, text: "", style: 0, line: 0, column: 0, at: p.s.len() }
     }
 }

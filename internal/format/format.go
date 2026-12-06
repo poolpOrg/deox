@@ -653,6 +653,9 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 			return sb.String()
 		}
 	}
+	if d.Asm != nil {
+		sb.WriteString(" " + p.asmStmt(d.Asm))
+	}
 	if d.Body != nil {
 		sb.WriteString(" " + p.block(d.Body))
 	}

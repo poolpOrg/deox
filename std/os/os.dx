@@ -681,7 +681,7 @@ pub fn glob(pattern: string) -> Result[List[string], io.Error] {
     let mut out = [string][]
     for entry in list_dir(dir)? {
         if glob_match(name, entry) {
-            out.push(if dir == "." && !strings.starts_with(pattern, "./") { entry.copy() } else if dir == "/" { "/" + entry } else { dir + "/" + entry })
+            out.push(if dir == "." && !strings.starts_with(pattern, "./") { entry } else if dir == "/" { "/" + entry } else { dir + "/" + entry })
         }
     }
     return Ok(out)

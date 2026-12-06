@@ -144,7 +144,7 @@ fn push_le(out: mut string, x: u64, k: int) {
 
 fn squeeze(codec: Codec, data: string) -> string {
     return match codec {
-        Plain  => data.copy()
+        Plain  => data
         Snappy => snappy.encode(data)
         Zstd   => zstd.compress(data, 3)
     }

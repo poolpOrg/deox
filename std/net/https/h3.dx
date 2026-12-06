@@ -81,11 +81,11 @@ pub fn serve_all[H: http.Handler + shareable + copyable](l: own tls.Listener, q:
 pub fn listen_and_serve_all[H: http.Handler + shareable + copyable](addr: string, config: tls.Config, h: own H) -> ()! {
     let l = listen(addr, config)?
     let host = match strings.last_index(addr, ":") {
-        Some(i) => addr[..i].copy()
+        Some(i) => addr[..i]
         None    => ""
     }
     let port = match strings.last_index(l.addr(), ":") {
-        Some(i) => l.addr()[i + 1..].copy()
+        Some(i) => l.addr()[i + 1..]
         None    => ""
     }
     let q = listen_quic(f"{host}:{port}", config)?

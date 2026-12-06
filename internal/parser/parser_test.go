@@ -417,6 +417,30 @@ func TestArrowBodies(t *testing.T) {
 	}
 }
 
+// TestAsmFunc: a whole function in assembly, extern "c" fn f(...) asm
+// { blocks } (docs/asm.md, #963): the blocks are the function's Asm,
+// and it has no Body. What may precede asm is the checker's to say.
+func TestAsmFunc(t *testing.T) {
+	f := parseOK(t, "extern \"c\" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {\n    amd64 {\n        \"ret\"\n        clobber(\"rax\")\n        options(switches)\n    }\n    arm64 { \"ret\" }\n}\n\nextern \"interrupt\" fn entry() asm {\n    amd64 { \"iretq\" }\n}\n\nfn plain() asm {\n    amd64 { \"ret\" }\n}\n\nfn after() { }")
+	if len(f.Decls) != 4 {
+		t.Fatalf("%d declarations, want 4", len(f.Decls))
+	}
+	d := f.Decls[0].(*ast.FuncDecl)
+	if d.Extern != "c" || d.Body != nil || d.Asm == nil || len(d.Asm.Blocks) != 2 || d.Asm.Blocks[0].Arch != "amd64" || len(d.Asm.Blocks[0].Items) != 3 || len(d.Params) != 2 {
+		t.Fatalf("ctx_switch: %s", ast.Sprint(d))
+	}
+	if d = f.Decls[1].(*ast.FuncDecl); d.Extern != "interrupt" || d.Asm == nil || d.Body != nil {
+		t.Fatalf("entry: %s", ast.Sprint(d))
+	}
+	// Without extern it parses, and the checker asks for the convention.
+	if d = f.Decls[2].(*ast.FuncDecl); d.Extern != "" || d.Asm == nil {
+		t.Fatalf("plain: %s", ast.Sprint(d))
+	}
+	if d = f.Decls[3].(*ast.FuncDecl); d.Asm != nil || d.Body == nil {
+		t.Fatalf("after: %s", ast.Sprint(d))
+	}
+}
+
 // TestRecoveryAdvances: an error at the top level whose token is one
 // recovery stops at, a field named type after a dot, is reported once
 // and the parser goes on; it used to report it until memory ran out.

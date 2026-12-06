@@ -221,7 +221,7 @@ fn render(c: Chart) -> string! {
     let ya = make_axis(ys, c.ylog, c.ylimits)
     let mut xa = Axis{ lo: 0.0, hi: 1.0, log: false, ticks: [float][], labels: [string][] }
     if !categories { xa = make_axis(xs, c.xlog, c.xlimits) }
-    let xlabels = if categories { c.series[0].names.copy() } else { xa.labels.copy() }
+    let xlabels = if categories { c.series[0].names } else { xa.labels }
 
     // The margins: the title, the labels of the axes and of the ticks.
     let wf = c.w as float

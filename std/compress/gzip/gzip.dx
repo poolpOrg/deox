@@ -272,7 +272,7 @@ fn (r: mut Reader[R]) step() -> ()! {
                 Some((h, n)) => {
                     r.head = h
                     r.z = flate.inflater()
-                    let rest = r.buf[n..].copy()
+                    let rest = r.buf[n..]
                     r.z.feed(rest)
                     r.buf = ""
                     r.hist = ""
@@ -293,7 +293,7 @@ fn (r: mut Reader[R]) step() -> ()! {
             let progress = match r.z.run(&out, base + chunk) {
                 Ok(p)             => p
                 Err(Truncated(_)) => return Err(Truncated(at: r.fed, member: r.members + 1))
-                Err(e)            => return Err(Flate(e.copy()))
+                Err(e)            => return Err(Flate(e))
             }
             match progress {
                 Done      => {
@@ -302,7 +302,7 @@ fn (r: mut Reader[R]) step() -> ()! {
                 }
                 NeedInput => {
                     if r.more()? {
-                        let fresh = r.buf.copy()
+                        let fresh = r.buf
                         r.z.feed(fresh)
                         r.buf = ""
                     } else {
@@ -313,10 +313,10 @@ fn (r: mut Reader[R]) step() -> ()! {
             }
             let all = out
             if all.len() > base {
-                r.ready = all[base..].copy()
+                r.ready = all[base..]
                 r.crc = hash.crc32_update(r.crc, r.ready)
                 r.count += r.ready.len()
-                r.hist = if all.len() > 32768 { all[all.len() - 32768..].copy() } else { all }
+                r.hist = if all.len() > 32768 { all[all.len() - 32768..] } else { all }
             }
         } else {
             while r.buf.len() < 8 {
@@ -324,7 +324,7 @@ fn (r: mut Reader[R]) step() -> ()! {
             }
             if r.crc != binary.u32_le(r.buf, 0) { return Err(Checksum) }
             if u32.truncate(r.count) != binary.u32_le(r.buf, 4) { return Err(Length) }
-            r.buf = r.buf[8..].copy()
+            r.buf = r.buf[8..]
             r.members += 1
             r.state = at_header
         }

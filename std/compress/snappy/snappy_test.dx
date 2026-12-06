@@ -126,7 +126,7 @@ fn inputs() -> List[string] {
 }
 
 @bench fn encode_words(n: int) {
-    let data = inputs()[5].copy()
+    let data = inputs()[5]
     for _ in 0..n { discard encode(data) }
 }
 

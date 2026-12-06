@@ -42,7 +42,7 @@ pub fn (e: Error) message() -> string {
         Permission  => "permission denied"
         Cancelled   => "cancelled"
         Other(code) => describe(code)
-        Data(why)   => why.copy()
+        Data(why)   => why
     }
 }
 

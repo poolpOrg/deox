@@ -314,7 +314,7 @@ fn (f: mut Filter) apply(data: string, last: bool) -> string {
         f.pos = u32.truncate(at)
         return out
     }
-    let all = if f.held.len() == 0 { data.copy() } else { f.held + data }
+    let all = if f.held.len() == 0 { data } else { f.held + data }
     let done = if f.id == f_x86 { f.x86(&out, all) } else { f.words(&out, all) }
     f.pos = u32.wrapping_add(f.pos, u32.truncate(done))
     if last {

@@ -218,13 +218,13 @@ fn (u: mut Unpacker) message(data: string, max: int) -> string! {
         Done      => ended = true
     }
     let all = out
-    let text = all[base..].copy()
+    let text = all[base..]
     if ended || !u.takeover {
         u.z = flate.inflater()
         u.tail = ""
     }
     if u.takeover {
-        u.tail = if all.len() > window { all[all.len() - window..].copy() } else { all }
+        u.tail = if all.len() > window { all[all.len() - window..] } else { all }
     }
     return Ok(text)
 }

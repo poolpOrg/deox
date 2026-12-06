@@ -53,7 +53,7 @@ fn rebuild(e: Expr, v: []Expr) -> Expr {
         Mul(_)   => make_mul(v)
         Pow(_)   => make_pow(v[0], v[1])
         Fn(f, _) => make_fn(f, v[0])
-        _        => e.copy()
+        _        => e
     }
 }
 
@@ -127,7 +127,7 @@ fn expand_multinomial(e: Expr) -> Expr {
                     for t in ts {
                         if is_num(t) { v.push(make_pow(base, t)) } else { tail.push(t) }
                     }
-                    let rest = if tail.len() == 1 { tail[0].copy() } else { raw_add(tail) }
+                    let rest = if tail.len() == 1 { tail[0] } else { raw_add(tail) }
                     v.push(make_pow(base, rest))
                     return make_mul(v[..])
                 }

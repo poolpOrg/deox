@@ -54,7 +54,7 @@ fn cmp_q(a: rational.Rational, b: rational.Rational) -> int => a.compare(b)
 fn atom_text(e: Expr) -> string {
     return match e.node {
         Num(r)   => r.format()
-        Sym(s)   => s.copy()
+        Sym(s)   => s
         Const(c) => match c {
             Pi => "pi"
             E  => "E"
@@ -199,10 +199,10 @@ fn eval_c(e: Expr) -> complex.Complex[float] {
 fn factors(e: Expr) -> List[Expr] {
     if is_numi(e, 1) { return [Expr][] }
     return match e.node {
-        Mul(fs) => fs.copy()
+        Mul(fs) => fs
         _       => {
             let mut v = [Expr][]
-            v.push(e.copy())
+            v.push(e)
             v
         }
     }

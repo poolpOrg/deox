@@ -273,7 +273,7 @@ pub fn (s: Series) order() -> int => s.order
 /// there is none.
 pub fn (s: Series) low() -> int => if s.cs.len() == 0 { s.order } else { s.low }
 
-fn shift(s: Series) -> Expr => if is_numi(s.at, 0) { s.x.copy() } else { add2(s.x, neg(s.at)) }
+fn shift(s: Series) -> Expr => if is_numi(s.at, 0) { s.x } else { add2(s.x, neg(s.at)) }
 
 /// The series without its O term, as an expression.
 pub fn (s: Series) polynomial() -> Expr {
@@ -288,7 +288,7 @@ pub fn (s: Series) polynomial() -> Expr {
 /// make of it.
 fn term_expr(c: Expr, t: Expr, k: int) -> Expr {
     if k == 0 { return c }
-    let pw = if k == 1 { t.copy() } else { raw_pow(t, integer(k)) }
+    let pw = if k == 1 { t } else { raw_pow(t, integer(k)) }
     if is_numi(c, 1) { return pw }
     let (n, rest) = split_coeff(c)
     let mut v = [Expr][]

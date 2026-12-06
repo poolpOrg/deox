@@ -14,13 +14,13 @@ import "strings"
 /// directory, or when a directory cannot be made. The last element
 /// itself is not examined: settle does that.
 pub fn prepare(dest: string, rel: string) -> Result[string, string] {
-    let mut at = dest.copy()
+    let mut at = dest
     if rel.len() == 0 { return Ok(at) }
     let mut from: int = 0
     loop {
         let mut end = from
         while end < rel.len() && rel[end] != '/' { end += 1 }
-        at = if at.len() == 0 { rel[from..end].copy() } else if strings.ends_with(at, "/") { at + rel[from..end] } else { at + "/" + rel[from..end] }
+        at = if at.len() == 0 { rel[from..end] } else if strings.ends_with(at, "/") { at + rel[from..end] } else { at + "/" + rel[from..end] }
         if end >= rel.len() { return Ok(at) }
         match os.lstat(at) {
             Ok(info) => {
