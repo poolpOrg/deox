@@ -83,7 +83,7 @@ func runSessionFast(t *testing.T, in string, fast bool) (string, string, int) {
 }
 
 const dropper = `struct D { n: int }
-fn (d: own D) drop() { print(f"drop {d.n}") }
+fn (d: own D) drop() { println(f"drop {d.n}") }
 `
 
 // TestRunning runs sessions and compares what they print: the values
@@ -132,9 +132,9 @@ with s = task.scope() {
 }
 total
 `, "total: int = 0\nint = 4\n", ""},
-		{"the program's output in its place", `print("one")
+		{"the program's output in its place", `println("one")
 let x = 1
-print(f"two {x}")
+println(f"two {x}")
 `, "one\nx: int = 1\ntwo 1\n", ""},
 		// b is moved: it is shown with no value, not passed on, and dropped once.
 		{"a resource moved in its own input is not passed on", dropper + `let a = D{n: 1}
@@ -234,7 +234,7 @@ let a = area(2.0)
 let b = a / 4.0; let n = 3
 struct P { x: int, y: f64 }
 let p = P{x: n, y: b}
-print(f"{a} {b} {n} {p.x}")
+println(f"{a} {b} {n} {p.x}")
 (a, p)
 let a = 1
 a
@@ -359,7 +359,7 @@ a
 			"panic: index out of range\n" +
 				"the session restarted: a and xs are gone, and :replay runs again the inputs that made them; its declarations are kept\n" +
 				"[5]:1:1: xs is gone: it was a value of input 3, lost when the session restarted; compute it again, or :replay\n"},
-		{":replay runs the lost inputs again, in order", `print("one")
+		{":replay runs the lost inputs again, in order", `println("one")
 let x = 1
 let y = x + 1
 panic("boom")

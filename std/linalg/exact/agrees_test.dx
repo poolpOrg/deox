@@ -136,7 +136,7 @@ fn agree(name: string, seed: u64, count: int, sums: []u64, draw_case: fn(mut Xor
         h = mix(h, draw_case(&r) + "\n")
         if (i + 1) % 50 == 0 || i + 1 == count {
             if h != sums[block] {
-                print(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
+                println(f"{name}: cases {block * 50}..{i + 1} differ from SymPy's")
                 bad += 1
             }
             block += 1
@@ -215,7 +215,7 @@ fn zz_case(r: mut Xor) -> string {
     let sat = s * a * t
     for i in 0..a.rows() {
         for j in 0..a.cols() {
-            let want = if i == j { ds[i].copy() } else { bigint.zero() }
+            let want = if i == j { ds[i] } else { bigint.zero() }
             assert(sat.at(i, j) == want, f"{a}: s * a * t is not diagonal")
         }
     }

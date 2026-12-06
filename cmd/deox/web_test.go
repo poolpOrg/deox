@@ -191,7 +191,7 @@ fn main() -> Result[(), io.Error] {
     let c = chan int()
     let g = task.group()
     for i in 0..3 {
-        let tx = c.copy()
+        let tx = c
         g.start(fn() {
             time.sleep(time.milliseconds(20 * (3 - i)))
             tx <- i
@@ -199,20 +199,20 @@ fn main() -> Result[(), io.Error] {
     }
     let mut order = 0
     for _ in 0..3 { order = order * 10 + (<-c or 9) }
-    print(f"woke in order {order}")
-    print(f"given: {strings.trim_space(os.read_file("/data/in.txt")?)}")
+    println(f"woke in order {order}")
+    println(f"given: {strings.trim_space(os.read_file("/data/in.txt")?)}")
     os.write_file("/data/out.txt", "written")?
-    print(f"listed: {os.list_dir("/data")?.len()}")
+    println(f"listed: {os.list_dir("/data")?.len()}")
     let args = os.args()
     let base = args.get(1) or ""
     let got = web.get(base + "/hello")?
-    print(f"get: {got.status} {got.body}")
+    println(f"get: {got.status} {got.body}")
     let sent = web.post(base + "/echo", "application/json", "{}")?
-    print(f"post: {sent.status} {sent.body}")
-    print(f"missing: {web.get(base + "/missing")?.status}")
+    println(f"post: {sent.status} {sent.body}")
+    println(f"missing: {web.get(base + "/missing")?.status}")
     match web.get("http://127.0.0.1:1/") {
-        Ok(_)  => print("a closed port answered")
-        Err(e) => print(f"refused: {e}")
+        Ok(_)  => println("a closed port answered")
+        Err(e) => println(f"refused: {e}")
     }
     return Ok
 }
@@ -273,7 +273,7 @@ fn main() {
     let g = task.group()
     for name in ["/a", "/b"] {
         let url = base + name
-        let tx = c.copy()
+        let tx = c
         g.start(fn() {
             match web.get(url) {
                 Ok(r)  => tx <- f"{r.status} {r.body}"
@@ -281,7 +281,7 @@ fn main() {
             }
         })
     }
-    for _ in 0..2 { print(<-c or "closed") }
+    for _ in 0..2 { println(<-c or "closed") }
 }
 `
 		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
@@ -314,7 +314,7 @@ extern "js" fn note(x: u64)
 fn main() {
     unsafe {
         note(18446744073709551615)
-        print(f"{add(2, 3)} {twice(1 << 40)} {half(3.0)} {is_big(3.5)} {is_big(0.5)} {wrap(300)} {neg(200)}")
+        println(f"{add(2, 3)} {twice(1 << 40)} {half(3.0)} {is_big(3.5)} {is_big(0.5)} {wrap(300)} {neg(200)}")
     }
 }
 `
@@ -364,7 +364,7 @@ fn main() {
     let c = chan int()
     let g = task.group()
     for i in 0..3 {
-        let tx = c.copy()
+        let tx = c
         g.start(fn() {
             time.sleep(time.milliseconds(20 * (3 - i)))
             tx <- i
@@ -373,7 +373,7 @@ fn main() {
     let mut order = 0
     for _ in 0..3 { order = order * 10 + (<-c or 9) }
     time.sleep(time.milliseconds(30))
-    print(f"woke in order {order}")
+    println(f"woke in order {order}")
 }
 `
 		if err := os.WriteFile(src, []byte(text), 0o644); err != nil {
@@ -432,13 +432,13 @@ fn main() {
         // comes back as it went, and JS sees characters, not bytes.
         for s in ["", "a", "é", "€", "😀", "a€😀é"] {
             let back = echo(s)
-            print(f"{back == s} {back.len()} {units(s)}")
+            println(f"{back == s} {back.len()} {units(s)}")
         }
         let mut buf = [u8][]
         for i in 0..32 {
             buf.push(i as u8)
         }
-        print(f"{sum(buf[..])}")
+        println(f"{sum(buf[..])}")
         fill(&buf[..])
         let mut zeros = 0
         for b in buf {
@@ -446,25 +446,25 @@ fn main() {
                 zeros += 1
             }
         }
-        print(f"filled {zeros < 8}")
-        print(raised(true, 4294967295, 18446744073709551615))
-        print(num(parse("1.5")))
-        print(num(parse("{")))
-        print(text(named(true)))
-        print(text(named(false)))
+        println(f"filled {zeros < 8}")
+        println(raised(true, 4294967295, 18446744073709551615))
+        println(num(parse("1.5")))
+        println(num(parse("{")))
+        println(text(named(true)))
+        println(text(named(false)))
         match check(true) {
-            Ok(_)  => print("checked")
-            Err(e) => print(e.message())
+            Ok(_)  => println("checked")
+            Err(e) => println(e.message())
         }
         match check(false) {
-            Ok(_)  => print("checked")
-            Err(e) => print(e.message())
+            Ok(_)  => println("checked")
+            Err(e) => println(e.message())
         }
-        print(big(top()))
-        print(int64(wrong()))
+        println(big(top()))
+        println(int64(wrong()))
         boom()
     }
-    print("not reached")
+    println("not reached")
 }
 `
 		js := `export function echo(s) { return s; }
@@ -541,28 +541,28 @@ fn main() {
     let mut o = js.null()
     unsafe {
         o = make(3.0)
-        print(f"{total(o)} {o.kind()}")
-        print(show(maybe(true)))
-        print(show(maybe(false)))
+        println(f"{total(o)} {o.kind()}")
+        println(show(maybe(true)))
+        println(show(maybe(false)))
     }
     let m = js.global().get("Math")
-    print(show(m.call("max", [js.Value.from_f64(2.0), js.Value.from_f64(7.0)])))
-    print(show(m.call("nope", none[..])))
+    println(show(m.call("max", [js.Value.from_f64(2.0), js.Value.from_f64(7.0)])))
+    println(show(m.call("nope", none[..])))
     match js.global().get("Date").new([js.Value.from_f64(5.0)]) {
-        Ok(d) => print(show(d.call("getTime", none[..])))
-        Err(e) => print(e.message())
+        Ok(d) => println(show(d.call("getTime", none[..])))
+        Err(e) => println(e.message())
     }
     let s = js.Value.from_string("héllo")
     let text = s.as_string() or ""
-    print(f"{text} {s.as_f64() == None} {s.as_bool() == None} {js.Value.from_bool(true).as_bool() or false}")
+    println(f"{text} {s.as_f64() == None} {s.as_bool() == None} {js.Value.from_bool(true).as_bool() or false}")
     let back = js.Value.from_bytes([1 as u8, 2, 3]).bytes() or [u8][]
-    print(f"{back.len()} {back[2]} {s.bytes() == None}")
+    println(f"{back.len()} {back[2]} {s.bytes() == None}")
     let a = js.array()
     a.push(o.copy())
     a.push(js.Value.from_f64(4.0))
     o.set("n", js.Value.from_f64(5.0))
-    print(f"{num(a.index(0).get("n"))} {num(a.index(1))} {num(a.get("length"))}")
-    print(f"{js.null().kind()} {js.undefined().kind()} {a.kind()} {m.get("max").kind()} {js.global().kind()}")
+    println(f"{num(a.index(0).get("n"))} {num(a.index(1))} {num(a.get("length"))}")
+    println(f"{js.null().kind()} {js.undefined().kind()} {a.kind()} {m.get("max").kind()} {js.global().kind()}")
     let before = js.live_values()
     for i in 0..1000000 {
         let v = js.Value.from_f64(i as f64)
@@ -570,7 +570,7 @@ fn main() {
         a.push(w)
         let _ = a.call("pop", none[..])
     }
-    print(f"live {js.live_values() - before} of {before}")
+    println(f"live {js.live_values() - before} of {before}")
 }
 `
 		js := `export function make(n) { return { n, items: [1, 2, 3] }; }
@@ -636,36 +636,36 @@ fn num(r: Result[f64, js.Error]) -> string {
 
 fn main() {
     let done = chan int()
-    let tx = done.copy()
+    let tx = done
     let tasks = task.group()
     unsafe {
         let g = gate()
         tasks.start(fn() {
-            print("the other task runs")
+            println("the other task runs")
             unsafe { open("opened by the other task") }
             tx <- 1
         })
-        print(text(g.wait()))
+        println(text(g.wait()))
         let _ = <-done
-        print(num(refuse(5.0).wait()))
+        println(num(refuse(5.0).wait()))
         let early = resolved()
         time.sleep(time.milliseconds(5))
-        print(num(early.wait()))
+        println(num(early.wait()))
         match wrong().wait() {
-            Ok(v) => print(f"ok {v}")
-            Err(e) => print(f"err {e.message()}")
+            Ok(v) => println(f"ok {v}")
+            Err(e) => println(f"err {e.message()}")
         }
         match nothing(1.0).wait() {
-            Ok(_) => print("ok ()")
-            Err(e) => print(f"err {e.message()}")
+            Ok(_) => println("ok ()")
+            Err(e) => println(f"err {e.message()}")
         }
         let _ = refuse(1.0)
         match object().wait() {
-            Ok(v) => print(f"ok {v.get("a").as_f64() or 0.0}")
-            Err(e) => print(f"err {e.message()}")
+            Ok(v) => println(f"ok {v.get("a").as_f64() or 0.0}")
+            Err(e) => println(f"err {e.message()}")
         }
     }
-    print(f"live {js.live_values()}")
+    println(f"live {js.live_values()}")
 }
 `
 		js := `let opened;
@@ -733,7 +733,7 @@ extern "js" fn gate() -> js.Promise[string]
 }
 
 @export("later") fn later(s: string) -> js.Promise[string] {
-    let t = s.copy()
+    let t = s
     return js.promise(fn() -> Result[string, Error] {
         time.sleep(time.milliseconds(5))
         return Ok(f"later {t}")
@@ -756,17 +756,17 @@ fn main() {
     let mut seen = 0
     for ev in js.events(bus, "ping", 2) {
         let d = ev.get("detail").as_f64() or -1.0
-        print(f"event {d}")
+        println(f"event {d}")
         seen += 1
         if seen == 3 { break }
     }
     unsafe {
         match gate().wait() {
-            Ok(s) => print(s)
-            Err(e) => print(e.message())
+            Ok(s) => println(s)
+            Err(e) => println(e.message())
         }
     }
-    print(f"live {js.live_values()}")
+    println(f"live {js.live_values()}")
 }
 `
 		js := `let open;
@@ -820,8 +820,8 @@ fn main() {
     let args = os.args()
     let base = args.get(1) or ""
     match web.get(base + "/hi") {
-        Ok(r)  => print(f"{r.status} {r.body}")
-        Err(e) => print(f"{e}")
+        Ok(r)  => println(f"{r.status} {r.body}")
+        Err(e) => println(f"{e}")
     }
 }
 `
@@ -836,7 +836,7 @@ fn main() {
 			}
 		}
 		sleeps := filepath.Join(dir, "sleeps_only.dx")
-		if err := os.WriteFile(sleeps, []byte("import \"time\"\n\nfn main() {\n    time.sleep(time.milliseconds(30))\n    print(\"slept\")\n}\n"), 0o644); err != nil {
+		if err := os.WriteFile(sleeps, []byte("import \"time\"\n\nfn main() {\n    time.sleep(time.milliseconds(30))\n    println(\"slept\")\n}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		page := site(t, sleeps, "sleeps_only")

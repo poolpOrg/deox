@@ -132,11 +132,11 @@ func TestStdInternal(t *testing.T) {
 	}
 	root := t.TempDir()
 	main := filepath.Join(root, "main.dx")
-	overlay[main] = []byte("import \"encoding/hex\"\n\nfn main() {\n    print(f\"{hex.probed()}\")\n}\n")
+	overlay[main] = []byte("import \"encoding/hex\"\n\nfn main() {\n    println(f\"{hex.probed()}\")\n}\n")
 	if _, errs := CheckDir(Config{StdRoot: std, Overlay: overlay}, root); len(errs) != 0 {
 		t.Fatalf("a std package importing internal/probe: %v, want no errors", errs)
 	}
-	overlay[main] = []byte("import \"internal/probe\"\n\nfn main() {\n    print(f\"{probe.one()}\")\n}\n")
+	overlay[main] = []byte("import \"internal/probe\"\n\nfn main() {\n    println(f\"{probe.one()}\")\n}\n")
 	_, errs := CheckDir(Config{StdRoot: std, Overlay: overlay}, root)
 	if len(errs) == 0 || !strings.Contains(errs[0].Msg, "packages under internal are importable only from the standard library's own packages") {
 		t.Fatalf("a program importing internal/probe: %v, want the internal rule", errs)
@@ -188,7 +188,7 @@ func grantTree(t *testing.T, allow string) string {
 		"lib/store/store.dx":   "import \"os\"\n\npub fn save(path: string) -> bool {\n    return match os.write_file(path, \"x\") {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n",
 		"app/deox.mod":         "module example.com/app\nrequire example.com/lib ../lib\n" + allow,
 		"app/tools/tools.dx":   "import \"os\"\n\npub fn read(path: string) -> string {\n    return match os.read_file(path) {\n        Ok(s) => s\n        Err(_) => \"\"\n    }\n}\n",
-		"app/main.dx":          "import \"example.com/lib/remote\"\nimport \"example.com/lib/store\"\nimport \"example.com/app/tools\"\n\nfn main() {\n    print(f\"{remote.fetch(\"localhost:80\")} {store.save(\"out\")} {tools.read(\"in\")}\")\n}\n",
+		"app/main.dx":          "import \"example.com/lib/remote\"\nimport \"example.com/lib/store\"\nimport \"example.com/app/tools\"\n\nfn main() {\n    println(f\"{remote.fetch(\"localhost:80\")} {store.save(\"out\")} {tools.read(\"in\")}\")\n}\n",
 	}
 	for name, src := range files {
 		p := filepath.Join(root, filepath.FromSlash(name))
@@ -353,7 +353,7 @@ func TestTrustBoundary(t *testing.T) {
 				"user/deox.mod": "module example.com/user\nrequire example.com/wrap ../wrap\n",
 				"user/user.dx":  "import \"example.com/wrap\"\n\npub fn count(s: string) -> int {\n    return wrap.clen(s) + 1\n}\n",
 				"app/deox.mod":  "module example.com/app\nrequire example.com/user ../user\n" + c.allow,
-				"app/main.dx":   "import \"example.com/user\"\n\nfn main() {\n    print(f\"{user.count(\"abc\")}\")\n}\n",
+				"app/main.dx":   "import \"example.com/user\"\n\nfn main() {\n    println(f\"{user.count(\"abc\")}\")\n}\n",
 			}
 			for name, src := range files {
 				p := filepath.Join(root, filepath.FromSlash(name))

@@ -227,7 +227,7 @@ fn offered(suite: u16, x25519_share: bool, what: string) -> (End, End) {
         Some(ev) => match ev {
             Send(level, data) => {
                 assert(level == Level.Initial, "the ClientHello at Initial")
-                data.copy()
+                data
             }
             _                 => panic("the ClientHello first")
         }
@@ -355,11 +355,11 @@ fn flip(data: string, kind: u8, from_end: int) -> string {
 }
 
 fn bad_finished(level: Level, data: string) -> string {
-    return if level == Level.Handshake { flip(data, finished, 1) } else { data.copy() }
+    return if level == Level.Handshake { flip(data, finished, 1) } else { data }
 }
 
 fn bad_signature(level: Level, data: string) -> string {
-    return if level == Level.Handshake { flip(data, certificate_verify, 1) } else { data.copy() }
+    return if level == Level.Handshake { flip(data, certificate_verify, 1) } else { data }
 }
 
 // The server's flight at the Initial level, where it does not belong.

@@ -653,6 +653,9 @@ func (p *printer) funcDecl(d *ast.FuncDecl, inInterface bool) string {
 			return sb.String()
 		}
 	}
+	if d.Asm != nil {
+		sb.WriteString(" " + p.asmStmt(d.Asm))
+	}
 	if d.Body != nil {
 		sb.WriteString(" " + p.block(d.Body))
 	}
@@ -675,6 +678,12 @@ func (p *printer) shortBody(d *ast.FuncDecl) (ast.Stmt, bool) {
 	st := b.Stmts[0]
 	switch s := st.(type) {
 	case *ast.ReturnStmt:
+		// A value that is itself a block, `return { }`, keeps the
+		// body's braces: after =>, a { opens the body's block, so
+		// => { } would be an empty body and not that value.
+		if _, block := s.Value.(*ast.BlockExpr); block {
+			return nil, false
+		}
 		return st, d.Result != nil && s.Value != nil
 	case *ast.ExprStmt:
 		_, call := s.X.(*ast.CallExpr)
@@ -706,8 +715,13 @@ func shortArm(st ast.Stmt) bool {
 	if !shortArms {
 		return false
 	}
-	switch st.(type) {
-	case *ast.ExprStmt, *ast.AssignStmt, *ast.SendStmt:
+	switch s := st.(type) {
+	case *ast.ExprStmt:
+		// A block in the arm's block keeps the braces: bare, its {
+		// would be read as the arm's own.
+		_, block := s.X.(*ast.BlockExpr)
+		return !block
+	case *ast.AssignStmt, *ast.SendStmt:
 		return true
 	}
 	return false

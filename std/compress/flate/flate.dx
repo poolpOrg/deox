@@ -864,10 +864,10 @@ pub fn (d: mut Deflater) add(out: mut string, data: string, last: bool) {
             }
             if d.level != 0 {
                 if end - at >= window {
-                    d.hist = data[end - window..end].copy()
+                    d.hist = data[end - window..end]
                 } else {
                     let both = d.hist + data[at..end]
-                    d.hist = if both.len() > window { both[both.len() - window..].copy() } else { both }
+                    d.hist = if both.len() > window { both[both.len() - window..] } else { both }
                 }
             }
         }

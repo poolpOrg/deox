@@ -7,7 +7,7 @@ fn area(r: f64) -> f64 => 3.14159 * r * r  // pi r squared
 
 fn (c: Circle) diameter() -> f64 => 2.0 * c.r
 
-fn log(s: string) => print(s)
+fn log(s: string) => println(s)
 
 fn twice(x: int) -> int {
     let y = x * 2

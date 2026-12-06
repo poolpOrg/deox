@@ -70,6 +70,6 @@ pub fn charpoly[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> p
 pub fn det_ring[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> T {
     square(a, "det_ring", "a determinant")
     let c = berkowitz(a)
-    let d = c[a.nr].copy()
+    let d = c[a.nr]
     return if a.nr % 2 == 1 { -d } else { d }
 }

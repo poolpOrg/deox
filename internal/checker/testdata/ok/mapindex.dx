@@ -18,10 +18,10 @@ struct Registry {
 
 fn (r: mut Registry) serve(id: int, who: string) {
     r.by_id[id].served += 1
-    r.by_id[id].names.push(who.copy())
+    r.by_id[id].names.push(who)
 }
 
-fn add_name(names: mut List[string], n: string) => names.push(n.copy())
+fn add_name(names: mut List[string], n: string) => names.push(n)
 
 fn next_id(n: mut int) -> int {
     n += 1
@@ -43,7 +43,7 @@ fn index_forms() {
     // The key of a lookup is borrowed; the key of a store moves in.
     let mut counts = [string, int]{}
     for w in ["a", "b", "a", "c", "a"] {
-        if counts.contains(w) { counts[w] += 1 } else { counts[w.copy()] = 1 }
+        if counts.contains(w) { counts[w] += 1 } else { counts[w] = 1 }
     }
     counts["a"] = counts["a"] * 10
     println(f"{counts["a"]} {counts["b"]} {counts["c"]} {counts[f"{"b"}"]} {counts.len()}")
@@ -136,7 +136,7 @@ fn method_forms() {
 fn list_forms() {
     let mut xs = [string][]
     println(f"{xs.first() or "none"} {xs.last() or "none"}")
-    for w in ["a", "b", "c", "d", "e"] { xs.push(w.copy()) }
+    for w in ["a", "b", "c", "d", "e"] { xs.push(w) }
     println(f"{xs.first() or "none"} {xs.last() or "none"} {xs.index_of("c") or 99} {xs.index_of("z") or 99}")
     xs.reverse()
     let mut more = [string][]

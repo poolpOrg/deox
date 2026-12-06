@@ -34,9 +34,9 @@ fn main() {
     h.list[1] = noisy(5)
     h.list[0].name = "first"
     h.pair.1 = "two"
-    print(f"{h.a.name} {h.inner.f.name} {h.inner.hits} {h.list[0].name} {h.list[1].name} {h.pair.1}")
+    println(f"{h.a.name} {h.inner.f.name} {h.inner.hits} {h.list[0].name} {h.list[1].name} {h.pair.1}")
     let kept = h.inner.f.name  // counted in the object until main ends
     h.a.name = "sibling"       // through the same handle, and disjoint
     set(&h.a.name)
-    print(f"{kept} {h.a.name}")
+    println(f"{kept} {h.a.name}")
 }

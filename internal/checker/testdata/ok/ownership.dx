@@ -11,7 +11,7 @@ enum AppError {
 fn (e: AppError) message() -> string {
     return match e {
         Io(inner)   => inner.message()
-        Bad(reason) => reason.copy()
+        Bad(reason) => reason
     }
 }
 
@@ -27,7 +27,7 @@ fn first_line(text: string) -> borrow string => text[..1]
 
 fn pick(a: string, b: string, k: int) -> borrow string from a => a[..1]
 
-fn takes(s: own string) -> int => s.len()
+fn takes(s: string) -> int => s.len()
 fn borrows(s: string) -> int => s.len()
 fn fill(buf: mut string, s: string) => buf.push(s)
 
@@ -48,7 +48,7 @@ fn main() -> Result[(), Error] {
     let s = "hello"
     let n1 = borrows(s)
     let n2 = borrows(s)
-    let copy = s.copy()
+    let copy = s
     let n3 = takes(s)
     let n4 = takes(copy)
     let mut b = ""
@@ -67,8 +67,8 @@ fn main() -> Result[(), Error] {
 
     let jobs = chan int(4)
     let out = chan int(4)
-    let j2 = jobs.copy()
-    let o2 = out.copy()
+    let j2 = jobs
+    let o2 = out
     let tasks = task.group()
     tasks.start(fn() { worker(j2, o2) })
     jobs <- 1
@@ -112,16 +112,16 @@ fn main() -> Result[(), Error] {
 // A move on a path that leaves the loop, and a move made good before the
 // next iteration, are both fine.
 fn loop_moves(n: int) -> int {
-    let mut s = "x".copy()
+    let mut s = "x"
     let mut total: int = 0
     let mut i = 0
     while i < n {
         i += 1
         total += eat(s)
-        s = "y".copy()
+        s = "y"
         if i == 2 { continue }
     }
-    let last = "z".copy()
+    let last = "z"
     loop {
         total += eat(last)
         break
@@ -129,4 +129,4 @@ fn loop_moves(n: int) -> int {
     return total + eat(s)
 }
 
-fn eat(s: own string) -> int => s.len()
+fn eat(s: string) -> int => s.len()

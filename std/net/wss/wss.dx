@@ -108,7 +108,7 @@ fn dial_within(limit: context.Context, u: url.Url, target: string, opts: websock
     }
     let mut cfg = config
     if cfg.alpn.len() == 0 { cfg.alpn.push("http/1.1") }
-    let name = if cfg.server_name.len() > 0 { cfg.server_name.copy() } else { u.host.copy() }
+    let name = if cfg.server_name.len() > 0 { cfg.server_name } else { u.host }
     let secure = match tls.client(tcp, cfg, name) {
         Ok(c)  => c
         Err(e) => return Err(if e.is_cancelled() { WebSocket(err: websocket.Error.Cancelled) } else { Tls(err: e) })

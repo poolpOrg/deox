@@ -324,10 +324,10 @@ fn is_fn(e: Expr) -> bool {
 /// for an atom.
 fn parts(e: Expr) -> List[Expr] {
     return match e.node {
-        Add(ts)  => ts.copy()
-        Mul(fs)  => fs.copy()
-        Pow(ps)  => ps.copy()
-        Fn(_, a) => a.copy()
+        Add(ts)  => ts
+        Mul(fs)  => fs
+        Pow(ps)  => ps
+        Fn(_, a) => a
         _        => [Expr][]
     }
 }

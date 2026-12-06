@@ -30,7 +30,7 @@ fn largest[T: HasArea + copyable](xs: []T) -> Option[T] {
             Some(b) => x.area() > b.area()
             None    => true
         }
-        if better { best = Some(x.copy()) }
+        if better { best = Some(x) }
     }
     return best
 }
@@ -49,8 +49,8 @@ fn sum_areas[T: HasArea](xs: []T) -> f64 {
 }
 
 fn max[T: ordered + copyable](a: T, b: T) -> T {
-    if a > b { return a.copy() }
-    return b.copy()
+    if a > b { return a }
+    return b
 }
 
 fn apply[T, U](x: T, f: fn(T) -> U) -> U => f(x)

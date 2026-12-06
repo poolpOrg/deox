@@ -65,12 +65,24 @@ jobs:
     # always ran it there.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      # The pull request's commits, for scripts/ci-at-words.sh.
+      pull-requests: read
     outputs:
       heavy: ${{ steps.changes.outputs.heavy }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # As ci.yml's lint job: a pull request's title and commit
+      # messages write an at-sign word in backticks.
+      - name: At-sign words in backticks (title, commit messages)
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/ci-at-words.sh "$PR"
       - name: Is this push ci.yml's?
         # The changed paths, asked of the API (the checkout is one
         # commit deep). Where they cannot be had the checks run: they
@@ -147,9 +159,11 @@ jobs:
     name: ${{ needs.prose.outputs.heavy == 'true' && 'prose gate (ci.yml decides)' || 'all checks' }}
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
     needs: [prose]
-    # Seconds of work, and the required check: on GitHub's runners,
-    # never queued behind the local runners' test shards.
-    runs-on: ubuntu-24.04
+    # Seconds of work, and the required check: where ci.yml's "all
+    # checks" runs, on the verdict runner (deox-verdict) when
+    # VERDICT_RUNNER is 1, on GitHub's runners otherwise; never queued
+    # behind test shards.
+    runs-on: ${{ (vars.VERDICT_RUNNER == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","deox-verdict"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - name: The prose job passed

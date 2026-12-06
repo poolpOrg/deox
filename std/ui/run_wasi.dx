@@ -15,6 +15,26 @@ enum In[M] {
     Heard(at: int)
 }
 
+// The loop's bell: a target of the page's that is rung each time
+// something is put in the loop's queue. An empty queue is waited on
+// through it, as a promise, which is what tells the program that it
+// still has something to wait for: a queue alone, fed by the page's
+// callbacks, looks to the scheduler like a wait nothing can end, and a
+// page with no other task would stop as soon as it is shown.
+@noblock
+fn ring(bell: js.Value) {
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string("ring"))
+    match js.global().get("Event").new(args[..]) {
+        Ok(ev) => {
+            let mut one = [js.Value][]
+            one.push(ev)
+            let _ = bell.call("dispatchEvent", one[..])
+        }
+        Err(_) => { }
+    }
+}
+
 // The properties a page shows now, which an attribute only starts:
 // they are set with the attribute and cleared with it.
 fn is_flag_property(name: string) -> bool {
@@ -109,9 +129,10 @@ fn heard[M](n: Node[M], out: mut List[string]) {
 // rise back (focus, blur) are heard too. It sends the loop where the
 // event happened and what a handler may ask of it, and never waits: an
 // event that finds the loop's queue full is dropped.
-fn listen[M](mount: dom.Element, name: string, ch: chan In[M]) -> js.Func {
+fn listen[M](mount: dom.Element, name: string, ch: chan In[M], bell: js.Value) -> js.Func {
     let here = mount.value()
     let event = name
+    let b = bell.copy()
     let f = js.func(fn(args: js.Value) -> js.Value {
         let ev = args.index(0)
         let target = ev.get("target")
@@ -123,6 +144,7 @@ fn listen[M](mount: dom.Element, name: string, ch: chan In[M]) -> js.Func {
                 ch <- In.Event(name: event, path: path, text: text, key: key) => {}
                 _ => {}
             }
+            ring(b)
         }
         if event == "submit" {
             // A form that is handled is not also sent by the browser.
@@ -144,12 +166,14 @@ fn listen[M](mount: dom.Element, name: string, ch: chan In[M]) -> js.Func {
 
 // A listener on the window for its events named name, which sends the
 // loop the place at of what makes their message.
-fn listen_window[M](name: string, at: int, ch: chan In[M]) -> js.Func {
+fn listen_window[M](name: string, at: int, ch: chan In[M], bell: js.Value) -> js.Func {
+    let b = bell.copy()
     let f = js.func(fn(args: js.Value) -> js.Value {
         select {
             ch <- In.Heard(at: at) => {}
             _                      => {}
         }
+        ring(b)
         return js.undefined()
     })
     let mut args = [js.Value][]
@@ -166,41 +190,38 @@ fn listen_window[M](name: string, at: int, ch: chan In[M]) -> js.Func {
 // page's, as a promise's does, and sends its message to ch; what the
 // window is listened for goes to subs, with its listener in funcs.
 // Reports whether it asks to stop.
-fn launch[M](cmd: own Cmd[M], ch: chan In[M], subs: mut List[fn() -> M], funcs: mut List[js.Func]) -> bool {
+fn launch[M](cmd: own Cmd[M], ch: chan In[M], bell: js.Value, subs: mut List[fn() -> M], funcs: mut List[js.Func]) -> bool {
     let Cmd{ op } = cmd
     match own op {
         Nothing          => return false
         Task(f)          => {
+            let b = bell.copy()
             discard js.promise(fn() -> Result[(), Error] {
                 ch <- In.Sent(m: f())
-                return Ok(())
-            })
-            return false
-        }
-        TaskFor(arg, f)  => {
-            discard js.promise(fn() -> Result[(), Error] {
-                ch <- In.Sent(m: f(arg))
+                ring(b)
                 return Ok(())
             })
             return false
         }
         After(ms, m)     => {
+            let b = bell.copy()
             discard js.promise(fn() -> Result[(), Error] {
                 time.sleep(time.milliseconds(ms))
                 ch <- In.Sent(m: m.copy())
+                ring(b)
                 return Ok(())
             })
             return false
         }
         Window(event, f) => {
-            funcs.push(listen_window(event, subs.len(), ch))
+            funcs.push(listen_window(event, subs.len(), ch, bell))
             subs.push(f)
             return false
         }
         Batch(cmds)      => {
             let mut stop = false
             for c in cmds.into_iter() {
-                if launch(c, ch, &subs, &funcs) { stop = true }
+                if launch(c, ch, bell, &subs, &funcs) { stop = true }
             }
             return stop
         }
@@ -235,6 +256,8 @@ pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: own A) ->
 pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, first: own Cmd[M]) -> A where A.Msg == M {
     let mut s = state
     let ch = chan In[M](256)
+    let bell = js.global().get("EventTarget").new([js.Value][][..]) or panic("ui: the page has no EventTarget")
+    let mut rings = js.events(bell.copy(), "ring", 1)
     let mut tree = s.view()
     mount.clear()
     mount.append(build(tree))
@@ -243,13 +266,26 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, 
     let mut funcs = [js.Func][]
     let mut names = [string][]
     heard(tree, &names)
-    for name in names { funcs.push(listen(mount, name, ch)) }
-    let mut subs: List[fn() -> M] = []
-    let mut stopped = launch(first, ch, &subs, &funcs)
+    for name in names { funcs.push(listen(mount, name, ch, bell)) }
+    let mut subs = [fn() -> M][]
+    let mut stopped = launch(first, ch, bell, &subs, &funcs)
     while !stopped {
-        let first = <-ch or break
+        // The queue, or the bell when the queue is empty: the wait is
+        // the page's, a promise, and the page goes on meanwhile.
         let mut pending = [In[M]][]
-        pending.push(first)
+        while pending.len() == 0 {
+            select {
+                got = <-ch => {
+                    match own got {
+                        Some(x) => pending.push(x)
+                        None    => return s
+                    }
+                }
+                _ => {
+                    discard rings.next()
+                }
+            }
+        }
         // Every message before the frame, and those that come while
         // it is waited for, are one render.
         for round in 0..2 {
@@ -271,7 +307,7 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, 
                         Heard(at)                    => msgs.push(subs[at]())
                     }
                     for m in msgs.into_iter() {
-                        if launch(s.update(m), ch, &subs, &funcs) { stopped = true }
+                        if launch(s.update(m), ch, bell, &subs, &funcs) { stopped = true }
                     }
                 }
                 select {
@@ -293,7 +329,7 @@ pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, 
         heard(next, &now)
         for name in now {
             if !names.contains(name) {
-                funcs.push(listen(mount, name, ch))
+                funcs.push(listen(mount, name, ch, bell))
                 names.push(name)
             }
         }

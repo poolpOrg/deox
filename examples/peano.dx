@@ -6,10 +6,13 @@ enum Number {
     After(Number)
 }
 
-// The one after n, plus b, is the one after n plus b.
+// Zero plus b is b, and the one after n, plus b, is the one after n
+// plus b.
 fn add(a: Number, b: Number) -> Number {
-    if let After(n) = a { return After(add(n, b)) }
-    return b
+    return match a {
+        Zero     => b
+        After(n) => After(add(n, b))
+    }
 }
 
 fn mul(a: Number, b: Number) -> Number {

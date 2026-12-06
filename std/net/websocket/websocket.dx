@@ -612,11 +612,11 @@ fn (c: mut Conn) next_frame(stop: chan ()) -> (Header, string)! {
             match parse_header(c.buf, c.pos) {
                 Ok(found) => {
                     if let Some(h) = found {
-                        c.head = h.copy()
+                        c.head = h
                         break
                     }
                 }
-                Err(what) => return Err(Protocol(what: what.copy()))
+                Err(what) => return Err(Protocol(what: what))
             }
             c.fill(stop)?
         }
@@ -638,15 +638,15 @@ fn (c: mut Conn) next_frame(stop: chan ()) -> (Header, string)! {
         if c.head.masked {
             c.pieces.push(mask(piece, c.head.key, c.got))
         } else {
-            c.pieces.push(piece.copy())
+            c.pieces.push(piece)
         }
         c.pos += n
         c.got += n
     }
     c.reading = false
-    let payload = if c.pieces.len() == 1 { (c.pieces.get(0) or "").copy() } else { strings.join(c.pieces, "") }
+    let payload = if c.pieces.len() == 1 { (c.pieces.get(0) or "") } else { strings.join(c.pieces, "") }
     c.pieces.clear()
-    return Ok((c.head.copy(), payload))
+    return Ok((c.head, payload))
 }
 
 // The close code that tells the peer of an error, or 0 when there is
@@ -730,9 +730,9 @@ fn (c: mut Conn) take(h: Header, payload: string) -> Message?! {
     // goes wrong ends there and not megabytes later.
     if c.kind == op_text && !c.packed && !c.text.feed(payload) { return Err(InvalidUtf8) }
     c.held += payload.len()
-    c.frags.push(payload.copy())
+    c.frags.push(payload)
     if !h.fin { return Ok(None) }
-    let mut data = if c.frags.len() == 1 { (c.frags.get(0) or "").copy() } else { strings.join(c.frags, "") }
+    let mut data = if c.frags.len() == 1 { (c.frags.get(0) or "") } else { strings.join(c.frags, "") }
     c.frags.clear()
     c.held = 0
     let kind = c.kind

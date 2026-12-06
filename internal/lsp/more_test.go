@@ -44,7 +44,7 @@ func applyAll(t *testing.T, text string, edits []TextEdit) string {
 
 const (
 	modUtil = "/// Twice n.\n///\n///   util.twice(2)   // 4\npub fn twice(n: int) -> int {\n    return n * 2\n}\n\npub struct Timed {\n    pub at: int\n    pub seq: int\n}\n\npub fn stamp(t: Timed) -> int {\n    let Timed{ at, seq: _ } = t\n    return at\n}\n"
-	modMain = "import \"example.com/app/util\"\n\nfn main() {\n    let n = util.twice(21)\n    let t = util.Timed{ at: n, seq: 0 }\n    print(f\"{util.twice(n)} {t.at} {util.stamp(t)}\")\n}\n"
+	modMain = "import \"example.com/app/util\"\n\nfn main() {\n    let n = util.twice(21)\n    let t = util.Timed{ at: n, seq: 0 }\n    println(f\"{util.twice(n)} {t.at} {util.stamp(t)}\")\n}\n"
 	modTest = "import \"example.com/app/util\"\n\n@test fn doubles() {\n    assert(util.twice(2) == 4, \"twice\")\n}\n"
 )
 
@@ -192,7 +192,7 @@ func TestRename(t *testing.T) {
 // declares: the edit would reach files the session does not own.
 func TestRenameOutsideWorkspace(t *testing.T) {
 	lib := "pub fn twice(n: int) -> int {\n    return n * 2\n}\n"
-	main := "import \"example.com/lib/util\"\n\nfn main() {\n    print(f\"{util.twice(21)}\")\n}\n"
+	main := "import \"example.com/lib/util\"\n\nfn main() {\n    println(f\"{util.twice(21)}\")\n}\n"
 	dir := write(t, map[string]string{
 		"app/deox.mod":     "module example.com/app\nrequire example.com/lib ../lib\n",
 		"app/cmd/main.dx":  main,
@@ -356,27 +356,27 @@ func TestCodeActions(t *testing.T) {
 		name, src, marker, title, want string
 	}{
 		{"a mut argument",
-			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    let mut x = 1\n    bump(x)\n    print(f\"{x}\")\n}\n",
+			"fn bump(n: mut int) {\n    n += 1\n}\n\nfn main() {\n    let mut x = 1\n    bump(x)\n    println(f\"{x}\")\n}\n",
 			"bump(x)", "add &", "bump(&x)"},
 		// A ref is copied only by .copy() (a string would be a value,
 		// copied where it is returned).
 		{"a borrow that must be owned",
-			"struct Box {\n    name: ref string\n}\n\nfn keep(b: Box) -> ref string {\n    return b.name\n}\n\nfn main() {\n    let r = keep(Box{ name: ref \"a\" })\n    print(\"kept\")\n}\n",
+			"struct Box {\n    name: ref string\n}\n\nfn keep(b: Box) -> ref string {\n    return b.name\n}\n\nfn main() {\n    let r = keep(Box{ name: ref \"a\" })\n    println(\"kept\")\n}\n",
 			"return b.name", ".copy()", "return b.name.copy()"},
 		{"a match that lacks arms",
-			"enum Light {\n    Red\n    Amber\n    Green\n}\n\nfn go(l: Light) -> bool {\n    return match l {\n        Red => false\n    }\n}\n\nfn main() {\n    print(f\"{go(Light.Green)}\")\n}\n",
+			"enum Light {\n    Red\n    Amber\n    Green\n}\n\nfn go(l: Light) -> bool {\n    return match l {\n        Red => false\n    }\n}\n\nfn main() {\n    println(f\"{go(Light.Green)}\")\n}\n",
 			"match l", "missing arms", "        Amber => panic(\"TODO: Amber\")\n        Green => panic(\"TODO: Green\")\n    }"},
 		{"a package used and not imported",
-			"/// Doc.\nfn main() {\n    print(strings.to_upper(\"a\"))\n}\n",
+			"/// Doc.\nfn main() {\n    println(strings.to_upper(\"a\"))\n}\n",
 			"strings", "Import \"strings\"", "import \"strings\"\n\n/// Doc.\nfn main()"},
 		{"an import nothing uses",
-			"import \"strings\"\nimport \"encoding/hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n",
+			"import \"strings\"\nimport \"encoding/hex\"\n\nfn main() {\n    println(hex.encode(\"a\"))\n}\n",
 			"import \"strings\"", "unused import \"strings\"", "import \"encoding/hex\"\n\nfn main()"},
 		{"var for mut",
-			"fn main() {\n    var x = 1\n    x += 1\n    print(f\"{x}\")\n}\n",
+			"fn main() {\n    var x = 1\n    x += 1\n    println(f\"{x}\")\n}\n",
 			"var x", "mut for var", "    let mut x = 1\n"},
 		{"a let that is changed",
-			"fn main() {\n    let x = 1\n    x = 2\n    print(f\"{x}\")\n}\n",
+			"fn main() {\n    let x = 1\n    x = 2\n    println(f\"{x}\")\n}\n",
 			"x = 2", "Declare x with let mut", "    let mut x = 1\n    x = 2\n"},
 	}
 	for _, tc := range cases {
@@ -421,7 +421,7 @@ func TestCodeActions(t *testing.T) {
 
 // TestOrganizeImports removes every unused import as one source action.
 func TestOrganizeImports(t *testing.T) {
-	src := "import \"strings\"\nimport \"encoding/hex\"\nimport \"os\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n"
+	src := "import \"strings\"\nimport \"encoding/hex\"\nimport \"os\"\n\nfn main() {\n    println(hex.encode(\"a\"))\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -435,14 +435,14 @@ func TestOrganizeImports(t *testing.T) {
 	if len(actions) != 1 || actions[0].Kind != "source.organizeImports" {
 		t.Fatalf("actions %+v, want the one source action", actions)
 	}
-	if got := applyAll(t, src, actions[0].Edit.Changes[uriOf(path)]); got != "import \"encoding/hex\"\n\nfn main() {\n    print(hex.encode(\"a\"))\n}\n" {
+	if got := applyAll(t, src, actions[0].Edit.Changes[uriOf(path)]); got != "import \"encoding/hex\"\n\nfn main() {\n    println(hex.encode(\"a\"))\n}\n" {
 		t.Errorf("after organising imports:\n%s", got)
 	}
 	c.finish()
 }
 
 func TestInlayHints(t *testing.T) {
-	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second.copy()\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    print(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
+	src := "struct P {\n    x: int\n}\n\nfn mix(first: int, second: string) -> string {\n    return second\n}\n\nfn main() {\n    let a = mix(1, \"s\")\n    let b: string = mix(first: 2, second: \"t\")\n    let second = \"u\"\n    let mut c = mix(3, second)\n    let p = P{ x: 1 }\n    let n = 7\n    println(f\"{a}{b}{c}{p.x}{n}\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -581,7 +581,7 @@ func TestSemanticTokens(t *testing.T) {
 }
 
 func TestFoldingRanges(t *testing.T) {
-	src := "// An overview\n// of two lines.\n\nimport \"encoding/hex\"\nimport \"strings\"\n\nfn main() {\n    let xs = [\n        1,\n        2,\n    ]\n    /* a block\n       comment */\n    if true { print(\"one line\") }\n}\n"
+	src := "// An overview\n// of two lines.\n\nimport \"encoding/hex\"\nimport \"strings\"\n\nfn main() {\n    let xs = [\n        1,\n        2,\n    ]\n    /* a block\n       comment */\n    if true { println(\"one line\") }\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -641,7 +641,7 @@ func TestHoverRendersDoc(t *testing.T) {
 }
 
 func TestRangeFormatting(t *testing.T) {
-	messy := "fn first( ) {\nprint( \"a\" )\nprint( \"a\" )\n}\n\nfn second( ) {\nprint( \"b\" )\n      print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n    print(\"e\")\n}\n"
+	messy := "fn first( ) {\nprintln( \"a\" )\nprintln( \"a\" )\n}\n\nfn second( ) {\nprintln( \"b\" )\n      println(\"c\")\n}\n\nfn third() {\n    println(\"d\")\n    println(\"e\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": messy}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -655,7 +655,7 @@ func TestRangeFormatting(t *testing.T) {
 	}
 	// The second function only: the first stays as it was written.
 	got := format(Range{Start: Position{Line: 5}, End: Position{Line: 9}})
-	want := "fn first( ) {\nprint( \"a\" )\nprint( \"a\" )\n}\n\nfn second() {\n    print(\"b\")\n    print(\"c\")\n}\n\nfn third() {\n    print(\"d\")\n    print(\"e\")\n}\n"
+	want := "fn first( ) {\nprintln( \"a\" )\nprintln( \"a\" )\n}\n\nfn second() {\n    println(\"b\")\n    println(\"c\")\n}\n\nfn third() {\n    println(\"d\")\n    println(\"e\")\n}\n"
 	if got != want {
 		t.Errorf("formatting lines 5 to 8:\n%s\nwant:\n%s", got, want)
 	}
@@ -676,7 +676,7 @@ func TestRangeFormatting(t *testing.T) {
 func TestTarget(t *testing.T) {
 	win := "fn sep() -> string {\n    return \"\\\\\"\n}\n"
 	unix := "@build(os != \"windows\")\n\nfn sep() -> string {\n    return \"/\"\n}\n"
-	main := "fn main() {\n    print(sep())\n}\n"
+	main := "fn main() {\n    println(sep())\n}\n"
 	dir := write(t, map[string]string{"main.dx": main, "sep_windows.dx": win, "sep_unix.dx": unix})
 	winPath := filepath.Join(dir, "sep_windows.dx")
 	mainPath := filepath.Join(dir, "main.dx")
@@ -743,7 +743,7 @@ func TestTarget(t *testing.T) {
 // held on an earlier message: the request is answered as cancelled and
 // is not run.
 func TestCancel(t *testing.T) {
-	src := "fn main() {\n    print(\"hi\")\n}\n"
+	src := "fn main() {\n    println(\"hi\")\n}\n"
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
 	c.initialize()
@@ -947,7 +947,7 @@ func TestLargeFile(t *testing.T) {
 	for i := 0; i < funcs; i++ {
 		fmt.Fprintf(&b, "/// Row number %d.\nfn row%d(n: int) -> Row {\n    let id = n + %d\n    return Row{ id: id, name: \"r%d\" }\n}\n\n", i, i, i, i)
 	}
-	b.WriteString("fn main() {\n    print(f\"{row7999(1).id}\")\n}\n")
+	b.WriteString("fn main() {\n    println(f\"{row7999(1).id}\")\n}\n")
 	src := b.String()
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
@@ -994,7 +994,7 @@ func TestLargeFile(t *testing.T) {
 // TestDiagnosticsOnSave checks the other moment diagnostics are due: a
 // file written by something else is seen when a document is saved.
 func TestDiagnosticsOnSave(t *testing.T) {
-	main := "fn main() {\n    print(f\"{helper()}\")\n}\n"
+	main := "fn main() {\n    println(f\"{helper()}\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": main, "util.dx": "fn helper() -> int {\n    return 1\n}\n"})
 	mainPath := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))
@@ -1090,7 +1090,7 @@ func firstLines(s string, n int) string {
 func TestDefinitionOfPatternParam(t *testing.T) {
 	src := `interface Show { fn show() -> string }
 struct Tag { name: string }
-fn (t: Tag) show() -> string { return t.name.copy() }
+fn (t: Tag) show() -> string { return t.name }
 fn count[T: fields[List[E: Show]]](v: T) -> int {
     let mut n = 0
     for f in fields[T] {
@@ -1130,7 +1130,7 @@ fn main() { discard count(Good{ tags: [Tag][] }) }
 func TestDefinitionOfPatternParamInLiteral(t *testing.T) {
 	src := `interface Show { fn show() -> string }
 struct Tag { name: string }
-fn (t: Tag) show() -> string { return t.name.copy() }
+fn (t: Tag) show() -> string { return t.name }
 fn count[T: fields[List[E: Show]]](v: T) -> int {
     let mut n = 0
     for f in fields[T] {
@@ -1173,7 +1173,7 @@ fn name(op: u8) -> string {
         _         => "other"
     }
 }
-fn main() { print(name(3)) }
+fn main() { println(name(3)) }
 `
 	path := filepath.Join(write(t, map[string]string{"main.dx": src}), "main.dx")
 	c := start(t, stdRoot(t))
@@ -1195,7 +1195,7 @@ fn main() { print(name(3)) }
 // chapter of the reference (docs/core-and-chapters.md) is a diagnostic
 // with the chapter as its code and a link to it an editor can show.
 func TestDiagnosticChapter(t *testing.T) {
-	src := "import \"arena\"\n\n@arena struct Cell {\n    n: int\n}\n\nfn main() {\n    let c = Cell{ n: 1 }\n    print(f\"{c.n}\")\n}\n"
+	src := "import \"arena\"\n\n@arena struct Cell {\n    n: int\n}\n\nfn main() {\n    let c = Cell{ n: 1 }\n    println(f\"{c.n}\")\n}\n"
 	dir := write(t, map[string]string{"main.dx": src})
 	path := filepath.Join(dir, "main.dx")
 	c := start(t, stdRoot(t))

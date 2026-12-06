@@ -494,6 +494,7 @@ fn (p: mut Printer) func_decl(d: FuncDecl, in_interface: bool) -> string {
         }
         sb.push(" where " + strings.join(cs, ", "))
     }
+    if let Some(a) = d.asm_ { sb.push(" " + a.show(&p)) }
     if let Some(b) = d.body {
         if !in_interface {
             if let Some(st) = p.short_body(d, b) {
@@ -537,7 +538,16 @@ fn (p: Printer) short_body(d: FuncDecl, b: ref Block) -> Option[Stmt] {
     if p.comment_within(b.at, b.end) { return None }
     let mut short = false
     match st {
-        ReturnStmt(r) => short = d.result.is_some() && r.value.is_some()
+        ReturnStmt(r) => {
+            // A value that is itself a block, `return { }`, keeps the
+            // body's braces: after =>, a { opens the body's block.
+            if let Some(v) = r.value {
+                match v {
+                    BlockExpr(_) => { }
+                    _            => short = d.result.is_some()
+                }
+            }
+        }
         ExprStmt(e)   => {
             if d.result.is_none() {
                 if let Some(x) = e.x {
@@ -576,7 +586,17 @@ let short_arms = true
 fn short_arm(st: Stmt) -> bool {
     if !short_arms { return false }
     match st {
-        ExprStmt(_)   => return true
+        ExprStmt(e)   => {
+            // A block in the arm's block keeps the braces: bare, its {
+            // would be read as the arm's own.
+            if let Some(x) = e.x {
+                match x {
+                    BlockExpr(_) => return false
+                    _            => { }
+                }
+            }
+            return true
+        }
         AssignStmt(_) => return true
         SendStmt(_)   => return true
         _             => return false
@@ -1566,6 +1586,8 @@ fn (t: NamedType) show_named(p: mut Printer) -> string => p.typ_named(t)
 fn (e: Expr) show(p: mut Printer) -> string => p.expr(e)
 fn (x: Pattern) show(p: mut Printer) -> string => p.pattern(x)
 fn (b: Block) show(p: mut Printer) -> string => p.block(b)
+
+fn (s: AsmStmt) show(p: mut Printer) -> string => p.asm_stmt(s)
 fn (s: Stmt) show(p: mut Printer) -> string => p.stmt(s)
 fn (s: IfStmt) show(p: mut Printer) -> string => p.if_stmt(s)
 fn (prm: Param) show(p: mut Printer) -> string => p.param(prm)

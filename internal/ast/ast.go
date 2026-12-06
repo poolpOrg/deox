@@ -156,6 +156,10 @@ type FuncDecl struct {
 	From         string    // parameter the returned borrow derives from
 	Where        []*Constraint
 	Body         *Block
+	// Asm is the body of a function written in assembly,
+	// extern "c" fn f(...) asm { blocks } (docs/asm.md): the blocks,
+	// with no Body.
+	Asm *AsmStmt
 	// Arrow is the => of a body written after it: `=> x`, whose Body the
 	// parser makes at Arrow as `{ return x }` in a function with a
 	// result, or as `{ x }` in one without, where x may also be one

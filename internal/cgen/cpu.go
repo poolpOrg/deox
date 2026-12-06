@@ -92,7 +92,39 @@ func (g *Gen) cpuBody(inst *fnInst, header, text string) string {
 		// Intel's SHA512 needs gcc 14 or clang 18 (deox_core.h).
 		cond += " && DX_CPU_SHA512_X86"
 	}
+	if g.cpuZeroUpper(inst, mask) {
+		// First in the body, so that it is the last cleanup to run.
+		open := header + " {\n"
+		if strings.HasPrefix(text, open) {
+			text = open + "\tDX_CPU_ZEROUPPER;\n" + text[len(open):]
+		}
+	}
 	return fmt.Sprintf("#if %s\n%s#else\n%s {\n\tdx_panic_cstr(%s);\n}\n#endif\n\n", cond, text, header, cString(msg))
+}
+
+// cpuWide are amd64's features whose kernels use the ymm or zmm
+// registers.
+var cpuWide = []string{"avx2", "avx512", "vaes", "vclmul", "sha512"}
+
+// cpuZeroUpper reports whether a @cpu function ends with vzeroupper
+// (DX_CPU_ZEROUPPER in deox_core.h): one for amd64 with a feature of
+// the wide registers, whose result is not a vector, which comes back
+// in one of them.
+func (g *Gen) cpuZeroUpper(inst *fnInst, mask uint64) bool {
+	if g.info.Target.Resolve().Arch != "amd64" {
+		return false
+	}
+	wide := false
+	for _, n := range checker.CpuNames(mask) {
+		wide = wide || slices.Contains(cpuWide, n)
+	}
+	if !wide {
+		return false
+	}
+	if r := inst.sig.Result; r != nil && strings.Contains(fmt.Sprint(r), "Simd[") {
+		return false
+	}
+	return true
 }
 
 // cpuTestText is the test a caller writes for the features of mask.

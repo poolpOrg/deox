@@ -46,9 +46,9 @@ fn main() {
     discard global(same)
     discard Node{ value: 1, next: None }
     let g = task.group()
-    g.start(fn() { print(f"{n.value}") })
+    g.start(fn() { println(f"{n.value}") })
     a.reset()
-    print(f"{n.value}")
+    println(f"{n.value}")
     let wrong: borrow int = 3
 }
 `, map[int]string{
@@ -106,7 +106,7 @@ fn main() {
     let n = a.make(Node{ name: "n", tags: [int][], count: ref Counter{ n: 1 }, names: [string, int]{}, next: None })
     let s = n.name
     keep(n.name)
-    print(f"{s} {n.tags.len()} {n.count.n}")
+    println(f"{s} {n.tags.len()} {n.count.n}")
 }
 `, map[int]string{
 		13: "field r of the @arena struct WithDrop is Res, which has a destructor (fn drop); the arena would drop it when it is released",
@@ -236,7 +236,7 @@ fn main() {
     discard a.make(Add(x, z))
     discard a.make(Add(x, y))
     discard Expr.Num(3)
-    print(f"{eval(left(x))}")
+    println(f"{eval(left(x))}")
 }
 `, map[int]string{
 		8:  "field 0 of the @arena enum Expr, variant Bad, is Res, which has a destructor",

@@ -3,7 +3,7 @@
 @test fn panics() {
     let xs = [int][]
     let i: int = 3
-    print(f"{xs[i]}")
+    println(f"{xs[i]}")
 }
 
 @test fn returns_error() -> Result[(), Error] {

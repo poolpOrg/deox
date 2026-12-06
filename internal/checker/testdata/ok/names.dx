@@ -25,11 +25,11 @@ fn count(s: string, c: u8) -> int {
 }
 
 fn main() {
-    let b = Box{ key: 1, name: "box".copy(), run: fn(x: int) -> int => x * 2 }
+    let b = Box{ key: 1, name: "box", run: fn(x: int) -> int => x * 2 }
     // The method in a call, the field elsewhere; a field that holds a
     // function is called when no method has its name.
     println(f"{b.key} {b.key()} {b.name} {b.name()} {b.len()} {b.run(21)} {(b.run)(4)}")
-    let h = ref Box{ key: 5, name: "ref".copy(), run: fn(x: int) -> int => x }
+    let h = ref Box{ key: 5, name: "ref", run: fn(x: int) -> int => x }
     println(f"{h.key} {h.key()} {h.name()}")
     // Strings and runes inside the braces.
     println(f"{quote("a\"b")} {quote("{x}")} {quote("a:b")} {quote("}")} {quote(r"\d+\.\d")}")

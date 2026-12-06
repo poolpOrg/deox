@@ -333,7 +333,7 @@ fn main() -> ()! {
         let output = if cmd == "c" { compress(input)? } else { decompress(input)? }
         os.write_file(args.get(3) or "", output)?
     } else {
-        eprint("usage: pack c IN OUT | pack d IN OUT | pack selftest")
+        eprintln("usage: pack c IN OUT | pack d IN OUT | pack selftest")
         os.exit(2)
     }
     return Ok

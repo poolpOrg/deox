@@ -683,7 +683,7 @@ pub fn (b: mut Body) read(max: int) -> Result[string, io.Error] {
         Ok(piece) => Ok(piece)
         Err(e)    => Err(match e {
             Http(err) => match err {
-                Io(inner) => inner.copy()
+                Io(inner) => inner
                 _         => io.Error.data(err.message())
             }
             _         => io.Error.data(e.message())

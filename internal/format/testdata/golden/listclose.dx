@@ -37,10 +37,10 @@ fn main() {
         2,
     )
     match e {
-        A(a, b) => print(f"{a + b}")
-        B       => print("b")
+        A(a, b) => println(f"{a + b}")
+        B       => println("b")
     }
     let (n, s) = t
     let f = fn(a: int, b: int) => a + b
-    print(f"{xs[2]} {n} {s} {p.x + p.y} {m.len()} {add(1, 2)} {first(1, "x")} {f(2, 3)}")
+    println(f"{xs[2]} {n} {s} {p.x + p.y} {m.len()} {add(1, 2)} {first(1, "x")} {f(2, 3)}")
 }

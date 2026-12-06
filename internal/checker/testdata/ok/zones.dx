@@ -20,23 +20,23 @@ fn describe(z: time.Zone, secs: int) -> string {
 
 fn builtin_zones() -> Result[(), Error] {
     let utc = time.utc_zone()
-    print(describe(utc, 1700000000))
-    print(describe(time.fixed_zone("NPT", 20700), 1700000000))
+    println(describe(utc, 1700000000))
+    println(describe(time.fixed_zone("NPT", 20700), 1700000000))
     let paris = time.posix_zone("CET-1CEST,M3.5.0,M10.5.0/3")?
     for secs in [1774745999, 1774746000, 1792889999, 1792890000, 4118126400] {
-        print(describe(paris, secs))
+        println(describe(paris, secs))
     }
     let gap = time.datetime(2026, 3, 29, 2, 30, 0)
     let twice = time.datetime(2026, 10, 25, 2, 30, 0)
-    print(f"{time.zoned(gap, paris)} {time.zoned_pick(gap, paris, time.Pick.Earlier)}")
-    print(f"{time.zoned(twice, paris)} {time.zoned_pick(twice, paris, time.Pick.Later)}")
+    println(f"{time.zoned(gap, paris)} {time.zoned_pick(gap, paris, time.Pick.Earlier)}")
+    println(f"{time.zoned(twice, paris)} {time.zoned_pick(twice, paris, time.Pick.Later)}")
     match time.load_zone("../etc/passwd") {
-        Ok(_)  => print("loaded")
-        Err(e) => print(e.message())
+        Ok(_)  => println("loaded")
+        Err(e) => println(e.message())
     }
     match time.posix_zone("CET-1CEST,M3.5.0") {
-        Ok(_)  => print("parsed")
-        Err(e) => print(e.message())
+        Ok(_)  => println("parsed")
+        Err(e) => println(e.message())
     }
     return Ok(())
 }
@@ -51,12 +51,12 @@ fn main() -> Result[(), Error] {
         lines += 1
         let parts = strings.split(line, " ")
         if parts.len() != 2 {
-            print(f"error: bad line \"{line}\"")
+            println(f"error: bad line \"{line}\"")
             continue
         }
         let secs = strings.parse_int(parts[1]) or 0
         if !loaded || parts[0] != name {
-            name = parts[0].copy()
+            name = parts[0]
             match time.load_zone(name) {
                 Ok(z)  => {
                     zone = z
@@ -64,12 +64,12 @@ fn main() -> Result[(), Error] {
                 }
                 Err(e) => {
                     loaded = false
-                    print(f"error: {e.message()}")
+                    println(f"error: {e.message()}")
                     continue
                 }
             }
         }
-        print(describe(zone, secs))
+        println(describe(zone, secs))
     }
     if lines == 0 { builtin_zones()? }
     return Ok(())

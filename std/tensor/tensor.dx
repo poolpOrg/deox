@@ -5,7 +5,7 @@
 //   let w = tensor.full[f32]([3, 2], 0.5)
 //   let y = x.matmul(w)                     // [2, 2]
 //   let z = (y + y) * 0.5 - y               // element by element, all zeros
-//   print(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
+//   println(f"{y.shape_text()} {y.at([1, 0])}")   // [2, 2] 7.5
 //
 // The elements are contiguous and row-major, in C's order, and a
 // tensor is a value: it moves, it is copied by copy() only, and every
@@ -666,23 +666,23 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Tensor[T] {
     if b.dims.len() == 2 { dims.push(n) }
     let on_blas = blas.linked() && m * k * n >= blas_from
     match type T {
-        f32  => {
+        f32   => {
             if on_blas { return Tensor[T]{ dims: dims, elems: matmul_blas_f32(a.elems[..], b.elems[..], m, k, n) } }
             return Tensor[T]{ dims: dims, elems: matmul_f32(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
         }
-        f64  => {
+        float => {
             if on_blas { return Tensor[T]{ dims: dims, elems: matmul_blas_f64(a.elems[..], b.elems[..], m, k, n) } }
             return Tensor[T]{ dims: dims, elems: matmul_f64(a.elems[..], b.elems[..], m, k, n, b.dims.len() == 1) }
         }
-        f16  => {
+        f16   => {
             let c = matmul_f32(widen_f16(a.elems[..])[..], widen_f16(b.elems[..])[..], m, k, n, b.dims.len() == 1)
             return Tensor[T]{ dims: dims, elems: narrow_f16(c[..]) }
         }
-        bf16 => {
+        bf16  => {
             let c = matmul_f32(widen_bf16(a.elems[..])[..], widen_bf16(b.elems[..])[..], m, k, n, b.dims.len() == 1)
             return Tensor[T]{ dims: dims, elems: narrow_bf16(c[..]) }
         }
-        _    => return Tensor[T]{ dims: dims, elems: matmul_any(a.elems[..], b.elems[..], m, k, n) }
+        _     => return Tensor[T]{ dims: dims, elems: matmul_any(a.elems[..], b.elems[..], m, k, n) }
     }
 }
 
@@ -692,12 +692,12 @@ let blas_from: int = 64 * 64 * 64
 
 // The product on BLAS, a by b row-major, b a matrix or a vector: dgemm
 // with n = 1 is a's rows dotted with b, which is gemv's answer.
-fn matmul_blas_f64(a: []f64, b: []f64, m: int, k: int, n: int) -> List[f64] {
-    let mut ad = List[f64].with_capacity(a.len())
+fn matmul_blas_f64(a: []float, b: []float, m: int, k: int, n: int) -> List[float] {
+    let mut ad = List[float].with_capacity(a.len())
     for x in a { ad.push(x) }
-    let mut bd = List[f64].with_capacity(b.len())
+    let mut bd = List[float].with_capacity(b.len())
     for x in b { bd.push(x) }
-    let mut c = List[f64].filled(m * n, 0.0)
+    let mut c = List[float].filled(m * n, 0.0)
     if n == 1 {
         blas.dgemv(false, m, k, 1.0, &ad[..], &bd[..], 0.0, &c[..])
     } else {
@@ -743,11 +743,11 @@ fn matmul_any[T: numeric](a: []T, b: []T, m: int, k: int, n: int) -> List[T] {
 /// the f32 sum of the elements widened, rounded back once.
 pub fn (t: Tensor[T]) sum() -> T {
     match type T {
-        f32  => return sum_f32(t.elems[..])
-        f64  => return sum_f64(t.elems[..])
-        f16  => return sum_f32(widen_f16(t.elems[..])[..]) as f16
-        bf16 => return sum_f32(widen_bf16(t.elems[..])[..]) as bf16
-        _    => { }
+        f32   => return sum_f32(t.elems[..])
+        float => return sum_f64(t.elems[..])
+        f16   => return sum_f32(widen_f16(t.elems[..])[..]) as f16
+        bf16  => return sum_f32(widen_bf16(t.elems[..])[..]) as bf16
+        _     => { }
     }
     let mut s = T()
     for x in t.elems { s = s + x }
@@ -760,11 +760,11 @@ pub fn (t: Tensor[T]) sum() -> T {
 pub fn (t: Tensor[T]) max() -> T {
     if t.elems.len() > 0 {
         match type T {
-            f32  => return max_f32(t.elems[..])
-            f64  => return max_f64(t.elems[..])
-            f16  => return max_f32(widen_f16(t.elems[..])[..]) as f16
-            bf16 => return max_f32(widen_bf16(t.elems[..])[..]) as bf16
-            _    => { }
+            f32   => return max_f32(t.elems[..])
+            float => return max_f64(t.elems[..])
+            f16   => return max_f32(widen_f16(t.elems[..])[..]) as f16
+            bf16  => return max_f32(widen_bf16(t.elems[..])[..]) as bf16
+            _     => { }
         }
     }
     return t.elems[t.argmax()]
@@ -894,7 +894,7 @@ pub fn (t: Tensor[T]) exp() -> Tensor[T] {
         f32  => return t.map(fn(x) => math.exp_f32(x as f32) as T)
         f16  => return t.map(fn(x) => math.exp_f32(x as f32) as T)
         bf16 => return t.map(fn(x) => math.exp_f32(x as f32) as T)
-        _    => return t.map(fn(x) => math.exp(x as f64) as T)
+        _    => return t.map(fn(x) => math.exp(x as float) as T)
     }
 }
 
@@ -905,7 +905,7 @@ pub fn (t: Tensor[T]) log() -> Tensor[T] {
         f32  => return t.map(fn(x) => math.log_f32(x as f32) as T)
         f16  => return t.map(fn(x) => math.log_f32(x as f32) as T)
         bf16 => return t.map(fn(x) => math.log_f32(x as f32) as T)
-        _    => return t.map(fn(x) => math.log(x as f64) as T)
+        _    => return t.map(fn(x) => math.log(x as float) as T)
     }
 }
 
@@ -918,12 +918,12 @@ pub fn (t: Tensor[T]) tanh() -> Tensor[T] {
         f32  => return t.map(fn(x) => math.tanh_f32(x as f32) as T)
         f16  => return t.map(fn(x) => math.tanh_f32(x as f32) as T)
         bf16 => return t.map(fn(x) => math.tanh_f32(x as f32) as T)
-        _    => return t.map(fn(x) => math.tanh(x as f64) as T)
+        _    => return t.map(fn(x) => math.tanh(x as float) as T)
     }
 }
 
 /// The square root of each element.
-pub fn (t: Tensor[T]) sqrt() -> Tensor[T] => t.map(fn(x) => math.sqrt(x as f64) as T)
+pub fn (t: Tensor[T]) sqrt() -> Tensor[T] => t.map(fn(x) => math.sqrt(x as float) as T)
 
 /// Each element, or zero where it is negative.
 pub fn (t: Tensor[T]) relu() -> Tensor[T] => t.map(fn(x) => if x > T() { x } else { T() })
@@ -943,11 +943,11 @@ pub fn (t: Tensor[T]) softmax(axis: int) -> Tensor[T] {
     let inner = count(t.dims[axis + 1..])
     if inner == 1 {
         match type T {
-            f32  => return Tensor[T]{ dims: t.dims, elems: softmax_f32(t.elems[..], n) }
-            f64  => return Tensor[T]{ dims: t.dims, elems: softmax_f64(t.elems[..], n) }
-            f16  => return Tensor[T]{ dims: t.dims, elems: narrow_f16(softmax_f32(widen_f16(t.elems[..])[..], n)[..]) }
-            bf16 => return Tensor[T]{ dims: t.dims, elems: narrow_bf16(softmax_f32(widen_bf16(t.elems[..])[..], n)[..]) }
-            _    => { }
+            f32   => return Tensor[T]{ dims: t.dims, elems: softmax_f32(t.elems[..], n) }
+            float => return Tensor[T]{ dims: t.dims, elems: softmax_f64(t.elems[..], n) }
+            f16   => return Tensor[T]{ dims: t.dims, elems: narrow_f16(softmax_f32(widen_f16(t.elems[..])[..], n)[..]) }
+            bf16  => return Tensor[T]{ dims: t.dims, elems: narrow_bf16(softmax_f32(widen_bf16(t.elems[..])[..], n)[..]) }
+            _     => { }
         }
     }
     let mut elems = List[T].with_capacity(t.elems.len())
@@ -955,16 +955,16 @@ pub fn (t: Tensor[T]) softmax(axis: int) -> Tensor[T] {
     for o in 0..outer {
         for i in 0..inner {
             if n == 0 { continue }
-            let mut top = t.elems[o * n * inner + i] as f64
+            let mut top = t.elems[o * n * inner + i] as float
             for k in 1..n {
-                let x = t.elems[(o * n + k) * inner + i] as f64
+                let x = t.elems[(o * n + k) * inner + i] as float
                 if x > top { top = x }
             }
             let mut s = 0.0
-            for k in 0..n { s += math.exp(t.elems[(o * n + k) * inner + i] as f64 - top) }
+            for k in 0..n { s += math.exp(t.elems[(o * n + k) * inner + i] as float - top) }
             for k in 0..n {
                 let j = (o * n + k) * inner + i
-                elems[j] = (math.exp(t.elems[j] as f64 - top) / s) as T
+                elems[j] = (math.exp(t.elems[j] as float - top) / s) as T
             }
         }
     }

@@ -219,10 +219,10 @@ fn draw(r: mut Xor) -> Rational {
     return x
 }
 
-fn draw_float(r: mut Xor) -> f64 {
+fn draw_float(r: mut Xor) -> float {
     let m = r.next() >> 11
     let e = (r.next() % 2060) as int - 1100
-    let x = m as f64 * math.pow(2.0, e as f64)
+    let x = m as float * math.pow(2.0, e as float)
     if r.next() & 1 == 1 { return -x }
     return x
 }
@@ -252,7 +252,7 @@ fn float_text(a: Rational) -> string {
 }
 
 // The text of every result for one case, as the script writes it.
-fn case_text(a: Rational, c: Rational, x: f64, t: string, k: u64) -> string {
+fn case_text(a: Rational, c: Rational, x: float, t: string, k: u64) -> string {
     let mut sb = ""
     sb.push(f"{a + c} {a - c} {a * c}")
     if c.is_zero() {

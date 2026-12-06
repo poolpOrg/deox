@@ -711,7 +711,7 @@ a script's statements at the top level
 import "os"
 let n = 2
 if n > 1 {
-    print("many")
+    println("many")
 }
 os.remove("x")?
 
@@ -754,7 +754,7 @@ a fields loop with a union bound and match type
 fn encode[T: fields[int | string | equatable + Encode]](v: T) {
     for f in fields[T] {
         match type f.type {
-            int | string => print(f"{f.get(v)}")
+            int | string => println(f"{f.get(v)}")
             _            => { }
         }
     }
@@ -1247,7 +1247,7 @@ fn area(r: f64) -> f64 => 3.14 * r * r
 
 fn (c: Circle) d() -> f64 => 2.0 * c.r
 
-fn log(s: string) => print(s)
+fn log(s: string) => println(s)
 
 fn (c: mut Circle) grow(by: f64) => c.r += by
 
@@ -1334,3 +1334,63 @@ fn twice(x: int) -> int => {
           (binary_expression
             (identifier)
             (integer_literal)))))))
+
+====================
+a whole function in assembly
+====================
+
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi], rsp"
+        "ret"
+        clobber("rax")
+        options(switches)
+    }
+}
+
+extern "interrupt" fn timer_entry() asm {
+    amd64 {
+        "iretq"
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (pointer_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (pointer_type
+          (type_identifier))))
+    (asm_statement
+      (asm_block
+        (identifier)
+        (string_literal
+          (string_content))
+        (string_literal
+          (string_content))
+        (asm_operand
+          (identifier)
+          (string_literal
+            (string_content)))
+        (asm_operand
+          (identifier)
+          (identifier)))))
+  (function_declaration
+    (string_literal
+      (string_content))
+    (identifier)
+    (parameters)
+    (asm_statement
+      (asm_block
+        (identifier)
+        (string_literal
+          (string_content))))))

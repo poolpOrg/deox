@@ -12,7 +12,7 @@
 //   }
 //
 //   let f = frame.from_rows[Trade](trades)?
-//   print(f"{f.pick(["account", "price"])?.head(5)}")
+//   println(f"{f.pick(["account", "price"])?.head(5)}")
 //   let back = f.rows[Trade]()?
 //
 // A column holds one of six types, Type's variants: I64, F64, Bool,
@@ -135,7 +135,7 @@ pub fn (e: Error) format() -> string => e.message()
 // empty when none is.
 struct Buf {
     ints: List[i64]
-    floats: List[f64]
+    floats: List[float]
     bits: List[u64]
     text: string
     offsets: List[u32]
@@ -146,7 +146,7 @@ struct Buf {
 fn empty_buf() -> Buf {
     return Buf{
         ints: [i64][],
-        floats: [f64][],
+        floats: [float][],
         bits: [u64][],
         text: "",
         offsets: [u32][],
@@ -197,7 +197,7 @@ pub fn (c: Column) i64s() -> borrow []i64 {
 
 /// The values of an F64 column, a null's slot zero. Panics on a
 /// column of another type.
-pub fn (c: Column) f64s() -> borrow []f64 {
+pub fn (c: Column) f64s() -> borrow []float {
     c.want(F64, "f64s")
     return c.buf.floats[c.start..c.start + c.len]
 }
@@ -423,7 +423,7 @@ fn (b: mut Builder) int(x: i64, ok: bool) {
     b.mark(ok)
 }
 
-fn (b: mut Builder) float(x: f64, ok: bool) {
+fn (b: mut Builder) float(x: float, ok: bool) {
     b.buf.floats.push(x)
     b.mark(ok)
 }
@@ -562,7 +562,7 @@ fn (c: Column) text_at(i: int) -> string {
         I64    => f"{c.buf.ints[j]}"
         F64    => float_text(c.buf.floats[j])
         Bool   => if bit(c.buf.bits, j) { "true" } else { "false" }
-        Str    => c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int].copy()
+        Str    => c.buf.text[c.buf.offsets[j] as int..c.buf.offsets[j + 1] as int]
         Dec(s) => match decimal.from_parts(c.buf.coeffs[j], s) {
             Ok(d)  => d.format()
             Err(_) => "?"
@@ -572,7 +572,7 @@ fn (c: Column) text_at(i: int) -> string {
 }
 
 // A float as Polars shows it: with a point even when whole.
-fn float_text(x: f64) -> string {
+fn float_text(x: float) -> string {
     if x != x { return "NaN" }
     if x == 1.0 / 0.0 { return "inf" }
     if x == -1.0 / 0.0 { return "-inf" }
@@ -585,7 +585,7 @@ fn float_text(x: f64) -> string {
     if k < s.len() && (s[k..k + 1] == "+" || neg) { k += 1 }
     while k + 1 < s.len() && s[k..k + 1] == "0" { k += 1 }
     let exp = s[k..]
-    let mant = if strings.contains(m, ".") { m.copy() } else { f"{m}.0" }
+    let mant = if strings.contains(m, ".") { m } else { f"{m}.0" }
     let sign = if neg { "-" } else { "" }
     return f"{mant}e{sign}{exp}"
 }

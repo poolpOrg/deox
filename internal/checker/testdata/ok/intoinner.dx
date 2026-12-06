@@ -12,7 +12,7 @@ struct Writer {
 }
 
 fn writer(sink: own Sink, label: string) -> Writer {
-    return Writer{ sink: sink, pending: "", label: label.copy(), closed: false }
+    return Writer{ sink: sink, pending: "", label: label, closed: false }
 }
 
 fn (w: mut Writer) write(s: string) => w.pending.push(s)

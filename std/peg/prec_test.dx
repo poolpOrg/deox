@@ -194,7 +194,7 @@ fn (a: Ast) show() -> string {
     return match a {
         Binary(l, op, r) => f"({l.show()} {op} {r.show()})"
         Leaf(o)          => match o {
-            Num(d)    => d.copy()
+            Num(d)    => d
             True      => "true"
             False     => "false"
             Neg(xs)   => f"-{show_all(xs)}"

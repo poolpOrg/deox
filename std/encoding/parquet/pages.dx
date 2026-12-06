@@ -26,7 +26,7 @@ fn rep_of(c: Column) -> int {
 struct Vals {
     bools: List[bool]
     ints: List[i64]
-    floats: List[f64]
+    floats: List[float]
     text: string
     offsets: List[u32]
     wide: List[i128]
@@ -36,7 +36,7 @@ struct Vals {
 fn vals() -> Vals {
     let mut offsets = [u32][]
     offsets.push(0)
-    return Vals{ bools: [bool][], ints: [i64][], floats: [f64][], text: "", offsets: offsets, wide: [i128][], n: 0 }
+    return Vals{ bools: [bool][], ints: [i64][], floats: [float][], text: "", offsets: offsets, wide: [i128][], n: 0 }
 }
 
 fn (v: mut Vals) push_bytes(s: string, at: int) -> ()! {
@@ -120,8 +120,8 @@ fn (v: mut Vals) plain(c: Column, rep: int, data: string, count: int, at: int) -
                         v.ints.push(if signed { i32.truncate(x) as i64 } else { x as i64 })
                     }
                     2 => v.ints.push(i64.truncate(x))
-                    4 => v.floats.push(f32.from_bits(x as u32) as f64)
-                    _ => v.floats.push(f64.from_bits(x))
+                    4 => v.floats.push(f32.from_bits(x as u32) as float)
+                    _ => v.floats.push(float.from_bits(x))
                 }
                 v.n += 1
             }
@@ -228,7 +228,7 @@ fn inflate(codec: i64, body: string, n: i64, at: int) -> string! {
     if n < 0 || n > max_page { return corrupt(at, f"a page of {n} bytes") }
     let want = n as int
     let out = match codec {
-        0 => body.copy()
+        0 => body
         1 => match snappy.decode_max(body, want) {
             Ok(s)  => s
             Err(e) => return corrupt(at, e.message())
@@ -442,7 +442,7 @@ fn (s: mut Sink) read_chunk(data: string, base: int, codec: i64, values: i64) ->
                 let defs = s.levels(body[0..dlen as int], n as int, body_at)?
                 let rest = body[dlen as int..]
                 let compressed = dh.flag(7) or true
-                let raw = if compressed && codec != 0 { inflate(codec, rest, usize - dlen, body_at + dlen as int)? } else { rest.copy() }
+                let raw = if compressed && codec != 0 { inflate(codec, rest, usize - dlen, body_at + dlen as int)? } else { rest }
                 s.page(defs, dh.int(4) or 0, raw, body_at + dlen as int)?
                 seen += n
             }

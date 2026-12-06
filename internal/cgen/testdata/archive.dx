@@ -31,7 +31,7 @@ import "archive/zip"
 import "compress/zstd"
 
 fn fail(msg: string) -> never {
-    eprint(f"archive: {msg}")
+    eprintln(f"archive: {msg}")
     return os.exit(1)
 }
 
@@ -223,7 +223,7 @@ fn zip_tree[W: io.Writer](w: mut zip.Writer[W], dir: string, prefix: string, str
 fn main() {
     let args = os.args()
     if args.len() < 3 { fail("usage: see the head of archive.dx") }
-    let mode = args[1].copy()
+    let mode = args[1]
     if mode == "unpack" && args.len() >= 5 {
         let cap: int = if args.len() > 5 { (strings.parse_int(args[5]) or 0) as int } else { 8 << 30 }
         let mut d = zstd.no_dict()
@@ -238,7 +238,7 @@ fn main() {
     } else if mode == "stream" && args.len() == 5 {
         stream(args[2], os.open(args[3]) or fail("cannot open"), os.create(args[4]) or fail("cannot create"))
     } else if (mode == "pack" || mode == "packs") && args.len() == 6 {
-        let format = args[2].copy()
+        let format = args[2]
         let level = strings.parse_int(args[3]) or 3
         let data = os.read_file(args[4]) or fail("cannot read")
         let out = os.create(args[5]) or fail("cannot create")

@@ -10,7 +10,7 @@ import "strings"
 
 let mu = 0.012277471
 
-fn arenstorf(t: f64, y: []f64, dy: mut []f64) {
+fn arenstorf(t: float, y: []float, dy: mut []float) {
     let a = y[0] + mu
     let b = y[0] - 1.0 + mu
     let d1 = math.pow(a * a + y[1] * y[1], 1.5)
@@ -21,19 +21,19 @@ fn arenstorf(t: f64, y: []f64, dy: mut []f64) {
     dy[3] = y[1] - 2.0 * y[2] - (1.0 - mu) * y[1] / d1 - mu * y[1] / d2
 }
 
-fn lorenz(t: f64, y: []f64, dy: mut []f64) {
+fn lorenz(t: float, y: []float, dy: mut []float) {
     dy[0] = 10.0 * (y[1] - y[0])
     dy[1] = y[0] * (28.0 - y[2]) - y[1]
     dy[2] = y[0] * y[1] - 8.0 / 3.0 * y[2]
 }
 
-fn robertson(t: f64, y: []f64, dy: mut []f64) {
+fn robertson(t: float, y: []float, dy: mut []float) {
     dy[0] = -0.04 * y[0] + 1e4 * y[1] * y[2]
     dy[1] = 0.04 * y[0] - 1e4 * y[1] * y[2] - 3e7 * y[1] * y[1]
     dy[2] = 3e7 * y[1] * y[1]
 }
 
-fn robertson_jac(t: f64, y: []f64, j: mut []f64) {
+fn robertson_jac(t: float, y: []float, j: mut []float) {
     j[0] = -0.04
     j[1] = 1e4 * y[2]
     j[2] = 1e4 * y[1]
@@ -45,22 +45,22 @@ fn robertson_jac(t: f64, y: []f64, j: mut []f64) {
     j[8] = 0.0
 }
 
-fn vdp(t: f64, y: []f64, dy: mut []f64) {
+fn vdp(t: float, y: []float, dy: mut []float) {
     dy[0] = y[1]
     dy[1] = 1000.0 * (1.0 - y[0] * y[0]) * y[1] - y[0]
 }
 
-fn vdp_jac(t: f64, y: []f64, j: mut []f64) {
+fn vdp_jac(t: float, y: []float, j: mut []float) {
     j[0] = 0.0
     j[1] = 1.0
     j[2] = -2000.0 * y[0] * y[1] - 1.0
     j[3] = 1000.0 * (1.0 - y[0] * y[0])
 }
 
-fn num(s: string) -> f64 => strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}")
+fn num(s: string) -> float => strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}")
 
-fn nums(words: []string) -> List[f64] {
-    let mut out = [f64][]
+fn nums(words: []string) -> List[float] {
+    let mut out = [float][]
     for w in words { out.push(num(w)) }
     return out
 }
@@ -68,29 +68,29 @@ fn nums(words: []string) -> List[f64] {
 struct Case {
     name: string
     method: string
-    rtol: f64
-    atol: f64
-    t1: f64
-    y0: List[f64]
+    rtol: float
+    atol: float
+    t1: float
+    y0: List[float]
     steps: int
     nfev: int
-    lines: List[List[f64]]
-    last: List[f64]
+    lines: List[List[float]]
+    last: List[float]
 }
 
 fn cases() -> List[Case] {
     let mut out = [Case][]
     let mut c = Case{
-        name: "", method: "", rtol: 0.0, atol: 0.0, t1: 0.0, y0: [f64][], steps: 0, nfev: 0,
-        lines: [List[f64]][], last: [f64][],
+        name: "", method: "", rtol: 0.0, atol: 0.0, t1: 0.0, y0: [float][], steps: 0, nfev: 0,
+        lines: [List[float]][], last: [float][],
     }
     for line in strings.lines(scipy_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
             c = Case{
-                name: w[1], method: w[2], rtol: num(w[3]), atol: num(w[4]), t1: num(w[5]), y0: [f64][],
-                steps: 0, nfev: 0, lines: [List[f64]][], last: [f64][],
+                name: w[1], method: w[2], rtol: num(w[3]), atol: num(w[4]), t1: num(w[5]), y0: [float][],
+                steps: 0, nfev: 0, lines: [List[float]][], last: [float][],
             }
         } else if w[0] == "y0" {
             c.y0 = nums(w[1..])
@@ -122,7 +122,7 @@ fn run_case(c: Case) -> Solution! {
 // size of the state, its largest component: a component that passes
 // through 0, as the Arenstorf orbit's y does at its end, is not held
 // to atol alone after a thousand steps of roundings that differ.
-fn agrees(got: f64, want: f64, state: []f64, c: Case) -> bool {
+fn agrees(got: float, want: float, state: []float, c: Case) -> bool {
     let mut big = 0.0
     for v in state {
         if math.abs(v) > big { big = math.abs(v) }
@@ -147,7 +147,7 @@ fn agrees(got: f64, want: f64, state: []f64, c: Case) -> bool {
         for i in 0..n {
             assert(agrees(sol.last()[i], c.last[i], c.last[..], c), f"{what}: y[{i}] at the end is {sol.last()[i]}, SciPy {c.last[i]}")
         }
-        let mut out = List[f64].filled(n, 0.0)
+        let mut out = List[float].filled(n, 0.0)
         for row in c.lines {
             sol.at(row[0], &out[..])
             for i in 0..n {

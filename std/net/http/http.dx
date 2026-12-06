@@ -752,7 +752,7 @@ pub fn (b: mut Body[R]) read(max: int) -> Result[string, io.Error] {
     return match own b.next(max) {
         Ok(piece) => Ok(piece)
         Err(e)    => Err(match e {
-            Io(err) => err.copy()
+            Io(err) => err
             _       => io.Error.data(e.message())
         })
     }

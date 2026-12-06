@@ -22,7 +22,7 @@ fn tagged(j: json.Value) -> (string, string)? {
     return Some((t, v))
 }
 
-fn same_float(a: f64, text: string) -> bool {
+fn same_float(a: float, text: string) -> bool {
     if text == "nan" || text == "+nan" || text == "-nan" { return a != a }
     if text == "inf" || text == "+inf" { return a == 1.0 / 0.0 }
     if text == "-inf" { return a == -1.0 / 0.0 }

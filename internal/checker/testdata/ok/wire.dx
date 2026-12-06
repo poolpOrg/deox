@@ -58,25 +58,25 @@ fn run() -> Option[()] {
     }
     let mut sb = ""
     r.push(&sb)
-    print(f"{Record.wire_size} {sb.len()}")
-    print(hex(sb.as_bytes()))
+    println(f"{Record.wire_size} {sb.len()}")
+    println(hex(sb.as_bytes()))
     let back = Record.get(sb.as_bytes(), 0)?
-    print(f"{back == r} {back.n} {back.neg} {back.port} {back.f} {back.d} {back.mode.perm} {back.modes[1].kind} {back.grid[1][1]} {back.pairs[1].b}")
+    println(f"{back == r} {back.n} {back.neg} {back.port} {back.f} {back.d} {back.mode.perm} {back.modes[1].kind} {back.grid[1][1]} {back.pairs[1].b}")
 
     let mut buf = [72]u8{}
     r.put(&buf[..], 6)
     let s = sb
     let again = Record.read(s, 0)?
     let shifted = Record.get(buf[..], 6)?
-    print(f"{again == r} {shifted == r} {Record.get(buf[..], 8).is_none()} {Record.read(s, 1).is_none()}")
+    println(f"{again == r} {shifted == r} {Record.get(buf[..], 8).is_none()} {Record.read(s, 1).is_none()}")
 
     let b = Bytes.get(buf[..], 0)?
     let mut out = [3]u8{}
     Bytes{ a: 255, b: -1, c: [7] }.put(&out[..], 0)
-    print(f"{Bytes.wire_size} {b.a} {out[0]} {out[1]} {out[2]}")
+    println(f"{Bytes.wire_size} {b.a} {out[0]} {out[1]} {out[2]}")
     return Some(())
 }
 
 fn main() {
-    if run().is_none() { print("none") }
+    if run().is_none() { println("none") }
 }

@@ -11,7 +11,7 @@ import "linalg/blas"
 @test fn lapack_solve_against_the_deox_lu() {
     let n: int = 9
     let a = mat(n, n, spread)
-    let b = tensor.from_list(List[f64].filled(n, 1.0), [n])
+    let b = tensor.from_list(List[float].filled(n, 1.0), [n])
     let x = solve(a, b) or panic("dgesv")
     let f = lu(a) or panic("lu")
     let y = f.solve(b)

@@ -7,9 +7,9 @@ unit N = kg * m / (s * s)
 unit km = 1000 * m
 
 @test fn names_a_unit_in_one_form() {
-    let v: f64[m / s] = 2.0
-    let f: f64[N] = 1.0
-    let d: f64[km] = 3.0
+    let v: float[m / s] = 2.0
+    let f: float[N] = 1.0
+    let d: float[km] = 3.0
     let n: i64[m] = 4
     assert(name(v) == "m/s")
     assert(name(f) == "kg*m/s**2")

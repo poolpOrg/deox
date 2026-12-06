@@ -20,7 +20,7 @@ func TestWithChoosesFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("main.dx", "fn main() {\n\tprint(how())\n}\n")
+	write("main.dx", "fn main() {\n\tprintln(how())\n}\n")
 	write("blas.dx", "@build(with(\"blas\"))\n\nfn how() -> string { return \"blas\" }\n")
 	write("portable.dx", "@build(!with(\"blas\"))\n\nfn how() -> string { return \"portable\" }\n")
 	write("how_test.dx", "@test fn how_is_one() {\n\tassert(how() == \"blas\" || how() == \"portable\", how())\n}\n")
@@ -50,7 +50,7 @@ func TestWithChoosesFiles(t *testing.T) {
 	// A lone file, as a script: once its build without -with is in the
 	// cache, the build with -with blas must not be handed it.
 	script := filepath.Join(dir, "lone.dx")
-	if err := os.WriteFile(script, []byte("@build(!with(\"blas\"))\n\nfn main() {\n\tprint(\"portable\")\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(script, []byte("@build(!with(\"blas\"))\n\nfn main() {\n\tprintln(\"portable\")\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {

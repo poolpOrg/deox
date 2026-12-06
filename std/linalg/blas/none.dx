@@ -11,8 +11,8 @@ fn absent() => panic("linalg/blas: this build has no BLAS; build with -with blas
 
 /// c = alpha op(a) op(b) + beta c; absent from this build.
 pub fn dgemm(
-    ta: bool, tb: bool, m: int, n: int, k: int, alpha: f64, a: mut []f64, lda: int, b: mut []f64, ldb: int,
-    beta: f64, c: mut []f64, ldc: int,
+    ta: bool, tb: bool, m: int, n: int, k: int, alpha: float, a: mut []float, lda: int, b: mut []float, ldb: int,
+    beta: float, c: mut []float, ldc: int,
 ) {
     absent()
 }
@@ -26,7 +26,7 @@ pub fn sgemm(
 }
 
 /// y = alpha op(a) x + beta y; absent from this build.
-pub fn dgemv(ta: bool, m: int, n: int, alpha: f64, a: mut []f64, x: mut []f64, beta: f64, y: mut []f64) {
+pub fn dgemv(ta: bool, m: int, n: int, alpha: float, a: mut []float, x: mut []float, beta: float, y: mut []float) {
     absent()
 }
 
@@ -36,19 +36,19 @@ pub fn sgemv(ta: bool, m: int, n: int, alpha: f32, a: mut []f32, x: mut []f32, b
 }
 
 /// LAPACK's dgetrf and dgetrs; absent from this build.
-pub fn dgesv(n: int, nrhs: int, a: mut []f64, b: mut []f64) -> int {
+pub fn dgesv(n: int, nrhs: int, a: mut []float, b: mut []float) -> int {
     absent()
     return 0
 }
 
 /// LAPACK's dsyev; absent from this build.
-pub fn dsyev(vectors: bool, n: int, a: mut []f64, w: mut []f64) -> int {
+pub fn dsyev(vectors: bool, n: int, a: mut []float, w: mut []float) -> int {
     absent()
     return 0
 }
 
 /// LAPACK's dgeev; absent from this build.
-pub fn dgeev(n: int, a: mut []f64, wr: mut []f64, wi: mut []f64, v: mut []f64) -> int {
+pub fn dgeev(n: int, a: mut []float, wr: mut []float, wi: mut []float, v: mut []float) -> int {
     absent()
     return 0
 }

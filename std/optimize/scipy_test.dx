@@ -21,31 +21,31 @@ import "strings"
 
 @embed("testdata/scipy/optimize.txt") let optimize_txt: string
 
-let r2: f64 = math.sqrt(2.0)
-let r3: f64 = math.sqrt(3.0)
+let r2: float = math.sqrt(2.0)
+let r3: float = math.sqrt(3.0)
 
-fn scalar(name: string) -> fn(f64) -> f64 {
-    if name == "cosx" { return fn(x: f64) => math.cos(x) - x }
-    if name == "cubic" { return fn(x: f64) => x * x * x - 2.0 * x - 5.0 }
-    if name == "sinhalf" { return fn(x: f64) => math.sin(x) - x / 2.0 }
-    if name == "exp2" { return fn(x: f64) => math.exp(x) - 2.0 }
-    if name == "aps3" { return fn(x: f64) => x * x * (x * x / 3.0 + r2 * math.sin(x)) - r3 / 18.0 }
-    if name == "pow11" { return fn(x: f64) => 11.0 * math.pow(x, 11.0) - 1.0 }
-    if name == "xexp" { return fn(x: f64) => x * math.exp(-x) - 0.1 }
-    if name == "log" { return fn(x: f64) => math.log(x) }
-    if name == "triple" { return fn(x: f64) => (x - 1.0) * (x - 1.0) * (x - 1.0) }
-    if name == "atan" { return fn(x: f64) => math.atan(x) - 1.0 }
-    if name == "linear" { return fn(x: f64) => x - 0.25 }
-    if name == "quartic" { return fn(x: f64) => x * x * x * x - 3.0 * x * x * x + 2.0 }
-    if name == "poly4" { return fn(x: f64) => (x - 2.0) * x * (x + 2.0) * (x + 2.0) }
-    if name == "cos" { return fn(x: f64) => math.cos(x) }
-    if name == "expsq" { return fn(x: f64) => math.exp(-x) + x * x }
-    if name == "absx" { return fn(x: f64) => math.abs(x - 0.3) }
-    if name == "sin" { return fn(x: f64) => math.sin(x) }
+fn scalar(name: string) -> fn(float) -> float {
+    if name == "cosx" { return fn(x: float) => math.cos(x) - x }
+    if name == "cubic" { return fn(x: float) => x * x * x - 2.0 * x - 5.0 }
+    if name == "sinhalf" { return fn(x: float) => math.sin(x) - x / 2.0 }
+    if name == "exp2" { return fn(x: float) => math.exp(x) - 2.0 }
+    if name == "aps3" { return fn(x: float) => x * x * (x * x / 3.0 + r2 * math.sin(x)) - r3 / 18.0 }
+    if name == "pow11" { return fn(x: float) => 11.0 * math.pow(x, 11.0) - 1.0 }
+    if name == "xexp" { return fn(x: float) => x * math.exp(-x) - 0.1 }
+    if name == "log" { return fn(x: float) => math.log(x) }
+    if name == "triple" { return fn(x: float) => (x - 1.0) * (x - 1.0) * (x - 1.0) }
+    if name == "atan" { return fn(x: float) => math.atan(x) - 1.0 }
+    if name == "linear" { return fn(x: float) => x - 0.25 }
+    if name == "quartic" { return fn(x: float) => x * x * x * x - 3.0 * x * x * x + 2.0 }
+    if name == "poly4" { return fn(x: float) => (x - 2.0) * x * (x + 2.0) * (x + 2.0) }
+    if name == "cos" { return fn(x: float) => math.cos(x) }
+    if name == "expsq" { return fn(x: float) => math.exp(-x) + x * x }
+    if name == "absx" { return fn(x: float) => math.abs(x - 0.3) }
+    if name == "sin" { return fn(x: float) => math.sin(x) }
     panic(f"optimize.txt: no function {name}")
 }
 
-fn rosen(x: []f64) -> f64 {
+fn rosen(x: []float) -> float {
     let mut s = 0.0
     for i in 0..(x.len() - 1) {
         let t = x[i + 1] - x[i] * x[i]
@@ -55,7 +55,7 @@ fn rosen(x: []f64) -> f64 {
     return s
 }
 
-fn rosen_grad(x: []f64, g: mut []f64) {
+fn rosen_grad(x: []float, g: mut []float) {
     let n = x.len()
     for i in 0..n { g[i] = 0.0 }
     for i in 0..(n - 1) {
@@ -65,14 +65,14 @@ fn rosen_grad(x: []f64, g: mut []f64) {
     }
 }
 
-fn beale(x: []f64) -> f64 {
+fn beale(x: []float) -> float {
     let a = 1.5 - x[0] + x[0] * x[1]
     let b = 2.25 - x[0] + x[0] * x[1] * x[1]
     let c = 2.625 - x[0] + x[0] * x[1] * x[1] * x[1]
     return a * a + b * b + c * c
 }
 
-fn beale_grad(x: []f64, g: mut []f64) {
+fn beale_grad(x: []float, g: mut []float) {
     let a = 1.5 - x[0] + x[0] * x[1]
     let b = 2.25 - x[0] + x[0] * x[1] * x[1]
     let c = 2.625 - x[0] + x[0] * x[1] * x[1] * x[1]
@@ -80,33 +80,33 @@ fn beale_grad(x: []f64, g: mut []f64) {
     g[1] = 2.0 * a * x[0] + 2.0 * b * 2.0 * x[0] * x[1] + 2.0 * c * 3.0 * x[0] * x[1] * x[1]
 }
 
-fn himmel(x: []f64) -> f64 {
+fn himmel(x: []float) -> float {
     let a = x[0] * x[0] + x[1] - 11.0
     let b = x[0] + x[1] * x[1] - 7.0
     return a * a + b * b
 }
 
-fn himmel_grad(x: []f64, g: mut []f64) {
+fn himmel_grad(x: []float, g: mut []float) {
     let a = x[0] * x[0] + x[1] - 11.0
     let b = x[0] + x[1] * x[1] - 7.0
     g[0] = 4.0 * a * x[0] + 2.0 * b
     g[1] = 2.0 * a + 4.0 * b * x[1]
 }
 
-fn bowl(x: []f64) -> f64 {
+fn bowl(x: []float) -> float {
     let mut s = 0.0
     for i in 0..x.len() {
-        let t = x[i] - ((i as f64) + 1.0)
+        let t = x[i] - ((i as float) + 1.0)
         s = s + t * t
     }
     return s
 }
 
-fn bowl_grad(x: []f64, g: mut []f64) {
-    for i in 0..x.len() { g[i] = 2.0 * (x[i] - ((i as f64) + 1.0)) }
+fn bowl_grad(x: []float, g: mut []float) {
+    for i in 0..x.len() { g[i] = 2.0 * (x[i] - ((i as float) + 1.0)) }
 }
 
-fn multi(name: string) -> (fn([]f64) -> f64, fn([]f64, mut []f64)) {
+fn multi(name: string) -> (fn([]float) -> float, fn([]float, mut []float)) {
     if name == "rosen" { return (rosen, rosen_grad) }
     if name == "beale" { return (beale, beale_grad) }
     if name == "himmel" { return (himmel, himmel_grad) }
@@ -114,19 +114,19 @@ fn multi(name: string) -> (fn([]f64) -> f64, fn([]f64, mut []f64)) {
     panic(f"optimize.txt: no function {name}")
 }
 
-fn sys_rosen(x: []f64, r: mut []f64) {
+fn sys_rosen(x: []float, r: mut []float) {
     r[0] = 10.0 * (x[1] - x[0] * x[0])
     r[1] = 1.0 - x[0]
 }
 
-fn sys_rosen_j(x: []f64, j: mut []f64) {
+fn sys_rosen_j(x: []float, j: mut []float) {
     j[0] = -20.0 * x[0]
     j[1] = 10.0
     j[2] = -1.0
     j[3] = 0.0
 }
 
-fn sys_powell(x: []f64, r: mut []f64) {
+fn sys_powell(x: []float, r: mut []float) {
     let a = x[1] - 2.0 * x[2]
     let b = x[0] - x[3]
     r[0] = x[0] + 10.0 * x[1]
@@ -135,7 +135,7 @@ fn sys_powell(x: []f64, r: mut []f64) {
     r[3] = math.sqrt(10.0) * b * b
 }
 
-fn sys_helical(x: []f64, r: mut []f64) {
+fn sys_helical(x: []float, r: mut []float) {
     let mut th = math.atan(x[1] / x[0]) / (2.0 * math.pi)
     if x[0] < 0.0 { th = th + 0.5 }
     r[0] = 10.0 * (x[2] - 10.0 * th)
@@ -143,7 +143,7 @@ fn sys_helical(x: []f64, r: mut []f64) {
     r[2] = x[2]
 }
 
-fn sys_broyden(x: []f64, r: mut []f64) {
+fn sys_broyden(x: []float, r: mut []float) {
     let n = x.len()
     for i in 0..n {
         let left = if i > 0 { x[i - 1] } else { 0.0 }
@@ -152,7 +152,7 @@ fn sys_broyden(x: []f64, r: mut []f64) {
     }
 }
 
-fn sys_broyden_j(x: []f64, j: mut []f64) {
+fn sys_broyden_j(x: []float, j: mut []float) {
     let n = x.len()
     for k in 0..(n * n) { j[k] = 0.0 }
     for i in 0..n {
@@ -162,16 +162,16 @@ fn sys_broyden_j(x: []f64, j: mut []f64) {
     }
 }
 
-fn sys_trig(x: []f64, r: mut []f64) {
+fn sys_trig(x: []float, r: mut []float) {
     let n = x.len()
     let mut s = 0.0
     for v in x { s = s + math.cos(v) }
     for i in 0..n {
-        r[i] = (n as f64) - s + ((i as f64) + 1.0) * (1.0 - math.cos(x[i])) - math.sin(x[i])
+        r[i] = (n as float) - s + ((i as float) + 1.0) * (1.0 - math.cos(x[i])) - math.sin(x[i])
     }
 }
 
-fn system(name: string) -> (fn([]f64, mut []f64), fn([]f64, mut []f64)) {
+fn system(name: string) -> (fn([]float, mut []float), fn([]float, mut []float)) {
     if name == "rosen" { return (sys_rosen, sys_rosen_j) }
     if name == "powell" { return (sys_powell, sys_rosen_j) }
     if name == "helical" { return (sys_helical, sys_rosen_j) }
@@ -180,39 +180,39 @@ fn system(name: string) -> (fn([]f64, mut []f64), fn([]f64, mut []f64)) {
     panic(f"optimize.txt: no system {name}")
 }
 
-fn num(s: string) -> f64 => strings.parse_float(s) or panic(f"optimize.txt: not a number: {s}")
+fn num(s: string) -> float => strings.parse_float(s) or panic(f"optimize.txt: not a number: {s}")
 
 fn count(s: string) -> int {
     return (strings.parse_int(s) or panic(f"optimize.txt: not a count: {s}")) as int
 }
 
-fn nums(w: List[string], from: int, n: int) -> List[f64] {
-    let mut out = [f64][]
+fn nums(w: List[string], from: int, n: int) -> List[float] {
+    let mut out = [float][]
     for i in 0..n { out.push(num(w[from + i])) }
     return out
 }
 
 // Within rel of the larger, relative alone, so that a point near 0, as
 // Powell's singular function's root, is compared to its own scale.
-fn near(got: f64, want: f64, rel: f64) -> bool {
+fn near(got: float, want: float, rel: float) -> bool {
     return math.abs(got - want) <= rel * math.fmax(math.abs(got), math.abs(want))
 }
 
-fn close(what: string, got: []f64, want: []f64, rel: f64) {
+fn close(what: string, got: []float, want: []float, rel: float) {
     for i in 0..want.len() {
         assert(near(got[i], want[i], rel), f"{what}: x[{i}] is {got[i]}, and SciPy's {want[i]}")
     }
 }
 
 // splitmix64's finalizer of an f64's bits, as optimize.py's mix.
-fn mix(v: f64) -> u64 {
-    let mut z = u64.wrapping_add(f64.to_bits(v), 0x9E3779B97F4A7C15)
+fn mix(v: float) -> u64 {
+    let mut z = u64.wrapping_add(float.to_bits(v), 0x9E3779B97F4A7C15)
     z = u64.wrapping_mul(z ^ (z >> 30), 0xBF58476D1CE4E5B9)
     z = u64.wrapping_mul(z ^ (z >> 27), 0x94D049BB133111EB)
     return z ^ (z >> 31)
 }
 
-fn mix_all(h: u64, xs: []f64) -> u64 {
+fn mix_all(h: u64, xs: []float) -> u64 {
     let mut s = h
     for v in xs { s = u64.wrapping_add(s, mix(v)) }
     return s
@@ -250,7 +250,7 @@ fn kind_of_root(r: Root!) -> string {
 
 // Where this platform's libm gave other bits: the outcome, and the
 // point within tol, absolute, of SciPy's.
-fn loosely(what: string, got: string, want: string, x: []f64, xs: []f64, tol: f64) {
+fn loosely(what: string, got: string, want: string, x: []float, xs: []float, tol: float) {
     assert(got == want, f"{what}: {got}, and SciPy's {want}, with this platform's libm")
     if got == "ok" {
         for i in 0..xs.len() {
@@ -270,11 +270,11 @@ fn kind(e: Error) -> string {
     }
 }
 
-fn last_x(e: Error) -> List[f64] {
+fn last_x(e: Error) -> List[float] {
     match e {
         Error.NotConverged(_, x) => return x
         Error.NoProgress(_, x)   => return x
-        _                        => return [f64][]
+        _                        => return [float][]
     }
 }
 
@@ -288,10 +288,10 @@ fn last_x(e: Error) -> List[f64] {
         let n0 = seen.get(tag) or 0
         seen.insert(tag, n0 + 1)
         if w[0] == "brentq" {
-            let o = root_scalar_options().with_tol(num(w[4]), 4.0 * f64.epsilon).with_max_iter(count(w[5]))
+            let o = root_scalar_options().with_tol(num(w[4]), 4.0 * float.epsilon).with_max_iter(count(w[5]))
             let sf = scalar(w[1])
             let mut h: u64 = 0
-            let res = root_scalar(fn(x: f64) -> f64 {
+            let res = root_scalar(fn(x: float) -> float {
                 let y = sf(x)
                 h = u64.wrapping_add(h, mix(y))
                 return y
@@ -299,7 +299,7 @@ fn last_x(e: Error) -> List[f64] {
             if h != hash_of(w) {
                 let x = match res { Ok(v) => v.x, Err(_) => 0.0 }
                 // Brent's bracket ends within 2 (xtol + rtol |x|).
-                loosely(what, kind_of_scalar(res), w[6], [x], [num(w[7])], 4.0 * (num(w[4]) + 4.0 * f64.epsilon * math.abs(num(w[7]))))
+                loosely(what, kind_of_scalar(res), w[6], [x], [num(w[7])], 4.0 * (num(w[4]) + 4.0 * float.epsilon * math.abs(num(w[7]))))
                 continue
             }
             match res {
@@ -325,7 +325,7 @@ fn last_x(e: Error) -> List[f64] {
             let o = minimize_scalar_options().with_xatol(num(w[4])).with_max_evals(count(w[5]))
             let sf = scalar(w[1])
             let mut h: u64 = 0
-            let res = minimize_scalar(fn(x: f64) -> f64 {
+            let res = minimize_scalar(fn(x: float) -> float {
                 let y = sf(x)
                 h = u64.wrapping_add(h, mix(y))
                 return y
@@ -355,7 +355,7 @@ fn last_x(e: Error) -> List[f64] {
             let xs = nums(w, k + 4, n)
             let mf = multi(w[1]).0
             let mut h: u64 = 0
-            let res = minimize(fn(x: []f64) -> f64 {
+            let res = minimize(fn(x: []float) -> float {
                 let y = mf(x)
                 h = u64.wrapping_add(h, mix(y))
                 return y
@@ -429,15 +429,15 @@ fn last_x(e: Error) -> List[f64] {
             let mut hf: u64 = 0
             let mut hj: u64 = 0
             let r = if w[3] == "1" {
-                root_jac(fn(x: []f64, out: mut []f64) {
+                root_jac(fn(x: []float, out: mut []float) {
                     sysf(x, &out)
                     hf = mix_all(hf, out)
-                }, fn(x: []f64, j: mut []f64) {
+                }, fn(x: []float, j: mut []float) {
                     sysj(x, &j)
                     hj = mix_all(hj, j)
                 }, x0[..], o)
             } else {
-                root(fn(x: []f64, out: mut []f64) {
+                root(fn(x: []float, out: mut []float) {
                     sysf(x, &out)
                     hf = mix_all(hf, out)
                 }, x0[..], o)
@@ -445,7 +445,7 @@ fn last_x(e: Error) -> List[f64] {
             let status = count(w[k])
             if u64.wrapping_add(hf, hj) != hash_of(w) {
                 let want = if status == 1 { "ok" } else if status == 2 { "notconv" } else { "noprogress" }
-                let xr = match r { Ok(v) => v.x.copy(), Err(_) => List[f64].filled(n, 0.0) }
+                let xr = match r { Ok(v) => v.x, Err(_) => List[float].filled(n, 0.0) }
                 loosely(what, kind_of_root(r), want, xr[..], xs[..], 1e-6)
                 continue
             }
@@ -482,24 +482,24 @@ fn last_x(e: Error) -> List[f64] {
             // At x0 only: f, and the Jacobian or its n differences.
             let upto = if w[3] == "1" { 1 as int } else { n + 1 }
             let r = if w[3] == "1" {
-                root_jac(fn(x: []f64, out: mut []f64) {
+                root_jac(fn(x: []float, out: mut []float) {
                     sysf(x, &out)
                     nf += 1
                     if nf <= upto { hf = mix_all(hf, out) }
-                }, fn(x: []f64, j: mut []f64) {
+                }, fn(x: []float, j: mut []float) {
                     sysj(x, &j)
                     nj += 1
                     if nj <= 1 { hj = mix_all(hj, j) }
                 }, x0[..], newton())
             } else {
-                root(fn(x: []f64, out: mut []f64) {
+                root(fn(x: []float, out: mut []float) {
                     sysf(x, &out)
                     nf += 1
                     if nf <= upto { hf = mix_all(hf, out) }
                 }, x0[..], newton())
             }
             if u64.wrapping_add(hf, hj) != hash_of(w) {
-                let xr = match r { Ok(v) => v.x.copy(), Err(_) => List[f64].filled(n, 0.0) }
+                let xr = match r { Ok(v) => v.x, Err(_) => List[float].filled(n, 0.0) }
                 loosely(what, kind_of_root(r), w[k], xr[..], xs[..], 1e-10)
                 continue
             }

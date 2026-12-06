@@ -144,7 +144,7 @@ fn push_le(out: mut string, x: u64, k: int) {
 
 fn squeeze(codec: Codec, data: string) -> string {
     return match codec {
-        Plain  => data.copy()
+        Plain  => data
         Snappy => snappy.encode(data)
         Zstd   => zstd.compress(data, 3)
     }
@@ -202,7 +202,7 @@ fn (c: Chunk) plain_values(from: int, to: int) -> string! {
         Floats(xs)       => {
             for i in from..to {
                 if c.is_valid(i) {
-                    if c.column.physical == 4 { push_le(&out, f32.to_bits(xs[i] as f32) as u64, 4) } else { push_le(&out, f64.to_bits(xs[i]), 8) }
+                    if c.column.physical == 4 { push_le(&out, f32.to_bits(xs[i] as f32) as u64, 4) } else { push_le(&out, float.to_bits(xs[i]), 8) }
                 }
             }
         }

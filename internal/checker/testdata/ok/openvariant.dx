@@ -18,8 +18,8 @@ let b: (Option[int], Option[int]) = (Some(1), None)
 
 fn or_else[T: copyable](o: Option[T], d: T) -> T {
     return match o {
-        Some(v) => v.copy()
-        None    => d.copy()
+        Some(v) => v
+        None    => d
     }
 }
 
@@ -58,7 +58,7 @@ fn main() {
 
     let row = Row{ cells: [None, Some(5), None], last: (None, Err("bad")) }
     let s = Slot{ value: None, weight: 2.5 }
-    println(f"{show(row.cells[1])} {row.last.0.copy() or "none"} {row.last.1.copy() or -1} {s.value.copy() or 0.5} {s.weight}")
+    println(f"{show(row.cells[1])} {row.last.0 or "none"} {row.last.1 or -1} {s.value or 0.5} {s.weight}")
 
     let (p, q) = pair()
     let m = many()

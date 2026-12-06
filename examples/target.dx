@@ -56,7 +56,7 @@ fn calendar_text(first: int, last: int) -> string {
 fn year_of(arg: string) -> int {
     let y = strings.parse_int(arg) or 0
     if y < 2002 || y > 9999 {
-        eprint(f"target: {arg} is not a year from 2002, when TARGET took its six days, to 9999")
+        eprintln(f"target: {arg} is not a year from 2002, when TARGET took its six days, to 9999")
         os.exit(2)
     }
     return y
@@ -65,13 +65,13 @@ fn year_of(arg: string) -> int {
 fn main() {
     let args = os.args()
     if args.len() != 3 {
-        eprint("usage: target FIRST LAST")
+        eprintln("usage: target FIRST LAST")
         os.exit(2)
     }
     let first = year_of(args.get(1) or "")
     let last = year_of(args.get(2) or "")
     if last < first {
-        eprint(f"target: the last year, {last}, is before the first, {first}")
+        eprintln(f"target: the last year, {last}, is before the first, {first}")
         os.exit(2)
     }
     let text = calendar_text(first, last)

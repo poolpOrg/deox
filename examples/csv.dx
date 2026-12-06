@@ -363,15 +363,15 @@ fn main() {
     match run(args) {
         Ok(text)         => { discard os.stdout().write(text) }
         Err(Usage(Help)) => {
-            eprint(declare().usage())
+            eprintln(declare().usage())
             os.exit(2)
         }
         Err(Usage(e))    => {
-            eprint(f"csv: {e.message()}")
+            eprintln(f"csv: {e.message()}")
             os.exit(2)
         }
         Err(e)           => {
-            eprint(f"csv: {e.message()}")
+            eprintln(f"csv: {e.message()}")
             os.exit(1)
         }
     }

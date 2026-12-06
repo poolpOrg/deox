@@ -20,14 +20,14 @@ pub struct MinOptions {
     /// The method.
     pub method: Method
     /// Nelder–Mead: the simplex's spread in x, 1e-4 by default.
-    pub xatol: f64
+    pub xatol: float
     /// Nelder–Mead: its spread in f, 1e-4 by default.
-    pub fatol: f64
+    pub fatol: float
     /// Nelder–Mead: coefficients adapted to the dimension, Gao and
     /// Han's, for many variables. Off by default.
     pub adaptive: bool
     /// BFGS: the gradient's largest component to stop at, 1e-5.
-    pub gtol: f64
+    pub gtol: float
     /// The most iterations; 0, the default, is 200 n.
     pub max_iter: int
     /// Nelder–Mead: the most evaluations; 0, the default, is 200 n.
@@ -47,7 +47,7 @@ pub fn bfgs() -> MinOptions {
 }
 
 /// The options with these tolerances on the simplex.
-pub fn (o: own MinOptions) with_tol(xatol: f64, fatol: f64) -> MinOptions {
+pub fn (o: own MinOptions) with_tol(xatol: float, fatol: float) -> MinOptions {
     let mut p = o
     p.xatol = xatol
     p.fatol = fatol
@@ -55,7 +55,7 @@ pub fn (o: own MinOptions) with_tol(xatol: f64, fatol: f64) -> MinOptions {
 }
 
 /// The options with this tolerance on the gradient.
-pub fn (o: own MinOptions) with_gtol(gtol: f64) -> MinOptions {
+pub fn (o: own MinOptions) with_gtol(gtol: float) -> MinOptions {
     let mut p = o
     p.gtol = gtol
     return p
@@ -85,9 +85,9 @@ pub fn (o: own MinOptions) with_max_evals(n: int) -> MinOptions {
 /// A minimum of a function of several variables.
 pub struct Minimum {
     /// The point.
-    pub x: List[f64]
+    pub x: List[float]
     /// f at it.
-    pub f: f64
+    pub f: float
     /// The iterations taken.
     pub iterations: int
     /// The evaluations of f, those of the differences included.
@@ -99,12 +99,12 @@ pub struct Minimum {
 
 /// A local minimum of f from x0, by Nelder–Mead or, with `bfgs()`,
 /// BFGS on a gradient by forward differences.
-pub fn minimize(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions = nelder_mead()) -> Minimum! {
+pub fn minimize(f: fn([]float) -> float, x0: []float, opts: MinOptions = nelder_mead()) -> Minimum! {
     match opts.method {
         Method.NelderMead => return nm(f, x0, opts)
         Method.Bfgs       => {
-            let mut s = Memo{ x: [f64][], f: 0.0, g: [f64][], f_ok: false, g_ok: false, has_grad: false, nfev: 0, ngev: 0 }
-            return bfgs_run(f, fn(x: []f64, g: mut []f64) { }, &s, x0, opts)
+            let mut s = Memo{ x: [float][], f: 0.0, g: [float][], f_ok: false, g_ok: false, has_grad: false, nfev: 0, ngev: 0 }
+            return bfgs_run(f, fn(x: []float, g: mut []float) { }, &s, x0, opts)
         }
     }
 }
@@ -112,11 +112,11 @@ pub fn minimize(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions = nelder_mead()
 /// A local minimum of f from x0 by BFGS, with the gradient of f that
 /// grad writes into its second argument. Panics on Nelder–Mead options,
 /// as it takes no gradient.
-pub fn minimize_grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x0: []f64, opts: MinOptions = bfgs()) -> Minimum! {
+pub fn minimize_grad(f: fn([]float) -> float, grad: fn([]float, mut []float), x0: []float, opts: MinOptions = bfgs()) -> Minimum! {
     match opts.method {
         Method.NelderMead => panic("optimize: minimize_grad with Nelder–Mead, which takes no gradient; use bfgs()")
         Method.Bfgs       => {
-            let mut s = Memo{ x: [f64][], f: 0.0, g: [f64][], f_ok: false, g_ok: false, has_grad: true, nfev: 0, ngev: 0 }
+            let mut s = Memo{ x: [float][], f: 0.0, g: [float][], f_ok: false, g_ok: false, has_grad: true, nfev: 0, ngev: 0 }
             return bfgs_run(f, grad, &s, x0, opts)
         }
     }
@@ -130,16 +130,16 @@ struct Counted {
     calls: int
     maxfun: int
     nan: bool
-    at: List[f64]
+    at: List[float]
 }
 
-fn (c: mut Counted) eval(f: fn([]f64) -> f64, x: []f64) -> f64? {
+fn (c: mut Counted) eval(f: fn([]float) -> float, x: []float) -> float? {
     if c.calls >= c.maxfun { return None }
     c.calls += 1
     let y = f(x)
     if math.is_nan(y) && !c.nan {
         c.nan = true
-        c.at = [f64][]
+        c.at = [float][]
         for v in x { c.at.push(v) }
     }
     return Some(y)
@@ -148,7 +148,7 @@ fn (c: mut Counted) eval(f: fn([]f64) -> f64, x: []f64) -> f64? {
 // SciPy's _minimize_neldermead. The simplex is n + 1 rows of n,
 // sorted by f as numpy.argsort sorts n + 1 values of up to 16, by a
 // stable insertion sort.
-fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
+fn nm(f: fn([]float) -> float, x0: []float, opts: MinOptions) -> Minimum! {
     let n = x0.len()
     if n == 0 { panic("optimize: minimize of 0 variables") }
     let mut rho = 1.0
@@ -156,7 +156,7 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
     let mut psi = 0.5
     let mut sigma = 0.5
     if opts.adaptive {
-        let dim = n as f64
+        let dim = n as float
         rho = 1.0
         chi = 1.0 + 2.0 / dim
         psi = 0.75 - 1.0 / (2.0 * dim)
@@ -164,7 +164,7 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
     }
     let nonzdelt = 0.05
     let zdelt = 0.00025
-    let mut sim = [List[f64]][]
+    let mut sim = [List[float]][]
     sim.push(copy_of(x0))
     for k in 0..n {
         let mut y = copy_of(x0)
@@ -185,8 +185,8 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
     } else if maxfun == 0 {
         maxfun = int.max
     }
-    let mut c = Counted{ calls: 0, maxfun: maxfun, nan: false, at: [f64][] }
-    let mut fsim = [f64][]
+    let mut c = Counted{ calls: 0, maxfun: maxfun, nan: false, at: [float][] }
+    let mut fsim = [float][]
     for _ in 0..(n + 1) { fsim.push(math.inf()) }
     for k in 0..(n + 1) {
         match c.eval(f, sim[k][..]) {
@@ -196,7 +196,7 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
     }
     sort_simplex(&sim, &fsim)
     let mut iterations: int = 1
-    let mut xbar = List[f64].filled(n, 0.0)
+    let mut xbar = List[float].filled(n, 0.0)
     while c.calls < maxfun && iterations < maxiter {
         if converged(sim, fsim[..], opts.xatol, opts.fatol) { break }
         // One iteration, abandoned where the evaluations run out.
@@ -204,7 +204,7 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
         for j in 0..n {
             let mut s = sim[0][j]
             for i in 1..n { s = s + sim[i][j] }
-            xbar[j] = s / (n as f64)
+            xbar[j] = s / (n as float)
         }
         let xr = combine(1.0 + rho, xbar[..], rho, sim[n][..])
         let fxr = match c.eval(f, xr[..]) {
@@ -248,7 +248,7 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
                         None      => out = true
                     }
                 } else {
-                    let mut xcc = List[f64].filled(n, 0.0)
+                    let mut xcc = List[float].filled(n, 0.0)
                     for j in 0..n { xcc[j] = (1.0 - psi) * xbar[j] + psi * sim[n][j] }
                     match c.eval(f, xcc[..]) {
                         Some(fxcc) => {
@@ -289,21 +289,21 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
     return Ok(Minimum{ x: x, f: fval, iterations: iterations, f_evals: c.calls, grad_evals: 0 })
 }
 
-fn copy_of(x: []f64) -> List[f64] {
-    let mut l = List[f64].with_capacity(x.len())
+fn copy_of(x: []float) -> List[float] {
+    let mut l = List[float].with_capacity(x.len())
     for v in x { l.push(v) }
     return l
 }
 
 // a xbar - b y, elementwise, as numpy evaluates (1 + rho) * xbar -
 // rho * sim[-1].
-fn combine(a: f64, xbar: []f64, b: f64, y: []f64) -> List[f64] {
-    let mut out = List[f64].with_capacity(xbar.len())
+fn combine(a: float, xbar: []float, b: float, y: []float) -> List[float] {
+    let mut out = List[float].with_capacity(xbar.len())
     for j in 0..xbar.len() { out.push(a * xbar[j] - b * y[j]) }
     return out
 }
 
-fn converged(sim: List[List[f64]], fsim: []f64, xatol: f64, fatol: f64) -> bool {
+fn converged(sim: List[List[float]], fsim: []float, xatol: float, fatol: float) -> bool {
     let n = fsim.len() - 1
     let mut dx = 0.0
     let mut df = 0.0
@@ -320,7 +320,7 @@ fn converged(sim: List[List[f64]], fsim: []f64, xatol: f64, fatol: f64) -> bool 
 
 // The rows by ascending f, equal ones in their order, NaN last, as
 // numpy.argsort on so few.
-fn sort_simplex(sim: mut List[List[f64]], fsim: mut List[f64]) {
+fn sort_simplex(sim: mut List[List[float]], fsim: mut List[float]) {
     for i in 1..fsim.len() {
         let mut j = i
         while j > 0 && before(fsim[j], fsim[j - 1]) {
@@ -333,7 +333,7 @@ fn sort_simplex(sim: mut List[List[f64]], fsim: mut List[f64]) {
     }
 }
 
-fn before(a: f64, b: f64) -> bool {
+fn before(a: float, b: float) -> bool {
     if math.is_nan(a) { return false }
     if math.is_nan(b) { return true }
     return a < b
@@ -346,9 +346,9 @@ fn before(a: f64, b: f64) -> bool {
 // √ε where the program gives none. nfev counts both kinds of f's
 // evaluations, ngev the gradients.
 struct Memo {
-    x: List[f64]
-    f: f64
-    g: List[f64]
+    x: List[float]
+    f: float
+    g: List[float]
     f_ok: bool
     g_ok: bool
     has_grad: bool
@@ -356,7 +356,7 @@ struct Memo {
     ngev: int
 }
 
-fn (m: mut Memo) at(x: []f64) {
+fn (m: mut Memo) at(x: []float) {
     let mut same = m.x.len() == x.len()
     if same {
         for i in 0..x.len() {
@@ -373,7 +373,7 @@ fn (m: mut Memo) at(x: []f64) {
     }
 }
 
-fn (m: mut Memo) fun(f: fn([]f64) -> f64, x: []f64) -> f64 {
+fn (m: mut Memo) fun(f: fn([]float) -> float, x: []float) -> float {
     m.at(x)
     if !m.f_ok {
         m.f = f(m.x[..])
@@ -383,18 +383,18 @@ fn (m: mut Memo) fun(f: fn([]f64) -> f64, x: []f64) -> f64 {
     return m.f
 }
 
-fn (m: mut Memo) grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x: []f64) -> List[f64] {
+fn (m: mut Memo) grad(f: fn([]float) -> float, grad: fn([]float, mut []float), x: []float) -> List[float] {
     m.at(x)
     if !m.g_ok {
         let n = m.x.len()
-        let mut g = List[f64].filled(n, 0.0)
+        let mut g = List[float].filled(n, 0.0)
         if m.has_grad {
             let xc = copy_of(m.x[..])
             grad(xc[..], &g[..])
         } else {
             let f0 = m.fun(f, x)
             let x0 = copy_of(m.x[..])
-            let eps = math.sqrt(f64.epsilon)
+            let eps = math.sqrt(float.epsilon)
             for i in 0..n {
                 let mut h = eps
                 if x0[i] + h - x0[i] == 0.0 {
@@ -416,15 +416,15 @@ fn (m: mut Memo) grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x: []f64)
     return m.g
 }
 
-fn dot(a: []f64, b: []f64) -> f64 {
+fn dot(a: []float, b: []float) -> float {
     let mut s = 0.0
     for i in 0..a.len() { s = s + a[i] * b[i] }
     return s
 }
 
-fn norm2(a: []f64) -> f64 => math.sqrt(dot(a, a))
+fn norm2(a: []float) -> float => math.sqrt(dot(a, a))
 
-fn norm_inf(a: []f64) -> f64 {
+fn norm_inf(a: []float) -> float {
     let mut m = 0.0
     for v in a {
         let x = math.abs(v)
@@ -437,14 +437,14 @@ fn norm_inf(a: []f64) -> f64 {
 // new f and the old, and the gradient at the step when it has it.
 struct Step {
     ok: bool
-    alpha: f64
-    fval: f64
-    old_fval: f64
-    g: List[f64]?
+    alpha: float
+    fval: float
+    old_fval: float
+    g: List[float]?
 }
 
 // SciPy's _minimize_bfgs.
-fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []f64, opts: MinOptions) -> Minimum! {
+fn bfgs_run(f: fn([]float) -> float, grad: fn([]float, mut []float), m: mut Memo, x0: []float, opts: MinOptions) -> Minimum! {
     let n = x0.len()
     if n == 0 { panic("optimize: minimize of 0 variables") }
     let maxiter = if opts.max_iter == 0 { n * 200 } else { opts.max_iter }
@@ -452,14 +452,14 @@ fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []
     let mut old_fval = m.fun(f, x0)
     let mut gfk = m.grad(f, grad, x0)
     let mut k: int = 0
-    let mut hk = List[f64].filled(n * n, 0.0)
+    let mut hk = List[float].filled(n * n, 0.0)
     for i in 0..n { hk[i * n + i] = 1.0 }
     let mut old_old_fval = old_fval + norm2(gfk[..]) / 2.0
     let mut xk = copy_of(x0)
     let mut warn = 0
     let mut gnorm = norm_inf(gfk[..])
     while gnorm > gtol && k < maxiter {
-        let mut pk = List[f64].filled(n, 0.0)
+        let mut pk = List[float].filled(n, 0.0)
         for i in 0..n {
             let mut s = 0.0
             for j in 0..n { s = s + hk[i * n + j] * gfk[j] }
@@ -476,16 +476,16 @@ fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []
         let alpha = st.alpha
         old_fval = st.fval
         old_old_fval = st.old_fval
-        let mut sk = List[f64].filled(n, 0.0)
+        let mut sk = List[float].filled(n, 0.0)
         for i in 0..n {
             sk[i] = alpha * pk[i]
             xk[i] = xk[i] + sk[i]
         }
         let gfkp1 = match st.g {
-            Some(g) => g.copy()
+            Some(g) => g
             None    => m.grad(f, grad, xk[..])
         }
-        let mut yk = List[f64].filled(n, 0.0)
+        let mut yk = List[float].filled(n, 0.0)
         for i in 0..n { yk[i] = gfkp1[i] - gfk[i] }
         gfk = gfkp1
         k += 1
@@ -500,8 +500,8 @@ fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []
         let rhok = if rhok_inv == 0.0 { 1000.0 } else { 1.0 / rhok_inv }
         // Hk = A1 (Hk A2) + rhok sk skᵀ, A1 = I - rhok sk ykᵀ, A2 = I -
         // rhok yk skᵀ.
-        let mut a1 = List[f64].filled(n * n, 0.0)
-        let mut a2 = List[f64].filled(n * n, 0.0)
+        let mut a1 = List[float].filled(n * n, 0.0)
+        let mut a2 = List[float].filled(n * n, 0.0)
         for i in 0..n {
             for j in 0..n {
                 let id = if i == j { 1.0 } else { 0.0 }
@@ -526,8 +526,8 @@ fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []
     return Ok(Minimum{ x: xk, f: old_fval, iterations: k, f_evals: m.nfev, grad_evals: m.ngev })
 }
 
-fn matmul(a: []f64, b: []f64, n: int) -> List[f64] {
-    let mut c = List[f64].filled(n * n, 0.0)
+fn matmul(a: []float, b: []float, n: int) -> List[float] {
+    let mut c = List[float].filled(n * n, 0.0)
     for i in 0..n {
         for j in 0..n {
             let mut s = 0.0
@@ -538,15 +538,15 @@ fn matmul(a: []f64, b: []f64, n: int) -> List[f64] {
     return c
 }
 
-fn along(x: []f64, s: f64, p: []f64) -> List[f64] {
-    let mut out = List[f64].with_capacity(x.len())
+fn along(x: []float, s: float, p: []float) -> List[float] {
+    let mut out = List[float].with_capacity(x.len())
     for i in 0..x.len() { out.push(x[i] + s * p[i]) }
     return out
 }
 
 // SciPy's line_search_wolfe1 and scalar_search_wolfe1, with BFGS's
 // c1 1e-4, c2 0.9, amin 1e-100, amax 1e100 and xtol 1e-14.
-fn wolfe1(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f64, pk: []f64, gfk: []f64, phi0: f64, old_phi0: f64) -> Step {
+fn wolfe1(f: fn([]float) -> float, grad: fn([]float, mut []float), m: mut Memo, xk: []float, pk: []float, gfk: []float, phi0: float, old_phi0: float) -> Step {
     let derphi0 = dot(gfk, pk)
     let mut alpha1 = 1.0
     if derphi0 != 0.0 {
@@ -595,29 +595,29 @@ enum Task {
 
 // MINPACK-2's dcsrch, as SciPy's DCSRCH ports it.
 struct Dcsrch {
-    ftol: f64
-    gtol: f64
-    xtol: f64
-    stpmin: f64
-    stpmax: f64
+    ftol: float
+    gtol: float
+    xtol: float
+    stpmin: float
+    stpmax: float
     brackt: bool
     stage: int
-    ginit: f64
-    gtest: f64
-    gx: f64
-    gy: f64
-    finit: f64
-    fx: f64
-    fy: f64
-    stx: f64
-    sty: f64
-    stmin: f64
-    stmax: f64
-    width: f64
-    width1: f64
+    ginit: float
+    gtest: float
+    gx: float
+    gy: float
+    finit: float
+    fx: float
+    fy: float
+    stx: float
+    sty: float
+    stmin: float
+    stmax: float
+    width: float
+    width1: float
 }
 
-fn (d: mut Dcsrch) iterate(stp0: f64, f: f64, g: f64, task: Task) -> (f64, Task) {
+fn (d: mut Dcsrch) iterate(stp0: float, f: float, g: float, task: Task) -> (float, Task) {
     let p5 = 0.5
     let p66 = 0.66
     let xtrapl = 1.1
@@ -713,7 +713,7 @@ fn (d: mut Dcsrch) iterate(stp0: f64, f: f64, g: f64, task: Task) -> (f64, Task)
 }
 
 // numpy.clip of a number: NaN stays NaN.
-fn clip(x: f64, lo: f64, hi: f64) -> f64 {
+fn clip(x: float, lo: float, hi: float) -> float {
     if x < lo { return lo }
     if x > hi { return hi }
     return x
@@ -721,29 +721,29 @@ fn clip(x: f64, lo: f64, hi: f64) -> f64 {
 
 // Python's min and max of two: the first unless the second compares
 // smaller, or larger.
-fn pymin(a: f64, b: f64) -> f64 => if b < a { b } else { a }
+fn pymin(a: float, b: float) -> float => if b < a { b } else { a }
 
-fn pymax(a: f64, b: f64) -> f64 => if b > a { b } else { a }
+fn pymax(a: float, b: float) -> float => if b > a { b } else { a }
 
-fn npsign(x: f64) -> f64 {
+fn npsign(x: float) -> float {
     if x > 0.0 { return 1.0 }
     if x < 0.0 { return -1.0 }
     return x
 }
 
 struct StepState {
-    stx: f64
-    fx: f64
-    dx: f64
-    sty: f64
-    fy: f64
-    dy: f64
-    stp: f64
+    stx: float
+    fx: float
+    dx: float
+    sty: float
+    fy: float
+    dy: float
+    stp: float
     brackt: bool
 }
 
 // MINPACK-2's dcstep, as SciPy ports it.
-fn dcstep(stx0: f64, fx0: f64, dx0: f64, sty0: f64, fy0: f64, dy0: f64, stp: f64, fp: f64, dp: f64, brackt0: bool, stpmin: f64, stpmax: f64) -> StepState {
+fn dcstep(stx0: float, fx0: float, dx0: float, sty0: float, fy0: float, dy0: float, stp: float, fp: float, dp: float, brackt0: bool, stpmin: float, stpmax: float) -> StepState {
     let mut stx = stx0
     let mut fx = fx0
     let mut dx = dx0
@@ -855,7 +855,7 @@ fn dcstep(stx0: f64, fx0: f64, dx0: f64, sty0: f64, fy0: f64, dy0: f64, stp: f64
 
 // SciPy's line_search_wolfe2 and scalar_search_wolfe2, with c1 1e-4,
 // c2 0.9 and amax 1e100, the fallback when wolfe1 finds no step.
-fn wolfe2(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f64, pk: []f64, gfk: []f64, phi0: f64, old_phi0: f64) -> Step {
+fn wolfe2(f: fn([]float) -> float, grad: fn([]float, mut []float), m: mut Memo, xk: []float, pk: []float, gfk: []float, phi0: float, old_phi0: float) -> Step {
     let c1 = 1e-4
     let c2 = 0.9
     let amax = 1e100
@@ -898,16 +898,16 @@ fn wolfe2(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f6
 
 // The gradient wolfe2 last computed, and where.
 struct Ls {
-    gval: List[f64]?
-    gval_alpha: f64
+    gval: List[float]?
+    gval_alpha: float
 }
 
-fn (l: mut Ls) phi(f: fn([]f64) -> f64, m: mut Memo, xk: []f64, pk: []f64, alpha: f64) -> f64 {
+fn (l: mut Ls) phi(f: fn([]float) -> float, m: mut Memo, xk: []float, pk: []float, alpha: float) -> float {
     let x = along(xk, alpha, pk)
     return m.fun(f, x[..])
 }
 
-fn (l: mut Ls) derphi(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f64, pk: []f64, alpha: f64) -> f64 {
+fn (l: mut Ls) derphi(f: fn([]float) -> float, grad: fn([]float, mut []float), m: mut Memo, xk: []float, pk: []float, alpha: float) -> float {
     let x = along(xk, alpha, pk)
     let g = m.grad(f, grad, x[..])
     let d = dot(g[..], pk)
@@ -916,14 +916,14 @@ fn (l: mut Ls) derphi(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Me
     return d
 }
 
-fn (l: mut Ls) done(alpha: f64, phi: f64, phi0: f64) -> Step {
+fn (l: mut Ls) done(alpha: float, phi: float, phi0: float) -> Step {
     return Step{ ok: true, alpha: alpha, fval: phi, old_fval: phi0, g: l.gval }
 }
 
 // SciPy's _zoom.
 fn (l: mut Ls) zoom(
-    f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f64, pk: []f64,
-    a_lo0: f64, a_hi0: f64, phi_lo0: f64, phi_hi0: f64, derphi_lo0: f64, phi0: f64, derphi0: f64,
+    f: fn([]float) -> float, grad: fn([]float, mut []float), m: mut Memo, xk: []float, pk: []float,
+    a_lo0: float, a_hi0: float, phi_lo0: float, phi_hi0: float, derphi_lo0: float, phi0: float, derphi0: float,
 ) -> Step {
     let c1 = 1e-4
     let c2 = 0.9
@@ -1000,12 +1000,12 @@ fn (l: mut Ls) zoom(
     return Step{ ok: false, alpha: 0.0, fval: 0.0, old_fval: phi0, g: None }
 }
 
-fn bad(x: f64) -> bool => math.is_nan(x) || math.is_inf(x)
+fn bad(x: float) -> bool => math.is_nan(x) || math.is_inf(x)
 
 // SciPy's _cubicmin: the minimum of the cubic through (a, fa) with
 // slope fpa and through (b, fb) and (c, fc), or none where numpy
 // would raise on a division by 0, an overflow or an invalid result.
-fn cubicmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64, c: f64, fc: f64) -> f64? {
+fn cubicmin(a: float, fa: float, fpa: float, b: float, fb: float, c: float, fc: float) -> float? {
     let cc = fpa
     let db = b - a
     let dc = c - a
@@ -1027,7 +1027,7 @@ fn cubicmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64, c: f64, fc: f64) -> f64?
 
 // SciPy's _quadmin: the minimum of the parabola through (a, fa) with
 // slope fpa and through (b, fb), or none.
-fn quadmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64) -> f64? {
+fn quadmin(a: float, fa: float, fpa: float, b: float, fb: float) -> float? {
     let d = fa
     let cc = fpa
     let db = b - a * 1.0

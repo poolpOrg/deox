@@ -54,14 +54,14 @@ fn number(s: string) -> Result[int, string] {
 }
 
 fn digest[H: hash.Hash + copyable](h: H, msg: string) -> string {
-    let mut x = h.copy()
+    let mut x = h
     x.update(msg)
     return x.sum()
 }
 
 fn hash_answer[H: hash.Hash + copyable](h: H, msg: string) -> Result[string, string] {
     let md = digest(h, msg)
-    let mut pieces = h.copy()
+    let mut pieces = h
     let mut at: int = 0
     let mut step: int = 1
     while at < msg.len() {
@@ -77,14 +77,14 @@ fn hash_answer[H: hash.Hash + copyable](h: H, msg: string) -> Result[string, str
 // The Monte Carlo test of SHA-1 and SHA-2: each message the last three
 // digests, which the alternate version cuts or pads with zeros to the
 // length of the first seed.
-fn mct_sha2[H: hash.Hash + copyable](h: H, seed: own string, alternate: bool) -> string {
+fn mct_sha2[H: hash.Hash + copyable](h: H, seed: string, alternate: bool) -> string {
     let n = seed.len()
     let mut out = [string][]
     let mut s = seed
     for _ in 0..100 {
-        let mut a = s.copy()
-        let mut b = s.copy()
-        let mut c = s.copy()
+        let mut a = s
+        let mut b = s
+        let mut c = s
         for _ in 0..1000 {
             let mut m = ""
             m.push(a)
@@ -94,7 +94,7 @@ fn mct_sha2[H: hash.Hash + copyable](h: H, seed: own string, alternate: bool) ->
                 while m.len() < n { m.push_byte(0) }
             }
             let mut msg = m
-            if alternate && msg.len() > n { msg = msg[..n].copy() }
+            if alternate && msg.len() > n { msg = msg[..n] }
             let md = digest(h, msg)
             a = b
             b = c
@@ -107,7 +107,7 @@ fn mct_sha2[H: hash.Hash + copyable](h: H, seed: own string, alternate: bool) ->
 }
 
 // The Monte Carlo test of SHA-3: each message the digest before it.
-fn mct_sha3[H: hash.Hash + copyable](h: H, seed: own string) -> string {
+fn mct_sha3[H: hash.Hash + copyable](h: H, seed: string) -> string {
     let mut out = [string][]
     let mut md = seed
     for _ in 0..100 {
@@ -122,7 +122,7 @@ fn mct_sha3[H: hash.Hash + copyable](h: H, seed: own string) -> string {
 fn ldt[H: hash.Hash + copyable](h: H, content: string, total: int) -> Result[string, string] {
     if content.len() == 0 || (1 << 20) % content.len() != 0 { return Err("the content does not divide a mebibyte") }
     let chunk = strings.repeat(content, (1 << 20) / content.len())
-    let mut x = h.copy()
+    let mut x = h
     let mut left = total
     while left >= chunk.len() {
         x.update(chunk)
@@ -165,7 +165,7 @@ fn shake_sum(op: string, msg: string, n: int) -> string {
 // The Monte Carlo test of SHAKE: each message the first 16 bytes of the
 // output before it, padded with zeros, and each output's length taken
 // from the last two bytes of the one before, between MIN and MAX.
-fn mct_shake(op: string, seed: own string, min: int, max: int) -> string {
+fn mct_shake(op: string, seed: string, min: int, max: int) -> string {
     let range = max - min + 1
     let mut n = max
     let mut out = [string][]
@@ -199,7 +199,7 @@ fn aes_error(e: aes.Error) -> string {
 fn cbc_encrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Error] {
     if data.len() % aes.block_size != 0 { return Err(BlockLength(got: data.len())) }
     let ct = c.cbc_encrypt(iv, data)?
-    return Ok(ct[..data.len()].copy())
+    return Ok(ct[..data.len()])
 }
 
 fn cbc_decrypt(c: aes.Cipher, iv: string, data: string) -> Result[string, aes.Error] {
@@ -239,7 +239,7 @@ fn next_key(key: string, before: string, last: string) -> string {
 // input is the IV after block 0 and block j - 1's output after that,
 // and the chaining carries on through the thousand blocks as one
 // message would; the next round starts from the last two outputs.
-fn aes_mct(mode: string, encrypting: bool, key: own string, iv: own string, data: own string) -> Result[string, aes.Error] {
+fn aes_mct(mode: string, encrypting: bool, key: string, iv: string, data: string) -> Result[string, aes.Error] {
     let mut out = [string][]
     let mut k = key
     let mut v = iv
@@ -248,7 +248,7 @@ fn aes_mct(mode: string, encrypting: bool, key: own string, iv: own string, data
         let c = aes.new(k)?
         let mut before = ""
         let mut last = ""
-        let mut chain = v.copy()
+        let mut chain = v
         for j in 0..1000 {
             let result = if mode == "ecb" {
                 ecb(c, encrypting, input)?
@@ -257,15 +257,15 @@ fn aes_mct(mode: string, encrypting: bool, key: own string, iv: own string, data
             } else {
                 cbc_decrypt(c, chain, input)?
             }
-            let next = if mode == "ecb" { result.copy() } else if j == 0 { v.copy() } else { last.copy() }
-            chain = if encrypting { result.copy() } else { input }
+            let next = if mode == "ecb" { result } else if j == 0 { v } else { last }
+            chain = if encrypting { result } else { input }
             before = last
             last = result
             input = next
         }
         out.push(hex.encode(last))
         k = next_key(k, before, last)
-        v = last.copy()
+        v = last
         input = if mode == "ecb" { last } else { before }
     }
     return Ok(strings.join(out, ","))
@@ -386,7 +386,7 @@ fn main() {
     let input = match os.stdin().read_all() {
         Ok(text) => text
         Err(e)   => {
-            eprint(f"acvp: {e.message()}")
+            eprintln(f"acvp: {e.message()}")
             os.exit(1)
         }
     }
@@ -399,7 +399,7 @@ fn main() {
                 out.push("\n")
             }
             Err(why) => {
-                eprint(f"acvp: {why}")
+                eprintln(f"acvp: {why}")
                 os.exit(1)
             }
         }
@@ -407,7 +407,7 @@ fn main() {
     match os.stdout().write(out) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"acvp: {e.message()}")
+            eprintln(f"acvp: {e.message()}")
             os.exit(1)
         }
     }

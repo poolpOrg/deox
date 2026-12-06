@@ -16,19 +16,19 @@ fn count_down(n: int, out: chan int) {
 // it crosses into a task and copies, so a type parameter bounded by
 // its fn type can ask for shareable and copyable.
 fn run_all[F: fn(string) -> string + shareable + copyable](f: F, words: List[string], out: chan string) {
-    let g = f.copy()
+    let g = f
     for w in words { out <- g(w) + f(w) }
 }
 
 fn apply_all(steps: List[fn(string) -> string], s: string) -> string {
-    let mut out = s.copy()
+    let mut out = s
     for st in steps { out = st(out) }
     return out
 }
 
 fn main() {
     let mut h = heap(by_len)
-    for w in ["ccc", "a", "bb"] { h.push(w.copy()) }
+    for w in ["ccc", "a", "bb"] { h.push(w) }
     println(f"{h.pop() or "?"} {h.pop() or "?"} {h.pop() or "?"}")
     println(twice(shout, "hi"))
     println(f"[{twice(strings.trim_space, "  x  ")}]")
@@ -41,22 +41,22 @@ fn main() {
     println(apply_all(steps, "Mixed"))
     let run: fn(int, chan int) = count_down
     let ch = chan int(8)
-    run(3, ch.copy())
+    run(3, ch)
     println(f"{<-ch or 0} {<-ch or 0} {<-ch or 0}")
     let mut xs = [string][]
-    for w in ["pear", "fig", "banana"] { xs.push(w.copy()) }
+    for w in ["pear", "fig", "banana"] { xs.push(w) }
     xs.sort(by_len)
     println(strings.join(xs, ","))
     let out = chan string(8)
     let mut ws = [string][]
     ws.push("a")
     let tasks = task.group()
-    let o1 = out.copy()
+    let o1 = out
     tasks.start(fn() { run_all(shout, ws, o1) })
     let mut ws2 = [string][]
     ws2.push("c")
     let question = fn(s: string) => s + "?"
-    let o2 = out.copy()
+    let o2 = out
     tasks.start(fn() { run_all(question, ws2, o2) })
     let first = <-out or "?"
     let second = <-out or "?"

@@ -12,17 +12,17 @@ import "strings"
 
 @embed("testdata/scipy/interp.txt") let interp_txt: string
 
-fn num(s: string) -> f64 => strings.parse_float(s) or panic(f"interp.txt: not a number: {s}")
+fn num(s: string) -> float => strings.parse_float(s) or panic(f"interp.txt: not a number: {s}")
 
-fn rest(w: List[string]) -> List[f64] {
-    let mut out = [f64][]
+fn rest(w: List[string]) -> List[float] {
+    let mut out = [float][]
     for i in 1..w.len() {
         if w[i].len() > 0 { out.push(num(w[i])) }
     }
     return out
 }
 
-fn build(kind: string, x: []f64, y: []f64) -> Piecewise {
+fn build(kind: string, x: []float, y: []float) -> Piecewise {
     let r = if kind == "linear" {
         linear(x, y)
     } else if kind == "pchip" {
@@ -44,7 +44,7 @@ fn build(kind: string, x: []f64, y: []f64) -> Piecewise {
     }
 }
 
-fn same(what: string, got: f64, want: f64) {
+fn same(what: string, got: float, want: float) {
     // Three points with not-a-knot ends are the one parabola, which
     // SciPy finds by LAPACK's dgesv, OpenBLAS's LU, and std/interp by
     // the reference dgetrf's steps: 7.5e-15 apart at most.
@@ -52,17 +52,17 @@ fn same(what: string, got: f64, want: f64) {
         assert(math.abs(got - want) <= 1e-13 * math.fmax(1.0, math.abs(want)), f"{what}: {got}, and SciPy's {want}")
         return
     }
-    let ok = f64.to_bits(got) == f64.to_bits(want) || (math.is_nan(got) && math.is_nan(want))
+    let ok = float.to_bits(got) == float.to_bits(want) || (math.is_nan(got) && math.is_nan(want))
     assert(ok, f"{what}: {got}, and SciPy's {want}")
 }
 
 @test fn as_scipy_interpolates() {
     let mut data = ""
-    let mut x = [f64][]
-    let mut y = [f64][]
+    let mut x = [float][]
+    let mut y = [float][]
     let mut kind = ""
-    let mut at = [f64][]
-    let mut p = Piecewise{ x: [f64][], c: [f64][], k: 0 }
+    let mut at = [float][]
+    let mut p = Piecewise{ x: [float][], c: [float][], k: 0 }
     let mut kinds: int = 0
     for line in strings.lines(interp_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
@@ -96,7 +96,7 @@ fn same(what: string, got: f64, want: f64) {
         } else if w[0] == "roots" {
             // SciPy finds a root at a breakpoint from both pieces, the
             // two a few ulps apart; std/interp gives it once.
-            let mut want = [f64][]
+            let mut want = [float][]
             for r in rest(w) {
                 if want.len() == 0 || math.abs(r - want[want.len() - 1]) > 1e-9 * math.fmax(1.0, math.abs(r)) { want.push(r) }
             }

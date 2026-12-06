@@ -17,10 +17,10 @@ fn run_all(jobs: List[string]) {
     for _ in 0..jobs.len() {
         select {
             name = <-done => {
-                print(f"{name or ""} done")
+                println(f"{name or ""} done")
             }
             <-ctx.done() => {
-                print("deadline passed")
+                println("deadline passed")
                 return
             }
         }

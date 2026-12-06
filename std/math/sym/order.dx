@@ -54,7 +54,7 @@ fn cmp_q(a: rational.Rational, b: rational.Rational) -> int => a.compare(b)
 fn atom_text(e: Expr) -> string {
     return match e.node {
         Num(r)   => r.format()
-        Sym(s)   => s.copy()
+        Sym(s)   => s
         Const(c) => match c {
             Pi => "pi"
             E  => "E"
@@ -138,7 +138,7 @@ fn sort_factors(fs: []Expr) -> List[Expr] {
 
 /// The value of an expression without symbols, in complex f64, as
 /// SymPy's complex() gives it.
-fn eval_c(e: Expr) -> complex.Complex[f64] {
+fn eval_c(e: Expr) -> complex.Complex[float] {
     return match e.node {
         Num(r)   => complex.of(r.to_f64(), 0.0)
         Const(c) => match c {
@@ -199,10 +199,10 @@ fn eval_c(e: Expr) -> complex.Complex[f64] {
 fn factors(e: Expr) -> List[Expr] {
     if is_numi(e, 1) { return [Expr][] }
     return match e.node {
-        Mul(fs) => fs.copy()
+        Mul(fs) => fs
         _       => {
             let mut v = [Expr][]
-            v.push(e.copy())
+            v.push(e)
             v
         }
     }
@@ -258,7 +258,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
     }
     let mut gens = [Expr][]
     let mut monos = [List[(Expr, i64)]][]
-    let mut coeffs = [complex.Complex[f64]][]
+    let mut coeffs = [complex.Complex[float]][]
     for t in ts {
         let (c, rest) = split_coeff(t)
         let mut z = complex.of(c.to_f64(), 0.0)
@@ -302,7 +302,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
 }
 
 /// Whether term a prints after term b.
-fn term_after(ts: []Expr, vecs: []List[i64], coeffs: []complex.Complex[f64], a: int, b: int) -> bool {
+fn term_after(ts: []Expr, vecs: []List[i64], coeffs: []complex.Complex[float], a: int, b: int) -> bool {
     for k in 0..vecs[a].len() {
         if vecs[a][k] != vecs[b][k] { return vecs[a][k] < vecs[b][k] }
     }

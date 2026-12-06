@@ -17,9 +17,9 @@ struct Problem {
     why: string
 }
 
-fn (p: Problem) message() -> string => p.why.copy()
+fn (p: Problem) message() -> string => p.why
 
-fn problem[T](why: own string) -> Result[T, Problem] => Err(Problem{ why: why })
+fn problem[T](why: string) -> Result[T, Problem] => Err(Problem{ why: why })
 
 fn hasher(mode: string, arg: string) -> Result[blake3.Hasher, Problem] {
     if mode == "hash" { return Ok(blake3.new()) }
@@ -71,7 +71,7 @@ fn main() {
     match run(os.args()) {
         Ok(digest) => println(digest)
         Err(e)     => {
-            eprint(f"b3: {e.message()}")
+            eprintln(f"b3: {e.message()}")
             os.exit(1)
         }
     }

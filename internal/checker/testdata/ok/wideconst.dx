@@ -28,10 +28,10 @@ fn neg_of[K: i128](b: Neg[K]) -> i128 => K
 fn main() {
     let a = of[18446744073709551557](18446744073709551615)
     let b = a.mul(a)
-    print(f"{a.v} {b.v} {modulus(a)}")
+    println(f"{a.v} {b.v} {modulus(a)}")
     let c: Mod[0xffffffffffffffc5] = of(5)
     let d: Mod[18446744073709551557] = c
-    print(f"{d.v}")
-    print(f"{big_of(Big[340282366920938463463374607431768211455]{ x: 1 })}")
-    print(f"{neg_of(Neg[170141183460469231731687303715884105727]{ x: 1 })}")
+    println(f"{d.v}")
+    println(f"{big_of(Big[340282366920938463463374607431768211455]{ x: 1 })}")
+    println(f"{neg_of(Neg[170141183460469231731687303715884105727]{ x: 1 })}")
 }

@@ -52,14 +52,14 @@ pub interface Decode {
 /// The JSON object for v: its fields as members, in declaration order,
 /// each named by its json tag or its own name, a tag of "-" leaving it
 /// out.
-pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -> string {
+pub fn encode[T: fields[int | i64 | float | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: T) -> string {
     let mut sb = ""
     encode_to(v, &sb)
     return sb
 }
 
 /// encode, written into out.
-pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut string) {
+pub fn encode_to[T: fields[int | i64 | float | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: T, out: mut string) {
     out.push("{")
     let mut first = true
     for f in fields[T] {
@@ -71,7 +71,7 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Op
             out.push(":")
             match type f.type {
                 int | i64 | bool    => out.push(f"{f.get(v)}")
-                f64                 => write_number(f.get(v), &out)
+                float               => write_number(f.get(v), &out)
                 string              => write_string(f.get(v), &out)
                 Value               => write(f.get(v), &out)
                 Encode              => f.get(v).encode_json(&out)
@@ -94,7 +94,7 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Op
                     Some(x) => out.push(f"{x}")
                     None    => out.push("null")
                 }
-                f64?                => match f.get(v) {
+                float?              => match f.get(v) {
                     Some(x) => write_number(x, &out)
                     None    => out.push("null")
                 }
@@ -113,7 +113,7 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Op
                     }
                     out.push("]")
                 }
-                List[f64]           => {
+                List[float]         => {
                     out.push("[")
                     for i in 0..f.get(v).len() {
                         if i > 0 { out.push(",") }
@@ -139,7 +139,7 @@ pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Op
 }
 
 /// The T that the JSON object text describes: parse, then from_value.
-pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -> T! {
+pub fn decode[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](text: string) -> T! {
     let v = parse(text)?
     return from_value(v)
 }
@@ -147,7 +147,7 @@ pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Optio
 /// The T that an object describes, each field from the member its json
 /// tag or its own name names. A member that is missing or of another
 /// type is a Mismatch that names it, as a path from v: "at.y".
-pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -> T! {
+pub fn from_value[T: fields[int | i64 | float | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[float] | Option[bool] | Option[string] | List[int] | List[i64] | List[float] | List[bool] | List[string]]](v: Value) -> T! {
     match v {
         Object(_) => { }
         _         => return Err(Mismatch(path: "", msg: f"is {kind(v)} where an object was wanted"))
@@ -159,7 +159,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
             f: match type f.type {
                 int               => want_int(raw, key)?
                 i64               => want_i64(raw, key)?
-                f64               => want_f64(raw, key)?
+                float             => want_f64(raw, key)?
                 bool              => want_bool(raw, key)?
                 string            => want_string(raw, key)?
                 Value             => {
@@ -195,7 +195,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
                 }
                 int?              => if raw.is_null() { None } else { Some(want_int(raw, key)?) }
                 i64?              => if raw.is_null() { None } else { Some(want_i64(raw, key)?) }
-                f64?              => if raw.is_null() { None } else { Some(want_f64(raw, key)?) }
+                float?            => if raw.is_null() { None } else { Some(want_f64(raw, key)?) }
                 bool?             => if raw.is_null() { None } else { Some(want_bool(raw, key)?) }
                 string?           => if raw.is_null() { None } else { Some(want_string(raw, key)?) }
                 List[int]         => {
@@ -208,8 +208,8 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_i64(x, f"{key}[{i}]")?) }
                     out
                 }
-                List[f64]         => {
-                    let mut out = [f64][]
+                List[float]       => {
+                    let mut out = [float][]
                     for (i, x) in enumerate(elements(raw, key)?.into_iter()) { out.push(want_f64(x, f"{key}[{i}]")?) }
                     out
                 }
@@ -231,7 +231,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
 // The member key of the object v, or Null when it has none.
 fn member(v: Value, key: string) -> Value {
     return match v.get(key) {
-        Some(x) => x.copy()
+        Some(x) => x
         None    => Value.Null
     }
 }
@@ -262,7 +262,7 @@ fn wrong(path: string, v: Value, want: string) -> Error {
 // The error e, met at path inside a member.
 fn within(path: string, e: Error) -> Error {
     return match own e {
-        Mismatch(inner, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, msg: msg)
+        Mismatch(inner, msg) => Mismatch(path: if inner == "" { path } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, msg: msg)
         other                => other
     }
 }
@@ -280,7 +280,7 @@ fn elements(v: Value, path: string) -> List[Value]! {
     }
 }
 
-fn want_f64(v: Value, path: string) -> f64! {
+fn want_f64(v: Value, path: string) -> float! {
     return match v {
         Number(n) => Ok(n)
         _         => Err(wrong(path, v, "a number"))
@@ -291,7 +291,7 @@ fn want_i64(v: Value, path: string) -> i64! {
     let n = want_f64(v, path)?
     // -2^63 is the least an i64 holds and 2^63 the first it does not;
     // within them a number is an integer when it converts back to itself.
-    if !(n >= -9223372036854775808.0 && n < 9223372036854775808.0) || i64.saturate(n) as f64 != n {
+    if !(n >= -9223372036854775808.0 && n < 9223372036854775808.0) || i64.saturate(n) as float != n {
         return Err(Mismatch(path: path, msg: f"is {n}, which is not an integer an i64 holds"))
     }
     return Ok(i64.saturate(n))

@@ -23,22 +23,22 @@ import "time"
 
 // An entry of the test matrices, the same in every language: a residue
 // spread over [-0.5, 0.5).
-fn entry(i: int, j: int) -> f64 => ((i * 37 + j * 11 + 5) % 101) as f64 / 101.0 - 0.5
+fn entry(i: int, j: int) -> float => ((i * 37 + j * 11 + 5) % 101) as float / 101.0 - 0.5
 
-fn matrix(n: int, kind: string) -> tensor.Tensor[f64] {
-    let mut xs = List[f64].with_capacity(n * n)
+fn matrix(n: int, kind: string) -> tensor.Tensor[float] {
+    let mut xs = List[float].with_capacity(n * n)
     for i in 0..n {
         for j in 0..n {
             let mut v = if kind == "sym" { entry(i, j) + entry(j, i) } else if kind == "t" { entry(j, i) } else { entry(i, j) }
-            if kind == "dom" && i == j { v = v + n as f64 }
+            if kind == "dom" && i == j { v = v + n as float }
             xs.push(v)
         }
     }
     return tensor.from_list(xs, [n, n])
 }
 
-fn vector(n: int) -> tensor.Tensor[f64] {
-    let mut xs = List[f64].with_capacity(n)
+fn vector(n: int) -> tensor.Tensor[float] {
+    let mut xs = List[float].with_capacity(n)
     for i in 0..n { xs.push(entry(i, 3)) }
     return tensor.from_list(xs, [n])
 }
@@ -47,7 +47,7 @@ let mu = 0.012277471
 let arenstorf_t = 17.0652165601579625588917206249
 let arenstorf_y0 = [0.994, 0.0, 0.0, -2.00158510637908252240537862224]
 
-fn arenstorf(t: f64, y: []f64, dy: mut []f64) {
+fn arenstorf(t: float, y: []float, dy: mut []float) {
     let a = y[0] + mu
     let b = y[0] - 1.0 + mu
     let d1 = math.pow(a * a + y[1] * y[1], 1.5)
@@ -58,19 +58,19 @@ fn arenstorf(t: f64, y: []f64, dy: mut []f64) {
     dy[3] = y[1] - 2.0 * y[2] - (1.0 - mu) * y[1] / d1 - mu * y[1] / d2
 }
 
-fn lorenz(t: f64, y: []f64, dy: mut []f64) {
+fn lorenz(t: float, y: []float, dy: mut []float) {
     dy[0] = 10.0 * (y[1] - y[0])
     dy[1] = y[0] * (28.0 - y[2]) - y[1]
     dy[2] = y[0] * y[1] - 8.0 / 3.0 * y[2]
 }
 
-fn robertson(t: f64, y: []f64, dy: mut []f64) {
+fn robertson(t: float, y: []float, dy: mut []float) {
     dy[0] = -0.04 * y[0] + 1e4 * y[1] * y[2]
     dy[1] = 0.04 * y[0] - 1e4 * y[1] * y[2] - 3e7 * y[1] * y[1]
     dy[2] = 3e7 * y[1] * y[1]
 }
 
-fn robertson_jac(t: f64, y: []f64, j: mut []f64) {
+fn robertson_jac(t: float, y: []float, j: mut []float) {
     j[0] = -0.04
     j[1] = 1e4 * y[2]
     j[2] = 1e4 * y[1]
@@ -82,12 +82,12 @@ fn robertson_jac(t: f64, y: []f64, j: mut []f64) {
     j[8] = 0.0
 }
 
-fn vdp(t: f64, y: []f64, dy: mut []f64) {
+fn vdp(t: float, y: []float, dy: mut []float) {
     dy[0] = y[1]
     dy[1] = 1000.0 * (1.0 - y[0] * y[0]) * y[1] - y[0]
 }
 
-fn vdp_jac(t: f64, y: []f64, j: mut []f64) {
+fn vdp_jac(t: float, y: []float, j: mut []float) {
     j[0] = 0.0
     j[1] = 1.0
     j[2] = -2000.0 * y[0] * y[1] - 1.0
@@ -97,26 +97,26 @@ fn vdp_jac(t: f64, y: []f64, j: mut []f64) {
 // One run of a case: the numbers check prints, and the steps and
 // evaluations bench prints (0 for the linear algebra).
 struct Run {
-    out: List[f64]
+    out: List[float]
     steps: int
     evals: int
 }
 
 fn of_solution(s: ode.Solution) -> Run {
-    let mut out = [f64][]
+    let mut out = [float][]
     for v in s.last() { out.push(v) }
     return Run{ out: out, steps: s.stats.steps, evals: s.stats.f_evals }
 }
 
-fn three(a: f64, b: f64, c: f64) -> List[f64] {
-    let mut out = [f64][]
+fn three(a: float, b: float, c: float) -> List[float] {
+    let mut out = [float][]
     out.push(a)
     out.push(b)
     out.push(c)
     return out
 }
 
-fn sum(t: tensor.Tensor[f64]) -> f64 {
+fn sum(t: tensor.Tensor[float]) -> float {
     let mut s = 0.0
     for v in t.data() { s = s + v }
     return s
@@ -125,30 +125,30 @@ fn sum(t: tensor.Tensor[f64]) -> f64 {
 // The inputs of a linear algebra case, built before the clock starts:
 // a matrix and a matrix or a vector.
 struct Inputs {
-    a: tensor.Tensor[f64]
-    b: tensor.Tensor[f64]
+    a: tensor.Tensor[float]
+    b: tensor.Tensor[float]
 }
 
 fn inputs(name: string, n: int) -> Inputs {
     if name == "gemm" { return Inputs{ a: matrix(n, ""), b: matrix(n, "t") } }
     if name == "gemv" { return Inputs{ a: matrix(n, ""), b: vector(n) } }
     if name == "solve" {
-        let ones = tensor.from_list(List[f64].filled(n, 1.0), [n])
+        let ones = tensor.from_list(List[float].filled(n, 1.0), [n])
         return Inputs{ a: matrix(n, "dom"), b: ones }
     }
-    if name == "eigh" { return Inputs{ a: matrix(n, "sym"), b: tensor.zeros[f64]([0]) } }
-    return Inputs{ a: tensor.zeros[f64]([0]), b: tensor.zeros[f64]([0]) }
+    if name == "eigh" { return Inputs{ a: matrix(n, "sym"), b: tensor.zeros[float]([0]) } }
+    return Inputs{ a: tensor.zeros[float]([0]), b: tensor.zeros[float]([0]) }
 }
 
 fn once(name: string, n: int, inp: Inputs) -> Run {
     let mut big = ode.options()
     big.max_steps = 10000000
     if name == "gemm" {
-        let c = linalg.gemm(1.0, inp.a, inp.b, 0.0, tensor.zeros[f64]([n, n]))
+        let c = linalg.gemm(1.0, inp.a, inp.b, 0.0, tensor.zeros[float]([n, n]))
         return Run{ out: three(sum(c), c.at([0, 0]), c.at([n - 1, n - 1])), steps: 0, evals: 0 }
     }
     if name == "gemv" {
-        let y = linalg.gemv(1.0, inp.a, inp.b, 0.0, tensor.zeros[f64]([n]))
+        let y = linalg.gemv(1.0, inp.a, inp.b, 0.0, tensor.zeros[float]([n]))
         return Run{ out: three(sum(y), y.at([0]), y.at([n - 1])), steps: 0, evals: 0 }
     }
     if name == "solve" {
@@ -178,8 +178,8 @@ fn once(name: string, n: int, inp: Inputs) -> Run {
     }
     if name == "rk4" {
         // One period of the Arenstorf orbit in n fixed steps.
-        let ys = ode.rk4(arenstorf, 0.0, arenstorf_y0[..], arenstorf_t / n as f64, n as int)
-        let mut out = [f64][]
+        let ys = ode.rk4(arenstorf, 0.0, arenstorf_y0[..], arenstorf_t / n as float, n as int)
+        let mut out = [float][]
         for i in 0..4 { out.push(ys[n * 4 + i as int]) }
         return Run{ out: out, steps: n as int, evals: 4 * n as int }
     }
@@ -211,13 +211,13 @@ fn main() {
         }
         let mut iters = 0
         let mut best = math.inf()
-        let mut r = Run{ out: [f64][], steps: 0, evals: 0 }
+        let mut r = Run{ out: [float][], steps: 0, evals: 0 }
         let inp = inputs(name, n)
         let start = time.now()
-        while iters == 0 || (time.now() - start) as f64 < budget {
+        while iters == 0 || (time.now() - start) as float < budget {
             let t0 = time.now()
             r = once(name, n, inp)
-            let dt = (time.now() - t0) as f64 / 1e9
+            let dt = (time.now() - t0) as float / 1e9
             if dt < best { best = dt }
             iters += 1
         }

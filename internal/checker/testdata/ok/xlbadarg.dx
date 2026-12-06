@@ -9,14 +9,14 @@ struct Noisy {
 fn mk(n: int) -> ref mut Noisy => ref mut Noisy{ name: f"fresh-noisy-value-{n}" }
 
 fn use_both(s: string, k: ref mut Noisy) -> string {
-    print("called")
+    println("called")
     k.name = f"renamed-{s.len()}-long-enough-for-the-heap"  // s points at the name: trap
-    return s.copy()
+    return s
 }
 
 fn main() {
     let h = mk(1)
     let k = h.copy()
-    print(use_both(h.name, k))
-    print("unreachable")
+    println(use_both(h.name, k))
+    println("unreachable")
 }

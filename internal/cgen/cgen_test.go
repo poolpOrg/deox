@@ -66,6 +66,7 @@ func compileC(t *testing.T, c string, libs ...string) string {
 	flags := append([]string{"-std=gnu11", "-O1"}, host.ThreadFlags()...)
 	flags = append(flags, host.CFlags()...)
 	flags = append(flags, "-Wno-unused", "-Wno-parentheses-equality")
+	flags = append(flags, envCFlags()...)
 	key := sharedKey("c", cc, strings.Join(flags, " "), strings.Join(libs, " "), c)
 	return sharedBuild(t, key, func(dir, bin string) string {
 		rtObj, include, fail := sharedRuntimeObject(cc, flags)
@@ -96,6 +97,12 @@ func compileC(t *testing.T, c string, libs ...string) string {
 		return ""
 	})
 }
+
+// envCFlags are the flags $DEOX_CFLAGS adds to every C compilation of
+// these tests, the runtime's included, as it does to the driver's: a
+// run with DEOX_CFLAGS="-fsanitize=address,undefined" puts the programs
+// the tests build under the sanitizers.
+func envCFlags() []string { return strings.Fields(os.Getenv("DEOX_CFLAGS")) }
 
 func needCC(t *testing.T) {
 	if _, err := exec.LookPath(target.HostCC(target.OnPath)); err != nil {
@@ -194,6 +201,10 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "handover.dx",
 			wantOut: "nothing to do\n/todos.json: 3 items\n",
+		},
+		{
+			file:    "infermode.dx",
+			wantOut: "1 1\n4\nclose 4\nclose 5\n2 2\n1 2 true 6 9 10\nclose 10\nclose 9\nclose 7\nclose 8\nclose 6\nclose 3\nclose 2\nclose 1\n",
 		},
 		{
 			file:    "shortforms.dx",
@@ -1297,6 +1308,12 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
 		},
 		{
+			// A mixed branch inside another, as a field, with a ?,
+			// and an arm that reads into a temporary it made.
+			file:    "nestedarms.dx",
+			wantOut: "1966 1 -3**2 true (7 + 8)\na: x a[1]: y a.b: z\n123456789 | dict inflated 123456789 | failed | short tiny\n2 one 1 odd 3 99 made 4 item 5\nlocal 0 10 small 4 t2\nt4 10\n123456789 2 99\n",
+		},
+		{
 			// A match one arm of which borrows a value and another
 			// makes one is copied where it is taken.
 			file:    "mixedarms.dx",
@@ -2010,6 +2027,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/names.dx", must: true},
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
+		{file: "../checker/testdata/ok/infermode.dx", must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
@@ -2045,6 +2063,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/recwide.dx", must: true},
 		{file: "../checker/testdata/ok/xllet.dx", must: true},
 		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
+		{file: "../checker/testdata/ok/nestedarms.dx", must: true},
 		{file: "../checker/testdata/ok/tempelem.dx", must: true},
 		{file: "../checker/testdata/ok/tempowner.dx", must: true},
 		{file: "../checker/testdata/ok/blockvalue.dx", must: true},

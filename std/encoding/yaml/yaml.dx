@@ -37,7 +37,7 @@ pub enum Value {
     /// An integer that an i64 holds.
     Int(i64)
     /// A float, including .inf and .nan.
-    Float(f64)
+    Float(float)
     /// A string: a quoted or block scalar, or a plain one that is no
     /// other type. Parsed, it is valid UTF-8.
     String(string)
@@ -171,10 +171,10 @@ pub fn (v: Value) as_int() -> i64? {
 
 /// The value of a Float, or of an Int that an f64 holds exactly; None
 /// for anything else.
-pub fn (v: Value) as_float() -> f64? {
+pub fn (v: Value) as_float() -> float? {
     return match v {
         Float(x) => Some(x)
-        Int(n)   => if n > -9007199254740992 as i64 && n < 9007199254740992 as i64 { Some(n as f64) } else { None }
+        Int(n)   => if n > -9007199254740992 as i64 && n < 9007199254740992 as i64 { Some(n as float) } else { None }
         _        => None
     }
 }
@@ -639,7 +639,8 @@ fn (sc: mut Scanner) anchor(c: u8) {
     let from = sc.pos
     while !is_blank(sc.peek(0)) && !is_flow_indicator(sc.peek(0)) { sc.forward(1) }
     if sc.pos == from { return sc.fail(at, f"{c as rune} needs a name after it") }
-    sc.add(if c == '*' { t_alias } else { t_anchor }, sc.s[from..sc.pos].copy(), 0, at, line, column)
+    let name = sc.s[from..sc.pos]
+    sc.add(if c == '*' { t_alias } else { t_anchor }, name, 0, at, line, column)
     sc.json_like = false
 }
 

@@ -11,7 +11,7 @@ fn (s: Shell) command(line: string) -> string { return f"{s.name}: {line}" }
 
 fn main() -> Result[(), Error] {
     let args = os.args()
-    let x = args[1].copy()
+    let x = args[1]
     // One interpolation is one argument, whatever it holds.
     process.command("printf '<%s>\n' {x}").run()?
     // A spread is as many arguments as there are elements, none

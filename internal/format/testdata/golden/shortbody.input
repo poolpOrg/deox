@@ -9,7 +9,7 @@ fn area(r: f64) -> f64 {
 }
 
 fn log(s: string) {
-    print(s)
+    println(s)
 }
 
 fn (c: Circle) show() {
@@ -51,11 +51,23 @@ fn pick(n: int) -> string => match n {
 
 fn stmt(n: int) {
     match n {
-        0 => { print("zero") }
+        0 => { println("zero") }
         _ => { x = 1 }
     }
 }
 
 fn written() -> int => {
     return 1
+}
+
+// A value that is itself a block keeps the body's braces, and a block
+// in an arm's block the arm's: after =>, a { opens a block, so the
+// short form would say something else.
+fn unit() -> () { return {} }
+
+fn nested(v: int) {
+    match v {
+        1 => { { step() } }
+        _ => { step() }
+    }
 }

@@ -99,7 +99,7 @@ fn differ(v: Value, j: json.Value, path: string) -> string? {
             if (j.as_bool() or !b) == b { return None }
         }
         Int(n)    => {
-            if (j.as_number() or 0.5) == n as f64 { return None }
+            if (j.as_number() or 0.5) == n as float { return None }
         }
         Float(x)  => {
             if (j.as_number() or 0.5) == x { return None }

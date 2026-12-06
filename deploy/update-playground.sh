@@ -13,16 +13,134 @@
 # then compiles a hello world through the running service, and puts the
 # previous binaries back if that fails; that commit is not built again,
 # only the next one.
+#
+# The disk is the server's scarce thing, and the Go build cache under
+# /var/lib/deox-build/cache is what fills it: every build of a new main
+# adds to it and Go trims nothing younger than five days. So each run
+# warns when the disk is low, each build is refused when it is too low
+# to finish, and after each build the cache is cut back to its newest
+# entries. The module cache, /var/lib/deox-build/go, is kept: it is
+# what a build would otherwise download again.
+#
+#	update-playground disk    what the disk holds, and what a run would do
+#	update-playground trim    cut the build cache back now
+#
+# deploy/README.md, "When the disk fills", says what to read and clear.
 set -eu
 
-main() {
-	src=/srv/deox/src
-	state=/var/lib/deox-build
-	bin=/opt/deox/bin
-	build() {
-		runuser -u deox-build -- env HOME="$state" GOPATH="$state/go" GOCACHE="$state/cache" \
+# The limits, in MiB. A build is refused under min_free; a warning is
+# logged under warn_free; the build cache is cut to cache_low when it
+# is over cache_cap.
+min_free_mb=${DEOX_MIN_FREE_MB:-1024}
+warn_free_mb=${DEOX_WARN_FREE_MB:-2048}
+cache_cap_mb=${DEOX_CACHE_CAP_MB:-1024}
+cache_low_mb=${DEOX_CACHE_LOW_MB:-768}
+
+src=${DEOX_SRC:-/srv/deox/src}
+state=${DEOX_BUILD_STATE:-/var/lib/deox-build}
+bin=${DEOX_BIN:-/opt/deox/bin}
+# The user the build runs as; empty runs it as whoever runs this, which
+# is how the script is tried away from the server.
+build_user=${DEOX_BUILD_USER-deox-build}
+
+build() {
+	if [ -n "$build_user" ]; then
+		runuser -u "$build_user" -- env HOME="$state" GOPATH="$state/go" GOCACHE="$state/cache" \
 			GOFLAGS=-buildvcs=false GOTOOLCHAIN=auto GOMAXPROCS=1 PATH=/usr/bin:/bin "$@"
-	}
+	else
+		"$@"
+	fi
+}
+
+# warn writes a line the journal keeps as a warning, so that
+# `journalctl -p warning -u deox-play-update` shows these and no others.
+warn() { printf '<4>update-playground: %s\n' "$*" >&2; }
+
+# free_mb is what is free, in MiB, on the filesystem that holds a path.
+free_mb() {
+	if [ -n "${DEOX_TEST_FREE_MB:-}" ]; then
+		echo "$DEOX_TEST_FREE_MB"
+		return 0
+	fi
+	df -Pm "$1" | awk 'NR == 2 { print $4 }'
+}
+
+# dir_mb is the size of a directory, in MiB; 0 when it is not there.
+dir_mb() {
+	[ -d "$1" ] || { echo 0; return 0; }
+	du -sm "$1" 2>/dev/null | cut -f1
+}
+
+# trim_cache cuts the Go build cache back to cache_low_mb when it is
+# over the cap given, keeping its newest entries: Go sets an entry's
+# time when a build uses it, so the oldest are those no recent build
+# needed. Only the entries are deleted, the files of the cache's
+# two-character directories; what Go keeps beside them stays.
+trim_cache() {
+	cache=$state/cache
+	was=$(dir_mb "$cache")
+	[ "$was" -gt "$1" ] || return 0
+	build find "$cache" -mindepth 2 -maxdepth 2 -type f -printf '%T@ %s %p\n' |
+		sort -rn |
+		awk -v cap="$cache_low_mb" 'BEGIN { cap *= 1048576 } { t += $2; if (t > cap) { sub(/^[^ ]+ [^ ]+ /, ""); print } }' |
+		build xargs -r -d '\n' rm -f
+	echo "the build cache was ${was}M, over ${1}M: cut back to $(dir_mb "$cache")M"
+}
+
+# disk_report says what the disk holds and what a run would do with it.
+disk_report() {
+	free=$(free_mb "$state")
+	echo "free on the disk of $state: ${free}M (a warning under ${warn_free_mb}M, no build under ${min_free_mb}M)"
+	echo "the build cache, $state/cache: $(dir_mb "$state/cache")M (cut to ${cache_low_mb}M when over ${cache_cap_mb}M)"
+	echo "the module cache, $state/go: $(dir_mb "$state/go")M (kept)"
+	echo "the source, $src: $(dir_mb "$src")M"
+	if [ "$free" -lt "$min_free_mb" ]; then
+		echo "a build would be refused: see deploy/README.md, \"When the disk fills\""
+	fi
+}
+
+# room is true when a build has the room it needs. Under the margin it
+# first cuts the build cache back, whatever its size, and says why no
+# build is started if that was not enough.
+room() {
+	free=$(free_mb "$state")
+	if [ "$free" -ge "$min_free_mb" ]; then
+		return 0
+	fi
+	trim_cache 0
+	free=$(free_mb "$state")
+	if [ "$free" -ge "$min_free_mb" ]; then
+		warn "the disk was under ${min_free_mb}M free; the build cache was cut back, and it has ${free}M"
+		return 0
+	fi
+	warn "the disk has ${free}M free, under the ${min_free_mb}M a build needs: no build is started; see deploy/README.md, \"When the disk fills\""
+	return 1
+}
+
+main() {
+	case "${1:-}" in
+	disk)
+		disk_report
+		return 0
+		;;
+	trim)
+		trim_cache 0
+		return 0
+		;;
+	esac
+	# One run at a time: a build is long, and the cache is not cut back
+	# under one.
+	exec 9>"$state/update.lock"
+	if ! flock -n 9; then
+		echo "another update-playground is running"
+		return 0
+	fi
+
+	# Every run says when the disk is low, whether or not it builds.
+	free=$(free_mb "$state")
+	if [ "$free" -lt "$warn_free_mb" ]; then
+		warn "the disk has ${free}M free, under ${warn_free_mb}M: \`update-playground disk\` says what holds it"
+	fi
 
 	build git -C "$src" fetch -q origin main
 	new=$(build git -C "$src" rev-parse FETCH_HEAD)
@@ -44,8 +162,11 @@ main() {
 			return 0
 		fi
 	fi
+	# From here on a build is due: not on a disk that cannot hold it.
+	room || return 1
 	build git -C "$src" reset -q --hard "$new"
 	build sh -c "cd $src && go build -o $state/out/deox ./cmd/deox && go build -o $state/out/deox-play ./cmd/deox-play"
+	trim_cache "$cache_cap_mb"
 
 	for f in deox deox-play; do
 		[ -e "$bin/$f" ] && cp -p "$bin/$f" "$bin/$f.prev"
@@ -78,12 +199,16 @@ check() {
 		sleep 0.5
 	done
 	out=$(mktemp)
-	code=$(printf 'fn main() {\n\tprint("hello, world")\n}\n' |
+	code=$(printf 'fn main() {\n\tprintln("hello, world")\n}\n' |
 		curl -s -o "$out" -w '%{http_code}' --data-binary @- -H 'Content-Type: text/plain' http://127.0.0.1:8484/api/compile)
 	magic=$(head -c 4 "$out" | od -An -c | tr -d ' ')
 	rm -f "$out"
 	[ "$code" = 200 ] && [ "$magic" = '\0asm' ]
 }
 
-main "$@"
-exit $?
+# A test reads the functions above without running anything
+# (deploy/test-update-playground.sh).
+if [ "${DEOX_UPDATE_SOURCED:-}" != 1 ]; then
+	main "$@"
+	exit $?
+fi

@@ -14,13 +14,13 @@ import "tensor"
 @embed("testdata/describe.txt") let describe_vectors: string
 
 // A sample as scripts/describe_vectors.py makes it.
-fn make_sample(n: int, lo: string, w: f64, seed: int) -> List[f64] {
+fn make_sample(n: int, lo: string, w: float, seed: int) -> List[float] {
     let m: int = 2147483647
     let mut x = seed
-    let mut out = List[f64].with_capacity(n)
+    let mut out = List[float].with_capacity(n)
     for i in 0..n {
         x = 48271 * x % m
-        let u = x as f64 / m as f64
+        let u = x as float / m as float
         if lo == "scales" {
             let mut p = 1.0
             let mut k = (i % 64) as int - 32
@@ -64,7 +64,7 @@ fn bins_of(label: string) -> Bins {
     if label == "fd" { return Bins.FreedmanDiaconis }
     if label == "sturges" { return Bins.Sturges }
     if strings.starts_with(label, "edges:") {
-        let mut e = [f64][]
+        let mut e = [float][]
         for s in strings.split(strings.trim_prefix(label, "edges:"), ",") { e.push(number(s)) }
         return Bins.Edges(e)
     }
@@ -72,13 +72,13 @@ fn bins_of(label: string) -> Bins {
 }
 
 // The same bits, NaN equal to NaN.
-fn same(a: f64, b: f64) -> bool {
-    return f64.to_bits(a) == f64.to_bits(b) || (math.is_nan(a) && math.is_nan(b))
+fn same(a: float, b: float) -> bool {
+    return float.to_bits(a) == float.to_bits(b) || (math.is_nan(a) && math.is_nan(b))
 }
 
 // The bounds in ulps of the exact value, docs/special.md's: the largest
 // error measured here, with room.
-fn describe_bound(what: string) -> f64 {
+fn describe_bound(what: string) -> float {
     let table = [
         ("sum", 1.0),
         ("mean", 1.0),
@@ -95,9 +95,9 @@ fn describe_bound(what: string) -> f64 {
 
 @test fn against_numpy() {
     let mut names = [string][]
-    let mut samples = [List[f64]][]
+    let mut samples = [List[float]][]
     let mut keys = [string][]
-    let mut worst = [string, f64]{}
+    let mut worst = [string, float]{}
     let mut at = [string, string]{}
     for line in strings.lines(describe_vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
@@ -187,7 +187,7 @@ fn describe_bound(what: string) -> f64 {
 }
 
 @test fn edges_of_the_statistics() {
-    let none = [f64][]
+    let none = [float][]
     let e = none[..]
     assert(sum(e) == 0.0 && math.is_nan(mean(e)) && math.is_nan(variance(e, 0)), "empty")
     assert(math.is_nan(min(e)) && math.is_nan(max(e)) && math.is_nan(median(e)) && math.is_nan(quantile(e, 0.5)), "empty order statistics")
@@ -246,7 +246,7 @@ fn describe_bound(what: string) -> f64 {
         }
         for a in 0..dims[0] {
             for b in 0..dims[1] {
-                let mut line = [f64][]
+                let mut line = [float][]
                 for k in 0..shape[axis] {
                     let mut ix = [int][]
                     let mut j: int = 0
@@ -278,10 +278,10 @@ fn describe_bound(what: string) -> f64 {
     assert(h.counts[0] == 1 && h.counts[1] == 1 && h.counts[2] == 3 && h.dropped == 2, "width counts")
     let c = histogram([4.0, 4.0], Bins.Count(2)) or panic("a point")
     assert(c.edges[0] == 3.5 && c.edges[2] == 4.5 && c.counts[1] == 2, "a point widened by 1/2")
-    let none = [f64][]
+    let none = [float][]
     let z = histogram(none[..], Bins.Auto) or panic("empty")
     assert(z.counts.len() == 1 && z.edges[0] == 0.0 && z.edges[1] == 1.0, "empty is [0, 1]")
-    let mut one_edge = [f64][]
+    let mut one_edge = [float][]
     one_edge.push(1.0)
     let mut flat_edges = one_edge
     flat_edges.push(1.0)

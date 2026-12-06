@@ -78,7 +78,7 @@ pub struct Fields { }
 @noalloc @noblock @builtin pub fn parse_int_base(s: string, base: int) -> int?
 /// A float in the usual syntax, including exponents, inf and nan; the
 /// whole string must be the number.
-@noblock @builtin pub fn parse_float(s: string) -> f64?
+@noblock @builtin pub fn parse_float(s: string) -> float?
 /// A float in parse_float's syntax rounded once into an f16, to
 /// nearest even: `parse_float(s)? as f16` rounds twice, to an f64 and
 /// then to 11 bits, and is one unit off for a decimal just past a

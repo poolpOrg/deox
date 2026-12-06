@@ -86,7 +86,7 @@ fn read_in_pieces(text: string, step: int, piece: int) -> string {
         let got = match io.read_all(&body) {
             Ok(_)  => "no error"
             Err(e) => match e {
-                Data(why) => why.copy()
+                Data(why) => why
                 _         => f"not Data: {e.message()}"
             }
         }

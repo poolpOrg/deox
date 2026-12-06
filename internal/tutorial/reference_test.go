@@ -21,7 +21,12 @@ const referencePage = docsRoot + "/reference.md"
 // (docs/core-and-chapters.md), and some fourteen thousand tokens at
 // 3.5 bytes a token, a ratio to be measured by the eval. The features
 // most programs never use are in the chapters, under their own budget.
-const referenceBudget = 50_000
+//
+// It is 52,000 for now and 50,000 after: the page is being rewritten
+// from print to println and from f64 to float, which adds bytes it
+// did not choose, and the user asked for room until both are done,
+// then for one trim made on purpose and shown to them.
+const referenceBudget = 52_000
 
 // stdOnlyAttributes are refused outside the standard library, where
 // they declare its builtin types; a program never writes them.

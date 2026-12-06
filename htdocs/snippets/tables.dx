@@ -18,4 +18,4 @@ fn crc_table() -> [256]u32 {
 
 let CRC = crc_table()
 
-fn main() => print(f"{CRC[1]}")
+fn main() => println(f"{CRC[1]}")

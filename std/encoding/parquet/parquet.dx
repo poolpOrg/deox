@@ -104,7 +104,7 @@ pub enum Values {
     /// coefficients.
     Ints(xs: List[i64])
     /// Of Float and Double columns.
-    Floats(xs: List[f64])
+    Floats(xs: List[float])
     /// Of Text and Bytes columns: value i is text[offsets[i]..offsets[i + 1]].
     Text(text: string, offsets: List[u32])
     /// Of a Decimal on bytes: its coefficients.

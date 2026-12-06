@@ -4,8 +4,8 @@ import "time"
 struct Row {
     pub a: i64
     pub b: i64
-    pub x: f64
-    pub y: f64
+    pub x: float
+    pub y: float
     pub p: decimal.Decimal
     pub q: decimal.Decimal
     pub s: string
@@ -117,7 +117,7 @@ fn fails(f: Frame, e: Expr, want: string) {
                 3 => r.x / r.y
                 _ => if r.x < 0.0 { -r.x } else { r.x }
             }
-            let same = f64.to_bits(v[i]) == f64.to_bits(want) || (v[i] != v[i] && want != want)
+            let same = float.to_bits(v[i]) == float.to_bits(want) || (v[i] != v[i] && want != want)
             assert(same, f"column {k} row {i}: {v[i]} where the loop gives {want}")
         }
     }
