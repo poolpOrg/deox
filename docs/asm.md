@@ -1,12 +1,10 @@
 # Inline assembly: a design sketch
 
-Status: being built. It is built for the 64-bit CPUs and for the
-32-bit ones, `linux/386`, `linux/arm`, the Cortex-Ms and
-`none/riscv32`, under both backends. Steps 1 to 9 of "How it would be
-built" are done, and their *Done* paragraphs say what was built and
-how it is tested. Step 10 is left: a firmware block on qemu's
-machines, and the persona page. The open questions at the end are
-not part of any step. It was
+Status: done. It is built for the 64-bit CPUs and for the 32-bit
+ones, `linux/386`, `linux/arm`, the Cortex-Ms and `none/riscv32`,
+under both backends. The ten steps of "How it would be built" are
+done, and their *Done* paragraphs say what was built and how it is
+tested. The open questions at the end are not part of any step. It was
 written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -267,8 +265,10 @@ no arm64 inline assembly, and a unit with an `asm` goes to `cc`.
 **The LLVM backend** emits `call i64 asm sideeffect
 inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&{rax},~{rdx},~{dirflag},~{fpsr},~{flags}"()`,
 `${0:k}` for a modified placeholder, a `$` in the template as `$$`,
-`memory(none)` or `memory(read)` on the call for `nomem` and
-`readonly`, and `unreachable` after a `noreturn` one.
+`memory(inaccessiblemem: readwrite)` on the call for `nomem`, and
+`unreachable` after a `noreturn` one. `nomem` is not `memory(none)`:
+LLVM merges two such calls into one, and a block that reads a
+register is not a function of its inputs (step 10).
 
 **Labels.** A numeric label, `1:` with `1b` and `1f`, is what a block
 may define, since it may be copied wherever it is inlined or unrolled.
@@ -479,7 +479,9 @@ Each step stands alone, with its own test:
    `~{dirflag},~{fpsr},~{flags}` on amd64, as clang does, and `~{cc}`
    on arm64; one that may write memory, `~{memory}`; `nomem` and
    `readonly` are the call's `memory(none)` and `memory(read)`, which C
-   has no way to say. The outputs come back as one value or a struct,
+   has no way to say (step 10 found these wrong, and changed them:
+   `nomem` is `memory(inaccessiblemem: readwrite)` and `readonly` says
+   nothing). The outputs come back as one value or a struct,
    are taken out of it first and stored in their places in the order
    written, a `@bits` struct as its word and a field of one into its
    bits. `llKeepsInC` no longer keeps a function for its `asm`. Tested
@@ -843,6 +845,29 @@ The steps:
     print the mask it set. This step sets the status above to built
     and updates the system persona's "not yet a fit if" line in
     htdocs/personas.html (`#system-not-yet`), which names this gap.
+
+    *Done.* cmd/deox/testdata/freestanding/blink.dx has three
+    functions in inline assembly, each with an `arm` and a `riscv32`
+    block: `masked` reads the interrupt mask, `PRIMASK` by `mrs` or
+    `mstatus`'s MIE bit by `csrr`; `mask` is `cpsid i` or
+    `csrci mstatus, 8`; `unmask` is `cpsie i` or `csrsi mstatus, 8`.
+    Its main masks interrupts around the count, reads the mask while
+    it is set and after it is lifted, puts the mask back as reset left
+    it, and prints the two readings as `masked true false`. Tested by
+    `TestCortexMBlink`, on `mps2-an505` for the M33 and on `microbit`
+    for the M0+, and by `TestRV32VirtBlink`, on qemu's riscv32 `virt`
+    machine in machine mode, each under both backends: the line must
+    be among what the firmware prints.
+
+    **A bug of step 3, found here.** Under the LLVM backend the
+    firmware first printed `masked false false` on the M33 and
+    `masked true true` on rv32: `nomem` was the call's `memory(none)`,
+    under which LLVM takes two identical calls for one, `sideeffect`
+    or not, so the three reads of the mask were a single one. `nomem`
+    is now `memory(inaccessiblemem: readwrite)`, and `readonly`, which
+    was `memory(read)` and merged the same way, says nothing in the
+    IR, as in C. Held by
+    `TestAsmLLVMLowering` and by the firmware's line on every CPU.
 
 ## Open questions
 
