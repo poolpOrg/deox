@@ -341,9 +341,11 @@ compilers write memory back before the block and read it again after;
 without <code>preserves_flags</code> the flags are lost; without <code>nostack</code> an
 amd64 block runs below the red zone. A block is never removed, nor
 moved across another, a <code>volatile</code> access or an atomic.
-Both backends compile the amd64, arm64 and riscv64 blocks; the checker
-takes the <code>386</code>, <code>arm</code> and <code>riscv32</code> ones, which the backends refuse
-until docs/asm.md steps 7 to 9 compile them.</p>
+Both backends compile the amd64, arm64, riscv64 and <code>386</code> blocks; the
+checker takes the <code>arm</code> and <code>riscv32</code> ones, which the backends refuse
+until docs/asm.md steps 8 and 9 compile them. On <code>386</code> a byte is
+passed in a named register, <code>eax</code> to <code>edx</code>, since <code>reg</code> may be one
+with no byte part.</p>
 <h3 id="28-deterministic-cleanup"><a href="#28-deterministic-cleanup">2.8 Deterministic cleanup</a></h3>
 <p>Because a resource is dropped when its owner leaves scope, cleanup is a
 property of the type, not of the call site. A type declares its

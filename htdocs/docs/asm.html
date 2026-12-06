@@ -34,12 +34,13 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>asm.md</b></nav>
 <main>
 <h1 id="inline-assembly-a-design-sketch"><a href="#inline-assembly-a-design-sketch">Inline assembly: a design sketch</a></h1>
-<p>Status: built for the 64-bit CPUs, and being built for the 32-bit ones.
-Steps 1 to 6 of "How it would be built" are done, and their <em>Done</em>
-paragraphs say what was built and how it is tested: the checker takes
-the 32-bit CPUs' blocks, and both backends refuse them until steps 7
-to 9 compile them. Steps 7 to 10 bring inline assembly to <code>linux/386</code>, <code>linux/arm</code>, <code>none/arm</code> and
-<code>none/riscv32</code> under both backends, as "Decided for the 32-bit CPUs"
+<p>Status: built for the 64-bit CPUs and <code>linux/386</code>, and being built for
+the other 32-bit ones. Steps 1 to 7 of "How it would be built" are
+done, and their <em>Done</em> paragraphs say what was built and how it is
+tested: the checker takes the 32-bit CPUs' blocks, both backends
+compile <code>386</code>'s, and they refuse <code>arm</code>'s and <code>riscv32</code>'s until steps
+8 and 9 compile them. Steps 8 to 10 bring inline assembly to
+<code>linux/arm</code>, <code>none/arm</code> and <code>none/riscv32</code> under both backends, as "Decided for the 32-bit CPUs"
 says. The open questions at the end are not part of any step. It was
 written to find out whether deoxlang can let unsafe code write a few
 instructions in place, with every register it reads and writes named
@@ -309,7 +310,7 @@ error: "rbx" is the base pointer that LLVM keeps in a function that
        "mov {tmp}, rbx", "cpuid", "xchg {tmp}, rbx"
 error: a u128 is two registers: pass x as u64 and (x &gt;&gt; 64) as u64
 error: an int is 64 bits, and a register of 386 is 32: pass it as two
-       u32 halves, x as u32 and (x &gt;&gt; 32) as u32, and join an output's
+       u32 halves, u32.truncate(x) and (x &gt;&gt; 32) as u32, and join an output's
        after the block; int is 64 bits on every target, so a block
        written for amd64 passes it in one register where a 386 block
        needs two
@@ -620,7 +621,8 @@ pair and the tree-sitter corpus take the new block names.</p>
 <p><em>Done.</em> internal/checker/asm.go has three more tables:</p>
 <ul>
 <li>**<code>386</code>:** <code>eax</code>, <code>ecx</code>, <code>edx</code> and <code>edi</code>, <code>xmm0</code> to <code>xmm7</code>
-under <code>xmm_reg</code>, and the modifiers <code>l</code>, <code>h</code>, <code>x</code> and <code>e</code>.
+under <code>xmm_reg</code>, and the modifiers <code>x</code> and <code>e</code> (step 7 dropped
+<code>l</code> and <code>h</code>).
 <code>esp</code>, <code>ebp</code>, <code>eip</code>, <code>esi</code> and <code>ebx</code> are refused, the last two
 with what to write instead. A 64-bit name, <code>rax</code>, is told the
 32-bit ones.</li>
@@ -659,7 +661,8 @@ target;</li>
 the new block names.</li>
 </ul>
 </li>
-<li>**<code>linux/386</code>, both backends.** The lowering takes the <code>386</code> block
+<li>
+<p>**<code>linux/386</code>, both backends.** The lowering takes the <code>386</code> block
 as it takes the <code>amd64</code> one: Intel syntax (<code>-masm=intel</code> on the
 unit, <code>inteldialect</code> in the IR), the flags clobbered as on amd64,
 and no red zone, which the i386 psABI does not have. Test:
@@ -672,7 +675,60 @@ it. <code>TestCrossBuildRuns</code> already builds and runs the program for
 <code>TestAsmLowering</code>, <code>TestAsmLLVMLowering</code> and <code>TestAsmInIR</code> gain the
 C and the IR for <code>386</code>, <code>TestAsmCompilers</code> builds it with each of
 gcc and clang that is installed, and testdata/asmtrap.dx's <code>ud2</code>
-runs in <code>TestAsmTrap</code> for <code>linux/386</code>.</li>
+runs in <code>TestAsmTrap</code> for <code>linux/386</code>.</p>
+<p><em>Done.</em> The lowering takes the <code>386</code> block as it takes the <code>amd64</code>
+one:</p>
+<ul>
+<li>Intel syntax: <code>-masm=intel</code> on the C unit and <code>inteldialect</code> in
+the IR;</li>
+<li>the flags clobbered, <code>"cc"</code> in C and <code>~{dirflag},~{fpsr},~{flags}</code>
+in the IR;</li>
+<li>no step over a red zone;</li>
+<li>a placeholder in 32 bits by default (<code>%k</code>, <code>${n:k}</code>), in 16 with
+<code>x</code>, and <code>_</code> in a register of 32 bits.</li>
+</ul>
+<p><strong>Decided while the user was away</strong>, for review:</p>
+<ul>
+<li>**No byte in <code>reg</code> on <code>386</code>, and no <code>l</code> or <code>h</code>.** Only <code>eax</code> to
+<code>edx</code> have a byte register, and <code>reg</code> may hand a block <code>esi</code> or
+<code>edi</code>, whose <code>%b</code> names nothing in 32-bit code, where gcc and
+LLVM would put a <code>u8</code> (GCC's <code>q</code> class is the one that avoids
+them). So the checker refuses a <code>u8</code> or an <code>i8</code> in <code>reg</code> on <code>386</code>,
+and the <code>l</code> and <code>h</code> modifiers there, with the fix: a <code>u32</code>, or a
+register named, <code>in("eax") x</code>, with <code>al</code> in the text. A <code>reg</code>
+class of the byte registers, Rust's <code>reg_byte</code>, is an open
+question.</li>
+<li><strong>No backward numeric label in an Intel-syntax block.</strong> LLVM's
+Intel parser reads <code>1b</code> as the binary number 1, so <code>jnz 1b</code> does
+not assemble under the LLVM backend, on <code>386</code> and on amd64 alike;
+<code>1f</code> does. The <code>386</code> blocks of the test program loop by
+arithmetic and <code>cmov</code> instead. That amd64 blocks are told to write
+<code>jnz 1b</code> is an open question below.</li>
+</ul>
+<p>Tested by:</p>
+<ul>
+<li>internal/cgen/testdata/inlineasm.dx, which gains a <code>386</code> block in
+every function. A <code>u64</code> goes in as two halves and comes out into
+two <code>u32</code> locals. The 64-bit blocks leave those at 0 and the <code>386</code>
+block leaves the <code>u64</code> at 0, so the function returns the two ORed. <code>add64</code> is an add and
+an add with carry, <code>swap64</code> swaps its halves, <code>clz</code> takes two
+<code>bsr</code> and a <code>cmov</code>, <code>popcount</code> adds bits by halves, and <code>mulhi</code>
+sums four products of halves that a new <code>mul32</code> takes in <code>edx</code>
+and <code>eax</code>. <code>machine</code> reads <code>cpuid</code>'s vendor, saving <code>ebx</code> by
+hand.</li>
+<li><code>TestCrossBuildRuns</code>, which now builds it for <code>linux/386</code> under
+both backends, runs it, and holds it to the host's output (CI).</li>
+<li><code>TestAsm386Lowering</code>, the C and the IR of a <code>386</code> block.</li>
+<li><code>TestAsmCompilers386</code>, the C unit of inlineasm.dx for
+<code>linux/386</code> compiled by <code>i686-linux-gnu-gcc</code> and by clang, where
+installed with the target's C library (CI).</li>
+<li><code>TestAsmTrap386</code>, asmtrap.dx's new <code>386</code> block, <code>ud2</code>, ending the
+program by a signal under both backends (CI).</li>
+<li><code>TestAsm32Refused</code>, which still refuses <code>arm</code> and <code>riscv32</code>.</li>
+</ul>
+<p>Locally, with no i686 C library, the IR unit of inlineasm.dx for
+<code>linux/386</code> was assembled by clang for i686 at -O0 and -O2.</p>
+</li>
 <li>**<code>linux/arm</code>, both backends.** The <code>arm</code> block is written in the
 unified syntax, which assembles as Thumb or as Arm. The C unit for
 <code>linux/arm</code> is Thumb-2 (<code>-mthumb</code>), and the step checks that the
@@ -716,6 +772,17 @@ and updates the system persona's "not yet a fit if" line in
 htdocs/personas.html (<code>#system-not-yet</code>), which names this gap.</li>
 </ol>
 <h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<ul>
+<li><strong>Backward numeric labels in Intel syntax.</strong> The checker tells an
+amd64 or <code>386</code> block to use numeric labels, <code>1:</code> and <code>jnz 1b</code>, but
+LLVM's Intel parser reads <code>1b</code> as a binary number and refuses it,
+so such a block builds under the C backend and not under the LLVM
+one (step 7). The lowering could rename the labels for the IR, or
+the checker could say what to write instead.</li>
+<li>**A class of byte registers on <code>386</code>**, Rust's <code>reg_byte</code> (<code>eax</code> to
+<code>edx</code>), for a <code>u8</code> with a placeholder; step 7 refuses a byte in
+<code>reg</code> there instead.</li>
+</ul>
 <ul>
 <li><strong>Whole functions in assembly.</strong> A context switch, an interrupt
 entry or a boot stub owns the stack and the frame, which a block
