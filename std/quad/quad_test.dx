@@ -66,7 +66,7 @@ import "units/si"
         "quad: 1.5 ± 0.25: the integral diverges, or converges too slowly",
         "quad: the integrand is not finite at 0.5",
     ]
-    for i in 0..(6 as size) {
+    for i in 0..(6 as int) {
         assert(cases[i].message() == want[i], cases[i].message())
     }
 }
@@ -94,7 +94,7 @@ fn power(t: f64[si.s]) -> f64[si.W] {
 @test fn a_rule_is_exact_to_its_degree() {
     let one = gauss_legendre(1)
     assert(one.nodes()[0] == 0.0 && one.weights()[0] == 2.0, f"{one.nodes()[0]} {one.weights()[0]}")
-    for n in 1..(30 as size) {
+    for n in 1..(30 as int) {
         let g = gauss_legendre(n)
         let d = 2 * n - 1
         let mono = fn(x: f64) => math.pow(x, d as f64) + math.pow(x, (d - 1) as f64)

@@ -28,11 +28,11 @@ fn (c: Column) ids() -> List[u64] {
 // The numbers of ids for each of cs, columns of one type, numbered
 // together: a value has the same number in each.
 fn ids_of(cs: []Column) -> List[List[u64]] {
-    let mut all = List[List[u64]]()
+    let mut all = [List[u64]][]
     if cs.len() == 0 { return all }
     match cs[0].kind {
         I64 | Time => {
-            let mut seen = Map[i64, u64]()
+            let mut seen = [i64, u64]{}
             for c in cs {
                 let mut out = List[u64].with_capacity(c.len)
                 for i in 0..c.len {
@@ -55,7 +55,7 @@ fn ids_of(cs: []Column) -> List[List[u64]] {
             }
         }
         F64        => {
-            let mut seen = Map[u64, u64]()
+            let mut seen = [u64, u64]{}
             for c in cs {
                 let mut out = List[u64].with_capacity(c.len)
                 for i in 0..c.len {
@@ -85,7 +85,7 @@ fn ids_of(cs: []Column) -> List[List[u64]] {
             }
         }
         Str        => {
-            let mut seen = Map[string, u64]()
+            let mut seen = [string, u64]{}
             for c in cs {
                 let mut out = List[u64].with_capacity(c.len)
                 for i in 0..c.len {
@@ -108,7 +108,7 @@ fn ids_of(cs: []Column) -> List[List[u64]] {
             }
         }
         Dec(_)     => {
-            let mut seen = Map[i128, u64]()
+            let mut seen = [i128, u64]{}
             for c in cs {
                 let mut out = List[u64].with_capacity(c.len)
                 for i in 0..c.len {
@@ -136,7 +136,7 @@ fn ids_of(cs: []Column) -> List[List[u64]] {
 
 // The rows of each group, groups in the order of their first row.
 fn groups_of(keys: []Column, n: size) -> List[List[size]] {
-    let mut out = List[List[size]]()
+    let mut out = [List[size]][]
     if keys.len() == 0 {
         if n > 0 {
             let mut all = List[size].with_capacity(n)
@@ -148,7 +148,7 @@ fn groups_of(keys: []Column, n: size) -> List[List[size]] {
     let mut ids = keys[0].ids()
     for k in 1..keys.len() {
         let more = keys[k].ids()
-        let mut seen = Map[(u64, u64), u64]()
+        let mut seen = [(u64, u64), u64]{}
         for i in 0..n {
             let pair = (ids[i], more[i])
             ids[i] = match seen.get(pair) {
@@ -162,13 +162,13 @@ fn groups_of(keys: []Column, n: size) -> List[List[size]] {
         }
     }
     // Number the groups again, by first row.
-    let mut group = Map[u64, size]()
+    let mut group = [u64, size]{}
     for i in 0..n {
         match group.get(ids[i]) {
             Some(g) => out[g].push(i)
             None    => {
                 group.insert(ids[i], out.len())
-                let mut rows = List[size]()
+                let mut rows = [size][]
                 rows.push(i)
                 out.push(rows)
             }
@@ -186,7 +186,7 @@ pub struct GroupBy {
 /// The rows grouped by the values of the columns named; agg says what
 /// to compute for each group.
 pub fn (f: Frame) group_by(keys: []string) -> GroupBy {
-    let mut ks = List[string]()
+    let mut ks = [string][]
     for k in keys { ks.push(k.copy()) }
     return GroupBy{ frame: f.copy(), keys: ks }
 }
@@ -198,8 +198,8 @@ pub fn (f: Frame) group_by(keys: []string) -> GroupBy {
 /// col("price")).sum().alias("notional").
 pub fn (g: GroupBy) agg(exprs: []Expr) -> Frame! {
     let f = g.frame
-    let mut keys = List[Column]()
-    let mut names = List[string]()
+    let mut keys = [Column][]
+    let mut names = [string][]
     for k in g.keys {
         let i = f.index_of(k) or return Err(f.no_column(k))
         for m in names {
@@ -208,7 +208,7 @@ pub fn (g: GroupBy) agg(exprs: []Expr) -> Frame! {
         keys.push(f.cols[i].copy())
         names.push(k.copy())
     }
-    let mut kinds = List[Type]()
+    let mut kinds = [Type][]
     for e in exprs {
         kinds.push(e.agg_kind(f)?)
         let name = e.output_name()
@@ -218,9 +218,9 @@ pub fn (g: GroupBy) agg(exprs: []Expr) -> Frame! {
         names.push(name)
     }
     let groups = groups_of(keys, f.height)
-    let mut firsts = List[size]()
+    let mut firsts = [size][]
     for rows in groups { firsts.push(rows[0]) }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for c in keys { cols.push(c.gather(firsts)) }
     for k in 0..exprs.len() { cols.push(exprs[k].aggregate(f, groups, kinds[k])?) }
     return Ok(Frame{ cols: cols, height: groups.len() })
@@ -301,7 +301,7 @@ fn (e: Expr) aggregate(f: Frame, groups: []List[size], kind: Type) -> Column! {
             let c = a.eval(f)?
             let mut b = builder()
             for rows in groups {
-                let mut xs = List[f64]()
+                let mut xs = [f64][]
                 for i in rows {
                     if !c.null(i) { xs.push(if same_kind(c.kind, F64) { c.fval(i) } else { c.ival(i) as f64 }) }
                 }
@@ -341,7 +341,7 @@ fn reduce(op: Agg, c: Column, groups: []List[size], kind: Type, name: string) ->
         NUnique   => {
             let ids = c.ids()
             // The group that last counted each id.
-            let mut mark = List[size]()
+            let mut mark = [size][]
             for _ in 0..c.len + 1 { mark.push(0) }
             for g in 0..groups.len() {
                 let mut n: i64 = 0
@@ -366,7 +366,7 @@ fn reduce(op: Agg, c: Column, groups: []List[size], kind: Type, name: string) ->
                 let rows = groups[g]
                 match c.kind {
                     I64 => {
-                        let mut xs = List[i64]()
+                        let mut xs = [i64][]
                         for i in rows {
                             if !c.null(i) { xs.push(c.ival(i)) }
                         }
@@ -374,7 +374,7 @@ fn reduce(op: Agg, c: Column, groups: []List[size], kind: Type, name: string) ->
                         b.int(s, xs.len() > 0)
                     }
                     F64 => {
-                        let mut xs = List[f64]()
+                        let mut xs = [f64][]
                         for i in rows {
                             if !c.null(i) { xs.push(c.fval(i)) }
                         }
@@ -397,7 +397,7 @@ fn reduce(op: Agg, c: Column, groups: []List[size], kind: Type, name: string) ->
         }
         Mean      => {
             for rows in groups {
-                let mut xs = List[f64]()
+                let mut xs = [f64][]
                 for i in rows {
                     if !c.null(i) { xs.push(if same_kind(c.kind, F64) { c.fval(i) } else { c.ival(i) as f64 }) }
                 }
@@ -471,7 +471,7 @@ fn (c: Column) order(i: size, j: size) -> int {
 /// A float NaN comes after every number; nulls come last, or first
 /// when nulls_last is false, whichever way the rows are ordered.
 pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -> Frame! {
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for k in keys {
         let i = f.index_of(k) or return Err(f.no_column(k))
         cols.push(f.cols[i].copy())
@@ -479,7 +479,7 @@ pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: boo
     let mut rows = List[size].with_capacity(f.height)
     for i in 0..f.height { rows.push(i) }
     rows.sort(fn(a, b) { return before(cols, a, b, descending, nulls_last) })
-    let mut out = List[Column]()
+    let mut out = [Column][]
     for c in f.cols { out.push(c.gather(rows)) }
     return Ok(Frame{ cols: out, height: f.height })
 }

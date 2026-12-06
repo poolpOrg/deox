@@ -159,7 +159,7 @@ pub fn cubic(xs: []f64, ys: []f64, bc: Bc = Bc.NotAKnot) -> Piecewise! {
             2.0 * slope[1],
         ]
         gesv3(&a, &b)
-        for i in 0..(3 as size) { s[i] = b[i] }
+        for i in 0..(3 as int) { s[i] = b[i] }
         return Ok(hermite(xs, ys, s[..]))
     }
     // The tridiagonal system: du above the diagonal d, dl below.
@@ -247,13 +247,13 @@ fn gtsv(dl: mut List[f64], d: mut List[f64], du: mut List[f64], b: mut List[f64]
 // LAPACK's dgesv on a 3 × 3 row-major a: dgetrf's partial pivoting,
 // the column scaled by the pivot's reciprocal, then dgetrs.
 fn gesv3(a: mut [9]f64, b: mut [3]f64) {
-    for k in 0..(2 as size) {
+    for k in 0..(2 as int) {
         let mut p = k
-        for i in (k + 1)..(3 as size) {
+        for i in (k + 1)..(3 as int) {
             if math.abs(a[i * 3 + k]) > math.abs(a[p * 3 + k]) { p = i }
         }
         if p != k {
-            for j in 0..(3 as size) {
+            for j in 0..(3 as int) {
                 let t = a[k * 3 + j]
                 a[k * 3 + j] = a[p * 3 + j]
                 a[p * 3 + j] = t
@@ -263,17 +263,17 @@ fn gesv3(a: mut [9]f64, b: mut [3]f64) {
             b[p] = t
         }
         let r = 1.0 / a[k * 3 + k]
-        for i in (k + 1)..(3 as size) { a[i * 3 + k] = a[i * 3 + k] * r }
-        for i in (k + 1)..(3 as size) {
-            for j in (k + 1)..(3 as size) { a[i * 3 + j] = a[i * 3 + j] - a[i * 3 + k] * a[k * 3 + j] }
+        for i in (k + 1)..(3 as int) { a[i * 3 + k] = a[i * 3 + k] * r }
+        for i in (k + 1)..(3 as int) {
+            for j in (k + 1)..(3 as int) { a[i * 3 + j] = a[i * 3 + j] - a[i * 3 + k] * a[k * 3 + j] }
         }
     }
     // dtrsm's column order: L forward, then U backward, each b[k]
     // finished and then taken from the rows it reaches.
-    for k in 0..(3 as size) {
-        for i in (k + 1)..(3 as size) { b[i] = b[i] - b[k] * a[i * 3 + k] }
+    for k in 0..(3 as int) {
+        for i in (k + 1)..(3 as int) { b[i] = b[i] - b[k] * a[i * 3 + k] }
     }
-    let mut k: size = 3
+    let mut k: int = 3
     while k > 0 {
         k -= 1
         b[k] = b[k] / a[k * 3 + k]

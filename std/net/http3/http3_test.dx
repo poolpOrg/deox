@@ -28,7 +28,7 @@ fn field(n: string, v: string) -> Field {
 }
 
 @test fn field_sections_round_trip() {
-    let mut fs = List[Field]()
+    let mut fs = [Field][]
     fs.push(field(":method", "GET"))
     fs.push(field(":path", "/index.html"))
     fs.push(field(":authority", "www.example.test"))
@@ -47,7 +47,7 @@ fn field(n: string, v: string) -> Field {
     }
     // Every entry of the static table by itself.
     for i in 0..(99 as size) {
-        let mut one = List[Field]()
+        let mut one = [Field][]
         one.push(field(static_names[i], static_values[i]))
         let b = encode_section(one)
         let d = decode_section(huffman(), b, 4096) or panic("an entry")
@@ -140,7 +140,7 @@ fn tls() -> Tls {
 }
 
 fn server_cfg(t: Tls) -> quic.ServerConfig {
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     chain.push(x509.parse(t.leaf) or panic("the leaf"))
     let key = pkey.private_from_der(t.key) or panic("the key")
     return quic.ServerConfig{ chain: chain, key: key, alpn: alpn(), params: quic.params() }
@@ -308,7 +308,7 @@ fn control_with(c: quic.Conn, rest: string) -> quic.SendStream {
     // A request whose field name is in capitals: reset, H3_MESSAGE_ERROR.
     let c6 = raw(t, l)
     let mut r6 = c6.open_stream() or panic("a stream")
-    let mut fs = List[Field]()
+    let mut fs = [Field][]
     fs.push(field(":method", "GET"))
     fs.push(field(":scheme", "https"))
     fs.push(field(":authority", "www.example.test"))

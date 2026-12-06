@@ -58,7 +58,7 @@ pub struct Header {
 }
 
 fn header(kind: PacketType, first: u8, start: size) -> Header {
-    return Header{ kind: kind, first: first, version: 0, dcid: "", scid: "", token: "", versions: List[u32](), tag: "", start: start, pn_offset: 0, end: 0 }
+    return Header{ kind: kind, first: first, version: 0, dcid: "", scid: "", token: "", versions: [u32][], tag: "", start: start, pn_offset: 0, end: 0 }
 }
 
 fn type_bits(kind: PacketType) -> u8 {

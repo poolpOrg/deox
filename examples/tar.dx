@@ -118,7 +118,7 @@ fn list(name: string) -> Result[List[string], TarError] {
 // every system.
 fn list_with(name: string, pinned: bool) -> Result[List[string], TarError] {
     let mut r = open_archive(name)?
-    let mut lines = List[string]()
+    let mut lines = [string][]
     while let Some(h) = r.next()? {
         let mut mode = h.mode
         if pinned && h.kind != tar.Kind.Symlink {
@@ -236,7 +236,7 @@ fn selftest() -> Result[(), TarError] {
     os.chmod("src/empty", 0o600)?
     discard os.set_modified("src", 1_700_000_000 * 1_000_000_000)
 
-    let mut roots = List[string]()
+    let mut roots = [string][]
     roots.push("src")
     create("a.tar", roots)?
     let plain = os.read_file("a.tar")?
@@ -316,7 +316,7 @@ fn main() -> ()! {
     if cmd == "selftest" && args.len() == 2 {
         selftest()?
     } else if cmd == "c" && args.len() >= 4 {
-        let mut paths = List[string]()
+        let mut paths = [string][]
         for i in 3..args.len() { paths.push((args.get(i) or "").copy()) }
         create(args.get(2) or "", paths)?
     } else if cmd == "t" && args.len() == 3 {

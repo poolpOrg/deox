@@ -27,15 +27,15 @@
 @test fn common_prefix_at_every_length() {
     // Two buffers equal up to k, for every k around the word size,
     // compared at every view length: never more than the shorter one.
-    for k in 0..40 as size {
+    for k in 0..40 as int {
         let mut x: [40]u8 = [40]u8{}
         let mut y: [40]u8 = [40]u8{}
-        for i in 0..40 as size {
+        for i in 0..40 as int {
             x[i] = u8.truncate(i * 31 + 5)
             y[i] = x[i]
         }
         y[k] = x[k] ^ 0x80
-        for n in 0..41 as size {
+        for n in 0..41 as int {
             let want = if k < n { k } else { n }
             assert(common_prefix(x[0..n], y[0..n]) == want, f"differ at {k}, {n} long")
             assert(common_prefix(x[0..n], y) == want && common_prefix(x, y[0..n]) == want, f"differ at {k}, one side {n} long")

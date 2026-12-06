@@ -238,7 +238,7 @@ fn has_break(s: string) -> bool {
 
 // The lines of s, split on CR, LF and CRLF; one empty line for "".
 fn split_breaks(s: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let n = s.len()
     let mut start: size = 0
     let mut i: size = 0

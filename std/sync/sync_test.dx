@@ -24,7 +24,7 @@ fn count_up(m: own Mutex[int], w: own WaitGroup) {
 }
 
 @test fn mutex_holds_collections() {
-    let names = mutex(List[string]())
+    let names = mutex([string][])
     names.lock(fn(l) { l.push("a") })
     names.lock(fn(l) { l.push("b") })
     assert(names.get(fn(l) => l.len()) == 2, "two names")

@@ -34,7 +34,7 @@ struct Wide {
     assert(live_boxes() == before, f"{live_boxes()} boxes after the other task freed them, {before} before")
     // What the other task freed is made again here, and counted again.
     {
-        let mut kept = List[ref Leaf]()
+        let mut kept = [ref Leaf][]
         for i in 0..10000 { kept.push(ref Leaf{ a: i, b: i }) }
         assert(live_boxes() == before + 10000, "made again")
         let last = kept.get(9999)

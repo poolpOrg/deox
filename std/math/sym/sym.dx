@@ -235,20 +235,20 @@ fn raw_add(ts: own List[Expr]) -> Expr { return mk(Add(ts)) }
 fn raw_mul(fs: own List[Expr]) -> Expr { return mk(Mul(fs)) }
 
 fn raw_pow(b: Expr, e: Expr) -> Expr {
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(b.copy())
     v.push(e.copy())
     return mk(Pow(v))
 }
 
 fn raw_fn(f: Func, a: Expr) -> Expr {
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(a.copy())
     return mk(Fn(f, v))
 }
 
 fn pair(a: Expr, b: Expr) -> List[Expr] {
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     v.push(a.copy())
     v.push(b.copy())
     return v
@@ -328,7 +328,7 @@ fn parts(e: Expr) -> List[Expr] {
         Mul(fs)  => fs.copy()
         Pow(ps)  => ps.copy()
         Fn(_, a) => a.copy()
-        _        => List[Expr]()
+        _        => [Expr][]
     }
 }
 
@@ -410,7 +410,7 @@ pub fn symbol(name: string) -> Expr {
 
 /// The symbols of the names, separated by spaces: symbols("x y z").
 pub fn symbols(names: string) -> List[Expr] {
-    let mut out = List[Expr]()
+    let mut out = [Expr][]
     let mut start: size = 0
     for i in 0..names.len() + 1 {
         if i == names.len() || names[i] == ' ' as u8 {

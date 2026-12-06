@@ -25,7 +25,7 @@ In deoxlang today it is safe and long: `std/os/process` takes the
 arguments as a `List`, and no literal makes one (SPEC §4.2):
 
 ```dx fragment
-let mut args = List[string]()
+let mut args = [string][]
 args.push("-czf")
 args.push(out.copy())
 for f in files { args.push(f.copy()) }

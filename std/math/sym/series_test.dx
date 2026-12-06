@@ -23,7 +23,7 @@ fn ser_text(s: string, n: int) -> string {
 }
 
 fn yz() -> Map[string, complex.Complex[f64]] {
-    let mut m = Map[string, complex.Complex[f64]]()
+    let mut m = [string, complex.Complex[f64]]{}
     m["y"] = complex.of(-1.25, 0.0)
     m["z"] = complex.of(2.5, 0.0)
     return m
@@ -40,7 +40,7 @@ fn num_c(s: string) -> f64 { return (rational.parse(s) or panic(f"not a number: 
         let e = pp(fs[0])
         let at = pp(fs[1])
         let order = (strings.parse_int(fs[2]) or panic("order")) as int
-        let mut want = Map[int, complex.Complex[f64]]()
+        let mut want = [int, complex.Complex[f64]]{}
         for i in 3..fs.len() {
             let w = strings.split(fs[i], " ")
             want[(strings.parse_int(w[0]) or panic("power")) as int] = complex.of(num_c(w[1]), num_c(w[2]))

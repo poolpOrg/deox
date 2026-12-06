@@ -47,7 +47,7 @@ fn live(e: Entry) -> bool { return e.expires == 0 || e.expires > time.unix_nanos
 // on its reply channel. `match own` moves the keys and values out of
 // the command and into the map without a copy.
 fn store(cmds: own chan Cmd) {
-    let mut data = Map[string, Entry]()
+    let mut data = [string, Entry]{}
     let mut ops = 0
     loop {
         let c = <-cmds or break

@@ -52,7 +52,7 @@ let no_rnd: [32]Secret[u8] = [32]Secret[u8]{}
 
 // b with the bytes that a table's I=XX,... names set.
 fn changed(b: string, edits: string) -> string {
-    let mut xs = List[u8]()
+    let mut xs = [u8][]
     for k in 0..b.len() { xs.push(b[k]) }
     for e in strings.split(edits, ",") {
         let iv = strings.split(e, "=")

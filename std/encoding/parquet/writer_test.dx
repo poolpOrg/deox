@@ -15,7 +15,7 @@ fn texts(c: Chunk) -> List[string] {
         let mut chunks = List[Chunk]()
         for c in f.columns() { chunks.push(f.read_column(c.name)?) }
         for codec in codecs {
-            for per in [7 as size, 1048576] {
+            for per in [7 as int, 1048576] {
                 let again = encode(chunks, codec, rows_per_group: per)?
                 let g = must_open(again)
                 assert(g.num_rows() == 150 && g.columns().len() == chunks.len(), f"{name}: {g.num_rows()} rows")
@@ -96,7 +96,7 @@ fn texts(c: Chunk) -> List[string] {
     for k in 0..chunks.len() {
         let c = f.read_column(chunks[k].column.name)?
         let mut parts = List[string]()
-        for i in 0..4 as size { parts.push(text_at(c, i)) }
+        for i in 0..4 as int { parts.push(text_at(c, i)) }
         let got = strings.join(parts, " ")
         assert(got == want[k], f"{chunks[k].column.name}: {got}")
     }

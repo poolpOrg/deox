@@ -1229,6 +1229,20 @@ func (g *Gen) branchResult(res string, t types.Type, flag string, consume bool) 
 	return res
 }
 
+// forCopy is the collection coll a for loop walks: a copy of it, owned
+// by the loop statement and dropped when it ends, when the body changes
+// the collection (checker.Info.ForCopies), so that the loop walks it as
+// it was when it began; coll itself otherwise.
+func (g *Gen) forCopy(s *ast.ForStmt, coll string) string {
+	if !g.info.ForCopies[s] {
+		return coll
+	}
+	t := g.typeOf(s.Iter)
+	src := g.tmp("fs")
+	g.w("%s %s = %s;", g.cType(t), src, coll)
+	return g.ownedTemp(t, fmt.Sprintf("%s(&%s)", g.copyFn(t), src), false)
+}
+
 func (g *Gen) genFor(s *ast.ForStmt) {
 	ii := g.info.Iters[s]
 	if ii == nil {
@@ -1284,7 +1298,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.genBlockStmts(s.Body.Stmts)
 		g.popScope()
 	case checker.IterSlice, checker.IterArray, checker.IterList:
-		coll := g.genExpr(s.Iter, false)
+		coll := g.forCopy(s, g.genExpr(s.Iter, false))
 		ct := g.tmp("c")
 		if ii.Kind == checker.IterArray && (g.isPlace(s.Iter) || g.throughHandle(s.Iter)) && !strings.Contains(coll, "({") {
 			// An array that has a place is walked where it lies: each
@@ -1320,7 +1334,7 @@ func (g *Gen) genFor(s *ast.ForStmt) {
 		g.popScope()
 	case checker.IterMap, checker.IterSet:
 		// Every used slot of the table; a set is its map's keys.
-		coll := g.genExpr(s.Iter, false)
+		coll := g.forCopy(s, g.genExpr(s.Iter, false))
 		ct := g.tmp("c")
 		g.w("%s %s = %s;", g.cType(g.typeOf(s.Iter)), ct, coll)
 		m := ct
@@ -2153,6 +2167,21 @@ func (g *Gen) inOrder(exprs []ast.Expr, gen func(i int) string) []string {
 func (g *Gen) genExpr(e ast.Expr, consume bool) string {
 	if lit := g.info.Literals[e]; lit != nil {
 		return g.genLiteral(lit, consume)
+	}
+	if consume && g.valueCopy(e) {
+		// A value taken where its source stays: read, then copied.
+		t := g.typeOf(e)
+		v := g.genExpr(e, false)
+		if isTrivial(t) {
+			return v
+		}
+		// Copied now, into a value of its own: what follows, as the
+		// drop of an assignment's old value (x = x), may free the
+		// source.
+		c, d := g.tmp("vc"), g.tmp("vd")
+		g.w("%s %s = %s;", g.cType(t), c, v)
+		g.w("%s %s = %s(&%s);", g.cType(t), d, g.copyFn(t), c)
+		return d
 	}
 	if g.fn.reading > 0 {
 		// An operand inside a place that is read is its own
@@ -4735,9 +4764,14 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 		if c.src.ptr {
 			src = "(*" + src + ")"
 		}
-		g.w("%s->%s = %s;", e, c.name, src)
-		if c.src.owned && !c.v.Borrowed {
-			g.w("%s = 0;", c.src.live)
+		if ci.Copies[c.v] {
+			// A value: the closure's own copy, and the variable stays.
+			g.w("%s->%s = %s(&%s);", e, c.name, g.copyFn(c.t), src)
+		} else {
+			g.w("%s->%s = %s;", e, c.name, src)
+			if c.src.owned && !c.v.Borrowed {
+				g.w("%s = 0;", c.src.live)
+			}
 		}
 		if fn := g.shareFn(c.t); fn != "" && ci.Task {
 			// The body of a task of a scope: what it captures, and a
@@ -4759,7 +4793,7 @@ func (g *Gen) genClosure(lit *ast.FuncLit, consume bool) string {
 				}
 				continue
 			}
-			if !c.v.Borrowed {
+			if !c.v.Borrowed || ci.Copies[c.v] {
 				if ds := g.dropStmt(c.t, "env->"+c.name); ds != "" {
 					d.WriteString(" " + ds)
 				}

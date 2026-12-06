@@ -5,7 +5,7 @@ import "strings"
 fn main() {
     let args = os.args()
     let n = strings.parse_int(args.get(1) or "2000000") or 2000000
-    let mut ints = Map[int, int]()
+    let mut ints = [int, int]{}
     for i in 0..n { ints.insert(i, i * 2) }
     let mut sum = 0
     for i in 0..n { sum += ints.get(i) or 0 }
@@ -14,7 +14,7 @@ fn main() {
     print(f"ints: {ints.len()} sum {sum} misses {misses}")
 
     let m = n / 8
-    let mut strs = Map[string, int]()
+    let mut strs = [string, int]{}
     for i in 0..m { strs.insert(f"key-{i}", i) }
     let mut hits = 0
     for i in 0..m { hits += strs.get(f"key-{i}") or 0 }

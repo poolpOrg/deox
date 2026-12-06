@@ -314,7 +314,7 @@ fn has_ipv6() -> bool {
 
 @test fn pauses_double_from_5_ms_to_a_second() {
     let mut p = 0 as time.Duration
-    let mut got = List[int]()
+    let mut got = [int][]
     for _ in 0..10 {
         p = retry_pause(p)
         got.push(p.millis())

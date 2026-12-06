@@ -45,7 +45,7 @@ struct Lru[K: hashable + equatable + copyable, V: copyable] : Cache {
 }
 
 fn lru[K: hashable + equatable + copyable, V: copyable](cap: size) -> Lru[K, V] {
-    return Lru[K, V]{ cap: cap, index: Map[K, ref mut Node[K, V]](), newest: None, oldest: None, evicted: 0 }
+    return Lru[K, V]{ cap: cap, index: [K, ref mut Node[K, V]]{}, newest: None, oldest: None, evicted: 0 }
 }
 
 fn weaken[K, V](node: ref mut Node[K, V]?) -> weak mut Node[K, V]? {
@@ -131,7 +131,7 @@ fn (l: Lru[K, V]) evictions() -> size {
 
 // keys lists the keys, newest first.
 fn (l: Lru[K, V]) keys() -> List[K] {
-    let mut out = List[K]()
+    let mut out = [K][]
     let mut at = l.newest.copy()
     while let Some(node) = own at {
         out.push(node.key.copy())
@@ -183,9 +183,9 @@ fn replay[C: Cache](cache: mut C, ops: List[Op]) -> string where C.Key == string
 }
 
 fn parse_trace(text: string) -> Result[List[Op], string] {
-    let mut ops = List[Op]()
+    let mut ops = [Op][]
     for (i, line) in enumerate(strings.lines(text).into_iter()) {
-        let mut words = List[string]()
+        let mut words = [string][]
         let mut it = strings.fields(line)
         while let Some(w) = it.next() { words.push(w) }
         if words.len() == 0 { continue }
@@ -213,7 +213,7 @@ struct TrieNode[V] {
 }
 
 fn trie[V]() -> Trie[V] {
-    let mut nodes = List[TrieNode[V]]()
+    let mut nodes = [TrieNode[V]][]
     nodes.push(TrieNode[V]{ kids: ordered_map[u8, size](), value: None })
     return Trie[V]{ nodes: nodes }
 }
@@ -248,7 +248,7 @@ fn (t: Trie[V]) get(key: string) -> borrow V? {
 // collect appends every key at or below a node, in order.
 fn (t: Trie[V]) collect(at: size, path: mut string, out: mut List[string]) {
     if let Some(_) = t.nodes[at].value { out.push(path.copy()) }
-    let mut kids = List[(u8, size)]()
+    let mut kids = [(u8, size)][]
     t.nodes[at].kids.each(fn(byte, kid) { kids.push((byte, kid)) })
     for (byte, kid) in kids {
         let mut longer = path.copy()
@@ -259,7 +259,7 @@ fn (t: Trie[V]) collect(at: size, path: mut string, out: mut List[string]) {
 
 // with_prefix lists the keys that start with prefix, sorted.
 fn (t: Trie[V]) with_prefix(prefix: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let at = t.walk(prefix) or return out
     let mut path = ""
     path.push(prefix)
@@ -276,7 +276,7 @@ struct Bloom {
 }
 
 fn bloom(width: size, k: u64) -> Bloom {
-    let mut bits = List[u64]()
+    let mut bits = [u64][]
     for _ in 0..(width + 63) / 64 { bits.push(0) }
     return Bloom{ bits: bits, width: width as u64, k: k }
 }
@@ -317,7 +317,7 @@ fn collatz[C: Cache](n: int, memo: mut C) -> int where C.Key == int, C.Value == 
 fn selftest() -> Result[(), string] {
     let ops = parse_trace("put a 1\nput b 2\nput c 3\nget a\nput d 4\nget b\nget c\nput a 10\nget a\nput e 5\nget d\nget e\nget a\n")?
     let mut small = lru[string, string](3)
-    let mut all = Unbounded[string, string]{ entries: Map[string, string]() }
+    let mut all = Unbounded[string, string]{ entries: [string, string]{} }
     print(f"three entries: {replay(&small, ops)}")
     print(f"no bound:      {replay(&all, ops)}")
     print(f"newest first:  {strings.join(small.keys(), " ")}; a is {small.get("a") or "gone"}, b is {small.get("b") or "gone"}")
@@ -384,7 +384,7 @@ fn main() -> ()! {
         }
     }
     let mut bounded = lru[string, string](cap as size)
-    let mut all = Unbounded[string, string]{ entries: Map[string, string]() }
+    let mut all = Unbounded[string, string]{ entries: [string, string]{} }
     print(f"{cap} entries: {replay(&bounded, ops)}")
     print(f"no bound: {replay(&all, ops)}")
     print(f"newest first: {strings.join(bounded.keys(), " ")}")

@@ -11,7 +11,7 @@ import "task"
 import "time"
 
 fn server_cfg(p: Pki) -> ServerConfig {
-    let mut chain = List[x509.Certificate]()
+    let mut chain = [x509.Certificate][]
     chain.push(p.leaf.copy())
     return ServerConfig{ chain: chain, key: p.key.clone(), alpn: h3(), params: params() }
 }

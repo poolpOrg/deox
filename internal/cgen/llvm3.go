@@ -1150,7 +1150,7 @@ func (l *llGen) sortSite(ci *checker.CallInfo, lit *ast.FuncLit) llVal {
 // laid out as the C struct { key; val }, which is the layout of the
 // tuple (K, V) with a unit value taking a byte as C's empty struct does.
 func (l *llGen) forTable(s *ast.ForStmt, ii *checker.IterInfo, elem types.Type) {
-	base := l.exprBase(s.Iter)
+	base := l.forCopy(s, l.exprBase(s.Iter))
 	mt := l.typeOf(s.Iter)
 	var k, v types.Type
 	if ii.Kind == checker.IterSet {

@@ -57,7 +57,7 @@ fn number(s: string) -> f64 {
 }
 
 fn cases() -> List[Case] {
-    let mut out = List[Case]()
+    let mut out = [Case][]
     for line in strings.lines(vectors) {
         if line == "" {
             continue

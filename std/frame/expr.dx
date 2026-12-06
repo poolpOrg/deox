@@ -1029,7 +1029,7 @@ fn to_dec(c: Column, scale: u32, mode: decimal.Rounding, name: string, n: size) 
 /// the column of that name if there is one, after the others if not.
 pub fn (f: Frame) with_column(name: string, e: Expr) -> Frame! {
     let c = e.eval(f)?.named(name)
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     let mut put = false
     for k in f.cols {
         if k.name == name {
@@ -1046,7 +1046,7 @@ pub fn (f: Frame) with_column(name: string, e: Expr) -> Frame! {
 /// A frame of one column for each expression, named by its
 /// output_name; select is a keyword, and pick takes names.
 pub fn (f: Frame) project(exprs: []Expr) -> Frame! {
-    let mut names = List[string]()
+    let mut names = [string][]
     for e in exprs {
         discard e.kind_in(f)?
         let name = e.output_name()
@@ -1055,7 +1055,7 @@ pub fn (f: Frame) project(exprs: []Expr) -> Frame! {
         }
         names.push(name)
     }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for e in exprs { cols.push(e.eval(f)?) }
     return Ok(Frame{ cols: cols, height: f.height })
 }
@@ -1065,12 +1065,12 @@ pub fn (f: Frame) filter(mask: Expr) -> Frame! {
     let t = mask.kind_in(f)?
     if !same_kind(t, Bool) { return Err(mistyped(f"filter of {t.name()} {mask}; filter takes a bool mask, as {mask.receiver()}.gt(...) gives")) }
     let m = mask.eval(f)?
-    let mut keep = List[size]()
+    let mut keep = [size][]
     for i in 0..f.height {
         if !m.null(i) && m.bval(i) { keep.push(i) }
     }
     if keep.len() == f.height { return Ok(f.copy()) }
-    let mut cols = List[Column]()
+    let mut cols = [Column][]
     for c in f.cols { cols.push(c.gather(keep)) }
     return Ok(Frame{ cols: cols, height: keep.len() })
 }

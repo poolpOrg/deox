@@ -86,15 +86,15 @@ fn inputs() -> List[string] {
     out.push(strings.repeat("abcdefghijklmnopq", 5000))
     let mut g = Lcg{ s: 8 }
     let mut noise = ""
-    for _ in 0..70000 as size { noise.push_byte(u8.truncate(g.next())) }
+    for _ in 0..70000 as int { noise.push_byte(u8.truncate(g.next())) }
     out.push(noise)
     // Words from a small alphabet: matches of every length and offset,
     // across the 64 KiB blocks.
     let words: [6]string = ["the ", "frame ", "column ", "decimal ", "of ", "parquet\n"]
     let mut text = ""
-    for _ in 0..40000 as size { text.push(words[(g.next() % 6) as size]) }
+    for _ in 0..40000 as int { text.push(words[(g.next() % 6) as int]) }
     out.push(text)
-    for n in 1..40 as size { out.push(strings.repeat("xy", n) + strings.repeat("z", n)) }
+    for n in 1..40 as int { out.push(strings.repeat("xy", n) + strings.repeat("z", n)) }
     return out
 }
 

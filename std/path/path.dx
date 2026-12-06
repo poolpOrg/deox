@@ -72,7 +72,7 @@ pub fn ext(p: string) -> string {
 pub fn clean(p: string) -> string {
     if p.len() == 0 { return "." }
     let rooted = is_abs(p)
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for part in strings.split(p, "/") {
         if part.len() == 0 || part == "." { continue }
         if part == ".." {
@@ -102,11 +102,11 @@ pub fn rel(base_dir: string, target: string) -> string? {
     let t = clean(target)
     if is_abs(b) != is_abs(t) { return None }
     if b == t { return Some(".") }
-    let bp = if b == "." { List[string]() } else { strings.split(strings.trim_prefix(b, "/"), "/") }
-    let tp = if t == "." { List[string]() } else { strings.split(strings.trim_prefix(t, "/"), "/") }
+    let bp = if b == "." { [string][] } else { strings.split(strings.trim_prefix(b, "/"), "/") }
+    let tp = if t == "." { [string][] } else { strings.split(strings.trim_prefix(t, "/"), "/") }
     let mut common: size = 0
     while common < bp.len() && common < tp.len() && (bp.get(common) or "") == (tp.get(common) or "") { common += 1 }
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for _ in common..bp.len() {
         if (bp.get(common) or "") == ".." { return None }
         parts.push("..")

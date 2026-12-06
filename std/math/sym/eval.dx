@@ -188,7 +188,7 @@ fn compile(e: Expr, vars: []string, out: mut List[Op]) {
 }
 
 fn run(ops: []Op, xs: []f64) -> f64 {
-    let mut st = List[f64]()
+    let mut st = [f64][]
     for op in ops {
         match op {
             Push(v) => st.push(v)
@@ -227,7 +227,7 @@ fn run(ops: []Op, xs: []f64) -> f64 {
 /// does, to the same bits, without walking the tree. Panics on a
 /// symbol not among vars, and on i.
 pub fn lambdify(e: Expr, vars: []string) -> fn([]f64) -> f64 {
-    let mut ops = List[Op]()
+    let mut ops = [Op][]
     compile(e, vars, &ops)
     let n = vars.len()
     return fn(xs: []f64) -> f64 {

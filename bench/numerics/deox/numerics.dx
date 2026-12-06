@@ -105,13 +105,13 @@ struct Run {
 }
 
 fn of_solution(s: ode.Solution) -> Run {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     for v in s.last() { out.push(v) }
     return Run{ out: out, steps: s.stats.steps, evals: s.stats.f_evals }
 }
 
 fn three(a: f64, b: f64, c: f64) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     out.push(a)
     out.push(b)
     out.push(c)
@@ -181,7 +181,7 @@ fn once(name: string, n: size, inp: Inputs) -> Run {
     if name == "rk4" {
         // One period of the Arenstorf orbit in n fixed steps.
         let ys = ode.rk4(arenstorf, 0.0, arenstorf_y0[..], arenstorf_t / n as f64, n as int)
-        let mut out = List[f64]()
+        let mut out = [f64][]
         for i in 0..4 { out.push(ys[n * 4 + i as size]) }
         return Run{ out: out, steps: n as int, evals: 4 * n as int }
     }
@@ -189,7 +189,7 @@ fn once(name: string, n: size, inp: Inputs) -> Run {
 }
 
 fn cases() -> List[(string, size)] {
-    let mut c = List[(string, size)]()
+    let mut c = [(string, size)][]
     for n in [64 as size, 256, 1024] { c.push(("gemm", n)) }
     for n in [1024 as size, 4096] { c.push(("gemv", n)) }
     for n in [256 as size, 1024] { c.push(("solve", n)) }
@@ -213,7 +213,7 @@ fn main() {
         }
         let mut iters = 0
         let mut best = math.inf()
-        let mut r = Run{ out: List[f64](), steps: 0, evals: 0 }
+        let mut r = Run{ out: [f64][], steps: 0, evals: 0 }
         let inp = inputs(name, n)
         let start = time.now()
         while iters == 0 || (time.now() - start) as f64 < budget {

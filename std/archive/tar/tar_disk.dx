@@ -9,7 +9,7 @@ import "io"
 import "os"
 import "strings"
 
-fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> size! {
+fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> int! {
     let info = os.lstat(p)?
     let mut h = file(name, 0)
     h.mode = info.mode & 0o7777
@@ -43,7 +43,7 @@ fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> siz
         w.write_header(h)?
         let mut names = os.list_dir(p)?
         names.sort(fn(a, b) { return a < b })
-        let mut count: size = 1
+        let mut count: int = 1
         for n in names {
             count += w.add_path(p + "/" + n, strings.trim_right(name, "/") + "/" + n, o)?
         }
@@ -80,11 +80,11 @@ fn (w: mut Writer[W]) add_path(p: string, name: string, o: CreateOptions) -> siz
 /// Archives everything below the directory dir, named relative to it,
 /// and returns how many members were written. dir itself is not a
 /// member. The archive is not closed.
-pub fn create[W: io.Writer](w: mut Writer[W], dir: string, o: CreateOptions) -> size! {
+pub fn create[W: io.Writer](w: mut Writer[W], dir: string, o: CreateOptions) -> int! {
     let root = strings.trim_right(dir, "/")
     let mut names = os.list_dir(root)?
     names.sort(fn(a, b) { return a < b })
-    let mut count: size = 0
+    let mut count: int = 0
     for n in names { count += w.add_path(root + "/" + n, n, o)? }
     return Ok(count)
 }
@@ -215,7 +215,7 @@ pub fn extract[R: io.Reader](r: mut Reader[R], dest: string, o: Options) -> Repo
     let mut rep = Report{ entries: 0, bytes: 0, failed: List[Failure]() }
     let mut dirs = List[(string, int, int)]()
     let mut touched = Set[string]()
-    let mut seen: size = 0
+    let mut seen: int = 0
     while let Some(h) = r.next()? {
         seen += 1
         if seen > o.max_entries { return Err(Limit(why: f"the archive has more than {o.max_entries} members")) }
@@ -247,6 +247,6 @@ pub fn extract[R: io.Reader](r: mut Reader[R], dest: string, o: Options) -> Repo
 /// Returns how many members were written. Anything else, a device or
 /// a socket, is an error. A file that shrinks while it is read is an
 /// error too, and leaves the archive unfinished.
-pub fn (w: mut Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -> size! {
+pub fn (w: mut Writer[W]) add_tree(path: string, name: string, o: CreateOptions) -> int! {
     return w.add_path(strings.trim_right(path, "/"), name, o)
 }

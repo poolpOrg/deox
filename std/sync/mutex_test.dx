@@ -113,7 +113,7 @@ fn copy_names(names: own Mutex[List[string]], rounds: int, done: own WaitGroup) 
 // both: its counts are atomic, or the two tasks' updates race and the
 // string is freed while a copy holds it.
 @test fn strings_left_in_a_lock_are_shared() {
-    let names = mutex(List[string]())
+    let names = mutex([string][])
     let done = wait_group()
     done.add(5)
     with s = task.scope() {
@@ -161,7 +161,7 @@ fn copy_people(people: own Mutex[List[Named]], rounds: int, done: own WaitGroup)
 // that copies it out: the counts inside its box are atomic too, or the
 // tasks' updates race and a string is freed while a copy holds it.
 @test fn interfaces_left_in_a_lock_are_shared() {
-    let people = mutex(List[Named]())
+    let people = mutex([Named][])
     let done = wait_group()
     done.add(5)
     with s = task.scope() {

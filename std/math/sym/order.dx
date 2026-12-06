@@ -120,7 +120,7 @@ fn cmp(a: Expr, b: Expr) -> int {
 
 /// The factors sorted by the sort key, SymPy's as_ordered_factors.
 fn sort_factors(fs: []Expr) -> List[Expr] {
-    let mut v = List[Expr]()
+    let mut v = [Expr][]
     for f in fs { v.push(f.copy()) }
     // Insertion sort: a product has few factors.
     for i in 1..v.len() {
@@ -199,11 +199,11 @@ fn eval_c(e: Expr) -> complex.Complex[f64] {
 
 /// The factors of a product with no coefficient; nothing for 1.
 fn factors(e: Expr) -> List[Expr] {
-    if is_numi(e, 1) { return List[Expr]() }
+    if is_numi(e, 1) { return [Expr][] }
     return match e.node {
         Mul(fs) => fs.copy()
         _       => {
-            let mut v = List[Expr]()
+            let mut v = [Expr][]
             v.push(e.copy())
             v
         }
@@ -260,13 +260,13 @@ fn print_order(ts: []Expr) -> List[Expr] {
             }
         }
     }
-    let mut gens = List[Expr]()
-    let mut monos = List[List[(Expr, i64)]]()
-    let mut coeffs = List[complex.Complex[f64]]()
+    let mut gens = [Expr][]
+    let mut monos = [List[(Expr, i64)]][]
+    let mut coeffs = [complex.Complex[f64]][]
     for t in ts {
         let (c, rest) = split_coeff(t)
         let mut z = complex.of(c.to_f64(), 0.0)
-        let mut mono = List[(Expr, i64)]()
+        let mut mono = [(Expr, i64)][]
         for f in factors(rest) {
             if is_number(f) {
                 z = z * eval_c(f)
@@ -280,7 +280,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
         coeffs.push(z)
     }
     let gs = sort_factors(gens[..])
-    let mut vecs = List[List[i64]]()
+    let mut vecs = [List[i64]][]
     for mono in monos {
         let mut v = List[i64].filled(gs.len(), 0)
         for (b, n) in mono {
@@ -289,7 +289,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
         }
         vecs.push(v)
     }
-    let mut idx = List[size]()
+    let mut idx = [size][]
     for i in 0..ts.len() { idx.push(i) }
     for i in 1..idx.len() {
         let mut j = i
@@ -300,7 +300,7 @@ fn print_order(ts: []Expr) -> List[Expr] {
             j -= 1
         }
     }
-    let mut out = List[Expr]()
+    let mut out = [Expr][]
     for i in idx { out.push(ts[i].copy()) }
     return out
 }
