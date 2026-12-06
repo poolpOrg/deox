@@ -14,21 +14,21 @@ struct Case {
     rows: int
     cols: int
     bcols: int
-    lines: Map[string, List[f64]]
+    lines: Map[string, List[float]]
 }
 
 fn cases() -> List[Case] {
     let mut out = [Case][]
-    let mut c = Case{ name: "", rows: 0, cols: 0, bcols: 0, lines: [string, List[f64]]{} }
+    let mut c = Case{ name: "", rows: 0, cols: 0, bcols: 0, lines: [string, List[float]]{} }
     for line in strings.lines(scipy_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            c = Case{ name: w[1], rows: count(w[2]), cols: count(w[3]), bcols: count(w[4]), lines: [string, List[f64]]{} }
+            c = Case{ name: w[1], rows: count(w[2]), cols: count(w[3]), bcols: count(w[4]), lines: [string, List[float]]{} }
         } else if w[0] == "end" {
             out.push(c)
         } else {
-            let mut xs = [f64][]
+            let mut xs = [float][]
             for s in w[1..] {
                 xs.push(strings.parse_float(s) or panic(f"scipy.txt: not a number: {s}"))
             }
@@ -40,15 +40,15 @@ fn cases() -> List[Case] {
 
 fn count(s: string) -> int => (strings.parse_int(s) or panic(f"scipy.txt: not a count: {s}")) as int
 
-fn (c: Case) get(key: string) -> borrow List[f64] {
+fn (c: Case) get(key: string) -> borrow List[float] {
     match c.lines.get(key) {
         Some(xs) => return xs
         None     => panic(f"scipy.txt: case {c.name} has no {key}")
     }
 }
 
-fn build(c: Case, p: string, rows: int, cols: int) -> Coo[f64] {
-    let mut b = builder[f64](rows, cols)
+fn build(c: Case, p: string, rows: int, cols: int) -> Coo[float] {
+    let mut b = builder[float](rows, cols)
     let is = c.get(f"{p}_i")
     let js = c.get(f"{p}_j")
     let vs = c.get(f"{p}_v")
@@ -56,7 +56,7 @@ fn build(c: Case, p: string, rows: int, cols: int) -> Coo[f64] {
     return b
 }
 
-fn same(what: string, got: []f64, want: []f64) {
+fn same(what: string, got: []float, want: []float) {
     if got.len() != want.len() {
         panic(f"{what}: {got.len()} numbers, and SciPy's {want.len()}")
     }
@@ -67,19 +67,19 @@ fn same(what: string, got: []f64, want: []f64) {
     }
 }
 
-fn sizes(xs: []int) -> List[f64] {
-    let mut out = [f64][]
-    for x in xs { out.push(x as f64) }
+fn sizes(xs: []int) -> List[float] {
+    let mut out = [float][]
+    for x in xs { out.push(x as float) }
     return out
 }
 
-fn indices(xs: []u32) -> List[f64] {
-    let mut out = [f64][]
-    for x in xs { out.push(x as f64) }
+fn indices(xs: []u32) -> List[float] {
+    let mut out = [float][]
+    for x in xs { out.push(x as float) }
     return out
 }
 
-fn same_csr(what: string, a: Csr[f64], c: Case, key: string) {
+fn same_csr(what: string, a: Csr[float], c: Case, key: string) {
     same(f"{what}: indptr", sizes(a.indptr())[..], c.get(f"{key}_ptr")[..])
     same(f"{what}: indices", indices(a.indices())[..], c.get(f"{key}_idx")[..])
     same(f"{what}: values", a.values(), c.get(f"{key}_val")[..])

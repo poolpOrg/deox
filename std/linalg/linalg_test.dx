@@ -8,8 +8,8 @@ import "tensor"
 let three: int = 3
 let n8: int = 8
 
-fn mat(rows: int, cols: int, f: fn(int, int) -> f64) -> tensor.Tensor[f64] {
-    let mut xs = List[f64].with_capacity(rows * cols)
+fn mat(rows: int, cols: int, f: fn(int, int) -> float) -> tensor.Tensor[float] {
+    let mut xs = List[float].with_capacity(rows * cols)
     for i in 0..rows {
         for j in 0..cols { xs.push(f(i, j)) }
     }
@@ -19,14 +19,14 @@ fn mat(rows: int, cols: int, f: fn(int, int) -> f64) -> tensor.Tensor[f64] {
 // Entries spread over [-1, 1] by a function of i and j that does not
 // separate into one of i and one of j, so that the matrix has full
 // rank: sin(7i + 3j) would have rank 2.
-fn spread(i: int, j: int) -> f64 => math.sin(((i + 1) * (j + 2) * (i + j + 3)) as f64)
+fn spread(i: int, j: int) -> float => math.sin(((i + 1) * (j + 2) * (i + j + 3)) as float)
 
-fn near(got: f64, want: f64, tol: f64, what: string) {
+fn near(got: float, want: float, tol: float, what: string) {
     assert(math.abs(got - want) <= tol, f"{what}: {got}, want {want} within {tol}")
 }
 
-fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: int, k: int, n: int) -> List[f64] {
-    let mut out = List[f64].filled(m * n, 0.0)
+fn naive(ta: bool, tb: bool, a: tensor.Tensor[float], b: tensor.Tensor[float], m: int, k: int, n: int) -> List[float] {
+    let mut out = List[float].filled(m * n, 0.0)
     for i in 0..m {
         for j in 0..n {
             let mut s = 0.0
@@ -57,7 +57,7 @@ fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: in
                 for j in 0..n {
                     // n eps |A| |B|, with entries at most 1.
                     near(
-                        got.at([i, j]), 2.0 * want[i * n + j] + 0.5 * c.at([i, j]), 4.0 * k as f64 * eps,
+                        got.at([i, j]), 2.0 * want[i * n + j] + 0.5 * c.at([i, j]), 4.0 * k as float * eps,
                         f"gemm_t({ta}, {tb})[{i}, {j}]",
                     )
                 }
@@ -74,8 +74,8 @@ fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: in
 
 @test fn gemv_against_the_definition() {
     let a = mat(3, 4, spread)
-    let x = tensor.from[f64]([1.0, -1.0, 0.5, 2.0], [4])
-    let y = tensor.from[f64]([1.0, 1.0, 1.0], [3])
+    let x = tensor.from[float]([1.0, -1.0, 0.5, 2.0], [4])
+    let y = tensor.from[float]([1.0, 1.0, 1.0], [3])
     let got = gemv(1.5, a, x, -1.0, y)
     for i in 0..three {
         let mut s = 0.0
@@ -85,20 +85,20 @@ fn naive(ta: bool, tb: bool, a: tensor.Tensor[f64], b: tensor.Tensor[f64], m: in
 }
 
 // The Hilbert matrix, 1 / (i + j + 1): ill conditioned, about 1.5e7 at 6.
-fn hilbert(i: int, j: int) -> f64 => 1.0 / (i + j + 1) as f64
+fn hilbert(i: int, j: int) -> float => 1.0 / (i + j + 1) as float
 
 @test fn solve_a_hilbert_system() {
     let n: int = 6
     let h = mat(n, n, hilbert)
     // b = H (1, ..., 1), so x is all ones, to cond(H) eps.
-    let mut b = List[f64].filled(n, 0.0)
+    let mut b = List[float].filled(n, 0.0)
     for i in 0..n {
         for j in 0..n { b[i] = b[i] + hilbert(i, j) }
     }
     let x = solve(h, tensor.from_list(b, [n])) or panic("singular")
     for i in 0..n { near(x.at([i]), 1.0, 1e-8, f"x[{i}]") }
     // Two right-hand sides, as columns: the ones and twice them.
-    let mut b2 = List[f64].filled(2 * n, 0.0)
+    let mut b2 = List[float].filled(2 * n, 0.0)
     for i in 0..n {
         for j in 0..n {
             b2[i * 2] = b2[i * 2] + hilbert(i, j)
@@ -114,8 +114,8 @@ fn hilbert(i: int, j: int) -> f64 => 1.0 / (i + j + 1) as f64
 }
 
 @test fn a_singular_matrix_says_its_pivot() {
-    let s = tensor.from[f64]([1.0, 2.0, 2.0, 4.0], [2, 2])
-    match solve(s, tensor.from[f64]([1.0, 1.0], [2])) {
+    let s = tensor.from[float]([1.0, 2.0, 2.0, 4.0], [2, 2])
+    match solve(s, tensor.from[float]([1.0, 1.0], [2])) {
         Err(Error.Singular(p)) => assert(p == 1, f"pivot {p}")
         _                      => panic("want Singular")
     }
@@ -127,7 +127,7 @@ fn hilbert(i: int, j: int) -> f64 => 1.0 / (i + j + 1) as f64
 
 // The second difference, 2 on the diagonal and -1 beside it: its
 // eigenvalues are 2 - 2 cos(k pi / (n + 1)), k from 1 to n.
-fn second_difference(i: int, j: int) -> f64 {
+fn second_difference(i: int, j: int) -> float {
     if i == j { return 2.0 }
     if i + 1 == j || j + 1 == i { return -1.0 }
     return 0.0
@@ -137,7 +137,7 @@ fn second_difference(i: int, j: int) -> f64 {
     let a = mat(n8, n8, second_difference)
     let e = eigh(a) or panic("eigh")
     for k in 0..n8 {
-        let want = 2.0 - 2.0 * math.cos((k + 1) as f64 * math.pi / 9.0)
+        let want = 2.0 - 2.0 * math.cos((k + 1) as float * math.pi / 9.0)
         near(e.values.at([k]), want, 1e-13, f"eigenvalue {k}")
     }
     // A v = lambda v, and the vectors orthonormal.
@@ -157,7 +157,7 @@ fn second_difference(i: int, j: int) -> f64 {
 
 // The residual |A v - lambda v| of each eigenpair, which a complex
 // factor of v does not change.
-fn residuals(a: tensor.Tensor[f64], e: Eig, tol: f64, what: string) {
+fn residuals(a: tensor.Tensor[float], e: Eig, tol: float, what: string) {
     let n = a.shape()[0]
     for k in 0..n {
         let v = e.vector(k)
@@ -177,20 +177,20 @@ fn residuals(a: tensor.Tensor[f64], e: Eig, tol: f64, what: string) {
 
 @test fn eig_of_a_rotation_and_a_companion() {
     // A rotation by 90 degrees: i and -i, the positive first.
-    let r = tensor.from[f64]([0.0, -1.0, 1.0, 0.0], [2, 2])
+    let r = tensor.from[float]([0.0, -1.0, 1.0, 0.0], [2, 2])
     let er = eig(r) or panic("eig")
     near(er.values[0].re, 0.0, 1e-15, "Re lambda 0")
     near(er.values[0].im, 1.0, 1e-15, "Im lambda 0")
     near(er.values[1].im, -1.0, 1e-15, "Im lambda 1")
     residuals(r, er, 1e-14, "rotation")
     // The companion of (x - 1)(x - 2)(x - 3) = x**3 - 6x**2 + 11x - 6.
-    let c = tensor.from[f64]([6.0, -11.0, 6.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [3, 3])
+    let c = tensor.from[float]([6.0, -11.0, 6.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], [3, 3])
     let ec = eig(c) or panic("eig")
     let mut found = [false, false, false]
     for k in 0..three {
         near(ec.values[k].im, 0.0, 1e-12, f"Im lambda {k}")
         for root in 0..three {
-            if math.abs(ec.values[k].re - (root + 1) as f64) < 1e-10 { found[root] = true }
+            if math.abs(ec.values[k].re - (root + 1) as float) < 1e-10 { found[root] = true }
         }
     }
     assert(found[0] && found[1] && found[2], "the roots 1, 2 and 3")
@@ -224,9 +224,9 @@ fn residuals(a: tensor.Tensor[f64], e: Eig, tol: f64, what: string) {
 
 @test fn shapes_are_checked() {
     let three_by_two = mat(3, 2, spread)
-    let e = eigh(tensor.zeros[f64]([0, 0])) or panic("an empty matrix")
+    let e = eigh(tensor.zeros[float]([0, 0])) or panic("an empty matrix")
     assert(e.values.len() == 0, "no eigenvalues")
-    let ee = eig(tensor.zeros[f64]([0, 0])) or panic("an empty matrix")
+    let ee = eig(tensor.zeros[float]([0, 0])) or panic("an empty matrix")
     assert(ee.values.len() == 0, "no eigenvalues")
     assert(three_by_two.rank() == 2, "a matrix")
 }
