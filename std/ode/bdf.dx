@@ -18,22 +18,22 @@ let bdf_newton_maxiter = 4
 let min_factor = 0.2
 let max_factor = 10.0
 
-let kappa: [6]f64 = [0.0, -0.1850, -1.0 / 9.0, -0.0823, -0.0415, 0.0]
+let kappa: [6]float = [0.0, -0.1850, -1.0 / 9.0, -0.0823, -0.0415, 0.0]
 
 // gamma[k] = 1 + 1/2 + ... + 1/k, alpha[k] = (1 - kappa[k]) gamma[k],
 // error_const[k] = kappa[k] gamma[k] + 1 / (k + 1).
-fn gamma_of(k: int) -> f64 {
+fn gamma_of(k: int) -> float {
     let mut s = 0.0
-    for i in 1..k + 1 { s = s + 1.0 / i as f64 }
+    for i in 1..k + 1 { s = s + 1.0 / i as float }
     return s
 }
 
-fn alpha_of(k: int) -> f64 => (1.0 - kappa[k]) * gamma_of(k)
+fn alpha_of(k: int) -> float => (1.0 - kappa[k]) * gamma_of(k)
 
-fn error_const_of(k: int) -> f64 => kappa[k] * gamma_of(k) + 1.0 / (k + 1) as f64
+fn error_const_of(k: int) -> float => kappa[k] * gamma_of(k) + 1.0 / (k + 1) as float
 
 // The rows of D, the backward differences: D[k] is c.dd[k * n..].
-fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool, opts: Options) -> ()! {
+fn bdf_start(c: mut Core, f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), has_jac: bool, opts: Options) -> ()! {
     let n = c.n
     c.has_jac = has_jac
     let eps = 2.220446049250313e-16
@@ -41,7 +41,7 @@ fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut 
     let r = math.sqrt(c.rtol)
     let b = if r < 0.03 { r } else { 0.03 }
     c.newton_tol = if a > b { a } else { b }
-    c.dd = List[f64].filled((max_order + 3) * n, 0.0)
+    c.dd = List[float].filled((max_order + 3) * n, 0.0)
     for i in 0..n {
         c.dd[i] = c.y[i]
         c.dd[n + i] = c.fy[i] * c.h_abs * c.dir
@@ -49,14 +49,14 @@ fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut 
     c.order = 1
     c.n_eq = 0
     c.have_lu = false
-    c.yp = List[f64].filled(n, 0.0)
-    c.psi = List[f64].filled(n, 0.0)
-    c.dvec = List[f64].filled(n, 0.0)
-    c.dy = List[f64].filled(n, 0.0)
-    c.fb = List[f64].filled(n, 0.0)
-    c.sc = List[f64].filled(n, 0.0)
-    c.q = List[f64].filled(max_order * n, 0.0)
-    c.q0 = List[f64].filled(n, 0.0)
+    c.yp = List[float].filled(n, 0.0)
+    c.psi = List[float].filled(n, 0.0)
+    c.dvec = List[float].filled(n, 0.0)
+    c.dy = List[float].filled(n, 0.0)
+    c.fb = List[float].filled(n, 0.0)
+    c.sc = List[float].filled(n, 0.0)
+    c.q = List[float].filled(max_order * n, 0.0)
+    c.q0 = List[float].filled(n, 0.0)
     match opts.jac_pattern {
         Some(p) => {
             let (rows, cols) = p.shape()
@@ -67,10 +67,10 @@ fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut 
         }
         None    => {
             c.sparse = false
-            c.jac = List[f64].filled(n * n, 0.0)
-            c.lu_re = List[f64].filled(n * n, 0.0)
+            c.jac = List[float].filled(n * n, 0.0)
+            c.lu_re = List[float].filled(n * n, 0.0)
             c.piv_re = List[int].filled(n, 0)
-            c.vre = List[f64].filled(n, 0.0)
+            c.vre = List[float].filled(n, 0.0)
         }
     }
     for i in 0..n { c.yp[i] = c.y[i] }
@@ -81,7 +81,7 @@ fn bdf_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut 
 // The pattern's structure: J's values in its CSR order, the Newton
 // matrix's pattern, J's with the diagonal, and where each of its
 // elements is in J; J's columns, for differences, and their groups.
-fn sparse_setup(c: mut Core, p: sparse.Csr[f64]) {
+fn sparse_setup(c: mut Core, p: sparse.Csr[float]) {
     let n = c.n
     c.sparse = true
     c.jptr.clear()
@@ -89,7 +89,7 @@ fn sparse_setup(c: mut Core, p: sparse.Csr[f64]) {
     for x in p.indptr() { c.jptr.push(x) }
     for x in p.indices() { c.jidx.push(x as int) }
     let nnz = c.jidx.len()
-    c.jval = List[f64].filled(nnz, 0.0)
+    c.jval = List[float].filled(nnz, 0.0)
     // I - c J: J's pattern and the diagonal, by rows.
     c.mptr.clear()
     c.midx.clear()
@@ -151,13 +151,13 @@ fn sparse_setup(c: mut Core, p: sparse.Csr[f64]) {
         g += 1
     }
     c.ngroups = g
-    c.vre = List[f64].filled(n, 0.0)
+    c.vre = List[float].filled(n, 0.0)
 }
 
 // The Jacobian at (t, c.yp): the program's, dense or in the pattern's
 // order, or forward differences with Hairer's increments, by groups of
 // columns when it is sparse.
-fn bdf_jac(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), t: f64) {
+fn bdf_jac(c: mut Core, f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), t: float) {
     let n = c.n
     if c.has_jac {
         if c.sparse {
@@ -209,7 +209,7 @@ fn bdf_jac(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []
 }
 
 // Factors I - cc J.
-fn bdf_lu(c: mut Core, cc: f64) {
+fn bdf_lu(c: mut Core, cc: float) {
     let n = c.n
     c.stats.lu += 1
     c.have_lu = true
@@ -224,7 +224,7 @@ fn bdf_lu(c: mut Core, cc: f64) {
         return
     }
     let nnz = c.jval.len()
-    let mut b = sparse.builder[f64](n, n)
+    let mut b = sparse.builder[float](n, n)
     for i in 0..n {
         for p in c.mptr[i]..c.mptr[i + 1] {
             let j = c.midx[p]
@@ -269,7 +269,7 @@ fn bdf_solve(c: mut Core) {
     }
     let x = match c.slu {
         Some(f) => f.solve(c.dy[..])
-        None    => List[f64].filled(n, 0.0 / 0.0)
+        None    => List[float].filled(n, 0.0 / 0.0)
     }
     for i in 0..n { c.dy[i] = x[i] }
 }
@@ -277,13 +277,13 @@ fn bdf_solve(c: mut Core) {
 // SciPy's compute_R: the (order + 1) square matrix of the cumulative
 // products down the columns of M, M[0] all ones and
 // M[i][j] = (i - 1 - factor j) / i.
-fn compute_r(order: int, factor: f64) -> List[f64] {
+fn compute_r(order: int, factor: float) -> List[float] {
     let k = order + 1
-    let mut r = List[f64].filled(k * k, 0.0)
+    let mut r = List[float].filled(k * k, 0.0)
     for j in 0..k { r[j] = 1.0 }
     for i in 1..k {
         for j in 0..k {
-            let m = if j == 0 { 0.0 } else { (i as f64 - 1.0 - factor * j as f64) / i as f64 }
+            let m = if j == 0 { 0.0 } else { (i as float - 1.0 - factor * j as float) / i as float }
             r[i * k + j] = r[(i - 1) * k + j] * m
         }
     }
@@ -293,12 +293,12 @@ fn compute_r(order: int, factor: f64) -> List[f64] {
 // D[:order + 1] = (R U)ᵀ D[:order + 1], R for factor and U for 1:
 // the differences of the same polynomial over steps factor times as
 // long.
-fn change_d(c: mut Core, order: int, factor: f64) {
+fn change_d(c: mut Core, order: int, factor: float) {
     let n = c.n
     let k = order + 1
     let r = compute_r(order, factor)
     let u = compute_r(order, 1.0)
-    let mut ru = List[f64].filled(k * k, 0.0)
+    let mut ru = List[float].filled(k * k, 0.0)
     for i in 0..k {
         for j in 0..k {
             let mut s = 0.0
@@ -306,7 +306,7 @@ fn change_d(c: mut Core, order: int, factor: f64) {
             ru[i * k + j] = s
         }
     }
-    let mut col = List[f64].filled(k, 0.0)
+    let mut col = List[float].filled(k, 0.0)
     for x in 0..n {
         for i in 0..k { col[i] = c.dd[i * n + x] }
         for j in 0..k {
@@ -320,7 +320,7 @@ fn change_d(c: mut Core, order: int, factor: f64) {
 // SciPy's solve_bdf_system from c.yp: whether Newton converged and in
 // how many iterations, the solution in c.y_new and its difference from
 // the prediction in c.dvec.
-fn bdf_newton(c: mut Core, f: fn(f64, []f64, mut []f64), t_new: f64, cc: f64) -> (bool, int) {
+fn bdf_newton(c: mut Core, f: fn(float, []float, mut []float), t_new: float, cc: float) -> (bool, int) {
     let n = c.n
     for i in 0..n {
         c.y_new[i] = c.yp[i]
@@ -340,10 +340,10 @@ fn bdf_newton(c: mut Core, f: fn(f64, []f64, mut []f64), t_new: f64, cc: f64) ->
             let v = c.dy[i] / c.sc[i]
             s = s + v * v
         }
-        let dy_norm = if n == 0 { 0.0 } else { math.sqrt(s / n as f64) }
+        let dy_norm = if n == 0 { 0.0 } else { math.sqrt(s / n as float) }
         let have_rate = have_old
         let rate = if have_old { dy_norm / old } else { 0.0 }
-        if have_rate && (rate >= 1.0 || math.pow(rate, (bdf_newton_maxiter - k) as f64) / (1.0 - rate) * dy_norm > c.newton_tol) {
+        if have_rate && (rate >= 1.0 || math.pow(rate, (bdf_newton_maxiter - k) as float) / (1.0 - rate) * dy_norm > c.newton_tol) {
             return (false, k + 1)
         }
         for i in 0..n {
@@ -361,7 +361,7 @@ fn bdf_newton(c: mut Core, f: fn(f64, []f64, mut []f64), t_new: f64, cc: f64) ->
 }
 
 // The rms of c.dd's row k times e, over c.sc.
-fn row_norm(c: Core, k: int, e: f64) -> f64 {
+fn row_norm(c: Core, k: int, e: float) -> float {
     let n = c.n
     if n == 0 { return 0.0 }
     let mut s = 0.0
@@ -369,10 +369,10 @@ fn row_norm(c: Core, k: int, e: f64) -> f64 {
         let v = e * c.dd[k * n + i] / c.sc[i]
         s = s + v * v
     }
-    return math.sqrt(s / n as f64)
+    return math.sqrt(s / n as float)
 }
 
-fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> ()! {
+fn bdf_step(c: mut Core, f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float)) -> ()! {
     let n = c.n
     let t = c.t
     let min_step = 10.0 * spacing(t, c.dir)
@@ -440,7 +440,7 @@ fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut [
             c.stats.rejected += 1
             continue
         }
-        safety = 0.9 * (2.0 * bdf_newton_maxiter as f64 + 1.0) / (2.0 * bdf_newton_maxiter as f64 + n_iter as f64)
+        safety = 0.9 * (2.0 * bdf_newton_maxiter as float + 1.0) / (2.0 * bdf_newton_maxiter as float + n_iter as float)
         let ec = error_const_of(order)
         let mut s = 0.0
         for i in 0..n {
@@ -448,9 +448,9 @@ fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut [
             let v = ec * c.dvec[i] / c.sc[i]
             s = s + v * v
         }
-        error_norm = if n == 0 { 0.0 } else { math.sqrt(s / n as f64) }
+        error_norm = if n == 0 { 0.0 } else { math.sqrt(s / n as float) }
         if error_norm > 1.0 {
-            let factor = math.fmax(min_factor, safety * math.pow(error_norm, -1.0 / (order + 1) as f64))
+            let factor = math.fmax(min_factor, safety * math.pow(error_norm, -1.0 / (order + 1) as float))
             h_abs = h_abs * factor
             change_d(&c, order, factor)
             c.n_eq = 0
@@ -482,11 +482,11 @@ fn bdf_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut [
         let inf = math.inf()
         let error_m_norm = if order > 1 { row_norm(c, order, error_const_of(order - 1)) } else { inf }
         let error_p_norm = if order < max_order { row_norm(c, order + 2, error_const_of(order + 1)) } else { inf }
-        let norms: [3]f64 = [error_m_norm, error_norm, error_p_norm]
+        let norms: [3]float = [error_m_norm, error_norm, error_p_norm]
         let mut best: int = 0
         let mut big = -1.0
         for m in 0..3 {
-            let fm = math.pow(norms[m as int], -1.0 / (order + m as int) as f64)
+            let fm = math.pow(norms[m as int], -1.0 / (order + m as int) as float)
             if fm > big {
                 big = fm
                 best = m as int
@@ -513,13 +513,13 @@ fn bdf_dense(c: mut Core) {
     let n = c.n
     let big_h = c.t - c.t_old
     let h = c.h_abs * c.dir
-    let mut poly: [6]f64 = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let mut poly: [6]float = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     for i in 0..n {
         c.q0[i] = c.dd[i]
         for m in 0..max_order { c.q[i * max_order + m] = 0.0 }
     }
     for j in 1..c.order + 1 {
-        let ii = (j - 1) as f64
+        let ii = (j - 1) as float
         let a = big_h / (h * (ii + 1.0))
         let b = (h * ii - big_h) / (h * (ii + 1.0))
         // poly *= (a x + b).

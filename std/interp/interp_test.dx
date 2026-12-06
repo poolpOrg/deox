@@ -3,7 +3,7 @@
 import "math"
 import "units/si"
 
-fn xs6() -> List[f64] {
+fn xs6() -> List[float] {
     let a = [0.0, 0.4, 1.1, 1.5, 2.3, 3.0]
     return copy_of(a[..])
 }
@@ -26,11 +26,11 @@ fn xs6() -> List[f64] {
 // A cubic is its own not-a-knot spline, its derivatives too.
 @test fn a_cubic_spline_reproduces_a_cubic() -> ()! {
     let xs = xs6()
-    let mut ys = [f64][]
+    let mut ys = [float][]
     for x in xs { ys.push(x * x * x - 2.0 * x + 1.0) }
     let s = cubic(xs[..], ys[..])?
     for k in 0..(31 as int) {
-        let x = -0.5 + 0.13 * (k as f64)
+        let x = -0.5 + 0.13 * (k as float)
         assert(math.abs(s.at(x) - (x * x * x - 2.0 * x + 1.0)) < 1e-12, f"at {x}: {s.at(x)}")
         assert(math.abs(s.deriv(x) - (3.0 * x * x - 2.0)) < 1e-11, f"slope at {x}: {s.deriv(x)}")
         assert(math.abs(s.deriv2(x) - 6.0 * x) < 1e-10, f"curvature at {x}: {s.deriv2(x)}")
@@ -68,7 +68,7 @@ fn xs6() -> List[f64] {
     let mut spline_turns = false
     let mut sprev = s.at(0.0)
     for k in 1..(601 as int) {
-        let x = 0.01 * (k as f64)
+        let x = 0.01 * (k as float)
         let v = p.at(x)
         assert(v >= prev && v >= 0.0 && v <= 3.0, f"pchip at {x}: {v} after {prev}")
         prev = v
@@ -106,17 +106,17 @@ fn xs6() -> List[f64] {
 // Heights of a ball over time: its velocity in m/s, the area under its
 // path in m·s, and when it is at 0 in s.
 @test fn units_carry_through() -> ()! {
-    let ts: [5]f64[si.s] = [0.0 * si.s, 1.0 * si.s, 2.0 * si.s, 3.0 * si.s, 4.0 * si.s]
-    let mut hs = [f64[si.m]][]
+    let ts: [5]float[si.s] = [0.0 * si.s, 1.0 * si.s, 2.0 * si.s, 3.0 * si.s, 4.0 * si.s]
+    let mut hs = [float[si.m]][]
     for t in ts { hs.push(20.0 * si.m / si.s * t - 4.905 * si.m / si.s / si.s * t * t) }
     let s = cubic_in(ts[..], hs[..])?
-    let v: f64[si.m / si.s] = s.deriv(1.0 * si.s)
+    let v: float[si.m / si.s] = s.deriv(1.0 * si.s)
     assert(math.abs(v / (si.m / si.s) - (20.0 - 9.81)) < 1e-12, f"{v / (si.m / si.s)} m/s")
-    let a: f64[si.m / si.s / si.s] = s.deriv2(2.5 * si.s)
+    let a: float[si.m / si.s / si.s] = s.deriv2(2.5 * si.s)
     assert(math.abs(a / (si.m / si.s / si.s) + 9.81) < 1e-11, f"{a / (si.m / si.s / si.s)} m/s²")
-    let area: f64[si.m * si.s] = s.integral(0.0 * si.s, 4.0 * si.s)
+    let area: float[si.m * si.s] = s.integral(0.0 * si.s, 4.0 * si.s)
     // The same numbers as without units.
-    let mut ys = [f64][]
+    let mut ys = [float][]
     for h in hs { ys.push(h / si.m) }
     let plain = cubic([0.0, 1.0, 2.0, 3.0, 4.0], ys[..])?
     assert(area / (si.m * si.s) == plain.integral(0.0, 4.0) && s.plain().degree() == 3, f"{area / (si.m * si.s)}")

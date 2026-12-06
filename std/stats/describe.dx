@@ -71,10 +71,10 @@ pub enum Bins {
     Count(n: int)
     /// Bins of width w from the least value, the last reaching the
     /// greatest.
-    Width(w: f64)
+    Width(w: float)
     /// The bins between consecutive edges, which must increase; a
     /// value outside them is not counted.
-    Edges(e: List[f64])
+    Edges(e: List[float])
 }
 
 /// A histogram: the edges of its bins, one more than the counts, and
@@ -83,7 +83,7 @@ pub struct Histogram {
     /// How many values are in each bin.
     pub counts: List[int]
     /// The bins' edges, in increasing order.
-    pub edges: List[f64]
+    pub edges: List[float]
     /// The values not counted.
     pub dropped: int
 }
@@ -92,11 +92,11 @@ pub struct Histogram {
 
 // Neumaier's running sum: s, and c the error of every addition so far.
 struct Acc {
-    s: f64
-    c: f64
+    s: float
+    c: float
 }
 
-fn (a: mut Acc) add(x: f64) {
+fn (a: mut Acc) add(x: float) {
     let t = a.s + x
     if math.abs(a.s) >= math.abs(x) { a.c += (a.s - t) + x } else { a.c += (x - t) + a.s }
     a.s = t
@@ -104,7 +104,7 @@ fn (a: mut Acc) add(x: f64) {
 
 // The sum; a NaN or an infinity in the plain sum is the answer, where
 // the error term would be NaN.
-fn (a: Acc) total() -> f64 {
+fn (a: Acc) total() -> float {
     if math.is_nan(a.s) || math.is_inf(a.s) { return a.s }
     return a.s + a.c
 }
@@ -112,21 +112,21 @@ fn (a: Acc) total() -> f64 {
 /// The sum of xs, by Neumaier's compensated summation: within an ulp
 /// or so of the exact sum whatever the order of the values. 0 for an
 /// empty slice.
-pub fn sum(xs: []f64) -> f64 {
+pub fn sum(xs: []float) -> float {
     let mut a = Acc{ s: 0.0, c: 0.0 }
     for x in xs { a.add(x) }
     return a.total()
 }
 
 /// The mean of xs: NaN for an empty slice.
-pub fn mean(xs: []f64) -> f64 {
+pub fn mean(xs: []float) -> float {
     if xs.len() == 0 { return math.nan() }
-    return sum(xs) / xs.len() as f64
+    return sum(xs) / xs.len() as float
 }
 
 // The sums of the deviations from the mean, Σ(x − m)², corrected by
 // (Σ(x − m))²/n: the rounding of m comes out of the second term.
-fn squares(xs: []f64) -> f64 {
+fn squares(xs: []float) -> float {
     let m = mean(xs)
     let mut d = Acc{ s: 0.0, c: 0.0 }
     let mut q = Acc{ s: 0.0, c: 0.0 }
@@ -136,30 +136,30 @@ fn squares(xs: []f64) -> f64 {
         q.add(e * e)
     }
     let s = d.total()
-    return q.total() - s * s / xs.len() as f64
+    return q.total() - s * s / xs.len() as float
 }
 
 // The divisor n − ddof, or None when it is not above 0.
-fn divisor(n: int, ddof: int) -> f64? {
+fn divisor(n: int, ddof: int) -> float? {
     let k = n as int - ddof
     if n == 0 || k <= 0 { return None }
-    return Some(k as f64)
+    return Some(k as float)
 }
 
 /// The variance of xs about their mean, the sum of the squared
 /// deviations over n − ddof: ddof 0 is the variance of xs as a
 /// population, NumPy's default, and 1 the unbiased sample variance.
 /// NaN for an empty slice or a ddof at least the length.
-pub fn variance(xs: []f64, ddof: int) -> f64 {
+pub fn variance(xs: []float, ddof: int) -> float {
     let k = divisor(xs.len(), ddof) or return math.nan()
     return squares(xs) / k
 }
 
 /// The standard deviation, the square root of variance(xs, ddof).
-pub fn std_dev(xs: []f64, ddof: int) -> f64 => math.sqrt(variance(xs, ddof))
+pub fn std_dev(xs: []float, ddof: int) -> float => math.sqrt(variance(xs, ddof))
 
 /// The least of xs: NaN for an empty slice or one with a NaN.
-pub fn min(xs: []f64) -> f64 {
+pub fn min(xs: []float) -> float {
     if xs.len() == 0 { return math.nan() }
     let mut m = xs[0]
     for x in xs {
@@ -170,7 +170,7 @@ pub fn min(xs: []f64) -> f64 {
 }
 
 /// The greatest of xs: NaN for an empty slice or one with a NaN.
-pub fn max(xs: []f64) -> f64 {
+pub fn max(xs: []float) -> float {
     if xs.len() == 0 { return math.nan() }
     let mut m = xs[0]
     for x in xs {
@@ -182,11 +182,11 @@ pub fn max(xs: []f64) -> f64 {
 
 // Σ(x − mx)(y − my), Σ(x − mx)² and Σ(y − my)², each corrected as
 // squares corrects its own.
-fn co_moments(xs: []f64, ys: []f64, what: string) -> (f64, f64, f64) {
+fn co_moments(xs: []float, ys: []float, what: string) -> (float, float, float) {
     if xs.len() != ys.len() {
         panic(f"stats.{what}: xs has {xs.len()} values and ys {ys.len()}; give two samples of one length")
     }
-    let n = xs.len() as f64
+    let n = xs.len() as float
     let mx = mean(xs)
     let my = mean(ys)
     let mut dx = Acc{ s: 0.0, c: 0.0 }
@@ -211,7 +211,7 @@ fn co_moments(xs: []f64, ys: []f64, what: string) -> (f64, f64, f64) {
 /// products of their deviations over n − ddof: ddof 1 is
 /// numpy.cov's default. NaN for empty samples or a ddof at least the
 /// length; panics when the lengths differ.
-pub fn covariance(xs: []f64, ys: []f64, ddof: int) -> f64 {
+pub fn covariance(xs: []float, ys: []float, ddof: int) -> float {
     let (sxy, _, _) = co_moments(xs, ys, "covariance")
     let k = divisor(xs.len(), ddof) or return math.nan()
     return sxy / k
@@ -220,7 +220,7 @@ pub fn covariance(xs: []f64, ys: []f64, ddof: int) -> f64 {
 /// Pearson's correlation of two samples of one length, in [−1, 1], as
 /// numpy.corrcoef gives it: NaN when either has no spread or they are
 /// empty; panics when the lengths differ.
-pub fn correlation(xs: []f64, ys: []f64) -> f64 {
+pub fn correlation(xs: []float, ys: []float) -> float {
     let (sxy, sxx, syy) = co_moments(xs, ys, "correlation")
     if xs.len() == 0 { return math.nan() }
     let r = sxy / math.sqrt(sxx) / math.sqrt(syy)
@@ -232,8 +232,8 @@ pub fn correlation(xs: []f64, ys: []f64) -> f64 {
 // --- Order statistics -------------------------------------------------
 
 // A sorted copy of xs, or None when one is NaN.
-fn sorted(xs: []f64) -> List[f64]? {
-    let mut s = List[f64].with_capacity(xs.len())
+fn sorted(xs: []float) -> List[float]? {
+    let mut s = List[float].with_capacity(xs.len())
     for x in xs {
         if math.is_nan(x) { return None }
         s.push(x)
@@ -244,7 +244,7 @@ fn sorted(xs: []f64) -> List[f64]? {
 
 /// The median of xs, the mean of the two middle values when there is
 /// an even number of them: NaN for an empty slice or one with a NaN.
-pub fn median(xs: []f64) -> f64 {
+pub fn median(xs: []float) -> float {
     if xs.len() == 0 { return math.nan() }
     let s = sorted(xs) or return math.nan()
     let h = s.len() / 2
@@ -255,11 +255,11 @@ pub fn median(xs: []f64) -> f64 {
 /// The q quantile of xs, q in [0, 1], by NumPy's default method,
 /// linear: NaN for an empty slice, one with a NaN, or a q outside
 /// [0, 1].
-pub fn quantile(xs: []f64, q: f64) -> f64 => quantile_with(xs, q, Method.Linear)
+pub fn quantile(xs: []float, q: float) -> float => quantile_with(xs, q, Method.Linear)
 
 /// The q quantile of xs by the method given, with the bits
 /// numpy.quantile(xs, q, method=...) gives.
-pub fn quantile_with(xs: []f64, q: f64, method: Method) -> f64 {
+pub fn quantile_with(xs: []float, q: float, method: Method) -> float {
     if xs.len() == 0 { return math.nan() }
     let s = sorted(xs) or return math.nan()
     return of_sorted(s[..], q, method)
@@ -267,21 +267,21 @@ pub fn quantile_with(xs: []f64, q: f64, method: Method) -> f64 {
 
 /// The quantiles of xs at each of qs by the linear method, sorting xs
 /// once.
-pub fn quantiles(xs: []f64, qs: []f64) -> List[f64] => quantiles_with(xs, qs, Method.Linear)
+pub fn quantiles(xs: []float, qs: []float) -> List[float] => quantiles_with(xs, qs, Method.Linear)
 
 /// The quantiles of xs at each of qs by the method given.
-pub fn quantiles_with(xs: []f64, qs: []f64, method: Method) -> List[f64] {
-    let mut out = List[f64].with_capacity(qs.len())
+pub fn quantiles_with(xs: []float, qs: []float, method: Method) -> List[float] {
+    let mut out = List[float].with_capacity(qs.len())
     let s = sorted(xs) or return nans(qs.len())
     for q in qs { out.push(if xs.len() == 0 { math.nan() } else { of_sorted(s[..], q, method) }) }
     return out
 }
 
-fn nans(n: int) -> List[f64] => List[f64].filled(n, math.nan())
+fn nans(n: int) -> List[float] => List[float].filled(n, math.nan())
 
 // x rounded to the nearest integer, the even one at a tie, as
 // numpy.around rounds.
-fn round_even(x: f64) -> f64 {
+fn round_even(x: float) -> float {
     let f = math.floor(x)
     let d = x - f
     if d > 0.5 { return f + 1.0 }
@@ -291,12 +291,12 @@ fn round_even(x: f64) -> f64 {
 
 // The index Hyndman and Fan's (α, β) family puts the quantile at, as
 // NumPy writes it.
-fn virtual_index(n: f64, q: f64, alpha: f64, beta: f64) -> f64 {
+fn virtual_index(n: float, q: float, alpha: float, beta: float) -> float {
     return n * q + (alpha + q * (1.0 - alpha - beta)) - 1.0
 }
 
 // The index of the discontinuous methods 1 and 3, as NumPy clips it.
-fn step_index(index: f64, closest: bool) -> int {
+fn step_index(index: float, closest: bool) -> int {
     let prev = math.floor(index)
     let g = index - prev
     // closest: at g = 0, the even order statistic, which is the odd
@@ -307,9 +307,9 @@ fn step_index(index: f64, closest: bool) -> int {
 }
 
 // The q quantile of the sorted s, which has no NaN and is not empty.
-fn of_sorted(s: []f64, q: f64, method: Method) -> f64 {
+fn of_sorted(s: []float, q: float, method: Method) -> float {
     if !(q >= 0.0 && q <= 1.0) { return math.nan() }
-    let n = s.len() as f64
+    let n = s.len() as float
     let last = s.len() - 1
     let v = match method {
         Lower                   => return s[math.floor((n - 1.0) * q) as int]
@@ -354,7 +354,7 @@ fn of_sorted(s: []f64, q: f64, method: Method) -> f64 {
 }
 
 // a + (b − a)·t, from b's side when t ≥ 1/2, as NumPy's _lerp.
-fn lerp(a: f64, b: f64, t: f64) -> f64 {
+fn lerp(a: float, b: float, t: float) -> float {
     let d = b - a
     if t >= 0.5 { return b - d * (1.0 - t) }
     return a + d * t
@@ -363,8 +363,8 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 // --- The nan_ forms ---------------------------------------------------
 
 // The values of xs that are not NaN.
-fn numbers(xs: []f64) -> List[f64] {
-    let mut out = List[f64].with_capacity(xs.len())
+fn numbers(xs: []float) -> List[float] {
+    let mut out = List[float].with_capacity(xs.len())
     for x in xs {
         if !math.is_nan(x) { out.push(x) }
     }
@@ -372,31 +372,31 @@ fn numbers(xs: []f64) -> List[f64] {
 }
 
 /// The sum of the values that are not NaN: 0 when there are none.
-pub fn nan_sum(xs: []f64) -> f64 => sum(numbers(xs)[..])
+pub fn nan_sum(xs: []float) -> float => sum(numbers(xs)[..])
 
 /// The mean of the values that are not NaN: NaN when there are none.
-pub fn nan_mean(xs: []f64) -> f64 => mean(numbers(xs)[..])
+pub fn nan_mean(xs: []float) -> float => mean(numbers(xs)[..])
 
 /// The variance of the values that are not NaN.
-pub fn nan_variance(xs: []f64, ddof: int) -> f64 => variance(numbers(xs)[..], ddof)
+pub fn nan_variance(xs: []float, ddof: int) -> float => variance(numbers(xs)[..], ddof)
 
 /// The standard deviation of the values that are not NaN.
-pub fn nan_std_dev(xs: []f64, ddof: int) -> f64 => std_dev(numbers(xs)[..], ddof)
+pub fn nan_std_dev(xs: []float, ddof: int) -> float => std_dev(numbers(xs)[..], ddof)
 
 /// The least of the values that are not NaN.
-pub fn nan_min(xs: []f64) -> f64 => min(numbers(xs)[..])
+pub fn nan_min(xs: []float) -> float => min(numbers(xs)[..])
 
 /// The greatest of the values that are not NaN.
-pub fn nan_max(xs: []f64) -> f64 => max(numbers(xs)[..])
+pub fn nan_max(xs: []float) -> float => max(numbers(xs)[..])
 
 /// The median of the values that are not NaN.
-pub fn nan_median(xs: []f64) -> f64 => median(numbers(xs)[..])
+pub fn nan_median(xs: []float) -> float => median(numbers(xs)[..])
 
 /// The q quantile of the values that are not NaN, by the linear method.
-pub fn nan_quantile(xs: []f64, q: f64) -> f64 => quantile(numbers(xs)[..], q)
+pub fn nan_quantile(xs: []float, q: float) -> float => quantile(numbers(xs)[..], q)
 
 /// The q quantile of the values that are not NaN, by the method given.
-pub fn nan_quantile_with(xs: []f64, q: f64, method: Method) -> f64 {
+pub fn nan_quantile_with(xs: []float, q: float, method: Method) -> float {
     return quantile_with(numbers(xs)[..], q, method)
 }
 
@@ -406,8 +406,8 @@ pub fn nan_quantile_with(xs: []f64, q: f64, method: Method) -> f64 {
 /// numpy.histogram's. A NaN or an infinity is not counted, where NumPy
 /// refuses the sample. Error.Histogram for Count(0), a width not above
 /// 0, or edges that do not increase.
-pub fn histogram(xs: []f64, bins: Bins) -> Histogram! {
-    let mut kept = List[f64].with_capacity(xs.len())
+pub fn histogram(xs: []float, bins: Bins) -> Histogram! {
+    let mut kept = List[float].with_capacity(xs.len())
     let mut dropped: int = 0
     for x in xs {
         if math.is_nan(x) || math.is_inf(x) { dropped += 1 } else { kept.push(x) }
@@ -436,7 +436,7 @@ pub fn histogram(xs: []f64, bins: Bins) -> Histogram! {
 }
 
 // The edges of the bins over the finite values xs.
-fn edges_of(xs: []f64, bins: Bins) -> List[f64]! {
+fn edges_of(xs: []float, bins: Bins) -> List[float]! {
     match bins {
         Edges(e) => {
             if e.len() < 2 { return Err(Error.Histogram("Bins.Edges needs two edges at least")) }
@@ -470,8 +470,8 @@ fn edges_of(xs: []f64, bins: Bins) -> List[f64]! {
             if !(w > 0.0) { return Err(Error.Histogram(f"Bins.Width({w}); give a width above 0")) }
             n = math.ceil((last - first) / w) as int
             if n == 0 { n = 1 }
-            let mut e = List[f64].with_capacity(n + 1)
-            for k in 0..n + 1 { e.push(first + k as f64 * w) }
+            let mut e = List[float].with_capacity(n + 1)
+            for k in 0..n + 1 { e.push(first + k as float * w) }
             return Ok(e)
         }
         _        => {
@@ -482,17 +482,17 @@ fn edges_of(xs: []f64, bins: Bins) -> List[f64]! {
         }
     }
     // numpy.linspace: k·step + first, the last edge exactly last.
-    let step = (last - first) / n as f64
-    let mut e = List[f64].with_capacity(n + 1)
-    for k in 0..n { e.push(k as f64 * step + first) }
+    let step = (last - first) / n as float
+    let mut e = List[float].with_capacity(n + 1)
+    for k in 0..n { e.push(k as float * step + first) }
     e.push(last)
     return Ok(e)
 }
 
 // The width a rule gives the finite values xs, as NumPy's
 // _hist_bin_fd, _hist_bin_sturges and _hist_bin_auto: 0 for none.
-fn rule_width(xs: []f64, rule: Bins) -> f64 {
-    let n = xs.len() as f64
+fn rule_width(xs: []float, rule: Bins) -> float {
+    let n = xs.len() as float
     let range = max(xs) - min(xs)
     let sturges = range / (math.log2(n) + 1.0)
     let fd = match rule {
@@ -520,7 +520,7 @@ enum Reduce {
     Min
     Max
     Median
-    Quantile(q: f64, m: Method)
+    Quantile(q: float, m: Method)
 }
 
 fn (r: Reduce) name() -> string {
@@ -536,7 +536,7 @@ fn (r: Reduce) name() -> string {
     }
 }
 
-fn (r: Reduce) of(xs: []f64) -> f64 {
+fn (r: Reduce) of(xs: []float) -> float {
     return match r {
         Sum            => sum(xs)
         Mean           => mean(xs)
@@ -551,7 +551,7 @@ fn (r: Reduce) of(xs: []f64) -> f64 {
 
 // The statistic r of each line of t along axis, in a tensor without
 // that axis.
-fn along(t: tensor.Tensor[f64], axis: int, r: Reduce) -> tensor.Tensor[f64] {
+fn along(t: tensor.Tensor[float], axis: int, r: Reduce) -> tensor.Tensor[float] {
     let dims = t.shape()
     if axis >= dims.len() {
         panic(f"stats.{r.name()}({axis}) of a tensor of shape {t.shape_text()}: it has {dims.len()} axes")
@@ -566,8 +566,8 @@ fn along(t: tensor.Tensor[f64], axis: int, r: Reduce) -> tensor.Tensor[f64] {
         if k != axis { shape.push(dims[k]) }
     }
     let data = t.data()
-    let mut line = List[f64].filled(n, 0.0)
-    let mut out = List[f64].with_capacity(outer * inner)
+    let mut line = List[float].filled(n, 0.0)
+    let mut out = List[float].with_capacity(outer * inner)
     for o in 0..outer {
         for i in 0..inner {
             for k in 0..n { line[k] = data[(o * n + k) * inner + i] }
@@ -579,46 +579,46 @@ fn along(t: tensor.Tensor[f64], axis: int, r: Reduce) -> tensor.Tensor[f64] {
 
 /// The sums along an axis, which the result does not have, each by
 /// Neumaier's summation. Panics when t has no such axis.
-pub fn sum_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
+pub fn sum_along(t: tensor.Tensor[float], axis: int) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Sum)
 }
 
 /// The means along an axis, which the result does not have.
-pub fn mean_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
+pub fn mean_along(t: tensor.Tensor[float], axis: int) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Mean)
 }
 
 /// The variances along an axis, each over n − ddof.
-pub fn variance_along(t: tensor.Tensor[f64], axis: int, ddof: int) -> tensor.Tensor[f64] {
+pub fn variance_along(t: tensor.Tensor[float], axis: int, ddof: int) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Var(ddof))
 }
 
 /// The standard deviations along an axis, each over n − ddof.
-pub fn std_dev_along(t: tensor.Tensor[f64], axis: int, ddof: int) -> tensor.Tensor[f64] {
+pub fn std_dev_along(t: tensor.Tensor[float], axis: int, ddof: int) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Std(ddof))
 }
 
 /// The least values along an axis.
-pub fn min_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
+pub fn min_along(t: tensor.Tensor[float], axis: int) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Min)
 }
 
 /// The greatest values along an axis.
-pub fn max_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
+pub fn max_along(t: tensor.Tensor[float], axis: int) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Max)
 }
 
 /// The medians along an axis.
-pub fn median_along(t: tensor.Tensor[f64], axis: int) -> tensor.Tensor[f64] {
+pub fn median_along(t: tensor.Tensor[float], axis: int) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Median)
 }
 
 /// The q quantiles along an axis, by the linear method.
-pub fn quantile_along(t: tensor.Tensor[f64], axis: int, q: f64) -> tensor.Tensor[f64] {
+pub fn quantile_along(t: tensor.Tensor[float], axis: int, q: float) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Quantile(q, Method.Linear))
 }
 
 /// The q quantiles along an axis, by the method given.
-pub fn quantile_along_with(t: tensor.Tensor[f64], axis: int, q: f64, method: Method) -> tensor.Tensor[f64] {
+pub fn quantile_along_with(t: tensor.Tensor[float], axis: int, q: float, method: Method) -> tensor.Tensor[float] {
     return along(t, axis, Reduce.Quantile(q, method))
 }

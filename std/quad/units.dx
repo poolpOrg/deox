@@ -6,9 +6,9 @@
 /// in the integral's unit V.
 pub struct OptionsIn[V: unit] {
     /// The absolute tolerance, 1.49e-8 of V by default.
-    pub epsabs: f64[V]
+    pub epsabs: float[V]
     /// The relative tolerance, a plain number, 1.49e-8 by default.
-    pub epsrel: f64
+    pub epsrel: float
     /// The most pieces the interval is cut into, 50 by default.
     pub limit: int
 }
@@ -16,11 +16,11 @@ pub struct OptionsIn[V: unit] {
 /// SciPy's defaults, the absolute tolerance in V; V is written,
 /// `quad.options_in[si.J]()`, or taken from where the options go.
 pub fn options_in[V: unit]() -> OptionsIn[V] {
-    return OptionsIn[V]{ epsabs: 1.49e-8 as f64[V], epsrel: 1.49e-8, limit: 50 }
+    return OptionsIn[V]{ epsabs: 1.49e-8 as float[V], epsrel: 1.49e-8, limit: 50 }
 }
 
 /// The options with these tolerances.
-pub fn (o: own OptionsIn[V]) with_tol(epsabs: f64[V], epsrel: f64) -> OptionsIn[V] {
+pub fn (o: own OptionsIn[V]) with_tol(epsabs: float[V], epsrel: float) -> OptionsIn[V] {
     let mut p = o
     p.epsabs = epsabs
     p.epsrel = epsrel
@@ -37,9 +37,9 @@ pub fn (o: own OptionsIn[V]) with_limit(limit: int) -> OptionsIn[V] {
 /// An integral with units.
 pub struct QuadIn[V: unit] {
     /// The integral.
-    pub value: f64[V]
+    pub value: float[V]
     /// QUADPACK's estimate of the absolute error of `value`.
-    pub error: f64[V]
+    pub error: float[V]
     /// The evaluations of the integrand.
     pub evals: int
     /// The pieces the interval was cut into.
@@ -49,8 +49,8 @@ pub struct QuadIn[V: unit] {
 /// `quad` over units, with `options_in()` for SciPy's defaults: f of unit Y on a variable of unit X, from a to
 /// b, its integral in Y * X. An `Error`'s numbers are the integral's,
 /// in Y * X, as plain numbers, as std/ode's errors carry times.
-pub fn quad_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X], opts: OptionsIn[Y * X]) -> QuadIn[Y * X]! {
-    let o = Options{ epsabs: opts.epsabs as f64, epsrel: opts.epsrel, limit: opts.limit }
-    let q = quad(fn(x: f64) -> f64 { return f(x as f64[X]) as f64 }, a as f64, b as f64, o)?
-    return Ok(QuadIn[Y * X]{ value: q.value as f64[Y * X], error: q.error as f64[Y * X], evals: q.evals, intervals: q.intervals })
+pub fn quad_in[X: unit, Y: unit](f: fn(float[X]) -> float[Y], a: float[X], b: float[X], opts: OptionsIn[Y * X]) -> QuadIn[Y * X]! {
+    let o = Options{ epsabs: opts.epsabs as float, epsrel: opts.epsrel, limit: opts.limit }
+    let q = quad(fn(x: float) -> float { return f(x as float[X]) as float }, a as float, b as float, o)?
+    return Ok(QuadIn[Y * X]{ value: q.value as float[Y * X], error: q.error as float[Y * X], evals: q.evals, intervals: q.intervals })
 }

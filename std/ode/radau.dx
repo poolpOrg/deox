@@ -13,9 +13,9 @@ import "math"
 
 let s6 = 2.449489742783178
 
-let rd_c: [3]f64 = [(4.0 - s6) / 10.0, (4.0 + s6) / 10.0, 1.0]
+let rd_c: [3]float = [(4.0 - s6) / 10.0, (4.0 + s6) / 10.0, 1.0]
 
-let rd_e: [3]f64 = [(-13.0 - 7.0 * s6) / 3.0, (-13.0 + 7.0 * s6) / 3.0, -1.0 / 3.0]
+let rd_e: [3]float = [(-13.0 - 7.0 * s6) / 3.0, (-13.0 + 7.0 * s6) / 3.0, -1.0 / 3.0]
 
 // The eigenvalues of the inverse of Radau IIA's matrix: one real, and
 // a complex pair of which this is the one with a negative imaginary
@@ -26,20 +26,20 @@ let mu_c_im = -3.050430199247411
 
 // T and its inverse, which make the inverse of Radau IIA's matrix block
 // diagonal, row by row.
-let rd_t: [9]f64 = [
+let rd_t: [9]float = [
     0.09443876248897524, -0.14125529502095421, 0.03002919410514742,
     0.25021312296533332, 0.20412935229379994,  -0.38294211275726192,
     1.0,                 1.0,                  0.0,
 ]
 
-let rd_ti: [9]f64 = [
+let rd_ti: [9]float = [
     4.17871859155190428,  0.32768282076106237,  0.52337644549944951,
     -4.17871859155190428, -0.32768282076106237, 0.47662355450055044,
     0.50287263494578682,  -2.57192694985560522, 0.59603920482822492,
 ]
 
 // The collocation polynomial's coefficients, 3 by 3, row by row.
-let rd_p: [9]f64 = [
+let rd_p: [9]float = [
     13.0 / 3.0 + 7.0 * s6 / 3.0, -23.0 / 3.0 - 22.0 * s6 / 3.0, 10.0 / 3.0 + 5.0 * s6,
     13.0 / 3.0 - 7.0 * s6 / 3.0, -23.0 / 3.0 + 22.0 * s6 / 3.0, 10.0 / 3.0 - 5.0 * s6,
     1.0 / 3.0,                   -8.0 / 3.0,                    10.0 / 3.0,
@@ -51,7 +51,7 @@ let three: int = 3
 
 // The Jacobian at (c.t, c.y): the program's, or forward differences of
 // f with Hairer's increments.
-fn jac_eval(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) {
+fn jac_eval(c: mut Core, f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float)) {
     let n = c.n
     if c.has_jac {
         jac(c.t, c.y[..], &c.jac[..])
@@ -71,7 +71,7 @@ fn jac_eval(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut [
     c.stats.f_evals += n as int
 }
 
-fn radau_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64), has_jac: bool) {
+fn radau_start(c: mut Core, f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float), has_jac: bool) {
     c.has_jac = has_jac
     let eps = 2.220446049250313e-16
     let a = 10.0 * eps / c.rtol
@@ -83,7 +83,7 @@ fn radau_start(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mu
     c.have_lu = false
 }
 
-fn radau_lu(c: mut Core, h: f64) {
+fn radau_lu(c: mut Core, h: float) {
     let n = c.n
     let mr = mu_re / h
     let cr = mu_c_re / h
@@ -107,7 +107,7 @@ fn radau_lu(c: mut Core, h: f64) {
 // Newton on the collocation system from c.z, with c.sc the scale:
 // whether it converged, the iterations, and the rate of convergence
 // (NaN before the second iteration).
-fn collocation(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) -> (bool, int, f64) {
+fn collocation(c: mut Core, f: fn(float, []float, mut []float), h: float) -> (bool, int, float) {
     let n = c.n
     let t = c.t
     let mr = mu_re / h
@@ -153,10 +153,10 @@ fn collocation(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) -> (bool, int,
                 s = s + v * v
             }
         }
-        let norm = if n == 0 { 0.0 } else { math.sqrt(s / (3 * n) as f64) }
+        let norm = if n == 0 { 0.0 } else { math.sqrt(s / (3 * n) as float) }
         let have_rate = have_old
         if have_old { rate = norm / old }
-        if have_rate && (rate >= 1.0 || math.pow(rate, (newton_maxiter - k) as f64) / (1.0 - rate) * norm > c.newton_tol) {
+        if have_rate && (rate >= 1.0 || math.pow(rate, (newton_maxiter - k) as float) / (1.0 - rate) * norm > c.newton_tol) {
             return (false, k + 1, rate)
         }
         for v in 0..three * n { c.w[v] = c.w[v] + c.dw[v] }
@@ -177,7 +177,7 @@ fn collocation(c: mut Core, f: fn(f64, []f64, mut []f64), h: f64) -> (bool, int,
     return (false, newton_maxiter, rate)
 }
 
-fn predict_factor(h_abs: f64, h_abs_old: f64, have_h_old: bool, err: f64, err_old: f64, have_err_old: bool) -> f64 {
+fn predict_factor(h_abs: float, h_abs_old: float, have_h_old: bool, err: float, err_old: float, have_err_old: bool) -> float {
     let mut mult = 1.0
     if have_err_old && have_h_old && err != 0.0 {
         mult = h_abs / h_abs_old * math.pow(err_old / err, 0.25)
@@ -189,7 +189,7 @@ fn predict_factor(h_abs: f64, h_abs_old: f64, have_h_old: bool, err: f64, err_ol
 // The error estimate of a step into c.vim, from c.z, starting from f
 // at (t, y), c.fy, or after a rejection from f at the corrected point,
 // c.vre.
-fn radau_error(c: mut Core, h: f64, corrected: bool) {
+fn radau_error(c: mut Core, h: float, corrected: bool) {
     let n = c.n
     for i in 0..n {
         let ze = (c.z[i] * rd_e[0] + c.z[n + i] * rd_e[1] + c.z[2 * n + i] * rd_e[2]) / h
@@ -199,7 +199,7 @@ fn radau_error(c: mut Core, h: f64, corrected: bool) {
     linalg.lu_solve_in(c.lu_re[..], c.piv_re[..], n, &c.vim[..])
 }
 
-fn error_norm(c: Core, e: []f64) -> f64 {
+fn error_norm(c: Core, e: []float) -> float {
     let n = c.n
     if n == 0 { return 0.0 }
     let mut s = 0.0
@@ -208,10 +208,10 @@ fn error_norm(c: Core, e: []f64) -> f64 {
         let v = e[i] / (c.atol[i] + y_big * c.rtol)
         s = s + v * v
     }
-    return math.sqrt(s / n as f64)
+    return math.sqrt(s / n as float)
 }
 
-fn radau_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut []f64)) -> ()! {
+fn radau_step(c: mut Core, f: fn(float, []float, mut []float), jac: fn(float, []float, mut []float)) -> ()! {
     let n = c.n
     let t = c.t
     let min_step = 10.0 * spacing(t, c.dir)
@@ -275,7 +275,7 @@ fn radau_step(c: mut Core, f: fn(f64, []f64, mut []f64), jac: fn(f64, []f64, mut
         for i in 0..n { c.y_new[i] = c.y[i] + c.z[2 * n + i] }
         radau_error(&c, h, false)
         err = error_norm(c, c.vim[..])
-        safety = 0.9 * (2 * newton_maxiter + 1) as f64 / (2 * newton_maxiter + n_iter) as f64
+        safety = 0.9 * (2 * newton_maxiter + 1) as float / (2 * newton_maxiter + n_iter) as float
         if rejected && err > 1.0 {
             for i in 0..n { c.tmp[i] = c.y[i] + c.vim[i] }
             f(t, c.tmp[..], &c.vre[..])
