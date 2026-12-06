@@ -476,7 +476,18 @@ equal, and <code>xs.swap(i, j)</code> is what exchanges two elements.</p>
 <p>A function, method or closure whose body is written <code>=&gt; e</code> is the one
 whose body is <code>{ return e }</code>, or <code>{ e }</code> when it has no result: it is
 checked, compiled and debugged as that block, and nothing else differs
-(SYNTAX §3).</p>
+(SYNTAX §3). The same holds for the body of an <code>if</code>, an <code>else</code>, a <code>for</code>
+or a <code>while</code> written <code>=&gt; s</code>, which is the block <code>{ s }</code>: <code>s</code> is an
+expression, an assignment or a send, or a statement with a body of its
+own, an <code>if</code> or a loop, in either form, so that a loop in a loop, an
+<code>if</code> in a loop and a loop in an <code>if</code> each take one <code>=&gt;</code> after another.
+An <code>if</code> so written is a value where one is wanted, as its braced form
+is. An <code>else</code> belongs to the nearest <code>if</code> that has none:
+<code>if a =&gt; if b =&gt; x else =&gt; y</code> is <code>if a { if b { x } else { y } }</code>, and
+the outer <code>if</code> takes it when the inner one is in braces,
+<code>if a { if b =&gt; x } else =&gt; y</code> (SYNTAX §8). A loop is
+not an expression, so it does not follow a function's <code>=&gt;</code> or a <code>match</code>
+arm's.</p>
 <h4 id="closures"><a href="#closures">Closures</a></h4>
 <p>A closure captures values by copy and resources by move, and a
 capture is never visible outside the closure once it is made. A

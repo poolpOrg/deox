@@ -143,9 +143,16 @@ popped 6, 0 left
 2. deferred: runs as the inner block ends
 3. deferred: runs as report returns</pre>
 <h2 id="if"><a href="#if">if</a></h2>
-<p><code>if</code>, <code>while</code> and <code>for</code> take no parentheses around the condition and
-always take braces. The condition is a <code>bool</code>. An <code>else</code> may follow,
-and <code>else if</code> chains.</p>
+<p><code>if</code>, <code>while</code> and <code>for</code> take no parentheses around the condition, and
+their body is a block in braces. The condition is a <code>bool</code>. An <code>else</code>
+may follow, and <code>else if</code> chains.</p>
+<p>A body that is one statement may be written after <code>=&gt;</code> instead, as a
+function's may (chapter 2): <code>if n &lt; 0 =&gt; return "neg"</code>,
+<code>for x in xs =&gt; total += x</code>, <code>while n &gt; 0 =&gt; n -= 1</code>, and
+<code>if c =&gt; a() else =&gt; b()</code>. What follows <code>=&gt;</code> is an expression, an
+assignment, a send, or another <code>if</code> or loop,
+<code>for x in xs =&gt; for y in ys =&gt; f(x, y)</code>; a <code>let</code> or anything longer
+takes the braces. <code>deox fmt</code> keeps whichever form you wrote.</p>
 <p>Used where a value is wanted, <code>if</code> is an expression and must have an
 <code>else</code>: <code>let sign = if t &lt; 0 { "-" } else { "+" }</code>. Each branch yields
 the value of its last expression. A function's block is not such a

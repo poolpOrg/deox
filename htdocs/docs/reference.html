@@ -174,7 +174,7 @@ operator. <code>;</code> joins two statements on one line. SYNTAX §2.</li>
 <li>**<code>name: Type</code> order** everywhere: <code>let x: int</code>, <code>fn f(a: int) -&gt; int</code>,
 fields <code>x: f64</code>. No arrow means the function returns nothing.</li>
 <li><strong>A body</strong> is a block or <code>=&gt; expr</code>: <code>fn sq(x: int) -&gt; int =&gt; x * x</code>
-is <code>{ return x * x }</code>. SYNTAX §3.</li>
+is <code>{ return x * x }</code>; <code>if</code>, <code>for</code>, <code>while</code> too. SYNTAX §3, §8.</li>
 <li><strong>Generics in square brackets</strong>: <code>List[int]</code>, <code>Map[string, int]</code>,
 <code>fn f[T: ordered](xs: []T)</code>. Never <code>&lt;T&gt;</code>.</li>
 <li>**<code>let</code> is immutable, <code>let mut</code> changes.** There is no <code>var</code> and no

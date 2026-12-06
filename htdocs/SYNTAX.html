@@ -637,6 +637,11 @@ loop { break }
 if let Some(v) = lookup(key) { use(v) } else { }
 while let Some(x) = it.next() { consume(x) }
 
+for x in xs =&gt; total += x              // a body of one statement
+while n &gt; 0 =&gt; n -= 1
+if n &lt; 0 =&gt; return "neg" else if n == 0 =&gt; return "zero" else =&gt; return "pos"
+let size = if total &gt; 10 =&gt; "big" else =&gt; "small"
+
 match code {
     200 | 204         =&gt; ok()
     400..=499         =&gt; client_error(code)
@@ -644,6 +649,18 @@ match code {
     n @ 500..=599     =&gt; server_error(n)  // n is what the range matched
     _                 =&gt; other()
 }</pre>
+<p>The body of an <code>if</code>, an <code>else</code>, a <code>for</code> or a <code>while</code> is a block or
+<code>=&gt; statement</code>, as a function's is (§3): the block of that one
+statement, checked and compiled as it. What follows <code>=&gt;</code> is what a
+<code>match</code> arm takes, an expression (a call, a <code>return</code>, a <code>break</code>, a
+<code>continue</code>), one assignment or one send, or a statement that has a
+body of its own, an <code>if</code>, a <code>for</code>, a <code>while</code> or a <code>loop</code>:
+<code>for x in xs =&gt; for y in ys =&gt; f(x, y)</code>. A <code>let</code> does not follow <code>=&gt;</code>:
+it is written in a block, and after <code>=&gt;</code>, a <code>{</code> opens one. A function's
+<code>=&gt;</code> and an arm's take what they took, and so no loop. The two forms mix, <code>if c { ... } else =&gt; x</code>, and an
+<code>else</code> may begin the next line after either. An <code>else</code> belongs to the
+nearest <code>if</code> that has none: in <code>if a =&gt; if b =&gt; x else =&gt; y</code>, the inner
+one, and braces give it to the outer, <code>if a { if b =&gt; x } else =&gt; y</code>. <code>loop</code>, <code>with</code> and <code>unsafe</code> take a block only.</p>
 <p>An arm may carry a guard, <code>pattern if cond =&gt;</code>: the arm is taken when
 the pattern matches and the condition holds, and the arms below are
 tried when it does not. A guard only reads. What its pattern binds is
@@ -1619,7 +1636,9 @@ when the whole declaration then fits in 100 columns; any other body is a
 block, and an expression body too long for one line opens into the
 block it stands for (§3). A comment inside the block keeps it. A
 <code>match</code> arm's <code>=&gt; { x }</code>, with <code>x</code> an expression, an assignment or a
-send, loses its braces when <code>x</code> prints on one line.</p>
+send, loses its braces when <code>x</code> prints on one line. The body of an
+<code>if</code>, an <code>else</code>, a <code>for</code> or a <code>while</code> stays in the form it was written
+in, a block or <code>=&gt; statement</code> (§8): neither is rewritten into the other.</p>
 <pre class="code">fn area(r: f64) -&gt; f64 =&gt; 3.14159 * r * r
 fn log(s: string) =&gt; print(s)</pre>
 <p>A <code>select</code> arm whose body is a single statement that began on the
