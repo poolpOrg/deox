@@ -153,15 +153,15 @@ are nanoseconds, as there.</p>
 <li><a href="#reset_code"><code>pub fn reset_code(e: io.Error) -&gt; u64?</code></a></li>
 <li><a href="#config"><code>pub fn config(alpn: List[string]) -&gt; ClientConfig</code></a></li>
 <li><a href="#load_server_config"><code>pub fn load_server_config(cert_file: string, key_file: string, alpn: List[string]) -&gt; Result[ServerConfig, ConnError]</code></a></li>
-<li><a href="#dial"><code>pub fn dial(addr: string, cfg: own ClientConfig) -&gt; Result[Conn, ConnError]</code></a></li>
-<li><a href="#dial_until"><code>pub fn dial_until(addr: string, cfg: own ClientConfig, stop: chan ()) -&gt; Result[Conn, ConnError]</code></a></li>
+<li><a href="#dial"><code>pub fn dial(addr: string, cfg: ClientConfig) -&gt; Result[Conn, ConnError]</code></a></li>
+<li><a href="#dial_until"><code>pub fn dial_until(addr: string, cfg: ClientConfig, stop: chan ()) -&gt; Result[Conn, ConnError]</code></a></li>
 <li><a href="#listen"><code>pub fn listen(addr: string, cfg: own ServerConfig) -&gt; Result[Listener, ConnError]</code></a></li>
 <li><a href="#encode_frames"><code>pub fn encode_frames(frames: List[Frame]) -&gt; string</code></a></li>
 <li><a href="#parse_frames"><code>pub fn parse_frames(payload: string) -&gt; List[Frame]!</code></a></li>
 <li><a href="#crypto_error"><code>pub fn crypto_error(alert: u64) -&gt; u64</code></a></li>
 <li><a href="#client_config"><code>pub fn client_config(name: string, alpn: List[string], params: Params) -&gt; ClientConfig</code></a></li>
 <li><a href="#server_config"><code>pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], params: Params) -&gt; ServerConfig!</code></a></li>
-<li><a href="#client_handshake"><code>pub fn client_handshake(config: own ClientConfig) -&gt; Handshake!</code></a></li>
+<li><a href="#client_handshake"><code>pub fn client_handshake(config: ClientConfig) -&gt; Handshake!</code></a></li>
 <li><a href="#server_handshake"><code>pub fn server_handshake(config: own ServerConfig) -&gt; Handshake!</code></a></li>
 <li><a href="#parse_header"><code>pub fn parse_header(datagram: string, at: int, short_cid_len: int) -&gt; Header!</code></a></li>
 <li><a href="#long_header"><code>pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: int, payload_len: int) -&gt; string</code></a></li>
@@ -398,12 +398,12 @@ the address dialed unless set.</p>
 <p>A server&#39;s configuration from a PEM file of its chain and one of its
 key, and the application protocols it serves.</p>
 <h3 id="dial"><a href="#dial">fn dial</a></h3>
-<pre>pub fn dial(addr: string, cfg: own <a href="#ClientConfig">ClientConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
+<pre>pub fn dial(addr: string, cfg: <a href="#ClientConfig">ClientConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
 <p>Dials a server at &#34;host:port&#34; and waits for the handshake: the
 connection, or why it failed. The name its certificate must be for
 is cfg.name, or the host of addr when it is &#34;&#34;.</p>
 <h3 id="dial_until"><a href="#dial_until">fn dial_until</a></h3>
-<pre>pub fn dial_until(addr: string, cfg: own <a href="#ClientConfig">ClientConfig</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
+<pre>pub fn dial_until(addr: string, cfg: <a href="#ClientConfig">ClientConfig</a>, stop: chan ()) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Conn">Conn</a>, <a href="#ConnError">ConnError</a>]</pre>
 <p>dial that gives up with Cancelled when stop receives or closes.</p>
 <h3 id="listen"><a href="#listen">fn listen</a></h3>
 <pre>pub fn listen(addr: string, cfg: own <a href="#ServerConfig">ServerConfig</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Listener">Listener</a>, <a href="#ConnError">ConnError</a>]</pre>
@@ -433,7 +433,7 @@ offers and its transport parameters, trusting the system&#39;s roots.</p>
 <p>A server&#39;s configuration from a PEM chain, its certificate first,
 and the PEM private key of that certificate, unencrypted.</p>
 <h3 id="client_handshake"><a href="#client_handshake">fn client_handshake</a></h3>
-<pre>pub fn client_handshake(config: own <a href="#ClientConfig">ClientConfig</a>) -&gt; <a href="#Handshake">Handshake</a>!</pre>
+<pre>pub fn client_handshake(config: <a href="#ClientConfig">ClientConfig</a>) -&gt; <a href="#Handshake">Handshake</a>!</pre>
 <p>A client&#39;s handshake, its ClientHello ready to poll. An Error is a
 configuration that cannot make one: no protocol offered, or a key
 share the library could not make.</p>

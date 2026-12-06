@@ -91,7 +91,7 @@ handler in a task of its own, as net/http2&#39;s server does.</p>
 <li><a href="#alpn"><code>pub fn alpn() -&gt; List[string]</code></a></li>
 <li><a href="#code_name"><code>pub fn code_name(code: u64) -&gt; string</code></a></li>
 <li><a href="#limits"><code>pub fn limits() -&gt; Limits</code></a></li>
-<li><a href="#dial"><code>pub fn dial(addr: string, cfg: own quic.ClientConfig) -&gt; ClientConn!</code></a></li>
+<li><a href="#dial"><code>pub fn dial(addr: string, cfg: quic.ClientConfig) -&gt; ClientConn!</code></a></li>
 <li><a href="#connect"><code>pub fn connect(conn: own quic.Conn) -&gt; ClientConn!</code></a></li>
 <li><a href="#server"><code>pub fn server() -&gt; Server</code></a></li>
 <li><a href="#serve"><code>pub fn serve[H: http.Handler + shareable + copyable](l: own quic.Listener, h: own H) -&gt; ()!</code></a></li>
@@ -196,7 +196,7 @@ spell it, or the number in hex.</p>
 <p>The limits of net/http, field sections of 64 KB, a dynamic table of
 4 KB and 16 streams blocked on it.</p>
 <h3 id="dial"><a href="#dial">fn dial</a></h3>
-<pre>pub fn dial(addr: string, cfg: own <a href="net.quic.html#ClientConfig">quic.ClientConfig</a>) -&gt; <a href="#ClientConn">ClientConn</a>!</pre>
+<pre>pub fn dial(addr: string, cfg: <a href="net.quic.html#ClientConfig">quic.ClientConfig</a>) -&gt; <a href="#ClientConn">ClientConn</a>!</pre>
 <p>Dials an HTTP/3 server at &#34;host:port&#34;: cfg&#39;s ALPN is alpn() when it
 names none.</p>
 <h3 id="connect"><a href="#connect">fn connect</a></h3>
