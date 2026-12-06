@@ -35,7 +35,7 @@
 <main>
 <h1 id="deox--design-specification"><a href="#deox--design-specification">deox — design specification</a></h1>
 <p>Status: draft. Inner workings here; syntax in SYNTAX.md.
-Author: Gilles Chehade. Last updated: 2026-11-28.</p>
+Author: Gilles Chehade. Last updated: 2026-12-06.</p>
 <h2 id="1-goals"><a href="#1-goals">1. Goals</a></h2>
 <p>deox is a compiled, statically typed, general-purpose language meant to
 cover the whole range from low-level system code to high-level programs such
@@ -93,8 +93,13 @@ through a shared one. Values are copied implicitly where they are
 taken, a last use moves, a <code>let</code> of an element or a field no longer
 freezes its source, and a closure keeps a copy of the values it
 captures, and a <code>for</code> walks its collection as it was when it began
-(step 9c). What remains: <code>.copy()</code> and <code>own</code> are still written, until
-steps 9d and 9e remove them.</p>
+(step 9c), and a <code>let</code> of a value read through a handle, from a
+temporary or from a block is a copy from the start. <code>.copy()</code> and <code>own</code>
+are gone from the standard library, the examples and the tools where
+the type is a value (step 9d). What remains: the checker still accepts
+both on a value, until step 9e refuses them, and <code>own</code> is still written
+for a resource a function keeps, and on methods, until step 10 infers
+it.</p>
 <h3 id="21-values-resources-and-shared-objects"><a href="#21-values-resources-and-shared-objects">2.1 Values, resources and shared objects</a></h3>
 <p>Every type is one of three kinds, which the compiler infers from what
 the type is made of. Nothing declares it.</p>

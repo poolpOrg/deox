@@ -37,7 +37,7 @@
 <p>Status: draft. Semantics are in SPEC.md; this document only decides how they
 are spelled. It describes the language after #608, whose steps bring the
 compiler to it one at a time; until a step lands, the compiler accepts the
-earlier spelling and SPEC.md's implementation-status notes say which. Last updated: 2026-11-28.</p>
+earlier spelling and SPEC.md's implementation-status notes say which. Last updated: 2026-12-06.</p>
 <h2 id="1-principles"><a href="#1-principles">1. Principles</a></h2>
 <ol>
 <li><strong>Braces and newlines, no semicolons.</strong> C family, Go's lexer rules for
@@ -195,8 +195,9 @@ let limit = 10                    // immutable binding, inferred int
 let mut count: int = 0            // mutable binding, explicit type
 const crc32_of: [256]u32 = crc32_table()  // computed when the program is built
 
-pub fn add(a: int, b: int) -&gt; int {
-    return a + b
+pub fn abs(x: int) -&gt; int {
+    if x &lt; 0 { return -x }
+    return x
 }
 
 fn log(msg: string) {             // no arrow: returns nothing, cannot fail
@@ -217,8 +218,9 @@ unit deg = (math.pi / 180.0) * rad // a factor: literals and lets of constants</
 <code>=&gt; expression</code>, as a closure's is (§15). <code>=&gt; e</code> is the block
 <code>{ return e }</code>, or <code>{ e }</code> in a function with no result, and is checked
 and compiled as that block; after <code>=&gt;</code>, a <code>{</code> opens a block, as in a
-<code>match</code> arm. An assignment is a statement, not an expression, so a
-body that assigns is a block.</p>
+<code>match</code> arm. What follows <code>=&gt;</code> is what an arm takes: an expression, or
+in a function with no result one assignment or one send,
+<code>fn inc() =&gt; n += 1</code>.</p>
 <p>A binding is declared with <code>let</code>, and one that changes with <code>let mut</code>:
 <code>mut</code> is the word for a place that changes in a <code>mut</code> parameter and
 <code>*mut T</code> as well. A bare <code>mut x = ...</code> is an error that says to
@@ -386,9 +388,9 @@ pub enum Shape {
     mut parent: Option[borrow Node]    // mut: assigned through any borrow of the node
 }
 
-fn (p: Point) norm() -&gt; f64 { return (p.x*p.x + p.y*p.y).sqrt() }
+fn (p: Point) norm() -&gt; f64 =&gt; (p.x * p.x + p.y * p.y).sqrt()
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn (p: Point) into_tuple() -&gt; (f64, f64) { return (p.x, p.y) }
+fn (p: Point) into_tuple() -&gt; (f64, f64) =&gt; (p.x, p.y)
 
 fn (s: Shape) area() -&gt; f64 {
     match s {
@@ -413,7 +415,7 @@ field that holds a function.</p>
 <p>A function may be declared on a type instead of on a value of it. It
 has no receiver, the type stands before its name, and it is called the
 same way; a constructor is the usual one.</p>
-<pre class="code">fn Point.origin() -&gt; Point { return Point{ x: 0.0, y: 0.0 } }
+<pre class="code">fn Point.origin() -&gt; Point =&gt; Point{ x: 0.0, y: 0.0 }
 fn Shape.parse(text: string) -&gt; Option[Shape] { ... }
 
 let o = Point.origin()
@@ -441,7 +443,7 @@ arithmetic of §14 and its limits. Every numeric type has those:
 value) and <code>f64.epsilon</code> are constants of the type.</p>
 <p>A destructor is a method with a reserved name, and a type that has one
 is a resource: it moves instead of being copied (SPEC §2.1).</p>
-<pre class="code">fn (f: File) drop() { close(f.fd) }</pre>
+<pre class="code">fn (f: File) drop() =&gt; close(f.fd)</pre>
 <p>Equality, hashing, ordering and formatting are derived for a struct or
 an enum whose fields have them (SPEC §3): <code>p == q</code>, a <code>Point</code> as a map
 key, <code>points.sort()</code> and <code>f"{p}"</code> work with nothing declared, and a
@@ -466,7 +468,7 @@ fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] // U is a unit in the body, inferred
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
 struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
 fn (a: Vec3[U]) dot(b: Vec3[U]) -&gt; f64[U**2] // U is a unit of the method
-let p: Vec3[m / s] = Vec3{x: 1.0, y: 0.0, z: 0.0}
+let p: Vec3[m / s] = Vec3{ x: 1.0, y: 0.0, z: 0.0 }
 
 let xs = [int][]                       // an empty List[int]
 let ys: List[int] = []                 // inferred from the type wanted
@@ -495,7 +497,7 @@ value, which could not carry it:</p>
 
 fn Port.parse(s: string) -&gt; Option[Port] { ... }
 
-fn read[T: Parse](s: string) -&gt; Option[T] { return T.parse(s) }</pre>
+fn read[T: Parse](s: string) -&gt; Option[T] =&gt; T.parse(s)</pre>
 <p>Marker bounds use the inferred property names: <code>T: copyable</code>,
 <code>T: shareable</code>, <code>T: trivial</code>, <code>T: equatable</code>, <code>T: hashable</code>, <code>T: ordered</code>,
 <code>T: numeric</code>, <code>T: floating</code> (the float types, which are numeric), <code>T: ring</code> and
@@ -1638,7 +1640,9 @@ block it stands for (§3). A comment inside the block keeps it. A
 <code>match</code> arm's <code>=&gt; { x }</code>, with <code>x</code> an expression, an assignment or a
 send, loses its braces when <code>x</code> prints on one line. The body of an
 <code>if</code>, an <code>else</code>, a <code>for</code> or a <code>while</code> stays in the form it was written
-in, a block or <code>=&gt; statement</code> (§8): neither is rewritten into the other.</p>
+in, a block or <code>=&gt; statement</code> (§8): neither is rewritten into the other.
+A closure's body stays as written too, <code>fn(x) { return x * 2 }</code> or
+<code>fn(x) =&gt; x * 2</code>.</p>
 <pre class="code">fn area(r: f64) -&gt; f64 =&gt; 3.14159 * r * r
 fn log(s: string) =&gt; println(s)</pre>
 <p>A <code>select</code> arm whose body is a single statement that began on the

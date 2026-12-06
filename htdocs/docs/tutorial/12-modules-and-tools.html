@@ -194,9 +194,7 @@ their path from there.</p>
 <p>A <code>@fuzz</code> function takes an input and fails by panicking. Put one in a
 test file to say that something must hold for every input, such as a
 parser that never panics:</p>
-<pre class="code" data-lang="dx">@fuzz fn make_is_bounded(text: string) {
-    assert(make(text).len() &lt;= max_len, "longer than max_len")
-}</pre>
+<pre class="code" data-lang="dx">@fuzz fn make_is_bounded(text: string) =&gt; assert(make(text).len() &lt;= max_len, "longer than max_len")</pre>
 <p><code>deox test</code> runs it on the empty input and on each file of
 <code>testdata/fuzz/make_is_bounded</code>, its corpus. <code>deox test
 -fuzz=make_is_bounded -fuzztime=1m slug</code> makes inputs for a minute,
