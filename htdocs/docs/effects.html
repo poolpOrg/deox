@@ -283,7 +283,7 @@ system stack around a foreign call (§6.1) makes no system call and
 keeps every effect. A callback C calls is checked as any function is.</p>
 <p>The standard library's 352 <code>@builtin</code> declarations are the runtime's
 foreign functions, annotated the same way by hand: <code>@noalloc @nopanic
-@builtin pub fn (l: List[T]) len() -&gt; size</code>. A wrong one is a bug in
+@builtin pub fn (l: List[T]) len() -&gt; int</code>. A wrong one is a bug in
 the runtime, which the sanitizer mode (below) is there to catch.</p>
 <h2 id="both-backends"><a href="#both-backends">Both backends</a></h2>
 <p>Effects are the checker's. They change the code of either backend in

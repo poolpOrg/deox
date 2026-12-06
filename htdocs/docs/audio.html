@@ -136,7 +136,7 @@ for each buffer: a borrow moves no count, so <code>@realtime</code> keeps. <code
 for the device to stop and hands the state back, with whatever the
 callback left in it.</li>
 <li><strong>The interface carries the effect.</strong> <code>interface Render {
-@realtime fn render(mut, out: mut []f32, channels: size) }</code>, so a
+@realtime fn render(mut, out: mut []f32, channels: int) }</code>, so a
 type is a <code>Render</code> only if its method keeps <code>@realtime</code>, checked
 where it claims the interface (docs/effects.md, "Generics, function
 values and interfaces"). <code>Capture</code> takes <code>input: []f32</code> and <code>Duplex</code>

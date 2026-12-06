@@ -116,7 +116,7 @@ assert(mldsa.verify65(pk.bytes(), msg, sig, ""))</pre>
 <ul>
 <li><strong>All three parameter sets</strong>, 512, 768 and 1024, as three key types
 each (<code>DecapsulationKey768</code>, <code>EncapsulationKey768</code>, and so on) over
-one implementation generic over <code>K: size</code>, the module's rank. Go
+one implementation generic over <code>K: int</code>, the module's rank. Go
 leaves 512 out; here it costs a type and a table of vectors, and
 ACVP tests it.</li>
 <li><strong>A decapsulation key is its seed</strong>, <code>d || z</code>, 64 bytes, as FIPS 203

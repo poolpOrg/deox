@@ -129,7 +129,7 @@ message, as <code>Tensor</code>'s does; <code>checked_mul</code> returns an <cod
 <code>[[1, 2], [3, 4]]</code>, each entry by its own <code>format</code>; LaTeX is #469's.</li>
 </ul>
 <p><code>Matrix[T]</code> is no <code>ring</code> to the bound. <code>Matrix[T].zero()</code> has no shape
-to give, and a square size in the type, <code>Matrix[T, N: size]</code>, would
+to give, and a square size in the type, <code>Matrix[T, N: int]</code>, would
 make every rank, nullspace and submatrix change type with its size. A
 block matrix is written out as a matrix.</p>
 <h3 id="the-algorithms-by-what-the-ring-allows"><a href="#the-algorithms-by-what-the-ring-allows">The algorithms, by what the ring allows</a></h3>

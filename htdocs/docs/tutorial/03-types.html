@@ -128,15 +128,14 @@ a u8 holds 0 to 255; i64.max is 9223372036854775807
 <tr><td><code>i8</code> <code>i16</code> <code>i32</code> <code>i64</code> <code>i128</code></td><td>signed integers of that many bits</td><td><code>i8.min</code> to <code>i8.max</code>, and so on</td></tr>
 <tr><td><code>u8</code> <code>u16</code> <code>u32</code> <code>u64</code> <code>u128</code></td><td>unsigned integers</td><td>0 to <code>u8.max</code>, and so on</td></tr>
 <tr><td><code>int</code></td><td>the everyday signed integer, and lengths, indices and counts, 64 bits</td><td><code>int.min</code> to <code>int.max</code></td></tr>
-<tr><td><code>uint</code></td><td>the everyday unsigned integer, 64 bits</td><td>0 to <code>uint.max</code></td></tr>
 <tr><td><code>f32</code> <code>f64</code></td><td>IEEE 754 floats, 32 and 64 bits</td><td><code>f64.max</code>, <code>f64.epsilon</code></td></tr>
 </tbody>
 </table>
-<p><code>int</code> and <code>uint</code> are distinct types, not names for <code>i64</code> and <code>u64</code>.
+<p><code>int</code> is a distinct type, not a name for <code>i64</code>. There is no everyday
+unsigned type: bits, masks and hashes are a <code>u64</code>.
 A length is an <code>int</code>: <code>xs.len()</code> is one, and <code>for i in 0..xs.len()</code>
 makes <code>i</code> one, so indexing needs no conversion. An index below zero
-is out of range, as one past the end is. <code>size</code> and <code>offset</code> are,
-for now, other names of <code>int</code>.</p>
+is out of range, as one past the end is.</p>
 <p>A number literal has no type of its own. It takes the one it is used
 as, <code>let b: u16 = 65535</code>, and must fit:</p>
 <pre class="code" data-lang="dx">fn main() {

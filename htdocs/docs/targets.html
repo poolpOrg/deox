@@ -41,6 +41,13 @@ rv32, i386, wasm32 natively), and whether SPEC §4.1's "<code>int</code>, <code>
 and <code>offset</code> are 64 bits" survives a target whose pointers are 32.
 Issue #63.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/63">#63</a>.</p>
+<p>This sketch was written when a length was a <code>size</code>, a position an
+<code>offset</code>, and the everyday unsigned integer a <code>uint</code>. #608 has since
+removed the three names: a length, an index, a count or a position is
+an <code>int</code>, and bits are a <code>u64</code>. Where the text below says <code>size</code> or
+<code>offset</code>, read <code>int</code>: what it decided, 64 bits on every target, holds
+for <code>int</code>. The text is kept as it was written, as the record of that
+decision.</p>
 <h2 id="why"><a href="#why">Why</a></h2>
 <p>Every target today is <code>amd64</code> or <code>arm64</code>, but for <code>wasm32</code> (SPEC §8.5,
 internal/target). The embedded and kernel readers of the website are

@@ -73,7 +73,7 @@ types.</li>
 </ul>
 <p>Writing this found two gaps in the language, both small. A type
 parameter bounded by <code>numeric</code> cannot be copied, though every type
-that meets the bound is a number: <code>fn full[T: numeric](n: size, x: T)</code>
+that meets the bound is a number: <code>fn full[T: numeric](n: int, x: T)</code>
 cannot push <code>x</code> twice ("T cannot be copied; it owns a unique
 resource"), so a numeric parameter is written <code>T: numeric + trivial</code>
 everywhere. And it has no zero: <code>T()</code> is "T has no default value",

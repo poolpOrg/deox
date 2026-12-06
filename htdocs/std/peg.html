@@ -92,8 +92,8 @@ Num  &lt;- digits:[0-9]+ _
 struct Sum { first: Num, rest: List[Term] }
 struct Term { op: string, num: Num }
 struct Num { digits: string }
-fn Term.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Term, peg.Error] { return peg.from_node(t, n, input) }
-fn Num.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+fn Term.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 
 let sum = peg.decode[Sum](tree, input)?</code></pre>
 <p>A struct&#39;s field is decoded from the children of the node labelled
@@ -207,7 +207,7 @@ operator&#39;s text and the right operand, each operand decoded as E;
 None for a node that holds an operand alone, which E decodes in its
 own way. An AST holds its operands behind a ref, which decode cannot
 make, so E&#39;s decode_peg is written by hand around this:</p>
-<pre><code>fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Expr, peg.Error] {
+<pre><code>fn Expr.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[Expr, peg.Error] {
     if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
     return Ok(Operand(peg.from_choice[Operand](t, n, input)?))
 }</code></pre>
@@ -349,7 +349,7 @@ tests and for reading a grammar&#39;s output.</p>
     fn Self.decode_peg(t: <a href="#Tree">Tree</a>, n: int, input: string) -&gt; Self!
 }</pre>
 <p>A type that makes itself from a node, which decode then takes as a
-field: fn Num.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }.</p>
+field: fn Num.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }.</p>
 </main>
 
 </div>

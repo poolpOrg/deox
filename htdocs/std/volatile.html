@@ -40,7 +40,7 @@ device register, of memory another agent changes behind the
 program&#39;s back (a DMA buffer, a page shared with another process,
 /dev/mem), which the compiler must neither merge, remove nor reorder
 against each other (docs/freestanding.md).</p>
-<pre><code>const UART: size = 0x0900_0000
+<pre><code>const UART: int = 0x0900_0000
 unsafe {
     let tx = ffi.as_ptr[u32](...)          // the register&#39;s address
     volatile.write(tx, b as u32)

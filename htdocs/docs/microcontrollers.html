@@ -97,9 +97,9 @@ value;</li>
 <li><strong>The allocator.</strong> A closure's environment came from
 <code>dx_malloc_ext(i64)</code>, which only the hosted runtime defines.</li>
 </ul>
-<p><code>size</code>, <code>int</code> and <code>offset</code> are 64 bits on every target (docs/targets.md,
-"32-bit: what <code>size</code> and <code>offset</code> are"), so every <code>i64</code> that is one of
-them stays as it is. Only what is a pointer's width changes.</p>
+<p><code>int</code> is 64 bits on every target (docs/targets.md, "32-bit: what <code>size</code>
+and <code>offset</code> are", the names lengths and positions had then), so every
+<code>i64</code> that is one stays as it is. Only what is a pointer's width changes.</p>
 <h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
 <ol>
 <li>
@@ -124,7 +124,7 @@ wasm32's figures.</li>
 <p><strong>Records.</strong> The words of the builtin records are found by two
 helpers:</p>
 <ul>
-<li><code>lenOff()</code> is the first <code>size</code> after a pointer: 8 on wasm32,
+<li><code>lenOff()</code> is the first length after a pointer: 8 on wasm32,
 where an <code>i64</code> is aligned to 8, and 4 on i386.</li>
 <li><code>ptrBytes()</code> strides the closure's words, an interface value's
 table, a map's second pointer, an interface's slots and

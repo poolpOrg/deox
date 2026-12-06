@@ -313,7 +313,7 @@ the field's label (<code>f.tag("peg") or f.name</code>).</li>
 the label, <code>List[X]</code> is every child with it, in order, and <code>bool</code> is
 whether there is one.</li>
 <li>A <strong>nested type</strong> joins in with <code>peg.Decode</code>, which asks for
-<code>fn Self.decode_peg(t: Tree, n: size, input: string) -&gt; Result[Self, Error]</code>,
+<code>fn Self.decode_peg(t: Tree, n: int, input: string) -&gt; Result[Self, Error]</code>,
 written as one line that calls <code>peg.from_node</code> (a struct) or
 <code>peg.from_choice</code> (an enum), as <code>json.Decode</code> calls <code>from_value</code>.</li>
 <li>An <strong>enum</strong> is decoded from a node whose rule is a choice of labelled

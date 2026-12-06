@@ -198,7 +198,7 @@ path. bigint's <code>is_prime</code> stays for its own use: an adversary who
 chooses the number cannot predict its bases, where BPSW's are public.
 Each says when to use the other.</li>
 <li><code>next_prime(n)</code>, <code>prev_prime(n)</code>; <code>primes_below(n: u64) -&gt; List[u64]</code>
-by a segmented sieve of Eratosthenes; <code>random_prime(bits: size) -&gt;
+by a segmented sieve of Eratosthenes; <code>random_prime(bits: int) -&gt;
 bigint.Int</code>, drawn by bigint's <code>random_bits</code> from the operating
 system's generator and tested by <code>is_prime</code>.</li>
 <li><code>factor(n: bigint.Int) -&gt; List[(bigint.Int, u32)]</code>: the prime
@@ -237,12 +237,12 @@ entries. A trial of this shape builds and runs today: <code>(x + 1)(x - 1)</code
 over <code>bigint.Int</code>, <code>x^3</code> over <code>Rational</code>, and <code>x^2</code> over <code>Poly[int]</code>.</p>
 <ul>
 <li>Construction: <code>poly.of[T](cs: []T)</code> (trailing zeros dropped),
-<code>poly.x[T]()</code>, <code>constant(c: T)</code>, <code>monomial(c: T, n: size)</code>,
+<code>poly.x[T]()</code>, <code>constant(c: T)</code>, <code>monomial(c: T, n: int)</code>,
 <code>from_roots(rs: []T)</code>.</li>
 <li>Reading: <code>degree() -&gt; int</code>, -1 for the zero polynomial, as PARI's
 and FLINT's are, so that <code>deg(p * q) == deg(p) + deg(q)</code> holds when
 neither is zero and loops bound by the degree need no <code>Option</code>;
-<code>coeff(i: size) -&gt; T</code>, zero past the degree; <code>lead() -&gt; T</code>;
+<code>coeff(i: int) -&gt; T</code>, zero past the degree; <code>lead() -&gt; T</code>;
 <code>is_zero()</code>, <code>is_monic()</code>.</li>
 <li>Arithmetic: <code>+</code>, <code>-</code>, <code>*</code>, unary <code>-</code>, <code>pow(n: u64)</code> for <code>**</code>, and
 <code>scale(c: T)</code> for a coefficient beside a polynomial. Multiplication

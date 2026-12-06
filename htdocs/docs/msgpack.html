@@ -293,7 +293,7 @@ library allows.</li>
 </ul>
 <p>The integer widths are settled. vmihailenco/msgpack v5's defaults
 write a sized Go integer at its type's width, so a <code>uint32</code> holding
-7 is <code>ce 00 00 00 07</code> and an <code>int8</code> -7 is <code>d0 f9</code>. A plain <code>int</code> or
+7 is <code>ce 00 00 00 07</code> and an <code>int8</code> -7 is <code>d0 f9</code>. Go's plain <code>int</code> or
 <code>uint</code> is written in the smallest form. So the typed encoder writes
 i8 to i64 and u8 to u64 at their width, and int in the smallest
 form. A deox struct whose fields have its Go twin's types is written

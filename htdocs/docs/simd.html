@@ -102,7 +102,7 @@ is unaligned, which costs nothing on the cores of the last decade.</li>
 what a Rust reader takes for a growable list; <code>f32x4</code> would be a second
 name for the same type, the kind of choice SYNTAX.md §1 avoids. With
 one generic type, code generic in the width is written once, <code>fn
-dot[N: size](a: Simd[f32, N], b: Simd[f32, N]) -&gt; f32</code>.</p>
+dot[N: int](a: Simd[f32, N], b: Simd[f32, N]) -&gt; f32</code>.</p>
 <h2 id="operations"><a href="#operations">Operations</a></h2>
 <p><strong>Arithmetic</strong> is lane by lane, through the operators, with both
 operands of the one type, as everywhere (§3.1): <code>+ - * /</code> and unary <code>-</code>

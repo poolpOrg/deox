@@ -205,7 +205,7 @@ Products of two limbs are formed in 128 bits.</p>
 <p>The Int of an int.</p>
 <h3 id="from_size"><a href="#from_size">fn from_size</a></h3>
 <pre>pub fn from_size(x: int) -&gt; <a href="#Int">Int</a></pre>
-<p>The Int of a size.</p>
+<p>The Int of a length or a count, an int that is not negative.</p>
 <h3 id="from_i32"><a href="#from_i32">fn from_i32</a></h3>
 <pre>pub fn from_i32(x: i32) -&gt; <a href="#Int">Int</a></pre>
 <p>The Int of an i32.</p>
@@ -359,7 +359,8 @@ an error when it needs more.</p>
 <h4 id="Int.to_size"><a href="#Int.to_size">fn (Int) to_size</a></h4>
 <div class="method">
 <pre>pub fn (x: <a href="#Int">Int</a>) to_size() -&gt; int!</pre>
-<p>x as a size, or an error when it is negative or too large.</p>
+<p>x as a length or a count, or an error when it is negative or too
+large for an int.</p>
 </div>
 <h4 id="Int.to_u32"><a href="#Int.to_u32">fn (Int) to_u32</a></h4>
 <div class="method">

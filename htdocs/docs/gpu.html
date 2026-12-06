@@ -226,7 +226,7 @@ settled on the issue (#78) as follows:</p>
 takes <code>seeds</code>: a literal power of two up to 1024. The first
 parameter stays the dispatch's index; <code>gpu.local_index()</code> is the
 invocation's place in its group and <code>gpu.group_index()</code> the group's,
-both <code>size</code>s, called in a kernel alone. <code>run</code>'s <code>n</code> is a multiple of
+both <code>int</code>s, called in a kernel alone. <code>run</code>'s <code>n</code> is a multiple of
 N, or <code>run</code> is an <code>Error</code>.</li>
 <li><strong>Shared memory.</strong> A parameter <code>tile: shared [N]T</code>, an array of a
 kernel's plain values, is the group's memory, which <code>run</code> takes no
@@ -407,7 +407,7 @@ internal/checker/testdata/err/kernel.dx; saxpy and a histogram on
 <code>gpu.cpu()</code> in <code>TestPrograms</code>.</p>
 <p><em>Done.</em> internal/checker/kernel.go checks each <code>@kernel</code> once the
 package's bodies are: the declaration (top-level, not generic, no
-result, <code>i: size</code> first, plain values and buffers after it), the
+result, <code>i: int</code> first, plain values and buffers after it), the
 race rules on its <code>mut []T</code> parameters, and, walking what it calls,
 the subset, with every refusal at the operation and the kernel that
 reaches it named; a function of another package is walked as well
@@ -690,7 +690,7 @@ implicit, with <code>flush()</code>). The program still waits there.
 Overlapping uploads with dispatches, or two submissions, wants a
 queue whose submissions are values the program waits on, which may
 be tasks of a scope (docs/scopes.md).</li>
-<li><strong>Two and three dimensions.</strong> <code>i: size</code> is one dimension; an image
+<li><strong>Two and three dimensions.</strong> <code>i: int</code> is one dimension; an image
 filter wants <code>(x, y)</code>. A <code>gpu.Index2</code> first parameter would be the
 same rule with two components.</li>
 <li><strong>Devices that keep subnormals.</strong> One whose

@@ -46,7 +46,7 @@ unsafe { dev.run_spirv(&amp;code[0], code.len(), &#34;main&#34;, 4, xs.binding()
 print(f&#34;{ys.read()?.len()}&#34;)</code></pre>
 <p>A kernel is a function marked <code>@kernel</code>, which run calls once an
 invocation, with the invocation&#39;s index first (SPEC §6.5):</p>
-<pre><code>@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+<pre><code>@kernel fn saxpy(i: int, a: f32, xs: []f32, ys: mut []f32) {
     if i &gt;= xs.len() || i &gt;= ys.len() { return }
     ys[i] = a * xs[i] + ys[i]
 }

@@ -262,8 +262,7 @@ register layouts), <code>@section("name")</code>, <code>@export("name")</code>, 
 <code>@steps(n)</code> (a <code>const</code>'s budget of evaluation), and
 <code>@build(os == "linux")</code> at the top of a file, and <code>@build(with("blas"))</code> for a build run with <code>-with blas</code> (SPEC §8.5). SYNTAX §16.</p>
 <h2 id="2-types-and-ownership"><a href="#2-types-and-ownership">2. Types and ownership</a></h2>
-<pre class="code">int uint            64 bits, the ordinary integers
-size offset         unsigned and signed 64 bits: lengths, indices, file offsets
+<pre class="code">int                 64 bits, the ordinary integer: lengths, indices, counts, file offsets
 i8..i128 u8..u128   fixed widths;  f32 f64;  bool;  rune;  never
 string              UTF-8 bytes; s.len() is bytes, s[i] a u8, s[a..b] a substring;
                     a mut one grows: s += t, s.push_byte(b), s.push_rune(r)

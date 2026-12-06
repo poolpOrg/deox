@@ -204,11 +204,11 @@ trivially copyable.</li>
 <p>The compiler derives, for a <code>@wire</code> struct <code>T</code>:</p>
 <ul>
 <li><code>T.wire_size</code>, an <code>int</code> constant;</li>
-<li><code>T.read(s: string, at: size) -&gt; Option[T]</code> and <code>T.get(xs: []u8, at:
-size) -&gt; Option[T]</code>, <code>None</code> when fewer than <code>T.wire_size</code> bytes follow
+<li><code>T.read(s: string, at: int) -&gt; Option[T]</code> and <code>T.get(xs: []u8, at:
+int) -&gt; Option[T]</code>, <code>None</code> when fewer than <code>T.wire_size</code> bytes follow
 <code>at</code>;</li>
 <li><code>v.push(sb: mut string)</code>, which appends the byte form, and <code>v.put(xs:
-mut []u8, at: size)</code>, which writes it and, out of range, panics and
+mut []u8, at: int)</code>, which writes it and, out of range, panics and
 writes nothing, as <code>binary.put_u16_be</code> does.</li>
 </ul>
 <p>The names are <code>std/encoding/binary</code>'s. One difference is deliberate: a

@@ -351,8 +351,8 @@ its units, under both backends, whose generated code is the same.</p>
 bracket after a built-in number's name holds a unit expression
 (<code>ast.NamedType.Unit</code>), in a type, after <code>as</code>, and, as
 <code>f64[m].checked_add(a, b)</code>, in an expression, where the name is a
-fixed-width number's or a float's, since a <code>size</code> or an <code>offset</code>
-may be a list a program indexes. A unit is a
+fixed-width number's or a float's, since <code>size</code> and <code>offset</code>, types
+then, may be a list a program indexes. A unit is a
 <code>types.UnitSym</code> of its package's scope, resolved to a
 <code>types.UnitVec</code> of exponents over base units
 (internal/types/units.go); a number with a unit is a <code>types.Basic</code>
