@@ -76,7 +76,7 @@ pub struct Root {
 /// A root of the n residuals f writes from n unknowns, from x0, by the
 /// hybrid method or, with `newton()`, Newton's, the Jacobian by forward
 /// differences.
-pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -> Result[Root, Error] {
+pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -> Root! {
     match opts.method {
         RootMethod.Hybr   => return hybrd(f, fn(x: []f64, j: mut []f64) { }, false, x0, opts)
         RootMethod.Newton => return newton_run(f, fn(x: []f64, j: mut []f64) { }, false, x0, opts)
@@ -85,7 +85,7 @@ pub fn root(f: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -> R
 
 /// `root` with the Jacobian jac writes, n × n row by row: row i the
 /// derivatives of residual i, as std/ode's solve_jac takes it.
-pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -> Result[Root, Error] {
+pub fn root_jac(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), x0: []f64, opts: RootOptions = hybr()) -> Root! {
     match opts.method {
         RootMethod.Hybr   => return hybrd(f, jac, true, x0, opts)
         RootMethod.Newton => return newton_run(f, jac, true, x0, opts)
@@ -144,7 +144,7 @@ fn enorm(x: []f64) -> f64 {
 
 // hybrd and hybrj: the hybrid method, the Jacobian by fdjac1's forward
 // differences or by the program.
-fn hybrd(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: []f64, opts: RootOptions) -> Result[Root, Error] {
+fn hybrd(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: []f64, opts: RootOptions) -> Root! {
     let n = x0.len()
     if n == 0 { panic("optimize: root of 0 unknowns") }
     if !(opts.xtol >= 0.0) || !(opts.factor > 0.0) {
@@ -611,7 +611,7 @@ fn r1mpyq(m: size, n: size, a: mut List[f64], v: []f64, w: []f64) {
 // the step halved while ‖F‖ does not fall by 1e-4 of it, at most 30
 // times; it stops when the step is within xtol (xtol + ‖x‖), or F is
 // 0. The Jacobian is the program's, or fdjac1's differences.
-fn newton_run(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: []f64, opts: RootOptions) -> Result[Root, Error] {
+fn newton_run(f: fn([]f64, mut []f64), jac: fn([]f64, mut []f64), has_jac: bool, x0: []f64, opts: RootOptions) -> Root! {
     let n = x0.len()
     if n == 0 { panic("optimize: root of 0 unknowns") }
     let xtol = opts.xtol

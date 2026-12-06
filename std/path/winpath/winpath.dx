@@ -289,7 +289,7 @@ fn elem_end(p: string, from: size) -> size {
 /// current directory or drive: one is rooted and the other is not, the
 /// volumes differ, or base_dir begins with a `..` that target does not
 /// share. Names are compared without regard to case.
-pub fn rel(base_dir: string, target: string) -> Option[string] {
+pub fn rel(base_dir: string, target: string) -> string? {
     let bvol = volume(base_dir)
     let tvol = volume(target)
     let bclean = clean(base_dir)

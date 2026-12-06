@@ -210,7 +210,7 @@ fn woke(n: sync.AtomicInt, ok: bool, what: string) -> Result[int, Fail] {
     }
 }
 
-fn parse(text: string) -> Result[int, Error] {
+fn parse(text: string) -> int! {
     if text == "" { return Err(Error.Cancelled) }
     return Ok(text.len() as int)
 }

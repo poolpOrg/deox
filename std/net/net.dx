@@ -31,7 +31,7 @@ import "time"
 /// no colon, an IPv6 address without brackets, brackets around
 /// something else, or a port that is not a number up to 65535. The
 /// port may be empty, which listen takes as 0.
-pub fn split_host_port(addr: string) -> Option[(string, string)] {
+pub fn split_host_port(addr: string) -> (string, string)? {
     let mut host = ""
     let mut port = ""
     if strings.starts_with(addr, "[") {

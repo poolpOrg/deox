@@ -69,7 +69,7 @@ struct NewReno {
     ssthresh: u64
     // Packets sent before this were sent before the last loss: their
     // loss does not shrink the window again, nor their ack grow it.
-    recovery_start: Option[int]
+    recovery_start: int?
     acked_in_ca: u64
     max_datagram: u64
 }

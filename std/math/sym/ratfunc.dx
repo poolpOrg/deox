@@ -14,7 +14,7 @@ import "math/bigint"
 import "math/poly"
 import "math/rational"
 
-fn index_of(gens: []Expr, g: Expr) -> Option[size] { return find(gens, g) }
+fn index_of(gens: []Expr, g: Expr) -> size? { return find(gens, g) }
 
 /// The generators of e, in the order they are met.
 fn collect_gens(e: Expr, gens: mut List[Expr]) {

@@ -99,7 +99,7 @@ pub struct Minimum {
 
 /// A local minimum of f from x0, by Nelder–Mead or, with `bfgs()`,
 /// BFGS on a gradient by forward differences.
-pub fn minimize(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions = nelder_mead()) -> Result[Minimum, Error] {
+pub fn minimize(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions = nelder_mead()) -> Minimum! {
     match opts.method {
         Method.NelderMead => return nm(f, x0, opts)
         Method.Bfgs       => {
@@ -112,7 +112,7 @@ pub fn minimize(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions = nelder_mead()
 /// A local minimum of f from x0 by BFGS, with the gradient of f that
 /// grad writes into its second argument. Panics on Nelder–Mead options,
 /// as it takes no gradient.
-pub fn minimize_grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x0: []f64, opts: MinOptions = bfgs()) -> Result[Minimum, Error] {
+pub fn minimize_grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x0: []f64, opts: MinOptions = bfgs()) -> Minimum! {
     match opts.method {
         Method.NelderMead => panic("optimize: minimize_grad with Nelder–Mead, which takes no gradient; use bfgs()")
         Method.Bfgs       => {
@@ -133,7 +133,7 @@ struct Counted {
     at: List[f64]
 }
 
-fn (c: mut Counted) eval(f: fn([]f64) -> f64, x: []f64) -> Option[f64] {
+fn (c: mut Counted) eval(f: fn([]f64) -> f64, x: []f64) -> f64? {
     if c.calls >= c.maxfun { return None }
     c.calls += 1
     let y = f(x)
@@ -148,7 +148,7 @@ fn (c: mut Counted) eval(f: fn([]f64) -> f64, x: []f64) -> Option[f64] {
 // SciPy's _minimize_neldermead. The simplex is n + 1 rows of n,
 // sorted by f as numpy.argsort sorts n + 1 values of up to 16, by a
 // stable insertion sort.
-fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Result[Minimum, Error] {
+fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
     let n = x0.len()
     if n == 0 { panic("optimize: minimize of 0 variables") }
     let mut rho = 1.0
@@ -442,11 +442,11 @@ struct Step {
     alpha: f64
     fval: f64
     old_fval: f64
-    g: Option[List[f64]]
+    g: List[f64]?
 }
 
 // SciPy's _minimize_bfgs.
-fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []f64, opts: MinOptions) -> Result[Minimum, Error] {
+fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []f64, opts: MinOptions) -> Minimum! {
     let n = x0.len()
     if n == 0 { panic("optimize: minimize of 0 variables") }
     let maxiter = if opts.max_iter == 0 { n * 200 } else { opts.max_iter }
@@ -904,7 +904,7 @@ fn wolfe2(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f6
 
 // The gradient wolfe2 last computed, and where.
 struct Ls {
-    gval: Option[List[f64]]
+    gval: List[f64]?
     gval_alpha: f64
 }
 
@@ -1013,7 +1013,7 @@ fn bad(x: f64) -> bool {
 // SciPy's _cubicmin: the minimum of the cubic through (a, fa) with
 // slope fpa and through (b, fb) and (c, fc), or none where numpy
 // would raise on a division by 0, an overflow or an invalid result.
-fn cubicmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64, c: f64, fc: f64) -> Option[f64] {
+fn cubicmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64, c: f64, fc: f64) -> f64? {
     let cc = fpa
     let db = b - a
     let dc = c - a
@@ -1035,7 +1035,7 @@ fn cubicmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64, c: f64, fc: f64) -> Opti
 
 // SciPy's _quadmin: the minimum of the parabola through (a, fa) with
 // slope fpa and through (b, fb), or none.
-fn quadmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64) -> Option[f64] {
+fn quadmin(a: f64, fa: f64, fpa: f64, b: f64, fb: f64) -> f64? {
     let d = fa
     let cc = fpa
     let db = b - a * 1.0

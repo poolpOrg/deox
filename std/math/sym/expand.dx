@@ -62,7 +62,7 @@ fn rebuild(e: Expr, v: []Expr) -> Expr {
 
 /// The real and imaginary parts of a sum of rationals and rational
 /// multiples of i, or None for any other number.
-fn gaussian(e: Expr) -> Option[(rational.Rational, rational.Rational)] {
+fn gaussian(e: Expr) -> (rational.Rational, rational.Rational)? {
     let mut a = q(0)
     let mut b = q(0)
     for t in parts(e) {

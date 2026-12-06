@@ -109,7 +109,7 @@ pub struct Normal {
 }
 
 /// The normal distribution; sigma must be positive and both finite.
-pub fn normal(mu: f64, sigma: f64) -> Result[Normal, Error] {
+pub fn normal(mu: f64, sigma: f64) -> Normal! {
     if !(mu > -math.inf() && mu < math.inf()) { return Err(bad("mu", mu)) }
     if !(sigma > 0.0 && sigma < math.inf()) { return Err(bad("sigma", sigma)) }
     return Ok(Normal{ mu: mu, sigma: sigma })
@@ -178,7 +178,7 @@ pub struct LogNormal {
 }
 
 /// The log-normal distribution; sigma must be positive and both finite.
-pub fn log_normal(mu: f64, sigma: f64) -> Result[LogNormal, Error] {
+pub fn log_normal(mu: f64, sigma: f64) -> LogNormal! {
     let n = normal(mu, sigma)?
     return Ok(LogNormal{ mu: n.mu, sigma: n.sigma })
 }
@@ -248,7 +248,7 @@ pub struct Uniform {
 }
 
 /// The uniform distribution; lo must be below hi and both finite.
-pub fn uniform(lo: f64, hi: f64) -> Result[Uniform, Error] {
+pub fn uniform(lo: f64, hi: f64) -> Uniform! {
     if !(lo > -math.inf() && lo < math.inf()) { return Err(bad("lo", lo)) }
     if !(hi > lo && hi < math.inf()) { return Err(bad("hi", hi)) }
     return Ok(Uniform{ lo: lo, hi: hi })
@@ -320,7 +320,7 @@ pub struct Exponential {
 }
 
 /// The exponential distribution; rate must be positive and finite.
-pub fn exponential(rate: f64) -> Result[Exponential, Error] {
+pub fn exponential(rate: f64) -> Exponential! {
     if !(rate > 0.0 && rate < math.inf()) { return Err(bad("rate", rate)) }
     return Ok(Exponential{ rate: rate })
 }
@@ -389,7 +389,7 @@ pub struct Gamma {
 }
 
 /// The gamma distribution; shape and scale must be positive and finite.
-pub fn gamma(shape: f64, scale: f64) -> Result[Gamma, Error] {
+pub fn gamma(shape: f64, scale: f64) -> Gamma! {
     if !(shape > 0.0 && shape < math.inf()) { return Err(bad("shape", shape)) }
     if !(scale > 0.0 && scale < math.inf()) { return Err(bad("scale", scale)) }
     return Ok(Gamma{ shape: shape, scale: scale })
@@ -478,7 +478,7 @@ pub struct Beta {
 }
 
 /// The beta distribution; a and b must be positive and finite.
-pub fn beta(a: f64, b: f64) -> Result[Beta, Error] {
+pub fn beta(a: f64, b: f64) -> Beta! {
     if !(a > 0.0 && a < math.inf()) { return Err(bad("a", a)) }
     if !(b > 0.0 && b < math.inf()) { return Err(bad("b", b)) }
     return Ok(Beta{ a: a, b: b })
@@ -559,7 +559,7 @@ pub struct ChiSquared {
 }
 
 /// The chi-squared distribution; k must be positive and finite.
-pub fn chi_squared(k: f64) -> Result[ChiSquared, Error] {
+pub fn chi_squared(k: f64) -> ChiSquared! {
     if !(k > 0.0 && k < math.inf()) { return Err(bad("k", k)) }
     return Ok(ChiSquared{ k: k })
 }
@@ -611,7 +611,7 @@ pub struct StudentT {
 }
 
 /// Student's t distribution; nu must be positive and finite.
-pub fn student_t(nu: f64) -> Result[StudentT, Error] {
+pub fn student_t(nu: f64) -> StudentT! {
     if !(nu > 0.0 && nu < math.inf()) { return Err(bad("nu", nu)) }
     return Ok(StudentT{ nu: nu })
 }

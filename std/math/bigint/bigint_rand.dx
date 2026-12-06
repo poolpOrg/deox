@@ -23,7 +23,7 @@ pub fn random_bits(bits: size) -> Int {
 /// A uniformly random Int from 0 up to n, n excluded, from the
 /// operating system's generator, without bias. None when n is not
 /// above zero.
-pub fn random_below(n: Int) -> Option[Int] {
+pub fn random_below(n: Int) -> Int? {
     if n.sign() <= 0 { return None }
     let bits = n.bit_len()
     // Each draw is below n more than half the time.
@@ -35,7 +35,7 @@ pub fn random_below(n: Int) -> Option[Int] {
 
 /// A uniformly random Int from lo up to hi, hi excluded. None when the
 /// range is empty.
-pub fn random_range(lo: Int, hi: Int) -> Option[Int] {
+pub fn random_range(lo: Int, hi: Int) -> Int? {
     let r = random_below(hi.sub(lo))?
     return Some(lo.add(r))
 }

@@ -207,7 +207,7 @@ fn one(a: own tensor.Tensor[f64]) -> List[tensor.Tensor[f64]] {
     assert(loss_message("[2]") == "backward of a node of shape [2]: a loss has one element; reduce it first, g.sum(x) or g.mean(x)", "the loss message")
 }
 
-fn eq_msg(got: Option[string], want: string) {
+fn eq_msg(got: string?, want: string) {
     match got {
         Some(m) => assert(m == want, f"got {m}, want {want}")
         None    => panic(f"no refusal, want {want}")
@@ -216,7 +216,7 @@ fn eq_msg(got: Option[string], want: string) {
 
 // What a host tape's backward and step_sgd return, which is never an
 // error.
-fn must(r: own Result[(), Error]) {
+fn must(r: own ()!) {
     match own r {
         Ok(_)  => { }
         Err(e) => panic(e.message())

@@ -40,7 +40,7 @@ fn scaled(k: rational.Rational, rest: Expr) -> Expr {
     return raw_mul(v)
 }
 
-fn find(xs: []Expr, x: Expr) -> Option[size] {
+fn find(xs: []Expr, x: Expr) -> size? {
     for i in 0..xs.len() {
         if xs[i] == x { return Some(i) }
     }
@@ -141,7 +141,7 @@ fn make_mul(xs: []Expr) -> Expr {
         }
         let (b, ex) = base_exp(f)
         let (k, t) = split_coeff(ex)
-        let mut at: Option[size] = None
+        let mut at: size? = None
         for j in 0..bases.len() {
             if bases[j] == b && terms[j] == t {
                 at = Some(j)
@@ -419,7 +419,7 @@ fn minus_first(e: Expr) -> bool {
 }
 
 /// q with e == q pi, for zero, pi and a rational multiple of it.
-fn pi_coeff(e: Expr) -> Option[rational.Rational] {
+fn pi_coeff(e: Expr) -> rational.Rational? {
     if is_numi(e, 0) { return Some(q(0)) }
     if is_const(e, Pi) { return Some(q(1)) }
     let (c, rest) = split_coeff(e)
@@ -435,7 +435,7 @@ fn surd(k: int, n: int, d: int) -> Expr { return make_mul(pair(num(qq(k, d)), sq
 fn pi_times(n: int, d: int) -> Expr { return make_mul(pair(num(qq(n, d)), cst(Pi))[..]) }
 
 /// sin(q pi) for q with denominator 1, 2, 3, 4 or 6.
-fn sin_pi(qv: rational.Rational) -> Option[Expr] {
+fn sin_pi(qv: rational.Rational) -> Expr? {
     let two = q(2)
     let mut r = qv - two * rational.from_bigint((qv / two).floor())
     let mut negate = false
@@ -448,7 +448,7 @@ fn sin_pi(qv: rational.Rational) -> Option[Expr] {
     return Some(if negate { neg(v) } else { v })
 }
 
-fn tan_pi(qv: rational.Rational) -> Option[Expr] {
+fn tan_pi(qv: rational.Rational) -> Expr? {
     let r = qv - rational.from_bigint(qv.floor())
     if r.is_zero() { return Some(numi(0)) }
     if r == qq(1, 6) { return Some(surd(1, 3, 3)) }
@@ -462,7 +462,7 @@ fn tan_pi(qv: rational.Rational) -> Option[Expr] {
 }
 
 /// The angle in [0, pi/2] whose sine is v, for the special values.
-fn asin_value(v: Expr) -> Option[Expr] {
+fn asin_value(v: Expr) -> Expr? {
     if is_numi(v, 0) { return Some(numi(0)) }
     if is_numi(v, 1) { return Some(pi_times(1, 2)) }
     if v == num(qq(1, 2)) { return Some(pi_times(1, 6)) }

@@ -92,7 +92,7 @@ fn stream_io(e: StreamError) -> io.Error {
 /// The code a stream's read or write failed with when the peer reset
 /// the stream or asked this side to stop sending on it, as the error
 /// those return says; None for any other error.
-pub fn reset_code(e: io.Error) -> Option[u64] {
+pub fn reset_code(e: io.Error) -> u64? {
     let why = match e {
         Data(w) => w.copy()
         _       => return None
@@ -164,7 +164,7 @@ struct Info {
     remote: string
     established: bool
     retried: bool
-    closure: Option[ConnError]
+    closure: ConnError?
 }
 
 /// A connection. It copies and crosses tasks, and every copy is the
@@ -203,8 +203,8 @@ pub fn (c: Conn) remote_addr() -> string {
 }
 
 /// Why the connection ended, or None while it has not.
-pub fn (c: Conn) closure() -> Option[ConnError] {
-    return c.info.get(fn(i) -> Option[ConnError] { return i.closure.copy() })
+pub fn (c: Conn) closure() -> ConnError? {
+    return c.info.get(fn(i) -> ConnError? { return i.closure.copy() })
 }
 
 fn (c: Conn) ended() -> ConnError {
@@ -546,10 +546,10 @@ fn waits() -> Waits {
 // the client's proof of address, if a Retry asked for one.
 enum Setup {
     Client(cfg: ClientConfig, addr: string, lim: Limits)
-    Server(cfg: ServerConfig, lim: Limits, retried: Option[(string, string)])
+    Server(cfg: ServerConfig, lim: Limits, retried: (string, string)?)
 }
 
-fn machine_of(setup: own Setup) -> Result[Machine, Error] {
+fn machine_of(setup: own Setup) -> Machine! {
     match own setup {
         Client(cfg, addr, lim)    => return client_machine(cfg, lim, system_random, addr, time.now())
         Server(cfg, lim, retried) => {
@@ -560,7 +560,7 @@ fn machine_of(setup: own Setup) -> Result[Machine, Error] {
     }
 }
 
-fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own chan Req, gone: own chan (), ready: own chan (), info: own sync.Mutex[Info], reg: own Option[Registry], quit: own Option[chan ()]) {
+fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own chan Req, gone: own chan (), ready: own chan (), info: own sync.Mutex[Info], reg: own Registry?, quit: own chan ()?) {
     let mut m = match machine_of(setup) {
         Ok(m)  => m
         Err(e) => {
@@ -580,7 +580,7 @@ fn conn_task(setup: own Setup, o: own Outlet, inbox: own chan Dgram, reqs: own c
     let mut counted = reg != None
     // Why the connection ended; None when the task's scope was
     // cancelled, which ends the loop where it waits.
-    let mut ended: Option[ConnError] = None
+    let mut ended: ConnError? = None
     loop {
         let now = time.now()
         // What the handles asked.
@@ -982,7 +982,7 @@ fn (t: Minter) mint(addr: string, odcid: string, rscid: string, now: int) -> str
 
 // The client's first destination ID and the Retry's, from a token that
 // is this listener's, for this address, at most ten seconds old.
-fn (t: Minter) check(addr: string, token: string, now: int) -> Option[(string, string)] {
+fn (t: Minter) check(addr: string, token: string, now: int) -> (string, string)? {
     if token.len() < 8 + 1 + 1 + 16 { return None }
     let body = token[..token.len() - 16]
     let tag = hmac.sum(sha256.hash, t.key, addr + body)
@@ -1031,7 +1031,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
             Ok(h)  => h
             Err(_) => continue
         }
-        let target = reg.table.get(fn(t) -> Option[chan Dgram] { return t.conns.get(h.dcid).copy() })
+        let target = reg.table.get(fn(t) -> chan Dgram? { return t.conns.get(h.dcid).copy() })
         if let Some(ch) = target {
             select {
                 ch <- dg => {}
@@ -1048,7 +1048,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
         }
         if h.kind != PacketType.Initial || dg.data.len() < datagram_size || h.dcid.len() < 8 { continue }
         let now = time.now()
-        let mut retried: Option[(string, string)] = None
+        let mut retried: (string, string)? = None
         if h.token.len() > 0 {
             retried = minter.check(dg.from, h.token, now)
             if retried == None { continue }
@@ -1085,7 +1085,7 @@ fn listen_task(sock: own net.Udp, cfg: own ServerConfig, lim: own Limits, retry_
     }
 }
 
-fn recv_or_quit(inbox: chan Dgram, quit: chan ()) -> Option[Dgram] {
+fn recv_or_quit(inbox: chan Dgram, quit: chan ()) -> Dgram? {
     select {
         d = <-inbox => {
             return d

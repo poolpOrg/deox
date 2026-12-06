@@ -220,7 +220,7 @@ int dx_str_cmp(dx_string a, dx_string b) {
 }
 
 /* ------------------------------------------------------------------ */
-/* strbuf                                                              */
+/* dx_sb, the runtime's builder                                      */
 
 void dx_sb_reserve(dx_sb *sb, dx_size extra) {
 	if (extra <= sb->cap - sb->len) return;
@@ -541,12 +541,6 @@ void dx_str_reserve(dx_string *s, dx_size extra) {
 	b->data[len] = 0;
 	dx_str_drop(*s);
 	*s = (dx_string){b, 0, len};
-}
-
-dx_sb dx_sb_copy(const dx_sb *sb) {
-	dx_sb r = dx_sb_new();
-	if (sb->len) dx_sb_push_bytes(&r, sb->data, sb->len);
-	return r;
 }
 
 /* ------------------------------------------------------------------ */

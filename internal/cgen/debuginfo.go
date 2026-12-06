@@ -36,7 +36,7 @@ type debugType struct {
 	// Name is the type as the source writes it: Option[string], time.Date.
 	Name string `json:"n"`
 	// Kind is struct, enum, tuple, array, slice, fn, iface, opaque (a
-	// builtin with a layout of the runtime's: List, Map, strbuf), named (a
+	// builtin with a layout of the runtime's: List, Map, Mutex), named (a
 	// name for another type's layout), niche (an Option that is the
 	// nullable handle) or unit (a number with a unit, Elem the number).
 	Kind string `json:"k"`

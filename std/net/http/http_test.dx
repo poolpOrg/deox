@@ -42,7 +42,7 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
     assert(seen == "X-Tag=three", seen)
 }
 
-@test fn reads_requests_and_responses() -> Result[(), Error] {
+@test fn reads_requests_and_responses() -> ()! {
     let mut r = fixed("POST /path/x?k=v HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\nX-A: 1\r\n\r\nhelloGET / HTTP/1.0\r\n\r\n", 7)
     let req = read_request(&r)? or panic("no request")
     assert(req.method == "POST" && req.path() == "/path/x" && (req.query("k") or "?") == "v", f"{req.method} {req.path()}")
@@ -74,7 +74,7 @@ fn fixed(data: string, step: size) -> io.BufReader[Fixed] {
     return Ok
 }
 
-@test fn formats_messages() -> Result[(), Error] {
+@test fn formats_messages() -> ()! {
     let mut req = request("post", "http://example.com:8080/a b?x=1", "data")?
     req.headers.add("X-Thing", "yes")
     let text = format_request(req)
@@ -115,7 +115,7 @@ fn (e: Echo) handle(req: Request) -> Response {
     return response(404, f"no {p}")
 }
 
-@test fn client_and_server_talk() -> Result[(), Error] {
+@test fn client_and_server_talk() -> ()! {
     let hits = chan int(1000)
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
@@ -182,7 +182,7 @@ fn plain_handler(req: Request) -> Response {
     return response(200, "plain " + req.path())
 }
 
-@test fn a_function_serves() -> Result[(), Error] {
+@test fn a_function_serves() -> ()! {
     let l = net.listen("127.0.0.1:0")?
     let base = "http://" + l.addr()
     let g = task.group()
@@ -206,7 +206,7 @@ fn slow_or_quick(req: Request) -> Response {
     return response(200, "done " + req.path())
 }
 
-@test fn contexts_end_servers_and_requests() -> Result[(), Error] {
+@test fn contexts_end_servers_and_requests() -> ()! {
     let ctx = context.with_cancel(context.background())
     let l = net.listen("127.0.0.1:0")?
     let base = "http://" + l.addr()
@@ -232,7 +232,7 @@ fn slow_or_quick(req: Request) -> Response {
     return Ok
 }
 
-@test fn serves_and_fetches_over_ipv6() -> Result[(), Error] {
+@test fn serves_and_fetches_over_ipv6() -> ()! {
     let l = match net.listen("[::1]:0") {
         Ok(l)  => l
         Err(_) => {
@@ -250,7 +250,7 @@ fn slow_or_quick(req: Request) -> Response {
     return Ok
 }
 
-@test fn an_ipv6_host_is_written_in_brackets() -> Result[(), Error] {
+@test fn an_ipv6_host_is_written_in_brackets() -> ()! {
     let text = format_request(request("GET", "http://[2001:db8::7]:8080/x", "")?)
     assert(text == "GET /x HTTP/1.1\r\nHost: [2001:db8::7]:8080\r\n\r\n", text)
     let plain = format_request(request("GET", "http://[::1]/", "")?)
@@ -309,7 +309,7 @@ fn drain(hits: chan int) -> int {
 // A server with the given settings on a free port: its address and its
 // handler's counter, and the group the server runs in, which stops it
 // when it is dropped.
-fn probe_server(cfg: Server) -> Result[(string, chan int, task.Group), Error] {
+fn probe_server(cfg: Server) -> (string, chan int, task.Group)! {
     let hits = chan int(1000)
     let l = net.listen("127.0.0.1:0")?
     let addr = l.addr()
@@ -345,7 +345,7 @@ fn small() -> Server {
     return cfg
 }
 
-@test fn the_server_bounds_what_it_reads() -> Result[(), Error] {
+@test fn the_server_bounds_what_it_reads() -> ()! {
     let (addr, hits, server_tasks) = probe_server(small())?
     let get = "GET / HTTP/1.1\r\nHost: h\r\n"
     // A header line, to the byte.
@@ -408,7 +408,7 @@ fn keeps_talking(addr: string) -> string {
 // unread, and the system would reset the connection: the client's next
 // write would fail, and where a reset empties what has arrived, the
 // refusal would be lost. The race is short, so it is run many times.
-@test fn a_refusal_reaches_a_client_that_is_still_sending() -> Result[(), Error] {
+@test fn a_refusal_reaches_a_client_that_is_still_sending() -> ()! {
     let (addr, hits, server_tasks) = probe_server(small())?
     for round in 0..200 {
         let got = keeps_talking(addr)
@@ -418,7 +418,7 @@ fn keeps_talking(addr: string) -> string {
     return Ok
 }
 
-@test fn a_request_that_reads_two_ways_is_refused() -> Result[(), Error] {
+@test fn a_request_that_reads_two_ways_is_refused() -> ()! {
     let (addr, hits, server_tasks) = probe_server(server())?
     let post = "POST /p HTTP/1.1\r\nHost: h\r\n"
     let bad = "400 bad request"
@@ -570,7 +570,7 @@ fn fetch_canned(c: Client, reply: string, hold: time.Duration) -> string {
     assert(fetch_canned(c, "", none) == "http: malformed response: no status line", "nothing at all")
 }
 
-@test fn the_client_gives_up_after_its_timeout() -> Result[(), Error] {
+@test fn the_client_gives_up_after_its_timeout() -> ()! {
     let mut c = client()
     assert(c.timeout == 30 * time.second, "thirty seconds unless told otherwise")
     c.timeout = 100 * time.millisecond
@@ -640,7 +640,7 @@ fn answer(addr: string, text: string, wait: time.Duration) -> string {
     }
 }
 
-@test fn the_server_does_not_wait_for_ever() -> Result[(), Error] {
+@test fn the_server_does_not_wait_for_ever() -> ()! {
     let mut cfg = server()
     assert(cfg.header_timeout == 10 * time.second && cfg.body_timeout == 60 * time.second && cfg.write_timeout == 60 * time.second, "the defaults")
     // The head's time is also how long a kept connection may stay idle,
@@ -714,7 +714,7 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
     }
 }
 
-@test fn a_server_without_timeouts_still_stops_with_its_context() -> Result[(), Error] {
+@test fn a_server_without_timeouts_still_stops_with_its_context() -> ()! {
     let mut cfg = server()
     cfg.header_timeout = 0 as time.Duration
     cfg.body_timeout = 0 as time.Duration
@@ -746,7 +746,7 @@ fn serve_to_the_end(cfg: own Server, l: own net.Listener, ctx: own context.Conte
     return Ok
 }
 
-@test fn a_redirect_to_another_origin_loses_the_credentials() -> Result[(), Error] {
+@test fn a_redirect_to_another_origin_loses_the_credentials() -> ()! {
     let (here, _, here_server) = probe_server(server())?
     let (there, _, there_server) = probe_server(server())?
     let tail = " auth=Bearer secret cookie=session=1 x=kept"
@@ -794,7 +794,7 @@ fn (s: mut Sink) write(data: string) -> Result[(), io.Error] {
     return Ok
 }
 
-@test fn nothing_sent_can_be_read_as_two_messages() -> Result[(), Error] {
+@test fn nothing_sent_can_be_read_as_two_messages() -> ()! {
     let (addr, hits, server_tasks) = probe_server(server())?
     let base = "http://" + addr
     // A value with a line in it would be a header of the caller's
@@ -879,7 +879,7 @@ fn with_status(req: Request) -> Response {
     return resp
 }
 
-@test fn trailers_go_chunked() -> Result[(), Error] {
+@test fn trailers_go_chunked() -> ()! {
     let mut resp = response(200, "abc")
     resp.headers.set("Content-Length", "3")
     resp.trailers.set("Grpc-Status", "0")
@@ -946,7 +946,7 @@ fn with_status(req: Request) -> Response {
     return Ok
 }
 
-@test fn a_handler_cannot_split_a_response() -> Result[(), Error] {
+@test fn a_handler_cannot_split_a_response() -> ()! {
     let (addr, hits, server_tasks) = probe_server(server())?
     // The handler copies a query value into a header; the value holds
     // a line break and a second response.
@@ -959,7 +959,7 @@ fn with_status(req: Request) -> Response {
     return Ok
 }
 
-@test fn reads_under_limits_of_the_callers() -> Result[(), Error] {
+@test fn reads_under_limits_of_the_callers() -> ()! {
     let lim = Limits{ max_line: 20, max_headers: 2, max_body: 4 }
     let mut fits = fixed("PUT /x HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r\n\r\nbody", 5)
     let req = read_request_with(&fits, lim)? or panic("no request")
@@ -1022,7 +1022,7 @@ fn (u: Upper) handle(req: Request) -> Response {
     return response(200, strings.to_upper(req.body))
 }
 
-@test fn exchanges_and_serves_over_any_stream() -> Result[(), Error] {
+@test fn exchanges_and_serves_over_any_stream() -> ()! {
     let c = client()
     let script = Scripted{ answer: "HTTP/1.1 302 Found\r\nLocation: https://example.com/next\r\nContent-Length: 0\r\n\r\n", pos: 0, asked: "" }
     let mut req = request("POST", "http://example.com/start", "data")?

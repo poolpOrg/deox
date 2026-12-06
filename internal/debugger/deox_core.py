@@ -464,11 +464,6 @@ class DeoxFormatter(object):
 
     def opaque(self, v, d, depth):
         what = d.get("e")
-        if what == "strbuf":
-            sb = v.field("sb")
-            n = sb.field("len").to_int()
-            data = v.read(sb.field("data").to_int(), min(n, DEOX_MAX_STRING)) if n > 0 else b""
-            return "strbuf(" + deox_quote(data, n, self.ascii_only) + ")"
         if what == "List":
             return self.sequence(self.list_items(v), depth)
         if what == "Map":

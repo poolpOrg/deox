@@ -111,7 +111,7 @@ fn cases() -> List[Case] {
     return out
 }
 
-fn run_case(c: Case) -> Result[Solution, Error] {
+fn run_case(c: Case) -> Solution! {
     let o = options().tol(c.rtol, c.atol).dense_output()
     if c.name == "arenstorf" { return solve(arenstorf, 0.0, c.t1, c.y0[..], o) }
     if c.name == "lorenz" { return solve(lorenz, 0.0, c.t1, c.y0[..], o) }

@@ -40,7 +40,7 @@ pub fn stderr() -> File
 pub fn read_file(path: string) -> Result[string, io.Error]  // uses fs
 pub fn write_file(path: string, data: string) -> Result[(), io.Error]  // uses fs
 pub fn remove(path: string) -> Result[(), io.Error]  // uses fs
-pub fn env(name: string) -> Option[string]  // uses env
+pub fn env(name: string) -> string?  // uses env
 pub fn exit(code: int) -> never
 pub fn pid() -> int
 pub fn notify(sig: Signal) -> chan Signal  // uses process

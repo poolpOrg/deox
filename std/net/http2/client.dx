@@ -19,7 +19,7 @@ struct Call {
     refused: int
     // A call of open's: where the body goes once the head has gone
     // on reply, which headed says.
-    feed: Option[Feed]
+    feed: Feed?
     headed: bool
 }
 
@@ -29,7 +29,7 @@ struct Pending {
     pieces: Deque[string]
     over: bool
     trailers: http.Headers
-    err: Option[Error]
+    err: Error?
 }
 
 // A streamed body between the connection's task, which puts what
@@ -59,7 +59,7 @@ fn (f: Feed) put(piece: own string) {
 }
 
 // The end of the body: its trailers, or why it ended short.
-fn (f: Feed) end(outcome: own Result[http.Response, Error]) {
+fn (f: Feed) end(outcome: own http.Response!) {
     match own outcome {
         Ok(resp) => f.state.lock(fn(p) {
             p.over = true
@@ -86,7 +86,7 @@ fn (b: Back) wake() {
 
 // Hands a call its outcome: the reply, or the end of the body of one
 // whose head has gone.
-fn deliver(call: own Call, outcome: own Result[http.Response, Error]) {
+fn deliver(call: own Call, outcome: own http.Response!) {
     if call.headed {
         if let Some(f) = call.feed { f.end(outcome) }
         return
@@ -217,7 +217,7 @@ pub fn (cc: ClientConn) close() {
 /// as gRPC's keepalive asks. When stop receives or closes first, http's
 /// Cancelled; on a connection that is over, Closed, or Unprocessed
 /// when the PING never went.
-pub fn (cc: ClientConn) ping(stop: chan ()) -> Result[time.Duration, Error] {
+pub fn (cc: ClientConn) ping(stop: chan ()) -> time.Duration! {
     if cc.spent.load() == 2 { return Err(Unprocessed) }
     let n = cc.ping_seq.add(1)
     let mut sb = ""
@@ -264,7 +264,7 @@ fn cancelled() -> Error {
 /// Unprocessed says that the server did not act on the request,
 /// which may then be sent again on another connection: the
 /// connection was going away, or ended before the request was on it.
-pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Response, Error] {
+pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> http.Response! {
     return cc.call(req, stop, None, sync.atomic(0))
 }
 
@@ -274,16 +274,16 @@ pub fn (cc: ClientConn) send(req: http.Request, stop: chan ()) -> Result[http.Re
 /// is given back as the body is read, so a server sends no more than a
 /// window ahead of the reader, and the body is not held to max_body.
 /// Dropping the Body before its end resets the stream.
-pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> Result[(http.Response, Body), Error] {
+pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> (http.Response, Body)! {
     let feed = new_feed()
     let gone = sync.atomic(0)
     let head = cc.call(req, stop, Some(feed.copy()), gone.copy())?
     return Ok((head, new_body(Back{ nudge: cc.nudge.copy(), cancels: cc.cancels.copy() }, feed, gone, stop, chan ()(1))))
 }
 
-fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Option[Feed], gone: own sync.AtomicInt) -> Result[http.Response, Error] {
+fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Feed?, gone: own sync.AtomicInt) -> http.Response! {
     if cc.spent.load() != 0 { return Err(Unprocessed) }
-    let call = Call{ req: req.copy(), reply: chan Result[http.Response, Error](1), gone: gone.copy(), refused: 0, feed: feed, headed: false }
+    let call = Call{ req: req.copy(), reply: chan http.Response!(1), gone: gone.copy(), refused: 0, feed: feed, headed: false }
     let reply = call.reply.copy()
     select {
         cc.calls <- call => {
@@ -323,7 +323,7 @@ fn (cc: ClientConn) call(req: http.Request, stop: chan (), feed: own Option[Feed
 
 // The task of a client's connection, which takes the stream out of
 // slot.
-fn client_task[S: http.Stream](slot: mut Option[S], cc: ClientConn, cfg: Client) {
+fn client_task[S: http.Stream](slot: mut S?, cc: ClientConn, cfg: Client) {
     let mut s = slot.take() or return
     let settings = Server{ http: http.Server{ limits: cfg.limits.copy(), header_timeout: 0 as time.Duration, body_timeout: 0 as time.Duration, write_timeout: cfg.write_timeout }, limits: cfg.h2.copy() }
     let mut c = new_core(false, settings)
@@ -624,7 +624,7 @@ enum Step {
 /// connection, fails with the error that ended it; stop, receiving or
 /// closing while a read waits, with http's Cancelled, and the body is
 /// given up as a drop gives it up. A request's stop is the server's.
-pub fn (b: mut Body) next(max: size) -> Result[string, Error] {
+pub fn (b: mut Body) next(max: size) -> string! {
     if max == 0 { return Ok("") }
     loop {
         if b.pos < b.held.len() {

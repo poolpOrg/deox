@@ -35,7 +35,7 @@ fn pow_f64(b: f64, x: f64) -> f64 {
 /// functions by std/math. A symbol env has no value for, and i, which
 /// needs eval_c64, are errors; a real power or function of a value
 /// outside its domain is NaN.
-pub fn eval_f64(e: Expr, env: Map[string, f64]) -> Result[f64, Error] {
+pub fn eval_f64(e: Expr, env: Map[string, f64]) -> f64! {
     match e.node {
         Num(r)   => return Ok(r.to_f64())
         Sym(n)   => {
@@ -89,7 +89,7 @@ fn func_c64(f: Func, z: complex.Complex[f64]) -> complex.Complex[f64] {
 /// functions on their principal branches by std/math/complex, and on a
 /// cut along the real axis on the side SymPy takes. A symbol env has no
 /// value for is an error.
-pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -> Result[complex.Complex[f64], Error] {
+pub fn eval_c64(e: Expr, env: Map[string, complex.Complex[f64]]) -> complex.Complex[f64]! {
     match e.node {
         Num(r)   => return Ok(complex.of(r.to_f64(), 0.0))
         Sym(n)   => {

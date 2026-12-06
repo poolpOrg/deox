@@ -257,7 +257,7 @@ fn pair(a: Expr, b: Expr) -> List[Expr] {
 // ---------------------------------------------------------------------
 // Reading the nodes
 
-fn num_of(e: Expr) -> Option[rational.Rational] {
+fn num_of(e: Expr) -> rational.Rational? {
     return match e.node {
         Num(r) => Some(r.copy())
         _      => None
@@ -333,7 +333,7 @@ fn parts(e: Expr) -> List[Expr] {
 }
 
 /// The function of a function node.
-fn func_of(e: Expr) -> Option[Func] {
+fn func_of(e: Expr) -> Func? {
     return match e.node {
         Fn(f, _) => Some(f)
         _        => None
@@ -443,7 +443,7 @@ pub fn Expr.zero() -> Expr { return numi(0) }
 pub fn Expr.one() -> Expr { return numi(1) }
 
 /// A numeric literal, exactly: `x**2 + 1/3*x` holds a third.
-pub fn Expr.from_literal(lit: literal.Rational) -> Result[Expr, Error] {
+pub fn Expr.from_literal(lit: literal.Rational) -> Expr! {
     match rational.Rational.from_literal(lit) {
         Ok(r)  => return Ok(num(r))
         Err(e) => return Err(Literal(e.message()))
@@ -517,7 +517,7 @@ pub fn (a: Expr) mul(b: Expr) -> Expr { return make_mul(pair(a, b)[..]) }
 pub fn (a: Expr) neg() -> Expr { return neg(a) }
 
 /// a / b, or None when b is zero.
-pub fn (a: Expr) checked_div(b: Expr) -> Option[Expr] {
+pub fn (a: Expr) checked_div(b: Expr) -> Expr? {
     if is_numi(b, 0) { return None }
     return Some(make_mul(pair(a, make_pow(b, numi(-1)))[..]))
 }
