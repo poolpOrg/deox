@@ -141,7 +141,7 @@ fn offline() -> ()! {
     // or anywhere else.
     let most = gain * 2.0 * math.pi * 880.0 / rate as f64
     check(jump <= most * 1.001, f"a step of {jump} between two samples, above {most}: a click")
-    print("440 Hz, then 880 Hz from the same phase: the samples are a sine's")
+    println("440 Hz, then 880 Hz from the same phase: the samples are a sine's")
     // Two channels hold the same sample.
     let mut t = sine(audio.param(440.0))
     let stereo = audio.render_offline(&t, audio.config(rate, 2), 512)?
@@ -149,7 +149,7 @@ fn offline() -> ()! {
         check(stereo[2 * i] == stereo[2 * i + 1], f"frame {i}'s two channels differ")
         check(stereo[2 * i] == low[i], f"frame {i} in stereo is not the mono sample")
     }
-    print("stereo: both channels carry it")
+    println("stereo: both channels carry it")
     return Ok
 }
 
@@ -166,7 +166,7 @@ fn on_device(device: string, name: string) -> ()! {
     }
     let s = stream.stop()
     check(s.frames >= rate as u64, f"{name} took {s.frames} frames in five seconds, not a second's {rate}")
-    print(f"{name}: a second played")
+    println(f"{name}: a second played")
     return Ok
 }
 
@@ -178,9 +178,9 @@ fn selftest() -> ()! {
     } else if backend == "aaudio" {
         on_device("", "AAudio's default output")?
     } else if backend == "" {
-        print("no audio backend on this system: not played")
+        println("no audio backend on this system: not played")
     } else {
-        print(f"{backend}: not played, a machine that builds may have no output")
+        println(f"{backend}: not played, a machine that builds may have no output")
     }
     return Ok
 }

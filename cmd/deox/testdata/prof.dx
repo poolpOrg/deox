@@ -111,7 +111,7 @@ fn tasks(n: int) {
         for i in 0..4 {
             s += <-got or 0
         }
-        print(f"{a % 10} {b % 10} {d} {s}")
+        println(f"{a % 10} {b % 10} {d} {s}")
         sc.wait() or panic("tasks: a task failed")
     }
 }
@@ -140,7 +140,7 @@ fn blocked() {
         for i in 0..4 {
             s += <-got or 0
         }
-        print(f"{d} {s}")
+        println(f"{d} {s}")
         sc.wait() or panic("blocked: a task failed")
     }
 }
@@ -206,8 +206,8 @@ fn heap(path: string) {
     let kept = keep(4000)
     let t = churn(4000)
     match runtime.write_heap_profile(path) {
-        Ok(_)  => print(f"written {kept.len()} {t}")
-        Err(e) => print("heap profiling is off")
+        Ok(_)  => println(f"written {kept.len()} {t}")
+        Err(e) => println("heap profiling is off")
     }
 }
 
@@ -272,7 +272,7 @@ fn window(path: string, rounds: int) {
     match runtime.start_cpu_profile(path) {
         Ok(_)  => { }
         Err(e) => {
-            print("cannot start")
+            println("cannot start")
             return
         }
     }
@@ -283,10 +283,10 @@ fn window(path: string, rounds: int) {
     let a = work(rounds)
     match runtime.stop_cpu_profile() {
         Ok(_)  => { }
-        Err(e) => print("cannot stop")
+        Err(e) => println("cannot stop")
     }
     let b = after(rounds * 2000000)
-    print(f"{again} {a >= 0} {b >= 0}")
+    println(f"{again} {a >= 0} {b >= 0}")
 }
 
 fn main() {
@@ -294,13 +294,13 @@ fn main() {
     let mode = args.get(1) or ""
     let n = strings.parse_int(args.get(2) or "") or 100
     if mode == "hot" {
-        print(f"{work(n) >= 0}")
+        println(f"{work(n) >= 0}")
     } else if mode == "tasks" {
         tasks(n)
     } else if mode == "blocked" {
         blocked()
     } else if mode == "foreign" {
-        print(f"{sort_rounds(n) >= 0}")
+        println(f"{sort_rounds(n) >= 0}")
     } else if mode == "heap" {
         heap(args.get(2) or "")
     } else if mode == "deadlock" {

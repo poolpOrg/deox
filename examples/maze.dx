@@ -227,11 +227,11 @@ fn solve(w: int, h: int, seed: u64) {
     let goal = w * h - 1
     match astar(m, 0, goal) {
         Some((path, taken)) => {
-            print(draw(m, path))
+            println(draw(m, path))
             let steps = bfs(m, 0, goal) or 0
-            print(f"{w}x{h} seed {seed}: {path.len() - 1} steps, breadth-first says {steps}, A* took {taken} of {w * h} cells")
+            println(f"{w}x{h} seed {seed}: {path.len() - 1} steps, breadth-first says {steps}, A* took {taken} of {w * h} cells")
         }
-        None                => print(f"{w}x{h} seed {seed}: no way through")
+        None                => println(f"{w}x{h} seed {seed}: no way through")
     }
 }
 
