@@ -85,12 +85,12 @@ fn main() -> Result[(), gpu.Error] {
         let e = if d[k] > want[k] { d[k] - want[k] } else { want[k] - d[k] }
         if e > far { far = e }
     }
-    print(f"matmul {n}x{n} f32: Simd on the processor {simd} ms, {dev.name()} {dms} ms; farthest element {far}")
+    println(f"matmul {n}x{n} f32: Simd on the processor {simd} ms, {dev.name()} {dms} ms; farthest element {far}")
     if n <= 256 {
         let (h, hms) = on(gpu.cpu(), n, a, b)?
         let mut same = true
         for k in 0..n * n { if f32.to_bits(h[k]) != f32.to_bits(d[k]) { same = false } }
-        print(f"gpu.cpu() {hms} ms, the same as the device bit for bit: {same}")
+        println(f"gpu.cpu() {hms} ms, the same as the device bit for bit: {same}")
     }
     return Ok(())
 }

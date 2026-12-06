@@ -79,5 +79,5 @@ fn main() {
         tbf += (dot_bf16(abf[..], bbf[..]) * 4096.0) as i64
         t32 += (dot_f32(a32[..], b32[..]) * 4096.0) as i64
     }
-    print(f"dot {N} x {reps}: f16 {t16} bf16 {tbf} f32 {t32}")
+    println(f"dot {N} x {reps}: f16 {t16} bf16 {tbf} f32 {t32}")
 }

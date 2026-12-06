@@ -150,7 +150,7 @@ fn main() {
             let (re, im) = once(name, shape[..], inp)
             let mut line = key
             for k in [1, re.len() / 3, re.len() - 1] { line = line + f" {re[k]:.17g} {im[k]:.17g}" }
-            print(line)
+            println(line)
             continue
         }
         let mut iters = 0
@@ -163,6 +163,6 @@ fn main() {
             if dt < best { best = dt }
             iters += 1
         }
-        print(f"{key} {best:.6g}")
+        println(f"{key} {best:.6g}")
     }
 }

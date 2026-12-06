@@ -159,7 +159,7 @@ fn bound(name: string) -> f64 {
     for n in names {
         let w = worst.get(n) or 0.0
         let at = lines.get(n) or ""
-        print(f"{n}: {count.get(n) or 0} points, worst {w:.3} ulps at {at}")
+        println(f"{n}: {count.get(n) or 0} points, worst {w:.3} ulps at {at}")
         assert(w <= bound(n), f"{n}: {w} ulps over the bound {bound(n)}")
     }
 }

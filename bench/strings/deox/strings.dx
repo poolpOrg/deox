@@ -17,5 +17,5 @@ fn main() {
     for i in 0..100 {
         if strings.contains(upper, f";{n - 1 - i};") { hits += 1 }
     }
-    print(f"{text.len()} {parts.len()} {total} {joined.len()} {upper.len()} {hits}")
+    println(f"{text.len()} {parts.len()} {total} {joined.len()} {upper.len()} {hits}")
 }

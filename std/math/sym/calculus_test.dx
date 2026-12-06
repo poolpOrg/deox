@@ -128,7 +128,7 @@ fn ulps(got: f64, want: f64) -> f64 {
         let want = parse(fs[1]) or panic(f"{fs[1]}: does not parse")
         if de != want || de.format() != fs[1] {
             bad += 1
-            if bad <= 15 { print(f"diff {fs[0]}: {de.format()}, SymPy's {fs[1]}") }
+            if bad <= 15 { println(f"diff {fs[0]}: {de.format()}, SymPy's {fs[1]}") }
         }
         if fs[5] != "-" {
             let k = (strings.parse_int(fs[5][..1]) or panic("k")) as u32
@@ -136,14 +136,14 @@ fn ulps(got: f64, want: f64) -> f64 {
             let dk = diff_n(e, symbol("x"), k)
             if dk.format() != want_k || dk != (parse(want_k) or panic(f"{want_k}: does not parse")) {
                 bad += 1
-                if bad <= 15 { print(f"diff {k} {fs[0]}: {dk.format()}, SymPy's {want_k}") }
+                if bad <= 15 { println(f"diff {k} {fs[0]}: {dk.format()}, SymPy's {want_k}") }
             }
         }
         if fs[2] != "-" {
             let s = subs(e, swap())
             if s.format() != fs[2] {
                 bad += 1
-                if bad <= 15 { print(f"subs {fs[0]}: {s.format()}, SymPy's {fs[2]}") }
+                if bad <= 15 { println(f"subs {fs[0]}: {s.format()}, SymPy's {fs[2]}") }
             }
         }
         for k in 0..(2 as int) {
@@ -159,7 +159,7 @@ fn ulps(got: f64, want: f64) -> f64 {
                 let err = complex.abs(got - want)
                 if err > 1e-12 * (1.0 + complex.abs(want)) {
                     over += 1
-                    if over <= 10 { print(f"complex value {ex.format()}: {got.re} {got.im}, SymPy's {v}") }
+                    if over <= 10 { println(f"complex value {ex.format()}: {got.re} {got.im}, SymPy's {v}") }
                 }
                 continue
             }
@@ -172,7 +172,7 @@ fn ulps(got: f64, want: f64) -> f64 {
                 let c = eval_c64(ex, cpoint()) or panic("eval_c64")
                 if complex.abs(c - complex.of(want, 0.0)) > 1e-12 * (1.0 + math.abs(want)) {
                     over += 1
-                    if over <= 10 { print(f"value {ex.format()} through C: {c.re} {c.im}, SymPy's {v}") }
+                    if over <= 10 { println(f"value {ex.format()} through C: {c.re} {c.im}, SymPy's {v}") }
                 }
                 continue
             }
@@ -182,18 +182,18 @@ fn ulps(got: f64, want: f64) -> f64 {
             let slack = b + 2.0 * math.abs(want) * unit_roundoff
             if !(math.abs(got - want) <= slack) {
                 over += 1
-                if over <= 10 { print(f"value {ex.format()}: {got}, SymPy's {v}, beyond the bound {b}") }
+                if over <= 10 { println(f"value {ex.format()}: {got}, SymPy's {v}, beyond the bound {b}") }
             }
             if ulps(got, want) <= 4.0 { within += 1 }
             let free = lambdify(ex, ["x", "y", "z"])
             let lv = free([0.75, -1.25, 2.5])
             if !(lv == got || (lv != lv && got != got)) {
                 over += 1
-                if over <= 10 { print(f"lambdify {ex.format()}: {lv}, eval_f64 {got}") }
+                if over <= 10 { println(f"lambdify {ex.format()}: {lv}, eval_f64 {got}") }
             }
         }
     }
-    print(f"{evals} values: {complexes} complex, {through} real through C, and {within} of the other {evals - complexes - through} within 4 ulps")
+    println(f"{evals} values: {complexes} complex, {through} real through C, and {within} of the other {evals - complexes - through} within 4 ulps")
     assert(bad == 0, f"{bad} cases differ from SymPy's")
     assert(over == 0, f"{over} values beyond their bound")
 }

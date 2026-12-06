@@ -12,8 +12,8 @@
 //   let mut conn = websocket.dial("ws://127.0.0.1:8080/chat", websocket.options())?
 //   conn.write_text("hello")?
 //   match conn.read()? {
-//       Text(s)   => print(s)
-//       Binary(b) => print(f"{b.len()} bytes")
+//       Text(s)   => println(s)
+//       Binary(b) => println(f"{b.len()} bytes")
 //   }
 //   conn.close(websocket.normal, "")?
 //

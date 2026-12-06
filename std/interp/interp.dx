@@ -4,7 +4,7 @@
 // or over numbers with units (docs/numerics.md).
 //
 //   let s = interp.cubic(xs[..], ys[..])?
-//   print(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
+//   println(f"{s.at(0.5)}, slope {s.deriv(0.5)}, area {s.integral(0.0, 1.0)}")
 //
 // The interpolants are SciPy's: CubicSpline, its tridiagonal system
 // solved by LAPACK's dgtsv as SciPy's solve_banded calls it, and

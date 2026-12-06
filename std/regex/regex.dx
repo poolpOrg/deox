@@ -19,7 +19,7 @@
 //
 //   let re = regex.compile(r"(\w+)@(\w+)\.com")?
 //   re.is_match(line)
-//   if let Some(m) = re.find(line) { print(m.text(line)) }
+//   if let Some(m) = re.find(line) { println(m.text(line)) }
 //
 // Where no thread is in flight, the machine skips to where a match can
 // start: the next occurrence of the bytes every match begins with, or
