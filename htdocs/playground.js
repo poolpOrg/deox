@@ -18,6 +18,7 @@ const src = $("src"), out = $("out"), status = $("status"), args = $("args"), st
 const select = $("example"), runButton = $("run"), fmtButton = $("fmt"), shareButton = $("share");
 const filesBox = $("files"), filesSummary = $("files-summary");
 const testsArea = $("tests"), testTabs = $("test-tabs"), srcTab = $("src-name");
+const inputs = $("inputs"), inputsToggle = $("inputs-toggle");
 
 let examples = [];
 let host = null;
@@ -72,6 +73,21 @@ function setExercise(ex) {
   }
   showTab(-1);
   try { localStorage.setItem("playground.exercise", exercise ? JSON.stringify(exercise) : ""); } catch {}
+}
+
+// ---- the inputs drawer: arguments, standard input and files ----
+
+// The button says how many inputs the program is given, so that an
+// example's arguments and files are not a surprise behind a closed drawer.
+function markInputs() {
+  const n = (args.value.trim() ? 1 : 0) + (stdin.value ? 1 : 0) + files.size;
+  inputsToggle.textContent = n ? `Inputs (${n})` : "Inputs";
+}
+
+function showInputs(open) {
+  inputs.hidden = !open;
+  inputsToggle.setAttribute("aria-expanded", String(open));
+  if (open) $("inputs-close").focus(); else inputsToggle.focus();
 }
 
 function applyPreset(e) {
@@ -222,6 +238,7 @@ function renderFiles() {
     filesBox.append(row);
   }
   filesSummary.textContent = files.size === 0 ? "Files (none)" : `Files (${files.size})`;
+  markInputs();
 }
 
 function addFile() {
@@ -230,6 +247,7 @@ function addFile() {
   files.set(name, { text: "" });
   renderFiles();
   $("files-panel").open = true;
+  if (inputs.hidden) showInputs(true);
   const inputs = filesBox.querySelectorAll("input");
   inputs[inputs.length - 1].focus();
 }
@@ -358,8 +376,8 @@ async function run() {
     const ms = Math.round(performance.now() - t0);
     const wrote = takeFiles(r.files || {});
     const parts = [`compiled in ${c.ms} ms${c.cached ? " (cached)" : ""}`, `ran in ${ms} ms`, `exited with status ${r.code}`];
-    if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see the files panel`);
-    if (!r.jspi) parts.push("this browser cannot suspend WebAssembly: a sleep waits in a loop, and fetch fails");
+    if (wrote) parts.push(`wrote ${wrote} file${wrote > 1 ? "s" : ""}: see Inputs`);
+    if (!r.jspi) parts.push("no JSPI in this browser (Inputs, About)");
     say(parts.join(", "), r.code !== 0);
   } catch (e) {
     append(String(e.message || e) + "\n", "err");
@@ -414,6 +432,10 @@ runButton.addEventListener("click", run);
 fmtButton.addEventListener("click", format);
 shareButton.addEventListener("click", share);
 $("add-file").addEventListener("click", addFile);
+inputsToggle.addEventListener("click", () => showInputs(inputs.hidden));
+$("inputs-close").addEventListener("click", () => showInputs(false));
+args.addEventListener("input", markInputs);
+stdin.addEventListener("input", markInputs);
 srcTab.addEventListener("click", () => showTab(-1));
 select.addEventListener("change", async () => {
   if (!select.value) { setExercise(null); return; }
@@ -433,7 +455,9 @@ src.addEventListener("keydown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+  if (e.key === "Escape" && !inputs.hidden) showInputs(false);
 });
 
 await loadExamples();
 await initialSource();
+markInputs();
