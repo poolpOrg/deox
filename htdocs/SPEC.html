@@ -1889,14 +1889,9 @@ in one piece: lines printed by different tasks do not interleave, and
 nothing is buffered. <code>print(s)</code> writes <code>s</code> alone, so that two calls
 write on one line. <code>eprintln(s)</code> and <code>eprint(s)</code> are the same pair for
 standard error.</p>
-<p>Implementation status: <code>print</code> and <code>eprint</code> still add the newline, as
-they did before <code>println</code> and <code>eprintln</code> existed, so that the programs
-written with them keep their output while they move to the new names
-(#899). They stop when the programs have. New code writes <code>println</code>
-and <code>eprintln</code> for a line.</p>
 <p><code>println(s, to: w)</code> and <code>print(s, to: w)</code> write to <code>w</code> instead, by one
-call of its <code>write</code>, with <code>s</code> and the newline as one string for
-<code>println</code>. The destination is anything with a method <code>write(data:
+call of its <code>write</code>: with <code>s</code> and the newline as one string for
+<code>println</code>, with <code>s</code> alone for <code>print</code>. The destination is anything with a method <code>write(data:
 string)</code> that returns a <code>Result</code>, which is what an <code>io.Writer</code> has:
 <code>os.stderr()</code> and <code>os.stdout()</code>, a file, a socket, a buffer, a type of
 the program's own.</p>

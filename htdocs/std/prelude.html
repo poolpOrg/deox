@@ -315,19 +315,17 @@ println(&#34;a line of the report&#34;, to: &amp;buffer)</code></pre>
 program that must know calls write itself and reads its result.</p>
 <h3 id="print"><a href="#print">fn print</a></h3>
 <pre>pub fn print(s: string)</pre>
-<p>Writes s to standard output, or to the destination named to, as
-println does. For now it adds a newline too, as it always has; it
-will stop (#899), and print(&#34;a&#34;) then print(&#34;b&#34;) will write ab.
-Write println where the newline is wanted.</p>
+<p>Writes s to standard output, or to the destination named to, with
+nothing after it: print(&#34;a&#34;) then print(&#34;b&#34;) writes ab. println
+writes a line.</p>
 <h3 id="eprintln"><a href="#eprintln">fn eprintln</a></h3>
 <pre>pub fn eprintln(s: string)</pre>
 <p>Writes s and a newline to standard error, at once and whole, as
 println does to standard output.</p>
 <h3 id="eprint"><a href="#eprint">fn eprint</a></h3>
 <pre>pub fn eprint(s: string)</pre>
-<p>Writes s to standard error. For now it adds a newline too, as it
-always has; it will stop when print does (#899). Write eprintln
-where the newline is wanted.</p>
+<p>Writes s to standard error, with nothing after it. eprintln writes
+a line.</p>
 <h3 id="assert"><a href="#assert">fn assert</a></h3>
 <pre>@noalloc @noblock
 pub fn assert(cond: bool, msg: string = &#34;assertion failed&#34;)</pre>

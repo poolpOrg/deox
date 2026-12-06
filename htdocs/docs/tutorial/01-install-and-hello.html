@@ -64,10 +64,8 @@ go build -o deox ./cmd/deox</pre>
 <pre class="code">deox build -o hello hello.dx
 ./hello</pre>
 <pre class="code">hello, world</pre>
-<p><code>println</code> writes a line: its text and a newline. There is a <code>print</code>
-too, which today does the same; it is about to stop adding the newline
-(#899), so that <code>print("a")</code> then <code>print("b")</code> writes <code>ab</code>. This
-tutorial writes <code>println</code> for a line.</p>
+<p><code>println</code> writes a line: its text and a newline. <code>print</code> writes the
+text alone, so that <code>print("a")</code> then <code>print("b")</code> writes <code>ab</code>.</p>
 <p><code>deox build</code> writes a native executable. The first build takes a few
 seconds, because the runtime and the standard packages you import are
 compiled once and cached under <code>~/.cache/deox</code>; after that a small
