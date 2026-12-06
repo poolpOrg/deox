@@ -611,7 +611,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 		}
 		if lhs.arenaMut != "" {
 			if !lhs.arenaWhole {
-				c.errorf(s.At, "cannot assign to a part of %s, a mut field of what an arena made: an assignment replaces the field whole. Copy it into a variable, change that, and assign it back (docs/arenas.md)", lhs.arenaMut)
+				c.chapterf(chapterArenas, s.At, "cannot assign to a part of %s, a mut field of what an arena made: an assignment replaces the field whole. Copy it into a variable, change that, and assign it back", lhs.arenaMut)
 				c.expr(s.RHS, nil)
 				return
 			}
@@ -622,7 +622,7 @@ func (c *Checker) assignStmt(s *ast.AssignStmt) {
 			c.errorf(s.At, "cannot assign to this expression; the target must be a variable, field, or element")
 		} else if !lhs.mutable {
 			if sel := c.arenaSelection(s.LHS); sel != nil {
-				c.errorf(s.At, "cannot assign to %s: a value an arena made is changed only in its mut fields, and %s is not one. Declare it mut %s: %s in %s, if it is a borrow or a plain value (docs/arenas.md)", sel.Field.Name, sel.Field.Name, sel.Field.Name, sel.Field.Type, types.ArenaPtr(sel.Recv).Elem)
+				c.chapterf(chapterArenas, s.At, "cannot assign to %s: a value an arena made is changed only in its mut fields, and %s is not one. Declare it mut %s: %s in %s, if it is a borrow or a plain value", sel.Field.Name, sel.Field.Name, sel.Field.Name, sel.Field.Type, types.ArenaPtr(sel.Recv).Elem)
 			} else if lhs.v != nil {
 				c.fixf(s.At, c.mutFix(lhs.v), "cannot assign through %s: it is immutable; declare it with let mut", lhs.v.Name())
 			} else {
@@ -868,7 +868,7 @@ func (c *Checker) checkReturnOwnership(op *operand, pos token.Pos) {
 				if c.fn.fn != nil {
 					fname = c.fn.fn.Name()
 				}
-				c.errorf(pos, "a borrowed result must derive from what %s was given of arenas, and this derives from %s; an arena made in a function is released when the function ends", fname, from)
+				c.chapterf(chapterArenas, pos, "a borrowed result must derive from what %s was given of arenas, and this derives from %s; an arena made in a function is released when the function ends", fname, from)
 				return
 			}
 		}
