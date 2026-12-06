@@ -30,9 +30,7 @@ fn (r: mut Rng) next() -> u64 {
 }
 
 // between is a number from lo to hi, both included.
-fn (r: mut Rng) between(lo: int, hi: int) -> int {
-    return lo + (r.next() % (hi - lo + 1) as u64) as int
-}
+fn (r: mut Rng) between(lo: int, hi: int) -> int => lo + (r.next() % (hi - lo + 1) as u64) as int
 
 struct Customer {
     id: int
@@ -177,7 +175,7 @@ fn (s: mut Shop) finish(till: int, c: own Customer, took: time.Duration) {
     s.log(f"customer {c.id} pays {money(paid)} at till {till + 1} and leaves")
     match s.tills[till].line.pop_front() {
         Some(next) => s.serve(till, next)
-        None       => { s.tills[till].busy = false }
+        None       => s.tills[till].busy = false
     }
 }
 
@@ -192,9 +190,7 @@ fn (s: mut Shop) run() {
     }
 }
 
-fn money(pence: int) -> string {
-    return f"{pence / 100}.{pence % 100:02}"
-}
+fn money(pence: int) -> string => f"{pence / 100}.{pence % 100:02}"
 
 // histogram draws one bar per band of waiting time, the longest bar
 // forty wide.

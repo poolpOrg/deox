@@ -698,14 +698,27 @@ func (p *Parser) parseFunc(pos token.Pos, attrs []*ast.Attr, pub bool, inInterfa
 		if p.is(token.LBRACE) {
 			d.Body = p.parseBlock()
 		} else {
+			// What a match arm takes: an expression, or one assignment
+			// or send, which a function with no result may be.
 			old := p.exprLevel
 			p.exprLevel = 0
+			at := p.tok.Pos
 			x := p.parseExpr()
-			p.exprLevel = old
-			var st ast.Stmt = &ast.ExprStmt{X: x}
-			if d.Result != nil {
+			var st ast.Stmt
+			switch {
+			case p.tok.Kind.IsAssignOp():
+				op := p.tok.Kind
+				p.next()
+				st = &ast.AssignStmt{At: at, Op: op, LHS: x, RHS: p.parseExpr()}
+			case p.is(token.LARROW):
+				p.next()
+				st = &ast.SendStmt{At: at, Chan: x, Value: p.parseExpr()}
+			case d.Result != nil:
 				st = &ast.ReturnStmt{At: x.Pos(), Value: x}
+			default:
+				st = &ast.ExprStmt{X: x}
 			}
+			p.exprLevel = old
 			d.Body = &ast.Block{At: d.Arrow, Stmts: []ast.Stmt{st}, End: p.prev}
 		}
 	}

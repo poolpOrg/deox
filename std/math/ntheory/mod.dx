@@ -21,9 +21,7 @@ pub enum Error {
 }
 
 /// The error as a sentence.
-pub fn (e: Error) message() -> string {
-    return "ntheory: not an integer"
-}
+pub fn (e: Error) message() -> string => "ntheory: not an integer"
 
 fn check(m: u64) {
     if m < 2 { panic(f"ntheory: the modulus {m} is below 2") }
@@ -78,13 +76,13 @@ pub fn Mod[M].one() -> Mod[M] {
 }
 
 /// The residue, from 0 up to M.
-pub fn (a: Mod[M]) value() -> u64 { return a.v }
+pub fn (a: Mod[M]) value() -> u64 => a.v
 
 /// The modulus, M.
-pub fn (a: Mod[M]) modulus() -> u64 { return M }
+pub fn (a: Mod[M]) modulus() -> u64 => M
 
 /// The residue in decimal, "3".
-pub fn (a: Mod[M]) format() -> string { return f"{a.v}" }
+pub fn (a: Mod[M]) format() -> string => f"{a.v}"
 
 /// a + b modulo M.
 pub fn (a: Mod[M]) add(b: Mod[M]) -> Mod[M] {
@@ -107,9 +105,7 @@ pub fn (a: Mod[M]) neg() -> Mod[M] {
 }
 
 /// a * b modulo M.
-pub fn (a: Mod[M]) mul(b: Mod[M]) -> Mod[M] {
-    return Mod[M]{ v: mulmod(a.v, b.v, M) }
-}
+pub fn (a: Mod[M]) mul(b: Mod[M]) -> Mod[M] => Mod[M]{ v: mulmod(a.v, b.v, M) }
 
 /// The inverse of a: b with `a * b == 1`, by the extended Euclidean
 /// algorithm. None when a and M share a factor, which for a prime M
@@ -133,9 +129,7 @@ pub fn (a: Mod[M]) div(b: Mod[M]) -> Mod[M] {
 }
 
 /// a to the power e, by squaring. `x ** 0` is 1.
-pub fn (a: Mod[M]) pow(e: u64) -> Mod[M] {
-    return Mod[M]{ v: powmod(a.v, e, M) }
-}
+pub fn (a: Mod[M]) pow(e: u64) -> Mod[M] => Mod[M]{ v: powmod(a.v, e, M) }
 
 /// a to the power e, a negative e taking the inverse first. None when
 /// e is negative and a has no inverse.
@@ -149,9 +143,7 @@ pub fn (a: Mod[M]) powi(e: i64) -> Mod[M]? {
 // Word arithmetic, with the modulus an argument: what Mod[M] uses, and
 // the number theory below for moduli chosen while the program runs.
 
-fn mulmod(a: u64, b: u64, m: u64) -> u64 {
-    return ((a as u128 * b as u128) % m as u128) as u64
-}
+fn mulmod(a: u64, b: u64, m: u64) -> u64 => ((a as u128 * b as u128) % m as u128) as u64
 
 fn powmod(a: u64, e: u64, m: u64) -> u64 {
     let mut r = 1 % m

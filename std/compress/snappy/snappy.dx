@@ -39,9 +39,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! {
-    return Err(Corrupt(at: at, why: why.copy()))
-}
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
 
 // The varint at the start of data and the bytes it takes.
 fn preamble(data: string) -> (u64, int)! {
@@ -66,9 +64,7 @@ pub fn decoded_len(data: string) -> int! {
 }
 
 /// The data a block holds, at most default_max_output bytes of it.
-pub fn decode(data: string) -> string! {
-    return decode_max(data, default_max_output)
-}
+pub fn decode(data: string) -> string! => decode_max(data, default_max_output)
 
 /// The data a block holds; TooLarge, before anything is allocated,
 /// when the block states more than max bytes.
@@ -238,6 +234,4 @@ pub fn encode(data: string) -> string {
 }
 
 /// The most bytes encode makes of n: the reference's bound.
-pub fn max_encoded_len(n: int) -> int {
-    return 32 + n + n / 6
-}
+pub fn max_encoded_len(n: int) -> int => 32 + n + n / 6

@@ -62,9 +62,7 @@ pub struct Header {
 /// A header with nothing in it, which is what compress writes: no
 /// name, no time, an unknown system, so the same input always gives
 /// the same file.
-pub fn header() -> Header {
-    return Header{ name: "", comment: "", extra: "", mtime: 0, os: 255 }
-}
+pub fn header() -> Header => Header{ name: "", comment: "", extra: "", mtime: 0, os: 255 }
 
 let flag_hcrc: u8 = 2
 let flag_extra: u8 = 4
@@ -365,15 +363,11 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Why the last read failed; empty when none has.
-pub fn (r: Reader[R]) failure() -> string {
-    return r.why.copy()
-}
+pub fn (r: Reader[R]) failure() -> string => r.why.copy()
 
 /// The header of the member being read: the first one, once a read
 /// has returned anything.
-pub fn (r: Reader[R]) header() -> Header {
-    return r.head.copy()
-}
+pub fn (r: Reader[R]) header() -> Header => r.head.copy()
 
 /// A gzip file written through an io.Writer, compressed as it is
 /// written. close() ends the file; dropping the Writer closes it too,

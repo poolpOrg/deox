@@ -30,7 +30,7 @@ fn main() {
     let mut removed = 0
     for k in 0..1000 {
         match big.remove(k * 3) {
-            Some(_) => { removed += 1 }
+            Some(_) => removed += 1
             None    => { }
         }
     }

@@ -7,7 +7,7 @@ type Celsius = f64
 
 type Kelvin = f64
 
-fn (k: Kelvin) format() -> string { return f"{k as f64}K" }
+fn (k: Kelvin) format() -> string => f"{k as f64}K"
 
 fn show[T: numeric](xs: []T) -> string {
     let mut s = ""
@@ -43,7 +43,7 @@ fn (g: Grid[T]) row_sum(i: int) -> T {
     return acc
 }
 
-fn send_sum[T: numeric](xs: List[T], out: chan T) { out <- sum(xs) }
+fn send_sum[T: numeric](xs: List[T], out: chan T) => out <- sum(xs)
 
 fn sum_in_task[T: numeric](xs: own List[T]) -> T {
     let out = chan T(1)

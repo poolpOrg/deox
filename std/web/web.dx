@@ -22,9 +22,7 @@ pub struct Response {
 }
 
 /// Fetches url with GET.
-pub fn get(url: string) -> Result[Response, io.Error] {
-    return request("GET", url, "", "")
-}
+pub fn get(url: string) -> Result[Response, io.Error] => request("GET", url, "", "")
 
 /// Sends body to url with POST, as content_type: "application/json".
 pub fn post(url: string, content_type: string, body: string) -> Result[Response, io.Error] {

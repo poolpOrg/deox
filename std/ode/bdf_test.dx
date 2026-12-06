@@ -14,9 +14,7 @@ import "strings"
 let bn: int = 500
 let balpha = 0.02
 
-fn bk() -> f64 {
-    return balpha * ((bn + 1) * (bn + 1)) as f64
-}
+fn bk() -> f64 => balpha * ((bn + 1) * (bn + 1)) as f64
 
 // u at 2i, v at 2i + 1; u = 1 and v = 3 past both ends.
 fn bruss(t: f64, y: []f64, dy: mut []f64) {
@@ -138,9 +136,7 @@ struct BdfCase {
     lines: List[List[f64]]
 }
 
-fn bnum(s: string) -> f64 {
-    return strings.parse_float(s) or panic(f"bdf.txt: not a number: {s}")
-}
+fn bnum(s: string) -> f64 => strings.parse_float(s) or panic(f"bdf.txt: not a number: {s}")
 
 fn bdf_cases() -> List[BdfCase] {
     let mut out = [BdfCase][]

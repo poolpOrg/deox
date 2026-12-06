@@ -4,9 +4,7 @@ struct Conn {
     name: string
 }
 
-fn (c: own Conn) drop() {
-    print(f"closed {c.name}")
-}
+fn (c: own Conn) drop() => print(f"closed {c.name}")
 
 fn main() {
     let conn = Conn{ name: "db" }

@@ -267,13 +267,13 @@ pub fn (s: Series) coeff(k: int) -> Expr {
 }
 
 /// The power of the O term.
-pub fn (s: Series) order() -> int { return s.order }
+pub fn (s: Series) order() -> int => s.order
 
 /// The lowest power with a coefficient that is not zero, the order when
 /// there is none.
-pub fn (s: Series) low() -> int { return if s.cs.len() == 0 { s.order } else { s.low } }
+pub fn (s: Series) low() -> int => if s.cs.len() == 0 { s.order } else { s.low }
 
-fn shift(s: Series) -> Expr { return if is_numi(s.at, 0) { s.x.copy() } else { add2(s.x, neg(s.at)) } }
+fn shift(s: Series) -> Expr => if is_numi(s.at, 0) { s.x.copy() } else { add2(s.x, neg(s.at)) }
 
 /// The series without its O term, as an expression.
 pub fn (s: Series) polynomial() -> Expr {

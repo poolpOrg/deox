@@ -24,9 +24,7 @@ fn wide8_32(a: [64]u8) -> Simd[u8, 32] {
     return v
 }
 
-fn wide8_64(a: [64]u8) -> Simd[u8, 64] {
-    return a as Simd[u8, 64]
-}
+fn wide8_64(a: [64]u8) -> Simd[u8, 64] => a as Simd[u8, 64]
 
 fn noise64(seed: u64) -> [8]u64 {
     let mut out = [8]u64{}
@@ -38,9 +36,7 @@ fn noise64(seed: u64) -> [8]u64 {
     return out
 }
 
-fn part64(a: [8]u64, p: int) -> Simd[u64, 2] {
-    return [a[2 * p], a[2 * p + 1]]
-}
+fn part64(a: [8]u64, p: int) -> Simd[u64, 2] => [a[2 * p], a[2 * p + 1]]
 
 @cpu("aes", "vaes") fn vaes256_holds() {
     for t in 0 as u64..16 {

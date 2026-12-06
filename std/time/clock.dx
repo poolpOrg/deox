@@ -11,32 +11,22 @@
 @builtin fn sleep_ns(ns: int)
 
 /// The time since a reading of now().
-pub fn since(start: int) -> Duration {
-    return (now() - start) as Duration
-}
+pub fn since(start: int) -> Duration => (now() - start) as Duration
 
 /// Seconds since the Unix epoch.
-pub fn unix() -> int {
-    return unix_nanos() / 1000000000
-}
+pub fn unix() -> int => unix_nanos() / 1000000000
 
 /// Parks the task for d; other tasks keep running.
-pub fn sleep(d: Duration) {
-    sleep_ns(d as int)
-}
+pub fn sleep(d: Duration) => sleep_ns(d as int)
 
 /// Seconds east of UTC in the local zone at the Unix time secs.
 @builtin fn local_offset(unix: int) -> int
 
 /// The date at Unix time secs in the local zone.
-pub fn local(secs: int) -> Date {
-    return at(secs, local_offset(secs))
-}
+pub fn local(secs: int) -> Date => at(secs, local_offset(secs))
 
 /// The current date and time in UTC, to the nanosecond.
-pub fn now_utc() -> Date {
-    return from_unix_nanos(unix_nanos())
-}
+pub fn now_utc() -> Date => from_unix_nanos(unix_nanos())
 
 /// The current date and time in the system's local zone, with that
 /// zone's offset at this moment.

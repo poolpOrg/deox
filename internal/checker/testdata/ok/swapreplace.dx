@@ -5,9 +5,9 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() { print(f"drop {n.name}") }
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
-fn noisy(n: int) -> Noisy { return Noisy{ name: f"noisy-{n}" } }
+fn noisy(n: int) -> Noisy => Noisy{ name: f"noisy-{n}" }
 
 struct Conn {
     buf: string
@@ -24,9 +24,7 @@ fn conn(k: int) -> Conn {
     return Conn{ buf: buf, current: Some(noisy(k)), next: None, left: noisy(k + 1), right: noisy(k + 2), hits: k }
 }
 
-fn (c: mut Conn) flush() -> string {
-    return replace(&c.buf, "")
-}
+fn (c: mut Conn) flush() -> string => replace(&c.buf, "")
 
 fn main() {
     let mut a = 1

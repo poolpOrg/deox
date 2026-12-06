@@ -18,6 +18,4 @@ fn list(xs: []int) -> List[int] {
     assert(waited.millis() < 1500, f"returns at the deadline, not after {waited.millis()} ms")
 }
 
-@test fn nothing_to_wait_for() {
-    assert(first_done([int][], 20).is_none(), "no tasks")
-}
+@test fn nothing_to_wait_for() => assert(first_done([int][], 20).is_none(), "no tasks")

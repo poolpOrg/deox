@@ -15,9 +15,7 @@ fn add(
     return a + b
 }
 
-fn first[T: copyable, U](a: T, b: U) -> T {
-    return a.copy()
-}
+fn first[T: copyable, U](a: T, b: U) -> T => a.copy()
 
 fn main() {
     let xs = [

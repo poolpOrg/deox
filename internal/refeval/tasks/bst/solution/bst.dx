@@ -9,9 +9,9 @@ pub struct Tree {
     count: int
 }
 
-pub fn Tree.new() -> Tree { return Tree{ root: None, count: 0 } }
+pub fn Tree.new() -> Tree => Tree{ root: None, count: 0 }
 
-fn leaf(k: int) -> Option[ref mut Node] { return Some(ref mut Node{ key: k, left: None, right: None }) }
+fn leaf(k: int) -> Option[ref mut Node] => Some(ref mut Node{ key: k, left: None, right: None })
 
 pub fn (t: mut Tree) insert(k: int) -> bool {
     let mut cur = match t.root {
@@ -45,7 +45,7 @@ pub fn (t: Tree) contains(k: int) -> bool {
     }
 }
 
-pub fn (t: Tree) len() -> int { return t.count }
+pub fn (t: Tree) len() -> int => t.count
 
 fn height_of(n: Option[ref mut Node]) -> int {
     return match n {
@@ -58,7 +58,7 @@ fn height_of(n: Option[ref mut Node]) -> int {
     }
 }
 
-pub fn (t: Tree) height() -> int { return height_of(t.root.copy()) }
+pub fn (t: Tree) height() -> int => height_of(t.root.copy())
 
 fn walk(n: Option[ref mut Node], out: mut List[int]) {
     if let Some(x) = n {

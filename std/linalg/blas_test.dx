@@ -6,9 +6,7 @@ import "math"
 import "tensor"
 import "linalg/blas"
 
-@test fn this_build_calls_lapack() {
-    assert(blas.linked(), "a build with -with blas")
-}
+@test fn this_build_calls_lapack() => assert(blas.linked(), "a build with -with blas")
 
 @test fn lapack_solve_against_the_deoxlang_lu() {
     let n: int = 9

@@ -50,9 +50,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! {
-    return Err(Corrupt(at: at, why: why.copy()))
-}
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
 
 /// What a column's values are.
 pub enum Kind {
@@ -324,14 +322,10 @@ fn kind_of(r: Rec, physical: i64, name: string) -> Kind! {
 }
 
 /// The number of rows.
-pub fn (f: File[R]) num_rows() -> i64 {
-    return f.rows
-}
+pub fn (f: File[R]) num_rows() -> i64 => f.rows
 
 /// The columns, in the schema's order.
-pub fn (f: File[R]) columns() -> borrow List[Column] {
-    return f.cols
-}
+pub fn (f: File[R]) columns() -> borrow List[Column] => f.cols
 
 fn (f: File[R]) names() -> string {
     let mut ns = [string][]

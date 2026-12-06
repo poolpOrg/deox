@@ -118,9 +118,7 @@ pub struct Server {
 }
 
 /// The settings serve uses: http.server() and limits().
-pub fn server() -> Server {
-    return Server{ http: http.server(), limits: limits() }
-}
+pub fn server() -> Server => Server{ http: http.server(), limits: limits() }
 
 /// How a client's connection reads and how long it waits.
 pub struct Client {

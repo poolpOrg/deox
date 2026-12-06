@@ -8,9 +8,7 @@ struct Shop {
     tills: List[Till]
 }
 
-fn (s: mut Shop) join(n: int) {
-    s.tills[0].line.push(n)
-}
+fn (s: mut Shop) join(n: int) => s.tills[0].line.push(n)
 
 fn main() {
     let mut tills = [Till][]

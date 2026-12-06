@@ -2,7 +2,7 @@
 // declares it: the fields move out and the destructor does not run.
 struct Sink { name: string, lines: List[string] }
 
-fn (s: own Sink) drop() { print(f"drop sink {s.name} with {s.lines.len()}") }
+fn (s: own Sink) drop() => print(f"drop sink {s.name} with {s.lines.len()}")
 
 struct Writer {
     sink: Sink
@@ -15,7 +15,7 @@ fn writer(sink: own Sink, label: string) -> Writer {
     return Writer{ sink: sink, pending: "", label: label.copy(), closed: false }
 }
 
-fn (w: mut Writer) write(s: string) { w.pending.push(s) }
+fn (w: mut Writer) write(s: string) => w.pending.push(s)
 
 fn (w: mut Writer) flush() {
     if w.pending.len() > 0 {

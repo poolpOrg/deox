@@ -120,9 +120,7 @@ fn child_env(parent: ref mut Env) -> ref mut Env {
 
 // ---- evaluation
 
-fn fail(msg: own string) -> ref Value {
-    return ref Value.Fail(msg)
-}
+fn fail(msg: own string) -> ref Value => ref Value.Fail(msg)
 
 fn nth(v: ref Value, n: int) -> Option[ref Value] {
     let mut at = v.copy()

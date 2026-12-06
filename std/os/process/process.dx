@@ -59,9 +59,7 @@ pub enum Stream {
 ///
 /// Example:
 ///     assert(quote("it's") == "'it'\\''s'", "quote")
-pub fn quote(s: string) -> string {
-    return "'" + strings.replace(s, "'", "'\\''") + "'"
-}
+pub fn quote(s: string) -> string => "'" + strings.replace(s, "'", "'\\''") + "'"
 
 /// A command to start: the program, found on PATH, its arguments, the
 /// directory to run it in ("" for the current one), KEY=VALUE entries
@@ -216,9 +214,7 @@ pub fn start(cmd: string, args: List[string]) -> Result[Child, io.Error] {
 
 // drain reads a stream to its end and delivers it. The File is the
 // task's, closed when the task ends.
-fn drain(f: mut os.File, out: chan string) {
-    out <- (io.read_all(&f) or "")
-}
+fn drain(f: mut os.File, out: chan string) => out <- (io.read_all(&f) or "")
 
 /// Runs cmd with args to completion in the current directory and
 /// environment, with nothing on its standard input, and captures both

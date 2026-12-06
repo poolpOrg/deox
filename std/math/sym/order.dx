@@ -48,9 +48,7 @@ fn cmp_text(a: string, b: string) -> int {
     return if a < b { -1 } else { 1 }
 }
 
-fn cmp_q(a: rational.Rational, b: rational.Rational) -> int {
-    return a.compare(b)
-}
+fn cmp_q(a: rational.Rational, b: rational.Rational) -> int => a.compare(b)
 
 /// The text of an atom, as SymPy's str writes it.
 fn atom_text(e: Expr) -> string {
@@ -232,9 +230,7 @@ fn decompose(f: Expr) -> (Expr, i64) {
     return (f, 1)
 }
 
-fn is_number_symbol(e: Expr) -> bool {
-    return is_num(e) || is_const(e, Pi) || is_const(e, E)
-}
+fn is_number_symbol(e: Expr) -> bool => is_num(e) || is_const(e, Pi) || is_const(e, E)
 
 fn positive_number(e: Expr) -> bool {
     return match e.node {

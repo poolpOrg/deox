@@ -3,7 +3,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() { print(f"drop {n.name}") }
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
 interface Named {
     fn title() -> string
@@ -13,13 +13,13 @@ struct Cat {
     name: string
 }
 
-fn (c: Cat) title() -> string { return f"cat {c.name}" }
+fn (c: Cat) title() -> string => f"cat {c.name}"
 
 struct Dog {
     age: int
 }
 
-fn (d: Dog) title() -> string { return f"dog {d.age}" }
+fn (d: Dog) title() -> string => f"dog {d.age}"
 
 struct Counter {
     hits: int
@@ -70,9 +70,9 @@ struct Conn {
     host: string
 }
 
-fn Conn.open(host: string, port: int = 80) -> string { return f"{host}:{port}" }
+fn Conn.open(host: string, port: int = 80) -> string => f"{host}:{port}"
 
-fn (c: Conn) get(path: string = "/", tries: int = 1) -> string { return f"{c.host}{path} x{tries}" }
+fn (c: Conn) get(path: string = "/", tries: int = 1) -> string => f"{c.host}{path} x{tries}"
 
 // The callee sees a slice; each argument is borrowed for the call.
 fn total(label: string, xs: ..string) -> int {

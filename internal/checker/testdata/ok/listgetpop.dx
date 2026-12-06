@@ -6,9 +6,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() {
-    print(f"drop {n.name}")
-}
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
 enum Shape {
     Dot

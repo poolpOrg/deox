@@ -1,7 +1,5 @@
 /// split returns the whole minutes in seconds, and the seconds left over.
-fn split(seconds: int) -> (int, int) {
-    return (seconds / 60, seconds % 60)
-}
+fn split(seconds: int) -> (int, int) => (seconds / 60, seconds % 60)
 
 /// clock says how long seconds is in minutes and seconds: 125 is
 /// "2 min 5 s".

@@ -18,9 +18,7 @@ import "internal/cpu"
 // Whether the vector kernel will take n whole blocks: where the CPU has
 // AVX2, and from sixteen on, below which the powers of r cost more than
 // the lanes save.
-fn wide_ok(n: int) -> bool {
-    return n >= 16 && cpu.avx2()
-}
+fn wide_ok(n: int) -> bool => n >= 16 && cpu.avx2()
 
 // The 26-bit limbs of a number in 64-bit words, the last one holding
 // what is above 2^104, a little more than 26 bits where the number is

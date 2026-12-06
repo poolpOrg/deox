@@ -5,33 +5,25 @@ struct Mod[M: u64] {
     v: u64
 }
 
-fn of[M: u64](x: u64) -> Mod[M] {
-    return Mod[M]{ v: x % M }
-}
+fn of[M: u64](x: u64) -> Mod[M] => Mod[M]{ v: x % M }
 
 fn (a: Mod[M]) mul(b: Mod[M]) -> Mod[M] {
     return Mod[M]{ v: ((a.v as u128 * b.v as u128) % (M as u128)) as u64 }
 }
 
-fn modulus[M: u64](a: Mod[M]) -> u64 {
-    return M
-}
+fn modulus[M: u64](a: Mod[M]) -> u64 => M
 
 struct Big[N: u128] {
     x: u8
 }
 
-fn big_of[N: u128](b: Big[N]) -> u128 {
-    return N
-}
+fn big_of[N: u128](b: Big[N]) -> u128 => N
 
 struct Neg[K: i128] {
     x: u8
 }
 
-fn neg_of[K: i128](b: Neg[K]) -> i128 {
-    return K
-}
+fn neg_of[K: i128](b: Neg[K]) -> i128 => K
 
 fn main() {
     let a = of[18446744073709551557](18446744073709551615)

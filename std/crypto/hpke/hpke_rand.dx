@@ -5,9 +5,7 @@
 import "crypto/rand"
 
 /// A new key pair of the KEM: the private key and the public key.
-pub fn generate(kem: Kem) -> (string, string)! {
-    return derive_key_pair(kem, rand.bytes(32))
-}
+pub fn generate(kem: Kem) -> (string, string)! => derive_key_pair(kem, rand.bytes(32))
 
 /// The sender's side of an exchange with the holder of pk_r: enc, the
 /// encapsulated key the recipient needs, and the context that seals

@@ -981,9 +981,7 @@ fn spec(tag: string?, name: string) -> Spec {
 }
 
 // The Spec of a member of a oneof, the variant name, from its tag.
-fn member(tag: string?, name: string) -> Spec {
-    return spec_of("variant", tag, name)
-}
+fn member(tag: string?, name: string) -> Spec => spec_of("variant", tag, name)
 
 fn spec_of(what: string, tag: string?, name: string) -> Spec {
     let t = match tag {
@@ -1133,13 +1131,9 @@ fn allow(s: Spec, ty: string, zigzag: bool, fixed: bool, unpacked: bool) {
     if s.unpacked && !unpacked { panic(f"protobuf: {s.what} {s.name}: unpacked is for a list of numbers, and this is {ty}") }
 }
 
-fn w32(s: Spec) -> Wire {
-    return if s.fixed { Wire.Fixed32 } else { Wire.Varint }
-}
+fn w32(s: Spec) -> Wire => if s.fixed { Wire.Fixed32 } else { Wire.Varint }
 
-fn w64(s: Spec) -> Wire {
-    return if s.fixed { Wire.Fixed64 } else { Wire.Varint }
-}
+fn w64(s: Spec) -> Wire => if s.fixed { Wire.Fixed64 } else { Wire.Varint }
 
 // Each number is written by a v_ function, its value alone, which a
 // packed list writes one after another, and by a put_ function, its
@@ -1194,9 +1188,7 @@ fn put_f32(w: mut Writer, s: Spec, x: f32, always: bool) {
     v_f32(&w, s, x)
 }
 
-fn v_f32(w: mut Writer, s: Spec, x: f32) {
-    w.fixed32(f32.to_bits(x))
-}
+fn v_f32(w: mut Writer, s: Spec, x: f32) => w.fixed32(f32.to_bits(x))
 
 fn put_f64(w: mut Writer, s: Spec, x: f64, always: bool) {
     if f64.to_bits(x) == 0 && !always { return }
@@ -1204,9 +1196,7 @@ fn put_f64(w: mut Writer, s: Spec, x: f64, always: bool) {
     v_f64(&w, s, x)
 }
 
-fn v_f64(w: mut Writer, s: Spec, x: f64) {
-    w.fixed64(f64.to_bits(x))
-}
+fn v_f64(w: mut Writer, s: Spec, x: f64) => w.fixed64(f64.to_bits(x))
 
 fn put_bool(w: mut Writer, s: Spec, x: bool, always: bool) {
     if !x && !always { return }
@@ -1214,9 +1204,7 @@ fn put_bool(w: mut Writer, s: Spec, x: bool, always: bool) {
     v_bool(&w, s, x)
 }
 
-fn v_bool(w: mut Writer, s: Spec, x: bool) {
-    w.varint(x as u64)
-}
+fn v_bool(w: mut Writer, s: Spec, x: bool) => w.varint(x as u64)
 
 fn put_enum(w: mut Writer, s: Spec, n: i32, always: bool) {
     if n == 0 && !always { return }
@@ -1224,9 +1212,7 @@ fn put_enum(w: mut Writer, s: Spec, n: i32, always: bool) {
     v_enum(&w, s, n)
 }
 
-fn v_enum(w: mut Writer, s: Spec, n: i32) {
-    w.varint(u64.truncate(n))
-}
+fn v_enum(w: mut Writer, s: Spec, n: i32) => w.varint(u64.truncate(n))
 
 fn put_string(w: mut Writer, s: Spec, x: string, always: bool) {
     if x.len() == 0 && !always { return }
@@ -1427,29 +1413,17 @@ fn as_i64(s: Spec, x: u64) -> i64 {
     return i64.truncate(x)
 }
 
-fn as_u32(s: Spec, x: u64) -> u32 {
-    return u32.truncate(x)
-}
+fn as_u32(s: Spec, x: u64) -> u32 => u32.truncate(x)
 
-fn as_u64(s: Spec, x: u64) -> u64 {
-    return x
-}
+fn as_u64(s: Spec, x: u64) -> u64 => x
 
-fn as_f32(s: Spec, x: u64) -> f32 {
-    return f32.from_bits(u32.truncate(x))
-}
+fn as_f32(s: Spec, x: u64) -> f32 => f32.from_bits(u32.truncate(x))
 
-fn as_f64(s: Spec, x: u64) -> f64 {
-    return f64.from_bits(x)
-}
+fn as_f64(s: Spec, x: u64) -> f64 => f64.from_bits(x)
 
-fn as_bool(s: Spec, x: u64) -> bool {
-    return x != 0
-}
+fn as_bool(s: Spec, x: u64) -> bool => x != 0
 
-fn as_enum(s: Spec, x: u64) -> i32 {
-    return i32.truncate(x)
-}
+fn as_enum(s: Spec, x: u64) -> i32 => i32.truncate(x)
 
 // The error e, met inside the field at path.
 fn within(path: string, e: own Error) -> Error {

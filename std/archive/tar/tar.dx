@@ -786,9 +786,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
 }
 
 /// Why the last read failed; empty when none has.
-pub fn (r: Reader[R]) failure() -> string {
-    return r.why.copy()
-}
+pub fn (r: Reader[R]) failure() -> string => r.why.copy()
 
 /// An archive written through an io.Writer: write_header for each
 /// member, then exactly Header.size bytes through write, and close()
@@ -897,9 +895,7 @@ fn pax_record(key: string, value: string) -> string {
     return f"{len} {key}={value}\n"
 }
 
-fn pad_to_block(n: int) -> int {
-    return (block - n % block) % block
-}
+fn pad_to_block(n: int) -> int => (block - n % block) % block
 
 /// Starts a member. Whatever ustar cannot hold goes into a PAX header
 /// written in front: a name that does not split into 155 and 100
@@ -1016,15 +1012,11 @@ pub fn (w: mut Writer[W]) write(data: string) -> Result[(), io.Error] {
 }
 
 /// Why the last write failed; empty when none has.
-pub fn (w: Writer[W]) failure() -> string {
-    return w.why.copy()
-}
+pub fn (w: Writer[W]) failure() -> string => w.why.copy()
 
 /// The writer the archive goes to: how a program that built an
 /// archive in memory reads it back.
-pub fn (w: Writer[W]) sink() -> borrow W {
-    return w.dst
-}
+pub fn (w: Writer[W]) sink() -> borrow W => w.dst
 
 /// Writes one whole member: the header, with its size set to the
 /// length of data, and data.

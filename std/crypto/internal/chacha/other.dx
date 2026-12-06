@@ -2,6 +2,4 @@
 // at a time on 128-bit vectors, and one at a time.
 @build(arch != "amd64")
 
-fn wide(st: [16]Secret[u32], counter: u64, data: string, at: int, n: int, blk: mut []u8) -> int {
-    return 0
-}
+fn wide(st: [16]Secret[u32], counter: u64, data: string, at: int, n: int, blk: mut []u8) -> int => 0

@@ -85,13 +85,9 @@ let no_application_protocol: u64 = 120
 let handshake_failure: u64 = 40
 
 /// The code of TLS's alert as a QUIC error, CRYPTO_ERROR (RFC 9001 §4.8).
-pub fn crypto_error(alert: u64) -> u64 {
-    return 0x100 + alert
-}
+pub fn crypto_error(alert: u64) -> u64 => 0x100 + alert
 
-fn alert(a: u64, reason: string) -> Error {
-    return fail(crypto_error(a), 0, reason)
-}
+fn alert(a: u64, reason: string) -> Error => fail(crypto_error(a), 0, reason)
 
 // The handshake messages (RFC 8446 §4).
 let client_hello: u8 = 1
@@ -283,13 +279,9 @@ struct Reader {
     at: int
 }
 
-fn reader(buf: string) -> Reader {
-    return Reader{ buf: buf, at: 0 }
-}
+fn reader(buf: string) -> Reader => Reader{ buf: buf, at: 0 }
 
-fn (r: Reader) left() -> int {
-    return r.buf.len() - r.at
-}
+fn (r: Reader) left() -> int => r.buf.len() - r.at
 
 fn (r: mut Reader) bytes(n: int, what: string) -> string! {
     if n > r.left() { return Err(alert(decode_error, f"it ends inside {what}")) }
@@ -707,9 +699,7 @@ pub fn server_handshake(config: own ServerConfig) -> Handshake! {
 
 // A server's transport parameters, once the connection knows the
 // client's first destination ID: before the ClientHello is fed.
-fn (h: mut Handshake) set_params(p: Params) {
-    h.local_params = encode_params(p)
-}
+fn (h: mut Handshake) set_params(p: Params) => h.local_params = encode_params(p)
 
 fn (h: mut Handshake) send(level: Level, data: own string) {
     h.events.push(Event.Send(level: level, data: data))
@@ -737,32 +727,22 @@ pub fn (h: Handshake) is_complete() -> bool {
 }
 
 /// The application protocol agreed, or "" before it is.
-pub fn (h: Handshake) alpn() -> string {
-    return h.alpn
-}
+pub fn (h: Handshake) alpn() -> string => h.alpn
 
 /// The suite of the Handshake and 1-RTT keys, once agreed.
-pub fn (h: Handshake) suite() -> Suite {
-    return h.suite
-}
+pub fn (h: Handshake) suite() -> Suite => h.suite
 
 /// The peer's transport parameters, once its hello or
 /// EncryptedExtensions carried them.
-pub fn (h: Handshake) peer_params() -> Params? {
-    return h.peer_params
-}
+pub fn (h: Handshake) peer_params() -> Params? => h.peer_params
 
 /// The server's chain as it sent it, its certificate first; a
 /// client's, once the Certificate is read.
-pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] {
-    return h.peer_chain
-}
+pub fn (h: Handshake) peer_certificates() -> List[x509.Certificate] => h.peer_chain
 
 /// The name a client asked for in server_name, or "" for none; a
 /// server's.
-pub fn (h: Handshake) server_name() -> string {
-    return h.client_name
-}
+pub fn (h: Handshake) server_name() -> string => h.client_name
 
 /// What the peer's CRYPTO frames carried at a level, in order and
 /// without gaps: the connection reassembles them. Whole messages are

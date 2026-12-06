@@ -134,9 +134,7 @@ fn (t: Table) column(name: string) -> Result[int, CsvError] {
     return Err(NoColumn(name.copy()))
 }
 
-fn cell(row: List[string], col: int) -> borrow string {
-    return row.get(col) or ""
-}
+fn cell(row: List[string], col: int) -> borrow string => row.get(col) or ""
 
 // numeric says every cell of the column that is not empty is a number,
 // and that there is one.
@@ -243,9 +241,7 @@ fn pick(t: Table, names: string) -> Result[Table, CsvError] {
 // ---- printing
 
 // shown is a cell on one line: a line break in it is written \n.
-fn shown(s: string) -> string {
-    return strings.replace(strings.replace(s, "\r", ""), "\n", "\\n")
-}
+fn shown(s: string) -> string => strings.replace(strings.replace(s, "\r", ""), "\n", "\\n")
 
 fn render(t: Table) -> string {
     let mut widths = [int][]

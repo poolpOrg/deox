@@ -85,52 +85,32 @@ struct secret {
 }
 
 /// Exported, but its type is not: hidden with it.
-pub fn (s: secret) leak() -> int {
-    return s.n
-}
+pub fn (s: secret) leak() -> int => s.n
 
 /// The origin.
-pub fn origin() -> Point {
-    return Point{ x: 0.0, y: 0.0 }
-}
+pub fn origin() -> Point => Point{ x: 0.0, y: 0.0 }
 
-pub fn undocumented(a: int, b: int) -> int {
-    return a + b
-}
+pub fn undocumented(a: int, b: int) -> int => a + b
 
-fn helper() -> int {
-    return hidden_limit + cache_hits
-}
+fn helper() -> int => hidden_limit + cache_hits
 
 /// The largest of xs by area, or None when there is none.
-pub fn largest[T: Sized + copyable](xs: []T) -> Option[T] {
-    return None
-}
+pub fn largest[T: Sized + copyable](xs: []T) -> Option[T] => None
 
 /// Drains a source into a list.
-pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T {
-    return []
-}
+pub fn collect_all[S, T](it: own S) -> List[T] where S: Source, S.Item == T => []
 
 /// N zero bytes.
-pub fn zeroed[N: int]() -> [N]u8 {
-    return [N]u8{}
-}
+pub fn zeroed[N: int]() -> [N]u8 => [N]u8{}
 
 /// A cell of a, never of b.
-pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a {
-    return a.get(i)
-}
+pub fn pick(a: Grid[int], b: Grid[int], i: int) -> borrow Option[int] from a => a.get(i)
 
 /// Fills g with v, then signals done.
-pub fn fill(g: mut Grid[int], v: int, done: own chan ()) {
-    done <- ()
-}
+pub fn fill(g: mut Grid[int], v: int, done: own chan ()) => done <- ()
 
 /// Applies a function that can cross tasks.
-pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point {
-    return f(p)
-}
+pub fn apply[F: fn(Point) -> Point + shareable + copyable](f: own F, p: Point) -> Point => f(p)
 
 /// Every kind of handle in one signature.
 pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point) -> (ref Point, bool) {
@@ -138,15 +118,11 @@ pub fn handles(a: ref Point, b: ref mut Point, c: weak Point, d: weak mut Point)
 }
 
 /// Writes a shape's name to w.
-pub fn write_to[W: io.Writer](w: mut W, s: Shape) -> Result[(), io.Error] {
-    return w.write("shape")
-}
+pub fn write_to[W: io.Writer](w: mut W, s: Shape) -> Result[(), io.Error] => w.write("shape")
 
 /// The origin, under its old name.
 @deprecated("use origin")
-pub fn zero() -> Point {
-    return origin()
-}
+pub fn zero() -> Point => origin()
 
 /// C's printf.
 pub extern "c" fn printf(fmt: *u8, ...) -> i32
@@ -155,9 +131,7 @@ pub extern "c" fn printf(fmt: *u8, ...) -> i32
 pub extern "c" fn qsort(base: *mut u8, n: int, width: int, cmp: extern "c" fn(*u8, *u8) -> i32)
 
 /// The square of the distance from the origin.
-pub fn (p: Point) norm2() -> f64 {
-    return p.x * p.x + p.y * p.y
-}
+pub fn (p: Point) norm2() -> f64 => p.x * p.x + p.y * p.y
 
 pub fn (p: mut Point) scale(k: f64) {
     p.x *= k
@@ -165,23 +139,15 @@ pub fn (p: mut Point) scale(k: f64) {
 }
 
 /// Consumes the point.
-pub fn (p: own Point) into_tuple() -> (f64, f64) {
-    return (p.x, p.y)
-}
+pub fn (p: own Point) into_tuple() -> (f64, f64) => (p.x, p.y)
 
-fn (p: Point) private_method() -> bool {
-    return p.x == p.y
-}
+fn (p: Point) private_method() -> bool => p.x == p.y
 
 /// The cell at i, borrowed from the grid.
-pub fn (g: Grid[T]) get(i: int) -> borrow Option[T] {
-    return g.cells.get(i)
-}
+pub fn (g: Grid[T]) get(i: int) -> borrow Option[T] => g.cells.get(i)
 
 /// The number of cells.
-pub fn (g: Grid[T]) area() -> f64 {
-    return g.cells.len() as f64
-}
+pub fn (g: Grid[T]) area() -> f64 => g.cells.len() as f64
 
 /// A grid of the same width over other cells.
 pub fn (g: Grid[T]) reshape[U: copyable](f: fn(T) -> U) -> Grid[U] {

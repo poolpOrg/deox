@@ -1912,6 +1912,19 @@ match e {
 }
 ```
 
+A function's or a method's body that is one `return` of a value, or in a
+function with no result one call, assignment or send, is written `=> x`
+when the whole declaration then fits in 100 columns; any other body is a
+block, and an expression body too long for one line opens into the
+block it stands for (§3). A comment inside the block keeps it. A
+`match` arm's `=> { x }`, with `x` an expression, an assignment or a
+send, loses its braces when `x` prints on one line.
+
+```
+fn area(r: f64) -> f64 => 3.14159 * r * r
+fn log(s: string) => print(s)
+```
+
 A `select` arm whose body is a single statement that began on the
 arm's line keeps it there, unless the line would pass column 100; any
 other body is indented below the case. The bodies kept on adjacent arm

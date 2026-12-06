@@ -38,9 +38,7 @@ const OPS: u32 = 18
     out[i] = op64(op, xs[i], ys[i])
 }
 
-fn same(a: f64, b: f64) -> bool {
-    return f64.to_bits(a) == f64.to_bits(b) || (a != a && b != b)
-}
+fn same(a: f64, b: f64) -> bool => f64.to_bits(a) == f64.to_bits(b) || (a != a && b != b)
 
 fn main() -> Result[(), gpu.Error] {
     let dev = gpu.open_flushing()?

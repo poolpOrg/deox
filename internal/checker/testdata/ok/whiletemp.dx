@@ -6,9 +6,9 @@ struct Probe {
     name: string
 }
 
-fn (p: own Probe) drop() { print(f"drop {p.name}") }
+fn (p: own Probe) drop() => print(f"drop {p.name}")
 
-fn make(n: int) -> Probe { return Probe{ name: f"p{n}" } }
+fn make(n: int) -> Probe => Probe{ name: f"p{n}" }
 
 fn done(p: Probe, n: int) -> bool {
     print(f"read {p.name}")

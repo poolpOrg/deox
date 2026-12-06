@@ -28,7 +28,7 @@ fn (e: BankError) message() -> string {
     }
 }
 
-fn (a: Account) describe() -> string { return f"{a.owner}: {a.balance}" }
+fn (a: Account) describe() -> string => f"{a.owner}: {a.balance}"
 
 fn (a: mut Account) apply(c: Command) -> Result[(), BankError] {
     match c {

@@ -20,9 +20,7 @@ fn names(p: P) -> List[string] {
     return t
 }
 
-fn make(prefix: string) -> fn(string) -> string {
-    return fn(s: string) -> string { return f"{prefix}{s}" }
-}
+fn make(prefix: string) -> fn(string) -> string => fn(s: string) -> string { return f"{prefix}{s}" }
 
 fn taken() {
     let a = [string]["x", "y"]

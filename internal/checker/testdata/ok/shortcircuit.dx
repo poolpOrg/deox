@@ -1,7 +1,5 @@
 // A temporary on the right of && is dropped even when && skipped it.
-fn name(i: int) -> string {
-    return f"member number {i}"
-}
+fn name(i: int) -> string => f"member number {i}"
 
 fn main() {
     let mut kept = [string][]

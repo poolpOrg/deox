@@ -30,17 +30,13 @@ let sqrt_dbl_min = math.sqrt(dbl_min)
 let scale_up = 9007199254740992.0
 let scale_down = 7.450580596923828e-09
 
-fn c(re: f64, im: f64) -> Complex[f64] {
-    return Complex[f64]{ re: re, im: im }
-}
+fn c(re: f64, im: f64) -> Complex[f64] => Complex[f64]{ re: re, im: im }
 
 fn wide[T: floating](z: Complex[T]) -> Complex[f64] {
     return Complex[f64]{ re: z.re as f64, im: z.im as f64 }
 }
 
-fn narrow[T: floating](z: Complex[f64]) -> Complex[T] {
-    return Complex[T]{ re: z.re as T, im: z.im as T }
-}
+fn narrow[T: floating](z: Complex[f64]) -> Complex[T] => Complex[T]{ re: z.re as T, im: z.im as T }
 
 // s * m, where a zero s stays a zero when m has overflowed: the
 // imaginary part of exp, cosh or sinh of a large real number, which
@@ -52,32 +48,22 @@ fn times(s: f64, m: f64) -> f64 {
     return s * m
 }
 
-fn finite(x: f64) -> bool {
-    return !math.is_nan(x) && !math.is_inf(x)
-}
+fn finite(x: f64) -> bool => !math.is_nan(x) && !math.is_inf(x)
 
 /// The modulus |z|, by hypot, so without overflow in the squares; an
 /// infinity when a part is one, even beside a NaN.
-pub fn abs[T: floating](z: Complex[T]) -> T {
-    return abs64(wide(z)) as T
-}
+pub fn abs[T: floating](z: Complex[T]) -> T => abs64(wide(z)) as T
 
 /// The argument of z, atan2(im, re), within -pi..=pi: the sign of a
 /// zero imaginary part decides the side of the cut along the negative
 /// reals.
-pub fn arg[T: floating](z: Complex[T]) -> T {
-    return math.atan2(z.im as f64, z.re as f64) as T
-}
+pub fn arg[T: floating](z: Complex[T]) -> T => math.atan2(z.im as f64, z.re as f64) as T
 
 /// The modulus and the argument, (abs(z), arg(z)).
-pub fn polar[T: floating](z: Complex[T]) -> (T, T) {
-    return (abs(z), arg(z))
-}
+pub fn polar[T: floating](z: Complex[T]) -> (T, T) => (abs(z), arg(z))
 
 /// The complex number of modulus r and argument phi.
-pub fn rect[T: floating](r: T, phi: T) -> Complex[T] {
-    return narrow(rect64(r as f64, phi as f64))
-}
+pub fn rect[T: floating](r: T, phi: T) -> Complex[T] => narrow(rect64(r as f64, phi as f64))
 
 /// Whether either part is a NaN.
 pub fn is_nan[T: floating](z: Complex[T]) -> bool {
@@ -90,20 +76,14 @@ pub fn is_inf[T: floating](z: Complex[T]) -> bool {
 }
 
 /// Whether both parts are finite.
-pub fn is_finite[T: floating](z: Complex[T]) -> bool {
-    return finite(z.re as f64) && finite(z.im as f64)
-}
+pub fn is_finite[T: floating](z: Complex[T]) -> bool => finite(z.re as f64) && finite(z.im as f64)
 
 /// e raised to z.
-pub fn exp[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(exp64(wide(z)))
-}
+pub fn exp[T: floating](z: Complex[T]) -> Complex[T] => narrow(exp64(wide(z)))
 
 /// The principal natural logarithm, with the imaginary part within
 /// -pi..=pi; the cut is along the negative reals. log(0) is -inf+0i.
-pub fn log[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(log64(wide(z)))
-}
+pub fn log[T: floating](z: Complex[T]) -> Complex[T] => narrow(log64(wide(z)))
 
 /// The principal base-10 logarithm, log(z) / ln 10.
 pub fn log10[T: floating](z: Complex[T]) -> Complex[T] {
@@ -113,9 +93,7 @@ pub fn log10[T: floating](z: Complex[T]) -> Complex[T] {
 
 /// The principal square root, with a real part at least 0; the cut is
 /// along the negative reals.
-pub fn sqrt[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(sqrt64(wide(z)))
-}
+pub fn sqrt[T: floating](z: Complex[T]) -> Complex[T] => narrow(sqrt64(wide(z)))
 
 /// z raised to w, the principal value exp(w * log(z)), as Python's
 /// `z ** w` computes it for a w that is not a whole number: 1 for a
@@ -156,9 +134,7 @@ pub fn asin[T: floating](z: Complex[T]) -> Complex[T] {
 
 /// The principal arc cosine, with a real part within 0..=pi; the cuts
 /// are along the reals beyond -1 and 1.
-pub fn acos[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(acos64(wide(z)))
-}
+pub fn acos[T: floating](z: Complex[T]) -> Complex[T] => narrow(acos64(wide(z)))
 
 /// The principal arc tangent; the cuts are along the imaginary axis
 /// beyond -i and i.
@@ -169,37 +145,25 @@ pub fn atan[T: floating](z: Complex[T]) -> Complex[T] {
 }
 
 /// The hyperbolic sine.
-pub fn sinh[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(sinh64(wide(z)))
-}
+pub fn sinh[T: floating](z: Complex[T]) -> Complex[T] => narrow(sinh64(wide(z)))
 
 /// The hyperbolic cosine.
-pub fn cosh[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(cosh64(wide(z)))
-}
+pub fn cosh[T: floating](z: Complex[T]) -> Complex[T] => narrow(cosh64(wide(z)))
 
 /// The hyperbolic tangent.
-pub fn tanh[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(tanh64(wide(z)))
-}
+pub fn tanh[T: floating](z: Complex[T]) -> Complex[T] => narrow(tanh64(wide(z)))
 
 /// The principal inverse hyperbolic sine; the cuts are along the
 /// imaginary axis beyond -i and i.
-pub fn asinh[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(asinh64(wide(z)))
-}
+pub fn asinh[T: floating](z: Complex[T]) -> Complex[T] => narrow(asinh64(wide(z)))
 
 /// The principal inverse hyperbolic cosine, with a real part at least
 /// 0; the cut is along the reals below 1.
-pub fn acosh[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(acosh64(wide(z)))
-}
+pub fn acosh[T: floating](z: Complex[T]) -> Complex[T] => narrow(acosh64(wide(z)))
 
 /// The principal inverse hyperbolic tangent; the cuts are along the
 /// reals beyond -1 and 1. atanh(1) is inf+0i.
-pub fn atanh[T: floating](z: Complex[T]) -> Complex[T] {
-    return narrow(atanh64(wide(z)))
-}
+pub fn atanh[T: floating](z: Complex[T]) -> Complex[T] => narrow(atanh64(wide(z)))
 
 // The kind of number x is, which indexes the tables: -inf, negative,
 // -0, +0, positive, +inf, NaN.
@@ -225,9 +189,7 @@ fn kind(x: f64) -> int {
     return 4
 }
 
-fn special(z: Complex[f64]) -> int {
-    return kind(z.re) * 7 + kind(z.im)
-}
+fn special(z: Complex[f64]) -> int => kind(z.re) * 7 + kind(z.im)
 
 fn abs64(z: Complex[f64]) -> f64 {
     if math.is_inf(z.re) || math.is_inf(z.im) {

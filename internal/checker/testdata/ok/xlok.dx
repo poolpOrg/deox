@@ -5,17 +5,17 @@ struct Counter {
     n: int
 }
 
-fn (c: mut Counter) bump() { c.n += 1 }
+fn (c: mut Counter) bump() => c.n += 1
 
 // Assigning a counted field through a mut receiver.
-fn (c: mut Counter) rename(s: string) { c.name = s.copy() }
+fn (c: mut Counter) rename(s: string) => c.name = s.copy()
 
 enum Tag {
     Named(name: string)
     Anonymous
 }
 
-fn (t: mut Tag) rename(s: string) { t = Tag.Named(name: s.copy()) }
+fn (t: mut Tag) rename(s: string) => t = Tag.Named(name: s.copy())
 
 fn main() {
     let a = ref mut Counter{ name: "hits", n: 0 }

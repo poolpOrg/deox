@@ -9,14 +9,10 @@ import "ffi"
 import "example.com/greet/jni"
 
 @export("Java_org_deox_greet_Greet_add")
-fn jni_add(env: *ffi.c_void, class: *ffi.c_void, a: i32, b: i32) -> i32 {
-    return a + b
-}
+fn jni_add(env: *ffi.c_void, class: *ffi.c_void, a: i32, b: i32) -> i32 => a + b
 
 @export("Java_org_deox_greet_Greet_sum")
-fn jni_sum(env: *ffi.c_void, class: *ffi.c_void, n: i64) -> i64 {
-    return total(n as int) as i64
-}
+fn jni_sum(env: *ffi.c_void, class: *ffi.c_void, n: i64) -> i64 => total(n as int) as i64
 
 // @noblock, so that it runs on the thread Java called it on, the one
 // whose environment it was given.

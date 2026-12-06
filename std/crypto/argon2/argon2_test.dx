@@ -22,9 +22,7 @@ fn kind_of(name: string) -> Kind {
     }
 }
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("hex in the vectors")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("hex in the vectors")
 
 fn tag_of(p: Params, password: string, salt: string, n: int) -> string {
     return match derive(p, password, salt, n) {

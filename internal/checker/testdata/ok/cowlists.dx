@@ -12,13 +12,13 @@ struct Node {
     next: Option[ref mut Node]
 }
 
-fn fill(s: mut []int) { s[0] = 99 }
+fn fill(s: mut []int) => s[0] = 99
 
 struct Keeper { kept: List[int] }
 
-fn apply(f: fn() -> List[int]) -> List[int] { return f() }
+fn apply(f: fn() -> List[int]) -> List[int] => f()
 
-fn keep(k: mut Keeper, xs: List[int]) { k.kept = xs.copy() }
+fn keep(k: mut Keeper, xs: List[int]) => k.kept = xs.copy()
 
 fn bump(xs: mut List[int], n: int) {
     for i in 0..xs.len() { xs[i] += n }

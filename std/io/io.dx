@@ -47,9 +47,7 @@ pub fn (e: Error) message() -> string {
 }
 
 /// An error that carries its reason: Error.Data with a copy of why.
-pub fn Error.data(why: string) -> Error {
-    return Data(why: why.copy())
-}
+pub fn Error.data(why: string) -> Error => Data(why: why.copy())
 
 /// The system's text for an error code, such as "Connection refused".
 @builtin pub fn describe(code: int) -> string
@@ -151,9 +149,7 @@ pub struct StringReader {
 }
 
 /// Reads from s.
-pub fn string_reader(s: string) -> StringReader {
-    return StringReader{ data: s.copy(), pos: 0 }
-}
+pub fn string_reader(s: string) -> StringReader => StringReader{ data: s.copy(), pos: 0 }
 
 /// Up to max bytes from the position, which moves past them; "" at
 /// the end.
@@ -189,9 +185,7 @@ pub fn (r: mut StringReader) seek(off: int, whence: Whence) -> u64! {
 }
 
 /// The length of the string in bytes.
-pub fn (r: StringReader) size() -> u64 {
-    return r.data.len() as u64
-}
+pub fn (r: StringReader) size() -> u64 => r.data.len() as u64
 
 /// A window of n bytes at an offset of a ReaderAt, read as a source
 /// of its own: a Reader, a ReaderAt and a Seeker whose byte 0 is the
@@ -240,9 +234,7 @@ pub fn (s: mut SectionReader[R]) seek(off: int, whence: Whence) -> u64! {
 }
 
 /// The length of the window.
-pub fn (s: SectionReader[R]) size() -> u64 {
-    return s.len
-}
+pub fn (s: SectionReader[R]) size() -> u64 => s.len
 
 /// Gives the source behind the window back.
 pub fn (s: own SectionReader[R]) into_source() -> R {
@@ -275,9 +267,7 @@ pub struct LimitReader[R: Reader] {
 
 /// Reads at most n bytes from r, then reports the end. It owns r;
 /// into_source gives it back.
-pub fn limit[R: Reader](r: own R, n: u64) -> LimitReader[R] {
-    return LimitReader[R]{ src: r, left: n }
-}
+pub fn limit[R: Reader](r: own R, n: u64) -> LimitReader[R] => LimitReader[R]{ src: r, left: n }
 
 /// Up to max bytes, and never past the limit; "" once the limit is
 /// reached or the source ends.
@@ -290,9 +280,7 @@ pub fn (l: mut LimitReader[R]) read(max: int) -> string! {
 }
 
 /// How many more bytes the limit allows.
-pub fn (l: LimitReader[R]) remaining() -> u64 {
-    return l.left
-}
+pub fn (l: LimitReader[R]) remaining() -> u64 => l.left
 
 /// Gives the source back, at the position reading left it.
 pub fn (l: own LimitReader[R]) into_source() -> R {
@@ -322,9 +310,7 @@ pub fn (t: mut TeeReader[R, W]) read(max: int) -> string! {
 }
 
 /// The Writer, to look at what it gathered.
-pub fn (t: TeeReader[R, W]) sink() -> borrow W {
-    return t.dst
-}
+pub fn (t: TeeReader[R, W]) sink() -> borrow W => t.dst
 
 /// Gives the source and the Writer back.
 pub fn (t: own TeeReader[R, W]) into_parts() -> (R, W) {
@@ -364,9 +350,7 @@ pub struct Discard {
 }
 
 /// A Writer that throws away what it is given.
-pub fn discard_writer() -> Discard {
-    return Discard{ written: 0 }
-}
+pub fn discard_writer() -> Discard => Discard{ written: 0 }
 
 /// Counts data and drops it.
 pub fn (d: mut Discard) write(data: string) -> ()! {
@@ -460,9 +444,7 @@ pub fn (b: mut BufReader[R]) read_until(delim: u8, max: int) -> (string, bool)! 
 
 /// The reader behind the buffer, for a peer that is written to as
 /// well, such as a connection.
-pub fn (b: BufReader[R]) source() -> borrow R {
-    return b.src
-}
+pub fn (b: BufReader[R]) source() -> borrow R => b.src
 
 /// Writes data to the reader behind the buffer, for one that is a
 /// Writer as well: the answer on a connection that is read by line.
@@ -501,9 +483,7 @@ pub fn (b: mut BufReader[R]) read(max: int) -> string! {
 }
 
 /// The rest of the input.
-pub fn (b: mut BufReader[R]) read_all() -> string! {
-    return read_all(&b)
-}
+pub fn (b: mut BufReader[R]) read_all() -> string! => read_all(&b)
 
 /// A Writer with a buffer in front of it: writes gather until the
 /// buffer fills or flush() is called; dropping it flushes, though a

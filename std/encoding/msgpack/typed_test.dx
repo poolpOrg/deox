@@ -28,8 +28,8 @@ struct FileInfo {
     nlink: u16
 }
 
-fn (f: FileInfo) encode_msgpack(out: mut Writer) { encode_to(f, &out) }
-fn FileInfo.decode_msgpack(v: Value) -> FileInfo! { return from_value(v) }
+fn (f: FileInfo) encode_msgpack(out: mut Writer) => encode_to(f, &out)
+fn FileInfo.decode_msgpack(v: Value) -> FileInfo! => from_value(v)
 
 struct Entry {
     version: u32
@@ -59,8 +59,8 @@ struct Identity {
     key: bytes
 }
 
-fn (i: Identity) encode_msgpack(out: mut Writer) { encode_to(i, &out) }
-fn Identity.decode_msgpack(v: Value) -> Identity! { return from_value(v) }
+fn (i: Identity) encode_msgpack(out: mut Writer) => encode_to(i, &out)
+fn Identity.decode_msgpack(v: Value) -> Identity! => from_value(v)
 
 struct Header {
     version: u32
@@ -82,8 +82,8 @@ struct Chunk {
     flags: u32
 }
 
-fn (c: Chunk) encode_msgpack(out: mut Writer) { encode_to(c, &out) }
-fn Chunk.decode_msgpack(v: Value) -> Chunk! { return from_value(v) }
+fn (c: Chunk) encode_msgpack(out: mut Writer) => encode_to(c, &out)
+fn Chunk.decode_msgpack(v: Value) -> Chunk! => from_value(v)
 
 struct Object {
     version: u32
@@ -222,8 +222,8 @@ struct Pair {
     b: string
 }
 
-fn (p: Pair) encode_msgpack(out: mut Writer) { encode_array_to(p, &out) }
-fn Pair.decode_msgpack(v: Value) -> Pair! { return from_array(v) }
+fn (p: Pair) encode_msgpack(out: mut Writer) => encode_array_to(p, &out)
+fn Pair.decode_msgpack(v: Value) -> Pair! => from_array(v)
 
 struct Holder {
     pair: Pair

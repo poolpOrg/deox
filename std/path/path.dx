@@ -7,9 +7,7 @@
 import "strings"
 
 /// Whether p starts with a slash.
-pub fn is_abs(p: string) -> bool {
-    return strings.starts_with(p, "/")
-}
+pub fn is_abs(p: string) -> bool => strings.starts_with(p, "/")
 
 /// Joins elements with slashes, left to right: an empty one adds
 /// nothing, and an absolute one stands alone, what came before it
@@ -91,9 +89,7 @@ pub fn clean(p: string) -> string {
 }
 
 /// The directory and the last element, as dir and base give them.
-pub fn split(p: string) -> (string, string) {
-    return (dir(p), base(p))
-}
+pub fn split(p: string) -> (string, string) => (dir(p), base(p))
 
 /// target relative to base, both cleaned; None when target cannot be
 /// reached from base without knowing the current directory.

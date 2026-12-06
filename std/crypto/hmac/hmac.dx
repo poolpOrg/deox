@@ -92,14 +92,10 @@ pub fn new[H: hash.Hash + copyable](h: H, key: string) -> Mac[H] {
 }
 
 /// Feeds a piece of the message to the MAC.
-pub fn (m: mut Mac[H]) update(data: string) {
-    m.inner.update(data)
-}
+pub fn (m: mut Mac[H]) update(data: string) => m.inner.update(data)
 
 /// Feeds the bytes of an array or of a slice to the MAC.
-pub fn (m: mut Mac[H]) update_bytes(data: []u8) {
-    m.inner.update_bytes(data)
-}
+pub fn (m: mut Mac[H]) update_bytes(data: []u8) => m.inner.update_bytes(data)
 
 /// update, as the io.Writer interface spells it.
 pub fn (m: mut Mac[H]) write(data: string) -> Result[(), io.Error] {
@@ -129,27 +125,19 @@ pub fn (m: Mac[H]) sum_into(out: mut [64]u8) {
 }
 
 /// sum in lowercase hex.
-pub fn (m: Mac[H]) hex_sum() -> string {
-    return hex.encode(m.sum())
-}
+pub fn (m: Mac[H]) hex_sum() -> string => hex.encode(m.sum())
 
 /// Whether tag is the tag of everything fed so far, compared in time
 /// that does not depend on where the two differ. A tag of another
 /// length is refused: a protocol that truncates tags compares the
 /// truncated `sum` with `equal`.
-pub fn (m: Mac[H]) verify(tag: string) -> bool {
-    return subtle.equal(m.sum(), tag)
-}
+pub fn (m: Mac[H]) verify(tag: string) -> bool => subtle.equal(m.sum(), tag)
 
 /// The size of the tag in bytes: the digest size of the hash.
-pub fn (m: Mac[H]) digest_size() -> int {
-    return m.outer.digest_size()
-}
+pub fn (m: Mac[H]) digest_size() -> int => m.outer.digest_size()
 
 /// The block size of the hash underneath, in bytes.
-pub fn (m: Mac[H]) block_size() -> int {
-    return m.outer.block_size()
-}
+pub fn (m: Mac[H]) block_size() -> int => m.outer.block_size()
 
 /// The HMAC of msg under key over the hash h, as raw bytes:
 /// `hmac.sum(sha256.hash, key, msg)`.
@@ -171,29 +159,19 @@ pub fn verify[H: hash.Hash + copyable](h: H, key: string, msg: string, tag: stri
 }
 
 /// HMAC-SHA256 of msg under key, as 32 raw bytes.
-pub fn sha256(key: string, msg: string) -> string {
-    return sum(s256.hash, key, msg)
-}
+pub fn sha256(key: string, msg: string) -> string => sum(s256.hash, key, msg)
 
 /// HMAC-SHA256 in lowercase hex.
-pub fn sha256_hex(key: string, msg: string) -> string {
-    return hex.encode(sha256(key, msg))
-}
+pub fn sha256_hex(key: string, msg: string) -> string => hex.encode(sha256(key, msg))
 
 /// HMAC-SHA1 of msg under key, as 20 raw bytes. For the protocols that
 /// name it; new designs use SHA-256.
-pub fn sha1(key: string, msg: string) -> string {
-    return sum(s1.hash, key, msg)
-}
+pub fn sha1(key: string, msg: string) -> string => sum(s1.hash, key, msg)
 
 /// HMAC-SHA1 in lowercase hex.
-pub fn sha1_hex(key: string, msg: string) -> string {
-    return hex.encode(sha1(key, msg))
-}
+pub fn sha1_hex(key: string, msg: string) -> string => hex.encode(sha1(key, msg))
 
 /// Whether two tags are equal, in time that depends on their length
 /// alone, so a comparison cannot leak where they differ. It is
 /// `subtle.equal`, kept here where tags are made.
-pub fn equal(a: string, b: string) -> bool {
-    return subtle.equal(a, b)
-}
+pub fn equal(a: string, b: string) -> bool => subtle.equal(a, b)

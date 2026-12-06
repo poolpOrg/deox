@@ -79,9 +79,7 @@ pub fn new(key: string) -> Result[Cipher, aead.Error] {
 }
 
 // One block, encrypted: sixteen bytes, which the call never refuses.
-fn encrypt(c: aes.Cipher, block: string) -> string {
-    return c.encrypt_block(block) or ""
-}
+fn encrypt(c: aes.Cipher, block: string) -> string => c.encrypt_block(block) or ""
 
 // Sixteen zero bytes, and as many as the derivation takes.
 let zeros = "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"

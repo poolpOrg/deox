@@ -21,7 +21,7 @@ fn nodes(e: Expr) -> int {
     return n
 }
 
-@test fn mid_size_is_890_nodes() { assert(nodes(mid_size()) == 890, f"{nodes(mid_size())} nodes") }
+@test fn mid_size_is_890_nodes() => assert(nodes(mid_size()) == 890, f"{nodes(mid_size())} nodes")
 
 @bench fn copy_mid_size(n: int) {
     let e = mid_size()

@@ -10,7 +10,7 @@ fn pinger(a: own chan int, b: own chan int, n: int) {
     }
 }
 
-fn one(out: chan int) { out <- 1 }
+fn one(out: chan int) => out <- 1
 
 fn main() {
     let rounds = 200000

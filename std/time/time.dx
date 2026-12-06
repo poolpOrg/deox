@@ -28,27 +28,27 @@ pub let hour: Duration = 3600000000000 as Duration
 
 /// A count of nanoseconds as whole milliseconds, rounded toward zero:
 /// for the difference of two readings of now().
-pub fn millis(ns: int) -> int { return ns / 1000000 }
+pub fn millis(ns: int) -> int => ns / 1000000
 
 /// A Duration of n hours; traps when it overflows 64 bits.
-pub fn hours(n: int) -> Duration { return (n * 3600000000000) as Duration }
+pub fn hours(n: int) -> Duration => (n * 3600000000000) as Duration
 /// A Duration of n minutes.
-pub fn minutes(n: int) -> Duration { return (n * 60000000000) as Duration }
+pub fn minutes(n: int) -> Duration => (n * 60000000000) as Duration
 /// A Duration of n seconds.
-pub fn seconds(n: int) -> Duration { return (n * 1000000000) as Duration }
+pub fn seconds(n: int) -> Duration => (n * 1000000000) as Duration
 /// A Duration of n milliseconds.
-pub fn milliseconds(n: int) -> Duration { return (n * 1000000) as Duration }
+pub fn milliseconds(n: int) -> Duration => (n * 1000000) as Duration
 /// A Duration of n microseconds.
-pub fn microseconds(n: int) -> Duration { return (n * 1000) as Duration }
+pub fn microseconds(n: int) -> Duration => (n * 1000) as Duration
 /// A Duration of n nanoseconds.
-pub fn nanoseconds(n: int) -> Duration { return n as Duration }
+pub fn nanoseconds(n: int) -> Duration => n as Duration
 
 /// The duration as a count of nanoseconds.
-pub fn (d: Duration) nanos() -> int { return d as int }
+pub fn (d: Duration) nanos() -> int => d as int
 /// The duration in minutes, with its fraction: 1.5 for 90 seconds.
-pub fn (d: Duration) minutes() -> f64 { return d as f64 / 60000000000.0 }
+pub fn (d: Duration) minutes() -> f64 => d as f64 / 60000000000.0
 /// The duration in hours, with its fraction.
-pub fn (d: Duration) hours() -> f64 { return d as f64 / 3600000000000.0 }
+pub fn (d: Duration) hours() -> f64 => d as f64 / 3600000000000.0
 
 /// A duration written as a signed sequence of numbers with units,
 /// such as 1h30m, 250ms, 1.5s or -2m; the units are h, m, s, ms, us
@@ -94,14 +94,10 @@ pub fn parse_duration(s: string) -> Duration? {
 }
 
 /// The duration in whole milliseconds, rounded toward zero.
-pub fn (d: Duration) millis() -> int {
-    return d as int / 1000000
-}
+pub fn (d: Duration) millis() -> int => d as int / 1000000
 
 /// The duration in seconds, with its fraction: 1.5 for 1500ms.
-pub fn (d: Duration) seconds() -> f64 {
-    return d as f64 / 1000000000.0
-}
+pub fn (d: Duration) seconds() -> f64 => d as f64 / 1000000000.0
 
 /// 1h30m, 2m5s, 1.5s, 20ms, 300us or 7ns: hours, minutes and whole
 /// seconds from a minute up, three significant digits below; what an
@@ -153,9 +149,7 @@ pub struct Date {
 }
 
 /// Whether year has a 29th of February in the Gregorian calendar.
-pub fn is_leap(year: int) -> bool {
-    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
+pub fn is_leap(year: int) -> bool => year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 
 /// The number of days in a month, 1 to 12, of a year. A month outside
 /// that range is not checked and answers 31.
@@ -195,9 +189,7 @@ fn floor_div(a: int, b: int) -> int {
     return if (a % b != 0) && ((a < 0) != (b < 0)) { q - 1 } else { q }
 }
 
-fn floor_mod(a: int, b: int) -> int {
-    return a - floor_div(a, b) * b
-}
+fn floor_mod(a: int, b: int) -> int => a - floor_div(a, b) * b
 
 /// The date at Unix time secs, in the zone offset seconds east of UTC.
 pub fn at(secs: int, offset: int) -> Date {
@@ -209,9 +201,7 @@ pub fn at(secs: int, offset: int) -> Date {
 }
 
 /// The date at Unix time secs, in UTC.
-pub fn from_unix(secs: int) -> Date {
-    return at(secs, 0)
-}
+pub fn from_unix(secs: int) -> Date => at(secs, 0)
 
 /// The date at Unix nanoseconds ns, in UTC.
 pub fn from_unix_nanos(ns: int) -> Date {
@@ -239,9 +229,7 @@ pub fn (d: Date) unix() -> int {
 }
 
 /// The Unix time of the date in nanoseconds.
-pub fn (d: Date) unix_nanos() -> int {
-    return d.unix() * 1000000000 + d.nanos
-}
+pub fn (d: Date) unix_nanos() -> int => d.unix() * 1000000000 + d.nanos
 
 /// The same instant shown in another zone.
 pub fn (d: Date) in_offset(offset: int) -> Date {
@@ -251,14 +239,10 @@ pub fn (d: Date) in_offset(offset: int) -> Date {
 }
 
 /// The same instant shown in UTC.
-pub fn (d: Date) utc() -> Date {
-    return d.in_offset(0)
-}
+pub fn (d: Date) utc() -> Date => d.in_offset(0)
 
 /// The day of the week, Sunday being 0 and Saturday 6.
-pub fn (d: Date) weekday() -> int {
-    return floor_mod(days_from_civil(d.year, d.month, d.day) + 4, 7)
-}
+pub fn (d: Date) weekday() -> int => floor_mod(days_from_civil(d.year, d.month, d.day) + 4, 7)
 
 /// The day of the year, the 1st of January being 1.
 pub fn (d: Date) yearday() -> int {
@@ -274,18 +258,12 @@ pub fn (d: Date) add(span: Duration) -> Date {
 }
 
 /// The time from other to d.
-pub fn (d: Date) since(other: Date) -> Duration {
-    return (d.unix_nanos() - other.unix_nanos()) as Duration
-}
+pub fn (d: Date) since(other: Date) -> Duration => (d.unix_nanos() - other.unix_nanos()) as Duration
 
 /// Whether the two name the same instant.
-pub fn (d: Date) equals(other: Date) -> bool {
-    return d.unix_nanos() == other.unix_nanos()
-}
+pub fn (d: Date) equals(other: Date) -> bool => d.unix_nanos() == other.unix_nanos()
 
-fn pad2(n: int) -> string {
-    return if n < 10 { f"0{n}" } else { f"{n}" }
-}
+fn pad2(n: int) -> string => if n < 10 { f"0{n}" } else { f"{n}" }
 
 /// RFC 3339: 2026-11-18T12:34:56Z, with the offset as +01:00 when it
 /// is not zero and the fraction of a second when there is one; what an

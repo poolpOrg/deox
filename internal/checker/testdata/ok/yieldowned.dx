@@ -7,7 +7,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() { print(f"drop {n.name}") }
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
 struct Reply {
     status: int
@@ -55,9 +55,7 @@ fn whole(n: int) -> Reply {
     }
 }
 
-fn longer(a: own string, b: own string) -> string {
-    return if a.len() > b.len() { a } else { b }
-}
+fn longer(a: own string, b: own string) -> string => if a.len() > b.len() { a } else { b }
 
 fn shorter(a: string, b: string) -> int {
     let pick = if a.len() < b.len() { a } else { b }

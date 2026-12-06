@@ -19,9 +19,7 @@ fn bytes(xs: []u8) -> int {
     return t
 }
 
-fn count[T](xs: []T) -> int {
-    return xs.len()
-}
+fn count[T](xs: []T) -> int => xs.len()
 
 fn longest(xs: []string) -> int {
     let mut best: int = 0
@@ -40,13 +38,9 @@ fn join(xs: []string, sep: string) -> string {
     return out
 }
 
-fn pair(a: []int, b: []int) -> int {
-    return total(a) * 100 + total(b)
-}
+fn pair(a: []int, b: []int) -> int => total(a) * 100 + total(b)
 
-fn make() -> [2]int {
-    return [7, 8]
-}
+fn make() -> [2]int => [7, 8]
 
 fn words() -> List[string] {
     let mut l = [string][]
@@ -55,9 +49,7 @@ fn words() -> List[string] {
     return l
 }
 
-fn (s: Stats) sum() -> int {
-    return total(s.samples)
-}
+fn (s: Stats) sum() -> int => total(s.samples)
 
 fn main() {
     // Places: a variable, a field, a list.

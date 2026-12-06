@@ -2,9 +2,7 @@
 // expects this file to FAIL `deox check` with the message shown on
 // personas.html.
 @noblock
-fn next(ch: chan int) -> int {
-    return <-ch or 0
-}
+fn next(ch: chan int) -> int => <-ch or 0
 
 fn main() {
     let ch = chan int(1)
@@ -13,6 +11,4 @@ fn main() {
 }
 
 @noalloc
-fn record(log: mut List[int], n: int) {
-    log.push(n)
-}
+fn record(log: mut List[int], n: int) => log.push(n)

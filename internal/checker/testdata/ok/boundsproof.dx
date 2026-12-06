@@ -11,7 +11,7 @@ fn sum_fixed(a: [16]u32) -> u32 {
     return t + a[0] + a[15]
 }
 
-fn masked(a: [16]u32, k: int) -> u32 { return a[k & 15] + a[k % 16] + a[(k * 7) & 3] }
+fn masked(a: [16]u32, k: int) -> u32 => a[k & 15] + a[k % 16] + a[(k * 7) & 3]
 
 fn sum_slice(xs: []u32) -> u32 {
     let mut t: u32 = 0

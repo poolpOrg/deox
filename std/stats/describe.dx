@@ -156,9 +156,7 @@ pub fn variance(xs: []f64, ddof: int) -> f64 {
 }
 
 /// The standard deviation, the square root of variance(xs, ddof).
-pub fn std_dev(xs: []f64, ddof: int) -> f64 {
-    return math.sqrt(variance(xs, ddof))
-}
+pub fn std_dev(xs: []f64, ddof: int) -> f64 => math.sqrt(variance(xs, ddof))
 
 /// The least of xs: NaN for an empty slice or one with a NaN.
 pub fn min(xs: []f64) -> f64 {
@@ -257,9 +255,7 @@ pub fn median(xs: []f64) -> f64 {
 /// The q quantile of xs, q in [0, 1], by NumPy's default method,
 /// linear: NaN for an empty slice, one with a NaN, or a q outside
 /// [0, 1].
-pub fn quantile(xs: []f64, q: f64) -> f64 {
-    return quantile_with(xs, q, Method.Linear)
-}
+pub fn quantile(xs: []f64, q: f64) -> f64 => quantile_with(xs, q, Method.Linear)
 
 /// The q quantile of xs by the method given, with the bits
 /// numpy.quantile(xs, q, method=...) gives.
@@ -271,9 +267,7 @@ pub fn quantile_with(xs: []f64, q: f64, method: Method) -> f64 {
 
 /// The quantiles of xs at each of qs by the linear method, sorting xs
 /// once.
-pub fn quantiles(xs: []f64, qs: []f64) -> List[f64] {
-    return quantiles_with(xs, qs, Method.Linear)
-}
+pub fn quantiles(xs: []f64, qs: []f64) -> List[f64] => quantiles_with(xs, qs, Method.Linear)
 
 /// The quantiles of xs at each of qs by the method given.
 pub fn quantiles_with(xs: []f64, qs: []f64, method: Method) -> List[f64] {
@@ -283,9 +277,7 @@ pub fn quantiles_with(xs: []f64, qs: []f64, method: Method) -> List[f64] {
     return out
 }
 
-fn nans(n: int) -> List[f64] {
-    return List[f64].filled(n, math.nan())
-}
+fn nans(n: int) -> List[f64] => List[f64].filled(n, math.nan())
 
 // x rounded to the nearest integer, the even one at a tie, as
 // numpy.around rounds.
@@ -380,44 +372,28 @@ fn numbers(xs: []f64) -> List[f64] {
 }
 
 /// The sum of the values that are not NaN: 0 when there are none.
-pub fn nan_sum(xs: []f64) -> f64 {
-    return sum(numbers(xs)[..])
-}
+pub fn nan_sum(xs: []f64) -> f64 => sum(numbers(xs)[..])
 
 /// The mean of the values that are not NaN: NaN when there are none.
-pub fn nan_mean(xs: []f64) -> f64 {
-    return mean(numbers(xs)[..])
-}
+pub fn nan_mean(xs: []f64) -> f64 => mean(numbers(xs)[..])
 
 /// The variance of the values that are not NaN.
-pub fn nan_variance(xs: []f64, ddof: int) -> f64 {
-    return variance(numbers(xs)[..], ddof)
-}
+pub fn nan_variance(xs: []f64, ddof: int) -> f64 => variance(numbers(xs)[..], ddof)
 
 /// The standard deviation of the values that are not NaN.
-pub fn nan_std_dev(xs: []f64, ddof: int) -> f64 {
-    return std_dev(numbers(xs)[..], ddof)
-}
+pub fn nan_std_dev(xs: []f64, ddof: int) -> f64 => std_dev(numbers(xs)[..], ddof)
 
 /// The least of the values that are not NaN.
-pub fn nan_min(xs: []f64) -> f64 {
-    return min(numbers(xs)[..])
-}
+pub fn nan_min(xs: []f64) -> f64 => min(numbers(xs)[..])
 
 /// The greatest of the values that are not NaN.
-pub fn nan_max(xs: []f64) -> f64 {
-    return max(numbers(xs)[..])
-}
+pub fn nan_max(xs: []f64) -> f64 => max(numbers(xs)[..])
 
 /// The median of the values that are not NaN.
-pub fn nan_median(xs: []f64) -> f64 {
-    return median(numbers(xs)[..])
-}
+pub fn nan_median(xs: []f64) -> f64 => median(numbers(xs)[..])
 
 /// The q quantile of the values that are not NaN, by the linear method.
-pub fn nan_quantile(xs: []f64, q: f64) -> f64 {
-    return quantile(numbers(xs)[..], q)
-}
+pub fn nan_quantile(xs: []f64, q: f64) -> f64 => quantile(numbers(xs)[..], q)
 
 /// The q quantile of the values that are not NaN, by the method given.
 pub fn nan_quantile_with(xs: []f64, q: f64, method: Method) -> f64 {

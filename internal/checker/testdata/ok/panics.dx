@@ -2,7 +2,7 @@
 struct Guard {
     name: string
 }
-fn (g: own Guard) drop() { print(f"drop {g.name}") }
+fn (g: own Guard) drop() => print(f"drop {g.name}")
 
 fn inner(xs: List[int]) {
     let g = Guard{ name: "inner" }

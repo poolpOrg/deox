@@ -8,13 +8,9 @@ import "literal"
 import "math"
 import "math/bigint"
 
-fn q(s: string) -> Rational {
-    return parse(s) or panic(f"not a rational: {s}")
-}
+fn q(s: string) -> Rational => parse(s) or panic(f"not a rational: {s}")
 
-fn b(n: int) -> bigint.Int {
-    return bigint.from_int(n)
-}
+fn b(n: int) -> bigint.Int => bigint.from_int(n)
 
 @test fn lowest_terms() {
     let r = from_ratio(b(6), b(-4)) or panic("4 is not 0")

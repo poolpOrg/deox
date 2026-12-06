@@ -9,9 +9,7 @@ let by_python: string = "1f8b08000000000002ffcb48cdc9c9070086a6103605000000"
 let by_python_empty: string = "1f8b08000000000002ff03000000000000000000"
 let every_field: string = "1f8b081e00f1536502030600414a0200787968656c6c6f2e747874006120636f6d6d656e7400a069cb48cdc9c9d75128cf2fca49e10200537424f40d000000"
 
-fn unhex(s: string) -> string {
-    return hex.decode(s) or panic("bad hex in a test")
-}
+fn unhex(s: string) -> string => hex.decode(s) or panic("bad hex in a test")
 
 // prose is about n bytes of words picked by a linear congruential
 // generator.

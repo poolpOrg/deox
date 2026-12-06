@@ -178,9 +178,7 @@ fn (e: Echo) handle(req: Request) -> Response {
     return Ok
 }
 
-fn plain_handler(req: Request) -> Response {
-    return response(200, "plain " + req.path())
-}
+fn plain_handler(req: Request) -> Response => response(200, "plain " + req.path())
 
 @test fn a_function_serves() -> ()! {
     let l = net.listen("127.0.0.1:0")?
@@ -1018,9 +1016,7 @@ fn (s: mut Scripted) write(data: string) -> Result[(), io.Error] {
 
 struct Upper { }
 
-fn (u: Upper) handle(req: Request) -> Response {
-    return response(200, strings.to_upper(req.body))
-}
+fn (u: Upper) handle(req: Request) -> Response => response(200, strings.to_upper(req.body))
 
 @test fn exchanges_and_serves_over_any_stream() -> ()! {
     let c = client()

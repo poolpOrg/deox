@@ -59,9 +59,7 @@ fn sample_block(version: u8, width: int) -> string {
 
 /// The sample as a version 1 file: 90 bytes, the times at 44, their
 /// types at 56, the type records at 59, the abbreviations at 77.
-fn sample_v1() -> string {
-    return sample_block(0, 4)
-}
+fn sample_v1() -> string => sample_block(0, 4)
 
 /// The sample as a later version: an empty 32-bit block (51 bytes),
 /// then the header at 51, the times at 95, their types at 119, the

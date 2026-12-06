@@ -299,9 +299,7 @@ fn run_aes(f: List[string]) -> Result[string, string] {
     }
 }
 
-fn ed_error(e: ed25519.Error) -> string {
-    return f"err {e.message()}"
-}
+fn ed_error(e: ed25519.Error) -> string => f"err {e.message()}"
 
 fn run_ed25519(f: List[string]) -> Result[string, string] {
     let op = f.get(0) or ""

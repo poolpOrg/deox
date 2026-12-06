@@ -63,15 +63,11 @@ fn curve_of(c: pkey.Curve) -> Curve {
 }
 
 /// The name of the curve: "P-256".
-pub fn (c: Curve) name() -> string {
-    return c.of().name()
-}
+pub fn (c: Curve) name() -> string => c.of().name()
 
 /// The size in bytes of a coordinate, of a scalar and of a shared
 /// secret: 32, 48 or 66.
-pub fn (c: Curve) size() -> int {
-    return c.of().size()
-}
+pub fn (c: Curve) size() -> int => c.of().size()
 
 /// A private key for key agreement.
 pub struct PrivateKey {
@@ -113,20 +109,14 @@ pub fn private_from_scalar(curve: Curve, scalar: string) -> Result[PrivateKey, p
 }
 
 /// The curve the key is on.
-pub fn (k: PrivateKey) curve() -> Curve {
-    return k.on
-}
+pub fn (k: PrivateKey) curve() -> Curve => k.on
 
 /// The scalar of the private key, as big-endian bytes of the curve's
 /// size.
-pub fn (k: PrivateKey) scalar() -> Result[string, pkey.Error] {
-    return k.key.scalar()
-}
+pub fn (k: PrivateKey) scalar() -> Result[string, pkey.Error] => k.key.scalar()
 
 /// The private key as DER: PKCS #8, not encrypted.
-pub fn (k: PrivateKey) der() -> Result[string, pkey.Error] {
-    return k.key.private_der()
-}
+pub fn (k: PrivateKey) der() -> Result[string, pkey.Error] => k.key.private_der()
 
 /// The private key as PEM: a "PRIVATE KEY" block, or an "ENCRYPTED
 /// PRIVATE KEY" block under the passphrase when it is not empty.
@@ -136,9 +126,7 @@ pub fn (k: PrivateKey) pem(passphrase: string) -> Result[string, pkey.Error] {
 
 /// The public key to send to the peer: the point in the uncompressed
 /// form of SEC 1, 0x04 then x and y.
-pub fn (k: PrivateKey) public_key() -> Result[string, pkey.Error] {
-    return k.key.point()
-}
+pub fn (k: PrivateKey) public_key() -> Result[string, pkey.Error] => k.key.point()
 
 /// The public key in the compressed form of SEC 1: 0x02 or 0x03, then
 /// x.
@@ -149,9 +137,7 @@ pub fn (k: PrivateKey) public_key_compressed() -> Result[string, pkey.Error] {
 
 /// The public key as DER, a SubjectPublicKeyInfo, for the protocols
 /// and tools that carry one.
-pub fn (k: PrivateKey) public_der() -> Result[string, pkey.Error] {
-    return k.key.public_der()
-}
+pub fn (k: PrivateKey) public_der() -> Result[string, pkey.Error] => k.key.public_der()
 
 /// The point of a public key in SubjectPublicKeyInfo DER, in the
 /// uncompressed form, and its curve: what `shared` takes, from what

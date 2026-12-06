@@ -15,9 +15,7 @@ struct Glyph {
     contours: List[List[(bool, f64, f64)]]
 }
 
-fn u16_at(s: string, i: int) -> int {
-    return (s[i] as int) * 256 + s[i + 1] as int
-}
+fn u16_at(s: string, i: int) -> int => (s[i] as int) * 256 + s[i + 1] as int
 
 fn i16_at(s: string, i: int) -> int {
     let v = u16_at(s, i)

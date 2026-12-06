@@ -44,13 +44,9 @@ let nid_ed25519: ffi.c_int = 1087
 let nid_hkdf: ffi.c_int = 1036
 let ctrl_aead_get_tag: ffi.c_int = 0x10
 
-fn md_of(name: string) -> *EVP_MD {
-    return digest(name) or panic(f"libcrypto has no {name}")
-}
+fn md_of(name: string) -> *EVP_MD => digest(name) or panic(f"libcrypto has no {name}")
 
-fn out_buf(n: int) -> Buf {
-    return buf(n) or panic("out of memory")
-}
+fn out_buf(n: int) -> Buf => buf(n) or panic("out of memory")
 
 // The input cut in two where its first byte says.
 fn halves(data: string) -> (string, string) {

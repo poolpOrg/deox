@@ -63,9 +63,7 @@ fn line_mode(path: string) -> Result[bool, io.Error] {
     return Ok(strings.contains(settings, "icanon") && !strings.contains(settings, "-icanon"))
 }
 
-fn visible(s: string) -> string {
-    return strings.replace(strings.replace(s, "\r", "\\r"), "\n", "\\n")
-}
+fn visible(s: string) -> string => strings.replace(strings.replace(s, "\r", "\\r"), "\n", "\\n")
 
 fn parent() -> Result[(), io.Error] {
     let dims = term.Size{ rows: 24, cols: 80 }

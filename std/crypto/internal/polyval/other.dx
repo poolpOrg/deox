@@ -2,14 +2,8 @@
 // POLYVAL is its portable code alone.
 @build(arch != "amd64" && arch != "arm64")
 
-fn powers(h0: u64, h1: u64) -> [4]Simd[u64, 2] {
-    return [4]Simd[u64, 2]{}
-}
+fn powers(h0: u64, h1: u64) -> [4]Simd[u64, 2] => [4]Simd[u64, 2]{}
 
-fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
-    return None
-}
+fn powers_wide(h0: u64, h1: u64) -> ref Wide? => None
 
-fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
-    return 0
-}
+fn blocks_fast(p: mut Polyval, data: string, n: int) -> int => 0

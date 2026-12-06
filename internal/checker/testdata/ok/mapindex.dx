@@ -10,9 +10,7 @@ struct Loud {
     name: string
 }
 
-fn (l: own Loud) drop() {
-    print(f"drop {l.name}")
-}
+fn (l: own Loud) drop() => print(f"drop {l.name}")
 
 struct Registry {
     by_id: Map[int, Stats]
@@ -23,9 +21,7 @@ fn (r: mut Registry) serve(id: int, who: string) {
     r.by_id[id].names.push(who.copy())
 }
 
-fn add_name(names: mut List[string], n: string) {
-    names.push(n.copy())
-}
+fn add_name(names: mut List[string], n: string) => names.push(n.copy())
 
 fn next_id(n: mut int) -> int {
     n += 1

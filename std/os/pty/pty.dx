@@ -53,37 +53,25 @@ pub fn open() -> Result[Master, io.Error] {
 
 /// The path of the slave end, such as /dev/pts/7: what a program
 /// opens to be on the terminal.
-pub fn (m: Master) slave_name() -> string {
-    return m.slave.copy()
-}
+pub fn (m: Master) slave_name() -> string => m.slave.copy()
 
 /// Up to max bytes of what was written to the slave; the task parks
 /// until there is something. An empty string is the end: every program
 /// that had the slave open is gone.
-pub fn (m: Master) read(max: int) -> Result[string, io.Error] {
-    return rt_read(m.file, max)
-}
+pub fn (m: Master) read(max: int) -> Result[string, io.Error] => rt_read(m.file, max)
 
 /// Writes data as if typed on the terminal.
-pub fn (m: Master) write(data: string) -> Result[(), io.Error] {
-    return m.file.write(data)
-}
+pub fn (m: Master) write(data: string) -> Result[(), io.Error] => m.file.write(data)
 
 /// From now on a read or a write that would wait fails with
 /// io.Error.Cancelled once stop receives or closes.
-pub fn (m: mut Master) set_stop(stop: chan ()) {
-    m.file.set_stop(stop)
-}
+pub fn (m: mut Master) set_stop(stop: chan ()) => m.file.set_stop(stop)
 
 /// The terminal's size.
-pub fn (m: Master) size() -> Result[term.Size, io.Error] {
-    return term.size(m.file)
-}
+pub fn (m: Master) size() -> Result[term.Size, io.Error] => term.size(m.file)
 
 /// Sets the terminal's size; the programs on it are told by SIGWINCH.
-pub fn (m: Master) resize(s: term.Size) -> Result[(), io.Error] {
-    return term.set_size(m.file, s)
-}
+pub fn (m: Master) resize(s: term.Size) -> Result[(), io.Error] => term.set_size(m.file, s)
 
 /// Gives the terminal the size of the one tty is, standard input as a
 /// rule, and returns it: what to call when `term.window_changes()`
@@ -113,15 +101,11 @@ pub fn start(c: process.Command, dims: term.Size) -> Result[Session, io.Error] {
 }
 
 /// The child's process id.
-pub fn (s: Session) pid() -> int {
-    return s.pid
-}
+pub fn (s: Session) pid() -> int => s.pid
 
 /// Up to max bytes of the child's output; "" once it has exited and
 /// everything it wrote was read.
-pub fn (s: Session) read(max: int) -> Result[string, io.Error] {
-    return s.master.read(max)
-}
+pub fn (s: Session) read(max: int) -> Result[string, io.Error] => s.master.read(max)
 
 /// Everything the child writes until it is gone.
 pub fn (s: Session) read_all() -> Result[string, io.Error] {
@@ -135,14 +119,10 @@ pub fn (s: Session) read_all() -> Result[string, io.Error] {
 }
 
 /// Writes data as if typed to the child.
-pub fn (s: Session) write(data: string) -> Result[(), io.Error] {
-    return s.master.write(data)
-}
+pub fn (s: Session) write(data: string) -> Result[(), io.Error] => s.master.write(data)
 
 /// Sets the terminal's size; the child is told by SIGWINCH.
-pub fn (s: Session) resize(dims: term.Size) -> Result[(), io.Error] {
-    return s.master.resize(dims)
-}
+pub fn (s: Session) resize(dims: term.Size) -> Result[(), io.Error] => s.master.resize(dims)
 
 /// Gives the child's terminal the size of the one tty is.
 pub fn (s: Session) match_size(tty: os.File) -> Result[term.Size, io.Error] {
@@ -151,20 +131,14 @@ pub fn (s: Session) match_size(tty: os.File) -> Result[term.Size, io.Error] {
 
 /// From now on a read or a write that would wait fails with
 /// io.Error.Cancelled once stop receives or closes.
-pub fn (s: mut Session) set_stop(stop: chan ()) {
-    s.master.set_stop(stop)
-}
+pub fn (s: mut Session) set_stop(stop: chan ()) => s.master.set_stop(stop)
 
 /// Hangs up on the child (SIGHUP), as closing a terminal's window
 /// does.
-pub fn (s: Session) hangup() -> Result[(), io.Error] {
-    return rt_kill(s.pid, false)
-}
+pub fn (s: Session) hangup() -> Result[(), io.Error] => rt_kill(s.pid, false)
 
 /// Kills the child (SIGKILL).
-pub fn (s: Session) kill() -> Result[(), io.Error] {
-    return rt_kill(s.pid, true)
-}
+pub fn (s: Session) kill() -> Result[(), io.Error] => rt_kill(s.pid, true)
 
 /// Waits for the child to exit and returns its status: its exit code,
 /// or 128 plus the signal that ended it. The task parks meanwhile.
@@ -186,11 +160,7 @@ fn (s: own Session) drop() {
 }
 
 /// The path of the terminal the child is on.
-pub fn (s: Session) slave_name() -> string {
-    return s.master.slave_name()
-}
+pub fn (s: Session) slave_name() -> string => s.master.slave_name()
 
 /// The size of the terminal the child is on.
-pub fn (s: Session) size() -> Result[term.Size, io.Error] {
-    return s.master.size()
-}
+pub fn (s: Session) size() -> Result[term.Size, io.Error] => s.master.size()

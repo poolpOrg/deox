@@ -2,14 +2,10 @@
 // compiler computes the const while it types the declarations that
 // use it, a struct's field among them, before anything is laid out.
 
-fn round_up(n: int, to: int) -> int {
-    return (n + to - 1) / to * to
-}
+fn round_up(n: int, to: int) -> int => (n + to - 1) / to * to
 
 // A value the length's function reads, declared after it.
-fn padding() -> int {
-    return round_up(header, 8) - header
-}
+fn padding() -> int => round_up(header, 8) - header
 
 const block_size: int = round_up(13, 8)
 const pad: u8 = padding() as u8

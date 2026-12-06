@@ -32,9 +32,7 @@ fn no_header() -> Header {
     return Header{ fin: false, rsv1: false, opcode: 0, masked: false, key: [4]u8{}, len: 0, size: 0 }
 }
 
-fn (h: Header) is_control() -> bool {
-    return h.opcode >= 8
-}
+fn (h: Header) is_control() -> bool => h.opcode >= 8
 
 // The header that starts at buf[at], None when buf does not hold all
 // of it yet, or what is wrong with it. Everything that can be told
@@ -137,9 +135,7 @@ struct Utf8 {
     hi: u8
 }
 
-fn utf8() -> Utf8 {
-    return Utf8{ need: 0, lo: 0x80, hi: 0xbf }
-}
+fn utf8() -> Utf8 => Utf8{ need: 0, lo: 0x80, hi: 0xbf }
 
 // Takes the next piece; false as soon as the text cannot be UTF-8.
 fn (u: mut Utf8) feed(data: string) -> bool {
@@ -179,9 +175,7 @@ fn (u: mut Utf8) feed(data: string) -> bool {
 }
 
 // Whether the text may end here: no character is half read.
-fn (u: Utf8) complete() -> bool {
-    return u.need == 0
-}
+fn (u: Utf8) complete() -> bool => u.need == 0
 
 fn valid_utf8(s: string) -> bool {
     let mut u = utf8()

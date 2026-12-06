@@ -180,9 +180,7 @@ fn system(name: string) -> (fn([]f64, mut []f64), fn([]f64, mut []f64)) {
     panic(f"optimize.txt: no system {name}")
 }
 
-fn num(s: string) -> f64 {
-    return strings.parse_float(s) or panic(f"optimize.txt: not a number: {s}")
-}
+fn num(s: string) -> f64 => strings.parse_float(s) or panic(f"optimize.txt: not a number: {s}")
 
 fn count(s: string) -> int {
     return (strings.parse_int(s) or panic(f"optimize.txt: not a count: {s}")) as int

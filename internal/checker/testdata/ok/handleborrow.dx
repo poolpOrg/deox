@@ -9,11 +9,11 @@ struct Noisy {
     hits: int
 }
 
-fn (n: own Noisy) drop() { print(f"drop {n.name}") }
+fn (n: own Noisy) drop() => print(f"drop {n.name}")
 
-fn (n: Noisy) label() -> borrow string { return n.name }
+fn (n: Noisy) label() -> borrow string => n.name
 
-fn (n: mut Noisy) hit() { n.hits += 1 }
+fn (n: mut Noisy) hit() => n.hits += 1
 
 fn mk(n: int) -> ref mut Noisy {
     let mut items = [string][]
@@ -36,7 +36,7 @@ struct Holder {
     n: int
 }
 
-fn bump(n: mut int, by: string) { n += by.len() as int }
+fn bump(n: mut int, by: string) => n += by.len() as int
 
 // The walk copies the next handle before it lets go of the current one.
 fn last(head: ref mut Node) -> string {
@@ -55,7 +55,7 @@ fn last(head: ref mut Node) -> string {
 // where the handle is stored, not the object.
 fn rename_next(head: ref mut Node, name: string) {
     match head.next {
-        Some(n) => { n.name = name.copy() }
+        Some(n) => n.name = name.copy()
         None    => { }
     }
 }

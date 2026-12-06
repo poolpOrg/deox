@@ -2,7 +2,7 @@
 
 // EINVAL as the systems with POSIX's numbers have it, and Windows's C
 // runtime too.
-fn einval() -> int { return 22 }
+fn einval() -> int => 22
 
 // EEXIST, likewise.
-fn eexist() -> int { return 17 }
+fn eexist() -> int => 17

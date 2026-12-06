@@ -23,13 +23,9 @@ interface Typed {
     fn type() -> Kind
 }
 
-fn (t: Token) type() -> Kind {
-    return t.type
-}
+fn (t: Token) type() -> Kind => t.type
 
-fn (t: mut Token) retype(type: Kind) {
-    t.type = type
-}
+fn (t: mut Token) retype(type: Kind) => t.type = type
 
 fn describe(type: Kind, struct: Shape, import: bool) -> string {
     let interface = match struct {
@@ -42,9 +38,7 @@ fn describe(type: Kind, struct: Shape, import: bool) -> string {
     return f"{type} {interface}"
 }
 
-fn kind_of[T: Typed](x: T) -> Kind {
-    return x.type()
-}
+fn kind_of[T: Typed](x: T) -> Kind => x.type()
 
 fn main() {
     let mut t = Token{ type: 3, interface: "eth0", text: "hello" }

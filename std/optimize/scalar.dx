@@ -124,13 +124,9 @@ pub fn root_scalar(f: fn(f64) -> f64, a: f64, b: f64, opts: RootScalarOptions = 
 }
 
 // C's signbit: true for -0.0 and the negative.
-fn signbit(x: f64) -> bool {
-    return (f64.to_bits(x) >> 63) == 1
-}
+fn signbit(x: f64) -> bool => (f64.to_bits(x) >> 63) == 1
 
-fn finite(x: f64) -> bool {
-    return !math.is_nan(x) && !math.is_inf(x)
-}
+fn finite(x: f64) -> bool => !math.is_nan(x) && !math.is_inf(x)
 
 /// How `minimize_scalar` stops: when the bracket of the minimum is
 /// within about `xatol`, or after `max_evals` evaluations.

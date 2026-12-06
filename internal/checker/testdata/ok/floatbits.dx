@@ -8,13 +8,9 @@ struct Sample {
     f: f32
 }
 
-fn bits64(x: f64) -> u64 {
-    return f64.to_bits(x)
-}
+fn bits64(x: f64) -> u64 => f64.to_bits(x)
 
-fn bits32(x: f32) -> u32 {
-    return f32.to_bits(x)
-}
+fn bits32(x: f32) -> u32 => f32.to_bits(x)
 
 fn framed() {
     let mut s = Sample{ names: [string][], d: -0.0, f: -1.5 }

@@ -43,7 +43,7 @@ fn describe(e: Event, t: Timed, code: int) -> string {
         _         => { }
     }
     // Written on one line, a match stays on one; broken, it takes one arm to a line.
-    match code { 0 => zero(), _ => { many() } }
+    match code { 0 => zero(), _ => many() }
     match code {
         0 => zero()
         1 => one()

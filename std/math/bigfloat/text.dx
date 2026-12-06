@@ -9,7 +9,7 @@ import "math/bigint"
 let exact_pow10: i128 = 65536
 let exact_exp: i128 = 1048576
 
-fn is_digit(b: u8) -> bool { return b >= '0' && b <= '9' }
+fn is_digit(b: u8) -> bool => b >= '0' && b <= '9'
 
 fn hex_value(b: u8) -> int {
     if b >= '0' && b <= '9' { return (b - '0') as int }
@@ -427,9 +427,7 @@ pub fn Float[P].parse_round(s: string, mode: Rounding) -> (Float[P], int)! {
 /// The shortest decimal text that parse reads back as x, the nearest
 /// to x of those, written as Python writes a float: `0.1`, `100.0`,
 /// `1e+16`, `1.5e-05`; `nan`, `inf` and `-inf`. What `{x}` writes.
-pub fn (x: Float[P]) format() -> string {
-    return short_text(x.num(), prec_of[P]())
-}
+pub fn (x: Float[P]) format() -> string => short_text(x.num(), prec_of[P]())
 
 /// x in scientific notation with digits after the point, rounded in
 /// mode, as C's "%.*e" and MPFR's "%.*R*e" write it: `3.14e+00`.
@@ -445,6 +443,4 @@ pub fn (x: Float[P]) format_fixed(digits: int, mode: Rounding) -> string {
 
 /// x exactly in hexadecimal, as C's "%a": `0x1.8p+3`, `-0x1p-2`;
 /// parse reads it back.
-pub fn (x: Float[P]) format_hex() -> string {
-    return hex_text(x.num(), prec_of[P]())
-}
+pub fn (x: Float[P]) format_hex() -> string => hex_text(x.num(), prec_of[P]())

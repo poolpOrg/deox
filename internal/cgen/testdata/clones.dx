@@ -35,9 +35,7 @@ fn plain(xs: []f64, k: u64) -> (f64, u64) {
 struct Counter { n: int }
 
 @clones("x86-64-v3")
-fn (c: mut Counter) bump(by: int) {
-    c.n += by
-}
+fn (c: mut Counter) bump(by: int) => c.n += by
 
 fn main() {
     let mut xs = [f64][]

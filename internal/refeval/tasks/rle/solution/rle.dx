@@ -1,6 +1,6 @@
 struct Bad { }
 
-fn (b: Bad) message() -> string { return "not a run-length encoding" }
+fn (b: Bad) message() -> string => "not a run-length encoding"
 
 pub fn encode(s: string) -> string {
     let mut out = ""

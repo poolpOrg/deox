@@ -281,9 +281,7 @@ fn mute(l: own net.Listener, stop: chan ()) {
     }
 }
 
-fn hello(req: http.Request) -> http.Response {
-    return http.response(200, "hello from a function")
-}
+fn hello(req: http.Request) -> http.Response => http.response(200, "hello from a function")
 
 fn serve_until(l: own tls.Listener, ctx: own context.Context, done: chan string) {
     match serve_fn_ctx(l, ctx) {
@@ -376,9 +374,7 @@ fn serve_strict(l: own tls.Listener, srv: Server) {
 }
 
 // Reads a session to its end; "" when it ended with an error.
-fn rest_of(c: mut tls.Conn) -> string {
-    return io.read_all(&c) or ""
-}
+fn rest_of(c: mut tls.Conn) -> string => io.read_all(&c) or ""
 
 @test fn the_servers_limits_and_timeouts_hold_over_tls() -> ()! {
     let dir = pki() or return Ok

@@ -3,10 +3,6 @@
 
 @build(os == "none" || os == "wasi" || os == "android")
 
-fn p256_public(sk: string) -> string! {
-    return Err(Unsupported(kem: Kem.P256.name()))
-}
+fn p256_public(sk: string) -> string! => Err(Unsupported(kem: Kem.P256.name()))
 
-fn p256_dh(sk: string, pk: string) -> string! {
-    return Err(Unsupported(kem: Kem.P256.name()))
-}
+fn p256_dh(sk: string, pk: string) -> string! => Err(Unsupported(kem: Kem.P256.name()))

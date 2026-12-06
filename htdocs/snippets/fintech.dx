@@ -51,15 +51,11 @@ struct Trade {
 }
 
 // A header, then a record per trade, each read into a Trade.
-fn trades(text: string) -> List[Trade]! {
-    return Ok(csv.decode[Trade](text)?)
-}
+fn trades(text: string) -> List[Trade]! => Ok(csv.decode[Trade](text)?)
 
 // A calendar day, with no time and no zone: 31 January plus a month
 // is 28 February.
-fn next_month(d: time.Day) -> time.Day {
-    return d.add_months(1)
-}
+fn next_month(d: time.Day) -> time.Day => d.add_months(1)
 
 // T+2: the second business day after the trade, over a calendar the
 // program loaded.

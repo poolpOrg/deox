@@ -1,7 +1,7 @@
 // A constant parameter is a number as well as a length: inside the
 // generic function N is a constant of the type it was declared with,
 // usable wherever a value is (SPEC §3.1).
-fn zeroed[N: int]() -> [N]u8 { return [N]u8{} }
+fn zeroed[N: int]() -> [N]u8 => [N]u8{}
 
 // fill writes 0, 1, 2, ... into a buffer of any length.
 fn fill[N: int](buf: mut [N]u8) {
