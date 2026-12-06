@@ -38,7 +38,7 @@
 // the CRC of the single byte n.
 fn crc32_table() -> [256]u32 {
     let mut table = [256]u32{}
-    for n in 0..256 as size {
+    for n in 0..256 as int {
         let mut c = n as u32
         for _ in 0..8 { c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 } }
         table[n] = c
@@ -53,11 +53,11 @@ const crc32_of: [256]u32 = crc32_table()
 fn crc32_by8() -> [2048]u32 {
     let mut t = [2048]u32{}
     let first = crc32_table()
-    for n in 0..256 as size {
+    for n in 0..256 as int {
         let mut c = first[n]
         t[n] = c
-        for k in 1..8 as size {
-            c = first[(c & 0xFF) as size] ^ (c >> 8)
+        for k in 1..8 as int {
+            c = first[(c & 0xFF) as int] ^ (c >> 8)
             t[k * 256 + n] = c
         }
     }
@@ -77,18 +77,18 @@ pub fn crc32(s: string) -> u32 {
 pub fn crc32_update(crc: u32, s: string) -> u32 {
     let mut c = ~crc
     let n = s.len()
-    let mut i: size = 0
+    let mut i: int = 0
     // Eight bytes at a step: the lookups of one step do not wait on
     // each other, where byte by byte each waits on the one before.
     while n - i >= 8 {
         let w = s[i..i + 8]
         let a = c ^ (w[0] as u32 | w[1] as u32 << 8 | w[2] as u32 << 16 | w[3] as u32 << 24)
-        c = crc32_wide[1792 + (a & 0xFF) as size] ^ crc32_wide[1536 + ((a >> 8) & 0xFF) as size] ^ crc32_wide[1280 + ((a >> 16) & 0xFF) as size] ^ crc32_wide[1024 + (a >> 24) as size] ^
-            crc32_wide[768 + w[4] as size] ^ crc32_wide[512 + w[5] as size] ^ crc32_wide[256 + w[6] as size] ^ crc32_wide[w[7] as size]
+        c = crc32_wide[1792 + (a & 0xFF) as int] ^ crc32_wide[1536 + ((a >> 8) & 0xFF) as int] ^ crc32_wide[1280 + ((a >> 16) & 0xFF) as int] ^ crc32_wide[1024 + (a >> 24) as int] ^
+            crc32_wide[768 + w[4] as int] ^ crc32_wide[512 + w[5] as int] ^ crc32_wide[256 + w[6] as int] ^ crc32_wide[w[7] as int]
         i += 8
     }
     while i < n {
-        c = crc32_of[((c ^ s[i] as u32) & 0xFF) as size] ^ (c >> 8)
+        c = crc32_of[((c ^ s[i] as u32) & 0xFF) as int] ^ (c >> 8)
         i += 1
     }
     return ~c
@@ -96,7 +96,7 @@ pub fn crc32_update(crc: u32, s: string) -> u32 {
 
 fn crc64_table() -> [256]u64 {
     let mut t = [256]u64{}
-    for i in 0..256 as size {
+    for i in 0..256 as int {
         let mut c = i as u64
         for _ in 0..8 { c = if c & 1 != 0 { 0xC96C5795D7870F42 ^ (c >> 1) } else { c >> 1 } }
         t[i] = c
@@ -110,11 +110,11 @@ const crc64_of: [256]u64 = crc64_table()
 fn crc64_by8() -> [2048]u64 {
     let mut t = [2048]u64{}
     let first = crc64_table()
-    for n in 0..256 as size {
+    for n in 0..256 as int {
         let mut c = first[n]
         t[n] = c
-        for k in 1..8 as size {
-            c = first[(c & 0xFF) as size] ^ (c >> 8)
+        for k in 1..8 as int {
+            c = first[(c & 0xFF) as int] ^ (c >> 8)
             t[k * 256 + n] = c
         }
     }
@@ -134,16 +134,16 @@ pub fn crc64(s: string) -> u64 {
 pub fn crc64_update(crc: u64, s: string) -> u64 {
     let mut c = ~crc
     let n = s.len()
-    let mut i: size = 0
+    let mut i: int = 0
     while n - i >= 8 {
         let w = s[i..i + 8]
         let a = c ^ (w[0] as u64 | w[1] as u64 << 8 | w[2] as u64 << 16 | w[3] as u64 << 24 | w[4] as u64 << 32 | w[5] as u64 << 40 | w[6] as u64 << 48 | w[7] as u64 << 56)
-        c = crc64_wide[1792 + (a & 0xFF) as size] ^ crc64_wide[1536 + ((a >> 8) & 0xFF) as size] ^ crc64_wide[1280 + ((a >> 16) & 0xFF) as size] ^ crc64_wide[1024 + ((a >> 24) & 0xFF) as size] ^
-            crc64_wide[768 + ((a >> 32) & 0xFF) as size] ^ crc64_wide[512 + ((a >> 40) & 0xFF) as size] ^ crc64_wide[256 + ((a >> 48) & 0xFF) as size] ^ crc64_wide[(a >> 56) as size]
+        c = crc64_wide[1792 + (a & 0xFF) as int] ^ crc64_wide[1536 + ((a >> 8) & 0xFF) as int] ^ crc64_wide[1280 + ((a >> 16) & 0xFF) as int] ^ crc64_wide[1024 + ((a >> 24) & 0xFF) as int] ^
+            crc64_wide[768 + ((a >> 32) & 0xFF) as int] ^ crc64_wide[512 + ((a >> 40) & 0xFF) as int] ^ crc64_wide[256 + ((a >> 48) & 0xFF) as int] ^ crc64_wide[(a >> 56) as int]
         i += 8
     }
     while i < n {
-        c = crc64_of[((c ^ s[i] as u64) & 0xFF) as size] ^ (c >> 8)
+        c = crc64_of[((c ^ s[i] as u64) & 0xFF) as int] ^ (c >> 8)
         i += 1
     }
     return ~c
@@ -159,7 +159,7 @@ pub fn adler32(s: string) -> u32 {
 pub fn adler32_update(adler: u32, s: string) -> u32 {
     let mut a = adler & 0xFFFF
     let mut b = adler >> 16
-    let mut at: size = 0
+    let mut at: int = 0
     while at < s.len() {
         // 5552 is the most bytes whose sums cannot pass 32 bits before
         // the remainder is taken.
@@ -177,10 +177,10 @@ pub fn adler32_update(adler: u32, s: string) -> u32 {
 
 /// The longest digest a Hash may have, in bytes: what `sum_into`
 /// writes into.
-pub let max_digest_size: size = 64
+pub let max_digest_size: int = 64
 
 /// The largest block a Hash may work on, in bytes.
-pub let max_block_size: size = 256
+pub let max_block_size: int = 256
 
 /// A cryptographic hash in progress, as the code that works over any
 /// hash sees it: HMAC, HKDF, PBKDF2, signatures. The Hasher of each
@@ -207,7 +207,7 @@ pub interface Hash {
     fn sum_into(out: mut [64]u8)
     /// The size in bytes of the blocks the hash works on, at most
     /// max_block_size. HMAC pads its key to it.
-    fn block_size() -> size
+    fn block_size() -> int
     /// The size of the digest in bytes, at most max_digest_size.
-    fn digest_size() -> size
+    fn digest_size() -> int
 }

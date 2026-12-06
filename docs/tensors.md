@@ -994,6 +994,40 @@ pick deoxlang yet. The user settled five choices on the issue:
     - a kernel over 2^20 of those inputs on lavapipe and on
       `gpu.cpu()`, the processor's bits for bit, but where the device
       flushes a subnormal (`open_flushing`).
+
+    *Done.* std/math/expf.dx holds `exp_f32` and `log_f32`, Cephes's
+    polynomials evaluated in `f32` with `+ - *` alone: `exp` reduces
+    by `ln 2` in two parts, found by adding `1.5 * 2^23` and reading
+    the low bits, and scales by `2^k` in two products of which only
+    the second rounds, to a subnormal below `2^-126`; `log` splits off
+    the exponent by its bits, a subnormal first scaled by `2^23`. The
+    constants are written as their exact decimal values. Neither is
+    `@realtime`, whose overflow checks refuse even `-23`.
+
+    Every `f32` input, run under `-O` on the processor against glibc's
+    `f64` `exp` and `log` rounded to `f32`: `exp_f32` is at most
+    0.9866 ulps from the exact result, at 59.2802, and differs from
+    the rounded `f64` at 18,084,321 inputs; `log_f32` at most 0.8291
+    ulps, at 0.699977, and differs at 13,667,027. None is an ulp off.
+    A C version of the same code, built with `-ffp-contract=off`, gave
+    the same bits.
+
+    std/math/expf_test.dx takes one input in 4,096, holds each to
+    under an ulp and pins the bits of the whole sample, so a target
+    whose arithmetic differed would fail; and the special values: the
+    largest finite result, at 88.72283172607421875, the first
+    infinite, the smallest subnormal and the zero past it, NaN, the
+    infinities and the zeros. std/gpu/expf_test.dx runs both in a
+    kernel over the same sample, subnormals left out, on `gpu.cpu()`
+    and on a device opened with `open_flushing()`, and every result
+    but a subnormal one is the processor's bit for bit, on lavapipe
+    and on a Radeon 8060S (RADV). `gpu.fast_exp` and `gpu.fast_log`
+    are GLSL.std.450's `Exp` and `Log`, `f32` only since GLSL has no
+    `f64` form, and the C library's `expf` and `logf` on the
+    processor; their test holds them to `1e-5` of `math.exp` and
+    `math.log`. Both pass under both backends and `-effects`. A kernel
+    that calls a builtin of `math` other than `sqrt` is refused with a
+    message that now names `exp_f32` and `log_f32`.
 14. **`exp`, `log` and the softmax on the device.** `device.Tensor[f32]`
     gains `exp`, `log` and `softmax` along the last axis, each a
     `@kernel` of std/tensor/device. `tensor.Tensor[f32]`'s `exp`, `log`

@@ -473,8 +473,8 @@ pub fn config() -> Config {
         cert_file: "",
         key_file: "",
         min_version: Tls12,
-        alpn: List[string](),
-        groups: List[string](),
+        alpn: [string][],
+        groups: [string][],
         server_name: "",
         require_client_cert: false,
         insecure_skip_verify: false,
@@ -1230,8 +1230,8 @@ pub fn (c: Conn) peer_certificate() -> Certificate? {
         issuer: "",
         not_before: "",
         not_after: "",
-        dns_names: List[string](),
-        ip_addresses: List[string](),
+        dns_names: [string][],
+        ip_addresses: [string][],
     }
     unsafe {
         let cert = Cert{ raw: SSL_get1_peer_certificate(c.ssl.raw) }

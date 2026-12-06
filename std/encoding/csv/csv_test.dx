@@ -5,10 +5,10 @@ import "strings"
 // runs with each chunk boundary inside it.
 struct Trickle {
     text: string
-    at: size
+    at: int
 }
 
-fn (t: mut Trickle) read(max: size) -> Result[string, io.Error] {
+fn (t: mut Trickle) read(max: int) -> Result[string, io.Error] {
     if max == 0 || t.at >= t.text.len() { return Ok("") }
     t.at += 1
     return Ok(t.text[t.at - 1..t.at].copy())

@@ -45,7 +45,7 @@ fn main() {
         Err(e) => greeting.set_text(f"no greeting: {e.message()}")
     }
     if selftest {
-        let none = List[js.Value]()
+        let none = [js.Value][]
         for _ in 0..3 {
             let _ = button.value().call("click", none[..])
         }

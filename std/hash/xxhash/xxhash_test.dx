@@ -1,6 +1,6 @@
 // noise is n bytes from a linear congruential generator, the input the
 // answers below were computed over.
-fn noise(n: size) -> string {
+fn noise(n: int) -> string {
     let mut state: u64 = 2026
     let mut sb = ""
     for _ in 0..n {
@@ -13,7 +13,7 @@ fn noise(n: size) -> string {
 // The sums of the first n bytes of noise, by the reference
 // implementation (xxhash.h as zstd 1.5.7 carries it): n, XXH32 with
 // seeds 0 and 2026, XXH64 with seeds 0 and 2026.
-let answers: [20](size, u32, u32, u64, u64) = [
+let answers: [20](int, u32, u32, u64, u64) = [
     (0, 0x02cc5d05, 0x9fdcd660, 0xef46db3751d8e999, 0xf6cf42b7763825c2),
     (1, 0x182ffd46, 0xa6b113ea, 0x0c9c6bc6d369b7d8, 0x68b4101d06aa820b),
     (3, 0xb62c2f44, 0xaec12bae, 0x1a37d7b979278ac5, 0xb7d3d52d32397d34),
@@ -55,9 +55,9 @@ let answers: [20](size, u32, u32, u64, u64) = [
     for step in [1, 3, 15, 16, 17, 31, 32, 33, 100, 4999] {
         let mut h64 = new64(7)
         let mut h32 = new32(7)
-        let mut at: size = 0
+        let mut at: int = 0
         while at < data.len() {
-            let end = if at + step as size < data.len() { at + step as size } else { data.len() }
+            let end = if at + step as int < data.len() { at + step as int } else { data.len() }
             h64.update(data[at..end])
             h32.update(data[at..end])
             at = end

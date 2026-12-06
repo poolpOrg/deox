@@ -31,7 +31,7 @@ fn add(a: ffi.c_int, b: ffi.c_int) -> ffi.c_int {
 
 @export("greet_square")
 fn square(i: int) -> int {
-    return table[i as size]
+    return table[i as int]
 }
 
 @export("greet_norm2")
@@ -82,7 +82,7 @@ fn where_here(n: int) -> u64 {
     for i in 0..n {
         parts.push(i)
     }
-    if parts.len() != n as size {
+    if parts.len() != n as int {
         return 0
     }
     unsafe {

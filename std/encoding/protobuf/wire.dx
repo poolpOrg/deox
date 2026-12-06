@@ -39,12 +39,12 @@ pub fn (w: Wire) number() -> u64 {
 pub enum Error {
     /// The bytes are not a protobuf message: what was wrong, and the
     /// byte offset in the message where it was noticed.
-    Malformed(at: size, msg: string)
+    Malformed(at: int, msg: string)
     /// Messages within messages deeper than limit, counting the
     /// outermost as 0.
     TooDeep(limit: int)
     /// The message is len bytes, past the limit the call gave.
-    TooLarge(len: size, limit: size)
+    TooLarge(len: int, limit: int)
     /// The bytes are a message, and not of the type decode was asked
     /// for: what is wrong with the field at path, "at.y", "tags[2]".
     Mismatch(path: string, msg: string)
@@ -83,7 +83,7 @@ pub fn writer() -> Writer {
 }
 
 /// The bytes written so far.
-pub fn (w: Writer) len() -> size {
+pub fn (w: Writer) len() -> int {
     return w.buf.len()
 }
 
@@ -156,7 +156,7 @@ pub fn unzigzag(u: u64) -> i64 {
 ///   }
 pub struct Reader {
     data: string
-    at: size
+    at: int
 }
 
 /// A Reader at the start of data.
@@ -170,11 +170,11 @@ pub fn (r: Reader) done() -> bool {
 }
 
 /// The offset of the next byte to be read.
-pub fn (r: Reader) offset() -> size {
+pub fn (r: Reader) offset() -> int {
     return r.at
 }
 
-fn (r: Reader) malformed(at: size, msg: string) -> Error {
+fn (r: Reader) malformed(at: int, msg: string) -> Error {
     return Malformed(at: at, msg: msg.copy())
 }
 
@@ -239,7 +239,7 @@ pub fn (r: mut Reader) bytes() -> string! {
     let n = r.varint()?
     if n > (r.data.len() - r.at) as u64 { return Err(r.malformed(start, f"a length of {n} past the end")) }
     let from = r.at
-    r.at += n as size
+    r.at += n as int
     return Ok(r.data[from..r.at].copy())
 }
 

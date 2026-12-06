@@ -29,9 +29,9 @@ pub struct MinOptions {
     /// BFGS: the gradient's largest component to stop at, 1e-5.
     pub gtol: f64
     /// The most iterations; 0, the default, is 200 n.
-    pub max_iter: size
+    pub max_iter: int
     /// Nelder–Mead: the most evaluations; 0, the default, is 200 n.
-    pub max_evals: size
+    pub max_evals: int
 }
 
 /// Nelder–Mead with SciPy's defaults.
@@ -69,14 +69,14 @@ pub fn (o: own MinOptions) with_adaptive() -> MinOptions {
 }
 
 /// The options with this many iterations at most.
-pub fn (o: own MinOptions) with_max_iter(n: size) -> MinOptions {
+pub fn (o: own MinOptions) with_max_iter(n: int) -> MinOptions {
     let mut p = o
     p.max_iter = n
     return p
 }
 
 /// The options with this many evaluations at most.
-pub fn (o: own MinOptions) with_max_evals(n: size) -> MinOptions {
+pub fn (o: own MinOptions) with_max_evals(n: int) -> MinOptions {
     let mut p = o
     p.max_evals = n
     return p
@@ -89,12 +89,12 @@ pub struct Minimum {
     /// f at it.
     pub f: f64
     /// The iterations taken.
-    pub iterations: size
+    pub iterations: int
     /// The evaluations of f, those of the differences included.
-    pub f_evals: size
+    pub f_evals: int
     /// The evaluations of the gradient, by the program or by
     /// differences; 0 for Nelder–Mead.
-    pub grad_evals: size
+    pub grad_evals: int
 }
 
 /// A local minimum of f from x0, by Nelder–Mead or, with `bfgs()`,
@@ -127,8 +127,8 @@ pub fn minimize_grad(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), x0: []f64,
 // f with SciPy's count and its limit: None once maxfun evaluations
 // are made, where SciPy's wrapper raises _MaxFuncCallError.
 struct Counted {
-    calls: size
-    maxfun: size
+    calls: int
+    maxfun: int
     nan: bool
     at: List[f64]
 }
@@ -181,9 +181,9 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
         maxiter = n * 200
         maxfun = n * 200
     } else if maxiter == 0 {
-        maxiter = size.max
+        maxiter = int.max
     } else if maxfun == 0 {
-        maxfun = size.max
+        maxfun = int.max
     }
     let mut c = Counted{ calls: 0, maxfun: maxfun, nan: false, at: List[f64]() }
     let mut fsim = List[f64]()
@@ -195,7 +195,7 @@ fn nm(f: fn([]f64) -> f64, x0: []f64, opts: MinOptions) -> Minimum! {
         }
     }
     sort_simplex(&sim, &fsim)
-    let mut iterations: size = 1
+    let mut iterations: int = 1
     let mut xbar = List[f64].filled(n, 0.0)
     while c.calls < maxfun && iterations < maxiter {
         if converged(sim, fsim[..], opts.xatol, opts.fatol) { break }
@@ -352,8 +352,8 @@ struct Memo {
     f_ok: bool
     g_ok: bool
     has_grad: bool
-    nfev: size
-    ngev: size
+    nfev: int
+    ngev: int
 }
 
 fn (m: mut Memo) at(x: []f64) {
@@ -453,7 +453,7 @@ fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []
     let gtol = opts.gtol
     let mut old_fval = m.fun(f, x0)
     let mut gfk = m.grad(f, grad, x0)
-    let mut k: size = 0
+    let mut k: int = 0
     let mut hk = List[f64].filled(n * n, 0.0)
     for i in 0..n { hk[i * n + i] = 1.0 }
     let mut old_old_fval = old_fval + norm2(gfk[..]) / 2.0
@@ -528,7 +528,7 @@ fn bfgs_run(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, x0: []
     return Ok(Minimum{ x: xk, f: old_fval, iterations: k, f_evals: m.nfev, grad_evals: m.ngev })
 }
 
-fn matmul(a: []f64, b: []f64, n: size) -> List[f64] {
+fn matmul(a: []f64, b: []f64, n: int) -> List[f64] {
     let mut c = List[f64].filled(n * n, 0.0)
     for i in 0..n {
         for j in 0..n {
@@ -877,7 +877,7 @@ fn wolfe2(f: fn([]f64) -> f64, grad: fn([]f64, mut []f64), m: mut Memo, xk: []f6
     let mut phi_a1 = ls.phi(f, &m, xk, pk, alpha1)
     let mut phi_a0 = phi0
     let mut derphi_a0 = derphi0
-    for i in 0..(10 as size) {
+    for i in 0..(10 as int) {
         if alpha1 == 0.0 || alpha0 > amax {
             return Step{ ok: false, alpha: 0.0, fval: phi0, old_fval: old_phi0, g: None }
         }
@@ -942,7 +942,7 @@ fn (l: mut Ls) zoom(
     let delta2 = 0.1
     let mut phi_rec = phi0
     let mut a_rec = 0.0
-    let mut i: size = 0
+    let mut i: int = 0
     while true {
         let dalpha = a_hi - a_lo
         let mut a = a_lo

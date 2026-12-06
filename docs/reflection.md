@@ -78,7 +78,7 @@ import "strings"
 
 /// What a value of T looks like, for a debugger or a log.
 pub fn describe[T: fields[formattable]](v: T) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     for f in fields[T] {
         parts.push(f"{f.name}: {f.get(v)}")
     }
@@ -288,7 +288,7 @@ shows only the arm it took:
 ```
 $ deox expand app describe[Point]
 pub fn describe_Point(v: Point) -> string {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     // field x
     {
         parts.push(f"x: {v.x}")

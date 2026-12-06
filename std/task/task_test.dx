@@ -26,7 +26,7 @@ fn spin() -> Result[int, Fail] {
 }
 
 @test fn results_come_back_through_their_handles() {
-    let mut hs = List[Handle[int]]()
+    let mut hs = [Handle[int]][]
     with s = Scope[Fail].new() {
         for i in 0..8 {
             hs.push(s.start(fn() {
@@ -234,12 +234,12 @@ fn parse(text: string) -> int! {
 
 @test fn owned_results_cross() {
     let names = ["ada", "grace", "edsger"]
-    let mut hs = List[Handle[List[string]]]()
+    let mut hs = [Handle[List[string]]][]
     with s = scope() {
         for n in names {
             let name = n.copy()
             hs.push(s.start(fn() {
-                let mut l = List[string]()
+                let mut l = [string][]
                 for i in 0..3 { l.push(f"{name}{i}") }
                 l.push(name.copy())
                 return Ok(l)
@@ -411,7 +411,7 @@ fn parked(n: sync.AtomicInt) -> Result[int, Fail] {
     // The task hands its context out: its own receive would be cut
     // short when the scope is cancelled, maybe before the context hears
     // of it, and its sleeps too, so it is waited on out here.
-    let mut got = List[Handle[ctxs.Context]]()
+    let mut got = [Handle[ctxs.Context]][]
     with s = Scope[Fail].new() {
         s.within(20 * time.millisecond)
         got.push(s.start(fn() -> Result[ctxs.Context, Fail] {
@@ -471,7 +471,7 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
 }
 
 @test fn tasks_borrow_from_the_frame() -> Result[(), prelude.Error] {
-    let mut data = List[u8]()
+    let mut data = [u8][]
     for i in 0..200000 { data.push((i % 251) as u8) }
     let mid = data.len() / 2
     let want = fold(data[..mid]) * 1000000007 + fold(data[mid..])
@@ -486,17 +486,17 @@ fn checksum(data: []u8) -> Result[u64, prelude.Error] {
 // where it is and returns its part through its handle; one more task
 // builds a list of its own and stores it in the frame.
 @test fn a_parallel_map_over_a_borrowed_list() -> Result[(), prelude.Error] {
-    let mut words = List[string]()
+    let mut words = [string][]
     for i in 0..64 { words.push(f"word{i}") }
     for _ in 0..10 {
-        let mut hs = List[Handle[size]]()
-        let mut shouted = List[string]()
+        let mut hs = [Handle[size]][]
+        let mut shouted = [string][]
         with s = scope() {
             for w in words {
                 hs.push(s.start(fn() { return Ok(w.len()) }))
             }
             s.start(fn() {
-                let mut out = List[string]()
+                let mut out = [string][]
                 for w in words { out.push(w.copy() + "!") }
                 shouted = out
                 return Ok

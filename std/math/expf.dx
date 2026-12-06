@@ -1,0 +1,78 @@
+// exp and log of an f32, written in deoxlang (docs/tensors.md, step
+// 13). They use only + - * and integer operations, which SPEC §4.3
+// makes correctly rounded on every target and which a kernel computes
+// the same way on a device (docs/gpu.md). So they give one answer on
+// the processor, on gpu.cpu() and on every Vulkan device, which libm's
+// expf and logf do not promise. Both are faithful: within one ulp of
+// the exact result, checked over every f32 input against the f64 exp
+// and log of the C library (docs/tensors.md records the run). A device
+// opened with gpu.open_flushing() flushes subnormals, in an input or a
+// result, as it does for any float kernel.
+//
+// The constants are written as their exact decimal values, so that
+// each is the f32 meant whatever the path from literal to f32.
+
+/// e raised to the power x, within one ulp, the same bits on every
+/// target and on a GPU. Infinity past 88.72283172607421875, the
+/// largest x whose result is finite; zero from -103.97208404541015625
+/// down; NaN for NaN.
+@noalloc @noblock pub fn exp_f32(x: f32) -> f32 {
+    if x != x { return x + x }
+    if x > 88.72283935546875 { return f32.from_bits(0x7f800000) }
+    if x < -103.97208404541015625 { return 0.0 }
+    // x = k ln 2 + r, |r| <= ln 2 / 2. k is the nearest whole number
+    // to x / ln 2: added to 1.5 * 2^23, it is the low bits of the sum.
+    let t = x * 1.44269502162933349609375 + 12582912.0
+    let k = (f32.to_bits(t) as int) - 0x4b400000
+    let kf = t - 12582912.0
+    // ln 2 in two parts, the first with few enough bits that kf times
+    // it is exact.
+    let r = (x - kf * 0.693145751953125) - kf * 0.000001428606765330187045037746429443359375
+    let z = r * r
+    let p = (((((0.000198756912141107022762298583984375 * r + 0.00139819993637502193450927734375) * r + 0.008333452045917510986328125) * r + 0.0416657961905002593994140625) * r + 0.1666666567325592041015625) * r + 0.5) * z + r
+    let e = p + 1.0
+    // e * 2^k, rounded once. k is from -150 to 128: the first product
+    // of each pair is exact, the second rounds, to a subnormal below
+    // 2^-126.
+    if k > 127 { return (e * 2.0) * pow2_f32(k - 1) }
+    if k < -126 { return (e * pow2_f32(k + 64)) * pow2_f32(-64) }
+    return e * pow2_f32(k)
+}
+
+/// The natural logarithm of x, within one ulp, the same bits on every
+/// target and on a GPU: negative infinity for a zero, NaN for a
+/// negative x or NaN, infinity for infinity.
+@noalloc @noblock pub fn log_f32(x: f32) -> f32 {
+    let mut u = f32.to_bits(x)
+    if x != x { return x + x }
+    if u & 0x7fffffff == 0 { return f32.from_bits(0xff800000) }
+    if u >> 31 != 0 { return f32.from_bits(0x7fc00000) }
+    if u == 0x7f800000 { return x }
+    // x = 2^e * (1 + m), 1 + m within sqrt(1/2)..sqrt(2).
+    let mut e = 0
+    if u < 0x00800000 {
+        u = f32.to_bits(x * 8388608.0)
+        e = -23
+    }
+    e += ((u >> 23) as int) - 126
+    let mut m = f32.from_bits((u & 0x007fffff) | 0x3f000000)
+    if m < 0.707106769084930419921875 {
+        e -= 1
+        m = m + m - 1.0
+    } else {
+        m = m - 1.0
+    }
+    let z = m * m
+    let mut y = ((((((((0.070376835763454437255859375 * m - 0.115146100521087646484375) * m + 0.11676998436450958251953125) * m - 0.124201409518718719482421875) * m + 0.14249323308467864990234375) * m - 0.1666805744171142578125) * m + 0.200007140636444091796875) * m - 0.249999940395355224609375) * m + 0.333333313465118408203125) * m * z
+    // ln 2 in two parts, the first exact times e.
+    let fe = e as f32
+    y = y + fe * -0.000212194441701285541057586669921875
+    y = y + -0.5 * z
+    let r = m + y
+    return r + fe * 0.693359375
+}
+
+// 2^k as an f32, for k from -126 to 127.
+@noalloc @noblock fn pow2_f32(k: int) -> f32 {
+    return f32.from_bits(((k + 127) as u32) << 23)
+}

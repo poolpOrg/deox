@@ -53,7 +53,7 @@ pub fn decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time
 }
 
 // The column of header named name.
-fn index_of(header: []string, name: string) -> size? {
+fn index_of(header: []string, name: string) -> int? {
     for i in 0..header.len() {
         if header[i] == name { return Some(i) }
     }
@@ -86,46 +86,46 @@ fn maybe(header: []string, rec: []string, name: string) -> string? {
     return Some(t)
 }
 
-fn bad(line: size, column: string, t: string, what: string) -> Error {
+fn bad(line: int, column: string, t: string, what: string) -> Error {
     return Field(line: line, column: column.copy(), why: f"\"{t}\" is not {what}")
 }
 
-fn want_int(t: string, line: size, column: string) -> int! {
+fn want_int(t: string, line: int, column: string) -> int! {
     return match strings.parse_int(t) {
         Some(n) => Ok(n)
         None    => Err(bad(line, column, t, "an integer"))
     }
 }
 
-fn want_f64(t: string, line: size, column: string) -> f64! {
+fn want_f64(t: string, line: int, column: string) -> f64! {
     return match strings.parse_float(t) {
         Some(x) => Ok(x)
         None    => Err(bad(line, column, t, "a number"))
     }
 }
 
-fn want_bool(t: string, line: size, column: string) -> bool! {
+fn want_bool(t: string, line: int, column: string) -> bool! {
     let l = strings.to_lower(t)
     if l == "true" { return Ok(true) }
     if l == "false" { return Ok(false) }
     return Err(bad(line, column, t, "true or false"))
 }
 
-fn want_decimal(t: string, line: size, column: string) -> decimal.Decimal! {
+fn want_decimal(t: string, line: int, column: string) -> decimal.Decimal! {
     return match decimal.parse(t) {
         Ok(d)  => Ok(d)
         Err(_) => Err(bad(line, column, t, "a decimal"))
     }
 }
 
-fn want_date(t: string, line: size, column: string) -> time.Date! {
+fn want_date(t: string, line: int, column: string) -> time.Date! {
     return match time.parse(t) {
         Some(d) => Ok(d)
         None    => Err(bad(line, column, t, "a date"))
     }
 }
 
-fn from_record[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](header: []string, rec: []string, line: size) -> T! {
+fn from_record[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](header: []string, rec: []string, line: int) -> T! {
     return Ok(T{
         for f in fields[T] {
             let name = f.tag("csv") or f.name

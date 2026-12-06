@@ -11,13 +11,13 @@ import "math"
 pub enum Error {
     /// The matrix is singular, or as near it as the pivoting can tell:
     /// this column, counted from 0, has no pivot that is not zero.
-    Singular(column: size)
+    Singular(column: int)
     /// A diagonal element is zero, which Jacobi divides by and ILU(0)
     /// pivots on: this row, counted from 0.
-    ZeroDiagonal(row: size)
+    ZeroDiagonal(row: int)
     /// An iterative solver ran its iterations out with the residual's
     /// norm still above the tolerance.
-    NotConverged(iterations: size, residual: f64)
+    NotConverged(iterations: int, residual: f64)
 }
 
 /// The error as a sentence.
@@ -42,16 +42,16 @@ pub enum Ordering {
 /// triangular, both sparse, P the rows' order the pivoting chose and Q
 /// the columns' the ordering chose.
 pub struct Lu {
-    n: size
+    n: int
     // q[k] is the column of A that is the k-th of A Q.
-    q: List[size]
+    q: List[int]
     // pinv[i] is the row of P A that row i of A is.
-    pinv: List[size]
-    lp: List[size]
-    li: List[size]
+    pinv: List[int]
+    lp: List[int]
+    li: List[int]
     lx: List[f64]
-    up: List[size]
-    ui: List[size]
+    up: List[int]
+    ui: List[int]
     ux: List[f64]
     threshold: f64
 }
@@ -78,29 +78,29 @@ pub fn lu_with(a: Csc[f64], ordering: Ordering, threshold: f64) -> Lu! {
     let q = match ordering {
         Ordering.Amd     => amd(a)
         Ordering.Natural => {
-            let mut l = List[size]()
+            let mut l = List[int]()
             for k in 0..rows { l.push(k) }
             l
         }
     }
-    let mut f = Lu{ n: rows, q: q, pinv: List[size](), lp: List[size](), li: List[size](), lx: List[f64](), up: List[size](), ui: List[size](), ux: List[f64](), threshold: threshold }
+    let mut f = Lu{ n: rows, q: q, pinv: List[int](), lp: List[int](), li: List[int](), lx: List[f64](), up: List[int](), ui: List[int](), ux: List[f64](), threshold: threshold }
     f.factor(a)?
     return Ok(f)
 }
 
 /// The size of the matrix.
-pub fn (f: Lu) n() -> size {
+pub fn (f: Lu) n() -> int {
     return f.n
 }
 
 /// The elements of L and of U, their diagonals included, as SciPy's
 /// L.nnz + U.nnz: the fill.
-pub fn (f: Lu) nnz() -> size {
+pub fn (f: Lu) nnz() -> int {
     return f.lx.len() + f.ux.len()
 }
 
 /// The columns' order: ordering()[k] is the column of A factored k-th.
-pub fn (f: Lu) ordering() -> borrow []size {
+pub fn (f: Lu) ordering() -> borrow []int {
     return f.q[..]
 }
 
@@ -164,7 +164,7 @@ fn (f: mut Lu) factor(a: Csc[f64]) -> ()! {
     f.ux.clear()
     for _ in 0..n { f.pinv.push(none) }
     let mut x = List[f64].with_capacity(n)
-    let mut xi = List[size].with_capacity(2 * n)
+    let mut xi = List[int].with_capacity(2 * n)
     let mut marked = List[bool].with_capacity(n)
     for _ in 0..n {
         x.push(0.0)
@@ -178,7 +178,7 @@ fn (f: mut Lu) factor(a: Csc[f64]) -> ()! {
         // x = L \ A(:, col), on the rows the column reaches.
         let top = f.reach(ap, ai, col, &xi, &marked)
         for p in top..n { x[xi[p]] = 0.0 }
-        for p in ap[col]..ap[col + 1] { x[ai[p] as size] = av[p] }
+        for p in ap[col]..ap[col + 1] { x[ai[p] as int] = av[p] }
         for px in top..n {
             let j = xi[px]
             let jj = f.pinv[j]
@@ -238,19 +238,19 @@ fn (f: mut Lu) factor(a: Csc[f64]) -> ()! {
 // reaches, in a topological order, in xi[top..n]: CSparse's cs_reach,
 // a depth-first search from each row of the column through L's column
 // of each row already pivotal. xi[n..2n] is the search's stack.
-fn (f: Lu) reach(ap: []size, ai: []u32, col: size, xi: mut List[size], marked: mut List[bool]) -> size {
+fn (f: Lu) reach(ap: []int, ai: []u32, col: int, xi: mut List[int], marked: mut List[bool]) -> int {
     let n = f.n
     let none = n + 1
     let mut top = n
     for p in ap[col]..ap[col + 1] {
-        let start = ai[p] as size
+        let start = ai[p] as int
         if marked[start] { continue }
         // Depth-first from start: xi[n + head] holds the node at each
         // depth and pstack, in xi below top, where its search resumes,
         // as cs_dfs keeps them.
-        let mut head: size = 0
+        let mut head: int = 0
         xi[n] = start
-        let mut resume = List[size]()
+        let mut resume = List[int]()
         resume.push(0)
         while true {
             let j = xi[n + head]

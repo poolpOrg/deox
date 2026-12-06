@@ -262,9 +262,12 @@ are what each driver makes them. So a kernel's `/` and `math.sqrt` are
 correctly rounded in software on a device, written with integers,
 which every device computes exactly (std/gpu/soft.dx), and the fast
 forms are named, `gpu.fast_div(a, b)` and `gpu.fast_sqrt(x)`, so that
-a program that wants the hardware's says so. The rest of `math` is
-refused in a kernel on a GPU until it is written the same way, and
-runs on `gpu.cpu()`.
+a program that wants the hardware's says so. `math.exp_f32` and
+`math.log_f32` are written in deoxlang with `+ - *` alone, so a kernel
+computes them as the processor does (docs/tensors.md, step 13), and
+`gpu.fast_exp` and `gpu.fast_log` are the hardware's. The rest of
+`math` is refused in a kernel on a GPU until it is written the same
+way, and runs on `gpu.cpu()`.
 
 A device may flush a subnormal float to zero, in an operand or a
 result, which is where its answer differs from the processor's; most

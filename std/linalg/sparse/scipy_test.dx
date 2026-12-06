@@ -11,9 +11,9 @@ import "tensor"
 
 struct Case {
     name: string
-    rows: size
-    cols: size
-    bcols: size
+    rows: int
+    cols: int
+    bcols: int
     lines: Map[string, List[f64]]
 }
 
@@ -38,8 +38,8 @@ fn cases() -> List[Case] {
     return out
 }
 
-fn count(s: string) -> size {
-    return (strings.parse_int(s) or panic(f"scipy.txt: not a count: {s}")) as size
+fn count(s: string) -> int {
+    return (strings.parse_int(s) or panic(f"scipy.txt: not a count: {s}")) as int
 }
 
 fn (c: Case) get(key: string) -> borrow List[f64] {
@@ -49,12 +49,12 @@ fn (c: Case) get(key: string) -> borrow List[f64] {
     }
 }
 
-fn build(c: Case, p: string, rows: size, cols: size) -> Coo[f64] {
+fn build(c: Case, p: string, rows: int, cols: int) -> Coo[f64] {
     let mut b = builder[f64](rows, cols)
     let is = c.get(f"{p}_i")
     let js = c.get(f"{p}_j")
     let vs = c.get(f"{p}_v")
-    for k in 0..vs.len() { b.push(is[k] as size, js[k] as size, vs[k]) }
+    for k in 0..vs.len() { b.push(is[k] as int, js[k] as int, vs[k]) }
     return b
 }
 
@@ -69,7 +69,7 @@ fn same(what: string, got: []f64, want: []f64) {
     }
 }
 
-fn sizes(xs: []size) -> List[f64] {
+fn sizes(xs: []int) -> List[f64] {
     let mut out = List[f64]()
     for x in xs { out.push(x as f64) }
     return out
