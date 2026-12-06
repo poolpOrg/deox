@@ -7,14 +7,14 @@ fn label(n: int) -> string => f"item-{n}"
 
 fn pick(xs: List[string], i: int) -> Option[string] {
     return match xs.get(i) {
-        Some(s) => Some(s.copy())
+        Some(s) => Some(s)
         None    => None
     }
 }
 
 fn first_long(xs: List[string]) -> string {
     for i in 0..xs.len() {
-        if (pick(xs, i) or "").len() > 4 { return (pick(xs, i) or "").copy() }
+        if (pick(xs, i) or "").len() > 4 { return (pick(xs, i) or "") }
         if strings.trim_space(label(i as int)) == "item-1" { continue }
         if strings.to_upper(pick(xs, i) or "") == "STOP" { break }
     }
@@ -47,14 +47,14 @@ fn parse_all(xs: List[string]) -> Option[int] {
 
 fn main() {
     let mut xs = [string][]
-    for w in ["ab", "cd", "stop", "longer", "x"] { xs.push(w.copy()) }
+    for w in ["ab", "cd", "stop", "longer", "x"] { xs.push(w) }
     println(first_long(xs))
     let mut ys = [string][]
-    for w in ["ab", "STOP", "longer"] { ys.push(w.copy()) }
+    for w in ["ab", "STOP", "longer"] { ys.push(w) }
     println(first_long(ys))
     println(f"{find(xs, "item-2") or 99} {find(xs, "stop?") or 99} {find(xs, "zzz") or 99}")
     let mut ns = [string][]
-    for w in ["1", "2", "", "39"] { ns.push(w.copy()) }
+    for w in ["1", "2", "", "39"] { ns.push(w) }
     println(f"{parse_all(ns) or -1}")
     ns.push("x")
     println(f"{parse_all(ns) or -1}")

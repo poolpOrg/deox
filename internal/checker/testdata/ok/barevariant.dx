@@ -27,17 +27,17 @@ enum Fail {
 struct Holder { r: Reply }
 
 fn lookup(k: string) -> Result[Reply, Fail] {
-    if k == "" { return Err(Missing(name: k.copy())) }
+    if k == "" { return Err(Missing(name: k)) }
     if k == "closed" { return Err(Closed) }
-    return Ok(Str(k.copy()))
+    return Ok(Str(k))
 }
 
 fn show(r: Reply) -> string {
     return match r {
         Nil    => "nil"
-        Str(s) => s.copy()
+        Str(s) => s
         Ok     => "OK"
-        Err(m) => m.copy()
+        Err(m) => m
     }
 }
 

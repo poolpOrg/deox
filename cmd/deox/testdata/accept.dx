@@ -37,7 +37,7 @@ fn main() -> Result[(), Error] {
     // captured out, so the listener is handed over in a slot.
     let server = task.group()
     let mut slot = Some(l)
-    let (stop, said) = (ctx.copy(), done.copy())
+    let (stop, said) = (ctx.copy(), done)
     server.start(fn() {
         if let Some(l) = slot.take() { run(l, stop, said) }
     })

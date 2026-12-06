@@ -4,7 +4,7 @@ struct Res {
 
 fn (r: own Res) drop() => println(f"drop {r.name}")
 
-fn name_of(r: Res) -> string => r.name.copy()
+fn name_of(r: Res) -> string => r.name
 
 fn pick(a: Res, fresh: bool) -> string => name_of(if fresh { Res{ name: "fresh" } } else { a })
 

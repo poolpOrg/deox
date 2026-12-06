@@ -18,7 +18,7 @@ struct Keeper { kept: List[int] }
 
 fn apply(f: fn() -> List[int]) -> List[int] => f()
 
-fn keep(k: mut Keeper, xs: List[int]) => k.kept = xs.copy()
+fn keep(k: mut Keeper, xs: List[int]) => k.kept = xs
 
 fn bump(xs: mut List[int], n: int) {
     for i in 0..xs.len() { xs[i] += n }
@@ -41,49 +41,49 @@ fn showm(name: string, m: Map[string, int]) {
 
 fn lists() {
     let a = [int][1, 2, 3]
-    let mut b = a.copy()
+    let mut b = a
     b.push(4)
     show("push a", a)
     show("push b", b)
-    let mut c = a.copy()
+    let mut c = a
     c[0] = 10
     c[1] += 5
     show("store a", a)
     show("store c", c)
-    let mut d = a.copy()
+    let mut d = a
     let _ = d.pop()
     show("pop a", a)
-    let mut e = a.copy()
+    let mut e = a
     e.sort(fn(x, y) { return x > y })
     show("sort a", a)
     show("sort e", e)
-    let mut f = a.copy()
+    let mut f = a
     fill(&f[0..2])
     show("slice a", a)
     show("slice f", f)
-    let mut g = a.copy()
+    let mut g = a
     g.swap(0, 2)
     let _ = g.remove(0)
     g.clear()
     show("misc a", a)
-    let mut h = a.copy()
-    h.extend(a.copy())
+    let mut h = a
+    h.extend(a)
     show("extend h", h)
     show("extend a", a)
-    let mut t = TABLE.copy()
+    let mut t = TABLE
     t[0] = 7
     show("table", TABLE)
     show("t", t)
-    let mut u = TABLE.copy()
+    let mut u = TABLE
     u.push(9)
     show("table2", TABLE)
     let bx = Box{ xs: [string]["x", "y"] }
-    let mut by = Box{ xs: bx.xs.copy() }
+    let mut by = Box{ xs: bx.xs }
     by.xs[0] = "changed"
     by.xs.push("z")
     println(f"{bx.xs[0]} {bx.xs.len()} {by.xs[0]} {by.xs.len()}")
     let mut grid = [List[int]][[int][1], [int][2]]
-    let grid2 = grid.copy()
+    let grid2 = grid
     grid[0].push(5)
     grid[1][0] = 6
     println(f"{grid[0].len()} {grid2[0].len()} {grid[1][0]} {grid2[1][0]}")
@@ -93,33 +93,33 @@ fn maps() {
     let mut a = [string, int]{}
     a.insert("x", 1)
     a.insert("y", 2)
-    let mut b = a.copy()
+    let mut b = a
     b.insert("z", 3)
     b["x"] = 10
     b["y"] += 5
     showm("a", a)
     showm("b", b)
-    let mut c = a.copy()
+    let mut c = a
     let _ = c.remove("x")
     c.clear()
     showm("a2", a)
-    let mut d = a.copy()
+    let mut d = a
     let _ = d.update("x", fn(v) { v = 42 })
     d.upsert("w", 0, fn(v) { v += 7 })
     showm("a3", a)
     showm("d", d)
-    let mut big = a.copy()
+    let mut big = a
     for i in 0..100 { big.insert(f"k{i}", i) }
     showm("a4", a)
     println(f"big {big.len()}")
     let mut s = [int]{}
     let _ = s.insert(1)
-    let mut t = s.copy()
+    let mut t = s
     let _ = t.insert(2)
     println(f"sets {s.len()} {t.len()}")
     let mut nested = [string, List[int]]{}
     nested.insert("a", [int][1])
-    let n2 = nested.copy()
+    let n2 = nested
     nested["a"].push(2)
     println(f"nested {nested["a"].len()} {n2["a"].len()}")
 }
@@ -152,7 +152,7 @@ fn loops() {
     let n = xs.len()
     let mut v = 10
     for i in 0..n {
-        copies.push(xs.copy())
+        copies.push(xs)
         xs[i] = v
         xs.push(v)
         v += 1
@@ -172,7 +172,7 @@ fn loops() {
     let mut zs = [int][7, 8]
     let mut saved = [int][]
     for i in 0..zs.len() {
-        saved = apply(fn() -> List[int] { return zs.copy() })
+        saved = apply(fn() -> List[int] { return zs })
         zs[i] = 1
     }
     show("closure saved", saved)
@@ -180,7 +180,7 @@ fn loops() {
 
     let base = [int][1, 1]
     for i in 0..2 {
-        let mut fresh = base.copy()
+        let mut fresh = base
         fresh[0] = i
         fresh.push(9)
         show("fresh", fresh)
@@ -188,7 +188,7 @@ fn loops() {
     show("base", base)
 
     let mut grid = [List[int]][[int][1], [int][2]]
-    let before = grid.copy()
+    let before = grid
     for r in 0..grid.len() {
         for c in 0..grid[r].len() { grid[r][c] *= 10 }
         grid[r].push(1)
@@ -197,14 +197,14 @@ fn loops() {
     show("before0", before[0])
 
     let mut ws = [int][1, 2]
-    let wcopy = ws.copy()
+    let wcopy = ws
     bump(&ws, 5)
     show("bumped", ws)
     show("wcopy", wcopy)
 
     let mut m = [string, int]{}
     m.insert("a", 1)
-    let m2 = m.copy()
+    let m2 = m
     for i in 0..3 { m.insert(f"k{i}", i) }
     showm("m", m)
     showm("m2", m2)
