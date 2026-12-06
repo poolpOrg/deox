@@ -3,7 +3,8 @@
 Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-No step of "How it would be built" has started.
+Steps 1 and 2 of "How it would be built" are done; their *Done*
+paragraphs say what was built and how it is tested.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -137,6 +138,8 @@ Each step is one pull request, with its tests.
 
 1. **This page.** Decided while the user was away; the decisions are
    listed below for the user to confirm.
+
+   *Done.* In #821.
 2. **The chapter test harness and the first chapter, arenas.**
    internal/tutorial's reference tests take a list of pages: the core
    and every docs/chapters/*.md, each with its own budget, its code
@@ -145,6 +148,20 @@ Each step is one pull request, with its tests.
    line on arenas, in its list of chapters. Tests: the chapter's
    programs compile and its `fails=` blocks print what they show; a
    chapter over budget fails; a chapter not listed in the core fails.
+
+   *Done.* docs/chapters/arenas.md says what an arena is for, its
+   rules, a complete program (an expression tree built and evaluated in
+   rounds with a reset between them, and a parent link set after both
+   nodes exist), and three errors: a resource in an `@arena` struct, a
+   reset while a value made in the arena is in use, and an `@arena`
+   value built outside an arena. Its programs sit in docs/chapters/code/,
+   beside the page as the tutorial's do, so TestBlocks compiles, runs and
+   refuses them with every other page's. TestChapters
+   (internal/tutorial/reference_test.go) holds each chapter to 12,000
+   bytes and to SPEC and SYNTAX pointers that name a heading, and the
+   core to listing every chapter and no other; the core lists them in a
+   new section 10. Removing the core's line, or naming a chapter that
+   does not exist, fails it.
 3. **Errors carry their chapter.** `Error.Chapter`, `chapterf`, the
    command line's `see ...`, `codeDescription.href` in the language
    server. The arena errors move to it, and
