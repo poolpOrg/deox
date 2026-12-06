@@ -12,5 +12,5 @@ fn find(names: List[string], wanted: string) -> int? {
 fn main() {
     let mut names = [string][]
     names.push("ada")
-    print(f"{find(names, "ada") or 0}")
+    println(f"{find(names, "ada") or 0}")
 }

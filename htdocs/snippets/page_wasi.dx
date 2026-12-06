@@ -7,5 +7,5 @@
 extern "js" fn now_ms() -> f64
 
 fn main() {
-    unsafe { print(f"{now_ms()}") }
+    unsafe { println(f"{now_ms()}") }
 }
