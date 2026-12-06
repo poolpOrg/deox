@@ -2301,8 +2301,18 @@ func (l *llGen) forStmt(s *ast.ForStmt) {
 		l.emit("br i1 %s, label %%%s, label %%%s", last, done, step)
 		l.block(step)
 	}
+	// The step is taken only below hi, so it cannot overflow: nsw for a
+	// signed counter, nuw for an unsigned one or one from a constant lo
+	// of at least zero, which LLVM needs to see past a second test of
+	// the bound and to know the counter is never negative.
+	wrap := "nsw"
+	if b := basicOf(et); b != nil && !isSignedKind(b) {
+		wrap = "nuw"
+	} else if lo != "" && lo[0] >= '0' && lo[0] <= '9' {
+		wrap = "nuw nsw"
+	}
 	inc := l.tmp()
-	l.emit("%s = add %s %s, 1", inc, ty, again)
+	l.emit("%s = add %s %s %s, 1", inc, wrap, ty, again)
 	l.emit("store %s %s, ptr %s", ty, inc, iv)
 	l.backEdge(s, head)
 	l.block(done)
@@ -3597,6 +3607,13 @@ func (l *llGen) binaryExpr(x *ast.BinaryExpr, want types.Type) llVal {
 		cmp := map[token.Kind]string{token.LSS: "slt", token.LEQ: "sle", token.GTR: "sgt", token.GEQ: "sge"}[x.Op]
 		l.emit("%s = icmp %s i64 %s, 0", c, cmp, r)
 		return llVal{t: types.Typ[types.Bool], v: c}
+	}
+	if l.g.info.IndexAdds[x] {
+		// An index the bounds check that follows refuses if this
+		// overflows (Info.IndexAdds): a plain add, which wraps.
+		r := l.tmp()
+		l.emit("%s = add %s %s, %s", r, l.scalar(opT), a.v, b.v)
+		return llVal{t: opT, v: r}
 	}
 	return l.binary(x.Op, a, b, opT, x.At)
 }
