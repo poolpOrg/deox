@@ -30,8 +30,8 @@ pub fn fold(r: rune) -> rune {
 fn full_fold(c: u32) -> u64 {
     if c < 0xDF || c > 0xFFFF { return 0 }
     let x = c as u64
-    let mut lo: size = 0
-    let mut hi: size = full_folds.len()
+    let mut lo: int = 0
+    let mut hi: int = full_folds.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2
         let e = full_folds[mid]
@@ -55,7 +55,7 @@ fn full_fold(c: u32) -> u64 {
 /// are not UTF-8 pass through.
 pub fn fold_string(s: string) -> string {
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let b = s[i]
         if b < 0x80 {
@@ -169,7 +169,7 @@ pub enum Category {
 /// The two-letter name of the category.
 pub fn (c: Category) name() -> string {
     let names = "CnLuLlLtLmLoMnMcMeNdNlNoPcPdPsPePiPfPoSmScSkSoZsZlZpCcCfCsCo"
-    let i = c as size * 2
+    let i = c as int * 2
     return names[i..i + 2].copy()
 }
 
@@ -200,7 +200,7 @@ pub fn is_assigned(r: rune) -> bool {
 /// punctuation), "Inherited" for marks that take the script of their
 /// base, and "Unknown" for a code point without one.
 pub fn script(r: rune) -> string {
-    return script_names[start_of(script_starts[..], r as u32) as size].copy()
+    return script_names[start_of(script_starts[..], r as u32) as int].copy()
 }
 
 /// Whether r belongs to the named script, as script names it.

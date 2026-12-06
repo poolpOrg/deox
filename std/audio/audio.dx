@@ -91,14 +91,14 @@ pub fn config(rate: u32, channels: u32) -> Config {
 pub interface Render {
     /// Writes every sample of out, frames × channels of them,
     /// interleaved.
-    @realtime fn render(mut, out: mut []f32, channels: size)
+    @realtime fn render(mut, out: mut []f32, channels: int)
 }
 
 /// What takes the blocks of an input stream, on the audio thread.
 pub interface Capture {
     /// Takes the samples of input, frames × channels of them,
     /// interleaved.
-    @realtime fn capture(mut, input: []f32, channels: size)
+    @realtime fn capture(mut, input: []f32, channels: int)
 }
 
 fn (c: Config) check() -> ()! {
@@ -114,10 +114,10 @@ fn (c: Config) check() -> ()! {
 /// Runs r on the calling task for frames frames of cfg's channels,
 /// a block of cfg.frames at a time, as a device would, and returns the
 /// samples, interleaved. The last block is cut to what was asked.
-pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -> List[f32]! {
+pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: int) -> List[f32]! {
     cfg.check()?
-    let ch = cfg.channels as size
-    let mut block = List[f32].filled(cfg.frames as size * ch, 0.0)
+    let ch = cfg.channels as int
+    let mut block = List[f32].filled(cfg.frames as int * ch, 0.0)
     let mut out = List[f32].with_capacity(frames * ch)
     while out.len() < frames * ch {
         r.render(&block[..], ch)
@@ -138,7 +138,7 @@ pub fn render_offline[R: Render](r: mut R, cfg: Config, frames: size) -> List[f3
 struct Engine[R] {
     r: R
     block: List[f32]
-    channels: size
+    channels: int
 }
 
 // What the backend's thread calls, which is not generic: run renders a
@@ -150,9 +150,9 @@ struct Driver {
     state: *mut ffi.c_void
     // The engine's block: block[0], and how many samples.
     block: *mut f32
-    samples: size
-    frames: size
-    channels: size
+    samples: int
+    frames: int
+    channels: int
     // 1 until the backend starts, then 0 until stop sets it back to
     // 1, which the backend's thread reads (atomically) to end.
     stopping: u32
@@ -162,7 +162,7 @@ struct Driver {
     blocks: u64
     // The position in the block of a backend whose callback asks for
     // a number of frames of its own (CoreAudio).
-    pos: size
+    pos: int
     // The backend's own: a snd_pcm_t, an AudioUnit, a thread.
     dev: *mut ffi.c_void
     thread: u64
@@ -196,8 +196,8 @@ pub struct Stream[R] {
 
 fn open[R](cfg: Config, r: own R, run: own fn(*mut ffi.c_void), output: bool) -> Stream[R]! {
     cfg.check()?
-    let ch = cfg.channels as size
-    let samples = cfg.frames as size * ch
+    let ch = cfg.channels as int
+    let samples = cfg.frames as int * ch
     let mut s = Stream[R]{
         engine: List[Engine[R]].with_capacity(1),
         driver: List[Driver].with_capacity(1),
@@ -212,7 +212,7 @@ fn open[R](cfg: Config, r: own R, run: own fn(*mut ffi.c_void), output: bool) ->
             state: state,
             block: block,
             samples: samples,
-            frames: cfg.frames as size,
+            frames: cfg.frames as int,
             channels: ch,
             stopping: 1,
             realtime: 0,
@@ -320,13 +320,13 @@ extern "c" fn free(p: *mut ffi.c_void)
 // A ring's memory, from calloc: the counts of pushes and of pops, each
 // on a cache line of its own, the ends still holding it, then the
 // slots.
-const head_at: size = 0
-const tail_at: size = 64
-const refs_at: size = 128
-const slots_at: size = 192
+const head_at: int = 0
+const tail_at: int = 64
+const refs_at: int = 128
+const slots_at: int = 192
 
 // The distance between two Option[T] in an array.
-fn stride[T: trivial]() -> size {
+fn stride[T: trivial]() -> int {
     let mut two: [2]Option[T] = [None, None]
     unsafe {
         return ffi.address[Option[T]](&two[1]) - ffi.address[Option[T]](&two[0])
@@ -339,7 +339,7 @@ fn stride[T: trivial]() -> size {
 pub struct Producer[T: trivial] {
     mem: *mut ffi.c_void
     mask: u64
-    stride: size
+    stride: int
 }
 
 /// The end of a Ring that pops. It moves to the task that pops;
@@ -348,18 +348,18 @@ pub struct Producer[T: trivial] {
 pub struct Consumer[T: trivial] {
     mem: *mut ffi.c_void
     mask: u64
-    stride: size
+    stride: int
 }
 
 /// A ring of at least capacity values of T, rounded up to a power of
 /// two, made now so that pushing and popping allocate nothing: its two
 /// ends, each for one side. The memory goes with the last end dropped.
-pub fn ring[T: trivial](capacity: size) -> (Producer[T], Consumer[T]) {
+pub fn ring[T: trivial](capacity: int) -> (Producer[T], Consumer[T]) {
     let mut n: u64 = 1
     while n < capacity as u64 { n *= 2 }
     let st = stride[T]()
     unsafe {
-        let mem = calloc(1, (slots_at + n as size * st) as ffi.c_size_t)
+        let mem = calloc(1, (slots_at + n as int * st) as ffi.c_size_t)
         if mem == nil { panic("audio: out of memory for a ring") }
         let refs = ffi.ptr_at[u64](ffi.address[ffi.c_void](mem) + refs_at)
         atomic.store(refs, 2, atomic.Order.Release)
@@ -368,17 +368,17 @@ pub fn ring[T: trivial](capacity: size) -> (Producer[T], Consumer[T]) {
 }
 
 @realtime
-fn counter(mem: *mut ffi.c_void, at: size) -> *mut u64 {
+fn counter(mem: *mut ffi.c_void, at: int) -> *mut u64 {
     unsafe {
-        return ffi.ptr_at[u64](size.wrapping_add(ffi.address[ffi.c_void](mem), at))
+        return ffi.ptr_at[u64](int.wrapping_add(ffi.address[ffi.c_void](mem), at))
     }
 }
 
 @realtime
-fn slot[T: trivial](mem: *mut ffi.c_void, stride: size, i: u64) -> *mut Option[T] {
+fn slot[T: trivial](mem: *mut ffi.c_void, stride: int, i: u64) -> *mut Option[T] {
     unsafe {
-        let base = size.wrapping_add(ffi.address[ffi.c_void](mem), slots_at)
-        return ffi.ptr_at[Option[T]](size.wrapping_add(base, size.wrapping_mul(int.truncate(i), stride)))
+        let base = int.wrapping_add(ffi.address[ffi.c_void](mem), slots_at)
+        return ffi.ptr_at[Option[T]](int.wrapping_add(base, int.wrapping_mul(int.truncate(i), stride)))
     }
 }
 

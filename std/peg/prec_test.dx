@@ -33,7 +33,7 @@ fn bool_of(v: Val) -> bool {
 }
 
 // The value of an Expr node: an operator's, or its operand's.
-fn eval(t: Tree, n: size, input: string) -> Val {
+fn eval(t: Tree, n: int, input: string) -> Val {
     if let Some(op) = t.child(n, "op") {
         let l = eval(t, t.child(n, "left") or panic("left"), input)
         let r = eval(t, t.child(n, "right") or panic("right"), input)
@@ -68,7 +68,7 @@ fn eval(t: Tree, n: size, input: string) -> Val {
     return operand(t, (t.children(n)).get(0) or panic("operand"), input)
 }
 
-fn operand(t: Tree, c: size, input: string) -> Val {
+fn operand(t: Tree, c: int, input: string) -> Val {
     let l = t.label(c)
     if l == "Num" { return I(strings.parse_int(t.text(c, input)) or panic("int")) }
     if l == "True" { return B(true) }
@@ -183,7 +183,7 @@ enum Operand {
     Group(inner: List[Ast])
 }
 
-fn Ast.decode_peg(t: Tree, n: size, input: string) -> Ast! {
+fn Ast.decode_peg(t: Tree, n: int, input: string) -> Ast! {
     if let Some((l, op, r)) = from_binary[Ast](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
     return Ok(Leaf(from_choice[Operand](t, n, input)?))
 }

@@ -52,7 +52,7 @@ fn hog(cell: own Mutex[u64], over: own AtomicInt, done: own WaitGroup) {
     while over.load() == 0 {
         // Held for most of the time, and taken again at once.
         cell.lock(fn(x) {
-            for k in 0..2000 as size { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
+            for k in 0..2000 as int { x = u64.wrapping_add(u64.wrapping_mul(x, 6364136223846793005), k as u64) }
         })
         // With one worker thread nothing else runs until a task gives
         // way, lock or no lock.

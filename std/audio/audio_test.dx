@@ -14,7 +14,7 @@ struct Ramp : Render {
 }
 
 @realtime
-fn (r: mut Ramp) render(out: mut []f32, channels: size) {
+fn (r: mut Ramp) render(out: mut []f32, channels: int) {
     for i in 0..out.len() {
         out[i] = r.next
         r.next += 1.0
@@ -58,7 +58,7 @@ struct Sine : Render {
 }
 
 @realtime
-fn (s: mut Sine) render(out: mut []f32, channels: size) {
+fn (s: mut Sine) render(out: mut []f32, channels: int) {
     let step = 2.0 * math.pi * s.freq.get() as f64 / s.rate
     for i in 0..out.len() {
         out[i] = math.sin(s.phase) as f32

@@ -30,7 +30,7 @@ pub fn join(first: string, rest: ..string) -> string {
 
 // trimmed_end is the length of p without its trailing slashes, keeping
 // a lone root slash.
-fn trimmed_end(p: string) -> size {
+fn trimmed_end(p: string) -> int {
     let mut end = p.len()
     while end > 1 && strings.ends_with(p[..end], "/") { end -= 1 }
     return end
@@ -104,7 +104,7 @@ pub fn rel(base_dir: string, target: string) -> string? {
     if b == t { return Some(".") }
     let bp = if b == "." { [string][] } else { strings.split(strings.trim_prefix(b, "/"), "/") }
     let tp = if t == "." { [string][] } else { strings.split(strings.trim_prefix(t, "/"), "/") }
-    let mut common: size = 0
+    let mut common: int = 0
     while common < bp.len() && common < tp.len() && (bp.get(common) or "") == (tp.get(common) or "") { common += 1 }
     let mut parts = [string][]
     for _ in common..bp.len() {
