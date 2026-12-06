@@ -320,7 +320,7 @@ func plantedStd(t *testing.T, std, fn string) string {
 	if !strings.Contains(s, "crypto/internal/aesgcm_hw") || end < 0 {
 		t.Fatalf("cannot read the planted array from %s", test)
 	}
-	s = s[:end] + "    print(f\"planted {aesgcm_hw.planted()}\")\n}\n"
+	s = s[:end] + "    println(f\"planted {aesgcm_hw.planted()}\")\n}\n"
 	if err := os.WriteFile(test, []byte(s), 0o644); err != nil {
 		t.Fatal(err)
 	}

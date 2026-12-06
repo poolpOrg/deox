@@ -18,9 +18,9 @@ func TestScriptAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("a.dx", "#!/usr/bin/env deox\nprint(twice(2))\n")
+	write("a.dx", "#!/usr/bin/env deox\nprintln(twice(2))\n")
 	write("b.dx", "fn twice(n: int) -> int {\n    return n * 2\n}\n")
-	if _, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "a.dx"), []byte("#!/usr/bin/env deox\nprint(f\"{2 * 2}\")\n")); len(errs) != 0 {
+	if _, errs := Check(Config{StdRoot: stdRoot}, filepath.Join(dir, "a.dx"), []byte("#!/usr/bin/env deox\nprintln(f\"{2 * 2}\")\n")); len(errs) != 0 {
 		t.Errorf("the script alone: %v", errs)
 	}
 	_, errs := CheckDir(Config{StdRoot: stdRoot}, dir)
