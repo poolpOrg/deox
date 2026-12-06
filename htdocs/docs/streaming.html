@@ -75,13 +75,13 @@ writes it to a file, and <code>io.limit</code> bounds it.</p>
 <pre class="code">pub struct Body[R: io.Reader] {
     src: io.BufReader[R]
     framing: Framing        // Empty, Length(n), Chunked, ToClose
-    left: size              // of the declared length, or of the chunk
+    left: int              // of the declared length, or of the chunk
     done: bool
     lim: Limits
 }
 
-pub fn (b: mut Body[R]) read(max: size) -&gt; Result[string, io.Error]
-pub fn (b: mut Body[R]) next(max: size) -&gt; Result[string, Error]
+pub fn (b: mut Body[R]) read(max: int) -&gt; Result[string, io.Error]
+pub fn (b: mut Body[R]) next(max: int) -&gt; Result[string, Error]
 pub fn (b: Body[R]) finished() -&gt; bool
 pub fn (b: own Body[R]) into_source() -&gt; io.BufReader[R]</pre>
 <ul>
@@ -121,7 +121,7 @@ body whatever their headers say, as now.</p>
     pub reason: string
     pub headers: Headers
     pub body: Body[S]      // the call's deadline rides in it
-    max_body: size         // for text
+    max_body: int         // for text
 }
 
 pub fn (c: Client) open(req: own Request) -&gt; Result[Incoming[net.Conn], Error]

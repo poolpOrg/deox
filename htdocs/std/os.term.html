@@ -79,7 +79,7 @@ sequences are still the ANSI ones.</p>
 <li><a href="#Size"><code>pub struct Size { ... }</code></a></li>
 <li><a href="#Raw"><code>pub struct Raw { ... }</code></a>
 <ul>
-<li><a href="#Raw.read"><code>pub fn (r: Raw) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Raw.read"><code>pub fn (r: Raw) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Raw.write"><code>pub fn (r: Raw) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Raw.restore"><code>pub fn (r: own Raw) restore() -&gt; Result[(), io.Error]</code></a></li>
 </ul>
@@ -195,7 +195,7 @@ cursor to its start.</p>
 made from, and is how the program reads keys meanwhile.</p>
 <h4 id="Raw.read"><a href="#Raw.read">fn (Raw) read</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Raw">Raw</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (r: <a href="#Raw">Raw</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Up to max bytes typed at the terminal, as they come: one key is
 one or a few bytes.</p>
 </div>

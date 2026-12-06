@@ -99,7 +99,7 @@ the program can reach. What the <code>goto cleanup</code> idiom does by hand is
 <code>onexit</code>. Shared ownership, when you need it, is a counted handle
 (<code>ref</code>, <code>ref mut</code>), not a convention in a comment.</p>
 <p><strong>Arithmetic does not do things silently.</strong> There are no implicit
-conversions, not even between <code>int</code> and <code>size</code>; a narrowing conversion
+conversions, not even between <code>int</code> and <code>i64</code>; a narrowing conversion
 such as <code>u8(x)</code> panics when the value does not fit, and <code>u8.truncate</code>
 is the cast you were used to. Signed and unsigned overflow both panic;
 <code>wrapping_add</code> and friends are for when you mean it. And the operator

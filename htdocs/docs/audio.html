@@ -109,7 +109,7 @@ struct Sine : audio.Render {
 }
 
 @realtime
-fn (s: mut Sine) render(out: mut []f32, channels: size) {
+fn (s: mut Sine) render(out: mut []f32, channels: int) {
     for i in 0..out.len() {
         out[i] = (0.2 * math.sin(s.phase)) as f32
         s.phase += s.step

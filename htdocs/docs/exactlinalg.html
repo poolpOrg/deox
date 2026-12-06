@@ -104,8 +104,8 @@ nothing an exact matrix needs: an exact algorithm does no
 broadcasting, and no BLAS call.</p>
 <h3 id="exactmatrixt"><a href="#exactmatrixt"><code>exact.Matrix[T]</code></a></h3>
 <pre class="code">pub struct Matrix[T: ring + equatable + copyable] {
-    rows: size
-    cols: size
+    rows: int
+    cols: int
     es: List[T]       // row-major, rows * cols entries
 }</pre>
 <p>The same bound as <code>Poly[T]</code>, so the entries can be integers, rationals,

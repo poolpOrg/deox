@@ -264,7 +264,7 @@ its end on its thread.</p>
 <p>A foreign function keeps no effect unless it is declared with it, and
 the declaration is trusted as its signature is (§9):</p>
 <pre class="code">@noalloc @nopanic @noblock
-extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: size) -&gt; *ffi.c_void</pre>
+extern "c" fn memchr(s: *ffi.c_void, c: ffi.c_int, n: int) -&gt; *ffi.c_void</pre>
 <p>A C function pointer type carries effects the same way, written before
 <code>extern</code>, so that a call through a pointer read from memory keeps them
 where a value of a plain <code>extern "c" fn</code> type keeps none:</p>
@@ -702,7 +702,7 @@ such a loop keeps the three others.</li>
 <li>A function that calls itself is refused, as <code>@nopanic</code> refuses it,
 and so are two that call each other.</li>
 </ul>
-<p><code>@bound(n)</code> is the way out, <code>n</code> a constant <code>size</code> above 0: a literal,
+<p><code>@bound(n)</code> is the way out, <code>n</code> a constant <code>int</code> above 0: a literal,
 or a package-level <code>const</code> or <code>let</code> that holds one. Before a loop, on
 its line or the lines above it and before its label, it promises at
 most <code>n</code> rounds:</p>

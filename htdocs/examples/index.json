@@ -409,7 +409,7 @@
   "name": "agents",
   "file": "snippets/agents.dx",
   "title": "AI agents",
-  "wasm": true,
+  "wasm": false,
   "kind": "snippet"
  },
  {
@@ -458,7 +458,7 @@
   "name": "network",
   "file": "snippets/network.dx",
   "title": "Network developers",
-  "wasm": true,
+  "wasm": false,
   "kind": "snippet"
  },
  {
@@ -507,14 +507,14 @@
   "name": "tables",
   "file": "snippets/tables.dx",
   "title": "System and CLI developers",
-  "wasm": true,
+  "wasm": false,
   "kind": "snippet"
  },
  {
   "name": "tools",
   "file": "snippets/tools.dx",
   "title": "Language and tool builders, and teachers",
-  "wasm": true,
+  "wasm": false,
   "kind": "snippet"
  },
  {

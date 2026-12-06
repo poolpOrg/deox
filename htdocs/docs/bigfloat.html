@@ -106,7 +106,7 @@ two taken, is left out as well: see "Precision" below.</p>
 <code>bigint.Int</code>, with no compiler change.</p>
 <h3 id="precision"><a href="#precision">Precision</a></h3>
 <p>The precision is a type parameter, a number of bits:</p>
-<pre class="code">pub struct Float[P: size] {
+<pre class="code">pub struct Float[P: int] {
     kind: Kind           // Zero, Finite, Inf or NaN
     neg: bool            // the sign, of a zero and an infinity too
     exp: i64             // the value is 0.m × 2^exp, for a Finite one

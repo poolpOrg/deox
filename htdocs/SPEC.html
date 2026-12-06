@@ -1296,9 +1296,9 @@ a count or fails returns a <code>Result</code>, not minus one.</li>
 <p>Implementation status: #608 step 5. Lengths, capacities and indices
 are <code>int</code> in the checker, both backends and the runtime: an index
 below zero traps, <code>get</code> gives <code>None</code> for one, and a length, a capacity
-or a count below zero traps. Until step 5c renames them out of std and
-refuses them, <code>size</code> and <code>offset</code> are other names of <code>int</code>, and <code>uint</code>
-is still a type.</p>
+or a count below zero traps. <code>size</code>, <code>offset</code> and <code>uint</code> are gone: the
+checker refuses each by name and says what to write, <code>int</code> for a
+length, an index, a count or an offset, and <code>u64</code> for bits.</p>
 <h3 id="42-literals"><a href="#42-literals">4.2 Literals</a></h3>
 <p>Literals are <strong>untyped</strong> until context gives them a type, Go style. <code>x + 1</code>
 works for any integer type without a conversion; <code>1 &lt;&lt; 70</code> is a valid

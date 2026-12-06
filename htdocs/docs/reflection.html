@@ -124,7 +124,7 @@ written in its declaration, is not in step 1.</li>
 <li><code>f.get(v)</code> is a borrow of that field of <code>v</code>, derived from <code>v</code> (§2.9),
 of type <code>f.type</code>. Inside the body <code>f.type</code> is a type parameter; the
 bound on <code>T</code> says what it can do.</li>
-<li><code>f.index</code> is the field's position, a constant <code>size</code>.</li>
+<li><code>f.index</code> is the field's position, a constant <code>int</code>.</li>
 <li>Inside the body the field's type is named <code>f.type</code> in messages. It
 is a type parameter of its own, bounded as <code>fields[B]</code> says: <code>formattable</code>
 admits the built-in types, which no interface of the program can.</li>
@@ -248,7 +248,7 @@ is an error that names the call that is not pure, or the budget.</li>
 <li>The evaluator is an interpreter over the checked program, not
 generated code run on the build machine, so it gives the same answer
 for every target: integers wrap or trap as the target's would,
-<code>size</code> is the target's.</li>
+<code>int</code> is the same on every target.</li>
 <li>Results are part of the unit's hash (SPEC §8.7), so a change to the
 function evaluated rebuilds what used its value.</li>
 </ul>

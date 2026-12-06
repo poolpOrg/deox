@@ -125,7 +125,7 @@ second tool runs.</p>
 <tbody>
 <tr><td><code>bool</code></td><td><code>boolean</code></td><td>none</td></tr>
 <tr><td><code>i8</code>…<code>i32</code>, <code>u8</code>…<code>u32</code>, <code>f32</code>, <code>f64</code></td><td><code>number</code></td><td>none</td></tr>
-<tr><td><code>i64</code>, <code>u64</code>, <code>int</code>, <code>uint</code></td><td><code>bigint</code></td><td>none: the JS API maps wasm's i64 to BigInt</td></tr>
+<tr><td><code>i64</code>, <code>u64</code>, <code>int</code></td><td><code>bigint</code></td><td>none: the JS API maps wasm's i64 to BigInt</td></tr>
 <tr><td><code>string</code></td><td><code>string</code></td><td>a copy and a UTF-8 decode, O(n), each way</td></tr>
 <tr><td><code>[]u8</code></td><td><code>Uint8Array</code></td><td>none: a view of the slice in the module's memory</td></tr>
 <tr><td><code>mut []u8</code></td><td><code>Uint8Array</code></td><td>none; what JS writes into it is in the slice</td></tr>
@@ -276,7 +276,7 @@ wait starts a task, through <code>js.promise</code> or a channel.</li>
 <li>
 <p>**<code>extern "js"</code> with numbers.** The ABI <code>"js"</code> in the checker: the
 signature's types limited to <code>bool</code>, the fixed-width integers,
-<code>int</code>, <code>uint</code> and the floats; the declaration only in a file built
+<code>int</code> and the floats; the declaration only in a file built
 for <code>wasi</code>; the call in <code>unsafe</code>; charged <code>ffi</code>. The C backend
 emits it as an import with <code>import_module</code> set to the paired file's
 path. <code>deox web</code> copies the paired <code>.js</code> files under <code>js/</code>, and the

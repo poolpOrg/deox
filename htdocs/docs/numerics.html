@@ -470,7 +470,7 @@ a <code>Csr</code> of the transpose with the same three arrays. <code>to_csr</co
 the order they were pushed, as SciPy's <code>tocsr</code> adds them. A format is built and then read: there is no
 <code>a[i, j] = v</code> on a <code>Csr</code>, which would move every element after it;
 a program edits a <code>Coo</code> and converts again.</li>
-<li>**The indices are <code>u32</code>, the row pointers <code>size</code>.** A product with
+<li>**The indices are <code>u32</code>, the row pointers <code>int</code>.** A product with
 a vector is bound by memory, not arithmetic: each element is a
 number and an index read once, and an index of four bytes instead
 of eight reads a quarter less memory. A dimension past 2³² - 1 is

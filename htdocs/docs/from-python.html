@@ -116,7 +116,7 @@ rather than in production. A <code>panic</code> exists, for bugs; it ends the
 program and is not caught.</p>
 <p><strong>Numbers and strings are what the machine has.</strong> An <code>int</code> is 64 bits
 and panics when arithmetic overflows; it does not grow. There are
-several integer types and they do not mix: <code>size(i)</code> and <code>int(n)</code>
+several integer types and they do not mix: <code>i as u64</code> and <code>n as int</code>
 convert, and <code>/</code> on two integers is an integer. A <code>string</code> is UTF-8
 bytes: <code>s.len()</code> counts bytes and <code>s[0]</code> is a byte, so <code>"é".len()</code> is 2.
 <code>strings.runes(s)</code> walks the characters when that is what you want.</p>

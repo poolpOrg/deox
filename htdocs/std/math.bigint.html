@@ -88,7 +88,6 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#from_i128"><code>pub fn from_i128(x: i128) -&gt; Int</code></a></li>
 <li><a href="#from_i64"><code>pub fn from_i64(x: i64) -&gt; Int</code></a></li>
 <li><a href="#from_int"><code>pub fn from_int(x: int) -&gt; Int</code></a></li>
-<li><a href="#from_uint"><code>pub fn from_uint(x: uint) -&gt; Int</code></a></li>
 <li><a href="#from_size"><code>pub fn from_size(x: int) -&gt; Int</code></a></li>
 <li><a href="#from_i32"><code>pub fn from_i32(x: i32) -&gt; Int</code></a></li>
 <li><a href="#from_i16"><code>pub fn from_i16(x: i16) -&gt; Int</code></a></li>
@@ -124,7 +123,6 @@ Products of two limbs are formed in 128 bits.</p>
 <li><a href="#Int.to_i16"><code>pub fn (x: Int) to_i16() -&gt; i16!</code></a></li>
 <li><a href="#Int.to_i8"><code>pub fn (x: Int) to_i8() -&gt; i8!</code></a></li>
 <li><a href="#Int.to_u64"><code>pub fn (x: Int) to_u64() -&gt; u64!</code></a></li>
-<li><a href="#Int.to_uint"><code>pub fn (x: Int) to_uint() -&gt; uint!</code></a></li>
 <li><a href="#Int.to_size"><code>pub fn (x: Int) to_size() -&gt; int!</code></a></li>
 <li><a href="#Int.to_u32"><code>pub fn (x: Int) to_u32() -&gt; u32!</code></a></li>
 <li><a href="#Int.to_u16"><code>pub fn (x: Int) to_u16() -&gt; u16!</code></a></li>
@@ -205,9 +203,6 @@ Products of two limbs are formed in 128 bits.</p>
 <h3 id="from_int"><a href="#from_int">fn from_int</a></h3>
 <pre>pub fn from_int(x: int) -&gt; <a href="#Int">Int</a></pre>
 <p>The Int of an int.</p>
-<h3 id="from_uint"><a href="#from_uint">fn from_uint</a></h3>
-<pre>pub fn from_uint(x: uint) -&gt; <a href="#Int">Int</a></pre>
-<p>The Int of a uint.</p>
 <h3 id="from_size"><a href="#from_size">fn from_size</a></h3>
 <pre>pub fn from_size(x: int) -&gt; <a href="#Int">Int</a></pre>
 <p>The Int of a size.</p>
@@ -360,11 +355,6 @@ an error when it needs more.</p>
 <div class="method">
 <pre>pub fn (x: <a href="#Int">Int</a>) to_u64() -&gt; u64!</pre>
 <p>x as a u64, or an error when it is negative or too large.</p>
-</div>
-<h4 id="Int.to_uint"><a href="#Int.to_uint">fn (Int) to_uint</a></h4>
-<div class="method">
-<pre>pub fn (x: <a href="#Int">Int</a>) to_uint() -&gt; uint!</pre>
-<p>x as a uint, or an error when it is negative or too large.</p>
 </div>
 <h4 id="Int.to_size"><a href="#Int.to_size">fn (Int) to_size</a></h4>
 <div class="method">

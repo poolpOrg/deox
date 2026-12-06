@@ -81,8 +81,8 @@ let x = c[2]                                   // a lane, as an array's element
 print(f"{c}")                                  // [1.5, 3, 4.5, 6]</pre>
 <ul>
 <li><strong>Lanes.</strong> <code>T</code> is a fixed-width number: <code>i8</code> to <code>i64</code>, <code>u8</code> to <code>u64</code>,
-<code>f32</code> or <code>f64</code>. Not <code>int</code>, <code>uint</code>, <code>size</code> or <code>offset</code>, which mean "an
-ordinary number" (§4.1) and not a width a register is cut into; nor
+<code>f32</code> or <code>f64</code>. Not <code>int</code>, which means "an ordinary number" (§4.1)
+and not a width a register is cut into; nor
 the 128-bit integers, which no target has lanes of. A lane may be a
 secret of an integer lane type, <code>Simd[Secret[u32], 4]</code>, which has
 only the operations that are straight-line code (docs/secrets.md,
@@ -217,7 +217,7 @@ overflows, so the fact is sound.</p>
 <pre class="code">/// The dot product of xs and ys over their common length.
 fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 &lt;= xs.len() &amp;&amp; i + 8 &lt;= ys.len() {
         acc = Simd[f32, 8].load(xs, i).fma(Simd[f32, 8].load(ys, i), acc)   // no check
         i += 8

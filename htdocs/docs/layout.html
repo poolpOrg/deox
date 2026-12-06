@@ -108,7 +108,7 @@ which <code>deox bind</code> writes for C's bit-fields (step 3), and <code>@wire
     no_execute: bool
 }
 
-fn map_page(table: mut [512]Pte, i: size, phys: u64) {
+fn map_page(table: mut [512]Pte, i: int, phys: u64) {
     let mut e = Pte.from_bits(0)
     e.present = true
     e.writable = true
@@ -124,8 +124,8 @@ and is kept by <code>from_bits</code> and assignment, so a reserved bit that
 hardware set is written back as it was.</li>
 <li>A field is <code>bool</code> (one bit), a width <code>u1</code> to <code>u127</code> or <code>i2</code> to
 <code>i127</code>, a fixed-width integer type (<code>u8</code> to <code>u128</code>, <code>i8</code> to <code>i128</code>:
-not <code>int</code>, <code>uint</code>, <code>size</code> or <code>offset</code>, whose width is the
-machine's), another <code>@bits</code> struct, or an enum without payloads whose
+not <code>int</code>, which is an ordinary number and not a width), another
+<code>@bits</code> struct, or an enum without payloads whose
 count is a power of two (SPEC §3.2), so that every pattern of its
 bits is a variant.</li>
 <li><strong>Widths are not types.</strong> <code>u40</code> is written only as the type of a
@@ -193,8 +193,8 @@ no order is allowed when no field is wider than a byte, as in a tar
 header of text fields.</li>
 <li>A field is a fixed-width integer (<code>u8</code> to <code>u64</code>, <code>i8</code> to <code>i64</code>),
 <code>f32</code> or <code>f64</code> as its IEEE bits, a <code>@bits</code> struct as its backing
-integer, another <code>@wire</code> struct, or an array of these. Not <code>int</code>,
-<code>uint</code>, <code>size</code> or <code>offset</code>: they are 64 bits, but they mean an
+integer, another <code>@wire</code> struct, or an array of these. Not <code>int</code>:
+it is 64 bits, but it means an
 ordinary number and never a format's field (SPEC §4.1). Not <code>bool</code>,
 whose byte could be neither 0 nor 1, and nothing that owns memory.</li>
 <li>In memory a <code>@wire</code> struct is an ordinary struct, laid out as the
@@ -203,7 +203,7 @@ trivially copyable.</li>
 </ul>
 <p>The compiler derives, for a <code>@wire</code> struct <code>T</code>:</p>
 <ul>
-<li><code>T.wire_size</code>, a <code>size</code> constant;</li>
+<li><code>T.wire_size</code>, an <code>int</code> constant;</li>
 <li><code>T.read(s: string, at: size) -&gt; Option[T]</code> and <code>T.get(xs: []u8, at:
 size) -&gt; Option[T]</code>, <code>None</code> when fewer than <code>T.wire_size</code> bytes follow
 <code>at</code>;</li>

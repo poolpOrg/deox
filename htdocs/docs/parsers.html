@@ -243,14 +243,14 @@ ownership checker out of the way and the tree shareable.</p>
 <pre class="code" data-lang="dx">/// A successful parse. Nodes are numbered from 0; the root is the start rule's node.
 pub struct Tree { nodes: List[Node] }
 
-pub fn (t: Tree) root() -&gt; size
-pub fn (t: Tree) rule(n: size) -&gt; string           // the rule's name
-pub fn (t: Tree) label(n: size) -&gt; string          // the label it was given, or ""
-pub fn (t: Tree) span(n: size) -&gt; (size, size)     // byte offsets in the input
-pub fn (t: Tree) text(n: size, input: string) -&gt; string
-pub fn (t: Tree) children(n: size) -&gt; List[size]
-pub fn (t: Tree) child(n: size, label: string) -&gt; Option[size]
-pub fn (t: Tree) children_labelled(n: size, label: string) -&gt; List[size]</pre>
+pub fn (t: Tree) root() -&gt; int
+pub fn (t: Tree) rule(n: int) -&gt; string           // the rule's name
+pub fn (t: Tree) label(n: int) -&gt; string          // the label it was given, or ""
+pub fn (t: Tree) span(n: int) -&gt; (size, size)     // byte offsets in the input
+pub fn (t: Tree) text(n: int, input: string) -&gt; string
+pub fn (t: Tree) children(n: int) -&gt; List[int]
+pub fn (t: Tree) child(n: int, label: string) -&gt; Option[int]
+pub fn (t: Tree) children_labelled(n: int, label: string) -&gt; List[int]</pre>
 <p><strong>A failed parse</strong> says where, and what would have continued it, as
 the farthest position any alternative reached, which is where people
 look for the mistake:</p>
@@ -302,8 +302,8 @@ struct Term {
 
 struct Num { digits: string }
 
-fn Term.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Term, peg.Error] { return peg.from_node(t, n, input) }
-fn Num.decode_peg(t: peg.Tree, n: size, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+fn Term.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+fn Num.decode_peg(t: peg.Tree, n: int, input: string) -&gt; Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 
 let sum: Sum = peg.decode[Sum](tree, input)?</pre>
 <ul>

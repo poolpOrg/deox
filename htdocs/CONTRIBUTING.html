@@ -218,7 +218,7 @@ and an import path without a dot in its first element resolves there.</p>
 <p>Most of the library is written in the language. A function that must
 be implemented in C is declared in its package with no body:</p>
 <pre class="code">/// What it does.
-@builtin pub fn name(s: string) -&gt; size</pre>
+@builtin pub fn name(s: string) -&gt; int</pre>
 <p>Its body is written by <code>emitBuiltin</code> in <code>internal/cgen/builtins.go</code>:
 add a <code>case "PACKAGE.RECEIVER.NAME":</code> (the receiver is empty for a
 plain function, as in <code>"strings..index"</code>) that sets <code>body</code> to C. In it

@@ -277,8 +277,8 @@ ref T  ref mut T    counted handles to a shared object; weak T
 chan T              a channel
 fn(int) -&gt; bool     a function type
 type Port = u16     a distinct named type: x as Port converts</pre>
-<p>Numbers never convert implicitly, not even <code>int</code> to <code>size</code>: write
-<code>x as size</code>. <code>as</code> widens, and traps when a value does not fit; to
+<p>Numbers never convert implicitly, not even <code>int</code> to <code>i64</code>: write
+<code>x as i64</code>. <code>as</code> widens, and traps when a value does not fit; to
 change a value, call the type: <code>u8.truncate(x)</code>, <code>u8.saturate(x)</code>.
 Integer overflow panics in every build; arithmetic that wraps is a
 call, <code>u64.wrapping_add(a, b)</code>, as are <code>saturating_</code> and <code>checked_</code>.

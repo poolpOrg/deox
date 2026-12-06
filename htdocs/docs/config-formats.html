@@ -256,9 +256,9 @@ is there too, for a tool:</li>
 </ol>
 <pre class="code">pub enum Error {
     /// What is wrong, and where it was noticed.
-    Syntax(line: size, column: size, at: size, msg: string)
+    Syntax(line: int, column: int, at: int, msg: string)
     /// Nesting deeper than limit, at the collection that opens there.
-    TooDeep(line: size, column: size, at: size, limit: size)
+    TooDeep(line: int, column: int, at: int, limit: int)
     /// The text parses and is not of the type decode wants: the path of
     /// the member, "servers[1].port", and what is wrong with it.
     Mismatch(path: string, msg: string)

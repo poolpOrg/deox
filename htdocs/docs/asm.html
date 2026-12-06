@@ -179,8 +179,7 @@ is compiled with <code>-masm=intel</code>, and the IR's call is
 <code>"x0"</code>, <code>"a0"</code>; the operand's type says how much of it is meant.</p>
 <ul>
 <li><strong>Types.</strong> A <code>reg</code> operand is a fixed-width integer of at most 64
-bits, <code>int</code>, <code>uint</code>, <code>size</code> or <code>offset</code> (64 bits on all three
-architectures), an <code>ffi</code> integer type, a <code>@bits</code> struct of at most 64
+bits, <code>int</code> (64 bits on all three architectures), an <code>ffi</code> integer type, a <code>@bits</code> struct of at most 64
 bits, a raw pointer, or a <code>Secret</code> of one of these. A float class
 takes <code>f32</code> or <code>f64</code>. A narrower value in a wider register has its
 upper bits unspecified going in, and taken from the low bits coming

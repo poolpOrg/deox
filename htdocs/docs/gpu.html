@@ -175,7 +175,7 @@ module does with the buffers.</li>
 <p>A kernel is a top-level function marked <code>@kernel</code>, whose first
 parameter is the invocation's index:</p>
 <pre class="code">/// ys[i] = a * xs[i] + ys[i], one element an invocation.
-@kernel fn saxpy(i: size, a: f32, xs: []f32, ys: mut []f32) {
+@kernel fn saxpy(i: int, a: f32, xs: []f32, ys: mut []f32) {
     if i &gt;= xs.len() || i &gt;= ys.len() { return }
     ys[i] = a * xs[i] + ys[i]
 }</pre>
@@ -210,7 +210,7 @@ parameter is one or the other, never both.</li>
 tiled matrix product, needs workgroup memory and barriers (step 7),
 settled on the issue (#78) as follows:</p>
 <pre class="code">/// Each invocation's sums[i] is the total of its group of 64.
-@kernel(workgroup: 64) fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+@kernel(workgroup: 64) fn partial(i: int, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
     let l = gpu.local_index()
     tile[l] = if i &lt; xs.len() { xs[i] } else { 0.0 }
     gpu.barrier()
@@ -294,7 +294,7 @@ device, and a <code>Simd[f32, 4]</code> is a SPIR-V vector of four.</p>
 <h2 id="errors"><a href="#errors">Errors</a></h2>
 <p>Each says what to write:</p>
 <pre class="code">error: a kernel's first parameter is its invocation's index: write
-       @kernel fn saxpy(i: size, ...)
+       @kernel fn saxpy(i: int, ...)
 error: ys is a mut []f32 of a kernel, indexed at its own invocation only:
        write ys[i], or make ys a []f32 and write the result elsewhere
 error: hist is used through gpu.atomic_add and indexed: use one or the
@@ -464,7 +464,7 @@ calls functions, and refuses only recursion, which the checker has.
 A check that fails in a callee sets a Private flag that each call
 site tests and returns on. The device's <code>shaderInt64</code> is enabled
 when it has it, and a device without it refuses kernels: the index
-is a <code>size</code>. The C backend writes the module as static data at the
+is an <code>int</code>. The C backend writes the module as static data at the
 dispatch, the argument buffer's bytes, the bindings and the sites'
 messages, and calls <code>Device.kernel_dispatch</code>, which runs the module
 through <code>run_spirv</code>, reads the status and panics with the site and

@@ -85,7 +85,7 @@ decides in advance what may run at build time, and marking one later
 changes its API. All four evaluate floats on the build machine, which
 is where cross-compilation and SPEC §4.3 part ways.</p>
 <p>deoxlang is placed to do better for three reasons. Integers are 64
-bits on every target, <code>size</code> included, also on wasm32
+bits on every target, <code>int</code> included, also on wasm32
 (docs/freestanding.md), so the host and the target agree on every
 integer result without the evaluator modelling a target. Safe code
 cannot observe the target's byte order or pointer width, since those
@@ -123,7 +123,7 @@ is an error that says why and what to write instead.</p>
 // the CRC of the single byte n.
 fn crc32_table() -&gt; [256]u32 {
     let mut table = [256]u32{}
-    for n in 0..256 as size {
+    for n in 0..256 as int {
         let mut c = n as u32
         for _ in 0..8 { c = if c &amp; 1 == 1 { 0xEDB8_8320 ^ (c &gt;&gt; 1) } else { c &gt;&gt; 1 } }
         table[n] = c
