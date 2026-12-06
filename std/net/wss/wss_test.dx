@@ -29,12 +29,12 @@ fn pki() -> string? {
     match process.run("openssl", strings.split("version", " ")) {
         Ok(out) => {
             if out.status != 0 {
-                print("skipped: the openssl command does not run")
+                println("skipped: the openssl command does not run")
                 return None
             }
         }
         Err(_)  => {
-            print("skipped: no openssl command to make certificates with")
+            println("skipped: no openssl command to make certificates with")
             return None
         }
     }

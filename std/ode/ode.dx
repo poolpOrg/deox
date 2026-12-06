@@ -6,7 +6,7 @@
 //
 //   let f = fn(t: f64, y: []f64, dy: mut []f64) { dy[0] = -2.0 * y[0] }
 //   let sol = ode.solve(f, 0.0, 1.0, [1.0])?
-//   print(f"{sol.last()[0]}")                  // about exp(-2)
+//   println(f"{sol.last()[0]}")                  // about exp(-2)
 //
 // The right-hand side writes its derivative into `dy` rather than
 // returning a list, so a step allocates nothing. The adaptive methods

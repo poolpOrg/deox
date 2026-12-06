@@ -276,7 +276,7 @@ fn has_ipv6() -> bool {
 
 @test fn tcp_over_ipv6_loopback() -> ()! {
     if !has_ipv6() {
-        print("skipped: no IPv6 loopback on this machine")
+        println("skipped: no IPv6 loopback on this machine")
         return Ok
     }
     let l = listen("[::1]:0")?
@@ -298,7 +298,7 @@ fn has_ipv6() -> bool {
 
 @test fn udp_over_ipv6_loopback() -> ()! {
     if !has_ipv6() {
-        print("skipped: no IPv6 loopback on this machine")
+        println("skipped: no IPv6 loopback on this machine")
         return Ok
     }
     let a = bind_udp("[::1]:0")?
