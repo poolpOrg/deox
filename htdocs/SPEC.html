@@ -3240,12 +3240,16 @@ released by its drop, with <code>global()</code>, <code>get</code>, <code>set</c
 <code>js.promise(f)</code>, a promise that f, run as a task, settles; <code>js.func(f)</code>,
 a JavaScript function of a closure; and <code>js.events</code>, the events of an
 <code>EventTarget</code> a for loop receives); <code>dom</code> (a page's document over
-<code>js</code>: elements found, made, changed and listened to, the page's
-address, its localStorage and its animation frames); <code>ui</code> (a view as
-a tree of nodes whose handlers send the program's messages:
-<code>Node[M]</code> and <code>Attr[M]</code>, builders for the common elements and
-attributes, <code>keyed</code>, <code>map</code> for a child component's tree, and <code>html</code>,
-which writes a tree as escaped HTML, natively as in a page;
+<code>js</code>: elements and text nodes found, made, changed, moved and
+listened to, their attributes and properties, the page's address, its
+localStorage and its animation frames); <code>ui</code> (components for a front
+end: a view as a tree of nodes whose handlers send the program's
+messages, <code>Node[M]</code> and <code>Attr[M]</code>, builders for the common elements
+and attributes, <code>keyed</code>, <code>map</code> for a child component's tree, and
+<code>html</code>, which writes a tree as escaped HTML, natively as in a page;
+<code>App</code>, a state with a <code>@noblock</code> <code>update</code> that returns a <code>Cmd[M]</code> and
+a <code>view</code>; and in a page <code>run</code>, which shows a component in an element
+and patches the document with what each render changes;
 docs/components.md);
 <code>random</code> (a seeded generator: integers, floats, gaussian, bytes,
 shuffle and pick, not for secrets; and <code>uuid()</code> and <code>entropy_bytes(n)</code>,

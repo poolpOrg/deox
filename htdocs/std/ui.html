@@ -64,10 +64,16 @@ of it. keyed names a child among its siblings, for the diff that
 moves a row instead of rewriting it, and map turns a child
 component&#39;s tree, with messages of its own, into one of its
 parent&#39;s.</p>
-<p>What is here is the tree, its HTML and, in diff.dx, the difference
-between two trees, which is the package&#39;s own for now. The loop that
-runs a component in a page and its commands are the next steps of
-docs/components.md.</p>
+<p>A component is a state with an update and a view, an App (app.dx),
+and in a page run shows it and keeps the document as its view says,
+patching it with the difference between two renders (diff.dx):</p>
+<pre><code>ui.run(dom.by_id(&#34;app&#34;) or panic(&#34;no #app&#34;), Counter{ n: 0 })</code></pre>
+<p>The tree, its HTML and a component&#39;s update and view are for every
+target; run is the page&#39;s.</p>
+<p>A component and what its update asks for (docs/components.md, step
+4): the state&#39;s two functions, the commands an update returns, and
+which messages an event sends in a tree. Nothing here touches a
+document: run, which does, is the page&#39;s (run_wasi.dx).</p>
 <p>The difference between two trees, as the changes that make a
 document showing the first show the second (docs/components.md,
 step 3). The page&#39;s runtime renders a view after each message and
@@ -149,8 +155,16 @@ can be.</p>
 <li><a href="#hr"><code>pub fn hr[M]() -&gt; Node[M]</code></a></li>
 <li><a href="#checkbox"><code>pub fn checkbox[M](on: bool, m: own M) -&gt; Node[M]</code></a></li>
 <li><a href="#html"><code>pub fn html[M](node: Node[M]) -&gt; string</code></a></li>
+<li><a href="#none"><code>pub fn none[M]() -&gt; Cmd[M]</code></a></li>
+<li><a href="#task"><code>pub fn task[M](f: own fn() -&gt; M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#task_for"><code>pub fn task_for[M](arg: string, f: own fn(string) -&gt; M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#after"><code>pub fn after[M](ms: int, m: own M) -&gt; Cmd[M]</code></a></li>
+<li><a href="#batch"><code>pub fn batch[M](cmds: own List[Cmd[M]]) -&gt; Cmd[M]</code></a></li>
+<li><a href="#stop"><code>pub fn stop[M]() -&gt; Cmd[M]</code></a></li>
 <li><a href="#Attr"><code>pub struct Attr[M] { ... }</code></a></li>
 <li><a href="#Node"><code>pub struct Node[M] { ... }</code></a></li>
+<li><a href="#App"><code>pub interface App { ... }</code></a></li>
+<li><a href="#Cmd"><code>pub struct Cmd[M] { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="attr"><a href="#attr">fn attr</a></h3>
@@ -365,6 +379,37 @@ one class attribute and its style declarations one style attribute,
 each where the first stood; a name given twice keeps its last value
 at its first place. An element that holds nothing has no end tag.
 Handlers and keys are not written.</p>
+<h3 id="none"><a href="#none">fn none</a></h3>
+<pre>@noblock
+pub fn none[M]() -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Nothing to do.</p>
+<h3 id="task"><a href="#task">fn task</a></h3>
+<pre>@noblock
+pub fn task[M](f: own fn() -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Runs f as a task of the component&#39;s, which may wait as update may
+not (a request, a file), and sends the message it returns. In an
+update f is a function by its name, ui.task(load): a closure
+written there that waits is refused, since update is @noblock and a
+closure&#39;s body counts as its function&#39;s.</p>
+<h3 id="task_for"><a href="#task_for">fn task_for</a></h3>
+<pre>@noblock
+pub fn task_for[M](arg: string, f: own fn(string) -&gt; M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Runs f on arg as task runs a function, for a task that needs
+something of the state: an address to fetch, an id, a text to save.
+f is a function by its name, as for task.</p>
+<h3 id="after"><a href="#after">fn after</a></h3>
+<pre>@noblock
+pub fn after[M](ms: int, m: own M) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Sends m after ms milliseconds.</p>
+<h3 id="batch"><a href="#batch">fn batch</a></h3>
+<pre>@noblock
+pub fn batch[M](cmds: own <a href="prelude.html#List">List</a>[<a href="#Cmd">Cmd</a>[M]]) -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Every command of cmds.</p>
+<h3 id="stop"><a href="#stop">fn stop</a></h3>
+<pre>@noblock
+pub fn stop[M]() -&gt; <a href="#Cmd">Cmd</a>[M]</pre>
+<p>Ends the component: run shows what has changed and returns the
+state.</p>
 <h2>Types</h2>
 <h3 id="Attr"><a href="#Attr">struct Attr</a></h3>
 <pre>pub struct Attr[M] {
@@ -380,6 +425,44 @@ ones.</p>
 <p>A node of a view&#39;s tree: an element with its attributes, its
 handlers and its children, or a text. M is the type of the messages
 its handlers send.</p>
+<h3 id="App"><a href="#App">interface App</a></h3>
+<pre>pub interface App {
+    type Msg
+    /// Changes the state for m, and returns what must happen besides.
+    fn update(mut, m: Msg) -&gt; <a href="#Cmd">Cmd</a>[Msg]
+    /// The document for the state.
+    fn view() -&gt; <a href="#Node">Node</a>[Msg]
+}</pre>
+<p>A component: a state with the messages that change it. update
+changes the state for a message and returns what else must happen,
+as a command; view describes the document for the state. The
+runtime owns the state: update is the one place it changes, and it
+does not wait, so that a message never freezes the page.</p>
+<p>As in:</p>
+<pre><code>struct Counter {
+    n: int
+}
+
+enum Msg {
+    More
+}
+
+fn (c: mut Counter) update(m: Msg) -&gt; ui.Cmd[Msg] {
+    c.n += 1
+    return ui.none()
+}
+
+fn (c: Counter) view() -&gt; ui.Node[Msg] {
+    return ui.button([ui.on_click(More)], [ui.text(f&#34;{c.n}&#34;)])
+}</code></pre>
+<h3 id="Cmd"><a href="#Cmd">struct Cmd</a></h3>
+<pre>pub struct Cmd[M] {
+    // private fields omitted
+}</pre>
+<p>What an update asks the runtime to do besides changing the state:
+nothing, something that waits and sends a message when it is done,
+several of these, or to stop. It is made by none, task, task_for,
+after, batch and stop.</p>
 </main>
 
 </div>

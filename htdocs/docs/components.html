@@ -36,8 +36,8 @@
 <h1 id="components-for-large-front-ends-a-design-sketch"><a href="#components-for-large-front-ends-a-design-sketch">Components for large front ends: a design sketch</a></h1>
 <p>Status: a sketch, decided, being built step by step. Step 1, this page
 and the answers to its design questions, step 2, the nodes and
-their HTML in <code>std/ui</code>, and step 3, the diff, are done; steps 4 to 8
-are not started. It was written to find out what a front end of many
+their HTML in <code>std/ui</code>, step 3, the diff, and step 4, the runtime that
+runs a component in a page, are done; steps 5 to 8 are not started. It was written to find out what a front end of many
 screens needs above <code>std/dom</code>, how components hold their state,
 render and handle events in deox's ownership model, and how a page
 built with them compares with one built with a JavaScript framework.</p>
@@ -203,10 +203,17 @@ page stays responsive because the scheduler's idle is the browser's
 handler cannot freeze the page. What waits is a command, <code>ui.Cmd[M]</code>,
 that the runtime starts as a task, and whose result comes back as a
 message:</p>
-<pre class="code">Load =&gt; return ui.task(fn() =&gt; Loaded(r: web.get("/todos.json")))</pre>
-<p><code>ui.task(f)</code> runs <code>f</code> as a task of the loop's scope and sends what it
-returns; <code>ui.after(ms, m)</code> sends <code>m</code> later; <code>ui.batch(cmds)</code> runs
-several. When the loop ends, its scope cancels what is still running.</p>
+<pre class="code">fn load(url: string) -&gt; Msg =&gt; Loaded(r: web.get(url))
+
+Load =&gt; return ui.task_for("/todos.json", load)</pre>
+<p><code>ui.task(f)</code> runs <code>f</code> as a task and sends what it returns, and
+<code>ui.task_for(arg, f)</code> runs <code>f</code> on a text of the state's: an address, an
+id. <code>ui.after(ms, m)</code> sends <code>m</code> later, <code>ui.batch(cmds)</code> runs several,
+and <code>ui.stop()</code> ends the loop. <code>f</code> is a function by its name: the
+checker holds a closure written in a <code>@noblock</code> function to
+<code>@noblock</code> too, whatever is done with it, so
+<code>ui.task(fn() =&gt; Loaded(r: web.get(url)))</code> in an update is refused
+today (see "Open questions").</p>
 <h3 id="components-inside-components"><a href="#components-inside-components">Components inside components</a></h3>
 <p>A large page is many components. A child is a function from its own
 state to <code>ui.Node[ChildMsg]</code>, and its parent maps the messages up with
@@ -322,14 +329,57 @@ to select a row. 2,000 random lists of keys and 400 pairs of random
 trees are patched into each other on every run, and a fuzz test
 does the same from its input.</p>
 </li>
-<li><strong>The page runtime.</strong> <code>ui.run</code> in a page: the first render, the
+<li>
+<p><strong>The page runtime.</strong> <code>ui.run</code> in a page: the first render, the
 message loop, patches applied through std/dom at the next frame,
 handlers through <code>js.events</code> or <code>js.func</code>, and <code>ui.Cmd</code>. What
 std/dom lacks for it (insert before, set a property, remove an
 attribute, a listener's removal) is added there. Tests: a page under
 <code>TestWebBrowser</code> that sends messages through its handlers and whose
 final DOM is compared with the expected one; a moved keyed row that
-keeps an input's text; a command whose fetch answers after a click.</li>
+keeps an input's text; a command whose fetch answers after a click.</p>
+<p><em>Done.</em> <code>ui.run(mount, state)</code> shows a component in an element of
+the page and returns its state when a command stops it. A component
+is an <code>ui.App</code>: a type with <code>update(mut, m: Msg) -&gt; ui.Cmd[Msg]</code>,
+which is <code>@noblock</code>, and <code>view() -&gt; ui.Node[Msg]</code>. The loop is the
+calling task: it waits for a message, hands it and every other that
+is waiting to <code>update</code>, waits for the next animation frame, takes
+what came meanwhile, then renders the view once, diffs it against
+the last and applies the patches through <code>std/dom</code>. An <code>input</code>'s
+<code>value</code> and the flags <code>checked</code>, <code>disabled</code> and <code>selected</code> are set
+as properties as well as attributes, so that what the page shows
+follows the state.</p>
+<p>One listener on the mount hears each kind of event for everything
+in it, taken on the way down so that <code>focus</code> and <code>blur</code> are heard
+too. It reads where the event happened as a path from the mount
+(<code>dom.Element.path_to</code>), the target's value and the key, and queues
+them without waiting; the loop finds the handlers in the tree it
+last rendered, at that path and then in each element around it, as
+the event rises. So a handler that changes costs no listener, which
+is why the diff does not report it, and an element that starts or
+stops handling an event changes nothing of the document. A form
+whose <code>submit</code> is handled is not also sent by the browser.</p>
+<p>Commands are <code>ui.none</code>, <code>ui.task</code>, <code>ui.task_for</code>, <code>ui.after</code>,
+<code>ui.batch</code> and <code>ui.stop</code>. A task runs as a task of the page's, as a
+promise's function does, and its message joins the queue.</p>
+<p><code>std/dom</code> gained what this needed: <code>create_text</code>, <code>len</code>, <code>child</code>,
+<code>insert</code>, <code>clear</code>, <code>replace_with</code>, <code>remove_attr</code>, <code>property</code>,
+<code>set_property</code>, <code>Element.of</code> and <code>path_to</code>. A listener was already
+removed when its <code>js.Events</code> or <code>js.Func</code> is dropped.</p>
+<p>Tested natively by a component whose update, view and commands are
+checked without a page, and by the messages an event sends at a
+path: its handler's, then those of the elements around it, an
+input's text, a key's only for that key. Tested in a headless
+Chromium by <code>TestUIBrowser</code>, whose page (cmd/deox/testdata/uipage)
+holds a component and a task that uses it as a person would: it
+types in an input and presses Enter, clicks, reverses a keyed list
+and checks that a row that moved is the element it was, with the
+text typed in its own input, removes a row, and asks for a file
+whose answer comes back as a message, with another sent a few
+milliseconds later. The page's final document is compared with the
+expected one. Not exercised in the page: the <code>Clear</code> and <code>Replace</code>
+patches, which the native diff tests cover against a model.</p>
+</li>
 <li><strong>Child components.</strong> <code>ui.map</code> in the runtime, and a component's
 local state if the open question on it is answered yes. Tests: a page of three nested
 components whose messages reach their own update.</li>
@@ -424,6 +474,38 @@ children for each, so a list where many move at once costs their
 number times its length: 999 moves among 1,000 rows take a
 fraction of a second natively. A tree of positions would make it
 n log n if step 7's timings ask for it.</li>
+</ul>
+</li>
+<li>
+<p><strong>Decided in step 4, for review.</strong></p>
+<ul>
+<li><strong>A closure in an update.</strong> The page's example was
+<code>ui.task(fn() =&gt; Loaded(r: web.get(url)))</code>. The effects checker
+counts a closure's body as its function's, so a <code>@noblock</code> update
+cannot write a closure that waits, even to hand it to the runtime.
+Step 4 keeps <code>update</code> <code>@noblock</code>, as decided, and gives commands a
+function by its name, with <code>ui.task_for(arg, f)</code> for one text
+argument. The other ways out are the user's to choose: let the
+checker leave out of a function's reach a closure it only stores
+(a question for the effects' design), or drop <code>@noblock</code> from
+<code>update</code>.</li>
+<li><code>ui.stop()</code> ends the loop and <code>run</code> returns the state. A task that
+is still running then is left to end, and what it sends is
+dropped: the page's tasks are started as a promise's are, outside
+a scope, since a function value cannot be marked shareable for a
+task group.</li>
+<li>The message type must be <code>shareable</code> and <code>copyable</code>: it crosses
+the queue, and a handler's message is sent each time its event
+comes.</li>
+<li>An event that finds 256 others waiting is dropped, as <code>js.events</code>
+drops the oldest: the listener cannot wait.</li>
+<li>Events are delegated to the mount, so a handler sees an event of
+anything inside its element, as a listener on it would; there is
+no way yet to stop an event from rising, or to read more of it
+than the target's value and the key.</li>
+<li><code>run</code> replaces what the mount held, and nothing else may change
+the mount's contents while it runs: a patch that does not find its
+node is a panic that says so.</li>
 </ul>
 </li>
 <li><strong>Desktop.</strong> Whether the same <code>ui.Node</code> could drive deox-gtk's
