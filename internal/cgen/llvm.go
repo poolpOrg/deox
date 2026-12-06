@@ -1605,6 +1605,21 @@ func (l *llGen) consume(v llVal, e ast.Expr) llVal {
 	if v.t == nil || isTrivial(v.t) {
 		return v
 	}
+	if e != nil && l.g.valueCopy(e) && v.tmp == nil && v.part == nil {
+		// A value taken where its source stays: a copy of its own
+		// (checker.Info.ValueCopies).
+		src := v.v
+		if l.isScalar(v.t) {
+			src = l.allocaFor(v.t, "vcsrc")
+			l.store(v.t, src, v.v)
+		}
+		out := l.allocaFor(v.t, "vc")
+		l.emit("call void @%s(ptr %s, ptr %s)", l.copyBridge(v.t), out, src)
+		if l.isScalar(v.t) {
+			return llVal{t: v.t, v: l.load(v.t, out)}
+		}
+		return llVal{t: v.t, v: out}
+	}
 	if v.tmp != nil {
 		v.tmp.live = false
 		return v

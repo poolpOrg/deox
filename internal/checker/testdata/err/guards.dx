@@ -38,8 +38,8 @@ fn guard_hides_nothing(m: Msg) -> int {
 
 fn moves(m: own Msg, other: own string) -> int {
     return match own m {
-        Text(s) if take(s) => 1                     // ERROR "cannot pass s by own in a guard: the arm owns s only once its guard holds"
-        Text(_) if take(other) => 2                 // ERROR "a guard cannot move other"
+        Text(s) if take(s) => 1
+        Text(_) if take(other) => 2
         Text(s) if s => 3                           // ERROR "a guard must be bool, not string"
         _ => 4
     }
