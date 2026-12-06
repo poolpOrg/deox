@@ -88,6 +88,9 @@ other task:
 - **Green.** When "all checks" has passed on the PR's head and GitHub
   shows it mergeable (`gh pr view <n> --json headRefOid,mergeStateStatus,statusCheckRollup`),
   merge it yourself. Never turn on GitHub's auto-merge.
+  `--match-head-commit` needs the full 40-character SHA
+  (`gh pr view <n> --json headRefOid --jq .headRefOid`): a short one
+  is refused.
   - Use `gh pr merge <n> --merge --match-head-commit <sha>` when each
     commit stands on its own.
   - Use `--squash` with `--subject` and a `--body-file` passed through
