@@ -45,7 +45,7 @@
 // that grad.on(backend[f32](dev)) trains on dev with the rules the
 // host's tape runs; the operations with no kernel run on the host.
 
-@build(os != "none" && os != "wasi")
+@build(os != "none" && os != "wasi" && (arch == "amd64" || arch == "arm64" || arch == "riscv64"))
 
 import "gpu"
 import "math"
