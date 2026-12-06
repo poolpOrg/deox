@@ -167,7 +167,7 @@ pub enum Error {
 /// The error as one line.
 pub fn (e: Error) message() -> string {
     return match e {
-        Library(what, detail)  => if detail.len() == 0 { what.copy() } else { f"{what}: {detail}" }
+        Library(what, detail)  => if detail.len() == 0 { what } else { f"{what}: {detail}" }
         Encoding(what, detail) => if detail.len() == 0 { f"not {what}" } else { f"not {what}: {detail}" }
         WrongKey(want, got)    => f"the key is {got}, not {want}"
         Hash(name)             => f"no hash named {name} in the system's libcrypto"
@@ -175,7 +175,7 @@ pub fn (e: Error) message() -> string {
         Passphrase             => "the key is encrypted and the passphrase does not open it"
         Pem(err)               => err.message()
         Decryption             => "decryption failed"
-        Input(what)            => what.copy()
+        Input(what)            => what
     }
 }
 

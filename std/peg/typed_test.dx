@@ -86,13 +86,13 @@ fn show_expr(e: Arith) -> string {
 
 fn show_atom(a: Atom) -> string {
     return match a {
-        Num(d)       => d.copy()
+        Num(d)       => d
         Neg(digits)  => f"neg({digits})"
         Var(name)    => f"var({name})"
         Group(items) => {
             let mut sb = ""
             sb.push("(")
-            for (i, e) in enumerate(items.copy().into_iter()) {
+            for (i, e) in enumerate(items.into_iter()) {
                 if i > 0 { sb.push(", ") }
                 sb.push(show_expr(e))
             }

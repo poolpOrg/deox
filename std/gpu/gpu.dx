@@ -383,7 +383,7 @@ fn choose(cands: []Candidate, name: string?) -> int! {
                 }
             }
             let mut names = ""
-            for c in cands { names = if names == "" { c.name.copy() } else { f"{names}, {c.name}" } }
+            for c in cands { names = if names == "" { c.name } else { f"{names}, {c.name}" } }
             return Err(Error.NoDevice(why: f"no device is named {want}: there is {names}"))
         }
         None       => { }

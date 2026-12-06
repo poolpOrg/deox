@@ -1100,7 +1100,7 @@ pub fn decompress_with(data: string, max: int, window_max: int, d: Dict) -> stri
         let total = out.len()
         if f.has_size && f.content > max - total { return Err(TooLarge(limit: max)) }
         at += f.len
-        let mut t = if d.formatted { d.start.copy() } else { tables() }
+        let mut t = if d.formatted { d.start } else { tables() }
         // Without a dictionary the frame is decoded where its content
         // goes, and reaches back to its own first byte at the oldest.
         // With one it is decoded apart, behind the dictionary's
@@ -1299,7 +1299,7 @@ fn (r: mut Reader[R]) step() -> ()! {
                 if f.dict_id != 0 && f.dict_id != r.d.id { return Err(Dictionary(id: f.dict_id)) }
                 r.pos += f.len
                 r.frame = f
-                r.t = if r.d.formatted { r.d.start.copy() } else { tables() }
+                r.t = if r.d.formatted { r.d.start } else { tables() }
                 // What the last frame left is not history; the
                 // dictionary's content is, and is not output.
                 r.base += r.win.len()
@@ -1323,7 +1323,7 @@ fn (r: mut Reader[R]) step() -> ()! {
             if len > biggest { return corrupt(here, "a block larger than the frame allows") }
             let body = if kind == 1 { 1 } else { len }
             if have >= 3 + body {
-                let data = r.buf[r.pos + 3..r.pos + 3 + body].copy()
+                let data = r.buf[r.pos + 3..r.pos + 3 + body]
                 let before = r.total()
                 if kind == 0 {
                     r.win.push(data)
