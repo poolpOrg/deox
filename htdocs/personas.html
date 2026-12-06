@@ -134,7 +134,7 @@ fn zlib_version() -&gt; string {
 // the binary, the same bits on every target, and nothing runs at start-up.
 fn crc_table() -&gt; [256]u32 {
     let mut t = [256]u32{}
-    for n in 0 as size..256 {
+    for n in 0..256 {
         let mut c = n as u32
         for _ in 0..8 {
             c = if c &amp; 1 != 0 { 0xedb88320 ^ (c &gt;&gt; 1) } else { c &gt;&gt; 1 }
@@ -192,8 +192,8 @@ let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">
 <li class="claim" id="network-data-race-compile-error"><h4>A data race is a compile error.</h4><p>A value crosses to another task only if the compiler proves it shareable, so safe code cannot race on shared data.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/race_refused.dx">let hits = ref mut Counter{ n: 0 }
 let g = task.group()
 g.start(fn() { hits.n += 1 })</pre><p class="out-label">deox check says:</p><pre class="out" data-from="htdocs/snippets/race_refused.dx">a task started in a scope or group captures hits, of type ref mut Counter, which is not shareable (SPEC §6.3): tasks run on other threads at once</pre><p class="src">Source: <a href="SPEC.html#63-sharing-across-tasks">SPEC §6.3</a></p></li>
-<li class="claim" id="network-task-scopes-join"><h4>Task scopes that join.</h4><p><code>std/task</code> gives a block its tasks: each one started in it ends before the block does, its result comes back through a handle, and the first to fail cancels its siblings and is the error <code>wait()</code> returns. No channel, no wait group. <code>s.within(d)</code> gives a scope a deadline its nested scopes inherit, a task may borrow from the frame of the block that started it, and the checker makes sure <code>wait</code> is reached on every path.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">fn fetch_all(urls: List[string]) -&gt; List[size]! {
-    let mut sizes = [task.Handle[size]][]
+<li class="claim" id="network-task-scopes-join"><h4>Task scopes that join.</h4><p><code>std/task</code> gives a block its tasks: each one started in it ends before the block does, its result comes back through a handle, and the first to fail cancels its siblings and is the error <code>wait()</code> returns. No channel, no wait group. <code>s.within(d)</code> gives a scope a deadline its nested scopes inherit, a task may borrow from the frame of the block that started it, and the checker makes sure <code>wait</code> is reached on every path.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">fn fetch_all(urls: List[string]) -&gt; List[int]! {
+    let mut sizes = [task.Handle[int]][]
     with s = task.scope() {
         for u in urls {
             let url = u.copy()
@@ -201,7 +201,7 @@ g.start(fn() { hits.n += 1 })</pre><p class="out-label">deox check says:</p><pre
         }
         s.wait()?
     }
-    let mut out = [size][]
+    let mut out = [int][]
     for h in sizes.into_iter() {
         out.push(h.take())
     }
@@ -535,7 +535,7 @@ fn describe_Token(v: Token) -&gt; string {
 }</pre><p class="src">Source: <a href="docs/reflection.html">docs/reflection.md</a> · <a href="README.html#commands">README, deox expand</a></p></li>
 <li class="claim" id="tools-parsers-from-grammar"><h4>Parsers from a grammar.</h4><p><code>std/peg</code> compiles a parsing expression grammar and gives a tree. A rule used and not defined, a repetition of what can match nothing, and left recursion are refused, each with a message that says the fix, and <code>peg.decode[T]</code> reads a tree into structs and enums. Compiled in a <code>const</code>, the grammar is static data, its mistakes are build errors, and <code>peg.check[T]</code> holds a type to its rule.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">// A grammar is a string, compiled when the program runs; left
 // recursion is refused with the path of calls that makes it.
-fn sums(text: string) -&gt; size! {
+fn sums(text: string) -&gt; int! {
     let g = peg.compile(&quot;Sum &lt;- Num (&#x27;+&#x27; Num)*\nNum &lt;- [0-9]+&quot;)?
     let t = g.parse(text)?
     return Ok(t.len())
@@ -561,7 +561,7 @@ const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a 
   <span class="tag strong">Strong fit today</span>
   <h3 class="ph">Today</h3>
   <ul class="claims">
-<li class="claim" id="agents-close-what-models-already"><h4>One way to write each thing.</h4><p>Words where a word says what happens, <code>onexit</code>, <code>onerror</code>, <code>shared</code>, and a short form only for what is written constantly: <code>T?</code> for <code>Option[T]</code> and <code>T!</code> for <code>Result[T, Error]</code>, the two types every function returns, and <code>?</code> to pass an error on.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/agents.dx">fn find(names: List[string], wanted: string) -&gt; size? {
+<li class="claim" id="agents-close-what-models-already"><h4>One way to write each thing.</h4><p>Words where a word says what happens, <code>onexit</code>, <code>onerror</code>, <code>shared</code>, and a short form only for what is written constantly: <code>T?</code> for <code>Option[T]</code> and <code>T!</code> for <code>Result[T, Error]</code>, the two types every function returns, and <code>?</code> to pass an error on.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/agents.dx">fn find(names: List[string], wanted: string) -&gt; int? {
     for i in 0..names.len() {
         if names[i] == wanted { return Some(i) }
     }
@@ -763,19 +763,19 @@ fn (a: Vec) unscale(k: f64) -&gt; Vec =&gt; Vec{ x: a.x / k, y: a.y / k }</pre><
     let b = Vec{ x: 0.5, y: 0.5 }
     let c = a + -b   // a.add(b.neg())
     let d = 2.0 * c  // c.scale(2.0)</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// m[i, j] calls index: the receiver and the indices borrowed, a borrow back.
-fn (m: Matrix) index(i: size, j: size) -&gt; borrow f64 =&gt; m.data[i * m.cols + j]</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// m[i, j] = x calls index_mut: a mut receiver, a mutable borrow back.
-fn (m: mut Matrix) index_mut(i: size, j: size) -&gt; borrow mut f64 =&gt; m.data[i * m.cols + j]</pre><p class="src">Source: <a href="SYNTAX.html">SYNTAX.md, operators</a> · <a href="docs/operators.html">docs/operators.md, steps 1 to 3</a></p></li>
+fn (m: Matrix) index(i: int, j: int) -&gt; borrow f64 =&gt; m.data[i * m.cols + j]</pre><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// m[i, j] = x calls index_mut: a mut receiver, a mutable borrow back.
+fn (m: mut Matrix) index_mut(i: int, j: int) -&gt; borrow mut f64 =&gt; m.data[i * m.cols + j]</pre><p class="src">Source: <a href="SYNTAX.html">SYNTAX.md, operators</a> · <a href="docs/operators.html">docs/operators.md, steps 1 to 3</a></p></li>
 <li class="claim" id="games-portable-simd"><h4>Portable SIMD.</h4><p><code>Simd[T, N]</code> and <code>Mask[T, N]</code> mean the same on every target and keep every check: a lane that overflows traps, with one branch for the vector. A load is one bounds check, and none where the loop proves it.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/games.dx">// Eight lanes at a time; each load is one bounds check, proven here.
 fn dot(xs: []f32, ys: []f32) -&gt; f32 {
     let mut acc = Simd[f32, 8].splat(0.0)
-    let mut i: size = 0
+    let mut i: int = 0
     while i + 8 &lt;= xs.len() &amp;&amp; i + 8 &lt;= ys.len() {
         acc += Simd[f32, 8].load(xs, i) * Simd[f32, 8].load(ys, i)
         i += 8
     }
     let lanes = acc as [8]f32
     let mut total: f32 = 0.0
-    for k in 0 as size..8 {
+    for k in 0..8 {
         total += lanes[k]
     }
     return total
@@ -787,12 +787,12 @@ fn halve(x: f16) -&gt; f16 =&gt; x * 0.5</pre><p class="src">Source: <a href="do
 // total of its group. The checker makes every invocation reach each
 // barrier, and each write the tile at its own index.
 @kernel(workgroup: 64)
-fn partial(i: size, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
+fn partial(i: int, xs: []f32, sums: mut []f32, tile: shared [64]f32) {
     let l = gpu.local_index()
     tile[l] = if i &lt; xs.len() { xs[i] } else { 0.0 }
     gpu.barrier()
     for step in 0..6 {
-        let half: size = 32 &gt;&gt; step
+        let half: int = 32 &gt;&gt; step
         if l &lt; half { tile[l] = tile[l] + tile[l + half] }
         gpu.barrier()
     }
