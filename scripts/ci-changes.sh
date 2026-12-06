@@ -29,7 +29,7 @@
 #
 # With --jobs it prints, for a pull request, one line for each job that
 # tests what differs from one platform or architecture to another:
-# `android=`, `arm64=`, `windows_cross=`, `blas=` and `ct_msan=`, each
+# `android=`, `ios=`, `arm64=`, `windows_cross=`, `blas=` and `ct_msan=`, each
 # `true` when a path it tests changed and `false` when none did, and all
 # `true` when what changed is not known. ci.yml runs every job on a push
 # to main and in the merge queue, where a change that breaks one is
@@ -100,7 +100,7 @@ job_runs() {
 	local path=$2
 	matches "$path" "$shared_patterns" && return 0
 	case "$1" in
-	android | windows_cross)
+	android | ios | windows_cross)
 		[[ $path =~ ^std/.*_($system_suffix)(_test)?\.dx$ ]] && return 0
 		[[ $path == examples/* ]] && return 0
 		;;
@@ -120,7 +120,7 @@ job_runs() {
 	return 1
 }
 
-heavy_jobs='android arm64 windows_cross blas ct_msan'
+heavy_jobs='android ios arm64 windows_cross blas ct_msan'
 
 frontend=0
 jobs=0
