@@ -566,7 +566,7 @@ fn (d: Device) kernel_dispatch(code: *u32, words: int, args: *u8, nargs: int, n:
         }
     }
     let mut messages = [string][]
-    for site in sites { messages.push(site.copy()) }
+    for site in sites { messages.push(site) }
     d.core.pending.push(Pending{ status: st.data, sites: messages })
     d.core.held_bytes = d.core.held_bytes + st.bytes + ar.bytes
     d.core.held.push(st)
