@@ -77,8 +77,10 @@ fn main() {
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/02_weather.dx">Run in the playground</a></p>
 <ul>
 <li><code>if celsius &lt; 0 { ... } else if ... { ... }</code> tries each condition
-in turn and runs the first block whose condition holds. The braces
-are always written, and the condition has no parentheses around it.</li>
+in turn and runs the first block whose condition holds. The
+condition has no parentheses around it. A body of one statement may
+go after <code>=&gt;</code> in place of the braces, <code>if n &lt; 0 =&gt; return 0</code>; this
+course writes the braces.</li>
 <li>A condition is a <code>bool</code>, <code>true</code> or <code>false</code>. <code>&lt;</code>, <code>&lt;=</code>, <code>==</code>, <code>!=</code>,
 <code>&gt;=</code> and <code>&gt;</code> compare; <code>&amp;&amp;</code> is and, <code>||</code> is or, <code>!</code> is not.</li>
 <li><code>let mut sum = 0</code> binds a name that can change. A plain <code>let</code> cannot:
