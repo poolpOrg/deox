@@ -1,7 +1,7 @@
 @build(arch != "wasm32")
 
-// C's types of a pointer's width on the 64-bit targets: size and
-// offset themselves.
+// C's types of a pointer's width on the 64-bit targets: each is an
+// int.
 
 /// C's `size_t`.
 pub type c_size_t = int

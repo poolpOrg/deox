@@ -10,8 +10,8 @@
 //   struct Sum { first: Num, rest: List[Term] }
 //   struct Term { op: string, num: Num }
 //   struct Num { digits: string }
-//   fn Term.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
-//   fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
+//   fn Term.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Term, peg.Error] { return peg.from_node(t, n, input) }
+//   fn Num.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }
 //
 //   let sum = peg.decode[Sum](tree, input)?
 //
@@ -47,7 +47,7 @@
 // change the field.
 
 /// A type that makes itself from a node, which decode then takes as a
-/// field: fn Num.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }.
+/// field: fn Num.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Num, peg.Error] { return peg.from_node(t, n, input) }.
 pub interface Decode {
     /// The value node n of t describes, or a Mismatch whose path is from n.
     fn Self.decode_peg(t: Tree, n: int, input: string) -> Self!
@@ -177,7 +177,7 @@ pub fn from_choice[T: variants[string | bool | Decode | Option[string] | List[st
 /// own way. An AST holds its operands behind a ref, which decode cannot
 /// make, so E's decode_peg is written by hand around this:
 ///
-///   fn Expr.decode_peg(t: peg.Tree, n: size, input: string) -> Result[Expr, peg.Error] {
+///   fn Expr.decode_peg(t: peg.Tree, n: int, input: string) -> Result[Expr, peg.Error] {
 ///       if let Some((l, op, r)) = peg.from_binary[Expr](t, n, input)? { return Ok(Binary(left: ref l, op: op, right: ref r)) }
 ///       return Ok(Operand(peg.from_choice[Operand](t, n, input)?))
 ///   }

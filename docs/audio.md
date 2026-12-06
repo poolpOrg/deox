@@ -113,7 +113,7 @@ shape:
   for the device to stop and hands the state back, with whatever the
   callback left in it.
 - **The interface carries the effect.** `interface Render {
-  @realtime fn render(mut, out: mut []f32, channels: size) }`, so a
+  @realtime fn render(mut, out: mut []f32, channels: int) }`, so a
   type is a `Render` only if its method keeps `@realtime`, checked
   where it claims the interface (docs/effects.md, "Generics, function
   values and interfaces"). `Capture` takes `input: []f32` and `Duplex`
