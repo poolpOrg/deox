@@ -98,7 +98,7 @@ func TestAsmFast(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	want, err := exec.Command(bin).Output()
-	if err != nil || !strings.HasSuffix(string(want), "machine true\n") {
+	if err != nil || !strings.HasSuffix(string(want), "labels 105 100 103\n") {
 		t.Fatalf("release build: %v\n%s", err, want)
 	}
 	stdout, stderr, code := cli(t, cache, ".", "", "run", "-fast", src)

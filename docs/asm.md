@@ -272,6 +272,19 @@ inteldialect "rdtsc\0Ashl rdx, 32\0Aor rax, rdx", "=&{rax},~{rdx},~{dirflag},~{f
 `memory(none)` or `memory(read)` on the call for `nomem` and
 `readonly`, and `unreachable` after a `noreturn` one.
 
+**Labels.** A numeric label, `1:` with `1b` and `1f`, is what a block
+may define, since it may be copied wherever it is inlined or unrolled.
+In an amd64 or `386` block the lowering renames each to a local label
+of its own, `.Ldx1_0_` and a number unique to the copy (`%=` in C,
+`${:uid}` in the IR): LLVM's Intel parser, and so clang's assembler,
+reads `1b` as the binary number 1 (#823). A backward reference goes to
+the last definition before it and a forward one to the next after it,
+as the assembler's own would, and what is no label, `0x1b` or a
+reference with no definition, is left as written. Tested by
+inlineasm.dx's `countdown`, which jumps back and forward and defines
+`1:` twice, called three times, under both backends, gcc and clang,
+and by `TestAsmLocalLabels`.
+
 ## Errors
 
 Each says what to write:
@@ -679,12 +692,13 @@ The steps:
      register named, `in("eax") x`, with `al` in the text. A `reg`
      class of the byte registers, Rust's `reg_byte`, is an open
      question.
-   - **No backward numeric label in an Intel-syntax block.** LLVM's
-     Intel parser reads `1b` as the binary number 1, so `jnz 1b` does
-     not assemble under the LLVM backend, on `386` and on amd64 alike;
-     `1f` does. The `386` blocks of the test program loop by
-     arithmetic and `cmov` instead. That amd64 blocks are told to write
-     `jnz 1b` is an open question below.
+   - **Backward numeric labels in an Intel-syntax block.** LLVM's
+     Intel parser, which clang's assembler shares, reads `1b` as the
+     binary number 1, so `jnz 1b` did not assemble under the LLVM
+     backend, nor under the C one with clang, on `386` and on amd64
+     alike. The `386` blocks of the test program were written to loop
+     by arithmetic and `cmov`. #823 then fixed it for every block, as
+     "Labels" below says.
 
    Tested by:
    - internal/cgen/testdata/inlineasm.dx, which gains a `386` block in
@@ -752,12 +766,6 @@ The steps:
 
 ## Open questions
 
-- **Backward numeric labels in Intel syntax.** The checker tells an
-  amd64 or `386` block to use numeric labels, `1:` and `jnz 1b`, but
-  LLVM's Intel parser reads `1b` as a binary number and refuses it,
-  so such a block builds under the C backend and not under the LLVM
-  one (step 7). The lowering could rename the labels for the IR, or
-  the checker could say what to write instead.
 - **A class of byte registers on `386`**, Rust's `reg_byte` (`eax` to
   `edx`), for a `u8` with a placeholder; step 7 refuses a byte in
   `reg` there instead.

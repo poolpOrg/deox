@@ -23,6 +23,7 @@ fadd 3.5 3
 store 42
 bits 710 42
 machine true
+labels 105 100 103
 `
 
 // TestAsmCompilers builds testdata/inlineasm.dx with gcc and with clang, each
@@ -469,5 +470,36 @@ fn main() {
 		if !strings.Contains(ll, w) {
 			t.Errorf("the IR has no %s", w)
 		}
+	}
+}
+
+// TestAsmLocalLabels: an Intel-syntax block's numeric labels renamed to
+// local ones of their own (#823): a backward reference to the last
+// definition before it, a forward one to the next after it, 1 defined
+// twice, a definition and a reference in one statement, and what is no
+// label left as written: a hex constant, and a reference to no label.
+func TestAsmLocalLabels(t *testing.T) {
+	got := asmLocalLabels([]string{
+		"1: dec eax",
+		"jnz 1b",
+		"jz 2f; mov eax, 0x1b",
+		"2: jmp 2b",
+		"1: add eax, 9f",
+		"jmp 1b",
+	})
+	u := asmUID
+	want := []string{
+		".Ldx1_0_" + u + ": dec eax",
+		"jnz .Ldx1_0_" + u,
+		"jz .Ldx2_0_" + u + "; mov eax, 0x1b",
+		".Ldx2_0_" + u + ": jmp .Ldx2_0_" + u,
+		".Ldx1_1_" + u + ": add eax, 9f",
+		"jmp .Ldx1_1_" + u,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+	if lines := []string{"nop", "mov eax, 1"}; strings.Join(asmLocalLabels(lines), "\n") != strings.Join(lines, "\n") {
+		t.Errorf("a block with no label changed")
 	}
 }
