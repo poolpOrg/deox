@@ -5,7 +5,7 @@ struct Row {
     n: int
 }
 
-fn count(xs: []string) -> size {
+fn count(xs: []string) -> int {
     return xs.len()
 }
 

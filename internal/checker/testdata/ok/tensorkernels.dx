@@ -5,7 +5,7 @@
 // The f16 and bf16 ones (step 6) convert in lanes around the f32 ones.
 import "tensor"
 
-fn noise(n: size, seed: u64) -> List[f64] {
+fn noise(n: int, seed: u64) -> List[f64] {
     let mut s = seed
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n {
@@ -15,7 +15,7 @@ fn noise(n: size, seed: u64) -> List[f64] {
     return out
 }
 
-fn f32s(n: size, seed: u64) -> List[f32] {
+fn f32s(n: int, seed: u64) -> List[f32] {
     let mut out = [f32][]
     for x in noise(n, seed) { out.push(x as f32) }
     return out
@@ -57,7 +57,7 @@ fn bits_bf16(t: tensor.Tensor[bf16]) -> List[u16] {
 }
 
 fn main() {
-    for shape in [[3 as size, 5, 7], [5, 17, 9], [2, 9, 130], [64, 256, 128]] {
+    for shape in [[3 as int, 5, 7], [5, 17, 9], [2, 9, 130], [64, 256, 128]] {
         let (m, k, n) = (shape[0], shape[1], shape[2])
         let a = tensor.from(f32s(m * k, 1)[..], [m, k])
         let b = tensor.from(f32s(k * n, 2)[..], [k, n])

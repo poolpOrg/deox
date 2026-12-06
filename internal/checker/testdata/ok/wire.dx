@@ -40,8 +40,8 @@ fn hex(xs: []u8) -> string {
     let digits = "0123456789abcdef"
     let mut sb = ""
     for i in 0..xs.len() {
-        sb.push_byte(digits[(xs[i] >> 4) as size])
-        sb.push_byte(digits[(xs[i] & 15) as size])
+        sb.push_byte(digits[(xs[i] >> 4) as int])
+        sb.push_byte(digits[(xs[i] & 15) as int])
     }
     return sb
 }

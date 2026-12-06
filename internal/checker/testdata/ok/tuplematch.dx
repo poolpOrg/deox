@@ -27,7 +27,7 @@ fn agree(a: Done, b: Done) -> string {
     }
 }
 
-fn first_digest(a: Done, b: Done) -> size {
+fn first_digest(a: Done, b: Done) -> int {
     if let (Digest(x), Digest(y)) = (a.outcome, b.outcome) {
         return x.len() + y.len()
     }

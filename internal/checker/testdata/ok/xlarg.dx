@@ -29,9 +29,9 @@ fn mk(n: int) -> ref mut M {
     return ref mut M{ a: noisy(n), b: noisy(n + 3), n: 0, list: list }
 }
 
-fn reads(s: string, k: ref mut M) -> size { return s.len() + k.b.name.len() }
+fn reads(s: string, k: ref mut M) -> int { return s.len() + k.b.name.len() }
 
-fn keeps(s: string, k: ref mut M) -> size {
+fn keeps(s: string, k: ref mut M) -> int {
     let b = k.b.name  // a second borrow of the object, through k
     return s.len() + b.len()
 }
@@ -56,13 +56,13 @@ fn bump(n: mut int) -> int {
     return n
 }
 
-fn use3(s: string, n: int, k: ref mut M) -> size { return s.len() + n as size + k.list.len() }
+fn use3(s: string, n: int, k: ref mut M) -> int { return s.len() + n as int + k.list.len() }
 
-fn at(k: ref mut M) -> size { return k.list.len() - 1 }
+fn at(k: ref mut M) -> int { return k.list.len() - 1 }
 
 fn suffix(k: ref mut M) -> string { return f"-{k.n}" }
 
-fn call(s: string, f: fn() -> size) -> string { return f"{s}/{f()}" }
+fn call(s: string, f: fn() -> int) -> string { return f"{s}/{f()}" }
 
 fn (n: Node) depth() -> int {
     return match n.next {
@@ -87,7 +87,7 @@ fn main() {
     print(h.a.name + suffix(k))
     print(h.list[at(k)].name)
     print(f"{h.list[at(k)].name == h.list[1].name}")
-    print(call(h.a.name, fn() -> size { return k.list.len() }))
+    print(call(h.a.name, fn() -> int { return k.list.len() }))
     // The count ends with the call: the object is free again.
     k.a = noisy(7)
     k.list.clear()

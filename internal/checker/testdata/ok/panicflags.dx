@@ -1,30 +1,30 @@
 // A panic unwinds frames whose owned locals are not initialised yet:
 // their drop flags must read as clear whatever the stack held before.
 struct Grid {
-    w: size
+    w: int
     cells: List[u8]
 }
 
 // dirty leaves non-zero bytes where the next call's frame will be.
 fn dirty(n: u8) -> int {
     let mut junk = [256]u8{}
-    for i in 0..256 as size { junk[i] = n }
+    for i in 0..256 as int { junk[i] = n }
     let mut total = 0
-    for i in 0..256 as size { total += junk[i] as int }
+    for i in 0..256 as int { total += junk[i] as int }
     return total
 }
 
-fn build(w: size) -> Grid {
+fn build(w: int) -> Grid {
     let mut x: u64 = 1 << 62
     x = x * w as u64
-    return Grid{ w: x as size, cells: [u8][] }
+    return Grid{ w: x as int, cells: [u8][] }
 }
 
-fn find(g: Grid) -> Option[(List[size], size)] {
+fn find(g: Grid) -> Option[(List[int], int)] {
     return None
 }
 
-fn solve(w: size) {
+fn solve(w: int) {
     let g = build(w)
     match find(g) {
         Some((path, taken)) => print(f"{path.len()} {taken}")
