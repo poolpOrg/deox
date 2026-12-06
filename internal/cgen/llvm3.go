@@ -87,6 +87,10 @@ func (l *llGen) handleField(x *ast.SelectorExpr, sel *checker.Selection, write b
 		l.emit("call void @%s(ptr %s, i32 %d)", l.xlBridgeN("check"), hv.v, l.g.info.XlHeld[x])
 	}
 	base, elem := l.derefPtr(hv.v, hv.t)
+	if write {
+		p, ft := l.fieldPtrW(elem, base, selFieldC(x, sel.Field))
+		return p, l.g.subst(ft)
+	}
 	p, ft := l.fieldPtr(elem, base, selFieldC(x, sel.Field))
 	return p, l.g.subst(ft)
 }

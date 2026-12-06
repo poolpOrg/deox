@@ -793,6 +793,7 @@ func (c *Checker) checkPackage(p *pkg) {
 	if c.cfg.Test && p.IsMain {
 		c.resolveDecls(p, true)
 	}
+	c.checkRecursiveTypes(p)
 	// The bounds of the non-pub generic functions are inferred from
 	// their bodies, which a call checks first (infer.go).
 	c.collectInferred(p)

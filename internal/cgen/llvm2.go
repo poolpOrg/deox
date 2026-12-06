@@ -198,7 +198,11 @@ func (l *llGen) patternCond(p ast.Pattern, t types.Type, ptr string) string {
 		return l.shortAnd(tag, func() string {
 			cond := ""
 			for i, a := range p.Args {
-				c := l.patternCond(a, l.g.subst(fields[i].typ), l.gep(ptr, lo.unionOff+fields[i].off))
+				fp := l.gep(ptr, lo.unionOff+fields[i].off)
+				if fields[i].boxed {
+					fp = l.cellRead(fp, l.g.subst(fields[i].typ))
+				}
+				c := l.patternCond(a, l.g.subst(fields[i].typ), fp)
 				cond = l.andCond(cond, c)
 			}
 			return cond
@@ -325,8 +329,8 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		}
 	case *ast.StructPat:
 		for _, f := range p.Fields {
-			fp, ft := l.fieldPtr(t, ptr, fieldC(f.Name))
-			l.bindPattern(f.Pat, ft, fp, owned)
+			slot, fl := l.fieldSlot(t, ptr, fieldC(f.Name))
+			l.bindPattern(f.Pat, l.g.subst(fl.typ), l.boxedBindPtr(f.Pat, slot, fl, owned), owned)
 		}
 	case *ast.VariantPat:
 		vi := l.g.info.Patterns[p]
@@ -343,7 +347,8 @@ func (l *llGen) bindPattern(p ast.Pattern, t types.Type, ptr string, owned bool)
 		lo := l.layoutOf(en)
 		fields := lo.variants[vi.Variant.Name]
 		for i, a := range p.Args {
-			l.bindPattern(a, l.g.subst(fields[i].typ), l.gep(ptr, lo.unionOff+fields[i].off), owned)
+			slot := l.gep(ptr, lo.unionOff+fields[i].off)
+			l.bindPattern(a, l.g.subst(fields[i].typ), l.boxedBindPtr(a, slot, fields[i], owned), owned)
 		}
 	}
 }
@@ -733,6 +738,13 @@ func (l *llGen) variantValue(vi *checker.VariantInfo, args []ast.Expr, pos token
 	for i, a := range args {
 		ft := l.g.subst(fields[i].typ)
 		v := l.expr(a, ft)
+		if fields[i].boxed {
+			// Into a cell of its own (boxed_llvm.go).
+			tmp := l.allocaFor(ft, "boxv")
+			l.storeValue(ft, tmp, v, a)
+			l.cellStore(l.gep(p, lo.unionOff+fields[i].off), tmp, ft)
+			continue
+		}
 		l.storeValue(ft, l.gep(p, lo.unionOff+fields[i].off), v, a)
 	}
 	return llVal{t: en, v: p, tmp: l.newTemp(en, p)}

@@ -860,7 +860,7 @@ func (g *Gen) pushErrorText(sb string, t types.Type, val string, depth int) {
 					if i > 0 {
 						text(", ")
 					}
-					g.pushErrorText(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", val, variantC(v.Name), fieldName(f, i)), depth+1)
+					g.pushErrorText(sb, f.Type, g.fieldRead(u, f.Type, fmt.Sprintf("%s.u.%s.%s", val, variantC(v.Name), fieldName(f, i))), depth+1)
 				}
 				text(")")
 			}
@@ -981,6 +981,8 @@ func (g *Gen) pkgPrefix(p *types.Package) string {
 // mangle gives a readable, identifier-safe spelling of a type.
 func (g *Gen) mangle(t types.Type) string {
 	switch x := t.(type) {
+	case *cellT:
+		return "cell_" + g.mangle(x.elem)
 	case *types.Basic:
 		return x.Name
 	case *types.Named:
@@ -1078,6 +1080,9 @@ func isUnit(t types.Type) bool {
 // cType returns the C spelling of t, emitting its definition if needed.
 func (g *Gen) cType(t types.Type) string {
 	switch x := t.(type) {
+	case *cellT:
+		// A boxed field: a pointer to its counted cell (boxed.go).
+		return g.cellName(x.elem) + " *"
 	case *types.Basic:
 		switch x.Kind {
 		case types.String, types.Bytes:
@@ -1136,7 +1141,12 @@ func renamed(n *types.Named) types.Type {
 	}
 }
 
-func (g *Gen) typeKey(t types.Type) string { return types.KeyString(t) }
+func (g *Gen) typeKey(t types.Type) string {
+	if c, ok := t.(*cellT); ok {
+		return "cell(" + types.KeyString(c.elem) + ")"
+	}
+	return types.KeyString(t)
+}
 
 // ensureType emits a definition for a composite type and returns its name.
 func (g *Gen) ensureType(t types.Type) string {
@@ -1324,7 +1334,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 				sb.WriteString("\tchar _;\n")
 			}
 			for _, f := range u.Fields {
-				fmt.Fprintf(&sb, "\t%s %s;\n", g.cType(f.Type), fieldC(f.Name))
+				fmt.Fprintf(&sb, "\t%s %s;\n", g.cType(g.fieldT(x, f.Type)), fieldC(f.Name))
 			}
 			sb.WriteString("}" + structAttrC(x) + ";\n")
 		case *types.Enum:
@@ -1343,7 +1353,7 @@ func (g *Gen) defineType(t types.Type, key, name string) {
 					}
 					fmt.Fprintf(&sb, "\t\tstruct {")
 					for i, f := range v.Fields {
-						fmt.Fprintf(&sb, " %s %s;", g.cType(f.Type), fieldName(f, i))
+						fmt.Fprintf(&sb, " %s %s;", g.cType(g.fieldT(x, f.Type)), fieldName(f, i))
 					}
 					fmt.Fprintf(&sb, " } %s;\n", variantC(v.Name))
 				}
@@ -1503,6 +1513,12 @@ func (g *Gen) traceFn(t types.Type) string {
 
 func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 	switch x := t.(type) {
+	case *cellT:
+		// Through the cell, when there is one (a zero value has none),
+		// and out of line: the value inside may hold this type again.
+		if types.CanCycle(x.elem) {
+			fmt.Fprintf(sb, "\tif (%s != NULL) %s(&(%s)->val, visit, ctx);\n", path, g.traceFn(x.elem), path)
+		}
 	case *types.Ref:
 		if types.CanCycle(x.Elem) {
 			fmt.Fprintf(sb, "\tvisit(&%s->hdr, ctx);\n", path)
@@ -1529,7 +1545,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 			g.traceBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.traceBody(sb, f.Type, path+"."+fieldC(f.Name))
+				g.traceBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -1539,7 +1555,7 @@ func (g *Gen) traceBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.traceBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.traceBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -1632,6 +1648,8 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 		return
 	}
 	switch x := t.(type) {
+	case *cellT:
+		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "release"), path)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\tdx_str_drop(%s);\n", path)
 	case *types.Tuple:
@@ -1681,7 +1699,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 			g.dropBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.dropBody(sb, f.Type, path+"."+fieldC(f.Name))
+				g.dropBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -1691,7 +1709,7 @@ func (g *Gen) dropBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.dropBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.dropBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -1811,6 +1829,9 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 		return
 	}
 	switch x := t.(type) {
+	case *cellT:
+		// The copy shares the cell, which a change copies (cellMut).
+		fmt.Fprintf(sb, "\tif (%s != NULL) dx_inc(&%s->hdr);\n", src, src)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\t%s = dx_str_copy(%s);\n", dst, src)
 	case *types.Tuple:
@@ -1842,7 +1863,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 			g.copyBody(sb, u, src, dst)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.copyBody(sb, f.Type, src+"."+fieldC(f.Name), dst+"."+fieldC(f.Name))
+				g.copyBody(sb, g.fieldT(x, f.Type), src+"."+fieldC(f.Name), dst+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + src + ".tag) {\n")
@@ -1853,7 +1874,7 @@ func (g *Gen) copyBody(sb *strings.Builder, t types.Type, src, dst string) {
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
 					p := fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i))
-					g.copyBody(sb, f.Type, src+p, dst+p)
+					g.copyBody(sb, g.fieldT(x, f.Type), src+p, dst+p)
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -2049,6 +2070,8 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 		return
 	}
 	switch x := t.(type) {
+	case *cellT:
+		fmt.Fprintf(sb, "\t%s(%s);\n", g.cellFn(x.elem, "share"), path)
 	case *types.Basic:
 		fmt.Fprintf(sb, "\tdx_str_share(%s);\n", path)
 	case *types.Tuple:
@@ -2083,7 +2106,7 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 			g.shareBody(sb, u, path)
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.shareBody(sb, f.Type, path+"."+fieldC(f.Name))
+				g.shareBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			sb.WriteString("\tswitch (" + path + ".tag) {\n")
@@ -2093,7 +2116,7 @@ func (g *Gen) shareBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.shareBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.shareBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}
@@ -2723,7 +2746,7 @@ func (g *Gen) derivedCmpFn(t types.Type) string {
 		}
 	case *types.Struct:
 		for _, f := range u.Fields {
-			field(f.Type, "."+fieldC(f.Name))
+			field(g.fieldT(t, f.Type), "."+fieldC(f.Name))
 		}
 	case *types.Enum:
 		if n, ok := t.(*types.Named); ok && g.optionType != nil && n.Origin() == g.optionType {
@@ -2745,7 +2768,7 @@ func (g *Gen) derivedCmpFn(t types.Type) string {
 			}
 			fmt.Fprintf(&sb, "\tcase %d:\n", v.Index)
 			for i, f := range v.Fields {
-				field(f.Type, fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i)))
+				field(g.fieldT(t, f.Type), fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i)))
 			}
 			sb.WriteString("\t\tbreak;\n")
 		}
@@ -2759,6 +2782,9 @@ func (g *Gen) derivedCmpFn(t types.Type) string {
 // cmpExpr returns a C expression ordering two lvalues of type t, a field
 // of a type that derives its order: negative, zero or positive.
 func (g *Gen) cmpExpr(t types.Type, a, b string) string {
+	if c, ok := t.(*cellT); ok {
+		return g.cmpExpr(c.elem, "("+a+")->val", "("+b+")->val")
+	}
 	if fn := g.cmpFn(t); fn != "" {
 		return fmt.Sprintf("%s(&%s, &%s)", fn, a, b)
 	}
@@ -2781,6 +2807,9 @@ func (g *Gen) cmpExpr(t types.Type, a, b string) string {
 // eqExpr returns a C expression comparing two lvalues of type t.
 func (g *Gen) eqExpr(t types.Type, a, b string) string {
 	switch x := t.(type) {
+	case *cellT:
+		// Out of line: the value inside may hold this type again.
+		return fmt.Sprintf("%s(&(%s)->val, &(%s)->val)", g.eqFn(x.elem), a, b)
 	case *types.Basic:
 		if x.Kind == types.String || x.Kind == types.Bytes {
 			return fmt.Sprintf("dx_str_eq(%s, %s)", a, b)
@@ -2821,7 +2850,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 			}
 			var parts []string
 			for _, f := range u.Fields {
-				parts = append(parts, g.eqExpr(f.Type, a+"."+fieldC(f.Name), b+"."+fieldC(f.Name)))
+				parts = append(parts, g.eqExpr(g.fieldT(x, f.Type), a+"."+fieldC(f.Name), b+"."+fieldC(f.Name)))
 			}
 			return "(" + strings.Join(parts, " && ") + ")"
 		case *types.Enum:
@@ -2837,7 +2866,7 @@ func (g *Gen) eqExpr(t types.Type, a, b string) string {
 				fmt.Fprintf(&sb, " case %d:", v.Index)
 				for i, f := range v.Fields {
 					p := fmt.Sprintf(".u.%s.%s", variantC(v.Name), fieldName(f, i))
-					fmt.Fprintf(&sb, " r_ = r_ && %s;", g.eqExpr(f.Type, a+p, b+p))
+					fmt.Fprintf(&sb, " r_ = r_ && %s;", g.eqExpr(g.fieldT(x, f.Type), a+p, b+p))
 				}
 				sb.WriteString(" break;")
 			}
@@ -2930,6 +2959,9 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		fmt.Fprintf(sb, "\tdx_hash_word(&h, (uint64_t)(%s));\n", expr)
 	}
 	switch x := t.(type) {
+	case *cellT:
+		// Out of line: the value inside may hold this type again.
+		fmt.Fprintf(sb, "\tdx_hash_word(&h, %s(&(%s)->val));\n", g.hashFn(x.elem), path)
 	case *types.Basic:
 		switch {
 		case x.Kind == types.String || x.Kind == types.Bytes:
@@ -2964,7 +2996,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 		switch u := x.Underlying().(type) {
 		case *types.Struct:
 			for _, f := range u.Fields {
-				g.hashBody(sb, f.Type, path+"."+fieldC(f.Name))
+				g.hashBody(sb, g.fieldT(x, f.Type), path+"."+fieldC(f.Name))
 			}
 		case *types.Enum:
 			if pt, ok := g.optNiche(x); ok {
@@ -2982,7 +3014,7 @@ func (g *Gen) hashBody(sb *strings.Builder, t types.Type, path string) {
 				}
 				fmt.Fprintf(sb, "\tcase %d:\n", v.Index)
 				for i, f := range v.Fields {
-					g.hashBody(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
+					g.hashBody(sb, g.fieldT(x, f.Type), fmt.Sprintf("%s.u.%s.%s", path, variantC(v.Name), fieldName(f, i)))
 				}
 				sb.WriteString("\t\tbreak;\n")
 			}

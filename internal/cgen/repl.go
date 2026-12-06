@@ -281,7 +281,7 @@ func (g *Gen) pushShown(sb string, t types.Type, val string, depth int) {
 					text(", ")
 				}
 				text(f.Name + ": ")
-				g.pushShown(sb, f.Type, val+"."+fieldC(f.Name), depth+1)
+				g.pushShown(sb, f.Type, g.fieldRead(u, f.Type, val+"."+fieldC(f.Name)), depth+1)
 			}
 			text("}")
 			return
@@ -303,7 +303,7 @@ func (g *Gen) pushShown(sb string, t types.Type, val string, depth int) {
 						if f.Name != "" {
 							text(f.Name + ": ")
 						}
-						g.pushShown(sb, f.Type, fmt.Sprintf("%s.u.%s.%s", val, variantC(v.Name), fieldName(f, i)), depth+1)
+						g.pushShown(sb, f.Type, g.fieldRead(u, f.Type, fmt.Sprintf("%s.u.%s.%s", val, variantC(v.Name), fieldName(f, i))), depth+1)
 					}
 					text(")")
 				}

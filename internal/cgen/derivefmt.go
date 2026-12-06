@@ -122,7 +122,7 @@ func (g *Gen) fmtBody(sb *strings.Builder, t types.Type) {
 					lit(", ")
 				}
 				lit(f.Name + ": ")
-				part(f.Type, "v->"+fieldC(f.Name))
+				part(f.Type, g.fieldRead(x, f.Type, "v->"+fieldC(f.Name)))
 			}
 			lit("}")
 		case *types.Enum:
@@ -149,7 +149,7 @@ func (g *Gen) fmtBody(sb *strings.Builder, t types.Type) {
 					if named {
 						lit(f.Name + ": ")
 					}
-					part(f.Type, fmt.Sprintf("v->u.%s.%s", variantC(vr.Name), fieldName(f, i)))
+					part(f.Type, g.fieldRead(x, f.Type, fmt.Sprintf("v->u.%s.%s", variantC(vr.Name), fieldName(f, i))))
 				}
 				lit(close)
 				sb.WriteString("\t\tbreak;\n")

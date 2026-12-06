@@ -5910,9 +5910,13 @@ copying it copies a pointer. A resource may not contain itself by
 value; it may through a `shared T`, a `List`, a `Map`, a `Set` or a
 channel.
 
-Implementation status: #608 step 9. Until then a type that contains
-itself by value is accepted by the checker and refused by the C
-compiler.
+A recursive field that is an `Option` points, while it is `None`, at
+one shared immortal cell, so a list's last node allocates nothing; a
+change through any recursive field copies its cell first when another
+value shares it, and dropping releases the cells one after another
+rather than by recursion, so a chain of any length drops in constant
+stack. Such a type cannot cross to C by value: an `@export` signature
+that holds one is refused.
 
 ### 11.8 Method calls and interfaces
 

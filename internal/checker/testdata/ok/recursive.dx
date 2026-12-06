@@ -1,0 +1,107 @@
+// Recursive values (SPEC §11.7, #608 step 9f): a value type that holds
+// itself, its recursive fields kept in counted cells of their own.
+// Built, matched, copied and changed through one copy with the other
+// unchanged, compared, ordered, hashed, formatted, made generic and
+// mutually recursive, and a million-long chain dropped without
+// growing the stack, and one sent to another task, its cells shared.
+// Run under both backends (cgen's TestLLVMBackend);
+// each check panics with what it expected.
+import "hash"
+import "task"
+
+enum Expr { Num(int), Add(Expr, Expr), Neg(Expr) }
+struct Node { value: int, next: Node? }
+enum Tree[T] { Leaf, Branch(Tree[T], T, Tree[T]) }
+struct Dept { name: string, head: Person? }
+struct Person { name: string, dept: Dept }
+
+fn eval(e: Expr) -> int {
+    return match e {
+        Num(n)    => n
+        Add(a, b) => eval(a) + eval(b)
+        Neg(a)    => -eval(a)
+    }
+}
+
+fn sum(n: Node?) -> int {
+    return match n {
+        Some(x) => x.value + sum(x.next)
+        None    => 0
+    }
+}
+
+fn chain(k: int) -> Node? {
+    let mut head: Node? = None
+    for i in 0..k { head = Some(Node{ value: i, next: head }) }
+    return head
+}
+
+fn size[T](t: Tree[T]) -> int {
+    return match t {
+        Leaf            => 0
+        Branch(l, _, r) => size(l) + 1 + size(r)
+    }
+}
+
+fn check(ok: bool, what: string) {
+    if !ok { panic(what) }
+}
+
+fn main() {
+    let e = Expr.Add(Expr.Num(1), Expr.Neg(Expr.Add(Expr.Num(2), Expr.Num(3))))
+    check(eval(e) == -4, "an Expr evaluated")
+    let mut f = e.copy()
+    check(e == f && hash.of(e) == hash.of(f), "a copy is equal and hashes alike")
+    match mut f {
+        Add(a, _) => a = Expr.Num(10)
+        _         => { }
+    }
+    check(eval(f) == 5 && eval(e) == -4, "a change through match mut leaves the original")
+    check(e < f && !(f < e), "ordered: Add(Num(1), ...) before Add(Num(10), ...)")
+    check(f"{Expr.Add(Expr.Num(1), Expr.Num(2))}" == "Add(Num(1), Num(2))", "formatted")
+    let mut s = Set[Expr]()
+    s.insert(e.copy())
+    s.insert(f.copy())
+    s.insert(e.copy())
+    check(s.len() == 2, "a Set of Exprs")
+
+    check(sum(chain(5)) == 10, "a Node chain walked")
+    let mut a = Node{ value: 1, next: Some(Node{ value: 2, next: None }) }
+    let b = a.copy()
+    a.next = Some(Node{ value: 9, next: None })
+    check(sum(Some(a.copy())) == 10 && sum(Some(b.copy())) == 3, "a field replaced on one copy")
+    let mut c = b.copy()
+    match mut c.next {
+        Some(n) => n.value = 7
+        None    => { }
+    }
+    check(sum(Some(c.copy())) == 8 && sum(Some(b.copy())) == 3, "a field changed through the cell of one copy")
+    check(f"{b}" == "Node{value: 1, next: Some(Node{value: 2, next: None})}", "a Node formatted")
+    let long = chain(1000000)
+    check(sum(chain(3)) == 3, "a long chain built and dropped")
+
+    let t = Tree[int].Branch(Tree[int].Branch(Tree[int].Leaf, 1, Tree[int].Leaf), 2, Tree[int].Leaf)
+    let u = Tree[string].Branch(Tree[string].Leaf, "x", Tree[string].Leaf)
+    check(size(t) == 2 && size(u) == 1 && t == t.copy(), "a generic tree, twice")
+
+    let d = Dept{ name: "r&d", head: Some(Person{ name: "ann", dept: Dept{ name: "sub", head: None } }) }
+    check(d == d.copy() && f"{d}" == "Dept{name: \"r&d\", head: Some(Person{name: \"ann\", dept: Dept{name: \"sub\", head: None}})}", "mutual recursion")
+    // A tree whose subtrees are shared, sent to a task: its cells are
+    // counted atomically from then on.
+    let mut big = Expr.Num(1)
+    for _ in 0..10 { big = Expr.Add(big.copy(), big) }
+    let out = chan int(1)
+    let sent = chan Expr(1)
+    with sc = task.scope() {
+        sc.start(fn() {
+            let got = <-sent or Expr.Num(0)
+            out <- eval(got)
+            return Ok
+        })
+        sent <- big.copy()
+        let v = <-out or -1
+        sc.wait() or panic("the task failed")
+        check(v == 1024 && eval(big) == 1024, "a recursive value read in another task")
+    }
+    print("recursive values: ok")
+}

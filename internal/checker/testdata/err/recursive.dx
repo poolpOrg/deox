@@ -1,0 +1,12 @@
+// What may not hold itself by value (SPEC §11.7, #608 step 9f): a
+// resource, whose recursive field would be copied on write, and a
+// recursive value where C sees it.
+struct Conn { fd: int, next: Conn? }  // ERROR "Conn holds itself by value, through next, and is a resource"
+fn (c: own Conn) drop() { }
+
+enum Expr { Num(int), Add(Expr, Expr) }
+
+@export("eval")  // ERROR "@export: parameter e of eval is Expr, which C cannot hold: a parameter has C's representation, a number, a raw pointer or a @c struct, and Expr holds itself in cells of deox's runtime"
+fn eval(e: Expr) -> int { return 0 }
+
+fn main() { }

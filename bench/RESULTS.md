@@ -13,6 +13,27 @@ Compile time is a cold build (fresh `GOCACHE` for Go, single `rustc -O`
 invocation, `cc -O2`). Run time is the best of 5 wall-clock measurements
 around the whole process. Peak RSS is the worst of 5 from `/usr/bin/time -l`.
 
+## 2026-12-05, recursive values: binarytrees as a value
+
+#608 step 9f. A value type may hold itself (SPEC §11.7): each recursive
+field is a pointer to a counted cell, allocated from the box cache,
+copied on write and released from a list rather than by recursion.
+bench/binarytrees/value is binarytrees written so, `struct Node { l:
+Node?, r: Node? }`, beside bench/binarytrees/deox, the same tree out of
+`ref Node` handles. Same output; millions of user-mode instructions at
+depth 18:
+
+| program | C | LLVM |
+|---|---:|---:|
+| binarytrees, `ref Node` | 8,563M | 10,067M |
+| binarytrees, recursive value | 13,238M | 15,596M |
+
+About 1.55x under both backends. A value pays for an `Option` built and
+then put in its cell at each node, a function pointer through which a
+cell is freed, and a copy of each `Node` read out of a cell, where a
+`ref` hands out its pointer. The suite's programs hold no recursive
+value, and the C each emits is the same byte for byte before and after.
+
 ## 2026-12-05, lists and maps: the count tested once before a loop
 
 #608 step 9b, on top of 9a below.
