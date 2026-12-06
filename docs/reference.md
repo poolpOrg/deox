@@ -1162,3 +1162,13 @@ fn main() {
 reference/code/mistakes/durvar.dx:5:26: a conversion is written x as time.Duration, not time.Duration(x): it is not a call
 1 error(s)
 ```
+
+## 10. Chapters
+
+What most programs never use has a chapter of its own: what the feature
+is for, its rules, an example and its errors. A compiler error about
+one of these features names its chapter.
+
+- [Arenas](chapters/arenas.md): values made together and released
+  together, with no count and no collector, for trees and graphs that
+  live and die at once.
