@@ -1304,6 +1304,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
 		},
 		{
+			// A let a match binding borrows through becomes a copy.
+			file:    "letvia.dx",
+			wantOut: "5 15 ctx 1\n",
+		},
+		{
 			// A mixed branch inside another, as a field, with a ?,
 			// and an arm that reads into a temporary it made.
 			file:    "nestedarms.dx",
@@ -2059,6 +2064,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/xllet.dx", must: true},
 		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
 		{file: "../checker/testdata/ok/nestedarms.dx", must: true},
+		{file: "../checker/testdata/ok/letvia.dx", must: true},
 		{file: "../checker/testdata/ok/tempelem.dx", must: true},
 		{file: "../checker/testdata/ok/tempowner.dx", must: true},
 		{file: "../checker/testdata/ok/blockvalue.dx", must: true},

@@ -1,0 +1,47 @@
+// A let of a value does not freeze what it was read from, also when it
+// is a binding of a match of the let that is alive while the source
+// changes: the let becomes a copy, and the binding borrows from it.
+struct H {
+    asked: string?
+    log: List[string]
+}
+
+fn (h: mut H) note(s: string) => h.log.push(s)
+
+fn (h: mut H) a() {
+    let requested = h.asked
+    match requested {
+        Some(context) => h.note(context)
+        None          => { }
+    }
+}
+
+fn (h: mut H) b() {
+    let mut requested = h.asked
+    match requested {
+        Some(context) => h.note(context)
+        None          => { }
+    }
+}
+
+fn (h: mut H) d(names: List[string]) -> int {
+    let mut n = 0
+    for i in 0..names.len() {
+        let name = h.log.get(i) or names[0]
+        match name.len() % 3 {
+            0 => h.note(f"{name}!")
+            1 => h.log.clear()
+            _ => h.note(name)
+        }
+        n += name.len()
+    }
+    return n
+}
+
+fn main() {
+    let mut h = H{ asked: Some(f"ctx {1}"), log: [string][] }
+    h.a()
+    h.b()
+    let n = h.d(["a", "bcd", "efghi"])
+    println(f"{h.log.len()} {n} {h.asked or "none"}")
+}
