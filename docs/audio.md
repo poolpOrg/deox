@@ -214,6 +214,28 @@ with macros and inline functions, which the FFI would have to reach
 through. It is the backend to add when ALSA's latency is not enough
 (open questions).
 
+**Android: AAudio.** AAudio is the NDK's C API for audio, in
+`libaaudio.so` from API 26; deox builds every Android target for API
+29 (docs/mobile.md), so `link "aaudio"` needs no `dlopen`. A stream
+comes from an `AAudioStreamBuilder`: a direction, `f32` samples
+(`AAUDIO_FORMAT_PCM_FLOAT`), the channels and the rate, the low-latency
+performance mode, and a data callback that AAudio calls on a thread of
+its own with room for a number of frames. That is CoreAudio's shape, so
+the backend is the CoreAudio one's: std's callback reaches the stream
+through its context and calls `render_step`, and asking for
+`Config.frames` frames per callback
+(`AAudioStreamBuilder_setFramesPerDataCallback`) keeps `render`'s
+blocks the same size on every system. Unlike CoreAudio's default
+output, an AAudio stream does not follow a device change: it is
+disconnected (`AAUDIO_ERROR_DISCONNECTED`, through its error callback)
+when headphones are plugged in, and has to be closed and opened again.
+std does that itself, so that a program sees what CoreAudio's default
+output gives it: the error callback hands the stream to a thread of
+std's, as the NDK's guide asks (a stream cannot be closed from its own
+callbacks), which closes it and opens one with the same configuration
+and the same `Render`. Oboe, Google's C++ library over AAudio and OpenSL ES,
+is not used: it is C++, and it adds only the older APIs below API 26.
+
 **Windows: WASAPI, later.** WASAPI is COM, through interface tables
 rather than functions, and Windows is out of this issue's scope for
 now (docs/windows.md). Its event-driven shared mode fits the ALSA
@@ -249,6 +271,12 @@ thread is no task of the plug-in's.
   there is not.
 - **On macOS.** The default output where the runner has one, and the
   same skip where it has not.
+- **On Android.** CI's Android job runs std's tests in an x86-64
+  emulator of API 29 (`scripts/test.sh ci-job android-emulator`), so a
+  stream test of AAudio runs there as the ALSA one runs on the `null`
+  device: open, render or capture some blocks, stop. The emulator is
+  started with audio for them (decided for #742; it was started with
+  `-no-audio`), so that AAudio has a device to open.
 - **Under `deox test -effects`.** The callback runs behind the
   sanitizer's entry, so an allocation, a lock, a system call or a
   round past a `@bound` on the audio thread aborts the test with the
@@ -432,6 +460,44 @@ thread is no task of the plug-in's.
    it as a library of their targets, as they build examples/mobile.
    Not done: a macOS bundle (`gain.clap/Contents/MacOS`), a run under
    clap-validator, which is not installed here, and a GUI.
+
+5. **Output on Android through AAudio:** `aaudio_android.dx`, built
+   `os == "android"`, which `none_other.dx` then leaves out: `output`
+   opens an AAudio output stream of `f32` at the configuration's
+   channels, rate and frames per callback, in low-latency mode, and the
+   data callback renders through `render_step` as CoreAudio's does.
+   `Stream.stop` and a drop stop and close it; `realtime` reports
+   whether AAudio's callback thread is `SCHED_FIFO`, which it is on the
+   low-latency path where the device grants it. A device by name is
+   `Unsupported` for now. A disconnected stream is closed and opened
+   again by a thread of std's, with the same configuration and
+   `Render`. Tested by `stream_test_android.dx`, in
+   CI's emulator, once the Android job starts it with audio: an output
+   stream renders blocks until stopped, one stops when dropped, every
+   block has `Config.frames` frames, and a device by name is refused; the test also runs under
+   `deox test -effects`, so an allocation or a lock reached from the
+   callback aborts it. `TestAndroidExamples` keeps building the package
+   for both Android targets.
+
+6. **Input on Android through AAudio:** `input` opens an AAudio input
+   stream and calls `Capture` with each block, as on Linux. Recording
+   needs the `RECORD_AUDIO` permission, which a test binary run by
+   `adb shell` may not hold: without it AAudio refuses to open the
+   stream, and `input` returns an `Error` that says so. Tested from the
+   shell in CI's emulator: an input stream that captures blocks of the
+   emulator's microphone where the shell may record, and the error
+   where it may not. Only if the shell can never record does the test
+   move to the sample app's instrumented test (examples/mobile), which
+   declares the permission and grants it.
+
+7. **A tone everywhere, and the persona's line:** the example that
+   plays a tone, step 2's "not done", as `examples/tone`: a sine at a
+   `Param`'s frequency on the default output of Linux, macOS and
+   Android. Tested by its selftest, which plays a second of it on
+   ALSA's `null` device, and on Android by a run of it in CI's
+   emulator, whose exit code says whether the stream rendered its
+   blocks. This step updates `htdocs/personas.html`'s line on audio
+   for the games persona.
 
 ## Open questions
 
