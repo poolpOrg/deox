@@ -78,8 +78,8 @@ let rfc8452: [50]string = [
         assert(hex.encode(sum(key, input)) == f[2], f"POLYVAL of {f[1]}")
         // Fed in uneven pieces of whole blocks, the same.
         let mut p = new(key)
-        let mut at: size = 0
-        let mut step: size = 16
+        let mut at: int = 0
+        let mut step: int = 16
         while at < input.len() {
             let end = if at + step > input.len() { input.len() } else { at + step }
             p.absorb(input[at..end])

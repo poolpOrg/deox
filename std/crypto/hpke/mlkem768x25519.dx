@@ -12,8 +12,8 @@ import "crypto/sha3"
 
 // The combiner's label, \.//^\ in ASCII.
 let hybrid_label = "\x5c\x2e\x2f\x2f\x5e\x5c"
-let hybrid_ek_pq: size = 1184
-let hybrid_ct_pq: size = 1088
+let hybrid_ek_pq: int = 1184
+let hybrid_ct_pq: int = 1088
 
 struct Expanded {
     dk: mlkem.DecapsulationKey768
@@ -21,22 +21,22 @@ struct Expanded {
     ek_t: string
 }
 
-fn secret_of(s: string, at: size) -> [32]Secret[u8] {
+fn secret_of(s: string, at: int) -> [32]Secret[u8] {
     let mut out = [32]Secret[u8]{}
-    for i in 0..32 as size { out[i] = s[at + i] }
+    for i in 0..32 as int { out[i] = s[at + i] }
     return out
 }
 
 fn public_text(b: [32]u8) -> string {
     let mut sb = ""
-    for i in 0..32 as size { sb.push_byte(b[i]) }
+    for i in 0..32 as int { sb.push_byte(b[i]) }
     return sb
 }
 
 // The shared secret of X25519 leaves as the KEM's does: as bytes.
 fn secret_text(b: [32]Secret[u8]) -> string {
     let mut sb = ""
-    for i in 0..32 as size { sb.push_byte(declassify(b[i])) }
+    for i in 0..32 as int { sb.push_byte(declassify(b[i])) }
     return sb
 }
 

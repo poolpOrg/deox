@@ -132,7 +132,7 @@ pub struct Options {
 pub enum Error {
     /// A key or an encapsulated key does not have the KEM's length;
     /// `want` is its length.
-    KeyLength(what: string, want: size, got: size)
+    KeyLength(what: string, want: int, got: int)
     /// The key is not one of the KEM's: a point not on the curve, or a
     /// scalar out of range.
     InvalidKey(detail: string)
@@ -145,7 +145,7 @@ pub enum Error {
     /// wrap.
     MessageLimit
     /// An export or a derived key longer than the KDF gives.
-    TooLong(asked: size)
+    TooLong(asked: int)
     /// The message is not authentic, or is not the next one of the
     /// context: no plaintext is returned.
     Open
@@ -205,7 +205,7 @@ pub fn (k: Kem) name() -> string {
 }
 
 /// The length of a public key: Npk.
-pub fn (k: Kem) public_size() -> size {
+pub fn (k: Kem) public_size() -> int {
     return match k {
         P256           => 65
         X25519         => 32
@@ -217,7 +217,7 @@ pub fn (k: Kem) public_size() -> size {
 }
 
 /// The length of an encapsulated key: Nenc.
-pub fn (k: Kem) enc_size() -> size {
+pub fn (k: Kem) enc_size() -> int {
     return match k {
         MlKem512       => 768
         MlKem768       => 1088
@@ -229,7 +229,7 @@ pub fn (k: Kem) enc_size() -> size {
 
 // The randomness an encapsulation takes: the ikm of the ephemeral key
 // pair of a DHKEM, ML-KEM's m, and EncapsDerand's of the hybrid.
-fn (k: Kem) nrandom() -> size {
+fn (k: Kem) nrandom() -> int {
     return match k {
         MlKem768X25519 => 64
         _              => 32
@@ -237,7 +237,7 @@ fn (k: Kem) nrandom() -> size {
 }
 
 /// The length of a private key: Nsk.
-pub fn (k: Kem) private_size() -> size {
+pub fn (k: Kem) private_size() -> int {
     return if k.is_mlkem() { 64 } else { 32 }
 }
 
@@ -279,7 +279,7 @@ pub fn (a: Aead) id() -> u16 {
 }
 
 // Nh, the KDF's digest; Nk and Nn, the AEAD's key and nonce.
-fn (k: Kdf) nh() -> size {
+fn (k: Kdf) nh() -> int {
     return match k {
         Sha256   => 32
         Sha384   => 48
@@ -299,7 +299,7 @@ fn (k: Kdf) one_stage() -> bool {
     }
 }
 
-fn (a: Aead) nk() -> size {
+fn (a: Aead) nk() -> int {
     return match a {
         Aes128Gcm        => 16
         Aes256Gcm        => 32
@@ -308,17 +308,17 @@ fn (a: Aead) nk() -> size {
     }
 }
 
-let nn: size = 12
+let nn: int = 12
 
 // I2OSP(v, 2) and I2OSP(v, 1).
-fn two(v: size) -> string {
+fn two(v: int) -> string {
     let mut sb = ""
     sb.push_byte(u8.truncate(v >> 8))
     sb.push_byte(u8.truncate(v))
     return sb
 }
 
-fn one(v: size) -> string {
+fn one(v: int) -> string {
     let mut sb = ""
     sb.push_byte(v as u8)
     return sb
@@ -329,11 +329,11 @@ fn one(v: size) -> string {
 // The suite_id of a KEM, "KEM" || I2OSP(kem_id, 2), or of the whole
 // suite, "HPKE" || the three ids.
 fn kem_suite(k: Kem) -> string {
-    return "KEM" + two(k.id() as size)
+    return "KEM" + two(k.id() as int)
 }
 
 fn hpke_suite(s: Suite) -> string {
-    return "HPKE" + two(s.kem.id() as size) + two(s.kdf.id() as size) + two(s.aead.id() as size)
+    return "HPKE" + two(s.kem.id() as int) + two(s.kdf.id() as int) + two(s.aead.id() as int)
 }
 
 // Extract and Expand of a two-stage KDF; Derive of a one-stage one.
@@ -345,7 +345,7 @@ fn extract(k: Kdf, salt: string, ikm: string) -> string {
     }
 }
 
-fn expand(k: Kdf, prk: string, info: string, n: size) -> string! {
+fn expand(k: Kdf, prk: string, info: string, n: int) -> string! {
     let r = match k {
         Sha384 => hkdf.expand(sha512.hash384, prk, info, n)
         Sha512 => hkdf.expand(sha512.hash, prk, info, n)
@@ -354,7 +354,7 @@ fn expand(k: Kdf, prk: string, info: string, n: size) -> string! {
     return Ok(r or return Err(TooLong(asked: n)))
 }
 
-fn derive(k: Kdf, ikm: string, n: size) -> string {
+fn derive(k: Kdf, ikm: string, n: int) -> string {
     return match k {
         Shake128 => sha3.shake128(ikm, n)
         _        => sha3.shake256(ikm, n)
@@ -369,7 +369,7 @@ fn prefixed(what: string, x: string) -> string! {
 }
 
 // LabeledDerive (draft-ietf-hpke-hpke-03, 4.4).
-fn labeled_derive(k: Kdf, suite: string, ikm: string, label: string, context: string, n: size) -> string! {
+fn labeled_derive(k: Kdf, suite: string, ikm: string, label: string, context: string, n: int) -> string! {
     if n > 0xFFFF { return Err(TooLong(asked: n)) }
     return Ok(derive(k, ikm + "HPKE-v1" + suite + prefixed("the label", label)? + two(n) + context, n))
 }
@@ -378,7 +378,7 @@ fn labeled_extract(k: Kdf, suite: string, salt: string, label: string, ikm: stri
     return extract(k, salt, "HPKE-v1" + suite + label + ikm)
 }
 
-fn labeled_expand(k: Kdf, suite: string, prk: string, label: string, info: string, n: size) -> string! {
+fn labeled_expand(k: Kdf, suite: string, prk: string, label: string, info: string, n: int) -> string! {
     if n > 0xFFFF { return Err(TooLong(asked: n)) }
     return expand(k, prk, two(n) + "HPKE-v1" + suite + label + info, n)
 }
@@ -388,9 +388,9 @@ fn labeled_expand(k: Kdf, suite: string, prk: string, label: string, info: strin
 // Both DHKEMs here extract and expand with HKDF-SHA256, and their
 // shared secret is 32 bytes.
 let kem_kdf: Kdf = Kdf.Sha256
-let n_secret: size = 32
+let n_secret: int = 32
 
-fn check_length(what: string, s: string, want: size) -> ()! {
+fn check_length(what: string, s: string, want: int) -> ()! {
     if s.len() != want { return Err(KeyLength(what: what.copy(), want: want, got: s.len())) }
     return Ok
 }
@@ -422,7 +422,7 @@ pub fn derive_key_pair(kem: Kem, ikm: string) -> (string, string)! {
         }
         P256   => {
             for counter in 0..256 {
-                let sk = labeled_expand(kem_kdf, suite, prk, "candidate", one(counter as size), 32)?
+                let sk = labeled_expand(kem_kdf, suite, prk, "candidate", one(counter as int), 32)?
                 // The bitmask of P-256 is 0xff: the candidate is whole.
                 if below_order(sk) {
                     return Ok((sk.copy(), public_of(kem, sk)?))
@@ -444,7 +444,7 @@ fn below_order(sk: string) -> bool {
     let mut lt: u32 = 0
     let mut gt: u32 = 0
     let mut nonzero: u32 = 0
-    for i in 0..32 as size {
+    for i in 0..32 as int {
         let a = sk[i] as u32
         let b = p256_order[i] as u32
         let undecided = 1 ^ (lt | gt)
@@ -537,11 +537,11 @@ pub struct Context {
 }
 
 // The mode: 0 base, 1 psk, 2 auth, 3 auth_psk.
-fn mode(psk: bool, auth: bool) -> size {
+fn mode(psk: bool, auth: bool) -> int {
     return (if psk { 1 } else { 0 }) + (if auth { 2 } else { 0 })
 }
 
-fn key_schedule(s: Suite, m: size, shared: string, info: string, psk: string, psk_id: string) -> Context! {
+fn key_schedule(s: Suite, m: int, shared: string, info: string, psk: string, psk_id: string) -> Context! {
     if (psk.len() == 0) != (psk_id.len() == 0) { return Err(PskInputs) }
     let suite = hpke_suite(s)
     if s.kdf.one_stage() {
@@ -661,7 +661,7 @@ pub fn (c: mut Context) open(aad: string, sealed: string) -> string! {
 /// A secret of n bytes bound to the exchange and to exporter_context:
 /// both sides export the same. At most 255 digests of the KDF, or 65535
 /// bytes of a one-stage one.
-pub fn (c: Context) export(exporter_context: string, n: size) -> string! {
+pub fn (c: Context) export(exporter_context: string, n: int) -> string! {
     if c.suite.kdf.one_stage() {
         return labeled_derive(c.suite.kdf, hpke_suite(c.suite), c.exporter, "sec", exporter_context, n)
     }

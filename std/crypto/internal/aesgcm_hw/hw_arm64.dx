@@ -12,7 +12,7 @@ import "internal/cpu"
 /// length.
 pub fn keys(key: string) -> ref Keys? {
     if !cpu.aes() { return None }
-    let rounds: size = match key.len() {
+    let rounds: int = match key.len() {
         16 => 10
         24 => 12
         32 => 14
@@ -33,13 +33,13 @@ pub fn keys(key: string) -> ref Keys? {
 
 let rcon: [10]u32 = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
 
-@cpu("aes") fn expand(key: string, rounds: size, k: mut Keys) {
+@cpu("aes") fn expand(key: string, rounds: int, k: mut Keys) {
     let nk = key.len() / 4
     let mut w = [60]u32{}
     for i in 0..nk { w[i] = binary.u32_le(key, 4 * i) }
     let mut tmp = w[nk - 1]
-    let mut j: size = 0
-    let mut r: size = 0
+    let mut j: int = 0
+    let mut r: int = 0
     for i in nk..4 * (rounds + 1) {
         if j == 0 {
             tmp = sub_word((tmp << 24) | (tmp >> 8)) ^ rcon[r]
@@ -66,27 +66,27 @@ pub fn powers(h1: u64, h0: u64) -> ref Powers? {
 }
 
 /// Nothing done.
-pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -> size {
+pub fn ctr(k: ref Keys, hi: u64, lo: u64, data: string, out: mut string) -> int {
     return 0
 }
 
 /// Nothing done.
-pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: size, n: size) -> size {
+pub fn ghash(p: ref Powers, y: mut [2]u64, data: string, at: int, n: int) -> int {
     return 0
 }
 
 /// Nothing done.
-pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> size {
+pub fn seal(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     return 0
 }
 
 /// Nothing done.
-pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> size {
+pub fn open(k: ref Keys, p: ref Powers, hi: u64, lo: u64, y: mut [2]u64, data: string, out: mut string) -> int {
     return 0
 }
 
 /// false: the caller's portable code does it all.
-pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: size, out: mut string, seal: bool, aad_bits: u64, bits: u64) -> bool {
+pub fn gcm(k: ref Keys, h: [4]Simd[u64, 2], hi: u64, j0: u64, y: mut [2]u64, data: string, at: int, out: mut string, seal: bool, aad_bits: u64, bits: u64) -> bool {
     return false
 }
 
@@ -106,10 +106,10 @@ type Bytes16 = [16]u8
 // Eight blocks at a time, the last one partial: a round is AESE with the
 // round's key and then AESMC, and the last key is added alone. Whole
 // blocks are read through a pointer, which stays within data.
-@cpu("aes") fn ctrle_ce(rk: [15]Simd[u8, 16], rounds: size, c0: u32, r1: u32, r2: u32, r3: u32, data: string, out: mut string) {
+@cpu("aes") fn ctrle_ce(rk: [15]Simd[u8, 16], rounds: int, c0: u32, r1: u32, r2: u32, r3: u32, data: string, out: mut string) {
     let n = data.len()
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
-    let mut at: size = 0
+    let mut at: int = 0
     // The counter block is a vector, and each block's is it plus a
     // lane vector [i, 0, 0, 0], which wraps the first word alone: no
     // scalar sum of the counter that a compiler could make the loop's
@@ -118,7 +118,7 @@ type Bytes16 = [16]u8
     let mut b = [8]Simd[u8, 16]{}
     let mut blk = [128]u8{}
     while at < n {
-        let k = if n - at >= 128 { 8 as size } else { (n - at + 15) / 16 }
+        let k = if n - at >= 128 { 8 as int } else { (n - at + 15) / 16 }
         for i in 0..k {
             let step: Simd[u32, 4] = [i as u32, 0, 0, 0]
             let cb = Simd[u32, 4].wrapping_add(cv, step)

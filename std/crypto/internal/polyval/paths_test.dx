@@ -6,7 +6,7 @@ import "encoding/binary"
 // DEOX_CPU=-clmul, blocks_fast does nothing and there is nothing to
 // compare.
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -35,7 +35,7 @@ fn agree(key: string, data: string, s0: u64, s1: u64) {
 }
 
 @test fn paths_agree_at_every_length() {
-    for len in 0..40 as size {
+    for len in 0..40 as int {
         agree(noise(len as u64, 16), noise(len as u64 + 100, 16 * len + 5), len as u64, 3 * len as u64)
     }
 }
