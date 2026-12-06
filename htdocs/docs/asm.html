@@ -39,8 +39,9 @@ ones, <code>linux/386</code>, <code>linux/arm</code>, the Cortex-Ms and <code>no
 under both backends. The ten steps of "How it would be built" are
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested. The open questions at the end are not part of any step. A
-further design, "A whole function in assembly" (#963), is proposed at
-the end and not built: it waits for the user's review. It was
+further design, "A whole function in assembly" (#963), is at the end:
+the user took its recommendations, and it is being built step by
+step. It was
 written to find out whether deox can let unsafe code write a few
 instructions in place, with every register it reads and writes named
 and typed, so that the checker knows what the block touches, both
@@ -895,9 +896,11 @@ IR, as in C. Held by
 </li>
 </ol>
 <h2 id="a-whole-function-in-assembly"><a href="#a-whole-function-in-assembly">A whole function in assembly</a></h2>
-<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/963">#963</a>, step 1.
-Proposed, not built: this section is the design, for the user's review
-before any code. Its choices are listed at its end.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/963">#963</a>. Designed
+here first, for the user's review. The user took every recommendation
+of "Choices for the user" at its end (2026-12-06), so what this section
+proposes is what is being built, in the steps of its "How it would be
+built".</p>
 <h3 id="why-a-block-is-not-enough"><a href="#why-a-block-is-not-enough">Why a block is not enough</a></h3>
 <p>An <code>asm</code> block sits inside a function the compiler wrote: there is a
 frame around it, registers it saved on the way in, a return it will
@@ -1209,6 +1212,8 @@ docs/freestanding.md's "No interrupt calling convention", the
 systems persona's "not yet a fit if" line, and #963 closed.</li>
 </ol>
 <h3 id="choices-for-the-user"><a href="#choices-for-the-user">Choices for the user</a></h3>
+<p>The user's answer (2026-12-06): "Yes, all seven", the recommendation of
+each.</p>
 <ol>
 <li><strong>The spelling.</strong> (A, recommended) <code>extern "c" fn f(...) asm
 { blocks }</code>: the convention is stated first, and it is <code>extern</code>'s
