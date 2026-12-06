@@ -63,7 +63,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Checked effects](effects.md) | [#15](https://github.com/poolpOrg/deox/issues/15) | built. | 9 of 9 |
 | [Exact linear algebra](exactlinalg.md) | [#556](https://github.com/poolpOrg/deox/issues/556) | built. | 4 of 4 |
 | [f16 and bf16](f16.md) | [#79](https://github.com/poolpOrg/deox/issues/79) | built. | 6 of 6 |
-| [The FFT](fft.md) | [#741](https://github.com/poolpOrg/deox/issues/741) | being built. | 5 of 8 |
+| [The FFT](fft.md) | [#741](https://github.com/poolpOrg/deox/issues/741) | being built. | 6 of 8 |
 | [FIX, market data and pricing](fix.md) | [#738](https://github.com/poolpOrg/deox/issues/738) | a sketch, being decided. | 0 of 6 |
 | [Freestanding and WebAssembly builds](freestanding.md) | [#6](https://github.com/poolpOrg/deox/issues/6) | built. | 5 of 5 |
 | [The front end in deox](front-end-in-deox.md) | [#474](https://github.com/poolpOrg/deox/issues/474) | built. | 4 of 4 |
