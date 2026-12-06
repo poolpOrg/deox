@@ -54,7 +54,7 @@ fn (c: Counter[K]) of(k: K) -> int {
     return c.counts.get(k) or 0
 }
 
-fn distinct[T: hashable + equatable + copyable](xs: []T) -> size {
+fn distinct[T: hashable + equatable + copyable](xs: []T) -> int {
     let mut seen = [T]{}
     for x in xs { seen.insert(x.copy()) }
     return seen.len()

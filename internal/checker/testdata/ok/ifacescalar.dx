@@ -29,7 +29,7 @@ fn either(t: Trip, n: Named, pick: int) -> string {
     })
 }
 
-fn count(s: string) -> size { return s.len() }
+fn count(s: string) -> int { return s.len() }
 fn whole(s: string) -> borrow string { return s }
 
 fn main() {

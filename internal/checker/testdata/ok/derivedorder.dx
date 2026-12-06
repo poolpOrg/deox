@@ -20,8 +20,8 @@ fn check(ok: bool, what: string) {
 }
 
 // index_of_least orders through a bound, as sorting does.
-fn index_of_least[T: ordered](xs: []T) -> size {
-    let mut m: size = 0
+fn index_of_least[T: ordered](xs: []T) -> int {
+    let mut m: int = 0
     for i in 0..xs.len() {
         if xs[i] < xs[m] { m = i }
     }

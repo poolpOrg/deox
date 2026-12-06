@@ -6,7 +6,7 @@ import "unicode"
 
 fn hex_of(s: string) -> string {
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let (r, n) = unicode.decode_rune(s, i)
         if i > 0 { sb.push(" ") }

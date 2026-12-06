@@ -10,7 +10,7 @@ fn pick(a: Res, fresh: bool) -> string {
     return name_of(if fresh { Res{ name: "fresh" } } else { a })
 }
 
-fn label(s: string, short: bool) -> size {
+fn label(s: string, short: bool) -> int {
     let text = if short { s } else { "a longer default" }
     return text.len()
 }

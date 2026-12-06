@@ -37,7 +37,7 @@ fn apply(f: Compare, a: ffi.c_int, b: ffi.c_int) -> ffi.c_int {
     }
 }
 
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: Compare)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: Compare)
 
 fn main() {
     let raw: extern "c" fn(*ffi.c_void, *ffi.c_void) -> ffi.c_int = by_value

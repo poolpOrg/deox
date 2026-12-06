@@ -15,7 +15,7 @@ fn mix(a: u64, b: u64) -> u64 { return rotr(u64.wrapping_add(a, b), 7) ^ b }
 
 fn round(b: Block, k: u64) -> Block {
     let mut out = b
-    for i in 0..16 as size {
+    for i in 0..16 as int {
         out.w[i] = mix(b.w[i], u64.wrapping_add(k, i as u64))
     }
     return out
@@ -23,13 +23,13 @@ fn round(b: Block, k: u64) -> Block {
 
 fn fold(b: Block) -> u64 {
     let mut acc: u64 = 0
-    for i in 0..16 as size { acc = mix(acc, b.w[i]) }
+    for i in 0..16 as int { acc = mix(acc, b.w[i]) }
     return acc
 }
 
 fn chain(seed: u64) -> u64 {
     let mut b = Block{ w: [16]u64{} }
-    for i in 0..16 as size { b.w[i] = u64.wrapping_mul(seed, i as u64 + 1) }
+    for i in 0..16 as int { b.w[i] = u64.wrapping_mul(seed, i as u64 + 1) }
     let r1 = round(b, 1)
     let r2 = round(r1, 2)
     return fold(round(r2, 3))
@@ -40,9 +40,9 @@ fn chain(seed: u64) -> u64 {
 fn deep(n: int, acc: u64) -> u64 {
     // A frame of some size, then the leaves, then one level deeper.
     let mut pad = [32]u64{}
-    pad[(n % 32) as size] = acc
+    pad[(n % 32) as int] = acc
     let h = chain(acc + n as u64)
-    return deep(n + 1, h ^ pad[(n % 32) as size]) + 1
+    return deep(n + 1, h ^ pad[(n % 32) as int]) + 1
 }
 
 fn on_a_task(done: chan u64) { done <- deep(0, 1) }
