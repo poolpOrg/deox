@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The library's record, which the app's test calls (docs/audio.md, step 6). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application android:label="Greet">
         <activity
             android:name=".MainActivity"

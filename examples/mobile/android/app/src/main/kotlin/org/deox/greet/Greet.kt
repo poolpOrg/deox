@@ -16,4 +16,11 @@ object Greet {
 
     /** The greeting for name; the strings cross through the JNIEnv. */
     @JvmStatic external fun hello(name: String): String
+
+    /**
+     * Records from the default input until want blocks are captured, or
+     * for five seconds: the blocks captured, or -1 where the stream would
+     * not open. It needs the RECORD_AUDIO permission.
+     */
+    @JvmStatic external fun record(want: Long): Long
 }
