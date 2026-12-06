@@ -389,8 +389,9 @@ both copies, as a buffer is never mapped into the program
 <li>**The operations return a <code>Result</code>**, since a device runs out of
 memory and a host's array does not in a way a program handles; they
 are methods and not operators, as an operator returns its value
-alone. <code>T</code> is <code>f32</code> first: <code>f64</code> needs <code>shaderFloat64</code>, which the
-device may not have, and <code>f16</code> waits on docs/gpu.md's open question.</li>
+alone. <code>T</code> is <code>f32</code>, <code>f16</code> or <code>bf16</code>, the last two kept two to a
+word and computed in <code>f32</code> (step 16); <code>f64</code> needs <code>shaderFloat64</code>,
+which the device may not have (step 17).</li>
 <li><strong>The kernels</strong> are <code>@kernel</code> functions of the package, one
 invocation an element of the result: the elementwise operations
 with broadcasting, the strides of each operand passed in a small
@@ -1125,7 +1126,8 @@ round trip was not where the time went: a step is still some forty
 dispatches, each allocating its result and waiting for the device
 (open questions, "Asynchrony on the device").</p>
 </li>
-<li>**<code>f16</code> and <code>bf16</code> device tensors.** <code>device.Tensor[f16]</code> and
+<li>
+<p>**<code>f16</code> and <code>bf16</code> device tensors.** <code>device.Tensor[f16]</code> and
 <code>device.Tensor[bf16]</code> store their elements two to a <code>u32</code> word, in
 the host's byte order, so <code>upload</code> and <code>to_host</code> copy the bytes as
 they are. A kernel unpacks a pair with integer operations, computes
@@ -1141,7 +1143,39 @@ element-wise operations, <code>exp</code>, <code>log</code> and the softmax bit 
 against <code>tensor.Tensor[f16]</code> and <code>[bf16]</code>; <code>matmul</code> bit for bit
 against a scalar product of the <code>f32</code> conversions in the device's
 order, and to a tolerance against the host's <code>fma</code> kernel, as in
-step 11; on lavapipe, <code>gpu.cpu()</code> and the macOS runner.</li>
+step 11; on lavapipe, <code>gpu.cpu()</code> and the macOS runner.</p>
+<p><em>Done.</em> A device tensor's buffer now holds <code>u32</code> words for every
+element type, since a kernel cannot take a buffer of 16-bit floats:
+an <code>f32</code> each, its bits, which every kernel reads with
+<code>f32.from_bits</code> and writes with <code>f32.to_bits</code>, free in SPIR-V; or two
+<code>f16</code>s or <code>bf16</code>s, the first in the low half, packed by <code>upload</code> and
+unpacked by <code>to_host</code>. An operation on an <code>f16</code> or <code>bf16</code> tensor
+widens it to an <code>f32</code> tensor with <code>widen_kernel</code>, exactly, runs the
+<code>f32</code> operation, and rounds the result with <code>narrow_kernel</code>, one
+invocation a word, to nearest even; both are the runtime's
+<code>dx_f16_to_f32</code>, <code>dx_f16_from_f32</code> and their <code>bf16</code> kin, written in
+integers. That is <code>tensor.Tensor</code>'s rule for these types, an
+operation computed in <code>f32</code> and rounded once, but for <code>sum_to</code>,
+whose host loop adds in <code>T</code>, rounding each sum: <code>sum_kernel</code> takes
+a kind and rounds its sum to it after each addition. A copy moves
+the words as they are; a transpose widens and narrows, so a
+signalling NaN comes back quiet, where the host's moves its bits.
+<code>upload</code> refuses any other type than <code>f32</code>, <code>f16</code> and <code>bf16</code>. The
+cross entropy's kernels are <code>f32</code> only, so a tape trains on <code>f32</code>
+device tensors.</p>
+<p>Tested by <code>f16_and_bf16_tensors_are_the_processors</code> in
+<code>std/tensor/device/device_test.dx</code>, on <code>gpu.cpu()</code> and on a device:
+every bit pattern of <code>f16</code> and of <code>bf16</code>, and an odd count, through
+<code>upload</code> and <code>to_host</code> unchanged; for each type, <code>+ - * /</code> over
+four pairs of shapes, broadcast or not, <code>neg</code>, <code>scale</code>, <code>relu</code>,
+<code>exp</code>, <code>log</code>, the softmax, <code>sum_to</code> both ways, <code>transpose</code> and a
+copy, each <code>tensor.Tensor</code>'s bit for bit, a NaN for a NaN; and
+<code>matmul</code> bit for bit against the <code>f32</code> scalar product of the
+conversions in the device's order, rounded once, and within 1% of
+<code>tensor.Tensor</code>'s. std/tensor, std/tensor/device and
+std/tensor/grad pass under both backends and <code>-effects</code> on a
+Radeon 8060S (RADV) here, and on lavapipe in CI.</p>
+</li>
 <li>**<code>f64</code> device tensors.** On a device with <code>shaderFloat64</code>, which
 lavapipe and RADV have, <code>device.Tensor[f64]</code> runs the <code>f64</code>
 kernels gpugen already writes (docs/gpu.md, step 5). On one

@@ -50,9 +50,12 @@ this package on the tensor&#39;s device and returns a new tensor, or the
 device&#39;s Error: a device runs out of memory, which a host&#39;s array
 does not in a way a program handles. They are methods, not
 operators, since an operator returns its value alone.</p>
-<p>f32 elements, first: f64 needs a device with shaderFloat64, and f16
-waits on docs/gpu.md&#39;s open question. upload refuses another type.
-A buffer holds at least one element, so a device tensor does too.</p>
+<p>f32, f16 and bf16 elements. A buffer holds words: an f32 each, or two
+f16s or bf16s, which an operation widens to f32 exactly, computes on
+with the f32 kernels and rounds back once, as tensor.Tensor&#39;s
+arithmetic on them does, so that nothing of 16-bit floats is asked of
+the device. upload refuses another type. A buffer holds at least one
+element, so a device tensor does too.</p>
 <p>The results are the processor&#39;s bit for bit where the floats allow:
 + - * are correctly rounded on both, and / is std/gpu&#39;s software
 division, correctly rounded, so an element-wise result is
@@ -139,7 +142,10 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <h3 id="upload"><a href="#upload">fn upload</a></h3>
 <pre>pub fn upload[T: numeric](dev: <a href="gpu.html#Device">gpu.Device</a>, t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
 <p>A copy of t on dev. An Error when the device has no room, when t
-has no elements, which a buffer cannot hold, or when T is not f32.</p>
+has no elements, which a buffer cannot hold, or when T is not f32,
+f16 or bf16. An f16 or bf16 tensor is kept two elements to a word
+and computed in f32, each result rounded once, as tensor.Tensor&#39;s
+is, so that it needs nothing of the device for 16-bit floats.</p>
 <h3 id="backend"><a href="#backend">fn backend</a></h3>
 <pre>pub fn backend[T: numeric](dev: <a href="gpu.html#Device">gpu.Device</a>) -&gt; <a href="#Backend">Backend</a>[T]</pre>
 <p>The backend of tensors on dev.</p>
