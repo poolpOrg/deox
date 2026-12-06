@@ -84,6 +84,9 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Tensor.neg"><code>pub fn (a: Tensor[T]) neg() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.scale"><code>pub fn (a: Tensor[T]) scale(k: T) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.relu"><code>pub fn (a: Tensor[T]) relu() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.exp"><code>pub fn (a: Tensor[T]) exp() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.log"><code>pub fn (a: Tensor[T]) log() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.softmax"><code>pub fn (a: Tensor[T]) softmax(axis: int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.sum_to"><code>pub fn (t: Tensor[T]) sum_to(shape: []int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.sum_along"><code>pub fn (t: Tensor[T]) sum_along(axis: int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.matmul"><code>pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
@@ -208,6 +211,29 @@ tensor.Tensor&#39;s +. Panics when they do not broadcast.</p>
 <pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) relu() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
 <p>Each element, or 0 where it is below 0.</p>
 </div>
+<h4 id="Tensor.exp"><a href="#Tensor.exp">fn (Tensor) exp</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) exp() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>e to the power of each element, math.exp_f32&#39;s: tensor.Tensor&#39;s exp
+bit for bit, but where the device flushes a subnormal result.</p>
+</div>
+<h4 id="Tensor.log"><a href="#Tensor.log">fn (Tensor) log</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) log() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The natural logarithm of each element, math.log_f32&#39;s, as
+tensor.Tensor&#39;s log.</p>
+</div>
+<h4 id="Tensor.softmax"><a href="#Tensor.softmax">fn (Tensor) softmax</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) softmax(axis: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The softmax along the last axis, as tensor.Tensor&#39;s softmax along
+it, bit for bit: one invocation a line takes the line&#39;s max and the
+sum of the exponentials of its elements less it, in the order
+tensor.Tensor&#39;s eight lanes add them, and one an element its
+exponential over the sum, computed again, to the same bits. Panics
+for another axis: transpose the tensor first, or bring it to the
+host.</p>
+</div>
 <h4 id="Tensor.sum_to"><a href="#Tensor.sum_to">fn (Tensor) sum_to</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) sum_to(shape: []int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
@@ -247,11 +273,11 @@ matrix&#39;s rows become its columns.</p>
 <p>The arrays of a std/tensor/grad tape on a device: a grad.Backend
 whose Array is a Tensor[T] on dev, so that grad.on(backend(dev))
 trains on the GPU with the rules the host&#39;s tape runs. The
-operations with a kernel run on the device; exp, log, tanh, the
-softmax, the cross entropy, concat and slice have none, std/gpu
-having no math functions, and run on the host, a copy each way,
-with tensor.Tensor&#39;s own; so do the scalars of the rules of sum,
-mean and mse.</p>
+operations with a kernel run on the device, exp, log and the
+softmax along the last axis among them; tanh, a softmax along
+another axis, the cross entropy, concat and slice have none and run
+on the host, a copy each way, with tensor.Tensor&#39;s own; so do the
+scalars of the rules of sum, mean and mse.</p>
 <h4 id="Backend.upload"><a href="#Backend.upload">fn (Backend) upload</a></h4>
 <div class="method">
 <pre>pub fn (b: <a href="#Backend">Backend</a>[T]) upload(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>

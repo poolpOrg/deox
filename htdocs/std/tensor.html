@@ -471,12 +471,16 @@ no elements.</p>
 <h4 id="Tensor.exp"><a href="#Tensor.exp">fn (Tensor) exp</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) exp() -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
-<p>e to the power of each element.</p>
+<p>e to the power of each element. An f32 is math.exp_f32&#39;s, which a
+device tensor&#39;s exp gives bit for bit (docs/tensors.md, step 14);
+an f16 or bf16 the f32 one&#39;s of it, rounded back; any other type
+the f64 math.exp&#39;s, rounded.</p>
 </div>
 <h4 id="Tensor.log"><a href="#Tensor.log">fn (Tensor) log</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) log() -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
-<p>The natural logarithm of each element.</p>
+<p>The natural logarithm of each element: math.log_f32&#39;s for an f32,
+an f16 or a bf16, as exp, and the f64 math.log&#39;s for another type.</p>
 </div>
 <h4 id="Tensor.tanh"><a href="#Tensor.tanh">fn (Tensor) tanh</a></h4>
 <div class="method">
@@ -500,8 +504,10 @@ no elements.</p>
 of the exponentials along the axis, the largest subtracted first so
 that none overflows. Each line along the axis sums to one. Along the
 last axis of an f32 or f64 tensor, the max, the sum and the division
-are in vector lanes and in T, and only the exponentials in f64; an
-f16 or bf16 tensor&#39;s is the f32 one&#39;s of it widened, rounded back.</p>
+are in vector lanes and in T; an f32&#39;s exponentials are
+math.exp_f32&#39;s, so that a device tensor&#39;s softmax is the same bits,
+and an f64&#39;s math.exp&#39;s. An f16 or bf16 tensor&#39;s is the f32 one&#39;s
+of it widened, rounded back.</p>
 </div>
 <h4 id="Tensor.format"><a href="#Tensor.format">fn (Tensor) format</a></h4>
 <div class="method">
