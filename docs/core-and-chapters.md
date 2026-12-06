@@ -3,7 +3,7 @@
 Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-Steps 1 to 4 of "How it would be built" are done; their *Done*
+Steps 1 to 5 of "How it would be built" are done; their *Done*
 paragraphs say what was built and how it is tested.
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
@@ -204,6 +204,18 @@ Each step is one pull request, with its tests.
    moves the rest.
 5. **Secrets, and SIMD.** The same for secret.go, ctinstr.go and
    simd.go.
+
+   *Done.* docs/chapters/secrets.md (what may and may not touch a
+   secret, masks, `declassify`, wiping, `deox test -ct`) and
+   docs/chapters/simd.md (lanes and widths, lane-by-lane arithmetic,
+   masks and `choose`, loads and stores, reductions, shuffles), each
+   with a program and three errors. The errors of secret.go, ctinstr.go
+   and simd.go, 78, are made by `chapterf`, including those for a
+   branch on a secret, a trapping operator on one and an index by one.
+   A message about secret lanes that are not built yet still points at
+   its section of docs/secrets.md, as a design question rather than a
+   rule. The core lists both chapters.
+
 6. **Kernels, and effects.** The same for kernel.go, effects.go and
    nopanic.go, `@realtime` in the effects chapter.
 7. **The core at 45,000 bytes.** What is left of the specialised

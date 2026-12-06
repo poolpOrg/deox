@@ -1,5 +1,5 @@
 /* The entry of the arm64 kernel, at EL1 on qemu's virt machine: a
- * stack, the FP and SIMD registers turned on, and then the deoxlang
+ * stack, the FP and SIMD registers turned on, and then the deox
  * half's mmu_on, which maps memory and turns the MMU on, and
  * host_main. */
 	.section .text.boot, "ax"

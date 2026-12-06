@@ -1,4 +1,4 @@
-// Eigenvalues and eigenvectors in deoxlang: EISPACK's tred2 and tql2
+// Eigenvalues and eigenvectors in deox: EISPACK's tred2 and tql2
 // for a symmetric matrix, Householder's reduction to a tridiagonal one
 // and the implicit QL algorithm, and orthes and hqr2 for any square
 // one, reduction to Hessenberg form and Francis's double-shift QR, as
@@ -41,7 +41,7 @@ fn ix(n: int, i: int, j: int) -> int => (i * n + j) as int
 
 /// The eigenvalues and eigenvectors of a symmetric a: LAPACK's dsyev in
 /// a build with -with blas. Only a's lower triangle is read by dsyev,
-/// and all of it by the deoxlang code, so a should be symmetric.
+/// and all of it by the deox code, so a should be symmetric.
 ///
 /// Example:
 ///     let a = tensor.from[f64]([2.0, 1.0, 1.0, 2.0], [2, 2])

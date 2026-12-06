@@ -41,30 +41,30 @@ BENCHES = {
     "dispatch": (["1000000"], True),
     "tasks": ([], False),  # prints its own timings
     # docs/tensors.md, step 4: std/tensor's f32 kernel, the loop it
-    # replaced, and C's; deoxlang and C only, each printing its timings.
+    # replaced, and C's; deox and C only, each printing its timings.
     "matmul": (["512"], False),
-    # A Lisp interpreter (examples/lisp.dx), deoxlang only: over counted
+    # A Lisp interpreter (examples/lisp.dx), deox only: over counted
     # boxes and over arenas.
     "lisp": (["25"], True),
     # docs/f16.md, step 6: a dot product stored in f16, bf16 and f32,
     # computed in f32.
     "dot": (["100000"], True),
     # #608 step 9: lists pushed, stored into, copied and changed, kept,
-    # sorted and nested, deoxlang only: copy-on-write against it.
+    # sorted and nested, deox only: copy-on-write against it.
     "lists": (["10000000"], True),
 }
-# arena is a deoxlang version written over arenas (docs/arenas.md), in
+# arena is a deox version written over arenas (docs/arenas.md), in
 # bench/<name>/arena/ where there is one, built by the C backend; simd
 # one written over portable vectors (docs/simd.md), in
 # bench/<name>/simd/, built by each backend.
 LANGS = ["c", "rust", "go", "zig", "v", "deox", "llvm", "arena", "simd", "simd-llvm"]
-LABEL = {"c": "C (cc -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "zig": "Zig (ReleaseFast)", "v": "V (-prod)", "deox": "deoxlang (C backend)", "llvm": "deoxlang (LLVM backend)", "arena": "deoxlang, arenas (C backend)", "simd": "deoxlang, Simd (C backend)", "simd-llvm": "deoxlang, Simd (LLVM backend)"}
+LABEL = {"c": "C (cc -O2)", "rust": "Rust (rustc -O)", "go": "Go (go build)", "zig": "Zig (ReleaseFast)", "v": "V (-prod)", "deox": "deox (C backend)", "llvm": "deox (LLVM backend)", "arena": "deox, arenas (C backend)", "simd": "deox, Simd (C backend)", "simd-llvm": "deox, Simd (LLVM backend)"}
 # The compilers of the languages that are not on every machine: $ZIG and
 # $V, else on PATH. A language whose compiler is missing is left out.
 TOOL = {"rust": "rustc", "zig": os.environ.get("ZIG", "zig"), "v": os.environ.get("V", "v")}
 # A run longer than this is stopped and reported as a timeout.
 TIMEOUT = 120
-# The two deoxlang backends build the same source.
+# The two deox backends build the same source.
 SRC_LANG = {"llvm": "deox", "simd-llvm": "simd"}
 # What is left out, and why: (benchmark, language) pairs.
 SKIP = set()
@@ -218,7 +218,7 @@ def main():
                 lines.append("```\n" + out.strip() + "\n```")
         summary.append((name, times))
     shutil.rmtree(gocache, ignore_errors=True)
-    head = ["| benchmark | C | Rust | Go | Zig | V | deoxlang C backend | deoxlang LLVM backend | deoxlang arenas | deoxlang Simd, C backend | deoxlang Simd, LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    head = ["| benchmark | C | Rust | Go | Zig | V | deox C backend | deox LLVM backend | deox arenas | deox Simd, C backend | deox Simd, LLVM backend | C backend / C | LLVM backend / C | LLVM / C backend |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for name, times in summary:
         row = f"| {name} |"
         for lang in LANGS:

@@ -12,8 +12,8 @@ import (
 
 // TestBitFieldHeader imports testdata/bitfields' flags.h, whose structs
 // have bit-fields, as a package (docs/layout.md, step 3): C sets the
-// bit-fields and deoxlang reads them through the @bits units bind
-// writes, deoxlang sets them and C reads them, and a struct of them is
+// bit-fields and deox reads them through the @bits units bind
+// writes, deox sets them and C reads them, and a struct of them is
 // passed by value both ways. Under both backends, linked with the C
 // that implements the header.
 func TestBitFieldHeader(t *testing.T) {

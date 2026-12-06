@@ -1,0 +1,26 @@
+// A package-level value read in a method that implements an imported
+// interface: the claim is checked while the package's declarations are
+// resolved, before its values are, and the method's body with it.
+import "io"
+
+const limit: int = 3
+
+let prefix: string = "> "
+
+struct Counter : io.Writer {
+    seen: int
+}
+
+fn (c: mut Counter) write(data: string) -> Result[(), io.Error] {
+    if c.seen < limit && data.len() > prefix.len() { c.seen += after }
+    return Ok(())
+}
+
+// Declared after the method that reads it, and from another constant.
+const after: int = limit - 2
+
+fn main() {
+    let mut c = Counter{ seen: 0 }
+    discard c.write("> one")
+    print(f"{c.seen}")
+}

@@ -342,7 +342,7 @@ names its path, and the Writer knows that path.
 
 - **Binding a C library** (libyaml, tomlc99 or toml++). That means a
   dependency to install on the machines scripts run on, an untyped C
-  API to wrap, and C parsing text from anywhere. json is in deoxlang
+  API to wrap, and C parsing text from anywhere. json is in deox
   for the same reasons.
 - **One Value for both formats.** They differ where it matters: TOML
   has dates and no null, YAML has null and no dates, and the two

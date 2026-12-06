@@ -77,7 +77,7 @@ func classBits(r rune) uint32 {
 	return bits
 }
 
-// TestEveryCodePointAgainstGo runs a deoxlang program over the
+// TestEveryCodePointAgainstGo runs a deox program over the
 // unicode package of the standard library that prints, for each block
 // of 256 code points, checksums of upper, lower, title, simple_fold
 // and the nine classes, and compares them with the same checksums

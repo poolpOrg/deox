@@ -28,7 +28,7 @@ always read `std/` from the tree.
 | `internal/gpugen` | a `@kernel`'s SPIR-V module, which `gpu.Device.run` hands to a Vulkan device (docs/gpu.md) |
 | `internal/format`, `doc`, `lsp`, `testrun`, `cover`, `prof`, `modget`, `bind` | `deox fmt`, `doc`, `lsp`, `test`, `cover`, `prof`, `get`, `bind` |
 | `internal/debugger` | the gdb and lldb scripts for `-g` builds, in Python; `deox gdb-script`, `lldb-script` |
-| `std/` | the standard library, in deoxlang; each package's `_test.dx` files are its tests |
+| `std/` | the standard library, in deox; each package's `_test.dx` files are its tests |
 | `examples/` | programs that are also test inputs: each has an expected output in `internal/cgen/cgen_test.go` |
 | `docs/` | the tutorial and the pages for readers of other languages, checked by `internal/tutorial` |
 | `editors/` | editor support; `tree-sitter-deox/` is the tree-sitter grammar, which `go test ./editors` checks against the tree when `tree-sitter` is installed |

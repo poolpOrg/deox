@@ -1,4 +1,4 @@
-// The tokens of deoxlang, as internal/token has them: their kinds in
+// The tokens of deox, as internal/token has them: their kinds in
 // the same order, the names those kinds print as, the keywords, and the
 // precedence of the binary operators (SYNTAX.md §14).
 

@@ -1,6 +1,6 @@
-# deoxlang: a reference for agents
+# deox: a reference for agents
 
-This page is what an agent needs to write deoxlang: the
+This page is what an agent needs to write deox: the
 syntax, the types and ownership, errors, concurrency, the library
 functions most programs call, the toolchain, and the mistakes that
 come from Go, Rust, Python and C. It is a reference, not a tutorial.
@@ -1171,5 +1171,10 @@ one of these features names its chapter.
 - [Binary layout](chapters/layout.md): `@bits`, `@wire` and `@mmio`
   structs, whose layout is the declaration's, for hardware words,
   network formats and device registers.
+- [Secrets and constant time](chapters/secrets.md): `Secret[T]`, values
+  whose bits must not reach the program's timing, for cryptographic
+  code.
+- [SIMD vectors](chapters/simd.md): `Simd[T, N]`, several numbers
+  operated on together, for inner loops.
 - [Units of measure](chapters/units.md): numbers that carry a unit,
   `f64[m/s]`, checked and then erased.

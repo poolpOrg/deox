@@ -1,5 +1,5 @@
 // Command deox-play is the compile service behind the website's
-// playground: the page posts a deoxlang program, the service runs
+// playground: the page posts a deox program, the service runs
 // `deox web` on it and answers with the WebAssembly module the page
 // then runs in the browser with the host that /api/host.js serves. It
 // shells out to the deox binary rather than importing the compiler, so

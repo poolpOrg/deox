@@ -108,7 +108,7 @@ func newFnState(inst *fnInst) *fnState {
 	return &fnState{inst: inst, vars: map[*types.Var]*cvar{}, indent: 1, frameVars: map[*types.Var]bool{}}
 }
 
-// cvar is a C local backing a deoxlang variable or a temporary.
+// cvar is a C local backing a deox variable or a temporary.
 type cvar struct {
 	v          *types.Var
 	name       string
@@ -481,7 +481,7 @@ func (g *Gen) tmp(prefix string) string {
 // where a loop index named so does not compile.
 var cPredefined = map[string]bool{"i386": true, "i486": true, "i586": true, "i686": true}
 
-// newLocal declares a C local for a deoxlang variable. Owned locals
+// newLocal declares a C local for a deox variable. Owned locals
 // and locals a defer mentions go in the frame.
 func (g *Gen) newLocal(v *types.Var, t types.Type) *cvar {
 	g.fn.varN++

@@ -1,4 +1,4 @@
-/* deoxlang runtime, version 0.
+/* deox runtime, version 0.
  *
  * Reference counting with a per-object shared flag: an object is counted
  * without atomics until it first crosses a task boundary (SPEC §6.3).

@@ -1,5 +1,5 @@
 // Inline assembly (docs/asm.md, steps 2, 5 and 7): blocks whose results
-// deoxlang can check, the same on amd64, arm64, riscv64 and 386. RV64GC
+// deox can check, the same on amd64, arm64, riscv64 and 386. RV64GC
 // has no byte reversal, leading zeros or population count (they are
 // Zbb's), so its blocks loop, through numeric labels.
 //
@@ -8,9 +8,9 @@
 // those at 0 and the 386 block leaves the u64 at 0, so a function
 // returns the two ORed, whichever block ran. A block for 386 has about
 // five registers: eax, ecx, edx, esi and edi, since ebx holds the global
-// offset table and ebp the frame. Its blocks jump to no numeric label
-// backwards: LLVM's Intel syntax reads 1b as the binary number 1, so
-// they count bits with arithmetic and take leading zeros with cmov.
+// offset table and ebp the frame. Its popcount and clz count bits with
+// arithmetic and take leading zeros with cmov; countdown has the
+// numeric labels that the lowering renames in Intel syntax (#823).
 
 @bits(u64) struct Flags { carry: bool, zero: bool, _: u62 }
 
@@ -793,6 +793,70 @@ fn machine() -> bool {
     return (b | b32 as u64) != 0 && (c | c32 as u64) != 0 && (d | d32 as u64) != 0
 }
 
+/// Numeric labels, backward and forward, 1 defined twice, in a block
+/// copied wherever it is inlined: each copy needs labels of its own,
+/// and LLVM's Intel syntax reads 1b as a number unless the lowering
+/// renames it (#823).
+fn countdown(n: u32) -> u32 {
+    let mut steps: u32 = 0
+    let mut c = n
+    unsafe {
+        asm {
+            amd64 {
+                "test {c:e}, {c:e}"
+                "jz 2f"
+                "1: inc {s:e}"
+                "dec {c:e}"
+                "jnz 1b"
+                "2:"
+                "1: add {s:e}, 100; jmp 3f"
+                "3:"
+                c = inout(reg) c
+                s = inout(reg) steps
+                options(nomem, nostack)
+            }
+            arm64 {
+                "cbz {c:w}, 2f"
+                "1: add {s:w}, {s:w}, #1"
+                "subs {c:w}, {c:w}, #1"
+                "b.ne 1b"
+                "2:"
+                "1: add {s:w}, {s:w}, #100; b 3f"
+                "3:"
+                c = inout(reg) c
+                s = inout(reg) steps
+                options(nomem, nostack)
+            }
+            riscv64 {
+                "beqz {c}, 2f"
+                "1: addi {s}, {s}, 1"
+                "addi {c}, {c}, -1"
+                "bnez {c}, 1b"
+                "2:"
+                "1: addi {s}, {s}, 100; j 3f"
+                "3:"
+                c = inout(reg) c
+                s = inout(reg) steps
+                options(nomem, nostack)
+            }
+            386 {
+                "test {c}, {c}"
+                "jz 2f"
+                "1: inc {s}"
+                "dec {c}"
+                "jnz 1b"
+                "2:"
+                "1: add {s}, 100; jmp 3f"
+                "3:"
+                c = inout(reg) c
+                s = inout(reg) steps
+                options(nomem, nostack)
+            }
+        }
+    }
+    return steps
+}
+
 fn main() {
     print(f"swap64 {swap64(0x0102030405060708)}")
     print(f"swap32 {swap32(0x01020304)}")
@@ -807,4 +871,5 @@ fn main() {
     print(f"store {x}")
     print(f"bits {bits(Flags.from_bits(1))} {declassify(next(41 as u64))}")
     print(f"machine {machine()}")
+    print(f"labels {countdown(5)} {countdown(0)} {countdown(3)}")
 }
