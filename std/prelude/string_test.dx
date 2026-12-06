@@ -67,12 +67,12 @@ fn bytes_of(len: size, salt: u64) -> string {
     assert(whole[8] != 0 || whole == bytes_of(64, 5), "the bytes after a piece")
     assert(whole == bytes_of(64, 5), "the whole after its head grew")
     // In a list and a map, where the elements are copied out.
-    let mut xs = List[string]()
+    let mut xs = [string][]
     xs.push(b.copy())
     let mut y = xs[0].copy()
     y += "y"
     assert(xs[0] == b && y.len() == b.len() + 1, "an element copied out")
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     m.insert("k", c.copy())
     let mut z = (m.get("k") or "").copy()
     z.truncate(3)
@@ -96,7 +96,7 @@ fn append_line(out: mut string, line: string) {
     append_line(&d.body, "one")
     append_line(&d.body, "two")
     assert(d.title == "title" && d.body == "one\ntwo\n", "fields and a mut parameter")
-    let mut xs = List[string]()
+    let mut xs = [string][]
     xs.push("a".copy())
     xs[0] += "b"
     xs[0].push("c")

@@ -92,7 +92,7 @@ fn (p: Parser) peek() -> u8? {
 }
 
 fn class_escape(c: u8) -> Node? {
-    let mut ranges = List[(u8, u8)]()
+    let mut ranges = [(u8, u8)][]
     if c == 100 || c == 68 {
         // d D
         ranges.push((48, 57))
@@ -142,7 +142,7 @@ fn (p: mut Parser) parse_class() -> Node! {
         negate = true
         p.pos += 1
     }
-    let mut ranges = List[(u8, u8)]()
+    let mut ranges = [(u8, u8)][]
     let mut first = true
     loop {
         let c = p.peek() or return fail(open, "unterminated [")
@@ -240,7 +240,7 @@ fn (p: mut Parser) parse_repeat() -> Node! {
 }
 
 fn (p: mut Parser) parse_concat() -> Node! {
-    let mut parts = List[Node]()
+    let mut parts = [Node][]
     loop {
         let c = p.peek() or 0
         if c == 0 || c == 41 || c == 124 { break }
@@ -251,7 +251,7 @@ fn (p: mut Parser) parse_concat() -> Node! {
 }
 
 fn (p: mut Parser) parse_alt() -> Node! {
-    let mut parts = List[Node]()
+    let mut parts = [Node][]
     parts.push(p.parse_concat()?)
     while (p.peek() or 0) == 124 {
         // |
@@ -352,7 +352,7 @@ fn (prog: mut Program) compile_group(inner: ref Node, index: int) {
 
 fn (prog: mut Program) compile_alt(parts: List[Node]) {
     // Split to each alternative in turn; every branch jumps past the rest.
-    let mut jumps = List[int]()
+    let mut jumps = [int][]
     for i in 0..parts.len() {
         if i + 1 < parts.len() {
             let split = prog.emit(Split(x: 0, y: 0))
@@ -405,7 +405,7 @@ pub struct Regex {
 /// is TooDeep.
 pub fn compile(pat: string) -> Regex! {
     let (node, groups) = parse(pat)?
-    let mut prog = Program{ insts: List[Inst](), slots: 2 * (groups + 1) }
+    let mut prog = Program{ insts: [Inst][], slots: 2 * (groups + 1) }
     discard prog.emit(Save(slot: 0))
     prog.compile(node)
     discard prog.emit(Save(slot: 1))
@@ -441,7 +441,7 @@ fn literal_prefix(prog: Program) -> string {
 // consuming a byte, or a class that takes every byte.
 fn first_bytes(prog: Program, first: mut List[bool]) -> bool {
     let mut seen = List.filled(prog.insts.len(), false)
-    let mut work = List[int]()
+    let mut work = [int][]
     work.push(0)
     while let Some(pc) = work.pop() {
         if seen[pc as size] { continue }
@@ -509,7 +509,7 @@ struct Threads {
 }
 
 fn threads(n: size) -> Threads {
-    return Threads{ list: List[Thread](), caps: List[int](), seen: List.filled(n, -1), work: List[(int, int)](), sets: List[int]() }
+    return Threads{ list: [Thread][], caps: [int][], seen: List.filled(n, -1), work: [(int, int)][], sets: [int][] }
 }
 
 // The set a branch of add runs under: the caller's, at `at` in src, or
@@ -605,7 +605,7 @@ fn (re: Regex) step(cur: Threads, nxt: mut Threads, step: int, text: string, pos
             Any            => { if pos < text.len() { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
             Class(rs, neg) => { if pos < text.len() && in_class(rs, neg, text[pos]) { add(re.prog, &nxt, step, t.pc + 1, cur.caps, t.caps, text, pos + 1) } }
             Match          => {
-                let mut caps = List[int]()
+                let mut caps = [int][]
                 for i in 0..re.prog.slots as size { caps.push(cur.caps.get(t.caps + i) or -1) }
                 return Some(caps)
             }
@@ -701,11 +701,11 @@ fn add_pc(prog: Program, pcs: mut List[int], seen: mut List[int], work: mut List
 /// so a thread is one integer and nothing is copied.
 pub fn (re: Regex) is_match(text: string) -> bool {
     let n = re.prog.insts.len()
-    let mut clist = List[int]()
-    let mut nlist = List[int]()
-    let mut cseen = List[int]()
-    let mut nseen = List[int]()
-    let mut work = List[int]()
+    let mut clist = [int][]
+    let mut nlist = [int][]
+    let mut cseen = [int][]
+    let mut nseen = [int][]
+    let mut work = [int][]
     for _ in 0..n { cseen.push(-1) }
     for _ in 0..n { nseen.push(-1) }
     let mut step = 0
@@ -795,7 +795,7 @@ pub fn (re: Regex) group_count() -> size {
 }
 
 fn (re: Regex) to_match(caps: List[int]) -> Match {
-    let mut groups = List[Option[(size, size)]]()
+    let mut groups = [Option[(size, size)]][]
     for g in 1..=re.groups {
         let gs = caps.get((2 * g) as size) or -1
         let ge = caps.get((2 * g + 1) as size) or -1
@@ -824,7 +824,7 @@ pub fn (re: Regex) find_from(text: string, from: size) -> Match? {
 /// Every non-overlapping match, left to right; an empty match advances
 /// by one byte.
 pub fn (re: Regex) find_all(text: string) -> List[Match] {
-    let mut out = List[Match]()
+    let mut out = [Match][]
     let n = re.prog.insts.len()
     let mut a = threads(n)
     let mut b = threads(n)
@@ -861,7 +861,7 @@ pub fn (re: Regex) replace_with(text: string, f: fn(Match) -> string) -> string 
 
 /// The pieces of text between its matches.
 pub fn (re: Regex) split(text: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut last: size = 0
     for m in re.find_all(text) {
         if m.end == m.start && m.start == last && last < text.len() && m.start == 0 { continue }
