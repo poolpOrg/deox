@@ -34,7 +34,7 @@ fn job(ctx: context.Context, name: string, done: chan string) {
 // Every task of a scope ends before its block does; the first to fail
 // cancels the others, and wait() returns its error.
 fn fetch_all(urls: List[string]) -> List[size]! {
-    let mut sizes = List[task.Handle[size]]()
+    let mut sizes = [task.Handle[size]][]
     with s = task.scope() {
         for u in urls {
             let url = u.copy()
@@ -42,7 +42,7 @@ fn fetch_all(urls: List[string]) -> List[size]! {
         }
         s.wait()?
     }
-    let mut out = List[size]()
+    let mut out = [size][]
     for h in sizes.into_iter() {
         out.push(h.take())
     }
@@ -55,7 +55,7 @@ fn fetch(url: string) -> size! {
 }
 
 fn main() {
-    let mut jobs = List[string]()
+    let mut jobs = [string][]
     jobs.push("a")
     jobs.push("b")
     run_all(jobs)
