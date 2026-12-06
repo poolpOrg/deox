@@ -740,7 +740,7 @@ fn server(path: string) -&gt; Server! {
 <li>Distributions and statistics, held to mpmath and NumPy: <a href="#games-distributions"><code>std/stats</code></a>, and <a href="#games-statistics-survive-bad-data">statistics that survive bad data</a>.</li>
 <li>FFTs of any length, as accurate as NumPy's: <a href="#games-ffts-any-length"><code>std/fft</code></a>, and charts with <a href="std/plot.html">std/plot</a>.</li>
   </ul>
-  <p class="notfit"><b>Not yet:</b> the DCT and DST (<a href="docs/fft.html#open-questions">docs/fft.md</a>).</p>
+  <p class="notfit"><b>Not yet:</b> transforms at pocketfft's speed: the FFT takes 1.1 to 2.3 times NumPy's time, and the DCT and DST 1.1 to 2.5 times SciPy's, 8 times for an odd DCT-IV (<a href="bench/RESULTS.html#2026-12-06-the-dct-and-dst-stdfft-against-scipy">bench/RESULTS.md</a>).</p>
   </div>
   <div class="jobbox" id="job-games">
   <h4>Game developer</h4>
