@@ -591,6 +591,60 @@
   "fails": true
  },
  {
+  "name": "layout_packet",
+  "file": "docs/chapters/code/layout_packet.dx",
+  "title": "Binary layout: bit-field, wire and register structs",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "layout_width",
+  "file": "docs/chapters/code/layout_width.dx",
+  "title": "Binary layout: bit-field, wire and register structs",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "layout_size",
+  "file": "docs/chapters/code/layout_size.dx",
+  "title": "Binary layout: bit-field, wire and register structs",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "layout_mode",
+  "file": "docs/chapters/code/layout_mode.dx",
+  "title": "Binary layout: bit-field, wire and register structs",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "units_trip",
+  "file": "docs/chapters/code/units_trip.dx",
+  "title": "Units of measure",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "units_mixed",
+  "file": "docs/chapters/code/units_mixed.dx",
+  "title": "Units of measure",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "units_scale",
+  "file": "docs/chapters/code/units_scale.dx",
+  "title": "Units of measure",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
   "name": "01_hello_name",
   "file": "docs/course/code/01_hello_name.dx",
   "title": "1. Values, functions and printing",

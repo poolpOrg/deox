@@ -37,7 +37,7 @@
 <p>Status: a sketch, not a decision. Its design questions were decided by
 the worker who wrote it while the user was away, and are listed under
 "Decided while the user was away" for the user to confirm or change.
-Steps 1 to 3 of "How it would be built" are done; their <em>Done</em>
+Steps 1 to 4 of "How it would be built" are done; their <em>Done</em>
 paragraphs say what was built and how it is tested.</p>
 <p>Issue: <a href="https://github.com/poolpOrg/deox/issues/608">#608</a>.</p>
 <p>This is step 16 of #608, which decided it in one line: "a 'core
@@ -217,9 +217,23 @@ a chaptered feature, and that every chapter the checker names
 exists, and internal/lsp's <code>TestDiagnosticChapter</code> the diagnostic.
 The arenas chapter's error blocks show the link.</p>
 </li>
-<li><strong>Units, and layout.</strong> The two chapters, their errors moved to
+<li>
+<p><strong>Units, and layout.</strong> The two chapters, their errors moved to
 <code>chapterf</code>, the core's paragraphs on them moved out. Tests: as in
-step 2 and 3, for units.go, bits.go, layout.go and mmio.go.</li>
+step 2 and 3, for units.go, bits.go, layout.go and mmio.go.</p>
+<p><em>Done.</em> docs/chapters/units.md (declaring units, the arithmetic,
+literals, <code>as</code> and <code>rescale</code>, unit parameters, and that a plain-number
+library takes no unit) and docs/chapters/layout.md (<code>@bits</code>, <code>@wire</code>,
+<code>@mmio</code>, and checked sizes and offsets), each with a program and the
+errors a newcomer meets. The errors of units.go, and of bits.go,
+layout.go, mmio.go and wire.go, which the plan had missed, 143 in
+all, are made by <code>chapterf</code>, as are the unit mismatches of <code>+</code>, <code>-</code>
+and the comparisons in expr.go and the units errors elsewhere that
+pointed at docs/units.md. The core lists both chapters. Its
+paragraph of attributes keeps naming <code>@bits</code>, <code>@wire</code> and <code>@mmio</code>,
+since the closed-set test asks it to name every attribute; step 7
+moves the rest.</p>
+</li>
 <li><strong>Secrets, and SIMD.</strong> The same for secret.go, ctinstr.go and
 simd.go.</li>
 <li><strong>Kernels, and effects.</strong> The same for kernel.go, effects.go and

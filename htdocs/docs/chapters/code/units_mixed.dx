@@ -1,0 +1,7 @@
+import si "units/si"
+
+fn main() {
+    let d: f64[si.m] = 100.0
+    let t: f64[si.s] = 9.58
+    print(f"{d + t}")
+}

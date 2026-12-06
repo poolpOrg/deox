@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/chapters/code/units_trip.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../security.html">Security</a>
+    <a href="../../../performance.html">Performance</a>
+    <a href="../../../targets.html">Targets</a>
+    <a href="../../../compare.html">Compare</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › chapters › code › <b>units_trip.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/chapters/code/units_trip.dx">Run in the playground</a> <a class="btn" href="units_trip.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">import "math"
+import si "units/si"
+
+pub unit kmh = si.km / si.h
+
+fn speed(d: f64[si.m], t: f64[si.s]) -&gt; f64[si.m / si.s] {
+    return d / t
+}
+
+fn kinetic(mass: f64[si.kg], v: f64[si.m / si.s]) -&gt; f64[si.J] {
+    return 0.5 * mass * v * v
+}
+
+fn mean[U: unit](xs: []f64[U]) -&gt; f64[U] {
+    let mut sum: f64[U] = 0.0
+    for x in xs {
+        sum += x
+    }
+    return sum / xs.len() as f64
+}
+
+fn main() {
+    let v = speed(100.0, 9.58)
+    print(f"{math.round(v as f64 * 100.0) / 100.0} m/s")
+    print(f"{math.round(kinetic(94.0, v) as f64)} J")
+    let limit: f64[kmh] = 50.0
+    let in_si = f64[si.m / si.s].rescale(limit)
+    print(f"{math.round(in_si as f64 * 100.0) / 100.0} m/s")
+    let laps: [3]f64[si.s] = [61.0, 59.5, 60.5]
+    print(f"{mean(laps[..])} s")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>

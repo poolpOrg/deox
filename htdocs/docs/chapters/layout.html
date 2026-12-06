@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Binary layout: bit-field, wire and register structs · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › chapters › <b>layout.md</b></nav>
+<main>
+<h1 id="binary-layout-bit-field-wire-and-register-structs"><a href="#binary-layout-bit-field-wire-and-register-structs">Binary layout: bit-field, wire and register structs</a></h1>
+<p>A chapter of the reference (docs/reference.md): structs whose layout is
+the declaration's, for hardware words, network formats and device
+registers, their rules, and the errors they raise. Why they are built
+this way, and how, is in their design sketch, docs/layout.md.</p>
+<h2 id="what-they-are-for"><a href="#what-they-are-for">What they are for</a></h2>
+<p>Three kinds of struct say exactly where their bits are, so a program
+reads and writes a format without masks and shifts written by hand:</p>
+<ul>
+<li>**<code>@bits(uN)</code>**: fields packed into one integer, from the least
+significant bit up. A page-table entry, a flags word, a packed
+colour.</li>
+<li>**<code>@wire(be)</code> or <code>@wire(le)</code>**: fields laid out in bytes, in order,
+with no padding and a byte order. A network header, a file format's
+record.</li>
+<li>**<code>@mmio</code>**: a block of device registers at an address, read and
+written one volatile access at a time. A UART, a timer.</li>
+</ul>
+<p>An ordinary struct needs none of this: use these only where the layout
+is fixed by something outside the program.</p>
+<h2 id="the-rules"><a href="#the-rules">The rules</a></h2>
+<h3 id="bits"><a href="#bits"><code>@bits</code></a></h3>
+<ul>
+<li>The backing type is <code>u8</code>, <code>u16</code>, <code>u32</code>, <code>u64</code> or <code>u128</code>, and the
+fields' widths add up to it exactly. A gap is a field named <code>_</code>,
+zero in a literal and kept as it was by assignment.</li>
+<li>A field is <code>bool</code> (one bit), a width <code>u1</code> to <code>u127</code> or <code>i2</code> to
+<code>i127</code>, a fixed-width integer, another <code>@bits</code> struct, or an enum
+without payloads whose count is a power of two.</li>
+<li><strong>A width is not a type.</strong> <code>u40</code> is written only as a field's type,
+and the field reads as the smallest standard type that holds it, a
+<code>u64</code>. Writing a value that does not fit traps, and a constant that
+does not fit is an error.</li>
+<li><code>T.from_bits(raw)</code> and <code>v.bits()</code> convert both ways. The struct is
+its integer: it is copied, compared and passed to C as the integer is.</li>
+</ul>
+<h3 id="wire"><a href="#wire"><code>@wire</code></a></h3>
+<ul>
+<li>Fields are laid out in declaration order with no padding. The
+struct's byte order applies to every field wider than a byte; <code>@le</code>
+or <code>@be</code> before a field overrides it.</li>
+<li>A field is a fixed-width integer, <code>f32</code> or <code>f64</code>, a <code>@bits</code> struct, a
+<code>@wire</code> struct, or an array of these: not <code>int</code>, <code>bool</code>, or anything
+that owns memory.</li>
+<li>The compiler gives the struct <code>T.wire_size</code>, <code>T.get(bytes, at)</code> and
+<code>T.read(s, at)</code>, which return <code>None</code> when too few bytes follow <code>at</code>,
+and <code>v.put(bytes, at)</code> and <code>v.push(s)</code>, which write its byte form.
+In memory it is an ordinary struct.</li>
+</ul>
+<h3 id="mmio"><a href="#mmio"><code>@mmio</code></a></h3>
+<ul>
+<li>An <code>@mmio</code> struct is never a value. <code>volatile.at[T](addr)</code>, inside
+<code>unsafe</code>, makes a <code>volatile.Regs[T]</code> from the address of the device:
+that is the program's one claim, and every access after it is safe.</li>
+<li>Each field says its mode, <code>@ro</code>, <code>@wo</code> or <code>@rw</code>. <code>regs.f.read()</code> is
+one volatile load and <code>regs.f.write(v)</code> one volatile store, never
+merged or reordered with another.</li>
+</ul>
+<h3 id="sizes-and-offsets"><a href="#sizes-and-offsets">Sizes and offsets</a></h3>
+<p><code>@size(n)</code> on any of these structs, or on a <code>@c</code> one, states its size
+in bytes, and <code>@offset(n)</code> a field's offset. Neither moves anything:
+they are checked, and an error gives the real figures.</p>
+<h2 id="an-example"><a href="#an-example">An example</a></h2>
+<p>A page-table entry as a <code>@bits</code> struct, and an IPv4 header parsed from
+bytes as a <code>@wire</code> struct, once from a whole packet and once from one
+that is too short:</p>
+<pre class="code" data-lang="dx">@bits(u64) struct Pte {
+    present: bool
+    writable: bool
+    _: u10
+    frame: u40
+    _: u11
+    no_execute: bool
+}
+
+@bits(u8) struct VersionIhl {
+    ihl: u4
+    version: u4
+}
+
+@wire(be) @size(20) struct Ipv4Header {
+    vihl: VersionIhl
+    tos: u8
+    total_len: u16
+    id: u16
+    frag: u16
+    ttl: u8
+    protocol: u8
+    checksum: u16
+    src: [4]u8
+    dst: [4]u8
+}
+
+fn main() {
+    let mut e = Pte.from_bits(0)
+    e.present = true
+    e.frame = 0x1234_5000 &gt;&gt; 12
+    print(f"pte 0x{e.bits():x}, frame 0x{e.frame:x}")
+
+    let packet: [20]u8 = [0x45, 0, 0, 20, 0, 1, 0, 0, 64, 6, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2]
+    match Ipv4Header.get(packet[..], 0) {
+        Some(h) =&gt; print(f"v{h.vihl.version}, {h.vihl.ihl * 4} bytes of header, ttl {h.ttl}, to {h.dst[0]}.{h.dst[1]}.{h.dst[2]}.{h.dst[3]}")
+        None    =&gt; print("too short")
+    }
+    match Ipv4Header.get(packet[..10], 0) {
+        Some(_) =&gt; print("parsed")
+        None    =&gt; print("10 bytes are too short")
+    }
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/layout_packet.dx">Run in the playground</a></p>
+<pre class="code">pte 0x12345001, frame 0x12345
+v4, 20 bytes of header, ttl 64, to 10.0.0.2
+10 bytes are too short</pre>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<p>A constant that does not fit a field's width:</p>
+<pre class="code" data-lang="dx">@bits(u8) struct Mode {
+    on: bool
+    level: u3
+    _: u4
+}
+
+fn main() {
+    let mut m = Mode.from_bits(0)
+    m.level = 9
+    print(f"{m.bits()}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/layout_width.dx">See the error in the playground</a></p>
+<pre class="code">code/layout_width.dx:9:15: the constant 9 does not fit in field level of Mode, which is 3 bits and holds 0 to 7; keep the low bits with x &amp; 7, or widen the field; see docs/chapters/layout.md
+1 error(s)</pre>
+<p>A stated size the fields do not add up to:</p>
+<pre class="code" data-lang="dx">@wire(be) @size(4) struct Header {
+    kind: u8
+    flags: u8
+    length: u16
+    id: u16
+}
+
+fn main() {
+    print(f"{Header.wire_size}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/layout_size.dx">See the error in the playground</a></p>
+<pre class="code">code/layout_size.dx:1:11: Header is 6 bytes on the wire, and @size(4) says 4; its fields are at kind 0, flags 1, length 2, id 4: remove the field that does not belong or correct @size; see docs/chapters/layout.md
+1 error(s)</pre>
+<p>A write to a read-only register:</p>
+<pre class="code" data-lang="dx">import "volatile"
+
+@mmio @size(8) struct Timer {
+    @ro count: u32
+    @rw reload: u32
+}
+
+fn reset(t: volatile.Regs[Timer]) {
+    t.count.write(0)
+}
+
+fn timer() -&gt; volatile.Regs[Timer] {
+    unsafe { return volatile.at[Timer](0x4000_0000) }
+}
+
+fn main() {
+    reset(timer())
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/chapters/code/layout_mode.dx">See the error in the playground</a></p>
+<pre class="code">code/layout_mode.dx:9:12: t.count is read-only (@ro at 4:5), so it has read() and no write(); a register that is written is declared @wo or @rw; see docs/chapters/layout.md
+1 error(s)</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

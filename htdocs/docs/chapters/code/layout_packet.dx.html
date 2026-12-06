@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/chapters/code/layout_packet.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../index.html"><img src="../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../index.html#features">Features</a>
+    <a href="../../../personas.html">Who for</a>
+    <a href="../../../playground.html">Playground</a>
+    <a href="../../../security.html">Security</a>
+    <a href="../../../performance.html">Performance</a>
+    <a href="../../../targets.html">Targets</a>
+    <a href="../../../compare.html">Compare</a>
+    <a href="../../../docs/README.html">Docs</a>
+    <a href="../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../index.html">deox</a> › docs › chapters › code › <b>layout_packet.dx</b></nav>
+<main>
+<p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/chapters/code/layout_packet.dx">Run in the playground</a> <a class="btn" href="layout_packet.dx" download>Download</a></p>
+<pre class="code source" data-lang="dx">@bits(u64) struct Pte {
+    present: bool
+    writable: bool
+    _: u10
+    frame: u40
+    _: u11
+    no_execute: bool
+}
+
+@bits(u8) struct VersionIhl {
+    ihl: u4
+    version: u4
+}
+
+@wire(be) @size(20) struct Ipv4Header {
+    vihl: VersionIhl
+    tos: u8
+    total_len: u16
+    id: u16
+    frag: u16
+    ttl: u8
+    protocol: u8
+    checksum: u16
+    src: [4]u8
+    dst: [4]u8
+}
+
+fn main() {
+    let mut e = Pte.from_bits(0)
+    e.present = true
+    e.frame = 0x1234_5000 &gt;&gt; 12
+    print(f"pte 0x{e.bits():x}, frame 0x{e.frame:x}")
+
+    let packet: [20]u8 = [0x45, 0, 0, 20, 0, 1, 0, 0, 64, 6, 0, 0, 10, 0, 0, 1, 10, 0, 0, 2]
+    match Ipv4Header.get(packet[..], 0) {
+        Some(h) =&gt; print(f"v{h.vihl.version}, {h.vihl.ihl * 4} bytes of header, ttl {h.ttl}, to {h.dst[0]}.{h.dst[1]}.{h.dst[2]}.{h.dst[3]}")
+        None    =&gt; print("too short")
+    }
+    match Ipv4Header.get(packet[..10], 0) {
+        Some(_) =&gt; print("parsed")
+        None    =&gt; print("10 bytes are too short")
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../main.js" defer></script>
+</body>
+</html>
