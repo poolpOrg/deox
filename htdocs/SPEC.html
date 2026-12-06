@@ -4281,6 +4281,18 @@ compiled as <code>deox build</code> compiles a program, so that a figure is that
 of the code a built program runs. <code>deox test -cover DIR</code>
 also reports the share of the package's statements the tests ran
 (§10).</p>
+<p><code>deox test -json DIR</code> writes, in place of the report, one JSON object
+a line and nothing else. Each test has one, written when it has ended:
+<code>Action</code> is <code>"pass"</code> or <code>"fail"</code>, <code>Package</code> the directory as it was
+given, <code>Test</code> the test's name, <code>Elapsed</code> its time in seconds, and
+<code>Output</code>, present when the test failed or under <code>-v</code>, what it printed.
+The last object of a package has no <code>Test</code> and is the package's own:
+it fails when a test did or when the package does not build, in which
+case its <code>Output</code> holds the compiler's errors, and it is <code>"skip"</code> when
+no test was run. The names and the values of <code>Action</code> are those of
+<code>go test -json</code>. With <code>DIR/...</code> the objects of each package follow
+those of the one before, in the order of the directories. The exit
+status is what it is without <code>-json</code>.</p>
 <p>A fuzz function is a <code>@fuzz</code> function with one <code>string</code> parameter, the
 input, and no result; it fails by panicking. The tests run it on the
 empty input and on each file of its corpus, the package's
