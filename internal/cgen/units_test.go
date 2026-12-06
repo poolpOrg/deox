@@ -57,7 +57,7 @@ fn main() {
     let h: float[m] = 0.5 * g * (t * t)
     let x: float = 2.5
     let dist = x * m
-    print(f"{v > 10.0} {b.pos} {h} {(dist / m) as float + h as float} {3.0 as float[m] + d} {total([1, 2, 3])}")
+    println(f"{v > 10.0} {b.pos} {h} {(dist / m) as float + h as float} {3.0 as float[m] + d} {total([1, 2, 3])}")
 }
 `
 	// The same program with every unit taken out: a type is its number,
@@ -99,7 +99,7 @@ fn main() {
     let h: float = 0.5 * g * (t * t)
     let x: float = 2.5
     let dist = x
-    print(f"{v > 10.0} {b.pos} {h} {dist as float + h as float} {3.0 as float + d} {total([1, 2, 3])}")
+    println(f"{v > 10.0} {b.pos} {h} {dist as float + h as float} {3.0 as float + d} {total([1, 2, 3])}")
 }
 `
 	gen := func(name, src string) (string, string) {
@@ -155,7 +155,7 @@ fn main() {
     let d = mean(ds)
     let t = mean[s](ts)
     let area: f64[m**2] = d * d
-    print(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
+    println(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
 }
 `
 	withoutUnits := `import "math"
@@ -174,7 +174,7 @@ fn main() {
     let d = mean(ds)
     let t = mean(ts)
     let area: f64 = d * d
-    print(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
+    println(f"{d} {t} {math.sqrt(area)} {math.sqrt(2.0)}")
 }
 `
 	gen := func(src string) (string, string) {
@@ -235,7 +235,7 @@ fn main() {
     let v = Vec3[s]{x: 3.0, y: 4.0}
     let q = p.add(p)
     let w: Vec3[s] = v.add(v)
-    print(f"{q.dot(p)} {w.dot(v)}")
+    println(f"{q.dot(p)} {w.dot(v)}")
 }
 `
 	withoutUnits := `struct Vec3 {
@@ -256,7 +256,7 @@ fn main() {
     let v = Vec3{x: 3.0, y: 4.0}
     let q = p.add(p)
     let w: Vec3 = v.add(v)
-    print(f"{q.dot(p)} {w.dot(v)}")
+    println(f"{q.dot(p)} {w.dot(v)}")
 }
 `
 	gen := func(src string) (string, string) {
@@ -304,7 +304,7 @@ unit s
 fn main() {
     let speed: f64[m / s] = 2.5
     let r = Reading{ v: speed, n: 1 }
-    print(f"{speed} {r.v}")
+    println(f"{speed} {r.v}")
 }
 `
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "unitdebug.dx", []byte(src))

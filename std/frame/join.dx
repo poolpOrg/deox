@@ -56,7 +56,7 @@ pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
     let mut rows = [int][]
     let mut pairs = [Option[int]][]
     for i in 0..f.height {
-        let found = if left[i] == 0 { None } else { table.get(left[i]).copy() }
+        let found = if left[i] == 0 { None } else { table.get(left[i]) }
         match how {
             Inner | Left => match found {
                 Some(js) => {
@@ -93,7 +93,7 @@ pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -> Frame! {
             if c.name == k { key = true }
         }
         if !key {
-            let name = if f.index_of(c.name).is_some() { f"{c.name}_right" } else { c.name.copy() }
+            let name = if f.index_of(c.name).is_some() { f"{c.name}_right" } else { c.name }
             for d in cols {
                 if d.name == name { return Err(Duplicate(name: name)) }
             }

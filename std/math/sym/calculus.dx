@@ -18,7 +18,7 @@ fn inv(a: Expr) -> Expr => make_pow(a, numi(-1))
 fn fdiff(f: Func, a: Expr, e: Expr) -> Expr {
     let sq = make_pow(a, numi(2))
     return match f {
-        Exp   => e.copy()
+        Exp   => e
         Log   => inv(a)
         Sin   => make_fn(Cos, a)
         Cos   => neg(make_fn(Sin, a))
@@ -56,7 +56,7 @@ fn d(e: Expr, s: string) -> Expr {
                 let di = d(fs[i], s)
                 if is_numi(di, 0) { continue }
                 let mut v = [Expr][]
-                for j in 0..fs.len() { v.push(if j == i { di.copy() } else { fs[j].copy() }) }
+                for j in 0..fs.len() { v.push(if j == i { di } else { fs[j] }) }
                 terms.push(make_mul(v[..]))
             }
             if terms.len() == 0 { return numi(0) }
@@ -108,11 +108,11 @@ pub fn subs(e: Expr, m: Map[string, Expr]) -> Expr {
     match e.node {
         Sym(n)            => {
             return match m.get(n) {
-                Some(v) => v.copy()
-                None    => e.copy()
+                Some(v) => v
+                None    => e
             }
         }
-        Num(_) | Const(_) => return e.copy()
+        Num(_) | Const(_) => return e
         _                 => { }
     }
     let ps = parts(e)
@@ -123,13 +123,13 @@ pub fn subs(e: Expr, m: Map[string, Expr]) -> Expr {
         if r != p { changed = true }
         v.push(r)
     }
-    if !changed { return e.copy() }
+    if !changed { return e }
     return match e.node {
         Add(_)   => make_add(v[..])
         Mul(_)   => make_mul(v[..])
         Pow(_)   => make_pow(v[0], v[1])
         Fn(f, _) => make_fn(f, v[0])
-        _        => e.copy()
+        _        => e
     }
 }
 

@@ -1,0 +1,124 @@
+// Two contexts on two stacks, each switching to the other, with the
+// switch written in deox as a whole function in assembly (docs/asm.md,
+// #963): no .S file. main runs on the program's stack and worker on one
+// of its own; every switch saves the registers C's convention says a
+// function keeps into one context and loads the other's.
+
+import "ffi"
+
+/// What is saved of a context that is not running. amd64: rsp, rbx,
+/// rbp, r12 to r15. arm64: x19 to x28, x29, x30, sp, d8 to d15.
+@c struct Ctx {
+    regs: [21]u64
+}
+
+/// Saves the running context into from, loads to, and returns on to's
+/// stack, to whoever switched away from it.
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi + 0], rsp"
+        "mov [rdi + 8], rbx"
+        "mov [rdi + 16], rbp"
+        "mov [rdi + 24], r12"
+        "mov [rdi + 32], r13"
+        "mov [rdi + 40], r14"
+        "mov [rdi + 48], r15"
+        "mov r15, [rsi + 48]"
+        "mov r14, [rsi + 40]"
+        "mov r13, [rsi + 32]"
+        "mov r12, [rsi + 24]"
+        "mov rbp, [rsi + 16]"
+        "mov rbx, [rsi + 8]"
+        "mov rsp, [rsi + 0]"
+        "ret"
+        options(switches)
+    }
+    arm64 {
+        "stp x19, x20, [x0, #0]"
+        "stp x21, x22, [x0, #16]"
+        "stp x23, x24, [x0, #32]"
+        "stp x25, x26, [x0, #48]"
+        "stp x27, x28, [x0, #64]"
+        "stp x29, x30, [x0, #80]"
+        "mov x9, sp"
+        "str x9, [x0, #96]"
+        "stp d8, d9, [x0, #104]"
+        "stp d10, d11, [x0, #120]"
+        "stp d12, d13, [x0, #136]"
+        "stp d14, d15, [x0, #152]"
+        "ldp x19, x20, [x1, #0]"
+        "ldp x21, x22, [x1, #16]"
+        "ldp x23, x24, [x1, #32]"
+        "ldp x25, x26, [x1, #48]"
+        "ldp x27, x28, [x1, #64]"
+        "ldp x29, x30, [x1, #80]"
+        "ldr x9, [x1, #96]"
+        "mov sp, x9"
+        "ldp d8, d9, [x1, #104]"
+        "ldp d10, d11, [x1, #120]"
+        "ldp d12, d13, [x1, #136]"
+        "ldp d14, d15, [x1, #152]"
+        "ret"
+        options(switches)
+    }
+}
+
+/// Makes ctx a context that, switched to, begins entry on the stack
+/// that ends at top, an address that is a multiple of 16.
+extern "c" fn ctx_start(ctx: *mut Ctx, top: u64, entry: extern "c" fn()) asm {
+    amd64 {
+        "lea rax, [rsi - 16]"
+        "mov [rax], rdx"
+        "mov [rdi + 0], rax"
+        "ret"
+        clobber("rax")
+    }
+    arm64 {
+        "str x2, [x0, #88]"
+        "str x1, [x0, #96]"
+        "ret"
+    }
+}
+
+let rounds = 1000
+
+let mut main_ctx: Ctx = Ctx{ regs: [21]u64{} }
+let mut work_ctx: Ctx = Ctx{ regs: [21]u64{} }
+let mut stack: [8192]u64 = [8192]u64{}
+let mut worked = 0
+let mut worker_sum = 0
+
+/// The second context: it never returns, and goes back to main after
+/// each step. Its locals live across the switches, in the registers and
+/// on the stack the switch keeps for it.
+@export("worker") fn worker() {
+    let mut i = 0
+    let mut sum = 0
+    loop {
+        i += 1
+        sum += i * 3
+        worked = i
+        worker_sum = sum
+        unsafe { ctx_switch(&work_ctx, &main_ctx) }
+    }
+}
+
+fn main() {
+    let mut a = 1
+    let mut b = 2
+    let mut total = 0
+    unsafe {
+        let top = (ffi.address(&stack[0]) + 8192 * 8) as u64
+        ctx_start(&work_ctx, top, worker)
+    }
+    for i in 0..rounds {
+        unsafe { ctx_switch(&main_ctx, &work_ctx) }
+        // What main kept across the switch is still what it was.
+        let t = a
+        a = b
+        b = t
+        total += i
+        assert(worked == i + 1, f"round {i}: the worker ran {worked} times")
+    }
+    println(f"{worked} switches each way, worker sum {worker_sum}, main total {total}, {a} {b}")
+}

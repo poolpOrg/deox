@@ -1,0 +1,203 @@
+// Two contexts on two stacks in a hosted program, each switching to the
+// other (docs/asm.md, #963). The switch is a function written in
+// assembly, and a call of one is a plain call, made where the caller
+// runs and not on the thread's stack as a call into C is, which main
+// checks at the end. The second context is written in assembly as
+// well, since deox code checks its stack against its task's and this
+// stack is no task's.
+
+import "ffi"
+
+/// What is saved of a context that is not running. amd64: rsp, rbx,
+/// rbp, r12 to r15. arm64: x19 to x28, x29, x30, sp, d8 to d15.
+@c struct Ctx {
+    regs: [21]u64
+}
+
+/// Saves the running context into from, loads to, and returns on to's
+/// stack, to whoever switched away from it.
+extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
+    amd64 {
+        "mov [rdi + 0], rsp"
+        "mov [rdi + 8], rbx"
+        "mov [rdi + 16], rbp"
+        "mov [rdi + 24], r12"
+        "mov [rdi + 32], r13"
+        "mov [rdi + 40], r14"
+        "mov [rdi + 48], r15"
+        "mov r15, [rsi + 48]"
+        "mov r14, [rsi + 40]"
+        "mov r13, [rsi + 32]"
+        "mov r12, [rsi + 24]"
+        "mov rbp, [rsi + 16]"
+        "mov rbx, [rsi + 8]"
+        "mov rsp, [rsi + 0]"
+        "ret"
+        options(switches)
+    }
+    arm64 {
+        "stp x19, x20, [x0, #0]"
+        "stp x21, x22, [x0, #16]"
+        "stp x23, x24, [x0, #32]"
+        "stp x25, x26, [x0, #48]"
+        "stp x27, x28, [x0, #64]"
+        "stp x29, x30, [x0, #80]"
+        "mov x9, sp"
+        "str x9, [x0, #96]"
+        "stp d8, d9, [x0, #104]"
+        "stp d10, d11, [x0, #120]"
+        "stp d12, d13, [x0, #136]"
+        "stp d14, d15, [x0, #152]"
+        "ldp x19, x20, [x1, #0]"
+        "ldp x21, x22, [x1, #16]"
+        "ldp x23, x24, [x1, #32]"
+        "ldp x25, x26, [x1, #48]"
+        "ldp x27, x28, [x1, #64]"
+        "ldp x29, x30, [x1, #80]"
+        "ldr x9, [x1, #96]"
+        "mov sp, x9"
+        "ldp d8, d9, [x1, #104]"
+        "ldp d10, d11, [x1, #120]"
+        "ldp d12, d13, [x1, #136]"
+        "ldp d14, d15, [x1, #152]"
+        "ret"
+        options(switches)
+    }
+}
+
+/// What a second context is given: the stack that ends at top, an
+/// address that is a multiple of 16, the function it begins in, and
+/// what that function finds in the registers it keeps.
+@c struct Start {
+    top: u64
+    entry: extern "c" fn()
+    switch: extern "c" fn(*mut Ctx, *Ctx)
+    count: *mut u64
+    back: *Ctx
+}
+
+/// Makes ctx a context that, switched to, begins s.entry with the
+/// switch, the counter, ctx itself and the context to go back to in
+/// rbx, r12, r13 and r14, or x19 to x22.
+extern "c" fn ctx_start(ctx: *mut Ctx, s: *Start) asm {
+    amd64 {
+        "mov rax, [rsi + 0]"
+        "sub rax, 16"
+        "mov rdx, [rsi + 8]"
+        "mov [rax], rdx"
+        "mov [rdi + 0], rax"
+        "mov rdx, [rsi + 16]"
+        "mov [rdi + 8], rdx"
+        "mov rdx, [rsi + 24]"
+        "mov [rdi + 24], rdx"
+        "mov [rdi + 32], rdi"
+        "mov rdx, [rsi + 32]"
+        "mov [rdi + 40], rdx"
+        "ret"
+        clobber("rax", "rdx")
+    }
+    arm64 {
+        "ldr x9, [x1, #0]"
+        "str x9, [x0, #96]"
+        "ldr x9, [x1, #8]"
+        "str x9, [x0, #88]"
+        "ldr x9, [x1, #16]"
+        "str x9, [x0, #0]"
+        "ldr x9, [x1, #24]"
+        "str x9, [x0, #8]"
+        "str x0, [x0, #16]"
+        "ldr x9, [x1, #32]"
+        "str x9, [x0, #24]"
+        "ret"
+        clobber("x9")
+    }
+}
+
+/// The second context: it never returns. Each time it runs it adds 3
+/// to the counter and switches back.
+extern "c" fn worker() asm {
+    amd64 {
+        "1:"
+        "add qword ptr [r12], 3"
+        "mov rdi, r13"
+        "mov rsi, r14"
+        "call rbx"
+        "jmp 1b"
+        options(noreturn)
+    }
+    arm64 {
+        "1:"
+        "ldr x9, [x20]"
+        "add x9, x9, #3"
+        "str x9, [x20]"
+        "mov x0, x21"
+        "mov x1, x22"
+        "blr x19"
+        "b 1b"
+        options(noreturn)
+    }
+}
+
+/// The stack pointer of whoever calls it.
+extern "c" fn stack_pointer() -> u64 asm {
+    amd64 {
+        "lea rax, [rsp + 8]"
+        "ret"
+        clobber("rax")
+    }
+    arm64 {
+        "mov x0, sp"
+        "ret"
+        clobber("x0")
+    }
+}
+
+let rounds = 1000
+
+/// Whether address is within 64 KiB of a local of the caller: on the
+/// stack the caller runs on, and not on the thread's.
+fn near(address: u64, local: u64) -> bool {
+    if address > local {
+        return address - local < 65536
+    }
+    return local - address < 65536
+}
+
+fn main() {
+    let mut main_ctx = Ctx{ regs: [21]u64{} }
+    let mut work_ctx = Ctx{ regs: [21]u64{} }
+    let mut stack = [4096]u64{}
+    let mut count: u64 = 0
+    let mut a = 1
+    let mut b = 2
+    let mut total = 0
+    unsafe {
+        let mut s = Start{
+            top: (ffi.address(&stack[0]) + 4096 * 8) as u64,
+            entry: worker,
+            switch: ctx_switch,
+            count: &count,
+            back: &main_ctx,
+        }
+        ctx_start(&work_ctx, &s)
+    }
+    for i in 0..rounds {
+        unsafe { ctx_switch(&main_ctx, &work_ctx) }
+        // What main kept across the switch is still what it was.
+        let t = a
+        a = b
+        b = t
+        total += i
+        assert(count == (i as u64 + 1) * 3, f"round {i}: the counter is {count}")
+    }
+    // The call is made where main runs: the stack pointer the function
+    // reads is beside main's locals, and not on the thread's stack.
+    let mut here: u64 = 0
+    let mut sp: u64 = 0
+    unsafe {
+        here = ffi.address(&stack[0]) as u64
+        sp = stack_pointer()
+    }
+    assert(near(sp, here), "stack_pointer was not called on main's stack")
+    println(f"{rounds} switches each way, counter {count}, main total {total}, {a} {b}")
+}

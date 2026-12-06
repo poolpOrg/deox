@@ -334,7 +334,7 @@ fn (f: mut Framer) add(out: mut string, data: string, last: bool) {
     if !f.started { f.header(&out, None) }
     if f.o.content_checksum { f.sum.update(data) }
     if f.m.origin + f.m.hist.len() + data.len() > 0xF0000000 { f.m.forget() }
-    let buf = if f.m.hist.len() == 0 { data.copy() } else { f.m.hist + data }
+    let buf = if f.m.hist.len() == 0 { data } else { f.m.hist + data }
     let n = buf.len()
     let step = block_bytes(f.o.block_size)
     let mut from = f.m.hist.len()

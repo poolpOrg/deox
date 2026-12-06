@@ -445,7 +445,7 @@ fn last_x(e: Error) -> List[float] {
             let status = count(w[k])
             if u64.wrapping_add(hf, hj) != hash_of(w) {
                 let want = if status == 1 { "ok" } else if status == 2 { "notconv" } else { "noprogress" }
-                let xr = match r { Ok(v) => v.x.copy(), Err(_) => List[float].filled(n, 0.0) }
+                let xr = match r { Ok(v) => v.x, Err(_) => List[float].filled(n, 0.0) }
                 loosely(what, kind_of_root(r), want, xr[..], xs[..], 1e-6)
                 continue
             }
@@ -499,7 +499,7 @@ fn last_x(e: Error) -> List[float] {
                 }, x0[..], newton())
             }
             if u64.wrapping_add(hf, hj) != hash_of(w) {
-                let xr = match r { Ok(v) => v.x.copy(), Err(_) => List[float].filled(n, 0.0) }
+                let xr = match r { Ok(v) => v.x, Err(_) => List[float].filled(n, 0.0) }
                 loosely(what, kind_of_root(r), w[k], xr[..], xs[..], 1e-10)
                 continue
             }

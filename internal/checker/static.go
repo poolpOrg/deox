@@ -51,6 +51,7 @@ func (c *Checker) hasStatic(t types.Type, it *types.Interface, m *types.Method) 
 	if fn.Sig == nil {
 		return "", true // its declaration has its own error
 	}
+	c.ensureModes(fn)
 	have := fn.Sig
 	if len(have.TypeParams) != len(n.Args) {
 		return fmt.Sprintf("its function %s has type parameters of its own, and the interface's has none", m.Name), false

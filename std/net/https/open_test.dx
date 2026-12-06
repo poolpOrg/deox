@@ -153,7 +153,7 @@ enum Fail {
 
 fn (f: Fail) message() -> string {
     return match f {
-        Broke(what) => what.copy()
+        Broke(what) => what
         Stopped(e)  => e.message()
     }
 }

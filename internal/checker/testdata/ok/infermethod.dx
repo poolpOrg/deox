@@ -1,0 +1,86 @@
+// A method's modes are read from its body as a function's are (#608
+// step 10): its parameters', its receiver's, and those of a function
+// on a type. Where a type claims an interface, the interface decides
+// for the methods that stand for its own. Each Conn below is closed
+// once, by whoever ends up with it.
+
+struct Conn {
+    id: int
+}
+
+fn (c: own Conn) drop() => println(f"close {c.id}")
+
+struct Holder {
+    c: Conn
+}
+
+// A function on a type that keeps what it is given.
+fn Holder.of(c: Conn) -> Holder => Holder{ c: c }
+
+// A receiver that is only read, and a parameter that is kept.
+fn (h: Holder) replaced(c: Conn) -> Holder => Holder{ c: c }
+
+fn (h: Holder) id() -> int => h.c.id
+
+// A receiver that is kept: the Conn goes into the Holder.
+fn (c: Conn) held() -> Holder => Holder{ c: c }
+
+// Declared before the method whose mode it depends on.
+fn (c: Conn) boxed() -> Holder => c.held()
+
+// Keeps its receiver on the last round, through itself.
+fn (c: Conn) later(n: int) -> Holder {
+    if n > 0 { return c.later(n - 1) }
+    return Holder.of(c)
+}
+
+// An interface that keeps what it is given, and one that lends it.
+interface Sink {
+    fn take(c: own Conn) -> int
+}
+
+interface Meter {
+    fn measure(c: Conn) -> int
+}
+
+// Null claims Sink: its take keeps the Conn, as Sink says, though the
+// body only reads it, and the Conn is closed when take returns.
+struct Null : Sink, Meter {
+    seen: int
+}
+
+fn (n: Null) take(c: Conn) -> int => c.id + n.seen
+
+fn (n: Null) measure(c: Conn) -> int => c.id
+
+// Store has the modes Sink asks for by what its body does, with no
+// claim.
+struct Store {
+    base: int
+}
+
+fn (s: Store) take(c: Conn) -> int {
+    let h = Holder.of(c)
+    return h.id() + s.base
+}
+
+fn drain[S: Sink](s: S, c: own Conn) -> int => s.take(c)
+
+fn main() {
+    let h = Holder.of(Conn{ id: 1 })
+    println(f"{h.id()} {h.id()}")
+    let h2 = h.replaced(Conn{ id: 2 })
+    let h3 = Conn{ id: 3 }.held()
+    let h4 = Conn{ id: 4 }.boxed()
+    let h5 = Conn{ id: 5 }.later(2)
+    let n = Null{ seen: 10 }
+    println(f"take {n.take(Conn{ id: 6 })}")
+    let m = Conn{ id: 7 }
+    println(f"measure {n.measure(m)} {n.measure(m)}")
+    println(f"drain {drain(n, Conn{ id: 8 })}")
+    let s = Store{ base: 100 }
+    println(f"drain {drain(s, Conn{ id: 9 })}")
+    let k: Sink = Null{ seen: 20 }
+    println(f"sink {k.take(Conn{ id: 10 })}")
+    println(f"{h2.id()} {h3.id()} {h4.id()} {h5.id()}")
+}

@@ -557,6 +557,15 @@ The user's answers to the questions this page first left open:
   - `run` replaces what the mount held, and nothing else may change
     the mount's contents while it runs: a patch that does not find its
     node is a panic that says so.
+- **Found by step 7's page, and fixed.** A page whose only task was
+  `ui.run` stopped as soon as it was shown: the loop waited on a queue
+  that the page's callbacks fill, and with no promise pending the
+  program had nothing it could be seen to wait for. The pages of
+  steps 4 to 6 each had a task of their own driving them, so their
+  tests did not see it; examples/todo opened without `?arg=selftest`
+  did stop. The loop now waits on a promise when its queue is empty,
+  which the listeners and the commands resolve, and `TestUIBench`'s
+  page, which has no other task, is the test.
 - **Decided in step 6, for review.**
   - `ui.start(mount, state, first)` takes the first command; `ui.run`
     is `start` with none. An `init` method of `App` was the other

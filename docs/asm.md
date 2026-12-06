@@ -1112,6 +1112,9 @@ As the asm lane, which built both backends' blocks, would write it:
   assembly holds with both compilers on every target, and the function
   is exactly what was written.
 - **The LLVM backend** writes module-level assembly and a declaration.
+  (As built in step 2, it did not need to: an LLVM build has a C unit
+  beside its IR, and the function is emitted there, the same text as
+  under the C backend.)
 - **`sym`** prints the C symbol, and only an exported one has a symbol
   the assembler can see: a deox function is otherwise a `static` C
   function under a name of the compiler's making, with a suffix per
@@ -1173,12 +1176,109 @@ Each step is one pull request, with its tests.
    grammar: `extern "c" fn ... asm { }` and `extern "interrupt" fn`,
    the checks above but `sym` and `const`. Tests: an err file with
    each refusal; the two front ends agree; `deox fmt` prints it.
+
+   *Done.* `FuncDecl.Asm` holds the blocks of a function written
+   `fn ... asm { }`, read by both parsers and printed by both
+   formatters as an `asm` statement's are; the tree-sitter grammar
+   takes it. internal/checker/asmfunc.go holds the declaration to what
+   this section says: the convention stated, `"c"` or `"interrupt"`
+   (an entry has no parameters and no result, and a call of one is
+   refused); a top-level function, not generic, not variadic, without
+   `@inline`, and without `@nopanic` or `@realtime`; one block per
+   architecture and one for the target; no operands; options
+   `noreturn` and `switches` only; a `clobber` of a register C's
+   convention keeps refused unless the block says `switches`, any
+   clobber refused in an entry, and a register the compiled code
+   around a block keeps for itself (`rbx`, `x19`, the stack pointer)
+   nameable here. A `{name}` in a template is refused until step 3
+   gives it `sym` and `const`. In this step neither backend emitted
+   such a function: a program that declared one checked, and a build
+   of it was refused by name, saying to keep the `.S` file for now,
+   rather than built without it; step 2 emits it. Tested by internal/checker/testdata/err/asmfunc.dx,
+   every refusal above; `TestAsmFunc` in internal/parser; the golden
+   pair asmfunc of internal/format, which the comparison of the two
+   formatters reads too; and a case of the grammar's corpus.
 2. **Both backends, amd64 and arm64, `"c"`.** Test: a program that
    runs two contexts on two stacks, each switching to the other a
    thousand times, with every kept register holding a value it checks
    after each switch; natively on amd64, and on arm64 where the
    suite already runs it. The C compilers for `386` and 32-bit Arm
    exist only in CI, so those two are tested there (step 5).
+
+   *Done*, with one finding that changes where the test runs. A
+   function written in assembly under `"c"` is emitted for amd64 and
+   arm64 (internal/cgen/asmfunc.go): a top-level `__asm__` in the C
+   unit of its package, the symbol's directives, its label and the
+   target block's template line for line, and nothing else. The unit
+   carries the mark that makes the build pass `-masm=intel` on x86,
+   without which the assembler refuses the template. A build with the
+   LLVM backend has a C unit beside its IR, and the function goes
+   there too, so both backends emit the same text and no module-level
+   assembly was needed. Callers reach it by the prototype an
+   `extern "c"` declaration gives. An interrupt entry, and a `"c"`
+   function built for another architecture, are still refused by
+   name.
+
+   **The finding: a context switch belongs to a freestanding
+   program.** Under the hosted runtime deox code runs on tasks'
+   stacks that the scheduler manages, and a call of any `extern "c"`
+   function is made through the runtime, on the system stack, as a
+   call into C is. A function that swaps stacks underneath that is
+   swapping the wrong one: the first version of the test, hosted,
+   stopped after one switch. In a freestanding build
+   (docs/freestanding.md) the call is a plain call and the stack is
+   the program's own, which is the setting #963 is about, a kernel's
+   switch. So the test is freestanding, built for `none/amd64` and
+   `none/arm64`. Whether a function written in assembly should be
+   called directly under the hosted runtime too, as the program's own
+   leaf code and not as C, was put to the user, whose answer is
+   below.
+
+   Tested by cmd/deox/testdata/freestanding/switch.dx in
+   `TestFreestanding`, under both backends, natively on amd64 and
+   under user-mode QEMU on arm64: main and a worker on a stack of its
+   own switch to each other a thousand times, the worker summing as
+   it goes and main checking after every switch that the worker ran
+   once more and that what it kept in its own locals is what it left;
+   it prints the counts and the sums. The registers are not set and
+   read one by one, as the plan said: the program's own locals, which
+   the compilers keep in those registers and on the two stacks, are
+   what would be wrong if the switch lost one. A subtest holds the two
+   refusals.
+
+   **Decided: direct calls** (the user, 2026-12-06: "Direct calls").
+   A call of a function written in assembly is a plain call under the
+   hosted runtime too, made where the caller runs, on its task's
+   stack: the function is the program's own code and not C. Its
+   author answers for the stack it uses, which is a task's and not
+   the thread's, and for not blocking the thread, as for everything
+   else an `unsafe` block claims. A leaf that reads a register no
+   longer pays for a change of stacks, and a context switch leaves
+   from the stack it will come back to. A call through a pointer, the
+   function used as a value of its `extern "c" fn` type, is still a
+   call through a C pointer, on the thread's stack: the pointer does
+   not say what it points at.
+
+   *Done*, in both backends, which share the C that makes the call
+   (`asmDirectCall` in internal/cgen/asmfunc.go). Tested by
+   cmd/deox/testdata/asmswitch.dx in `TestAsmFuncSwitch`, the hosted
+   version of the program above, natively on amd64 and arm64 under
+   both backends: main, on its task's stack, and a second context on
+   a stack of its own switch to each other a thousand times, main
+   checking after every switch a counter the other context adds to
+   and its own locals. The second context is written in assembly as
+   well, and calls the switch through a register: compiled deox code
+   checks its stack against its task's, and that stack is no task's.
+   Two contexts in assembly would switch correctly from the thread's
+   stack as well, so the program also asks a function written in
+   assembly for the stack pointer and asserts that it is beside
+   main's locals: with the call made as a call into C that assertion
+   fails.
+
+   **A session of `deox repl` refuses a function written in
+   assembly**, by name, where it is declared, and goes on without it:
+   each input is a unit of its own, and each would define the
+   function again. `TestRepl` holds it.
 3. **`sym` and `const`.** Test: an entry that calls its handler by
    `sym`; a `sym` of a function without a C symbol refused; a `const`
    that is not a constant refused. If choice 3's second half is

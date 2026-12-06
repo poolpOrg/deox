@@ -83,8 +83,8 @@ pub fn (e: Error) message() -> string {
     return match e {
         Lengths(what, xs, ys)        => f"plot.{what}: xs has {xs} values and ys has {ys}: a {what} needs one y for each x"
         LogAxis(axis, series, index) => f"plot.Chart.{axis}_log: series \"{series}\" has a value at or below 0 at index {index}, which a log axis cannot show; drop the values at or below zero, or keep the axis linear"
-        Empty(why)                   => why.copy()
-        Invalid(why)                 => why.copy()
+        Empty(why)                   => why
+        Invalid(why)                 => why
         Extension(path)              => f"plot.Chart.write: {path}: plot writes .svg and .png"
         Write(path, why)             => f"plot.Chart.write: {path}: {why}"
     }

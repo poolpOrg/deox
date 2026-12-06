@@ -17,6 +17,8 @@ var hostedStd = []string{
 	"crypto/tls", "crypto/x509", "database/sql", "database/sqlite", "flag", "gpu",
 	"log", "net", "net/http", "net/http2", "net/http3", "net/https", "net/websocket", "net/wss", "os",
 	"os/process", "os/pty", "os/term", "runtime", "runtime/sim", "sync", "task",
+	// It reads and writes files, and takes a tape of tensor/grad.
+	"tensor/checkpoint",
 	// Its storage is std/gpu's.
 	"tensor/device",
 	// Its tapes take their identities from a sync.AtomicInt.
@@ -34,7 +36,7 @@ func TestStdSortsForNone(t *testing.T) {
 	wasiStd := []string{}
 	for _, p := range hostedStd {
 		switch p {
-		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/grad":
+		case "context", "flag", "log", "os", "crypto/rand", "sync", "task", "tensor/checkpoint", "tensor/grad":
 		default:
 			wasiStd = append(wasiStd, p)
 		}

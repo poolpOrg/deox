@@ -26,6 +26,9 @@ func (e *Error) Error() string { return e.Msg }
 
 // Gen holds the state of one generation.
 type Gen struct {
+	// cpuHelpers are the @inline functions a wide @cpu function
+	// reaches (cpuHelper), nil until first asked.
+	cpuHelpers map[*types.Func]bool
 	// fxPre is a statement the next effects entry (entryC) runs before
 	// its frame is entered: a builtin's copy of a shared buffer.
 	fxPre string
@@ -383,6 +386,19 @@ func newGen(info *checker.Info) *Gen {
 	if bits := info.Target.SizeBits(); bits != 64 {
 		g.errs = append(g.errs, fmt.Sprintf("cannot generate code for %s: the code generators assume a 64-bit size, and this target has %d", info.Target, bits))
 	}
+	// A function written in assembly is emitted for C's convention on
+	// amd64 and arm64 (asmfunc.go). What is not emitted yet, an
+	// interrupt entry, another architecture, is refused here by name
+	// rather than left out of the program.
+	for _, p := range info.Packages {
+		for _, d := range info.Decls[p] {
+			if fd, ok := d.Decl.(*ast.FuncDecl); ok && fd.Asm != nil {
+				if why := g.asmFuncRefusal(fd); why != "" {
+					g.errs = append(g.errs, why)
+				}
+			}
+		}
+	}
 	return g
 }
 
@@ -496,6 +512,7 @@ func (g *Gen) writeUnit(out *strings.Builder) {
 	out.WriteString("\n")
 	out.WriteString(g.protos.String())
 	out.WriteString("\n")
+	out.WriteString(g.asmFuncs())
 	out.WriteString(g.funcs.String())
 	out.WriteString(g.debugData())
 }
@@ -2406,6 +2423,12 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		return "__attribute__((noinline)) "
 	case inst.fn == nil:
 		return ""
+	case inst.fn.Builtin && (strings.HasPrefix(inst.name, "dxf_Simd_") || strings.HasPrefix(inst.name, "dxf_Mask_")):
+		// A lane operation is its caller's code at every level: out of
+		// line it is compiled without the caller's @cpu features, and
+		// in a kernel on the wide registers its SSE instructions would
+		// run between the 256-bit ones (#971).
+		return "DX_INLINE_KERNEL "
 	case fnAttr(inst.fn, "cold"):
 		return "__attribute__((cold, noinline)) "
 	case fnAttr(inst.fn, "noinline"):
@@ -2414,6 +2437,8 @@ func (g *Gen) inlineAttrC(inst *fnInst) string {
 		return ""
 	case fnAttr(inst.fn, "inline") && g.recursive(inst.fn):
 		return "inline "
+	case fnAttr(inst.fn, "inline") && g.cpuHelper(inst.fn):
+		return "DX_INLINE_KERNEL "
 	case fnAttr(inst.fn, "inline"):
 		return "DX_INLINE "
 	}

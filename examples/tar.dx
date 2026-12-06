@@ -36,7 +36,7 @@ fn (e: TarError) message() -> string {
     return match e {
         Io(err)  => err.message()
         Tar(err) => err.message()
-        Bad(msg) => msg.copy()
+        Bad(msg) => msg
     }
 }
 

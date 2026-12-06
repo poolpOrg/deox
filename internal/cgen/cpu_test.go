@@ -94,7 +94,7 @@ func TestCpuEntry(t *testing.T) {
 }
 
 fn main() {
-    print(f"{four()}")
+    println(f"{four()}")
 }
 `
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "entry_"+host.Arch+".dx", []byte(src))
@@ -196,5 +196,57 @@ func TestCpuZeroUpper(t *testing.T) {
 	}
 	if strings.Contains(unit("sha512", target.Target{OS: "linux", Arch: "arm64"}), "DX_CPU_ZEROUPPER;") {
 		t.Errorf("arm64's kernels zero upper halves they do not have")
+	}
+}
+
+// TestCpuHelpersInlined: what a kernel on the wide registers calls is
+// its own code at every level, not only where the C compiler
+// optimises (#971): the lane operations of Simd and Mask, and the
+// @inline helpers the kernel reaches, are DX_INLINE_KERNEL, which is
+// always_inline. Out of line each is compiled without AVX, and its SSE
+// instructions would run between the kernel's 256-bit ones. An @inline
+// function no kernel reaches keeps DX_INLINE, a hint at -O0.
+func TestCpuHelpersInlined(t *testing.T) {
+	dir, err := filepath.Abs("../../std/crypto/mldsa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := func(tg target.Target) string {
+		info, errs := checker.CheckDir(checker.Config{StdRoot: "../../std", Target: tg, Test: true}, dir)
+		if len(errs) > 0 {
+			t.Fatalf("check for %s: %v", tg, errs[0])
+		}
+		c, err := GenerateTests(info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	header := func(c, name string) string {
+		// Its prototype, whatever the package's prefix in a test
+		// unit: the definitions are its variants' (_np, _sb).
+		return regexp.MustCompile(`(?m)^static [^\n;]*` + regexp.QuoteMeta(name) + `\([^\n;]*\);$`).FindString(c)
+	}
+	c := unit(target.Target{OS: "linux", Arch: "amd64"})
+	for _, name := range []string{"dxf_Simd_wrapping_add__Secret_u64_4", "dxf_Simd_splat__u64_4", "_f_vadd", "_f_lanes_reduce_once"} {
+		h := header(c, name)
+		if h == "" {
+			t.Errorf("no %s in mldsa's C", name)
+			continue
+		}
+		if !strings.Contains(h, "DX_INLINE_KERNEL ") {
+			t.Errorf("%s is not DX_INLINE_KERNEL: %s", name, h)
+		}
+	}
+	// ntt_lanes is @inline and calls a kernel, which does not make it
+	// one's helper.
+	if h := header(c, "_f_ntt_lanes"); h == "" || strings.Contains(h, "DX_INLINE_KERNEL") || !strings.Contains(h, "DX_INLINE ") {
+		t.Errorf("ntt_lanes: %q, want DX_INLINE", h)
+	}
+	// arm64 has no wide registers: its helpers keep the hint, and the
+	// lane operations are inlined there as everywhere.
+	a := unit(target.Target{OS: "linux", Arch: "arm64"})
+	if h := header(a, "_f_vadd"); h == "" || strings.Contains(h, "DX_INLINE_KERNEL") {
+		t.Errorf("arm64's vadd: %q, want DX_INLINE", h)
 	}
 }

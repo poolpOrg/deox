@@ -703,7 +703,11 @@ fn (p: mut Parser) parse_func(pos: Pos, attrs: List[Attr], pub_: bool, in_interf
         d.from = p.expect_ident()?
     }
     if p.got(Kind.Where) { d.where_ = p.parse_where()? }
-    if p.is(Kind.Lbrace) {
+    if p.is(Kind.Asm) {
+        // extern "c" fn f(...) asm { amd64 { ... } }: a whole function
+        // in assembly. What may precede it is the checker's to say.
+        d.asm_ = Some(ref p.parse_asm()?)
+    } else if p.is(Kind.Lbrace) {
         if d.extern_.len() > 0 { p.error_here("extern function cannot have a body") }
         d.body = Some(ref p.parse_block()?)
     } else if p.is(Kind.Fatarrow) {

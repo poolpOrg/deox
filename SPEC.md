@@ -70,9 +70,14 @@ captures, and a `for` walks its collection as it was when it began
 temporary or from a block is a copy from the start. `.copy()` and `own`
 are gone from the standard library, the examples and the tools where
 the type is a value (step 9d). What remains: the checker still accepts
-both on a value, until step 9e refuses them, and `own` is still written
-for a resource a function keeps, and on methods, until step 10 infers
-it.
+both on a value, until step 9e refuses them. Step 10 is under way: the
+mode of a resource is inferred from the body, as §2.9 says, where none
+is written, for a function's parameter, a method's and its receiver;
+an interface that a type claims decides for the methods that stand for
+its own. `own` is still written on a closure's parameter, for a
+function value, for a parameter of a type parameter's type and in the
+methods the language calls by name, and still accepted everywhere,
+until the step's later parts.
 
 ### 2.1 Values, resources and shared objects
 
@@ -2017,15 +2022,9 @@ nothing is buffered. `print(s)` writes `s` alone, so that two calls
 write on one line. `eprintln(s)` and `eprint(s)` are the same pair for
 standard error.
 
-Implementation status: `print` and `eprint` still add the newline, as
-they did before `println` and `eprintln` existed, so that the programs
-written with them keep their output while they move to the new names
-(#899). They stop when the programs have. New code writes `println`
-and `eprintln` for a line.
-
 `println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
-call of its `write`, with `s` and the newline as one string for
-`println`. The destination is anything with a method `write(data:
+call of its `write`: with `s` and the newline as one string for
+`println`, with `s` alone for `print`. The destination is anything with a method `write(data:
 string)` that returns a `Result`, which is what an `io.Writer` has:
 `os.stderr()` and `os.stdout()`, a file, a socket, a buffer, a type of
 the program's own.
@@ -3250,6 +3249,7 @@ with the first sentence of its documentation:
 - `sync`: Shared state between tasks: a lock around a value, an atomic integer, a wait group, and a Once.
 - `task`: Task scopes: tasks that end before the block that started them (docs/scopes.md).
 - `tensor`: Dense n-dimensional arrays of numbers: Tensor[T], with the element type in the type and the shape a value.
+- `tensor/checkpoint`: Checkpoints: named tensors and a few strings in one file, written and read back bit for bit (docs/tensors.md, step 23).
 - `tensor/device`: Tensors on a GPU (docs/tensors.md, "On a device"): a device.Tensor[T] is a shape and a gpu.Buffer[T] on one device, row-major and contiguous as a tensor.Tensor[T] is on the host.
 - `tensor/grad`: Reverse-mode gradients over std/tensor, on a tape (docs/tensors.md, "Gradients").
 - `time`: Clocks, durations, sleeping, timers that deliver on channels, calendar dates with their RFC 3339 text, and days with no time of day (day.dx).

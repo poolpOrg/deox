@@ -428,7 +428,7 @@ fn (e: Expr) receiver() -> string {
 /// names, its alias, or "literal".
 pub fn (e: Expr) output_name() -> string {
     return match e.n {
-        Col(name)             => name.copy()
+        Col(name)             => name
         Const(_)              => "literal"
         Bin(_, a, _)          => a.output_name()
         Neg(a)                => a.output_name()
@@ -443,7 +443,7 @@ pub fn (e: Expr) output_name() -> string {
         RoundDec(a, _, _)     => a.output_name()
         DivDec(a, _, _, _)    => a.output_name()
         Cond(_, a, _)         => a.output_name()
-        Alias(_, name)        => name.copy()
+        Alias(_, name)        => name
         Aggregate(_, a)       => a.output_name()
         MeanDec(a, _, _)      => a.output_name()
         Statistic(_, a, _, _) => a.output_name()

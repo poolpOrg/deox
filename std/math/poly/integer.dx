@@ -24,7 +24,7 @@ pub fn primitive_part(p: Poly[bigint.Int]) -> Poly[bigint.Int] {
 }
 
 fn positive_lead(p: Poly[bigint.Int]) -> Poly[bigint.Int] {
-    return if p.lead().sign() < 0 { p.neg() } else { p.copy() }
+    return if p.lead().sign() < 0 { p.neg() } else { p }
 }
 
 /// The greatest common divisor of a and b over the integers, its

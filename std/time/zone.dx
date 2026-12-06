@@ -483,7 +483,7 @@ pub fn (z: Zone) offset_at(secs: int) -> int {
 /// `+0545`.
 pub fn (z: Zone) abbrev_at(secs: int) -> string {
     return match z.served(secs) {
-        Type(i) => z.types[i].abbrev.copy()
+        Type(i) => z.types[i].abbrev
         RuleStd => z.rule_abbrev(false)
         RuleDst => z.rule_abbrev(true)
     }

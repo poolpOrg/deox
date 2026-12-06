@@ -701,7 +701,7 @@ fn (d: mut QDecoder) on_encoder(data: string) -> Result[(), string] {
 // None if it is not whole yet.
 fn (d: mut QDecoder) instruction() -> Result[int?, string] {
     let b = d.pending[0]
-    let p = d.pending.copy()
+    let p = d.pending
     if b & 0x80 != 0 {
         // Insert with Name Reference.
         let (idx, a) = match read_int(p, 0, 6) {
@@ -717,10 +717,10 @@ fn (d: mut QDecoder) instruction() -> Result[int?, string] {
         }
         let name = if b & 0x40 != 0 {
             if idx >= 99 { return Err(f"static table index {idx}, past 98") }
-            static_names[idx as int].copy()
+            static_names[idx as int]
         } else {
             match d.table.relative(idx) {
-                Some(e) => e.name.copy()
+                Some(e) => e.name
                 None    => return Err(f"relative index {idx} past the dynamic table")
             }
         }

@@ -421,7 +421,7 @@ fn cut_length(s: string) -> int {
 /// ends.
 pub fn (z: mut Normalizer) write(piece: string) -> string {
     let mut out = ""
-    let text = if z.cut.len() > 0 { z.cut + piece } else { piece.copy() }
+    let text = if z.cut.len() > 0 { z.cut + piece } else { piece }
     let keep = cut_length(text)
     let whole = text.len() - keep
     z.cut = text[whole..]

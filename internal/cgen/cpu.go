@@ -102,6 +102,53 @@ func (g *Gen) cpuBody(inst *fnInst, header, text string) string {
 	return fmt.Sprintf("#if %s\n%s#else\n%s {\n\tdx_panic_cstr(%s);\n}\n#endif\n\n", cond, text, header, cString(msg))
 }
 
+// cpuHelper reports whether fn is an @inline function that a wide
+// @cpu function of amd64 reaches, through calls of such functions: a
+// kernel's helper, written without @cpu so that the portable path
+// calls it too. It is inlined at every level (DX_INLINE_KERNEL), where
+// @inline is a hint in a build that is not optimised: out of line it
+// is compiled without AVX, and its SSE instructions run between the
+// kernel's 256-bit ones, with their upper halves dirty, which on
+// Intel's CPUs made ML-DSA's kernels six times slower than the
+// portable code (#971).
+func (g *Gen) cpuHelper(fn *types.Func) bool {
+	if g.cpuHelpers == nil {
+		g.cpuHelpers = map[*types.Func]bool{}
+		if g.info.Target.Resolve().Arch == "amd64" {
+			var reach func(f *types.Func)
+			reach = func(f *types.Func) {
+				if f == nil || f.Decl == nil || f.Decl.Body == nil {
+					return
+				}
+				walkNodes(f.Decl.Body, func(n any) {
+					c, ok := n.(*ast.CallExpr)
+					if !ok {
+						return
+					}
+					ci := g.info.Calls[c]
+					if ci == nil || ci.Fn == nil || g.cpuHelpers[ci.Fn] || g.cpuFeatures(ci.Fn) != 0 {
+						return
+					}
+					if fnAttr(ci.Fn, "inline") && !g.recursive(ci.Fn) {
+						g.cpuHelpers[ci.Fn] = true
+						reach(ci.Fn)
+					}
+				})
+			}
+			for f, mask := range g.info.CpuFeatures {
+				wide := false
+				for _, n := range checker.CpuNames(mask) {
+					wide = wide || slices.Contains(cpuWide, n)
+				}
+				if wide {
+					reach(f)
+				}
+			}
+		}
+	}
+	return g.cpuHelpers[fn]
+}
+
 // cpuWide are amd64's features whose kernels use the ymm or zmm
 // registers.
 var cpuWide = []string{"avx2", "avx512", "vaes", "vclmul", "sha512"}

@@ -35,6 +35,9 @@ type Error struct {
 	// needs are the markers a type parameter whose bounds are being
 	// inferred lacked for the check that failed (infer.go).
 	needs *needs
+	// keeps is the parameter the body would keep, when the check
+	// failed because it is still a borrow (modes.go).
+	keeps *keep
 }
 
 func (e *Error) Error() string {
@@ -164,6 +167,7 @@ type Checker struct {
 	// recvLearned where a method's body asks what it was inferred to
 	// need of its receiver type's parameters.
 	infer       inferState
+	modes       modeState
 	recvLearned map[*types.Func]map[string]*boundOrigin
 	// catchAlls are the bindings that are a whole match arm's pattern
 	// while their arms are checked, each true once it is read
@@ -280,6 +284,7 @@ type Checker struct {
 
 // pkg is a package during checking.
 type pkg struct {
+	bodies          bool             // its declarations are resolved: a body may be checked (modes.go)
 	deferredImports []deferredImport // a test build's test-file imports, loaded after pass 3
 	*types.Package
 	files  []*ast.File
@@ -831,6 +836,7 @@ func (c *Checker) checkPackage(p *pkg) {
 	// The bounds of the non-pub generic functions are inferred from
 	// their bodies, which a call checks first (infer.go).
 	c.collectInferred(p)
+	p.bodies = true
 	// Pass 4: package-level values, but those a length's const has
 	// checked already (evallen.go).
 	for _, vd := range p.values {
@@ -842,13 +848,20 @@ func (c *Checker) checkPackage(p *pkg) {
 		c.checkValuePlacement(vd)
 	}
 	c.checkTraps(p)
-	// Pass 5: bodies.
-	for _, fd := range p.funcs {
-		c.file = fd.file
-		if !fd.checked {
-			fd.checked, fd.checking = true, true
-			c.checkBody(p, fd)
-			fd.checking = false
+	// Pass 5: bodies. A body checked again for what it learned (its
+	// bounds, its modes) undoes the bodies it had reached, which are
+	// checked again when reached; one that is not reached again is
+	// checked here, so the pass runs until none is left.
+	for again := true; again; {
+		again = false
+		for _, fd := range p.funcs {
+			c.file = fd.file
+			if !fd.checked {
+				fd.checked, fd.checking = true, true
+				c.checkBody(p, fd)
+				fd.checking = false
+				again = true
+			}
 		}
 	}
 	c.checkRecursive()
@@ -2563,6 +2576,8 @@ func (c *Checker) lookupMethod(t types.Type, name string) *methodRef {
 					// and the error that follows says why.
 					return nil
 				}
+				// Its body says its modes, which whoever asks reads.
+				c.ensureModes(f)
 				return &methodRef{fn: f, sig: x.MethodSig(f), derefs: derefs}
 			}
 			if it, ok := x.Underlying().(*types.Interface); ok {
@@ -2791,6 +2806,7 @@ func (c *Checker) checkClaims(p *pkg, sd *ast.StructDecl) {
 			c.errorf(claim.Pos(), "%s is not an interface", it)
 			continue
 		}
+		c.claimModes(n, in.Underlying().(*types.Interface))
 		if missing, ok := c.implements(self, in); !ok {
 			c.errorf(claim.Pos(), "%s claims to implement %s but %s", sd.Name, in, missing)
 		}

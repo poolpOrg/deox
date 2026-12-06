@@ -51,7 +51,7 @@ pub fn det_bareiss(a: Matrix[bigint.Int]) -> bigint.Int {
     square(a, "det_bareiss", "a determinant")
     let n = a.nr
     if n == 0 { return bigint.one() }
-    let mut m = a.es.copy()
+    let mut m = a.es
     let mut sign = false
     let mut prev = bigint.one()
     for k in 0..n - 1 {
@@ -69,9 +69,9 @@ pub fn det_bareiss(a: Matrix[bigint.Int]) -> bigint.Int {
                 m[i * n + j] = v.div_trunc(prev)
             }
         }
-        prev = m[k * n + k].copy()
+        prev = m[k * n + k]
     }
-    let d = m[n * n - 1].copy()
+    let d = m[n * n - 1]
     return if sign { d.neg() } else { d }
 }
 

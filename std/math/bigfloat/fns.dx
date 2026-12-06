@@ -135,8 +135,8 @@ fn iv_sqr(x: Iv, w: int) -> Iv {
 // below 1, and the rest bounded by the last term.
 fn trig_series(r: Iv, cosine: bool, w: int) -> Iv {
     let r2 = iv_neg(iv_sqr(r, w))
-    let mut t = if cosine { iv(wi(1)) } else { r.copy() }
-    let mut sum = t.copy()
+    let mut t = if cosine { iv(wi(1)) } else { r }
+    let mut sum = t
     let mut i: int = 0
     loop {
         let st = w_top(iv_mag(sum))
