@@ -1,10 +1,10 @@
 # A course with graded exercises: a design sketch
 
-Status: being built. Steps 1 to 5 are done: docs/course/ holds the
+Status: being built. Steps 1 to 6 are done: docs/course/ holds the
 course's README and its twelve chapters with forty-five exercises,
 which internal/tutorial checks, `deox web -test` runs a package's
-tests in a page, and the playground opens an exercise and runs its
-tests. Steps 6 and 7 are left: grading a class, and the site's line.
+tests in a page, the playground opens an exercise and runs its tests,
+and `deox test -json` grades a class. Step 7 is left: the site's line.
 The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with `deox test`, each opening in the playground, all of it kept
@@ -297,6 +297,27 @@ Each step stands alone, with its own test.
    internal/testrun holds the JSON of a passing, a failing and a
    panicking test to a golden file, and cmd/deox runs the README's
    command on two answers, one right and one wrong.
+
+   *Done.* `deox test -json DIR` writes one object a line in place of
+   the report (SPEC.md, "Tests"): one a test, `Action`, `Package`,
+   `Test`, `Elapsed` in seconds and, when it failed, `Output`; then one
+   for the package, with no `Test`, which holds the compiler's errors
+   when the package does not build. The names are `go test -json`'s.
+   `deox test -json DIR/...` writes each package's objects after the
+   last one's. The objects are read from the report's own lines by a
+   writer, internal/testrun's `JSONWriter`, so that every way the
+   tests are run (a process a test, a fuzz function's corpus, the
+   simulator, wasmtime, a device) reports the same; the cost is that
+   the two formats change together. docs/course/README.md has
+   "Grading a class": how to lay a class's answers out, the line a
+   student that `deox test answers/...` already writes, and the JSON.
+   TestJSON holds the objects of a passing, a failing and a panicking
+   test to testdata/json.golden, times and backtraces aside, and
+   TestJSONLines reads the report's other shapes. TestGradeAClass, in
+   cmd/deox, runs the page's command on three answers to the first
+   exercise, the solution, one wrong for two tests of three, and one
+   that does not compile, and checks each student's count and that
+   nothing but objects is written.
 
 7. **The site.** The persona page's teacher "Not yet" loses graded
    exercises, and a claim links the course. Test: htdocs/check.py and
