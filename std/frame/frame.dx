@@ -12,7 +12,7 @@
 //   }
 //
 //   let f = frame.from_rows[Trade](trades)?
-//   print(f"{f.pick(["account", "price"])?.head(5)}")
+//   println(f"{f.pick(["account", "price"])?.head(5)}")
 //   let back = f.rows[Trade]()?
 //
 // A column holds one of six types, Type's variants: I64, F64, Bool,
