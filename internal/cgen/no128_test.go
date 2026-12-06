@@ -118,40 +118,40 @@ fn pick(n: i128) -> string {
 fn main() {
     let mut total: i128 = 0
     for i in (-3 as i128)..(4 as i128) { total += i * i }
-    print(f"{total} {pick(0)} {pick(-5)} {pick(9)}")
+    println(f"{total} {pick(0)} {pick(-5)} {pick(9)}")
     let mut xs = [i128][]
     xs.push(170141183460469231731687303715884105727)
     xs.push(-170141183460469231731687303715884105728)
     xs.push(42)
     xs.sort(fn(a, b) => a < b)
-    print(f"{xs[0]} {xs[1]} {xs[2]} {xs.contains(42)}")
+    println(f"{xs[0]} {xs[1]} {xs[2]} {xs.contains(42)}")
     let mut m = [u128, string]{}
     m[340282366920938463463374607431768211455] = "max"
     m[18446744073709551616] = "2^64"
-    print(f"{m[18446744073709551616]} {m.len()} {m.contains(1)}")
+    println(f"{m[18446744073709551616]} {m.len()} {m.contains(1)}")
     let p = Pair{ a: -1, b: 1 << 100 }
     let q = Pair{ a: -1, b: 1 << 100 }
-    print(f"{p.a} {p.b} {p.a == q.a && p.b == q.b}")
+    println(f"{p.a} {p.b} {p.a == q.a && p.b == q.b}")
     let big: u128 = 1 << 127
     let up: u128 = (1 << 64) + (1 << 11) + 1
     let tie: u128 = (1 << 64) + (1 << 11)
     let neg: i128 = -((1 << 100) + 1)
     let f: f64 = 1e30
     let g: f64 = -2.5e20
-    print(f"{big as f64 == 170141183460469231731687303715884105728.0} {(big - 1) as f32 == 1.7014118346046923e38} {up as f64 == 18446744073709555712.0} {tie as f64 == 18446744073709551616.0}")
-    print(f"{neg as f64 == -1267650600228229401496703205376.0} {neg as f32 == -1.2676506e30} {(f as i128) as f64 == 1e30} {(g as i128)} {(g as i128) as f32 == -2.5e20}")
+    println(f"{big as f64 == 170141183460469231731687303715884105728.0} {(big - 1) as f32 == 1.7014118346046923e38} {up as f64 == 18446744073709555712.0} {tie as f64 == 18446744073709551616.0}")
+    println(f"{neg as f64 == -1267650600228229401496703205376.0} {neg as f32 == -1.2676506e30} {(f as i128) as f64 == 1e30} {(g as i128)} {(g as i128) as f32 == -2.5e20}")
     let h: i128 = 3
-    print(f"{-h} {h % -2} {-h / 2} {h * h * h}")
+    println(f"{-h} {h % -2} {-h / 2} {h * h * h}")
     let mut z: u128 = 0
     z |= 1 << 64
     z ^= 3
     z &= ~(1 as u128)
     z <<= 1
     z >>= 2
-    print(f"{z}")
-    print(f"{i128.max} {u128.max} {i128.min}")
+    println(f"{z}")
+    println(f"{i128.max} {u128.max} {i128.min}")
     let parsed = strings.parse_int("12") or 0
-    print(f"{parsed as i128 * 10}")
+    println(f"{parsed as i128 * 10}")
 }
 `
 

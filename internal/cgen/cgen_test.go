@@ -861,7 +861,7 @@ func TestPrograms(t *testing.T) {
 			file:    "md.dx",
 			dir:     "../../examples",
 			args:    []string{"selftest"},
-			wantOut: "<h1>md, a <em>small</em> converter</h1>\n<p>A paragraph that runs over two lines, with <code>a &lt; b</code> in code, <strong>strong <em>and nested</em> text</strong> and a <a href=\"https://example.org/?a=1&amp;b=2\">link</a>.</p>\n<h2>Lists</h2>\n<ul>\n<li>one</li>\n<li>two with <strong>weight</strong></li>\n<li>three</li>\n</ul>\n<ol>\n<li>first</li>\n<li>second</li>\n</ol>\n<blockquote>quoted &amp; escaped, on two lines</blockquote>\n<pre><code class=\"language-dx\">fn main() { print(&quot;&lt;hi&gt;&quot;) }\n</code></pre>\n<hr>\n<p>*Escaped* stars stay, as does one * alone and a [broken link(. ####### seven hashes is a paragraph</p>\n\n",
+			wantOut: "<h1>md, a <em>small</em> converter</h1>\n<p>A paragraph that runs over two lines, with <code>a &lt; b</code> in code, <strong>strong <em>and nested</em> text</strong> and a <a href=\"https://example.org/?a=1&amp;b=2\">link</a>.</p>\n<h2>Lists</h2>\n<ul>\n<li>one</li>\n<li>two with <strong>weight</strong></li>\n<li>three</li>\n</ul>\n<ol>\n<li>first</li>\n<li>second</li>\n</ol>\n<blockquote>quoted &amp; escaped, on two lines</blockquote>\n<pre><code class=\"language-dx\">fn main() { println(&quot;&lt;hi&gt;&quot;) }\n</code></pre>\n<hr>\n<p>*Escaped* stars stay, as does one * alone and a [broken link(. ####### seven hashes is a paragraph</p>\n\n",
 		},
 		{
 			file:    "maze.dx",

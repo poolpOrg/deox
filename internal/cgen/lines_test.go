@@ -117,7 +117,7 @@ func TestDebugLineOfStatement(t *testing.T) {
 	src := "fn main() {\n" + // 1
 		"    let n = 2\n" + // 2
 		"    let s = f\"n={n}\"\n" + // 3: several lines of C
-		"    print(s)\n" + // 4
+		"    println(s)\n" + // 4
 		"}\n"
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "lines.dx", []byte(src))
 	if len(errs) > 0 {

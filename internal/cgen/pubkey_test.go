@@ -351,7 +351,7 @@ func TestLibcryptoLinkedOnlyWhenImported(t *testing.T) {
 		for _, name := range imports {
 			fmt.Fprintf(&src, "import %q\n", name)
 		}
-		src.WriteString("\nfn main() {\n    print(\"ok\")\n}\n")
+		src.WriteString("\nfn main() {\n    println(\"ok\")\n}\n")
 		info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "links.dx", []byte(src.String()))
 		// An import nothing uses is an error of its own; the links are
 		// known all the same.

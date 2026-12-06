@@ -121,7 +121,7 @@ func TestLLVMDebugMetadata(t *testing.T) {
 		}
 	}
 	// Statements of show and of main, each on its own line.
-	for _, stmt := range []string{"let text = n.name()", "return text", "xs.push(1)", "print(show(Point{ x: 1, y: 2 }))", "fn show(n: Named) -> string {"} {
+	for _, stmt := range []string{"let text = n.name()", "return text", "xs.push(1)", "println(show(Point{ x: 1, y: 2 }))", "fn show(n: Named) -> string {"} {
 		at := strings.Index(debugProgram, stmt)
 		if at < 0 {
 			t.Fatalf("the program has no %q", stmt)

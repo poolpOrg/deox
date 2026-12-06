@@ -149,17 +149,17 @@ func TestSimdTraps(t *testing.T) {
 	cases := []struct {
 		name, body, panic string
 	}{
-		{"add", "let a = [2147483647, 0, 0, 0] as Simd[i32, 4]\n    print(f\"{a + Simd[i32, 4].splat(1)}\")", "integer overflow in +"},
-		{"sub", "let a = Simd[u16, 8].splat(1)\n    print(f\"{a - Simd[u16, 8].splat(2)}\")", "integer overflow in -"},
-		{"mul", "let a = Simd[i8, 16].splat(16)\n    print(f\"{a * a}\")", "integer overflow in *"},
-		{"neg", "let a = [0, -9223372036854775807 - 1] as Simd[i64, 2]\n    print(f\"{-a}\")", "integer overflow in -"},
-		{"shift", "let a = Simd[u32, 4].splat(1)\n    let n = 32\n    print(f\"{a << n}\")", "shift count out of range"},
-		{"lane", "let a = Simd[f64, 2].splat(1.0)\n    let i: int = 2\n    print(f\"{a[i]}\")", "index out of range"},
-		{"load", "let xs = List.filled(7, 1 as u8)\n    print(f\"{Simd[u8, 4].load(xs[..], 4)}\")", "index out of range"},
-		{"load-wrap", "let xs = List.filled(7, 1 as u8)\n    let i = int.wrapping_sub(0, 1)\n    print(f\"{Simd[u8, 4].load(xs[..], i)}\")", "index out of range"},
-		{"abs", "let a = [-32768, 1] as Simd[i16, 2]\n    print(f\"{a.abs()}\")", "integer overflow in -"},
-		{"sum", "let a = Simd[i8, 4].splat(-60)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
-		{"sum-unsigned", "let a = Simd[u64, 2].splat(9223372036854775808)\n    print(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
+		{"add", "let a = [2147483647, 0, 0, 0] as Simd[i32, 4]\n    println(f\"{a + Simd[i32, 4].splat(1)}\")", "integer overflow in +"},
+		{"sub", "let a = Simd[u16, 8].splat(1)\n    println(f\"{a - Simd[u16, 8].splat(2)}\")", "integer overflow in -"},
+		{"mul", "let a = Simd[i8, 16].splat(16)\n    println(f\"{a * a}\")", "integer overflow in *"},
+		{"neg", "let a = [0, -9223372036854775807 - 1] as Simd[i64, 2]\n    println(f\"{-a}\")", "integer overflow in -"},
+		{"shift", "let a = Simd[u32, 4].splat(1)\n    let n = 32\n    println(f\"{a << n}\")", "shift count out of range"},
+		{"lane", "let a = Simd[f64, 2].splat(1.0)\n    let i: int = 2\n    println(f\"{a[i]}\")", "index out of range"},
+		{"load", "let xs = List.filled(7, 1 as u8)\n    println(f\"{Simd[u8, 4].load(xs[..], 4)}\")", "index out of range"},
+		{"load-wrap", "let xs = List.filled(7, 1 as u8)\n    let i = int.wrapping_sub(0, 1)\n    println(f\"{Simd[u8, 4].load(xs[..], i)}\")", "index out of range"},
+		{"abs", "let a = [-32768, 1] as Simd[i16, 2]\n    println(f\"{a.abs()}\")", "integer overflow in -"},
+		{"sum", "let a = Simd[i8, 4].splat(-60)\n    println(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
+		{"sum-unsigned", "let a = Simd[u64, 2].splat(9223372036854775808)\n    println(f\"{a.reduce_sum()}\")", "integer overflow in reduce_sum"},
 		{"store", "let mut xs = List.filled(7, 0.0)\n    let mut s: []f64 = xs[1..]\n    Simd[f64, 2].splat(1.0).store(&s, 5)", "index out of range"},
 	}
 	for _, tc := range cases {

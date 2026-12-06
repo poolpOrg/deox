@@ -261,7 +261,7 @@ import "compress/flate"
 import "crypto/ed25519"
 
 fn main() {
-    print(f"{hash.crc32("a")} {hash.crc64("a")} {ed25519.verify("", "", "")}")
+    println(f"{hash.crc32("a")} {hash.crc64("a")} {ed25519.verify("", "", "")}")
 }
 `)
 	tables := []string{"crc32_of", "crc32_wide", "crc64_of", "crc64_wide", "crc_of", "len_sym", "dist_sym",
@@ -314,7 +314,7 @@ func TestStaticTableCompiles(t *testing.T) {
 	for i := 0; i < 3000; i++ {
 		fmt.Fprintf(&src, "    (%d, %d, %d, %d),\n", i*10, i*10+5, i%3, -i)
 	}
-	src.WriteString("]\n\nfn main() {\n    let mut sum: i64 = 0\n    for row in table[..] {\n        let (lo, hi, kind, delta) = row\n        sum += (hi - lo) as i64 + kind as i64 + delta as i64\n    }\n    print(f\"{sum}\")\n}\n")
+	src.WriteString("]\n\nfn main() {\n    let mut sum: i64 = 0\n    for row in table[..] {\n        let (lo, hi, kind, delta) = row\n        sum += (hi - lo) as i64 + kind as i64 + delta as i64\n    }\n    println(f\"{sum}\")\n}\n")
 	start := time.Now()
 	info, errs := checker.Check(checker.Config{StdRoot: "../../std"}, "table.dx", []byte(src.String()))
 	if len(errs) > 0 {
@@ -400,9 +400,9 @@ fn main() {
     unsafe {
         let p = ffi.as_ptr[ffi.c_void](ffi.as_void[i32](&v[0]))
         qsort(p, 5, 4, ops.up)
-        print(f"{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}")
+        println(f"{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}")
         qsort(p, 5, 4, ops.down)
-        print(f"{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}")
+        println(f"{v[0]} {v[1]} {v[2]} {v[3]} {v[4]}")
     }
 }
 `
@@ -463,7 +463,7 @@ fn main() {
         sum += n
     }
     tab.hits[1] = tab.hits[0] + 41
-    print(f"{sum} {twice} {last} {tab.name(0)} {tab.hits[0]} {tab.hits[1]}")
+    println(f"{sum} {twice} {last} {tab.name(0)} {tab.hits[0]} {tab.hits[1]}")
 }
 `,
 	}
@@ -536,7 +536,7 @@ func TestMainPackageIsStatic(t *testing.T) {
 fn caller(x: int) -> int { return helper(x) + 1 }
 
 fn main() {
-    print(f"{helper(twice(20))} {caller(0)}")
+    println(f"{helper(twice(20))} {caller(0)}")
 }
 `,
 	}
