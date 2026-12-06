@@ -76,7 +76,7 @@ fn holidays(year: int) -&gt; List[Holiday] {
 }
 
 fn calendar_text(first: int, last: int) -&gt; string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("# TARGET, the euro's settlement calendar, written by examples/target.dx\n")
     sb.push("calendar TARGET\n")
     sb.push("weekend sat sun\n")
@@ -86,7 +86,7 @@ fn calendar_text(first: int, last: int) -&gt; string {
             sb.push(f"{h.day} {h.name}\n")
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 fn year_of(arg: string) -&gt; int {

@@ -70,14 +70,14 @@ struct holding one.</p>
 the caller keeps the value and nothing is copied. A function that
 changes its argument declares it <code>mut</code>, and the call marks the
 argument with <code>&amp;</code> so that the change is visible where it happens.</p>
-<pre class="code" data-lang="dx">fn add_header(buf: mut strbuf, key: string, value: string) {
+<pre class="code" data-lang="dx">fn add_header(buf: mut string, key: string, value: string) {
     buf.push(f"{key}: {value}\n")
 }
 
 fn main() {
-    let mut buf = strbuf()
+    let mut buf = ""
     add_header(buf, "Host", "example.org")
-    print(buf.into_string())
+    print(buf)
 }</pre>
 <pre class="code">code/07_mut.dx:7:16: parameter buf of add_header is mut; pass it as &amp;buf
 1 error(s)</pre>
@@ -87,11 +87,11 @@ of arguments.</p>
 <pre class="code" data-lang="dx">import "path"
 
 fn banner(text: string, width: size = 20, fill: string = "-") -&gt; string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push(text)
     sb.push(" ")
     while sb.len() &lt; width { sb.push(fill) }
-    return sb.into_string()
+    return sb
 }
 
 fn longest(first: string, rest: ..string) -&gt; size {

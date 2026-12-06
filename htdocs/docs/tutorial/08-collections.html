@@ -73,9 +73,9 @@ fn main() {
     let s = "naïve café"
     print(f"{s.len()} bytes, {strings.rune_count(s)} runes, starts with {s[0..2]}")
     if s[0] == 'n' { print("s[0] is the byte 'n'") }
-    let mut upper = strbuf()
+    let mut upper = ""
     for r in strings.runes(s) { upper.push_rune(strings.rune_upper(r)) }
-    print(upper.into_string())
+    print(upper)
 
     // Iterator adapters are lazy; collect makes a List.
     let squares: List[int] = collect(map(filter(range(1, 10), fn(x) =&gt; x % 2 == 1), fn(x) =&gt; x * x))
@@ -150,9 +150,9 @@ fn main() {
     // A view to write through: part of a list, passed with &amp;.
     let mut xs = List.filled(6, 7)
     zero(&amp;xs[1..4])
-    let mut text = strbuf.with_capacity(16)
+    let mut text = string.with_capacity(16)
     for x in xs { text.push(f"{x}") }
-    print(text.into_string())
+    print(text)
 }</pre>
 <pre class="code">ada left compile to grace; job is none: true
 right left
@@ -166,8 +166,8 @@ the <code>Option</code> holds.</p>
 <p><code>&amp;xs[1..4]</code> is a view of three elements that the callee may write
 through: <code>zero</code> takes a <code>mut []int</code> and never sees the list.</p>
 <p><code>List[string].with_capacity(8)</code> is an empty list with room for eight
-pushes, and <code>strbuf.with_capacity(16)</code> a builder with room for sixteen
-bytes: nothing is allocated again until they are used up.</p>
+pushes, and <code>string.with_capacity(16)</code> an empty string with room for
+sixteen bytes: nothing is allocated again until they are used up.</p>
 <h2 id="strings-are-bytes"><a href="#strings-are-bytes">Strings are bytes</a></h2>
 <p>A <code>string</code> is immutable UTF-8 text, and its length and indices count
 bytes. <code>s[0]</code> is a <code>u8</code>, and <code>s[0..2]</code> a substring. A rune literal
@@ -175,9 +175,11 @@ below 128, such as <code>'n'</code>, is a <code>u8</code> where one is wanted, s
 byte to a character needs no conversion.</p>
 <p>Decoding into runes (code points) is explicit: <code>strings.runes(s)</code>
 iterates them and <code>strings.rune_count(s)</code> counts them.</p>
-<p>Text is assembled in a <code>strbuf</code>: <code>push</code>, <code>push_byte</code>, <code>push_rune</code>, then
-<code>into_string()</code>, which consumes the buffer. <code>+</code> concatenates two
-strings, and an f-string is often clearer than either.</p>
+<p>Text is assembled by pushing to a <code>let mut</code> string: <code>s += t</code>, which is
+<code>s.push(t)</code>, <code>push_byte</code> and <code>push_rune</code>. The string grows in place
+while it is the only one that holds its bytes, and is copied on its
+first push otherwise. <code>+</code> makes a new string of two, and an f-string
+is often clearer than either.</p>
 <h2 id="iterators"><a href="#iterators">Iterators</a></h2>
 <p><code>range</code>, <code>map</code>, <code>filter</code>, <code>take</code>, <code>enumerate</code> and <code>zip</code> are lazy
 adapters over anything with a <code>next</code> method; <code>collect</code> makes a <code>List</code>,

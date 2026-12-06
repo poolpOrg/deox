@@ -191,7 +191,7 @@ fn assemble(source: string) -&gt; Result[string, AsmError] {
     let mut labels = Map[string, size]()
     let lines = first_pass(source, &amp;labels)?
     if lines.len() &gt; 65535 { return fail(0, "program too long") }
-    let mut code = strbuf()
+    let mut code = ""
     for line in lines {
         let name = line.words.get(0) or ""
         let mut found: (u8, Shape)? = None
@@ -222,7 +222,7 @@ fn assemble(source: string) -&gt; Result[string, AsmError] {
         code.push_byte(u8.truncate(imm &gt;&gt; 8))
         code.push_byte(u8.truncate(imm))
     }
-    return Ok(code.into_string())
+    return Ok(code)
 }
 
 // A decoded instruction; `text` is its assembly.
@@ -254,7 +254,7 @@ fn decode(code: string, pc: size) -&gt; Result[Ins, string] {
 }
 
 fn disassemble(code: string) -&gt; string {
-    let mut out = strbuf()
+    let mut out = ""
     for pc in 0..code.len() / 4 {
         let at = pc * 4
         let text = match decode(code, pc) {
@@ -263,7 +263,7 @@ fn disassemble(code: string) -&gt; string {
         }
         out.push(f"{pc:04}  {code[at]:02x} {code[at + 1]:02x} {code[at + 2]:02x} {code[at + 3]:02x}  {text}\n")
     }
-    return out.into_string()
+    return out
 }
 
 struct Machine {

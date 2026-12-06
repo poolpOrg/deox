@@ -129,10 +129,10 @@ fn main() -&gt; Result[(), Error] {
     let mut names = List[string]()
     names.push("ada")
     let name = "grace"
-    let mut buf = strbuf()
+    let mut buf = ""
     buf.push(name)
     buf.push_byte('!')
-    let shout = buf.into_string()
+    let shout = buf
     let line = f"{name}: {x:5} 0x{big:x} {ratio:.2f}"
 
     let f = os.create("/tmp/deox-from-c.txt")?

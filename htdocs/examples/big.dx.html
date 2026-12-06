@@ -209,13 +209,13 @@ fn (a: Big) format() -&gt; string {
         chunks.push(r)
         rest = q
     }
-    let mut out = strbuf()
+    let mut out = ""
     let mut first = true
     while let Some(c) = chunks.pop() {
         out.push(if first { f"{c}" } else { f"{c:09}" })
         first = false
     }
-    return out.into_string()
+    return out
 }
 
 fn parse(s: string) -&gt; Big? {

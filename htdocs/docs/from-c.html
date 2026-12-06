@@ -71,7 +71,7 @@ suite compiles.</p>
 <tr><td><code>(enum op)code</code>, unchecked</td><td><code>Op.from_ordinal(code) or Halt</code></td></tr>
 <tr><td>a tagged union and a <code>switch</code> on the tag</td><td><code>enum Token {</code> and <code>match t {</code></td></tr>
 <tr><td><code>long (*f)(long)</code></td><td><code>f: fn(int) -&gt; int</code></td></tr>
-<tr><td><code>char *</code> you must <code>free</code></td><td><code>string</code>, and <code>strbuf</code> to build one: <code>buf.push(name)</code></td></tr>
+<tr><td><code>char *</code> you must <code>free</code></td><td><code>string</code>, which a <code>let mut</code> one grows: <code>buf.push(name)</code></td></tr>
 <tr><td><code>snprintf(line, n, "%s: %5ld 0x%lx %.2f", ...)</code></td><td><code>f"{name}: {x:5} 0x{big:x} {ratio:.2f}"</code></td></tr>
 <tr><td><code>FILE *f = fopen(path, "w"); if (!f) return -1;</code></td><td><code>let f = os.create("/tmp/deox-from-c.txt")?</code></td></tr>
 <tr><td><code>goto cleanup;</code></td><td><code>onexit discard os.remove("/tmp/deox-from-c.txt")</code></td></tr>

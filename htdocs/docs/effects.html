@@ -127,7 +127,7 @@ stands.</p>
 an interface value made by moving a value into it; a closure that
 outlives the call it is passed to, whose environment is boxed (§2.9,
 "Closures"); <code>List.push</code>, <code>insert</code>, <code>extend</code>, <code>Map</code> and <code>Set</code>
-insertion, <code>strbuf</code> pushes; an f-string; a string concatenation; a
+insertion, a string's pushes; an f-string; a string concatenation; a
 <code>?</code> that boxes its error; the start of a task; <code>chan</code>; an arena's <code>make</code>, which
 may take a chunk; the drop of an owned value that holds heap storage;
 the release of a count that may reach zero; the release of a cycle
@@ -404,7 +404,7 @@ types are followed to their methods (<code>Info.OpCalls</code>), for
 of the C runtime, which both backends call. Declared <code>@noalloc</code>:
 the prelude's <code>assert</code>, <code>panic</code>, <code>close</code>, <code>swap</code>, <code>replace</code>,
 <code>List.get</code>, <code>len</code>, <code>pop</code>, <code>remove</code>, <code>swap</code>, <code>Map.len</code>,
-<code>strbuf.len</code>, <code>get</code>, <code>truncate</code>, <code>as_bytes</code>, and every <code>Simd</code> and
+a string's <code>get</code>, <code>truncate</code> and <code>as_bytes</code>, and every <code>Simd</code> and
 <code>Mask</code> builtin but <code>format</code>; strings' searches,
 <code>trim_space</code>, <code>fields</code> and its iterator, <code>parse_int</code>, <code>to_bytes</code> and
 <code>from_bytes</code>, whose results share the string's buffer; binary's
@@ -456,7 +456,7 @@ facts may be about, as a local is: its length changes only by an
 assignment of the whole slice or a <code>&amp;buf</code>, which ends the facts
 about it, so <code>Biquad.run</code> above is accepted as written. The prelude
 builtins that cannot panic (<code>List.len</code>, <code>get</code>, <code>pop</code>,
-<code>push_within</code>, <code>Map.len</code>, <code>strbuf.len</code>, <code>get</code>, <code>as_bytes</code>, <code>swap</code>,
+<code>push_within</code>, <code>Map.len</code>, a string's <code>get</code> and <code>as_bytes</code>, <code>swap</code>,
 <code>replace</code>) and every builtin of std/math are declared <code>@nopanic</code>.
 What a <code>@nopanic</code> function reaches is listed in
 <code>Info.NoPanicCalls</code>, with what each calls, and both backends emit

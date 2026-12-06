@@ -223,31 +223,31 @@ fn (m: mut Chip8) run(cycles: int) -&gt; int {
 }
 
 fn (m: Chip8) screen() -&gt; string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for y in 0..32 as size {
         for x in 0..64 as size {
             sb.push(if m.display[y * 64 + x] { "#" } else { "." })
         }
         sb.push("\n")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn (m: Chip8) registers() -&gt; string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for k in 0..16 as size { sb.push(f"V{k:X}={m.v[k]:02X} ") }
     sb.push(f"I={m.i:03X} PC={m.pc:03X} SP={m.sp} DT={m.delay} ST={m.sound}")
-    return sb.into_string()
+    return sb
 }
 
 // assemble packs opcodes big-endian into a ROM.
 fn assemble(ops: List[u16]) -&gt; string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for op in ops {
         sb.push_byte(u8.truncate(op &gt;&gt; 8))
         sb.push_byte(u8.truncate(op))
     }
-    return sb.into_string()
+    return sb
 }
 
 fn selftest() {

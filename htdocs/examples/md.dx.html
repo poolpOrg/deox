@@ -56,7 +56,7 @@ enum Block {
     Rule
 }
 
-fn escape_into(out: mut strbuf, c: u8) {
+fn escape_into(out: mut string, c: u8) {
     match c {
         '&lt;' =&gt; out.push("&amp;lt;")
         '&gt;' =&gt; out.push("&amp;gt;")
@@ -67,9 +67,9 @@ fn escape_into(out: mut strbuf, c: u8) {
 }
 
 fn escape(s: string) -&gt; string {
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..s.len() { escape_into(&amp;out, s[i]) }
-    return out.into_string()
+    return out
 }
 
 // find returns the offset of `mark` in s at or after `from`.
@@ -81,7 +81,7 @@ fn find(s: string, mark: string, from: size) -&gt; size? {
 
 // inline renders the markup inside a line of text.
 fn inline(s: string) -&gt; string {
-    let mut out = strbuf()
+    let mut out = ""
     let mut i: size = 0
     while i &lt; s.len() {
         let c = s[i]
@@ -125,7 +125,7 @@ fn inline(s: string) -&gt; string {
         escape_into(&amp;out, c)
         i += 1
     }
-    return out.into_string()
+    return out
 }
 
 // item returns what follows a list marker, and whether the list is
@@ -171,7 +171,7 @@ fn parse(text: string) -&gt; List[Block] {
             continue
         }
         if strings.starts_with(line, "```") {
-            let mut body = strbuf()
+            let mut body = ""
             i += 1
             while i &lt; lines.len() {
                 let l = lines.get(i) or break
@@ -180,7 +180,7 @@ fn parse(text: string) -&gt; List[Block] {
                 body.push(l)
                 body.push("\n")
             }
-            out.push(Code(lang: strings.trim_space(line[3..]), body: body.into_string()))
+            out.push(Code(lang: strings.trim_space(line[3..]), body: body))
             continue
         }
         if line == "---" {
@@ -228,7 +228,7 @@ fn parse(text: string) -&gt; List[Block] {
 }
 
 fn render(blocks: own List[Block]) -&gt; string {
-    let mut out = strbuf()
+    let mut out = ""
     let mut it = blocks.into_iter()
     while let Some(b) = it.next() {
         match own b {
@@ -251,7 +251,7 @@ fn render(blocks: own List[Block]) -&gt; string {
             }
         }
     }
-    return out.into_string()
+    return out
 }
 
 fn selftest() {

@@ -72,9 +72,9 @@ fn main() {
     let s = "naïve café"
     print(f"{s.len()} bytes, {strings.rune_count(s)} runes, starts with {s[0..2]}")
     if s[0] == 'n' { print("s[0] is the byte 'n'") }
-    let mut upper = strbuf()
+    let mut upper = ""
     for r in strings.runes(s) { upper.push_rune(strings.rune_upper(r)) }
-    print(upper.into_string())
+    print(upper)
 
     // Iterator adapters are lazy; collect makes a List.
     let squares: List[int] = collect(map(filter(range(1, 10), fn(x) =&gt; x % 2 == 1), fn(x) =&gt; x * x))

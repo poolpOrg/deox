@@ -60,9 +60,9 @@ fn main() {
     // A view to write through: part of a list, passed with &amp;.
     let mut xs = List.filled(6, 7)
     zero(&amp;xs[1..4])
-    let mut text = strbuf.with_capacity(16)
+    let mut text = string.with_capacity(16)
     for x in xs { text.push(f"{x}") }
-    print(text.into_string())
+    print(text)
 }
 </pre>
 </main>

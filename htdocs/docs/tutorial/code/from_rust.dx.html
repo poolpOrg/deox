@@ -83,7 +83,7 @@ fn (p: own Point) into_tuple() -&gt; (f64, f64) { return (p.x, p.y) }
 
 fn length(s: string) -&gt; size { return s.len() }
 
-fn append(buf: mut strbuf, s: string) { buf.push(s) }
+fn append(buf: mut string, s: string) { buf.push(s) }
 
 fn consume(s: own string) -&gt; size { return s.len() }
 
@@ -132,7 +132,7 @@ fn main() {
 
     let s = "hello".copy()
     let t = s.copy()
-    let mut buf = strbuf()
+    let mut buf = ""
     append(&amp;buf, s)
     print(f"{length(t)} {consume(s)} {buf.len()}")
 
@@ -187,9 +187,9 @@ fn dial(addr: string, timeout: int = 30) -&gt; int {
 }
 
 fn join(parts: ..string) -&gt; string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for p in parts { sb.push(p) }
-    return sb.into_string()
+    return sb
 }
 
 fn arguments(a: string, b: string, list: List[string]) -&gt; string {

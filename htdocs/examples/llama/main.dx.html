@@ -128,7 +128,7 @@ fn sample(xs: []f32, temp: f64, rng: mut random.Rng) -&gt; size {
 
 // Text with the bytes that are not printable ASCII escaped.
 fn escaped(s: string) -&gt; string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..s.len() {
         let c = s[i]
         if c == '\\' {
@@ -144,16 +144,16 @@ fn escaped(s: string) -&gt; string {
             sb.push_byte(digits[(c &amp; 15) as size])
         }
     }
-    return sb.into_string()
+    return sb
 }
 
 fn ids(xs: []size) -&gt; string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..xs.len() {
         if i &gt; 0 { sb.push(" ") }
         sb.push(f"{xs[i]}")
     }
-    return sb.into_string()
+    return sb
 }
 
 fn generate(o: Options) -&gt; Result[(), string] {
@@ -171,15 +171,15 @@ fn generate(o: Options) -&gt; Result[(), string] {
     let mut logits = List[f32]()
     for t in prompt { logits = model.step(&amp;cache, t)? }
     let mut made = List[size]()
-    let mut text = strbuf()
+    let mut text = ""
     for _ in 0..o.count {
         if o.logits {
-            let mut sb = strbuf()
+            let mut sb = ""
             for i in 0..logits.len() {
                 if i &gt; 0 { sb.push(" ") }
                 sb.push(f"{logits[i]}")
             }
-            print(f"logits: {sb.into_string()}")
+            print(f"logits: {sb}")
         }
         let next = if o.temp &gt; 0.0 { sample(logits[..], o.temp, &amp;rng) } else { argmax(logits[..]) }
         made.push(next)
@@ -188,7 +188,7 @@ fn generate(o: Options) -&gt; Result[(), string] {
         logits = model.step(&amp;cache, next)?
     }
     print(f"tokens: {ids(made[..])}")
-    print(f"text: {escaped(text.into_string())}")
+    print(f"text: {escaped(text)}")
     return Ok(())
 }
 

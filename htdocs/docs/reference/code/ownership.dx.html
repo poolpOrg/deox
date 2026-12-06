@@ -39,13 +39,13 @@
 }
 
 fn length(s: string) -&gt; size { return s.len() }           // borrows s
-fn append(buf: mut strbuf, s: string) { buf.push(s) }     // lent to change it
+fn append(buf: mut string, s: string) { buf.push(s) }     // lent to change it
 fn consume(s: own string) -&gt; size { return s.len() }      // moved in
 fn first(xs: []string) -&gt; borrow string { return xs[0] }  // a borrow out of xs
 
 fn main() {
     let s = "hello"
-    let mut buf = strbuf()
+    let mut buf = ""
     append(&amp;buf, s)  // &amp; marks the mutable borrow at the call
     print(f"{length(s)} {buf.len()}")
 

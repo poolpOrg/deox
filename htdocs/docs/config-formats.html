@@ -296,7 +296,7 @@ A <code>strict</code> variant that refuses them is an open question.</li>
 <p>The nested-type interfaces mirror json's one line each:</p>
 <pre class="code">fn (s: Server) encode_toml(out: mut toml.Writer) { toml.encode_to(s, &amp;out) }
 fn Server.decode_toml(v: toml.Value) -&gt; Result[Server, toml.Error] { return toml.from_value(v) }</pre>
-<p>TOML's encoder takes a <code>Writer</code> and not a strbuf, because a nested
+<p>TOML's encoder takes a <code>Writer</code> and not a string to push to, because a nested
 table's text goes after its parent's scalars, under a header that
 names its path, and the Writer knows that path.</p>
 <h2 id="testing"><a href="#testing">Testing</a></h2>

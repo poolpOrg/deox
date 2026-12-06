@@ -61,9 +61,9 @@ fn main() {
     let mut seen = Set[string]()
     discard seen.insert("x")
 
-    let mut sb = strbuf()
+    let mut sb = ""
     for w in strings.split("a,b,c", ",") { sb.push(w); sb.push(";") }
-    let text = sb.into_string()
+    let text = sb
     print(f"{text} {text[0..1]} {text[0] == 'a'} {strings.join(keys, "+")}")
 
     let odd: List[int] = collect(filter(range(0, 10), fn(x) =&gt; x % 2 == 1))

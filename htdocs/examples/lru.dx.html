@@ -282,8 +282,8 @@ fn (t: Trie[V]) get(key: string) -&gt; borrow V? {
 }
 
 // collect appends every key at or below a node, in order.
-fn (t: Trie[V]) collect(at: size, path: mut strbuf, out: mut List[string]) {
-    if let Some(_) = t.nodes[at].value { out.push(path.copy().into_string()) }
+fn (t: Trie[V]) collect(at: size, path: mut string, out: mut List[string]) {
+    if let Some(_) = t.nodes[at].value { out.push(path.copy()) }
     let mut kids = List[(u8, size)]()
     t.nodes[at].kids.each(fn(byte, kid) { kids.push((byte, kid)) })
     for (byte, kid) in kids {
@@ -297,7 +297,7 @@ fn (t: Trie[V]) collect(at: size, path: mut strbuf, out: mut List[string]) {
 fn (t: Trie[V]) with_prefix(prefix: string) -&gt; List[string] {
     let mut out = List[string]()
     let at = t.walk(prefix) or return out
-    let mut path = strbuf()
+    let mut path = ""
     path.push(prefix)
     t.collect(at, &amp;path, &amp;out)
     return out

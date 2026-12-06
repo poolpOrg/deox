@@ -57,7 +57,7 @@ fn grep(re: regex.Regex, lines: mut io.BufReader[os.File], label: string) -&gt; 
 fn show(re: regex.Regex, text: string) -&gt; string {
     return match re.find(text) {
         Some(m) =&gt; {
-            let mut sb = strbuf()
+            let mut sb = ""
             let (s, e) = m.span()
             sb.push(f"[{s},{e}) \"{text[s..e]}\"")
             for g in 1..=re.group_count() {
@@ -69,7 +69,7 @@ fn show(re: regex.Regex, text: string) -&gt; string {
                     None       =&gt; sb.push(f" {g}=-")
                 }
             }
-            sb.into_string()
+            sb
         }
         None    =&gt; "no match"
     }
