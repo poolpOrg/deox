@@ -54,18 +54,18 @@ fn main() -&gt; Result[(), Error] {
     close(jobs)
     let mut sum = 0
     for _ in 0..4 { sum += &lt;-results or 0 }  // a receive is an Option
-    print(f"sum {sum}")
+    println(f"sum {sum}")
 
     select {
-        v = &lt;-results                       =&gt; print(f"late {v or 0}")
-        &lt;-time.after(10 * time.millisecond) =&gt; print("timeout")
+        v = &lt;-results                       =&gt; println(f"late {v or 0}")
+        &lt;-time.after(10 * time.millisecond) =&gt; println("timeout")
     }
 
     with s = task.scope() {  // children end at the brace
         let a = s.start(fn() { return square(3) })
         let b = s.start(fn() { return square(4) })
         s.wait()?  // the first error, if any
-        print(f"{a.take() + b.take()}")
+        println(f"{a.take() + b.take()}")
     }
     return Ok
 }

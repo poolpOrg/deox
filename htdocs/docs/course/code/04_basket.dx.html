@@ -47,7 +47,7 @@ fn main() {
     basket.push("pear")
     basket.push("fig")
     basket.push("pear")
-    print(f"{basket.len()} items, the first is a {basket[0]}")
+    println(f"{basket.len()} items, the first is a {basket[0]}")
 
     // A map finds a value by its key.
     let mut price = [string, int]{}
@@ -56,10 +56,10 @@ fn main() {
 
     let mut prices = [int][]
     for item in basket { prices.push(price.get(item) or 0) }
-    print(f"to pay: {total(prices)} cents")
+    println(f"to pay: {total(prices)} cents")
 
     // get answers with a value or with nothing, and or gives the default.
-    print(f"a plum costs {price.get("plum") or 0} cents here")
+    println(f"a plum costs {price.get("plum") or 0} cents here")
 }
 </pre>
 </main>

@@ -71,16 +71,16 @@ fn read_config(path: string) -&gt; Result[string, Error] {
 fn main() -&gt; Result[(), Error] {
     let a = parse(" 42 ") or 0  // a fallback value
     let b = parse("x") or -1
-    print(f"{a} {b}")
+    println(f"{a} {b}")
     match parse("") {
-        Ok(n)  =&gt; print(f"{n}")
-        Err(e) =&gt; print(e.message())
+        Ok(n)  =&gt; println(f"{n}")
+        Err(e) =&gt; println(e.message())
     }
     let lines = strings.split("1,2,3", ",")
-    print(f"{total(lines)?}")
-    if let Err(e) = read_config("/nonexistent/app.conf") { print(e.message()) }
+    println(f"{total(lines)?}")
+    if let Err(e) = read_config("/nonexistent/app.conf") { println(e.message()) }
     discard parse("7")  // dropping a Result is said out loud
-    onexit print("deferred: runs at the end of the block")
+    onexit println("deferred: runs at the end of the block")
     return Ok
 }
 </pre>

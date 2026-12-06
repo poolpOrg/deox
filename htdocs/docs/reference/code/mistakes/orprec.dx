@@ -1,4 +1,4 @@
 fn main() {
     let m = [string, int]{}
-    if m.get("a") or 0 == 3 { print("three") }
+    if m.get("a") or 0 == 3 { println("three") }
 }

@@ -1,4 +1,4 @@
 fn main() {
     x := 1
-    print(f"{x}")
+    println(f"{x}")
 }

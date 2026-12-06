@@ -109,23 +109,23 @@ fn main() {
     let p0 = Point.origin()
     let mut p = Point{ x: 3.0, y: 4.0 }
     p.scale(2.0)
-    print(f"{p.norm2()} {p0.x} {t as int}")
+    println(f"{p.norm2()} {p0.x} {t as int}")
 
     let shapes = [Shape.Circle(r: 1.0), Rect(w: 2.0, h: 3.0), Empty]
     for s in shapes {
-        print(f"{s.name()}: {s.area():.1f} {shout(s)}")
+        println(f"{s.name()}: {s.area():.1f} {shout(s)}")
         count += 1
     }
-    print(f"{count} shapes, limit {limit}")
+    println(f"{count} shapes, limit {limit}")
 
     let xs = [3, 9, 4]
-    if let Some(m) = largest(xs[..]) { print(f"largest {m}") }
-    print(classify(404))
-    print(f"{sum(1, 2, 3)} {greet("ada")} {greet("bob", greeting: "hi")}")
+    if let Some(m) = largest(xs[..]) { println(f"largest {m}") }
+    println(classify(404))
+    println(f"{sum(1, 2, 3)} {greet("ada")} {greet("bob", greeting: "hi")}")
 
     let double = fn(x: int) =&gt; x * 2
     let sign = if double(-1) &lt; 0 { -1 } else { 1 }
-    print(f"{double(3)} {sign} {255:08x} {"ab":-4}|")
+    println(f"{double(3)} {sign} {255:08x} {"ab":-4}|")
 
     outer:
     for i in 0..10 {
@@ -134,7 +134,7 @@ fn main() {
         }
     }
     let (a, b) = (1, "one")
-    print(f"{a} {b}")
+    println(f"{a} {b}")
 }
 </pre>
 </main>

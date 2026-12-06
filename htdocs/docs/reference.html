@@ -37,15 +37,14 @@
 <p>This page is what an agent needs to write deox: the
 syntax, the types and ownership, errors, concurrency, the library
 functions most programs call, the toolchain, and the mistakes that
-come from Go, Rust, Python and C. It is a reference, not a tutorial.
-SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
-pointer such as SPEC §2.9 names the section that says more. Every
-program here is compiled and run by the test suite, and every error
-shown is what the compiler prints today.</p>
+come from Go, Rust, Python and C. SPEC.md (semantics) and SYNTAX.md
+(spelling) are the full texts; a pointer such as SPEC §2.9 names the
+section that says more. Every program here is compiled and run by the
+tests, and every error shown is the compiler's.</p>
 <p>Work in a loop: write the file, run <code>deox check</code>, and apply the fix
 the error states. Errors are written as instructions, most with the
-edit that fixes them, and <code>deox fix PATH</code> applies those edits. <code>deox
-fmt</code> formats; it has no options.</p>
+edit that fixes them, and <code>deox fix PATH</code> applies them. <code>deox fmt</code>
+formats.</p>
 <h2 id="1-a-program"><a href="#1-a-program">1. A program</a></h2>
 <p>A file is a package's source, UTF-8, ending in <code>.dx</code>. <code>fn main()</code> is
 the entry point; <code>fn main() -&gt; Result[(), Error]</code> may fail, and then
@@ -125,23 +124,23 @@ fn main() {
     let p0 = Point.origin()
     let mut p = Point{ x: 3.0, y: 4.0 }
     p.scale(2.0)
-    print(f"{p.norm2()} {p0.x} {t as int}")
+    println(f"{p.norm2()} {p0.x} {t as int}")
 
     let shapes = [Shape.Circle(r: 1.0), Rect(w: 2.0, h: 3.0), Empty]
     for s in shapes {
-        print(f"{s.name()}: {s.area():.1f} {shout(s)}")
+        println(f"{s.name()}: {s.area():.1f} {shout(s)}")
         count += 1
     }
-    print(f"{count} shapes, limit {limit}")
+    println(f"{count} shapes, limit {limit}")
 
     let xs = [3, 9, 4]
-    if let Some(m) = largest(xs[..]) { print(f"largest {m}") }
-    print(classify(404))
-    print(f"{sum(1, 2, 3)} {greet("ada")} {greet("bob", greeting: "hi")}")
+    if let Some(m) = largest(xs[..]) { println(f"largest {m}") }
+    println(classify(404))
+    println(f"{sum(1, 2, 3)} {greet("ada")} {greet("bob", greeting: "hi")}")
 
     let double = fn(x: int) =&gt; x * 2
     let sign = if double(-1) &lt; 0 { -1 } else { 1 }
-    print(f"{double(3)} {sign} {255:08x} {"ab":-4}|")
+    println(f"{double(3)} {sign} {255:08x} {"ab":-4}|")
 
     outer:
     for i in 0..10 {
@@ -150,7 +149,7 @@ fn main() {
         }
     }
     let (a, b) = (1, "one")
-    print(f"{a} {b}")
+    println(f"{a} {b}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/basics.dx">Run in the playground</a></p>
 <p>Its output:</p>
@@ -319,23 +318,23 @@ fn main() {
     let s = "hello"
     let mut buf = ""
     append(&amp;buf, s)  // &amp; marks the mutable borrow at the call
-    print(f"{length(s)} {buf.len()}")
+    println(f"{length(s)} {buf.len()}")
 
     let kept = s.copy()  // the one explicit copy
     let n = consume(s)   // s is moved: using it now is an error
-    print(f"{n} {kept}")
+    println(f"{n} {kept}")
 
     let names = ["ada", "grace"]
-    print(first(names[..]))
+    println(first(names[..]))
 
     let a = ref mut Node{ value: 1, next: None }
     let b = a.copy()  // a second handle to the same node
     b.value = 2       // assigned through either handle
-    print(f"{a.value}")
+    println(f"{a.value}")
 
     let mut slot: Option[string] = Some("job")
     let job = slot.take()  // the value out, None left behind
-    print(f"{job or "none"} {slot.is_none()}")
+    println(f"{job or "none"} {slot.is_none()}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/ownership.dx">Run in the playground</a></p>
 <pre class="code">5 5
@@ -360,21 +359,21 @@ fn main() {
     xs.push(2)
     xs.sort(fn(a, b) { return a &lt; b })
     let doubled = xs.map(fn(x) =&gt; x * 2)
-    print(f"{xs.len()} {xs[0]} {doubled[2]} {xs.get(9) or -1} {xs.contains(2)}")
+    println(f"{xs.len()} {xs[0]} {doubled[2]} {xs.get(9) or -1} {xs.contains(2)}")
 
     let fixed: [3]u8 = [1, 2, 3]  // an array: the length is in the type
     let view: []u8 = fixed[1..]   // a slice borrows part of it
-    print(f"{view.len()}")
+    println(f"{view.len()}")
 
     let mut ages = [string, int]{}
     ages["ada"] = 36  // insert or replace
     ages.insert("alan", 41)
     ages["ada"] += 1  // a key that is there is a place
-    print(f"{ages["ada"]} {ages.get("bob") or 0} {ages.contains("alan")}")
+    println(f"{ages["ada"]} {ages.get("bob") or 0} {ages.contains("alan")}")
     let mut keys = ages.keys()  // a map's order is not fixed: sort
     keys.sort(fn(a, b) { return a &lt; b })
-    for k in keys { print(f"{k}={ages[k]}") }
-    for (k, v) in ages { if v &gt; 40 { print(f"{k} is over 40") } }
+    for k in keys { println(f"{k}={ages[k]}") }
+    for (k, v) in ages { if v &gt; 40 { println(f"{k} is over 40") } }
 
     let mut seen = [string]{}
     discard seen.insert("x")
@@ -382,10 +381,10 @@ fn main() {
     let mut sb = ""
     for w in strings.split("a,b,c", ",") { sb.push(w); sb.push(";") }
     let text = sb
-    print(f"{text} {text[0..1]} {text[0] == 'a'} {strings.join(keys, "+")}")
+    println(f"{text} {text[0..1]} {text[0] == 'a'} {strings.join(keys, "+")}")
 
     let odd: List[int] = collect(filter(range(0, 10), fn(x) =&gt; x % 2 == 1))
-    print(f"{odd.len()} {fold(odd.into_iter(), 0, fn(acc, x) =&gt; acc + x)}")
+    println(f"{odd.len()} {fold(odd.into_iter(), 0, fn(acc, x) =&gt; acc + x)}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/collections.dx">Run in the playground</a></p>
 <pre class="code">3 1 6 -1 true
@@ -448,16 +447,16 @@ fn read_config(path: string) -&gt; Result[string, Error] {
 fn main() -&gt; Result[(), Error] {
     let a = parse(" 42 ") or 0  // a fallback value
     let b = parse("x") or -1
-    print(f"{a} {b}")
+    println(f"{a} {b}")
     match parse("") {
-        Ok(n)  =&gt; print(f"{n}")
-        Err(e) =&gt; print(e.message())
+        Ok(n)  =&gt; println(f"{n}")
+        Err(e) =&gt; println(e.message())
     }
     let lines = strings.split("1,2,3", ",")
-    print(f"{total(lines)?}")
-    if let Err(e) = read_config("/nonexistent/app.conf") { print(e.message()) }
+    println(f"{total(lines)?}")
+    if let Err(e) = read_config("/nonexistent/app.conf") { println(e.message()) }
     discard parse("7")  // dropping a Result is said out loud
-    onexit print("deferred: runs at the end of the block")
+    onexit println("deferred: runs at the end of the block")
     return Ok
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../playground.html?example=docs/reference/code/errors.dx">Run in the playground</a></p>
@@ -507,18 +506,18 @@ fn main() -&gt; Result[(), Error] {
     close(jobs)
     let mut sum = 0
     for _ in 0..4 { sum += &lt;-results or 0 }  // a receive is an Option
-    print(f"sum {sum}")
+    println(f"sum {sum}")
 
     select {
-        v = &lt;-results                       =&gt; print(f"late {v or 0}")
-        &lt;-time.after(10 * time.millisecond) =&gt; print("timeout")
+        v = &lt;-results                       =&gt; println(f"late {v or 0}")
+        &lt;-time.after(10 * time.millisecond) =&gt; println("timeout")
     }
 
     with s = task.scope() {  // children end at the brace
         let a = s.start(fn() { return square(3) })
         let b = s.start(fn() { return square(4) })
         s.wait()?  // the first error, if any
-        print(f"{a.take() + b.take()}")
+        println(f"{a.take() + b.take()}")
     }
     return Ok
 }</pre>
@@ -769,8 +768,8 @@ pub fn words(text: string) -&gt; Map[string, int] {
 }
 
 @test fn empty_text() =&gt; assert(words("").len() == 0, "no words")</pre>
-<pre class="code">ok   counts_repeats (1ms)
-ok   empty_text (1ms)
+<pre class="code">ok   counts_repeats (2ms)
+ok   empty_text (2ms)
 ok: 2 passed</pre>
 <p>The commands:</p>
 <pre class="code">deox check PATH         type-check a file or a package: run this after every edit
@@ -799,14 +798,14 @@ compiler says; the sentence above each block is the fix.</p>
 <p>From Go, <code>x := 1</code>: write <code>let x = 1</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     x := 1
-    print(f"{x}")
+    println(f"{x}")
 }</pre>
 <pre class="code">reference/code/mistakes/walrus.dx:2:7: expected end of statement, found :=
 1 error(s)</pre>
 <p><code>var x = 1</code> is <code>let mut x = 1</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     var x = 1
-    print(f"{x}")
+    println(f"{x}")
 }</pre>
 <pre class="code">reference/code/mistakes/var.dx:2:5: a mutable binding is declared with let mut, not var: let mut x = ...
 1 error(s)</pre>
@@ -814,7 +813,7 @@ compiler says; the sentence above each block is the fix.</p>
 <pre class="code" data-lang="dx">fn main() {
     mut n = 0
     n += 1
-    print(f"{n}")
+    println(f"{n}")
 }</pre>
 <pre class="code">reference/code/mistakes/baremut.dx:2:5: a mutable binding is declared with let mut: let mut x = ...
 1 error(s)</pre>
@@ -822,14 +821,14 @@ compiler says; the sentence above each block is the fix.</p>
 <pre class="code" data-lang="dx">fn main() {
     let n = 0
     n += 1
-    print(f"{n}")
+    println(f"{n}")
 }</pre>
 <pre class="code">reference/code/mistakes/assign.dx:3:5: cannot assign to n: it was declared with let; declare it with let mut
 1 error(s)</pre>
 <p>Generics are written with square brackets: <code>List[int]</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let xs = List &lt; int &gt; ()
-    print(f"{xs.len()}")
+    println(f"{xs.len()}")
 }</pre>
 <pre class="code">reference/code/mistakes/angle.dx:2:14: List is a type, not a value
 reference/code/mistakes/angle.dx:2:21: int is a type, not a value
@@ -847,7 +846,7 @@ reference/code/mistakes/impl.dx:5:1: expected declaration, found }
 <p>A closure is <code>fn(x: int) =&gt; x * 2</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let f = |x: int| x * 2
-    print(f"{f(2)}")
+    println(f"{f(2)}")
 }</pre>
 <pre class="code">reference/code/mistakes/closure.dx:2:13: expected expression, found |
 1 error(s)</pre>
@@ -855,33 +854,33 @@ reference/code/mistakes/impl.dx:5:1: expected declaration, found }
 <pre class="code" data-lang="dx">fn main() {
     let x = 3
     let s = x &gt; 2 ? "big" : "small"
-    print(s)
+    println(s)
 }</pre>
 <pre class="code">reference/code/mistakes/ternary.dx:3:21: expected end of statement, found string "big"
 1 error(s)</pre>
 <p>There is no C-style <code>for</code>: <code>for i in 0..3</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
-    for (let mut i = 0; i &lt; 3; i += 1) { print(f"{i}") }
+    for (let mut i = 0; i &lt; 3; i += 1) { println(f"{i}") }
 }</pre>
 <pre class="code">reference/code/mistakes/forc.dx:2:10: let is a keyword and cannot be used as a name; pick another
 reference/code/mistakes/forc.dx:2:38: expected end of statement, found )
 reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 3 error(s)</pre>
-<p>There is no <code>fmt</code>: <code>print(f"...")</code> and interpolation.</p>
+<p>There is no <code>fmt</code>: <code>println(f"...")</code> and interpolation.</p>
 <pre class="code" data-lang="dx">fn main() =&gt; fmt.Println("hi")</pre>
 <pre class="code">reference/code/mistakes/println.dx:1:14: undefined: fmt
 1 error(s)</pre>
 <p>There is no <code>unwrap()</code>: <code>m.get("a") or 0</code>, <code>?</code>, or <code>or panic("why")</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let m = [string, int]{}
-    print(f"{m.get("a").unwrap()}")
+    println(f"{m.get("a").unwrap()}")
 }</pre>
-<pre class="code">reference/code/mistakes/unwrap.dx:3:24: int? has no method unwrap
+<pre class="code">reference/code/mistakes/unwrap.dx:3:26: int? has no method unwrap
 1 error(s)</pre>
 <p>There is no <code>nil</code> but for raw pointers: <code>None</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let p: Option[int] = nil
-    print(f"{p or 0}")
+    println(f"{p or 0}")
 }</pre>
 <pre class="code">reference/code/mistakes/nilopt.dx:2:26: nil exists only for raw pointers inside unsafe; use Option for an absent value
 reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? in let
@@ -890,9 +889,9 @@ reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? 
 <pre class="code" data-lang="dx">fn main() {
     let xs = [1, 2, 3]
     let i: u32 = 1
-    print(f"{xs[i]}")
+    println(f"{xs[i]}")
 }</pre>
-<pre class="code">reference/code/mistakes/intsize.dx:4:17: cannot use a value of type u32 as int in index
+<pre class="code">reference/code/mistakes/intsize.dx:4:19: cannot use a value of type u32 as int in index
 1 error(s)</pre>
 <p>A <code>mut</code> parameter is passed with <code>&amp;</code>: <code>bump(&amp;n)</code>.</p>
 <pre class="code" data-lang="dx">fn bump(n: mut int) =&gt; n += 1
@@ -900,7 +899,7 @@ reference/code/mistakes/nilopt.dx:2:26: cannot use untyped nil constant as int? 
 fn main() {
     let mut n = 0
     bump(n)
-    print(f"{n}")
+    println(f"{n}")
 }</pre>
 <pre class="code">reference/code/mistakes/ampmut.dx:5:10: parameter n of bump is mut; pass it as &amp;n
 1 error(s)</pre>
@@ -913,7 +912,7 @@ fn main() =&gt; half(4)</pre>
 <p><code>or</code> binds loosest: <code>(m.get("a") or 0) == 3</code>.</p>
 <pre class="code" data-lang="dx">fn main() {
     let m = [string, int]{}
-    if m.get("a") or 0 == 3 { print("three") }
+    if m.get("a") or 0 == 3 { println("three") }
 }</pre>
 <pre class="code">reference/code/mistakes/orprec.dx:3:19: if condition must be bool, not int
 reference/code/mistakes/orprec.dx:3:24: cannot use a value of type bool as int in or fallback
@@ -922,7 +921,7 @@ reference/code/mistakes/orprec.dx:3:24: cannot use a value of type bool as int i
 <pre class="code" data-lang="dx">fn half(n: int) -&gt; Result[int, Error] =&gt; Ok(n / 2)
 
 fn main() {
-    if half(4).is_err() { print("odd") }
+    if half(4).is_err() { println("odd") }
 }</pre>
 <pre class="code">reference/code/mistakes/isresult.dx:4:15: int! has no method is_err
 1 error(s)</pre>
@@ -933,7 +932,7 @@ fn Stack.new[T]() -&gt; Stack[T] =&gt; Stack[T]{ items: [T][] }
 
 fn main() {
     let s = Stack.new[int]()
-    print(f"{s.items.len()}")
+    println(f"{s.items.len()}")
 }</pre>
 <pre class="code">reference/code/mistakes/genericnew.dx:3:4: Stack has 1 type parameter(s): name each of them, as in fn Stack[T].new(...)
 reference/code/mistakes/genericnew.dx:6:18: Stack has no function new; one is declared as fn Stack.new(...) in the package of Stack
@@ -944,7 +943,7 @@ reference/code/mistakes/genericnew.dx:6:18: Stack has no function new; one is de
 fn main() {
     let n = 5
     let d = time.Duration(n) * time.millisecond
-    print(f"{d}")
+    println(f"{d}")
 }</pre>
 <pre class="code">reference/code/mistakes/durvar.dx:5:26: a conversion is written x as time.Duration, not time.Duration(x): it is not a call
 1 error(s)</pre>

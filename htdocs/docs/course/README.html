@@ -141,7 +141,7 @@ does not return it. The compiler says what to add:</p>
     n * 2
 }
 
-fn main() =&gt; print(f"{double(21)}")</pre>
+fn main() =&gt; println(f"{double(21)}")</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/01_returns_nothing.dx">See the error in the playground</a></p>
 <pre class="code">code/01_returns_nothing.dx:2:7: this value of type int is computed and never used
 code/01_returns_nothing.dx:3:1: double must return a int on every path; add a return at the end
@@ -157,7 +157,7 @@ compiler says what to write instead:</p>
 <pre class="code" data-lang="dx">fn main() {
     let count = 0
     count += 1
-    print(f"{count}")
+    println(f"{count}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/02_not_mut.dx">See the error in the playground</a></p>
 <pre class="code">code/02_not_mut.dx:3:5: cannot assign to count: it was declared with let; declare it with let mut
@@ -173,7 +173,7 @@ by byte and builds. One session of about an hour and a half.</p>
 of one letter, so it is compared with <code>'h'</code> and not with <code>"h"</code>:</p>
 <pre class="code" data-lang="dx">fn main() {
     let word = "hello"
-    if word[0] == "h" { print("it starts with an h") }
+    if word[0] == "h" { println("it starts with an h") }
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/03_byte.dx">See the error in the playground</a></p>
 <pre class="code">code/03_byte.dx:3:16: mismatched types u8 and string; there are no implicit conversions, convert one side explicitly
@@ -189,7 +189,7 @@ reason a number bound with <code>let</code> cannot change:</p>
 <pre class="code" data-lang="dx">fn main() {
     let scores = [int][]
     scores.push(12)
-    print(f"{scores.len()}")
+    println(f"{scores.len()}")
 }</pre>
 <p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/04_not_mut.dx">See the error in the playground</a></p>
 <pre class="code">code/04_not_mut.dx:3:5: cannot call push on scores: the method takes its receiver by mut and scores is immutable; declare it with let mut
