@@ -117,7 +117,7 @@ fn malformed(data: string) -> string {
     w.tag(6, Wire.Varint)
     w.varint(42)
     let mut r = reader(w.into_string())
-    let mut nums = List[u32]()
+    let mut nums = [u32][]
     while !r.done() {
         let (num, t) = r.tag()?
         nums.push(num)

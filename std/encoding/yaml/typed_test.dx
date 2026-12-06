@@ -67,7 +67,7 @@ jobs:
 }
 
 @test fn a_struct_is_written_and_read_back() -> ()! {
-    let mut steps = List[Step]()
+    let mut steps = [Step][]
     steps.push(Step{ name: Some("lint"), uses: None, run: Some("make lint\n"), with: Value.Null })
     steps.push(Step{ name: None, uses: Some("actions/cache@v4"), run: None, with: parse("path: ~/.cache\nkey: 'on'")? })
     let job = Job{ runs_on: "ubuntu-latest", timeout: None, steps: steps }
