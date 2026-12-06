@@ -1,4 +1,4 @@
-// Package bind writes the deoxlang declarations of a C header: what
+// Package bind writes the deox declarations of a C header: what
 // `deox bind` prints. clang reads the header (-ast-dump=json for the
 // declarations, -E -dD for the macros) and this package turns what the
 // header declares into extern "c" functions, @c structs, named types
@@ -7,7 +7,7 @@
 // What is bound is what the header declares, and the headers under a
 // directory named after it (foo/ for foo.h), and what those
 // declarations need from elsewhere. A union is bound as its bytes and a
-// run of bit-fields as a @bits struct; what cannot be said in deoxlang
+// run of bit-fields as a @bits struct; what cannot be said in deox
 // (a long double, a function-like macro) is left out with a comment
 // that says so, never guessed.
 package bind
@@ -201,9 +201,9 @@ type record struct {
 	tag      string // struct or union
 	complete bool
 	fields   []field
-	why      string // when it cannot be laid out in deoxlang
+	why      string // when it cannot be laid out in deox
 	// packed names what asks C for a layout other than the natural
-	// one deoxlang writes: __attribute__((packed)), #pragma pack or an
+	// one deox writes: __attribute__((packed)), #pragma pack or an
 	// alignment; checkLayouts asks clang whether it does.
 	packed string
 	// asPacked is set when C lays it out as a @c @packed struct, every
@@ -282,7 +282,7 @@ type binder struct {
 	funcs    []*function
 	macros   []macro
 
-	// What is written, by deoxlang name, and the queue of what the
+	// What is written, by deox name, and the queue of what the
 	// declarations written need.
 	want    map[string]bool
 	queue   []string
@@ -491,7 +491,7 @@ func (b *binder) collect(root *node) {
 				}
 			}
 			// C may declare a function more than once, as glibc's
-			// stdlib.h does reallocarray; deoxlang declares it once.
+			// stdlib.h does reallocarray; deox declares it once.
 			dup := false
 			for _, g := range b.funcs {
 				if g.name == f.name {
@@ -721,7 +721,7 @@ var expandedLine = regexp.MustCompile(`^deox_macro_(\d+) (.+)$`)
 
 var exprToken = regexp.MustCompile(`^\s*(0[xX][0-9a-fA-F]+[uUlL]*|[0-9]+[uUlL]*|[A-Za-z_][A-Za-z0-9_]*|<<|>>|[|&()+*-])`)
 
-// constExpr is a macro's definition or expansion as a deoxlang
+// constExpr is a macro's definition or expansion as a deox
 // constant expression, when it is integers and the names of macros
 // already read, joined by
 // | & << >> + - * and parentheses, which mean the same on untyped
@@ -785,7 +785,7 @@ func wraps(v string) bool {
 
 var strLit = regexp.MustCompile(`^"(?:[^"\\]|\\.)*"$`)
 
-// macroValue is a macro's value as a deoxlang literal, when it is a
+// macroValue is a macro's value as a deox literal, when it is a
 // plain integer or string.
 func macroValue(v string) (string, bool) {
 	v = strings.TrimSpace(v)
@@ -824,7 +824,7 @@ func macroType(v string) string {
 	return ""
 }
 
-// isKeyword says whether a C name is a deoxlang keyword, which a name
+// isKeyword says whether a C name is a deox keyword, which a name
 // in a declaration cannot be.
 func isKeyword(name string) bool { return token.Lookup(name).IsKeyword() }
 
@@ -895,10 +895,10 @@ func (b *binder) halfStruct(t *cType, what string) error {
 	if t == nil || b.structOf(t) == nil || !b.holdsHalf(t, 0) {
 		return nil
 	}
-	return fmt.Errorf("%s is %s, a struct with a 16-bit float in it, by value, which C passes in vector registers and deoxlang does not", what, t)
+	return fmt.Errorf("%s is %s, a struct with a 16-bit float in it, by value, which C passes in vector registers and deox does not", what, t)
 }
 
-// typ is t in deoxlang, and queues what it names for writing. param
+// typ is t in deox, and queues what it names for writing. param
 // says it is a parameter's type, where an array is a pointer.
 func (b *binder) typ(t *cType, param bool) (string, error) {
 	switch t.kind {
@@ -909,7 +909,7 @@ func (b *binder) typ(t *cType, param bool) (string, error) {
 		if s, ok := builtins[t.name]; ok {
 			return s, nil
 		}
-		return "", fmt.Errorf("C's %s has no deoxlang type", t.name)
+		return "", fmt.Errorf("C's %s has no deox type", t.name)
 	case cTypedef:
 		if s, ok := ffiTypedefs[t.name]; ok {
 			return s, nil
@@ -942,7 +942,7 @@ func (b *binder) typ(t *cType, param bool) (string, error) {
 			b.records[t.tag+" "+t.name] = r
 		}
 		b.need(t.tag + " " + t.name)
-		// By value, its layout must be one deoxlang can write.
+		// By value, its layout must be one deox can write.
 		if err := b.layout(r); err != nil {
 			return "", fmt.Errorf("%s %s cannot be bound by value: %v", t.tag, t.name, err)
 		}
@@ -980,9 +980,9 @@ func (b *binder) typ(t *cType, param bool) (string, error) {
 		return "*mut " + inner, nil
 	case cArray:
 		if t.vector && param {
-			// C passes one in a vector register, which no deoxlang
+			// C passes one in a vector register, which no deox
 			// type is: in a struct it is its elements, at C's offsets.
-			return "", fmt.Errorf("a SIMD vector of %d elements is passed in a vector register, which deoxlang has no type for", t.n)
+			return "", fmt.Errorf("a SIMD vector of %d elements is passed in a vector register, which deox has no type for", t.n)
 		}
 		if param || t.n < 0 {
 			return b.typ(&cType{kind: cPointer, elem: t.elem}, param)
@@ -1102,7 +1102,7 @@ func (b *binder) write(w io.Writer) error {
 		}
 		macros = append(macros, fmt.Sprintf("pub let %s%s = %s", safeName(m.name), macroType(m.value), m.value))
 	}
-	fmt.Fprintf(w, "// Bindings of %s, written by deox bind: the declarations of the\n// header as deoxlang reads them. Edit them as the library needs.\n", filepath.Base(b.opts.Header))
+	fmt.Fprintf(w, "// Bindings of %s, written by deox bind: the declarations of the\n// header as deox reads them. Edit them as the library needs.\n", filepath.Base(b.opts.Header))
 	if b.opts.Effects {
 		w.Write([]byte("//\n// Above each function are the effects it may be declared with\n// (docs/effects.md). It keeps none until it is: uncomment those the\n// library's documentation promises, and delete the rest.\n"))
 	}
@@ -1143,7 +1143,7 @@ const effectsPlace = "// @noalloc @nopanic @noblock @realtime"
 
 func (b *binder) function(f *function) (string, error) {
 	if isKeyword(f.name) {
-		return "", fmt.Errorf("its name is a deoxlang keyword")
+		return "", fmt.Errorf("its name is a deox keyword")
 	}
 	var ps []string
 	used := map[string]bool{}

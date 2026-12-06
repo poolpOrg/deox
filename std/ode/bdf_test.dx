@@ -150,8 +150,8 @@ fn bdf_cases() -> List[BdfCase] {
         }
         if w[0] == "case" {
             c = BdfCase{
-                name: w[1].copy(), rtol: bnum(w[3]), atol: bnum(w[4]), t1: bnum(w[5]), n: bnum(w[6]) as int, every: bnum(w[7]) as int,
-                steps: 0,          nfev: 0,          njev: 0,          nlu: 0,         last: [f64][],        lines: [List[f64]][],
+                name: w[1], rtol: bnum(w[3]), atol: bnum(w[4]), t1: bnum(w[5]), n: bnum(w[6]) as int, every: bnum(w[7]) as int,
+                steps: 0,   nfev: 0,          njev: 0,          nlu: 0,         last: [f64][],        lines: [List[f64]][],
             }
         } else if w[0] == "steps" {
             c.steps = xs[0] as int
@@ -166,7 +166,7 @@ fn bdf_cases() -> List[BdfCase] {
         } else if w[0] == "at" {
             c.lines.push(xs)
         } else if w[0] == "end" {
-            out.push(c.copy())
+            out.push(c)
         }
     }
     return out

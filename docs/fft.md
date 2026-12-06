@@ -5,7 +5,7 @@ has the transforms of any length, in one dimension and over the axes
 of tensors, with `Simd` passes and a benchmark against NumPy (#558),
 and the discrete cosine and sine transforms of the four types, in one
 dimension and along the axes of tensors, timed against SciPy (#741).
-Each step's *Done* paragraph says how it is tested. It is written to find out what deoxlang needs so that a physicist or an
+Each step's *Done* paragraph says how it is tested. It is written to find out what deox needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.
@@ -141,7 +141,7 @@ for frame in frames {
   The passes run on real and imaginary parts apart (below, "With
   `Simd`"), in one buffer of `T` with four regions of n: the two
   buffers a Stockham transform goes between, their real parts and
-  their imaginary parts. One buffer is needed because deoxlang lends no
+  their imaginary parts. One buffer is needed because deox lends no
   two mutable views of one slice at once. `p.forward_with(&buf[..],
   &scratch[..])` takes that buffer from the caller, `p.scratch_len()`
   long; it is what a `@noalloc` loop calls. `p.forward(&buf[..])`

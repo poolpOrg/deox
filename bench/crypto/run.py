@@ -2,7 +2,7 @@
 """std/crypto against OpenSSL.
 
 Builds bench/crypto/c/crypto.c over OpenSSL's EVP and
-bench/crypto/deox/crypto.dx with both deoxlang backends, checks that
+bench/crypto/deox/crypto.dx with both deox backends, checks that
 every build computes the same digests, sealed messages, shared secrets,
 keys and signatures, and only then times each. The hashes (SHA-256,
 SHA-512, BLAKE2b-512, BLAKE2s-256) and the AEADs' seal (AES-128 and
@@ -74,7 +74,7 @@ def build():
     run(["cc", "-std=gnu11", "-O2", *flags, "-o", c, os.path.join(HERE, "c", "crypto.c"), "-lcrypto"])
     bins = {"OpenSSL": c}
     src = os.path.join(HERE, "deox", "crypto.dx")
-    for label, backend in (("deoxlang C backend", "c"), ("deoxlang LLVM backend", "llvm")):
+    for label, backend in (("deox C backend", "c"), ("deox LLVM backend", "llvm")):
         b = os.path.join(OUT, "crypto_" + backend)
         run([deox, "build", "-backend=" + backend, "-o", b, src])
         bins[label] = b
@@ -116,12 +116,12 @@ def main():
         if n == 0:
             # Operations a second, as µs an operation.
             cells = " | ".join(f"{1 / r[l]:,.1f}" if l in r else "—" for l in labels)
-            ratio = f"{r['OpenSSL'] / r['deoxlang C backend']:.1f}×" if "OpenSSL" in r else "—"
+            ratio = f"{r['OpenSSL'] / r['deox C backend']:.1f}×" if "OpenSSL" in r else "—"
             oprows.append(f"| {NAMES[name]} | {cells} | {ratio} |")
             continue
         size = f"{n // 1024} KiB" if n >= 1024 and n < 1 << 20 else (f"{n >> 20} MiB" if n >= 1 << 20 else f"{n} B")
         cells = " | ".join(f"{r[l]:,.1f}" if l in r else "—" for l in labels)
-        ratio = f"{r['OpenSSL'] / r['deoxlang C backend']:.1f}×" if "OpenSSL" in r else "—"
+        ratio = f"{r['OpenSSL'] / r['deox C backend']:.1f}×" if "OpenSSL" in r else "—"
         rows.append(f"| {NAMES[name]} | {size} | {cells} | {ratio} |")
     if len(oprows) > 2:
         rows += [""] + oprows

@@ -9,7 +9,7 @@ before: a package-level value whose initialiser is a constant
 expression is emitted as static data (below, "What exists today"). It
 is written to find out whether the generated tables
 of the standard library can be computed by the compiler from ordinary
-deoxlang functions, with one answer on every target, and what that
+deox functions, with one answer on every target, and what that
 would cost the checker.
 
 Issue: [#9](https://github.com/poolpOrg/deox/issues/9).
@@ -37,7 +37,7 @@ static data, as long as the evaluation succeeds; the other two remain:
 - **By a script in another language.** `scripts/curve25519_tables.py`
   writes `std/crypto/curve25519/tables.dx`, 838 lines of hex, from
   Python's integers. The numbers are right, but they are checked by
-  nobody who reads deoxlang, and the script rots apart from the
+  nobody who reads deox, and the script rots apart from the
   package: it wrote `std/curve25519/tables.dx`, a path the package left
   when it moved under `std/crypto`, until #24 fixed the path.
 - **By a Go program.** `internal/unicodegen` writes
@@ -56,7 +56,7 @@ decides in advance what may run at build time, and marking one later
 changes its API. All four evaluate floats on the build machine, which
 is where cross-compilation and SPEC §4.3 part ways.
 
-deoxlang is placed to do better for three reasons. Integers are 64
+deox is placed to do better for three reasons. Integers are 64
 bits on every target, `int` included, also on wasm32
 (docs/freestanding.md), so the host and the target agree on every
 integer result without the evaluator modelling a target. Safe code
@@ -217,7 +217,7 @@ walked as the C generator walks it.
   C instance is generated: each frame carries the bindings, so
   `T.max`, a `fields[T]` loop and a `match type` resolve as they do in
   `internal/cgen/unroll.go`.
-- Values are Go values that carry their deoxlang type: integers of
+- Values are Go values that carry their deox type: integers of
   each width with the trapping, wrapping, saturating and checked forms
   of §4.3, IEEE floats, byte strings, arrays, structs, enums and boxes.
   Moves are copies, since the checker has proven a moved value is not

@@ -1,4 +1,4 @@
-/* deoxlang runtime: the system's half for Linux, macOS and the BSDs
+/* deox runtime: the system's half for Linux, macOS and the BSDs
  * (deox_os.h). Included by deox.c; not a unit of its own. */
 
 /* A write to a closed pipe or socket reports EPIPE instead of ending

@@ -1,4 +1,4 @@
-// What a parser written in deoxlang asks of the evaluator
+// What a parser written in deox asks of the evaluator
 // (docs/parsers.md, step 3): fields and variants loops with their
 // names, tags and match type, ? and or, a match through a ref, struct
 // patterns, a panic with a computed message, and const _ as a check.

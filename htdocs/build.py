@@ -123,7 +123,7 @@ def page(title, body, depth, current=None, description=""):
 
 <footer class="footer">
   <p class="continue">deox</p>
-  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
 </footer>
 
 <script src="{rel}main.js" defer></script>
@@ -281,7 +281,7 @@ class Markdown:
         return "\n".join(out)
 
     def code(self, body, lang):
-        attr = ' data-lang="dx"' if lang in ("dx", "deox", "deoxlang") else ""
+        attr = ' data-lang="dx"' if lang in ("dx", "deox", "deox") else ""
         return f'<pre class="code"{attr}>' + html.escape("\n".join(body), quote=False) + "</pre>"
 
     def run_button(self, lang, info):

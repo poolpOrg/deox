@@ -3,7 +3,7 @@
 Status: built. Every step of "How it would be built" is done, and its
 *Done* paragraph says what was built and how it is tested; the open
 questions at the end are still open. It was written to find out how a
-deoxlang program built for WebAssembly can call the page's JavaScript and be called by it, what
+deox program built for WebAssembly can call the page's JavaScript and be called by it, what
 each crossing of the boundary costs, how a JavaScript `Promise` meets
 the runtime's tasks, and how the boundary shows in capabilities
 (docs/capabilities.md).
@@ -46,7 +46,7 @@ The ways other languages offer this:
 - **AssemblyScript, Kotlin/Wasm**: typed imports and the GC proposal's
   references; strings converted at the boundary.
 
-deoxlang is placed between Rust's typed imports and Go's dynamic value,
+deox is placed between Rust's typed imports and Go's dynamic value,
 without a generator. The checker already holds foreign declarations
 (`extern "c" fn`, SPEC §9) to a set of representable types; the
 runtime already has tasks that park and a scheduler that knows what
@@ -100,7 +100,7 @@ writes into a custom section of the module (`deox.js`), one entry per
 import and export. No glue is generated as JavaScript source and no
 second tool runs.
 
-| deoxlang | JavaScript | Cost |
+| deox | JavaScript | Cost |
 | --- | --- | --- |
 | `bool` | `boolean` | none |
 | `i8`…`i32`, `u8`…`u32`, `f32`, `f64` | `number` | none |
@@ -364,7 +364,7 @@ Each step is one pull request, with its tests:
    `get`, `set`, `index`, `push`, `call` and `new`, whose Result holds
    what they throw, `kind`, and `as_f64`, `as_string`, `as_bool` and
    `bytes`, each `None` when the kind differs. A `js.Value.from(x)` of
-   any of those kinds would need an overload, which deoxlang does not
+   any of those kinds would need an overload, which deox does not
    have, hence one constructor per kind. `js_global` is charged `ffi`
    in caps_roots.go; a value handed over is used for free. `TestWeb`'s
    `js values` case runs the API under node, values across both ways,

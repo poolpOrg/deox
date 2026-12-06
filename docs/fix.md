@@ -1,7 +1,7 @@
 # FIX, market data and pricing: a design sketch
 
 Status: a sketch, being decided. It is written to find out what a quant
-or a trading-systems developer needs before deoxlang is a fit: a FIX
+or a trading-systems developer needs before deox is a fit: a FIX
 4.4 session and its messages, one market-data feed, and a small
 pricing library on `math/decimal`, where each goes, and how each is
 tested without a counterparty's lab. The user was away when it was
@@ -105,7 +105,7 @@ A message is fields in order, each a tag and the bytes of its value:
   session turns into a Reject (35=3) with SessionRejectReason (373).
 - **Repeating groups** need a dictionary: a NoXXX count field, then
   that many groups each starting with the group's first tag. The
-  dictionary is deoxlang code, a table of the groups and fields of the
+  dictionary is deox code, a table of the groups and fields of the
   messages the package knows, written from the FIX 4.4 specification:
   the session's messages, NewOrderSingle (D), ExecutionReport (8),
   OrderCancelRequest (F), OrderCancelReplaceRequest (G),
@@ -224,7 +224,7 @@ the `@tag` attribute, which compile-time reflection reads as
 
 - **Binding QuickFIX.** C++ behind a C shim, threads of its own, and a
   callback API that does not meet tasks; and the session would be the
-  one part a deoxlang program could not test under the simulator.
+  one part a deox program could not test under the simulator.
 - **Typed messages generated from QuickFIX's XML dictionary.** It would
   cover every message of FIX 4.4, but the dictionary is a download,
   and a generator is a step of its own. The hand-written table covers

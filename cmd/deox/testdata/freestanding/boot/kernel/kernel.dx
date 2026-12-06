@@ -1,4 +1,4 @@
-// The deoxlang half of the kernels TestBoot boots under qemu
+// The deox half of the kernels TestBoot boots under qemu
 // (docs/freestanding.md, step 5). The boot code, in assembly, turns
 // paging on over the tables this package exports, and the host, in C,
 // finds the initrd the boot loader loaded and sets initrd_base and

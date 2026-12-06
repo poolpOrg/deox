@@ -148,8 +148,8 @@ fn outcome(r: Quad!) -> (f64, f64, int, int, int) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
         if w[0] == "case" {
-            name = w[1].copy()
-            fname = w[2].copy()
+            name = w[1]
+            fname = w[2]
             a = num(w[3])
             b = num(w[4])
             opts = options().with_tol(num(w[5]), num(w[6])).with_limit(count(w[7]))

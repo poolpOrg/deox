@@ -1,4 +1,4 @@
-; Highlights for deoxlang. Where two patterns match a node the later
+; Highlights for deox. Where two patterns match a node the later
 ; one wins, so the general ones come first.
 
 ; ---------------------------------------------------------------------

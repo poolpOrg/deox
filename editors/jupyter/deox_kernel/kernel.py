@@ -1,4 +1,4 @@
-"""A Jupyter kernel for deoxlang: ipykernel's wrapper kernel around
+"""A Jupyter kernel for deox: ipykernel's wrapper kernel around
 `deox repl -json` (client.py). A cell is read as lines typed at the
 prompt, so it may hold declarations and the statements after them.
 """
@@ -11,14 +11,14 @@ from .client import Session, outputs
 class DeoxKernel(Kernel):
     implementation = "deox"
     implementation_version = "0.1"
-    language = "deoxlang"
+    language = "deox"
     language_version = "0.1"
     language_info = {
-        "name": "deoxlang",
-        "mimetype": "text/x-deoxlang",
+        "name": "deox",
+        "mimetype": "text/x-deox",
         "file_extension": ".dx",
     }
-    banner = "deoxlang"
+    banner = "deox"
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

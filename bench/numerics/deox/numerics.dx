@@ -1,7 +1,7 @@
 // The numerics benchmark (docs/numerics.md, step 4): std/linalg's gemm,
 // gemv, solve and eigh, and std/ode's solvers, on the inputs
 // bench/numerics/c/numerics.c and bench/numerics/py/numerics.py build
-// alike. Built as it is, the linear algebra is deoxlang's; built with
+// alike. Built as it is, the linear algebra is deox's; built with
 // -with blas, it is BLAS's and LAPACK's.
 //
 //   numerics check            the results, to compare across languages

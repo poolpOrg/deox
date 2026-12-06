@@ -1,4 +1,4 @@
-// Where the CPU has no SHA3 instructions deoxlang compiles for, the
+// Where the CPU has no SHA3 instructions deox compiles for, the
 // portable permutation is the only one.
 @build(arch != "arm64")
 

@@ -1,4 +1,4 @@
-// Package ast defines the syntax tree of deoxlang as produced by the
+// Package ast defines the syntax tree of deox as produced by the
 // parser. Nothing here is resolved or typed; names are strings and every
 // position refers back to the source.
 package ast

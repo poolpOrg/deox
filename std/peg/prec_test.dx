@@ -1,7 +1,7 @@
 import "strings"
 
 // %prec: binary operators by precedence (docs/parsers.md, step 4).
-// deoxlang's own table (SYNTAX.md §14), its binary levels, as a
+// deox's own table (SYNTAX.md §14), its binary levels, as a
 // grammar: each expression is evaluated from the tree and by the
 // program itself, as the compiler parsed it, and the two must agree.
 
@@ -87,15 +87,15 @@ fn value(text: string) -> Val {
 
 fn agrees_int(text: string, want: int) {
     let got = int_of(value(text))
-    assert(got == want, f"{text}: the grammar gives {got}, deoxlang {want}")
+    assert(got == want, f"{text}: the grammar gives {got}, deox {want}")
 }
 
 fn agrees_bool(text: string, want: bool) {
     let got = bool_of(value(text))
-    assert(got == want, f"{text}: the grammar gives {got}, deoxlang {want}")
+    assert(got == want, f"{text}: the grammar gives {got}, deox {want}")
 }
 
-@test fn deoxlangs_table_agrees_with_the_compiler() {
+@test fn deox_table_agrees_with_the_compiler() {
     agrees_int("1 + 2 * 3", 1 + 2 * 3)
     agrees_int("7 - 3 - 2", 7 - 3 - 2)
     agrees_int("100 / 10 / 5", 100 / 10 / 5)

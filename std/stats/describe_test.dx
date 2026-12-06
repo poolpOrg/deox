@@ -102,9 +102,9 @@ fn describe_bound(what: string) -> f64 {
     for line in strings.lines(describe_vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
-        let what = w[0].copy()
+        let what = w[0]
         if what == "data" {
-            names.push(w[1].copy())
+            names.push(w[1])
             samples.push(make_sample(number(w[2]) as int, w[3], number(w[4]), number(w[5]) as int))
             continue
         }
@@ -163,18 +163,18 @@ fn describe_bound(what: string) -> f64 {
         let err = if want == 0.0 { if got == 0.0 { 0.0 } else { math.inf() } } else { math.abs(got - want) / ulp(want) }
         // NumPy's own sums are pairwise; it is within a few ulps more.
         let np_err = if want == 0.0 { 0.0 } else { math.abs(np - want) / ulp(math.abs(want)) }
-        let key = what.copy()
+        let key = what
         match worst.get(key) {
             Some(v) => {
                 if err > v {
-                    worst.insert(key.copy(), err)
-                    at.insert(key.copy(), f"{line} (got {got}, NumPy {np_err:.2} ulps)")
+                    worst.insert(key, err)
+                    at.insert(key, f"{line} (got {got}, NumPy {np_err:.2} ulps)")
                 }
             }
             None    => {
-                keys.push(key.copy())
-                worst.insert(key.copy(), err)
-                at.insert(key.copy(), f"{line} (got {got}, NumPy {np_err:.2} ulps)")
+                keys.push(key)
+                worst.insert(key, err)
+                at.insert(key, f"{line} (got {got}, NumPy {np_err:.2} ulps)")
             }
         }
     }
@@ -283,7 +283,7 @@ fn describe_bound(what: string) -> f64 {
     assert(z.counts.len() == 1 && z.edges[0] == 0.0 && z.edges[1] == 1.0, "empty is [0, 1]")
     let mut one_edge = [f64][]
     one_edge.push(1.0)
-    let mut flat_edges = one_edge.copy()
+    let mut flat_edges = one_edge
     flat_edges.push(1.0)
     let refused = [
         (Bins.Count(0), "stats.histogram: Bins.Count(0); give one bin at least"),

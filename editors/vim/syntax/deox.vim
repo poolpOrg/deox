@@ -1,5 +1,5 @@
 " Vim syntax file
-" Language: deoxlang (.dx)
+" Language: deox (.dx)
 " The words come from internal/token/token.go; the literals from
 " internal/lexer/lexer.go and SYNTAX.md §2.
 if exists("b:current_syntax")

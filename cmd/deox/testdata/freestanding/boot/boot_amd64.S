@@ -1,6 +1,6 @@
 /* The entry of the x86-64 kernel: multiboot headers, then 32-bit code
  * that identity-maps the first GiB in 2 MiB pages over the tables the
- * deoxlang half exports (boot_pml4, boot_pdpt, boot_pd), turns on long
+ * deox half exports (boot_pml4, boot_pdpt, boot_pd), turns on long
  * mode and SSE, and calls host_main(magic, info) in 64-bit code.
  * qemu's -kernel loads multiboot 1 only; GRUB reads the multiboot 2
  * header. */

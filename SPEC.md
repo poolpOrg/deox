@@ -1,11 +1,11 @@
-# deoxlang — design specification
+# deox — design specification
 
 Status: draft. Inner workings here; syntax in SYNTAX.md.
 Author: Gilles Chehade. Last updated: 2026-11-28.
 
 ## 1. Goals
 
-deoxlang is a compiled, statically typed, general-purpose language meant to
+deox is a compiled, statically typed, general-purpose language meant to
 cover the whole range from low-level system code to high-level programs such
 as network services and APIs.
 
@@ -1852,7 +1852,7 @@ and 10).
 The deciding question is whether `string` guarantees valid UTF-8. Rust says
 yes and pays with `OsStr`, `Path`, `CStr`, and the conversions between them,
 because file names and network data are not text. Go says no and treats a
-string as bytes that are usually UTF-8. deoxlang takes Go's side with one
+string as bytes that are usually UTF-8. deox takes Go's side with one
 correction for strong typing.
 
 ### 5.1 Types
@@ -2677,7 +2677,7 @@ a single type to name.
 Rust gives every function a precise error type and makes the programmer
 write the conversions between them by hand, which is why `thiserror` and
 `anyhow` exist outside the language. Go makes every error the same interface,
-which composes trivially but tells the caller nothing statically. deoxlang
+which composes trivially but tells the caller nothing statically. deox
 keeps Rust's precision and removes the boilerplate:
 
 - **Automatic lifting into variants.** When the caller's error type is a sum
@@ -3004,7 +3004,7 @@ included, and the rest is grouped under `archive/`, `compress/`,
 `tensor/`, `time/` and `units/`, or stands at the top. A package is
 named by the last element of its path, so `import "crypto/sha256"` is
 used as `sha256`; where Go's name differs (`math/big`, `regexp`,
-`os/exec`, `math/rand`) the deoxlang one is kept. The packages, each
+`os/exec`, `math/rand`) the deox one is kept. The packages, each
 with the first sentence of its documentation:
 
 <!-- generated: packages, by go run ./internal/lists; do not edit -->
@@ -3088,7 +3088,7 @@ with the first sentence of its documentation:
 - `interp`: Interpolation in one dimension: linear, cubic splines with not-a-knot, natural or clamped ends, and PCHIP, each a piecewise polynomial with its value, derivatives, integral and roots, over f64 or over numbers with units (docs/numerics.md).
 - `io`: Reader and Writer, the two interfaces bytes move through, the error of the operating system's I/O calls, and buffering over either.
 - `js`: The page's JavaScript, for a program built for wasi/wasm32 and run in a page (deox web, docs/js.md).
-- `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deoxlang, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
+- `linalg`: Linear algebra over tensors of rank 2: the products gemm and gemv, a linear system by LU, and the eigenvalues of a symmetric or any square matrix, in deox, or on BLAS and LAPACK in a build with -with blas (docs/numerics.md).
 - `linalg/blas`: Package blas binds the BLAS and LAPACK routines std/linalg and std/tensor call in a build with -with blas (docs/numerics.md): CBLAS's gemm and gemv, and LAPACK's getrf and getrs, syev and geev, on OpenBLAS, or Accelerate on macOS.
 - `linalg/exact`: Exact linear algebra (docs/exactlinalg.md): Matrix[T], a dense matrix over any ring, and the algorithms each ring allows.
 - `linalg/sparse`: Sparse matrices and their solvers (docs/numerics.md, "Large and sparse systems"): Coo, triplets in any order, to build one; Csr, compressed rows, and Csc, compressed columns, to compute with; a sparse LU, and conjugate gradients and GMRES.
@@ -3148,7 +3148,7 @@ with the first sentence of its documentation:
 - `web`: What a WebAssembly program has of the web page that runs it (`deox web`, runtime/deox_host.js): the page's fetch.
 <!-- end generated: packages -->
 
-Implementation status: the library is small and written in deoxlang
+Implementation status: the library is small and written in deox
 where it can be, with `@builtin` bodies in the C runtime where it must
 be. `@builtin` is the standard library's alone: a package outside std
 that writes it is refused, since the runtime would otherwise be reached
@@ -3408,9 +3408,9 @@ Mac and a comparison in constant time); `hkdf` and `pbkdf2`; `subtle`;
 `blake3` (the same shape as `sha256`, with a keyed mode
 that is a MAC, key derivation from a context and key material, and an
 output of any length read as a stream; the portable scalar algorithm
-in deoxlang, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
+in deox, one thread and no SIMD); `chacha20poly1305` and `aesgcm`
 (authenticated encryption, `seal` and `open` with the errors and the
-run-time choice of `aead`; in deoxlang and in constant time, over
+run-time choice of `aead`; in deox and in constant time, over
 `chacha20`, `poly1305` and a bitsliced `aes` that also has CTR and CBC); `log` (levels, a prefix, a time stamp, to stderr or a
 Logger over any Writer); `hex`, `base64`, `binary` (fixed-width
 integers in either byte order, appended to a string, read from a string
@@ -3571,7 +3571,7 @@ malformed one refused with the code a connection closes with; the
 keys of a TLS 1.3 secret and the Initial ones, payloads sealed under
 AES-GCM or ChaCha20-Poly1305 and headers masked, packet numbers
 shortened and recovered, the Retry integrity tag and key update, a
-packet that does not open dropped; a TLS 1.3 handshake in deoxlang
+packet that does not open dropped; a TLS 1.3 handshake in deox
 without records, fed and polled by encryption level, on x25519 or
 P-256 and a server's RSA, ECDSA or Ed25519 certificate verified by
 `x509`, carrying ALPN and the transport parameters, a peer's mistake
@@ -3897,7 +3897,7 @@ error, and within a pause of a stop channel that fires.
 Cryptography. The policy is that what is small, fixed and checkable
 against published answers is written in the language, and what is
 large and attacked through its edge cases is the system's: hashes,
-MACs, key derivation, AEADs and curve25519 are deoxlang; RSA, the
+MACs, key derivation, AEADs and curve25519 are deox; RSA, the
 NIST curves and X.509 go through the system's libcrypto, alongside
 `tls`. What exists: `sha256` (with SHA-224), `sha512` (with SHA-384,
 SHA-512/256 and SHA-512/224), `sha3` (SHA3-224 to 512, SHAKE128 and
@@ -4628,7 +4628,7 @@ Calling C is a first-class, zero-marshalling operation:
   `@section` is an error when the target is darwin (or iOS). A value placed or exported is in the object
   with its value, which is a constant.
 - Foreign calls run on the OS thread's system stack, not the task's (§6.1).
-  A callback from C into deoxlang runs on that system stack with a
+  A callback from C into deox runs on that system stack with a
   borrowed task context, as Go does; the mechanics belong to the runtime
   design, not this document.
 - Foreign calls are `unsafe`; the caller is responsible for the contract.
@@ -4639,7 +4639,7 @@ resource in an owned type with a destructor is how it becomes safe to use from
 safe code.
 
 Implementation status: in. A foreign function's prototype is generated
-from its deoxlang signature under a private name bound to the real
+from its deox signature under a private name bound to the real
 symbol with an assembler label, so it can never clash with a header the
 runtime includes; `@c` structs are emitted with their fields in order,
 which is C's layout since every field type has C's representation; the
@@ -4684,7 +4684,7 @@ A C library that must be called on the process's first thread, as
 SDL's video functions and AppKit must, is called inside
 `runtime.main_thread` (§6.2), where every call of the task is made from
 that thread. examples/grid is a game on SDL3 so written, whose rules
-are deoxlang tested without SDL and whose frames CI checks by their
+are deox tested without SDL and whose frames CI checks by their
 pixels, headless and in a Cocoa window (docs/games.md).
 A callback that needs a context gets it as C's `user_data`, an
 `ffi.Handle[T]` (docs/gui.md): `Handle[T].new(v)` keeps a `shared T`
@@ -4831,7 +4831,7 @@ no Rust generics), and a binding generator in the first version. Bindings are
 written by hand, in unsafe code, and wrapped in a safe package. A generator
 that reads C headers is a later tool, not a language feature.
 
-Going the other way, a deoxlang package can be built as a C-ABI library so
+Going the other way, a deox package can be built as a C-ABI library so
 that other languages can call it. Exported functions get C-compatible
 signatures and C-layout types at the boundary. `@export("name")` gives a
 function or a value a C symbol of its own, which a freestanding build's

@@ -1,13 +1,13 @@
 /* The C half of the kernels TestBoot boots (docs/freestanding.md, step
  * 5): the five hooks over a bump allocator and the serial driver the
- * deoxlang half exports, the initrd found where the boot loader says
+ * deox half exports, the initrd found where the boot loader says
  * it is, and a way out of qemu with a status. No C library. */
 typedef unsigned long size_t;
 typedef unsigned long uintptr_t;
 typedef unsigned int u32;
 typedef unsigned long long u64;
 
-/* What the deoxlang half defines. */
+/* What the deox half defines. */
 void dx_start(void);
 void uart_init(void);
 void uart_putc(unsigned char c);

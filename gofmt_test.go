@@ -1,4 +1,4 @@
-package deoxlang
+package deox
 
 import (
 	"bytes"

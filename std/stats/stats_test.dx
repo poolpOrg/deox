@@ -93,11 +93,11 @@ fn bound(fn_name: string) -> f64 {
     for line in strings.lines(vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
         let w = strings.split(line, " ")
-        let name = w[0].copy()
+        let name = w[0]
         let np = params_of(name)
         let mut ps = [f64][]
         for i in 1..1 + np { ps.push(number(w[i])) }
-        let f = w[1 + np].copy()
+        let f = w[1 + np]
         let arg = number(w[2 + np])
         let want = number(w[3 + np])
         let sp = number(w[4 + np])
@@ -141,14 +141,14 @@ fn bound(fn_name: string) -> f64 {
         match worst.get(key) {
             Some(v) => {
                 if err > v {
-                    worst.insert(key.copy(), err)
-                    at.insert(key.copy(), line.copy())
+                    worst.insert(key, err)
+                    at.insert(key, line)
                 }
             }
             None    => {
-                keys.push(key.copy())
-                worst.insert(key.copy(), err)
-                at.insert(key.copy(), line.copy())
+                keys.push(key)
+                worst.insert(key, err)
+                at.insert(key, line)
             }
         }
     }
@@ -164,7 +164,7 @@ fn bound(fn_name: string) -> f64 {
 // The Kolmogorov–Smirnov statistic of xs against cdf: the largest gap
 // between the sample's distribution and the cdf.
 fn ks(xs: List[f64], d: Continuous) -> f64 {
-    let mut v = xs.copy()
+    let mut v = xs
     v.sort(fn(a, b) => a < b)
     let n = v.len() as f64
     let mut worst = 0.0

@@ -1,4 +1,4 @@
-# deoxlang for Emacs
+# deox for Emacs
 
 `deox-mode.el` is a major mode for `.dx` files: font-lock,
 indentation by brackets as `deox fmt` writes it, the comment

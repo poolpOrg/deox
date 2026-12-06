@@ -1,4 +1,4 @@
-// A header with bit-fields, imported as a package: deoxlang reads the
+// A header with bit-fields, imported as a package: deox reads the
 // fields C set, through the @bits units bind writes, sets them for C
 // to read, and passes a struct of them by value both ways.
 import "ffi"

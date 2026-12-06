@@ -3,7 +3,7 @@
 Status: built. Steps 1 to 6 of "How it would be built" are done; the
 *Done* paragraphs say what was built and how it is tested. It is
 written to find out whether dimensions can be checked at compile time
-on deoxlang's numbers, metres apart from seconds and euros apart from
+on deox's numbers, metres apart from seconds and euros apart from
 dollars, at no cost at run time and at a bounded cost to the checker.
 
 Issue: [#11](https://github.com/poolpOrg/deox/issues/11).
@@ -50,7 +50,7 @@ integers, which works but compiles slowly and reports a mistake as a
 page of template arguments. Python's `pint` checks them at run time,
 on every operation. Go has nothing.
 
-deoxlang is placed to do it F#'s way, for three reasons already in
+deox is placed to do it F#'s way, for three reasons already in
 the language: a named type has the layout of what it is declared
 over, in both backends, so a type that is a number with something
 attached costs nothing (§3.3); literals are untyped and adapt to what

@@ -12,7 +12,7 @@ import (
 )
 
 // ConstLiteral writes a value the compiler computed (docs/consteval.md)
-// as deoxlang source of type t: the literal that `const NAME: T = ...`
+// as deox source of type t: the literal that `const NAME: T = ...`
 // takes, so that `deox expand PATH NAME` prints what the compiler
 // made of a const and deox check accepts it back. A value of a type
 // without literals, a List, or a float that is not finite, is an
