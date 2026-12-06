@@ -156,7 +156,7 @@ fn offline() -> ()! {
 // A second of the tone on device: the stream must render a second's
 // blocks before five have passed.
 fn on_device(device: string, name: string) -> ()! {
-    let cfg = audio.Config{ rate: rate, channels: 2, frames: 256, device: device.copy() }
+    let cfg = audio.Config{ rate: rate, channels: 2, frames: 256, device: device }
     let stream = audio.output(cfg, sine(audio.param(440.0)))?
     let want = (rate / cfg.frames) as u64
     let mut waited = 0
@@ -187,7 +187,7 @@ fn selftest() -> ()! {
 
 fn main() {
     let args = os.args()
-    let cmd = (args.get(1) or "").copy()
+    let cmd = (args.get(1) or "")
     let done = if cmd == "selftest" && args.len() == 2 {
         selftest()
     } else if args.len() >= 2 && cmd != "selftest" {

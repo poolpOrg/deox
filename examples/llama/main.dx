@@ -52,13 +52,13 @@ fn parse(args: []string) -> Result[Options, string] {
                 if a == "-n" { o.count = n as int } else { o.seed = n as u64 }
             }
         } else {
-            plain.push(a.copy())
+            plain.push(a)
         }
         i += 1
     }
     if plain.len() != 2 { return Err(usage()) }
-    o.model = plain[0].copy()
-    o.prompt = plain[1].copy()
+    o.model = plain[0]
+    o.prompt = plain[1]
     return Ok(o)
 }
 
