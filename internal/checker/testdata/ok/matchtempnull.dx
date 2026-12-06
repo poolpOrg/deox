@@ -22,7 +22,7 @@ fn take(h: ref Probe) -> ref Probe {
 }
 
 fn name(h: ref Probe) -> string {
-    if let Some(v) = get(h) { return v.name.copy() }
+    if let Some(v) = get(h) { return v.name }
     return "none"
 }
 
