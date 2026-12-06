@@ -12,7 +12,7 @@ import "strings"
 struct Named {
     name: string
     shape: List[int]
-    vals: List[f64]
+    vals: List[float]
 }
 
 // A case: two shapes, and NumPy's arrays when they broadcast.
@@ -50,7 +50,7 @@ fn cases() -> List[Case] {
             out[last].refused = true
             continue
         }
-        let mut vals = [f64][]
+        let mut vals = [float][]
         for i in 2..f.len() {
             // An array of no elements has nothing after its shape.
             if f[i] == "" { continue }
@@ -64,7 +64,7 @@ fn cases() -> List[Case] {
     return out
 }
 
-fn (c: Case) get(name: string) -> Tensor[f64] {
+fn (c: Case) get(name: string) -> Tensor[float] {
     for n in c.arrays {
         if n.name == name { return from(n.vals[..], n.shape[..]) }
     }
@@ -78,12 +78,12 @@ fn (c: Case) has(name: string) -> bool {
     return false
 }
 
-fn is_numpys(what: string, got: Tensor[f64], want: Tensor[f64]) {
+fn is_numpys(what: string, got: Tensor[float], want: Tensor[float]) {
     if got.shape_text() != want.shape_text() {
         panic(f"{what}: the shape is {got.shape_text()}, and NumPy's {want.shape_text()}")
     }
     for i in 0..want.len() {
-        if f64.to_bits(got.data()[i]) != f64.to_bits(want.data()[i]) {
+        if float.to_bits(got.data()[i]) != float.to_bits(want.data()[i]) {
             panic(f"{what}: element {i} is {got.data()[i]}, and NumPy's {want.data()[i]}")
         }
     }
@@ -189,7 +189,7 @@ fn is_numpys(what: string, got: Tensor[f64], want: Tensor[f64]) {
 }
 
 @test fn a_negated_zero_is_negative() {
-    let z = -from[f64]([0.0, -0.0], [2])
-    assert(f64.to_bits(z.data()[0]) == f64.to_bits(-0.0), "-0 is the negation of 0")
-    assert(f64.to_bits(z.data()[1]) == 0, "0 is the negation of -0")
+    let z = -from[float]([0.0, -0.0], [2])
+    assert(float.to_bits(z.data()[0]) == float.to_bits(-0.0), "-0 is the negation of 0")
+    assert(float.to_bits(z.data()[1]) == 0, "0 is the negation of -0")
 }

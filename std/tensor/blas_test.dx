@@ -9,10 +9,10 @@ import "math"
     let m: int = 70
     let k: int = 64
     let n: int = 66
-    let mut xs = [f64][]
-    for i in 0..m * k { xs.push(math.sin(i as f64 * 0.37)) }
-    let mut ys = [f64][]
-    for i in 0..k * n { ys.push(math.cos(i as f64 * 0.11)) }
+    let mut xs = [float][]
+    for i in 0..m * k { xs.push(math.sin(i as float * 0.37)) }
+    let mut ys = [float][]
+    for i in 0..k * n { ys.push(math.cos(i as float * 0.11)) }
     let a = from(xs[..], [m, k])
     let b = from(ys[..], [k, n])
     let got = a.matmul(b)
@@ -21,7 +21,7 @@ import "math"
     let mut differ = 0
     for i in 0..m * n {
         let d = math.abs(got.data()[i] - want[i])
-        assert(d <= k as f64 * eps, f"element {i}: {got.data()[i]} and {want[i]}")
+        assert(d <= k as float * eps, f"element {i}: {got.data()[i]} and {want[i]}")
         if d != 0.0 { differ += 1 }
     }
     // BLAS sums in its own order, so some last bits differ from the
@@ -31,17 +31,17 @@ import "math"
     let v = from(ys[0..k], [k])
     let gv = from(xs[..], [m, k]).matmul(v)
     let wv = matmul_f64(xs[..], ys[0..k], m, k, 1, true)
-    for i in 0..m { assert(math.abs(gv.data()[i] - wv[i]) <= k as f64 * eps, f"gemv element {i}") }
+    for i in 0..m { assert(math.abs(gv.data()[i] - wv[i]) <= k as float * eps, f"gemv element {i}") }
     // f32 too.
     let af = a.to[f32]()
     let bf = b.to[f32]()
     let gf = af.matmul(bf)
     let wf = matmul_f32(af.data(), bf.data(), m, k, n, false)
-    for i in 0..m * n { assert(math.abs((gf.data()[i] - wf[i]) as f64) <= k as f64 * 1.2e-7, f"f32 element {i}") }
+    for i in 0..m * n { assert(math.abs((gf.data()[i] - wf[i]) as float) <= k as float * 1.2e-7, f"f32 element {i}") }
 }
 
 @test fn a_small_product_keeps_the_kernels_bits() {
-    let a = from[f64]([1.5, 2.25, 3.125, 4.0], [2, 2])
+    let a = from[float]([1.5, 2.25, 3.125, 4.0], [2, 2])
     let got = a.matmul(a)
     let want = matmul_f64(a.data(), a.data(), 2, 2, 2, false)
     for i in 0..4 { assert(got.data()[i as int] == want[i as int], "below 64**3, the kernels") }

@@ -13,35 +13,35 @@ import "strings"
 // U+2212, the minus sign of a label.
 let minus = "\u{2212}"
 
-let nice: [6]f64 = [1.0, 5.0, 2.0, 2.5, 4.0, 3.0]
+let nice: [6]float = [1.0, 5.0, 2.0, 2.5, 4.0, 3.0]
 
 /// Ticks from lo to hi: their values, first and last included, and
 /// the step between them.
 pub struct Ticks {
     /// The values, increasing.
-    pub values: List[f64]
+    pub values: List[float]
     /// The step between two values, 0 on a log axis.
-    pub step: f64
+    pub step: float
 }
 
 // x mod step, in [0, step).
-fn fmod(x: f64, step: f64) -> f64 => x - math.floor(x / step) * step
+fn fmod(x: float, step: float) -> float => x - math.floor(x / step) * step
 
-fn simplicity(i: int, j: f64, lmin: f64, lmax: f64, lstep: f64) -> f64 {
+fn simplicity(i: int, j: float, lmin: float, lmax: float, lstep: float) -> float {
     let eps = 1e-10
     let m = fmod(lmin, lstep)
     let v = if (m < eps || lstep - m < eps) && lmin <= 0.0 && lmax >= 0.0 { 1.0 } else { 0.0 }
-    return 1.0 - i as f64 / 5.0 - j + v
+    return 1.0 - i as float / 5.0 - j + v
 }
 
-fn simplicity_max(i: int, j: f64) -> f64 => 2.0 - i as f64 / 5.0 - j
+fn simplicity_max(i: int, j: float) -> float => 2.0 - i as float / 5.0 - j
 
-fn coverage(dmin: f64, dmax: f64, lmin: f64, lmax: f64) -> f64 {
+fn coverage(dmin: float, dmax: float, lmin: float, lmax: float) -> float {
     let r = 0.1 * (dmax - dmin)
     return 1.0 - 0.5 * ((dmax - lmax) * (dmax - lmax) + (dmin - lmin) * (dmin - lmin)) / (r * r)
 }
 
-fn coverage_max(dmin: f64, dmax: f64, span: f64) -> f64 {
+fn coverage_max(dmin: float, dmax: float, span: float) -> float {
     let range = dmax - dmin
     if span <= range { return 1.0 }
     let half = (span - range) / 2.0
@@ -49,13 +49,13 @@ fn coverage_max(dmin: f64, dmax: f64, span: f64) -> f64 {
     return 1.0 - half * half / (r * r)
 }
 
-fn density(k: f64, m: f64, dmin: f64, dmax: f64, lmin: f64, lmax: f64) -> f64 {
+fn density(k: float, m: float, dmin: float, dmax: float, lmin: float, lmax: float) -> float {
     let r = (k - 1.0) / (lmax - lmin)
     let rt = (m - 1.0) / (math.fmax(lmax, dmax) - math.fmin(dmin, lmin))
     return 2.0 - math.fmax(r / rt, rt / r)
 }
 
-fn density_max(k: f64, m: f64) -> f64 {
+fn density_max(k: float, m: float) -> float {
     if k >= m { return 2.0 - (k - 1.0) / (m - 1.0) }
     return 1.0
 }
@@ -64,7 +64,7 @@ fn density_max(k: f64, m: f64) -> f64 {
 /// m of them. With inside, every tick is within [dmin, dmax], for an
 /// axis whose range was given; without, the ticks may reach past the
 /// data to round numbers, and the axis is extended to them.
-pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
+pub fn linear_ticks(dmin: float, dmax: float, m: int, inside: bool) -> Ticks {
     let mut lo = dmin
     let mut hi = dmax
     if !(hi > lo) {
@@ -73,8 +73,8 @@ pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
         lo -= d
         hi += d
     }
-    let w: [4]f64 = [0.25, 0.2, 0.5, 0.05]
-    let mf = m as f64
+    let w: [4]float = [0.25, 0.2, 0.5, 0.05]
+    let mf = m as float
     let mut best = -2.0
     let mut bmin = lo
     let mut bstep = hi - lo
@@ -91,7 +91,7 @@ pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
             }
             let mut k = 2
             while k < 40 {
-                let kf = k as f64
+                let kf = k as float
                 let dm = density_max(kf, mf)
                 if w[0] * sm + w[1] + w[2] * dm + w[3] < best { break }
                 let delta = (hi - lo) / (kf + 1.0) / j / q
@@ -126,11 +126,11 @@ pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
         }
         j += 1.0
     }
-    let mut values = [f64][]
+    let mut values = [float][]
     for i in 0..bk {
         // Each tick from its index, so that no error piles up, and a
         // zero that rounding left a hair away from zero is zero.
-        let v = bmin + i as f64 * bstep
+        let v = bmin + i as float * bstep
         values.push(if math.abs(v) < bstep * 1e-9 { 0.0 } else { v })
     }
     return Ticks{ values: values, step: bstep }
@@ -140,11 +140,11 @@ pub fn linear_ticks(dmin: f64, dmax: f64, m: int, inside: bool) -> Ticks {
 /// zero: the powers of ten from the one at or below dmin to the one at
 /// or above dmax, with their multiples 2 and 5 when there are fewer
 /// than four powers.
-pub fn log_ticks(dmin: f64, dmax: f64) -> Ticks {
+pub fn log_ticks(dmin: float, dmax: float) -> Ticks {
     let mut a = math.floor(math.log10(dmin) + 1e-9)
     let mut b = math.ceil(math.log10(dmax) - 1e-9)
     if b <= a { b = a + 1.0 }
-    let mut values = [f64][]
+    let mut values = [float][]
     let few = b - a < 3.0
     let mut e = a
     while e <= b {
@@ -160,7 +160,7 @@ pub fn log_ticks(dmin: f64, dmax: f64) -> Ticks {
 }
 
 // 10 to the n, exact for the powers a double holds exactly.
-fn pow10(n: int) -> f64 {
+fn pow10(n: int) -> float {
     let mut p = 1.0
     if n >= 0 {
         for _ in 0..n { p *= 10.0 }
@@ -172,7 +172,7 @@ fn pow10(n: int) -> f64 {
 
 // How many decimals step needs: the least d for which step times 10
 // to the d is a whole number.
-fn decimals(step: f64) -> int {
+fn decimals(step: float) -> int {
     let mut d = 0
     while d < 12 {
         let s = step * pow10(d)
@@ -184,7 +184,7 @@ fn decimals(step: f64) -> int {
 
 /// x written with d decimals, digit by digit and not through the C
 /// library, and with U+2212 for its minus sign.
-pub fn fixed(x: f64, d: int) -> string {
+pub fn fixed(x: float, d: int) -> string {
     let scaled = math.round(math.abs(x) * pow10(d))
     let n = scaled as i64
     let neg = x < 0.0 && n != 0

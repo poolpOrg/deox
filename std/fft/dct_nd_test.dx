@@ -6,14 +6,14 @@ import "math"
 import "strings"
 import "tensor"
 
-fn real_tensor(g: mut Lcg, shape: []int) -> tensor.Tensor[f64] {
+fn real_tensor(g: mut Lcg, shape: []int) -> tensor.Tensor[float] {
     let count = product(shape)
-    let mut data = List[f64].with_capacity(count)
+    let mut data = List[float].with_capacity(count)
     for _ in 0..count { data.push(g.next()) }
-    return tensor.from_list[f64](data, shape)
+    return tensor.from_list[float](data, shape)
 }
 
-fn along_axes(func: string, x: tensor.Tensor[f64], axes: []int, kind: Kind, norm: Norm) -> tensor.Tensor[f64] {
+fn along_axes(func: string, x: tensor.Tensor[float], axes: []int, kind: Kind, norm: Norm) -> tensor.Tensor[float] {
     if func == "dct" { return dct_axes_norm(x, axes, kind, norm) }
     if func == "idct" { return idct_axes_norm(x, axes, kind, norm) }
     if func == "dst" { return dst_axes_norm(x, axes, kind, norm) }
@@ -77,17 +77,17 @@ fn along_axes(func: string, x: tensor.Tensor[f64], axes: []int, kind: Kind, norm
                     if !sine && !defined(kind, lines.l) { continue }
                     for inverse in [false, true] {
                         let norm = if inverse { Norm.Ortho } else { Norm.Backward }
-                        let t = trig[f64](lines.l, kind, norm, sine)
+                        let t = trig[float](lines.l, kind, norm, sine)
                         let axes = [int][axis]
                         let y = trig_axes(x, axes[..], kind, norm, sine, inverse)
                         let ys = y.data()
-                        let mut buf = List[f64].filled(lines.l, 0.0)
-                        let mut scratch = List[f64].filled(t.plan.scratch_len(), 0.0)
+                        let mut buf = List[float].filled(lines.l, 0.0)
+                        let mut scratch = List[float].filled(t.plan.scratch_len(), 0.0)
                         for k in 0..lines.count {
                             for j in 0..lines.l { buf[j] = data[lines.at(k, j)] }
                             t.apply(&buf[..], &scratch[..], inverse)
                             for j in 0..lines.l {
-                                assert(f64.to_bits(ys[lines.at(k, j)]) == f64.to_bits(buf[j]), f"line {k} of axis {axis} of a tensor of {shape.len()} axes at {j}")
+                                assert(float.to_bits(ys[lines.at(k, j)]) == float.to_bits(buf[j]), f"line {k} of axis {axis} of a tensor of {shape.len()} axes at {j}")
                             }
                         }
                     }
@@ -103,7 +103,7 @@ fn along_axes(func: string, x: tensor.Tensor[f64], axes: []int, kind: Kind, norm
     let xs = x.data()
     let mut rms = 0.0
     for v in xs { rms += v * v }
-    rms = math.sqrt(rms / xs.len() as f64)
+    rms = math.sqrt(rms / xs.len() as float)
     let mut worst = 0.0
     for kind in kinds {
         for norm in [Norm.Backward, Norm.Ortho, Norm.Forward] {
