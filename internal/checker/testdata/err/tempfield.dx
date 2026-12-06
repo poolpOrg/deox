@@ -1,7 +1,8 @@
 // A field of a temporary whose type has a destructor is a borrow of the
-// temporary: the type is never taken apart, so the field cannot be
-// kept without a copy. An element of a temporary collection is a
-// borrow as well.
+// temporary: the type is never taken apart. A value read from it is
+// copied where it is taken (ok/tempowner.dx); what is not a value
+// cannot be kept. An element of a temporary collection is a borrow as
+// well.
 struct Guard {
     name: string
     fd: int
@@ -24,7 +25,7 @@ fn names() -> string {
     let a = plain().name
     let b = guard().name.copy()
     let c = guard().fd
-    let d = guard().name                      // ERROR "this borrows a temporary that is destroyed at the end of the statement"
+    let d = guard().name                      // a value: a copy, not a borrow (ok/tempowner.dx)
     discard keep(guard().name)
     discard keep(([plain(), plain()])[0].name)
     if c > 0 { return guard().name }

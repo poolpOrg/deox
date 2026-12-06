@@ -54,7 +54,7 @@ fn main() {
     let f = first(list)
     list.push("y")
     print(f)
-    let g = first(fresh())  // ERROR "this borrows a temporary that is destroyed at the end of the statement"
+    let g = first(fresh())  // a value: a copy, not a borrow (ok/tempowner.dx)
     print(g)
     print(first(tail(list)))
 }
