@@ -17,8 +17,8 @@ fn trades() -> List[Trade] {
     for k in 0..120 as int {
         let a = accounts[(g.next() % 6) as int]
         out.push(Trade{
-            account: if k % 13 == 5 { None } else { Some(a.copy()) },
-            symbol: symbols[(g.next() % 3) as int].copy(),
+            account: if k % 13 == 5 { None } else { Some(a) },
+            symbol: symbols[(g.next() % 3) as int],
             qty: (g.next() % 200) as i64 - 50,
             price: match decimal.from_parts((g.next() % 100000) as i128, 2) {
                 Ok(d)  => d
@@ -73,8 +73,8 @@ struct Acc {
         let k = key(r.account)
         let notional = decimal.from_i64(r.qty).mul(r.price) or panic("qty * price")
         if !accs.contains(k) {
-            order.push(k.copy())
-            accs.insert(k.copy(), Acc{ n: 0, qty: 0, notional: decimal.zero(), fees: [f64][], symbols: [string]{}, first: r.qty, last: r.qty, min: r.price, max: r.price })
+            order.push(k)
+            accs.insert(k, Acc{ n: 0, qty: 0, notional: decimal.zero(), fees: [f64][], symbols: [string]{}, first: r.qty, last: r.qty, min: r.price, max: r.price })
         }
         discard accs.update(k, fn(a) {
             a.qty += r.qty
@@ -83,7 +83,7 @@ struct Acc {
                 a.fees.push(x)
                 a.n += 1
             }
-            a.symbols.insert(r.symbol.copy())
+            a.symbols.insert(r.symbol)
             a.last = r.qty
             if r.price.compare(a.min) < 0 { a.min = r.price }
             if r.price.compare(a.max) > 0 { a.max = r.price }

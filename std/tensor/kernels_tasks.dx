@@ -14,7 +14,7 @@ struct Operands[T: numeric] {
 }
 
 // Rows 0 to m of the product, in parts rows_f32 computes one task each.
-fn split_rows_f32(a: []f32, bt: own List[f32], k: int, n: int, m: int, parts: int) -> List[f32] {
+fn split_rows_f32(a: []f32, bt: List[f32], k: int, n: int, m: int, parts: int) -> List[f32] {
     let ops = ref Operands[f32]{ a: copied(a), bt: bt }
     let mut hs = [task.Handle[List[f32]]][]
     with s = task.scope() {
@@ -37,7 +37,7 @@ fn split_rows_f32(a: []f32, bt: own List[f32], k: int, n: int, m: int, parts: in
 }
 
 // Rows 0 to m of the product, in parts rows_f64 computes one task each.
-fn split_rows_f64(a: []f64, bt: own List[f64], k: int, n: int, m: int, parts: int) -> List[f64] {
+fn split_rows_f64(a: []f64, bt: List[f64], k: int, n: int, m: int, parts: int) -> List[f64] {
     let ops = ref Operands[f64]{ a: copied(a), bt: bt }
     let mut hs = [task.Handle[List[f64]]][]
     with s = task.scope() {

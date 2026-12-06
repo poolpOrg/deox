@@ -112,7 +112,7 @@ pub struct Expr {
 fn mk(n: own Node) -> Expr => Expr{ n: ref n }
 
 /// The column named name.
-pub fn col(name: string) -> Expr => mk(Col(name: name.copy()))
+pub fn col(name: string) -> Expr => mk(Col(name: name))
 
 /// An I64 literal.
 pub fn lit_i64(x: i64) -> Expr => mk(Const(value: I(x: x)))
@@ -121,7 +121,7 @@ pub fn lit_i64(x: i64) -> Expr => mk(Const(value: I(x: x)))
 pub fn lit_f64(x: f64) -> Expr => mk(Const(value: F(x: x)))
 
 /// A Str literal.
-pub fn lit_str(x: string) -> Expr => mk(Const(value: S(x: x.copy())))
+pub fn lit_str(x: string) -> Expr => mk(Const(value: S(x: x)))
 
 /// A Bool literal.
 pub fn lit_bool(x: bool) -> Expr => mk(Const(value: B(x: x)))
@@ -212,7 +212,7 @@ pub fn (a: Expr) div_dec(b: Expr, scale: u32, mode: decimal.Rounding) -> Expr {
 }
 
 /// The same values under another name.
-pub fn (a: Expr) alias(name: string) -> Expr => mk(Alias(a: a.copy(), name: name.copy()))
+pub fn (a: Expr) alias(name: string) -> Expr => mk(Alias(a: a.copy(), name: name))
 
 /// The number of values that are not null, in a group.
 pub fn (a: Expr) count() -> Expr => mk(Aggregate(op: Count, a: a.copy()))
@@ -448,7 +448,7 @@ pub fn (e: Expr) output_name() -> string {
     }
 }
 
-fn mistyped(why: string) -> Error => Mistyped(why: why.copy())
+fn mistyped(why: string) -> Error => Mistyped(why: why)
 
 // The type of a result that may be either of a and b: the same type,
 // or a Dec of the larger scale when one is an I64.
@@ -696,7 +696,7 @@ fn (e: Expr) eval(f: Frame) -> Column! {
                 } else {
                     let q = match ca.dec_at(i, name)?.div(cx.dec_at(i, name)?, s, m) {
                         Ok(q)    => q
-                        Err(err) => return Err(if err == decimal.Error.DivisionByZero { Divide(column: name.copy(), row: i) } else { Overflow(column: name.copy(), row: i) })
+                        Err(err) => return Err(if err == decimal.Error.DivisionByZero { Divide(column: name, row: i) } else { Overflow(column: name, row: i) })
                     }
                     b.coeff(q.coefficient(), true)
                 }
@@ -735,7 +735,7 @@ fn (b: mut Builder) push_as(c: Column, i: int, t: Type, name: string) -> ()! {
             if !ok {
                 b.coeff(0, false)
             } else {
-                let q = c.dec_at(i, name)?.quantize(s, decimal.Rounding.HalfEven) or return Err(Overflow(column: name.copy(), row: i))
+                let q = c.dec_at(i, name)?.quantize(s, decimal.Rounding.HalfEven) or return Err(Overflow(column: name, row: i))
                 b.coeff(q.coefficient(), true)
             }
         }
@@ -831,7 +831,7 @@ fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: int) -> Col
                 }
                 _   => {
                     buf.ints = List.filled(n, 0 as i64)
-                    if let Some(row) = ints_kernel(op, a.ints_view(), b.ints_view(), valid, &buf.ints[..]) { return Err(Overflow(column: name.copy(), row: row)) }
+                    if let Some(row) = ints_kernel(op, a.ints_view(), b.ints_view(), valid, &buf.ints[..]) { return Err(Overflow(column: name, row: row)) }
                     zero_nulls_i64(&buf.ints, valid)
                 }
             }
@@ -843,7 +843,7 @@ fn binary(op: Op, a: Column, b: Column, kind: Type, name: string, n: int) -> Col
         }
         Dec(s) => {
             buf.coeffs = List[i128].with_capacity(n)
-            if let Some(row) = decs_kernel(op, a, b, s, valid, &buf.coeffs) { return Err(Overflow(column: name.copy(), row: row)) }
+            if let Some(row) = decs_kernel(op, a, b, s, valid, &buf.coeffs) { return Err(Overflow(column: name, row: row)) }
         }
         _      => { }
     }
@@ -856,13 +856,13 @@ fn int_op(op: Op, x: i64, y: i64, name: string, row: int) -> i64! {
         Sub => i64.checked_sub(x, y)
         Mul => i64.checked_mul(x, y)
         _   => {
-            if y == 0 { return Err(Divide(column: name.copy(), row: row)) }
+            if y == 0 { return Err(Divide(column: name, row: row)) }
             if x == i64.min && y == -1 { None } else { Some(x / y) }
         }
     }
     return match r {
         Some(v) => Ok(v)
-        None    => Err(Overflow(column: name.copy(), row: row))
+        None    => Err(Overflow(column: name, row: row))
     }
 }
 
@@ -873,7 +873,7 @@ fn negate(c: Column, kind: Type, name: string, n: int) -> Column! {
         match kind {
             I64 => {
                 let x = c.ival(i)
-                if ok && x == i64.min { return Err(Overflow(column: name.copy(), row: i)) }
+                if ok && x == i64.min { return Err(Overflow(column: name, row: i)) }
                 out.int(if ok { -x } else { 0 }, ok)
             }
             F64 => out.float(-c.fval(i), ok)
@@ -890,7 +890,7 @@ fn absolute(c: Column, kind: Type, name: string, n: int) -> Column! {
         match kind {
             I64 => {
                 let x = c.ival(i)
-                if ok && x == i64.min { return Err(Overflow(column: name.copy(), row: i)) }
+                if ok && x == i64.min { return Err(Overflow(column: name, row: i)) }
                 out.int(if x < 0 { -x } else { x }, ok)
             }
             F64 => out.float(math.abs(c.fval(i)), ok)
@@ -914,10 +914,10 @@ fn cast_i64(c: Column, name: string, n: int) -> Column! {
                 F64        => {
                     let v = c.fval(i)
                     // 2^63 is the first float past i64.max.
-                    if math.is_nan(v) || v >= 9223372036854775808.0 || v < -9223372036854775808.0 { return Err(Overflow(column: name.copy(), row: i)) }
+                    if math.is_nan(v) || v >= 9223372036854775808.0 || v < -9223372036854775808.0 { return Err(Overflow(column: name, row: i)) }
                     v as i64
                 }
-                Dec(_)     => c.dec_at(i, name)?.trunc().to_i64() or return Err(Overflow(column: name.copy(), row: i))
+                Dec(_)     => c.dec_at(i, name)?.trunc().to_i64() or return Err(Overflow(column: name, row: i))
                 Str        => 0
             }
         }
@@ -933,10 +933,10 @@ fn to_dec(c: Column, scale: u32, mode: decimal.Rounding, name: string, n: int) -
             out.coeff(0, false)
         } else {
             let d = match c.kind {
-                F64 => decimal.from_f64(c.fval(i)) or return Err(Overflow(column: name.copy(), row: i))
+                F64 => decimal.from_f64(c.fval(i)) or return Err(Overflow(column: name, row: i))
                 _   => c.dec_at(i, name)?
             }
-            let q = d.quantize(scale, mode) or return Err(Overflow(column: name.copy(), row: i))
+            let q = d.quantize(scale, mode) or return Err(Overflow(column: name, row: i))
             out.coeff(q.coefficient(), true)
         }
     }

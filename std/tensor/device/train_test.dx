@@ -65,7 +65,7 @@ fn positive(n: int, seed: u64) -> List[f32] {
 @test fn every_operations_gradient_is_the_processors() -> ()! {
     let vs = values()
     let mut h = grad.host[f32]()
-    let (ha, hb, hc) = (h.param(vs[0].copy()), h.param(vs[1].copy()), h.param(vs[2].copy()))
+    let (ha, hb, hc) = (h.param(vs[0]), h.param(vs[1]), h.param(vs[2]))
     let hl = every(&h, ha, hb, hc, 0.5)
     h.backward(hl)?
     for dev in devices()? {
@@ -76,10 +76,10 @@ fn positive(n: int, seed: u64) -> List[f32] {
         let l = every(&g, a, b, c, 0.5)
         g.backward(l)?
         let what = dev.name()
-        near(f"{what}: the loss", g.value(l).to_host()?, h.value(hl).copy(), 1e-5)
-        near(f"{what}: a's gradient", g.grad(a).to_host()?, h.grad(ha).copy(), 1e-4)
-        near(f"{what}: b's gradient", g.grad(b).to_host()?, h.grad(hb).copy(), 1e-4)
-        near(f"{what}: c's gradient", g.grad(c).to_host()?, h.grad(hc).copy(), 1e-4)
+        near(f"{what}: the loss", g.value(l).to_host()?, h.value(hl), 1e-5)
+        near(f"{what}: a's gradient", g.grad(a).to_host()?, h.grad(ha), 1e-4)
+        near(f"{what}: b's gradient", g.grad(b).to_host()?, h.grad(hb), 1e-4)
+        near(f"{what}: c's gradient", g.grad(c).to_host()?, h.grad(hc), 1e-4)
     }
     return Ok(())
 }
@@ -127,11 +127,11 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
     let mut want = [f32][]
     let mut h = grad.host[f32]()
     let mut hp = [grad.Var][]
-    for w in ws { hp.push(h.param(w.copy())) }
+    for w in ws { hp.push(h.param(w)) }
     let hstart = h.mark()
     for _ in 0..steps {
         h.rewind(hstart)
-        let x = h.input(xs.copy())
+        let x = h.input(xs)
         let loss = mlp(&h, hp[..], x, labels[..])
         want.push(h.value(loss).data()[0])
         h.backward(loss)?
@@ -159,7 +159,7 @@ fn mlp[B: grad.Backend](g: mut grad.Tape[B], p: []grad.Var, x: grad.Var, labels:
         }
         for j in 0..4 {
             let k = j as int
-            near(f"{dev.name()}: weights {k} after training", g.value(p[k]).to_host()?, h.value(hp[k]).copy(), 1e-3)
+            near(f"{dev.name()}: weights {k} after training", g.value(p[k]).to_host()?, h.value(hp[k]), 1e-3)
         }
     }
     return Ok(())
