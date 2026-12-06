@@ -15,7 +15,7 @@ struct R {
 fn lefts() -> List[L] {
     let mut out = [L][]
     let mut g = Lcg{ s: 9 }
-    for i in 0..40 as size {
+    for i in 0..40 as int {
         out.push(L{ k: if i % 9 == 4 { None } else { Some((g.next() % 8) as i64) }, s: if g.next() % 2 == 0 { "a" } else { "b" }, v: i as i64 })
     }
     return out
@@ -24,7 +24,7 @@ fn lefts() -> List[L] {
 fn rights() -> List[R] {
     let mut out = [R][]
     let mut g = Lcg{ s: 10 }
-    for i in 0..25 as size {
+    for i in 0..25 as int {
         out.push(R{ k: if i % 7 == 2 { None } else { Some((g.next() % 10) as i64) }, s: if g.next() % 3 == 0 { "a" } else { "b" }, w: if i % 5 == 0 { None } else { Some(i as f64) } })
     }
     return out
@@ -54,10 +54,10 @@ struct Joined {
     let left = f.join(g, ["k"], how: How.Left)?.rows[Joined]()?
     let semi = f.join(g, ["k"], how: How.Semi)?.rows[L]()?
     let anti = f.join(g, ["k"], how: How.Anti)?.rows[L]()?
-    let mut ni: size = 0
-    let mut nl: size = 0
-    let mut ns: size = 0
-    let mut na: size = 0
+    let mut ni: int = 0
+    let mut nl: int = 0
+    let mut ns: int = 0
+    let mut na: int = 0
     for l in ls {
         let mut any = false
         for r in rs {
@@ -105,7 +105,7 @@ struct Both {
     let ls = lefts()
     let rs = rights()
     let j = from_rows[L](ls)?.join(from_rows[R](rs)?, ["k", "s"])?.rows[Both]()?
-    let mut n: size = 0
+    let mut n: int = 0
     for l in ls {
         for r in rs {
             if same_key(l.k, r.k) && l.s == r.s {

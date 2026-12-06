@@ -72,15 +72,15 @@ pub struct Calendar {
     // closed[i] is how many of holidays[0..i] fall on a weekday that
     // is not a weekend day, so the holidays a count of business days
     // takes off are found with two binary searches.
-    closed: List[size]
+    closed: List[int]
     first: time.Day
     last: time.Day
 }
 
 // A calendar of holidays already sorted, each once, within first..last.
 fn make(name: own string, weekend: int, holidays: own List[time.Day], first: time.Day, last: time.Day) -> Calendar {
-    let mut closed = [size][]
-    let mut n: size = 0
+    let mut closed = [int][]
+    let mut n: int = 0
     closed.push(0)
     for h in holidays {
         if weekend & (1 << h.weekday()) == 0 { n += 1 }
@@ -478,8 +478,8 @@ fn (c: Calendar) open_days() -> int {
 }
 
 // The number of holidays before d.
-fn (c: Calendar) below(d: time.Day) -> size {
-    let mut lo: size = 0
+fn (c: Calendar) below(d: time.Day) -> int {
+    let mut lo: int = 0
     let mut hi = c.holidays.len()
     while lo < hi {
         let mid = (lo + hi) / 2

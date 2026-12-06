@@ -24,7 +24,7 @@ fn lower(b: u8) -> u8 {
 }
 
 // Whether s from i is word, in any case, and nothing after it.
-fn word_at(s: string, i: size, word: string) -> bool {
+fn word_at(s: string, i: int, word: string) -> bool {
     if s.len() - i != word.len() { return false }
     for j in 0..word.len() {
         if lower(s[i + j]) != word[j] { return false }
@@ -34,7 +34,7 @@ fn word_at(s: string, i: size, word: string) -> bool {
 
 // An exponent's digits from i, saturated far beyond any range: the
 // value and where the digits end.
-fn exponent_at(s: string, i: size) -> (i128, size)! {
+fn exponent_at(s: string, i: int) -> (i128, int)! {
     let mut j = i
     let mut neg = false
     if j < s.len() && (s[j] == '-' || s[j] == '+') {
@@ -55,9 +55,9 @@ fn exponent_at(s: string, i: size) -> (i128, size)! {
 // The text s rounded to prec bits in mode: decimal, 1.25e-7, .5 or 5.;
 // hexadecimal with an exponent of two, 0x1.8p3, read exactly; inf,
 // infinity and nan in any case; each with an optional sign.
-fn parse_num(s: string, prec: size, mode: Rounding) -> Rounded! {
+fn parse_num(s: string, prec: int, mode: Rounding) -> Rounded! {
     let n = s.len()
-    let mut i: size = 0
+    let mut i: int = 0
     let mut neg = false
     if i < n && (s[i] == '-' || s[i] == '+') {
         neg = s[i] == '-'
@@ -70,7 +70,7 @@ fn parse_num(s: string, prec: size, mode: Rounding) -> Rounded! {
     if hex { i += 2 }
     let base: u64 = if hex { 16 } else { 10 }
     let mut digits = bigint.zero()
-    let mut count: size = 0
+    let mut count: int = 0
     let mut frac: i128 = 0
     let mut point = false
     let big_base = bigint.from_u64(base)
@@ -103,7 +103,7 @@ fn parse_num(s: string, prec: size, mode: Rounding) -> Rounded! {
 
 // d × 10^e rounded, d above zero: exactly when the power of ten is not
 // too large, else by Ziv's strategy over its bounds.
-fn decimal_num(neg: bool, d: bigint.Int, e: i128, prec: size, mode: Rounding) -> Rounded {
+fn decimal_num(neg: bool, d: bigint.Int, e: i128, prec: int, mode: Rounding) -> Rounded {
     let bl = d.bit_len() as i128
     // log2(10) is between 3.3219 and 3.3220.
     if e > 0 && bl - 1 + e * 33219 / 10000 >= emax + 1 { return out_of_range(neg, true, prec, mode) }
@@ -150,9 +150,9 @@ fn decimal_num(neg: bool, d: bigint.Int, e: i128, prec: size, mode: Rounding) ->
 
 // (x × 2^xe) / (y × 2^ye) rounded to w bits in mode, with no exponent
 // range.
-fn div_bits(x: bigint.Int, xe: i128, y: bigint.Int, ye: i128, w: size, mode: Rounding) -> (bigint.Int, i128) {
+fn div_bits(x: bigint.Int, xe: i128, y: bigint.Int, ye: i128, w: int, mode: Rounding) -> (bigint.Int, i128) {
     let want = (w + 2 + y.bit_len()) as i128 - x.bit_len() as i128
-    let k: size = if want > 0 { want as size } else { 0 }
+    let k: int = if want > 0 { want as int } else { 0 }
     let (q, r) = x.shl(k).div_rem(y)
     let (m, e, _) = round_bits(false, q, xe - ye - k as i128, !r.is_zero(), w, mode)
     return (m, e)
@@ -174,7 +174,7 @@ fn digits_at(m: bigint.Int, e: i128, q: i128) -> (bigint.Int, bool, int) {
             num = num.mul(bigint.from_int(5).pow(aq as u64))
         }
         let s = e - q
-        if s >= 0 { num = num.shl(s as size) } else { den = den.shl((-s) as size) }
+        if s >= 0 { num = num.shl(s as int) } else { den = den.shl((-s) as int) }
         let (n, r) = num.div_rem(den)
         return (n, r.is_zero(), r.shl(1).compare(den))
     }
@@ -261,7 +261,7 @@ fn special_text(n: Num) -> string? {
     }
 }
 
-fn zeros(n: size) -> string {
+fn zeros(n: int) -> string {
     let mut sb = ""
     sb.push_repeat('0', n)
     return sb
@@ -269,7 +269,7 @@ fn zeros(n: size) -> string {
 
 // The scientific text of n with digits after the point, as C's
 // "%.*e", rounded in mode.
-fn sci_text(n: Num, digits: size, mode: Rounding) -> string {
+fn sci_text(n: Num, digits: int, mode: Rounding) -> string {
     match special_text(n) {
         Some(t) => { return t }
         None    => { }
@@ -295,7 +295,7 @@ fn sci_text(n: Num, digits: size, mode: Rounding) -> string {
 }
 
 // The fixed text of n with digits after the point, as C's "%.*f".
-fn fixed_text(n: Num, digits: size, mode: Rounding) -> string {
+fn fixed_text(n: Num, digits: int, mode: Rounding) -> string {
     match special_text(n) {
         Some(t) => { return t }
         None    => { }
@@ -317,7 +317,7 @@ fn fixed_text(n: Num, digits: size, mode: Rounding) -> string {
 // The shortest decimal that parse reads back as n, at prec bits and to
 // nearest, the nearest to n of those, written as Python's repr writes a
 // float: positional from 1e-4 to below 1e16, else scientific.
-fn short_text(n: Num, prec: size) -> string {
+fn short_text(n: Num, prec: int) -> string {
     match special_text(n) {
         Some(t) => { return t }
         None    => { }
@@ -341,8 +341,8 @@ fn short_text(n: Num, prec: size) -> string {
     let k = decimal_exponent(m, n.e)
     // The n-digit decimals in the interval at the position of 10^q:
     // from the ceiling of its low end to the floor of its high one.
-    let mut lo_n: size = 1
-    let mut hi_n: size = prec * 30103 / 100000 + 3
+    let mut lo_n: int = 1
+    let mut hi_n: int = prec * 30103 / 100000 + 3
     while lo_n < hi_n {
         let mid = (lo_n + hi_n) / 2
         let (c, f) = candidates(lo_m, lo_e, hi_m, hi_e, k - mid as i128 + 1, inclusive)
@@ -366,11 +366,11 @@ fn short_text(n: Num, prec: size) -> string {
     let x = q2 + t.len() as i128 - 1
     if x >= -4 && x < 16 {
         if x >= 0 {
-            let whole = x as size + 1
+            let whole = x as int + 1
             if t.len() <= whole { return f"{sign}{t}{zeros(whole - t.len())}.0" }
             return f"{sign}{t[0..whole]}.{t[whole..t.len()]}"
         }
-        return f"{sign}0.{zeros((-x - 1) as size)}{t}"
+        return f"{sign}0.{zeros((-x - 1) as int)}{t}"
     }
     if t.len() == 1 { return f"{sign}{t}{exp_text(x)}" }
     return f"{sign}{t[0..1]}.{t[1..t.len()]}{exp_text(x)}"
@@ -390,7 +390,7 @@ fn candidates(lo_m: bigint.Int, lo_e: i128, hi_m: bigint.Int, hi_e: i128, q: i12
 
 // The exact hexadecimal text of a value of prec bits, as C's "%a":
 // 0x1.8p+3.
-fn hex_text(n: Num, prec: size) -> string {
+fn hex_text(n: Num, prec: int) -> string {
     match special_text(n) {
         Some(t) => { return t }
         None    => { }
@@ -433,13 +433,13 @@ pub fn (x: Float[P]) format() -> string {
 
 /// x in scientific notation with digits after the point, rounded in
 /// mode, as C's "%.*e" and MPFR's "%.*R*e" write it: `3.14e+00`.
-pub fn (x: Float[P]) format_sci(digits: size, mode: Rounding) -> string {
+pub fn (x: Float[P]) format_sci(digits: int, mode: Rounding) -> string {
     return sci_text(x.num(), digits, mode)
 }
 
 /// x with digits after the point, rounded in mode, as C's "%.*f":
 /// `3.14`, `-0.00`.
-pub fn (x: Float[P]) format_fixed(digits: size, mode: Rounding) -> string {
+pub fn (x: Float[P]) format_fixed(digits: int, mode: Rounding) -> string {
     return fixed_text(x.num(), digits, mode)
 }
 
