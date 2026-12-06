@@ -1,10 +1,11 @@
 # The core reference and its chapters: a design sketch
 
-Status: a sketch, not a decision. Its design questions were decided by
-the worker who wrote it while the user was away, and are listed under
-"Decided while the user was away" for the user to confirm or change.
-Steps 1 to 7 of "How it would be built" are done; their *Done*
-paragraphs say what was built and how it is tested.
+Status: done. Every step of "How it would be built" is done, and its
+*Done* paragraph says what was built and how it is tested. Its design
+questions were decided by the worker who wrote it while the user was
+away, and are listed under "Decided while the user was away" for the
+user to confirm or change; one of them, the core's budget, was changed
+on the way (step 7).
 
 Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
 
@@ -251,6 +252,15 @@ Each step is one pull request, with its tests.
 8. **#608 step 16 ticked.** The persona and site pages that point at
    the sketches for these features point at the chapters instead
    (the rest of the site is step 17).
+
+   *Done*, by adding rather than replacing. The site's claims cite a
+   sketch for the steps that built a feature ("docs/secrets.md, steps 1
+   to 3"), which a chapter does not have, so each of the 21 claims of
+   htdocs/personas.html, security.html and performance.html that cites
+   a chaptered feature's sketch keeps its citation and gains a link to
+   the chapter beside it, and the two links in running text, `@wire`
+   and `@realtime`, point at the layout and effects chapters (#888).
+   htdocs/check.py holds the pages. Step 16 is ticked on #608.
 
 ## Decided while the user was away
 
