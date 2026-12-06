@@ -121,8 +121,8 @@ TCP again when the QUIC handshake does not finish in time.</p>
 </li>
 <li><a href="#Body"><code>pub struct Body { ... }</code></a>
 <ul>
-<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: size) -&gt; string!</code></a></li>
-<li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: int) -&gt; string!</code></a></li>
+<li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Body.finished"><code>pub fn (b: Body) finished() -&gt; bool</code></a></li>
 <li><a href="#Body.trailers"><code>pub fn (b: Body) trailers() -&gt; http.Headers</code></a></li>
 </ul>
@@ -344,14 +344,14 @@ io.Reader. Dropping it closes its connection, or resets its HTTP/2
 stream.</p>
 <h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: size) -&gt; string!</pre>
+<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: int) -&gt; string!</pre>
 <p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
 end. The errors are those of its protocol: http&#39;s for a body cut
 short or framed wrong, http2&#39;s for a stream reset.</p>
 </div>
 <h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>next as an io.Reader: an Io error is the stream&#39;s, any other is
 io.Error.Data with the message.</p>
 </div>

@@ -73,7 +73,7 @@ let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
 </li>
 <li><a href="#Conn"><code>pub struct Conn { }</code></a>
 <ul>
-<li><a href="#Conn.read"><code>pub fn (c: Conn) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Conn.read"><code>pub fn (c: Conn) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Conn.write"><code>pub fn (c: Conn) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Conn.set_stop"><code>pub fn (c: mut Conn) set_stop(stop: chan ())</code></a></li>
 <li><a href="#Conn.close_write"><code>pub fn (c: Conn) close_write()</code></a></li>
@@ -84,7 +84,7 @@ let six = net.dial(&#34;[2001:db8::1]:80&#34;)?</code></pre>
 <ul>
 <li><a href="#Udp.addr"><code>pub fn (u: Udp) addr() -&gt; string</code></a></li>
 <li><a href="#Udp.send_to"><code>pub fn (u: Udp) send_to(data: string, addr: string) -&gt; Result[(), io.Error]</code></a></li>
-<li><a href="#Udp.recv_from"><code>pub fn (u: Udp) recv_from(max: size) -&gt; Result[(string, string), io.Error]</code></a></li>
+<li><a href="#Udp.recv_from"><code>pub fn (u: Udp) recv_from(max: int) -&gt; Result[(string, string), io.Error]</code></a></li>
 <li><a href="#Udp.set_stop"><code>pub fn (u: mut Udp) set_stop(stop: chan ())</code></a></li>
 <li><a href="#Udp.close"><code>pub fn (u: own Udp) close()</code></a></li>
 </ul>
@@ -168,7 +168,7 @@ pub struct Conn { }</pre>
 <p>A TCP connection; closed when dropped.</p>
 <h4 id="Conn.read"><a href="#Conn.read">fn (Conn) read</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Reads up to max bytes, parking the task until some arrive; an
 empty string means the peer closed. A max of 0 reads nothing and
 returns &#34;&#34; at once, closed or not (io.Reader).</p>
@@ -218,7 +218,7 @@ system cannot tell.</p>
 </div>
 <h4 id="Udp.recv_from"><a href="#Udp.recv_from">fn (Udp) recv_from</a></h4>
 <div class="method">
-<pre>pub fn (u: <a href="#Udp">Udp</a>) recv_from(max: size) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (u: <a href="#Udp">Udp</a>) recv_from(max: int) -&gt; <a href="prelude.html#Result">Result</a>[(string, string), <a href="io.html#Error">io.Error</a>]</pre>
 <p>Receives one datagram of up to max bytes, with the sender&#39;s
 &#34;ip:port&#34;, in the form send_to takes; a longer datagram is cut. A
 max of 0 is taken as 1: a datagram is always received.</p>

@@ -263,7 +263,7 @@ whose dial takes both schemes.</p>
     InvalidUtf8
     /// A message or a frame is longer than limit bytes; the connection
     /// was closed with 1009.
-    TooLarge(limit: size)
+    TooLarge(limit: int)
     /// The connection is closed. code and reason are the peer&#39;s close
     /// frame&#39;s: no_status when it held none, abnormal when the
     /// connection ended without one.
@@ -329,16 +329,16 @@ speaks for another version, 400 otherwise.</p>
     /// The level messages are compressed at, as flate.deflater takes it.
     pub compression_level: int
     /// Messages shorter than this go out uncompressed.
-    pub compress_min: size
+    pub compress_min: int
     /// The longest message read, after decompression; past it the
     /// connection ends with TooLarge.
-    pub max_message: size
+    pub max_message: int
     /// The longest frame read; past it the connection ends with
     /// TooLarge. A message may still come in any number of frames.
-    pub max_frame: size
+    pub max_frame: int
     /// A message longer than this is written as several frames of this
     /// size; 0 writes every message as one frame.
-    pub frame_size: size
+    pub frame_size: int
     /// How long the peer may take to accept what is written before the
     /// connection is closed. Zero or less is no limit.
     pub write_timeout: <a href="time.html#Duration">time.Duration</a>

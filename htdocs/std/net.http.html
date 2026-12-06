@@ -135,7 +135,7 @@ the same of a connection a client dialed.</p>
 <li><a href="#Headers.add"><code>pub fn (h: mut Headers) add(name: string, value: string)</code></a></li>
 <li><a href="#Headers.set"><code>pub fn (h: mut Headers) set(name: string, value: string)</code></a></li>
 <li><a href="#Headers.remove"><code>pub fn (h: mut Headers) remove(name: string)</code></a></li>
-<li><a href="#Headers.len"><code>pub fn (h: Headers) len() -&gt; size</code></a></li>
+<li><a href="#Headers.len"><code>pub fn (h: Headers) len() -&gt; int</code></a></li>
 <li><a href="#Headers.each"><code>pub fn (h: Headers) each(f: fn(string, string))</code></a></li>
 </ul>
 </li>
@@ -162,8 +162,8 @@ the same of a connection a client dialed.</p>
 <li><a href="#Trailing"><code>pub interface Trailing { ... }</code></a></li>
 <li><a href="#Body"><code>pub struct Body[R: io.Reader] { ... }</code></a>
 <ul>
-<li><a href="#Body.next"><code>pub fn (b: mut Body[R]) next(max: size) -&gt; string!</code></a></li>
-<li><a href="#Body.read"><code>pub fn (b: mut Body[R]) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Body.next"><code>pub fn (b: mut Body[R]) next(max: int) -&gt; string!</code></a></li>
+<li><a href="#Body.read"><code>pub fn (b: mut Body[R]) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Body.finished"><code>pub fn (b: Body[R]) finished() -&gt; bool</code></a></li>
 <li><a href="#Body.trailers"><code>pub fn (b: Body[R]) trailers() -&gt; Headers</code></a></li>
 <li><a href="#Body.into_source"><code>pub fn (b: own Body[R]) into_source() -&gt; io.BufReader[R]</code></a></li>
@@ -472,10 +472,10 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
     HeadersTooLarge(what: string)
     /// The request line is longer than limit bytes, Limits.max_line. The
     /// server answers 414.
-    UriTooLong(limit: size)
+    UriTooLong(limit: int)
     /// The body is, or announces itself as, longer than limit bytes,
     /// Limits.max_body. The server answers 413.
-    BodyTooLarge(limit: size)
+    BodyTooLarge(limit: int)
     /// The client&#39;s timeout passed before the response was complete.
     Timeout
 }</pre>
@@ -490,12 +490,12 @@ every connection&#39;s next wait ends. Returns Ok then.</p>
 <pre>pub struct Limits {
     /// The longest request line, status line, header line or chunk-size
     /// line, in bytes without its line ending.
-    pub max_line: size
+    pub max_line: int
     /// The most header fields in a message, and the most trailer fields
     /// after a chunked body.
-    pub max_headers: size
+    pub max_headers: int
     /// The largest body, in bytes, after decoding from chunks.
-    pub max_body: size
+    pub max_body: int
 }</pre>
 <p>How much of one message a reader accepts from its peer.</p>
 <h3 id="Headers"><a href="#Headers">struct Headers</a></h3>
@@ -538,7 +538,7 @@ error when the message is written.</p>
 </div>
 <h4 id="Headers.len"><a href="#Headers.len">fn (Headers) len</a></h4>
 <div class="method">
-<pre>pub fn (h: <a href="#Headers">Headers</a>) len() -&gt; size</pre>
+<pre>pub fn (h: <a href="#Headers">Headers</a>) len() -&gt; int</pre>
 <p>The number of fields, a name that repeats counting each time.</p>
 </div>
 <h4 id="Headers.each"><a href="#Headers.each">fn (Headers) each</a></h4>
@@ -697,14 +697,14 @@ is read in constant memory, and Limits.max_body does not apply.
 What can be read two ways is refused as read_response refuses it.</p>
 <h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#Body">Body</a>[R]) next(max: size) -&gt; string!</pre>
+<pre>pub fn (b: mut <a href="#Body">Body</a>[R]) next(max: int) -&gt; string!</pre>
 <p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
 end. The errors are http&#39;s: Malformed for a body cut short or
 framed wrong, Io for the stream&#39;s own.</p>
 </div>
 <h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#Body">Body</a>[R]) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (b: mut <a href="#Body">Body</a>[R]) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>next as an io.Reader: an Io error is the stream&#39;s, any other is
 io.Error.Data with the message.</p>
 </div>
@@ -1049,7 +1049,7 @@ done. Later calls do nothing.</p>
     /// Up to max bytes, waiting for at least one; &#34;&#34; at the end. A read
     /// that the stop channel ends fails with Cancelled and takes
     /// nothing, so that it can be made again.
-    fn read(mut, max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]
+    fn read(mut, max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]
     /// Writes all of data, or fails.
     fn write(mut, data: string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="io.html#Error">io.Error</a>]
     /// The channel that ends a read or a write that would wait.

@@ -120,7 +120,7 @@ by hand: 61 entries and 257 codes, the last the end-of-string
 symbol.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#default_table_size"><code>pub let default_table_size: size = 4096</code></a></li>
+<li><a href="#default_table_size"><code>pub let default_table_size: int = 4096</code></a></li>
 <li><a href="#no_error"><code>pub let no_error: int = 0</code></a></li>
 <li><a href="#protocol_error"><code>pub let protocol_error: int = 1</code></a></li>
 <li><a href="#internal_error"><code>pub let internal_error: int = 2</code></a></li>
@@ -166,8 +166,8 @@ symbol.</p>
 </li>
 <li><a href="#Body"><code>pub struct Body { ... }</code></a>
 <ul>
-<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: size) -&gt; string!</code></a></li>
-<li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Body.next"><code>pub fn (b: mut Body) next(max: int) -&gt; string!</code></a></li>
+<li><a href="#Body.read"><code>pub fn (b: mut Body) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Body.finished"><code>pub fn (b: Body) finished() -&gt; bool</code></a></li>
 <li><a href="#Body.ended"><code>pub fn (b: Body) ended() -&gt; chan ()</code></a></li>
 <li><a href="#Body.trailers"><code>pub fn (b: Body) trailers() -&gt; http.Headers</code></a></li>
@@ -177,7 +177,7 @@ symbol.</p>
 </ul>
 <h2>Constants</h2>
 <h3 id="default_table_size"><a href="#default_table_size">let default_table_size</a></h3>
-<pre>pub let default_table_size: size = 4096</pre>
+<pre>pub let default_table_size: int = 4096</pre>
 <p>The size of a dynamic table when nothing was agreed otherwise, in
 bytes as RFC 7541 counts them: SETTINGS_HEADER_TABLE_SIZE&#39;s default.</p>
 <h3 id="no_error"><a href="#no_error">let no_error</a></h3>
@@ -249,14 +249,14 @@ for one it does not define.</p>
     /// most handlers running for one connection; a request past it is
     /// refused with REFUSED_STREAM, which tells a client to send it
     /// again.
-    pub max_streams: size
+    pub max_streams: int
     /// The most a header block may be, in bytes on the wire and again
     /// once decoded, each field counted as RFC 7541 counts it: its name,
     /// its value and 32 bytes.
-    pub max_header_list: size
+    pub max_header_list: int
     /// The window of a connection: how much request or response body
     /// the peer may have on its way, over all streams.
-    pub window: size
+    pub window: int
     /// The most RST_STREAM frames taken from a peer in ten seconds.
     pub max_resets: int
     /// The most PING, SETTINGS and PRIORITY frames taken in ten seconds.
@@ -446,7 +446,7 @@ resets the stream; dropping a request&#39;s lets the rest of it go
 unread.</p>
 <h4 id="Body.next"><a href="#Body.next">fn (Body) next</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: size) -&gt; string!</pre>
+<pre>pub fn (b: mut <a href="#Body">Body</a>) next(max: int) -&gt; string!</pre>
 <p>Up to max bytes of the body, waiting for at least one; &#34;&#34; at its
 end. A stream that ends short, by a reset or the end of the
 connection, fails with the error that ended it; stop, receiving or
@@ -455,7 +455,7 @@ given up as a drop gives it up. A request&#39;s stop is the server&#39;s.</p>
 </div>
 <h4 id="Body.read"><a href="#Body.read">fn (Body) read</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (b: mut <a href="#Body">Body</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>next as an io.Reader: http&#39;s Io error is the stream&#39;s, any other
 is io.Error.Data with the message.</p>
 </div>

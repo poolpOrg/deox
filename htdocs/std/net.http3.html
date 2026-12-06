@@ -214,11 +214,11 @@ request with h, until the listener fails.</p>
     pub http: <a href="net.http.html#Limits">http.Limits</a>
     /// SETTINGS_MAX_FIELD_SECTION_SIZE: the fields of a HEADERS frame,
     /// each counted as its name, its value and 32 bytes.
-    pub max_field_section: size
+    pub max_field_section: int
     /// SETTINGS_QPACK_MAX_TABLE_CAPACITY: the dynamic table the peer may
     /// fill for this side&#39;s decoder, and the one this side fills for
     /// the peer&#39;s at most, in bytes; 0 for none.
-    pub qpack_capacity: size
+    pub qpack_capacity: int
     /// SETTINGS_QPACK_BLOCKED_STREAMS: the requests whose fields may wait
     /// for insertions at once, past which QPACK_DECOMPRESSION_FAILED.
     pub qpack_blocked: u64

@@ -128,7 +128,7 @@ are nanoseconds, as there.</p>
 <ul class="index">
 <li><a href="#version1"><code>pub let version1: u32 = 1</code></a></li>
 <li><a href="#max_varint"><code>pub let max_varint: u64 = 0x3fffffffffffffff</code></a></li>
-<li><a href="#max_cid_len"><code>pub let max_cid_len: size = 20</code></a></li>
+<li><a href="#max_cid_len"><code>pub let max_cid_len: int = 20</code></a></li>
 <li><a href="#no_error"><code>pub let no_error: u64 = 0x0</code></a></li>
 <li><a href="#internal_error"><code>pub let internal_error: u64 = 0x1</code></a></li>
 <li><a href="#connection_refused"><code>pub let connection_refused: u64 = 0x2</code></a></li>
@@ -147,9 +147,9 @@ are nanoseconds, as there.</p>
 <li><a href="#aead_limit_reached"><code>pub let aead_limit_reached: u64 = 0xf</code></a></li>
 <li><a href="#no_viable_path"><code>pub let no_viable_path: u64 = 0x10</code></a></li>
 <li><a href="#code_name"><code>pub fn code_name(code: u64) -&gt; string</code></a></li>
-<li><a href="#varint_len"><code>pub fn varint_len(v: u64) -&gt; size</code></a></li>
+<li><a href="#varint_len"><code>pub fn varint_len(v: u64) -&gt; int</code></a></li>
 <li><a href="#put_varint"><code>pub fn put_varint(sb: mut string, v: u64)</code></a></li>
-<li><a href="#read_varint"><code>pub fn read_varint(s: string, at: size) -&gt; (u64, size)?</code></a></li>
+<li><a href="#read_varint"><code>pub fn read_varint(s: string, at: int) -&gt; (u64, int)?</code></a></li>
 <li><a href="#reset_code"><code>pub fn reset_code(e: io.Error) -&gt; u64?</code></a></li>
 <li><a href="#config"><code>pub fn config(alpn: List[string]) -&gt; ClientConfig</code></a></li>
 <li><a href="#load_server_config"><code>pub fn load_server_config(cert_file: string, key_file: string, alpn: List[string]) -&gt; Result[ServerConfig, ConnError]</code></a></li>
@@ -163,22 +163,22 @@ are nanoseconds, as there.</p>
 <li><a href="#server_config"><code>pub fn server_config(chain_pem: string, key_pem: string, alpn: List[string], params: Params) -&gt; ServerConfig!</code></a></li>
 <li><a href="#client_handshake"><code>pub fn client_handshake(config: own ClientConfig) -&gt; Handshake!</code></a></li>
 <li><a href="#server_handshake"><code>pub fn server_handshake(config: own ServerConfig) -&gt; Handshake!</code></a></li>
-<li><a href="#parse_header"><code>pub fn parse_header(datagram: string, at: size, short_cid_len: size) -&gt; Header!</code></a></li>
-<li><a href="#long_header"><code>pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: size, payload_len: size) -&gt; string</code></a></li>
-<li><a href="#short_header"><code>pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: size) -&gt; string</code></a></li>
+<li><a href="#parse_header"><code>pub fn parse_header(datagram: string, at: int, short_cid_len: int) -&gt; Header!</code></a></li>
+<li><a href="#long_header"><code>pub fn long_header(kind: PacketType, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: int, payload_len: int) -&gt; string</code></a></li>
+<li><a href="#short_header"><code>pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: int) -&gt; string</code></a></li>
 <li><a href="#retry_packet"><code>pub fn retry_packet(version: u32, dcid: string, scid: string, token: string, tag: string, unused: u8) -&gt; string</code></a></li>
 <li><a href="#version_negotiation"><code>pub fn version_negotiation(dcid: string, scid: string, versions: List[u32], unused: u8) -&gt; string</code></a></li>
 <li><a href="#params"><code>pub fn params() -&gt; Params</code></a></li>
 <li><a href="#encode_params"><code>pub fn encode_params(p: Params) -&gt; string</code></a></li>
 <li><a href="#decode_params"><code>pub fn decode_params(ext: string, from_server: bool) -&gt; Params!</code></a></li>
 <li><a href="#suite_of"><code>pub fn suite_of(code: u16) -&gt; Suite?</code></a></li>
-<li><a href="#expand_label"><code>pub fn expand_label(suite: Suite, secret: string, label: string, context: string, n: size) -&gt; string</code></a></li>
+<li><a href="#expand_label"><code>pub fn expand_label(suite: Suite, secret: string, label: string, context: string, n: int) -&gt; string</code></a></li>
 <li><a href="#initial_secrets"><code>pub fn initial_secrets(dcid: string) -&gt; (string, string)</code></a></li>
 <li><a href="#next_secret"><code>pub fn next_secret(suite: Suite, secret: string) -&gt; string</code></a></li>
 <li><a href="#keys"><code>pub fn keys(suite: Suite, secret: string) -&gt; Keys</code></a></li>
 <li><a href="#initial_keys"><code>pub fn initial_keys(dcid: string) -&gt; (Keys, Keys)</code></a></li>
-<li><a href="#pn_len"><code>pub fn pn_len(pn: u64, largest_acked: u64?) -&gt; size</code></a></li>
-<li><a href="#decode_pn"><code>pub fn decode_pn(largest: u64?, truncated: u64, pn_len: size) -&gt; u64</code></a></li>
+<li><a href="#pn_len"><code>pub fn pn_len(pn: u64, largest_acked: u64?) -&gt; int</code></a></li>
+<li><a href="#decode_pn"><code>pub fn decode_pn(largest: u64?, truncated: u64, pn_len: int) -&gt; u64</code></a></li>
 <li><a href="#protect"><code>pub fn protect(k: Keys, header: string, pn: u64, payload: string) -&gt; string</code></a></li>
 <li><a href="#unprotect"><code>pub fn unprotect(k: Keys, datagram: string, h: Header, largest: u64?) -&gt; Packet!</code></a></li>
 <li><a href="#retry_tag"><code>pub fn retry_tag(odcid: string, retry: string) -&gt; string</code></a></li>
@@ -210,7 +210,7 @@ are nanoseconds, as there.</p>
 <li><a href="#Stream"><code>pub struct Stream { ... }</code></a>
 <ul>
 <li><a href="#Stream.id"><code>pub fn (s: Stream) id() -&gt; u64</code></a></li>
-<li><a href="#Stream.read"><code>pub fn (s: mut Stream) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#Stream.read"><code>pub fn (s: mut Stream) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#Stream.write"><code>pub fn (s: mut Stream) write(data: string) -&gt; Result[(), io.Error]</code></a></li>
 <li><a href="#Stream.close_write"><code>pub fn (s: mut Stream) close_write()</code></a></li>
 <li><a href="#Stream.reset"><code>pub fn (s: mut Stream) reset(code: u64)</code></a></li>
@@ -228,7 +228,7 @@ are nanoseconds, as there.</p>
 <li><a href="#RecvStream"><code>pub struct RecvStream { ... }</code></a>
 <ul>
 <li><a href="#RecvStream.id"><code>pub fn (s: RecvStream) id() -&gt; u64</code></a></li>
-<li><a href="#RecvStream.read"><code>pub fn (s: mut RecvStream) read(max: size) -&gt; Result[string, io.Error]</code></a></li>
+<li><a href="#RecvStream.read"><code>pub fn (s: mut RecvStream) read(max: int) -&gt; Result[string, io.Error]</code></a></li>
 <li><a href="#RecvStream.stop_sending"><code>pub fn (s: mut RecvStream) stop_sending(code: u64)</code></a></li>
 </ul>
 </li>
@@ -271,8 +271,8 @@ are nanoseconds, as there.</p>
 <li><a href="#Params"><code>pub struct Params { ... }</code></a></li>
 <li><a href="#Suite"><code>pub enum Suite { ... }</code></a>
 <ul>
-<li><a href="#Suite.key_len"><code>pub fn (s: Suite) key_len() -&gt; size</code></a></li>
-<li><a href="#Suite.secret_len"><code>pub fn (s: Suite) secret_len() -&gt; size</code></a></li>
+<li><a href="#Suite.key_len"><code>pub fn (s: Suite) key_len() -&gt; int</code></a></li>
+<li><a href="#Suite.secret_len"><code>pub fn (s: Suite) secret_len() -&gt; int</code></a></li>
 </ul>
 </li>
 <li><a href="#Keys"><code>pub struct Keys { ... }</code></a>
@@ -297,7 +297,7 @@ are nanoseconds, as there.</p>
 <pre>pub let max_varint: u64 = 0x3fffffffffffffff</pre>
 <p>The largest value of a variable-length integer, 2^62 - 1.</p>
 <h3 id="max_cid_len"><a href="#max_cid_len">let max_cid_len</a></h3>
-<pre>pub let max_cid_len: size = 20</pre>
+<pre>pub let max_cid_len: int = 20</pre>
 <p>The longest connection ID of version 1, in bytes.</p>
 <h3 id="no_error"><a href="#no_error">let no_error</a></h3>
 <pre>pub let no_error: u64 = 0x0</pre>
@@ -357,14 +357,14 @@ the sender&#39;s to send.</p>
 <p>The name of a transport error code as RFC 9000 §20.1 spells it,
 CRYPTO_ERROR(n) for TLS&#39;s alert n, or the number in hex.</p>
 <h3 id="varint_len"><a href="#varint_len">fn varint_len</a></h3>
-<pre>pub fn varint_len(v: u64) -&gt; size</pre>
+<pre>pub fn varint_len(v: u64) -&gt; int</pre>
 <p>How many bytes put_varint writes for v: 1, 2, 4 or 8.</p>
 <h3 id="put_varint"><a href="#put_varint">fn put_varint</a></h3>
 <pre>pub fn put_varint(sb: mut string, v: u64)</pre>
 <p>Appends v as a variable-length integer (RFC 9000 §16) in the fewest
 bytes. Panics past max_varint.</p>
 <h3 id="read_varint"><a href="#read_varint">fn read_varint</a></h3>
-<pre>pub fn read_varint(s: string, at: size) -&gt; (u64, size)?</pre>
+<pre>pub fn read_varint(s: string, at: int) -&gt; (u64, int)?</pre>
 <p>The variable-length integer at s[at] and where it ends, or None if
 s ends inside it. A value is taken in any of its lengths, as §16
 allows; a frame&#39;s type is the one place that must be shortest.</p>
@@ -427,20 +427,20 @@ share the library could not make.</p>
 <p>A server&#39;s handshake, which waits for a ClientHello. An Error is
 a key it cannot sign with.</p>
 <h3 id="parse_header"><a href="#parse_header">fn parse_header</a></h3>
-<pre>pub fn parse_header(datagram: string, at: size, short_cid_len: size) -&gt; <a href="#Header">Header</a>!</pre>
+<pre>pub fn parse_header(datagram: string, at: int, short_cid_len: int) -&gt; <a href="#Header">Header</a>!</pre>
 <p>The header of the packet at datagram[at]. A short header does not
 say how long its destination connection ID is: short_cid_len is
 the length of the IDs this endpoint issued. Every Error is a reason
 to drop the datagram from at on, not to answer it.</p>
 <h3 id="long_header"><a href="#long_header">fn long_header</a></h3>
-<pre>pub fn long_header(kind: <a href="#PacketType">PacketType</a>, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: size, payload_len: size) -&gt; string</pre>
+<pre>pub fn long_header(kind: <a href="#PacketType">PacketType</a>, version: u32, dcid: string, scid: string, token: string, pn: u64, pn_len: int, payload_len: int) -&gt; string</pre>
 <p>An Initial, 0-RTT or Handshake header with its packet number in
 pn_len bytes, unprotected, for payload_len bytes of protected
 payload to follow. The reserved bits are 0, and the Length is in
 two bytes, or four past 16383, as RFC 9001&#39;s examples write it.
 token is for an Initial and &#34;&#34; for the others.</p>
 <h3 id="short_header"><a href="#short_header">fn short_header</a></h3>
-<pre>pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: size) -&gt; string</pre>
+<pre>pub fn short_header(dcid: string, spin: bool, key_phase: bool, pn: u64, pn_len: int) -&gt; string</pre>
 <p>A short header with its packet number in pn_len bytes, unprotected,
 and the reserved bits 0.</p>
 <h3 id="retry_packet"><a href="#retry_packet">fn retry_packet</a></h3>
@@ -476,7 +476,7 @@ this package does not know is passed over, as §18.1 says.</p>
 QUIC does not use (TLS_AES_128_CCM_8_SHA256 is not allowed, §5.3,
 and TLS_AES_128_CCM_SHA256 is not offered).</p>
 <h3 id="expand_label"><a href="#expand_label">fn expand_label</a></h3>
-<pre>pub fn expand_label(suite: <a href="#Suite">Suite</a>, secret: string, label: string, context: string, n: size) -&gt; string</pre>
+<pre>pub fn expand_label(suite: <a href="#Suite">Suite</a>, secret: string, label: string, context: string, n: int) -&gt; string</pre>
 <p>TLS 1.3&#39;s HKDF-Expand-Label (RFC 8446 §7.1) over the suite&#39;s hash:
 n bytes from secret under the label &#34;tls13 &#34; + label and context.</p>
 <h3 id="initial_secrets"><a href="#initial_secrets">fn initial_secrets</a></h3>
@@ -497,13 +497,13 @@ suite&#39;s hash.</p>
 <p>The Initial keys of the client and of the server, in that order,
 from the destination connection ID of the client&#39;s first Initial.</p>
 <h3 id="pn_len"><a href="#pn_len">fn pn_len</a></h3>
-<pre>pub fn pn_len(pn: u64, largest_acked: u64?) -&gt; size</pre>
+<pre>pub fn pn_len(pn: u64, largest_acked: u64?) -&gt; int</pre>
 <p>How many bytes a packet number takes on the wire (§17.1): enough
 for twice the packets in flight, counted from the largest the peer
 acknowledged, or from 0 when it acknowledged none. RFC 9000&#39;s
 Appendix A.2.</p>
 <h3 id="decode_pn"><a href="#decode_pn">fn decode_pn</a></h3>
-<pre>pub fn decode_pn(largest: u64?, truncated: u64, pn_len: size) -&gt; u64</pre>
+<pre>pub fn decode_pn(largest: u64?, truncated: u64, pn_len: int) -&gt; u64</pre>
 <p>The packet number that a truncated one of pn_len bytes stands for,
 given the largest this side processed in the space, or None before
 the first (§17.1): the one nearest to the next expected. RFC 9000&#39;s
@@ -650,7 +650,7 @@ sending, so that the peer does not wait for it.</p>
 </div>
 <h4 id="Stream.read"><a href="#Stream.read">fn (Stream) read</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#Stream">Stream</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (s: mut <a href="#Stream">Stream</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Up to max bytes, waiting until at least one is there; &#34;&#34; at the
 peer&#39;s FIN. A reset stream is an error.</p>
 </div>
@@ -712,7 +712,7 @@ shut. A stream the peer stopped is an error.</p>
 </div>
 <h4 id="RecvStream.read"><a href="#RecvStream.read">fn (RecvStream) read</a></h4>
 <div class="method">
-<pre>pub fn (s: mut <a href="#RecvStream">RecvStream</a>) read(max: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
+<pre>pub fn (s: mut <a href="#RecvStream">RecvStream</a>) read(max: int) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="io.html#Error">io.Error</a>]</pre>
 <p>Up to max bytes, as Stream.read.</p>
 </div>
 <h4 id="RecvStream.stop_sending"><a href="#RecvStream.stop_sending">fn (RecvStream) stop_sending</a></h4>
@@ -771,7 +771,7 @@ than the one the range starts at, so len + 1 in all.</p>
 <h3 id="Frame"><a href="#Frame">enum Frame</a></h3>
 <pre>pub enum Frame {
     /// PADDING: n bytes of 0x00, taken together.
-    Padding(n: size)
+    Padding(n: int)
     /// PING: an ack-eliciting frame that says nothing else.
     Ping
     /// ACK: the largest packet number acknowledged, the delay before
@@ -992,14 +992,14 @@ connection with its code, and every later feed returns it again.</p>
     pub tag: string
     /// Where the packet begins in the datagram: the at parse_header
     /// was given.
-    pub start: size
+    pub start: int
     /// Where the packet number begins, from the start of the datagram;
     /// the end of the packet for a Retry or a VersionNegotiation.
-    pub pn_offset: size
+    pub pn_offset: int
     /// Where the packet ends: the next one of a datagram of coalesced
     /// packets starts here (§12.2). A short header&#39;s packet ends the
     /// datagram.
-    pub end: size
+    pub end: int
 }</pre>
 <p>A packet&#39;s header as parse_header reads it. Fields a type does not
 have are empty.</p>
@@ -1074,13 +1074,13 @@ the defaults of §18.2. Times are in milliseconds, sizes in bytes.</p>
 protection and the hash its keys are derived with.</p>
 <h4 id="Suite.key_len"><a href="#Suite.key_len">fn (Suite) key_len</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Suite">Suite</a>) key_len() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Suite">Suite</a>) key_len() -&gt; int</pre>
 <p>The length of the suite&#39;s AEAD key, which is also its header
 protection key&#39;s.</p>
 </div>
 <h4 id="Suite.secret_len"><a href="#Suite.secret_len">fn (Suite) secret_len</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Suite">Suite</a>) secret_len() -&gt; size</pre>
+<pre>pub fn (s: <a href="#Suite">Suite</a>) secret_len() -&gt; int</pre>
 <p>The length of the suite&#39;s hash, and so of the secrets made with it.</p>
 </div>
 <h3 id="Keys"><a href="#Keys">struct Keys</a></h3>

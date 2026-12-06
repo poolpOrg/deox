@@ -113,7 +113,7 @@ may hold.</p>
     /// IPv6 address, or the host holds a space or a control character.
     BadHost(host: string)
     /// A `%` at byte offset at is not followed by two hex digits.
-    BadEscape(at: size)
+    BadEscape(at: int)
 }</pre>
 <p>Why a string is not a URL, or not escaped text.</p>
 <h4 id="Error.message"><a href="#Error.message">fn (Error) message</a></h4>
