@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/poolpOrg/deox/internal/target"
-	"github.com/poolpOrg/deox/internal/types"
 )
 
 const stdRoot = "../../std"

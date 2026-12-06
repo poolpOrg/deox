@@ -130,7 +130,7 @@ fn main() {
     m[s("key")] += t("added", 4)
     println(f"{m["<key>"]}")
     let mut f = 1.5
-    f += bump(&n) as f64 / 1000.0
+    f += bump(&n) as float / 1000.0
     println(f"{f > 1.0}")
 
     println("a callee that is computed, a receiver that is made")
