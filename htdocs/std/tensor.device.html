@@ -89,6 +89,7 @@ host&#39;s tape runs; the operations with no kernel run on the host.</p>
 <li><a href="#Tensor.relu"><code>pub fn (a: Tensor[T]) relu() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.exp"><code>pub fn (a: Tensor[T]) exp() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.log"><code>pub fn (a: Tensor[T]) log() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
+<li><a href="#Tensor.tanh"><code>pub fn (a: Tensor[T]) tanh() -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.softmax"><code>pub fn (a: Tensor[T]) softmax(axis: int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.sum_to"><code>pub fn (t: Tensor[T]) sum_to(shape: []int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
 <li><a href="#Tensor.sum_along"><code>pub fn (t: Tensor[T]) sum_along(axis: int) -&gt; Result[Tensor[T], gpu.Error]</code></a></li>
@@ -229,6 +230,12 @@ bit for bit, but where the device flushes a subnormal result.</p>
 <p>The natural logarithm of each element, math.log_f32&#39;s, as
 tensor.Tensor&#39;s log.</p>
 </div>
+<h4 id="Tensor.tanh"><a href="#Tensor.tanh">fn (Tensor) tanh</a></h4>
+<div class="method">
+<pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) tanh() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
+<p>The hyperbolic tangent of each element, math.tanh_f32&#39;s, as
+tensor.Tensor&#39;s tanh, bit for bit.</p>
+</div>
 <h4 id="Tensor.softmax"><a href="#Tensor.softmax">fn (Tensor) softmax</a></h4>
 <div class="method">
 <pre>pub fn (a: <a href="#Tensor">Tensor</a>[T]) softmax(axis: int) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
@@ -279,11 +286,11 @@ matrix&#39;s rows become its columns.</p>
 <p>The arrays of a std/tensor/grad tape on a device: a grad.Backend
 whose Array is a Tensor[T] on dev, so that grad.on(backend(dev))
 trains on the GPU with the rules the host&#39;s tape runs. The
-operations with a kernel run on the device, exp, log and the
-softmax along the last axis among them; tanh, a softmax along
-another axis, the cross entropy, concat and slice have none and run
-on the host, a copy each way, with tensor.Tensor&#39;s own; so do the
-scalars of the rules of sum, mean and mse.</p>
+operations with a kernel run on the device, exp, log, tanh and the
+softmax along the last axis among them; a softmax along another
+axis, concat and slice have none and run on the host, a copy each
+way, with tensor.Tensor&#39;s own; so do the scalars of the rules of
+sum, mean and mse, and an f64 tensor&#39;s tanh.</p>
 <h4 id="Backend.upload"><a href="#Backend.upload">fn (Backend) upload</a></h4>
 <div class="method">
 <pre>pub fn (b: <a href="#Backend">Backend</a>[T]) upload(t: <a href="tensor.html#Tensor">tensor.Tensor</a>[T]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tensor">Tensor</a>[T], <a href="gpu.html#Error">gpu.Error</a>]</pre>
@@ -414,7 +421,8 @@ zero, d times zero elsewhere.</p>
 <h4 id="Backend.tanh"><a href="#Backend.tanh">fn (Backend) tanh</a></h4>
 <div class="method">
 <pre>pub fn (b: <a href="#Backend">Backend</a>[T]) tanh(a: <a href="#Tensor">Tensor</a>[T]) -&gt; <a href="#Tensor">Tensor</a>[T]!</pre>
-<p>The hyperbolic tangent of each element.</p>
+<p>The hyperbolic tangent of each element: on the device, but an f64
+tensor&#39;s on the host, in f64.</p>
 </div>
 <h4 id="Backend.exp"><a href="#Backend.exp">fn (Backend) exp</a></h4>
 <div class="method">

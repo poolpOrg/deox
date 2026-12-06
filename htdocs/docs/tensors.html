@@ -34,7 +34,7 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>tensors.md</b></nav>
 <main>
 <h1 id="tensors-autodiff-and-inference-a-design-sketch"><a href="#tensors-autodiff-and-inference-a-design-sketch">Tensors, autodiff and inference: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 19 of "How it would be built" are
+<p>Status: being built. Steps 1 to 20 of "How it would be built" are
 done, and their <em>Done</em> paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
@@ -1309,13 +1309,50 @@ after, each run in turn, twice, at a load average near 25:</p>
 dispatches allocate no device memory; each still makes its
 descriptor pool, command pool and fence, which step 21 takes.</p>
 </li>
-<li>**<code>tanh</code> on the device.** <code>math.tanh_f32</code>, written as <code>exp_f32</code>
+<li>
+<p>**<code>tanh</code> on the device.** <code>math.tanh_f32</code>, written as <code>exp_f32</code>
 is, faithful over every <code>f32</code> input, which <code>tensor.Tensor[f32]</code>'s
 <code>tanh</code> switches to, and a code of the map kernel, so that
 <code>device.Backend</code> sends only <code>concat</code>, <code>slice</code> and a softmax along
 another axis than the last to the host. Test: as step 13's, every
 input against libm's <code>f64</code> <code>tanh</code> rounded, a sample pinned, the
-edges; the device's bit for bit against the processor's.</li>
+edges; the device's bit for bit against the processor's.</p>
+<p><em>Done.</em> std/math/tanhf.dx holds <code>tanh_f32</code> and, for it,
+<code>expm1_f32</code>, fdlibm's <code>expm1f</code> in <code>f32</code> alone. fdlibm's <code>tanhf</code>,
+<code>-t / (t + 2)</code> with <code>t = expm1(-2|x|)</code> below 1, is up to 2.19 ulps
+off there, and <code>1 - 2 / (t + 2)</code> with <code>t = expm1(2|x|)</code> from 0.625
+still 1.31: the error of <code>t</code> and two roundings add up where the
+result is in a binade below <code>t</code>'s. So <code>tanh_f32</code> is Cephes's odd
+polynomial below 0.625; from 0.625 to 1 a polynomial of degree 6
+in <code>d = |x| - 0.8125</code>, fitted with mpmath and rounded to <code>f32</code>,
+whose constant term <code>tanh(0.8125)</code> is in two parts so that the sum
+rounds once; <code>1 - 2 / (expm1_f32(2|x|) + 2)</code> from 1 to 9; and 1
+past 9, with <code>x</code>'s sign. Its <code>/</code> is correctly rounded on a device
+as on the processor (std/gpu's <code>division_is_correctly_rounded</code>).</p>
+<p>Every <code>f32</code> input, run under <code>-O</code> on the processor against glibc's
+<code>f64</code> <code>tanh</code> and <code>expm1</code>, in ulps of the exact result's binade:
+<code>tanh_f32</code> is at most 0.9466 ulps from the exact result, at
+1.000133037567138671875, and differs from the rounded <code>f64</code> at
+4,877,236 inputs; <code>expm1_f32</code> at most 0.8128, at
+0.3628464639186859130859375, and differs at 12,920,593. None is an
+ulp off. A C version of the same code, built with
+<code>-ffp-contract=off</code>, gave the same bits for all 2^32.</p>
+<p>std/math/tanhf_test.dx samples and pins both as expf_test.dx does
+<code>exp_f32</code>, and checks the special values: the zeros' signs, the
+infinities, NaN, the switches at 0.625, 1 and 9, <code>expm1</code>'s largest
+finite result and -1 past <code>-27 ln 2</code>, and that <code>tanh</code> is odd.
+std/gpu/expf_test.dx runs both in a kernel over its sample on
+<code>gpu.cpu()</code> and <code>open_flushing()</code>. <code>tensor.Tensor</code>'s <code>tanh</code> of an
+<code>f32</code>, <code>f16</code> or <code>bf16</code> is <code>tanh_f32</code>'s, as <code>exp</code> is <code>exp_f32</code>'s;
+std/tensor/device's <code>tanh</code> is code 6 of the map kernel, and
+<code>device.Backend</code>'s runs on the device but for an <code>f64</code> tensor,
+which the host's <code>f64</code> <code>tanh</code> takes. std/tensor/device's
+<code>tanh_is_the_processors</code> holds the device's to the host's bit for
+bit over three shapes spread over -6 to 6 and the edges of each
+range, and its half-precision test adds <code>tanh</code>. std/math,
+std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
+under both backends and <code>-effects</code> on the Radeon 8060S.</p>
+</li>
 <li><strong>Several dispatches in one submission.</strong> std/tensor/device records
 its operations into the device's open command buffer, with a
 barrier between each, and submits and waits only when the program

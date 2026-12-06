@@ -57,8 +57,9 @@ the call that was likely meant.</p>
 <p>+, -, * and / are element by element (* is not the product of
 matrices, matmul is), -t negates, and t * k, k * t and t / k scale
 by a number of the element type. The element functions, exp, log,
-tanh, sqrt and softmax, compute in f64 and round to T, and are meant
-for the float types.</p>
+tanh, sqrt and softmax, are meant for the float types: exp, log, tanh
+and softmax of an f32, f16 or bf16 are math.exp_f32&#39;s, log_f32&#39;s and
+tanh_f32&#39;s, and the others compute in f64 and round to T.</p>
 <p>The kernels here are written once over T, scalar, and matmul, sum,
 max and softmax take vector ones for f32 and f64, in kernels.dx.</p>
 <p>The f32 and f64 kernels (docs/tensors.md, &#34;Kernels&#34;), which the
@@ -485,7 +486,10 @@ an f16 or a bf16, as exp, and the f64 math.log&#39;s for another type.</p>
 <h4 id="Tensor.tanh"><a href="#Tensor.tanh">fn (Tensor) tanh</a></h4>
 <div class="method">
 <pre>pub fn (t: <a href="#Tensor">Tensor</a>[T]) tanh() -&gt; <a href="#Tensor">Tensor</a>[T]</pre>
-<p>The hyperbolic tangent of each element.</p>
+<p>The hyperbolic tangent of each element: math.tanh_f32&#39;s for an f32,
+an f16 or a bf16, as exp, which a device tensor&#39;s tanh gives bit for
+bit (docs/tensors.md, step 20), and the f64 math.tanh&#39;s for another
+type.</p>
 </div>
 <h4 id="Tensor.sqrt"><a href="#Tensor.sqrt">fn (Tensor) sqrt</a></h4>
 <div class="method">

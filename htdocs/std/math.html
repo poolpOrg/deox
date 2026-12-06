@@ -53,6 +53,19 @@ opened with gpu.open_flushing() flushes subnormals, in an input or a
 result, as it does for any float kernel.</p>
 <p>The constants are written as their exact decimal values, so that
 each is the f32 meant whatever the path from literal to f32.</p>
+<p>expm1 and tanh of an f32, written in deoxlang like exp_f32 and
+log_f32 in expf.dx (docs/tensors.md, step 20): only + - * /, which
+SPEC §4.3 makes correctly rounded on every target, and integer
+operations, so the same bits on the processor, on gpu.cpu() and on a
+Vulkan device. Both are faithful, checked over every f32 input
+against the f64 expm1 and tanh of the C library (docs/tensors.md
+records the run).</p>
+<p>expm1_f32 is fdlibm&#39;s expm1f. tanh_f32 is not fdlibm&#39;s tanhf, whose
+-t / (t + 2) is up to 2.2 ulp off below 1: it is Cephes&#39;s odd
+polynomial below 0.625, a polynomial about 0.8125 up to 1, and
+1 - 2 / (expm1(2|x|) + 2) from 1 to 9.</p>
+<p>The constants are written as their exact decimal values, so that
+each is the f32 meant whatever the path from literal to f32.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#pi"><code>pub let pi = 3.141592653589793</code></a></li>
@@ -108,6 +121,8 @@ each is the f32 meant whatever the path from literal to f32.</p>
 <li><a href="#trailing_zeros"><code>pub fn trailing_zeros(x: u64) -&gt; int</code></a></li>
 <li><a href="#exp_f32"><code>pub fn exp_f32(x: f32) -&gt; f32</code></a></li>
 <li><a href="#log_f32"><code>pub fn log_f32(x: f32) -&gt; f32</code></a></li>
+<li><a href="#expm1_f32"><code>pub fn expm1_f32(x: f32) -&gt; f32</code></a></li>
+<li><a href="#tanh_f32"><code>pub fn tanh_f32(x: f32) -&gt; f32</code></a></li>
 </ul>
 <h2>Constants</h2>
 <h3 id="pi"><a href="#pi">let pi</a></h3>
@@ -333,6 +348,19 @@ pub fn log_f32(x: f32) -&gt; f32</pre>
 <p>The natural logarithm of x, within one ulp, the same bits on every
 target and on a GPU: negative infinity for a zero, NaN for a
 negative x or NaN, infinity for infinity.</p>
+<h3 id="expm1_f32"><a href="#expm1_f32">fn expm1_f32</a></h3>
+<pre>@noalloc @noblock
+pub fn expm1_f32(x: f32) -&gt; f32</pre>
+<p>e raised to the power x, minus one, within one ulp, the same bits
+on every target and on a GPU. Exact for x within 2^-25 of zero;
+infinity past 88.72283935546875; -1 for x below -18.71497344970703125;
+NaN for NaN.</p>
+<h3 id="tanh_f32"><a href="#tanh_f32">fn tanh_f32</a></h3>
+<pre>@noalloc @noblock
+pub fn tanh_f32(x: f32) -&gt; f32</pre>
+<p>The hyperbolic tangent of x, within one ulp, the same bits on every
+target and on a GPU: x itself below 2^-12, 1 with x&#39;s sign past 9,
+NaN for NaN.</p>
 </main>
 
 </div>
