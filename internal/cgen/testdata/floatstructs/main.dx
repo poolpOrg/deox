@@ -28,15 +28,15 @@ fn step(p: FPoint, i: f32) -> FPoint => FPoint{ x: p.x + i, y: p.y - 0.5 }
 fn main() {
     unsafe {
         let m = Shape_Mid(FPoint{ x: 1.0, y: 2.0 }, FPoint{ x: 3.0, y: -4.0 })
-        print(f"mid {m.x} {m.y}")
+        println(f"mid {m.x} {m.y}")
         let c = Shape_Blend(FColor{ r: 0.0, g: 1.0, b: 0.5, a: 1.0 }, FColor{ r: 1.0, g: 0.0, b: 0.5, a: 0.0 }, 0.25)
-        print(f"blend {c.r} {c.g} {c.b} {c.a}")
+        println(f"blend {c.r} {c.g} {c.b} {c.a}")
         let one = FColor{ r: 1.0, g: 2.0, b: 3.0, a: 4.0 }
         let s = Shape_Sum(one, one, one, FPoint{ x: 10.0, y: 20.0 }, FPoint{ x: 30.0, y: 40.0 }, FPoint{ x: 50.0, y: 60.0 })
-        print(f"sum {s}")
+        println(f"sum {s}")
         let p = Shape_Paint(shade, FPoint{ x: 2.0, y: 0.5 })
-        print(f"paint {p.r} {p.g} {p.b} {p.a}")
+        println(f"paint {p.r} {p.g} {p.b} {p.a}")
         let w = Shape_Walk(step, 4 as ffi.c_int)
-        print(f"walk {w.x} {w.y}")
+        println(f"walk {w.x} {w.y}")
     }
 }

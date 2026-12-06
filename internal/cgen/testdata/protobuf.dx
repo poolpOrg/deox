@@ -368,5 +368,5 @@ fn main() {
         }
         _            => panic(f"usage: protobuf NAME | decode HEX | tag N, not {what}")
     }
-    print(hex.encode(protobuf.encode(m)))
+    println(hex.encode(protobuf.encode(m)))
 }

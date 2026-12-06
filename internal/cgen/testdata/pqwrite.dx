@@ -63,7 +63,7 @@ fn main() {
                     Time   => f"{col.nanos()[i]}"
                 }
             }
-            print(f"{c.name}\t{i}\t{t}")
+            println(f"{c.name}\t{i}\t{t}")
         }
     }
 }

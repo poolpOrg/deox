@@ -143,11 +143,11 @@ fn main() {
         if (zstd.decompress(z + z) or "") != data + data { bad += 1 }
         if (lz4.decompress(l + l) or "") != data + data { bad += 1 }
     }
-    print(f"{bad} {sum:016x}")
+    println(f"{bad} {sum:016x}")
     let dir = os.mkdir_temp("", "deox-lzround-*") or panic("no temporary directory")
     match archives(dir) {
-        Ok(n)  => print(f"{n} {streams():016x}")
-        Err(e) => print(f"failed: {e.message()}")
+        Ok(n)  => println(f"{n} {streams():016x}")
+        Err(e) => println(f"failed: {e.message()}")
     }
     discard os.remove_all(dir)
 }
