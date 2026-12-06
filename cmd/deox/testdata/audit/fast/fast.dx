@@ -4,9 +4,9 @@ import "ffi"
 extern "c" fn strlen(s: *ffi.c_char) -> ffi.c_size_t
 
 /// clen is the length of s, as C counts it.
-pub fn clen(s: string) -> size {
+pub fn clen(s: string) -> int {
     unsafe {
         let cs = ffi.to_cstring(s)
-        return strlen(cs.ptr()) as size
+        return strlen(cs.ptr()) as int
     }
 }

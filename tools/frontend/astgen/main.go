@@ -191,7 +191,7 @@ fn (s: mut Span) see(line: int) {
 
 fn line(sb: mut string, depth: int) {
     sb.push("\n")
-    sb.push(strings.repeat("  ", depth as size))
+    sb.push(strings.repeat("  ", depth as int))
 }
 
 /// The tree of f as ast.Fprint prints it, the final newline included:

@@ -80,7 +80,7 @@ struct Printer {
     buf: List[string]
     indent: int
     comments: List[Comment]
-    ci: size
+    ci: int
     // The source line of the last item printed.
     last_line: int
     mk_comment: string
@@ -96,7 +96,7 @@ fn (p: mut Printer) write(s: string) {
 }
 
 // What was written since mark, taken out of the output.
-fn (p: mut Printer) take(mark: size) -> string {
+fn (p: mut Printer) take(mark: int) -> string {
     let mut sb = ""
     for i in mark..p.buf.len() { sb.push(p.buf[i]) }
     p.buf.truncate(mark)
@@ -104,7 +104,7 @@ fn (p: mut Printer) take(mark: size) -> string {
 }
 
 fn (p: Printer) pad() -> string {
-    return strings.repeat(indent_unit, p.indent as size)
+    return strings.repeat(indent_unit, p.indent as int)
 }
 
 fn (p: Printer) pad_len() -> int {
@@ -163,7 +163,7 @@ fn (p: Printer) width(text: string) -> int {
 // text, by its key, or None.
 fn (p: Printer) widest(text: string) -> Option[int] {
     if p.cands.len() == 0 { return None }
-    let mut pick: Option[(int, size)] = None
+    let mut pick: Option[(int, int)] = None
     let ls = strings.split(text, "\n")
     for i in 0..ls.len() {
         let l = ls[i].copy()
@@ -217,7 +217,7 @@ fn pub_word(b: bool) -> string {
 }
 
 // Whether a body with no members and no comment inside prints as { }.
-fn (p: Printer) empty_body(members: size, start: Pos, end: Pos) -> bool {
+fn (p: Printer) empty_body(members: int, start: Pos, end: Pos) -> bool {
     return members == 0 && !p.comment_within(start, end)
 }
 
@@ -232,7 +232,7 @@ fn (p: Printer) one_line(from: Pos, to: Pos) -> bool {
 fn (p: mut Printer) file(f: File) {
     for a in f.attrs { p.item(a.at.line, a.lines().last, p.attr(a)) }
     // A script's statements stand among its declarations, in order.
-    let mut si: size = 0
+    let mut si: int = 0
     for d in f.decls {
         while si < f.stmts.len() && f.stmts[si].pos().offset < d.pos().offset {
             p.stmt_item(f.stmts[si])
@@ -265,7 +265,7 @@ fn (p: mut Printer) attr(a: Attr) -> string {
 // declaration's line, to prefix it.
 fn (p: mut Printer) attrs(attrs: List[Attr], decl_line: int) -> string {
     let mut inline = List[string]()
-    let mut i: size = 0
+    let mut i: int = 0
     while i < attrs.len() {
         let a = attrs[i].copy()
         if a.at.line == decl_line {
@@ -1112,7 +1112,7 @@ fn (p: mut Printer) expr(e: Expr) -> string {
         }
         CollectionLit(x) => {
             let mut elems = List[Elem]()
-            let mut i: size = 0
+            let mut i: int = 0
             while i < x.elems.len() {
                 let v = x.elems[i]
                 let sp = v.lines()
@@ -1242,7 +1242,7 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
     if elems.len() == 0 { return open + close }
     let forced = key != -1 && p.forced.contains(key)
     let mut broken = elems[0].first > open_line
-    let mut i: size = 1
+    let mut i: int = 1
     while i < elems.len() && !broken {
         broken = elems[i].first > elems[i - 1].last
         i += 1
@@ -1319,7 +1319,7 @@ fn (p: mut Printer) list(open: string, close: string, spaced: bool, open_line: i
             sb.push(",")
             if k < r.cells.len() - 1 {
                 sb.push(" ")
-                if table { sb.push(strings.repeat(" ", (widths[k] - p.width(r.cells[k])) as size)) }
+                if table { sb.push(strings.repeat(" ", (widths[k] - p.width(r.cells[k])) as int)) }
             }
         }
         sb.push(r.trail)
@@ -1401,7 +1401,7 @@ fn (p: mut Printer) match_expr(e: MatchExpr) -> string {
     for i in 0..e.arms.len() {
         let arm = e.arms[i].copy()
         p.begin(arm.at.line)
-        let pat = pats[i] + strings.repeat(" ", (cols[i] - widths[i]) as size)
+        let pat = pats[i] + strings.repeat(" ", (cols[i] - widths[i]) as int)
         let body = p.arm_body(arm)
         p.line(pat + " => " + body, arm.lines().last)
     }
@@ -1424,14 +1424,14 @@ fn align_columns(text: string, comment_mark: string, body_mark: string) -> strin
     return strings.join(ls, "\n")
 }
 
-fn indent_of(l: string) -> size {
+fn indent_of(l: string) -> int {
     return l.len() - strings.trim_left(l, " ").len()
 }
 
 // Aligns one mark. A tiered column is one a long outlier must not drag;
 // an untiered one, a trailing comment's, aligns on the longest line.
 fn align_runs(ls: mut List[string], mark: string, sep: string, tiered: bool) {
-    let mut i: size = 0
+    let mut i: int = 0
     while i < ls.len() {
         if !strings.contains(ls[i], mark) {
             i += 1
@@ -1449,7 +1449,7 @@ fn align_runs(ls: mut List[string], mark: string, sep: string, tiered: bool) {
         for k in 0..cols.len() {
             let l = ls[i + k].copy()
             let at = strings.index(l, mark) or 0
-            ls[i + k] = l[..at] + strings.repeat(" ", (cols[k] - widths[k]) as size) + sep + l[at + mark.len()..]
+            ls[i + k] = l[..at] + strings.repeat(" ", (cols[k] - widths[k]) as int) + sep + l[at + mark.len()..]
         }
         i = j
     }
@@ -1458,7 +1458,7 @@ fn align_runs(ls: mut List[string], mark: string, sep: string, tiered: bool) {
 // The column each width is padded to: the widest of its tier, the
 // widths within span of the narrowest of a run, sorted stably.
 fn columns(widths: List[int], span: int) -> List[int] {
-    let mut order = List[size]()
+    let mut order = List[int]()
     for i in 0..widths.len() {
         // A stable insertion by width.
         let mut at = order.len()
@@ -1467,7 +1467,7 @@ fn columns(widths: List[int], span: int) -> List[int] {
     }
     let mut out = List[int]()
     for _ in 0..widths.len() { out.push(0) }
-    let mut i: size = 0
+    let mut i: int = 0
     while i < order.len() {
         let base = widths[order[i]]
         let mut j = i

@@ -179,7 +179,7 @@ pub struct Value {
     if n < 0 {
         return None
     }
-    let mut b = List[u8].filled(n as size, 0)
+    let mut b = List[u8].filled(n as int, 0)
     unsafe { js_copy_bytes(v, &b[..]) }
     return Some(b)
 }
