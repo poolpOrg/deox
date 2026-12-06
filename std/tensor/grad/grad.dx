@@ -251,6 +251,30 @@ pub fn (g: mut Tape[B]) rewind(m: Mark) {
     g.epoch += 1
 }
 
+/// The parameters, in the order they were made.
+pub fn (g: Tape[B]) params() -> List[Var] {
+    let mut out = [Var][]
+    for i in 0..g.nodes.len() {
+        if g.nodes[i].op == Op.Param { out.push(Var{ tape: g.id, index: i, epoch: g.nodes[i].epoch }) }
+    }
+    return out
+}
+
+/// Gives a parameter another value of its shape, a checkpoint's.
+/// Panics for a Var that is not a parameter of this tape, or for a
+/// value of another shape.
+pub fn (g: mut Tape[B]) set_value(v: Var, value: own B.Array) {
+    let i = g.check(v, "set_value")
+    if g.nodes[i].op != Op.Param {
+        panic(f"set_value of node {i}, which is not a parameter: only what g.param made is set")
+    }
+    let (has, given) = (g.b.shape_text(g.at(i)), g.b.shape_text(value))
+    if has != given {
+        panic(f"set_value of a parameter of shape {has} to a value of shape {given}")
+    }
+    g.nodes[i].value = Some(value)
+}
+
 /// The value of a node. Panics for a node that has none, since an
 /// operation of the tape failed: backward returns the error.
 pub fn (g: Tape[B]) value(v: Var) -> borrow B.Array => g.at(g.check(v, "value"))

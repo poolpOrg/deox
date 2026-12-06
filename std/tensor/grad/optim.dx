@@ -133,6 +133,12 @@ pub fn (o: Sgd[B]) velocity_of(v: Var) -> borrow B.Array? {
     return None
 }
 
+/// Gives a parameter the velocity a checkpoint kept for it.
+pub fn (o: mut Sgd[B]) set_velocity(v: Var, velocity: own B.Array) {
+    while o.velocity.len() <= v.index { o.velocity.push(None) }
+    o.velocity[v.index] = Some(velocity)
+}
+
 /// One step: each parameter that has a gradient moves by Adam's rule.
 /// The error the tape kept since the last rewind, or the first the
 /// step meets. Panics on a tape other than the one that made the
@@ -206,3 +212,16 @@ pub fn (o: Adam[B]) second_moment(v: Var) -> borrow B.Array? {
     if v.index < o.v.len() { return o.v[v.index] }
     return None
 }
+
+/// Gives a parameter the two moments a checkpoint kept for it.
+pub fn (o: mut Adam[B]) set_moments(v: Var, first: own B.Array, second: own B.Array) {
+    while o.m.len() <= v.index {
+        o.m.push(None)
+        o.v.push(None)
+    }
+    o.m[v.index] = Some(first)
+    o.v[v.index] = Some(second)
+}
+
+/// Sets the steps taken, a checkpoint's.
+pub fn (o: mut Adam[B]) set_steps(n: int) => o.t = n

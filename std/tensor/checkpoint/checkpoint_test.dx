@@ -1,0 +1,346 @@
+// A file spelled out byte by byte, round trips that keep every bit,
+// files that lie and are refused, and training that is stopped, saved,
+// loaded and continued against training that never stopped.
+
+import "encoding/binary"
+import "math/random"
+import "os"
+import "tensor"
+import "tensor/grad"
+
+fn must[T](r: own Result[T, Error]) -> T {
+    match own r {
+        Ok(v)  => return v
+        Err(e) => panic(e.message())
+    }
+}
+
+// A step of the tape, which on the processor does not fail. Its error
+// is the prelude's, which this package's own Error hides by name.
+fn step[E](r: own Result[(), E]) {
+    match own r {
+        Ok(_)  => { }
+        Err(_) => panic("a step of the tape failed")
+    }
+}
+
+// A file: the length of its header, the header, the bytes.
+fn file(header: string, bytes: []u8) -> string {
+    let mut out = ""
+    binary.push_u64_le(&out, header.len() as u64)
+    out += header
+    for b in bytes { out.push_byte(b) }
+    return out
+}
+
+// The message of the error decode gives for a file.
+fn refused(data: string) -> string {
+    match decode(data) {
+        Ok(_)  => return "accepted"
+        Err(e) => return e.message()
+    }
+}
+
+// The layout, byte by byte: 1.0 and -2.0 as f32, little-endian, then
+// 0.5 as f64, with the strings of __metadata__.
+@test fn a_file_spelled_out_is_read() {
+    let header = "{\"__metadata__\":{\"epoch\":\"12\"},\"w\":{\"dtype\":\"F32\",\"shape\":[2],\"data_offsets\":[0,8]},\"b\":{\"dtype\":\"F64\",\"shape\":[1,1],\"data_offsets\":[8,16]}}"
+    let data = file(header, [
+        0x00,
+        0x00,
+        0x80,
+        0x3f,
+        0x00,
+        0x00,
+        0x00,
+        0xc0,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0xe0,
+        0x3f,
+    ])
+    let c = must(decode(data))
+    let names = c.names()
+    assert(names.len() == 2 && names[0] == "w" && names[1] == "b", "the names, in the order of their bytes")
+    assert((c.kind("w") or "") == "F32" && (c.kind("b") or "") == "F64" && c.kind("x") == None, "the kinds")
+    assert((c.get("epoch") or "") == "12" && c.get("step") == None, "the strings")
+    let w = must(c.tensor[f32]("w"))
+    assert(w.shape_text() == "[2]" && w.data()[0] == 1.0 && w.data()[1] == -2.0, "w is [1, -2]")
+    let b = must(c.tensor[f64]("b"))
+    assert(b.shape_text() == "[1, 1]" && b.data()[0] == 0.5, "b is [[0.5]]")
+    match c.tensor[f64]("w") {
+        Ok(_)  => panic("w read as f64")
+        Err(e) => assert(e.message() == "checkpoint: w holds F32 elements, not F64", e.message())
+    }
+    match c.tensor[f32]("x") {
+        Ok(_)  => panic("x read")
+        Err(e) => assert(e.message() == "checkpoint: no tensor named x", e.message())
+    }
+}
+
+// What encode writes: the strings first, by key, then the tensors in
+// the order they were put, the header padded with spaces to a
+// multiple of eight bytes, and the bytes.
+@test fn a_checkpoint_is_written_as_the_layout_says() {
+    let mut c = new()
+    must(c.put("w", tensor.from[f32]([1.0, -2.0], [2])))
+    must(c.put("b", tensor.from[f64]([0.5], [1, 1])))
+    c.set("epoch", "12")
+    let header = "{\"__metadata__\":{\"epoch\":\"12\"},\"w\":{\"dtype\":\"F32\",\"shape\":[2],\"data_offsets\":[0,8]},\"b\":{\"dtype\":\"F64\",\"shape\":[1,1],\"data_offsets\":[8,16]}}"
+    let mut padded = header
+    while padded.len() % 8 != 0 { padded += " " }
+    let want = file(padded, [
+        0x00,
+        0x00,
+        0x80,
+        0x3f,
+        0x00,
+        0x00,
+        0x00,
+        0xc0,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0xe0,
+        0x3f,
+    ])
+    let got = c.encode()
+    assert(got == want, f"encode wrote {got.len()} bytes, want {want.len()}: {got[8..8 + padded.len()]}")
+    match c.put("w", tensor.zeros[f32]([1])) {
+        Ok(_)  => panic("w put twice")
+        Err(e) => assert(e.message() == "checkpoint: w is already in the checkpoint: a name is used once", e.message())
+    }
+    match c.put("n", tensor.from[i32]([1], [1])) {
+        Ok(_)  => panic("an i32 tensor put")
+        Err(e) => assert(e.message() == "checkpoint: n: a checkpoint holds f32, f64, f16 and bf16 tensors", e.message())
+    }
+}
+
+// Every bit comes back: a NaN with a payload, a negative zero, a
+// subnormal, an infinity, in each element type, and a tensor of no
+// elements between two others.
+@test fn what_is_saved_is_loaded_bit_for_bit() {
+    let bits32: List[u32] = [0x7fc00123, 0x80000000, 0x00000001, 0x7f800000, 0x3f800000, 0xc0490fdb]
+    let bits64: List[u64] = [
+        0x7ff8000000000456,
+        0x8000000000000000,
+        0x0000000000000001,
+        0xfff0000000000000,
+        0x400921fb54442d18,
+    ]
+    let bits16: List[u16] = [0x7e01, 0x8000, 0x0001, 0x7c00, 0x3c00, 0xc248]
+    let mut a = [f32][]
+    for b in bits32 { a.push(f32.from_bits(b)) }
+    let mut d = [f64][]
+    for b in bits64 { d.push(f64.from_bits(b)) }
+    let mut h = [f16][]
+    let mut bh = [bf16][]
+    for b in bits16 {
+        h.push(f16.from_bits(b))
+        bh.push(bf16.from_bits(b))
+    }
+    let mut c = new()
+    must(c.put("a", tensor.from_list(a, [2, 3])))
+    must(c.put("empty", tensor.zeros[f32]([0, 4])))
+    must(c.put("d", tensor.from_list(d, [5])))
+    must(c.put("h", tensor.from_list(h, [3, 2])))
+    must(c.put("bh", tensor.from_list(bh, [6])))
+    c.set("note", "a \"quoted\" string, and a line\nbreak")
+    let back = must(decode(c.encode()))
+    let ta = must(back.tensor[f32]("a"))
+    assert(ta.shape_text() == "[2, 3]", ta.shape_text())
+    for i in 0..bits32.len() { assert(f32.to_bits(ta.data()[i]) == bits32[i], f"f32 element {i}") }
+    let td = must(back.tensor[f64]("d"))
+    for i in 0..bits64.len() { assert(f64.to_bits(td.data()[i]) == bits64[i], f"f64 element {i}") }
+    let th = must(back.tensor[f16]("h"))
+    let tb = must(back.tensor[bf16]("bh"))
+    assert(th.shape_text() == "[3, 2]" && tb.shape_text() == "[6]", "the shapes of the halves")
+    for i in 0..bits16.len() {
+        assert(f16.to_bits(th.data()[i]) == bits16[i], f"f16 element {i}")
+        assert(bf16.to_bits(tb.data()[i]) == bits16[i], f"bf16 element {i}")
+    }
+    let te = must(back.tensor[f32]("empty"))
+    assert(te.shape_text() == "[0, 4]" && te.len() == 0, "a tensor of no elements")
+    assert((back.get("note") or "") == "a \"quoted\" string, and a line\nbreak", "a string with what JSON escapes")
+    assert(back.encode() == c.encode(), "written again, the same bytes")
+}
+
+// A file is not trusted: each of these is an Error that says what is
+// wrong, and none is a panic.
+@test fn a_file_that_lies_is_refused() {
+    let four: List[u8] = [0, 0, 128, 63]
+    assert(refused("abc") == "checkpoint: 3 bytes, fewer than the 8 of a header's length", refused("abc"))
+    let mut long = ""
+    binary.push_u64_le(&long, 1000)
+    long += "{}"
+    assert(refused(long) == "checkpoint: a header of 1000 bytes in a file that has 2 after the length", refused(long))
+    let mut huge = ""
+    binary.push_u64_le(&huge, 0xffffffffffffffff)
+    assert(refused(huge) == "checkpoint: a header of 18446744073709551615 bytes in a file that has 0 after the length", refused(huge))
+    assert(refused(file("[1]", [])) == "checkpoint: the header is not a JSON object", refused(file("[1]", [])))
+    let cases: List[(string, string)] = [
+        ("{\"w\":{\"shape\":[1],\"data_offsets\":[0,4]}}", "checkpoint: w has no dtype"),
+        ("{\"w\":{\"dtype\":\"F33\",\"shape\":[1],\"data_offsets\":[0,4]}}", "checkpoint: w's dtype is F33, which the format does not have"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":[2],\"data_offsets\":[0,4]}}", "checkpoint: w has 4 bytes, and its shape and type ask for 2 elements of 4"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":[-1],\"data_offsets\":[0,4]}}", "checkpoint: w's shape holds something other than a size"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":[1.5],\"data_offsets\":[0,4]}}", "checkpoint: w's shape holds something other than a size"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":[4611686018427387904,4],\"data_offsets\":[0,4]}}", "checkpoint: w's shape holds something other than a size"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":[3000000000,3000000000],\"data_offsets\":[0,4]}}", "checkpoint: w's shape asks for more elements than the file has bytes"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0,8]}}", "checkpoint: w's bytes are 0 to 8, in 4 bytes of elements"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[4,0]}}", "checkpoint: w's bytes are 4 to 0, in 4 bytes of elements"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":[1],\"data_offsets\":[0]}}", "checkpoint: w's data_offsets are not a begin and an end"),
+        ("{\"w\":{\"dtype\":\"F32\",\"shape\":1,\"data_offsets\":[0,4]}}", "checkpoint: w's shape is not an array"),
+        ("{\"w\":{\"dtype\":\"F16\",\"shape\":[1],\"data_offsets\":[2,4]}}", "checkpoint: w's bytes begin at 2, and the tensor before it ends at 0: the tensors follow one another"),
+        ("{\"w\":{\"dtype\":\"F16\",\"shape\":[1],\"data_offsets\":[0,2]}}", "checkpoint: the tensors end at byte 2 of 4: bytes no tensor has"),
+        ("{\"a\":{\"dtype\":\"F16\",\"shape\":[1],\"data_offsets\":[0,2]},\"b\":{\"dtype\":\"F16\",\"shape\":[1],\"data_offsets\":[0,2]}}", "checkpoint: b's bytes begin at 0, and the tensor before it ends at 2: the tensors follow one another"),
+        ("{\"__metadata__\":{\"k\":1}}", "checkpoint: __metadata__'s k is not a string"),
+        ("{\"__metadata__\":[]}", "checkpoint: __metadata__ is not an object"),
+    ]
+    for (header, want) in cases {
+        let got = refused(file(header, four[..]))
+        assert(got == want, f"{header}: {got}, want {want}")
+    }
+    // A type the format has and a tensor does not read is held, and
+    // refused where it is asked for.
+    let ints = must(decode(file("{\"n\":{\"dtype\":\"I32\",\"shape\":[1],\"data_offsets\":[0,4]}}", four[..])))
+    assert((ints.kind("n") or "") == "I32", "an I32 tensor is listed")
+    match ints.tensor[f32]("n") {
+        Ok(_)  => panic("an I32 tensor read as f32")
+        Err(e) => assert(e.message() == "checkpoint: n holds I32 elements, not F32", e.message())
+    }
+}
+
+// A network of 2-8-1 on XOR: its parameters, from one seed.
+fn network(g: mut grad.Tape[grad.Host[f32]]) -> List[grad.Var] {
+    let mut rng = random.seed(42)
+    let mut ps = [grad.Var][]
+    ps.push(g.param(tensor.randn[f32]([2, 8], &rng)))
+    ps.push(g.param(tensor.zeros[f32]([8])))
+    ps.push(g.param(tensor.randn[f32]([8, 1], &rng)))
+    ps.push(g.param(tensor.zeros[f32]([1])))
+    return ps
+}
+
+// The loss of the network on XOR, after backward.
+fn pass(g: mut grad.Tape[grad.Host[f32]], ps: []grad.Var, start: grad.Mark) {
+    g.rewind(start)
+    let x = g.input(tensor.from[f32]([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], [4, 2]))
+    let h = g.tanh(g.add_rows(g.matmul(x, ps[0]), ps[1]))
+    let out = g.add_rows(g.matmul(h, ps[2]), ps[3])
+    let loss = g.mse(out, g.input(tensor.from[f32]([0.0, 1.0, 1.0, 0.0], [4, 1])))
+    step(g.backward(loss))
+}
+
+// The bits of every parameter.
+fn bits(g: grad.Tape[grad.Host[f32]]) -> List[u32] {
+    let mut out = [u32][]
+    for p in g.params() {
+        for x in g.value(p).data() { out.push(f32.to_bits(x)) }
+    }
+    return out
+}
+
+// n steps of a rule on a new network; with a stop, the run is saved
+// after `stop` steps, and a new network and a new optimiser, made as
+// a program started again would make them, take it and go on.
+fn train(rule: string, n: int, stop: int) -> List[u32] {
+    let mut g = grad.host[f32]()
+    let ps = network(&g)
+    let mut mom = g.sgd(0.2, 0.9)
+    let mut adam = g.adam(0.05)
+    let start = g.mark()
+    let first = if stop > 0 { stop } else { n }
+    for _ in 0..first {
+        pass(&g, ps[..], start)
+        if rule == "sgd" { step(g.step_sgd(0.2)) } else if rule == "momentum" { step(mom.step(&g)) } else { step(adam.step(&g)) }
+    }
+    if stop == 0 { return bits(g) }
+    let mut c = new()
+    must(c.put_tape(g))
+    if rule == "momentum" { must(c.put_sgd(g, mom)) }
+    if rule == "adam" { must(c.put_adam(g, adam)) }
+    let saved = must(decode(c.encode()))
+
+    let mut g2 = grad.host[f32]()
+    let ps2 = network(&g2)
+    // Other rates than the saved ones: the checkpoint's are taken.
+    let mut mom2 = g2.sgd(9.0, 0.1)
+    let mut adam2 = g2.adam(9.0)
+    for p in ps2 { g2.set_value(p, tensor.zeros[f32](g2.value(p).shape())) }
+    must(saved.take_tape(&g2))
+    if rule == "momentum" { must(saved.take_sgd(g2, &mom2)) }
+    if rule == "adam" { must(saved.take_adam(g2, &adam2)) }
+    let start2 = g2.mark()
+    for _ in stop..n {
+        pass(&g2, ps2[..], start2)
+        if rule == "sgd" { step(g2.step_sgd(0.2)) } else if rule == "momentum" { step(mom2.step(&g2)) } else { step(adam2.step(&g2)) }
+    }
+    return bits(g2)
+}
+
+@test fn training_goes_on_from_a_checkpoint_bit_for_bit() {
+    for rule in ["sgd", "momentum", "adam"] {
+        let whole = train(rule, 20, 0)
+        let resumed = train(rule, 20, 10)
+        assert(whole.len() == resumed.len() && whole.len() == 33, f"{rule}: {whole.len()} and {resumed.len()} elements")
+        for i in 0..whole.len() {
+            assert(whole[i] == resumed[i], f"{rule}: element {i} is {resumed[i]} after a checkpoint at step 10, {whole[i]} without")
+        }
+        let other = train(rule, 19, 0)
+        let mut same = true
+        for i in 0..whole.len() {
+            if whole[i] != other[i] { same = false }
+        }
+        assert(!same, f"{rule}: a step changes the parameters, so the comparison sees one missing")
+    }
+}
+
+// What a tape's checkpoint does not fit is said before anything is
+// changed.
+@test fn a_checkpoint_of_another_model_is_refused() {
+    let mut g = grad.host[f32]()
+    let _ = network(&g)
+    let mut c = new()
+    must(c.put_tape(g))
+    let mut other = grad.host[f32]()
+    let p = other.param(tensor.ones[f32]([8, 2]))
+    match c.take_tape(&other) {
+        Ok(_)  => panic("a [2, 8] parameter taken into an [8, 2] one")
+        Err(e) => assert(e.message() == "checkpoint: param.0 is [2, 8] in the checkpoint and [8, 2] on the tape", e.message())
+    }
+    assert(other.value(p).data()[0] == 1.0, "the tape is as it was")
+    let mut wide = grad.host[f64]()
+    let _ = wide.param(tensor.ones[f64]([2, 8]))
+    match c.take_tape(&wide) {
+        Ok(_)  => panic("f32 parameters taken into an f64 tape")
+        Err(e) => assert(e.message() == "checkpoint: param.0 holds F32 elements, not F64", e.message())
+    }
+    let mut adam = g.adam(0.1)
+    match c.take_adam(g, &adam) {
+        Ok(_)  => panic("Adam's state taken from a checkpoint without one")
+        Err(e) => assert(e.message() == "checkpoint: no tensor named adam.rates", e.message())
+    }
+}
+
+@test fn a_checkpoint_is_saved_to_a_file_and_loaded() {
+    let path = f"{os.temp_dir()}/deox-checkpoint-test-{os.pid()}.safetensors"
+    let mut c = new()
+    must(c.put("w", tensor.from[f32]([1.0, -2.0, 0.5], [3])))
+    c.set("epoch", "3")
+    must(save(path, c))
+    let back = must(load(path))
+    let w = must(back.tensor[f32]("w"))
+    assert(w.data()[2] == 0.5 && (back.get("epoch") or "") == "3", "the file's tensor and string")
+    let _ = os.remove(path)
+    match load(path) {
+        Ok(_)  => panic("a file that is gone was loaded")
+        Err(e) => assert(e.message() == "checkpoint: not found", e.message())
+    }
+}
