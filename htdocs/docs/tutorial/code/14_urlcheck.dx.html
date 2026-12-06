@@ -103,8 +103,8 @@ fn check(url: string, timeout: time.Duration) -&gt; Check {
 
 /// Checks every URL, at most jobs at once, and returns them in the order given.
 fn check_all(urls: List[string], jobs: int, timeout: time.Duration) -&gt; List[Check] {
-    let slots = chan ()(jobs as size)
-    let results = chan (size, Check)(urls.len())
+    let slots = chan ()(jobs as int)
+    let results = chan (int, Check)(urls.len())
     let mut checks = [Check][]
     for i in 0..urls.len() {
         checks.push(Check{ url: urls[i].copy(), outcome: TimedOut, millis: 0 })

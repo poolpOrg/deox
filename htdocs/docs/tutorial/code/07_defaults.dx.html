@@ -36,7 +36,7 @@
 <p class="actions"><a class="btn btn-primary" href="../../../playground.html?example=docs/tutorial/code/07_defaults.dx">Run in the playground</a> <a class="btn" href="07_defaults.dx" download>Download</a></p>
 <pre class="code source" data-lang="dx">import "path"
 
-fn banner(text: string, width: size = 20, fill: string = "-") -&gt; string {
+fn banner(text: string, width: int = 20, fill: string = "-") -&gt; string {
     let mut sb = ""
     sb.push(text)
     sb.push(" ")
@@ -44,7 +44,7 @@ fn banner(text: string, width: size = 20, fill: string = "-") -&gt; string {
     return sb
 }
 
-fn longest(first: string, rest: ..string) -&gt; size {
+fn longest(first: string, rest: ..string) -&gt; int {
     let mut best = first.len()
     for s in rest {
         if s.len() &gt; best { best = s.len() }

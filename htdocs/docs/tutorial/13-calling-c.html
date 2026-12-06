@@ -44,7 +44,7 @@ extern "c" fn hypot(x: f64, y: f64) -&gt; f64
 extern "c" fn strlen(s: *ffi.c_char) -&gt; ffi.c_size_t
 extern "c" fn toupper(c: ffi.c_int) -&gt; ffi.c_int
 extern "c" fn getenv(name: *ffi.c_char) -&gt; *ffi.c_char
-extern "c" fn qsort(base: *ffi.c_void, n: size, width: size, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int)
+extern "c" fn qsort(base: *ffi.c_void, n: int, width: int, cmp: extern "c" fn(*ffi.c_void, *ffi.c_void) -&gt; ffi.c_int)
 
 // A struct with C's layout, for a C function that returns one by value.
 @c struct Div {

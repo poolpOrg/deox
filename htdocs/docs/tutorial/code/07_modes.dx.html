@@ -54,7 +54,7 @@ fn finish(c: own Conn) {
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -&gt; borrow string {
-    let mut best: size = 0
+    let mut best: int = 0
     for i in 0..words.len() {
         if words[i].len() &gt; words[best].len() { best = i }
     }

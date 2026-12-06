@@ -50,7 +50,7 @@ enum Shape {
 
 enum ParseError {
     Empty
-    BadDigit(at: size)
+    BadDigit(at: int)
 }
 
 fn (e: ParseError) message() -&gt; string {
@@ -81,11 +81,11 @@ fn (p: mut Point) scale(k: f64) {
 
 fn (p: own Point) into_tuple() -&gt; (f64, f64) { return (p.x, p.y) }
 
-fn length(s: string) -&gt; size { return s.len() }
+fn length(s: string) -&gt; int { return s.len() }
 
 fn append(buf: mut string, s: string) { buf.push(s) }
 
-fn consume(s: own string) -&gt; size { return s.len() }
+fn consume(s: own string) -&gt; int { return s.len() }
 
 fn first(xs: []string) -&gt; borrow string { return xs[0] }
 

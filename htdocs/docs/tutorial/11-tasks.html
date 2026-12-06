@@ -100,9 +100,9 @@ fn main() -&gt; Result[(), Error] {
     let mut answers: [8]int = [8]int{}
     for r in results {
         let (id, value) = r
-        answers[id as size] = value
+        answers[id as int] = value
     }
-    for id in 0..8 { print(f"fib({20 + id}) = {answers[id as size]}") }
+    for id in 0..8 { print(f"fib({20 + id}) = {answers[id as int]}") }
 
     // A task in the background, in a task group: main goes on while it
     // runs. Cancellation: the task selects on ctx.done().

@@ -48,10 +48,10 @@ which the test suite compiles.</p>
 <tr><td><code>let x = 5;</code></td><td><code>let x = 5</code></td></tr>
 <tr><td><code>let mut count = 0;</code></td><td><code>let mut count = 0</code></td></tr>
 <tr><td><code>let ratio: f64 = 0.5;</code></td><td><code>let ratio: f64 = 0.5</code></td></tr>
-<tr><td><code>fn length(s: &amp;str) -&gt; usize</code></td><td><code>fn length(s: string) -&gt; size</code></td></tr>
+<tr><td><code>fn length(s: &amp;str) -&gt; usize</code></td><td><code>fn length(s: string) -&gt; int</code></td></tr>
 <tr><td><code>fn append(buf: &amp;mut String, s: &amp;str)</code></td><td><code>fn append(buf: mut string, s: string)</code></td></tr>
 <tr><td><code>append(&amp;mut buf, &amp;s)</code></td><td><code>append(&amp;buf, s)</code></td></tr>
-<tr><td><code>fn consume(s: String) -&gt; usize</code></td><td><code>fn consume(s: own string) -&gt; size</code></td></tr>
+<tr><td><code>fn consume(s: String) -&gt; usize</code></td><td><code>fn consume(s: own string) -&gt; int</code></td></tr>
 <tr><td><code>fn first&lt;'a&gt;(xs: &amp;'a [String]) -&gt; &amp;'a str</code></td><td><code>fn first(xs: []string) -&gt; borrow string</code></td></tr>
 <tr><td>a builder or <code>Option&lt;Duration&gt;</code> for an argument most callers leave out</td><td><code>fn dial(addr: string, timeout: int = 30)</code></td></tr>
 <tr><td>a macro, or <code>&amp;[&amp;str]</code>, for any number of arguments</td><td><code>fn join(parts: ..string) -&gt; string</code>, <code>join(a, b)</code>, <code>join(..list)</code></td></tr>

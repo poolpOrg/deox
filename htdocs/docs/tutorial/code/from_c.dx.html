@@ -41,7 +41,7 @@ link "m"
 extern "c" fn sqrt(x: f64) -&gt; f64
 extern "c" fn puts(s: *ffi.c_char) -&gt; ffi.c_int
 
-let max_users: size = 64
+let max_users: int = 64
 
 struct Point {
     x: i32
@@ -87,7 +87,7 @@ fn checksum(data: string) -&gt; u8 {
     return c
 }
 
-fn find(xs: []int, want: int) -&gt; Option[size] {
+fn find(xs: []int, want: int) -&gt; Option[int] {
     for i in 0..xs.len() {
         if xs[i] == want { return Some(i) }
     }

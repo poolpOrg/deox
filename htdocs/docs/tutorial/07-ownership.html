@@ -97,7 +97,7 @@ fn main() {
 of arguments.</p>
 <pre class="code" data-lang="dx">import "path"
 
-fn banner(text: string, width: size = 20, fill: string = "-") -&gt; string {
+fn banner(text: string, width: int = 20, fill: string = "-") -&gt; string {
     let mut sb = ""
     sb.push(text)
     sb.push(" ")
@@ -105,7 +105,7 @@ fn banner(text: string, width: size = 20, fill: string = "-") -&gt; string {
     return sb
 }
 
-fn longest(first: string, rest: ..string) -&gt; size {
+fn longest(first: string, rest: ..string) -&gt; int {
     let mut best = first.len()
     for s in rest {
         if s.len() &gt; best { best = s.len() }
@@ -263,7 +263,7 @@ fn finish(c: own Conn) {
 
 // A result that is a borrow says so; it borrows from the one parameter.
 fn longest(words: List[string]) -&gt; borrow string {
-    let mut best: size = 0
+    let mut best: int = 0
     for i in 0..words.len() {
         if words[i].len() &gt; words[best].len() { best = i }
     }
