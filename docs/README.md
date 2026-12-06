@@ -49,7 +49,7 @@ has a *Done* paragraph: what was built and which tests hold it.
 | [Arenas](arenas.md) | [#7](https://github.com/poolpOrg/deox/issues/7) | built, whose four steps are in (below, "How it would be built"), with `@arena enum` and a rule for functions that the building called for. | 4 of 4 |
 | [Inline assembly](asm.md) | [#64](https://github.com/poolpOrg/deox/issues/64) | built for the 64-bit CPUs and `linux/386`, and being built for the other 32-bit ones. | 7 of 10 |
 | [Cryptographic assurance](assurance.md) | [#73](https://github.com/poolpOrg/deox/issues/73) | built. | 8 of 8 |
-| [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in four steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), and a CLAP plug-in in examples/clap. | 5 of 7 |
+| [Audio](audio.md) | [#464](https://github.com/poolpOrg/deox/issues/464) | built, in four steps: this page, `std/audio` on ALSA and CoreAudio, bounded time under `@realtime` (#539), and a CLAP plug-in in examples/clap. | 6 of 7 |
 | [Arbitrary-precision floats](bigfloat.md) | [#555](https://github.com/poolpOrg/deox/issues/555) | built, in four steps: this page, the arithmetic, the functions and the site. | 4 of 4 |
 | [Business days](business-days.md) | [#74](https://github.com/poolpOrg/deox/issues/74) | done. | 5 of 5 |
 | [Capabilities per package](capabilities.md) | [#19](https://github.com/poolpOrg/deox/issues/19) | built. | 7 of 7 |
