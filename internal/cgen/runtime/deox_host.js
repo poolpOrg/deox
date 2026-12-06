@@ -755,7 +755,9 @@ export async function start(wasm, opts = {}) {
   // program's own JS (extern "js", from the files under js/ or the js
   // option), and ENOSYS for what this host does not have. A program's
   // JS function that is not there stops the module before it starts.
-  const module = await WebAssembly.compile(wasm);
+  // A module compiled once may be run many times, each in an instance
+  // of its own, as deox_test.js runs a package's tests.
+  const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(wasm);
   const imports = { wasi_snapshot_preview1: {}, deox_web: {}, deox_js: {} };
   const loaded = new Map();
   const jsModule = async (name) => {

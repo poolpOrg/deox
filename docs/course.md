@@ -1,8 +1,9 @@
 # A course with graded exercises: a design sketch
 
-Status: being built. Steps 1 and 2 are done: docs/course/ holds the
+Status: being built. Steps 1 to 3 are done: docs/course/ holds the
 course's README and chapter 1 with two exercises, which
-internal/tutorial checks. The page finds out what a teacher needs in order to hand
+internal/tutorial checks, and `deox web -test` runs a package's tests
+in a page. The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with `deox test`, each opening in the playground, all of it kept
 working by the same checks that keep the tutorial working.
@@ -207,6 +208,24 @@ Each step stands alone, with its own test.
    textkit/slug and a package with a failing and a panicking test, runs
    each page's module under node with the host it writes, and compares
    what it prints with `deox test`'s report, times aside.
+
+   *Done.* `deox web -test DIR` checks the package with its tests and
+   builds them into `tests.wasm`, the module `deox test -target
+   wasi/wasm32` builds, which lists its tests with `--list` and runs
+   one with `--run NAME`. It writes `deox_test.js` beside
+   `deox_host.js` and a page. `runTests(wasm, options)` compiles the
+   module once and runs each test in an instance of its own, so a
+   panic ends that instance and fails one test; the host's `run` now
+   takes a compiled module as well as its bytes. The report is
+   `deox test`'s, without a panic's backtrace, which a module in a page
+   has no means to print. A test that never ends holds the page, which
+   has no process to kill; running each instance in a worker would
+   lift that, and is left until a course exercise needs it.
+   TestWebTests, in cmd/deox, builds the tutorial's textkit/slug and
+   testdata/webtests (a passing test, a failing one, and one that
+   prints and then panics) under both backends, runs each under node,
+   and compares the report with `deox test`'s, times and backtraces
+   aside.
 
 4. **Exercises in the playground.** `/api/test` in cmd/deox-play, the
    two tabs and the "Run the tests" button in htdocs/playground.js, and
