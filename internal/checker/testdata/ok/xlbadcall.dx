@@ -14,9 +14,9 @@ fn main() {
     // would be a copy (SPEC §2.3).
     match a.items.get(0) {
         Some(first) => {
-            print(first)
+            println(first)
             b.items.clear()  // changes the object through b: trap
-            print("unreachable")
+            println("unreachable")
         }
         None        => return
     }
