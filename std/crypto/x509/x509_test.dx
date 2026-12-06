@@ -273,7 +273,7 @@ fn options(a: Authority, name: string) -> VerifyOptions {
     for bad in [
         "",
         "junk",
-        a.leaf.der()[0..100].copy(),
+        a.leaf.der()[0..100],
         a.leaf.der() + "\x00",
         "\x30\x03\x02\x01\x00",
     ] {

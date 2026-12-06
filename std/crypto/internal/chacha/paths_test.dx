@@ -40,8 +40,8 @@ fn agree(st: [16]Secret[u32], counter: u64, data: string, at: int, n: int) {
 
 @fuzz fn paths_agree(data: string) {
     if data.len() < 48 { return }
-    let st = state(data[0..32].copy(), 0, data[32..44].copy(), 0)
-    let rest = data[44..].copy()
+    let st = state(data[0..32], 0, data[32..44], 0)
+    let rest = data[44..]
     let mut n = rest.len() / 64
     if n > 16 { n = 16 }
     if n == 0 { return }

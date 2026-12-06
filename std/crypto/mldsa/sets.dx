@@ -62,7 +62,7 @@ pub fn (sk: PrivateKey44) sign_deterministic(msg: string, ctx: string) -> string
 
 /// The key as 1312 bytes, to publish.
 pub fn (pk: PublicKey44) bytes() -> string {
-    return pk.k.enc.copy()
+    return pk.k.enc
 }
 
 /// Whether sig is a signature of msg in the context ctx under this key.
@@ -141,7 +141,7 @@ pub fn (sk: PrivateKey65) sign_deterministic(msg: string, ctx: string) -> string
 
 /// The key as 1952 bytes, to publish.
 pub fn (pk: PublicKey65) bytes() -> string {
-    return pk.k.enc.copy()
+    return pk.k.enc
 }
 
 /// Whether sig is a signature of msg in the context ctx under this key.
@@ -220,7 +220,7 @@ pub fn (sk: PrivateKey87) sign_deterministic(msg: string, ctx: string) -> string
 
 /// The key as 2592 bytes, to publish.
 pub fn (pk: PublicKey87) bytes() -> string {
-    return pk.k.enc.copy()
+    return pk.k.enc
 }
 
 /// Whether sig is a signature of msg in the context ctx under this key.

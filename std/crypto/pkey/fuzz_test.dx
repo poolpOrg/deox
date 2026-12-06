@@ -37,12 +37,12 @@ fn curve_of(b: u8) -> Curve {
     match signature_to_raw(curve, rest) {
         Some(raw) => {
             assert(raw.len() == 2 * curve.size(), f"{raw.len()} bytes of raw signature on {curve.name()}")
-            assert(signature_to_der(curve, raw) == Some(rest.copy()), "a DER signature read is written back the same")
+            assert(signature_to_der(curve, raw) == Some(rest), "a DER signature read is written back the same")
         }
         None      => { }
     }
     match signature_to_der(curve, rest) {
-        Some(der) => assert(signature_to_raw(curve, der) == Some(rest.copy()), "a raw signature written is read back the same")
+        Some(der) => assert(signature_to_raw(curve, der) == Some(rest), "a raw signature written is read back the same")
         None      => assert(rest.len() != 2 * curve.size(), "a raw signature of the curve's size is written")
     }
 }

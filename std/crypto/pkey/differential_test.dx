@@ -57,7 +57,7 @@ fn halves(data: string) -> (string, string) {
     if data.len() == 0 { return ("", "") }
     let rest = data[1..]
     let n = data[0] as int % (rest.len() + 1)
-    return (rest[..n].copy(), rest[n..].copy())
+    return (rest[..n], rest[n..])
 }
 
 fn differ(what: string, ours: string, theirs: string) {
@@ -192,7 +192,7 @@ fn lib_seal(cipher: *EVP_CIPHER, key: string, nonce: string, msg: string, aad: s
 
 fn sealed(r: Result[string, aead.Error]) -> string {
     return match r {
-        Ok(s)  => s.copy()
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
 }

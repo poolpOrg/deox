@@ -777,7 +777,7 @@ fn parse_pk[K: int, L: int](b: string) -> Pk[K, L]! {
     if b.len() != pk_size(K) { return Err(KeyLength(want: pk_size(K), got: b.len())) }
     let mut rho = [32]u8{}
     for i in 0..32 as int { rho[i] = b[i] }
-    return Ok(Pk[K, L]{ rho: rho, tr: shake256_64(b), enc: b.copy() })
+    return Ok(Pk[K, L]{ rho: rho, tr: shake256_64(b), enc: b })
 }
 
 // t1 of the bytes, made public: it is half of the public key.
@@ -942,7 +942,7 @@ fn (sk: Sk[K, L]) expanded() -> string {
 }
 
 fn (sk: Sk[K, L]) public_key() -> Pk[K, L] {
-    return Pk[K, L]{ rho: sk.pk.rho, tr: sk.pk.tr, enc: sk.pk.enc.copy() }
+    return Pk[K, L]{ rho: sk.pk.rho, tr: sk.pk.tr, enc: sk.pk.enc }
 }
 
 // --- Signing and verifying ---------------------------------------------

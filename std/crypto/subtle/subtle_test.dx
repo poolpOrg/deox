@@ -155,8 +155,8 @@ struct State {
     s.push_byte('x')
     assert(s.len() == 24 && s[23] == 'x', "a wiped string still grows")
     // One that shares its buffer: its copy keeps its bytes.
-    let mut t = "a literal".copy()
-    let keep = t.copy()
+    let mut t = "a literal"
+    let keep = t
     wipe_string(&t)
     assert(t.len() == 9 && t[0] == 0 && t[8] == 0 && keep == "a literal", "a shared buffer is left to the others")
     let mut empty = ""
