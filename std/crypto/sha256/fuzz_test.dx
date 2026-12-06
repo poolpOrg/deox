@@ -7,7 +7,7 @@ fn pieces_of(data: string) -> List[string] {
     while at < data.len() {
         if data[at] % 2 == 0 { out.push("") }
         let end = if at + data[at] as int + 1 < data.len() { at + data[at] as int + 1 } else { data.len() }
-        out.push(data[at..end].copy())
+        out.push(data[at..end])
         at = end
     }
     return out

@@ -69,7 +69,7 @@ pub fn (e: Error) message() -> string {
 pub let max_exponent: int = 65536
 
 // num/den, already in lowest terms with den above zero.
-fn make(num: own bigint.Int, den: own bigint.Int) -> Rational {
+fn make(num: bigint.Int, den: bigint.Int) -> Rational {
     return Rational{ num: num, den: den }
 }
 
@@ -115,7 +115,7 @@ pub fn from_int(n: int) -> Rational {
 
 /// The integer n.
 pub fn from_bigint(n: bigint.Int) -> Rational {
-    return make(n.copy(), bigint.one())
+    return make(n, bigint.one())
 }
 
 /// num / den in lowest terms; None when den is zero.
@@ -278,18 +278,18 @@ pub fn (r: Rational) compare(s: Rational) -> int {
 
 /// The magnitude of r.
 pub fn (r: Rational) abs() -> Rational {
-    return make(r.num.abs(), r.den.copy())
+    return make(r.num.abs(), r.den)
 }
 
 /// -r.
 pub fn (r: Rational) neg() -> Rational {
-    return make(r.num.neg(), r.den.copy())
+    return make(r.num.neg(), r.den)
 }
 
 // r + s, or r - s when minus, with the denominators' common factor
 // taken out first, as Python does.
 fn add_sub(r: Rational, s: Rational, minus: bool) -> Rational {
-    let mut sn = s.num.copy()
+    let mut sn = s.num
     if minus { sn = sn.neg() }
     let g = r.den.gcd(s.den)
     if g == bigint.one() {
@@ -326,7 +326,7 @@ pub fn (r: Rational) mul(s: Rational) -> Rational {
 pub fn (r: Rational) checked_recip() -> Rational? {
     if r.num.is_zero() { return None }
     if r.num.is_negative() { return Some(make(r.den.neg(), r.num.neg())) }
-    return Some(make(r.den.copy(), r.num.copy()))
+    return Some(make(r.den, r.num))
 }
 
 /// 1 / r. Panics when r is zero.
@@ -401,8 +401,8 @@ pub fn (r: Rational) to_f64() -> f64 {
         // subnormal.
         let mut lsb = e - 52
         if lsb < -1074 { lsb = -1074 }
-        let mut n = a.copy()
-        let mut d = r.den.copy()
+        let mut n = a
+        let mut d = r.den
         if lsb < 0 { n = n.shl((-lsb) as int) } else { d = d.shl(lsb as int) }
         let (q, rem) = n.div_rem(d)
         let c = rem.shl(1).compare(d)
@@ -422,13 +422,13 @@ pub fn (r: Rational) to_f64() -> f64 {
 /// max 1000 is 355/113. Panics when max is below 1.
 pub fn (r: Rational) limit_denominator(max: bigint.Int) -> Rational {
     assert(max.sign() > 0, "rational: limit_denominator needs a max of at least 1")
-    if r.den <= max { return make(r.num.copy(), r.den.copy()) }
+    if r.den <= max { return make(r.num, r.den) }
     let mut p0 = bigint.zero()
     let mut q0 = bigint.one()
     let mut p1 = bigint.one()
     let mut q1 = bigint.zero()
-    let mut n = r.num.copy()
-    let mut d = r.den.copy()
+    let mut n = r.num
+    let mut d = r.den
     loop {
         let a = n.div_floor(d)
         let q2 = q0.add(a.mul(q1))

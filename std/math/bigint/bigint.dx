@@ -75,7 +75,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn make(neg: bool, mag: own List[u64]) -> Int {
+fn make(neg: bool, mag: List[u64]) -> Int {
     return Int{ neg: neg && mag.len() > 0, mag: mag }
 }
 
@@ -271,7 +271,7 @@ pub fn (x: Int) to_string_base(base: int) -> string {
     let (chunk, per) = chunk_of(b)
     // The digits come out last first.
     let mut rev = ""
-    let mut m = x.mag.copy()
+    let mut m = x.mag
     while m.len() > 0 {
         let (q, r) = divrem_small(m, chunk)
         m = q
@@ -529,12 +529,12 @@ pub fn (x: Int) hash() -> u64 {
 
 /// The magnitude of x.
 pub fn (x: Int) abs() -> Int {
-    return Int{ neg: false, mag: x.mag.copy() }
+    return Int{ neg: false, mag: x.mag }
 }
 
 /// -x.
 pub fn (x: Int) neg() -> Int {
-    return make(!x.neg, x.mag.copy())
+    return make(!x.neg, x.mag)
 }
 
 // ---------------------------------------------------------------------
@@ -686,7 +686,7 @@ fn twos_limb(neg: bool, m: []u64, i: int) -> u64 {
 // The magnitude under a number's two's complement: |x| - 1 when
 // negative.
 fn (x: Int) twos_base() -> List[u64] {
-    if !x.neg { return x.mag.copy() }
+    if !x.neg { return x.mag }
     let mut b = [u64][]
     b.push(1)
     return sub_mag(x.mag, b)
@@ -767,8 +767,8 @@ pub fn (x: Int) trailing_zeros() -> int? {
 /// The greatest common divisor of x and y, never negative; gcd(0, 0)
 /// is 0.
 pub fn (x: Int) gcd(y: Int) -> Int {
-    let mut a = x.mag.copy()
-    let mut b = y.mag.copy()
+    let mut a = x.mag
+    let mut b = y.mag
     while b.len() > 0 {
         let r = rem_mag(a, b)
         a = b
@@ -788,8 +788,8 @@ pub fn (x: Int) lcm(y: Int) -> Int {
 /// (g, s, t) with g the greatest common divisor of x and y, never
 /// negative, and s and t such that `s*x + t*y == g` (Bézout).
 pub fn (x: Int) ext_gcd(y: Int) -> (Int, Int, Int) {
-    let mut r0 = x.copy()
-    let mut r1 = y.copy()
+    let mut r0 = x
+    let mut r1 = y
     let mut s0 = one()
     let mut s1 = zero()
     let mut t0 = zero()
@@ -864,7 +864,7 @@ pub fn (x: Int) nth_root(n: u64) -> Int? {
         let r = x.abs().nth_root(n)?
         return Some(r.neg())
     }
-    if x.mag.len() == 0 || n == 1 { return Some(x.copy()) }
+    if x.mag.len() == 0 || n == 1 { return Some(x) }
     let bits = x.bit_len()
     if bits as u64 <= n { return Some(one()) }
     // Start above the root and come down: 2^ceil(bits/n).

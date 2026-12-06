@@ -42,7 +42,7 @@ fn qz(cs: []int) -> Poly[rational.Rational] {
         0,
         1,
     ])
-    for f in [sd3.copy(), sd4] {
+    for f in [sd3, sd4] {
         let (c, fs) = factor(f)
         assert(c == bigint.one() && fs.len() == 1 && fs[0].0 == f && fs[0].1 == 1, f"{f} is irreducible")
     }

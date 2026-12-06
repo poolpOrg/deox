@@ -39,8 +39,8 @@ fn check(rate: int, seedlen: int, n: int, salt: int) {
         for i in 0..n { msg.push_byte(suf[k][i]) }
         let m = msg
         let want = if rate == shake128_rate { sha3.shake128(m, blocks * rate) } else { sha3.shake256(m, blocks * rate) }
-        let a = got[k].copy()
-        let b = pub_got[k].copy()
+        let a = got[k]
+        let b = pub_got[k]
         assert(a == want, f"stream {k} of rate {rate}, seed {seedlen}, suffix {n}, salt {salt}")
         assert(b == want, f"public stream {k} of rate {rate}, seed {seedlen}, suffix {n}, salt {salt}")
     }

@@ -773,7 +773,7 @@ pub fn private_key(set: Set, b: string) -> PrivateKey! {
 pub fn public_key(set: Set, b: string) -> PublicKey! {
     let p = params(set)
     if b.len() != 2 * p.n { return Err(KeyLength(want: 2 * p.n, got: b.len())) }
-    return Ok(PublicKey{ set: set, b: b.copy() })
+    return Ok(PublicKey{ set: set, b: b })
 }
 
 /// The key's set.
@@ -803,7 +803,7 @@ pub fn (sk: PrivateKey) bytes() -> string {
 }
 
 /// The 2n bytes of the key, PK.seed || PK.root.
-pub fn (pk: PublicKey) bytes() -> string { return pk.b.copy() }
+pub fn (pk: PublicKey) bytes() -> string { return pk.b }
 
 fn bytes_of(b: List[u8]) -> string {
     let mut sb = ""

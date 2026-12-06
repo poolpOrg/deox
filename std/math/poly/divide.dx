@@ -15,8 +15,8 @@ pub fn div_rem[T: field + equatable + copyable + formattable](a: Poly[T], b: Pol
 fn divide[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T], inv: T) -> (Poly[T], Poly[T]) {
     let da = a.cs.len()
     let db = b.cs.len()
-    if da < db { return (Poly[T].zero(), a.copy()) }
-    let mut r = a.cs.copy()
+    if da < db { return (Poly[T].zero(), a) }
+    let mut r = a.cs
     let mut q = [T][]
     for _ in 0..(da - db + 1) { q.push(T.zero()) }
     let mut k = da - db + 1
@@ -47,27 +47,27 @@ pub fn div_rem_monic[T: ring + equatable + copyable + formattable](a: Poly[T], b
 pub fn pseudo_div_rem[T: ring + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> (Poly[T], Poly[T]) {
     if b.is_zero() { zero_divisor() }
     let db = b.degree()
-    if a.degree() < db { return (Poly[T].zero(), a.copy()) }
+    if a.degree() < db { return (Poly[T].zero(), a) }
     let lc = b.lead()
     let mut q = Poly[T].zero()
-    let mut r = a.copy()
+    let mut r = a
     let mut n = a.degree() - db + 1
     while r.degree() >= db {
         let t = monomial(r.lead(), (r.degree() - db) as int)
-        q = q.scale(lc.copy()).add(t)
-        r = r.scale(lc.copy()).sub(t.mul(b))
+        q = q.scale(lc).add(t)
+        r = r.scale(lc).sub(t.mul(b))
         n -= 1
     }
     let mut c = T.one()
     for _ in 0..n { c = c * lc }
-    return (q.scale(c.copy()), r.scale(c))
+    return (q.scale(c), r.scale(c))
 }
 
 /// The greatest common divisor of a and b, monic, by Euclid's
 /// algorithm; zero when both are zero.
 pub fn gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> Poly[T] {
-    let mut x = a.copy()
-    let mut y = b.copy()
+    let mut x = a
+    let mut y = b
     while !y.is_zero() {
         let (_, r) = div_rem(x, y)
         x = y
@@ -78,15 +78,15 @@ pub fn gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]
 
 /// p divided by its leading coefficient; zero stays zero.
 pub fn monic[T: field + equatable + copyable + formattable](p: Poly[T]) -> Poly[T] {
-    if p.is_zero() { return p.copy() }
+    if p.is_zero() { return p }
     return p.scale(T.one() / p.lead())
 }
 
 /// (g, s, t) with g the monic gcd of a and b and `s*a + t*b == g`, by
 /// the extended Euclidean algorithm. Both zero give three zeros.
 pub fn ext_gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> (Poly[T], Poly[T], Poly[T]) {
-    let mut r0 = a.copy()
-    let mut r1 = b.copy()
+    let mut r0 = a
+    let mut r1 = b
     let mut s0 = Poly[T].one()
     let mut s1 = Poly[T].zero()
     let mut t0 = Poly[T].zero()
@@ -104,7 +104,7 @@ pub fn ext_gcd[T: field + equatable + copyable + formattable](a: Poly[T], b: Pol
     }
     if r0.is_zero() { return (Poly[T].zero(), Poly[T].zero(), Poly[T].zero()) }
     let k = T.one() / r0.lead()
-    return (r0.scale(k.copy()), s0.scale(k.copy()), t0.scale(k))
+    return (r0.scale(k), s0.scale(k), t0.scale(k))
 }
 
 fn power[T: ring + equatable + copyable + formattable](c: T, n: int) -> T {
@@ -118,8 +118,8 @@ fn power[T: ring + equatable + copyable + formattable](c: T, n: int) -> T {
 /// Zero when either is zero, as SymPy's.
 pub fn resultant[T: field + equatable + copyable + formattable](a: Poly[T], b: Poly[T]) -> T {
     if a.is_zero() || b.is_zero() { return T.zero() }
-    let mut x = a.copy()
-    let mut y = b.copy()
+    let mut x = a
+    let mut y = b
     let mut res = T.one()
     while true {
         let dx = x.degree()

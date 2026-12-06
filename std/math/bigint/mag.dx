@@ -475,7 +475,7 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
     let k = m.n.len()
     let b = padded(base, k)
     let mut table = [List[u64]][]
-    table.push(m.one.copy())
+    table.push(m.one)
     let mut first = List[u64].filled(k, 0)
     m.mul(b, m.rr, &first)
     table.push(first)
@@ -484,7 +484,7 @@ fn (m: Mont) pow(base: []u64, e: []u64) -> List[u64] {
         m.mul(table[i as int - 1], table[1], &next)
         table.push(next)
     }
-    let mut acc = m.one.copy()
+    let mut acc = m.one
     let mut tmp = List[u64].filled(k, 0)
     let mut i = e.len() * 16
     while i > 0 {

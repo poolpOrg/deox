@@ -213,14 +213,14 @@ fn hash_q(r: rational.Rational) -> u64 {
     return fnv_text(fnv(fnv_text(h, r.num().to_bytes_le()), 0x2f), r.den().to_bytes_le())
 }
 
-fn mk(n: own Node) -> Expr {
+fn mk(n: Node) -> Expr {
     let h = hash_node(n)
     return Expr{ h: h, node: n }
 }
 
 // The raw constructors take their parts as canonical and in order.
 
-fn num(r: rational.Rational) -> Expr { return mk(Num(r.copy())) }
+fn num(r: rational.Rational) -> Expr { return mk(Num(r)) }
 
 fn q(n: int) -> rational.Rational { return rational.from_int(n) }
 
@@ -230,27 +230,27 @@ fn numi(n: int) -> Expr { return num(q(n)) }
 
 fn cst(c: Constant) -> Expr { return mk(Const(c)) }
 
-fn raw_add(ts: own List[Expr]) -> Expr { return mk(Add(ts)) }
+fn raw_add(ts: List[Expr]) -> Expr { return mk(Add(ts)) }
 
-fn raw_mul(fs: own List[Expr]) -> Expr { return mk(Mul(fs)) }
+fn raw_mul(fs: List[Expr]) -> Expr { return mk(Mul(fs)) }
 
 fn raw_pow(b: Expr, e: Expr) -> Expr {
     let mut v = [Expr][]
-    v.push(b.copy())
-    v.push(e.copy())
+    v.push(b)
+    v.push(e)
     return mk(Pow(v))
 }
 
 fn raw_fn(f: Func, a: Expr) -> Expr {
     let mut v = [Expr][]
-    v.push(a.copy())
+    v.push(a)
     return mk(Fn(f, v))
 }
 
 fn pair(a: Expr, b: Expr) -> List[Expr] {
     let mut v = [Expr][]
-    v.push(a.copy())
-    v.push(b.copy())
+    v.push(a)
+    v.push(b)
     return v
 }
 
@@ -259,7 +259,7 @@ fn pair(a: Expr, b: Expr) -> List[Expr] {
 
 fn num_of(e: Expr) -> rational.Rational? {
     return match e.node {
-        Num(r) => Some(r.copy())
+        Num(r) => Some(r)
         _      => None
     }
 }
@@ -405,7 +405,7 @@ pub fn symbol(name: string) -> Expr {
     for r in reserved {
         if r == name { panic(f"sym: {name} names a constant or a function, not a symbol") }
     }
-    return mk(Sym(name.copy()))
+    return mk(Sym(name))
 }
 
 /// The symbols of the names, separated by spaces: symbols("x y z").

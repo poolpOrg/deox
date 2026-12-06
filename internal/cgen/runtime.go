@@ -11,7 +11,7 @@ import (
 //go:embed runtime/deox.h runtime/deox.c runtime/deox_core.h runtime/deox_core.c runtime/deox_sys.h runtime/deox_os.h runtime/deox_os_posix.c
 //go:embed runtime/deox_os_windows.h runtime/deox_os_windows.c runtime/deox_os_wintext.h
 //go:embed runtime/deox_fuzz.c runtime/deox_free.h runtime/deox_free.c runtime/deox_float.c runtime/deox_parse.c runtime/deox_wasi.c
-//go:embed runtime/deox_tasks.c runtime/deox_park.wat runtime/deox_host.js runtime/deox_repl.c
+//go:embed runtime/deox_tasks.c runtime/deox_park.wat runtime/deox_host.js runtime/deox_repl.c runtime/deox_test.js
 var runtimeFS embed.FS
 
 var (
@@ -115,6 +115,14 @@ func WasiHost() string { return runtimeFile("deox_wasi.c", 0) }
 // web page or in node (runtime/deox_host.js): what `deox web` writes.
 func WebHost() string {
 	data, _ := runtimeFS.ReadFile("runtime/deox_host.js")
+	return string(data)
+}
+
+// WebTests returns the JavaScript that runs a package's tests, built by
+// `deox web -test`, in a page or in node (runtime/deox_test.js): each in
+// a fresh instance of the module, reported as `deox test` reports them.
+func WebTests() string {
+	data, _ := runtimeFS.ReadFile("runtime/deox_test.js")
 	return string(data)
 }
 

@@ -15,7 +15,7 @@ fn unhex(s: string) -> string {
 
 fn must(r: string!) -> string {
     return match r {
-        Ok(s)  => s.copy()
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
 }
@@ -70,7 +70,7 @@ fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
 
 fn expected(name: string) -> string {
     for g in grids {
-        if g.name == name { return g.digest.copy() }
+        if g.name == name { return g.digest }
     }
     panic(f"no grid for {name}")
 }

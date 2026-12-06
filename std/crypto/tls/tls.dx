@@ -270,7 +270,7 @@ fn drain_errors() -> string {
 
 fn config_error(what: string) -> Error {
     let detail = drain_errors()
-    if detail.len() == 0 { return Config(detail: what.copy()) }
+    if detail.len() == 0 { return Config(detail: what) }
     return Config(detail: f"{what}: {detail}")
 }
 
@@ -485,8 +485,8 @@ pub fn config() -> Config {
 /// files.
 pub fn server_config(cert_file: string, key_file: string) -> Config {
     let mut c = config()
-    c.cert_file = cert_file.copy()
-    c.key_file = key_file.copy()
+    c.cert_file = cert_file
+    c.key_file = key_file
     return c
 }
 
@@ -673,9 +673,9 @@ fn is_ip(name: string) -> bool {
 // comes out of the brackets a URL or a "host:port" keeps it in.
 fn bare_name(name: string) -> string {
     if name.len() >= 2 && name[0] == '[' && name[name.len() - 1] == ']' && strings.contains(name, ":") {
-        return name[1..name.len() - 1].copy()
+        return name[1..name.len() - 1]
     }
-    return name.copy()
+    return name
 }
 
 fn attach(ctx: Context, conn: own net.Conn, given_name: string) -> Conn! {
@@ -770,7 +770,7 @@ fn host_of(addr: string) -> string {
 }
 
 fn dial_name(addr: string, config: Config) -> string {
-    if config.server_name.len() > 0 { return config.server_name.copy() }
+    if config.server_name.len() > 0 { return config.server_name }
     return host_of(addr)
 }
 
@@ -787,7 +787,7 @@ pub fn dial(addr: string, config: Config) -> Conn! {
 /// connection keeps watching stop.
 pub fn dial_until(addr: string, config: Config, stop: chan ()) -> Conn! {
     let ctx = client_context(config)?
-    let conn = net.dial_until(addr, stop.copy())?
+    let conn = net.dial_until(addr, stop)?
     return ctx.client(conn, dial_name(addr, config))
 }
 
@@ -799,7 +799,7 @@ pub fn dial_ctx(addr: string, config: Config, ctx: context.Context) -> Conn! {
 // Remembers why the connection is dead; every later call answers the
 // same.
 fn (c: mut Conn) fail(e: own Error) -> Error {
-    c.err = Some(e.copy())
+    c.err = Some(e)
     return e
 }
 
@@ -807,7 +807,7 @@ fn (c: mut Conn) fail(e: own Error) -> Error {
 // record on the wire, so nothing can be sent after it, whatever the
 // reason.
 fn (c: mut Conn) flush() -> ()! {
-    if let Some(e) = c.werr { return Err(e.copy()) }
+    if let Some(e) = c.werr { return Err(e) }
     loop {
         let mut data = ""
         unsafe {
@@ -819,7 +819,7 @@ fn (c: mut Conn) flush() -> ()! {
         match c.conn.write(data) {
             Ok(_)  => { }
             Err(e) => {
-                c.werr = Some(Io(err: e.copy()))
+                c.werr = Some(Io(err: e))
                 return Err(Io(err: e))
             }
         }
@@ -896,7 +896,7 @@ fn (c: mut Conn) after(rc: ffi.c_int) -> bool! {
 /// themselves. A client's fails with Certificate when the server's
 /// chain or name does not verify.
 pub fn (c: mut Conn) handshake() -> ()! {
-    if let Some(e) = c.err { return Err(e.copy()) }
+    if let Some(e) = c.err { return Err(e) }
     if c.shaken { return Ok }
     loop {
         let mut rc = 0 as ffi.c_int
@@ -971,7 +971,7 @@ pub fn (c: mut Conn) recv(max: int) -> string! {
 /// it.
 pub fn (c: mut Conn) send(data: string) -> ()! {
     c.handshake()?
-    if let Some(e) = c.werr { return Err(e.copy()) }
+    if let Some(e) = c.werr { return Err(e) }
     let mut off: int = 0
     while off < data.len() {
         let mut n = data.len() - off
@@ -1018,15 +1018,15 @@ pub fn (c: mut Conn) write(data: string) -> Result[(), io.Error] {
 /// The error that ended the session, or its sending side, if one did:
 /// what read and write could only report as an io.Error.
 pub fn (c: Conn) last_error() -> Error? {
-    if let Some(e) = c.err { return Some(e.copy()) }
-    if let Some(e) = c.werr { return Some(e.copy()) }
+    if let Some(e) = c.err { return Some(e) }
+    if let Some(e) = c.werr { return Some(e) }
     return None
 }
 
 /// From now on a handshake, read or write that would wait fails with
 /// Io(Cancelled) once stop receives or closes.
 pub fn (c: mut Conn) set_stop(stop: chan ()) {
-    c.conn.set_stop(stop.copy())
+    c.conn.set_stop(stop)
 }
 
 /// Changes this side's traffic keys and asks the peer to change its
@@ -1034,7 +1034,7 @@ pub fn (c: mut Conn) set_stop(stop: chan ()) {
 /// Protocol on an older version, and leaves the session as it was.
 pub fn (c: mut Conn) key_update() -> ()! {
     c.handshake()?
-    if let Some(e) = c.werr { return Err(e.copy()) }
+    if let Some(e) = c.werr { return Err(e) }
     let mut ok = false
     let mut detail = ""
     unsafe {
@@ -1300,5 +1300,5 @@ pub fn (l: Listener) addr() -> string {
 /// From now on accept() fails with Io(Cancelled) once stop receives or
 /// closes; accepted connections watch it too.
 pub fn (l: mut Listener) set_stop(stop: chan ()) {
-    l.l.set_stop(stop.copy())
+    l.l.set_stop(stop)
 }

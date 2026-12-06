@@ -133,7 +133,7 @@ fn bound(name: string) -> f64 {
     for line in strings.lines(vectors) {
         if line == "" || strings.starts_with(line, "#") { continue }
         let words = strings.split(line, " ")
-        let name = words[0].copy()
+        let name = words[0]
         let mut args = [f64][]
         for i in 1..words.len() - 1 { args.push(number(words[i])) }
         let want = number(words[words.len() - 1])
@@ -144,17 +144,17 @@ fn bound(name: string) -> f64 {
         match worst.get(name) {
             Some(w) => {
                 if err > w {
-                    worst.insert(name.copy(), err)
-                    where.insert(name.copy(), line.copy())
+                    worst.insert(name, err)
+                    where.insert(name, line)
                 }
             }
             None    => {
-                names.push(name.copy())
-                worst.insert(name.copy(), err)
-                where.insert(name.copy(), line.copy())
+                names.push(name)
+                worst.insert(name, err)
+                where.insert(name, line)
             }
         }
-        count.insert(name.copy(), (count.get(name) or 0) + 1)
+        count.insert(name, (count.get(name) or 0) + 1)
     }
     for n in names {
         let w = worst.get(n) or 0.0

@@ -46,7 +46,7 @@ pub struct Poly[T: ring + equatable + copyable + formattable] {
     cs: List[T]
 }
 
-fn trimmed[T: ring + equatable + copyable + formattable](cs: own List[T]) -> Poly[T] {
+fn trimmed[T: ring + equatable + copyable + formattable](cs: List[T]) -> Poly[T] {
     let mut v = cs
     while v.len() > 0 && v[v.len() - 1] == T.zero() { discard v.pop() }
     return Poly[T]{ cs: v }
@@ -56,12 +56,12 @@ fn trimmed[T: ring + equatable + copyable + formattable](cs: own List[T]) -> Pol
 /// trailing zeros are dropped.
 pub fn of[T: ring + equatable + copyable + formattable](cs: []T) -> Poly[T] {
     let mut v = [T][]
-    for c in cs { v.push(c.copy()) }
+    for c in cs { v.push(c) }
     return trimmed(v)
 }
 
 /// The polynomial with these coefficients, taken.
-pub fn from_list[T: ring + equatable + copyable + formattable](cs: own List[T]) -> Poly[T] {
+pub fn from_list[T: ring + equatable + copyable + formattable](cs: List[T]) -> Poly[T] {
     return trimmed(cs)
 }
 
@@ -73,7 +73,7 @@ pub fn x[T: ring + equatable + copyable + formattable]() -> Poly[T] {
 /// The constant polynomial c.
 pub fn constant[T: ring + equatable + copyable + formattable](c: T) -> Poly[T] {
     let mut v = [T][]
-    v.push(c.copy())
+    v.push(c)
     return trimmed(v)
 }
 
@@ -81,14 +81,14 @@ pub fn constant[T: ring + equatable + copyable + formattable](c: T) -> Poly[T] {
 pub fn monomial[T: ring + equatable + copyable + formattable](c: T, n: int) -> Poly[T] {
     let mut v = [T][]
     for _ in 0..n { v.push(T.zero()) }
-    v.push(c.copy())
+    v.push(c)
     return trimmed(v)
 }
 
 /// The monic polynomial whose roots are rs: (x - r1)(x - r2)...
 pub fn from_roots[T: ring + equatable + copyable + formattable](rs: []T) -> Poly[T] {
     let mut p = Poly[T].one()
-    for r in rs { p = p.mul(x[T]().sub(constant(r.copy()))) }
+    for r in rs { p = p.mul(x[T]().sub(constant(r))) }
     return p
 }
 
@@ -112,7 +112,7 @@ pub fn (p: Poly[T]) degree() -> int {
 
 /// The coefficient of x^i, zero past the degree.
 pub fn (p: Poly[T]) coeff(i: int) -> T {
-    if i < p.cs.len() { return p.cs[i].copy() }
+    if i < p.cs.len() { return p.cs[i] }
     return T.zero()
 }
 
@@ -124,7 +124,7 @@ pub fn (p: Poly[T]) coeffs() -> borrow []T {
 /// The leading coefficient, zero for the zero polynomial.
 pub fn (p: Poly[T]) lead() -> T {
     if p.cs.len() == 0 { return T.zero() }
-    return p.cs[p.cs.len() - 1].copy()
+    return p.cs[p.cs.len() - 1]
 }
 
 /// Whether p is the zero polynomial.
@@ -155,14 +155,14 @@ pub fn (p: Poly[T]) sub(q: Poly[T]) -> Poly[T] {
 /// -p.
 pub fn (p: Poly[T]) neg() -> Poly[T] {
     let mut v = [T][]
-    for c in p.cs { v.push(-c.copy()) }
+    for c in p.cs { v.push(-c) }
     return trimmed(v)
 }
 
 /// Each coefficient times k: `p * k` and `k * p`.
 pub fn (p: Poly[T]) scale(k: T) -> Poly[T] {
     let mut v = [T][]
-    for c in p.cs { v.push(c.copy() * k.copy()) }
+    for c in p.cs { v.push(c * k) }
     return trimmed(v)
 }
 
@@ -229,7 +229,7 @@ fn split[T: ring + equatable + copyable + formattable](a: []T, m: int) -> (List[
     let mut lo = [T][]
     let mut hi = [T][]
     for i in 0..a.len() {
-        if i < m { lo.push(a[i].copy()) } else { hi.push(a[i].copy()) }
+        if i < m { lo.push(a[i]) } else { hi.push(a[i]) }
     }
     return (lo, hi)
 }
@@ -248,7 +248,7 @@ fn sum[T: ring + equatable + copyable + formattable](a: []T, b: []T) -> List[T] 
 /// p to the n, which is `p ** n`, by squaring; `p ** 0` is one.
 pub fn (p: Poly[T]) pow(n: u64) -> Poly[T] {
     let mut r = Poly[T].one()
-    let mut b = p.copy()
+    let mut b = p
     let mut k = n
     while k > 0 {
         if k & 1 == 1 { r = r.mul(b) }
@@ -278,7 +278,7 @@ pub fn (p: Poly[T]) compose(q: Poly[T]) -> Poly[T] {
     let mut i = p.cs.len()
     while i > 0 {
         i -= 1
-        acc = acc.mul(q).add(constant(p.cs[i].copy()))
+        acc = acc.mul(q).add(constant(p.cs[i]))
     }
     return acc
 }
@@ -287,7 +287,7 @@ pub fn (p: Poly[T]) compose(q: Poly[T]) -> Poly[T] {
 /// conversion from an integer.
 fn times[T: ring + equatable + copyable + formattable](c: T, n: int) -> T {
     let mut r = T.zero()
-    let mut b = c.copy()
+    let mut b = c
     let mut k = n
     while k > 0 {
         if k & 1 == 1 { r = r + b }
@@ -301,7 +301,7 @@ fn times[T: ring + equatable + copyable + formattable](c: T, n: int) -> T {
 /// divides vanishes.
 pub fn (p: Poly[T]) derivative() -> Poly[T] {
     let mut v = [T][]
-    for i in 1..p.cs.len() { v.push(times(p.cs[i].copy(), i)) }
+    for i in 1..p.cs.len() { v.push(times(p.cs[i], i)) }
     return trimmed(v)
 }
 
@@ -310,7 +310,7 @@ pub fn (p: Poly[T]) derivative() -> Poly[T] {
 /// carried to f64.
 pub fn (p: Poly[T]) map[U: ring + equatable + copyable + formattable](f: fn(T) -> U) -> Poly[U] {
     let mut v = [U][]
-    for c in p.cs { v.push(f(c.copy())) }
+    for c in p.cs { v.push(f(c)) }
     return trimmed(v)
 }
 
@@ -334,13 +334,13 @@ pub fn (p: Poly[T]) format_in(v: string) -> string {
     let mut i = p.cs.len()
     while i > 0 {
         i -= 1
-        let c = p.cs[i].copy()
+        let c = p.cs[i]
         if c == T.zero() { continue }
         let mut neg = false
         let mut text = f"{c}"
         if text.len() > 1 && text[0] == '-' as u8 && !compound(text[1..]) {
             neg = true
-            text = text[1..].copy()
+            text = text[1..]
         }
         if compound(text[..]) { text = f"({text})" }
         if first {

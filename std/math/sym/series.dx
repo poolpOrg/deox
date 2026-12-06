@@ -16,11 +16,11 @@ struct Ser {
 
 fn coeff_of(s: Ser, k: int) -> Expr {
     if k < s.v || k >= s.v + (s.cs.len() as int) { return numi(0) }
-    return s.cs[(k - s.v) as int].copy()
+    return s.cs[(k - s.v) as int]
 }
 
 /// The series with its leading zero coefficients dropped.
-fn norm(s: own Ser) -> Ser {
+fn norm(s: Ser) -> Ser {
     let mut v = s.v
     let mut start: int = 0
     while start < s.cs.len() && is_numi(s.cs[start], 0) {
@@ -28,13 +28,13 @@ fn norm(s: own Ser) -> Ser {
         v += 1
     }
     let mut cs = [Expr][]
-    for i in start..s.cs.len() { cs.push(s.cs[i].copy()) }
+    for i in start..s.cs.len() { cs.push(s.cs[i]) }
     return Ser{ v: v, cs: cs, p: s.p }
 }
 
 fn sconst(c: Expr, p: int) -> Ser {
     let mut cs = [Expr][]
-    if p > 0 { cs.push(c.copy()) }
+    if p > 0 { cs.push(c) }
     return norm(Ser{ v: 0, cs: cs, p: p })
 }
 
@@ -88,13 +88,13 @@ fn smul(a: Ser, b: Ser) -> Ser {
 /// 1/a, by the recurrence b_0 = 1/c, b_k = -(1/c) sum a_j b_(k-j).
 fn sinv(a: Ser) -> Ser! {
     if a.cs.len() == 0 { return Err(NoSeries("a quotient by a series that vanishes to its precision")) }
-    let c = a.cs[0].copy()
+    let c = a.cs[0]
     let ic = make_pow(c, numi(-1))
     let r = a.p - a.v
     let mut bs = [Expr][]
     for k in 0..r {
         if k == 0 {
-            bs.push(ic.copy())
+            bs.push(ic)
             continue
         }
         let mut terms = [Expr][]
@@ -112,7 +112,7 @@ fn sinv(a: Ser) -> Ser! {
 fn spow_int(a: Ser, n: int) -> Ser! {
     let m = if n < 0 { -n } else { n }
     if m == 0 { return Ok(sconst(numi(1), a.p - a.v)) }
-    let mut r = Ser{ v: a.v, cs: a.cs.copy(), p: a.p }
+    let mut r = Ser{ v: a.v, cs: a.cs, p: a.p }
     for _ in 1..m { r = smul(r, a) }
     if n < 0 { return sinv(r) }
     return Ok(r)
@@ -122,7 +122,7 @@ fn spow_int(a: Ser, n: int) -> Ser! {
 /// u, at a0, k below n.
 fn taylor(g: Expr, u: Expr, a0: Expr, n: int) -> List[Expr] {
     let mut out = [Expr][]
-    let mut d_k = g.copy()
+    let mut d_k = g
     let mut fact = 1
     for k in 0..n {
         if k > 0 {
@@ -166,7 +166,7 @@ fn ser(e: Expr, x: string, at: Expr, n: int) -> Ser! {
     match e.node {
         Sym(_)   => {
             let mut cs = [Expr][]
-            cs.push(at.copy())
+            cs.push(at)
             cs.push(numi(1))
             return Ok(norm(Ser{ v: 0, cs: cs, p: if n > 2 { n } else { 2 } }))
         }
@@ -235,7 +235,7 @@ pub struct Series {
 /// a Puiseux series, is an error, and so is an essential singularity.
 pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Series! {
     let name = match x.node {
-        Sym(s) => s.copy()
+        Sym(s) => s
         _      => panic(f"sym: series needs a symbol, not {x}")
     }
     let mut work = n
@@ -249,7 +249,7 @@ pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Series! {
                 k += 1
             }
             let s = norm(Ser{ v: r.v, cs: cs, p: n })
-            return Ok(Series{ x: x.copy(), at: at.copy(), low: s.v, cs: s.cs.copy(), order: n })
+            return Ok(Series{ x: x, at: at, low: s.v, cs: s.cs, order: n })
         }
         // Divisions by series that vanish at the point lose precision:
         // work to as many more terms.
@@ -263,7 +263,7 @@ pub fn series(e: Expr, x: Expr, at: Expr, n: int) -> Series! {
 pub fn (s: Series) coeff(k: int) -> Expr {
     if k >= s.order { panic(f"sym: the coefficient of power {k} of a series of order {s.order}") }
     if k < s.low || k >= s.low + (s.cs.len() as int) { return numi(0) }
-    return s.cs[(k - s.low) as int].copy()
+    return s.cs[(k - s.low) as int]
 }
 
 /// The power of the O term.
@@ -287,13 +287,13 @@ pub fn (s: Series) polynomial() -> Expr {
 /// -1*(x - 1) is -(x - 1), not 1 - x, which the canonical form would
 /// make of it.
 fn term_expr(c: Expr, t: Expr, k: int) -> Expr {
-    if k == 0 { return c.copy() }
+    if k == 0 { return c }
     let pw = if k == 1 { t.copy() } else { raw_pow(t, integer(k)) }
     if is_numi(c, 1) { return pw }
     let (n, rest) = split_coeff(c)
     let mut v = [Expr][]
     if n != q(1) { v.push(num(n)) }
-    for f in factors(rest) { v.push(f.copy()) }
+    for f in factors(rest) { v.push(f) }
     v.push(pw)
     return raw_mul(v)
 }
