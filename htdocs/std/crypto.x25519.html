@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -75,16 +74,16 @@ reads, and <code>private_from_der</code> and <code>public_from_der</code> read t
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#key_size"><code>pub let key_size: size = 32</code></a></li>
-<li><a href="#public_key"><code>pub fn public_key(secret: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#shared"><code>pub fn shared(secret: string, peer_public: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#private_der"><code>pub fn private_der(secret: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#public_der"><code>pub fn public_der(public: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#private_pem"><code>pub fn private_pem(secret: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#public_pem"><code>pub fn public_pem(public: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; Result[string, Error]</code></a></li>
+<li><a href="#public_key"><code>pub fn public_key(secret: string) -&gt; string!</code></a></li>
+<li><a href="#shared"><code>pub fn shared(secret: string, peer_public: string) -&gt; string!</code></a></li>
+<li><a href="#private_der"><code>pub fn private_der(secret: string) -&gt; string!</code></a></li>
+<li><a href="#public_der"><code>pub fn public_der(public: string) -&gt; string!</code></a></li>
+<li><a href="#private_from_der"><code>pub fn private_from_der(der: string) -&gt; string!</code></a></li>
+<li><a href="#public_from_der"><code>pub fn public_from_der(der: string) -&gt; string!</code></a></li>
+<li><a href="#private_pem"><code>pub fn private_pem(secret: string) -&gt; string!</code></a></li>
+<li><a href="#public_pem"><code>pub fn public_pem(public: string) -&gt; string!</code></a></li>
+<li><a href="#private_from_pem"><code>pub fn private_from_pem(text: string) -&gt; string!</code></a></li>
+<li><a href="#public_from_pem"><code>pub fn public_from_pem(text: string) -&gt; string!</code></a></li>
 <li><a href="#generate"><code>pub fn generate() -&gt; (string, string)</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -99,38 +98,38 @@ reads, and <code>private_from_der</code> and <code>public_from_der</code> read t
 secret.</p>
 <h2>Functions</h2>
 <h3 id="public_key"><a href="#public_key">fn public_key</a></h3>
-<pre>pub fn public_key(secret: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_key(secret: string) -&gt; string!</pre>
 <p>The public key of a 32-byte secret. Constant time.</p>
 <h3 id="shared"><a href="#shared">fn shared</a></h3>
-<pre>pub fn shared(secret: string, peer_public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn shared(secret: string, peer_public: string) -&gt; string!</pre>
 <p>The secret shared with the holder of peer_public: 32 bytes, the
 same that the peer computes from its secret and our public key.
 <code>LowOrder</code> when it would be all zeros. Constant time, the check
 included.</p>
 <h3 id="private_der"><a href="#private_der">fn private_der</a></h3>
-<pre>pub fn private_der(secret: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_der(secret: string) -&gt; string!</pre>
 <p>The secret as DER: PKCS #8, as RFC 8410 writes an X25519 key.</p>
 <h3 id="public_der"><a href="#public_der">fn public_der</a></h3>
-<pre>pub fn public_der(public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_der(public: string) -&gt; string!</pre>
 <p>The public key as DER: SubjectPublicKeyInfo.</p>
 <h3 id="private_from_der"><a href="#private_from_der">fn private_from_der</a></h3>
-<pre>pub fn private_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_from_der(der: string) -&gt; string!</pre>
 <p>The secret of a PKCS #8 encoding. Only the plain form is read: 48
 bytes, version 0, no attributes and no public key attached.</p>
 <h3 id="public_from_der"><a href="#public_from_der">fn public_from_der</a></h3>
-<pre>pub fn public_from_der(der: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_from_der(der: string) -&gt; string!</pre>
 <p>The public key of a SubjectPublicKeyInfo encoding.</p>
 <h3 id="private_pem"><a href="#private_pem">fn private_pem</a></h3>
-<pre>pub fn private_pem(secret: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_pem(secret: string) -&gt; string!</pre>
 <p>The secret as PEM: a &#34;PRIVATE KEY&#34; block of <code>private_der</code>.</p>
 <h3 id="public_pem"><a href="#public_pem">fn public_pem</a></h3>
-<pre>pub fn public_pem(public: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_pem(public: string) -&gt; string!</pre>
 <p>The public key as PEM: a &#34;PUBLIC KEY&#34; block of <code>public_der</code>.</p>
 <h3 id="private_from_pem"><a href="#private_from_pem">fn private_from_pem</a></h3>
-<pre>pub fn private_from_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn private_from_pem(text: string) -&gt; string!</pre>
 <p>The secret of the first &#34;PRIVATE KEY&#34; block of a PEM text.</p>
 <h3 id="public_from_pem"><a href="#public_from_pem">fn public_from_pem</a></h3>
-<pre>pub fn public_from_pem(text: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn public_from_pem(text: string) -&gt; string!</pre>
 <p>The public key of the first &#34;PUBLIC KEY&#34; block of a PEM text.</p>
 <h3 id="generate"><a href="#generate">fn generate</a></h3>
 <pre>pub fn generate() -&gt; (string, string)</pre>

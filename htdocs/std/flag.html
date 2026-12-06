@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -62,7 +61,7 @@ flags; what follows, and anything that is not a flag, is positional.</p>
 <li><a href="#Flags.float"><code>pub fn (f: mut Flags) float(name: string, short: string, default_: f64, help: string)</code></a></li>
 <li><a href="#Flags.string"><code>pub fn (f: mut Flags) string(name: string, short: string, default_: string, help: string)</code></a></li>
 <li><a href="#Flags.duration"><code>pub fn (f: mut Flags) duration(name: string, short: string, default_: time.Duration, help: string)</code></a></li>
-<li><a href="#Flags.parse"><code>pub fn (f: mut Flags) parse(args: List[string]) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Flags.parse"><code>pub fn (f: mut Flags) parse(args: List[string]) -&gt; ()!</code></a></li>
 <li><a href="#Flags.parse_or_exit"><code>pub fn (f: mut Flags) parse_or_exit(args: List[string])</code></a></li>
 <li><a href="#Flags.get_bool"><code>pub fn (f: Flags) get_bool(name: string) -&gt; bool</code></a></li>
 <li><a href="#Flags.get_int"><code>pub fn (f: Flags) get_int(name: string) -&gt; int</code></a></li>
@@ -131,7 +130,7 @@ be &#34;&#34;.</p>
 </div>
 <h4 id="Flags.parse"><a href="#Flags.parse">fn (Flags) parse</a></h4>
 <div class="method">
-<pre>pub fn (f: mut <a href="#Flags">Flags</a>) parse(args: <a href="prelude.html#List">List</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: mut <a href="#Flags">Flags</a>) parse(args: <a href="prelude.html#List">List</a>[string]) -&gt; ()!</pre>
 <p>Parses the arguments, the program&#39;s name first as os.args() gives
 them. Flags may come in any order among the positional arguments.</p>
 </div>

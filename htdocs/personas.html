@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Who deox is for</title>
-<meta name="description" content="Kinds of programmers, and where deoxlang makes their work easier today, where it is going, and where it is not a fit yet.">
+<meta name="description" content="Kinds of programmers and their jobs, and where deoxlang makes their work easier today, where it is going, and where it is not a fit yet.">
 <meta name="theme-color" content="#f4f1ea">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -20,7 +20,6 @@
   <nav aria-label="Main">
     <a href="index.html#features">Features</a>
     <a href="personas.html" aria-current="page">Who for</a>
-    <a href="for-you.html">Your job</a>
     <a href="playground.html">Playground</a>
     <a href="security.html">Security</a>
     <a href="performance.html">Performance</a>
@@ -37,22 +36,72 @@
 <section class="section who-intro" id="who">
   <p class="kicker">Who is deox for?</p>
   <h1 class="h1">Is it worth an afternoon?</h1>
-  <p class="lede">Kinds of programmers, and for each one where deox makes the work easier, with the source of every claim. <a href="for-you.html">Pick your job for the short version →</a></p>
+  <p class="lede">Kinds of programmers, and for each one where deox makes the work easier, with the source of every claim. <a href="#jobs">Pick your job</a> for a few lines on what matters to it, or a kind of programmer below for the evidence.</p>
   <p class="status"><b>Status:</b> deox is young and its design is still a draft that moves. Here is what it already does well, and where it is going.</p>
   <p class="legend"><span class="tag strong">Today</span> is in the compiler, the standard library or the tools now. <span class="tag road">On the roadmap</span> is a design sketch or an open issue, not a promise.</p>
 
+
+  <h2 class="group" id="jobs">Your job</h2>
+  <p class="lede">Pick your job: a few lines on what in deox matters to it, each linking to its evidence, what is planned, and what deox cannot do for you yet.</p>
+  <p class="picker" hidden><label for="job-select">I am a </label><select id="job-select">
+    <option value="" selected disabled>pick one</option>
+    <option value="mathematician">mathematician</option>
+    <option value="physicist">physicist or engineer</option>
+    <option value="data-scientist">data scientist</option>
+    <option value="ml-engineer">machine-learning engineer</option>
+    <option value="quant">quant or trader</option>
+    <option value="accountant">accountant or fintech developer</option>
+    <option value="cryptographer">cryptographer</option>
+    <option value="security-researcher">security researcher</option>
+    <option value="kernel">kernel developer</option>
+    <option value="embedded">embedded or firmware engineer</option>
+    <option value="games">game developer</option>
+    <option value="audio">audio or DSP engineer</option>
+    <option value="network">network engineer</option>
+    <option value="backend">backend developer</option>
+    <option value="sre">SRE or DevOps engineer</option>
+    <option value="sysadmin">sysadmin</option>
+    <option value="compiler">compiler or tool author</option>
+    <option value="web">web developer</option>
+    <option value="mobile">mobile or desktop app developer</option>
+    <option value="teacher">teacher</option>
+    <option value="student">student</option>
+  </select></p>
+  <ul class="joblist">
+    <li><a href="#job-mathematician">Mathematician</a></li>
+    <li><a href="#job-physicist">Physicist or engineer</a></li>
+    <li><a href="#job-data-scientist">Data scientist</a></li>
+    <li><a href="#job-ml-engineer">Machine-learning engineer</a></li>
+    <li><a href="#job-quant">Quant or trader</a></li>
+    <li><a href="#job-accountant">Accountant or fintech developer</a></li>
+    <li><a href="#job-cryptographer">Cryptographer</a></li>
+    <li><a href="#job-security-researcher">Security researcher</a></li>
+    <li><a href="#job-kernel">Kernel developer</a></li>
+    <li><a href="#job-embedded">Embedded or firmware engineer</a></li>
+    <li><a href="#job-games">Game developer</a></li>
+    <li><a href="#job-audio">Audio or DSP engineer</a></li>
+    <li><a href="#job-network">Network engineer</a></li>
+    <li><a href="#job-backend">Backend developer</a></li>
+    <li><a href="#job-sre">SRE or DevOps engineer</a></li>
+    <li><a href="#job-sysadmin">Sysadmin</a></li>
+    <li><a href="#job-compiler">Compiler or tool author</a></li>
+    <li><a href="#job-web">Web developer</a></li>
+    <li><a href="#job-mobile">Mobile or desktop app developer</a></li>
+    <li><a href="#job-teacher">Teacher</a></li>
+    <li><a href="#job-student">Student</a></li>
+  </ul>
+
   <h2 class="group">Strong fit today</h2>
   <div class="pcards">
-    <a class="pcard" href="#system"><h3>System and CLI developers</h3><p class="pain"><span>Pain</span>C reaches every library and system call, and forgives nothing.</p><p class="answer"><span>deox</span>C's reach, with checks that stay on and cleanup at the end of every scope.</p></a><a class="pcard" href="#network"><h3>Network developers</h3><p class="pain"><span>Pain</span>Thousands of connections, without a thread each or a pile of callbacks.</p><p class="answer"><span>deox</span>Cheap tasks, channels, select and task scopes, with data races refused at compile time.</p></a><a class="pcard" href="#backend"><h3>Backend developers</h3><p class="pain"><span>Pain</span>Services that should be small, fast and safe, without a VM or a collector to tune.</p><p class="answer"><span>deox</span>HTTP, SQL and JSON read straight into your structs, exact decimals, and errors you cannot ignore.</p></a><a class="pcard" href="#crypto"><h3>Cryptographers and security engineers</h3><p class="pain"><span>Pain</span>Crypto in C is fast and dangerous; in a managed language it is safe and leaks timing.</p><p class="answer"><span>deox</span>Primitives written in deox itself, and <code>Secret[T]</code>: a branch on a key does not compile.</p></a><a class="pcard" href="#fintech"><h3>Fintech and money code</h3><p class="pain"><span>Pain</span>Floats for money, and integers that overflow without a word.</p><p class="answer"><span>deox</span>Exact decimals, overflow that always traps, and units: euros plus dollars does not compile.</p></a><a class="pcard" href="#tools"><h3>Language and tool builders, and teachers</h3><p class="pain"><span>Pain</span>Trees, enums and pattern matching, without fighting the memory model.</p><p class="answer"><span>deox</span>Enums with payloads, exhaustive match, arenas, and compile-time reflection instead of macros.</p></a><a class="pcard" href="#agents"><h3>AI agents writing code, and the people who run them</h3><p class="pain"><span>Pain</span>Models write a new language badly: there is no training corpus.</p><p class="answer"><span>deox</span>A language designed for that: one reference, and errors that carry their fix.</p></a>
+    <a class="pcard" href="#system"><h3>System and CLI developers</h3><p class="pain"><span>Pain</span>C reaches every library and system call, and forgives nothing.</p><p class="answer"><span>deox</span>C's reach, with checks that stay on and cleanup at the end of every scope.</p></a><a class="pcard" href="#network"><h3>Network developers</h3><p class="pain"><span>Pain</span>Thousands of connections, without a thread each or a pile of callbacks.</p><p class="answer"><span>deox</span>Cheap tasks, channels, select and task scopes, with data races refused at compile time.</p></a><a class="pcard" href="#backend"><h3>Backend developers</h3><p class="pain"><span>Pain</span>Services that should be small, fast and safe, without a VM or a collector to tune.</p><p class="answer"><span>deox</span>HTTP, SQL and JSON read straight into your structs, exact decimals, and errors you cannot ignore.</p></a><a class="pcard" href="#crypto"><h3>Cryptographers and security engineers</h3><p class="pain"><span>Pain</span>Crypto in C is fast and dangerous; in a managed language it is safe and leaks timing.</p><p class="answer"><span>deox</span>Primitives written in deox itself, and <code>Secret[T]</code>: a branch on a key does not compile.</p></a><a class="pcard" href="#fintech"><h3>Fintech, money and data</h3><p class="pain"><span>Pain</span>Floats for money, and integers that overflow without a word.</p><p class="answer"><span>deox</span>Exact decimals, overflow that always traps, and units: euros plus dollars does not compile.</p></a><a class="pcard" href="#tools"><h3>Language and tool builders, and teachers</h3><p class="pain"><span>Pain</span>Trees, enums and pattern matching, without fighting the memory model.</p><p class="answer"><span>deox</span>Enums with payloads, exhaustive match, arenas, and compile-time reflection instead of macros.</p></a><a class="pcard" href="#agents"><h3>AI agents writing code, and the people who run them</h3><p class="pain"><span>Pain</span>Models write a new language badly: there is no training corpus.</p><p class="answer"><span>deox</span>A language designed for that: one reference, and errors that carry their fix.</p></a>
   </div>
 
   <h2 class="group">On the roadmap</h2>
   <p class="lede">deox is weaker here today. Each section says what works now and which issue tracks the rest.</p>
   <div class="pcards">
-    <a class="pcard" href="#sysadmin"><h3>Sysadmins and DevOps</h3><p class="pain"><span>Pain</span>Shell scripts that break on a space in a file name.</p><p class="answer"><span>deox</span>Command literals split when built, pipelines with no shell, and scripts that start in 15 ms.</p></a><a class="pcard" href="#kernel"><h3>Kernel and embedded developers</h3><p class="pain"><span>Pain</span>Bare metal in C, with no safety net.</p><p class="answer"><span>deox</span>Freestanding builds that boot, <code>volatile</code>, atomics and <code>@bits</code> registers, the checks still on.</p></a><a class="pcard" href="#games"><h3>Game, physics and HPC developers</h3><p class="pain"><span>Pain</span>Frame budgets that a collector pause can blow.</p><p class="answer"><span>deox</span>No collector, SIMD vectors, <code>f16</code>, <code>**</code>, units of measure and GPU kernels written in deox.</p></a><a class="pcard" href="#maths"><h3>Mathematicians</h3><p class="pain"><span>Pain</span>Exact arithmetic past 64 bits, in types that read like the maths.</p><p class="answer"><span>deox</span>Big integers, exact rationals, complex numbers, <code>**</code>, and a REPL that runs.</p></a><a class="pcard" href="#web"><h3>Frontend and WebAssembly</h3><p class="pain"><span>Pain</span>The same code on the server and in the page.</p><p class="answer"><span>deox</span>A WebAssembly build, its page, calls both ways with JavaScript, promises, and a typed DOM.</p></a>
+    <a class="pcard" href="#sysadmin"><h3>Sysadmins and DevOps</h3><p class="pain"><span>Pain</span>Shell scripts that break on a space in a file name.</p><p class="answer"><span>deox</span>Command literals split when built, pipelines with no shell, and scripts that start in 15 ms.</p></a><a class="pcard" href="#kernel"><h3>Kernel and embedded developers</h3><p class="pain"><span>Pain</span>Bare metal in C, with no safety net.</p><p class="answer"><span>deox</span>Freestanding builds that boot, <code>volatile</code>, atomics and <code>@bits</code> registers, the checks still on.</p></a><a class="pcard" href="#games"><h3>Game, physics and HPC developers</h3><p class="pain"><span>Pain</span>Frame budgets that a collector pause can blow.</p><p class="answer"><span>deox</span>No collector, SIMD vectors, <code>f16</code>, <code>**</code>, units of measure and GPU kernels written in deox.</p></a><a class="pcard" href="#maths"><h3>Mathematicians</h3><p class="pain"><span>Pain</span>Exact arithmetic past 64 bits, in types that read like the maths.</p><p class="answer"><span>deox</span>Big integers, exact rationals, complex numbers, <code>**</code>, and a REPL that runs.</p></a><a class="pcard" href="#web"><h3>Frontend and WebAssembly</h3><p class="pain"><span>Pain</span>The same code on the server and in the page.</p><p class="answer"><span>deox</span>A WebAssembly build, its page, calls both ways with JavaScript, promises, and a typed DOM.</p></a><a class="pcard" href="#ml"><h3>Machine learning</h3><p class="pain"><span>Pain</span>A model in one language, and its fast kernels in another.</p><p class="answer"><span>deox</span>Tensors with <code>f16</code> and <code>bf16</code>, gradients, GPU kernels written in deox, and llama run to llama.cpp's tokens.</p></a><a class="pcard" href="#apps"><h3>Mobile and desktop apps</h3><p class="pain"><span>Pain</span>The same logic written twice, in Swift and in Kotlin.</p><p class="answer"><span>deox</span>One deox library under a SwiftUI app and a Kotlin app, and GTK 4 on the desktop.</p></a>
   </div>
 
-  <p class="fine">Mobile, desktop GUIs and machine learning have no section yet. What is in: the <code>android</code>, <code>ios</code> and <code>iossimulator</code> targets, and a static or shared library with its C header for an app to call, and <code>examples/mobile</code>, a SwiftUI app and a Kotlin app over one deox library, whose XCTest and instrumented tests pass in CI (<a href="docs/mobile.html#how-it-would-be-built">docs/mobile.md</a>). For a GUI, <code>runtime.main_thread</code>, <code>deox build -gui</code>, frameworks and <code>pkg-config</code> packages named in <code>link</code>, <code>ffi.Handle[T]</code> for a C callback's user data, and GTK 4 through <code>import "gtk/gtk.h"</code> with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module, whose sample CI drives under Xvfb (<a href="docs/gui.html">docs/gui.md</a>). For machine learning, <code>std/tensor</code> with <code>f16</code> and <code>bf16</code> elements, and gradients in <code>std/tensor/grad</code>, <code>examples/llama</code>, which runs a llama model from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp, and <code>examples/llamacpp</code>, which runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html">docs/tensors.md, steps 7 and 8</a>).</p>
 </section>
 
 
@@ -97,18 +146,27 @@ fn crc_table() -&gt; [256]u32 {
 
 let CRC = crc_table()</pre><p class="src">Source: <a href="docs/consteval.html">docs/consteval.md, step 1</a></p></li>
   </ul>
-  <h3 class="ph">On the roadmap</h3>
-  <ul class="road">
-<li><a href="docs/consteval.html#how-it-would-be-built">docs/consteval.md, step 7</a> The Unicode tables computed at build time from the UCD files; integers, floats, strings, lists and maps are computed by the compiler today.</li>
-  </ul>
   
-  <p class="notfit" id="system-not-yet"><b>Not yet a fit if</b> you target a 32-bit CPU with the LLVM backend: <code>linux/386</code>, <code>linux/arm</code>, <code>none/arm</code> and <code>none/riscv32</code> build with the C backend alone (<a href="targets.html">the targets</a>). Inline assembly is compiled by both backends, for amd64, arm64 and riscv64 (<a href="docs/asm.html">docs/asm.md</a>).</p>
+  <p class="notfit" id="system-not-yet"><b>Not yet a fit if</b> you need inline assembly on a 32-bit CPU: both backends compile it, for amd64, arm64 and riscv64 (<a href="docs/asm.html">docs/asm.md</a>). Every 32-bit target, <code>linux/386</code> and <code>linux/arm</code> included, builds with the LLVM backend as with the C one (<a href="docs/microcontrollers.html#how-it-would-be-built">docs/microcontrollers.md, steps 1 to 3</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/tutorial/14-a-complete-tool.html">Tutorial, chapter 14: a complete tool</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
 <section class="persona" id="network">
   <h2 class="h2"><span>02</span> Network developers</h2>
   <span class="tag strong">Strong fit today</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-network">
+  <h4>Network engineer</h4>
+  <ul class="road">
+<li>Tasks that hold no thread while they wait, and select: <a href="#network-tasks-cost-nothing-while">cheap tasks</a>.</li>
+<li>Data races refused when built: <a href="#network-data-race-compile-error">a data race is a compile error</a>.</li>
+<li>TCP to HTTP/3, TLS, WebSocket and protobuf in the standard library: <a href="#network-protocols-are-standard-library">the protocols</a>, <a href="#network-http-3-grpc">HTTP/3 and gRPC</a>.</li>
+<li>Packet headers as structs, in the byte order you name: <a href="docs/layout.html"><code>@wire</code></a>.</li>
+<li>A simulated network, faults and partitions, replayed from a seed: <a href="#network-schedule-you-can-replay"><code>deox test -sched</code></a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> QUIC's 0-RTT, migration or datagrams <a href="#network-not-yet">(not built yet)</a>.</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="network-tasks-cost-nothing-while"><h4>Tasks that cost nothing while they wait.</h4><p>Stackful tasks run on a pool of worker threads. A task waiting on a socket, a channel or a timer holds no thread, and <code>select</code> waits on several at once.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/network.dx">fn run_all(jobs: List[string]) {
@@ -170,6 +228,19 @@ g.start(fn() { hits.n += 1 })</pre><p class="out-label">deox check says:</p><pre
 <section class="persona" id="backend">
   <h2 class="h2"><span>03</span> Backend developers</h2>
   <span class="tag strong">Strong fit today</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-backend">
+  <h4>Backend developer</h4>
+  <ul class="road">
+<li>HTTP servers and clients, HTTP/2 over TLS, streaming: <a href="#backend-http-servers-clients"><code>net/http</code></a>.</li>
+<li>SQL bound by type, rows into structs, queries checked against migrations: <a href="#backend-migrations-queries-checked-against"><code>database/sql</code></a>, <a href="#backend-sql-without-injection">no injection</a>.</li>
+<li>Task scopes with deadlines for the tasks of one request: <a href="#network-task-scopes-join">task scopes</a>.</li>
+<li>gRPC, JSON and MessagePack into structs: <a href="#network-http-3-grpc"><code>deox-grpc</code></a>, <a href="#backend-json-rows-into-structs">JSON into structs</a>.</li>
+<li>Errors you cannot ignore: <a href="#backend-errors-are-values">errors are values</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> an ORM or a large package ecosystem <a href="#backend-not-yet">(why)</a>.</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="backend-http-servers-clients"><h4>HTTP servers and clients.</h4><p><code>net/http</code> serves and calls HTTP/1.1; <code>net/https</code> is the same over TLS and speaks HTTP/2 to clients that ask for it.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/backend.dx">struct Api : http.Handler { }
@@ -237,6 +308,30 @@ let user_by_email = sql.query[ByEmail, User](&quot;select user_id, name, email f
 <section class="persona" id="crypto">
   <h2 class="h2"><span>04</span> Cryptographers and security engineers</h2>
   <span class="tag strong">Strong fit today</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-cryptographer">
+  <h4>Cryptographer</h4>
+  <ul class="road">
+<li>A branch, an index or a division on a secret does not compile: <a href="#crypto-branch-secret-compile-error"><code>Secret[T]</code></a>.</li>
+<li>Secrets wiped where they end, the stack included: <a href="#crypto-secrets-wiped-way-out">wiped on the way out</a>.</li>
+<li>Primitives in deox on the CPU's instructions, ML-KEM and ML-DSA faster than OpenSSL: <a href="#crypto-written-deox-branch-free">written in deox</a>, <a href="performance.html#loses">against OpenSSL</a>.</li>
+<li>SLH-DSA at its twelve sets, X448 and Ed448, and HPKE with the MLKEM768-X25519 hybrid, held to NIST's, Wycheproof's and the RFCs' vectors: <a href="#crypto-slhdsa-x448-ed448"><code>slhdsa</code>, <code>x448</code>, <code>ed448</code></a>, <a href="#crypto-hpke-post-quantum-hybrid"><code>hpke</code></a>.</li>
+<li>Timing tests, fuzzing against libcrypto, Valgrind and MemorySanitizer: <a href="#crypto-measured-fuzzed-followed">measured, fuzzed and followed</a>.</li>
+<li>A threat model written for an auditor: <a href="#crypto-built-to-be-audited">built to be audited</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> audited code, or AES-GCM at OpenSSL's speed <a href="#crypto-not-yet">(where it stands)</a>.</p>
+  </div>
+  <div class="jobbox" id="job-security-researcher">
+  <h4>Security researcher</h4>
+  <ul class="road">
+<li>Undefined behaviour only inside unsafe, and checks no flag turns off: <a href="security.html">the security page</a>.</li>
+<li>What each dependency reaches, and allow lines that refuse more: <a href="docs/capabilities.html"><code>deox audit</code></a>.</li>
+<li>Coverage-guided fuzzing with AddressSanitizer: <a href="SPEC.html#85-platform-and-test-files"><code>@fuzz</code></a>, and hardening on by default (<a href="docs/hardening.html">docs/hardening.md</a>).</li>
+<li>Concurrent tests under a seed, failures replayed and shrunk: <a href="#network-schedule-you-can-replay">a schedule you can replay</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> the runtime is C, and so are the C libraries a program links; nothing has had an outside audit. A <code>-sandbox</code> build, <code>pledge</code> from what <code>deox audit</code> computes, is parked (<a href="docs/hardening.html">docs/hardening.md</a>).</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="crypto-written-deox-branch-free"><h4>Written in deox, branch-free on secrets.</h4><p>SHA-2, SHA-3, BLAKE2, BLAKE3, HMAC, HKDF, PBKDF2, Argon2, scrypt, bcrypt, ChaCha20-Poly1305, AES-GCM, X25519, Ed25519, X448, Ed448, ML-KEM, ML-DSA, SLH-DSA and HPKE are written in the language, with no C, and without a branch or a table index that depends on a secret. Against OpenSSL on a Ryzen AI Max+ 395, AES-GCM takes 1.5 to 1.6 times its time, ChaCha20-Poly1305 1.06 to 1.4, SHA-512 and X25519 1.2, Ed25519 0.8 to sign and 0.9 to verify, and ML-KEM and ML-DSA 0.5 to 0.8 (<a href="performance.html#loses">performance.html</a>).</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/crypto.dx">fn verify(key: string, msg: string, tag: string) -&gt; bool {
@@ -274,8 +369,45 @@ import &quot;crypto/subtle&quot;</pre><p class="src">Source: <a href="docs/imple
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
 <section class="persona" id="fintech">
-  <h2 class="h2"><span>05</span> Fintech and money code</h2>
+  <h2 class="h2"><span>05</span> Fintech, money and data</h2>
   <span class="tag strong">Strong fit today</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-data-scientist">
+  <h4>Data scientist</h4>
+  <ul class="road">
+<li>Dataframes with typed columns, exact decimals and your structs at both ends: <a href="#fintech-days-csv-into-structs"><code>std/frame and CSV</code></a>, <a href="docs/dataframes.html">docs/dataframes.md</a>.</li>
+<li>Parquet, JSON and SQL rows into structs: <a href="#backend-json-rows-into-structs">rows into your structs</a>.</li>
+<li>Statistics, NumPy's bits for the median and quantiles, an ulp for the variance: <a href="#games-statistics-survive-bad-data"><code>std/stats</code></a>, with <a href="#games-distributions">ten distributions</a>.</li>
+<li>Charts of a frame's columns, inline in the notebook: <a href="std/plot.html"><code>std/plot</code></a>.</li>
+  </ul>
+  <h5>Planned</h5>
+  <ul class="road">
+<li><a href="docs/dataframes.html#open-questions">docs/dataframes.md</a> Open questions, not plans: narrow column types, categorical strings, lazy frames and kernels in parallel.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> the libraries around a notebook: Python and Polars are years ahead here.</p>
+  </div>
+  <div class="jobbox" id="job-quant">
+  <h4>Quant or trader</h4>
+  <ul class="road">
+<li>Decimals whose division names its scale and rounding: <a href="#fintech-exact-decimals-rounding-name">exact decimals</a>.</li>
+<li>Money literals as written, 19.99 at scale 2: <a href="#fintech-money-written-reads">money written as it reads</a>.</li>
+<li>Business days, rolls and day counts: <a href="#fintech-days-csv-into-structs"><code>time/business and time/daycount</code></a>.</li>
+<li>Overflow that traps in every build: <a href="#fintech-overflow-traps-every-build">overflow traps</a>.</li>
+<li>Feeds on cheap tasks, no collector pause on the hot path: <a href="#network-tasks-cost-nothing-while">tasks</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> market-data connectors, FIX or a pricing library.</p>
+  </div>
+  <div class="jobbox" id="job-accountant">
+  <h4>Accountant or fintech developer</h4>
+  <ul class="road">
+<li>Money in exact decimals, never floats: <a href="#fintech-exact-decimals-rounding-name"><code>math/decimal</code></a>.</li>
+<li>Currencies as units: euros plus dollars does not compile: <a href="#fintech-units-measure-numbers">units of measure</a>.</li>
+<li>CSV ledgers into structs, and SQL bound by type: <a href="#backend-sql-without-injection">SQL without injection</a>.</li>
+<li>Errors you cannot ignore: <a href="#backend-errors-are-values">errors are values</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> spreadsheet or report tooling, or an accounting library: deox is for the systems underneath.</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="fintech-exact-decimals-rounding-name"><h4>Exact decimals, rounding by name.</h4><p><code>math/decimal</code> holds 38 digits and a scale. Addition and multiplication are exact, and where a result cannot be, the caller names the scale and the rounding.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/fintech.dx">fn split(total: decimal.Decimal, count: int) -&gt; Result[decimal.Decimal, Error] {
@@ -332,6 +464,44 @@ fn order() -&gt; decimal.Decimal {
 <section class="persona" id="tools">
   <h2 class="h2"><span>06</span> Language and tool builders, and teachers</h2>
   <span class="tag strong">Strong fit today</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-compiler">
+  <h4>Compiler or tool author</h4>
+  <ul class="road">
+<li>Enums with payloads and a match that names them all: <a href="#tools-enums-payloads-match-names">exhaustive match</a>.</li>
+<li>Trees made in an arena and freed in one go: <a href="#tools-arenas-make-tree-free">arenas</a>.</li>
+<li>Typed PEG grammars, checked when built: <a href="#tools-parsers-from-grammar"><code>std/peg</code></a>.</li>
+<li>Tables the compiler computes, and reflection instead of macros: <a href="#system-tables-compiler-computes">const functions</a>, <a href="#tools-reflection-instead-macros">reflection</a>.</li>
+<li>A Lisp, a small language and a Pike VM to read: <a href="#tools-worked-examples-read">worked examples</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> macros: there are none, by design <a href="#tools-not-yet">(what stands in)</a>.</p>
+  </div>
+  <div class="jobbox" id="job-teacher">
+  <h4>Teacher</h4>
+  <ul class="road">
+<li>Errors written as the edit that fixes them: <a href="#agents-errors-written-instructions">errors as instructions</a>, <a href="#agents-fixes-applied-one-style">deox fix</a>.</li>
+<li>One formatter, no options: <a href="#agents-fixes-applied-one-style">one style</a>.</li>
+<li>A tutorial, and guides from C, Go, Rust and Python: <a href="#tools-material-teach-from">material to teach from</a>.</li>
+<li>A REPL, and a Jupyter kernel: <a href="#maths-repl-runs"><code>deox repl</code></a>.</li>
+<li>Code run in the browser, with nothing to install: <a href="playground.html">the playground</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> a textbook or graded exercises; the language still changes.</p>
+  </div>
+  <div class="jobbox" id="job-student">
+  <h4>Student</h4>
+  <ul class="road">
+<li>One binary to build, test, format, debug and profile: <a href="#system-one-binary-whole-toolchain">one toolchain</a>.</li>
+<li>Memory you can see, owned, borrowed and counted, no lifetimes: <a href="docs/tutorial/07-ownership.html">tutorial, chapter 7</a>.</li>
+<li>Real programs to read: <a href="#tools-worked-examples-read">an HTTP server, a Lisp, a CHIP-8 emulator</a>.</li>
+  </ul>
+  <h5>Planned</h5>
+  <ul class="road">
+<li><a href="https://github.com/poolpOrg/deox/issues/68">#68</a> A condensed reference measured on models, which a person can read as well.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> jobs that ask for it, or many answers online; learn it for what it teaches.</p>
+  <p class="back"><a href="docs/tutorial/README.html">Start the tutorial →</a></p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="tools-enums-payloads-match-names"><h4>Enums with payloads, and match that names them all.</h4><p>Add a variant and every <code>match</code> that forgets it stops compiling.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/tools.dx">enum Expr {
@@ -422,6 +592,28 @@ const _ = peg.check[Num](adder, &quot;Num&quot;)</pre><p class="src">Source: <a 
 <section class="persona" id="sysadmin">
   <h2 class="h2"><span>08</span> Sysadmins and DevOps</h2>
   <span class="tag road">On the roadmap</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-sre">
+  <h4>SRE or DevOps engineer</h4>
+  <ul class="road">
+<li>Commands split when compiled, run with no shell: <a href="#sysadmin-commands-literals">command literals</a>.</li>
+<li>One static binary, and cached scripts that start in milliseconds: <a href="#sysadmin-scripts-cached"><code>deox run</code></a>.</li>
+<li>What each dependency reaches: <a href="docs/capabilities.html"><code>deox audit</code></a>.</li>
+<li>Manifests in YAML and TOML read into structs: <a href="#sysadmin-yaml-toml">YAML and TOML</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> Kubernetes or cloud SDKs, and a build needs a C compiler or zig.</p>
+  </div>
+  <div class="jobbox" id="job-sysadmin">
+  <h4>Sysadmin</h4>
+  <ul class="road">
+<li>An interpolation is one argument, whatever it holds: <a href="#sysadmin-commands-literals">command literals</a>.</li>
+<li>Pipelines with no shell, and a failing stage is an error: <a href="#sysadmin-pipelines-fail-errors">pipelines that fail as errors</a>, <a href="#sysadmin-no-shell-middle">no shell in the middle</a>.</li>
+<li>#!/usr/bin/env deox, started from the cache: <a href="#sysadmin-scripts-cached">scripts, cached</a>.</li>
+<li>Archives that refuse ../ and configuration in YAML and TOML: <a href="#sysadmin-archives-compression">archives</a>, <a href="#sysadmin-yaml-toml">YAML and TOML</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> a machine with no C compiler, to build an edited script <a href="#sysadmin-not-yet">(details)</a>.</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="sysadmin-scripts-cached"><h4>Scripts, cached.</h4><p><code>deox run</code> builds into a cache keyed by its inputs, so an unchanged script is not built again, and runs the cached executable where it is, so that macOS checks a new executable once and not on every run. An unchanged script that imports only the standard library is found by its own bytes, without parsing anything. A file that starts with <code>#!/usr/bin/env deox</code> runs as a script, its statements at the top level. An unchanged script starts in 15 ms on an M4 Pro, against 56 for <code>python3 -c pass</code> and 11 for <code>sh -c true</code> (<a href="bench/RESULTS.html#2026-11-28-deox-run-finds-a-script-by-its-own-key">bench/RESULTS.md</a>).</p><pre class="code sh"><span class="p">$</span> deox run deploy.dx --dry-run</pre><p class="src">Source: <a href="README.html#commands">README, deox run</a> · <a href="docs/implementation.html#the-cache-and-the-environment">implementation notes, the cache</a> · <a href="docs/startup.html">docs/startup.md, steps 1 to 3</a></p></li>
@@ -483,6 +675,28 @@ fn server(path: string) -&gt; Result[Server, Error] {
 <section class="persona" id="kernel">
   <h2 class="h2"><span>09</span> Kernel and embedded developers</h2>
   <span class="tag road">On the roadmap</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-kernel">
+  <h4>Kernel developer</h4>
+  <ul class="road">
+<li>Objects with no C library under them, booted under qemu: <a href="#kernel-freestanding-objects">freestanding objects</a>, <a href="#kernel-it-boots">it boots</a>.</li>
+<li>Registers and page-table entries as structs: <a href="#kernel-registers-declared-structs"><code>@bits</code></a>, and <a href="#kernel-device-registers-reached-safely">@mmio devices</a>.</li>
+<li>volatile, atomics and inline assembly for three architectures: <a href="#kernel-inline-assembly-typed">inline assembly, typed</a>.</li>
+<li>The checks stay on, with no C library: <a href="#kernel-checks-stay-on">a panic runs every frame's cleanup</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> OpenBSD or NetBSD to run what you build <a href="#kernel-not-yet">(and real boards)</a>.</p>
+  </div>
+  <div class="jobbox" id="job-embedded">
+  <h4>Embedded or firmware engineer</h4>
+  <ul class="road">
+<li>Functions that cannot allocate, block or trap, checked through every call: <a href="#kernel-code-may-not-block"><code>@noalloc, @noblock and @nopanic</code></a>.</li>
+<li>Freestanding objects for the Cortex-M0+, M4 and M33, rv32imac and the RISC-V ESP32s, and ESP-IDF app images: <a href="#kernel-freestanding-objects">freestanding objects</a>, <a href="docs/targets.html#chips">the chips</a>.</li>
+<li>Registers as structs, and devices reached safely: <a href="#kernel-device-registers-reached-safely"><code>@mmio</code></a>.</li>
+<li>No collector, and arenas for what is freed together: <a href="#tools-arenas-make-tree-free">arenas</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> a real board: the microcontroller targets are tested under qemu <a href="#kernel-not-yet">(details)</a>.</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="kernel-freestanding-objects"><h4>Freestanding objects.</h4><p><code>-target none/amd64</code>, <code>none/arm64</code> and <code>none/riscv64</code>, and for microcontrollers <code>none/arm</code> (a Cortex-M4) and <code>none/riscv32</code>, build one relocatable object with no OS and no libc, which asks its host for five functions.</p><pre class="code sh"><span class="p">$</span> deox build -target none/amd64 -o part.o main.dx</pre><p class="out-label">what the object leaves undefined:</p><pre class="out">dx_host_alloc  dx_host_free  dx_host_realloc  dx_host_write  dx_host_panic</pre><p class="src">Source: <a href="docs/freestanding.html">docs/freestanding.md, step 3</a></p></li>
@@ -507,13 +721,47 @@ fn server(path: string) -&gt; Result[Server, Error] {
   </ul>
 
   
-  <p class="notfit" id="kernel-not-yet"><b>Not yet a fit if</b> your microcontroller is not a Cortex-M4 or an rv32imac, or you want the LLVM backend on a 32-bit one: the C backend alone builds for them, and they run under qemu, not on a board (<a href="targets.html#free">the targets</a>).</p>
+  <p class="notfit" id="kernel-not-yet"><b>Not yet a fit if</b> you need it on a real board. <code>none/arm</code> and <code>none/riscv32</code> build with either backend, chips are named as qualifiers (the Cortex-M0+ and M33 beside the M4, the RISC-V ESP32-C3, C6 and H2), and <code>-buildmode=firmware</code> writes an ESP-IDF app image; but they are tested under qemu, and none has run on a board yet (<a href="docs/targets.html#chips">docs/targets.md, chips</a>, <a href="docs/microcontrollers.html#how-it-would-be-built">docs/microcontrollers.md, steps 4 and 5</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/freestanding.html">docs/freestanding.md</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
 </section>
 <section class="persona" id="games">
   <h2 class="h2"><span>10</span> Game, physics and HPC developers</h2>
   <span class="tag road">On the roadmap</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-physicist">
+  <h4>Physicist or engineer</h4>
+  <ul class="road">
+<li>Units in the type, erased when run: <a href="#fintech-units-measure-numbers">units of measure</a>.</li>
+<li>Floats as written, no fused multiply-add: <a href="#games-floats-you-can-predict">floats you can predict</a>.</li>
+<li>ODEs as SciPy solves them, Radau and BDF for stiff ones, and dense and sparse linear algebra: <a href="#games-ode-solvers-linear-algebra"><code>std/ode and std/linalg</code></a>.</li>
+<li>Special functions and sparse solvers, each error written down: <a href="#games-special-functions-sparse-solvers"><code>math/special</code></a>.</li>
+<li>Integrals, roots, minima and splines as SciPy computes them, its counts exactly, and over units: <a href="#games-integrals-roots-splines"><code>std/quad, std/optimize and std/interp</code></a>.</li>
+<li>Distributions and statistics, held to mpmath and NumPy: <a href="#games-distributions"><code>std/stats</code></a>, and <a href="#games-statistics-survive-bad-data">statistics that survive bad data</a>.</li>
+<li>FFTs of any length, as accurate as NumPy's: <a href="#games-ffts-any-length"><code>std/fft</code></a>, and charts with <a href="std/plot.html">std/plot</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> the DCT and DST (<a href="docs/fft.html#open-questions">docs/fft.md</a>).</p>
+  </div>
+  <div class="jobbox" id="job-games">
+  <h4>Game developer</h4>
+  <ul class="road">
+<li>No collector to blow a frame budget: <a href="#games-no-pauses-native-speed">no pauses, native speed</a>.</li>
+<li>Simd vectors, f16, and operators on your types: <a href="#games-portable-simd">portable SIMD</a>, <a href="#games-operators-own-types">operators</a>.</li>
+<li>SDL3 and Vulkan through their C headers, and GPU kernels in deox: <a href="#games-gpu-c-frameworks-through">the GPU and C frameworks</a>, <a href="#games-gpu-kernels-written-deox">@kernel</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> an engine, an editor or consoles: there is a C framework to bind, and nothing more.</p>
+  </div>
+  <div class="jobbox" id="job-audio">
+  <h4>Audio or DSP engineer</h4>
+  <ul class="road">
+<li>An audio callback proven to allocate, trap, park and lock nothing: <a href="docs/effects.html"><code>@realtime</code></a>, in bounded time (<a href="docs/effects.html#bounded-time">@bound(n)</a>).</li>
+<li>Sound in and out on ALSA and CoreAudio: <a href="std/audio.html"><code>std/audio</code></a>, <a href="docs/audio.html">docs/audio.md</a>.</li>
+<li>A CLAP plug-in written in deox: <a href="examples/clap/gain.dx.html"><code>examples/clap</code></a>.</li>
+<li>Floats as written, and Simd vectors: <a href="#games-floats-you-can-predict">floats you can predict</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> WASAPI on Windows, or Android <a href="docs/audio.html#open-questions">(docs/audio.md)</a>.</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="games-no-pauses-native-speed"><h4>No pauses, native speed.</h4><p>Memory is freed when its owner goes, never by a collector, and the numeric benchmarks run with C.</p><p class="figure"><b>nbody</b>: 196.0 ms with the C backend, 197.2 ms for C. <b>mandelbrot</b>: 163.1 ms and 164.5 ms. 2026-11-28, AMD Ryzen AI MAX+ 395, Arch Linux. <a href="bench/RESULTS.html">bench/RESULTS.md</a></p><p class="src">Source: <a href="bench/RESULTS.html">bench/RESULTS.md</a></p></li>
@@ -586,6 +834,21 @@ fn energy() -&gt; Result[f64[si.J], Error] {
 <section class="persona" id="maths">
   <h2 class="h2"><span>11</span> Mathematicians</h2>
   <span class="tag road">On the roadmap</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-mathematician">
+  <h4>Mathematician</h4>
+  <ul class="road">
+<li>Exact numbers: <a href="#maths-integers-any-size">integers of any size</a>, <a href="#maths-exact-rationals">rationals in lowest terms</a> and <a href="#maths-complex-numbers-algebra-over">complex numbers</a>.</li>
+<li>Integers modulo M, primes and factoring, and polynomials factored with their real roots isolated exactly: <a href="#maths-number-theory"><code>math/ntheory</code></a> and <a href="#maths-polynomials-factored-roots"><code>math/poly</code></a>.</li>
+<li>Exact determinants, normal forms and lattice reduction over integers, rationals or finite fields, each result SymPy's: <a href="#maths-exact-linear-algebra"><code>linalg/exact</code></a>.</li>
+<li>Symbolic expressions, their derivatives, series and rational functions, each result SymPy's, and LaTeX in Jupyter: <a href="#maths-symbolic-expressions"><code>math/sym</code></a> and <a href="#maths-derivatives-series-rational">its calculus</a>.</li>
+<li>Floats of any precision, correctly rounded as MPFR's: <a href="#maths-floats-any-precision"><code>math/bigfloat</code></a>.</li>
+<li>One algorithm over every number type, with <a href="#maths-code-over-any-number">numeric, ring and field bounds</a>.</li>
+<li>A REPL, and a Jupyter kernel over it: <a href="#maths-repl-runs"><code>deox repl</code></a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> integration, equation solving and limits, assumptions on symbols, and full factoring in several variables <a href="#maths-not-yet">(details)</a>.</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="maths-integers-any-size"><h4>Integers of any size.</h4><p><code>math/bigint</code> has the arithmetic, modular powers and a primality test. It is a ring and no field: there is no <code>/</code>, and each quotient is named by how it rounds, <code>div_trunc</code>, <code>div_floor</code>, <code>div_euclid</code> or <code>div_ceil</code>, so code bounded by <code>field</code> refuses it when built.</p><pre class="code" data-lang="dx" data-from="htdocs/snippets/maths.dx">let p = bigint.parse(&quot;57896044618658097711785492504343953926634992332820282019728792003956564819949&quot;)?
@@ -643,6 +906,18 @@ a: f64 = 12.5664</pre><p class="src">Source: <a href="docs/repl.html">docs/repl.
 <section class="persona" id="web">
   <h2 class="h2"><span>12</span> Frontend and WebAssembly</h2>
   <span class="tag road">On the roadmap</span>
+  <h3 class="ph">By job</h3>
+  <div class="jobbox" id="job-web">
+  <h4>Web developer</h4>
+  <ul class="road">
+<li>A WebAssembly module and the page that runs it: <a href="#web-page-runs-program"><code>deox web</code></a>.</li>
+<li>JavaScript both ways, and promises that park only their task: <a href="#web-calls-into-pages-javascript"><code>extern "js"</code></a>.</li>
+<li>The DOM, typed: <a href="#web-dom-typed"><code>std/dom</code></a>.</li>
+<li>A fetch that hands back to the event loop, without JSPI: <a href="#web-no-jspi-needed">no JSPI needed</a>.</li>
+  </ul>
+  <p class="notfit"><b>Not yet:</b> a large front end: no components, and Safari checked by hand <a href="#web-not-yet">(details)</a>.</p>
+  </div>
+  <p class="back"><a href="#jobs">↑ All jobs</a></p>
   <h3 class="ph">Today</h3>
   <ul class="claims">
 <li class="claim" id="web-page-runs-program"><h4>A page that runs your program.</h4><p><code>deox web</code> builds a <code>wasi/wasm32</code> module and writes the page that runs it.</p><pre class="code sh"><span class="p">$</span> deox web -o site examples/maze.dx</pre><p class="src">Source: <a href="README.html#commands">README, deox web</a> · <a href="docs/freestanding.html">docs/freestanding.md</a></p></li>
@@ -658,6 +933,40 @@ extern &quot;js&quot; fn now_ms() -&gt; f64</pre><p class="src">Source: <a href=
   <p class="notfit" id="web-not-yet"><b>Not yet a fit if</b> your page must be tested in Safari on every change: a browser in CI is Chromium, and Safari is checked by hand (<a href="docs/web-event-loop.html">docs/web-event-loop.md</a>).</p>
   <p class="starthere"><b>Start here:</b> <a href="docs/implementation.html#status">implementation notes: deox web</a></p>
   <p class="back"><a href="#who">↑ All personas</a></p>
+</section>
+
+<section class="persona" id="ml">
+  <h2 class="h2"><span>13</span> Machine learning</h2>
+  <span class="tag road">On the roadmap</span>
+  <div id="job-ml-engineer">
+  <h3 class="ph">Today</h3>
+  <ul class="road">
+<li>n-dimensional arrays with the element type in the type, broadcasting as NumPy's: <a href="docs/tensors.html"><code>Tensor[T]</code></a> in <code>std/tensor</code>.</li>
+<li><code>f16</code> and <code>bf16</code> elements, and gradients from a tape in <code>std/tensor/grad</code>: <a href="#games-half-floats">half floats</a>.</li>
+<li>A llama model run from its GGUF file, F16 or Q8_0, to the same tokens as llama.cpp: <code>examples/llama</code>; and <code>examples/llamacpp</code>, which runs one through <code>import "llama.h"</code> (<a href="docs/tensors.html#how-it-would-be-built">docs/tensors.md, steps 7 and 8</a>).</li>
+<li>GPU kernels in deox, and tensors that train on the GPU: <a href="#games-gpu-kernels-written-deox"><code>@kernel</code></a>, <a href="performance.html#simd">a model trained on the GPU</a>.</li>
+  </ul>
+  <p class="notfit" id="ml-not-yet"><b>Not yet a fit if</b> you train at scale: a device tensor holds f32 alone, and exp, log and the softmax go to the host <a href="docs/tensors.html#open-questions">(docs/tensors.md)</a>.</p>
+  </div>
+  <p class="starthere"><b>Start here:</b> <a href="docs/tensors.html">docs/tensors.md</a></p>
+  <p class="back"><a href="#who">↑ All personas</a> · <a href="#jobs">↑ All jobs</a></p>
+</section>
+<section class="persona" id="apps">
+  <h2 class="h2"><span>14</span> Mobile and desktop apps</h2>
+  <span class="tag road">On the roadmap</span>
+  <div id="job-mobile">
+  <h3 class="ph">Today</h3>
+  <ul class="road">
+<li>A static or shared library and its C header, for Swift or Kotlin to call: <a href="docs/mobile.html"><code>-buildmode=c-archive</code></a>.</li>
+<li>The <code>android</code>, <code>ios</code> and <code>iossimulator</code> targets, with std's tests in an emulator and a simulator: <a href="targets.html">the targets</a>.</li>
+<li>A SwiftUI app and a Kotlin app over one deox library, whose XCTest and instrumented tests pass in CI: <a href="docs/mobile.html#how-it-would-be-built"><code>examples/mobile</code></a>.</li>
+<li>For a desktop GUI: <code>runtime.main_thread</code>, <code>deox build -gui</code>, frameworks and <code>pkg-config</code> packages named in <code>link</code>, and <code>ffi.Handle[T]</code> for a C callback's user data (<a href="docs/gui.html">docs/gui.md</a>).</li>
+<li>GTK 4 through <code>import "gtk/gtk.h"</code>, with a safe layer in the <a href="https://github.com/poolpOrg/deox-gtk">deox-gtk</a> module, whose sample CI drives under Xvfb.</li>
+  </ul>
+  <p class="notfit" id="apps-not-yet"><b>Not yet a fit if</b> you want a UI toolkit of deox's own beyond the GTK binding: deox is for the library under your app.</p>
+  </div>
+  <p class="starthere"><b>Start here:</b> <a href="docs/mobile.html">docs/mobile.md</a></p>
+  <p class="back"><a href="#who">↑ All personas</a> · <a href="#jobs">↑ All jobs</a></p>
 </section>
 
 </main>

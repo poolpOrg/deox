@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -97,8 +96,8 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <li><a href="#rref"><code>pub fn rref[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; (Matrix[T], List[size])</code></a></li>
 <li><a href="#rank"><code>pub fn rank[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; size</code></a></li>
 <li><a href="#nullspace"><code>pub fn nullspace[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; List[Matrix[T]]</code></a></li>
-<li><a href="#inverse"><code>pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; Option[Matrix[T]]</code></a></li>
-<li><a href="#solve"><code>pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -&gt; Option[Matrix[T]]</code></a></li>
+<li><a href="#inverse"><code>pub fn inverse[T: field + equatable + copyable + formattable](a: Matrix[T]) -&gt; Matrix[T]?</code></a></li>
+<li><a href="#solve"><code>pub fn solve[T: field + equatable + copyable + formattable](a: Matrix[T], b: Matrix[T]) -&gt; Matrix[T]?</code></a></li>
 <li><a href="#det_int"><code>pub fn det_int(a: Matrix[bigint.Int]) -&gt; bigint.Int</code></a></li>
 <li><a href="#det_bareiss"><code>pub fn det_bareiss(a: Matrix[bigint.Int]) -&gt; bigint.Int</code></a></li>
 <li><a href="#det_multimodular"><code>pub fn det_multimodular(a: Matrix[bigint.Int]) -&gt; bigint.Int</code></a></li>
@@ -107,8 +106,8 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <li><a href="#hnf_modulo"><code>pub fn hnf_modulo(a: Matrix[bigint.Int], d: bigint.Int) -&gt; Matrix[bigint.Int]</code></a></li>
 <li><a href="#snf"><code>pub fn snf(a: Matrix[bigint.Int]) -&gt; List[bigint.Int]</code></a></li>
 <li><a href="#snf_with_transforms"><code>pub fn snf_with_transforms(a: Matrix[bigint.Int]) -&gt; (List[bigint.Int], Matrix[bigint.Int], Matrix[bigint.Int])</code></a></li>
-<li><a href="#lll"><code>pub fn lll(a: Matrix[bigint.Int], delta: rational.Rational) -&gt; Option[Matrix[bigint.Int]]</code></a></li>
-<li><a href="#lll_with_transform"><code>pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -&gt; Option[(Matrix[bigint.Int], Matrix[bigint.Int])]</code></a></li>
+<li><a href="#lll"><code>pub fn lll(a: Matrix[bigint.Int], delta: rational.Rational) -&gt; Matrix[bigint.Int]?</code></a></li>
+<li><a href="#lll_with_transform"><code>pub fn lll_with_transform(a: Matrix[bigint.Int], delta: rational.Rational) -&gt; (Matrix[bigint.Int], Matrix[bigint.Int])?</code></a></li>
 <li><a href="#charpoly"><code>pub fn charpoly[T: ring + equatable + copyable + formattable](a: Matrix[T]) -&gt; poly.Poly[T]</code></a></li>
 <li><a href="#det_ring"><code>pub fn det_ring[T: ring + equatable + copyable + formattable](a: Matrix[T]) -&gt; T</code></a></li>
 <li><a href="#Matrix"><code>pub struct Matrix[T: ring + equatable + copyable + formattable] { ... }</code></a>
@@ -130,7 +129,7 @@ polynomials, over residues modulo a composite, or over the integers.</p>
 <li><a href="#Matrix.sub"><code>pub fn (m: Matrix[T]) sub(o: Matrix[T]) -&gt; Matrix[T]</code></a></li>
 <li><a href="#Matrix.neg"><code>pub fn (m: Matrix[T]) neg() -&gt; Matrix[T]</code></a></li>
 <li><a href="#Matrix.scale"><code>pub fn (m: Matrix[T]) scale(k: T) -&gt; Matrix[T]</code></a></li>
-<li><a href="#Matrix.checked_mul"><code>pub fn (m: Matrix[T]) checked_mul(o: Matrix[T]) -&gt; Option[Matrix[T]]</code></a></li>
+<li><a href="#Matrix.checked_mul"><code>pub fn (m: Matrix[T]) checked_mul(o: Matrix[T]) -&gt; Matrix[T]?</code></a></li>
 <li><a href="#Matrix.mul"><code>pub fn (m: Matrix[T]) mul(o: Matrix[T]) -&gt; Matrix[T]</code></a></li>
 <li><a href="#Matrix.pow"><code>pub fn (m: Matrix[T]) pow(n: u64) -&gt; Matrix[T]</code></a></li>
 <li><a href="#Matrix.format"><code>pub fn (m: Matrix[T]) format() -&gt; string</code></a></li>
@@ -188,11 +187,11 @@ place and zeros in the other free columns&#39;, in the order of the
 columns, as SymPy&#39;s nullspace gives them. Empty when a has full
 column rank.</p>
 <h3 id="inverse"><a href="#inverse">fn inverse</a></h3>
-<pre>pub fn inverse[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Matrix">Matrix</a>[T]]</pre>
+<pre>pub fn inverse[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]?</pre>
 <p>The inverse of a square matrix, or None when it is singular: the
 reduced row echelon form of [a | I] is [I | a⁻¹].</p>
 <h3 id="solve"><a href="#solve">fn solve</a></h3>
-<pre>pub fn solve[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T], b: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Matrix">Matrix</a>[T]]</pre>
+<pre>pub fn solve[T: field + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T], b: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]?</pre>
 <p>An x with a x = b, b having as many rows as a and any number of
 columns, or None when there is none: the free variables are zero,
 and nullspace gives the rest of the solutions.</p>
@@ -243,7 +242,7 @@ normal form, as SymPy&#39;s invariant_factors gives it.</p>
 with s * a * t the rows x cols matrix with them on its diagonal, as
 SymPy&#39;s smith_normal_decomp gives them.</p>
 <h3 id="lll"><a href="#lll">fn lll</a></h3>
-<pre>pub fn lll(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], delta: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]]</pre>
+<pre>pub fn lll(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], delta: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>]?</pre>
 <p>The LLL reduction of the lattice basis in the rows of a, with the
 Lovász constant delta in (1/4, 1), 3/4 as usual: SymPy&#39;s lll, the
 algorithm of Lenstra, Lenstra and Lovász over the rationals (Cohen&#39;s
@@ -251,7 +250,7 @@ algorithm of Lenstra, Lenstra and Lovász over the rationals (Cohen&#39;s
 linearly dependent. Panics when a has more rows than columns or
 delta is out of range.</p>
 <h3 id="lll_with_transform"><a href="#lll_with_transform">fn lll_with_transform</a></h3>
-<pre>pub fn lll_with_transform(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], delta: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; <a href="prelude.html#Option">Option</a>[(<a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>])]</pre>
+<pre>pub fn lll_with_transform(a: <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], delta: <a href="math.rational.html#Rational">rational.Rational</a>) -&gt; (<a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>], <a href="#Matrix">Matrix</a>[<a href="math.bigint.html#Int">bigint.Int</a>])?</pre>
 <p>The reduced basis b and the unimodular t with t * a = b.</p>
 <h3 id="charpoly"><a href="#charpoly">fn charpoly</a></h3>
 <pre>pub fn charpoly[T: ring + equatable + copyable + formattable](a: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="math.poly.html#Poly">poly.Poly</a>[T]</pre>
@@ -357,7 +356,7 @@ reduced modulo a prime, or lifted to the rationals.</p>
 </div>
 <h4 id="Matrix.checked_mul"><a href="#Matrix.checked_mul">fn (Matrix) checked_mul</a></h4>
 <div class="method">
-<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) checked_mul(o: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="prelude.html#Option">Option</a>[<a href="#Matrix">Matrix</a>[T]]</pre>
+<pre>pub fn (m: <a href="#Matrix">Matrix</a>[T]) checked_mul(o: <a href="#Matrix">Matrix</a>[T]) -&gt; <a href="#Matrix">Matrix</a>[T]?</pre>
 <p>The product m o, or None when m&#39;s columns are not o&#39;s rows.</p>
 </div>
 <h4 id="Matrix.mul"><a href="#Matrix.mul">fn (Matrix) mul</a></h4>

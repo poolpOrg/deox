@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -102,26 +101,26 @@ as a struct of zero values.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
-<li><a href="#decode_prefix"><code>pub fn decode_prefix(data: bytes, from: size) -&gt; Result[(Value, size), Error]</code></a></li>
-<li><a href="#decode"><code>pub fn decode(data: bytes) -&gt; Result[Value, Error]</code></a></li>
+<li><a href="#decode_prefix"><code>pub fn decode_prefix(data: bytes, from: size) -&gt; (Value, size)!</code></a></li>
+<li><a href="#decode"><code>pub fn decode(data: bytes) -&gt; Value!</code></a></li>
 <li><a href="#encode"><code>pub fn encode(v: Value) -&gt; bytes</code></a></li>
 <li><a href="#encode_struct"><code>pub fn encode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: T) -&gt; bytes</code></a></li>
 <li><a href="#encode_to"><code>pub fn encode_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: T, out: mut Writer)</code></a></li>
 <li><a href="#encode_array_to"><code>pub fn encode_array_to[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: T, out: mut Writer)</code></a></li>
-<li><a href="#decode_struct"><code>pub fn decode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](data: bytes) -&gt; Result[T, Error]</code></a></li>
-<li><a href="#from_value"><code>pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: Value) -&gt; Result[T, Error]</code></a></li>
-<li><a href="#from_array"><code>pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: Value) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#decode_struct"><code>pub fn decode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](data: bytes) -&gt; T!</code></a></li>
+<li><a href="#from_value"><code>pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: Value) -&gt; T!</code></a></li>
+<li><a href="#from_array"><code>pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | Value | time.Date | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[u32] | Option[u64] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[time.Date] | List[int] | List[i64] | List[u32] | List[u64] | List[f64] | List[string] | List[bytes]]](v: Value) -&gt; T!</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
-<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Option[Value]</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Option[Value]</code></a></li>
+<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Value?</code></a></li>
 <li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; size</code></a></li>
-<li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; Option[i64]</code></a></li>
-<li><a href="#Value.as_uint"><code>pub fn (v: Value) as_uint() -&gt; Option[u64]</code></a></li>
-<li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; Option[f64]</code></a></li>
-<li><a href="#Value.as_str"><code>pub fn (v: Value) as_str() -&gt; Option[string]</code></a></li>
-<li><a href="#Value.as_bin"><code>pub fn (v: Value) as_bin() -&gt; Option[bytes]</code></a></li>
-<li><a href="#Value.as_bool"><code>pub fn (v: Value) as_bool() -&gt; Option[bool]</code></a></li>
+<li><a href="#Value.as_int"><code>pub fn (v: Value) as_int() -&gt; i64?</code></a></li>
+<li><a href="#Value.as_uint"><code>pub fn (v: Value) as_uint() -&gt; u64?</code></a></li>
+<li><a href="#Value.as_float"><code>pub fn (v: Value) as_float() -&gt; f64?</code></a></li>
+<li><a href="#Value.as_str"><code>pub fn (v: Value) as_str() -&gt; string?</code></a></li>
+<li><a href="#Value.as_bin"><code>pub fn (v: Value) as_bin() -&gt; bytes?</code></a></li>
+<li><a href="#Value.as_bool"><code>pub fn (v: Value) as_bool() -&gt; bool?</code></a></li>
 <li><a href="#Value.is_nil"><code>pub fn (v: Value) is_nil() -&gt; bool</code></a></li>
 </ul>
 </li>
@@ -142,11 +141,11 @@ outermost counting as 1. Far more than data has, and shallow enough
 for the recursion that drops, copies and encodes a Value.</p>
 <h2>Functions</h2>
 <h3 id="decode_prefix"><a href="#decode_prefix">fn decode_prefix</a></h3>
-<pre>pub fn decode_prefix(data: bytes, from: size) -&gt; <a href="prelude.html#Result">Result</a>[(<a href="#Value">Value</a>, size), <a href="#Error">Error</a>]</pre>
+<pre>pub fn decode_prefix(data: bytes, from: size) -&gt; (<a href="#Value">Value</a>, size)!</pre>
 <p>The value at the start of data and the offset just past it: what a
 stream of values, one after another, is read with. Never panics.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
-<pre>pub fn decode(data: bytes) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Value">Value</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decode(data: bytes) -&gt; <a href="#Value">Value</a>!</pre>
 <p>The value data holds: exactly one, with nothing after it. Never
 panics, whatever the bytes.</p>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>
@@ -169,17 +168,17 @@ as Go&#39;s library writes a struct with the same fields and tags.</p>
 names and no omitempty: what Go&#39;s library writes for a struct tagged
 as_array.</p>
 <h3 id="decode_struct"><a href="#decode_struct">fn decode_struct</a></h3>
-<pre>pub fn decode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Value">Value</a> | <a href="time.html#Date">time.Date</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes]]](data: bytes) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decode_struct[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Value">Value</a> | <a href="time.html#Date">time.Date</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes]]](data: bytes) -&gt; T!</pre>
 <p>The T that data, a MessagePack map, describes: decode, then
 from_value.</p>
 <h3 id="from_value"><a href="#from_value">fn from_value</a></h3>
-<pre>pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Value">Value</a> | <a href="time.html#Date">time.Date</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes]]](v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>pub fn from_value[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Value">Value</a> | <a href="time.html#Date">time.Date</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes]]](v: <a href="#Value">Value</a>) -&gt; T!</pre>
 <p>The T that a Map describes, each field from the key its msgpack tag
 or its own name names, a key that is absent or nil as the field&#39;s
 zero value. Nil is a struct of zero values. A key of the wrong type
 is a Mismatch that names its path from v: &#34;file_info.size&#34;.</p>
 <h3 id="from_array"><a href="#from_array">fn from_array</a></h3>
-<pre>pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Value">Value</a> | <a href="time.html#Date">time.Date</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes]]](v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>pub fn from_array[T: fields[i8 | i16 | i32 | i64 | int | u8 | u16 | u32 | u64 | f32 | f64 | bool | string | bytes | <a href="#Value">Value</a> | <a href="time.html#Date">time.Date</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[u32] | <a href="prelude.html#Option">Option</a>[u64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[bytes] | <a href="prelude.html#Option">Option</a>[<a href="time.html#Date">time.Date</a>] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[u32] | <a href="prelude.html#List">List</a>[u64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[string] | <a href="prelude.html#List">List</a>[bytes]]](v: <a href="#Value">Value</a>) -&gt; T!</pre>
 <p>The T that an Array describes, its elements the fields in
 declaration order, as Go&#39;s library writes a struct tagged as_array.
 Elements past the end are zero values, and Nil is a struct of them.</p>
@@ -217,13 +216,13 @@ Elements past the end are zero values, and Nil is a struct of them.</p>
 <p>One MessagePack value.</p>
 <h4 id="Value.get"><a href="#Value.get">fn (Value) get</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>The value of the first pair of a Map whose key is the Str key, or
 None for anything else.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>The element of an Array, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
@@ -233,34 +232,34 @@ None for anything else.</p>
 </div>
 <h4 id="Value.as_int"><a href="#Value.as_int">fn (Value) as_int</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_int() -&gt; <a href="prelude.html#Option">Option</a>[i64]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_int() -&gt; i64?</pre>
 <p>The value of an Int; None for anything else, a Uint included.</p>
 </div>
 <h4 id="Value.as_uint"><a href="#Value.as_uint">fn (Value) as_uint</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_uint() -&gt; <a href="prelude.html#Option">Option</a>[u64]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_uint() -&gt; u64?</pre>
 <p>The value of an Int that is not negative, or of a Uint; None for
 anything else.</p>
 </div>
 <h4 id="Value.as_float"><a href="#Value.as_float">fn (Value) as_float</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_float() -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_float() -&gt; f64?</pre>
 <p>The value of a float of either width, or of an Int an f64 holds
 exactly; None for anything else.</p>
 </div>
 <h4 id="Value.as_str"><a href="#Value.as_str">fn (Value) as_str</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_str() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_str() -&gt; string?</pre>
 <p>A copy of the bytes of a Str; None for anything else.</p>
 </div>
 <h4 id="Value.as_bin"><a href="#Value.as_bin">fn (Value) as_bin</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_bin() -&gt; <a href="prelude.html#Option">Option</a>[bytes]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_bin() -&gt; bytes?</pre>
 <p>A copy of the bytes of a Bin; None for anything else.</p>
 </div>
 <h4 id="Value.as_bool"><a href="#Value.as_bool">fn (Value) as_bool</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_bool() -&gt; <a href="prelude.html#Option">Option</a>[bool]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_bool() -&gt; bool?</pre>
 <p>The value of a Bool; None for anything else.</p>
 </div>
 <h4 id="Value.is_nil"><a href="#Value.is_nil">fn (Value) is_nil</a></h4>
@@ -301,7 +300,7 @@ takes as a field: fn (c: Chunk) encode_msgpack(out: mut msgpack.Writer) { msgpac
 <pre>pub interface Decode {
     /// The value v describes, or a Mismatch whose path is from v. Nil is
     /// an absent value, to be taken as a zero one.
-    fn Self.decode_msgpack(v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[Self, <a href="#Error">Error</a>]
+    fn Self.decode_msgpack(v: <a href="#Value">Value</a>) -&gt; Self!
 }</pre>
 <p>A type that reads itself from a Value, which decode_struct then takes
 as a field: fn Chunk.decode_msgpack(v: msgpack.Value) -&gt; Result[Chunk, msgpack.Error] { return msgpack.from_value(v) }.</p>

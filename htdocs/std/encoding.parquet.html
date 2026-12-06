@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -68,10 +67,10 @@ text, which goes into a dictionary, a data page v1 for each column
 of each row group, under no codec, SNAPPY or ZSTD.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#open"><code>pub fn open[R: io.ReaderAt](src: own R, size: u64) -&gt; Result[File[R], Error]</code></a></li>
+<li><a href="#open"><code>pub fn open[R: io.ReaderAt](src: own R, size: u64) -&gt; File[R]!</code></a></li>
 <li><a href="#column"><code>pub fn column(name: string, kind: Kind, optional: bool) -&gt; Column</code></a></li>
-<li><a href="#encode"><code>pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#write"><code>pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#encode"><code>pub fn encode(chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -&gt; string!</code></a></li>
+<li><a href="#write"><code>pub fn write[W: io.Writer](dst: mut W, chunks: []Chunk, codec: Codec, rows_per_group: size = 1048576) -&gt; ()!</code></a></li>
 <li><a href="#chunk"><code>pub fn chunk(c: Column, values: own Values, valid: own List[bool]) -&gt; Chunk</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -86,14 +85,14 @@ of each row group, under no codec, SNAPPY or ZSTD.</p>
 <ul>
 <li><a href="#File.num_rows"><code>pub fn (f: File[R]) num_rows() -&gt; i64</code></a></li>
 <li><a href="#File.columns"><code>pub fn (f: File[R]) columns() -&gt; borrow List[Column]</code></a></li>
-<li><a href="#File.read_column"><code>pub fn (f: File[R]) read_column(name: string) -&gt; Result[Chunk, Error]</code></a></li>
+<li><a href="#File.read_column"><code>pub fn (f: File[R]) read_column(name: string) -&gt; Chunk!</code></a></li>
 </ul>
 </li>
 <li><a href="#Codec"><code>pub enum Codec { ... }</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="open"><a href="#open">fn open</a></h3>
-<pre>pub fn open[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#File">File</a>[R], <a href="#Error">Error</a>]</pre>
+<pre>pub fn open[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64) -&gt; <a href="#File">File</a>[R]!</pre>
 <p>The file of size bytes that src reads: its footer is read and
 checked, and nothing else yet.</p>
 <h3 id="column"><a href="#column">fn column</a></h3>
@@ -101,11 +100,11 @@ checked, and nothing else yet.</p>
 <p>A column to write: name, kind and whether it may be null. Every
 kind but Int96, which nothing writes any more.</p>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>
-<pre>pub fn encode(chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: size = 1048576) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn encode(chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: size = 1048576) -&gt; string!</pre>
 <p>The file of the chunks, columns of one length, rows_per_group rows
 to a row group.</p>
 <h3 id="write"><a href="#write">fn write</a></h3>
-<pre>pub fn write[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W, chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: size = 1048576) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn write[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W, chunks: []<a href="#Chunk">Chunk</a>, codec: <a href="#Codec">Codec</a>, rows_per_group: size = 1048576) -&gt; ()!</pre>
 <p>Writes the file of the chunks to dst, as encode makes it.</p>
 <h3 id="chunk"><a href="#chunk">fn chunk</a></h3>
 <pre>pub fn chunk(c: <a href="#Column">Column</a>, values: own <a href="#Values">Values</a>, valid: own <a href="prelude.html#List">List</a>[bool]) -&gt; <a href="#Chunk">Chunk</a></pre>
@@ -216,7 +215,7 @@ it holds a value, empty when every row does.</p>
 </div>
 <h4 id="File.read_column"><a href="#File.read_column">fn (File) read_column</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#File">File</a>[R]) read_column(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Chunk">Chunk</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#File">File</a>[R]) read_column(name: string) -&gt; <a href="#Chunk">Chunk</a>!</pre>
 <p>The column named name, every row group of it.</p>
 </div>
 <h3 id="Codec"><a href="#Codec">enum Codec</a></h3>

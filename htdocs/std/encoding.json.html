@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -101,20 +100,20 @@ left out of a struct that is decoded: decoding it is an error.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#max_depth"><code>pub let max_depth: size = 128</code></a></li>
-<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Result[Value, Error]</code></a></li>
-<li><a href="#parse_depth"><code>pub fn parse_depth(s: string, limit: size) -&gt; Result[Value, Error]</code></a></li>
+<li><a href="#parse"><code>pub fn parse(s: string) -&gt; Value!</code></a></li>
+<li><a href="#parse_depth"><code>pub fn parse_depth(s: string, limit: size) -&gt; Value!</code></a></li>
 <li><a href="#encode"><code>pub fn encode[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T) -&gt; string</code></a></li>
 <li><a href="#encode_to"><code>pub fn encode_to[T: fields[int | i64 | f64 | bool | string | Value | Encode | Option[E: Encode] | List[E: Encode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: T, out: mut string)</code></a></li>
-<li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -&gt; Result[T, Error]</code></a></li>
-<li><a href="#from_value"><code>pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -&gt; Result[T, Error]</code></a></li>
+<li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](text: string) -&gt; T!</code></a></li>
+<li><a href="#from_value"><code>pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | Option[E: Decode] | List[E: Decode] | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | List[int] | List[i64] | List[f64] | List[bool] | List[string]]](v: Value) -&gt; T!</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a>
 <ul>
-<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Option[Value]</code></a></li>
-<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Option[Value]</code></a></li>
+<li><a href="#Value.get"><code>pub fn (v: Value) get(key: string) -&gt; borrow Value?</code></a></li>
+<li><a href="#Value.at"><code>pub fn (v: Value) at(i: size) -&gt; borrow Value?</code></a></li>
 <li><a href="#Value.len"><code>pub fn (v: Value) len() -&gt; size</code></a></li>
-<li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; Option[string]</code></a></li>
-<li><a href="#Value.as_number"><code>pub fn (v: Value) as_number() -&gt; Option[f64]</code></a></li>
-<li><a href="#Value.as_bool"><code>pub fn (v: Value) as_bool() -&gt; Option[bool]</code></a></li>
+<li><a href="#Value.as_string"><code>pub fn (v: Value) as_string() -&gt; string?</code></a></li>
+<li><a href="#Value.as_number"><code>pub fn (v: Value) as_number() -&gt; f64?</code></a></li>
+<li><a href="#Value.as_bool"><code>pub fn (v: Value) as_bool() -&gt; bool?</code></a></li>
 <li><a href="#Value.is_null"><code>pub fn (v: Value) is_null() -&gt; bool</code></a></li>
 <li><a href="#Value.encode"><code>pub fn (v: Value) encode() -&gt; string</code></a></li>
 </ul>
@@ -136,12 +135,12 @@ that a parsed Value can be dropped, copied and encoded, which all
 recurse, in well under half of a task&#39;s stack.</p>
 <h2>Functions</h2>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
-<pre>pub fn parse(s: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Value">Value</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse(s: string) -&gt; <a href="#Value">Value</a>!</pre>
 <p>Parses a whole JSON text: one value, with only white space around
 it. Never panics, whatever the text; nesting deeper than max_depth
 is the error TooDeep.</p>
 <h3 id="parse_depth"><a href="#parse_depth">fn parse_depth</a></h3>
-<pre>pub fn parse_depth(s: string, limit: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Value">Value</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse_depth(s: string, limit: size) -&gt; <a href="#Value">Value</a>!</pre>
 <p>parse with a nesting limit of the caller&#39;s choosing: 1 allows an
 array of scalars, 0 scalars only. The parser itself has no need of
 a limit, but the Value has: every level is a frame on the stack of
@@ -157,10 +156,10 @@ out.</p>
 <pre>pub fn encode_to[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Encode">Encode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Encode">Encode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: T, out: mut string)</pre>
 <p>encode, written into out.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
-<pre>pub fn decode[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](text: string) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>pub fn decode[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](text: string) -&gt; T!</pre>
 <p>The T that the JSON object text describes: parse, then from_value.</p>
 <h3 id="from_value"><a href="#from_value">fn from_value</a></h3>
-<pre>pub fn from_value[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>pub fn from_value[T: fields[int | i64 | f64 | bool | string | <a href="#Value">Value</a> | <a href="#Decode">Decode</a> | <a href="prelude.html#Option">Option</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#List">List</a>[E: <a href="#Decode">Decode</a>] | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#List">List</a>[int] | <a href="prelude.html#List">List</a>[i64] | <a href="prelude.html#List">List</a>[f64] | <a href="prelude.html#List">List</a>[bool] | <a href="prelude.html#List">List</a>[string]]](v: <a href="#Value">Value</a>) -&gt; T!</pre>
 <p>The T that an object describes, each field from the member its json
 tag or its own name names. A member that is missing or of another
 type is a Mismatch that names it, as a path from v: &#34;at.y&#34;.</p>
@@ -187,12 +186,12 @@ type is a Mismatch that names it, as a path from v: &#34;at.y&#34;.</p>
 or with get, at and the as_ methods.</p>
 <h4 id="Value.get"><a href="#Value.get">fn (Value) get</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) get(key: string) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>The member of an object, or None for anything else.</p>
 </div>
 <h4 id="Value.at"><a href="#Value.at">fn (Value) at</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) at(i: size) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>The element of an array, or None for anything else.</p>
 </div>
 <h4 id="Value.len"><a href="#Value.len">fn (Value) len</a></h4>
@@ -202,19 +201,19 @@ or with get, at and the as_ methods.</p>
 </div>
 <h4 id="Value.as_string"><a href="#Value.as_string">fn (Value) as_string</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_string() -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_string() -&gt; string?</pre>
 <p>A copy of the text of a String; None for any other kind of value,
 numbers included.</p>
 </div>
 <h4 id="Value.as_number"><a href="#Value.as_number">fn (Value) as_number</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_number() -&gt; <a href="prelude.html#Option">Option</a>[f64]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_number() -&gt; f64?</pre>
 <p>The value of a Number; None for any other kind, including a String
 that holds digits.</p>
 </div>
 <h4 id="Value.as_bool"><a href="#Value.as_bool">fn (Value) as_bool</a></h4>
 <div class="method">
-<pre>pub fn (v: <a href="#Value">Value</a>) as_bool() -&gt; <a href="prelude.html#Option">Option</a>[bool]</pre>
+<pre>pub fn (v: <a href="#Value">Value</a>) as_bool() -&gt; bool?</pre>
 <p>The value of a Bool; None for any other kind.</p>
 </div>
 <h4 id="Value.is_null"><a href="#Value.is_null">fn (Value) is_null</a></h4>
@@ -259,7 +258,7 @@ field: fn (p: Point) encode_json(out: mut string) { json.encode_to(p, &amp;out) 
 <h3 id="Decode"><a href="#Decode">interface Decode</a></h3>
 <pre>pub interface Decode {
     /// The value v describes, or a Mismatch whose path is from v.
-    fn Self.decode_json(v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[Self, <a href="#Error">Error</a>]
+    fn Self.decode_json(v: <a href="#Value">Value</a>) -&gt; Self!
 }</pre>
 <p>A type that reads itself from a Value, which decode then takes as a
 field: fn Point.decode_json(v: json.Value) -&gt; Result[Point, json.Error] { return json.from_value(v) }.</p>

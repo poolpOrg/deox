@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -140,15 +139,15 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#blob"><code>pub fn blob(v: string) -&gt; Value</code></a></li>
 <li><a href="#decimal"><code>pub fn decimal(v: dec.Decimal) -&gt; Value</code></a></li>
 <li><a href="#time"><code>pub fn time(v: clock.Date) -&gt; Value</code></a></li>
-<li><a href="#opt_text"><code>pub fn opt_text(v: Option[string]) -&gt; Value</code></a></li>
-<li><a href="#opt_int"><code>pub fn opt_int(v: Option[int]) -&gt; Value</code></a></li>
+<li><a href="#opt_text"><code>pub fn opt_text(v: string?) -&gt; Value</code></a></li>
+<li><a href="#opt_int"><code>pub fn opt_int(v: int?) -&gt; Value</code></a></li>
 <li><a href="#named"><code>pub fn named(name: string, value: own Value) -&gt; Named</code></a></li>
 <li><a href="#error"><code>pub fn error(kind: Kind, text: string) -&gt; Error</code></a></li>
 <li><a href="#connect"><code>pub fn connect(driver: own DriverConn) -&gt; Conn</code></a></li>
 <li><a href="#migration"><code>pub fn migration(version: int, name: string, text: string) -&gt; Migration</code></a></li>
-<li><a href="#migrate"><code>pub fn migrate(db: Conn, list: []Migration) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#migrate"><code>pub fn migrate(db: Conn, list: []Migration) -&gt; ()!</code></a></li>
 <li><a href="#query"><code>pub fn query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](text: string) -&gt; Query[P, R]</code></a></li>
-<li><a href="#check_all"><code>pub fn check_all(db: Db, checks: []Checker) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#check_all"><code>pub fn check_all(db: Db, checks: []Checker) -&gt; ()!</code></a></li>
 <li><a href="#Value"><code>pub enum Value { ... }</code></a></li>
 <li><a href="#Named"><code>pub struct Named { ... }</code></a></li>
 <li><a href="#Kind"><code>pub enum Kind { ... }</code></a>
@@ -166,84 +165,84 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#DriverStmt"><code>pub interface DriverStmt { ... }</code></a></li>
 <li><a href="#Conn"><code>pub struct Conn { ... }</code></a>
 <ul>
-<li><a href="#Conn.exec"><code>pub fn (c: Conn) exec(query: string, args: []Value) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Conn.exec_ctx"><code>pub fn (c: Conn) exec_ctx(ctx: context.Context, query: string, args: []Value) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Conn.exec_named"><code>pub fn (c: Conn) exec_named(query: string, args: []Named) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Conn.query"><code>pub fn (c: Conn) query(query: string, args: []Value) -&gt; Result[Rows, Error]</code></a></li>
-<li><a href="#Conn.query_ctx"><code>pub fn (c: Conn) query_ctx(ctx: context.Context, query: string, args: []Value) -&gt; Result[Rows, Error]</code></a></li>
-<li><a href="#Conn.query_named"><code>pub fn (c: Conn) query_named(query: string, args: []Named) -&gt; Result[Rows, Error]</code></a></li>
-<li><a href="#Conn.query_row"><code>pub fn (c: Conn) query_row(query: string, args: []Value) -&gt; Result[Row, Error]</code></a></li>
-<li><a href="#Conn.prepare"><code>pub fn (c: Conn) prepare(query: string) -&gt; Result[Stmt, Error]</code></a></li>
+<li><a href="#Conn.exec"><code>pub fn (c: Conn) exec(query: string, args: []Value) -&gt; ExecResult!</code></a></li>
+<li><a href="#Conn.exec_ctx"><code>pub fn (c: Conn) exec_ctx(ctx: context.Context, query: string, args: []Value) -&gt; ExecResult!</code></a></li>
+<li><a href="#Conn.exec_named"><code>pub fn (c: Conn) exec_named(query: string, args: []Named) -&gt; ExecResult!</code></a></li>
+<li><a href="#Conn.query"><code>pub fn (c: Conn) query(query: string, args: []Value) -&gt; Rows!</code></a></li>
+<li><a href="#Conn.query_ctx"><code>pub fn (c: Conn) query_ctx(ctx: context.Context, query: string, args: []Value) -&gt; Rows!</code></a></li>
+<li><a href="#Conn.query_named"><code>pub fn (c: Conn) query_named(query: string, args: []Named) -&gt; Rows!</code></a></li>
+<li><a href="#Conn.query_row"><code>pub fn (c: Conn) query_row(query: string, args: []Value) -&gt; Row!</code></a></li>
+<li><a href="#Conn.prepare"><code>pub fn (c: Conn) prepare(query: string) -&gt; Stmt!</code></a></li>
 <li><a href="#Conn.set_statement_cache"><code>pub fn (c: Conn) set_statement_cache(limit: size)</code></a></li>
 <li><a href="#Conn.cached_statements"><code>pub fn (c: Conn) cached_statements() -&gt; size</code></a></li>
 <li><a href="#Conn.close"><code>pub fn (c: own Conn) close()</code></a></li>
-<li><a href="#Conn.begin"><code>pub fn (c: Conn) begin() -&gt; Result[Tx, Error]</code></a></li>
-<li><a href="#Conn.transaction"><code>pub fn (c: Conn) transaction[T](f: fn(Tx) -&gt; Result[T, Error]) -&gt; Result[T, Error]</code></a></li>
-<li><a href="#Conn.exec_struct"><code>pub fn (c: Conn) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Conn.query_struct"><code>pub fn (c: Conn) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[Rows, Error]</code></a></li>
-<li><a href="#Conn.statement"><code>pub fn (c: Conn) statement(query: string) -&gt; Result[Stmt, Error]</code></a></li>
+<li><a href="#Conn.begin"><code>pub fn (c: Conn) begin() -&gt; Tx!</code></a></li>
+<li><a href="#Conn.transaction"><code>pub fn (c: Conn) transaction[T](f: fn(Tx) -&gt; T!) -&gt; T!</code></a></li>
+<li><a href="#Conn.exec_struct"><code>pub fn (c: Conn) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; ExecResult!</code></a></li>
+<li><a href="#Conn.query_struct"><code>pub fn (c: Conn) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Rows!</code></a></li>
+<li><a href="#Conn.statement"><code>pub fn (c: Conn) statement(query: string) -&gt; Stmt!</code></a></li>
 </ul>
 </li>
 <li><a href="#Stmt"><code>pub struct Stmt { ... }</code></a>
 <ul>
-<li><a href="#Stmt.exec"><code>pub fn (s: Stmt) exec(args: []Value) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Stmt.exec_named"><code>pub fn (s: Stmt) exec_named(args: []Named) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Stmt.query"><code>pub fn (s: Stmt) query(args: []Value) -&gt; Result[Rows, Error]</code></a></li>
+<li><a href="#Stmt.exec"><code>pub fn (s: Stmt) exec(args: []Value) -&gt; ExecResult!</code></a></li>
+<li><a href="#Stmt.exec_named"><code>pub fn (s: Stmt) exec_named(args: []Named) -&gt; ExecResult!</code></a></li>
+<li><a href="#Stmt.query"><code>pub fn (s: Stmt) query(args: []Value) -&gt; Rows!</code></a></li>
 <li><a href="#Stmt.param_count"><code>pub fn (s: Stmt) param_count() -&gt; size</code></a></li>
-<li><a href="#Stmt.exec_struct"><code>pub fn (s: Stmt) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Stmt.query_struct"><code>pub fn (s: Stmt) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -&gt; Result[Rows, Error]</code></a></li>
+<li><a href="#Stmt.exec_struct"><code>pub fn (s: Stmt) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -&gt; ExecResult!</code></a></li>
+<li><a href="#Stmt.query_struct"><code>pub fn (s: Stmt) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](v: T) -&gt; Rows!</code></a></li>
 </ul>
 </li>
 <li><a href="#Rows"><code>pub struct Rows { ... }</code></a>
 <ul>
-<li><a href="#Rows.next"><code>pub fn (r: mut Rows) next() -&gt; Result[Option[Row], Error]</code></a></li>
+<li><a href="#Rows.next"><code>pub fn (r: mut Rows) next() -&gt; Row?!</code></a></li>
 <li><a href="#Rows.columns"><code>pub fn (r: Rows) columns() -&gt; List[string]</code></a></li>
-<li><a href="#Rows.collect"><code>pub fn (r: mut Rows) collect() -&gt; Result[List[Row], Error]</code></a></li>
-<li><a href="#Rows.scan"><code>pub fn (r: mut Rows) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[Option[T], Error]</code></a></li>
-<li><a href="#Rows.scan_all"><code>pub fn (r: mut Rows) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[List[T], Error]</code></a></li>
+<li><a href="#Rows.collect"><code>pub fn (r: mut Rows) collect() -&gt; List[Row]!</code></a></li>
+<li><a href="#Rows.scan"><code>pub fn (r: mut Rows) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; T?!</code></a></li>
+<li><a href="#Rows.scan_all"><code>pub fn (r: mut Rows) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; List[T]!</code></a></li>
 </ul>
 </li>
 <li><a href="#Row"><code>pub struct Row { ... }</code></a>
 <ul>
 <li><a href="#Row.len"><code>pub fn (r: Row) len() -&gt; size</code></a></li>
-<li><a href="#Row.index"><code>pub fn (r: Row) index(name: string) -&gt; Option[size]</code></a></li>
-<li><a href="#Row.value"><code>pub fn (r: Row) value(i: size) -&gt; borrow Option[Value]</code></a></li>
+<li><a href="#Row.index"><code>pub fn (r: Row) index(name: string) -&gt; size?</code></a></li>
+<li><a href="#Row.value"><code>pub fn (r: Row) value(i: size) -&gt; borrow Value?</code></a></li>
 <li><a href="#Row.is_null"><code>pub fn (r: Row) is_null(i: size) -&gt; bool</code></a></li>
-<li><a href="#Row.int"><code>pub fn (r: Row) int(i: size) -&gt; Result[i64, Error]</code></a></li>
-<li><a href="#Row.float"><code>pub fn (r: Row) float(i: size) -&gt; Result[f64, Error]</code></a></li>
-<li><a href="#Row.bool"><code>pub fn (r: Row) bool(i: size) -&gt; Result[bool, Error]</code></a></li>
-<li><a href="#Row.text"><code>pub fn (r: Row) text(i: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Row.blob"><code>pub fn (r: Row) blob(i: size) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Row.decimal"><code>pub fn (r: Row) decimal(i: size) -&gt; Result[dec.Decimal, Error]</code></a></li>
-<li><a href="#Row.time"><code>pub fn (r: Row) time(i: size) -&gt; Result[clock.Date, Error]</code></a></li>
-<li><a href="#Row.opt_int"><code>pub fn (r: Row) opt_int(i: size) -&gt; Result[Option[i64], Error]</code></a></li>
-<li><a href="#Row.opt_float"><code>pub fn (r: Row) opt_float(i: size) -&gt; Result[Option[f64], Error]</code></a></li>
-<li><a href="#Row.opt_text"><code>pub fn (r: Row) opt_text(i: size) -&gt; Result[Option[string], Error]</code></a></li>
-<li><a href="#Row.opt_blob"><code>pub fn (r: Row) opt_blob(i: size) -&gt; Result[Option[string], Error]</code></a></li>
-<li><a href="#Row.int_by"><code>pub fn (r: Row) int_by(name: string) -&gt; Result[i64, Error]</code></a></li>
-<li><a href="#Row.float_by"><code>pub fn (r: Row) float_by(name: string) -&gt; Result[f64, Error]</code></a></li>
-<li><a href="#Row.bool_by"><code>pub fn (r: Row) bool_by(name: string) -&gt; Result[bool, Error]</code></a></li>
-<li><a href="#Row.text_by"><code>pub fn (r: Row) text_by(name: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Row.blob_by"><code>pub fn (r: Row) blob_by(name: string) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Row.decimal_by"><code>pub fn (r: Row) decimal_by(name: string) -&gt; Result[dec.Decimal, Error]</code></a></li>
-<li><a href="#Row.time_by"><code>pub fn (r: Row) time_by(name: string) -&gt; Result[clock.Date, Error]</code></a></li>
+<li><a href="#Row.int"><code>pub fn (r: Row) int(i: size) -&gt; i64!</code></a></li>
+<li><a href="#Row.float"><code>pub fn (r: Row) float(i: size) -&gt; f64!</code></a></li>
+<li><a href="#Row.bool"><code>pub fn (r: Row) bool(i: size) -&gt; bool!</code></a></li>
+<li><a href="#Row.text"><code>pub fn (r: Row) text(i: size) -&gt; string!</code></a></li>
+<li><a href="#Row.blob"><code>pub fn (r: Row) blob(i: size) -&gt; string!</code></a></li>
+<li><a href="#Row.decimal"><code>pub fn (r: Row) decimal(i: size) -&gt; dec.Decimal!</code></a></li>
+<li><a href="#Row.time"><code>pub fn (r: Row) time(i: size) -&gt; clock.Date!</code></a></li>
+<li><a href="#Row.opt_int"><code>pub fn (r: Row) opt_int(i: size) -&gt; i64?!</code></a></li>
+<li><a href="#Row.opt_float"><code>pub fn (r: Row) opt_float(i: size) -&gt; f64?!</code></a></li>
+<li><a href="#Row.opt_text"><code>pub fn (r: Row) opt_text(i: size) -&gt; string?!</code></a></li>
+<li><a href="#Row.opt_blob"><code>pub fn (r: Row) opt_blob(i: size) -&gt; string?!</code></a></li>
+<li><a href="#Row.int_by"><code>pub fn (r: Row) int_by(name: string) -&gt; i64!</code></a></li>
+<li><a href="#Row.float_by"><code>pub fn (r: Row) float_by(name: string) -&gt; f64!</code></a></li>
+<li><a href="#Row.bool_by"><code>pub fn (r: Row) bool_by(name: string) -&gt; bool!</code></a></li>
+<li><a href="#Row.text_by"><code>pub fn (r: Row) text_by(name: string) -&gt; string!</code></a></li>
+<li><a href="#Row.blob_by"><code>pub fn (r: Row) blob_by(name: string) -&gt; string!</code></a></li>
+<li><a href="#Row.decimal_by"><code>pub fn (r: Row) decimal_by(name: string) -&gt; dec.Decimal!</code></a></li>
+<li><a href="#Row.time_by"><code>pub fn (r: Row) time_by(name: string) -&gt; clock.Date!</code></a></li>
 <li><a href="#Row.is_null_by"><code>pub fn (r: Row) is_null_by(name: string) -&gt; bool</code></a></li>
-<li><a href="#Row.scan"><code>pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; Result[T, Error]</code></a></li>
+<li><a href="#Row.scan"><code>pub fn (r: Row) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]]() -&gt; T!</code></a></li>
 </ul>
 </li>
 <li><a href="#Tx"><code>pub struct Tx { ... }</code></a>
 <ul>
-<li><a href="#Tx.commit"><code>pub fn (t: own Tx) commit() -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Tx.rollback"><code>pub fn (t: own Tx) rollback() -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Tx.nested"><code>pub fn (t: Tx) nested[T](f: fn(Tx) -&gt; Result[T, Error]) -&gt; Result[T, Error]</code></a></li>
-<li><a href="#Tx.exec"><code>pub fn (t: Tx) exec(query: string, args: []Value) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Tx.exec_named"><code>pub fn (t: Tx) exec_named(query: string, args: []Named) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Tx.query"><code>pub fn (t: Tx) query(query: string, args: []Value) -&gt; Result[Rows, Error]</code></a></li>
-<li><a href="#Tx.query_named"><code>pub fn (t: Tx) query_named(query: string, args: []Named) -&gt; Result[Rows, Error]</code></a></li>
-<li><a href="#Tx.query_row"><code>pub fn (t: Tx) query_row(query: string, args: []Value) -&gt; Result[Row, Error]</code></a></li>
-<li><a href="#Tx.exec_struct"><code>pub fn (t: Tx) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[ExecResult, Error]</code></a></li>
-<li><a href="#Tx.query_struct"><code>pub fn (t: Tx) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Result[Rows, Error]</code></a></li>
-<li><a href="#Tx.statement"><code>pub fn (t: Tx) statement(query: string) -&gt; Result[Stmt, Error]</code></a></li>
+<li><a href="#Tx.commit"><code>pub fn (t: own Tx) commit() -&gt; ()!</code></a></li>
+<li><a href="#Tx.rollback"><code>pub fn (t: own Tx) rollback() -&gt; ()!</code></a></li>
+<li><a href="#Tx.nested"><code>pub fn (t: Tx) nested[T](f: fn(Tx) -&gt; T!) -&gt; T!</code></a></li>
+<li><a href="#Tx.exec"><code>pub fn (t: Tx) exec(query: string, args: []Value) -&gt; ExecResult!</code></a></li>
+<li><a href="#Tx.exec_named"><code>pub fn (t: Tx) exec_named(query: string, args: []Named) -&gt; ExecResult!</code></a></li>
+<li><a href="#Tx.query"><code>pub fn (t: Tx) query(query: string, args: []Value) -&gt; Rows!</code></a></li>
+<li><a href="#Tx.query_named"><code>pub fn (t: Tx) query_named(query: string, args: []Named) -&gt; Rows!</code></a></li>
+<li><a href="#Tx.query_row"><code>pub fn (t: Tx) query_row(query: string, args: []Value) -&gt; Row!</code></a></li>
+<li><a href="#Tx.exec_struct"><code>pub fn (t: Tx) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; ExecResult!</code></a></li>
+<li><a href="#Tx.query_struct"><code>pub fn (t: Tx) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]](query: string, v: T) -&gt; Rows!</code></a></li>
+<li><a href="#Tx.statement"><code>pub fn (t: Tx) statement(query: string) -&gt; Stmt!</code></a></li>
 </ul>
 </li>
 <li><a href="#Migration"><code>pub struct Migration { ... }</code></a></li>
@@ -253,18 +252,18 @@ a struct with any other is refused where scan is called.</p>
 <li><a href="#Query"><code>pub struct Query[P: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]], R: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string]]] { ... }</code></a>
 <ul>
 <li><a href="#Query.text"><code>pub fn (q: Query[P, R]) text() -&gt; string</code></a></li>
-<li><a href="#Query.one"><code>pub fn (q: Query[P, R]) one(db: Db, p: P) -&gt; Result[R, Error]</code></a></li>
-<li><a href="#Query.optional"><code>pub fn (q: Query[P, R]) optional(db: Db, p: P) -&gt; Result[Option[R], Error]</code></a></li>
-<li><a href="#Query.all"><code>pub fn (q: Query[P, R]) all(db: Db, p: P) -&gt; Result[List[R], Error]</code></a></li>
-<li><a href="#Query.rows"><code>pub fn (q: Query[P, R]) rows(db: Db, p: P) -&gt; Result[Rows, Error]</code></a></li>
-<li><a href="#Query.exec"><code>pub fn (q: Query[P, R]) exec(db: Db, p: P) -&gt; Result[ExecResult, Error]</code></a></li>
+<li><a href="#Query.one"><code>pub fn (q: Query[P, R]) one(db: Db, p: P) -&gt; R!</code></a></li>
+<li><a href="#Query.optional"><code>pub fn (q: Query[P, R]) optional(db: Db, p: P) -&gt; R?!</code></a></li>
+<li><a href="#Query.all"><code>pub fn (q: Query[P, R]) all(db: Db, p: P) -&gt; List[R]!</code></a></li>
+<li><a href="#Query.rows"><code>pub fn (q: Query[P, R]) rows(db: Db, p: P) -&gt; Rows!</code></a></li>
+<li><a href="#Query.exec"><code>pub fn (q: Query[P, R]) exec(db: Db, p: P) -&gt; ExecResult!</code></a></li>
 <li><a href="#Query.checker"><code>pub fn (q: Query[P, R]) checker() -&gt; Checker</code></a></li>
-<li><a href="#Query.check"><code>pub fn (q: Query[P, R]) check(db: Db) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Query.check"><code>pub fn (q: Query[P, R]) check(db: Db) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Checker"><code>pub struct Checker { ... }</code></a>
 <ul>
-<li><a href="#Checker.run"><code>pub fn (c: Checker) run(db: Db) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Checker.run"><code>pub fn (c: Checker) run(db: Db) -&gt; ()!</code></a></li>
 </ul>
 </li>
 </ul>
@@ -297,10 +296,10 @@ a struct with any other is refused where scan is called.</p>
 <pre>pub fn time(v: <a href="time.html#Date">clock.Date</a>) -&gt; <a href="#Value">Value</a></pre>
 <p>A value that is an instant.</p>
 <h3 id="opt_text"><a href="#opt_text">fn opt_text</a></h3>
-<pre>pub fn opt_text(v: <a href="prelude.html#Option">Option</a>[string]) -&gt; <a href="#Value">Value</a></pre>
+<pre>pub fn opt_text(v: string?) -&gt; <a href="#Value">Value</a></pre>
 <p>A text value, or NULL for None.</p>
 <h3 id="opt_int"><a href="#opt_int">fn opt_int</a></h3>
-<pre>pub fn opt_int(v: <a href="prelude.html#Option">Option</a>[int]) -&gt; <a href="#Value">Value</a></pre>
+<pre>pub fn opt_int(v: int?) -&gt; <a href="#Value">Value</a></pre>
 <p>An integer value, or NULL for None.</p>
 <h3 id="named"><a href="#named">fn named</a></h3>
 <pre>pub fn named(name: string, value: own <a href="#Value">Value</a>) -&gt; <a href="#Named">Named</a></pre>
@@ -316,7 +315,7 @@ return.</p>
 <pre>pub fn migration(version: int, name: string, text: string) -&gt; <a href="#Migration">Migration</a></pre>
 <p>The migration to version, called name, of this text.</p>
 <h3 id="migrate"><a href="#migrate">fn migrate</a></h3>
-<pre>pub fn migrate(db: <a href="#Conn">Conn</a>, list: []<a href="#Migration">Migration</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn migrate(db: <a href="#Conn">Conn</a>, list: []<a href="#Migration">Migration</a>) -&gt; ()!</pre>
 <p>Applies, in order, each migration of the list that the database
 has not had, each in its own transaction with the row that records
 it in the table deox_migrations, which is created when it is
@@ -331,7 +330,7 @@ applied.</p>
 <code>:name</code> taking the field whose sql tag or own name is name, and its
 rows read into R.</p>
 <h3 id="check_all"><a href="#check_all">fn check_all</a></h3>
-<pre>pub fn check_all(db: <a href="#Db">Db</a>, checks: []<a href="#Checker">Checker</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn check_all(db: <a href="#Db">Db</a>, checks: []<a href="#Checker">Checker</a>) -&gt; ()!</pre>
 <p>Runs every check on db and reports every failure, in one error: for
 the one test a program has for its queries.</p>
 <h2>Types</h2>
@@ -421,11 +420,11 @@ the one test a program has for its queries.</p>
 <h3 id="DriverConn"><a href="#DriverConn">interface DriverConn</a></h3>
 <pre>pub interface DriverConn {
     /// Compiles a statement.
-    fn prepare(mut, query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#DriverStmt">DriverStmt</a>, <a href="#Error">Error</a>]
+    fn prepare(mut, query: string) -&gt; <a href="#DriverStmt">DriverStmt</a>!
     /// The statements of a text of one or more, in order, each
     /// without what separates it from the next, by the database&#39;s own
     /// rules for strings, comments and bodies; what `migrate` runs.
-    fn split(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="#Error">Error</a>]
+    fn split(text: string) -&gt; <a href="prelude.html#List">List</a>[string]!
 }</pre>
 <p>One connection, as a driver implements it. A program does not call
 these: it uses the Conn that the driver&#39;s <code>open</code> returns.</p>
@@ -434,13 +433,13 @@ these: it uses the Conn that the driver&#39;s <code>open</code> returns.</p>
     /// How many parameters the statement takes.
     fn param_count() -&gt; size
     /// The position, from 0, of the parameter with this name.
-    fn param_index(name: string) -&gt; <a href="prelude.html#Option">Option</a>[size]
+    fn param_index(name: string) -&gt; size?
     /// Binds parameter i, from 0.
-    fn bind(mut, i: size, v: <a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]
+    fn bind(mut, i: size, v: <a href="#Value">Value</a>) -&gt; ()!
     /// Runs the statement to its next row: true when there is one,
     /// false when it has finished. With a context, gives up when it is
     /// done.
-    fn step(mut, ctx: <a href="prelude.html#Option">Option</a>[<a href="context.html#Context">context.Context</a>]) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#Error">Error</a>]
+    fn step(mut, ctx: <a href="context.html#Context">context.Context</a>?) -&gt; bool!
     /// How many columns a row has.
     fn column_count() -&gt; size
     /// The name of column i.
@@ -461,46 +460,46 @@ frees what the database holds for it.</p>
 <p>A connection to a database.</p>
 <h4 id="Conn.exec"><a href="#Conn.exec">fn (Conn) exec</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) exec(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) exec(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>Runs a statement that returns no rows: <code>?</code> in its text takes the
 arguments in order. Rows it does return are discarded.</p>
 </div>
 <h4 id="Conn.exec_ctx"><a href="#Conn.exec_ctx">fn (Conn) exec_ctx</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) exec_ctx(ctx: <a href="context.html#Context">context.Context</a>, query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) exec_ctx(ctx: <a href="context.html#Context">context.Context</a>, query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>exec, given up when the context is done.</p>
 </div>
 <h4 id="Conn.exec_named"><a href="#Conn.exec_named">fn (Conn) exec_named</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) exec_named(query: string, args: []<a href="#Named">Named</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) exec_named(query: string, args: []<a href="#Named">Named</a>) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>exec with parameters given by name: <code>:id</code> in the text takes
 <code>sql.named(&#34;id&#34;, ...)</code>.</p>
 </div>
 <h4 id="Conn.query"><a href="#Conn.query">fn (Conn) query</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) query(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) query(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>Runs a query and returns its rows, to be read one at a time. The
 statement runs as the rows are asked for.</p>
 </div>
 <h4 id="Conn.query_ctx"><a href="#Conn.query_ctx">fn (Conn) query_ctx</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) query_ctx(ctx: <a href="context.html#Context">context.Context</a>, query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) query_ctx(ctx: <a href="context.html#Context">context.Context</a>, query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>query, given up when the context is done, while reading rows too.</p>
 </div>
 <h4 id="Conn.query_named"><a href="#Conn.query_named">fn (Conn) query_named</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) query_named(query: string, args: []<a href="#Named">Named</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) query_named(query: string, args: []<a href="#Named">Named</a>) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>query with parameters given by name.</p>
 </div>
 <h4 id="Conn.query_row"><a href="#Conn.query_row">fn (Conn) query_row</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) query_row(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Row">Row</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) query_row(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="#Row">Row</a>!</pre>
 <p>The first row of a query; an error of kind NoRows when it returns
 none.</p>
 </div>
 <h4 id="Conn.prepare"><a href="#Conn.prepare">fn (Conn) prepare</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) prepare(query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stmt">Stmt</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) prepare(query: string) -&gt; <a href="#Stmt">Stmt</a>!</pre>
 <p>Prepares a statement to keep and run many times.</p>
 </div>
 <h4 id="Conn.set_statement_cache"><a href="#Conn.set_statement_cache">fn (Conn) set_statement_cache</a></h4>
@@ -524,13 +523,13 @@ Dropping the last copy of a Conn closes it too.</p>
 </div>
 <h4 id="Conn.begin"><a href="#Conn.begin">fn (Conn) begin</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) begin() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Tx">Tx</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) begin() -&gt; <a href="#Tx">Tx</a>!</pre>
 <p>Begins a transaction. Prefer <code>transaction</code>, which ends it for you.
 One at a time on a connection: inside one, use the Tx&#39;s <code>nested</code>.</p>
 </div>
 <h4 id="Conn.transaction"><a href="#Conn.transaction">fn (Conn) transaction</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) transaction[T](f: fn(<a href="#Tx">Tx</a>) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) transaction[T](f: fn(<a href="#Tx">Tx</a>) -&gt; T!) -&gt; T!</pre>
 <p>Runs f inside a transaction: committed when f returns Ok, rolled
 back when it returns Err, and rolled back if f panics or the
 commit fails. An error of f is returned as it is, and what f
@@ -562,18 +561,18 @@ match rows.next() {
 </div>
 <h4 id="Conn.exec_struct"><a href="#Conn.exec_struct">fn (Conn) exec_struct</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>exec with the parameters given by the fields of v: <code>:name</code> in the
 text takes the field whose sql tag or own name is name.</p>
 </div>
 <h4 id="Conn.query_struct"><a href="#Conn.query_struct">fn (Conn) query_struct</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>query with the parameters given by the fields of v.</p>
 </div>
 <h4 id="Conn.statement"><a href="#Conn.statement">fn (Conn) statement</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Conn">Conn</a>) statement(query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stmt">Stmt</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Conn">Conn</a>) statement(query: string) -&gt; <a href="#Stmt">Stmt</a>!</pre>
 <p>The statement for this text, prepared once and kept by the
 connection, as exec and query keep theirs.</p>
 </div>
@@ -585,17 +584,17 @@ connection, as exec and query keep theirs.</p>
 arguments.</p>
 <h4 id="Stmt.exec"><a href="#Stmt.exec">fn (Stmt) exec</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stmt">Stmt</a>) exec(args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (s: <a href="#Stmt">Stmt</a>) exec(args: []<a href="#Value">Value</a>) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>Runs the statement for its effect.</p>
 </div>
 <h4 id="Stmt.exec_named"><a href="#Stmt.exec_named">fn (Stmt) exec_named</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stmt">Stmt</a>) exec_named(args: []<a href="#Named">Named</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (s: <a href="#Stmt">Stmt</a>) exec_named(args: []<a href="#Named">Named</a>) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>Runs the statement with parameters given by name.</p>
 </div>
 <h4 id="Stmt.query"><a href="#Stmt.query">fn (Stmt) query</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stmt">Stmt</a>) query(args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (s: <a href="#Stmt">Stmt</a>) query(args: []<a href="#Value">Value</a>) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>Runs the statement and returns its rows. One Rows at a time: the
 statement is busy until it is read to the end or dropped.</p>
 </div>
@@ -606,13 +605,13 @@ statement is busy until it is read to the end or dropped.</p>
 </div>
 <h4 id="Stmt.exec_struct"><a href="#Stmt.exec_struct">fn (Stmt) exec_struct</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stmt">Stmt</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (s: <a href="#Stmt">Stmt</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](v: T) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>Runs the statement for its effect, its parameters given by the
 fields of v.</p>
 </div>
 <h4 id="Stmt.query_struct"><a href="#Stmt.query_struct">fn (Stmt) query_struct</a></h4>
 <div class="method">
-<pre>pub fn (s: <a href="#Stmt">Stmt</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (s: <a href="#Stmt">Stmt</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](v: T) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>Runs the statement and returns its rows, its parameters given by
 the fields of v.</p>
 </div>
@@ -624,7 +623,7 @@ the fields of v.</p>
 query.</p>
 <h4 id="Rows.next"><a href="#Rows.next">fn (Rows) next</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rows">Rows</a>) next() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[<a href="#Row">Row</a>], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Rows">Rows</a>) next() -&gt; <a href="#Row">Row</a>?!</pre>
 <p>The next row, or None after the last.</p>
 </div>
 <h4 id="Rows.columns"><a href="#Rows.columns">fn (Rows) columns</a></h4>
@@ -634,17 +633,17 @@ query.</p>
 </div>
 <h4 id="Rows.collect"><a href="#Rows.collect">fn (Rows) collect</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rows">Rows</a>) collect() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="#Row">Row</a>], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Rows">Rows</a>) collect() -&gt; <a href="prelude.html#List">List</a>[<a href="#Row">Row</a>]!</pre>
 <p>Every row that is left.</p>
 </div>
 <h4 id="Rows.scan"><a href="#Rows.scan">fn (Rows) scan</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rows">Rows</a>) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Rows">Rows</a>) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; T?!</pre>
 <p>The next row as a T, or None after the last.</p>
 </div>
 <h4 id="Rows.scan_all"><a href="#Rows.scan_all">fn (Rows) scan_all</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Rows">Rows</a>) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Rows">Rows</a>) scan_all[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#List">List</a>[T]!</pre>
 <p>Every row that is left, each as a T.</p>
 </div>
 <h3 id="Row"><a href="#Row">struct Row</a></h3>
@@ -659,13 +658,13 @@ query.</p>
 </div>
 <h4 id="Row.index"><a href="#Row.index">fn (Row) index</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) index(name: string) -&gt; <a href="prelude.html#Option">Option</a>[size]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) index(name: string) -&gt; size?</pre>
 <p>The position of the column with this name, compared without regard
 to ASCII case, as SQL compares names.</p>
 </div>
 <h4 id="Row.value"><a href="#Row.value">fn (Row) value</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) value(i: size) -&gt; borrow <a href="prelude.html#Option">Option</a>[<a href="#Value">Value</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) value(i: size) -&gt; borrow <a href="#Value">Value</a>?</pre>
 <p>Column i as it came, or None when there is no such column.</p>
 </div>
 <h4 id="Row.is_null"><a href="#Row.is_null">fn (Row) is_null</a></h4>
@@ -675,94 +674,94 @@ to ASCII case, as SQL compares names.</p>
 </div>
 <h4 id="Row.int"><a href="#Row.int">fn (Row) int</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) int(i: size) -&gt; <a href="prelude.html#Result">Result</a>[i64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) int(i: size) -&gt; i64!</pre>
 <p>Column i as an integer: an integer or a boolean column.</p>
 </div>
 <h4 id="Row.float"><a href="#Row.float">fn (Row) float</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) float(i: size) -&gt; <a href="prelude.html#Result">Result</a>[f64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) float(i: size) -&gt; f64!</pre>
 <p>Column i as a float: a float or an integer column.</p>
 </div>
 <h4 id="Row.bool"><a href="#Row.bool">fn (Row) bool</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) bool(i: size) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) bool(i: size) -&gt; bool!</pre>
 <p>Column i as a boolean: a boolean column, or an integer that is 0 or
 1.</p>
 </div>
 <h4 id="Row.text"><a href="#Row.text">fn (Row) text</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) text(i: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) text(i: size) -&gt; string!</pre>
 <p>Column i as text.</p>
 </div>
 <h4 id="Row.blob"><a href="#Row.blob">fn (Row) blob</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) blob(i: size) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) blob(i: size) -&gt; string!</pre>
 <p>Column i as bytes: a blob, or the bytes of a text.</p>
 </div>
 <h4 id="Row.decimal"><a href="#Row.decimal">fn (Row) decimal</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) decimal(i: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="math.decimal.html#Decimal">dec.Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) decimal(i: size) -&gt; <a href="math.decimal.html#Decimal">dec.Decimal</a>!</pre>
 <p>Column i as a decimal: a decimal or an integer column, or text
 that is one, which is how SQLite keeps them exact.</p>
 </div>
 <h4 id="Row.time"><a href="#Row.time">fn (Row) time</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) time(i: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="time.html#Date">clock.Date</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) time(i: size) -&gt; <a href="time.html#Date">clock.Date</a>!</pre>
 <p>Column i as an instant: a time column, or RFC 3339 text.</p>
 </div>
 <h4 id="Row.opt_int"><a href="#Row.opt_int">fn (Row) opt_int</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) opt_int(i: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[i64], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) opt_int(i: size) -&gt; i64?!</pre>
 <p>Column i as an integer, or None when it is NULL.</p>
 </div>
 <h4 id="Row.opt_float"><a href="#Row.opt_float">fn (Row) opt_float</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) opt_float(i: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[f64], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) opt_float(i: size) -&gt; f64?!</pre>
 <p>Column i as a float, or None when it is NULL.</p>
 </div>
 <h4 id="Row.opt_text"><a href="#Row.opt_text">fn (Row) opt_text</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) opt_text(i: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[string], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) opt_text(i: size) -&gt; string?!</pre>
 <p>Column i as text, or None when it is NULL.</p>
 </div>
 <h4 id="Row.opt_blob"><a href="#Row.opt_blob">fn (Row) opt_blob</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) opt_blob(i: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[string], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) opt_blob(i: size) -&gt; string?!</pre>
 <p>Column i as bytes, or None when it is NULL.</p>
 </div>
 <h4 id="Row.int_by"><a href="#Row.int_by">fn (Row) int_by</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) int_by(name: string) -&gt; <a href="prelude.html#Result">Result</a>[i64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) int_by(name: string) -&gt; i64!</pre>
 <p>The integer in the column with this name.</p>
 </div>
 <h4 id="Row.float_by"><a href="#Row.float_by">fn (Row) float_by</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) float_by(name: string) -&gt; <a href="prelude.html#Result">Result</a>[f64, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) float_by(name: string) -&gt; f64!</pre>
 <p>The float in the column with this name.</p>
 </div>
 <h4 id="Row.bool_by"><a href="#Row.bool_by">fn (Row) bool_by</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) bool_by(name: string) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) bool_by(name: string) -&gt; bool!</pre>
 <p>The boolean in the column with this name.</p>
 </div>
 <h4 id="Row.text_by"><a href="#Row.text_by">fn (Row) text_by</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) text_by(name: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) text_by(name: string) -&gt; string!</pre>
 <p>The text in the column with this name.</p>
 </div>
 <h4 id="Row.blob_by"><a href="#Row.blob_by">fn (Row) blob_by</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) blob_by(name: string) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) blob_by(name: string) -&gt; string!</pre>
 <p>The bytes in the column with this name.</p>
 </div>
 <h4 id="Row.decimal_by"><a href="#Row.decimal_by">fn (Row) decimal_by</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) decimal_by(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="math.decimal.html#Decimal">dec.Decimal</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) decimal_by(name: string) -&gt; <a href="math.decimal.html#Decimal">dec.Decimal</a>!</pre>
 <p>The decimal in the column with this name.</p>
 </div>
 <h4 id="Row.time_by"><a href="#Row.time_by">fn (Row) time_by</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) time_by(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="time.html#Date">clock.Date</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) time_by(name: string) -&gt; <a href="time.html#Date">clock.Date</a>!</pre>
 <p>The instant in the column with this name.</p>
 </div>
 <h4 id="Row.is_null_by"><a href="#Row.is_null_by">fn (Row) is_null_by</a></h4>
@@ -773,7 +772,7 @@ such column.</p>
 </div>
 <h4 id="Row.scan"><a href="#Row.scan">fn (Row) scan</a></h4>
 <div class="method">
-<pre>pub fn (r: <a href="#Row">Row</a>) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: <a href="#Row">Row</a>) scan[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]]() -&gt; T!</pre>
 <p>The row as a T: each field from the column its sql tag or its own
 name names.</p>
 </div>
@@ -785,60 +784,60 @@ name names.</p>
 rollback; dropped without either, it is rolled back.</p>
 <h4 id="Tx.commit"><a href="#Tx.commit">fn (Tx) commit</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#Tx">Tx</a>) commit() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: own <a href="#Tx">Tx</a>) commit() -&gt; ()!</pre>
 <p>Makes what the transaction did permanent, or releases the
 savepoint into the transaction around it.</p>
 </div>
 <h4 id="Tx.rollback"><a href="#Tx.rollback">fn (Tx) rollback</a></h4>
 <div class="method">
-<pre>pub fn (t: own <a href="#Tx">Tx</a>) rollback() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: own <a href="#Tx">Tx</a>) rollback() -&gt; ()!</pre>
 <p>Undoes what the transaction, or the savepoint, did.</p>
 </div>
 <h4 id="Tx.nested"><a href="#Tx.nested">fn (Tx) nested</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) nested[T](f: fn(<a href="#Tx">Tx</a>) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]) -&gt; <a href="prelude.html#Result">Result</a>[T, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) nested[T](f: fn(<a href="#Tx">Tx</a>) -&gt; T!) -&gt; T!</pre>
 <p>Runs f inside a savepoint of this transaction: kept when f returns
 Ok, undone when it returns Err or panics, and the transaction
 around it goes on either way. What f works out is the result.</p>
 </div>
 <h4 id="Tx.exec"><a href="#Tx.exec">fn (Tx) exec</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) exec(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) exec(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>exec, inside the transaction.</p>
 </div>
 <h4 id="Tx.exec_named"><a href="#Tx.exec_named">fn (Tx) exec_named</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) exec_named(query: string, args: []<a href="#Named">Named</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) exec_named(query: string, args: []<a href="#Named">Named</a>) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>exec_named, inside the transaction.</p>
 </div>
 <h4 id="Tx.query"><a href="#Tx.query">fn (Tx) query</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) query(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) query(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>query, inside the transaction.</p>
 </div>
 <h4 id="Tx.query_named"><a href="#Tx.query_named">fn (Tx) query_named</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) query_named(query: string, args: []<a href="#Named">Named</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) query_named(query: string, args: []<a href="#Named">Named</a>) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>query_named, inside the transaction.</p>
 </div>
 <h4 id="Tx.query_row"><a href="#Tx.query_row">fn (Tx) query_row</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) query_row(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Row">Row</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) query_row(query: string, args: []<a href="#Value">Value</a>) -&gt; <a href="#Row">Row</a>!</pre>
 <p>query_row, inside the transaction.</p>
 </div>
 <h4 id="Tx.exec_struct"><a href="#Tx.exec_struct">fn (Tx) exec_struct</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) exec_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>exec_struct, inside the transaction.</p>
 </div>
 <h4 id="Tx.query_struct"><a href="#Tx.query_struct">fn (Tx) query_struct</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) query_struct[T: fields[int | i64 | f64 | bool | string | dec.Decimal | clock.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string]]](query: string, v: T) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>query_struct, inside the transaction.</p>
 </div>
 <h4 id="Tx.statement"><a href="#Tx.statement">fn (Tx) statement</a></h4>
 <div class="method">
-<pre>pub fn (t: <a href="#Tx">Tx</a>) statement(query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stmt">Stmt</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (t: <a href="#Tx">Tx</a>) statement(query: string) -&gt; <a href="#Stmt">Stmt</a>!</pre>
 <p>statement, inside the transaction.</p>
 </div>
 <h3 id="Migration"><a href="#Migration">struct Migration</a></h3>
@@ -856,7 +855,7 @@ it from the version before.</p>
 <pre>pub interface Db {
     /// The statement for this text, prepared once and kept by the
     /// connection.
-    fn statement(query: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Stmt">Stmt</a>, <a href="#Error">Error</a>]
+    fn statement(query: string) -&gt; <a href="#Stmt">Stmt</a>!
 }</pre>
 <p>What a Query runs on: a Conn, or a Tx.</p>
 <h3 id="NoParams"><a href="#NoParams">struct NoParams</a></h3>
@@ -878,27 +877,27 @@ R. It holds its text and nothing else.</p>
 </div>
 <h4 id="Query.one"><a href="#Query.one">fn (Query) one</a></h4>
 <div class="method">
-<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) one(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[R, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) one(db: <a href="#Db">Db</a>, p: P) -&gt; R!</pre>
 <p>The first row; an error of kind NoRows when there is none.</p>
 </div>
 <h4 id="Query.optional"><a href="#Query.optional">fn (Query) optional</a></h4>
 <div class="method">
-<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) optional(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[R], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) optional(db: <a href="#Db">Db</a>, p: P) -&gt; R?!</pre>
 <p>The first row, or None when there is none.</p>
 </div>
 <h4 id="Query.all"><a href="#Query.all">fn (Query) all</a></h4>
 <div class="method">
-<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) all(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[R], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) all(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#List">List</a>[R]!</pre>
 <p>Every row.</p>
 </div>
 <h4 id="Query.rows"><a href="#Query.rows">fn (Query) rows</a></h4>
 <div class="method">
-<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) rows(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Rows">Rows</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) rows(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="#Rows">Rows</a>!</pre>
 <p>The rows, to be read one at a time with scan[R].</p>
 </div>
 <h4 id="Query.exec"><a href="#Query.exec">fn (Query) exec</a></h4>
 <div class="method">
-<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) exec(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#ExecResult">ExecResult</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) exec(db: <a href="#Db">Db</a>, p: P) -&gt; <a href="#ExecResult">ExecResult</a>!</pre>
 <p>Runs the query for its effect.</p>
 </div>
 <h4 id="Query.checker"><a href="#Query.checker">fn (Query) checker</a></h4>
@@ -908,7 +907,7 @@ R. It holds its text and nothing else.</p>
 </div>
 <h4 id="Query.check"><a href="#Query.check">fn (Query) check</a></h4>
 <div class="method">
-<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) check(db: <a href="#Db">Db</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (q: <a href="#Query">Query</a>[P, R]) check(db: <a href="#Db">Db</a>) -&gt; ()!</pre>
 <p>Prepares the query on db and compares it with its types: each
 parameter is given by a field of P, each field of R reads a column
 it returns, and no two of those columns have one name. Every
@@ -922,7 +921,7 @@ mismatch is a line of the error, which says what to change.</p>
 fields of P give and the columns the fields of R read.</p>
 <h4 id="Checker.run"><a href="#Checker.run">fn (Checker) run</a></h4>
 <div class="method">
-<pre>pub fn (c: <a href="#Checker">Checker</a>) run(db: <a href="#Db">Db</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (c: <a href="#Checker">Checker</a>) run(db: <a href="#Db">Db</a>) -&gt; ()!</pre>
 <p>Runs the check on db.</p>
 </div>
 </main>

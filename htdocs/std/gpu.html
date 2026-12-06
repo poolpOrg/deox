@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -80,10 +79,10 @@ to leaks, again on each device opened after, and the leak check at
 the end of a process under AddressSanitizer reports it.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#devices"><code>pub fn devices() -&gt; Result[List[string], Error]</code></a></li>
-<li><a href="#open"><code>pub fn open() -&gt; Result[Device, Error]</code></a></li>
-<li><a href="#open_flushing"><code>pub fn open_flushing() -&gt; Result[Device, Error]</code></a></li>
-<li><a href="#open_named"><code>pub fn open_named(name: string) -&gt; Result[Device, Error]</code></a></li>
+<li><a href="#devices"><code>pub fn devices() -&gt; List[string]!</code></a></li>
+<li><a href="#open"><code>pub fn open() -&gt; Device!</code></a></li>
+<li><a href="#open_flushing"><code>pub fn open_flushing() -&gt; Device!</code></a></li>
+<li><a href="#open_named"><code>pub fn open_named(name: string) -&gt; Device!</code></a></li>
 <li><a href="#cpu"><code>pub fn cpu() -&gt; Device</code></a></li>
 <li><a href="#fast_div"><code>pub fn fast_div[T: floating](a: T, b: T) -&gt; T</code></a></li>
 <li><a href="#fast_sqrt"><code>pub fn fast_sqrt[T: floating](x: T) -&gt; T</code></a></li>
@@ -111,19 +110,19 @@ the end of a process under AddressSanitizer reports it.</p>
 </li>
 <li><a href="#Device"><code>pub struct Device { ... }</code></a>
 <ul>
-<li><a href="#Device.run"><code>pub fn (d: Device) run(kernel: fn(size), n: size) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Device.run"><code>pub fn (d: Device) run(kernel: fn(size), n: size) -&gt; ()!</code></a></li>
 <li><a href="#Device.name"><code>pub fn (d: Device) name() -&gt; string</code></a></li>
 <li><a href="#Device.allocated"><code>pub fn (d: Device) allocated() -&gt; u64</code></a></li>
-<li><a href="#Device.upload"><code>pub fn (d: Device) upload[T: trivial](xs: []T) -&gt; Result[Buffer[T], Error]</code></a></li>
-<li><a href="#Device.zeroed"><code>pub fn (d: Device) zeroed[T: trivial](n: size) -&gt; Result[Buffer[T], Error]</code></a></li>
-<li><a href="#Device.run_spirv"><code>pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..Binding) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Device.upload"><code>pub fn (d: Device) upload[T: trivial](xs: []T) -&gt; Buffer[T]!</code></a></li>
+<li><a href="#Device.zeroed"><code>pub fn (d: Device) zeroed[T: trivial](n: size) -&gt; Buffer[T]!</code></a></li>
+<li><a href="#Device.run_spirv"><code>pub fn (d: Device) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..Binding) -&gt; ()!</code></a></li>
 </ul>
 </li>
 <li><a href="#Buffer"><code>pub struct Buffer[T: trivial] { ... }</code></a>
 <ul>
 <li><a href="#Buffer.len"><code>pub fn (b: Buffer[T]) len() -&gt; size</code></a></li>
-<li><a href="#Buffer.read"><code>pub fn (b: Buffer[T]) read() -&gt; Result[List[T], Error]</code></a></li>
-<li><a href="#Buffer.write"><code>pub fn (b: mut Buffer[T]) write(xs: []T) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Buffer.read"><code>pub fn (b: Buffer[T]) read() -&gt; List[T]!</code></a></li>
+<li><a href="#Buffer.write"><code>pub fn (b: mut Buffer[T]) write(xs: []T) -&gt; ()!</code></a></li>
 <li><a href="#Buffer.binding"><code>pub fn (b: Buffer[T]) binding() -&gt; Binding</code></a></li>
 </ul>
 </li>
@@ -131,14 +130,14 @@ the end of a process under AddressSanitizer reports it.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="devices"><a href="#devices">fn devices</a></h3>
-<pre>pub fn devices() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="#Error">Error</a>]</pre>
+<pre>pub fn devices() -&gt; <a href="prelude.html#List">List</a>[string]!</pre>
 <p>The names of the Vulkan devices, in the loader&#39;s order.</p>
 <h3 id="open"><a href="#open">fn open</a></h3>
-<pre>pub fn open() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Device">Device</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn open() -&gt; <a href="#Device">Device</a>!</pre>
 <p>The first discrete GPU, then the first integrated one, then any
 device with a compute queue.</p>
 <h3 id="open_flushing"><a href="#open_flushing">fn open_flushing</a></h3>
-<pre>pub fn open_flushing() -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Device">Device</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn open_flushing() -&gt; <a href="#Device">Device</a>!</pre>
 <p>The device open takes, for kernels that compute on floats, which
 accepts that it may flush a subnormal float to zero, in an operand
 or a result, as many GPUs do, Mesa&#39;s lavapipe among them: SPEC §4.3
@@ -146,7 +145,7 @@ gives a float one result on every target, and a subnormal is where
 such a device&#39;s differs. Without it a Vulkan device runs no float
 kernel (docs/gpu.md).</p>
 <h3 id="open_named"><a href="#open_named">fn open_named</a></h3>
-<pre>pub fn open_named(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Device">Device</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn open_named(name: string) -&gt; <a href="#Device">Device</a>!</pre>
 <p>The device of that name, as devices() lists it.</p>
 <h3 id="cpu"><a href="#cpu">fn cpu</a></h3>
 <pre>pub fn cpu() -&gt; <a href="#Device">Device</a></pre>
@@ -267,7 +266,7 @@ to the barrier, then each on to the next.</p>
 <p>A Vulkan device and one of its compute queues, or gpu.cpu().</p>
 <h4 id="Device.run"><a href="#Device.run">fn (Device) run</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Device">Device</a>) run(kernel: fn(size), n: size) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (d: <a href="#Device">Device</a>) run(kernel: fn(size), n: size) -&gt; ()!</pre>
 <p>Runs kernel, a function marked <code>@kernel</code>, n times, each invocation
 with its index first, and waits for the last. The arguments after n
 are the kernel&#39;s after the index: a number, a bool or a @c struct
@@ -287,17 +286,17 @@ parameters, which this declaration cannot say (SPEC §6.5).</p>
 </div>
 <h4 id="Device.upload"><a href="#Device.upload">fn (Device) upload</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Device">Device</a>) upload[T: trivial](xs: []T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Buffer">Buffer</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (d: <a href="#Device">Device</a>) upload[T: trivial](xs: []T) -&gt; <a href="#Buffer">Buffer</a>[T]!</pre>
 <p>A buffer holding a copy of xs.</p>
 </div>
 <h4 id="Device.zeroed"><a href="#Device.zeroed">fn (Device) zeroed</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Device">Device</a>) zeroed[T: trivial](n: size) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Buffer">Buffer</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (d: <a href="#Device">Device</a>) zeroed[T: trivial](n: size) -&gt; <a href="#Buffer">Buffer</a>[T]!</pre>
 <p>A buffer of n elements whose bytes are all zero.</p>
 </div>
 <h4 id="Device.run_spirv"><a href="#Device.run_spirv">fn (Device) run_spirv</a></h4>
 <div class="method">
-<pre>pub fn (d: <a href="#Device">Device</a>) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..<a href="#Binding">Binding</a>) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (d: <a href="#Device">Device</a>) run_spirv(code: *u32, words: size, entry: string, groups: u32, buffers: ..<a href="#Binding">Binding</a>) -&gt; ()!</pre>
 <p>Runs the SPIR-V module of the given words at code, entry point
 entry, over groups workgroups along x, and waits for it to end.
 Buffer k is binding k of descriptor set 0, a storage buffer. Nothing
@@ -317,12 +316,12 @@ plain value: a number, or a struct of numbers.</p>
 </div>
 <h4 id="Buffer.read"><a href="#Buffer.read">fn (Buffer) read</a></h4>
 <div class="method">
-<pre>pub fn (b: <a href="#Buffer">Buffer</a>[T]) read() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (b: <a href="#Buffer">Buffer</a>[T]) read() -&gt; <a href="prelude.html#List">List</a>[T]!</pre>
 <p>A copy of the elements.</p>
 </div>
 <h4 id="Buffer.write"><a href="#Buffer.write">fn (Buffer) write</a></h4>
 <div class="method">
-<pre>pub fn (b: mut <a href="#Buffer">Buffer</a>[T]) write(xs: []T) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (b: mut <a href="#Buffer">Buffer</a>[T]) write(xs: []T) -&gt; ()!</pre>
 <p>Copies xs over the elements; xs is as long as the buffer.</p>
 </div>
 <h4 id="Buffer.binding"><a href="#Buffer.binding">fn (Buffer) binding</a></h4>

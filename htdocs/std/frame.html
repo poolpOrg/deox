@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -116,9 +115,9 @@ overview says what a field may be.</p>
 <h2>Index</h2>
 <ul class="index">
 <li><a href="#empty"><code>pub fn empty() -&gt; Frame</code></a></li>
-<li><a href="#concat"><code>pub fn concat(frames: []Frame) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#read_csv"><code>pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = &#39;,&#39;) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#read_csv_infer"><code>pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = &#39;,&#39;) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#concat"><code>pub fn concat(frames: []Frame) -&gt; Frame!</code></a></li>
+<li><a href="#read_csv"><code>pub fn read_csv[R: io.Reader](src: own R, schema: []Field, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
+<li><a href="#read_csv_infer"><code>pub fn read_csv_infer[R: io.Reader](src: own R, rows: size = 1000, delimiter: u8 = &#39;,&#39;) -&gt; Frame!</code></a></li>
 <li><a href="#col"><code>pub fn col(name: string) -&gt; Expr</code></a></li>
 <li><a href="#lit_i64"><code>pub fn lit_i64(x: i64) -&gt; Expr</code></a></li>
 <li><a href="#lit_f64"><code>pub fn lit_f64(x: f64) -&gt; Expr</code></a></li>
@@ -126,9 +125,9 @@ overview says what a field may be.</p>
 <li><a href="#lit_bool"><code>pub fn lit_bool(x: bool) -&gt; Expr</code></a></li>
 <li><a href="#lit_dec"><code>pub fn lit_dec(text: string) -&gt; Result[Expr, decimal.Error]</code></a></li>
 <li><a href="#when"><code>pub fn when(mask: Expr) -&gt; When</code></a></li>
-<li><a href="#read_parquet"><code>pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#read_parquet_columns"><code>pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#from_rows"><code>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#read_parquet"><code>pub fn read_parquet[R: io.ReaderAt](src: own R, size: u64) -&gt; Frame!</code></a></li>
+<li><a href="#read_parquet_columns"><code>pub fn read_parquet_columns[R: io.ReaderAt](src: own R, size: u64, columns: []string) -&gt; Frame!</code></a></li>
+<li><a href="#from_rows"><code>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; Frame!</code></a></li>
 <li><a href="#schema"><code>pub fn schema[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[Field]</code></a></li>
 <li><a href="#Type"><code>pub enum Type { ... }</code></a>
 <ul>
@@ -164,24 +163,24 @@ overview says what a field may be.</p>
 <li><a href="#Frame.width"><code>pub fn (f: Frame) width() -&gt; size</code></a></li>
 <li><a href="#Frame.columns"><code>pub fn (f: Frame) columns() -&gt; List[string]</code></a></li>
 <li><a href="#Frame.schema"><code>pub fn (f: Frame) schema() -&gt; List[Field]</code></a></li>
-<li><a href="#Frame.column"><code>pub fn (f: Frame) column(name: string) -&gt; Result[Column, Error]</code></a></li>
-<li><a href="#Frame.pick"><code>pub fn (f: Frame) pick(names: []string) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#Frame.without"><code>pub fn (f: Frame) without(names: []string) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#Frame.rename"><code>pub fn (f: Frame) rename(from: string, to: string) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.column"><code>pub fn (f: Frame) column(name: string) -&gt; Column!</code></a></li>
+<li><a href="#Frame.pick"><code>pub fn (f: Frame) pick(names: []string) -&gt; Frame!</code></a></li>
+<li><a href="#Frame.without"><code>pub fn (f: Frame) without(names: []string) -&gt; Frame!</code></a></li>
+<li><a href="#Frame.rename"><code>pub fn (f: Frame) rename(from: string, to: string) -&gt; Frame!</code></a></li>
 <li><a href="#Frame.head"><code>pub fn (f: Frame) head(n: size) -&gt; Frame</code></a></li>
 <li><a href="#Frame.slice"><code>pub fn (f: Frame) slice(start: size, n: size) -&gt; Frame</code></a></li>
 <li><a href="#Frame.format"><code>pub fn (f: Frame) format() -&gt; string</code></a></li>
 <li><a href="#Frame.to_csv"><code>pub fn (f: Frame) to_csv() -&gt; string</code></a></li>
-<li><a href="#Frame.write_csv"><code>pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Frame.with_column"><code>pub fn (f: Frame) with_column(name: string, e: Expr) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#Frame.project"><code>pub fn (f: Frame) project(exprs: []Expr) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#Frame.filter"><code>pub fn (f: Frame) filter(mask: Expr) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#Frame.write_csv"><code>pub fn (f: Frame) write_csv[W: io.Writer](dst: mut W) -&gt; ()!</code></a></li>
+<li><a href="#Frame.with_column"><code>pub fn (f: Frame) with_column(name: string, e: Expr) -&gt; Frame!</code></a></li>
+<li><a href="#Frame.project"><code>pub fn (f: Frame) project(exprs: []Expr) -&gt; Frame!</code></a></li>
+<li><a href="#Frame.filter"><code>pub fn (f: Frame) filter(mask: Expr) -&gt; Frame!</code></a></li>
 <li><a href="#Frame.group_by"><code>pub fn (f: Frame) group_by(keys: []string) -&gt; GroupBy</code></a></li>
-<li><a href="#Frame.sort"><code>pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#Frame.join"><code>pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -&gt; Result[Frame, Error]</code></a></li>
-<li><a href="#Frame.to_parquet"><code>pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -&gt; Result[string, Error]</code></a></li>
-<li><a href="#Frame.write_parquet"><code>pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[List[T], Error]</code></a></li>
+<li><a href="#Frame.sort"><code>pub fn (f: Frame) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -&gt; Frame!</code></a></li>
+<li><a href="#Frame.join"><code>pub fn (f: Frame) join(other: Frame, on: []string, how: How = Inner) -&gt; Frame!</code></a></li>
+<li><a href="#Frame.to_parquet"><code>pub fn (f: Frame) to_parquet(codec: parquet.Codec = parquet.Codec.Snappy) -&gt; string!</code></a></li>
+<li><a href="#Frame.write_parquet"><code>pub fn (f: Frame) write_parquet[W: io.Writer](dst: mut W, codec: parquet.Codec = parquet.Codec.Snappy) -&gt; ()!</code></a></li>
+<li><a href="#Frame.rows"><code>pub fn (fr: Frame) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[i32] | Option[i16] | Option[i8] | Option[f64] | Option[f32] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[T]!</code></a></li>
 </ul>
 </li>
 <li><a href="#Expr"><code>pub struct Expr { ... }</code></a>
@@ -240,7 +239,7 @@ overview says what a field may be.</p>
 </li>
 <li><a href="#GroupBy"><code>pub struct GroupBy { ... }</code></a>
 <ul>
-<li><a href="#GroupBy.agg"><code>pub fn (g: GroupBy) agg(exprs: []Expr) -&gt; Result[Frame, Error]</code></a></li>
+<li><a href="#GroupBy.agg"><code>pub fn (g: GroupBy) agg(exprs: []Expr) -&gt; Frame!</code></a></li>
 </ul>
 </li>
 <li><a href="#How"><code>pub enum How { ... }</code></a></li>
@@ -250,11 +249,11 @@ overview says what a field may be.</p>
 <pre>pub fn empty() -&gt; <a href="#Frame">Frame</a></pre>
 <p>A frame of no columns and no rows.</p>
 <h3 id="concat"><a href="#concat">fn concat</a></h3>
-<pre>pub fn concat(frames: []<a href="#Frame">Frame</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn concat(frames: []<a href="#Frame">Frame</a>) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The rows of frames one after another. Every frame has the same
 column names and types, in the same order.</p>
 <h3 id="read_csv"><a href="#read_csv">fn read_csv</a></h3>
-<pre>pub fn read_csv[R: <a href="io.html#Reader">io.Reader</a>](src: own R, schema: []<a href="#Field">Field</a>, delimiter: u8 = &#39;,&#39;) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn read_csv[R: <a href="io.html#Reader">io.Reader</a>](src: own R, schema: []<a href="#Field">Field</a>, delimiter: u8 = &#39;,&#39;) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of the CSV that src reads, its first record the header:
 a column for each field of schema, by name, of that field&#39;s type;
 columns the schema does not name are left out. An empty field is a
@@ -263,7 +262,7 @@ of its values; one of another scale refuses a value with more
 digits. A Time is what time.parse reads. A field that does not fit
 is Unreadable, with its line and column.</p>
 <h3 id="read_csv_infer"><a href="#read_csv_infer">fn read_csv_infer</a></h3>
-<pre>pub fn read_csv_infer[R: <a href="io.html#Reader">io.Reader</a>](src: own R, rows: size = 1000, delimiter: u8 = &#39;,&#39;) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn read_csv_infer[R: <a href="io.html#Reader">io.Reader</a>](src: own R, rows: size = 1000, delimiter: u8 = &#39;,&#39;) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of the CSV that src reads, with the types guessed from
 the first rows: an integer is I64; a number with a point and no
 exponent a Dec, of the largest scale seen, and never an F64, since
@@ -294,7 +293,7 @@ decimal[38,2].</p>
 <pre>pub fn when(mask: <a href="#Expr">Expr</a>) -&gt; <a href="#When">When</a></pre>
 <p>a where mask is true and b where it is false or null.</p>
 <h3 id="read_parquet"><a href="#read_parquet">fn read_parquet</a></h3>
-<pre>pub fn read_parquet[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn read_parquet[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of every column of the Parquet file of size bytes that
 src reads. A column of a Parquet type maps to: BOOLEAN to Bool, the
 integers to I64, FLOAT and DOUBLE to F64, strings and bytes to Str,
@@ -303,11 +302,11 @@ TIMESTAMP and INT96 to Time, a timestamp not adjusted to UTC read
 as if it were. A nested column is Unreadable, naming it; pick the
 others with read_parquet_columns.</p>
 <h3 id="read_parquet_columns"><a href="#read_parquet_columns">fn read_parquet_columns</a></h3>
-<pre>pub fn read_parquet_columns[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64, columns: []string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn read_parquet_columns[R: <a href="io.html#ReaderAt">io.ReaderAt</a>](src: own R, size: u64, columns: []string) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of the columns named, in that order, of a Parquet file:
 only their chunks are read.</p>
 <h3 id="from_rows"><a href="#from_rows">fn from_rows</a></h3>
-<pre>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](rows: []T) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn from_rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](rows: []T) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame of rows, a column for each field of T that is not tagged
 &#34;-&#34;, named by its frame tag or its own name. A Decimal column takes
 the largest scale of its values; Overflow when a value does not fit
@@ -485,22 +484,22 @@ column of another type, or when i is not below len.</p>
 </div>
 <h4 id="Frame.column"><a href="#Frame.column">fn (Frame) column</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) column(name: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Column">Column</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) column(name: string) -&gt; <a href="#Column">Column</a>!</pre>
 <p>The column named name, sharing its buffers with the frame.</p>
 </div>
 <h4 id="Frame.pick"><a href="#Frame.pick">fn (Frame) pick</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) pick(names: []string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) pick(names: []string) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The columns named, in the order named.</p>
 </div>
 <h4 id="Frame.without"><a href="#Frame.without">fn (Frame) without</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) without(names: []string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) without(names: []string) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame without the columns named.</p>
 </div>
 <h4 id="Frame.rename"><a href="#Frame.rename">fn (Frame) rename</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) rename(from: string, to: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) rename(from: string, to: string) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame with the column from named to.</p>
 </div>
 <h4 id="Frame.head"><a href="#Frame.head">fn (Frame) head</a></h4>
@@ -529,25 +528,25 @@ empty field: what read_csv reads back, floats to the last bit.</p>
 </div>
 <h4 id="Frame.write_csv"><a href="#Frame.write_csv">fn (Frame) write_csv</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) write_csv[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) write_csv[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W) -&gt; ()!</pre>
 <p>Writes the frame to dst as to_csv makes it, a thousand rows at a
 time.</p>
 </div>
 <h4 id="Frame.with_column"><a href="#Frame.with_column">fn (Frame) with_column</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) with_column(name: string, e: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) with_column(name: string, e: <a href="#Expr">Expr</a>) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The frame with the values of e as the column name: in the place of
 the column of that name if there is one, after the others if not.</p>
 </div>
 <h4 id="Frame.project"><a href="#Frame.project">fn (Frame) project</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) project(exprs: []<a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) project(exprs: []<a href="#Expr">Expr</a>) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>A frame of one column for each expression, named by its
 output_name; select is a keyword, and pick takes names.</p>
 </div>
 <h4 id="Frame.filter"><a href="#Frame.filter">fn (Frame) filter</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) filter(mask: <a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) filter(mask: <a href="#Expr">Expr</a>) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The rows where mask is true; a null is not true.</p>
 </div>
 <h4 id="Frame.group_by"><a href="#Frame.group_by">fn (Frame) group_by</a></h4>
@@ -558,7 +557,7 @@ to compute for each group.</p>
 </div>
 <h4 id="Frame.sort"><a href="#Frame.sort">fn (Frame) sort</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) sort(keys: []string, descending: bool = false, nulls_last: bool = true) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The rows ordered by the columns named, the first deciding and the
 next breaking ties, rows equal in all of them kept in their order.
 A float NaN comes after every number; nulls come last, or first
@@ -566,7 +565,7 @@ when nulls_last is false, whichever way the rows are ordered.</p>
 </div>
 <h4 id="Frame.join"><a href="#Frame.join">fn (Frame) join</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) join(other: <a href="#Frame">Frame</a>, on: []string, how: <a href="#How">How</a> = Inner) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) join(other: <a href="#Frame">Frame</a>, on: []string, how: <a href="#How">How</a> = Inner) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>The rows of f joined with those of other where the columns named
 on hold the same values in both: of the same type in both, a Dec of
 the same scale. The rows come in f&#39;s order, and for each in other&#39;s.
@@ -575,7 +574,7 @@ has as well taking &#34;_right&#34;; Semi and Anti keep f&#39;s alone.</p>
 </div>
 <h4 id="Frame.to_parquet"><a href="#Frame.to_parquet">fn (Frame) to_parquet</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) to_parquet(codec: <a href="encoding.parquet.html#Codec">parquet.Codec</a> = parquet.Codec.Snappy) -&gt; <a href="prelude.html#Result">Result</a>[string, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) to_parquet(codec: <a href="encoding.parquet.html#Codec">parquet.Codec</a> = parquet.Codec.Snappy) -&gt; string!</pre>
 <p>The frame as a Parquet file, compressed by codec: every column
 OPTIONAL, I64 as INT64, F64 as DOUBLE, Bool as BOOLEAN, Str as a
 STRING in a dictionary, Dec as a DECIMAL(38, scale) in 16 bytes,
@@ -584,12 +583,12 @@ rows. What read_parquet reads back as this frame.</p>
 </div>
 <h4 id="Frame.write_parquet"><a href="#Frame.write_parquet">fn (Frame) write_parquet</a></h4>
 <div class="method">
-<pre>pub fn (f: <a href="#Frame">Frame</a>) write_parquet[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W, codec: <a href="encoding.parquet.html#Codec">parquet.Codec</a> = parquet.Codec.Snappy) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (f: <a href="#Frame">Frame</a>) write_parquet[W: <a href="io.html#Writer">io.Writer</a>](dst: mut W, codec: <a href="encoding.parquet.html#Codec">parquet.Codec</a> = parquet.Codec.Snappy) -&gt; ()!</pre>
 <p>Writes the frame to dst as to_parquet makes it.</p>
 </div>
 <h4 id="Frame.rows"><a href="#Frame.rows">fn (Frame) rows</a></h4>
 <div class="method">
-<pre>pub fn (fr: <a href="#Frame">Frame</a>) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (fr: <a href="#Frame">Frame</a>) rows[T: fields[int | i64 | i32 | i16 | i8 | f64 | f32 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[i32] | <a href="prelude.html#Option">Option</a>[i16] | <a href="prelude.html#Option">Option</a>[i8] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[f32] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#List">List</a>[T]!</pre>
 <p>The rows of the frame as Ts, each field from the column its frame
 tag or its own name names; a field tagged &#34;-&#34;, which must be an
 Option, is None. Schema, before any row is built, when a field has
@@ -848,7 +847,7 @@ names, its alias, or &#34;literal&#34;.</p>
 <p>A frame&#39;s rows split by the values of some columns, for agg.</p>
 <h4 id="GroupBy.agg"><a href="#GroupBy.agg">fn (GroupBy) agg</a></h4>
 <div class="method">
-<pre>pub fn (g: <a href="#GroupBy">GroupBy</a>) agg(exprs: []<a href="#Expr">Expr</a>) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Frame">Frame</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (g: <a href="#GroupBy">GroupBy</a>) agg(exprs: []<a href="#Expr">Expr</a>) -&gt; <a href="#Frame">Frame</a>!</pre>
 <p>A frame of a row for each group, in the order of the group&#39;s first
 row: the key columns, then a column for each aggregate, named by its
 output_name. Each expression is an aggregate, aliased or not, of an

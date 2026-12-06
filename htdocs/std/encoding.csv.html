@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -87,10 +86,10 @@ own name names, by code the compiler unrolls for each struct
 <ul class="index">
 <li><a href="#reader"><code>pub fn reader[R: io.Reader](src: own R) -&gt; Reader[R]</code></a></li>
 <li><a href="#record"><code>pub fn record() -&gt; Record</code></a></li>
-<li><a href="#parse"><code>pub fn parse(text: string) -&gt; Result[List[List[string]], Error]</code></a></li>
+<li><a href="#parse"><code>pub fn parse(text: string) -&gt; List[List[string]]!</code></a></li>
 <li><a href="#writer"><code>pub fn writer[W: io.Writer](dst: own W) -&gt; Writer[W]</code></a></li>
 <li><a href="#format"><code>pub fn format(recs: []List[string]) -&gt; string</code></a></li>
-<li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](text: string) -&gt; Result[List[T], Error]</code></a></li>
+<li><a href="#decode"><code>pub fn decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](text: string) -&gt; List[T]!</code></a></li>
 <li><a href="#encode"><code>pub fn encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](rows: []T) -&gt; string</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
@@ -102,12 +101,12 @@ own name names, by code the compiler unrolls for each struct
 <ul>
 <li><a href="#Reader.line"><code>pub fn (r: Reader[R]) line() -&gt; size</code></a></li>
 <li><a href="#Reader.into_source"><code>pub fn (r: own Reader[R]) into_source() -&gt; R</code></a></li>
-<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read() -&gt; Result[Option[List[string]], Error]</code></a></li>
-<li><a href="#Reader.read_record"><code>pub fn (r: mut Reader[R]) read_record(rec: mut Record) -&gt; Result[bool, Error]</code></a></li>
-<li><a href="#Reader.read_all"><code>pub fn (r: mut Reader[R]) read_all() -&gt; Result[List[List[string]], Error]</code></a></li>
-<li><a href="#Reader.decode"><code>pub fn (r: mut Reader[R]) decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[Option[T], Error]</code></a></li>
-<li><a href="#Reader.decode_all"><code>pub fn (r: mut Reader[R]) decode_all[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[List[T], Error]</code></a></li>
-<li><a href="#Reader.header"><code>pub fn (r: mut Reader[R]) header() -&gt; Result[List[string], Error]</code></a></li>
+<li><a href="#Reader.read"><code>pub fn (r: mut Reader[R]) read() -&gt; List[string]?!</code></a></li>
+<li><a href="#Reader.read_record"><code>pub fn (r: mut Reader[R]) read_record(rec: mut Record) -&gt; bool!</code></a></li>
+<li><a href="#Reader.read_all"><code>pub fn (r: mut Reader[R]) read_all() -&gt; List[List[string]]!</code></a></li>
+<li><a href="#Reader.decode"><code>pub fn (r: mut Reader[R]) decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; T?!</code></a></li>
+<li><a href="#Reader.decode_all"><code>pub fn (r: mut Reader[R]) decode_all[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; List[T]!</code></a></li>
+<li><a href="#Reader.header"><code>pub fn (r: mut Reader[R]) header() -&gt; List[string]!</code></a></li>
 </ul>
 </li>
 <li><a href="#Record"><code>pub struct Record { ... }</code></a>
@@ -119,10 +118,10 @@ own name names, by code the compiler unrolls for each struct
 <li><a href="#Writer"><code>pub struct Writer[W: io.Writer] { ... }</code></a>
 <ul>
 <li><a href="#Writer.into_sink"><code>pub fn (w: own Writer[W]) into_sink() -&gt; W</code></a></li>
-<li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(rec: []string) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Writer.write_all"><code>pub fn (w: mut Writer[W]) write_all(recs: []List[string]) -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Writer.write_header"><code>pub fn (w: mut Writer[W]) write_header[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; Result[(), Error]</code></a></li>
-<li><a href="#Writer.encode"><code>pub fn (w: mut Writer[W]) encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](v: T) -&gt; Result[(), Error]</code></a></li>
+<li><a href="#Writer.write"><code>pub fn (w: mut Writer[W]) write(rec: []string) -&gt; ()!</code></a></li>
+<li><a href="#Writer.write_all"><code>pub fn (w: mut Writer[W]) write_all(recs: []List[string]) -&gt; ()!</code></a></li>
+<li><a href="#Writer.write_header"><code>pub fn (w: mut Writer[W]) write_header[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]]() -&gt; ()!</code></a></li>
+<li><a href="#Writer.encode"><code>pub fn (w: mut Writer[W]) encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | Option[int] | Option[i64] | Option[f64] | Option[bool] | Option[string] | Option[decimal.Decimal] | Option[time.Date]]](v: T) -&gt; ()!</code></a></li>
 </ul>
 </li>
 </ul>
@@ -134,7 +133,7 @@ own name names, by code the compiler unrolls for each struct
 <pre>pub fn record() -&gt; <a href="#Record">Record</a></pre>
 <p>An empty record, for read_record to fill.</p>
 <h3 id="parse"><a href="#parse">fn parse</a></h3>
-<pre>pub fn parse(text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="prelude.html#List">List</a>[string]], <a href="#Error">Error</a>]</pre>
+<pre>pub fn parse(text: string) -&gt; <a href="prelude.html#List">List</a>[<a href="prelude.html#List">List</a>[string]]!</pre>
 <p>The records of a text, with the default options.</p>
 <h3 id="writer"><a href="#writer">fn writer</a></h3>
 <pre>pub fn writer[W: <a href="io.html#Writer">io.Writer</a>](dst: own W) -&gt; <a href="#Writer">Writer</a>[W]</pre>
@@ -146,7 +145,7 @@ io.buffered_writer.</p>
 <p>The text of records as a writer with the default options writes
 them; an empty record is left out.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
-<pre>pub fn decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](text: string) -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](text: string) -&gt; <a href="prelude.html#List">List</a>[T]!</pre>
 <p>The records of a text with a header, each as a T.</p>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>
 <pre>pub fn encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](rows: []T) -&gt; string</pre>
@@ -199,7 +198,7 @@ them with the default options.</p>
     /// a quote, a line end, or the comment byte.
     pub delimiter: u8
     /// A line that starts with this byte is skipped: Some(&#39;#&#39;), say.
-    pub comment: <a href="prelude.html#Option">Option</a>[u8]
+    pub comment: u8?
     /// How many fields each record must have.
     pub fields: <a href="#Fields">Fields</a>
     /// Whether spaces and tabs at the start of a field are dropped,
@@ -227,34 +226,34 @@ the first.</p>
 </div>
 <h4 id="Reader.read"><a href="#Reader.read">fn (Reader) read</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[<a href="prelude.html#List">List</a>[string]], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read() -&gt; <a href="prelude.html#List">List</a>[string]?!</pre>
 <p>The next record, or None after the last.</p>
 </div>
 <h4 id="Reader.read_record"><a href="#Reader.read_record">fn (Reader) read_record</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_record(rec: mut <a href="#Record">Record</a>) -&gt; <a href="prelude.html#Result">Result</a>[bool, <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_record(rec: mut <a href="#Record">Record</a>) -&gt; bool!</pre>
 <p>Reads the next record into rec, replacing what it held; false after
 the last. What read reads, without a string for each field.</p>
 </div>
 <h4 id="Reader.read_all"><a href="#Reader.read_all">fn (Reader) read_all</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_all() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[<a href="prelude.html#List">List</a>[string]], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) read_all() -&gt; <a href="prelude.html#List">List</a>[<a href="prelude.html#List">List</a>[string]]!</pre>
 <p>Every record that is left.</p>
 </div>
 <h4 id="Reader.decode"><a href="#Reader.decode">fn (Reader) decode</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#Option">Option</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) decode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; T?!</pre>
 <p>The next record as a T, or None after the last. The first call
 reads the header first, unless the reader already has one.</p>
 </div>
 <h4 id="Reader.decode_all"><a href="#Reader.decode_all">fn (Reader) decode_all</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) decode_all[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[T], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) decode_all[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#List">List</a>[T]!</pre>
 <p>Every record that is left, each as a T, after the header.</p>
 </div>
 <h4 id="Reader.header"><a href="#Reader.header">fn (Reader) header</a></h4>
 <div class="method">
-<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) header() -&gt; <a href="prelude.html#Result">Result</a>[<a href="prelude.html#List">List</a>[string], <a href="#Error">Error</a>]</pre>
+<pre>pub fn (r: mut <a href="#Reader">Reader</a>[R]) header() -&gt; <a href="prelude.html#List">List</a>[string]!</pre>
 <p>The header, read as the first record if no record has been read
 yet; an empty list for an empty input.</p>
 </div>
@@ -293,24 +292,24 @@ offsets: a string for the record, not one for each field.</p>
 </div>
 <h4 id="Writer.write"><a href="#Writer.write">fn (Writer) write</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write(rec: []string) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write(rec: []string) -&gt; ()!</pre>
 <p>Writes one record: its fields between delimiters, each quoted when
 it must be, and a line end.</p>
 </div>
 <h4 id="Writer.write_all"><a href="#Writer.write_all">fn (Writer) write_all</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_all(recs: []<a href="prelude.html#List">List</a>[string]) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_all(recs: []<a href="prelude.html#List">List</a>[string]) -&gt; ()!</pre>
 <p>Writes each record in turn.</p>
 </div>
 <h4 id="Writer.write_header"><a href="#Writer.write_header">fn (Writer) write_header</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_header[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) write_header[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]]() -&gt; ()!</pre>
 <p>Writes the header for T: each field&#39;s csv tag or name, in the
 order the fields are declared, those tagged &#34;-&#34; left out.</p>
 </div>
 <h4 id="Writer.encode"><a href="#Writer.encode">fn (Writer) encode</a></h4>
 <div class="method">
-<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](v: T) -&gt; <a href="prelude.html#Result">Result</a>[(), <a href="#Error">Error</a>]</pre>
+<pre>pub fn (w: mut <a href="#Writer">Writer</a>[W]) encode[T: fields[int | i64 | f64 | bool | string | decimal.Decimal | time.Date | <a href="prelude.html#Option">Option</a>[int] | <a href="prelude.html#Option">Option</a>[i64] | <a href="prelude.html#Option">Option</a>[f64] | <a href="prelude.html#Option">Option</a>[bool] | <a href="prelude.html#Option">Option</a>[string] | <a href="prelude.html#Option">Option</a>[decimal.Decimal] | <a href="prelude.html#Option">Option</a>[time.Date]]](v: T) -&gt; ()!</pre>
 <p>Writes v as one record, its fields in the order write_header names
 them; None is an empty field.</p>
 </div>

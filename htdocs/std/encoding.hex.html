@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -43,7 +42,7 @@ hex.decode(&#34;6869&#34;)     // Some(&#34;hi&#34;)</code></pre>
 <ul class="index">
 <li><a href="#encode"><code>pub fn encode(s: string) -&gt; string</code></a></li>
 <li><a href="#digit"><code>pub fn digit(b: u8) -&gt; int</code></a></li>
-<li><a href="#decode"><code>pub fn decode(s: string) -&gt; Option[string]</code></a></li>
+<li><a href="#decode"><code>pub fn decode(s: string) -&gt; string?</code></a></li>
 </ul>
 <h2>Functions</h2>
 <h3 id="encode"><a href="#encode">fn encode</a></h3>
@@ -53,7 +52,7 @@ hex.decode(&#34;6869&#34;)     // Some(&#34;hi&#34;)</code></pre>
 <pre>pub fn digit(b: u8) -&gt; int</pre>
 <p>The value of a hex digit in either case, or -1.</p>
 <h3 id="decode"><a href="#decode">fn decode</a></h3>
-<pre>pub fn decode(s: string) -&gt; <a href="prelude.html#Option">Option</a>[string]</pre>
+<pre>pub fn decode(s: string) -&gt; string?</pre>
 <p>The bytes of a hex string; None on an odd length or a bad digit.</p>
 </main>
 

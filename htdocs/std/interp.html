@@ -19,7 +19,6 @@
   <nav aria-label="Main">
     <a href="../index.html#features">Features</a>
     <a href="../personas.html">Who for</a>
-    <a href="../for-you.html">Your job</a>
     <a href="../playground.html">Playground</a>
     <a href="../security.html">Security</a>
     <a href="../performance.html">Performance</a>
@@ -56,14 +55,14 @@ Units are erased, so these are the plain interpolants themselves,
 one instance whatever the units.</p>
 <h2>Index</h2>
 <ul class="index">
-<li><a href="#linear"><code>pub fn linear(xs: []f64, ys: []f64) -&gt; Result[Piecewise, Error]</code></a></li>
-<li><a href="#pchip"><code>pub fn pchip(xs: []f64, ys: []f64) -&gt; Result[Piecewise, Error]</code></a></li>
-<li><a href="#cubic"><code>pub fn cubic(xs: []f64, ys: []f64, bc: Bc = Bc.NotAKnot) -&gt; Result[Piecewise, Error]</code></a></li>
-<li><a href="#linear_in"><code>pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; Result[PiecewiseIn[X, Y], Error]</code></a></li>
-<li><a href="#pchip_in"><code>pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; Result[PiecewiseIn[X, Y], Error]</code></a></li>
-<li><a href="#cubic_in"><code>pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; Result[PiecewiseIn[X, Y], Error]</code></a></li>
-<li><a href="#natural_in"><code>pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; Result[PiecewiseIn[X, Y], Error]</code></a></li>
-<li><a href="#clamped_in"><code>pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -&gt; Result[PiecewiseIn[X, Y], Error]</code></a></li>
+<li><a href="#linear"><code>pub fn linear(xs: []f64, ys: []f64) -&gt; Piecewise!</code></a></li>
+<li><a href="#pchip"><code>pub fn pchip(xs: []f64, ys: []f64) -&gt; Piecewise!</code></a></li>
+<li><a href="#cubic"><code>pub fn cubic(xs: []f64, ys: []f64, bc: Bc = Bc.NotAKnot) -&gt; Piecewise!</code></a></li>
+<li><a href="#linear_in"><code>pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#pchip_in"><code>pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#cubic_in"><code>pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#natural_in"><code>pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
+<li><a href="#clamped_in"><code>pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -&gt; PiecewiseIn[X, Y]!</code></a></li>
 <li><a href="#Error"><code>pub enum Error { ... }</code></a>
 <ul>
 <li><a href="#Error.message"><code>pub fn (e: Error) message() -&gt; string</code></a></li>
@@ -96,36 +95,36 @@ one instance whatever the units.</p>
 </ul>
 <h2>Functions</h2>
 <h3 id="linear"><a href="#linear">fn linear</a></h3>
-<pre>pub fn linear(xs: []f64, ys: []f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Piecewise">Piecewise</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn linear(xs: []f64, ys: []f64) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
 <p>The broken line through the points, each piece y[i] + slope (x -
 x[i]), extended past the ends.</p>
 <h3 id="pchip"><a href="#pchip">fn pchip</a></h3>
-<pre>pub fn pchip(xs: []f64, ys: []f64) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Piecewise">Piecewise</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn pchip(xs: []f64, ys: []f64) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
 <p>The monotone cubic of SciPy&#39;s PchipInterpolator: each slope the
 weighted harmonic mean of the secants around it, 0 where they
 change sign or one is 0, and SciPy&#39;s one-sided slopes at the ends,
 so that monotone data give a monotone curve with no overshoot.</p>
 <h3 id="cubic"><a href="#cubic">fn cubic</a></h3>
-<pre>pub fn cubic(xs: []f64, ys: []f64, bc: <a href="#Bc">Bc</a> = Bc.NotAKnot) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#Piecewise">Piecewise</a>, <a href="#Error">Error</a>]</pre>
+<pre>pub fn cubic(xs: []f64, ys: []f64, bc: <a href="#Bc">Bc</a> = Bc.NotAKnot) -&gt; <a href="#Piecewise">Piecewise</a>!</pre>
 <p>The cubic spline through the points, with continuous first and
 second derivatives, its ends by bc, as SciPy&#39;s CubicSpline: its
 slopes from a tridiagonal system solved as LAPACK&#39;s dgtsv does, with
 partial pivoting, and for three points with not-a-knot ends, the
 one parabola through them.</p>
 <h3 id="linear_in"><a href="#linear_in">fn linear_in</a></h3>
-<pre>pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PiecewiseIn">PiecewiseIn</a>[X, Y], <a href="#Error">Error</a>]</pre>
+<pre>pub fn linear_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>linear</code> over units.</p>
 <h3 id="pchip_in"><a href="#pchip_in">fn pchip_in</a></h3>
-<pre>pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PiecewiseIn">PiecewiseIn</a>[X, Y], <a href="#Error">Error</a>]</pre>
+<pre>pub fn pchip_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>pchip</code> over units.</p>
 <h3 id="cubic_in"><a href="#cubic_in">fn cubic_in</a></h3>
-<pre>pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PiecewiseIn">PiecewiseIn</a>[X, Y], <a href="#Error">Error</a>]</pre>
+<pre>pub fn cubic_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>cubic</code> over units, with not-a-knot ends.</p>
 <h3 id="natural_in"><a href="#natural_in">fn natural_in</a></h3>
-<pre>pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PiecewiseIn">PiecewiseIn</a>[X, Y], <a href="#Error">Error</a>]</pre>
+<pre>pub fn natural_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>cubic</code> over units with natural ends.</p>
 <h3 id="clamped_in"><a href="#clamped_in">fn clamped_in</a></h3>
-<pre>pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -&gt; <a href="prelude.html#Result">Result</a>[<a href="#PiecewiseIn">PiecewiseIn</a>[X, Y], <a href="#Error">Error</a>]</pre>
+<pre>pub fn clamped_in[X: unit, Y: unit](xs: []f64[X], ys: []f64[Y], d0: f64[Y / X], dn: f64[Y / X]) -&gt; <a href="#PiecewiseIn">PiecewiseIn</a>[X, Y]!</pre>
 <p><code>cubic</code> over units with the slopes d0 and dn at the ends, in Y / X.</p>
 <h2>Types</h2>
 <h3 id="Error"><a href="#Error">enum Error</a></h3>
