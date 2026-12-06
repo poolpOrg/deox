@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,7 +163,7 @@ func testTree(root string, jobs int, verbose, bench bool, ct timing, mode, sched
 		}
 	}
 	if jobs < 1 {
-		jobs = runtime.NumCPU()
+		jobs = defaultJobs()
 	}
 	results := make([]*treeResult, len(dirs))
 	done := make([]chan struct{}, len(dirs))
