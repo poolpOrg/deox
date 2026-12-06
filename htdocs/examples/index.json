@@ -889,6 +889,27 @@
   "kind": "doc"
  },
  {
+  "name": "09_shapes",
+  "file": "docs/course/code/09_shapes.dx",
+  "title": "9. Interfaces and generics",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "11_kitchen",
+  "file": "docs/course/code/11_kitchen.dx",
+  "title": "11. Tasks and channels",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
+  "name": "12_tree",
+  "file": "docs/course/code/12_tree.dx",
+  "title": "12. The project: a calculator",
+  "wasm": true,
+  "kind": "doc"
+ },
+ {
   "name": "01_returns_nothing",
   "file": "docs/course/code/01_returns_nothing.dx",
   "title": "A course with graded exercises",
@@ -947,6 +968,38 @@
  {
   "name": "08_no_amp",
   "file": "docs/course/code/08_no_amp.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "09_not_a_shape",
+  "file": "docs/course/code/09_not_a_shape.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "10_not_a_bool",
+  "file": "docs/course/code/10_not_a_bool.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "11_shared_list",
+  "file": "docs/course/code/11_shared_list.dx",
+  "title": "A course with graded exercises",
+  "wasm": true,
+  "kind": "doc",
+  "fails": true
+ },
+ {
+  "name": "12_question_mark",
+  "file": "docs/course/code/12_question_mark.dx",
   "title": "A course with graded exercises",
   "wasm": true,
   "kind": "doc",
@@ -1513,6 +1566,156 @@
    "docs/course/code/08_bonus/bonus_test.dx"
   ],
   "title": "8. Ownership: who may change what",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "09_animals",
+  "file": "docs/course/code/09_animals/animals.dx",
+  "tests": [
+   "docs/course/code/09_animals/animals_test.dx"
+  ],
+  "title": "9. Interfaces and generics",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "09_position",
+  "file": "docs/course/code/09_position/position.dx",
+  "tests": [
+   "docs/course/code/09_position/position_test.dx"
+  ],
+  "title": "9. Interfaces and generics",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "09_count",
+  "file": "docs/course/code/09_count/count.dx",
+  "tests": [
+   "docs/course/code/09_count/count_test.dx"
+  ],
+  "title": "9. Interfaces and generics",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "09_order",
+  "file": "docs/course/code/09_order/order.dx",
+  "tests": [
+   "docs/course/code/09_order/order_test.dx"
+  ],
+  "title": "9. Interfaces and generics",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "10_abs",
+  "file": "docs/course/code/10_abs/abs.dx",
+  "tests": [
+   "docs/course/code/10_abs/abs_test.dx"
+  ],
+  "title": "10. Tests: writing your own",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "10_larger",
+  "file": "docs/course/code/10_larger/larger.dx",
+  "tests": [
+   "docs/course/code/10_larger/larger_test.dx"
+  ],
+  "title": "10. Tests: writing your own",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "10_leap",
+  "file": "docs/course/code/10_leap/leap.dx",
+  "tests": [
+   "docs/course/code/10_leap/leap_test.dx"
+  ],
+  "title": "10. Tests: writing your own",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "10_reverse",
+  "file": "docs/course/code/10_reverse/reverse.dx",
+  "tests": [
+   "docs/course/code/10_reverse/reverse_test.dx"
+  ],
+  "title": "10. Tests: writing your own",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "11_relay",
+  "file": "docs/course/code/11_relay/relay.dx",
+  "tests": [
+   "docs/course/code/11_relay/relay_test.dx"
+  ],
+  "title": "11. Tasks and channels",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "11_squares",
+  "file": "docs/course/code/11_squares/squares.dx",
+  "tests": [
+   "docs/course/code/11_squares/squares_test.dx"
+  ],
+  "title": "11. Tasks and channels",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "11_total",
+  "file": "docs/course/code/11_total/total.dx",
+  "tests": [
+   "docs/course/code/11_total/total_test.dx"
+  ],
+  "title": "11. Tasks and channels",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "11_pipeline",
+  "file": "docs/course/code/11_pipeline/pipeline.dx",
+  "tests": [
+   "docs/course/code/11_pipeline/pipeline_test.dx"
+  ],
+  "title": "11. Tasks and channels",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "12_tokens",
+  "file": "docs/course/code/12_tokens/tokens.dx",
+  "tests": [
+   "docs/course/code/12_tokens/tokens_test.dx"
+  ],
+  "title": "12. The project: a calculator",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "12_parse",
+  "file": "docs/course/code/12_parse/parse.dx",
+  "tests": [
+   "docs/course/code/12_parse/parse_test.dx"
+  ],
+  "title": "12. The project: a calculator",
+  "wasm": true,
+  "kind": "exercise"
+ },
+ {
+  "name": "12_calculate",
+  "file": "docs/course/code/12_calculate/calculate.dx",
+  "tests": [
+   "docs/course/code/12_calculate/calculate_test.dx"
+  ],
+  "title": "12. The project: a calculator",
   "wasm": true,
   "kind": "exercise"
  }

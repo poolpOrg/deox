@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/11_relay/relay_test.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../playground.html">Playground</a>
+    <a href="../../../../security.html">Security</a>
+    <a href="../../../../performance.html">Performance</a>
+    <a href="../../../../targets.html">Targets</a>
+    <a href="../../../../compare.html">Compare</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › docs › course › code › 11_relay › <b>relay_test.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">import "task"
+
+@test fn what_is_sent_is_collected() -&gt; ()! {
+    let ch = chan int()
+    let mut got = [int][]
+    with s = task.scope() {
+        s.start(fn() {
+            send_all([3, 1, 2], ch)
+            return Ok
+        })
+        got = collect(ch)
+        s.wait()?
+    }
+    assert(got == [3, 1, 2], f"{got}")
+    return Ok
+}
+
+@test fn nothing_sent_is_nothing_collected() -&gt; ()! {
+    let ch = chan int()
+    let mut got = [9]
+    with s = task.scope() {
+        s.start(fn() {
+            send_all([int][], ch)
+            return Ok
+        })
+        got = collect(ch)
+        s.wait()?
+    }
+    assert(got.len() == 0, f"{got}")
+    return Ok
+}
+
+@test fn collect_reads_what_a_buffer_holds() {
+    let ch = chan int(3)
+    ch &lt;- 7
+    ch &lt;- 8
+    close(ch)
+    assert(collect(ch) == [7, 8], "collect of a closed channel that held 7 and 8")
+}
+
+@test fn send_all_closes_the_channel() {
+    let ch = chan int(2)
+    send_all([5, 6], ch)
+    assert((&lt;-ch) == Some(5) &amp;&amp; (&lt;-ch) == Some(6), "the two numbers sent")
+    assert((&lt;-ch) == None, "a third receive, which a closed channel answers with None")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>

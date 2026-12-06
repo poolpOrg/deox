@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/12_parse/parse_test.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../playground.html">Playground</a>
+    <a href="../../../../security.html">Security</a>
+    <a href="../../../../performance.html">Performance</a>
+    <a href="../../../../targets.html">Targets</a>
+    <a href="../../../../compare.html">Compare</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › docs › course › code › 12_parse › <b>parse_test.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">/// shown is the tree of a text, written by show, or "error".
+fn shown(text: string) -&gt; string {
+    return match parse(text) {
+        Ok(e)  =&gt; show(e)
+        Err(_) =&gt; "error"
+    }
+}
+
+@test fn a_number_is_a_tree_of_one() =&gt; assert(shown("42") == "42", shown("42"))
+
+@test fn an_addition_has_two_sides() =&gt; assert(shown("1 + 2") == "(1 + 2)", shown("1 + 2"))
+
+@test fn the_same_operators_group_from_the_left() {
+    assert(shown("10 - 4 - 3") == "((10 - 4) - 3)", shown("10 - 4 - 3"))
+    assert(shown("8 / 4 / 2") == "((8 / 4) / 2)", shown("8 / 4 / 2"))
+}
+
+@test fn times_and_over_come_before_plus_and_minus() {
+    assert(shown("1 + 2 * 3") == "(1 + (2 * 3))", shown("1 + 2 * 3"))
+    assert(shown("8 / 2 - 1") == "((8 / 2) - 1)", shown("8 / 2 - 1"))
+}
+
+@test fn parentheses_come_first() {
+    assert(shown("(1 + 2) * 3") == "((1 + 2) * 3)", shown("(1 + 2) * 3"))
+    assert(shown("2 * (3 + (4 - 1))") == "(2 * (3 + (4 - 1)))", shown("2 * (3 + (4 - 1))"))
+}
+
+@test fn a_missing_number_is_an_error_with_its_place() {
+    assert(parse("1 + ") == Err(CalcError.Expected(what: "a number or (", at: 4)), "parse of 1 + ")
+    assert(parse("2 * * 3") == Err(CalcError.Expected(what: "a number or (", at: 4)), "parse of 2 * * 3")
+}
+
+@test fn a_missing_parenthesis_is_an_error_with_its_place() {
+    assert(parse("(1 + 2") == Err(CalcError.Expected(what: ")", at: 6)), "parse of (1 + 2")
+}
+
+@test fn two_numbers_side_by_side_are_an_error() {
+    assert(parse("1 2") == Err(CalcError.Expected(what: "an operator", at: 2)), "parse of 1 2")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>

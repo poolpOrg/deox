@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11. Tasks and channels · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › course › <b>11-tasks-and-channels.md</b></nav>
+<main>
+<h1 id="11-tasks-and-channels"><a href="#11-tasks-and-channels">11. Tasks and channels</a></h1>
+<p>A program can do several things at once. A task is a function that
+runs alongside the others, and a channel carries values from one task
+to another. In deox a task belongs to a scope, a block that does not
+end before its tasks have. The tutorial's chapter
+<a href="../tutorial/11-tasks.html">11</a> tells the full story.</p>
+<h2 id="a-worked-example"><a href="#a-worked-example">A worked example</a></h2>
+<pre class="code" data-lang="dx">import "task"
+
+/// cook takes orders from a channel until it is closed, and sends each
+/// dish on another.
+fn cook(number: int, orders: chan string, dishes: chan string) {
+    for order in orders { dishes &lt;- f"{order}, by cook {number}" }
+}
+
+fn main() -&gt; ()! {
+    let orders = chan string(4)
+    let dishes = chan string(4)
+    let mut served = 0
+    // The tasks of a scope end before its block does.
+    with s = task.scope() {
+        for number in 1..=2 {
+            s.start(fn() {
+                cook(number, orders, dishes)
+                return Ok
+            })
+        }
+        for order in ["soup", "bread", "stew", "cake"] { orders &lt;- order }
+        close(orders)
+        s.wait()?
+    }
+    close(dishes)
+    for dish in dishes {
+        if dish.len() &gt; 0 { served += 1 }
+    }
+    println(f"{served} dishes served by two cooks")
+    return Ok
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/11_kitchen.dx">Run in the playground</a></p>
+<ul>
+<li><code>chan string(4)</code> makes a channel of strings that holds up to four
+before a sender has to wait. <code>chan string()</code> holds none: a send
+waits for a receive.</li>
+<li><code>orders &lt;- order</code> sends a value. <code>&lt;-orders</code> receives one: it gives
+<code>Some(value)</code>, or <code>None</code> once the channel is closed and empty.</li>
+<li><code>for order in orders</code> receives until the channel is closed.
+<code>close(orders)</code> is how the sender says that no more will come;
+without it the loop would wait for ever.</li>
+<li><code>with s = task.scope() { ... }</code> opens a scope, and <code>s.start(fn() {
+... })</code> starts a task in it. The task's function ends with <code>return
+Ok</code>: a task can fail, and so it returns a result.</li>
+<li><code>s.wait()?</code> waits for the tasks and passes on the first error one
+of them returned. When the block ends, every task of it has.</li>
+<li><code>main</code> uses <code>?</code>, so it returns a result too: <code>-&gt; ()!</code> is a result
+with nothing in it, and <code>return Ok</code> ends it.</li>
+<li>The two cooks take orders from the same channel. Which cook gets
+which order changes from run to run; that every order is cooked
+once does not.</li>
+</ul>
+<p>Built and run, it prints:</p>
+<pre class="code">4 dishes served by two cooks</pre>
+<h2 id="exercises"><a href="#exercises">Exercises</a></h2>
+<p>The tests of these exercises return <code>()!</code> as <code>main</code> does above, so
+that they can use <code>?</code>.</p>
+<h3 id="exercise-1-relay"><a href="#exercise-1-relay">Exercise 1: relay</a></h3>
+<p>Write the two ends of a channel. <code>send_all</code> sends the numbers of a
+list and closes the channel; <code>collect</code> receives until the channel is
+closed and returns what it got.</p>
+<pre class="code" data-lang="dx">/// send_all sends each number of xs on out, in order, and then closes
+/// out to say that no more will come.
+fn send_all(xs: []int, out: chan int) =&gt; panic("todo: send_all")
+
+/// collect receives from a channel until it is closed, and returns
+/// what it received, in order.
+fn collect(from: chan int) -&gt; List[int] {
+    panic("todo: collect")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/11_relay/relay.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">import "task"
+
+@test fn what_is_sent_is_collected() -&gt; ()! {
+    let ch = chan int()
+    let mut got = [int][]
+    with s = task.scope() {
+        s.start(fn() {
+            send_all([3, 1, 2], ch)
+            return Ok
+        })
+        got = collect(ch)
+        s.wait()?
+    }
+    assert(got == [3, 1, 2], f"{got}")
+    return Ok
+}
+
+@test fn nothing_sent_is_nothing_collected() -&gt; ()! {
+    let ch = chan int()
+    let mut got = [9]
+    with s = task.scope() {
+        s.start(fn() {
+            send_all([int][], ch)
+            return Ok
+        })
+        got = collect(ch)
+        s.wait()?
+    }
+    assert(got.len() == 0, f"{got}")
+    return Ok
+}
+
+@test fn collect_reads_what_a_buffer_holds() {
+    let ch = chan int(3)
+    ch &lt;- 7
+    ch &lt;- 8
+    close(ch)
+    assert(collect(ch) == [7, 8], "collect of a closed channel that held 7 and 8")
+}
+
+@test fn send_all_closes_the_channel() {
+    let ch = chan int(2)
+    send_all([5, 6], ch)
+    assert((&lt;-ch) == Some(5) &amp;&amp; (&lt;-ch) == Some(6), "the two numbers sent")
+    assert((&lt;-ch) == None, "a third receive, which a closed channel answers with None")
+}</pre>
+<h3 id="exercise-2-squares"><a href="#exercise-2-squares">Exercise 2: squares</a></h3>
+<p>Write <code>squares</code> with a task: the task sends the square of each number
+on a channel and closes it, while <code>squares</code> itself collects them. The
+order is the order they were sent in.</p>
+<pre class="code" data-lang="dx">import "task"
+
+/// squares returns the square of each number of xs, in order. A task
+/// computes them and sends them on a channel, and squares collects.
+fn squares(xs: []int) -&gt; List[int]! {
+    panic("todo: squares")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/11_squares/squares.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn squares_each_number() -&gt; ()! {
+    assert(squares([1, 2, 3, 4])? == [1, 4, 9, 16], "squares([1, 2, 3, 4])")
+    return Ok
+}
+
+@test fn keeps_the_order() -&gt; ()! {
+    assert(squares([5, -3, 0])? == [25, 9, 0], "squares([5, -3, 0])")
+    return Ok
+}
+
+@test fn squares_many() -&gt; ()! {
+    let mut xs = [int][]
+    for i in 0..1000 { xs.push(i) }
+    let got = squares(xs)?
+    assert(got.len() == 1000 &amp;&amp; got[999] == 998001, f"{got.len()} squares, the last {got[got.len() - 1]}")
+    return Ok
+}</pre>
+<h3 id="exercise-3-total"><a href="#exercise-3-total">Exercise 3: total</a></h3>
+<p>Write <code>sum</code>, and then <code>total</code>, which gives each list of numbers to a
+task of its own. Each task sends one number, its sum, and <code>total</code> adds
+the sums up. The channel is made with room for one value per task, so
+that no task waits to send.</p>
+<pre class="code" data-lang="dx">import "task"
+
+/// sum adds up the numbers of a list.
+fn sum(xs: []int) -&gt; int {
+    panic("todo: sum")
+}
+
+/// total adds up the numbers of every list of parts, each list summed
+/// by a task of its own, which sends its sum on a channel.
+fn total(parts: []List[int]) -&gt; int! {
+    panic("todo: total")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/11_total/total.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">@test fn sums_a_list() =&gt; assert(sum([1, 2, 3, 4]) == 10, f"{sum([1, 2, 3, 4])}")
+
+@test fn totals_the_parts() -&gt; ()! {
+    let parts = [[1, 2, 3], [10, 20], [100]]
+    assert(total(parts)? == 136, f"{total(parts)?}")
+    return Ok
+}
+
+@test fn an_empty_part_adds_nothing() -&gt; ()! {
+    let parts = [[5], [int][], [6]]
+    assert(total(parts)? == 11, f"{total(parts)?}")
+    return Ok
+}
+
+@test fn totals_many_parts() -&gt; ()! {
+    let mut parts = [List[int]][]
+    for i in 0..50 { parts.push([i, i, i]) }
+    assert(total(parts)? == 3675, f"{total(parts)?}")
+    return Ok
+}</pre>
+<h3 id="exercise-4-pipeline"><a href="#exercise-4-pipeline">Exercise 4: pipeline</a></h3>
+<p>A pipeline is tasks in a row, each receiving from the one before and
+sending to the next. Write its two stages, <code>count</code> and <code>keep_even</code>,
+then <code>even_numbers</code>, which starts both in a scope and collects what
+comes out of the end. Each stage closes its own output when its input
+is done.</p>
+<pre class="code" data-lang="dx">import "task"
+
+/// count sends the numbers from 1 to limit on out, then closes it.
+fn count(limit: int, out: chan int) =&gt; panic("todo: count")
+
+/// keep_even passes on the even numbers it receives, then closes out.
+fn keep_even(from: chan int, out: chan int) =&gt; panic("todo: keep_even")
+
+/// even_numbers returns the even numbers from 1 to limit, in order.
+/// One task counts, a second keeps the even ones, and even_numbers
+/// collects what comes out of the second.
+fn even_numbers(limit: int) -&gt; List[int]! {
+    panic("todo: even_numbers")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/11_pipeline/pipeline.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">import "task"
+
+@test fn count_sends_and_closes() {
+    let ch = chan int(3)
+    count(3, ch)
+    assert((&lt;-ch) == Some(1) &amp;&amp; (&lt;-ch) == Some(2) &amp;&amp; (&lt;-ch) == Some(3), "1, 2 and 3")
+    assert((&lt;-ch) == None, "a closed channel after them")
+}
+
+@test fn keep_even_passes_the_even_ones_and_closes() {
+    let from = chan int(4)
+    let out = chan int(4)
+    for n in [4, 7, 10, 11] { from &lt;- n }
+    close(from)
+    keep_even(from, out)
+    assert((&lt;-out) == Some(4) &amp;&amp; (&lt;-out) == Some(10), "4 and 10")
+    assert((&lt;-out) == None, "a closed channel after them")
+}
+
+@test fn the_pipeline_gives_the_even_numbers() -&gt; ()! {
+    assert(even_numbers(10)? == [2, 4, 6, 8, 10], f"{even_numbers(10)?}")
+    return Ok
+}
+
+@test fn a_pipeline_of_nothing_gives_nothing() -&gt; ()! {
+    assert(even_numbers(1)?.len() == 0, f"{even_numbers(1)?}")
+    return Ok
+}</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

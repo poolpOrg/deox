@@ -1,0 +1,7 @@
+/// checks_leap tests a function that should say whether a year is a
+/// leap year: a year that 4 divides, but not one that 100 divides,
+/// unless 400 divides it too. It returns true when the function passes
+/// every test you gave it, and false when it fails one.
+fn checks_leap(leap: fn(int) -> bool) -> bool {
+    return leap(2024) && !leap(2023) && !leap(2025) && !leap(1900) && leap(2000)
+}

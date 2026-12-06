@@ -1,0 +1,12 @@
+@test fn a_light_parcel_costs_the_base_price() => assert(cost(250) == 500, f"{cost(250)}")
+
+// The edge of a rule is where a mistake hides: test on it, and just past it.
+@test fn one_kilogram_is_still_the_base_price() => assert(cost(1000) == 500, f"{cost(1000)}")
+
+@test fn a_gram_more_begins_a_second_kilogram() => assert(cost(1001) == 700, f"{cost(1001)}")
+
+@test fn each_kilogram_begun_adds_200() {
+    assert(cost(2000) == 700, f"{cost(2000)}")
+    assert(cost(2001) == 900, f"{cost(2001)}")
+    assert(cost(5500) == 1500, f"{cost(5500)}")
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/12_tokens/tokens_test.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../playground.html">Playground</a>
+    <a href="../../../../security.html">Security</a>
+    <a href="../../../../performance.html">Performance</a>
+    <a href="../../../../targets.html">Targets</a>
+    <a href="../../../../compare.html">Compare</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › docs › course › code › 12_tokens › <b>tokens_test.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">fn kinds(text: string) -&gt; List[Kind] {
+    let mut out = [Kind][]
+    for t in tokens(text) or [Token][] { out.push(t.kind) }
+    return out
+}
+
+@test fn reads_a_number() =&gt; assert(kinds("42") == [Kind.Number(value: 42)], f"{kinds("42")}")
+
+@test fn reads_the_operators_and_the_parentheses() {
+    let want = [Kind.Plus, Kind.Minus, Kind.Times, Kind.Over, Kind.Open, Kind.Close]
+    assert(kinds("+-*/()") == want, f"{kinds("+-*/()")}")
+}
+
+@test fn reads_an_expression() {
+    let want = [
+        Kind.Number(value: 1),
+        Kind.Plus,
+        Kind.Number(value: 20),
+        Kind.Times,
+        Kind.Number(value: 3),
+    ]
+    assert(kinds("1+20*3") == want, f"{kinds("1+20*3")}")
+}
+
+@test fn leaves_the_spaces_out() {
+    assert(kinds(" 7  - 2 ") == kinds("7-2") &amp;&amp; kinds("7-2").len() == 3, f"{kinds(" 7  - 2 ")}")
+}
+
+@test fn says_where_each_piece_starts() {
+    let got = tokens("12 + (3)") or [Token][]
+    let mut places = [int][]
+    for t in got { places.push(t.at) }
+    assert(places == [0, 3, 5, 6, 7], f"{places}")
+}
+
+@test fn refuses_another_character_and_says_where() {
+    assert(tokens("2 x 3") == Err(CalcError.BadCharacter(at: 2)), "tokens of 2 x 3")
+    assert(tokens("1 + 2 = 3") == Err(CalcError.BadCharacter(at: 6)), "tokens of 1 + 2 = 3")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>

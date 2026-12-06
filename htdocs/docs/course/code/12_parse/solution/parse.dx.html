@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/12_parse/solution/parse.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../../index.html"><img src="../../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../../index.html#features">Features</a>
+    <a href="../../../../../personas.html">Who for</a>
+    <a href="../../../../../playground.html">Playground</a>
+    <a href="../../../../../security.html">Security</a>
+    <a href="../../../../../performance.html">Performance</a>
+    <a href="../../../../../targets.html">Targets</a>
+    <a href="../../../../../compare.html">Compare</a>
+    <a href="../../../../../docs/README.html">Docs</a>
+    <a href="../../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../../index.html">deox</a> › docs › course › code › 12_parse › solution › <b>parse.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">/// What a piece of an expression is.
+enum Kind {
+    Number(value: int)
+    Plus
+    Minus
+    Times
+    Over
+    Open
+    Close
+}
+
+/// A piece of an expression, and where it starts in the text.
+struct Token {
+    kind: Kind
+    at: int
+}
+
+/// What can go wrong, and where in the text.
+enum CalcError {
+    BadCharacter(at: int)
+    Expected(what: string, at: int)
+    DivideByZero(at: int)
+}
+
+/// tokens cuts a text into its pieces: numbers, the four operators and
+/// the two parentheses. Spaces separate pieces and are left out. Any
+/// other character is an error, with its place.
+fn tokens(text: string) -&gt; Result[List[Token], CalcError] {
+    let mut out = [Token][]
+    let mut i = 0
+    while i &lt; text.len() {
+        let c = text[i]
+        if c == ' ' {
+            i += 1
+            continue
+        }
+        if c &gt;= '0' &amp;&amp; c &lt;= '9' {
+            let start = i
+            let mut value = 0
+            while i &lt; text.len() &amp;&amp; text[i] &gt;= '0' &amp;&amp; text[i] &lt;= '9' {
+                value = value * 10 + (text[i] - '0') as int
+                i += 1
+            }
+            out.push(Token{ kind: Number(value: value), at: start })
+            continue
+        }
+        let kind = match c {
+            '+' =&gt; Kind.Plus
+            '-' =&gt; Kind.Minus
+            '*' =&gt; Kind.Times
+            '/' =&gt; Kind.Over
+            '(' =&gt; Kind.Open
+            ')' =&gt; Kind.Close
+            _   =&gt; return Err(BadCharacter(at: i))
+        }
+        out.push(Token{ kind: kind, at: i })
+        i += 1
+    }
+    return Ok(out)
+}
+
+/// One of the four operations.
+enum Op {
+    Add
+    Subtract
+    Multiply
+    Divide
+}
+
+/// An expression, as a tree: a number, or an operation on two smaller
+/// expressions. An operation keeps the place of its sign in the text,
+/// for the error it may give.
+enum Expr {
+    Literal(value: int)
+    Binary(op: Op, left: Expr, right: Expr, at: int)
+}
+
+/// sign returns the character an operation is written with.
+fn sign(op: Op) -&gt; string {
+    return match op {
+        Add      =&gt; "+"
+        Subtract =&gt; "-"
+        Multiply =&gt; "*"
+        Divide   =&gt; "/"
+    }
+}
+
+/// show writes an expression with every operation in parentheses, which
+/// shows the shape of its tree.
+fn show(e: Expr) -&gt; string {
+    return match e {
+        Literal(value)             =&gt; f"{value}"
+        Binary(op, left, right, _) =&gt; f"({show(left)} {sign(op)} {show(right)})"
+    }
+}
+
+/// A parser reads the tokens from left to right. next counts the ones it
+/// has read, and end is where the text ends.
+struct Parser {
+    tokens: List[Token]
+    next: int
+    end: int
+}
+
+/// peek returns the kind of the token the parser is at, and None when
+/// it has read them all.
+fn (p: Parser) peek() -&gt; Kind? {
+    if p.next &gt;= p.tokens.len() { return None }
+    return Some(p.tokens[p.next].kind)
+}
+
+/// here returns the place in the text of the token the parser is at.
+fn (p: Parser) here() -&gt; int {
+    if p.next &gt;= p.tokens.len() { return p.end }
+    return p.tokens[p.next].at
+}
+
+/// parse turns a text into the tree of its expression.
+fn parse(text: string) -&gt; Result[Expr, CalcError] {
+    let mut p = Parser{ tokens: tokens(text)?, next: 0, end: text.len() }
+    let e = p.expression()?
+    if p.next &lt; p.tokens.len() { return Err(Expected(what: "an operator", at: p.here())) }
+    return Ok(e)
+}
+
+/// factor reads a number, or an expression in parentheses.
+fn (p: mut Parser) factor() -&gt; Result[Expr, CalcError] {
+    match p.peek() {
+        Some(Number(value)) =&gt; {
+            p.next += 1
+            return Ok(Literal(value: value))
+        }
+        Some(Open)          =&gt; {
+            p.next += 1
+            let inside = p.expression()?
+            if p.peek() != Some(Kind.Close) { return Err(Expected(what: ")", at: p.here())) }
+            p.next += 1
+            return Ok(inside)
+        }
+        _                   =&gt; return Err(Expected(what: "a number or (", at: p.here()))
+    }
+}
+
+/// term reads factors joined by * and /, from left to right.
+fn (p: mut Parser) term() -&gt; Result[Expr, CalcError] {
+    let mut left = p.factor()?
+    loop {
+        let at = p.here()
+        let op = match p.peek() {
+            Some(Times) =&gt; Op.Multiply
+            Some(Over)  =&gt; Op.Divide
+            _           =&gt; return Ok(left)
+        }
+        p.next += 1
+        left = Binary(op: op, left: left, right: p.factor()?, at: at)
+    }
+}
+
+/// expression reads terms joined by + and -, from left to right.
+fn (p: mut Parser) expression() -&gt; Result[Expr, CalcError] {
+    let mut left = p.term()?
+    loop {
+        let at = p.here()
+        let op = match p.peek() {
+            Some(Plus)  =&gt; Op.Add
+            Some(Minus) =&gt; Op.Subtract
+            _           =&gt; return Ok(left)
+        }
+        p.next += 1
+        left = Binary(op: op, left: left, right: p.term()?, at: at)
+    }
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../../main.js" defer></script>
+</body>
+</html>

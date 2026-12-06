@@ -71,9 +71,13 @@ that passed and the tests there are.</p>
 <li><a href="06-enums-and-match.html">Enums and match</a></li>
 <li><a href="07-errors.html">Errors</a></li>
 <li><a href="08-ownership.html">Ownership: who may change what</a></li>
+<li><a href="09-interfaces-and-generics.html">Interfaces and generics</a></li>
+<li><a href="10-tests.html">Tests: writing your own</a></li>
+<li><a href="11-tasks-and-channels.html">Tasks and channels</a></li>
+<li><a href="12-a-calculator.html">The project: a calculator</a></li>
 </ol>
-<p>The plan has twelve chapters, ending with an expression calculator;
-the rest come in later steps of docs/course.md.</p>
+<p>Forty-five exercises in all. The last three build one program, an
+expression calculator.</p>
 <h2 id="teachers-notes"><a href="#teachers-notes">Teacher's notes</a></h2>
 <h3 id="chapter-1-values-functions-and-printing"><a href="#chapter-1-values-functions-and-printing">Chapter 1: values, functions and printing</a></h3>
 <p><strong>What it is for.</strong> A function as a value in and a value out, and the
@@ -235,6 +239,123 @@ fn main() {
 1 error(s)</pre>
 <p><strong>For discussion.</strong> <code>add_title</code> and <code>titled</code> do the same work. Which
 would you rather call from a program of ten thousand lines, and why?</p>
+<h3 id="chapter-9-interfaces-and-generics"><a href="#chapter-9-interfaces-and-generics">Chapter 9: interfaces and generics</a></h3>
+<p><strong>What it is for.</strong> One function for many types: by what a type can
+do, an interface, and by leaving the type open, a generic. Two
+sessions of about an hour.</p>
+<p><strong>What students meet.</strong> A type that lacks a method of the interface
+is refused where it is used as one, and the message names the method:</p>
+<pre class="code" data-lang="dx">interface Shape {
+    fn area() -&gt; int
+}
+
+struct Square {
+    side: int
+}
+
+fn (s: Square) area() -&gt; int =&gt; s.side * s.side
+
+struct Circle {
+    radius: int
+}
+
+fn describe[T: Shape](s: T) -&gt; string =&gt; f"area {s.area()}"
+
+fn main() {
+    println(describe(Square{ side: 3 }))
+    println(describe(Circle{ radius: 2 }))
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/09_not_a_shape.dx">See the error in the playground</a></p>
+<pre class="code">code/09_not_a_shape.dx:19:21: Circle does not satisfy Shape: it has no method area
+1 error(s)</pre>
+<p>A student who returns a value of type <code>T</code> from a generic function, or
+keeps one in a <code>let mut</code>, is told to copy it and to ask for
+<code>copyable</code>, as <code>largest</code> does in the worked example.</p>
+<p><strong>For discussion.</strong> <code>position</code> needs <code>==</code> and <code>largest_at</code> needs <code>&lt;</code>.
+What would a function that sorts a list need, and one that removes its
+repeats?</p>
+<h3 id="chapter-10-tests"><a href="#chapter-10-tests">Chapter 10: tests</a></h3>
+<p><strong>What it is for.</strong> Choosing test cases: the ordinary one, the edge of
+each rule, zero and nothing, and the case that tells two mistakes
+apart. One session of an hour and a half.</p>
+<p><strong>What students meet.</strong> <code>assert</code> wants a condition, a <code>bool</code>, and a
+value alone is not one:</p>
+<pre class="code" data-lang="dx">fn double(n: int) -&gt; int =&gt; n * 2
+
+@test fn doubles() =&gt; assert(double(4), "double(4)")
+
+fn main() =&gt; println(f"{double(4)}")</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/10_not_a_bool.dx">See the error in the playground</a></p>
+<pre class="code">code/10_not_a_bool.dx:3:36: cannot use a value of type int as bool in argument cond of assert
+1 error(s)</pre>
+<p>They also write a checker with one comparison and are surprised that
+four wrong functions pass it; the names of the failing tests say
+which.</p>
+<p><strong>For discussion.</strong> Your checker for <code>abs</code> passes the right function
+and refuses four wrong ones. Does that prove the function right? What
+would?</p>
+<h3 id="chapter-11-tasks-and-channels"><a href="#chapter-11-tasks-and-channels">Chapter 11: tasks and channels</a></h3>
+<p><strong>What it is for.</strong> Work done at the same time, and values passed
+between the workers. Two sessions of about an hour.</p>
+<p><strong>What students meet.</strong> Tasks may not change the same list at once.
+The compiler refuses it before the program runs, where another
+language would give a wrong answer now and then:</p>
+<pre class="code" data-lang="dx">import "task"
+
+fn main() {
+    let mut squares = [int][]
+    with s = task.scope() {
+        for n in 1..=3 {
+            s.start(fn() {
+                squares.push(n * n)
+                return Ok
+            })
+        }
+        s.wait() or panic("a task failed")
+    }
+    println(f"{squares}")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/11_shared_list.dx">See the error in the playground</a></p>
+<pre class="code">code/11_shared_list.dx:8:17: this task changes squares and is started in a loop, so several would change it at once; collect the parts through handles instead
+1 error(s)</pre>
+<p>In this course the way to collect the parts is a channel, as <code>total</code>
+does. They also forget <code>close</code>, and the program waits for ever on a
+channel nobody will send on: have them say which loop is waiting.</p>
+<p><strong>For discussion.</strong> Two cooks take from one channel of orders. What
+can you say about the order the dishes come out in, and what can you
+not?</p>
+<h3 id="chapter-12-the-project"><a href="#chapter-12-the-project">Chapter 12: the project</a></h3>
+<p><strong>What it is for.</strong> A program in parts, each tested alone, each built
+on the one before; a recursive type; errors that carry their place.
+Three sessions, one for each exercise, and the second is the hard one.</p>
+<p><strong>What students meet.</strong> <code>?</code> passes an error to the caller, so the
+caller's result must be able to hold one:</p>
+<pre class="code" data-lang="dx">import "strings"
+
+enum CalcError {
+    NotANumber(text: string)
+}
+
+fn number(text: string) -&gt; Result[int, CalcError] {
+    let n = strings.parse_int(text) or return Err(NotANumber(text: text))
+    return Ok(n)
+}
+
+fn double(text: string) -&gt; int {
+    let n = number(text)?
+    return n * 2
+}
+
+fn main() =&gt; println(f"{double("21")}")</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/12_question_mark.dx">See the error in the playground</a></p>
+<pre class="code">code/12_question_mark.dx:13:25: ? on a Result needs the enclosing function to return a Result; it returns int
+1 error(s)</pre>
+<p>In <code>term</code> and <code>expression</code> they join the new factor on the wrong
+side, and <code>10 - 4 - 3</code> comes out as 9: the test on grouping from the
+left names it.</p>
+<p><strong>For discussion.</strong> The calculator does not read <code>-3</code> or <code>2 ^ 10</code>.
+Which of the three steps would each change, and which tests would you
+write first?</p>
 </main>
 </div>
 

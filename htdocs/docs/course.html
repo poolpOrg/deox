@@ -34,10 +34,11 @@
 <nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>course.md</b></nav>
 <main>
 <h1 id="a-course-with-graded-exercises-a-design-sketch"><a href="#a-course-with-graded-exercises-a-design-sketch">A course with graded exercises: a design sketch</a></h1>
-<p>Status: being built. Steps 1 to 4 are done: docs/course/ holds the
-course's README and chapter 1 with two exercises, which
-internal/tutorial checks, <code>deox web -test</code> runs a package's tests
-in a page, and the playground opens an exercise and runs its tests.
+<p>Status: being built. Steps 1 to 5 are done: docs/course/ holds the
+course's README and its twelve chapters with forty-five exercises,
+which internal/tutorial checks, <code>deox web -test</code> runs a package's
+tests in a page, and the playground opens an exercise and runs its
+tests. Steps 6 and 7 are left: grading a class, and the site's line.
 The page finds out what a teacher needs in order to hand
 out a deox course: chapters to read, exercises whose tests a student
 runs with <code>deox test</code>, each opening in the playground, all of it kept
@@ -298,6 +299,17 @@ and <code>T?</code> for an answer that may be absent; the boxed <code>T!</code> 
 to the tutorial. Chapter 8 is who may change what: a borrow, a
 <code>mut</code> parameter with its <code>&amp;</code>, and a copy; resources and moves are
 left to the tutorial.</p>
+<p><em>Chapters 9 to 12 are done,</em> the third, and the step with them:
+interfaces and generics, tests, tasks and channels, and the
+project, fifteen exercises more and forty-five in all. Chapter 10's
+exercises have the student write a checker, a function that is
+handed an implementation and says whether it works, which the
+grader runs against one that is right and several that are wrong.
+The project is three exercises, the tokens, the tree and the value,
+each starter holding the answers of the ones before it. Its tree
+has one case for the four operations, <code>Binary(op, left, right,
+at)</code>: with a case for each, the compiler's code generator did not
+end when this was written.</p>
 </li>
 </ol>
 <ol>

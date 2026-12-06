@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/10_larger/larger_test.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../playground.html">Playground</a>
+    <a href="../../../../security.html">Security</a>
+    <a href="../../../../performance.html">Performance</a>
+    <a href="../../../../targets.html">Targets</a>
+    <a href="../../../../compare.html">Compare</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › docs › course › code › 10_larger › <b>larger_test.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">fn right(a: int, b: int) -&gt; int =&gt; if a &gt; b { a } else { b }
+fn the_first(a: int, b: int) -&gt; int =&gt; a
+fn the_second(a: int, b: int) -&gt; int =&gt; b
+fn the_smaller(a: int, b: int) -&gt; int =&gt; if a &lt; b { a } else { b }
+fn zero_when_equal(a: int, b: int) -&gt; int =&gt; if a == b { 0 } else { right(a, b) }
+fn wrong_below_zero(a: int, b: int) -&gt; int {
+    return if a &lt; 0 &amp;&amp; b &lt; 0 { the_smaller(a, b) } else { right(a, b) }
+}
+
+@test fn accepts_the_right_one() =&gt; assert(checks_larger(right), "the right function was refused")
+
+@test fn catches_one_that_returns_its_first() {
+    assert(!checks_larger(the_first), "larger(a, b) = a was accepted")
+}
+
+@test fn catches_one_that_returns_its_second() {
+    assert(!checks_larger(the_second), "larger(a, b) = b was accepted")
+}
+
+@test fn catches_one_that_returns_the_smaller() {
+    assert(!checks_larger(the_smaller), "the smaller was accepted")
+}
+
+@test fn catches_one_that_is_wrong_for_equal_numbers() {
+    assert(!checks_larger(zero_when_equal), "larger(4, 4) = 0 was accepted")
+}
+
+@test fn catches_one_that_is_wrong_below_zero() {
+    assert(!checks_larger(wrong_below_zero), "larger(-2, -9) = -9 was accepted")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>

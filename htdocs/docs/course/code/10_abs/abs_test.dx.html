@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docs/course/code/10_abs/abs_test.dx · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../../../index.html"><img src="../../../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../../../index.html#features">Features</a>
+    <a href="../../../../personas.html">Who for</a>
+    <a href="../../../../playground.html">Playground</a>
+    <a href="../../../../security.html">Security</a>
+    <a href="../../../../performance.html">Performance</a>
+    <a href="../../../../targets.html">Targets</a>
+    <a href="../../../../compare.html">Compare</a>
+    <a href="../../../../docs/README.html">Docs</a>
+    <a href="../../../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../../../index.html">deox</a> › docs › course › code › 10_abs › <b>abs_test.dx</b></nav>
+<main>
+<pre class="code source" data-lang="dx">// The right function, and four that are wrong, each in its own way.
+fn right(n: int) -&gt; int =&gt; if n &lt; 0 { -n } else { n }
+fn unchanged(n: int) -&gt; int =&gt; n
+fn negated(n: int) -&gt; int =&gt; -n
+fn one_for_zero(n: int) -&gt; int =&gt; if n == 0 { 1 } else { right(n) }
+fn wrong_past_a_hundred(n: int) -&gt; int =&gt; if n &gt; 100 || n &lt; -100 { n } else { right(n) }
+
+@test fn accepts_the_right_one() =&gt; assert(checks_abs(right), "the right function was refused")
+
+@test fn catches_one_that_changes_nothing() =&gt; assert(!checks_abs(unchanged), "abs(n) = n was accepted")
+
+@test fn catches_one_that_always_negates() =&gt; assert(!checks_abs(negated), "abs(n) = -n was accepted")
+
+@test fn catches_one_that_is_wrong_for_zero() {
+    assert(!checks_abs(one_for_zero), "abs(0) = 1 was accepted")
+}
+
+@test fn catches_one_that_is_wrong_for_large_numbers() {
+    assert(!checks_abs(wrong_past_a_hundred), "abs(-500) = -500 was accepted")
+}
+</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../../../main.js" defer></script>
+</body>
+</html>

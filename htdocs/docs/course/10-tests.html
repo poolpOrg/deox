@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10. Tests: writing your own · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../../index.html"><img src="../../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../../index.html#features">Features</a>
+    <a href="../../personas.html">Who for</a>
+    <a href="../../playground.html">Playground</a>
+    <a href="../../security.html">Security</a>
+    <a href="../../performance.html">Performance</a>
+    <a href="../../targets.html">Targets</a>
+    <a href="../../compare.html">Compare</a>
+    <a href="../../docs/README.html" aria-current="page">Docs</a>
+    <a href="../../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../../index.html">deox</a> › docs › course › <b>10-tests.md</b></nav>
+<main>
+<h1 id="10-tests-writing-your-own"><a href="#10-tests-writing-your-own">10. Tests: writing your own</a></h1>
+<p>Until now the tests were given. A programmer writes them: a test is
+how you say what a function should do, precisely enough for a machine
+to check it, today and after every change. This chapter is about
+choosing what to test. The tutorial's chapter
+<a href="../tutorial/12-modules-and-tools.html">12</a> tells the full story.</p>
+<h2 id="a-worked-example"><a href="#a-worked-example">A worked example</a></h2>
+<p>A package is a directory. Here it holds one function:</p>
+<pre class="code" data-lang="dx">/// cost returns what a parcel costs to send, in cents: 500 up to one
+/// kilogram, and 200 more for each kilogram begun after the first.
+fn cost(grams: int) -&gt; int {
+    if grams &lt;= 1000 { return 500 }
+    let extra = (grams - 1000 + 999) / 1000
+    return 500 + 200 * extra
+}</pre>
+<p>and its tests, in a file whose name ends in <code>_test.dx</code>:</p>
+<pre class="code" data-lang="dx">@test fn a_light_parcel_costs_the_base_price() =&gt; assert(cost(250) == 500, f"{cost(250)}")
+
+// The edge of a rule is where a mistake hides: test on it, and just past it.
+@test fn one_kilogram_is_still_the_base_price() =&gt; assert(cost(1000) == 500, f"{cost(1000)}")
+
+@test fn a_gram_more_begins_a_second_kilogram() =&gt; assert(cost(1001) == 700, f"{cost(1001)}")
+
+@test fn each_kilogram_begun_adds_200() {
+    assert(cost(2000) == 700, f"{cost(2000)}")
+    assert(cost(2001) == 900, f"{cost(2001)}")
+    assert(cost(5500) == 1500, f"{cost(5500)}")
+}</pre>
+<ul>
+<li>A test is a function marked <code>@test</code>. It takes nothing, and it
+passes unless it stops the program.</li>
+<li><code>assert(condition, message)</code> stops the program with the message when
+the condition does not hold. The message is where to put what the
+function really returned.</li>
+<li>A test's name says what it checks. When it fails, the name is the
+first thing you read.</li>
+<li>
+<p>The rule changes at 1000 grams, so the tests are at 1000 and at</p>
+<ol>
+<li>A mistake in a rule is most often at its edge: <code>&lt;</code> written for
+<code>&lt;=</code>, a count that is one short.</li>
+</ol>
+</li>
+<li><code>deox test .</code> runs every test of the package, each in a process of
+its own, and prints a line for each:</li>
+</ul>
+<pre class="code">ok   a_light_parcel_costs_the_base_price (1ms)
+ok   one_kilogram_is_still_the_base_price (1ms)
+ok   a_gram_more_begins_a_second_kilogram (1ms)
+ok   each_kilogram_begun_adds_200 (1ms)
+ok: 4 passed</pre>
+<h2 id="exercises"><a href="#exercises">Exercises</a></h2>
+<p>In these exercises you write the tests, and the exercise's tests
+grade yours. You write a function that is handed another function and
+says whether it works: <code>checks_abs(abs)</code> calls <code>abs</code> with the numbers
+you choose and compares what it returns with what it should. It
+returns <code>true</code> when every comparison holds.</p>
+<p>The grader hands your checker a function that is right, which it must
+accept, and several that are wrong, each in a different way, which it
+must refuse. A checker that tries one number will accept most of the
+wrong ones.</p>
+<h3 id="exercise-1-abs"><a href="#exercise-1-abs">Exercise 1: abs</a></h3>
+<p>Write <code>checks_abs</code>. Think of the kinds of number there are for this
+function: above zero, below zero, zero itself, small and large.</p>
+<pre class="code" data-lang="dx">/// checks_abs tests a function that should return the absolute value of
+/// a number: the number itself when it is zero or more, and the number
+/// without its minus sign otherwise. It returns true when the function
+/// passes every test you gave it, and false when it fails one.
+fn checks_abs(abs: fn(int) -&gt; int) -&gt; bool {
+    panic("todo: checks_abs")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/10_abs/abs.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">// The right function, and four that are wrong, each in its own way.
+fn right(n: int) -&gt; int =&gt; if n &lt; 0 { -n } else { n }
+fn unchanged(n: int) -&gt; int =&gt; n
+fn negated(n: int) -&gt; int =&gt; -n
+fn one_for_zero(n: int) -&gt; int =&gt; if n == 0 { 1 } else { right(n) }
+fn wrong_past_a_hundred(n: int) -&gt; int =&gt; if n &gt; 100 || n &lt; -100 { n } else { right(n) }
+
+@test fn accepts_the_right_one() =&gt; assert(checks_abs(right), "the right function was refused")
+
+@test fn catches_one_that_changes_nothing() =&gt; assert(!checks_abs(unchanged), "abs(n) = n was accepted")
+
+@test fn catches_one_that_always_negates() =&gt; assert(!checks_abs(negated), "abs(n) = -n was accepted")
+
+@test fn catches_one_that_is_wrong_for_zero() {
+    assert(!checks_abs(one_for_zero), "abs(0) = 1 was accepted")
+}
+
+@test fn catches_one_that_is_wrong_for_large_numbers() {
+    assert(!checks_abs(wrong_past_a_hundred), "abs(-500) = -500 was accepted")
+}</pre>
+<h3 id="exercise-2-larger"><a href="#exercise-2-larger">Exercise 2: larger</a></h3>
+<p>Write <code>checks_larger</code>. The function under test takes two numbers, so
+the order you give them in is part of each test.</p>
+<pre class="code" data-lang="dx">/// checks_larger tests a function that should return the larger of two
+/// numbers, and either one when they are equal. It returns true when
+/// the function passes every test you gave it, and false when it fails
+/// one.
+fn checks_larger(larger: fn(int, int) -&gt; int) -&gt; bool {
+    panic("todo: checks_larger")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/10_larger/larger.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">fn right(a: int, b: int) -&gt; int =&gt; if a &gt; b { a } else { b }
+fn the_first(a: int, b: int) -&gt; int =&gt; a
+fn the_second(a: int, b: int) -&gt; int =&gt; b
+fn the_smaller(a: int, b: int) -&gt; int =&gt; if a &lt; b { a } else { b }
+fn zero_when_equal(a: int, b: int) -&gt; int =&gt; if a == b { 0 } else { right(a, b) }
+fn wrong_below_zero(a: int, b: int) -&gt; int {
+    return if a &lt; 0 &amp;&amp; b &lt; 0 { the_smaller(a, b) } else { right(a, b) }
+}
+
+@test fn accepts_the_right_one() =&gt; assert(checks_larger(right), "the right function was refused")
+
+@test fn catches_one_that_returns_its_first() {
+    assert(!checks_larger(the_first), "larger(a, b) = a was accepted")
+}
+
+@test fn catches_one_that_returns_its_second() {
+    assert(!checks_larger(the_second), "larger(a, b) = b was accepted")
+}
+
+@test fn catches_one_that_returns_the_smaller() {
+    assert(!checks_larger(the_smaller), "the smaller was accepted")
+}
+
+@test fn catches_one_that_is_wrong_for_equal_numbers() {
+    assert(!checks_larger(zero_when_equal), "larger(4, 4) = 0 was accepted")
+}
+
+@test fn catches_one_that_is_wrong_below_zero() {
+    assert(!checks_larger(wrong_below_zero), "larger(-2, -9) = -9 was accepted")
+}</pre>
+<h3 id="exercise-3-leap"><a href="#exercise-3-leap">Exercise 3: leap</a></h3>
+<p>Write <code>checks_leap</code>. The rule has three parts, and each part has
+years that tell a right function from one that forgot it: 2024, 1900
+and 2000 are not chosen at random.</p>
+<pre class="code" data-lang="dx">/// checks_leap tests a function that should say whether a year is a
+/// leap year: a year that 4 divides, but not one that 100 divides,
+/// unless 400 divides it too. It returns true when the function passes
+/// every test you gave it, and false when it fails one.
+fn checks_leap(leap: fn(int) -&gt; bool) -&gt; bool {
+    panic("todo: checks_leap")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/10_leap/leap.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">fn right(year: int) -&gt; bool =&gt; year % 4 == 0 &amp;&amp; (year % 100 != 0 || year % 400 == 0)
+fn every_four_years(year: int) -&gt; bool =&gt; year % 4 == 0
+fn never_a_century(year: int) -&gt; bool =&gt; year % 4 == 0 &amp;&amp; year % 100 != 0
+fn never(year: int) -&gt; bool =&gt; false
+fn always(year: int) -&gt; bool =&gt; true
+fn the_year_after(year: int) -&gt; bool =&gt; right(year - 1)
+
+@test fn accepts_the_right_one() =&gt; assert(checks_leap(right), "the right function was refused")
+
+@test fn catches_every_four_years() {
+    assert(!checks_leap(every_four_years), "1900 as a leap year was accepted")
+}
+
+@test fn catches_never_a_century() {
+    assert(!checks_leap(never_a_century), "2000 as no leap year was accepted")
+}
+
+@test fn catches_never_and_always() {
+    assert(!checks_leap(never), "no leap years at all was accepted")
+    assert(!checks_leap(always), "every year a leap year was accepted")
+}
+
+@test fn catches_one_that_is_a_year_late() {
+    assert(!checks_leap(the_year_after), "2025 as a leap year was accepted")
+}</pre>
+<h3 id="exercise-4-reverse"><a href="#exercise-4-reverse">Exercise 4: reverse</a></h3>
+<p>Write <code>checks_reverse</code>. Some strings are poor tests here: one that
+reads the same both ways cannot tell a function that reverses from one
+that does nothing.</p>
+<pre class="code" data-lang="dx">/// checks_reverse tests a function that should return a string written
+/// backwards: "abc" gives "cba". It returns true when the function
+/// passes every test you gave it, and false when it fails one.
+fn checks_reverse(reverse: fn(string) -&gt; string) -&gt; bool {
+    panic("todo: checks_reverse")
+}</pre>
+<p class="actions run"><a class="btn btn-small" href="../../playground.html?example=docs/course/code/10_reverse/reverse.dx">Do this exercise in the playground</a></p>
+<p>The tests:</p>
+<pre class="code" data-lang="dx">import "strings"
+
+fn right(s: string) -&gt; string =&gt; strings.reverse(s)
+fn unchanged(s: string) -&gt; string =&gt; f"{s}"
+fn nothing(s: string) -&gt; string =&gt; ""
+fn without_the_last(s: string) -&gt; string {
+    return if s.len() == 0 { "" } else { strings.reverse(s[..s.len() - 1]) }
+}
+fn two_swapped(s: string) -&gt; string {
+    if s.len() &lt; 2 { return s }
+    return strings.reverse(s[..2]) + s[2..]
+}
+
+@test fn accepts_the_right_one() =&gt; assert(checks_reverse(right), "the right function was refused")
+
+// A word that reads the same both ways cannot catch this one.
+@test fn catches_one_that_changes_nothing() {
+    assert(!checks_reverse(unchanged), "reverse(s) = s was accepted")
+}
+
+@test fn catches_one_that_returns_nothing() {
+    assert(!checks_reverse(nothing), "reverse(s) = \"\" was accepted")
+}
+
+@test fn catches_one_that_loses_a_letter() {
+    assert(!checks_reverse(without_the_last), "a reverse that drops the last letter was accepted")
+}
+
+@test fn catches_one_that_swaps_only_two() {
+    assert(!checks_reverse(two_swapped), "a reverse of the first two letters alone was accepted")
+}</pre>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deox · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../../main.js" defer></script>
+</body>
+</html>

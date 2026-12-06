@@ -1,0 +1,12 @@
+import "task"
+
+/// sum adds up the numbers of a list.
+fn sum(xs: []int) -> int {
+    panic("todo: sum")
+}
+
+/// total adds up the numbers of every list of parts, each list summed
+/// by a task of its own, which sends its sum on a channel.
+fn total(parts: []List[int]) -> int! {
+    panic("todo: total")
+}

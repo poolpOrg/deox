@@ -1,0 +1,28 @@
+import "task"
+
+@test fn count_sends_and_closes() {
+    let ch = chan int(3)
+    count(3, ch)
+    assert((<-ch) == Some(1) && (<-ch) == Some(2) && (<-ch) == Some(3), "1, 2 and 3")
+    assert((<-ch) == None, "a closed channel after them")
+}
+
+@test fn keep_even_passes_the_even_ones_and_closes() {
+    let from = chan int(4)
+    let out = chan int(4)
+    for n in [4, 7, 10, 11] { from <- n }
+    close(from)
+    keep_even(from, out)
+    assert((<-out) == Some(4) && (<-out) == Some(10), "4 and 10")
+    assert((<-out) == None, "a closed channel after them")
+}
+
+@test fn the_pipeline_gives_the_even_numbers() -> ()! {
+    assert(even_numbers(10)? == [2, 4, 6, 8, 10], f"{even_numbers(10)?}")
+    return Ok
+}
+
+@test fn a_pipeline_of_nothing_gives_nothing() -> ()! {
+    assert(even_numbers(1)?.len() == 0, f"{even_numbers(1)?}")
+    return Ok
+}
