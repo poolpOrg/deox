@@ -1,9 +1,10 @@
 # Inline assembly: a design sketch
 
-Status: built for the 64-bit CPUs, and planned for the 32-bit ones.
-Steps 1 to 5 of "How it would be built" are done, and their *Done*
-paragraphs say what was built and how it is tested. Steps 6 to 10
-bring inline assembly to `linux/386`, `linux/arm`, `none/arm` and
+Status: built for the 64-bit CPUs, and being built for the 32-bit ones.
+Steps 1 to 6 of "How it would be built" are done, and their *Done*
+paragraphs say what was built and how it is tested: the checker takes
+the 32-bit CPUs' blocks, and both backends refuse them until steps 7
+to 9 compile them. Steps 7 to 10 bring inline assembly to `linux/386`, `linux/arm`, `none/arm` and
 `none/riscv32` under both backends, as "Decided for the 32-bit CPUs"
 says. The open questions at the end are not part of any step. It was
 written to find out whether deoxlang can let unsafe code write a few
@@ -283,7 +284,8 @@ error: this asm is built for wasi/wasm32, which has no inline assembly:
        move the function into a file whose name ends in _amd64.dx or
        _arm64.dx and give wasi/wasm32 one without asm
 error: wasm32 is not an asm architecture: WebAssembly has no registers
-       to name; the blocks are amd64, arm64 and riscv64
+       to name; the blocks are amd64, arm64, riscv64, 386, arm and
+       riscv32
 error: amd64 has no register "eax" to name: name the whole register,
        "rax", and give the operand a type as wide as the part meant
 error: "rsp" is the stack pointer, which the block may push to and pop
@@ -293,6 +295,15 @@ error: "rbx" is the base pointer that LLVM keeps in a function that
        around the instruction that writes it: tmp = out(reg) v, then
        "mov {tmp}, rbx", "cpuid", "xchg {tmp}, rbx"
 error: a u128 is two registers: pass x as u64 and (x >> 64) as u64
+error: an int is 64 bits, and a register of 386 is 32: pass it as two
+       u32 halves, x as u32 and (x >> 32) as u32, and join an output's
+       after the block; int is 64 bits on every target, so a block
+       written for amd64 passes it in one register where a 386 block
+       needs two
+error: dreg: the floating-point unit of the Cortex-M4 (none/arm) is
+       single-precision, with no d registers; use sreg for an f32, or
+       pass an f64's bits in two u32 halves
+error: "ip" is another name of arm's "r12": name it "r12"
 error: an asm output is a mutable local or its field; write the output
        to a local and store it after the block, *p = v
 error: {count} is not an operand of this block; name one, count =
@@ -591,6 +602,46 @@ The steps:
    and `none/riscv32`, and that a target with no block of its own
    still gets the error that says what to add; the formatter's golden
    pair and the tree-sitter corpus take the new block names.
+
+   *Done.* internal/checker/asm.go has three more tables:
+   - **`386`:** `eax`, `ecx`, `edx` and `edi`, `xmm0` to `xmm7`
+     under `xmm_reg`, and the modifiers `l`, `h`, `x` and `e`.
+     `esp`, `ebp`, `eip`, `esi` and `ebx` are refused, the last two
+     with what to write instead. A 64-bit name, `rax`, is told the
+     32-bit ones.
+   - **`arm`:** `r0` to `r12` but for `r6`, `r7` and `r9`, `lr` as
+     an output or a clobber only, `s0` to `s31` under `sreg` for an
+     `f32` and `d0` to `d15` under `dreg` for an `f64`. Another name
+     of a register, `ip` or `fp` or `r13`, is refused with its own.
+     The float classes and registers depend on the target's core
+     (decision 6): both on `linux/arm`, `sreg` alone on the M4 and
+     the M33, none on the M0+. A target that is not an Arm takes
+     both, since the block is not its own.
+   - **`riscv32`:** `riscv64`'s registers at 32 bits, and no float
+     class or register, with why.
+
+   A register of the three holds 32 bits: a 64-bit integer, a
+   `@bits` struct over one or a `u128` is refused with the halves to
+   pass instead, and an `int`'s error says that a block written for
+   amd64 passes it whole. The parser takes `386` as a block's name.
+   The lowering that both backends share refuses a 32-bit target's
+   block with the step that compiles it, 7, 8 or 9.
+
+   Tested by:
+   - err/asm.dx's `thirty_two_bits`, with each new error;
+   - ok/asm.dx, whose every statement has the three new blocks,
+     with its `u64` values in two halves and a new `word()` that six
+     blocks assign;
+   - `TestAsmTargets`, which checks ok/asm.dx for `linux/386`,
+     `linux/arm`, `none/arm`, `none-cortexm33/arm`,
+     `none-cortexm0p/arm` and `none/riscv32`, and the error that
+     says what to add on three of them;
+   - `TestAsmArmFloat`, the float classes and registers on each
+     Arm core;
+   - `TestAsm32Refused`, both backends' refusal for each 32-bit
+     target;
+   - the formatter's golden pair and the tree-sitter corpus, with
+     the new block names.
 7. **`linux/386`, both backends.** The lowering takes the `386` block
    as it takes the `amd64` one: Intel syntax (`-masm=intel` on the
    unit, `inteldialect` in the IR), the flags clobbered as on amd64,

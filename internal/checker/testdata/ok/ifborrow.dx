@@ -5,8 +5,8 @@ enum Node {
     Text(string)
     If(then: List[Node], otherwise: List[Node])
 }
-fn count(nodes: List[Node]) -> size {
-    let mut n: size = 0
+fn count(nodes: List[Node]) -> int {
+    let mut n: int = 0
     for node in nodes {
         match node {
             Text(_)             => { n += 1 }

@@ -20,7 +20,7 @@ struct Lcg {
     s: u64
 }
 
-fn lcg(n: size, kind: u64) -> Lcg {
+fn lcg(n: int, kind: u64) -> Lcg {
     return Lcg{ s: u64.wrapping_add(u64.wrapping_mul(n as u64, 4), kind) }
 }
 
@@ -29,7 +29,7 @@ fn (g: mut Lcg) next() -> f64 {
     return (g.s >> 11) as f64 / 4503599627370496.0 - 1.0
 }
 
-fn complexes(n: size, kind: u64) -> List[complex.Complex[f64]] {
+fn complexes(n: int, kind: u64) -> List[complex.Complex[f64]] {
     let mut g = lcg(n, kind)
     let mut out = List[complex.Complex[f64]].with_capacity(n)
     for _ in 0..n {
@@ -39,7 +39,7 @@ fn complexes(n: size, kind: u64) -> List[complex.Complex[f64]] {
     return out
 }
 
-fn reals(n: size, kind: u64) -> List[f64] {
+fn reals(n: int, kind: u64) -> List[f64] {
     let mut g = lcg(n, kind)
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(g.next()) }
@@ -53,8 +53,8 @@ fn number(s: string) -> f64 {
     }
 }
 
-fn int_of(s: string) -> size {
-    return number(s) as size
+fn int_of(s: string) -> int {
+    return number(s) as int
 }
 
 fn norm2(xs: []complex.Complex[f64]) -> f64 {
@@ -69,7 +69,7 @@ fn rms_real(xs: []f64) -> f64 {
     return math.sqrt(s / xs.len() as f64)
 }
 
-fn logn(n: size) -> f64 {
+fn logn(n: int) -> f64 {
     return math.fmax(1.0, math.log2(n as f64))
 }
 
@@ -88,7 +88,7 @@ let eps32 = 5.960464477539063e-08
 let bound_radix = 3.0
 let bound_bluestein = 3.0
 
-fn bound(n: size) -> f64 {
+fn bound(n: int) -> f64 {
     return if Plan[f64].new(n).blue { bound_bluestein } else { bound_radix }
 }
 
@@ -111,7 +111,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         let ys = forward(xs[..])
         let scale = eps64 * norm2(xs[..]) * logn(n)
         let mut worst = 0.0
-        let mut i: size = 2
+        let mut i: int = 2
         while i < w.len() {
             let k = int_of(w[i])
             let want = complex.of(number(w[i + 1]), number(w[i + 2]))
@@ -136,7 +136,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         assert(ys.len() == n / 2 + 1, f"rfft of {n}: {ys.len()} bins")
         let scale = eps64 * rms_real(xs[..]) * math.sqrt(n as f64) * logn(n)
         let mut worst = 0.0
-        let mut i: size = 2
+        let mut i: int = 2
         while i < w.len() {
             let k = int_of(w[i])
             let want = complex.of(number(w[i + 1]), number(w[i + 2]))
@@ -159,7 +159,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         assert(xs.len() == n, f"irfft to {n}: {xs.len()} values")
         let scale = eps64 * rms_real(xs[..]) * logn(n)
         let mut worst = 0.0
-        let mut i: size = 2
+        let mut i: int = 2
         while i < w.len() {
             let j = int_of(w[i])
             worst = math.fmax(worst, math.abs(xs[j] - number(w[i + 1])) / scale)
@@ -179,7 +179,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
             let d = number(w[2])
             let fs = if kind == "f" { freqs(n, d) } else { real_freqs(n, d) }
             assert(fs.len() == (if kind == "f" { n } else { n / 2 + 1 }), f"{kind} {n}: {fs.len()} frequencies")
-            let mut i: size = 3
+            let mut i: int = 3
             while i < w.len() {
                 let k = int_of(w[i])
                 assert(fs[k] == number(w[i + 1]), f"{kind} {n} {d}: bin {k} is {fs[k]}, NumPy's {w[i + 1]}")
@@ -204,7 +204,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
         // under 1, computed through transforms of good_size(na + nb − 1).
         let n = good_size(na + nb - 1)
         let scale = eps64 * rms_real(a[..]) * rms_real(b[..]) * math.sqrt(n as f64) * logn(n)
-        let mut i: size = 3
+        let mut i: int = 3
         while i < w.len() {
             let k = int_of(w[i])
             let err = math.abs(c[k] - number(w[i + 1])) / scale
@@ -218,7 +218,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
 // whose error is 2^−29 of f32's.
 @test fn single_precision() {
     let mut worst = 0.0
-    for n in (1 as size)..300 {
+    for n in (1 as int)..300 {
         let xs = complexes(n, 0)
         let mut x32 = [complex.Complex[f32]][]
         let mut x64 = [complex.Complex[f64]][]
@@ -242,9 +242,9 @@ fn vector_lines(kind: string) -> List[List[string]] {
 
 @test fn round_trips() {
     let mut worst = 0.0
-    let mut lengths = [size][]
-    for n in (1 as size)..513 { lengths.push(n) }
-    for n in [1000, 1009, 4096, 65537] { lengths.push(n as size) }
+    let mut lengths = [int][]
+    for n in (1 as int)..513 { lengths.push(n) }
+    for n in [1000, 1009, 4096, 65537] { lengths.push(n as int) }
     for n in lengths {
         let xs = complexes(n, 0)
         let back = inverse(forward(xs[..])[..])
@@ -262,7 +262,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
 // Σ|y|² = n·Σ|x|², and the inverse is exactly the conjugate of the
 // forward transform of the conjugate.
 @test fn identities() {
-    for n in (1 as size)..260 {
+    for n in (1 as int)..260 {
         let xs = complexes(n, 0)
         let ys = forward(xs[..])
         let ex = norm2(xs[..])
@@ -282,7 +282,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
 // An impulse at j0 has the spectrum e^(−2πi·j0·k/n), whose every value
 // is a twiddle; a tone at k0 has n at k0 and nothing elsewhere.
 @test fn impulses_and_tones() {
-    for n in (1 as size)..200 {
+    for n in (1 as int)..200 {
         let j0 = (n * 7 / 11) % n
         let mut xs = List[complex.Complex[f64]].filled(n, complex.of(0.0, 0.0))
         xs[j0] = complex.of(1.0, 0.0)
@@ -310,7 +310,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
     assert(d.re == 0.7071067811865476 && d.im == -0.7071067811865476, f"e^(−iπ/4) is {d}")
     // Every one against math's sin and cos, within an ulp of theirs and
     // of the rounding of their argument, which grows with it.
-    for n in [3 as size, 5, 7, 12, 100, 1009, 65536] {
+    for n in [3 as int, 5, 7, 12, 100, 1009, 65536] {
         for k in 0..n {
             let w = root(k as u64, n as u64)
             let a = 2.0 * math.pi * k as f64 / n as f64
@@ -326,12 +326,12 @@ fn vector_lines(kind: string) -> List[List[string]] {
     let o = forward_norm(xs[..], Norm.Ortho)
     let f = forward_norm(xs[..], Norm.Forward)
     let s = 1.0 / math.sqrt(12.0)
-    for k in (0 as size)..12 {
+    for k in (0 as int)..12 {
         assert(o[k] == complex.of(ys[k].re * s, ys[k].im * s), "ortho is the transform times 1/√n")
         assert(f[k] == complex.of(ys[k].re * (1.0 / 12.0), ys[k].im * (1.0 / 12.0)), "forward is the transform times 1/n")
     }
     let back = inverse_norm(o[..], Norm.Ortho)
-    for k in (0 as size)..12 { assert(dist(back[k], xs[k]) < 1.0e-15, "ortho round trip") }
+    for k in (0 as int)..12 { assert(dist(back[k], xs[k]) < 1.0e-15, "ortho round trip") }
     // A plan used twice, with a scratch of its own, gives the free
     // function's bits.
     let p = Plan[f64].new(12)
@@ -340,7 +340,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
     for _ in 0..2 {
         let mut buf = xs.copy()
         p.forward_with(&buf[..], &scratch[..])
-        for k in (0 as size)..12 { assert(buf[k] == ys[k], "a plan, reused") }
+        for k in (0 as int)..12 { assert(buf[k] == ys[k], "a plan, reused") }
     }
     let rp = RealPlan[f64].new(9).normalized(Norm.Ortho)
     assert(rp.len() == 9 && rp.bins() == 5, "a real plan of 9")
@@ -349,12 +349,12 @@ fn vector_lines(kind: string) -> List[List[string]] {
     rp.forward(rs[..], &bins[..])
     let mut out = List[f64].filled(9, 0.0)
     rp.inverse(bins[..], &out[..])
-    for j in (0 as size)..9 { assert(math.abs(out[j] - rs[j]) < 1.0e-15, "ortho real round trip") }
+    for j in (0 as int)..9 { assert(math.abs(out[j] - rs[j]) < 1.0e-15, "ortho real round trip") }
 }
 
 @test fn ignored_imaginary_parts() {
     // NumPy ignores the imaginary parts of bin 0 and of bin n/2.
-    for n in [8 as size, 9] {
+    for n in [8 as int, 9] {
         let mut bins = complexes(n / 2 + 1, 2)
         let plain = inverse_real(bins[..], n)
         bins[0] = complex.of(bins[0].re, 5.0)
@@ -369,7 +369,7 @@ fn vector_lines(kind: string) -> List[List[string]] {
     let s = shift(xs[..])
     assert(s[0] == 3 && s[1] == 4 && s[2] == 0 && s[4] == 2, "fftshift of 5")
     let u = unshift(s[..])
-    for i in (0 as size)..5 { assert(u[i] == xs[i], "ifftshift undoes fftshift") }
+    for i in (0 as int)..5 { assert(u[i] == xs[i], "ifftshift undoes fftshift") }
     let e = shift([0, 1, 2, 3])
     assert(e[0] == 2 && e[3] == 1, "fftshift of 4")
     assert(good_size(1) == 1 && good_size(7) == 8 && good_size(11) == 12 && good_size(1001) == 1024 && good_size(1025) == 1080, "good sizes")
@@ -381,9 +381,9 @@ fn vector_lines(kind: string) -> List[List[string]] {
 // package's and the operations and their order are fixed.
 @test fn same_bits_everywhere() {
     let mut h: u64 = 14695981039346656037
-    let mut lengths = [size][]
-    for n in (1 as size)..65 { lengths.push(n) }
-    for n in [127, 1000, 1009, 4096, 6000] { lengths.push(n as size) }
+    let mut lengths = [int][]
+    for n in (1 as int)..65 { lengths.push(n) }
+    for n in [127, 1000, 1009, 4096, 6000] { lengths.push(n as int) }
     for n in lengths {
         let ys = forward(complexes(n, 0)[..])
         let rs = forward_real(reals(n, 1)[..])

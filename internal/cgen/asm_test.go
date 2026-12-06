@@ -312,3 +312,41 @@ fn main() { discard f(1, 2) }
 		})
 	}
 }
+
+// TestAsm32Refused: until docs/asm.md steps 7 to 9, both backends refuse
+// a 32-bit CPU's block, which the checker accepts, naming the step that
+// compiles it.
+func TestAsm32Refused(t *testing.T) {
+	src := `fn pause() {
+    unsafe {
+        asm {
+            386 { "pause" }
+            arm { "yield" }
+            riscv32 { "nop" }
+        }
+    }
+}
+
+fn main() { pause() }
+`
+	for _, c := range []struct {
+		tg   target.Target
+		want string
+	}{
+		{target.Target{OS: "linux", Arch: "386"}, "asm is not compiled for linux/386 yet: its 386 block is checked, and docs/asm.md step 7 compiles it (#736)"},
+		{target.Target{OS: "linux", Arch: "arm"}, "asm is not compiled for linux/arm yet: its arm block is checked, and docs/asm.md step 8 compiles it (#736)"},
+		{target.Target{OS: "none", Arch: "arm", Board: "cortexm0p"}, "asm is not compiled for none-cortexm0p/arm yet: its arm block is checked, and docs/asm.md step 9 compiles it (#736)"},
+		{target.Target{OS: "none", Arch: "riscv32"}, "asm is not compiled for none/riscv32 yet: its riscv32 block is checked, and docs/asm.md step 9 compiles it (#736)"},
+	} {
+		info, errs := checker.Check(checker.Config{StdRoot: "../../std", Target: c.tg}, "pause.dx", []byte(src))
+		if len(errs) != 0 {
+			t.Fatalf("%s: %v", c.tg, errs)
+		}
+		if _, err := Generate(info); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s, the C backend: %v, want %q", c.tg, err, c.want)
+		}
+		if _, _, err := GenerateLLVM(info); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s, the LLVM backend: %v, want %q", c.tg, err, c.want)
+		}
+	}
+}

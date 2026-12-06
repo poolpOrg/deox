@@ -7,16 +7,16 @@
 // bits are the scalar pass's. A pass whose stride is below eight, and
 // the sequences past the last full vector, are scalar.
 
-let lanes_f32: size = 8
+let lanes_f32: int = 8
 
-fn pass_f32(c: Core[f32], w: mut []f32, g: Pass, r: size, l: size) {
+fn pass_f32(c: Core[f32], w: mut []f32, g: Pass, r: int, l: int) {
     if g.s < lanes_f32 {
         pass(c, &w, g, r, l)
         return
     }
     let step = c.n / l
     for p in 0..g.m {
-        let mut q: size = 0
+        let mut q: int = 0
         while q + lanes_f32 <= g.s {
             if r == 2 {
                 vbf2_f32(&w, g, p, q, c.twr[p * step], c.twi[p * step])
@@ -43,7 +43,7 @@ fn pass_f32(c: Core[f32], w: mut []f32, g: Pass, r: size, l: size) {
     }
 }
 
-fn vbf2_f32(w: mut []f32, g: Pass, p: size, q: size, wr: f32, wi: f32) {
+fn vbf2_f32(w: mut []f32, g: Pass, p: int, q: int, wr: f32, wi: f32) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -67,7 +67,7 @@ fn vbf2_f32(w: mut []f32, g: Pass, p: size, q: size, wr: f32, wi: f32) {
     }
 }
 
-fn vbf4_f32(w: mut []f32, g: Pass, p: size, q: size, w1r: f32, w1i: f32, w2r: f32, w2i: f32, w3r: f32, w3i: f32) {
+fn vbf4_f32(w: mut []f32, g: Pass, p: int, q: int, w1r: f32, w1i: f32, w2r: f32, w2i: f32, w3r: f32, w3i: f32) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -121,7 +121,7 @@ fn vbf4_f32(w: mut []f32, g: Pass, p: size, q: size, w1r: f32, w1i: f32, w2r: f3
     }
 }
 
-fn vbf3_f32(w: mut []f32, g: Pass, p: size, q: size, half: f32, b: f32, w1r: f32, w1i: f32, w2r: f32, w2i: f32) {
+fn vbf3_f32(w: mut []f32, g: Pass, p: int, q: int, half: f32, b: f32, w1r: f32, w1i: f32, w2r: f32, w2i: f32) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -165,7 +165,7 @@ fn vbf3_f32(w: mut []f32, g: Pass, p: size, q: size, half: f32, b: f32, w1r: f32
     }
 }
 
-fn vbf5_f32(w: mut []f32, g: Pass, p: size, q: size, k: Twiddles5[f32]) {
+fn vbf5_f32(w: mut []f32, g: Pass, p: int, q: int, k: Twiddles5[f32]) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -242,7 +242,7 @@ fn vbf5_f32(w: mut []f32, g: Pass, p: size, q: size, k: Twiddles5[f32]) {
     }
 }
 
-fn vbfr_f32(c: Core[f32], w: mut []f32, g: Pass, r: size, l: size, p: size, q: size) {
+fn vbfr_f32(c: Core[f32], w: mut []f32, g: Pass, r: int, l: int, p: int, q: int) {
     let s = g.s
     let step = c.n / l
     let rstep = c.n / r
@@ -251,7 +251,7 @@ fn vbfr_f32(c: Core[f32], w: mut []f32, g: Pass, r: size, l: size, p: size, q: s
     for u in 0..r {
         let mut accr = Simd[f32, 8].load(w, x0)
         let mut acci = Simd[f32, 8].load(w, g.im + x0)
-        let mut e: size = 0
+        let mut e: int = 0
         for t in 1..r {
             e += u
             if e >= r { e -= r }

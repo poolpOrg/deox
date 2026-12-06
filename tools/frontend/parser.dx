@@ -2683,8 +2683,9 @@ fn (p: mut Parser) parse_asm() -> Result[AsmStmt, Bail] {
     while !p.is(Kind.Rbrace) && !p.is(Kind.Eof) {
         let mut b = AsmBlock.empty()
         b.at = p.tok.pos
-        if !p.is(Kind.Ident) {
-            p.error_expected("an architecture, amd64, arm64 or riscv64")
+        // 386 is a number, and the name of a block as of a file suffix.
+        if !p.is(Kind.Ident) && !(p.is(Kind.Int) && p.tok.lit == "386") {
+            p.error_expected("an architecture, amd64, arm64, riscv64, 386, arm or riscv32")
             return bail()
         }
         b.arch = p.tok.lit.copy()

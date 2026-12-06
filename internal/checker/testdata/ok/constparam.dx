@@ -1,16 +1,16 @@
 // A constant parameter is a number as well as a length: inside the
 // generic function N is a constant of the type it was declared with,
 // usable wherever a value is (SPEC §3.1).
-fn zeroed[N: size]() -> [N]u8 { return [N]u8{} }
+fn zeroed[N: int]() -> [N]u8 { return [N]u8{} }
 
 // fill writes 0, 1, 2, ... into a buffer of any length.
-fn fill[N: size](buf: mut [N]u8) {
+fn fill[N: int](buf: mut [N]u8) {
     for i in 0..N { buf[i] = u8.truncate(i) }
 }
 
-fn total[N: size](xs: [N]int) -> int {
+fn total[N: int](xs: [N]int) -> int {
     let mut sum = 0
-    let mut i: size = 0
+    let mut i: int = 0
     while i < N {
         sum += xs[i]
         i += 1
@@ -20,10 +20,10 @@ fn total[N: size](xs: [N]int) -> int {
 
 // describe uses N in arithmetic, in a comparison, in a closure and as an
 // argument, and passes it on as a parameter.
-fn describe[N: size](xs: [N]int) -> string {
+fn describe[N: int](xs: [N]int) -> string {
     let half = N / 2
     let big = N > 3
-    let scale = fn(k: size) -> size => k * N
+    let scale = fn(k: int) -> int => k * N
     let mut copy = zeroed[N]()
     fill(&copy)
     return f"{N} {half} {big} {scale(3)} {copy.len()} {copy[N - 1]} {N as int + total(xs)}"

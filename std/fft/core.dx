@@ -17,14 +17,14 @@
 // parts apart. vector is false only for the tests that hold the vector
 // passes to these.
 struct Core[T: floating] {
-    n: size
-    rs: List[size]
+    n: int
+    rs: List[int]
     twr: List[T]
     twi: List[T]
     vector: bool
 }
 
-fn core[T: floating](n: size) -> Core[T] {
+fn core[T: floating](n: int) -> Core[T] {
     let mut twr = List[T].with_capacity(n)
     let mut twi = List[T].with_capacity(n)
     for k in 0..n {
@@ -38,20 +38,20 @@ fn core[T: floating](n: size) -> Core[T] {
 // The geometry of one pass: x's real parts at xo and y's at yo, the
 // imaginary parts im after each, the stride s, and m = l/r.
 struct Pass {
-    xo: size
-    yo: size
-    im: size
-    s: size
-    m: size
+    xo: int
+    yo: int
+    im: int
+    s: int
+    m: int
 }
 
 // The forward transform, unscaled, of the b lines of n at the start of
 // w, which is 4·n·b long at least.
-fn run_core[T: floating](c: Core[T], w: mut []T, b: size) {
+fn run_core[T: floating](c: Core[T], w: mut []T, b: int) {
     let nb = c.n * b
     let mut l = c.n
     let mut s = b
-    let mut at: size = 0
+    let mut at: int = 0
     let mut other = nb
     for r in c.rs {
         let g = Pass{ xo: at, yo: other, im: 2 * nb, s: s, m: l / r }
@@ -79,7 +79,7 @@ fn run_core[T: floating](c: Core[T], w: mut []T, b: size) {
 // at q + s·(p + t·m) for t < r, each output u times e^(−2πi·p·u/l),
 // written at q + s·(r·p + u). A twiddle of l is the table's at
 // k·(n/l).
-fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size) {
+fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int) {
     for p in 0..g.m {
         for q in 0..g.s { butterfly(c, &w, g, r, l, p, q) }
     }
@@ -87,7 +87,7 @@ fn pass[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size) {
 
 // The butterfly at p and q, for any radix: what a vector pass does for
 // the sequences past the last full vector.
-fn butterfly[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, q: size) {
+fn butterfly[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: int, q: int) {
     let step = c.n / l
     if r == 2 {
         bf2(&w, g, p, q, c.twr[p * step], c.twi[p * step])
@@ -107,7 +107,7 @@ fn butterfly[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: 
     }
 }
 
-fn bf2[T: floating](w: mut []T, g: Pass, p: size, q: size, wr: T, wi: T) {
+fn bf2[T: floating](w: mut []T, g: Pass, p: int, q: int, wr: T, wi: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -129,7 +129,7 @@ fn bf2[T: floating](w: mut []T, g: Pass, p: size, q: size, wr: T, wi: T) {
     }
 }
 
-fn bf4[T: floating](w: mut []T, g: Pass, p: size, q: size, w1r: T, w1i: T, w2r: T, w2i: T, w3r: T, w3i: T) {
+fn bf4[T: floating](w: mut []T, g: Pass, p: int, q: int, w1r: T, w1i: T, w2r: T, w2i: T, w3r: T, w3i: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -179,7 +179,7 @@ fn bf4[T: floating](w: mut []T, g: Pass, p: size, q: size, w1r: T, w1i: T, w2r: 
 }
 
 // ω = e^(−2πi/3) = half + i·b.
-fn bf3[T: floating](w: mut []T, g: Pass, p: size, q: size, half: T, b: T, w1r: T, w1i: T, w2r: T, w2i: T) {
+fn bf3[T: floating](w: mut []T, g: Pass, p: int, q: int, half: T, b: T, w1r: T, w1i: T, w2r: T, w2i: T) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -236,7 +236,7 @@ struct Twiddles5[T: floating] {
     w4i: T
 }
 
-fn bf5[T: floating](w: mut []T, g: Pass, p: size, q: size, k: Twiddles5[T]) {
+fn bf5[T: floating](w: mut []T, g: Pass, p: int, q: int, k: Twiddles5[T]) {
     let s = g.s
     let i0 = g.xo + q + s * p
     let i1 = i0 + s * g.m
@@ -304,7 +304,7 @@ fn bf5[T: floating](w: mut []T, g: Pass, p: size, q: size, k: Twiddles5[T]) {
 
 // Any other radix: the r-point transform by its definition, with
 // ω^j = e^(−2πi·j/r) from the table.
-fn bfr[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, q: size) {
+fn bfr[T: floating](c: Core[T], w: mut []T, g: Pass, r: int, l: int, p: int, q: int) {
     let s = g.s
     let step = c.n / l
     let rstep = c.n / r
@@ -313,7 +313,7 @@ fn bfr[T: floating](c: Core[T], w: mut []T, g: Pass, r: size, l: size, p: size, 
     for u in 0..r {
         let mut accr = w[x0]
         let mut acci = w[g.im + x0]
-        let mut e: size = 0
+        let mut e: int = 0
         for t in 1..r {
             e += u
             if e >= r { e -= r }

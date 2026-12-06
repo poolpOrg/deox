@@ -1,0 +1,204 @@
+# The core reference and its chapters: a design sketch
+
+Status: a sketch, not a decision. Its design questions were decided by
+the worker who wrote it while the user was away, and are listed under
+"Decided while the user was away" for the user to confirm or change.
+No step of "How it would be built" has started.
+
+Issue: [#608](https://github.com/poolpOrg/deox/issues/608).
+
+This is step 16 of #608, which decided it in one line: "a 'core
+deox' reference of about 15 pages holds what every program uses.
+Units, bit-field, wire and register structs, `Secret`, SIMD, kernels,
+effects, arenas and `@realtime` move to chapters of their own, and a
+compiler error about one of them links to its chapter." This page
+says how.
+
+## Why
+
+The language is meant to be quick to learn (#608's goal). What a
+newcomer, or a model, reads first decides how quick that is.
+
+- **The reference holds features most programs never use.**
+  docs/reference.md is 49 KB, under a 52 KB budget
+  (`TestReferenceBudget`). Arenas, `@realtime`, bit-field structs and
+  units are in it or pointed at from it, beside `let` and `match`, with
+  the same weight. A reader cannot tell what they can skip.
+- **The specialised features are documented as design sketches.**
+  docs/arenas.md, docs/units.md, docs/layout.md, docs/secrets.md,
+  docs/simd.md, docs/gpu.md and docs/effects.md say why each feature
+  was built and how, step by step, with its alternatives. That is the
+  right record and the wrong first page: a user who meets `@arena`
+  needs ten lines and an example, not the build plan.
+- **Errors already point at those sketches, ad hoc.** About a hundred
+  checker messages end with a path in parentheses: `(docs/arenas.md)`
+  16 times, `(docs/units.md)` 11, `(docs/secrets.md)` 8, and so on over
+  27 different sketches. Nothing checks that the path exists, that the
+  page explains the error, or that a new error in the same feature
+  carries one. The language server shows the path as text.
+
+## The design
+
+### Two layers
+
+- **The core reference** stays docs/reference.md: what every program
+  uses. Syntax, values and resources, collections and strings, errors,
+  tasks, the library most programs call, modules and tests, `unsafe`
+  and C, and the mistakes from other languages. Its budget drops to
+  45,000 bytes, about 15 printed pages, enforced by the test that
+  enforces today's budget. It ends with a list of the chapters, one
+  line each: what the feature is for, and when a program needs it.
+- **Chapters** are new pages under docs/chapters/, one per feature
+  #608 names, each written for a user who has just met the feature:
+  what it is for, the rules, a complete example, the errors it raises
+  and what each one asks for. A chapter is short (a budget of 12,000
+  bytes each) and points to its design sketch for the why.
+
+The chapters, from #608's list:
+
+| Chapter | Covers | Design sketch |
+| --- | --- | --- |
+| docs/chapters/units.md | units of measure | docs/units.md |
+| docs/chapters/layout.md | bit-field, wire and register structs | docs/layout.md |
+| docs/chapters/secrets.md | `Secret` and constant time | docs/secrets.md |
+| docs/chapters/simd.md | SIMD vectors | docs/simd.md |
+| docs/chapters/kernels.md | GPU kernels | docs/gpu.md |
+| docs/chapters/effects.md | `@noalloc`, `@nopanic`, `@noblock` and `@realtime` | docs/effects.md |
+| docs/chapters/arenas.md | arenas and `@arena` structs | docs/arenas.md |
+
+`@realtime` is in the effects chapter: it is the four effects together
+(docs/effects.md), and a reader learns it there.
+
+### Errors link to their chapter
+
+A checker error gets a `Chapter` field, set where the error is made
+(`c.chapterf(chapterArenas, pos, ...)` beside `c.errorf`). Every way an
+error is shown uses it the same way:
+
+- the command line prints the message, then `see docs/chapters/arenas.md`
+  on the same line, replacing today's hand-written parenthesis;
+- the language server sets the diagnostic's `codeDescription.href` to
+  the chapter, so an editor shows it as a link.
+
+The pointers in messages to sketches that are not chapters stay as
+they are, the cheapest useful pointer there is, until a chapter exists
+for them (see the open questions).
+
+### The tests that keep it true
+
+- The core's byte budget, `TestReferenceBudget`, at 45,000.
+- A chapter's budget, and the reference test's other checks, run over
+  every chapter: each `dx` block is compiled, each `dx fails=` block's
+  error is the one the compiler prints, and each pointer to SPEC or
+  SYNTAX names a heading that exists.
+- Every chapter is listed at the end of the core, and every listed
+  chapter exists.
+- A test over the checker's source: a file that implements a chaptered
+  feature (arena.go, units.go, bits.go, layout.go, mmio.go, secret.go,
+  ctinstr.go, simd.go, kernel.go, effects.go, nopanic.go) makes its
+  errors through `chapterf` with its chapter, so a new error there
+  cannot leave the link out.
+- Every chapter's "Errors" section shows at least one error the
+  checker makes with that chapter, compiled from a `dx fails=` block.
+
+## Steps 10 to 12 are not in the way
+
+The core describes the memory model, which steps 9 to 12 change
+(values and copies, inferred `own`, inferred borrowed results, `shared
+T`). #608's guidance has each language step migrate the docs it makes
+wrong in the same PR, so each of those steps rewrites the core's
+section 2, whichever order this work lands in. This plan moves
+paragraphs between pages and adds the links; it does not rewrite the
+ownership rules, so it can start now and run beside 5c, 9d and 10 to
+12. The chapters that mention ownership (arenas, which use `borrow T`)
+are migrated by those steps like any other page.
+
+## Alternatives not taken
+
+- **The design sketches as the chapters.** They hold the right facts,
+  but in build order, with steps, alternatives and *Done* paragraphs
+  for the people who made the feature. A user page would have to be
+  cut out of each anyway, and the sketches stay the record of why.
+- **One long reference with a "skip this" marker.** Cheaper, but a
+  model reads all of it, and #608 asks for 15 pages.
+- **Error codes** (Rust's `E0382`, with `rustc --explain`). A code is
+  a second name for an error the message already states, and a lookup
+  table to keep. A link to the page that explains the feature does
+  the same job with what is already written.
+- **Links to the website rather than to docs/.** The site renders
+  docs/ (step 17 of #608 restyles it), and a path in the repository is
+  right in a clone, offline and in CI logs. The language server can
+  map the path to the site's page once the site has stable chapter
+  URLs.
+
+## How it would be built
+
+Each step is one pull request, with its tests.
+
+1. **This page.** Decided while the user was away; the decisions are
+   listed below for the user to confirm.
+2. **The chapter test harness and the first chapter, arenas.**
+   internal/tutorial's reference tests take a list of pages: the core
+   and every docs/chapters/*.md, each with its own budget, its code
+   under docs/chapters/code/NAME/. docs/chapters/arenas.md, written from
+   docs/arenas.md and the arena errors' messages; the core keeps one
+   line on arenas, in its list of chapters. Tests: the chapter's
+   programs compile and its `fails=` blocks print what they show; a
+   chapter over budget fails; a chapter not listed in the core fails.
+3. **Errors carry their chapter.** `Error.Chapter`, `chapterf`, the
+   command line's `see ...`, `codeDescription.href` in the language
+   server. The arena errors move to it, and
+   their parentheses go. Tests: an arena error printed with its
+   chapter; the language server's diagnostic for it carries the href
+   (internal/lsp); the source test that arena.go makes no error
+   without its chapter; internal/checker's err tests unchanged, since
+   they match a substring of the message.
+4. **Units, and layout.** The two chapters, their errors moved to
+   `chapterf`, the core's paragraphs on them moved out. Tests: as in
+   step 2 and 3, for units.go, bits.go, layout.go and mmio.go.
+5. **Secrets, and SIMD.** The same for secret.go, ctinstr.go and
+   simd.go.
+6. **Kernels, and effects.** The same for kernel.go, effects.go and
+   nopanic.go, `@realtime` in the effects chapter.
+7. **The core at 45,000 bytes.** What is left of the specialised
+   features in the core moves to its chapter, the core's list of
+   chapters is complete, and the budget drops from 52,000 to 45,000.
+   Tests: `TestReferenceBudget` at the new budget; the closed-set test
+   (`TestReferenceClosedSets`) told which attributes are taught in a
+   chapter rather than the core.
+8. **#608 step 16 ticked.** The persona and site pages that point at
+   the sketches for these features point at the chapters instead
+   (the rest of the site is step 17).
+
+## Decided while the user was away
+
+#608 left these open. The worker took its own recommendation on each
+so that the work could go on; each is the user's to change.
+
+1. **The core stays docs/reference.md**, renamed nowhere, so the
+   agent-reference work (#68) and its tests keep their page.
+2. **Chapters live in docs/chapters/,** one file per feature, separate
+   from the design sketches, which stay where they are.
+3. **Seven chapters,** exactly #608's list, `@realtime` inside
+   effects, and bit-field, wire and register structs in one layout
+   chapter.
+4. **"About 15 pages" is 45,000 bytes** of the core, measured as
+   today's budget is; a chapter's budget is 12,000 bytes.
+5. **An error links by a field, not by text:** `Error.Chapter`, shown
+   by the command line and the language server. Links point
+   at paths in the repository, not at the website.
+6. **Only the chaptered features' errors change.** The other hundred
+   or so pointers to design sketches stay in their messages.
+
+## Open questions
+
+- **More chapters.** The JS FFI (docs/js.md, 8 pointers),
+  capabilities (7), operator overloading (6), custom literals (6),
+  inline assembly and freestanding builds each have errors that point
+  at a sketch. Whether they become chapters, and so leave the core or
+  move out of the sketches, is not in #608's list.
+- **The website's chapter URLs.** When step 17 gives the chapters
+  stable pages, whether the language server links there rather than to
+  the repository path.
+- **The tutorial.** docs/tutorial teaches the core in order; whether it
+  gains a chapter per specialised feature too, or points at these.

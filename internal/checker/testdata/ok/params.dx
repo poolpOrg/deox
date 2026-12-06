@@ -189,7 +189,7 @@ fn main() {
     xs.push(4)
     xs.push(5)
     let arr = [1, 2, 3]
-    print(f"{sum(..xs)} {sum(..arr)} {sum(..[7, 8])} {sum(..xs[1..])} {sum(..List[int]())}")
+    print(f"{sum(..xs)} {sum(..arr)} {sum(..[7, 8])} {sum(..xs[1..])} {sum(..[int][])}")
     print(f"{largest(3, 9, 4)} {largest(2.5)} {largest("b", "a", "c")}")
 
     let n1 = Noisy{ name: "one" }
