@@ -436,6 +436,48 @@ fn message[T](r: T!) -> string {
     return Ok
 }
 
+@kernel fn add3(i: int, xs: []i32, ys: []i32, zs: []i32, out: mut []i32) {
+    if i >= out.len() || i >= xs.len() || i >= ys.len() || i >= zs.len() { return }
+    out[i] = xs[i] + ys[i] + zs[i]
+}
+
+// A device makes its command pool, its fence and its descriptor pool
+// at its first dispatch and keeps them (docs/tensors.md, step 21): a
+// dispatch after it makes none, but the first of a kernel with more
+// buffers than the descriptor pool holds, which makes a larger one.
+@test fn a_device_keeps_what_its_dispatches_record_into() -> ()! {
+    let dev = open()?
+    let x: List[i32] = [1, -2, 3, 40000]
+    let gx = dev.upload(x[..])?
+    let mut gy = dev.zeroed[i32](4)?
+    dev.run(scale, 4, 3, gx, &gy)?
+    let first = dev.core.made
+    assert(first == 3, f"the first dispatch makes a command pool, a fence and a descriptor pool: {first}")
+    for k in [3 as i32, -5, 11] {
+        dev.run(scale, 4, k, gx, &gy)?
+        let got = gy.read()?
+        for j in 0..4 { assert(got[j] == x[j] * k, f"scale by {k}, element {j}: {got[j]}") }
+        dev.run(negate, 4, gx, &gy)?
+        let neg = gy.read()?
+        for j in 0..4 { assert(neg[j] == 0 - x[j], f"negate, element {j}: {neg[j]}") }
+    }
+    assert(dev.core.made == first, f"{dev.core.made - first} made again for dispatches of as many buffers")
+    // Six buffers, with the status and the arguments, where four fit.
+    let mut gz = dev.zeroed[i32](4)?
+    dev.run(add3, 4, gx, gx, gx, &gz)?
+    assert(dev.core.made == first + 1, f"a kernel of more buffers makes a larger descriptor pool: {dev.core.made - first}")
+    let sum = gz.read()?
+    for j in 0..4 { assert(sum[j] == 3 * x[j], f"add3, element {j}: {sum[j]}") }
+    for k in [2 as i32, 7] {
+        dev.run(scale, 4, k, gx, &gy)?
+        dev.run(add3, 4, gx, gy, gx, &gz)?
+        let got = gz.read()?
+        for j in 0..4 { assert(got[j] == x[j] * (k + 2), f"add3 after scale by {k}, element {j}: {got[j]}") }
+    }
+    assert(dev.core.made == first + 1, "and the larger pool serves both")
+    return Ok
+}
+
 // A dropped buffer is kept by its device and handed to the next of its
 // size class (docs/tensors.md, step 19): allocated() counts the live
 // ones alone, pooled() the kept ones, at most eight of a class, and a

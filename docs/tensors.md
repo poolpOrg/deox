@@ -1324,6 +1324,38 @@ and are listed in the open questions for the user's review.
     for bit those of one dispatch at a time; an error of any dispatch
     reported at the read; bench/train.
 
+    *Begun: what a dispatch records into is the device's.* The part
+    that waits on no decision. `gpu.Device`'s core keeps a command
+    pool, made so that beginning its one command buffer resets it, a
+    fence, reset before each submission, and a descriptor pool of one
+    set, reset before each dispatch, whose set was waited for; a module
+    of more buffers than the pool holds, a power of two from 4, has it
+    made again larger. `run_spirv` made and destroyed all three for
+    every dispatch. Each dispatch is still submitted and waited for on
+    its own, and nothing in the API changes: the recording of several
+    into one submission is what remains, and its shape is the open
+    question below.
+
+    Tested by std/gpu's `a_device_keeps_what_its_dispatches_record_into`:
+    the first dispatch makes the three, six more of two kernels make
+    none, a kernel of six buffers makes a larger descriptor pool once,
+    which then serves both, and every result is right. std/gpu,
+    std/tensor/device and std/tensor/grad pass under both backends and
+    `-effects` on the Radeon 8060S.
+
+    bench/train on the Radeon, the milliseconds of a step, before and
+    after, each run in turn, twice, at a load average of 35 to 40:
+
+    | batch | hidden | before | after |
+    |---|---|---|---|
+    | 128 | 32 | 9.4 to 11.1 | 4.2 to 4.7 |
+    | 1024 | 256 | 17.2 to 18.2 | 10.9 to 11.5 |
+    | 4096 | 512 | 45.2 to 46.5 | 41.0 to 42.5 |
+    | 3072 | 1024 | 45.6 to 52.1 | 40.4 to 41.6 |
+
+    The losses are the same. A dispatch now costs its descriptor set,
+    its recording, its submission and its wait.
+
 ## Open questions
 
 - **Steps 18 to 21, decided while the user was away (#798).** For the
