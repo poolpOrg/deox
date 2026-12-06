@@ -25,14 +25,14 @@
 
 import "math"
 
-let ln_sqrt_2pi: f64 = 0.9189385332046728
-let two_over_pi: f64 = 0.6366197723675814
-let inv_sqrt_pi: f64 = 0.5641895835477563
-let eps: f64 = 2.220446049250313e-16
+let ln_sqrt_2pi: float = 0.9189385332046728
+let two_over_pi: float = 0.6366197723675814
+let inv_sqrt_pi: float = 0.5641895835477563
+let eps: float = 2.220446049250313e-16
 
 // The sum of the Chebyshev expansion c at t in [−1, 1], by Clenshaw's
 // recurrence.
-fn cheb(c: []f64, t: f64) -> f64 {
+fn cheb(c: []float, t: float) -> float {
     let mut b1 = 0.0
     let mut b2 = 0.0
     let mut k = c.len() - 1
@@ -46,11 +46,11 @@ fn cheb(c: []f64, t: f64) -> f64 {
 }
 
 // x on [a, b] as t on [−1, 1].
-fn to_unit(x: f64, a: f64, b: f64) -> f64 => (2.0 * x - a - b) / (b - a)
+fn to_unit(x: float, a: float, b: float) -> float => (2.0 * x - a - b) / (b - a)
 
 // sin(πx) and cos(πx), with the argument reduced exactly: zero at the
 // integers and the half integers where each is.
-fn sinpi(x: f64) -> f64 {
+fn sinpi(x: float) -> float {
     let r = x - 2.0 * math.round(x / 2.0)
     // r in [−1, 1]: sin(πr) = sin(π(±1 − r)).
     if r > 0.5 { return math.sin(math.pi * (1.0 - r)) }
@@ -58,11 +58,11 @@ fn sinpi(x: f64) -> f64 {
     return math.sin(math.pi * r)
 }
 
-fn cospi(x: f64) -> f64 => sinpi(x + 0.5)
+fn cospi(x: float) -> float => sinpi(x + 0.5)
 
 // Stirling's correction δ(x) = log Γ(x) − ((x − 1/2)·log x − x +
 // log √(2π)), for x ≥ 10.
-fn stirling_delta(x: f64) -> f64 {
+fn stirling_delta(x: float) -> float {
     let w = 1.0 / (x * x)
     let mut s = 0.0
     let mut k = stirling.len()
@@ -78,7 +78,7 @@ fn stirling_delta(x: f64) -> f64 {
 // −u²/(u + 2), so the sum is −u²/(u + 2) plus a series in v² whose
 // terms are a few hundredths of it. Past [−0.7, 2] the subtraction
 // itself loses little.
-fn log1pmx(u: f64) -> f64 {
+fn log1pmx(u: float) -> float {
     if u < -0.7 || u > 2.0 { return math.log1p(u) - u }
     let v = u / (u + 2.0)
     let v2 = v * v
@@ -97,7 +97,7 @@ fn log1pmx(u: f64) -> f64 {
 
 // e^(−x²), with x² split so that no digits of the exponent are lost:
 // hi² is exact for the high half of x.
-fn exp_neg_sq(x: f64) -> f64 {
+fn exp_neg_sq(x: float) -> float {
     let hi = f64.from_bits(f64.to_bits(x) & 0xffffffff00000000)
     return math.exp(-hi * hi) * math.exp(-(x - hi) * (x + hi))
 }

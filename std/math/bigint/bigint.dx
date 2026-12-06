@@ -143,7 +143,7 @@ pub fn from_u16(x: u16) -> Int => from_u64(x as u64)
 pub fn from_u8(x: u8) -> Int => from_u64(x as u64)
 
 /// The integer part of x, towards zero; None for a NaN or an infinity.
-pub fn from_f64(x: f64) -> Int? {
+pub fn from_f64(x: float) -> Int? {
     if math.is_nan(x) || math.is_inf(x) { return None }
     let mut m = x
     let neg = m < 0.0
@@ -426,11 +426,11 @@ pub fn (x: Int) to_u8() -> u8! {
 
 /// The f64 nearest to x, ties to even; an infinity when x is beyond
 /// the largest float. Lossy above 2^53.
-pub fn (x: Int) to_f64() -> f64 {
+pub fn (x: Int) to_f64() -> float {
     let bits = x.bit_len()
-    let mut f: f64 = 0.0
+    let mut f: float = 0.0
     if bits <= 64 {
-        if bits > 0 { f = x.mag[0] as f64 }
+        if bits > 0 { f = x.mag[0] as float }
     } else {
         // The top 64 bits, with a low bit that says whether anything
         // was cut: enough for the conversion to round as if it saw all.
@@ -438,7 +438,7 @@ pub fn (x: Int) to_f64() -> f64 {
         let top = shr_mag(x.mag, shift)
         let mut t = top[0]
         if any_low_bits(x.mag, shift) { t = t | 1 }
-        f = t as f64 * math.pow(2.0, shift as f64)
+        f = t as float * math.pow(2.0, shift as float)
     }
     if x.neg { return -f }
     return f
