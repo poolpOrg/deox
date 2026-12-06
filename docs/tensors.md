@@ -1,19 +1,18 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: being built. Steps 1 to 12 of "How it would be built" are
-done, and their *Done* paragraphs say what was built and how it is
-tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
-training run on either
-([#459](https://github.com/poolpOrg/deox/issues/459)). It was written
-to find out what deoxlang needs to give a machine-learning programmer
-a first answer: an n-dimensional array that runs at the speed of its
-instructions, gradients of a program over such arrays, and a small
-language model run from its weights file. Steps 9 to 12 ask the next
-question, whether a small model trains, on the processor and on the
-GPU of #78. Steps 13 to 17 are planned
-([#744](https://github.com/poolpOrg/deox/issues/744)): device tensors
-of `f16`, `bf16` and `f64`, and `exp`, `log` and the softmax on the
-device.
+Status: built. Steps 1 to 17 of "How it would be built" are done, and
+their *Done* paragraphs say what was built and how it is tested; steps
+9 to 12 added broadcasting, tensors on the GPU and a training run on
+either ([#459](https://github.com/poolpOrg/deox/issues/459)). It was
+written to find out what deoxlang needs to give a machine-learning
+programmer a first answer: an n-dimensional array that runs at the
+speed of its instructions, gradients of a program over such arrays,
+and a small language model run from its weights file. Steps 9 to 12
+ask the next question, whether a small model trains, on the processor
+and on the GPU of #78. Steps 13 to 17
+([#744](https://github.com/poolpOrg/deox/issues/744)) added device
+tensors of `f16`, `bf16` and `f64`, and `exp`, `log`, the softmax and
+the cross entropy on the device.
 
 Issue: [#86](https://github.com/poolpOrg/deox/issues/86).
 
@@ -1192,6 +1191,32 @@ pick deoxlang yet. The user settled five choices on the issue:
     on lavapipe; the refusal on the macOS runner. This step also
     updates the persona page's "not yet a fit if" line for machine
     learning.
+
+    *Done.* An `f64` element is two words of the buffer, the low one
+    first. `upload` refuses an `f64` tensor with
+    `gpu.Error.Unsupported` on a device for which std/gpu's new
+    `Device.has_f64()` is false, which is a Vulkan device without
+    `shaderFloat64`, and says to keep the tensor on the processor or
+    convert it; `gpu.cpu()` has them. The element-wise operations, the
+    broadcast ones, `neg`, `scale`, `relu`, `sum_to`, `transpose`, a
+    copy and `matmul` have `f64` kernels, each invocation computing its
+    element and writing the half of it that is its word, since a kernel
+    writes its own index alone; `matmul` is a plain loop of its `k`
+    products in order, not the tiled kernel. `exp`, `log` and the
+    softmax of an `f64` device tensor panic and say to take them on the
+    processor, as the user decided on #744. The persona page's line is
+    the site's to change (htdocs), and is left to it.
+
+    Tested by `f64_tensors_are_the_processors_or_refused`: on a device
+    without `f64`, the refusal and its message; on one with, `+ - * /`
+    over three pairs of shapes, `neg`, `scale`, `relu`, `sum_to` both
+    ways, `transpose`, a copy and the round trip, each
+    `tensor.Tensor[f64]`'s bit for bit, and `matmul` of a matrix and
+    of a vector bit for bit against a scalar product in order and
+    within `1e-12` of `tensor.Tensor`'s. `gpu.cpu()` and the Radeon
+    8060S have `f64`; the refusal runs on the macOS runner in CI.
+    std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
+    under both backends and `-effects`.
 
 ## Open questions
 
