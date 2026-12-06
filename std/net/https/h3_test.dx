@@ -45,7 +45,15 @@ fn serve_all_task(l: own tls.Listener, q: own quic.Listener, h: own Versions) {
     assert(c.post(base + "/", "text/plain", "over three")?.body == f"HTTP/3 POST localhost:{port} [over three]", "a POST over HTTP/3")
     let trailed = c.get(base + "/trailers")?
     assert((trailed.trailers.get("x-proto") or "-") == "HTTP/3", "trailers over HTTP/3")
+    // open over HTTP/3 too: the head, then the body as it arrives.
+    let inc = c.open(http.request("GET", base + "/", "")?)?
+    assert(inc.status == 200 && inc.text()? == f"HTTP/3 GET localhost:{port} []", "open over HTTP/3")
     c.close()
+    // A client whose first call is open learns the Alt-Svc from it.
+    let c2 = trusting(dir)?
+    assert(c2.open(http.request("GET", base + "/", "")?)?.text()? == f"HTTP/2 GET localhost:{port} []", "open's first over HTTP/2")
+    assert(c2.open(http.request("GET", base + "/", "")?)?.text()? == f"HTTP/3 GET localhost:{port} []", "and its next over HTTP/3")
+    c2.close()
 
     // http3's own client, on the same port over UDP.
     let mut qc = quic.config(http3.alpn())
@@ -96,6 +104,14 @@ fn serve_alt(l: own tls.Listener, h: own AltSvc[Versions]) {
     assert(c.get(base + "/")?.body == f"HTTP/2 GET localhost:{port} []", "straight over HTTP/2")
     assert(time.now() - t1 < 300000000, "without waiting again")
     c.close()
+    // open does the same.
+    let mut o = trusting(dir)?
+    o.http3_timeout = 300 * time.millisecond
+    assert(o.open(http.request("GET", base + "/", "")?)?.text()? == f"HTTP/2 GET localhost:{port} []", "open's first over HTTP/2")
+    let t2 = time.now()
+    assert(o.open(http.request("GET", base + "/", "")?)?.text()? == f"HTTP/2 GET localhost:{port} []", "open over HTTP/2 after HTTP/3 failed")
+    assert(time.now() - t2 >= 300000000, "after the handshake's timeout")
+    o.close()
     discard hole
     return Ok
 }

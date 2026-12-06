@@ -53,33 +53,33 @@ import "io"
 import "crypto/subtle"
 
 /// The size in bytes of the blocks BLAKE2b works on.
-pub let block_size_b: size = 128
+pub let block_size_b: int = 128
 /// The longest digest of BLAKE2b in bytes, and the size of `sum_b`'s.
-pub let digest_size_b: size = 64
+pub let digest_size_b: int = 64
 /// The longest key of BLAKE2b in bytes.
-pub let key_size_b: size = 64
+pub let key_size_b: int = 64
 /// The longest salt, and the longest personalisation, of BLAKE2b.
-pub let salt_size_b: size = 16
+pub let salt_size_b: int = 16
 /// The size in bytes of the blocks BLAKE2s works on.
-pub let block_size_s: size = 64
+pub let block_size_s: int = 64
 /// The longest digest of BLAKE2s in bytes, and the size of `sum_s`'s.
-pub let digest_size_s: size = 32
+pub let digest_size_s: int = 32
 /// The longest key of BLAKE2s in bytes.
-pub let key_size_s: size = 32
+pub let key_size_s: int = 32
 /// The longest salt, and the longest personalisation, of BLAKE2s.
-pub let salt_size_s: size = 8
+pub let salt_size_s: int = 8
 
 /// What can be wrong with the parameters of a hash.
 pub enum Error {
     /// A digest of `got` bytes, where the function gives 1 to `max`.
-    DigestSize(got: size, max: size)
+    DigestSize(got: int, max: int)
     /// A key of `got` bytes, where the function takes at most `max`.
-    KeyLength(got: size, max: size)
+    KeyLength(got: int, max: int)
     /// A salt of `got` bytes, where the function takes at most `max`.
-    SaltLength(got: size, max: size)
+    SaltLength(got: int, max: int)
     /// A personalisation of `got` bytes, where the function takes at
     /// most `max`.
-    PersonLength(got: size, max: size)
+    PersonLength(got: int, max: int)
 }
 
 /// The error as one line.
@@ -98,7 +98,7 @@ pub fn (e: Error) message() -> string {
 pub struct Params {
     /// The length of the digest in bytes: 1 to 64 for BLAKE2b, 1 to 32
     /// for BLAKE2s.
-    pub size: size
+    pub size: int
     /// The key of the keyed mode, a MAC; empty for a plain hash.
     pub key: string
     /// A salt of up to 16 bytes (8 for BLAKE2s), padded with zeros;
@@ -111,11 +111,11 @@ pub struct Params {
 
 /// The parameters of a plain hash with a digest of n bytes: no key, no
 /// salt and no personalisation.
-pub fn params(n: size) -> Params {
+pub fn params(n: int) -> Params {
     return Params{ size: n, key: "", salt: "", person: "" }
 }
 
-fn check(p: Params, digest: size, key: size, salt: size) -> ()! {
+fn check(p: Params, digest: int, key: int, salt: int) -> ()! {
     if p.size == 0 || p.size > digest { return Err(DigestSize(got: p.size, max: digest)) }
     if p.key.len() > key { return Err(KeyLength(got: p.key.len(), max: key)) }
     if p.salt.len() > salt { return Err(SaltLength(got: p.salt.len(), max: salt)) }
@@ -1351,7 +1351,7 @@ fn compress_b(h: mut [8]u64, m: [16]u64, t0: u64, t1: u64, last: bool) {
 // The sixteen little-endian words of a buffered block.
 fn words_b(b: [128]u8) -> [16]u64 {
     let mut m = [16]u64{}
-    for i in 0..16 as size {
+    for i in 0..16 as int {
         let j = 8 * i
         m[i] = b[j] as u64 | (b[j + 1] as u64 << 8) | (b[j + 2] as u64 << 16) | (b[j + 3] as u64 << 24) | (b[j + 4] as u64 << 32) |
             (b[j + 5] as u64 << 40) |
@@ -1370,15 +1370,15 @@ pub struct Blake2b {
     // here, full or not, because it is compressed with a flag once it
     // is known to be the last.
     buf: [128]u8
-    held: size
+    held: int
     // The number of bytes compressed so far.
     total: u64
     // The length of the digest.
-    out: size
+    out: int
 }
 
 // A hasher from parameters that have been checked.
-fn start_b(n: size, key: string, salt: string, person: string) -> Blake2b {
+fn start_b(n: int, key: string, salt: string, person: string) -> Blake2b {
     // The parameter block, xored into the starting state: the digest
     // and key lengths, a fanout and a depth of 1 for a hash that is
     // not a tree, the salt and the personalisation.
@@ -1390,9 +1390,9 @@ fn start_b(n: size, key: string, salt: string, person: string) -> Blake2b {
     for i in 0..salt.len() { p[32 + i] = salt[i] }
     for i in 0..person.len() { p[48 + i] = person[i] }
     let mut h = iv_b
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let mut w: u64 = 0
-        for k in 0..8 as size { w = w | (p[8 * i + k] as u64 << (8 * k) as u64) }
+        for k in 0..8 as int { w = w | (p[8 * i + k] as u64 << (8 * k) as u64) }
         h[i] = h[i] ^ w
     }
     let mut b = Blake2b{ h: h, buf: [128]u8{}, held: 0, total: 0, out: n }
@@ -1405,14 +1405,14 @@ fn start_b(n: size, key: string, salt: string, person: string) -> Blake2b {
 }
 
 /// A fresh BLAKE2b hasher with a digest of n bytes, 1 to 64.
-pub fn new_b(n: size) -> Blake2b! {
+pub fn new_b(n: int) -> Blake2b! {
     return new_b_with(params(n))
 }
 
 /// A fresh BLAKE2b hasher in the keyed mode, a MAC with a tag of n
 /// bytes under a key of 1 to 64 bytes. An empty key gives the plain
 /// hash.
-pub fn new_b_keyed(key: string, n: size) -> Blake2b! {
+pub fn new_b_keyed(key: string, n: int) -> Blake2b! {
     return new_b_with(Params{ size: n, key: key.copy(), salt: "", person: "" })
 }
 
@@ -1462,7 +1462,7 @@ pub fn hex_sum_b256(data: string) -> string {
 }
 
 /// The BLAKE2b digest of data with a length of n bytes, 1 to 64.
-pub fn sum_b_len(data: string, n: size) -> string! {
+pub fn sum_b_len(data: string, n: int) -> string! {
     let mut h = new_b(n)?
     h.update(data)
     return Ok(h.sum())
@@ -1472,7 +1472,7 @@ pub fn sum_b_len(data: string, n: size) -> string! {
 /// The key is 1 to 64 bytes, n is 1 to 64. Compare tags with
 /// `subtle.equal`. The hasher, which holds the key, is wiped before
 /// the function returns.
-pub fn keyed_b(key: string, data: string, n: size) -> string! {
+pub fn keyed_b(key: string, data: string, n: int) -> string! {
     let mut h = new_b_keyed(key, n)?
     h.update(data)
     let tag = h.sum()
@@ -1484,7 +1484,7 @@ pub fn keyed_b(key: string, data: string, n: size) -> string! {
 pub fn (h: mut Blake2b) update(data: string) {
     let n = data.len()
     if n == 0 { return }
-    let mut at: size = 0
+    let mut at: int = 0
     // The buffer is compressed only when a byte follows it.
     if h.held > 0 {
         while h.held < 128 && at < n {
@@ -1569,7 +1569,7 @@ pub fn (h: Blake2b) sum_into(out: mut [64]u8) {
     // length.
     let mut st = h.h
     let mut block = h.buf
-    for i in h.held..128 as size { block[i] = 0 }
+    for i in h.held..128 as int { block[i] = 0 }
     compress_b(&st, words_b(block), u64.wrapping_add(h.total, h.held as u64), 0, true)
     for i in 0..h.out { out[i] = u8.truncate(st[i / 8] >> (8 * (i % 8)) as u64) }
     subtle.wipe(&block)
@@ -1582,12 +1582,12 @@ pub fn (h: Blake2b) hex_sum() -> string {
 }
 
 /// The size in bytes of the blocks this hash works on: 128.
-pub fn (h: Blake2b) block_size() -> size {
+pub fn (h: Blake2b) block_size() -> int {
     return block_size_b
 }
 
 /// The size in bytes of the digest `sum` returns.
-pub fn (h: Blake2b) digest_size() -> size {
+pub fn (h: Blake2b) digest_size() -> int {
     return h.out
 }
 
@@ -2623,7 +2623,7 @@ fn compress_s(h: mut [8]u32, m: [16]u32, t0: u32, t1: u32, last: bool) {
 // The sixteen little-endian words of a buffered block.
 fn words_s(b: [64]u8) -> [16]u32 {
     let mut m = [16]u32{}
-    for i in 0..16 as size {
+    for i in 0..16 as int {
         let j = 4 * i
         m[i] = b[j] as u32 | (b[j + 1] as u32 << 8) | (b[j + 2] as u32 << 16) | (b[j + 3] as u32 << 24)
     }
@@ -2637,15 +2637,15 @@ pub struct Blake2s {
     h: [8]u32
     // The bytes not yet compressed; the last block stays here.
     buf: [64]u8
-    held: size
+    held: int
     // The number of bytes compressed so far.
     total: u64
     // The length of the digest.
-    out: size
+    out: int
 }
 
 // A hasher from parameters that have been checked.
-fn start_s(n: size, key: string, salt: string, person: string) -> Blake2s {
+fn start_s(n: int, key: string, salt: string, person: string) -> Blake2s {
     let mut p = [32]u8{}
     p[0] = u8.truncate(n)
     p[1] = u8.truncate(key.len())
@@ -2654,9 +2654,9 @@ fn start_s(n: size, key: string, salt: string, person: string) -> Blake2s {
     for i in 0..salt.len() { p[16 + i] = salt[i] }
     for i in 0..person.len() { p[24 + i] = person[i] }
     let mut h = iv_s
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let mut w: u32 = 0
-        for k in 0..4 as size { w = w | (p[4 * i + k] as u32 << (8 * k) as u32) }
+        for k in 0..4 as int { w = w | (p[4 * i + k] as u32 << (8 * k) as u32) }
         h[i] = h[i] ^ w
     }
     let mut s = Blake2s{ h: h, buf: [64]u8{}, held: 0, total: 0, out: n }
@@ -2668,14 +2668,14 @@ fn start_s(n: size, key: string, salt: string, person: string) -> Blake2s {
 }
 
 /// A fresh BLAKE2s hasher with a digest of n bytes, 1 to 32.
-pub fn new_s(n: size) -> Blake2s! {
+pub fn new_s(n: int) -> Blake2s! {
     return new_s_with(params(n))
 }
 
 /// A fresh BLAKE2s hasher in the keyed mode, a MAC with a tag of n
 /// bytes under a key of 1 to 32 bytes. An empty key gives the plain
 /// hash.
-pub fn new_s_keyed(key: string, n: size) -> Blake2s! {
+pub fn new_s_keyed(key: string, n: int) -> Blake2s! {
     return new_s_with(Params{ size: n, key: key.copy(), salt: "", person: "" })
 }
 
@@ -2706,7 +2706,7 @@ pub fn hex_sum_s(data: string) -> string {
 }
 
 /// The BLAKE2s digest of data with a length of n bytes, 1 to 32.
-pub fn sum_s_len(data: string, n: size) -> string! {
+pub fn sum_s_len(data: string, n: int) -> string! {
     let mut h = new_s(n)?
     h.update(data)
     return Ok(h.sum())
@@ -2715,7 +2715,7 @@ pub fn sum_s_len(data: string, n: size) -> string! {
 /// The keyed BLAKE2s hash of data under key, as n raw bytes: a MAC.
 /// The key is 1 to 32 bytes, n is 1 to 32. The hasher, which holds the
 /// key, is wiped before the function returns.
-pub fn keyed_s(key: string, data: string, n: size) -> string! {
+pub fn keyed_s(key: string, data: string, n: int) -> string! {
     let mut h = new_s_keyed(key, n)?
     h.update(data)
     let tag = h.sum()
@@ -2727,7 +2727,7 @@ pub fn keyed_s(key: string, data: string, n: size) -> string! {
 pub fn (h: mut Blake2s) update(data: string) {
     let n = data.len()
     if n == 0 { return }
-    let mut at: size = 0
+    let mut at: int = 0
     if h.held > 0 {
         while h.held < 64 && at < n {
             h.buf[h.held] = data[at]
@@ -2807,7 +2807,7 @@ pub fn (h: Blake2s) sum() -> string {
 pub fn (h: Blake2s) sum_into(out: mut [64]u8) {
     let mut st = h.h
     let mut block = h.buf
-    for i in h.held..64 as size { block[i] = 0 }
+    for i in h.held..64 as int { block[i] = 0 }
     let total = u64.wrapping_add(h.total, h.held as u64)
     compress_s(&st, words_s(block), u32.truncate(total), u32.truncate(total >> 32), true)
     for i in 0..h.out { out[i] = u8.truncate(st[i / 4] >> (8 * (i % 4)) as u32) }
@@ -2821,11 +2821,11 @@ pub fn (h: Blake2s) hex_sum() -> string {
 }
 
 /// The size in bytes of the blocks this hash works on: 64.
-pub fn (h: Blake2s) block_size() -> size {
+pub fn (h: Blake2s) block_size() -> int {
     return block_size_s
 }
 
 /// The size in bytes of the digest `sum` returns.
-pub fn (h: Blake2s) digest_size() -> size {
+pub fn (h: Blake2s) digest_size() -> int {
     return h.out
 }

@@ -45,8 +45,8 @@ fn same(a: f64, b: f64) -> bool {
 fn main() -> Result[(), gpu.Error] {
     let dev = gpu.open_flushing()?
     let host = gpu.cpu()
-    let mut xs = List[f64]()
-    let mut ys = List[f64]()
+    let mut xs = [f64][]
+    let mut ys = [f64][]
     let pairs: [12][2]f64 = [
         [0.1, 3.0], [-2.5, 0.7], [1.0e300, 10.0], [-0.0, 0.0], [2.5, -0.0],
         [1.0 + 1.0 / 134217728.0, 1.0 + 1.0 / 134217728.0], [-7.5, -2.0],

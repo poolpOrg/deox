@@ -13,31 +13,31 @@ fn hw() -> bool {
 
 // The keys of the equivalent inverse cipher (FIPS 197 §5.3.5): the
 // middle ones through InvMixColumns.
-fn hw_keys(k: mut Keys, rounds: size) {
+fn hw_keys(k: mut Keys, rounds: int) {
     if cpu.aes() { dec_keys(k.rk, rounds, &k.dk) }
 }
 
 // The first n blocks of b, encrypted.
-fn hw_enc(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: size) {
+fn hw_enc(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: int) {
     if let Some(k) = c.hw {
         if cpu.aes() { enc_ni(k.rk, c.rounds, &b, n) }
     }
 }
 
 // The first n blocks of b, decrypted.
-fn hw_dec(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: size) {
+fn hw_dec(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: int) {
     if let Some(k) = c.hw {
         if cpu.aes() { dec_ni(k.rk, k.dk, c.rounds, &b, n) }
     }
 }
 
-@cpu("aes") fn dec_keys(rk: [15]Simd[Secret[u8], 16], rounds: size, dk: mut [15]Simd[Secret[u8], 16]) {
+@cpu("aes") fn dec_keys(rk: [15]Simd[Secret[u8], 16], rounds: int, dk: mut [15]Simd[Secret[u8], 16]) {
     dk[0] = rk[0]
     for r in 1..rounds { dk[r] = cpu.aesimc(rk[r]) }
     dk[rounds] = rk[rounds]
 }
 
-@cpu("aes") fn enc_ni(rk: [15]Simd[Secret[u8], 16], rounds: size, b: mut [8]Simd[Secret[u8], 16], n: size) {
+@cpu("aes") fn enc_ni(rk: [15]Simd[Secret[u8], 16], rounds: int, b: mut [8]Simd[Secret[u8], 16], n: int) {
     for r in 0..rounds - 1 {
         let k = rk[r]
         for i in 0..n { b[i] = cpu.aesmc(cpu.aese(b[i], k)) }
@@ -47,7 +47,7 @@ fn hw_dec(c: Cipher, b: mut [8]Simd[Secret[u8], 16], n: size) {
     for i in 0..n { b[i] = cpu.aese(b[i], k) ^ last }
 }
 
-@cpu("aes") fn dec_ni(rk: [15]Simd[Secret[u8], 16], dk: [15]Simd[Secret[u8], 16], rounds: size, b: mut [8]Simd[Secret[u8], 16], n: size) {
+@cpu("aes") fn dec_ni(rk: [15]Simd[Secret[u8], 16], dk: [15]Simd[Secret[u8], 16], rounds: int, b: mut [8]Simd[Secret[u8], 16], n: int) {
     let first = rk[rounds]
     for i in 0..n { b[i] = cpu.aesd(b[i], first) }
     let mut r = rounds - 1

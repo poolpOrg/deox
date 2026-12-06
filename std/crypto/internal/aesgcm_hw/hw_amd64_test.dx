@@ -11,12 +11,12 @@ fn unhex(s: string) -> string {
 fn last_key(key: string, want: string) {
     if let Some(k) = keys(unhex(key)) {
         let w = unhex(want)
-        for lane in 0..4 as size {
-            for i in 0..16 as size {
+        for lane in 0..4 as int {
+            for i in 0..16 as int {
                 assert(k.rk512[k.rounds][16 * lane + i] == w[i], f"the last round key of {key}, lane {lane}")
             }
         }
-        for i in 0..16 as size { assert(k.rk256[k.rounds][16 + i] == w[i], f"the 256-bit form of {key}") }
+        for i in 0..16 as int { assert(k.rk256[k.rounds][16 + i] == w[i], f"the 256-bit form of {key}") }
     }
 }
 
@@ -26,7 +26,7 @@ fn last_key(key: string, want: string) {
     last_key("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4", "fe4890d1e6188d0b046df344706c631e")
 }
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -41,12 +41,12 @@ fn noise(seed: u64, n: size) -> string {
 // groups of sixteen blocks to twelve and a remainder, under each key
 // size.
 @test fn seal_is_ctr_then_ghash() {
-    let sizes: [3]size = [16, 24, 32]
+    let sizes: [3]int = [16, 24, 32]
     for kl in sizes {
         let key = noise(kl as u64, kl)
         let k = keys(key) or return
         let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
-        for groups in 0..13 as size {
+        for groups in 0..13 as int {
             let data = noise(groups as u64 + 50, 256 * groups + 37)
             let hi = 0x0102_0304_0506_0708 as u64
             let lo = 0x0000_0000_0000_0002 as u64
@@ -70,12 +70,12 @@ fn noise(seed: u64, n: size) -> string {
 // The stitched open against its two halves: the same plaintext as ctr
 // and the same GHASH state as ghash over the ciphertext it was given.
 @test fn open_is_ghash_then_ctr() {
-    let sizes: [3]size = [16, 24, 32]
+    let sizes: [3]int = [16, 24, 32]
     for kl in sizes {
         let key = noise(kl as u64 + 7, kl)
         let k = keys(key) or return
         let p = powers(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e) or return
-        for groups in 0..13 as size {
+        for groups in 0..13 as int {
             let data = noise(groups as u64 + 90, 256 * groups + 21)
             let hi = 0x0102_0304_0506_0708 as u64
             let lo = 0x0000_0000_0000_0002 as u64
@@ -102,8 +102,8 @@ fn noise(seed: u64, n: size) -> string {
     let mut p = [32]Simd[u64, 2]{}
     powers32(0x66e94bd4ef8a2c3b, 0x884cfa59ca342b2e, &p)
     let h: [4]Simd[u64, 2] = [p[0], p[1], p[2], p[3]]
-    for n in 0..100 as size {
-        let at = if n >= 40 { 32 as size } else { 0 as size }
+    for n in 0..100 as int {
+        let at = if n >= 40 { 32 as int } else { 0 as int }
         let data = noise(n as u64 + 300, n)
         let mut y: [2]u64 = [7, 9]
         let mut sealed = ""

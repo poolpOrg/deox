@@ -5,7 +5,7 @@
 
 // The state after the whole blocks of data from at, both ways, or None
 // where the CPU has no instructions.
-fn both_ways(data: string, at: size) -> ([5]u32, [5]u32)? {
+fn both_ways(data: string, at: int) -> ([5]u32, [5]u32)? {
     let n = (data.len() - at) / 64
     let mut fast = new().h
     if !blocks_fast(&fast, data, at, n) { return None }
@@ -15,7 +15,7 @@ fn both_ways(data: string, at: size) -> ([5]u32, [5]u32)? {
 }
 
 @fuzz fn paths_agree(data: string) {
-    for at in 0..4 as size {
+    for at in 0..4 as int {
         if at > data.len() { return }
         if let Some((fast, slow)) = both_ways(data, at) {
             assert(fast == slow, "the instructions and the portable code agree")
@@ -26,15 +26,15 @@ fn both_ways(data: string, at: size) -> ([5]u32, [5]u32)? {
 @test fn paths_agree_on_lengths_and_offsets() {
     let mut sb = ""
     let mut x: u32 = 12345
-    for i in 0..1100 as size {
+    for i in 0..1100 as int {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         sb.push_byte(u8.truncate(x >> 24))
     }
     let data = sb
-    let lens: [9]size = [0, 63, 64, 65, 127, 128, 200, 1024, 1100]
+    let lens: [9]int = [0, 63, 64, 65, 127, 128, 200, 1024, 1100]
     for len in lens {
         let s = data[0..len].copy()
-        for at in 0..4 as size {
+        for at in 0..4 as int {
             if at > len { continue }
             if let Some((fast, slow)) = both_ways(s, at) {
                 assert(fast == slow, f"the paths agree on {len} bytes from {at}")
@@ -43,7 +43,7 @@ fn both_ways(data: string, at: size) -> ([5]u32, [5]u32)? {
         // One block at a time, as a buffered block is.
         if len >= 64 {
             let mut m = [16]u32{}
-            for i in 0..16 as size { m[i] = (s[4 * i] as u32 << 24) | (s[4 * i + 1] as u32 << 16) | (s[4 * i + 2] as u32 << 8) | s[4 * i + 3] as u32 }
+            for i in 0..16 as int { m[i] = (s[4 * i] as u32 << 24) | (s[4 * i + 1] as u32 << 16) | (s[4 * i + 2] as u32 << 8) | s[4 * i + 3] as u32 }
             let mut a = new().h
             let mut b = new().h
             compress1(&a, m)

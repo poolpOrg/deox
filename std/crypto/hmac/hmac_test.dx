@@ -64,7 +64,7 @@ fn unhex(s: string) -> string {
 
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
-fn input(n: size) -> string {
+fn input(n: int) -> string {
     let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
@@ -130,8 +130,8 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
     assert(keyed.digest_size() == h.digest_size() && keyed.block_size() == block, f"{name}: the sizes")
     for n in 0..data.len() + 1 {
         let whole = sum(h, key, data[..n])
-        let mut step: size = 1
-        let mut at: size = 0
+        let mut step: int = 1
+        let mut at: int = 0
         while at <= n {
             // A Mac kept after new serves any number of messages.
             let mut m = keyed.copy()
@@ -146,9 +146,9 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
         m.update_bytes(raw[..n / 2])
         m.update(data[n / 2..n])
         let mut out = [64]u8{}
-        for i in 0..64 as size { out[i] = 0xA5 }
+        for i in 0..64 as int { out[i] = 0xA5 }
         m.sum_into(&out)
-        for i in 0..64 as size {
+        for i in 0..64 as int {
             let want: u8 = if i < whole.len() { whole[i] } else { 0xA5 }
             assert(out[i] == want, f"{name}: byte {i} of sum_into")
         }
@@ -188,9 +188,9 @@ fn streams[H: hash.Hash + copyable](h: H, name: string) {
     streams(blake3.hash, "HMAC-BLAKE3")
 }
 
-struct Chunks { data: string, pos: size }
+struct Chunks { data: string, pos: int }
 
-fn (c: mut Chunks) read(max: size) -> Result[string, io.Error] {
+fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     let mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }

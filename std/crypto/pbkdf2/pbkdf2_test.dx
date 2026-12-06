@@ -20,7 +20,7 @@ fn must(r: string!) -> string {
     }
 }
 
-fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: size) {
+fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: int) {
     let key = must(derive(h, unhex(c.password), unhex(c.salt), c.iterations, c.n))
     assert(hex.encode(key) == c.key, f"RFC case {i}, {c.iterations} iterations: {hex.encode(key)}")
 }
@@ -34,7 +34,7 @@ fn rfc_case[H: hash.Hash + copyable](h: H, c: Rfc, i: size) {
 
 // The test input: n bytes of a 32-bit linear congruential generator,
 // the same that the script behind vectors_test.dx runs.
-fn input(n: size) -> string {
+fn input(n: int) -> string {
     let mut sb = ""
     let mut x: u32 = 0x20261119
     for _ in 0..n {
@@ -49,8 +49,8 @@ fn grid[H: hash.Hash + copyable](h: H, data: string) -> string {
     let hlen = h.digest_size()
     let block = h.block_size()
     let passwords = [0, 1, block - 1, block, block + 1, 2 * block + 3]
-    let salts: [3]size = [0, 8, 100]
-    let counts: [4]size = [1, 2, 3, 10]
+    let salts: [3]int = [0, 8, 100]
+    let counts: [4]int = [1, 2, 3, 10]
     let outs = [1, hlen - 1, hlen, hlen + 1, 2 * hlen + 5]
     let mut acc = sha256.new()
     // One loop over every combination, and not four nested ones: the C
@@ -105,7 +105,7 @@ fn is_error(r: string!, want: string) -> bool {
     assert(is_error(derive(sha256.hash, "password", "salt", 1, 0), "zero bytes"), "no output")
     assert(is_error(derive(sha256.hash, "password", "salt", 0, 0), "iteration count is zero"), "neither")
     // One byte past 2^32 - 1 digests: refused before any work is done.
-    let limit: size = 0xFFFF_FFFF * 32
+    let limit: int = 0xFFFF_FFFF * 32
     match derive(sha256.hash, "password", "salt", 1, limit + 1) {
         Ok(_)  => panic("past the limit")
         Err(OutputTooLong(asked, max)) => assert(asked == limit + 1 && max == limit, "the limit for SHA-256")

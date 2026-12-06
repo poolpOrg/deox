@@ -27,7 +27,7 @@ fn rawpanic() -> Result[(), io.Error] {
 }
 
 fn myself(mode: string) -> process.Command {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push(mode.copy())
     return process.command(os.args()[0], args)
 }
@@ -50,7 +50,7 @@ fn line_mode(path: string) -> Result[bool, io.Error] {
     // -F is GNU's spelling of the flag and -f BSD's.
     let flags: [2]string = ["-F", "-f"]
     for i in 0..flags.len() {
-        let mut args = List[string]()
+        let mut args = [string][]
         args.push(flags[i].copy())
         args.push(path.copy())
         args.push("-a")

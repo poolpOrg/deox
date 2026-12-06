@@ -11,7 +11,7 @@ fn unhex(s: string) -> string {
 }
 
 // n bytes that depend on the seed, the same on every run.
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut x = seed * 2 + 1
     let mut sb = ""
     for _ in 0..n {
@@ -23,7 +23,7 @@ fn noise(seed: u64, n: size) -> string {
 }
 
 // s with one bit flipped.
-fn flip(s: string, bit: size) -> string {
+fn flip(s: string, bit: int) -> string {
     let mut sb = ""
     for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
     return sb
@@ -43,7 +43,7 @@ fn rejected(r: Result[string, aead.Error]) -> bool {
     }
 }
 
-fn wrong_nonce(r: Result[string, aead.Error], n: size) -> bool {
+fn wrong_nonce(r: Result[string, aead.Error], n: int) -> bool {
     return match r {
         Err(NonceLength(got)) => got == n
         _                     => false
@@ -128,8 +128,8 @@ fn check(name: string, lines: []string) -> (int, int, int) {
 }
 
 @test fn every_length_round_trips() {
-    let key_sizes: [3]size = [16, 24, 32]
-    for n in 0..301 as size {
+    let key_sizes: [3]int = [16, 24, 32]
+    for n in 0..301 as int {
         let key = noise(n as u64 + 3000, key_sizes[n % 3])
         let msg = noise(n as u64, n)
         let aad = noise(n as u64 + 1000, n % 37)
@@ -144,12 +144,12 @@ fn check(name: string, lines: []string) -> (int, int, int) {
 // Around the boundaries of the 16-byte blocks and of the four blocks
 // the cipher runs at once, up to a few megabytes.
 @test fn block_boundaries_round_trip() {
-    let around: [7]size = [1 << 10, 1 << 12, 1 << 14, 1 << 16, 1 << 18, 1 << 20, 3 << 20]
+    let around: [7]int = [1 << 10, 1 << 12, 1 << 14, 1 << 16, 1 << 18, 1 << 20, 3 << 20]
     let all = noise(77, (3 << 20) + 2)
     let aad = noise(78, 21)
     let c = new(noise(79, 32)) or panic("the key is 32 bytes")
     for i in 0..around.len() {
-        for d in 0..3 as size {
+        for d in 0..3 as int {
             let n = around[i] + d - 1
             let nonce = noise(n as u64, nonce_size)
             let sealed = must(c.seal(nonce, all[..n], aad))
@@ -166,7 +166,7 @@ fn check(name: string, lines: []string) -> (int, int, int) {
     let msg = noise(1, 41)
     let aad = noise(2, 13)
     let nonce = noise(3, nonce_size)
-    let key_sizes: [3]size = [16, 24, 32]
+    let key_sizes: [3]int = [16, 24, 32]
     for k in 0..key_sizes.len() {
         let key = noise(4, key_sizes[k])
         let sealed = must(seal(key, nonce, msg, aad))
@@ -195,7 +195,7 @@ fn check(name: string, lines: []string) -> (int, int, int) {
     let key = noise(5, 32)
     let nonce = noise(6, nonce_size)
     let sealed = must(seal(key, nonce, "attack at dawn", "header"))
-    let key_lengths: [7]size = [0, 1, 15, 17, 31, 33, 64]
+    let key_lengths: [7]int = [0, 1, 15, 17, 31, 33, 64]
     for i in 0..key_lengths.len() {
         let n = key_lengths[i]
         match seal(noise(7, n), nonce, "text", "") {
@@ -216,7 +216,7 @@ fn check(name: string, lines: []string) -> (int, int, int) {
     // its own cut short or padded with zeros.
     assert(wrong_nonce(seal(key, "", "text", ""), 0), "an empty nonce must be NonceLength")
     assert(wrong_nonce(open(key, "", sealed, "header"), 0), "an empty nonce must be NonceLength")
-    let nonce_lengths: [8]size = [1, 8, 11, 13, 16, 17, 24, 100]
+    let nonce_lengths: [8]int = [1, 8, 11, 13, 16, 17, 24, 100]
     for i in 0..nonce_lengths.len() {
         let n = nonce_lengths[i]
         let other = noise(8, n)
@@ -239,11 +239,11 @@ fn check(name: string, lines: []string) -> (int, int, int) {
 }
 
 @test fn a_kept_cipher_agrees() {
-    let key_sizes: [3]size = [16, 24, 32]
+    let key_sizes: [3]int = [16, 24, 32]
     for k in 0..key_sizes.len() {
         let key = noise(9, key_sizes[k])
         let c = new(key) or panic("the key has an AES length")
-        for n in 0..70 as size {
+        for n in 0..70 as int {
             let nonce = noise(n as u64 + 10, nonce_size)
             let msg = noise(n as u64 + 11, n)
             let sealed = must(c.seal(nonce, msg, "aad"))

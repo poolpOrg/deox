@@ -12,13 +12,13 @@ pub struct EncapsulationKey512 {
 }
 
 /// The size in bytes of an ML-KEM-512 encapsulation key.
-pub let encapsulation_key_size512: size = 800
+pub let encapsulation_key_size512: int = 800
 
 /// The size in bytes of an ML-KEM-512 decapsulation key in its expanded form.
-pub let decapsulation_key_size512: size = 1632
+pub let decapsulation_key_size512: int = 1632
 
 /// The size in bytes of an ML-KEM-512 ciphertext.
-pub let ciphertext_size512: size = 768
+pub let ciphertext_size512: int = 768
 
 /// The ML-KEM-512 decapsulation key of a 64-byte seed, `d || z`, as
 /// `seed()` gives it.
@@ -91,13 +91,13 @@ pub struct EncapsulationKey768 {
 }
 
 /// The size in bytes of an ML-KEM-768 encapsulation key.
-pub let encapsulation_key_size768: size = 1184
+pub let encapsulation_key_size768: int = 1184
 
 /// The size in bytes of an ML-KEM-768 decapsulation key in its expanded form.
-pub let decapsulation_key_size768: size = 2400
+pub let decapsulation_key_size768: int = 2400
 
 /// The size in bytes of an ML-KEM-768 ciphertext.
-pub let ciphertext_size768: size = 1088
+pub let ciphertext_size768: int = 1088
 
 /// The ML-KEM-768 decapsulation key of a 64-byte seed, `d || z`, as
 /// `seed()` gives it.
@@ -170,13 +170,13 @@ pub struct EncapsulationKey1024 {
 }
 
 /// The size in bytes of an ML-KEM-1024 encapsulation key.
-pub let encapsulation_key_size1024: size = 1568
+pub let encapsulation_key_size1024: int = 1568
 
 /// The size in bytes of an ML-KEM-1024 decapsulation key in its expanded form.
-pub let decapsulation_key_size1024: size = 3168
+pub let decapsulation_key_size1024: int = 3168
 
 /// The size in bytes of an ML-KEM-1024 ciphertext.
-pub let ciphertext_size1024: size = 1568
+pub let ciphertext_size1024: int = 1568
 
 /// The ML-KEM-1024 decapsulation key of a 64-byte seed, `d || z`, as
 /// `seed()` gives it.

@@ -6,7 +6,7 @@
     assert(to_string(block[3..8]) == "hello" && to_string(block[0..0]) == "", "to_string")
     from_string(&block[11..16], "world")
     assert(to_string(block[11..]) == "world", "a string that fills the view exactly")
-    let mut list = List[u8]()
+    let mut list = [u8][]
     list.push(97)
     list.push(98)
     list.push(99)

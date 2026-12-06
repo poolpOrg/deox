@@ -6,17 +6,17 @@
 
 import "crypto/rand"
 
-fn fresh[K: size, L: size]() -> Sk[K, L] {
+fn fresh[K: int, L: int]() -> Sk[K, L] {
     let seed = rand.bytes(seed_size)
     let mut xi = [32]Secret[u8]{}
-    for i in 0..32 as size { xi[i] = seed[i] }
+    for i in 0..32 as int { xi[i] = seed[i] }
     return keygen[K, L](xi)
 }
 
-fn hedged[K: size, L: size](sk: Sk[K, L], msg: string, ctx: string) -> string! {
+fn hedged[K: int, L: int](sk: Sk[K, L], msg: string, ctx: string) -> string! {
     let r = rand.bytes(32)
     let mut rnd = [32]Secret[u8]{}
-    for i in 0..32 as size { rnd[i] = r[i] }
+    for i in 0..32 as int { rnd[i] = r[i] }
     return sk.sign_with(msg, ctx, rnd)
 }
 

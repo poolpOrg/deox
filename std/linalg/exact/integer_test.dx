@@ -6,7 +6,7 @@ import "math/bigint"
 import "math/rational"
 
 fn zm(rows: int, cols: int, es: []int) -> Matrix[bigint.Int] {
-    let mut v = List[bigint.Int]()
+    let mut v = [bigint.Int][]
     for e in es { v.push(bigint.from_int(e)) }
     return from_list(rows, cols, v)
 }
@@ -47,7 +47,7 @@ fn factors(a: Matrix[bigint.Int]) -> string {
     // L/(i + j + 1), L = lcm(1..15), the Hilbert matrix of order 8
     // scaled to integers: SymPy's determinant, factors and Hermite form.
     let n: int = 8
-    let mut es = List[bigint.Int]()
+    let mut es = [bigint.Int][]
     for i in 0..n {
         for j in 0..n { es.push(bigint.from_int(360360 / (i + j + 1) as int)) }
     }
@@ -65,7 +65,7 @@ fn factors(a: Matrix[bigint.Int]) -> string {
     // primes, and agrees with Bareiss.
     let n: int = 40
     let mut s: u64 = 2463534242
-    let mut es = List[bigint.Int]()
+    let mut es = [bigint.Int][]
     for _ in 0..n * n {
         s = s ^ (s << 13)
         s = s ^ (s >> 7)

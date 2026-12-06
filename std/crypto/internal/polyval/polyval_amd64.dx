@@ -19,9 +19,9 @@ fn powers(h0: u64, h1: u64) -> [4]Simd[u64, 2] {
 // The whole blocks of the first n of data folded into the state on the
 // instructions where the CPU has them, sixteen at a time on the widest,
 // then four at a time: how many blocks it did.
-fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
+fn blocks_fast(p: mut Polyval, data: string, n: int) -> int {
     if !cpu.clmul() { return 0 }
-    let mut done: size = 0
+    let mut done: int = 0
     let mut s: [2]u64 = [p.s0, p.s1]
     if let Some(w) = p.wide {
         if cpu.vclmul() && cpu.avx512() {
@@ -57,7 +57,7 @@ fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
 @cpu("clmul") fn powers_clmul(h0: u64, h1: u64, p: mut [4]Simd[u64, 2]) {
     let h: Simd[u64, 2] = [h0, h1]
     p[0] = h
-    for i in 1..4 as size {
+    for i in 1..4 as int {
         let mut lo: Simd[u64, 2] = [0, 0]
         let mut mid: Simd[u64, 2] = [0, 0]
         let mut hi: Simd[u64, 2] = [0, 0]
@@ -66,14 +66,14 @@ fn blocks_fast(p: mut Polyval, data: string, n: size) -> size {
     }
 }
 
-@cpu("clmul") fn blocks_clmul(p: mut Polyval, data: string, at0: size, n: size) -> size {
+@cpu("clmul") fn blocks_clmul(p: mut Polyval, data: string, at0: int, n: int) -> int {
     let groups = n / 4
     let mut s: Simd[u64, 2] = [p.s0, p.s1]
     for g in 0..groups {
         let mut lo: Simd[u64, 2] = [0, 0]
         let mut mid: Simd[u64, 2] = [0, 0]
         let mut hi: Simd[u64, 2] = [0, 0]
-        for k in 0..4 as size {
+        for k in 0..4 as int {
             let at = at0 + 64 * g + 16 * k
             let mut x: Simd[u64, 2] = [binary.u64_le(data, at), binary.u64_le(data, at + 8)]
             if k == 0 { x = x ^ s }
@@ -93,16 +93,16 @@ fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
     let mut q = [16]Simd[u64, 2]{}
     powers16(h0, h1, &q)
     let mut w = Wide()
-    for v in 0..4 as size {
+    for v in 0..4 as int {
         let mut x = Simd[u64, 8].splat(0)
-        for j in 0..4 as size {
+        for j in 0..4 as int {
             let h = q[15 - 4 * v - j]
             x[2 * j] = h[0]
             x[2 * j + 1] = h[1]
         }
         w.p512[v] = x
     }
-    for v in 0..8 as size {
+    for v in 0..8 as int {
         let a = q[15 - 2 * v]
         let b = q[14 - 2 * v]
         w.p256[v] = [a[0], a[1], b[0], b[1]]
@@ -114,7 +114,7 @@ fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
 @cpu("clmul") fn powers16(h0: u64, h1: u64, q: mut [16]Simd[u64, 2]) {
     let h: Simd[u64, 2] = [h0, h1]
     q[0] = h
-    for i in 1..16 as size {
+    for i in 1..16 as int {
         let mut lo: Simd[u64, 2] = [0, 0]
         let mut mid: Simd[u64, 2] = [0, 0]
         let mut hi: Simd[u64, 2] = [0, 0]
@@ -132,7 +132,7 @@ fn powers_wide(h0: u64, h1: u64) -> ref Wide? {
 type Bytes64 = [64]u8
 type Bytes32 = [32]u8
 
-@cpu("clmul", "vclmul", "avx512") fn blocks512(w: [4]Simd[u64, 8], st: mut [2]u64, data: string, n: size) -> size {
+@cpu("clmul", "vclmul", "avx512") fn blocks512(w: [4]Simd[u64, 8], st: mut [2]u64, data: string, n: int) -> int {
     let groups = n / 16
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     let mut s: Simd[u64, 2] = [st[0], st[1]]
@@ -140,7 +140,7 @@ type Bytes32 = [32]u8
         let mut lo = Simd[u64, 8].splat(0)
         let mut mid = Simd[u64, 8].splat(0)
         let mut hi = Simd[u64, 8].splat(0)
-        for v in 0..4 as size {
+        for v in 0..4 as int {
             let mut x = Simd[u64, 8].splat(0)
             unsafe {
                 let q = ffi.ptr_at[Bytes64](base + 256 * g + 64 * v)
@@ -164,7 +164,7 @@ type Bytes32 = [32]u8
     return 16 * groups
 }
 
-@cpu("clmul", "vclmul") fn blocks256(w: [8]Simd[u64, 4], st: mut [2]u64, data: string, n: size) -> size {
+@cpu("clmul", "vclmul") fn blocks256(w: [8]Simd[u64, 4], st: mut [2]u64, data: string, n: int) -> int {
     let groups = n / 16
     let base = ffi.address[ffi.c_void](ffi.string_data(data))
     let mut s: Simd[u64, 2] = [st[0], st[1]]
@@ -172,7 +172,7 @@ type Bytes32 = [32]u8
         let mut lo = Simd[u64, 4].splat(0)
         let mut mid = Simd[u64, 4].splat(0)
         let mut hi = Simd[u64, 4].splat(0)
-        for v in 0..8 as size {
+        for v in 0..8 as int {
             let mut x = Simd[u64, 4].splat(0)
             unsafe {
                 let q = ffi.ptr_at[Bytes32](base + 256 * g + 32 * v)

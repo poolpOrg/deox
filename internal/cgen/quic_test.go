@@ -182,7 +182,9 @@ func freeUDPPort(t *testing.T) string {
 }
 
 // aioquic's HTTP/3 client: a GET and a POST, each answered with the
-// method, the path and the body.
+// method, the path and the body; and a POST to /stream that sends a
+// line at a time, each once the one before has come back, which only a
+// server that reads and answers as the body arrives can serve.
 const aioquicH3ClientPy = `
 import asyncio, sys
 from aioquic.asyncio import connect
@@ -197,6 +199,7 @@ class Client(QuicConnectionProtocol):
         self.h3 = H3Connection(self._quic)
         self.waiting = {}
         self.got = {}
+        self.more = None
     def quic_event_received(self, event):
         for ev in self.h3.handle_event(event):
             r = self.got.setdefault(ev.stream_id, {"headers": None, "body": b""})
@@ -204,6 +207,8 @@ class Client(QuicConnectionProtocol):
                 r["headers"] = dict(ev.headers)
             elif isinstance(ev, DataReceived):
                 r["body"] += ev.data
+                if self.more is not None and not self.more.done():
+                    self.more.set_result(None)
             if getattr(ev, "stream_ended", False) and ev.stream_id in self.waiting:
                 self.waiting.pop(ev.stream_id).set_result(r)
     async def request(self, method, path, body=b""):
@@ -213,6 +218,22 @@ class Client(QuicConnectionProtocol):
             self.h3.send_data(sid, body, end_stream=True)
         fut = self._loop.create_future()
         self.waiting[sid] = fut
+        self.transmit()
+        return await asyncio.wait_for(fut, 20)
+    async def stream(self, path, lines):
+        sid = self._quic.get_next_available_stream_id()
+        self.h3.send_headers(sid, [(b":method", b"POST"), (b":scheme", b"https"), (b":authority", b"localhost"), (b":path", path)])
+        fut = self._loop.create_future()
+        self.waiting[sid] = fut
+        sent = b""
+        for line in lines:
+            sent += line
+            self.h3.send_data(sid, line, end_stream=False)
+            self.transmit()
+            while self.got.get(sid, {"body": b""})["body"] != sent:
+                self.more = self._loop.create_future()
+                await asyncio.wait_for(self.more, 20)
+        self.h3.send_data(sid, b"", end_stream=True)
         self.transmit()
         return await asyncio.wait_for(fut, 20)
 
@@ -226,13 +247,17 @@ async def main():
         body = b"y" * 30000
         r = await c.request(b"POST", b"/echo", body)
         assert r["body"] == b"POST /echo " + body, len(r["body"])
+        lines = [b"line %d\n" % i for i in range(1, 4)]
+        r = await c.stream(b"/stream", lines)
+        assert r["headers"][b":status"] == b"200", r["headers"]
+        assert r["body"] == b"".join(lines), r["body"]
     print("ok", flush=True)
 
 asyncio.run(main())
 `
 
 // aioquic's HTTP/3 server: every request answered with its method, its
-// path and its body.
+// path and its body, and /stream's body sent back as it arrives.
 const aioquicH3ServerPy = `
 import asyncio, sys
 from aioquic.asyncio import serve, QuicConnectionProtocol
@@ -254,9 +279,18 @@ class Server(QuicConnectionProtocol):
         for ev in self.h3.handle_event(event):
             if isinstance(ev, HeadersReceived):
                 self.reqs[ev.stream_id] = [dict(ev.headers), b""]
+                if dict(ev.headers)[b":path"] == b"/stream":
+                    self.h3.send_headers(ev.stream_id, [(b":status", b"200"), (b"content-type", b"text/plain")])
+                    self.transmit()
             elif isinstance(ev, DataReceived):
+                if self.reqs[ev.stream_id][0][b":path"] == b"/stream":
+                    self.h3.send_data(ev.stream_id, ev.data, end_stream=ev.stream_ended)
+                    self.transmit()
+                    if ev.stream_ended:
+                        self.reqs.pop(ev.stream_id)
+                    continue
                 self.reqs[ev.stream_id][1] += ev.data
-            if getattr(ev, "stream_ended", False):
+            if getattr(ev, "stream_ended", False) and ev.stream_id in self.reqs:
                 h, body = self.reqs.pop(ev.stream_id)
                 out = h[b":method"] + b" " + h[b":path"] + b" " + body
                 self.h3.send_headers(ev.stream_id, [(b":status", b"200"), (b"content-type", b"text/plain"), (b"content-length", str(len(out)).encode())])
@@ -326,7 +360,7 @@ func TestHTTP3Interop(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(out, "FAIL") || strings.Count(out, "ok ") != 2 {
+		if strings.Contains(out, "FAIL") || strings.Count(out, "ok ") != 3 {
 			t.Errorf("the client against aioquic's HTTP/3 server:\n%s", out)
 		}
 	})
@@ -346,6 +380,14 @@ func TestHTTP3Interop(t *testing.T) {
 		}
 		if out != "GET /hello " {
 			t.Errorf("curl's GET: %q", out)
+		}
+		// A response whose body is made as it is sent.
+		out, err = run(curl, "-sS", "--http3-only", "--cacert", cert, "--resolve", "localhost:"+port+":127.0.0.1", "https://localhost:"+port+"/count")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != "1\n2\n3\n" {
+			t.Errorf("curl's GET of a streamed body: %q", out)
 		}
 	})
 }

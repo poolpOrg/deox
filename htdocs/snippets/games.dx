@@ -51,7 +51,7 @@ fn main() {
     let c = a + -b   // a.add(b.neg())
     let d = 2.0 * c  // c.scale(2.0)
     print(f"{c.x} {d.y}")
-    let mut data = List[f64]()
+    let mut data = [f64][]
     data.push(1.0)
     data.push(2.0)
     let mat = Matrix{ cols: 1, data: data }

@@ -7,7 +7,7 @@
 // The groups 0 to groups of g in parts, as split_groups returns them,
 // each computed here in turn.
 fn split_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, groups: size, parts: size, inverse: bool) -> List[List[T]] {
-    let mut out = List[List[T]]()
+    let mut out = [List[T]][]
     for i in 0..parts {
         out.push(transform_groups(p, re, im, g, groups * i / parts, groups * (i + 1) / parts, inverse))
     }
@@ -17,7 +17,7 @@ fn split_groups[T: floating](p: Plan[T], re: []T, im: []T, g: Lines, groups: siz
 // The real transforms of the lines of g in parts, as split_real
 // returns them, each computed here in turn.
 fn split_real[T: floating](p: RealPlan[T], data: []T, g: Lines, parts: size) -> List[List[T]] {
-    let mut out = List[List[T]]()
+    let mut out = [List[T]][]
     for i in 0..parts { out.push(real_lines(p, data, g, g.count * i / parts, g.count * (i + 1) / parts)) }
     return out
 }
@@ -25,7 +25,15 @@ fn split_real[T: floating](p: RealPlan[T], data: []T, g: Lines, parts: size) -> 
 // The real inverse transforms of the lines of g in parts, as
 // split_real_inverse returns them.
 fn split_real_inverse[T: floating](p: RealPlan[T], re: []T, im: []T, g: Lines, parts: size) -> List[List[T]] {
-    let mut out = List[List[T]]()
+    let mut out = [List[T]][]
     for i in 0..parts { out.push(real_inverse_lines(p, re, im, g, g.count * i / parts, g.count * (i + 1) / parts)) }
+    return out
+}
+
+// The cosine or sine transforms of the lines of g in parts, as
+// split_trig returns them.
+fn split_trig[T: floating](t: Trig[T], data: []T, g: Lines, parts: int, inverse: bool) -> List[List[T]] {
+    let mut out = [List[T]][]
+    for i in 0..parts { out.push(trig_lines(t, data, g, g.count * i / parts, g.count * (i + 1) / parts, inverse)) }
     return out
 }

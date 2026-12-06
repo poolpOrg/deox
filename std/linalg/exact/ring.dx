@@ -10,23 +10,23 @@ import "math/poly"
 /// row and column, in O(n^4) ring operations and no division.
 fn berkowitz[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> List[T] {
     let n = a.nr
-    let mut c = List[T]()
+    let mut c = [T][]
     c.push(T.one())
     for k in 0..n {
         // The submatrix of the first k + 1 rows and columns is
         // [[A, col], [row, d]], A the first k: t is 1, -d, and -row
         // A^i col for i from 0 up to k - 1.
-        let mut t = List[T]()
+        let mut t = [T][]
         t.push(T.one())
         t.push(-a.es[k * n + k].copy())
-        let mut w = List[T]()
+        let mut w = [T][]
         for i in 0..k { w.push(a.es[i * n + k].copy()) }
         for i in 0..k {
             let mut s = T.zero()
             for j in 0..k { s = s + a.es[k * n + j] * w[j] }
             t.push(-s)
             if i + 1 < k {
-                let mut nw = List[T]()
+                let mut nw = [T][]
                 for r in 0..k {
                     let mut u = T.zero()
                     for j in 0..k { u = u + a.es[r * n + j] * w[j] }
@@ -37,7 +37,7 @@ fn berkowitz[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> List
         }
         // The new coefficients: the lower triangular Toeplitz matrix of
         // t, k + 2 by k + 1, times the old ones, k + 1 of them.
-        let mut nc = List[T]()
+        let mut nc = [T][]
         for i in 0..k + 2 {
             let mut s = T.zero()
             let top = if i < k { i } else { k }
@@ -54,7 +54,7 @@ fn berkowitz[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> List
 pub fn charpoly[T: ring + equatable + copyable + formattable](a: Matrix[T]) -> poly.Poly[T] {
     square(a, "charpoly", "a characteristic polynomial")
     let c = berkowitz(a)
-    let mut low = List[T]()
+    let mut low = [T][]
     let mut i = c.len()
     while i > 0 {
         i -= 1

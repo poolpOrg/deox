@@ -69,7 +69,7 @@ fn kind(e: Error) -> string {
         assert(verify(public, msg, sig), f"the signature of {f[2]} under {f[0]} does not verify")
         // A flipped bit anywhere is refused.
         assert(!verify(public, msg + "x", sig), "another message")
-        for at in [0 as size, 31, 32, 63] {
+        for at in [0 as int, 31, 32, 63] {
             let mut changed = ""
             for i in 0..sig.len() { changed.push_byte(if i == at { sig[i] ^ 1 } else { sig[i] }) }
             assert(!verify(public, msg, changed), f"bit flipped in byte {at}")
@@ -176,7 +176,7 @@ fn kind(e: Error) -> string {
             Err(e) => assert(kind(e) == "mismatch", kind(e))
         }
     }
-    for n in [0 as size, 31, 33, 63, 65] {
+    for n in [0 as int, 31, 33, 63, 65] {
         match sign(strings.repeat("k", n), "m") {
             Ok(_)  => panic(f"a private key of {n} bytes")
             Err(e) => assert(kind(e) == f"length {n}", kind(e))

@@ -30,7 +30,7 @@ let k: [80]u64 = [
 
 fn pairs() -> [40]Simd[u64, 2] {
     let mut q = [40]Simd[u64, 2]{}
-    for i in 0..40 as size {
+    for i in 0..40 as int {
         q[i] = [k[2 * i], k[2 * i + 1]]
     }
     return q
@@ -40,22 +40,22 @@ fn pairs() -> [40]Simd[u64, 2] {
 let k2: [40]Simd[u64, 2] = pairs()
 
 // Message words at p and p + 8 of data, big-endian.
-fn load2(data: string, p: size) -> Simd[u64, 2] {
+fn load2(data: string, p: int) -> Simd[u64, 2] {
     return [binary.u64_be(data, p), binary.u64_be(data, p + 8)]
 }
 
 // The same of a block's sixteen words.
-fn pair(m: [16]u64, i: size) -> Simd[u64, 2] {
+fn pair(m: [16]u64, i: int) -> Simd[u64, 2] {
     return [m[2 * i], m[2 * i + 1]]
 }
 
 // blocks folds the n blocks from data[at] into st with the portable
 // compression: what the kernel is held to.
-fn blocks(st: mut [8]u64, data: string, at: size, n: size) {
+fn blocks(st: mut [8]u64, data: string, at: int, n: int) {
     for b in 0..n {
         let p = at + 128 * b
         let mut m = [16]u64{}
-        for i in 0..16 as size { m[i] = binary.u64_be(data, p + 8 * i) }
+        for i in 0..16 as int { m[i] = binary.u64_be(data, p + 8 * i) }
         compress(&st, m)
     }
 }

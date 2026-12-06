@@ -9,9 +9,9 @@ import "math"
     let m: int = 70
     let k: int = 64
     let n: int = 66
-    let mut xs = List[f64]()
+    let mut xs = [f64][]
     for i in 0..m * k { xs.push(math.sin(i as f64 * 0.37)) }
-    let mut ys = List[f64]()
+    let mut ys = [f64][]
     for i in 0..k * n { ys.push(math.cos(i as f64 * 0.11)) }
     let a = from(xs[..], [m, k])
     let b = from(ys[..], [k, n])

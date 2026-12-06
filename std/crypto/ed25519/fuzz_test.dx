@@ -2,7 +2,7 @@
 // verifies, under its context where there is one, and does not once a
 // bit of it, of the message or of the context is changed.
 
-fn flip_bit(s: string, bit: size) -> string {
+fn flip_bit(s: string, bit: int) -> string {
     let mut sb = ""
     for j in 0..s.len() { sb.push_byte(if j == bit / 8 { s[j] ^ (1 as u8 << (bit % 8) as u8) } else { s[j] }) }
     return sb
@@ -16,12 +16,12 @@ fn flip_bit(s: string, bit: size) -> string {
     let sig = sign(private, msg) or panic("a private key signs")
     assert(sig.len() == 64, f"a signature of {sig.len()} bytes")
     assert(verify(public, msg, sig), "a signature verifies")
-    let bit = (data[0] as size * 257 + msg.len()) % 512
+    let bit = (data[0] as int * 257 + msg.len()) % 512
     assert(!verify(public, msg, flip_bit(sig, bit)), f"bit {bit} of the signature flipped is refused")
     if msg.len() > 0 {
         assert(!verify(public, flip_bit(msg, bit % (msg.len() * 8)), sig), "a bit of the message flipped is refused")
     }
-    let ctx = data[..data[1] as size % 32 + 1]
+    let ctx = data[..data[1] as int % 32 + 1]
     let sc = sign_ctx(private, msg, ctx) or panic("a context of 1 to 32 bytes signs")
     assert(verify_ctx(public, msg, sc, ctx), "a signature under a context verifies")
     assert(!verify_ctx(public, msg, sc, ctx + "x"), "under another context it does not")

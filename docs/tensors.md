@@ -1,6 +1,6 @@
 # Tensors, autodiff and inference: a design sketch
 
-Status: being built. Steps 1 to 12 of "How it would be built" are
+Status: being built. Steps 1 to 18 of "How it would be built" are
 done, and their *Done* paragraphs say what was built and how it is
 tested; steps 9 to 12 added broadcasting, tensors on the GPU and a
 training run on either
@@ -10,10 +10,12 @@ a first answer: an n-dimensional array that runs at the speed of its
 instructions, gradients of a program over such arrays, and a small
 language model run from its weights file. Steps 9 to 12 ask the next
 question, whether a small model trains, on the processor and on the
-GPU of #78. Steps 13 to 17 are planned
-([#744](https://github.com/poolpOrg/deox/issues/744)): device tensors
-of `f16`, `bf16` and `f64`, and `exp`, `log` and the softmax on the
-device.
+GPU of #78. Steps 13 to 17
+([#744](https://github.com/poolpOrg/deox/issues/744)) added device
+tensors of `f16`, `bf16` and `f64`, and `exp`, `log`, the softmax and
+the cross entropy on the device; steps 18 to 21
+([#798](https://github.com/poolpOrg/deox/issues/798)) make a training
+step on the device cheaper.
 
 Issue: [#86](https://github.com/poolpOrg/deox/issues/86).
 
@@ -1193,8 +1195,118 @@ pick deoxlang yet. The user settled five choices on the issue:
     updates the persona page's "not yet a fit if" line for machine
     learning.
 
+    *Done.* An `f64` element is two words of the buffer, the low one
+    first. `upload` refuses an `f64` tensor with
+    `gpu.Error.Unsupported` on a device for which std/gpu's new
+    `Device.has_f64()` is false, which is a Vulkan device without
+    `shaderFloat64`, and says to keep the tensor on the processor or
+    convert it; `gpu.cpu()` has them. The element-wise operations, the
+    broadcast ones, `neg`, `scale`, `relu`, `sum_to`, `transpose`, a
+    copy and `matmul` have `f64` kernels, each invocation computing its
+    element and writing the half of it that is its word, since a kernel
+    writes its own index alone; `matmul` is a plain loop of its `k`
+    products in order, not the tiled kernel. `exp`, `log` and the
+    softmax of an `f64` device tensor panic and say to take them on the
+    processor, as the user decided on #744. The persona page's line is
+    the site's to change (htdocs), and is left to it.
+
+    Tested by `f64_tensors_are_the_processors_or_refused`: on a device
+    without `f64`, the refusal and its message; on one with, `+ - * /`
+    over three pairs of shapes, `neg`, `scale`, `relu`, `sum_to` both
+    ways, `transpose`, a copy and the round trip, each
+    `tensor.Tensor[f64]`'s bit for bit, and `matmul` of a matrix and
+    of a vector bit for bit against a scalar product in order and
+    within `1e-12` of `tensor.Tensor`'s. `gpu.cpu()` and the Radeon
+    8060S have `f64`; the refusal runs on the macOS runner in CI.
+    std/gpu, std/tensor, std/tensor/device and std/tensor/grad pass
+    under both backends and `-effects`.
+
+Steps 18 to 21 are [#798](https://github.com/poolpOrg/deox/issues/798)'s:
+step 15 found that a training step on the device costs its dispatches,
+some forty, each built and waited for, and not the trips to the host.
+Each is measured with bench/train before and after. The user was away
+when they were planned; their design choices were made by the author
+and are listed in the open questions for the user's review.
+
+18. **Pipelines kept per device.** std/gpu's `run` built a shader
+    module, its two layouts and a compute pipeline for every dispatch
+    and destroyed them after it (docs/gpu.md, step 4, left this for a
+    benchmark). The device now keeps them, by the module's words, its
+    entry point and its bindings, until it is dropped; nothing in the
+    API changes. Test: a kernel run again builds nothing and another
+    builds its own, each still computing what it did; std/gpu's and
+    std/tensor/device's tests; bench/train before and after.
+
+    *Done.* `gpu.Device`'s core holds a map from a hash of a module's
+    words, entry point and binding count to its `Pipe`: the shader
+    module, the descriptor set layout, the pipeline layout and the
+    pipeline, and the words, entry and count they were built from,
+    which a hit is compared with, so that two modules never share one;
+    a pipeline whose hash another's has is built, used and not kept.
+    `run_spirv`, which every kernel's dispatch goes through, looks the
+    pipeline up and builds it on a miss, destroying what it built if a
+    call fails; the descriptor pool, command pool and fence are still a
+    dispatch's own. The core destroys the pipelines before the device.
+    A device stays in one task (a `ref mut`), so the map needs no lock.
+
+    Tested by std/gpu's `a_device_keeps_the_pipelines_it_built`: a
+    kernel run four times with different arguments builds its pipeline
+    once, another kernel builds one more and keeps it, and every result
+    is right; std/gpu and std/tensor/device pass under both backends
+    and `-effects`, on a Radeon 8060S (RADV) here and on lavapipe in CI.
+
+    bench/train on the Radeon, the milliseconds of a step, before and
+    after, each build run in turn, twice, on a machine with a load
+    average near 20 from other builds, so the spread is wide:
+
+    | batch | hidden | before | after |
+    |---|---|---|---|
+    | 128 | 32 | 27 to 66 | 11 to 13 |
+    | 1024 | 256 | 18 to 29 | 15 |
+    | 4096 | 512 | 51 to 64 | 32 to 40 |
+    | 3072 | 1024 | 46 to 55 | 36 to 47 |
+
+    The processor's times did not change, and the losses are the same.
+    What remains of a dispatch is its descriptor pool, command pool,
+    fence, the two small buffers of its status and arguments, and the
+    wait; steps 19 and 21 take those.
+19. **Result buffers reused.** Each operation allocates its result
+    with `vkAllocateMemory`, and each dispatch two small buffers more.
+    A device keeps the buffers that were dropped, by size class, and
+    hands them out again, zeroed where `zeroed` is asked for. Test:
+    `allocated()` back to what it was once every tensor is dropped;
+    buffers of each size class reused; std/gpu's and std/tensor/device's
+    tests; bench/train.
+20. **`tanh` on the device.** `math.tanh_f32`, written as `exp_f32`
+    is, faithful over every `f32` input, which `tensor.Tensor[f32]`'s
+    `tanh` switches to, and a code of the map kernel, so that
+    `device.Backend` sends only `concat`, `slice` and a softmax along
+    another axis than the last to the host. Test: as step 13's, every
+    input against libm's `f64` `tanh` rounded, a sample pinned, the
+    edges; the device's bit for bit against the processor's.
+21. **Several dispatches in one submission.** std/tensor/device records
+    its operations into the device's open command buffer, with a
+    barrier between each, and submits and waits only when the program
+    reads a result, by `to_host` or a buffer's `read`, so that a
+    training step is one wait, not forty. Test: a step's results bit
+    for bit those of one dispatch at a time; an error of any dispatch
+    reported at the read; bench/train.
+
 ## Open questions
 
+- **Steps 18 to 21, decided while the user was away (#798).** For the
+  user's review; the steps change if an answer differs.
+  - *Where the pipelines are kept*: in the device, for its life, and
+    not in a cache a program builds and passes, nor on disk with
+    Vulkan's pipeline cache, which would make a module's build at
+    start-up cheaper and is left for later.
+  - *Buffers*: reused by size class within a device, rather than one
+    arena per training step that the program frees.
+  - *The shape of step 21*: recording is implicit in std/tensor/device,
+    flushed at a read, rather than an explicit `gpu.Batch` that the
+    program opens and submits. An explicit form says where the waits
+    are; the implicit one changes no program. This is the question
+    docs/gpu.md lists as "Asynchrony", and it stays open for the user.
 - **`f16` arithmetic on the device.** Step 16 computes `f16` and
   `bf16` in `f32`, which every device can. `shaderFloat16` arithmetic
   where the device has it would be faster on some GPUs, with other

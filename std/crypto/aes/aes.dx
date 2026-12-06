@@ -75,18 +75,18 @@ import "encoding/binary"
 import marks "internal/ct"
 
 /// The size of a block in bytes, which is also the size of an IV.
-pub let block_size: size = 16
+pub let block_size: int = 16
 
 /// What can be wrong with a call.
 pub enum Error {
     /// The key is not 16, 24 or 32 bytes long; `got` is its length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The IV or the counter block is not 16 bytes long; `got` is its
     /// length.
-    IvLength(got: size)
+    IvLength(got: int)
     /// The input is not one block, or for CBC decryption not a whole
     /// number of blocks and at least one; `got` is its length.
-    BlockLength(got: size)
+    BlockLength(got: int)
     /// The plaintext that CBC decryption found does not end in PKCS#7
     /// padding: the key, the IV or the ciphertext is wrong. Which byte
     /// was wrong is deliberately not said.
@@ -302,7 +302,7 @@ fn inv_sbox(q: mut [8]Secret[u64]) {
 
 // One step of the transposition: the bits of x under `high` trade
 // places with the bits of y under `low`, s positions apart.
-fn swap(q: mut [8]Secret[u64], i: size, j: size, low: u64, high: u64, s: u64) {
+fn swap(q: mut [8]Secret[u64], i: int, j: int, low: u64, high: u64, s: u64) {
     let a = q[i]
     let b = q[j]
     q[i] = (a & low) | ((b & low) << s)
@@ -344,7 +344,7 @@ fn gather(x: Secret[u64]) -> Secret[u32] {
 // load makes the bitsliced state of four blocks given as sixteen
 // little-endian words.
 fn load(q: mut [8]Secret[u64], w: [16]Secret[u32]) {
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         q[i] = spread(w[4 * i]) | (spread(w[4 * i + 2]) << 8)
         q[i + 4] = spread(w[4 * i + 1]) | (spread(w[4 * i + 3]) << 8)
     }
@@ -354,7 +354,7 @@ fn load(q: mut [8]Secret[u64], w: [16]Secret[u32]) {
 // store is the inverse of load. It leaves q transposed.
 fn store(q: mut [8]Secret[u64], w: mut [16]Secret[u32]) {
     ortho(&q)
-    for i in 0..4 as size {
+    for i in 0..4 as int {
         w[4 * i] = gather(q[i])
         w[4 * i + 1] = gather(q[i + 4])
         w[4 * i + 2] = gather(q[i] >> 8)
@@ -363,7 +363,7 @@ fn store(q: mut [8]Secret[u64], w: mut [16]Secret[u32]) {
 }
 
 fn shift_rows(q: mut [8]Secret[u64]) {
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let x = q[i]
         q[i] = (x & 0x0000_0000_0000_FFFF) | ((x & 0x0000_0000_FFF0_0000) >> 4) |
             ((x & 0x0000_0000_000F_0000) << 12) | ((x & 0x0000_FF00_0000_0000) >> 8) |
@@ -373,7 +373,7 @@ fn shift_rows(q: mut [8]Secret[u64]) {
 }
 
 fn inv_shift_rows(q: mut [8]Secret[u64]) {
-    for i in 0..8 as size {
+    for i in 0..8 as int {
         let x = q[i]
         q[i] = (x & 0x0000_0000_0000_FFFF) | ((x & 0x0000_0000_0FFF_0000) << 4) |
             ((x & 0x0000_0000_F000_0000) >> 12) | ((x & 0x0000_00FF_0000_0000) << 8) |
@@ -448,7 +448,7 @@ fn inv_mix_columns(q: mut [8]Secret[u64]) {
 }
 
 // The sixteen bytes of s at `at` as a block, lane i byte i.
-fn load16(s: string, at: size) -> Simd[u8, 16] {
+fn load16(s: string, at: int) -> Simd[u8, 16] {
     let q: Simd[u64, 2] = [binary.u64_le(s, at), binary.u64_le(s, at + 8)]
     return Simd[u8, 16].from_bits(q)
 }
@@ -472,7 +472,7 @@ fn swap64(x: u64) -> u64 {
 }
 
 // The four bytes of s at `at` as a little-endian word, a secret.
-fn word(s: string, at: size) -> Secret[u32] {
+fn word(s: string, at: int) -> Secret[u32] {
     return binary.u32_le(s, at)
 }
 
@@ -505,7 +505,7 @@ let rcon: [10]u32 = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36]
 /// handles many messages under a key keeps it.
 pub struct Cipher {
     // 10, 12 or 14.
-    rounds: size
+    rounds: int
     // The round keys in bitsliced form, eight words each, every key
     // bit repeated for the four blocks of a state.
     sk: [120]Secret[u64]
@@ -531,7 +531,7 @@ struct Keys {
 /// or AES-256.
 pub fn new(key: string) -> Cipher! {
     let nk = key.len() / 4
-    let rounds: size = match key.len() {
+    let rounds: int = match key.len() {
         16 => 10
         24 => 12
         32 => 14
@@ -541,8 +541,8 @@ pub fn new(key: string) -> Cipher! {
     let mut w = [60]Secret[u32]{}
     for i in 0..nk { w[i] = word(key, 4 * i) }
     let mut tmp = w[nk - 1]
-    let mut j: size = 0
-    let mut k: size = 0
+    let mut j: int = 0
+    let mut k: int = 0
     for i in nk..4 * (rounds + 1) {
         if j == 0 {
             tmp = (tmp << 24) | (tmp >> 8)
@@ -565,9 +565,9 @@ pub fn new(key: string) -> Cipher! {
     for r in 0..rounds + 1 {
         let mut q = [8]Secret[u64]{}
         let mut four = [16]Secret[u32]{}
-        for i in 0..16 as size { four[i] = w[4 * r + i % 4] }
+        for i in 0..16 as int { four[i] = w[4 * r + i % 4] }
         load(&q, four)
-        for i in 0..8 as size { c.sk[8 * r + i] = q[i] }
+        for i in 0..8 as int { c.sk[8 * r + i] = q[i] }
     }
     // The round keys as blocks, where the CPU has the instructions.
     if hw() {
@@ -578,7 +578,7 @@ pub fn new(key: string) -> Cipher! {
 }
 
 // The round keys as blocks, on the heap, from the key schedule's words.
-fn block_keys(w: [60]Secret[u32], rounds: size) -> ref Keys {
+fn block_keys(w: [60]Secret[u32], rounds: int) -> ref Keys {
     let mut k = Keys()
     for r in 0..rounds + 1 {
         let v: Simd[Secret[u32], 4] = [w[4 * r], w[4 * r + 1], w[4 * r + 2], w[4 * r + 3]]
@@ -590,32 +590,32 @@ fn block_keys(w: [60]Secret[u32], rounds: size) -> ref Keys {
 
 // Encrypts the four blocks of a bitsliced state.
 fn (c: Cipher) encrypt_state(q: mut [8]Secret[u64]) {
-    for i in 0..8 as size { q[i] = q[i] ^ c.sk[i] }
+    for i in 0..8 as int { q[i] = q[i] ^ c.sk[i] }
     for u in 1..c.rounds {
         sbox(&q)
         shift_rows(&q)
         mix_columns(&q)
-        for i in 0..8 as size { q[i] = q[i] ^ c.sk[8 * u + i] }
+        for i in 0..8 as int { q[i] = q[i] ^ c.sk[8 * u + i] }
     }
     sbox(&q)
     shift_rows(&q)
-    for i in 0..8 as size { q[i] = q[i] ^ c.sk[8 * c.rounds + i] }
+    for i in 0..8 as int { q[i] = q[i] ^ c.sk[8 * c.rounds + i] }
 }
 
 // Decrypts the four blocks of a bitsliced state.
 fn (c: Cipher) decrypt_state(q: mut [8]Secret[u64]) {
-    for i in 0..8 as size { q[i] = q[i] ^ c.sk[8 * c.rounds + i] }
+    for i in 0..8 as int { q[i] = q[i] ^ c.sk[8 * c.rounds + i] }
     let mut u = c.rounds - 1
     while u > 0 {
         inv_shift_rows(&q)
         inv_sbox(&q)
-        for i in 0..8 as size { q[i] = q[i] ^ c.sk[8 * u + i] }
+        for i in 0..8 as int { q[i] = q[i] ^ c.sk[8 * u + i] }
         inv_mix_columns(&q)
         u -= 1
     }
     inv_shift_rows(&q)
     inv_sbox(&q)
-    for i in 0..8 as size { q[i] = q[i] ^ c.sk[i] }
+    for i in 0..8 as int { q[i] = q[i] ^ c.sk[i] }
 }
 
 // Encrypts four blocks in place, given as little-endian words.
@@ -647,10 +647,10 @@ pub fn (c: Cipher) encrypt_block(block: string) -> string! {
         return Ok(out)
     }
     let mut w = [16]Secret[u32]{}
-    for i in 0..4 as size { w[i] = word(block, 4 * i) }
+    for i in 0..4 as int { w[i] = word(block, 4 * i) }
     c.encrypt_words(&w)
     let mut out = ""
-    for i in 0..4 as size { push_word(&out, w[i]) }
+    for i in 0..4 as int { push_word(&out, w[i]) }
     return Ok(out)
 }
 
@@ -666,10 +666,10 @@ pub fn (c: Cipher) decrypt_block(block: string) -> string! {
         return Ok(out)
     }
     let mut w = [16]Secret[u32]{}
-    for i in 0..4 as size { w[i] = word(block, 4 * i) }
+    for i in 0..4 as int { w[i] = word(block, 4 * i) }
     c.decrypt_words(&w)
     let mut out = ""
-    for i in 0..4 as size { push_word(&out, w[i]) }
+    for i in 0..4 as int { push_word(&out, w[i]) }
     return Ok(out)
 }
 
@@ -696,7 +696,7 @@ fn (c: Cipher) ctr_portable(start_hi: u64, start_lo: u64, data: string) -> strin
     let mut lo = start_lo
     let n = data.len()
     let mut out = ""
-    let mut at: size = 0
+    let mut at: int = 0
     let mut w = [16]Secret[u32]{}
     // Four blocks of output are put together as sixteen word stores
     // and appended in one piece.
@@ -705,7 +705,7 @@ fn (c: Cipher) ctr_portable(start_hi: u64, start_lo: u64, data: string) -> strin
     while at < n {
         // The next four counter blocks. The counter is public, so
         // carrying with a comparison is fine.
-        for i in 0..4 as size {
+        for i in 0..4 as int {
             w[4 * i] = swap32(u32.truncate(hi >> 32))
             w[4 * i + 1] = swap32(u32.truncate(hi))
             w[4 * i + 2] = swap32(u32.truncate(lo >> 32))
@@ -716,11 +716,11 @@ fn (c: Cipher) ctr_portable(start_hi: u64, start_lo: u64, data: string) -> strin
         c.encrypt_words(&w)
         if n - at >= 64 {
             let b = data[at..at + 64]
-            for i in 0..16 as size { binary.put_u32_le(&blk[..], 4 * i, declassify(w[i] ^ binary.u32_le(b, 4 * i))) }
+            for i in 0..16 as int { binary.put_u32_le(&blk[..], 4 * i, declassify(w[i] ^ binary.u32_le(b, 4 * i))) }
             out.push_bytes(blk)
             at += 64
         } else {
-            let mut i: size = 0
+            let mut i: int = 0
             while at < n {
                 out.push_byte(declassify(data[at] ^ u8.truncate(w[i / 4] >> (8 * (i % 4)) as u32)))
                 i += 1
@@ -741,7 +741,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
     out.reserve(n)
     // Groups of sixteen blocks on the wide instructions, where the CPU
     // has them; the counter moves on past them.
-    let mut at: size = 0
+    let mut at: int = 0
     if let Some(k) = c.wide { at = aesgcm_hw.ctr(k, hi, lo, data, &out) }
     let blocks = (at / 16) as u64
     let next = u64.wrapping_add(lo, blocks)
@@ -749,7 +749,7 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
     lo = next
     let mut b = [8]Simd[Secret[u8], 16]{}
     while at < n {
-        for i in 0..8 as size {
+        for i in 0..8 as int {
             let q: Simd[u64, 2] = [swap64(hi), swap64(lo)]
             b[i] = Simd[u8, 16].from_bits(q)
             lo = u64.wrapping_add(lo, 1)
@@ -757,10 +757,10 @@ fn (c: Cipher) ctr_hw(start_hi: u64, start_lo: u64, data: string) -> string {
         }
         hw_enc(c, &b, 8)
         if n - at >= 128 {
-            for i in 0..8 as size { push16(&out, b[i] ^ load16(data, at + 16 * i)) }
+            for i in 0..8 as int { push16(&out, b[i] ^ load16(data, at + 16 * i)) }
             at += 128
         } else {
-            let mut i: size = 0
+            let mut i: int = 0
             while at < n {
                 out.push_byte(declassify(data[at] ^ b[i / 16][i % 16]))
                 i += 1
@@ -798,7 +798,7 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> string! {
         let mut prev: Simd[Secret[u8], 16] = load16(iv, 0)
         let mut out = ""
         let mut b = [8]Simd[Secret[u8], 16]{}
-        let mut at: size = 0
+        let mut at: int = 0
         while at < data.len() {
             b[0] = load16(data, at) ^ prev
             hw_enc(c, &b, 1)
@@ -810,14 +810,14 @@ pub fn (c: Cipher) cbc_encrypt(iv: string, plaintext: string) -> string! {
     }
     let mut prev: [4]Secret[u32] = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
     let mut out = ""
-    let mut at: size = 0
+    let mut at: int = 0
     // Each block needs the one before it encrypted, so the four slots
     // of the state go unused: one block at a time.
     while at < data.len() {
         let mut w = [16]Secret[u32]{}
-        for i in 0..4 as size { w[i] = word(data, at + 4 * i) ^ prev[i] }
+        for i in 0..4 as int { w[i] = word(data, at + 4 * i) ^ prev[i] }
         c.encrypt_words(&w)
-        for i in 0..4 as size {
+        for i in 0..4 as int {
             prev[i] = w[i]
             push_word(&out, w[i])
         }
@@ -851,11 +851,11 @@ fn (c: Cipher) cbc_decrypt_hw(iv: string, ciphertext: string) -> string {
     let mut prev = load16(iv, 0)
     let mut out = ""
     out.reserve(n)
-    let mut at: size = 0
+    let mut at: int = 0
     let mut b = [8]Simd[Secret[u8], 16]{}
     let mut ct = [8]Simd[u8, 16]{}
     while at < n {
-        let count = if n - at >= 128 { 8 as size } else { (n - at) / block_size }
+        let count = if n - at >= 128 { 8 as int } else { (n - at) / block_size }
         for i in 0..count {
             ct[i] = load16(ciphertext, at + 16 * i)
             b[i] = ct[i]
@@ -875,10 +875,10 @@ fn (c: Cipher) cbc_decrypt_portable(iv: string, ciphertext: string) -> string {
     let n = ciphertext.len()
     let mut prev: [4]Secret[u32] = [word(iv, 0), word(iv, 4), word(iv, 8), word(iv, 12)]
     let mut out = ""
-    let mut at: size = 0
+    let mut at: int = 0
     while at < n {
         // Up to four blocks at once: decryption does not chain.
-        let count = if n - at >= 64 { 4 as size } else { (n - at) / block_size }
+        let count = if n - at >= 64 { 4 as int } else { (n - at) / block_size }
         let mut w = [16]Secret[u32]{}
         let mut ct = [16]Secret[u32]{}
         for i in 0..4 * count {
@@ -890,7 +890,7 @@ fn (c: Cipher) cbc_decrypt_portable(iv: string, ciphertext: string) -> string {
             let before = if i < 4 { prev[i] } else { ct[i - 4] }
             push_word(&out, w[i] ^ before)
         }
-        for i in 0..4 as size { prev[i] = ct[4 * (count - 1) + i] }
+        for i in 0..4 as int { prev[i] = ct[4 * (count - 1) + i] }
         at += block_size * count
     }
     return out
@@ -914,13 +914,13 @@ fn unpad(padded: string) -> string! {
     for i in 0..16 as u32 {
         // All ones when byte i from the end is inside the padding.
         let inside = u32.wrapping_sub(0, u32.wrapping_sub(i, p) >> 31)
-        let b: Secret[u32] = padded[n - 1 - i as size] as u32
+        let b: Secret[u32] = padded[n - 1 - i as int] as u32
         bad = bad | (inside & (b ^ p))
     }
     // The verdict is the answer, and with it the length: public from
     // here, to the checker and to TestCtValgrind (docs/assurance.md).
     if marks.defined(declassify(bad)) != 0 { return Err(Padding) }
-    return Ok(padded[..n - marks.defined(declassify(p)) as size].copy())
+    return Ok(padded[..n - marks.defined(declassify(p)) as int].copy())
 }
 
 /// `cbc_encrypt` under a key of 16, 24 or 32 bytes, for a single call.

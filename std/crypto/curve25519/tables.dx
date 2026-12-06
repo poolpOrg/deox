@@ -12,7 +12,7 @@
 // file's only `declassify` calls, all of them run by the build.
 fn public5(v: [5]Secret[u64]) -> [5]u64 {
     let mut out = [5]u64{}
-    for i in 0..5 as size { out[i] = declassify(v[i]) }
+    for i in 0..5 as int { out[i] = declassify(v[i]) }
     return out
 }
 
@@ -83,7 +83,7 @@ fn make_rr() -> [5]u64 {
     let rr = sc_pow2(520)
     // R^2 / R is R.
     let r = public5(sc_montgomery_mul(rr, [1, 0, 0, 0, 0]))
-    for i in 0..5 as size { assert(r[i] == const_r[i], "R^2 / R is not R") }
+    for i in 0..5 as int { assert(r[i] == const_r[i], "R^2 / R is not R") }
     return rr
 }
 
@@ -119,7 +119,7 @@ fn base_point() -> Point {
     let mut i = 252
     while i >= 0 {
         h = to_point(double_point(h))
-        if (const_l[(i / 52) as size] >> (i % 52) as u64) & 1 == 1 { h = to_point(add(h, cb)) }
+        if (const_l[(i / 52) as int] >> (i % 52) as u64) & 1 == 1 { h = to_point(add(h, cb)) }
         i -= 1
     }
     assert(h.equal(identity()), "L times the base point is not the identity")
@@ -128,7 +128,7 @@ fn base_point() -> Point {
 
 // The fifteen limbs of p as a table holds it, with Z = 1: y + x, y - x
 // and 2dxy, from 1/Z.
-fn put_niels(t: mut [3840]u64, at: size, p: Point, zinv: Fe) {
+fn put_niels(t: mut [3840]u64, at: int, p: Point, zinv: Fe) {
     let x = fe_mul(p.x, zinv)
     let y = fe_mul(p.y, zinv)
     let rows: [3]Fe = [
@@ -136,8 +136,8 @@ fn put_niels(t: mut [3840]u64, at: size, p: Point, zinv: Fe) {
         fe_canonical(fe_sub(y, x)),
         fe_canonical(fe_mul(fe_mul(x, y), Fe{ v: const_2d })),
     ]
-    for r in 0..3 as size {
-        for k in 0..5 as size { t[15 * at + 5 * r + k] = public_limb(rows[r].v[k]) }
+    for r in 0..3 as int {
+        for k in 0..5 as int { t[15 * at + 5 * r + k] = public_limb(rows[r].v[k]) }
     }
 }
 
@@ -147,10 +147,10 @@ fn table_points() -> [264]Point {
     let b = base_point()
     let mut ps = [264]Point{}
     let mut g = b
-    for i in 0..32 as size {
+    for i in 0..32 as int {
         let cg = to_cached(g)
         let mut q = g
-        for j in 0..8 as size {
+        for j in 0..8 as int {
             ps[8 * i + j] = q
             q = to_point(add(q, cg))
         }
@@ -161,7 +161,7 @@ fn table_points() -> [264]Point {
     }
     let b2 = to_cached(b.plus(b))
     let mut q = b
-    for j in 0..8 as size {
+    for j in 0..8 as int {
         ps[256 + j] = q
         q = to_point(add(q, b2))
     }
@@ -174,14 +174,14 @@ fn make_tables() -> [3960]u64 {
     let ps = table_points()
     let mut before = [264]Fe{}
     let mut acc = fe_one()
-    for k in 0..264 as size {
+    for k in 0..264 as int {
         before[k] = acc
         acc = fe_mul(acc, ps[k].z)
     }
     let mut inv = fe_invert(acc)
     let mut t = [3840]u64{}
     let mut odd = [3840]u64{}
-    let mut k: size = 264
+    let mut k: int = 264
     while k > 0 {
         k -= 1
         let zinv = fe_mul(inv, before[k])
@@ -189,8 +189,8 @@ fn make_tables() -> [3960]u64 {
         if k < 256 { put_niels(&t, k, ps[k], zinv) } else { put_niels(&odd, k - 256, ps[k], zinv) }
     }
     let mut all = [3960]u64{}
-    for n in 0..3840 as size { all[n] = t[n] }
-    for n in 0..120 as size { all[3840 + n] = odd[n] }
+    for n in 0..3840 as int { all[n] = t[n] }
+    for n in 0..120 as int { all[3840 + n] = odd[n] }
     return all
 }
 
@@ -198,13 +198,13 @@ const tables: [3960]u64 = make_tables()
 
 fn base_rows() -> [3840]u64 {
     let mut t = [3840]u64{}
-    for n in 0..3840 as size { t[n] = tables[n] }
+    for n in 0..3840 as int { t[n] = tables[n] }
     return t
 }
 
 fn odd_rows() -> [120]u64 {
     let mut t = [120]u64{}
-    for n in 0..120 as size { t[n] = tables[3840 + n] }
+    for n in 0..120 as int { t[n] = tables[3840 + n] }
     return t
 }
 
