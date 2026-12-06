@@ -171,8 +171,8 @@ func TestPrograms(t *testing.T) {
 			// print(x, to: w): a buffer, a failing writer, a handle,
 			// standard output and error, a socket and a file.
 			file:    "printto.dx",
-			wantOut: "plain\n3 writes: 19 bytes\none\ntwo 2\nreport 3\n\ntried 2 times\nshout: 6 bytes\nto standard output, by name\nthe socket read: over the wire\nand 2 lines\n\nthe file holds: kept\nin a file\n\nthe destination\nthen the text\nin that order\na line\na line for standard output\n4 writes\nfrom a closure\nfrom an arm\n",
-			wantErr: "to standard error\na line for standard error\nand eprint's, for now\n",
+			wantOut: "plain\n3 writes: 19 bytes\none\ntwo 2\nreport 3\n\ntried 2 times\nshout: 6 bytes\nto standard output, by name\nthe socket read: over the wire\nand 2 lines\n\nthe file holds: kept\nin a file\n\nthe destination\nthen the text\nin that order\none line of 3\n3 writes: 4 bytes\nabc\nto standard output, without a newline\n3 writes\nfrom a closure\nfrom an arm\n",
+			wantErr: "to standard error\na line for standard error\nand two eprints on one\n",
 		},
 		{
 			file:    "guards.dx",

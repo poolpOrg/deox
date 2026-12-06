@@ -2012,15 +2012,9 @@ nothing is buffered. `print(s)` writes `s` alone, so that two calls
 write on one line. `eprintln(s)` and `eprint(s)` are the same pair for
 standard error.
 
-Implementation status: `print` and `eprint` still add the newline, as
-they did before `println` and `eprintln` existed, so that the programs
-written with them keep their output while they move to the new names
-(#899). They stop when the programs have. New code writes `println`
-and `eprintln` for a line.
-
 `println(s, to: w)` and `print(s, to: w)` write to `w` instead, by one
-call of its `write`, with `s` and the newline as one string for
-`println`. The destination is anything with a method `write(data:
+call of its `write`: with `s` and the newline as one string for
+`println`, with `s` alone for `print`. The destination is anything with a method `write(data:
 string)` that returns a `Result`, which is what an `io.Writer` has:
 `os.stderr()` and `os.stdout()`, a file, a socket, a buffer, a type of
 the program's own.
