@@ -172,14 +172,14 @@ fn words(n: int) -> List[string] {
 }
 
 @bench fn json_parse_1k(n: int) {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("[")
     for i in 0..60 {
         if i > 0 { sb.push(",") }
         sb.push(f"{{\"id\": {i}, \"name\": \"item{i}\", \"ok\": true}}")
     }
     sb.push("]")
-    let text = sb.into_string()
+    let text = sb
     for _ in 0..n { discard json.parse(text) or panic("json") }
 }
 
@@ -233,13 +233,13 @@ let curve_secret = "0123456789abcdef0123456789abcdef"
 fn bench_text(n: size) -> string {
     let words = strings.split("the of and a to in is it that was he for on are with as his they be at one have this from or had by word but what some we can out other were all there when up use your how said an each she which do their time if will way about many then them", " ")
     let mut state: u64 = 30
-    let mut sb = strbuf()
+    let mut sb = ""
     while sb.len() < n {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         sb.push(words[(state >> 33) as size % words.len()])
         sb.push(if state >> 60 == 0 { ".\n" } else { " " })
     }
-    return sb.into_string()
+    return sb
 }
 
 @bench fn zstd_decompress_1m(n: int) {
@@ -289,7 +289,7 @@ let bench_bzip2: string = "425a6839314159265359488575dd0002a8d180001040013f67dfa
 
 // Mem gathers an archive in memory.
 struct Mem {
-    sb: strbuf
+    sb: string
 }
 
 fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
@@ -301,10 +301,10 @@ fn (m: mut Mem) write(data: string) -> Result[(), io.Error] {
 @bench fn tar_write_read_1m(n: int) {
     let body = strings.repeat("x", 1024)
     for _ in 0..n {
-        let mut w = tar.writer(Mem{ sb: strbuf() })
+        let mut w = tar.writer(Mem{ sb: "" })
         for i in 0..1000 { w.add(tar.file(f"dir/file-{i}", 0), body) or panic("tar") }
         w.close() or panic("tar")
-        let mut r = tar.reader(Mem2{ data: w.sink().sb.copy().into_string(), pos: 0 })
+        let mut r = tar.reader(Mem2{ data: w.sink().sb.copy(), pos: 0 })
         let mut count = 0
         while let Some(_) = r.next() or panic("tar") { count += 1 }
         if count != 1000 { panic("tar: members lost") }
@@ -327,10 +327,10 @@ fn (m: mut Mem2) read(max: size) -> Result[string, io.Error] {
 @bench fn zip_write_read_1m(n: int) {
     let body = strings.repeat("x", 1024)
     for _ in 0..n {
-        let mut w = zip.writer(Mem{ sb: strbuf() })
+        let mut w = zip.writer(Mem{ sb: "" })
         for i in 0..1000 { w.add(zip.member(f"dir/file-{i}"), body) or panic("zip") }
         w.close() or panic("zip")
-        let a = zip.read(w.sink().sb.copy().into_string()) or panic("zip")
+        let a = zip.read(w.sink().sb.copy()) or panic("zip")
         for i in 0..a.entries.len() { discard a.read_entry(i) or panic("zip") }
     }
 }

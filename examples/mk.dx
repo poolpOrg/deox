@@ -140,12 +140,12 @@ fn save_cache(dir: string, cache: Map[string, string]) -> Result[(), MkError] {
 // missing or the task has none.
 fn input_hash(dir: string, t: Task) -> string? {
     if t.inputs.len() == 0 { return None }
-    let mut sb = strbuf()
+    let mut sb = ""
     for name in t.inputs {
         let data = os.read_file(path.join(dir, name)) or return None
         sb.push(f"{hash.fnv64(data):016x}\n")
     }
-    return Some(f"{hash.fnv64(sb.into_string()):016x}")
+    return Some(f"{hash.fnv64(sb):016x}")
 }
 
 // ---------------------------------------------------------------------

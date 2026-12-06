@@ -14,9 +14,9 @@ fn first(s: string) -> Option[u8] {
 
 fn main() {
     for n in 2..4 {
-        let mut sb = strbuf()
+        let mut sb = ""
         for _ in 0..n * 2 - 1 { sb.push("a") }
-        if let Ok(_) = check(sb.into_string()) { print("short") } else { print("long") }
+        if let Ok(_) = check(sb) { print("short") } else { print("long") }
     }
     if let Some(c) = first(f"{7}") {
         if c == 'x' { print("x") } else if let Ok(_) = check(f"{c}") { print("other") }

@@ -251,7 +251,7 @@ fn apply(name: string, v: own json.Value, line: size) -> Result[json.Value, TplE
     }
 }
 
-fn render(nodes: List[Node], s: mut Scope, out: mut strbuf) -> Result[(), TplError] {
+fn render(nodes: List[Node], s: mut Scope, out: mut string) -> Result[(), TplError] {
     for node in nodes {
         match node {
             Text(t)                     => out.push(t)
@@ -289,9 +289,9 @@ fn render(nodes: List[Node], s: mut Scope, out: mut strbuf) -> Result[(), TplErr
 fn expand(template: string, data: string) -> Result[string, TplError] {
     let tree = parse(template)?
     let mut scope = Scope{ root: json.parse(data)?, names: List[string](), values: List[json.Value]() }
-    let mut out = strbuf()
+    let mut out = ""
     render(tree, &scope, &out)?
-    return Ok(out.into_string())
+    return Ok(out)
 }
 
 fn show(template: string, data: string) {

@@ -139,7 +139,7 @@ func wantLines(t *testing.T, out string, lines ...string) {
 var valuesWant = []string{
 	`s = "h\u{E9}llo\n\"q\""`,
 	`empty = ""`,
-	`sb = strbuf("abc")`,
+	`sb = "abc"`,
 	`some = Some(42)`,
 	`none = None`,
 	`opt_s = Some("text")`,

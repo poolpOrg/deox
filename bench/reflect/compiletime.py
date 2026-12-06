@@ -151,11 +151,11 @@ fn int_list(v: json.Value, key: string) -> Result[List[int], json.Error] {{
 }}
 
 fn encode(s: S) -> string {{
-    let mut out = strbuf()
+    let mut out = ""
     out.push("{{")
 {enc_body}
     out.push("}}")
-    return out.into_string()
+    return out
 }}
 
 fn decode(t: string) -> Result[S, json.Error] {{

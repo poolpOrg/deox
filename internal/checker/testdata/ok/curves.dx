@@ -15,14 +15,14 @@ fn yes(b: bool) -> string {
 
 // a + b, two little-endian numbers of the same length.
 fn sum(a: string, b: string) -> string {
-    let mut out = strbuf()
+    let mut out = ""
     let mut carry = 0
     for i in 0..a.len() {
         let v = a[i] as int + b[i] as int + carry
         out.push_byte(u8.truncate(v))
         carry = v >> 8
     }
-    return out.into_string()
+    return out
 }
 
 fn main() -> Result[(), Error] {

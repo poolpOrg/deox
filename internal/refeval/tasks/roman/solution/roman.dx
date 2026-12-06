@@ -6,14 +6,14 @@ let symbols = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV",
 pub fn to_roman(n: int) -> Option[string] {
     if n < 1 || n > 3999 { return None }
     let mut rest = n
-    let mut b = strbuf()
+    let mut b = ""
     for i in 0..values.len() {
         while rest >= values[i] {
             b.push(symbols[i])
             rest -= values[i]
         }
     }
-    return Some(b.into_string())
+    return Some(b)
 }
 
 pub fn from_roman(s: string) -> Option[int] {

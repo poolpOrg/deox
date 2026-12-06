@@ -1,7 +1,7 @@
 fn show(l: List[int]) -> string {
-    let mut b = strbuf()
+    let mut b = ""
     for x in l { b.push(f"{x} ") }
-    return b.into_string()
+    return b
 }
 
 fn naive(xs: []int, k: size) -> List[int] {

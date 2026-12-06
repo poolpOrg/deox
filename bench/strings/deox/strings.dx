@@ -5,9 +5,9 @@ import "strings"
 fn main() {
     let args = os.args()
     let n = strings.parse_int(args.get(1) or "2000000") or 2000000
-    let mut buf = strbuf()
+    let mut buf = ""
     for i in 0..n { buf.push(f"{i},") }
-    let text = buf.into_string()
+    let text = buf
     let parts = strings.split(text, ",")
     let mut total: size = 0
     for p in parts { total += p.len() }

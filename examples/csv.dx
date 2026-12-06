@@ -53,7 +53,7 @@ struct Table {
 fn records(text: string) -> Result[List[List[string]], CsvError] {
     let mut out = List[List[string]]()
     let mut row = List[string]()
-    let mut field = strbuf()
+    let mut field = ""
     let mut quoted = false
     let mut closed = false
     let mut line: size = 1
@@ -83,13 +83,13 @@ fn records(text: string) -> Result[List[List[string]], CsvError] {
                 opened = line
             }
             ','  => {
-                row.push(field.into_string())
-                field = strbuf()
+                row.push(field)
+                field = ""
                 closed = false
             }
             '\n' => {
-                row.push(field.into_string())
-                field = strbuf()
+                row.push(field)
+                field = ""
                 closed = false
                 out.push(row)
                 row = List[string]()
@@ -106,7 +106,7 @@ fn records(text: string) -> Result[List[List[string]], CsvError] {
     }
     if quoted { return Err(OpenQuote(opened)) }
     if closed || field.len() > 0 || row.len() > 0 {
-        row.push(field.into_string())
+        row.push(field)
         out.push(row)
     }
     return Ok(out)
@@ -259,17 +259,17 @@ fn render(t: Table) -> string {
         widths.push(w)
         right.push(t.numeric(c))
     }
-    let mut out = strbuf()
+    let mut out = ""
     let mut rule = List[string]()
     for w in widths { rule.push(strings.repeat("-", w)) }
     render_row(&out, t.header, widths, right)
     render_row(&out, rule, widths, right)
     for row in t.rows { render_row(&out, row, widths, right) }
     out.push(f"({t.rows.len()} row{if t.rows.len() == 1 { "" } else { "s" }})\n")
-    return out.into_string()
+    return out
 }
 
-fn render_row(out: mut strbuf, row: List[string], widths: List[size], right: List[bool]) {
+fn render_row(out: mut string, row: List[string], widths: List[size], right: List[bool]) {
     let mut parts = List[string]()
     for c in 0..row.len() {
         let w = widths.get(c) or 0

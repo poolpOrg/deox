@@ -5,9 +5,9 @@ import "encoding/hex"
 import "io"
 
 fn input(n: size) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..n { sb.push_byte(u8.truncate(i % 251)) }
-    return sb.into_string()
+    return sb
 }
 
 fn feed[W: io.Writer](w: mut W, data: string) -> Result[(), io.Error] {

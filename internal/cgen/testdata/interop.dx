@@ -39,13 +39,13 @@ fn (p: mut Pieces) read(max: size) -> Result[string, io.Error] {
 
 fn streamed(file: string, step: size) -> Result[string, gzip.Error] {
     let mut r = gzip.reader(Pieces{ data: file.copy(), pos: 0, step: step })
-    let mut sb = strbuf()
+    let mut sb = ""
     loop {
         let piece = r.read_some(50000)?
         if piece.len() == 0 { break }
         sb.push(piece)
     }
-    return Ok(sb.into_string())
+    return Ok(sb)
 }
 
 fn pack(format: string, level: int, data: string) -> Result[string, Error] {
@@ -82,7 +82,7 @@ fn fuzz(seed: u64, count: size, file: string) -> Result[(), Error] {
         state = u64.wrapping_add(u64.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
         let at = (state >> 33) as size % file.len()
         let byte = u8.truncate(state >> 24)
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push(file[..at])
         match (state >> 16) % 4 {
             0 => {
@@ -96,7 +96,7 @@ fn fuzz(seed: u64, count: size, file: string) -> Result[(), Error] {
             }
             _ => { }
         }
-        let damaged = sb.into_string()
+        let damaged = sb
         match gzip.decompress(damaged, original.len() * 4 + 1000) {
             Ok(data) => {
                 if data != original { return Err(Problem{ why: f"damage at byte {at} was accepted as other data" }) }

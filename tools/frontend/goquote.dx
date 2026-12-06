@@ -17,7 +17,7 @@ fn go_is_print(r: rune) -> bool {
     return first == 0x4c || first == 0x4d || first == 0x4e || first == 0x50 || first == 0x53
 }
 
-fn push_hex(sb: mut strbuf, v: u32, digits: int) {
+fn push_hex(sb: mut string, v: u32, digits: int) {
     let mut i = digits - 1
     while i >= 0 {
         let d = (v >> (4 * i as u32)) & 0xf
@@ -27,7 +27,7 @@ fn push_hex(sb: mut strbuf, v: u32, digits: int) {
 }
 
 // One rune of a quoted string or rune, escaped as strconv escapes it.
-fn push_escaped(sb: mut strbuf, r: rune, quote: u8) {
+fn push_escaped(sb: mut string, r: rune, quote: u8) {
     let c = r as u32
     if c == quote as u32 || c == 0x5c {
         sb.push("\\")
@@ -77,7 +77,7 @@ fn rune_text(r: rune) -> string {
 /// s quoted as Go's %q quotes a string: in double quotes, its escapes
 /// and its bytes that are not UTF-8 as \x.
 pub fn go_quote(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("\"")
     let mut i: size = 0
     while i < s.len() {
@@ -92,14 +92,14 @@ pub fn go_quote(s: string) -> string {
         i += n
     }
     sb.push("\"")
-    return sb.into_string()
+    return sb
 }
 
 /// r quoted as Go's %q quotes a rune: in single quotes.
 pub fn go_quote_rune(r: rune) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     sb.push("'")
     push_escaped(&sb, r, 0x27)
     sb.push("'")
-    return sb.into_string()
+    return sb
 }

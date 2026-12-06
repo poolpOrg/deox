@@ -148,9 +148,9 @@ fn list_forms() {
     more.push("y")
     xs.extend(more)
     xs.extend(List[string]())
-    let mut line = strbuf()
+    let mut line = ""
     for x in xs { line.push(x) }
-    print(line.into_string())
+    print(line)
     xs.truncate(3)
     xs.truncate(10)
     print(f"{xs.len()} {xs.last() or "none"}")

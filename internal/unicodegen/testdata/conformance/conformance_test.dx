@@ -16,24 +16,24 @@ fn data(name: string) -> string {
 
 // The string of the code points written in hex in s.
 fn text_of(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut it = strings.fields(s)
     while let Some(w) = it.next() {
         let c = strings.parse_int_base(w, 16) or panic(f"bad code point {w}")
         sb.push_rune(c as u32 as rune)
     }
-    return sb.into_string()
+    return sb
 }
 
 fn hex_of(s: string) -> string {
-    let mut sb = strbuf()
+    let mut sb = ""
     let mut i: size = 0
     while i < s.len() {
         let (r, n) = unicode.decode_rune(s, i)
         sb.push(f"{r as u32:04X} ")
         i += n
     }
-    return sb.into_string()
+    return sb
 }
 
 fn form_name(f: unicode.Form) -> string {
@@ -63,10 +63,10 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         bad += 1
     }
     let mut z = unicode.normalizer(f)
-    let mut sb = strbuf()
+    let mut sb = ""
     for i in 0..x.len() { sb.push(z.write(x[i..i + 1])) }
     sb.push(z.finish())
-    if sb.into_string() != want {
+    if sb != want {
         print(f"line {line}: a Normalizer fed {hex_of(x)} byte by byte disagrees for {form_name(f)}")
         bad += 1
     }
@@ -118,9 +118,9 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         let cp = x as u32
         if cp >= 0xD800 && cp <= 0xDFFF { continue }
         if listed.contains(cp) { continue }
-        let mut sb = strbuf()
+        let mut sb = ""
         sb.push_rune(cp as rune)
-        let s = sb.into_string()
+        let s = sb
         for k in 0..4 {
             let f = form(k as size)
             if unicode.normalize(s, f) != s || !unicode.is_normalized(s, f) {
@@ -145,15 +145,15 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
         let halves = strings.split(raw, "#")
         let line = halves[0]
         if strings.trim_space(line).len() == 0 { continue }
-        let mut sb = strbuf()
+        let mut sb = ""
         let mut want = List[string]()
-        let mut cluster = strbuf()
+        let mut cluster = ""
         let mut it = strings.fields(line)
         while let Some(w) = it.next() {
             if w == "÷" {
                 if cluster.len() > 0 {
-                    want.push(cluster.into_string())
-                    cluster = strbuf()
+                    want.push(cluster)
+                    cluster = ""
                 }
             } else if w != "×" {
                 let c = strings.parse_int_base(w, 16) or panic(f"line {number}: bad code point {w}")
@@ -161,7 +161,7 @@ fn expect(line: size, x: string, f: unicode.Form, want: string) -> size {
                 cluster.push_rune(c as u32 as rune)
             }
         }
-        let s = sb.into_string()
+        let s = sb
         let got = unicode.graphemes(s)
         let mut same = got.len() == want.len() && unicode.grapheme_count(s) == want.len()
         if same {
@@ -194,9 +194,9 @@ let basis: u64 = 0xcbf29ce484222325
         let mut sums = List[u64].filled(7, basis)
         for c in block..block + 256 {
             if c >= 0xD800 && c <= 0xDFFF { continue }
-            let mut sb = strbuf()
+            let mut sb = ""
             sb.push_rune(c as rune)
-            let s = sb.into_string()
+            let s = sb
             for k in 0..4 { sums[k as size] = sum(sums[k as size], unicode.normalize(s, form(k as size))) }
             sums[4] = sum(sums[4], unicode.fold_string(s))
             if unicode.is_assigned(c as rune) { sums[5] = sum(sums[5], f"{unicode.rune_width(c as rune)}") }

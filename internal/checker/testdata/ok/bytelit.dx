@@ -24,12 +24,12 @@ fn is_vowel(r: rune) -> bool {
 
 fn main() {
     let s = "a b\t0Z\\"
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..s.len() {
         out.push(kind(s[i]))
         out.push(" ")
     }
-    print(out.into_string())
+    print(out)
     let b: u8 = 'x'
     let r = 'x'  // a rune when nothing asks for a byte
     let mut bs = List[u8]()
