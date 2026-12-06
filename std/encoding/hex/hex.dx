@@ -10,8 +10,8 @@ pub fn encode(s: string) -> string {
     let mut sb = ""
     for i in 0..s.len() {
         let b = s[i]
-        sb.push_byte(digits[(b >> 4) as size])
-        sb.push_byte(digits[(b & 15) as size])
+        sb.push_byte(digits[(b >> 4) as int])
+        sb.push_byte(digits[(b & 15) as int])
     }
     return sb
 }
@@ -28,7 +28,7 @@ pub fn digit(b: u8) -> int {
 pub fn decode(s: string) -> string? {
     if s.len() % 2 != 0 { return None }
     let mut sb = ""
-    let mut i: size = 0
+    let mut i: int = 0
     while i < s.len() {
         let hi = digit(s[i])
         let lo = digit(s[i + 1])

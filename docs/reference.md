@@ -742,7 +742,7 @@ Value.encode encode decode -->
 package json // import "encoding/json"
 fn parse(s: string) -> Value!  // Parses a whole JSON text: one value, with only white space around it.
 fn (v: Value) get(key: string) -> borrow Value?  // The member of an object, or None for anything else.
-fn (v: Value) at(i: size) -> borrow Value?  // The element of an array, or None for anything else.
+fn (v: Value) at(i: int) -> borrow Value?  // The element of an array, or None for anything else.
 fn (v: Value) as_string() -> string?  // A copy of the text of a String; None for any other kind of value, numbers included.
 fn (v: Value) as_number() -> f64?  // The value of a Number; None for any other kind, including a String that holds digits.
 fn (v: Value) encode() -> string  // The JSON text for v, compact, with object keys sorted.

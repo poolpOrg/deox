@@ -516,7 +516,7 @@ pub fn decode[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | byte
 
 /// decode, refusing a message longer than limit bytes as TooLarge
 /// before reading any of it.
-pub fn decode_limited[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, limit: size) -> T! {
+pub fn decode_limited[T: fields[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum | Option[i32] | Option[i64] | Option[u32] | Option[u64] | Option[f32] | Option[f64] | Option[bool] | Option[string] | Option[bytes] | Option[E: Message] | Option[E: Enum] | Option[E: Oneof] | List[i32] | List[i64] | List[u32] | List[u64] | List[f32] | List[f64] | List[bool] | List[string] | List[bytes] | List[E: Message] | List[E: Enum] | Map[string, i32] | Map[string, i64] | Map[string, u32] | Map[string, u64] | Map[string, f32] | Map[string, f64] | Map[string, bool] | Map[string, string] | Map[string, bytes] | Map[string, E: Message] | Map[string, E: Enum] | Map[i32, string] | Map[i32, E: Message] | Map[i64, string] | Map[i64, E: Message] | Map[u32, string] | Map[u32, E: Message] | Map[u64, string] | Map[u64, E: Message]]](wire: string, limit: int) -> T! {
     if wire.len() > limit { return Err(TooLarge(len: wire.len(), limit: limit)) }
     return decode_at(wire, 0)
 }
@@ -831,13 +831,13 @@ pub fn decode_oneof[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | strin
     discard oneof_numbers[T]()
     let items = index(data)?
     // The member set last, and where.
-    let mut best: size = 0
-    let mut at: size = 0
+    let mut best: int = 0
+    let mut at: int = 0
     let mut found = false
     for o in variants[T] {
         let s = member(o.tag("proto"), o.name)
         let t = oneof_wire[T](o.index, s)
-        let mut i: size = 0
+        let mut i: int = 0
         for it in items {
             i += 1
             if it.num == s.num && it.t == t && i > at {
@@ -849,12 +849,12 @@ pub fn decode_oneof[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | strin
     }
     if !found { return Ok(None) }
     // Only what comes after the last field of another member counts.
-    let mut from: size = 0
+    let mut from: int = 0
     for o in variants[T] {
         if o.index != best {
             let s = member(o.tag("proto"), o.name)
             let t = oneof_wire[T](o.index, s)
-            let mut i: size = 0
+            let mut i: int = 0
             for it in items {
                 i += 1
                 if it.num == s.num && it.t == t && i < at && i > from { from = i }
@@ -862,7 +862,7 @@ pub fn decode_oneof[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | strin
         }
     }
     let mut rest = List[Item]()
-    let mut i: size = 0
+    let mut i: int = 0
     for it in items {
         i += 1
         if i > from { rest.push(it) }
@@ -896,7 +896,7 @@ pub fn decode_oneof[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | strin
 }
 
 // The wire type of the member of T at index n, whose Spec is s.
-fn oneof_wire[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum]](n: size, s: Spec) -> Wire {
+fn oneof_wire[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | string | bytes | Message | Enum]](n: int, s: Spec) -> Wire {
     for o in variants[T] {
         if o.index == n {
             for p in fields[o] {
@@ -947,7 +947,7 @@ pub fn oneof_numbers[T: variants[i32 | i64 | u32 | u64 | f32 | f64 | bool | stri
             }
         }
         if n != 1 { panic(f"protobuf: variant {o.name} holds {n} values, and a member of a oneof holds one: {o.name}(T)") }
-        let mut i: size = 0
+        let mut i: int = 0
         for x in out {
             if x == s.num { panic(f"protobuf: variant {o.name} has the number {s.num} of variant {names.get(i) or ""}") }
             i += 1
@@ -991,7 +991,7 @@ fn spec_of(what: string, tag: string?, name: string) -> Spec {
         None    => panic(f"protobuf: {what} {name} has no field number: give it one, @tag(\"proto\", \"1\")")
     }
     let mut s = Spec{ what: what.copy(), name: name.copy(), num: 0, zigzag: false, fixed: false, unpacked: false, oneof: false }
-    let mut i: size = 0
+    let mut i: int = 0
     let mut n: u64 = 0
     while i < t.len() && t[i] != ',' {
         let c = t[i]
@@ -1252,12 +1252,12 @@ fn packed(w: mut Writer, s: Spec, p: own Writer) {
 // bytes, from and to, past where the message started.
 struct Span {
     num: u32
-    from: size
-    to: size
+    from: int
+    to: int
 }
 
 // Puts the fields written after start into number order.
-fn reorder(w: mut Writer, start: size, spans: mut List[Span]) {
+fn reorder(w: mut Writer, start: int, spans: mut List[Span]) {
     spans.sort(fn(a: Span, b: Span) -> bool { return a.num < b.num })
     let all = replace(&w.buf, "")
     w.buf.push(all[0..start])
@@ -1277,8 +1277,8 @@ struct Item {
     num: u32
     t: Wire
     v: u64
-    at: size
-    len: size
+    at: int
+    len: int
 }
 
 // Every field of the message data, in order, groups skipped. The
@@ -1464,14 +1464,14 @@ fn within(path: string, e: own Error) -> Error {
 // surrogate, nothing past U+10FFFF.
 fn utf8(s: string) -> bool {
     let n = s.len()
-    let mut i: size = 0
+    let mut i: int = 0
     while i < n {
         let c = s[i]
         if c < 0x80 {
             i += 1
             continue
         }
-        let mut need: size = 0
+        let mut need: int = 0
         let mut lo: u8 = 0x80
         let mut hi: u8 = 0xBF
         if c >= 0xC2 && c <= 0xDF {

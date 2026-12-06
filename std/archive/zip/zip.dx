@@ -49,7 +49,7 @@ import "strings"
 import "time"
 
 /// The most bytes read_entry gives back for one member: 1 GiB.
-pub let default_max: size = 1073741824
+pub let default_max: int = 1073741824
 
 /// Why an archive could not be read or written.
 pub enum Error {
@@ -57,7 +57,7 @@ pub enum Error {
     Io(io.Error)
     /// The file is not a zip archive, or its structure is broken at
     /// byte `at`.
-    Format(at: size, why: string)
+    Format(at: int, why: string)
     /// The archive or the member `name` uses what this package does
     /// not read: encryption, another compression method, several
     /// disks.
@@ -104,9 +104,9 @@ pub struct Entry {
     /// The CRC-32 of the content.
     pub crc32: u32
     /// The length of the compressed data.
-    pub compressed_size: size
+    pub compressed_size: int
     /// The length of the content.
-    pub size: size
+    pub size: int
     /// Last modification in Unix seconds: the extended timestamp when
     /// the member has one, otherwise its DOS date and time read as UTC.
     pub modified: int
@@ -130,7 +130,7 @@ pub struct Entry {
     /// The numeric group, or -1.
     pub gid: int
     /// Where the compressed data starts in the file.
-    data_at: size
+    data_at: int
 }
 
 /// A zip archive: its directory, and the source its members are read
@@ -144,7 +144,7 @@ pub struct Archive {
     pub comment: string
 }
 
-fn bad[T](at: size, why: string) -> T! {
+fn bad[T](at: int, why: string) -> T! {
     return Err(Format(at: at, why: why.copy()))
 }
 
@@ -264,7 +264,7 @@ pub fn read(data: string) -> Archive! {
 
 // Exactly n bytes of src at offset `at`; an archive that ends before
 // them is broken there.
-fn bytes_at(src: io.ReaderAt, at: size, n: size) -> string! {
+fn bytes_at(src: io.ReaderAt, at: int, n: int) -> string! {
     let got = src.read_at(n, at as u64)?
     if got.len() != n { return bad(at, "the file ends inside the archive") }
     return Ok(got)
@@ -272,10 +272,10 @@ fn bytes_at(src: io.ReaderAt, at: size, n: size) -> string! {
 
 // zip64_field is the eight-byte field at q of extra, or None when it
 // is past what a length holds.
-fn zip64_field(extra: string, q: size) -> size? {
+fn zip64_field(extra: string, q: int) -> int? {
     let v = binary.u64_le(extra, q)
     if v > int.max as u64 { return None }
-    return Some(v as size)
+    return Some(v as int)
 }
 
 /// Reads the archive in the first n bytes of src, which it keeps to
@@ -284,10 +284,10 @@ fn zip64_field(extra: string, q: size) -> size? {
 /// header; nothing is decompressed yet.
 pub fn read_from[R: io.ReaderAt](r: own R, n: u64) -> Archive! {
     let src: io.ReaderAt = r
-    return parse(src, n as size)
+    return parse(src, n as int)
 }
 
-fn parse(src: own io.ReaderAt, n: size) -> Archive! {
+fn parse(src: own io.ReaderAt, n: int) -> Archive! {
     if n < 22 { return bad(0, "too short to be a zip file") }
     // The end record is the last thing in the file but for a comment
     // of at most 65535 bytes; the ZIP64 locator, when there is one,
@@ -302,7 +302,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
             // The last such record is the one: a comment that runs
             // past the file is an error, not a reason to look further
             // back for a record that fits.
-            if binary.u16_le(data, eocd - shift + 20) as size > n - eocd - EndRecord.wire_size { return bad(eocd, "the comment of the archive runs past the file") }
+            if binary.u16_le(data, eocd - shift + 20) as int > n - eocd - EndRecord.wire_size { return bad(eocd, "the comment of the archive runs past the file") }
             break
         }
         if eocd == lowest { return bad(0, "not a zip file: no end of central directory") }
@@ -310,11 +310,11 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
     }
     let e = eocd - shift
     let rec = EndRecord.read(data, e) or return bad(eocd, "the end of central directory is cut short")
-    let mut count = rec.count as size
-    let mut cd_size = rec.cd_size as size
-    let mut cd_off = rec.cd_off as size
+    let mut count = rec.count as int
+    let mut cd_size = rec.cd_size as int
+    let mut cd_off = rec.cd_off as int
     let mut disks = rec.disk != 0 || rec.cd_disk != 0 || rec.disk_count != rec.count
-    let comment = data[e + EndRecord.wire_size..e + EndRecord.wire_size + rec.comment_len as size].copy()
+    let comment = data[e + EndRecord.wire_size..e + EndRecord.wire_size + rec.comment_len as int].copy()
     // Where the directory is expected to end.
     let mut end = eocd
     // The ZIP64 locator, when there is one, is just before it.
@@ -323,14 +323,14 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
     if loc.sig == sig_locator {
         let at = (eocd - lw) as u64
         if loc.end_at > at || at - loc.end_at < EndRecord64.wire_size as u64 { return bad(eocd - lw, "the ZIP64 end record lies outside the file") }
-        let r = loc.end_at as size
+        let r = loc.end_at as int
         let big = EndRecord64.read(bytes_at(src, r, EndRecord64.wire_size)?, 0) or return bad(r, "the ZIP64 end record is missing")
         if big.sig != sig_end64 { return bad(r, "the ZIP64 end record is missing") }
         disks = big.disk != 0 || big.cd_disk != 0 || big.disk_count != big.count
         if big.count > at || big.cd_size > at || big.cd_off > at { return bad(r, "the ZIP64 end record gives a directory past the file") }
-        count = big.count as size
-        cd_size = big.cd_size as size
-        cd_off = big.cd_off as size
+        count = big.count as int
+        cd_size = big.cd_size as int
+        cd_off = big.cd_off as int
         end = r
     }
     if disks { return Err(Unsupported(name: "", why: "an archive split over several disks")) }
@@ -350,8 +350,8 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
     let cd = bytes_at(src, cd_start, cd_end - cd_start)?
     let cd_len = cd.len()
     let mut entries = List[Entry]()
-    let mut spans = List[(size, size)]()
-    let mut p: size = 0
+    let mut spans = List[(int, int)]()
+    let mut p: int = 0
     for _ in 0..count {
         let h = CentralHeader.read(cd, p) or return bad(cd_start + p, "a directory entry is missing or cut short")
         if h.sig != sig_central { return bad(cd_start + p, "a directory entry is missing or cut short") }
@@ -359,23 +359,23 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
         let made_by = h.made_by
         let flags = h.flags
         let method = h.method as int
-        let mut csize = h.csize as size
-        let mut usize = h.usize as size
-        let nlen = h.name_len as size
-        let xlen = h.extra_len as size
-        let clen = h.comment_len as size
+        let mut csize = h.csize as int
+        let mut usize = h.usize as int
+        let nlen = h.name_len as int
+        let xlen = h.extra_len as int
+        let clen = h.comment_len as int
         let ext = h.external
-        let mut off = h.offset as size
+        let mut off = h.offset as int
         if cd_len - p - hw < nlen + xlen + clen { return bad(cd_start + p, "a directory entry runs past the directory") }
         let name = cd[p + hw..p + hw + nlen]
         let extra = cd[p + hw + nlen..p + hw + nlen + xlen]
         let mut modified = dos_to_unix(h.date, h.clock)
         let mut uid = -1
         let mut gid = -1
-        let mut x: size = 0
+        let mut x: int = 0
         while x + 4 <= extra.len() {
             let id = binary.u16_le(extra, x)
-            let len = binary.u16_le(extra, x + 2) as size
+            let len = binary.u16_le(extra, x + 2) as int
             if len > extra.len() - x - 4 { break }
             if id == 1 {
                 // Only the fields that overflowed are there, in this
@@ -403,9 +403,9 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
             } else if id == 0x7875 && len >= 3 && extra[x + 4] == 1 {
                 // Version 1: a length and an id, twice, each id of at
                 // most eight bytes, lowest first.
-                let ulen = extra[x + 5] as size
+                let ulen = extra[x + 5] as int
                 if ulen <= 8 && len >= 3 + ulen {
-                    let glen = extra[x + 6 + ulen] as size
+                    let glen = extra[x + 6 + ulen] as int
                     if glen <= 8 && len >= 3 + ulen + glen {
                         let mut u: u64 = 0
                         for k in 0..ulen { u |= extra[x + 6 + k] as u64 << (8 * k as u64) }
@@ -427,8 +427,8 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
         let lh = base + off
         let local = LocalHeader.read(bytes_at(src, lh, lw)?, 0) or return bad(lh, f"the member {name} has no local header")
         if local.sig != sig_local { return bad(lh, f"the member {name} has no local header") }
-        let lname = local.name_len as size
-        let lextra = local.extra_len as size
+        let lname = local.name_len as int
+        let lextra = local.extra_len as int
         if cd_start - lh - lw < lname + lextra { return bad(lh, f"the local header of {name} runs into the directory") }
         if lname != nlen || bytes_at(src, lh + lw, lname)? != name { return bad(lh, f"the local header of {name} names another member") }
         let data_at = lh + lw + lname + lextra
@@ -470,7 +470,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
     // No two members may share bytes: overlapping members are how a
     // few kilobytes claim to hold petabytes.
     spans.sort(fn(a, b) { return a.0 < b.0 })
-    let mut reached: size = 0
+    let mut reached: int = 0
     for (from, to) in spans {
         if from < reached { return bad(from, "two members overlap") }
         reached = to
@@ -481,7 +481,7 @@ fn parse(src: own io.ReaderAt, n: size) -> Archive! {
 /// The index in entries of the member called name: the last one, when
 /// several share it, as that is the one an extraction leaves. None
 /// when there is none.
-pub fn (a: Archive) find(name: string) -> size? {
+pub fn (a: Archive) find(name: string) -> int? {
     let mut i = a.entries.len()
     while i > 0 {
         i -= 1
@@ -492,7 +492,7 @@ pub fn (a: Archive) find(name: string) -> size? {
 
 /// The content of the member at index i of entries, decompressed and
 /// checked against its CRC-32 and length; at most default_max bytes.
-pub fn (a: Archive) read_entry(i: size) -> string! {
+pub fn (a: Archive) read_entry(i: int) -> string! {
     return a.read_entry_max(i, default_max)
 }
 
@@ -500,7 +500,7 @@ pub fn (a: Archive) read_entry(i: size) -> string! {
 /// Limit. Nothing is decompressed for a member whose directory entry
 /// announces more, and a member that inflates past what its entry
 /// announces is Corrupt.
-pub fn (a: Archive) read_entry_max(i: size, max: size) -> string! {
+pub fn (a: Archive) read_entry_max(i: int, max: int) -> string! {
     if i >= a.entries.len() { return Err(Entry(why: f"no member at index {i}")) }
     let e = a.entries[i]
     if e.encrypted { return Err(Unsupported(name: e.name.copy(), why: "the member is encrypted")) }
@@ -559,9 +559,9 @@ struct Central {
     flags: u16
     method: u16
     crc: u32
-    csize: size
-    usize: size
-    offset: size
+    csize: int
+    usize: int
+    offset: int
     ext: u32
     modified: int
 }
@@ -573,14 +573,14 @@ struct Central {
 pub struct Writer[W: io.Writer] {
     dst: W
     /// Bytes written so far: the offset of the next header.
-    at: size
+    at: int
     done: List[Central]
     /// The member being streamed.
     open: bool
     cur: Central
     d: flate.Deflater
     pending: List[string]
-    held: size
+    held: int
     closed: bool
     why: string
     /// The archive's comment, written by close().
@@ -756,7 +756,7 @@ pub fn (w: mut Writer[W]) begin(m: Member) -> ()! {
 }
 
 // How much of a streamed member gathers before it is compressed.
-let gather: size = 262144
+let gather: int = 262144
 
 fn (w: mut Writer[W]) emit(last: bool) -> ()! {
     let data = strings.join(w.pending, "")
@@ -916,12 +916,12 @@ pub fn (w: own Writer[W]) drop() {
 pub struct Options {
     /// The most bytes of content the archive may announce in all;
     /// beyond it nothing is written and the result is Limit.
-    pub max_bytes: size
+    pub max_bytes: int
     /// The most members the archive may have.
-    pub max_entries: size
+    pub max_entries: int
     /// The most a member may expand: its size over its compressed
     /// size. 0 sets no cap; DEFLATE itself cannot pass 1032.
-    pub max_ratio: size
+    pub max_ratio: int
     /// Permission bits taken away from every mode, as a umask.
     pub umask: int
     /// Whether setuid, setgid and sticky bits are applied; they are
@@ -960,9 +960,9 @@ pub struct Failure {
 /// What an extraction did.
 pub struct Report {
     /// Members written.
-    pub entries: size
+    pub entries: int
     /// Bytes of file content written.
-    pub bytes: size
+    pub bytes: int
     /// Members refused or failed, in the archive's order.
     pub failed: List[Failure]
 }

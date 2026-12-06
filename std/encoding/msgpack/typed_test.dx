@@ -144,8 +144,8 @@ fn one(x: own Value) -> List[Value] {
 fn hex(b: bytes) -> string {
     let mut sb = ""
     for i in 0..b.len() {
-        sb.push_byte(digits[(b[i] >> 4) as size])
-        sb.push_byte(digits[(b[i] & 15) as size])
+        sb.push_byte(digits[(b[i] >> 4) as int])
+        sb.push_byte(digits[(b[i] & 15) as int])
     }
     return sb
 }
