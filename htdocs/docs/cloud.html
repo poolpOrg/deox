@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kubernetes and a cloud SDK: a design sketch · deox</title>
+<meta name="theme-color" content="#f4f1ea">
+<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="wip-banner" role="alert">Work in progress: do not use.</div>
+
+<header class="topbar">
+  <a class="brand" href="../index.html"><img src="../assets/logo.svg" alt="" width="28" height="28"><span>deox</span></a>
+  <nav aria-label="Main">
+    <a href="../index.html#features">Features</a>
+    <a href="../personas.html">Who for</a>
+    <a href="../playground.html">Playground</a>
+    <a href="../security.html">Security</a>
+    <a href="../performance.html">Performance</a>
+    <a href="../targets.html">Targets</a>
+    <a href="../compare.html">Compare</a>
+    <a href="../docs/README.html" aria-current="page">Docs</a>
+    <a href="../std/index.html">Std</a>
+    <a href="https://github.com/poolpOrg/deox" class="nav-gh">GitHub</a>
+  </nav>
+</header>
+
+<div class="doc">
+<nav class="crumbs"><a href="../index.html">deox</a> › docs › <b>cloud.md</b></nav>
+<main>
+<h1 id="kubernetes-and-a-cloud-sdk-a-design-sketch"><a href="#kubernetes-and-a-cloud-sdk-a-design-sketch">Kubernetes and a cloud SDK: a design sketch</a></h1>
+<p>Status: a sketch, being decided. It is written to find out what an SRE
+or a platform engineer needs before deoxlang is a fit for the tools
+they write: a Kubernetes client, and one cloud provider's request
+signing with a few of its services, AWS first, what goes in std and
+what does not, and how each is tested against local fakes rather than
+a cluster or an account. The user was away when it was written; its
+design questions were decided by the author and are listed in "Open
+questions" for the user's review.</p>
+<p>Issue: <a href="https://github.com/poolpOrg/deox/issues/740">#740</a>.</p>
+<h2 id="why"><a href="#why">Why</a></h2>
+<p>The persona page's sysadmin finds command literals, one static binary,
+<code>deox audit</code>, and manifests in YAML read into structs. Then the tools
+they write, an operator, a deploy step, a cleanup job, a cost report,
+talk to a Kubernetes API server or to AWS, and deoxlang has neither:</p>
+<ul>
+<li><strong>Kubernetes</strong>: an HTTP API with JSON bodies, but one whose
+authentication comes from a kubeconfig or a pod's mounted service
+account, whose objects have a shape per kind and version, and whose
+watch is a stream of events that ends, resumes from a
+resourceVersion, and sometimes says the version is too old to resume
+from. Every client gets the resumption wrong once.</li>
+<li><strong>AWS</strong>: every request signed with Signature Version 4, a canonical
+form of the request hashed and signed with a key derived from the
+secret, the date, the region and the service; credentials found by
+a chain (the environment, the shared files, the instance's metadata,
+a web identity token in EKS); and services that speak JSON, a query
+string with XML answers, or REST with XML (S3).</li>
+</ul>
+<h2 id="what-there-is"><a href="#what-there-is">What there is</a></h2>
+<ul>
+<li><code>net/https</code>: a client over HTTP/1.1 and HTTP/2, <code>send</code> for a whole
+response and <code>open</code> for a body read as it arrives, which is what a
+watch is; TLS through <code>crypto/tls</code>, with roots and a client
+certificate, but each from a file.</li>
+<li><code>encoding/json</code> and <code>encoding/yaml</code> into and out of structs,
+<code>encoding/base64</code>, <code>encoding/pem</code>.</li>
+<li><code>crypto/sha256</code>, <code>crypto/hmac</code>, <code>crypto/x509</code>.</li>
+<li><code>os/process</code>, to run a kubeconfig's exec plugin; <code>time</code>, tasks and
+task scopes.</li>
+<li>Not there: an XML decoder, which S3's and STS's answers need; TLS
+roots, certificates and keys given as bytes, which a kubeconfig's
+<code>certificate-authority-data</code> and <code>client-key-data</code> are.</li>
+</ul>
+<h2 id="how-others-do-it"><a href="#how-others-do-it">How others do it</a></h2>
+<ul>
+<li><strong>client-go</strong> (Go): typed clients generated from the API's Go types,
+a dynamic client for any kind, <code>rest.InClusterConfig</code> and
+<code>clientcmd</code> for the two sources of configuration, and above the
+watch the informer: a list, then a watch from its resourceVersion, a
+cache, and a relist when the watch says 410 Gone. kube-rs (Rust) has
+the same layers, with the types generated from the OpenAPI document.</li>
+<li><strong>The AWS SDKs</strong>: each service's client generated from its Smithy
+model; a signer shared by all; a credential provider chain; retries
+with backoff and a token bucket. The signer is the part every
+community SDK writes by hand first; aws4 (Node) and aws-sigv4 (Rust)
+are a few hundred lines.</li>
+</ul>
+<h2 id="decision-what-goes-where"><a href="#decision-what-goes-where">Decision: what goes where</a></h2>
+<ul>
+<li><strong>Modules of their own, not std</strong>: <code>deox-kube</code> and <code>deox-aws</code>, as
+the gRPC stack (docs/grpc.md) and the PostgreSQL driver are. Both
+follow APIs that change with Kubernetes releases and AWS's services,
+not with the toolchain, and a program pins the version it was
+tested with. The repositories do not exist yet; making them is the
+user's (open questions).</li>
+<li>
+<p><strong>What is general goes in std</strong>, each a step of this sketch:</p>
+<ul>
+<li>TLS roots, a certificate and a key given as PEM text, beside the
+files <code>crypto/tls</code> takes today, the key held as a
+<code>Secret[string]</code> (docs/secrets.md);</li>
+<li><code>encoding/xml</code>, a decoder into structs and a <code>Value</code> tree, as
+<code>encoding/json</code> and <code>encoding/yaml</code> have, without DTDs or entity
+expansion, which an API's answers do not use and an attacker's do.</li>
+</ul>
+</li>
+</ul>
+<h2 id="the-design"><a href="#the-design">The design</a></h2>
+<h3 id="kubernetes"><a href="#kubernetes">Kubernetes</a></h3>
+<ul>
+<li><strong>Configuration.</strong> <code>kube.in_cluster()</code> reads the pod's service
+account (the token, <code>ca.crt</code> and the namespace under
+/var/run/secrets/kubernetes.io/serviceaccount, the host and port
+from <code>KUBERNETES_SERVICE_HOST</code> and <code>_PORT</code>), and reads the token
+again when it changes, since the kubelet rotates it.
+<code>kube.from_kubeconfig(path, context)</code> reads a kubeconfig, or
+<code>$KUBECONFIG</code>'s list of files merged as kubectl merges them when the
+path is "", and takes a context's cluster and user: a server and its CA, by
+file or inline data; a client certificate and key, by file or data;
+a bearer token or token file; or an exec plugin (<code>aws eks
+get-token</code>, <code>gke-gcloud-auth-plugin</code>), run through <code>os/process</code>, its
+ExecCredential read as JSON and kept until its expiry.
+<code>kube.config()</code> tries the first, then the second, as client-go's
+default does.</li>
+<li><strong>Resources.</strong> A kind is a struct with its <code>apiVersion</code>, <code>kind</code>,
+<code>metadata</code> (<code>kube.ObjectMeta</code>), <code>spec</code> and <code>status</code>, decoded by
+<code>encoding/json</code>. The package carries hand-written types for the
+kinds a tool uses most: Namespace, Pod, Service, ConfigMap, Secret
+(whose data is <code>Secret[string]</code>), Node, Event, Deployment,
+StatefulSet, DaemonSet, Job, CronJob. Any other kind, a custom
+resource among them, is <code>kube.Object</code>, a <code>json.Value</code> with its
+metadata typed, or a struct the program declares with the same
+shape. A struct says its group, version and plural with an
+attribute, <code>@resource("apps", "v1", "deployments")</code>.</li>
+<li><strong>The client.</strong> <code>kube.Api[T]</code> for one kind in one namespace or in
+all: <code>get</code>, <code>list</code> with label and field selectors and continuation
+tokens, <code>create</code>, <code>replace</code> (with the resourceVersion it read, so a
+conflict is a 409 the caller sees), <code>patch</code> (JSON merge patch and
+server-side apply, with a field manager), <code>delete</code> with
+propagation, and the <code>status</code> and <code>scale</code> subresources. Errors are
+<code>kube.Error</code>, the API's Status: its code, reason and message.</li>
+<li><strong>Watch.</strong> <code>api.watch(from)</code> opens a watch through <code>https.Client.open</code>
+and yields <code>Added</code>, <code>Modified</code>, <code>Deleted</code> and <code>Bookmark</code> events with
+the object decoded. <code>kube.Watcher[T]</code> is the loop every client needs
+above it: a list, a watch from the list's resourceVersion with
+bookmarks asked for, a new watch from the last version seen when one
+ends, and a new list when the server answers 410 Gone, giving the
+caller the objects that changed while it was away. A cache of the
+objects by key, an informer, is the caller's map, filled from those
+events; a work queue and leader election are left for later.</li>
+<li><strong>HTTP/2</strong> to the API server, through <code>net/https</code>'s client, which
+speaks it over TLS by ALPN; JSON, not protobuf, for every kind.</li>
+</ul>
+<h3 id="aws"><a href="#aws">AWS</a></h3>
+<ul>
+<li><strong>Signing.</strong> <code>aws.sign(req, creds, region, service, now)</code> adds the
+<code>Authorization</code>, <code>X-Amz-Date</code>, <code>X-Amz-Content-Sha256</code> and, with a
+session token, <code>X-Amz-Security-Token</code> headers, as SigV4 defines them:
+the canonical request (method, the path's segments each encoded
+once, or twice for every service but S3, the query sorted, the
+signed headers lower-cased and trimmed, the payload's SHA-256 or
+<code>UNSIGNED-PAYLOAD</code>), the string to sign, and the key from HMAC-SHA256
+over the date, the region, the service and "aws4_request".
+<code>aws.presign</code> puts the same in the query, for a URL that expires.
+The secret key is a <code>Secret[string]</code>; the signature comes from
+<code>crypto/hmac</code>, which treats it as one.</li>
+<li><strong>Credentials.</strong> <code>aws.credentials()</code> is the default chain: the
+environment (<code>AWS_ACCESS_KEY_ID</code>, <code>AWS_SECRET_ACCESS_KEY</code>,
+<code>AWS_SESSION_TOKEN</code>); the shared files, <code>~/.aws/credentials</code> and
+<code>~/.aws/config</code> with <code>AWS_PROFILE</code>, read by a small INI reader of
+the module's; a web identity token (<code>AWS_WEB_IDENTITY_TOKEN_FILE</code> and
+<code>AWS_ROLE_ARN</code>, which EKS sets), exchanged with STS; the ECS
+container endpoint; and EC2's instance metadata with an IMDSv2
+token. Temporary credentials are refreshed before they expire, by
+one task, whichever caller asks first.</li>
+<li>
+<p><strong>Services.</strong> Three, one of each protocol:</p>
+<ul>
+<li><strong>S3</strong>, REST and XML: <code>get_object</code> (its body read as it arrives,
+a range), <code>put_object</code> (a string, or a body streamed with
+<code>UNSIGNED-PAYLOAD</code> over TLS), <code>head_object</code>, <code>delete_object</code>,
+<code>list_objects_v2</code> with its continuation, the multipart upload of a
+large object, and presigned URLs; virtual-hosted addresses, and
+path-style for an endpoint that needs it, as a fake does.</li>
+<li><strong>STS</strong>, a query and XML: <code>get_caller_identity</code>, <code>assume_role</code>,
+<code>assume_role_with_web_identity</code>, which the credential chain uses.</li>
+<li><strong>DynamoDB</strong>, JSON: <code>get_item</code>, <code>put_item</code>, <code>delete_item</code>,
+<code>update_item</code>, <code>query</code> and <code>scan</code> with their pagination, items as
+<code>aws.Attr</code>, DynamoDB's typed value, or a struct through
+<code>encoding/json</code>-like derivation.
+Each is written by hand from the service's documented API, not
+generated: a generator from AWS's Smithy models is a download and a
+step of its own (open questions).</li>
+</ul>
+</li>
+<li><strong>Retries</strong>: the standard mode's, three attempts with jittered
+backoff for throttling, 5xx and connection errors, and a request
+that is not idempotent retried only when it never reached the
+server.</li>
+<li><strong>Endpoints</strong>: from the region and the service, with
+<code>AWS_ENDPOINT_URL</code> and a per-client override for a fake.</li>
+</ul>
+<h2 id="errors"><a href="#errors">Errors</a></h2>
+<p>A Kubernetes call that the server refuses is <code>kube.Error</code> with the
+API's Status; a watch that ends is not an error, and one the server
+refuses as too old is the relist <code>Watcher</code> does. An AWS call's error is
+<code>aws.Error</code> with the service's code (<code>NoSuchKey</code>, <code>ThrottlingException</code>,
+<code>ConditionalCheckFailedException</code>), its message and request ID, after
+the retries. A missing credential names each source the chain tried.</p>
+<h2 id="capabilities"><a href="#capabilities">Capabilities</a></h2>
+<p>The modules use <code>net</code> for their calls, <code>fs</code> to read a kubeconfig, a
+service account's files and the shared AWS files, <code>env</code> for the
+variables, <code>process</code> for an exec plugin, and <code>random</code> for retries'
+jitter. A tool that only lists pods uses <code>net</code>, <code>fs</code> and <code>env</code>, which
+<code>deox audit</code> shows. No syntax and no checker change; <code>@resource</code> is an
+attribute that compile-time reflection reads.</p>
+<h2 id="alternatives-not-taken"><a href="#alternatives-not-taken">Alternatives not taken</a></h2>
+<ul>
+<li><strong>Generated types and clients.</strong> Kubernetes's OpenAPI document and
+AWS's Smithy models describe everything, and a generator would cover
+every kind and service. Each is a download and a generator to write
+and keep; the hand-written subset is what the persona's tools use,
+and the dynamic <code>kube.Object</code> reaches the rest of Kubernetes.</li>
+<li><strong>Binding the Go SDKs or the AWS C runtime.</strong> client-go cannot be
+bound; the AWS Common Runtime (aws-c-auth) can, but brings its own
+event loop and HTTP client beside std's, and its signer is the
+smallest part of it.</li>
+<li><strong>Protobuf to the API server.</strong> Faster for large lists, but only for
+built-in kinds, and JSON is what every fake and every custom resource
+speaks.</li>
+<li>**An informer with a work queue and leader election in the first
+steps.** They are what an operator needs, after the watch is right;
+they come later, each a step.</li>
+</ul>
+<h2 id="how-it-would-be-built"><a href="#how-it-would-be-built">How it would be built</a></h2>
+<p>Each step stands alone, with its own test. Steps 1 and 2 are in std;
+the rest in the modules.</p>
+<ol>
+<li><strong>PEM in memory for TLS.</strong> <code>tls.Config</code> gains <code>roots_pem</code>,
+<code>cert_pem</code> and <code>key_pem</code>, the key a <code>Secret[string]</code>, used when the
+file fields are "". Test: a server and a client over the loopback
+configured from strings, a client certificate checked by the
+server; a bad PEM refused at the Config's use; the key's buffer
+wiped when the Config is dropped (docs/secrets.md's test).</li>
+<li>**<code>encoding/xml</code>.** A decoder into structs, by element and attribute
+names given with <code>@xml</code>, and a <code>Value</code> tree; escapes, CDATA and
+namespaces; no DTD, no entities beyond the five predefined, a
+depth and size limit. Test: S3's and STS's documented answers;
+each refusal (a DTD, an unknown entity, a document past the depth
+limit); a fuzz test that the decoder never panics.</li>
+<li><strong>SigV4 and the credential chain.</strong> Test: the signatures of
+requests built in the test, checked by an independent signer
+written with Python's standard <code>hmac</code> and <code>hashlib</code> in testdata,
+and, if its download is approved, AWS's SigV4 test suite; each
+credential source in turn, the environment, files written by the
+test, and fake ECS, IMDSv2 and STS endpoints served by the test.</li>
+<li><strong>S3, STS and DynamoDB.</strong> Test: each call against a fake of the
+service written in deoxlang in the module's tests, which checks
+every request's signature with step 3's signer and answers as the
+documentation says; a large object uploaded in parts and read back
+as it streams; DynamoDB's pagination; retries after a throttle. If
+the download of moto (a Python fake of AWS) is approved, the same
+tests against it as well.</li>
+<li><strong>Kubernetes configuration and the client.</strong> In-cluster and
+kubeconfig, every kind of user, and <code>Api[T]</code>'s calls. Test: a fake
+API server in the module's tests, serving typed and custom
+resources from a map with resourceVersions, over TLS with a CA and
+a client certificate made by the test; a kubeconfig with inline
+data, a token file, and an exec plugin that is a deoxlang program
+built by the test; a conflict on replace; server-side apply's
+answer. If the download of kind or envtest's apiserver is
+approved, the same tests against a real API server.</li>
+<li><strong>Watch.</strong> <code>watch</code> and <code>Watcher[T]</code>. Test: against the fake, a
+watch that the server ends and that resumes from the last version
+with no event lost or repeated; bookmarks; a 410 Gone answered by a
+relist that reports what changed; under the simulator, a
+connection cut at random under a hundred seeds, the watcher's view
+of the objects equal to the server's at the end. This step also
+updates the persona page's "not yet" line for the sysadmin.</li>
+</ol>
+<h2 id="open-questions"><a href="#open-questions">Open questions</a></h2>
+<p>The user was away when this was written. Each question below was
+decided by the author, as the text above says, and is listed for the
+user's review; the steps change if an answer differs.</p>
+<ul>
+<li><strong>Where it lives.</strong> Decided: modules of their own, <code>deox-kube</code> and
+<code>deox-aws</code>, with std gaining PEM in memory for TLS and
+<code>encoding/xml</code>. The alternative is std, as <code>std/cloud/kube</code> and
+<code>std/cloud/aws</code>, which would let steps 3 to 6 start without new
+repositories; making them is the user's.</li>
+<li><strong>Which provider.</strong> Decided: AWS, as the issue says first. GCP's and
+Azure's signing (OAuth2 tokens from a service account, and Azure's
+shared key and Entra tokens) would be modules of their own, later.</li>
+<li><strong>Which AWS services.</strong> Decided: S3, STS and DynamoDB, one per
+protocol. SQS, Secrets Manager and EC2 are the next candidates.</li>
+<li><strong>Hand-written, not generated.</strong> Decided for both, with the
+generators as later steps once their downloads are approved.</li>
+<li><strong>The informer.</strong> Decided: the <code>Watcher</code> and a cache the caller
+keeps; the work queue and leader election later.</li>
+<li><strong>Downloads, awaiting the user.</strong> AWS's SigV4 test suite; moto for
+step 4; kind or envtest's kube-apiserver and etcd for step 5; the
+OpenAPI document and Smithy models for a later generator. Without
+them, steps 3 to 6 test against fakes written in deoxlang and a
+signer written with Python's standard library.</li>
+</ul>
+</main>
+</div>
+
+<footer class="footer">
+  <p class="continue">deox</p>
+  <p>deoxlang · ISC license · © 2026 Gilles Chehade</p>
+</footer>
+
+<script src="../main.js" defer></script>
+</body>
+</html>
