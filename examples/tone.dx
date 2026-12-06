@@ -30,7 +30,8 @@ struct Sine : audio.Render {
     phase: f64
     // Radians a frame for each hertz: 2π over the rate.
     turn: f64
-    // The peak, of 1.
+    // The peak, of 1. It and turn are fields because render cannot
+    // read a package constant yet (#854).
     gain: f64
     freq: audio.Param
     frames: u64
