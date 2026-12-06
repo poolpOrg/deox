@@ -80,7 +80,7 @@ pub fn new(
     open: own fn(string, string, string, string) -> string!,
 ) -> Aead {
     return Aead{
-        name: name.copy(),
+        name: name,
         key_size: key_size,
         nonce_size: nonce_size,
         overhead: overhead,

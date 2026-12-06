@@ -21,7 +21,7 @@ fn noise(seed: u64, n: int) -> string {
 
 fn must(r: string!) -> string {
     return match r {
-        Ok(s)  => s.copy()
+        Ok(s)  => s
         Err(e) => panic(e.message())
     }
 }

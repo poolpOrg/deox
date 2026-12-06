@@ -50,7 +50,7 @@ fn plain(variant: string, data: string) -> string {
     assert(hash_b512.digest_size() == 64 && hash_b384.digest_size() == 48 && hash_b256.digest_size() == 32, "the BLAKE2b descriptors")
     assert(hash_s256.digest_size() == 32 && hash_s224.digest_size() == 28, "the BLAKE2s descriptors")
     assert(hash_b512.block_size() == block_size_b && hash_s256.block_size() == block_size_s, "the block sizes")
-    let mut h = hash_b512.copy()
+    let mut h = hash_b512
     h.update("abc")
     assert(h.hex_sum() == named_b[1] && hash_b512.hex_sum() == named_b[0], "a descriptor is a fresh hasher")
 }
@@ -69,10 +69,10 @@ fn plain(variant: string, data: string) -> string {
 
 @test fn every_length_up_to_three_blocks() {
     let data = input(3 * block_size_b + 1)
-    let mut chain_b = hash_b512.copy()
+    let mut chain_b = hash_b512
     for n in 0..3 * block_size_b + 2 { chain_b.update(sum_b(data[..n])) }
     assert(chain_b.hex_sum() == every_b, f"BLAKE2b: the digest of the digests is {chain_b.hex_sum()}")
-    let mut chain_s = hash_s256.copy()
+    let mut chain_s = hash_s256
     for n in 0..3 * block_size_s + 2 { chain_s.update(sum_s(data[..n])) }
     assert(chain_s.hex_sum() == every_s, f"BLAKE2s: the digest of the digests is {chain_s.hex_sum()}")
 }
@@ -81,8 +81,8 @@ fn plain(variant: string, data: string) -> string {
     let data = input(big_size)
     assert(hex_sum_b(data) == big_b, "BLAKE2b of the megabytes")
     assert(hex_sum_s(data) == big_s, "BLAKE2s of the megabytes")
-    let mut b = hash_b512.copy()
-    let mut s = hash_s256.copy()
+    let mut b = hash_b512
+    let mut s = hash_s256
     let mut at: int = 0
     let mut step: int = 1
     while at < data.len() {
@@ -107,12 +107,12 @@ fn list(xs: []int) -> List[int] {
 // The grid of the script: every digest length and key length at the
 // message lengths around the block.
 fn grid(variant: string, block: int, dmax: int, kmax: int, data: string) -> string {
-    let mut acc = hash_b512.copy()
+    let mut acc = hash_b512
     let ns = list([0, 1, block - 1, block, block + 1, 2 * block, 2 * block + 1])
     for d in 1..dmax + 1 {
         for k in 0..kmax + 1 {
             for n in ns {
-                let p = Params{ size: d, key: data[5000..5000 + k].copy(), salt: "", person: "" }
+                let p = Params{ size: d, key: data[5000..5000 + k], salt: "", person: "" }
                 let out = digest(variant, p, data[..n])
                 assert(out.len() == d, "the digest length asked for")
                 acc.update(out)
@@ -131,7 +131,7 @@ fn grid(variant: string, block: int, dmax: int, kmax: int, data: string) -> stri
 }
 
 fn salted(variant: string, block: int, dmax: int, kmax: int, smax: int, data: string) -> string {
-    let mut acc = hash_b512.copy()
+    let mut acc = hash_b512
     let ds = list([1, dmax / 2 - 1, dmax])
     let ks = list([0, 1, kmax / 2 + 1, kmax])
     let ss = list([0, 1, smax / 2 + 1, smax])
@@ -143,9 +143,9 @@ fn salted(variant: string, block: int, dmax: int, kmax: int, smax: int, data: st
                     for n in ns {
                         let p = Params{
                             size: d,
-                            key: data[5000..5000 + k].copy(),
-                            salt: data[6000..6000 + s].copy(),
-                            person: data[7000..7000 + person].copy(),
+                            key: data[5000..5000 + k],
+                            salt: data[6000..6000 + s],
+                            person: data[7000..7000 + person],
                         }
                         acc.update(digest(variant, p, data[..n]))
                     }
@@ -165,9 +165,9 @@ fn salted(variant: string, block: int, dmax: int, kmax: int, smax: int, data: st
     for c in cases {
         let p = Params{
             size: c.size,
-            key: data[5000..5000 + c.key].copy(),
-            salt: data[6000..6000 + c.salt].copy(),
-            person: data[7000..7000 + c.person].copy(),
+            key: data[5000..5000 + c.key],
+            salt: data[6000..6000 + c.salt],
+            person: data[7000..7000 + c.person],
         }
         let got = hex.encode(digest(c.variant, p, data[..c.n]))
         assert(got == c.digest, f"BLAKE2{c.variant} size {c.size} key {c.key} salt {c.salt} person {c.person} of {c.n} bytes: {got}")
@@ -207,12 +207,12 @@ fn refused[T](r: T!, want: string) -> bool {
     assert(refused(new_b_keyed(long, 64), "key of 65") && refused(new_s_keyed(long[..33], 32), "key of 33"), "key lengths")
     assert(refused(keyed_b(long, "x", 64), "key") && refused(keyed_s(long, "x", 32), "key"), "the one-shot keys")
     let mut p = params(32)
-    p.salt = long[..17].copy()
+    p.salt = long[..17]
     assert(refused(new_b_with(p), "salt of 17") && refused(new_s_with(p), "salt of 17"), "salt lengths")
     p.salt = ""
-    p.person = long[..9].copy()
+    p.person = long[..9]
     assert(refused(new_s_with(p), "personalisation of 9"), "the personalisation of BLAKE2s")
-    p.person = long[..17].copy()
+    p.person = long[..17]
     assert(refused(new_b_with(p), "personalisation of 17"), "the personalisation of BLAKE2b")
     assert(!refused(new_b(1), "") && !refused(new_b(64), "") && !refused(new_s(32), ""), "the edges are in range")
 }
@@ -223,11 +223,11 @@ fn refused[T](r: T!, want: string) -> bool {
         let whole_b = sum_b(data[..n])
         let whole_s = sum_s(data[..n])
         for cut in 0..n + 1 {
-            let mut b = hash_b512.copy()
+            let mut b = hash_b512
             b.update(data[..cut])
             b.update(data[cut..n])
             assert(b.sum() == whole_b, f"BLAKE2b: {n} bytes split at {cut}")
-            let mut s = hash_s256.copy()
+            let mut s = hash_s256
             s.update(data[..cut])
             s.update(data[cut..n])
             assert(s.sum() == whole_s, f"BLAKE2s: {n} bytes split at {cut}")
@@ -237,8 +237,8 @@ fn refused[T](r: T!, want: string) -> bool {
 
 @test fn sum_does_not_end_the_hash() {
     let data = input(1000)
-    let mut b = hash_b512.copy()
-    let mut s = hash_s256.copy()
+    let mut b = hash_b512
+    let mut s = hash_s256
     let mut at: int = 0
     let mut step: int = 1
     while at < data.len() {
@@ -250,7 +250,7 @@ fn refused[T](r: T!, want: string) -> bool {
         assert(b.sum() == b.sum(), "sum twice")
         step = step * 3 % 97 + 1
     }
-    let mut fork = b.copy()
+    let mut fork = b
     fork.update("!")
     assert(b.sum() == sum_b(data) && fork.sum() == sum_b(data + "!"), "a copy is independent")
 }
@@ -294,15 +294,15 @@ fn (c: mut Chunks) read(max: int) -> Result[string, io.Error] {
     if c.pos >= c.data.len() { return Ok("") }
     let mut n = if max < 7 { max } else { 7 }
     if c.pos + n > c.data.len() { n = c.data.len() - c.pos }
-    let out = c.data[c.pos..c.pos + n].copy()
+    let out = c.data[c.pos..c.pos + n]
     c.pos += n
     return Ok(out)
 }
 
 @test fn a_reader_copied_into_the_hasher() -> Result[(), io.Error] {
     let text = strings.repeat("The quick brown fox jumps over the lazy dog. ", 50)
-    let mut src = Chunks{ data: text.copy(), pos: 0 }
-    let mut w = hash_b512.copy()
+    let mut src = Chunks{ data: text, pos: 0 }
+    let mut w = hash_b512
     let n = io.copy(&w, &src)?
     assert(n == text.len() && w.hex_sum() == hex_sum_b(text), "a Reader copied into the hasher")
     return Ok

@@ -226,7 +226,7 @@ fn kind(e: Error) -> string {
     assert(private_from_pem(private_pem(s)?)? == s, "the seed back from PEM")
     assert(public_from_pem(public_pem(public)?)? == public, "the public key back from PEM")
     let x = raw("302e020100300506032b656e04220420" + f[2])
-    for bad in [x, der[0..47].copy(), der + "\x00", spki, ""] {
+    for bad in [x, der[0..47], der + "\x00", spki, ""] {
         match private_from_der(bad) {
             Ok(_)  => panic(f"{hex.encode(bad)} read as a seed")
             Err(e) => assert(kind(e) == "encoding", kind(e))

@@ -1413,7 +1413,7 @@ pub fn new_b(n: int) -> Blake2b! {
 /// bytes under a key of 1 to 64 bytes. An empty key gives the plain
 /// hash.
 pub fn new_b_keyed(key: string, n: int) -> Blake2b! {
-    return new_b_with(Params{ size: n, key: key.copy(), salt: "", person: "" })
+    return new_b_with(Params{ size: n, key: key, salt: "", person: "" })
 }
 
 /// A fresh BLAKE2b hasher from all of its parameters; one out of
@@ -2676,7 +2676,7 @@ pub fn new_s(n: int) -> Blake2s! {
 /// bytes under a key of 1 to 32 bytes. An empty key gives the plain
 /// hash.
 pub fn new_s_keyed(key: string, n: int) -> Blake2s! {
-    return new_s_with(Params{ size: n, key: key.copy(), salt: "", person: "" })
+    return new_s_with(Params{ size: n, key: key, salt: "", person: "" })
 }
 
 /// A fresh BLAKE2s hasher from all of its parameters; one out of
