@@ -217,7 +217,7 @@ fn (c: mut Connection) prepare(query: string) -> Result[sql.DriverStmt, sql.Erro
 // statement too, unless it is only trivia.
 fn (c: Connection) split(text: string) -> Result[List[string], sql.Error] {
     if has_nul(text) { return Err(sql.error(sql.Kind.Arguments, "the text holds a NUL byte")) }
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut start: int = 0
     for i in 0..text.len() {
         if text[i] != ';' { continue }

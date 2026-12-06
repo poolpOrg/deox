@@ -162,7 +162,7 @@ struct Matcher {
 }
 
 fn matcher() -> Matcher {
-    let mut head = List[u32]()
+    let mut head = [u32][]
     for _ in 0..65536 as int { head.push(0) }
     return Matcher{ head: head, origin: 0, hist: "" }
 }
@@ -535,7 +535,7 @@ pub struct Reader[R: io.Reader] {
 
 /// Reads LZ4 frames from r.
 pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: legacy_frame(), win: "", base: 0, whole: false, sums: List[Span](), floor: 0, given: 0, produced: 0, sum: xxhash.new32(0), ready: List[string](), ready_at: 0, frames: 0, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: legacy_frame(), win: "", base: 0, whole: false, sums: [Span][], floor: 0, given: 0, produced: 0, sum: xxhash.new32(0), ready: [string][], ready_at: 0, frames: 0, why: "" }
 }
 
 // more reads from the source behind what is unread, `want` bytes when
@@ -788,7 +788,7 @@ pub fn writer[W: io.Writer](w: own W) -> Writer[W] {
 /// writer with the block size, the dependence of blocks and the
 /// checksums chosen.
 pub fn writer_with[W: io.Writer](w: own W, o: Options) -> Writer[W] {
-    return Writer[W]{ dst: w, f: framer(o), closed: false, pending: List[string](), held: 0 }
+    return Writer[W]{ dst: w, f: framer(o), closed: false, pending: [string][], held: 0 }
 }
 
 fn (w: mut Writer[W]) emit(last: bool) -> Result[(), io.Error] {

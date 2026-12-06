@@ -155,9 +155,9 @@ pub fn Ilu0.of(a: Csr[f64]) -> Ilu0! {
         for p in ptr[i]..ptr[i + 1] { where[idx[p] as int] = none }
         if val[diag[i]] == 0.0 { return Err(Error.ZeroDiagonal(i)) }
     }
-    let mut ps = List[int]()
+    let mut ps = [int][]
     for p in ptr { ps.push(p) }
-    let mut is = List[u32]()
+    let mut is = [u32][]
     for i in idx { is.push(i) }
     return Ok(Ilu0{ n: n, ptr: ps, idx: is, val: val, diag: diag })
 }

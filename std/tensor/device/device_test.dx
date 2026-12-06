@@ -31,13 +31,13 @@ fn random(shape: []int, seed: u64) -> tensor.Tensor[f32] {
 
 // A shape, its literal typed as one.
 fn sh(xs: []int) -> List[int] {
-    let mut l = List[int]()
+    let mut l = [int][]
     for x in xs { l.push(x) }
     return l
 }
 
 fn devices() -> Result[List[gpu.Device], gpu.Error] {
-    let mut l = List[gpu.Device]()
+    let mut l = [gpu.Device][]
     l.push(gpu.cpu())
     l.push(gpu.open_flushing()?)
     return Ok(l)

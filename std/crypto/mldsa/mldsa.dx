@@ -72,15 +72,15 @@ import "crypto/sha3"
 import "crypto/subtle"
 
 /// The size in bytes of a private key's seed, ξ.
-pub let seed_size: size = 32
+pub let seed_size: int = 32
 
 /// What can be wrong with a key or a context.
 pub enum Error {
     /// A key or a seed is not the length its parameter set wants; `want`
     /// is that length and `got` the one given.
-    KeyLength(want: size, got: size)
+    KeyLength(want: int, got: int)
     /// A context is longer than 255 bytes; `got` is its length.
-    ContextLength(got: size)
+    ContextLength(got: int)
     /// An expanded private key holds s1 or s2 out of range, or a t0 or
     /// a tr that are not those of the rest of it.
     PrivateKey
@@ -158,7 +158,7 @@ fn zero() -> Poly {
 
 fn poly_of(a: [256]u32) -> Poly {
     let mut f = zero()
-    for i in 0..256 as size { f.c[i] = a[i] }
+    for i in 0..256 as int { f.c[i] = a[i] }
     return f
 }
 
@@ -202,10 +202,10 @@ let zetas: [256]u32 = [
 // Algorithm 41, NTT, in place, a coefficient at a time: the reference
 // lanes.dx's ntt is held to (lanes_test.dx).
 fn ntt_scalar(f: mut Poly) {
-    let mut m: size = 0
-    let mut len: size = 128
+    let mut m: int = 0
+    let mut len: int = 128
     while len >= 1 {
-        let mut start: size = 0
+        let mut start: int = 0
         while start < 256 {
             m += 1
             let zeta = zetas[m]
@@ -226,10 +226,10 @@ let inverse_degree: u32 = 16382
 // Algorithm 42, NTT^-1, in place, a coefficient at a time: the
 // reference for lanes.dx's inverse_ntt.
 fn inverse_ntt_scalar(f: mut Poly) {
-    let mut m: size = 256
-    let mut len: size = 1
+    let mut m: int = 256
+    let mut len: int = 1
     while len < 256 {
-        let mut start: size = 0
+        let mut start: int = 0
         while start < 256 {
             m -= 1
             let zeta = zetas[m]
@@ -242,25 +242,25 @@ fn inverse_ntt_scalar(f: mut Poly) {
         }
         len *= 2
     }
-    for i in 0..256 as size { f.c[i] = field_mul(f.c[i], inverse_degree) }
+    for i in 0..256 as int { f.c[i] = field_mul(f.c[i], inverse_degree) }
 }
 
 // f in Montgomery form, so that a product with it is in plain form.
 fn to_montgomery(f: mut Poly) {
-    for i in 0..256 as size { f.c[i] = field_mul(f.c[i], r2) }
+    for i in 0..256 as int { f.c[i] = field_mul(f.c[i], r2) }
 }
 
 // acc + a ∘ b in the NTT form, where a is public and b in Montgomery form,
 // a coefficient at a time: the reference for lanes.dx's.
 fn mul_acc_public_scalar(acc: mut Poly, a: [256]u32, b: Poly) {
-    for i in 0..256 as size { acc.c[i] = field_add(acc.c[i], field_mul(a[i], b.c[i])) }
+    for i in 0..256 as int { acc.c[i] = field_add(acc.c[i], field_mul(a[i], b.c[i])) }
 }
 
 // a ∘ b, where b is in Montgomery form, back from the NTT form, a
 // coefficient at a time: the reference for lanes.dx's.
 fn product_scalar(a: Poly, b: Poly) -> Poly {
     let mut f = zero()
-    for i in 0..256 as size { f.c[i] = field_mul(a.c[i], b.c[i]) }
+    for i in 0..256 as int { f.c[i] = field_mul(a.c[i], b.c[i]) }
     inverse_ntt_scalar(&f)
     return f
 }
@@ -279,18 +279,18 @@ fn rejected(m: Secret[u32]) -> bool {
 // candidates of q or more. The seed is public, and so is every branch.
 // Rows of Â are made four entries at a time (row); this one is the
 // reference the tests hold that to.
-fn sample_ntt(rho: [32]u8, s: size, r: size) -> [256]u32 {
+fn sample_ntt(rho: [32]u8, s: int, r: int) -> [256]u32 {
     let mut x = sha3.new_shake128()
     x.update_bytes(rho[..])
     let idx: [2]u8 = [u8.truncate(s), u8.truncate(r)]
     x.update_bytes(idx[..])
     let mut o = x.xof()
     let mut f = [256]u32{}
-    let mut n: size = 0
+    let mut n: int = 0
     while n < 256 {
         let b = o.take(168)
         let mut blk = [168]u8{}
-        for k in 0..168 as size { blk[k] = b[k] }
+        for k in 0..168 as int { blk[k] = b[k] }
         take_ntt(blk, &f, &n)
     }
     return f
@@ -298,8 +298,8 @@ fn sample_ntt(rho: [32]u8, s: size, r: size) -> [256]u32 {
 
 // The candidates of one block of RejNTTPoly's stream into f, from its
 // n-th coefficient on, until the block or f ends.
-fn take_ntt(b: [168]u8, f: mut [256]u32, n: mut size) {
-    let mut k: size = 0
+fn take_ntt(b: [168]u8, f: mut [256]u32, n: mut int) {
+    let mut k: int = 0
     while k < 168 && n < 256 {
         let z = b[k] as u32 | (b[k + 1] as u32 << 8) | ((b[k + 2] as u32 & 127) << 16)
         if z < q {
@@ -314,13 +314,13 @@ fn take_ntt(b: [168]u8, f: mut [256]u32, n: mut size) {
 // time from four SHAKE128 streams squeezed together
 // (crypto/internal/keccak4). Signing makes the rows again for each
 // attempt rather than keep the matrix.
-fn row[L: size](rho: [32]u8, i: size) -> [L][256]u32 {
+fn row[L: int](rho: [32]u8, i: int) -> [L][256]u32 {
     let mut seed = [32]Secret[u8]{}
-    for k in 0..32 as size { seed[k] = rho[k] }
+    for k in 0..32 as int { seed[k] = rho[k] }
     let mut out = [L][256]u32{}
-    let mut j: size = 0
+    let mut j: int = 0
     while j < L {
-        let mut count: size = L - j
+        let mut count: int = L - j
         if count > 4 { count = 4 }
         let mut idx = [4][2]u8{}
         for k in 0..count {
@@ -328,7 +328,7 @@ fn row[L: size](rho: [32]u8, i: size) -> [L][256]u32 {
             idx[k][1] = u8.truncate(i)
         }
         let mut s = keccak4.absorb(keccak4.shake128_rate, seed[..], idx, 2)
-        let mut n = [4]size{}
+        let mut n = [4]int{}
         let mut done = false
         while !done {
             let mut b = [4][168]u8{}
@@ -350,7 +350,7 @@ fn row[L: size](rho: [32]u8, i: size) -> [L][256]u32 {
 // which then takes them mod 5). Key generation makes them four at a
 // time (sample_boundeds); this one is the reference the tests hold
 // that to.
-fn sample_bounded(seed: [64]Secret[u8], r: size, eta: u32) -> Poly {
+fn sample_bounded(seed: [64]Secret[u8], r: int, eta: u32) -> Poly {
     let mut x = sha3.new_shake256()
     x.update_secret(seed[..])
     let idx: [2]u8 = [u8.truncate(r), u8.truncate(r >> 8)]
@@ -358,7 +358,7 @@ fn sample_bounded(seed: [64]Secret[u8], r: size, eta: u32) -> Poly {
     let mut o = x.xof()
     let mut buf = [168]Secret[u8]{}
     let mut f = zero()
-    let mut n: size = 0
+    let mut n: int = 0
     while n < 256 {
         o.read_secret(&buf[0..136])
         take_bounded(buf, &f, &n, eta)
@@ -368,9 +368,9 @@ fn sample_bounded(seed: [64]Secret[u8], r: size, eta: u32) -> Poly {
 
 // The half-bytes of one block of RejBoundedPoly's stream into f, from
 // its n-th coefficient on, until the block or f ends.
-fn take_bounded(buf: [168]Secret[u8], f: mut Poly, n: mut size, eta: u32) {
+fn take_bounded(buf: [168]Secret[u8], f: mut Poly, n: mut int, eta: u32) {
     let limit: u32 = if eta == 2 { 15 } else { 9 }
-    let mut k: size = 0
+    let mut k: int = 0
     while k < 136 && n < 256 {
         let z0 = buf[k] as u32 & 15
         let z1 = buf[k] as u32 >> 4
@@ -388,11 +388,11 @@ fn take_bounded(buf: [168]Secret[u8], f: mut Poly, n: mut size, eta: u32) {
 
 // sample_bounded(seed, r, eta) for r in 0..count, at most 15, four
 // counters at once.
-fn sample_boundeds(seed: [64]Secret[u8], count: size, eta: u32) -> [15]Poly {
+fn sample_boundeds(seed: [64]Secret[u8], count: int, eta: u32) -> [15]Poly {
     let mut out = [15]Poly{}
-    let mut g: size = 0
+    let mut g: int = 0
     while g < count {
-        let mut num: size = count - g
+        let mut num: int = count - g
         if num > 4 { num = 4 }
         let mut idx = [4][2]u8{}
         for k in 0..num {
@@ -400,7 +400,7 @@ fn sample_boundeds(seed: [64]Secret[u8], count: size, eta: u32) -> [15]Poly {
             idx[k][1] = u8.truncate((g + k) >> 8)
         }
         let mut s = keccak4.absorb(keccak4.shake256_rate, seed[..], idx, 2)
-        let mut n = [4]size{}
+        let mut n = [4]int{}
         let mut done = false
         while !done {
             let mut b = [4][168]Secret[u8]{}
@@ -439,30 +439,30 @@ fn bounded(b: Secret[u32], eta: u32) -> Secret[u32] {
 // pos[t], 256 until it is placed. A byte that is taken moves the sign
 // at j, if any, to i, and puts sign t at j: 64 places under masks, not
 // 512 coefficients. c is written from the places once, at the end.
-fn sample_in_ball(ct: []Secret[u8], tau: size) -> Poly {
+fn sample_in_ball(ct: []Secret[u8], tau: int) -> Poly {
     let mut x = sha3.new_shake256()
     x.update_secret(ct)
     let mut o = x.xof()
     let mut buf = [272]Secret[u8]{}
     o.read_secret(&buf[..])
     let mut signs: Secret[u64] = 0
-    for k in 0..8 as size { signs = signs | (buf[k] as u64 << (8 * k) as u64) }
+    for k in 0..8 as int { signs = signs | (buf[k] as u64 << (8 * k) as u64) }
     let mut pos = [64]Secret[u32]{}
-    for u in 0..64 as size { pos[u] = 256 }
+    for u in 0..64 as int { pos[u] = 256 }
     // t is the number of signs placed; the next place to fill is
     // i = 256 - τ + t, and t = τ when done.
     let first = 256 - tau as u32
     let taus = tau as u32
     let mut t: Secret[u32] = 0
-    let mut from: size = 8
-    let mut end: size = 272
+    let mut from: int = 8
+    let mut end: int = 272
     loop {
         for k in from..end {
             let j = buf[k] as u32
             let i = u32.wrapping_add(first, t)
             // Taken while places remain and j is at most i.
             let take = (t < taus) & (j <= i)
-            for u in 0..64 as size {
+            for u in 0..64 as int {
                 // The sign at j moves to i; the new one goes to j. An
                 // unplaced sign's 256 is never j.
                 let moved = subtle.choose_secret(take & (pos[u] == j), i, pos[u])
@@ -478,14 +478,14 @@ fn sample_in_ball(ct: []Secret[u8], tau: size) -> Poly {
     // Sign t is the t-th bit of signs: 1 for a clear bit, q - 1 (-1)
     // for a set one.
     let mut vals = [64]Secret[u32]{}
-    for u in 0..64 as size {
+    for u in 0..64 as int {
         let bit = u32.truncate((signs >> u as u64) & 1)
         vals[u] = u32.wrapping_add(1, u32.wrapping_mul(bit, q - 2))
     }
     let mut c = zero()
-    for p in 0..256 as size {
+    for p in 0..256 as int {
         let mut v: Secret[u32] = 0
-        for u in 0..64 as size { v = v | (vals[u] & (pos[u] == p as u32)) }
+        for u in 0..64 as int { v = v | (vals[u] & (pos[u] == p as u32)) }
         c.c[p] = v
     }
     return c
@@ -494,23 +494,23 @@ fn sample_in_ball(ct: []Secret[u8], tau: size) -> Poly {
 // SampleInBall of a public c̃, the one a signature carries, for
 // verification: the algorithm as FIPS 204 writes it, with a branch on
 // each byte. challenges_agree holds it to sample_in_ball.
-fn sample_in_ball_public(ct: string, tau: size) -> Poly {
+fn sample_in_ball_public(ct: string, tau: int) -> Poly {
     let mut x = sha3.new_shake256()
     x.update(ct)
     let mut o = x.xof()
     let mut buf = o.take(136)
     let mut signs: u64 = 0
-    for k in 0..8 as size { signs = signs | (buf[k] as u64 << (8 * k) as u64) }
-    let mut k: size = 8
+    for k in 0..8 as int { signs = signs | (buf[k] as u64 << (8 * k) as u64) }
+    let mut k: int = 8
     let mut c = [256]u32{}
     for i in (256 - tau)..256 {
-        let mut j: size = 0
+        let mut j: int = 0
         loop {
             if k == 136 {
                 buf = o.take(136)
                 k = 0
             }
-            j = buf[k] as size
+            j = buf[k] as int
             k += 1
             if j <= i { break }
         }
@@ -525,17 +525,17 @@ fn sample_in_ball_public(ct: string, tau: size) -> Poly {
 // (-γ1, γ1], from SHAKE256 of ρ'' and the counter kappa, four of its
 // L polynomials at a time. Each takes 32 bits bytes of its stream, at
 // most 640, five blocks.
-fn expand_mask[L: size](rhopp: [64]Secret[u8], kappa: size, bits: size) -> [L]Poly {
+fn expand_mask[L: int](rhopp: [64]Secret[u8], kappa: int, bits: int) -> [L]Poly {
     let mut y = [L]Poly{}
     let gamma1: u32 = 1 << (bits - 1) as u32
     let want = 32 * bits
     let blocks = (want + 135) / 136
-    let mut r: size = 0
+    let mut r: int = 0
     while r < L {
-        let mut count: size = L - r
+        let mut count: int = L - r
         if count > 4 { count = 4 }
         let mut idx = [4][2]u8{}
-        for k in 0..4 as size {
+        for k in 0..4 as int {
             let n = kappa + r + k
             idx[k][0] = u8.truncate(n)
             idx[k][1] = u8.truncate(n >> 8)
@@ -545,13 +545,13 @@ fn expand_mask[L: size](rhopp: [64]Secret[u8], kappa: size, bits: size) -> [L]Po
         for b in 0..blocks {
             let mut blk = [4][168]Secret[u8]{}
             s.squeeze(&blk)
-            for k in 0..4 as size {
-                for i in 0..136 as size { buf[k][136 * b + i] = blk[k][i] }
+            for k in 0..4 as int {
+                for i in 0..136 as int { buf[k][136 * b + i] = blk[k][i] }
             }
         }
         for k in 0..count {
             let v = decode_secret(buf[k][0..want], bits)
-            for i in 0..256 as size { y[r + k].c[i] = field_sub(gamma1, v.c[i]) }
+            for i in 0..256 as int { y[r + k].c[i] = field_sub(gamma1, v.c[i]) }
         }
         r += count
     }
@@ -605,10 +605,10 @@ fn use_hint(r: Secret[u32], hint: bool, gamma2: u32) -> Secret[u32] {
 
 // BitPack of a polynomial whose coefficients are below 2^d, appended to
 // out: 32 d bytes, little-endian bit order.
-fn encode(f: Poly, d: size, out: mut List[Secret[u8]]) {
+fn encode(f: Poly, d: int, out: mut List[Secret[u8]]) {
     let mut acc: Secret[u32] = 0
-    let mut held: size = 0
-    for i in 0..256 as size {
+    let mut held: int = 0
+    for i in 0..256 as int {
         acc = acc | (f.c[i] << held as u32)
         held += d
         while held >= 8 {
@@ -620,13 +620,13 @@ fn encode(f: Poly, d: size, out: mut List[Secret[u8]]) {
 }
 
 // The polynomial of 32 d secret bytes, each coefficient below 2^d.
-fn decode_secret(b: []Secret[u8], d: size) -> Poly {
+fn decode_secret(b: []Secret[u8], d: int) -> Poly {
     let mut f = zero()
     let mut acc: Secret[u32] = 0
-    let mut held: size = 0
-    let mut k: size = 0
+    let mut held: int = 0
+    let mut k: int = 0
     let m: u32 = (1 << d as u32) - 1
-    for i in 0..256 as size {
+    for i in 0..256 as int {
         while held < d {
             acc = acc | (b[k] as u32 << held as u32)
             k += 1
@@ -640,13 +640,13 @@ fn decode_secret(b: []Secret[u8], d: size) -> Poly {
 }
 
 // The coefficients of the 32 d public bytes of b from at.
-fn decode(b: string, at: size, d: size) -> [256]u32 {
+fn decode(b: string, at: int, d: int) -> [256]u32 {
     let mut f = [256]u32{}
     let mut acc: u32 = 0
-    let mut held: size = 0
+    let mut held: int = 0
     let mut k = at
     let m: u32 = (1 << d as u32) - 1
-    for i in 0..256 as size {
+    for i in 0..256 as int {
         while held < d {
             acc = acc | (b[k] as u32 << held as u32)
             k += 1
@@ -668,7 +668,7 @@ fn reveal(b: []Secret[u8]) -> string {
     return sb
 }
 
-fn secret_bytes(s: string, at: size, n: size) -> List[Secret[u8]] {
+fn secret_bytes(s: string, at: int, n: int) -> List[Secret[u8]] {
     let mut out = [Secret[u8]][]
     for i in at..at + n { out.push(s[i]) }
     return out
@@ -678,66 +678,66 @@ fn secret_bytes(s: string, at: size, n: size) -> List[Secret[u8]] {
 
 // The parameters of the set with k rows (FIPS 204 §4, Table 1): k is
 // 4, 6 or 8 for ML-DSA-44, 65 and 87.
-fn eta(k: size) -> u32 {
+fn eta(k: int) -> u32 {
     if k == 6 { return 4 }
     return 2
 }
 
-fn eta_bits(k: size) -> size {
+fn eta_bits(k: int) -> int {
     if k == 6 { return 4 }
     return 3
 }
 
-fn tau(k: size) -> size {
+fn tau(k: int) -> int {
     if k == 4 { return 39 }
     if k == 6 { return 49 }
     return 60
 }
 
-fn beta(k: size) -> u32 {
+fn beta(k: int) -> u32 {
     return tau(k) as u32 * eta(k)
 }
 
-fn omega(k: size) -> size {
+fn omega(k: int) -> int {
     if k == 4 { return 80 }
     if k == 6 { return 55 }
     return 75
 }
 
 // The bits of a coefficient of z, 1 + bitlen(γ1 - 1).
-fn z_bits(k: size) -> size {
+fn z_bits(k: int) -> int {
     if k == 4 { return 18 }
     return 20
 }
 
-fn gamma1(k: size) -> u32 {
+fn gamma1(k: int) -> u32 {
     return 1 << (z_bits(k) - 1) as u32
 }
 
-fn gamma2(k: size) -> u32 {
+fn gamma2(k: int) -> u32 {
     if k == 4 { return (q - 1) / 88 }
     return (q - 1) / 32
 }
 
-fn w1_bits(k: size) -> size {
+fn w1_bits(k: int) -> int {
     if k == 4 { return 6 }
     return 4
 }
 
 // The length of c̃, λ/4.
-fn ct_size(k: size) -> size {
+fn ct_size(k: int) -> int {
     return 8 * k
 }
 
-fn pk_size(k: size) -> size {
+fn pk_size(k: int) -> int {
     return 32 + 320 * k
 }
 
-fn sk_size(k: size, l: size) -> size {
+fn sk_size(k: int, l: int) -> int {
     return 128 + 32 * ((k + l) * eta_bits(k) + 13 * k)
 }
 
-fn sig_size(k: size, l: size) -> size {
+fn sig_size(k: int, l: int) -> int {
     return ct_size(k) + 32 * l * z_bits(k) + omega(k) + k
 }
 
@@ -745,7 +745,7 @@ fn sig_size(k: size, l: size) -> size {
 
 // A public key: ρ, its bytes, and their hash tr. t1 is read from the
 // bytes where it is used.
-struct Pk[K: size, L: size] {
+struct Pk[K: int, L: int] {
     rho: [32]u8
     tr: [64]u8
     enc: string
@@ -754,7 +754,7 @@ struct Pk[K: size, L: size] {
 // A private key: the expanded encoding, which holds ρ, K and tr; ŝ1, ŝ2
 // and t̂0 in the NTT and Montgomery forms; the public key; and ξ when
 // the key was made from its seed.
-struct Sk[K: size, L: size] {
+struct Sk[K: int, L: int] {
     enc: List[Secret[u8]]
     s1: List[Poly]
     s2: List[Poly]
@@ -769,14 +769,14 @@ fn shake256_64(data: string) -> [64]u8 {
     let mut o = x.xof()
     let b = o.take(64)
     let mut out = [64]u8{}
-    for i in 0..64 as size { out[i] = b[i] }
+    for i in 0..64 as int { out[i] = b[i] }
     return out
 }
 
-fn parse_pk[K: size, L: size](b: string) -> Pk[K, L]! {
+fn parse_pk[K: int, L: int](b: string) -> Pk[K, L]! {
     if b.len() != pk_size(K) { return Err(KeyLength(want: pk_size(K), got: b.len())) }
     let mut rho = [32]u8{}
-    for i in 0..32 as size { rho[i] = b[i] }
+    for i in 0..32 as int { rho[i] = b[i] }
     return Ok(Pk[K, L]{ rho: rho, tr: shake256_64(b), enc: b.copy() })
 }
 
@@ -786,12 +786,12 @@ fn public_t1(t1: Secret[u32]) -> u32 {
 }
 
 // t = NTT^-1(Â ∘ ŝ1) + s2, of s1 and s2 in plain form: the row i.
-fn t_row[K: size, L: size](rho: [32]u8, s1: [L]Poly, i: size, s2: Poly) -> Poly {
+fn t_row[K: int, L: int](rho: [32]u8, s1: [L]Poly, i: int, s2: Poly) -> Poly {
     let mut acc = zero()
     let a = row[L](rho, i)
     for j in 0..L { mul_acc_public(&acc, a[j], s1[j]) }
     inverse_ntt(&acc)
-    for c in 0..256 as size { acc.c[c] = field_add(acc.c[c], s2.c[c]) }
+    for c in 0..256 as int { acc.c[c] = field_add(acc.c[c], s2.c[c]) }
     return acc
 }
 
@@ -806,17 +806,17 @@ fn ntt_montgomery(f: Poly) -> Poly {
 // The key of s1, s2, ρ, K: what key generation computes from them,
 // and what reading an expanded key checks against. t0 is the one the
 // expanded key holds, compared to the one computed where it is read.
-fn make_key[K: size, L: size](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [K]Poly) -> (Sk[K, L], [K]Poly) {
+fn make_key[K: int, L: int](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [K]Poly) -> (Sk[K, L], [K]Poly) {
     let mut s1m = [L]Poly{}
     for j in 0..L { s1m[j] = ntt_montgomery(s1[j]) }
     let mut t0 = [K]Poly{}
     let mut pk = ""
     pk.push_bytes(rho[..])
     let mut acc: u32 = 0
-    let mut held: size = 0
+    let mut held: int = 0
     for i in 0..K {
         let t = t_row[K, L](rho, s1m, i, s2[i])
-        for c in 0..256 as size {
+        for c in 0..256 as int {
             let (t1, low) = power2round(t.c[c])
             t0[i].c[c] = low
             acc = acc | (public_t1(t1) << held as u32)
@@ -831,9 +831,9 @@ fn make_key[K: size, L: size](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [
     let pkb = pk
     let tr = shake256_64(pkb)
     let mut enc = [Secret[u8]][]
-    for i in 0..32 as size { enc.push(rho[i]) }
-    for i in 0..32 as size { enc.push(key[i]) }
-    for i in 0..64 as size { enc.push(tr[i]) }
+    for i in 0..32 as int { enc.push(rho[i]) }
+    for i in 0..32 as int { enc.push(key[i]) }
+    for i in 0..64 as int { enc.push(tr[i]) }
     let e = eta(K)
     for j in 0..L { encode(centred(s1[j], e), eta_bits(K), &enc) }
     for i in 0..K { encode(centred(s2[i], e), eta_bits(K), &enc) }
@@ -852,12 +852,12 @@ fn make_key[K: size, L: size](rho: [32]u8, key: []Secret[u8], s1: [L]Poly, s2: [
 // coefficient in [-b, b] as one in [0, 2b].
 fn centred(f: Poly, b: u32) -> Poly {
     let mut g = zero()
-    for i in 0..256 as size { g.c[i] = field_sub(b, f.c[i]) }
+    for i in 0..256 as int { g.c[i] = field_sub(b, f.c[i]) }
     return g
 }
 
 // Algorithm 6, ML-DSA.KeyGen_internal.
-fn keygen[K: size, L: size](xi: [32]Secret[u8]) -> Sk[K, L] {
+fn keygen[K: int, L: int](xi: [32]Secret[u8]) -> Sk[K, L] {
     let mut x = sha3.new_shake256()
     x.update_secret(xi[..])
     let kl: [2]u8 = [u8.truncate(K), u8.truncate(L)]
@@ -867,9 +867,9 @@ fn keygen[K: size, L: size](xi: [32]Secret[u8]) -> Sk[K, L] {
     o.read_secret(&seeds[..])
     // ρ is public: it is the first 32 bytes of the public key.
     let mut rho = [32]u8{}
-    for i in 0..32 as size { rho[i] = declassify(seeds[i]) }
+    for i in 0..32 as int { rho[i] = declassify(seeds[i]) }
     let mut rhop = [64]Secret[u8]{}
-    for i in 0..64 as size { rhop[i] = seeds[32 + i] }
+    for i in 0..64 as int { rhop[i] = seeds[32 + i] }
     let s = sample_boundeds(rhop, L + K, eta(K))
     let mut s1 = [L]Poly{}
     for j in 0..L { s1[j] = s[j] }
@@ -877,7 +877,7 @@ fn keygen[K: size, L: size](xi: [32]Secret[u8]) -> Sk[K, L] {
     for i in 0..K { s2[i] = s[L + i] }
     let (sk, _) = make_key[K, L](rho, seeds[96..128], s1, s2)
     let mut out = sk
-    for i in 0..32 as size { out.xi.push(xi[i]) }
+    for i in 0..32 as int { out.xi.push(xi[i]) }
     return out
 }
 
@@ -888,26 +888,26 @@ fn consistent(m: Secret[u32]) -> bool {
 
 // The expanded form of §7.2, checked: s1 and s2 in range, and t0 and
 // tr those that ρ, s1 and s2 give.
-fn from_expanded[K: size, L: size](b: string) -> Sk[K, L]! {
+fn from_expanded[K: int, L: int](b: string) -> Sk[K, L]! {
     if b.len() != sk_size(K, L) { return Err(KeyLength(want: sk_size(K, L), got: b.len())) }
     let all = secret_bytes(b, 0, b.len())
     let mut rho = [32]u8{}
-    for i in 0..32 as size { rho[i] = b[i] }
+    for i in 0..32 as int { rho[i] = b[i] }
     let e = eta(K)
     let eb = eta_bits(K)
     let mut bad: Secret[u32] = 0
-    let mut at: size = 128
+    let mut at: int = 128
     let mut s1 = [L]Poly{}
     for j in 0..L {
         let v = decode_secret(all[at..at + 32 * eb], eb)
-        for c in 0..256 as size { bad = bad | (v.c[c] > 2 * e) }
+        for c in 0..256 as int { bad = bad | (v.c[c] > 2 * e) }
         s1[j] = centred(v, e)
         at += 32 * eb
     }
     let mut s2 = [K]Poly{}
     for i in 0..K {
         let v = decode_secret(all[at..at + 32 * eb], eb)
-        for c in 0..256 as size { bad = bad | (v.c[c] > 2 * e) }
+        for c in 0..256 as int { bad = bad | (v.c[c] > 2 * e) }
         s2[i] = centred(v, e)
         at += 32 * eb
     }
@@ -915,20 +915,20 @@ fn from_expanded[K: size, L: size](b: string) -> Sk[K, L]! {
     for i in 0..K {
         let v = decode_secret(all[at..at + 32 * 13], 13)
         let given = centred(v, 4096)
-        for c in 0..256 as size { bad = bad | ~(given.c[c] == t0[i].c[c]) }
+        for c in 0..256 as int { bad = bad | ~(given.c[c] == t0[i].c[c]) }
         at += 32 * 13
     }
     if !consistent(bad) { return Err(PrivateKey) }
-    for i in 0..64 as size {
+    for i in 0..64 as int {
         if b[64 + i] != sk.pk.tr[i] { return Err(PrivateKey) }
     }
     return Ok(sk)
 }
 
-fn from_seed[K: size, L: size](seed: string) -> Sk[K, L]! {
+fn from_seed[K: int, L: int](seed: string) -> Sk[K, L]! {
     if seed.len() != seed_size { return Err(KeyLength(want: seed_size, got: seed.len())) }
     let mut xi = [32]Secret[u8]{}
-    for i in 0..32 as size { xi[i] = seed[i] }
+    for i in 0..32 as int { xi[i] = seed[i] }
     return Ok(keygen[K, L](xi))
 }
 
@@ -967,7 +967,7 @@ fn message_hash(tr: [64]u8, mp: string) -> [64]u8 {
     let mut o = x.xof()
     let b = o.take(64)
     let mut out = [64]u8{}
-    for i in 0..64 as size { out[i] = b[i] }
+    for i in 0..64 as int { out[i] = b[i] }
     return out
 }
 
@@ -979,11 +979,11 @@ fn accepted(m: Secret[u32]) -> bool {
 
 // The hint, made public with the signature it is part of, packed as
 // HintBitPack (Algorithm 20) appended to sb.
-fn pack_hint(h: []Secret[u32], k: size, omega: size, sb: mut string) {
+fn pack_hint(h: []Secret[u32], k: int, omega: int, sb: mut string) {
     let mut pos = [u8][]
     let mut ends = [u8][]
     for i in 0..k {
-        for j in 0..256 as size {
+        for j in 0..256 as int {
             if declassify(h[256 * i + j]) != 0 { pos.push(u8.truncate(j)) }
         }
         ends.push(u8.truncate(pos.len()))
@@ -1004,7 +1004,7 @@ fn (sk: Sk[K, L]) sign_internal(mp: string, rnd: [32]Secret[u8]) -> string {
 fn (sk: Sk[K, L]) sign_mu(mu: [64]u8, rnd: [32]Secret[u8]) -> string {
     let rhopp = sk.private_seed(mu, rnd)
     let mut cand = Candidate[L]{ ct: [64]Secret[u8]{}, z: [L]Poly{}, h: [2048]Secret[u32]{} }
-    let mut kappa: size = 0
+    let mut kappa: int = 0
     loop {
         let bad = sk.attempt(mu, rhopp, kappa, &cand)
         kappa += L
@@ -1022,7 +1022,7 @@ fn (sk: Sk[K, L]) sign_mu(mu: [64]u8, rnd: [32]Secret[u8]) -> string {
 }
 
 // What an attempt at a signature computes: c̃, z and the hint.
-struct Candidate[L: size] {
+struct Candidate[L: int] {
     ct: [64]Secret[u8]
     z: [L]Poly
     h: [2048]Secret[u32]
@@ -1044,7 +1044,7 @@ fn (sk: Sk[K, L]) private_seed(mu: [64]u8, rnd: [32]Secret[u8]) -> [64]Secret[u8
 // in out: a mask that is zero when the candidate is kept. Nothing in it
 // depends on a secret but by masks, which @ct_test holds it to; that
 // it may be rejected, and the loop go round again, is public.
-fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: mut Candidate[L]) -> Secret[u32] {
+fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: int, out: mut Candidate[L]) -> Secret[u32] {
     let g1 = gamma1(K)
     let g2 = gamma2(K)
     let b = beta(K)
@@ -1059,7 +1059,7 @@ fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: m
         for j in 0..L { mul_acc_public(&acc, a[j], yh[j]) }
         inverse_ntt(&acc)
         let mut hi = zero()
-        for c in 0..256 as size { hi.c[c] = high_bits(acc.c[c], g2) }
+        for c in 0..256 as int { hi.c[c] = high_bits(acc.c[c], g2) }
         encode(hi, w1_bits(K), &w1)
         w[i] = acc
     }
@@ -1074,7 +1074,7 @@ fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: m
     let mut bad: Secret[u32] = 0
     for j in 0..L {
         let cs1 = product(ch, sk.s1[j])
-        for c in 0..256 as size {
+        for c in 0..256 as int {
             out.z[j].c[c] = field_add(y[j].c[c], cs1.c[c])
             bad = bad | at_least(out.z[j].c[c], g1 - b)
         }
@@ -1083,7 +1083,7 @@ fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: m
     for i in 0..K {
         let cs2 = product(ch, sk.s2[i])
         let ct0 = product(ch, sk.t0[i])
-        for c in 0..256 as size {
+        for c in 0..256 as int {
             let r = field_sub(w[i].c[c], cs2.c[c])
             let r1 = high_bits(r, g2)
             bad = bad | at_least(low_bits(r, r1, g2), g2 - b)
@@ -1101,17 +1101,17 @@ fn (sk: Sk[K, L]) attempt(mu: [64]u8, rhopp: [64]Secret[u8], kappa: size, out: m
 // HintBitUnpack (Algorithm 21) of the public bytes of b from at: the
 // hint as K × 256 bools, or None where the encoding is not the one
 // HintBitPack writes.
-fn unpack_hint(b: string, at: size, k: size, omega: size) -> List[bool]? {
+fn unpack_hint(b: string, at: int, k: int, omega: int) -> List[bool]? {
     let mut h = [bool][]
     for _ in 0..256 * k { h.push(false) }
-    let mut index: size = 0
+    let mut index: int = 0
     for i in 0..k {
-        let end = b[at + omega + i] as size
+        let end = b[at + omega + i] as int
         if end < index || end > omega { return None }
         let first = index
         while index < end {
             if index > first && b[at + index - 1] >= b[at + index] { return None }
-            h[256 * i + b[at + index] as size] = true
+            h[256 * i + b[at + index] as int] = true
             index += 1
         }
     }
@@ -1138,7 +1138,7 @@ fn (pk: Pk[K, L]) verify_mu(mu: [64]u8, sig: string) -> bool {
     for j in 0..L {
         let v = decode(sig, cs + 32 * zb * j, zb)
         let mut z = zero()
-        for c in 0..256 as size {
+        for c in 0..256 as int {
             // z = γ1 - v is public, and so is its norm.
             let n = if v[c] <= g1 { g1 - v[c] } else { v[c] - g1 }
             if n >= g1 - beta(K) { return false }
@@ -1156,12 +1156,12 @@ fn (pk: Pk[K, L]) verify_mu(mu: [64]u8, sig: string) -> bool {
         for j in 0..L { mul_acc_public(&acc, a[j], zh[j]) }
         let t1 = decode(pk.enc, 32 + 320 * i, 10)
         let mut t = zero()
-        for c in 0..256 as size { t.c[c] = t1[c] << 13 }
+        for c in 0..256 as int { t.c[c] = t1[c] << 13 }
         let th = ntt_montgomery(t)
-        for c in 0..256 as size { acc.c[c] = field_sub(acc.c[c], field_mul(ch.c[c], th.c[c])) }
+        for c in 0..256 as int { acc.c[c] = field_sub(acc.c[c], field_mul(ch.c[c], th.c[c])) }
         inverse_ntt(&acc)
         let mut hi = zero()
-        for c in 0..256 as size { hi.c[c] = use_hint(acc.c[c], h[256 * i + c], g2) }
+        for c in 0..256 as int { hi.c[c] = use_hint(acc.c[c], h[256 * i + c], g2) }
         encode(hi, w1_bits(K), &w1)
     }
     let mut hc = sha3.new_shake256()
@@ -1177,7 +1177,7 @@ fn (sk: Sk[K, L]) sign_with(msg: string, ctx: string, rnd: [32]Secret[u8]) -> st
     return Ok(sk.sign_internal(formatted(msg, ctx)?, rnd))
 }
 
-fn verify_bytes[K: size, L: size](public: string, msg: string, sig: string, ctx: string) -> bool {
+fn verify_bytes[K: int, L: int](public: string, msg: string, sig: string, ctx: string) -> bool {
     let pk = parse_pk[K, L](public) or return false
     let mp = formatted(msg, ctx) or return false
     return pk.verify_internal(mp, sig)

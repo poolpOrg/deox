@@ -124,9 +124,9 @@ net/http3.dial net random
 net/https.Client.get net random
 net/https.Client.get_ctx net random
 net/https.Client.head net random
-net/https.Client.open net
-net/https.Client.open_ctx net
-net/https.Client.open_until net
+net/https.Client.open net random
+net/https.Client.open_ctx net random
+net/https.Client.open_until net random
 net/https.Client.post net random
 net/https.Client.post_ctx net random
 net/https.Client.send net random

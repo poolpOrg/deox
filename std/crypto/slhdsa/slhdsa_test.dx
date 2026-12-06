@@ -6,7 +6,7 @@ import "encoding/base64"
 import "encoding/hex"
 import "strings"
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -32,7 +32,7 @@ let all_sets: [12]Set = [
 // first block too.
 @test fn sha2_agrees_with_std() {
     for n in [0, 1, 55, 56, 63, 64, 65, 111, 112, 127, 128, 129, 300] {
-        let m = noise(n as u64 + 1, n as size)
+        let m = noise(n as u64 + 1, n as int)
         let mut a = s256()
         a.update_str(m)
         let d = a.finish()
@@ -44,7 +44,7 @@ let all_sets: [12]Set = [
         let first = noise(99, 64)
         let mut st: [8]Secret[u32] = iv256
         let mut blk = [64]Secret[u8]{}
-        for i in 0..64 as size { blk[i] = first[i] }
+        for i in 0..64 as int { blk[i] = first[i] }
         block256(&st, blk)
         let mut c = s256_from(st, 1)
         c.update_str(m)
@@ -53,7 +53,7 @@ let all_sets: [12]Set = [
         let first2 = noise(98, 128)
         let mut st2: [8]Secret[u64] = iv512
         let mut blk2 = [128]Secret[u8]{}
-        for i in 0..128 as size { blk2[i] = first2[i] }
+        for i in 0..128 as int { blk2[i] = first2[i] }
         block512(&st2, blk2)
         let mut g = s512_from(st2, 1)
         g.update_str(m)
@@ -201,9 +201,9 @@ fn hashed(s: string) -> string {
     return hex.encode(sha3.sum(s))
 }
 
-fn num(s: string) -> size {
+fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
-    return n as size
+    return n as int
 }
 
 fn set_of(name: string) -> Set {
@@ -219,7 +219,7 @@ fn addrnd(f: string) -> string? {
 }
 
 // M' of a case: the message, framed with the context for ext.
-fn message_of(f: List[string], kind: size, ctx: size, msg: size) -> string! {
+fn message_of(f: List[string], kind: int, ctx: int, msg: int) -> string! {
     if f[kind] == "ext" { return framed(b64(f[msg]), b64(f[ctx])) }
     return Ok(b64(f[msg]))
 }

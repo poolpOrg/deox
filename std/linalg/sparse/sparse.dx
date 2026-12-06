@@ -57,7 +57,7 @@ pub fn builder[T: floating](rows: int, cols: int) -> Coo[T] {
     if rows > max_dim || cols > max_dim {
         panic(f"sparse: a matrix of {rows} by {cols}: a dimension is at most 4294967295, as the indices are u32")
     }
-    return Coo[T]{ rows: rows, cols: cols, is: List[u32](), js: List[u32](), vs: List[T]() }
+    return Coo[T]{ rows: rows, cols: cols, is: [u32][], js: [u32][], vs: [T][] }
 }
 
 /// The matrix of t, a tensor of rank 2, keeping each element whose
@@ -225,9 +225,9 @@ pub fn (a: Csr[T]) matmul(b: Csr[T]) -> Csr[T] {
         seen.push(false)
     }
     let mut ptr = List[int].with_capacity(a.rows + 1)
-    let mut idx = List[u32]()
-    let mut val = List[T]()
-    let mut touched = List[u32]()
+    let mut idx = [u32][]
+    let mut val = [T][]
+    let mut touched = [u32][]
     ptr.push(0)
     for i in 0..a.rows {
         touched.clear()

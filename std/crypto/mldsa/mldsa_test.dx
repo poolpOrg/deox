@@ -23,12 +23,12 @@ fn fields(line: string) -> List[string] {
     return strings.split(line, " ")
 }
 
-fn num(s: string) -> size {
+fn num(s: string) -> int {
     let n = strings.parse_int(s) or panic(f"not a number: {s}")
-    return n as size
+    return n as int
 }
 
-fn zeros(n: size) -> string {
+fn zeros(n: int) -> string {
     let mut sb = ""
     sb.push_repeat(0, n)
     return sb
@@ -44,7 +44,7 @@ fn ok[T](r: T!) -> bool {
 fn secret32(s: string) -> [32]Secret[u8] {
     assert(s.len() == 32, "32 bytes")
     let mut out = [32]Secret[u8]{}
-    for i in 0..32 as size { out[i] = s[i] }
+    for i in 0..32 as int { out[i] = s[i] }
     return out
 }
 
@@ -65,12 +65,12 @@ fn changed(b: string, edits: string) -> string {
 
 // The private key of an sk' field: ρ || K || s1 || s2, with tr and t0
 // computed.
-fn short_key[K: size, L: size](b: string) -> Sk[K, L] {
+fn short_key[K: int, L: int](b: string) -> Sk[K, L] {
     let mut rho = [32]u8{}
-    for i in 0..32 as size { rho[i] = b[i] }
+    for i in 0..32 as int { rho[i] = b[i] }
     let all = secret_bytes(b, 0, b.len())
     let eb = eta_bits(K)
-    let mut at: size = 64
+    let mut at: int = 64
     let mut s1 = [L]Poly{}
     for j in 0..L {
         s1[j] = centred(decode_secret(all[at..at + 32 * eb], eb), eta(K))
@@ -88,13 +88,13 @@ fn short_key[K: size, L: size](b: string) -> Sk[K, L] {
 fn mu_of(b: string) -> [64]u8 {
     assert(b.len() == 64, "μ is 64 bytes")
     let mut mu = [64]u8{}
-    for i in 0..64 as size { mu[i] = b[i] }
+    for i in 0..64 as int { mu[i] = b[i] }
     return mu
 }
 
 // --- ACVP --------------------------------------------------------------
 
-fn acvp_keygen_case[K: size, L: size](f: List[string]) {
+fn acvp_keygen_case[K: int, L: int](f: List[string]) {
     let sk = keygen[K, L](secret32(raw(f[2])))
     assert(hashed(sk.pk.enc) == f[3], f"ACVP keyGen {f[1]}: pk")
     assert(hashed(sk.expanded()) == f[4], f"ACVP keyGen {f[1]}: sk")
@@ -114,7 +114,7 @@ fn acvp_keygen_case[K: size, L: size](f: List[string]) {
     }
 }
 
-fn acvp_sign_case[K: size, L: size](f: List[string]) -> ()! {
+fn acvp_sign_case[K: int, L: int](f: List[string]) -> ()! {
     let sk = short_key[K, L](b64(f[3]))
     assert(hashed(sk.expanded()) == f[4], f"ACVP sigGen {f[1]}: the key")
     let rnd = if f[5] == "-" { no_rnd } else { secret32(raw(f[5])) }
@@ -142,7 +142,7 @@ fn acvp_sign_case[K: size, L: size](f: List[string]) -> ()! {
     return Ok
 }
 
-fn acvp_verify_case[K: size, L: size](f: List[string]) -> ()! {
+fn acvp_verify_case[K: int, L: int](f: List[string]) -> ()! {
     let sk = short_key[K, L](b64(f[4]))
     assert(hashed(sk.expanded()) == f[5] && hashed(sk.pk.enc) == f[6], f"ACVP sigVer {f[1]}: the keys")
     let ext = f[2] == "ext"
@@ -179,13 +179,13 @@ fn acvp_verify_case[K: size, L: size](f: List[string]) -> ()! {
 
 // The signature a Wycheproof signing case asks for: of the context,
 // rnd and message fields, or from μ where the message is mu:μ.
-fn wy_sign[K: size, L: size](sk: Sk[K, L], ctx: string, rnd: string, msg: string) -> string! {
+fn wy_sign[K: int, L: int](sk: Sk[K, L], ctx: string, rnd: string, msg: string) -> string! {
     let r = if rnd == "-" { no_rnd } else { secret32(raw(rnd)) }
     if strings.starts_with(msg, "mu:") { return Ok(sk.sign_mu(mu_of(raw(msg[3..])), r)) }
     return sk.sign_with(b64(msg), b64(ctx), r)
 }
 
-fn wy_sign_case[K: size, L: size](f: List[string]) -> ()! {
+fn wy_sign_case[K: int, L: int](f: List[string]) -> ()! {
     if f[4] == "-" {
         assert(f[2] == "invalid" && !ok(from_seed[K, L](raw(f[3]))), f"Wycheproof sign {f[1]}: a seed of the wrong length accepted")
         return Ok
@@ -214,7 +214,7 @@ fn wy_sign_case[K: size, L: size](f: List[string]) -> ()! {
 }
 
 // The expanded private key a wycheproof_noseed line names.
-fn wy_expanded[K: size, L: size](form: string) -> string! {
+fn wy_expanded[K: int, L: int](form: string) -> string! {
     if strings.starts_with(form, "seed:") {
         let parts = strings.split(form, ":")
         let b = from_seed[K, L](raw(parts[1]))?.expanded()
@@ -225,7 +225,7 @@ fn wy_expanded[K: size, L: size](form: string) -> string! {
     return Ok(b64(form))
 }
 
-fn wy_noseed_case[K: size, L: size](f: List[string]) -> ()! {
+fn wy_noseed_case[K: int, L: int](f: List[string]) -> ()! {
     let parsed = from_expanded[K, L](wy_expanded[K, L](f[3])?)
     if f[2] == "invalid" {
         match parsed {
@@ -280,15 +280,15 @@ fn open(x: Secret[u32]) -> u32 {
     }
 }
 
-fn bit_reverse8(i: size) -> size {
-    let mut r: size = 0
-    for b in 0..8 as size { r = r | (((i >> b) & 1) << (7 - b)) }
+fn bit_reverse8(i: int) -> int {
+    let mut r: int = 0
+    for b in 0..8 as int { r = r | (((i >> b) & 1) << (7 - b)) }
     return r
 }
 
 // The table is what its comment says: 1753^BitRev8(i) 2^32 modulo q.
 @test fn twiddle_factors() {
-    for i in 0..256 as size {
+    for i in 0..256 as int {
         let mut z: u64 = 1
         for _ in 0..bit_reverse8(i) { z = z * 1753 % q as u64 }
         assert(zetas[i] as u64 == (z << 32) % q as u64, f"zetas[{i}]")
@@ -303,7 +303,7 @@ fn bit_reverse8(i: size) -> size {
     let mut x: u32 = 0x1203
     let mut pa = [256]u32{}
     let mut pb = [256]u32{}
-    for i in 0..256 as size {
+    for i in 0..256 as int {
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
         pa[i] = (x >> 4) % q
         x = u32.wrapping_add(u32.wrapping_mul(x, 1664525), 1013904223)
@@ -314,13 +314,13 @@ fn bit_reverse8(i: size) -> size {
     let mut t = a
     ntt(&t)
     inverse_ntt(&t)
-    for i in 0..256 as size { assert(open(t.c[i]) == pa[i], f"round trip at {i}") }
+    for i in 0..256 as int { assert(open(t.c[i]) == pa[i], f"round trip at {i}") }
     ntt(&a)
     let p = product(a, ntt_montgomery(b))
     let mut want = [256]u64{}
     let qq = q as u64
-    for i in 0..256 as size {
-        for j in 0..256 as size {
+    for i in 0..256 as int {
+        for j in 0..256 as int {
             let v = pa[i] as u64 * pb[j] as u64 % qq
             if i + j < 256 {
                 want[i + j] = (want[i + j] + v) % qq
@@ -329,7 +329,7 @@ fn bit_reverse8(i: size) -> size {
             }
         }
     }
-    for i in 0..256 as size { assert(open(p.c[i]) as u64 == want[i], f"product at {i}") }
+    for i in 0..256 as int { assert(open(p.c[i]) as u64 == want[i], f"product at {i}") }
 }
 
 // Decompose and Power2Round (Algorithms 35 and 36) against their
@@ -398,15 +398,15 @@ fn rounding_at(r: u32, g2: u32) {
 
 // A challenge has τ coefficients of ±1 and the rest zero.
 @test fn challenges_are_sparse() {
-    let taus: [3]size = [39, 49, 60]
+    let taus: [3]int = [39, 49, 60]
     for tau in taus {
-        for n in 0..20 as size {
+        for n in 0..20 as int {
             let mut seed = [64]Secret[u8]{}
             seed[0] = u8.truncate(n)
             seed[1] = u8.truncate(tau)
             let c = sample_in_ball(seed[0..32], tau)
-            let mut ones: size = 0
-            for i in 0..256 as size {
+            let mut ones: int = 0
+            for i in 0..256 as int {
                 let v = open(c.c[i])
                 assert(v == 0 || v == 1 || v == q - 1, f"a coefficient of {v}")
                 if v != 0 { ones += 1 }
@@ -419,17 +419,17 @@ fn rounding_at(r: u32, g2: u32) {
 // Verification's SampleInBall, on public bytes, gives the challenge
 // signing's gives by masks, for many c̃ of each length.
 @test fn challenges_agree() {
-    let taus: [3]size = [39, 49, 60]
-    for t in 0..3 as size {
+    let taus: [3]int = [39, 49, 60]
+    for t in 0..3 as int {
         let tau = taus[t]
         let n = 32 + 16 * t
-        for round in 0..200 as size {
+        for round in 0..200 as int {
             let mut sb = ""
             for k in 0..n { sb.push_byte(u8.truncate(round * 131 + k * 7 + t)) }
             let ct = sb
             let a = sample_in_ball(secret_bytes(ct, 0, n)[..], tau)
             let b = sample_in_ball_public(ct, tau)
-            for i in 0..256 as size { assert(open(a.c[i]) == open(b.c[i]), f"round {round} of τ {tau}: coefficient {i}") }
+            for i in 0..256 as int { assert(open(a.c[i]) == open(b.c[i]), f"round {round} of τ {tau}: coefficient {i}") }
         }
     }
 }
@@ -490,7 +490,7 @@ fn rounding_at(r: u32, g2: u32) {
     assert(!sk.public_key().verify("msg", sk.sign_deterministic("msg", "") or panic("signs"), long), "a long context verifies nothing")
     // A byte of tr changed, one of s1 out of range, and one of t0.
     let b = sk.bytes()
-    let places: [3]size = [70, 200, b.len() - 1]
+    let places: [3]int = [70, 200, b.len() - 1]
     for i in places {
         let mut sb = ""
         sb.push(b[..i])
@@ -546,18 +546,18 @@ fn sign_in_a_task(sk: PrivateKey87, out: own chan string) {
 fn an_attempt_takes_the_same_time(b: string) -> ()! {
     let all = secret_bytes(b, 0, b.len())
     let mut s1 = [5]Poly{}
-    for j in 0..5 as size {
-        for c in 0..256 as size { s1[j].c[c] = field_sub(4, (all[32 + 256 * j + c] & 7) as u32) }
+    for j in 0..5 as int {
+        for c in 0..256 as int { s1[j].c[c] = field_sub(4, (all[32 + 256 * j + c] & 7) as u32) }
     }
     let mut s2 = [6]Poly{}
-    for i in 0..6 as size {
-        for c in 0..256 as size { s2[i].c[c] = field_sub(4, (all[32 + 256 * (5 + i) + c] & 7) as u32) }
+    for i in 0..6 as int {
+        for c in 0..256 as int { s2[i].c[c] = field_sub(4, (all[32 + 256 * (5 + i) + c] & 7) as u32) }
     }
     let mut rho = [32]u8{}
-    for i in 0..32 as size { rho[i] = u8.truncate(7 * i + 1) }
+    for i in 0..32 as int { rho[i] = u8.truncate(7 * i + 1) }
     let (sk, _) = make_key[6, 5](rho, all[0..32], s1, s2)
     let mut mu = [64]u8{}
-    for i in 0..64 as size { mu[i] = u8.truncate(3 * i) }
+    for i in 0..64 as int { mu[i] = u8.truncate(3 * i) }
     let rhopp = sk.private_seed(mu, no_rnd)
     let mut cand = Candidate[5]{ ct: [64]Secret[u8]{}, z: [5]Poly{}, h: [2048]Secret[u32]{} }
     discard sk.attempt(mu, rhopp, 0, &cand)
@@ -568,34 +568,34 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
 // the rows of Â entry by entry, the bounded secrets at both etas, and
 // ExpandMask's polynomials against SHAKE256 read directly.
 @test fn batched_samplers_are_the_references() {
-    for t in 0..4 as size {
+    for t in 0..4 as int {
         let mut rho = [32]u8{}
-        for i in 0..32 as size { rho[i] = u8.truncate(i * 31 + t * 97 + 1) }
-        for i in 0..6 as size {
+        for i in 0..32 as int { rho[i] = u8.truncate(i * 31 + t * 97 + 1) }
+        for i in 0..6 as int {
             let r = row[5](rho, i)
-            for j in 0..5 as size {
+            for j in 0..5 as int {
                 let want = sample_ntt(rho, j, i)
-                for c in 0..256 as size { assert(r[j][c] == want[c], f"Â[{i}][{j}] of seed {t}") }
+                for c in 0..256 as int { assert(r[j][c] == want[c], f"Â[{i}][{j}] of seed {t}") }
             }
         }
         let r7 = row[7](rho, 7)
         let want = sample_ntt(rho, 6, 7)
-        for c in 0..256 as size { assert(r7[6][c] == want[c], f"Â[7][6] of seed {t}") }
+        for c in 0..256 as int { assert(r7[6][c] == want[c], f"Â[7][6] of seed {t}") }
         let mut seed = [64]Secret[u8]{}
-        for i in 0..64 as size { seed[i] = u8.truncate(i * 17 + t * 5) }
+        for i in 0..64 as int { seed[i] = u8.truncate(i * 17 + t * 5) }
         let etas: [2]u32 = [2, 4]
         for eta in etas {
             let got = sample_boundeds(seed, 11, eta)
-            for r in 0..11 as size {
+            for r in 0..11 as int {
                 let one = sample_bounded(seed, r, eta)
-                for c in 0..256 as size { assert(open(got[r].c[c]) == open(one.c[c]), f"secret {r} at eta {eta}, seed {t}") }
+                for c in 0..256 as int { assert(open(got[r].c[c]) == open(one.c[c]), f"secret {r} at eta {eta}, seed {t}") }
             }
         }
-        let bitss: [2]size = [18, 20]
+        let bitss: [2]int = [18, 20]
         for bits in bitss {
             let kappa = 300 * t + 7
             let y = expand_mask[7](seed, kappa, bits)
-            for r in 0..7 as size {
+            for r in 0..7 as int {
                 let mut x = sha3.new_shake256()
                 x.update_secret(seed[..])
                 let n = kappa + r
@@ -606,7 +606,7 @@ fn an_attempt_takes_the_same_time(b: string) -> ()! {
                 o.read_secret(&buf[0..32 * bits])
                 let v = decode_secret(buf[0..32 * bits], bits)
                 let g1: u32 = 1 << (bits - 1) as u32
-                for c in 0..256 as size { assert(open(y[r].c[c]) == open(field_sub(g1, v.c[c])), f"mask {r} of {bits} bits, seed {t}") }
+                for c in 0..256 as int { assert(open(y[r].c[c]) == open(field_sub(g1, v.c[c])), f"mask {r} of {bits} bits, seed {t}") }
             }
         }
     }

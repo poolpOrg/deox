@@ -471,7 +471,7 @@ let schema_v1: string = "create table users (id integer primary key, name text n
 let schema_v2: string = "alter table users add column email text;\ncreate trigger users_named after insert on users begin\n    update users set email = new.name || '@example.com' where id = new.id;\nend;\n/* trailing */"
 
 fn columns_of(db: sql.Conn, table: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut rows = db.query("select name from pragma_table_info(?) order by cid", [sql.text(table)]) or return out
     while let Ok(Some(row)) = rows.next() { out.push(row.text(0) or "") }
     return out

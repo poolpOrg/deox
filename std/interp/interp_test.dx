@@ -26,7 +26,7 @@ fn xs6() -> List[f64] {
 // A cubic is its own not-a-knot spline, its derivatives too.
 @test fn a_cubic_spline_reproduces_a_cubic() -> ()! {
     let xs = xs6()
-    let mut ys = List[f64]()
+    let mut ys = [f64][]
     for x in xs { ys.push(x * x * x - 2.0 * x + 1.0) }
     let s = cubic(xs[..], ys[..])?
     for k in 0..(31 as int) {
@@ -107,7 +107,7 @@ fn xs6() -> List[f64] {
 // path in m·s, and when it is at 0 in s.
 @test fn units_carry_through() -> ()! {
     let ts: [5]f64[si.s] = [0.0 * si.s, 1.0 * si.s, 2.0 * si.s, 3.0 * si.s, 4.0 * si.s]
-    let mut hs = List[f64[si.m]]()
+    let mut hs = [f64[si.m]][]
     for t in ts { hs.push(20.0 * si.m / si.s * t - 4.905 * si.m / si.s / si.s * t * t) }
     let s = cubic_in(ts[..], hs[..])?
     let v: f64[si.m / si.s] = s.deriv(1.0 * si.s)
@@ -116,7 +116,7 @@ fn xs6() -> List[f64] {
     assert(math.abs(a / (si.m / si.s / si.s) + 9.81) < 1e-11, f"{a / (si.m / si.s / si.s)} m/s²")
     let area: f64[si.m * si.s] = s.integral(0.0 * si.s, 4.0 * si.s)
     // The same numbers as without units.
-    let mut ys = List[f64]()
+    let mut ys = [f64][]
     for h in hs { ys.push(h / si.m) }
     let plain = cubic([0.0, 1.0, 2.0, 3.0, 4.0], ys[..])?
     assert(area / (si.m * si.s) == plain.integral(0.0, 4.0) && s.plain().degree() == 3, f"{area / (si.m * si.s)}")

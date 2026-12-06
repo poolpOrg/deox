@@ -12,13 +12,13 @@ pub struct PublicKey44 {
 }
 
 /// The size in bytes of an ML-DSA-44 public key.
-pub let public_key_size44: size = 1312
+pub let public_key_size44: int = 1312
 
 /// The size in bytes of an ML-DSA-44 private key in its expanded form.
-pub let private_key_size44: size = 2560
+pub let private_key_size44: int = 2560
 
 /// The size in bytes of an ML-DSA-44 signature.
-pub let signature_size44: size = 2420
+pub let signature_size44: int = 2420
 
 /// The ML-DSA-44 private key of a 32-byte seed ξ, as `seed()` gives it.
 pub fn private_key44(seed: string) -> PrivateKey44! {
@@ -91,13 +91,13 @@ pub struct PublicKey65 {
 }
 
 /// The size in bytes of an ML-DSA-65 public key.
-pub let public_key_size65: size = 1952
+pub let public_key_size65: int = 1952
 
 /// The size in bytes of an ML-DSA-65 private key in its expanded form.
-pub let private_key_size65: size = 4032
+pub let private_key_size65: int = 4032
 
 /// The size in bytes of an ML-DSA-65 signature.
-pub let signature_size65: size = 3309
+pub let signature_size65: int = 3309
 
 /// The ML-DSA-65 private key of a 32-byte seed ξ, as `seed()` gives it.
 pub fn private_key65(seed: string) -> PrivateKey65! {
@@ -170,13 +170,13 @@ pub struct PublicKey87 {
 }
 
 /// The size in bytes of an ML-DSA-87 public key.
-pub let public_key_size87: size = 2592
+pub let public_key_size87: int = 2592
 
 /// The size in bytes of an ML-DSA-87 private key in its expanded form.
-pub let private_key_size87: size = 4896
+pub let private_key_size87: int = 4896
 
 /// The size in bytes of an ML-DSA-87 signature.
-pub let signature_size87: size = 4627
+pub let signature_size87: int = 4627
 
 /// The ML-DSA-87 private key of a 32-byte seed ξ, as `seed()` gives it.
 pub fn private_key87(seed: string) -> PrivateKey87! {

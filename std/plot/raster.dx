@@ -20,7 +20,7 @@ struct Image {
 }
 
 fn new_image(w: int, h: int) -> Image {
-    let mut pix = List[u8]()
+    let mut pix = [u8][]
     for _ in 0..(w * h * 3) as int { pix.push(255) }
     return Image{ w: w, h: h, pix: pix }
 }
@@ -76,7 +76,7 @@ fn imax(a: i64, b: i64) -> i64 {
 // Fills the outlines, closed, in color at alpha (0 to 255) within
 // clip, the nonzero rule deciding what is inside.
 fn fill(img: mut Image, contours: List[List[Pt]], color: Rgb, alpha: int, clip: Box) {
-    let mut edges = List[Edge]()
+    let mut edges = [Edge][]
     let mut bx = Box{ x0: clip.x1, y0: clip.y1, x1: clip.x0, y1: clip.y0 }
     for c in contours {
         let n = c.len()
@@ -105,9 +105,9 @@ fn fill(img: mut Image, contours: List[List[Pt]], color: Rgb, alpha: int, clip: 
     if lim.x0 >= lim.x1 || lim.y0 >= lim.y1 { return }
     let px0 = lim.x0 / 16
     let px1 = (lim.x1 + 15) / 16
-    let mut cov = List[i64]()
+    let mut cov = [i64][]
     for _ in px0..px1 { cov.push(0) }
-    let mut crosses = List[Cross]()
+    let mut crosses = [Cross][]
     let mut py = lim.y0 / 16
     while py * 16 < lim.y1 {
         for k in 0..cov.len() { cov[k] = 0 }
@@ -197,7 +197,7 @@ fn sin32(i: int) -> f64 {
 // counterclockwise on the screen.
 fn circle(x: f64, y: f64, r: f64, n: int) -> List[Pt] {
     let step = 32 / n
-    let mut c = List[Pt]()
+    let mut c = [Pt][]
     for i in 0..n {
         c.push(Pt{ x: x + r * cos32(i * step), y: y - r * sin32(i * step) })
     }
@@ -218,7 +218,7 @@ fn area2(c: List[Pt]) -> f64 {
 
 fn oriented(c: own List[Pt]) -> List[Pt] {
     if area2(c) >= 0.0 { return c }
-    let mut r = List[Pt]()
+    let mut r = [Pt][]
     let mut i = c.len()
     while i > 0 {
         i -= 1
@@ -232,7 +232,7 @@ fn oriented(c: own List[Pt]) -> List[Pt] {
 // same way so that the nonzero rule unites them.
 fn stroke(pts: List[Pt], w: f64, round: bool) -> List[List[Pt]] {
     let h = w / 2.0
-    let mut out = List[List[Pt]]()
+    let mut out = [List[Pt]][]
     let steps: int = if h < 1.0 { 8 } else if h < 3.0 { 16 } else { 32 }
     for i in 0..pts.len() {
         if round { out.push(circle(pts[i].x, pts[i].y, h, steps)) }
@@ -245,7 +245,7 @@ fn stroke(pts: List[Pt], w: f64, round: bool) -> List[List[Pt]] {
         if len == 0.0 { continue }
         let nx = -dy / len * h
         let ny = dx / len * h
-        let mut q = List[Pt]()
+        let mut q = [Pt][]
         q.push(Pt{ x: a.x + nx, y: a.y + ny })
         q.push(Pt{ x: b.x + nx, y: b.y + ny })
         q.push(Pt{ x: b.x - nx, y: b.y - ny })

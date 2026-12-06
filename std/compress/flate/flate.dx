@@ -195,7 +195,7 @@ pub struct Inflater {
 
 /// A decoder at the start of a stream.
 pub fn inflater() -> Inflater {
-    return Inflater{ inp: "", pos: 0, bits: 0, nbits: 0, ended: false, state: st_header, last: false, stored: 0, lit: List[u32](), dist: List[u32](), fed: 0, produced: 0 }
+    return Inflater{ inp: "", pos: 0, bits: 0, nbits: 0, ended: false, state: st_header, last: false, stored: 0, lit: [u32][], dist: [u32][], fed: 0, produced: 0 }
 }
 
 /// Adds input behind what has not been used yet.
@@ -326,7 +326,7 @@ fn (z: mut Inflater) read_header() -> bool! {
         return Ok(true)
     }
     if kind == 1 {
-        let mut lens = List[u8]()
+        let mut lens = [u8][]
         for s in 0..288 as int {
             let l: u8 = if s < 144 { 8 } else if s < 256 { 9 } else if s < 280 { 7 } else { 8 }
             lens.push(l)
@@ -342,12 +342,12 @@ fn (z: mut Inflater) read_header() -> bool! {
     let ndist = (z.take(5) or return Ok(false)) as int + 1
     let nclen = (z.take(4) or return Ok(false)) as int + 4
     if nlit > 286 || ndist > 30 { return corrupt("too many length or distance codes") }
-    let mut clens = List[u8]()
+    let mut clens = [u8][]
     for _ in 0..19 { clens.push(0) }
     for i in 0..nclen { clens[clen_order[i]] = (z.take(3) or return Ok(false)) as u8 }
-    let mut ctab = List[u32]()
+    let mut ctab = [u32][]
     build(&ctab, clens, 0, 19, clen_root, true)?
-    let mut lens = List[u8]()
+    let mut lens = [u8][]
     while lens.len() < nlit + ndist {
         if z.nbits < 7 { z.fill() }
         let e = ctab[(z.bits & 127) as int]
@@ -618,9 +618,9 @@ struct Leaf {
 // code always has two symbols, used or not, so that it is complete:
 // some decoders refuse a code of one.
 fn huff_lengths(freq: List[u32], limit: int) -> List[u8] {
-    let mut lens = List[u8]()
+    let mut lens = [u8][]
     for _ in 0..freq.len() { lens.push(0) }
-    let mut leaves = List[Leaf]()
+    let mut leaves = [Leaf][]
     for s in 0..freq.len() {
         if freq[s] > 0 { leaves.push(Leaf{ weight: freq[s] as int, sym: s }) }
     }
@@ -635,7 +635,7 @@ fn huff_lengths(freq: List[u32], limit: int) -> List[u8] {
     // Moffat and Katajainen's in-place construction: a holds weights,
     // then parent indices, then depths, for the leaves in order of
     // weight.
-    let mut a = List[int]()
+    let mut a = [int][]
     for leaf in leaves { a.push(leaf.weight) }
     a[0] += a[1]
     let mut root: int = 0
@@ -685,7 +685,7 @@ fn huff_lengths(freq: List[u32], limit: int) -> List[u8] {
     }
     // Lengths past the limit come down to it, and the code is made to
     // fit again by lengthening the longest codes that are short of it.
-    let mut count = List[int]()
+    let mut count = [int][]
     for _ in 0..=limit { count.push(0) }
     for d in a { count[if d > limit { limit } else { d }] += 1 }
     let mut total: int = 0
@@ -726,7 +726,7 @@ fn codes_of(lens: List[u8]) -> List[u32] {
         code = (code + count[l - 1]) << 1
         next[l] = code
     }
-    let mut out = List[u32]()
+    let mut out = [u32][]
     for l in lens {
         let n = l as int
         if n == 0 {
@@ -740,7 +740,7 @@ fn codes_of(lens: List[u8]) -> List[u32] {
 }
 
 fn fixed_lengths() -> List[u8] {
-    let mut lens = List[u8]()
+    let mut lens = [u8][]
     for s in 0..288 as int {
         let l: u8 = if s < 144 { 8 } else if s < 256 { 9 } else if s < 280 { 7 } else { 8 }
         lens.push(l)
@@ -793,7 +793,7 @@ pub struct Deflater {
 /// fastest, 9 the smallest; any other level is default_level.
 pub fn deflater(level: int) -> Deflater {
     let lv = if level < 0 || level > 9 { default_level } else { level }
-    let mut d = Deflater{ level: lv, good: 8, lazy: 16, nice: 128, chain: 128, acc: 0, nacc: 0, hist: "", head: List[u32](), prev: List[u32](), tokens: List[u32](), done: false, base: 0 }
+    let mut d = Deflater{ level: lv, good: 8, lazy: 16, nice: 128, chain: 128, acc: 0, nacc: 0, hist: "", head: [u32][], prev: [u32][], tokens: [u32][], done: false, base: 0 }
     // zlib's table, so a level means what it means to gzip.
     match lv {
         1 => d.tune(4, 0, 8, 4)
@@ -1071,9 +1071,9 @@ fn (d: mut Deflater) compress(out: mut string, buf: string, start: int, fin: boo
 // smallest of the three forms: stored, the fixed code, or a code made
 // for it.
 fn (d: mut Deflater) block(out: mut string, buf: string, from: int, to: int, fin: bool) {
-    let mut lfreq = List[u32]()
+    let mut lfreq = [u32][]
     for _ in 0..286 { lfreq.push(0) }
-    let mut dfreq = List[u32]()
+    let mut dfreq = [u32][]
     for _ in 0..30 { dfreq.push(0) }
     let mut extra: int = 0
     for t in d.tokens {
@@ -1107,11 +1107,11 @@ fn (d: mut Deflater) block(out: mut string, buf: string, from: int, to: int, fin
     while nlit > 257 && llens[nlit - 1] == 0 { nlit -= 1 }
     let mut ndist: int = 30
     while ndist > 1 && dlens[ndist - 1] == 0 { ndist -= 1 }
-    let mut all = List[u8]()
+    let mut all = [u8][]
     for s in 0..nlit { all.push(llens[s]) }
     for s in 0..ndist { all.push(dlens[s]) }
     // Each entry: a code length symbol, and its extra bits above bit 8.
-    let mut seq = List[u32]()
+    let mut seq = [u32][]
     let mut at: int = 0
     while at < all.len() {
         let v = all[at]
@@ -1139,7 +1139,7 @@ fn (d: mut Deflater) block(out: mut string, buf: string, from: int, to: int, fin
         }
         for _ in 0..run { seq.push(v as u32) }
     }
-    let mut cfreq = List[u32]()
+    let mut cfreq = [u32][]
     for _ in 0..19 { cfreq.push(0) }
     for e in seq { cfreq[(e & 0xFF) as int] += 1 }
     let clens = huff_lengths(cfreq, 7)
@@ -1157,8 +1157,8 @@ fn (d: mut Deflater) block(out: mut string, buf: string, from: int, to: int, fin
         return
     }
     let final_bit: u64 = if fin { 1 } else { 0 }
-    let mut lcodes = List[u32]()
-    let mut dcodes = List[u32]()
+    let mut lcodes = [u32][]
+    let mut dcodes = [u32][]
     if fixed <= dynamic {
         d.put(&out, final_bit | 2, 3)
         lcodes = codes_of(flens)

@@ -6,7 +6,7 @@
 import "encoding/binary"
 import "strings"
 
-fn noise_bytes(seed: u64, n: size) -> string {
+fn noise_bytes(seed: u64, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -37,7 +37,7 @@ fn agree(key: string, first: string, data: string) {
     // r with every bit the clamp allows, and the accumulator's top
     // limb at its highest, as well as noise.
     let full = "\xff\xff\xff\x0f\xfc\xff\xff\x0f\xfc\xff\xff\x0f\xfc\xff\xff\x0f" + noise_bytes(9, 16)
-    for len in 0..161 as size {
+    for len in 0..161 as int {
         agree(noise_bytes(len as u64, 32), noise_bytes(len as u64 + 200, 16), noise_bytes(len as u64 + 100, 16 * len))
         agree(full, "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff", strings.repeat("\xff", 16 * len))
     }
@@ -54,10 +54,10 @@ fn agree(key: string, first: string, data: string) {
     let key = noise_bytes(5, 32)
     let msg = noise_bytes(6, 3000)
     let want = sum(key, msg) or panic("32 bytes")
-    let sizes: [6]size = [1, 15, 16, 255, 256, 1023]
+    let sizes: [6]int = [1, 15, 16, 255, 256, 1023]
     for step in sizes {
         let mut m = new(key) or panic("32 bytes")
-        let mut at: size = 0
+        let mut at: int = 0
         while at < msg.len() {
             let end = if at + step < msg.len() { at + step } else { msg.len() }
             m.update(msg[at..end])

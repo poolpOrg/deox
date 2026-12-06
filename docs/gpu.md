@@ -484,7 +484,8 @@ Each step stands alone, with its own test:
    compare-and-swap loop, one `OpAtomicCompareExchange` of 0 for 1 says
    which invocation is first; and a shader module a dispatch, rather
    than one a device, costs a millisecond on lavapipe, so it waits for
-   a benchmark (step 7).
+   a benchmark (step 7). The device now keeps its pipelines
+   (docs/tensors.md, step 18).
 5. **Floats.** `+ - *` with `NoContraction`, the denormal check, and
    `/`, `sqrt` and `math` as the first open question settles. Test:
    mathsame.dx's operations as a kernel, the same bits as the CPU on

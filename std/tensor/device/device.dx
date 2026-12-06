@@ -246,7 +246,7 @@ pub fn (t: Tensor[T]) sum_to(shape: []int) -> Result[Tensor[T], gpu.Error] {
 fn (t: Tensor[T]) summed(shape: []int, kind: u32) -> Result[Tensor[T], gpu.Error] {
     let r = t.dims.len()
     // The tensor's dims, then the target's, padded to r with 1s.
-    let mut meta = List[u32]()
+    let mut meta = [u32][]
     for d in t.dims { meta.push(d as u32) }
     for k in 0..r {
         meta.push(if k + shape.len() < r { 1 } else { shape[k + shape.len() - r] as u32 })
@@ -270,7 +270,7 @@ pub fn (t: Tensor[T]) sum_along(axis: int) -> Result[Tensor[T], gpu.Error] {
     }
     let mut keep = to_list(t.dims[..])
     keep[axis] = 1
-    let mut drop = List[int]()
+    let mut drop = [int][]
     for k in 0..t.dims.len() {
         if k != axis { drop.push(t.dims[k]) }
     }
@@ -309,7 +309,7 @@ pub fn (a: Tensor[T]) matmul(b: Tensor[T]) -> Result[Tensor[T], gpu.Error] {
         }
         _   => unsupported()
     }
-    let mut dims = List[int]()
+    let mut dims = [int][]
     dims.push(m)
     if !vector { dims.push(n) }
     return Ok(Tensor[T]{ dims: dims, buf: out, dev: a.dev.copy() })
@@ -332,7 +332,7 @@ pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
     }
     // The result's dims, then the stride in t of each of the result's
     // axes, t's axes reversed.
-    let mut st = List[int]()
+    let mut st = [int][]
     let mut acc: int = 1
     let mut k = r
     while k > 0 {
@@ -340,8 +340,8 @@ pub fn (t: Tensor[T]) transpose() -> Result[Tensor[T], gpu.Error] {
         st.push(acc)
         acc *= t.dims[k]
     }
-    let mut dims = List[int]()
-    let mut meta = List[u32]()
+    let mut dims = [int][]
+    let mut meta = [u32][]
     for ax in 0..r { dims.push(t.dims[r - 1 - ax]) }
     for d in dims { meta.push(d as u32) }
     // st holds t's strides from its last axis, which is the result's
@@ -476,7 +476,7 @@ pub fn (b: Backend[T]) slice(a: Tensor[T], axis: int, start: int, end: int) -> T
 
 /// The arrays joined along an axis.
 pub fn (b: Backend[T]) concat(xs: []Tensor[T], axis: int) -> Tensor[T]! {
-    let mut ts = List[tensor.Tensor[T]]()
+    let mut ts = [tensor.Tensor[T]][]
     for x in xs { ts.push(x.to_host()?) }
     return Ok(b.upload(tensor.concat(ts[..], axis))?)
 }
@@ -494,7 +494,7 @@ pub fn (b: Backend[T]) cross_entropy(z: Tensor[T], labels: []int) -> Tensor[T]! 
         f32 => b.dev.run(ce_kernel, 1, m, c, p.buf, gl, &out)?
         _   => unsupported()
     }
-    return Ok(Tensor[T]{ dims: List[int](), buf: out, dev: b.dev.copy() })
+    return Ok(Tensor[T]{ dims: [int][], buf: out, dev: b.dev.copy() })
 }
 
 /// The gradient of the cross entropy at z, times d, of shape []: each
@@ -574,7 +574,7 @@ fn (a: Tensor[T]) zip(op: string, b: Tensor[T], code: u32) -> Result[Tensor[T], 
     // The result's dims, then each operand's stride along each of its
     // axes, 0 where the operand has 1 or lacks the axis.
     let r = dims.len()
-    let mut meta = List[u32]()
+    let mut meta = [u32][]
     for d in dims { meta.push(d as u32) }
     push_strides(&meta, a.dims[..], r)
     push_strides(&meta, b.dims[..], r)
@@ -680,7 +680,7 @@ fn unsupported() {
 
 // The strides of an operand of shape s, broadcast to rank r.
 fn push_strides(meta: mut List[u32], s: []int, r: int) {
-    let mut st = List[u32]()
+    let mut st = [u32][]
     let mut acc: int = 1
     let mut k = s.len()
     while k > 0 {
