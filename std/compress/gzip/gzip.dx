@@ -182,7 +182,7 @@ pub fn compress_with(data: string, level: int, h: Header) -> string! {
 /// member's CRC-32 and length. Anything after the last member is an
 /// error. The output is limited to max bytes in all.
 pub fn decompress(data: string, max: int = flate.default_max_output) -> string! {
-    let mut parts = List[string]()
+    let mut parts = [string][]
     let mut total: int = 0
     let mut at: int = 0
     loop {
@@ -393,7 +393,7 @@ pub struct Writer[W: io.Writer] {
 
 /// Writes a gzip file to w at the given level, with an empty header.
 pub fn writer[W: io.Writer](w: own W, level: int) -> Writer[W] {
-    return Writer[W]{ dst: w, d: flate.deflater(level), level: level, head: header(), started: false, closed: false, pending: List[string](), held: 0, crc: 0, count: 0 }
+    return Writer[W]{ dst: w, d: flate.deflater(level), level: level, head: header(), started: false, closed: false, pending: [string][], held: 0, crc: 0, count: 0 }
 }
 
 /// writer with a header to record. Fails only when the header cannot

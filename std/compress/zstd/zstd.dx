@@ -165,7 +165,7 @@ fn read_ncount(data: string, at: int, end: int, max_sym: int, max_log: u64) -> (
     let mut remaining = (1 << log as int) + 1
     let mut threshold = 1 << log as int
     let mut nb = log + 1
-    let mut norm = List[int]()
+    let mut norm = [int][]
     let mut prev0 = false
     while remaining > 1 && norm.len() <= max_sym {
         if prev0 {
@@ -209,9 +209,9 @@ fn read_ncount(data: string, at: int, end: int, max_sym: int, max_log: u64) -> (
 // read for it << 8, and the symbol.
 fn build_fse(norm: []int, log: u64) -> List[u32]? {
     let n = 1 as int << log
-    let mut tab = List[u32]()
+    let mut tab = [u32][]
     for _ in 0..n { tab.push(0) }
-    let mut next = List[u32]()
+    let mut next = [u32][]
     // Symbols of probability "less than one" take the last cells.
     let mut low: int = 0
     for s in 0..norm.len() {
@@ -253,7 +253,7 @@ fn build_fse(norm: []int, log: u64) -> List[u32]? {
 // the next state's base << 16, the bits to read for the state << 8,
 // and the extra bits of the code.
 fn seq_table(tab: List[u32], kind: int) -> List[u64]? {
-    let mut out = List[u64]()
+    let mut out = [u64][]
     for e in tab {
         let sym = (e & 0xFF) as int
         let mut base: u64 = 0
@@ -298,7 +298,7 @@ struct Tables {
 }
 
 fn tables() -> Tables {
-    return Tables{ huf: List[u16](), huf_bits: 0, ll: List[u64](), ll_log: 0, ll_ok: false, of: List[u64](), of_log: 0, of_ok: false, ml: List[u64](), ml_log: 0, ml_ok: false, rep1: 1, rep2: 4, rep3: 8 }
+    return Tables{ huf: [u16][], huf_bits: 0, ll: [u64][], ll_log: 0, ll_ok: false, of: [u64][], of_log: 0, of_ok: false, ml: [u64][], ml_log: 0, ml_ok: false, rep1: 1, rep2: 4, rep3: 8 }
 }
 
 // fse_weights decodes the Huffman weights an FSE stream holds at
@@ -313,7 +313,7 @@ fn fse_weights(data: string, at: int, end: int) -> List[u8]? {
     let mut p = end - 1
     let mut acc = data[p] as u64
     let mut have = highbit(acc)
-    let mut out = List[u8]()
+    let mut out = [u8][]
     let mut s1: int = 0
     let mut s2: int = 0
     for which in 0..2 {
@@ -356,7 +356,7 @@ fn fse_weights(data: string, at: int, end: int) -> List[u8]? {
 fn read_huf(t: mut Tables, data: string, at: int, end: int) -> int? {
     if at >= end { return None }
     let hb = data[at] as int
-    let mut weights = List[u8]()
+    let mut weights = [u8][]
     let mut used: int = 0
     if hb < 128 {
         if hb == 0 || end - at - 1 < hb { return None }
@@ -656,7 +656,7 @@ fn literals(t: mut Tables, blk: string, end: int, at: int) -> (string, int)! {
 // block names, at blk[from..end]; returns the bytes it took.
 fn set_table(t: mut Tables, kind: int, mode: int, blk: string, from: int, end: int, at: int) -> int! {
     let mut used: int = 0
-    let mut tab = List[u64]()
+    let mut tab = [u64][]
     let mut log: u64 = 0
     if mode == 3 {
         let ok = if kind == kind_ll { t.ll_ok } else if kind == kind_of { t.of_ok } else { t.ml_ok }
@@ -669,7 +669,7 @@ fn set_table(t: mut Tables, kind: int, mode: int, blk: string, from: int, end: i
         tab = seq_table(fse or return corrupt(at, "a bad predefined table"), kind) or return corrupt(at, "a bad predefined table")
     } else if mode == 1 {
         if from >= end { return corrupt(at, "the repeated sequence code is missing") }
-        let mut one = List[u32]()
+        let mut one = [u32][]
         one.push(blk[from] as u32)
         tab = seq_table(one, kind) or return corrupt(at, "a sequence code past the last one")
         used = 1
@@ -1079,7 +1079,7 @@ pub fn decompress_max(data: string, max: int) -> string! {
 /// and then moved.
 pub fn decompress_with(data: string, max: int, window_max: int, d: Dict) -> string! {
     let mut out = ""
-    let mut sums = List[Span]()
+    let mut sums = [Span][]
     let mut at: int = 0
     let n = data.len()
     if n == 0 { return Err(Truncated(at: 0, frame: 1)) }
@@ -1224,7 +1224,7 @@ pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
 
 /// reader with a window limit and a dictionary (no_dict() for none).
 pub fn reader_with[R: io.Reader](r: own R, window_max: int, d: Dict) -> Reader[R] {
-    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: Frame{ len: 0, window: 0, has_size: false, content: 0, checksum: false, dict_id: 0 }, t: tables(), d: d.copy(), window_max: window_max, win: "", base: 0, floor: 0, given: 0, produced: 0, sum: xxhash.new64(0), ready: List[string](), ready_at: 0, frames: 0, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: Frame{ len: 0, window: 0, has_size: false, content: 0, checksum: false, dict_id: 0 }, t: tables(), d: d.copy(), window_max: window_max, win: "", base: 0, floor: 0, given: 0, produced: 0, sum: xxhash.new64(0), ready: [string][], ready_at: 0, frames: 0, why: "" }
 }
 
 // more reads from the source behind what is unread; false at its end.

@@ -7,6 +7,7 @@ import "io"
 import "net/http"
 import "net/quic"
 import "strings"
+import "sync"
 
 /// A client's HTTP/3 connection. It copies and crosses tasks; every
 /// copy is the same connection.
@@ -47,13 +48,50 @@ pub fn (cc: ClientConn) close() {
 /// Sends a request and waits for its response, whole: its status,
 /// headers, body and trailers. Interim responses are passed over. A
 /// request on a connection the server is going away from fails with
-/// Reset(H3_REQUEST_REJECTED) without being sent.
+/// Reset(H3_REQUEST_REJECTED) without being sent. A streaming request
+/// (http.streaming_request) is sent as its producer makes it, as open
+/// sends it.
 pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! {
+    let (head, body) = cc.open(req, never())?
+    let mut b = body
+    let mut whole = ""
+    loop {
+        let piece = b.next(65536)?
+        if piece.len() == 0 { break }
+        if whole.len() + piece.len() > cc.lim.http.max_body {
+            return Err(Error.Http(err: http.Error.BodyTooLarge(limit: cc.lim.http.max_body)))
+        }
+        whole.push(piece)
+    }
+    let mut resp = head
+    resp.body = whole
+    resp.trailers = b.trailers()
+    return Ok(resp)
+}
+
+/// send that returns once the head of the response is in, with the body
+/// to read as it arrives: the response's body is "" and its trailers
+/// are the Body's, once it is finished. QUIC's window comes back as the
+/// body is read, so a server sends no more than a window ahead of the
+/// reader, and the body is not held to max_body. A streaming request's
+/// pieces go out in DATA frames as its producer makes them, from a task
+/// of the connection's, each once the one before is within the stream's
+/// window; the response may come before the request has ended. When
+/// stop receives or closes, the call, or a read of the body that waits,
+/// fails with http's Cancelled. Dropping the Body before its end stops
+/// the stream with H3_REQUEST_CANCELLED, and resets the request if it
+/// is still being sent.
+pub fn (cc: ClientConn) open(req: http.Request, stop: chan ()) -> (http.Response, Body)! {
     if cc.p.goaway.load() >= 0 { return Err(Error.Reset(code: h3_request_rejected, reason: "the server is going away")) }
+    let streams = req.is_streaming()
+    if streams && (req.body.len() > 0 || req.headers.contains("Content-Length")) {
+        return Err(Error.Http(err: http.Error.Malformed(what: "a streaming request with a body or a Content-Length of its own")))
+    }
     let mut s = match cc.conn.open_stream() {
         Ok(s)  => s
         Err(e) => return Err(Error.Quic(err: e))
     }
+    s.on_drop(h3_request_cancelled)
     let mut fields = [Field][]
     fields.push(Field{ name: ":method", value: req.method.copy() })
     fields.push(Field{ name: ":scheme", value: if req.url.scheme.len() > 0 { req.url.scheme.copy() } else { "https" } })
@@ -61,7 +99,7 @@ pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! {
     fields.push(Field{ name: ":authority", value: authority })
     fields.push(Field{ name: ":path", value: req.url.request_uri() })
     regular_fields(&fields, req.headers)
-    if req.body.len() > 0 && !req.headers.contains("Content-Length") { fields.push(Field{ name: "content-length", value: f"{req.body.len()}" }) }
+    if !streams && req.body.len() > 0 && !req.headers.contains("Content-Length") { fields.push(Field{ name: "content-length", value: f"{req.body.len()}" }) }
     let mut out = ""
     put_frame(&out, frame_headers, cc.p.q.encode(fields))
     put_data(&out, req.body)
@@ -69,125 +107,118 @@ pub fn (cc: ClientConn) send(req: http.Request) -> http.Response! {
         Ok(_)  => { }
         Err(e) => return Err(read_failure(e))
     }
-    s.close_write()
     let id = s.id()
-    let mut f = frames(s)
-    let largest = if cc.lim.max_field_section > cc.lim.http.max_body { cc.lim.max_field_section } else { cc.lim.http.max_body }
-    // The final response's HEADERS, after any interim one.
-    let mut status = 0
-    let mut final_head: Head? = None
+    let (send, recv) = s.split()
+    // Closed when the response's body is given up or dropped: the
+    // request's producer stops then.
+    let quit = chan ()(1)
+    let mut f = frames(recv)
+    f.stop = stop.copy()
+    let mut body = new_body(f, cc.conn, cc.p, cc.lim, -1, never(), quit.copy())
+    if streams {
+        let mut slot = Some(send)
+        let r = req.copy()
+        let q = quit.copy()
+        let failed = body.failed.copy()
+        cc.p.tasks.start(fn() { send_body(&slot, r, q, failed) })
+    } else {
+        let mut w = send
+        w.close_write()
+    }
+    // The final response's HEADERS, after any interim one; frames this
+    // side passes over before them.
     loop {
-        let (kind, payload) = match f.next(largest + 16) {
-            Ok(n)            => match own n {
-                Some(x) => x
-                None    => return Err(Error.Protocol(code: h3_request_incomplete, reason: "a stream that ends before its response"))
-            }
-            Err((code, why)) => return Err(cc.failed(&f, code, why))
+        let next = match body.f.head() {
+            Ok(n)            => n
+            Err((code, why)) => return Err(body.failed_frame(code, why))
         }
-        if kind == frame_headers {
-            let fields = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
-                Ok(fs)   => fs
-                Err(why) => {
-                    cc.conn.close(qpack_decompression_failed, why)
-                    return Err(Error.Protocol(code: qpack_decompression_failed, reason: why))
-                }
-            }
-            let hd = match read_head(fields, " :status ", cc.lim.http.max_headers) {
-                Ok(h)    => h
-                Err(why) => {
-                    abandon(&f, h3_message_error)
-                    return Err(Error.Protocol(code: h3_message_error, reason: why))
-                }
-            }
-            let code_seen = status_of(hd.get(":status") or "")
-            if code_seen < 100 || code_seen == 101 {
-                abandon(&f, h3_message_error)
-                return Err(Error.Protocol(code: h3_message_error, reason: "a response without a valid status"))
-            }
-            let st = status_of(hd.get(":status") or "")
-            if st >= 200 {
-                status = st
-                final_head = Some(hd)
-                break
-            }
-            continue
+        let (kind, len) = match next {
+            Some(h) => h
+            None    => return Err(body.malformed(h3_request_incomplete, "a stream that ends before its response"))
         }
         if kind == frame_data || kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
-            cc.conn.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} before a response's HEADERS")
-            return Err(Error.Protocol(code: h3_frame_unexpected, reason: "a frame before the response's HEADERS"))
+            return Err(body.fatal(h3_frame_unexpected, f"a frame of type 0x{kind:x} before a response's HEADERS"))
         }
+        let payload = match body.f.payload(kind, len, cc.lim.max_field_section + 16) {
+            Ok(pl)           => pl
+            Err((code, why)) => return Err(body.failed_frame(code, why))
+        }
+        if kind != frame_headers { continue }
+        let fields = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
+            Ok(fs)   => fs
+            Err(why) => return Err(body.fatal(qpack_decompression_failed, why))
+        }
+        let hd = match read_head(fields, " :status ", cc.lim.http.max_headers) {
+            Ok(h)    => h
+            Err(why) => return Err(body.malformed(h3_message_error, why))
+        }
+        let st = status_of(hd.get(":status") or "")
+        if st < 100 || st == 101 { return Err(body.malformed(h3_message_error, "a response without a valid status")) }
+        if st < 200 { continue }
+        if body.failed.load() != 0 { return Err(body.producer_failed()) }
+        let declared = match declared_length(hd.headers) {
+            Ok(n)    => n
+            Err(why) => return Err(body.malformed(h3_message_error, why))
+        }
+        // A HEAD's, a 204's and a 304's body is empty whatever the
+        // content-length says.
+        if req.method != "HEAD" && st != 204 && st != 304 { body.declared = declared }
+        let mut resp = http.response(st, "")
+        resp.headers = hd.headers.copy()
+        return Ok((resp, body))
     }
-    let hd = final_head or return Err(Error.Protocol(code: h3_message_error, reason: "no response"))
-    let mut body = ""
-    let mut trailers = http.headers()
-    let mut trailed = false
+}
+
+// A streaming request's body, sent as its producer makes it: each piece
+// in DATA frames once the one before is written, then the end. A
+// producer that fails, or a response given up (quit), resets the
+// stream with H3_REQUEST_CANCELLED; a stream the server stopped ends
+// it. The producer waits on quit. A failure is told to the response's
+// body through failed. The stream is taken out of slot.
+fn send_body(slot: mut quic.SendStream?, req: http.Request, quit: chan (), failed: sync.AtomicInt) {
+    let mut s = slot.take() or return
     loop {
-        let (kind, payload) = match f.next(largest + 16) {
-            Ok(n)            => match own n {
-                Some(x) => x
-                None    => break
+        select {
+            <-quit => {
+                s.reset(h3_request_cancelled)
+                return
             }
-            Err((code, why)) => return Err(cc.failed(&f, code, why))
+            _ => {}
         }
-        if trailed {
-            cc.conn.close(h3_frame_unexpected, "a frame after a response's trailers")
-            return Err(Error.Protocol(code: h3_frame_unexpected, reason: "a frame after the trailers"))
-        }
-        if kind == frame_data {
-            body.push(payload)
-            if body.len() > cc.lim.http.max_body {
-                abandon(&f, h3_request_cancelled)
-                return Err(Error.Http(err: http.Error.BodyTooLarge(limit: cc.lim.http.max_body)))
+        let made = req.produce(quit)
+        // A producer that heard quit may end as if its body were done:
+        // the request is given up all the same.
+        select {
+            <-quit => {
+                s.reset(h3_request_cancelled)
+                return
             }
-        } else if kind == frame_headers {
-            let ts = match cc.p.q.decode(cc.conn, id, payload, cc.lim.max_field_section) {
-                Ok(ts)   => ts
-                Err(why) => {
-                    cc.conn.close(qpack_decompression_failed, why)
-                    return Err(Error.Protocol(code: qpack_decompression_failed, reason: why))
+            _ => {}
+        }
+        match made {
+            Ok(piece) => match piece {
+                Some(d) => {
+                    if d.len() > 0 {
+                        let mut sb = ""
+                        put_data(&sb, d)
+                        match s.write(sb) {
+                            Ok(_)  => { }
+                            Err(_) => return
+                        }
+                    }
+                }
+                None    => {
+                    s.close_write()
+                    return
                 }
             }
-            for t in ts {
-                if strings.starts_with(t.name, ":") || !valid_name(t.name) {
-                    abandon(&f, h3_message_error)
-                    return Err(Error.Protocol(code: h3_message_error, reason: f"a trailer {t.name}"))
-                }
-                trailers.add(t.name, t.value)
+            Err(_)    => {
+                failed.store(1)
+                s.reset(h3_request_cancelled)
+                return
             }
-            trailed = true
-        } else if kind == frame_settings || kind == frame_goaway || kind == frame_max_push_id || kind == frame_cancel_push || kind == frame_push_promise || http2_only(kind) {
-            cc.conn.close(h3_frame_unexpected, f"a frame of type 0x{kind:x} in a response")
-            return Err(Error.Protocol(code: h3_frame_unexpected, reason: "an unexpected frame in a response"))
         }
     }
-    let declared = match declared_length(hd.headers) {
-        Ok(n)    => n
-        Err(why) => return Err(Error.Protocol(code: h3_message_error, reason: why))
-    }
-    if declared >= 0 && req.method != "HEAD" && status != 204 && status != 304 && declared != body.len() as int {
-        return Err(Error.Protocol(code: h3_message_error, reason: f"a body of {body.len()} bytes, not the {declared} of its content-length"))
-    }
-    let mut resp = http.response(status, body)
-    resp.headers = hd.headers.copy()
-    resp.trailers = trailers
-    return Ok(resp)
-}
-
-// What a failed read of a response means: a reset stream, or the
-// connection closed with a protocol error this side found.
-fn (cc: ClientConn) failed(f: mut Frames[quic.Stream], code: u64, why: string) -> Error {
-    if code == h3_request_incomplete {
-        abandon(&f, h3_request_cancelled)
-        if let Some(c) = quic_reset(why) { return Error.Reset(code: c, reason: "") }
-        if let Some(e) = cc.conn.closure() { return Error.Quic(err: e) }
-        return Error.Protocol(code: code, reason: why.copy())
-    }
-    cc.conn.close(code, why)
-    return Error.Protocol(code: code, reason: why.copy())
-}
-
-fn quic_reset(why: string) -> u64? {
-    return quic.reset_code(io.Error.data(why))
 }
 
 fn status_of(s: string) -> int {

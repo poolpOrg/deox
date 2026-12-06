@@ -17,7 +17,7 @@ fn num(s: string) -> f64 {
 }
 
 fn rest(w: List[string]) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     for i in 1..w.len() {
         if w[i].len() > 0 { out.push(num(w[i])) }
     }
@@ -60,11 +60,11 @@ fn same(what: string, got: f64, want: f64) {
 
 @test fn as_scipy_interpolates() {
     let mut data = ""
-    let mut x = List[f64]()
-    let mut y = List[f64]()
+    let mut x = [f64][]
+    let mut y = [f64][]
     let mut kind = ""
-    let mut at = List[f64]()
-    let mut p = Piecewise{ x: List[f64](), c: List[f64](), k: 0 }
+    let mut at = [f64][]
+    let mut p = Piecewise{ x: [f64][], c: [f64][], k: 0 }
     let mut kinds: int = 0
     for line in strings.lines(interp_txt) {
         if line.len() == 0 || strings.starts_with(line, "#") { continue }
@@ -98,7 +98,7 @@ fn same(what: string, got: f64, want: f64) {
         } else if w[0] == "roots" {
             // SciPy finds a root at a breakpoint from both pieces, the
             // two a few ulps apart; std/interp gives it once.
-            let mut want = List[f64]()
+            let mut want = [f64][]
             for r in rest(w) {
                 if want.len() == 0 || math.abs(r - want[want.len() - 1]) > 1e-9 * math.fmax(1.0, math.abs(r)) { want.push(r) }
             }

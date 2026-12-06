@@ -25,7 +25,7 @@
 }
 
 fn sums(dev: Device) -> List[u32]! {
-    let mut v = List[u32]()
+    let mut v = [u32][]
     for k in 0..128 { v.push(k as u32 % 10) }
     let xs = dev.upload(v[..])?
     let mut out = dev.zeroed[u32](128)?
@@ -34,7 +34,7 @@ fn sums(dev: Device) -> List[u32]! {
 }
 
 fn rotated(dev: Device) -> List[u32]! {
-    let mut v = List[u32]()
+    let mut v = [u32][]
     for k in 0..64 { v.push(k as u32) }
     let xs = dev.upload(v[..])?
     let mut out = dev.zeroed[u32](64)?
@@ -80,7 +80,7 @@ fn rotated(dev: Device) -> List[u32]! {
 // checker has not reached at the run: gpu.cpu() still runs its group
 // as tasks that wait at the barrier.
 fn rotated_later(dev: Device) -> List[u32]! {
-    let mut v = List[u32]()
+    let mut v = [u32][]
     for k in 0..64 { v.push(k as u32) }
     let xs = dev.upload(v[..])?
     let mut out = dev.zeroed[u32](64)?

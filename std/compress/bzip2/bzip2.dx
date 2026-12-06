@@ -176,7 +176,7 @@ fn parse(buf: string, bit0: int, tt: mut List[u32], most: int) -> (int, int, int
     if groups < 2 || groups > 6 || nsel < 1 { return (p_groups, 0, 0, 0, 0) }
     // The table each run of fifty symbols uses, as moves to the front
     // of a list. More than a block can use are read and dropped.
-    let mut selectors = List[u8]()
+    let mut selectors = [u8][]
     let mut order = [6]u8{}
     for i in 0..6 as int { order[i] = i as u8 }
     for i in 0..nsel {
@@ -198,10 +198,10 @@ fn parse(buf: string, bit0: int, tt: mut List[u32], most: int) -> (int, int, int
     // before; then the tables that turn bits into symbols: for codes of
     // up to ten bits a direct lookup, for longer ones the first code
     // of each length.
-    let mut fast = List[u32]()
-    let mut limit = List[int]()
-    let mut base = List[int]()
-    let mut perm = List[u16]()
+    let mut fast = [u32][]
+    let mut limit = [int][]
+    let mut base = [int][]
+    let mut perm = [u16][]
     let mut shortest = [6]int{}
     for t in 0..groups {
         let mut lens = [258]u8{}
@@ -441,7 +441,7 @@ pub struct Reader[R: io.Reader] {
 
 /// Reads a bzip2 file from r.
 pub fn reader[R: io.Reader](r: own R) -> Reader[R] {
-    return Reader[R]{ src: r, src_ended: false, buf: "", bit: 0, taken: 0, want: 65536, state: at_stream, most: 0, tt: List[u32](), pos: 0, left: 0, last: 256, same: 0, crc: 0, block_crc: 0, stream_crc: 0, ready: "", streams: 0, blocks: 0, lenient: false, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", bit: 0, taken: 0, want: 65536, state: at_stream, most: 0, tt: [u32][], pos: 0, left: 0, last: 256, same: 0, crc: 0, block_crc: 0, stream_crc: 0, ready: "", streams: 0, blocks: 0, lenient: false, why: "" }
 }
 
 /// Makes the Reader end quietly at bytes after a stream that do not
@@ -615,7 +615,7 @@ pub fn decompress(data: string) -> string! {
 /// twice.
 pub fn decompress_max(data: string, max: int) -> string! {
     let mut r = reader(Whole{ data: data.copy(), pos: 0 })
-    let mut parts = List[string]()
+    let mut parts = [string][]
     let mut total: int = 0
     loop {
         let piece = r.read_some(1 << 30)?

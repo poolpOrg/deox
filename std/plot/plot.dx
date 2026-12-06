@@ -129,17 +129,17 @@ pub struct Chart {
 }
 
 fn empty_chart() -> Chart {
-    return Chart{ series: List[Series](), heading: "", xname: "", yname: "", xlog: false, ylog: false, xlimits: None, ylimits: None, w: 640, h: 480, piled: false, nans: 0, err: None }
+    return Chart{ series: [Series][], heading: "", xname: "", yname: "", xlog: false, ylog: false, xlimits: None, ylimits: None, w: 640, h: 480, piled: false, nans: 0, err: None }
 }
 
 fn to_list(xs: []f64) -> List[f64] {
-    let mut out = List[f64]()
+    let mut out = [f64][]
     for x in xs { out.push(x) }
     return out
 }
 
 fn new_series(kind: Kind, xs: own List[f64], ys: own List[f64]) -> Series {
-    return Series{ kind: kind, label: "", paint: "", xs: xs, ys: ys, names: List[string](), shape: Circle, radius: 3.0 }
+    return Series{ kind: kind, label: "", paint: "", xs: xs, ys: ys, names: [string][], shape: Circle, radius: 3.0 }
 }
 
 /// A chart of one line through the points (xs[i], ys[i]), in order.
@@ -190,7 +190,7 @@ pub fn (c: own Chart) scatter(xs: []f64, ys: []f64) -> Chart {
 /// series before it, or on them once stacked is called.
 pub fn (c: own Chart) bar(labels: []string, values: []f64) -> Chart {
     if labels.len() != values.len() { return c.fail(Invalid(f"plot.bar: labels has {labels.len()} values and values has {values.len()}: a bar needs one value for each label")) }
-    let mut s = new_series(Bar, List[f64](), to_list(values))
+    let mut s = new_series(Bar, [f64][], to_list(values))
     for l in labels { s.names.push(l.copy()) }
     let mut d = c
     d.series.push(s)
@@ -355,7 +355,7 @@ pub fn (c: Chart) png() -> string! {
 /// and format's line under text/plain. A chart that cannot be drawn
 /// is its error, as text.
 pub fn (c: Chart) mime_bundle() -> Map[string, string] {
-    let mut m = Map[string, string]()
+    let mut m = [string, string]{}
     m.insert("text/plain", c.format())
     match c.svg() {
         Ok(s)  => m.insert("image/svg+xml", s)
