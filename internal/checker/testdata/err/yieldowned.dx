@@ -33,7 +33,7 @@ fn arm() -> string {
 fn arm_block() -> string {
     let got = match make(7) {
         Ok(r)  => {
-            print(r.tag)
+            println(r.tag)
             r.body
         }
         Err(e) => e
@@ -48,7 +48,7 @@ fn if_let() -> string {
 fn outer_field() -> string {
     let r = Reply{ status: 3, body: fresh(3), tag: fresh(4) }
     let got = if r.status > 1 { r.body } else { fresh(1) }
-    print(r.tag)
+    println(r.tag)
     return got
 }
 
@@ -82,16 +82,16 @@ fn moved_by_branch() {
     let a = fresh(3)
     let b = fresh(4)
     let got = if a.len() > 1 { a } else { b }
-    print(got)
-    print(a)
-    print(b)
+    println(got)
+    println(a)
+    println(b)
 }
 
 fn moved_by_borrowed_branch() {
     let a = fresh(3)
     let b = fresh(4)
-    print(f"{show(if a.len() > 1 { a } else { b })}")
-    print(a)
+    println(f"{show(if a.len() > 1 { a } else { b })}")
+    println(a)
 }
 
 fn moved_by_arm() {
@@ -101,13 +101,13 @@ fn moved_by_arm() {
         true  => a
         false => b
     }
-    print(got)
-    print(b)
+    println(got)
+    println(b)
 }
 
 fn main() {
-    print(arm() + arm_block() + if_let() + outer_field() + closure())
-    print(f"{block_field()} {as_argument()} {in_literal().status}")
+    println(arm() + arm_block() + if_let() + outer_field() + closure())
+    println(f"{block_field()} {as_argument()} {in_literal().status}")
     moved_by_branch()
     moved_by_borrowed_branch()
     moved_by_arm()

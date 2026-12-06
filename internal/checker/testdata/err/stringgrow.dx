@@ -6,7 +6,7 @@ fn main() {
     let mut t = "a"
     let v = t[0..1]
     t += "b"
-    print(v)
+    println(v)
     let mut u = "a"
     u += u // ERROR "u is borrowed mutably and used again in the same call"
     u -= "a" // ERROR "-= needs a numeric target, not string"

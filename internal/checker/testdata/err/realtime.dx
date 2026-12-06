@@ -47,7 +47,7 @@ fn locks(m: sync.Mutex[int]) -> int {
 
 @realtime
 fn says(s: string) {
-    print(s)  // ERROR "says is @realtime, but it calls print, a builtin that is not declared @realtime"
+    println(s)  // ERROR "says is @realtime, but it calls println, a builtin that is not declared @realtime"
 }
 
 @realtime

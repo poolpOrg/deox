@@ -44,5 +44,5 @@ fn main() {
     let p = arr as (int, string)                    // ERROR "cannot convert [4]u8 to (int, string)"
     let names = [string][] as Names
     names.push("x")                                 // ERROR "Names has no method push"
-    print(f"{b} {l} {m} {first(f as Pair)}")
+    println(f"{b} {l} {m} {first(f as Pair)}")
 }

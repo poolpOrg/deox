@@ -58,5 +58,5 @@ fn wrong_type(op: u8) -> int {
 }
 
 fn main() {
-    print(f"{misspelled(Idle)} {near_a_payload(Done)} {unqualified(3)} {unused(1)} {not_constants(1, (0, 0))} {wrong_type(3)}")
+    println(f"{misspelled(Idle)} {near_a_payload(Done)} {unqualified(3)} {unused(1)} {not_constants(1, (0, 0))} {wrong_type(3)}")
 }
