@@ -8,14 +8,14 @@ struct Counter {
 fn (c: mut Counter) bump() => c.n += 1
 
 // Assigning a counted field through a mut receiver.
-fn (c: mut Counter) rename(s: string) => c.name = s.copy()
+fn (c: mut Counter) rename(s: string) => c.name = s
 
 enum Tag {
     Named(name: string)
     Anonymous
 }
 
-fn (t: mut Tag) rename(s: string) => t = Tag.Named(name: s.copy())
+fn (t: mut Tag) rename(s: string) => t = Tag.Named(name: s)
 
 fn main() {
     let a = ref mut Counter{ name: "hits", n: 0 }
@@ -34,7 +34,7 @@ fn main() {
     if let Named(name) = t { println(f"{name} {a.n}") }
     u.rename("second")  // fine: the if-let's borrow ended with the if
     let shown = match u {
-        Named(name) => name.copy()
+        Named(name) => name
         Anonymous   => "anonymous"
     }
     t.rename("third")  // fine: the match's borrow ended with the match

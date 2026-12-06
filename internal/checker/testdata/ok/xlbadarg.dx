@@ -11,7 +11,7 @@ fn mk(n: int) -> ref mut Noisy => ref mut Noisy{ name: f"fresh-noisy-value-{n}" 
 fn use_both(s: string, k: ref mut Noisy) -> string {
     println("called")
     k.name = f"renamed-{s.len()}-long-enough-for-the-heap"  // s points at the name: trap
-    return s.copy()
+    return s
 }
 
 fn main() {

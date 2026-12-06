@@ -22,8 +22,8 @@ struct Cell {
 fn same[T: equatable](a: T, b: T) -> bool => a == b
 
 fn least[T: ordered + copyable](a: T, b: T) -> T {
-    if a < b { return a.copy() }
-    return b.copy()
+    if a < b { return a }
+    return b
 }
 
 fn main() {

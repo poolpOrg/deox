@@ -77,7 +77,7 @@ fn captured() -> Result[(), Error] {
     println(f"{p("x")} {f()} {name.len()}")
     let g = task.group()
     let out = chan int(4)
-    let to = out.copy()
+    let to = out
     let mut tags = [string]["t"]
     g.start(fn() { to <- name.len() as int + tags.len() as int })
     tags.push("u")
