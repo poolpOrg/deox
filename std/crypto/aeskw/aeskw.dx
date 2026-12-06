@@ -37,12 +37,12 @@ import marks "internal/ct"
 pub enum Error {
     /// The key-encryption key is not 16, 24 or 32 bytes; `got` is its
     /// length.
-    KeyLength(got: size)
+    KeyLength(got: int)
     /// The input is not a length the operation takes: for `wrap`, 16
     /// bytes or more and a multiple of 8; for `wrap_pad`, 1 byte or
     /// more; for the unwraps, what the wraps return. `got` is its
     /// length.
-    InputLength(got: size)
+    InputLength(got: int)
     /// The wrapped value is not one the wrap made under this key: the
     /// key, the form or the value is wrong. Which check failed is not
     /// said.
@@ -87,7 +87,7 @@ fn block(c: aes.Cipher, hi: u64, lo: u64, decrypt: bool) -> (u64, u64) {
 fn wrap_words(c: aes.Cipher, a0: u64, r: mut List[u64]) -> u64 {
     let n = r.len()
     let mut a = a0
-    for j in 0..6 as size {
+    for j in 0..6 as int {
         for i in 0..n {
             let (hi, lo) = block(c, a, r[i], false)
             a = hi ^ (n * j + i + 1) as u64
@@ -102,7 +102,7 @@ fn wrap_words(c: aes.Cipher, a0: u64, r: mut List[u64]) -> u64 {
 fn unwrap_words(c: aes.Cipher, a0: u64, r: mut List[u64]) -> u64 {
     let n = r.len()
     let mut a = a0
-    let mut j: size = 6
+    let mut j: int = 6
     while j > 0 {
         j -= 1
         let mut i = n
@@ -116,7 +116,7 @@ fn unwrap_words(c: aes.Cipher, a0: u64, r: mut List[u64]) -> u64 {
     return a
 }
 
-fn words(s: string, at: size) -> List[u64] {
+fn words(s: string, at: int) -> List[u64] {
     let mut r = [u64][]
     let mut p = at
     while p < s.len() {
@@ -223,5 +223,5 @@ pub fn unwrap_pad(kek: string, wrapped: string) -> string! {
     let mut out = ""
     for w in r { binary.push_u64_be(&out, w) }
     let s = out
-    return Ok(s[0..marks.defined(m) as size].copy())
+    return Ok(s[0..marks.defined(m) as int].copy())
 }

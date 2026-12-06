@@ -67,13 +67,13 @@ import "internal/ct"
 
 /// The size of a key in bytes for AES-256-GCM; `seal` and `new` also
 /// take keys of 16 and 24 bytes, for AES-128 and AES-192.
-pub let key_size: size = 32
+pub let key_size: int = 32
 /// The size of a nonce in bytes: the standard one, which is the one to
 /// use.
-pub let nonce_size: size = 12
+pub let nonce_size: int = 12
 /// How many bytes longer than the plaintext a sealed message is: the
 /// size of the tag.
-pub let overhead: size = 16
+pub let overhead: int = 16
 
 // The longest plaintext: 2^39 - 256 bits.
 let max_plaintext: u64 = (1 << 36) - 32
@@ -121,7 +121,7 @@ fn convert[T](r: own Result[T, aes.Error]) -> Result[T, aead.Error] {
 }
 
 // The eight bytes of s at `at` as a big-endian word.
-fn word(s: string, at: size) -> u64 {
+fn word(s: string, at: int) -> u64 {
     return (s[at] as u64 << 56) | (s[at + 1] as u64 << 48) | (s[at + 2] as u64 << 40) | (s[at + 3] as u64 << 32) |
         (s[at + 4] as u64 << 24) | (s[at + 5] as u64 << 16) | (s[at + 6] as u64 << 8) | s[at + 7] as u64
 }
@@ -212,9 +212,9 @@ fn (c: Cipher) mix(y: mut [2]u64, b1: u64, b0: u64) {
 // Folds data into the GHASH state, the last block padded with zeros.
 fn (c: Cipher) absorb(y: mut [2]u64, data: string) {
     let n = data.len()
-    let mut at: size = 0
+    let mut at: int = 0
     if clmul_hw() {
-        let mut wide: size = 0
+        let mut wide: int = 0
         if let Some(p) = c.wide { wide = aesgcm_hw.ghash(p, &y, data, 0, n / 16) }
         ghash_hw(c.hp, &y, data, 16 * wide, n / 16 - wide)
         at = n - n % 16
@@ -292,7 +292,7 @@ fn block_bytes(high: u64, low: u64) -> string {
 fn (c: Cipher) ctr32(high: u64, low: u64, data: string) -> Result[string, aead.Error] {
     let before = 16 * ((1 << 32) - (low & 0xFFFF_FFFF))
     if data.len() as u64 <= before { return convert(c.block.ctr(block_bytes(high, low), data)) }
-    let cut = before as size
+    let cut = before as int
     let head = convert(c.block.ctr(block_bytes(high, low), data[..cut]))?
     let tail = convert(c.block.ctr(block_bytes(high, low & 0xFFFF_FFFF_0000_0000), data[cut..]))?
     return Ok(head + tail)
@@ -324,7 +324,7 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
             out.reserve(n + overhead)
             let mut y: [2]u64 = [0, 0]
             c.absorb(&y, aad)
-            let mut done: size = 0
+            let mut done: int = 0
             if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next_block(low), &y, plaintext, &out) }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, plaintext, done, &out, true, aad.len() as u64 << 3, n as u64 << 3) {
                 return Ok(out)
@@ -345,7 +345,7 @@ pub fn (c: Cipher) seal(nonce: string, plaintext: string, aad: string) -> Result
     out.reserve(n + overhead)
     let mut y: [2]u64 = [0, 0]
     c.absorb(&y, aad)
-    let mut done: size = 0
+    let mut done: int = 0
     if let Some(k) = c.keys {
         if let Some(p) = c.wide { done = aesgcm_hw.seal(k, p, high, next, &y, plaintext, &out) }
     }
@@ -380,7 +380,7 @@ pub fn (c: Cipher) open(nonce: string, sealed: string, aad: string) -> Result[st
             out.reserve(n)
             let mut y: [2]u64 = [0, 0]
             c.absorb(&y, aad)
-            let mut done: size = 0
+            let mut done: int = 0
             if let Some(p) = c.wide { done = aesgcm_hw.open(k, p, high, next_block(low), &y, ciphertext, &out) }
             if aesgcm_hw.gcm(k, c.hp, high, low, &y, ciphertext, done, &out, false, aad.len() as u64 << 3, n as u64 << 3) {
                 // Both words compared at once, with no branch before
@@ -422,13 +422,13 @@ pub fn open(key: string, nonce: string, sealed: string, aad: string) -> Result[s
 
 // The values of the common shape are one cipher each: a key of one
 // size and the 12-byte nonce.
-fn seal_exact(want: size, key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
+fn seal_exact(want: int, key: string, nonce: string, plaintext: string, aad: string) -> Result[string, aead.Error] {
     if key.len() != want { return Err(aead.Error.KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
     return seal(key, nonce, plaintext, aad)
 }
 
-fn open_exact(want: size, key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
+fn open_exact(want: int, key: string, nonce: string, sealed: string, aad: string) -> Result[string, aead.Error] {
     if key.len() != want { return Err(aead.Error.KeyLength(got: key.len())) }
     if nonce.len() != nonce_size { return Err(aead.Error.NonceLength(got: nonce.len())) }
     return open(key, nonce, sealed, aad)

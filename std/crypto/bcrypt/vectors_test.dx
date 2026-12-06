@@ -77,9 +77,9 @@ let refused: [8]Published = [
 ]
 
 struct Cell {
-    cost: size
-    password: size
-    salt: size
+    cost: int
+    password: int
+    salt: int
     encoded: string
 }
 

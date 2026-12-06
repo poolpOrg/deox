@@ -8,7 +8,7 @@ import "crypto/rand"
 /// The bcrypt hash of password at the given cost, 4 to 31, under a
 /// fresh random salt, as the 60 characters to store: `$2b$12$...`. A
 /// password longer than 72 bytes is an error and not cut.
-pub fn hash(password: string, cost: size) -> string! {
+pub fn hash(password: string, cost: int) -> string! {
     return hash_with_salt(password, cost, rand.bytes(salt_size))
 }
 
@@ -16,6 +16,6 @@ pub fn hash(password: string, cost: size) -> string! {
 /// bcrypt libraries have always done: every password with those 72
 /// bytes in front then has the same hash. For a system that must keep
 /// making the hashes it made.
-pub fn hash_truncated(password: string, cost: size) -> string! {
+pub fn hash_truncated(password: string, cost: int) -> string! {
     return hash_cut(password, cost, rand.bytes(salt_size))
 }

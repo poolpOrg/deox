@@ -5,7 +5,7 @@
 import "crypto/aes"
 import "encoding/binary"
 
-fn noise(seed: u64, n: size) -> string {
+fn noise(seed: u64, n: int) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -38,7 +38,7 @@ fn agree(key: string, tag: string, data: string) {
 @test fn ctr_paths_agree_at_every_length() {
     let firsts: [4]u32 = [0, 7, 0xFFFF_FFF0, 0xFFFF_FFFF]
     for kl in [16, 32] {
-        let key = noise(kl as u64, kl as size)
+        let key = noise(kl as u64, kl as int)
         for first in firsts {
             for len in [
                 0,
@@ -62,7 +62,7 @@ fn agree(key: string, tag: string, data: string) {
                 1025,
                 1100,
             ] {
-                agree(key, tag_with(first, len as u64), noise(len as u64 + 9, len as size))
+                agree(key, tag_with(first, len as u64), noise(len as u64 + 9, len as int))
             }
         }
     }
