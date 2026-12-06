@@ -2,7 +2,7 @@ import "internal/ct"
 import "strings"
 
 // n bytes of a 32-bit linear congruential generator.
-fn noise(n: size, seed: u32) -> string {
+fn noise(n: int, seed: u32) -> string {
     let mut sb = ""
     let mut x = seed
     for _ in 0..n {
@@ -13,7 +13,7 @@ fn noise(n: size, seed: u32) -> string {
 }
 
 // s with one bit of one byte flipped.
-fn flipped(s: string, at: size, bit: u8) -> string {
+fn flipped(s: string, at: int, bit: u8) -> string {
     let mut sb = ""
     for i in 0..s.len() { sb.push_byte(if i == at { s[i] ^ (1 as u8 << bit) } else { s[i] }) }
     return sb
@@ -29,7 +29,7 @@ fn refused(o: string?) -> bool {
 @test fn equal_is_equality() {
     assert(equal("", ""), "two empty strings")
     assert(!equal("", "a") && !equal("a", ""), "an empty string and another")
-    let sizes: [8]size = [1, 2, 15, 16, 17, 32, 64, 100]
+    let sizes: [8]int = [1, 2, 15, 16, 17, 32, 64, 100]
     for n in sizes {
         let a = noise(n, 7)
         let same = noise(n, 7)
@@ -59,7 +59,7 @@ fn refused(o: string?) -> bool {
     assert(equal_bytes(a[..4], c[..4]) && !equal_bytes(a[..4], a), "slices, and lengths")
     assert(equal_bytes(a[..0], c[..0]), "two empty slices")
     let mut xs = [u8][]
-    for i in 0..5 as size { xs.push(a[i]) }
+    for i in 0..5 as int { xs.push(a[i]) }
     assert(equal_bytes(xs, a) && !equal_bytes(xs, c), "a list")
 }
 
@@ -111,7 +111,7 @@ fn refused(o: string?) -> bool {
 
 struct State {
     words: [4]u64
-    held: size
+    held: int
     flag: bool
 }
 
@@ -133,7 +133,7 @@ struct State {
 
 @test fn wipe_list_keeps_the_length() {
     let mut xs = [u64][]
-    for i in 0..100 as size { xs.push(i as u64 + 1) }
+    for i in 0..100 as int { xs.push(i as u64 + 1) }
     discard xs.pop()
     wipe_list(&xs)
     assert(xs.len() == 99, "the length is unchanged")
@@ -168,7 +168,7 @@ struct State {
     let mut key = [8]u8{ 1, 2, 3, 4, 5, 6, 7, 8 }
     wipe_bytes(&key[2..6])
     assert(key[0] == 1 && key[1] == 2 && key[6] == 7 && key[7] == 8, "bytes outside the view are kept")
-    for i in 2..6 as size { assert(key[i] == 0, f"byte {i} of a wiped view") }
+    for i in 2..6 as int { assert(key[i] == 0, f"byte {i} of a wiped view") }
     wipe_bytes(&key[..])
     for b in key { assert(b == 0, "a byte of a wiped array") }
     let mut buf = [u8][]
@@ -191,8 +191,8 @@ struct State {
 }
 
 @test fn mask_of_carries_a_mask_to_every_width() {
-    let ones: Secret[size] = 4 as Secret[size] == 4 as Secret[size]
-    let zero: Secret[size] = 4 as Secret[size] == 5 as Secret[size]
+    let ones: Secret[int] = 4 as Secret[int] == 4 as Secret[int]
+    let zero: Secret[int] = 4 as Secret[int] == 5 as Secret[int]
     assert(declassify(mask_of[u8](ones)) == 0xff && declassify(mask_of[u8](zero)) == 0, "u8")
     assert(declassify(mask_of[u16](ones)) == 0xffff && declassify(mask_of[u16](zero)) == 0, "u16")
     assert(declassify(mask_of[u32](ones)) == 0xffffffff && declassify(mask_of[u32](zero)) == 0, "u32")
@@ -222,7 +222,7 @@ struct State {
 @test fn equal_secrets_is_a_mask_of_equality() {
     let empty: [0]Secret[u8] = [0]Secret[u8]{}
     assert(declassify(equal_secrets(empty[..], empty[..])) == 0xff, "two empty arrays are equal")
-    let sizes: [6]size = [1, 2, 15, 16, 17, 64]
+    let sizes: [6]int = [1, 2, 15, 16, 17, 64]
     for n in sizes {
         let bytes = noise(n, 11)
         let mut a = [Secret[u8]][]
@@ -253,19 +253,19 @@ struct State {
     for r in 0..10 as u64 {
         for k in 0..3 as u64 { table.push(100 * r + k) }
     }
-    for r in 0..10 as size {
+    for r in 0..10 as int {
         let mut out: [3]Secret[u64] = [7, 7, 7]
-        lookup(table[..], 3, r as Secret[size], &out[..])
-        for k in 0..3 as size {
+        lookup(table[..], 3, r as Secret[int], &out[..])
+        for k in 0..3 as int {
             assert(declassify(out[k]) == 100 * r as u64 + k as u64, f"limb {k} of row {r}")
         }
     }
     let mut past: [3]Secret[u64] = [7, 7, 7]
-    lookup(table[..], 3, 10 as Secret[size], &past[..])
+    lookup(table[..], 3, 10 as Secret[int], &past[..])
     for v in past { assert(declassify(v) == 0, "past the last row, zeros") }
     let bytes: [4]Secret[u8] = [9, 8, 7, 6]
     let mut one: [1]Secret[u8] = [0]
-    lookup(bytes[..], 1, 2 as Secret[size], &one[..])
+    lookup(bytes[..], 1, 2 as Secret[int], &one[..])
     assert(declassify(one[0]) == 7, "one entry of a table of u8")
 }
 

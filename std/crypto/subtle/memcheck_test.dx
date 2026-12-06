@@ -17,8 +17,8 @@ import "internal/ct"
     for r in 0..16 as u64 {
         for k in 0..3 as u64 { table.push(100 * r + k) }
     }
-    for r in 0..16 as size {
-        let i = ct.undefined(r as Secret[size])
+    for r in 0..16 as int {
+        let i = ct.undefined(r as Secret[int])
         let mut out: [3]Secret[u64] = [0, 0, 0]
         lookup(table[..], 3, i, &out[..])
         let x = ct.undefined(r as Secret[u64])
