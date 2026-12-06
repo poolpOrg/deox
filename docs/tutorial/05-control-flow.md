@@ -121,8 +121,8 @@ and `else if` chains.
 
 Used where a value is wanted, `if` is an expression and must have an
 `else`: `let sign = if t < 0 { "-" } else { "+" }`. Each branch yields
-the value of its last expression. A function body is not such a place,
-so `return` is always written.
+the value of its last expression. A function's block is not such a
+place, so `return` is always written in one.
 
 ## for
 
