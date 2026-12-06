@@ -4,8 +4,7 @@ Status: being built. Steps 1 to 4 of "How it would be built" are
 done (#558): `std/fft` has the transforms of any length, in one
 dimension and over the axes of tensors, with `Simd` passes and a benchmark against NumPy. Each
 step's *Done* paragraph says how it is tested. Steps 5 to 8, the
-discrete cosine and sine transforms, are planned, and wait on the
-questions under "The DCT and the DST". It is written to find out what deoxlang needs so that a physicist or an
+discrete cosine and sine transforms, are planned. It is written to find out what deoxlang needs so that a physicist or an
 engineer can take the spectrum of a signal, filter a field in Fourier
 space, or convolve two long sequences, in the language and with an
 answer that is the same bits on every target.
@@ -379,24 +378,21 @@ transform: the one-dimensional plan applied to each line, gathered in
 groups of sixteen as the FFT's lines are. A real tensor in, a real
 tensor out, so no `ComplexTensor` is needed.
 
-**Questions for the user**, to settle before step 5 is built:
+**Decided** by the user for #741 (2026-12-06), as recommended:
 
-1. **The conventions.** scipy.fft's definitions and three
-   normalizations, as above, or FFTW's `REDFT`/`RODFT` kinds, which
-   are the same transforms without scipy's `orthogonalize`.
-2. **The names.** One `fft.Kind` of `I` to `IV` given to `dct`,
-   `idct`, `dst` and `idst`, as above; or a function per type,
-   `fft.dct2(xs)`, as some libraries have; or one plan type over all
-   eight, `fft.R2RPlan[T].new(n, fft.R2R.DctII)`, FFTW's way.
-3. **The reference data.** scipy.fft in long double, which pocketfft
-   computes, makes the truth as NumPy's long double does for the FFT;
-   that is installing a pinned scipy in scripts/fftref.py's scratch
-   environment, a download. Or mpmath alone, which the environment
-   already has: each type's definition summed at 40 digits, every
-   value up to 32 and a sample above, with no scipy, but held to the
-   documented formulas rather than to scipy's outputs.
-4. **Several dimensions.** Step 7, over tensor axes as above, or left
-   to a user who asks.
+1. **The conventions** are scipy.fft's definitions and its three
+   normalizations, `Ortho` being `orthogonalize=True`, as above, not
+   FFTW's `REDFT` and `RODFT` kinds.
+2. **The names** are one `fft.Kind`, of `I` to `IV`, given to `dct`,
+   `idct`, `dst` and `idst`, with `DctPlan` and `DstPlan`; not a
+   function per type, nor one plan type over all eight.
+3. **The reference data** is scipy.fft's `dct` and `dst` in long
+   double, from a scipy of an exact version installed in
+   scripts/fftref.py's scratch environment beside NumPy and mpmath,
+   which the script names and checks as it does theirs. For lengths
+   up to 48 it is checked against each definition summed by mpmath at
+   40 digits.
+4. **Several dimensions** are step 7.
 
 ## Alternatives not taken
 
@@ -538,7 +534,7 @@ Each step stands alone, with its own test, and is one pull request:
    - every length from 1 to 128, the primes 127, 251, 1009 and 65537,
      powers of two to 2^20 and products of 2, 3, 5 and 7, of inputs
      from the LCG the FFT's tests use, against reference data that
-     scripts/fftref.py writes (question 3), every value for lengths up
+     scripts/fftref.py writes from scipy.fft, every value for lengths up
      to 32 and a sample above, under the three normalizations;
    - the round trip, `idct(dct(x))` and `idst(dst(x))`, under each
      normalization;
@@ -560,15 +556,15 @@ Each step stands alone, with its own test, and is one pull request:
    the four new transforms; the DCT-I refused at n = 1 and the DST-I at
    n = 0, with the length in the message; and each of the I and IV
    types held to its own inverse up to its scale.
-7. **Over tensor axes** (question 4). `dct_axes`, `idct_axes`,
+7. **Over tensor axes.** `dct_axes`, `idct_axes`,
    `dst_axes` and `idst_axes` over a `Tensor[T]`, through the FFT's
    groups of lines and its split across tasks. Tests: every line of
    three axes of five shapes held bit for bit to the one-dimensional
    plan's transform of that line, the split case included; scipy's
-   `dctn` and `dstn` (or their definition, by question 3) of a handful
+   `dctn` and `dstn` of a handful
    of tensors; round trips.
 8. **The site and the benchmark.** bench/fft times the DCT-II and IV
-   beside scipy.fft's, if question 3 lets scipy in, and
+   beside scipy.fft's, and
    bench/RESULTS.md has the table. personas.html and for-you.html drop
    the DCT and DST from their "Not yet", and #741 closes.
 
@@ -590,7 +586,5 @@ Each step stands alone, with its own test, and is one pull request:
   that unit times the spacing's when scaled by d, and in that unit
   when not, which is NumPy's convention and confuses everyone; this
   waits for a user who asks.
-- **The discrete cosine and sine transforms:** the four questions under
-  "The DCT and the DST", before step 5.
 - **Half precision.** `f16` and `bf16` would compute in `f32`, as
   std/tensor's half kernels do; nobody has asked.
