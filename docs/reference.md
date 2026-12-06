@@ -200,7 +200,7 @@ break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or in as with where true false nil`, and `var` is
 reserved. These are keywords only where a declaration or clause expects
 them, and names elsewhere: `type struct enum interface import unit
-const from link borrow default`.
+const from link borrow`.
 
 Operators, highest first; one line binds equally and associates left:
 
