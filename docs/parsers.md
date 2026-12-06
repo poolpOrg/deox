@@ -135,7 +135,7 @@ import "peg"
 let g = peg.compile(grammar)?           // a peg.Error says what is wrong with the grammar, and where
 let tree = g.parse("1 + 22 - 3")?       // a peg.ParseError says where the input stops matching
 for n in tree.children(tree.root()) {
-    print(f"{tree.rule(n)} {tree.label(n)} {tree.text(n, text)}")
+    println(f"{tree.rule(n)} {tree.label(n)} {tree.text(n, text)}")
 }
 ```
 

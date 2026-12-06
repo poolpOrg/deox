@@ -83,15 +83,15 @@ fn main() {
         let kid = a.make(Node{ name: "kid", parent: None })
         kid.parent = Some(root)
         match kid.parent {
-            Some(p) => print(f"{kid.name}'s parent is {p.name}")
-            None    => print("no parent")
+            Some(p) => println(f"{kid.name}'s parent is {p.name}")
+            None    => println("no parent")
         }
     }
 
     let mut a = arena.new()
     for k in 1..=3 {
         let total = eval(build(a, k))
-        print(f"round {k}: {total}")
+        println(f"round {k}: {total}")
         a.reset()
     }
 }
@@ -144,7 +144,7 @@ fn main() {
     let mut a = arena.new()
     let c = a.make(Cell{ n: 1 })
     a.reset()
-    print(f"{c.n}")
+    println(f"{c.n}")
 }
 ```
 
@@ -164,7 +164,7 @@ import "arena"
 
 fn main() {
     let c = Cell{ n: 1 }
-    print(f"{c.n}")
+    println(f"{c.n}")
 }
 ```
 
