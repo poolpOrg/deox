@@ -40,6 +40,11 @@ engineering, games, money in two currencies or in cents and euros.
 - **A library that takes plain numbers takes no unit:** `math.round`
   and `math.sin` take an `f64`, so strip the unit with `as f64` where
   the number is no longer a quantity.
+- **Stripping is right when the number is already in the unit its
+  reader expects.** `math.sin` reads radians, so an angle in `si.deg`
+  is rescaled first, `math.sin(f64[si.rad].rescale(heading) as f64)`:
+  the cast alone would pass 90 degrees as 90 radians. The error for a
+  scaled unit, `deg` or `km`, names that conversion before the cast.
 - `{d}` in an f-string prints the number alone.
 
 ## An example

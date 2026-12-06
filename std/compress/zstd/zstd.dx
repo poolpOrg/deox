@@ -80,7 +80,7 @@ pub fn (e: Error) message() -> string {
     }
 }
 
-fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why.copy()))
+fn corrupt[T](at: int, why: string) -> T! => Err(Corrupt(at: at, why: why))
 
 // The codes of literal lengths and match lengths: each stands for a
 // base value plus some extra bits (RFC 8878 §3.1.1.3.2.1.1).
@@ -593,7 +593,7 @@ fn literals(t: mut Tables, blk: string, end: int, at: int) -> (string, int)! {
         if regen > block_max { return corrupt(at, "more literals than a block holds") }
         if kind == 0 {
             if end - head < regen { return corrupt(at, "raw literals run past the block") }
-            return Ok((blk[head..head + regen].copy(), head + regen))
+            return Ok((blk[head..head + regen], head + regen))
         }
         if end - head < 1 { return corrupt(at, "the repeated literal is missing") }
         return Ok((strings.repeat(blk[head..head + 1], regen), head + 1))
@@ -957,7 +957,7 @@ pub fn no_dict() -> Dict => Dict{ id: 0, content: "", start: tables(), formatted
 @noblock
 pub fn dict(data: string) -> Dict! {
     if data.len() < 8 || !strings.starts_with(data, "\x37\xa4\x30\xec") {
-        return Ok(Dict{ id: 0, content: data.copy(), start: tables(), formatted: false })
+        return Ok(Dict{ id: 0, content: data, start: tables(), formatted: false })
     }
     let mut t = tables()
     let end = data.len()
@@ -995,7 +995,7 @@ pub fn dict(data: string) -> Dict! {
     t.rep1 = reps[0]
     t.rep2 = reps[1]
     t.rep3 = reps[2]
-    return Ok(Dict{ id: id, content: content.copy(), start: t, formatted: true })
+    return Ok(Dict{ id: id, content: content, start: t, formatted: true })
 }
 
 // What a frame header says.
@@ -1218,7 +1218,7 @@ pub fn reader[R: io.Reader](r: own R) -> Reader[R] => reader_with(r, default_win
 
 /// reader with a window limit and a dictionary (no_dict() for none).
 pub fn reader_with[R: io.Reader](r: own R, window_max: int, d: Dict) -> Reader[R] {
-    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: Frame{ len: 0, window: 0, has_size: false, content: 0, checksum: false, dict_id: 0 }, t: tables(), d: d.copy(), window_max: window_max, win: "", base: 0, floor: 0, given: 0, produced: 0, sum: xxhash.new64(0), ready: [string][], ready_at: 0, frames: 0, why: "" }
+    return Reader[R]{ src: r, src_ended: false, buf: "", pos: 0, taken: 0, skip: 0, state: at_frame, frame: Frame{ len: 0, window: 0, has_size: false, content: 0, checksum: false, dict_id: 0 }, t: tables(), d: d, window_max: window_max, win: "", base: 0, floor: 0, given: 0, produced: 0, sum: xxhash.new64(0), ready: [string][], ready_at: 0, frames: 0, why: "" }
 }
 
 // more reads from the source behind what is unread; false at its end.
@@ -1246,7 +1246,7 @@ fn (r: Reader[R]) total() -> int => r.base + r.win.len()
 fn (r: mut Reader[R]) collect() {
     let total = r.total()
     if r.given < total {
-        let piece = r.win[r.given - r.base..r.win.len()].copy()
+        let piece = r.win[r.given - r.base..r.win.len()]
         r.given = total
         if r.frame.checksum { r.sum.update(piece) }
         r.ready.push(piece)
@@ -1378,7 +1378,7 @@ pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
     if max == 0 { return Ok("") }
     loop {
         if r.ready_at < r.ready.len() {
-            let piece = r.ready[r.ready_at].copy()
+            let piece = r.ready[r.ready_at]
             if piece.len() <= max {
                 r.ready_at += 1
                 if r.ready_at == r.ready.len() {
@@ -1388,8 +1388,8 @@ pub fn (r: mut Reader[R]) read_some(max: int) -> string! {
                 if piece.len() == 0 { continue }
                 return Ok(piece)
             }
-            r.ready[r.ready_at] = piece[max..].copy()
-            return Ok(piece[..max].copy())
+            r.ready[r.ready_at] = piece[max..]
+            return Ok(piece[..max])
         }
         if r.state == at_end { return Ok("") }
         r.step()?
@@ -1405,7 +1405,7 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
         Err(e) => {
             r.why = e.message()
             match e {
-                Io(inner) => Err(inner.copy())
+                Io(inner) => Err(inner)
                 _         => Err(io.Error.Data(why: e.message()))
             }
         }
@@ -1414,4 +1414,4 @@ pub fn (r: mut Reader[R]) read(max: int) -> Result[string, io.Error] {
 
 /// Why the last read failed; empty when none has.
 @noblock
-pub fn (r: Reader[R]) failure() -> string => r.why.copy()
+pub fn (r: Reader[R]) failure() -> string => r.why

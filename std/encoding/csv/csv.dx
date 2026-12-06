@@ -200,7 +200,7 @@ fn (r: mut Reader[R]) ensure(n: int) -> bool! {
         if chunk.len() == 0 {
             r.eof = true
         } else {
-            r.buf = r.buf[r.pos..].copy() + chunk
+            r.buf = r.buf[r.pos..] + chunk
             r.pos = 0
         }
     }

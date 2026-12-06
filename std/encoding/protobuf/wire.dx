@@ -148,7 +148,7 @@ pub struct Reader {
 }
 
 /// A Reader at the start of data.
-pub fn reader(data: string) -> Reader => Reader{ data: data.copy(), at: 0 }
+pub fn reader(data: string) -> Reader => Reader{ data: data, at: 0 }
 
 /// Whether everything has been read.
 pub fn (r: Reader) done() -> bool => r.at >= r.data.len()
@@ -156,7 +156,7 @@ pub fn (r: Reader) done() -> bool => r.at >= r.data.len()
 /// The offset of the next byte to be read.
 pub fn (r: Reader) offset() -> int => r.at
 
-fn (r: Reader) malformed(at: int, msg: string) -> Error => Malformed(at: at, msg: msg.copy())
+fn (r: Reader) malformed(at: int, msg: string) -> Error => Malformed(at: at, msg: msg)
 
 /// The next field's number and wire type. A number of 0, a tag past 32
 /// bits and the wire types 6 and 7 are Malformed.
@@ -220,7 +220,7 @@ pub fn (r: mut Reader) bytes() -> string! {
     if n > (r.data.len() - r.at) as u64 { return Err(r.malformed(start, f"a length of {n} past the end")) }
     let from = r.at
     r.at += n as int
-    return Ok(r.data[from..r.at].copy())
+    return Ok(r.data[from..r.at])
 }
 
 /// Skips a value of wire type t, the one the tag just read gave. A

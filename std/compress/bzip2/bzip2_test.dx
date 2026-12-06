@@ -85,7 +85,7 @@ fn (s: mut Src) read(max: int) -> Result[string, io.Error] {
     let mut n = s.data.len() - s.pos
     if n > max { n = max }
     if n > s.step { n = s.step }
-    let out = s.data[s.pos..s.pos + n].copy()
+    let out = s.data[s.pos..s.pos + n]
     s.pos += n
     return Ok(out)
 }
@@ -106,7 +106,7 @@ fn read_all(r: mut Reader[Src], piece: int) -> string! {
     let packed = unhex(by_bzip2_blocks) + unhex(by_bzip2_runs) + unhex(by_bzip2_9)
     let want = strings.repeat(prose(3, 500), 500) + runs() + text
     for step in [1, 7, 4096, 1 << 30] {
-        let mut r = reader(Src{ data: packed.copy(), pos: 0, step: step as int })
+        let mut r = reader(Src{ data: packed, pos: 0, step: step as int })
         assert(read_all(&r, 3000)? == want, f"in steps of {step}")
         assert(r.read_some(10)? == "", "the end stays the end")
     }

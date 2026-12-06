@@ -69,8 +69,8 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
                 i64               => m.insert(key, Int(f.get(v)))
                 f64               => m.insert(key, Float(f.get(v)))
                 bool              => m.insert(key, Bool(f.get(v)))
-                string            => m.insert(key, String(f.get(v).copy()))
-                Value             => m.insert(key, f.get(v).copy())
+                string            => m.insert(key, String(f.get(v)))
+                Value             => m.insert(key, f.get(v))
                 Encode            => m.insert(key, f.get(v).to_yaml())
                 Option[E: Encode] => match f.get(v) {
                     Some(x) => m.insert(key, x.to_yaml())
@@ -98,7 +98,7 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
                     None    => { }
                 }
                 string?           => match f.get(v) {
-                    Some(x) => m.insert(key, String(x.copy()))
+                    Some(x) => m.insert(key, String(x))
                     None    => { }
                 }
                 List[int]         => {
@@ -123,7 +123,7 @@ pub fn to_value[T: fields[int | i64 | f64 | bool | string | Value | Encode | Opt
                 }
                 List[string]      => {
                     let mut xs = [Value][]
-                    for x in f.get(v) { xs.push(String(x.copy())) }
+                    for x in f.get(v) { xs.push(String(x)) }
                     m.insert(key, Seq(xs))
                 }
             }
@@ -224,7 +224,7 @@ pub fn from_value[T: fields[int | i64 | f64 | bool | string | Value | Decode | O
 // The value of key in m, or None when it is absent or null.
 fn member(m: Mapping, key: string) -> Value? {
     return match m.get(key) {
-        Some(x) => if x.is_null() { None } else { Some(x.copy()) }
+        Some(x) => if x.is_null() { None } else { Some(x) }
         None    => None
     }
 }
@@ -243,12 +243,12 @@ fn kind(v: Value) -> string {
 }
 
 fn wrong(path: string, line: int, v: Value, want: string) -> Error {
-    return Mismatch(path: path.copy(), line: line, msg: f"is {kind(v)} where {want} was wanted")
+    return Mismatch(path: path, line: line, msg: f"is {kind(v)} where {want} was wanted")
 }
 
 // The error e, met at path inside a key on line: the line the inner key
 // is on when known, else line.
-fn within(path: string, line: int, e: own Error) -> Error {
+fn within(path: string, line: int, e: Error) -> Error {
     return match own e {
         Mismatch(inner, at, msg) => Mismatch(path: if inner == "" { path.copy() } else if strings.starts_with(inner, "[") { path + inner } else { path + "." + inner }, line: if at > 0 { at } else { line }, msg: msg)
         other                    => other
@@ -258,8 +258,8 @@ fn within(path: string, line: int, e: own Error) -> Error {
 fn present(raw: Value?, path: string, line: int) -> Value! {
     if path == "-" { return Err(Mismatch(path: "-", line: 0, msg: "is a field left out by its yaml tag, and only an Option or a List can be decoded without a key")) }
     return match raw {
-        Some(x) => Ok(x.copy())
-        None    => Err(Mismatch(path: path.copy(), line: line, msg: "is missing"))
+        Some(x) => Ok(x)
+        None    => Err(Mismatch(path: path, line: line, msg: "is missing"))
     }
 }
 
@@ -267,7 +267,7 @@ fn elements(raw: Value?, path: string, line: int) -> List[Value]! {
     return match raw {
         None    => Ok([Value][])
         Some(x) => match x {
-            Seq(xs) => Ok(xs.copy())
+            Seq(xs) => Ok(xs)
             _       => Err(wrong(path, line, x, "a sequence"))
         }
     }
@@ -291,7 +291,7 @@ fn want_f64(raw: Value?, path: string, line: int) -> f64! {
     return match x.as_float() {
         Some(f) => Ok(f)
         None    => match x {
-            Int(n) => Err(Mismatch(path: path.copy(), line: line, msg: f"is {n}, which an f64 does not hold exactly"))
+            Int(n) => Err(Mismatch(path: path, line: line, msg: f"is {n}, which an f64 does not hold exactly"))
             _      => Err(wrong(path, line, x, "a number"))
         }
     }
@@ -308,7 +308,7 @@ fn want_bool(raw: Value?, path: string, line: int) -> bool! {
 fn want_string(raw: Value?, path: string, line: int) -> string! {
     let x = present(raw, path, line)?
     return match x {
-        String(s) => Ok(s.copy())
+        String(s) => Ok(s)
         _         => Err(wrong(path, line, x, "a string"))
     }
 }

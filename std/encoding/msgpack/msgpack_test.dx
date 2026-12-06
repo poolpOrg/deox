@@ -39,7 +39,7 @@ fn show(v: Value) -> string {
         Uint(n)             => f"u{n}"
         Float32(x)          => f"f32 {x}"
         Float64(x)          => f"{x:.17g}"
-        Str(s)              => f"str {s.len()} {strings.from_bytes(strings.to_bytes(s)[0..if s.len() < 8 { s.len() } else { 8 }].copy())}"
+        Str(s)              => f"str {s.len()} {strings.from_bytes(strings.to_bytes(s)[0..if s.len() < 8 { s.len() } else { 8 }])}"
         Bin(b)              => f"bin {b.len()}"
         Array(xs)           => {
             let mut sb = ""
