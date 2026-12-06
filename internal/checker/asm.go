@@ -584,6 +584,10 @@ func (c *Checker) asmRegister(r *ast.BasicLit, arch *asmArch, archName string) (
 // whole.
 func (c *Checker) asmOperand(it *ast.AsmItem, arch *asmArch, archName string, writes map[*types.Var]bool) *asmOperand {
 	op := &asmOperand{item: it}
+	if it.Reg == nil && it.Class == nil {
+		c.errorf(it.At, "%s names a symbol or a constant in the template of a function written in assembly, extern \"c\" fn f() asm { ... }; a block inside a function takes its values through in, out, lateout and inout", it.Dir)
+		return nil
+	}
 	ok := true
 	fb := asmFloatUse{}
 	isClass := false

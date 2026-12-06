@@ -20,8 +20,13 @@ extern "c" fn ctx_switch(from: *mut Ctx, to: *Ctx) asm {
 extern "interrupt" fn timer_entry() asm {
     amd64 {
         "push rax"
+        "sub rsp, {frame}"
+        "call {handler}"
+        "add rsp, {frame}"
         "pop rax"
         "iretq"
+        handler = sym(on_timer)  // the handler, by its exported name
+        frame = const(8 * 5)
     }
 }
 

@@ -2842,18 +2842,28 @@ func (p *Parser) parseAsmItem() *ast.AsmItem {
 		it.Name, it.NameAt = p.tok.Lit, p.tok.Pos
 		p.next()
 		p.next()
-		if !p.is(token.IDENT) && !p.is(token.IN) {
-			p.errorExpected("in, out, lateout or inout")
+		if !p.is(token.IDENT) && !p.is(token.IN) && !p.is(token.CONST) {
+			p.errorExpected("in, out, lateout or inout, or sym or const")
 			panic(bailout{})
 		}
 	}
-	// in is a keyword, and an operand's direction here.
+	// in and const are keywords, and an operand's kind here.
 	it.Dir = p.tok.Lit
-	if p.is(token.IN) {
+	switch {
+	case p.is(token.IN):
 		it.Dir = "in"
+	case p.is(token.CONST):
+		it.Dir = "const"
 	}
 	p.next()
 	p.expect(token.LPAREN)
+	if it.Dir == "sym" || it.Dir == "const" {
+		// name = sym(f), name = const(e): what a function written in
+		// assembly names in its template, neither in a register.
+		it.X = p.parseExpr()
+		p.expect(token.RPAREN)
+		return it
+	}
 	switch {
 	case p.is(token.STRING):
 		it.Reg = &ast.BasicLit{At: p.tok.Pos, Kind: token.STRING, Lit: p.tok.Lit}

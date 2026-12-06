@@ -61,7 +61,7 @@ extern "c" fn blocks() asm {
 
 extern "c" fn operands(x: u64) -> u64 asm {
     amd64 {
-        "mov {r}, {v}"  // ERROR "{r} is a placeholder, and a function written in assembly has no operands to name" // ERROR "{v} is a placeholder"
+        "mov {r}, {v}"  // ERROR "{r} names nothing in this block: a function written in assembly has no operands, and a placeholder is a symbol, r = sym(f), or a constant" // ERROR "{v} names nothing in this block"
         "ret"
         v = in(reg) x  // ERROR "a function written in assembly has no operands"
         options(nomem)  // ERROR "options(nomem) is about the code around an asm block"
@@ -107,6 +107,68 @@ extern "c" fn halts() asm {  // ERROR "options(noreturn) on the amd64 block and 
 
 extern "c" fn elsewhere() asm {  // ERROR "elsewhere has no block for"
     riscv64 { "ret" }
+}
+
+// What a template names: a symbol the assembler can see, and a number
+// the build knows.
+fn hidden() { }
+
+@export("shown")
+fn shown() { }
+
+let plain_value: u64 = 4
+
+@export("seen_value")
+let seen_value: u64 = 4
+
+const page_bytes: u64 = 4096
+
+const name: string = "page"
+
+let mut varies: u64 = 1
+
+extern "c" fn names() asm {
+    amd64 {
+        "call {a}"
+        "call {b}"
+        "call {a:e}"  // ERROR "{a:e} has a modifier, which picks the width of a register, and a is a sym: write {a}"
+        "mov rax, {p}"
+        "mov rax, {q}"
+        "mov rax, [rip + {w}]"
+        "ret"
+        a = sym(shown)
+        b = sym(hidden)  // ERROR "hidden has no symbol the assembler can see: a deox function is compiled under a name of the compiler's making. Give it one with @export("hidden")"
+        c = sym(missing)  // ERROR "undefined: missing" // ERROR "c is not in the template: write {c} where the instructions name it, or remove it"
+        d = sym(plain_value)  // ERROR "plain_value has no symbol the assembler can see: give the value one with @export("plain_value")" // ERROR "d is not in the template"
+        w = sym(seen_value)
+        e = sym(1 + 2)  // ERROR "sym takes the name of a function or of a package-level value" // ERROR "e is not in the template"
+        a = sym(shown)  // ERROR "a is named twice in this block, here and at line"
+        sym(shown)  // ERROR "this sym has no name, so the template cannot reach it: write x = sym(...) and {x} in the template"
+        p = const(page_bytes)
+        q = const(8 * 5 + 2)
+        r = const(varies)  // ERROR "const takes an integer the build knows: a number, an expression of numbers, or a const of a package" // ERROR "r is not in the template"
+        s = const(name)  // ERROR "name is a string, and a const in assembly is an integer" // ERROR "s is not in the template"
+        t = const(1 / 0)  // ERROR "division by zero in a constant expression" // ERROR "t is not in the template"
+    }
+    arm64 { "ret" }
+}
+
+fn in_a_block() -> u64 {
+    let mut x: u64 = 0
+    unsafe {
+        asm {
+            amd64 {
+                "mov {x}, {n}"  // ERROR "{n} is not an operand of this block"
+                x = out(reg) x
+                n = const(4)  // ERROR "const names a symbol or a constant in the template of a function written in assembly"
+            }
+            arm64 {
+                "mov {x}, #4"
+                x = out(reg) x
+            }
+        }
+    }
+    return x
 }
 
 fn main() {
