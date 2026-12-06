@@ -1031,6 +1031,7 @@ pub struct FuncDecl {
     pub from: string
     pub where_: List[Constraint]
     pub body: Option[ref Block]
+    pub asm_: Option[ref AsmStmt]
     pub arrow: Pos
 }
 
@@ -1056,6 +1057,7 @@ pub fn FuncDecl.empty() -> FuncDecl {
         from: "",
         where_: [Constraint][],
         body: None,
+        asm_: None,
         arrow: Pos{ line: 0, col: 0, offset: 0 },
     }
 }
@@ -1075,6 +1077,7 @@ fn (n: FuncDecl) walk_lines(s: mut Span) {
     if let Some(c) = n.result { c.walk_lines(&s) }
     for c in n.where_ { c.walk_lines(&s) }
     if let Some(c) = n.body { c.walk_lines(&s) }
+    if let Some(c) = n.asm_ { c.walk_lines(&s) }
     s.see(n.arrow.line)
 }
 
@@ -1161,6 +1164,11 @@ fn (n: FuncDecl) dump(depth: int, sb: mut string) {
     if let Some(x) = n.body {
         line(&sb, depth + 1)
         sb.push("Body: ")
+        x.dump(depth + 1, &sb)
+    }
+    if let Some(x) = n.asm_ {
+        line(&sb, depth + 1)
+        sb.push("Asm: ")
         x.dump(depth + 1, &sb)
     }
     sb.push(")")
