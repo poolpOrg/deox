@@ -1705,7 +1705,7 @@ func (c *Checker) scalarOperator(e *ast.BinaryExpr, x, y *operand, before moveSt
 	if kb, ok := k.typ.(*types.Basic); ok && kb.IsUntyped() {
 		kt = types.Typ[types.Int]
 		if kb.Kind == types.UntypedFloat {
-			kt = types.Typ[types.F64]
+			kt = types.Typ[types.Float]
 		}
 	}
 	written := fmt.Sprintf("%s %s %s", exprString(e.X), e.Op, exprString(e.Y))
@@ -5582,7 +5582,7 @@ func (c *Checker) arrayLit(e *ast.ArrayLit, want types.Type) *operand {
 		elem = types.Typ[types.Int]
 		for _, op := range numbers {
 			if untypedNumber(op) == types.UntypedFloat {
-				elem = types.Typ[types.F64]
+				elem = types.Typ[types.Float]
 			}
 		}
 	}

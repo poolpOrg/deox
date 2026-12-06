@@ -536,7 +536,7 @@ func scaleHint(x, y types.Type) string {
 		}
 	}
 	if b == nil || b.IsUntyped() {
-		b = types.Typ[types.F64]
+		b = types.Typ[types.Float]
 	}
 	ratio := new(big.Rat).Quo(fy, fx)
 	rel := fmt.Sprintf("1 %s is %s", uy, ratString(ratio))

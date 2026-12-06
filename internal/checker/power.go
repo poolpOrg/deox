@@ -96,7 +96,7 @@ func powerType(x, y *operand, want types.Type) types.Type {
 	case !y.isUntyped() && isFloat(y.typ):
 		return y.typ
 	case xb.Kind == types.UntypedFloat || (y.isUntyped() && y.typ.(*types.Basic).Kind == types.UntypedFloat):
-		return types.Typ[types.F64]
+		return types.Typ[types.Float]
 	}
 	return types.Typ[types.Int]
 }

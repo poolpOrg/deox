@@ -113,7 +113,7 @@ func init() {
 // as size was of int in step 5b, so that a package renamed and one not
 // yet renamed still meet. The PR that closes the step sets it to
 // false, and float is the type of its own it was made in step 5d.
-const FloatIsF64 = true
+const FloatIsF64 = false
 
 func (b *Basic) IsUntyped() bool { return b.Kind >= UntypedInt }
 func (b *Basic) IsInteger() bool {
@@ -1388,7 +1388,7 @@ func Default(b *Basic) Type {
 	case UntypedInt:
 		d = Typ[Int]
 	case UntypedFloat:
-		d = Typ[F64]
+		d = Typ[Float]
 	case UntypedRune:
 		d = Typ[Rune]
 	default:
