@@ -29,8 +29,8 @@ pub fn perimeter(s: Shape) -> f64 {
     }
 }
 
-pub fn largest(shapes: []Shape) -> Option[size] {
-    let mut best: Option[size] = None
+pub fn largest(shapes: []Shape) -> Option[int] {
+    let mut best: Option[int] = None
     let mut best_area = 0.0
     for i in 0..shapes.len() {
         let a = area(shapes[i])

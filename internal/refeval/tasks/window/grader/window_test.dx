@@ -4,7 +4,7 @@ fn show(l: List[int]) -> string {
     return b
 }
 
-fn naive(xs: []int, k: size) -> List[int] {
+fn naive(xs: []int, k: int) -> List[int] {
     let mut out = [int][]
     if k == 0 || k > xs.len() { return out }
     for i in 0..xs.len() - k + 1 {
@@ -32,7 +32,7 @@ fn naive(xs: []int, k: size) -> List[int] {
         xs.push(v - 50)
     }
     for k in [2, 5, 17, 300] {
-        let k = k as size
+        let k = k as int
         assert(show(window_max(xs[..], k)) == show(naive(xs[..], k)), f"k = {k}")
     }
 }

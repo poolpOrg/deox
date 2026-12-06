@@ -1,6 +1,6 @@
 import "path"
 
-fn banner(text: string, width: size = 20, fill: string = "-") -> string {
+fn banner(text: string, width: int = 20, fill: string = "-") -> string {
     let mut sb = ""
     sb.push(text)
     sb.push(" ")
@@ -8,7 +8,7 @@ fn banner(text: string, width: size = 20, fill: string = "-") -> string {
     return sb
 }
 
-fn longest(first: string, rest: ..string) -> size {
+fn longest(first: string, rest: ..string) -> int {
     let mut best = first.len()
     for s in rest {
         if s.len() > best { best = s.len() }

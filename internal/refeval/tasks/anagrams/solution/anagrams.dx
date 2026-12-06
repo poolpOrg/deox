@@ -11,7 +11,7 @@ fn key(w: string) -> string {
 }
 
 pub fn groups(words: List[string]) -> List[List[string]] {
-    let mut index = [string, size]{}
+    let mut index = [string, int]{}
     let mut out = [List[string]][]
     for w in words {
         let k = key(w)
