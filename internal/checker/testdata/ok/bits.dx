@@ -98,7 +98,7 @@ fn main() {
     w.low -= 1
     println(f"{w.delta} {w.low} {w.bits() >> 100}")
 
-    let r = ref mut lit.copy()
+    let r = ref mut lit
     r.frame = 0x1234
     println(f"{r.frame} {r.present}")
 

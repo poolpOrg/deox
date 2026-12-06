@@ -141,7 +141,7 @@ fn run(args: List[string]) -> Result[(), Error] {
 
 fn main() {
     if let Err(e) = run(os.args()) {
-        eprint(f"interop: {e.message()}")
+        eprintln(f"interop: {e.message()}")
         os.exit(1)
     }
 }

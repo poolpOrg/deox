@@ -57,9 +57,8 @@ hello, world
 
 `println` writes a line: its text and a newline. There is a `print`
 too, which today does the same; it is about to stop adding the newline
-(#899), so that `print("a")` then `print("b")` writes `ab`. The rest of
-this tutorial was written before `println` and still says `print` for a
-line.
+(#899), so that `print("a")` then `print("b")` writes `ab`. This
+tutorial writes `println` for a line.
 
 `deox build` writes a native executable. The first build takes a few
 seconds, because the runtime and the standard packages you import are
@@ -77,7 +76,7 @@ import "os"
 fn main() {
     let args = os.args()
     let name = args.get(1) or "world"
-    print(f"hello, {name}")
+    println(f"hello, {name}")
 }
 ```
 

@@ -41,11 +41,11 @@ fn show(r: Result[int, prelude.Error]) -> string {
 }
 
 fn main() -> Result[(), prelude.Error] {
-    print(show(report(16)))
-    print(show(report(6)))
-    print(show(report(4)))
+    println(show(report(16)))
+    println(show(report(6)))
+    println(show(report(4)))
     prelude.print(show(report(-8)))
     let n = report(40)?
-    print(f"{n}")
+    println(f"{n}")
     return Ok(())
 }

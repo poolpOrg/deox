@@ -639,6 +639,12 @@ func (c *Checker) declareUniverse() {
 		tn.Type = b
 		c.universe.Insert(b.Name, tn)
 	}
+	if types.FloatIsF64 {
+		// The window of step 5e: float names f64 itself.
+		tn := types.NewTypeName("float", token.Pos{}, nil)
+		tn.Type = types.Typ[types.F64]
+		c.universe.Insert("float", tn)
+	}
 	for _, marker := range []string{"copyable", "shareable", "trivial", "equatable", "hashable", "ordered", "numeric", "floating", "ring", "field", "formattable", "noblock", "noalloc", "nopanic", "realtime"} {
 		tn := types.NewTypeName(marker, token.Pos{}, nil)
 		n := types.NewNamed(tn, nil)
@@ -1388,20 +1394,26 @@ func (c *Checker) typeParamScope(parent *types.Scope, decls []*ast.TypeParam, tp
 			}
 			bt := c.typeOf(b, scope)
 			tp.Bounds = append(tp.Bounds, bt)
-			c.checkBound(tp, bt, b.Pos())
+			c.checkBound(tp, bt, b)
 		}
 	}
 	return scope
 }
 
-func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, pos token.Pos) {
+func (c *Checker) checkBound(tp *types.TypeParam, bound types.Type, written ast.Type) {
+	pos := written.Pos()
 	switch b := bound.(type) {
 	case *types.Basic:
 		if b.Kind == types.Invalid {
 			return // reported where it was named
 		}
+		// While float names f64 itself (step 5e's window), the bound
+		// written float is an f64 to the checker: it is known by its
+		// spelling, so that [T: float] is told of floating all the same.
+		nt, _ := written.(*ast.NamedType)
+		spelledFloat := nt != nil && len(nt.Path) == 1 && nt.Path[0] == "float" && len(nt.Args) == 0
 		switch {
-		case b.Kind == types.Float && len(b.Unit) == 0:
+		case (b.Kind == types.Float || spelledFloat) && len(b.Unit) == 0:
 			c.errorf(pos, "float is a type, not a bound: the bound of the float types is floating, [%s: floating]", tp.Name)
 		case !b.IsInteger():
 			c.errorf(pos, "a constant parameter must have an integer type, not %s", b)
@@ -2420,7 +2432,7 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope, fn *typ
 				rb := types.RecvBound{Param: tp}
 				for _, b := range con.Bounds {
 					bt := c.typeOf(b, scope)
-					c.checkBound(tp, bt, b.Pos())
+					c.checkBound(tp, bt, b)
 					rb.Bounds = append(rb.Bounds, bt)
 				}
 				fn.RecvWhere = append(fn.RecvWhere, rb)
@@ -2429,7 +2441,7 @@ func (c *Checker) resolveWhere(cs []*ast.Constraint, scope *types.Scope, fn *typ
 			for _, b := range con.Bounds {
 				bt := c.typeOf(b, scope)
 				tp.Bounds = append(tp.Bounds, bt)
-				c.checkBound(tp, bt, b.Pos())
+				c.checkBound(tp, bt, b)
 			}
 		case len(nt.Path) == 2 && con.Equal != nil:
 			if !c.boundHasAssoc(tp, nt.Path[1]) {

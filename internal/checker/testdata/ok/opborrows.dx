@@ -8,7 +8,7 @@ struct Poly {
 
 fn (p: own Poly) drop() {
     if p.name.len() > 0 {
-        print(f"drop {p.name}")
+        println(f"drop {p.name}")
     }
 }
 
@@ -16,7 +16,7 @@ fn Poly.of(a: int, b: int, name: string) -> Poly {
     let mut c = [int][]
     c.push(a)
     c.push(b)
-    return Poly{ coef: c, name: name.copy() }
+    return Poly{ coef: c, name: name }
 }
 
 fn (a: Poly) add(b: Poly) -> Poly {
@@ -70,13 +70,13 @@ fn twice[T: numeric](p: Pt[T]) -> Pt[T] => p + p
 fn main() {
     let a = Poly.of(1, 2, "a")
     let b = Poly.of(3, 4, "b")
-    print(f"{(a + b).at(1)} {(a - b).at(1)} {(-a).at(3)} {(a + b + a + Poly.of(5, 6, "t")).at(1)}")
-    print(f"{pick(true, a, b)} {pick(false, a, b)}")
+    println(f"{(a + b).at(1)} {(a - b).at(1)} {(-a).at(3)} {(a + b + a + Poly.of(5, 6, "t")).at(1)}")
+    println(f"{pick(true, a, b)} {pick(false, a, b)}")
     let h = ref mut Holder{ p: Poly.of(1, 1, "hp"), total: Poly.of(0, 0, "ht") }
     h.total += h.p
     h.total += a + b
     h.total = h.total - h.p
-    print(f"{h.total.at(1)} {h.total.name}")
+    println(f"{h.total.at(1)} {h.total.name}")
     let mut xs = [Poly][]
     xs.push(Poly.of(1, 0, "x0"))
     xs.push(Poly.of(0, 1, "x1"))
@@ -85,13 +85,13 @@ fn main() {
         sum += x
     }
     sum = xs[0] + xs[1] + sum
-    print(f"{sum.at(10)} {sum.name}")
+    println(f"{sum.at(10)} {sum.name}")
     let o: Option[Poly] = Some(Poly.of(7, 7, "opt"))
     if let Some(p) = o {
-        print(f"{(p + p).at(1)}")
+        println(f"{(p + p).at(1)}")
     }
     let q = Pt[int]{ x: 1, y: 2 } + Pt[int]{ x: 10, y: 20 } * Pt[int]{ x: 2, y: 2 }
     let r = twice(Pt[f64]{ x: 0.5, y: 1.5 })
-    print(f"{q.x} {q.y} {r.x} {r.y}")
-    print("end")
+    println(f"{q.x} {q.y} {r.x} {r.y}")
+    println("end")
 }

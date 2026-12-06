@@ -33,7 +33,7 @@ fn (n: Name) hash() -> u64 => hash.fnv64(lower(n.text))
 
 fn (n: Name) equals(o: Name) -> bool => lower(n.text) == lower(o.text)
 
-fn name(s: string) -> Name => Name{ text: s.copy(), notes: [string][] }
+fn name(s: string) -> Name => Name{ text: s, notes: [string][] }
 
 struct Counter[K: hashable + equatable + copyable] {
     counts: Map[K, int]
@@ -41,14 +41,14 @@ struct Counter[K: hashable + equatable + copyable] {
 
 fn (c: mut Counter[K]) add(k: K) {
     let n = c.counts.get(k) or 0
-    c.counts.insert(k.copy(), n + 1)
+    c.counts.insert(k, n + 1)
 }
 
 fn (c: Counter[K]) of(k: K) -> int => c.counts.get(k) or 0
 
 fn distinct[T: hashable + equatable + copyable](xs: []T) -> int {
     let mut seen = [T]{}
-    for x in xs { seen.insert(x.copy()) }
+    for x in xs { seen.insert(x) }
     return seen.len()
 }
 

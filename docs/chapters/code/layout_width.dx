@@ -7,5 +7,5 @@
 fn main() {
     let mut m = Mode.from_bits(0)
     m.level = 9
-    print(f"{m.bits()}")
+    println(f"{m.bits()}")
 }

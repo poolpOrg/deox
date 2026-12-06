@@ -102,18 +102,18 @@ fn walk() -> string {
 }
 
 fn temporary() {
-    let a = mk(1).name  // ERROR "this borrows a temporary"
+    let a = mk(1).name  // a value: a copy, not a borrow (ok/tempowner.dx)
     println(a)
     let h = imk(2)
     let w = weak h
-    let b = (w.upgrade() or return).name  // ERROR "this borrows a temporary"
+    let b = (w.upgrade() or return).name  // a value: a copy, not a borrow (ok/tempowner.dx)
     println(b)
 }
 
 fn leaves_block() {
     let a = {
         let h = mk(1)
-        h.name  // ERROR "this value borrows from h, which is destroyed at the end of this block"
+        h.name  // a value: a copy, not a borrow (ok/tempowner.dx)
     }
     println(a)
 }

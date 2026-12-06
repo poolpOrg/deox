@@ -35,7 +35,7 @@ fn laws[T: numeric](name: string) {
 
 @test fn ring_f32() => laws[f32]("f32")
 
-@test fn ring_f64() => laws[f64]("f64")
+@test fn ring_f64() => laws[float]("f64")
 
 @test fn known() {
     let i = of(0, 1)
@@ -75,10 +75,10 @@ fn laws[T: numeric](name: string) {
 // A literal is complex.of the same constant and zero, over each part
 // type, and beside a value in arithmetic and comparisons.
 @test fn literals() {
-    let a: Complex[f64] = 2.5
-    let b: Complex[f64] = -0.1
-    let c: Complex[f64] = 1e-300
-    let d: Complex[f64] = 123456789012345678901234567890
+    let a: Complex[float] = 2.5
+    let b: Complex[float] = -0.1
+    let c: Complex[float] = 1e-300
+    let d: Complex[float] = 123456789012345678901234567890
     assert(a == of(2.5, 0.0) && b == of(-0.1, 0.0) && c == of(1e-300, 0.0) && d == of(123456789012345678901234567890.0, 0.0), "over f64, the nearest double")
     let e: Complex[f32] = 0.1
     let f: Complex[f32] = -3

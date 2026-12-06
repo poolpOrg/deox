@@ -5,7 +5,7 @@ struct Noisy {
     name: string
 }
 
-fn (n: own Noisy) drop() => print(f"drop {n.name}")
+fn (n: own Noisy) drop() => println(f"drop {n.name}")
 
 fn noisy(n: int) -> Noisy => Noisy{ name: f"noisy-{n}" }
 
@@ -30,25 +30,25 @@ fn main() {
     let mut a = 1
     let mut b = 2
     swap(&a, &b)
-    let mut s = "left".copy()
-    let mut t = "right".copy()
+    let mut s = "left"
+    let mut t = "right"
     swap(&s, &t)
-    print(f"{a} {b} {s} {t}")
-    let old = replace(&s, "new".copy())
-    print(f"{old} {s} {replace(&a, 9)} {a}")
+    println(f"{a} {b} {s} {t}")
+    let old = replace(&s, "new")
+    println(f"{old} {s} {replace(&a, 9)} {a}")
 
     let mut c = conn(10)
     swap(&c.left, &c.right)
-    print(f"{c.left.name} {c.right.name} {c.flush()} {c.buf.len()}")
+    println(f"{c.left.name} {c.right.name} {c.flush()} {c.buf.len()}")
     // The payload moves out of the field and None stays behind.
     if let Some(job) = own c.current.take() {
-        print(f"took {job.name}")
+        println(f"took {job.name}")
     }
-    print(f"{c.current == None}")
+    println(f"{c.current == None}")
     let was = c.current.replace(noisy(20))
-    print(f"{was == None}")
+    println(f"{was == None}")
     let prev = c.current.replace(noisy(21)) or noisy(0)
-    print(f"replaced {prev.name}")
+    println(f"replaced {prev.name}")
 
     // Through a ref mut handle, and a handle moved out of an object.
     let h = ref mut conn(30)
@@ -57,18 +57,18 @@ fn main() {
     let taken = h.current.take() or noisy(0)
     let rest = h.next.take()
     let gone = match h.next { Some(_) => "still there", None => "gone" }
-    print(f"{h.left.name} {taken.name} {gone} {replace(&h.hits, 0)} {h.hits}")
+    println(f"{h.left.name} {taken.name} {gone} {replace(&h.hits, 0)} {h.hits}")
     match rest {
-        Some(n) => print(f"next was {n.hits}")
-        None    => print("no next")
+        Some(n) => println(f"next was {n.hits}")
+        None    => println("no next")
     }
     let mut xs = [Noisy][]
     xs.push(noisy(50))
     xs.push(noisy(51))
     let first = replace(&xs[0], noisy(52))
     swap(&xs[0], &c.left)
-    print(f"{first.name} {xs[0].name} {c.left.name}")
+    println(f"{first.name} {xs[0].name} {c.left.name}")
     let mut o: Option[string] = None
-    print(f"{o.take() == None} {o.replace("x".copy()) == None} {o.take() or "?"} {o == None}")
-    print("end")
+    println(f"{o.take() == None} {o.replace("x") == None} {o.take() or "?"} {o == None}")
+    println("end")
 }

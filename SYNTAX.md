@@ -3,7 +3,7 @@
 Status: draft. Semantics are in SPEC.md; this document only decides how they
 are spelled. It describes the language after #608, whose steps bring the
 compiler to it one at a time; until a step lands, the compiler accepts the
-earlier spelling and SPEC.md's implementation-status notes say which. Last updated: 2026-11-28.
+earlier spelling and SPEC.md's implementation-status notes say which. Last updated: 2026-12-06.
 
 ## 1. Principles
 
@@ -128,6 +128,11 @@ earlier spelling and SPEC.md's implementation-status notes say which. Last updat
   `select` is one of them: it opens a statement where a call
   `select(...)` could stand, so a function is not named `select`
   (`subtle` has `choose`).
+  The two lists are the language after #608. Until its steps 11 and 12
+  land, the compiler differs in five words: it reserves `ref` and
+  `weak`, which `shared` replaces, and does not reserve `shared` yet;
+  and `from` and `borrow` are contextual, in a borrowed result,
+  `-> borrow T from p`, which step 11 removes.
   `close`, `print`, `println`, `panic` and the like are ordinary
   functions, not keywords. `println(s)` writes a line and `print(s)`
   the text alone, each to standard output or, with `to: w`, to
@@ -174,8 +179,9 @@ let limit = 10                    // immutable binding, inferred int
 let mut count: int = 0            // mutable binding, explicit type
 const crc32_of: [256]u32 = crc32_table()  // computed when the program is built
 
-pub fn add(a: int, b: int) -> int {
-    return a + b
+pub fn abs(x: int) -> int {
+    if x < 0 { return -x }
+    return x
 }
 
 fn log(msg: string) {             // no arrow: returns nothing, cannot fail
@@ -183,7 +189,7 @@ fn log(msg: string) {             // no arrow: returns nothing, cannot fail
 }
 
 fn area(r: f64) -> f64 => 3.14159 * r * r   // an expression body
-fn greet(name: string) => print(f"hello, {name}")
+fn greet(name: string) => println(f"hello, {name}")
 
 pub type Port = u16               // distinct named type, not an alias
 
@@ -198,8 +204,9 @@ After a function's or a method's signature, the body is a block or
 `=> expression`, as a closure's is (§15). `=> e` is the block
 `{ return e }`, or `{ e }` in a function with no result, and is checked
 and compiled as that block; after `=>`, a `{` opens a block, as in a
-`match` arm. An assignment is a statement, not an expression, so a
-body that assigns is a block.
+`match` arm. What follows `=>` is what an arm takes: an expression, or
+in a function with no result one assignment or one send,
+`fn inc() => n += 1`.
 
 A binding is declared with `let`, and one that changes with `let mut`:
 `mut` is the word for a place that changes in a `mut` parameter and
@@ -414,9 +421,9 @@ pub enum Shape {
     mut parent: Option[borrow Node]    // mut: assigned through any borrow of the node
 }
 
-fn (p: Point) norm() -> f64 { return (p.x*p.x + p.y*p.y).sqrt() }
+fn (p: Point) norm() -> f64 => (p.x * p.x + p.y * p.y).sqrt()
 fn (p: mut Point) scale(k: f64) { p.x *= k; p.y *= k }
-fn (p: Point) into_tuple() -> (f64, f64) { return (p.x, p.y) }
+fn (p: Point) into_tuple() -> (f64, f64) => (p.x, p.y)
 
 fn (s: Shape) area() -> f64 {
     match s {
@@ -447,7 +454,7 @@ has no receiver, the type stands before its name, and it is called the
 same way; a constructor is the usual one.
 
 ```
-fn Point.origin() -> Point { return Point{ x: 0.0, y: 0.0 } }
+fn Point.origin() -> Point => Point{ x: 0.0, y: 0.0 }
 fn Shape.parse(text: string) -> Option[Shape] { ... }
 
 let o = Point.origin()
@@ -484,7 +491,7 @@ A destructor is a method with a reserved name, and a type that has one
 is a resource: it moves instead of being copied (SPEC §2.1).
 
 ```
-fn (f: File) drop() { close(f.fd) }
+fn (f: File) drop() => close(f.fd)
 ```
 
 Equality, hashing, ordering and formatting are derived for a struct or
@@ -514,7 +521,7 @@ fn mean[U: unit](xs: []f64[U]) -> f64[U] // U is a unit in the body, inferred by
 let v = mean[m / s](vs)                  // a unit argument written out: names, *, /, 1
 struct Vec3[U: unit] { x: f64[U], y: f64[U], z: f64[U] }
 fn (a: Vec3[U]) dot(b: Vec3[U]) -> f64[U**2] // U is a unit of the method
-let p: Vec3[m / s] = Vec3{x: 1.0, y: 0.0, z: 0.0}
+let p: Vec3[m / s] = Vec3{ x: 1.0, y: 0.0, z: 0.0 }
 
 let xs = [int][]                       // an empty List[int]
 let ys: List[int] = []                 // inferred from the type wanted
@@ -551,7 +558,7 @@ interface Parse {
 
 fn Port.parse(s: string) -> Option[Port] { ... }
 
-fn read[T: Parse](s: string) -> Option[T] { return T.parse(s) }
+fn read[T: Parse](s: string) -> Option[T] => T.parse(s)
 ```
 
 Marker bounds use the inferred property names: `T: copyable`,
@@ -919,7 +926,7 @@ let a = shared Node{ value: 1, next: None, prev: None }
 let b = shared Node{ value: 2, next: None, prev: Some(a) }
 a.next = Some(b)                        // a cycle: the collector reclaims it
 b.value = 3
-if let Some(n) = a.next { print(f"{n.value}") }   // 3: a.next and b are one object
+if let Some(n) = a.next { println(f"{n.value}") }   // 3: a.next and b are one object
 ```
 
 A `match`, `if let` or `while let` whose subject is a handle to an enum
@@ -1184,7 +1191,7 @@ import c "stdlib.h"                    // under an alias
 
 link "z"
 
-unsafe { print(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }
+unsafe { println(f"{zlib.crc32(0, nil, 0)} {c.abs(-1 as ffi.c_int)}") }
 ```
 
 ## 13. A complete program
@@ -1236,11 +1243,11 @@ fn main() -> ()! {
     for h in counts {
         let (path, r) = h.take()
         match r {
-            Ok(n)  => { total += n; print(f"{path}: {n}") }
-            Err(e) => print(f"{path}: {e}")
+            Ok(n)  => { total += n; println(f"{path}: {n}") }
+            Err(e) => println(f"{path}: {e}")
         }
     }
-    print(f"total: {total}")
+    println(f"total: {total}")
     return Ok
 }
 ```
@@ -1951,10 +1958,12 @@ block it stands for (§3). A comment inside the block keeps it. A
 send, loses its braces when `x` prints on one line. The body of an
 `if`, an `else`, a `for` or a `while` stays in the form it was written
 in, a block or `=> statement` (§8): neither is rewritten into the other.
+A closure's body stays as written too, `fn(x) { return x * 2 }` or
+`fn(x) => x * 2`.
 
 ```
 fn area(r: f64) -> f64 => 3.14159 * r * r
-fn log(s: string) => print(s)
+fn log(s: string) => println(s)
 ```
 
 A `select` arm whose body is a single statement that began on the

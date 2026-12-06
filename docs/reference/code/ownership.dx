@@ -12,21 +12,21 @@ fn main() {
     let s = "hello"
     let mut buf = ""
     append(&buf, s)  // & marks the mutable borrow at the call
-    print(f"{length(s)} {buf.len()}")
+    println(f"{length(s)} {buf.len()}")
 
     let kept = s.copy()  // the one explicit copy
     let n = consume(s)   // s is moved: using it now is an error
-    print(f"{n} {kept}")
+    println(f"{n} {kept}")
 
     let names = ["ada", "grace"]
-    print(first(names[..]))
+    println(first(names[..]))
 
     let a = ref mut Node{ value: 1, next: None }
     let b = a.copy()  // a second handle to the same node
     b.value = 2       // assigned through either handle
-    print(f"{a.value}")
+    println(f"{a.value}")
 
     let mut slot: Option[string] = Some("job")
     let job = slot.take()  // the value out, None left behind
-    print(f"{job or "none"} {slot.is_none()}")
+    println(f"{job or "none"} {slot.is_none()}")
 }

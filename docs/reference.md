@@ -7,7 +7,7 @@ come from Go, Rust, Python and C. It is a reference, not a tutorial.
 SPEC.md (semantics) and SYNTAX.md (spelling) are the full texts; a
 pointer such as SPEC §2.9 names the section that says more. Every
 program here is compiled and run by the test suite, and every error
-shown is what the compiler prints today.
+shown is the compiler's.
 
 Work in a loop: write the file, run `deox check`, and apply the fix
 the error states. Errors are written as instructions, most with the
@@ -96,23 +96,23 @@ fn main() {
     let p0 = Point.origin()
     let mut p = Point{ x: 3.0, y: 4.0 }
     p.scale(2.0)
-    print(f"{p.norm2()} {p0.x} {t as int}")
+    println(f"{p.norm2()} {p0.x} {t as int}")
 
     let shapes = [Shape.Circle(r: 1.0), Rect(w: 2.0, h: 3.0), Empty]
     for s in shapes {
-        print(f"{s.name()}: {s.area():.1f} {shout(s)}")
+        println(f"{s.name()}: {s.area():.1f} {shout(s)}")
         count += 1
     }
-    print(f"{count} shapes, limit {limit}")
+    println(f"{count} shapes, limit {limit}")
 
     let xs = [3, 9, 4]
-    if let Some(m) = largest(xs[..]) { print(f"largest {m}") }
-    print(classify(404))
-    print(f"{sum(1, 2, 3)} {greet("ada")} {greet("bob", greeting: "hi")}")
+    if let Some(m) = largest(xs[..]) { println(f"largest {m}") }
+    println(classify(404))
+    println(f"{sum(1, 2, 3)} {greet("ada")} {greet("bob", greeting: "hi")}")
 
     let double = fn(x: int) => x * 2
     let sign = if double(-1) < 0 { -1 } else { 1 }
-    print(f"{double(3)} {sign} {255:08x} {"ab":-4}|")
+    println(f"{double(3)} {sign} {255:08x} {"ab":-4}|")
 
     outer:
     for i in 0..10 {
@@ -121,7 +121,7 @@ fn main() {
         }
     }
     let (a, b) = (1, "one")
-    print(f"{a} {b}")
+    println(f"{a} {b}")
 }
 ```
 
@@ -199,8 +199,8 @@ The keywords are `fn let mut pub if else for while loop match return
 break continue select chan onexit onerror unsafe asm extern
 own ref weak discard or in as with where true false nil`, and `var` is
 reserved. These are keywords only where a declaration or clause expects
-them, and names elsewhere: `type struct enum interface import unit from
-link borrow default`.
+them, and names elsewhere: `type struct enum interface import unit
+const from link borrow`.
 
 Operators, highest first; one line binds equally and associates left:
 
@@ -308,23 +308,23 @@ fn main() {
     let s = "hello"
     let mut buf = ""
     append(&buf, s)  // & marks the mutable borrow at the call
-    print(f"{length(s)} {buf.len()}")
+    println(f"{length(s)} {buf.len()}")
 
     let kept = s.copy()  // the one explicit copy
     let n = consume(s)   // s is moved: using it now is an error
-    print(f"{n} {kept}")
+    println(f"{n} {kept}")
 
     let names = ["ada", "grace"]
-    print(first(names[..]))
+    println(first(names[..]))
 
     let a = ref mut Node{ value: 1, next: None }
     let b = a.copy()  // a second handle to the same node
     b.value = 2       // assigned through either handle
-    print(f"{a.value}")
+    println(f"{a.value}")
 
     let mut slot: Option[string] = Some("job")
     let job = slot.take()  // the value out, None left behind
-    print(f"{job or "none"} {slot.is_none()}")
+    println(f"{job or "none"} {slot.is_none()}")
 }
 ```
 
@@ -356,21 +356,21 @@ fn main() {
     xs.push(2)
     xs.sort(fn(a, b) { return a < b })
     let doubled = xs.map(fn(x) => x * 2)
-    print(f"{xs.len()} {xs[0]} {doubled[2]} {xs.get(9) or -1} {xs.contains(2)}")
+    println(f"{xs.len()} {xs[0]} {doubled[2]} {xs.get(9) or -1} {xs.contains(2)}")
 
     let fixed: [3]u8 = [1, 2, 3]  // an array: the length is in the type
     let view: []u8 = fixed[1..]   // a slice borrows part of it
-    print(f"{view.len()}")
+    println(f"{view.len()}")
 
     let mut ages = [string, int]{}
     ages["ada"] = 36  // insert or replace
     ages.insert("alan", 41)
     ages["ada"] += 1  // a key that is there is a place
-    print(f"{ages["ada"]} {ages.get("bob") or 0} {ages.contains("alan")}")
+    println(f"{ages["ada"]} {ages.get("bob") or 0} {ages.contains("alan")}")
     let mut keys = ages.keys()  // a map's order is not fixed: sort
     keys.sort(fn(a, b) { return a < b })
-    for k in keys { print(f"{k}={ages[k]}") }
-    for (k, v) in ages { if v > 40 { print(f"{k} is over 40") } }
+    for k in keys { println(f"{k}={ages[k]}") }
+    for (k, v) in ages { if v > 40 { println(f"{k} is over 40") } }
 
     let mut seen = [string]{}
     discard seen.insert("x")
@@ -378,10 +378,10 @@ fn main() {
     let mut sb = ""
     for w in strings.split("a,b,c", ",") { sb.push(w); sb.push(";") }
     let text = sb
-    print(f"{text} {text[0..1]} {text[0] == 'a'} {strings.join(keys, "+")}")
+    println(f"{text} {text[0..1]} {text[0] == 'a'} {strings.join(keys, "+")}")
 
     let odd: List[int] = collect(filter(range(0, 10), fn(x) => x % 2 == 1))
-    print(f"{odd.len()} {fold(odd.into_iter(), 0, fn(acc, x) => acc + x)}")
+    println(f"{odd.len()} {fold(odd.into_iter(), 0, fn(acc, x) => acc + x)}")
 }
 ```
 
@@ -449,16 +449,16 @@ fn read_config(path: string) -> Result[string, Error] {
 fn main() -> Result[(), Error] {
     let a = parse(" 42 ") or 0  // a fallback value
     let b = parse("x") or -1
-    print(f"{a} {b}")
+    println(f"{a} {b}")
     match parse("") {
-        Ok(n)  => print(f"{n}")
-        Err(e) => print(e.message())
+        Ok(n)  => println(f"{n}")
+        Err(e) => println(e.message())
     }
     let lines = strings.split("1,2,3", ",")
-    print(f"{total(lines)?}")
-    if let Err(e) = read_config("/nonexistent/app.conf") { print(e.message()) }
+    println(f"{total(lines)?}")
+    if let Err(e) = read_config("/nonexistent/app.conf") { println(e.message()) }
     discard parse("7")  // dropping a Result is said out loud
-    onexit print("deferred: runs at the end of the block")
+    onexit println("deferred: runs at the end of the block")
     return Ok
 }
 ```
@@ -513,18 +513,18 @@ fn main() -> Result[(), Error] {
     close(jobs)
     let mut sum = 0
     for _ in 0..4 { sum += <-results or 0 }  // a receive is an Option
-    print(f"sum {sum}")
+    println(f"sum {sum}")
 
     select {
-        v = <-results                       => print(f"late {v or 0}")
-        <-time.after(10 * time.millisecond) => print("timeout")
+        v = <-results                       => println(f"late {v or 0}")
+        <-time.after(10 * time.millisecond) => println("timeout")
     }
 
     with s = task.scope() {  // children end at the brace
         let a = s.start(fn() { return square(3) })
         let b = s.start(fn() { return square(4) })
         s.wait()?  // the first error, if any
-        print(f"{a.take() + b.take()}")
+        println(f"{a.take() + b.take()}")
     }
     return Ok
 }
@@ -558,8 +558,8 @@ timeout
 A package is imported by path, `import "encoding/json"`, and used by
 its last element, `json.parse`. `deox doc PKG` prints a package's
 documentation and `deox doc PKG NAME` one declaration; `deox doc std`
-lists the packages. Always in scope (the prelude): `print`, `eprint`,
-`panic`, `assert`, `replace`, `swap`, `close`, the collections, `Option`,
+lists the packages. Always in scope (the prelude): `println`, `print`,
+`eprintln`, `eprint`, `panic`, `assert`, `replace`, `swap`, `close`, the collections, `Option`,
 `Result`, `Error`, a `mut` string's pushes, and the iterator functions.
 
 Beyond what the signatures say: `m[k] = v` sets a key, `opt or default`
@@ -651,7 +651,7 @@ fn repeat(s: string, n: int) -> string  // s repeated n times.
 fn to_upper(s: string) -> string  // s in upper case.
 fn to_lower(s: string) -> string  // s in lower case, by unicode.to_lower when it is not all ASCII.
 fn parse_int(s: string) -> int?  // A decimal integer with an optional sign, or None.
-fn parse_float(s: string) -> f64?  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
+fn parse_float(s: string) -> float?  // A float in the usual syntax, including exponents, inf and nan; the whole string must be the number.
 fn runes(s: string) -> Runes  // An iterator over the runes of s, as decode_rune reads them: each invalid byte comes out as U+FFFD.
 fn rune_count(s: string) -> int  // The number of runes in s.
 fn pad_left(s: string, width: int, pad: string) -> string  // s padded on the left with pad to width runes.
@@ -783,14 +783,14 @@ fn (m: Mutex[T]) get[U](f: fn(mut T) -> U) -> U  // Like lock, returning what f 
 <!-- std math: sqrt pow abs floor ceil round fmin fmax imin imax clamp -->
 ```text
 package math
-fn sqrt[U: unit](x: f64[U**2]) -> f64[U]  // The square root of x; NaN for a negative x.
-fn pow(x: f64, y: f64) -> f64  // x raised to the power y.
-fn abs(x: f64) -> f64  // x without its sign.
-fn floor(x: f64) -> f64  // The largest whole number not above x: floor(-2.7) is -3.
-fn ceil(x: f64) -> f64  // The smallest whole number not below x: ceil(-2.7) is -2.
-fn round(x: f64) -> f64  // The whole number nearest x, halves away from zero: round(2.5) is 3 and round(-2.5) is -3.
-fn fmin(x: f64, y: f64) -> f64  // The smaller of x and y; when one is NaN, the other.
-fn fmax(x: f64, y: f64) -> f64  // The larger of x and y; when one is NaN, the other.
+fn sqrt[U: unit](x: float[U**2]) -> float[U]  // The square root of x; NaN for a negative x.
+fn pow(x: float, y: float) -> float  // x raised to the power y.
+fn abs(x: float) -> float  // x without its sign.
+fn floor(x: float) -> float  // The largest whole number not above x: floor(-2.7) is -3.
+fn ceil(x: float) -> float  // The smallest whole number not below x: ceil(-2.7) is -2.
+fn round(x: float) -> float  // The whole number nearest x, halves away from zero: round(2.5) is 3 and round(-2.5) is -3.
+fn fmin(x: float, y: float) -> float  // The smaller of x and y; when one is NaN, the other.
+fn fmax(x: float, y: float) -> float  // The larger of x and y; when one is NaN, the other.
 fn imin(a: int, b: int) -> int  // The smaller of a and b.
 fn imax(a: int, b: int) -> int  // The larger of a and b.
 fn clamp(n: int, lo: int, hi: int) -> int  // n held within lo..=hi.
@@ -833,8 +833,8 @@ pub fn words(text: string) -> Map[string, int] {
 ```
 
 ```text test=reference/code/wordfreq/count
-ok   counts_repeats (1ms)
-ok   empty_text (1ms)
+ok   counts_repeats (2ms)
+ok   empty_text (2ms)
 ok: 2 passed
 ```
 
@@ -875,7 +875,7 @@ From Go, `x := 1`: write `let x = 1`.
 ```dx fails=reference/code/mistakes/walrus.dx
 fn main() {
     x := 1
-    print(f"{x}")
+    println(f"{x}")
 }
 ```
 
@@ -889,7 +889,7 @@ reference/code/mistakes/walrus.dx:2:7: expected end of statement, found :=
 ```dx fails=reference/code/mistakes/var.dx
 fn main() {
     var x = 1
-    print(f"{x}")
+    println(f"{x}")
 }
 ```
 
@@ -904,7 +904,7 @@ reference/code/mistakes/var.dx:2:5: a mutable binding is declared with let mut, 
 fn main() {
     mut n = 0
     n += 1
-    print(f"{n}")
+    println(f"{n}")
 }
 ```
 
@@ -919,7 +919,7 @@ A binding that changes is declared `let mut`.
 fn main() {
     let n = 0
     n += 1
-    print(f"{n}")
+    println(f"{n}")
 }
 ```
 
@@ -933,7 +933,7 @@ Generics are written with square brackets: `List[int]`.
 ```dx fails=reference/code/mistakes/angle.dx
 fn main() {
     let xs = List < int > ()
-    print(f"{xs.len()}")
+    println(f"{xs.len()}")
 }
 ```
 
@@ -965,7 +965,7 @@ A closure is `fn(x: int) => x * 2`.
 ```dx fails=reference/code/mistakes/closure.dx
 fn main() {
     let f = |x: int| x * 2
-    print(f"{f(2)}")
+    println(f"{f(2)}")
 }
 ```
 
@@ -980,7 +980,7 @@ There is no `?:`: `if` is an expression, `if x > 2 { "big" } else { "small" }`.
 fn main() {
     let x = 3
     let s = x > 2 ? "big" : "small"
-    print(s)
+    println(s)
 }
 ```
 
@@ -993,7 +993,7 @@ There is no C-style `for`: `for i in 0..3`.
 
 ```dx fails=reference/code/mistakes/forc.dx
 fn main() {
-    for (let mut i = 0; i < 3; i += 1) { print(f"{i}") }
+    for (let mut i = 0; i < 3; i += 1) { println(f"{i}") }
 }
 ```
 
@@ -1004,7 +1004,7 @@ reference/code/mistakes/forc.dx:3:1: expected declaration, found }
 3 error(s)
 ```
 
-There is no `fmt`: `print(f"...")` and interpolation.
+There is no `fmt`: `println(f"...")` and interpolation.
 
 ```dx fails=reference/code/mistakes/println.dx
 fn main() => fmt.Println("hi")
@@ -1020,12 +1020,12 @@ There is no `unwrap()`: `m.get("a") or 0`, `?`, or `or panic("why")`.
 ```dx fails=reference/code/mistakes/unwrap.dx
 fn main() {
     let m = [string, int]{}
-    print(f"{m.get("a").unwrap()}")
+    println(f"{m.get("a").unwrap()}")
 }
 ```
 
 ```text error
-reference/code/mistakes/unwrap.dx:3:24: int? has no method unwrap
+reference/code/mistakes/unwrap.dx:3:26: int? has no method unwrap
 1 error(s)
 ```
 
@@ -1034,7 +1034,7 @@ There is no `nil` but for raw pointers: `None`.
 ```dx fails=reference/code/mistakes/nilopt.dx
 fn main() {
     let p: Option[int] = nil
-    print(f"{p or 0}")
+    println(f"{p or 0}")
 }
 ```
 
@@ -1050,12 +1050,12 @@ An index is an `int`: `xs[i as int]`, or declare `i: int`.
 fn main() {
     let xs = [1, 2, 3]
     let i: u32 = 1
-    print(f"{xs[i]}")
+    println(f"{xs[i]}")
 }
 ```
 
 ```text error
-reference/code/mistakes/intsize.dx:4:17: cannot use a value of type u32 as int in index
+reference/code/mistakes/intsize.dx:4:19: cannot use a value of type u32 as int in index
 1 error(s)
 ```
 
@@ -1067,7 +1067,7 @@ fn bump(n: mut int) => n += 1
 fn main() {
     let mut n = 0
     bump(n)
-    print(f"{n}")
+    println(f"{n}")
 }
 ```
 
@@ -1094,7 +1094,7 @@ reference/code/mistakes/dropped.dx:3:18: this Result is unused; propagate it wit
 ```dx fails=reference/code/mistakes/orprec.dx
 fn main() {
     let m = [string, int]{}
-    if m.get("a") or 0 == 3 { print("three") }
+    if m.get("a") or 0 == 3 { println("three") }
 }
 ```
 
@@ -1110,7 +1110,7 @@ A `Result` has no `is_err`: `if let Err(e) = half(4)`, or `match`.
 fn half(n: int) -> Result[int, Error] => Ok(n / 2)
 
 fn main() {
-    if half(4).is_err() { print("odd") }
+    if half(4).is_err() { println("odd") }
 }
 ```
 
@@ -1128,7 +1128,7 @@ fn Stack.new[T]() -> Stack[T] => Stack[T]{ items: [T][] }
 
 fn main() {
     let s = Stack.new[int]()
-    print(f"{s.items.len()}")
+    println(f"{s.items.len()}")
 }
 ```
 
@@ -1146,7 +1146,7 @@ import "time"
 fn main() {
     let n = 5
     let d = time.Duration(n) * time.millisecond
-    print(f"{d}")
+    println(f"{d}")
 }
 ```
 

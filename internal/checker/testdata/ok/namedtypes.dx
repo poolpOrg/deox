@@ -55,7 +55,7 @@ fn classify(p: Pair) -> string {
     }
 }
 
-fn make(n: int, s: string) -> Pair => (n, s.copy())
+fn make(n: int, s: string) -> Pair => (n, s)
 
 fn swap(q: Quad) -> Quad => [q[3], q[2], q[1], q[0]]
 
@@ -63,7 +63,7 @@ fn apply(f: Step, x: int) -> int => f(x)
 
 fn longest(names: Names) -> int {
     let mut best: int = 0
-    for n in names.copy() as List[string] {
+    for n in names as List[string] {
         if n.len() > best { best = n.len() }
     }
     return best
@@ -75,33 +75,33 @@ fn main() {
     let raw = (2, "two")
     let b = raw as Pair
     let c = (3, "three") as Pair
-    print(f"{first(a)} {first(b)} {first(c)} {a.describe()} {classify(a)} {classify(c)} {classify(make(0, "x"))}")
+    println(f"{first(a)} {first(b)} {first(c)} {a.describe()} {classify(a)} {classify(c)} {classify(make(0, "x"))}")
 
     // The way back is the same conversion, or taking it apart.
     let plain = b as (int, string)
     let (pn, ps) = plain
-    let (n, s) = c.copy()
-    print(f"{pn} {ps} {n} {s}")
+    let (n, s) = c
+    println(f"{pn} {ps} {n} {s}")
 
     let q: Quad = [1, 2, 3, 4]
     let arr: [4]u8 = [5, 6, 7, 8]
     let q2 = arr as Quad
     let back = swap(q2) as [4]u8
-    print(f"{q.total()} {q2.total()} {q[0]} {q[1..3].len()} {back[0]} {q == [1, 2, 3, 4] as Quad} {q == q2}")
+    println(f"{q.total()} {q2.total()} {q[0]} {q[1..3].len()} {back[0]} {q == [1, 2, 3, 4] as Quad} {q == q2}")
 
     let t: Text = "hi"
     let t2 = f"n{n}" as Text
     let on: Flag = true
-    print(f"{t.shout()} {t2 as string} {t == "hi"} {on as bool} {t.len()}")
+    println(f"{t.shout()} {t2 as string} {t == "hi"} {on as bool} {t.len()}")
 
     let mut names = [string][]
     names.push("ada")
     names.push("grace")
     let wrapped = names as Names
-    print(f"{longest(wrapped)}")
+    println(f"{longest(wrapped)}")
 
     let double: Step = fn(x) => x * 2
-    print(f"{apply(double, 21)} {apply(fn(x) => x + 1, 1)}")
+    println(f"{apply(double, 21)} {apply(fn(x) => x + 1, 1)}")
 
     // Inside other types, and as a map key.
     let h = Holder{ pair: (7, "seven"), quad: [9, 9, 9, 9], label: "held" }
@@ -115,22 +115,22 @@ fn main() {
     for slot in slots {
         match slot {
             Full(p) => {
-                seen.insert(p.copy(), first(p))
-                print(p.describe())
+                seen.insert(p, first(p))
+                println(p.describe())
             }
-            Empty   => print("empty")
+            Empty   => println("empty")
         }
     }
     let key: Pair = (5, "five")
-    print(f"{h.pair.describe()} {h.quad.total()} {h.label.shout()} {g[1].total()} {seen.get(key) or 0} {seen.len()}")
+    println(f"{h.pair.describe()} {h.quad.total()} {h.label.shout()} {g[1].total()} {seen.get(key) or 0} {seen.len()}")
     let (ek, ev) = e
-    print(f"{ek.shout()} {ev.describe()}")
+    println(f"{ek.shout()} {ev.describe()}")
     let opt: Option[Pair] = Some((8, "eight"))
-    if let Some((m, w)) = opt { print(f"{m} {w}") }
+    if let Some((m, w)) = opt { println(f"{m} {w}") }
     let x: Sized = "abc"
     let mut by_len = [Sized, int]{}
     by_len.insert("abc", 1)
-    print(f"{x == "xyz"} {x != "abcd"} {by_len.get("xyz") or 0} {by_len.get("wxyz") or 0}")
-    let copied = a.copy()
-    print(f"{copied == a} {copied != c}")
+    println(f"{x == "xyz"} {x != "abcd"} {by_len.get("xyz") or 0} {by_len.get("wxyz") or 0}")
+    let copied = a
+    println(f"{copied == a} {copied != c}")
 }

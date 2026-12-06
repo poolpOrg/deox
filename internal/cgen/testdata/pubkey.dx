@@ -396,7 +396,7 @@ fn main() {
     let input = match os.stdin().read_all() {
         Ok(text) => text
         Err(e)   => {
-            eprint(f"pubkey: {e.message()}")
+            eprintln(f"pubkey: {e.message()}")
             os.exit(1)
         }
     }
@@ -409,7 +409,7 @@ fn main() {
                 answers.push("\n")
             }
             Err(why) => {
-                eprint(f"pubkey: {why}")
+                eprintln(f"pubkey: {why}")
                 os.exit(1)
             }
         }
@@ -417,7 +417,7 @@ fn main() {
     match os.stdout().write(answers) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"pubkey: {e.message()}")
+            eprintln(f"pubkey: {e.message()}")
             os.exit(1)
         }
     }

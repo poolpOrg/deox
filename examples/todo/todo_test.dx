@@ -1,0 +1,138 @@
+// The to-do list without a page: messages go to update, and the state
+// and the HTML of the view are what they should be.
+
+import "strings"
+import "ui"
+
+// The state after the messages, from an empty list.
+fn after(msgs: List[Msg]) -> App {
+    let mut a = restore("", "")
+    for m in msgs { discard a.update(m) }
+    return a
+}
+
+fn add(title: string) -> List[Msg] => [Msg.Draft(text: title), Msg.Add]
+
+fn three() -> App {
+    let mut msgs = add("milk")
+    for m in add("bread") { msgs.push(m) }
+    for m in add("eggs") { msgs.push(m) }
+    return after(msgs)
+}
+
+fn titles(a: App) -> string {
+    let mut parts = [string][]
+    for t in a.todos {
+        let mark = if t.done { "x" } else { "-" }
+        parts.push(f"{mark}{t.title}")
+    }
+    return strings.join(parts, " ")
+}
+
+fn has(a: App, part: string) -> bool => strings.contains(ui.html(a.view()), part)
+
+@test fn an_empty_list_shows_only_its_field() {
+    let a = restore("", "")
+    assert(ui.html(a.view()) == "<main id=\"app\" class=\"todoapp\"><header class=\"header\"><h1>todos</h1>" + "<input class=\"new-todo\" id=\"new-todo\" placeholder=\"What needs to be done?\" value=\"\"></header></main>", ui.html(a.view()))
+}
+
+@test fn a_todo_is_added_trimmed_and_the_field_cleared() {
+    let a = after([Msg.Draft(text: "  milk  "), Msg.Add])
+    assert(titles(a) == "-milk" && a.draft == "", f"{titles(a)} with the draft {a.draft}")
+    // Nothing but spaces adds nothing.
+    let b = after([Msg.Draft(text: "   "), Msg.Add, Msg.Add])
+    assert(b.todos.len() == 0 && b.draft == "", titles(b))
+    assert(has(a, "<strong>1</strong> item left"), "one item")
+    assert(has(three(), "<strong>3</strong> items left"), "three items")
+}
+
+@test fn todos_are_ticked_one_by_one_and_all_at_once() {
+    let mut a = three()
+    discard a.update(Toggle(id: 1))
+    assert(titles(a) == "-milk xbread -eggs", titles(a))
+    assert(has(a, "<strong>2</strong> items left") && has(a, "<li class=\"completed\">"), "two left, one completed")
+    assert(has(a, "id=\"clear-completed\""), "something to clear")
+    // One is left: all become done. None is left: none is done.
+    discard a.update(ToggleAll)
+    assert(titles(a) == "xmilk xbread xeggs", titles(a))
+    assert(has(a, "id=\"toggle-all\" type=\"checkbox\" checked"), "the box for all is ticked")
+    discard a.update(ToggleAll)
+    assert(titles(a) == "-milk -bread -eggs", titles(a))
+    assert(!has(a, "id=\"clear-completed\""), "nothing to clear")
+}
+
+@test fn todos_are_removed_and_the_done_ones_cleared() {
+    let mut a = three()
+    discard a.update(Remove(id: 0))
+    assert(titles(a) == "-bread -eggs", titles(a))
+    discard a.update(Toggle(id: 2))
+    discard a.update(ClearCompleted)
+    assert(titles(a) == "-bread", titles(a))
+    discard a.update(Remove(id: 1))
+    // The last one gone, the list and the footer go too.
+    assert(!has(a, "class=\"main\"") && !has(a, "class=\"footer\""), ui.html(a.view()))
+}
+
+@test fn a_title_is_edited_kept_or_dropped() {
+    let mut a = three()
+    discard a.update(Edit(id: 1))
+    assert(a.editing == Some(1) && a.text == "bread", "the field starts with the title")
+    assert(has(a, "<li class=\"editing\">") && has(a, "<input class=\"edit\" id=\"edit-1\" value=\"bread\">"), ui.html(a.view()))
+    discard a.update(EditText(text: "  rye bread "))
+    discard a.update(Commit)
+    assert(titles(a) == "-milk -rye bread -eggs" && a.editing == None, titles(a))
+    // Leaving the field after Enter commits nothing twice.
+    discard a.update(Commit)
+    assert(titles(a) == "-milk -rye bread -eggs", titles(a))
+    // Escape drops the change.
+    discard a.update(Edit(id: 0))
+    discard a.update(EditText(text: "oat milk"))
+    discard a.update(Cancel)
+    assert(titles(a) == "-milk -rye bread -eggs" && a.editing == None, titles(a))
+    // An empty title removes the todo.
+    discard a.update(Edit(id: 2))
+    discard a.update(EditText(text: "  "))
+    discard a.update(Commit)
+    assert(titles(a) == "-milk -rye bread", titles(a))
+    // A todo that is not there is not edited.
+    discard a.update(Edit(id: 9))
+    assert(a.editing == None, "no such todo")
+}
+
+@test fn the_fragment_chooses_what_is_shown() {
+    let mut a = three()
+    discard a.update(Toggle(id: 1))
+    discard a.update(Route(fragment: "/active"))
+    assert(has(a, "milk") && !has(a, "bread") && has(a, "eggs"), "the active ones")
+    assert(has(a, "<a href=\"#/active\" class=\"selected\">Active</a>"), "Active is selected")
+    discard a.update(Route(fragment: "/completed"))
+    assert(!has(a, "milk") && has(a, "bread") && !has(a, "eggs"), "the completed one")
+    // The count is of all that are left, whatever is shown.
+    assert(has(a, "<strong>2</strong> items left"), "two left")
+    discard a.update(Route(fragment: "/"))
+    assert(has(a, "milk") && has(a, "bread") && has(a, "eggs"), "all")
+    discard a.update(Route(fragment: "/nowhere"))
+    assert(has(a, "<a href=\"#/\" class=\"selected\">All</a>"), "another fragment is All")
+}
+
+@test fn the_list_is_kept_and_read_back() {
+    let mut a = three()
+    discard a.update(Toggle(id: 1))
+    let kept = encode(a.todos)
+    assert(kept == " milk\nxbread\n eggs", kept)
+    let b = restore(kept, "/completed")
+    assert(titles(b) == "-milk xbread -eggs" && b.next == 3, titles(b))
+    assert(b.filter == Filter.Completed, "the filter of the address")
+    assert(encode(restore("", "").todos) == "", "nothing kept")
+    // A title keeps its own spaces and marks.
+    let c = restore("x x marks the spot\n   indented", "")
+    assert(titles(c) == "x x marks the spot -  indented", titles(c))
+}
+
+@test fn what_changes_the_list_asks_to_save_it() {
+    let mut a = three()
+    assert(a.update(Toggle(id: 0)).is_none() == false, "a tick is saved")
+    assert(a.update(Draft(text: "x")).is_none(), "typing is not")
+    assert(a.update(Route(fragment: "/active")).is_none(), "the address is not")
+    assert(a.update(Cancel).is_none(), "dropping an edit is not")
+}

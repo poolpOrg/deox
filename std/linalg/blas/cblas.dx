@@ -17,32 +17,32 @@ let trans: ffi.c_int = 112
 
 extern "c" fn cblas_dgemm(
     order: ffi.c_int, ta: ffi.c_int, tb: ffi.c_int, m: ffi.c_int, n: ffi.c_int, k: ffi.c_int,
-    alpha: f64, a: *f64, lda: ffi.c_int, b: *f64, ldb: ffi.c_int, beta: f64, c: *mut f64, ldc: ffi.c_int,
+    alpha: float, a: *float, lda: ffi.c_int, b: *float, ldb: ffi.c_int, beta: float, c: *mut float, ldc: ffi.c_int,
 )
 extern "c" fn cblas_sgemm(
     order: ffi.c_int, ta: ffi.c_int, tb: ffi.c_int, m: ffi.c_int, n: ffi.c_int, k: ffi.c_int,
     alpha: f32, a: *f32, lda: ffi.c_int, b: *f32, ldb: ffi.c_int, beta: f32, c: *mut f32, ldc: ffi.c_int,
 )
 extern "c" fn cblas_dgemv(
-    order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: f64, a: *f64, lda: ffi.c_int,
-    x: *f64, incx: ffi.c_int, beta: f64, y: *mut f64, incy: ffi.c_int,
+    order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: float, a: *float, lda: ffi.c_int,
+    x: *float, incx: ffi.c_int, beta: float, y: *mut float, incy: ffi.c_int,
 )
 extern "c" fn cblas_sgemv(
     order: ffi.c_int, ta: ffi.c_int, m: ffi.c_int, n: ffi.c_int, alpha: f32, a: *f32, lda: ffi.c_int,
     x: *f32, incx: ffi.c_int, beta: f32, y: *mut f32, incy: ffi.c_int,
 )
-extern "c" fn dgetrf_(m: *ffi.c_int, n: *ffi.c_int, a: *mut f64, lda: *ffi.c_int, ipiv: *mut ffi.c_int, info: *mut ffi.c_int)
+extern "c" fn dgetrf_(m: *ffi.c_int, n: *ffi.c_int, a: *mut float, lda: *ffi.c_int, ipiv: *mut ffi.c_int, info: *mut ffi.c_int)
 extern "c" fn dgetrs_(
-    tr: *ffi.c_char, n: *ffi.c_int, nrhs: *ffi.c_int, a: *f64, lda: *ffi.c_int, ipiv: *ffi.c_int,
-    b: *mut f64, ldb: *ffi.c_int, info: *mut ffi.c_int, tr_len: int,
+    tr: *ffi.c_char, n: *ffi.c_int, nrhs: *ffi.c_int, a: *float, lda: *ffi.c_int, ipiv: *ffi.c_int,
+    b: *mut float, ldb: *ffi.c_int, info: *mut ffi.c_int, tr_len: int,
 )
 extern "c" fn dsyev_(
-    jobz: *ffi.c_char, uplo: *ffi.c_char, n: *ffi.c_int, a: *mut f64, lda: *ffi.c_int, w: *mut f64,
-    work: *mut f64, lwork: *ffi.c_int, info: *mut ffi.c_int, jobz_len: int, uplo_len: int,
+    jobz: *ffi.c_char, uplo: *ffi.c_char, n: *ffi.c_int, a: *mut float, lda: *ffi.c_int, w: *mut float,
+    work: *mut float, lwork: *ffi.c_int, info: *mut ffi.c_int, jobz_len: int, uplo_len: int,
 )
 extern "c" fn dgeev_(
-    jobvl: *ffi.c_char, jobvr: *ffi.c_char,   n: *ffi.c_int,    a: *mut f64,    lda: *ffi.c_int,  wr: *mut f64,
-    wi: *mut f64,       vl: *mut f64,         ldvl: *ffi.c_int, vr: *mut f64,   ldvr: *ffi.c_int, work: *mut f64,
+    jobvl: *ffi.c_char, jobvr: *ffi.c_char,   n: *ffi.c_int,    a: *mut float,  lda: *ffi.c_int,  wr: *mut float,
+    wi: *mut float,     vl: *mut float,       ldvl: *ffi.c_int, vr: *mut float, ldvr: *ffi.c_int, work: *mut float,
     lwork: *ffi.c_int,  info: *mut ffi.c_int, jobvl_len: int,   jobvr_len: int,
 )
 
@@ -56,8 +56,8 @@ fn op(t: bool) -> ffi.c_int => if t { trans } else { no_trans }
 /// op(a) is m by k, op(b) k by n, c m by n, with the row strides lda,
 /// ldb and ldc.
 pub fn dgemm(
-    ta: bool, tb: bool, m: int, n: int, k: int, alpha: f64, a: mut []f64, lda: int, b: mut []f64, ldb: int,
-    beta: f64, c: mut []f64, ldc: int,
+    ta: bool, tb: bool, m: int, n: int, k: int, alpha: float, a: mut []float, lda: int, b: mut []float, ldb: int,
+    beta: float, c: mut []float, ldc: int,
 ) {
     if m == 0 || n == 0 { return }
     if k == 0 {
@@ -91,7 +91,7 @@ pub fn sgemm(
 }
 
 /// y = alpha op(a) x + beta y, a m by n row-major.
-pub fn dgemv(ta: bool, m: int, n: int, alpha: f64, a: mut []f64, x: mut []f64, beta: f64, y: mut []f64) {
+pub fn dgemv(ta: bool, m: int, n: int, alpha: float, a: mut []float, x: mut []float, beta: float, y: mut []float) {
     if y.len() == 0 { return }
     if m == 0 || n == 0 {
         for i in 0..y.len() { y[i] = beta * y[i] }
@@ -119,7 +119,7 @@ pub fn sgemv(ta: bool, m: int, n: int, alpha: f32, a: mut []f32, x: mut []f32, b
 /// dgetrs on the transpose, which is how Fortran reads a row-major a.
 /// a is overwritten with its factors. 0, or the 1-based pivot that is
 /// zero.
-pub fn dgesv(n: int, nrhs: int, a: mut []f64, b: mut []f64) -> int {
+pub fn dgesv(n: int, nrhs: int, a: mut []float, b: mut []float) -> int {
     if n == 0 { return 0 }
     let mut info: ffi.c_int = 0
     let mut piv = List[ffi.c_int].filled(n, 0)
@@ -130,7 +130,7 @@ pub fn dgesv(n: int, nrhs: int, a: mut []f64, b: mut []f64) -> int {
     if info != 0 || nrhs == 0 { return info as int }
     // b is n by nrhs row-major, which Fortran reads as its transpose:
     // solve one right-hand side at a time, from a column copied out.
-    let mut col = List[f64].filled(n, 0.0)
+    let mut col = List[float].filled(n, 0.0)
     let mut one: ffi.c_int = 1
     let mut ldb = n as ffi.c_int
     let mut t: ffi.c_char = 84
@@ -145,19 +145,19 @@ pub fn dgesv(n: int, nrhs: int, a: mut []f64, b: mut []f64) -> int {
 /// The eigenvalues of a symmetric n by n a, ascending, into w, and with
 /// vectors, the eigenvectors into a, row-major, the k-th in column k:
 /// LAPACK's dsyev. 0, or LAPACK's info.
-pub fn dsyev(vectors: bool, n: int, a: mut []f64, w: mut []f64) -> int {
+pub fn dsyev(vectors: bool, n: int, a: mut []float, w: mut []float) -> int {
     if n == 0 { return 0 }
     let mut info: ffi.c_int = 0
     let mut n_ = n as ffi.c_int
     let mut lda = n as ffi.c_int
     let mut jobz: ffi.c_char = if vectors { 86 } else { 78 }
     let mut uplo: ffi.c_char = 76
-    let mut query = List[f64].filled(1, 0.0)
+    let mut query = List[float].filled(1, 0.0)
     let mut lwork: ffi.c_int = -1
     unsafe { dsyev_(&jobz, &uplo, &n_, &a[0], &lda, &w[0], &query[0], &lwork, &info, 1, 1) }
     if info != 0 { return info as int }
     lwork = query[0] as ffi.c_int
-    let mut work = List[f64].filled(lwork as int, 0.0)
+    let mut work = List[float].filled(lwork as int, 0.0)
     // Symmetric, so the row-major a is the column-major a; the vectors
     // come back in Fortran's columns, which are this order's rows.
     unsafe { dsyev_(&jobz, &uplo, &n_, &a[0], &lda, &w[0], &work[0], &lwork, &info, 1, 1) }
@@ -179,7 +179,7 @@ pub fn dsyev(vectors: bool, n: int, a: mut []f64, w: mut []f64) -> int {
 /// and k + 1. LAPACK's dgeev on the transpose, whose left vectors are
 /// the conjugates of a's right ones. a is overwritten. 0, or LAPACK's
 /// info.
-pub fn dgeev(n: int, a: mut []f64, wr: mut []f64, wi: mut []f64, v: mut []f64) -> int {
+pub fn dgeev(n: int, a: mut []float, wr: mut []float, wi: mut []float, v: mut []float) -> int {
     if n == 0 { return 0 }
     let mut info: ffi.c_int = 0
     let mut n_ = n as ffi.c_int
@@ -188,14 +188,14 @@ pub fn dgeev(n: int, a: mut []f64, wr: mut []f64, wi: mut []f64, v: mut []f64) -
     let mut ldvr: ffi.c_int = 1
     let mut jl: ffi.c_char = 86
     let mut jr: ffi.c_char = 78
-    let mut vr = List[f64].filled(1, 0.0)
-    let mut query = List[f64].filled(1, 0.0)
+    let mut vr = List[float].filled(1, 0.0)
+    let mut query = List[float].filled(1, 0.0)
     let mut lwork: ffi.c_int = -1
-    let mut vl = List[f64].filled(n * n, 0.0)
+    let mut vl = List[float].filled(n * n, 0.0)
     unsafe { dgeev_(&jl, &jr, &n_, &a[0], &lda, &wr[0], &wi[0], &vl[0], &ldvl, &vr[0], &ldvr, &query[0], &lwork, &info, 1, 1) }
     if info != 0 { return info as int }
     lwork = query[0] as ffi.c_int
-    let mut work = List[f64].filled(lwork as int, 0.0)
+    let mut work = List[float].filled(lwork as int, 0.0)
     unsafe { dgeev_(&jl, &jr, &n_, &a[0], &lda, &wr[0], &wi[0], &vl[0], &ldvl, &vr[0], &ldvr, &work[0], &lwork, &info, 1, 1) }
     // vl is column-major: its column k, vl[k * n + i], is the left vector
     // k of a's transpose, and a's right vector is its conjugate. LAPACK

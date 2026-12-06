@@ -65,14 +65,14 @@ fn main() {
         println(f"{deep(n, 1, 2, 3, 4, 5, 0.5, 0.25):.2f}")
     } else if mode == "spawn" {
         let done = chan int()
-        let d = done.copy()
+        let d = done
         let g = task.group()
         g.start(fn() { d <- down(n) })
         println(f"{<-done or -1}")
     } else if mode == "big" {
         // A task that asks for 64 MiB.
         let done = chan int()
-        let d = done.copy()
+        let d = done
         let g = task.group()
         g.start(fn() { d <- runtime.with_stack_get(64 << 20, fn() => down(n)) })
         println(f"{<-done or -1}")
@@ -88,7 +88,7 @@ fn main() {
         // The task waits on a channel while it runs on the other stack,
         // and is resumed there, on whichever thread takes it.
         let work = chan int()
-        let w = work.copy()
+        let w = work
         // The task holds a copy of its group, so that main's is not the
         // last: the overflow's panic does not drop the group and join it.
         let g = task.group()
@@ -113,7 +113,7 @@ fn main() {
         for _ in 0..n { sum += round(64, 8000) }
         println(f"{sum} {warm} {mapped_pages()}")
     } else {
-        eprint("usage: stack main|args|spawn|big|small|borrow|park|mixed N")
+        eprintln("usage: stack main|args|spawn|big|small|borrow|park|mixed N")
         os.exit(2)
     }
 }

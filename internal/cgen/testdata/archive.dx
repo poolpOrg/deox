@@ -31,7 +31,7 @@ import "archive/zip"
 import "compress/zstd"
 
 fn fail(msg: string) -> never {
-    eprint(f"archive: {msg}")
+    eprintln(f"archive: {msg}")
     return os.exit(1)
 }
 

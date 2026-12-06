@@ -3,5 +3,5 @@ import "time"
 fn main() {
     let n = 5
     let d = time.Duration(n) * time.millisecond
-    print(f"{d}")
+    println(f"{d}")
 }

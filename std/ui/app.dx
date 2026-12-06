@@ -40,10 +40,10 @@ enum Op[M] {
     Nothing
     // What f returns is sent, f running as a task that may wait.
     Task(f: fn() -> M)
-    // What f returns for arg is sent.
-    TaskFor(arg: string, f: fn(string) -> M)
     // m is sent after ms milliseconds.
     After(ms: int, m: M)
+    // What f returns is sent each time the window has the event.
+    Window(event: string, f: fn() -> M)
     Batch(cmds: List[Cmd[M]])
     // The loop ends, once what has changed is shown.
     Stop
@@ -51,8 +51,8 @@ enum Op[M] {
 
 /// What an update asks the runtime to do besides changing the state:
 /// nothing, something that waits and sends a message when it is done,
-/// several of these, or to stop. It is made by none, task, task_for,
-/// after, batch and stop.
+/// several of these, the window's events to hear, or to stop. It is made
+/// by none, task, after, on_window, batch and stop.
 pub struct Cmd[M] {
     op: Op[M]
 }
@@ -61,21 +61,28 @@ pub struct Cmd[M] {
 @noblock pub fn none[M]() -> Cmd[M] => Cmd[M]{ op: Op.Nothing }
 
 /// Runs f as a task of the component's, which may wait as update may
-/// not (a request, a file), and sends the message it returns. In an
-/// update f is a function by its name, ui.task(load): a closure
-/// written there that waits is refused, since update is @noblock and a
-/// closure's body counts as its function's.
+/// not (a request, a file), and sends the message it returns.
+///
+/// In an update f is written where it is passed, a closure that takes
+/// what it needs of the state with it:
+///
+///     Load => return ui.task(fn() => Loaded(text: fetch(url)))
+///
+/// update is @noblock and the closure waits, which is allowed because
+/// it is handed over, not called: a closure written as the argument of
+/// a parameter that keeps it is not counted against the function that
+/// wrote it (docs/effects.md). One bound to a name first is.
 @noblock pub fn task[M](f: own fn() -> M) -> Cmd[M] => Cmd[M]{ op: Op.Task(f: f) }
-
-/// Runs f on arg as task runs a function, for a task that needs
-/// something of the state: an address to fetch, an id, a text to save.
-/// f is a function by its name, as for task.
-@noblock pub fn task_for[M](arg: string, f: own fn(string) -> M) -> Cmd[M] {
-    return Cmd[M]{ op: Op.TaskFor(arg: arg, f: f) }
-}
 
 /// Sends m after ms milliseconds.
 @noblock pub fn after[M](ms: int, m: own M) -> Cmd[M] => Cmd[M]{ op: Op.After(ms: ms, m: m) }
+
+/// From now on, sends what f returns each time the page's window has
+/// the event named: "hashchange" when the address's fragment changes,
+/// "resize", "online". f reads what it needs of the page then.
+@noblock pub fn on_window[M](event: string, f: own fn() -> M) -> Cmd[M] {
+    return Cmd[M]{ op: Op.Window(event: event, f: f) }
+}
 
 /// Every command of cmds.
 @noblock pub fn batch[M](cmds: own List[Cmd[M]]) -> Cmd[M] => Cmd[M]{ op: Op.Batch(cmds: cmds) }
@@ -83,6 +90,22 @@ pub struct Cmd[M] {
 /// Ends the component: run shows what has changed and returns the
 /// state.
 @noblock pub fn stop[M]() -> Cmd[M] => Cmd[M]{ op: Op.Stop }
+
+/// Whether the command asks for nothing: what a test of an update
+/// checks of a message that should start nothing.
+pub fn (c: Cmd[M]) is_none() -> bool {
+    return match c.op {
+        Nothing     => true
+        Batch(cmds) => {
+            let mut nothing = true
+            for i in 0..cmds.len() {
+                if !cmds[i].is_none() { nothing = false }
+            }
+            nothing
+        }
+        _           => false
+    }
+}
 
 // The messages the handlers of event send in the node at path and in
 // the elements above it, the deepest first, as the event rises through

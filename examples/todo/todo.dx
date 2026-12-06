@@ -1,0 +1,284 @@
+// todo: the to-do list every front-end framework is shown with
+// (TodoMVC), as a component of std/ui (docs/components.md).
+//
+//   deox web -o site examples/todo
+//   python3 -m http.server -d site
+//
+// and opened at http://localhost:8000/. It adds, edits (double-click a
+// title; Enter keeps the change, Escape drops it), ticks, ticks all,
+// removes, clears what is done, shows all, the active or the completed
+// ones by the address's fragment (#/, #/active, #/completed), and
+// keeps the list in the page's localStorage.
+//
+// This file is the component: its state, its messages, its update and
+// its view. Nothing in it touches a page, so todo_test.dx tests it with
+// deox test. What does touch one is in page_wasi.dx: saving, the focus
+// of the field being edited, and the address.
+
+import "strings"
+import "ui"
+
+struct Todo {
+    id: int
+    title: string
+    done: bool
+}
+
+enum Filter {
+    All
+    Active
+    Completed
+}
+
+struct App {
+    todos: List[Todo]
+    next: int
+    // What is being typed for a new one.
+    draft: string
+    // The one being edited, and its text so far.
+    editing: Option[int]
+    text: string
+    filter: Filter
+}
+
+enum Msg {
+    Draft(text: string)
+    Add
+    Toggle(id: int)
+    ToggleAll
+    Remove(id: int)
+    ClearCompleted
+    Edit(id: int)
+    EditText(text: string)
+    Commit
+    Cancel
+    // The address's fragment changed: what follows its #.
+    Route(fragment: string)
+    // A command is done: the list is saved, the field has the focus.
+    Saved
+    Focused
+    Quit
+}
+
+fn filter_of(fragment: string) -> Filter {
+    if fragment == "/active" { return Filter.Active }
+    if fragment == "/completed" { return Filter.Completed }
+    return Filter.All
+}
+
+// The list as it is kept: a line a todo, x or a space for done or not,
+// then its title.
+fn encode(todos: List[Todo]) -> string {
+    let mut lines = [string][]
+    for t in todos {
+        let mark = if t.done { "x" } else { " " }
+        lines.push(f"{mark}{t.title}")
+    }
+    return strings.join(lines, "\n")
+}
+
+// The state with the list that was kept, and the filter of fragment.
+fn restore(saved: string, fragment: string) -> App {
+    let mut a = App{ todos: [], next: 0, draft: "", editing: None, text: "", filter: filter_of(fragment) }
+    if saved == "" { return a }
+    for line in strings.split(saved, "\n") {
+        if line.len() < 2 { continue }
+        a.todos.push(Todo{ id: a.next, title: line[1..], done: line[0] == 'x' as u8 })
+        a.next += 1
+    }
+    return a
+}
+
+fn (a: App) left() -> int {
+    let mut n = 0
+    for t in a.todos {
+        if !t.done { n += 1 }
+    }
+    return n
+}
+
+fn (a: mut App) remove(id: int) {
+    for i in 0..a.todos.len() {
+        if a.todos[i].id == id {
+            discard a.todos.remove(i)
+            return
+        }
+    }
+}
+
+// The list changed: it is saved, which is the page's to do and so is a
+// command, a closure that takes the list's text with it.
+@noblock
+fn (a: App) save() -> ui.Cmd[Msg] {
+    let text = encode(a.todos)
+    return ui.task(fn() => save(text))
+}
+
+@noblock
+fn (a: mut App) update(m: Msg) -> ui.Cmd[Msg] {
+    match m {
+        Draft(text)     => a.draft = text
+        Add             => {
+            let title = strings.trim_space(a.draft)
+            a.draft = ""
+            if title == "" { return ui.none() }
+            a.todos.push(Todo{ id: a.next, title: title, done: false })
+            a.next += 1
+            return a.save()
+        }
+        Toggle(id)      => {
+            for i in 0..a.todos.len() {
+                if a.todos[i].id == id { a.todos[i].done = !a.todos[i].done }
+            }
+            return a.save()
+        }
+        ToggleAll       => {
+            // All done when one was left, none done when none was.
+            let done = a.left() > 0
+            for i in 0..a.todos.len() { a.todos[i].done = done }
+            return a.save()
+        }
+        Remove(id)      => {
+            a.remove(id)
+            return a.save()
+        }
+        ClearCompleted  => {
+            let mut kept = [Todo][]
+            for t in a.todos {
+                if !t.done { kept.push(t) }
+            }
+            a.todos = kept
+            return a.save()
+        }
+        Edit(id)        => {
+            for t in a.todos {
+                if t.id == id {
+                    a.editing = Some(id)
+                    a.text = t.title
+                    // The field is made by the next render: the focus
+                    // goes to it after, by a command.
+                    return ui.task(fn() => focus(f"edit-{id}"))
+                }
+            }
+        }
+        EditText(text)  => a.text = text
+        Commit          => {
+            // Enter, or the field left: an empty title removes the
+            // todo.
+            let id = a.editing or return ui.none()
+            a.editing = None
+            let title = strings.trim_space(a.text)
+            if title == "" {
+                a.remove(id)
+                return a.save()
+            }
+            for i in 0..a.todos.len() {
+                if a.todos[i].id == id { a.todos[i].title = title }
+            }
+            return a.save()
+        }
+        Cancel          => a.editing = None
+        Route(fragment) => a.filter = filter_of(fragment)
+        Saved           => { }
+        Focused         => { }
+        Quit            => return ui.stop()
+    }
+    return ui.none()
+}
+
+fn (a: App) shows(t: Todo) -> bool {
+    return match a.filter {
+        All       => true
+        Active    => !t.done
+        Completed => t.done
+    }
+}
+
+fn (a: App) row(t: Todo) -> ui.Node[Msg] {
+    let id = t.id
+    let editing = a.editing == Some(id)
+    let mut parts = [ui.Node[Msg]][]
+    parts.push(ui.div([ui.class("view")], [
+        ui.input([
+            ui.class("toggle"),
+            ui.id(f"toggle-{id}"),
+            ui.input_type("checkbox"),
+            ui.checked(t.done),
+            ui.on_change(Toggle(id: id)),
+        ]),
+        ui.label([ui.id(f"title-{id}"), ui.on("dblclick", Edit(id: id))], [ui.text(t.title)]),
+        ui.button([ui.class("destroy"), ui.id(f"destroy-{id}"), ui.on_click(Remove(id: id))], []),
+    ]))
+    if editing {
+        parts.push(ui.input([
+            ui.class("edit"),
+            ui.id(f"edit-{id}"),
+            ui.value(a.text),
+            ui.on_input(fn(s) => EditText(text: s)),
+            ui.on_enter(Commit),
+            ui.on_key("Escape", Cancel),
+            ui.on("blur", Commit),
+        ]))
+    }
+    return ui.keyed(id, ui.li([ui.class_if("completed", t.done), ui.class_if("editing", editing)], parts))
+}
+
+fn link(a: App, f: Filter, href: string, label: string) -> ui.Node[Msg] {
+    return ui.li([], [
+        ui.a([ui.href(href), ui.class_if("selected", a.filter == f)], [ui.text(label)]),
+    ])
+}
+
+fn (a: App) view() -> ui.Node[Msg] {
+    let mut parts = [ui.Node[Msg]][]
+    parts.push(ui.header([ui.class("header")], [
+        ui.h1([], [ui.text("todos")]),
+        ui.input([
+            ui.class("new-todo"),
+            ui.id("new-todo"),
+            ui.placeholder("What needs to be done?"),
+            ui.value(a.draft),
+            ui.on_input(fn(s) => Draft(text: s)),
+            ui.on_enter(Add),
+        ]),
+    ]))
+    // With no todo, the list and the footer are not there at all.
+    if a.todos.len() > 0 {
+        let mut rows = [ui.Node[Msg]][]
+        for t in a.todos {
+            if a.shows(t) { rows.push(a.row(t)) }
+        }
+        let left = a.left()
+        parts.push(ui.section([ui.class("main")], [
+            ui.input([
+                ui.class("toggle-all"),
+                ui.id("toggle-all"),
+                ui.input_type("checkbox"),
+                ui.checked(left == 0),
+                ui.on_change(ToggleAll),
+            ]),
+            ui.label([ui.label_for("toggle-all")], [ui.text("Mark all as complete")]),
+            ui.ul([ui.class("todo-list"), ui.id("todo-list")], rows),
+        ]))
+        let mut foot = [ui.Node[Msg]][]
+        let items = if left == 1 { "item" } else { "items" }
+        foot.push(ui.span([ui.class("todo-count"), ui.id("todo-count")], [
+            ui.strong([], [ui.text(f"{left}")]),
+            ui.text(f" {items} left"),
+        ]))
+        foot.push(ui.ul([ui.class("filters")], [
+            link(a, Filter.All, "#/", "All"),
+            link(a, Filter.Active, "#/active", "Active"),
+            link(a, Filter.Completed, "#/completed", "Completed"),
+        ]))
+        if left < a.todos.len() {
+            foot.push(ui.button([
+                ui.class("clear-completed"),
+                ui.id("clear-completed"),
+                ui.on_click(ClearCompleted),
+            ], [ui.text("Clear completed")]))
+        }
+        parts.push(ui.footer([ui.class("footer")], foot))
+    }
+    return ui.el("main", [ui.id("app"), ui.class("todoapp")], parts)
+}

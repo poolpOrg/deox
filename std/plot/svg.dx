@@ -17,21 +17,21 @@ let grid = "#e6e6e6"
 
 // An axis as drawn: its range, its scale, its ticks and their labels.
 struct Axis {
-    lo: f64
-    hi: f64
+    lo: float
+    hi: float
     log: bool
-    ticks: List[f64]
+    ticks: List[float]
     labels: List[string]
 }
 
 // Where v falls on the axis, 0 at lo and 1 at hi.
-fn (a: Axis) frac(v: f64) -> f64 {
+fn (a: Axis) frac(v: float) -> float {
     if a.log { return (math.log10(v) - math.log10(a.lo)) / (math.log10(a.hi) - math.log10(a.lo)) }
     return (v - a.lo) / (a.hi - a.lo)
 }
 
 // x with at most two decimals, digit by digit.
-fn num(x: f64) -> string {
+fn num(x: float) -> string {
     let t = trimmed(fixed(x, 2))
     // fixed writes U+2212 for a label; a coordinate takes ASCII.
     if strings.starts_with(t, "\u{2212}") { return f"-{t[3..t.len()]}" }
@@ -55,12 +55,12 @@ fn esc(s: string) -> string {
 // The least and greatest of what the series put on an axis, and
 // whether there was any.
 struct Span {
-    lo: f64
-    hi: f64
+    lo: float
+    hi: float
     any: bool
 }
 
-fn (s: mut Span) add(v: f64) {
+fn (s: mut Span) add(v: float) {
     if !finite(v) { return }
     if !s.any {
         s.lo = v
@@ -79,7 +79,7 @@ fn series_name(c: Chart, i: int) -> string {
 }
 
 // The first value at or below zero of xs, as an index.
-fn first_nonpositive(xs: List[f64]) -> int? {
+fn first_nonpositive(xs: List[float]) -> int? {
     for i in 0..xs.len() {
         let v = xs[i]
         if !math.is_nan(v) && v <= 0.0 { return Some(i) }
@@ -94,12 +94,12 @@ fn padded(s: Span) -> Span {
 
 // The axis over span: ticks from the data, extended to them, or from
 // the range given.
-fn make_axis(span: Span, log: bool, limits: (f64, f64)?) -> Axis {
+fn make_axis(span: Span, log: bool, limits: (float, float)?) -> Axis {
     match limits {
         Some((lo, hi)) => {
             if log {
                 let t = log_ticks(lo, hi)
-                let mut kept = [f64][]
+                let mut kept = [float][]
                 for v in t.values { if v >= lo * (1.0 - 1e-9) && v <= hi * (1.0 + 1e-9) { kept.push(v) } }
                 let labels = log_labels(Ticks{ values: kept, step: 0.0 })
                 return Axis{ lo: lo, hi: hi, log: true, ticks: kept, labels: labels }
@@ -219,13 +219,13 @@ fn render(c: Chart) -> string! {
         if !c.ylog { ys = padded(ys) }
     }
     let ya = make_axis(ys, c.ylog, c.ylimits)
-    let mut xa = Axis{ lo: 0.0, hi: 1.0, log: false, ticks: [f64][], labels: [string][] }
+    let mut xa = Axis{ lo: 0.0, hi: 1.0, log: false, ticks: [float][], labels: [string][] }
     if !categories { xa = make_axis(xs, c.xlog, c.xlimits) }
     let xlabels = if categories { c.series[0].names.copy() } else { xa.labels.copy() }
 
     // The margins: the title, the labels of the axes and of the ticks.
-    let wf = c.w as f64
-    let hf = c.h as f64
+    let wf = c.w as float
+    let hf = c.h as float
     let top = if c.heading != "" { pad + title_px + 10.0 } else { pad + 6.0 }
     let mut ywidest = 0.0
     for l in ya.labels { ywidest = math.fmax(ywidest, text_width(l, tick_px)) }
@@ -237,10 +237,10 @@ fn render(c: Chart) -> string! {
     let pw = x1 - x0
 
     // Where each x label goes, and whether they must turn to fit.
-    let mut xpos = [f64][]
+    let mut xpos = [float][]
     if categories {
-        let band = pw / xlabels.len() as f64
-        for k in 0..xlabels.len() { xpos.push(x0 + band * (k as f64 + 0.5)) }
+        let band = pw / xlabels.len() as float
+        for k in 0..xlabels.len() { xpos.push(x0 + band * (k as float + 0.5)) }
     } else {
         for v in xa.ticks { xpos.push(x0 + xa.frac(v) * pw) }
     }
@@ -286,8 +286,8 @@ fn render(c: Chart) -> string! {
     for s in c.series { if s.kind == Kind.Histogram { hists += 1 } }
     let mut bar_index: int = 0
     let m = if categories { c.series[0].names.len() } else { 0 }
-    let mut ups = [f64][]
-    let mut downs = [f64][]
+    let mut ups = [float][]
+    let mut downs = [float][]
     for _ in 0..m {
         ups.push(0.0)
         downs.push(0.0)
@@ -311,9 +311,9 @@ fn render(c: Chart) -> string! {
                 sb.push("</g>\n")
             }
             Bar       => {
-                let band = pw / m as f64
+                let band = pw / m as float
                 let inner = band * 0.8
-                let bw = if c.piled { inner } else { inner / bars as f64 }
+                let bw = if c.piled { inner } else { inner / bars as float }
                 sb.push(f"<g fill=\"{color}\">\n")
                 for k in 0..m {
                     let v = s.ys[k]
@@ -328,7 +328,7 @@ fn render(c: Chart) -> string! {
                             downs[k] = from + v
                         }
                     }
-                    let x = x0 + band * k as f64 + band * 0.1 + (if c.piled { 0.0 } else { bw * bar_index as f64 })
+                    let x = x0 + band * k as float + band * 0.1 + (if c.piled { 0.0 } else { bw * bar_index as float })
                     let ya_from = y1 - ya.frac(from) * ph
                     let ya_to = y1 - ya.frac(from + v) * ph
                     let ytop = math.fmin(ya_from, ya_to)
@@ -387,7 +387,7 @@ fn render(c: Chart) -> string! {
     return Ok(sb)
 }
 
-fn draw_line(sb: mut string, s: Series, color: string, xa: Axis, ya: Axis, x0: f64, y1: f64, pw: f64, ph: f64) {
+fn draw_line(sb: mut string, s: Series, color: string, xa: Axis, ya: Axis, x0: float, y1: float, pw: float, ph: float) {
     let mut d = ""
     let mut pen = false
     for k in 0..s.xs.len() {
@@ -408,7 +408,7 @@ fn draw_line(sb: mut string, s: Series, color: string, xa: Axis, ya: Axis, x0: f
     sb.push(f"<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"1.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n")
 }
 
-fn draw_scatter(sb: mut string, s: Series, color: string, xa: Axis, ya: Axis, x0: f64, y1: f64, pw: f64, ph: f64) {
+fn draw_scatter(sb: mut string, s: Series, color: string, xa: Axis, ya: Axis, x0: float, y1: float, pw: float, ph: float) {
     if s.shape == Marker.Cross {
         sb.push(f"<g stroke=\"{color}\" stroke-width=\"1.5\" fill=\"none\">\n")
     } else {
@@ -426,7 +426,7 @@ fn draw_scatter(sb: mut string, s: Series, color: string, xa: Axis, ya: Axis, x0
     sb.push("</g>\n")
 }
 
-fn marker_svg(m: Marker, x: f64, y: f64, r: f64) -> string {
+fn marker_svg(m: Marker, x: float, y: float, r: float) -> string {
     return match m {
         Circle   => f"<circle cx=\"{num(x)}\" cy=\"{num(y)}\" r=\"{num(r)}\"/>\n"
         Square   => f"<rect x=\"{num(x - r)}\" y=\"{num(y - r)}\" width=\"{num(2.0 * r)}\" height=\"{num(2.0 * r)}\"/>\n"
@@ -437,7 +437,7 @@ fn marker_svg(m: Marker, x: f64, y: f64, r: f64) -> string {
 
 // The legend, at the top right of the plot area: drawn when there are
 // two series or more and one of them at least has a name.
-fn draw_legend(sb: mut string, c: Chart, x1: f64, y0: f64) {
+fn draw_legend(sb: mut string, c: Chart, x1: float, y0: float) {
     if c.series.len() < 2 { return }
     let mut rows = [int][]
     let mut widest = 0.0
@@ -449,7 +449,7 @@ fn draw_legend(sb: mut string, c: Chart, x1: f64, y0: f64) {
     }
     if rows.len() == 0 { return }
     let w = 8.0 + 18.0 + 6.0 + widest + 8.0
-    let h = 6.0 + 16.0 * rows.len() as f64 + 2.0
+    let h = 6.0 + 16.0 * rows.len() as float + 2.0
     let lx = x1 - 8.0 - w
     let ly = y0 + 8.0
     sb.push(f"<g font-size=\"{num(tick_px)}\">\n")
@@ -458,7 +458,7 @@ fn draw_legend(sb: mut string, c: Chart, x1: f64, y0: f64) {
         let i = rows[r]
         let s = c.series[i]
         let color = s.color_at(i)
-        let cy = ly + 6.0 + 16.0 * r as f64 + 8.0
+        let cy = ly + 6.0 + 16.0 * r as float + 8.0
         let sx = lx + 8.0
         match s.kind {
             Line      => sb.push(f"<line x1=\"{num(sx)}\" y1=\"{num(cy)}\" x2=\"{num(sx + 18.0)}\" y2=\"{num(cy)}\" stroke=\"{color}\" stroke-width=\"1.5\"/>\n")

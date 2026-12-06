@@ -3,5 +3,5 @@ fn bump(n: mut int) => n += 1
 fn main() {
     let mut n = 0
     bump(n)
-    print(f"{n}")
+    println(f"{n}")
 }

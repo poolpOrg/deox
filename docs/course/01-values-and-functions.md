@@ -17,9 +17,9 @@ fn seconds_in(hours: int) -> int => hours * 60 * 60
 
 fn main() {
     let name = "Ada"
-    print(greeting(name))
+    println(greeting(name))
     let hours = 2
-    print(f"{hours} hours is {seconds_in(hours)} seconds")
+    println(f"{hours} hours is {seconds_in(hours)} seconds")
 }
 ```
 
@@ -31,7 +31,7 @@ fn main() {
 - `return` ends the function and hands back its value.
 - `f"..."` is a string with values put in it: whatever is between the
   braces is computed and written in its place.
-- `print` writes a line to the screen.
+- `println` writes a line to the screen.
 
 Built and run, it prints:
 

@@ -66,16 +66,16 @@ fn main() {
     let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
     let b = Simd[f32, 4].splat(0.5)
     let c = a * b + a
-    print(f"{c}, lane 2 is {c[2]}")
+    println(f"{c}, lane 2 is {c[2]}")
     let lo = Simd[f32, 4].splat(2.0)
-    print(f"clamped: {c.lt(lo).choose(lo, c)}")
+    println(f"clamped: {c.lt(lo).choose(lo, c)}")
     let mut xs = [f32][]
     let mut ys = [f32][]
     for k in 0..20 {
         xs.push(k as f32)
         ys.push(2.0)
     }
-    print(f"dot: {dot(xs[..], ys[..])}")
+    println(f"dot: {dot(xs[..], ys[..])}")
 }
 ```
 
@@ -92,12 +92,12 @@ A vector multiplied by a plain number:
 ```dx fails=code/simd_scalar.dx
 fn main() {
     let v: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
-    print(f"{v * 2.0}")
+    println(f"{v * 2.0}")
 }
 ```
 
 ```text error
-code/simd_scalar.dx:3:16: cannot apply * to Simd[f32, 4] and untyped float; both operands of * have one type: write v * Simd[f32, 4].splat(k); see docs/chapters/simd.md
+code/simd_scalar.dx:3:18: cannot apply * to Simd[f32, 4] and untyped float; both operands of * have one type: write v * Simd[f32, 4].splat(k); see docs/chapters/simd.md
 1 error(s)
 ```
 
@@ -108,7 +108,7 @@ fn main() {
     let a: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
     let b = Simd[f32, 4].splat(2.5)
     if a < b {
-        print("less")
+        println("less")
     }
 }
 ```
@@ -123,7 +123,7 @@ A number of lanes that is not a power of two:
 ```dx fails=code/simd_width.dx
 fn main() {
     let v: Simd[f32, 3] = [1.0, 2.0, 3.0]
-    print(f"{v}")
+    println(f"{v}")
 }
 ```
 

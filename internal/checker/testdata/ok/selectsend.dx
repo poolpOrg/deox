@@ -33,20 +33,20 @@ fn main() {
 
     // Room in the buffer: the token is sent, and lives on in the channel.
     let a = offer(out, stop, Token{ id: 1, drops: drops.copy() })
-    print(f"sent {a}, dropped {drops.load()}")
+    println(f"sent {a}, dropped {drops.load()}")
 
     // The buffer is full and stop is closed: the second token is not sent.
     close(stop)
     let b = offer(out, stop, Token{ id: 2, drops: drops.copy() })
-    print(f"sent {b}, dropped {drops.load()}")
+    println(f"sent {b}, dropped {drops.load()}")
 
     // The same with a default case.
     let c = try_send(out, Token{ id: 3, drops: drops.copy() })
-    print(f"sent {c}, dropped {drops.load()}")
+    println(f"sent {c}, dropped {drops.load()}")
 
     // The one that was sent is dropped by whoever receives it.
     if let Some(t) = <-out {
-        print(f"received {t.id}, dropped {drops.load()}")
+        println(f"received {t.id}, dropped {drops.load()}")
     }
-    print(f"in the end {drops.load()}")
+    println(f"in the end {drops.load()}")
 }

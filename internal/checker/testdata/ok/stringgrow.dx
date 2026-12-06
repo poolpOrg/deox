@@ -18,25 +18,25 @@ fn fits(out: mut string, b: u8) {
 
 fn main() {
     let lit = "ab"
-    let mut s = lit.copy()
+    let mut s = lit
     s += "cd"
-    let keep = s.copy()
+    let keep = s
     s.push(f"[{s.len()}]")
     s.push(f"{1 + 1}")
-    print(f"{lit} {keep} {s}")
-    let mut l = Log{ lines: "".copy() }
+    println(f"{lit} {keep} {s}")
+    let mut l = Log{ lines: "" }
     note(&l.lines, "one")
     note(&l.lines, "two")
     l.lines += "!"
-    print(l.lines)
+    println(l.lines)
     let mut w = string.with_capacity(2)
     for i in 0..30 as int { w.push_byte(u8.truncate(97 + i % 26)) }
-    let piece = w[25..].copy()
+    let piece = w[25..]
     w.remove_front(20)
     w.truncate(3)
     w += piece
     fits(&w, 0)
-    print(f"{w.len()} {piece}")
+    println(f"{w.len()} {piece}")
     // The strings of an empty array literal are empty, and grow.
     let mut a = [3]string{}
     a[1] += "x"
@@ -45,5 +45,5 @@ fn main() {
     grid[1][0] += "g"
     let mut pairs = [2](string, int){}
     pairs[0].0 += "p"
-    print(f"[{a[0]}][{a[1]}][{a[2]}] [{grid[0][1]}][{grid[1][0]}] [{pairs[0].0}{pairs[1].0}{pairs[1].1}]")
+    println(f"[{a[0]}][{a[1]}][{a[2]}] [{grid[0][1]}][{grid[1][0]}] [{pairs[0].0}{pairs[1].0}{pairs[1].1}]")
 }

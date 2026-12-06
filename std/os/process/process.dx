@@ -4,7 +4,7 @@
 // failure in any stage is an Error.
 //
 //   let out = process.run("git", args)?
-//   if out.status != 0 { eprint(out.stderr) }
+//   if out.status != 0 { eprintln(out.stderr) }
 //   let mut child = process.start("cat", [string][])?
 //   let head = process.pipeline(stages).output()?
 

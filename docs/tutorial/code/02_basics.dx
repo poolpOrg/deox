@@ -14,17 +14,17 @@ fn divmod(a: int, b: int) -> (int, int) => (a / b, a % b)
 
 fn shout(text: string) {
     calls += 1
-    print(f"{text}!")
+    println(f"{text}!")
 }
 
 fn main() {
     let x = 40     // let: bound once
     let mut y = 1  // let mut: may be assigned again
     y = y + 1
-    print(f"{greeting}: {add(x, y)}")
+    println(f"{greeting}: {add(x, y)}")
 
     let (q, r) = divmod(17, 5)
-    print(f"17 = 5 * {q} + {r}")
+    println(f"17 = 5 * {q} + {r}")
 
     let mut size_word: string  // declared here, assigned on every path below
     if x > 10 {
@@ -32,16 +32,16 @@ fn main() {
     } else {
         size_word = "small"
     }
-    print(size_word)
+    println(size_word)
 
     let n = 1
     {
         let n = "inner"  // hides the outer n until the block ends
-        print(n)
+        println(n)
     }
-    print(f"{n}")
+    println(f"{n}")
 
     shout("hey")
     shout("ho")
-    print(f"shout ran {calls} times")
+    println(f"shout ran {calls} times")
 }

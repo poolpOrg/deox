@@ -586,3 +586,147 @@ fn main() {
             (pointer_type
               (type_identifier)))
           (list_elements))))))
+
+====================
+collection literals: element types that are function types, T?, T!, tuples and generics
+====================
+
+fn main() {
+    let mut subs = [fn() -> int][]
+    let a = [fn(int) -> int][double]
+    let b = [fn()][]
+    let c = [int?][None]
+    let d = [int!][Ok(1)]
+    let e = [(int, string)][(1, "a")]
+    let f = [List[int]][]
+    let g = [string, fn() -> int]{}
+    let h = [string, int?]{"a": None}
+    let i = [(int, int), string!]{}
+    let j = [fn(int) -> int?][]
+    let k = fn() -> int { return 1 }
+    let l = fn() => 1
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (function_type
+              (type_identifier)))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (function_type
+              (function_type_parameter
+                (type_identifier))
+              (type_identifier)))
+          (list_elements
+            (identifier))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (function_type))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (try_expression
+              (identifier)))
+          (list_elements
+            (identifier))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (fallible_type
+              (identifier)))
+          (list_elements
+            (call_expression
+              (identifier)
+              (arguments
+                (integer_literal))))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (tuple_expression
+              (identifier)
+              (identifier)))
+          (list_elements
+            (tuple_expression
+              (integer_literal)
+              (string_literal
+                (string_content))))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (index_expression
+              (identifier)
+              (identifier)))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (identifier)
+            (function_type
+              (type_identifier)))
+          (map_entries)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (identifier)
+            (try_expression
+              (identifier)))
+          (map_entries
+            (map_entry
+              (string_literal
+                (string_content))
+              (identifier)))))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (tuple_expression
+              (identifier)
+              (identifier))
+            (fallible_type
+              (identifier)))
+          (map_entries)))
+      (let_declaration
+        (binding_pattern)
+        (collection_literal
+          (collection_types
+            (function_type
+              (function_type_parameter
+                (type_identifier))
+              (optional_type
+                (type_identifier))))
+          (list_elements)))
+      (let_declaration
+        (binding_pattern)
+        (closure_expression
+          (closure_parameters)
+          (type_identifier)
+          (block
+            (expression_statement
+              (return_expression
+                (integer_literal))))))
+      (let_declaration
+        (binding_pattern)
+        (closure_expression
+          (closure_parameters)
+          (integer_literal))))))

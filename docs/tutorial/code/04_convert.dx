@@ -1,5 +1,5 @@
 fn main() {
     let count: u32 = 3
     let total: int = 10
-    print(f"{total / count}")
+    println(f"{total / count}")
 }

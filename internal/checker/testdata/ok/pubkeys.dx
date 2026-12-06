@@ -38,61 +38,61 @@ fn main() -> Result[(), Error] {
     // with a compressed point.
     let a = ecdh.private_from_scalar(ecdh.Curve.P256, raw("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721"))?
     let b = ecdh.private_from_scalar(ecdh.Curve.P256, raw("0f56db78ca460b055c500064824bed999a25aaf48ebb519ac201537b85479813"))?
-    print(hex.encode(a.public_key()?))
-    print(hex.encode(b.public_key_compressed()?))
-    print(hex.encode(a.shared(b.public_key()?)?))
-    print(yes(b.shared(a.public_key_compressed()?)? == a.shared(b.public_key()?)?))
+    println(hex.encode(a.public_key()?))
+    println(hex.encode(b.public_key_compressed()?))
+    println(hex.encode(a.shared(b.public_key()?)?))
+    println(yes(b.shared(a.public_key_compressed()?)? == a.shared(b.public_key()?)?))
     let c = ecdh.private_from_scalar(ecdh.Curve.P384, raw("6b9d3dad2e1b8c1c05b19875b6659f4de23c3b667bf297ba9aa47740787137d896d5724e4c70a825f872c9ea60d2edf5"))?
-    print(hex.encode(c.shared(c.public_key_compressed()?)?))
+    println(hex.encode(c.shared(c.public_key_compressed()?)?))
     match a.shared(c.public_key()?) {
-        Ok(s)  => print(hex.encode(s))
-        Err(e) => print(e.message())
+        Ok(s)  => println(hex.encode(s))
+        Err(e) => println(e.message())
     }
 
     // ECDSA: the signature is random, so it is only verified; the two
     // encodings of one are fixed.
     let signer = ecdsa.private_from_scalar(ecdsa.Curve.P256, raw("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721"))?
     let public = signer.public_key()?
-    print(hex.encode(public.der()?))
+    println(hex.encode(public.der()?))
     let sig = signer.sign("sha256", "sample")?
     let fixed = signer.sign_raw("sha256", "sample")?
     let hash = "sha256"
     let good = yes(public.verify(hash, "sample", sig)?) + " " + yes(public.verify_raw(hash, "sample", fixed)?)
-    print(f"{good} {fixed.len()}")
-    print(yes(public.verify(hash, "simple", sig)?) + " " + yes(public.verify(hash, "sample", fixed)?))
+    println(f"{good} {fixed.len()}")
+    println(yes(public.verify(hash, "simple", sig)?) + " " + yes(public.verify(hash, "sample", fixed)?))
     let der = ecdsa.signature_to_der(ecdsa.Curve.P256, raw("0000000000000000000000000000000000000000000000000000000000000001" + "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")) or ""
-    print(hex.encode(der))
+    println(hex.encode(der))
     match ecdsa.signature_to_raw(ecdsa.Curve.P256, der + "\x00") {
-        Some(_) => print("yes")
-        None    => print("no")
+        Some(_) => println("yes")
+        None    => println("no")
     }
 
     // RSA with a fixed key: PKCS #1 v1.5 signs the same bytes every
     // time, PSS and OAEP do not.
     let key = rsa.private_from_pem(rsa_key, "")?
     let rsa_public = key.public_key()?
-    print(f"{rsa_public.bits()?} bits, e = {hex.encode(rsa_public.exponent()?)}")
+    println(f"{rsa_public.bits()?} bits, e = {hex.encode(rsa_public.exponent()?)}")
     let v15 = key.sign_pkcs1("sha256", "sample")?
-    print(hex.encode(v15))
+    println(hex.encode(v15))
     let pss = key.sign_pss("sha256", "sample")?
-    print(yes(rsa_public.verify_pkcs1(hash, "sample", v15)?) + " " + yes(rsa_public.verify_pss(hash, "sample", pss)?) + " " +
+    println(yes(rsa_public.verify_pkcs1(hash, "sample", v15)?) + " " + yes(rsa_public.verify_pss(hash, "sample", pss)?) + " " +
         yes(rsa_public.verify_pss(hash, "sample", v15)?))
-    print(key.decrypt_oaep(rsa_public.encrypt_oaep("a session key")?)?)
+    println(key.decrypt_oaep(rsa_public.encrypt_oaep("a session key")?)?)
     match key.decrypt_oaep(v15) {
-        Ok(m)  => print(m)
-        Err(e) => print(e.message())
+        Ok(m)  => println(m)
+        Err(e) => println(e.message())
     }
     match rsa.generate(1024) {
-        Ok(_)  => print("a key of 1024 bits")
-        Err(e) => print(e.message())
+        Ok(_)  => println("a key of 1024 bits")
+        Err(e) => println(e.message())
     }
     match key.sign_pss("sha257", "sample") {
-        Ok(_)  => print("signed")
-        Err(e) => print(e.message())
+        Ok(_)  => println("signed")
+        Err(e) => println(e.message())
     }
     match rsa.private_from_der(signer.der()?) {
-        Ok(_)  => print("an EC key as RSA")
-        Err(e) => print(e.message())
+        Ok(_)  => println("an EC key as RSA")
+        Err(e) => println(e.message())
     }
 
     // A root on Ed25519 and a server certificate under it. Ed25519
@@ -109,9 +109,9 @@ fn main() -> Result[(), Error] {
     leaf_t.not_before = time.datetime(2026, 1, 1, 0, 0, 0)
     leaf_t.not_after = time.datetime(2027, 1, 1, 0, 0, 0)
     let leaf = x509.sign(leaf_t, signer.pkey().public_key()?, root, root_key)?
-    print(root.fingerprint_hex())
-    print(leaf.fingerprint_hex())
-    print(f"{leaf.serial} {leaf.subject} <- {leaf.issuer}, {leaf.not_before.format()} to {leaf.not_after.format()}, {leaf.signature_algorithm}")
+    println(root.fingerprint_hex())
+    println(leaf.fingerprint_hex())
+    println(f"{leaf.serial} {leaf.subject} <- {leaf.issuer}, {leaf.not_before.format()} to {leaf.not_after.format()}, {leaf.signature_algorithm}")
     let june = time.datetime(2026, 6, 1, 12, 0, 0).unix()
     for (name, at) in [
         ("www.example.test", june),
@@ -123,10 +123,10 @@ fn main() -> Result[(), Error] {
         roots.add(root)
         let mut o = x509.verify_options(roots, name)
         o.at = at
-        print(verdict(leaf.verify(o)))
+        println(verdict(leaf.verify(o)))
     }
     let mut nobody = x509.verify_options(x509.pool(), "www.example.test")
     nobody.at = june
-    print(verdict(leaf.verify(nobody)))
+    println(verdict(leaf.verify(nobody)))
     return Ok(())
 }

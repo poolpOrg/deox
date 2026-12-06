@@ -386,7 +386,7 @@ fn main() {
     let input = match os.stdin().read_all() {
         Ok(text) => text
         Err(e)   => {
-            eprint(f"acvp: {e.message()}")
+            eprintln(f"acvp: {e.message()}")
             os.exit(1)
         }
     }
@@ -399,7 +399,7 @@ fn main() {
                 out.push("\n")
             }
             Err(why) => {
-                eprint(f"acvp: {why}")
+                eprintln(f"acvp: {why}")
                 os.exit(1)
             }
         }
@@ -407,7 +407,7 @@ fn main() {
     match os.stdout().write(out) {
         Ok(_)  => { }
         Err(e) => {
-            eprint(f"acvp: {e.message()}")
+            eprintln(f"acvp: {e.message()}")
             os.exit(1)
         }
     }

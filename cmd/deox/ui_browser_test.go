@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -16,13 +17,20 @@ import (
 // id="app">, as the document then holds it. The page's status must say
 // that the program exited with 0.
 func uiPage(t *testing.T, name string) string {
+	app, _ := uiSite(t, filepath.Join("testdata", name), "")
+	return app
+}
+
+// uiSite is uiPage for the page program in the directory src, opened
+// with query after its address; it returns the whole document too.
+func uiSite(t *testing.T, from, query string) (string, string) {
 	chrome := browser(t)
 	wasmReady(t)
 	if _, err := exec.LookPath("wasm-opt"); err != nil {
 		t.Skip("no binaryen, for Asyncify")
 	}
 	dir := t.TempDir()
-	src, err := filepath.Abs(filepath.Join("testdata", name))
+	src, err := filepath.Abs(from)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,15 +43,15 @@ func uiPage(t *testing.T, name string) string {
 	}
 	srv := httptest.NewServer(http.FileServer(http.Dir(site)))
 	defer srv.Close()
-	dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), srv.URL+"/")
+	dom, logged := drive(t, chrome, filepath.Join(dir, "profile"), srv.URL+"/"+query)
 	if status := regexp.MustCompile(`<div id="status">[^<]*</div>`).FindString(dom); status != `<div id="status">exited with status 0</div>` {
 		t.Errorf("the page's status: %s\nthe page logged:\n%s\nthe whole DOM:\n%s", status, logged, dom)
 	}
-	app := regexp.MustCompile(`(?s)<main id="app">.*?</main>`).FindString(dom)
+	app := regexp.MustCompile(`(?s)<main id="app"[^>]*>.*?</main>`).FindString(dom)
 	if app == "" {
 		t.Errorf("the page shows no <main id=\"app\">; it logged:\n%s\nthe whole DOM:\n%s", logged, dom)
 	}
-	return app
+	return app, dom
 }
 
 // TestUIBrowser builds testdata/uipage with deox web and runs it in a
@@ -102,5 +110,39 @@ func TestUINestedBrowser(t *testing.T) {
 		`</div><p id="clicks">5 clicks</p><input id="verdict"><p id="report">ok</p></main>`
 	if app != want {
 		t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
+	}
+}
+
+// TestTodoBrowser runs examples/todo's selftest in a headless Chromium
+// (docs/components.md, step 6): a task of the page adds, ticks, filters
+// by the address's fragment, edits with a double click (Enter, Escape,
+// leaving the field, an empty title), ticks all and clears what is
+// done, checking the list shown and what localStorage keeps after
+// each; its verdict is written below the component.
+func TestTodoBrowser(t *testing.T) {
+	app, dom := uiSite(t, "../../examples/todo", "?arg=selftest")
+	if verdict := regexp.MustCompile(`<p id="selftest">[^<]*</p>`).FindString(dom); verdict != `<p id="selftest">ok</p>` {
+		t.Errorf("the selftest's verdict: %s", verdict)
+	}
+	// One todo is left, not done, with nothing to clear: what the
+	// selftest ends on.
+	const want = `<main id="app" class="todoapp">` +
+		`<header class="header"><h1>todos</h1><input class="new-todo" id="new-todo" placeholder="What needs to be done?" value=""></header>` +
+		`<section class="main"><input class="toggle-all" id="toggle-all" type="checkbox"><label for="toggle-all">Mark all as complete</label>` +
+		`<ul class="todo-list" id="todo-list"><li><div class="view"><input class="toggle" id="toggle-1" type="checkbox"><label id="title-1">bread</label><button class="destroy" id="destroy-1"></button></div></li></ul></section>` +
+		`<footer class="footer"><span class="todo-count" id="todo-count"><strong>1</strong> item left</span>` +
+		`<ul class="filters"><li><a href="#/" class="selected">All</a></li><li><a href="#/active">Active</a></li><li><a href="#/completed">Completed</a></li></ul></footer>` +
+		`</main>`
+	if app != want {
+		t.Errorf("the page's component:\n%s\nwant:\n%s", app, want)
+	}
+}
+
+// TestTodoExample runs examples/todo's own tests: its update and its
+// view, without a page.
+func TestTodoExample(t *testing.T) {
+	out, errs, code := cli(t, t.TempDir(), "../..", "", "test", "examples/todo")
+	if code != 0 || !strings.Contains(out, "ok: 8 passed") {
+		t.Errorf("deox test examples/todo: exit %d\n%s%s", code, out, errs)
 	}
 }

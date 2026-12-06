@@ -71,7 +71,7 @@ fn main() {
     match run(os.args()) {
         Ok(digest) => println(digest)
         Err(e)     => {
-            eprint(f"b3: {e.message()}")
+            eprintln(f"b3: {e.message()}")
             os.exit(1)
         }
     }

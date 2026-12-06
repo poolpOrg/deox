@@ -607,7 +607,7 @@ func (l *llGen) storeResult(rt types.Type, res string, v llVal, e ast.Expr) {
 	if flag := l.fn.borrowRes[res]; flag != "" {
 		// A value boxed into an interface value on the way is owned by
 		// the result like one the branch made.
-		if (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt)) && !isTrivial(rt) {
+		if (!l.g.info.Borrowed[e] || l.g.boxes(v.t, rt) || l.g.valueCopy(e)) && !isTrivial(rt) {
 			// This branch made the value: the result owns it.
 			l.storeValue(rt, res, v, e)
 			l.emit("store i8 1, ptr %s", flag)

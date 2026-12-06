@@ -7,8 +7,8 @@ import "math"
 /// A Gauss–Legendre rule of n nodes on [-1, 1], ascending, and their
 /// weights.
 pub struct Rule {
-    x: List[f64]
-    w: List[f64]
+    x: List[float]
+    w: List[float]
 }
 
 /// The Gauss–Legendre rule of n nodes, by Newton's method on the
@@ -18,16 +18,16 @@ pub fn gauss_legendre(n: int) -> Rule {
     if n == 0 {
         panic("quad: a Gauss–Legendre rule of 0 nodes")
     }
-    let mut x = List[f64].with_capacity(n)
-    let mut w = List[f64].with_capacity(n)
+    let mut x = List[float].with_capacity(n)
+    let mut w = List[float].with_capacity(n)
     for _ in 0..n {
         x.push(0.0)
         w.push(0.0)
     }
-    let nf = n as f64
+    let nf = n as float
     let m = (n + 1) / 2
     for i in 0..m {
-        let mut z = math.cos(math.pi * (i as f64 + 0.75) / (nf + 0.5))
+        let mut z = math.cos(math.pi * (i as float + 0.75) / (nf + 0.5))
         if n % 2 == 1 && i == m - 1 { z = 0.0 }
         let mut dp = 0.0
         // Newton's steps until one moves z by under an ulp's order,
@@ -53,29 +53,29 @@ pub fn gauss_legendre(n: int) -> Rule {
 
 // P_n(z) and its derivative, by the recurrence
 // j P_j = (2j - 1) z P_{j-1} - (j - 1) P_{j-2}.
-fn legendre(n: int, z: f64) -> (f64, f64) {
+fn legendre(n: int, z: float) -> (float, float) {
     let mut p1 = 1.0
     let mut p2 = 0.0
     for j in 1..(n + 1) {
-        let jf = j as f64
+        let jf = j as float
         let p3 = p2
         p2 = p1
         p1 = ((2.0 * jf - 1.0) * z * p2 - (jf - 1.0) * p3) / jf
     }
-    let dp = (n as f64) * (z * p1 - p2) / (z * z - 1.0)
+    let dp = (n as float) * (z * p1 - p2) / (z * z - 1.0)
     return (p1, dp)
 }
 
 /// The rule's nodes on [-1, 1], ascending.
-pub fn (r: Rule) nodes() -> borrow []f64 => r.x[..]
+pub fn (r: Rule) nodes() -> borrow []float => r.x[..]
 
 /// The rule's weights, which sum to 2.
-pub fn (r: Rule) weights() -> borrow []f64 => r.w[..]
+pub fn (r: Rule) weights() -> borrow []float => r.w[..]
 
 /// The rule applied to f on [a, b], as SciPy's fixed_quad: the nodes
 /// mapped to (b - a)(x + 1)/2 + a, and the weighted sum times
 /// (b - a)/2. No estimate of the error; allocates nothing.
-pub fn (r: Rule) integrate(f: fn(f64) -> f64, a: f64, b: f64) -> f64 {
+pub fn (r: Rule) integrate(f: fn(float) -> float, a: float, b: float) -> float {
     let mut s = 0.0
     for i in 0..r.x.len() {
         let y = (b - a) * (r.x[i] + 1.0) / 2.0 + a
@@ -85,6 +85,6 @@ pub fn (r: Rule) integrate(f: fn(f64) -> f64, a: f64, b: f64) -> f64 {
 }
 
 /// `integrate` over units: the integrand's unit times the variable's.
-pub fn (r: Rule) integrate_in[X: unit, Y: unit](f: fn(f64[X]) -> f64[Y], a: f64[X], b: f64[X]) -> f64[Y * X] {
-    return r.integrate(fn(x: f64) -> f64 { return f(x as f64[X]) as f64 }, a as f64, b as f64) as f64[Y * X]
+pub fn (r: Rule) integrate_in[X: unit, Y: unit](f: fn(float[X]) -> float[Y], a: float[X], b: float[X]) -> float[Y * X] {
+    return r.integrate(fn(x: float) -> float { return f(x as float[X]) as float }, a as float, b as float) as float[Y * X]
 }

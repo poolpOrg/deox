@@ -48,14 +48,14 @@ fn last(head: ref mut Node) -> string {
         }
         cur = next
     }
-    return cur.name.copy()
+    return cur.name
 }
 
 // A binding that is itself a handle may be assigned through: it holds
 // where the handle is stored, not the object.
 fn rename_next(head: ref mut Node, name: string) {
     match head.next {
-        Some(n) => n.name = name.copy()
+        Some(n) => n.name = name
         None    => { }
     }
 }
@@ -73,7 +73,7 @@ fn main() {
     }
     h.hit()
     h = mk(2)  // the borrows are gone
-    let copied = h.name.copy()
+    let copied = h.name
     let count = h.items.len()
     h = mk(3)
     println(f"{copied} {count} {h.name}")

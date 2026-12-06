@@ -14,7 +14,7 @@ import "math/random"
 import "math/special"
 
 // Stirling's correction log Γ(x + 1) − ((x + 1/2)·log x − x + log √(2π)).
-fn stirlerr(x: f64) -> f64 {
+fn stirlerr(x: float) -> float {
     if x < 10.0 {
         return special.lgamma(x + 1.0) - (x + 0.5) * math.log(x) + x - ln_sqrt_2pi
     }
@@ -24,7 +24,7 @@ fn stirlerr(x: f64) -> f64 {
 }
 
 // log(1 + u) − u, by the series in v = u/(u + 2) near 0.
-fn log1pmx(u: f64) -> f64 {
+fn log1pmx(u: float) -> float {
     if u < -0.7 || u > 2.0 { return math.log1p(u) - u }
     let v = u / (u + 2.0)
     let v2 = v * v
@@ -43,7 +43,7 @@ fn log1pmx(u: f64) -> f64 {
 
 // x·log(x/m) + m − x, for x and m positive: m·((1 + u)·log(1 + u) − u)
 // with u = (x − m)/m, as u·log(1 + u) + (log(1 + u) − u) near m.
-fn bd0(x: f64, m: f64) -> f64 {
+fn bd0(x: float, m: float) -> float {
     let u = (x - m) / m
     if math.abs(u) < 0.5 { return m * (u * math.log1p(u) + log1pmx(u)) }
     return x * math.log(x / m) + (m - x)
@@ -56,61 +56,61 @@ pub struct Binomial {
     /// The number of trials.
     pub n: int
     /// The probability of success of each.
-    pub p: f64
+    pub p: float
 }
 
 /// The binomial distribution; n must be at least 0 and p in [0, 1].
-pub fn binomial(n: int, p: f64) -> Binomial! {
-    if n < 0 { return Err(bad("n", n as f64)) }
+pub fn binomial(n: int, p: float) -> Binomial! {
+    if n < 0 { return Err(bad("n", n as float)) }
     if !is_prob(p) { return Err(bad("p", p)) }
     return Ok(Binomial{ n: n, p: p })
 }
 
 /// P(X = k), 0 outside the support.
-pub fn (d: Binomial) pmf(k: int) -> f64 {
+pub fn (d: Binomial) pmf(k: int) -> float {
     if k < 0 || k > d.n { return 0.0 }
     if d.p == 0.0 { return if k == 0 { 1.0 } else { 0.0 } }
     if d.p == 1.0 { return if k == d.n { 1.0 } else { 0.0 } }
-    let n = d.n as f64
+    let n = d.n as float
     let q = 1.0 - d.p
     if k == 0 { return math.exp(n * math.log1p(-d.p)) }
     if k == d.n { return math.pow(d.p, n) }
-    let kf = k as f64
+    let kf = k as float
     let e = stirlerr(n) - stirlerr(kf) - stirlerr(n - kf) - bd0(kf, n * d.p) - bd0(n - kf, n * q)
     return math.exp(e) * math.sqrt(n / (2.0 * math.pi * kf * (n - kf)))
 }
 
 /// log P(X = k), −∞ outside the support.
-pub fn (d: Binomial) log_pmf(k: int) -> f64 {
+pub fn (d: Binomial) log_pmf(k: int) -> float {
     if k < 0 || k > d.n { return -math.inf() }
     let v = d.pmf(k)
     if v > 1.0e-300 { return math.log(v) }
     // Far in a tail: the same form's logarithm.
     if d.p == 0.0 || d.p == 1.0 { return -math.inf() }
-    let n = d.n as f64
-    let kf = k as f64
+    let n = d.n as float
+    let kf = k as float
     if k == 0 { return n * math.log1p(-d.p) }
     if k == d.n { return n * math.log(d.p) }
     return stirlerr(n) - stirlerr(kf) - stirlerr(n - kf) - bd0(kf, n * d.p) - bd0(n - kf, n * (1.0 - d.p)) + 0.5 * math.log(n / (2.0 * math.pi * kf * (n - kf)))
 }
 
 /// P(X ≤ k) = I_(1−p)(n − k, k + 1).
-pub fn (d: Binomial) cdf(k: int) -> f64 {
+pub fn (d: Binomial) cdf(k: int) -> float {
     if k < 0 { return 0.0 }
     if k >= d.n { return 1.0 }
-    return special.beta_inc_c((k + 1) as f64, (d.n - k) as f64, d.p)
+    return special.beta_inc_c((k + 1) as float, (d.n - k) as float, d.p)
 }
 
 /// P(X > k) = I_p(k + 1, n − k).
-pub fn (d: Binomial) sf(k: int) -> f64 {
+pub fn (d: Binomial) sf(k: int) -> float {
     if k < 0 { return 1.0 }
     if k >= d.n { return 0.0 }
-    return special.beta_inc((k + 1) as f64, (d.n - k) as f64, d.p)
+    return special.beta_inc((k + 1) as float, (d.n - k) as float, d.p)
 }
 
 /// The smallest k whose cdf reaches p: −1 for p = 0, and −1 for a p
 /// outside [0, 1], where SciPy's is NaN, which an int has not.
-pub fn (d: Binomial) quantile(p: f64) -> int {
+pub fn (d: Binomial) quantile(p: float) -> int {
     if !is_prob(p) { return -1 }
     let mut lo = -1
     let mut hi = d.n
@@ -124,7 +124,7 @@ pub fn (d: Binomial) quantile(p: f64) -> int {
 }
 
 /// The smallest k whose sf is at most q: n for q = 0 and −1 for q = 1.
-pub fn (d: Binomial) quantile_sf(q: f64) -> int {
+pub fn (d: Binomial) quantile_sf(q: float) -> int {
     if !is_prob(q) { return -1 }
     let mut lo = -2
     let mut hi = d.n
@@ -136,10 +136,10 @@ pub fn (d: Binomial) quantile_sf(q: f64) -> int {
 }
 
 /// The mean.
-pub fn (d: Binomial) mean() -> f64 => d.n as f64 * d.p
+pub fn (d: Binomial) mean() -> float => d.n as float * d.p
 
 /// The variance.
-pub fn (d: Binomial) variance() -> f64 => d.n as f64 * d.p * (1.0 - d.p)
+pub fn (d: Binomial) variance() -> float => d.n as float * d.p * (1.0 - d.p)
 
 /// A sample: by inversion when n·min(p, 1 − p) is below 30, and above
 /// by Devroye's recursion on the order statistics, whose median is a
@@ -153,19 +153,19 @@ pub fn (d: Binomial) samples(r: mut random.Rng, n: int) -> List[int] {
     return out
 }
 
-fn binomial_sample(r: mut random.Rng, n: int, p: f64) -> int {
+fn binomial_sample(r: mut random.Rng, n: int, p: float) -> int {
     if n == 0 || p <= 0.0 { return 0 }
     if p >= 1.0 { return n }
     if p > 0.5 { return n - binomial_sample(&r, n, 1.0 - p) }
-    if n as f64 * p < 30.0 {
+    if n as float * p < 30.0 {
         // Walk the cdf from 0.
         let u = r.float()
         let ratio = p / (1.0 - p)
-        let mut pk = math.exp(n as f64 * math.log1p(-p))
+        let mut pk = math.exp(n as float * math.log1p(-p))
         let mut c = pk
         let mut k = 0
         while u > c && k < n {
-            pk *= ((n - k) as f64 / (k + 1) as f64) * ratio
+            pk *= ((n - k) as float / (k + 1) as float) * ratio
             k += 1
             c += pk
         }
@@ -177,8 +177,8 @@ fn binomial_sample(r: mut random.Rng, n: int, p: f64) -> int {
     // when it is below.
     let a = 1 + n / 2
     let b = n + 1 - a
-    let ga = standard_gamma(&r, a as f64)
-    let gb = standard_gamma(&r, b as f64)
+    let ga = standard_gamma(&r, a as float)
+    let gb = standard_gamma(&r, b as float)
     let x = ga / (ga + gb)
     if x >= p { return binomial_sample(&r, a - 1, p / x) }
     return a + binomial_sample(&r, b - 1, (p - x) / (1.0 - x))
@@ -189,41 +189,41 @@ fn binomial_sample(r: mut random.Rng, n: int, p: f64) -> int {
 /// The number of events of a Poisson process of mean lambda.
 pub struct Poisson {
     /// The mean, λ.
-    pub lambda: f64
+    pub lambda: float
 }
 
 /// The Poisson distribution; lambda must be positive and finite.
-pub fn poisson(lambda: f64) -> Poisson! {
+pub fn poisson(lambda: float) -> Poisson! {
     if !(lambda > 0.0 && lambda < math.inf()) { return Err(bad("lambda", lambda)) }
     return Ok(Poisson{ lambda: lambda })
 }
 
 /// P(X = k), 0 outside the support.
-pub fn (d: Poisson) pmf(k: int) -> f64 {
+pub fn (d: Poisson) pmf(k: int) -> float {
     if k < 0 { return 0.0 }
     if k == 0 { return math.exp(-d.lambda) }
-    let kf = k as f64
+    let kf = k as float
     return math.exp(-stirlerr(kf) - bd0(kf, d.lambda)) / math.sqrt(2.0 * math.pi * kf)
 }
 
 /// log P(X = k), −∞ outside the support.
-pub fn (d: Poisson) log_pmf(k: int) -> f64 {
+pub fn (d: Poisson) log_pmf(k: int) -> float {
     if k < 0 { return -math.inf() }
     if k == 0 { return -d.lambda }
-    let kf = k as f64
+    let kf = k as float
     return -stirlerr(kf) - bd0(kf, d.lambda) - 0.5 * math.log(2.0 * math.pi * kf)
 }
 
 /// P(X ≤ k) = Q(k + 1, λ).
-pub fn (d: Poisson) cdf(k: int) -> f64 {
+pub fn (d: Poisson) cdf(k: int) -> float {
     if k < 0 { return 0.0 }
-    return special.gamma_q((k + 1) as f64, d.lambda)
+    return special.gamma_q((k + 1) as float, d.lambda)
 }
 
 /// P(X > k) = P(k + 1, λ).
-pub fn (d: Poisson) sf(k: int) -> f64 {
+pub fn (d: Poisson) sf(k: int) -> float {
     if k < 0 { return 1.0 }
-    return special.gamma_p((k + 1) as f64, d.lambda)
+    return special.gamma_p((k + 1) as float, d.lambda)
 }
 
 // An upper bound of the search: past λ by many deviations.
@@ -235,7 +235,7 @@ fn (d: Poisson) top() -> int {
 
 /// The smallest k whose cdf reaches p: −1 for p = 0 and for a p outside
 /// [0, 1].
-pub fn (d: Poisson) quantile(p: f64) -> int {
+pub fn (d: Poisson) quantile(p: float) -> int {
     if !is_prob(p) || p == 0.0 { return -1 }
     let mut lo = -1
     let mut hi = d.top()
@@ -248,7 +248,7 @@ pub fn (d: Poisson) quantile(p: f64) -> int {
 }
 
 /// The smallest k whose sf is at most q: −1 for q = 1.
-pub fn (d: Poisson) quantile_sf(q: f64) -> int {
+pub fn (d: Poisson) quantile_sf(q: float) -> int {
     if !is_prob(q) { return -1 }
     let mut lo = -2
     let mut hi = d.top()
@@ -260,10 +260,10 @@ pub fn (d: Poisson) quantile_sf(q: f64) -> int {
 }
 
 /// The mean.
-pub fn (d: Poisson) mean() -> f64 => d.lambda
+pub fn (d: Poisson) mean() -> float => d.lambda
 
 /// The variance.
-pub fn (d: Poisson) variance() -> f64 => d.lambda
+pub fn (d: Poisson) variance() -> float => d.lambda
 
 /// A sample: by multiplying uniforms for λ below 10, and by Hörmann's
 /// transformed rejection (PTRS) above, as NumPy's Generator does.

@@ -23,12 +23,12 @@ fn (a: Vec) scale(k: f64) -> Vec => Vec{ x: a.x * k, y: a.y * k }
 fn (a: Vec) unscale(k: f64) -> Vec => Vec{ x: a.x / k, y: a.y / k }
 
 fn num(name: string, k: f64) -> f64 {
-    print(f"  {name}")
+    println(f"  {name}")
     return k
 }
 
 fn vec(name: string, v: Vec) -> Vec {
-    print(f"  {name}")
+    println(f"  {name}")
     return v
 }
 
@@ -41,7 +41,7 @@ struct Big {
 
 fn (b: own Big) drop() {
     if b.tag.len() > 0 {
-        print(f"drop {b.tag}")
+        println(f"drop {b.tag}")
     }
 }
 
@@ -52,7 +52,7 @@ fn Big.of(n: u64, tag: string) -> Big {
         digits.push((rest % 10) as u8)
         rest /= 10
     }
-    return Big{ digits: digits, tag: tag.copy() }
+    return Big{ digits: digits, tag: tag }
 }
 
 fn (a: Big) add(b: Big) -> Big {
@@ -176,7 +176,7 @@ fn (b: Bins) index(i: int) -> borrow List[int] => b.bins[i]
 fn (b: mut Bins) index_mut(i: int) -> borrow mut List[int] => b.bins[i]
 
 fn at(name: string, i: int) -> int {
-    print(f"  {name}")
+    println(f"  {name}")
     return i
 }
 
@@ -205,57 +205,57 @@ fn main() {
     let a = Vec{ x: 1.0, y: 2.0 }
     let b = Vec{ x: 0.5, y: -1.0 }
     let c = a + b * a - -b
-    print(f"{c.x} {c.y} {(a - a).x} {(-a).y} {(a + b).scale(2.0).x}")
+    println(f"{c.x} {c.y} {(a - a).x} {(-a).y} {(a + b).scale(2.0).x}")
     let mut d = a
     d += b
     d -= a + a
     d *= Vec{ x: 2.0, y: 2.0 }
-    print(f"{d.x} {d.y} {sum([a, b, c]).y}")
+    println(f"{d.x} {d.y} {sum([a, b, c]).y}")
     let x = Big.of(999, "x")
     let y = Big.of(1, "y")
     let z = x + y
-    print(f"{z} {x + x + y} {x * x} {factorial(25)}")
+    println(f"{z} {x + x + y} {x * x} {factorial(25)}")
     let mut acct = Account{ balance: Big.of(100, "balance"), moved: a }
     acct.balance += Big.of(23, "deposit")
     acct.moved += b
-    print(f"{acct.balance} {acct.moved.x}")
+    println(f"{acct.balance} {acct.moved.x}")
     let grey: Rgb = [100, 150, 200]
     let lit = grey + grey
-    print(f"{lit[0]} {lit[1]} {lit[2]}")
-    print("scalars")
+    println(f"{lit[0]} {lit[1]} {lit[2]}")
+    println("scalars")
     let s1 = a * 2.0
     let s2 = 2 * a
     let s3 = a / 2.0
-    print(f"{s1.x} {s1.y} {s2.x} {s2.y} {s3.x} {s3.y}")
+    println(f"{s1.x} {s1.y} {s2.x} {s2.y} {s3.x} {s3.y}")
     let s4 = num("k", 3.0) * vec("v", a)
     let s5 = vec("v", a) * num("k", 3.0)
     let s6 = vec("v", a) / num("k", 2.0)
-    print(f"{s4.x} {s5.y} {s6.x}")
+    println(f"{s4.x} {s5.y} {s6.x}")
     let mut s7 = a
     s7 *= 0.5
     s7 /= 0.25
     let half = 0.5
     s7 = half * (s7 + a) * 2.0
-    print(f"{s7.x} {s7.y}")
-    print(f"{x * 3} {3 * x} {x * 3 * 2}")
-    print("indexing")
+    println(f"{s7.x} {s7.y}")
+    println(f"{x * 3} {3 * x} {x * 3 * 2}")
+    println("indexing")
     let m = Matrix.of(3, 3, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.5])
-    print(f"{trace(m)} {m[0, 2]} {m[at("i", 2), at("j", 1)]}")
-    let g = Grid{ cols: 2, data: m.data.copy() }
+    println(f"{trace(m)} {m[0, 2]} {m[at("i", 2), at("j", 1)]}")
+    let g = Grid{ cols: 2, data: m.data }
     let row = g[1]
-    print(f"{row.len()} {row[0]} {g[2][1]} {g[at("r", 0)][1]}")
+    println(f"{row.len()} {row[0]} {g[2][1]} {g[at("r", 0)][1]}")
     let mut ns = [string][]
     ns.push("ada")
     ns.push("grace")
     let names = Names{ items: ns }
     let who = names[1]
-    print(f"{who} {names[0].len()} {names[0] == "ada"}")
+    println(f"{who} {names[0].len()} {names[0] == "ada"}")
     let mut w = Matrix.of(2, 2, [1.0, 2.0, 3.0, 4.0])
     w[0, 1] = 2.5
     w[at("i", 1), at("j", 1)] += num("k", w[0, 1])
     bump(&w[1, 0])
     w[0, 0] = w.rows as f64
-    print(f"{w[0, 0]} {w[0, 1]} {w[1, 0]} {w[1, 1]} {trace(w)}")
+    println(f"{w[0, 0]} {w[0, 1]} {w[1, 0]} {w[1, 1]} {trace(w)}")
     let mut bl = [List[int]][]
     bl.push([int][])
     bl.push([int][])
@@ -264,10 +264,10 @@ fn main() {
     bins[1].push(8)
     bins[0] = [int][]
     bins[0].push(1)
-    print(f"{bins[1].len()} {bins[1][1]} {bins[0][0]}")
+    println(f"{bins[1].len()} {bins[1][1]} {bins[0][0]}")
     let h = ref mut Matrix.of(1, 2, [0.5, 0.25])
     h[0, 1] = 9.0
     h[0, 0] *= 4.0
-    print(f"{h[0, 0]} {h[0, 1]}")
-    print("end")
+    println(f"{h[0, 0]} {h[0, 1]}")
+    println("end")
 }

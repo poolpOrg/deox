@@ -13,21 +13,21 @@ fn main() {
     f.int("jobs", "j", 4, "parallel jobs")
     f.duration("wait", "w", 2 * time.second, "how long")
     let mut args = [string][]
-    for a in ["tools", "-v", "--jobs=3", "--wait", "1h30m", "--", "-x"] { args.push(a.copy()) }
+    for a in ["tools", "-v", "--jobs=3", "--wait", "1h30m", "--", "-x"] { args.push(a) }
     match f.parse(args) {
-        Ok(_)  => print(f"{f.get_bool("verbose")} {f.get_int("jobs")} {f.get_duration("wait")} {f.rest().get(0) or "?"}")
-        Err(e) => print(e.message())
+        Ok(_)  => println(f"{f.get_bool("verbose")} {f.get_int("jobs")} {f.get_duration("wait")} {f.rest().get(0) or "?"}")
+        Err(e) => println(e.message())
     }
     let mut bad = [string][]
     bad.push("tools")
     bad.push("--jobs=many")
     match f.parse(bad) {
-        Ok(_)  => print("accepted")
-        Err(e) => print(e.message())
+        Ok(_)  => println("accepted")
+        Err(e) => println(e.message())
     }
-    print(f"{path.clean("/a/./b/../c//d/")} {path.clean("a/../../b")} {path.rel("/a/b", "/a/c/d") or "?"} {path.rel("/x", "y") or "?"}")
+    println(f"{path.clean("/a/./b/../c//d/")} {path.clean("a/../../b")} {path.rel("/a/b", "/a/c/d") or "?"} {path.rel("/x", "y") or "?"}")
     let (d, b) = path.split("/usr/lib/libc.so")
-    print(f"{d} {b} {os.glob_match("*.dx", "main.dx")} {os.glob_match("[a-c]?x", "bzx")} {os.glob_match("[!a-c]*", "bzx")}")
+    println(f"{d} {b} {os.glob_match("*.dx", "main.dx")} {os.glob_match("[a-c]?x", "bzx")} {os.glob_match("[!a-c]*", "bzx")}")
     let root = path.join(os.temp_dir(), f"deox-tools-{os.pid()}")
     discard os.remove_all(root)
     os.mkdir_all(path.join(root, "sub")) or panic("mkdir")
@@ -36,14 +36,14 @@ fn main() {
     discard os.copy_file(path.join(root, "a.txt"), path.join(root, "c.txt")) or panic("copy")
     let mut names = [string][]
     for p in os.walk(root) or [string][] { names.push(path.rel(root, p) or "?") }
-    print(f"{names.len()} {names.get(0) or "?"} {names.get(3) or "?"} {os.is_dir(path.join(root, "sub"))} {os.is_file(path.join(root, "c.txt"))}")
+    println(f"{names.len()} {names.get(0) or "?"} {names.get(3) or "?"} {os.is_dir(path.join(root, "sub"))} {os.is_file(path.join(root, "c.txt"))}")
     let found = os.glob(path.join(root, "*.txt")) or [string][]
-    print(f"{found.len()} {(os.read_lines(path.join(root, "c.txt")) or [string][]).len()}")
+    println(f"{found.len()} {(os.read_lines(path.join(root, "c.txt")) or [string][]).len()}")
     {
         let mut w = io.buffered_writer(os.create(path.join(root, "w.txt")) or panic("create"))
         for i in 0..3 { w.write(f"line {i}\n") or panic("write") }
     }
-    print(f"{(os.read_lines(path.join(root, "w.txt")) or [string][]).len()}")
+    println(f"{(os.read_lines(path.join(root, "w.txt")) or [string][]).len()}")
     discard os.remove_all(root)
     let mut sleeper = [string][]
     sleeper.push("5")
@@ -51,5 +51,5 @@ fn main() {
     let mut echo = [string][]
     echo.push("hi")
     let quick = process.command("echo", echo).run_timeout(5 * time.second) or panic("run")
-    print(f"{out.status} {quick.status} {quick.stdout}")
+    println(f"{out.status} {quick.status} {quick.stdout}")
 }

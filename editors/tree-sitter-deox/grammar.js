@@ -121,6 +121,10 @@ module.exports = grammar({
     // `p.command(` begins a command literal, or the call of a method
     // command; the string after it decides, and the literal wins a tie.
     [$._expression, $.command_literal],
+    // `fn()` begins a closure, `fn() => x`, or a function type among a
+    // collection literal's types, `[fn() -> M][]`; what follows the
+    // result decides.
+    [$.closure_parameters, $.function_type],
   ],
 
   rules: {
@@ -753,7 +757,11 @@ module.exports = grammar({
       $.chan_type,
       $.function_type,
       $.pointer_type,
+      // T!, which no expression is: T? reads as the expression x? does.
+      alias($._fallible_element, $.fallible_type),
     )), ']'),
+
+    _fallible_element: $ => seq(field('element', $._expression), '!'),
 
     list_elements: $ => seq('[', commaSep($._expression), ']'),
 
@@ -806,7 +814,9 @@ module.exports = grammar({
       ),
     )),
 
-    closure_parameters: $ => seq('(', commaSep($.closure_parameter), ')'),
+    // At the precedence of function_type, so that `fn()` is tried as
+    // both (see conflicts).
+    closure_parameters: $ => prec(-2, seq('(', commaSep($.closure_parameter), ')')),
 
     closure_parameter: $ => seq(
       field('name', $.identifier),

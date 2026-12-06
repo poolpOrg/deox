@@ -11,6 +11,8 @@ import "time"
 enum In[M] {
     Event(name: string, path: List[int], text: string, key: string)
     Sent(m: M)
+    // An event of the window that a command asked to hear: which one.
+    Heard(at: int)
 }
 
 // The properties a page shows now, which an attribute only starts:
@@ -140,28 +142,42 @@ fn listen[M](mount: dom.Element, name: string, ch: chan In[M]) -> js.Func {
     return f
 }
 
+// A listener on the window for its events named name, which sends the
+// loop the place at of what makes their message.
+fn listen_window[M](name: string, at: int, ch: chan In[M]) -> js.Func {
+    let f = js.func(fn(args: js.Value) -> js.Value {
+        select {
+            ch <- In.Heard(at: at) => {}
+            _                      => {}
+        }
+        return js.undefined()
+    })
+    let mut args = [js.Value][]
+    args.push(js.Value.from_string(name))
+    args.push(f.value())
+    match js.global().call("addEventListener", args[..]) {
+        Ok(_)    => { }
+        Err(err) => panic(f"ui: cannot listen to the window's {name}: {err.message()}")
+    }
+    return f
+}
+
 // Starts what cmd asks for: each of its tasks runs as a task of the
-// page's, as a promise's does, and sends its message to ch. Reports
-// whether it asks to stop.
-fn start[M](cmd: own Cmd[M], ch: chan In[M]) -> bool {
+// page's, as a promise's does, and sends its message to ch; what the
+// window is listened for goes to subs, with its listener in funcs.
+// Reports whether it asks to stop.
+fn launch[M](cmd: own Cmd[M], ch: chan In[M], subs: mut List[fn() -> M], funcs: mut List[js.Func]) -> bool {
     let Cmd{ op } = cmd
     match own op {
-        Nothing         => return false
-        Task(f)         => {
+        Nothing          => return false
+        Task(f)          => {
             discard js.promise(fn() -> Result[(), Error] {
                 ch <- In.Sent(m: f())
                 return Ok(())
             })
             return false
         }
-        TaskFor(arg, f) => {
-            discard js.promise(fn() -> Result[(), Error] {
-                ch <- In.Sent(m: f(arg))
-                return Ok(())
-            })
-            return false
-        }
-        After(ms, m)    => {
+        After(ms, m)     => {
             discard js.promise(fn() -> Result[(), Error] {
                 time.sleep(time.milliseconds(ms))
                 ch <- In.Sent(m: m.copy())
@@ -169,14 +185,19 @@ fn start[M](cmd: own Cmd[M], ch: chan In[M]) -> bool {
             })
             return false
         }
-        Batch(cmds)     => {
+        Window(event, f) => {
+            funcs.push(listen_window(event, subs.len(), ch))
+            subs.push(f)
+            return false
+        }
+        Batch(cmds)      => {
             let mut stop = false
             for c in cmds.into_iter() {
-                if start(c, ch) { stop = true }
+                if launch(c, ch, &subs, &funcs) { stop = true }
             }
             return stop
         }
-        Stop            => return true
+        Stop             => return true
     }
 }
 
@@ -198,6 +219,13 @@ fn start[M](cmd: own Cmd[M], ch: chan In[M]) -> bool {
 /// element around it, as it rises. A form whose submit is handled is
 /// not also sent by the browser.
 pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: own A) -> A where A.Msg == M {
+    let nothing: Cmd[M] = none()
+    return start(mount, state, nothing)
+}
+
+/// run, with a command to begin with: what the component asks for
+/// before any message, a first request, the window's events to hear.
+pub fn start[A: App, M: shareable + copyable](mount: dom.Element, state: own A, first: own Cmd[M]) -> A where A.Msg == M {
     let mut s = state
     let ch = chan In[M](256)
     let mut tree = s.view()
@@ -209,7 +237,8 @@ pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: own A) ->
     let mut names = [string][]
     heard(tree, &names)
     for name in names { funcs.push(listen(mount, name, ch)) }
-    let mut stopped = false
+    let mut subs = [fn() -> M][]
+    let mut stopped = launch(first, ch, &subs, &funcs)
     while !stopped {
         let first = <-ch or break
         let mut pending = [In[M]][]
@@ -232,9 +261,10 @@ pub fn run[A: App, M: shareable + copyable](mount: dom.Element, state: own A) ->
                             }
                         }
                         Sent(m)                      => msgs.push(m)
+                        Heard(at)                    => msgs.push(subs[at]())
                     }
                     for m in msgs.into_iter() {
-                        if start(s.update(m), ch) { stopped = true }
+                        if launch(s.update(m), ch, &subs, &funcs) { stopped = true }
                     }
                 }
                 select {

@@ -1,4 +1,4 @@
 fn main() {
     let v: Simd[f32, 4] = [1.0, 2.0, 3.0, 4.0]
-    print(f"{v * 2.0}")
+    println(f"{v * 2.0}")
 }
