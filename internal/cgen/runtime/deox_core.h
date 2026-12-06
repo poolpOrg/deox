@@ -57,6 +57,13 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "deox needs a little-e
 #else
 #define DX_SHUF(lanes, vec) lanes
 #endif
+/* A Simd or Mask operation, and an @inline helper of a kernel on the
+ * wide registers (cgen's cpuHelper), are inlined at every level: out
+ * of line each is compiled without AVX, and its SSE instructions run
+ * between the kernel's 256-bit ones, with their upper halves dirty. */
+/* In the header that the hosted and the freestanding runtimes share. */
+#define DX_INLINE_KERNEL inline __attribute__((always_inline))
+
 /* @cpu functions (docs/hwcrypto.md) are compiled for their features
  * where the compiler has vectors and the target attribute, on amd64
  * and arm64; elsewhere, under tcc and in the portable form, each is

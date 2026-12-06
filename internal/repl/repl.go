@@ -255,6 +255,11 @@ func (s *Session) declsOf(f *ast.File, src string, input int) ([]*decl, []string
 			if x.key == "main" {
 				return nil, []string{fmt.Sprintf("[%d]:%s: fn main cannot be declared in a session: the session is main's body; enter its statements as inputs, or :save the session and add main to the file", input, d.At)}
 			}
+			if d.Asm != nil {
+				// Each input is a unit of its own, and each would define
+				// the function again.
+				return nil, []string{fmt.Sprintf("[%d]:%s: %s is written in assembly, which a session does not take: write it in a file", input, d.At, d.Name)}
+			}
 			sig := src[offs[d.At.Line-1]+d.At.Col-1:]
 			if d.Body != nil {
 				sig = src[offs[d.At.Line-1]+d.At.Col-1 : offs[d.Body.At.Line-1]+d.Body.At.Col-1]

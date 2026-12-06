@@ -117,7 +117,7 @@ fn (v: Val) show() -> string {
     return match v {
         Int(n)  => f"{n}"
         Bool(b) => if b { "true" } else { "false" }
-        Text(s) => s.copy()
+        Text(s) => s
     }
 }
 

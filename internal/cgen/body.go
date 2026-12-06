@@ -3902,7 +3902,10 @@ func (g *Gen) genCall(x *ast.CallExpr, consume bool) string {
 		}
 		call = fmt.Sprintf("({ %s r_ = %s; dx_xl_end_n(&%s->hdr, %d); r_; })", g.cType(inst.sig.Result), call, xlHandle, g.info.XlHeld[x])
 	}
-	if inst.fn.Extern != "" && inst.fn.Extern != "js" {
+	if isAsmFunc(inst.fn) {
+		// The program's own code, called where the caller runs (asmfunc.go).
+		call = asmDirectCall(inst, args)
+	} else if inst.fn.Extern != "" && inst.fn.Extern != "js" {
 		// On the system stack, through the wrapper of the C pointer type
 		// with this signature; the Func carries the ABI, its Signature
 		// does not. A JavaScript function is called directly: a wasm

@@ -48,6 +48,35 @@ func TestAsmTrap(t *testing.T) {
 	}
 }
 
+// TestAsmFuncSwitch builds testdata/asmswitch.dx as a hosted program
+// under both backends and runs it: two contexts on two stacks, switched
+// by a function written in assembly (docs/asm.md, #963). A call of
+// such a function is a plain call, where the caller runs, and not one
+// made on the thread's stack as a call into C is: the program asserts
+// that the stack pointer such a function reads is beside main's
+// locals. TestFreestanding runs the same switch with no runtime.
+func TestAsmFuncSwitch(t *testing.T) {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		t.Skipf("a function written in assembly is compiled for amd64 and arm64, not %s", runtime.GOARCH)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the program's assembly reads its arguments where the System V convention puts them")
+	}
+	t.Parallel()
+	cache, dir := sharedCache(t), t.TempDir()
+	const want = "1000 switches each way, counter 3000, main total 499500, 1 2\n"
+	for _, backend := range []string{"c", "llvm"} {
+		bin := filepath.Join(dir, "switch-"+backend)
+		if out, err := deox(t, cache, nil, "build", "-backend="+backend, "-o", bin, "testdata/asmswitch.dx"); err != nil {
+			t.Fatalf("build (%s backend): %v\n%s", backend, err, out)
+		}
+		out, err := exec.Command(bin).CombinedOutput()
+		if err != nil || string(out) != want {
+			t.Errorf("%s backend: %v\n%s\nwant\n%s", backend, err, out, want)
+		}
+	}
+}
+
 // TestAsmTrap386 builds testdata/asmtrap.dx for linux/386 (docs/asm.md,
 // step 7) under both backends, and runs it as TestCrossBuildRuns runs
 // what it builds for 386: ud2 must end it by a signal.

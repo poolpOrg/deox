@@ -3679,7 +3679,8 @@ fn (n: AsmWord) dump(depth: int, sb: mut string) {
 /// AsmItem is one line of an asm block. A template line has Text; an
 /// operand has Dir (in, out, lateout or inout), Class or Reg, X (the
 /// input, or the place written) and, for `inout(R) e => p`, Out; a
-/// clobber has Regs; an options line has Opts.
+/// clobber has Regs; an options line has Opts. With Dir sym or const,
+/// an operand names a symbol or a constant, X, and has no register.
 pub struct AsmItem {
     pub at: Pos
     pub kind: int

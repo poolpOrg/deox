@@ -178,8 +178,8 @@ func TestPrograms(t *testing.T) {
 			// print(x, to: w): a buffer, a failing writer, a handle,
 			// standard output and error, a socket and a file.
 			file:    "printto.dx",
-			wantOut: "plain\n3 writes: 19 bytes\none\ntwo 2\nreport 3\n\ntried 2 times\nshout: 6 bytes\nto standard output, by name\nthe socket read: over the wire\nand 2 lines\n\nthe file holds: kept\nin a file\n\nthe destination\nthen the text\nin that order\na line\na line for standard output\n4 writes\nfrom a closure\nfrom an arm\n",
-			wantErr: "to standard error\na line for standard error\nand eprint's, for now\n",
+			wantOut: "plain\n3 writes: 19 bytes\none\ntwo 2\nreport 3\n\ntried 2 times\nshout: 6 bytes\nto standard output, by name\nthe socket read: over the wire\nand 2 lines\n\nthe file holds: kept\nin a file\n\nthe destination\nthen the text\nin that order\none line of 3\n3 writes: 4 bytes\nabc\nto standard output, without a newline\n3 writes\nfrom a closure\nfrom an arm\n",
+			wantErr: "to standard error\na line for standard error\nand two eprints on one\n",
 		},
 		{
 			file:    "guards.dx",
@@ -205,6 +205,12 @@ func TestPrograms(t *testing.T) {
 		{
 			file:    "infermode.dx",
 			wantOut: "1 1\n4\nclose 4\nclose 5\n2 2\n1 2 true 6 9 10\nclose 10\nclose 9\nclose 7\nclose 8\nclose 6\nclose 3\nclose 2\nclose 1\n",
+		},
+		{
+			// Methods' modes, read from their bodies and from the
+			// interfaces their types claim.
+			file:    "infermethod.dx",
+			wantOut: "1 1\nclose 6\ntake 16\nmeasure 7 7\nclose 8\ndrain 18\nclose 9\ndrain 109\nclose 10\nsink 30\n2 3 4 5\nclose 7\nclose 5\nclose 4\nclose 3\nclose 2\nclose 1\n",
 		},
 		{
 			file:    "shortforms.dx",
@@ -1308,6 +1314,11 @@ func TestPrograms(t *testing.T) {
 			wantOut: "1433 first 7 part 1 made 9 16 6 4\n",
 		},
 		{
+			// A let a match binding borrows through becomes a copy.
+			file:    "letvia.dx",
+			wantOut: "5 15 ctx 1\n",
+		},
+		{
 			// A mixed branch inside another, as a field, with a ?,
 			// and an arm that reads into a temporary it made.
 			file:    "nestedarms.dx",
@@ -2028,6 +2039,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/backendsagree.dx", must: true},
 		{file: "../checker/testdata/ok/shortforms.dx", must: true},
 		{file: "../checker/testdata/ok/infermode.dx", must: true},
+		{file: "../checker/testdata/ok/infermethod.dx", must: true},
 		{file: "../checker/testdata/ok/handover.dx", must: true},
 		{file: "../checker/testdata/ok/arrowstmt.dx", must: true},
 		{file: "../checker/testdata/ok/matchtempnull.dx", must: true},
@@ -2064,6 +2076,7 @@ func TestLLVMBackend(t *testing.T) {
 		{file: "../checker/testdata/ok/xllet.dx", must: true},
 		{file: "../checker/testdata/ok/mixedarms.dx", must: true},
 		{file: "../checker/testdata/ok/nestedarms.dx", must: true},
+		{file: "../checker/testdata/ok/letvia.dx", must: true},
 		{file: "../checker/testdata/ok/tempelem.dx", must: true},
 		{file: "../checker/testdata/ok/tempowner.dx", must: true},
 		{file: "../checker/testdata/ok/blockvalue.dx", must: true},
