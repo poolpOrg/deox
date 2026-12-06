@@ -3143,9 +3143,8 @@ and push_bytes; copy_within, which appends bytes read from the string
 itself and repeats them when the range passes the end, the match copy
 of an LZ77 decoder; push_repeat, truncate, reserve and
 `string.with_capacity`, remove_front, get, and as_bytes, a borrowed view
-that keeps the string from growing while it lives), and strbuf, the
-builder they replace, which #608 step 6 removes once std pushes to
-strings,
+that keeps the string from growing while it lives; strbuf, the builder
+they replaced, is gone and refused with a hint),
 the Iterator interface with range, into_iter and the adapters map,
 filter, take, enumerate, zip, fold, count, collect, any and all, print,
 eprint, assert, panic; a for loop also walks a map's pairs and a set's

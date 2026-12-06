@@ -40,19 +40,20 @@
 //
 // `wipe` erases a secret a program is done with: it overwrites an
 // array, a struct of numbers, the elements of a List or the bytes of a
-// strbuf with zeros, through the runtime, which makes the store one no
-// compiler may drop even when the buffer is never read again.
+// `mut` string with zeros, through the runtime, which makes the store
+// one no compiler may drop even when the buffer is never read again.
 //
 //   let mut key = [32]u8{}
 //   derive(&key)
 //   use(key)
 //   subtle.wipe(&key)
 //
-// What cannot be wiped is a `string`: it is immutable and may be
-// shared, so the bytes of a password that arrived as a string, or of a
-// key returned as one, stay in memory until the allocator reuses them.
+// What cannot be wiped is a string's shared buffer: a string that
+// shares its bytes with a copy, a piece or a literal is given zeros of
+// its own, and the bytes the others hold stay in memory until the
+// allocator reuses them.
 // Nor does wiping reach the copies the program made along the way: a
-// value passed or returned by value, a register, a strbuf or List
+// value passed or returned by value, a register, a string or List
 // that grew and left its smaller buffer behind. It narrows the window
 // in which a memory dump or a later bug shows the secret; it does not
 // close it.
@@ -114,18 +115,18 @@ pub fn choose_u64(pick: u64, a: u64, b: u64) -> u64 {
 pub fn choose(pick: u64, a: string, b: string) -> string? {
     if a.len() != b.len() { return None }
     let m = u8.truncate(mask(pick))
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..a.len() { out.push_byte((a[i] & m) | (b[i] & ~m)) }
-    return Some(out.into_string())
+    return Some(out)
 }
 
 /// The bytes of a xored with those of b. None when the two differ in
 /// length.
 pub fn xor(a: string, b: string) -> string? {
     if a.len() != b.len() { return None }
-    let mut out = strbuf()
+    let mut out = ""
     for i in 0..a.len() { out.push_byte(a[i] ^ b[i]) }
-    return Some(out.into_string())
+    return Some(out)
 }
 
 /// x itself, through a value barrier: an empty assembly statement that
@@ -209,12 +210,6 @@ pub fn lookup[T](table: []Secret[T], width: size, i: Secret[size], out: mut []Se
 /// `subtle.wipe_bytes(&key[..])` or `subtle.wipe_bytes(&block[16..32])`.
 /// What lies outside the view is untouched.
 @builtin pub fn wipe_bytes(buf: mut []u8)
-
-/// Overwrites the bytes of buf with zeros, as wipe does; its length is
-/// unchanged. A strbuf that grew has left smaller buffers behind, and
-/// `into_string` copies: wipe before, and nothing of the string that
-/// was taken is erased.
-@builtin pub fn wipe_strbuf(buf: mut strbuf)
 
 /// Overwrites the bytes of buf with zeros, as wipe does; its length is
 /// unchanged. The bytes are zeroed where they lie, and the room past

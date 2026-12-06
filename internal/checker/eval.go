@@ -53,7 +53,7 @@ type Value struct {
 	Elems []*Value
 	// Tag is the index of an enum value's variant.
 	Tag int
-	// S is a string's bytes, or a strbuf's (evalheap.go).
+	// S is a string's bytes (evalheap.go).
 	S string
 	// Map is a Map's entries; nil is the empty map.
 	Map *evalMap
@@ -1514,7 +1514,7 @@ func (ev *evaluator) zero(n ast.Node, t types.Type) *Value {
 		return v
 	case *types.Opaque:
 		switch u.Name {
-		case "List", "Map", "strbuf":
+		case "List", "Map":
 			return &Value{}
 		}
 	case *types.Tuple:
@@ -1820,7 +1820,7 @@ func (ev *evaluator) callFunc(x *ast.CallExpr, ci *CallInfo) *Value {
 		}
 		if fn.Builtin && fn.Recv != nil && fn.Pkg != nil && fn.Pkg.Path == "prelude" {
 			switch opaqueName(fn.Recv) {
-			case "List", "Map", "strbuf":
+			case "List", "Map":
 				return ev.preludeMethod(x, ci, fn)
 			}
 		}
