@@ -637,7 +637,7 @@ pub fn is_file(path: string) -> bool {
 /// order, root itself excluded. A symbolic link is listed and not
 /// followed, so the walk stays under root and ends.
 pub fn walk(root: string) -> Result[List[string], io.Error] {
-    let mut out = List[string]()
+    let mut out = [string][]
     walk_into(root, &out)?
     return Ok(out)
 }
@@ -690,7 +690,7 @@ pub fn glob(pattern: string) -> Result[List[string], io.Error] {
         }
         None    => { }
     }
-    let mut out = List[string]()
+    let mut out = [string][]
     for entry in list_dir(dir)? {
         if glob_match(name, entry) {
             out.push(if dir == "." && !strings.starts_with(pattern, "./") { entry.copy() } else if dir == "/" { "/" + entry } else { dir + "/" + entry })

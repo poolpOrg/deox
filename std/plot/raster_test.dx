@@ -1,5 +1,5 @@
 fn gray(img: Image, x: int, y: int) -> int {
-    return img.pix[((y * img.w + x) * 3) as size] as int
+    return img.pix[((y * img.w + x) * 3) as int] as int
 }
 
 fn full_clip(img: Image) -> Box {
@@ -16,7 +16,7 @@ fn full_clip(img: Image) -> Box {
     let clip = full_clip(img)
     fill(&img, cs, Rgb{ r: 0, g: 0, b: 0 }, 255, clip)
     let want: [9]int = [191, 127, 191, 127, 0, 127, 191, 127, 191]
-    for i in 0..9 as size {
+    for i in 0..9 as int {
         let got = gray(img, (i % 3) as int, (i / 3) as int)
         assert(got == want[i], f"pixel {i}: {got}, want {want[i]}")
     }

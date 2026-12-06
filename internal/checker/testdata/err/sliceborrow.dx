@@ -52,7 +52,7 @@ fn main() {
     let mut list = List[string]()
     list.push("x")
     let f = first(list)
-    list.push("y")  // ERROR "cannot call push on list while f borrows from it"
+    list.push("y")
     print(f)
     let g = first(fresh())  // ERROR "this borrows a temporary that is destroyed at the end of the statement"
     print(g)

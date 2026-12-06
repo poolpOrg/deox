@@ -13,7 +13,7 @@ import "task"
 import "time"
 
 fn sh(script: string) -> process.Command {
-    let mut args = List[string]()
+    let mut args = [string][]
     args.push("-c")
     args.push(script.copy())
     return process.command("sh", args)
@@ -82,7 +82,7 @@ fn read_until(s: Session, seen: mut string, want: string) -> Result[bool, io.Err
 }
 
 @test fn a_command_that_cannot_run_is_an_error() {
-    match start(process.command("no-such-program-anywhere", List[string]()), standard()) {
+    match start(process.command("no-such-program-anywhere", [string][]), standard()) {
         Err(NotFound) => { }
         Err(e)        => panic(f"want not found, got {e.message()}")
         Ok(_)         => panic("want an error")

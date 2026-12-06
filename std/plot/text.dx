@@ -15,11 +15,11 @@ struct Glyph {
     contours: List[List[(bool, f64, f64)]]
 }
 
-fn u16_at(s: string, i: size) -> int {
+fn u16_at(s: string, i: int) -> int {
     return (s[i] as int) * 256 + s[i + 1] as int
 }
 
-fn i16_at(s: string, i: size) -> int {
+fn i16_at(s: string, i: int) -> int {
     let v = u16_at(s, i)
     return if v >= 32768 { v - 65536 } else { v }
 }
@@ -28,16 +28,16 @@ fn i16_at(s: string, i: size) -> int {
 fn load_glyphs() -> Map[u32, Glyph] {
     let s = sans_data.copy()
     let mut out = Map[u32, Glyph]()
-    let count = u16_at(s, 8) as size
-    let mut i: size = 10
+    let count = u16_at(s, 8) as int
+    let mut i: int = 10
     for _ in 0..count {
         let code = u16_at(s, i) as u32
         let advance = u16_at(s, i + 2)
-        let nc = u16_at(s, i + 4) as size
+        let nc = u16_at(s, i + 4) as int
         i += 6
         let mut contours = List[List[(bool, f64, f64)]]()
         for _ in 0..nc {
-            let np = u16_at(s, i) as size
+            let np = u16_at(s, i) as int
             i += 2
             let mut pts = List[(bool, f64, f64)]()
             for _ in 0..np {
@@ -67,7 +67,7 @@ fn flatten(c: List[(bool, f64, f64)], n: int) -> List[Pt] {
     if m == 0 { return out }
     // Start on the curve: at the first such point, or between two
     // control points.
-    let mut start: size = 0
+    let mut start: int = 0
     while start < m && !c[start].0 { start += 1 }
     let mut pts = List[(bool, f64, f64)]()
     if start == m {
@@ -84,7 +84,7 @@ fn flatten(c: List[(bool, f64, f64)], n: int) -> List[Pt] {
     out.push(Pt{ x: x0, y: y0 })
     let mut cx = x0
     let mut cy = y0
-    let mut k: size = 1
+    let mut k: int = 1
     while k < pts.len() {
         let (on, x, y) = pts[k]
         if on {

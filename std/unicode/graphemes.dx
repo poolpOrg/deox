@@ -119,7 +119,7 @@ pub fn next_grapheme(s: string, i: size) -> size {
 /// The grapheme clusters of s, in order; joined they are s. Each is a
 /// substring that shares the bytes of s.
 pub fn graphemes(s: string) -> List[string] {
-    let mut out = List[string]()
+    let mut out = [string][]
     let mut i: size = 0
     while i < s.len() {
         let j = next_grapheme(s, i)

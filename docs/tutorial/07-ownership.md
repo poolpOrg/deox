@@ -8,16 +8,26 @@ is what `deox check` prints.
 
 If you know Rust, the model is the same with two differences: there are
 no lifetime annotations, because a borrow never outlives the block it
-was made in, and a copy is always written out.
+was made in, and a value such as a string, a list or a struct of them
+is copied wherever it is taken, so only a resource moves.
 
-## A value moves once
+## A resource moves once
 
-A parameter marked `own` takes the value. After the call the caller no
+A value is copied where it is taken: `let b = a`, a field of a
+literal, an `own` argument. For a string, a list or a map the copy
+costs a count increment, and `a` stays usable. A resource is a type
+with a destructor, such as a connection that is closed when its owner
+ends, or a type that holds one. It is never copied behind your back:
+a parameter marked `own` takes it, and after the call the caller no
 longer has it.
 
 ```dx fails=code/07_moved.dx
 struct Conn {
     name: string
+}
+
+fn (c: own Conn) drop() {
+    print(f"closed {c.name}")
 }
 
 fn finish(c: own Conn) {
@@ -32,15 +42,14 @@ fn main() {
 ```
 
 ```text error
-code/07_moved.dx:12:11: c was moved at line 11 and cannot be used again; call c.copy() at line 11 if both uses are needed
+code/07_moved.dx:16:11: c was moved at line 15 and cannot be used again; Conn cannot be copied, so c can be used once: borrow it at line 15 instead (pass it without own), or restructure so that the move is its last use
 1 error(s)
 ```
 
-The fix is in the message: `finish(c.copy())` if both uses are needed,
-or use `c` before giving it away. A plain `let b = a` moves as well.
-Numbers, booleans and other small plain values are simply copied; the
-rule is about values that own something, such as a string, a list or a
-struct holding one.
+The fix is in the message: use `c` before giving it away, or let
+`finish` borrow it. A plain `let b = a` moves a resource as well.
+Without the `drop` method, `Conn` would be a value, and `finish(c)`
+would take a copy.
 
 ## Parameters borrow unless they say otherwise
 
@@ -148,14 +157,13 @@ code/07_assign.dx:4:9: cannot assign to total: it was declared with let; declare
 1 error(s)
 ```
 
-## A borrow cannot be kept
+## A borrow that is kept becomes a copy
 
-Inside `for w in words`, `w` borrows an element of the list. Storing it
-in a variable that outlives the loop body would keep a borrow alive, so
-it is refused. The compiler reports it from both sides, the variable
-and the value:
+Inside `for w in words`, `w` borrows an element of the list, which
+costs nothing. Storing it in a variable that outlives the loop body
+would keep that borrow alive, so the string is copied there instead:
 
-```dx fails=code/07_keep.dx
+```dx file=code/07_keep.dx
 fn longest(words: List[string]) -> string {
     let mut best = ""
     for w in words {
@@ -174,15 +182,9 @@ fn main() {
 }
 ```
 
-```text error
-code/07_keep.dx:5:20: cannot store a borrow in best; call .copy() for an owned value
-code/07_keep.dx:5:20: cannot assign to best with a borrow of w; call w.copy() to get an owned value, or pass ownership of w with own
-2 error(s)
-```
-
-`best = w.copy()` makes an owned string. The same holds for a struct
-field: a struct owns what it holds, so it cannot hold a slice, which is
-a borrow of someone else's storage.
+A borrow that cannot be copied stays one, and cannot be kept. A
+struct owns what it holds, so it cannot hold a slice, which is a
+borrow of someone else's storage.
 
 ```dx fails=code/07_field.dx
 struct View {
@@ -202,12 +204,14 @@ code/07_field.dx:7:31: a slice is a borrow of the storage it views and cannot be
 2 error(s)
 ```
 
-## What is borrowed cannot change underneath
+## A loop walks what it began with
 
-While `n` borrows from `names`, the list is read-only. A `push` could
-move its storage and leave `n` pointing nowhere.
+`for n in names` walks `names` as it was when the loop began. While
+the body only reads, `n` borrows each element for free. When the body
+changes `names`, the loop walks a copy instead, taken when it began:
+the `push` is not walked, and it is seen after the loop.
 
-```dx fails=code/07_loop.dx
+```dx file=code/07_loop.dx
 fn main() {
     let mut names = List[string]()
     names.push("ada")
@@ -221,16 +225,13 @@ fn main() {
 }
 ```
 
-```text error
-code/07_loop.dx:7:13: cannot call push on names while n borrows from it (declared at line 5); names is read-only until n goes out of scope
-1 error(s)
+```text output=code/07_loop.dx
+3
 ```
 
-Collect what to add in a second list and append after the loop, or
-loop over indices.
-
-The same rule covers one call: a value cannot be passed both to change
-and to read.
+What cannot be copied stays borrowed, and is read-only while the
+borrow lasts: a list of resources, a slice, an array. The same rule
+covers one call: a value cannot be passed both to change and to read.
 
 ```dx fails=code/07_alias.dx
 fn append_all(dst: mut List[int], src: List[int]) {

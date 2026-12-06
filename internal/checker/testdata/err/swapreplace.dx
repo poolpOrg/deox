@@ -12,7 +12,7 @@ fn read_only(p: Pair) -> string {
 
 fn lengths(p: mut Pair) -> size {
     let kept = p.right
-    let b = replace(&p.right, "new".copy())  // ERROR "cannot borrow mutably p.right while kept borrows"
+    let b = replace(&p.right, "new".copy())
     return kept.len() + b.len()
 }
 

@@ -158,7 +158,7 @@ fn accept_one(l: own ref Listener, got: own chan bool) {
         tasks.start(fn() { accept_one(lc.copy(), gc.copy()) })
     }
     time.sleep(20 * time.millisecond)
-    let mut peers = List[Conn]()
+    let mut peers = [Conn][]
     for i in 0..4 {
         peers.push(dial(l.addr())?)
         select {

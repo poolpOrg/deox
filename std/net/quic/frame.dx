@@ -242,7 +242,7 @@ pub fn encode_frames(frames: List[Frame]) -> string {
 /// came in is the connection's to check.
 pub fn parse_frames(payload: string) -> List[Frame]! {
     let mut c = cursor(payload, frame_encoding_error)
-    let mut out = List[Frame]()
+    let mut out = [Frame][]
     if c.left() == 0 { return Err(fail(protocol_violation, 0, "a packet without frames")) }
     while c.left() > 0 {
         if c.buf[c.at] == 0 {
@@ -359,7 +359,7 @@ fn parse_ack(c: mut Cursor, with_ecn: bool) -> Frame! {
     // Each range takes two bytes at least: a count past that is a lie
     // that would only make the list large.
     if count > c.left() as u64 / 2 { return Err(c.fail(f"{count} ranges in {c.left()} bytes")) }
-    let mut ranges = List[AckRange]()
+    let mut ranges = [AckRange][]
     for _ in 0..count {
         let gap = c.varint("a gap")?
         let len = c.varint("a range")?

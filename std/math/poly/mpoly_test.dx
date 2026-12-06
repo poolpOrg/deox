@@ -36,7 +36,7 @@ fn read(s: string) -> MPoly {
     for t in strings.split(s, " ") {
         let ce = strings.split(t, ":")
         let es = strings.split(ce[1], ",")
-        let mut e = List[u32]()
+        let mut e = [u32][]
         for x in es { e.push((strings.parse_int(x) or panic("exponent")) as u32) }
         p = p + mterm(rational.parse(ce[0]) or panic("coefficient"), e[..])
     }

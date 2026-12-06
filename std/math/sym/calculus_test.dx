@@ -7,7 +7,7 @@ import "math/rational"
 import "strings"
 
 fn point() -> Map[string, f64] {
-    let mut m = Map[string, f64]()
+    let mut m = [string, f64]{}
     m["x"] = 0.75
     m["y"] = -1.25
     m["z"] = 2.5
@@ -15,7 +15,7 @@ fn point() -> Map[string, f64] {
 }
 
 fn cpoint() -> Map[string, complex.Complex[f64]] {
-    let mut m = Map[string, complex.Complex[f64]]()
+    let mut m = [string, complex.Complex[f64]]{}
     m["x"] = complex.of(0.75, 0.0)
     m["y"] = complex.of(-1.25, 0.0)
     m["z"] = complex.of(2.5, 0.0)
@@ -23,7 +23,7 @@ fn cpoint() -> Map[string, complex.Complex[f64]] {
 }
 
 fn swap() -> Map[string, Expr] {
-    let mut m = Map[string, Expr]()
+    let mut m = [string, Expr]{}
     m["x"] = symbol("y") + 1
     m["y"] = 2 * symbol("x")
     return m

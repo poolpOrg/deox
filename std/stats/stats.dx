@@ -161,7 +161,7 @@ pub fn (d: Normal) sample(r: mut random.Rng) -> f64 {
 }
 
 /// n samples.
-pub fn (d: Normal) samples(r: mut random.Rng, n: size) -> List[f64] {
+pub fn (d: Normal) samples(r: mut random.Rng, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
@@ -231,7 +231,7 @@ pub fn (d: LogNormal) variance() -> f64 {
 pub fn (d: LogNormal) sample(r: mut random.Rng) -> f64 { return math.exp(d.under().sample(&r)) }
 
 /// n samples, drawn with r.
-pub fn (d: LogNormal) samples(r: mut random.Rng, n: size) -> List[f64] {
+pub fn (d: LogNormal) samples(r: mut random.Rng, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
@@ -305,7 +305,7 @@ pub fn (d: Uniform) variance() -> f64 {
 pub fn (d: Uniform) sample(r: mut random.Rng) -> f64 { return d.lo + r.float() * (d.hi - d.lo) }
 
 /// n samples, drawn with r.
-pub fn (d: Uniform) samples(r: mut random.Rng, n: size) -> List[f64] {
+pub fn (d: Uniform) samples(r: mut random.Rng, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
@@ -371,7 +371,7 @@ pub fn (d: Exponential) variance() -> f64 { return 1.0 / (d.rate * d.rate) }
 pub fn (d: Exponential) sample(r: mut random.Rng) -> f64 { return -math.log(open01(&r)) / d.rate }
 
 /// n samples, drawn with r.
-pub fn (d: Exponential) samples(r: mut random.Rng, n: size) -> List[f64] {
+pub fn (d: Exponential) samples(r: mut random.Rng, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
@@ -440,7 +440,7 @@ pub fn (d: Gamma) variance() -> f64 { return d.shape * d.scale * d.scale }
 pub fn (d: Gamma) sample(r: mut random.Rng) -> f64 { return d.scale * standard_gamma(&r, d.shape) }
 
 /// n samples, drawn with r.
-pub fn (d: Gamma) samples(r: mut random.Rng, n: size) -> List[f64] {
+pub fn (d: Gamma) samples(r: mut random.Rng, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
@@ -543,7 +543,7 @@ pub fn (d: Beta) sample(r: mut random.Rng) -> f64 {
 }
 
 /// n samples, drawn with r.
-pub fn (d: Beta) samples(r: mut random.Rng, n: size) -> List[f64] {
+pub fn (d: Beta) samples(r: mut random.Rng, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
@@ -596,7 +596,7 @@ pub fn (d: ChiSquared) variance() -> f64 { return 2.0 * d.k }
 pub fn (d: ChiSquared) sample(r: mut random.Rng) -> f64 { return d.under().sample(&r) }
 
 /// n samples, drawn with r.
-pub fn (d: ChiSquared) samples(r: mut random.Rng, n: size) -> List[f64] {
+pub fn (d: ChiSquared) samples(r: mut random.Rng, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out
@@ -681,7 +681,7 @@ pub fn (d: StudentT) sample(r: mut random.Rng) -> f64 {
 }
 
 /// n samples, drawn with r.
-pub fn (d: StudentT) samples(r: mut random.Rng, n: size) -> List[f64] {
+pub fn (d: StudentT) samples(r: mut random.Rng, n: int) -> List[f64] {
     let mut out = List[f64].with_capacity(n)
     for _ in 0..n { out.push(d.sample(&r)) }
     return out

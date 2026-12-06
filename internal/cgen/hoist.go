@@ -224,3 +224,22 @@ func (g *Gen) uncheckedBuiltin(inst *fnInst) bool {
 	}
 	return g.fxMask(fn) == 0 && g.listMut(inst.sig.Recv.Type, "x") != ""
 }
+
+// valueCopy reports whether e, taken where ownership is, is a value
+// copied there rather than moved (checker.Info.ValueCopies): its source
+// stays, and this is not its last use.
+func (g *Gen) valueCopy(e ast.Expr) bool {
+	for {
+		if g.info.ValueMoves[e] {
+			return false
+		}
+		if g.info.ValueCopies[e] {
+			return true
+		}
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			return false
+		}
+		e = p.X
+	}
+}

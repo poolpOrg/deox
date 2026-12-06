@@ -58,7 +58,7 @@ pub fn (x: Int) is_probable_prime(rounds: int) -> bool {
     let s = n1.trailing_zeros() or 0
     let d = n1.shr(s)
     let mont = new_mont(x.mag)
-    let mut two = List[u64]()
+    let mut two = [u64][]
     two.push(2)
     if !mont.strong_probable_prime(two, d.mag, s, n1.mag) { return false }
     let three = from_u64(3)

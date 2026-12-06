@@ -144,7 +144,7 @@ struct Run {
 }
 
 fn new_run(form: Form) -> Run {
-    return Run{ buf: List[u32](), composes: form.composes(), compat: form.compat(), ordered: true, last_class: 0 }
+    return Run{ buf: [u32][], composes: form.composes(), compat: form.compat(), ordered: true, last_class: 0 }
 }
 
 // Puts buf in canonical order: a stable sort by combining class of

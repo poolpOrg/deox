@@ -515,7 +515,7 @@ fn name_text(name: *mut X509_NAME) -> string {
 }
 
 fn name_attributes(name: *mut X509_NAME) -> List[Attribute] {
-    let mut out = List[Attribute]()
+    let mut out = [Attribute][]
     unsafe {
         let n = X509_NAME_entry_count(name) as int
         for i in 0..n {
@@ -602,7 +602,7 @@ fn ipv4_bytes(text: string) -> string? {
 
 // The groups of one side of a "::", or of a whole address.
 fn ipv6_groups(text: string) -> List[int]? {
-    let mut out = List[int]()
+    let mut out = [int][]
     if text.len() == 0 { return Some(out) }
     for g in strings.split(text, ":") {
         if g.len() == 0 || g.len() > 4 { return None }
@@ -620,7 +620,7 @@ pub fn ip_bytes(text: string) -> string? {
         let hex_digit = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
         if !hex_digit && b != ':' { return None }
     }
-    let mut groups = List[int]()
+    let mut groups = [int][]
     match strings.index(text, "::") {
         Some(at) => {
             let head = ipv6_groups(text[0..at])?
@@ -787,20 +787,20 @@ pub fn parse(der: string) -> Certificate! {
         let mut serial_text = hex.encode(asn1_bytes(serial))
         if serial_text.len() == 0 { serial_text = "00" }
         if serial != nil && ASN1_STRING_type(serial) as int == v_asn1_neg_integer { serial_text = "-" + serial_text }
-        let mut dns = List[string]()
-        let mut ips = List[string]()
-        let mut emails = List[string]()
-        let mut uris = List[string]()
+        let mut dns = [string][]
+        let mut ips = [string][]
+        let mut emails = [string][]
+        let mut uris = [string][]
         alt_names(AltNames{ raw: X509_get_ext_d2i(x, nid_subject_alt_name as ffi.c_int, nil, nil) }, &dns, &ips, &emails, &uris)
         let flags = X509_get_extension_flags(x)
-        let mut usage = List[string]()
+        let mut usage = [string][]
         if flags & exflag_kusage != 0 {
             let bits = X509_get_key_usage(x)
             for i in 0..9 as size {
                 if bits & key_usage_bits[i] != 0 { usage.push(key_usage_names[i].copy()) }
             }
         }
-        let mut ext_usage = List[string]()
+        let mut ext_usage = [string][]
         if flags & exflag_xkusage != 0 {
             let bits = X509_get_extended_key_usage(x)
             for i in 0..7 as size {
@@ -855,7 +855,7 @@ pub fn parse(der: string) -> Certificate! {
 /// Blocks of other kinds, a key for instance, are passed over; a text
 /// without a certificate is an error.
 pub fn parse_pem_all(text: string) -> List[Certificate]! {
-    let mut out = List[Certificate]()
+    let mut out = [Certificate][]
     for b in pem.decode_all(text)? {
         if b.label == "CERTIFICATE" { out.push(parse(b.data)?) }
     }
@@ -953,12 +953,12 @@ pub struct Pool {
 /// SSL_CERT_FILE and SSL_CERT_DIR move, and on Windows the system's
 /// own store of root certificates as well. More can be added to it.
 pub fn system_roots() -> Pool {
-    return Pool{ system: true, certs: List[string]() }
+    return Pool{ system: true, certs: [string][] }
 }
 
 /// An empty Pool, for roots given explicitly.
 pub fn pool() -> Pool {
-    return Pool{ system: false, certs: List[string]() }
+    return Pool{ system: false, certs: [string][] }
 }
 
 /// Adds a certificate to the trusted ones.
@@ -1003,7 +1003,7 @@ pub struct VerifyOptions {
 /// Options that verify a server's certificate for a name, now, against
 /// the roots. The fields may be changed afterwards.
 pub fn verify_options(roots: own Pool, name: string) -> VerifyOptions {
-    return VerifyOptions{ roots: roots, intermediates: List[Certificate](), name: name.copy(), at: 0, usage: ServerAuth }
+    return VerifyOptions{ roots: roots, intermediates: [Certificate][], name: name.copy(), at: 0, usage: ServerAuth }
 }
 
 fn verdict(code: int) -> Error {
@@ -1043,7 +1043,7 @@ pub fn (c: Certificate) verify(options: VerifyOptions) -> ()! {
             // The store counts the certificate; ours goes with `root`.
             if X509_STORE_add_cert(store.raw, root.raw) != 1 as ffi.c_int { return Err(library("adding a root")) }
         }
-        let mut held = List[Cert]()
+        let mut held = [Cert][]
         let untrusted = Stack{ raw: OPENSSL_sk_new_null() }
         if untrusted.raw == nil { return Err(library("out of memory")) }
         for i in options.intermediates {
@@ -1131,23 +1131,23 @@ pub struct Template {
 /// for a target with no system (none/ARCH), and for a certificate that
 /// must come out the same every time.
 pub fn template_at(common_name: string, days: int, now: int) -> Template {
-    let mut subject = List[Attribute]()
+    let mut subject = [Attribute][]
     subject.push(attribute("CN", common_name))
-    let mut usage = List[string]()
+    let mut usage = [string][]
     usage.push("digitalSignature")
     return Template{
         subject: subject,
         serial: "",
         not_before: time.from_unix(now - 300),
         not_after: time.from_unix(now + days * 86400),
-        dns_names: List[string](),
-        ip_addresses: List[string](),
-        email_addresses: List[string](),
-        uris: List[string](),
+        dns_names: [string][],
+        ip_addresses: [string][],
+        email_addresses: [string][],
+        uris: [string][],
         is_ca: false,
         path_length: -1,
         key_usage: usage,
-        ext_key_usage: List[string](),
+        ext_key_usage: [string][],
     }
 }
 
@@ -1211,7 +1211,7 @@ fn alt_names_extension(t: Template) -> Extension?! {
 
 // The extensions of a template that do not depend on keys.
 fn usage_extensions(t: Template) -> List[Extension]! {
-    let mut out = List[Extension]()
+    let mut out = [Extension][]
     let mut constraints = ""
     if t.is_ca {
         constraints = "\x01\x01\xff"
@@ -1464,10 +1464,10 @@ pub fn parse_request(der: string) -> Request! {
         let mut given = handle
         given.raw = nil
         let key = pkey.adopt(ffi.as_void[EVP_PKEY](raw_key), false) or return Err(library("reading the public key"))
-        let mut dns = List[string]()
-        let mut ips = List[string]()
-        let mut emails = List[string]()
-        let mut uris = List[string]()
+        let mut dns = [string][]
+        let mut ips = [string][]
+        let mut emails = [string][]
+        let mut uris = [string][]
         let exts = Extensions{ raw: X509_REQ_get_extensions(req.raw) }
         if exts.raw != nil {
             alt_names(AltNames{ raw: X509V3_get_d2i(exts.raw, nid_subject_alt_name as ffi.c_int, nil, nil) }, &dns, &ips, &emails, &uris)
