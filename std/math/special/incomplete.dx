@@ -20,7 +20,7 @@ import "math"
 // a)/a, which keeps the digits the cancellation of a·log x − x against
 // log Γ(a) would lose; and for a small a, the logarithms. The last two
 // are an exponential of a sum E, and lose |E|·ε to its rounding.
-fn gamma_factor(a: f64, x: f64) -> f64 {
+fn gamma_factor(a: float, x: float) -> float {
     if a < 170.0 && x < 700.0 {
         let p = math.pow(x, a)
         if p > 1.0e-300 && p < 1.0e300 {
@@ -35,7 +35,7 @@ fn gamma_factor(a: f64, x: f64) -> f64 {
 }
 
 // P(a, x) and Q(a, x), each computed as itself on its side.
-fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
+fn gamma_pq(a: float, x: float) -> (float, float) {
     if math.is_nan(a) || math.is_nan(x) || !(a > 0.0) || x < 0.0 { return (math.nan(), math.nan()) }
     if x == 0.0 { return (0.0, 1.0) }
     if math.is_inf(x) { return (1.0, 0.0) }
@@ -80,20 +80,20 @@ fn gamma_pq(a: f64, x: f64) -> (f64, f64) {
 
 /// P(a, x) = γ(a, x)/Γ(a), the regularised lower incomplete gamma
 /// function, for a > 0 and x ≥ 0; NaN otherwise.
-pub fn gamma_p(a: f64, x: f64) -> f64 {
+pub fn gamma_p(a: float, x: float) -> float {
     let (p, _) = gamma_pq(a, x)
     return p
 }
 
 /// Q(a, x) = 1 − P(a, x), computed as itself where it is small.
-pub fn gamma_q(a: f64, x: f64) -> f64 {
+pub fn gamma_q(a: float, x: float) -> float {
     let (_, q) = gamma_pq(a, x)
     return q
 }
 
 // The x where P(a, x) = p, or Q(a, x) = p when upper: Halley's
 // iterations in a bracket.
-fn gamma_inv(a: f64, p: f64, upper: bool) -> f64 {
+fn gamma_inv(a: float, p: float, upper: bool) -> float {
     if math.is_nan(a) || math.is_nan(p) || !(a > 0.0) || p < 0.0 || p > 1.0 { return math.nan() }
     let lower_p = if upper { 1.0 - p } else { p }
     if (!upper && p == 0.0) || (upper && p == 1.0) { return 0.0 }
@@ -142,7 +142,7 @@ fn gamma_inv(a: f64, p: f64, upper: bool) -> f64 {
 
 /// ∂P(a, x)/∂x = x^(a−1)·e^(−x)/Γ(a), the gamma distribution's density,
 /// for a > 0 and x ≥ 0; NaN otherwise. Boost's gamma_p_derivative.
-pub fn gamma_p_derivative(a: f64, x: f64) -> f64 {
+pub fn gamma_p_derivative(a: float, x: float) -> float {
     if math.is_nan(a) || math.is_nan(x) || !(a > 0.0) || x < 0.0 { return math.nan() }
     if x == 0.0 {
         if a < 1.0 { return math.inf() }
@@ -153,13 +153,13 @@ pub fn gamma_p_derivative(a: f64, x: f64) -> f64 {
 }
 
 /// The x where P(a, x) = p, for a > 0 and p in [0, 1].
-pub fn gamma_p_inv(a: f64, p: f64) -> f64 {
+pub fn gamma_p_inv(a: float, p: float) -> float {
     if p > 0.5 { return gamma_inv(a, 1.0 - p, true) }
     return gamma_inv(a, p, false)
 }
 
 /// The x where Q(a, x) = q, for a > 0 and q in [0, 1].
-pub fn gamma_q_inv(a: f64, q: f64) -> f64 {
+pub fn gamma_q_inv(a: float, q: float) -> float {
     if q > 0.5 { return gamma_inv(a, 1.0 - q, false) }
     return gamma_inv(a, q, true)
 }
@@ -168,7 +168,7 @@ pub fn gamma_q_inv(a: f64, q: f64) -> f64 {
 // x and y = 1 − x are given apart, each as accurate as the caller has
 // it, so that the logarithm of each is taken from whichever of the two
 // is exact: log x from x below 1/2 and as log1p(−y) above.
-fn beta_factor(a: f64, b: f64, x: f64, y: f64) -> f64 {
+fn beta_factor(a: float, b: float, x: float, y: float) -> float {
     if a >= 10.0 && b >= 10.0 {
         // Around the mean x0 = a/(a + b): a·(log(1 + u1) − u1) +
         // b·(log(1 + u2) − u2), the linear parts cancelling, times
@@ -202,14 +202,14 @@ fn beta_factor(a: f64, b: f64, x: f64, y: f64) -> f64 {
 
 // log(1 + u) − u, with 1 + u = r given as well: where 1 + u is small,
 // log r keeps the digits that log1p(u) loses.
-fn log1pmx_of(u: f64, r: f64) -> f64 {
+fn log1pmx_of(u: float, r: float) -> float {
     if u < -0.7 { return math.log(r) - u }
     return log1pmx(u)
 }
 
 // The continued fraction of I_x(a, b)·a/(x^a·(1 − x)^b/B(a, b)), by
 // Lentz's method.
-fn beta_cf(a: f64, b: f64, x: f64) -> f64 {
+fn beta_cf(a: float, b: float, x: float) -> float {
     let tiny = 1.0e-300
     let qab = a + b
     let qap = a + 1.0
@@ -244,7 +244,7 @@ fn beta_cf(a: f64, b: f64, x: f64) -> f64 {
 }
 
 // I_x(a, b) and 1 − I_x(a, b), each computed as itself on its side.
-fn beta_pq(a: f64, b: f64, x: f64) -> (f64, f64) {
+fn beta_pq(a: float, b: float, x: float) -> (float, float) {
     if math.is_nan(a) || math.is_nan(b) || math.is_nan(x) || !(a > 0.0) || !(b > 0.0) || x < 0.0 || x > 1.0 {
         return (math.nan(), math.nan())
     }
@@ -273,14 +273,14 @@ fn beta_pq(a: f64, b: f64, x: f64) -> (f64, f64) {
 
 /// I_x(a, b), the regularised incomplete beta function, for a > 0,
 /// b > 0 and x in [0, 1]; NaN otherwise.
-pub fn beta_inc(a: f64, b: f64, x: f64) -> f64 {
+pub fn beta_inc(a: float, b: float, x: float) -> float {
     let (p, _) = beta_pq(a, b, x)
     return p
 }
 
 /// 1 − I_x(a, b) = I_(1−x)(b, a), computed as itself where it is
 /// small.
-pub fn beta_inc_c(a: f64, b: f64, x: f64) -> f64 {
+pub fn beta_inc_c(a: float, b: float, x: float) -> float {
     let (_, q) = beta_pq(a, b, x)
     return q
 }
@@ -288,7 +288,7 @@ pub fn beta_inc_c(a: f64, b: f64, x: f64) -> f64 {
 /// ∂I_x(a, b)/∂x = x^(a−1)·(1 − x)^(b−1)/B(a, b), the beta
 /// distribution's density, for a > 0, b > 0 and x in [0, 1]; NaN
 /// otherwise. Boost's ibeta_derivative.
-pub fn beta_inc_derivative(a: f64, b: f64, x: f64) -> f64 {
+pub fn beta_inc_derivative(a: float, b: float, x: float) -> float {
     if math.is_nan(a) || math.is_nan(b) || math.is_nan(x) || !(a > 0.0) || !(b > 0.0) || x < 0.0 || x > 1.0 {
         return math.nan()
     }
@@ -305,7 +305,7 @@ pub fn beta_inc_derivative(a: f64, b: f64, x: f64) -> f64 {
 }
 
 /// The x where I_x(a, b) = p, for a > 0, b > 0 and p in [0, 1].
-pub fn beta_inc_inv(a: f64, b: f64, p: f64) -> f64 {
+pub fn beta_inc_inv(a: float, b: float, p: float) -> float {
     if math.is_nan(a) || math.is_nan(b) || math.is_nan(p) || !(a > 0.0) || !(b > 0.0) || p < 0.0 || p > 1.0 {
         return math.nan()
     }

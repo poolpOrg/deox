@@ -21,7 +21,7 @@ let ln10 = 2.302585092994046
 // The least normal f64.
 let dbl_min = 2.2250738585072014e-308
 // Beyond large the squares overflow; the formulas there scale first.
-let large = f64.max / 4.0
+let large = float.max / 4.0
 let sqrt_large = math.sqrt(large)
 let log_large = math.log(large)
 let sqrt_dbl_min = math.sqrt(dbl_min)
@@ -30,25 +30,27 @@ let sqrt_dbl_min = math.sqrt(dbl_min)
 let scale_up = 9007199254740992.0
 let scale_down = 7.450580596923828e-09
 
-fn c(re: f64, im: f64) -> Complex[f64] => Complex[f64]{ re: re, im: im }
+fn c(re: float, im: float) -> Complex[float] => Complex[float]{ re: re, im: im }
 
-fn wide[T: floating](z: Complex[T]) -> Complex[f64] {
-    return Complex[f64]{ re: z.re as f64, im: z.im as f64 }
+fn wide[T: floating](z: Complex[T]) -> Complex[float] {
+    return Complex[float]{ re: z.re as float, im: z.im as float }
 }
 
-fn narrow[T: floating](z: Complex[f64]) -> Complex[T] => Complex[T]{ re: z.re as T, im: z.im as T }
+fn narrow[T: floating](z: Complex[float]) -> Complex[T] {
+    return Complex[T]{ re: z.re as T, im: z.im as T }
+}
 
 // s * m, where a zero s stays a zero when m has overflowed: the
 // imaginary part of exp, cosh or sinh of a large real number, which
 // Annex G gives as a signed zero and 0 * inf would make NaN.
-fn times(s: f64, m: f64) -> f64 {
+fn times(s: float, m: float) -> float {
     if s == 0.0 {
         return s * math.copysign(1.0, m)
     }
     return s * m
 }
 
-fn finite(x: f64) -> bool => !math.is_nan(x) && !math.is_inf(x)
+fn finite(x: float) -> bool => !math.is_nan(x) && !math.is_inf(x)
 
 /// The modulus |z|, by hypot, so without overflow in the squares; an
 /// infinity when a part is one, even beside a NaN.
@@ -57,26 +59,28 @@ pub fn abs[T: floating](z: Complex[T]) -> T => abs64(wide(z)) as T
 /// The argument of z, atan2(im, re), within -pi..=pi: the sign of a
 /// zero imaginary part decides the side of the cut along the negative
 /// reals.
-pub fn arg[T: floating](z: Complex[T]) -> T => math.atan2(z.im as f64, z.re as f64) as T
+pub fn arg[T: floating](z: Complex[T]) -> T => math.atan2(z.im as float, z.re as float) as T
 
 /// The modulus and the argument, (abs(z), arg(z)).
 pub fn polar[T: floating](z: Complex[T]) -> (T, T) => (abs(z), arg(z))
 
 /// The complex number of modulus r and argument phi.
-pub fn rect[T: floating](r: T, phi: T) -> Complex[T] => narrow(rect64(r as f64, phi as f64))
+pub fn rect[T: floating](r: T, phi: T) -> Complex[T] => narrow(rect64(r as float, phi as float))
 
 /// Whether either part is a NaN.
 pub fn is_nan[T: floating](z: Complex[T]) -> bool {
-    return math.is_nan(z.re as f64) || math.is_nan(z.im as f64)
+    return math.is_nan(z.re as float) || math.is_nan(z.im as float)
 }
 
 /// Whether either part is an infinity, the other a NaN or not.
 pub fn is_inf[T: floating](z: Complex[T]) -> bool {
-    return math.is_inf(z.re as f64) || math.is_inf(z.im as f64)
+    return math.is_inf(z.re as float) || math.is_inf(z.im as float)
 }
 
 /// Whether both parts are finite.
-pub fn is_finite[T: floating](z: Complex[T]) -> bool => finite(z.re as f64) && finite(z.im as f64)
+pub fn is_finite[T: floating](z: Complex[T]) -> bool {
+    return finite(z.re as float) && finite(z.im as float)
+}
 
 /// e raised to z.
 pub fn exp[T: floating](z: Complex[T]) -> Complex[T] => narrow(exp64(wide(z)))
@@ -107,20 +111,20 @@ pub fn pow[T: floating](z: Complex[T], w: Complex[T]) -> Complex[T] {
 /// The sine.
 pub fn sin[T: floating](z: Complex[T]) -> Complex[T] {
     // sin(z) = -i sinh(iz).
-    let s = sinh64(c(-(z.im as f64), z.re as f64))
+    let s = sinh64(c(-(z.im as float), z.re as float))
     return narrow(c(s.im, -s.re))
 }
 
 /// The cosine.
 pub fn cos[T: floating](z: Complex[T]) -> Complex[T] {
     // cos(z) = cosh(iz).
-    return narrow(cosh64(c(-(z.im as f64), z.re as f64)))
+    return narrow(cosh64(c(-(z.im as float), z.re as float)))
 }
 
 /// The tangent.
 pub fn tan[T: floating](z: Complex[T]) -> Complex[T] {
     // tan(z) = -i tanh(iz).
-    let s = tanh64(c(-(z.im as f64), z.re as f64))
+    let s = tanh64(c(-(z.im as float), z.re as float))
     return narrow(c(s.im, -s.re))
 }
 
@@ -128,7 +132,7 @@ pub fn tan[T: floating](z: Complex[T]) -> Complex[T] {
 /// and 1.
 pub fn asin[T: floating](z: Complex[T]) -> Complex[T] {
     // asin(z) = -i asinh(iz).
-    let s = asinh64(c(-(z.im as f64), z.re as f64))
+    let s = asinh64(c(-(z.im as float), z.re as float))
     return narrow(c(s.im, -s.re))
 }
 
@@ -140,7 +144,7 @@ pub fn acos[T: floating](z: Complex[T]) -> Complex[T] => narrow(acos64(wide(z)))
 /// beyond -i and i.
 pub fn atan[T: floating](z: Complex[T]) -> Complex[T] {
     // atan(z) = -i atanh(iz).
-    let s = atanh64(c(-(z.im as f64), z.re as f64))
+    let s = atanh64(c(-(z.im as float), z.re as float))
     return narrow(c(s.im, -s.re))
 }
 
@@ -167,7 +171,7 @@ pub fn atanh[T: floating](z: Complex[T]) -> Complex[T] => narrow(atanh64(wide(z)
 
 // The kind of number x is, which indexes the tables: -inf, negative,
 // -0, +0, positive, +inf, NaN.
-fn kind(x: f64) -> int {
+fn kind(x: float) -> int {
     if math.is_nan(x) {
         return 6
     }
@@ -189,16 +193,16 @@ fn kind(x: f64) -> int {
     return 4
 }
 
-fn special(z: Complex[f64]) -> int => kind(z.re) * 7 + kind(z.im)
+fn special(z: Complex[float]) -> int => kind(z.re) * 7 + kind(z.im)
 
-fn abs64(z: Complex[f64]) -> f64 {
+fn abs64(z: Complex[float]) -> float {
     if math.is_inf(z.re) || math.is_inf(z.im) {
         return inf
     }
     return math.hypot(z.re, z.im)
 }
 
-fn rect64(r: f64, phi: f64) -> Complex[f64] {
+fn rect64(r: float, phi: float) -> Complex[float] {
     if !finite(r) || !finite(phi) {
         if math.is_inf(r) && finite(phi) && phi != 0.0 {
             let re = math.copysign(inf, math.cos(phi))
@@ -216,7 +220,7 @@ fn rect64(r: f64, phi: f64) -> Complex[f64] {
     return c(r * math.cos(phi), r * math.sin(phi))
 }
 
-fn exp64(z: Complex[f64]) -> Complex[f64] {
+fn exp64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         if math.is_inf(z.re) && finite(z.im) && z.im != 0.0 {
             let mut m = 0.0
@@ -235,7 +239,7 @@ fn exp64(z: Complex[f64]) -> Complex[f64] {
     return c(l * math.cos(z.im), l * math.sin(z.im))
 }
 
-fn log64(z: Complex[f64]) -> Complex[f64] {
+fn log64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         return log_special[special(z)]
     }
@@ -265,7 +269,7 @@ fn log64(z: Complex[f64]) -> Complex[f64] {
     return c(re, math.atan2(z.im, z.re))
 }
 
-fn sqrt64(z: Complex[f64]) -> Complex[f64] {
+fn sqrt64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         return sqrt_special[special(z)]
     }
@@ -290,7 +294,7 @@ fn sqrt64(z: Complex[f64]) -> Complex[f64] {
     return c(d, math.copysign(s, z.im))
 }
 
-fn pow64(a: Complex[f64], b: Complex[f64]) -> Complex[f64] {
+fn pow64(a: Complex[float], b: Complex[float]) -> Complex[float] {
     if b.re == 0.0 && b.im == 0.0 {
         return c(1.0, 0.0)
     }
@@ -311,7 +315,7 @@ fn pow64(a: Complex[f64], b: Complex[f64]) -> Complex[f64] {
     return c(len * math.cos(phase), len * math.sin(phase))
 }
 
-fn acos64(z: Complex[f64]) -> Complex[f64] {
+fn acos64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         return acos_special[special(z)]
     }
@@ -329,7 +333,7 @@ fn acos64(z: Complex[f64]) -> Complex[f64] {
     return c(2.0 * math.atan2(s1.re, s2.re), math.asinh(s2.re * s1.im - s2.im * s1.re))
 }
 
-fn acosh64(z: Complex[f64]) -> Complex[f64] {
+fn acosh64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         return acosh_special[special(z)]
     }
@@ -341,7 +345,7 @@ fn acosh64(z: Complex[f64]) -> Complex[f64] {
     return c(math.asinh(s1.re * s2.re + s1.im * s2.im), 2.0 * math.atan2(s1.im, s2.re))
 }
 
-fn asinh64(z: Complex[f64]) -> Complex[f64] {
+fn asinh64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         return asinh_special[special(z)]
     }
@@ -358,7 +362,7 @@ fn asinh64(z: Complex[f64]) -> Complex[f64] {
     return c(math.asinh(s1.re * s2.im - s2.re * s1.im), math.atan2(z.im, s1.re * s2.re - s1.im * s2.im))
 }
 
-fn atanh64(z: Complex[f64]) -> Complex[f64] {
+fn atanh64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         return atanh_special[special(z)]
     }
@@ -385,7 +389,7 @@ fn atanh64(z: Complex[f64]) -> Complex[f64] {
     return c(re, im)
 }
 
-fn cosh64(z: Complex[f64]) -> Complex[f64] {
+fn cosh64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         if math.is_inf(z.re) && finite(z.im) && z.im != 0.0 {
             let re = math.copysign(inf, math.cos(z.im))
@@ -405,7 +409,7 @@ fn cosh64(z: Complex[f64]) -> Complex[f64] {
     return c(math.cos(z.im) * math.cosh(z.re), math.sin(z.im) * math.sinh(z.re))
 }
 
-fn sinh64(z: Complex[f64]) -> Complex[f64] {
+fn sinh64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         if math.is_inf(z.re) && finite(z.im) && z.im != 0.0 {
             let re = math.copysign(inf, math.cos(z.im))
@@ -424,7 +428,7 @@ fn sinh64(z: Complex[f64]) -> Complex[f64] {
     return c(math.cos(z.im) * math.sinh(z.re), math.sin(z.im) * math.cosh(z.re))
 }
 
-fn tanh64(z: Complex[f64]) -> Complex[f64] {
+fn tanh64(z: Complex[float]) -> Complex[float] {
     if !finite(z.re) || !finite(z.im) {
         if math.is_inf(z.re) && finite(z.im) && z.im != 0.0 {
             return c(math.copysign(1.0, z.re), math.copysign(0.0, 2.0 * math.sin(z.im) * math.cos(z.im)))
@@ -447,7 +451,7 @@ fn tanh64(z: Complex[f64]) -> Complex[f64] {
 // both finite, or where the function computes the value instead.
 let u = c(nan, nan)
 
-let acos_special: [49]Complex[f64] = [
+let acos_special: [49]Complex[float] = [
     c(p34, inf), c(pi, inf),  c(pi, inf),  c(pi, -inf),  c(pi, -inf),  c(p34, -inf), c(nan, inf),
     c(p12, inf), u,           u,           u,            u,            c(p12, -inf), c(nan, nan),
     c(p12, inf), u,           u,           u,            u,            c(p12, -inf), c(p12, nan),
@@ -456,7 +460,7 @@ let acos_special: [49]Complex[f64] = [
     c(p14, inf), c(0.0, inf), c(0.0, inf), c(0.0, -inf), c(0.0, -inf), c(p14, -inf), c(nan, inf),
     c(nan, inf), c(nan, nan), c(nan, nan), c(nan, nan),  c(nan, nan),  c(nan, -inf), c(nan, nan),
 ]
-let acosh_special: [49]Complex[f64] = [
+let acosh_special: [49]Complex[float] = [
     c(inf, -p34), c(inf, -pi),  c(inf, -pi),  c(inf, pi),  c(inf, pi),  c(inf, p34), c(inf, nan),
     c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
     c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, p12),
@@ -465,7 +469,7 @@ let acosh_special: [49]Complex[f64] = [
     c(inf, -p14), c(inf, -0.0), c(inf, -0.0), c(inf, 0.0), c(inf, 0.0), c(inf, p14), c(inf, nan),
     c(inf, nan),  c(nan, nan),  c(nan, nan),  c(nan, nan), c(nan, nan), c(inf, nan), c(nan, nan),
 ]
-let asinh_special: [49]Complex[f64] = [
+let asinh_special: [49]Complex[float] = [
     c(-inf, -p14), c(-inf, -0.0), c(-inf, -0.0), c(-inf, 0.0), c(-inf, 0.0), c(-inf, p14), c(-inf, nan),
     c(-inf, -p12), u,             u,             u,            u,            c(-inf, p12), c(nan, nan),
     c(-inf, -p12), u,             u,             u,            u,            c(-inf, p12), c(nan, nan),
@@ -474,7 +478,7 @@ let asinh_special: [49]Complex[f64] = [
     c(inf, -p14),  c(inf, -0.0),  c(inf, -0.0),  c(inf, 0.0),  c(inf, 0.0),  c(inf, p14),  c(inf, nan),
     c(inf, nan),   c(nan, nan),   c(nan, -0.0),  c(nan, 0.0),  c(nan, nan),  c(inf, nan),  c(nan, nan),
 ]
-let atanh_special: [49]Complex[f64] = [
+let atanh_special: [49]Complex[float] = [
     c(-0.0, -p12), c(-0.0, -p12), c(-0.0, -p12), c(-0.0, p12), c(-0.0, p12), c(-0.0, p12), c(-0.0, nan),
     c(-0.0, -p12), u,             u,             u,            u,            c(-0.0, p12), c(nan, nan),
     c(-0.0, -p12), u,             u,             u,            u,            c(-0.0, p12), c(-0.0, nan),
@@ -483,7 +487,7 @@ let atanh_special: [49]Complex[f64] = [
     c(0.0, -p12),  c(0.0, -p12),  c(0.0, -p12),  c(0.0, p12),  c(0.0, p12),  c(0.0, p12),  c(0.0, nan),
     c(0.0, -p12),  c(nan, nan),   c(nan, nan),   c(nan, nan),  c(nan, nan),  c(0.0, p12),  c(nan, nan),
 ]
-let cosh_special: [49]Complex[f64] = [
+let cosh_special: [49]Complex[float] = [
     c(inf, nan), u,           c(inf, 0.0),  c(inf, -0.0), u,           c(inf, nan), c(inf, nan),
     c(nan, nan), u,           u,            u,            u,           c(nan, nan), c(nan, nan),
     c(nan, 0.0), u,           u,            u,            u,           c(nan, 0.0), c(nan, 0.0),
@@ -492,7 +496,7 @@ let cosh_special: [49]Complex[f64] = [
     c(inf, nan), u,           c(inf, -0.0), c(inf, 0.0),  u,           c(inf, nan), c(inf, nan),
     c(nan, nan), c(nan, nan), c(nan, 0.0),  c(nan, 0.0),  c(nan, nan), c(nan, nan), c(nan, nan),
 ]
-let exp_special: [49]Complex[f64] = [
+let exp_special: [49]Complex[float] = [
     c(0.0, 0.0), u,           c(0.0, -0.0), c(0.0, 0.0), u,           c(0.0, 0.0), c(0.0, 0.0),
     c(nan, nan), u,           u,            u,           u,           c(nan, nan), c(nan, nan),
     c(nan, nan), u,           u,            u,           u,           c(nan, nan), c(nan, nan),
@@ -501,7 +505,7 @@ let exp_special: [49]Complex[f64] = [
     c(inf, nan), u,           c(inf, -0.0), c(inf, 0.0), u,           c(inf, nan), c(inf, nan),
     c(nan, nan), c(nan, nan), c(nan, -0.0), c(nan, 0.0), c(nan, nan), c(nan, nan), c(nan, nan),
 ]
-let log_special: [49]Complex[f64] = [
+let log_special: [49]Complex[float] = [
     c(inf, -p34), c(inf, -pi),  c(inf, -pi),  c(inf, pi),  c(inf, pi),  c(inf, p34), c(inf, nan),
     c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
     c(inf, -p12), u,            u,            u,           u,           c(inf, p12), c(nan, nan),
@@ -510,7 +514,7 @@ let log_special: [49]Complex[f64] = [
     c(inf, -p14), c(inf, -0.0), c(inf, -0.0), c(inf, 0.0), c(inf, 0.0), c(inf, p14), c(inf, nan),
     c(inf, nan),  c(nan, nan),  c(nan, nan),  c(nan, nan), c(nan, nan), c(inf, nan), c(nan, nan),
 ]
-let sinh_special: [49]Complex[f64] = [
+let sinh_special: [49]Complex[float] = [
     c(inf, nan), u,           c(-inf, -0.0), c(-inf, 0.0), u,           c(inf, nan), c(inf, nan),
     c(nan, nan), u,           u,             u,            u,           c(nan, nan), c(nan, nan),
     c(0.0, nan), u,           u,             u,            u,           c(0.0, nan), c(0.0, nan),
@@ -519,7 +523,7 @@ let sinh_special: [49]Complex[f64] = [
     c(inf, nan), u,           c(inf, -0.0),  c(inf, 0.0),  u,           c(inf, nan), c(inf, nan),
     c(nan, nan), c(nan, nan), c(nan, -0.0),  c(nan, 0.0),  c(nan, nan), c(nan, nan), c(nan, nan),
 ]
-let sqrt_special: [49]Complex[f64] = [
+let sqrt_special: [49]Complex[float] = [
     c(inf, -inf), c(0.0, -inf), c(0.0, -inf), c(0.0, inf), c(0.0, inf), c(inf, inf), c(nan, inf),
     c(inf, -inf), u,            u,            u,           u,           c(inf, inf), c(nan, nan),
     c(inf, -inf), u,            u,            u,           u,           c(inf, inf), c(nan, nan),
@@ -528,7 +532,7 @@ let sqrt_special: [49]Complex[f64] = [
     c(inf, -inf), c(inf, -0.0), c(inf, -0.0), c(inf, 0.0), c(inf, 0.0), c(inf, inf), c(inf, nan),
     c(inf, -inf), c(nan, nan),  c(nan, nan),  c(nan, nan), c(nan, nan), c(inf, inf), c(nan, nan),
 ]
-let tanh_special: [49]Complex[f64] = [
+let tanh_special: [49]Complex[float] = [
     c(-1.0, 0.0), u,           c(-1.0, -0.0), c(-1.0, 0.0), u,           c(-1.0, 0.0), c(-1.0, 0.0),
     c(nan, nan),  u,           u,             u,            u,           c(nan, nan),  c(nan, nan),
     c(-0.0, nan), u,           u,             u,            u,           c(-0.0, nan), c(-0.0, nan),
@@ -537,7 +541,7 @@ let tanh_special: [49]Complex[f64] = [
     c(1.0, 0.0),  u,           c(1.0, -0.0),  c(1.0, 0.0),  u,           c(1.0, 0.0),  c(1.0, 0.0),
     c(nan, nan),  c(nan, nan), c(nan, -0.0),  c(nan, 0.0),  c(nan, nan), c(nan, nan),  c(nan, nan),
 ]
-let rect_special: [49]Complex[f64] = [
+let rect_special: [49]Complex[float] = [
     c(-inf, nan), u,           c(-inf, 0.0), c(-inf, -0.0), u,           c(-inf, nan), c(inf, nan),
     c(nan, nan),  u,           u,            u,             u,           c(nan, nan),  c(nan, nan),
     c(0.0, 0.0),  u,           u,            u,             u,           c(0.0, 0.0),  c(0.0, 0.0),
