@@ -18,6 +18,10 @@ func (c *Checker) checkBodyOnce(p *pkg, fd *funcDecl) {
 	if fd.obj.Sig == nil {
 		return
 	}
+	if d.Asm != nil {
+		c.asmFunc(fd)
+		return
+	}
 	if d.Body == nil {
 		if d.Extern == "" && !fd.obj.Builtin && !hasAttr(d.Attrs, "builtin") {
 			c.errorf(d.At, "%s has no body; give it one, or declare it extern \"c\"", d.Name)

@@ -187,7 +187,7 @@ pub fn (w: mut Writer[W]) encode[T: fields[int | i64 | float | bool | string | d
         if name != "-" {
             rec.push(match type f.type {
                 int | i64 | float | bool     => f"{f.get(v)}"
-                string                       => f.get(v).copy()
+                string                       => f.get(v)
                 decimal.Decimal              => f.get(v).format()
                 time.Date                    => date_text(f.get(v))
                 int? | i64? | float? | bool? => match f.get(v) {
@@ -195,7 +195,7 @@ pub fn (w: mut Writer[W]) encode[T: fields[int | i64 | float | bool | string | d
                     None    => ""
                 }
                 string?                      => match f.get(v) {
-                    Some(x) => x.copy()
+                    Some(x) => x
                     None    => ""
                 }
                 decimal.Decimal?             => match f.get(v) {
