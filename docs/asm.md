@@ -1394,9 +1394,9 @@ Each step is one pull request, with its tests.
    - **The 32-bit start of the amd64 kernel** is in the same function:
      the template says `.code32`, and `.code64` after the far jump,
      which is written as its bytes (`.byte 0xea`, `.long 2f`,
-     `.word 8`) since the two assemblers do not agree on how an
-     Intel-syntax far jump to a label is spelled. Absolute addresses
-     are `offset {name}`.
+     `.word 8`), which every assembler reads the same; whether gas
+     and clang agree on an Intel-syntax spelling of a far jump to a
+     label was not tried. Absolute addresses are `offset {name}`.
    - **The host's `host_main`**, in C, is declared `extern "c"` and
      named by `sym`; the arm64 entry calls the deox half's `mmu_on`
      the same way.
