@@ -166,7 +166,7 @@ func declKind(t token.Token) token.Kind {
 // checker refuses a unit on the ones that are no number.
 func numberName(name string) bool {
 	switch name {
-	case "int", "float", "bool", "string", "bytes", "rune":
+	case "int", "bool", "string", "bytes", "rune":
 		return true
 	}
 	return unitCallName(name)
@@ -180,7 +180,7 @@ func numberName(name string) bool {
 // list a program indexes, so those take a unit in a type only.
 func unitCallName(name string) bool {
 	switch name {
-	case "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f32", "f64", "f16", "bf16":
+	case "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "f32", "f64", "f16", "bf16", "float":
 		return true
 	}
 	return false
